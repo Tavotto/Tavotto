@@ -61,7 +61,7 @@ export function startFigureEdge(e: ReactPointerEvent, edge: PageEdge, panelId: s
   const manifest = exactPanelManifest(useRenderStore.getState(), panel)
   const facts = figureFrameFacts(panel, manifest)
   if (!facts) return
-  const inset = inkInsetMm(manifest, facts.sizeMm)
+  const inset = inkInsetMm(manifest, facts.sizeMm, panel)
   const pad0 = effectiveFramePad(d0, inset, facts.sizeMm)
   const storedPad0 = d0.framePad ? { ...d0.framePad } : undefined
   const storedTight0 = d0.framePadTight ? [...d0.framePadTight] : undefined
@@ -236,7 +236,7 @@ export function startFigureCornerResize(e: ReactPointerEvent, corner: FrameCorne
   const manifest = exactPanelManifest(useRenderStore.getState(), panel)
   const facts = figureFrameFacts(panel, manifest)
   if (!facts) return
-  const pad = effectiveFramePad(d0, inkInsetMm(manifest, facts.sizeMm), facts.sizeMm)
+  const pad = effectiveFramePad(d0, inkInsetMm(manifest, facts.sizeMm, panel), facts.sizeMm)
   const k = panel.w / facts.sizeMm[0]
   const box0 = frameCanvasBox(panel, pad, k)
   const view0 = useViewportStore.getState().freezeView()

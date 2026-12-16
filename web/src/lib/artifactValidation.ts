@@ -17,7 +17,7 @@ export interface ArtifactValidation {
  * 来源驱动采用的 guard（面板上的**并列可选字段** `sourceBackedFigure`，ADR 0139 §六）。
  * 不复用 `ArtifactValidation` 的形状或字段名：旧前端读到它会忽略，把面板当未采用 PNG 显示原像素。
  * - `exact`：重画与原件逐像素相同；`reconstructed`：用户对照过原图 / 重画后确认以这份重画为编辑基础。
- * - `reconstructionSha256`：确认（或准入）时那份**零编辑重画**的字节摘要——带真实编辑的请求必须原样带回。
+ * - `reconstructionSha256`：确认（或准入）时那份**零编辑重画**的字节摘要——显示重画或带真实编辑的请求必须原样带回。
  */
 export interface SourceBackedFigure {
   version: 1
@@ -183,8 +183,9 @@ export function artifactRequestFields(panel: Subject): ArtifactRequestFields {
   return {
     source_policy: SCRIPT_BACKED_SOURCE_POLICY,
     expected_source: { bytes_sha256: ctx.guard.bytesSha256, size_bytes: ctx.guard.sizeBytes },
-    // 零编辑 = 原像素，不需要确认；有真实编辑就必须带用户确认的那份重画的摘要
-    ...(hasRealEdits(panel.overrides) ? { confirmed_reconstruction_sha256: ctx.guard.reconstructionSha256 } : {}),
+    // 原像素不需要确认。选择了重画，即使只剩结构性 FRAME 也要绑定用户看过的那份图。
+    ...(panel.showsRedraw || hasRealEdits(panel.overrides)
+      ? { confirmed_reconstruction_sha256: ctx.guard.reconstructionSha256 } : {}),
   }
 }
 
@@ -279,6 +280,18 @@ export function originalArtifactOverrides(panel: Subject): PanelOverride[] {
   return isAdoptedPanel(panel) && !hasRealEdits(panel.overrides) && panel.showsRedraw !== true ? [] : panel.overrides
 }
 
+/**
+ * 来源驱动的 PNG 撤销到只剩 FRAME 时，画布显示磁盘原像素。导出仍要核对来源，
+ * 但不能让这条结构性记录触发脚本。用户明确选了重画、或有实际修改时保留 overrides。
+ * 归档和图表按各自的来源重放，不能抽掉补丁。
+ */
+export function canvasArtifactOverrides(panel: PanelObject): PanelOverride[] {
+  if (panel.figureOrigin !== undefined || panel.figureSnapshot !== undefined || panel.chart || panel.chartSource !== undefined) {
+    return panel.overrides
+  }
+  return isSourceBackedZeroEdit(panel) ? [] : panel.overrides
+}
+
 export function refuseArtifactOperation(panel: Subject): void {
   artifactRequestFields(panel)
   // 严格与来源驱动两种上下文同样拒绝：原件永远不被写（ADR 0139 §五.3）
@@ -287,12 +300,12 @@ export function refuseArtifactOperation(panel: Subject): void {
 
 // These two transient intents own no document state and are never serialized.
 let entryEpoch = 0
-let entryPanel: string | null = null
+let entryPanel: Pick<PanelObject, 'id' | 'fileId'> | null = null
 type EntryRenderEpochChange = { from: number; to: number }
 let entryRetry: ((renderEpochChange?: EntryRenderEpochChange) => void) | null = null
-export function beginArtifactEntry(panelId: string): number {
+export function beginArtifactEntry({ id, fileId }: Pick<PanelObject, 'id' | 'fileId'>): number {
   entryRetry = null
-  entryPanel = panelId
+  entryPanel = { id, fileId }
   return ++entryEpoch
 }
 export function cancelArtifactEntry(): void {
@@ -300,8 +313,12 @@ export function cancelArtifactEntry(): void {
   entryPanel = null
   entryEpoch++
 }
+/** 文件已在跟踪中时再次改脚本，旧的比对结果同样作废。环境问答有自己的重试入口。 */
+export function invalidateArtifactEntry(fileIds: readonly string[]): void {
+  if (entryPanel && fileIds.includes(entryPanel.fileId)) cancelArtifactEntry()
+}
 export const artifactEntryCurrent = (epoch: number): boolean => epoch === entryEpoch
-export const artifactEntryPending = (panelId: string): boolean => entryPanel === panelId
+export const artifactEntryPending = (panelId: string): boolean => entryPanel?.id === panelId
 
 /** Keep the explicit edit intent while the existing environment dialog awaits an answer. */
 export function deferArtifactEntry(epoch: number, retry: NonNullable<typeof entryRetry>): void {

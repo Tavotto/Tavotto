@@ -30,6 +30,7 @@ order: 70
   不认识任何实现模块。**唯一的实现是 `rendercore/facade.py`**（pikepdf / HarfBuzz / PDFium render
   child + 批准字体，ADR 0067 / 0072）：契约函数显式委托（`_impl()`），四个常量经 PEP 562。
 - **`pdfbackend.raster_kind_stats(path)` 在 `__all__` 之外**（与 `warm` 同属契约外的工具，20 项迁移契约与 U00 清单不动）：位图图类识别的四个千分数统计量，实现在 `rendercore/rasterstats.py`（Pillow 只在那里，延后 import），只给 `engine/rasterkind`（纯标准库：阈值 / 判定 / LRU）用，读不了回 None。
+- **`pdfbackend.strip_pdf_background_rects(pdf_bytes, rects)` 也在 `__all__` 之外**（#2863，同 `raster_kind_stats` 的待遇）：摘掉存档 PDF 里与给定矩形同一几何、没有剪裁的矩形填充，回 `(新字节 | None, 摘掉几个)`；内容流改写在 `rendercore/pdfbgstrip.py`（pikepdf 只在那里，延后 import）。**判哪些矩形是页面底 / 图区底**在纯标准库的 `engine/archivebg.py`，只认配对 SVG 里能证明的（页面底 = 铺满整页；图区底 = 刻度 / 边框锚点全落在矩形边上），子组顺序不是证据；证明不了或非矩形（极坐标）就保留并计入「应摘」，调用方 `app._transparent_from_archive` 据此保留「透明背景不可用」提示。`engine/` 不得 import pikepdf。
 - **PyMuPDF 已退役（U10，ADR 0072，2026-09-22）**：旧实现模块 `pymupdf_backend`（`pdfbackend/` 下）已删除，
   `pymupdf` 不在 `dependencies` / `requirements.txt` / wheel 的运行时 Requires-Dist / 冻结产物里
   （只剩 `legacy-pymupdf` extra 给测试的独立读取器与 `scripts/dev/` 的历史差分用，D15）。

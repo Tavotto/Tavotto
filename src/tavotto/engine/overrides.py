@@ -11,6 +11,7 @@ worker 在此转换为各 artist 自己的坐标系。
 from __future__ import annotations
 
 import contextlib
+import copy
 import filecmp
 import hashlib
 import json
@@ -50,6 +51,7 @@ from matplotlib.transforms import ScaledTranslation
 from mpl_toolkits.mplot3d import art3d, proj3d
 
 import colorbarmodel
+import glyphbox
 import legendmodel
 import pathgeom
 import spinemodel
@@ -2607,6 +2609,9 @@ BBOX_DEFAULTS = {
     "bbox_alpha": 1.0,
     "bbox_pad": 0.3,
     "bbox_rounded": False,
+    # ADR 0241：`glyph` 按字形上下居中 / `layout` matplotlib 原样。缺省 = 脚本原样；项目级默认是图级的
+    # `figure.text_box_centering`（`_default_centering_apply`），单个框的这一条盖它
+    "bbox_centering": "layout",
 }
 
 #: 现建的框**不可见**：显隐只归 `bbox_visible` 管（见 `_bbox_handler` 抬头的「语义」）。
@@ -2635,7 +2640,13 @@ def _bbox_ensure(t: Text):
         t._mm_bbox_created = True  # noqa: SLF001 — 见上
         t.set_bbox(dict(_BBOX_CREATE))
         patch = t.get_bbox_patch()
+    # 按字形居中的框样式要量**这段文字**（`_boxstyle_set`）：patch 自己不知道它属于哪个 Text
+    setattr(patch, _BBOX_TEXT, t)
     return patch
+
+
+#: 框上记它所属的 Text（见 `_bbox_ensure`）。
+_BBOX_TEXT = "_mm_bbox_text"
 
 
 class _NoBbox:
@@ -2748,11 +2759,61 @@ def _boxstyle_info(p) -> tuple[float, bool]:
     return float(getattr(bs, "pad", 0.3)), isinstance(bs, BoxStyle.Round)
 
 
-def _boxstyle_set(p, pad=None, rounded=None) -> None:
+#: 框上记一份**脚本原样**的框样式与**我们最后写上去的**那个：`(原样, 已写)`。`_boxstyle_set` 一律从原样派生。
+#: 框上此刻的样式两者都不是 = 脚本自己又 `set_boxstyle` 过（native 会话里脚本继续跑、rebase 重新插桩后重放）：
+#: 那才是新的脚本原样，旧记录作废——不然重放会把脚本新设的样式换回旧的（Codex #2935 P1）。
+_SCRIPT_BOXSTYLE = "_mm_script_boxstyle"
+
+
+def _script_boxstyle(p):
+    """这个框脚本原样的框样式（记录失效或没记过就取此刻的，并记下）。图内副本建框时也取它（`_ensure_copy`）。"""
+    cur = p.get_boxstyle()
+    orig, written = getattr(p, _SCRIPT_BOXSTYLE, None) or (None, None)
+    if orig is None or (cur is not orig and cur is not written):
+        orig = cur
+        setattr(p, _SCRIPT_BOXSTYLE, (orig, None))
+    return orig
+
+
+def _boxstyle_centering(p) -> str:
+    """`glyph`（引擎的按字形居中样式）/ `layout`（matplotlib 原样的排版框）。"""
+    return "glyph" if isinstance(p.get_boxstyle(), glyphbox.GLYPH_STYLES) else "layout"
+
+
+def _boxstyle_set(p, pad=None, rounded=None, centering=None) -> None:
+    """改内边距 / 圆角 / 上下居中（TVM-R4SA、ADR 0241）。三条写的是同一个框样式，终态只由
+    （脚本原样，pad，圆角，居中）决定：没给的两条取框上此刻的值（上一条写下的），所以落下与还原的先后不影响终态。
+
+    * 居中（`glyph`）：引擎的 `GlyphRound` / `GlyphSquare`，绑这个框的文字（`_bbox_ensure` 记在框上）。
+    * 不居中、圆角与脚本原样相同：**保留脚本原样的框样式类型**，只换 `pad`——脚本自定义的 `BoxStyle.Round`
+      子类（如按字形居中的框）、`larrow` 等形状，改一下内边距不能被冲成普通 round / square。
+    * 其余：普通 `round` / `square`。
+
+    **从脚本原样派生、不从此刻派生**：否则「关圆角 → 再开圆角」在热态落成普通 round，冷重放（只有终值）却留着
+    自定义样式——热态 ≠ 全量重放。改的是拷贝，原样对象不动（图内副本按引用共用它）。同源：`scriptadjust._bbox`。"""
+    base = _script_boxstyle(p)
     cur_pad, cur_round = _boxstyle_info(p)
     pad = cur_pad if pad is None else max(0.0, float(pad))
     rounded = cur_round if rounded is None else bool(rounded)
-    p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
+    centering = _boxstyle_centering(p) if centering is None else str(centering)
+    text = getattr(p, _BBOX_TEXT, None)
+    if centering == "glyph" and text is not None:
+        p.set_boxstyle(
+            glyphbox.GlyphRound(pad, text=text) if rounded else glyphbox.GlyphSquare(pad, text=text)
+        )
+    elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+        kept = copy.copy(base)
+        kept.pad = pad
+        p.set_boxstyle(kept)
+    else:
+        p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
+    setattr(p, _SCRIPT_BOXSTYLE, (base, p.get_boxstyle()))
+
+
+def _centering_value(v) -> str:
+    if v not in glyphbox.CENTERINGS:
+        raise ValueError(f"bbox_centering 只收 {glyphbox.CENTERINGS}，收到 {v!r}")
+    return v
 
 
 def _set_bbox_visible(t: Text, v) -> None:
@@ -6205,6 +6266,10 @@ _BBOX_PROPS = {
     "bbox_alpha": (lambda p: p.get_alpha(), _set_alpha_pinned),
     "bbox_pad": (lambda p: _boxstyle_info(p)[0], lambda p, v: _boxstyle_set(p, pad=v)),
     "bbox_rounded": (lambda p: _boxstyle_info(p)[1], lambda p, v: _boxstyle_set(p, rounded=v)),
+    "bbox_centering": (
+        _boxstyle_centering,
+        lambda p, v: _boxstyle_set(p, centering=_centering_value(v)),
+    ),
 }
 for _bp, (_bread, _bwrite) in _BBOX_PROPS.items():
     _bpair, _brestore = _bbox_handler(_bread, _bwrite, BBOX_DEFAULTS[_bp])
@@ -6213,6 +6278,75 @@ for _bp, (_bread, _bwrite) in _BBOX_PROPS.items():
 # `bbox_visible=False` 不该为了「关」而现建一个 patch（本来就没有框时它是
 # no-op）。其余五条落下时现建的框**不可见**，显隐只有这一条开关管（#412）。
 HANDLERS[("text", "bbox_visible")] = (HANDLERS[("text", "bbox_visible")][0], _set_bbox_visible)
+
+# ---------------------------------------------------------------------------
+# 项目级「文字上下居中」（ADR 0241 分期 3）：图级 override `figure.text_box_centering`。新建项目的前端给每张图
+# 落一条 `glyph`；没有这条 = 旧项目，什么都不变。它不是别名组：要管的是「此刻图里所有脚本原样是 round / square
+# 的框」，组员随文字、图例重建、图内副本、现建的框而变，按此刻的图现算最直接。
+#
+# **每轮 apply 都从「没有项目默认」的样子起算**：开头把上一轮默认带上的框撤回（`_default_centering_clear`），
+# 整轮落定之后再按此刻的图与这一轮的 patch 表重新带上（`_default_centering_apply`）。于是单个框的
+# `bbox_centering` 采原样时永远采到脚本原样（与冷重放同一个值），撤掉它也自然回到项目默认——热态 == 全量重放。
+# 同源：块 `scriptadjust._bbox_default`。
+# ---------------------------------------------------------------------------
+_FIG_CENTERING = "_mm_text_box_centering"
+#: 框上的记号：这一份居中是项目默认带上的（不是单个框的 override）。
+_IMPLICIT_CENTERING = "_mm_implicit_centering"
+#: 项目默认只管脚本原样就是这两种的框（**确切类型**：子类、larrow 等自定义样式是用户自己处理过的，不动）。
+_DEFAULT_CENTERED_STYLES = (BoxStyle.Round, BoxStyle.Square)
+#: 图上的记号：上一轮项目默认带上过至少一个框（没有就不必遍历去撤）。
+_IMPLICIT_ANY = "_mm_implicit_centering_any"
+
+
+def _figure_texts(fig) -> list:
+    """图里全部 `Text`（`findobj` 与块同一种遍历）。**只在用到项目默认时才走**：遍历会调用脚本可能改写过的
+    `get_children`（ADR 0150 的配对判定要求零 override 时不碰它们）；改写坏了的遍历会抛——那就当没有可管的框，
+    块里同样退回（`scriptadjust._bbox_default`）。"""
+    try:
+        return fig.findobj(Text)
+    except Exception:  # noqa: BLE001 — 脚本的 Artist 子类坏了不该让整张图画不出来
+        return []
+
+
+HANDLERS[("figure", "text_box_centering")] = (
+    lambda f: getattr(f, _FIG_CENTERING, "layout"),
+    lambda f, v: setattr(f, _FIG_CENTERING, _centering_value(v)),
+)
+
+
+def _default_centering_clear(fig) -> None:
+    """撤回上一轮项目默认带上的居中（框回到脚本原样的样式类型，内边距 / 圆角不动）。"""
+    if not getattr(fig, _IMPLICIT_ANY, False):
+        return
+    setattr(fig, _IMPLICIT_ANY, False)
+    for t in _figure_texts(fig):
+        p = t.get_bbox_patch()
+        if p is not None and getattr(p, _IMPLICIT_CENTERING, False):
+            setattr(p, _IMPLICIT_CENTERING, False)
+            _boxstyle_set(p, centering="layout")
+
+
+def _default_centering_apply(state, new: dict) -> None:
+    """项目默认是 `glyph` 时，给图里每个脚本原样是 round / square、且这一轮没有单个框 `bbox_centering` 的框带上居中。"""
+    fig = state.fig
+    if getattr(fig, _FIG_CENTERING, "layout") != "glyph":
+        return
+    own = {
+        id(a)
+        for gid, prop in new
+        if prop == "bbox_centering" and (a := state.resolve(gid)) is not None
+    }
+    for t in _figure_texts(fig):
+        p = t.get_bbox_patch()
+        if p is None or id(t) in own:
+            continue
+        if type(_script_boxstyle(p)) not in _DEFAULT_CENTERED_STYLES:
+            continue
+        setattr(p, _BBOX_TEXT, t)
+        _boxstyle_set(p, centering="glyph")
+        setattr(p, _IMPLICIT_CENTERING, True)
+        setattr(fig, _IMPLICIT_ANY, True)
+
 
 # ---------------------------------------------------------------------------
 # 图例项（legend_text）= 一段文字 + 一个条目。文字那半**逐条镜像** text 的
@@ -6375,7 +6509,8 @@ def _ensure_copy(state: FigState, gid: str, value, warnings: list[str]):
     if bp is not None and not getattr(src, "_mm_bbox_created", False):
         t.set_bbox(
             {
-                "boxstyle": bp.get_boxstyle(),
+                # 脚本原样的框样式：热会话里源的样式可能已被改过（冷重放里副本先于样式修改建出）
+                "boxstyle": _script_boxstyle(bp),
                 "facecolor": bp.get_facecolor(),
                 "edgecolor": bp.get_edgecolor(),
                 "linewidth": bp.get_linewidth(),
@@ -7119,6 +7254,9 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                 for _nk in _members:
                     dirty_groups.update(owner.get(_nk, ()))
 
+    # 项目默认的居中先撤回，整轮落定后再按这一轮重新带上（见 `_default_centering_apply`）
+    _default_centering_clear(state.fig)
+
     # 上次应用、这次不在 → 恢复原值（originals 存的是本地坐标，与几何无关）。
     # 上一轮还原失败的键（`state.unrestored`）还在 applied 里，于是这里天然重试
     for key in list(state.applied):
@@ -7434,6 +7572,8 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
     # 改动与还原都已落定，此刻派生出来的才是「这一次改完之后」的样子。
     _sync_standalone_colorbars(state)
     legendmodel.sync_legends(state)
+    # 图例重建换掉了文字对象：项目默认的居中要在它之后带上
+    _default_centering_apply(state, new)
 
     # 矩形尺寸和位置是同一个几何模型。xlim / invert 与它们同档、顺序可能在后：
     # 在整轮落定后按当前轴重算一次，避免热态留着上一轮的宽高。布局引擎每次 draw

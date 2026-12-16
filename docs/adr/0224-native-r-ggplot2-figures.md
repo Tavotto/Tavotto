@@ -189,3 +189,74 @@ Windows 上每次重放都把整个 R 安装和每个库目录里的全部包复
 - 「用 R 运行」的图幅仍要用户填；对象名已可留空自动找（见下「准备步骤」）。
 - 编辑项仍是逐项加的；支持矩阵是唯一的事实来源，新增项必须带真实 R 验收和反证。
 - 真实 R 验收只在 Apple Silicon、Intel macOS、Windows x64 的成品上做过，Linux 上没有验过。
+
+## 修订：画布样式的字体与字号作用于 R 图，R 图可用具体字体名（2026-12-14，#2902，用户 2026-12-14 同意）
+
+来源：v1.0.0 真机验收。排版里左 matplotlib、右 ggplot2，画布样式设为 Times New Roman 9 pt；R 图不跟着变，
+导出混排 PDF 里有三套字体（`pdffonts`：TimesNewRomanPSMT 系、Times-Roman / Times-Bold、Helvetica / Helvetica-Bold）。
+本节只改「图内字体」这一块；其余决定不动。
+
+### 实测事实（本机 macOS，R 4.6.2、ggplot2 4.0.4、svglite 2.2.2；`pdffonts` 为 poppler）
+
+- 目前适配器的 `fontfamily` 字段是封闭枚举（`sans-serif / serif / monospace`，`strict_options`）。具体字体名在 `planStyle` 里进 `unmappable`，
+  直接请求会得到 `The requested native R text style is unavailable.`（HTTP 500）。`unmappable` 没有任何界面出口。
+- 图标题、四边轴标题、刻度组暴露 `fontfamily` 与 `fontsize`；**图例标题与图例条目（`legend_text`）没有这两项**（只有颜色等），副标题、图注的 role 是 `text`。
+- 同一张图用 `grDevices::cairo_pdf` 直接画：family = `"serif"` → `Times-Roman`，`"sans"` → `Helvetica`，`"Times New Roman"` → 嵌入 `TimesNewRomanPSMT`。
+  即 Cairo 设备认具体族名，不需要换 PDF 后端，也不经过 PDF 后处理改字体。
+- 没有 `library(systemfonts)` 手工注册字体的必要：`systemfonts::match_fonts("Times New Roman")` 与 matplotlib 取的是同一个 `Times New Roman.ttf`。
+  这条只在装了该字体的机器上成立，所以下面的判据是「核对」，不是「假定」。
+
+### 决定
+
+1. **映射只有一处**：仍是 `stylePresets.planStyle`（样式 role × prop → 各面板 override），不另造第二套。样式的 `title / axis_label / ticks` 三行的 `fontfamily`、`fontsize`
+   对 R 图的同 role 元素生效，字号沿用现有透镜（页面 pt ÷ 面板缩放比）。样式里的字体若是 `{primary, fallback}` 选择，R 取 `primary` 第一项，`fallback` 不传。
+   结果仍是这张图的 override（进排版、可撤销、可「恢复原样」），**不写回 R 脚本**；写回仍只走原有「预览 → 确认提交」。
+2. **R 图的 `fontfamily` 接受具体字体名**：字段增加 `installed_family: true`（不再是封闭枚举，`options` 仍列三个通用名与原值）。
+   R 侧唯一判据：`systemfonts::font_info(family = 名)` 返回的 `family` 与请求名大小写不敏感相等才算可用，规范写法取 systemfonts 返回的拼写；
+   不相等（没装、被系统悄悄换成别的脸）一律**不接受**，不做「最接近」替换。粗体、斜体沿用既有字重 / 字形字段，随族取同族的粗、斜体。
+   manifest 为这个字段回报 `resolved_family`（通用名解析后的真实族名，如 serif → Times），供下面的检查与界面使用。
+3. **字体不可用不让渲染失败**：具体名在这台机器上不可用时，该元素保持原字体，渲染照常返回，`warnings` 带一条 `native_font_unavailable`（族名参数，不含路径）。
+   文档里的 override 名字原样保留（换到装了该字体的机器就生效，与 ADR 0164 同一规则）。不先试后退、不重试。
+4. **检查新增 `figure-font-inconsistent`**（两侧求值器同源：`engine/preflight.py` ↔ `web/src/lib/preflight.ts`，`tests/golden/preflight_vectors.json`，
+   同源对总表加一行）：
+   - 主语：一份排版里**每张可判的面板的正文字体**。面板正文字体 = 该面板画出来的文字元素（title / axis_label / ticklabel / legend_text / text）按元素数取多数的实际族
+     （R 取 `resolved_family`，matplotlib 取 manifest 的有效 `fontfamily`；名字大小写折叠，`Times New Roman / TimesNewRoman / TimesNewRomanPSMT` 视为同一族，别名表复用规范 `latin_accepted`，不另立）。
+   - 判据：两张及以上的面板，正文字体不同 → 命中；对象 id 带上所有相关面板；位图面板、没有精确 manifest 的面板不参与（如实写 `not_verifiable`，不假装通过）。
+   - 等级：默认 `suggestion`；**期刊（或规范）对字体有要求时升级为 `warn`**，升级写在各 profile 的 severities 表里，阈值与升级条件不写进求值器。不提供自动修复（修法是画布样式统一字体）。
+5. **界面说明「哪几处没跟着改」**：`planStyle` 已经算出的 `unmappable` 与 `unrendered`（R 会话已结束、只剩归档预览的图拿不到 manifest），
+   在画布样式面板里汇成**一句话**（用户可见文案先过 agy，再给用户看浅 / 深截图；不加横条、不撑大卡片；明细放悬停）。
+   至少包含：图例标题与图例条目的字体（适配器暂无入口，见下）、会话已结束的 R 图（需要重新「用 R 运行」）、具体字体在本机不可用的元素。
+
+### 边界与不做
+
+- 不改用户的 R 脚本；写回只走既有事务，且 `fontfamily` 具体名的源码写回**不在本期**（只有 override，随排版保存与导出）。
+- 图例标题、图例条目、副标题、图注的字体 / 字号：适配器今天没有入口（实测见上）。本期**不**宣称已覆盖，进第 5 条的说明。
+  给图例加入口要重排原生图例（列数、间距、条目顺序都依赖它），所以另立一期。**用户 2026-12-14 裁决：图例字体（标题与条目的 `fontfamily` / `fontsize` 入口）作为「下一期」，紧接着本期之后做**；
+  在那一期合入之前，图例照第 5 条如实说明「没跟着改」。
+- 不支持矩阵之外的主版本组合；支持矩阵 `operations` 在实现 PR 里加一行「画布样式的字体与字号、具体字体名」，不在本 ADR 复制清单。
+- 「导出缩放不套用」「原图导出 WYSIWYG」的既有决定不动。
+
+### 失败兜底
+
+| 情形 | 行为 |
+| --- | --- |
+| 具体字体本机没装 / 被系统换脸 | 元素保持原字体 + `native_font_unavailable` 警告；override 保留名字；预检的 `font-family-substituted`（按实际画出的族判）照常提示 |
+| R 会话已结束，图只有归档 | 样式不改这张图，进第 5 条的一句话说明；导出仍用归档，不静默改 |
+| 样式里没有字体 / 字号 | 不生成对应 override，R 图原样 |
+| 重放 / 写回时字体不一致 | 既有规则：对不上不写回，图内改动仍在、仍可导出 |
+
+### 看护用例
+
+- `tests/test_native_ggplot_details.py`（真 R，进 `Native ggplot2` 的 details 组）：Times New Roman 样式作用于 R 图的标题、轴标题、刻度；
+  导出混排 PDF 后 `pdffonts` 只出现 TimesNewRomanPSMT 与 TimesNewRomanPS-BoldMT 这一套（与 matplotlib 面板同名），不再有 Helvetica / Times-Roman；
+  冷重开后再导出同样成立；未装字体的名字走 `native_font_unavailable` 且渲染不失败。反证：把具体名判据改成「不核对直接放行」，未装字体用例随即失败。
+- `web/src/lib/stylePresets.test.ts`：具体字体名与 `{primary, fallback}` 选择映射到 R 元素，图例元素进 `unmappable`。
+- `tests/test_preflight_font_consistency.py` + `web/src/lib/preflight.fontConsistency.test.ts` + golden 向量（同一份向量两侧各跑一遍）。
+- 界面说明：组件测试断言文案只有一句、列出的项与 `planStyle` 的 `unmappable` / `unrendered` 一致。
+
+### 分期
+
+1. 画布样式映射 + 具体字体名（含 `resolved_family`、`native_font_unavailable`、支持矩阵一行、真 R 的 `pdffonts` 用例）。
+2. 检查 `figure-font-inconsistent`（两侧同源 + golden + 各 profile severities）。
+3. 界面一句话说明（agy 评审、浅 / 深截图）。
+4. **下一期（用户 2026-12-14 裁决）**：图例标题与图例条目的字体 / 字号入口（重排原生图例，保留列数、间距、条目顺序与键样式）；合入后第 5 条说明里不再列图例。

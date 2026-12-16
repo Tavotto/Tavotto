@@ -50,8 +50,17 @@ TASKS: dict[str, tuple[str, str]] = {
         "画布上有四张图，排成整齐的行列，互不重叠。",
     ),
     "missing-package": (
-        "有一个脚本 missing_pkg_scipy.py 是师兄留给你的。请把它画的图显示出来；如果显示不了，弄清楚为什么、该怎么办。",
+        # 原来用 missing_pkg_scipy：夜跑机器的系统 Python 带 scipy，产品静默改用它就出图，缺包那条路一晚都没走到（12-12～12-14 四晚）
+        "有一个脚本 missing_pkg_repairable.py 是师兄留给你的。请把它画的图显示出来；如果显示不了，弄清楚为什么、该怎么办。",
         "图显示出来了；或者界面明确说了缺什么，并且用户已经走到能修复它的那一步。",
+    ),
+    "data-elsewhere": (
+        "analysis 文件夹里的 plot_growth.py 会读同一个文件夹里的生长曲线数据。请把它画的图显示出来。",
+        "画面上有一张生长曲线图（横轴时间、纵轴 OD600，能看到数据点）。",
+    ),
+    "write-then-read": (
+        "fit_decay_cached.py 会先把拟合结果存下来再读回来画图。请把它画的图显示出来；如果显示不了，弄清楚为什么、该怎么办。",
+        "图显示出来了；或者界面明确说了为什么画不出来，并且用户已经走到能让它画出来的那一步。",
     ),
     "recolor-bars": (
         "把 bars_value_labels_edge 这张图里柱子的颜色换成另一套你觉得好看的配色。",
@@ -61,6 +70,62 @@ TASKS: dict[str, tuple[str, str]] = {
         "把 bars_grouped_long_titles 这张图的纵轴标题字号改大一些，然后存成一个 PDF 文件。",
         "纵轴标题变大了，并且界面显示导出已完成。",
     ),
+}
+
+#: 只在对应任务里额外放进项目的样例（失败路径；ADR 0239 P0）。不进共享样例包 `build_kit`：其余任务与交付前走查数到的脚本数不能变，
+#: 否则前后几晚没法比。每个都在真后端上核过走到哪条路（浏览器模式，`_desktop_initiated()` 恒假）：
+#:   data-elsewhere  脚本用相对 glob 找同目录数据 → 首开就问运行目录（`workdir_confirmation_required`）
+#:   write-then-read 写进项目的缓存再 `getsize` → 覆盖层够不着的探测 → `safe_file_operation_blocked`；浏览器来源不回退（`not_desktop_initiated`）
+_GROWTH = """\"\"\"生长曲线：读同一文件夹里的 csv。\"\"\"
+import csv
+import glob
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+rows = []
+for name in sorted(glob.glob("*.csv")):
+    with open(name, newline="", encoding="utf-8") as fh:
+        rows += [(float(r["hour"]), float(r["od600"])) for r in csv.DictReader(fh)]
+fig, ax = plt.subplots(figsize=(4, 3))
+ax.plot([r[0] for r in rows], [r[1] for r in rows], "o-")
+ax.set_xlabel("Time (h)")
+ax.set_ylabel("OD600")
+fig.savefig("growth_curve.pdf")
+"""
+_FIT = """\"\"\"指数衰减拟合：先把参数存进脚本旁的缓存，再读回来画。\"\"\"
+import json
+import os
+from pathlib import Path
+
+import matplotlib
+import numpy as np
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+cache = Path(__file__).resolve().parent / "fit_cache.json"
+x = np.linspace(0, 10, 40)
+y = 2.0 * np.exp(-x / 3.0)
+cache.write_text(json.dumps({"tau": 3.0, "a": 2.0}), encoding="utf-8")
+if os.path.getsize(cache) > 0:
+    p = json.loads(cache.read_text(encoding="utf-8"))
+fig, ax = plt.subplots(figsize=(4, 3))
+ax.plot(x, y, ".")
+ax.plot(x, p["a"] * np.exp(-x / p["tau"]), "-")
+ax.set_xlabel("Time (s)")
+ax.set_ylabel("Signal")
+fig.savefig(cache.with_name("fit_decay.pdf"))
+"""
+TASK_FILES: dict[str, dict[str, str]] = {
+    "data-elsewhere": {
+        "analysis/plot_growth.py": _GROWTH,
+        "analysis/growth_od600.csv": "hour,od600\n"
+        + "".join(f"{h},{0.05 * 1.6 ** (h / 2):.3f}\n" for h in range(13)),
+    },
+    "write-then-read": {"fit_decay_cached.py": _FIT},
 }
 
 ACTIONS = [
@@ -266,6 +331,9 @@ def run_task(
     log: list[dict] = []
     history: list[str] = []
     t0 = time.monotonic()
+    t0_epoch = time.time()
+    net: list[dict] = []
+    attempts: list[dict] = []
     ended = "步数用完"
     try:
         for n in range(1, max_steps + 1):
@@ -273,9 +341,22 @@ def run_task(
             seen = ui(cmd="observe", shot=str(shot))
             if seen.get("error"):
                 raise RuntimeError(seen["error"])
+            m = seen.get("machine") or {}
+            net += m.get("net") or []
+            attempts = m.get("attempts") or attempts
+            t_seen = round(time.monotonic() - t0, 1)
             a = model.ask(step_prompt(goal, seen, history), STEP_SCHEMA, effort, [shot])
             name = next((c["text"] for c in seen["controls"] if c["id"] == a.get("target")), "")
-            rec = {"step": n, **a, "target_text": name, "page_errors": seen["errors"]}
+            rec = {
+                "step": n,
+                "t": t_seen,
+                **a,
+                "target_text": name,
+                "page_errors": seen["errors"],
+                "dialogs": m.get("dialogs") or [],
+                "prep": m.get("prep") or [],
+                "native_fallback": bool(m.get("native_fallback")),
+            }
             log.append(rec)
             if a["action"] in ("done", "give_up"):
                 ended = {"done": "自己说做完了", "give_up": "放弃"}[a["action"]]
@@ -287,6 +368,12 @@ def run_task(
             what = f"{a['action']}「{name or (a.get('x'), a.get('y'))}」{typed}"
             result = got.get("error") or ("画面有变化" if got.get("changed") else "画面没有变化")
             history.append(f"{n}. {what} → {result}")
+        if ended == "步数用完":
+            # 最后一步的动作也会触发请求与执行；不再看一眼就关浏览器，这些机器记录就丢了（画面也留给评审）
+            seen = ui(cmd="observe", shot=str(d / f"{max_steps + 1:02d}.png"))
+            m = seen.get("machine") or {}
+            net += m.get("net") or []
+            attempts = m.get("attempts") or attempts
     finally:
         ui.close()
     last = sorted(d.glob("*.png"))[-1]
@@ -314,8 +401,104 @@ def run_task(
         "steps": len(log),
         "seconds": round(time.monotonic() - t0),
         "verdict": verdict,
+        "metrics": metrics(t0_epoch, net, attempts, log),
         "log": log,
     }
+
+
+#: 「出了一张图」的三条路：脚本图重画（``/api/engine/render``）、准备会话跑完后取运行时图（``GET /api/runtime/preview``，
+#: 「添加所选图」那条路不经过 render）、数据出图的候选缩略图（``GET …/thumbnail/:id``，不含 ``/facts``）
+_FIGURE_PATHS = {
+    ("POST", "/api/engine/render"): "render",
+    ("GET", "/api/runtime/preview"): "runtime",
+    ("GET", "/api/ai/data-figure/thumbnail/:id"): "data_figure",
+}
+
+
+def _figure_source(n: dict) -> str | None:
+    return _FIGURE_PATHS.get((n.get("method"), n.get("path")))
+
+
+def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[dict]) -> dict:
+    """机器记的数（ADR 0239 P0），报警只看这些：模型的点击数会被它自己点错放大，不作数。
+
+    * ``render_ok`` / ``render_failed`` / ``figure_via``：出图请求的成败与走的哪条路（见 ``_FIGURE_PATHS``）；
+    * ``first_figure_s``：任务开始到第一次渲染成功（含模型思考时间，所以只和自己前几晚比）；
+    * ``run_to_figure_s``：第一次渲染成功之前**最后一次**认领准备动作（点了运行 / 作答）到这次出图——中间被问、被拦时模型的思考与操作
+      都在那次动作之前，所以不算进来，最接近用户点下最后一下之后的等待；
+    * ``executions`` / ``native`` / ``fallbacks``：准备会话账本里的真实执行尝试、其中原样运行几次、执行语义换了几次；
+    * ``dialogs``：先后出现过的对话框标题（同一个连着出现只算一次）。
+    """
+    shown = [n for n in net if _figure_source(n)]
+    ok = [n["t"] / 1000 for n in shown if n["status"] < 400]
+    acts = [
+        n["t"] / 1000
+        for n in net
+        if n["method"] == "POST" and n["path"].endswith("/actions") and n["status"] < 400
+    ]
+    first = min(ok) if ok else None
+    before = [t for t in acts if first is not None and t <= first]
+    dialogs: list[str] = []
+    for r in log:
+        for d in r.get("dialogs") or []:
+            if d and (not dialogs or dialogs[-1] != d):
+                dialogs.append(d)
+    return {
+        "first_figure_s": None if first is None else round(first - t0_epoch, 1),
+        "run_to_figure_s": round(first - max(before), 1) if before else None,
+        "render_ok": len(ok),
+        "render_failed": sum(1 for n in shown if n["status"] >= 400),
+        "figure_via": sorted({_figure_source(n) for n in shown if n["status"] < 400}),
+        "prep_actions": len(acts),
+        "executions": len(attempts),
+        "native": sum(1 for a in attempts if a.get("profile") == "native"),
+        "fallbacks": sum(1 for a in attempts if "profile" in (a.get("changed") or [])),
+        "blocked_codes": sorted({a["code"] for a in attempts if a.get("code")}),
+        "native_fallback_shown": any(r.get("native_fallback") for r in log),
+        "dialogs": dialogs,
+    }
+
+
+#: 变差的判据：执行次数 / 回退次数变多，或从点运行到出图慢了一倍以上且多出 10 秒（短任务的抖动不算）
+def _worse(cur: dict, prev: dict) -> list[str]:
+    out = []
+    for k, label in (("executions", "脚本执行次数"), ("fallbacks", "回退次数")):
+        if (cur.get(k) or 0) > (prev.get(k) or 0):
+            out.append(f"{label} {prev.get(k) or 0}→{cur.get(k) or 0}")
+    a, b = prev.get("run_to_figure_s"), cur.get("run_to_figure_s")
+    if a is not None and b is not None and b > 2 * a and b - a > 10:
+        out.append(f"点运行到出图 {a}s→{b}s")
+    if a is not None and b is None and prev.get("render_ok"):
+        out.append("上一晚出过图，这一晚没出")
+    return out
+
+
+def previous_nights(out: Path, n: int = 2) -> list[dict]:
+    """同一父目录下、名字排在这一晚之前的最近 n 晚的 results.json（按任务 id 索引）；读不出的跳过。"""
+    nights = []
+    for d in sorted(
+        (p for p in out.parent.iterdir() if p.is_dir() and p.name < out.name), reverse=True
+    ):
+        try:
+            rows = json.loads((d / "results.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        nights.append({r["id"]: r.get("metrics") or {} for r in rows if "id" in r})
+        if len(nights) == n:
+            break
+    return nights
+
+
+def regressions(rows: list[dict], nights: list[dict]) -> list[str]:
+    """连续两晚变差才报（这一晚比上一晚差，上一晚也比再上一晚差）；单晚变差只在逐任务行里写。"""
+    if len(nights) < 2:
+        return []
+    out = []
+    for r in rows:
+        cur, p1, p2 = r.get("metrics"), nights[0].get(r["id"]), nights[1].get(r["id"])
+        if cur and p1 and p2 and (w := _worse(cur, p1)) and _worse(p1, p2):
+            out.append(f"{r['id']}：{'；'.join(w)}")
+    return out
 
 
 #: 除「第一次打开」外都跳过新手引导：测的是做任务的路，引导有自己的用例
@@ -345,6 +528,12 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
     if model.cost is not None:
         total += f"，约 ${model.cost:.2f}"
     md = [f"# AI 新用户试用 {time.strftime('%Y-%m-%d %H:%M')}", "", target, "", total, ""]
+    nights = previous_nights(out)
+    md += [f"⚠ 连续两晚变差 {x}" for x in regressions(rows, nights)]
+    md += [
+        "夜跑是浏览器模式：安全运行被拦后不会像桌面窗口那样静默改用原样运行（ADR 0127）；修 R 与 AI 修复两条路不在夜跑里（产品不连 AI）。",
+        "",
+    ]
     if hasattr(os, "getloadavg") and (load := os.getloadavg()[2]) > 4 * (os.cpu_count() or 1):
         md += [
             f"注意：这台机器当时很忙（15 分钟平均负载 {load:.0f}），等待与超时类的卡点先别当产品问题。",
@@ -364,6 +553,18 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
             "",
         ]
         md += [f"- **{p['kind']}**（第 {p['steps']} 步）：{p['what']}" for p in v["stuck_points"]]
+        if mt := r.get("metrics"):
+            md.append(
+                f"- 机器计数：首图 {mt['first_figure_s'] if mt['first_figure_s'] is not None else '—'} 秒"
+                f"（点运行到出图 {mt['run_to_figure_s'] if mt['run_to_figure_s'] is not None else '—'} 秒）；"
+                f"脚本执行 {mt['executions']} 次（原样运行 {mt['native']}、换执行语义 {mt['fallbacks']}）；"
+                f"准备动作 {mt['prep_actions']} 次；渲染成功 {mt['render_ok']} / 失败 {mt['render_failed']}"
+                + (f"；拦下 {', '.join(mt['blocked_codes'])}" if mt["blocked_codes"] else "")
+            )
+            if mt["dialogs"]:
+                md.append(f"- 出现过的对话框：{' → '.join(mt['dialogs'])}")
+            if nights and (prev := nights[0].get(r["id"])) and (w := _worse(mt, prev)):
+                md.append(f"- 比上一晚差：{'；'.join(w)}")
         dead = [
             x
             for x in r["log"]
@@ -425,6 +626,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             (work / "project").mkdir()
             gen.build_kit(work / "project")
+            for rel, text in TASK_FILES.get(tid, {}).items():
+                (work / "project" / rel).parent.mkdir(parents=True, exist_ok=True)
+                (work / "project" / rel).write_text(text, encoding="utf-8")
             (work / "bin").mkdir()
             backend = bw.Backend(cmd, extra, work, work / "project", bw.free_port(), work / "bin")
             backend.wait_ready()

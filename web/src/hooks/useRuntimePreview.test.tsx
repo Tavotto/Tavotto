@@ -71,6 +71,15 @@ afterEach(() => {
 })
 
 describe('按状态取图', () => {
+  it('没有这版的缓存图和仍在等响应是两种状态', async () => {
+    let finish!: () => void
+    fetchState.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null) }))
+    await act(async () => { root.render(<Probe />) })
+    expect(last).toMatchObject({ loading: true, url: null })
+    await act(async () => finish())
+    expect(last).toMatchObject({ loading: false, url: null, failed: false })
+  })
+
   it('取到之前是空的（不借用别的状态的图），取到之后挂上这一版', async () => {
     let finish!: (v: { blob: Blob; exact: boolean }) => void
     fetchState.mockImplementationOnce(

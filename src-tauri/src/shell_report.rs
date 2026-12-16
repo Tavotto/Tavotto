@@ -71,6 +71,8 @@ pub struct ReportInput {
     pub startup_phase: Option<&'static str>,
     /// 引擎起来了却没握手时安装文件核对的结论（`sidecar::install_check` 闭集，`rescue::install_check_applies`）；其余为 `None`（报告里是 `null`）。
     pub install_check: Option<&'static str>,
+    /// 握手前提前退出时未处理异常的类别（`sidecar::startup_error` 闭集 + `none`，`rescue::startup_error_applies`）；其余为 `None`（报告里是 `null`）。
+    pub startup_error: Option<&'static str>,
     pub created_at: String,
 }
 
@@ -116,6 +118,15 @@ impl ReportInput {
             .is_some_and(|v| !crate::sidecar::install_check::is_known(v))
         {
             s.install_check = Some(crate::sidecar::install_check::UNKNOWN);
+        }
+        // 出错类别只属于握手前提前退出；闭集外的值归 `none`
+        if !crate::rescue::startup_error_applies(&s.code) {
+            s.startup_error = None;
+        } else if s
+            .startup_error
+            .is_some_and(|k| !crate::sidecar::startup_error::is_known(k))
+        {
+            s.startup_error = Some(crate::sidecar::startup_error::NONE);
         }
         s
     }
@@ -180,6 +191,8 @@ pub fn build_documents(input: &ReportInput) -> (Value, Value) {
             "startup_phase": i.startup_phase,
             // 闭集结论（intact / missing / unreadable / unknown），不带路径
             "install_check": i.install_check,
+            // 闭集类别名（或 `none`），不是异常原文
+            "startup_error": i.startup_error,
         },
     });
     (manifest, report)
@@ -1002,6 +1015,13 @@ mod tests {
                     .find(|e| **e == k)
                     .expect("样例里的 install_check 在闭集里")
             }),
+            startup_error: i["startup_error"].as_str().map(|k| {
+                *crate::sidecar::startup_error::KINDS
+                    .iter()
+                    .chain([&crate::sidecar::startup_error::NONE])
+                    .find(|e| **e == k)
+                    .expect("样例里的 startup_error 在闭集里")
+            }),
             created_at: i["created_at"].as_str().unwrap().into(),
         }
     }
@@ -1127,6 +1147,42 @@ mod tests {
             input.install_check = Some("missing");
             let (_, r) = build_documents(&input);
             assert_eq!(r["failure"]["install_check"], Value::Null, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_startup_error_is_a_closed_set_kind_only_for_an_early_exit() {
+        let c = contract();
+        let mut input = sample_input(&c);
+        input.stage = "handshake".into();
+        input.code = "sidecar_exited".into();
+        let kinds = crate::sidecar::startup_error::KINDS
+            .iter()
+            .chain([&crate::sidecar::startup_error::NONE]);
+        for kind in kinds {
+            input.startup_error = Some(kind);
+            let (_, r) = build_documents(&input);
+            assert_eq!(r["failure"]["startup_error"], json!(kind));
+        }
+        // 闭集外的值（异常原文、路径）不进报告
+        input.startup_error = Some("ImportError: DLL load failed C:/Users/x");
+        let (_, r) = build_documents(&input);
+        assert_eq!(r["failure"]["startup_error"], json!("none"));
+        input.startup_error = None;
+        let (_, r) = build_documents(&input);
+        assert_eq!(
+            r["failure"]["startup_error"],
+            Value::Null,
+            "非 Windows 不收集"
+        );
+        for code in crate::rescue::CODES
+            .iter()
+            .filter(|c| !crate::rescue::startup_error_applies(c))
+        {
+            input.code = (*code).into();
+            input.startup_error = Some("dll_load");
+            let (_, r) = build_documents(&input);
+            assert_eq!(r["failure"]["startup_error"], Value::Null, "{code}");
         }
     }
 

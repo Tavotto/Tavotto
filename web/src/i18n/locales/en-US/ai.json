@@ -250,6 +250,9 @@
     "attachNoVisionOnly": "This model can't see images",
     "attachSwitch": "switch to {{model}}",
     "attachAria": "Attach files",
+    "attachOffNoAgent": "Connect an AI first, then attach files.",
+    "attachOffFull": "You’ve reached the {{max}}-file limit.",
+    "attachOffNoTarget": "Select a figure first, then attach files.",
     "kindSubscription": "Plan"
   },
   "process": {
@@ -333,6 +336,10 @@
     "mentionLabel": "Data files",
     "mentionLoading": "Reading data files…",
     "mentionEmpty": "No matching data files",
+    "dropNotProjectData": "Couldn’t copy the file to the project folder. Please add it manually, then select it with @.",
+    "dropNotImage": "Reference images must be PNG, JPEG or WebP.",
+    "dropImageNeedsFigure": "Select a figure first, then add a reference image.",
+    "dropCopied": "The file was copied to the project’s data folder.",
     "title": "Figure from data",
     "placeholder": "What do you want to see in your data? Type @ to pick a data file",
     "inputLabel": "What do you want to see in your data",
@@ -527,7 +534,7 @@
     },
     "execution": {
       "safe": "Safe mode",
-      "native": "Native mode"
+      "native": "Run as-is"
     },
     "approvedBy": {
       "policy": "Automatic by policy",
@@ -797,7 +804,13 @@
       "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
-      "unsureTitle": "Not sure about this one, skipped for now"
+      "unsureTitle": "Header row not confirmed yet. Open it to check.",
+      "menu": {
+        "label": "Data file actions",
+        "open": "Open",
+        "add": "Add to selection",
+        "remove": "Remove from selection"
+      }
     },
     "working": {
       "reading": "Reading…",

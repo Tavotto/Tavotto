@@ -100,13 +100,20 @@ order: 270
   `engine/protelemetry.py`，`tests/test_protelemetry.py` 用 AST 对着 `QuickLayoutError` / `SubmissionCheckError` 稳定码、求解器回的码、路由字面量与指标字面量对拍；
   `/api/pro/` 下的每条 POST 路由要么挂了装饰器、要么在测试里的豁免表里写明理由。**异常文字当不可信**：只在码是 `not_converged` 时才读，按闭表折成布尔。
   加稳定码 / 指标要同步 `protelemetry` 与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
+- **`script_run_result`（CONSENT_VERSION 8，2026-12-14，ADR 0239 的基线）出处只有一个：`prepsession.SessionService._done_callback` 里「这次运行最后一次尝试落定」**
+  （`_run_ended`，会话锁内、`attempt.finalized` 之后；发送在锁外 `_emit_run`）。词表与纯函数在 `engine/runtelemetry.py`（不 import `telemetry` / flask），worker 子进程一行都不加。
+  一次运行（`ledger.begin_run` 到下一次）至多一条：`RunNote.emitted` 一次性标记；报告派生函数（每次 GET 轮询都跑）不碰它。**只发终态**（`succeeded` / `failed` / `cancelled`）：
+  接上了下一次尝试（换入口 / native 回退 / 换版本重跑）、「需要输入」、失败卡上等用户点「允许并运行」都不发——后者记 `pending`，确认后接上的尝试落定时发，一直没人答则在同会话下一次运行的
+  `_claim_run`（`_flush_pending_run`）补发。被拦类别来自失败尝试的 `failure_fidelity`（`receipt.project_fidelity` 已白名单投影），**每次落定都先收进 `RunNote.blocked`**——回退之后的终态里已经没有它了。
+  先问 `telemetry.enabled()` 与 `onboardingstage.is_stage_path`，没同意连属性都不算；记录出任何错一律吞掉。不经过准备会话的运行（`tavotto run` CLI、MCP / Agent 的运行路径、旧的 `/api/engine/preparation`）不在这条事件里。
+  加稳定码 / 回退理由要同步 `runtelemetry`（`tests/test_runtelemetry.py` 对着 `pool` / `execpolicy` / `figcapture` 的常量对拍）与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
 - **编辑埋点只有一个调用点**：`documentStore.pushHistory`（commit 与 endTxn
   的共同漏斗）。一次拖动 = 一条事务 = 一条历史 = **一个事件**，不是 120 次
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史
   标签的 key**（开发者写死的稳定标识）经闭表映射，查不到落 `other`——
   标签**文案**绝不能用，它被翻译过、还插值了用户的文件名与属性名。
-- **CONSENT_VERSION 现在是 7**（2026-12-11：新事件 `pro_feature_result`，7 里只有这一项；`reconsentDelta` 按公开用户实际的起点 4 写三项新增：AI 修复记录（5）、数据出图结果（6）、高级功能结果（7））。
-  版本史：6 = `data_figure_result`（ADR 0231 三期，2026-12-04）；5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
+- **CONSENT_VERSION 现在是 8**（2026-12-14：新事件 `script_run_result`，8 里只有这一项；重新同意的说明按用户上次同意的版本分支：`saved_consent_version >= 7` 用 `reconsentDeltaOne`（只多这一项），否则用 `reconsentDelta`（从 4 升上来的四项：AI 修复记录 5、数据出图结果 6、Pro 功能结果 7、运行脚本的结果 8））。
+  版本史：7 = `pro_feature_result`（2026-12-11）；6 = `data_figure_result`（ADR 0231 三期，2026-12-04）；5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
   （2026-11-04，ADR 0155 §11，两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记）。以 `telemetry.py` 的版本史注释为准。
   以下是 3 的来历：
   **CONSENT_VERSION 3**（2026-10-16，ADR 0134：导出终态事件 `export_result` + MCP 工具调用 `mcp_tool_call`

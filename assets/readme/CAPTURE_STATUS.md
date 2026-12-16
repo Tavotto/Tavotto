@@ -57,7 +57,7 @@ because WKWebView otherwise keeps serving an earlier copy of `/assets/*`. Nothin
 | Image | Shows | Status |
 | --- | --- | --- |
 | `hero-window(.zh).png` | the packaged-app window (macOS title bar, shadow), a three-panel 150 × 125 mm layout, panel (a) selected, its position / size / scale in the right column | `current` · 2560 × 1720 |
-| `layout(.zh).png` | the same page (label (c) nudged off the y-axis tick), panel (a) selected, size in mm | `current` · replaces the 2026-09-19 file |
+| `layout(.zh).png` | the same page, panel (a) selected, size in mm | `current` · replaces the 2026-09-19 file |
 | `canvas-edit(.zh).png` | inside figure (a): the element tree, the title selected, its font / size / colour | `current` |
 | `preflight(.zh).png` | the export dialog cropped to itself; Checks reads "1 to review · 3 not verifiable" (panel (a) drawn at 79 %) — a real mid state, not staged all-clear | `current` · replaces the 2026-09-19 file |
 | `connect-ai(.zh).png` | the "Connect an AI" dialog (cropped to the dialog) | `current` |
@@ -67,3 +67,36 @@ because WKWebView otherwise keeps serving an earlier copy of `/assets/*`. Nothin
 
 `workbench*.png`, `hero.svg`, `workflow*.svg` are superseded by the rows above and no longer
 photographed; they stay until the README stops referencing them.
+
+## 2026-12-14 re-capture (1.0 interface)
+
+Capture environment: `main` @ `6285e2afe` (`v1.0.0` + 15 commits, the last being the README refresh #2895), frontend built
+from that tree, the same scripts and settings as 2026-10-26 (2880 × 1800, `examples/figures/` as
+`kinetics-paper`). The scripts were updated for the 1.0 interface rather than staged around it:
+
+- The first figure on an empty canvas now sizes the canvas to itself, and the X / Y fields appear
+  only once a canvas holds more than one figure, so `buildLayout` adds all three figures first,
+  then sets the 150 × 125 mm page, then places each panel.
+- ⌘S on a saved layout opens "Name this version"; `quickSave` leaves it empty (Escape).
+- Label (c) is no longer nudged with the arrow keys (in 1.0 the presses did not reach it, and the
+  label sits clear of the bar chart's axis); the bottom row moved from Y 70 to Y 73 mm so labels
+  (b) and (c) clear panel (a).
+- The first-run "Tutorial" chip is closed with its own close button, and notifications that carry
+  a close button are closed with it before a still is taken.
+- The AI tab no longer opens the provider list from an empty state, so `connect-ai` now shows
+  Settings → Figure assistants (Tavotto Agent row first, then the providers; China first in zh-CN).
+- The walkthrough drags the legend before enlarging its text (afterwards the same spot lands on a
+  legend entry, which only moves with the legend), waits for each re-render to finish (an edit made
+  during a render is refused), and is trimmed from the moment the page was created rather than from
+  process start.
+
+| Image | Shows | Status |
+| --- | --- | --- |
+| `layout(.zh).png` | the three-panel 150 × 125 mm page, panel (a) selected, its X / Y / W / H; the figure toolbar floats above (a) | `current` |
+| `canvas-edit(.zh).png` | inside figure (a): the element tree, the title selected, its content / font / size / colour | `current` |
+| `preflight(.zh).png` | the export dialog; Checks against "General readability" reads "1 suggestion" | `current` |
+| `connect-ai(.zh).png` | Settings → Figure assistants, cropped to the settings dialog | `current` |
+| `run-script(.zh).png` | after the run: "1 figure generated", the figure open on a new canvas; the "Opened in new canvas" note has no close button and is shown as the product leaves it | `current` |
+| `timeline(.zh).png` | the Timeline tab with two named versions and one automatic | `current` |
+| `demo(.zh).gif` | double-click into (a), select the legend, drag it, raise its text from 8 to 10 pt (~9 s) | `current` |
+| `hero-window(.zh).png` | the desktop window: a debug build of the 1.0 shell (throwaway identifier), left drawer closed, page fitted, panel (a) selected | `current` · retaken 2026-12-15. The blank windows of 12-14 were not the shell: the window server stops drawing a window while the screen is locked (and WebKit stops painting a window that is fully covered), so every frame came out a flat colour. Capture while the screen is unlocked; `TAVOTTO_HERO_SNAPS` shows whether the window ever painted |

@@ -300,6 +300,8 @@ order: 50
     里先在 `show()` 屏障按 pyplot 兜底捕获、之后又被按同一个 stem 存盘的图，来源升级为 savefig
     （钩子与会话同步各一处），调用照记，不再报「从没存过盘」。
     看护 `tests/test_savefig_capture_params.py`、`tests/bridge/test_bridge_savefig_params.py`。
+    复现磁盘原件背景由 `figcapture.savefig_background` 选同格式的第一次调用。找不到时不借用其他格式的保存参数。
+    图幅沿用 ADR 0098 的回退规则。
   * **图幅（frame，ADR 0098）**：定义这张图的那次 savefig（`figcapture.frame_call`：与原件
     同格式的第一次，否则第一次）会裁到的框就是这张图。**不复刻 tight 算法**：
     `pathgeom.savefig_frame` 用记下的参数真跑一遍 savefig 到内存、读它交给
@@ -533,7 +535,7 @@ occurrence/figure ordinal/result。看护：`tests/bridge/test_bridge_savefig_ob
 - 先按该次保存的 DPI/crop 定图幅，再由**初始化后、任何 patch 之前**的源格式候选验证
   实际文件的像素/图幅；不另画 pre-instrument 探针。PDF 经父进程 pdfbackend，科学 worker
   不新增 PDF 库。32 MiB、1600 万像素、单页 PDF 与既有 worker/renderer 超时是硬界。
-  PNG pHYs 只容许一个整数像素/米量化步，色彩管理块拒绝，不拿宽松阈值掩盖差异。
+  PNG 尺寸、像素和 pHYs 都按 eXIf 摆正后的轴比较。pHYs 每轴只容许一个整数像素/米量化步，色彩管理块拒绝，不拿宽松阈值掩盖差异。
 - 所选保存的背景在采集 FigState originals 前落到该 worker 私有 Figure/axes 的既有属性：
   默认透明背景用 Figure patch 可见性与 axes 的 none 填充/边线，保留 Figure 潜在颜色供切回不透明。
   显式 facecolor/edgecolor 按保存记录应用，auto 保留当前属性；随后仅此 selected worker 把
@@ -584,8 +586,10 @@ matplotlib 本体、实例 / 类 / 被 monkeypatch 的方法都不能是用户�
 pHYs）、native 拒绝与精确策略相同；只收 PNG（PDF 的重画摘要含时间戳，没法当确认绑定）；③ 准入走
 `artifactcontext.admit_reconstruction`：像素**逐字节**相等 `exact`、否则 `needs_confirmation` 并带差异度量
 （`pdfbackend.compare_png_extent`，无底噪无阈值），**没有任何自动接受的容差**；响应带 `source_backed:{status,
-reconstruction_sha256, metrics}`；④ 真实编辑（结构性 `figure.frame` 之外的 patch，render / preview_png / 导出同口径）必须带
+reconstruction_sha256, metrics}`；④ 真实编辑（结构性 `figure.frame` 之外的 patch）和用户选定的重画版都必须带
 `confirmed_reconstruction_sha256`，缺 → `confirmation_required`，与本次重画不等 → `reconstruction_changed`（均不可重试，不杀 worker）；
+单独的 FRAME 在对照时允许先取准入结论，导出请求保留 FRAME 则已选择重画，热 worker 生成 PDF/SVG 配对也逐份核对。
+原像素导出清空 patches。`/api/export/validate` 只预检策略和磁盘身份，不替实际导出确认重画。
 ⑤ 采用成功时 `record_adoption` 在 `data_dir()/source-backed/adoptions.json` 原子记（项目 × source_id × bytes_sha256，≤4096 条，
 满了只清已失效的、仍满就 `adoption_store_full`），写回类 / 历史类 / 同步 / specfix / invalidate / 老 GET 入口经
 `app._refuse_adopted_source` 命中即拒——**不看请求带没带 policy**；原件字节变了记录不再命中；记录文件**存在但损坏 / 版本不认识**是「状态未知」，fail closed：PNG 写回类入口一律拒、新采用被拒（绝不覆盖损坏文件），恢复方法是确认无人使用后删除 `data_dir()/source-backed/adoptions.json`（日志里有路径）。池键、out_dir、witness、

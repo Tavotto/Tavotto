@@ -22,6 +22,13 @@
 | `colorbar-range-clipped` | encoding | —（V-015，ADR 0219 第 2 期） |
 | `twin-axis-color-mismatch` | encoding | —（V-016，ADR 0219 第 2 期） |
 | `annotation-target-outside` | encoding | —（V-017，ADR 0219 第 3 期） |
+| `axis-label-missing` | visual | G-032（V-018） |
+
+`palette-line-markers` 的「没有 marker」：曲线自己的 `marker` 为空，**并且**同一坐标轴里没有一个散点系列画的是这条线的点。
+数据出图的「点 + 折线」把线和点画成两个元素，点算这条线的 marker。判据三条同时成立才抵消：散点画得出来（`visible` 不为假、`alpha` 大于 0）；
+散点填充色与曲线同色（颜色写成文字才比较，逐点着色不比）；两者是同一批数据（`data_fingerprint` 摘要相同，或有限坐标数相同——曲线遇缺失值会断开，
+摘要里留着 NaN 行而散点没有，所以退一步认有限点数；不比较数值）。指纹缺席或状态不是 `ok` = 判不了，保持报告。看护 `tests/test_preflight_line_markers_scatter.py`
+与 golden 向量 `line-markers-*`（两侧求值器 `_scatter_marks_line` / `scatterMarksLine`）。
 
 ### V-001 对数轴上有画不出来的数据
 
@@ -364,6 +371,17 @@
 - **不报**：没有箭头的文字注释；目标是别的元素 / 轴分数 / 像素坐标；非直角坐标轴；目标换算不出有限坐标；压在边上 2% 以内（标最后一个点很常见）。独立的 `FancyArrowPatch`（`ax.add_patch`）没有 `Annotation.xy`，不认。
 - **严重度**：suggestion（ADR 0219 §二 的表；升 warn 前过埋缺陷图集评测）· **修复**：none（改 xy 还是放宽范围由作者定；事实块给两种改法，以及确要指到范围外时的 `annotation_clip=False`）。问题面板归 `layout`。
 - **测试**：正常：指在曲线上、压在边上、无箭头、轴分数坐标；错误：默认 clip 越界（hidden）、`annotation_clip=False` 越界（outside）；边界：坐标区里有图像时越界照报、空白不判。
+
+### V-018 画着数据、刻度是数字的坐标轴没有标题
+
+- **预检 id**：`axis-label-missing` · **basis**：visual · **状态**：已实现（#2861）。看护：`tests/test_preflight_axis_label_missing.py`、golden `axis-label-missing-*`。
+- **依据**：数值轴的标题写明量和单位，不让读者猜 [原文；FDV ch.22，G-032]。数据出图的多系列图在没有共同量名 / 单位时纵轴标题留空（每条线叫什么在图例里），读者看到的就是一根没有名字的数值轴。
+- **主语**：一个坐标轴的一个方向（某个 axes 的 x 或 y）。事实只读 manifest：`<axes>.xlabel` / `<axes>.ylabel` 这两个 `axis_label` 元素（文字为空的标题 manifest 不登记，所以「没有这个元素」就是没有标题）、`<axes>.[xy]ticklabels_*` 的刻度文字、`autoscale.peers`。
+- **检测逻辑**：这个 axes 下有画出来的数据元素（`line` / `scatter` / `bar_series` / `errorbar`），不是内嵌小图（`inset_of`），这一方向画出来的刻度文字**全是数字**（至少两个；普通数、负号 U+2212、千分位、百分号、科学计数、对数轴的 `10^n`），且不是年份（四位、1800–2199）；
+  共享这一方向范围的轴（`peers`）合成一组，组里没有任何一根有标题，才在组里排第一的那根上报一次。x 与 y 各判各的，y 先于 x。
+- **不报**：类别名 / 日期 / 年份刻度（G-032 的例外）；隐藏了刻度文字的轴（共享轴里面的格子）；只画图像 / 色条的轴；刻度文字缺席（判不了，不冒充判过）。
+- **严重度**：suggestion · **修复**：none（量名与单位只有作者知道，Tavotto 不替用户起标题）。旧项目存下的规范快照没登记这个 id 时也按 suggestion（`UNREGISTERED_SEVERITY`，两侧同源）。
+- **测试**：正常：有标题、类别轴、年份轴、共享轴只在一格写标题；错误：纵轴 / 横轴缺标题、多系列无共同量名；边界：隐藏刻度、内嵌小图、只有一个刻度文字；判不了：没有刻度文字。外加数据出图模板按 growth.csv 配方的真 worker 用例，以及模板生成图集的「不新增报警」扫描。
 
 ### 只给助手的两类（ADR 0219 第 3 期，`inferred`，不出 issue）
 

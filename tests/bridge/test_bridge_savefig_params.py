@@ -63,6 +63,36 @@ def test_native_descriptor_carries_the_savefig_calls(tmp_path, bridge_session):
         sess.wait_event("exit")
 
 
+def test_native_export_replays_only_the_selected_save_background(tmp_path, bridge_session):
+    from PIL import Image
+
+    project = tmp_path / "proj"
+    script = SCRIPT.replace(
+        'fig.savefig("Fig1.pdf", bbox_inches="tight", pad_inches=0.02)',
+        'fig.savefig("Fig1.pdf", transparent=True)\nfig.savefig("Fig1.png", facecolor="magenta")',
+    )
+    write(project / "paper.py", script)
+    with bridge_session(project / "paper.py", cwd=str(project)) as session:
+        session.wait_event("barrier")
+        session.ensure_built()
+        for source, expected in [("png", (255, 0, 255, 255)), ("pdf", None), (None, (255,) * 4)]:
+            path = tmp_path / f"witness-{source}.png"
+            result = session.export(
+                "Fig1", [], str(path), "png", 100, require_built=True, saved_background_from=source
+            )
+            assert result.get("saved_background_from") == source
+            with Image.open(path) as image:
+                pixel = image.convert("RGBA").getpixel((1, 1))
+            if expected is None:
+                assert pixel[3] == 0
+            else:
+                assert pixel == expected
+        session.resume()
+        session.wait_event("barrier")
+        session.resume()
+        session.wait_event("exit")
+
+
 LATE_SAVE = """\
 import matplotlib
 matplotlib.use("Agg")

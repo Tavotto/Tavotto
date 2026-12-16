@@ -1,5 +1,5 @@
 import * as RP from '@radix-ui/react-popover'
-import type { ReactElement, ReactNode } from 'react'
+import { createContext, useCallback, useContext, useState, type ReactElement, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 interface PopoverProps {
@@ -32,7 +32,14 @@ interface PopoverProps {
   offset?: number
   /** 追加到浮层外壳的类名（`cn` 合并，可覆盖圆角） */
   className?: string
+  /** 浮层关闭后把焦点交给谁（给了就不再回到触发器）：输入框下的模型菜单收起后，焦点回到输入框 */
+  returnFocusTo?: () => HTMLElement | null
 }
+
+const PopoverCloseContext = createContext<(() => void) | null>(null)
+
+/** 浮层里的内容自己收起所在的浮层（选中一项就收起这类场景）；不在浮层里 = null */
+export const usePopoverClose = (): (() => void) | null => useContext(PopoverCloseContext)
 
 const stopAtPopover = (e: Event) => e.stopPropagation()
 
@@ -61,9 +68,22 @@ export function Popover({
   boundary,
   offset,
   className,
+  returnFocusTo,
 }: PopoverProps) {
+  // 自己也记着开合：不受控时内容才有办法让它收起（`usePopoverClose`）；受控时开合仍由调用方说了算
+  const [inner, setInner] = useState(false)
+  const controlled = open !== undefined
+  const change = useCallback(
+    (v: boolean) => {
+      if (!controlled) setInner(v)
+      onOpenChange?.(v)
+    },
+    [controlled, onOpenChange],
+  )
+  const close = useCallback(() => change(false), [change])
   return (
-    <RP.Root open={open} onOpenChange={onOpenChange}>
+    <PopoverCloseContext.Provider value={close}>
+    <RP.Root open={controlled ? open : inner} onOpenChange={change}>
       <RP.Trigger asChild>{trigger}</RP.Trigger>
       <RP.Portal>
         <RP.Content
@@ -92,6 +112,12 @@ export function Popover({
             const now = content.ownerDocument.activeElement
             if (now instanceof HTMLElement && now !== content.ownerDocument.body && now.isConnected && !content.contains(now)) {
               e.preventDefault()
+              return
+            }
+            const target = returnFocusTo?.()
+            if (target) {
+              e.preventDefault()
+              target.focus()
             }
           }}
           onKeyDown={(e) => e.stopPropagation()}
@@ -109,5 +135,6 @@ export function Popover({
         </RP.Content>
       </RP.Portal>
     </RP.Root>
+    </PopoverCloseContext.Provider>
   )
 }

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.rendercore.raster import RasterBuffer, RasterError
+from tavotto.rendercore.raster import RasterBuffer, RasterError, original_grid
 
 
 def _padded(width: int, height: int, channels: int, pad: int) -> tuple[bytes, int]:
@@ -19,6 +19,17 @@ def _padded(width: int, height: int, channels: int, pad: int) -> tuple[bytes, in
         row = bytes((y * 16 + i) % 256 for i in range(width * channels))
         rows.append(row + b"\xee" * pad)
     return b"".join(rows), stride
+
+
+def test_original_density_distinguishes_measured_axes_from_rounded_millimetres():
+    # 300 / 299 dpi 的差异虽小，却不可能由 0.001 mm 的舍入造成。转向后仍须分别记密度。
+    mm = (25.4, 25.4)
+    assert original_grid((300, 299), mm, mm, None, swaps=True).dpi_xy == pytest.approx((299, 300))
+    # 1200 dpi 的窄条，两边的测量误差能由同一像素间距解释。
+    size = (63, 3987)
+    physical = tuple(round(n * 25.4 / 1200, 3) for n in size)
+    grid = original_grid(size, physical, physical, None, swaps=False)
+    assert grid.dpi_xy is None and grid.size_px == size
 
 
 def test_rows_strip_the_padding_and_packed_is_height_times_row_bytes():

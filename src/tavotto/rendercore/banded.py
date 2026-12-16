@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .. import tiffwrite
 from . import raster
-from .renderchild import BAND_OVERLAP, RenderChildError, band_rows_for
+from .renderchild import BAND_OVERLAP, NativeGrid, RenderChildError, band_rows_for, grid_density
 from .renderhost import RenderHost
 
 __all__ = ["needs_bands", "write_banded"]
@@ -39,6 +39,7 @@ def write_banded(
     png: Path | None = None,
     tiff: Path | None = None,
     page: int = 0,
+    native_grid: NativeGrid | None = None,
 ) -> dict:
     """按行带渲染 `pdf` 的一页，写出要的 PNG / TIFF。`size_px` 是整页像素（调用方按页面尺寸 × dpi 独立算出，
     与 child 同一 `round()` 约定）；child 回来的每一带宽度必须等于它，否则是协议错误。回写进文件的事实。"""
@@ -57,14 +58,20 @@ def write_banded(
             f"单张预算 {host.max_pixels} 连一行宽 {width} 的带（含上下各 {BAND_OVERLAP} 行重叠）都放不下",
         )
     rows = min(band_rows_for(width), fit)
+    dx, dy = grid_density(dpi, native_grid)
     writers: list[tuple[str, object]] = []
     bands = 0
     try:
         if png is not None:
-            writers.append(("png", raster.PngStreamWriter(png, width, height, channels, dpi)))
+            writers.append(
+                ("png", raster.PngStreamWriter(png, width, height, channels, dx, dpi_y=dy))
+            )
         if tiff is not None:
             writers.append(
-                ("tiff", tiffwrite.TiffStreamWriter(tiff, width, height, channels, dpi=dpi))
+                (
+                    "tiff",
+                    tiffwrite.TiffStreamWriter(tiff, width, height, channels, dpi=dx, dpi_y=dy),
+                )
             )
         for y0 in range(0, height, rows):
             band = host.render(
@@ -74,6 +81,7 @@ def write_banded(
                 transparent=transparent,
                 page_size_pt=page_size_pt,
                 band=(y0, min(rows, height - y0)),
+                **({"native_grid": native_grid} if native_grid is not None else {}),
             )
             if (band.width, band.channels) != (width, channels):
                 raise RenderChildError(

@@ -98,6 +98,7 @@ ERROR_CODES = (
     # 作业汇总处发现基准身份对不上 → `export_basis_mismatch`。都是逐项失败，其余格式照常交付
     "eps_source_unverified",
     "eps_needs_live_figure",
+    "eps_background_unsupported",
     # 带画布标注的原图导出要 EPS：标注含 PostScript 表达不了的东西（alpha<1 等）时只这一项失败
     "eps_annotations_unsupported",
     "export_basis_mismatch",
@@ -251,6 +252,8 @@ class Produced:
     script_report: dict | None = None
     #: 见 `Output.background`：生产者如实声明，不由请求推断。
     background: str | None = None
+    #: 原样复制 / 转码的照片只认冻结源自己声明的两轴密度，供成品检查使用。
+    source_dpi: tuple[float, float] | None = None
 
 
 class Cancelled(Exception):

@@ -3,7 +3,7 @@ import { validComputedFrame, type ComputedRenderFrame } from '@/lib/chartFrame'
 import { chartRequestIdentity, chartSourceFields, type ChartRenderProfile } from '@/lib/chartSource'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { figureOriginFor, figureOriginIdentity, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
-import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf } from '@/lib/artifactValidation'
+import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, verdictFromResponse, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf, invalidateArtifactEntry } from '@/lib/artifactValidation'
 import { useMemo } from 'react'
 import { perfRenderApplied, perfRenderBegin, perfRenderResponse } from '@/perf/core'
 import { msg, type UiMessage } from '@/i18n'
@@ -43,9 +43,9 @@ import { resolvePreview, VECTOR_PREVIEW, type PreviewMetadata } from '@/lib/prev
 import { useAssetStore } from '@/store/assetStore'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
-import type { ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
 import { fileHash, recordDiagnosticEvent, variantHash } from '@/diagnostics'
-import { notifyReconstructionReview } from '@/store/sourceBackedReview'
+import { notifyReconstructionReview, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 
 /** 回包到达时用户已点「停止」：内部信号，走 `render()` 的 catch 统一收尾，不外露 */
@@ -262,6 +262,11 @@ export function renderKey(fileId: string, patches: unknown[], guard?: unknown, c
 export function renderKeyOf(panel: PanelObject): string {
   const origin = figureOriginFor(panel)
   return renderKey(panel.fileId, panel.overrides, origin === undefined ? adoptionGuardOf(panel) : undefined, panel.chart, panel.chartSource, origin, panel.chartFrame?.renderProfile)
+}
+
+/** 这个变体是否仍属于画布上的某个副本（不含只留作撤销或显示退路的旧值）。 */
+export function hasRenderVariant(objects: readonly CanvasObject[], fileId: string, key: string): boolean {
+  return objects.some(o => o.type === 'panel' && o.fileId === fileId && renderKeyOf(o) === key)
 }
 
 /** Display history is confined to one historical input; ordinary Python keeps its original index. */
@@ -862,7 +867,15 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             (res.preview?.mode !== 'raster' && !res.svg))) {
             throw new EngineError('The chart response has no paired SVG and geometry.', '', 'chart_render_pair_missing')
           }
-          if (artifactValidation) verifiedSource(res.artifact_source, fileId, policyOfGuard(artifactValidation), artifactValidation)
+          if (artifactValidation) {
+            verifiedSource(res.artifact_source, fileId, policyOfGuard(artifactValidation), artifactValidation)
+            // FRAME 渲染也给对照窗口提供几何，允许取回新结论。只有仍是用户核对过
+            // 的那一版才能进入这把缓存键，不能用新的像素配旧的确认。
+            if ('policy' in artifactValidation &&
+                verdictFromResponse(res.source_backed).reconstructionSha256 !== artifactValidation.reconstructionSha256) {
+              throw new ArtifactValidationError('reconstruction_changed')
+            }
+          }
           perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏
@@ -1172,7 +1185,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     retryArtifactEntry()
   },
 
-  markStale: (fileIds) =>
+  markStale: (fileIds) => {
+    invalidateArtifactEntry(fileIds)
+    const review = useSourceBackedReview.getState()
+    if (review.request && fileIds.includes(review.request.fileId)) review.clear()
     set((s) => {
       const byKey = { ...s.byKey }
       const tracked = { ...s.tracked }
@@ -1202,7 +1218,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         })
       }
       return { byKey, tracked, recent, stopped }
-    }),
+    })
+  },
 
   reset: (fileId) =>
     set((s) => {

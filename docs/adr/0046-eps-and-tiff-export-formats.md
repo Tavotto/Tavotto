@@ -13,7 +13,7 @@
 | TIFF 由谁写 | 与 PNG **同一次栅格化**（`Canvas.save_tiff` / `pdfbackend.original_tiff`），编码器是纯标准库的 `tavotto/tiffwrite.py`（Baseline TIFF + Deflate，无损）。worker 直连那条路（MCP `tavotto_export`）由 matplotlib 经 Pillow 写，压缩同样钉成 Deflate |
 | EPS 由谁写 | **只有 worker 侧的 matplotlib**（`savefig(format="eps")`，`ps.fonttype 42`）。父进程的 PyMuPDF 没有 PostScript 写入器 |
 | EPS 给不出的两档 | `scope=canvas` → `eps_not_for_canvas`；`scope=original` 但注册表里没有这张图的脚本 → `eps_needs_script`。**逐项失败、其余格式照常交付（`partial`）**，磁盘上不出现一个栅格化后裹一层 PS 的冒牌矢量 |
-| 一个作业一份快照 | 同一次作业里要了 EPS，PDF/PNG/TIFF 也让 worker **现画**（`rerender`），四个格式出自同一次脚本运行；不要 EPS 时行为一个字节不变 |
+| 一个作业一份快照 | 使用画布选中的原件或重画帧。磁盘原件和 EPS 的对应关系见第 6 节 |
 | 界面 | 四个格式按钮；EPS 不可用时**禁用并说原因**（`epsUnavailable.canvas_scope` / `no_script`），请求里自动不带它；只勾 EPS 又切到画布时主按钮灰。透明背景开关的标签改成「仅 PNG / TIFF」 |
 | TIFF 元数据 | 分辨率标签：画布 / 矢量源栅格化 = ppi；位图源**只写源文件自己声明过的**密度（`dpi_source == "metadata"`），假定值不进用户文件，没有就写 `ResolutionUnit = 1`（没有绝对单位） |
 | 遥测 | `export_completed` 的形状不变（仍只有 `pdf` / `png` 两个布尔）——加字段要动代理白名单与同意版本，这次不做 |
@@ -61,19 +61,15 @@ runtime 素材放行，磁盘面板看素材清单里的 `script`），`buildExp
 
 ### 2b. 「一个作业 = 一份快照」延伸到 EPS
 
-没有 override 的图，PDF/PNG 原来取**磁盘上的产物**；EPS 却必须由 worker **现在**画。
-两者之间隔着一次脚本运行：脚本改过而产物没重跑时，同一次导出会交出两个时刻的图。
-处置：请求里有 EPS 时 `_resolve_panel_source(..., rerender=True)`，有脚本就重画（与带
-override 的路完全相同），四个格式出自同一次运行；没有 EPS 时 `rerender` 为假，行为不变
-（`test_pdf_alone_still_uses_the_disk_file_when_nothing_forces_a_rerender` 钉住反面）。
+磁盘图和脚本可能来自两个时刻。旧实现让所有格式跟随 EPS 一起重画。
+第 6 节修订了这条规则，所有格式跟随画布选中的来源。
 
 ### 2c. EPS 的已知限制（写进界面，不静默）
 
 * **不支持透明度**：matplotlib 的 PS 后端把半透明元素画成不透明（它自己会打一条日志）。
   格式按钮下的提示写着「不支持透明度」，`transparent` 开关本来就只对位图起作用。
 * **文字按 Type 42 嵌入**（`figsession.export_font_context`，与 PDF 同一条 T-122 纪律）。
-* **画布标注不会出现在 EPS 里**——EPS 只在 `scope=original` 存在，而那个 scope 里本来就
-  没有画布对象；这不是丢内容，是这条路的定义。
+* **画布标注**按第 5 节叠加，遇到无法表达的透明度按该节处理。
 
 ## 3. TIFF：无损、带 dpi、不编造密度
 
@@ -102,7 +98,7 @@ override 的路完全相同），四个格式出自同一次运行；没有 EPS 
   + Pillow 第三把尺；多 strip、行填充、未知密度、标签升序。
 * `tests/test_export_pipeline.py`：画布 TIFF 与 PNG 逐像素相同、透明 alpha、矢量源按 ppi、
   位图源保网格 + 只写声明过的密度、画布 EPS 逐项失败、无脚本 EPS 逐项失败、有脚本时 EPS
-  来自 worker 且 PDF 同一次重画、无 EPS 时不碰 worker。
+  来自 worker 且与选中的 PDF 重画帧同次执行、未编辑的 PDF 单独交付时不碰 worker。
 * `tests/test_worker_roundtrip.py`：真 matplotlib 出 EPS（DSC 头、BoundingBox、Type 42）与
   TIFF（Deflate、dpi 标签、zlib 解得开）。
 * `web/src/lib/exportRequest.test.ts` / `ExportDialog.test.tsx`：可用性闭集、请求不带不可用的
@@ -123,3 +119,23 @@ PostScript 没有透明：标注含常量 alpha<1、透明组、位图、外来�
 不静默变不透明**。**不使用 Ghostscript 或任何外部转换程序**（Artifex 双许可会重新引入商业版阻断项，`docs/legal/COMMERCIAL_EDITION_RIGHTS_POLICY.md`；与 ADR 0072 去 PyMuPDF 同因）；
 RenderCore 能力表里整版画布的 `eps` 仍是 `unsupported`，EPS 叠加只服务这一条原图路径。
 看护：`tests/test_export_original_annotations.py`（外层结构 / 原样嵌入 / 无位图运算符 / 半透明逐项失败；本机有 gs 时**仅在测试里**把 EPS 栅格化与同请求的 PNG 比标注区域）。
+
+## 6. 补记（2026-12-14）加选 EPS 时仍按画布选中的图交付
+
+旧做法让未编辑的 PDF、位图随 EPS 一起重画。如果用户保留了原件，而脚本后来改了数据或样式，
+仅多勾一个格式就会把所有成品换成另一张图。裁剪和标注也会落在错误的内容上。
+
+用户已选重画帧、图内有编辑或使用运行时素材时，导出沿用同一份执行回执。选中磁盘原件时先冻结原件，
+PDF、PNG、TIFF、SVG 继续使用这份来源。只有要写 EPS 时才检查已经运行的 Figure。能用已绑定的快照时核对回执，
+否则按原件的保存方式生成未裁剪的候选图，用既有的零编辑核验比较图幅和像素。通过后，由同一次执行序列化矢量 EPS。
+核验与序列化之间运行了新脚本，或候选图不符，只让 EPS 一项报告 `eps_source_unverified`。不启动冷脚本。
+
+上述规则也适用于加了留白、蒙版和标注的原图。由 `tests/test_script_backed_policy.py` 用真实脚本和原件对拍。
+
+磁盘 PDF 自动配上的 SVG 只负责 SVG 那一项。用户明确选了文档快照时才以快照中的 PDF 为准。
+核对 PDF 时保留 RGBA，防止白底遮住下层标注。读取旧的自动配对时也要核对，因为早期记录只在白底上比过。
+
+若脚本只在保存某种格式时指定了底色，复现原件时沿用那次保存的底色、边色与透明设置。
+未填色处在 EPS 里也可留空。半透明的画纸会被 PostScript 画成实色，这一项报告
+`eps_background_unsupported`，其余格式继续交付。由 `tests/test_export_svg.py` 覆盖多格式、
+替换磁盘原件和旧版透明度核对。

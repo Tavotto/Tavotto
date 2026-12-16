@@ -1300,7 +1300,7 @@ export function emptyDocument(): FigureDocument {
 
 export const ROTATIONS: PanelRotation[] = [0, 90, 180, 270]
 
-export function panelRotation(o: PanelObject): PanelRotation {
+export function panelRotation(o: { rotation?: number }): PanelRotation {
   const q = (((Math.round((o.rotation ?? 0) / 90) % 4) + 4) % 4) * 90
   return q as PanelRotation
 }
@@ -1309,14 +1309,40 @@ export function panelRotation(o: PanelObject): PanelRotation {
 export const rotationSwaps = (r: PanelRotation) => r === 90 || r === 270
 
 /** 内容（未旋转）在页面上的显示尺寸 */
-export function panelContentSize(o: PanelObject): { w: number; h: number } {
+export function panelContentSize(o: { w: number; h: number; rotation?: number }): { w: number; h: number } {
   return rotationSwaps(panelRotation(o)) ? { w: o.h, h: o.w } : { w: o.w, h: o.h }
 }
 
 /** 内容未裁剪时的完整显示尺寸（缩放 % / 等效字号 / Fit 都以它为准） */
-export function panelFullSize(o: PanelObject): { w: number; h: number } {
+export function panelFullSize(o: { w: number; h: number; rotation?: number; crop?: CropRect }): { w: number; h: number } {
   const c = panelContentSize(o)
   return { w: c.w / (o.crop?.w ?? 1), h: c.h / (o.crop?.h ?? 1) }
+}
+
+interface SourceGrid {
+  sourceKind?: string
+  pixelWidth?: number | null
+  pixelHeight?: number | null
+}
+
+/** 位图源：裁剪四边吸附到源像素网格（至少留 1 px）；不知道像素网格就原样 */
+export function originalExportCrop(
+  panel: Pick<PanelObject, 'crop'> | null | undefined,
+  spec?: SourceGrid | null,
+): CropRect | undefined {
+  const c = panel?.crop
+  if (!c || !cropInBounds(c)) return undefined
+  const pw = spec?.sourceKind === 'raster' ? spec.pixelWidth : null
+  const ph = spec?.sourceKind === 'raster' ? spec.pixelHeight : null
+  const axis = (start: number, len: number, n: number | null | undefined): [number, number] => {
+    if (!n || n <= 0 || !Number.isInteger(n)) return [start, len]
+    const a = Math.min(n - 1, Math.max(0, Math.round(start * n)))
+    const b = Math.max(a + 1, Math.min(n, Math.round((start + len) * n)))
+    return [a / n, (b - a) / n]
+  }
+  const [x, w] = axis(c.x, c.w, pw)
+  const [y, h] = axis(c.y, c.h, ph)
+  return x === 0 && y === 0 && w === 1 && h === 1 ? undefined : { x, y, w, h }
 }
 
 /**
@@ -1326,16 +1352,16 @@ export function panelFullSize(o: PanelObject): { w: number; h: number } {
  */
 export function originalExportBox(
   panel: Pick<PanelObject, 'crop' | 'rotation'> | null | undefined,
-  sizeMm: { widthMm: number; heightMm: number },
+  sizeMm: { widthMm: number; heightMm: number } & SourceGrid,
 ): { w: number; h: number } {
   let w = sizeMm.widthMm
   let h = sizeMm.heightMm
-  const c = panel?.crop
-  if (c && cropInBounds(c)) {
+  const c = originalExportCrop(panel, sizeMm)
+  if (c) {
     w *= c.w
     h *= c.h
   }
-  return panel && rotationSwaps(panelRotation(panel as PanelObject)) ? { w: h, h: w } : { w, h }
+  return panel && rotationSwaps(panelRotation(panel)) ? { w: h, h: w } : { w, h }
 }
 
 /** 未裁剪的完整内容尺寸对应的原生长宽比（mm 口径，与 nativeW/H 同源） */

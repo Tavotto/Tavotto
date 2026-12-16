@@ -3,14 +3,14 @@
   "platform": {
     "system": "Darwin",
     "machine": "arm64",
-    "python": "3.13.16"
+    "python": "3.14.8"
   },
   "versions": {
-    "uharfbuzz": "0.56.2",
-    "fonttools": "4.66.0",
-    "pikepdf": "10.13.0.post1",
-    "pypdfium2": "5.13.0",
-    "pdfium": "153.0.7999.0",
+    "uharfbuzz": "0.57.0",
+    "fonttools": "4.67.0",
+    "pikepdf": "10.17.0",
+    "pypdfium2": "5.14.0",
+    "pdfium": "156.0.8076.0",
     "rendercore": "rendercore-0.1"
   },
   "inputs": {
@@ -26,8 +26,8 @@
   },
   "outputs": {
     "u07.pdf": {
-      "sha256": "0b92daf152020ad9bdee58b9b0b8a23d9385be424fda5de25cb35eece7b22b60",
-      "bytes": 8237
+      "sha256": "aec26873cc72e4af753aa12ef75a0f2a4234778790a9f0d2fe55dfed42f52fbc",
+      "bytes": 8271
     },
     "u07_pdfium.png": {
       "sha256": "c5949027ac3b61c71f87cbd8a4967ddb4af73a65e570ffc5d8782ede193ae379",
@@ -337,7 +337,7 @@
     {
       "name": "pdf.deterministic",
       "ok": true,
-      "sha256": "0b92daf152020ad9bdee58b9b0b8a23d9385be424fda5de25cb35eece7b22b60"
+      "sha256": "aec26873cc72e4af753aa12ef75a0f2a4234778790a9f0d2fe55dfed42f52fbc"
     },
     {
       "name": "pdf.imported_pages",

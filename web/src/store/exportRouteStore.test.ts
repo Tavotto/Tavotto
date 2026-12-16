@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { offerKeyOf, routeKeyOf, useExportRouteStore } from './exportRouteStore'
 import type { ExportRequestInput } from '@/lib/exportRequest'
+import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
 import { setCurrentProjectId } from '@/lib/session'
 import type { PanelChartState, PanelObject } from '@/types/document'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
@@ -37,6 +38,22 @@ afterEach(() => {
 })
 
 describe('routeKeyOf：影响来源的输入变了键就变', () => {
+  it.each(['canvas', 'original'] as const)('%s 同一份 PNG 从原像素切到脚本重画，来源和 EPS 计划一起换代', (scope) => {
+    const panel: PanelObject = {
+      id: 'p', type: 'panel', fileId: 'photo.png', fileKind: 'raster', script: 'plot.py',
+      x: 0, y: 0, w: 10, h: 10, nativeW: 10, nativeH: 10,
+      overrides: [{ gid: 'figure', prop: 'frame', value: 'figsize' }],
+      sourceBackedFigure: {
+        version: 1, policy: SCRIPT_BACKED_SOURCE_POLICY, sourceId: 'photo.png', bytesSha256: 'a'.repeat(64), sizeBytes: 123,
+        status: 'reconstructed', reconstructionSha256: 'b'.repeat(64), confirmedAt: '2026-10-20T10:00:00.000Z',
+      },
+    }
+    const disk = withPanel(panel, scope)
+    const live = withPanel({ ...panel, showsRedraw: true }, scope)
+    expect(routeKeyOf(disk)).not.toBe(routeKeyOf(live))
+    expect(offerKeyOf(disk)).not.toBe(offerKeyOf(live))
+  })
+
   it.each(['original', 'canvas'] as const)('%s 历史来源完整引用及原序编辑进入缓存键', (scope) => {
     const panel: PanelObject = { ...chartPanel(), chart: undefined, figureOrigin: {
       version: 1, snapshot: { version: 1, sourceId: 'scene.svg', snapshotId: 'a'.repeat(64),

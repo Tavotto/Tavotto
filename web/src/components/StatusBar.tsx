@@ -53,7 +53,7 @@ const RAIL_MAX = 3
  * 2026-10-07 设计审计 §10.1；此前是圆角 10 的方盒，与同一角落的 toast 两种浮盒）。
  */
 const HUD_BOX =
-  'inline-flex min-h-7 max-w-full items-center rounded-full bg-surface px-3 py-1 text-sm text-ink-2 shadow-pop'
+  'inline-flex min-h-7 max-w-full items-center rounded-full glass-chrome px-3 py-1 text-sm text-ink-2 shadow-pop'
 
 /** 工具提示与它上方 / 下方那条通知之间留的缝（px） */
 export const HUD_NOTICE_GAP = 6
@@ -204,7 +204,9 @@ function Toast({
       className={cn(
         // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
         // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）
-        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full bg-surface py-1 pl-3.5 pr-1.5 text-sm text-ink shadow-pop',
+        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 pr-1.5 text-sm text-ink shadow-pop',
+        // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
+        error ? 'bg-surface' : 'glass-chrome',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
       )}
     >
@@ -216,7 +218,7 @@ function Toast({
         subline ? (
           <div className="flex min-w-0 flex-1 flex-col py-0.5">
             <SwapText className="min-w-0" text={text} />
-            <span data-toast-subline="" className="min-w-0 text-xs leading-4 text-ink-3">{subline}</span>
+            <span data-toast-subline="" className="min-w-0 text-xs leading-4 text-ink-2">{subline}</span>
           </div>
         ) : (
           <SwapText className="min-w-0 flex-1" text={text} />

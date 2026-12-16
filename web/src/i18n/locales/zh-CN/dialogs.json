@@ -181,6 +181,8 @@
     "resultWarnings_other": "有 {{count}} 条提示，见详情",
     "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
     "previewFit": "适合大小",
+    "previewLoading": "正在加载预览…",
+    "previewIncomplete": "预览不完整",
     "previewModeLabel": "预览方式",
     "previewModeFigure": "原图预览",
     "previewModeLayout": "版面预览",
@@ -1277,6 +1279,7 @@
           "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
           "data_figure_result": "数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。",
           "pro_feature_result": "{{pro}} 功能的运行结果：使用了哪一项、是否完成及未完成的原因代码、图的数量与耗时分档；不含文件名、图中文字和数据内容。",
+          "script_run_result": "运行脚本的结果：这次运行执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
           "app_started": "应用启动：桌面版还是浏览器版。",
           "canvas_created": "新建画布：空白、来自项目还是复制。",
           "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -1603,11 +1606,11 @@
           "launcher": "加启动脚本",
           "launcherEnv": "启动脚本里设 {{env}}",
           "data_link": "把 {{asked}} 指到 {{linked}}",
-          "execution": "改用{{mode}}运行"
+          "execution": "改用{{mode}}"
         },
         "mode": {
-          "safe": "安全模式",
-          "native": "本机 Python"
+          "safe": "安全运行",
+          "native": "本机 Python 运行"
         },
         "shape": {
           "env_var_missing": "缺环境变量",
@@ -1620,7 +1623,7 @@
           "script_is_library": "只定义了函数",
           "missing_dependency": "缺少包",
           "script_uses_gui_dialog": "会弹文件对话框",
-          "safe_file_operation_blocked": "安全模式拦下了文件操作",
+          "safe_file_operation_blocked": "安全运行下无法完成文件操作",
           "other": "其他问题"
         },
         "clearBody_other": "删掉全部 {{count}} 条？删了找不回。",
@@ -2184,6 +2187,7 @@
         "unauthorized": "Key 无效或已过期。",
         "network": "连不上服务商。",
         "timeout": "连接超时。",
+        "badResponse": "未能获取该地址的型号列表，请核对后重试。",
         "planUsageDisabled": "未允许使用订阅额度"
       },
       "checkConnection": "检查连接",
@@ -2354,6 +2358,7 @@
         "rate_limited": "试得太频繁了，过一会儿再试",
         "network": "连不上授权服务器，检查网络后再试",
         "server": "授权服务暂时不可用，请稍后再试",
+        "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
         "client_error": "没能完成，请稍后再试"
       },
       "lock": {
@@ -2368,6 +2373,8 @@
         "nameTitle": "名字只保存在这台电脑上",
         "engrave": "刻上你的名字",
         "rename": "重新刻名",
+        "publicLabel": "在官网支持页展示此名字",
+        "publicTitle": "勾选后，铭牌上的名字会与编号、颁发日期一同公开展示在 tavotto.com 支持页；取消勾选后约 10 分钟内撤下。",
         "turnTitle": "拖一下可以翻面",
         "issued": "ISSUED ON"
       },
@@ -2458,7 +2465,8 @@
     "neverScripts": "脚本与源码",
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
-    "reconsentDelta": "比上次多了三项：AI 修复的过程与结果（涉及常见公开软件包时，会带上包名和版本号）、数据出图的结果、{{pro}} 功能的运行结果；均只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
+    "reconsentDelta": "比上次多了四项：AI 修复的过程与结果（涉及常见公开软件包时，会带上包名和版本号）、数据出图的结果、{{pro}} 功能的运行结果、运行脚本的结果；均只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
+    "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",

@@ -98,9 +98,24 @@ def test_link_rejects_bad_requests(project, ext, tmp_path):
     f = ext / "growth.csv"
     assert link(client, f).get_json()["code"] == "data_link_not_found"  # 文件不是文件夹
     (figs / "inner").mkdir()
-    assert link(client, figs / "inner").get_json()["code"] == "data_link_overlaps_project"
-    assert link(client, figs).get_json()["code"] == "data_link_overlaps_project"
     assert link(client, figs.parent).get_json()["code"] == "data_link_overlaps_project"
+    assert client.get("/api/ai/data-link").get_json()["linked"] is False
+
+
+def test_link_to_the_project_itself_or_a_subfolder_is_not_an_error(project, ext):
+    """#2859：选项目自己的目录 / 里面的子目录不是死胡同——数据本来就在项目里，等同「用项目自己的数据」，不报错、不写记录。"""
+    m, client, figs, _ = project
+    (figs / "inner").mkdir()
+    (figs / "growth.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    for folder in (figs, figs / "inner"):
+        resp = link(client, folder)
+        assert resp.status_code == 200
+        assert resp.get_json()["linked"] is False
+    assert client.get("/api/ai/data-link").get_json()["linked"] is False
+    assert [f["path"] for f in listing(client)["files"]] == ["growth.csv"]
+    # 之前关联过外部文件夹：改选项目自己的目录 = 以项目自己的数据为准，断开外部那份
+    assert link(client, ext).get_json()["linked"] is True
+    assert link(client, figs).get_json()["linked"] is False
     assert client.get("/api/ai/data-link").get_json()["linked"] is False
 
 

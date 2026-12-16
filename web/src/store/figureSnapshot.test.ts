@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
 import { buildExportRequest } from '@/lib/exportRequest'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type FigureSnapshot, type PanelObject, type ProjectDocument } from '@/types/document'
@@ -440,6 +441,38 @@ describe('immutable Figure snapshot association', () => {
     }).request
     expect(request.original).not.toHaveProperty('figure_snapshot')
     expect(request.original?.overrides).toBeUndefined()
+  })
+
+  it.each(['original', 'reconfirmed', 'replaced'])('does not attach an earlier PNG redraw to the same FRAME after %s', change => {
+    const fileId = 'plot.png'
+    s().commit(literal('review'), d => {
+      d.objects[0] = {
+        ...panel('p1', fileId), fileKind: 'raster', showsRedraw: true,
+        overrides: [{ gid: 'figure', prop: 'frame', value: 'figsize' }],
+        sourceBackedFigure: {
+          version: 1, policy: SCRIPT_BACKED_SOURCE_POLICY, sourceId: fileId,
+          bytesSha256: 'a'.repeat(64), sizeBytes: 10, status: 'reconstructed',
+          reconstructionSha256: 'b'.repeat(64), confirmedAt: '2026-10-20T10:00:00.000Z',
+        },
+      }
+    })
+    mergeSavedFigureSnapshots(saved(), { p1: ref(fileId) })
+    const pending = saved()
+    s().commit(literal('crop'), d => {
+      const p = d.objects[0] as PanelObject
+      p.crop = { x: 0.1, y: 0.2, w: 0.8, h: 0.7 }
+      p.flipH = true
+    })
+    expect(currentPanel().figureSnapshot).toEqual(ref(fileId))
+    s().commit(literal('change source'), d => {
+      const p = d.objects[0] as PanelObject
+      if (change === 'original') delete p.showsRedraw
+      if (change === 'reconfirmed') p.sourceBackedFigure!.reconstructionSha256 = 'c'.repeat(64)
+      if (change === 'replaced') p.sourceBackedFigure!.bytesSha256 = 'd'.repeat(64)
+    })
+    expect(currentPanel().figureSnapshot).toBeUndefined()
+    mergeSavedFigureSnapshots(pending, { p1: ref(fileId) })
+    expect(currentPanel().figureSnapshot).toBeUndefined()
   })
 
   it('transmits refs only for the corresponding source in original and canvas exports', () => {

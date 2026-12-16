@@ -21,6 +21,7 @@ from test_mcp_layout_binding import (  # noqa: E402
     SPINE,
     _open,
     _panel,
+    _runtime_panel,
     _state,
     _write_layout,
 )
@@ -265,3 +266,39 @@ def test_failed_write_restores_the_session_even_if_the_rollback_render_fails(
     assert session.patches == before_patches
     assert session.manifest == before_manifest
     assert _panel_of(path)["overrides"] == [FONT]
+
+
+def test_writing_back_a_runtime_panel_drops_the_stale_receipt_and_undo_restores_it(project, worker):
+    """#2914：脚本图子图的写回改了输入，旧的输出归档收据（`patchHash` 对不上了）与桌面同一处置——摘掉；撤销整份还原。"""
+    path = _write_layout(project, "组图", [_runtime_panel("o_panel001", [FONT]), _other()])
+    receipt = _panel_of(path)["figureSnapshot"]
+    sid = _open(project)["session_id"]
+    body = _body(_apply(sid, [FONT, SPINE]))
+    assert "layout_written" in body, body
+    written = _panel_of(path)
+    assert {p["prop"] for p in written["overrides"]} == {"fontsize", "spine_top"}
+    assert "figureSnapshot" not in written
+    # 摘掉收据之后仍是能绑的活图：下一次调用没被自己的写回解绑，还能再写
+    assert "binding" not in _state(sid) and bridge.get_session(sid).binding is not None
+    again = _body(_apply(sid, [FONT, SPINE, DIRECTION]))
+    assert "layout_written" in again, again
+    undo = _call(
+        "tavotto_layout_annotate_undo",
+        {
+            "project_path": str(project),
+            "layout": "组图",
+            "undo_token": again["layout_written"]["undo_token"],
+        },
+    )
+    assert not undo.get("isError"), _body(undo)
+    first = _call(
+        "tavotto_layout_annotate_undo",
+        {
+            "project_path": str(project),
+            "layout": "组图",
+            "undo_token": body["layout_written"]["undo_token"],
+        },
+    )
+    assert not first.get("isError"), _body(first)
+    restored = _panel_of(path)
+    assert restored["figureSnapshot"] == receipt and restored["overrides"] == [FONT]

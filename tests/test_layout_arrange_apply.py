@@ -303,3 +303,16 @@ def test_digest_of_the_arranged_canvas_is_what_the_agent_reads_back(
     canvas = lr.check_canvas(la._canvas(la.open_layout(project, "组图").doc, None))
     digest = ld.build(canvas, scope=[o["id"] for o in canvas["objects"] if o["type"] == "panel"])
     assert [f["label"] for f in digest["figures"]] == ["(b)", "(a)"]
+
+
+def test_a_legend_that_cannot_be_moved_is_named_in_the_agent_failure_text():
+    """图例挪不开（`QuickLayoutError.why`）：Agent 读到的不是「减少张数」那句通用话。"""
+    from tavotto.engine import quicklayout
+
+    assert "图例" in aa.failure_text("not_converged", "legend_overlap")
+    assert aa.failure_text("not_converged") == aa.FAILURE_TEXT["not_converged"]
+    exc = aa.ArrangeApplyError("not_converged", "x", "legend_overlap")
+    assert exc.why == "legend_overlap"
+    assert (
+        quicklayout.QuickLayoutError("not_converged", why="legend_overlap").why == "legend_overlap"
+    )

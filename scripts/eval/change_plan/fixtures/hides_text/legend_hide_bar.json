@@ -1,0 +1,21 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.legend",
+     "prop": "visible",
+     "value": false
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "visible",
+     "value": false
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

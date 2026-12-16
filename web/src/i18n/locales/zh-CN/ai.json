@@ -241,6 +241,9 @@
     "attachNoVisionOnly": "这个模型看不了图",
     "attachSwitch": "换成 {{model}}",
     "attachAria": "附文件",
+    "attachOffNoAgent": "请先连接 AI，再附加文件。",
+    "attachOffFull": "已附满 {{max}} 个文件。",
+    "attachOffNoTarget": "请先选中一张图，再附加文件。",
     "kindSubscription": "订阅"
   },
   "process": {
@@ -323,6 +326,10 @@
     "mentionLabel": "数据文件",
     "mentionLoading": "正在读取数据文件…",
     "mentionEmpty": "没有匹配的数据文件",
+    "dropNotProjectData": "未能复制到项目文件夹，请手动放入后用 @ 选入。",
+    "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
+    "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
+    "dropCopied": "文件已复制到项目的 data 文件夹。",
     "title": "从数据出图",
     "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
     "inputLabel": "想从数据里看到什么",
@@ -514,8 +521,8 @@
       "builtin": "内置执行器"
     },
     "execution": {
-      "safe": "安全模式",
-      "native": "原生模式"
+      "safe": "安全运行",
+      "native": "原样运行"
     },
     "approvedBy": {
       "policy": "按规则自动",
@@ -783,7 +790,13 @@
       "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
-      "unsureTitle": "没认准，先不用"
+      "unsureTitle": "表头位置尚未确认，点开后可以核对。",
+      "menu": {
+        "label": "数据文件操作",
+        "open": "打开",
+        "add": "加入选择",
+        "remove": "移出选择"
+      }
     },
     "working": {
       "reading": "正在读…",

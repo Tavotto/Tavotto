@@ -110,7 +110,7 @@ export function VendorRow({
         </StatusPill>
       ) : checking ? null : (
         // 出错：小红点 + 普通字，不套胶囊（跟右边的按钮拉开一点）
-        <span data-connect-state={connection.state} className="mr-1 inline-flex items-center gap-1.5 text-sm text-ink-2">
+        <span data-connect-state={connection.state} className="mr-1 inline-flex items-center gap-1.5 text-pretty text-sm text-ink-2">
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
           {checkable ? probeReasonText(reason) : connectionErrorText(connection)}
         </span>

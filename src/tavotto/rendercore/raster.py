@@ -15,8 +15,8 @@
   PDF `/SMask` 同一语义；PDFium 的 `FPDFBitmap_BGRA` 也是非预乘（`BGRA_Premul` 才是预乘，
   我们不请求它）。`premultiplied` 字段恒 False，留着是让「把 premultiplied 当 straight」这条
   must_fail 有一个能断言的主语。
-* `colorspace = "srgb"`：8 bit sRGB / DeviceRGB，不做色彩管理（源 PNG 的 gAMA / iCCP 不解释，
-  与旧后端相同）。
+* `colorspace = "srgb"`：8 bit sRGB / DeviceRGB。位图源的 ICC / PNG gAMA 由 `rasterio` 在进入
+  本层之前转换，写入器与像素编码器不再做第二次转换。
 * `dpi`：物理密度；`None` = 不知道（TIFF 写「没有绝对单位」，PNG 不写 pHYs）——不编一个数。
 * **所有权**：`samples` 是本对象自己的 `bytes`（不可变），构造时从 PDFium / Pillow 的缓冲**复制**
   出来；native 对象在复制完成后就可以释放，本对象的生命周期与它无关（RC-050 must_fail：
@@ -49,6 +49,54 @@ class RasterError(ValueError):
 
 
 @dataclass(frozen=True)
+class OriginalGrid:
+    """单图合成的目标网格。页面与所有标注保留逻辑坐标，栅格化时统一换算成像素。"""
+
+    size_px: tuple[int, int]
+    dpi: float
+    dpi_xy: tuple[float, float] | None = None
+    sampling: tuple[float, float, float, float] | None = None
+
+
+def original_grid(
+    source_px: tuple[int, int],
+    figure_mm: tuple[float, float],
+    page_mm: tuple[float, float],
+    pad_mm: tuple[float, float, float, float] | None,
+    *,
+    swaps: bool,
+) -> OriginalGrid:
+    """各轴像素数以源图密度为准，转 90° 时对调。与前端 originalRasterGrid 同源。"""
+    fw, fh = figure_mm
+    dx, dy = source_px[0] * 25.4 / fw, source_px[1] * 25.4 / fh
+    # 素材宽高按 0.001 mm 取整，短边反推的密度误差乘到长边可能多出整行像素。
+    dpi = dy if fh > fw else dx
+    if swaps:
+        dx, dy = dy, dx
+    w, h = page_mm
+    size = (max(1, round(w * dx / 25.4)), max(1, round(h * dy / 25.4)))
+    # 不把横纵密度不同的照片先拉伸成方像素再缩回去。整页按各轴密度直接
+    # 栅格化一次，文字与图像共用 PDF 的物理坐标，文件也写这两个方向的密度。
+    dpi_xy = None
+    # 两边都精确到 0.001 mm。单个像素的物理宽、高误差区间不重叠，才可断定密度不同。
+    px_w, px_h = source_px
+    if (
+        abs(fw * px_h - fh * px_w) > 0.0005 * (px_w + px_h)
+        or abs(w * dpi / 25.4 - size[0]) > 1
+        or abs(h * dpi / 25.4 - size[1]) > 1
+    ):
+        dpi_xy = (dx, dy)
+        dpi = max(dx, dy)
+    if not pad_mm:
+        return OriginalGrid(size, dpi, dpi_xy)
+
+    # 留白可以是任意 mm（含负值）。把整页拉伸到取整后的宽高会连照片也缩放，
+    # 裁剪边缘就会多出一列。整页按源图采样，只把图像左上角移到最近的像素边界。
+    x, y = pad_mm[0] * dx / 25.4, pad_mm[1] * dy / 25.4
+    return OriginalGrid(size, dpi, dpi_xy, sampling=(dx / 72, dy / 72, round(x) - x, round(y) - y))
+
+
+@dataclass(frozen=True)
 class RasterBuffer:
     width: int
     height: int
@@ -59,7 +107,7 @@ class RasterBuffer:
     bit_depth: int = 8
     colorspace: str = "srgb"
     premultiplied: bool = False
-    #: 纵向密度；None = 与 `dpi` 相同。只有横纵密度不同的位图（重采样到源像素宽高）才给。
+    #: 纵向密度。None = 与 `dpi` 相同。
     dpi_y: float | None = None
 
     def __post_init__(self) -> None:
@@ -195,7 +243,16 @@ class PngStreamWriter:
     PNG 允许 IDAT 分成多块（解码器按顺序拼接）；把各块 IDAT 的数据拼起来，就是 `encode_png(同一幅像素)` 那条
     zlib 流，逐字节相同。`close()` 核行数；出错用 `abort()` 收线程、关文件（半截文件由调用方的临时目录收）。"""
 
-    def __init__(self, path, width: int, height: int, channels: int, dpi: float | None) -> None:
+    def __init__(
+        self,
+        path,
+        width: int,
+        height: int,
+        channels: int,
+        dpi: float | None,
+        *,
+        dpi_y: float | None = None,
+    ) -> None:
         if channels not in (3, 4) or width <= 0 or height <= 0:
             raise RasterError(f"PNG 写入器不收 {width}×{height}×{channels}")
         self.width, self.height, self.channels = int(width), int(height), int(channels)
@@ -206,7 +263,7 @@ class PngStreamWriter:
         self._rows = 0
         self._z = deflate.ZlibStreamer(PNG_DEFLATE_LEVEL)
         self._fh = open(path, "wb")  # noqa: SIM115 —— close()/abort() 关
-        self._fh.write(_png_head(self.width, self.height, self.channels, dpi))
+        self._fh.write(_png_head(self.width, self.height, self.channels, dpi, dpi_y))
 
     def _idat(self, data: bytes) -> None:
         if data:
@@ -291,7 +348,7 @@ def resample_area(
     buf: RasterBuffer, width: int, height: int, *, dpi: float | None, dpi_y: float | None
 ) -> RasterBuffer:
     """整张位图按**面积平均**重采样到恰好 `width × height`（只用于下采样；纯标准库，RGBA 按预乘权重平均再还原）。
-    横纵密度不同的位图带标注导出：先按逻辑图幅各向同性画对，再缩到源像素宽高（QA-WIN-20）。"""
+    供需要缩小分享图的调用方使用。原图导出直接渲染到源像素网格。"""
     if width <= 0 or height <= 0 or width > buf.width or height > buf.height:
         raise RasterError(f"只支持下采样：{buf.width}×{buf.height} → {width}×{height}")
     if buf.width * buf.height > RESAMPLE_MAX_SOURCE_PIXELS:
@@ -342,6 +399,8 @@ def resample_area(
 
 
 __all__ = [
+    "OriginalGrid",
+    "original_grid",
     "resample_area",
     "DOCUMENT_MAX_PIXELS",
     "SOURCE_MAX_PIXELS",

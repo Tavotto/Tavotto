@@ -1,0 +1,26 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_3.legend.texts_0",
+     "prop": "fontsize",
+     "value": 8
+    },
+    {
+     "gid": "axes_3.legend.texts_1",
+     "prop": "fontsize",
+     "value": 8
+    },
+    {
+     "gid": "axes_4.legend.texts_0",
+     "prop": "fontsize",
+     "value": 8
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

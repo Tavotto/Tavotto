@@ -94,6 +94,7 @@ _TEXT_LOOK = {
     **{f"bbox_{p}": None for p in ("visible", "facecolor", "edgecolor", "linewidth", "alpha")},
     "bbox_pad": None,
     "bbox_rounded": None,
+    "bbox_centering": None,
 }
 _SHAPE = {
     "facecolor": "{o}.set_facecolor({v})",
@@ -282,6 +283,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
     ("figure", "facecolor"): "{o}.set_facecolor({v})",
+    # 项目级「文字上下居中」（ADR 0241 分期 3）：块末尾一句 `_bbox_default(fig)`，见 `_statement` / `_translate`
+    ("figure", "text_box_centering"): None,
     **{("collection", p): t for p, t in _SHAPE.items()},
     **{("collection", p): t for p, t in _KEYED.items()},
     ("collection", "label"): "{o}.set_label({v})",
@@ -922,6 +925,12 @@ def _statement(
         obj = _mappable({e["gid"]: e for e in manifest.get("elements", [])}, gid, prop)
     if cls in ("text", "legend_text") and prop.startswith("stroke_"):
         return _stroke_statement(el, gid, obj, patches, encoding)
+    if (cls, prop) == ("figure", "text_box_centering"):
+        if value != "glyph":
+            raise _Unsupported(
+                prop
+            )  # `layout` 等于没有这一条，`_translate` 已经略过；别的值引擎也不认
+        return "_bbox_default(fig)"
     if cls in ("text", "legend_text") and prop.startswith("bbox_"):
         return f"_bbox({obj}, {prop[len('bbox_') :]!r}, {_literal(value, encoding)})"
     if cls == "arrowpatch" and prop == "arrowstyle" and value == "custom":
@@ -963,6 +972,7 @@ def _rank(prop: str, kind: str | None) -> float:
     6. 单条刻度文字：引擎的第 8 档（`_RANK_TICK_TEXT`），把整条轴冻成固定刻度，必须在定位之后；
     7. 示意线样式：写在「脚本原样 + 这几条」上；
     8. 改名（`label`）：最后落。
+    9. 项目级文字上下居中（`_bbox_default`）：在一切之后，按此刻的图现算（图例重建、副本、现建的框都已落定）。
 
     图内副本（`copy_of`，ADR 0207）的创建语句排在**全部**属性语句之前（档位 -1，`kind == "copy"`）：先建出对象，
     后面的修改才有地方落，副本也才拿得到脚本原样的源。引擎的 `_RANK_COPY` 在几何组之后、其余之前；脚本侧写得进的
@@ -976,6 +986,10 @@ def _rank(prop: str, kind: str | None) -> float:
     if kind == "copy":
         # 图内副本的创建语句：先于一切属性语句（含它自己的源上的修改），副本才拿到脚本原样的样式
         return -1
+    if kind == "default_centering":
+        # 项目级居中（ADR 0241 分期 3）：引擎在整轮落定之后才带上（`overrides._default_centering_apply`），
+        # 跳过单个框写了 `centering` 的——那些语句得先落
+        return 9
     if kind == "rename":
         return 8  # 曲线靠原 label 认（`_line`）、图例色块靠 label 对（`_with_legend`、重排）：改名要在所有别的语句之后
     if prop in ("xscale", "yscale"):
@@ -999,6 +1013,8 @@ def _kind(cls: str, prop: str) -> str | None:
     """这条 override 的语句属于哪一档（按 (cls, prop) 定，见 `_rank`）。"""
     if cls == "text" and prop == COPY_PROP:
         return "copy"
+    if (cls, prop) == ("figure", "text_box_centering"):
+        return "default_centering"
     if prop == "label" and cls in ("line", "collection", "bar_series", "stem_series"):
         return "rename"  # 色条的标签是 set_ylabel，不在此列
     if cls == "legend" and prop in _LEGEND_REBUILD:
@@ -1678,6 +1694,103 @@ def _stroke(t, enabled, color, width):
     t.set_path_effects(rest)
 
 
+def _tv_glyph_kind(ch):
+    # "cjk" / "west" / "other" (a script we cannot center); spaces, punctuation and symbols do not count.
+    import re
+
+    if re.match("[\\u2e80-\\u2eff\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]", ch):
+        return "cjk" if ch.isalnum() else None
+    if ch.isdigit():
+        return "west"
+    if ch.isalpha():
+        o = ord(ch)
+        return "west" if o < 0x0530 or 0x1E00 <= o <= 0x1FFF else "other"
+    return None
+
+
+def _tv_glyph_probe(text, s, fig):
+    # matplotlib's own layout box, in pixels, relative to the baseline of the last line.
+    from matplotlib.text import Text
+    from matplotlib.transforms import IdentityTransform
+
+    p = Text(0, 0, s)
+    p.update_from(text)  # font, line spacing, math parsing: the public way to carry them over on 3.8-3.11
+    p.set_parse_math(text.get_parse_math())  # update_from does not copy it
+    p.set_rotation(0)
+    p.set_horizontalalignment("left")
+    p.set_verticalalignment("baseline")
+    p.set_transform(IdentityTransform())
+    p.set_figure(fig)
+    return Text.get_window_extent(p)
+
+
+def _tv_glyph_gap(fp, dpi):
+    # linespacing="normal" (matplotlib 3.11+): multi-line text gets half the font's line gap above each line.
+    from matplotlib.font_manager import findfont, get_font
+
+    font = get_font(findfont(fp))
+    scale = fp.get_size_in_points() * dpi / 72 / font.get_sfnt_table("head")["unitsPerEm"]
+    for table, key in (("OS/2", "sTypoLineGap"), ("hhea", "lineGap")):
+        found = font.get_sfnt_table(table)
+        if found is not None:
+            return found[key] * scale
+    return 0.0
+
+
+def _tv_glyph_span(text, y0, height):
+    # The box centred on the letters: H for Latin and digits, the ink of the CJK ideograph for CJK, both for mixed.
+    # Anything we cannot measure keeps matplotlib's own box.
+    try:
+        from matplotlib.textpath import TextToPath
+
+        if text is None or text.get_usetex() or text.get_wrap():
+            return y0, height
+        s = text.get_text()
+        kinds = [k for k in map(_tv_glyph_kind, s) if k]
+        if not s or "other" in kinds:
+            return y0, height
+        fig = text.get_figure()
+        while fig is not None and getattr(fig, "figure", None) not in (None, fig):
+            fig = fig.figure
+        if fig is None or height <= 0:
+            return y0, height
+        ls = getattr(text, "get_linespacing", None)
+        ls = ls() if callable(ls) else None
+        lines = s.split("\\n")
+        full = _tv_glyph_probe(text, s, fig)
+        below = -full.y0
+        above = (full if len(lines) == 1 else _tv_glyph_probe(text, lines[0], fig)).y1
+        if len(lines) > 1 and ls == "normal":
+            above += _tv_glyph_gap(text.get_fontproperties(), fig.dpi) / 2
+        refs = [r for r, k in (("H", "west"), ("\\u4e2d", "cjk")) if k in kinds] or ["H"]
+        fp = text.get_fontproperties().copy()
+        px = fig.dpi / 72
+        ink = [TextToPath().get_text_width_height_descent(r, fp, ismath=False)[1:] for r in refs]
+        top = y0 + height - above + max(h - d for h, d in ink) * px
+        bottom = y0 + below - max(d for _, d in ink) * px
+        mid = 0.5 * (top + bottom)
+        half = max(y0 + height - mid, mid - y0)
+        return mid - half, 2.0 * half
+    except Exception:
+        return y0, height
+
+
+def _tv_glyph_style(rounded, pad, text):
+    # Box style centred on the letters (see _tv_glyph_span).
+    from matplotlib.patches import BoxStyle
+
+    parent = BoxStyle.Round if rounded else BoxStyle.Square
+
+    class Glyph(parent):
+        _tv_glyph = True
+
+        def __call__(self, x0, y0, width, height, mutation_size):
+            y0, height = _tv_glyph_span(text, y0, height)
+            return parent.__call__(self, x0, y0, width, height, mutation_size)
+
+    return Glyph(pad=pad)
+
+
 def _bbox(t, prop, value):
     # Same as the editor: a box made here starts out invisible, only "visible" shows it.
     from matplotlib.patches import BoxStyle
@@ -1697,21 +1810,63 @@ def _bbox(t, prop, value):
             )
         )
         patch = t.get_bbox_patch()
-    if prop in ("pad", "rounded"):
+    if prop in ("pad", "rounded", "centering"):
         style = patch.get_boxstyle()
+        # Always derive from the script's own box style (a custom subclass, larrow, ...), kept on the patch
+        # with the style we last wrote; a style that is neither means the script set a new one since.
+        base, written = getattr(patch, "_tv_script_boxstyle", None) or (None, None)
+        if base is None or (style is not base and style is not written):
+            base = style
         pad = float(getattr(style, "pad", 0.3))
         rounded = isinstance(style, BoxStyle.Round)
+        centering = "glyph" if getattr(style, "_tv_glyph", False) else "layout"
         if prop == "pad":
             pad = max(0.0, float(value))
-        else:
+        elif prop == "rounded":
             rounded = bool(value)
-        patch.set_boxstyle(("round" if rounded else "square") + ",pad=%s" % pad)
+        else:
+            centering = value
+            patch._tv_centering_own = True  # this box says for itself; the project default leaves it alone
+        if centering == "glyph":
+            patch.set_boxstyle(_tv_glyph_style(rounded, pad, t))
+        elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+            import copy
+
+            kept = copy.copy(base)
+            kept.pad = pad
+            patch.set_boxstyle(kept)
+        else:
+            patch.set_boxstyle(("round" if rounded else "square") + ",pad=%s" % pad)
+        patch._tv_script_boxstyle = (base, patch.get_boxstyle())
     elif prop == "visible":
         patch.set_visible(bool(value))
     elif prop == "linewidth":
         patch.set_linewidth(float(value))
     else:
         getattr(patch, "set_" + prop)(value)
+
+
+def _bbox_default(fig):
+    # Project default (new Tavotto projects): every text box whose script style is a plain round / square box
+    # is centred on its letters, unless the box set "centering" itself above. Custom styles are left alone.
+    from matplotlib.patches import BoxStyle
+    from matplotlib.text import Text
+
+    try:
+        texts = fig.findobj(Text)
+    except Exception:  # a broken Artist subclass in the script: leave every box as it is, like the editor
+        texts = []
+    for t in texts:
+        patch = t.get_bbox_patch()
+        if patch is None or getattr(patch, "_tv_centering_own", False):
+            continue
+        style = patch.get_boxstyle()
+        base, written = getattr(patch, "_tv_script_boxstyle", None) or (None, None)
+        if base is None or (style is not base and style is not written):
+            base = style
+        if type(base) in (BoxStyle.Round, BoxStyle.Square):
+            _bbox(t, "centering", "glyph")
+            patch._tv_centering_own = False
 
 
 class _SolidHead:
@@ -1987,6 +2142,21 @@ def _cmap_group(p: dict, els: dict) -> str:
     return (els.get(p["gid"]) or {}).get("mappable_gid") or p["gid"]
 
 
+def _default_centering_is_noop(p: dict, els: dict) -> bool:
+    """项目级居中这一条对画面没有作用：值是 `layout`（= 没有这一条），或图里没有一个看得见的文字底框。
+
+    新建项目的每张图都带着它（ADR 0241 分期 3）：一张没有底框的图什么都没改，导出的脚本应当就是原样。"""
+    if (str(p["gid"]), p["prop"]) != ("figure", "text_box_centering"):
+        return False
+    if p["value"] != "glyph":
+        return True
+    return not any(
+        f.get("prop") == "bbox_visible" and f.get("value") is True
+        for e in els.values()
+        for f in e.get("editable") or ()
+    )
+
+
 def _translate(
     patches: list[dict], manifest: dict, encoding: str
 ) -> tuple[list[tuple[str, str]], list[dict]]:
@@ -1998,6 +2168,8 @@ def _translate(
     tags: dict[int, str | None] = {}
     made = {str(p["gid"]) for p in patches if p["prop"] == COPY_PROP}
     for p in patches:
+        if _default_centering_is_noop(p, els):
+            continue  # 写不写画面都一样：不为它给脚本加一段块，也不留作重放
         try:
             el = els.get(p["gid"])
             if _COPY_GID.match(str(p["gid"])) and p["gid"] not in made:
@@ -2125,6 +2297,12 @@ def _translate(
         ):
             kept.remove((p, stmt))
             residual.append(p)
+    # 单个框的居中留作重放了：项目级居中也留下，由引擎在同一轮里一起定（脚本里先带上项目默认、重放再按单个框改，
+    # 落的不是同一个框样式——单个框的那条在引擎里认不出块写下的居中样式）。**放在一切「跟着留下」之后**：
+    # 副本 / 按几何定位等规则会在上面把单个框的居中拉进 residual（Codex #2992 P2）
+    if any(r["prop"] == "bbox_centering" for r in residual):
+        residual += [p for p, _ in kept if tags.get(id(p)) == "default_centering"]
+        kept = [(p, st) for p, st in kept if tags.get(id(p)) != "default_centering"]
     # 同一张图上的所有改名合成一条：先把每个对象都按原 label / 位置认出来，再统一改。分开写的话第一条改完，
     # 后一条按原 label 找（A→B、B→C）就会撞上刚改好的那个。语句从 patch 和选择器现拼，不从语句文本里切
     renames = [(p, stmt) for p, stmt in kept if tags.get(id(p)) == "rename"]

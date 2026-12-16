@@ -559,6 +559,16 @@ describe('等待期间与失败', () => {
     expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
   })
 
+  it('图例挪不开：点名是哪张图、说图例压住了数据或刻度（同一个 not_converged 码下的 why）', async () => {
+    seed(panel('p1'), panel('p2', { fileId: 'out/fig_e.pdf' }))
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'not_converged', refs: ['p2'], why: 'legend_overlap' })
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(statusText()).toBe('「fig_e.pdf」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。')
+    expect(useUiStore.getState().statusTone).toBe('info')
+    useUiStore.getState().statusAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p2'])
+  })
+
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
     seed(panel('p1'), panel('p2'))
     setPageSize(150, 90)

@@ -1,14 +1,16 @@
 import type { Manifest } from '@/lib/api'
 import type { PageColumn } from '@/lib/pageColumns'
 import type { FigureDocument, FramePad, FramePadSide, PanelObject } from '@/types/document'
+import { originalExportBox, panelFullSize } from '@/types/document'
+import { canvasPanelCrop } from './panelTransform'
 import { figureFrameFacts } from '@/lib/figureEdgeFrame'
 import { PAGE_EDGE_SNAP_MM, type PageEdge } from '@/lib/pageEdgeResize'
 
 /**
  * 单图编辑的画布留白（ADR 0161）——纯函数。
  *
- * 坐标约定：留白以**导出 mm**（= 图幅 mm）记；画布（页面 mm）上的框 = 面板框四周各扩 `pad × k`，
- * `k = 面板页面宽 / 图幅宽`（单图编辑里图幅被静默校正为真实图幅，k 通常恰为 1）。
+ * 坐标约定：留白以导出 mm 记。按裁剪、转向后的可见尺寸，把左右两边乘以面板宽与可见宽之比，
+ * 上下两边乘以面板高与可见高之比。
  * 「紧凑」停靠点 = manifest `figure` 元素的 `ink_bbox`（matplotlib `get_tightbbox`，不加 pad）。
  */
 
@@ -26,11 +28,22 @@ export function isZeroPad(p: FramePad | null | undefined): boolean {
   return !p || PAD_SIDES.every((s) => nearZero(p[s]))
 }
 
+/** 请求的留白以 0.01 mm 为单位。画布、预览和标注映射先用同一份精度。 */
+export function roundedFramePad(pad: FramePad): FramePad {
+  if (isZeroPad(pad)) return ZERO_PAD
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  return { l: r2(pad.l), t: r2(pad.t), r: r2(pad.r), b: r2(pad.b) }
+}
+
 /**
  * 图幅里「内容边缘」到四边的距离（导出 mm，≥ 0）。读 manifest `figure` 元素的 `ink_bbox`（相对图幅的分数、y 向下）；
  * 旧后端没有这个字段 → null（没有「紧凑」停靠点）。只接精确 manifest（调用方经 `exactPanelManifest`）。
  */
-export function inkInsetMm(manifest: Manifest | null, sizeMm: readonly [number, number] | null): FramePad | null {
+export function inkInsetMm(
+  manifest: Manifest | null,
+  sizeMm: readonly [number, number] | null,
+  panel?: Pick<PanelObject, 'flipH' | 'flipV'>,
+): FramePad | null {
   if (!manifest || !sizeMm) return null
   const fig = manifest.elements.find((e) => e.gid === 'figure') as { ink_bbox?: unknown } | undefined
   const bb = fig?.ink_bbox
@@ -39,10 +52,11 @@ export function inkInsetMm(manifest: Manifest | null, sizeMm: readonly [number, 
   if (!(x1 > x0) || !(y1 > y0)) return null
   const [w, h] = sizeMm
   return {
-    l: Math.max(0, x0 * w),
-    t: Math.max(0, y0 * h),
-    r: Math.max(0, (1 - x1) * w),
-    b: Math.max(0, (1 - y1) * h),
+    // figureFrameFacts 只允许未裁、未旋转的图贴合内容。翻转仍会交换墨迹的两条边。
+    l: Math.max(0, (panel?.flipH ? 1 - x1 : x0) * w),
+    t: Math.max(0, (panel?.flipV ? 1 - y1 : y0) * h),
+    r: Math.max(0, (panel?.flipH ? x0 : 1 - x1) * w),
+    b: Math.max(0, (panel?.flipV ? y0 : 1 - y1) * h),
   }
 }
 
@@ -78,12 +92,13 @@ export function frameCanvasBox(
   panel: { x: number; y: number; w: number; h: number },
   pad: FramePad,
   k: number,
+  ky = k,
 ): { x: number; y: number; w: number; h: number } {
   return {
     x: panel.x - pad.l * k,
-    y: panel.y - pad.t * k,
+    y: panel.y - pad.t * ky,
     w: panel.w + (pad.l + pad.r) * k,
-    h: panel.h + (pad.t + pad.b) * k,
+    h: panel.h + (pad.t + pad.b) * ky,
   }
 }
 
@@ -349,11 +364,17 @@ export function frameCanvasOf(
   manifest: Manifest | null,
 ): FrameCanvas {
   const facts = figureFrameFacts(panel, manifest)
-  const sizeMm: [number, number] = facts ? facts.sizeMm : [panel.nativeW || panel.w, panel.nativeH || panel.h]
-  const inset = facts ? inkInsetMm(manifest, sizeMm) : null
-  const pad = effectiveFramePad(doc, inset, sizeMm)
-  const k = sizeMm[0] > 0 ? panel.w / sizeMm[0] : 1
-  return { pad, inset, sizeMm, k, exact: !!facts, box: frameCanvasBox(panel, pad, k) }
+  const full = panelFullSize(panel)
+  const box = originalExportBox({ crop: canvasPanelCrop(panel), rotation: panel.rotation }, {
+    widthMm: facts?.sizeMm[0] ?? (panel.nativeW || full.w),
+    heightMm: facts?.sizeMm[1] ?? (panel.nativeH || full.h),
+  })
+  const sizeMm: [number, number] = [box.w, box.h]
+  const inset = facts ? inkInsetMm(manifest, sizeMm, panel) : null
+  const pad = roundedFramePad(effectiveFramePad(doc, inset, sizeMm))
+  const k = box.w > 0 ? panel.w / box.w : 1
+  const ky = box.h > 0 ? panel.h / box.h : k
+  return { pad, inset, sizeMm, k, exact: !!facts, box: frameCanvasBox(panel, pad, k, ky) }
 }
 
 export interface FrameCanvas {

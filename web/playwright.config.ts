@@ -80,6 +80,10 @@ export default defineConfig({
         'a11y-1-0-surfaces.spec.ts',
         'keyboard-golden-path.spec.ts',
         'chart-document.spec.ts',
+        // WKWebView 和 Chromium 各自合成变换、SVG 图像和多层剪切，实际比对画布、预览和导出文件。
+        'export-parity.spec.ts',
+        // WebKit 缩放 SVG 的文字盒与 Chromium 不同，按原始坐标核对公式和文字的位置。
+        'export-preview.spec.ts',
         'twin-axes-pick.spec.ts',
         // Tree pointer selection precedes default focus; verify the WebKit sequence and touch taps.
         'tree-selection-routing.spec.ts',

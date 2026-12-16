@@ -278,6 +278,12 @@ HOSTED_SMOKE_MODES = ("keygen", "run")
 #: pro-license-smoke 的 --mode：copy = 把 Lab 上已有的**成对授权**（device.key + token.json）拷进隔离数据目录；
 #: seed-refresh = 只拷设备种子（hosted-smoke 的那一把），令牌由驱动用产品自己的 refresh 向正式授权服务换（同 hosted-smoke run 的第一步，不花钱）
 PRO_LICENSE_MODES = ("copy", "seed-refresh")
+#: startup-fault（TVD-3HE6）：冻结包上的启动故障注入。驱动随被验提交走（不另部署），场景名与驱动的 `MODES` 对拍（tests/test_winlab.py）
+STARTUP_FAULT_DRIVER = "scripts/winlab/startup_fault_driver.py"
+STARTUP_FAULT_MODES = ("all", "dll-corrupt", "kill-mid-import", "deny-load")
+STARTUP_FAULT_DRIVER_TIMEOUT_S = 2400
+#: 吃 CI 冻结产物 zip（`tavotto-e2e-*.zip`，经 `admin stage-e2e-package` 送入）的任务
+FROZEN_PACKAGE_KINDS = ("e2e-exe", "startup-fault")
 
 
 TASKS: dict[str, Task] = {
@@ -459,6 +465,28 @@ TASKS: dict[str, Task] = {
                 "包与 spec 要同源：报告的 package_commit 与 commit 不同时，差异里的用例结论不可靠",
                 "Server 2025 不是 Windows 10 / 11 客户端；Playwright 的 chromium / webkit 不是用户机上的 WebView2",
                 "假模型入口只在源码形态：SOURCE_ONLY 的 spec 不列入，与 CI 的 windows-exe-smoke 一致",
+            ),
+        ),
+        Task(
+            id="startup-fault",
+            kind="startup-fault",
+            summary=(
+                "冻结包启动故障注入（TVD-3HE6）：把 CI 的 windows-exe-dist-shard1 解到 Lab、拷一份，照壳的样子起 "
+                "`Tavotto.exe --desktop-sidecar`，先验原样能起到 serving，再逐个注入故障（--mode：坏 .pyd / 导入中途被结束 / 拒绝加载），"
+                "看 sidecar.log 的出错类别标记与退出码"
+            ),
+            timeout_s=3600,
+            accepts_package=True,
+            modes=STARTUP_FAULT_MODES,
+            claim=(
+                "这个具体打包产物在 Lab（zh-CN、Defender 开）上：原样能起到 serving；_lzma.pyd 头坏了 → 标记 dll_load、退出码 1；"
+                "导入中途被外部结束 → 没有出错类别标记（壳记 none）、最后阶段 interpreter、退出码 1；本账户被拒绝读取该 .pyd → 标记 dll_load、退出码 1"
+            ),
+            unverified=(
+                "壳（Rust）把标记写进最小诊断包、救援页按类别给出路，不在冻结包上跑：由 cargo test 的单测覆盖，这里按壳的同一条读法从日志算出它会记的值",
+                "系统级应用程序控制策略（WDAC / 智能应用控制，os_policy）要改系统配置，不模拟",
+                "被结束的时机由轮询日志决定；导入窗口太短、三次都没抓到时这一格记 skipped",
+                "Server 2025 不是 Windows 10 / 11 客户端；安全软件的真实拦截方式可能与这三种注入不同",
             ),
         ),
         Task(
@@ -758,10 +786,10 @@ def validate_test_args(
         PRO_PACKAGE_RE
         if task.kind == "pro-smoke"
         else E2E_PACKAGE_RE
-        if task.kind == "e2e-exe"
+        if task.kind in FROZEN_PACKAGE_KINDS
         else PACKAGE_NAME_RE
     )
-    if task.kind == "e2e-exe" and frm:
+    if task.kind in FROZEN_PACKAGE_KINDS and frm:
         return f"task {task.id} does not accept --from"
     if repeat is not None and not task.accepts_repeat:
         return f"task {task.id} does not accept --repeat-each"
@@ -7698,6 +7726,142 @@ def run_e2e_exe_task(
     }
 
 
+# ----------------------------------------------------------------------------- startup-fault
+def startup_fault_result(report: dict) -> tuple[str, str]:
+    """驱动报告 → 结论。驱动自己按 ADR 0131 聚合；这里只核它报的值在闭集里、各场景的状态与它一致，不认就是 error。"""
+    allowed = ("passed", "failed", "skipped", "error")
+    scenarios = [s for s in report.get("scenarios") or [] if isinstance(s, dict)]
+    result = report.get("result")
+    if result == "error" and report.get("error"):
+        return "error", str(report["error"])[:300]
+    if result == "error" and not scenarios and report.get("summary"):
+        return "error", str(report["summary"])[:300]
+    if result not in allowed or not scenarios:
+        return "error", "driver report has no result / scenarios"
+    statuses = [s.get("status") for s in scenarios]
+    if any(st not in allowed for st in statuses):
+        return "error", "driver report has an unknown scenario status"
+    worst = next((st for st in ("error", "failed", "skipped") if st in statuses), "passed")
+    if worst != result:
+        return "error", f"driver result {result} does not match its scenarios ({worst})"
+    return result, str(report.get("summary") or "")[:300]
+
+
+def run_startup_fault_task(lab: Lab, run_dir: Path, env: dict, package: str, mode: str) -> dict:
+    """冻结包启动故障注入：解包（与 e2e-exe 同一份缓存，只读）→ 用 Lab 的 venv 起被验提交里的 `STARTUP_FAULT_DRIVER`。
+    驱动只改它自己在 run 目录里的拷贝；这里不收路径，场景只能是 `STARTUP_FAULT_MODES` 里的名字。"""
+    if mode not in STARTUP_FAULT_MODES:
+        return {"result": "error", "summary": f"unknown mode {mode!r}"}
+    pkg_path, perr = package_path(lab, package)
+    if pkg_path is None:
+        return {"result": "environment_unavailable", "summary": perr}
+    driver = lab.repo / STARTUP_FAULT_DRIVER
+    if not driver.is_file():
+        return {
+            "result": "not_run",
+            "summary": f"{STARTUP_FAULT_DRIVER} not in the prepared checkout: `prepare` a ref that has it",
+        }
+    py = lab.venv_python()
+    if not py.exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    shell_dir, meta, xerr = e2e_extract_package(lab, pkg_path)
+    if shell_dir is None:
+        return {"result": "environment_unavailable", "summary": xerr}
+    if not (shell_dir / "Tavotto.exe").is_file():
+        return {
+            "result": "environment_unavailable",
+            "summary": "package has no Tavotto/Tavotto.exe",
+            "package": meta,
+        }
+    ev = run_dir / "evidence"
+    out = ev / "startup-fault"
+    work = run_dir / "work" / "sf"
+    out.mkdir(parents=True, exist_ok=True)
+    argv = [
+        str(py),
+        str(driver),
+        "--dist",
+        str(shell_dir),
+        "--repo",
+        str(lab.repo),
+        "--work",
+        str(work),
+        "--out",
+        str(out),
+        "--mode",
+        mode,
+    ]
+    steps = {
+        "driver": _run_logged(
+            argv, lab.repo, env, ev / "startup-fault-driver", STARTUP_FAULT_DRIVER_TIMEOUT_S
+        )
+    }
+    if work.exists():
+        with contextlib.suppress(OSError):
+            _rmtree_no_follow(_long(work))
+    if steps["driver"].get("spawn_error"):
+        return {
+            "result": "environment_unavailable",
+            "summary": steps["driver"]["spawn_error"],
+            "steps": steps,
+        }
+    report: dict = {}
+    try:
+        lines = (
+            Path(f"{ev / 'startup-fault-driver'}.stdout.log")
+            .read_text(encoding="utf-8")
+            .strip()
+            .splitlines()
+        )
+        loaded = json.loads(lines[-1])
+        report = loaded if isinstance(loaded, dict) else {}
+    except (OSError, ValueError, IndexError):
+        pass
+    if steps["driver"].get("timed_out") or steps["driver"].get("exit_code") != 0:
+        return {
+            "result": "error",
+            "summary": f"driver did not finish (exit={steps['driver'].get('exit_code')}, timed_out={steps['driver'].get('timed_out')})",
+            "package": meta,
+            "steps": steps,
+        }
+    result, summary = startup_fault_result(report)
+    notes = []
+    commit = repo_head(lab)
+    if meta.get("commit") and commit and meta["commit"] != commit:
+        notes.append(
+            f"package built from {meta['commit'][:10]} but the driver comes from {commit[:10]}"
+        )
+    keep = (
+        "id",
+        "status",
+        "reason",
+        "expected",
+        "kind",
+        "exit_code",
+        "last_phase",
+        "phases",
+        "seconds",
+        "attempts",
+    )
+    return {
+        "result": result,
+        "summary": summary,
+        "mode": mode,
+        "package": meta,
+        "victim": report.get("victim_path"),
+        "scenarios": [
+            {k: sc.get(k) for k in keep if k in sc}
+            for sc in report.get("scenarios") or []
+            if isinstance(sc, dict)
+        ],
+        "notes": notes,
+        "steps": steps,
+    }
+
+
 def run_managed_cli_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
     """调仓库里的 `scripts/verify_managed_cli.py --source <mode>`（一次性数据目录、验完即删），读它最后一行 JSON。"""
     if mode not in MANAGED_CLI_MODES:
@@ -7843,6 +8007,11 @@ def _run_body(
             list(tests or []),
             shard,
             int(p.get("repeat_each") or 1),
+        )
+    if task.kind == "startup-fault":
+        p = pkg or {}
+        return run_startup_fault_task(
+            lab, run_dir, env, p.get("package", ""), p.get("mode") or STARTUP_FAULT_MODES[0]
         )
     if task.kind == "installer":
         return run_installer_task(

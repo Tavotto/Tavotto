@@ -493,21 +493,29 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import overrides as o
+from matplotlib.patches import BoxStyle
 
 ns = {}
 exec(sys.argv[1], ns)  # the block's `_bbox`
 SAMPLES = {
     "visible": True, "facecolor": "#ff0000", "edgecolor": "#00ff00", "linewidth": 2.5,
-    "alpha": 0.4, "pad": 0.9, "rounded": True,
+    "alpha": 0.4, "pad": 0.9, "rounded": True, "centering": "glyph",
 }
 
-def look(t):
+def look(t, draw=False):
     p = t.get_bbox_patch()
     if p is None:
         return None
     bs = p.get_boxstyle()
-    return [p.get_visible(), list(p.get_facecolor()), list(p.get_edgecolor()), p.get_linewidth(),
-            p.get_alpha(), type(bs).__name__, getattr(bs, "pad", None)]
+    name = type(bs).__name__
+    if name.startswith("Glyph"):  # 引擎 GlyphRound / GlyphSquare ↔ 块里工厂造的 Glyph
+        name = "glyph-" + ("round" if isinstance(bs, BoxStyle.Round) else "square")
+    out = [p.get_visible(), list(p.get_facecolor()), list(p.get_edgecolor()), p.get_linewidth(),
+           p.get_alpha(), name, getattr(bs, "pad", None)]
+    if draw:  # 画出来的框（像素，保留两位）：居中的量法两边逐行同源
+        t.figure.canvas.draw()
+        out.append([round(v, 2) for v in p.get_window_extent().extents])
+    return out
 
 out = {}
 fig, ax = plt.subplots()
@@ -521,6 +529,93 @@ a, b = ax.text(0.5, 0.5, "x"), ax.text(0.5, 0.5, "x")
 o.HANDLERS[("text", "bbox_visible")][1](a, False)
 ns["_bbox"](b, "visible", False)
 out["off"] = [look(a), look(b)]
+# 改内边距保留脚本自己的框样式（TVM-R4SA）：自定义 Round 子类、larrow 只换 pad，不被冲成 round / square；
+# 改的是拷贝，脚本原来的样式对象不动（图内副本按引用共用它）
+from matplotlib.patches import BoxStyle
+
+class Centered(BoxStyle.Round):
+    pass
+
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    sa, sb = make(), make()
+    a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=sa))
+    b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=sb))
+    o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+    ns["_bbox"](b, "pad", 0.9)
+    out["keep_" + name] = [look(a), look(b)]
+    out["untouched_" + name] = [sa.pad, sb.pad]
+# 换圆角就是换形状：照旧落到 round / square
+a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=Centered(pad=0.5)))
+b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=Centered(pad=0.5)))
+o.HANDLERS[("text", "bbox_rounded")][1](a, False)
+ns["_bbox"](b, "rounded", False)
+out["reshape"] = [look(a), look(b)]
+# 热态 == 全量重放：「关圆角 → 再开」与「只有终值」落到同一个框（都从脚本原样派生，不从此刻派生）
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    hot, cold = (ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=make())) for _ in range(2))
+    was_round = isinstance(hot.get_bbox_patch().get_boxstyle(), BoxStyle.Round)
+    for v in (not was_round, was_round):
+        o.HANDLERS[("text", "bbox_rounded")][1](hot, v)
+    o.HANDLERS[("text", "bbox_pad")][1](hot, 0.9)
+    o.HANDLERS[("text", "bbox_rounded")][1](cold, was_round)
+    o.HANDLERS[("text", "bbox_pad")][1](cold, 0.9)
+    blk = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=make()))
+    for v in (not was_round, was_round):
+        ns["_bbox"](blk, "rounded", v)
+    ns["_bbox"](blk, "pad", 0.9)
+    out["seq_" + name] = [look(hot), look(cold), look(blk)]
+# 改过内边距之后脚本自己又 set_boxstyle（native 会话脚本继续跑、rebase 后重放）：脚本新设的才是原样，重放不许换回旧的
+a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+for t in (a, b):
+    t.get_bbox_patch().set_boxstyle("square,pad=0.3")
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+out["rescripted"] = [look(a), look(b)]
+# 按字形居中（ADR 0241）：西文 / 多行 / 公式 / 中文 / 不认识的文字，画出来的框两边一样
+for i, s in enumerate(("HEIGHT 240", "TOP\\nBOTTOM", "Cu$_2$O 2.40", "\\u6c27\\u7a7a\\u4f4d E 2.4", "\\u0627\\u0644\\u0639")):
+    a = ax.text(0.5, 0.5, s, bbox=dict(boxstyle="round,pad=0.3"))
+    b = ax.text(0.5, 0.5, s, bbox=dict(boxstyle="round,pad=0.3"))
+    o.HANDLERS[("text", "bbox_centering")][1](a, "glyph")
+    ns["_bbox"](b, "centering", "glyph")
+    out["center_%d" % i] = [look(a, True), look(b, True)]
+# 自定义样式上打开 → 引擎的居中样式（圆角按原样式定、pad 不变）；关掉 → 回到脚本原样的类型
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    a = ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=make()))
+    b = ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=make()))
+    o.HANDLERS[("text", "bbox_centering")][1](a, "glyph")
+    ns["_bbox"](b, "centering", "glyph")
+    on = [look(a), look(b)]
+    o.HANDLERS[("text", "bbox_centering")][1](a, "layout")
+    ns["_bbox"](b, "centering", "layout")
+    out["center_on_" + name] = on
+    out["center_off_" + name] = [look(a), look(b)]
+# 先后来回切三条 == 只见终值 == 块；居中之后再改文字 / 字号，框跟着现量（不冻结在打开那一刻）
+hot, cold, blk = (ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=Centered(pad=0.5))) for _ in range(3))
+for prop, v in (("centering", "glyph"), ("rounded", False), ("pad", 0.9), ("centering", "layout"),
+                ("rounded", True), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](hot, v)
+    ns["_bbox"](blk, prop, v)
+for prop, v in (("pad", 0.9), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](cold, v)
+fig.canvas.draw()  # 先按旧文字画过一次：之后的改动必须重新量（不许把第一次量的结果留着）
+for t in (hot, cold, blk):
+    t.set_text("Late\\nedit")
+    t.set_fontsize(17)
+fresh = ax.text(0.5, 0.5, "Late\\nedit", fontsize=17, bbox=dict(boxstyle=Centered(pad=0.5)))
+for prop, v in (("pad", 0.9), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](fresh, v)
+out["seq_center"] = [look(hot, True), look(cold, True), look(blk, True), look(fresh, True)]
+# 存档快照不收居中样式（类不在 matplotlib 里）：照用户自定义框样式的老路放弃、退回脚本跑完的样子，不悄悄落成普通框
+import figcapture
+out["snapshot_allowed"] = [figcapture.save_moment_module_allowed(type(x).__module__, type(x).__qualname__)
+                           for x in (hot.get_bbox_patch().get_boxstyle(), blk.get_bbox_patch().get_boxstyle())]
+# 字符归类逐码位一致（块里另写一份 CJK 区间，引擎取 mixedtext.CJK_CHAR）
+import glyphbox
+out["kind_mismatch"] = [chr(c) for c in range(0x20, 0x30000)
+                        if chr(c).isprintable() and ns["_tv_glyph_kind"](chr(c)) != glyphbox._kind(chr(c))][:5]
 print(json.dumps(out))
 """
 
@@ -528,9 +623,9 @@ print(json.dumps(out))
 @real_worker
 def test_block_bbox_matches_the_engine():
     """严格同源对：块里的 `_bbox`（现建的框不可见、只有 visible 显示、默认值）↔ `overrides` 的 bbox_* handler。"""
-    tree = ast.parse(scriptadjust._RUNTIME)
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_bbox")
-    src = ast.get_source_segment(scriptadjust._RUNTIME, node)
+    src = scriptadjust._needed(
+        "_bbox"
+    )  # `_bbox` 连同它用到的居中样式（块里的闭包，与导出脚本同一份）
     env = {**os.environ, "PYTHONPATH": str(Path(exportjob.__file__).parent)}
     done = subprocess.run(
         [WORKER_PY, "-c", _BBOX_PAIR, src],
@@ -540,9 +635,30 @@ def test_block_bbox_matches_the_engine():
         env=env,
     )
     got = json.loads(done.stdout.strip().splitlines()[-1])
-    for prop, (engine, block) in got.items():
-        assert engine == block, prop
+    for prop, pair in got.items():
+        if prop.startswith("seq_"):
+            assert all(x == pair[0] for x in pair), prop
+        elif not prop.startswith(("untouched_", "kind_", "snapshot_")):
+            engine, block = pair
+            assert engine == block, prop
     assert got["off"] == [None, None]
+    assert got["keep_custom"][0][5:] == ["Centered", 0.9]
+    assert got["keep_larrow"][0][5:] == ["LArrow", 0.9]
+    assert got["untouched_custom"] == got["untouched_larrow"] == [0.5, 0.5]
+    assert got["reshape"][0][5:] == ["Square", 0.5]
+    assert got["seq_custom"][0][5:] == ["Centered", 0.9]
+    assert got["seq_larrow"][0][5:] == ["LArrow", 0.9]
+    assert got["rescripted"][0][5:] == ["Square", 0.9]
+    assert got["centering"][0][5:] == ["glyph-square", 0.3]  # 现建的框是方框
+    for i in range(4):  # 居中真的动了框（不是两边都没生效而相等）
+        assert got[f"center_{i}"][0][5] == "glyph-round", i
+    assert got["center_on_custom"][0][5:] == ["glyph-round", 0.5]
+    assert got["center_on_larrow"][0][5:] == ["glyph-square", 0.5]
+    assert got["center_off_custom"][0][5:] == ["Centered", 0.5]
+    assert got["center_off_larrow"][0][5:] == ["LArrow", 0.5]
+    assert got["seq_center"][0][5:7] == ["glyph-round", 0.9]
+    assert got["kind_mismatch"] == []
+    assert got["snapshot_allowed"] == [False, False]
 
 
 # ---------------------------------------------------------------------- 表态

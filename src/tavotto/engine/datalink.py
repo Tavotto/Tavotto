@@ -10,6 +10,7 @@
   都找不到就是**失效**：数据侧栏给「重新选择 / 断开」，不报错、不卡住。这份文件 Tavotto 自己不发出去（不进诊断包 / 遥测）。
 * **只读**：本模块与所有 `@data/` 的消费者只读。Tavotto 不往关联文件夹里写任何东西（脚本、公共模块、缩略图、缓存都在项目里 /
   数据目录里）；`tests/test_data_link.py` 用目录快照前后对比看护。
+* **选了项目自己的目录 / 它里面的子目录**不报错：数据本来就在项目里，`link()` 等同断开（不写任何记录）；只有**包住项目**的文件夹才拒绝（`data_link_overlaps_project`）。
 * **只由用户触发**：关联只有 `POST /api/ai/data-link`（会话认证之后，路径来自界面的选文件夹对话框）；它不在 MCP / 插件工具里。
 """
 
@@ -94,14 +95,21 @@ def status(root: str | Path) -> dict:
     }
 
 
-def _separate(root: str | Path, folder: str) -> bool:
-    """关联文件夹与项目互不包含（在项目里的数据本来就看得到；包住项目的会把项目外的东西也放进来）。"""
+def _relation(root: str | Path, folder: str) -> str:
+    """关联文件夹与项目的位置关系：`separate`（互不包含）/ `inside`（就是项目本身或在项目里面）/ `around`（包住了项目）。"""
     r = os.path.realpath(os.fspath(root))
     f = os.path.realpath(folder)
     sep = os.sep
-    inside = f == r or f.startswith(r.rstrip(sep) + sep)
-    around = r == f or r.startswith(f.rstrip(sep) + sep)
-    return not (inside or around)
+    if f == r or f.startswith(r.rstrip(sep) + sep):
+        return "inside"
+    if r.startswith(f.rstrip(sep) + sep):
+        return "around"
+    return "separate"
+
+
+def _separate(root: str | Path, folder: str) -> bool:
+    """关联文件夹与项目互不包含（在项目里的数据本来就看得到；包住项目的会把项目外的东西也放进来）。"""
+    return _relation(root, folder) == "separate"
 
 
 def link(root: str | Path, folder: str) -> dict:
@@ -111,8 +119,13 @@ def link(root: str | Path, folder: str) -> dict:
     real = os.path.realpath(folder)
     if not os.path.isdir(real):
         raise LinkError("data_link_not_found")
-    if not _separate(root, real):
+    relation = _relation(root, real)
+    if relation == "around":
         raise LinkError("data_link_overlaps_project")
+    if relation == "inside":
+        # 项目自己的目录（或它里面的子文件夹）：数据本来就在项目里、清单里已经看得到，不需要再「关联」，也不是错——
+        # 用户这一步的意思是「用项目自己的数据」，所以若之前关联过外部文件夹就一并断开（更换 = 以这个为准）；没关联过则什么都不改
+        return unlink(root)
     rec: dict = {"path": real}
     try:
         rec["relative"] = os.path.relpath(real, os.path.realpath(root)).replace(os.sep, "/")

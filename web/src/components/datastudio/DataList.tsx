@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, OctagonAlert, File, FileExclamationPoint, Folder, Layers2, LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
 import { DATA_LINK_MOUNT, type AiDataOverview } from '@/lib/api'
 import { useDataFigureStore } from '@/store/dataFigureStore'
+import { MenuItem, PointMenu } from '@/components/ui/Menu'
 import { DataBatchMenu } from './DataBatchMenu'
+import { useSelectionPanelShown } from './DataSelectionPanel'
 import { useFormatMessage } from '@/i18n/react'
 import type { UiMessage } from '@/i18n'
 
@@ -146,6 +148,38 @@ export function DataList({
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
   }
   const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
+  /**
+   * 右键菜单关掉时焦点还回那一行：这不是「键盘走到这一行」，不换预览（否则「加入选择」之后标签页跳到被右键的那份）。
+   * 焦点是菜单卸载后才还回来的，`relatedTarget` 常常已经是 null，所以关菜单时立一个一次性的标记：紧接着的那一次聚焦吃掉它。
+   */
+  const menuReturn = useRef(false)
+  const fromRowMenu = (e: FocusEvent) => {
+    if ((e.relatedTarget as Element | null)?.closest?.('[data-studio-row-menu]')) return true
+    if (!menuReturn.current) return false
+    menuReturn.current = false
+    return true
+  }
+  const closeCtx = () => {
+    menuReturn.current = true
+    setTimeout(() => (menuReturn.current = false), 500) // 焦点没有回到行上（点到了别处）：标记不留到下一次
+    setCtx(null)
+  }
+  /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
+  const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
+  // 右栏正显示「已选 N 个文件」：浮动小清单不再重复那一组按钮（作图中 / 有失败时照旧由它报进度、给重试）
+  const selectionPanel = useSelectionPanelShown()
+  const openCtx = (e: MouseEvent, r: DataRow) => {
+    e.preventDefault()
+    setCtx({ row: r, at: { x: e.clientX, y: e.clientY } })
+  }
+  /** 键盘开菜单：贴着这一行的左下角 */
+  const ctxKey = (e: KeyboardEvent<HTMLElement>, r: DataRow): boolean => {
+    if (e.target !== e.currentTarget || !((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu')) return false
+    e.preventDefault()
+    const b = e.currentTarget.getBoundingClientRect()
+    setCtx({ row: r, at: { x: b.left + 24, y: b.bottom } })
+    return true
+  }
 
   const isOpen = (n: Node): boolean => {
     const key = n.kind === 'dir' ? `d:${n.key}` : `f:${n.key}`
@@ -204,6 +238,18 @@ export function DataList({
     if (pickable(r)) multi!.onToggle(r.ref)
     else if (!(on && onConfirm?.(r.ref))) (keep ? onSelect(r.ref, true) : onSelect(r.ref))
   }
+  /**
+   * 加选一份（⌘ / Ctrl 点、⌘ / Ctrl + 空格、右键「加入选择」同一条规矩）：还没有多选、又开着另一份可选的数据时，
+   * 把开着的那份一起带上——「开着 a、再点 b」就是「这两份一起」（维护者 2026-12-14）。已在选择里的行照旧是移出。
+   */
+  const pickWithOpen = (r: DataRow) => {
+    if (!multi) return
+    if (!multi.selected.has(tableKey(r.ref)) && multi.selected.size === 0 && selected && !sameTable(selected, r.ref)) {
+      const open = rows.flatMap((f) => f.rows).find((x) => sameTable(x.ref, selected))
+      if (open && isTable(open) && !locked(open)) multi.onToggle(open.ref)
+    }
+    multi.onToggle(r.ref)
+  }
   /** 点一行：⌘ / Ctrl / Shift 是多选（不可选的行没有反应；整批进行中也没有），其余是原来的单击；
    * 点的时候不让浏览器顺手选中文字（Shift + 点会拉出一片蓝底） */
   const clickRow = (e: MouseEvent, r: DataRow) => {
@@ -212,7 +258,7 @@ export function DataList({
       // 点在不能选的行（读不了 / 没读）上：当普通单击，由单份流程说清它为什么画不了；不悄悄没反应
       if (!isTable(r) || locked(r)) return activate(r, false, true)
       if (e.shiftKey && !(e.metaKey || e.ctrlKey)) multi.onRange(r.ref, visibleTables())
-      else multi.onToggle(r.ref)
+      else pickWithOpen(r)
       return
     }
     activate(r, false)
@@ -317,6 +363,34 @@ export function DataList({
     return -1
   }
 
+  /**
+   * 数据行的右键菜单：打开 / 加入选择 / 移出选择（与 ⌘ 点同一套多选）。
+   * 「加入选择」在还没有多选、又开着另一份可选的数据时，把开着的那份一起带上——右键第二份就是「这两份一起」，
+   * 与 DataBatchMenu 的「已选 N 个」直接接上。不能选的行（读不了 / 没读 / 这一批自己的行）两项都置灰。
+   */
+  const rowMenu = (r: DataRow, at: { x: number; y: number }) => {
+    const inSel = !!multi?.selected.has(tableKey(r.ref))
+    const canAdd = !!multi && isTable(r) && !locked(r) && !inSel
+    const add = () => pickWithOpen(r)
+    return (
+      <PointMenu open onOpenChange={(o) => !o && closeCtx()} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={144} data-studio-row-menu>
+        <MenuItem data-studio-row-menu-open onSelect={() => onSelect(r.ref, true)}>
+          {t('dataFigureV2.list.menu.open')}
+        </MenuItem>
+        {multi && (
+          <>
+            <MenuItem data-studio-row-menu-add disabled={!canAdd} onSelect={add}>
+              {t('dataFigureV2.list.menu.add')}
+            </MenuItem>
+            <MenuItem data-studio-row-menu-remove disabled={!inSel || locked(r)} onSelect={() => multi.onToggle(r.ref)}>
+              {t('dataFigureV2.list.menu.remove')}
+            </MenuItem>
+          </>
+        )}
+      </PointMenu>
+    )
+  }
+
   const renderNode = (n: Node, parentKey: string, i: number): React.ReactNode => {
     const st = stagger(parentKey, i)
     if (n.kind === 'dir') {
@@ -403,8 +477,9 @@ export function DataList({
                     data-kind={s.kind}
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
-                    onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
-                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
+                    onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(sh.ref)}
+                    onContextMenu={(e) => openCtx(e, sh)}
+                    onKeyDown={(e) => ctxKey(e, sh) || onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => pickWithOpen(sh) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -438,8 +513,9 @@ export function DataList({
         data-kind={s.kind}
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
-        onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
-        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
+        onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(only.ref)}
+        onContextMenu={(e) => openCtx(e, only)}
+        onKeyDown={(e) => ctxKey(e, only) || onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => pickWithOpen(only) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >
@@ -495,7 +571,8 @@ export function DataList({
     >
       {tree.map((n, i) => renderNode(n, '', i))}
     </ul>
-    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} />}
+    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} hidden={!!ctx || selectionPanel} />}
+    {ctx && rowMenu(ctx.row, ctx.at)}
     </div>
   )
 }

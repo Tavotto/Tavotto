@@ -1,6 +1,6 @@
 """位图方向标记（EXIF / TIFF Orientation）一律照办（TVM-22EE / TVD-1KN2）。
 
-画布上 JPEG 由浏览器 `<img>` 直接显示、浏览器按方向标记摆正；导出 / 预览走 `rendercore`。两边必须是同一张图：
+画布上 JPEG / PNG 由浏览器 `<img>` 直接显示、浏览器按方向标记摆正；导出 / 预览走 `rendercore`。两边必须是同一张图：
 手机照片「横着存像素 + 标记转 90°」，以前导出出来转了 90° 还被塞进竖框变形。
 
 期望值一律由 **Pillow 自己的 `ImageOps.exif_transpose`** 给出（与 `rasterio` 的方向表、PDF 摆正矩阵不共享一行代码），
@@ -60,6 +60,14 @@ def _tiff(orientation: int) -> bytes:
     return out.getvalue()
 
 
+def _png(orientation: int) -> bytes:
+    out = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    _stored().save(out, "PNG", exif=exif.tobytes())
+    return out.getvalue()
+
+
 def _truth(data: bytes) -> Image.Image:
     """独立实现：Pillow 自己按方向标记摆正。"""
     return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
@@ -79,9 +87,9 @@ def _at(im: Image.Image, u: float, v: float):
 
 
 @pytest.mark.parametrize("orientation", ORIENTATIONS)
-@pytest.mark.parametrize("fmt", ["jpg", "tif"])
+@pytest.mark.parametrize("fmt", ["jpg", "tif", "png"])
 def test_reported_size_and_decoded_pixels_are_upright(fmt, orientation):
-    data = _jpeg(orientation) if fmt == "jpg" else _tiff(orientation)
+    data = {"jpg": _jpeg, "tif": _tiff, "png": _png}[fmt](orientation)
     truth = _truth(data)
     assert rasterio.orientation(data, fmt) == orientation
     assert rasterio.header_size(data, fmt) == truth.size
@@ -122,15 +130,15 @@ def test_absent_or_malformed_orientation_is_upright_as_stored(data):
     assert jp is not None and jp["orientation"] == 1
 
 
-def test_png_orientation_is_not_applied():
-    """浏览器对 PNG eXIf 的方向并不一致地照办：画布上不转的，这里也不转。"""
-    out = io.BytesIO()
-    exif = Image.Exif()
-    exif[0x0112] = 6
-    _stored().save(out, "PNG", exif=exif.tobytes())
-    data = out.getvalue()
+def test_post_idat_png_metadata_does_not_rotate_a_photo_the_canvas_shows_as_stored():
+    """Chromium 和 WebKit 都只用 IDAT 之前的 eXIf 定方向。把同一块移到 IDAT 后，两端都按存储像素画。"""
+    png = _png(6)
+    start = png.index(b"eXIf") - 4
+    end = start + int.from_bytes(png[start : start + 4], "big") + 12
+    data = png[:start] + png[end:-12] + png[start:end] + png[-12:]
     assert rasterio.orientation(data, "png") == 1
     assert rasterio.header_size(data, "png") == (STORED_W, STORED_H)
+    assert rasterio.decode(data, "png").packed() == _stored().tobytes()
 
 
 def test_passthrough_keeps_stored_size_and_reports_orientation():
@@ -143,12 +151,12 @@ def test_passthrough_keeps_stored_size_and_reports_orientation():
 def test_preview_cache_key_carries_the_raster_decode_revision():
     """旧版本按存储方向缓存的预览不能在升级后继续交出去。"""
     kw = dict(transparent=False, renderer_version="r", fonts_version="f")
-    now = preview.cache_key("a.jpg", "0" * 64, 200, **kw)
-    assert preview.RASTER_DECODE_REVISION >= 2
+    now = preview.cache_key("a.png", "0" * 64, 200, **kw)
+    assert preview.RASTER_DECODE_REVISION >= 3
     old = preview.RASTER_DECODE_REVISION
     try:
-        preview.RASTER_DECODE_REVISION = 1
-        assert preview.cache_key("a.jpg", "0" * 64, 200, **kw) != now
+        preview.RASTER_DECODE_REVISION = 2
+        assert preview.cache_key("a.png", "0" * 64, 200, **kw) != now
     finally:
         preview.RASTER_DECODE_REVISION = old
 

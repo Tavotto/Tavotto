@@ -21,7 +21,9 @@ import {
 } from '@/lib/exportRequest'
 import type { ExportableFigure } from '@/lib/exportFigures'
 import { findExportPanel } from '@/lib/exportFigures'
+import { captureExportSources } from '@/lib/exportSources'
 import { copiesSourceVerbatim, type ExportRoute } from '@/lib/exportRoute'
+import { clippedFigureDocument, figureClipOf } from '@/lib/singleExportDoc'
 import { buildProofPayload } from '@/lib/preflight'
 import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { resolveCheckSpec, type SpecCatalogEntry } from '@/lib/specBinding'
@@ -133,9 +135,10 @@ export function buildBatchInput(
       )
     : undefined
 
-  const copiesVerbatim = copiesSourceVerbatim({
+  const clipped = clippedFigureDocument(doc, panel, spec)
+  const copiesVerbatim = !clipped && copiesSourceVerbatim({
     scope: 'original',
-    specIsRaster: spec?.sourceKind === 'raster',
+    spec,
     panel,
     assets,
     formats,
@@ -156,10 +159,10 @@ export function buildBatchInput(
     profileId: checkProfileId,
     acknowledged: [...new Set(errors.map((i) => i.ruleCode))],
     documentId,
-    doc,
+    ...captureExportSources(doc, panel),
     figureId,
-    panel,
     spec,
+    ...(clipped ? { figureClip: figureClipOf(clipped) } : {}),
     route,
     overwrite: 'ask',
     report: report as Record<string, unknown> | undefined,
@@ -209,7 +212,7 @@ export function buildMergedPdfInput(
     acknowledged: [...new Set([...byId.values()].flatMap((i) => [...(i.acknowledged ?? [])]))],
     mergePages: plan.figureIds.map((id) => {
       const i = byId.get(id)!
-      return { figureId: id, panel: i.panel ?? null, spec: i.spec ?? null }
+      return { figureId: id, panel: i.panel ?? null, spec: i.spec ?? null, figureClip: i.figureClip }
     }),
   }
   const problem = filenameProblem(input.filename, input.formats)

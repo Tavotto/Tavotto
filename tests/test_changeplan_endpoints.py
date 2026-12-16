@@ -802,7 +802,10 @@ def _canvas(**over):
     return {"page_w_mm": 180, "page_h_mm": 120, "objects": [], **over}
 
 
-def test_layout_preview_returns_the_export_pipeline_png_and_writes_nothing(env, monkeypatch):
+@pytest.mark.parametrize("background", [None, "transparent"])
+def test_layout_preview_returns_the_export_pipeline_png_and_writes_nothing(
+    env, monkeypatch, background
+):
     m, client, figs, _worker, model, _retired = env
     seen = {}
 
@@ -812,11 +815,13 @@ def test_layout_preview_returns_the_export_pipeline_png_and_writes_nothing(env, 
 
     monkeypatch.setattr(m, "_export_png_bytes", fake)
     before = tree(figs)
-    resp = client.post(
-        "/api/change-plans/layout-preview", json={"canvas": _canvas(), "long_edge": 99999}
-    )
+    body = {"canvas": _canvas(), "long_edge": 99999}
+    if background:
+        body["background"] = background
+    resp = client.post("/api/change-plans/layout-preview", json=body)
     assert resp.status_code == 200 and resp.data == PNG and resp.mimetype == "image/png"
     assert seen["spec"]["scope"] == "canvas" and seen["long_mm"] == 180 and seen["edge"] == 2400
+    assert seen["spec"].get("background", "white") == (background or "white")
     assert resp.headers["Cache-Control"] == "no-store"
     assert tree(figs) == before and model.calls == 0
 
@@ -830,6 +835,8 @@ def test_layout_preview_returns_the_export_pipeline_png_and_writes_nothing(env, 
         {"canvas": _canvas(page_w_mm="a")},
         {"canvas": _canvas(objects=[1])},
         {"canvas": _canvas(), "long_edge": "x"},
+        {"canvas": _canvas(), "background": "remove-white"},
+        {"canvas": _canvas(), "background": []},
     ],
 )
 def test_layout_preview_bad_bodies_are_a_stable_400(env, body):

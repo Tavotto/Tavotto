@@ -1,0 +1,291 @@
+"""一键排版的图内重叠（ADR 0199 §六，2026-12-14 修订，issue #2857）：图例压住数据墨迹 / 刻度 / 轴标题是硬条件。
+
+先自动给图例换位置（轴内空白处，不行放到轴外上方），挪不开才整份作废并点名是哪张图。判据不另写，用预检同一套干涉检测
+（`interference.detect`）；这里的真实几何来自 worker 解释器里真渲染的 manifest 与真 specfix（字号修到规范后图例变宽才是 bug 的来路）。
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tavotto.engine import pool, quicklayout
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+ENGINE_DIR = SRC / "tavotto" / "engine"
+
+try:
+    WORKER_PY = pool.find_worker_python()
+except Exception:  # noqa: BLE001 — 没有带 matplotlib 的解释器：真几何用例跳过
+    WORKER_PY = None
+
+needs_worker = pytest.mark.skipif(WORKER_PY is None, reason="no worker python with matplotlib")
+
+DRIVER = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+import logging; logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
+import numpy as np, matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from tavotto.engine import manifest, overrides, profiles
+from tavotto.engine import quicklayout as ql
+ql.licensed = lambda: True
+
+def render_of(fig):
+    st = overrides.FigState(fig); manifest.instrument(st)
+    def render(patches):
+        w = overrides.apply(st, patches) or []
+        return {"manifest": manifest.build_manifest(st, "S"), "warnings": [str(x) for x in w]}
+    return render
+
+def small(size=5, labels=("Catalyst, k = 0.125", "Blank")):
+    # 图例字号 5 pt 时放得进轴里；规范把字号提上去之后图例变宽，被挤出轴外压住 y 轴刻度（issue #2857 的 (e)）
+    fig, ax = plt.subplots(figsize=(70 / 25.4, 45 / 25.4))
+    x = np.linspace(0, 1, 50)
+    ax.plot(x, x ** 2, label=labels[0]); ax.plot(x, x, label=labels[1])
+    ax.set_ylim(0, 1.05); ax.legend(loc="lower right", fontsize=size)
+    ax.set_xlabel("t", fontsize=size); ax.set_ylabel("y", fontsize=size)
+    for t in ax.get_xticklabels() + ax.get_yticklabels():
+        t.set_fontsize(size)
+    return fig
+
+def wide():
+    # 图例（9 pt）比轴宽：tight 布局把轴挤窄，图例压住 y 轴刻度和曲线（issue #2857 的 (e)）；轴外上方有地方放
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
+    x = np.linspace(0, 1, 50)
+    ax.plot(x, x ** 3, label="Catalyst k = 0.125"); ax.plot(x, x ** 2 * 0.5, label="Blank")
+    ax.set_ylim(0, 1.05); ax.legend(loc="lower right", fontsize=9)
+    ax.set_xlabel("t"); ax.set_ylabel("y")
+    return fig
+
+def hopeless():
+    # 十二个条目、满是数据：轴内没有空白处，轴外上方又压着标题 → 挪不开
+    fig, ax = plt.subplots(figsize=(48 / 25.4, 40 / 25.4))
+    x = np.linspace(0, 1, 50)
+    for i in range(12):
+        ax.plot(x, x * (i + 1) / 12, label=f"Series number {i}")
+    ax.set_title("Title that sits right above the axes")
+    ax.legend(loc="center")
+    return fig
+
+def bars():
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
+    ax.bar(["A", "B", "C", "D"], [3, 5, 4, 6], label="Series one"); ax.bar(["A", "B", "C", "D"], [2, 3, 1, 5], label="Second")
+    ax.legend(loc="upper right", fontsize=9); ax.set_xlabel("g"); ax.set_ylabel("v")
+    return fig
+
+def logaxis():
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
+    x = np.logspace(0, 3, 30)
+    ax.loglog(x, x ** 1.5, label="Power law fit"); ax.loglog(x, x, label="Linear")
+    ax.legend(loc="upper left", fontsize=9); ax.set_xlabel("x"); ax.set_ylabel("y")
+    return fig
+
+mode = sys.argv[3]
+name = sys.argv[4]
+fig = globals()[name]()
+r = render_of(fig)
+p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 60, 45], render=r)
+ql._render(p, [])
+if mode == "fix":
+    before = ql.legend_issues(p.manifest)
+    moved = ql._fix_legends(p)
+    after = ql.legend_issues(p.manifest)
+    # 冷启动：换一张新图把最终的全量覆盖重放一遍（前端最后看到的就是它）。tight 布局下轴外图例让热态与冷启动的轴宽差几个百分点，
+    # 所以这里不比 bbox，只看冷启动那份里图例还压不压东西
+    cold = render_of(globals()[name]())(p.patches)["manifest"]
+    same = ql.legend_issues(cold) == []
+    lg = next(e for e in p.manifest["elements"] if e["role"] == "legend")
+    print(json.dumps({"before": before, "after": after, "moved": moved, "patches": p.patches, "same": same, "bbox": lg["bbox"]}))
+elif mode == "memo":
+    calls = []
+    inner = p.render
+    p.render = lambda patches: (calls.append(1), inner(patches))[1]
+    ql._fix_legends(p)
+    first = len(calls)
+    ql._fix_legends(p)
+    print(json.dumps({"first": first, "second": len(calls) - first}))
+elif mode == "plan":
+    def solver(payload):
+        # 两张图上下叠放、各占满栏宽（假求解器：只管图幅与摆放，轴位置原样）
+        tw = payload["target"]["width_mm"]; gap = payload["target"]["gap_mm"]
+        ops = []
+        for i, q in enumerate(payload["panels"]):
+            y = i * (45 + gap)
+            ops += [
+                {"op": "panel.place", "ref": q["ref"], "x": 0, "y": y, "w": tw, "h": 45},
+                {"op": "figure.size", "ref": q["ref"], "w": tw, "h": 45},
+                {"op": "label.place", "ref": q["ref"], "x": 2, "y": y + 2},
+            ]
+        return {"ops": ops}
+    fn = globals()[name]
+    ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[0, i * 50, 70, 45], render=render_of(fn())) for i in range(2)]
+    try:
+        out = ql.plan(ps, [], page={"w": 85, "h": 200, "margin": 0}, target="single", gap_mm=3,
+                      profile=profiles.load(), label_pt=8, fix_spec=sys.argv[5] == "spec", solver=solver)
+        floor = profiles.load()["absolute_min_font_size_pt"]
+        def legend_el(q):
+            return next(e for e in q.manifest["elements"] if e["role"] == "legend")
+        print(json.dumps({"ok": True, "after": [ql.legend_issues(q.manifest) for q in ps],
+                          "notes": out["notes"], "floor": floor,
+                          "legend_fonts": [[x["value"] for x in q["patches"] if x["prop"] == "fontsize" and ".legend" in x["gid"]] for q in out["panels"]],
+                          "legend_bbox": [legend_el(q)["bbox"] for q in ps],
+                          "legend_pos": [[(x["prop"], x["value"]) for x in q["patches"] if x["gid"].endswith(".legend") and x["prop"] in ("loc", "loc_anchor")] for q in out["panels"]]}))
+    except ql.QuickLayoutError as e:
+        print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs), "why": e.why,
+                          "after": [ql.legend_issues(q.manifest) for q in ps]}))
+"""
+
+
+def _run(*args: str) -> dict:
+    proc = subprocess.run(
+        [WORKER_PY, "-c", DRIVER, str(ENGINE_DIR), str(SRC), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+# ---------------------------------------------------------------------------
+# 判据：与预检同一套干涉检测，只认「确定」
+# ---------------------------------------------------------------------------
+def _manifest(*els):
+    return {
+        "size_mm": [50.0, 40.0],
+        "elements": [{"gid": "figure", "role": "figure", "bbox": [0, 0, 1, 1]}, *els],
+    }
+
+
+def _text(gid, role, bbox):
+    return {"gid": gid, "role": role, "bbox": list(bbox), "editable": []}
+
+
+def test_legend_on_tick_labels_is_flagged_and_far_away_legend_is_not():
+    on = _manifest(
+        _text("axes_0.legend", "legend", [0.05, 0.4, 0.3, 0.1]),
+        _text("axes_0.yticklabels_1", "ticklabel", [0.02, 0.42, 0.1, 0.06]),
+    )
+    assert quicklayout.legend_issues(on) == [{"legend": "axes_0.legend", "kind": "text"}]
+    off = _manifest(
+        _text("axes_0.legend", "legend", [0.5, 0.1, 0.3, 0.1]),
+        _text("axes_0.yticklabels_1", "ticklabel", [0.02, 0.42, 0.1, 0.06]),
+    )
+    assert quicklayout.legend_issues(off) == []
+
+
+def test_legend_over_axis_label_and_title_are_flagged_too():
+    for role in ("axis_label", "title"):
+        m = _manifest(
+            _text("axes_0.legend", "legend", [0.2, 0.0, 0.4, 0.1]),
+            _text(f"axes_0.{role}", role, [0.25, 0.02, 0.3, 0.06]),
+        )
+        assert quicklayout.legend_issues(m) == [{"legend": "axes_0.legend", "kind": "text"}], role
+
+
+def test_legend_inside_another_subplots_plot_area_is_flagged_and_inside_own_is_not():
+    """上下叠放的两个子图：下面那个的图例被摆到轴外上方时落进了上面子图的绘图区——`legend-over-data` 只查自己子图，要靠 text-over-axes。"""
+
+    def fig(legend_bbox):
+        return _manifest(
+            {
+                "gid": "axes_0",
+                "role": "axes",
+                "bbox": [0.1, 0.05, 0.8, 0.4],
+                "editable": [{"prop": "position", "value": [0.1, 0.55, 0.8, 0.4]}],
+            },
+            {
+                "gid": "axes_1",
+                "role": "axes",
+                "bbox": [0.1, 0.55, 0.8, 0.4],
+                "editable": [{"prop": "position", "value": [0.1, 0.05, 0.8, 0.4]}],
+            },
+            _text("axes_1.legend", "legend", legend_bbox),
+        )
+
+    assert quicklayout.legend_issues(fig([0.15, 0.3, 0.3, 0.1])) == [
+        {"legend": "axes_1.legend", "kind": "axes"}
+    ]
+    assert quicklayout.legend_issues(fig([0.15, 0.6, 0.3, 0.1])) == []  # 在自己子图里
+
+
+def test_check_reports_legend_overlap_as_a_hard_metric():
+    p = quicklayout.Panel(
+        key="k", rel_id="k.pdf", base=[], box=[1.5, 1.5, 50, 40], render=lambda _p: {}
+    )
+    p.size_mm = [50.0, 40.0]
+    p.manifest = _manifest(
+        {
+            "gid": "figure",
+            "role": "figure",
+            "bbox": [0, 0, 1, 1],
+            "ink_bbox": [0.02, 0.1, 0.98, 0.98],
+        },
+        _text("axes_0.legend", "legend", [0.05, 0.4, 0.3, 0.1]),
+        _text("axes_0.yticklabels_1", "ticklabel", [0.02, 0.42, 0.1, 0.06]),
+    )
+    bad = quicklayout.check([p], 60, 3, 1, [], 8)
+    assert {"metric": "legend_overlap", "ref": "k", "kind": "text"} in bad
+    assert not quicklayout._negligible(bad)
+
+
+# ---------------------------------------------------------------------------
+# 真渲染：先挪图例，挪不开才失败
+# ---------------------------------------------------------------------------
+@needs_worker
+@pytest.mark.parametrize("name", ["wide", "bars", "logaxis"])
+def test_overlapping_legend_is_moved_clear_in_hot_state_and_in_cold_replay(name):
+    got = _run("fix", name)
+    assert got["before"], "复现图本身就该有图例重叠，否则这条用例什么都没证明"
+    assert got["moved"] and got["after"] == []
+    assert any(x["prop"] == "loc" for x in got["patches"])
+    x, y, w, h = got["bbox"]  # 放到轴外上方也不许飞出图幅（出了图幅就不「压住」什么，那是假的通过）
+    assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+    assert got["same"]  # 冷启动全量重放出来的那份里，图例同样不压任何东西
+
+
+@needs_worker
+def test_unmovable_legend_stays_put_and_check_names_it():
+    got = _run("fix", "hopeless")
+    assert got["before"] and got["after"], "挪不开的图例不许被硬挪到别处假装解决"
+    assert got["patches"] == []  # 试过的候选都不成：覆盖列表原样，不留半截位置
+
+
+@needs_worker
+def test_spec_fix_widening_the_legend_is_caught_and_moved_in_a_real_plan():
+    """字号修到规范后图例变宽：整条链路（真 specfix + 真渲染）走完，每张图的最终几何里图例都不压东西。"""
+    got = _run("plan", "small", "spec")
+    assert got["ok"] is True, got
+    assert got["after"] == [[], []]
+    # 字号确实修到了规范（图例字号 ≥ 下限、没有「还有几处字号没修到规范」的备注）：不是靠把字号留小才不重叠
+    assert not [n for n in got["notes"] if n["code"] == "spec_not_fixed"]
+    assert (
+        all(v >= got["floor"] for fonts in got["legend_fonts"] for v in fonts)
+        and got["legend_fonts"][0]
+    )
+    # 图例换过位置，且外框都落在图幅里
+    assert all(pos for pos in got["legend_pos"])
+    for x, y, w, h in got["legend_bbox"]:
+        assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+
+
+@needs_worker
+def test_a_plan_whose_legend_cannot_be_moved_is_void_and_names_the_figure():
+    got = _run("plan", "hopeless", "nospec")
+    assert got["ok"] is False and got["code"] == "not_converged"
+    assert got["why"] == "legend_overlap"
+    assert got["refs"] == ["k0", "k1"]
+
+
+@needs_worker
+def test_a_legend_that_could_not_be_moved_is_not_retried_on_the_same_geometry():
+    """挪不开的图例每轮每图重试一遍候选会拖慢排版（9 次真渲染）：同样的几何下只试一次。"""
+    got = _run("memo", "hopeless")
+    assert got["first"] >= 8 and got["second"] == 0

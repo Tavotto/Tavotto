@@ -58,3 +58,12 @@ export function namedDataFiles(text: string, paths: readonly string[]): { path: 
 export function mentionsDataFile(text: string, paths: readonly string[]): boolean {
   return namedDataFiles(text, paths).length > 0
 }
+
+/** 把一批 `@路径` 接在输入框文字后面（已经 `@` 过的不重复）；前面有字时空一格 */
+export function appendMentions(text: string, paths: readonly string[]): string {
+  const have = new Set(Array.from(text.matchAll(/(?:^|\s)@(\S+)/g), (m) => m[1]!))
+  const add = paths.filter((p) => !have.has(p))
+  if (add.length === 0) return text
+  const head = text.length === 0 || /\s$/.test(text) ? text : `${text} `
+  return `${head}${add.map((p) => `@${p}`).join(' ')} `
+}

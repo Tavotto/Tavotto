@@ -209,9 +209,9 @@ worker 以前把 `paper_style.save` 整个换成一个只登记 stem 的 lambda�
 
 ## 六、非目标与承认的边界
 
-- `dpi` / `transparent` / `facecolor` / `edgecolor`：只记不用。导出的这几项由导出对话框与
+- 运行时素材和已编辑 Figure 的 `dpi` / `transparent` / `facecolor` / `edgecolor` 由导出对话框与
   图级 `transparent` / `facecolor` override 决定；脚本存 `transparent=True` 的 PNG，Tavotto
-  导出默认仍是不透明底（与今天一致）。要不要跟随脚本是另一个决定。
+  重画默认仍是不透明底。用户保留磁盘原件时，复现那份文件的背景按 ADR 0046 §6 处理。
 - 同一个 stem 的多次调用裁法不同（pdf tight、png 不 tight）：按「与原件同格式的那次」取，
   另一格式的导出与那份磁盘文件不同——响应里的 `frame.call` 说清按的是哪一次。
 - 存盘之后脚本又改了图：frame 按跑完之后的图算（§一）。

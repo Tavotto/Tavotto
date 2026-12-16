@@ -35,26 +35,32 @@ export const SCALE = 2
 export const STRINGS = {
   'en-US': {
     assets: 'Assets', properties: 'Properties', canvas: 'Canvas', timeline: 'Timeline',
-    assistant: 'Assistant', exportStart: 'Export', fitCanvas: 'Fit canvas', sizeField: 'Size', legendCols: 'Columns', cold: 'Cold start in progress', fitShort: 'Fit', export: 'Export',
+    assistant: 'AI', exportStart: 'Export', fitCanvas: 'Fit canvas', sizeField: 'Size', legendCols: 'Columns', cold: 'Cold start in progress', fitShort: 'Fit', export: 'Export',
     searchPanels: 'Search figures', panelLabels: 'Add panel labels',
     editElements: 'Edit figure elements', figureElements: 'Figure elements', connectAi: 'Connect AI',
+    settings: 'Settings', aiSettings: 'Figure assistants',
     searchElements: 'Search figure elements',
     leaveEditing: /Leave figure editing|Back to canvas/, saveToProject: 'Save to project', untitled: /Untitled/, rename: 'Rename layout…', nameNow: 'Name this moment…',
     layoutName: 'Kinetics study · Figure 2', tabName: 'Figure 2',
     moments: ['Three panels', 'Bottom row 52 mm'],
     building: /Building/,
+    rendering: /Rendering…/,
+    firstBuild: /First build/,
     mm: (axis) => `${axis} (mm)`,
   },
   'zh-CN': {
     assets: '素材', properties: '属性', canvas: '画布', timeline: '时间线',
-    assistant: '改图助手', exportStart: '开始导出', fitCanvas: '适应画布', sizeField: '字号', legendCols: '列数', cold: '正在冷启动', fitShort: '适应', export: '导出',
+    assistant: '助手', exportStart: '开始导出', fitCanvas: '适应画布', sizeField: '字号', legendCols: '列数', cold: '正在冷启动', fitShort: '适应', export: '导出',
     searchPanels: '搜索图', panelLabels: '添加序号标签',
     editElements: '改图里的内容', figureElements: '图内元素', connectAi: '连接 AI',
+    settings: '设置', aiSettings: '改图助手',
     searchElements: '搜索图内元素',
     leaveEditing: /退出图内编辑|返回画布/, saveToProject: '存进项目', untitled: /新排版|未命名/, rename: '重命名排版…', nameNow: '给现在存个名字…',
     layoutName: '反应动力学 · 图 2', tabName: '图 2',
     moments: ['三幅图', '下排 52 mm'],
     building: /正在构建|构建中/,
+    rendering: /渲染中…/,
+    firstBuild: /首次构建/,
     mm: (axis) => `${axis} (mm)`,
   },
 }
@@ -138,11 +144,14 @@ export async function boot(locale, recordVideoDir, opts = {}) {
     ...(recordVideoDir ? { recordVideo: { dir: recordVideoDir, size: VIEW } } : {}),
   })
   await ctx.addInitScript((l) => window.localStorage.setItem('tavotto.locale', l), locale)
+  // A recording starts with the page: record.mjs trims from here, not from process start.
+  const videoStart = Date.now()
   const page = await ctx.newPage()
   await page.goto(entry)
 
   return {
     page,
+    videoStart,
     logs,
     workdir,
     figures,
@@ -183,15 +192,19 @@ export function driver(page, S) {
     await pause(500)
   }
 
-  async function addPanel(name, { x, y, w }) {
+  /** Adds a figure from the asset library to the canvas (Shift+Enter on its card). */
+  async function addPanel(name) {
     await ensureAssets()
     // The card is a listbox option: Shift+Enter adds it to the canvas.
     await page.locator(`li[data-card="${name}"]`).focus()
     await page.keyboard.press('Shift+Enter')
     await pause(2500)
-    await page.getByRole('tab', { name: S.properties }).click()
-    await pause(400)
-    await setField('W', w) // width first: height follows through the aspect link
+  }
+
+  /** Width first: height follows through the aspect link. */
+  async function placePanel(i, { x, y, w }) {
+    await selectPanel(i)
+    await setField('W', w)
     await setField('X', x)
     await setField('Y', y)
   }
@@ -224,26 +237,34 @@ export function driver(page, S) {
    */
   async function buildLayout() {
     await pause(3000)
+    await dismissTutorialChip()
+    // Since 1.0 the first figure on an empty canvas sizes the canvas to itself, and the
+    // X / Y fields appear once a canvas holds more than one figure: add all three first,
+    // then size the page, then place each panel.
+    await addPanel('Fig1_kinetics.pdf')
+    await addPanel('Fig2_correlation.pdf')
+    await addPanel('Fig2_yield.pdf')
     await page.getByRole('tab', { name: S.canvas }).click()
     await pause(500)
     await setField('W', 150)
     await setField('H', 125)
-    await addPanel('Fig1_kinetics.pdf', { x: 38, y: 7, w: 73.3 })
-    await addPanel('Fig2_correlation.pdf', { x: 14, y: 70, w: 57 })
-    await addPanel('Fig2_yield.pdf', { x: 79, y: 70, w: 57 })
+    await placePanel(0, { x: 38, y: 7, w: 73.3 })
+    await placePanel(1, { x: 14, y: 73, w: 57 })
+    await placePanel(2, { x: 79, y: 73, w: 57 })
     await page.getByRole('button', { name: S.panelLabels }).click()
     await pause(1200)
     await page.keyboard.press('Escape')
     await pause(500)
-    // Label (c) lands on the 6 tick of the bar chart's y axis; the labels are
-    // ordinary text objects, so nudge it up and left (arrow keys move 1 mm).
+    // The new labels stay selected; click one, then Escape, so nothing is selected and the
+    // panels have finished their first build before anything else is clicked.
     const lb = await page.locator('[data-object-id^="t_"]').nth(2).boundingBox()
     await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2)
     await pause(300)
-    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Escape')
     await pause(300)
+    await page.keyboard.press('Escape')
+    await page.getByText(S.firstBuild).first().waitFor({ state: 'detached', timeout: 120_000 }).catch(() => {})
+    await pause(500)
     await renameLayout()
     // The canvas tab is named like the layout's figure.
     await page.locator('[data-canvas-tab]').first().dblclick()
@@ -275,8 +296,29 @@ export function driver(page, S) {
     await pause(900)
     const ask = page.getByRole('button', { name: S.saveToProject })
     if (await ask.isVisible().catch(() => false)) await ask.click()
+    // Since 1.0, ⌘S on a saved layout offers to name the version; the layout is already
+    // saved, so leave the name empty.
+    await page.keyboard.press('Escape')
     await pause(1800)
   }
 
-  return { pause, field, setField, ensureAssets, addPanel, panel, selectPanel, renameLayout, quickSave, buildLayout }
+  /** Closes the notifications that carry a close button, the way a user would. */
+  async function closeToasts() {
+    const xs = page.locator('[data-toast-layout] button[aria-label]:not([data-toast-action])')
+    for (let i = await xs.count(); i > 0; i--) {
+      await xs.nth(i - 1).click().catch(() => {})
+      await pause(300)
+    }
+  }
+
+  /** The first-run "Tutorial" chip in the top bar, closed the way a user closes it. */
+  async function dismissTutorialChip() {
+    const x = page.locator('[data-tutorial-chip-dismiss]').first()
+    if (await x.isVisible().catch(() => false)) {
+      await x.click()
+      await pause(600)
+    }
+  }
+
+  return { pause, field, setField, ensureAssets, addPanel, placePanel, panel, selectPanel, renameLayout, quickSave, closeToasts, dismissTutorialChip, buildLayout }
 }

@@ -346,12 +346,16 @@ def _text_node(
     children: list[Node] = []
     bg, border = t.get("bg"), t.get("border_color")
     if bg or border:
-        stroke = None
-        if border:
-            stroke = Stroke(Paint(hex2rgb(border)), max(float(t.get("border_pt") or 0.75), 0.05))
+        # TextView uses border-box. The stroke straddles its path, so inset
+        # that path by half a stroke to keep the outside edge on the box.
+        width = min(typography.text_border_pt(t), bw / 2, bh / 2)
+        stroke = Stroke(Paint(hex2rgb(border)), width) if border else None
+        inset = width / 2
         children.append(
             Path(
-                geometry.rect_segments(bx, page_h - by - bh, bw, bh),
+                geometry.rect_segments(
+                    bx + inset, page_h - by - bh + inset, bw - width, bh - width
+                ),
                 fill=Paint(hex2rgb(bg)) if bg else None,
                 stroke=stroke,
                 object_id=oid,

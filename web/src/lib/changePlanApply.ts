@@ -187,6 +187,11 @@ export function effectiveStatus(
   }
   if (!current) return 'stale'
   if (source) {
+    // 已应用的卡以文档里持久化的事实为准：这张图此刻的修改仍是应用时写下的那份、图还是同一个素材 = 已应用。
+    // 素材的修订（mtime）不看——重开项目后脚本重新跑过、文件时间变了，不等于这次应用丢了（#2892）
+    if (e.status === 'applied' && e.appliedPatches && samePatches(current, e.appliedPatches)
+      && (!e.source || (e.source.fileId === source.fileId && (e.source.script ?? null) === (source.script ?? null)))
+      && (!e.plan.base || e.plan.base.target === source.fileId)) return 'applied'
     if (e.source && !sameSource(e.source, source)) return 'stale'
     if (e.plan.base && e.plan.base.target !== source.fileId) return 'stale'
   }

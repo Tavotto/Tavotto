@@ -15,8 +15,10 @@ import {
   DEEP_KEYS,
   QUALIFIERS,
   type Advisory,
+  isSerifFontName,
   loadProfile,
   mergeJournalInto,
+  textRequiresSansSerif,
   validateSpecShape,
   type JournalOverride,
   type PublicationProfile,
@@ -112,6 +114,9 @@ export const ADVISORY_PATHS: Record<string, 'body_min' | 'script_min'> = {
 }
 const ADVISORY_QUALIFIERS = ['recommended', 'typical']
 const ADVISORY_CHECK = 'font-size-recommended'
+/** 期刊要求无衬线字体的提示从这两条规则里认。同源对：`journals.py` 的 `SANS_ADVISORY_PATHS` / `FAMILY_ADVISORY_CHECK`。 */
+const SANS_ADVISORY_PATHS = ['font_family.latin_accepted', 'info.font_names_raw']
+const FAMILY_ADVISORY_CHECK = 'font-family-serif'
 export const BUMPED_SEVERITY = 'warn'
 /** 底里值是 null 的字段类型本来无从比；这几个得是数。同源对：`journals.py` 的 `KIND_OVERRIDES`。 */
 export const KIND_OVERRIDES: Record<string, string> = {
@@ -565,6 +570,44 @@ function fold(path: string, value: unknown, into: Obj): void {
 }
 
 /**
+ * 期刊要求无衬线字体时的建议性提示（suggestion 级，不是判据）；没有就 null。
+ * `font_family.latin_accepted`（非 exact、名单非空且没有一个是衬线）优先，其次 `info.font_names_raw` 的原话。
+ * 同源对：`journals.py` 的 `_sans_advisory`。
+ */
+function sansAdvisory(cat: JournalCatalog, journalId: string): Advisory | null {
+  const effective = effectiveRules(cat, journalId)
+  const journal = cat.journals[journalId]
+  const pub = cat.publishers[journal.publisher]
+  const names = effective.get('font_family.latin_accepted')
+  // 名单已折进判据：名单外的字体由 font-family-substituted 报，不再重复提示
+  if (names && !names.unset && folds('font_family.latin_accepted', names.rule)) return null
+  for (const path of SANS_ADVISORY_PATHS) {
+    const eff = effective.get(path)
+    if (!eff || eff.unset) continue
+    const value = eff.rule.value
+    let fonts: string[] = []
+    if (path === 'font_family.latin_accepted') {
+      if (folds(path, eff.rule) || !Array.isArray(value) || !value.length) continue
+      if (!value.every((f) => typeof f === 'string' && f.trim())) continue
+      if (value.some((f) => isSerifFontName(f))) continue
+      fonts = [...(value as string[])]
+    } else if (!textRequiresSansSerif(value)) {
+      continue
+    }
+    const owner = eff.ruleScope === 'publisher' ? pub : journal
+    return {
+      check: FAMILY_ADVISORY_CHECK,
+      role: 'sans_required',
+      fonts,
+      qualifier: eff.rule.qualifier ?? 'exact',
+      journal: owner.label,
+      quote: eff.rule.quote,
+    }
+  }
+  return null
+}
+
+/**
  * 折成嵌套覆盖，再按 `SEVERITY_BUMP` 把期刊填了值的检查从 suggestion 抬到 warn。
  * 写了 `page_columns` 时以它为准：`widths_mm.single/double` 由 exact 栏位派生（最窄 = single、
  * 最宽 = double，只有一档时 double 为 null）。建议性提示 `advisories` 带期刊名与原话。
@@ -594,6 +637,8 @@ function overrideOf(cat: JournalCatalog, journalId: string): JournalOverride {
     fold(path, eff.rule.value, out)
     folded.push(path)
   }
+  const sans = sansAdvisory(cat, journalId)
+  if (sans) advisories.push(sans)
   if (has(out, 'page_columns')) {
     // 元素形状不对时这里不抛：交给折叠后的整体校验报 journal_merge_invalid
     const exact = (Array.isArray(out.page_columns) ? out.page_columns : [])

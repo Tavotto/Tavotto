@@ -1,0 +1,6 @@
+{
+  "_comment": "桌面 sidecar 握手前以未处理异常退出时的出错类别（TVD-3HE6）。Windows 冻结产物的运行时钩子在写堆栈之前往 fd 2 写一行 <marker_prefix><类别>，壳只在 sidecar_exited 上只读本次新增的 sidecar.log、取最后一个合法标记写进最小诊断包 failure.startup_error；一个都没有记 none_value（没有 Python 层面的未处理异常，多半是被外部结束）。严格同源对：生产方 src/tavotto/engine/startupphase.py（ERROR_MARKER_PREFIX / ERROR_KINDS，tests/test_startup_phase.py）与钩子兜底行（tests/test_no_crash_dialog_rthook.py），消费方 src-tauri/src/sidecar/startup_error.rs（kinds_are_the_golden_pair）各读这份，不读对方源码。",
+  "marker_prefix": "TAVOTTO_STARTUP_ERROR=",
+  "none_value": "none",
+  "kinds": ["os_policy", "module_missing", "dll_load", "permission", "other"]
+}

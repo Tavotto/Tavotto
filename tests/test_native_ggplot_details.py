@@ -3854,3 +3854,20 @@ def test_unavailable_font_name_keeps_the_element_and_does_not_fail_the_render(tm
             for f in el["editable"]
             if f["prop"] == "fontfamily"
         )
+        # Export is a second entry for the same edit: the PDF is drawn without the face too,
+        # so the export result has to say so (not only the render response). The original-scope
+        # export re-executes through the worker (a saved canvas replays its stored snapshot).
+        _, exported = app.call(
+            "/api/export",
+            {
+                "scope": "original",
+                "filename": "Missing",
+                "formats": ["pdf"],
+                "original": {"figure_id": figure, "source_kind": "vector", "overrides": edits},
+            },
+        )
+        assert exported["status"] == "done", exported
+        assert any(
+            "native_font_unavailable: Tavotto Missing Face 9000" in note
+            for note in exported["warnings"]
+        ), exported["warnings"]

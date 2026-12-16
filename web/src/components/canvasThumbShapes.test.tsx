@@ -1,6 +1,6 @@
 /**
  * 导出预览里的箭头 / 形状（QA-WIN-15 / 39 / 47 / 52）：按对象自己的端点、填色、线型、层级画，
- * 与画布 `ArrowView` / `ShapeView` 取同一套几何函数；缩略图（不传 `exportedShape`）一字不变。
+ * 与画布 `ArrowView` / `ShapeView` 取同一套几何函数；缩略图（不传 `exportPreview`）一字不变。
  */
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -13,21 +13,10 @@ import type { ArrowObject, CanvasObject, ShapeObject, TextObject } from '@/types
 
 const PAGE = { w: 150, h: 100 }
 const C = { x: 75, y: 50 }
-const asShape = (o: unknown) => {
-  const t = (o as CanvasObject).type
-  return t === 'arrow' || t === 'shape' ? (o as ArrowObject | ShapeObject) : null
-}
-const asText = (o: unknown) => ((o as CanvasObject).type === 'text' ? (o as TextObject) : null)
 
 function draw(objects: CanvasObject[], on = true): Element {
   const html = renderToStaticMarkup(
-    <CanvasThumb
-      page={PAGE}
-      objects={objects}
-      flush
-      exportedShape={on ? asShape : undefined}
-      exportedText={asText}
-    />,
+    on ? <CanvasThumb page={PAGE} objects={objects} flush exportPreview /> : <CanvasThumb page={PAGE} objects={objects} flush />,
   )
   const host = document.createElement('div')
   host.innerHTML = html
@@ -38,7 +27,7 @@ const shapes = (svg: Element) => [...svg.querySelectorAll('[data-thumb-shape]')]
 const prim = (g: Element, sel: string) => g.querySelector(sel) as SVGElement
 const n = (el: Element, a: string) => Number(el.getAttribute(a))
 
-describe('exportedShape：箭头', () => {
+describe('exportPreview：箭头', () => {
   it('QA-WIN-15 反向水平箭头：端点按对象的 start/end 走，不是包围盒对角线；箭头帽在左端', () => {
     const [top, bottom] = buildPreset('reversible', C) as ArrowObject[]
     const svg = draw([top, bottom])
@@ -83,7 +72,7 @@ describe('exportedShape：箭头', () => {
   })
 })
 
-describe('exportedShape：形状', () => {
+describe('exportPreview：形状', () => {
   const rect = (over: Partial<ShapeObject>): ShapeObject => ({
     ...(buildPreset('magnifier', C)[2] as ShapeObject),
     ...over,
@@ -140,7 +129,7 @@ describe('QA-WIN-39 比例尺：线是水平的，在文字上方', () => {
   })
 })
 
-describe('不传 exportedShape：缩略图示意画法一字不变', () => {
+describe('不传 exportPreview：缩略图示意画法一字不变', () => {
   it('没有 data-thumb-shape，仍是灰色外框线', () => {
     const objs = buildPreset('reversible', C)
     const svg = draw(objs, false)

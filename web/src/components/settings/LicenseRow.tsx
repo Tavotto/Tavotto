@@ -30,6 +30,7 @@ const FAILURE_ACTION: Record<LicenseFailureCode, 'retry' | 'buy' | 'renew'> = {
   rate_limited: 'retry',
   network: 'retry',
   server: 'retry',
+  local_storage: 'retry',
   client_error: 'retry',
 }
 
@@ -68,7 +69,7 @@ export function LicenseRow({
   const status = useLicenseStore((s) => s.status)
   const failure = useLicenseStore((s) => s.failure)
   const busy = useLicenseStore((s) => s.busy)
-  const { load, activate, refresh, release, buy, setPlateName, clearFailure } = useLicenseStore.getState()
+  const { load, activate, refresh, release, buy, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
   const [entering, setEntering] = useState(false)
   /** 12 位码本体（不带 TVK 与短横）；提交时 `formatCode` 成 `TVK-XXXX-XXXX-XXXX` */
   const [code, setCode] = useState('')
@@ -296,6 +297,8 @@ export function LicenseRow({
                 since={status.founding.since}
                 name={status.founding.name}
                 onName={(n) => void setPlateName(n)}
+                isPublic={status.founding.public === true}
+                onPublic={(v) => void setPlatePublic(v)}
               />
             ) : undefined
           }

@@ -5,6 +5,7 @@ import { t as translate } from '@/i18n'
 import { ChevronRight, CircleCheck, CircleQuestionMark, Info, ShieldCheck } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Card } from '@/components/ui/Card'
+import { Spinner } from '@/components/ui/Spinner'
 import { JournalPicker } from '@/components/journal/JournalPicker'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { drillKey, type ProblemDrill } from '@/lib/problemList'
@@ -105,8 +106,13 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
               <span className={'min-w-0 flex-1 truncate text-right tabular-nums text-ink-3'}>
                 {picked ?? name}
               </span>
+              {/* 点选之后到取回刊包、写好绑定之间可能要几秒：箭头换成转圈（与设置里的选择器同一个等待态，#2867） */}
               <IconSlot className="w-4">
-                <ChevronRight size={ICON_SIZE.xs} aria-hidden className="text-ink-3" />
+                {pending ? (
+                  <Spinner size={ICON_SIZE.xs} aria-hidden data-basis-pending className="text-ink-3" />
+                ) : (
+                  <ChevronRight size={ICON_SIZE.xs} aria-hidden className="text-ink-3" />
+                )}
               </IconSlot>
             </button>
           )}

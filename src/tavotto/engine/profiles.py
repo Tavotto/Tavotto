@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from pathlib import Path
 
 #: 规范文件名（包内与仓库内同名，别处不得再放第二份）
@@ -41,6 +42,8 @@ SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
 #: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
 UNREGISTERED_SEVERITY = {
     "raster-dpi-kind-hint": "suggestion",
+    "axis-label-missing": "suggestion",
+    "font-family-serif": "suggestion",
     "canvas-text-not-verifiable": "not_verifiable",
     "figure-font-inconsistent": "suggestion",
 }
@@ -76,8 +79,37 @@ RASTER_DPI_KIND_KEYS = (
     "min_raster_dpi_combination",
 )
 #: 建议性提示（`advisories`）的检查 id 与角色闭集。严格同源对：profile.ts 同名常量。
-ADVISORY_CHECKS = ("font-size-recommended",)
-ADVISORY_ROLES = ("body_min", "script_min")
+ADVISORY_CHECKS = ("font-size-recommended", "font-family-serif")
+ADVISORY_ROLES = ("body_min", "script_min", "sans_required")
+#: 字号类建议（`value_pt` 必填）与字体类建议（`fonts` 可选，`sans_required`）各用哪个角色；两侧同值
+SIZE_ADVISORY_ROLES = ("body_min", "script_min")
+FAMILY_ADVISORY_ROLES = ("sans_required",)
+
+#: 名字里带这些词的字体算衬线（纯标准库、只按名字认；通用族 `serif` 自己就是衬线，`sans-serif` 不是）。
+#: 与 `engine/overrides.py` 的 `_SERIF_NAME`（worker 侧、给随包中文字体挑 Serif / Sans 用）**同一张线索表**——
+#: 那边不能被 Flask 父进程 import（要 matplotlib），所以这里是纯标准库的一份，`tests/test_font_family_serif.py` 钉两份相等。
+#: 严格同源对：`web/src/lib/profile.ts` 的 `SERIF_FONT_NAME`。
+SERIF_FONT_NAME = re.compile(
+    r"(?<!sans )(?<!sans-)serif|times|stix|roman|georgia|garamond|palatino|cambria|tinos|minion|charter|song|ming|mincho",
+    re.I,
+)
+
+
+def is_serif_font_name(name: object) -> bool:
+    """这个字体族名是衬线吗（只按名字；空、非字符串、`sans-serif` / `monospace` 一律不是）。"""
+    return isinstance(name, str) and SERIF_FONT_NAME.search(name.strip()) is not None
+
+
+#: 期刊原话是不是明说「无衬线」：出现 sans-serif / sans serif，且去掉这些之后没有别的 serif（「serif or sans-serif」不算）。
+#: 严格同源对：`profile.ts` 的 `textRequiresSansSerif`。
+_SANS_WORD = re.compile(r"sans[\s-]?serif", re.I)
+
+
+def text_requires_sans_serif(text: object) -> bool:
+    if not isinstance(text, str) or _SANS_WORD.search(text) is None:
+        return False
+    return re.search(r"serif", _SANS_WORD.sub("", text), re.I) is None
+
 
 #: journal 覆盖里允许深合并的子对象（其余键整体替换）
 _DEEP_KEYS = (
@@ -275,7 +307,16 @@ def _validate_advisories(adv: object, pid: str) -> None:
             raise ProfileError(f"{w} 必须是对象")
         if a.get("check") not in ADVISORY_CHECKS or a.get("role") not in ADVISORY_ROLES:
             raise ProfileError(f"{w}.check / role 不在闭集里")
-        if not _is_number(a.get("value_pt")) or a["value_pt"] <= 0:
+        if (a["check"] == "font-family-serif") != (a["role"] in FAMILY_ADVISORY_ROLES):
+            raise ProfileError(f"{w}.check 与 role 不配套")
+        if a["role"] in FAMILY_ADVISORY_ROLES:
+            fonts = a.get("fonts")
+            if fonts is not None and (
+                not isinstance(fonts, list)
+                or not all(isinstance(f, str) and f.strip() for f in fonts)
+            ):
+                raise ProfileError(f"{w}.fonts 必须是非空字符串数组")
+        elif not _is_number(a.get("value_pt")) or a["value_pt"] <= 0:
             raise ProfileError(f"{w}.value_pt 必须是正数")
         for k in ("journal", "quote"):
             if not isinstance(a.get(k), str) or not a[k].strip():

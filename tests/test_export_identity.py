@@ -60,6 +60,8 @@ def test_the_run_identity_never_enters_semantic_or_render():
         {"renderer_version": "146.0"},
         {"backend_version": "0.2"},
         {"ppi": 300},
+        {"ppi_y": 36},
+        {"sampling": (1, 1, 0.25, 0)},
         {"px": (20, 10)},
         {"transparent": True},
         {"renderer": None},

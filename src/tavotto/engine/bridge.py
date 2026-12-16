@@ -346,6 +346,7 @@ class BridgeSession:
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
         transparent: bool = False,
+        saved_background_from: str | None = None,
     ) -> dict:
         return self.request(
             {
@@ -361,6 +362,11 @@ class BridgeSession:
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
                 **({"transparent": True} if transparent else {}),
+                **(
+                    {"saved_background_from": saved_background_from}
+                    if saved_background_from is not None
+                    else {}
+                ),
             },
             BARRIER_TIMEOUT,
         )

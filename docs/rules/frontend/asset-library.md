@@ -65,6 +65,7 @@ order: 220
   2026-12-11 再犯：换关联数据文件夹时按路径存的表头行与会话没清，同名文件沿用旧选择；批量出图排在换文件夹之后的回调出队时只判项目代次、不判关联代次，用旧意图给新文件夹的同名文件出图，两条 P1（#2733）。
   2026-11-18 路径查找器首次下载内核时 `await` 回来才执行操作，期间开始的拖动成了当前手势，操作被提交进别的手势事务，评审报 P1（#2031）。同日铅笔第一笔在矢量内核加载完成前收尾，期间切画布或项目，笔画会提交进新的那张画布，评审报 P1（#2036）。
   2026-12-08 两次再犯：排版助手逐图发请求的循环只在第一次 await 前判过上下文，等 POST 期间切项目或画布，后面几张按同 id 改到新文档（#2651）；发送审阅前「先运行脚本」的续体在关掉对话框、换图后回来仍调 `retry()`，没判已作废的 `genToken`（#2646）。各报一条 P1。循环里每次 await 回来都重判，续体与发起方共用同一个代次。
+  2026-12-15 再犯：没选图时拖入数据文件，读表头与等数据清单的 await 期间切项目，回来才取目标项目，把 A 拖入的文件导进 B，评审报 P1（#2923）。发起时就钉住所属项目。
   `aiStore`（改图助手的对话）同样在 `resetForNewProject()` 里 `clear()` 换代（#589）：会话记下所属项目
   （`project`），发起 / 撤销 / 中止都钉在它上面；`start` / `revert` / `cancel` 在 await 之后判代际，
   撤销的后果（标脏、提示）由 `revertSession` 在 `revert()` 回 `true` 之后才写；`ai.*` 事件带发起项目的
@@ -348,6 +349,12 @@ order: 220
   的位图分支按**浏览器能力的允许清单**（`BROWSER_RASTER_EXTS` = png / jpg / jpeg）判，清单之外一律走
   `/api/render` 分档渲染（后端转 PNG）；新加一种素材格式时默认落在这条安全的路上。这张表不是素材清单，
   不与 `project_refresh.IMG_EXT` 成对。卡片格式名按扩展名说实话（`formatOf`：JPEG / TIFF 不再叫 PNG）。
+  JPEG / PNG 显示地址另带 `display=1`，由后端 `rasterio.needs_color_preview` 只读文件头判定：两个浏览器各自换算
+  CMYK 会出现不同的颜色，首个 IDAT 前带 eXIf 方向的 PNG 在 Windows 版 WebKit 上不会被摆正（显示存储像素），
+  这两类回原分辨率、按导出同一口径摆正的 sRGB PNG。其余 JPEG / PNG 继续回原字节，缩放无需重取照片。
+  下载用的 `fileUrl` 不带显示参数。
+  画布与导出预览的 PDF / TIFF 面板带 `transparent=1` 保留源文件透明区域，所以下层图形可见。
+  素材库独立缩略图继续用默认白底，两种背景各用自己的预览缓存。
   范围之外的 TIFF（`/api/panels` 的 `unsupported`）不给卡片、也不静默消失：图区末尾逐个一行
   （`UnsupportedAssets`，`data-asset-unsupported`），跟着同一组搜索 / 来源 / 类型筛选走，文案取
   `errors:backend.<code>`；它非空时不出空态 / 「没有匹配」（空态与清单不同时出现）；刷新失败时与素材卡
@@ -456,6 +463,7 @@ RenderCore，必须明确报 `svg_asset_export_unsupported`，不能交付空图
   「成功出图不能证明…」那句放清单的 title；缺的文件行内「我来指定」（桌面走 `pickAnyFile`，只登记文件名、文件不动）与「不需要」，
   有没处理的行时点采用先问一句；有「不同」时采用钮改「照样采用」，「让 AI 再对一次」（`realignConvert`）在底部「放弃」左边。看护 `PreparationCard.test.tsx`。
 
+- **没选图时拖 / 粘贴 / 附件钮选文件进助手输入框（ADR 0178 修订 2026-12-14）**：位图进矢量助手参考图；其余一律经 `importDataFile`（`POST /api/data/import`，只做本地复制进项目 `data/`、按内容判、同名不覆盖、不经 AI）复制后重读清单再 `@`；复制不成 / 收不下一律说一句，不静默丢弃。看护 `assistantDataChat.test.tsx`、`tests/test_data_import.py`。
 - **拖 / 粘贴文件进画布（ADR 0176，2026-11-10）**：系统文件拖到画布、⌘V 粘贴图片，**每一样东西按类型接住**，全文在 ADR 0176 的终态表。
   * 图片（PNG / JPG / TIFF / PDF / SVG，后缀表 `ASSET_EXTENSIONS` 与后端 `engine/assetimport.EXTENSIONS` 同源，`tests/golden/asset_import_extensions.json`）一律 `lib/canvasFileIntake.importAndPlace`：
     逐个 `importAsset`（`POST /api/assets/import`，字节上传、发起项目随请求带走）→ `assetStore.load({ force: true })` 重扫（不合并在途那份）→ **经 `addPanelToCanvas`** 放置（恢复门的 `deferUserEntry` 因此自动生效；排队时落点丢掉）。
