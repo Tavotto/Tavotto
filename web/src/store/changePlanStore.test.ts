@@ -28,7 +28,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useReviewStore } from './reviewStore'
 import { useAssetStore } from './assetStore'
-import { nextPhase, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
+import { nextPhase, pollRetryDelay, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
 import { effectiveStatus, failureAction, supersededBy } from '@/components/changePlan/changePlanModel'
 
@@ -213,18 +213,59 @@ describe('发起与轮询', () => {
     expect(requestRender).toHaveBeenCalledTimes(1)
   })
 
-  it('轮询有上限：太久没结果落成本地超时码，不挂死', async () => {
+  it('后端任务仍在跑：超过 4 分钟不判失败，之后回 ready 照常拿到方案', async () => {
     getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'x' })
     const key = await request()
-    await tick(5 * 60 * 1000)
+    await tick(10 * 60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    getChangePlan.mockResolvedValue(ready())
+    await tick(2000)
+    expect(cps().entries[key].status).toBe('ready')
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('绝对安全上限 2 小时：只在那时才落成本地超时码', async () => {
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'x' })
+    const key = await request()
+    await tick(110 * 60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    await tick(11 * 60 * 1000)
     expect(cps().entries[key]).toMatchObject({ status: 'failed', failure: { code: POLL_TIMEOUT } })
   })
 
-  it('轮询里连续断线才算失败；方案过期（change_plan_unknown）是终态', async () => {
+  it('连续多次轮询出错不判失败：退避重连同一个任务，恢复后拿到结果，且不重复发起', async () => {
+    getChangePlan.mockRejectedValue(new TypeError('Failed to fetch'))
+    const key = await request()
+    await tick(60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    expect(getChangePlan.mock.calls.length).toBeGreaterThan(5)
+    expect(getChangePlan.mock.calls.every((c) => c[0] === 'p1')).toBe(true)
+    getChangePlan.mockResolvedValue(ready())
+    await tick(35 * 1000)
+    expect(cps().entries[key].status).toBe('ready')
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('出错的重试间隔按 1 s 起翻倍、上限 30 s', () => {
+    expect([1, 2, 3, 4, 5, 6, 10].map(pollRetryDelay)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000])
+  })
+
+  it('后端回失败终态：按那个码结束', async () => {
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'failed', code: 'change_plan_failed' })
+    const key = await request()
+    await tick()
+    expect(cps().entries[key]).toMatchObject({ status: 'failed', failure: { code: 'change_plan_failed' } })
+  })
+
+  it('任务不存在（后端 404 change_plan_unknown）是终态；其它错误（5xx / 代理页）不是', async () => {
     getChangePlan.mockRejectedValue(new EngineError('x', '', 'change_plan_unknown', ''))
     const key = await request()
     await tick()
     expect(cps().entries[key].failure?.code).toBe('change_plan_unknown')
+    getChangePlan.mockReset().mockRejectedValue(new EngineError('x', '', 'bad_shape', ''))
+    const k2 = await request()
+    await tick(20 * 1000)
+    expect(cps().entries[k2].status).toBe('generating')
   })
 
   it('换项目：卡片清空，在途轮询不再落进新项目', async () => {
