@@ -17,6 +17,8 @@ import { App } from '@/App'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectStore } from '@/store/projectStore'
+import { useUiStore } from '@/store/uiStore'
+import { runMenuAction } from '@/hooks/menuActions'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -72,5 +74,22 @@ describe('项目选择页的通知轨（#1040 B1）', () => {
     expect(rail.querySelectorAll('[aria-live="assertive"]').length).toBeGreaterThanOrEqual(2)
     await act(async () => useExitNoticeStore.getState().setEngineExit('nonzero'))
     expect(rail.querySelectorAll('[role="alert"]')).toHaveLength(0)
+  })
+})
+
+describe('项目选择页的设置（来信 TVM-3W7D）', () => {
+  afterEach(() => {
+    act(() => useUiStore.setState({ settingsOpen: false, settingsSection: null, proOpen: false }))
+  })
+
+  it('phase === none：菜单「设置…」真的把设置对话框开出来（以前这一层没挂它，点了毫无反应）', async () => {
+    await act(async () => {
+      // 不在外面套 TooltipProvider：生产里 App 之上没有它（main.tsx 直接渲染 App）
+      root.render(<App />)
+    })
+    expect(document.querySelector('[data-settings-shell]')).toBeNull()
+    await act(async () => runMenuAction('menu-settings'))
+    expect(document.querySelectorAll('[data-settings-shell]')).toHaveLength(1)
+    expect(document.querySelector('[data-section="packages"]')).toBeNull()
   })
 })

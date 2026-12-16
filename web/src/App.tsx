@@ -138,7 +138,8 @@ export function App() {
   // 一样该被问到，而不是等他开了项目才弹
   if (phase === 'none')
     return (
-      <>
+      // 设置对话框里有 Tooltip：这一层也要有自己的 TooltipProvider（工作区那一层在 Workspace 里）
+      <TooltipProvider>
         <ProjectPicker />
         <ProjectPackageInstallDialog />
         {/* 新手引导也挂在这一层：首启就出现在还没打开项目的主页上（ADR 0229） */}
@@ -147,6 +148,10 @@ export function App() {
         <DiagnosticsSendHost />
         <ConnectAiHost />
         <ContactHost />
+        {/* 设置也挂在这一层：菜单「设置… / 检查更新… 」在主页同样要有反应（来信 TVM-3W7D）。
+            只摆不依赖项目的分区（`sectionsFor`）；关于页的「高级版」入口要能落地，ProDialog 跟着挂 */}
+        <SettingsDialog />
+        <ProDialog />
         {/* 「有新版本」也在这一层问：还没开项目的人一样该知道 */}
         <UpdateNoticeDialog />
         {/* 还没打开项目也可能收到一条 `tavotto run` 交接：那个终端正阻塞着，
@@ -162,7 +167,7 @@ export function App() {
         </div>
         {/* 右下角的问题反馈卡同理：上次没正常退出的那张要在选择页就看得见 */}
         <FeedbackCorner />
-      </>
+      </TooltipProvider>
     )
   return <Workspace />
 }

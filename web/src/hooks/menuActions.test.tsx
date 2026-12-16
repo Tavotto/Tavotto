@@ -346,10 +346,11 @@ describe('不带加速键的几条', () => {
     }
   })
 
-  it('项目没开时只认「打开项目」与撤销/重做', () => {
+  it('项目没开时只认「打开项目」、撤销/重做、报告问题与开设置的三条', () => {
     useProjectStore.setState({ phase: 'none' })
+    const pickerOk = new Set(['menu-open-project', 'menu-undo', 'menu-redo', 'menu-contact-author', 'menu-settings', 'menu-check-updates', 'menu-diagnostics'])
     for (const a of MENU_ACTIONS) {
-      if (a === 'menu-open-project' || a === 'menu-undo' || a === 'menu-redo' || a === 'menu-contact-author') continue
+      if (pickerOk.has(a)) continue
       act(() => runMenuAction(a))
     }
     expect(useUiStore.getState().settingsOpen).toBe(false)
@@ -406,7 +407,24 @@ describe('不带加速键的几条', () => {
     useDiagSendStore.setState({ capability: { enabled: true } as never, setOpen: diagOpen })
     act(() => runMenuAction('menu-contact-author'))
     expect(diagOpen).toHaveBeenCalledWith(true)
-    // 主页上没有设置对话框可开
+    // 主页上直接开「发送问题反馈」，不绕道设置
     expect(useUiStore.getState().settingsOpen).toBe(false)
+  })
+
+  it('主页上（还没打开项目）「设置… / 检查更新… / 诊断」都开设置（来信 TVM-3W7D：以前点了毫无反应）', () => {
+    useProjectStore.setState({ phase: 'none' })
+    useUiStore.setState({ settingsOpen: false, settingsSection: null })
+    act(() => runMenuAction('menu-settings'))
+    expect(useUiStore.getState().settingsOpen).toBe(true)
+
+    useUiStore.setState({ settingsOpen: false, settingsSection: null })
+    act(() => runMenuAction('menu-check-updates'))
+    expect(useUiStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().settingsSection).toBe('about')
+
+    useUiStore.setState({ settingsOpen: false, settingsSection: null })
+    act(() => runMenuAction('menu-diagnostics'))
+    expect(useUiStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().settingsSection).toBe('diagnostics')
   })
 })

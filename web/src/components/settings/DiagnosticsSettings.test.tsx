@@ -5,6 +5,7 @@
  * ③ 渲染环境卡只出现一次（技术详情里），且内置包清单不在这里；
  * ④ 「复制诊断」先预览脱敏后的文本再复制，文本来自后端同一份采集。
  */
+import { useProjectStore } from '@/store/projectStore'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,6 +91,8 @@ const byName = (name: string) =>
   )
 
 beforeEach(() => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   summaryMock.mockReset()
 })
 

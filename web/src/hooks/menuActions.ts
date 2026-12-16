@@ -78,12 +78,16 @@ const MENU_SCOPE: Record<MenuAction, DiscreteScope> = {
 
 /** Project Picker 上也认的几条（那里的输入框也要能 ⌘Z） */
 // 「报告问题…」（menu-contact-author）在主页上也要能用：以前它由壳直接开链接、不需要项目；
-// 主页那一层同样挂着「联系作者」与「发送问题反馈」两个对话框（App.tsx 的 phase === 'none' 分支）
+// 主页那一层同样挂着「联系作者」与「发送问题反馈」两个对话框（App.tsx 的 phase === 'none' 分支）。
+// 设置 / 检查更新 / 诊断三条开的是设置对话框，主页那一层也挂着它（只摆不依赖项目的分区，来信 TVM-3W7D）
 const PICKER_ACTIONS: ReadonlySet<MenuAction> = new Set([
   'menu-open-project',
   'menu-undo',
   'menu-redo',
   'menu-contact-author',
+  'menu-settings',
+  'menu-check-updates',
+  'menu-diagnostics',
 ])
 
 /**
@@ -171,7 +175,7 @@ function performMenuAction(action: MenuAction) {
     case 'menu-contact-author': {
       // 帮助 →「报告问题…」（1.0 清单 S14）：开应用内「联系作者」，与顶栏那颗胶囊同一个入口——有未读回信先看来信。
       // 引擎关了联系作者（`TAVOTTO_NO_CONTACT=1`）时退到「发送问题反馈」：项目开着去设置页「诊断」；
-      // 还在主页（设置对话框只挂在工作区里）就直接开「发送问题反馈」的确认框
+      // 还在主页就直接开「发送问题反馈」的确认框（少点一层）
       const contact = useContactStore.getState()
       const diag = useDiagSendStore.getState()
       if (contact.capability !== null) contact.setOpen(true, contact.unread > 0 ? 'letters' : 'write')
