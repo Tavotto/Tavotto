@@ -391,6 +391,11 @@ def test_script_is_ascii_and_parses_when_powershell_is_available():
         f"'{WINLAB / 'installer-check.ps1'}',[ref]$t,[ref]$e);$e.Count"
     )
     out = subprocess.run(
-        [pwsh, "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60
+        [pwsh, "-NoProfile", "-Command", cmd],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
     )
     assert out.stdout.strip() == "0", out.stdout + out.stderr
