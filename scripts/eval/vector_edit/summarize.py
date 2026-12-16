@@ -67,6 +67,7 @@ def table(data: dict[str, list[dict]]) -> str:
         ("编辑题 edit", lambda r: r["kind"] == "edit"),
         ("加对象题 add", lambda r: r["kind"] == "add"),
         ("对照题 control", lambda r: r["kind"] == "control"),
+        ("其中难题 hard-*（2026-12-16 加）", lambda r: r["id"].startswith("hard-")),
     ):
         cells = []
         for c in conds:
