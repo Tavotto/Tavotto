@@ -4431,7 +4431,6 @@ export default interface Resources {
         "copyPath": "复制 {{name}} 的完整路径",
         "current": "当前项目",
         "dirPlaceholder": "留空使用默认位置",
-        "effectivePath": "实际位置",
         "exportDir": "导出位置",
         "hideFullPath": "收起完整路径",
         "noScriptsSuffix": "（此项目的图暂不支持图内编辑）",

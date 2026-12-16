@@ -248,6 +248,14 @@ export function SettingRow({
 }
 
 /**
+ * 行尾 ⋯ 的占位（28px，隐形）：同一页里有的行有 ⋯、有的没有，没有的行放它，
+ * 这样各行的按钮落在同一条右缘线上。纯排版占位，不进读屏。
+ */
+export function SettingMenuSpacer() {
+  return <span aria-hidden data-menu-spacer className="size-7 shrink-0" />
+}
+
+/**
  * 只读的「名字 + 值」一行（样式 / 规范页内置那份的规则摘要）：**刻意不是一排 disabled 的控件**——整页禁用的
  * 输入看起来像「我的表单坏了」，而它其实是「这份是内置的、想改先复制一份」（审计 T41 / T42）。与 `SettingRow`
  * 同一份网格、同一档 compact 行高：「摘要 ↔ 输入框」两种模式在同一位置来回切换时，值与输入框从同一条竖线起排

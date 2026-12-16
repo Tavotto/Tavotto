@@ -8,7 +8,8 @@ import { backendCodeMsg, type EngineSource, type ProjectEnvFailure } from '@/lib
 import { PRODUCT_NAME } from '@/lib/brand'
 import { currentProjectId } from '@/lib/session'
 import { InputRemapRows, ScriptBackupRows, WorkdirRow } from './WorkdirRow'
-import { GroupNotice, SettingRow } from './settings/SettingRow'
+import { GroupNotice, SettingMenuSpacer, SettingRow } from './settings/SettingRow'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { Ellipsis, RotateCcw } from './ui/icons'
 import { ICON_SIZE } from './ui/Icon'
 import { Button, IconButton } from './ui/Button'
@@ -260,13 +261,25 @@ function InterpreterRow() {
   return (
     <SettingRow
       label={en('interpreterLabel')}
-      status={env.ok ? sourceLabel(env.source) : undefined}
+      control="auto"
+      status={
+        env.ok ? (
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span>{sourceLabel(env.source)}</span>
+            {/* 路径与设置页其他路径行同一款：等宽、中间省略保头尾、悬停给全文 */}
+            {showPath && env.python && (
+              <span data-path-tail className="min-w-0 font-mono" title={env.python}>
+                <MiddleEllipsis text={env.python} kind="path" title={false} />
+              </span>
+            )}
+          </span>
+        ) : undefined
+      }
       data-settings-anchor="project.python"
       data-engine-interpreter
       below={
-        showPath || editing ? (
+        editing ? (
           <div className="flex min-w-0 flex-col gap-2">
-            {showPath && <p className="break-all font-mono text-xs text-ink-3">{env.python}</p>}
             {editing && (
               <div id={editorId} className="flex min-w-0 flex-col gap-1.5">
                 <div className="flex items-center gap-1.5">
@@ -307,6 +320,7 @@ function InterpreterRow() {
       >
         {en('changeInterpreter')}
       </Button>
+      <SettingMenuSpacer />
     </SettingRow>
   )
 }

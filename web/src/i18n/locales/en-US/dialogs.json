@@ -2024,7 +2024,6 @@
       "scripts": "Editable sources",
       "switch": "Switch project…",
       "dirPlaceholder": "Leave empty for the default location",
-      "effectivePath": "In use",
       "chooseFolder": "Choose…",
       "useDefault": "Reset to default",
       "showFullPath": "Show the full path of {{name}}",
