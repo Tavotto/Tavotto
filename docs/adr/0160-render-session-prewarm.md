@@ -57,6 +57,20 @@ macOS 的内置 Python 随包携带标准库源码。构建脚本在空目录里
 不加探测进程，不提前获得项目上下文，接手条件和过期回收不变。首开及可重复使用的区别见
 [实测](../perf-baseline.md#2026-12-16-首开与安装版复核)。
 
+### Windows 内置进程的系统字体
+
+首次生成可编辑对象清单时，字体菜单需要逐一打开已登记的字体面，读取覆盖范围与本地化名称。
+Windows 对文件的访问会在此形成串行等待。已启动的空白进程可以在导入 Matplotlib 后、接收项目参数前，
+用同一个字体读取器计算这两个值。条件是 Windows、隔离模式、禁止写字节码且只传 `--wait-argv`。
+不额外起进程，不延长接手期限。预读取可能增加握手等待，验收看从启动到首图的总时间。
+
+- 只取系统 API 返回的 Windows 目录下 Fonts 这一层的普通文件，并与 Matplotlib 已登记的路径相交。
+  跳过重解析点。用户目录、项目目录、远程路径或缓存里随意填写的路径都不能增加读取范围。
+- 每张脸必须按登记索引打开且完整测量，前后核对原有 `font_file_key`。和 macOS 共用同一份数量上限，
+  只传覆盖判定和名称，不保留字体句柄。接手后仍由清单按当前文件身份及面索引取值，单项取出即删除。
+- 输入重映射、指定写入范围或文件位于项目内时不采用对应结果。读取失败、身份变化或没命中时
+  走原清单计算路径。没有新的持久化缓存，不更改字体选择、排版、编辑、导出或输入回执的判据。
+
 ## 后果
 
 - 冷启动成本不变，只是在用户点图之前发生；点得早则与预热合并为同一次。
@@ -68,5 +82,6 @@ macOS 的内置 Python 随包携带标准库源码。构建脚本在空目录里
 `web/src/lib/prewarm.test.ts`：选图规则与失败吞掉。
 
 启动预加载由 `tests/test_app_main_startup.py`、`tests/test_workerd_pool.py`、`tests/test_workerd_client.py`、
-`tests/test_worker_roundtrip.py` 和 `workerd/tests/supervisor_behaviour.rs` 看护。覆盖显式打开与跳过、
+`tests/test_windows_picker_metadata.py`、`tests/test_worker_roundtrip.py` 和
+`workerd/tests/supervisor_behaviour.rs` 看护。覆盖显式打开与跳过、
 进程交接前后、错误输入、超时和退出时回收。安装版按首次真实绘制单列握手记录。

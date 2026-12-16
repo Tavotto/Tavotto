@@ -3451,6 +3451,37 @@ def _parse_remap(raw) -> list[dict]:
         return []
 
 
+def _startup_picker_metadata() -> dict:
+    """Only the isolated, blank Windows interpreter can overlap this work with startup."""
+    if (
+        sys.platform != "win32"
+        or not sys.flags.isolated
+        or not sys.dont_write_bytecode
+        or not _waiting_for_startup_argv()
+    ):
+        return {}
+    try:
+        from matplotlib import font_manager
+
+        return _PKG.facemetadata.windows_picker_metadata(
+            font_manager.fontManager.ttflist,
+            _PKG.overrides.open_font_face,
+            _PKG.overrides.FONT_FILE_SUFFIXES,
+        )
+    except Exception:
+        # This is an optional cache. Directory or API failures leave normal lookup intact.
+        return {}
+
+
+def _adopt_picker_metadata(worker: Worker, measured: dict) -> None:
+    """Keep project reads, explicit remaps and constrained sessions on the ordinary path."""
+    if not measured or worker.input_remap or worker.write_roots is not None:
+        return
+    for key, value in measured.items():
+        if not Path(key[0]).is_relative_to(worker.figures_dir):
+            _PKG.facemetadata.imported[key] = value
+
+
 def _accept_startup_argv() -> None:
     """Only the packaged worker waits for its argv. Read one private line
     before starting the ordinary v1 handshake. Never consume a worker frame.
@@ -3529,6 +3560,7 @@ def main() -> None:
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    picker_metadata = _startup_picker_metadata()
     _accept_startup_argv()
 
     # 硬崩溃（access violation / segfault / abort：DLL 冲突、C 扩展里的越界）不经过
@@ -3545,6 +3577,8 @@ def main() -> None:
         faulthandler.enable(file=sys.stderr, all_threads=True)
 
     worker = Worker(ap.parse_args())
+    _adopt_picker_metadata(worker, picker_metadata)
+    del picker_metadata
 
     # 协议管道的引用在这里定死：build 期间 `sys.stdin` 会被换成给脚本用的桥接对象（ADR 0099），
     # 协议循环读的永远是这一个

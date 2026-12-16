@@ -15,6 +15,7 @@ from collections.abc import Iterable
 # One-shot handoff from font discovery to the ordinary file-keyed manifest cache. Do not
 # retain FreeType handles, charmaps or font bytes. Never populated by user scripts.
 imported: dict[tuple, tuple[bool, dict[str, str]]] = {}
+_MAX_IMPORT_FACES = 4096
 
 #: name 表里「族名」的两个 nameID：16 = typographic family（FreeType 优先），1 = family。
 _FAMILY_NAME_IDS = (16, 1)
@@ -207,6 +208,78 @@ def measure(face, *, require_complete: bool = False) -> tuple[bool, dict[str, st
         return False, labels
 
 
+def _windows_font_directory() -> str | None:
+    """Only the local Windows installation, independent of the registry and user cache."""
+    import ctypes
+
+    query = ctypes.WinDLL("kernel32").GetSystemWindowsDirectoryW
+    query.argtypes = [ctypes.c_wchar_p, ctypes.c_uint]
+    query.restype = ctypes.c_uint
+    buf = ctypes.create_unicode_buffer(32768)
+    if not 0 < query(buf, len(buf)) < len(buf):
+        return None
+    drive, _ = os.path.splitdrive(buf.value)
+    if len(drive) != 2 or not drive.endswith(":") or not os.path.isabs(buf.value):
+        return None
+    return os.path.join(buf.value, "Fonts")
+
+
+def windows_picker_metadata(entries, open_face, suffixes: tuple[str, ...]) -> dict:
+    """Measure registered faces of regular files directly inside the system Fonts folder.
+
+    Matplotlib may have read an old fontlist from a writable cache. Never follow a
+    registry entry to a file outside the directory, including via a reparse point.
+    """
+    import stat
+
+    directory = _windows_font_directory()
+    if not directory or os.path.normcase(
+        os.path.realpath(directory, strict=True)
+    ) != os.path.normcase(directory):
+        return {}
+
+    def reparse(info):
+        return getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+    if reparse(os.lstat(directory)):
+        return {}
+    with os.scandir(directory) as files:
+        regular = {
+            f.name
+            for f in files
+            if f.name.lower().endswith(suffixes)
+            and f.is_file(follow_symlinks=False)
+            and not reparse(f.stat(follow_symlinks=False))
+        }
+
+    found = {}
+    for entry in entries:
+        if len(found) >= _MAX_IMPORT_FACES:
+            break
+        try:
+            path = os.fspath(entry.fname)
+            if (
+                not isinstance(path, str)
+                or os.path.normcase(os.path.dirname(path)) != os.path.normcase(directory)
+                or os.path.basename(path) not in regular
+            ):
+                continue
+            index = entry_face_index(entry)
+            key = font_file_key(path, index)
+            if len(key) != 6 or key in found:
+                continue
+            face = open_face(key[0], index)
+            if getattr(face, "face_index", 0) != index or os.fspath(face.fname) != key[0]:
+                continue
+            result = measure(face, require_complete=True)
+            if font_file_key(path, index) == key:
+                found[key] = result
+        except Exception:
+            # The normal manifest lookup will retry unreadable or incomplete faces.
+            continue
+    return found
+
+
 def _coretext_font_paths() -> list[str] | None:
     """Read installed font URLs from Core Text. Reject a partial or unreadable result."""
     import ctypes as c
@@ -271,7 +344,7 @@ def _observe_system_faces(fm, paths):
                 and not kwargs
                 and threading.get_ident() == owner
                 and sys._getframe(1).f_code is add.__code__
-                and len(imported) < 4096
+                and len(imported) < _MAX_IMPORT_FACES
             ):
                 face = args[0]
                 index = entry_face_index(entry)
