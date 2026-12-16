@@ -271,7 +271,7 @@ test('排版时间线：自动节点 → 命名 → 预览不改排版 → 恢�
   const quick = await only(page.locator('[data-timeline-quick-name-input]'))
   await expect(quick).toBeFocused()
   await expect(drawer).toHaveCount(0)
-  // 小框在视口里、在顶部居中，不出屏
+  // 小框在视口里，不出屏
   const box = await only(page.locator('[data-timeline-quick-name]'))
   const bb = (await box.boundingBox())!
   const vp = page.viewportSize()!
@@ -286,29 +286,24 @@ test('排版时间线：自动节点 → 命名 → 预览不改排版 → 恢�
   await expect(page.locator('[data-timeline-quick-name-input]')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(box).toHaveCount(0)
-  // 居中于工作面板自己（不是整行）：只开左栏、只开属性栏两种布局下水平中心差 ≤ 2px
-  const panel = await only(page.locator('[data-work-panel]'))
-  const expectCentered = async () => {
+  // 命名框紧贴顶栏「保留版本」按钮下沿弹出（界面精简提案第 9 条）；侧栏开合不影响它的落点
+  const keepButton = await only(page.locator('[data-keep-version]'))
+  const expectUnderButton = async () => {
     await page.keyboard.press('ControlOrMeta+Alt+S')
     const q = await only(page.locator('[data-timeline-quick-name]'))
     await expect(page.locator('[data-timeline-quick-name-input]')).toBeFocused()
-    // aria-expanded 已切换时，侧栏的宽度动画仍可能在跑。两次 boundingBox
-    // 跨帧会把不同布局相减：同一次求值读两份几何，并等连续两次采样落定。
     let previous = ''
     await expect
       .poll(async () => {
-        const geometry = await panel.evaluate((el) => {
-          const quick = document.querySelector('[data-timeline-quick-name]')
-          if (!quick) return null
-          const b = quick.getBoundingClientRect()
-          const p = el.getBoundingClientRect()
-          return { boxX: b.x, boxWidth: b.width, panelX: p.x, panelWidth: p.width }
-        })
-        const current = JSON.stringify(geometry)
+        const kb = (await keepButton.boundingBox())!
+        // 量弹层的面（`[data-popover]`），不是里面带内边距的命名框本体
+        const qb = (await q.locator('xpath=ancestor::*[@data-popover][1]').boundingBox())!
+        const current = JSON.stringify([kb, qb])
         const settled = current === previous
         previous = current
-        if (!geometry || !settled) return Infinity
-        return Math.abs(geometry.boxX + geometry.boxWidth / 2 - (geometry.panelX + geometry.panelWidth / 2))
+        if (!settled) return Infinity
+        // 弹层在按钮下方（不盖住按钮）、左缘与按钮左缘对齐（弹层动画落定后 ≤ 2px）
+        return qb.y >= kb.y + kb.height - 1 ? Math.abs(qb.x - kb.x) : Infinity
       })
       .toBeLessThanOrEqual(2)
     await page.keyboard.press('Escape')
@@ -321,14 +316,14 @@ test('排版时间线：自动节点 → 命名 → 预览不改排版 → 恢�
   await expect(leftOpen.first()).toBeVisible()
   if ((await inspectorClose.count()) > 0) await inspectorClose.click()
   await expect(inspectorClose).toHaveCount(0)
-  await expectCentered()
+  await expectUnderButton()
   // 只开属性栏：选中文字打开属性栏，收起左栏
   await page.keyboard.press('Escape') // 先取消选择，再点文字才会重新打开属性栏
   await canvasText(page, '甲版标注').click()
   await expect(inspectorClose).toHaveCount(1)
   await leftOpen.first().click()
   await expect(leftOpen).toHaveCount(0)
-  await expectCentered()
+  await expectUnderButton()
   // 抽屉里的按钮照旧：点开展开，Esc 只收输入
   await page.locator('[data-inspector-tab="timeline"]').click()
   await expect(drawer).toBeVisible()
