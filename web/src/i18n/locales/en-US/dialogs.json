@@ -1038,7 +1038,7 @@
     "unspecified": "Not specified",
     "typicalHint": "about {{pt}} pt",
     "adviceTag": "recommended",
-    "lineArtHint": "line art {{value}} dpi",
+    "lineArtHint": "line art {{value}}",
     "defaultHint": "Default {{value}} {{unit}}",
     "unset": "Not set",
     "useForProject": "Use this spec for the project",

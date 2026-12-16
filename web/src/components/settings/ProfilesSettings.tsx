@@ -249,8 +249,8 @@ function KeyRules({
         const lineArtRaw = key === 'minDpi' && journal ? readPath(profile, 'min_raster_dpi_line_art') : null
         const lineArt = typeof lineArtRaw === 'number' && lineArtRaw > 0 ? lineArtRaw : null
         return (
-          <div key={key} className="flex min-w-0 flex-col-reverse gap-0.5">
-            <dt className="type-caption truncate">
+          <div key={key} className="flex min-w-0 flex-col-reverse justify-end gap-0.5">
+            <dt className="type-caption truncate whitespace-nowrap">
               {st(`field.${f.labelKey}`)}
               {advice?.value_pt != null && (
                 <span data-key-rule-advice> · {recommended ? st('adviceTag') : st('typicalHint', { pt: advice.value_pt })}</span>

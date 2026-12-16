@@ -1019,7 +1019,7 @@
     "unspecified": "未规定",
     "typicalHint": "约 {{pt}} pt",
     "adviceTag": "建议",
-    "lineArtHint": "线条图 {{value}} dpi",
+    "lineArtHint": "线条图 {{value}}",
     "defaultHint": "默认 {{value}} {{unit}}",
     "unset": "未设置",
     "useForProject": "本项目用这套规范",

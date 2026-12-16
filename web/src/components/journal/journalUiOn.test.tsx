@@ -130,7 +130,7 @@ describe('期刊入口已打开', () => {
     const cells = [...document.body.querySelectorAll('[data-spec-key-rules] > div')]
     expect(cells.map((c) => c.querySelector('dd')?.textContent)).toEqual(['9 pt', '88.9 mm', '182 mm', '300 dpi'])
     expect(cells[0].querySelector('[data-key-rule-advice]')?.textContent).toBe(' · 建议')
-    expect(cells[3].querySelector('[data-key-rule-line-art]')?.textContent).toBe(' · 线条图 600 dpi')
+    expect(cells[3].querySelector('[data-key-rule-line-art]')?.textContent).toBe(' · 线条图 600')
   })
 
   it('期刊有自己的栏位表：栏宽一格列出它自己的栏位；分辨率由底兜底时写「未规定」+ 小字「默认 300 dpi」', async () => {
