@@ -276,6 +276,95 @@ def test_adaptive_cap_removes_the_cliff(rig, monkeypatch, adaptive, scripts):
     assert len(rig.cold) == scripts  # 每个脚本只冷启动一次
 
 
+def test_first_full_pool_rechecks_before_discarding_small_figures(rig, adaptive, monkeypatch):
+    """上限先按空池估成 4。四张小图建好以后实际还够六张，不应先冷启动一轮。"""
+    reads = []
+
+    def available():
+        assert not pool._lock.locked()
+        reads.append(len(rig.alive()))
+        return 4600 * 1024**2 - reads[-1] * 100 * 1024**2
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    scripts = [f"s{i}.py" for i in range(6)]
+    _rotate(rig, scripts[:4], rounds=3)
+    assert reads == [0] and pool.max_alive() == 4
+    # 后台补图不触发二次体检，也不挤掉前台。
+    with pytest.raises(pool.WorkerError) as deferred:
+        rig.take(scripts[4], pool.PURPOSE_NEIGHBOUR)
+    assert deferred.value.code == pool.BACKGROUND_DEFERRED
+    assert reads == [0]
+    _rotate(rig, scripts, rounds=20)
+    assert len(rig.cold) == 6
+    assert reads == [0, 4] and pool.max_alive() == 6
+
+
+@pytest.mark.parametrize(("free_mib", "expected"), [(0, 3), (900, 3), (2000, 6)])
+def test_rechecked_budget_cannot_keep_growing_with_demand(
+    rig, adaptive, monkeypatch, free_mib, expected
+):
+    reads = []
+
+    def available():
+        reads.append(len(rig.alive()))
+        mib = 6100 if len(reads) == 1 else free_mib
+        return mib * 1024**2 or None
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(7)], rounds=10)
+    assert reads == [0, 6]
+    assert pool.max_alive() == expected
+    assert len(rig.alive()) == expected
+
+
+def test_recheck_is_shared_and_keeps_hot_queries_out_of_the_probe(rig, adaptive, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    reads = []
+    entered, release = threading.Event(), threading.Event()
+
+    def available():
+        reads.append(1)
+        if len(reads) == 2:
+            entered.set()
+            assert release.wait(5)
+        return 4100 * 1024**2
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(4)], rounds=1)
+    with ThreadPoolExecutor(max_workers=3) as threads:
+        try:
+            first = threads.submit(pool.max_alive, incoming=("p", "fifth"))
+            assert entered.wait(5)
+            second = threads.submit(pool.max_alive, incoming=("p", "sixth"))
+            hit = threads.submit(pool.max_alive, incoming=next(iter(pool._workers)))
+            assert hit.result(timeout=2) == 4
+            assert not pool._lock.locked()
+        finally:
+            release.set()
+        assert first.result(timeout=5) == second.result(timeout=5) == 6
+    assert len(reads) == 2
+
+
+def test_full_pool_does_not_count_dead_workers_or_reprobe_failed_reads(rig, adaptive, monkeypatch):
+    reads = []
+
+    def available():
+        reads.append(1)
+        return 4100 * 1024**2 if len(reads) == 1 else None
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(4)], rounds=1)
+    worker = next(iter(pool._workers.values()))
+    worker.running = False
+    assert pool.max_alive(incoming=("p", "next")) == 4
+    assert len(reads) == 1
+    worker.running = True
+    _rotate(rig, ["new.py", "another.py", "third.py", "fourth.py"], rounds=3)
+    assert pool.max_alive() == pool.MIN_ALIVE
+    assert len(reads) == 2
+
+
 # ------------------- 正在收尾的会话不算「关不掉」 -------------------
 
 
@@ -627,7 +716,7 @@ def test_cap_hysteresis_keeps_hot_sessions_at_the_boundary(rig, adaptive, monkey
     monkeypatch.setattr(sysmem, "available_memory_bytes", available)
 
     def expire():  # 让缓存窗口过期，下一次 max_alive() 重新读内存
-        monkeypatch.setattr(pool, "_cap_cache", (-1e9, pool._cap_cache[1]))
+        monkeypatch.setattr(pool, "_cap_cache", pool._Capacity(-1e9, pool._cap_cache.limit, False))
 
     first = pool.max_alive()
     assert first == 4
@@ -644,7 +733,7 @@ def test_cap_hysteresis_keeps_hot_sessions_at_the_boundary(rig, adaptive, monkey
 def test_cap_still_shrinks_on_real_memory_pressure(adaptive, monkeypatch):
     monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 8 * GIB)
     assert pool.max_alive() == 8
-    monkeypatch.setattr(pool, "_cap_cache", (-1e9, 8))
+    monkeypatch.setattr(pool, "_cap_cache", pool._Capacity(-1e9, 8, False))
     monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 2 * GIB)
     assert pool.max_alive() == 3
 

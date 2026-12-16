@@ -81,7 +81,28 @@ MAX_ALIVE_REFRESH = 60.0
 MAX_ALIVE_HYSTERESIS = 2
 #: 测试 / 临时覆盖钩子：给了整数就压过环境变量和自适应（`None` = 自适应）。产品代码不赋值。
 MAX_ALIVE: int | None = None
-_cap_cache: tuple[float, int] | None = None
+
+
+@dataclass(frozen=True)
+class _Capacity:
+    measured: float
+    limit: int
+    # 上次测量时池还未满。填满后第一次确实需要新席位时，允许提前重测。
+    recheck_on_fill: bool
+
+    def usable(self, now: float, incoming: tuple | None) -> bool:
+        if now - self.measured >= MAX_ALIVE_REFRESH:
+            return False
+        return (
+            incoming is None
+            or not self.recheck_on_fill
+            or len(_workers) < self.limit
+            or incoming in _workers
+        )
+
+
+_cap_cache: _Capacity | None = None
+_cap_probe = threading.Lock()
 
 
 def cap_from_available(available: int | None, alive: int = 0) -> int:
@@ -121,7 +142,7 @@ def workerd_session_cap() -> int:
     return max(MAX_ALIVE_CEILING, _env_cap() or 0) + WORKERD_TRANSIENT_HEADROOM
 
 
-def max_alive() -> int:
+def max_alive(*, incoming: tuple | None = None) -> int:
     """worker 会话数上限的**唯一出处**（淘汰、冷启动容量、发布账本都问它）。
 
     优先级：`MAX_ALIVE` 钩子 > 环境变量 `TAVOTTO_MAX_ALIVE` > 按可用内存自适应（缓存 `MAX_ALIVE_REFRESH` 秒）。
@@ -132,22 +153,31 @@ def max_alive() -> int:
     env = _env_cap()
     if env is not None:
         return env
-    now = time.monotonic()
     cached = _cap_cache
-    if cached is not None and now - cached[0] < MAX_ALIVE_REFRESH:
-        return cached[1]
-    # 池里现存的活会话数：锁外近似读（`list()` 拷贝在 GIL 下是原子的；差一两个只让估计偏一点，不影响正确性）
-    try:
-        alive = sum(1 for w in list(_workers.values()) if w.alive())
-    except Exception:  # noqa: BLE001 - 近似值，读不到按 0
-        alive = 0
-    cap = cap_from_available(sysmem.available_memory_bytes(), alive)
-    # 迟滞：只掉 1 的下降不采纳（边界上的内存抖动不该收缩上限）；掉 2 以上才是真的内存吃紧。
-    # 淘汰本来就只发生在 `acquire`，且只在活会话数 > 上限时，所以上限回升从不杀热会话。
-    if cached is not None and cached[1] - MAX_ALIVE_HYSTERESIS < cap < cached[1]:
-        cap = cached[1]
-    _cap_cache = (now, cap)
-    return cap
+    if cached and cached.usable(time.monotonic(), incoming):
+        return cached.limit
+    # 新项目第一次测量时常常还是空池。小图实际占用若远小于估计，不能拿空池的
+    # 读数淘汰热会话一分钟。只在前台新键将挤出会话时复核，仍用同一条预算公式。
+    # 并发冷请求共用一次读数，持探测锁时不取池锁；热请求可直接用有效缓存。
+    with _cap_probe:
+        cached = _cap_cache
+        now = time.monotonic()
+        if cached and cached.usable(now, incoming):
+            return cached.limit
+        # 锁外近似读。未清掉的死会话不能充当可用内存。
+        try:
+            alive = sum(1 for w in list(_workers.values()) if w.alive())
+        except Exception:  # noqa: BLE001 - 近似值，读不到按 0
+            alive = 0
+        if cached and now - cached.measured < MAX_ALIVE_REFRESH and alive < cached.limit:
+            return cached.limit
+        available = sysmem.available_memory_bytes()
+        cap = cap_from_available(available, alive)
+        measured = isinstance(available, int) and available > 0
+        if measured and cached and cached.limit - MAX_ALIVE_HYSTERESIS < cap < cached.limit:
+            cap = cached.limit
+        _cap_cache = _Capacity(now, cap, measured and alive < cap < MAX_ALIVE_CEILING)
+        return cap
 
 
 #: 取会话的**意图**（闭集；缺省 foreground = 老请求、老前端）。`neighbour` = 前端「顺手补渲染」视口里别的图
@@ -6315,7 +6345,7 @@ def _acquire(
     background = current_purpose() != PURPOSE_FOREGROUND
     while True:
         # 上限在池锁**外**取（macOS 读内存是子进程）；同一次取会话内每一圈重取，缓存让它几乎免费
-        cap = max_alive()
+        cap = max_alive(incoming=None if background else key)
         if retiring:
             with _seg("retire_wait_ms"):
                 _confirm_retirements(key, retiring)
