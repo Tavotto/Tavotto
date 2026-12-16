@@ -1037,7 +1037,9 @@
     "snapshotHint": "The project keeps a snapshot of the rules as selected. Later edits to the global profile don’t apply unless “Follow updates” is on.",
     "snapshotTitle": "Rules this project actually checks against",
     "unspecified": "Not specified",
-    "adviceHint": "Suggested: {{pt}} pt",
+    "typicalHint": "about {{pt}} pt",
+    "adviceTag": "recommended",
+    "lineArtHint": "line art {{value}}",
     "defaultHint": "Default {{value}} {{unit}}",
     "unset": "Not set",
     "useForProject": "Use this spec for the project",
@@ -2388,6 +2390,11 @@
         "server": "The license service is unavailable. Please try again later",
         "local_storage": "The license file could not be saved on this computer. Security software may be blocking it. Allow {{product}} and try again",
         "client_error": "That didn't go through. Please try again later"
+      },
+      "contact": {
+        "action": "Contact the maker",
+        "subject": "Activation did not complete",
+        "body": "Activating {{pro}} did not complete (code: {{code}})."
       },
       "lock": {
         "tip": "{{pro}} feature. Click to learn more",

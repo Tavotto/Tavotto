@@ -681,6 +681,23 @@ def test_charged_header_is_read_into_the_turn_usage_and_the_usage_event_shape():
     assert loop._charged_field(turn.usage) == {"charged_micro": 1234}
 
 
+def test_the_charged_header_rides_along_on_a_refused_2xx_so_spend_is_not_undercounted():
+    body = json.dumps(
+        {
+            "content": [{"type": "text", "text": ""}],
+            "stop_reason": "refusal",
+            "usage": {"input_tokens": 100, "output_tokens": 10},
+        }
+    ).encode()
+
+    def post(url, headers, body_, *, timeout, max_bytes=None):
+        return 200, {"x-tavotto-charged": "555"}, body
+
+    with pytest.raises(wires.RunnerFailure) as e:
+        _complete(_model(post))
+    assert e.value.reason == "refused" and e.value.usage.charged_micro == 555
+
+
 @pytest.mark.parametrize("raw", ["", "abc", "-5", "1.5", "9" * 20, "12 34"])
 def test_a_garbage_charged_header_is_ignored(raw):
     def post(url, headers, body, *, timeout, max_bytes=None):

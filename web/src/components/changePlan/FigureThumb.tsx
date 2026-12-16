@@ -28,7 +28,7 @@ export function FigureThumb({
   children?: ReactNode
 }) {
   return (
-    <span data-change-plan-frame-thumb className={cn('block w-full rounded-lg bg-surface p-1.5 inset-ring inset-ring-border', className)}>
+    <span data-change-plan-frame-thumb className={cn('block w-full rounded-lg bg-surface p-1.5 inset-ring inset-ring-border', dim && 'opacity-50', className)}>
       <span className="relative block w-full" style={{ aspectRatio: aspect }}>
         <span className="absolute inset-0 rounded-md bg-paper" />
         {src && (
@@ -39,7 +39,6 @@ export function FigureThumb({
           className={cn(
             'absolute inset-0 size-full rounded-md transition-opacity duration-base',
             cover ? 'object-cover object-top' : 'object-contain',
-            dim && 'opacity-50',
           )}
         />
         )}

@@ -12,6 +12,7 @@ import { literal, msg } from '@/i18n'
 import { JOURNAL_CATALOG_UI, JOURNAL_UI_DEV_KEY, journalCatalogUi } from '@/lib/journalUi'
 import { loadCatalog } from '@/lib/journals'
 import { pickJournal } from '@/lib/journalPick'
+import { pickV2OnlyJournal } from '@/lib/journalV2'
 import { builtinCatalog } from '@/lib/specBinding'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
@@ -83,7 +84,7 @@ describe('期刊入口已打开', () => {
     expect(document.body.querySelector('[data-spec-key-rules]')).not.toBeNull()
   })
 
-  it('期刊只给了建议字号（没有硬性最小字号）：规范页大数字写「未规定」，建议值在名字后小字，不露出底层的 0', async () => {
+  it('期刊只给了「约 / 通常」字号（fx-zeta，typical，不是建议）：大数字照旧「未规定」、小字「约 N pt」，不露出底层的 0', async () => {
     useDocumentStore.getState().commit(literal('换期刊'), (d) => {
       d.profile = pickJournal('fx-zeta', loadCatalog(vectors.catalog), { pageW: 150 }).binding
     })
@@ -97,9 +98,39 @@ describe('期刊入口已打开', () => {
     const rules = document.body.querySelector('[data-spec-key-rules]')!
     const first = rules.querySelector('div')!
     expect(first.querySelector('dd')?.textContent).toBe('未规定')
-    expect(first.querySelector('[data-key-rule-advice]')?.textContent).toMatch(/建议 [\d.]+ pt/)
+    expect(first.querySelector('[data-key-rule-advice]')?.textContent).toMatch(/^ · 约 [\d.]+ pt$/)
     // 期刊没写栏宽：显示「未规定」，不是 null
     expect(rules.textContent).not.toContain('null')
+  })
+
+  it('v2 折出的「建议 9 pt」与按栏宽度（IEEE，维护者 2026-12-16）：大数字直接写 9 pt、小字「建议」；栏宽写数；线条图下限进小字', async () => {
+    const rule = (value: number, qualifier: string, quote: string) => ({ value, src: 'v2:s1:journal', quote, qualifier, strength: 'unspecified', stage: 'any' })
+    const v2 = {
+      catalog_rev: 32,
+      rules: {
+        min_effective_font_size_pt: rule(9, 'recommended', 'about 9-10 points'),
+        'widths_mm.single': rule(88.9, 'exact', 'One column width'),
+        'widths_mm.double': rule(182, 'exact', 'Two columns width'),
+        min_raster_dpi: rule(300, 'min', '>300dpi'),
+        min_raster_dpi_line_art: rule(600, 'min', '>600dpi'),
+      },
+      sources: { 'v2:s1:journal': { url: 'https://example.invalid/g', kind: 'html', retrieved: '2026-12-16', coverage: 'journal_specific' } },
+      confirm: [],
+    }
+    useDocumentStore.getState().commit(literal('换期刊'), (d) => {
+      d.profile = pickV2OnlyJournal({ id: 'zz-ieee', label: 'IEEE X' }, v2 as never, { pageW: 150 }).binding
+    })
+    await act(async () => {
+      root.render(
+        <TooltipProvider>
+          <ProfilesSettings kind="spec" />
+        </TooltipProvider>,
+      )
+    })
+    const cells = [...document.body.querySelectorAll('[data-spec-key-rules] > div')]
+    expect(cells.map((c) => c.querySelector('dd')?.textContent)).toEqual(['9 pt', '88.9 mm', '182 mm', '300 dpi'])
+    expect(cells[0].querySelector('[data-key-rule-advice]')?.textContent).toBe(' · 建议')
+    expect(cells[3].querySelector('[data-key-rule-line-art]')?.textContent).toBe(' · 线条图 600')
   })
 
   it('期刊有自己的栏位表：栏宽一格列出它自己的栏位；分辨率由底兜底时写「未规定」+ 小字「默认 300 dpi」', async () => {

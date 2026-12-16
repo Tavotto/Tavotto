@@ -130,4 +130,15 @@ describe('数据页盖住画布时让位', () => {
     expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
     expect(bar()!.getAttribute('data-context-bar-mode')).toBe('crop')
   })
+
+  it('真入口：左栏「数据」点开 growth.csv（select）→ 浮动条让位；收起数据页签后回来（#3011）', async () => {
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
+    await act(async () => {
+      useDataFigureStore.getState().select({ path: 'growth.csv', sheet: null })
+    })
+    expect(useDataFigureStore.getState().draftActive).toBe(true)
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(0)
+    await act(async () => useDataFigureStore.getState().deactivateDraft())
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
+  })
 })

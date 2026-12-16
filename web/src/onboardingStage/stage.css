@@ -174,6 +174,7 @@ nav:has([data-rail]) [data-rail],
    左轨、顶栏、标签行已在镜头外，标签行再压淡一层兜底。只在舞台里，产品组件不动 */
 :root[data-stage-moment='B'] [data-candidate-why],
 :root[data-stage-moment='B'] [data-candidate-basis],
+:root[data-stage-moment='B'] [data-candidate-basis-toggle],
 :root[data-stage-moment='B'] [data-candidate-whynot],
 :root[data-stage-moment='B'] [data-candidate-reduced],
 :root[data-stage-moment='B'] [data-candidate-variant],

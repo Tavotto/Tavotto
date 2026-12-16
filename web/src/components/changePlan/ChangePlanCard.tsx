@@ -16,7 +16,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
-import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { useSuperseded, CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { SourceDiffersChoice } from './SourceDiffersChoice'
 import { SuggestionCard } from './SuggestionCard'
@@ -35,7 +35,9 @@ const MAX_THUMB_ASPECT = 2
 export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; latest?: boolean }) {
   useTranslation('ai')
   const panel = usePlanPanel(entry)
-  const status = effectiveStatus(entry, panel?.overrides ?? null, usePlanSource(panel))
+  const planSource = usePlanSource(panel)
+  const status = effectiveStatus(entry, panel?.overrides ?? null, planSource)
+  const superseded = useSuperseded(entry, status, panel?.overrides ?? null, planSource)
   const plan = entry.plan
   // 历史栈顶：「撤销」只在它还是应用那一次 commit 时给（订阅它，之后改了别的这里跟着收起）
   useDocumentStore((s) => s.past.at(-1))
@@ -106,7 +108,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
       data-change-plan-card={generating ? 'generating' : status}
     >
       {/* 标题在图上面、三步清单在图下面（用户 2026-11-26） */}
-      <div className="flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5">
+      <div className={cn('flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5', status === 'stale' && 'opacity-60')}>
         <span className="text-base font-medium text-ink">{cp('card.title')}</span>
         {!generating && plan && <span className="type-meta">{cp('card.version', { n: versionNumber(entry) })}</span>}
       </div>
@@ -170,7 +172,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
               : status === 'discarded'
                 ? cp('card.discarded')
                 : status === 'stale'
-                  ? cp('card.stale')
+                  ? cp(superseded ? 'card.superseded' : 'card.stale')
                   : ask?.confirm?.kind === 'script_data_changed'
                     ? cp('card.dataChangedAsk')
                     : ask?.confirm?.kind === 'log_lower_limit'
@@ -281,7 +283,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                 {cp('card.canvasAnnotate')}
               </Button>
             )}
-            {status === 'stale' && (
+            {status === 'stale' && !superseded && (
               <Button variant={primary} size="md" className={btn} onClick={() => void store().regenerate(entry.key)} data-change-plan-regenerate>
                 <RefreshCw size={ICON_SIZE.sm} />
                 {cp('card.regenerate')}
@@ -352,12 +354,14 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
   const store = useChangePlanStore.getState
   const un = code === 'change_plan_empty' ? unhandledViews(entry) : []
   const assistant = entry.from === 'assistant'
-  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: cp('card.retry'), restore: cp('card.restoreScript') }[action]
+  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: code === 'change_plan_script_agent_budget' ? cp('card.runScriptAll') : cp('card.retry'), restore: cp('card.restoreScript') }[action]
   const run = () => {
     // 连上 AI 之后接着生成（同一份请求），不用再回来点一次
     if (action === 'connect') requestConnectAi({ onConnected: () => void store().regenerate(entry.key) })
     else if (action === 'dismiss') store().dismiss(entry.key)
     else if (action === 'restore') void store().restoreScript(entry.key)
+    // 单次额度用完：直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案
+    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true })
     else if (action === 'script') void store().runScript(entry.key)
     else void store().regenerate(entry.key)
   }

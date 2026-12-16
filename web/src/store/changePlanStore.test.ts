@@ -27,9 +27,10 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useReviewStore } from './reviewStore'
-import { nextPhase, POLL_TIMEOUT, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
+import { useAssetStore } from './assetStore'
+import { nextPhase, pollRetryDelay, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
-import { effectiveStatus, failureAction } from '@/components/changePlan/changePlanModel'
+import { effectiveStatus, failureAction, supersededBy } from '@/components/changePlan/changePlanModel'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -212,18 +213,59 @@ describe('发起与轮询', () => {
     expect(requestRender).toHaveBeenCalledTimes(1)
   })
 
-  it('轮询有上限：太久没结果落成本地超时码，不挂死', async () => {
+  it('后端任务仍在跑：超过 4 分钟不判失败，之后回 ready 照常拿到方案', async () => {
     getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'x' })
     const key = await request()
-    await tick(5 * 60 * 1000)
+    await tick(10 * 60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    getChangePlan.mockResolvedValue(ready())
+    await tick(2000)
+    expect(cps().entries[key].status).toBe('ready')
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('绝对安全上限 2 小时：只在那时才落成本地超时码', async () => {
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'x' })
+    const key = await request()
+    await tick(110 * 60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    await tick(11 * 60 * 1000)
     expect(cps().entries[key]).toMatchObject({ status: 'failed', failure: { code: POLL_TIMEOUT } })
   })
 
-  it('轮询里连续断线才算失败；方案过期（change_plan_unknown）是终态', async () => {
+  it('连续多次轮询出错不判失败：退避重连同一个任务，恢复后拿到结果，且不重复发起', async () => {
+    getChangePlan.mockRejectedValue(new TypeError('Failed to fetch'))
+    const key = await request()
+    await tick(60 * 1000)
+    expect(cps().entries[key].status).toBe('generating')
+    expect(getChangePlan.mock.calls.length).toBeGreaterThan(5)
+    expect(getChangePlan.mock.calls.every((c) => c[0] === 'p1')).toBe(true)
+    getChangePlan.mockResolvedValue(ready())
+    await tick(35 * 1000)
+    expect(cps().entries[key].status).toBe('ready')
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('出错的重试间隔按 1 s 起翻倍、上限 30 s', () => {
+    expect([1, 2, 3, 4, 5, 6, 10].map(pollRetryDelay)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000])
+  })
+
+  it('后端回失败终态：按那个码结束', async () => {
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'failed', code: 'change_plan_failed' })
+    const key = await request()
+    await tick()
+    expect(cps().entries[key]).toMatchObject({ status: 'failed', failure: { code: 'change_plan_failed' } })
+  })
+
+  it('任务不存在（后端 404 change_plan_unknown）是终态；其它错误（5xx / 代理页）不是', async () => {
     getChangePlan.mockRejectedValue(new EngineError('x', '', 'change_plan_unknown', ''))
     const key = await request()
     await tick()
     expect(cps().entries[key].failure?.code).toBe('change_plan_unknown')
+    getChangePlan.mockReset().mockRejectedValue(new EngineError('x', '', 'bad_shape', ''))
+    const k2 = await request()
+    await tick(20 * 1000)
+    expect(cps().entries[k2].status).toBe('generating')
   })
 
   it('换项目：卡片清空，在途轮询不再落进新项目', async () => {
@@ -372,5 +414,56 @@ describe('应用 / 撤销', () => {
     expect(cps().dialogKey).toBeNull()
     expect(discardChangePlan).toHaveBeenCalledTimes(1)
     expect(cps().apply(key)).toBe('failed')
+  })
+})
+
+describe('同一张图上后面的方案已应用：前一张卡说「已应用后面的方案」', () => {
+  const two = async () => {
+    const p2 = plan({ id: 'p2', version: 1, candidate_patches: [{ gid: 'ax.title', prop: 'fontsize', value: 7 }], groups: [g('h1', { gid: 'ax.title', prop: 'fontsize', value: 7 })] })
+    getChangePlan.mockImplementation(async (id: string) => (id === 'p2' ? ({ plan_id: 'p2', state: 'ready', plan: p2 } as ChangePlanView) : ready()))
+    createChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'running' }).mockResolvedValueOnce({ plan_id: 'p2', state: 'running' })
+    const k1 = (await cps().requestFromReview('p1', { comments: [{ id: 'c1', text: 'a', author: 'x', anchor: { kind: 'overall' } } as never] }))!
+    await tick()
+    const k2 = (await cps().requestFromReview('p1', { comments: [{ id: 'c2', text: 'b', author: 'x', anchor: { kind: 'overall' } } as never] }))!
+    await tick()
+    return { k1, k2 }
+  }
+  const sup = (k: string) => {
+    const e = cps().entries[k]
+    const panel = ds().doc.objects.find((o) => o.id === 'p1') as PanelObject
+    const st = effectiveStatus(e, panel.overrides, sourceOf(panel))
+    return { st, sup: supersededBy(e, cps().entries, cps().order, panel.overrides, sourceOf(panel)) }
+  }
+
+  it('应用第 2 张 → 第 1 张是 stale 且被顶掉；撤销 → 回到待确认；应用后又手改属性 → 普通 stale', async () => {
+    const { k1, k2 } = await two()
+    expect(sup(k1)).toEqual({ st: 'ready', sup: false })
+    expect(cps().apply(k2)).toBe('applied')
+    expect(sup(k1)).toEqual({ st: 'stale', sup: true })
+    expect(sup(k2).sup).toBe(false)
+    ds().undo()
+    expect(sup(k1)).toEqual({ st: 'ready', sup: false })
+    expect(cps().apply(k2)).toBe('applied')
+    ds().commit(literal('手改'), (d) => {
+      ;(d.objects.find((x) => x.id === 'p1') as PanelObject).overrides = [{ gid: 'ax.title', prop: 'fontsize', value: 20 }]
+    })
+    expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+  })
+
+  it('应用第 2 张后素材被重出（mtime 变、overrides 不变）：第 1 张是普通 stale，不算被顶掉', async () => {
+    const setMtime = (m: number) => useAssetStore.setState((st) => ({ byId: { ...st.byId, f_p1: { ...(st.byId.f_p1 ?? {}), id: 'f_p1', mtime: m } as never } }))
+    setMtime(100)
+    const { k1, k2 } = await two()
+    expect(cps().apply(k2)).toBe('applied')
+    expect(sup(k1)).toEqual({ st: 'stale', sup: true })
+    setMtime(500)
+    expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+    expect(sup(k2).st).toBe('applied') // 已应用的卡不看 mtime
+  })
+
+  it('前面的卡不会被「更早」应用的后者以外的卡顶掉：先应用第 1 张，第 2 张是普通 stale 的话只看后面的卡', async () => {
+    const { k1, k2 } = await two()
+    expect(cps().apply(k1)).toBe('applied')
+    expect(sup(k2)).toEqual({ st: 'stale', sup: false }) // k1 在 k2 前面：不算「后面的方案」
   })
 })

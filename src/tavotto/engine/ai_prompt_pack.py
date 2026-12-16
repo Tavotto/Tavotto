@@ -375,6 +375,22 @@ def sciviz_note() -> str:
     ).rstrip("\n")
 
 
+def font_literals_note() -> str:
+    """改图提示词末尾的一句：统一字号 / 字体这类全局要求，要连脚本里显式写死的参数一起改。
+
+    与 `sciviz_note` 一样不进 V1 闭集（V1 模板与冻结旧实现逐字节对拍不变），由 `ai_bridge` 接在改图提示词后面。"""
+    return (
+        "字号 / 字体的全局要求（统一字号、整体换字体）：只改脚本开头的 rcParams 不够，脚本里显式写死的 "
+        "fontsize / labelsize / size / prop={'size': …} / fontfamily / fontname 等参数也要一起改；"
+        "改完在脚本里再搜一遍这些写法，核对没有遗漏。"
+    )
+
+
+def font_uneven_fix_text(report: str) -> str:
+    """提交前核对发现字号没统一时，修正轮里写给 Agent 的那一条（`report` 来自 `fontuniform.report`，只有角色 / 字号 / gid）。"""
+    return "改后画出来的文字字号没有统一：" + report
+
+
 def attachments_note(images: list[str], files: list[str]) -> str:
     """附在改图提示词末尾的一段：参考图与数据 / 其他附件分别列出路径。两者都空时调用方不该调用（返回空串兜底）。"""
     parts = []
@@ -726,7 +742,8 @@ def data_figure_guidance() -> str:
         "",
         f"按科学问题（`family`）选画法；一张图由 {r.MIN_LAYERS}–{r.MAX_LAYERS} 个图元层（`layers`）叠成。图上只放描述性汇总，不做显著性检验、不下统计结论。",
     ]
-    can = [k for k in r.FAMILY_KEYS if r.renderable(k)]
+    # 只由规则写的族（热图，`RULE_ONLY_FAMILIES`）不告诉模型能画：模型写了也会被丢掉
+    can = [k for k in r.FAMILY_KEYS if r.renderable(k) and k not in r.RULE_ONLY_FAMILIES]
     out.append(
         "现在能出图的只有："
         + "、".join(f"`{k}`" for k in can)

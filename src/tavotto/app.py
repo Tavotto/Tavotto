@@ -138,6 +138,7 @@ from .engine import (
     figuregroup as engine_figuregroup,
     fixsession as engine_fixsession,
     folderrepair as engine_folderrepair,
+    fontuniform as engine_fontuniform,
     foreignoutputs as engine_foreignoutputs,
     foreignsource as engine_foreignsource,
     handoff as engine_handoff,
@@ -14335,6 +14336,7 @@ def _build_native_session(session, *, register_ggplot=False):
         # （issue #191），现在由 `test_native_api.py` 逐个端点钉着。
         return jsonify(_worker_error_payload(exc)), 500
     _note_native_inputs(session)
+    _takeover_stale_native_holders(session)
     rejected = engine_nativesession.REGISTRY.bind_assets(session)
     # 发布决定只有这一处,且全有或全无:任一张图的路由被另一条活会话占着,这一轮 build 的图一张都不物化、不回给前端、
     # 不绑路由——否则预览是这次运行的、编辑 / 导出却仍落在旧会话上（静默错图,ADR 0021 §9.2），而准备 runner 对同一结果
@@ -16880,6 +16882,8 @@ def _change_plan_script_thread(
 
 
 _PLAN_SCRIPT_DEADLINE_S = 25 * 60
+#: 脚本方案里 Agent「单次额度用完」的结局（内置执行器 `runner_error`；内置 AI 网关到顶也归 `agent_budget`）
+_PLAN_SCRIPT_BUDGET_ERRORS = frozenset({"agent_budget", "agent_max_turns"})
 
 
 def _script_revise_start(ctx, prev: dict) -> tuple[bytes, bytes, bool]:
@@ -16985,6 +16989,12 @@ def _change_plan_script_compute(
     except (NotFound, OSError):
         pass
     hooks = _ai_task_hooks(ctx, script, entry)
+    # 「所有字体改为 X pt」这类全图统一字号的指令：提交前与改后渲染都核一遍画出来的字号（`fontuniform`，识别不了 / 选中了元素 / 审阅来源就不核）
+    font_pt = (
+        engine_fontuniform.target_pt(instruction) if origin == "assistant" and not target else None
+    )
+    if font_pt:
+        hooks["uniform_font_pt"] = font_pt
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     try:
         sid = engine_ai.run(
@@ -17052,11 +17062,15 @@ def _change_plan_script_compute(
     if new_bytes:
         new_bytes = ec.match_newlines(b0_bytes or outcome["base_bytes"], new_bytes)
     if outcome["status"] != "done" or outcome["outcome"] not in ("completed", "partial"):
-        precheck = outcome.get("error") == "precommit_not_verified"
-        raise ec.PlanFailure(
-            "change_plan_script_check_failed" if precheck else "change_plan_script_agent_failed",
-            str(outcome.get("error") or ""),
-        )
+        err = str(outcome.get("error") or "")
+        if err == "precommit_not_verified":
+            code = "change_plan_script_check_failed"
+        elif err in _PLAN_SCRIPT_BUDGET_ERRORS:
+            # 单次任务的额度 / 轮数用完：原样再试一次多半同样用完，不说「可以再试一次」，主动作换成「改脚本来做」
+            code = "change_plan_script_agent_budget"
+        else:
+            code = "change_plan_script_agent_failed"
+        raise ec.PlanFailure(code, err)
     if (
         not new_bytes
         or new_bytes == outcome["base_bytes"]
@@ -17071,8 +17085,8 @@ def _change_plan_script_compute(
     if len(new_bytes) > ec.SCRIPT_MAX_BYTES:
         raise ec.PlanFailure("change_plan_too_large")
     task.phase = "render_after"
-    after_png, data_confirm, after_man = _change_plan_script_render(
-        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry
+    after_png, data_confirm, after_man, font_coverage = _change_plan_script_render(
+        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry, font_pt
     )
     if on_applied:
         # 上一版已应用：数据指纹的基线是上一版（不是 B0），上一版相对 B0 改过的数据要带过来，应用前照样问
@@ -17093,6 +17107,7 @@ def _change_plan_script_compute(
         base_patches=base,
         source=origin,
         confirm=data_confirm,
+        coverage=font_coverage,
         **(
             {"version": int(prev.get("version") or 1) + 1, "parent": prev["id"]}
             if prev is not None
@@ -17103,9 +17118,9 @@ def _change_plan_script_compute(
 
 
 def _change_plan_script_render(
-    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main"
+    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main", font_pt=None
 ):
-    """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest)`。
+    """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest, 字号覆盖率 | None)`。
     改后 manifest 与改后 PNG 是同一次渲染（`preview_png_snapshot`）：存进方案目录，批注点选用它（ADR 0206 修订 2026-11-28）。
     数据指纹变了不再失败（ADR 0206 修订 2026-11-27「先问一句再出卡」）：返回脚本组的 `confirm`，卡片先问、应用端点要显式确认；
     改前有的图改后整张不再产出 = 坏了、不是改数据，仍失败 `change_plan_script_figure_missing`。"""
@@ -17134,13 +17149,31 @@ def _change_plan_script_render(
             raise ec.PlanFailure("change_plan_script_no_preview", "snapshot") from None
         baseline = engine_ai_figure_edit._call_hook(hooks.get("check_before"))
         after = engine_ai_figure_edit._with_original_names(res.get("manifests"), cand)
+        coverage = None
+        if font_pt:
+            # 有界修正之后仍有没统一的字号：做过统一字号核对就总是带覆盖率（画出来的文字里已达到目标字号的个数；全达到时 reached == matched 也带），没识别出指令才不带；没统一也照常出方案，不报成功也不丢方案
+            # 覆盖率量的是卡片上的「改后」图：同一次快照（套了用户已有的 B0 override）返回的 manifest，不是影子运行的构建产物
+            # （后者不带 override，会把用户自己设的字号当成已达到 / 没达到）。提交前核对量的是 Agent 改的脚本本身，故意不套 override：
+            # override 在方案之外，Agent 改不了它，拿它去催 Agent 只会白费一轮修正
+            matched, reached = engine_fontuniform.coverage(
+                {stem: after_man} if isinstance(after_man, dict) else {}, font_pt
+            )
+            coverage = [
+                {
+                    "comment_id": ec.ASSISTANT_COMMENT_ID,
+                    "prop": "fontsize",
+                    "value": font_pt,
+                    "matched": matched,
+                    "reached": reached,
+                }
+            ]
         data_confirm = None
         if baseline and isinstance(after, dict) and after:
             findings, missing = ec.script_data_findings(after, baseline)
             if missing:
                 raise ec.PlanFailure("change_plan_script_figure_missing")
             data_confirm = ec.data_confirm(findings)
-        return after_png, data_confirm, after_man
+        return after_png, data_confirm, after_man, coverage
     finally:
         if cand is not None:
             engine_ai_figure_edit.remove_candidate(cand.dir)
@@ -22633,6 +22666,7 @@ def _native_preparation_runner(pl, before_retry=None):
         # 没有谁会替它清理——这里收掉
         _end_native_session(session)
         return session, resp, True
+    _takeover_stale_native_holders(session)
     rejected = engine_nativesession.REGISTRY.bind_assets(session)
     if not rejected:
         _svg_native_execution_update(session)
@@ -22646,6 +22680,21 @@ def _native_preparation_runner(pl, before_retry=None):
             code=engine_runcodes.NATIVE_ASSET_CONFLICT,
         )
     return session, resp, True
+
+
+def _takeover_stale_native_holders(session) -> None:
+    """桌面端重跑同一个脚本：先结束自己上一次停在屏障上的会话，再去 `bind_assets`（#2981，ADR 0021 §9.2 修订）。
+
+    判据全在 `REGISTRY.takeover_candidates`（同为桌面拥有 + 同一脚本 + 旧的停在屏障上）；
+    终端 / 外部会话、仍在跑的会话不在其中，照旧由 `bind_assets` 报 `native_asset_conflict`。
+    """
+    for old in engine_nativesession.REGISTRY.takeover_candidates(session):
+        # 是「重新出这张图」：旧的一条直接结束，不放行让脚本把剩下的跑完（那会再写一遍用户的输出文件）
+        try:
+            old.cancel_owned()
+        except Exception:  # noqa: BLE001 — 收尾路径：结束失败不挡新运行，路由照样让出
+            LOG.warning("接管旧会话时结束失败: %s", old.session_id, exc_info=True)
+        engine_nativesession.REGISTRY.evict(old.session_id)
 
 
 def _end_native_session(session) -> None:

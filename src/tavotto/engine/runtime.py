@@ -484,6 +484,16 @@ class ActivationUnavailable(RuntimeError):
     code = "conda_launcher_unavailable"
 
 
+class ProbeTimeout(ActivationUnavailable):
+    """探测子进程用满了 `PROBE_TIMEOUT_S`：**没有结论**，不是「这些包 import 不到」。
+
+    冷机上第一次 `import matplotlib` 要建字体缓存（macOS 上还要等 `system_profiler`），慢机器上能吃掉整个预算；
+    把它折成「全是 None」会让人以为是缺包 / 被拦截而去查错方向（#2517：1.0.1 演练六个包全回 None，同一产物 10 秒前
+    刚用它们真渲染过）。继承 `ActivationUnavailable`：调用方对「瞬时、无结论」的处理（报稳定码、不下结论）是同一套。"""
+
+    code = "probe_timeout"
+
+
 def probe_packages(
     python: str, names: list[str] | None = None, *, bundled: bool = False, env_for=None
 ) -> dict[str, str | None]:
@@ -530,6 +540,11 @@ def probe_packages(
             env=env,
             creationflags=CREATE_NO_WINDOW,
         )
+    except subprocess.TimeoutExpired as exc:
+        # 超时是「没问到」，单独成类（见 `ProbeTimeout`）；其余启动失败仍是「这些包用不了」
+        raise ProbeTimeout(
+            f"版本盘点在 {PROBE_TIMEOUT_S} 秒内没有完成（机器忙或首次建字体缓存）；请稍后再试"
+        ) from exc
     # 注入的 `env_for` 激活取环境失败（`launcher.LauncherUnavailable`）**原样抛出**：那是瞬时的启动方式问题，
     # 不能折成“这些包都 import 不到”，调用方报稳定码
     except (OSError, subprocess.SubprocessError):

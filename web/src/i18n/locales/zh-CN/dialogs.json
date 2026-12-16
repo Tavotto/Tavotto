@@ -1018,7 +1018,9 @@
     "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
     "snapshotTitle": "本项目实际检查的规则",
     "unspecified": "未规定",
-    "adviceHint": "建议 {{pt}} pt",
+    "typicalHint": "约 {{pt}} pt",
+    "adviceTag": "建议",
+    "lineArtHint": "线条图 {{value}}",
     "defaultHint": "默认 {{value}} {{unit}}",
     "unset": "未设置",
     "useForProject": "本项目用这套规范",
@@ -2356,6 +2358,11 @@
         "server": "授权服务暂时不可用，请稍后再试",
         "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
         "client_error": "没能完成，请稍后再试"
+      },
+      "contact": {
+        "action": "联系作者",
+        "subject": "激活未成功",
+        "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。"
       },
       "lock": {
         "tip": "{{pro}} 功能，点一下了解",

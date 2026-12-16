@@ -1475,3 +1475,13 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 3. **不加新文案**：补出的那段叫「整体列名 − 部分列名」（如 `total − positive`），一根柱的刻度名是计数列名、纵轴「计数列名 (%)」（部分 + 整体时纵轴「整体列名 (%)」），都由列名拼；界面「依据」一行：一根柱用现有的「按 N 个数值绘制」，每行一根柱照旧。
 4. **配方事实**：`whole` / `one_whole` 只由规则写，模型写不出（`_RECIPE_KEYS` 没有这两个键）；`validate_recipe` 核形状（构成族、单个 `y`、有 `x`、不给 `group`、整体是另一个数值列）与取值（同第 2 条）；模板 `_render_share` 与核对期望值走同一个运行时函数 `share_data`。
 5. **度量**：推荐集规则臂第一名 37 → 39 / 41（P05A、H04 改对；P05B、H08 不变）；roles / layout 两套基准与基线相同。看护 `tests/test_ai_data_share.py`。
+
+## 修订（2026-12-15）：数值矩阵多给一张热图备选（`matrix` 族开始出图、`ai_data_recipe.heatmap_columns`、`ai_data_said.said_heatmap`）
+
+评审 RC-H07（12 个基因 × 6 个样本的表达矩阵）要的是热图，模板一直没有。维护者裁决（2026-12-15）：热图**只作备选**；话里明说「热图 / 热力图 / heatmap / 矩阵 / matrix」（否定与「是否」同 `said_purpose` 判法）才排第一。
+
+1. **形状只看取值**（`heatmap_columns`）：带行数据的小宽表，恰好一列文字、每行一个不同的名字；其余 `HEATMAP_MIN_COLS`（4）–`MAX_MATRIX_COLS` 列全是数值、每格都有限；`HEATMAP_MIN_ROWS`（6）–`MAX_MATRIX_ROWS` 行；不是每行合计 100 的构成、没有误差列、列名后缀里的单位至多一种。缺格 / 名字重复 / 用了 `cells` 规则 / 确认过配对或重复测量 / 右栏点了别的列 = 不给。用例集 131 张表里只命中 RC-H07 与 HO-26（run1–run4 四次重复，先问一题、点完才会多出这一张）。
+2. **放在哪**（`default_candidates` → `_with_heatmap`）：追加在常规备选之后，满 `MAX_CANDIDATES` 张就顶替最后一张；话里明说才放第一。没有那句话时 RC-H07 的规则第一名仍是 `points_mean`（热图在第 4 张）——这是裁决的取舍，不是遗漏。
+3. **只由规则写**：`matrix` 进 `RENDERABLE`（有模板），同时进 `RULE_ONLY_FAMILIES`：模型写的这一族配方解析时按 `not_renderable` 丢掉，告诉模型「哪些族能画」的资格表里也标成不能画。`dot_matrix` 仍没有模板（`_check` 只认单层 `heatmap`）。
+4. **画法**（`_render_matrix`，运行时函数 `matrix_data`）：原值上色，不聚类、不标准化、不改行列次序；第一行在最上面（反转纵轴，不翻数据，核对的色阵按行展开）；亮度单调的顺序色图 viridis（sciviz G-022），色阶取数据最小 / 最大——G-023 要求发散色图的中点由语义确认，不凭有负数就发散。色条标题只在各列单位一致且认得出时写单位。
+5. **文案**：卡片标题「热图」/ Heatmap、理由一句（维护者 2026-12-15 认可）；界面「依据」一行对热图不显示（现成句子说不准格子数，不加新句）。对称矩阵（`layout == "matrix"`，`matrix_unsupported`）不在这次范围。看护 `tests/test_ai_data_heatmap.py`。

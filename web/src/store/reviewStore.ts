@@ -311,6 +311,16 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       set({ dialogOpen: true, picker: null, failure: null, stage: 'idle' })
       void get().loadQuota()
       void get().loadChanged()
+      // 打开分享审阅就补拉一次新意见（#3005）：不然要等后台约 30 分钟一轮；只问仍有效的分享
+      const sh = get().share
+      if (sh && !sh.revoked && !sh.expired) {
+        void refreshReview(sh.share_id)
+          .catch(() => null)
+          .then(() => {
+            void get().reloadShare()
+            void get().loadUnread()
+          })
+      }
     },
     closeDialog: () => {
       const { stage } = get()

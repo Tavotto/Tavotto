@@ -89,6 +89,7 @@ struct AppState {
 
 /// 主窗口：内容来自壳自己拉起的本机 sidecar。
 const MAIN_WINDOW: &str = "main";
+const MAIN_MIN_SIZE: window_fit::Size = (1024.0, 680.0);
 /// 远程实例窗口（ADR 0105）：内容来自经 `ssh -L` 转发过来的服务器上的引擎。
 /// **ACL 按这个 label 给权限**（`capabilities/remote.json`）——它拿不到任何本机文件类命令。
 const REMOTE_WINDOW: &str = "remote";
@@ -1868,7 +1869,7 @@ fn restore_main_window_state(win: &tauri::WebviewWindow) {
         eprintln!("restore main window state: {e}");
     }
     // 插件把保存过的物理尺寸原样设回、不看工作区：换了屏幕 / 缩放后可能比屏幕还大（window_fit.rs）
-    window_fit::clamp_restored_window(win, (1024.0, 680.0));
+    window_fit::clamp_restored_window(win, MAIN_MIN_SIZE);
 }
 
 /// Windows：主窗口的菜单栏藏起来（窗框形态见 `window_chrome`）。菜单仍挂在窗口上——加速键
@@ -2625,6 +2626,10 @@ fn main() {
                 }
             }
             match event {
+                #[cfg(windows)]
+                tauri::WindowEvent::Resized(_) if window.label() == MAIN_WINDOW => {
+                    window_fit::enforce_minimum(window, MAIN_MIN_SIZE);
+                }
                 tauri::WindowEvent::CloseRequested { api, .. } => on_close_requested(window, api),
                 // 远程实例窗口没了：它的闸与放行的端口一起收掉，下次再开是新的一代。
                 // 闸**不删**只复位：代号接着往上数，上一代还在睡的看门狗醒来对不上号，
@@ -2678,7 +2683,7 @@ fn main() {
             }
             // 小屏 / 高缩放下窗口不得大于工作区（window_fit.rs）
             let (main_size, main_min) =
-                window_fit::fit_to_primary(&handle, (1280.0, 860.0), (1024.0, 680.0));
+                window_fit::fit_to_primary(&handle, (1280.0, 860.0), MAIN_MIN_SIZE);
             let win = tauri::WebviewWindowBuilder::new(
                 app,
                 MAIN_WINDOW,

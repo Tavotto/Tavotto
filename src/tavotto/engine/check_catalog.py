@@ -168,7 +168,7 @@ VALUE_SET_BINDING: dict[str, str] = {
 
 # ---- 引擎现在怎样用 v2 事实（yaml 的 annotations.engine_v2_binding）----
 
-V2_PRESCRIPTIVE = ("required", "recommended", "preferred")
+V2_PRESCRIPTIVE = ("required", "recommended", "preferred", "unspecified")
 V2_LISTABLE = ("required", "recommended", "preferred", "unspecified")
 
 V2_EXTRA_LISTABLE: dict[str, tuple[str, ...]] = {
@@ -193,6 +193,9 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "min_raster_dpi_line_art": "raster_dpi_min",
     "min_raster_dpi_photo": "raster_dpi_min",
     "min_raster_dpi_combination": "raster_dpi_min",
+    "widths_mm.single": "width_final",
+    "widths_mm.double": "width_final",
+    "min_effective_font_size_pt": "font_size_min",
 }
 
 #: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
@@ -207,6 +210,24 @@ V2_KIND_FOLD_PATHS: dict[str, str] = {
     "photo": "min_raster_dpi_photo",
     "combination": "min_raster_dpi_combination",
 }
+
+#: 按栏的成图宽度（维护者 2026-12-16）：事实的（主语, 比较, 条件键）、单位换算到 mm 的倍数、栏 → 规则路径。
+V2_COLUMN_FOLD_SUBJECT = "width"
+V2_COLUMN_FOLD_RELATION = "eq"
+V2_COLUMN_FOLD_CONDITION_KEY = "column"
+V2_COLUMN_FOLD_QUALIFIER = "exact"
+V2_COLUMN_FOLD_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "in": 25.4,
+}
+V2_COLUMN_FOLD_PATHS: dict[str, str] = {
+    "single": "widths_mm.single",
+    "double": "widths_mm.double",
+}
+
+#: 字号区间的下界作建议（维护者 2026-12-16）：事实的（主语, 比较, 单位）→（规则路径, qualifier）。
+V2_FONT_INTERVAL_FOLD = ("font_size", "interval", "pt")
+V2_FONT_INTERVAL_TARGET = ("min_effective_font_size_pt", "recommended")
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),

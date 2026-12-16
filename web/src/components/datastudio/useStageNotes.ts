@@ -26,6 +26,8 @@ export function useStageNotes() {
     xb ? t(xb.key, { column: xb.column }) : null,
     roles?.yDefault && !('y' in answers) ? t('dataFigureV2.basis.yDefault', { count: roles.yDefault.total, shown: roles.yDefault.shown }) : null,
   ].filter((x): x is string => x != null)
+  // 数值列只画了前几列：是「有东西没画上」的提示，依据收起时也要常显（Codex #3025 P1）
+  const yDefaultShown = !!(roles?.yDefault && !('y' in answers))
   const split = answers.replicates === 'off'
-  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, yScale: roles?.yScale ?? null, yScaleNote: roles?.yScaleNote ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
+  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, yScale: roles?.yScale ?? null, yScaleNote: roles?.yScaleNote ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, yDefaultShown, groupLevels }
 }

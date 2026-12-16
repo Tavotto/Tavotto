@@ -704,6 +704,10 @@
         "title": "Field map",
         "why": "Colors each position by its value to show how the quantity varies across the plane."
       },
+      "heatmap": {
+        "title": "Heatmap",
+        "why": "Each row is an item and each column a sample; colour shows the value."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
@@ -868,14 +872,12 @@
       "failedData": "That didn't draw.",
       "cancelled": "Cancelled. This file wasn't fully read.",
       "readAgain": "Read again",
-      "stripInfo": "First {{shown}} rows of {{total}} · {{columns}} columns",
       "expand": "Expand",
       "collapse": "Collapse"
     },
     "panel": {
       "mixed_one": "{{count}} cell is not a number",
       "mixed_other": "{{count}} cells are not numbers",
-      "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
@@ -939,6 +941,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "toggle": "Basis",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "replicates": "Sequentially numbered columns sharing a prefix are combined as replicates.",
       "replicatesSplit": "Draw columns separately",
@@ -1216,6 +1219,7 @@
       "reviseAgainTip": "Mark a few spots on the result and revise again",
       "discarded": "Discarded this version",
       "stale": "The figure changed, so this plan no longer fits",
+      "superseded": "A later plan has been applied, so this version no longer applies.",
       "regenerate": "Regenerate",
       "thumbAlt": "Figure after changes",
       "beforeAlt": "Current figure",

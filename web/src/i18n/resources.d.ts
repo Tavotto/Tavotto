@@ -105,6 +105,7 @@ export default interface Resources {
         "summaryVectorRest_other": "改了 {{count}} 个对象，另有 {{rest}} 条没改",
         "summaryVector_other": "改了 {{count}} 个对象",
         "summary_other": "按 {{done}}改了 {{places}}，{{count}} 条要改脚本",
+        "superseded": "已应用后面的方案，这一版不再适用。",
         "thinking": "想一想…",
         "thumbAlt": "修改后的图",
         "title": "修改方案",
@@ -602,6 +603,7 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "toggle": "依据",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"
@@ -682,6 +684,10 @@ export default interface Resources {
         "grouped_bar": {
           "title": "分组柱",
           "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
+        },
+        "heatmap": {
+          "title": "热图",
+          "why": "每行表示一个对象，每列表示一个样本，以颜色表示数值大小。"
         },
         "hist": {
           "title": "直方图",
@@ -800,7 +806,6 @@ export default interface Resources {
         "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
         "pickLead": "点一张，放进画布接着改。",
         "readAgain": "重新读取",
-        "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
         "switchLabel": "候选画法",
         "unreadable": "非表格文件，暂无法分析。"
       },
@@ -878,7 +883,6 @@ export default interface Resources {
         "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
-        "note": "原文件不会改。",
         "wide": {
           "groups": "每列是一组",
           "heading": "数据排布",
@@ -3016,7 +3020,7 @@ export default interface Resources {
       }
     },
     "profiles": {
-      "adviceHint": "建议 {{pt}} pt",
+      "adviceTag": "建议",
       "binding": {
         "builtinDefault": "通用可读性",
         "current": "当前项目使用",
@@ -3110,6 +3114,7 @@ export default interface Resources {
         "spec": "规范库",
         "style": "样式库"
       },
+      "lineArtHint": "线条图 {{value}}",
       "more": "更多操作",
       "name": "名称",
       "new": "新建",
@@ -3135,6 +3140,7 @@ export default interface Resources {
       "saved": "已保存「{{name}}」",
       "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
       "snapshotTitle": "本项目实际检查的规则",
+      "typicalHint": "约 {{pt}} pt",
       "unnamed": "未命名",
       "unset": "未设置",
       "unspecified": "未规定",
@@ -4239,6 +4245,11 @@ export default interface Resources {
         "activated": "已激活 {{pro}}",
         "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
+        "contact": {
+          "action": "联系作者",
+          "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。",
+          "subject": "激活未成功"
+        },
         "failure": {
           "client_error": "没能完成，请稍后再试",
           "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
@@ -5156,6 +5167,7 @@ export default interface Resources {
       "change_plan_no_connection": "还没有连接 AI，连接后才能按意见生成修改方案。",
       "change_plan_not_editable": "这张图没有可改的脚本，暂时不能出修改方案。",
       "change_plan_render_failed": "渲染修改后的图时出了问题，没有生成修改方案，图没有改动。",
+      "change_plan_script_agent_budget": "本次修改所需的处理量超出单次额度，脚本未作改动。可将要求拆分后分别发送。",
       "change_plan_script_agent_failed": "Agent 未能完成运行，你的脚本未被改动。可以再试一次。",
       "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改。",
       "change_plan_script_check_failed": "改后的脚本没能通过检查，你的脚本没有被改动。可以再试一次。",
@@ -6130,6 +6142,7 @@ export default interface Resources {
       "elementOutsideFigure": "有元素超出图幅 {{mm}} mm，导出时会裁掉超出的部分。",
       "errorbarColorMismatch": "误差棒为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
+      "figureFontInconsistent": "当前版面中各图的正文字体不一致：{{families}}。",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
       "fontFamilySerifAdvised": "图内文字用了衬线字体 {{family}}；{{journal}} 的作者指南要求无衬线字体：“{{quote}}”",
@@ -6354,6 +6367,7 @@ export default interface Resources {
         "discouraged-colormap": "不推荐的色谱",
         "element-outside-figure": "元素超出图幅",
         "errorbar-color-mismatch": "误差棒颜色与所属数据不一致",
+        "figure-font-inconsistent": "各图字体不一致",
         "fit-without-ci": "拟合曲线没有置信区间",
         "font-below-absolute-floor": "字号低于绝对下限",
         "font-family-serif": "期刊要求无衬线字体",

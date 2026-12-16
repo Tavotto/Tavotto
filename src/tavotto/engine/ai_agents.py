@@ -220,6 +220,8 @@ class RunContext:
     #: 额外放行**只读**的目录（用户附的参考图在数据目录里，不在 cwd 之内，ADR 0175）。只有 Claude 需要（`--add-dir`）；
     #: Codex 的 workspace-write 沙盒本来就能读 cwd 之外，内置执行器的图在候选里，都忽略它
     read_dirs: tuple[str, ...] = ()
+    #: 内置执行器：本次运行可结算的人民币微元上限（只有内置 AI 连接才会设；None = 不传）
+    max_spend_micro: int | None = None
 
 
 @dataclass(frozen=True)
@@ -2103,6 +2105,8 @@ class BuiltinAgent(AgentDefinition):
             ctx.target or "",
             *ctx.endpoint_args,
         ]
+        if ctx.max_spend_micro is not None:
+            cmd += ["--max-spend-micro", str(ctx.max_spend_micro)]
         if ctx.task == "convert_to_editable":
             # 转换任务：`check` 经 stdin/stdout 回调父进程的校验流水（提示词是 stdin 的第一行 JSON）
             cmd += ["--task", ctx.task, "--output", ctx.output or "", "--check-ipc"]

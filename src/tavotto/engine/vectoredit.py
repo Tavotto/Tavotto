@@ -2876,8 +2876,9 @@ def _check_items(objs: list[dict], ops: object, panels: dict) -> list[dict]:
     return list(by.values())
 
 
-#: 改了这些字段才重新核「字体族与图一致」：字体族本身、文字内容（`vectorcheck` 的 style 核对只看字体族，文字内容是随手再确认一次）
-STYLE_FIELDS = frozenset({"fontFamily", "text"})
+#: 改了这些字段才重新核「字体族与图一致」：只有字体族本身。`vectorcheck` 的 style 核对只看字体族，改文字内容 / 颜色 / 字号
+#: 不会引入新的字体族差异——对象原有的差异是「用户早就接受的」（ADR 0212 §四），只改文字就判失败会拦住正确的编辑（2026-12-16 维护者定）
+STYLE_FIELDS = frozenset({"fontFamily"})
 
 
 def _plan(

@@ -635,11 +635,13 @@ def test_sidecar_layout_has_a_single_source_of_truth():
 # 装出来真有没有由 nightly 的「装一遍再冒烟」与 desktop-tauri 的最终 .app 冒烟看。
 
 LICENCE_SOURCE = "../LICENSE"  # 相对 src-tauri/，即仓库根的 LICENSE
-LICENCE_TARGET = "LICENSE"  # $RESOURCES 根，与 sidecar/ 同级
+LICENCE_TARGET = (
+    "LICENSE.txt"  # $RESOURCES 根，与 sidecar/ 同级；不能叫 LICENSE（见下方 TVM-VCKA 说明）
+)
 
 
 def test_desktop_bundle_carries_the_project_licence():
-    """tauri.conf.json 的 resources 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE。
+    """tauri.conf.json 的 resources 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE.txt。
 
     坏掉之后会怎样：映射一删，两个平台的安装包又回到不带许可证的状态，而
     打包链没有任何一步会红——resources 少一条不是错误。
@@ -654,6 +656,20 @@ def test_desktop_bundle_carries_the_project_licence():
     assert "GNU AFFERO" in src.read_text(encoding="utf-8"), f"{src} 不是 AGPL 全文"
     # 仍然不走许可证页：那是安装界面的事，与「文件随包走」是两件事
     assert not CONFIG["bundle"].get("licenseFile")
+
+
+def test_install_removes_the_legacy_licence_file_name():
+    """1.0.0 / 1.0.1 装在安装根的旧名字 `LICENSE` 由安装段兜底删掉（TVM-VCKA）。
+
+    正常升级时旧卸载器按资源清单已经删过；选了「不卸载直接覆盖装」时没人删，
+    那个文件会继续占住数据目录里的 `license\\`。`Delete` 只对文件生效，
+    所以绝不会碰用户的 `license\\` / `pro-license\\` 目录（这里不许出现 RMDir）。
+    """
+    assert 'Delete "$INSTDIR\\LICENSE"\n' in CODE
+    assert "LICENSE" != LICENCE_TARGET  # 新名字不能又撞回去
+    block = CODE.split('Delete "$INSTDIR\\LICENSE"')[1].split("\n")[0]
+    assert "RMDir" not in block
+    assert not re.search(r"RMDir[^\n]*(license|LICENSE)", CODE)
 
 
 def test_generated_script_packs_the_project_licence():

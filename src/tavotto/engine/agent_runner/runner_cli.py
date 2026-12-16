@@ -106,6 +106,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--max-seconds", type=float, default=None)
     p.add_argument("--max-total-tokens", type=int, default=None)
     p.add_argument("--max-output-tokens", type=int, default=None)
+    p.add_argument(
+        "--max-spend-micro",
+        type=int,
+        default=None,
+        help="本次运行可结算的人民币微元上限（内置 AI 网关逐请求回报；达到后下一轮前停手）",
+    )
     p.add_argument("--request-timeout", type=float, default=None)
     p.add_argument("--prompt-file", default=None, help="提示词文件；缺省读 stdin")
     p.add_argument("--task", default="figure_edit", choices=sorted(TOOLSETS))
@@ -287,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.max_output_tokens is not None
             else base.max_output_tokens,
         ),
+        max_spend_micro=(None if args.max_spend_micro is None else max(0, args.max_spend_micro)),
     )
     envelope = RunEnvelope(
         task_type=args.task,

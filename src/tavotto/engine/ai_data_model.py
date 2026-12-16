@@ -212,6 +212,8 @@ def parse_recipes(
             continue
         if (
             not r.renderable(rec.family)
+            or rec.family
+            in r.RULE_ONLY_FAMILIES  # 热图只作规则给的备选（ADR 0178 修订 2026-12-15）
             or (rec.family == "composition" and rec.group is not None)
             or (rec.family == "paired" and (rec.group is not None or rec.facet is not None))
         ):
