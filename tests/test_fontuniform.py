@@ -72,6 +72,11 @@ ALL_CHANGED = (
         ("set every text to 8pt", 8.0),
         ("所有文字设为 7 pt", 7.0),
         ("统一把全部 7pt 的字体", 7.0),
+        # pt 后面紧跟汉字 / font 前面紧挨汉字：词边界只按 ASCII 判（付费用户原话）
+        ("所有的字体都改为7pt大小", 7.0),
+        ("把所有字体改为7pt大小", 7.0),
+        ("所有font改为7pt", 7.0),
+        ("所有字体改为7磅大小", 7.0),
     ],
 )
 def test_clear_uniform_size_instructions_are_recognised(text, want):
@@ -358,4 +363,6 @@ def test_the_font_note_is_attached_only_when_the_instruction_mentions_fonts():
     assert fontuniform.mentions_font("所有字体改为7pt") and fontuniform.mentions_font(
         "make fonts 7 pt"
     )
+    assert fontuniform.mentions_font("全部改为7pt大小")  # pt 紧挨汉字
     assert not fontuniform.mentions_font("把标题改成 new") and not fontuniform.mentions_font(None)
+    assert not fontuniform.mentions_font("adapt the layout")  # 单词里的 pt 不算

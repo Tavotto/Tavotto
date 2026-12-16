@@ -32,22 +32,25 @@ _GIDS_PER_GROUP = 3
 #: 一份反馈最多列几组（再多只报还有几组）
 _MAX_GROUPS = 8
 
-_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)", re.IGNORECASE)
+#: 只按 ASCII 判词边界：`\b` 默认把汉字也算「字母」，「7pt大小」「所有font」里的 pt / font 会因此认不出来（付费用户原话就是「所有的字体都改为7pt大小」）
+_FLAGS = re.IGNORECASE | re.ASCII
+
+_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)", _FLAGS)
 _SCOPE_ALL = re.compile(
     r"所有|全部|全图|整张图|整个图|整体|统一|一律|\ball\b|\bevery\b|uniform|unify|unified",
-    re.IGNORECASE,
+    _FLAGS,
 )
-_FONT_WORD = re.compile(r"字体|字号|文字|\bfonts?\b|\btexts?\b", re.IGNORECASE)
+_FONT_WORD = re.compile(r"字体|字号|文字|\bfonts?\b|\btexts?\b", _FLAGS)
 _RESTRICT = re.compile(
     r"只|仅|除|不含|不包括|不包含|except|\bonly\b|excluding|other than|without"
     r"|标题|轴|刻度|图例|色条|颜色条|注释|标注|面板标签|子图标签|\btitle|\blabel|\btick|legend|colorbar|annotation",
-    re.IGNORECASE,
+    _FLAGS,
 )
 _RELATIVE = re.compile(
     r"放大|缩小|增大|减小|加大|调大|调小|变大|变小|大一点|小一点|倍|比.{0,6}[大小]|"
     r"increase|decrease|larger|smaller|bigger|\bby\b|至少|不小于|不大于|不低于|不超过|以上|以下|之间|"
     r"between|at least|at most|\bmin\b|\bmax\b|[-+]\s*\d",
-    re.IGNORECASE,
+    _FLAGS,
 )
 
 
@@ -55,20 +58,20 @@ _RELATIVE = re.compile(
 _NEGATION = re.compile(
     r"不要|不用|不必|不需|无需|别|勿|不得|不能|不可|没有|保持|维持|不变|原样|"
     r"don'?t|do not|never|\bnot\b|\bno\b|keep|unchanged|leave|without|instead",
-    re.IGNORECASE,
+    _FLAGS,
 )
 #: 其他度量名词：出现就不认（数值可能修饰的是它们，不是字号）
 _OTHER_MEASURE = re.compile(
     r"间距|线宽|线条|边距|边框|宽度|高度|长度|粗细|点大小|标记|留白|\bpadding|\bmargin|spacing|line ?width|"
     r"line ?weight|marker|tick ?length|\bpad\b|\bwidth|\bheight|\blength|\bgap\b|\bsize of (?!the )(?!text|font)",
-    re.IGNORECASE,
+    _FLAGS,
 )
 _NUM = r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)"
 _FONT = r"(?:字体|字号|文字|fonts?|font ?size|text)"
 #: 紧邻结构：字体词 + 至多 12 个非数字非标点字符（只许夹连接 / 动词）+ 数值；或 数值 + 「的」+ 字体词
 _ADJACENT = (
-    re.compile(_FONT + r"[^\d,，。;；.!！?？]{0,12}?" + _NUM, re.IGNORECASE),
-    re.compile(_NUM + r"\s*(?:的|大小的)?\s*" + _FONT, re.IGNORECASE),
+    re.compile(_FONT + r"[^\d,，。;；.!！?？]{0,12}?" + _NUM, _FLAGS),
+    re.compile(_NUM + r"\s*(?:的|大小的)?\s*" + _FONT, _FLAGS),
 )
 
 
@@ -78,7 +81,7 @@ def target_pt(instruction: object) -> float | None:
     if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
         return None
     text = instruction.strip()
-    values = {float(m.group(1)) for m in re.finditer(_NUM, text, re.IGNORECASE)}
+    values = {float(m.group(1)) for m in re.finditer(_NUM, text, _FLAGS)}
     if len(values) != 1:
         return None
     value = next(iter(values))
@@ -92,13 +95,13 @@ def target_pt(instruction: object) -> float | None:
         return None
     # 每一处带单位的数值都得是字号的紧邻修饰；任何一处游离的数值（修饰别的东西）就整句不认
     covered = {m.start(1) for rx in _ADJACENT for m in rx.finditer(text)}
-    if any(m.start(1) not in covered for m in re.finditer(_NUM, text, re.IGNORECASE)):
+    if any(m.start(1) not in covered for m in re.finditer(_NUM, text, _FLAGS)):
         return None
     return value
 
 
 _MENTIONS = re.compile(
-    r"字体|字号|文字|磅|\bpt\b|\bfonts?\b|fontsize|font size|typeface", re.IGNORECASE
+    r"字体|字号|文字|磅|(?<![a-z])pt(?![a-z])|\bfonts?\b|fontsize|font size|typeface", _FLAGS
 )
 
 
