@@ -5131,3 +5131,95 @@ class TestDeviceKeyWriteStates:
         finally:
             subprocess.run(["icacls", str(key.parent), "/remove:d", user], capture_output=True)
         assert not key.exists() and _broken(key.parent) == []
+
+
+# ---------------------------------------------------------------------------
+# TVM-VCKA：安装根与数据目录同址时，顶层名字不分大小写不许重名
+# ---------------------------------------------------------------------------
+#
+# Windows 默认按用户安装（currentUser）：安装根 %LOCALAPPDATA%\Tavotto 同时是数据目录
+# （config.data_dir()）。NTFS 不分大小写，安装包放在根上的 `LICENSE` 文件让引擎建不出
+# `license\` 目录，1.0.0 的默认安装用户全部激活不了 Pro。这里两侧都从真实来源取数，
+# 不手抄清单：安装根看 tauri.conf.json（resources 目标 + 主程序 + 卸载器），数据目录看
+# 引擎源码里 `data_path(<常量或字面量>)` / `data_dir() / <字面量>` 的第一段。
+
+
+def _engine_data_top_names() -> set[str]:
+    engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
+    trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in sorted(engine.glob("*.py"))}
+    consts: dict[str, set[str]] = {}  # 常量名 → 所有模块里该名字的字符串值
+    for tree in trees.values():
+        for node in tree.body:
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        consts.setdefault(t.id, set()).add(node.value.value)
+
+    def resolve(arg: ast.expr) -> set[str]:
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return {arg.value}
+        if isinstance(arg, ast.Name):
+            return consts.get(arg.id, set())
+        if isinstance(arg, ast.Attribute):  # reviewinbox.DIR_NAME 之类
+            return consts.get(arg.attr, set())
+        return set()
+
+    names: set[str] = set()
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, (ast.Name, ast.Attribute))
+                and getattr(node.func, "attr", getattr(node.func, "id", "")) == "data_path"
+                and node.args
+            ):
+                names |= resolve(node.args[0])
+            elif (
+                isinstance(node, ast.BinOp)
+                and isinstance(node.op, ast.Div)
+                and isinstance(node.left, ast.Call)
+                and getattr(node.left.func, "attr", getattr(node.left.func, "id", "")) == "data_dir"
+            ):
+                names |= resolve(node.right)
+    return {n.replace("\\", "/").split("/")[0] for n in names if n}
+
+
+def _installer_root_top_names() -> set[str]:
+    conf = json.loads(
+        (Path(__file__).resolve().parents[1] / "src-tauri" / "tauri.conf.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    names = {"uninstall.exe", conf["productName"] + ".exe"}
+    for target in conf["bundle"]["resources"].values():
+        names.add(target.replace("\\", "/").split("/")[0])
+    return names
+
+
+def _case_collisions(a: set[str], b: set[str]) -> list[tuple[str, str]]:
+    folded = {n.casefold(): n for n in b}
+    return sorted((n, folded[n.casefold()]) for n in a if n.casefold() in folded)
+
+
+def test_installer_root_names_never_collide_with_data_dir_names_case_insensitively():
+    data = _engine_data_top_names()
+    # 取数没有悄悄变空：授权目录两个名字与几个老牌目录必须扫得到
+    assert {"license", "pro-license", "cache", "review"} <= data, sorted(data)
+    root = _installer_root_top_names()
+    assert {"sidecar", "Tavotto.exe"} <= root, sorted(root)
+    clash = _case_collisions(root, data)
+    assert not clash, (
+        f"安装根顶层名字与数据目录顶层名字（NTFS 不分大小写）重名：{clash}——"
+        "默认按用户安装时两者同址，重名会让引擎建不出对应目录（TVM-VCKA）"
+    )
+
+
+def test_the_collision_check_would_have_caught_the_old_licence_name():
+    """反向对照：把安装根的名字换回 1.0.0 的 `LICENSE`，检查必须红。"""
+    data = _engine_data_top_names()
+    old_root = (_installer_root_top_names() - {"LICENSE.txt"}) | {"LICENSE"}
+    assert _case_collisions(old_root, data) == [("LICENSE", "license")]

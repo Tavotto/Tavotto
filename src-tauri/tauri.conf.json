@@ -38,7 +38,7 @@
     ],
     "resources": {
       "../dist/Tavotto": "sidecar/Tavotto",
-      "../LICENSE": "LICENSE",
+      "../LICENSE": "LICENSE.txt",
       "../build/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },
     "macOS": {

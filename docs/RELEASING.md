@@ -102,7 +102,10 @@ Release 资产里还有一个**不在清单里**的文件：项目 `LICENSE`（#
 从自己的 checkout 拷进 `out/`，与 `SHA256SUMS.txt` 同路进 `release-assets`，
 再由 `github_release` 一次挂全部。桌面安装包里的那份走
 `src-tauri/tauri.conf.json` 的 `bundle.resources`（Windows 落安装根、macOS 落
-`Contents/Resources`），**不走 `licenseFile`**——那会把许可证页放回安装器。
+`Contents/Resources`，文件名 `LICENSE.txt`），**不走 `licenseFile`**——那会把许可证页放回安装器。
+文件名**不能是 `LICENSE`**：Windows 默认按用户安装时安装根同时是数据目录，NTFS 不分大小写，
+`LICENSE` 会占住授权目录 `license\`（TVM-VCKA）；`tests/test_windows_regressions.py` 的
+「安装根顶层名字与数据目录顶层名字不分大小写不重名」守着。
 
 ## 发行资格验证只有一份定义
 

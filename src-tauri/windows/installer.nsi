@@ -795,6 +795,14 @@ Section Install
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
 
+  ; TAVOTTO PATCH: 清掉 1.0.0 / 1.0.1 装在安装根的旧许可证全文 `LICENSE`（TVM-VCKA）。
+  ; 默认按用户安装时安装根同时是数据目录，NTFS 不分大小写，这个文件会占住授权目录 `license\`。
+  ; 正常升级时旧卸载器的资源清单已经删过它；这里兜住「选了不卸载直接覆盖装」与旧卸载器没跑成的情形。
+  ; `Delete` 只删文件、碰到同名目录（用户的 `license\`）什么都不做，也不会碰 `pro-license\`；
+  ; 新的 `LICENSE.txt` 是另一个名字，不受影响。
+  Delete "$INSTDIR\LICENSE"
+  ; TAVOTTO PATCH END ----------------------------------------------------
+
   ; Copy external binaries
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
