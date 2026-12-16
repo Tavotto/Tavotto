@@ -170,7 +170,7 @@ def timing_distribution(values) -> dict:
     }
 
 
-def installed_cold_summary(rows: list[dict], requested: int) -> dict:
+def installed_cold_summary(rows: list[dict], requested: int, *, require_selection=False) -> dict:
     """One process per ordinal. The WebView clock starts after process launch.
 
     Keep failed trials in the denominator. A late observer gives an upper bound.
@@ -188,6 +188,8 @@ def installed_cold_summary(rows: list[dict], requested: int) -> dict:
     keys = (
         "observed_ms",
         "excluding_script_ms",
+        "first_selection_ms",
+        "launch_to_selection_ms",
         "launch_to_request_ms",
         "request_to_ready_excluding_script_ms",
         "request_ms",
@@ -213,6 +215,22 @@ def installed_cold_summary(rows: list[dict], requested: int) -> dict:
             raise ValueError("Invalid launch clocks")
         samples["observed_ms"].append(total)
         samples["excluding_script_ms"].append(total - script)
+        if require_selection or "selection" in r:
+            selection = r.get("selection")
+            if (
+                dom.get("modalAtFirst") is not False
+                or not isinstance(selection, dict)
+                or selection.get("hit") is not True
+            ):
+                raise ValueError("Missing or obstructed first selection")
+            at, response = selection.get("at"), selection.get("responseMs")
+            if (
+                any(type(v) not in (int, float) or not math.isfinite(v) for v in (at, response))
+                or not 0 <= response <= at - first
+            ):
+                raise ValueError("Invalid first selection clocks")
+            samples["first_selection_ms"].append(response)
+            samples["launch_to_selection_ms"].append(total + (at - first))
         for k in _STAGES:
             if k in r["stages"]:
                 samples[k].append(r["stages"][k])

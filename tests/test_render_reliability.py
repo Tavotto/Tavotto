@@ -682,6 +682,36 @@ def test_installed_cold_summary_uses_each_launch_and_keeps_failures():
     assert s["ready_on_attach"] == [3]
     assert s["unconfirmed_first_response"] == [2]
     assert s["ms"]["observed_ms"]["p95"] == 4100
+    assert s["ms"]["first_selection_ms"] == {"n": 0}
+    # New runs need a real selection after a clear first frame. Do not count
+    # time spent in the driver as event-to-selection latency.
+    selected = [
+        dict(
+            r,
+            dom=dict(r["dom"], modalAtFirst=False),
+            selection={"hit": True, "at": 3140, "responseMs": 24},
+        )
+        for r in rows
+    ]
+    active = installed_cold_summary(selected, 4, require_selection=True)
+    assert active["ms"]["first_selection_ms"] == {
+        "n": 3,
+        "p50": 24,
+        "p95": 24,
+        "p99": 24,
+        "max": 24,
+    }
+    assert active["ms"]["launch_to_selection_ms"]["p95"] == 4240
+    for invalid in (
+        slow,
+        dict(selected[0], dom=dict(slow["dom"], modalAtFirst=True)),
+        dict(selected[0], selection={"hit": False, "at": 3140, "responseMs": 24}),
+        dict(selected[0], selection={"hit": True, "at": 3020, "responseMs": 24}),
+        dict(selected[0], selection={"hit": True, "at": 3140, "responseMs": True}),
+        dict(selected[0], selection={"hit": True, "at": math.inf, "responseMs": 24}),
+    ):
+        with pytest.raises(ValueError):
+            installed_cold_summary([invalid, *selected[1:]], 4, require_selection=True)
     assert s["ms"]["excluding_script_ms"]["p95"] == 3700  # 3900 - 200, not 4100 - 1200
     assert s["ms"]["excluding_script_ms"]["n"] == 3
     # Never pair a later successful response with an earlier failed request.

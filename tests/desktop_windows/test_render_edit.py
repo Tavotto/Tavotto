@@ -405,6 +405,43 @@ def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
     assert not desktop_app.leftovers()
 
 
+# A dialog can appear after the first SVG is mounted. First check the pointer
+# target. A trusted WebDriver click must then reveal this exact title's field.
+# The in-page clock excludes the dispatch and polling time of the driver.
+_ARM_FIRST_SELECTION = r"""
+const blocked = () => document.hidden || [...document.querySelectorAll(
+  'dialog[open],[aria-modal="true"],[data-update-dismiss]'
+)].some(node => node.getClientRects().length > 0);
+const prop = '[data-inspector-gid="axes_0.title"] [data-inspector-prop="fontsize"]';
+const title = document.querySelector('[data-element-svg] [id="axes_0.title"]');
+const r = title?.getBoundingClientRect();
+if (!r?.width || !r.height || blocked() || document.querySelector(prop)) return null;
+const point = [r.x + r.width/2, r.y + r.height/2];
+const hit = node => !!node?.closest('[data-authority="ready"]');
+if (!hit(document.elementFromPoint(...point))) return null;
+const state = window.__dwFirstSelection = {};
+document.addEventListener('pointerdown', e => {
+  const now = performance.now();
+  state.hit = e.isTrusted && hit(e.target) && !blocked() && 0 < e.timeStamp && e.timeStamp <= now;
+  if (!state.hit) return;
+  const sample = () => {
+    const field = document.querySelector(prop);
+    if (blocked()) {
+      state.hit = false;
+    } else if (field?.getBoundingClientRect().width && field.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) {
+      state.at = performance.now();
+      state.responseMs = state.at - e.timeStamp;
+    } else if (performance.now() - now < 5000) {
+      requestAnimationFrame(sample);
+    } else {
+      state.hit = false;
+    }
+  };
+  requestAnimationFrame(sample);
+}, {capture:true, once:true});
+return point;
+"""
+
 _COLD_COUNT = 60 if os.environ.get("TAVOTTO_DW_COLD_SERIES") == "1" else 1
 
 
@@ -414,7 +451,7 @@ def cold_launches():
     yield rows
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
     if target and rows:
-        summary = installed_cold_summary(rows, _COLD_COUNT)
+        summary = installed_cold_summary(rows, _COLD_COUNT, require_selection=True)
         out = Path(target) / f"cold-open-summary-{_COLD_COUNT}.json"
         out.write_text(json.dumps(summary, allow_nan=False, indent=2), encoding="utf-8")
 
@@ -457,6 +494,18 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         assert observed["renders"], "no engine response for the newly opened project"
         assert 0 <= observed["attached"] <= observed["first"]
         assert 0 < row["window_observed_ms"] <= row["observed_ms"] <= total
+        row["stage"] = "first selection"
+        point = d.js(_ARM_FIRST_SELECTION)
+        assert point, "title is obscured or its inspector was already open"
+        d.click_at(*point)
+        selection = d.wait_js(
+            """const s = window.__dwFirstSelection;
+            return s?.hit === false || s?.at ? s : null""",
+            timeout=10,
+            what="first pointer down to visible title inspector",
+        )
+        row["selection"] = selection
+        assert selection["hit"] and selection["at"] >= observed["first"]
         row["stage"] = "verify build"
         _prove_install(desktop_app, d, row)
         row["stage"] = "autosave"
