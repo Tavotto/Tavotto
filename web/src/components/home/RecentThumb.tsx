@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CanvasThumb } from '@/components/CanvasThumb'
 import { cn } from '@/lib/utils'
+import { contentBox } from '@/lib/versionThumbBox'
+import type { ThumbObject, ThumbPage } from '@/types/thumb'
 import { RetryImg } from '@/components/ui/RetryImg'
 import {
   fetchRecentThumb,
@@ -69,6 +71,20 @@ function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
  * `detail` 「全部项目」右栏的详情卡：外框就是斜线占位那个框（满宽、高 37），取到缩略图后框不变、
  * 排线去掉（`data-filled`），缩略图在框里居中、四周留白。
  */
+/**
+ * 详情卡里不画「页面」那一圈：只取页面上有东西的那块（与时间线缩略图同一个判据 `contentBox`），
+ * 平移到原点当作新的页面，交给 `flush` 的 CanvasThumb——图按比例直接居中在外框里，没有内框。
+ * 内容本来就差不多占满页面时 `contentBox` 返回 null，整页照画（同样不画框）。
+ */
+function cropToContent(page: ThumbPage, objects: ThumbObject[]): { page: ThumbPage; objects: ThumbObject[] } {
+  const box = contentBox(page, objects)
+  if (!box) return { page, objects }
+  return {
+    page: { ...page, w: box.w, h: box.h },
+    objects: objects.map((o) => ({ ...o, x: o.x - box.x, y: o.y - box.y })),
+  }
+}
+
 const SIZE = {
   card: { box: 'h-20', pad: 'px-9' },
   detail: { box: 'h-37', pad: 'p-4' },
@@ -153,9 +169,9 @@ export function RecentThumb({
             {sketch ? (
               <span data-home-thumb="sketch" className="flex size-full items-center justify-center">
                 <CanvasThumb
-                  page={sketch.sketch.page}
-                  objects={sketch.sketch.objects}
+                  {...cropToContent(sketch.sketch.page, sketch.sketch.objects)}
                   media={false}
+                  flush
                   className="size-full"
                   panelHref={(_o, index) =>
                     sketch.rev && index < RECENT_THUMB_MAX_PANELS ? recentThumbPanelUrl(path, sketch.rev, index) : null
@@ -169,7 +185,7 @@ export function RecentThumb({
                   alt=""
                   draggable={false}
                   onGiveUp={() => setImgFailed(true)}
-                  className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
+                  className="max-h-full max-w-full object-contain"
                 />
               </span>
             ) : null}

@@ -65,6 +65,8 @@ describe('RecentThumb', () => {
     expect(frame.hasAttribute('data-filled')).toBe(true)
     expect(frame.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
     expect(frame.querySelector('[data-home-thumb="sketch"]')!.className).toContain('justify-center')
+    // 外框里不再套一圈「页面」框（用户 12-16：不要内框，图按比例直接居中）
+    expect(frame.querySelector('[data-thumb-page]')!.getAttribute('stroke')).toBe('none')
   })
 
   it('图面板：按序号取真实的图（带修订标识），超过上限的保留空框，图缺失时空框仍在', async () => {
