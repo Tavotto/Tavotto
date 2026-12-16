@@ -77,9 +77,21 @@ def test_moving_an_existing_text_is_not_blocked_by_its_old_family():
     assert st and st[0]["status"] == "preexisting"
 
 
-def test_changing_the_family_or_text_is_still_checked():
+def test_editing_the_text_or_color_keeps_the_old_family_preexisting():
+    """只改文字内容 / 颜色：字体族没变，原有的差异记 `preexisting`、不拦（主语：方案的 ok 与 style 那条的状态）。"""
     canvas = _canvas(_txt("t1", 100, 10))
-    res = _propose(canvas, [{"op": "set", "id": "t1", "set": {"text": "x"}}])
+    for change in ({"text": "x"}, {"text": "Group B", "color": "#0000cc"}):
+        res = _propose(canvas, [{"op": "set", "id": "t1", "set": change}])
+        assert res["ok"], res["failed"]
+        assert _facts(res)[0]["status"] == "preexisting"
+
+
+def test_changing_the_family_is_still_checked():
+    canvas = _canvas(_txt("t1", 100, 10))
+    # 同时改文字与字体族：按改后的字体族核
+    res = _propose(
+        canvas, [{"op": "set", "id": "t1", "set": {"text": "x", "fontFamily": "monospace"}}]
+    )
     assert not res["ok"] and _facts(res)[0]["status"] == "fail"
     res = _propose(canvas, [{"op": "set", "id": "t1", "set": {"fontFamily": "sans-serif"}}])
     assert res["ok"] and _facts(res)[0]["status"] == "pass"
