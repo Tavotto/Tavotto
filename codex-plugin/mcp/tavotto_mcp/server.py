@@ -824,7 +824,7 @@ def _layout_arrange_tools() -> list[dict]:
             "name": "tavotto_layout_arrange_plan",
             "title": "出多图直接排方案",
             "description": (
-                "高级版：用户要把排版里的几张图重新排成一页（如「排成 2×2」「按双栏 180 mm 排」「(a) 放大、其余排一行」）时用。"
+                "高级版：用户要把排版里的几张图在当前页面上重新排（如「排成 2×2」「(a) 放大、其余排一行」）时用；页面尺寸不变，改不了页宽。"
                 "先调 tavotto_layout_story 取 base_revision，把用户意图写进 intent；只算不写，回复述与局部图，"
                 "先对照用户原话核复述，用户点头后再 tavotto_layout_arrange_apply。"
             ),
