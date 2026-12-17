@@ -99,10 +99,6 @@ REGISTER_EXEMPT: dict[tuple[str, str], str] = {
         "web:en-US",
         "ai:dataFigureV2.reason.figures_dir_unusable",
     ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
-    (
-        "web:zh-CN",
-        "dialogs:settings.about.tagline",
-    ): "品牌口号「参数化图表编辑」，措辞待用户定（见 S11 待定清单）",
 }
 
 
