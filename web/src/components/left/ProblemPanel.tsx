@@ -837,6 +837,8 @@ function NoneEvidence() {
     : names.length === 1
       ? pr('noneEvidence', { spec: names[0], count: figures, when })
       : pr('noneEvidenceMulti', { specs: listJoin(names), specCount: names.length, count: figures, when })
+  // 一张图都没有时「未发现问题 · 检查了 0 张图」读起来像查过了（「没查过」≠「没问题」）：只说还没有可检查的图
+  if (figures === 0) return <EmptyState art="canvas" title={pr('noneNoFigures')} data-problem-no-figures />
   return <EmptyState art="ok" title={pr('none')} hint={hint} data-problem-evidence />
 }
 

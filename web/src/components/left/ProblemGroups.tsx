@@ -118,9 +118,12 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
           )}
         />
       </TierCard>
-      <p data-problem-basis-hint className="type-meta px-5 pt-2 text-ink-3">
-        {journal ? pr('basisHintJournal', { journal }) : pr('basisHintDefault')}
-      </p>
+      {/* 没选期刊时不再常驻一句「选择目标期刊后…」（2026-12-17 用户：要删的说明文字）：行本身就是去选期刊的入口 */}
+      {journal && (
+        <p data-problem-basis-hint className="type-meta px-5 pt-2 text-ink-3">
+          {pr('basisHintJournal', { journal })}
+        </p>
+      )}
     </section>
   )
 }

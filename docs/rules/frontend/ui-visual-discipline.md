@@ -123,7 +123,7 @@ NumberField（框内 `unit`）、Select、Checkbox、Radio、Toggle、Badge、Kb
 TreeRow（`treeIndent` / `TreeChevron` / `TreeIcon` / `TreeCount`）、SearchInput、Notice、StatusPill、Card、
 FormSection / FieldGroup、RowMenu、Section / Disclosure / Details、Dialog、Popover、Menu、Tooltip、Segmented（取值）、
 EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤，做完灰勾连字划掉、进行中转圈 + 只放真数字的胶囊，行数不变；2026-11-25 用户拍板。`bare` = 只要步骤不要标题行、行距收紧一档（修改方案卡）；`busyIcon={null}` = 标题行不画转圈（宿主旁边已有在动的标记时））。**同类控件出现第二套实现先删第二套，不给新写法开豁免。**
-树的键位只有 `ui/treeKeys` 一份、列表行焦点环内凹 `focus-ring-inset`；抽屉 / 栏的宽度把手只有 `ui/ResizeHandle`（双击复位、拖动中 Esc 回滚、键盘步进 + Home/End）。子树展开 / 折叠只有 `ui/TreeBranch`（grid rows 过渡，收起保活期间 inert；可见行查找 `findVisibleRow`）；抽屉 / 列表的空态一行用 `ui/EmptyLine`。
+树的键位只有 `ui/treeKeys` 一份、列表行焦点环内凹 `focus-ring-inset`；抽屉 / 栏的宽度把手只有 `ui/ResizeHandle`（双击复位、拖动中 Esc 回滚、键盘步进 + Home/End）。子树展开 / 折叠只有 `ui/TreeBranch`（grid rows 过渡，收起保活期间 inert；可见行查找 `findVisibleRow`）；抽屉的**整区空**（整个抽屉或一个区一条都没有：素材的图 / 脚本、数据、大纲、图内元素、问题）一律 `ui/EmptyState`（线稿 + 标题，至多一个按钮；2026-12-17 用户：一行小灰字像草稿、各页字号不一，取代 UI 2.0 第二轮 09 的「抽屉空态只有一行」）；`ui/EmptyLine` 只留给列表顶部的**状态**（筛不到 / 需要渲染 / 被拒）。
 跨区域的语义图标在 `ui/semanticIcons.ts`（「可编辑的图」= `EditableFigureIcon`，左轨 / 图层
 角标 / 素材卡 / 元素树空态从同一处取）；角色图标在 `inspector/roles/roleIcons.ts`。
 图内元素的**归属**（谁挂在谁下面、面包屑里子图与元素之间那一级）只有

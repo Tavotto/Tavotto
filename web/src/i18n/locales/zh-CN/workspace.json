@@ -21,6 +21,7 @@
     "editabilityPending": "待关联",
     "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
     "emptyTitle": "项目里还没有图",
+    "emptyAllTitle": "项目里还没有图和脚本",
     "filterActiveAria_other": "筛选（{{count}} 项生效）",
     "filterAria": "筛选",
     "folderBase": "素材",
