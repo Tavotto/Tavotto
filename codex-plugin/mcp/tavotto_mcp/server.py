@@ -823,7 +823,7 @@ def _layout_arrange_tools() -> list[dict]:
         {
             "name": "tavotto_layout_arrange_plan",
             "title": "出多图直接排方案",
-            "description": "高级版：几张图在当前页重排（如 2×2，不改页宽）；先 layout_story 取 base_revision，只算不写，核过再 apply。",
+            "description": "高级版：几张图在当前页重排（如 2×2，不改页宽）；先 layout_story 取 base_revision；只算不写，核过再 apply。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
@@ -844,7 +844,7 @@ def _layout_arrange_tools() -> list[dict]:
         {
             "name": "tavotto_layout_arrange_apply",
             "title": "写入多图直接排",
-            "description": "高级版：写入核过的方案（参数同出方案时）；撤销用 annotate_undo。",
+            "description": "高级版：写入核过的方案；撤销用 annotate_undo。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
