@@ -384,11 +384,11 @@ function TextRowEditor({
       ? translate('textBar.cjkFallbackShadowed', { ns: 'inspector' })
       : undefined
   return (
-    <div data-style-row={row.id} data-style-table-row className={cn(TEXT_GRID, TEXT_COLS_EDIT)}>
-      <span className="min-w-0 truncate text-base text-ink" title={label}>
+    <div data-style-row={row.id} data-style-table-row className={cn(TEXT_GRID, TEXT_COLS_EDIT, '@max-[560px]:py-2')}>
+      <span className={cn('min-w-0 truncate text-base text-ink', TEXT_WIDE_CELL)} title={label}>
         {label}
       </span>
-      <div data-style-cell={`${row.id}.family`} className="min-w-0">
+      <div data-style-cell={`${row.id}.family`} className={cn('min-w-0', TEXT_WIDE_CELL)}>
         <FamilySelect
           label={sp('familyOf', { row: label })}
           value={familyRaw !== null ? RAW_FAMILY : typeof primaryFamily === 'string' ? primaryFamily : ''}
@@ -450,9 +450,15 @@ function TextRowEditor({
  * 文字表的列（只读与编辑同一副：行名 / 英文字体 / 中文字体 / 字号 / 字重 / 字形；编辑态多一列行尾 ×）。
  * 行名列定宽，两列字体按比例分剩下的宽度，数字与开关列定宽——每一行的同一项都在同一条竖线上
  */
-const TEXT_GRID = 'grid min-h-8 items-center gap-x-3'
-const TEXT_COLS_EDIT = 'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem]'
-const TEXT_COLS_READ = 'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_4rem_3.5rem_3.5rem]'
+const TEXT_GRID = 'grid min-h-8 items-center gap-x-3 @max-[560px]:gap-y-1.5'
+// 组宽（`FieldGroup` 是 @container）不足 560 时换成两行：名字与英文字体各占一整行，中文字体与字号 / B / I / × 排第三行
+// （设置窗收窄或缩放到 350–400 CSS px 时，七列的定宽轨道就要 316px，字体两列会被挤没、行尾控件越出被裁，Codex #3065 P2）
+const TEXT_COLS_EDIT =
+  'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem] @max-[560px]:grid-cols-[minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem]'
+const TEXT_COLS_READ =
+  'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_4rem_3.5rem_3.5rem] @max-[560px]:grid-cols-[minmax(0,1fr)_4rem_3.5rem_3.5rem]'
+/** 窄时独占一行的格：名字、英文字体 */
+const TEXT_WIDE_CELL = '@max-[560px]:col-span-full'
 
 /** 列头：一行小字，与下面的格子同一副列 */
 function TextTableHead({ editable }: { editable: boolean }) {
@@ -461,7 +467,8 @@ function TextTableHead({ editable }: { editable: boolean }) {
     <div
       aria-hidden
       data-style-table-head
-      className={cn(TEXT_GRID, editable ? TEXT_COLS_EDIT : TEXT_COLS_READ, 'min-h-0 !pb-0 type-meta text-ink-3')}
+      // 窄时两行排法与列头对不上：列头收起，各格的值 / 控件自带可达名
+      className={cn(TEXT_GRID, editable ? TEXT_COLS_EDIT : TEXT_COLS_READ, 'min-h-0 !pb-0 type-meta text-ink-3 @max-[560px]:hidden')}
     >
       <span />
       {head('latin')}
@@ -478,8 +485,8 @@ function TextTableHead({ editable }: { editable: boolean }) {
 function TextSummaryRow({ row, draft }: { row: TextRowSpec; draft: Record<string, unknown> }) {
   const label = ROW_LABEL[row.id]()
   const c = textCells(row, draft)
-  const cell = (v: string | null, key: string) => (
-    <span key={key} className={cn('min-w-0 truncate tabular-nums', v ? 'text-ink-2' : 'text-ink-faint')} title={v ?? undefined}>
+  const cell = (v: string | null, key: string, extra?: string) => (
+    <span key={key} className={cn('min-w-0 truncate tabular-nums', v ? 'text-ink-2' : 'text-ink-faint', extra)} title={v ?? undefined}>
       {v ?? '—'}
     </span>
   )
@@ -491,10 +498,10 @@ function TextSummaryRow({ row, draft }: { row: TextRowSpec; draft: Record<string
       aria-label={`${label}：${textSummary(row, draft)}`}
       className={cn(TEXT_GRID, TEXT_COLS_READ, 'text-sm')}
     >
-      <span className="min-w-0 truncate text-base text-ink" title={label}>
+      <span className={cn('min-w-0 truncate text-base text-ink', TEXT_WIDE_CELL)} title={label}>
         {label}
       </span>
-      {cell(c.latin, 'latin')}
+      {cell(c.latin, 'latin', TEXT_WIDE_CELL)}
       {/* 没设中文字体 = 自动（与编辑态下拉的「自动」同一个词） */}
       {row.kind === 'element' ? cell(c.cjk ?? translate('textBar.cjkFallbackAuto', { ns: 'inspector' }), 'cjk') : <span />}
       {cell(c.size, 'size')}
