@@ -11,7 +11,7 @@ import { card, primary } from './prepCard'
  *
  *   1. 素材库脚本行 ▶ **点一次**：检查 → 认领后端的 `run_when_ready`（回显授权摘要）→ 运行 → 自动进入编辑，之后不再点任何东西；
  *      脚本恰好执行一次；浏览器发的每一个准备会话请求里都没有 `execution`（回退是后端同一会话里的事，前端永不发）；
- *   2. 要先回答运行目录：停在目录卡上（不代认领、不执行），答完卡上的主按钮是「打开并运行」，点它之后不再点任何东西就进入编辑。
+ *   2. 要先回答运行目录：停在目录卡上（不代认领、不执行），答完目录就接着跑（ADR 0239 D3：运行意图跨过待答卡），不再停在「可以运行了」，之后不再点任何东西就进入编辑。
  *
  * 没有覆盖（如实）：safe→native 静默回退只对桌面窗口发起的运行生效（`--desktop-sidecar` + 窗口 cookie，浏览器模式 fail closed），
  * 这里的浏览器 e2e 触发不了——后端回退由 `tests/test_execution_*` 等真子进程用例钉，前端「回退不多开标签页」由 `store/openAndRun.test.ts` 模拟钉。
@@ -94,7 +94,7 @@ test(
   },
 )
 
-test('要先回答运行目录：停在目录卡上，答完是「打开并运行」，点它之后不再点任何东西就进入编辑', async ({ app, page }) => {
+test('要先回答运行目录：停在目录卡上；答完目录这次运行自动接着跑，不再停在「可以运行了」、也不再点任何东西就进入编辑（ADR 0239 D3）', async ({ app, page }) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tavotto-openrun-w-'))
   const project = path.join(root, 'proj')
   const log = path.join(root, 'runs.jsonl')
@@ -119,19 +119,14 @@ test('要先回答运行目录：停在目录卡上，答完是「打开并运�
     expect(logLines(log)).toEqual([]) // 问目录之前不执行
     expect(seen.actions).toEqual([]) // 也没有认领任何动作
     await expect(primary(page)).toHaveText('用项目根目录')
-    await primary(page).click() // 答目录（只重新检查）
-    await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 60_000 })
-    expect(logLines(log)).toEqual([])
-    await expect(primary(page)).toHaveAttribute('data-prep-primary', 'run_when_ready')
-    await expect(primary(page)).toHaveText('打开并运行')
-    await primary(page).click() // 最后一次点击
+    await primary(page).click() // 答目录：这是这一次「打开并运行」里唯一要答的事，也是最后一次点击——重新检查后前端接着认领（ADR 0239 D3）
 
     await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 180_000 })
     await expect(card(page)).toHaveCount(0)
     expect(logLines(log)).toEqual([{ event: 'run', argv: [] }])
     expect(seen.created).toHaveLength(1)
     expect([...seen.created, ...seen.actions].join('')).not.toContain('execution')
-    // 认领的是 run_when_ready（带授权摘要），不是 run；答目录走的是 recheck
+    // 认领的是 run_when_ready（带授权摘要，且只认领一次），不是 run；答目录走的是 recheck
     expect(seen.actions.filter((b) => b.includes('impact_digest'))).toHaveLength(1)
   } finally {
     await a?.stop().catch(() => undefined)
