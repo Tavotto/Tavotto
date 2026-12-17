@@ -178,11 +178,11 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("suggest_status", "suggest", "observe", "_suggest_tools", "suggest"),
     _h(
         "mechanism_catalog",
-        "suggest",
+        "layout",
         "observe",
         "_suggest_tools",
         "suggest",
-        note="机理图目录（ADR 0248 §三列在内置缺口里，归属组按它在 server.py 的条件组 suggest 登记）",
+        note="机理图目录：layout_edit 添加机理图元素的前置只读目录（组归 layout；开关与出处仍在 suggest 那一组）",
     ),
     # 运行参数
     _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
@@ -210,6 +210,8 @@ _HOST: tuple[ToolSpec, ...] = (
 
 
 # --------------------------------------------------------------------------- 内置路线
+# 注意：本节（含上面宿主 43 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
 
@@ -442,6 +444,8 @@ LOOP_NATIVE: dict[str, str] = {
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
     **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare"},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
+    "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",
+    "builtin:fix:finish": "结束修复会话：宿主走第 2 期 tavotto_fix 的 finish 模式，不是独立缺口。",
     "builtin:fix_convert:write_conversion_target": "转换会话的代写通道（fix-mcp 转换模式）：宿主 Agent 直接写文件；任务级入口由第 3 期 tavotto_convert 提供。",
 }
 
@@ -453,7 +457,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
     """key → (期号, 缺在哪条路线)。"""
     out: dict[str, tuple[str, str]] = {}
     for s in _BUILTIN_FIX:
-        if s.key not in EXCLUDED:
+        if s.key not in EXCLUDED and s.key not in LOOP_NATIVE:
             out[s.key] = (_P2, HOST)
     for s in _HOST:
         if s.pair or s.key in EXCLUDED:
