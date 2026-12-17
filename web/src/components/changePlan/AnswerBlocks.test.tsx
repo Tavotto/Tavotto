@@ -107,3 +107,9 @@ it('text: the explanation renders as Markdown', () => {
   expect(requireOne(host, 'strong').textContent).toBe('SD')
   expect(primaries()).toBeLessThanOrEqual(1)
 })
+
+it('recommended is a badge reading exactly the approved word (Desk c-81edcab41b)', () => {
+  render({ lead: '两种改法。', main: { kind: 'options', items: [{ title: '移到左上角', detail: '', say: 'x', recommended: true }, { title: '移到图外', detail: '', say: 'y' }] } })
+  expect(requireOne(host, '[data-answer-recommended]').textContent).toBe('推荐')
+  expect(host.textContent).not.toContain('·')
+})

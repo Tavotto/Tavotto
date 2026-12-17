@@ -9,6 +9,7 @@
  */
 import { useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Segmented } from '@/components/ui/Segmented'
@@ -32,7 +33,11 @@ function OptionRow({ title, detail, recommended, colors, onPick }: { title: stri
     <>
       <span className="flex items-center gap-2">
         <span className="type-reading font-medium text-ink">{title}</span>
-        {recommended && <span className="type-meta">· {cp('answer.recommended')}</span>}
+        {recommended && (
+          <Badge tone="accent" data-answer-recommended>
+            {cp('answer.recommended')}
+          </Badge>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {colors && colors.length > 0 && (
             <span className="flex gap-0.5" aria-hidden>
