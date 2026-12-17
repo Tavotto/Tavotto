@@ -17483,8 +17483,8 @@ def _change_plan_script_compute(
                 break
         if (
             partial is not None
+            # 不查 `seen`：那是接力防兜圈用的。停在新一轮还没再改的时候，半成品正是上一轮留下的起点，它仍是用户要留下的进度
             and partial not in (outcome["base_bytes"], b0_bytes, start_bytes)
-            and ec.sha256_bytes(partial) not in seen
         ):
             incomplete = {"reason": "stopped"}
         else:

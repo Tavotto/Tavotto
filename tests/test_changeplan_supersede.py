@@ -469,3 +469,19 @@ def test_stop_during_a_round_that_could_relay_stops_there(sc, monkeypatch):
     out = wait(client, pid)
     assert len(state["runs"]) == 1
     assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
+
+
+def test_stop_before_the_next_round_changes_anything_keeps_the_previous_rounds_progress(
+    sc, monkeypatch
+):
+    """上一轮留下半成品、接力起了下一轮，用户在下一轮还没再改时停止：半成品正是上一轮的起点，仍要留下出「未完成」卡（不当成兜圈）。"""
+    _m, client, _figs, state = sc
+    half1 = _cut(1)["partial_bytes"]
+    blocked = {"block": True, "partial": half1, "spent": 100_000, "budget": 1_000_000}
+    st = _install(sc, monkeypatch, [_cut(1), blocked])
+    st.on_run = lambda n: n == 1 and [cp.stop(t.project, t.id) for t in list(cp._TASKS.values())]
+    pid = _script_post(client).get_json()["plan_id"]
+    out = wait(client, pid)
+    assert len(state["runs"]) == 2
+    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
+    assert "+# half 1" in out["plan"]["groups"][0]["script"]["diff"], "留下的是上一轮的进度"
