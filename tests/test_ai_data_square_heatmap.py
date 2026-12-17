@@ -116,3 +116,54 @@ def test_columns_follow_the_row_order_so_the_diagonal_stays_on_the_diagonal(tmp_
     p = tmp_path / "t.csv"
     p.write_text("var,c,a,b\na,0.2,1,0.5\nb,-0.1,0.5,1\nc,1,0.2,-0.1\n", encoding="utf-8")
     assert R.square_matrix(adf.inspect_data_source(p, v2=True)) == ("var", ("a", "b", "c"), "corr")
+
+
+def cell_texts(project, out, monkeypatch):
+    """跑生成的脚本，取画出来的图上坐标区里的文字（格内的数值）。"""
+    import runpy
+    import sys
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+
+    _m, client, figs, _state = project
+    script_of(project, out)
+    (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
+    seen = []
+    monkeypatch.setattr(Figure, "savefig", lambda self, *a, **k: seen.append(self))
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setattr(sys, "argv", [str(script)])
+    runpy.run_path(str(script), run_name="__main__")
+    (fig,) = seen
+    return [t.get_text() for t in fig.axes[0].texts]
+
+
+def test_a_small_square_matrix_labels_every_cell_with_its_value(project, monkeypatch):
+    """方阵格内标数值（维护者 2026-12-17 Desk 裁决）：灰度打印也读得出正负；相关系数两位小数、负号用 U+2212。"""
+    texts = cell_texts(project, run(project, CORR), monkeypatch)
+    assert len(texts) == 16 and texts[0] == "1.00" and "−0.64" in texts
+
+
+def test_other_square_matrices_take_their_decimals_from_the_magnitude(project, monkeypatch):
+    texts = cell_texts(project, run(project, DIST), monkeypatch)
+    assert len(texts) == 16 and "12.5" in texts and "30.1" in texts
+
+
+def test_values_that_do_not_fit_their_cells_are_left_out_together(project, monkeypatch):
+    n = 14
+    names = [f"v{i}" for i in range(n)]
+    rows = [
+        names[i] + "," + ",".join("1.00" if i == j else "0.35" for j in range(n)) for i in range(n)
+    ]
+    text = "var," + ",".join(names) + "\n" + "\n".join(rows) + "\n"
+    out = run(project, text)
+    assert codes(out) == ["heatmap_corr"]
+    assert cell_texts(project, out, monkeypatch) == []
+
+
+def test_the_gene_by_sample_heatmap_gets_no_cell_values(project, monkeypatch):
+    from tests.test_ai_data_heatmap import GENES
+
+    assert cell_texts(project, run(project, GENES, "画个热图"), monkeypatch) == []

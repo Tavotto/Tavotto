@@ -3401,7 +3401,38 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         "    if CLABEL:",
         "        bar.set_label(CLABEL)",
     ]
+    if recipe.matrix_kind:
+        # 方阵格内标数值（灰度打印也读得出正负）：字色按格子底色的明度取黑 / 白；排版定了以后量，任一个数字放不进格子就一个都不标
+        L += [
+            "    vals = [v for line in d['z'] for v in line]",
+            *(
+                ["    nd = 2"]
+                if recipe.matrix_kind == "corr"
+                else [
+                    "    import math",
+                    "",
+                    "    top = max(abs(v) for v in vals) or 1.0",
+                    "    nd = 0 if all(v == int(v) for v in vals) else min(3, max(0, 2 - math.floor(math.log10(top))))",
+                ]
+            ),
+            "    marks = []",
+            "    for i, line in enumerate(d['z']):",
+            "        for j, v in enumerate(line):",
+            "            r, g, b, _ = art.cmap(art.norm(v))",
+            "            ink = 'white' if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 else 'black'",
+            "            s = f'{v:.{nd}f}'.replace('-', '\\u2212')",
+            "            marks.append(ax.text(j + 0.5, i + 0.5, s, ha='center', va='center', color=ink,",
+            f"                                 fontsize={style['min_font_pt']!r}))",
+        ]
     L += _footer(recipe, style)
+    if recipe.matrix_kind:
+        L += [
+            "    fig.draw_without_rendering()",
+            "    w = ax.get_window_extent().width / max(1, len(d['cols']))",
+            "    if any(t.get_window_extent().width > 0.9 * w for t in marks):",
+            "        for t in marks:",
+            "            t.remove()",
+        ]
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
