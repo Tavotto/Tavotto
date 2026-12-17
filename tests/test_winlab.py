@@ -1097,7 +1097,7 @@ def test_installer_check_upgrade_proves_one_install_and_the_state_key_survives()
     text = (WINLAB / "installer-check.ps1").read_text(encoding="utf-8")
     upgrade = text[text.index("if ($From) {\n    Emit 'version-changed'") :]
     for needle in (
-        "'uninstall-entry-single' ($entries.Count -eq 1)",
+        "'uninstall-entry-single' (($entries.Count -eq 1) -and $sameLoc)",
         "HKCU:\\Software\\Tavotto\\Tavotto",
         "'state-key-kept'",
     ):
