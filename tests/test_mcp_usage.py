@@ -70,6 +70,8 @@ def test_tool_names_mirror_handlers_and_engine_enum():
         "tavotto_layout_edit_plan",  # ADR 0212 第 5 期：同上
         "tavotto_layout_edit_apply",
         "tavotto_layout_render",  # ADR 0223 §3.2：同上，走 `other` 桶
+        "tavotto_layout_preflight",  # ADR 0248 第 1 期：同上，走 `other` 桶，不升同意版本
+        "tavotto_layout_export",
         "tavotto_reference_attach",  # ADR 0223 §四：同上，走 `other` 桶
         "tavotto_reference_outline",
         "tavotto_reference_finish",

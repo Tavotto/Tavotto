@@ -695,6 +695,8 @@ def _tools() -> list[dict]:
         tools.extend(_layout_edit_tools())
     if bridge.layout_render_available():
         tools.append(_layout_render_tool())
+    if bridge.layout_export_available():
+        tools.extend(_layout_export_tools())
     if bridge.reference_available():
         tools.extend(_reference_tools())
     if bridge.suggest_available():
@@ -1195,6 +1197,112 @@ def _layout_render_tool() -> dict:
             "additionalProperties": False,
         },
     }
+
+
+def _layout_export_tools() -> list[dict]:
+    """整页排版的投稿前检查与导出文件（ADR 0248 第 1 期）：与桌面问题面板 / 导出对话框同一份判据与同一条合成，不是截图。"""
+    formats_enum = list(bridge.require_layout_export().FORMATS)
+    profile_props = (
+        (
+            "profile_id",
+            {"type": "string", "description": "检查依据（出版规范 id）；缺省 = 通用可读性检查。"},
+        ),
+        (
+            "journal_id",
+            {"type": "string", "description": "期刊 id / 全名 / 缩写（同 tavotto_open_figure）。"},
+        ),
+        ("journal", {"type": "object", "description": "期刊自定义覆盖。"}),
+    )
+    return [
+        {
+            "name": "tavotto_layout_preflight",
+            "title": "整页排版的投稿前检查",
+            "description": (
+                "只读、免费：对**整页排版**做投稿前检查——每张子图的图内检查（字号 / 线宽 / 字体 / 坐标轴 / 重叠…）"
+                "加画布级检查（画布对象线宽、画布文字压住图内文字、页边距、出血…），判据与桌面「问题」面板同一份。"
+                "回包与 tavotto_preflight 同形：errors / warnings / not_verifiable / suggestions / needs_confirm。"
+                "量不到 manifest 的子图（冻结快照、R 图、计算图表…）落在 not_verifiable，**不是通过**；"
+                "skipped_checks 列出本入口暂未接入、没核的项。每张子图会带排版里的改动现画一遍（与 tavotto_layout_render 同一份量）。"
+                "export_formats / export_dpi 给了就一并检查位图 dpi（导出前预估用）。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    *profile_props,
+                    (
+                        "export_formats",
+                        {"type": "array", "items": {"type": "string", "enum": formats_enum}},
+                    ),
+                    ("export_dpi", {"type": "integer", "description": "打算导出的位图分辨率。"}),
+                ),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_layout_export",
+            "title": "导出整页排版（先预检）",
+            "description": (
+                "把**整页排版**（画布上所有子图 + 文字 / 箭头 / 形状）导出成文件：PDF / PNG / TIFF / SVG（EPS 与桌面一样画布范围没有）。"
+                "合成与桌面画布导出同一条链（RenderCore），产物核验与 tavotto_export 同一份。"
+                "**先跑整页预检**：有 error 或无法核验项且没有 explicit_confirm 时一张都不出（preflight_blocked）。"
+                "排版里有剪切蒙版、路径文字、原图字体、竖排文字、计算图表或冻结快照子图时整页拒绝（layout_export_unfaithful），"
+                "explicit_confirm 不能绕过——那是画不出来；请让用户在 Tavotto 桌面里导出。"
+                "SVG：含脚本子图时没有执行回执的 SVG 伴随件，该格式会在回包里以 partial 如实失败，PDF / PNG 不受影响。"
+                "pdf_options 与桌面导出对话框的 PDF 选项同名同义：pdf_panel_layers（子图分图层）、pdf_panel_bookmarks（书签）、"
+                "pdf_annotation_layer（标注图层）、pdf_text_attachment（文字附件），缺省全开。"
+                "同时写一份 proof report。子图会带排版里的改动现画一遍，不改用户的 .py 与排版文件。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "formats",
+                        {"type": "array", "items": {"type": "string", "enum": formats_enum}},
+                    ),
+                    (
+                        "dpi",
+                        {"type": "integer", "description": "位图（PNG/TIFF）的分辨率，默认 600"},
+                    ),
+                    ("stem", {"type": "string", "description": "输出文件名主干，缺省 = 排版名"}),
+                    (
+                        "out_dir",
+                        {
+                            "type": "string",
+                            "description": "输出目录；缺省 <项目>/tavottofile/export/",
+                        },
+                    ),
+                    *profile_props,
+                    (
+                        "pdf_options",
+                        {
+                            "type": "object",
+                            "properties": {
+                                k: {"type": "boolean"}
+                                for k in (
+                                    "pdf_panel_layers",
+                                    "pdf_panel_bookmarks",
+                                    "pdf_annotation_layer",
+                                    "pdf_text_attachment",
+                                )
+                            },
+                            "additionalProperties": False,
+                        },
+                    ),
+                    (
+                        "explicit_confirm",
+                        {
+                            "type": "boolean",
+                            "description": "用户明确要求「带着这些问题也要导出」时才置 true",
+                        },
+                    ),
+                    ("proof", {"type": "boolean", "description": "写 proof report，默认 true"}),
+                ),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+    ]
 
 
 def _reference_tools() -> list[dict]:
@@ -3193,6 +3301,68 @@ def _with_drawing(fn):
     return wrapped
 
 
+def _call_layout_preflight(args: dict) -> dict:
+    bridge.require_layout_export()
+    project, layout, canvas_id = _layout_args(args)
+    fmts = args.get("export_formats")
+    if fmts is not None and not isinstance(fmts, list):
+        raise bridge.BridgeError("export_formats 必须是数组", code="bad_arguments")
+    out = bridge.layout_preflight(
+        project,
+        layout,
+        canvas_id=canvas_id,
+        profile_id=args.get("profile_id"),
+        journal=args.get("journal"),
+        journal_id=args.get("journal_id"),
+        export_formats=[str(f).lower() for f in fmts] if fmts else None,
+        export_dpi=args.get("export_dpi"),
+    )
+    return {
+        "content": _text(out["report"]),
+        "structuredContent": bridge.annotate_preflight_fix(out),
+    }
+
+
+def _call_layout_export(args: dict) -> dict:
+    bridge.require_layout_export()
+    project, layout, canvas_id = _layout_args(args)
+    raw_dpi = args.get("dpi")
+    out = bridge.layout_export(
+        project,
+        layout,
+        canvas_id=canvas_id,
+        formats=args.get("formats") or [],
+        dpi=600 if raw_dpi is None else raw_dpi,
+        out_dir=args.get("out_dir"),
+        stem=args.get("stem"),
+        profile_id=args.get("profile_id"),
+        journal=args.get("journal"),
+        journal_id=args.get("journal_id"),
+        pdf_options=args.get("pdf_options"),
+        explicit_confirm=bool(args.get("explicit_confirm")),
+        proof=args.get("proof") is not False,
+    )
+    ok = [f for f in out["files"] if f["status"] == "done"]
+    failed = [f for f in out["files"] if f["status"] != "done"]
+    lines = ["已导出：" + "、".join(f["path"] for f in ok)] if ok else []
+    if ok:
+        lines.append("产物核验：" + "；".join(_inspection_summary(f) for f in ok))
+    for f in failed:
+        code = (f.get("error") or {}).get("code") or "export_failed"
+        lines.append(f"未出成：{f['format']}（{code}）——这次导出是部分完成的。")
+    if out.get("proof_path"):
+        lines.append("留档：" + out["proof_path"])
+    if out.get("proof_error"):
+        lines.append("留档没写成：" + str(out["proof_error"].get("code")))
+    if out["forced"]:
+        lines.append("注意：这次是带着要改的问题强制导出的，已记进投稿前检查报告。")
+    if out["preflight"]["skipped_checks"]:
+        lines.append("这次没核的项（不代表通过）：" + "、".join(out["preflight"]["skipped_checks"]))
+    if out["warnings"]:
+        lines.append("警告: " + "; ".join(out["warnings"][:5]))
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _call_layout_render(args: dict) -> dict:
     bridge.require_layout_annotate()
     project, layout, canvas_id = _layout_args(args)
@@ -4375,6 +4545,10 @@ HANDLERS = {
     "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
     "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
     "tavotto_layout_render": _with_drawing(_call_layout_render),
+    # 整页排版的预检与导出（ADR 0248 第 1 期）：引擎没有 `layoutexport` 时不出现、调用回 `layout_export_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_layout_preflight": _call_layout_preflight,
+    "tavotto_layout_export": _call_layout_export,
     # 参考图复刻（ADR 0223 §四）：参考图 / 结构清单只在绘图会话内存里；同样**不进** `usage.TOOLS`（走 `other` 桶）
     "tavotto_reference_attach": _with_drawing(_call_reference_attach),
     "tavotto_reference_outline": _with_drawing(_call_reference_outline),

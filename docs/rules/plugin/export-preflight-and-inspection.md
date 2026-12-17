@@ -8,9 +8,9 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 90
-改到: `bridge.export`、`_inspection_summary`、导出前预检
+改到: `bridge.export`、`layout_export`、`layoutexport.py`、`_inspection_summary`、导出前预检
 主题: 导出：先预检与产物核验 → `export-preflight-and-inspection.md`
-必守要点: 有 error 或 `not_verifiable` 且没确认就一张不出；与 HTTP 导出同一份检查器接线；「未核验」永远不是「已核验」
+必守要点: error 或 `not_verifiable` 且没确认就一张不出；与 HTTP 导出同检查器；「未核验」不是「已核验」；整页画不忠实就拒
 -->
 
 ## 导出先预检（原「MCP server 与内嵌画布」一节）
@@ -51,3 +51,11 @@ order: 90
   v0.15.0，所以 `MIN_TAVOTTO_VERSION` 在 v0.16.0 发版时抬到 0.16.0（发那一版的 PR 里才能写这个号）。
 - 替身 worker 写出的文件也要过得了检查：`tests/support/artifactbytes.py`（stdlib 最小合法 PDF / PNG）。
   看护：`tests/test_mcp_export_inspection.py`（独立读取器 + 坏文件负例 + unknown 不说已核验 + 同一份接线）。
+
+## 整页排版的预检与导出（工具对等第 1 期，待 ADR 合入后补引用）
+
+- `tavotto_layout_preflight`（只读）/ `tavotto_layout_export`：同一份 `engine/preflight.run`（图内 + 画布级判据），同一个合成器 `rendercore.job.produce`（桌面画布导出同一条），产物核验同 `tavotto_export`（`artifactinspect.inspect_produced`）。入口 `bridge.layout_preflight` / `bridge.layout_export`，排版 → 导出对象 / 预检 spec 的翻译在 `engine/layoutexport.py`（复用 `drawingreview.export_objects` + `unfaithful_reason`，不另写一套合成）。
+- 门同单图导出：有 error **或** `not_verifiable` 且没有 `explicit_confirm` 一张不出（`preflight_blocked`）；`forced` 只表示带着 error 导出。
+- **画不忠实 ≠ 可确认的风险**：剪切蒙版 / 路径文字 / 原图字体 / 竖排 / 计算图表 / 冻结快照子图等整页拒绝（`layout_export_unfaithful`，`refusals` 点名），`explicit_confirm` 不能绕过。EPS 与桌面一样画布范围没有（`eps_not_for_canvas`，该格式如实失败，`status: partial`）；含脚本子图的 SVG 因没有执行回执的 SVG 伴随件，同样按格式如实失败。
+- 子图来源是**这次现画**的 worker PDF（`_layout_measure`，带排版里的 override），不是归档快照：产物 provenance 记 `origin: static`。`skipped_checks` 列出本入口没核的项（math 排版、源字体），**不能当通过**。
+- 看护：`tests/test_mcp_layout_export.py`（真 stdio + 真 worker）。`engine/layoutexport.canvas_spec` 是 `web/src/lib/preflight.ts` `buildSpec` 的 Python 镜像，**尚无 TS 侧 golden**，改任一侧的画布 spec 字段先报维护者。
