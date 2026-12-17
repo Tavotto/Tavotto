@@ -1203,7 +1203,7 @@ jobs:
     # （6 片实测 41–58 分钟 / 片，其中准备约 10 分钟）。按 11-24 权重表留一法模拟，最慢片 pytest 时间 p50 49 → 27、
     # 最坏 55 → 28 分钟；runner 排队实测 ≈ 0（公开仓库 + Enterprise 500 并发），只多耗 runner 分钟。合并组里仍被
     # backend-platforms 的 Windows 腿盖住，那条另开 PR 按系统拆片数。
-    timeout-minutes: 90
+    timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -1262,9 +1262,18 @@ jobs:
       # 是 native 真 spawn 那批（自带 300 秒上限），留 3 倍余量；本 lane 本来就排除 slow。
       # 同一开关让 ≥60 秒的用例结束时往 stderr 写一行（`[slow-test …]`），取消的 job 也留得下时间线。
       # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
+      # 整片上限（#3057）：合并组里 5 次「整片卡住、无日志」（run 49977629152 的 `backend-fast (3.10, 11)` 在 66 分钟
+      # 处 runner 失联；Windows 一片 90 分钟只跑到 65%），用例级 900 秒看不见。数据：最近 15 个成功合并组 1331 个
+      # backend-fast 分片 pytest 步骤 p50 29 / p95 37 / p99 40 / 最大 42 分钟（job 最长 43）。
+      # 会话上限 50 分钟（比最大值多 8 分钟、+19%）：到点点名在跑的用例、打所有线程栈、写 `hang-report.txt`、
+      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时 53 分钟是会话上限失灵（C 层死锁）时的兜底；
+      # job 超时 90 → 65（准备 ≤12 分钟 + 53）。证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
       - name: pytest
+        timeout-minutes: 53
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: "3000"
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/12
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
@@ -1282,6 +1291,8 @@ jobs:
           path: |
             ${{ runner.temp }}/shard-manifest.json
             ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
           retention-days: 7
           if-no-files-found: warn
 
@@ -1416,9 +1427,16 @@ jobs:
       # 是 native 真 spawn 那批（自带 300 秒上限），留 3 倍余量；本 lane 本来就排除 slow。
       # 同一开关让 ≥60 秒的用例结束时往 stderr 写一行（`[slow-test …]`），取消的 job 也留得下时间线。
       # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
+      # 整片上限（#3057，理由与数据见 backend-fast 同名步骤）。最近 15 个成功合并组：Windows 591 个分片
+      # pytest 步骤 p50 30 / p99 43 / 最大 46 分钟 → 会话上限 60 分钟（+30%）；macOS 285 个 p50 49 / p99 60 /
+      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底。job 级 90 不动（macOS 单片整 job 最长
+      # 64 分钟，Gate 关键路径 110 分钟不变；job 级 timeout-minutes 必须是纯数字，`merge_queue_ruleset.py` 按数字读）。
       - name: pytest
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/${{ matrix.of }}
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
@@ -1435,6 +1453,8 @@ jobs:
           path: |
             ${{ runner.temp }}/shard-manifest.json
             ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
           retention-days: 7
           if-no-files-found: warn
       # **merge_group 快速失败（最后一步，ci-lanes.md「合并组快速失败」）**：这条腿红了，
