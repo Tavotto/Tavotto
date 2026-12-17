@@ -583,12 +583,47 @@ def test_cli_runs_under_isolated_python(repo, tmp_path):
     assert (out / "packet.json").is_file() and (out / "packet.md").is_file()
 
 
-def test_pre_review_has_no_matching_logic_of_its_own():
-    """别留两套匹配逻辑（ADR 0244 第二期）：同源对的解析 / 命中全在 pair_impact.py，pre_review 只做适配。"""
-    src = SCRIPT.read_text(encoding="utf-8")
-    for gone in ("_path_tokens", "_token_hits", "_PATHISH", "_MODULE_QUALIFIED"):
-        assert gone not in src, gone
-    assert PR.PI.analyze is not None and PR.PAIRS.name == "same-origin-pairs.json"
+def test_pre_review_has_no_matching_logic_of_its_own(monkeypatch):
+    """别留两套匹配逻辑（ADR 0244 第二期）：同源对的解析与命中都交给 pair_impact.py，pre_review 只做适配。
+
+    按行为验，不按源码字符串：把 pair_impact 的 load_index / analyze 换成桩，pre_review 的结果必须
+    完全由桩决定——桩说命中哪对就是哪对（哪怕改动文件与那对毫不相干），桩说不命中就一对也没有。
+    """
+    sentinel = [
+        {
+            "id": "stub",
+            "doc_row": "stub",
+            "authoritative": ["only/in/stub.py"],
+            "consumers": ["only/in/stub.ts"],
+            "entries": [],
+            "checks": [],
+            "allowed_diff": None,
+        }
+    ]
+    loaded = []
+    monkeypatch.setattr(PR.PI, "load_index", lambda path: loaded.append(path) or sentinel)
+    assert PR.load_pairs(PR.PAIRS) is sentinel and loaded == [PR.PAIRS]
+
+    calls = []
+
+    def fake_analyze(pairs, paths):
+        calls.append((pairs, list(paths)))
+        return [
+            {
+                "id": "stub",
+                "changed": {"authoritative": ["only/in/stub.py"], "consumers": [], "checks": []},
+            }
+        ]
+
+    monkeypatch.setattr(PR.PI, "analyze", fake_analyze)
+    hits = PR.match_pairs(sentinel, ["unrelated/file.md"])
+    assert calls == [(sentinel, ["unrelated/file.md"])]
+    assert [h["id"] for h in hits] == ["stub"]
+    assert hits[0]["changed_sides"] == ["only/in/stub.py"]
+
+    monkeypatch.setattr(PR.PI, "analyze", lambda pairs, paths: [])
+    assert PR.match_pairs(sentinel, ["only/in/stub.py"]) == []
+    assert PR.PAIRS.name == "same-origin-pairs.json"
 
 
 def test_real_registry_resolves_module_qualified_sides():
