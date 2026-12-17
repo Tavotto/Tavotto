@@ -290,7 +290,11 @@ def test_unfaithful_layouts_are_refused_even_when_confirmed(client, project, tmp
     # 不只给错误码：点名对象，并问用户下一步（不静默裁掉它再导）
     assert err["next"]["action"] == "ask_user" and "o_mask0001" in err["next"]["question"]
     assert "在 Tavotto 里打开这份排版导出" in err["next"]["options"]
-    assert "剪切蒙版" in err["next"]["question"] and "shape" in err["next"]["question"]
+    question = err["next"]["question"]
+    assert "剪切蒙版" in question and "o_mask0001" in question
+    assert (
+        "shape" not in question and "clip_mask" not in question
+    )  # 内部码不念给用户，在 refusals 里
     assert not out_dir.exists() or not any(out_dir.iterdir())
 
 
@@ -476,7 +480,7 @@ def test_error_code_maps_to_next_even_without_an_explicit_one():
     assert (
         "路径文字" in step["question"]
         and "o_pt1" in step["question"]
-        and "pathText" in step["question"]
+        and "pathText" not in step["question"]  # 类型码在 refusals 里，不念给用户
     )
     assert "在 Tavotto 里打开这份排版导出" in step["options"]
     assert nextstep.next_for("layout_export_unavailable", "tavotto_layout_export", {}, {}) is None

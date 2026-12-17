@@ -404,9 +404,9 @@ LAYOUT_DESKTOP_OPTION = "在 Tavotto 里打开这份排版导出"
 
 
 def layout_object_label(r: dict) -> str:
-    """「路径文字 o_abc（pathText）」：原因、对象 id 与类型一并点名。"""
+    """「路径文字 o_abc」：念给用户的只有中文类别名与对象 id；内部类型码（pathText…）留在回包的 `refusals` 里。"""
     reason = str(r.get("reason") or "")
-    return f"{LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}（{r.get('type')}）"
+    return f"{LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}"
 
 
 def layout_refusal_text(r: dict) -> str:
