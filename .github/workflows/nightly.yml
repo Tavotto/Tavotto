@@ -544,14 +544,19 @@ jobs:
           }
           Write-Host "✓ 安装目录里有 sidecar + 内置 runtime + workerd"
           # 项目许可证随安装包走（issue #182）。Windows 的 resource_dir 就是壳所在的
-          # 安装根，tauri.conf.json 把仓库根 LICENSE 映射到那里；只查「文件在」不够
-          # ——映射错了源也算在——所以还要认 AGPL 全文的抬头。
-          $lic = Join-Path $inst "LICENSE"
-          if (-not (Test-Path $lic)) { throw "安装后缺 LICENSE（bundle.resources 没把项目许可证带进来）" }
+          # 安装根，tauri.conf.json 把仓库根 LICENSE 映射成那里的 LICENSE.txt（不叫 LICENSE：
+          # 安装根同时是数据目录，NTFS 不分大小写，LICENSE 文件会挡住 license\ 目录，TVM-VCKA）。
+          # 只查「文件在」不够——映射错了源也算在——所以还要认 AGPL 全文的抬头；
+          # 名字与 tauri.conf.json 同源，tests/test_windows_regressions.py 钉住。
+          $lic = Join-Path $inst "LICENSE.txt"
+          if (-not (Test-Path $lic -PathType Leaf)) { throw "安装后缺 LICENSE.txt（bundle.resources 没把项目许可证带进来）" }
           if (-not (Select-String -Path $lic -Pattern "GNU AFFERO" -Quiet)) {
-            throw "安装目录里的 LICENSE 不是 AGPL 全文: $lic"
+            throw "安装目录里的 LICENSE.txt 不是 AGPL 全文: $lic"
           }
-          Write-Host "✓ 安装目录里有项目 LICENSE（AGPL）"
+          if (Test-Path (Join-Path $inst "LICENSE") -PathType Leaf) {
+            throw "安装根还有旧名 LICENSE 文件：会挡住数据目录里的 license\（TVM-VCKA）"
+          }
+          Write-Host "✓ 安装目录里有项目 LICENSE.txt（AGPL），没有旧名 LICENSE"
 
           # 壳探针：用户从开始菜单点的就是它。这一步同时是安装布局的**唯一
           # 权威验证**——壳靠 resource_dir() 找 sidecar，找得到才说明落点真的对。

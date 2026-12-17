@@ -93,8 +93,13 @@ function Check-Layout($inst, [string]$label) {
   foreach ($rel in 'runtime\python.exe', 'runtime\runtime-manifest.json', 'tavotto-workerd.exe') {
     Emit "bundled:${rel}:$label" (Test-Path (Join-Path $internal $rel)) $label
   }
-  $lic = Join-Path $inst.loc 'LICENSE'
-  Emit "license:$label" ((Test-Path $lic) -and (Select-String -Path $lic -Pattern 'GNU AFFERO' -Quiet)) 'AGPL full text in install root'
+  # 1.0.2 起许可证全文叫 LICENSE.txt（TVM-VCKA：安装根同时是数据目录，NTFS 不分大小写，旧名 LICENSE 挡住 license\）。
+  # 名字与 tauri.conf.json 的 resources 目标同源，tests/test_windows_regressions.py 钉住；升级后旧的 LICENSE 必须被安装器删掉。
+  $lic = Join-Path $inst.loc 'LICENSE.txt'
+  $old = Join-Path $inst.loc 'LICENSE'
+  $licOk = (Test-Path $lic -PathType Leaf) -and (Select-String -Path $lic -Pattern 'GNU AFFERO' -Quiet)
+  $oldGone = -not (Test-Path $old -PathType Leaf)
+  Emit "license:$label" ($licOk -and $oldGone) "AGPL full text in install root as LICENSE.txt=$licOk; old LICENSE file gone=$oldGone"
   return @{ shell = $shell.FullName; side = $side.FullName }
 }
 

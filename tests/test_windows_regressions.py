@@ -5223,3 +5223,19 @@ def test_the_collision_check_would_have_caught_the_old_licence_name():
     data = _engine_data_top_names()
     old_root = (_installer_root_top_names() - {"LICENSE.txt"}) | {"LICENSE"}
     assert _case_collisions(old_root, data) == [("LICENSE", "license")]
+
+
+def test_install_layout_checks_look_for_the_licence_name_the_bundle_ships():
+    """1.0.2 验收：#3018 把安装根的许可证改名为 LICENSE.txt，夜跑 windows-install 与 Lab installer 检查
+    却还找 `LICENSE`，升级验收报红。两处检查认的名字必须与 tauri.conf.json 的 resources 目标同源，
+    并且都断言旧名 `LICENSE` 文件已不在（升级时安装器要删掉它）。"""
+    root = Path(__file__).resolve().parents[1]
+    conf = json.loads((root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    shipped = conf["bundle"]["resources"]["../LICENSE"]
+    assert shipped == "LICENSE.txt"
+    lab = (root / "scripts" / "winlab" / "installer-check.ps1").read_text(encoding="utf-8")
+    nightly = (root / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    assert f"Join-Path $inst.loc '{shipped}'" in lab
+    assert "$oldGone = -not (Test-Path $old -PathType Leaf)" in lab
+    assert f'Join-Path $inst "{shipped}"' in nightly
+    assert 'Test-Path (Join-Path $inst "LICENSE") -PathType Leaf' in nightly
