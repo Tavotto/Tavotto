@@ -395,14 +395,14 @@ def test_stop_without_any_change_ends_as_change_plan_stopped(sc, monkeypatch):
     assert out.get("plan") is None
 
 
-def test_stop_prefers_the_completed_candidate_over_the_partial(sc, monkeypatch):
-    """停止时这一轮其实已经做完（完成的 new_bytes）：优先用它（与交接同一套挑法）。"""
+def test_stop_after_the_round_completed_is_an_ordinary_plan(sc, monkeypatch):
+    """停止落在这一轮已经正常做完之后：结果本来就完整，照常出卡（不标「未完成」），用完成的候选、不用半成品。"""
     _m, client, _figs, _state = sc
     st = _install(sc, monkeypatch, [{"partial_bytes": HALF}])
     st.on_run = lambda _n: [cp.stop(t.project, t.id) for t in list(cp._TASKS.values())]
     pid = _script_post(client).get_json()["plan_id"]
     out = wait(client, pid)
-    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
+    assert out["state"] == "ready" and not out["plan"].get("incomplete"), out
     assert cp.script_new_bytes(cp._TASKS[pid].project, pid) == NEW.encode(), (
         "完成的候选优先于半成品"
     )
@@ -433,7 +433,7 @@ def test_stop_does_not_start_the_next_relay_round(sc, monkeypatch):
     assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
 
 
-def test_stop_is_idempotent_and_ended_or_unknown_tasks_are_409(sc, monkeypatch):
+def test_stop_is_idempotent_and_ended_or_unknown_tasks_are_unknown(sc, monkeypatch):
     _m, client, _figs, _state = sc
     st = _install(sc, monkeypatch, [{"block": True, "partial": HALF}])
     pid = _start_old(sc, st)
@@ -442,9 +442,9 @@ def test_stop_is_idempotent_and_ended_or_unknown_tasks_are_409(sc, monkeypatch):
     assert first.get_json() == again.get_json() or again.get_json()["stopped"] is True
     assert wait(client, pid)["state"] == "ready"
     ended = _stop(client, pid)
-    assert ended.status_code == 409 and ended.get_json()["code"] == "change_plan_unknown"
+    assert ended.status_code == 404 and ended.get_json()["code"] == "change_plan_unknown"
     unknown = _stop(client, cp.new_plan_id())
-    assert unknown.status_code == 409 and unknown.get_json()["code"] == "change_plan_unknown"
+    assert unknown.status_code == 404 and unknown.get_json()["code"] == "change_plan_unknown"
 
 
 def test_stop_refuses_non_script_and_superseded_tasks(tmp_path):

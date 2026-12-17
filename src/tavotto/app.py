@@ -16981,13 +16981,13 @@ def api_change_plans_stop(plan_id: str):
     """用户在脚本方案生成中点「停止」（ADR 0243 §六 24）：只对运行中的**脚本方案**任务，标 `task.stopped`（与 `cancelled` / `superseded` 分开）。
     编排循环随后取消当前会话（先收下半成品）、不再起下一轮；有可用半成品（完成的候选优先，否则半成品）→ 出方案、`incomplete = {reason: "stopped"}`
     （接力预算没打开也出）；没有改动 → 以 `change_plan_stopped` 结束。回 202 `{plan_id, state: "running", phase, stopped: true}`，同一个 plan_id 继续轮询；
-    幂等（重复 stop 回同样结果）。不是脚本方案 / 已结束 / 已取消 / 已被替代 / 别的项目 → 409 `change_plan_unknown`。"""
+    幂等（重复 stop 回同样结果）。不是脚本方案 / 已结束 / 已取消 / 已被替代 / 别的项目 → `change_plan_unknown`（与轮询同一状态码）。"""
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
         return _change_plan_error("invalid_change_plan")
     ctx = current_ctx()
     task = engine_changeplan.stop(ctx.id, plan_id)
     if task is None:
-        return _change_plan_error("change_plan_unknown", 409)
+        return _change_plan_error("change_plan_unknown")
     resp = jsonify({"plan_id": task.id, "state": "running", "phase": task.phase, "stopped": True})
     resp.status_code = 202
     resp.headers["Cache-Control"] = "no-store"
@@ -17463,7 +17463,12 @@ def _change_plan_script_compute(
     # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
     # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
     incomplete: dict | None = None
-    stopped = task.stopped and not task.cancelled
+    # 停止落在这一轮已经正常完成之后：结果本来就完整，照常出卡，不标成「未完成」
+    stopped = (
+        task.stopped
+        and not task.cancelled
+        and not (outcome["status"] == "done" and outcome["outcome"] in ("completed", "partial"))
+    )
     partial = _plan_relay_next(outcome) if budget else None
     if stopped:
         # 用户点了「停止」（§六 24）：留下已改好的部分，与交接同一套挑法（完成的候选优先，否则半成品）；接力预算没打开也出
