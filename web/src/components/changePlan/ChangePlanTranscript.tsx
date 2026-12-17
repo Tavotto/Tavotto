@@ -64,7 +64,7 @@ export function ChangePlanTurn({
 }: {
   entry: PlanEntry
   latest: boolean
-  /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点 */
+  /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点（调用方只给对话最后一项、且能发送时） */
   onSay?: (text: string) => void
   /** 助手此刻在看哪张图（与 `usePanelPlanEntries` 同一个）：选了图时只列这张图的卡，批里别的图不在——不成组，这张卡照单张画 */
   panelId?: string
@@ -92,7 +92,7 @@ export function ChangePlanTurn({
   if (batch && keys.length >= 2) return keys[0] === entry.key ? <BatchGroup batch={batch} keys={keys} /> : null
   // 助手给建议：回答画成助手正文（与对话里的助手文字同一排版，不是气泡），待办卡在它下面
   const reply = entry.from === 'assistant' ? entry.plan?.reply : undefined
-  // 提问回答的结构块（ADR 0245）：后端只在开关开着时给；最新一轮可点，之前的照样显示、不可点
+  // 提问回答的结构块（ADR 0245）：后端只在开关开着时给；给了 `onSay` 才可点，否则照样显示、不可点
   const answer = entry.from === 'assistant' ? entry.plan?.answer : undefined
   return (
     <div className="flex flex-col gap-(--item-gap)" data-change-plan-turn={entry.key}>
@@ -109,7 +109,7 @@ export function ChangePlanTurn({
       ) : entry.status === 'answered' ? (
         reply ? (
           <div className="animate-settle-in flex flex-col items-start gap-1" data-change-plan-reply>
-            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={latest} /> : <Markdown text={reply} />}
+            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} /> : <Markdown text={reply} />}
             {/* 两个下一步同一排：写成待办 / 选期刊（agy 审后的同一款安静按钮），都没有就不占行 */}
             {(!entry.todosKey || (noJournal && journalCatalogUi() && JOURNAL_ASK.test(entry.instruction ?? ''))) && (
               <div className="-ml-2.5 flex flex-wrap items-center gap-1" data-change-plan-reply-actions>

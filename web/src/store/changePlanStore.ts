@@ -991,6 +991,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     try {
       // 提问回答用结构块（ADR 0245）：开关开着才要；脚本方案与「写成待办」不要（后端也只在首版助手方案上用）
       const blocks = assistant && req.mode !== 'script' && req.intent !== 'todos' && (await fetchAnswerBlocksEnabled())
+      // 等开关的这一下可能换了项目 / 卡被撤：发请求前再核一次（`changePlanFetch` 按发送时的项目解析，晚核就发到别的项目去了）
+      if (!guard.still() || !get().entries[key]) return key
       const task = await createChangePlan({
         id: panel.fileId,
         patches: panel.overrides,

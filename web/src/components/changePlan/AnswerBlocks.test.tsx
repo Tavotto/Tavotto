@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChangePlanAnswer } from '@/lib/api'
+import { requireOne } from '@/test/requireOne'
 import { AnswerBlocks } from './AnswerBlocks'
 
 let host: HTMLDivElement
@@ -24,7 +25,7 @@ const render = (answer: ChangePlanAnswer, onSay = vi.fn(), interactive = true) =
   act(() => root.render(<AnswerBlocks answer={answer} onSay={onSay} interactive={interactive} />))
   return onSay
 }
-const click = (el: Element | null) => act(() => (el as HTMLElement).click())
+const click = (el: Element) => act(() => (el as HTMLElement).click())
 const primaries = () => host.querySelectorAll('button[data-variant="primary"]').length
 
 const CHECKS: ChangePlanAnswer = {
@@ -62,7 +63,7 @@ it('options and palettes: a row click says its sentence; palette colors come fro
   })
   expect(host.textContent).toContain('Okabe–Ito')
   expect(host.textContent).toContain('色盲安全')
-  click(host.querySelector('[data-answer-option]'))
+  click(requireOne(host, '[data-answer-option]'))
   expect(onSay.mock.calls[0][0]).toContain('Okabe–Ito')
   expect(onSay.mock.calls[0][0]).toContain('#E69F00、#56B4E9')
 
@@ -80,7 +81,7 @@ it('ask: confirm sends the sentence with the picked values; the only primary is 
     main: { kind: 'ask', say: '按 Nature 规格改', fields: [{ label: '栏宽', options: ['单栏', '双栏'], initial: '单栏' }, { label: '字体', options: ['Arial'], initial: 'Arial' }] },
     next: [{ label: '不该出现', say: 'x' }],
   })
-  click(host.querySelector('[data-answer-submit]'))
+  click(requireOne(host, '[data-answer-submit]'))
   expect(onSay).toHaveBeenCalledWith('按 Nature 规格改（栏宽：单栏；字体：Arial）')
   // 模型多写了按钮也照样显示（不丢字），但不再是实心主按钮
   expect(host.textContent).toContain('不该出现')
@@ -103,6 +104,6 @@ it('not the latest turn: content still shown, no clickable control at all (no gr
 
 it('text: the explanation renders as Markdown', () => {
   render({ lead: '比较均值用 SD。', main: { kind: 'text', text: '**SD** 说明个体有多分散。' } })
-  expect(host.querySelector('strong')?.textContent).toBe('SD')
+  expect(requireOne(host, 'strong').textContent).toBe('SD')
   expect(primaries()).toBeLessThanOrEqual(1)
 })

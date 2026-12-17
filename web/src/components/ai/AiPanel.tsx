@@ -568,6 +568,8 @@ function AssistantPanelBody() {
     ...planEntries.map((plan): Item => ({ at: plan.createdAt, plan })),
     ...canvasTurns.map((canvas): Item => ({ at: canvas.createdAt, canvas })),
   ].sort((a, b) => a.at - b.at)
+  const lastItem = items.at(-1)
+  const lastPlanKey = lastItem && 'plan' in lastItem ? lastItem.plan.key : undefined
   // 「从数据出图」（ADR 0236 第 3b 期）：跟随 `ai.data_figure.enabled`，且此刻有能用的 AI（数据页选了「不用 AI」/ 没连 AI = 不出现）
   const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
   const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
@@ -1226,7 +1228,14 @@ function AssistantPanelBody() {
                     onRetryStalled={isDataFigureSession(it.turn) || it.turn.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
                   />
                 ) : (
-                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} onSay={(text) => void send({ source: 'history', text })} />
+                  <ChangePlanTurn
+                    key={it.plan.key}
+                    entry={it.plan}
+                    latest={it.plan.key === latestPlanKey}
+                    panelId={panel?.id}
+                    // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
+                    onSay={canSend && it.plan.key === lastPlanKey ? (text) => void send({ source: 'history', text }) : undefined}
+                  />
                 ),
               )}
               {hintShown && hint!.to === 'edit' && <RerouteHint to="data" onClick={reroute} />}

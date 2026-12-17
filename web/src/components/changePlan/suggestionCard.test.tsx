@@ -22,7 +22,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { TooltipProvider } from '../ui/Tooltip'
-import { ChangePlanTranscript } from './ChangePlanTranscript'
+import { ChangePlanTranscript, ChangePlanTurn } from './ChangePlanTranscript'
 import { oldProject } from '@/test/oldProject'
 
 declare global {
@@ -195,6 +195,21 @@ it('只有回答（answered）：只有助手正文，没有卡', async () => {
   await render()
   expect(q('[data-change-plan-reply]')?.textContent).toContain('线偏细')
   expect(q('[data-change-plan-card]')).toBeNull()
+})
+
+it('结构块（ADR 0245）：已回答的这一轮给了 onSay 就可点（与「最新可应用的卡」无关，Codex #3079）；不给只显示', async () => {
+  const answer = { lead: '两种改法。', main: { kind: 'options' as const, items: [{ title: '移到左上角', detail: '那里空白', say: '把图例移到左上角' }, { title: '移到图外', detail: '', say: '把图例移到图外' }] } }
+  const e = entry('a', { status: 'answered', plan: { ...PLAN, todos: undefined, groups: [], answer } })
+  put(e)
+  const say = vi.fn()
+  act(() => root.render(<TooltipProvider><ChangePlanTurn entry={e} latest={false} panelId="p1" onSay={say} /></TooltipProvider>))
+  const rows = qa('[data-answer-option]')
+  expect(rows.map((r) => r.tagName)).toEqual(['BUTTON', 'BUTTON'])
+  await act(async () => rows[1].click())
+  expect(say).toHaveBeenCalledWith('把图例移到图外')
+  act(() => root.render(<TooltipProvider><ChangePlanTurn entry={e} latest panelId="p1" /></TooltipProvider>))
+  expect(qa('[data-answer-option]').map((r) => r.tagName)).toEqual(['DIV', 'DIV'])
+  expect(q('[data-change-plan-reply]')?.textContent).toContain('移到图外')
 })
 
 it('脚本方案要问改数据：问句与两个按钮在建议卡脚底（不单画脚本方案卡），回答记在脚本方案上', async () => {
