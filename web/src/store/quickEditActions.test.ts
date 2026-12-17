@@ -24,9 +24,10 @@ import { invalidateFigureSnapshots, useDocumentStore } from '@/store/documentSto
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type CanvasObject, type PanelObject, type TextObject } from '@/types/document'
+import { type CanvasObject, type PanelObject, type TextObject } from '@/types/document'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import type { PanelChartState } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 const engineInvalidate = vi.fn()
@@ -79,7 +80,7 @@ const byId = <T extends CanvasObject = CanvasObject>(id: string) => objs().find(
 const past = () => useDocumentStore.getState().past
 
 async function seed(items: CanvasObject[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_qeact_' + Math.random())
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_qeact_' + Math.random())
   useDocumentStore.getState().commit(literal('放对象'), (d) => {
     d.objects.push(...items)
   })
@@ -523,7 +524,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     engineRender.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
     const rebuild = rebuildPanel('p1')
     await flush()
-    const next = emptyProject()
+    const next = oldProject()
     next.canvases[0].objects = [panel('new-panel')]
     await useDocumentStore.getState().switchDocument(next, 'other-document')
     resolve({ rev: 2, manifest: { elements: [] }, warnings: [], figure_snapshot_invalidation: execution() })

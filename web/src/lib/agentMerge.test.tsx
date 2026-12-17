@@ -23,7 +23,8 @@ import { setCurrentProjectId } from '@/lib/session'
 import { activeProjectFile, keepReconciledRevision, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type ArrowObject, type CanvasObject } from '@/types/document'
+import { type ArrowObject, type CanvasObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -54,7 +55,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   useProjectStore.setState({ project: { open: true, id: 'p1', document_dir: '/figs/a/tavottofile' } })
   setCurrentProjectId('p1')
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_agentmerge')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_agentmerge')
   useDocumentStore.getState().commit(literal('已有的'), (d) => {
     d.objects.push(arrow('a_mine0001'))
   })

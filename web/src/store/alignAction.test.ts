@@ -23,7 +23,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useMountedPngStore } from '@/store/mountedPngStore'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 const renderSpy = vi.fn()
 
@@ -98,7 +99,7 @@ beforeEach(async () => {
   renderSpy.mockReset()
   useRenderStore.getState().clear()
   useRenderStore.setState({ render: renderSpy })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_align')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_align')
   useUiStore.setState({ selectedGids: [], elementPanelId: 'p1' })
 })
 

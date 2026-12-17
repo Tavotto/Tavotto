@@ -6945,6 +6945,10 @@ export default interface Resources {
         "auto": "自动",
         "equal": "等比"
       },
+      "bbox_centering": {
+        "glyph": "按字形居中",
+        "layout": "按排版框"
+      },
       "binding": {
         "custom": "自定义",
         "follow_source": "跟随图中对象"
@@ -7409,6 +7413,7 @@ export default interface Resources {
       "bar_thickness": "横向柱厚度",
       "bar_width": "柱宽",
       "bbox_alpha": "背景不透明度",
+      "bbox_centering": "框内上下居中",
       "bbox_edgecolor": "边框色",
       "bbox_facecolor": "背景色",
       "bbox_linewidth": "边框粗细",

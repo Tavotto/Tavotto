@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanGroup, type ChangePlanView } from '@/lib/api'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -31,6 +32,7 @@ import { useAssetStore } from './assetStore'
 import { nextPhase, pollRetryDelay, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
 import { effectiveStatus, failureAction, supersededBy } from '@/components/changePlan/changePlanModel'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -111,7 +113,7 @@ beforeEach(async () => {
   requestRender.mockReset()
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_change_plan')
+  await ds().switchDocument(oldProject(), 'd_change_plan')
   seed()
 })
 afterEach(() => {
@@ -287,6 +289,24 @@ describe('发起与轮询', () => {
     expect(cps().entries[key]).toBeUndefined()
     expect(discardChangePlan).toHaveBeenCalledTimes(1)
     expect(createChangePlan.mock.calls[1][0].comments).toEqual(createChangePlan.mock.calls[0][0].comments)
+  })
+})
+
+describe('新建的项目（ADR 0241）：项目默认的文字居中标记不让方案「对不上」', () => {
+  it('没改过的 PDF：应用写下方案、标记随之补上，卡片是已应用（不是「没能应用」/「图已改过」）；⌘Z 回到零修改', async () => {
+    await ds().switchDocument(emptyProject(), 'd_change_plan_glyph')
+    seed([])
+    expect(overridesNow()).toEqual([])
+    getChangePlan.mockResolvedValue(ready(plan({ base_patches: [] })))
+    const key = await request()
+    await tick()
+    expect(cps().apply(key)).toBe('applied')
+    expect(overridesNow().some(isProjectCenteringOverride)).toBe(true)
+    expect(cps().entries[key].status).toBe('applied')
+    expect(effectiveStatus(cps().entries[key], overridesNow())).toBe('applied')
+    ds().undo()
+    expect(overridesNow()).toEqual([])
+    expect(effectiveStatus(cps().entries[key], overridesNow())).toBe('ready')
   })
 })
 

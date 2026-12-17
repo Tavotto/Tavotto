@@ -133,5 +133,9 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
    无入口、用户看不到）；3b 前端项目字段读写与按字段给每张图落 override（新建项目仍不写 `glyph`；范围按上文「哪些图跟项目默认」，看护 `web/src/store/textBoxCentering.test.ts`）。
    **新建项目写 `glyph` 这一处翻转与分期 4 的开关同一个 PR 上**：默认居中要和「能关」一起到用户手里，那个 PR 带发版说明。
    性能（本机 3.11，最小值）：每个居中的框每次绘制约多 0.1–0.6 ms（单行文字只量一次排版框），50 个框约多 4–25 ms。
-4. 属性栏开关（agy 审 → 维护者看真页面）。
+4. 属性栏开关（agy 审 → 维护者看真页面）：manifest 行 `bbox_centering`（enum `glyph` / `layout`，只给脚本原样确切是 round / square
+   的框，自定义样式不给；还没有框时报项目默认，`overrides.centering_row`），前端画成「背景细项」摘要行里的一个开关
+   （`presentation/registry` 的 `centering`）；新建项目写 `glyph`（`emptyProject`），读档整份换掉项目字段、旧项目不沿用；
+   写回入口只数用户改动（项目默认那条不是可写回的改动）。看护 `tests/test_text_box_project_default.py` 末两条、
+   `web/src/components/inspector/textEffects.test.tsx`、`web/src/store/textBoxCentering.test.ts`。
 5. 发版后回信 TVM-R4SA。

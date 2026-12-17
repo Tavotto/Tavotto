@@ -60,6 +60,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { subscribeEvents } from '@/lib/api'
 import { handleServerEvent, reconcileInstalls, resetProjectErrorSeq, useServerEvents } from './useServerEvents'
+import { forgetProjectCentering } from '@/test/forgetProjectCentering'
 
 const mockPanels = vi.mocked(fetchPanels)
 const mockRefresh = vi.mocked(refreshProject)
@@ -115,6 +116,7 @@ const tick = async () => {
 const statusKey = () => useUiStore.getState().status?.key
 
 beforeEach(() => {
+  forgetProjectCentering()
   project = 'p1'
   mockPanels.mockReset()
   mockRefresh.mockReset().mockResolvedValue({} as never)

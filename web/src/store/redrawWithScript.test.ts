@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 import { useAssetStore } from './assetStore'
@@ -22,6 +22,7 @@ import {
   SCRIPT_BACKED_SOURCE_POLICY,
 } from '@/lib/artifactValidation'
 import { redrawOffered } from '@/lib/scriptedBitmaps'
+import { oldProject } from '@/test/oldProject'
 
 const world = vi.hoisted(() => ({ strictOk: false, status: 'needs_confirmation' as 'exact' | 'needs_confirmation', sha: '1'.repeat(64) }))
 const render = vi.fn()
@@ -58,7 +59,7 @@ const review = () => useSourceBackedReview.getState()
 const policies = () => render.mock.calls.map((c) => (c[2] as { source_policy?: string } | undefined)?.source_policy)
 
 async function seed(p = panel()) {
-  await S().switchDocument(emptyProject(), 'redraw-with-script-test')
+  await S().switchDocument(oldProject(), 'redraw-with-script-test')
   S().commit(literal('seed'), (d) => { d.objects.push(p) })
   useDocumentStore.setState({ past: [], future: [] })
 }

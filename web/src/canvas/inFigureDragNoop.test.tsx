@@ -30,7 +30,7 @@ import { flushPreviewFrame, resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import {
   startArrowDrag,
   startAxesDrag,
@@ -38,6 +38,7 @@ import {
   startElementGroupMove,
   startGroupResize,
 } from './interactions'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 
@@ -182,7 +183,7 @@ async function setup(overrides: PanelObject['overrides'] = []) {
   })
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_in_figure_noop')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_in_figure_noop')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(overrides))
   })

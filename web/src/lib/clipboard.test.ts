@@ -49,12 +49,14 @@ async function load() {
       import('@/store/selectionStore'),
       import('@/types/document'),
     ])
-  useDocumentStore.setState({
+  useDocumentStore.setState((s) => ({
+    // 与文字居中无关：按分期 4 之前的项目（没有项目默认的居中标记，见 `test/oldProject`）
+    projectMeta: { ...s.projectMeta, textBoxCentering: undefined },
     doc: types.canvasToDoc(types.emptyProject().canvases[0]),
     past: [],
     future: [],
     txn: null,
-  })
+  }))
   useSelectionStore.getState().set([])
   useUiStore.getState().setStatus(null)
   openedUi = useUiStore

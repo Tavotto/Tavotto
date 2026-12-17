@@ -19,8 +19,9 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { openSyncOverrides, useSyncOverrides } from '@/store/syncOverridesStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { SyncOverridesHost } from './SyncOverridesDialog'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -82,7 +83,7 @@ const target = (id: string) => document.body.querySelector(`[data-sync-target="$
 const syncDialog = () => document.body.querySelector('[data-dialog="sync-overrides"]')
 
 async function start(canvas: PanelObject[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_sync_dialog')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_sync_dialog')
   useDocumentStore.getState().commit(literal('放面板'), (d) => {
     d.objects.push(panel('p1', 'Fig1.pdf', [{ gid: 'axes_0.title', prop: 'text', value: '新标题' }]), ...canvas)
   })

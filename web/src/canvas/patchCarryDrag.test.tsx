@@ -36,9 +36,10 @@ import {
 } from '@/store/svgPreviewStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { toggleHidden } from '@/store/actions'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { OverlaySvg } from './OverlaySvg'
 import { startElementDrag, startElementGroupMove } from './interactions'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 
@@ -226,7 +227,7 @@ async function setup(overrides: PanelObject['overrides'] = []) {
   useUiStore.setState({ tool: 'select', snapEnabled: false, elementPanelId: 'p1', selectedGids: [] })
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_patch_carry')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_patch_carry')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(overrides))
   })

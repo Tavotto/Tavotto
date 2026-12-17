@@ -9,6 +9,7 @@ import { RelinkDialog } from '@/components/RelinkDialog'
 import { useClipboardStore } from '@/lib/clipboard'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { forgetProjectCentering } from '@/test/forgetProjectCentering'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -20,6 +21,7 @@ let host: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  forgetProjectCentering()
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)

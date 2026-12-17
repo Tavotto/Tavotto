@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const getChangePlan = vi.fn()
 const reviseChangePlan = vi.fn()
@@ -34,6 +34,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { canRevise } from '@/components/changePlan/changePlanModel'
 import { useDocumentStore } from './documentStore'
 import { REVISE_UNDO_BLOCKED, useChangePlanStore, versionsOf, type PlanEntry } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -109,7 +110,7 @@ beforeEach(async () => {
   applyChangePlanScript.mockReset().mockResolvedValue({ backup: 'fig/2', after_sha256: 'cc' })
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_script_revise')
+  await ds().switchDocument(oldProject(), 'd_script_revise')
   ds().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 10, y: 10, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })

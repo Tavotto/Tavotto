@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMessage, literal } from '@/i18n'
 import type { SubmissionCheckRequirement, SubmissionCheckResponse } from '@/lib/api'
-import { emptyProject, type PanelObject, type TextObject } from '@/types/document'
+import { type PanelObject, type TextObject } from '@/types/document'
 
 const submissionCheckPlan = vi.fn()
 const requestRender = vi.fn()
@@ -41,6 +41,7 @@ import {
   stopSubmitCheck,
   useSubmitStore,
 } from './submissionCheckActions'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -68,7 +69,7 @@ const text = (id: string, t: string): TextObject =>
 
 /** 两块画布：A（激活）一张 81.3 mm 的图；B 一张图 + 一个子图标签 */
 async function seedTwo(): Promise<{ a: string; b: string }> {
-  await s().switchDocument(emptyProject(), 'd_submit')
+  await s().switchDocument(oldProject(), 'd_submit')
   const a = s().activeCanvasId
   s().commit(literal('放入'), (d) => {
     d.page.w = 81.3

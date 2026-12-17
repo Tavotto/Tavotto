@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import type { PanelInfo } from '@/lib/api'
 import { useAssetStore } from './assetStore'
 import { startAutosave, useDocumentStore } from './documentStore'
@@ -20,6 +20,7 @@ import { activateCanvas, createCanvasAndActivate } from './canvasSession'
 import { fitStageNow } from './zoomToSelection'
 import { subscribePruneSelection } from '@/hooks/usePruneSelection'
 import { syncLoadedDocument } from './liveSync'
+import { oldProject } from '@/test/oldProject'
 
 /**
  * 两条工作流共享同一个对象模型（Prompt 09），**模式由激活画布上的图数推出**：恰好 1 张 = 单图编辑，
@@ -63,7 +64,7 @@ const reset = async () => {
     panels: [info('a.pdf'), info('b.pdf')],
     byId: { 'a.pdf': info('a.pdf'), 'b.pdf': info('b.pdf') },
   })
-  await s().switchDocument(emptyProject(), 'd_test')
+  await s().switchDocument(oldProject(), 'd_test')
   stopSync = startWorkspaceModeSync()
 }
 
@@ -112,7 +113,7 @@ describe('打开一张图 → 单图编辑', () => {
     openFastEdit('a.pdf')
     expect(ws().mode).toBe('fast_edit')
     // 换成另一个只有一张图的项目
-    await s().switchDocument(emptyProject(), 'd_other')
+    await s().switchDocument(oldProject(), 'd_other')
     expect(ws().mode).toBe('layout') // 空画布
     expect(openFastEdit('b.pdf')).toBe('editing')
     expect(ws().mode).toBe('fast_edit')
@@ -562,7 +563,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   it('会话恢复（载入一份只有一张图的文档）= 单图编辑，不需要存什么；两张图 = 排版', async () => {
     addFigureToLayout('a.pdf')
     const snapshot = structuredClone(s().doc)
-    await s().switchDocument(emptyProject(), 'd_blank')
+    await s().switchDocument(oldProject(), 'd_blank')
     expect(ws().mode).toBe('layout')
     await s().switchDocument(structuredClone(snapshot), 'd_restored')
     expect(ws().mode).toBe('fast_edit')

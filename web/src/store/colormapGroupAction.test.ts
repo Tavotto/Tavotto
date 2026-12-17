@@ -10,7 +10,8 @@ import { literal } from '@/i18n'
 import { setColormapOverride, setColormapOverrides } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -37,7 +38,7 @@ const GROUP = ['axes_0.fill_0', 'axes_0.collections_1', 'axes_1.colorbar']
 const ov = () => (useDocumentStore.getState().doc.objects[0] as PanelObject).overrides
 
 async function seed(overrides: PanelObject['overrides']) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_cmapgrp_' + Math.random())
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_cmapgrp_' + Math.random())
   useDocumentStore.getState().commit(literal('放对象'), (d) => {
     d.objects.push(panel(overrides))
   })

@@ -9,13 +9,14 @@ import { literal } from '@/i18n'
 import type { ChangePlan, ReviewComment } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
 
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanTranscript } from './ChangePlanTranscript'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -92,7 +93,7 @@ beforeEach(async () => {
   root = createRoot(host)
   run.mockReset().mockResolvedValue(true)
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null, runScript: run as never })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_review_script_card')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_review_script_card')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })

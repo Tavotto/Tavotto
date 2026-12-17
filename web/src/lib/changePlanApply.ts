@@ -10,6 +10,7 @@
  */
 import type { ChangePlanGroup, ChangePlanPatch } from '@/lib/api'
 import type { PanelOverride } from '@/types/document'
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
 
@@ -130,8 +131,16 @@ function stable(v: Json | undefined): string {
 
 /** 两份 override 列表规范化之后是不是同一件事（基线核对、撤销前核对用） */
 export function samePatches(a: readonly unknown[], b: readonly unknown[]): boolean {
-  return stable(canonicalPatches(a) as unknown as Json) === stable(canonicalPatches(b) as unknown as Json)
+  return stable(withoutMarkers(a) as unknown as Json) === stable(withoutMarkers(b) as unknown as Json)
 }
+
+/**
+ * 比较「这张图的修改是不是那一份」时不算项目默认的文字居中（`figure.text_box_centering`，ADR 0241）：它是文档写入口按项目字段
+ * 派生的标记，不是谁的修改——写下方案之后它会被自动补上，后端算 `base_patches` 时可能带着也可能没带。不改 `canonicalPatches`：
+ * 那是与后端 `patchspec.canonicalize` 对拍的同源对，这里只在比较这一步去掉。
+ */
+const withoutMarkers = (patches: readonly unknown[]): ChangePlanPatch[] =>
+  canonicalPatches(patches).filter((p) => !isProjectCenteringOverride(p))
 
 /** 方案的 patch → 文档里的 `PanelOverride`（形状相同，这里只是去掉多余字段、成为新对象） */
 export function toOverrides(patches: readonly ChangePlanPatch[]): PanelOverride[] {

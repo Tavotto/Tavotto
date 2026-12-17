@@ -641,17 +641,19 @@ export function UpdateSourceButton({ panel }: { panel: PanelObject }) {
   // 无从谈起，ADR 0013 §7），后端另有 runtime_asset_has_no_original_artifact
   // 硬拒绝兜底
   if (panel.fileKind === 'runtime') return null
+  // 只数用户的修改：项目默认的「文字上下居中」等标记不是可写回的改动（与对话框的 editCount 同一口径）
+  const edits = userEditCount(panel.overrides)
 
   return (
     <>
       <Button
         variant="secondary"
         size="sm"
-        disabled={!panel.overrides.length || readOnly}
+        disabled={!edits || readOnly}
         title={wb(
           readOnly
             ? 'readOnlyTitle'
-            : panel.overrides.length
+            : edits
               ? 'hasOverridesTitle'
               : 'noOverridesTitle',
         )}
@@ -719,7 +721,7 @@ export function useWriteBackTargets(): PanelObject[] {
         o.type === 'panel' &&
         // runtime 素材没有原件，写回入口整个不出现（后端另有硬拒绝兜底）
         o.fileKind !== 'runtime' &&
-        o.overrides.length > 0 &&
+        userEditCount(o.overrides) > 0 &&
         !isJustBakedBaseline(o),
     )
     const pick = (list: PanelObject[]) => {

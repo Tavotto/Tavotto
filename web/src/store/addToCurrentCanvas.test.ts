@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { useAssetStore } from './assetStore'
 import { activateCanvas, createCanvasAndActivate } from './canvasSession'
 import { useDocumentStore } from './documentStore'
@@ -23,6 +23,7 @@ import {
   startWorkspaceModeSync,
   useWorkspaceStore,
 } from './workspace'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -68,7 +69,7 @@ beforeEach(async () => {
   }))
   localStorage.clear()
   useWorkspaceStore.getState().clear()
-  await s().switchDocument(emptyProject(), 'd_addcur')
+  await s().switchDocument(oldProject(), 'd_addcur')
   const assets = [info('a.pdf'), info('b.pdf')]
   useAssetStore.setState({ panels: assets, byId: Object.fromEntries(assets.map((a) => [a.id, a])) })
   useRuntimeAssetStore.setState({

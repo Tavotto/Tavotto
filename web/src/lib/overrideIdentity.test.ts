@@ -16,8 +16,9 @@ import { restoreLayoutVersion, restorePanelOverrides, setOverride, setOverrides 
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type FigureDocument, type PanelObject, type PanelOverride } from '@/types/document'
+import { type FigureDocument, type PanelObject, type PanelOverride } from '@/types/document'
 import { isStaleIdentityOverride, stampOverrideIdentities } from './overrideIdentity'
+import { oldProject } from '@/test/oldProject'
 
 enablePatches()
 
@@ -60,7 +61,7 @@ const panel = (overrides: PanelOverride[]): PanelObject =>
   }) as PanelObject
 
 const doc = (overrides: PanelOverride[]): FigureDocument => {
-  const d = structuredClone(emptyProject().canvases[0]) as unknown as FigureDocument
+  const d = structuredClone(oldProject().canvases[0]) as unknown as FigureDocument
   return { ...d, objects: [panel(overrides)] } as FigureDocument
 }
 
@@ -145,7 +146,7 @@ describe('真实写入口：setOverride / setOverrides 经 documentStore 提交�
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     useRenderStore.getState().clear()
     useRenderStore.setState({ render: async () => {} })
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_identity')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'd_identity')
     const p = panel([])
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.objects = [p]
