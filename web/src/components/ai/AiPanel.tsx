@@ -1226,7 +1226,7 @@ function AssistantPanelBody() {
                     onRetryStalled={isDataFigureSession(it.turn) || it.turn.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
                   />
                 ) : (
-                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} />
+                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} onSay={(text) => void send({ source: 'history', text })} />
                 ),
               )}
               {hintShown && hint!.to === 'edit' && <RerouteHint to="data" onClick={reroute} />}
