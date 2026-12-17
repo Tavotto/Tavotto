@@ -345,7 +345,7 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       # 桌面发行构建固定 Rust 版本，不跟 stable 漂：1.100.0（2026-11-09）起 cargo 改了
       # target/<profile> 下中间产物的目录布局，tauri-build 按 OUT_DIR 往上三层推算
-      # target_dir，把 bundle.resources（sidecar/Tavotto、LICENSE）拷错了地方，
+      # target_dir，把 bundle.resources（sidecar/Tavotto、LICENSE.txt）拷错了地方，
       # target/release/ 下没有 sidecar/，下面「Windows 桌面壳探针」直接跑
       # target/release/Tavotto.exe 时找不到 sidecar（0.21.2 演练 run 43552993069 连红三次；
       # 固定 1.99.1 的对照 run 43562896986 通过）。升级前先确认 tauri-build 已适配新布局。
@@ -801,9 +801,10 @@ jobs:
           SIDECAR="$DEST/Tavotto.app/Contents/Resources/sidecar/Tavotto/Tavotto"
           test -x "$SIDECAR" || { echo "::error::.app 里没有可执行的 sidecar: $SIDECAR"; exit 1; }
           # 项目许可证随 .app 走（issue #182）：tauri.conf.json 的 bundle.resources
-          # 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE；只查「文件在」不够，
+          # 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE.txt（不叫 LICENSE：Windows 安装根同时是数据目录，
+          # 不分大小写会占住授权目录 license/，TVM-VCKA）；只查「文件在」不够，
           # 空文件或映射错了源也算在，所以还要认 AGPL 全文的抬头。
-          LIC="$DEST/Tavotto.app/Contents/Resources/LICENSE"
+          LIC="$DEST/Tavotto.app/Contents/Resources/LICENSE.txt"
           grep -q "GNU AFFERO" "$LIC" || { echo "::error::.app 里没有项目 LICENSE（AGPL 全文）: $LIC"; exit 1; }
           # 拷完再验一次签名：ditto 保不住签名的话，用户从 dmg 拖进
           # /Applications 的那一份也一样坏

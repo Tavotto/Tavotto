@@ -72,6 +72,17 @@ ALL_CHANGED = (
         ("set every text to 8pt", 8.0),
         ("所有文字设为 7 pt", 7.0),
         ("统一把全部 7pt 的字体", 7.0),
+        # pt 后面紧跟汉字 / font 前面紧挨汉字：词边界只按 ASCII 判（付费用户原话）
+        ("所有的字体都改为7pt大小", 7.0),
+        ("把所有字体改为7pt大小", 7.0),
+        ("所有font改为7pt", 7.0),
+        ("所有字体改为7磅大小", 7.0),
+        # 几件互不相干的要求写在一句里：按小句判，其余小句与文字无关就放过（来信 TVM-JR9W 的写法）
+        ("字号统一 7 pt、坐标从 4.5 起、图例与注释框换位", 7.0),
+        ("所有字体改为 7 pt，图例与注释框换位", 7.0),
+        ("所有字体改为7pt，线宽改为2pt", 7.0),  # 另一小句是别的度量
+        ("线宽 1 pt，所有字号 7 pt", 7.0),
+        ("所有字体改为7pt，边距 7pt", 7.0),
     ],
 )
 def test_clear_uniform_size_instructions_are_recognised(text, want):
@@ -87,7 +98,6 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "字体改为7pt",  # 没有全称词
         "所有字体放大 2pt",  # 相对量
         "所有字体加大一点",
-        "所有字体改为7pt，线宽改为2pt",  # 两个数值
         "所有字体至少7pt",  # 下限
         "所有字体在6到8pt之间",
         "所有字体改为7pt，除了标题",  # 例外
@@ -105,8 +115,21 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "Don't change all fonts to 7 pt",
         "keep all fonts unchanged and set the spacing to 7 pt",
         "make all fonts not 7 pt",
-        "所有字体改为7pt，边距 7pt",
         "把所有图的间距统一成7pt，字体不动",
+        # 别的小句可能是给「全图统一」开的口子：一律不认
+        "全图字号统一 7 pt，图例保持不变",
+        "所有字体改为7pt，图例保持原字号",
+        "所有字体改为7pt，标题 9 pt",
+        "标题、轴标签和图例统一改为7pt",
+        "所有字体改为7pt，把图放大一点",
+        "所有字体改为7pt，统一8pt",
+        # 点名某类文字、单位省略或说相对大小的小句（Codex P1）
+        "all fonts 7pt, title size 12",
+        "所有字体改为7pt，标题大一号",
+        "所有字体改为7pt，图例字小一点",
+        "所有字体改为7pt，标题12",
+        "所有字体改为7pt，再大一号",
+        "all fonts 7pt, size 9 for the rest",
     ],
 )
 def test_anything_ambiguous_is_not_recognised(text):
@@ -358,4 +381,6 @@ def test_the_font_note_is_attached_only_when_the_instruction_mentions_fonts():
     assert fontuniform.mentions_font("所有字体改为7pt") and fontuniform.mentions_font(
         "make fonts 7 pt"
     )
+    assert fontuniform.mentions_font("全部改为7pt大小")  # pt 紧挨汉字
     assert not fontuniform.mentions_font("把标题改成 new") and not fontuniform.mentions_font(None)
+    assert not fontuniform.mentions_font("adapt the layout")  # 单词里的 pt 不算

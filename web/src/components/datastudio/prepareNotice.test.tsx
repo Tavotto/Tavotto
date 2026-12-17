@@ -47,7 +47,14 @@ const one = <T extends Element = HTMLElement>(s: string): T => {
   return all[0]
 }
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
-const details = () => one<HTMLDetailsElement>('[data-prepare-privacy]')
+// 入口是一颗按钮（aria-expanded 表示浮层开没开），原文在浮层里（Portal 挂在 body 下，开着才在）
+const details = () => {
+  const b = one<HTMLButtonElement>('[data-prepare-privacy]')
+  return {
+    get open() { return b.getAttribute('aria-expanded') === 'true' },
+    get textContent() { return one('[data-prepare-privacy-text]').textContent ?? '' },
+  }
+}
 const mount = async () => {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -65,12 +72,10 @@ const sendOnce = async () => {
   await act(async () => { one<HTMLTextAreaElement>('[data-prepare-input]').form!.requestSubmit() })
   await flush()
 }
-// jsdom 的 <details> 不会因为改 `open` 自动发 toggle 事件：手动补发，模拟用户点开 / 收起
+// 模拟用户点入口开 / 收浮层（状态已一致就不点）
 const toggle = async (open: boolean) => {
-  await act(async () => {
-    details().open = open
-    details().dispatchEvent(new Event('toggle'))
-  })
+  if (details().open === open) return
+  await act(async () => { one<HTMLButtonElement>('[data-prepare-privacy]').click() })
 }
 
 beforeEach(() => {
@@ -100,12 +105,12 @@ describe('隐私说明首次自动展开', () => {
     await unmount()
   })
 
-  it('成功发送过一次整理要求：下次再进入是折叠的；发送当下不把正在看的说明收起', async () => {
+  it('成功发送过一次整理要求：记为看过，下次再进入是折叠的（浮层形态下发送后不再悬在对话上方）', async () => {
     seed()
     await mount()
+    expect(details().open).toBe(true)
     await sendOnce()
     expect(start).toHaveBeenCalledTimes(1)
-    expect(details().open).toBe(true)
     expect(window.localStorage.getItem(PREPARE_NOTICE_KEY)).toBe('1')
     await unmount()
     await mount()
@@ -162,7 +167,8 @@ describe('隐私说明按连接种类选句（后端给种类，前端不猜）'
     seed()
     useDataFigureStore.setState({ understandingChoice: c })
     await mount()
-    const t = details().textContent ?? ''
+    await toggle(true)
+    const t = details().textContent
     await unmount()
     return t
   }

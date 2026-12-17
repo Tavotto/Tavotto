@@ -40,3 +40,12 @@ export const FIELD_DISABLED = 'cursor-not-allowed opacity-40 hover:bg-field'
 
 /** 套在 `Button` 上、长得和同列的下拉一样的触发器（选择器等不是 `Select` 却要和下拉并排的控件用）：同一个框、同高、同内边距，铺满剩余宽度 */
 export const fieldBoxTrigger = cn(FIELD_BOX, FIELD_OPEN, 'w-full rounded-sm px-2 active:bg-field data-[state=open]:bg-field')
+
+/**
+ * 框右侧一整截就是按钮（2026-12-16 用户：「不要输入框内部套按钮」）：外壳加 `FIELD_WITH_ACTION`，
+ * 按钮（`Button variant="secondary"`）加 `FIELD_ACTION`——贴满框的右端、上下顶格，左侧一根与框同色的分隔线，
+ * 圆角由外壳裁掉。框里不再浮着一颗小胶囊钮。多颗并排时各自带分隔线。
+ */
+export const FIELD_WITH_ACTION = 'flex items-stretch overflow-hidden'
+export const FIELD_ACTION =
+  'h-auto shrink-0 self-stretch rounded-none border-l border-border/65 px-3 focus-visible:focus-ring-inset'

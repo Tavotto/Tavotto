@@ -20,9 +20,9 @@ vi.mock('@/lib/api', async (orig) => ({ ...(await orig<Record<string, unknown>>(
 let host: HTMLDivElement
 let root: Root
 
-async function mount(path = '/p/a', lastOpened = 1) {
+async function mount(path = '/p/a', lastOpened = 1, size?: 'card' | 'detail') {
   await act(async () => {
-    root.render(<RecentThumb path={path} lastOpened={lastOpened} />)
+    root.render(<RecentThumb path={path} lastOpened={lastOpened} size={size} />)
   })
   await act(async () => {})
 }
@@ -50,6 +50,23 @@ describe('RecentThumb', () => {
     expect(host.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
     expect(host.querySelector('[data-home-thumb="sketch"]')!.className).toContain('px-9')
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
+  })
+
+  it('详情卡：外框与斜线占位同尺寸，缩略图在框里居中', async () => {
+    api.fetchRecentThumb.mockResolvedValue({
+      kind: 'sketch',
+      rev: 'r1',
+      sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'rect', x: 1, y: 1, w: 5, h: 5 }] },
+    })
+    await mount('/p/d', 1, 'detail')
+    // 外框就是斜线占位那个框（同尺寸），装上缩略图后只是不画排线；缩略图在框里居中
+    const frame = host.querySelector<HTMLElement>('.hatch-box')!
+    expect(frame.className).toContain('h-37')
+    expect(frame.hasAttribute('data-filled')).toBe(true)
+    expect(frame.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
+    expect(frame.querySelector('[data-home-thumb="sketch"]')!.className).toContain('justify-center')
+    // 外框里不再套一圈「页面」框（用户 12-16：不要内框，图按比例直接居中）
+    expect(frame.querySelector('[data-thumb-page]')!.getAttribute('stroke')).toBe('none')
   })
 
   it('图面板：按序号取真实的图（带修订标识），超过上限的保留空框，图缺失时空框仍在', async () => {

@@ -186,7 +186,7 @@ def _font_values(manifest) -> dict[str, float]:
 def test_real_worker_bulk_sets_every_font_to_7_across_all_six_subplots(env, tmp_path, monkeypatch):
     """真 manifest：模型只给一条 `bulk`（所有字号 7），引擎在完整 manifest 上展开；改后真实渲染里每个可见文字都是 7。
 
-    同时盯住元素表：六个子图都有元素进表（改前只有子图 (a)）；方案不带 `no_effect` / `over_limit`、覆盖率全达到所以没有 `coverage` 键。"""
+    同时盯住元素表：六个子图都有元素进表（改前只有子图 (a)）；方案不带 `no_effect` / `over_limit`、覆盖率全达到（`coverage` 一行 reached == matched）。"""
     m, client, _figs, _fake, model, _retired = env
     real_dir = tmp_path / "real_bulk"
     real_dir.mkdir()
@@ -225,7 +225,12 @@ def test_real_worker_bulk_sets_every_font_to_7_across_all_six_subplots(env, tmp_
         assert out["state"] == "ready", out
         plan = out["plan"]
         assert [u for u in plan["unhandled"] if u["comment_id"] == "a1"] == []
-        assert "coverage" not in plan
+        (cov,) = plan["coverage"]
+        assert (
+            cov["prop"] == "fontsize"
+            and cov["value"] == 7
+            and cov["reached"] == cov["matched"] == len(before)
+        )
         (group,) = plan["groups"]
         changed_gids = {c["target_gid"] for c in group["changes"]}
         after = render(plan["candidate_patches"])["manifest"]

@@ -1993,7 +1993,6 @@
       "uninstallAria": "Uninstall {{name}}",
       "update": "Upgrade",
       "updateAria": "Upgrade {{name}}",
-      "userEmpty": "No packages installed yet.",
       "userTitle": "Installed by you",
       "envSection": "Environment",
       "builtinCountMeta": "{{count}} · read-only",
@@ -2001,8 +2000,6 @@
       "moreAria": "More actions for {{name}}",
       "autoInstall": {
         "title": "Environments allowed to install packages automatically",
-        "empty": "No environment is allowed to install packages automatically yet.",
-        "loading": "Loading…",
         "revoke": "Revoke"
       },
       "python": {
@@ -2027,7 +2024,6 @@
       "scripts": "Editable sources",
       "switch": "Switch project…",
       "dirPlaceholder": "Leave empty for the default location",
-      "effectivePath": "In use",
       "chooseFolder": "Choose…",
       "useDefault": "Reset to default",
       "showFullPath": "Show the full path of {{name}}",
@@ -2145,15 +2141,6 @@
       "integrations": "Integrations",
       "system": "System"
     },
-    "pageDesc": {
-      "project": "Where this project lives, how it runs, and write-back.",
-      "style": "How figures look: fonts, sizes and line widths.",
-      "spec": "What figures must meet: the rules checked before you submit.",
-      "export": "What the export dialog starts with.",
-      "ai": "Connect an AI to edit figures and fix scripts with it.",
-      "packages": "What is installed in this project’s Python environment.",
-      "about": "Version, updates and privacy."
-    },
     "search": {
       "placeholder": "Search settings",
       "label": "Search settings",
@@ -2166,6 +2153,7 @@
         "tutorial": "tutorial onboarding hints tips",
         "scripts": "scripts sources registry",
         "python": "python interpreter environment conda venv",
+        "workdir": "working directory run directory sandbox script directory project root relative path cwd",
         "writeBack": "write back original files overwrite backup",
         "spec": "spec journal checks font size column width",
         "formats": "formats pdf png svg tiff eps",

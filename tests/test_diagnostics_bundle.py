@@ -158,7 +158,7 @@ def test_get_bundle_still_works_and_keeps_the_old_three_files(client):
 def test_manifest_declares_its_own_schema(client):
     z = open_bundle(client.get("/api/diagnostics/bundle").data)
     manifest = json.loads(z.read("manifest.json"))
-    assert manifest["schema_version"] == 21
+    assert manifest["schema_version"] == 22
     assert manifest["frontend_snapshot_schema"] == 1
     assert manifest["trace_schema"] == 1
     assert manifest["privacy_mode"] == "safe-default"
@@ -627,6 +627,16 @@ def test_unexpected_error_enums_match_frontend():
 
     assert values("UNEXPECTED_ERROR_SOURCES") == set(dfe._ENUM_FIELDS["source"])
     assert values("UNEXPECTED_ERROR_NAMES") == set(dfe._ENUM_FIELDS["error_name"])
+
+
+def test_menu_ignored_phases_match_frontend():
+    """`menu.ignored` 的项目阶段是闭集：前端 types.ts 的 `MENU_IGNORED_PHASES` == 后端 `_ENUM_FIELDS`。"""
+    import re
+
+    ts = (REPO_ROOT / "web/src/diagnostics/types.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const MENU_IGNORED_PHASES = \[(.*?)\] as const", ts, re.S)
+    assert m
+    assert set(re.findall(r"'([a-z_]+)'", m.group(1))) == set(dfe._ENUM_FIELDS["project_phase"])
 
 
 def test_onboarding_closed_sets_match_frontend():
@@ -1540,7 +1550,7 @@ def test_custom_endpoint_url_keeps_only_its_origin_in_export_and_sent_bundle(cli
         assert (
             json.loads(z.read("manifest.json"))["schema_version"]
             == engine_diagnostics.BUNDLE_SCHEMA_VERSION
-            == 21
+            == 22
         )
     for rec in ai_providers.list_providers():
         ai_providers.delete(rec["id"])

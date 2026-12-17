@@ -29,10 +29,11 @@ const MODE_LABEL: Record<WorkdirMode, string> = {
   project: 'engine.workdirMode_project',
   project_root: 'engine.workdirMode_project_root',
 }
-const MODE_STATUS: Record<WorkdirMode, string> = {
-  sandbox: 'engine.workdirHintSandbox',
-  project: 'engine.workdirHintProject',
-  project_root: 'engine.workdirHintProjectRoot',
+//: 三档各一句悬停提示（取代原先标题下的多行说明）
+const MODE_TIP: Record<WorkdirMode, string> = {
+  sandbox: 'engine.workdirTip_sandbox',
+  project: 'engine.workdirTip_project',
+  project_root: 'engine.workdirTip_project_root',
 }
 const MODES: WorkdirMode[] = ['sandbox', 'project', 'project_root']
 
@@ -52,11 +53,6 @@ export function WorkdirRow() {
   const project = env?.project
   if (!project?.open || !project.workdir) return null
   const mode = project.workdir.mode
-  // 没决定过、因为用的是用户自己的 Python 而默认在脚本目录（ADR 0107 §二）：现状那句说出这个来由
-  const status =
-    project.workdir.implied_by === 'user_interpreter' && mode === 'project'
-      ? 'engine.workdirHintProjectNative'
-      : MODE_STATUS[mode]
   // 老服务端只有两档：它报的 `modes` 里没有第三档时不摆出来
   const available = MODES.filter((m) => (project.workdir?.modes ?? MODES).includes(m))
   const pick = async (next: WorkdirMode) => {
@@ -70,7 +66,6 @@ export function WorkdirRow() {
     // 所以控件按内容宽贴右缘（auto，组太窄才叠放）；错误是整行下面的 danger Notice（below）
     <SettingRow
       label={en('workdirLabel')}
-      status={t(status)}
       control="auto"
       below={error ? <Notice tone="danger">{error}</Notice> : undefined}
       data-settings-anchor="project.workdir"
@@ -83,6 +78,7 @@ export function WorkdirRow() {
         items={available.map((m) => ({
           value: m,
           label: t(MODE_LABEL[m]),
+          tip: t(MODE_TIP[m]),
           disabled: busy,
         }))}
       />

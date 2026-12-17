@@ -198,6 +198,16 @@ export function xScaleOf(roles: { xScale?: 'log' | 'linear' | null } | null | un
   return roles?.xScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.xScale : null
 }
 
+/** 这张是不是趋势一族（刻度类说明与切换只跟着它们） */
+export function isTrendCode(titleCode: string): boolean {
+  return TREND.includes(titleCode) || titleCode === 'line_err'
+}
+
+/** 纵轴刻度同理（`roles.yScale`）：只有趋势一族跟着换；不适用 = null。 */
+export function yScaleOf(roles: { yScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
+  return roles?.yScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.yScale : null
+}
+
 /** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */
 const X_BASIS_CODES = ['wide_first', 'grid', 'grid_named', 'design_block', 'design_levels', 'date', 'picked_user', 'picked_ai'] as const
 export type XBasisCode = (typeof X_BASIS_CODES)[number]

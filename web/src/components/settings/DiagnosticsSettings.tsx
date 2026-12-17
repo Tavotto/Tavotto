@@ -7,6 +7,7 @@ import { formatDateTime } from '@/i18n/format'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { apiUrl, withProject } from '@/lib/session'
 import { usePerfProbeStore } from '@/perf/probeStore'
+import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { useEnvStore } from '@/store/envStore'
 import { useContactStore } from '@/store/contactStore'
@@ -60,6 +61,7 @@ const DUPLICATED_ELSEWHERE = /^cli_/
 export function DiagnosticsSettings() {
   useTranslation('dialogs')
   const { env, refresh } = useEnvStore()
+  const hasProject = useProjectStore((s) => s.phase === 'open')
   const [checks, setChecks] = useState<Check[] | null>(null)
   /** 本页取数的时刻。**不叫「最近检测」**：后端那几条里有进程级缓存的，
    *  重取不等于重挑解释器，说成"刚检测过"就是在替它担保。 */
@@ -184,7 +186,8 @@ export function DiagnosticsSettings() {
       <FieldGroup data-settings-anchor="diagnostics.dev">
         {showContact && !contactOn && <WeComContactRow />}
         <DiagnosticDisclosure variant="row" title={st('diagnostics.devTitle')} data-diagnostics-dev>
-          <PerfProbeRow />
+          {/* 探针面板挂在画布上：主页（还没打开项目）没有它的落点 */}
+          {hasProject && <PerfProbeRow />}
           {env?.ok && (
             <>
               <DiagnosticItem

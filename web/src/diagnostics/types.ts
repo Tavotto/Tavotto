@@ -27,7 +27,7 @@
  * 11 = project.managed_environment_jobs（受管环境安装与换代事实）。
  * 与 `engine/diagnostics.py` 的同名常量是严格同源对。
  */
-export const BUNDLE_SCHEMA_VERSION = 21
+export const BUNDLE_SCHEMA_VERSION = 22
 /**
  * frontend-state.json 的 schema。
  *
@@ -449,6 +449,19 @@ export interface UnexpectedErrorEvent {
   message_hash: string
 }
 
+/**
+ * 系统菜单命令在「还没打开项目」时被忽略（来信 TVM-3W7D）。`operation` 是菜单 action id（`menu-save` 一类，
+ * 我们自己写死的小写键），`project_phase` 是当时的项目阶段——闭集，与后端 `_ENUM_FIELDS` 严格同源。
+ */
+export const MENU_IGNORED_PHASES = ['none', 'loading'] as const
+export type MenuIgnoredPhase = (typeof MENU_IGNORED_PHASES)[number]
+
+export interface MenuIgnoredEvent {
+  type: 'menu.ignored'
+  operation: string
+  project_phase: MenuIgnoredPhase
+}
+
 /* -------------------------------------------------------------------------- */
 
 export type DiagnosticEvent =
@@ -482,6 +495,7 @@ export type DiagnosticEvent =
   | InvariantViolationEvent
   | DiagnosticsExportEvent
   | UnexpectedErrorEvent
+  | MenuIgnoredEvent
 
 export type DiagnosticEventType = DiagnosticEvent['type']
 

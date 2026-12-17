@@ -14,9 +14,5 @@
   SBOM，`tests/test_retirement_scan.py` + package / exe smoke 那三步）；主语是闭包不是硬盘：
   测试的独立读取器、`scripts/dev/`、用户科学脚本自己的 fitz 都不算残留。`TAVOTTO_RENDER_BACKEND=pymupdf`
   是明确的 `backend_retired` 错误，不是回退。
-- **1.0 收敛纪律**（退出条件与缺陷分级见 `docs/1.0-release-readiness.md`）：
-  除非 correctness / safety / compatibility / release blocker，禁止扩大产品
-  能力，禁止趁机重写已稳定模块。新增核心不变式测试提交前必须手工反证一次
-  （空门禁比没有门禁更坏）。统一实施包（`docs/implementation/tavotto-foundation/`）的
-  RenderCore / 首开两条主线是**登记例外**（ADR 0053/0072；全表见 1.0-release-readiness §1.8）：
-  它们替换的是渲染闭包与环境准备，按实施包的 registry / enrollment 逐项取得资格，不是「趁机重写」。
+- **新增核心不变式测试提交前必须手工反证一次**（空门禁比没有门禁更坏）；不趁机重写已稳定模块。
+  （1.0 已正式发布，原「1.0 收敛纪律」与登记例外退役；`docs/1.0-release-readiness.md` 只作历史记录。）

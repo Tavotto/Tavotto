@@ -14,9 +14,12 @@ vi.mock('@/components/NativeConfirmDialog', () => ({ NativeConfirmDialog: () => 
 vi.mock('@/components/CloseGuardDialog', () => ({ CloseGuardDialog: () => null }))
 
 import { App } from '@/App'
-import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectStore } from '@/store/projectStore'
+import { useUiStore } from '@/store/uiStore'
+import { runMenuAction } from '@/hooks/menuActions'
+import { useLicenseStore } from '@/store/licenseStore'
+import { receiveActivateCode } from '@/lib/activateLink'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -46,11 +49,7 @@ afterEach(() => {
 describe('项目选择页的通知轨（#1040 B1）', () => {
   it('phase === none：引擎退出的修复卡出现，且只有一份', async () => {
     await act(async () => {
-      root.render(
-        <TooltipProvider>
-          <App />
-        </TooltipProvider>,
-      )
+      root.render(<App />)
     })
     expect(host.querySelector('[data-fake-picker]')).not.toBeNull()
     expect(host.querySelector('[data-engine-exited-card]')).toBeNull()
@@ -61,16 +60,57 @@ describe('项目选择页的通知轨（#1040 B1）', () => {
 
   it('选择页那份通知轨不贡献 role=alert（选择页自己的报错是唯一的 alert），assertive 播报区仍在', async () => {
     await act(async () => {
-      root.render(
-        <TooltipProvider>
-          <App />
-        </TooltipProvider>,
-      )
+      root.render(<App />)
     })
     const rail = host.querySelector('[data-picker-notification-host]')!
     expect(rail.querySelectorAll('[role="alert"]')).toHaveLength(0)
     expect(rail.querySelectorAll('[aria-live="assertive"]').length).toBeGreaterThanOrEqual(2)
     await act(async () => useExitNoticeStore.getState().setEngineExit('nonzero'))
     expect(rail.querySelectorAll('[role="alert"]')).toHaveLength(0)
+  })
+
+  it('没打开项目时收到激活链接：Pro 对话框出现，激活码已预填，且只有一份（ADR 0242）', async () => {
+    useLicenseStore.setState({
+      status: { enabled: true, licensed: false, state: 'none', features: [], needs_refresh: false } as never,
+      load: vi.fn(() => Promise.resolve()),
+    } as never)
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(document.querySelector('[data-pro-page]')).toBeNull()
+    await act(async () => {
+      await receiveActivateCode('TVK-ABCD-EFGH-JKMN')
+    })
+    expect(useUiStore.getState().proOpen).toBe(true)
+    expect(document.querySelectorAll('[data-pro-page]')).toHaveLength(1)
+    expect((document.querySelector('[data-license-input]') as HTMLInputElement).value).toBe('ABCDEFGHJKMN')
+    act(() => useUiStore.getState().setProOpen(false))
+    useLicenseStore.setState({ prefill: null } as never)
+  })
+})
+
+describe('项目选择页的设置（来信 TVM-3W7D）', () => {
+  afterEach(() => {
+    act(() => useUiStore.setState({ settingsOpen: false, settingsSection: null, proOpen: false }))
+  })
+
+  it('phase === none：菜单「设置…」真的把设置对话框开出来（以前这一层没挂它，点了毫无反应）', async () => {
+    await act(async () => {
+      // 不在外面套 TooltipProvider：生产里 App 之上没有它（main.tsx 直接渲染 App）
+      root.render(<App />)
+    })
+    expect(document.querySelector('[data-settings-shell]')).toBeNull()
+    await act(async () => runMenuAction('menu-settings'))
+    expect(document.querySelectorAll('[data-settings-shell]')).toHaveLength(1)
+    expect(document.querySelector('[data-section="packages"]')).toBeNull()
+  })
+
+  it('phase === none：「快捷键帮助」也开得出来（设置「通用」里那颗按钮、菜单都走它；Codex #3036）', async () => {
+    await act(async () => {
+      root.render(<App />)
+    })
+    await act(async () => runMenuAction('menu-shortcut-help'))
+    expect(document.querySelectorAll('[data-dialog="shortcut-help"]')).toHaveLength(1)
+    act(() => useUiStore.setState({ shortcutHelpOpen: false }))
   })
 })

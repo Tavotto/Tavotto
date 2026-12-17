@@ -14656,12 +14656,17 @@ _CONFIRMATION = re.compile(r"[0-9a-f]{64}")
 _CONFIRMATION_REASONS = ("confirmation_required", "reconstruction_changed")
 
 
+_STRUCTURAL_PATCHES = frozenset({("figure", "frame"), ("figure", "text_box_centering")})
+
+
 def _real_edits(patches) -> bool:
-    """patches 里有没有「结构性 FRAME 以外」的编辑——与前端 `originalArtifactOverrides` 同源（零编辑 = 原像素）。"""
+    """patches 里有没有「结构性 FRAME 与项目默认文字居中（ADR 0241）以外」的编辑——与前端
+    `artifactValidation.hasRealEdits` 同源（零编辑 = 原像素）。"""
     if not patches:
         return False
     return any(
-        (p["gid"], p["prop"]) != ("figure", "frame") for p in engine_patchspec.canonicalize(patches)
+        (p["gid"], p["prop"]) not in _STRUCTURAL_PATCHES
+        for p in engine_patchspec.canonicalize(patches)
     )
 
 
@@ -15251,6 +15256,39 @@ def api_handoff_render_status():
     if not project or not stem or not math.isfinite(since):
         return jsonify({"error": "参数无效", "code": "bad_handoff_query"}), 400
     return jsonify(engine_handoffreceipt.query(project, stem, since))
+
+
+@app.get(security.OPEN_PROJECTS_PATH)
+def api_handoff_open_projects():
+    """此刻在桌面里打开着的项目路径（ADR 0009 §1c）：MCP 进程在宿主给了空文件夹时据此并入允许范围。
+
+    认证由 guard 管：cookie / 完整 secret / scoped 只读 token（与 render-status 同一枚，只认 GET）。
+    响应只有 `projects`（绝对路径）与 `default`，没有项目名、设置或别的字段；教程副本、新手引导示例副本、
+    数据目录之下、已不是目录的路径不列。
+    """
+    data_root = engine_config.normalize_path_identity(engine_config.data_dir().resolve())
+    with _PROJECT_LOCK:
+        opened = [(c.id, c.path) for c in PROJECTS.values()]
+        default_id = DEFAULT_PROJECT
+    paths: dict[str, str] = {}
+    for pid, path in opened:
+        try:
+            real = Path(path).resolve()
+            ident = engine_config.normalize_path_identity(real)
+            under_data = ident == data_root or ident.startswith(data_root.rstrip(os.sep) + os.sep)
+            if (
+                under_data
+                or engine_tutorial.is_tutorial_path(real)
+                or engine_onboardingstage.is_stage_path(real)
+                or not real.is_dir()
+            ):
+                continue
+        except (OSError, ValueError, RuntimeError):
+            continue
+        paths[pid] = str(real)
+    resp = jsonify({"projects": list(paths.values()), "default": paths.get(default_id or "")})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/handoff/display-ack")

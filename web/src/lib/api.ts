@@ -5002,6 +5002,17 @@ export interface ChangePlanTodo {
   added?: boolean
 }
 
+/** 批量改动（「所有字号改 7」）的覆盖率（后端 `bulk_coverage`，ADR 0206 修订 2026-12-15）：规则选中 `matched` 个元素，改后真实渲染里有 `reached` 个达到目标值；`reached < matched` = 有没改到的 */
+export interface ChangePlanCoverage {
+  comment_id: string
+  prop: string
+  value: unknown
+  matched: number
+  reached: number
+  /** 没全达到时：没达到的那些在规则自己的选择范围里的分布（role 名 / 子图 gid（图级 = ''）→ 个数）；脚本核对的覆盖率不带 */
+  gaps?: { roles: Record<string, number>; axes: Record<string, number> }
+}
+
 export interface ChangePlan {
   id: string
   version: number
@@ -5026,6 +5037,8 @@ export interface ChangePlan {
   groups: ChangePlanGroup[]
   /** `note = 'partial_series'`：服务端判定图内覆盖改不全这个系列（点层 / 代理图例不跟着变），整条意见已改走脚本（`reason` 仍是 `needs_script`） */
   unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason; note?: 'partial_series' }[]
+  /** 方案里有批量改动时才有（全达到的也带）；没有 = 没有批量规则 */
+  coverage?: ChangePlanCoverage[]
   /** 审阅来源的方案里后端存的意见原文（`{id, text}` 之外还有锚点）：「改脚本做剩下的」按它取，前端只传 id */
   comments?: { id: string; text: string }[]
   /**
@@ -7177,6 +7190,9 @@ export interface AiDataRoles {
   replicates?: { groups: [string, string[]][] }
   /** 横轴按倍数取值（剂量、稀释倍数）时才有：趋势图此刻用的刻度；`linear` = 用户点了「改用线性刻度」（`answers.x_scale`） */
   x_scale?: 'log' | 'linear'
+  /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
+  y_scale?: 'log' | 'linear'
+  y_scale_note?: 'nonpositive'
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */

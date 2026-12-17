@@ -339,3 +339,37 @@ describe('组内编辑（ADR 0191）', () => {
     useIsolationStore.getState().clear()
   })
 })
+
+describe('「单独编辑」入口（#3004）：拖边改图幅 / ⌥ 拖边改留白只在单图编辑里', () => {
+  const alone = () => host.querySelector('[data-edit-alone]') as HTMLButtonElement | null
+
+  it('多图排版里的图内编辑：右端有「单独编辑」，且它不算出口（返回钮仍只有一颗）', async () => {
+    useUiStore.getState().setElementPanel('p1')
+    await mount()
+    expect(alone()?.textContent).toBe(t('stage.editAlone', { ns: 'workspace' }))
+    expect(backBtns()).toHaveLength(1)
+    // 一句话说清去哪、能做什么（⌥ 的写法随平台，由 ALT 给）
+    expect(alone()!.title).toContain(t('stage.editAloneTip', { ns: 'workspace', alt: 'ALT' }).split('ALT')[0])
+  })
+
+  it('单图编辑里（图内编辑与否）与没进图内编辑时都没有它', async () => {
+    useWorkspaceStore.getState().enterFastEdit('p1')
+    useUiStore.getState().setElementPanel('p1')
+    await mount()
+    expect(alone()).toBeNull()
+  })
+
+  it('点它 → 面板被带到自己的单图画布（真动作：模式变 fast_edit），不是只退出图内编辑', async () => {
+    const second = { ...panel, id: 'p2', x: 100 } as PanelObject
+    useDocumentStore.getState().commit(literal('第二张'), (d) => {
+      d.objects.push(second as CanvasObject)
+    })
+    useUiStore.getState().setElementPanel('p1')
+    await mount()
+    const canvases = useDocumentStore.getState().canvases.length
+    await act(async () => alone()!.click())
+    expect(useDocumentStore.getState().canvases.length).toBe(canvases + 1)
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    expect(alone()).toBeNull() // 到了单图编辑，入口自己消失
+  })
+})

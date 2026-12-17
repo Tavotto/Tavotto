@@ -46,6 +46,12 @@ export default interface Resources {
         "canvasUnavailable": "这条要加在画布上，但画布已变化或另有一份方案在生成，这次没有发出。",
         "commentsN_other": "{{count}} 条意见",
         "connect": "连接 AI",
+        "coverageAllGeneric_other": "{{count}} 处{{noun}}已全部改到位。",
+        "coverageAll_other": "{{count}} 处{{noun}}已全部改为 {{value}}。",
+        "coverageNounElement_other": "元素",
+        "coverageNounText_other": "文字",
+        "coveragePartialGeneric_other": "已将 {{count}} 处{{noun}}改到位，另有 {{rest}} 处未能改到。",
+        "coveragePartial_other": "已将 {{count}} 处{{noun}}改为 {{value}}，另有 {{rest}} 处未能改到。",
         "dataChangedAsk": "这会改动图里画的数据，要应用吗？",
         "dataChangedNo": "先不改",
         "dataChangedYes": "就这样改",
@@ -603,6 +609,7 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "toggle": "依据",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"
@@ -626,7 +633,11 @@ export default interface Resources {
         "xToLinear": "改用线性刻度",
         "xToLog": "改用对数刻度",
         "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
-        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
+        "yLog": "纵轴已采用对数刻度。",
+        "yNonPositive": "纵轴含 0 或负值，无法使用对数刻度，已按线性刻度绘制。",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+        "yToLinear": "纵轴改用线性刻度",
+        "yToLog": "纵轴改用对数刻度"
       },
       "batch": {
         "done": "已完成",
@@ -801,7 +812,6 @@ export default interface Resources {
         "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
         "pickLead": "点一张，放进画布接着改。",
         "readAgain": "重新读取",
-        "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
         "switchLabel": "候选画法",
         "unreadable": "非表格文件，暂无法分析。"
       },
@@ -879,7 +889,6 @@ export default interface Resources {
         "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
-        "note": "原文件不会改。",
         "wide": {
           "groups": "每列是一组",
           "heading": "数据排布",
@@ -4299,8 +4308,6 @@ export default interface Resources {
       "navLabel": "设置分区",
       "packages": {
         "autoInstall": {
-          "empty": "还没有环境被允许自动装包。",
-          "loading": "正在读取…",
           "revoke": "撤销",
           "title": "已允许自动装包的环境"
         },
@@ -4423,17 +4430,7 @@ export default interface Resources {
         "uninstallAria": "卸载 {{name}}",
         "update": "升级",
         "updateAria": "升级 {{name}}",
-        "userEmpty": "还没有安装过包。",
         "userTitle": "用户安装"
-      },
-      "pageDesc": {
-        "about": "版本、更新与隐私。",
-        "ai": "连接一个 AI，就能用它改图和修复脚本。",
-        "export": "导出对话框打开时的默认选择。",
-        "packages": "这个项目的 Python 环境里装了什么。",
-        "project": "当前项目的位置、运行环境与写回。",
-        "spec": "图要满足什么：投稿前检查用的规则。",
-        "style": "图长什么样：字体、字号与线宽。"
       },
       "project": {
         "allowWriteBack": "允许写回原始文件",
@@ -4444,7 +4441,6 @@ export default interface Resources {
         "copyPath": "复制 {{name}} 的完整路径",
         "current": "当前项目",
         "dirPlaceholder": "留空使用默认位置",
-        "effectivePath": "实际位置",
         "exportDir": "导出位置",
         "hideFullPath": "收起完整路径",
         "noScriptsSuffix": "（此项目的图暂不支持图内编辑）",
@@ -4485,6 +4481,7 @@ export default interface Resources {
           "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色 画布纸面 白色",
           "tutorial": "教程 新手 提示 引导",
           "updates": "更新 版本 升级",
+          "workdir": "运行目录 工作目录 沙盒 脚本目录 项目根目录 相对路径 cwd",
           "writeBack": "写回 原始文件 覆盖 备份"
         },
         "label": "搜索设置",
@@ -5806,8 +5803,6 @@ export default interface Resources {
       "projectEnvUnsupported": "项目环境 {{venv}} 的 Python {{version}} 版本不受支持。",
       "projectEnvUnusable": "项目环境 {{venv}} 中的 Python 无法启动，完整报错见诊断信息。",
       "projectEnvUseBuiltIn": "改回 {{product}} 内置环境",
-      "projectEnvUsing": "项目环境：{{path}}",
-      "projectEnvUsingSystem": "项目已改用：{{path}}",
       "projectEnvWhy": "内置环境没有 {{module}}，已自动改用项目环境。",
       "projectEnvWhySystem": "内置环境没有 {{module}}，已改用你为项目选择的现有环境。",
       "projectEnvWhySystemAuto": "内置环境没有 {{module}}，已自动改用这台机器上装着它的 Python。",
@@ -6086,11 +6081,7 @@ export default interface Resources {
       "workdirConfirmOk": "在脚本目录里运行",
       "workdirConfirmTitle": "改为在脚本目录里运行？",
       "workdirHintEmptyFigure": "这张图可能缺数据：{{script}} 要找的数据在沙盒里找不到，但在脚本所在的目录里找得到。",
-      "workdirHintProject": "脚本在自己的目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。",
-      "workdirHintProjectNative": "正在用你自己的 Python，脚本在自己的目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。想隔离就改回沙盒。",
-      "workdirHintProjectRoot": "脚本在项目根目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。",
       "workdirHintRuntime": "{{script}} 要找的数据在沙盒里找不到，但在脚本所在的目录里找得到。",
-      "workdirHintSandbox": "脚本在沙盒里运行，写出的文件不会碰项目；用 open 读相对路径的数据时会回退到脚本目录。",
       "workdirLabel": "脚本的运行目录",
       "workdirMode_project": "脚本目录",
       "workdirMode_project_root": "项目根目录",
@@ -6112,6 +6103,9 @@ export default interface Resources {
       "workdirRootConfirmTitle": "改为在项目根目录里运行？",
       "workdirSuggest": "如果脚本先检查文件在不在，或用专门的读取库读数据，这些在沙盒里找不到项目数据；可以改在脚本所在的目录运行。",
       "workdirSuggestButton": "改为在脚本目录里运行",
+      "workdirTip_project": "在脚本所在目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_project_root": "在项目根目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_sandbox": "写出的文件不会影响项目；读取相对路径的数据时回退到脚本目录。",
       "writeBackFutureNotice": "这张图里有用更新版本做的修改，这一版写不回去，原文件没动。",
       "writeBackMultipagePdfExport": "导出",
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
@@ -8920,6 +8914,9 @@ export default interface Resources {
       "grid": "网格布局",
       "row": "行布局"
     },
+    "menu": {
+      "needProject": "此功能需要先打开项目。"
+    },
     "nativeSession": {
       "aiFix": "让 AI 修复",
       "allowMcpEditing": "允许 MCP 编辑",
@@ -10145,6 +10142,9 @@ export default interface Resources {
       "batchView": "查看",
       "contextBarLabel": "工作区位置",
       "crumbsLabel": "当前对象",
+      "editAlone": "单独编辑",
+      "editAloneItem": "单独编辑这张图",
+      "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
       "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",

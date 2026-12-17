@@ -39,4 +39,28 @@ describe('scriptHandoffPrompt', () => {
     expect(a).toContain('另有 5 处')
     expect(a.split('\n').filter((l) => l.startsWith('- e')).length).toBe(20)
   })
+
+  const cov = (over: object = {}) => ({ comment_id: 'a1', prop: 'fontsize', value: 7, matched: 5, reached: 2, gaps: { roles: { text: 2, colorbar: 1, ticks: 1 }, axes: { axes_1: 2, axes_2: 1, axes_3: 1 } }, ...over })
+  const withCov = { groups: [g('g1', 'axes_0.xlabel', 'fontsize', 7)], coverage: [cov()] }
+
+  it('批量没改全：告诉脚本 Agent 还差哪些——属性、目标值、还差几处、role 与子图分布，不带图内文字', () => {
+    const out = scriptHandoffPrompt('所有字体改 7pt', withCov, { applied: true, unchecked: {}, labelOf })
+    expect(out).toContain('核对：fontsize 目标 7，共 5 处，图内已达到 2 处，还差 3 处没改到。')
+    expect(out).toContain('元素类型：text 2、colorbar 1、ticks 1')
+    expect(out).toContain('所在子图：axes_1 2、axes_2 1、axes_3 1')
+    expect(out).not.toContain('SECRET')
+    expect(out).toContain('已达到的不要动')
+    expect(out.indexOf('核对：')).toBeGreaterThan(out.indexOf('- axes_0.xlabel · fontsize → 7'))
+    expect(out.endsWith('（上面这些图内修改已经覆盖的部分除外）')).toBe(true)
+  })
+
+  it('全部达到 / 没有覆盖率 / 取消勾选过组：不加这段；没有分布（gaps）也给数字行', () => {
+    const base = { applied: true, unchecked: {}, labelOf }
+    expect(scriptHandoffPrompt('x', { ...withCov, coverage: [cov({ reached: 5 })] }, base)).not.toContain('核对：')
+    expect(scriptHandoffPrompt('x', { groups: withCov.groups }, base)).not.toContain('核对：')
+    expect(scriptHandoffPrompt('x', { ...withCov, groups: [...withCov.groups, g('g2', 'e', 'color', '#000000')] }, { ...base, unchecked: { g2: true } })).not.toContain('核对：')
+    const bare = scriptHandoffPrompt('x', { ...withCov, coverage: [cov({ gaps: undefined })] }, { applied: true, unchecked: {}, labelOf })
+    expect(bare).toContain('还差 3 处没改到')
+    expect(bare).not.toContain('元素类型')
+  })
 })

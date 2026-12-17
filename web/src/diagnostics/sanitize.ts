@@ -13,7 +13,7 @@
  * `as any` 掉之后的一切（运行期）。两道防线各有判据，少一道都有用例红。
  */
 import { HASH_PATTERN, diagnosticHash } from './hash'
-import { UNEXPECTED_ERROR_NAMES, UNEXPECTED_ERROR_SOURCES } from './types'
+import { MENU_IGNORED_PHASES, UNEXPECTED_ERROR_NAMES, UNEXPECTED_ERROR_SOURCES } from './types'
 import type { DiagnosticEvent, DiagnosticEventType, RecordedEvent } from './types'
 
 /**
@@ -254,6 +254,7 @@ export const EVENT_SCHEMA: Record<DiagnosticEventType, Record<string, FieldKind>
     error_name: ENUM(...UNEXPECTED_ERROR_NAMES),
     message_hash: HASH,
   },
+  'menu.ignored': { operation: KEY, project_phase: ENUM(...MENU_IGNORED_PHASES) },
 }
 
 function dragBegin(): Record<string, FieldKind> {

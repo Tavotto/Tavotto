@@ -58,6 +58,8 @@ interface LicenseState {
   /** 连续失败的联网操作数（成功清零；清掉失败提示不清零）：「重试过一次仍失败」的判据 */
   failCount: number
   busy: boolean
+  /** 激活链接（ADR 0242）带来的、校验过的码，等 Pro 页的 `LicenseRow` 填进格子（只预填、不提交）；填进去就清空 */
+  prefill: string | null
   /** 账户详情（类型 / 设备名额）：null = 还没取 / 取不到（那几行不画） */
   account: Extract<LicenseAccount, { ok: true }> | null
   /** 用量：`null` = 还没取；字段 `null` = 暂时算不准（界面写「用量暂不可用」） */
@@ -101,6 +103,7 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     failure: null,
     failCount: 0,
     busy: false,
+    prefill: null,
     account: null,
     usage: null,
     loadAccount: async () => {

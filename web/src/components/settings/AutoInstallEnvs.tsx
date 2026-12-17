@@ -19,7 +19,7 @@ export function autoInstallEnvLabel(env: Pick<ConvertAutoInstallEnv, 'kind' | 'n
 /**
  * 设置 → Python 库 →「已允许自动装包的环境」（ADR 0143 修订）：「生成可编辑版本」在某个环境里第一次缺包时问过一次、
  * 用户点了“装，以后这个环境都自动装”的环境都在这里；每行一个「撤销」，撤销后这个环境再缺包会重新问。
- * 一句话 + 每行一个按钮；没有任何环境时只有一句说明。
+ * 每行一个按钮；没有任何环境时整组不显示。
  */
 export function AutoInstallEnvsSection() {
   useTranslation('dialogs')
@@ -47,28 +47,24 @@ export function AutoInstallEnvsSection() {
     }
   }
 
+  // 没有（或还在读取）时整组不画：空着的一组只会多一个标题和一句「还没有」
+  if (!envs || envs.length === 0) return null
   return (
     <FormSection title={ai('title')} data-settings-anchor="packages.autoInstall" data-auto-install-envs>
       <FieldGroup>
-        {envs && envs.length > 0 ? (
-          envs.map((env) => (
-            <SettingRow key={env.key} label={autoInstallEnvLabel(env)} data-auto-install-env={env.key}>
-              <Button
-                variant="secondary"
-                size="md"
-                data-auto-install-revoke={env.key}
-                disabled={busy === env.key}
-                onClick={() => void revoke(env.key)}
-              >
-                {ai('revoke')}
-              </Button>
-            </SettingRow>
-          ))
-        ) : (
-          <p className="type-caption" data-auto-install-empty>
-            {envs === null ? ai('loading') : ai('empty')}
-          </p>
-        )}
+        {envs.map((env) => (
+          <SettingRow key={env.key} label={autoInstallEnvLabel(env)} data-auto-install-env={env.key}>
+            <Button
+              variant="secondary"
+              size="md"
+              data-auto-install-revoke={env.key}
+              disabled={busy === env.key}
+              onClick={() => void revoke(env.key)}
+            >
+              {ai('revoke')}
+            </Button>
+          </SettingRow>
+        ))}
       </FieldGroup>
     </FormSection>
   )

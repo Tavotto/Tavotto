@@ -168,7 +168,7 @@ describe('大文件：读取中的一句话与「取消」', () => {
     propose.mockResolvedValueOnce(cands([item('i1', 'line_band')]))
     await start()
     await open(0)
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 1 行，共 612万 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
   })
 
   const prog = (p: Partial<AiDataProgress>): AiDataProgress => ({ state: 'running', kind: 'overview', fraction: 0.42, indeterminate: false, cancellable: true, elapsed_s: 3, ...p })

@@ -93,6 +93,10 @@ Agent CLI 的 mcpUi / 进程退出摘录——里面有 WorkBuddy 的内部日�
 6. **拒绝结果有两种形状**：用户拒绝 = `isError: true`；出口审查 / PreToolUse 钩子拒绝 = **不带 isError 的纯文字**。
    文档只写了前一种。
 
+7. **没选工作目录时的 cwd 是一个空文件夹**（1.0.0 验收真机，2026-12-16）：新对话不选工作目录，会话进程 cwd =
+   `~/WorkBuddy/<时间戳>`，整个任务期间没有任何文件（含隐藏文件）。`RootAuthority` 取它为根（来源 `cwd`）会让桌面里
+   打开的项目全部 `path_out_of_scope`；现由 ADR 0009 §1c 处理（空文件夹 ∪ 桌面打开的项目）。
+
 ## Compatibility matrix
 
 | 组件 | 判定 | 依据 |
@@ -236,3 +240,14 @@ Tavotto Engine + Canvas
 5. **通过的判据**：拖动后，**持有 `session_id` 的那个 Tavotto 进程**的录制里出现
    `tools/call tavotto_apply_overrides` 且返回 `ok: true`，画布回到「已同步」且图例位置改变。
 6. 测完把「敏感信息保护」恢复为开启。
+
+### L3 补充：未选工作目录（ADR 0009 §1c）
+
+新对话**不选工作目录**（走 `~/WorkBuddy/<时间戳>`），桌面里打开项目 P：
+
+1. 先确认新文件夹确实为空（含隐藏文件）。
+2. `tavotto_guide`、`tavotto_layout_story`、`tavotto_data_inspect`、`tavotto_open_figure(project_path=P)` 不再回 `path_out_of_scope`；
+   `tavotto_health.root_authority.source` 为 `cwd+desktop_project`、`desktop_project.state` 为 `applied`。
+3. 负例：关掉桌面 → 回 `workspace_empty_desktop_off`，Agent 转述成一句能照做的话；桌面开着 Q 却传 P 的路径 →
+   `workspace_empty_desktop_other`；让 Agent 先在文件夹里写一个文件再调 → 仍成功（冻结）。
+4. 真 AI 模型调用只在维护者当面同意后做；L1 / 假宿主不需要。
