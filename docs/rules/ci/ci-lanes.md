@@ -151,6 +151,15 @@ test_same_sha_events_queue_and_never_cancel_each_other`、`TestConcurrency`。
   Gate 在 merge_group 上先读本 run 各 job 的**步骤**结论（步骤结论不受取消影响；Gate 为此有 `actions: read`、
   没有 write），经 `RUN_JOBS_FILE` 环境变量交给判定器，`root_failures` 写「job 显示名 · 失败步骤」。走环境变量
   而不是新参数：判定器取自默认分支，新参数在合入前会让旧判定器 argparse 报错。取不到就留空，不改变结论；
+* **陈旧组（2026-12-17，cla-check 第六处取消）**：队列踢出前面的组后，会销毁并重建后面的组；被销毁的组的 run
+  不会被 GitHub 取消，CLA 在其中读不到候选而红（`candidate absent or ambiguous` / `config_error`），其余重腿
+  仍空跑 50~80 分钟（2026-12-04~14 合并组 9 次 CLA 红里 8 次，另 1 次是收集步骤遇 `HTTP 503`）。`cla-check` 因此
+  多一个最后一步 `merge_group 陈旧组快速失败`：**只在**结构化信号（收集步骤的状态标记 `cla-stale-group` =
+  它读到的队列里 0 个条目匹配本组 base/head；或判定器结论 JSON 的 `reason == "config_error"`）**且**独立两次
+  （间隔 10 s）复核候选确已不在 mergeQueue 时才 `gh run cancel`；读不出队列、候选仍在、真没签署
+  （reason 不是 config_error）一律不取消、走原路只红。权限给 `cla-check` 加 `actions: write`。同时收集步骤的
+  `gh api` 套有界重试（3 次、10 s，只对 5xx / 网络错误，4xx 不重试），步骤自带 `timeout-minutes: 6`。
+  看护：`tests/test_cla_stale_group_failfast.py`（真跑抽出来的 bash + 假 gh）。
 * 生效判据（合入后核）：红组里 Gate 在红腿之后几分钟内出现 failure、summary 写出真红的「job · 步骤」、其余腿
   cancelled；若 Gate 没出结论（候选超时），回滚 = revert 本提交，Gate 与闭集本就没动。
 看护：`TestMergeGroupFailFast`（最后一步、只在 merge_group、不含判定、只有五腿拿 `actions: write`、

@@ -4125,9 +4125,12 @@ class TestMergeGroupFailFast:
             ), lines
             assert lines[1].endswith("|| true"), "取消失败不得改变本 job 已红的结论"
 
-    def test_only_the_five_heavy_legs_may_cancel_a_run(self):
+    def test_only_the_five_heavy_legs_and_the_cla_stale_group_step_may_cancel_a_run(self):
+        # 第六处是 cla-check 的「陈旧组快速失败」（形状与行为由 tests/test_cla_stale_group_failfast.py 钉）
         code = _code(CI)
-        assert code.count("gh run cancel") == len(self.HEAVY)
+        assert code.count("gh run cancel") == len(self.HEAVY) + 1
+        assert code.count("gh run cancel") == code.count('gh run cancel "$GITHUB_RUN_ID"')
+        assert "gh run cancel" in _code(_job(CI, "cla-check"))
         for job_id in ("ci-fast-gate", "ci-integration-gate"):
             assert "gh run cancel" not in _job(CI, job_id), f"{job_id} 不该取消 run"
 
@@ -4140,9 +4143,16 @@ class TestMergeGroupFailFast:
                 CI,
             )
         }
-        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）
+        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）；
+        # 第七个是 `cla-check`（最后一步「陈旧组快速失败」，只在 merge_group 且候选确已不在队列时取消）
+        cla = "cla-check"
+        assert re.search(
+            r"(?m)^    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n",
+            _job(CI, cla),
+        )
+        holders.discard(cla)
         assert holders == set(self.HEAVY) | {"cancel-superseded"}, holders
-        assert _code(CI).count("actions: write") == len(self.HEAVY) + 1
+        assert _code(CI).count("actions: write") == len(self.HEAVY) + 2
 
     @pytest.mark.parametrize("job_id", HEAVY)
     def test_cancel_comes_after_every_failure_artifact_upload(self, job_id):

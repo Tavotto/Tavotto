@@ -358,9 +358,12 @@ jobs:
     # 那一步最多再等 120 分钟：job 超时加 fast gate 自身的 10 分钟必须 ≤ check_response_timeout（180）− 30 分钟余量，
     # 所以是 140（merge_queue_ruleset.py 的关键路径看护用例会核）。
     timeout-minutes: 140
+    # 最后一步「陈旧组快速失败」取消本 run 要 actions: write（只在 merge_group 且候选已不在队列时才发取消；
+    # 与五条重腿同一约定，见 ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
       pull-requests: read
+      actions: write
     steps:
       # 判定的全部输入取自默认分支——**不 checkout 本次 revision**。
       # 与两个 Gate 取判定器同一个理由：被审的树不能参与判定自己。
@@ -474,6 +477,10 @@ jobs:
       # 同样对账：枚举条数 == 去重条数 == compare 自报的 total_commits，head 必须在其中。
       - name: 收集合并组候选的提交（只读元数据）
         if: github.event_name == 'merge_group'
+        # 重试预算：单次 gh 调用最坏 3 次尝试 + 2 个 10 s 间隔 = 额外 20 s（常态 0 s）；一轮采集约
+        # 3 + 5×队列前缀长度（≤4，服务预算上限）次调用，持续 5xx 的最坏情形约 8 分钟。常态整步约 30 s，
+        # 重试只为吸收短暂抖动，所以步骤时限取 6 分钟：持续故障在 6 分钟内如旧判红，不拖住队列。
+        timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -489,15 +496,35 @@ jobs:
           # 取数逻辑写成脚本落盘再执行：「等服务有预算」一步在队列变化后要原样重采一遍。
           cat > "$RUNNER_TEMP/cla-collect-group.sh" <<'COLLECT_GROUP'
           set -euo pipefail
+          # 有界重试：3 次尝试、间隔 10 秒，只对 5xx 与网络错误；4xx（404、403/429 限速等）立刻失败、不重试。
+          # gh 对所有失败都退出 1，只能看 stderr 的 `HTTP 5xx` / 网络错误文字分类（这里只决定「再试一次」，
+          # 不决定任何判定：试到头仍失败就照旧判红）。每次尝试的 stdout 先落临时文件、成功才输出，
+          # 重试不会把半截分页拼进 `> "$out"` 的目标文件。
+          gh_retry() {
+            local n=1 o e
+            o=$(mktemp "$RUNNER_TEMP/gh-retry-out.XXXXXX"); e=$(mktemp "$RUNNER_TEMP/gh-retry-err.XXXXXX")
+            while true; do
+              if "$@" > "$o" 2> "$e"; then
+                cat "$o"; cat "$e" >&2; rm -f "$o" "$e"; return 0
+              fi
+              cat "$e" >&2
+              if [ "$n" -ge 3 ] || ! grep -Eqi 'HTTP 5[0-9][0-9]|timed? ?out|connection (reset|refused)|unexpected EOF|no such host|temporary failure|TLS handshake' "$e"; then
+                rm -f "$o" "$e"; return 1
+              fi
+              echo "::notice::gh 调用遇到 5xx / 网络错误（第 $n 次），${CLA_GH_RETRY_DELAY:-10} 秒后重试。"
+              n=$(( n + 1 ))
+              sleep "${CLA_GH_RETRY_DELAY:-10}"
+            done
+          }
           if ! [[ "$GROUP_BASE" =~ ^[0-9a-f]{40}$ && "$GROUP_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::读不出合并组的 base / head：「$GROUP_BASE」「$GROUP_HEAD」"
             exit 1
           fi
           out="$RUNNER_TEMP/group-commits.json"
           cmp="repos/$REPO/compare/$GROUP_BASE...$GROUP_HEAD"
-          gh api --paginate "$cmp?per_page=100" --jq '.commits' > "$out"
+          gh_retry gh api --paginate "$cmp?per_page=100" --jq '.commits' > "$out"
           test -s "$out"
-          total=$(gh api "$cmp?per_page=1" --jq '.total_commits')
+          total=$(gh_retry gh api "$cmp?per_page=1" --jq '.total_commits')
           shas="$RUNNER_TEMP/group-shas.txt"
           jq -r '.[].sha' "$out" > "$shas"
           got=$(wc -l < "$shas" | tr -d ' ')
@@ -520,7 +547,7 @@ jobs:
                 nodes { id position baseCommit { oid } headCommit { oid }
                   pullRequest { number headRefOid baseRefName } } } } } }'
           queue() {
-            gh api graphql --paginate -f query="$query" -f owner="${REPO%%/*}" \
+            gh_retry gh api graphql --paginate -f query="$query" -f owner="${REPO%%/*}" \
               -f name="${REPO#*/}" -f branch=main
           }
           before="$RUNNER_TEMP/group-queue-before.json"
@@ -535,6 +562,14 @@ jobs:
           }
           collect_snapshot() {
             queue > "$before"
+            # 候选已不在队列（组已被销毁 / 被新组取代）：留一个状态标记给最后一步「陈旧组快速失败」，
+            # 不靠日志文字。0 个才算缺席；多于 1 个（含糊）不是陈旧信号，仍只红、不取消。
+            absent=$(jq -s -r --arg base "$GROUP_BASE" --arg head "$GROUP_HEAD" \
+              '[.[].data.repository.mergeQueue.entries.nodes[]
+                | select(.baseCommit.oid == $base and .headCommit.oid == $head)] | length' "$before")
+            if [ "$absent" = 0 ]; then
+              : > "$RUNNER_TEMP/cla-stale-group"
+            fi
             # 这里只选取要读的 PR；完整分页、唯一候选、连续位置由可信 gate 最终核验。
             jq -s -r --arg base "$GROUP_BASE" --arg head "$GROUP_HEAD" '
               [.[].data.repository.mergeQueue.entries.nodes[]] | sort_by(.position) as $q |
@@ -548,17 +583,17 @@ jobs:
               pr_before="$RUNNER_TEMP/group-pr-$n-before.json"
               pr_after="$RUNNER_TEMP/group-pr-$n-after.json"
               pr_commits="$RUNNER_TEMP/group-pr-$n-commits.json"
-              gh api "repos/$REPO/pulls/$n" > "$pr_before"
+              gh_retry gh api "repos/$REPO/pulls/$n" > "$pr_before"
               read -r pr_base pr_head <<< "$(jq -r '"\(.base.sha) \(.head.sha)"' "$pr_before")"
               [[ "$pr_base" =~ ^[0-9a-f]{40}$ && "$pr_head" =~ ^[0-9a-f]{40}$ ]] \
                 || { echo "::error::队列 PR base/head 无效"; exit 1; }
               pr_cmp="repos/$REPO/compare/$pr_base...$pr_head"
-              gh api --paginate "$pr_cmp?per_page=100" --jq '.commits' > "$pr_commits"
-              read -r compare_base pr_total <<< "$(gh api "$pr_cmp?per_page=1" \
+              gh_retry gh api --paginate "$pr_cmp?per_page=100" --jq '.commits' > "$pr_commits"
+              read -r compare_base pr_total <<< "$(gh_retry gh api "$pr_cmp?per_page=1" \
                 --jq '"\(.base_commit.sha) \(.total_commits)"')"
               [[ "$compare_base" =~ ^[0-9a-f]{40}$ && "$pr_total" =~ ^[1-9][0-9]*$ ]] \
                 || { echo "::error::队列 PR compare 无效"; exit 1; }
-              gh api "repos/$REPO/pulls/$n" > "$pr_after"
+              gh_retry gh api "repos/$REPO/pulls/$n" > "$pr_after"
               jq -n --slurpfile before "$pr_before" --slurpfile after "$pr_after" \
                 --slurpfile commits "$pr_commits" --arg compare_base "$compare_base" \
                 --argjson total "$pr_total" \
@@ -762,7 +797,65 @@ jobs:
           ARGS+=(--verification-not-before "$not_before"
                  --eligibility-nonce="$nonce"
                  --eligibility-json "$answer")
-          python3 -I "$TRUSTED/scripts/ci/cla_gate.py" "${ARGS[@]}"
+          # 结论同时落盘：最后一步「陈旧组快速失败」读它的 reason 字段（结构化原因码）。输出与退出码不变。
+          final="$RUNNER_TEMP/cla-final-verdict.json"
+          rc=0
+          python3 -I "$TRUSTED/scripts/ci/cla_gate.py" "${ARGS[@]}" > "$final" || rc=$?
+          cat "$final"
+          exit "$rc"
+
+      # **merge_group 陈旧组快速失败（最后一步，ci-lanes.md「合并组快速失败」）**：队列把前面的组踢出后会销毁
+      # 并重建后面的组，被销毁的组的 run 不会被 GitHub 取消，CLA 红了之后其余重腿还要空跑 50~80 分钟
+      # （2026-12-04~14 合并组 9 次 CLA 红里 8 次如此，见该节「陈旧组」条）。这一步只在两个**结构化**信号
+      # 之一成立**并且**独立复核「候选确已不在 mergeQueue」时才取消本 run：
+      #   信号一：收集步骤写出的状态标记 cla-stale-group（它自己读到的队列里 0 个条目匹配本组 base/head）；
+      #   信号二：判定器结论 JSON 的 reason == "config_error"（判定器的配置 / 输入不完整原因码）。
+      # 复核：连续两次（间隔 10 s）读 mergeQueue 都成功解析、且匹配本组 base/head 的条目数都是 0；
+      # 读不出来、解析不了、条目仍在，一律不取消。真没签署的判定不是 config_error，候选也还在队列里，
+      # 两道都不满足——走原路只红、不取消。取消只发一条请求，判红仍由两个 Gate（always()）给出；
+      # `|| true`：取消失败不改变本 job 已红。
+      - name: merge_group 陈旧组快速失败（候选已不在队列时取消本 run）
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -uo pipefail
+          signal=""
+          if [ -e "$RUNNER_TEMP/cla-stale-group" ]; then signal="收集步骤标记：候选不在 mergeQueue"; fi
+          for f in cla-verdict.json cla-final-verdict.json; do
+            if [ -s "$RUNNER_TEMP/$f" ] && jq -e '.reason == "config_error"' "$RUNNER_TEMP/$f" > /dev/null 2>&1; then
+              signal="判定器 reason=config_error"
+            fi
+          done
+          if [ -z "$signal" ]; then
+            echo "没有陈旧组信号（含真未签署）：不取消，按原路判红。"
+            exit 0
+          fi
+          # shellcheck disable=SC2016
+          candidates() {
+            gh api graphql --paginate -f query='query($owner:String!,$name:String!,$branch:String!,$endCursor:String) {
+              repository(owner:$owner,name:$name) { mergeQueue(branch:$branch) {
+                entries(first:100,after:$endCursor) { pageInfo { hasNextPage endCursor }
+                  nodes { baseCommit { oid } headCommit { oid } } } } } }' \
+              -f owner="${REPO%%/*}" -f name="${REPO#*/}" -f branch=main \
+              | jq -s -r --arg base "$GROUP_BASE" --arg head "$GROUP_HEAD" \
+                  '[.[].data.repository.mergeQueue.entries.nodes[]
+                    | select(.baseCommit.oid == $base and .headCommit.oid == $head)] | length'
+          }
+          for i in 1 2; do
+            n=$(candidates 2> /dev/null) || n=""
+            if ! [[ "$n" =~ ^[0-9]+$ ]] || [ "$n" != 0 ]; then
+              echo "信号「$signal」，但复核第 $i 次读不出队列或候选仍在（「${n:-空}」）：不取消。"
+              exit 0
+            fi
+            if [ "$i" = 1 ]; then sleep "${CLA_STALE_RECHECK_DELAY:-10}"; fi
+          done
+          echo "::warning::合并组候选已不在队列（$signal，两次复核均为 0）：取消本 run 其余 job，由 Gate 判红"
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   # ────────────────────────────────────────────────────────────────
   # 发行说明闸：用户可见的 PR 必须新增 docs/release-notes/unreleased/<主题>.md 片段
