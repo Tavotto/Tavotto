@@ -46,9 +46,28 @@ GATED_TIERS = frozenset({"user_env", "listed", "outward"})
 
 CODE_CONFIRM = "fix_confirmation_required"
 CODE_QUESTION = "fix_user_question"
+#: 这个环境正被另一个会话 / 进程改（`pool.mutating_environment` 的进程内租约或 `envfilelock` 的跨进程锁）：一个字节没动
+CODE_ENV_BUSY = "env_busy"
 #: 两步确认第一步的状态值（宿主按它判断「还没执行」）
 STATUS_CONFIRM = "needs_confirmation"
 STATUS_QUESTION = "needs_user_answer"
+
+#: 宿主里不给的三个工具各自「走得通的另一条路」：(回包说法, 交给用户的话)。
+#: convert_script 由 ADR 第 3 期补齐（交接单有消费者之后）；prepare_diagnostics 由第 11 期补齐；pick_file 宿主没有文件选择框，改由用户说出路径
+WITHHELD_ROUTES: dict[str, tuple[str, str]] = {
+    "convert_script": (
+        "宿主里的修复会话不做「重建为可编辑图」，这一步没有执行；请用户在 Tavotto 里操作。",
+        "这一步要在 Tavotto 里完成：请在 Tavotto 里点「重建为可编辑图」。",
+    ),
+    "prepare_diagnostics": (
+        "宿主里的修复会话不发送诊断包，这一步没有执行；请用户在 Tavotto 里操作。",
+        "要附诊断给作者：请在 Tavotto 里点「联系作者」并附上诊断。",
+    ),
+    "pick_file": (
+        "宿主里没有文件选择框，这一步没有执行；请用户直接说出文件路径。",
+        "请告诉我这个文件在电脑上的完整路径（我会只读它，不会改动）。",
+    ),
+}
 
 #: 预览里给用户看的一句话（要先点头的工具）；认不出的工具用通用句，参数原样列出
 GATE_NOTES: dict[str, str] = {
@@ -427,6 +446,16 @@ def call(
     if s.state == fixsession.STATE_FINISHED or s.cancel.is_set() or s.settling:
         raise fixsession.FixError("fix_session_ended", 409)
     reg = fixtools.REGISTRY.get(tool) if isinstance(tool, str) else None
+    if reg is not None and reg.name in WITHHELD_ROUTES and not offered(reg.name, s.ctx):
+        return {
+            "ok": False,
+            "code": "tool_unavailable",
+            "fix_id": s.id,
+            "tool": reg.name,
+            "executed": False,
+            "error": WITHHELD_ROUTES[reg.name][0],
+            "next": {"action": "ask_user", "question": WITHHELD_ROUTES[reg.name][1]},
+        }
     if reg is None or not offered(reg.name, s.ctx):
         return {
             "ok": False,
@@ -477,6 +506,8 @@ def call(
         )
     if card is not None and card.get("kind") == "choice":
         return _question_reply(s, card)
+    if s.last_code == CODE_ENV_BUSY:
+        return _busy_reply(s, reg.name)
     reply = {
         "ok": not out.get("is_error"),
         "fix_id": s.id,
@@ -492,6 +523,24 @@ def call(
             "没有经过 Tavotto 的验证运行：请用 tavotto_open_figure 重新打开这张图，确认问题真的消失了再告诉用户。"
         )
     return reply
+
+
+def _busy_reply(s, tool: str) -> dict:
+    """环境正被别处改（桌面里的修复 / 另一个宿主会话 / 依赖准备）：没改动，把「等一等再试」交给用户，不让模型循环重试。"""
+    return {
+        "ok": False,
+        "code": CODE_ENV_BUSY,
+        "fix_id": s.id,
+        "tool": tool,
+        "executed": False,
+        "error": "这个环境此刻正在被另一处修复使用，这一步没有改动任何东西。",
+        "next": {
+            "action": "ask_user",
+            "question": "Tavotto 里正在修这个环境，等它完成后再试？",
+            "options": ["等它完成后再试", "先不改环境"],
+        },
+        "state": public(s),
+    }
 
 
 def status(fix_id: str, *, describe_tools: list[str] | None = None) -> dict:

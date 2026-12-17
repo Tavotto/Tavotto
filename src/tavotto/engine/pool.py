@@ -5934,7 +5934,9 @@ def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
     目录里，active 那一代的 site-packages 一个字节不动，旧代上的 worker 可以跑完——
     锁仍然登记（新会话不起、包管理的原地作业不并发），只是不杀。
     """
-    with envlease.mutating(key, python):
+    from . import envfilelock
+
+    with envlease.mutating(key, python), envfilelock.hold(key, python):
         if python and shutdown:
             shutdown_workers_using(python)
         yield

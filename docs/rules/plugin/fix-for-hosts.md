@@ -6,9 +6,9 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 56
-改到: `tavotto_fix`、`engine/fixhost.py`、`bridge.fix_session()`
-主题: 宿主 AI 修复 → `fix-for-hosts.md`
-必守要点: 同一份 `run_tool`，不写第二套；无 `pick_file`；需确认的先预览不执行
+改到: `tavotto_fix`
+主题: 宿主修复 → fix-for-hosts.md
+必守要点: 两步确认
 -->
 
 - **形状**：一个合并工具 `tavotto_fix`，`mode = start | tool | status | finish`（修复箱 44 个工具不平铺成 MCP 工具）。`start` 要
@@ -29,6 +29,12 @@ order: 56
   `ask_user` 的 `choice` 卡不自动答：回 `needs_user_answer` + `next: ask_user`，把问题原样交给用户。
 - **读取范围收紧**：`ReadScope(include_home=False, extra_roots=授权工作区根)`——项目、解释器前缀、已授权根可读，主目录其余部分不可读；
   凭据硬拦（`DENY_*`）照旧。本机范围放开（`local_scope_active()`，ADR 0009 §1b）时才 `read_home=True`。
+- **不给的三个工具各有出路**（`fixhost.WITHHELD_ROUTES`，回 `tool_unavailable` + `next: ask_user`）：`convert_script` →「在 Tavotto 里点『重建为可编辑图』」
+  （第 3 期补齐）；`prepare_diagnostics` →「在 Tavotto 里点『联系作者』并附诊断」（第 11 期补齐）；`pick_file` → 请用户直接说出路径。
+- **跨进程环境锁**：`envlease` 只在进程内有效，桌面修复与宿主修复互相看不见；`pool.mutating_environment` 现在同时取 `envfilelock.hold`
+  （数据目录 `env-locks/` 下按环境路径的 flock / msvcrt 非阻塞文件锁，进程退出由系统释放；锁文件建不出来时放行）。所有往环境写包的路径
+  （修复工具装 / 卸包、依赖准备）共用它。拿不到 = `EnvironmentBusy`，安装执行器回 `env_busy`，宿主收到 `executed:false` +
+  `next: ask_user`「Tavotto 里正在修这个环境，等它完成后再试？」。未覆盖：`run_command`（任意命令）、`install_system_component`、`change_python`（只另建一代受管环境）。
 - **没有验证运行**：宿主会话没有 `application_runner`，`finish(fixed)` 回 `verified: false` 并指向重新 `tavotto_open_figure`。
 - **失败里的 `next`**：`missing_dependency` 与带 `missing_input` 的打开失败，桥在引擎带 `fixhost` 时附 `fix_target`（项目 + 项目相对脚本）、
   记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的

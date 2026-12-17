@@ -281,6 +281,96 @@ def test_withheld_tools_are_not_callable_in_the_host(project, name):
     assert body["ok"] is False and body["code"] == "tool_unavailable"
 
 
+def test_withheld_tools_point_at_a_route_that_works(project):
+    fix_id = _start(project)["fix_id"]
+    want = {
+        "convert_script": "重建为可编辑图",
+        "prepare_diagnostics": "联系作者",
+        "pick_file": "路径",
+    }
+    for name, words in want.items():
+        body = _body(_tool(fix_id, name, {"purpose": "x", "summary": "x"}))
+        assert body["code"] == "tool_unavailable" and body["executed"] is False, name
+        assert body["next"]["action"] == "ask_user" and words in body["next"]["question"], name
+
+
+# ------------------------------- 跨进程环境锁 -------------------------------------
+HOLDER = (
+    "import sys, time\n"
+    "from tavotto.engine import envfilelock\n"
+    "with envfilelock.hold('k', sys.argv[1]):\n"
+    "    print('held', flush=True)\n"
+    "    sys.stdin.readline()\n"
+)
+
+
+@pytest.fixture
+def other_process(tmp_path):
+    """另一个 Python 进程握着某个解释器环境的跨进程锁（共用同一份数据目录）；`release()` 让它放手。"""
+    import subprocess
+
+    procs = []
+
+    def hold(python: str):
+        p = subprocess.Popen(
+            [sys.executable, "-c", HOLDER, python],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent / "src")},
+        )
+        assert p.stdout.readline().strip() == "held"
+        procs.append(p)
+        return p
+
+    yield hold
+    for p in procs:
+        if p.poll() is None:
+            try:
+                p.stdin.write("\n")
+                p.stdin.flush()
+            except OSError:
+                pass
+        p.wait(timeout=20)
+        for f in (p.stdin, p.stdout):
+            try:
+                f.close()
+            except OSError:
+                pass
+
+
+def test_install_is_refused_while_another_process_mutates_the_same_environment(
+    project, monkeypatch, other_process, tmp_path_factory
+):
+    py = tmp_path_factory.mktemp("busyenv") / "python"
+    py.write_bytes(b"")
+    calls = []
+    from tavotto.engine import deprepair
+
+    monkeypatch.setattr(deprepair, "_pip_install", lambda *a, **k: calls.append(a) or (0, ""))
+    monkeypatch.setattr(
+        bridge,
+        "_fix_ctx_extras",
+        lambda _p: {"environments": {"e": str(py)}, "freezer": lambda python: "pip==24.0\n"},
+    )
+    holder = other_process(str(py))
+    fix_id = _start(project)["fix_id"]
+    _tool(fix_id, "install_packages", INSTALL)  # 预览
+    busy = _body(_tool(fix_id, "install_packages", INSTALL, confirm=True))
+    assert busy["code"] == "env_busy" and busy["executed"] is False and busy["ok"] is False
+    assert busy["next"]["action"] == "ask_user"
+    assert "Tavotto 里正在修这个环境" in busy["next"]["question"]
+    assert calls == []  # pip 一次都没被调到
+    # 相邻状态：对方放手之后，同一份（重新预览、确认的）调用就能走到安装
+    holder.stdin.write("\n")
+    holder.stdin.flush()
+    holder.wait(timeout=20)
+    holder.stdin.close()
+    _tool(fix_id, "install_packages", INSTALL)
+    _tool(fix_id, "install_packages", INSTALL, confirm=True)
+    assert len(calls) == 1
+
+
 # ------------------------------- 收尾 / 取消 -------------------------------------
 def test_finish_fixed_is_not_passed_off_as_verified(project):
     fix_id = _start(project)["fix_id"]

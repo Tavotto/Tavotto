@@ -168,3 +168,42 @@ def test_shutdown_settles_unfinished_sessions_and_releases_their_slot(box):
     assert s.state == fixsession.STATE_FINISHED and s.outcome == fixsession.OUTCOME_CANCELLED
     assert fixsession.SESSIONS.active() is None
     _ = Path  # 占位：路径库已导入供后续用例
+
+
+# --------------------------------------------------------------------------- 跨进程环境锁
+def test_env_file_lock_excludes_a_second_holder_and_is_released_afterwards(box):
+    from tavotto.engine import envfilelock, envlease
+
+    py = str(box.tmp / "venv" / "bin" / "python")
+    with envfilelock.hold("k", py):
+        with pytest.raises(envlease.EnvironmentBusy) as e:
+            with envfilelock.hold("k", py):
+                pass
+        assert e.value.code == envlease.ENVIRONMENT_MUTATING
+        with envfilelock.hold("k", str(box.tmp / "other" / "python")):  # 别的环境不受影响
+            pass
+    with envfilelock.hold("k", py):  # 放手之后又能拿
+        pass
+
+
+def test_pool_mutating_environment_takes_the_cross_process_lock(box):
+    from tavotto.engine import envfilelock, pool
+
+    py = str(box.tmp / "venv" / "bin" / "python")
+    with envfilelock.hold("x", py):
+        with pytest.raises(pool.EnvironmentBusy):
+            with pool.mutating_environment("x", py, shutdown=False):
+                raise AssertionError("不该进到这里")
+
+
+def test_env_file_lock_fails_open_when_the_lock_file_cannot_be_made(box, monkeypatch):
+    from tavotto.engine import envfilelock
+
+    def boom(*a, **k):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(envfilelock.os, "open", boom)
+    ran = []
+    with envfilelock.hold("k", str(box.tmp / "p")):
+        ran.append(1)
+    assert ran == [1]
