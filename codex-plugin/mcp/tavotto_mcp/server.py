@@ -541,7 +541,10 @@ def _tools() -> list[dict]:
                         "type": "array",
                         "items": {"type": "string", "enum": list(bridge.EXPORT_FORMATS)},
                     },
-                    "dpi": {"type": "integer", "description": "位图（PNG/TIFF）的分辨率，默认 600"},
+                    "dpi": {
+                        "type": "integer",
+                        "description": "位图（PNG/TIFF）的分辨率，默认 600。",
+                    },
                     "stem": {"type": "string", "description": "输出文件名主干"},
                     "out_dir": {
                         "type": "string",
@@ -551,7 +554,7 @@ def _tools() -> list[dict]:
                     "journal": {"type": "object"},
                     "explicit_confirm": {
                         "type": "boolean",
-                        "description": "用户明确要求「带着这些问题也要导出」时才置 true",
+                        "description": "有 error 或无法核验项时一张都不出，除非用户明确要求「带着这些问题也要导出」才置 true；不能绕过「含不支持的对象」的整页拒绝（layout_export_unfaithful）。",
                     },
                     "proof": {"type": "boolean", "description": "写 proof report，默认 true"},
                 },
@@ -697,6 +700,11 @@ def _tools() -> list[dict]:
         tools.append(_layout_render_tool())
     if bridge.layout_export_available():
         tools.extend(_layout_export_tools())
+        if (
+            bridge.journal_catalog_enabled()
+        ):  # journal_id 与期刊库总开关同一个门（见 `_add_journal_catalog_tools`）
+            for t in tools[-2:]:
+                t["inputSchema"]["properties"]["journal_id"] = _journal_id_prop()
     if bridge.reference_available():
         tools.extend(_reference_tools())
     if bridge.suggest_available():
@@ -1207,24 +1215,13 @@ def _layout_export_tools() -> list[dict]:
             "profile_id",
             {"type": "string", "description": "检查依据（出版规范 id）；缺省 = 通用可读性检查。"},
         ),
-        (
-            "journal_id",
-            {"type": "string", "description": "期刊 id / 全名 / 缩写（同 tavotto_open_figure）。"},
-        ),
         ("journal", {"type": "object", "description": "期刊自定义覆盖。"}),
     )
     return [
         {
             "name": "tavotto_layout_preflight",
             "title": "整页排版的投稿前检查",
-            "description": (
-                "只读、免费：对**整页排版**做投稿前检查——每张子图的图内检查（字号 / 线宽 / 字体 / 坐标轴 / 重叠…）"
-                "加画布级检查（画布对象线宽、画布文字压住图内文字、页边距、出血…），判据与桌面「问题」面板同一份。"
-                "回包与 tavotto_preflight 同形：errors / warnings / not_verifiable / suggestions / needs_confirm。"
-                "量不到 manifest 的子图（冻结快照、R 图、计算图表…）落在 not_verifiable，**不是通过**；"
-                "skipped_checks 列出本入口暂未接入、没核的项。每张子图会带排版里的改动现画一遍（与 tavotto_layout_render 同一份量）。"
-                "export_formats / export_dpi 给了就一并检查位图 dpi（导出前预估用）。"
-            ),
+            "description": "只读：检查整页排版，判据同问题面板。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
@@ -1233,7 +1230,13 @@ def _layout_export_tools() -> list[dict]:
                         "export_formats",
                         {"type": "array", "items": {"type": "string", "enum": formats_enum}},
                     ),
-                    ("export_dpi", {"type": "integer", "description": "打算导出的位图分辨率。"}),
+                    (
+                        "export_dpi",
+                        {
+                            "type": "integer",
+                            "description": "打算导出的位图分辨率；与 export_formats 一起给，就一并检查位图 dpi。回包与 tavotto_preflight 同形；无法核验的对象在 not_verifiable，不算通过。",
+                        },
+                    ),
                 ),
                 "required": ["project_path", "layout"],
                 "additionalProperties": False,
@@ -1242,27 +1245,21 @@ def _layout_export_tools() -> list[dict]:
         {
             "name": "tavotto_layout_export",
             "title": "导出整页排版（先预检）",
-            "description": (
-                "把**整页排版**（画布上所有子图 + 文字 / 箭头 / 形状）导出成文件：PDF / PNG / TIFF / SVG（EPS 与桌面一样画布范围没有）。"
-                "合成与桌面画布导出同一条链（RenderCore），产物核验与 tavotto_export 同一份。"
-                "**先跑整页预检**：有 error 或无法核验项且没有 explicit_confirm 时一张都不出（preflight_blocked）。"
-                "排版里有剪切蒙版、路径文字、原图字体、竖排文字、计算图表或冻结快照子图时整页拒绝（layout_export_unfaithful），"
-                "explicit_confirm 不能绕过——那是画不出来；请让用户在 Tavotto 桌面里导出。"
-                "SVG：含脚本子图时没有执行回执的 SVG 伴随件，该格式会在回包里以 partial 如实失败，PDF / PNG 不受影响。"
-                "pdf_options 与桌面导出对话框的 PDF 选项同名同义：pdf_panel_layers（子图分图层）、pdf_panel_bookmarks（书签）、"
-                "pdf_annotation_layer（标注图层）、pdf_text_attachment（文字附件），缺省全开。"
-                "同时写一份 proof report。子图会带排版里的改动现画一遍，不改用户的 .py 与排版文件。"
-            ),
+            "description": "导出整页排版（写文件）；有问题须确认，含不支持的对象整页拒绝。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
                     (
                         "formats",
-                        {"type": "array", "items": {"type": "string", "enum": formats_enum}},
+                        {
+                            "type": "array",
+                            "items": {"type": "string", "enum": formats_enum},
+                            "description": "要导出的格式。eps 与桌面一样整页排版没有（该格式如实失败）；含脚本子图时 svg 也会如实失败，pdf / png 不受影响。",
+                        },
                     ),
                     (
                         "dpi",
-                        {"type": "integer", "description": "位图（PNG/TIFF）的分辨率，默认 600"},
+                        {"type": "integer", "description": "位图（PNG/TIFF）的分辨率，默认 600。"},
                     ),
                     ("stem", {"type": "string", "description": "输出文件名主干，缺省 = 排版名"}),
                     (
@@ -1278,14 +1275,15 @@ def _layout_export_tools() -> list[dict]:
                         {
                             "type": "object",
                             "properties": {
-                                k: {"type": "boolean"}
-                                for k in (
-                                    "pdf_panel_layers",
-                                    "pdf_panel_bookmarks",
-                                    "pdf_annotation_layer",
-                                    "pdf_text_attachment",
+                                k: {"type": "boolean", "description": d}
+                                for k, d in (
+                                    ("pdf_panel_layers", "子图分图层"),
+                                    ("pdf_panel_bookmarks", "子图书签"),
+                                    ("pdf_annotation_layer", "标注图层"),
+                                    ("pdf_text_attachment", "文字附件"),
                                 )
                             },
+                            "description": "与桌面导出对话框的 PDF 选项同名同义，缺省全开。",
                             "additionalProperties": False,
                         },
                     ),
@@ -1293,7 +1291,7 @@ def _layout_export_tools() -> list[dict]:
                         "explicit_confirm",
                         {
                             "type": "boolean",
-                            "description": "用户明确要求「带着这些问题也要导出」时才置 true",
+                            "description": "有 error 或无法核验项时一张都不出，除非用户明确要求「带着这些问题也要导出」才置 true；不能绕过「含不支持的对象」的整页拒绝（layout_export_unfaithful）。",
                         },
                     ),
                     ("proof", {"type": "boolean", "description": "写 proof report，默认 true"}),
@@ -1562,6 +1560,8 @@ JOURNAL_ID_TOOLS = (
     "tavotto_normalize_figure",
     "tavotto_preflight",
     "tavotto_export",
+    "tavotto_layout_preflight",
+    "tavotto_layout_export",
 )
 
 
@@ -1741,18 +1741,23 @@ def _review_feedback_tools() -> list[dict]:
     ]
 
 
+def _journal_id_prop() -> dict:
+    return {
+        "type": "string",
+        "description": (
+            "内置期刊库的期刊：直接写 id、全名或常见缩写即可（如 Nature、Nat Commun；不分大小写与标点），"
+            "唯一命中就用，回包写出解析到的 journal_resolved.id；多个命中回 journal_ambiguous + 候选。"
+            "等于中性底规范 + 该期刊的覆盖，不能与 profile_id / journal 同时给。"
+        ),
+    }
+
+
 def _add_journal_catalog_tools(tools: list[dict], by_name: dict) -> None:
     """内置期刊库的 Agent 入口（ADR 0155 §9）。**只在总开关打开时调用**：关着时 tools/list 里既没有
     `tavotto_list_journals`，各工具的 schema 里也没有 `journal_id`。"""
     for name in JOURNAL_ID_TOOLS:
-        by_name[name]["inputSchema"]["properties"]["journal_id"] = {
-            "type": "string",
-            "description": (
-                "内置期刊库的期刊：直接写 id、全名或常见缩写即可（如 Nature、Nat Commun；不分大小写与标点），"
-                "唯一命中就用，回包写出解析到的 journal_resolved.id；多个命中回 journal_ambiguous + 候选。"
-                "等于中性底规范 + 该期刊的覆盖，不能与 profile_id / journal 同时给。"
-            ),
-        }
+        if name in by_name:  # 整页排版的两个工具在后面才追加，由 `_tools()` 末尾补
+            by_name[name]["inputSchema"]["properties"]["journal_id"] = _journal_id_prop()
     if bridge.fix_to_journal_available():
         tools.append(_fix_to_journal_tool())
         tools.append(_make_journal_ready_tool(by_name["tavotto_open_figure"]))

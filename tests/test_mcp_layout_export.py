@@ -524,3 +524,24 @@ def test_confirmed_line_art_panel_is_judged_by_the_line_art_floor(client, projec
     assert len(issues) == 1 and issues[0]["object_ids"] == ["o_raster01"]
     assert issues[0]["detail"]["min_dpi"] == 600 and round(issues[0]["detail"]["dpi"]) == 400
     assert issues[0]["detail"]["rule_path"] == "min_raster_dpi_line_art"
+
+
+def test_layout_preflight_resolves_a_journal_name_like_the_other_tools(client, project):  # noqa: F811
+    """`journal_id` 与单图工具同一条宽松解析（全名 / 缩写，回包 `journal_resolved`）；期刊库总开关关着时这个参数不出现。"""
+    _write(project)
+    tools = {t["name"]: t for t in client.call("tools/list")["result"]["tools"]}
+    for name in ("tavotto_layout_preflight", "tavotto_layout_export"):
+        assert "journal_id" in tools[name]["inputSchema"]["properties"], name
+    res = client.call(
+        "tools/call",
+        {
+            "name": "tavotto_layout_preflight",
+            "arguments": {**_target(project), "journal_id": "Nat Commun"},
+        },
+    )["result"]
+    assert not res.get("isError"), res
+    body = res["structuredContent"]
+    assert (
+        body["journal_resolved"]["id"]
+        and body["journal_ref"]["id"] == body["journal_resolved"]["id"]
+    )
