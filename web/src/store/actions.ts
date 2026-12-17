@@ -984,6 +984,26 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   if (openNaming) startNamedNode()
 }
 
+/**
+ * 写入脚本 / 恢复脚本样式之前，把还没落进项目文件的排版先存好（不弹命名框，不要用户先点一次保存）。
+ * 与 ⌘S 同一条路：先 `saveNowWithResult()` 冲刷，再在项目文件仍落后时 `writeBoundProjectFile`（老数据 / 开关关着的路）。
+ * 回 true = 此刻这份排版的项目文件已是最新；false = 没存成（冲突 / 失败 / 切走 / 只读窗口 / 还没有项目文件），
+ * 状态条上已经把话说完（冲突与重试与 ⌘S 同一套出口），调用方只需停手。没有项目文件的新排版**不静默起名**——回 false。
+ */
+export async function saveLayoutForScriptWrite(): Promise<boolean> {
+  if (getWindowHold()) return false
+  finishFocusedRichText()
+  finishActiveGesture()
+  const ctx = captureSaveContext()
+  if (!ctx.file) return false
+  const { state } = await saveNowWithResult()
+  if (!stillCurrent(ctx)) return false
+  if (reportSaveTrouble(state, ctx)) return false
+  if (activeProjectFile()?.dirty && !(await writeBoundProjectFile(ctx))) return false
+  const after = activeProjectFile()
+  return stillCurrent(ctx) && !!after && !after.dirty
+}
+
 /** 保存没成时按结果说一句话（⌘S 的两条路共用）；回 true = 有事，调用方不再往下做 */
 function reportSaveTrouble(state: SaveState, ctx: SaveContext): boolean {
   const ui = useUiStore.getState()
