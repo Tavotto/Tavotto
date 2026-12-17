@@ -22,7 +22,7 @@ import { msg, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
 import { isCopyGid } from '@/lib/figureElementCopy'
 import { overrideCounts } from '@/lib/overrideCounts'
-import { switchKindOf } from '@/lib/shapeSwitch'
+import { switchKindOf, switchTargets } from '@/lib/shapeSwitch'
 import { MOD } from '@/lib/utils'
 import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
 import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
@@ -315,15 +315,18 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
     <>
     <IdentityFrame
       path={
-        title != null && (
+        // 类型行只在有话可说时占一行：能切换类型（它是切换入口）或多选（写摘要）。单选一张图 / 一段文字时
+        // 名字左边的图标已经在说类型，上面再写一个「图」是空占一行（2026-12-17 维护者：浪费一行）
+        title != null && (!one || switchTargets(objs).length > 0) && (
           <>
-            {/* 类型写在路径行（与图内元素的路径同一个位置）；它同时是类型切换的入口 */}
             <ObjectKindSwitch objs={objs} />
             {!one && <span className="min-w-0 truncate">{summarize(objs)}</span>}
           </>
         )
       }
       chips={
+        // 没有状态时给 null：空片段也是真值，会撑出一行空的 24px
+        (locked || hidden) && (
         <>
           {locked && (
             <StateChip
@@ -344,6 +347,7 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
             />
           )}
         </>
+        )
       }
       icon={<Icon size={ICON_SIZE.md} />}
       name={title != null ? <NameHeading>{title}</NameHeading> : <ObjectKindSwitch objs={objs} />}

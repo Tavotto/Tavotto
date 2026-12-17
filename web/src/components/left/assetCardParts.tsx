@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { t as translate } from '@/i18n'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { nameTail } from '@/lib/assetCardText'
@@ -26,10 +26,9 @@ export function CardPreview({ children, empty = false }: { children: ReactNode; 
 type MetaPart = string | { text: string; title?: string; path?: boolean } | null | undefined
 
 /**
- * 卡片文字区：第一行名字（+ 一个 16px 的标记位），第二行元数据用「·」串起来、
- * 使用次数靠右。两行都是单行截断，长文件名 / 长状态不会把卡片撑高。
- * 名字是正文档（12），元数据 11：主文字与 meta 之间要有 2px 的台阶，不能只靠颜色分层
- * （宪法第六节；左栏审计 L02）。
+ * 卡片文字区：只有一行——名字（+ 一个 16px 的标记位）与右端的使用次数。
+ * 格式 / 尺寸 / 来源这些元数据不再单占一行（2026-12-17 维护者：这一行可以省掉），收进名字的悬停提示与可达名；
+ * 扩展名本来就在文件名里。名字单行截断，长文件名不会把卡片撑高。
  */
 export function CardMeta({
   name,
@@ -47,39 +46,21 @@ export function CardMeta({
   extra?: ReactNode
 }) {
   const shown = parts.filter((p): p is Exclude<MetaPart, null | undefined> => p != null)
+  const details = shown.map((p) => (typeof p === 'string' ? p : p.title ?? p.text))
+  const usedText = used > 0 ? translate('assets.cardUsed', { ns: 'workspace', count: used }) : null
+  const title = [name, ...details, usedText].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col gap-0.5 px-1.5 py-1.5">
-      <p className="flex items-center gap-1 text-sm">
-        <span className={cn('min-w-0 flex-1', selected ? 'font-medium text-ink' : 'text-ink')} title={name}>
+      <p className="flex items-center gap-1 text-sm" title={title}>
+        <span className={cn('min-w-0 flex-1', selected ? 'font-medium text-ink' : 'text-ink')}>
           {/* 截断时保留扩展名和结尾几位（Fig2_corr…ation.pdf）：用户靠结尾的编号与扩展名区分文件 */}
-          <MiddleEllipsis text={name} tail={nameTail(name)} />
+          <MiddleEllipsis text={name} tail={nameTail(name)} title={false} />
         </span>
+        {/* 元数据只给读屏念（视觉上收进 title），不占行 */}
+        {details.length > 0 && <span className="sr-only">{details.join(' · ')}</span>}
         {marker}
-      </p>
-      <p className={cn('flex items-center gap-1 type-meta tabular-nums', selected && 'text-ink-2')}>
-        {shown.map((part, i) => (
-          <Fragment key={i}>
-            {i > 0 && (
-              <span aria-hidden className="shrink-0">
-                ·
-              </span>
-            )}
-            <span
-              className={cn('truncate', i === 0 ? 'shrink-0' : 'min-w-0')}
-              title={typeof part === 'string' ? undefined : part.title}
-            >
-              {typeof part === 'string' ? (
-                part
-              ) : part.path ? (
-                <MiddleEllipsis text={part.text} kind="path" title={false} />
-              ) : (
-                part.text
-              )}
-            </span>
-          </Fragment>
-        ))}
         {used > 0 && (
-          <span className="ml-auto shrink-0 pl-1" title={translate('assets.cardUsed', { ns: 'workspace', count: used })}>
+          <span className={cn('shrink-0 pl-1 type-meta tabular-nums', selected && 'text-ink-2')} aria-label={usedText ?? undefined}>
             ×{used}
           </span>
         )}

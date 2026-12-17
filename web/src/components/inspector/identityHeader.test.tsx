@@ -184,19 +184,18 @@ afterEach(async () => {
 })
 
 describe('标题说得出「我在改的是什么」（T01）', () => {
-  it('画布文字：类型是文字，名字是那句话', async () => {
+  // 不能切换类型的单选：类型由名字左边的图标说，上面不再单占一行写类型词（2026-12-17 维护者：浪费一行）
+  it('画布文字：名字是那句话，没有类型那一行', async () => {
     await seed([textObj], ['t1'])
     await mount()
-    expect(kind()).toBe(t('objectType.text', { ns: 'common' }))
+    expect(kind()).toBeNull()
     expect(title()).toContain('图注：反应速率随温度上升')
-    // 类型不是从名字里读出来的：两格分开写
-    expect(kind()).not.toBe(title())
   })
 
-  it('面板：类型是图片 / 面板，名字是文件名', async () => {
+  it('面板：名字是文件名，没有类型那一行', async () => {
     await seed([panel], ['p1'])
     await mount()
-    expect(kind()).toBe(t('objectType.panel', { ns: 'common' }))
+    expect(kind()).toBeNull()
     expect(title()).toContain('Fig1_kinetics')
   })
 
