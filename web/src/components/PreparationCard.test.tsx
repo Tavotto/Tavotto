@@ -1102,7 +1102,7 @@ describe('主按钮就是后端给的那件事', () => {
     expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy 等 2 个组件')
     expect(primary()?.dataset.prepPrimary).toBe('prepare_dependencies')
     expect(primary()?.textContent).toBe('安装')
-    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络），不会改动你自己的 Python。')
+    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络）。')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-row="installs"]')?.textContent).toContain('numpy, pandas')
     mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'preparing_environment', observation_seq: 2 }) })

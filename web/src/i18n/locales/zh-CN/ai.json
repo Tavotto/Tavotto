@@ -1060,7 +1060,7 @@
         "checking": "正在检查结果…",
         "cancelling": "正在停止…"
       },
-      "cancelTip": "停止本次整理，原文件不会被修改。",
+      "cancelTip": "停止本次整理",
       "ready": "整理完成",
       "failed": "{{reason}}。",
       "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
@@ -1268,7 +1268,7 @@
       "placesN_other": "{{count}} 处",
       "commentsN_other": "{{count}} 条意见",
       "notesN_other": "{{count}} 条批注",
-      "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
+      "summaryScript": "改了脚本：+{{added}} −{{removed}}",
       "summaryScriptIncomplete": "已完成部分修改（+{{added}} −{{removed}}），应用前原脚本不变",
       "appliedScript": "已应用 · 脚本已修改",
       "applyFailedScript": "没能应用，脚本没有改动",

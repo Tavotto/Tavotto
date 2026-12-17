@@ -26,7 +26,7 @@ describe('SourceBackedReviewDialog', () => {
     let answer: Promise<boolean>
     await act(async () => { answer = useSourceBackedReview.getState().ask(request()) })
     expect(document.body.textContent).toMatch(/3% 像素不同|3% of pixels/)
-    expect(document.body.textContent).toMatch(/原 PNG 不会被改动|never changed/)
+    expect(document.body.textContent).toMatch(/以重画为编辑基础|editing is based on the redraw/)
     const panes = [...document.body.querySelectorAll('[data-source-review-pane]')].map((n) => n.getAttribute('data-source-review-pane'))
     expect(panes).toEqual(['original', 'redrawn'])
     expect(q('[data-source-review-pane="original"] img')!.getAttribute('src')).toBe('/api/file?id=plot.png')
