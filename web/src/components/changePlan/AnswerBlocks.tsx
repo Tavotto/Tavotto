@@ -26,15 +26,10 @@ const STATUS = {
   fail: { Icon: X, cls: 'text-danger' },
 } as const
 
-function OptionRow({ title, detail, recommended, colors, onPick, disabled }: { title: string; detail: string; recommended?: boolean; colors?: string[]; onPick: () => void; disabled: boolean }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onPick}
-      className={cn(listRowClass({ size: 'md' }), '-mx-1 flex w-[calc(100%+8px)] flex-col items-stretch gap-1 px-1 text-left disabled:cursor-default')}
-      data-answer-option
-    >
+// 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
+function OptionRow({ title, detail, recommended, colors, onPick }: { title: string; detail: string; recommended?: boolean; colors?: string[]; onPick?: () => void }) {
+  const body = (
+    <>
       <span className="flex items-center gap-2">
         <span className="type-reading font-medium text-ink">{title}</span>
         {recommended && <span className="type-meta">· {cp('answer.recommended')}</span>}
@@ -46,15 +41,28 @@ function OptionRow({ title, detail, recommended, colors, onPick, disabled }: { t
               ))}
             </span>
           )}
-          {!disabled && <ChevronRight size={ICON_SIZE.xs} className="text-ink-faint" />}
+          {onPick && <ChevronRight size={ICON_SIZE.xs} className="text-ink-faint" />}
         </span>
       </span>
       {detail && <span className="type-caption">{detail}</span>}
+    </>
+  )
+  const cls = '-mx-1 flex w-[calc(100%+8px)] flex-col items-stretch gap-1 px-1 text-left'
+  if (!onPick)
+    return (
+      <div className={cn(cls, 'py-1.5')} data-answer-option>
+        {body}
+      </div>
+    )
+  return (
+    <button type="button" onClick={onPick} className={cn(listRowClass({ size: 'md' }), cls)} data-answer-option>
+      {body}
     </button>
   )
 }
 
-function Field({ f, value, onChange, disabled }: { f: ChangePlanAnswerField; value: string; onChange: (v: string) => void; disabled: boolean }) {
+// `onChange` 为空 = 不是最新一轮：只写出默认值，不画控件
+function Field({ f, value, onChange }: { f: ChangePlanAnswerField; value: string; onChange?: (v: string) => void }) {
   const short = f.options.length <= 3 && f.options.every((o) => o.length <= 8)
   return (
     <div className="flex h-7 items-center gap-2" data-answer-field>
@@ -62,35 +70,37 @@ function Field({ f, value, onChange, disabled }: { f: ChangePlanAnswerField; val
         {f.label}
       </span>
       <div className="min-w-0 flex-1">
-        {f.options.length === 1 ? (
+        {f.options.length === 1 || !onChange ? (
           // 只有一个选项：不是问题，只是告诉用户「用的是它」
-          <span className="type-control text-ink">{f.options[0]}</span>
+          <span className="type-control text-ink">{onChange ? f.options[0] : value}</span>
         ) : short ? (
-          <Segmented value={value} onChange={onChange} items={f.options.map((o) => ({ value: o, label: o, disabled }))} ariaLabel={f.label} />
+          <Segmented value={value} onChange={onChange} items={f.options.map((o) => ({ value: o, label: o }))} ariaLabel={f.label} />
         ) : (
-          <Select value={value} onChange={onChange} options={f.options.map((o) => ({ value: o, label: o }))} disabled={disabled} ariaLabel={f.label} className="w-full" />
+          <Select value={value} onChange={onChange} options={f.options.map((o) => ({ value: o, label: o }))} ariaLabel={f.label} className="w-full" />
         )}
       </div>
     </div>
   )
 }
 
-function Ask({ fields, say, onSay, disabled }: { fields: ChangePlanAnswerField[]; say: string; onSay: (t: string) => void; disabled: boolean }) {
+function Ask({ fields, say, onSay }: { fields: ChangePlanAnswerField[]; say: string; onSay?: (t: string) => void }) {
   const [values, setValues] = useState<string[]>(() => fields.map((f) => f.initial))
   const submit = () => {
     const picked = fields.map((f, i) => `${f.label}：${values[i]}`).join('；')
-    onSay(say ? `${say}（${picked}）` : picked)
+    onSay?.(say ? `${say}（${picked}）` : picked)
   }
   return (
     <div className="flex flex-col gap-1.5 py-1" role="group" data-answer-ask>
       {fields.map((f, i) => (
-        <Field key={f.label} f={f} value={values[i]} disabled={disabled} onChange={(v) => setValues((old) => old.map((x, j) => (j === i ? v : x)))} />
+        <Field key={f.label} f={f} value={values[i]} onChange={onSay ? (v) => setValues((old) => old.map((x, j) => (j === i ? v : x))) : undefined} />
       ))}
-      <div className="pt-1">
-        <Button variant="primary" disabled={disabled} onClick={submit} data-answer-submit>
-          {cp('answer.confirm')}
-        </Button>
-      </div>
+      {onSay && (
+        <div className="pt-1">
+          <Button variant="primary" onClick={submit} data-answer-submit>
+            {cp('answer.confirm')}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -125,7 +135,7 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
       {main?.kind === 'options' && (
         <div className="flex flex-col">
           {main.items.map((o, i) => (
-            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} disabled={off} onPick={() => say(o.say)} />
+            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} />
           ))}
         </div>
       )}
@@ -133,20 +143,21 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
         <div className="flex flex-col">
           {main.items.map((p) => (
             // 点一套 = 用户说「换成这套」，色值写进话里：助手按这几个颜色出方案卡
-            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} disabled={off} onPick={() => say(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }))} />
+            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => say(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }))} />
           ))}
         </div>
       )}
-      {main?.kind === 'ask' && <Ask fields={main.fields} say={main.say} onSay={say} disabled={off} />}
+      {main?.kind === 'ask' && <Ask fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">
           <Markdown text={main.text} />
         </div>
       )}
-      {answer.next && answer.next.length > 0 && (
+      {/* 下一步按钮只在最新一轮出现：旧回答里的下一步已经过时，不留置灰按钮 */}
+      {!off && answer.next && answer.next.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-2" data-answer-next>
           {answer.next.map((n, i) => (
-            <Button key={i} variant={!hasPrimary && i === 0 ? 'primary' : 'secondary'} disabled={off} onClick={() => say(n.say)}>
+            <Button key={i} variant={!hasPrimary && i === 0 ? 'primary' : 'secondary'} onClick={() => say(n.say)}>
               {n.label}
             </Button>
           ))}

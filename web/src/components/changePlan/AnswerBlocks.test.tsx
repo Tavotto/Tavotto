@@ -87,13 +87,17 @@ it('ask: confirm sends the sentence with the picked values; the only primary is 
   expect(primaries()).toBe(1)
 })
 
-it('not the latest turn: still shown, nothing clickable sends', () => {
+it('not the latest turn: content still shown, no clickable control at all (no greyed-out buttons)', () => {
   const onSay = render(CHECKS, vi.fn(), false)
   expect(host.textContent).toContain('120 mm')
-  for (const b of host.querySelectorAll('button')) {
-    expect((b as HTMLButtonElement).disabled).toBe(true)
-    click(b)
-  }
+  expect(host.textContent).toContain('依据 Nature 作者指南')
+  expect(host.querySelectorAll('button')).toHaveLength(0)
+  render({ lead: '先定一件事。', main: { kind: 'ask', say: '改', fields: [{ label: '栏宽', options: ['单栏', '双栏'], initial: '双栏' }] } }, onSay, false)
+  expect(host.querySelectorAll('button')).toHaveLength(0)
+  expect(host.textContent).toContain('双栏')
+  render({ lead: '两种改法。', main: { kind: 'options', items: [{ title: '移到左上角', detail: '空白', say: 'x' }, { title: '移到图外', detail: '', say: 'y' }] } }, onSay, false)
+  expect(host.querySelectorAll('button')).toHaveLength(0)
+  expect(host.textContent).toContain('移到图外')
   expect(onSay).not.toHaveBeenCalled()
 })
 
