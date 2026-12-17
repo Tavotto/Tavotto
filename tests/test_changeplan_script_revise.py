@@ -428,7 +428,7 @@ def test_revise_endpoint_hands_standard_to_the_script_agent(sc, licensed, monkey
 
 
 # --------------------------------------------------------------------------- 「继续完成」（ADR 0243 §四 15）
-def _incomplete_v1(client, monkeypatch, m, figs):
+def _incomplete_v1(client, monkeypatch, m, figs, target=None):
     half = f"# half\n{SCRIPT}".encode()
     calls = {"n": 0}
 
@@ -447,7 +447,7 @@ def _incomplete_v1(client, monkeypatch, m, figs):
         return out
 
     monkeypatch.setattr(m.engine_ai, "plan_outcome", outcome)
-    out = _make(client)
+    out = _make(client, **({"target": target} if target else {}))
     assert out["state"] == "ready" and out["plan"]["incomplete"]["reason"] == "agent_budget", out
     return out["plan"], half
 
@@ -470,6 +470,19 @@ def test_continue_reruns_with_the_original_words_from_the_candidate_and_clears_i
     assert kw["plan_start"] == half, "以上一版候选为起点"
     assert prompt == "把标题改成 new", "指令用原话，不另加文字"
     assert (figs / "fig.py").read_text() == SCRIPT
+
+
+def test_continue_keeps_the_element_the_original_request_targeted(sc, monkeypatch):
+    m, client, figs, state = sc
+    v1, _half = _incomplete_v1(client, monkeypatch, m, figs, target="l0")
+    resp = client.post(
+        f"/api/change-plans/{v1['id']}/revise", json={"continue": True, "connection": "conn1"}
+    )
+    assert resp.status_code == 202, resp.get_json()
+    wait(client, resp.get_json()["plan_id"])
+    first, last = state["runs"][0][3]["context"], state["runs"][-1][3]["context"]
+    assert first["gid"] == "l0" and first["scope"] == "element"
+    assert last["gid"] == "l0" and last["scope"] == "element", "继续完成沿用原请求选中的元素"
 
 
 def test_continue_is_refused_on_a_complete_plan_and_with_notes(sc, licensed):

@@ -823,9 +823,15 @@ def test_data_findings_are_structured_short_and_split_missing_figures_from_chang
     assert len(capped["items"]) == cp.MAX_DATA_CONFIRM_ITEMS and capped["total"] == 30
 
 
-def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None, snap_man=None):
-    """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。"""
+def _real_render(
+    m, state, monkeypatch, tmp_path, before, after, font_pt=None, snap_man=None, stems=None
+):
+    """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。
+    `stems = (改前, 改后)` 给了就让候选带静态输出名（输出名集合核对）。"""
     cand = type("C", (), {"dir": tmp_path, "new_bytes": None})()
+    if stems is not None:
+        cand.stems_before, cand.target = stems[0], tmp_path / "cand.py"
+        monkeypatch.setattr(ai_figure_edit, "_static_stems", lambda path, root: stems[1])
     monkeypatch.setattr(ai_figure_edit, "create_candidate", lambda *a, **k: cand)
     monkeypatch.setattr(ai_figure_edit, "remove_candidate", lambda d: None)
     monkeypatch.setattr(ai_figure_edit, "_with_original_names", lambda mans, c: mans)
@@ -854,6 +860,17 @@ def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None, s
         "main",
         font_pt,
     )
+
+
+def test_render_refuses_a_candidate_whose_output_names_changed(sc, monkeypatch, tmp_path):
+    """接力留下的半成品没走提交前检查：出图前补核输出名集合（同 `candidate.stems`），多写一张图的不能成为可应用方案。"""
+    m, _client, _figs, state = sc
+    man = {"fig": _man(l0="a")}
+    with pytest.raises(cp.PlanFailure) as err:
+        _real_render(m, state, monkeypatch, tmp_path, man, man, stems=(["fig"], ["extra", "fig"]))
+    assert err.value.code == "change_plan_script_check_failed"
+    png, *_ = _real_render(m, state, monkeypatch, tmp_path, man, man, stems=(["fig"], ["fig"]))
+    assert png == PNG
 
 
 def test_changed_data_gives_a_confirm_instead_of_failing_but_a_missing_figure_still_fails(

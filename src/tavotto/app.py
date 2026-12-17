@@ -16815,6 +16815,9 @@ def api_change_plans_revise(plan_id: str):
         comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
         )
+        # 「继续完成」沿用原请求选中的元素（存在原话的锚里）：Agent 拿到的仍是那个元素的上下文，不扩大成整张图
+        anchor = (resume_comments or [{}])[0].get("anchor") or {}
+        resume_target = anchor.get("gid") if anchor.get("kind") == "element" else None
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -16824,7 +16827,7 @@ def api_change_plans_revise(plan_id: str):
                 list(base),
                 comments,
                 selection,
-                None,
+                resume_target,
                 prev.get("source") or "assistant",
                 prev,
             ),
@@ -17248,6 +17251,13 @@ def _change_plan_script_render(
     try:
         cand = engine_ai_figure_edit.create_candidate("plan-" + task.id, script_path, root, script)
         cand.new_bytes = new_bytes
+        # 输出名集合与改前一致（同提交前检查的 `candidate.stems`）：正常完成的候选已过这一关；接力留下的半成品没走提交前检查，
+        # 在这里补上——多写一张 / 少写一张图的半成品不能成为可应用的方案（ADR 0243 §四 14）
+        if getattr(cand, "stems_before", None) is not None:
+            cand.target.write_bytes(new_bytes)
+            after_stems = engine_ai_figure_edit._static_stems(cand.target, cand.dir)
+            if after_stems is not None and after_stems != cand.stems_before:
+                raise ec.PlanFailure("change_plan_script_check_failed", "stems_changed")
         runner = _convert_runner(
             ctx,
             script,
