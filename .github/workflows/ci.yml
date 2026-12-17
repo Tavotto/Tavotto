@@ -814,7 +814,7 @@ jobs:
       # 读不出来、解析不了、条目仍在，一律不取消。真没签署的判定不是 config_error，候选也还在队列里，
       # 两道都不满足——走原路只红、不取消。取消只发一条请求，判红仍由两个 Gate（always()）给出；
       # `|| true`：取消失败不改变本 job 已红。
-      - name: merge_group 陈旧组快速失败（候选已不在队列时取消本 run）
+      - name: merge_group 快速失败（陈旧组：候选已不在队列时取消本 run）
         if: ${{ failure() && github.event_name == 'merge_group' }}
         shell: bash
         env:

@@ -62,7 +62,7 @@ def _collect_script() -> str:
     return m.group(1) + "\n"
 
 
-STALE_STEP = "merge_group 陈旧组快速失败"
+STALE_STEP = "merge_group 快速失败（陈旧组"
 
 
 def _stale_script() -> str:

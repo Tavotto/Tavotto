@@ -154,7 +154,7 @@ test_same_sha_events_queue_and_never_cancel_each_other`、`TestConcurrency`。
 * **陈旧组（2026-12-17，cla-check 第六处取消）**：队列踢出前面的组后，会销毁并重建后面的组；被销毁的组的 run
   不会被 GitHub 取消，CLA 在其中读不到候选而红（`candidate absent or ambiguous` / `config_error`），其余重腿
   仍空跑 50~80 分钟（2026-12-04~14 合并组 9 次 CLA 红里 8 次，另 1 次是收集步骤遇 `HTTP 503`）。`cla-check` 因此
-  多一个最后一步 `merge_group 陈旧组快速失败`：**只在**结构化信号（收集步骤的状态标记 `cla-stale-group` =
+  多一个最后一步 `merge_group 快速失败（陈旧组…）`：**只在**结构化信号（收集步骤的状态标记 `cla-stale-group` =
   它读到的队列里 0 个条目匹配本组 base/head；或判定器结论 JSON 的 `reason == "config_error"`）**且**独立两次
   （间隔 10 s）复核候选确已不在 mergeQueue 时才 `gh run cancel`；读不出队列、候选仍在、真没签署
   （reason 不是 config_error）一律不取消、走原路只红。权限给 `cla-check` 加 `actions: write`。同时收集步骤的
