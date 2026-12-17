@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { msg, t as translate, type UiMessage } from '@/i18n'
+import { t as translate } from '@/i18n'
 import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
 import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
 import { VISIONS, type Vision } from '@/lib/palette/cvd'
@@ -16,7 +16,6 @@ import {
   type PaletteApplyResult,
 } from '@/store/paletteActions'
 import { useRenderStore } from '@/store/renderStore'
-import { askConfirm } from '@/store/uiStore'
 import {
   clearPalettePreview,
   holdPalettePreview,
@@ -33,8 +32,6 @@ import { displayLabel } from '../inspector/roles/mathtext'
 
 const pp = (key: string, values?: Record<string, unknown>) =>
   translate(`palettePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
-const pm = (key: string, values?: Record<string, unknown>): UiMessage =>
-  msg(`palettePanel.${key}`, values, 'workspace')
 
 /** 色觉名写成字面量表：模板拼出来的键死键门禁看不见 */
 const VISION_LABEL: Record<Vision, () => string> = {
@@ -180,21 +177,9 @@ export function CanvasPaletteSection() {
   // 「适合」一组排前：rankPalettes 已经是过约束的在前，期刊风格从里面挪到「更多」
   options.sort((a, b) => Number(b.group === pp('groupFits')) - Number(a.group === pp('groupFits')))
 
-  const pick = async (id: string) => {
-    let merges: { into: string; from: string }[] = []
-    // 第一次在这张画布上建色键表、又有同名不同身份的组：问一次要不要当成同一组（方向 C 的精简版）
-    if (!state.stored && state.merges.length) {
-      const ok = await askConfirm({
-        title: pm('mergeTitle'),
-        body: pm('mergeBody', {
-          names: [...new Set(state.merges.map((m) => displayLabel(m.name)))].join(pp('nameSep')),
-          count: state.merges.length,
-        }),
-        confirmLabel: pm('mergeConfirm'),
-        cancelLabel: pm('mergeKeep'),
-      })
-      if (ok) merges = state.merges.map(({ into, from }) => ({ into, from }))
-    }
+  const pick = (id: string) => {
+    // 同名不同写法的组默认分开上色、不先问（维护者 12-17 Desk 卡 c-a4f5b88434）：要并时点该组的「并入 X」，单独一步、可撤销
+    const merges: { into: string; from: string }[] = []
     // 画布上正预览着的就是这一套（且没有顺手并组，颜色与预览一致）：写完让预览挂着等新图，不先闪回旧色
     const keep = id === active && !merges.length
     if (!keep) clearPalettePreview()
