@@ -326,6 +326,15 @@ def canvas_stroke_pt(o: dict) -> float | None:
     return None
 
 
+def run_canvas_preflight(spec: dict, profile: dict) -> list[dict]:
+    """整页预检：与画布「问题」面板（`preflight.ts::runSpec`，干涉恒开）同一份输出。
+
+    放在引擎侧而不是插件桥里：本模块只在带整页导出的引擎里有，`run(..., with_interference=)`
+    在这些引擎里一定存在；桥对更早的引擎仍只按 id 过滤、不传这个参数。
+    """
+    return preflight.run(spec, profile, with_interference=True)
+
+
 def canvas_spec(
     canvas: dict,
     plans: list[PanelPlan],

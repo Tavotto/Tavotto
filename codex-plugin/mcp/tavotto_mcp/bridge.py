@@ -8326,7 +8326,7 @@ def _layout_checks(
         p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
     }
     spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
-    issues = engine_preflight.run(spec, profile, with_interference=True)
+    issues = lx.run_canvas_preflight(spec, profile)
     # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
     for u in lx.unfaithful_objects(state.canvas):
         issues.append(
