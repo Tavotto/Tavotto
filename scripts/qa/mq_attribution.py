@@ -51,7 +51,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 REPO = "Tavotto/Tavotto"
-SCHEMA = 6
+SCHEMA = 7
 DEFAULT_CACHE = "~/TavottoQA/mq"
 CATEGORIES = ("flaky", "single_pr", "combination", "cascade", "orphan_group", "infra", "unknown")
 MAX_LOGS_PER_RUN = 3
@@ -609,7 +609,11 @@ def cmd_collect(a) -> int:
         p = cache / "failed" / f"{key}.json"
         cached = load_json(p, {})
         try:
-            if cached.get("schema") == SCHEMA:
+            # 缓存以 run_attempt 为键：重跑后 attempt 变了就整条重取
+            fresh = cached.get("schema") == SCHEMA and cached.get("attempt", 1) == (
+                attempt or r["attempt"]
+            )
+            if fresh:
                 # job / 日志详情不会变，照旧缓存；PR 时间线和 PR CI 证据每次都刷新
                 collect_pr_evidence(gh, cache, cached, refreshed)
                 continue
@@ -707,8 +711,13 @@ def orphan_evidence(rec: dict, ctx: dict) -> list[str]:
                     break
             if ev:
                 break
-    for jj in rec.get("jobs") or []:
-        ev += [f"cla_stale_group_signal:{x}" for x in jj.get("orphan_signals", [])]
+    # CLA 日志信号：candidate absent or ambiguous 是 ci.yml 里「本组的 base/head 在队列里找不到（或匹配到多个）」，
+    # 单独就是销毁证据；queue_incomplete 是 cla_gate 的 _queue_entries 校验（重复位置 / id、缺字段、SHA 格式错）
+    # 的统一报错，真正的 CLA 失败也会报这句，所以必须另有 (a) 或 (b) 才算。
+    sig = [x for jj in rec.get("jobs") or [] for x in jj.get("orphan_signals", [])]
+    for x in sig:
+        if x != "queue_incomplete" or ev:
+            ev.append(f"cla_stale_group_signal:{x}")
     return ev
 
 

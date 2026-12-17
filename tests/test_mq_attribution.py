@@ -233,11 +233,22 @@ def test_orphan_still_found_when_the_pr_was_re_added_after_the_failing_run_start
     assert _attr()[1056]["category"] == "orphan_group"
 
 
-def test_orphan_group_from_cla_stale_group_log_signal():
-    a = _attr()[1053]
-    assert a["category"] == "orphan_group" and a["evidence"] == [
-        "cla_stale_group_signal:queue_incomplete"
-    ]
+def test_queue_incomplete_alone_is_not_orphan_evidence():
+    """cla_gate 的队列校验（重复位置 / id、缺字段、SHA 格式错）也报这句，真正的 CLA 失败会被误当孤儿。"""
+    assert _attr()[1053]["category"] != "orphan_group"
+
+
+def test_candidate_absent_signal_alone_is_orphan_evidence():
+    a = _attr()[1065]
+    assert a["category"] == "orphan_group"
+    assert a["evidence"] == ["cla_stale_group_signal:candidate_absent_or_ambiguous"]
+
+
+def test_queue_incomplete_plus_manual_removal_is_orphan():
+    a = _attr()[1066]
+    assert a["category"] == "orphan_group"
+    assert a["evidence"][0].startswith("removed_manual:pr166@")
+    assert "cla_stale_group_signal:queue_incomplete" in a["evidence"]
 
 
 def test_not_orphan_when_dequeued_after_the_failure():
@@ -300,10 +311,10 @@ def test_cla_stale_signal_only_from_real_output_not_echoed_script_source():
 def test_report_lists_orphans_separately_and_excludes_them_from_failed_checks():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
-    assert "孤儿组空跑：4 次、白跑 120 分钟" in md
+    assert "孤儿组空跑：5 次、白跑 150 分钟" in md
     assert "| orphan_group |" not in md.split("## 浪费时间最多")[0]  # 占比表不含孤儿
     n_attr = len(mq.attribute_all(ctx))
-    n_real = n_attr - 4 + 1  # 去掉 2 个孤儿，加上 1013 没拉详情
+    n_real = n_attr - 5 + 1  # 去掉 2 个孤儿，加上 1013 没拉详情
     assert f"失败 {n_real} 次" in md
 
 
@@ -383,8 +394,8 @@ def test_report_numbers_and_top_fingerprints():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
     assert "每百次入队 failed_checks" in md
-    # 52 次运行里 40 次失败（1013 没拉详情）
-    assert "失败 40 次" in md and "入队运行 52 次" in md
+    # 54 次运行里 41 次失败（1013 没拉详情）
+    assert "失败 41 次" in md and "入队运行 54 次" in md
     assert "还没拉详情" in md and "1013" in md
     assert "归因完整率（逐次口径" in md and "独立失败事件数" in md and "按源头算的归因完整率" in md
     # 按累计等待排序：取不回日志的 job（1010 + 1046 + 1047，含一次 cascade）126 分钟第一，test_c 两次共 80 分钟第二
@@ -557,7 +568,7 @@ def test_cli_attribute_and_report_on_fixture(tmp_path, capsys):
     assert mq.main(["--cache", str(tmp_path / "c"), "attribute"]) == 0
     out = capsys.readouterr().out
     assert (
-        "flaky 2" in out and "infra 4" in out and "orphan_group 4" in out and "combination 1" in out
+        "flaky 2" in out and "infra 4" in out and "orphan_group 5" in out and "combination 1" in out
     )
     res = json.loads((tmp_path / "c" / "attribution.json").read_text(encoding="utf-8"))
     assert all(r["evidence"] for r in res)  # 每条归因都带依据
@@ -647,3 +658,79 @@ def test_collect_records_every_attempt_and_the_red_attempt_rerun_to_green(tmp_pa
     assert rec["attempts"][1]["jobs"] == {"backend-fast (3.10, 1)": "success"}
     ctx = mq.load_ctx(tmp_path)
     assert mq.attribute_all(ctx)[0]["evidence"] == ["same_run_rerun_green:attempt2"]
+
+
+def test_collect_refreshes_cached_failure_when_the_run_was_rerun(tmp_path, monkeypatch):
+    """attempt 1 失败缓存后，重跑又失败（attempt 2）：缓存不能只看 schema，记录要更新成 attempt 2。"""
+    sha = lambda n: f"{n:040x}"  # noqa: E731
+    state = {"attempt": 1}
+
+    def runner(path: str, raw: bool):
+        a = state["attempt"]
+        if "/actions/runs?event=merge_group" in path:
+            return json.dumps({"workflow_runs": [{
+                "id": 9, "name": "CI", "head_branch": f"gh-readonly-queue/main/pr-30-{sha(900)}", "head_sha": sha(9),
+                "conclusion": "failure", "status": "completed", "run_started_at": "2026-12-10T08:00:00Z",
+                "updated_at": f"2026-12-10T{8 + a:02d}:00:00Z", "run_attempt": a,
+            }]})  # fmt: skip
+        if "/runs/9/attempts/" in path and path.endswith("/jobs?per_page=100"):
+            return json.dumps(
+                {
+                    "jobs": [
+                        {
+                            "id": 90 + a,
+                            "name": "backend-fast (3.10, 1)",
+                            "conclusion": "failure",
+                            "steps": [],
+                        }
+                    ]
+                }
+            )
+        if "/runs/9/attempts/" in path:
+            n = int(path.rsplit("/", 1)[1])
+            return json.dumps(
+                {
+                    "conclusion": "failure",
+                    "run_started_at": "2026-12-10T08:00:00Z",
+                    "updated_at": f"2026-12-10T{8 + n:02d}:00:00Z",
+                }
+            )
+        if path.endswith("/runs/9/jobs?per_page=100&filter=latest"):
+            return json.dumps(
+                {
+                    "jobs": [
+                        {
+                            "id": 90 + a,
+                            "name": "backend-fast (3.10, 1)",
+                            "conclusion": "failure",
+                            "steps": [],
+                        }
+                    ]
+                }
+            )
+        if "/logs" in path:
+            raise mq.NotFound(path)
+        if path.startswith("graphql:"):
+            return json.dumps(
+                {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}}}}}
+            )
+        if "/pulls/" in path:
+            return json.dumps(
+                [{"sha": sha(60), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
+            )
+        if "event=pull_request" in path:
+            return json.dumps({"workflow_runs": []})
+        raise AssertionError(path)  # fmt: skip
+
+    real_gh = mq.Gh
+    monkeypatch.setattr(mq, "Gh", lambda: real_gh(runner=runner, max_per_min=10_000))
+    monkeypatch.setattr(mq, "now_utc", lambda: mq.parse_ts("2026-12-11T00:00:00Z"))
+    args = mq.argparse.Namespace(cache=str(tmp_path), days=14)
+    mq.cmd_collect(args)
+    first = json.loads((tmp_path / "failed" / "9.json").read_text(encoding="utf-8"))
+    assert first["attempt"] == 1 and first["attempts"] == []
+    state["attempt"] = 2
+    mq.cmd_collect(args)
+    rec = json.loads((tmp_path / "failed" / "9.json").read_text(encoding="utf-8"))
+    assert rec["attempt"] == 2 and [a["n"] for a in rec["attempts"]] == [1, 2]
+    assert rec["jobs"][0]["id"] == 92 and rec["updated"] == "2026-12-10T10:00:00Z"
