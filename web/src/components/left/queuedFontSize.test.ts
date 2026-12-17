@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import type { Manifest } from '@/lib/api'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { setOverride } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { registerGesture, resetGestureCoordinator } from '@/store/gestureCoordinator'
 import { queueFontSize } from './queuedFontSize'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
   String(input).includes('/api/engine/render')
@@ -33,7 +34,7 @@ const live = () => useDocumentStore.getState().doc.objects.find((o) => o.id === 
 beforeEach(async () => {
   useRenderStore.getState().clear()
   useUiStore.setState({ status: null })
-  const project = emptyProject()
+  const project = oldProject()
   project.canvases[0].objects = [panel]
   await useDocumentStore.getState().switchDocument(project, 'queued-font-test')
   seedExactRender(live(), manifest(['x', 'y']))

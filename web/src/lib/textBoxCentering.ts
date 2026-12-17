@@ -24,15 +24,9 @@ export type TextBoxCentering = 'glyph' | 'layout'
 /** 字段缺失 / 不认识的值 = `layout`（本版之前的项目，ADR 0241 §二） */
 export const centeringOf = (raw: unknown): TextBoxCentering => (raw === 'glyph' ? 'glyph' : 'layout')
 
-export const PROJECT_CENTERING_OVERRIDE: Readonly<PanelOverride> = Object.freeze({
-  gid: 'figure',
-  prop: 'text_box_centering',
-  value: 'glyph',
-})
+import { isProjectCenteringOverride, PROJECT_CENTERING_OVERRIDE } from '@/lib/projectCenteringMarker'
 
-/** 这一条是不是项目默认展开出来的那条（不论值） */
-export const isProjectCenteringOverride = (o: Pick<PanelOverride, 'gid' | 'prop'>): boolean =>
-  o.gid === PROJECT_CENTERING_OVERRIDE.gid && o.prop === PROJECT_CENTERING_OVERRIDE.prop
+export { isProjectCenteringOverride, PROJECT_CENTERING_OVERRIDE }
 
 /** 面板的 overrides；缺了这个数组（极旧 / 手写的文档）按空表看，不在这里补一个出来 */
 const overridesOf = (panel: PanelObject): readonly PanelOverride[] =>

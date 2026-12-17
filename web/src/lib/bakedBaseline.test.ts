@@ -52,4 +52,10 @@ describe('isCopiedBakedBaseline：抄来的基线不是手改（与文件是否�
     expect(isCopiedBakedBaseline([{ ...base[0], value: 8 }], { baked_overrides: base })).toBe(false)
     expect(isCopiedBakedBaseline([], { baked_overrides: [] })).toBe(false)
   })
+
+  it('新项目（ADR 0241）：基线后面跟着项目默认的文字居中标记照样是抄来的；但磁盘原件不带居中，不是「就是基线」', () => {
+    const marked = [...structuredClone(base), { gid: 'figure', prop: 'text_box_centering', value: 'glyph' }]
+    expect(isCopiedBakedBaseline(marked, { baked_overrides: base, baked_current: false })).toBe(true)
+    expect(isJustBakedBaselineOf(marked, { baked_overrides: base, baked_current: true })).toBe(false)
+  })
 })

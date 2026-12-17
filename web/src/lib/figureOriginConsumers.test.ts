@@ -6,12 +6,13 @@ import { getOriginalOutputSpec } from './originalSpec'
 import { materializePaste, parsePayload } from './clipboard'
 import { CLIPBOARD_FORMAT } from './brand'
 import { setCurrentProjectId } from './session'
-import { emptyProject, type FigureOrigin, type PanelObject } from '@/types/document'
+import { type FigureOrigin, type PanelObject } from '@/types/document'
 import { useDocumentStore } from '@/store/documentStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useRenderStore } from '@/store/renderStore'
 import { enterElementEdit } from '@/store/actions'
 import { useUiStore } from '@/store/uiStore'
+import { oldProject } from '@/test/oldProject'
 
 const origin: FigureOrigin = { version: 1, snapshot: {
   version: 1, sourceId: 'History.pdf', patchHash: 'P', receiptId: 'A', snapshotId: 'archive-A',
@@ -26,7 +27,7 @@ beforeEach(async () => {
   useRenderStore.getState().clear(); useAssetStore.getState().clear()
   fetcher = vi.fn(async () => Response.json({}, { status: 404 }))
   vi.stubGlobal('fetch', fetcher)
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'origin-consumer')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'origin-consumer')
   fetcher.mockClear()
 })
 afterEach(() => { useRenderStore.getState().clear(); setCurrentProjectId(null); vi.unstubAllGlobals() })
@@ -124,7 +125,7 @@ describe('historical source at the existing consumers', () => {
     const p = { ...panel(), figureSnapshot: origin.snapshot }
     const payload = parsePayload(JSON.stringify({ magic: CLIPBOARD_FORMAT, sourceDocId: 'elsewhere', objects: [p], layoutGroups: [] }))!
     setCurrentProjectId('B')
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'destination-origin')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'destination-origin')
     materializePaste(payload, [])
     expect(useDocumentStore.getState().doc.objects[0]).toMatchObject({ figureOrigin: origin, figureSnapshot: origin.snapshot })
     useAssetStore.setState({ byId: { 'Other.pdf': { id: 'Other.pdf', kind: 'pdf', native_w_mm: 40, native_h_mm: 30, name: 'Other' } as never } })

@@ -26,7 +26,6 @@ import '@/hooks/useKeyboard'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import {
-  emptyProject,
   type ArrowObject,
   type CanvasObject,
   type PanelObject,
@@ -39,6 +38,7 @@ import { QuickEdit } from './QuickEdit'
 import { SyncOverridesHost } from '@/components/inspector/SyncOverridesDialog'
 import { useQuickEdit } from './quickEditStore'
 import { CHROMIUM_UA, SAFARI_UA, WKWEBVIEW_UA, stubClipboardEngine } from '@/test/asyncClipboard'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -164,7 +164,7 @@ let root: Root
 let mountEl: HTMLDivElement
 
 async function seed(items: CanvasObject[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_objmenu_' + Math.random())
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_objmenu_' + Math.random())
   useDocumentStore.getState().commit(literal('放对象'), (d) => {
     d.objects.push(...items)
   })

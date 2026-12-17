@@ -15,7 +15,8 @@ import { seedExactRender } from '@/test/renderFixtures'
 import { useProfileStore } from './profileStore'
 import { bindCanvasStyle, resetStyleBindingSession } from './styleBinding'
 import { startAutosave, useDocumentStore } from './documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -68,7 +69,7 @@ const preset: StylePreset = {
 beforeEach(async () => {
   localStorage.clear()
   stopAutosave?.()
-  await s().switchDocument(emptyProject(), 'd_style_spec')
+  await s().switchDocument(oldProject(), 'd_style_spec')
   s().commit(literal('放入面板'), (d) => {
     d.objects = [{ ...panel }]
     d.page = { ...d.page, bg: '#ffffff' }

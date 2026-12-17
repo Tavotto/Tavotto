@@ -3,7 +3,7 @@ import { EngineError, type Manifest, type DependencyPreparationOffer, type Workd
 import { materializeRelink } from '@/lib/clipboard'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 import { useAssetStore } from './assetStore'
@@ -20,6 +20,7 @@ import { useWorkspaceStore } from './workspace'
 import { useMountedPngStore } from './mountedPngStore'
 import { useEnvStore } from './envStore'
 import { pngAdmitOwner, usePngAdmissionMemory } from './pngAdmissionMemory'
+import { oldProject } from '@/test/oldProject'
 const render = vi.fn()
 const addRemap = vi.fn()
 const setWorkdir = vi.fn()
@@ -38,7 +39,7 @@ const P=()=>S().doc.objects[0] as PanelObject
 const flush=()=>new Promise(r=>setTimeout(r,0))
 const visual=(p:PanelObject)=>({x:p.x,y:p.y,w:p.w,h:p.h,crop:p.crop,rotation:p.rotation,flipH:p.flipH,flipV:p.flipV,opacity:p.opacity,pxW:p.pxW,pxH:p.pxH})
 async function seed(p=panel()) {
- await S().switchDocument(emptyProject(),'entry-test')
+ await S().switchDocument(oldProject(),'entry-test')
  S().commit(literal('seed'),d=>{d.objects.push(p)})
  useDocumentStore.setState({past:[],future:[]})
 }

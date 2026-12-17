@@ -1,4 +1,5 @@
-import { emptyProject, type ProjectDocument } from '@/types/document'
+import type { ProjectDocument } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 /**
  * 夹具按课题组规范（界面名「严格检查」，`lab-publication-v1`）造问题的空项目。
@@ -7,7 +8,8 @@ import { emptyProject, type ProjectDocument } from '@/types/document'
  * 所以把每张画布显式绑到 `lab-publication-v1`——绑定只带 id，规则按全局 / 内置清单现值解析。
  */
 export function strictProject(): ProjectDocument {
-  const project = emptyProject()
+  // 预检夹具与文字居中无关：按分期 4 之前的项目造（没有项目默认的居中标记，见 `oldProject`）
+  const project = oldProject()
   return {
     ...project,
     canvases: project.canvases.map((c) => ({ ...c, profile: { id: 'lab-publication-v1' } })),

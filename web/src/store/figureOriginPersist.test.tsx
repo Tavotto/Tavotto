@@ -21,7 +21,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useFigureOriginStore } from '@/store/figureOriginStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
-import { emptyProject, migrateToProject, type PanelDataOrigin, type PanelObject } from '@/types/document'
+import { migrateToProject, type PanelDataOrigin, type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -83,7 +84,7 @@ const row = () => document.querySelector('[data-error-kind]')
 /** 面板带着来历（直接写进文档，模拟「重开项目读回来」之后的状态） */
 let bootSeq = 0
 async function boot(o: PanelDataOrigin | null = origin()) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), `d_persist_${bootSeq++}`)
+  await useDocumentStore.getState().switchDocument(oldProject(), `d_persist_${bootSeq++}`)
   const p = addRuntimePanel(D1)
   useDocumentStore.getState().commit({ key: 'x' } as never, (d) => {
     const x = d.objects.find((q) => q.id === p.id) as PanelObject

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { formatMessage } from '@/i18n'
 import type { QuickLayoutResponse } from '@/lib/api'
-import { emptyProject, type PanelObject, type TextObject } from '@/types/document'
+import { type PanelObject, type TextObject } from '@/types/document'
 
 const quickLayoutPlan = vi.fn()
 const requestRender = vi.fn()
@@ -50,6 +50,7 @@ import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { useAiStore } from './aiStore'
 import { useChangePlanStore } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -111,7 +112,7 @@ beforeEach(async () => {
   useChangePlanStore.getState().clear()
   useSelectionStore.getState().clear()
   useUiStore.getState().setStatus(null)
-  await s().switchDocument(emptyProject(), 'd_quick_layout')
+  await s().switchDocument(oldProject(), 'd_quick_layout')
 })
 
 describe('收集', () => {
@@ -491,7 +492,7 @@ describe('等待期间与失败', () => {
     quickLayoutPlan.mockResolvedValue(okPlan())
     const run = runQuickLayout('double', 3)
     await Promise.resolve()
-    await s().switchDocument(emptyProject(), 'd_other')
+    await s().switchDocument(oldProject(), 'd_other')
     seed(panel('p1'), panel('p2'))
     const dest = s().doc
     const depth = s().past.length

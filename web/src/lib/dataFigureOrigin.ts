@@ -16,6 +16,7 @@ import type { CapturedFigureDescriptor, AiDataProposeItem, RuntimeAssetInfo } fr
 import { candidateIdentity } from '@/lib/dataFigureAdapter'
 import type { TableRef } from '@/lib/dataFigure'
 import { ownedLive } from '@/lib/styleOwned'
+import { withoutProjectCentering } from '@/lib/projectCenteringMarker'
 import type { FigureDocument, PanelDataOrigin, PanelObject } from '@/types/document'
 
 /** 可换的三种误差类型（顺序 = 下拉里的顺序，选项文案沿用数据页右栏的 `dataFigureV2.confirm.option.*`） */
@@ -188,7 +189,8 @@ export function figureUntouched(doc: FigureDocument, panel: PanelObject, origin:
   if (panel.fileKind !== 'runtime' || !panel.script || normScript(panel.script) !== origin.script) return false
   if (origin.fingerprint == null) return false
   // 图上每一条 override 都得是样式写的、且还是它写下的值
-  for (const o of panel.overrides) if (!ownedLive(doc, panel, o.gid, o.prop)) return false
+  // 项目默认的文字居中标记（ADR 0241）不是谁的改动：新项目里每张脚本现画的图都带着它
+  for (const o of withoutProjectCentering(panel.overrides)) if (!ownedLive(doc, panel, o.gid, o.prop)) return false
   if (facts.bakedCount > 0) return false
   // 脚本没变：面板记的指纹、素材清单里的指纹都还是登记时那个，素材是「新鲜」的
   if (panel.source?.fingerprint !== origin.fingerprint) return false

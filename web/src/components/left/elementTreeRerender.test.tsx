@@ -33,10 +33,11 @@ import { rejectArtifactRenders, renderKeyOf, useRenderStore } from '@/store/rend
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
+import { type CanvasObject, type PanelObject } from '@/types/document'
 import { ElementInspector } from '../inspector/ElementInspector'
 import { ArtifactValidationError } from '@/lib/artifactValidation'
 import { ElementTree } from './ElementTree'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -139,7 +140,7 @@ beforeEach(async () => {
   localStorage.clear()
   useRenderStore.getState().clear()
   useUiStore.setState({ leftTab: 'elements', selectedGids: [] })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_eltree_rerender')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_eltree_rerender')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.objects = [structuredClone(panel) as CanvasObject]
   })

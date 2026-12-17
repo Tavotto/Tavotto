@@ -2,7 +2,7 @@
 // 先试画、试不过的保留原件（与位图的 bitmapRedrawPrep 同一纪律）
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import type { PanelFontFacts, PanelInfo } from '@/lib/api'
 import { useDocumentStore } from './documentStore'
 import { useAssetStore } from './assetStore'
@@ -11,6 +11,7 @@ import { useInteractionStore } from './interactionStore'
 import { prepareScriptedPdfOriginalsForRedraw } from './actions'
 import { setCurrentProjectId } from '@/lib/session'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
+import { oldProject } from '@/test/oldProject'
 
 const fetchFacts = vi.hoisted(() => vi.fn())
 const render = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => ({ rev: 1, svg: '<svg/>', manifest: { size_mm: [120, 80], elements: [] } })))
@@ -32,7 +33,7 @@ const byId = (id: string) => S().doc.objects.find((o) => o.id === id) as PanelOb
 const asset = (mtime: number) => ({ id: 'plot.pdf', kind: 'pdf', mtime, script: 'figure.py' }) as unknown as PanelInfo
 
 async function seed(...panels: PanelObject[]) {
-  await S().switchDocument(emptyProject(), 'pdf-redraw-prep-test')
+  await S().switchDocument(oldProject(), 'pdf-redraw-prep-test')
   S().commit(literal('seed'), (d) => { d.objects.push(...panels) })
   useDocumentStore.setState({ past: [], future: [] })
 }

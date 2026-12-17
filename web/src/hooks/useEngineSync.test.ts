@@ -11,7 +11,6 @@ import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import {
-  emptyProject,
   type CanvasObject,
   type FigureDocument,
   type PanelObject,
@@ -26,6 +25,7 @@ import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { useUiStore } from '@/store/uiStore'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import type { PanelChartState } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -427,7 +427,7 @@ describe('交互期降质：只给含图像的面板', () => {
 
 describe('flushRender：交互结束后必须回到定稿质量', () => {
   beforeEach(async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_flush')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'd_flush')
   })
 
   it('降质渲染过的变体，冲刷时按默认 dpi 重发一次', async () => {
@@ -469,7 +469,7 @@ describe('flushRender：交互结束后必须回到定稿质量', () => {
 
 describe("render:'none'：手势期间不麻烦 matplotlib，收尾时定稿一次", () => {
   beforeEach(async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_policy')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'd_policy')
   })
 
   const putPanel = (p: PanelObject) => {
@@ -547,7 +547,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
   /** 摆一个面板、挂上同步器、喂一次渲染回来的图幅，返回同步后的面板。 */
   async function syncOnce(p: PanelObject, size: [number, number]): Promise<PanelObject> {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    await useDocumentStore.getState().switchDocument(emptyProject(), `d_size_${p.id}`)
+    await useDocumentStore.getState().switchDocument(oldProject(), `d_size_${p.id}`)
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.objects = [p]
     })
@@ -615,7 +615,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       nativeH: 58.68,
       script: null,
     } as PanelObject
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_size_sync')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'd_size_sync')
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.objects = [p]
     })
@@ -650,7 +650,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
     async function resizeInFlight(docId: string) {
       globalThis.IS_REACT_ACT_ENVIRONMENT = true
       const p = { ...panel('pt', 'Fig1.pdf', 0), w: 40, h: 30, script: null } as PanelObject
-      await useDocumentStore.getState().switchDocument(emptyProject(), docId)
+      await useDocumentStore.getState().switchDocument(oldProject(), docId)
       useDocumentStore.getState().commit(literal('准备'), (d) => {
         d.objects = [p]
       })
@@ -751,7 +751,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       frame: ComputedRenderFrame = FRAME,
     ) {
       globalThis.IS_REACT_ACT_ENVIRONMENT = true
-      await useDocumentStore.getState().switchDocument(emptyProject(), docId)
+      await useDocumentStore.getState().switchDocument(oldProject(), docId)
       useDocumentStore.getState().commit(literal('准备'), (d) => {
         d.objects = [structuredClone(p)]
       })
@@ -894,7 +894,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
     it('外框原点漂移按统一帧适配：crop 重算、可见内容在页面上不动、silent 零历史', async () => {
       const base = chartPanel('pf4')
       const p = { ...base, x: 50, y: 40, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } }
-      await useDocumentStore.getState().switchDocument(emptyProject(), 'd_frame_passive')
+      await useDocumentStore.getState().switchDocument(oldProject(), 'd_frame_passive')
       useDocumentStore.getState().commit(literal('准备'), (d) => {
         d.objects = [structuredClone(p)]
       })
@@ -951,7 +951,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, originX: 0, originY: 0, viewW: 900, viewH: 700 })
       useUiStore.setState({ snapEnabled: false })
       const p = { ...panel('pg', 'Fig1.pdf', 0), w: 40, h: 30, script: null } as PanelObject
-      await useDocumentStore.getState().switchDocument(emptyProject(), docId)
+      await useDocumentStore.getState().switchDocument(oldProject(), docId)
       useDocumentStore.getState().commit(literal('准备'), (d) => {
         d.objects = [p]
         setup?.(d)
@@ -1169,7 +1169,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       globalThis.IS_REACT_ACT_ENVIRONMENT = true
       useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, originX: 0, originY: 0, viewW: 900, viewH: 700 })
       useUiStore.setState({ snapEnabled: false })
-      await useDocumentStore.getState().switchDocument(emptyProject(), 'd_size_layout_user')
+      await useDocumentStore.getState().switchDocument(oldProject(), 'd_size_layout_user')
       useDocumentStore.getState().commit(literal('准备'), (d) => {
         d.objects = [
           { ...panel('pg', 'Fig1.pdf', 0), w: 40, h: 30, script: null, groupId: 'row1' } as PanelObject,
@@ -1260,7 +1260,7 @@ describe('事务之外改了图幅：撤销 / 重做回到用户设定的缩放�
   async function mount(docId: string, extra: Partial<PanelObject> = {}): Promise<PanelObject> {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const p = { ...panel('pu', 'Fig1.pdf', 0), script: null, ...extra } as PanelObject
-    await useDocumentStore.getState().switchDocument(emptyProject(), docId)
+    await useDocumentStore.getState().switchDocument(oldProject(), docId)
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.objects = [p]
     })

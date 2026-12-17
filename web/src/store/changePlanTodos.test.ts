@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -34,6 +34,7 @@ import { previousTurnOf } from '@/lib/previousTurn'
 import { useAiStore, type AiSession } from './aiStore'
 import { useDocumentStore } from './documentStore'
 import { setChangePlanUndoRunner, todoLocked, useChangePlanStore, type PlanEntry, type ScriptFallback } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -141,7 +142,7 @@ beforeEach(async () => {
   discardChangePlan.mockClear()
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_todos')
+  await ds().switchDocument(oldProject(), 'd_todos')
   seed()
   setChangePlanUndoRunner(() => ds().undo())
   scriptView = ready(scriptPlan())

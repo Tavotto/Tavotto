@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanGroup, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -28,6 +28,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { MAX_NOTES, notesOf, panelOf, POLL_TIMEOUT, REVISE_UNDO_BLOCKED, setChangePlanUndoRunner, useChangePlanStore, versionNumber, versionsOf, type PlanNote } from './changePlanStore'
 import { effectiveStatus, groupViews, noteResults, summaryLine, unhandledViews } from '@/components/changePlan/changePlanModel'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -77,7 +78,7 @@ beforeEach(async () => {
   discardChangePlan.mockClear()
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_change_plan_revise')
+  await ds().switchDocument(oldProject(), 'd_change_plan_revise')
   ds().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 10, y: 10, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })

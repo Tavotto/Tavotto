@@ -30,7 +30,7 @@ import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import {
   bindCanvasStyle,
   editBoundStyle,
@@ -40,6 +40,7 @@ import {
 } from '@/store/styleBinding'
 import { StylePanel } from './StylePanel'
 import { useStyleScopeStore } from './styleScope'
+import { oldProject } from '@/test/oldProject'
 
 // Radix 的 Select 打开时会 scrollIntoView / 查 pointer capture；jsdom 没有
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
@@ -121,7 +122,7 @@ const s = () => useDocumentStore.getState()
 const current = () => s().doc.objects.find((o) => o.id === 'p1') as PanelObject
 
 async function seed(p: PanelObject = panel, m: unknown = manifest()) {
-  await s().switchDocument(emptyProject(), 'd_style_panel')
+  await s().switchDocument(oldProject(), 'd_style_panel')
   s().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...p }]

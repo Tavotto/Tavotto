@@ -26,7 +26,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
+import { type CanvasObject, type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -147,7 +148,7 @@ beforeEach(async () => {
   document.body.innerHTML = ''
   localStorage.clear()
   useUiStore.setState({ rightTab: 'properties', elementPanelId: null, selectedGids: [] })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_group_inspector')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_group_inspector')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 120, h: 100 }
     d.objects = [panel as CanvasObject]

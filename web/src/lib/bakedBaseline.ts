@@ -15,6 +15,8 @@
  * 是它读素材表的那层薄包装。
  */
 
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
+
 export interface BakedBaselineFacts {
   baked_overrides?: readonly { gid: string; prop: string; value: unknown }[] | null
   baked_current?: boolean
@@ -51,5 +53,7 @@ export function hasCurrentBakedBaseline(facts: BakedBaselineFacts | undefined): 
 export function isCopiedBakedBaseline(overrides: readonly unknown[], facts: BakedBaselineFacts | undefined): boolean {
   const baked = facts?.baked_overrides
   if (!baked?.length) return false
-  return JSON.stringify(overrides) === JSON.stringify(baked)
+  // 问的是「是不是用户的手改」：项目默认的文字居中标记（基线失效时它会跟着补上）不算手改（ADR 0241）
+  const own = overrides.filter((o) => !(o && typeof o === 'object' && isProjectCenteringOverride(o as { gid: string; prop: string })))
+  return JSON.stringify(own) === JSON.stringify(baked)
 }

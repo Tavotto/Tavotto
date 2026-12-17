@@ -9,7 +9,7 @@ import { literal } from '@/i18n'
 import type { ChangePlan } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -42,6 +42,7 @@ import { ChangeList } from './ChangeList'
 import { coverageLine, coverageOf, coverageShort, type GroupView } from './changePlanModel'
 import { checkLines, planReply } from '@/lib/previousTurn'
 import { setLocale } from '@/i18n'
+import { oldProject } from '@/test/oldProject'
 
 const BASE = [{ gid: 'ax.title', prop: 'fontsize', value: 9 }]
 const COV = (over: Partial<NonNullable<ChangePlan['coverage']>[number]> = {}) => ({ comment_id: 'a1', prop: 'fontsize', value: 7, matched: 62, reached: 11, ...over })
@@ -110,7 +111,7 @@ beforeEach(async () => {
   run.mockReset().mockResolvedValue(true)
   previewSnapshot.mockReset()
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null, runScript: run as never })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_coverage')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_coverage')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })
