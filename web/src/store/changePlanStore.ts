@@ -5,6 +5,8 @@ import {
   createChangePlan,
   applyChangePlanScript,
   discardChangePlan,
+  supersedeChangePlan,
+  stopChangePlan,
   reportAgentPlanApplied,
   getChangePlan,
   reviseChangePlan,
@@ -215,8 +217,14 @@ export interface PlanEntry {
   kind?: 'figure' | 'vector'
   /** 矢量编辑方案（`kind: 'vector'`）的内容与落地 / 重来 */
   vector?: VectorHandle
-  /** 助手来源：用户的原话（对话里的用户气泡；改动清单里这一组的标题） */
+  /** 助手来源：用户的原话（对话里的用户气泡；改动清单里这一组的标题）；脚本方案生成中追加过话的，是「原话；补充；补充」 */
   instruction?: string
+  /** 脚本方案生成中追加的话（ADR 0243 §六 24，按先后）：同一张卡接着转，`instruction` 已把它们接在原话后面 */
+  supplements?: string[]
+  /** 追加的话已发出、新一代还没回（防连发、期间不给「停止」）；回来 / 失败就清 */
+  superseding?: boolean
+  /** 点了「停止」、等脚本方案落成「未完成」卡或「已停止」（卡上的按钮换成「正在停止…」） */
+  stopping?: boolean
   /** 助手来源的改脚本后路（见 `ScriptFallback`） */
   fallback?: ScriptFallback
   /** 助手来源：已经把这条指令交给改脚本那条路了（卡上不再给「改脚本做剩下的」；全是要改脚本时卡只剩一行灰字） */
@@ -441,6 +449,19 @@ export const DATA_DECLINED = 'change_plan_script_data_declined'
 /** 这张卡上所有版本（含在途的那一版）的后端方案 id：放弃时一并收掉 */
 const allPlanIds = (e: PlanEntry): string[] => [...new Set([...versionsOf(e).map((v) => v.planId), ...(e.planId ? [e.planId] : []), ...(e.revising ? [e.revising] : [])])]
 
+/**
+ * 生成中、用户可以再补一句话的脚本方案（ADR 0243 §六 24）：助手来源的脚本方案、方案 id 已到手、没在停止 / 追加途中。
+ * 这样的卡不锁发送——话并入当前修改（`requestFromAssistant` → supersede）；别的生成中的方案仍锁发送。
+ */
+export const canSupplement = (e: PlanEntry): boolean =>
+  e.status === 'generating' && e.from === 'assistant' && e.request.mode === 'script' && !!e.planId && !e.stopping && !e.superseding && e.revising === undefined
+
+/** 生成中的脚本方案卡上的「停止」：同样只对助手来源的脚本方案、方案 id 已到手（追加途中等新一代回来再给） */
+/** 与后端 `changeplan.MAX_INSTRUCTION_CHARS` 同值：合并后的话再长就不写回请求 */
+const MAX_SUPPLEMENTED = 2000
+
+export const canStopPlan = (e: PlanEntry): boolean => e.status === 'generating' && e.request.mode === 'script' && !!e.planId && !e.superseding && e.revising === undefined
+
 interface ChangePlanState {
   entries: Record<string, PlanEntry>
   /** 创建顺序（旧 → 新） */
@@ -512,6 +533,8 @@ interface ChangePlanState {
   /** 冲突卡（生成期间脚本被改过）上的「恢复到开始前的版本」：用户点了才按起跑快照还原，脚本之后又变了就拒绝 */
   restoreScript: (key: string) => Promise<boolean>
   discard: (key: string) => void
+  /** 停止一张生成中的脚本方案（ADR 0243 §六 24）：同一张卡继续轮询到终态（有改动 = 未完成卡，没有 = 已停止） */
+  stop: (key: string) => Promise<void>
   /** 高级版：按批注重改，同一张卡出下一版（出好后自动切到新版） */
   revise: (key: string) => Promise<ReviseResult>
   /** 未完成的脚本方案（接力停下只做完一部分）上的「继续完成」：同一张卡出下一版，指令由后端按存着的原话；重复点击去重 */
@@ -653,7 +676,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return { entries: rest, order: s.order.filter((k) => k !== key), dialogKey: s.dialogKey === key ? null : s.dialogKey }
     })
   const fail = (key: string, code: string, params?: Record<string, unknown>) =>
-    patch(key, { status: 'failed', failure: { code, params } })
+    patch(key, { status: 'failed', failure: { code, params }, stopping: undefined, superseding: undefined })
 
   /**
    * Agent 建议卡落定后告诉后端勾了哪几项（图内的已写进文档，脚本的交回 Agent；`suggest_status` 据此回 `by: desktop`）。先落定的赢：
@@ -764,6 +787,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         continue
       }
       if (view.state === 'failed') {
+        // 旧一代被同一张卡的新一代接管（ADR 0243 §六 24）：追加请求的回包还在路上时旧任务先收了尾——不是失败，接着等；
+        // 回包到手后 `planId` 换成新的，这一轮轮询自己停（`alive()`）
+        if (!revising && !adding && view.code === 'change_plan_superseded' && e?.superseding) continue
         // 助手来源：这条路不适用（线程里才解析出连接不支持结构化调用 / 没连上……）与同步被拒同一处理——不留失败卡，
         // 接着走现有的改脚本路径，用户的指令照旧交给 Agent（出的是改脚本那一轮自己的结果 / 错误卡）
         if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
@@ -857,6 +883,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         unchecked: initialUnchecked(plan),
         beforeSrc: src(plan.preview.before),
         afterSrc: src(plan.preview.after),
+        stopping: undefined,
         ...(view.code === 'change_plan_empty' && !todoPlan
           ? { status: 'failed' as const, failure: { code: 'change_plan_empty' } }
           : { status: 'ready' as const, failure: undefined }),
@@ -1033,6 +1060,39 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     }
   }
 
+  /**
+   * 生成中的脚本方案卡上再说一句（ADR 0243 §六 24）：调 supersede，**同一张卡**换上新一代的 `planId` 继续轮询；
+   * 卡上的原话换成「原话；补充」。→ 卡的键；没发出去（项目换了 / 后端不收：已经收尾、别的会话占着脚本……）→ null，输入框里的话原样留着。
+   */
+  const supplementScript = async (e: PlanEntry, text: string): Promise<string | null> => {
+    const key = e.key
+    const guard = captureProjectEpoch()
+    if (!e.planId || guard.pj !== e.pj) return null
+    patch(key, { superseding: true })
+    try {
+      const task = await supersedeChangePlan(e.planId, { instruction: text, id: e.fileId, ...currentRunSelection(), client_request_id: newRequestId() })
+      const cur = get().entries[key]
+      if (!guard.still() || !cur) return key
+      const shown = `${cur.instruction ?? cur.request.instruction ?? ''}；${text}`
+      const asked = `${cur.request.instruction ?? ''}；${text}`
+      patch(key, {
+        planId: task.plan_id,
+        supplements: [...(cur.supplements ?? []), text],
+        instruction: shown,
+        // 「重新生成」按合并后的话再来（超出后端上限就不动，仍是原话）
+        request: { ...cur.request, ...(asked.length <= MAX_SUPPLEMENTED ? { instruction: asked } : {}) },
+        ...(cur.fallback && asked.length <= MAX_SUPPLEMENTED ? { fallback: { ...cur.fallback, prompt: asked } } : {}),
+        phase: undefined,
+        superseding: undefined,
+      })
+      void poll(key, task.plan_id, guard)
+      return key
+    } catch {
+      if (get().entries[key]) patch(key, { superseding: undefined })
+      return null
+    }
+  }
+
   return {
     entries: {},
     order: [],
@@ -1062,6 +1122,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     },
 
     requestFromAssistant: async (panelId, req, fallback) => {
+      // 这张图上有一份生成中的脚本方案：这句话并入它（ADR 0243 §六 24）——同一张卡接着转，不出第二张；
+      // 不满足补充条件的在途方案（图内方案、审阅来源的脚本方案、停止 / 追加途中）照旧不再起第二份
+      const running = get().order.map((k) => get().entries[k]).find((x) => x?.panelId === panelId && x.status === 'generating')
+      if (running && canSupplement(running) && !pending.has(panelId)) return supplementScript(running, req.instruction)
       // 同一时刻只发一份（与审阅来源共用这把门）；同一张图已有在途方案时不再起第二份
       const busy = get().order.some((k) => get().entries[k]?.panelId === panelId && get().entries[k]?.status === 'generating')
       if (busy || pending.has(panelId)) return null
@@ -1549,6 +1613,21 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       patch(key, { notice: undefined })
       requestRender(after, true)
       return true
+    },
+
+    stop: async (key) => {
+      const e = get().entries[key]
+      if (!e || !e.planId || !canStopPlan(e) || e.stopping) return
+      const guard = captureProjectEpoch()
+      if (guard.pj !== e.pj) return
+      patch(key, { stopping: true })
+      try {
+        await stopChangePlan(e.planId)
+      } catch (err) {
+        if (!get().entries[key]) return
+        // 任务已经落定（`change_plan_unknown`）：轮询自己会读到结果；别的失败（断线）= 没停成，按钮回来可以再点
+        if (!(err instanceof EngineError && err.code === 'change_plan_unknown')) patch(key, { stopping: undefined })
+      }
     },
 
     discard: (key) => {

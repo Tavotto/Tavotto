@@ -103,6 +103,8 @@ export default interface Resources {
           "model": "想怎么改",
           "vectorPlan": "算出结果"
         },
+        "stop": "停止",
+        "stopping": "正在停止…",
         "summaryAll": "按 {{done}}改了 {{places}}",
         "summaryAssistant": "改了 {{places}}",
         "summaryAssistantOther": "改了 {{places}}，其余无法直接修改",
@@ -5187,6 +5189,8 @@ export default interface Resources {
       "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
       "change_plan_script_unsupported": "当前连接暂时不能用来改脚本。",
       "change_plan_source_differs": "图文件与脚本当前的输出不一致，图没有改动。",
+      "change_plan_stopped": "已停止。",
+      "change_plan_superseded": "这次修改已被你补充的新要求取代。",
       "change_plan_too_large": "意见或图太长，超出了一次能处理的范围，图没有改动。",
       "change_plan_unknown": "这份修改方案不存在或已过期。",
       "change_plan_unsupported_connection": "当前的 AI 连接暂不支持生成修改方案，可以换一个连接。",

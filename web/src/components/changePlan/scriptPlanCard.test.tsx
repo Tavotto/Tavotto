@@ -235,3 +235,43 @@ it('完整的脚本方案卡没有「继续完成」、没有说明句、按钮�
   expect(q('[data-change-plan-continue]')).toBeNull()
   expect(q('[data-change-plan-apply]')!.textContent).toBe('直接应用')
 })
+
+// ---- 生成中停止 / 追加（ADR 0243 §六 24）
+const generating = (over: Partial<PlanEntry> = {}) => entry('g', { status: 'generating', plan: undefined, beforeSrc: undefined, afterSrc: undefined, ...over })
+
+it('生成中的脚本方案卡：行尾有「停止」（文字按钮、不另加说明）；点了调 store.stop', async () => {
+  const stop = vi.fn().mockResolvedValue(undefined)
+  act(() => useChangePlanStore.setState({ stop: stop as never }))
+  await put(generating())
+  await render(<ChangePlanTranscript panelId="p1" />)
+  const btn = q('[data-change-plan-stop]')!
+  expect(btn.textContent).toBe('停止')
+  expect(q('[data-change-plan-body]')!.contains(btn)).toBe(true)
+  await act(async () => btn.click())
+  expect(stop).toHaveBeenCalledWith('g')
+})
+
+it('停止进行中：按钮显示「正在停止…」', async () => {
+  await put(generating({ stopping: true }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-stop]')!.textContent).toContain('正在停止…')
+})
+
+it('生成中的图内方案卡没有「停止」；脚本方案出好（待确认）后也没有', async () => {
+  await put(generating({ request: { instruction: '把标题改成 new' } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-thinking]')).toBeTruthy() // 图内方案生成中只一行思考小球
+  expect(q('[data-change-plan-stop]')).toBeNull()
+  await put(entry('a'))
+  expect(q('[data-change-plan-stop]')).toBeNull()
+})
+
+it('停止后没有改动（change_plan_stopped）：失败卡只一句「已停止。」，下一步只有「收起」，没有重试 / 改脚本做', async () => {
+  await put(entry('a', { status: 'failed', plan: undefined, failure: { code: 'change_plan_stopped' } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  const card = q('[data-change-plan-card="failed"]')!
+  expect(card.textContent).toContain('已停止。')
+  expect(q('[data-change-plan-failed-action]')!.getAttribute('data-change-plan-failed-action')).toBe('dismiss')
+  expect(q('[data-change-plan-run-script]')).toBeNull()
+  expect(q('[data-change-plan-dismiss]')).toBeNull()
+})

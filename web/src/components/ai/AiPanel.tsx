@@ -89,7 +89,7 @@ import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { previousTurnOf } from '@/lib/previousTurn'
 import { useAssetStore } from '@/store/assetStore'
 import { engineTransport } from '@/lib/engineTransport'
-import { isFallthrough, sourceOf, useChangePlanStore } from '@/store/changePlanStore'
+import { canSupplement, isFallthrough, sourceOf, useChangePlanStore } from '@/store/changePlanStore'
 import { DataChatThread, useHasDataChat } from './DataChatThread'
 import { useElasticComposerEdge } from './ElasticComposerEdge'
 
@@ -554,8 +554,9 @@ function AssistantPanelBody() {
   const hasPlans = useHasChangePlans(panel?.id)
   const planEntries = usePanelPlanEntries(panel?.id)
   const latestPlanKey = useLatestReadyKey(planEntries, panel?.id ?? '')
-  // 这张图上有方案在生成：与「脚本正在被改」一样锁住发送（后端对同一张图也是一次一份）
-  const planBusy = planEntries.some((e) => e.status === 'generating')
+  // 这张图上有方案在生成：与「脚本正在被改」一样锁住发送（后端对同一张图也是一次一份）；
+  // 生成中的**脚本方案**例外——输入框照常可发，话并入当前修改（ADR 0243 §六 24，`requestFromAssistant` → supersede）
+  const planBusy = planEntries.some((e) => e.status === 'generating' && !canSupplement(e))
   const mine = panel ? sessions.filter((s) => isSessionOf(s, panel)) : []
   const turns = dataTurns.length
     ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)

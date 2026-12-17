@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { requestConnectAi } from '@/store/connectAiStore'
-import { DATA_DECLINED, wantsCanvasAnnotation, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
+import { DATA_DECLINED, wantsCanvasAnnotation, canStopPlan, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { apiUrlFor } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -96,6 +96,13 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const busyText = entry.revising !== undefined ? cp(entry.continuing ? 'card.continuing' : 'card.revising') : entry.kind === 'vector' ? cp('card.generatingVector') : entry.from === 'assistant' ? cp('card.generatingAssistant') : entry.commentCount > 0 ? cp('card.generating', { count: entry.commentCount }) : cp('card.generatingAny')
   // 生成中的三步清单（一键排版的整版卡没有阶段，照旧一句话）
   const steps = generating ? planSteps(entry) : null
+  // 生成中的脚本方案：行尾一颗「停止」（ADR 0243 §六 24）——停下后留下已改好的部分；不加说明、不另占一行
+  const stopBtn =
+    generating && status === 'generating' && canStopPlan(entry) ? (
+      <Button variant="ghost" size="sm" className="shrink-0 rounded-full" loading={!!entry.stopping} onClick={() => void store().stop(entry.key)} data-change-plan-stop>
+        {cp(entry.stopping ? 'card.stopping' : 'card.stop')}
+      </Button>
+    ) : null
   // 有三步清单的卡（生成中 / 刚出好待确认）正文区同高
   const plotStage = sketchStageOf(steps)
   const freshFlow = !!steps || (status === 'ready' && !isCanvasPlan(entry))
@@ -152,13 +159,19 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             <p className="sr-only" role="status" data-change-plan-generating>
               {busyText}
             </p>
-            <TaskChecklist bare steps={steps} className="-mx-1.5 bg-transparent px-1.5 py-0" data-change-plan-steps />
+            <div className="flex items-start gap-2">
+              <TaskChecklist bare steps={steps} className="-mx-1.5 min-w-0 flex-1 bg-transparent px-1.5 py-0" data-change-plan-steps />
+              {stopBtn}
+            </div>
           </>
         ) : generating ? (
-          <p className="flex items-center gap-2 text-sm text-ink-2" data-change-plan-generating>
-            <ThinkingOrb form="solving" />
-            <span>{busyText}</span>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm text-ink-2" data-change-plan-generating>
+              <ThinkingOrb form="solving" />
+              <span>{busyText}</span>
+            </p>
+            {stopBtn}
+          </div>
         ) : (
           <p className={cn('flex items-start gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
             {/* 部分达到不用表示成功的绿勾（与待办行「没做完」同一个点状圈） */}
@@ -386,7 +399,7 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
   }
   // 助手来源：用户的指令不能掉在地上——方案没出来时，另给一条「改脚本做」的路（现有改脚本路径）
   // 审阅来源：没有一条能落成图内修改、但有「要改脚本」的意见时，同样给这条路（只由用户点，不自动续走）
-  const scriptWay = code !== DATA_DECLINED && entry.kind !== 'vector' && !wantsCanvasAnnotation(entry) && (assistant ? true : code === 'change_plan_empty' && !entry.scriptStarted && reviewScriptIds(entry).length > 0) && action !== 'script' && action !== 'restore'
+  const scriptWay = code !== DATA_DECLINED && code !== 'change_plan_stopped' && entry.kind !== 'vector' && !wantsCanvasAnnotation(entry) && (assistant ? true : code === 'change_plan_empty' && !entry.scriptStarted && reviewScriptIds(entry).length > 0) && action !== 'script' && action !== 'restore'
   return (
     <Card appearance="subtle" padding="sm" data-change-plan-card="failed" data-change-plan-code={code}>
       <div className="flex flex-col gap-2 px-1.5 py-1">
