@@ -1846,6 +1846,7 @@ export default interface Resources {
     },
     "export": {
       "advancedLabel": "高级",
+      "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。",
       "batchNames": "每张图用各自的名字",
       "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
       "cancelExport": "取消导出",
@@ -2009,6 +2010,7 @@ export default interface Resources {
       "retryStatus": "重试获取状态",
       "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
       "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
+      "runningScripts": "正在运行脚本…",
       "savedTo": "已保存到 {{dir}}",
       "scopeCanvas": "当前画布",
       "scopeLabel": "输出范围",
@@ -2047,7 +2049,6 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
-      "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "targetNoFigure": "当前没有图",
       "tiffHint": "位图 · 无损压缩",

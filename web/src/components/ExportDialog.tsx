@@ -124,6 +124,7 @@ import {
   type ExportScope,
   type ExportRequestInput,
 } from "@/lib/exportRequest";
+import { runScriptsForExport, ranThisSession, type AutoRunTarget } from "@/lib/exportAutoRun";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { captureExportSources } from "@/lib/exportSources";
 import { needsTransparentPreview, pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
@@ -340,7 +341,23 @@ export function ExportDialog() {
   const activeCanvasId = useDocumentStore((s) => s.activeCanvasId);
   const assets = useAssetStore((s) => s.byId);
   const [redrawBitmaps, setRedrawBitmaps] = useState(true);
-  const [redrawBusy, setRedrawBusy] = useState(false);
+  const [redrawBusy0, setRedrawBusy] = useState(false);
+  /** 导出开始时替用户运行脚本（SVG / EPS 要同一次运行的结果）：期间主按钮转圈，说「正在运行脚本…」 */
+  const [runBusy, setRunBusy] = useState(false);
+  const redrawBusy = redrawBusy0 || runBusy;
+  /** 本回导出已经自动运行过的图（同一次点击内不重复）；用户重新点导出时清空。ref：重进 `start()` 要立刻读到 */
+  const autoRunAttempted = useRef<Set<string>>(new Set());
+  /** 自动运行没跑通的图 → 因它而放弃的格式（svg / eps）；其余格式照常导出 */
+  const autoRunBlocked = useRef<Map<string, string[]>>(new Map());
+  const [autoRunFailedFiles, setAutoRunFailedFiles] = useState<string[]>([]);
+  const autoRunAbort = useRef<AbortController | null>(null);
+  /** 自动运行没跑通的格式不进请求（整版 / 单张：任何一张没跑通就整体去掉那个格式；每张单独导出：只去掉那一张的） */
+  const formatsWithoutBlocked = (list: readonly string[], figure?: string): string[] => {
+    const drop = new Set<string>();
+    for (const [id, fmts] of autoRunBlocked.current) if (figure === undefined || figure === id) for (const f of fmts) drop.add(f);
+    return list.filter((f) => !drop.has(f));
+  };
+
   const [redrawAttempted, setRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
   /**
    * PDF 原件那一遍试过的面板，**与上面位图那一遍分开记**：同一块面板会先以位图被换成同脚本的矢量主文件（id 不变），
@@ -1235,6 +1252,13 @@ export function ExportDialog() {
   const startBatch = () => {
     // 所有会发起导出的入口共用「位置写入在飞」这一个前置条件（canStart / 冲突按钮 / Esc / 批的逐张发送都读它）
     if (locationUpdating || redrawBusy) return;
+    const runNeeds = autoRunNeeds().filter((n) => !autoRunAttempted.current.has(n.id));
+    if (runNeeds.length > 0) {
+      void (async () => {
+        if (await runScriptsBeforeExport(runNeeds)) setRerunBatch(true);
+      })();
+      return;
+    }
     const pendingPdf = redrawBitmaps ? pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p))) : [];
     if (pendingPdf.length > 0) {
       void redrawThenBatch(pendingPdf.map((p) => p.id));
@@ -1282,6 +1306,8 @@ export function ExportDialog() {
       return false;
     };
     if (!await prepareCurrentSources()) return;
+    // 自动运行没跑通的图：只去掉它那几个格式，其余的图和格式照常
+    const sharedFor = (f: ExportableFigure): BatchShared => ({ ...shared, formats: formatsWithoutBlocked(shared.formats, f.figureId) });
     // ① 只取 route
     const routes = new Map<string, { route: ExportRoute | null; key: string | null }>();
     for (const f of figs) {
@@ -1291,7 +1317,7 @@ export function ExportDialog() {
         await useAssetStore.getState().ensureOriginalSource(f.figureId);
         if (!alive()) return;
       }
-      const probe = buildBatchInput(f, shared, null);
+      const probe = buildBatchInput(f, sharedFor(f), null);
       let route: ExportRoute | null = null;
       if (probe.ok) {
         route = await Promise.race([
@@ -1311,9 +1337,9 @@ export function ExportDialog() {
     // ② 同一个同步块：下面到 `recordBatchFrozen` 之间没有 await
     const items = figs.map((f, pos) => {
       const got = routes.get(f.figureId);
-      let res = buildBatchInput(f, shared, got?.route ?? null);
+      let res = buildBatchInput(f, sharedFor(f), got?.route ?? null);
       // route 回答的是取它那一刻的面板编辑；等待期间编辑变了（键对不上）就按退路再建一次，不拿旧答案配新内容
-      if (res.ok && got?.route && routeKeyOf(res.input) !== got.key) res = buildBatchInput(f, shared, null);
+      if (res.ok && got?.route && routeKeyOf(res.input) !== got.key) res = buildBatchInput(f, sharedFor(f), null);
       if (res.ok) return { ok: true as const, pos, name: f.name, input: res.input };
       return { ok: false as const, name: f.name, reason: failure(res.reason) };
     });
@@ -1436,9 +1462,67 @@ export function ExportDialog() {
     return inputOf({
       overwrite,
       report: report as Record<string, unknown> | undefined,
+      formats: formatsWithoutBlocked(formats),
     });
   };
 
+  /**
+   * 导出前要替用户运行脚本的图（SVG 要同一次运行的快照、EPS 要已有的活 Figure）：有可运行脚本、
+   * 不带保存的快照 / 历史出处、本会话没跑过的。整版 / 单张读弹窗里的 route；「每张图单独导出」按每张图自己。
+   * 没有脚本的图不在此列（运行脚本没用，后端照旧逐项说原因）。
+   */
+  const autoRunNeeds = (): Array<AutoRunTarget & { formats: string[] }> => {
+    const byId = new Map<string, AutoRunTarget & { formats: string[] }>();
+    const add = (id: string, owner: PanelObject | null, fmt: "svg" | "eps") => {
+      if (owner && (owner.figureOrigin !== undefined || figureSnapshotFor(owner) !== undefined)) return;
+      const rt = id.startsWith("runtime:") ? runtimeAssets?.find((a) => a.id === id)?.script : undefined;
+      const script = rt ?? assets[id]?.script;
+      if (!script) return;
+      const have = byId.get(id);
+      if (have) {
+        if (!have.formats.includes(fmt)) have.formats.push(fmt);
+        return;
+      }
+      const runConfig = owner?.source?.runConfig;
+      byId.set(id, { id, script, ...(runConfig ? { runConfig } : {}), formats: [fmt] });
+    };
+    const panelOf = (id: string): PanelObject | null =>
+      (doc.objects.find((o): o is PanelObject => o.type === "panel" && o.fileId === id) ?? null);
+    if (batchMode) {
+      for (const f of canvasFigures) {
+        if (formats.includes("svg")) add(f.figureId, f.panel ?? panelOf(f.figureId), "svg");
+        if (formats.includes("eps") && epsAvailability("original", f.figureId, null, false, undefined, f.panel ?? null).ok) {
+          add(f.figureId, f.panel ?? panelOf(f.figureId), "eps");
+        }
+      }
+    } else {
+      if (formats.includes("svg")) for (const id of svgNeedsRun) add(id, panelOf(id), "svg");
+      if (formats.includes("eps") && eps.ok && figureId) add(figureId, panel ?? panelOf(figureId), "eps");
+    }
+    return [...byId.values()].filter((t) => !ranThisSession(t));
+  };
+  /**
+   * 运行这些图的脚本并记下结果。返回 false = 中途被打断（关了对话框 / 换了项目），调用方不再往下发。
+   * 没跑通的图因之放弃的格式记进 `autoRunBlocked`，其余格式照常导出；对话框里说一句话。
+   */
+  const runScriptsBeforeExport = async (needs: Array<AutoRunTarget & { formats: string[] }>): Promise<boolean> => {
+    const owner = captureDocumentPreviewOwner();
+    const ctrl = new AbortController();
+    autoRunAbort.current = ctrl;
+    for (const n of needs) autoRunAttempted.current.add(n.id);
+    setRunBusy(true);
+    let outcome: Awaited<ReturnType<typeof runScriptsForExport>>;
+    try {
+      outcome = await runScriptsForExport(needs, { signal: ctrl.signal });
+    } finally {
+      setRunBusy(false);
+      if (autoRunAbort.current === ctrl) autoRunAbort.current = null;
+    }
+    if (ctrl.signal.aborted || !owner.still() || owner.pj !== currentProjectId() || !currentSourceScope.current.open) return false;
+    for (const t of outcome.failed) autoRunBlocked.current.set(t.id, needs.find((n) => n.id === t.id)?.formats ?? []);
+    setAutoRunFailedFiles([...autoRunBlocked.current.keys()]);
+    return true;
+  };
   const sourceAttempt = useRef(0);
   const sourceScope = useMemo(() => ({
     open, documentId, doc, canvases, scope, figureId, panel, filename, formats, ppi,
@@ -1485,6 +1569,13 @@ export function ExportDialog() {
       // 有脚本的整张位图：先转成脚本重画（会改文档，是可撤销的提交），转成了就等文档落进表单再走同一个入口重来——
       // 检查、proof report、请求读的都是渲染时的 `doc`，同一个事件处理里接着发还是旧文档（与 `rerunAtPpi` 同一手法）
       const pendingPdfRedraw = pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p)));
+      // SVG / EPS 要本会话运行过的脚本：替用户跑一次（成功与否都再回到这个入口——route、可用性按跑完后的状态重取，失败的格式届时已被去掉）
+      const runNeeds = autoRunNeeds().filter((n) => !autoRunAttempted.current.has(n.id));
+      if (runNeeds.length > 0) {
+        if (!(await runScriptsBeforeExport(runNeeds))) return;
+        setRerunAfterRedraw(overwrite);
+        return;
+      }
       if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
         const pdfIds = pendingPdfRedraw.map((p) => p.id);
@@ -1526,6 +1617,8 @@ export function ExportDialog() {
         strictInspection: strict,
       });
       const input = buildRequestInput(overwrite);
+      // 只勾了没跑通的格式：没有可导的东西，失败的那句话已经在对话框里
+      if (input.formats.length === 0 && !input.includeScript) return;
       // EPS 画不出标注里的半透明：先问用户（逻辑在 EpsOpacityPrompt，命中就不在这里发）
       if (epsGate.intercept(input, runExport)) return;
       await runExport(input);
@@ -1579,7 +1672,13 @@ export function ExportDialog() {
   }, [rerunAfterRedraw]);
   // 每次打开对话框重新来过：上一次没转成的原因（环境、样式）可能已经解决
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      autoRunAbort.current?.abort();
+      return;
+    }
+    autoRunAttempted.current = new Set();
+    autoRunBlocked.current = new Map();
+    setAutoRunFailedFiles([]);
     setRedrawAttempted(new Set());
     setPdfRedrawAttempted(new Set());
     setRedrawKept([]);
@@ -1603,7 +1702,14 @@ export function ExportDialog() {
       : undefined;
 
   /** 主按钮 / 再次导出 / 重试的同一个入口：一批或单张 */
-  const startExport = () => (batchMode ? startBatch() : void start("ask"));
+  const startExport = () => {
+    // 用户这一下点击 = 新的一回：上一回没跑通的脚本重新试一次
+    autoRunAttempted.current = new Set();
+    autoRunBlocked.current = new Map();
+    setAutoRunFailedFiles([]);
+    if (batchMode) startBatch();
+    else void start("ask");
+  };
 
   /**
    * 位图太大之后的「改用 N dpi 导出」：先把分辨率设成 N，等它落进表单再走同一个入口重新导出
@@ -2148,7 +2254,7 @@ export function ExportDialog() {
               data-export-start
               disabled={batchMode ? !canStartBatch : !canStart}
               loading={redrawBusy}
-              loadingLabel={ex("redrawingBitmaps")}
+              loadingLabel={runBusy ? ex("runningScripts") : ex("redrawingBitmaps")}
               onClick={startExport}
             >
               {/* 先重画位图再导：这一段要跑脚本，按钮灰着却不说在干什么会像卡住了 */}
@@ -2442,11 +2548,11 @@ export function ExportDialog() {
                   </div>
                 </FormRow>
               )}
-              {/* 导出 SVG：有脚本的图要先运行过（取同一次运行的快照）；只提示，不自动运行 */}
-              {svgNeedsRun.length > 0 && (
+              {/* 导出 SVG / EPS 前软件会替用户运行脚本；只有没跑通时才说一句，其余格式照常导出 */}
+              {autoRunFailedFiles.length > 0 && !runBusy && (
                 <FormRow>
-                  <p data-export-svg-needs-run className="type-caption">
-                    {ex("svgNeedsRun", { files: svgNeedsRun.join("、") })}
+                  <p data-export-autorun-failed role="alert" className="type-caption">
+                    {ex("autoRunFailed", { files: autoRunFailedFiles.join("、") })}
                   </p>
                 </FormRow>
               )}

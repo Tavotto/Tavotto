@@ -228,7 +228,6 @@
     "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
     "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
-    "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
     "cancelExport": "取消导出",
@@ -390,7 +389,9 @@
     "viewFiles": "查看文件",
     "viewResult": "查看",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
-    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}"
+    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
+    "runningScripts": "正在运行脚本…",
+    "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。"
   },
   "layout": {
     "conflict": "磁盘上已存在名为「{{name}}」的排版，由其他窗口或外部工具写入。",
