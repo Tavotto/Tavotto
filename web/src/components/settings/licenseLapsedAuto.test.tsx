@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   document.body.innerHTML = ''
   useLicenseStore.setState(useLicenseStore.getInitialState())
+  useLicenseStore.getState().autoRefreshLapsed() // 状态已不是 lapsed：清掉上一条用例留下的排期
 })
 afterEach(async () => {
   await act(async () => root?.unmount())
@@ -66,15 +67,15 @@ describe('lapsed 后台自动确认', () => {
     await advance(10) // 第 1 次失败（立即）
     expect(refreshes(f)).toBe(1)
     expect(q('[data-license-action="refresh"]')).toBeNull()
-    await advance(3_000) // 第 2 次
+    await advance(61_000) // 第 2 次：跨过引擎 60 s 节流
     expect(refreshes(f)).toBe(2)
     expect(q('[data-license-action="refresh"]')).toBeNull()
-    await advance(10_000) // 第 3 次：连续失败达到阈值
+    await advance(120_000) // 第 3 次：连续失败达到阈值
     expect(refreshes(f)).toBe(LAPSED_HINT_AFTER)
     expect(q('[data-license-action="refresh"]')).not.toBeNull()
     expect(q('[data-license-line]')?.textContent).not.toBe('')
     ok = true
-    await advance(30_000)
+    await advance(300_000)
     expect(refreshes(f)).toBe(4)
     expect(q('[data-license-state]')?.dataset.licenseState).toBe('active')
     expect(q('[data-license-action="refresh"]')).toBeNull()
@@ -85,11 +86,24 @@ describe('lapsed 后台自动确认', () => {
     const f = vi.fn((u: string) => (u.includes('/refresh') ? (ok ? json(ACTIVE) : json({ ok: false, error: 'network' }, 502)) : json(LAPSED)))
     vi.stubGlobal('fetch', f)
     await render()
-    await advance(13_010)
+    await advance(181_010)
     expect(q('[data-license-action="refresh"]')).not.toBeNull()
     ok = true
     await act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(10) })
     expect(q('[data-license-state]')?.dataset.licenseState).toBe('active')
+  })
+
+  it('被引擎节流挡回（refreshed: false）不算失败，不提前露出提示（Codex #3086）', async () => {
+    const f = vi.fn((u: string) => (u.includes('/refresh') ? json({ ...LAPSED, refreshed: false }) : json(LAPSED)))
+    vi.stubGlobal('fetch', f)
+    await render()
+    await advance(10)
+    await advance(61_000)
+    await advance(61_000)
+    await advance(61_000)
+    expect(refreshes(f)).toBe(4)
+    expect(useLicenseStore.getState().lapsedFails).toBe(0)
+    expect(q('[data-license-action="refresh"]')).toBeNull()
   })
 
   it('已吊销 / 已到期的回应：不再重试，直接露出手动入口', async () => {

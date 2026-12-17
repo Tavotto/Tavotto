@@ -53,7 +53,10 @@ export function contactOffered(failure: LicenseFailureCode | null, failCount: nu
  * 「现在确认」出现。只改调用时机，不碰授权判定与服务端协议。
  */
 export const LAPSED_HINT_AFTER = 3
-const LAPSED_BACKOFF_MS = [0, 3_000, 10_000, 30_000, 120_000, 600_000]
+// 引擎对联网刷新有 60 s 节流（`engine/license.py` 的 REFRESH_MIN_S，force 也不绕过）：重试间隔都要跨过它，
+// 否则第二、三次只是被节流挡回、并没有联网，却被记成失败、提前露出提示（Codex #3086）
+const REFRESH_THROTTLE_MS = 61_000
+const LAPSED_BACKOFF_MS = [0, REFRESH_THROTTLE_MS, 120_000, 300_000, 600_000]
 
 /** 在后台办着（还没连续失败到该露出提示）：界面不画那句话与按钮 */
 export const lapsedQuiet = (s: LicenseStatus | null, lapsedFails: number): boolean =>
@@ -114,7 +117,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
       const before = licenseHas(get().status, 'hosted-ai')
       const next = await refreshLicense()
       const stillLapsed = next?.enabled === true && next.state === 'lapsed'
-      set({ status: next, lapsedFails: stillLapsed ? get().lapsedFails + 1 : 0 })
+      // `refreshed: false` 且仍 lapsed = 被引擎节流挡回、这次没有联网：不算一次失败，跨过节流再试
+      const throttled = stillLapsed && (next as { refreshed?: boolean } | null)?.refreshed === false
+      set({ status: next, lapsedFails: stillLapsed && !throttled ? get().lapsedFails + 1 : stillLapsed ? get().lapsedFails : 0 })
+      if (throttled) {
+        lapsedTimer = setTimeout(() => void lapsedAttempt(), REFRESH_THROTTLE_MS)
+        return
+      }
       if (licenseHas(next, 'hosted-ai') !== before) {
         void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
       }
