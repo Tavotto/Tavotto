@@ -1772,7 +1772,13 @@ def _bridge_error_from_worker(
                 "project_path": project,
                 "script": _run_settings_script(project, script),
             }
-            note_fix_failure(project, extra["fix_target"]["script"], code, str(exc))
+            note_fix_failure(
+                project,
+                extra["fix_target"]["script"],
+                code,
+                str(exc),
+                extra.get("missing_input"),
+            )
         except BridgeError:
             pass
     extra["requirements"] = _requirements(code, extra)
@@ -9250,6 +9256,9 @@ FIX_MODES = ("start", "tool", "status", "finish")
 MAX_FIX_FAILURES = 16
 _FIX_FAILURES: dict[tuple[str, str], dict] = {}
 FIX_ERROR_TEXT_CHARS = 1200
+#: 宿主修复会话 -> 它起会话时的项目目录（规范化后）。每次 tool / status / finish 前按当前授权根重新核（见 `_recheck_fix_project`）
+_FIX_PROJECTS: dict[str, str] = {}
+MAX_FIX_PROJECTS = 32
 
 
 def fix_host_available() -> bool:
@@ -9274,7 +9283,9 @@ def fix_hint_applies(code: str, extra: dict) -> bool:
     return code == "missing_dependency" or isinstance(extra.get("missing_input"), dict)
 
 
-def note_fix_failure(project: str, script: str, code: str, message: str) -> None:
+def note_fix_failure(
+    project: str, script: str, code: str, message: str, missing_input: dict | None = None
+) -> None:
     """记下这个脚本最近一次打开失败（码 + 脱敏、截断的一段文字），有界。不抛。"""
     try:
         scrub = getattr(_optional_engine("fixtools.readscope"), "scrub", None)
@@ -9282,7 +9293,12 @@ def note_fix_failure(project: str, script: str, code: str, message: str) -> None
         text = scrub(text) if callable(scrub) else text
         key = (os.path.realpath(project), str(script))
         _FIX_FAILURES.pop(key, None)
-        _FIX_FAILURES[key] = {"code": str(code), "error": text[-FIX_ERROR_TEXT_CHARS:]}
+        entry = {"code": str(code), "error": text[-FIX_ERROR_TEXT_CHARS:]}
+        if isinstance(missing_input, dict):
+            # 数据找不到的弹窗载荷（worker 实际读不到的那一串，含 `open(f"{name}.csv")` 这类动态路径）：
+            # 起修复会话时并进报告的 input_location 需求，`link_data_file` 才认得出它（否则 requested_unknown）
+            entry["missing_input"] = missing_input
+        _FIX_FAILURES[key] = entry
         while len(_FIX_FAILURES) > MAX_FIX_FAILURES:
             _FIX_FAILURES.pop(next(iter(_FIX_FAILURES)))
     except Exception:  # noqa: BLE001 - 记不下不影响失败回包
@@ -9340,6 +9356,36 @@ def _fix_error(exc) -> BridgeError:
     return BridgeError(f"修复会话出错: {code}", code="bridge_error")
 
 
+def _recheck_fix_project(fh, fix_id: str) -> None:
+    """宿主改了工作区根之后，旧 `fix_id` 不能再动原项目：每次调用前按**当前**授权根重新核会话的项目（与 `get_session` 同一口径与错误码
+    `workspace_root_changed`，所以 `next` 也同一条）。不再在范围内 = 收掉这个修复会话（单槽放出来）、不执行任何东西。"""
+    project = _FIX_PROJECTS.get(fix_id)
+    if project is None:
+        return  # 不是这次连接起的：交给 `fixhost` 回 `fix_not_found`
+    roots = allowed_roots()
+    current: str | None = None
+    resolution_error: str | None = None
+    if roots:
+        try:
+            current = canonical_path(project)  # 路径可能后来被换成符号链接 / junction：每次重新解析
+        except (OSError, ValueError) as exc:
+            resolution_error = str(exc)
+    if not roots or current is None or not os.path.isdir(current) or _judge_path(current, roots)[1]:
+        _FIX_PROJECTS.pop(fix_id, None)
+        try:
+            fh.end(fix_id)
+        except fh.FixError:
+            pass
+        raise BridgeError(
+            f"修复会话 {fix_id} 的项目已不在当前工作区根内，请重新开始。",
+            code="workspace_root_changed",
+            roots=roots,
+            project=project,
+            resolved_project=current,
+            resolution_error=resolution_error,
+        )
+
+
 def fix_session(
     *,
     mode: object,
@@ -9369,15 +9415,20 @@ def fix_session(
             if not os.path.isdir(project):
                 raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
             rel = _run_settings_script(project, script)
-            return fh.start(
+            started = fh.start(
                 project_root=project,
                 script=rel,
                 project_id=project_id(project),
                 failure=_FIX_FAILURES.get((os.path.realpath(project), rel)),
                 hooks={**_fix_host_hooks(project), **_fix_ctx_extras(project)},
             )
+            _FIX_PROJECTS[started["fix_id"]] = project
+            while len(_FIX_PROJECTS) > MAX_FIX_PROJECTS:
+                _FIX_PROJECTS.pop(next(iter(_FIX_PROJECTS)))
+            return started
         if not isinstance(fix_id, str) or not fix_id:
             raise BridgeError(f"{mode} 需要 fix_id（mode=start 回的）。", code="bad_arguments")
+        _recheck_fix_project(fh, fix_id)
         if mode == "tool":
             if not isinstance(explicit_confirm, bool):
                 raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")

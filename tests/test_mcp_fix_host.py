@@ -487,3 +487,83 @@ def test_unrelated_failures_do_not_get_a_fix_target(project):
     exc = pool.WorkerError("boom", code="render_failed")
     err = bridge._bridge_error_from_worker(exc, project=str(project), script="fig1.py")
     assert "fix_target" not in err.payload()
+
+
+# ------------------------------- 工作区根改了之后旧会话不能再动原项目 -------------------------------------
+@pytest.mark.parametrize("mode", ["tool", "status", "finish"])
+def test_a_started_session_is_refused_after_the_workspace_root_moved(
+    project, fresh, monkeypatch, tmp_path_factory, mode
+):
+    fix_id = _start(project)["fix_id"]
+    _tool(fix_id, "install_packages", INSTALL)  # 预览，让「确认后能执行」的前提都在
+    other = tmp_path_factory.mktemp("newroot")
+    monkeypatch.setenv(bridge.ROOTS_ENV, str(other))  # 宿主改了授权根，原项目不在里面了
+    bridge.reset_root_authority()
+    args = {"mode": mode, "fix_id": fix_id}
+    if mode == "tool":
+        args.update(tool="install_packages", arguments=INSTALL, explicit_confirm=True)
+    res = _call("tavotto_fix", args)
+    body = _body(res)
+    assert res.get("isError") is True and body["code"] == "workspace_root_changed"
+    assert body["next"]  # 与 get_session 同一条 `next`
+    assert fresh.installs == []  # 一次都没执行
+    after = _call("tavotto_fix", {"mode": "tool", "fix_id": fix_id, "tool": "read_run_report"})
+    assert _code(after) == "fix_session_ended"  # 会话已被收掉，单槽放出来了
+
+
+def test_a_session_whose_root_is_unchanged_keeps_working(project):
+    fix_id = _start(project)["fix_id"]
+    for _ in range(2):
+        assert _body(_tool(fix_id, "read_run_report"))["ok"] is True
+
+
+# ------------------------------- 打开失败的数据缺失载荷带进修复报告 -------------------------------------
+def _missing_input_failure(project, requested):
+    from tavotto.engine import inputremap
+
+    payload = inputremap.payload_for(
+        "fig1.py", str(project), {"requested": requested, "absolute": False, "via": "open"}
+    )
+    exc = pool.WorkerError("FileNotFoundError", code="missing_input")
+    exc.missing_input = payload
+    return bridge._bridge_error_from_worker(exc, project=str(project), script="fig1.py")
+
+
+LINK_ARGS = {
+    "requested": "run_7.csv",  # 脚本里是 open(f"{name}.csv")：静态扫描认不出，只有那次失败的载荷里有
+    "chosen": "data/run_7.csv",
+    "summary": "把 run_7.csv 接到 data 文件夹里的同名文件",
+    "evidence": "data 文件夹里只有这一个同名文件",
+}
+
+
+def test_dynamic_missing_input_from_the_failed_open_lets_link_data_file_proceed(project):
+    (project / "fig1.py").write_text(
+        "def main():\n    name = 'run_7'\n    open(f'{name}.csv')\n", encoding="utf-8"
+    )
+    (project / "data").mkdir()
+    (project / "data" / "run_7.csv").write_text("a\n1\n", encoding="utf-8")
+    err = _missing_input_failure(project, "run_7.csv")
+    assert (
+        err.payload()["fix_target"]["script"] == "fig1.py"
+    )  # 打开失败回包指向修复，并记下了那次的载荷
+    fix_id = _start(project)["fix_id"]
+    report = _body(_tool(fix_id, "read_run_report"))["result"]
+    assert "run_7.csv" in report and "missing_input" in report
+    first = _body(_tool(fix_id, "link_data_file", LINK_ARGS))
+    assert first.get("code") != "requested_unknown"
+    assert first["status"] == "needs_confirmation" and first["executed"] is False
+    done = _body(_tool(fix_id, "link_data_file", LINK_ARGS, confirm=True))
+    assert done["ok"] is True and done.get("code") != "requested_unknown"
+
+
+def test_without_the_failed_open_payload_a_dynamic_path_stays_unknown(project):
+    """对照：没有那次失败的载荷（没经过打开失败）时，同一个动态路径确实认不出——证明上一条靠的是载荷。"""
+    (project / "fig1.py").write_text(
+        "def main():\n    name = 'run_7'\n    open(f'{name}.csv')\n", encoding="utf-8"
+    )
+    (project / "data").mkdir()
+    (project / "data" / "run_7.csv").write_text("a\n1\n", encoding="utf-8")
+    fix_id = _start(project)["fix_id"]
+    res = _body(_tool(fix_id, "link_data_file", LINK_ARGS))
+    assert res["ok"] is False and res["code"] == "requested_unknown"

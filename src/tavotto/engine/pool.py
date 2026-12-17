@@ -5924,7 +5924,9 @@ def shutdown_workers_using(python: str) -> int:
 
 
 @contextlib.contextmanager
-def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
+def mutating_environment(
+    key: str, python: str = "", *, shutdown: bool = True, cancel: threading.Event | None = None
+):
     """安装期间独占一个环境：挡住新会话、先把旧会话收掉。
 
     独占语义整个在 `envlease.mutating()`（三方共用的那一份）；本函数只多做
@@ -5936,7 +5938,13 @@ def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
     """
     from . import envfilelock
 
-    with envlease.mutating(key, python), envfilelock.hold(key, python):
+    # `cancel`：别的进程握着环境锁、本调用排队等时，用户取消就立刻停（抛 `EnvironmentBusy(cancelled)`），
+    # 进程内租约随 with 退出释放，不会白占着等
+    with (
+        envlease.mutating(key, python),
+        envfilelock.wait_policy(cancel=cancel),
+        envfilelock.hold(key, python),
+    ):
         if python and shutdown:
             shutdown_workers_using(python)
         yield

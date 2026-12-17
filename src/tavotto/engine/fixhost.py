@@ -249,6 +249,26 @@ def start(
         base = prepsession.SESSIONS.report(sess)
         if failure:
             base = {**base, **{k: v for k, v in failure.items() if k in ("code", "error")}}
+            lost = failure.get("missing_input")
+            if isinstance(lost, dict):
+                # 宿主这边打开失败时 worker 实际读不到的那一串（含动态路径）：落成与桌面同形的 `input_location` 需求，
+                # `link_data_file` / `read_run_report` 都从这里取；这一份比静态扫描出来的更具体，所以换掉旧的
+                reqs = [
+                    r
+                    for r in base.get("requirements") or []
+                    if not (isinstance(r, dict) and r.get("kind") == "input_location")
+                ]
+                reqs.append(
+                    {
+                        "id": "data",
+                        "kind": "input_location",
+                        "origin": "last_attempt",
+                        "code": "missing_input",
+                        "blocking": False,
+                        "payload": dict(lost),
+                    }
+                )
+                base = {**base, "requirements": reqs}
         return base
 
     holder: dict = {}

@@ -1612,11 +1612,11 @@ def _install_claimed(plan_id: str, on_event) -> dict:
         if plan.target_kind == TARGET_MANAGED:
             # 换代的锁：合成 key + active 那一代的解释器，**不收掉**旧代上的 worker
             key = _env_key(TARGET_MANAGED, "", plan.project)
-            with pool.mutating_environment(key, plan.python, shutdown=False):
+            with pool.mutating_environment(key, plan.python, shutdown=False, cancel=cancel_ev):
                 _refuse_if_pinned()  # 全局显式解释器压着时，装进受管环境也不会被用（#465 / E05）
                 return _run_install(plan, key, on_event, cancel_ev)
         key = _env_key(plan.target_kind, plan.python, plan.project)
-        with pool.mutating_environment(key, plan.python):
+        with pool.mutating_environment(key, plan.python, cancel=cancel_ev):
             # **租约在手之后**才复查全局固定（Codex 评审 #469 两轮 P1）：确认窗口里
             # 从别处把全局解释器钉上，环境指纹看不见这条；而钉的那条路
             # （`envlease.unless_mutating`）与这把租约互斥——先钉上的这里看得见，
@@ -1642,6 +1642,8 @@ def _busy_error(exc) -> "RepairError":
     code = getattr(exc, "code", "")
     if code == ERROR_IN_USE_BY_NATIVE:
         return RepairError(ERROR_IN_USE_BY_NATIVE, str(exc))
+    if code == "cancelled":  # 排队等别的进程装完时用户取消了（`envfilelock`）：这是取消，不是「忙」
+        return RepairError(ERROR_CANCELLED, str(exc))
     return RepairError(ERROR_BUSY, str(exc))
 
 
@@ -4322,7 +4324,7 @@ def run_package_job(job_id: str, on_event=None) -> dict:
         _cancels[job.job_id] = cancel_ev
     key = _env_key(TARGET_MANAGED, job.python, job.project)
     try:
-        with pool.mutating_environment(key, job.python):
+        with pool.mutating_environment(key, job.python, cancel=cancel_ev):
             return _run_package_job(job, key, on_event, cancel_ev)
     except pool.EnvironmentBusy as exc:
         raise _busy_error(exc) from exc
@@ -5528,7 +5530,7 @@ def prepare(
             return _run_generation(job, cancel_ev)
         key = _env_key(TARGET_PROJECT_VENV, plan.python, plan.project)
         try:
-            with pool.mutating_environment(key, plan.python):
+            with pool.mutating_environment(key, plan.python, cancel=cancel_ev):
                 _refuse_if_pinned()  # 租约在手之后复查（与单包修复同一条纪律）
                 return _run_joint_in_place(plan, on_event, cancel_ev)
         except pool.EnvironmentBusy as exc:
@@ -5790,7 +5792,7 @@ def _run_generation(job: _GenerationJob, cancel_ev: threading.Event) -> dict:
         try:
             # Existing callers of _run_generation_locked already hold this
             # lease; only the top-level generation path acquires it here.
-            with pool.mutating_environment(key, active_python, shutdown=False):
+            with pool.mutating_environment(key, active_python, shutdown=False, cancel=cancel_ev):
                 if observed.refuse_pinned:
                     _refuse_if_pinned()
                 return _run_generation_locked(observed, cancel_ev, key)
