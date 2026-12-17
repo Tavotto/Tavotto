@@ -200,12 +200,72 @@ def test_few_scripts_never_cold_start_twice(rig, monkeypatch, scripts):
     assert len(rig.cold) == scripts
 
 
-@pytest.mark.parametrize("scripts", [4, 6])
-def test_fixed_cap_three_cold_starts_on_every_rotation(rig, monkeypatch, scripts):
-    """复现悬崖：4~6 个脚本轮流，上限 3 时每一次取会话都是冷启动。"""
+@pytest.mark.parametrize(
+    ("cap", "scripts", "cold_five", "cold_total"),
+    [(3, 4, 14, 46), (3, 6, 26, 98), (4, 6, 21, 69), (5, 6, 16, 40)],
+)
+def test_rotation_preserves_hot_sessions_without_raising_the_cap(
+    rig, monkeypatch, cap, scripts, cold_five, cold_total
+):
+    """同一批 5 轮回归语料，另测到 Windows Lab 的 1 轮预热 + 20 轮正式采样。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", cap)
+    names = [f"s{i}.py" for i in range(scripts)]
+    reference = []
+    previous = None
+    for turn in range(21):
+        for name in names:
+            # 旧的纯 LRU 每次都重建，包括前 5 轮。
+            assert name not in reference
+            reference = [*reference, name][-cap:]
+            current = rig.take(name)
+            assert current.alive() and current.script_name == name
+            assert previous is None or not getattr(previous, "_evicted", False)
+            assert len(rig.alive()) <= cap
+            previous = current
+        if turn == 4:
+            assert len(rig.cold) <= cold_five
+    assert len(rig.cold) <= cold_total
+
+
+def test_rotation_ends_on_changed_order_and_never_overrides_a_lease(rig, monkeypatch):
     monkeypatch.setattr(pool, "MAX_ALIVE", 3)
-    _rotate(rig, [f"s{i}.py" for i in range(scripts)], rounds=5)
-    assert len(rig.cold) == scripts * 5
+    scripts = ["a.py", "b.py", "c.py", "d.py"]
+    _rotate(rig, scripts, rounds=1)
+    a, b, c = [rig.take(name) for name in scripts[:3]]
+    b._lease_until = float("inf")
+    rig.take("d.py")
+    assert a._evicted and rig.alive() == ["b.py", "c.py", "d.py"]
+    b._lease_until = 0
+    rig.take("new.py")
+    assert b._evicted and c.alive()
+    assert rig.alive() == ["c.py", "d.py", "new.py"]
+
+
+def test_irregular_foreground_and_neighbours_still_follow_lru(rig, monkeypatch):
+    monkeypatch.setattr(pool, "MAX_ALIVE", 3)
+    _rotate(rig, ["a.py", "b.py", "c.py", "d.py", "b.py", "a.py"], rounds=1)
+    rig.take("b.py", pool.PURPOSE_NEIGHBOUR)
+    rig.take("c.py")
+    assert rig.alive() == ["a.py", "b.py", "c.py"]
+
+
+def test_visit_history_is_bounded_and_does_not_follow_the_user_to_another_project(
+    rig, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(pool, "MAX_ALIVE", 3)
+    scripts = ["a.py", "b.py", "c.py", "d.py"]
+    _rotate(rig, scripts, rounds=12)
+    visits = rig.take("d.py")._foreground_visits
+    old = list(visits)
+    assert len(old) == 4 * pool.MAX_ALIVE_CEILING
+    assert all(isinstance(v, int) for v in old)
+    rig.take("d.py", pool.PURPOSE_NEIGHBOUR)
+    other = tmp_path / "second"
+    other.mkdir()
+    rig.project = str(other)
+    w = rig.take("a.py")
+    assert len(w._foreground_visits) == 1
+    assert list(visits) == old
 
 
 @pytest.mark.parametrize("scripts", [4, 6])
@@ -214,6 +274,95 @@ def test_adaptive_cap_removes_the_cliff(rig, monkeypatch, adaptive, scripts):
     assert pool.max_alive() == 8
     _rotate(rig, [f"s{i}.py" for i in range(scripts)], rounds=5)
     assert len(rig.cold) == scripts  # 每个脚本只冷启动一次
+
+
+def test_first_full_pool_rechecks_before_discarding_small_figures(rig, adaptive, monkeypatch):
+    """上限先按空池估成 4。四张小图建好以后实际还够六张，不应先冷启动一轮。"""
+    reads = []
+
+    def available():
+        assert not pool._lock.locked()
+        reads.append(len(rig.alive()))
+        return 4600 * 1024**2 - reads[-1] * 100 * 1024**2
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    scripts = [f"s{i}.py" for i in range(6)]
+    _rotate(rig, scripts[:4], rounds=3)
+    assert reads == [0] and pool.max_alive() == 4
+    # 后台补图不触发二次体检，也不挤掉前台。
+    with pytest.raises(pool.WorkerError) as deferred:
+        rig.take(scripts[4], pool.PURPOSE_NEIGHBOUR)
+    assert deferred.value.code == pool.BACKGROUND_DEFERRED
+    assert reads == [0]
+    _rotate(rig, scripts, rounds=20)
+    assert len(rig.cold) == 6
+    assert reads == [0, 4] and pool.max_alive() == 6
+
+
+@pytest.mark.parametrize(("free_mib", "expected"), [(0, 3), (900, 3), (2000, 6)])
+def test_rechecked_budget_cannot_keep_growing_with_demand(
+    rig, adaptive, monkeypatch, free_mib, expected
+):
+    reads = []
+
+    def available():
+        reads.append(len(rig.alive()))
+        mib = 6100 if len(reads) == 1 else free_mib
+        return mib * 1024**2 or None
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(7)], rounds=10)
+    assert reads == [0, 6]
+    assert pool.max_alive() == expected
+    assert len(rig.alive()) == expected
+
+
+def test_recheck_is_shared_and_keeps_hot_queries_out_of_the_probe(rig, adaptive, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    reads = []
+    entered, release = threading.Event(), threading.Event()
+
+    def available():
+        reads.append(1)
+        if len(reads) == 2:
+            entered.set()
+            assert release.wait(5)
+        return 4100 * 1024**2
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(4)], rounds=1)
+    with ThreadPoolExecutor(max_workers=3) as threads:
+        try:
+            first = threads.submit(pool.max_alive, incoming=("p", "fifth"))
+            assert entered.wait(5)
+            second = threads.submit(pool.max_alive, incoming=("p", "sixth"))
+            hit = threads.submit(pool.max_alive, incoming=next(iter(pool._workers)))
+            assert hit.result(timeout=2) == 4
+            assert not pool._lock.locked()
+        finally:
+            release.set()
+        assert first.result(timeout=5) == second.result(timeout=5) == 6
+    assert len(reads) == 2
+
+
+def test_full_pool_does_not_count_dead_workers_or_reprobe_failed_reads(rig, adaptive, monkeypatch):
+    reads = []
+
+    def available():
+        reads.append(1)
+        return 4100 * 1024**2 if len(reads) == 1 else None
+
+    monkeypatch.setattr(sysmem, "available_memory_bytes", available)
+    _rotate(rig, [f"s{i}.py" for i in range(4)], rounds=1)
+    worker = next(iter(pool._workers.values()))
+    worker.running = False
+    assert pool.max_alive(incoming=("p", "next")) == 4
+    assert len(reads) == 1
+    worker.running = True
+    _rotate(rig, ["new.py", "another.py", "third.py", "fourth.py"], rounds=3)
+    assert pool.max_alive() == pool.MIN_ALIVE
+    assert len(reads) == 2
 
 
 # ------------------- 正在收尾的会话不算「关不掉」 -------------------
@@ -567,7 +716,7 @@ def test_cap_hysteresis_keeps_hot_sessions_at_the_boundary(rig, adaptive, monkey
     monkeypatch.setattr(sysmem, "available_memory_bytes", available)
 
     def expire():  # 让缓存窗口过期，下一次 max_alive() 重新读内存
-        monkeypatch.setattr(pool, "_cap_cache", (-1e9, pool._cap_cache[1]))
+        monkeypatch.setattr(pool, "_cap_cache", pool._Capacity(-1e9, pool._cap_cache.limit, False))
 
     first = pool.max_alive()
     assert first == 4
@@ -584,7 +733,7 @@ def test_cap_hysteresis_keeps_hot_sessions_at_the_boundary(rig, adaptive, monkey
 def test_cap_still_shrinks_on_real_memory_pressure(adaptive, monkeypatch):
     monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 8 * GIB)
     assert pool.max_alive() == 8
-    monkeypatch.setattr(pool, "_cap_cache", (-1e9, 8))
+    monkeypatch.setattr(pool, "_cap_cache", pool._Capacity(-1e9, 8, False))
     monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 2 * GIB)
     assert pool.max_alive() == 3
 

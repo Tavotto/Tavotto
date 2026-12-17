@@ -16,6 +16,7 @@ import {
   cancelProjectEnvironmentCheck,
   checkProjectEnvironment,
   fetchEngineEnvironment,
+  fetchInputRemap,
   installEngineEnvironment,
   setEngineEnvironment,
   setProjectEnvironment,
@@ -768,6 +769,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   resetProject: () => {
     // 换代**排在清空与重取之前**：之前发出的请求作废，下面这次 refresh 属于新项目
     projectEpoch += 1
+    startupRead = null
     const env = get().env
     // 首开确认框属于旧项目：A 项目问的问题不能由 B 项目回答；已见的改指表代次也是旧项目的——
     // 新项目的第一次刷新重新记起点
@@ -807,3 +809,46 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     if (terminal) void get().refresh()
   },
 }))
+
+// 启动时项目已认领，环境探测与第一条事件流可能重叠。只让这一次开流
+// 复用尚在途的读取。后续重连、恢复可见、安装与用户操作仍按原路径完整重读。
+let startupRead: {
+  epoch: number
+  pj: string | null
+  previous: EngineEnvironment | null
+  ready: Promise<void>
+} | null = null
+
+export async function refreshStartupEnvironment() {
+  const { env, refresh } = useEnvStore.getState()
+  const read = { epoch: projectEpoch, pj: currentProjectId(), previous: env, ready: refresh() }
+  startupRead = read
+  try {
+    await read.ready
+  } finally {
+    if (startupRead === read) startupRead = null
+  }
+}
+
+export async function refreshOnStreamOpen() {
+  const read = startupRead
+  startupRead = null
+  const current = () => read && read.epoch === projectEpoch && read.pj === currentProjectId()
+  if (!read?.pj || !current()) return useEnvStore.getState().refresh()
+
+  // 事件流建立前可能漏过改指。独立补拉代次，等较早的环境快照建立起点后
+  // 再比较，不能让抢先回来的新代次成了起点，漏掉作废旧图的那一步。
+  const remap = await fetchInputRemap(read.pj).catch(() => null)
+  await read.ready
+  if (!current()) return
+  const state = useEnvStore.getState()
+  if (
+    state.env === read.previous ||
+    !state.env?.project?.open ||
+    state.inputRemapSeen === null ||
+    typeof remap?.generation !== 'number'
+  ) {
+    return state.refresh()
+  }
+  state.noteInputRemapGeneration(remap.generation)
+}

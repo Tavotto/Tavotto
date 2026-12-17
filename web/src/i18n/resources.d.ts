@@ -5522,6 +5522,7 @@ export default interface Resources {
       "recipe_why_invalid": "那句说明要写一句话，不超过 80 字、不换行。",
       "registry_reload_failed": "无法重新读取项目的源脚本记录。项目仍在使用上次成功加载的版本：{{reason}}",
       "registry_update_failed": "注册表更新失败：{{reason}}",
+      "render_preview_invalid": "渲染返回的 SVG 预览已损坏，本次结果未应用。请重新渲染。",
       "render_stopped": "这张图的构建已停止。",
       "repair_cancelled": "你取消了管理员确认，权限没有改动。",
       "repair_failed": "修复没有成功，文件夹仍然读不了。",

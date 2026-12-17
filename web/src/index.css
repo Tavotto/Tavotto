@@ -986,6 +986,13 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+
+    /* 画布上的位移和缩放直接反映输入。即便只过渡 0.01ms，WebView 也可能在多帧内
+       仍显示旧几何，导致拖动和字号预览落后于指针、选框和实际命中位置。 */
+    [data-canvas-stage],
+    [data-canvas-stage] * {
+      transition: none !important;
+    }
   }
 }
 

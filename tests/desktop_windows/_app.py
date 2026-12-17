@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 import _win32 as w
-from _webdriver import Driver
+from _webdriver import Driver, WebDriverError
 
 SHELL_WINDOW_CLASS = "Tauri Window"
 POLICY_KEY = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
@@ -73,6 +73,7 @@ class DesktopApp:
         self.inject_js: str | None = None
         #: 这条用例还没起过应用：第一次起来时先清掉 WebView2 里这个 origin 的本机存储（见 `launch`）
         self.fresh = True
+        self.close_save_clicked = False
 
     # ---------------------------------------------------------------- 环境
 
@@ -101,7 +102,8 @@ class DesktopApp:
 
     # ---------------------------------------------------------------- 起
 
-    def launch(self, *args: str, expect: str = "project", timeout: float = 120.0) -> Driver:
+    def launch_to_window(self, *args: str, timeout: float = 120.0) -> Driver:
+        """Attach to our new shell even if it has not reached the editor yet."""
         assert self.proc is None or self.proc.poll() is not None, "上一个实例还活着"
         others = self.foreign_shells()
         assert not others, f"已有别的 Tavotto 窗口在跑（单实例会吞掉这次启动）：{others}"
@@ -111,7 +113,9 @@ class DesktopApp:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self._release_tree()
-        self.proc = subprocess.Popen([str(self.exe), *args], env=self.env(), cwd=str(self.data_dir))
+        env = self.env()
+        self.started_ns = time.perf_counter_ns()
+        self.proc = subprocess.Popen([str(self.exe), *args], env=env, cwd=str(self.data_dir))
         deadline = time.monotonic() + timeout
 
         # ① 壳的主窗口（按 pid 过滤：只认这次起的这个进程）
@@ -122,6 +126,8 @@ class DesktopApp:
                 raise TimeoutError("壳的主窗口一直没出现")
             time.sleep(0.25)
 
+        self.window_seen_ns = time.perf_counter_ns()
+
         # ② WebView2 的调试端点（策略打开的那个端口）
         while cdp_version(self.port) is None:
             if self.proc.poll() is not None:
@@ -130,8 +136,13 @@ class DesktopApp:
                 raise TimeoutError(f"{self.port} 上一直没有 WebView2 调试端点（HKLM 策略没生效？）")
             time.sleep(0.25)
 
-        # ③ 附着并等页面换到 sidecar 的源上
+        # ③ 只附着。安装或救援页没有 sidecar 源，不要清它的存储或刷新它。
         self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
+        return self.driver
+
+    def launch(self, *args: str, expect: str = "project", timeout: float = 120.0) -> Driver:
+        deadline = time.monotonic() + timeout
+        self.launch_to_window(*args, timeout=timeout)
         self.ready(expect, timeout=max(5.0, deadline - time.monotonic()))
         # ④ 用例之间的隔离：壳把端口记在 Tauri 的 app_config_dir（#718，ADR 0108——这正是 #715 要的
         # 「origin 跨启动不变」），WebView2 的用户数据目录也是全机一份。于是本 job 里所有启动（前面装机
@@ -158,11 +169,85 @@ class DesktopApp:
         self._capture_tree()
         return self.driver
 
+    def check_rescue_restart(self, project: Path) -> None:
+        """点救援页的重新启动。只接受原壳起的替代窗口，用同一个项目核对参数传递。"""
+        from scripts.ci import proctree
+
+        assert self.proc is not None and self.driver is not None
+        retry = self.driver.find("#retry")
+        # 在点击之前约束新起的整棵树，含原壳退出后才启动的进程。失败也不遗留替代实例。
+        # 点击之前已有的 WebView2 子进程仍在 self.tree，最后两组都要验空。
+        job = proctree.adopt(self.proc)
+        assert job is not None, "无法跟踪重启后的进程，未触发重启"
+        try:
+            try:
+                self.driver.click(retry)
+            except (WebDriverError, OSError):
+                # 原窗口可能在驱动回复前消失。以下仍要求原壳正常退出、同一项目在新壳打开。
+                pass
+            self._detach()
+            assert self.proc.wait(timeout=30) == 0
+            # Popen 保留原壳的进程句柄，父 PID 在这段时间不能被复用。
+            deadline = time.monotonic() + 60
+            while True:
+                children = {
+                    p.pid
+                    for p in w.processes()
+                    if p.ppid == self.proc.pid and p.name.casefold() == self.exe.name.casefold()
+                }
+                windows = [
+                    win
+                    for win in w.top_windows(children)
+                    if win.visible and win.cls == SHELL_WINDOW_CLASS
+                ]
+                if len(windows) == 1 and cdp_version(self.port):
+                    break
+                if time.monotonic() >= deadline or job.active_count() == 0:
+                    raise AssertionError("点击重新启动后未出现替代窗口")
+                time.sleep(0.25)
+            window = windows[0]
+            assert job.active_count()
+            self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
+            self.ready()
+            self.driver.wait_js(
+                "return document.querySelector('[data-project-switcher]')?.innerText.trim() === arguments[0]",
+                project.name,
+                what="重新启动后回到原来的项目",
+            )
+            # 用例目录同名，单看切换器无法排除启动时误恢复了上次的项目。
+            opened = self.driver.js_async("""
+                const done = arguments[arguments.length - 1];
+                const url = new URL('/api/project', location.origin);
+                const pj = new URL(location.href).searchParams.get('pj');
+                if (pj) url.searchParams.set('pj', pj);
+                fetch(url, {cache:'no-store', mode:'same-origin', redirect:'error',
+                  signal:AbortSignal.timeout(5000)})
+                  .then(r => r.ok ? r.json() : null)
+                  .then(info => done(info?.open ? info.figures_dir : null), () => done(null));
+            """)
+            assert opened and project.samefile(opened), "重启后项目目录不一致"
+            self._detach()
+            assert any(win.hwnd == window.hwnd for win in w.top_windows({window.pid}))
+            w.post_close(window.hwnd)
+            deadline = time.monotonic() + 30
+            while job.active_count() != 0:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("重启后的实例关窗后仍有残留")
+                time.sleep(0.25)
+            assert not self.leftovers()
+        finally:
+            job.close()
+
     def _capture_tree(self) -> None:
         root = w.open_process(self.proc.pid, self.exe.name)  # Popen 自己也持着句柄：PID 此刻可信
         assert root is not None, "壳刚起来就没了"
         try:
-            self.tree = w.descendants(root)
+            known = {p.pid for p in self.tree}
+            for child in w.descendants(root):
+                if child.pid in known:
+                    child.close()
+                else:
+                    self.tree.append(child)
         finally:
             root.close()
 
@@ -207,17 +292,43 @@ class DesktopApp:
             self.driver.close()
             self.driver = None
 
-    def close_window(self, timeout: float = 60.0) -> int:
-        """与点标题栏 × 同一条消息（WM_CLOSE），等壳自己退出。回壳的退出码。"""
+    def close_window(self, timeout: float = 60.0, *, save_if_prompted: bool = False) -> int:
+        """发 WM_CLOSE，等壳退出。只有显式要求保存的用例才接手关窗询问。"""
         hwnd = self.hwnd()
-        self._detach()
+        self.close_save_clicked = False
+        if save_if_prompted:
+            # 在 WebView 就绪后才按需启动的渲染进程也要检查清理。早先的句柄保留到退出。
+            self._capture_tree()
+        else:
+            self._detach()
         w.post_close(hwnd)
+        deadline = time.monotonic() + timeout
+        if save_if_prompted:
+            assert self.driver is not None
+            # 落盘与新一轮重画之间仍可能有编辑。保持驱动连接，看到真实的保存按钮才点一次。
+            while self.proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    self.close_save_clicked = self.driver.js("""
+                        const buttons = document.querySelectorAll('[data-close-guard="save"]');
+                        if (buttons.length !== 1 || !buttons[0].checkVisibility() ||
+                            buttons[0].disabled) return false;
+                        buttons[0].click();
+                        return true;
+                    """)
+                except (OSError, WebDriverError):
+                    # 窗口正常退出也会让正在执行的 WebDriver 命令中断，仍须核对进程退出码。
+                    break
+                if self.close_save_clicked:
+                    break
+                time.sleep(0.2)
         try:
-            return self.proc.wait(timeout=timeout)
+            code = self.proc.wait(timeout=max(0.0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             raise AssertionError(
                 f"WM_CLOSE 之后 {timeout:.0f}s 壳还没退（关窗询问闸卡住？）"
             ) from None
+        self._detach()
+        return code
 
     def kill(self) -> None:
         """强杀壳（TerminateProcess）：没有关窗询问闸、没有 beforeunload、没有最后一次冲刷。"""

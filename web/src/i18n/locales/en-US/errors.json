@@ -45,6 +45,7 @@
     "chart_source_mismatch": "The chart source is missing or does not match the saved layout.",
     "svg_resource_limit": "The SVG or chart exceeds the resource budget. This operation could not be completed.",
     "svg_scene_invalid": "The SVG's drawing content could not be read. Check that the file is a valid self-contained SVG.",
+    "render_preview_invalid": "The rendered SVG preview was damaged. This result was not applied. Try rendering again.",
     "chart_render_pair_missing": "The chart response did not include paired image and geometry. This render was not applied.",
     "change_plan_busy": "A change plan is already being generated for this figure. Please wait.",
     "change_plan_empty": "None of these comments could be turned into a change inside the figure. The figure wasn’t changed.",

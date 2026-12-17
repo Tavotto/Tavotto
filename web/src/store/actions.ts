@@ -15,6 +15,7 @@ import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSo
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { rescueFocus } from '@/lib/focusRescue'
+import { noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
@@ -114,7 +115,7 @@ import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './s
 import { useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -3093,13 +3094,15 @@ export function redrawPdfOriginalsWithScript(
   }
   // 自动重画落在「进单图编辑时新建面板」那一步之上：并进那一条历史（⌘Z 一次撤掉加图 + 重画，不先撤重画；#2736）。
   // 只在那一条仍是栈顶时成立；不成立（或图本来就在画布上）就照旧单独一步
-  const amended = !!(opts?.auto && opts.openedEntry && useDocumentStore.getState().amendLast(opts.openedEntry, recipe))
+  const before = useDocumentStore.getState()
+  const amended = !!(opts?.auto && opts.openedEntry && before.amendLast(opts.openedEntry, recipe))
   if (!amended) commit(label, recipe)
   if (opts?.auto) {
     // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
     // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
     // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
     const at = useDocumentStore.getState()
+    noteAutomaticPdfRedraw(before, at)
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
@@ -3170,8 +3173,13 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   })
   if (candidates.length === 0) return out
   const initial = useDocumentStore.getState()
-  const epoch = renderEpoch()
-  const pj = currentProjectId()
+  const project = captureProjectEpoch(renderEpoch)
+  // 首图返回后按它的实际图幅校正一次，才轮到后台试画。续接这一笔的确切
+  // 前后版本，不按属性名猜测写入来源。其它编辑、切项目和撤销栈守卫不变。
+  let expectedDoc = initial.doc
+  const resized = (before: FigureDocument, after: FigureDocument) => {
+    if (candidates.length === 1 && before === initial.doc) expectedDoc = after
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
@@ -3183,27 +3191,35 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     const now = useDocumentStore.getState()
     // 静默路径多两条让位：只读窗口不写；用户这时又开始了手势（拖动 / 缩放……），不去收他的手势
     if (auto && (writesBlocked(false) || useInteractionStore.getState().kind !== 'none')) return false
-    return renderEpoch() === epoch && currentProjectId() === pj &&
+    return project.still() &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
-      now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
+      now.activeCanvasId === initial.activeCanvasId && now.doc === expectedDoc &&
       now.past === initial.past && now.future === initial.future && !now.txn
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
   const rendered: string[] = []
+  let adopt: ((live: PanelObject) => void) | undefined
   // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
   const tried = new Map<string, boolean>()
   for (const p of problem) {
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        const res = await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        const patches = [{ ...REDRAW_FRAME_OVERRIDE }]
+        const res = auto
+          ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
+          : await engineRender(p.fileId, patches)
+        if (!res || ('fresh' in res && res.fresh && !res.fresh())) continue
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {
           // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
           if (current()) usePdfFontFacts.getState().hold(p.fileId)
           tried.set(p.fileId, false)
-        } else tried.set(p.fileId, true)
+        } else {
+          tried.set(p.fileId, true)
+          if ('adopt' in res) adopt = res.adopt
+        }
       } catch {
         tried.set(p.fileId, false)
         // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
@@ -3213,6 +3229,10 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (tried.get(p.fileId)) rendered.push(p.id)
   }
   const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
+  if (adopt && redrawn.length === 1 && useDocumentStore.getState().loadSeq === initial.loadSeq) {
+    const live = findObject(redrawn[0])
+    if (live?.type === 'panel') adopt(live)
+  }
   for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
   return out
 }

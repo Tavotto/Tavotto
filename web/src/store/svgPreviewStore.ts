@@ -75,6 +75,8 @@ export interface PreviewPatch {
 interface PanelPreview {
   panelId: string
   renderKey: string
+  /** DOM 比单次手势活得久。每个已提交的属性只保留最后一份依据，失败或交班后仍能撤销。 */
+  backing: Map<string, string>
   /** 实际目标 ID → 这一版 SVG 里它原本的 transform（语义 gid 可有多个目标） */
   baseTransforms: Map<string, string | null>
   /**
@@ -209,9 +211,11 @@ function panelStateFor(
   const cur = panels.get(panelId)
   // 这一版 SVG 已经换过了：旧账本对应的节点早就不在文档里，直接丢掉重开
   if (cur && cur.renderKey === renderKey) return cur
+  if (cur) clearPendingFrame(panelId)
   const next: PanelPreview = {
     panelId,
     renderKey,
+    backing: new Map(),
     baseTransforms: new Map(),
     baseNodes: new Map(),
     transformTargets: new Map(),
@@ -271,6 +275,10 @@ export function cancelPreview(): void {
  */
 export function commitPreview(patches: PreviewPatch[], awaitKey: string | null): void {
   if (!session) return
+  const panel = panels.get(session.panelId)
+  for (const patch of patches) {
+    panel?.backing.set(JSON.stringify([patch.gid, patch.prop]), patchId(patch))
+  }
   session.pendingCommit = patches
   session.awaitKey = awaitKey
   session.commitStartedAt = performance?.now?.() ?? Date.now()
@@ -313,8 +321,13 @@ function bumpLines(panelId?: string): void {
   for (const fn of lineListeners) fn()
 }
 
+function clearPendingFrame(panelId: string): void {
+  for (const [key, op] of pending) if (op.panelId === panelId) pending.delete(key)
+}
+
 /** 面板的预览账本整份作废（还原 / 权威换上来 / 版本换了）：连同预览线一起 */
 function dropPanel(panelId: string): void {
+  clearPendingFrame(panelId)
   // 最后一根线可能已排队删除，当前表虽空，上一帧覆盖层仍需立即撤下。
   const had = !!panels.get(panelId)?.lines.size || dirtyLinePanels.has(panelId)
   panels.delete(panelId)
@@ -750,6 +763,7 @@ export function retargetPreview(
   if (!session || session.panelId !== panelId || session.settled || session.cancelled) return false
   const p = panels.get(panelId)
   if (!p) return false
+  clearPendingFrame(panelId)
   p.renderKey = baseKey
   p.baseTransforms.clear()
   p.baseNodes.clear()
@@ -763,9 +777,30 @@ export function retargetPreview(
   return true
 }
 
+/** 标题原始分组必须无变换。只容许同一节点上由我们写入的上一帧缩放。 */
+export function plainScaleBase(panelId: string, gid: string, node: Element): boolean {
+  const p = panels.get(panelId)
+  if (p?.transforms.has(gid)) {
+    return p.scales.has(gid) && p.baseNodes.get(gid) === node && p.baseTransforms.get(gid) === null
+  }
+  return !node.hasAttribute('transform')
+}
+
+/** 字号越过固定锚点范围时撤掉该项（包括还没写入 DOM 的那帧），其他预览不动。 */
+export function clearPreviewScale(panelId: string, gid: string): void {
+  const key = `t:${gid}`
+  const queued = pending.get(key)
+  if (queued?.kind === 'transform' && queued.panelId === panelId && queued.scale) pending.delete(key)
+  const p = panels.get(panelId)
+  if (!p?.scales.delete(gid)) return
+  p.transforms.delete(gid)
+  const node = p.baseNodes.get(gid)
+  if (node && findPanelSvg(panelId)?.contains(node)) restoreTransform(node, p.baseTransforms.get(gid) ?? null)
+}
+
 /**
- * 等比缩放预览：绕不动点 (ox, oy)（figure 分数、y 向下）放大 s 倍。只给图例整体
- * 缩放用——图例的字号、边距、行距、示意线长度按同一个倍数走（见
+ * 等比缩放预览：绕不动点 (ox, oy)（figure 分数、y 向下）放大 s 倍。供后端确认
+ * 锚点不动的单行标题和图例整体缩放用。图例的字号、边距、行距、示意线长度按同一个倍数走（见
  * `lib/legendScale`），画出来几乎就是线性缩放；子图缩放**不**用它（matplotlib
  * 重排后刻度和字号不跟着线性缩放，假预览会骗人）。
  */
@@ -886,7 +921,7 @@ export function reattachPreview(panelId: string, renderKey: string): void {
  * 拖动那一版晚到时也只入库。于是画布一直挂着文档里已经没有的位移，选择框（按 exact
  * manifest 画在原位）、文档、画面三方各说各话（QA STATE-04-B1）。
  *
- * 判据是「这次手势提交的那组 patch（`commitElementPreview` 只交手势新写 / 改写的，
+ * 判据是「挂在这版图上的手势提交的 patch（`commitElementPreview` 只交手势新写 / 改写的，
  * 不含手势之前就有的无关 override）是否仍逐条在文档里」，而**不是**「文档的键还等不等于
  * awaitKey」：松手后又改了别的东西（键变了、但拖动那条还在）时，新一版权威渲染照样
  * 带着这次拖动，预览必须继续挂着，撤掉就是先弹回原位再跳回来。
@@ -895,21 +930,17 @@ export function reattachPreview(panelId: string, renderKey: string): void {
  * 拖动进行中（还没提交）不归这里管。
  */
 export function settleUnbackedCommit(panelId: string, overrides: readonly PreviewPatch[]): void {
-  const s = session
-  if (!s || s.panelId !== panelId || !s.pendingCommit) return
+  const panel = panels.get(panelId)
+  if (!panel?.backing.size) return
+  const s = session?.panelId === panelId ? session : null
+  if (s && !s.pendingCommit) return
   const current = new Set(overrides.map(patchId))
-  if (s.pendingCommit.every((p) => current.has(patchId(p)))) return
-  recordDiagnosticEvent({
-    type: 'preview.retire',
-    session: previewHash(s.id),
-    panel: panelHash(panelId),
-    // 闭集原因里没有「被撤销」一档；这与 reset 同性质：预览失去依据、账本作废并还原
-    reason: 'reset',
-    duration_ms: Math.max(0, Math.round((performance?.now?.() ?? Date.now()) - s.startedAt)),
-  })
-  s.settled = true
-  session = null
-  restorePanel(panelId)
+  for (const id of panel.backing.values()) {
+    if (!current.has(id)) {
+      discardPanelPreview(panelId)
+      return
+    }
+  }
 }
 
 /** patch 的身份（gid + prop + 值）：「这条正式值还在不在文档里」只按这一份比 */
@@ -937,11 +968,10 @@ function domIntact(p: PanelPreview, svg: SVGSVGElement): boolean {
 }
 
 /**
- * 权威渲染失败时的收尾：**预览留在画布上**。
- * 文档里已经是用户要的值了，把预览撤掉等于让画布和属性页各说各话；
- * 渲染失败本身由角标表达，用户可以继续编辑或重试。
+ * 一般渲染失败保留有文档依据的预览。响应本身损坏时原样保留最后一张可信图，
+ * 不把临时缩放当作正确画面。两者都保留文档与历史，用户可撤销或重试。
  */
-export function settleFailedAuthority(panelId: string): void {
+export function settleFailedAuthority(panelId: string, code?: string): void {
   if (session?.panelId === panelId) {
     recordDiagnosticEvent({
       type: 'preview.retire',
@@ -956,4 +986,5 @@ export function settleFailedAuthority(panelId: string): void {
     session.settled = true
     session = null
   }
+  if (code === 'render_preview_invalid') restorePanel(panelId)
 }

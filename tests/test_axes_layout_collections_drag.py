@@ -141,6 +141,29 @@ def _axes_frac(ax_bbox, fx, fy):
     return [x + fx * w, y + (1 - fy) * h]
 
 
+def test_layout_image_has_one_svg_drag_target_across_replays(hot):
+    import xml.etree.ElementTree as ET
+
+    stem, gid = "Plain", "axes_1.images_0"
+    svg = "{http://www.w3.org/2000/svg}"
+    first = _man(hot, stem)[gid]
+    assert first["draggable"]
+    target = _moved(first)
+    for patches, anchor in (
+        ([], first["anchor"]),
+        ([{"gid": gid, "prop": "pos_frac", "value": target}], target),
+        ([], first["anchor"]),
+    ):
+        current = _man(hot, stem, patches)
+        assert current[gid]["anchor"] == pytest.approx(anchor, abs=TOL)
+        root = ET.parse(hot.svg_path(stem))
+        targets = [node for node in root.iter() if node.get("id") == gid]
+        assert [node.tag for node in targets] == [svg + "g"]
+        images = list(targets[0].iter(svg + "image"))
+        assert len(images) == 1
+        assert images[0].get("{http://www.w3.org/1999/xlink}href", "").startswith("data:image/")
+
+
 @pytest.mark.parametrize("stem", STEMS)
 def test_only_layout_anchored_collections_claim_drag(hot, stem):
     man = _man(hot, stem)

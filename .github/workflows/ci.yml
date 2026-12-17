@@ -1505,6 +1505,31 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
+      # 同一份锁文件与字体，另起服务，仅对固定示例检查正确性与 60 次热请求的 HTTP P95。
+      # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
+      - name: 断言双曲线热渲染与导出预算
+        timeout-minutes: 6
+        env:
+          TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          cp -R examples/figures "$RUNNER_TEMP/pr-figures"
+          worker=$(command -v python)
+          TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
+            --figures "$RUNNER_TEMP/pr-figures"
+          test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
+      - name: 上传渲染采样记录
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-render/reports/benchmark.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: 失败诊断
         if: failure()
         uses: actions/upload-artifact@v6
@@ -1856,16 +1881,19 @@ jobs:
               sys.exit(f"find_workerd() -> {found!r}，不是刚建的 {want}")
           PY
           python -m pytest tests/test_equivalence_matrix.py tests/test_worker_roundtrip.py \
-            tests/test_engine_files_incomplete.py \
+            tests/test_engine_files_incomplete.py tests/test_chart_process.py \
             -k workerd -p no:cacheprovider -q -rs --junitxml "${{ runner.temp }}/workerd-pytest.xml"
           python - <<'PY'
-          import xml.etree.ElementTree as ET, os
+          import xml.etree.ElementTree as ET, os, sys
           root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "workerd-pytest.xml")).getroot()
           cases = list(root.iter("testcase"))
           ran = [c for c in cases if c.find("skipped") is None]
           assert ran, "workerd 那批用例一条都没真跑（全 skip）——产物没被认出来，这一步就成了空转"
           ran_961 = [c for c in ran if "engine_files_incomplete" in c.get("classname", "")]
           assert ran_961, "#961 的 workerd 启动期缺件用例没真跑"
+          charts = [c for c in cases if c.get("classname", "").split(".")[-1] == "test_chart_process"]
+          if not charts or any(c.find("skipped") is not None for c in charts):
+              sys.exit("workerd 图表恢复、取消和重试边界用例缺失或跳过")
           print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
           PY
 

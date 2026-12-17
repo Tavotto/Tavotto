@@ -206,6 +206,7 @@ __all__ = [
     "install_unused_import_placeholders",
     "SIDE_EFFECT_FREE_IMPORTS",
     "InputObserver",
+    "local_module_files",
     "observed_local_modules",
     "observed_external_modules",
     "INPUT_OBSERVER_MAX_FILES",
@@ -599,10 +600,14 @@ def _dm_patch_pandas(pandas_module) -> None:
             setattr(pandas_module, name, _dm_wrap_reader(original))
 
 
+_PANDAS_FINDER = None
+
+
 def install_pandas_read_capture() -> None:
     """包 `pandas.read_csv` / `read_excel` / `read_table`（记每一列的摘要）。pandas 已载入就立即包（幂等）；
     还没载入就挂一个一次性的 import 钩子，等脚本自己 import 它的那一刻才包——`from pandas import read_csv` 也在包完之后才绑定，
     且不替脚本 import pandas（白付几百毫秒）。钩子用完即摘。"""
+    global _PANDAS_FINDER
     existing = sys.modules.get("pandas")
     if existing is not None:
         try:
@@ -637,7 +642,9 @@ def install_pandas_read_capture() -> None:
             loader.exec_module = exec_module
             return spec
 
-    sys.meta_path.insert(0, _PandasFinder())
+    if _PANDAS_FINDER is None or not any(f is _PANDAS_FINDER for f in sys.meta_path):
+        _PANDAS_FINDER = _PandasFinder()
+        sys.meta_path.insert(0, _PANDAS_FINDER)
 
 
 def _dm_is_series(obj) -> bool:
@@ -1066,16 +1073,18 @@ def preview_generation_dir(out_dir, seq: int) -> str:
 
 
 def _replace_with_retry(src: str, dst: str, attempts: int = 12) -> None:
-    """`os.replace`，Windows 上目标正被读方短时打开时会被拒（`PermissionError`，共享冲突）：有界退避重试，
-    总时长不超过约 1 秒，仍失败就把最后的错误抛出去（发布失败，不无限等）。读方（`_load_preview_ledger`）
-    读完立刻关，所以冲突是瞬时的。"""
+    """Windows 上源临时文件或目标账本都可能被短暂占用。
+
+    持账本锁只重试这一次移动，退避总计不到 1 秒。和 atomicio.retry_windows_replace
+    一样只认 Windows 占用相关错误码，其他错误和用尽预算时的最后一次错误原样抛出。
+    """
     delay = 0.005
     for attempt in range(attempts):
         try:
             os.replace(src, dst)
             return
-        except PermissionError:
-            if os.name != "nt" or attempt == attempts - 1:
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == attempts - 1:
                 raise
             time.sleep(delay)
             delay = min(delay * 1.6, 0.15)
@@ -1119,10 +1128,10 @@ def publish_preview(
             gen = preview_generation_dir(out_dir, seq)
             shutil.rmtree(gen, ignore_errors=True)  # 账本丢过时留下的同序号孤儿
             os.makedirs(gen)
-            os.replace(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
-            os.replace(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
+            _replace_with_retry(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
+            _replace_with_retry(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
             for suffix, part in (extra_parts or {}).items():
-                os.replace(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
+                _replace_with_retry(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）
@@ -3582,6 +3591,44 @@ class SaveMomentLedger:
         self._rows: dict[int, dict] = {}
         self._total = 0
 
+    @staticmethod
+    def _relink_snapshot_transforms(nodes) -> None:
+        """Repair the restored graph before anything draws it at a different DPI.
+
+        TransformNode stores weak parents under id(parent). Some Matplotlib versions
+        restore those references with the *original* IDs. An unrelated transform
+        allocated at a recycled address can then replace a live parent. A change of
+        DPI stops propagating to its cached positions (e.g. the title's point offset).
+        Work only on objects decoded by this trusted snapshot, including transforms
+        that are not artists. Let Matplotlib install its own weakref cleanup.
+        """
+        from matplotlib.transforms import TransformNode  # noqa: PLC0415
+
+        for node in nodes:
+            if not issubclass(type(node), TransformNode):
+                continue
+            parents = node._parents
+            if type(parents) is not dict:
+                raise ValueError("unknown transform graph")
+            links = []
+            stale = False
+            for key, ref in parents.items():
+                if type(key) is not int or type(ref) is not weakref.ReferenceType:
+                    raise ValueError("unknown transform link")
+                parent = ref()
+                if parent is None:
+                    stale = True
+                    continue
+                if not issubclass(type(parent), TransformNode):
+                    raise ValueError("unknown transform parent")
+                links.append(parent)
+                stale = stale or key != id(parent)
+            if not stale:
+                continue
+            node._parents = {}
+            for parent in links:
+                TransformNode.set_children(parent, node)
+
     def _drop(self, key: int) -> None:
         row = self._rows.pop(key, None)
         if row is not None and row["blob"] is not None:
@@ -3675,7 +3722,9 @@ class SaveMomentLedger:
         except Exception:  # noqa: BLE001 —— 比对本身出意外 = 不可信
             return None, "matplotlib_patched"
         try:
-            restored = _RestrictedUnpickler(io.BytesIO(row["blob"])).load()
+            reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
+            restored = reader.load()
+            self._relink_snapshot_transforms(reader.memo.copy().values())
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001
@@ -5065,6 +5114,11 @@ class InputObserver:
         except Exception:  # noqa: BLE001 —— 观察器绝不影响脚本
             self._interpreter_dirs = ()
 
+    def reset_for_build(self) -> None:
+        """Keep installed readers and thread-local pause scopes, discard the previous run's inputs."""
+        self._seen = {}
+        self.truncated = False
+
     # ---- 记账 ----
     def _note(self, file) -> None:
         if getattr(self._pause, "depth", 0):
@@ -5665,26 +5719,30 @@ class BlockedFileOps:
     MAX_COUNT = 9999
 
     def __init__(self) -> None:
-        self._events: list[dict] = []
-        self._spill: dict[tuple[str, str, bool], dict] = {}
-        self._active = True
         #: `_busy`（引擎自己在记账 / 自检）与 `_check_depth`（正在进行的探路调用）是**逐线程**的状态：
         #: 钩子是进程全局的，别的线程（脚本自己的线程、测试遗留的后台轮询）同时跑 `os.path.exists`
         #: 时，若共用一个计数，本线程的观察会被当成「已经在探路里」而漏记。见下面两个属性。
         self._tls = threading.local()
         self._uninstall = None
-        #: 脚本自己 `w` / `x` 重写成功的路径：目录级污点（`rmtree` 后重建）盖不到它们。后来的阻断会撤销。
-        self._rewritten: set[str] = set()
         #: 只读相对路径回退的解析函数（worker 装回退后挂上）：脚本交出的路径 → 回退实际会去读的路径。
         self.read_redirect = None
         #: 暂存覆盖层（`writetripwire.install_overlay`）自己探测项目文件时为真：那不是脚本的观察，不记账（#1813）。
         self.quiet_if = None
+        self.reset_for_build()
+
+    def reset_for_build(self) -> None:
+        """Rearm the same guarded entry points with a fresh ledger after a failed build."""
+        self._events: list[dict] = []
+        self._spill: dict[tuple[str, str, bool], dict] = {}
+        #: 脚本自己 `w` / `x` 重写成功的路径：目录级污点（`rmtree` 后重建）盖不到它们。后来的阻断会撤销。
+        self._rewritten: set[str] = set()
         #: 弱信号计数 {(kind, via): n}；拦下的操作计数 {(op, kind): n}（含没被回读的，只存次数）
         self._signals: dict[tuple[str, str], int] = {}
         self._counts: dict[tuple[str, str], int] = {}
         #: 「探路」调用（`exists` / `isfile` / `Path.exists`…）的深度见 `_check_depth`：它们本来就靠 stat 落空作答，不算 stat 失败
         #: 观察序号：每次脚本的 open / stat / 列目录 +1。`explain_exit` 要求"落空的 savefig 目标探测"是退出前最后一次观察。
         self._seq = 0
+        self._active = True
 
     @property
     def _busy(self) -> bool:
@@ -6541,17 +6599,12 @@ class BlockedFileOps:
             self._uninstall = None
 
 
-def observed_local_modules(
-    project_root: str, modules: dict, *, exclude_dir: str = ""
-) -> list[dict]:
-    """脚本跑完之后 `sys.modules` 里 `__file__` 落在项目根之内的模块（回执的「已观察的本地模块」）。
-    `exclude_dir` 是引擎自己平铺 import 的目录（worker 把 engine 目录放进了 sys.path，那些不是用户的）。
-    按名字排好序、有界（与文件同一个上限）。"""
+def local_module_files(project_root: str, modules: dict, *, exclude_dir: str = ""):
+    """Project modules and their real paths. Exclude the interpreter and engine on both reads."""
     root = os.path.realpath(os.path.abspath(project_root))
     excl = os.path.realpath(exclude_dir) if exclude_dir else ""
     # 项目 `.venv` 里 import 进来的第三方包（matplotlib / numpy…）不是用户的本地模块（PATH-B2，与文件观察同一份判据）
     interp = interpreter_dirs_within(root)
-    out: list[dict] = []
     for name in sorted(modules):
         mod = modules.get(name)
         file = getattr(mod, "__file__", None)
@@ -6568,6 +6621,18 @@ def observed_local_modules(
             continue
         if any(_within(real, d) for d in interp):
             continue
+        yield name, real
+
+
+def observed_local_modules(
+    project_root: str, modules: dict, *, exclude_dir: str = ""
+) -> list[dict]:
+    """脚本跑完之后 `sys.modules` 里 `__file__` 落在项目根之内的模块（回执的「已观察的本地模块」）。
+    `exclude_dir` 是引擎自己平铺 import 的目录（worker 把 engine 目录放进了 sys.path，那些不是用户的）。
+    按名字排好序、有界（与文件同一个上限）。"""
+    root = os.path.realpath(os.path.abspath(project_root))
+    out: list[dict] = []
+    for name, real in local_module_files(root, modules, exclude_dir=exclude_dir):
         entry: dict = {
             "name": name,
             "path": pathlib.PurePath(os.path.relpath(real, root)).as_posix(),
@@ -7068,6 +7133,10 @@ class InputMisses:
     """
 
     def __init__(self) -> None:
+        self.reset_for_build(None)
+
+    def reset_for_build(self, script_source: str | None) -> None:
+        self.literals = path_literals(script_source) if script_source is not None else None
         self.items: list[dict] = []
         #: 探路调用（`os.path.exists|isfile` / `Path.exists|is_file`）答「没有」的路径：同形 `{requested, cwd}`，
         #: 只保留最近 `MAX_INPUT_MISSES` 条（库自己的探路会刷，要的是脚本报错前最近问过的那几条）。只给
@@ -7246,9 +7315,10 @@ def install_input_remap(
     real_io_open = io.open
     real_path_open = pathlib.Path.open
     base = os.path.abspath(base_dir if base_dir is not None else os.getcwd())
-    literals = path_literals(script_source) if script_source is not None else None
+    misses.reset_for_build(script_source)
 
     def _proven_relative(name: str, rel: str) -> bool:
+        literals = misses.literals
         if literals is None:
             return True
         abs_lits, rel_lits = literals
@@ -7376,24 +7446,22 @@ def install_input_remap(
         def __exit__(self, *exc):
             busy.depth -= 1
 
-    def _probe_names(path) -> tuple[str | None, str | None]:
-        """`(原样那串, 记账 / 查表用的名字)`；不是路径（fd、文件对象）回 `(None, None)`。"""
+    def _probe_path(path) -> str | None:
+        """落空只记原串。需要查改指表时才做 realpath，避免为记一次 lstat 再逐段 lstat。"""
         if not isinstance(path, (str, os.PathLike)):
-            return None, None
+            return None
         try:
             raw = os.fspath(path)
         except TypeError:
-            return None, None
-        if not isinstance(raw, str) or not raw:
-            return None, None
-        return raw, _script_name(raw)
+            return None
+        return raw if isinstance(raw, str) and raw else None
 
     def _note_probe(path, kind: str, exc: BaseException | None = None) -> None:
         with _Busy():
             _note_probe_now(path, kind, exc)
 
     def _note_probe_now(path, kind: str, exc: BaseException | None) -> None:
-        raw, _ = _probe_names(path)
+        raw = _probe_path(path)
         if raw is None:
             return
         if not (os.path.isabs(raw) or ntpath.isabs(raw)):
@@ -7419,9 +7487,10 @@ def install_input_remap(
             return _probe_target_now(path, want)
 
     def _probe_target_now(path, want: str) -> str | None:
-        raw, shown = _probe_names(path)
+        raw = _probe_path(path)
         if raw is None:
             return None
+        shown = _script_name(raw)
         target = remap_target(rules, shown, whole=True)
         if target is None and shown != raw:
             target = remap_target(rules, raw, whole=True)

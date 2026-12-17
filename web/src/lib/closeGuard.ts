@@ -38,6 +38,45 @@ export async function beginCloseRequest(): Promise<boolean> {
   return true
 }
 
+type State = ReturnType<typeof useDocumentStore.getState>
+type CloseSave = { before: State; redrawn?: State }
+const closeSaves = new Set<CloseSave>()
+
+// 只跟踪用户点「保存并关闭」后这一次写盘。PDF 试画结束时可能正好把重画记号
+// 追加到刚打开的面板上（包括并入加图的历史）。按实际提交前后的文档身份认领，
+// 不能把另一笔编辑、换文档、撤销或手动重画当成这次保存的延续。
+export function noteAutomaticPdfRedraw(before: State, after: State): void {
+  if (before.saveState !== 'saving' || before.doc === after.doc) return
+  for (const save of closeSaves) {
+    if (save.before.doc === before.doc) save.redrawn = after
+  }
+}
+
+function sameSession(start: State, now: State): boolean {
+  return start.documentId === now.documentId && start.loadSeq === now.loadSeq &&
+    start.activeCanvasId === now.activeCanvasId
+}
+
+async function saveForClose(): Promise<boolean> {
+  const save: CloseSave = { before: useDocumentStore.getState() }
+  closeSaves.add(save)
+  try {
+    const result = await saveNow()
+    const now = useDocumentStore.getState()
+    if (!sameSession(save.before, now)) return false
+    if (!hasUnsavedWork(result)) return !hasUnsavedWork(now.saveState)
+    // 第一笔写成时只有刚落定的自动重画未写。最多再冲刷一次，失败与冲突都交还用户。
+    if (result !== 'dirty' || now.saveState !== 'dirty' || now.txn ||
+      now.doc !== save.redrawn?.doc || now.past !== save.redrawn.past ||
+      now.canvases !== save.before.canvases || now.projectMeta !== save.before.projectMeta) return false
+    const final = await saveNow()
+    const current = useDocumentStore.getState()
+    return sameSession(now, current) && !hasUnsavedWork(final) && !hasUnsavedWork(current.saveState)
+  } finally {
+    closeSaves.delete(save)
+  }
+}
+
 /**
  * 用户在三选一里点了什么。
  *
@@ -51,12 +90,9 @@ export async function answerCloseRequest(answer: CloseAnswer): Promise<CloseOutc
     await resolveDesktopCloseRequest('cancel')
     return 'stay'
   }
-  if (answer === 'save') {
-    const after = await saveNow()
-    if (hasUnsavedWork(after)) {
-      await resolveDesktopCloseRequest('cancel')
-      return 'stay'
-    }
+  if (answer === 'save' && !(await saveForClose())) {
+    await resolveDesktopCloseRequest('cancel')
+    return 'stay'
   }
   await resolveDesktopCloseRequest('close')
   return 'closing'

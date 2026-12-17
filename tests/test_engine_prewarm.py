@@ -7,6 +7,7 @@
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pymupdf
 import pytest
@@ -346,6 +347,57 @@ def test_concurrent_probes_of_one_interpreter_share_one_subprocess(monkeypatch):
     assert calls == ["/x/python"]
     assert results == [True] * 4
     assert pool._probe_flights == {}
+
+
+@pytest.mark.parametrize("change", ["same", "context", "source", "reset"])
+def test_probe_finishing_during_candidate_discovery(monkeypatch, tmp_path, change):
+    """Another request finishes its probe after our cache read but before our own probe."""
+    candidate = tmp_path / "python"
+    candidate.touch()
+    py = str(candidate)
+    monkeypatch.setattr(pool, "_worker_python", None)
+    monkeypatch.setattr(pool, "_worker_source", "")
+    monkeypatch.setattr(pool, "_worker_ctx", "")
+    context = "direct"
+    monkeypatch.setattr(pool.launcher_mod, "context_key", lambda _: context)
+    probes = []
+
+    def probe(path, *, bundled=False):
+        probes.append((path, bundled, context))
+        return True
+
+    main = threading.current_thread()
+    started, resume = threading.Event(), threading.Event()
+    delayed_source = pool.SOURCE_BUNDLED if change == "source" else pool.SOURCE_CURRENT
+
+    def candidates():
+        if threading.current_thread() is main:
+            yield py, pool.SOURCE_CURRENT
+        else:
+            started.set()
+            assert resume.wait(10)
+            yield py, delayed_source
+
+    monkeypatch.setattr(pool, "_prioritized_candidates", candidates)
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(pool.select_worker_python)
+        try:
+            assert started.wait(10)
+            assert pool.select_worker_python() == (py, pool.SOURCE_CURRENT)
+            assert probes == [(py, False, "direct")]
+            if change == "context":
+                context = "conda"
+            elif change == "reset":
+                pool.reset_worker_python()
+        finally:
+            resume.set()
+        assert pending.result(timeout=10) == (py, delayed_source)
+    expected = [(py, False, "direct")]
+    if change != "same":
+        expected.append((py, change == "source", context))
+    assert probes == expected
+    assert not pool._probe_flights
 
 
 def test_a_leader_failure_is_not_inherited_by_followers(monkeypatch):

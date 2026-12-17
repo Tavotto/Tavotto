@@ -194,10 +194,15 @@ describe('开局读当前项目：连接层失败有界重试', () => {
       release = r
     })
     let listGated = true
+    let entered = 0
     const inner = globalThis.fetch
     globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
       const u = String(url)
-      if (u.includes('/api/projects') && listGated) await gate
+      if (u.includes('/api/projects') && listGated) {
+        entered += 1
+        await gate
+        return Response.json({ recent: [{ path: '/a' }], pinned: [{ path: '/a' }], projects: [{ id: 'proj-a' }] })
+      }
       return inner(url as RequestInfo, init)
     }) as typeof fetch
     projectReply = () =>
@@ -205,16 +210,85 @@ describe('开局读当前项目：连接层失败有界重试', () => {
     const done = useProjectStore.getState().init()
     await vi.advanceTimersByTimeAsync(0)
     expect(projectCalls).toBe(1)
+    // A 的项目身份已经确认。列表仍被卡住，此时必须已进入 A 并开始恢复。
+    expect(entered).toBe(2)
+    expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'proj-a' } })
+    expect(startSpy).toHaveBeenCalledExactlyOnceWith({ reason: 'restore' })
+    startSpy.mockClear()
     listGated = false
     await useProjectStore.getState().adoptOpenedProject(B)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(useProjectStore.getState()).toMatchObject({ recent: [], pinned: [], opened: [], listsLoaded: true })
     release()
     await done
     await vi.advanceTimersByTimeAsync(60_000)
     expect(useProjectStore.getState().project).toEqual(B)
     expect(useProjectStore.getState().phase).toBe('open')
     expect(currentProjectId()).toBe('proj-b')
+    expect(useProjectStore.getState()).toMatchObject({ recent: [], pinned: [], opened: [] })
     expect(startSpy.mock.calls.every(([o]) => (o as { reason: string }).reason !== 'restore')).toBe(true)
     startSpy.mockRestore()
+  })
+
+  it.each(['disconnect', 'http', 'invalid'])('项目已确认后最近列表失败（%s）：仍进编辑器，不清收藏，不误报列表为空', async (mode) => {
+    const { useProjectScanStore } = await import('./projectScanStore')
+    const scan = vi.spyOn(useProjectScanStore.getState(), 'start').mockResolvedValue(undefined as never)
+    const pinned = [{ path: '/pinned' }] as never
+    const recent = [{ path: '/old' }] as never
+    useProjectStore.setState({ recent, pinned, listsLoaded: false })
+    const inner = globalThis.fetch
+    let requests = 0
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes('/api/projects/recent')) {
+        requests += 1
+        if (mode === 'disconnect') throw new TypeError('Failed to fetch')
+        if (mode === 'http') return new Response('{}', { status: 503 })
+        return new Response('<html>proxy</html>')
+      }
+      return inner(url, init)
+    }) as typeof fetch
+    const project = { open: true, id: 'proj-a', name: 'A', figures_dir: '/a' }
+    projectReply = () => Response.json(project)
+    try {
+      await useProjectStore.getState().init()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(requests).toBe(1)
+      expect(projectCalls).toBe(1)
+      expect(currentProjectId()).toBe(project.id)
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project, recent, pinned, listsLoaded: false })
+      expect(scan).toHaveBeenCalledExactlyOnceWith({ reason: 'restore' })
+    } finally {
+      scan.mockRestore()
+      useProjectStore.setState({ recent: [], pinned: [], listsLoaded: false })
+    }
+  })
+
+  it('后台列表报告 409 no_project：失效的项目仍回到选择器，另一份列表不能把旧项目带回来', async () => {
+    const { useProjectScanStore } = await import('./projectScanStore')
+    const scan = vi.spyOn(useProjectScanStore.getState(), 'start').mockResolvedValue(undefined as never)
+    const inner = globalThis.fetch
+    let gone = 0
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = new URL(String(url), 'http://localhost')
+      if (u.searchParams.get('pj') === 'proj-a') {
+        if (u.pathname === '/api/projects/recent') {
+          gone += 1
+          return Response.json({ code: 'no_project' }, { status: 409 })
+        }
+        if (u.pathname === '/api/projects') return Response.json({ projects: [{ id: 'proj-a' }] })
+      }
+      return inner(url, init)
+    }) as typeof fetch
+    projectReply = () => Response.json({ open: true, id: 'proj-a', name: 'A', figures_dir: '/a' })
+    try {
+      await useProjectStore.getState().init()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(gone).toBe(1)
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'none', project: null, opened: [] })
+      expect(currentProjectId()).toBeNull()
+    } finally {
+      scan.mockRestore()
+    }
   })
 
   it('重试等待中 open(B) 且打开失败 → phase 落到 none（Picker），不停在 loading、无残留定时器', async () => {

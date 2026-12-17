@@ -37,6 +37,10 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
+sys.path.insert(0, str(_HERE.parent))
+
+import bench_render  # noqa: E402
+import cold_render  # noqa: E402
 from _common import (  # noqa: E402
     CiError,
     ensure_layout,
@@ -45,6 +49,7 @@ from _common import (  # noqa: E402
     summary_table,
     write_report,
 )
+from render_reliability import percentiles  # noqa: E402
 
 REPO = _HERE.parents[1]
 DEFAULT_FIGURES = REPO / "examples" / "figures"
@@ -99,7 +104,9 @@ def check_environment() -> tuple[bool, dict]:
 
 
 # ---------------------------------------------------------------- 测量
-def measure(python: str, figures: Path, repeat: int, out_json: Path) -> dict:
+def measure(
+    python: str, figures: Path, repeat: int, out_json: Path, inline_svg: bool = False
+) -> dict:
     """跑 bench_render.py，拿它的原始 JSON。
 
     只跑 **Python 池** 一条控制面（`--plane python`）：workerd 那条也值得看，
@@ -120,6 +127,8 @@ def measure(python: str, figures: Path, repeat: int, out_json: Path) -> dict:
         "--json",
         str(out_json),
     ]
+    if inline_svg:
+        cmd.append("--inline-svg")
     print(f"$ {' '.join(cmd)}", flush=True)
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=5400)
     if r.returncode != 0:
@@ -154,6 +163,87 @@ def extract_metrics(raw: dict) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------- 基线
+SIMPLE_PANEL = "Fig1_kinetics.pdf"
+HOT_P95_LIMIT_MS = 300
+MATRIX_LIMITS_MS = {p: case.limit_ms for p, case in bench_render.EDIT_MATRIX.items()}
+
+
+def measure_matrix(python: str, repeat: int, tmp: Path) -> dict:
+    """Build only repository fixtures in a fresh project, outside timed requests."""
+    executable = Path(shutil.which(python) or python).absolute()
+    project = tmp / "figures"
+    try:
+        project.mkdir()
+        for panel, case in bench_render.EDIT_MATRIX.items():
+            script = (project / panel).with_suffix(".py")
+            shutil.copyfile(case.script, script)
+            subprocess.run(
+                [str(executable), script.name],
+                cwd=project,
+                check=True,
+                env={**os.environ, "MPLBACKEND": "Agg"},
+                timeout=120,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CiError("matrix_fixture_failed", f"无法生成热编辑测试项目 {exc}") from exc
+    return measure(python, project, repeat, tmp / "matrix.json", True)
+
+
+def render_evidence(raw: dict, panel: str = SIMPLE_PANEL) -> dict:
+    """Keep the original order, including incomplete timings on failures. No source metadata."""
+    rows = [r for r in raw.get("rows", []) if r.get("id") == panel]
+    if len(rows) != 1:
+        return {"render_panel_count": len(rows)}
+    row = rows[0]
+    counts = ("hot_n", "confirmed_hot_edits", "distinct_hot_edits", "paired_previews")
+    return {
+        "render_counts": {k: row[k] for k in counts if type(row.get(k)) is int},
+        "render_samples": [
+            bench_render.numeric_hot_sample(s) if isinstance(s, dict) else {}
+            for s in row.get("hot_samples") or []
+        ],
+    }
+
+
+def hot_budget(
+    raw: dict, repeat: int, panel: str = SIMPLE_PANEL, limit_ms: int = HOT_P95_LIMIT_MS
+) -> dict:
+    """Necessary HTTP budget for one fixed fixture. This excludes WebView paint."""
+    rows = [r for r in raw.get("rows", []) if r.get("id") == panel]
+    if len(rows) != 1 or repeat < 60:
+        raise CiError("invalid_render_corpus", f"需要唯一的 {panel} 样图和至少 60 次热渲染")
+    row = rows[0]
+    samples = row.get("hot_samples") or []
+    distinct = row.get("distinct_hot_edits")
+    if (
+        row.get("patch") != "axes_0.title.fontsize"
+        or row.get("hot_n") != repeat
+        or row.get("confirmed_hot_edits") != repeat
+        or row.get("paired_previews") != repeat
+        or type(distinct) is not int
+        or not 60 <= distinct <= repeat
+        or row.get("export_ok") is not True
+        or not row.get("svg_bytes", 0) > 0
+        or not isinstance(samples, list)
+        or len(samples) != repeat
+        or not all(isinstance(s, dict) for s in samples)
+    ):
+        raise CiError("unverified_render", f"{panel} 样本数、热态字号、预览或导出未通过核对")
+    wall = [sample.get("wall_ms") for sample in samples]
+    if not all(type(t) in (int, float) and 0 < t < 120_000 for t in wall):
+        raise CiError("missing_render_latency", "热渲染缺少有效的完整 HTTP 计时")
+    return {
+        "panel": panel,
+        "limit_ms": limit_ms,
+        "confirmed_hot_edits": row["confirmed_hot_edits"],
+        "distinct_hot_edits": row["distinct_hot_edits"],
+        "paired_previews": row["paired_previews"],
+        "export_ok": row["export_ok"],
+        **percentiles(wall),
+        "wall_ms": wall,
+    }
+
+
 def baseline_path(root: Path) -> Path:
     return root / "baselines" / "perf" / "rolling.json"
 
@@ -225,7 +315,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES))
     ap.add_argument("--repeat", type=int, default=7, help="热渲染采样次数（含 warmup）")
-    ap.add_argument("--mode", default="main", choices=["main", "nightly", "release", "weekly"])
+    ap.add_argument(
+        "--mode", default="main", choices=["main", "nightly", "release", "weekly", "pr"]
+    )
+    ap.add_argument(
+        "--check-render-budget",
+        action="store_true",
+        help="校验固定双曲线图的编辑与 HTTP P95（最少 60 次）",
+    )
+    ap.add_argument(
+        "--check-render-matrix", action="store_true", help="固定机追加六条曲线与四个子图的独立门禁"
+    )
+    ap.add_argument(
+        "--check-cold-start",
+        action="store_true",
+        help="每轮新进程核验首张图。PR 做一次正确性检查，固定机按 --repeat 检查 P95",
+    )
     ap.add_argument("--no-update", action="store_true", help="只比不写。release 模式下强制生效")
     ap.add_argument(
         "--gate", default=None, help="true/false 覆盖 LAB_PERF_GATE；不传时读环境变量，默认不阻断"
@@ -236,13 +341,24 @@ def main(argv: list[str] | None = None) -> int:
         help="机器忙时仍然测量（数字仅供参考，不参与门禁）",
     )
     args = ap.parse_args(argv)
+    hosted = args.mode == "pr"
+    if args.check_cold_start and (
+        not args.check_render_budget or args.repeat < cold_render.MIN_RUNS
+    ):
+        ap.error("冷启动检查需要 --check-render-budget 和至少 60 次热渲染")
+    if args.check_render_matrix and (hosted or not args.check_render_budget):
+        ap.error("扩展语料用于固定机，需要 --check-render-budget")
+    if hosted and (not args.check_render_budget or args.repeat < 60):
+        ap.error("PR 快检要求 --check-render-budget 和至少 60 次热渲染")
 
     root = ensure_layout()
     gate_raw = args.gate if args.gate is not None else os.environ.get("LAB_PERF_GATE", "false")
     gate = str(gate_raw).lower() == "true"
 
     clean, env_facts = check_environment()
-    if not clean and not args.allow_contaminated:
+    # PR 的一次性 hosted VM 检查热请求和首张图正确性，负载也记入报告。
+    # 即使 VM 忙也执行绝对上限。固定机的可比性检查和滚动基线与之隔离。
+    if not hosted and not clean and (args.check_render_budget or not args.allow_contaminated):
         msg = "；".join(env_facts["reasons"])
         print(f"::error::benchmark 环境被污染：{msg}", file=sys.stderr)
         summary(
@@ -263,9 +379,34 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     tmp = Path(tempfile.mkdtemp(prefix="artifact-bench-", dir=str(root / "tmp")))
+    evidence = {}
     try:
-        raw = measure(args.python, Path(args.figures), args.repeat, tmp / "raw.json")
+        raw = measure(
+            args.python, Path(args.figures), args.repeat, tmp / "raw.json", args.check_render_budget
+        )
+        if args.check_render_budget:
+            evidence = render_evidence(raw)
         metrics = extract_metrics(raw)
+        budget = hot_budget(raw, args.repeat) if args.check_render_budget else None
+        matrix = {}
+        if args.check_render_matrix:
+            extra = measure_matrix(args.python, args.repeat, tmp)
+            evidence["matrix_evidence"] = {p: render_evidence(extra, p) for p in MATRIX_LIMITS_MS}
+            matrix = {
+                p: hot_budget(extra, args.repeat, p, limit) for p, limit in MATRIX_LIMITS_MS.items()
+            }
+        budgets = {SIMPLE_PANEL: budget, **matrix} if budget else {}
+        hot_metrics = {f"{panel}::hot_wall_p95_ms": b["p95"] for panel, b in budgets.items()}
+        required_metrics = dict(hot_metrics)
+        cold = None
+        if args.check_cold_start:
+            runs = 1 if hosted else args.repeat
+            evidence["cold_evidence"] = {}
+            cold_render.measure(args.python, runs, tmp / "cold", evidence["cold_evidence"])
+            cold = cold_render.budget(evidence["cold_evidence"], runs, smoke=hosted)
+            if not hosted:
+                required_metrics[cold_render.METRIC] = cold["p95"]
+        metrics.update(required_metrics)
         if not metrics:
             raise CiError(
                 "no_metrics", "bench_render 没产出任何可比指标（示例项目里没有可参数化面板？）"
@@ -273,23 +414,42 @@ def main(argv: list[str] | None = None) -> int:
     except CiError as exc:
         print(f"::error::{exc.message}", file=sys.stderr)
         summary(f"\n> **benchmark 失败** `{exc.code}` — {exc.message}\n")
-        shutil.rmtree(tmp, ignore_errors=True)
+        write_report(
+            "benchmark.json",
+            {
+                "ok": False,
+                "code": exc.code,
+                **evidence,
+                "metadata": run_metadata(args.mode),
+                "environment": env_facts,
+            },
+            root,
+        )
         return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    baseline = load_baseline(root)
+    baseline = None if hosted else load_baseline(root)
     ok, findings = compare(metrics, baseline)
+    budget_failed = (
+        any(b["p95"] > b["limit_ms"] for b in budgets.values())
+        or (cold is not None and not hosted and cold["p95"] > cold["limit_ms"])
+        or any(f["metric"] in required_metrics and f["verdict"] == "regression" for f in findings)
+    )
+    ok = ok and not budget_failed
 
     # 候选版永不写基线。写了的话「和基线比」就变成「和自己比」，
     # 这条门禁从此再也不会红。
-    may_update = (args.mode == "main") and not args.no_update and ok
+    may_update = (args.mode == "main") and not args.no_update and clean and ok
     updated = False
     if may_update:
         save_baseline(
             root,
             {
                 "metrics": metrics,
+                "render_budget": budget,
+                "cold_budget": cold,
+                "matrix_budgets": matrix,
                 "metadata": run_metadata(args.mode),
                 "environment": env_facts,
                 "regression_pct_threshold": REGRESSION_PCT,
@@ -300,6 +460,15 @@ def main(argv: list[str] | None = None) -> int:
     payload = {
         "ok": ok,
         "gate_enforced": gate,
+        "render_budget_enforced": args.check_render_budget,
+        "render_budget": budget,
+        "matrix_budgets": matrix,
+        "cold_budget": cold,
+        "baseline_cold_budget": (baseline or {}).get("cold_budget"),
+        "baseline_matrix_budgets": (baseline or {}).get("matrix_budgets", {}),
+        "baseline_render_budget": (baseline or {}).get("render_budget"),
+        "baseline_metadata": (baseline or {}).get("metadata"),
+        **evidence,
         "mode": args.mode,
         "environment": env_facts,
         "environment_clean": clean,
@@ -312,23 +481,55 @@ def main(argv: list[str] | None = None) -> int:
     }
     write_report("benchmark.json", payload, root)
 
+    for panel, checked in budgets.items():
+        line = (
+            f"{panel} 热编辑 HTTP（不含画布显示） · n={checked['n']} · "
+            f"P50 {checked['p50']} ms · P95 {checked['p95']} ms · P99 {checked['p99']} ms · "
+            f"P95 上限 {checked['limit_ms']} ms"
+        )
+        summary(f"\n### {line}\n")
+        print(line)
+        previous = (
+            payload["baseline_render_budget"]
+            if panel == SIMPLE_PANEL
+            else payload["baseline_matrix_budgets"].get(panel)
+        )
+        if previous:
+            summary(
+                f"\n基线 `{payload['baseline_sha'][:12]}` · n={previous['n']} · "
+                f"P50 {previous['p50']} ms · P95 {previous['p95']} ms · P99 {previous['p99']} ms\n"
+            )
+    if cold:
+        line = (
+            f"{cold['panel']} 新进程启动至首张正确 HTTP 响应（扣本次脚本执行，不含画布） · "
+            f"n={cold['n']} · "
+        )
+        if hosted:
+            line += f"单次 {cold['p50']:.1f} ms · 仅检查正确性"
+        else:
+            line += (
+                f"P50 {cold['p50']:.1f} ms · P95 {cold['p95']:.1f} ms · "
+                f"P99 {cold['p99']:.1f} ms · P95 上限 {cold['limit_ms']} ms"
+            )
+        summary(f"\n### {line}\n")
+        print(line)
+    if budget_failed:
+        print(
+            f"::error::渲染 P95 超过对应上限或相对基线退化超过 {REGRESSION_PCT}%",
+            file=sys.stderr,
+        )
+        return 1
+
+    if hosted:
+        summary("\nPR 快检仅验证热编辑 HTTP 绝对预算和返回内容，跨版本对照由固定实验机执行。\n")
+        return 0
+
     if baseline is None:
         summary(
             "\n### 性能基线\n\n> 尚无历史基线，本次只记录不比较。"
             "（基线在 main 模式跑绿后滚动建立）\n"
         )
         print("尚无历史基线，已记录本次结果" + ("并写入基线" if updated else ""))
-        if args.mode == "main" and not args.no_update:
-            save_baseline(
-                root,
-                {
-                    "metrics": metrics,
-                    "metadata": run_metadata(args.mode),
-                    "environment": env_facts,
-                    "regression_pct_threshold": REGRESSION_PCT,
-                },
-            )
-            print("已建立首个基线")
         return 0
 
     rows = []

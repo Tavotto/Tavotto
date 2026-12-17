@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: "0 18 * * *"     # UTC 18:00 = 北京时间次日 02:00
   workflow_dispatch:
+    inputs:
+      cold_opens:
+        description: "Measure 60 process-cold opens and 60 panel drags in the installed Windows WebView2"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -372,6 +377,24 @@ jobs:
             --figures "$dst" --expect-source $expect `
             --expect-control-plane $plane
 
+      # 复用官方 CPython 腿刚构建的发行版 supervisor。源码 pytest 通常不含 debug
+      # 可执行文件，图表故障与取消的 workerd 参数组会整组跳过。安装冒烟仍由上一步独立自动发现。
+      - name: Windows workerd 图表恢复、取消和重试边界
+        if: matrix.python == 'cpython'
+        shell: pwsh
+        run: |
+          $env:TAVOTTO_WORKERD = (Resolve-Path -LiteralPath 'workerd\target\release\tavotto-workerd.exe' -ErrorAction Stop).Path
+          python -m pip install --disable-pip-version-check pytest
+          if ($LASTEXITCODE -ne 0) { throw "pytest 安装失败" }
+          $junit = Join-Path $env:RUNNER_TEMP 'workerd-chart.xml'
+          python -m pytest tests/test_chart_process.py -p no:cacheprovider -k workerd -v -rA --junitxml $junit
+          if ($LASTEXITCODE -ne 0) { throw "workerd 图表测试失败" }
+          $x = [xml](Get-Content $junit -Raw -Encoding utf8)
+          $cases = @($x.SelectNodes('//testcase'))
+          if (!$cases.Count -or $x.SelectNodes('//testcase/skipped').Count) {
+            throw "workerd 图表用例缺失或跳过"
+          }
+
       - name: 无 Python：确认整套内置科学栈都能用
         # 装完即用是产品承诺的全部内容。这里不只看「起得来」，而是逐个 import
         # 并要求报出版本——文件都在但某个 .pyd 被杀毒软件隔离时，只看启动会漏。
@@ -462,6 +485,19 @@ jobs:
           cargo test --manifest-path src-tauri\Cargo.toml crash_dump -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "crash_dump 测试失败（$LASTEXITCODE）" }
 
+      - name: Windows 渲染服务启动（独占文件、解锁与重试边界）
+        if: matrix.python == 'none'
+        shell: pwsh
+        env:
+          TAVOTTO_TEST_WINDOWS_LOCK_SOAK: "1"
+        run: |
+          cargo test --manifest-path src-tauri\Cargo.toml spawn_ -- --test-threads=1 --show-output |
+            Tee-Object -Variable checks
+          if ($LASTEXITCODE -ne 0) { throw "sidecar 启动测试失败（$LASTEXITCODE）" }
+          if ($checks -cnotcontains 'TAVOTTO_TEST_BUSY_RECOVERED=300/300') {
+            throw "未完成 300 次真实文件占用恢复验证"
+          }
+
       # 仓库模板只是原料：真正喂给 makensis 的是 Tauri 把 {{...}} 展开后的
       # 那份中间脚本。installMode / license / startMenuFolder / 语言表都是
       # 打包器那一刻才落定的——「没配许可证所以没有许可证页」这种话，只有
@@ -503,7 +539,55 @@ jobs:
 
           # /S = 静默；模板的 installMode 是 currentUser，全程不需要管理员。
           # **不给 /R**——那才是装完自动启动，启动时机这里要自己控制。
-          Start-Process -Wait $setup -ArgumentList "/S"
+          # 在全新目录里等主程序写完就打开它。安装器还在复制第一批资源时才算命中。
+          # 只看本次构建的主程序与临时标记。装完仍按注册表核对真实安装位置和进程。
+          $earlyShell = "$env:LOCALAPPDATA\Tavotto\Tavotto.exe"
+          $guard = Join-Path (Split-Path $earlyShell) ".tavotto-installing"
+          if ((Test-Path $earlyShell) -or (Test-Path $guard)) { throw "需要干净的首次安装目录" }
+          # Tauri 在打 NSIS 包时写入安装类型，随后恢复 release 下的原始程序。
+          # 从这次实际要安装的包中只解出顶层壳。后面真窗口测试也用这份独立样本。
+          $refDir = Join-Path $PWD "src-tauri\target\release\nsis\packaged-shell"
+          $null = New-Item -ItemType Directory -Path $refDir
+          7z x $setup "-o$refDir" -y -r- "Tavotto.exe" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "无法提取安装包内的壳" }
+          $reference = Get-Item -LiteralPath (Join-Path $refDir "Tavotto.exe")
+          if ($reference.Length -le 0) { throw "安装包内的壳为空" }
+          $shellHash = (Get-FileHash $reference.FullName).Hash
+          $shellOut = Join-Path $env:RUNNER_TEMP "shell-stdout.log"
+          $shellErr = Join-Path $env:RUNNER_TEMP "shell-stderr.log"
+          $p = $null
+          $sawGuard = $false
+          $sawShell = $false
+          $matched = $false
+          $copyClock = [Diagnostics.Stopwatch]::StartNew()
+          $install = Start-Process -PassThru $setup -ArgumentList "/S"
+          $limit = [DateTime]::UtcNow.AddMinutes(3)
+          while (-not $install.HasExited -and [DateTime]::UtcNow -lt $limit) {
+            Start-Sleep -Milliseconds 30
+            if (-not [IO.File]::Exists($guard)) { continue }
+            $sawGuard = $true
+            if (-not [IO.File]::Exists($earlyShell)) { continue }
+            $sawShell = $true
+            if ((Get-Item -LiteralPath $earlyShell).Length -ne $reference.Length) { continue }
+            try {
+              $stream = [IO.File]::Open($earlyShell, 'Open', 'Read', 'ReadWrite, Delete')
+              try { $digest = (Get-FileHash -InputStream $stream).Hash }
+              finally { $stream.Dispose() }
+            } catch [IO.IOException] { continue }
+            if ($digest -ne $shellHash) { continue }
+            $matched = $true
+            try {
+              $launchAt = $copyClock.ElapsedMilliseconds
+              $p = Start-Process -FilePath $earlyShell -PassThru -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
+              break
+            } catch [System.ComponentModel.Win32Exception] {
+              if ($_.Exception.NativeErrorCode -ne 32) { throw }
+            }
+          }
+          if (-not $install.WaitForExit(180000) -or $install.ExitCode -ne 0) { throw "首次安装未成功" }
+          if (Test-Path $guard) { throw "复制结束后安装标记仍然存在" }
+          if (-not $p) { throw "复制期间未启动已核对的壳（标记=$sawGuard，文件=$sawShell，摘要一致=$matched）" }
+          Write-Host "Installer exit at $($copyClock.ElapsedMilliseconds) ms, shell launch at $launchAt ms"
 
           # 安装位置以**注册表为准**（模板把 InstallLocation 写进 UNINSTKEY，
           # 值带引号），读不到才退回 currentUser 模式的默认落点。顺带验了一件
@@ -560,10 +644,7 @@ jobs:
           # 无效句柄，Rust 的 panic 信息（`.expect("Tavotto 桌面壳初始化失败")`
           # 那条）就此消失得无影无踪——2026-08-18 起这条腿一直红着，而唯一的
           # 线索只有「壳退了」。重定向给了它一个有效句柄，panic 会落进文件。
-          $shellOut = Join-Path $env:RUNNER_TEMP "shell-stdout.log"
-          $shellErr = Join-Path $env:RUNNER_TEMP "shell-stderr.log"
-          $p = Start-Process -FilePath $shell -PassThru `
-               -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
+          if ($earlyShell -ne $shell) { throw "首开路径不等于已注册的安装位置" }
           $child = $null
           foreach ($i in 1..60) {
             Start-Sleep -Milliseconds 500
@@ -607,7 +688,13 @@ jobs:
           if (Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue) {
             throw "壳被杀后 sidecar 未退出（孤儿进程）"
           }
-          Write-Host "✓ 壳 → sidecar → 跟随退出"
+          if (-not (Select-String -LiteralPath $shellErr -SimpleMatch 'TAVOTTO_WAITING_FOR_INSTALL_FILES' -Quiet)) {
+            throw "未证明壳在安装文件仍被占用时等待过"
+          }
+          $released = @(Select-String -LiteralPath $shellErr -Pattern '^TAVOTTO_INSTALL_WAIT=released ms=[0-9]+$')
+          if ($released.Count -ne 1) { throw "没有观测到本次首开的安装占用解除记录" }
+          Write-Host $released[0].Line
+          Write-Host "✓ 复制期间首开 → 解除占用 → sidecar → 跟随退出"
 
           # 装出来的东西真能渲染。**不设 TAVOTTO_WORKER_PYTHON**：这台机器上要么
           # 没有科学栈、要么与内置的无关，渲染必须落到装进来的那份 runtime；
@@ -1057,11 +1144,13 @@ jobs:
       # 全程不注入全局输入（SendInput 之类）：键鼠经 CDP 进渲染进程，窗口级动作按句柄投消息。
       - name: 真窗口用例（WebView2 + msedgedriver 附着，issue #542）
         if: matrix.python == 'none'
-        # 12 条实测约 4 分钟；每条另有 300 s 的看门狗（conftest.CASE_BUDGET_S）。这里的上限
+        # 常规套件每条有 300 s 的看门狗（conftest.CASE_BUDGET_S）。手动加测的 60 次也各自受限。这里的上限
         # 只为让卡死时后面的取证步骤还有机会跑，别把整条 job 拖到 timeout-minutes
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.cold_opens && 40 || 25 }}
         shell: pwsh
         env:
+          TAVOTTO_DW_GESTURES: ${{ inputs.cold_opens && '1' || '0' }}
+          COLLECT_COLD_OPENS: ${{ inputs.cold_opens && 'true' || 'false' }}
           TAVOTTO_DESKTOP_WINDOW_REQUIRED: "1"
           TAVOTTO_WEBVIEW2_DEBUG_PORT: "9222"
           TAVOTTO_DW_ARTIFACTS: ${{ runner.temp }}\desktop-window
@@ -1111,6 +1200,20 @@ jobs:
             $env:TAVOTTO_MSEDGEDRIVER = $drv
             python -m pytest tests/desktop_windows -p no:cacheprovider -v -rA --junitxml $junit
             $rc = $LASTEXITCODE
+            # pytest 1 表示常规用例有失败。照样留首开的证据，保留原退出码到最后检查。
+            # 中断、收集或环境错误时不再启动下一批窗口。
+            if (($rc -in 0, 1) -and $env:COLLECT_COLD_OPENS -eq 'true') {
+              # 不让额外样本冲抵常规测试。单独收集、核对这 60 个进程和各自的清理结果。
+              $extra = Join-Path $env:RUNNER_TEMP "cold-opens.xml"
+              $env:TAVOTTO_DW_COLD_SERIES = "1"
+              python -m pytest tests/desktop_windows/test_render_edit.py::test_installed_cold_open -p no:cacheprovider -v -rA --junitxml $extra
+              if ($LASTEXITCODE -ne 0) { throw "安装版冷启动系列失败" }
+              $profile = [xml](Get-Content $extra -Raw -Encoding utf8)
+              $samples = @($profile.SelectNodes('//testcase'))
+              if ($samples.Count -ne 60 -or $profile.SelectSingleNode('//testcase/skipped')) {
+                throw "冷启动系列必须执行 60 个样本，不得跳过"
+              }
+            }
           } finally {
             Remove-ItemProperty $pol -Name (Split-Path $exe -Leaf) -ErrorAction SilentlyContinue
             Get-Process Tavotto -ErrorAction SilentlyContinue |
@@ -1127,7 +1230,37 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 25) { throw "真窗口用例执行了 $($cases.Count) 条，预期 25 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 29) { throw "真窗口用例执行了 $($cases.Count) 条，预期 29 条（加减用例时同步这里）" }
+
+      - name: 真窗口冷启动记录
+        if: always() && matrix.python == 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-cold-open-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/cold-open-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+      # 只上传固定样图每次按 Enter 后的几何和 SVG DOM 计时。截图等只在下方失败取证时上传。
+      - name: 真窗口渲染记录
+        if: always() && matrix.python == 'none'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-render-edit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/render-edit.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 只留固定画布的指针与几何时间序列。正常夜测 3 次，手动冷启动专项 60 次。
+      - name: 真窗口面板选择与拖动记录
+        if: always() && matrix.python == 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-panel-drag-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/panel-drag.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: 真窗口用例的取证（失败时）
         if: failure() && matrix.python == 'none'

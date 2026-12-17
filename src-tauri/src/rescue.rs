@@ -245,12 +245,12 @@ fn gate(app: &tauri::AppHandle, window: &tauri::WebviewWindow) -> Result<(), &'s
 
 /// 「重新安装」（允许同版本）适用的失败：重启修不好、重装同一个版本最可能一下修好的那几种。
 /// - 文件丢失：`sidecar_not_found`；引擎起来了却没握手、且安装文件核对为 `missing`（TVD-MHQJ：杀软隔离了 `_internal` 里的文件）；
-/// - 系统拒绝运行 / 读取：`sidecar_spawn_failed`（TVD-JNZE）；没握手且核对为 `unreadable`（文件被锁 / 拒绝访问）。
+/// - 进程未创建且未能归因，或没握手且核对为 `unreadable`。已知占用、策略、安全软件标记和权限拒绝不走重装。
 ///
 /// 别的失败（安装文件完好的超时、启动崩溃……）重装同一个版本修不好，也就不放行同版本安装。
 pub const REINSTALL_DENY_NOT_APPLICABLE: &str = "reinstall_not_applicable";
 
-/// 重装理由：页面据此挑正文（文件丢失 / 被系统阻止）。
+/// 重装理由。blocked 也包括无法归因的创建失败，不能据此断言系统策略拦截。
 pub const REASON_MISSING: &str = "missing";
 pub const REASON_BLOCKED: &str = "blocked";
 /// 文件都在、可读，但引擎导入时缺模块 / 原生组件装载失败（TVD-3HE6）：内容坏了，重装同一个版本最可能修好。
@@ -259,6 +259,23 @@ pub const REASON_DAMAGED: &str = "damaged";
 /// 不重装时页面正文换哪一句（[`startup_hint`]）。
 pub const HINT_POLICY: &str = "policy";
 pub const HINT_KILLED: &str = "killed";
+pub const HINT_BUSY: &str = "busy";
+pub const HINT_FLAGGED: &str = "flagged";
+pub const HINT_DENIED: &str = "denied";
+
+/// 已经明确知道重装无助的创建失败。只读创建进程时的错误，不从报错原文推断。
+fn spawn_hint(info: &FailureInfo) -> Option<&'static str> {
+    if info.code != code::SIDECAR_SPAWN_FAILED {
+        return None;
+    }
+    match info.spawn_error {
+        Some("blocked_by_policy") => Some(HINT_POLICY),
+        Some("virus_detected") => Some(HINT_FLAGGED),
+        Some("file_in_use") => Some(HINT_BUSY),
+        Some("access_denied") => Some(HINT_DENIED),
+        _ => None,
+    }
+}
 
 /// 安装文件核对（`sidecar::install_check`）适用的失败码：引擎起来了却没握手——握手前提前退出与握手超时。
 /// Windows Lab 实测：文件被隔离 / 锁住时 PyInstaller 在入口之前就导入失败，弹框挂住（= 超时）或被关掉后退出码 1（= 提前退出）。
@@ -271,7 +288,12 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
     use crate::sidecar::install_check;
     match info.code {
         c if c == code::SIDECAR_NOT_FOUND => Some(REASON_MISSING),
-        c if c == code::SIDECAR_SPAWN_FAILED => Some(REASON_BLOCKED),
+        c if c == code::SIDECAR_SPAWN_FAILED => match info.spawn_error {
+            Some("not_found") => Some(REASON_MISSING),
+            Some("bad_executable") => Some(REASON_DAMAGED),
+            _ if spawn_hint(info).is_some() => None,
+            _ => Some(REASON_BLOCKED),
+        },
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
             Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
@@ -291,11 +313,15 @@ fn damaged_files(info: &FailureInfo) -> bool {
 }
 
 /// 不重装时页面正文换哪一句（TVD-3HE6）。判据只有这一个出处，页面不按码自己猜：
+/// - 进程未创建时，只有系统明确报告的类别才给专门提示（见 `spawn_hint`）；
 /// - 系统的应用程序控制策略 / 组策略拒绝装载（`os_policy`）→ [`HINT_POLICY`]：重启、重装都修不好，说明原因与去向；
 /// - 握手前退出、退出码 1、安装文件完好、且没有任何 Python 层面的未处理异常（`none`）→ [`HINT_KILLED`]：
-///   多半是被外部结束（杀软），加入信任列表后重启。`none` 只在收集它的平台上有值（Windows），别处为 `None`，不给这句。
+///   只知道进程提前结束，无法确定原因。`none` 只在收集它的平台上有值（Windows），别处为 `None`，不给这句。
 pub fn startup_hint(info: &FailureInfo) -> Option<&'static str> {
     use crate::sidecar::{install_check, startup_error};
+    if let Some(hint) = spawn_hint(info) {
+        return Some(hint);
+    }
     if !startup_error_applies(info.code) || reinstall_reason(info).is_some() {
         return None;
     }
@@ -381,11 +407,11 @@ pub struct Status {
     /// 启动诊断可发送（环境变量只能关闭它，不能改地址）。
     upload: bool,
     /// 页面主按钮该是「重新安装」：可用 + 更新通道已配置 + 失败满足 [`reinstall_reason`]（文件丢失 /
-    /// 系统拒绝运行，重启修不好）。判据只有 [`reinstall_reason`] 这一个出处，页面不自己猜。
+    /// 损坏或无法读取等）。判据只有 [`reinstall_reason`] 这一个出处，页面不自己猜。
     reinstall: bool,
-    /// 重装时正文说哪一种（[`REASON_MISSING`] / [`REASON_BLOCKED`] / [`REASON_DAMAGED`]）；不重装为 `None`。
+    /// 是否存在可修复的安装问题（即使更新未配置，也可显示对应的说明）。
     reinstall_reason: Option<&'static str>,
-    /// 不重装时正文换哪一句（[`startup_hint`]：[`HINT_POLICY`] / [`HINT_KILLED`]）；其余为 `None`，页面用默认正文。
+    /// 其他启动问题的提示（[`startup_hint`]）；其余为 `None`，页面用默认正文。
     hint: Option<&'static str>,
 }
 
@@ -804,6 +830,38 @@ mod tests {
             let mut f = exited(Some(INTACT), Some(OS_POLICY), Some(1));
             f.code = c;
             assert_eq!(startup_hint(&f), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn spawn_failures_preserve_the_actual_cause_and_the_reinstall_gate() {
+        let page = u("tauri://localhost/error.html");
+        for (kind, reason, hint) in [
+            ("not_found", Some("missing"), None),
+            ("bad_executable", Some("damaged"), None),
+            ("blocked_by_policy", None, Some("policy")),
+            ("virus_detected", None, Some("flagged")),
+            ("file_in_use", None, Some("busy")),
+            ("access_denied", None, Some("denied")),
+            ("other", Some("blocked"), None),
+        ] {
+            let mut info = failed(code::SIDECAR_SPAWN_FAILED, None);
+            info.spawn_error = Some(kind);
+            assert_eq!(reinstall_reason(&info), reason, "{kind}");
+            assert_eq!(startup_hint(&info), hint, "{kind}");
+            assert_eq!(
+                decide_reinstall("main", Some(&page), false, Some(&info)).is_ok(),
+                reason.is_some(),
+                "{kind}"
+            );
+            assert_eq!(
+                decide_reinstall("main", Some(&page), true, Some(&info)),
+                Err(DENY_EDITING_UNKNOWN),
+                "{kind}"
+            );
+            info.code = code::SIDECAR_TIMEOUT;
+            assert_eq!(startup_hint(&info), None);
+            assert_eq!(reinstall_reason(&info), None);
         }
     }
 

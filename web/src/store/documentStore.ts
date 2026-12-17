@@ -1,7 +1,7 @@
 import { createProjectFileCoordinator, type BindingSession, type BindingWrite, type BindingIntent } from '@/lib/projectFileCoordinator'
 import type { ProjectFileResult } from '@/lib/projectFileSession'
 import { create } from 'zustand'
-import { sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
+import { pendingFigureRenders, sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
@@ -711,7 +711,7 @@ interface DocumentState {
   canRedo: () => boolean
 
   /** 不进历史的写入：用于文字自适应高度这类由渲染反推的派生值 */
-  silent: (recipe: Recipe) => void
+  silent: (recipe: Recipe, applied?: (before: FigureDocument, after: FigureDocument) => void) => void
 
   /**
    * 把一笔改动**补进 `entry` 那条历史**（撤销时两笔一起退）。只在 `entry` 仍是最后
@@ -1172,7 +1172,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   canUndo: () => get().past.length > 0,
   canRedo: () => get().future.length > 0,
 
-  silent: (recipe) => {
+  silent: (recipe, applied) => {
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
@@ -1182,6 +1182,9 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       clearChangedDocumentSources(d, base)
     })
     if (patches.length) set({ doc: clean })
+    // 给请求回执的调用方这一笔实际产生的两个版本。订阅者若又有写入，
+    // 新的 get().doc 不属于这一笔。空操作不发回执。
+    if (applied && patches.length) applied(base, clean)
   },
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
@@ -1425,6 +1428,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
     if (token) installingUnderToken = true
     try {
+      installRecoverySource(pd, get().loadSeq + 1)
       set({
         doc: canvasToDoc(active),
         documentId: nextId,
@@ -1792,6 +1796,9 @@ function afterWriteOk(
   if (meta?.snapshotContext) mergeSavedDocumentSources(meta.snapshotContext, {
     figure_snapshots: meta.figureSnapshots, chart_sources: meta.chartSources,
   })
+  if (meta?.snapshotContext && meta.missingSnapshots && meta.figureSnapshots) {
+    retryMissingSnapshots(meta.snapshotContext, meta.missingSnapshots, meta.figureSnapshots)
+  }
   const pj = meta?.pj ?? null
   for (const fn of [...persistedListeners]) {
     try {
@@ -2052,13 +2059,15 @@ const disk = createDiskWriter({
   },
   writeBlocked: () => blocksDiskWrite(useDocumentStore.getState().saveState),
   dropLocalCopy: (id, written) => {
+    // 本机槽位写不下时，只有这份快照自己的成功回执能接替恢复副本。
+    releaseRecoverySource(id, recoverySources.get(written))
     try {
       const key = slotKey(id)
       // 比的是刚落盘的整份快照，不只比 Date.now()：同毫秒编辑或时钟回拨
       // 仍可能产生内容更新、updatedAt 却相同或更小的恢复副本（#646）。
       if (localStorage.getItem(key) === JSON.stringify(written)) localStorage.removeItem(key)
     } catch {
-      /* 副本删不掉不影响正确性（读取时按 updatedAt 取新） */
+      /* 读取时会再核对正文，不能按 updatedAt 猜新旧 */
     }
   },
   /* 遥测：一次写盘的结局。只有 manual / autosave 两档与 ok / conflict / failed
@@ -2241,6 +2250,12 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
     // 本机副本写不进去也照样走磁盘；只有两个都不可用才真会丢
     localOk = false
   }
+  const restored = installedRecovery
+  if (restored && restored.loadSeq === state.loadSeq && restored.source.id === state.documentId) {
+    // 新兜底写成后才让它接班，否则旧恢复槽会在下次打开时抢在新编辑前面。
+    if (localOk) releaseRecoverySource(state.documentId, restored.source)
+    else recoverySources.set(pd, restored.source)
+  }
   // 冲突未决时**只写本机副本**：再往磁盘上撞只会继续 409，而每撞一次就把
   // 用户的编辑又晾在一次失败上。内容一个字节都没丢——它在本机副本里
   // 等着用户裁决。
@@ -2385,10 +2400,35 @@ function promoteToRecovery(id: string): ProjectDocument | null {
   return pd
 }
 
+// 恢复进内存不等于已经保存。用读到的原始字节（迁移前）标识那份副本，
+// 只跟随本次载入和它交给写盘队列的快照，不进入文档、历史或导出。
+interface RecoverySource { id: string; raw: string }
+const recoverySources = new WeakMap<ProjectDocument, RecoverySource>()
+let installedRecovery: { source: RecoverySource; loadSeq: number } | undefined
+
+function installRecoverySource(pd: ProjectDocument, loadSeq: number): void {
+  const source = recoverySources.get(pd)
+  installedRecovery = source ? { source, loadSeq } : undefined
+}
+
+function releaseRecoverySource(id: string, source: RecoverySource | undefined): void {
+  if (!source || source.id !== id || installedRecovery?.source !== source) return
+  try {
+    const key = recoveryKey(id)
+    if (localStorage.getItem(key) === source.raw) localStorage.removeItem(key)
+    installedRecovery = undefined
+  } catch {
+    /* 保留副本，下次成功保存时再试 */
+  }
+}
+
 function readRecovery(id: string): ProjectDocument | null {
   try {
     const raw = localStorage.getItem(recoveryKey(id))
-    return raw ? migrateToProject(JSON.parse(raw)) : null
+    if (!raw) return null
+    const doc = migrateToProject(JSON.parse(raw))
+    if (doc) recoverySources.set(doc, { id, raw })
+    return doc
   } catch {
     return null
   }
@@ -2415,7 +2455,6 @@ export function recoverLocalCopy(): boolean {
   const pd = readRecovery(notice.docId)
   if (!pd || notice.docId !== documentId) return false
   applyProject(pd, notice.docId, { dirty: true })
-  dropRecovery(notice.docId)
   setDocNotice(null)
   setSaveState('dirty')
   captureTelemetry('recovery_action', { action: 'restore' })
@@ -2673,7 +2712,7 @@ export async function probeDocument(id: string, pj: string | null): Promise<Prob
 }
 
 /**
- * 接受探测结果：**只在选中且仍有提交权时调**。revision / 基线 / 恢复副本挪动 / `dropRecovery` /
+ * 接受探测结果：**只在选中且仍有提交权时调**。revision / 基线 / 恢复副本挪动 /
  * 本机副本推回磁盘都在这里。`token` 给了就要求它仍是当前恢复代次，过期什么都不做、回 null。
  * 返回读盘带回来的待裁决事项（调用方在文档换进来**之后**挂上）。
  */
@@ -2708,7 +2747,7 @@ export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreT
     return { kind: 'recovery', docId: id, summary: summarizeRecovery(kept) }
   }
   // 磁盘上没有 / 读不到：本机那份就是文档本身
-  if (!local) dropRecovery(id) // 恢复槽位转正，别再问一遍
+  // 只有恢复槽位时也保留它，首次 PUT 失败不能连最后一份一起丢。
   if (p.disk.kind === 'missing') {
     // 确认过磁盘上真的没有（404）：记成「缺席」档，并把本机那份推上去。记在这份排版**原本**属于的项目名下：
     // 只是打开（显式从「最近文档」打开别的项目的）不算带进当前项目
@@ -2868,6 +2907,7 @@ export async function loadAutosavedDocument(
  */
 function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean }): void {
   const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
+  installRecoverySource(pd, useDocumentStore.getState().loadSeq + 1)
   useDocumentStore.setState({
     doc: canvasToDoc(active),
     documentId: id,
@@ -2940,9 +2980,73 @@ export function captureFigureSnapshotSave(
   const panels = document.canvases.flatMap((c) => c.objects).filter((o) => o.type === 'panel')
   return {
     documentId: state.documentId, loadSeq: state.loadSeq, pj, document,
+    pendingRenders: pendingFigureRenders(panels),
     sourceGenerations: new Map(panels.map((p) => [p.fileId, figureRunGeneration(pj, p.fileId)])),
     ownerGenerations: new Map(figureOwnerGenerations),
     receiptGeneration: figureReceiptGeneration,
+  }
+}
+
+function currentFigureSave({ documentId, loadSeq, pj }: Pick<FigureSnapshotSaveContext, 'documentId' | 'loadSeq' | 'pj'>): boolean {
+  const state = useDocumentStore.getState()
+  return !writesBlocked(false) && state.documentId === documentId && state.loadSeq === loadSeq &&
+    currentProjectId() === pj && (projectOfDoc().id ?? currentProjectId()) === pj
+}
+
+// A cold render can outlast both the local and the project debounce. Join
+// only the attempt that was running when this edit was queued. Never wait to
+// persist edits, replay a script, or keep retrying a storage/validation error.
+type MissingSnapshots = NonNullable<WrittenInfo['missingSnapshots']>
+interface PairRetry {
+  panels: Map<string, PanelObject>
+  project: MissingSnapshots['project']
+}
+const pairRetries = new WeakMap<Promise<boolean>, PairRetry>()
+
+function retryMissingSnapshots(
+  context: FigureSnapshotSaveContext,
+  missing: MissingSnapshots,
+  refs: Record<string, FigureSnapshot>,
+): void {
+  if (!context.pendingRenders?.size || !currentFigureSave(context)) return
+  const { documentId, loadSeq, pj } = context
+  const sources = new Set(missing.sources)
+  for (const canvas of context.document.canvases) for (const panel of canvas.objects) {
+    if (panel.type !== 'panel' || !sources.has(panel.fileId) || refs[panel.id]) continue
+    const render = context.pendingRenders.get(panel.id)
+    if (!render) continue
+    const pending = pairRetries.get(render)
+    if (pending) {
+      pending.panels.set(panel.id, panel)
+      if (missing.project) pending.project = missing.project
+      continue
+    }
+    const fileId = panel.fileId
+    const generation = context.sourceGenerations.get(fileId)
+    const retry: PairRetry = { panels: new Map([[panel.id, panel]]), project: missing.project }
+    pairRetries.set(render, retry)
+    void render.then(async (ready) => {
+      if (!ready) return
+      // A later project write may still be in flight behind the local slot.
+      // Observe its outcome before choosing whether the project needs repair.
+      await disk.whenIdle()
+      if (!currentFigureSave({ documentId, loadSeq, pj }) ||
+          figureRunGeneration(pj, fileId) !== generation) return
+      const state = useDocumentStore.getState()
+      if (state.txn || state.dirty || blocksDiskWrite(state.saveState)) return
+      const stillMissing = state.buildProject().canvases.some(c => c.objects.some((object) => {
+        const sent = retry.panels.get(object.id)
+        return sent && object.type === 'panel' && !object.figureSnapshot && sameFigureInputs(object, sent)
+      }))
+      if (!stillMissing) return
+      if (retry.project) {
+        // Saving as a copy or advancing a named file changes its write target.
+        // The old attempt has no authority over the replacement.
+        const target = activeProjectFile()
+        if (!target || target.file !== retry.project.file || target.revision !== retry.project.revision) return
+      }
+      flushAutosave(false, !!retry.project)
+    })
   }
 }
 
@@ -2951,10 +3055,8 @@ export function mergeSavedFigureSnapshots(
   context: FigureSnapshotSaveContext,
   refs: Record<string, FigureSnapshot> | undefined,
 ): void {
-  if (refs === undefined || writesBlocked(false)) return
+  if (refs === undefined || !currentFigureSave(context)) return
   const state = useDocumentStore.getState()
-  if (state.documentId !== context.documentId || state.loadSeq !== context.loadSeq ||
-      currentProjectId() !== context.pj || (projectOfDoc().id ?? currentProjectId()) !== context.pj) return
   const sent = new Map(context.document.canvases.flatMap((c) => c.objects)
     .filter((o) => o.type === 'panel').map((p) => [p.id, p]))
   const corrective = new Set<string>()

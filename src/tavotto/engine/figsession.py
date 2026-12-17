@@ -71,7 +71,7 @@ from matplotlib import (
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis, XAxis, XTick, YAxis, YTick
 from matplotlib.backend_bases import FigureCanvasBase
-from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
 from matplotlib.figure import Figure
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from matplotlib.lines import Line2D
@@ -189,8 +189,126 @@ def _standard_methods(value, known, names):
     )
 
 
+@contextmanager
+def _disposable_layout(fig, renderer):
+    canvas = fig.canvas
+
+    def frame_paint():
+        # adjust_bbox can change the dimensions and replace the Agg renderer.
+        # Disable only that new scratch buffer, never nest on the same instance.
+        if fig.canvas is canvas and not canvas.callbacks.callbacks.get("draw_event"):
+            framed = canvas.get_renderer()
+            if framed is not renderer and type(framed) is RendererAgg:
+                return framed._draw_disabled()  # noqa: SLF001
+        return nullcontext()
+
+    with renderer._draw_disabled():  # noqa: SLF001
+        yield frame_paint
+
+
+def _layout_paint(fig):
+    """Keep the full Agg layout draw but omit writes to a disposable pixel buffer.
+
+    Only the isolated script worker opts in. Live canvases, draw observers,
+    custom artists and layout engines may consume pixels or depend on previous
+    draws. Use the existing fixed-layout checks and keep those paths intact.
+    """
+    if type(fig.canvas) is not FigureCanvasAgg:
+        return nullcontext()
+    try:
+        _require_artifact_figure(fig, _edit_artist_profile, layout_only=True)
+        renderer = fig.canvas.get_renderer()
+        if type(renderer) is RendererAgg:
+            # As in Figure.draw_without_rendering, still run every artist's draw().
+            return _disposable_layout(fig, renderer)
+    except Exception:  # noqa: BLE001 — introspection is optional, the real draw must still run
+        pass
+    return nullcontext()
+
+
+def _fixed_title_preview(state, manifest):
+    """Allow a temporary glyph scale only where resizing cannot reflow the axes.
+
+    The title is still rendered on every commit. Its SVG and manifest are never
+    synthesized here. The measured clearance bounds the automatic title lift
+    performed by Matplotlib when the descent would cross the axes.
+    """
+    fig = state.fig
+    if (
+        type(fig) is not Figure
+        or fig.subfigs
+        or not _standard_methods(fig, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or not _standard_methods(fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS)
+        or type(fig.get_layout_engine()) not in (type(None), PlaceHolderLayoutEngine)
+        or fig.canvas.callbacks.callbacks.get("draw_event")
+    ):
+        return None
+    axes, children, parasites = ordered_axes(fig)
+    if len(axes) != 1 or children or parasites:
+        return None
+    ax = axes[0]
+    if (
+        type(ax) is not Axes
+        or ax.callbacks.callbacks
+        or not _standard_methods(ax, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or type(ax.xaxis) is not XAxis
+        or type(ax.yaxis) is not YAxis
+        or "outline" in ax.spines
+        or ax.get_axes_locator() is not None
+        or ax.xaxis.get_ticks_position() not in ("bottom", "none")
+        or ax.xaxis.get_label_position() != "bottom"
+        or ax.yaxis.offsetText.get_text()
+        or ax._left_title.get_text()
+        or ax._right_title.get_text()
+    ):
+        return None
+    title = ax.title
+    if type(title) is not Text or not _standard_methods(title, _ARTIFACT_ARTISTS, _ARTIST_METHODS):
+        return None
+    gid = title.get_gid()
+    if (
+        not isinstance(gid, str)
+        or not gid
+        or state.index.get(gid) is not title
+        or not title.get_visible()
+        or not title.get_text()
+        or title.get_ha() != "center"
+        or title.get_va() != "baseline"
+        or title.get_rotation()
+        or title.get_usetex()
+        or title.get_wrap()
+        or title.get_path_effects()
+        or title.get_clip_path() is not None
+        or title.get_clip_box() is not None
+        or not _static_transform(title.get_transform())
+        or title.get_bbox_patch() is not None
+        or any(c in title.get_text() for c in ("\n", "\r", "$"))
+    ):
+        return None
+    elements = {e["gid"]: e for e in manifest["elements"] if e["gid"] in (gid, ax.get_gid())}
+    axes = elements.get(ax.get_gid(), {}).get("bbox")
+    meta = elements.get(gid, {})
+    box = meta.get("bbox")
+    anchor = meta.get("anchor")
+    if not (axes and box and anchor):
+        return None
+    clearance = axes[1] - anchor[1]
+    descent = box[1] + box[3] - anchor[1]
+    size = float(title.get_fontsize())
+    if not (clearance > descent > 0 and size > 0):
+        return None
+    limit = float(size * clearance / descent)
+    if math.isfinite(limit) and math.isfinite(size):
+        return {"gid": gid, "size_pt": size, "max_pt": limit}
+    return None
+
+
 def _static_transform(transform):
-    pending, seen = [transform], set()
+    return _static_transforms([transform])
+
+
+def _static_transforms(roots):
+    pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
         if item is None or id(item) in seen:
@@ -306,7 +424,7 @@ def _require_editable_artifact_figure(fig):
     _require_artifact_figure(fig, _edit_artist_profile)
 
 
-def _require_artifact_figure(fig, artist_profile):
+def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     if type(fig) is not Figure or not _standard_methods(
         fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS
     ):
@@ -342,6 +460,10 @@ def _require_artifact_figure(fig, artist_profile):
                     isinstance(item, ScalarFormatter) and item.get_useLocale()
                 ):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
+    # Only the preliminary layout paint may batch this walk. Axes, ticks and
+    # labels share transform subgraphs. Hold ephemeral roots alive and inspect
+    # their final contents once, discarding all identities before the draw.
+    roots = []
     pending, seen, outside_profile = [fig], set(), False
     while pending:
         art = pending.pop()
@@ -353,18 +475,16 @@ def _require_artifact_figure(fig, artist_profile):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if not _standard_stale_callback(art.stale_callback) or art._callbacks.callbacks:
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if not all(
-            _static_transform(value)
-            for value in (
-                art.get_transform(),
-                art.get_clip_box(),
-                art.get_clip_path(),
-            )
-        ):
+        transforms_used = (art.get_transform(), art.get_clip_box(), art.get_clip_path())
+        if layout_only:
+            roots.extend(transforms_used)
+        elif not all(_static_transform(value) for value in transforms_used):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
+    if layout_only and not _static_transforms(roots):
+        raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")
 
@@ -1131,6 +1251,8 @@ class LiveFigureSession:
     `preview_dpi` 只影响预览 SVG 里**嵌入位图**的分辨率。
     """
 
+    _discard_layout_pixels = False
+
     def __init__(self, out_dir: str | Path, preview_dpi: int = 200):
         self.out_dir = Path(out_dir)
         self.preview_dpi = int(preview_dpi)
@@ -1865,6 +1987,7 @@ class LiveFigureSession:
         staged = self._stage_preview(stem, timings, preview_dpi, preview)
         return self._publish_staged(stem, staged)
 
+    @manifest_mod.preview_font_paths()
     def _stage_preview(self, stem, timings=None, preview_dpi=None, preview=None):
         """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, svg_part, man_part, svg_bytes)`。
 
@@ -1875,8 +1998,17 @@ class LiveFigureSession:
         state = self.states[stem]
         self.out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
-        manifest_mod.prepare_preview(state, timings=timings)
+        paint = _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext()
+        with paint as frame_paint:
+            layout_entered = time.perf_counter()
+            manifest_mod.prepare_preview(state, timings=timings, frame_paint=frame_paint)
+            layout_leaving = time.perf_counter()
         t1 = time.perf_counter()
+        if timings is not None:
+            # 固定布局的逐对象资格检查和 Renderer 恢复都在 prepare_preview 外。
+            # 两端各自实测，保留中间 layout draw 与 measure 的独立计时。
+            guard_ms = ((layout_entered - t0) + (t1 - layout_leaving)) * 1000
+            timings["manifest_layout_ms"] = round(timings["manifest_layout_ms"] + guard_ms, 3)
         # **传文件对象、且 `newline=""`，不许传路径。** matplotlib 拿到路径时走
         # `cbook.to_filehandle` → `open(fname, "w", encoding=…)`——**没有
         # `newline` 参数**，于是 Windows 上每个 `\n` 被翻成 `\r\n`。
@@ -2113,6 +2245,14 @@ class LiveFigureSession:
             result["future_props"] = list(self.states[stem].future_props)
         if preview is not None:
             preview.update(verdict)
+            preview.pop("fixed_title", None)
+            if inline_svg and verdict["mode"] == previewbudget.MODE_VECTOR:
+                try:
+                    title = _fixed_title_preview(self.states[stem], result["manifest"])
+                except Exception:  # noqa: BLE001 — optional hint only, a custom artist may refuse introspection
+                    title = None
+                if title is not None:
+                    preview["fixed_title"] = title
         if inline_svg and verdict["mode"] != previewbudget.MODE_RASTER:
             # 读回磁盘那一份而不是另存一个内存缓冲：调用方拿到的与刚发布的那一代
             # `<stem>.svg` 逐字节相同，排障时不必怀疑「是不是两份」

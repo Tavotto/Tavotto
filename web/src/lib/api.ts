@@ -8,6 +8,7 @@ import type { ProjectLayoutResult, ProjectWriteSpec } from './autosaveProject'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import { currentReviewLine } from '@/lib/reviewLine'
@@ -1220,6 +1221,8 @@ export const REVISION_ABSENT = 'absent'
  * `owner_unknown` = 这次请求的项目身份已失效，归属没记。旧后端不发 = `undefined`（不知道，不当 `ok`）。
  */
 export interface PutAutosaveResult {
+  /** Source IDs whose edited document was saved without a verified export pair. */
+  svg_snapshot_warnings?: string[]
   /** 带了 `project_write` 且后端开着开关时：这次写进项目的结局 */
   project_layout?: ProjectLayoutResult
   project_file?: ProjectFileResult
@@ -6514,8 +6517,25 @@ export const deleteFixMemory = (id?: string) =>
     method: 'DELETE',
   })
 
-export const fetchAiCapabilities = (refresh = false) =>
-  jsonFetch<AiCapabilities>(`/api/ai/capabilities${refresh ? '?refresh=1' : ''}`)
+// 画布和数据出图开关在同一次挂载里都会读能力。WebKit 会把两次 GET 一起送到
+// 后端，冷启动时两边都起一轮 CLI。只合并这段同步代码里的普通读取，第一次
+// 让出执行权就忘掉请求。设置变更后的读取和「重新检测」必须亲自问后端。
+let capsRead: { still: () => boolean; request: Promise<AiCapabilities> } | undefined
+
+export function fetchAiCapabilities(refresh = false): Promise<AiCapabilities> {
+  if (refresh) {
+    capsRead = undefined
+    return jsonFetch<AiCapabilities>('/api/ai/capabilities?refresh=1')
+  }
+  if (capsRead?.still()) return capsRead.request
+  const { still } = captureProjectEpoch()
+  const request = jsonFetch<AiCapabilities>('/api/ai/capabilities')
+  capsRead = { still, request }
+  queueMicrotask(() => {
+    if (capsRead?.request === request) capsRead = undefined
+  })
+  return request
+}
 
 /**
  * 通用 Agent 设置。两个字段都可选：

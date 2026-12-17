@@ -1,5 +1,7 @@
 import path from 'node:path'
 import { expect, test } from './fixtures'
+import { tabKey } from './keyboardNavigation'
+import { saveFigureAfter } from './reopenSavedFigure'
 
 /**
  * 排版时间线（ADR 0101）的真浏览器闭环：
@@ -171,7 +173,7 @@ async function checkPanelRestoreActions(page: Page) {
 
   // focus 只设 Tab 流的起点，目标按钮必须由真正的键盘导航到达并执行。
   await size.focus()
-  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press(`Shift+${tabKey()}`)
   await expect(aspect).toBeFocused()
   await page.keyboard.press('Enter')
   const aspectDoc = await nameAndReadNow(page, 'restore-aspect')
@@ -183,7 +185,7 @@ async function checkPanelRestoreActions(page: Page) {
   expect(Math.abs(Number(restoredAspect.w) - nw)).toBeGreaterThan(1)
 
   await aspect.focus()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(tabKey())
   await expect(size).toBeFocused()
   await page.keyboard.press('Enter')
   const sizeDoc = await nameAndReadNow(page, 'restore-size')
@@ -509,7 +511,7 @@ test('两张不透明、内容相同的面板完全重叠：上层不被误判�
   }
 })
 
-test('带 overrides 的面板：缩略图走 SVG 那一路画上（不因重复属性被拒、退回素材图，Codex #679）', async ({
+test('带 overrides 的面板：归档前直接画编辑后的 SVG，归档后画同一版快照（Codex #679）', async ({
   app,
   page,
 }) => {
@@ -522,38 +524,109 @@ test('带 overrides 的面板：缩略图走 SVG 那一路画上（不因重复�
   await page.goto(a.baseURL)
   // 进图内编辑，给图例第一项改个字号：面板从此带着 overrides，renderStore 里是带改动的 SVG
   await (await only(page.locator('[data-card="Fig1_kinetics.pdf"]'), 30_000)).dblclick()
-  await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('[data-authority="ready"]').first()).toBeVisible({ timeout: 60_000 })
+  const ready = page.locator('[data-authority="ready"]')
+  await expect(await only(ready, 60_000)).toBeVisible()
   const gid = 'axes_0.legend.texts_0'
-  const c = await page.evaluate((id) => {
-    const n = document.querySelector(`[data-element-svg] svg [id="${id}"]`)
-    if (!n) return null
-    const r = (n as SVGGraphicsElement).getBoundingClientRect()
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
-  }, gid)
+  const legend = await only(page.locator(`[data-element-svg] svg [id="${gid}"]`), 60_000)
+  const c = await legend.boundingBox()
   expect(c).not.toBeNull()
-  await page.mouse.click(c!.x, c!.y)
+  await page.mouse.click(c!.x + c!.width / 2, c!.y + c!.height / 2)
   // 右栏属性页的字号（`data-inspector-prop="fontsize"`；浮动栏里那份是 sizePt）
   const size = await only(page.locator('[data-inspector-prop="fontsize"]'))
   const was = Number(await size.inputValue())
-  await size.fill(String(was + 3))
-  await size.press('Enter')
-  await expect(page.locator('[data-authority="ready"]').first()).toBeVisible({ timeout: 60_000 })
-  await (await only(page.locator('[data-context-back]'))).click()
-  // 存一个命名节点：它的缩略图要画带改动的那份 SVG
-  await nameNow(page, '改过字号')
-  const trace = async () =>
-    (await page.evaluate(() => (window as unknown as Record<string, unknown>).__TAVOTTO_THUMB_TRACE__)) as {
-      steps?: string[]
-    }[]
-  // 带 SVG 的那几次合成：SVG 那一路本身就画上了（`svg:ok`），不是载入失败后退回素材图
-  await expect
-    .poll(async () => (await trace()).filter((e) => e.steps?.some((st) => st.startsWith('svg'))).length, {
-      timeout: 30_000,
+  const patch = { gid, prop: 'fontsize', value: was + 3 }
+  const trace = () => page.evaluate(() =>
+    (window as unknown as { __TAVOTTO_THUMB_TRACE__: { panel: string; steps?: string[] }[] }).__TAVOTTO_THUMB_TRACE__,
+  )
+  const clear = () => page.evaluate(() => {
+    ;(window as unknown as { __TAVOTTO_THUMB_TRACE__: unknown[] }).__TAVOTTO_THUMB_TRACE__.length = 0
+  })
+
+  // 自动保存把归档引用写回面板后，缩略图必须改用那份归档。只挡住保存请求，
+  // 让第一份命名版本确定在回执之前取图，不赌机器速度。离开这个窗口后照常保存。
+  const slot = /\/api\/autosave\/[^/?]+(?:\?.*)?$/
+  let release!: () => void
+  const gate = new Promise<void>((done) => { release = done })
+  const hold = async (route: import('@playwright/test').Route) => {
+    if (route.request().method() === 'PUT') await gate
+    await route.continue()
+  }
+  await page.route(slot, hold)
+  const saved = await saveFigureAfter(page, 'Fig1_kinetics.pdf', async () => {
+    try {
+      // 先等这次改字号的响应，再看 ready，避免把上一次就绪误当成这一版。
+      const [render] = await Promise.all([
+        page.waitForResponse((res) => {
+          if (new URL(res.url()).pathname !== '/api/engine/render' || res.request().method() !== 'POST') return false
+          const input = res.request().postDataJSON()
+          return input.id === 'Fig1_kinetics.pdf' && input.patches.some((p: typeof patch) =>
+            p.gid === gid && p.prop === patch.prop && p.value === patch.value,
+          )
+        }, { timeout: 60_000 }),
+        size.fill(String(patch.value)).then(() => size.press('Enter')),
+      ])
+      expect(render.ok()).toBe(true)
+      await expect(await only(ready, 60_000)).toBeVisible()
+      await (await only(page.locator('[data-context-back]'))).click()
+      await clear()
+      const first = await nameAndReadNow(page, '改过字号')
+      expect(first.objects).toHaveLength(1)
+      expect(first.objects[0].overrides).toContainEqual(patch)
+      expect(first.objects[0].figureSnapshot).toBeUndefined()
+      // 带改动的 SVG 本身必须解码、画出非空像素。任何回退到素材图都失败。
+      await expect.poll(trace, { timeout: 30_000 }).toContainEqual({ panel: first.objects[0].id, steps: ['svg:ok'] })
+      for (const e of await trace()) expect(e.steps).toEqual(['svg:ok'])
+    } finally {
+      release()
+      await page.unroute(slot, hold)
+    }
+  })
+
+  await clear()
+  // 两条位图路径（归档 PNG / 素材 URL）都会记成 url:ok。只核 HTTP 200 不能排除
+  // 收到了正确的归档，却画了未编辑的素材图。保留实际传给缩略图画布的图源以核对字节。
+  const drawn = await page.evaluateHandle(() => {
+    const images = new Set<string>()
+    const proto = CanvasRenderingContext2D.prototype
+    proto.drawImage = new Proxy(proto.drawImage, {
+      apply(draw, ctx, args) {
+        const result = Reflect.apply(draw, ctx, args)
+        const image = args[0]
+        if (image instanceof HTMLImageElement && image.src.startsWith('data:image/png;base64,')) images.add(image.src)
+        return result
+      },
     })
-    .toBeGreaterThan(0)
-  const withSvg = (await trace()).filter((e) => e.steps?.some((st) => st.startsWith('svg')))
-  for (const e of withSvg) expect(e.steps, JSON.stringify(withSvg)).toEqual(['svg:ok'])
+    return images
+  })
+  // 同一次请求的有序覆盖、归档引用及响应字节都要和落盘的版本匹配。
+  // Chromium 事后读取图片的 Response.body() 可能为空，转发真实回包前保留原始字节。
+  const previews: { input: { id: string; patches: unknown[]; figure_snapshot: unknown }; bytes: Buffer }[] = []
+  await page.route('**/api/engine/preview_png**', async (route) => {
+    const req = route.request()
+    if (req.method() !== 'POST' || req.postDataJSON().figure_snapshot?.snapshotId !== saved.ref.snapshotId) {
+      return route.continue()
+    }
+    const response = await route.fetch()
+    if (response.ok() && response.headers()['content-type']?.includes('image/png')) {
+      previews.push({ input: req.postDataJSON(), bytes: await response.body() })
+    }
+    await route.fulfill({ response })
+  })
+  const second = await nameAndReadNow(page, '字号已归档')
+  expect(second.objects).toHaveLength(1)
+  const panel = second.objects[0]
+  expect(panel.figureSnapshot).toEqual(saved.ref)
+  expect(panel.overrides).toContainEqual(patch)
+  await expect.poll(trace, { timeout: 30_000 }).toContainEqual({ panel: panel.id, steps: ['url:ok'] })
+  expect(previews.length).toBeGreaterThan(0)
+  for (const { input, bytes } of previews) {
+    expect(input.id).toBe(panel.fileId)
+    expect(input.patches).toEqual(panel.overrides)
+    expect(input.figure_snapshot).toEqual(saved.ref)
+    expect(bytes.length).toBeGreaterThan(0)
+    const src = 'data:image/png;base64,' + bytes.toString('base64')
+    expect(await drawn.evaluate((images, url) => images.has(url), src)).toBe(true)
+  }
 })
 
 test('首次渲染在水平翻转按下与松开间完成：控件不挪动，保存保留翻转', async ({

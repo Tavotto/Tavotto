@@ -15,7 +15,8 @@ order: 60
 -->
 
 预览平面（`web/src/store/svgPreviewStore.ts` + `lib/svgStyle.ts`）只活在内存与
-SVG DOM 里，rAF 合并成一帧，**不 commit、不进历史、不发后端**；历史平面照旧
+SVG DOM 里，**不 commit、不进历史、不发后端**。图内平移首次越过起拖阈值时，
+先按吸附和约束排好整组目标，再立即写入这一帧，后续移动仍由 rAF 合帧。历史平面照旧
 是 `documentStore.commit / beginTxn / endTxn`，**没有任何一条路径绕开它**。
 数据流：`pointerdown → beginPreview`（只记账）→ `pointermove → previewTransform /
 previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElementPreview`
@@ -43,14 +44,21 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
   看护：`canvas/dragReleaseSnapback.test.tsx`（**真渲染 PanelView**；`fakeRealtimeDrag.test` 手写
   innerHTML 摆 SVG，看不见这一层）。
 * **缩放预览只有一处**：`previewScale`（绕不动点的 `matrix(s,0,0,s,e,f) <原始>`，同样从 base
-  现算、同样前置于原始变换、`reattachPreview` 连同倍数一起重放）只给图例整体缩放用——
-  那里字号与间距同乘一个倍数，线性预览是准的；子图缩放仍然只给线框（matplotlib 重排后刻度与字号不跟着线性缩放，
+  现算、同样前置于原始变换、`reattachPreview` 连同倍数一起重放）。图例整体缩放时字号与间距同乘一个倍数。
+  单行标题仅在同次响应的 `preview.fixed_title` 确认布局和基线固定、字号处于可用范围内，且当前挂载的
+  SVG 变体与字形分组都一致时，才允许围绕 manifest 锚点预览。给当前正在编辑的图补上保存引用
+  不改变挂载的精确 SVG；只显示归档预览时仍禁止即时缩放。字号以外的待决修改、自动布局、旋转、
+  多行和数学文本等都走原有渲染。业务几何与导出仍只认正式结果。子图缩放仍然只给线框（matplotlib 重排后刻度与字号不跟着线性缩放，
   假预览会骗人，见 `startAxesDrag` 的注释）。
 * **改挂只有一处**：`retargetPreview` 把已提交、还在等权威渲染的预览改挂到另一版上（账本换版、
   只留平移、换等待目标），只在渲染 store 的同步回调里调用（早于 React 换 DOM）。现在只有图例
   缩放的钉对角用它（见 `legend-entries-and-binding.md`）。
 * **重放预览用 `useLayoutEffect`**（`PanelView` 的 `mountedEditSvg` 那个 effect）：新 DOM 挂上与重放
   在同一帧绘制之前完成；passive effect 可能先画出一帧没有预览的新图。
+* **撤销与失败**。手势收尾或切换面板后，仍显示的预览按面板保留每项修改的最终依据。
+  文档撤销其依据时，在下一次绘制前还原原始节点并清掉该面板未写入的帧。一般渲染失败可继续
+  显示有依据的预览。收到损坏的 SVG 时必须显示上一份完整有效图，保留正式编辑、历史和错误提示。
+  由 `dragReleaseSnapback.test.tsx` 与 `svgPreviewStore.test.ts` 覆盖。
 * **换一版 SVG 先解码它嵌着的位图**（`lib/useDecodedSvg`，2026-09-25 用户报「松手后整张图
   糊一下」）：imshow / pcolormesh 在预览 SVG 里是 `<image href="data:…">`，innerHTML 一换
   浏览器异步解码，那一两帧是空白 / 低清的中间态。新字符串到了先用离屏 `Image.decode()`
@@ -123,5 +131,5 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
 - `'none'` 策略仍写 `wantPatches`
 - `reattachPreview` 只在 DOM 真被换过时重放、认真正挂进 DOM 的那一版，几何交互同样只认已挂上的那一版（`useDisplayedExactManifest`）
 - 换一版 SVG 先解码它嵌的位图（`useDecodedSvg`）
-- 缩放预览只给图例（`previewScale`）
+- 缩放预览只给图例和由引擎确认锚点不动的单行标题（`previewScale`）
 - 「渲染中」普通重渲染过 700ms 才亮、只有 `cold` 算冷启动

@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { expect, freePort, test } from './fixtures'
+import { reopenSavedFigure, saveFigureAfter } from './reopenSavedFigure'
 
 // 这里量的是「位移严格等于鼠标位移 Δs」（独立模型）。图内拖动吸附（#575）会有意把落点
 // 拽到别的元素的对齐线上，与这把尺子正交——吸附自己的行为由 #575 的用例看护。所以本文件
@@ -384,44 +385,116 @@ test('STATE-02 取消入口：pointercancel / lostpointercapture 还原 DOM 且�
   expect(net.log.renders, '松开之后的移动不许再触发渲染').toHaveLength(1)
 })
 
-test('STATE-05 乱序回包：旧变体晚于新变体返回，不把画布拽回旧版', async ({ app, page }) => {
-  const a = await app()
-  const net = netLog(page)
-  const t = await openKineticsTitle(page, a.baseURL)
-
-  // 扣住下一次渲染（V1 = 拖动标题）；之后的请求照常放行
-  const held: Route[] = []
-  let holdNext = 0
-  await page.route('**/api/engine/render**', async (route) => {
-    if (holdNext > 0) {
-      holdNext--
-      held.push(route)
-      return
-    }
-    await route.continue()
+/** 数据键只允许从正在显示的版本切换到终值，连一帧内的瞬间覆盖也记录。 */
+async function observeDisplayKey(display: Locator) {
+  const changes = await display.evaluateHandle(node => {
+    const keys: (string | null)[] = []
+    const observer = new MutationObserver(records => {
+      for (const record of records) keys.push(record.oldValue)
+    })
+    observer.observe(node, { attributes: true, attributeFilter: ['data-display-key'], attributeOldValue: true })
+    return { keys, observer, node }
   })
+  return async (initial: string | null, final: string | null) => {
+    expect(final).toBeTruthy()
+    expect(final).not.toBe(initial)
+    const observed = await changes.evaluate(({ keys, observer, node }) => {
+      observer.disconnect()
+      return { keys, mounted: node.isConnected, final: node.getAttribute('data-display-key') }
+    })
+    await changes.dispose()
+    expect(observed).toEqual({ keys: [initial], mounted: true, final })
+  }
+}
+
+// 同一文件只发送一个预览。普通编辑在队列中等 V1 收尾；源文件变化会作废整代，
+// V2 可以立即开始。两种顺序都让真实 worker 画出 V1，在 HTTP 回包处设屏障。
+async function verifySupersededRender(page: Page, baseURL: string, sourceChanged: boolean) {
+  if (sourceChanged) {
+    await page.addInitScript(() => {
+      // 走实际的文件变更监听器，无需依赖文件系统 watcher 的合并窗口。
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init)
+          window.addEventListener('test-source-changed', () => {
+            if (this.readyState === EventSource.CLOSED) return
+            this.dispatchEvent(new MessageEvent('panel.file_changed', {
+              data: JSON.stringify({ stems: ['Fig1_kinetics'], reason: 'watcher' }),
+            }))
+          })
+        }
+      }
+    })
+  }
+  const net = netLog(page)
+  const t = await openKineticsTitle(page, baseURL)
+  const display = page.locator('[data-display-key]:has([data-element-svg])')
+  const initialKey = await display.getAttribute('data-display-key')
+  expect(initialKey).toBeTruthy()
+  if (sourceChanged) {
+    await page.evaluate(() => {
+      // 只让 V1 的传输不理会 abort，确保它在 V2 上屏之后仍真正到达浏览器。
+      const send = window.fetch
+      window.fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (new URL(url, location.href).pathname !== '/api/engine/render') return send(input, init)
+        window.fetch = send
+        return send(input, { ...init, signal: null })
+      }
+    })
+  }
+  const held: Route[] = []
+  await page.route('**/api/engine/render**', (route) => { held.push(route) })
   net.reset()
-  holdNext = 1
   await page.mouse.move(t.x, t.y)
   await page.mouse.down()
   for (let i = 1; i <= 20; i++) await page.mouse.move(t.x + i * 3, t.y)
   await page.mouse.up()
   await expect.poll(() => held.length, { timeout: 15_000 }).toBe(1)
+  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toHaveLength(1)
+  const v1 = await held[0].fetch()
+  expect(v1.ok()).toBe(true)
+  expect((await v1.json()).svg).toContain(`id="${t.id}"`)
 
-  // V2 = 在 V1 之上把标题隐藏（Delete 写 visible:false，不读几何），它先回来
+  // 等持久化的 V2 提交作为屏障，不能把“按过 Delete”当作“已提交隐藏”。
   await page.keyboard.press('Delete')
-  await expect.poll(() => net.log.renders.length, { timeout: 15_000 }).toBe(2)
-  const v2Body = net.log.renders[1]
-  expect(overridesOf(v2Body, t.id, 'visible')).toEqual([false])
-  await expect
-    .poll(() => locateGid(page, t.id), { timeout: 60_000, message: 'V2 上屏后标题应当不再画出' })
-    .toBeNull()
-
-  // V1 姗姗来迟：可以入库，但画布停在 V2
-  await held[0].continue()
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, t.id, 'visible').includes(false),
+  )).toBe(true)
+  expect(net.log.renders).toHaveLength(1)
+  const assertSwap = await observeDisplayKey(display)
+  if (sourceChanged) {
+    await page.evaluate(() => window.dispatchEvent(new Event('test-source-changed')))
+  } else {
+    await held[0].fulfill({ response: v1 })
+  }
+  await expect.poll(() => held.length, { timeout: 15_000 }).toBe(2)
+  expect(overridesOf(net.log.renders[1], t.id, 'visible')).toEqual([false])
+  expect(overridesOf(net.log.renders[1], t.id, 'pos_frac')).toEqual(overridesOf(net.log.renders[0], t.id, 'pos_frac'))
+  await expect(display).toHaveAttribute('data-display-key', initialKey!)
+  await held[1].continue()
+  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 60_000 })
+  await expect.poll(() => locateGid(page, t.id), { message: 'V2 上屏后标题应当不再画出' }).toBeNull()
+  const latestKey = await display.getAttribute('data-display-key')
+  expect(latestKey).not.toBe(initialKey)
+  if (sourceChanged) {
+    const late = page.waitForResponse(r => r.request() === held[0].request())
+    await held[0].fulfill({ response: v1 })
+    expect(await (await late).finished()).toBeNull()
+  }
   await page.waitForTimeout(3000)
   expect(await locateGid(page, t.id), '晚到的 V1 把画布拽回了旧变体').toBeNull()
   expect(net.log.renders, 'V1 到达不应再引出新的渲染').toHaveLength(2)
+  // MutationObserver 同时捕捉一帧内的短暂回退。唯一的换图应当是 V0 → V2。
+  await assertSwap(initialKey, latestKey)
+}
+
+test('STATE-05 乱序回包：旧变体晚于新变体返回，不把画布拽回旧版', async ({ app, page }) => {
+  await verifySupersededRender(page, (await app()).baseURL, true)
+})
+
+test('STATE-05 同一文件串行：旧变体先回，画布只换到最新变体', async ({ app, page }) => {
+  await verifySupersededRender(page, (await app()).baseURL, false)
 })
 
 /** 标题中心在整张图 SVG 里的相对位置（与视口 / 缩放无关，重开前后可比） */
@@ -448,11 +521,6 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   const env = { TAVOTTO_DATA_DIR: path.join(root, 'data'), TAVOTTO_CONFIG_DIR: path.join(root, 'config') }
   const port = await freePort()
   const net = netLog(page)
-  const saveUrls: string[] = []
-  page.on('request', (r) => {
-    if (r.url().includes('/api/autosave/') && r.method() === 'PUT') saveUrls.push(r.url())
-  })
-
   const a1 = await app({ figures, port, env })
   const t = await openKineticsTitle(page, a1.baseURL)
   const rel0 = await relTitle(page)
@@ -465,14 +533,22 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   const relCommitted = (await relTitle(page))!
   await page.keyboard.press('Control+z')
   await expect.poll(() => relTitle(page).then((r) => r && Math.abs(r.rx - rel0!.rx)), { timeout: 60_000 }).toBeLessThan(1e-3)
-  await page.keyboard.press('Control+Shift+z')
+  const ack = await saveFigureAfter(page, 'Fig1_kinetics.pdf', () => page.keyboard.press('Control+Shift+z'))
   await expect.poll(() => relTitle(page).then((r) => r && Math.abs(r.rx - relCommitted.rx)), { timeout: 60_000 }).toBeLessThan(1e-3)
-  await page.waitForTimeout(2000) // 自动保存 1s 防抖
-  const saved = net.log.autosaves.at(-1)!
+  const saved = ack.request.postData()!
+  expect(saved).toBe(net.log.autosaves.at(-1))
   const committed = overridesOf(saved, t.id, 'pos_frac')
   expect(committed, '最后一次自动保存里恰好一条标题位置 override').toHaveLength(1)
   expect(saved.includes('translate('), '预览 transform 进了持久化文档').toBe(false)
-  const docId = decodeURIComponent(saveUrls.at(-1)!.split('/api/autosave/')[1].split('?')[0])
+  const docId = decodeURIComponent(new URL(ack.request.url()).pathname.split('/api/autosave/')[1])
+
+  // 保存请求里可以还没有快照。服务端在落盘时补齐它，其余字段必须逐项保持。
+  const requested = JSON.parse(saved).canvases[0].objects
+  expect(requested).toHaveLength(1)
+  const response = await page.request.get(ack.request.url())
+  expect(response.ok()).toBe(true)
+  const persisted = (await response.json()).canvases[0].objects
+  expect(persisted).toEqual([{ ...requested[0], figureSnapshot: ack.ref }])
 
   // 整个后端退出（worker 是它的子进程）
   await fetch(`${a1.baseURL}/api/shutdown`, { method: 'POST' }).catch(() => {})
@@ -501,23 +577,22 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   net.reset()
   const a2 = await app({ figures, port, env })
   expect(a2.baseURL).toBe(a1.baseURL)
-  await page.goto(a2.baseURL)
-  // 重开后第一次权威渲染带的就是最后提交那一份 patches
-  await expect.poll(() => net.log.renders.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
-  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toEqual(committed)
-  // 磁盘上那份文档逐字节回得来：身份、绑定、override 顺序都在
+  const { panel, input } = await reopenSavedFigure(page, ack, () => page.goto(a2.baseURL))
+  expect(overridesOf(JSON.stringify(input), t.id, 'pos_frac')).toEqual(committed)
+  // 重开后与关停前落盘的面板逐字段一致，包括身份、绑定和 override 顺序。
   const reread = await (await page.request.get(`${a2.baseURL}/api/autosave/${encodeURIComponent(docId)}`)).json()
   const panels = (reread.canvases as { objects: { type: string }[] }[]).flatMap((c) => c.objects).filter((o) => o.type === 'panel')
   expect(panels).toHaveLength(1)
-  expect(JSON.parse(saved).canvases[0].objects).toEqual(reread.canvases[0].objects)
+  expect(persisted).toEqual(reread.canvases[0].objects)
 
   // 画面：重开后进图内编辑，标题停在最后提交的位置（相对整张图，独立于视口）
   // 画布上恰好这一个面板（上面已从磁盘文档核过 panels 只有一个），单例先断言
-  const panel = page.locator('[data-canvas-stage] [data-object-id]')
-  await expect(panel).toHaveCount(1, { timeout: 60_000 })
-  await expect(panel).toBeVisible({ timeout: 60_000 })
+  expect(panels[0]).toMatchObject({ figureSnapshot: input.figure_snapshot })
   await panel.click()
   await page.keyboard.press('Enter')
+  // Only explicit entry may start the worker. Verify its first request and the resulting geometry.
+  await expect.poll(() => net.log.renders.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
+  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toEqual(committed)
   await expectSingleElementSvg(page)
   await expect
     .poll(() => relTitle(page).then((r) => r && Math.hypot(r.rx - relCommitted.rx, r.ry - relCommitted.ry)), {
@@ -534,4 +609,323 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   }
   expect(a2.proc.exitCode !== null || a2.proc.signalCode !== null, '第二个实例应当已经退出').toBe(true)
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+})
+
+// 缩放属性已经写入也可能仍显示旧几何。屏住真实响应，在第一次变更回调里读画布。
+// 不能用重试断言等到 CSS 过渡走完，否则又会把后端返回的结果当作首个反馈。
+test('减少动态效果时标题缩放在首次变更就可见', async ({ app, page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const title = await openKineticsTitle(page, (await app()).baseURL)
+  await page.mouse.click(title.x, title.y)
+  const input = page.locator('[data-inspector-prop="fontsize"]')
+  await expect(input).toBeVisible()
+  const before = Number(await input.inputValue())
+  const size = 13.4
+  expect(before).toBeGreaterThan(0)
+  expect(before).toBeLessThan(size)
+  const node = page.locator('[data-element-svg] [id="axes_0.title"]')
+  const held: Route[] = []
+  await page.route('**/api/engine/render**', route => { held.push(route) })
+  await input.fill(String(size))
+  const first = await node.evaluateHandle(el => {
+    const width = el.getBoundingClientRect().width
+    if (width <= 0 || !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      throw new Error('预览测量前提不成立')
+    const state = { ratio: 0, connected: false }
+    const observer = new MutationObserver(() => {
+      observer.disconnect()
+      state.connected = el.isConnected
+      state.ratio = el.getBoundingClientRect().width / width
+    })
+    observer.observe(el, { attributes: true, attributeFilter: ['transform'] })
+    return state
+  })
+  await input.press('Enter')
+  await expect.poll(() => held.length).toBe(1)
+  const sample = await first.jsonValue()
+  expect(sample.connected).toBe(true)
+  expect(sample.ratio).toBeCloseTo(size / before, 3)
+  await held[0].continue()
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  await expect(node.locator(':scope > g')).toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/)
+})
+
+test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async ({ app, page }) => {
+  const a = await app()
+  const id = 'Fig1_kinetics.pdf'
+  const calls: { patches: unknown[], proof: boolean, status?: number }[] = []
+  let active = 0
+  let peak = 0
+  let admit!: () => void
+  let delivered!: () => void
+  const firstStarted = new Promise<void>(resolve => { admit = resolve })
+  const factsSent = new Promise<void>(resolve => { delivered = resolve })
+  let releaseRedraw!: () => void
+  const responseForUserAction = new Promise<void>(resolve => { releaseRedraw = resolve })
+  const net = netLog(page)
+  // 只控制字体事实与交错次序，首图和重画都来自真实引擎。
+  await page.route('**/api/panel-font-facts**', async route => {
+    if (new URL(route.request().url()).searchParams.get('id') !== id) return route.continue()
+    await firstStarted
+    await route.fulfill({ json: { id, readable: true, type3: true, missing_glyphs: false } })
+    delivered()
+  })
+  await page.route('**/api/engine/render**', async route => {
+    const body = route.request().postDataJSON()
+    if (body.id !== id) return route.continue()
+    const call: typeof calls[number] = { patches: body.patches, proof: body.include_figure_execution === true }
+    calls.push(call)
+    peak = Math.max(peak, ++active)
+    if (calls.length === 1) {
+      admit()
+      await factsSent
+    }
+    const ordinal = calls.length
+    const response = await route.fetch()
+    if (ordinal === 2) await responseForUserAction
+    call.status = response.status()
+    active--
+    await route.fulfill({ response })
+  })
+  await page.goto(a.baseURL)
+  await page.locator(`[data-card="${id}"]`).dblclick({ timeout: 30_000 })
+  await expectSingleElementSvg(page)
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  const samples = await page.evaluateHandle(() => {
+    let total = 0, lost = 0, handle = 0
+    const read = () => {
+      total++
+      const axes = document.querySelectorAll('[data-element-svg] [id="axes_0"]')
+      if (axes.length !== 1 || axes[0].getBoundingClientRect().width <= 0 ||
+          document.querySelectorAll('[data-authority="ready"]').length !== 1) lost++
+      handle = requestAnimationFrame(read)
+    }
+    read()
+    return () => { cancelAnimationFrame(handle); return { total, lost } }
+  })
+  try {
+    await expect.poll(() => calls.length, { timeout: 60_000 }).toBe(2)
+    // 故意让重画回包悬着：用户刚看到首图就要能操作。
+    const xLabel = await locateGid(page, 'axes_0.xlabel')
+    expect(xLabel).not.toBeNull()
+    await page.mouse.click(xLabel!.x, xLabel!.y, { button: 'right' })
+    await expect(page.locator('[data-quick-item="select-same-kind"]')).toContainText('2')
+    await page.keyboard.press('Escape')
+  } finally {
+    releaseRedraw()
+  }
+  // 自动保存带上记号才算真正转换，防止只看请求数而没发现转换被跳过。
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, 'figure', 'frame').includes('savefig'),
+  ), { timeout: 60_000 }).toBe(true)
+  const { total, lost } = await samples.evaluate(stop => stop())
+  expect(total).toBeGreaterThan(1)
+  expect(lost).toBe(0)
+  const frame = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
+  expect(peak).toBe(1)
+  expect(calls).toEqual([
+    { patches: [], proof: true, status: 200 },
+    { patches: frame, proof: true, status: 200 },
+  ])
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  const display = page.locator('[data-element-svg]')
+  await expect(display.locator('[id="axes_0.title"]')).toHaveCount(1)
+  for (const i of [0, 1]) await expect(display.locator(`[id="axes_0.lines_${i}"] > path`)).toHaveCount(1)
+})
+
+// 让 V1 真实发出再屏住响应。随后连续提交，最后一次自动保存是释放屏障。
+// 共享 CI 的墙钟只作记录；按请求、保存内容和实际换图序列判定，慢机器也能复现竞争。
+test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接渲染终值', async ({ app, page }, testInfo) => {
+  const net = netLog(page)
+  const title = await openKineticsTitle(page, (await app()).baseURL)
+  await page.mouse.click(title.x, title.y)
+  const size = page.locator('[data-inspector-prop="fontsize"]')
+  await expect(size).toBeVisible()
+  const display = page.locator('[data-display-key]:has([data-element-svg])')
+  const initial = await display.getAttribute('data-display-key')
+  expect(initial).toBeTruthy()
+  const assertSwap = await observeDisplayKey(display)
+  const held: Route[] = []
+  await page.route('**/api/engine/render**', route => { held.push(route) })
+  net.reset()
+  const amounts = Array.from({ length: 20 }, (_, i) => (101 + i) / 10)
+  const final = amounts.at(-1)!
+  await size.focus()
+  const start = await page.evaluate(() => performance.now())
+  await size.fill(String(amounts[0]))
+  // 第一笔已发出再压入后 19 笔。直接等请求事件，避免把轮询间隔计入输入序列。
+  await Promise.all([
+    page.waitForRequest('**/api/engine/render**', { timeout: 15_000 }),
+    size.press('Enter'),
+  ])
+  const end = await page.evaluate(async values => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    const epoch = performance.now()
+    for (const [index, value] of values.entries()) {
+      const wait = epoch + index * 16 - performance.now()
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+      const nodes = document.querySelectorAll<HTMLInputElement>('[data-inspector-prop="fontsize"]')
+      if (nodes.length !== 1) throw new Error('字号控件不唯一或在等待渲染时消失')
+      // 回车会触发 blur。下一次输入必须先重新聚焦，否则 React 可能把未聚焦控件的
+      // 文本同步回旧值，把连续两个同一任务内的输入合成一次。
+      nodes[0].focus()
+      if (document.activeElement !== nodes[0]) throw new Error('字号控件未获得焦点')
+      set.call(nodes[0], String(value))
+      nodes[0].dispatchEvent(new InputEvent('input', { bubbles: true, data: String(value), inputType: 'insertText' }))
+      nodes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+      if (Number(nodes[0].value) !== value || document.activeElement === nodes[0]) {
+        throw new Error(`字号提交异常，输入 ${value}，控件显示 ${nodes[0].value}`)
+      }
+    }
+    return performance.now()
+  }, amounts.slice(1))
+  const elapsed = end - start
+  await testInfo.attach('font-burst.json', {
+    body: JSON.stringify({ values: amounts, elapsed_ms: elapsed, within_500ms: elapsed <= 500 }),
+    contentType: 'application/json',
+  })
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, title.id, 'fontsize').includes(final),
+  )).toBe(true)
+  expect(held).toHaveLength(1)
+  expect(overridesOf(net.log.renders[0], title.id, 'fontsize')).toEqual([amounts[0]])
+  // 进编辑时可能已按 ADR 0139 采用了脚本重画的原始图幅。用第一笔请求核定起点，
+  // 终值和直接渲染都必须原样保留该图幅，不能从待验证的最终请求反推期望。
+  const first = held[0].request().postDataJSON().patches
+  const frame = first.length === 2 ? [{ gid: 'figure', prop: 'frame', value: 'savefig' }] : []
+  const edits = (value: number) => [...frame, { gid: title.id, prop: 'fontsize', value }]
+  expect(first).toEqual(edits(amounts[0]))
+  await held[0].continue()
+  await expect.poll(() => held.length).toBe(2)
+  await expect(display).toHaveAttribute('data-display-key', initial!)
+  const last = held[1].request().postDataJSON()
+  const patches = edits(final)
+  expect(last.patches).toEqual(patches)
+  const queued = await held[1].fetch()
+  expect(queued.ok()).toBe(true)
+  await held[1].fulfill({ response: queued })
+  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 60_000 })
+  await expect(display).not.toHaveAttribute('data-display-key', initial!)
+  const direct = await page.request.fetch(held[1].request(), { data: { ...last, patches } })
+  expect(direct.ok()).toBe(true)
+  const [shown, expected] = await Promise.all([queued.json(), direct.json()])
+  expect(shown.manifest.elements.length).toBeGreaterThan(0)
+  expect(shown.manifest).toEqual(expected.manifest)
+  const sameTitle = await page.evaluate(({ svg, response, gid }) => {
+    const shape = (root: ParentNode) => {
+      const n = root.querySelector(`[id="${gid}"]`)
+      if (!n) throw new Error('渲染结果中缺少标题')
+      return n
+    }
+    // XML 会把属性换行读成空格，画布按 HTML 挂载会保留。分别要求两条路径逐节点完全相同。
+    const xml = (value: string) => new DOMParser().parseFromString(value, 'image/svg+xml')
+    const direct = shape(xml(svg))
+    const display = document.querySelector('[data-element-svg] svg')!
+    const template = document.createElement('template')
+    template.innerHTML = svg
+    return {
+      response: shape(xml(response)).isEqualNode(direct),
+      canvas: shape(xml(display.outerHTML)).isEqualNode(direct),
+      mounted: shape(display).isEqualNode(shape(template.content)),
+    }
+  }, { svg: expected.svg as string, response: shown.svg as string, gid: title.id })
+  expect(sameTitle).toEqual({ response: true, canvas: true, mounted: true })
+  await assertSwap(initial, await display.getAttribute('data-display-key'))
+  expect(net.log.renders).toHaveLength(2)
+})
+
+test('渲染和写盘都在途时关闭页面，重开保留主版本并允许恢复本机编辑', async ({ app, page }) => {
+  const { baseURL } = await app()
+  const title = await openKineticsTitle(page, baseURL)
+  await page.mouse.click(title.x, title.y)
+  const size = page.locator('[data-inspector-prop="fontsize"]')
+  const hasSize = (json: string | null, value: number) =>
+    !!json && overridesOf(json, title.id, 'fontsize').includes(value)
+  const setSize = async (value: number) => {
+    await size.fill(String(value))
+    await size.press('Enter')
+  }
+  const saved = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
+    r.request().method() === 'PUT' && hasSize(r.request().postData(), 12.7))
+  await setSize(12.7)
+  const durable = await saved
+  expect(durable.ok()).toBe(true)
+  const slot = new URL(durable.url()).pathname
+  const docId = decodeURIComponent(slot.split('/').at(-1)!)
+  const readSizes = async (p: Page) => {
+    const result = await p.request.get(baseURL + slot)
+    expect(result.ok()).toBe(true)
+    return overridesOf(await result.text(), title.id, 'fontsize')
+  }
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  expect(await readSizes(page)).toEqual([12.7])
+
+  // 关页时 Chromium 可以把 page.route 暂停的请求放行，导致 PUT 已经成功，
+  // 重开当然没有恢复提示。把屏障放在本页 fetch 交给网络之前，两个调用一直在等，
+  // 关掉这页就连同它们一起销毁。下次打开仍走真实网络。
+  const held: string[] = []
+  await page.exposeFunction('holdTitleEdit', (method: string, body: string) => {
+    if (!hasSize(body, 13.4)) return false
+    held.push(method)
+    return true
+  })
+  await page.evaluate((slot) => {
+    const { holdTitleEdit } = window as typeof window & {
+      holdTitleEdit: (method: string, body: string) => Promise<boolean>
+    }
+    const send = window.fetch
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      const path = new URL(url, location.href).pathname
+      if (((path === slot && init?.method === 'PUT') ||
+        (path === '/api/engine/render' && init?.method === 'POST')) &&
+        typeof init.body === 'string' && await holdTitleEdit(init.method, init.body)) {
+        return new Promise<Response>(() => {})
+      }
+      return send(input, init)
+    }
+  }, slot)
+  await setSize(13.4)
+  await expect.poll(() => [...held].sort()).toEqual(['POST', 'PUT'])
+  const copy = await page.evaluate(id => localStorage.getItem('tavotto.autosave.' + id), docId)
+  expect(hasSize(copy, 13.4)).toBe(true)
+  const context = page.context()
+  await page.close({ runBeforeUnload: false })
+  expect(await readSizes(page)).toEqual([12.7])
+
+  // 第一次只恢复到内存，模拟确认保存前再次退出。第二次仍须有同一份可恢复的编辑。
+  for (const confirm of [false, true]) {
+    const reopened = await context.newPage()
+    try {
+      await reopened.goto(baseURL)
+      const notice = reopened.locator('[data-doc-status-pill="recovery"]')
+      await expect(notice).toBeVisible({ timeout: 30_000 })
+      expect(await readSizes(reopened)).toEqual([12.7])
+      const recover = reopened.locator('[data-recovery-action="recover"]')
+      if (!(await recover.isVisible())) await notice.click()
+      await recover.click()
+      await expect(notice).toHaveCount(0)
+      expect(await readSizes(reopened)).toEqual([12.7])
+      if (!confirm) continue
+
+      const persisted = reopened.waitForResponse(r => new URL(r.url()).pathname === slot &&
+        r.request().method() === 'PUT' && hasSize(r.request().postData(), 13.4), { timeout: 15_000 })
+      await reopened.keyboard.press('ControlOrMeta+s')
+      expect((await persisted).ok()).toBe(true)
+      await expect(reopened.locator('[data-timeline-quick-name-input]')).toBeFocused()
+      await reopened.keyboard.press('Escape')
+      expect(await readSizes(reopened)).toEqual([13.4])
+      // 在命名框关闭时就点图。退场后若焦点还给顶栏，Enter 会再次打开命名框。
+      const stage = reopened.locator('[data-canvas-stage]')
+      await stage.locator('[data-object-id]').click()
+      await expect(reopened.locator('[data-timeline-quick-name]')).toHaveCount(0)
+      await expect(stage).toBeFocused()
+      await reopened.keyboard.press('Enter')
+      await expectSingleElementSvg(reopened)
+      await expect(reopened.locator('[data-element-svg] [id="axes_0.title"] > g'))
+        .toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/, { timeout: 60_000 })
+    } finally {
+      await reopened.close({ runBeforeUnload: false })
+    }
+  }
 })

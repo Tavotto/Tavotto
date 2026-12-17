@@ -579,6 +579,68 @@ def test_environment_endpoint_exposes_source_and_runtime(client, tmp_path, monke
     assert body["runtime"]["python"] == "3.13.15"
 
 
+def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
+    client, tmp_path, monkeypatch
+):
+    from tavotto import app
+    from tavotto.engine import diagnostics
+
+    py = _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(app, "require_project", lambda: tmp_path)
+    # 状态页和已打开项目都经同一选择器取解释器。只替换 find_worker_python
+    # 会让项目分支探测测试机的 Python，被下面的盘点超时桩误拦。
+    monkeypatch.setattr(pool, "select_worker_python", lambda: (py, pool.SOURCE_BUNDLED))
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
+    calls = []
+
+    def timed_out(cmd, **kwargs):
+        assert cmd[0] == py and "-B" in cmd
+        calls.append(kwargs["timeout"])
+        raise runtime.subprocess.TimeoutExpired(cmd, kwargs["timeout"], stderr=b"private-path")
+
+    monkeypatch.setattr(runtime.subprocess, "run", timed_out)
+    response = client.get("/api/engine/environment?probe=numpy,PIL")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["bundled"] and body["project"]["open"]
+    assert body["project"]["source"] == pool.SOURCE_BUNDLED
+    assert "imports" not in body
+    assert body["imports_error"]["code"] == "probe_timeout"
+    assert "private-path" not in str(body)
+    report = diagnostics._runtime_section()
+    assert report["valid"] and report["imports"] == {}
+    assert report["code"] == runtime.status()["code"]
+    assert report["imports_error"] == {"code": "probe_timeout"}
+    assert "private-path" not in str(report)
+    assert len(calls) == 2 and all(0 < t <= runtime.PROBE_TIMEOUT_S for t in calls)
+
+
+def test_bundle_marks_an_inconclusive_inventory_without_disclosing_probe_output(
+    client, tmp_path, monkeypatch
+):
+    import io
+    import zipfile
+
+    from tavotto.engine import diagnostics
+
+    _bundled(tmp_path, monkeypatch)
+
+    def timeout(*args, **kwargs):
+        raise runtime.ProbeTimeout("private-probe-output")
+
+    monkeypatch.setattr(runtime, "probe_packages", timeout)
+    response = client.get("/api/diagnostics/bundle")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        report = archive.read("report.json")
+        section = json.loads(report)["render"]["bundled_runtime"]
+        assert section["valid"] and section["imports"] == {}
+        assert section["imports_error"] == {"code": "probe_timeout"}
+        assert b"private-probe-output" not in report
+        schema = json.loads(archive.read("manifest.json"))["schema_version"]
+        assert schema == diagnostics.BUNDLE_SCHEMA_VERSION >= 22
+
+
 def test_environment_probe_reports_each_package(client, tmp_path, monkeypatch):
     """「内置环境能导入并报告所有固定科学包版本」——冒烟就是断言这一条。"""
     py = _bundled(tmp_path, monkeypatch)

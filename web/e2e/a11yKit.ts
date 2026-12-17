@@ -4,7 +4,8 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { tabKey } from './keyboardNavigation'
 import { lowContrastNodes } from './contrast'
 import { resolveScanned, type ScannedNode } from './scannedNodes'
 
@@ -227,9 +228,6 @@ export async function expectAccessible(
   ).toEqual([])
 }
 
-
-/** macOS 的 WebKit 默认 Tab 不落在按钮 / 摘要上（只有 Option+Tab 才逐项走），与 keyboard-golden-path.spec.ts 的 `tabKey` 同一个约定 */
-const tabKey = () => (test.info().project.name.includes('webkit') ? 'Alt+Tab' : 'Tab')
 
 /**
  * 键盘可达：从 `root` 紧前面按 Tab 走进 `root`，再连按 Tab，直到焦点走出 `root` 或走满 `limit` 次；

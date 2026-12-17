@@ -120,6 +120,7 @@ _PHASE2 = (
     "colorbarmodel",
     "legendmodel",
     "manifest_fields",
+    "facemetadata",
     "mixedtext",
     "glyphbox",
     "overrides",

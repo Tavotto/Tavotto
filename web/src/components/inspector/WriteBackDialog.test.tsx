@@ -9,7 +9,7 @@
  * 重新渲染），要么说清这是引擎级问题、该报告给开发者——否则用户面对一句
  * 「更新失败：HTTP 409」只会反复点确认，而每一次都注定失败。
  */
-import { act } from 'react'
+import { act, Profiler } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -19,6 +19,7 @@ vi.mock('@/store/actions', async (importOriginal) => ({
 }))
 
 import { WriteBackDialog } from '@/components/inspector/UpdateSourceButton'
+import { TopBar } from '@/components/TopBar'
 import { rebuildPanel } from '@/store/actions'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { formatMessage, i18n } from '@/i18n'
@@ -108,6 +109,48 @@ afterEach(() => {
 })
 
 const scripted: PanelObject = { ...panel, id: 'p2', script: 'figs/fig1.py' }
+
+it('拖动不刷新已收起的写回入口，菜单与确认框各自打开时跟随当前修改', async () => {
+  useDocumentStore.getState().silent((d) => { d.objects.push(panel) })
+  const rendered = vi.fn()
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <Profiler id="topbar" onRender={rendered}><TopBar /></Profiler>
+      </TooltipProvider>,
+    )
+  })
+  const setEdited = (edited: boolean) => act(() => useDocumentStore.getState().silent((d) => {
+    const p = d.objects[0]
+    if (p.type !== 'panel') throw new Error('missing test panel')
+    p.overrides = edited ? [...panel.overrides] : []
+  }))
+  const menu = () => document.querySelector<HTMLElement>('[data-write-back-entry="menu"]')
+  const confirm = () => document.querySelector<HTMLButtonElement>('[data-write-back="confirm"]')
+  expect(rendered).toHaveBeenCalled()
+  expect(menu()).toBeNull()
+  rendered.mockClear()
+  act(() => useDocumentStore.getState().silent((d) => { d.objects[0].x += 1 }))
+  expect(rendered).not.toHaveBeenCalled()
+
+  setEdited(false)
+  const trigger = container.querySelector<HTMLElement>('[data-more-menu]')!
+  await act(async () => {
+    trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    trigger.click()
+  })
+  expect(menu()?.hasAttribute('data-disabled')).toBe(true)
+  setEdited(true)
+  expect(menu()?.hasAttribute('data-disabled')).toBe(false)
+  await act(async () => menu()!.click())
+  expect(menu()).toBeNull()
+  expect(confirm()?.disabled).toBe(false)
+  setEdited(false)
+  expect(confirm()?.disabled).toBe(true)
+  setEdited(true)
+  expect(confirm()?.disabled).toBe(false)
+})
+
 const render = (panels: PanelObject[] = [panel]) =>
   act(() =>
     root.render(

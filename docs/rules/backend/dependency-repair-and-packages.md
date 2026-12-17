@@ -432,7 +432,8 @@ order: 160
   没有 `globals` / `eval` / `__dict__` 这类读不清的用法）标 `unused`，`needed` / `unknown` 不含它，`JointPlan.unused`
   只列不装；本地模块也 import 了它照旧按上下文判；任何被跟进的本地模块能够到脚本命名空间（`figcapture.reaches_main`：`__main__` / 脚本 stem 的 import 或字符串、栈帧取 globals），或跟进看不全（截断 / 读不了 / 编译扩展 / 非字面量动态 import），脚本的 `unused` 整份作废（评审 #555 P2）；跟进到的包里全部 .py 与相对导入解析到的目标都交给 `reaches_main`，相对导入解析不到 / 越出项目根 / 落到编译扩展同样作废（这一遍不改 needed 的集合）。缺的那一行由 worker 给占位（`figure-capture-and-execution.md`）。
 - **marker 按目标解释器求值**（`target_facts` 在目标里量 PEP 508 环境；启动条件与 `probe_environment` 对齐：不带
-  `-I`、env 继承、cwd 空目录）。Flask 进程的 `sys.platform` 不是判据的主语。
+  `-I`、cwd 空目录、用户环境继承 env、内置环境走 `runtime.probe_env(bundled=True)`）。
+  同路径的不同启动环境分开记，重置前在途的探测与索引不能回填旧缓存。Flask 进程的 `sys.platform` 不是判据的主语。
 - **计划的集合**（`depplan.plan`）：`requirements` = **目标里没有的**那些 needed distribution 的全部选中声明（extras /
   specifier 原样；只有 curated 映射的给裸名）；`constraints` = 其余选中声明 + 约束文件；`adapter`（`ADAPTER_REQUIREMENTS` ↔
   pyproject 的 `worker` extra，用例钉着）**只并入受管环境**，用户 venv 不并入；版本不满足声明的已装包只报告不改（FO-038）。

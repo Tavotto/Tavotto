@@ -390,6 +390,25 @@ const fetchProjectOnConnect = (): Promise<ProjectStatus> =>
   retryOnConnectFailure(fetchProject, (e) => !isConnectFailure(e))
 
 export const useProjectStore = create<ProjectState>((set, get) => {
+  // 最近项目会逐个探测目录是否存在（可能是离线的网络盘）。这两份列表只供导航，
+  // 不能决定已确认的项目能否打开。失败各自保留旧快照，未取得列表不等于列表为空。
+  const refreshLists = async (cancelled?: () => boolean): Promise<void> => {
+    const rev = pinnedRev
+    const seq = ++listSeq
+    const pj = currentProjectId()
+    const [lists, opened] = await Promise.all([
+      fetchProjectLists().catch(() => null),
+      fetchOpenProjects().catch(() => null),
+    ])
+    if (cancelled?.() || seq !== listSeq || pj !== currentProjectId()) return
+    if (!lists && !opened) return
+    set({
+      ...(opened && { opened }),
+      ...(lists && { recent: lists.recent, listsLoaded: true }),
+      ...(lists && rev === pinnedRev && { pinned: lists.pinned }),
+    })
+  }
+
   /** 切项目的前端换代本体；对外的两个入口都经 `switchQueue` 串行地调它 */
   const adoptNow: ProjectState['adoptOpenedProject'] = async (status, opts) => {
     // 排版时间线（ADR 0101）：从一个开着的项目**直接**切到另一个，是在关掉前一个。
@@ -551,26 +570,18 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         beginStartupRestore(project.id)
       }
       setCurrentProjectLabel(project.open ? project.name : null)
-      const rev = pinnedRev
-      const seq = ++listSeq
-      const pj = currentProjectId()
-      const [{ recent, pinned }, opened] = await Promise.all([
-        fetchProjectLists(),
-        fetchOpenProjects().catch(() => []),
-      ])
-      if (cancelled()) return
-      // 列表过期（期间又发过一次、或换了项目）时项目与阶段照常认，只是不写旧列表
-      const fresh = seq === listSeq && pj === currentProjectId()
-      set({
-        project,
-        phase: project.open ? 'open' : 'none',
-        ...(fresh ? { recent, opened, listsLoaded: true } : {}),
-        ...(fresh && rev === pinnedRev ? { pinned } : {}),
-      })
-      // 启动恢复：应用重启 / 刷新页面后项目还开着——后端按 pj 复用或重开一轮扫描（与认领同一个入口）
-      if (project.open && project.tutorial !== true) {
+      if (!project.open) {
+        // 首页要用列表判定是否首次使用。探测被换项目或卸载取代时不再发布首页。
+        await refreshLists(cancelled)
+        if (!cancelled()) set({ project, phase: 'none' })
+        return
+      }
+      // 项目归属与恢复门已就绪。列表可能很慢或断连，不能挡住工作台、扫描与环境探测。
+      set({ project, phase: 'open' })
+      if (project.tutorial !== true) {
         void useProjectScanStore.getState().start({ reason: 'restore' })
       }
+      void refreshLists(cancelled)
     } catch (e) {
       if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
       // 后端不可达（连接层重试用尽）时也进 Picker：它是现有的可恢复界面，用户点打开 / 新建即再试一次
@@ -578,21 +589,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     }
   },
 
-  refreshRecent: async () => {
-    try {
-      const rev = pinnedRev
-      const seq = ++listSeq
-      const pj = currentProjectId()
-      const [{ recent, pinned }, opened] = await Promise.all([
-        fetchProjectLists(),
-        fetchOpenProjects().catch(() => []),
-      ])
-      if (seq !== listSeq || pj !== currentProjectId()) return
-      set({ recent, opened, listsLoaded: true, ...(rev === pinnedRev ? { pinned } : {}) })
-    } catch {
-      /* 列表刷新失败不致命 */
-    }
-  },
+  refreshRecent: () => refreshLists(),
 
   open: (path, create = false, entry) =>
     runSwitch(async () => adoptNow(await openProjectApi(path, create, entry))),

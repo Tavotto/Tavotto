@@ -1010,6 +1010,13 @@ def bridge_argv(
     return out
 
 
+def worker_prefix(
+    interpreter: str, worker_py: str | os.PathLike, runtime_args: list[str] | tuple[str, ...]
+) -> list[str]:
+    """Project-independent prefix shared by ordinary and packaged startup workers."""
+    return [interpreter, *runtime_args, str(worker_py)]
+
+
 def worker_argv(
     spec: ExecutionSpec,
     *,
@@ -1028,9 +1035,7 @@ def worker_argv(
     if spec.profile != PROFILE_SAFE or (spec.target_kind != TARGET_SCRIPT and not chart):
         raise ValueError("worker_argv 目前只服务 safe/script（native 是 PR 2）")
     out = [
-        spec.interpreter,
-        *runtime_args,
-        str(worker_py),
+        *worker_prefix(spec.interpreter, worker_py, runtime_args),
         *(
             ["--task", "chart"]
             if chart

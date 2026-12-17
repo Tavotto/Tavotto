@@ -265,6 +265,240 @@ def document(source, patches):
     }
 
 
+def _make_disk_pdf(root):
+    import subprocess
+
+    subprocess.run(
+        [sys.executable, "-c", "import runpy; runpy.run_path('plot.py')['main']()"],
+        cwd=root,
+        env={**os.environ, "MPLBACKEND": "agg"},
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_selected_png_requires_its_byte_guard_after_save(tmp_path, monkeypatch, edited):
+    import test_selected_figsize_policy as strict
+
+    monkeypatch.setattr(strict, "WORKER_PY", sys.executable)
+    monkeypatch.setitem(m.app.config, "TESTING", True)
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", sys.executable)
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    source = strict._project(tmp_path)
+    expected = {k: source[k] for k in ("bytes_sha256", "size_bytes")}
+    patches = [strict.FRAME]
+    if edited:
+        patches.append({"gid": "axes_0.title", "prop": "fontsize", "value": 17})
+    doc = document("same.png", patches)
+    panel = doc["canvases"][0]["objects"][0]
+    panel["artifactValidation"] = {
+        "version": 1,
+        "requiredFrame": "figsize",
+        "sourceId": "same.png",
+        "bytesSha256": expected["bytes_sha256"],
+        "sizeBytes": expected["size_bytes"],
+    }
+    m.reset_projects()
+    m.open_project(str(tmp_path))
+    try:
+        client = m.app.test_client()
+        draw = client.post(
+            "/api/engine/render",
+            json={
+                "id": "same.png",
+                "source_policy": strict.STRICT,
+                "expected_source": expected,
+                "patches": patches,
+                "inline_svg": True,
+            },
+        )
+        assert draw.status_code == 200, draw.get_json()
+
+        def unexpected(*args, **kwargs):
+            pytest.fail("ordinary disk archiving would bypass selected PNG byte validation")
+
+        monkeypatch.setattr(m, "_execution_source", unexpected)
+        saved = client.put("/api/autosave/d_guard", json=doc)
+        assert saved.status_code == 200, saved.get_json()
+        assert not saved.get_json().get("figure_snapshots")
+        if edited:
+            assert saved.get_json()["svg_snapshot_warnings"] == ["same.png"]
+        restored = client.get("/api/autosave/d_guard").get_json()
+        assert restored["canvases"][0]["objects"] == [panel]
+    finally:
+        pool.shutdown_all(figures_dir=str(tmp_path), wait=True)
+        m.reset_projects()
+        project_watch.stop()
+
+
+def test_automatic_frame_without_an_edit_does_not_archive_a_live_disk_source(project, monkeypatch):
+    client, root = project
+    _make_disk_pdf(root)
+    patches = [{"gid": "figure", "prop": "frame", "value": "savefig"}]
+    # Applying the canvas default on open is not an edit. A document save
+    # must not promote it to an executed archive or change the current marker.
+    draw = client.post("/api/engine/render", json={"id": "F.pdf", "patches": patches})
+    assert draw.status_code == 200, draw.get_json()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("automatic frame caused an unnecessary PDF/SVG export or publication")
+
+    monkeypatch.setattr(m, "_execution_source", unexpected)
+    monkeypatch.setattr(svgstore, "save", unexpected)
+    doc = document("F.pdf", patches)
+    saved = client.put("/api/autosave/d_frame", json=doc)
+    assert saved.status_code == 200, saved.get_json()
+    assert not saved.get_json().get("svg_snapshot_warnings")
+    assert not saved.get_json().get("figure_snapshots")
+    restored = client.get("/api/autosave/d_frame").get_json()
+    assert restored["canvases"][0]["objects"] == doc["canvases"][0]["objects"]
+
+
+def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, monkeypatch):
+    client, root = project
+    _make_disk_pdf(root)
+    original = (root / "F.pdf").read_bytes()
+    patches = [
+        {"gid": "figure", "prop": "frame", "value": "savefig"},
+        {"gid": "axes_0.title", "prop": "fontsize", "value": 15.5},
+    ]
+    # No /registry/probe and no explicit "run script" before editing.
+    draw = client.post("/api/engine/render", json={"id": "F.pdf", "patches": patches})
+    assert draw.status_code == 200, draw.get_json()
+
+    def no_execution(*args, **kwargs):
+        pytest.fail("save or cold export executed the user's script")
+
+    monkeypatch.setattr(pool, "get", no_execution)
+    save = client.put("/api/autosave/d_disk", json=document("F.pdf", patches))
+    assert save.status_code == 200, save.get_json()
+    assert "svg_snapshot_warnings" not in save.get_json()
+    reference = save.get_json()["figure_snapshots"]["panel"]
+    assert reference["patchHash"] == patchspec.patch_hash(patches)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    panel = client.get("/api/autosave/d_disk").get_json()["canvases"][0]["objects"][0]
+    assert panel["overrides"] == patches
+    assert panel["figureSnapshot"] == reference
+    body, outputs = output(
+        client,
+        spec(
+            "F.pdf", scope="original", formats=("pdf", "svg"), patches=patches, reference=reference
+        ),
+    )
+    svg = assert_svg(body, outputs["svg"])
+    pdf = (Path(body["export_dir"]) / outputs["pdf"]["name"]).read_bytes()
+    assert pdf != original
+    assert (root / "F.pdf").read_bytes() == original
+    archived = svgstore.load_document_snapshot(
+        root,
+        reference,
+        source_id="F.pdf",
+        patch_hash=patchspec.patch_hash(patches),
+        remap_fingerprint=m.engine_inputremap.fingerprint(root),
+        storage_root=m._svg_storage_root(root),
+    )
+    # The original-scope PDF export can rewrite the container. Compare the
+    # actual page and glyphs at two resolutions and reject the unedited disk PDF.
+    import pypdfium2 as pdfium
+
+    def page_content(data):
+        with pdfium.PdfDocument(data) as doc:
+            assert len(doc) == 1
+            page = doc[0]
+            text = page.get_textpage()
+            try:
+                result = [page.get_size(), text.get_text_bounded()]
+                for scale in (2, 4):
+                    bitmap = page.render(scale=scale)
+                    try:
+                        result.append(bitmap.to_pil().convert("RGB").tobytes())
+                    finally:
+                        bitmap.close()
+                return result
+            finally:
+                text.close()
+                page.close()
+
+    edited = page_content(pdf)
+    assert edited == page_content(archived["pdf"])
+    assert edited[2:] != page_content(original)[2:]
+    assert svg == archived["svg"]
+
+
+def test_ordinary_disk_save_cannot_rebind_a_late_pair_or_advance_current(project, monkeypatch):
+    from test_svgstore import _args
+
+    client, root = project
+    _make_disk_pdf(root)
+    store = m._svg_storage_root(root)
+    svgstore.activate(
+        root,
+        "F.pdf",
+        _args()["receipt"],
+        storage_root=store,
+        remap_fingerprint=m.engine_inputremap.fingerprint(root),
+    )
+    marker = next((store / "sources").glob("*.json"))
+    before = marker.read_bytes()
+    patches = [{"gid": "axes_0.title", "prop": "fontsize", "value": 17.0}]
+    draw = client.post("/api/engine/render", json={"id": "F.pdf", "patches": patches})
+    assert draw.status_code == 200, draw.get_json()
+    publish = svgstore.save
+    published = []
+
+    # Failure must not reload the unrelated source marker as if it were
+    # the result of this save. Keep the edited document even on a full disk.
+    with monkeypatch.context() as denied:
+        attempted = []
+
+        def fail_write(*args, **kwargs):
+            assert kwargs["archive_only"]
+            attempted.append(kwargs["receipt"]["receipt_id"])
+            denied.setattr(
+                svgstore, "load", lambda *a, **k: pytest.fail("reread current after a failed write")
+            )
+            raise OSError("injected write failure")
+
+        denied.setattr(svgstore, "save", fail_write)
+        failed = client.put("/api/autosave/d_full", json=document("F.pdf", patches))
+        assert len(attempted) == 1
+        assert failed.status_code == 200, failed.get_json()
+        assert failed.get_json()["svg_snapshot_warnings"] == ["F.pdf"]
+        assert failed.get_json()["figure_snapshots"] == {}
+        disk = client.get("/api/autosave/d_full").get_json()["canvases"][0]["objects"][0]
+        assert "figureSnapshot" not in disk and disk["overrides"] == patches
+        assert marker.read_bytes() == before
+
+    def supersede(*args, **kwargs):
+        result = publish(*args, **kwargs)
+        assert kwargs["archive_only"]
+        owner = kwargs["execution_owner"]
+        ledger = m.current_ctx().svg_executions
+        old = ledger.get(owner)
+        assert result["receipt"]["receipt_id"] in old["receipts"]
+        # A different worker starts after I/O and before the layout binds a ref.
+        started = old["started_ns"] + 1
+        new_id = f"{started:016x}" + "d" * 32
+        assert ledger.observe(owner, new_id, started, object()) is not None
+        published.append(result["snapshot_ref"])
+        return result
+
+    monkeypatch.setattr(svgstore, "save", supersede)
+    save = client.put("/api/autosave/d_late", json=document("F.pdf", patches))
+    assert len(published) == 1
+    assert save.status_code == 200, save.get_json()
+    assert save.get_json()["svg_snapshot_warnings"] == ["F.pdf"]
+    assert save.get_json()["figure_snapshots"] == {}
+    panel = client.get("/api/autosave/d_late").get_json()["canvases"][0]["objects"][0]
+    assert "figureSnapshot" not in panel
+    assert panel["overrides"] == patches
+    assert marker.read_bytes() == before
+
+
 def test_edited_save_before_first_export_survives_project_move_and_cache_clear(
     project, monkeypatch
 ):
@@ -355,16 +589,8 @@ def test_cold_render_of_missing_disk_script_does_not_block_archived_export(proje
 
 
 def test_matching_disk_pdf_gets_same_figure_svg_without_reexecution(project, monkeypatch):
-    import os
-    import subprocess
-
     client, root = project
-    subprocess.run(
-        [sys.executable, "-c", "import runpy; runpy.run_path('plot.py')['main']()"],
-        cwd=root,
-        env={**os.environ, "MPLBACKEND": "agg"},
-        check=True,
-    )
+    _make_disk_pdf(root)
     run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     m.reset_projects()

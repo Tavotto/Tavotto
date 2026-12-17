@@ -58,7 +58,8 @@ request contains the public repository endpoint and standard network metadata
 handled by GitHub; it does not intentionally include the user's project files,
 figures, scripts, exports, or account credentials. In browser mode, the **Check
 daily** toggle controls automatic checks; a manual check can still be requested. `TAVOTTO_NO_UPDATE_CHECK=1` suppresses the Python
-backend's startup background check, not every update request. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
+backend's background startup check and the desktop app's automatic startup check.
+You can still request a manual check. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
 
 The MCP server that AI editors start also checks for a newer plugin at most once every
 24 hours, in the background, by reading a public version file from GitHub Releases, and
@@ -67,8 +68,8 @@ requests contain no project data. `TAVOTTO_NO_UPDATE_CHECK=1`,
 `TAVOTTO_DISABLE_UPDATE_CHECK=1` or turning off **Check daily** stops it.
 
 The desktop application uses a separate updater, checks at startup, and currently
-has no in-app switch to disable those checks. The browser preference and Python
-backend environment variable do not control this desktop channel. By default the
+has no in-app switch to disable those checks. It honors the environment variable
+above independently of the browser preference. By default the
 desktop app also downloads a newer version in the background as soon as a check
 finds one (**Settings → Updates → Download updates in the background**; turn it off
 and the installer is downloaded only after you accept the update prompt, as before).

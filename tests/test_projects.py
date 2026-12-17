@@ -294,6 +294,96 @@ def test_open_missing_dir_keeps_current(client, tmp_path, monkeypatch):
     assert m.default_project_path() == figs  # 当前项目不变
 
 
+@pytest.mark.parametrize("arrival", ["manual", "legacy", "publish", "corrupt", "denied"])
+def test_first_open_keeps_a_registry_created_during_discovery(
+    client, tmp_path, monkeypatch, arrival
+):
+    """暂停在草稿完成或最后写入处，让另一方先发布。静态结果不能抢走用户的图。"""
+    figs = _make_figs(tmp_path)
+    (figs / "auto.py").write_text('fig.savefig("p1.pdf")\n', encoding="utf-8")
+    target = engine_registry.registry_path(figs)
+    winner = figs / engine_registry.LEGACY_REGISTRY_NAME if arrival == "legacy" else target
+    original = b'{"scripts":{"keep.py":{"stems":["p1","other"],"notes":"manual"}}}'
+    if arrival == "corrupt":
+        original = b'{"scripts":'
+    build = m.engine_discover.build_draft
+    write = m.engine_atomicio.write_bytes
+    inserted = []
+
+    def inject():
+        if not inserted:
+            with winner.open("xb") as f:
+                f.write(original)
+            inserted.append(True)
+
+    def pause_after_scan(path, **kwargs):
+        result = build(path, **kwargs)
+        if path == figs:
+            assert result[0]["scripts"]["auto.py"]["stems"] == ["p1"]
+            if arrival != "publish":
+                inject()
+        return result
+
+    def pause_before_write(path, *args, **kwargs):
+        if path.parent == figs and arrival == "publish":
+            inject()
+        return write(path, *args, **kwargs)
+
+    if arrival == "denied":
+        # 写入被拒后再次确认已有文件也读不了，不许把这当成没有注册表的只读目录。
+        access = m.os.access
+        read = Path.read_text
+
+        def denied_read(path, *args, **kwargs):
+            if path == winner:
+                raise PermissionError("locked")
+            return read(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied_read)
+        monkeypatch.setattr(m.os, "access", lambda p, mode: p != figs and access(p, mode))
+
+    monkeypatch.setattr(m.engine_discover, "build_draft", pause_after_scan)
+    monkeypatch.setattr(m.engine_atomicio, "write_bytes", pause_before_write)
+    response = client.post("/api/projects/open", json={"path": str(figs)})
+    assert inserted
+    assert winner.read_bytes() == original
+    assert engine_registry.existing_registry_path(figs) == winner
+    assert not m.engine_discover.runconfig.discovered_stems(figs, "auto.py")
+    if arrival in {"corrupt", "denied"}:
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "open_project_failed"
+        assert m.default_project_path() is None
+    else:
+        assert response.status_code == 200
+        assert response.get_json()["drafted"] is False
+        scripts = client.get("/api/registry").get_json()["scripts"]
+        assert set(scripts) == {"keep.py"}
+        assert scripts["keep.py"]["notes"] == "manual"
+        assert scripts["keep.py"]["stems"] == ["p1", "other"]
+
+
+def test_open_does_not_redraft_a_temporarily_unreadable_registry(client, tmp_path, monkeypatch):
+    current = _make_figs(tmp_path, "current")
+    m.open_project(str(current))
+    other = _make_figs(tmp_path, "other")
+    path = engine_registry.registry_path(other)
+    original = b'{"scripts":{"old.py":{"stems":["p1"],"notes":"manual"}}}'
+    path.write_bytes(original)
+    read = Path.read_text
+
+    def denied(p, *args, **kwargs):
+        if p == path:
+            raise PermissionError("denied")
+        return read(p, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    response = client.post("/api/projects/open", json={"path": str(other)})
+    assert path.read_bytes() == original
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "open_project_failed"
+    assert m.default_project_path() == current
+
+
 def test_create_project(client, tmp_path):
     target = tmp_path / "new_proj"
     resp = client.post("/api/projects/open", json={"path": str(target), "create": True})

@@ -15,9 +15,10 @@ import math
 import os
 import re
 import sys
+import threading
 import time
-from contextlib import contextmanager
-from functools import lru_cache
+from contextlib import contextmanager, nullcontext
+from functools import lru_cache, wraps
 
 import matplotlib as mpl
 from matplotlib import (
@@ -51,6 +52,7 @@ from matplotlib.text import Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
+import facemetadata
 import figrelations
 import mixedtext
 import pathgeom
@@ -490,7 +492,7 @@ def _relabel(registered: str, text: str) -> str:
     return f"{head}“{_snippet(text)}”{tail}"
 
 
-def _svg_group(art) -> None:
+def _svg_group(art, *, image: bool = False) -> None:
     """让一个自己不开 SVG 组的 artist 按 gid 开一个（幂等）。
 
     `AnchoredOffsetbox.draw` 直接画外框与孩子、不 `open_group`，于是预览 SVG 里没有
@@ -508,7 +510,15 @@ def _svg_group(art) -> None:
             return native(renderer, *args, **kwargs)
         renderer.open_group(type(art).__name__, gid=gid)
         try:
-            return native(renderer, *args, **kwargs)
+            if not image:
+                return native(renderer, *args, **kwargs)
+            # 部分 matplotlib 把 artist 的 gid 也写在内层 <image> 上。拖动目标是
+            # 外组，把位图自己的 id 与它分开。两张内容相同的贴图也不能共用 id。
+            art.set_gid(f"raster-{gid}")
+            try:
+                return native(renderer, *args, **kwargs)
+            finally:
+                art.set_gid(gid)
         finally:
             renderer.close_group(type(art).__name__)
 
@@ -519,11 +529,11 @@ def _svg_group(art) -> None:
 def _own_svg_image(im) -> None:
     """可拖的位图（贴在子图框里的图片）在预览 SVG 里要有自己的 `<g id=gid>`：拖动时前端平移的是它。
 
-    两件事：`_svg_group` 包一层 draw（matplotlib 的 SVG 后端不给 `<image>` 写 gid）；
+    两件事：`_svg_group` 包一层 draw（内层 `<image>` 可能已有 id，平移要连同裁剪一起移）；
     不参与合成——矢量后端把同一子图里相邻的位图合成一张、根本不调各自的 draw（底图也是位图时，
     比如地图上贴照片，就是这样），组包了也开不出来。不合成时每张照原样各画各的，画面相同；
     矢量文件里是两张图而不是合成的一张。Agg（PNG）本来就不合成。"""
-    _svg_group(im)
+    _svg_group(im, image=True)
     if not im.__dict__.get("_mm_no_composite"):
         im.can_composite = lambda: False
         im._mm_no_composite = True  # noqa: SLF001
@@ -1681,6 +1691,14 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
     return [(str(f), font_face_index(f)) for f in found]
 
 
+def _readable_faces(families, file=None, props=None):
+    """按 Matplotlib 的顺序取可读的脸。只有真的要回退，才检查后面的字体文件。"""
+    for path, index in _resolved_font_paths(families, file, props):
+        font = _ft_font(path, index)
+        if font is not None:
+            yield path, index, font
+
+
 #: 「这个字符是不是中日韩」——码位判据，**与 `engine/preflight.py` 的 `_CJK`
 #: 同一个字符类**（那边是 Flask 侧、这边是 worker 侧，两个进程各持一份；
 #: `tests/test_cjk_figure_text.py` 看住两份字面相同）。它回答的是「这个字
@@ -1738,14 +1756,12 @@ def _glyph_scan(
     """
     if not isinstance(text, str) or not text.strip():
         return [], [], []
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if not fonts:
+    fonts = _readable_faces(families, file)
+    first = next(fonts, None)
+    if first is None:
         return [], [], []
-    primary, rest = fonts[0], fonts[1:]
+    primary = first[2]
+    rest = None
     gone: dict[str, None] = {}
     subst: dict[str, None] = {}
     cjk_faces: dict[str, None] = {}
@@ -1757,6 +1773,10 @@ def _glyph_scan(
             continue
         if primary.get_char_index(ord(ch)):
             continue
+        # 每个缺字都要从链头重新找。只在第一个缺字时读一次，不能把前一个字
+        # 已经问过的脸从下一个字的候选里删掉。
+        if rest is None:
+            rest = [face for _, _, face in fonts]
         face = next((f for f in rest if f.get_char_index(ord(ch))), None)
         if face is None:
             if len(gone) < MAX_MISSING_GLYPHS:
@@ -1829,28 +1849,25 @@ def face_sources(text: str, families, file=None, props=None, *, mathtext: bool =
 
     `props` = 文字的完整 `FontProperties`（带粗细 / 斜体等）：`fontweight='bold'` 的普通文字画的是 Bold 文件，
     身份必须是它。manifest 里调用方一律传；不传 = 只按族列表。"""
-    resolved = [
-        (p, i, ft)
-        for p, i in _resolved_font_paths(families, file, props)
-        if (ft := _ft_font(p, i)) is not None
-    ]
-    if not resolved:
+    resolved = _readable_faces(families, file, props)
+    first = next(resolved, None)
+    if first is None:
         return {}
     out: dict = {}
-    src = _face_source(*resolved[0])
+    src = _face_source(*first)
     if src is not None:
         out["face_src"] = src
     # mathtext 排的行不走回退链（见 `_glyph_scan`，逐行）：那几行里链尾的中文脸没画任何字；
     # 只看普通文字的行，那里画了汉字的脸才是真身份
     if isinstance(text, str) and text.strip():
-        primary, rest = resolved[0][2], resolved[1:]
+        primary = first[2]
         plain = "".join(
             line for line, math in (_math_lines(text) if mathtext else [(text, False)]) if not math
         )
         for ch in _MATH_SPAN.sub("", plain):
             if not _CJK_CHAR.match(ch) or primary.get_char_index(ord(ch)):
                 continue
-            hit = next((r for r in rest if r[2].get_char_index(ord(ch))), None)
+            hit = next((r for r in resolved if r[2].get_char_index(ord(ch))), None)
             if hit is not None:
                 cjk = _face_source(*hit)
                 if cjk is not None:
@@ -1980,23 +1997,15 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     `math_face` 没跟上，这一格就是最终产物里仍然混着 DejaVu 的原因。
     """
     out: dict = {}
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if fonts:
-        out["face"] = str(fonts[0].family_name)
+    first = next(_readable_faces(families, file), None)
+    if first is not None:
+        out["face"] = str(first[2].family_name)
     if isinstance(text, str) and _MATH_SPAN.search(text):
         if math_family == "custom":
             rm = str(mpl.rcParams.get("mathtext.rm") or "")
-            rm_fonts = [
-                f
-                for f in (_ft_font(p, i) for p, i in _resolved_font_paths(_pattern_families(rm)))
-                if f is not None
-            ]
-            if rm_fonts:
-                out["math_face"] = str(rm_fonts[0].family_name)
+            roman = next(_readable_faces(_pattern_families(rm)), None)
+            if roman is not None:
+                out["math_face"] = str(roman[2].family_name)
         else:
             face = _MATHTEXT_SET_FACES.get(str(math_family))
             if face:
@@ -2092,44 +2101,23 @@ def _installed_font_families(_generation: tuple) -> tuple[str, ...]:
     return tuple(sorted(names, key=lambda n: (n.casefold(), n)))
 
 
-# Script ranges for the explicit Chinese-font choice. Fullwidth ASCII letters and
-# digits are deliberately excluded; they follow the primary face when present.
-_CHINESE_FONT_RANGES = (
-    (0x2E80, 0x2FFF),
-    (0x3000, 0x303F),
-    (0x3100, 0x312F),
-    (0x31A0, 0x31EF),
-    (0x3400, 0x4DBF),
-    (0x4E00, 0x9FFF),
-    (0xF900, 0xFAFF),
-    (0xFE30, 0xFE4F),
-    (0xFF01, 0xFF0F),
-    (0xFF1A, 0xFF20),
-    (0xFF3B, 0xFF40),
-    (0xFF5B, 0xFF60),
-    (0xFFE0, 0xFFE6),
-    (0x20000, 0x2EE5F),
-    (0x2F800, 0x2FA1F),
-    (0x30000, 0x3347F),
-)
-
-
-def _chinese_font_codepoint(codepoint: int) -> bool:
-    return any(start <= codepoint <= end for start, end in _CHINESE_FONT_RANGES)
+# The same rule is used while collecting metadata at import and on later file opens.
+_CHINESE_FONT_RANGES = facemetadata._CHINESE_FONT_RANGES
+_has_chinese_font_codepoint = facemetadata._has_chinese_font_codepoint
 
 
 @lru_cache(maxsize=4096)
-def _face_is_latin_only(key: tuple) -> bool:
+def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
+    earlier = facemetadata.imported.pop(key, None)
+    if earlier is not None:
+        return earlier
     try:
         # Coverage scans touch every installed face; do not retain FT2Font objects
-        # in the rendering cache. Only the boolean result is cached here.
+        # in the rendering cache. Cache only the decision and localized labels.
         face = open_font_face(key[0], key[-1])
-        # Common CJK fonts can be rejected before allocating their huge cmaps.
-        if any(face.get_char_index(cp) for cp in (0x4E2D, 0x6587, 0x3001, 0x3002, 0xFF0C, 0x20000)):
-            return False
-        return not any(_chinese_font_codepoint(codepoint) for codepoint in face.get_charmap())
     except (RuntimeError, ValueError, OSError):
-        return False
+        return False, {}
+    return facemetadata.measure(face)
 
 
 def installed_latin_only_families() -> tuple[str, ...]:
@@ -2140,8 +2128,9 @@ def installed_latin_only_families() -> tuple[str, ...]:
     """
     installed_font_families()
     chains = tuple(tuple(mpl.rcParams[f"font.{g}"]) for g in _GENERIC_FAMILIES)
+    stamps: dict = {}
     faces = tuple(
-        (str(e.name), font_file_key(e.fname, entry_face_index(e)))
+        (str(e.name), font_file_key(e.fname, entry_face_index(e), stamps=stamps))
         for e in font_manager.fontManager.ttflist
     )
     return _installed_latin_only_families(sync_font_caches(), chains, faces)
@@ -2156,7 +2145,7 @@ def _installed_latin_only_families(
         grouped.setdefault(family, []).append(key)
     safe = set()
     for family, entries in grouped.items():
-        if all(_face_is_latin_only(key) for key in entries):
+        if all(_face_metadata(key)[0] for key in entries):
             safe.add(family)
     for generic, chain in zip(_GENERIC_FAMILIES, chains):
         # A generic can resolve to any registered member as style/weight changes.
@@ -2179,7 +2168,11 @@ def installed_font_display_names() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def _installed_font_display_names(_generation: tuple) -> dict[str, str]:
-    return font_display_names(installed_font_families())
+    def read_labels(entry):
+        key = font_file_key(entry.fname, entry_face_index(entry))
+        return _face_metadata(key)[1]
+
+    return font_display_names(installed_font_families(), read_labels=read_labels)
 
 
 def _family_faces_attr() -> dict:
@@ -5670,6 +5663,122 @@ def _measure_like_vector(renderer) -> None:
     renderer.get_text_width_height_descent = measure
 
 
+# 同一张预览内，布局、SVG draw 和几何测量会逐次解析同一条回退链。
+# Matplotlib 的 findfont 只缓存单张脸，逐族复制属性和读 rcParams 都在缓存之外。
+_FONT_LOOKUP_SCOPE = threading.Lock()
+_FONT_RC_KEYS = tuple(
+    "font." + field
+    for field in (
+        "family",
+        "style",
+        "variant",
+        "weight",
+        "stretch",
+        "size",
+        "serif",
+        "sans-serif",
+        "cursive",
+        "fantasy",
+        "monospace",
+    )
+)
+
+
+@contextmanager
+def preview_font_paths():
+    """只复用本次绘制中相同的完整字体路径序列（含 TTC 面序号，ADR 0045 / 0164）。
+
+    不在 FontManager 实例里塞函数（它会被 JSON 序列化）。仅当前绘制线程、
+    原装 manager 的默认 TTF 查询走缓存；自定义解析、指定文件、缺族告警等照旧。
+    预览在不同线程并发时不能互相等锁，也不能共享查询表。
+    """
+    cls = font_manager.FontManager
+    manager = font_manager.fontManager
+    original = getattr(cls, "_find_fonts_by_props", None)
+    if (
+        type(manager) is not cls
+        or getattr(original, "__module__", None) != font_manager.__name__
+        or getattr(cls.findfont, "__module__", None) != font_manager.__name__
+        or not _FONT_LOOKUP_SCOPE.acquire(blocking=False)
+    ):
+        yield
+        return
+
+    thread = threading.get_ident()
+    memo = {}
+
+    @wraps(original)
+    def lookup(self, prop, *args, **kwargs):
+        if (
+            self is not manager
+            or self is not font_manager.fontManager
+            or threading.get_ident() != thread
+            or args
+            or kwargs
+            or type(prop) is not font_manager.FontProperties
+            or prop.get_file() is not None
+            or len(prop.get_family()) < 2
+            or "findfont" in vars(self)
+            or cls.findfont is not findfont
+        ):
+            return original(self, prop, *args, **kwargs)
+        # 属性对象和 rcParams 列表都可原地修改，不能用引用或仅用 hash 作键。
+        key = (
+            sync_font_caches(),
+            tuple(prop.get_family()),
+            prop.get_style(),
+            prop.get_variant(),
+            prop.get_weight(),
+            prop.get_stretch(),
+            prop.get_size(),
+            prop.get_math_fontfamily(),
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            *(
+                tuple(v) if isinstance(v, list) else v
+                for v in (mpl.rcParams[k] for k in _FONT_RC_KEYS)
+            ),
+        )
+        if key in memo:
+            return list(memo[key])
+        # 只在全部 TTF 均可缩放时复用 Matplotlib 自己的选脸缓存。
+        # 这种注册表上 score_size 恒为零；每次改字号会白白重扫每个回退族。
+        # 仅路径查询的副本改用默认字号，度量、字形和实际绘制仍用原属性。
+        query = prop
+        if (
+            prop.get_size() != mpl.rcParams["font.size"]
+            and "_findfont_cached" not in vars(self)
+            and "score_size" not in vars(self)
+            and getattr(vars(cls).get("_findfont_cached"), "__module__", None)
+            == font_manager.__name__
+            and getattr(vars(cls).get("score_size"), "__module__", None) == font_manager.__name__
+            and all(
+                type(face) is font_manager.FontEntry and face.size == "scalable"
+                for face in self.ttflist
+            )
+        ):
+            query = prop.copy()
+            query.set_size(mpl.rcParams["font.size"])
+        paths = original(self, query)
+        # 有族找不到时每次都让 matplotlib 自己报告；不缓存失败或不完整的链。
+        if len(memo) < 256 and len(paths) == len(prop.get_family()):
+            memo[key] = tuple(paths)
+        return paths
+
+    try:
+        findfont = cls.findfont
+        cls._find_fonts_by_props = lookup
+        yield
+    finally:
+        # 脚本回调若保留了临时的绑定方法，出作用域后也必须回到原始解析。
+        thread = None
+        memo.clear()
+        try:
+            if getattr(cls, "_find_fonts_by_props", None) is lookup:
+                cls._find_fonts_by_props = original
+        finally:
+            _FONT_LOOKUP_SCOPE.release()
+
+
 @contextmanager
 def vector_text_metrics():
     """manifest 的**测量阶段**用矢量的文字度量；交出 `arm(renderer)`，布局 draw 之后再挂。
@@ -5822,7 +5931,11 @@ def _layout_legends_for_measure(state: FigState, fig, vector_metrics: bool = Tru
             # 与 manifest 其余部分同一把尺（`vector_text_metrics`）；一次性的，用完即弃
             if vector_metrics:
                 _measure_like_vector(scratch)
-        el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
+        # 和 Figure.draw_without_rendering 用相同的测量模式。OffsetBox 仍须完整
+        # 走 draw 以更新每个子项的偏移。一次性画布的像素没有读者，尤其别为
+        # 已按矢量度量排过的公式再解析一遍 Agg 位图。真实 SVG / 导出照常画。
+        with scratch._draw_disabled():  # noqa: SLF001
+            el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
 
 
 def _intersect_frac(a: list[float], b: list[float]) -> list[float] | None:
@@ -6101,7 +6214,7 @@ def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -
         return _build_manifest(state, stem, arm, timings=timings)
 
 
-def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
+def prepare_preview(state: FigState, *, timings: dict | None = None, frame_paint=None) -> None:
     """Prepare the same layout prerequisites without measuring a discarded manifest.
 
     The final preview manifest is measured from the SVG renderer by
@@ -6114,7 +6227,11 @@ def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
         renderer = _ensure_agg_canvas(fig)
         with pathgeom.in_frame(fig, renderer) as frame:
             if frame.active:
-                with fig._cm_set(layout_engine="none"), image_pixels_skipped(fig):  # noqa: SLF001
+                with (
+                    fig._cm_set(layout_engine="none"),  # noqa: SLF001
+                    image_pixels_skipped(fig),
+                    frame_paint() if frame_paint is not None else nullcontext(),
+                ):
                     fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             measured = time.perf_counter() if timings is not None else 0.0

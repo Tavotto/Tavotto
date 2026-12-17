@@ -161,6 +161,11 @@ def desktop_app(request, msedgedriver):
     # 上限，被预检挡下、整程离线——那是测试目录太深，不是产品数据目录（`%LOCALAPPDATA%\Tavotto`）的样子
     home = Path(tempfile.mkdtemp(prefix="tvdw"))
     app = DesktopApp(Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), home)
+    # Older installers in the lab lack the shell startup opt-out. Also guard
+    # against exit-time replacement in these new, throwaway profiles.
+    from support.installed_render import prepare_desktop_profile
+
+    prepare_desktop_profile(app.config_dir)
     inject = os.environ.get("TAVOTTO_DW_INJECT_JS")
     if inject:
         app.inject_js = Path(inject).read_text(encoding="utf-8")
@@ -195,6 +200,22 @@ def _dump_evidence(app, name: str) -> None:
     try:
         import base64
 
+        # A rescue URL includes the native error text and paths. Keep the same
+        # closed fields as the offline preview instead of serializing the URL.
+        if app.driver.js("""
+            return ['http://tauri.localhost', 'https://tauri.localhost'].includes(location.origin)
+              && location.pathname === '/error.html'
+        """):
+            failure = app.driver.js_async("""
+                const done = arguments[arguments.length-1];
+                window.__TAURI_INTERNALS__.invoke('rescue_diag_preview').then(preview => {
+                    const {stage,code,exit_code,spawn_error,startup_phase,install_check,startup_error}
+                      = JSON.parse(preview.report).failure;
+                    done({stage,code,exit_code,spawn_error,startup_phase,install_check,startup_error});
+                }).catch(() => done({unavailable:true}));
+            """)
+            (d / "startup.json").write_text(json.dumps(failure), encoding="utf-8")
+            return
         png = app.driver._call("GET", "/screenshot")
         (d / "window.png").write_bytes(base64.b64decode(png))
         state = app.driver.js(

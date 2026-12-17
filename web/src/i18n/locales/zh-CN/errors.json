@@ -45,6 +45,7 @@
     "chart_source_mismatch": "计算图表的来源缺失，或与排版中保存的来源不符。",
     "svg_resource_limit": "SVG 或计算图表超过资源预算，无法完成本次操作。",
     "svg_scene_invalid": "无法读取这份 SVG 的图形内容。请检查文件是否为有效的独立 SVG。",
+    "render_preview_invalid": "渲染返回的 SVG 预览已损坏，本次结果未应用。请重新渲染。",
     "chart_render_pair_missing": "计算图表没有返回同一版的图像与几何，暂未应用本次渲染。",
     "change_plan_busy": "这张图正在生成修改方案，请稍等。",
     "change_plan_empty": "这些意见里没有能直接落成图内修改的，图没有改动。",

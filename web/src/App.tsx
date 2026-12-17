@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { CloseGuardDialog } from '@/components/CloseGuardDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ExportDialog } from '@/components/ExportDialog'
@@ -54,13 +54,12 @@ import { RenderFailureCard } from '@/components/RenderFailureCard'
 import { RepairEnvironmentDialog } from '@/components/RepairEnvironmentDialog'
 import { startHintEngine } from '@/lib/onboarding/hints'
 import { useAiStore } from '@/store/aiStore'
-import { useAssetStore } from '@/store/assetStore'
 import { startDocumentLoadSync, syncLoadedDocument } from '@/store/liveSync'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectStore } from '@/store/projectStore'
 import '@/lib/dataFigureHost'
-import { useEnvStore } from '@/store/envStore'
+import { refreshStartupEnvironment } from '@/store/envStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { checkUpdateOnStartup } from '@/store/updateStore'
@@ -78,7 +77,7 @@ import { startValidation } from '@/store/validationStore'
 import { startWorkspaceModeSync } from '@/store/workspace'
 import { listenActivateLinks } from '@/lib/activateLink'
 import { dragRegionProps, onDesktopMenu, onDesktopOpen } from '@/lib/desktop'
-import { applyOpenRequest, claimUrlOpenRequest } from '@/lib/openRequest'
+import { applyOpenRequest, loadWorkspacePanels } from '@/lib/openRequest'
 import { hydrateExportDefaults } from '@/lib/exportDefaults'
 import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe } from '@/lib/startupProbe'
@@ -90,14 +89,16 @@ export function App() {
   const phase = useProjectStore((s) => s.phase)
 
   useEffect(() => {
-    void useProjectStore.getState().init()
+    // 先认领项目再查环境，避免未绑定项目的旧快照落到这次打开的项目里。
+    let mounted = true
+    void useProjectStore.getState().init().then(() => {
+      if (mounted) void refreshStartupEnvironment()
+    })
     // 静默取一次版本状态（有新版本才弹 UpdateNoticeDialog、点顶栏圆点）。
     // 桌面与浏览器是两条互斥的升级通道，由 checkUpdateOnStartup 决定查哪一条
     checkUpdateOnStartup()
     // 远程期刊索引：静默同步一次（入口关着时什么都不发；失败退回缓存 / 种子，不弹错）
     void syncJournalCatalog()
-    // 渲染环境状态：缺 matplotlib 时属性栏与设置里都要能给出引导
-    void useEnvStore.getState().refresh()
     // 匿名用量统计的同意态。**只是读一下**——没同意之前后端一个事件都不发，
     // 连 install_id 都不会生成；同意态还是 unset 时由 TelemetryConsentDialog
     // 问一次（问之前同样什么都没发）。
@@ -120,6 +121,7 @@ export function App() {
     // 导出对话框 / 设置页同步读本机缓存，这一步在它们打开之前就落地了
     void hydrateExportDefaults()
     return () => {
+      mounted = false
       stopContactWatch()
       stopReviewWatch()
       stopAgentMergeWatch()
@@ -189,7 +191,7 @@ function Workspace() {
 
 
   useEffect(() => {
-    const assets = useAssetStore.getState().load()
+    const assets = loadWorkspacePanels()
     // 项目接入就绪度：与素材清单同一次后端计算的两个投影，一起取回来。
     // **只读诊断**——后端不跑用户脚本、不 probe、不写盘。
     void useProjectReadinessStore.getState().load()
@@ -268,7 +270,9 @@ function Workspace() {
     }
   }, [])
 
-  return (
+  // 选中、拖动、编辑都会更新上面的同步器。工作台骨架不读取这些值，
+  // 保持它的 JSX 引用稳定，让各面板和对话框只随自己的订阅、状态和上下文更新。
+  return useMemo(() => (
     <TooltipProvider>
       {/* 顶栏坐在灰色桌面上（2026-09-30 重设计）：底色是它自己给的 `bg`（2026-10-07 起不再由这里级联覆盖）。
           工作面板里没有任何提示条：长期状态在顶栏的芯片里，一次性消息在画布底部的浮动通知轨 */}
@@ -330,16 +334,14 @@ function Workspace() {
         <PrewarmSync />
       </div>
     </TooltipProvider>
-  )
+  ), [])
 }
 
 /**
  * 外部交接（`tavotto open` / Codex 插件）→ 打开项目 + 定位面板。
  *
  * 两条入口、一个执行体（lib/openRequest.ts）：
- *   * 地址栏 `?open=<stem>` —— 浏览器模式与桌面**首启**都走它。只认一次，
- *     且必须等 `phase === 'open'`：素材是从项目里扫出来的，项目还没就位时
- *     去找面板必然「找不到」，用户得到的就是一条假错误。
+ *   * 地址栏 `?open=<stem>` 在项目打开、Workspace 挂载时由 loadWorkspacePanels 认领。
  *   * Tauri 事件 `tavotto:open` —— 桌面**再次**交接（单实例转发 argv）。
  *     它自带项目路径，所以在 Project Picker 上也能直接落地。
  *
@@ -347,14 +349,6 @@ function Workspace() {
  * 它与「打开哪张图」不互斥，落地后交给 nativeSessionStore 的确认队列。
  */
 function useHandoff() {
-  const phase = useProjectStore((s) => s.phase)
-
-  useEffect(() => {
-    if (phase !== 'open') return
-    const req = claimUrlOpenRequest()
-    if (req) void applyOpenRequest(req)
-  }, [phase])
-
   useEffect(() => {
     let unlisten: (() => void) | undefined
     let disposed = false
