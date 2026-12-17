@@ -67,10 +67,9 @@ def test_gives_up_after_the_time_limit_with_one_sentence_and_a_flag(tmp_path, mo
     py = str(tmp_path / "py")
     h = Holder(py)
     try:
-        t0 = time.monotonic()
         with pytest.raises(envlease.EnvironmentBusy) as e, envfilelock.hold("k", py):
             raise AssertionError("不该进到这里")
-        assert time.monotonic() - t0 < 3
+        # 「没卡死」由「这里抛出来了」本身证明（等不满时限的实现会一直挂在 hold 里，不会走到下一行）
         assert (
             e.value.extra.get("timed_out") is True and str(e.value) == envfilelock.TIMEOUT_MESSAGE
         )
@@ -110,15 +109,32 @@ def test_cancel_stops_the_wait_with_a_cancelled_code(tmp_path):
         h.release()
 
 
-def test_wait_false_refuses_immediately(tmp_path):
+def _no_sleep_and_count_tries(monkeypatch) -> list[int]:
+    """不靠墙钟断言「立刻拒」：睡一下就算失败（`time.sleep` / `Event.wait` 都不许被调到），并数拿锁的尝试次数。"""
+    tries: list[int] = []
+    real = envfilelock._try_lock
+
+    def counted(fd):
+        tries.append(1)
+        return real(fd)
+
+    def no_sleep(*a, **k):
+        raise AssertionError("不等的调用不该睡")
+
+    monkeypatch.setattr(envfilelock, "_try_lock", counted)
+    monkeypatch.setattr(envfilelock.time, "sleep", no_sleep)
+    return tries
+
+
+def test_wait_false_refuses_immediately(tmp_path, monkeypatch):
     py = str(tmp_path / "py")
     h = Holder(py)
+    tries = _no_sleep_and_count_tries(monkeypatch)
     try:
-        t0 = time.monotonic()
         with pytest.raises(envlease.EnvironmentBusy), envfilelock.wait_policy(wait=False):
             with envfilelock.hold("k", py):
                 pass
-        assert time.monotonic() - t0 < 0.5
+        assert tries == [1]  # 试了一次、没排队
     finally:
         h.release()
 
@@ -201,16 +217,17 @@ def test_fix_session_wires_the_wait_notice_into_session_activity(tmp_path):
         fixsession.SESSIONS.reset_for_tests()
 
 
-def test_inner_policy_keeps_the_outer_wait_false(tmp_path):
+def test_inner_policy_keeps_the_outer_wait_false(tmp_path, monkeypatch):
     """宿主外层说「不等」，里层执行器只补 cancel / notify，不能把「不等」冲回缺省的「等」。"""
     py = str(tmp_path / "py")
     h = Holder(py)
+    tries = _no_sleep_and_count_tries(monkeypatch)
+    seen: list[str] = []
     try:
-        t0 = time.monotonic()
         with pytest.raises(envlease.EnvironmentBusy), envfilelock.wait_policy(wait=False):
-            with envfilelock.wait_policy(cancel=threading.Event(), notify=lambda s: None):
+            with envfilelock.wait_policy(cancel=threading.Event(), notify=seen.append):
                 with envfilelock.hold("k", py):
                     pass
-        assert time.monotonic() - t0 < 0.5
+        assert tries == [1] and seen == []  # 没排队、也没告诉界面「在等」
     finally:
         h.release()

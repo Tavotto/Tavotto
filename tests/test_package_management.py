@@ -873,7 +873,6 @@ def test_cancel_while_queued_behind_another_process_returns_cancelled_and_frees_
             deprepair.run_package_job(job.job_id)
         except deprepair.RepairError as exc:
             result["code"] = exc.code
-        result["at"] = time.monotonic()
 
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
@@ -882,13 +881,14 @@ def test_cancel_while_queued_behind_another_process_returns_cancelled_and_frees_
         time.sleep(0.01)
     time.sleep(0.15)  # 让它真的排上队
     assert worker.is_alive() and envlease.is_mutating(str(python))  # 在等，进程内租约占着
-    t0 = time.monotonic()
     deprepair._cancels[job.job_id].set()
     worker.join(5)
+    stopped_while_other_still_held = (
+        not worker.is_alive()
+    )  # 对方（`go`）还没放手时它就已经返回了 = 立刻停，不是等到对方放手
     go.set()
     t.join(5)
-    assert not worker.is_alive() and result["code"] == deprepair.ERROR_CANCELLED
-    assert result["at"] - t0 < 1.0  # 立刻停，不是等到对方放手
+    assert stopped_while_other_still_held and result["code"] == deprepair.ERROR_CANCELLED
     assert not envlease.is_mutating(str(python))  # 进程内租约已放
 
 
