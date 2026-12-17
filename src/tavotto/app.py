@@ -16837,6 +16837,7 @@ def api_change_plans_revise(plan_id: str):
             "target": resume_target,
             "origin": prev.get("source") or "assistant",
             "prev": prev,
+            "resume": resume,
         }
         threading.Thread(
             target=_change_plan_script_thread,
@@ -16850,6 +16851,8 @@ def api_change_plans_revise(plan_id: str):
                 resume_target,
                 prev.get("source") or "assistant",
                 prev,
+                None,
+                resume,
             ),
             name=f"change-plan-{task.id[:8]}",
             daemon=True,
@@ -16965,6 +16968,7 @@ def api_change_plans_supersede(plan_id: str):
                 run.get("origin") or "assistant",
                 run.get("prev"),
                 {"old": old, "restart": restart},
+                bool(run.get("resume")),
             ),
             name=f"change-plan-{task.id[:8]}",
             daemon=True,
@@ -17083,6 +17087,7 @@ def _change_plan_script_thread(
     origin="assistant",
     prev=None,
     supersede=None,
+    resume=False,
 ) -> None:
     """脚本修改的后台线程（ADR 0206 PR 6；`prev` 给了 = 批注重改）：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。
     `supersede = {"old": 旧任务, "restart": bool}`（ADR 0243 §六 24）：这是替代旧代次的新一代，先等旧代次收尾、接手它的半成品与已用预算。"""
@@ -17095,7 +17100,7 @@ def _change_plan_script_thread(
                 else None
             )
             plan, before_png, after_png, new_bytes, after_man = _change_plan_script_compute(
-                ctx, task, rel_id, base, comments, selection, target, origin, prev, inherit
+                ctx, task, rel_id, base, comments, selection, target, origin, prev, inherit, resume
             )
             if (
                 not engine_changeplan.publish(
@@ -17126,6 +17131,14 @@ _PLAN_SCRIPT_BUDGET_ERRORS = frozenset({"agent_budget", "agent_max_turns"})
 
 #: 可以接力的结局（`runner_error`）：单次任务的额度 / 轮数用完、输出被截断——再给一次任务、从半成品接着做多半能做完
 _PLAN_RELAY_ERRORS = frozenset({"agent_budget", "agent_max_turns", "agent_output_truncated"})
+
+
+#: 续做说明（ADR 0243 §二 6 / §三 11，真模型验收发现）：上一轮在额度 / 输出上限内没留下任何进展时，下一轮仍从同一起点起跑，
+#: 在用户原话之后附这一段固定文字，换成小块编辑的方法。不含任何用户内容。
+_PLAN_RELAY_NUDGE = (
+    "\n\n[续做说明] 上一轮在额度或输出长度的上限内没能完成这项修改。这一次请只用小块、定点的编辑来修改脚本，"
+    "不要把整份文件重写一遍；先改最关键的部分，改完的部分会被保留。"
+)
 
 
 def _plan_relay_next(outcome: dict) -> bytes | None:
@@ -17187,6 +17200,7 @@ def _change_plan_script_compute(
     origin="assistant",
     prev=None,
     inherit=None,
+    resume=False,
 ):
     """脚本修改：渲染 B0 → Agent 在候选里改（`plan_only`，不写用户脚本）→ 越界核对 → 候选字节用 B0 渲染出「改后」→ 数据指纹 → 方案。
     → `(plan, before_png, after_png, 候选字节, 改后 manifest)`；失败抛 `PlanFailure`，**用户脚本一个字节不动**（越界被还原的除外，如实报告）。
@@ -17195,7 +17209,9 @@ def _change_plan_script_compute(
     （diff、`base`、应用都相对 B0；「修改前」图沿用上一版那张）；出的是同一张卡的下一版（`version` + 1、`parent`）。
 
     `inherit` 给了 = 替代旧代次的新一代（ADR 0243 §六 24）：`{start, spent, spent_unknown, budget, old_sid}`——起点用旧代次的半成品、
-    已用预算接着累计（不重置）、旧代次结算不明就只跑一轮。基线（脚本 rev0）照常核。"""
+    已用预算接着累计（不重置）、旧代次结算不明就只跑一轮。基线（脚本 rev0）照常核。
+
+    `resume` = 「继续完成」（ADR 0243 §四 15）：Agent 读完起点判断已经做完、没再改，不算失败——以起点（上一版候选）为结果出一版完整方案。"""
     ec = engine_changeplan
     try:
         worker, stem = _engine_worker(rel_id, safe_only=True)
@@ -17292,14 +17308,14 @@ def _change_plan_script_compute(
             _plan_handoff(task, best if best is not None else run_start)
             raise ec.PlanFailure("change_plan_superseded")
 
-    def _agent_once(run_hooks: dict, run_start: bytes | None) -> dict:
+    def _agent_once(run_hooks: dict, run_start: bytes | None, nudge: bool = False) -> dict:
         """起一次 Agent（`plan_only`）并等到结局；越界、取消照旧当场抛。接力（ADR 0243 §三）每轮调一次。"""
         _refuse_if_stale(run_start)
         try:
             sid = engine_ai.run(
                 agent,
                 script,
-                instruction,
+                instruction + _PLAN_RELAY_NUDGE if nudge else instruction,
                 str(root),
                 context=context,
                 on_event=None,
@@ -17412,7 +17428,9 @@ def _change_plan_script_compute(
             if time.monotonic() > wait_until:
                 break
             time.sleep(0.2)
-    seen: set[str] = set()
+    # `seen` 记「(起点摘要, 是否带续做说明)」：同一起点换了方法（附续做说明）不算兜圈，同一起点同一方法再没进展才停
+    seen: set[tuple[str, bool]] = set()
+    nudge = False
     outcome = exhausted
     while exhausted is None:
         # 接力间隙（上一轮已结束、下一轮还没起）：已取消 / 已被替代就不再起（§六 23）
@@ -17434,7 +17452,7 @@ def _change_plan_script_compute(
             }
             break
         run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
-        outcome = _agent_once(run_hooks, run_start)
+        outcome = _agent_once(run_hooks, run_start, nudge)
         spent += int(outcome.get("spent_micro") or 0)
         rb = outcome.get("request_budget_micro")
         if isinstance(rb, int) and not isinstance(rb, bool) and rb >= 0:
@@ -17442,24 +17460,39 @@ def _change_plan_script_compute(
         no_relay = no_relay or bool(outcome.get("spent_unknown"))
         task.spent, task.budget, task.spent_unknown = spent, budget, no_relay
         _refuse_if_stale(run_start, outcome)
-        seen.add(ec.sha256_bytes(run_start if run_start is not None else outcome["base_bytes"]))
+        round_start = run_start if run_start is not None else outcome["base_bytes"]
+        seen.add((ec.sha256_bytes(round_start), nudge))
         nxt = _plan_relay_next(outcome)
         if (
-            nxt is None
-            or not budget
+            not budget
             or no_relay
             or spent >= budget
             or task.cancelled
             or task.stopped
             or time.monotonic() > deadline
-            or ec.sha256_bytes(nxt) in seen
         ):
             break
+        if nxt is not None and nxt != round_start:
+            if (ec.sha256_bytes(nxt), False) in seen or (ec.sha256_bytes(nxt), True) in seen:
+                break
+            run_start, nudge = nxt, False
+        elif (
+            outcome.get("status") != "done"
+            and str(outcome.get("error") or "") in _PLAN_RELAY_ERRORS
+            and (ec.sha256_bytes(round_start), True) not in seen
+        ):
+            # 额度 / 轮数 / 截断但没留下进展（只读完脚本就用完、整份重写被截断、半成品等于起点）：同一起点换方法，附续做说明再来一轮
+            nudge = True
+        else:
+            break
         LOG.info(
-            "脚本修改方案接力: 原因 %s，已花 %d / %d 微元", outcome.get("error"), spent, budget
+            "脚本修改方案接力: 原因 %s，已花 %d / %d 微元，续做说明 %s",
+            outcome.get("error"),
+            spent,
+            budget,
+            nudge,
         )
         task.phase = "agent"
-        run_start = nxt
     # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
     # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
     incomplete: dict | None = None
@@ -17492,7 +17525,7 @@ def _change_plan_script_compute(
     elif (
         partial is not None
         and not task.cancelled
-        and ec.sha256_bytes(partial) not in seen
+        and ec.sha256_bytes(partial) not in {h for h, _n in seen}
         and partial != outcome["base_bytes"]
         and partial != b0_bytes
     ):
@@ -17514,6 +17547,15 @@ def _change_plan_script_compute(
             code = "change_plan_script_agent_failed"
         raise ec.PlanFailure(code, err)
     if (
+        resume
+        and incomplete is None
+        and prev is not None
+        and start_bytes
+        and (not new_bytes or new_bytes == start_bytes)
+    ):
+        # 「继续完成」：Agent 读完起点判断已经做完、没再改——不是失败，以起点（上一版候选）为结果出一版完整方案
+        new_bytes = start_bytes
+    elif (
         not new_bytes
         or new_bytes == outcome["base_bytes"]
         # 批注重改：相对起点（上一版候选）没改、或整份改回了原图，都算没改
