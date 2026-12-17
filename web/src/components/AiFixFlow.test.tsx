@@ -322,7 +322,7 @@ describe('进度与卡住（D3）', () => {
     expect(await title('wait_timeout')).toBe('另一处的安装仍未完成，可以稍后重试，或取消本次操作。')
     await setLocale('en-US')
     expect(await title('waiting')).toBe('Waiting for another installation to finish…')
-    expect(await title('wait_timeout')).toBe("The other installation hasn't finished. Try again later, or cancel this.")
+    expect(await title('wait_timeout')).toBe("The other installation hasn't finished. Try again later, or cancel this operation.")
   })
 
   it('运行中是一块任务清单：固定四步、走到哪听后端的 stage；第 2 轮写在进行中那步的胶囊里；没有进度条', async () => {

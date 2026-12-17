@@ -1078,15 +1078,10 @@ def _fix_tool() -> dict:
         "name": "tavotto_fix",
         "title": "修复打不开的图（诊断与修复）",
         "description": (
-            "图打不开（缺包、数据找不到、环境不对）时用：与 Tavotto 桌面「使用你的 AI 来修复」同一套修复工具，**不要自己 pip install、"
-            "不要改用户的脚本**。流程：mode=start（project_path + script）→ mode=tool 调诊断工具（先 read_run_report；还有 read_file / "
-            "list_dir / find_files / grep_files / list_environments / try_import 等只读的）→ 要改动时先预览："
-            "会装包、换环境、跑命令、联网查询的动作，以及 propose_fix 的方案，**第一次调用只回预览（executed:false，没有执行）**，"
-            "把预览里的 next.question 原样问用户，用户同意后用**完全相同的 tool 与 arguments** 带 explicit_confirm=true 再调才执行"
-            "（参数改一个字要重新预览；不要替用户点头）。ask_user 的问题同样原样交给用户。"
-            "改完用 tavotto_open_figure 重新打开确认真的好了（这里没有验证运行，finish 回的 verified:false 就是这个意思），"
-            "再 mode=tool 调 finish 收尾；放弃用 mode=finish。mode=status 可带 describe=[工具名…] 取某些工具的完整参数结构。"
-            "不给 pick_file（文件选择框）与反馈诊断包。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
+            "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。"
+            "start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，"
+            "把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。"
+            "开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
         ),
         "inputSchema": {
             "type": "object",
