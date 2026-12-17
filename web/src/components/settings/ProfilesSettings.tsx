@@ -510,15 +510,7 @@ export function ProfilesSettings({
   /** 「为当前项目选择规范」：写一条带快照的绑定进文档（可撤销、正确 dirty）。 */
   const useForProject = async () => {
     if (!selected || kind !== 'spec') return
-    // 按期刊检查时换成库里的另一份 = 期刊绑定整套放下（`journalCarry`）。这一步不再静默发生：先问一句
-    if (journalRef) {
-      const ok = await askConfirm({
-        title: msg('profiles.leaveJournalTitle', { journal: journalRef.label }, 'dialogs'),
-        body: msg('profiles.leaveJournalBody', { name: profileName(selected) }, 'dialogs'),
-        confirmLabel: msg('profiles.leaveJournalConfirm', undefined, 'dialogs'),
-      })
-      if (!ok) return
-    }
+    // 按期刊检查时换成库里的另一份 = 期刊绑定整套放下（`journalCarry`）：同一次 commit，撤销即回到期刊，不先问
     commit(msg('history.setPublicationProfile', undefined, 'workspace'), (d) => {
       d.profile = bindingFor(asCatalogEntry(selected), {
         ...journalCarry(doc.profile, selected.id),

@@ -1067,9 +1067,6 @@
     "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
     "journalEntry": "{{name}} · 期刊",
     "journalBadge": "期刊要求 · 只读",
-    "leaveJournalTitle": "不再按「{{journal}}」检查？",
-    "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-    "leaveJournalConfirm": "改用这套规范",
     "unnamed": "未命名"
   },
   "readiness": {

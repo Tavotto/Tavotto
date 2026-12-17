@@ -186,20 +186,18 @@ it('flags an affected saved Child source above the collapsed requirements withou
 })
 
 describe('从期刊换到库里的另一份', () => {
-  it('先问一句；取消则期刊绑定原样，确认才换', async () => {
+  it('不先问：一点就换，期刊绑定放下；撤销一步回到期刊', async () => {
     selectJournal('fx-beta')
     await mount()
     await pickOption('严格检查')
     const useBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('本项目用这套规范'))!
     await act(async () => useBtn.click())
-    const req = useUiStore.getState().confirm
-    expect(req).not.toBeNull()
-    await act(async () => req!.resolve(false))
-    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('fx-beta')
-
-    await act(async () => useBtn.click())
-    await act(async () => useUiStore.getState().confirm!.resolve(true))
+    expect(useUiStore.getState().confirm).toBeNull()
     expect(useDocumentStore.getState().doc.profile?.journalRef).toBeUndefined()
+    await act(async () => {
+      useDocumentStore.getState().undo()
+    })
+    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('fx-beta')
   })
 })
 
