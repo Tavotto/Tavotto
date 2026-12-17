@@ -750,7 +750,11 @@ def _main_public_model(args, DR, tmp_iso) -> int:
     from werkzeug.serving import make_server  # noqa: PLC0415
 
     from tavotto import app as app_mod  # noqa: PLC0415
-    from tavotto.engine import ai_data_prepare_session as S, convertwrite  # noqa: PLC0415
+    from tavotto.engine import (  # noqa: PLC0415
+        ai_data_prepare_session as S,
+        convertwrite,
+        fixsession,
+    )
 
     cases = _pick_cases(PUB.load_public_cases(), args.only)
     if cases is None:
@@ -758,9 +762,13 @@ def _main_public_model(args, DR, tmp_iso) -> int:
     conn, rc = _real_connection(args, len(cases), "public")
     if rc:
         return rc
-    S.resolve_connection = lambda *, refresh: (
-        conn
-    )  # 整理用这一条订阅连接（应用里由「分析用的 AI」选）
+    # 整理用这一条订阅连接（应用里由「分析用的 AI」选）
+    S.resolve_connection = lambda *, refresh: conn
+    # 订阅 CLI 起的 MCP 服务（`tavotto fix-mcp`）要与本进程是同一份源码：`-m tavotto` 用的是解释器里装的那份（借别的工作树的 venv 时就不是这一份），
+    # 所以把本进程导入的 tavotto 所在目录放在 sys.path 最前再跑 `tavotto` 模块
+    src = str(Path(app_mod.__file__).resolve().parents[1])
+    boot = "import runpy, sys; sys.path.insert(0, %r); sys.argv[0] = 'tavotto'; runpy.run_module('tavotto', run_name='__main__')"
+    fixsession.mcp_launcher = lambda: [sys.executable, "-c", boot % src, "fix-mcp"]
     srv = make_server("127.0.0.1", 0, app_mod.app, threaded=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     convertwrite.note_port(srv.server_port)
