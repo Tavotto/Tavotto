@@ -26,7 +26,7 @@ export function CardPreview({ children, empty = false }: { children: ReactNode; 
 type MetaPart = string | { text: string; title?: string; path?: boolean } | null | undefined
 
 /**
- * 卡片文字区：只有一行——名字（+ 一个 16px 的标记位）与右端的使用次数。
+ * 卡片文字区：只有一行——名字（+ 一个 16px 的标记位）。
  * 格式 / 尺寸 / 来源这些元数据不再单占一行（2026-12-17 维护者：这一行可以省掉），收进名字的悬停提示与可达名；
  * 扩展名本来就在文件名里。名字单行截断，长文件名不会把卡片撑高。
  */
@@ -56,14 +56,9 @@ export function CardMeta({
           {/* 截断时保留扩展名和结尾几位（Fig2_corr…ation.pdf）：用户靠结尾的编号与扩展名区分文件 */}
           <MiddleEllipsis text={name} tail={nameTail(name)} title={false} />
         </span>
-        {/* 元数据只给读屏念（视觉上收进 title），不占行 */}
-        {details.length > 0 && <span className="sr-only">{details.join(' · ')}</span>}
+        {/* 元数据与使用次数只给读屏念（视觉上收进 title），不占行、也不挤掉文件名（agy：×1 把 Fig2_correlation 挤成中间省略） */}
+        {(details.length > 0 || usedText) && <span className="sr-only">{[...details, usedText].filter(Boolean).join(' · ')}</span>}
         {marker}
-        {used > 0 && (
-          <span className={cn('shrink-0 pl-1 type-meta tabular-nums', selected && 'text-ink-2')} aria-label={usedText ?? undefined}>
-            ×{used}
-          </span>
-        )}
       </p>
       {extra}
     </div>

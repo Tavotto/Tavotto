@@ -223,7 +223,7 @@ export function CanvasPage() {
   return (
     <>
       {/* 两行头：与属性页的身份头同一副骨架（路径 24 + 名字 32），右端是尺寸 meta */}
-      <header data-identity data-canvas-identity className="mx-3 mb-1 flex shrink-0 flex-col pt-2">
+      <header data-identity data-canvas-identity className={cn('mx-3 mb-1 flex shrink-0 flex-col', single ? 'pt-2' : 'pt-3')}>
         {single ? (
           <p className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
             <span className="min-w-0 flex-1 truncate">{cv('singleEdit')}</span>

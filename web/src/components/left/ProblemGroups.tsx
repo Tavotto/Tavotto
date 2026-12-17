@@ -149,11 +149,21 @@ export function NeedsHeader({
   )
 }
 
-/** 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行 */
+/**
+ * 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行：与上下两张卡同一种卡片行（图标槽 + 正文），
+ * 不再是两张卡之间一行悬空的灰字（2026-12-17 维护者：问题页排版杂乱）。不可点，没有箭头。
+ */
 export function NeedsNone() {
   return (
-    <li data-problem-needs-none className="mt-5 px-5 pb-2 text-xs text-ink-3">
-      {pr('noneNeeds')}
+    <li data-problem-needs-none className="mt-5">
+      <TierCard>
+        <p className={cn(SUMMARY_ROW, 'm-0 cursor-default text-ink-2 hover:bg-transparent active:bg-transparent')}>
+          <IconSlot>
+            <CircleCheck size={ICON_SIZE.sm} aria-hidden className="text-ink-3" />
+          </IconSlot>
+          <span className="min-w-0 flex-1 truncate">{pr('noneNeeds')}</span>
+        </p>
+      </TierCard>
     </li>
   )
 }

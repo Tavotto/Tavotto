@@ -2316,9 +2316,12 @@ export function ExportDialog() {
         originLoud={originLoud}
       />
       {/* 点「导出」之后的冻结阶段（逐张摆好、生成请求输入）里表单整块禁用：这几百毫秒里改动不会只落进一部分图 */}
+      {/* 渐隐遮罩挂在滚动区外面这层不滚动的包裹上，不挂在滚动元素自己身上（2026-12-17 维护者：勾格式复选框后上下渐隐失效）：
+          WebKit 把可滚动元素的内容放在单独的合成层里，元素自己的 mask 在局部重绘（勾选动画）后可能不再套到那层上；
+          套在祖先上，遮罩作用于整块合成结果。尺寸与滚动区完全一致，渐隐位置不变 */}
+      <div data-export-settings-fade className="relative min-w-0 md:h-full md:min-h-0" style={scrollFadeStyle(settingsFade, "y")}>
       <fieldset
         ref={settingsRef}
-        style={scrollFadeStyle(settingsFade, "y")}
         disabled={batchActive && batch?.phase === "prepare"}
         data-export-settings
         className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pb-4 md:pr-1 md:[scrollbar-gutter:stable]"
@@ -2579,11 +2582,11 @@ export function ExportDialog() {
               {transparentPageOnly && (
                 <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
               )}
-            </div>
-            {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
-                与透明背景同一种开关行（2026-12-17 维护者：放到透明背景下面，做成切换开关），原来是格式下面的一个复选框 */}
+              {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
+                  与透明背景同一种开关行、同一组里紧跟其后，不另起分隔线（2026-12-17 维护者：放到透明背景下面，做成切换开关；
+                  原来是格式下面的一个复选框） */}
             {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
-              <div className="flex flex-col gap-1">
+              <>
                 {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
                   <label data-export-redraw-bitmaps className="flex min-h-7 items-center justify-between gap-4 text-ink">
                     <span>
@@ -2617,8 +2620,9 @@ export function ExportDialog() {
                     {ex("redrawBitmapsKept", { files: redrawKept.join("、") })}
                   </p>
                 )}
-              </div>
+              </>
             )}
+            </div>
           </FieldGroup>
         </FormSection>
 
@@ -2740,6 +2744,7 @@ export function ExportDialog() {
           </FieldGroup>
         </FormSection>
       </fieldset>
+      </div>
       </div>
       {epsGate.prompt}
     </Dialog>
@@ -3060,51 +3065,35 @@ function ExportPreviewPane({
     <div data-export-preview className="relative min-w-0 md:h-full md:min-h-0">
      <div className="flex min-h-0 flex-col md:h-full">
       <ExportPreviewScope>
-      {/* 模式切换一行：左端尺寸、中间「原图预览 / 版面预览」、右端预览状态（生成中 / 重取）、导完印记与「换一个位置」。
-          尺寸原来在预览下面单占一行（2026-12-17 维护者：那一片连同缩略卡一起整理），现在并进这一行，左栏不多一行字 */}
+      {/* 预览上方一行，两端对齐（agy：尺寸靠左、模式居中时左紧右空）：左端尺寸（+ 与磁盘原件不一致的 ⓘ）、预览状态与导完印记；
+          右端「换一个位置」与「原图预览 / 版面预览」，分别贴预览框的左右沿。尺寸原来在预览下面单占一行（2026-12-17 维护者），现在并进这一行 */}
       <div
         data-export-preview-toolbar
         data-export-preview-mode={effectiveMode}
-        className="relative mb-2.5 flex min-h-7 shrink-0 items-center justify-center"
+        className="mb-2.5 flex min-h-7 shrink-0 items-center justify-between gap-3"
       >
-        <span className="absolute left-0 flex max-w-[calc(50%-6rem)] items-center gap-0.5">
-          <span
-            data-export-preview-size
-            className="type-meta min-w-0 truncate tabular-nums text-ink-3"
-            title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : sizeLabel}
-          >
-            {sizeLabel}
-            {canvasScaleNote && <span data-export-canvas-scale-note className="sr-only"> · {canvasScaleNote}</span>}
-          </span>
-          {originNote && (
-            <IconButton
-              label={originNote}
-              iconSize="sm"
-              data-export-origin-note-info
-              data-loud={originLoud || undefined}
-              className={originLoud ? "text-warn-content" : undefined}
+        <span className="type-meta flex min-w-0 items-center gap-2 text-ink-3">
+          <span className="flex min-w-0 items-center gap-0.5">
+            <span
+              data-export-preview-size
+              className="min-w-0 truncate tabular-nums"
+              title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : sizeLabel}
             >
-              <Info size={ICON_SIZE.sm} />
-            </IconButton>
-          )}
-        </span>
-        <Segmented<ExportPreviewMode>
-          value={effectiveMode}
-          onChange={onPreviewModeChange}
-          ariaLabel={ex("previewModeLabel")}
-          data-testid="export-preview-mode"
-          className="grid w-44 shrink-0 grid-cols-2"
-          items={[
-            { value: "figure", label: ex("previewModeFigure") },
-            {
-              value: "manuscript",
-              label: ex("previewModeLayout"),
-              disabled: !canPreviewManuscript,
-              title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
-            },
-          ]}
-        />
-        <span className="type-meta absolute right-0 flex max-w-[calc(50%-6rem)] items-center justify-end gap-2 text-ink-3">
+              {sizeLabel}
+              {canvasScaleNote && <span data-export-canvas-scale-note className="sr-only"> · {canvasScaleNote}</span>}
+            </span>
+            {originNote && (
+              <IconButton
+                label={originNote}
+                iconSize="sm"
+                data-export-origin-note-info
+                data-loud={originLoud || undefined}
+                className={originLoud ? "text-warn-content" : undefined}
+              >
+                <Info size={ICON_SIZE.sm} />
+              </IconButton>
+            )}
+          </span>
           <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
           {signoffFormats && (
             <span data-export-signoff className="inline-flex min-w-0 items-center gap-1 font-medium text-ink-2" title={ex("signoffReady", { formats: signoffFormats })}>
@@ -3112,6 +3101,8 @@ function ExportPreviewPane({
               <span className="truncate">{ex("signoffReady", { formats: signoffFormats })}</span>
             </span>
           )}
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
           {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
             <Button
               variant="ghost"
@@ -3119,12 +3110,28 @@ function ExportPreviewPane({
               data-export-manuscript-cycle
               title={ex("previewLayoutCycleHint")}
               onClick={onCycleSlot}
-              className="-mr-2 gap-1 px-2 text-xs text-ink-3 hover:text-ink"
+              className="gap-1 px-2 text-xs text-ink-3 hover:text-ink"
             >
               <RefreshCw size={ICON_SIZE.xs} aria-hidden />
               <span>{ex("previewLayoutCycle")}</span>
             </Button>
           )}
+            <Segmented<ExportPreviewMode>
+              value={effectiveMode}
+              onChange={onPreviewModeChange}
+              ariaLabel={ex("previewModeLabel")}
+              data-testid="export-preview-mode"
+              className="grid w-44 shrink-0 grid-cols-2"
+              items={[
+                { value: "figure", label: ex("previewModeFigure") },
+                {
+                  value: "manuscript",
+                  label: ex("previewModeLayout"),
+                  disabled: !canPreviewManuscript,
+                  title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
+                },
+              ]}
+            />
         </span>
       </div>
       {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，

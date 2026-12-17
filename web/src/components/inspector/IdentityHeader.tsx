@@ -23,7 +23,7 @@ import { listJoin } from '@/i18n/format'
 import { isCopyGid } from '@/lib/figureElementCopy'
 import { overrideCounts } from '@/lib/overrideCounts'
 import { switchKindOf, switchTargets } from '@/lib/shapeSwitch'
-import { MOD } from '@/lib/utils'
+import { cn, MOD } from '@/lib/utils'
 import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
 import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
 import { useDocumentStore } from '@/store/documentStore'
@@ -82,7 +82,8 @@ function IdentityFrame({
   menu: ReactNode
 }) {
   return (
-    <header data-identity className="mx-3 mb-1 flex shrink-0 flex-col pt-2">
+    // 没有路径行时名字离页签近了：顶上多留 4px（agy）
+    <header data-identity className={cn('mx-3 mb-1 flex shrink-0 flex-col', path || chips ? 'pt-2' : 'pt-3')}>
       {/* 路径行：p 是稳定结构（用例按 `header p` 找面包屑），一行 24 高 */}
       {(path || chips) && (
         <p data-identity-path className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
