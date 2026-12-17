@@ -24,6 +24,7 @@
     {"path": "tests/test_docs_only_fast_lane.py", "why": "docs-only 快车道的看护"},
     {"path": "tests/test_agents_rules_index.py", "why": "速查表 ↔ 细则与每份指令的棘轮上限"},
     {"path": "tests/test_legal_contribution_policy.py", "why": "CLA 判定链的看护"},
+    {"path": "tests/test_cla_stale_group_failfast.py", "why": "CLA 陈旧组快速失败（cla-stale-failfast 只在两次复核确认候选已不在队列时取消本 run）与收集重试的看护"},
     {"path": "tests/test_cla_workflow_service_mode.py", "why": "cla-check 步骤原样执行的看护（含合并组 budget_deferred 的等待步：只延后不判定）"},
     {"path": "scripts/check_lab_freshness.py", "why": "lab/main 72 小时新鲜度判据（issue #287）：改阈值 / 上下文名等于改门禁尺子"},
     {"path": "tests/test_lab_freshness.py", "why": "Lab 新鲜度门禁与 lab-ci 定时派发形状的看护"},

@@ -517,7 +517,8 @@ jobs:
               if [ "$n" -ge 3 ] || ! grep -Eqi 'HTTP 5[0-9][0-9]|timed? ?out|connection (reset|refused)|unexpected EOF|no such host|temporary failure|TLS handshake' "$e"; then
                 rm -f "$o" "$e"; return 1
               fi
-              echo "::notice::gh 调用遇到 5xx / 网络错误（第 $n 次），${CLA_GH_RETRY_DELAY:-10} 秒后重试。"
+              # 提示必须走 stderr：调用方把 stdout 整个收进 JSON 文件 / 变量，混进一行就让 jq 解析失败。
+              echo "::notice::gh 调用遇到 5xx / 网络错误（第 $n 次），${CLA_GH_RETRY_DELAY:-10} 秒后重试。" >&2
               n=$(( n + 1 ))
               sleep "${CLA_GH_RETRY_DELAY:-10}"
             done

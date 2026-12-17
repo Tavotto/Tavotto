@@ -352,10 +352,18 @@ class TestGhRetry:
 
     def test_one_503_then_success(self, sandbox):
         self._flaky(sandbox, "gh: HTTP 503", 1)
-        r = _run(sandbox, self._script("gh_retry flaky > out.txt\ncat out.txt"))
+        r = _run(sandbox, self._script('out=$(gh_retry flaky); printf "%s" "$out"'))
         assert r.returncode == 0, r.stderr
         assert r.stdout.count("ok-payload") == 1 and "partial" not in r.stdout, "半截输出不得混入"
         assert self._attempts(sandbox) == 2
+
+    def test_recovered_call_stdout_is_exactly_the_payload(self, sandbox):
+        """#3071 评审 P1：重试提示若写到 stdout，会混进调用方收集的 JSON，恢复了的请求照样让 jq 解析失败。"""
+        self._flaky(sandbox, "gh: HTTP 503", 1)
+        r = _run(sandbox, self._script('out=$(gh_retry flaky); printf "%s" "$out"'))
+        assert r.returncode == 0, r.stderr
+        assert r.stdout == "ok-payload", r.stdout
+        assert "::notice::" in r.stderr, "提示仍要出现在 stderr，日志里看得到重试"
 
     def test_persistent_5xx_gives_up_after_three_attempts(self, sandbox):
         self._flaky(sandbox, "gh: HTTP 502", 99)
