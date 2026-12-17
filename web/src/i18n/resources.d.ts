@@ -8623,7 +8623,7 @@ export default interface Resources {
       "saveErrorBody": "改动已暂存，尚未写入磁盘。",
       "tooNewBody": "{{product}} 没有打开它，文件没有改动。升级后再试。",
       "tooNewTitle": "这份排版来自更新的 {{product}}",
-      "updateCheckFailed": "没能检查更新，请确认网络后再点一次。",
+      "updateCheckFailed": "未能检查更新，请稍后重试。",
       "updateFound": "有新版 {{version}}。",
       "updateInstall": "下载并更新",
       "updateNone": "已经是最新版，这份排版要等新版发布才能打开。",

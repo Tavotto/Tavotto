@@ -101,7 +101,7 @@
       "file": "store/failureExit.ts",
       "key": "docBanner.updateCheckFailed",
       "count": 1,
-      "reason": "用户点的是「检查更新」，多半是网络不通；菜单项仍在，网络恢复后再点就是原动作，没有别的出路可给。"
+      "reason": "用户点的是「检查更新」，已自动重查一次仍没成（多半是网络不通）；菜单项仍在，稍后再点就是原动作，没有别的出路可给。"
     },
     {
       "file": "components/VersionDialog.tsx",
