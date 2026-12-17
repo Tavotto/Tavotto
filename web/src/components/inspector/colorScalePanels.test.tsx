@@ -24,6 +24,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { requireOne } from '@/test/requireOne'
 import { ElementInspector } from './ElementInspector'
 import { colorScalePartner } from './ColorScaleLink'
 import { colormapAliasGids } from '@/lib/colormapAlias'
@@ -247,8 +248,8 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
       ],
     }
     await mount(gid, { manifest: manifestOf(cb) })
-    await click(host.querySelector('[data-fold="more"] > button'))
-    expect(host.querySelector('[data-fold="more"] > button')?.getAttribute('aria-expanded')).toBe('true')
+    await click(requireOne(host, '[data-fold="more"] > button'))
+    expect(requireOne(host, '[data-fold="more"] > button').getAttribute('aria-expanded')).toBe('true')
     const toggle = rowOf('outline_visible')?.querySelector('[role="switch"]')
     expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await click(toggle)
