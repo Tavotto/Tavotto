@@ -95,6 +95,10 @@
   - 内置不给 `tavotto_refresh_project`：界面自己会刷新。
   - 宿主不给 `pick_file`（系统文件选择框）：宿主弹不了 Tavotto 的窗口，改回 `next: ask_user` 请用户说路径。
   - 宿主的 `propose_fix` 改成 `next: ask_user`：同一个确认，换成宿主自己的问答。
+- **`LOOP_NATIVE`（循环自己的原语，不算缺口）**：内置循环里读写候选文件、跑一段 Python、问答、结束这类原语（`figure_edit` / `convert_to_editable` /
+  `data_prepare` 的文件与 `check` 工具、`ask_user`、`finish`、`write_conversion_target`）。宿主 Agent 自带等价能力，
+  对应的**任务级**入口另以工具补齐（转成可编辑 = 第 3 期 `tavotto_convert`，整理数据 = 第 7 期 `tavotto_data_prepare`，修复 = 第 2 期）。
+  目录把它们单列一桶，parity 用例要求每个工具恰属于「两边都有 / `EXCLUDED` / `KNOWN_GAPS` / `LOOP_NATIVE`」之一。
 - 宿主侧调用修复工具时，`tier` 为 `user_env` / `listed` / `outward` 的动作照样要用户点头：宿主没有 Tavotto 卡片，一律走 `explicit_confirm` 两步。
 
 ### 六、隐私与网关
