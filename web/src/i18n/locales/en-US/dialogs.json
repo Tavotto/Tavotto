@@ -1300,7 +1300,6 @@
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
-      "tagline": "Figure layout and parameterized chart editing for papers",
       "telemetry": {
         "autoProps": "Every record carries: app version, operating system, CPU architecture, and how it was installed (desktop, pipx, pip, source). Deliberately absent: hostname, user name, Python path, interface language, time zone and screen size.",
         "detailsTitle": "What gets sent",
@@ -3244,8 +3243,7 @@
     },
     "pass": "Pass",
     "learn": {
-      "line": "{{pro}} includes built-in AI and more external review links",
-      "link": "Learn about {{pro}}"
+        "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {

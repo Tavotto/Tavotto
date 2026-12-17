@@ -1353,7 +1353,6 @@
     "tierUnverifiable": "Cannot be checked automatically",
     "basisLabel": "Checked against",
     "basisAria": "Checked against: {{name}}",
-    "basisHintDefault": "Choose a target journal to check against its submission requirements.",
     "basisHintJournal": "Checked against {{journal}}’s submission requirements. Each item cites its source.",
     "tierNeeds": "Needs attention",
     "tierNeedsAria_one": "Needs attention, {{count}} item",

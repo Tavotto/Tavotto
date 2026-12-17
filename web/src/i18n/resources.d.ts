@@ -3036,7 +3036,6 @@ export default interface Resources {
         "title": "{{pro}} 功能"
       },
       "learn": {
-        "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
         "link": "了解 {{pro}}"
       },
       "pass": "通行证",
@@ -3528,7 +3527,6 @@ export default interface Resources {
         "privacyTitle": "隐私与数据",
         "source": "获取源代码",
         "support": "支持 {{product}}",
-        "tagline": "论文图排版与参数化图表编辑",
         "telemetry": {
           "autoProps": "每条记录只带应用版本、操作系统、CPU 架构和安装渠道。",
           "detailsTitle": "会发送哪些数据",
@@ -6259,7 +6257,6 @@ export default interface Resources {
       "ariaThresholdValues": "当前 {{current}}，检查阈值 {{expected}}",
       "ariaValues": "当前 {{current}}，要求 {{expected}}",
       "basisAria": "检查依据：{{name}}",
-      "basisHintDefault": "选择目标期刊后，将按其投稿要求逐项检查。",
       "basisHintJournal": "按《{{journal}}》投稿要求检查，每项均注明要求出处。",
       "basisLabel": "检查依据",
       "cardFixTip_other": "修复这里能自动修的 {{count}} 项（含建议），可撤销",

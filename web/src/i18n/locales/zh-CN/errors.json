@@ -1343,7 +1343,6 @@
     "tierUnverifiable": "无法自动检查",
     "basisLabel": "检查依据",
     "basisAria": "检查依据：{{name}}",
-    "basisHintDefault": "选择目标期刊后，将按其投稿要求逐项检查。",
     "basisHintJournal": "按《{{journal}}》投稿要求检查，每项均注明要求出处。",
     "tierNeeds": "需要处理",
     "tierNeedsAria_other": "需要处理，{{count}} 项",
