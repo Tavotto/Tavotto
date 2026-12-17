@@ -1,4 +1,5 @@
 import { currentProjectId } from '@/lib/session'
+import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { useProjectPreparationStore, keyOfTarget, scriptTarget, finishedWithFigures } from '@/store/projectPreparationStore'
 import { isBusyPhase, scriptRunEpoch, useScriptRunStore, whenScriptIdle } from '@/store/scriptRunStore'
 
@@ -29,11 +30,14 @@ const ranOnce = new Map<string, number>()
 const memoKey = (t: Pick<AutoRunTarget, 'script' | 'runConfig'>) =>
   `${currentProjectId() ?? ''}\u0000${t.script}\u0000${t.runConfig ?? ''}`
 
+/** 捕获行的运行配置与请求的是否同一种（判据同 `sameRun`：缺席 / null 都按空串） */
+const sameConfig = (a: string | null | undefined, b: string | null | undefined) => (a ?? '') === (b ?? '')
+
 /** 这个脚本本会话已经成功跑过（导出自动跑过 / 试运行捕获过 / 准备会话跑出过图）：不重跑 */
 export function ranThisSession(t: Pick<AutoRunTarget, 'script' | 'runConfig'>): boolean {
   if (ranOnce.get(memoKey(t)) === scriptRunEpoch()) return true
-  const phase = useScriptRunStore.getState().byScript[t.script]?.phase
-  if (phase === 'captured_one' || phase === 'captured_many') return true
+  const row = useScriptRunStore.getState().byScript[t.script]
+  if ((row?.phase === 'captured_one' || row?.phase === 'captured_many') && sameConfig(row.runConfig, t.runConfig)) return true
   const entry = useProjectPreparationStore.getState().entries[keyOfTarget(scriptTarget(t.script))]
   return !!entry && entry.pj === currentProjectId() && finishedWithFigures(entry.report)
 }
@@ -57,27 +61,30 @@ export async function runScriptsForExport(
   const ok: AutoRunTarget[] = []
   const failed: AutoRunTarget[] = []
   const done: Array<{ t: AutoRunTarget; good: boolean }> = []
+  // 发起那一刻的项目代际：每次等待返回、每次起新运行之前都核对，变了立即停手（按「已中止」返回）
+  const owner = captureProjectEpoch(scriptRunEpoch)
   for (const t of targets) {
-    if (opts.signal?.aborted) break
+    if (opts.signal?.aborted || !owner.still()) break
     const prior = done.find((d) => sameRun(d.t, t))
     if (prior) {
       ;(prior.good ? ok : failed).push(t)
       continue
     }
-    const good = await runOne(t, timeoutMs, opts.signal)
+    const good = await runOne(t, timeoutMs, opts.signal, owner)
+    if (!owner.still()) break
     done.push({ t, good })
     ;(good ? ok : failed).push(t)
   }
   return { ok, failed }
 }
 
-async function runOne(t: AutoRunTarget, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
+async function runOne(t: AutoRunTarget, timeoutMs: number, signal: AbortSignal | undefined, owner: ProjectEpochGuard): Promise<boolean> {
   if (ranThisSession(t)) return true
   let timedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => { timedOut = true; resolve('timeout') }, timeoutMs) })
   try {
-    return await runBeforeDeadline(t, deadline, () => timedOut, signal)
+    return await runBeforeDeadline(t, deadline, () => timedOut, signal, owner)
   } finally {
     clearTimeout(timer)
   }
@@ -87,11 +94,13 @@ async function runBeforeDeadline(
   t: AutoRunTarget,
   deadline: Promise<'timeout'>,
   isTimedOut: () => boolean,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  owner: ProjectEpochGuard,
 ): Promise<boolean> {
+  if (!owner.still()) return false
   // 别的入口正在跑同一个脚本：等它跑完（同脚本后端只许一个在跑），之后按结果判
   if ((await Promise.race([whenScriptIdle(t.script).then(() => 'idle' as const), deadline])) === 'timeout') return false
-  if (signal?.aborted) return false
+  if (signal?.aborted || !owner.still()) return false
   if (ranThisSession(t)) return true
   const store = useScriptRunStore.getState()
   const epoch = scriptRunEpoch()
@@ -104,8 +113,9 @@ async function runBeforeDeadline(
     return false
   }
   if (scriptRunEpoch() !== epoch) return false
-  const phase = useScriptRunStore.getState().byScript[t.script]?.phase
-  const good = phase === 'captured_one' || phase === 'captured_many'
+  if (!owner.still()) return false
+  const row = useScriptRunStore.getState().byScript[t.script]
+  const good = (row?.phase === 'captured_one' || row?.phase === 'captured_many') && sameConfig(row.runConfig, t.runConfig)
   if (good) ranOnce.set(memoKey(t), epoch)
   return good
 }

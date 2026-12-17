@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetAutoRunMemoForTests, ranThisSession, runScriptsForExport } from '@/lib/exportAutoRun'
+import { setCurrentProjectId } from '@/lib/session'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 
 const settleWith = (script: string, phase: string) =>
@@ -55,5 +56,47 @@ describe('runScriptsForExport', () => {
     ctrl.abort()
     await runScriptsForExport([{ id: 'a.pdf', script: 'a.py' }], { signal: ctrl.signal })
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('同一脚本两种运行配置：第一种捕获的行不能替第二种报成功，要真跑', async () => {
+    const run = vi.fn(async (script: string, cfg?: string | null) => {
+      useScriptRunStore.setState((st) => ({ byScript: { ...st.byScript, [script]: { phase: 'captured_one', runConfig: cfg ?? undefined } as never } }))
+    })
+    useScriptRunStore.setState({ run } as never)
+    const a = { id: 'a.svg', script: 'a.py', runConfig: 'cfg1' }
+    const b = { id: 'b.svg', script: 'a.py', runConfig: 'cfg2' }
+    const out = await runScriptsForExport([a, b])
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run).toHaveBeenNthCalledWith(2, 'a.py', 'cfg2')
+    expect(out.ok).toHaveLength(2)
+    expect(ranThisSession(b)).toBe(true)
+    expect(ranThisSession({ script: 'a.py', runConfig: 'cfg3' })).toBe(false)
+  })
+
+  it('跨脚本等待期间切项目：不在新项目里起旧目标的脚本，按已中止返回', async () => {
+    setCurrentProjectId('pj-A')
+    const run = vi.fn(async (script: string) => settleWith(script, 'captured_one'))
+    useScriptRunStore.setState({ run, byScript: { 'a.py': { phase: 'running' } as never } } as never)
+    const p = runScriptsForExport([{ id: 'a.pdf', script: 'a.py' }])
+    await Promise.resolve()
+    setCurrentProjectId('pj-B')
+    useScriptRunStore.getState().clear() // resetForNewProject 释放等待
+    const out = await p
+    expect(run).not.toHaveBeenCalled()
+    expect(out.ok).toHaveLength(0)
+    setCurrentProjectId(null)
+  })
+
+  it('第一张图运行期间切项目：外层循环不再启动后面的图', async () => {
+    setCurrentProjectId('pj-A')
+    const run = vi.fn(async (script: string) => {
+      setCurrentProjectId('pj-B')
+      useScriptRunStore.getState().clear()
+      settleWith(script, 'captured_one')
+    })
+    useScriptRunStore.setState({ run } as never)
+    await runScriptsForExport([{ id: 'a.pdf', script: 'a.py' }, { id: 'b.pdf', script: 'b.py' }])
+    expect(run).toHaveBeenCalledTimes(1)
+    setCurrentProjectId(null)
   })
 })
