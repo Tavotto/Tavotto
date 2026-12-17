@@ -630,6 +630,7 @@
     "change_plan_script_not_applied": "This script change hasn’t been applied yet.",
     "change_plan_script_restore_conflict": "The script changed again, so it wasn’t restored.",
     "change_plan_superseded": "This change was replaced by your newer request.",
+    "change_plan_stopped": "Stopped.",
     "r_object_absent": "The script has no plot named \"{{object}}\". Store the plot in a variable, for example {{object}} <- ggplot(...), and enter that name as the plot object.",
     "r_packages_missing": "This R is missing these packages: {{packages}}",
     "r_package_missing": "The script needs the R package {{package}}, which is not installed. Run install.packages(\"{{package}}\") in R and try again.",

@@ -362,3 +362,110 @@ def test_supersede_after_the_budget_is_spent_keeps_the_partial_as_an_incomplete_
     assert len(state["runs"]) == 1, "额度已用完：新代次不再起 Agent"
     assert out["state"] == "ready", out
     assert out["plan"]["incomplete"] == {"reason": "agent_budget"}
+
+
+# --------------------------------------------------------------------------- 停止（§六 24，用户点「停止」）
+def _stop(client, plan_id):
+    return client.post(f"/api/change-plans/{plan_id}/stop")
+
+
+def test_stop_with_a_partial_publishes_an_incomplete_card_even_without_relay_budget(
+    sc, monkeypatch
+):
+    """停止且有半成品 → ready + incomplete stopped；接力预算没打开（budget 为空）也出，先收下半成品再取消。"""
+    _m, client, _figs, state = sc
+    st = _install(sc, monkeypatch, [{"block": True, "partial": HALF}])
+    pid = _start_old(sc, st)
+    resp = _stop(client, pid)
+    assert resp.status_code == 202 and resp.get_json()["plan_id"] == pid
+    out = wait(client, pid)
+    assert out["state"] == "ready", out
+    assert out["plan"]["incomplete"] == {"reason": "stopped"}
+    assert st.keep == ["sid0"] and st.cancelled == ["sid0"], "先收下半成品、再取消"
+    assert len(state["runs"]) == 1
+
+
+def test_stop_without_any_change_ends_as_change_plan_stopped(sc, monkeypatch):
+    _m, client, _figs, _state = sc
+    st = _install(sc, monkeypatch, [{"block": True, "partial": None}])
+    pid = _start_old(sc, st)
+    assert _stop(client, pid).status_code == 202
+    out = wait(client, pid)
+    assert out["state"] == "failed" and out["code"] == "change_plan_stopped", out
+    assert out.get("plan") is None
+
+
+def test_stop_prefers_the_completed_candidate_over_the_partial(sc, monkeypatch):
+    """停止时这一轮其实已经做完（完成的 new_bytes）：优先用它（与交接同一套挑法）。"""
+    _m, client, _figs, _state = sc
+    st = _install(sc, monkeypatch, [{"partial_bytes": HALF}])
+    st.on_run = lambda _n: [cp.stop(t.project, t.id) for t in list(cp._TASKS.values())]
+    pid = _script_post(client).get_json()["plan_id"]
+    out = wait(client, pid)
+    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
+    assert cp.script_new_bytes(cp._TASKS[pid].project, pid) == NEW.encode(), (
+        "完成的候选优先于半成品"
+    )
+
+
+def test_stop_does_not_start_the_next_relay_round(sc, monkeypatch):
+    """停止后不再起下一轮：本轮额度用完本可接力（预算已打开、有半成品），停止标记已置位时接力间隙不再起。"""
+    m, client, _figs, state = sc
+    _install(sc, monkeypatch, [_cut(1), {}])
+    real_log = m.LOG
+
+    class _Log:
+        def __getattr__(self, name):
+            real = getattr(real_log, name)
+
+            def call(msg, *a, **k):
+                if name == "info" and "接力" in str(msg):
+                    for t in list(cp._TASKS.values()):
+                        cp.stop(t.project, t.id)
+                return real(msg, *a, **k)
+
+            return call
+
+    monkeypatch.setattr(m, "LOG", _Log())
+    pid = _script_post(client).get_json()["plan_id"]
+    out = wait(client, pid)
+    assert len(state["runs"]) == 1, "停止之后不再起第二轮"
+    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out
+
+
+def test_stop_is_idempotent_and_ended_or_unknown_tasks_are_409(sc, monkeypatch):
+    _m, client, _figs, _state = sc
+    st = _install(sc, monkeypatch, [{"block": True, "partial": HALF}])
+    pid = _start_old(sc, st)
+    first, again = _stop(client, pid), _stop(client, pid)
+    assert first.status_code == again.status_code == 202
+    assert first.get_json() == again.get_json() or again.get_json()["stopped"] is True
+    assert wait(client, pid)["state"] == "ready"
+    ended = _stop(client, pid)
+    assert ended.status_code == 409 and ended.get_json()["code"] == "change_plan_unknown"
+    unknown = _stop(client, cp.new_plan_id())
+    assert unknown.status_code == 409 and unknown.get_json()["code"] == "change_plan_unknown"
+
+
+def test_stop_refuses_non_script_and_superseded_tasks(tmp_path):
+    plain, _ = cp.begin("p9", "a.py", None)  # 非脚本方案（kind 为空）
+    assert cp.stop("p9", plain.id) is None and not plain.stopped
+    script, _ = cp.begin("p9", "b.py", None, kind="script")
+    new, _ = cp.begin("p9", "b.py", None, supersede=script, kind="script")
+    assert cp.stop("p9", script.id) is None, "已被替代的旧代次不再接受停止"
+    assert cp.stop("p9", new.id) is new and new.stopped
+    with pytest.raises(cp.PlanFailure):  # 已停止的不能再被替代
+        cp.begin("p9", "b.py", None, supersede=new, kind="script")
+    for t in (plain, script, new):
+        cp.finish(t)
+
+
+def test_stop_during_a_round_that_could_relay_stops_there(sc, monkeypatch):
+    """本轮额度用完本可接力，但停止在这一轮期间已置位：不接力，直接用这一轮的半成品出「未完成」卡。"""
+    _m, client, _figs, state = sc
+    st = _install(sc, monkeypatch, [_cut(1), {}])
+    st.on_run = lambda _n: [cp.stop(t.project, t.id) for t in list(cp._TASKS.values())]
+    pid = _script_post(client).get_json()["plan_id"]
+    out = wait(client, pid)
+    assert len(state["runs"]) == 1
+    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "stopped"}, out

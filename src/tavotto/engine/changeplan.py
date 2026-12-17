@@ -108,6 +108,8 @@ ERROR_CODES = (
     "change_plan_script_restore_conflict",
     # 执行中途追加消息（ADR 0243 §六 24）：旧代次被新一代替代、不出卡（前端不会把它当成结果展示）
     "change_plan_superseded",
+    # 用户在脚本方案生成中点了「停止」且没有留下任何改动（ADR 0243 §六 24：有改动则出「未完成」卡，reason = stopped）
+    "change_plan_stopped",
 )
 
 #: 没处理的意见的一句话原因（闭集短码；界面文案归前端）。
@@ -196,6 +198,7 @@ MESSAGES = {
     "change_plan_script_not_applied": "这份脚本修改还没有应用",
     "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复",
     "change_plan_superseded": "这次修改已被你补充的新要求取代",
+    "change_plan_stopped": "已停止",
 }
 
 
@@ -3796,6 +3799,9 @@ class Task:
     kind: str = ""
     #: 已被新一代替代（ADR 0243 §六 24）：不再申请网关任务 / 起进程，晚到的结果不发布；与 `cancelled` 一样在 `_LOCK` 里判
     superseded: bool = False
+    #: 用户点了「停止」（ADR 0243 §六 24）：不再起新一轮，当前会话取消但收下半成品；与 `cancelled`（放弃、不出卡）/ `superseded` 分开——
+    #: 晚到的结果照常发布（有改动出「未完成」卡，没改动以 `change_plan_stopped` 结束）
+    stopped: bool = False
     #: 任何结束路径（`finish`）都会置位：新一代据此等旧代次收尾
     done: threading.Event = field(default_factory=threading.Event)
     #: 旧代次收尾时留给新一代的东西：`{start, spent, spent_unknown, budget, comments}`（替代时才有）
@@ -3839,6 +3845,7 @@ def begin(
                 or running is not supersede
                 or running.cancelled
                 or running.superseded
+                or running.stopped
             ):
                 raise PlanFailure("change_plan_busy")
             running.superseded = True
@@ -3858,6 +3865,23 @@ def finish(task: Task, *, code: str = "", detail: str = "", params: dict | None 
         if _BY_FIGURE.get((task.project, task.figure)) == task.id:
             _BY_FIGURE.pop((task.project, task.figure), None)
         task.done.set()
+
+
+def stop(project: str, plan_id: str) -> Task | None:
+    """用户点「停止」（ADR 0243 §六 24）：只对运行中、未取消、未被替代的**脚本方案**任务，在 `_LOCK` 里置 `stopped`（幂等）。
+    → 任务；不满足（不是脚本方案 / 已结束 / 已取消 / 已被替代 / 别的项目）→ None。"""
+    with _LOCK:
+        task = task_of(project, plan_id)
+        if (
+            task is None
+            or task.kind != "script"
+            or task.state != "running"
+            or task.cancelled
+            or task.superseded
+        ):
+            return None
+        task.stopped = True
+        return task
 
 
 def task_of(project: str, plan_id: str) -> Task | None:

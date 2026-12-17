@@ -16976,6 +16976,24 @@ def api_change_plans_supersede(plan_id: str):
     return resp
 
 
+@app.post("/api/change-plans/<plan_id>/stop")
+def api_change_plans_stop(plan_id: str):
+    """用户在脚本方案生成中点「停止」（ADR 0243 §六 24）：只对运行中的**脚本方案**任务，标 `task.stopped`（与 `cancelled` / `superseded` 分开）。
+    编排循环随后取消当前会话（先收下半成品）、不再起下一轮；有可用半成品（完成的候选优先，否则半成品）→ 出方案、`incomplete = {reason: "stopped"}`
+    （接力预算没打开也出）；没有改动 → 以 `change_plan_stopped` 结束。回 202 `{plan_id, state: "running", phase, stopped: true}`，同一个 plan_id 继续轮询；
+    幂等（重复 stop 回同样结果）。不是脚本方案 / 已结束 / 已取消 / 已被替代 / 别的项目 → 409 `change_plan_unknown`。"""
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("invalid_change_plan")
+    ctx = current_ctx()
+    task = engine_changeplan.stop(ctx.id, plan_id)
+    if task is None:
+        return _change_plan_error("change_plan_unknown", 409)
+    resp = jsonify({"plan_id": task.id, "state": "running", "phase": task.phase, "stopped": True})
+    resp.status_code = 202
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def _change_plan_thread(
     ctx,
     task,
@@ -17301,12 +17319,12 @@ def _change_plan_script_compute(
         cancel_sent = False
 
         def _stop() -> None:
-            # 被替代（没被用户取消）的旧代次：先要求取消后仍收下半成品、再取消（交给新一代）
-            if task.superseded and not task.cancelled:
+            # 被替代 / 被用户「停止」（没被放弃）的代次：先要求取消后仍收下半成品、再取消（交给新一代 / 出「未完成」卡）
+            if (task.superseded or task.stopped) and not task.cancelled:
                 engine_ai.keep_partial_on_cancel(sid)
             engine_ai.cancel(sid, str(root))
 
-        if task.cancelled or task.superseded:
+        if task.cancelled or task.superseded or task.stopped:
             # 申请网关任务 / 起进程期间被取消或替代（§六 23）：不等第一次轮询，马上停
             _stop()
             cancel_sent = True
@@ -17315,7 +17333,7 @@ def _change_plan_script_compute(
             if outcome is not None:
                 break
             if (
-                task.cancelled or task.superseded or time.monotonic() > deadline
+                task.cancelled or task.superseded or task.stopped or time.monotonic() > deadline
             ) and not cancel_sent:
                 _stop()
                 cancel_sent = True
@@ -17399,6 +17417,22 @@ def _change_plan_script_compute(
     while exhausted is None:
         # 接力间隙（上一轮已结束、下一轮还没起）：已取消 / 已被替代就不再起（§六 23）
         _refuse_if_stale(run_start)
+        if task.stopped:
+            # 用户已点「停止」：不再起新一轮（不申请网关任务、不起进程）；手里有接力来的半成品就当这一轮的结局，没有就是没改动
+            try:
+                disk_bytes = b0_bytes if b0_bytes is not None else script_path.read_bytes()
+            except OSError:
+                raise ec.PlanFailure("change_plan_figure_changed") from None
+            outcome = {
+                "status": "cancelled",
+                "error": "stopped",
+                "outcome": None,
+                "new_bytes": None,
+                "partial_bytes": run_start if run_start != start_bytes else None,
+                "base_bytes": disk_bytes,
+                "reply": "",
+            }
+            break
         run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
         outcome = _agent_once(run_hooks, run_start)
         spent += int(outcome.get("spent_micro") or 0)
@@ -17416,6 +17450,7 @@ def _change_plan_script_compute(
             or no_relay
             or spent >= budget
             or task.cancelled
+            or task.stopped
             or time.monotonic() > deadline
             or ec.sha256_bytes(nxt) in seen
         ):
@@ -17428,8 +17463,28 @@ def _change_plan_script_compute(
     # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
     # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
     incomplete: dict | None = None
+    stopped = task.stopped and not task.cancelled
     partial = _plan_relay_next(outcome) if budget else None
-    if (
+    if stopped:
+        # 用户点了「停止」（§六 24）：留下已改好的部分，与交接同一套挑法（完成的候选优先，否则半成品）；接力预算没打开也出
+        partial = None
+        for cand_bytes in (outcome.get("new_bytes"), outcome.get("partial_bytes")):
+            if (
+                isinstance(cand_bytes, bytes)
+                and cand_bytes
+                and len(cand_bytes) <= ec.SCRIPT_MAX_BYTES
+            ):
+                partial = cand_bytes
+                break
+        if (
+            partial is not None
+            and partial not in (outcome["base_bytes"], b0_bytes, start_bytes)
+            and ec.sha256_bytes(partial) not in seen
+        ):
+            incomplete = {"reason": "stopped"}
+        else:
+            raise ec.PlanFailure("change_plan_stopped")
+    elif (
         partial is not None
         and not task.cancelled
         and ec.sha256_bytes(partial) not in seen
