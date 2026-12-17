@@ -9,7 +9,7 @@ import { licenseHas } from '@/store/licenseStore'
 import { ICON_SIZE, IconSlot } from '../ui/Icon'
 import { LayoutGrid, ListChecks, MessageSquare, Sparkles, Upload } from '../ui/icons'
 import { FieldGroup, FormSection } from '../ui/FormSection'
-import { Popover } from '../ui/Popover'
+import * as RT from '@radix-ui/react-tooltip'
 import { SCENE_H, SCENE_W } from '@/lib/quickLayoutDemo'
 
 const ps = (key: string, values?: Record<string, unknown>) =>
@@ -77,7 +77,7 @@ function FeatureRow({
       onPointerEnter={scene ? show : undefined}
       onPointerLeave={scene ? hide : undefined}
       onFocus={scene ? () => setOpen(true) : undefined}
-      // 点一下也是「看演示」：拦下 Radix 触发器的开 / 关切换（否则悬停已打开时一点就关上）
+      // 点一下也是「看演示」：Radix 气泡按下就收，这里再打开
       onClick={scene ? (e) => { e.preventDefault(); setOpen(true) } : undefined}
       onBlur={scene ? hide : undefined}
       className={cn(
@@ -91,7 +91,7 @@ function FeatureRow({
       <span className={cn('min-w-0 shrink-0 text-base', included === false ? 'text-ink-3' : 'text-ink')}>
         {ps(`features.${id}.name`, { product: PRODUCT_NAME })}
       </span>
-      <span className={cn('min-w-0 flex-1 truncate text-right text-sm', included === false ? 'text-ink-faint' : 'text-ink-3')}>
+      <span className="min-w-0 flex-1 truncate text-right text-sm text-ink-3">
         {ps(`features.${id}.line`)}
       </span>
     </div>
@@ -99,25 +99,29 @@ function FeatureRow({
   if (!scene) return row
   const { Comp, w, h } = scene
   return (
-    <Popover
-      trigger={row}
-      open={open}
-      onOpenChange={(v) => !v && hide()}
-      keepFocus
-      side="left"
-      align="center"
-      offset={12}
-      width={360}
-      flush
-      ariaLabel={ps(`features.${id}.name`, { product: PRODUCT_NAME })}
-    >
-      <div className="bg-canvas" style={{ aspectRatio: `${w} / ${h}` }} data-pro-feature-demo={key}>
-        {open && (
-          <Suspense fallback={null}>
-            <Comp theme={theme} />
-          </Suspense>
-        )}
-      </div>
-    </Popover>
+    // 演示只看不点，用气泡（Tooltip）而不是 Popover：Popover 自带 FocusScope，挂着时把 Pro 对话框的焦点圈暂停，
+    // 收起动画那一下 Tab 会跑出对话框（a11y-1-0-surfaces 的焦点纪律用例）。气泡没有焦点圈，也不给触发器挂 aria-expanded。
+    <RT.Root open={open} onOpenChange={(v) => !v && hide()}>
+      <RT.Trigger asChild>{row}</RT.Trigger>
+      <RT.Portal>
+        <RT.Content
+          data-popover
+          side="left"
+          align="center"
+          sideOffset={12}
+          style={{ width: 360 }}
+          aria-label={ps(`features.${id}.name`, { product: PRODUCT_NAME })}
+          className="pointer-events-none z-tooltip overflow-hidden rounded-lg border border-border bg-surface shadow-pop origin-[var(--radix-tooltip-content-transform-origin)] data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
+        >
+          <div className="bg-canvas" style={{ aspectRatio: `${w} / ${h}` }} data-pro-feature-demo={key}>
+            {open && (
+              <Suspense fallback={null}>
+                <Comp theme={theme} />
+              </Suspense>
+            )}
+          </div>
+        </RT.Content>
+      </RT.Portal>
+    </RT.Root>
   )
 }
