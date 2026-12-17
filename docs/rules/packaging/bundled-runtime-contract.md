@@ -35,8 +35,8 @@ Python，首次渲染也不联网：
   ModuleNotFoundError 出现。产物在仓库根的 `runtime/`，进 .gitignore，并在
   pyproject 里显式 exclude（wheel/sdist 绝不能被它污染）。
 - **架构范围如实记录**（ADR 0076）：macOS **按架构各发一个 dmg**——arm64 与
-  x86_64 都 `shipped: true`，Intel 那份只在原生 Intel runner（`macos-26-intel`）上
-  构建与冒烟。不产出 universal2——科学栈 wheel 分架构发布，硬拼没验证过。
+  x86_64 都 `shipped: true`，Intel 那份目前只在原生 Intel runner（`macos-26-intel`）上
+  构建与冒烟（ADR 0076 2026-12-17 修订已决定改为 arm64 + Rosetta 构建、真 Intel 终验 job 证明，实施 PR 合入前以此处为准）。不产出 universal2——科学栈 wheel 分架构发布，硬拼没验证过。
   shipped 的 macOS 目标 == 发行矩阵里的 macOS 腿架构（`test_every_shipped_macos_target_has_a_native_desktop_leg`）。
 - **`engine/runtime.py` 是路径判断的唯一出处**（frozen 的 `_MEIPASS` / exe 同级 /
   源码树 / `TAVOTTO_RUNTIME_DIR` 覆盖）。这一段**全程 os.path 拼字符串，一个
