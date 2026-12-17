@@ -1,0 +1,21 @@
+{
+ "commits": [
+  {
+   "sha": "0000000000000000000000000000000000000002",
+   "date": "2026-12-10T07:00:00Z",
+   "files": null
+  }
+ ],
+ "ci": {
+  "0000000000000000000000000000000000000002": [
+   {
+    "job": "backend-fast (3.10, 9)",
+    "tests": [
+     "tests/test_b.py::test_y"
+    ],
+    "first_error": "KeyError: 'k'",
+    "log_status": "ok"
+   }
+  ]
+ }
+}

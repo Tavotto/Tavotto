@@ -1,0 +1,3 @@
+2026-12-16T05:01:00.0000000Z [31mFAILED[0m tests/test_a.py::test_x[case-1] - AssertionError: assert 3 == 4
+2026-12-16T05:01:00.1000000Z FAILED tests/test_b.py::test_y - KeyError: 'k'
+2026-12-16T05:01:00.2000000Z ##[error]Process completed with exit code 1.

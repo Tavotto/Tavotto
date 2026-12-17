@@ -256,13 +256,45 @@ def test_deleted_file_is_recognized_and_its_symbols_get_consumers(repo, tmp_path
     assert "M" in _risks(packet)
 
 
+def _pair(pid, row, auth, cons, checks):
+    return {
+        "id": pid,
+        "doc_row": row,
+        "authoritative": auth,
+        "consumers": cons,
+        "entries": [],
+        "checks": checks,
+        "allowed_diff": "测试夹具",
+    }
+
+
+def _pairs_index(tmp_path: Path, pairs: list[dict]) -> Path:
+    p = tmp_path / "pairs.json"
+    p.write_text(
+        json.dumps({"schema_version": 1, "pairs": pairs}, ensure_ascii=False), encoding="utf-8"
+    )
+    return p
+
+
 def test_same_origin_pair_hit_by_either_side_or_guard(repo, tmp_path):
-    pairs = tmp_path / "pairs.md"
-    pairs.write_text(
-        "  | 两侧 | 看护 |\n  | --- | --- |\n"
-        "  | `engine/foo.py` ↔ `web/src/lib/foo.ts` | `tests/golden/foo_vectors.json` |\n"
-        "  | `engine/bar.py` ↔ `web/src/lib/bar.ts` | `tests/test_bar.py` |\n",
-        encoding="utf-8",
+    pairs = _pairs_index(
+        tmp_path,
+        [
+            _pair(
+                "foo",
+                "`engine/foo.py` ↔ `web/src/lib/foo.ts`",
+                ["src/tavotto/engine/foo.py"],
+                ["web/src/lib/foo.ts"],
+                ["tests/golden/foo_vectors.json"],
+            ),
+            _pair(
+                "bar",
+                "`engine/bar.py` ↔ `web/src/lib/bar.ts`",
+                ["src/tavotto/engine/bar.py"],
+                ["web/src/lib/bar.ts"],
+                ["tests/test_bar.py"],
+            ),
+        ],
     )
     _two_commits(
         repo,
@@ -273,7 +305,10 @@ def test_same_origin_pair_hit_by_either_side_or_guard(repo, tmp_path):
     assert _run(repo, out, "--pairs", str(pairs)) == 0
     packet = json.loads((out / "packet.json").read_text(encoding="utf-8"))
     assert [p["label"].split("`")[1] for p in packet["pairs"]] == ["engine/foo.py"]
-    assert packet["pairs"][0]["changed_sides"] == ["engine/foo.py"]
+    assert packet["pairs"][0]["changed_sides"] == ["src/tavotto/engine/foo.py"]
+    # 另一侧没碰到：packet 点名它，并给出看护的检查命令（只提示，不要求改）
+    assert packet["pairs"][0]["untouched"]["consumers"] == ["web/src/lib/foo.ts"]
+    assert packet["pairs"][0]["other_side_untouched"] is True
     assert "M" in _risks(packet)
     # 只改看护用例也点名这一行
     _commit(repo, {"tests/test_bar.py": "def test_b():\n    assert 1\n"}, "guard")
@@ -298,12 +333,21 @@ def test_same_origin_pair_hit_by_either_side_or_guard(repo, tmp_path):
     )
     g = json.loads((out / "packet.json").read_text(encoding="utf-8"))
     assert g["pairs"][0]["changed_guards"] == ["tests/test_bar.py"] and "M" in _risks(g)
+    assert g["pairs"][0]["commands"] == ["python3 -m pytest tests/test_bar.py -q"]
 
 
 def test_no_pair_hit_for_unlisted_file(repo, tmp_path):
-    pairs = tmp_path / "pairs.md"
-    pairs.write_text(
-        "  | `engine/foo.py` ↔ `web/foo.ts` | `tests/test_foo.py` |\n", encoding="utf-8"
+    pairs = _pairs_index(
+        tmp_path,
+        [
+            _pair(
+                "foo",
+                "`engine/foo.py` ↔ `web/foo.ts`",
+                ["src/tavotto/engine/foo.py"],
+                ["web/foo.ts"],
+                ["tests/test_foo.py"],
+            )
+        ],
     )
     _two_commits(repo, {"src/other/x.py": "a = 1\n"}, {"src/other/x.py": "a = 2\n"})
     out = tmp_path / "o3"
@@ -539,29 +583,52 @@ def test_cli_runs_under_isolated_python(repo, tmp_path):
     assert (out / "packet.json").is_file() and (out / "packet.md").is_file()
 
 
-def test_pair_tokens_cover_toml_txt_and_module_qualified_forms():
-    """Codex #3044 P2：总表里的 `pyproject.toml` / `requirements.txt` 与「目录/模块.符号」写法都要能匹配到真文件。"""
-    rows = PR._path_tokens(
-        "`pyproject.toml` ↔ `requirements.txt`；`engine/changeplan.MAX_INSTRUCTION_CHARS` ↔ "
-        "`web/src/lib/x.ts::fn` · `_private_helper` · `--index-url`"
-    )
-    assert rows == [
-        "pyproject.toml",
-        "requirements.txt",
-        "engine/changeplan.*",
-        "web/src/lib/x.ts",
+def test_pre_review_has_no_matching_logic_of_its_own(monkeypatch):
+    """别留两套匹配逻辑（ADR 0244 第二期）：同源对的解析与命中都交给 pair_impact.py，pre_review 只做适配。
+
+    按行为验，不按源码字符串：把 pair_impact 的 load_index / analyze 换成桩，pre_review 的结果必须
+    完全由桩决定——桩说命中哪对就是哪对（哪怕改动文件与那对毫不相干），桩说不命中就一对也没有。
+    """
+    sentinel = [
+        {
+            "id": "stub",
+            "doc_row": "stub",
+            "authoritative": ["only/in/stub.py"],
+            "consumers": ["only/in/stub.ts"],
+            "entries": [],
+            "checks": [],
+            "allowed_diff": None,
+        }
     ]
-    pairs = [{"label": "p", "sides": rows, "guard": []}]
-    hit = PR.match_pairs(pairs, ["src/tavotto/engine/changeplan.py"])
-    assert hit and hit[0]["changed_sides"] == ["engine/changeplan.*"]
-    assert PR.match_pairs(pairs, ["requirements.txt"])[0]["changed_sides"] == ["requirements.txt"]
-    # 模块名只按整段匹配：changeplan_extra.py 不算 changeplan
-    assert not PR.match_pairs(pairs, ["src/tavotto/engine/changeplan_extra.py"])
+    loaded = []
+    monkeypatch.setattr(PR.PI, "load_index", lambda path: loaded.append(path) or sentinel)
+    assert PR.load_pairs(PR.PAIRS) is sentinel and loaded == [PR.PAIRS]
+
+    calls = []
+
+    def fake_analyze(pairs, paths):
+        calls.append((pairs, list(paths)))
+        return [
+            {
+                "id": "stub",
+                "changed": {"authoritative": ["only/in/stub.py"], "consumers": [], "checks": []},
+            }
+        ]
+
+    monkeypatch.setattr(PR.PI, "analyze", fake_analyze)
+    hits = PR.match_pairs(sentinel, ["unrelated/file.md"])
+    assert calls == [(sentinel, ["unrelated/file.md"])]
+    assert [h["id"] for h in hits] == ["stub"]
+    assert hits[0]["changed_sides"] == ["only/in/stub.py"]
+
+    monkeypatch.setattr(PR.PI, "analyze", lambda pairs, paths: [])
+    assert PR.match_pairs(sentinel, ["only/in/stub.py"]) == []
+    assert PR.PAIRS.name == "same-origin-pairs.json"
 
 
 def test_real_registry_resolves_module_qualified_sides():
-    """对着仓库真实的同源对总表：改 engine/changeplan.py / deprepair.py 都能点名到对应的行。"""
-    pairs = PR.load_pairs(PR.ROOT / "docs/rules/repo/same-origin-pairs.md")
+    """对着仓库真实的同源对索引：改 engine/changeplan.py / deprepair.py / pyproject.toml 都能点名到对应的对。"""
+    pairs = PR.load_pairs(PR.PAIRS)
     for f in (
         "src/tavotto/engine/changeplan.py",
         "src/tavotto/engine/deprepair.py",

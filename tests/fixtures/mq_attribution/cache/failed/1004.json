@@ -1,0 +1,31 @@
+{
+ "schema": 1,
+ "run_id": 1004,
+ "pr": 103,
+ "group_prs": [
+  103
+ ],
+ "head_sha": "00000000000000000000000000000000000003ec",
+ "base_sha": "0000000000000000000000000000000000002329",
+ "conclusion": "failure",
+ "started": "2026-12-10T08:00:00Z",
+ "updated": "2026-12-10T08:30:00Z",
+ "wall_min": 40.0,
+ "jobs": [
+  {
+   "id": 1,
+   "name": "frontend-test (3/4)",
+   "conclusion": "failure",
+   "duration_min": 20.0,
+   "failed_steps": [
+    "Run pnpm test (shard 3/4)"
+   ],
+   "tests": [
+    "src/foo/barPanel.test.tsx > 面板 > 画色条"
+   ],
+   "first_error": "AssertionError: expected null to be truthy",
+   "infra_signals": [],
+   "log_status": "ok"
+  }
+ ]
+}

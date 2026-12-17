@@ -796,8 +796,8 @@
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
     "link": {
-      "emptyLinked": "No usable data files were found in this data folder yet.",
-      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "emptyLinked": "No data files in this folder",
+      "invalid": "Connected data folder not found",
       "reconnect": "Reconnect",
       "change": "Change data folder",
       "disconnect": "Disconnect data folder",
@@ -812,7 +812,7 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "empty": "No data files in this project yet",
       "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
@@ -1081,7 +1081,7 @@
         "checking": "Checking the result…",
         "cancelling": "Stopping…"
       },
-      "cancelTip": "Stop this preparation. The original file is not modified.",
+      "cancelTip": "Stop this preparation",
       "ready": "Preparation complete",
       "failed": "{{reason}}.",
       "keptOld": "{{reason}}. The previous prepared table is still in use.",
@@ -1302,7 +1302,7 @@
       "commentsN_other": "{{count}} comments",
       "notesN_one": "{{count}} note",
       "notesN_other": "{{count}} notes",
-      "summaryScript": "Script edited: +{{added}} −{{removed}}. Your script isn’t touched until you apply",
+      "summaryScript": "Script edited: +{{added}} −{{removed}}",
       "summaryScriptIncomplete": "Partly done (+{{added}} −{{removed}}). Your script isn’t touched until you apply",
       "appliedScript": "Applied · script updated",
       "applyFailedScript": "Couldn’t apply. The script wasn’t changed",

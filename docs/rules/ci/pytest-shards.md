@@ -103,6 +103,15 @@ order: 50
   不用 `faulthandler.dump_traceback_later(exit=True)`：它全进程只有一个定时器，会和 pytest 内置的
   `faulthandler_timeout` 互相覆盖，也打不出 nodeid。10-20 的那几次取消**不是挂死**而是慢（见 #1226
   的结论评论）：所以 900 秒只管真挂死，慢的那类由 `[slow-test]` 时间线和权重重算处理。
+- **整片会话上限与落盘证据（#3057，2026-12-17）**：用例级看门狗管不到「整片慢」——2026-12-17 Windows 第 7 片
+  没有一条用例超过 102 秒、整片却慢到 2.4 倍，跑满 90 分钟被取消，日志里看不出停在哪。三条腿的 pytest 步骤另设
+  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 50 / Windows 60 / macOS 75 分钟，约为近 40 个合并组成功分片最大值的
+  +19%～+30%）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
+  `TAVOTTO_TEST_EVIDENCE_DIR` 下的 `pytest-progress.txt`（每条用例开始时覆写）与 `hang-report.txt`，由
+  `if: always()` 的「分片证据」artifact 带走——取消 / 超时后这一步实测照跑，日志流取不回时证据仍在。step 超时 =
+  会话上限 + 3 分钟，只兜计时线程失灵；backend-fast job 超时 90 → 65（整 job 最长 43 分钟）。**runner 失联**
+  （job 注释 "lost communication with the server"、后续步骤无结论）机器已不在，这些都救不了，只能事后按形状识别。
+  合同在 `tests/test_hang_watchdog.py`（会话 + 2～10 分钟 ≤ step < job，会话上限 ≥ 实测最大值 × 1.15）；套件变长或加片要回头量。
 - **用例结束时不许留下 render child（#1285，2026-10-22）**：同一个 pytest 进程里，某条用例经应用 / facade 用了进程级共享的
   `renderhost.shared()` 而没人关，`python -m tavotto.rendercore.renderchild` 就活到整片结束，之后同片里「此刻没有子进程」
   一类断言随分片组成随机红。`tests/conftest.py` 两个 autouse fixture（逻辑在 `tests/support/render_children.py`）：
