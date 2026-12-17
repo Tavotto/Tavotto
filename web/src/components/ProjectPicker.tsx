@@ -11,6 +11,7 @@ import {
   Search,
   TriangleAlert,
 } from '@/components/ui/icons'
+import { RecentThumb } from '@/components/home/RecentThumb'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { backendErrorText, type ProjectEntry, type RecentProject } from '@/lib/api'
 import { AppMenuButton } from './AppMenuButton'
@@ -42,7 +43,7 @@ import { HomeView } from './home/HomeView'
 import { Button } from './ui/Button'
 import { Card } from './ui/Card'
 import { EmptyState } from './ui/EmptyState'
-import { FIELD_BOX, FIELD_FOCUS_WITHIN } from './ui/fieldBox'
+import { FIELD_ACTION, FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION } from './ui/fieldBox'
 import { TooltipProvider } from './ui/Tooltip'
 
 export { DirBrowser, PathText }
@@ -251,13 +252,9 @@ function AllProjects({
               else if (!pathMode) openSelected()
             }}
           >
-            <div
-              className={cn(
-                FIELD_BOX,
-                FIELD_FOCUS_WITHIN,
-                'flex h-9 items-center gap-2 pl-3 pr-1 text-base',
-              )}
-            >
+            {/* 框右端一整截是按钮（2026-12-16 用户：不要输入框里套按钮），见 `FIELD_ACTION` */}
+            <div className={cn(FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION, 'h-9 text-base')}>
+              <span className="flex min-w-0 flex-1 items-center gap-2 pl-3 pr-2">
               <Search size={ICON_SIZE.md} aria-hidden className="shrink-0 text-ink-3" />
               <input
                 value={typed}
@@ -278,11 +275,13 @@ function AllProjects({
                 spellCheck={false}
                 autoComplete="off"
               />
+              </span>
               {pathMode ? (
                 <Button
                   type="submit"
                   size="md"
-                  className="shrink-0 text-ink-2"
+                  variant="secondary"
+                  className={cn(FIELD_ACTION, 'text-ink-2')}
                   disabled={!target || switching}
                   aria-label={
                     target?.kind === 'recent' ? t('picker.openMatch', { name: target.entry.name }) : undefined
@@ -292,19 +291,34 @@ function AllProjects({
                   {t('picker.openButton')}
                 </Button>
               ) : (
-                <span className="flex shrink-0 items-center gap-0.5">
-                  {/* 静默钮（ghost）：一屏的黑色填充钮只留给详情卡的「打开」；窄于 560px 只剩图标，文字留给读屏 */}
-                  <Button size="md" className="text-ink-2" disabled={switching} onClick={entry.startCreate}>
+                <>
+                  {/* 三截并排、各带分隔线（灰底次按钮：一屏的黑色填充钮只留给详情卡的「打开」）；窄于 560px 只剩图标，文字留给读屏 */}
+                  <Button
+                    size="md"
+                    variant="secondary"
+                    className={cn(FIELD_ACTION, 'text-ink-2')}
+                    disabled={switching}
+                    onClick={entry.startCreate}
+                  >
                     <FolderPlus size={ICON_SIZE.md} aria-hidden />
                     <span className="max-[559px]:sr-only">{t('picker.create')}</span>
                   </Button>
-                  <span aria-hidden className="h-4 w-px bg-border" />
-                  <ProjectPackageImportButton labelClassName="max-[559px]:sr-only" />
-                  <Button size="md" className="text-ink-2" disabled={switching} onClick={entry.startOpen}>
+                  <ProjectPackageImportButton
+                    variant="secondary"
+                    className={FIELD_ACTION}
+                    labelClassName="max-[559px]:sr-only"
+                  />
+                  <Button
+                    size="md"
+                    variant="secondary"
+                    className={cn(FIELD_ACTION, 'text-ink-2')}
+                    disabled={switching}
+                    onClick={entry.startOpen}
+                  >
                     <FolderOpen size={ICON_SIZE.md} aria-hidden />
                     <span className="max-[559px]:sr-only">{t('picker.browse')}</span>
                   </Button>
-                </span>
+                </>
               )}
             </div>
           </form>
@@ -408,7 +422,7 @@ function AllProjects({
 }
 
 /**
- * 详情卡（索引页右栏）：选中项目的「翻开页」——缩略图占位（最近列表不带画布数据，画不出缩略图：用 `.hatch-box`）、
+ * 详情卡（索引页右栏）：选中项目的「翻开页」——缩略图（与主页卡片同一个 `RecentThumb`；目录已不存在的是斜线占位）、
  * 名字、路径（教程副本只说「教程项目」）、上次打开；一颗黑色「打开」，旁边两个静默链接：
  * 「在 Finder 中打开」（只有桌面壳做得到，浏览器模式不摆）与「从列表移除」（只动列表、不删磁盘）。
  * 目录已不存在的项目没有可打开的东西：主按钮换成「从列表移除」，没有别的动作。
@@ -434,11 +448,12 @@ function ProjectDetail({
   return (
     <Card data-picker-detail padding="none" className="min-w-0 sm:sticky sm:top-0">
       <div className="p-1">
-        <span
-          aria-hidden
-          data-gone={!entry.exists || undefined}
-          className="hatch-box h-37 w-full rounded-md"
-        />
+        {entry.exists ? (
+          // 与主页最近项目卡片同一个缩略图格（懒取 `/api/projects/thumb`，取不到就是斜线），只是盒子大一号
+          <RecentThumb key={entry.path} path={entry.path} lastOpened={entry.last_opened} size="detail" />
+        ) : (
+          <span aria-hidden data-gone className="hatch-box h-37 w-full rounded-md" />
+        )}
       </div>
       <div className="px-3 pb-4 pt-3.5">
         <h2 className="type-heading truncate" title={entry.name}>

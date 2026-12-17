@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setLocale, t } from '@/i18n'
 import {
+  PROJECT_SECTIONS,
   resolveSection,
   SECTIONS,
   SettingsDialog,
@@ -61,6 +62,8 @@ const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement
 
 beforeEach(() => {
   document.body.innerHTML = ''
+  // 默认按「项目开着」量（九个分区全在）；主页那一组自己改成 none
+  useProjectStore.setState({ phase: 'open' })
   vi.stubGlobal(
     'fetch',
     vi.fn(() =>
@@ -135,6 +138,68 @@ describe('分区与深链', () => {
     expect(current()?.dataset.section).toBe('style')
     await act(async () => navButtons().find((b) => b.dataset.section === 'spec')!.click())
     expect(current()?.dataset.section).toBe('spec')
+  })
+})
+
+describe('主页（还没打开项目）上的设置（来信 TVM-3W7D）', () => {
+  it('只摆不依赖项目的分区；空掉的组不出组名', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    await open()
+    const want = SECTIONS.filter((id) => !PROJECT_SECTIONS.has(id))
+    expect(want).toEqual(['general', 'export', 'ai', 'diagnostics', 'about'])
+    expect(navButtons().map((b) => b.dataset.section)).toEqual(want)
+    expect(current()?.dataset.section).toBe('general')
+    expect([...nav().querySelectorAll('[data-nav-group]')].map((g) => (g as HTMLElement).dataset.navGroup)).toEqual([
+      'general',
+      'workflow',
+      'integrations',
+      'system',
+    ])
+  })
+
+  it('深链到只在项目里才有的那一页：停在「通用」；深链到摆着的那一页照常跳', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    await open('packages')
+    expect(current()?.dataset.section).toBe('general')
+    expect(useUiStore.getState().settingsSection).toBeNull()
+    await act(async () => {
+      useUiStore.setState({ settingsSection: 'about' })
+    })
+    await act(async () => {})
+    expect(current()?.dataset.section).toBe('about')
+  })
+
+  it('搜索只在摆着的分区里找', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    await open()
+    const input = document.querySelector('[data-settings-search]') as HTMLInputElement
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      set.call(input, st('section.packages'))
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(navButtons().map((b) => b.dataset.section)).not.toContain('packages')
+  })
+
+  it('方向键只在摆着的分区里走，走不到项目分区（Codex #3036）', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    // 从「诊断」起步（AI 分区在这个测试环境里没有 caps 假数据，不走进去）
+    await open('diagnostics')
+    const key = async (k: string) => {
+      await act(async () => {
+        nav().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+      })
+      return current()!.dataset.section
+    }
+    // 项目里 general 之后是「项目」；主页上要直接到「导出」
+    expect([await key('ArrowDown'), await key('ArrowDown'), await key('ArrowDown')]).toEqual(['about', 'general', 'export'])
+    expect([await key('ArrowUp'), await key('ArrowUp')]).toEqual(['general', 'about'])
+  })
+
+  it('诊断页不摆「记录拖动性能」（探针面板落在画布上）', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    await open('diagnostics')
+    expect(document.querySelector('[data-perf-probe-start]')).toBeNull()
   })
 })
 
@@ -242,19 +307,19 @@ describe('深链的返回：主对话框栈（审计 T35）', () => {
 })
 
 describe('页头、导航与内容列（2026-10-07 设计审计 §9.1）', () => {
-  it('每页一个页头：type-heading 的页名 + 一句说明；内容列 680 居中', async () => {
+  it('每页一个页头：type-heading 的页名，无导语；内容列 680 居中', async () => {
     await open('export')
     const header = document.querySelector('[data-settings-page-header]')!
     const h2 = header.querySelector('h2')!
     expect(h2.className).toContain('type-heading')
     expect(h2.textContent).toBe(st('section.export'))
-    expect(header.querySelector('p')!.textContent).toBe(st('pageDesc.export'))
+    expect(header.querySelector('p')).toBeNull()
     const wrap = document.querySelector('[data-content-mode]') as HTMLElement
     expect(wrap.style.maxWidth).toBe('680px')
     expect(wrap.className).toMatch(/\bmx-auto\b/)
   })
 
-  it.each(['general', 'diagnostics'] as const)('%s 页只有页名，没有目录式导语（界面精简 5971 第 12、13 条）', async (id) => {
+  it.each(['general', 'diagnostics', 'project', 'style', 'spec', 'export', 'packages', 'about'] as const)('%s 页只有页名，没有目录式导语（界面精简 5971 第 12、13 条）', async (id) => {
     await open(id)
     const header = document.querySelector('[data-settings-page-header]')!
     expect(header.querySelector('h2')!.textContent).toBe(st(`section.${id}`))

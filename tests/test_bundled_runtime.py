@@ -407,6 +407,22 @@ def test_probe_packages_reports_none_for_broken_interpreter(tmp_path):
     assert out == {"numpy": None, "scipy": None}
 
 
+def test_probe_packages_timeout_is_a_distinct_state_not_all_none(monkeypatch):
+    """#2517：探测子进程用满预算是「没问到」，不能折成「六个包全 None」（看起来像缺包 / 被拦截）。"""
+    import sys
+
+    monkeypatch.setattr(runtime, "PROBE_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(
+        runtime, "probe_args", lambda **k: ["-c", "import time; time.sleep(30)", "#"]
+    )
+    with pytest.raises(runtime.ProbeTimeout) as exc:
+        runtime.probe_packages(sys.executable, ["json"])
+    assert exc.value.code == "probe_timeout"
+    assert isinstance(
+        exc.value, runtime.ActivationUnavailable
+    )  # 调用方「瞬时、无结论」的那套处理原样适用
+
+
 def test_missing_dependency_is_recognised_from_traceback():
     """内置 runtime 只带常用科学栈。用户脚本 import rdkit 时甩一段
     ModuleNotFoundError 等于什么都没说，认出包名才谈得上给出口。"""

@@ -1033,6 +1033,10 @@ class Checker:
         ):
             out["color"] = c
             out.pop("x_kind", None)  # 场图的横坐标是位置，不是有序序列或「每个个体量到的值」
+        if (
+            plot.get("y_scale") == "log"
+        ):  # 闭集 `log`（缺省线性不用说）；真不真画由配方层按取值判（`ai_data_recipe._ys_positive`）
+            out["y_scale"] = "log"
         cand.extras["suggested"] = out
 
     def _fail(self, code: str, detail: str, run: TrialRun) -> str:
@@ -1371,7 +1375,7 @@ def candidate_script_dir(sid: str, project: str | Path, expected_sha: str) -> Pa
 
 
 def candidate_roles(sid: str) -> dict:
-    """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "x_kind"?: "ordered" | "measure", "group"?: 列, "color"?: 列}`（列名都在 `out.csv` 的表头里，已核过；`color` 只在
+    """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "x_kind"?: "ordered" | "measure", "y_scale"?: "log", "group"?: 列, "color"?: 列}`（列名都在 `out.csv` 的表头里，已核过；`color` 只在
     平面分布图——`x` / `y` 是两个位置坐标、`color` 是每个位置的量——时有）；没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""
     try:
         _cdir, meta = _load_meta(sid)

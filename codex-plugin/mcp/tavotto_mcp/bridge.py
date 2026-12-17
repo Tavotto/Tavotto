@@ -74,6 +74,7 @@ from .roots import (
     CODE_ROOT_TOO_BROAD,
     CODE_ROOTS_ERROR,
     CODE_ROOTS_NO_RESPONSE,
+    EMPTY_DESKTOP_EN,
     ROOTS_ENV,
     SOURCE_LOCAL_SCOPE,
     WORKSPACE_ENVS,
@@ -114,6 +115,20 @@ APPLY_RECEIPT_KEYS = (
 #: Codex 用来定位 `./mcp/server.py` 的那个 cwd，不是用户的工作区。
 _PLUGIN_DIR = canonical_path(os.path.join(os.path.dirname(__file__), "..", ".."))
 _ROOT_AUTHORITY = RootAuthority(_PLUGIN_DIR)
+
+
+def _desktop_open_projects() -> list[str] | None:
+    """宿主给了空文件夹时问桌面「此刻打开着哪些项目」（ADR 0009 §1c）。旧引擎 / 桌面不可用 → None（静默）。
+
+    只经 `_optional_engine("session_client")`：scoped 只读 token、回环直连、1 秒上限；这里不判任何路径。"""
+    client = _optional_engine("session_client")
+    query = getattr(client, "query_open_projects", None)
+    if not callable(query):
+        return None
+    return query(timeout=1.0)
+
+
+_ROOT_AUTHORITY.set_desktop_provider(_desktop_open_projects)
 #: 会话上限：一个 Codex 会话同时端着几十张图没有意义，而每个 worker 都是一个
 #: 常驻 Python 进程（几百 MB）。超了按最久未用淘汰。
 MAX_SESSIONS = 8
@@ -183,6 +198,7 @@ OPTIONAL_ENGINE_MODULES = (
     "runconfig",
     "runenv",
     "scriptargs",
+    "session_client",
     "specfix",
     "vecops",
     "vectoredit",
@@ -700,7 +716,7 @@ def _nt_rooted_escape(value: str, roots: list[str], resolve=lambda p: p) -> str 
     if not vdrive:
         return value  # `\x` / `/x` / `\` / `/`：有根无盘符，落点取决于 worker 的盘
     real = resolve(ntpath.normpath(value))
-    if local_scope_active():
+    if local_scope_active() or desktop_roots():
         return real if _judge_path(value, roots)[1] else None
     for root in roots:
         try:
@@ -919,6 +935,11 @@ def root_diagnostics() -> dict:
     return _ROOT_AUTHORITY.diagnostics()
 
 
+def desktop_roots() -> tuple[str, ...]:
+    """此刻并入的桌面项目根（宿主给了空文件夹时，ADR 0009 §1c）；没并入就是空。"""
+    return _ROOT_AUTHORITY.desktop_roots()
+
+
 def local_scope_active() -> bool:
     """这条连接此刻的根是不是「本机兜底」那一档（`roots.SOURCE_LOCAL_SCOPE`，ADR 0009 §1b）。"""
     return _ROOT_AUTHORITY.snapshot().source == SOURCE_LOCAL_SCOPE
@@ -1071,16 +1092,31 @@ def _judge_path(raw: str, roots) -> tuple[str, str | None]:
     - 其余档：最终真实路径在不在允许的根内（`canonical_path` = 内核同语义的 realpath）。"""
     real = canonical_path(raw)
     if local_scope_active():
-        try:
-            chain = _lookup_chain(raw)
-        except (OSError, ValueError):
-            return real, CODE_PATH_DENIED
-        if any(_scope_denied(p) for p in dict.fromkeys([*chain, real])):
-            return real, CODE_PATH_DENIED
+        return real, _credential_verdict(raw, real)
+    desk = tuple(d for d in desktop_roots() if d in roots)
+    host = [r for r in roots if r not in desk]
+    if any(_within(real, r) for r in host):
         return real, None
-    if any(_within(real, r) for r in roots):
-        return real, None
+    if desk and any(_within(real, d) or _within(os.path.normpath(raw), d) for d in desk):
+        # 桌面项目这一档比宿主声明的根更严：信任来源是「用户在桌面里打开过」，所以同样逐段走一遍、过凭据黑名单（§1c）
+        refused = _credential_verdict(raw, real)
+        if refused is not None:
+            return real, refused
+        if any(_within(real, d) for d in desk):
+            return real, None
     return real, CODE_PATH_OUT_OF_SCOPE
+
+
+def _credential_verdict(raw: str, real: str) -> str | None:
+    """`_lookup_chain` 走过的每个对象（每一段、每一跳链接自己）加最终真实路径，任一是凭据类 → `path_denied`；
+    解析中任何一步拿不准一律 `path_denied`（失败封闭）。本机兜底与桌面项目两档共用这一份。"""
+    try:
+        chain = _lookup_chain(raw)
+    except (OSError, ValueError):
+        return CODE_PATH_DENIED
+    if any(_scope_denied(p) for p in dict.fromkeys([*chain, real])):
+        return CODE_PATH_DENIED
+    return None
 
 
 def observe_mcp_client(protocol_version: str | None, capabilities, client_info) -> None:
@@ -1209,7 +1245,13 @@ def check_scope(path: str) -> str:
             recovery=failure.next_step,
             path=real,
         )
-    failure = WORKSPACE_FAILURES[CODE_PATH_OUT_OF_SCOPE]
+    failure = WORKSPACE_FAILURES[_ROOT_AUTHORITY.out_of_scope_code()]
+    extra = {}
+    if failure.code in EMPTY_DESKTOP_EN:
+        # 宿主给的是空文件夹：话术说清桌面这一头；英文对照给英文宿主 / 日志
+        extra = dict(
+            zip(("message_en", "recovery_en"), EMPTY_DESKTOP_EN[failure.code], strict=True)
+        )
     raise BridgeError(
         f"{failure.summary}不在范围内的是 {real}；当前允许的根: {os.pathsep.join(roots)}。",
         code=failure.code,
@@ -1217,6 +1259,7 @@ def check_scope(path: str) -> str:
         recovery=failure.next_step,
         roots=roots,
         path=real,
+        **extra,
     )
 
 

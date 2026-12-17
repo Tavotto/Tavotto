@@ -125,9 +125,17 @@ class Ledger:
     cached_in: int = 0
     #: 服务端工具（联网搜索）被用的总次数（只有次数）
     server_searches: int = 0
+    #: 各轮网关结算（`usage.charged_micro`）之和；没回结算头的轮次不计入，但会置 `charged_unknown`
+    charged_micro: int = 0
+    #: 有请求成功却没回 `X-Tavotto-Charged`：花费未知。只在设了 `max_spend_micro` 时才有意义（循环据此停手）
+    charged_unknown: bool = False
 
     def add(self, usage: Usage, ms: int) -> None:
         self.server_searches += usage.server_searches
+        if usage.charged_micro is None:
+            self.charged_unknown = True
+        else:
+            self.charged_micro += usage.charged_micro
         self.turns.append((usage.input_tokens, usage.output_tokens, ms))
         self.total_in += usage.input_tokens
         self.total_out += usage.output_tokens
@@ -354,8 +362,14 @@ class HttpModel:
                         raise RunnerFailure("network", detail) from None
                     if not isinstance(body, dict):
                         raise RunnerFailure("network", "bad_response")
-                    turn = self.wire.parse(body)
                     charged = _charged_micro(headers)
+                    try:
+                        turn = self.wire.parse(body)
+                    except RunnerFailure as exc:
+                        # 2xx 但终止于拒答 / 失败状态：这次请求照样结算，把结算带上，让循环的花费累计不漏算（逐调用预算）
+                        if exc.usage is not None and charged is not None:
+                            exc.usage.charged_micro = charged
+                        raise
                     if charged is not None:
                         turn.usage.charged_micro = charged
                     self._succeeded_wire = self.wire.name
@@ -765,6 +779,11 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             return _finish(
                 res, False, "budget", "time" if time.monotonic() >= deadline else "tokens"
             )
+        # 逐调用的请求预算（ADR 0243 §五）：发请求前判断。已结算 >= 上限，或某轮没回结算头（不知道花了多少）都停
+        if limits.max_spend_micro is not None and (
+            led.charged_unknown or led.charged_micro >= limits.max_spend_micro
+        ):
+            return _finish(res, False, "budget", "unsettled" if led.charged_unknown else "spend")
         hint = getattr(toolset, "budget_hint", "")
         if hint:
             used = led.total_in + led.total_out

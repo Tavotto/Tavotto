@@ -28,7 +28,7 @@ localhost 应用，而它暴露的是目录浏览、项目打开/创建、写回
 rebinding。Host 只认 `127.0.0.1:<port>` 一种写法；带 Origin 的请求必须
 严格同源；未认证请求对除首屏静态资源与 /api/version 之外的一切路径 401。
 
-桌面 sidecar 另有一枚**只读、只对 `GET /api/handoff/render-status` 有效**的 scoped token
+桌面 sidecar 另有一枚**只读、只对 `GET /api/handoff/render-status` 与 `GET /api/handoff/open-projects` 有效**的 scoped token
 （`SessionState.status_token`，随机、与 nonce / secret 无关），发布在 0600 文件里供 `tavotto open`
 查询「某项目某 stem 最近一次渲染成败」（ADR 0008 修订 2026-10-16）。它换不到 relaunch nonce，
 带去任何其它端点都是 401。AI 修复会话（ADR 0149 D3）的 MCP 回调同理：每个会话一枚 scoped token（`X-Tavotto-Fix-Token`），
@@ -62,6 +62,8 @@ RELAUNCH_PATH = session_client.RELAUNCH_PATH
 PING_PATH = "/api/session/ping"
 #: scoped 只读 token 唯一有效的路径（ADR 0008 修订 2026-10-16 / ADR 0131 第六节）
 HANDOFF_STATUS_PATH = session_client.HANDOFF_STATUS_PATH
+#: 同一枚 scoped token 的第二个只读端点：此刻打开着的项目（ADR 0009 §1c）
+OPEN_PROJECTS_PATH = session_client.OPEN_PROJECTS_PATH
 #: AI 修复会话的 MCP 回调头（ADR 0149 D3）：每个修复会话一枚 scoped token，只对该会话的 `tools` / `tool` 两个路径有效
 FIX_TOKEN_HEADER = "X-Tavotto-Fix-Token"
 _FIX_CALLBACK_RE = re.compile(r"^/api/ai/fix/([^/]+)/(tools|tool)$")
@@ -241,9 +243,9 @@ def install(flask_app) -> None:
             return None
         if state.valid_api_secret(request.headers.get(session_client.AUTH_HEADER)):
             return None
-        # scoped 只读 token：只认「GET 交接状态」这一个端点，其它路径一律不认
+        # scoped 只读 token：只认「GET 交接状态 / 打开着的项目」这两个端点，其它路径一律不认
         if (
-            p == HANDOFF_STATUS_PATH
+            p in session_client.STATUS_SCOPED_PATHS
             and request.method == "GET"
             and state.valid_status_token(request.headers.get(session_client.AUTH_HEADER))
         ):

@@ -200,6 +200,13 @@ def test_real_edits_ignores_only_the_structural_frame():
     assert m._real_edits([FRAME, COLOR]) and m._real_edits([COLOR])
 
 
+def test_real_edits_ignores_the_project_text_box_centering():
+    # ADR 0241 §二：项目默认的文字居中是记号，不是用户修改（前端 `hasRealEdits` 同源）
+    centering = {"gid": "figure", "prop": "text_box_centering", "value": "glyph"}
+    assert not m._real_edits([centering]) and not m._real_edits([FRAME, centering])
+    assert m._real_edits([centering, COLOR])
+
+
 def test_policy_joins_the_closed_set_with_its_own_pool_identity(tmp_path):
     assert SB in figcapture.SELECTED_ARTIFACT_POLICIES
     (tmp_path / "same.png").write_bytes(b"x")

@@ -708,6 +708,14 @@
         "title": "Heatmap",
         "why": "Each row is an item and each column a sample; colour shows the value."
       },
+      "heatmap_corr": {
+        "title": "Heatmap",
+        "why": "Rows and columns are the same variables; each cell's colour shows their correlation, red positive and blue negative."
+      },
+      "heatmap_square": {
+        "title": "Heatmap",
+        "why": "Rows and columns are the same items; each cell's colour shows the value between them."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
@@ -872,14 +880,12 @@
       "failedData": "That didn't draw.",
       "cancelled": "Cancelled. This file wasn't fully read.",
       "readAgain": "Read again",
-      "stripInfo": "First {{shown}} rows of {{total}} · {{columns}} columns",
       "expand": "Expand",
       "collapse": "Collapse"
     },
     "panel": {
       "mixed_one": "{{count}} cell is not a number",
       "mixed_other": "{{count}} cells are not numbers",
-      "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
@@ -943,6 +949,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "toggle": "Basis",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "replicates": "Sequentially numbered columns sharing a prefix are combined as replicates.",
       "replicatesSplit": "Draw columns separately",
@@ -955,6 +962,10 @@
       "xLog": "The x values increase geometrically and are shown on a log scale.",
       "xToLinear": "Use linear scale",
       "xToLog": "Use log scale",
+      "yLog": "The y axis uses a log scale.",
+      "yNonPositive": "The y values include zero or negative values; the axis stays linear.",
+      "yToLinear": "Use linear y scale",
+      "yToLog": "Use log y scale",
       "xBasis": {
         "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
         "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",
@@ -1248,6 +1259,18 @@
       "summaryAssistant": "Changed {{places}}",
       "summaryAssistantScript": "Changed {{places}}; the rest needs the script, so it wasn't touched",
       "summaryAssistantOther": "Changed {{places}}; the rest couldn't be changed directly",
+      "coverageNounText_one": "text item",
+      "coverageNounText_other": "text items",
+      "coverageNounElement_one": "element",
+      "coverageNounElement_other": "elements",
+      "coveragePartial_one": "{{count}} {{noun}} is set to {{value}}; the other {{rest}} could not be changed.",
+      "coveragePartial_other": "{{count}} {{noun}} are set to {{value}}; the other {{rest}} could not be changed.",
+      "coveragePartialGeneric_one": "{{count}} {{noun}} is updated; the other {{rest}} could not be changed.",
+      "coveragePartialGeneric_other": "{{count}} {{noun}} are updated; the other {{rest}} could not be changed.",
+      "coverageAll_one": "The {{noun}} is set to {{value}}.",
+      "coverageAll_other": "All {{count}} {{noun}} are set to {{value}}.",
+      "coverageAllGeneric_one": "The {{noun}} is updated.",
+      "coverageAllGeneric_other": "All {{count}} {{noun}} are updated.",
       "appliedAssistant": "Applied · changed {{places}}",
       "emptyAssistant": "This can't be done directly in the figure, so nothing changed",
       "emptyVector": "No content could be generated for the canvas, and the canvas remains unchanged. Please add more detail and try again.",

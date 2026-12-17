@@ -3218,8 +3218,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
         if x_is_date:
             L.append("        ax.xaxis_date()")
-        if recipe.scale == "log_x":
+        if recipe.scale in ("log_x", "log_xy"):
             L.append('        ax.set_xscale("log")')
+        if recipe.scale in ("log_y", "log_xy"):
+            L.append('        ax.set_yscale("log")')
         L += [
             "        mine = [i for i in range(len(YS)) if PANELS[i] == k]",
             "        if len(mine) > 1:",
@@ -3354,7 +3356,9 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
 
 def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     """热图（ADR 0178 修订 2026-12-15）：每行一个对象、每列一个样本，颜色表示原值，带色条；第一行在最上面。
-    亮度单调的顺序色图（sciviz G-022）、色阶取数据的最小 / 最大（G-023：中点要有语义，不凭有负数就发散）；不聚类、不标准化。"""
+    亮度单调的顺序色图（sciviz G-022）、色阶取数据的最小 / 最大（G-023：中点要有语义，不凭有负数就发散）；不聚类、不标准化。
+    方阵（`recipe.matrix_kind`，ADR 0178 修订 2026-12-17）画正方格；相关系数矩阵（`corr`）的 0 有确定含义，才用红蓝发散色、色阶固定 −1..1。
+    `matrix_kind` 为 None 时脚本与从前逐字相同。"""
     is_xlsx = _is_xlsx(entry)
     L = _header(entry, recipe, data_rel, "热图", is_xlsx)
     if is_xlsx:
@@ -3365,7 +3369,7 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"COLS = {list(recipe.y)!r}",
         f"CLABEL = {(next(iter(units)) if len(units) == 1 else '')!r}",
-        f"CMAP = {FIELD_SEQUENTIAL_CMAP!r}",
+        f"CMAP = {(FIELD_DIVERGING_CMAP if recipe.matrix_kind == 'corr' else FIELD_SEQUENTIAL_CMAP)!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
     ]
     L += ["", "", "def main():"]
@@ -3379,9 +3383,12 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         '    plt.rcParams["savefig.dpi"] = RASTER_DPI',
         f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
         "    art = ax.pcolormesh(",
-        '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,',
+        '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,'
+        if recipe.matrix_kind != "corr"
+        else '        d["z"], cmap=CMAP, vmin=-1.0, vmax=1.0, edgecolors="face", linewidth=0,',
         f"        rasterized=True, label=make_label({tag!r}),",
         "    )",
+        *(["    ax.set_aspect('equal')  # 行与列是同一组：正方格"] if recipe.matrix_kind else []),
         "    ax.set_xticks([i + 0.5 for i in range(len(d['cols']))])",
         "    ax.set_xticklabels(d['cols'])",
         "    ax.set_yticks([i + 0.5 for i in range(len(d['names']))])",

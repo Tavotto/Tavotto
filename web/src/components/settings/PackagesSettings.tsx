@@ -231,11 +231,15 @@ export function PackagesSettings() {
               <UserPackageRow key={u.distribution} pkg={u} locked={locked} onAction={start} />
             ))}
           </FieldGroup>
-        ) : (
+        ) : loading && !data ? (
           <FieldGroup data-packages-user-list>
-            <p className="type-caption">{loading && !data ? pk('loading') : term ? noMatch : pk('userEmpty')}</p>
+            <p className="type-caption">{pk('loading')}</p>
           </FieldGroup>
-        )}
+        ) : term ? (
+          <FieldGroup data-packages-user-list>
+            <p className="type-caption">{noMatch}</p>
+          </FieldGroup>
+        ) : null /* 一个包都没装过：不摆空卡，只留上面的输入框与按钮 */}
       </FormSection>
 
       {/* ---------------- 背景材料：内置包 · 技术详情（两条原地展开的行） ---------------- */}

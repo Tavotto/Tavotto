@@ -20,6 +20,7 @@ describe('basisOf：主句', () => {
 
   it('热图：不给依据行', () => {
     expect(basisOf({ title_code: 'heatmap', values: { y: ['s1', 's2', 's3', 's4'] }, facts: facts({ rows: 7, drawn: 7 }) })).toBeNull()
+    for (const code of ['heatmap_corr', 'heatmap_square']) expect(basisOf({ title_code: code, values: { y: ['a', 'b', 'c'] }, facts: facts({ rows: 3, drawn: 3 }) })).toBeNull()
   })
 
   it('占比图：一根 100% 的柱按数值个数写；部分 + 整体仍是每行一根柱', () => {

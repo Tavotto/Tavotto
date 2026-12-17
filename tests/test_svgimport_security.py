@@ -953,6 +953,46 @@ SHORT_MARGIN_S = 2.0
 #: 以「同一份输入不带任何检查直接解析一遍」的耗时作单位：真正漏查墙钟的循环是超线性的（修前 4 s 到 500 s 以上），照样抓得住
 SHORT_CALIBRATION_FACTOR = 5.0
 
+#: **机器此刻有多慢**——第二把尺（#2928）。上面那把「解析单位」只在输入上量一次、两次取快的、毫秒级，量不到
+#: 「这几秒里整台机器被抢占」：macOS 合并组 tspan-tail CPU 2.44 s > 2.42 s、Lab 同机 4 片并行 polyline 2.40 s > 2.31 s，
+#: 而同一用例在开发机上只要 0.05–0.10 s（预算 2.3 s 的 3%）——慢了约 30 倍。推断（未在 CI 上证实）：虚拟机里宿主把 vCPU
+#: 切走的那段时间会被客户机记成进程 CPU 时间，`process_time` 在那种负载下并不只量「自己的」CPU；本机把核数两倍的空转进程压上去
+#: 也复现不了（CPU 时间几乎不变），所以只有宿主级抢占才会这样。2.0 s 的常数余量对这种慢法没有任何弹性。
+#: 做法：用一段固定的、与被测代码同类的纯 Python / C 解析 / 正则负载（开发机上约 `_SPEED_NOMINAL_S`）在被测调用**前后**各量一次，
+#: 取较慢的那次；只有比「健康的慢」（`_SPEED_HEALTHY_FACTOR` 倍于开发机，普通 CI runner 在这以内）还慢时，才把常数余量按
+#: 倍数放大（封顶 `_SPEED_CAP`）。**按倍数放大而不是加常数**：归一到同一把尺上，「漏查墙钟的循环」（修前 4 s 到 500 s 以上）
+#: 在慢机器上照样超出放大后的预算；健康机器上预算与原来一字不差（倍数恒为 1）。
+_SPEED_NOMINAL_S = 0.030
+_SPEED_HEALTHY_FACTOR = 4.0
+_SPEED_CAP = 20.0
+_SPEED_DOC = (
+    "<svg xmlns='http://www.w3.org/2000/svg'>" + "<path d='M0 0L1 1 2 3'/>" * 24_000 + "</svg>"
+).encode()
+_SPEED_TEXT = " ".join(f"{i}.{i * 7}" for i in range(90_000))
+
+
+def _speed_once() -> float:
+    import re
+    from xml.etree import ElementTree as ET
+
+    t0 = time.process_time()
+    ET.fromstring(_SPEED_DOC)
+    n = 0
+    for i in range(450_000):
+        n += i & 7
+    re.findall(r"\d+", _SPEED_TEXT)
+    return time.process_time() - t0
+
+
+def _machine_speed() -> float:
+    """固定负载此刻的 CPU 用时（秒），三次取中位——取最小会又挑中「刚好快」的那一瞬，正是要避开的偏差"""
+    return sorted(_speed_once() for _ in range(3))[1]
+
+
+def _slowdown(measured_s: float) -> float:
+    """比「健康的慢」还慢多少倍（≥ 1，封顶 `_SPEED_CAP`）；健康机器恒为 1，预算不变"""
+    return min(_SPEED_CAP, max(1.0, measured_s / (_SPEED_NOMINAL_S * _SPEED_HEALTHY_FACTOR)))
+
 
 def _parse_unit(text: str) -> float:
     """本机把这份输入直接交给 XML 解析器（不经任何预算、墙钟检查）要多久：两次取快的那次"""
@@ -1105,6 +1145,7 @@ def test_short_wall_clock_bounds_every_construction(name, monkeypatch):
     text = _SHORT_CASES[name]()
     assert len(text.encode()) <= svgimport.MAX_BYTES, "构造超过了 MAX_BYTES：先调小再比"
     unit = _parse_unit(text)
+    speed_before = _machine_speed()
     w0, c0 = time.monotonic(), time.process_time()
     try:
         r = svgimport.import_svg(text)
@@ -1113,10 +1154,24 @@ def test_short_wall_clock_bounds_every_construction(name, monkeypatch):
         got = e.code
         assert got in _OK_CODES, got
     cpu, wall = time.process_time() - c0, time.monotonic() - w0
-    allowed = SHORT_DEADLINE_S + SHORT_MARGIN_S + SHORT_CALIBRATION_FACTOR * unit
+    slow = _slowdown(max(speed_before, _machine_speed()))
+    allowed = SHORT_DEADLINE_S + SHORT_MARGIN_S * slow + SHORT_CALIBRATION_FACTOR * unit
     assert cpu <= allowed, (
-        f"{name}: CPU {cpu:.2f}s / 墙钟 {wall:.2f}s ({got}), 允许 {allowed:.2f}s（解析单位 {unit:.3f}s）"
+        f"{name}: CPU {cpu:.2f}s / 墙钟 {wall:.2f}s ({got}), 允许 {allowed:.2f}s"
+        f"（解析单位 {unit:.3f}s，机器慢速倍数 {slow:.1f}）"
     )
+
+
+def test_slowdown_scale_is_inert_on_healthy_machines_and_bounded_on_slow_ones():
+    """#2928：健康机器（开发机的 4 倍以内，普通 CI runner 在此范围）预算与旧公式逐字相同；极慢才放大，且有封顶"""
+    assert _slowdown(0.0) == 1.0
+    assert _slowdown(_SPEED_NOMINAL_S) == 1.0
+    assert _slowdown(_SPEED_NOMINAL_S * _SPEED_HEALTHY_FACTOR) == 1.0
+    assert 1.0 < _slowdown(_SPEED_NOMINAL_S * 30) < _SPEED_CAP  # 失败样本里约 30 倍慢
+    assert _slowdown(1e6) == _SPEED_CAP
+    # 封顶后最大预算约 40 s：慢 20 倍的机器上，修前 4 s 级的漏查（≈80 s）、500 s 级的（≈万秒）仍然超
+    worst = SHORT_DEADLINE_S + SHORT_MARGIN_S * _SPEED_CAP
+    assert worst < 60
 
 
 # ---- 第三轮枚举补充：没有墙钟可查的循环要么设上限、要么查墙钟 ----

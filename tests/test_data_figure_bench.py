@@ -542,10 +542,10 @@ def test_suite_recommend_prints_the_ceiling_table_with_rules_only(tmp_path):
     out = tmp_path / "report.json"
     done = bench(tmp_path, "--suite", "recommend", "--arm", "rules", "--out", str(out))
     assert done.returncode == 0, done.stderr
-    assert "天花板测量（41 条" in done.stdout and "A2" in done.stdout
+    assert "天花板测量（43 条" in done.stdout and "A2" in done.stdout
     report = json.loads(out.read_text(encoding="utf-8"))
     t = report["tally"]
-    assert report["suite"] == "recommend" and report["arm"] == "rules" and t["cases"] == 41
+    assert report["suite"] == "recommend" and report["arm"] == "rules" and t["cases"] == 43
     assert t["rules_baseline"] <= t["rerank_ceiling"] <= t["universe_ceiling"] <= t["cases"]
     assert report["existing"]["given_not_in_universe"] == 0
 

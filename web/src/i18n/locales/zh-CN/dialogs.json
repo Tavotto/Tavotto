@@ -1962,7 +1962,6 @@
       "uninstallAria": "卸载 {{name}}",
       "update": "升级",
       "updateAria": "升级 {{name}}",
-      "userEmpty": "还没有安装过包。",
       "userTitle": "用户安装",
       "envSection": "环境",
       "builtinCountMeta": "{{count}} 个 · 只读",
@@ -1970,8 +1969,6 @@
       "moreAria": "{{name}} 的更多操作",
       "autoInstall": {
         "title": "已允许自动装包的环境",
-        "empty": "还没有环境被允许自动装包。",
-        "loading": "正在读取…",
         "revoke": "撤销"
       },
       "python": {
@@ -1995,7 +1992,6 @@
       "scripts": "可编辑来源",
       "switch": "切换项目…",
       "dirPlaceholder": "留空使用默认位置",
-      "effectivePath": "实际位置",
       "chooseFolder": "选择…",
       "useDefault": "恢复默认",
       "showFullPath": "显示 {{name}} 的完整路径",
@@ -2113,15 +2109,6 @@
       "integrations": "集成",
       "system": "系统"
     },
-    "pageDesc": {
-      "project": "当前项目的位置、运行环境与写回。",
-      "style": "图长什么样：字体、字号与线宽。",
-      "spec": "图要满足什么：投稿前检查用的规则。",
-      "export": "导出对话框打开时的默认选择。",
-      "ai": "连接一个 AI，就能用它改图和修复脚本。",
-      "packages": "这个项目的 Python 环境里装了什么。",
-      "about": "版本、更新与隐私。"
-    },
     "search": {
       "placeholder": "搜索设置",
       "label": "搜索设置",
@@ -2134,6 +2121,7 @@
         "tutorial": "教程 新手 提示 引导",
         "scripts": "脚本 来源 注册",
         "python": "python 解释器 环境 conda venv",
+        "workdir": "运行目录 工作目录 沙盒 脚本目录 项目根目录 相对路径 cwd",
         "writeBack": "写回 原始文件 覆盖 备份",
         "spec": "规范 期刊 检查 字号 栏宽",
         "formats": "格式 pdf png svg tiff eps",

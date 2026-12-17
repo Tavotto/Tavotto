@@ -102,6 +102,8 @@ function project(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   document.body.innerHTML = ''
   vi.stubGlobal(
     'fetch',
@@ -294,9 +296,8 @@ describe('T40 项目：路径可核实、默认值由控件表达', () => {
     expect(document.querySelector('[data-settings-anchor="project.current"] [data-setting-below]')!.textContent).toContain(FIGURES)
   })
 
-  it('目录留空时，这一刻真正在用的位置就写在输入框下面', async () => {
+  it('目录留空时，这一刻真正在用的位置就是这一行的路径', async () => {
     await open('project')
-    expect(bodyText()).toContain(st('project.effectivePath'))
     expect(bodyText()).toContain(EXPORTS)
     // 没设过时「恢复默认」停用并说为什么（禁用项第二行常驻原因）——在 ⋯ 里
     const items = await menuItems(rowMenu('project.exportDir'))

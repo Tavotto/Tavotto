@@ -43,7 +43,7 @@ descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大�
 | 本版之前保存的项目 | **不变**（保持排版框），属性栏一键切换 |
 | 脚本用了自定义框样式（`BoxStyle` 子类、`larrow` / `sawtooth` 等形状） | **不动**——用户已经自己处理过，再补一次就是双重补偿 |
 
-新旧项目靠文档里一个项目级字段区分：`text_box_centering: "glyph" | "layout"`，新建项目写 `"glyph"`；字段缺失 = `"layout"`
+新旧项目靠文档里一个项目级字段区分：`textBoxCentering: "glyph" | "layout"`（项目正文顶层，与其它顶层键同为 camelCase），新建项目写 `"glyph"`；字段缺失或不认识的值 = `"layout"`
 （旧项目）。按 ADR 0238，旧版本读到这个未知字段原样保留、不报错。
 
 **到引擎的路**（分期 3 实测后定）：引擎看不见文档，它只认每张图的 override 列表——热态、全量重放、缓存身份、
@@ -55,6 +55,14 @@ descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大�
   单个框采原样时永远采到脚本原样，撤掉它就回到项目默认——热态 == 全量重放。
 * 修改后的 .py：块末尾一句 `_bbox_default(fig)`，同一个判据（块里另记「这个框自己写过居中」）。值是 `layout`、
   或图上没有看得见的底框时这一条不写——新项目里一张没有底框的图，导出的脚本仍是原样。
+* **哪些图跟项目默认**（分期 3b，维护者 2026-12-16 选乙）：只有**本来就由引擎画**的图——脚本现画的 runtime 图、带真实修改的图、
+  用户点过「用脚本重画」的图。没改过、直接显示脚本自己存的 PDF / 位图原件的图不加（写回过的 PDF 带着与原件一致的基线放上来也算原件，`isJustBakedBaselineOf`）：这条从不成为重画的理由，原件照旧逐像素是
+  用户的文件；第一次改它、改由引擎画时一并带上（代价：那一下框里的字会跟着挪约 1 px）。计算图表不加。备选「新项目一律重画」
+  不取：每张图都要跑脚本，打开 / 导出变慢、画布不再是原件。
+  补 / 撤由 `web/src/lib/textBoxCentering.syncProjectCentering` 在文档每个写入口的收尾统一做（`documentStore` 的
+  commit / 事务 / `silent` / `applyDerivedUpdate`），撤销重做按同一条补丁走。它是记号不是修改：「N 项已修改」不数它
+  （`overrideCounts`），零编辑判据不把它当真实修改（`artifactValidation.hasRealEdits` ↔ `app._real_edits`）。
+  1.0.1 引擎不认识这个 prop：走 `future_props` 跳过、原样留在文件里。用更早版本往 glyph 项目里加的图，下一次提交时补上。
 * 零 override 时引擎不碰图：原生对比（Compatibility Guardian 的 `stage_fidelity`、夜跑像素基线）照旧逐像素比原生
   matplotlib，**不需要豁免**（初稿 §五 的「按项目字段跳过背景框 patch」作废）。
 
@@ -122,7 +130,7 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 2. 引擎框样式类 + `bbox_centering` override + 块写回 + 同源对拍 + 用例（`engine/glyphbox.py`；manifest 行与属性栏在分期 4，
    此前没有入口写这个 override，用户看不到变化）。
 3. 项目默认：3a 引擎图级 override `figure.text_box_centering` + 块 `_bbox_default` + 用例（`tests/test_text_box_project_default.py`，
-   无入口、用户看不到）；3b 前端项目字段读写与按字段给每张图落 override（新建项目仍不写 `glyph`）。
+   无入口、用户看不到）；3b 前端项目字段读写与按字段给每张图落 override（新建项目仍不写 `glyph`；范围按上文「哪些图跟项目默认」，看护 `web/src/store/textBoxCentering.test.ts`）。
    **新建项目写 `glyph` 这一处翻转与分期 4 的开关同一个 PR 上**：默认居中要和「能关」一起到用户手里，那个 PR 带发版说明。
    性能（本机 3.11，最小值）：每个居中的框每次绘制约多 0.1–0.6 ms（单行文字只量一次排版框），50 个框约多 4–25 ms。
 4. 属性栏开关（agy 审 → 维护者看真页面）。

@@ -62,7 +62,7 @@ order: 260
   （需要上下文才能判的数据语义——误差棒、拟合置信带、曲线可分辨——全在这档，**绝不替用户裁决**；
   2026-11-21 用户裁决修订：**客观可判定的数据 ↔ 编码不一致**可以进 warn，例如下条 V-001，仍不自动修）。
   **没登记的检查项兜底为 warn**，刻意不是 suggestion——忘了登记会让用户以为它通过了。
-- **`log-axis-nonpositive`（V-001，对数轴上有 ≤ 0 的值画不出来；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+- **`log-axis-nonpositive`（V-001，对数轴上有 ≤ 0 的值画不出来）**：
   事实是 axes 元素上的只读 `scale_domain`，产生者只有 `engine/manifest.scale_domain`（不进 `editable`、不进文档），
   只在某一维尺度是 `log` 时出现，色条轴 / 3D 轴不发。只数三类可见元素——折线 `get_xydata()`、散点
   `PathCollection` 的 offsets（offset transform）、`ErrorbarContainer` 的误差线段（下端单独计 `errorbar_low_nonpositive`，
@@ -73,7 +73,7 @@ order: 260
   问题面板归 `lines`。求值器 `_check_log_axis_nonpositive` ↔ `preflight.ts` `checkLogAxisNonpositive`（计数口径
   `_domain_count` ↔ `domainCount`），golden `log-axis-*`；真 worker 看护 `tests/test_preflight_log_axis.py`，
   它重出的 `tests/golden/scale_domain_real.json` 由 `web/src/lib/preflight.logAxis.test.ts` 消费。
-- **`bar-baseline-truncated`（V-002，线性轴上柱的共同基线被截掉；与 V-001 同一行 1.0 豁免）**：事实是 axes 元素上的只读
+- **`bar-baseline-truncated`（V-002，线性轴上柱的共同基线被截掉）**：事实是 axes 元素上的只读
   `bar_baseline`，产生者只有 `engine/manifest.bar_baseline`（不进 `editable`、不进文档），只在**直角坐标轴**
   （`ax.name == "rectilinear"`，twin / inset 都是；极坐标玫瑰图、3D 的 `bar` 不发）上有**可见**的 `BarContainer`
   （`bar` / `barh` / `hist`）时出现；竖柱记 `y`、横柱（`orientation == "horizontal"`）记 `x`，说不出方向（手工构造的
@@ -93,7 +93,7 @@ order: 260
   （含仓库里其它含柱真脚本的防误报扫描），它重出的 `tests/golden/bar_baseline_real.json`（带那几个 editable 字段）由
   `web/src/lib/preflight.barBaseline.test.ts` 消费。已知会报、规格未裁决的写法（维护者待定，不加特例）：inset 放大图、
   断轴图的上半幅、逐柱循环画的瀑布 / 甘特图（每个容器只有一根柱，天然有「共同基线」）。
-- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
+- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
   **只在确证来源时判**（ADR 0219 §一「两档把握」，#2342 维护者实测：独立设计的绿色 `Blank` 代理图例被当成错、建议跟随蓝色曲线）：
   确证 = `figcapture.install_legend_capture` 在图例创建时记下这一项**实际传入**的 handle 对象，且它按对象身份恰好是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
   确实画在坐标轴上的系列（`legendmodel.bind_verified_sources`，写 `verified_sources` / `verified_gids`）。`legend_entry.source_gid` /
@@ -114,7 +114,7 @@ order: 260
   真 worker 看护 `tests/test_legend_style_mismatch.py`（含仓库里带图例的真脚本防误报），它重出的 `tests/golden/legend_style_mismatch_real.json`
   由 `web/src/lib/preflight.legendStyle.test.ts` 消费。**不挡事务**（`preflight.NON_BLOCKING_RULES`）：按规范修图（`specfix.verdict`）、
   规范化（`normalize._blocks`）、改图验收（`figureverify._issue_keys`）都不拿它当「这次新增的问题」——改曲线本身是对的，不跟随的图例没跟上是图例的事。
-- **干涉检测接进常规预检（V-011，用户 2026-11-23 裁决；1.0 豁免并在 V-001 那一行）**：`text-overlap` / `text-over-axes` /
+- **干涉检测接进常规预检（V-011，用户 2026-11-23 裁决）**：`text-overlap` / `text-over-axes` /
   `legend-over-data` 的判据只有 `engine/interference.detect` 一份（MCP、保留式规范化、改图验收逐对用的也是它）。`preflight.run`
   在矢量面板上经 `_check_panel_interference` 把逐对结果折进 `_Sink`：文字重叠两段文字都是主语（排名 = 面积）；压到别的子图的
   主语是那段文字、被压的子图进 `detail.against`；图例压数据的主语是图例，「确定」（真折线相交，`detail.certain`）与「风险」（只有
@@ -142,7 +142,7 @@ order: 260
   `LEGEND_COVER_STATUSES` 闭集，单图例条目数上限同 `pathgeom.MAX_MARKERS`、整图与 geometry 同上限另一份计数器），
   量不了退回整块框。已知误报来源：没有 `text_block`
   的斜排文字仍按轴对齐的布局框判；`text-over-axes` 不做斜排复核。
-- **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+- **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014）**：
   `engine/figrelations.build` 在 `manifest._measure_manifest` 末尾写 manifest 只读字段 `relations`（`status` 闭集 `ok` / `unknown`，
   `entities` / `relations` / `findings` 各有上限、按 gid 自然序、浮点 3 位、只用计数预算不用时钟——同一份渲染逐字节相同；出错只记
   `unknown`）。两档把握只认 matplotlib 自己给的对应：`certain` = 图例项 ↔ 创建图例时实际传入的那条已画系列（**只读**上面

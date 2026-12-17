@@ -112,7 +112,8 @@ def test_at_most_eight_y_columns_and_the_tool_schema_names_the_three_roles(proj)
         t for t in prepare_tools.DataPrepareToolset().tools(_env(proj)) if t.name == "finish"
     ]
     props = finish.schema["properties"]["plot"]["properties"]
-    assert set(props) == {"y", "x", "group", "x_kind", "color"}
+    assert set(props) == {"y", "x", "group", "x_kind", "color", "y_scale"}
+    assert props["y_scale"]["enum"] == ["linear", "log"]
     assert finish.schema.get("required") in ([], None)
 
 
@@ -120,3 +121,39 @@ def _env(proj):
     from tests.test_ai_data_prepare import envelope, hooks_of
 
     return envelope(proj, hooks_of(proj))
+
+
+# ---- 纵轴刻度（#3010，ADR 0215 修订 2026-12-16）：直接对 `Checker.suggest` 判，不依赖跑脚本的环境
+class _Cand:
+    def __init__(self):
+        self.checked = {"columns": ["time_s", "temp_c"]}
+        self.extras = {"numeric_names": ["time_s", "temp_c"]}
+
+
+def _suggest(plot) -> dict:
+    cand = _Cand()
+    dp.Checker.suggest(type("C", (), {"cand": cand})(), plot)
+    return cand.extras.get("suggested", {})
+
+
+def test_y_scale_log_is_kept():
+    assert _suggest({"y": ["temp_c"], "x": "time_s", "y_scale": "log"}) == {
+        "y": ["temp_c"],
+        "x": "time_s",
+        "y_scale": "log",
+    }
+
+
+@pytest.mark.parametrize("bad", ["linear", "ln", 1, None, ["log"]])
+def test_y_scale_outside_the_closed_set_is_not_recorded(bad):
+    assert _suggest({"y": ["temp_c"], "y_scale": bad}) == {"y": ["temp_c"]}
+
+
+def test_y_scale_without_a_valid_y_is_not_recorded():
+    assert _suggest({"y": ["ghost"], "y_scale": "log"}) == {}
+
+
+def test_the_finish_schema_and_the_prompt_carry_y_scale():
+    src = open(prepare_tools.__file__, encoding="utf-8").read()
+    assert '"y_scale": {"type": "string", "enum": ["linear", "log"]}' in src
+    assert "linear unless `plot.y_scale` is" in src and "Never claim in the summary" in src

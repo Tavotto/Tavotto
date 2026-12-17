@@ -43,17 +43,17 @@ describe('已允许自动装包的环境（设置）', () => {
     expect(host.querySelector('[data-auto-install-env="k2"]')).not.toBeNull()
   })
 
-  it('没有环境时只有一句说明', async () => {
+  it('没有环境时整组不画', async () => {
     vi.mocked(fetchConvertAutoInstallEnvs).mockResolvedValue({ envs: [] })
     await act(async () => root.render(<AutoInstallEnvsSection />))
-    expect(host.querySelector('[data-auto-install-empty]')?.textContent).toBe('还没有环境被允许自动装包。')
-    expect(host.querySelectorAll('button').length).toBe(0)
+    expect(host.querySelector('[data-auto-install-envs]')).toBeNull()
+    expect(host.textContent).toBe('')
   })
 
   it('读取失败也只是空列表，不抛', async () => {
     vi.mocked(fetchConvertAutoInstallEnvs).mockRejectedValue(new Error('x'))
     await act(async () => root.render(<AutoInstallEnvsSection />))
-    expect(host.querySelector('[data-auto-install-empty]')).not.toBeNull()
+    expect(host.querySelector('[data-auto-install-envs]')).toBeNull()
   })
 
   it('可读名不含路径：种类 + 目录名', () => {

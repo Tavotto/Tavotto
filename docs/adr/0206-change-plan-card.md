@@ -292,8 +292,9 @@ plan = {
 - 展开结果照常走候选渲染、`effective_changes`、`shed_warning_changes`，卡上的改前 / 改后仍从两份真实 manifest 现算；规整后的规则随提议的 `bulk` 键走完流水线
   （重建提议的几处一律 `{**proposal, ...}`）。
 - **覆盖率**（`bulk_coverage`，只读两份真实 manifest）：每条规则在改前 manifest 里选中多少元素（`matched`）、改后真实 manifest 里有多少达到目标值（`reached`；
-  元素改后不在了算达到）。只有**没全达到**的才进方案顶层 `coverage: [{comment_id, prop, value, matched, reached}]`；全达到或没有批量 = 不带这个键，方案与以前一字不差。
-  本修订不改界面文案，给后续前端 PR 显示「已改 N / M」用。批注重改（续改）不继承上一版的 `coverage`。
+  元素改后不在了算达到）。有批量规则就进方案顶层 `coverage: [{comment_id, prop, value, matched, reached}]`，**全达到的也带**（`reached == matched`，卡片据此说「全部已改」；没全达到 = `reached < matched`）；
+  没有批量规则 = 不带这个键，方案与以前一字不差。
+  本修订不改界面文案（后续前端 PR 显示「已改 N / M」）。批注重改（续改）不继承上一版的 `coverage`。
 
 **元素表**（`element_table`）：意见锚到的元素（焦点）仍给全部属性（≤ `MAX_TABLE_PROPS`）；**非焦点元素只给 `_SLIM_PROPS` 里的常用属性**（文字类：text / fontsize / fontfamily / color / weight / style / visible；
 线 / 散点：颜色、线宽、线型、标记、透明度、显隐；图例、色条、子图各有一套），理由是改图指令里最常被点名的是字体、颜色、线、显隐、范围、位置，外框线宽、气泡底、描边这类细项占了每个文字元素一半的字符；

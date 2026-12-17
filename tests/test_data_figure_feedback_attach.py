@@ -529,7 +529,7 @@ def test_registered_names_and_priorities():
     assert diagdetail.OPTION_KEYS[-2:] == ("prepare_log", "data_files")
     assert diagdetail.OPTION_KINDS["data_files"] == "data_files"
     assert set(diagdetail.OPTION_KEYS) == set(diagdetail.OPTION_KINDS)
-    assert diagnostics.BUNDLE_SCHEMA_VERSION == 21
+    assert diagnostics.BUNDLE_SCHEMA_VERSION == 22
     assert A._neutral_name(1, "a/secret.name.lammpstrj") == "table-1.bin"
     assert A._neutral_name(2, "x/Y.CSV") == "table-2.csv"
     assert A._neutral_name(3, "noext") == "table-3.bin"

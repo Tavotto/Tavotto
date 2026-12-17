@@ -52,6 +52,8 @@ class Limits:
     #: 估计的上下文 token 超过它就压缩早先的 read_file 结果
     compress_at_tokens: int = 60_000
     same_error_limit: int = 3
+    #: 本次运行可结算的人民币微元上限（内置 AI 网关逐请求回的 `X-Tavotto-Charged` 累计）。None = 不设（今天的行为）
+    max_spend_micro: int | None = None
 
 
 @dataclass

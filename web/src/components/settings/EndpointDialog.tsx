@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { FormRow } from '../FormRow'
 import { Button } from '../ui/Button'
 import { buttonClass } from '../ui/buttonClass'
-import { FIELD_BOX, FIELD_FOCUS_WITHIN } from '../ui/fieldBox'
+import { FIELD_ACTION, FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION } from '../ui/fieldBox'
 import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Input'
 import { Select } from '../ui/Select'
@@ -220,13 +220,20 @@ export function EndpointDialog({
       setNameError(ag('endpoint.nameRequired'))
       return
     }
+    // 输入框里打了却没加进列表的型号名：保存时一并带上，不静默丢掉
+    const draft = modelDraft.trim()
+    const finalModels = draft && !models.includes(draft) ? [...models, draft] : models
+    if (finalModels !== models) {
+      setModels(finalModels)
+      setModelDraft('')
+    }
     onSave({
       id: existing?.id,
       label: name,
       agent,
       base_url: baseUrl.trim(),
       api_key: apiKey.trim() || undefined,
-      models,
+      models: finalModels,
       ...(wireApi ? { wire_api: 'responses' as const } : {}),
     })
   }
@@ -269,14 +276,8 @@ export function EndpointDialog({
         {/* 一个框装下全部：条目是 chip，输入紧跟在最后一个 chip 之后，回车即添加 */}
         {/* 框走全站唯一那一副（全面打磨 D22，§5）：此前它自己描了一圈 18% 的
             `border-strong`，比同一屏里别的可编辑框重一档 */}
-        <span
-          className={cn(
-            FIELD_BOX,
-            FIELD_FOCUS_WITHIN,
-            'flex min-h-7 w-full flex-wrap items-center gap-1.5 px-2 py-0.5',
-          )}
-          data-model-list
-        >
+        <span className={cn(FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION, 'min-h-7 w-full')}>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-2 py-0.5" data-model-list>
           {models.map((m, i) => (
             /* chip 是状态标签的形状，不是一颗 28 高的小按钮（全面打磨 D22）：20 高、
                无边、surface-2 底——与 `Badge` 同一种读法（这里不能直接用 `Badge`：
@@ -317,11 +318,18 @@ export function EndpointDialog({
             spellCheck={false}
             data-endpoint-field="model"
           />
-          {modelDraft.trim() && (
-            <Button variant="ghost" size="sm" onClick={addModel}>
-              {ag('endpoint.modelAdd')}
-            </Button>
-          )}
+        </span>
+          {/* 框右端一整截就是「添加」（来信 TVM-3W7D：以前打了字才冒出一颗框内小钮，很多人不知道要按回车或点它）；没打字时置灰 */}
+          <Button
+            variant="secondary"
+            size="sm"
+            className={FIELD_ACTION}
+            disabled={!modelDraft.trim()}
+            onClick={addModel}
+            data-endpoint-model-add
+          >
+            {ag('endpoint.modelAdd')}
+          </Button>
         </span>
         {noteFor('model')}
         {/* 型号以服务商实时列表为准（预设里的会过时）。只在点按钮时才联网，设置页渲染不碰网络 */}

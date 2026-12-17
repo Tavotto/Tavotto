@@ -312,3 +312,19 @@ describe('切换进行中（Codex #550）', () => {
     expect(detail()!.querySelector<HTMLButtonElement>('[data-picker-detail-open]')!.disabled).toBe(false)
   })
 })
+
+describe('详情卡的缩略图（与主页卡片同一个 RecentThumb）', () => {
+  it('目录还在的项目：详情卡挂的是会去取缩略图的格子，不是写死的斜线', () => {
+    const card = detail()!
+    expect(card.querySelector('[data-home-thumb-placeholder], [data-home-thumb]')).not.toBeNull()
+    expect(card.querySelector('[data-gone]')).toBeNull()
+  })
+
+  it('目录已不存在的项目：仍是斜线占位，不去取', () => {
+    const group = host.querySelector<HTMLElement>('section[aria-label="已不存在的目录"]')!
+    click(group.querySelector<HTMLButtonElement>('li [data-picker-open]')!)
+    const card = detail()!
+    expect(card.querySelector('[data-gone]')).not.toBeNull()
+    expect(card.querySelector('[data-home-thumb-placeholder], [data-home-thumb]')).toBeNull()
+  })
+})

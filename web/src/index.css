@@ -614,6 +614,10 @@
 .hatch-box[data-gone]::before {
   display: none;
 }
+/* 装着缩略图的同一个框（「全部项目」详情卡）：外框、底色、发丝与斜线占位逐一相同，只是不画排线 */
+.hatch-box[data-filled]::before {
+  display: none;
+}
 .hatch-box::before {
   content: '';
   position: absolute;

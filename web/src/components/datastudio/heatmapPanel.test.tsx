@@ -63,4 +63,24 @@ describe('右栏横轴 / 纵轴（热图）', () => {
     expect(qa('[data-data-role="x"]')).toHaveLength(1)
     expect(qa('[data-data-role="y"]')).toHaveLength(1)
   })
+
+  it('方阵热图（相关矩阵 / 其他方阵）是唯一的一张：两行也收起', async () => {
+    for (const code of ['heatmap_corr', 'heatmap_square']) {
+      useDataFigureStore.setState({
+        selected: { path: 'm.csv', sheet: null }, draftOpen: true, draftActive: true, phase: 'ready', session: 'S1', roles: roles as never,
+        candidates: candidatesFromResponse([item('c0', code)], 'pa'),
+        thumbs: { c0: 'ready' }, previewKey: null, answers: {}, bindingCaptured: true,
+      })
+      host = document.createElement('div')
+      document.body.appendChild(host)
+      root = createRoot(host)
+      await act(async () => root.render(<TooltipProvider><DataPanel /></TooltipProvider>))
+      expect(qa('[data-data-role="x"]')).toHaveLength(0)
+      expect(qa('[data-data-role="y"]')).toHaveLength(0)
+      await act(async () => root.unmount())
+      host.remove()
+    }
+    host = document.createElement('div')
+    root = createRoot(host)
+  })
 })

@@ -46,7 +46,7 @@ import { attachTargetKey, useAiAttachStore, type AddSummary, type AttachItem } f
 import { AttachPreviewCard } from './AttachCards'
 import { findSightedChoice, modelSeesNothing } from '@/lib/aiVision'
 import { ATTACH_MAX, prepareAttachment, sniffImageMime } from '@/lib/aiAttachments'
-import { cp } from '@/components/changePlan/changePlanModel'
+import { cp, effectiveStatus } from '@/components/changePlan/changePlanModel'
 import { dropZoneClass } from '../ui/dropZone'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -87,8 +87,9 @@ import { LayoutArrangeTurn } from '../changePlan/LayoutArrangeTurn'
 import { runVectorEdit, setVectorAssistantHold } from '@/store/vectorPlanActions'
 import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { previousTurnOf } from '@/lib/previousTurn'
+import { useAssetStore } from '@/store/assetStore'
 import { engineTransport } from '@/lib/engineTransport'
-import { isFallthrough, useChangePlanStore } from '@/store/changePlanStore'
+import { isFallthrough, sourceOf, useChangePlanStore } from '@/store/changePlanStore'
 import { DataChatThread, useHasDataChat } from './DataChatThread'
 import { useElasticComposerEdge } from './ElasticComposerEdge'
 
@@ -998,7 +999,9 @@ function AssistantPanelBody() {
             ...(ctx.gid ? { target: ctx.gid } : {}),
             // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
             ...(() => {
-              const previousTurn = previousTurnOf(panel.id, useAiStore.getState().sessions, Object.values(useChangePlanStore.getState().entries))
+              // 核对行按卡片同一个有效状态写（还没应用 / 撤销过的不说成「已改好」）
+              const source = sourceOf(panel, useAssetStore.getState().byId[panel.fileId]?.mtime)
+              const previousTurn = previousTurnOf(panel.id, useAiStore.getState().sessions, Object.values(useChangePlanStore.getState().entries), (e) => effectiveStatus(e, panel.overrides ?? null, source))
               return previousTurn ? { previousTurn } : {}
             })(),
           },

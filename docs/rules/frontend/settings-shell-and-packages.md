@@ -19,7 +19,7 @@ order: 140
   顶部一条。**新分区再长也不许让外框撑高。** 2026-10-07（设计审计 §9.1）：导航 200px、顶上一个 28px 的搜索框
   （`settings/settingsRegistry.ts`：行名取页面上**同一个 i18n key**，另加按语言给的关键词；纯本地过滤、**不发请求**；
   点结果 = 切页 + 把 `data-settings-anchor` 那一行滚进视野、亮一下，只在某些状态下才渲染的行退到一定在场的那一组上，
-  `SettingsDialog.test` 逐条核对锚点在场）；内容是居中的 680 一列；每页一个页头（页名 + 一句说明，钻入页是面包屑）。 九个分区在 `SECTIONS`（2026-09-30 由十一个并成，ADR 0038 修订）；旧 id 走 `resolveSection()`
+  `SettingsDialog.test` 逐条核对锚点在场）；内容是居中的 680 一列；每页一个页头（只有页名，无导语；钻入页是面包屑）。 九个分区在 `SECTIONS`（2026-09-30 由十一个并成，ADR 0038 修订）；旧 id 走 `resolveSection()`
   的别名表（`profiles → spec`、`interface / canvas / sidebars / shortcuts → general`、`update → about`），深链的调用方**不要**再写旧 id。
 * **深链带返回**：`setSettingsOpen(true, section, { returnTo: 'export' })`；`settingsReturnTo` 是闭集
   （`'export' | null`），每次打开重置。要加新的返回目标先扩闭集。

@@ -62,6 +62,7 @@ export function CodeCapsule({
   onCancel,
   bad = false,
   shakeKey = 0,
+  holdSubmit = false,
 }: {
   phase: CapsulePhase
   value: string
@@ -73,6 +74,8 @@ export function CodeCapsule({
   bad?: boolean
   /** 每变一次抖一下（同一个错连按两次 Enter 也要再抖） */
   shakeKey?: number
+  /** 码是「预填」进来的（激活链接，ADR 0242）：填满也**不**自动提交，等用户自己点「激活」或按 Enter；用户一改格子，调用方就放开它 */
+  holdSubmit?: boolean
 }) {
   useTranslation('dialogs')
   const box = useRef<HTMLDivElement>(null)
@@ -109,14 +112,14 @@ export function CodeCapsule({
   // 填满自动提交一次（改了码才会再提交；失败后要重试用 Enter 或那颗按钮）
   const submitted = useRef<string | null>(null)
   useEffect(() => {
-    if (phase !== 'entry' || value.length !== CODE_LEN || submitted.current === value) return
+    if (holdSubmit || phase !== 'entry' || value.length !== CODE_LEN || submitted.current === value) return
     const extra = Math.max(0, ...delays.current)
     const t = window.setTimeout(() => {
       submitted.current = value
       onSubmit()
     }, SETTLE_MS + extra)
     return () => window.clearTimeout(t)
-  }, [phase, value, onSubmit])
+  }, [phase, value, onSubmit, holdSubmit])
 
   useEffect(() => {
     if (!shakeKey) return

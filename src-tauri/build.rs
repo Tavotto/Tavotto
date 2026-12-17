@@ -61,6 +61,7 @@ fn main() {
             "desktop_update_download",
             "show_app_menu",
             "take_previous_exit",
+            "take_pending_activate",
             "current_engine_exit",
             "current_fullscreen",
             "screen_ppi",

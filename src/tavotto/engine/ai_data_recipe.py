@@ -819,6 +819,10 @@ class FigureRecipe:
     #: 占比图「这几行是同一个整体的几个部分」（同一修订）：构成族、`x` 是每行一个名字的类别列、`y` 只有一个计数列时，画**一根** 100% 的柱，
     #: 每行一段（换算成占合计的百分比）。只有规则写；False = 与从前逐字相同。与 `whole` 互斥。
     one_whole: bool = False
+    #: 方阵热图（ADR 0178 修订 2026-12-17，维护者裁决）：行与列是同一组变量 / 对象（`square_matrix`）。`corr` = 相关系数矩阵（对角线全 1、值都在
+    #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
+    #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
+    matrix_kind: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -941,6 +945,7 @@ class FigureRecipe:
             **({"panels": list(self.panels)} if self.panels else {}),
             **({"whole": self.whole} if self.whole is not None else {}),
             **({"one_whole": True} if self.one_whole else {}),
+            **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
         }
 
 
@@ -1378,7 +1383,7 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
         )
         or recipe.stack
         or recipe.numcat
-        or recipe.scale not in ("linear", "log_x")
+        or recipe.scale not in ("linear", "log_x", "log_y", "log_xy")
     ):
         return [Problem("roles_invalid", "panels")]
     return []
@@ -1416,6 +1421,44 @@ def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...
     if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
         return None
     return text[0], tuple(nums)
+
+
+#: 方阵热图的两种（`FigureRecipe.matrix_kind`）
+MATRIX_KINDS = ("corr", "square")
+#: 方阵至少几个变量（两个变量的相关矩阵只有一个数）
+SQUARE_MIN_VARS = 3
+#: 判相关矩阵时的容差：对角线与 1、对称两格之差、超出 [−1, 1] 的量（表里常见保留 2–3 位小数）
+_CORR_TOL = 5e-3
+
+
+def square_matrix(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...], str] | None:
+    """行与列是同一组变量 / 对象的方阵（`layout == "matrix"`：首列的名字正是其余列的表头）→ `(名字列, (按行顺序排的数值列…), "corr" | "square")`；
+    认不准 = None。要求：带行数据、不是大表；恰好一列文字、每行一个不同的名字、行数 = 列数；`SQUARE_MIN_VARS`–`MAX_MATRIX_COLS` 个变量；每一格都有限。
+    **相关系数矩阵**只认取值：对角线全是 1、所有值在 [−1, 1]、关于对角线对称（容差 `_CORR_TOL`）——这时 0 有确定的含义（不相关），才用发散色（G-023）。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "matrix":
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns):
+        return None
+    if not SQUARE_MIN_VARS <= len(nums) <= MAX_MATRIX_COLS or len(s.rows) != len(nums):
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if len(set(names)) != len(names) or set(names) != set(nums):
+        return None
+    cols = tuple(names)  # 列按行的顺序排：对角线落在对角线上
+    grid = [v.nums(c) for c in cols]  # grid[j][i] = 第 i 行、第 j 列
+    if any(x is None or x != x or x in (math.inf, -math.inf) for col in grid for x in col):
+        return None
+    n = len(cols)
+    corr = all(abs(grid[i][i] - 1.0) <= _CORR_TOL for i in range(n)) and all(
+        abs(grid[j][i]) <= 1.0 + _CORR_TOL and abs(grid[j][i] - grid[i][j]) <= _CORR_TOL
+        for i in range(n)
+        for j in range(n)
+    )
+    return text[0], cols, "corr" if corr else "square"
 
 
 def _heatmap_picks_ok(picks: dict, name: str, cols: tuple[str, ...]) -> bool:
@@ -2628,6 +2671,11 @@ def validate_recipe(
         # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
         P.append(Problem("roles_invalid", "whole"))
         cols_ok = False
+    elif recipe.matrix_kind is not None and (
+        spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
+    ):
+        P.append(Problem("roles_invalid", "matrix_kind"))
+        cols_ok = False
     elif recipe.one_whole and (
         spec.key != "composition"
         or len(recipe.y) != 1
@@ -3204,6 +3252,8 @@ CANDIDATE_CODES = (
     "density",
     "box_points_single",
     "heatmap",
+    "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
+    "heatmap_square",  # 其他方阵
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -4208,6 +4258,35 @@ def _label_columns(
     return labels
 
 
+Y_SCALE_PICKS = ("log", "linear")
+
+
+def _ys_positive(
+    values: adf.DataSummary | None,
+    ys: tuple[str, ...] | list[str],
+    cells: dict[str, CellRule] | None,
+    entry: adf.TableEntry,
+    keep: tuple[str, ...] = (),
+    keep_column: str | None = None,
+) -> bool | None:
+    """画出来的纵轴值是不是全部 > 0（对数纵轴的前提，与 `validate_recipe` 的 `log_nonpositive` 同一口径）。True / False；读不到取值（没有行数据又不是大表）= None。
+    夹着文字的格子先套上用户定的处理规则（与 `_geometric_x` 同理）；只画分组列的几个水平（`keep`）时只看被选水平的行（没画的水平里的 0 / 负数不挡对数）；大表只看概览扫描留下的每列最小值。"""
+    if values is not None and values.rows:
+        if keep and keep_column is not None and keep_column in values.columns:
+            values = levels_kept(values, keep_column, keep)
+        rules = [cells[c].args() for c in ys if c in (cells or {})]
+        if rules:
+            rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+            values = replace(values, rows=rows)
+        v = _Values(values)
+        return all(y > 0 for c in ys for y in v.nums(c) if y is not None)
+    large = entry.summary.large
+    if large is not None:
+        los = [large.stats[c].lo if c in large.stats else None for c in ys]
+        return None if any(lo is None for lo in los) else all(lo > 0 for lo in los)
+    return None
+
+
 def _geometric_x(
     values: adf.DataSummary | None, roles: _Roles, cells: dict[str, CellRule] | None = None
 ) -> bool:
@@ -4676,6 +4755,8 @@ def _panel_candidates(
     confirmed: Confirmed,
     values: adf.DataSummary,
     rest: tuple[str, ...],
+    cells: dict[str, CellRule] | None = None,
+    y_scale: str | None = None,
 ) -> Candidates | None:
     """上下分格的点 + 折线（与 `line_points` 同一套图元）；经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则）。"""
     x, ys, panels = found
@@ -4698,6 +4779,16 @@ def _panel_candidates(
         ),
         panels=panels,
     )
+    # 纵轴刻度（与 `candidates_for` 趋势类同一口径）：每格各自对数纵轴；画出来的值全部 > 0 才真画，否则线性并报 `y_scale_note`
+    if y_scale in Y_SCALE_PICKS:
+        positive = _ys_positive(values, ys, cells, entry)
+        if y_scale == "log" and positive is True:
+            rec = replace(rec, scale="log_y")
+            roles["y_scale"] = "log"
+        elif y_scale == "log" and positive is False:
+            roles["y_scale"], roles["y_scale_note"] = "linear", "nonpositive"
+        elif y_scale == "linear" and positive is True:
+            roles["y_scale"] = "linear"
     problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
     if problems:
         return None
@@ -4797,7 +4888,49 @@ def default_candidates(
     )
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
+    if (
+        isinstance(out, Candidates)
+        and not out.items
+        and out.reasons == ("matrix_unsupported",)
+        and not cells
+    ):
+        return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
     return out
+
+
+def _square_heatmap(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """方阵（`square_matrix`）唯一能画的就是热图（ADR 0178 修订 2026-12-17）：画得出就给这一张（第一张即推荐），否则原样回「方阵画不了」。"""
+    found = square_matrix(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    name, cols, kind = found
+    if not _heatmap_picks_ok(picks, name, cols):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    code = f"heatmap_{kind}"
+    rec = _recipe(
+        entry, code, "matrix", [("heatmap", "none", "main")], list(cols), x=name, matrix_kind=kind
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    return replace(cands, items=(Candidate(code, rec),), reasons=())
 
 
 def _with_heatmap(
@@ -4932,6 +5065,8 @@ def _default_candidates_core(
             confirmed=confirmed,
             values=values,
             rest=tuple(values.columns[1:]),
+            cells=cells,
+            y_scale=picks.get("y_scale"),
         )
         if as_panels:
             return as_panels
@@ -5273,6 +5408,20 @@ def _default_candidates_core(
         role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
         if role_info["x_scale"] == "log":
             log_x = {"scale": "log_x"}
+    # 纵轴刻度（ADR 0215 修订 2026-12-16）：`picks.y_scale` = 模型在 `finish(plot.y_scale)` 里给的、或用户在依据行上改的（`log` / `linear`）。
+    # 趋势类才有；画出来的纵轴值全部 > 0 才真画对数（含 0 / 负数的整张保持线性、一个点不丢，与 `log_x` 同理），并如实报 `y_scale_note: "nonpositive"`
+    log_y_on = False
+    y_pref = picks.get("y_scale")
+    if y_pref in Y_SCALE_PICKS and view_entry is entry and "trend" in ok_families:
+        positive = _ys_positive(values, roles.ys, cells, entry, keep, roles.subset)
+        if y_pref == "log" and positive is True:
+            log_y_on, role_info["y_scale"] = True, "log"
+        elif y_pref == "log" and positive is False:
+            role_info["y_scale"], role_info["y_scale_note"] = "linear", "nonpositive"
+        elif y_pref == "linear" and positive is True:  # 用户改回线性：留着「改用对数刻度」的入口
+            role_info["y_scale"] = "linear"
+    if log_y_on:
+        log_x = {"scale": "log_xy" if log_x else "log_y"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:
