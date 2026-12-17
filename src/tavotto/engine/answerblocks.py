@@ -1,0 +1,292 @@
+"""改图助手「提问」回答里的结构块（ADR 0245）：模型写的 `answer` 对象 → 规整后的结构块 + 等价的 Markdown 文字。
+
+结构块是**可选的附加呈现**：开关（`ai.answer_blocks.enabled`，默认关）开着、且请求带了 `answer_blocks` 时，系统提示才多一节
+`PROMPT_RULES`；关着时提示逐字节不变。规整后的 `reply` 永远是完整的 Markdown（插件、上一轮对话、退回显示都读它），
+`answer` 只给桌面端画结构块。
+
+规整的原则是**纠正而不丢字**：状态不认识 → 不带图标照样显示；方案没写「点了发回的话」→ 用标题；超出条数的截掉（提示里写明了上限）。
+唯一会整项去掉的是配色目录里没有的 id（模型编的，没有色值可画），计入 `dropped`。配色的名称与色值由这里从目录取出（`palettes.catalog`），
+前端不再查第二份目录。
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import palettes as palettes_mod
+
+KINDS = ("checks", "options", "palettes", "ask", "text")
+STATUSES = ("ok", "warn", "fail")
+MAX_LEAD = 80
+MAX_LABEL = 24
+MAX_VALUE = 40
+MAX_HINT = 60
+MAX_SAY = 200
+MAX_TEXT = 600
+MAX_NOTE = 160
+MAX_CHECKS = 8
+MAX_OPTIONS = 4
+MAX_PALETTES = 3
+MAX_FIELDS = 4
+MAX_FIELD_OPTIONS = 6
+MAX_NEXT = 3
+MAX_SERIES = 12
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _s(v: object, limit: int) -> str:
+    return _CONTROL.sub(" ", v).strip()[:limit] if isinstance(v, str) else ""
+
+
+def _text(v: object, limit: int) -> str:
+    """保留换行（段落），去其余控制字符。"""
+    if not isinstance(v, str):
+        return ""
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", " ", v).strip()[:limit]
+
+
+def _list(v: object) -> list:
+    return v if isinstance(v, list) else []
+
+
+def palette_ids() -> list[str]:
+    return [p["id"] for p in palettes_mod.catalog()["palettes"]]
+
+
+def _sample(colors: list[str], n: int) -> list[str]:
+    if len(colors) <= n:
+        return list(colors)
+    if n <= 1:
+        return colors[:1]
+    return [colors[round(i * (len(colors) - 1) / (n - 1))] for i in range(n)]
+
+
+def _first_true(items: list[dict]) -> None:
+    """「推荐」至多一个：只留第一个。"""
+    seen = False
+    for it in items:
+        if it.get("recommended"):
+            if seen:
+                it.pop("recommended")
+            seen = True
+
+
+def _checks(raw: object) -> list[dict]:
+    out = []
+    for it in _list(raw)[:MAX_CHECKS]:
+        if not isinstance(it, dict):
+            continue
+        label = _s(it.get("label"), MAX_LABEL)
+        value = _s(it.get("value"), MAX_VALUE)
+        if not label and not value:
+            continue
+        row: dict = {"label": label, "value": value}
+        if it.get("status") in STATUSES:
+            row["status"] = it["status"]
+        hint = _s(it.get("hint"), MAX_HINT)
+        if hint:
+            row["hint"] = hint
+        out.append(row)
+    return out
+
+
+def _options(raw: object) -> list[dict]:
+    out = []
+    for it in _list(raw)[:MAX_OPTIONS]:
+        if not isinstance(it, dict):
+            continue
+        title = _s(it.get("title"), MAX_LABEL)
+        detail = _s(it.get("detail"), MAX_HINT)
+        if not title:
+            continue
+        row: dict = {"title": title, "detail": detail, "say": _s(it.get("say"), MAX_SAY) or title}
+        if it.get("recommended") is True:
+            row["recommended"] = True
+        out.append(row)
+    _first_true(out)
+    return out
+
+
+def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dict], int]:
+    by_id = {p["id"]: p for p in palettes_mod.catalog()["palettes"]}
+    n = series if isinstance(series, int) and not isinstance(series, bool) else 4
+    n = max(1, min(MAX_SERIES, n))
+    out = []
+    for it in _list(raw):
+        if len(out) >= MAX_PALETTES:
+            break
+        if not isinstance(it, dict):
+            continue
+        pid = it.get("id")
+        pal = by_id.get(pid) if isinstance(pid, str) else None
+        if pal is None:
+            if isinstance(pid, str) and pid:
+                dropped.append(_s(pid, 64))
+            continue
+        colors = (
+            pal["colors"][:n] if pal.get("kind") == "categorical" else _sample(pal["colors"], n)
+        )
+        row: dict = {
+            "id": pal["id"],
+            "name": pal["name"],
+            "colors": colors,
+            "why": _s(it.get("why"), MAX_HINT),
+        }
+        if it.get("recommended") is True:
+            row["recommended"] = True
+        out.append(row)
+    _first_true(out)
+    return out, n
+
+
+def _ask(raw: object) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    fields = []
+    for f in _list(raw.get("fields"))[:MAX_FIELDS]:
+        if not isinstance(f, dict):
+            continue
+        label = _s(f.get("label"), MAX_LABEL)
+        opts = []
+        for o in _list(f.get("options")):
+            o = _s(o, MAX_LABEL)
+            if o and o not in opts:
+                opts.append(o)
+        opts = opts[:MAX_FIELD_OPTIONS]
+        if not label or not opts:
+            continue
+        initial = f.get("initial")
+        fields.append(
+            {"label": label, "options": opts, "initial": initial if initial in opts else opts[0]}
+        )
+    if not fields:
+        return None
+    return {"fields": fields, "say": _s(raw.get("say"), MAX_SAY)}
+
+
+def _next(raw: object) -> list[dict]:
+    out = []
+    for it in _list(raw)[:MAX_NEXT]:
+        if not isinstance(it, dict):
+            continue
+        label = _s(it.get("label"), MAX_LABEL)
+        if not label:
+            continue
+        out.append({"label": label, "say": _s(it.get("say"), MAX_SAY) or label})
+    return out
+
+
+def clean(raw: object) -> tuple[dict | None, str, list[str]]:
+    """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 id)`。
+
+    结构块至少要有一句结论或一块主体，否则 None（调用方退回模型的 `reply`）。结论缺了、主体在：用主体的第一句顶上，不编字。"""
+    dropped: list[str] = []
+    if not isinstance(raw, dict):
+        return None, "", dropped
+    out: dict = {}
+    main = raw.get("main")
+    if isinstance(main, dict) and main.get("kind") in KINDS:
+        kind = main["kind"]
+        if kind == "checks":
+            items = _checks(main.get("items"))
+            if items:
+                out["main"] = {"kind": kind, "items": items}
+        elif kind == "options":
+            items = _options(main.get("items"))
+            if items:
+                out["main"] = {"kind": kind, "items": items}
+        elif kind == "palettes":
+            items, n = _palettes(main.get("items"), main.get("series"), dropped)
+            if items:
+                out["main"] = {"kind": kind, "series": n, "items": items}
+        elif kind == "ask":
+            ask = _ask(main)
+            if ask:
+                out["main"] = {"kind": kind, **ask}
+        else:
+            text = _text(main.get("text"), MAX_TEXT)
+            if text:
+                out["main"] = {"kind": kind, "text": text}
+    lead = _s(raw.get("lead"), MAX_LEAD)
+    if not lead and out.get("main", {}).get("kind") == "text":
+        lead, _, rest = out["main"]["text"].partition("\n")
+        lead = lead[:MAX_LEAD]
+        if rest.strip():
+            out["main"]["text"] = rest.strip()
+        else:
+            del out["main"]
+    if not lead and "main" not in out:
+        return None, "", dropped
+    out["lead"] = lead
+    nxt = _next(raw.get("next"))
+    if nxt:
+        out["next"] = nxt
+    note = _s(raw.get("note"), MAX_NOTE)
+    if note:
+        out["note"] = note
+    return out, to_markdown(out), dropped
+
+
+_STATUS_WORD = {"ok": "符合", "warn": "需注意", "fail": "不符合"}
+
+
+def to_markdown(a: dict) -> str:
+    """结构块 → 等价的 Markdown（插件、上一轮对话、退回显示都用它）。每一段用户在结构块里看得到的文字都在这里出现。"""
+    parts = [a["lead"]] if a.get("lead") else []
+    main = a.get("main") or {}
+    kind = main.get("kind")
+    lines: list[str] = []
+    if kind == "checks":
+        for i, c in enumerate(main["items"], 1):
+            tail = "；".join(
+                x for x in (_STATUS_WORD.get(c.get("status", ""), ""), c.get("hint", "")) if x
+            )
+            lines.append(f"{i}. **{c['label']}**：{c['value']}" + (f"（{tail}）" if tail else ""))
+    elif kind == "options":
+        for i, o in enumerate(main["items"], 1):
+            rec = "（推荐）" if o.get("recommended") else ""
+            lines.append(f"{i}. **{o['title']}**{rec}：{o['detail']}".rstrip("："))
+    elif kind == "palettes":
+        for i, p in enumerate(main["items"], 1):
+            rec = "（推荐）" if p.get("recommended") else ""
+            lines.append(f"{i}. **{p['name']}**{rec}：{p['why']}".rstrip("："))
+    elif kind == "ask":
+        for f in main["fields"]:
+            lines.append(f"- **{f['label']}**：{' / '.join(f['options'])}（先选 {f['initial']}）")
+    elif kind == "text":
+        lines.append(main["text"])
+    if lines:
+        parts.append("\n".join(lines))
+    if a.get("next"):
+        parts.append("可以接着说：" + "、".join(f"「{n['label']}」" for n in a["next"]))
+    if a.get("note"):
+        parts.append(a["note"])
+    return "\n\n".join(parts)
+
+
+PROMPT_RULES_HEAD = (
+    "\n## 回答提问时用结构块（`answer`）\n"
+    "`intent` 为 `question` 时**不写 `reply`**，改写 `answer` 对象，界面会把它画成清单、可点的方案、色块或小表单：\n"
+    '`{"lead": 一句结论, "main": 主体（可省）, "next": 下一步按钮（可省）, "note": 一句出处或提醒（可省）}`。\n'
+    "- `lead`：先给结论（≤ 50 字），能一句话答完就只写 `lead`。\n"
+    "- `main` 至多一块，按问题选一种（`kind`）：\n"
+    '  - `checks`——对照规范 / 期刊逐项检查：`{"kind": "checks", "items": [{"label": 项目（≤ 10 字）, "value": 图里的现值, "status": "ok" | "warn" | "fail", "hint": 要求或怎么改（可省，≤ 24 字）}]}`，'
+    "只列要改的项（不符合在前、需注意在后），符合的至多再列 2 行作对照，合计不超过 6 行；可改可不改的个人偏好不放进清单；"
+    "全部符合就不用清单，`lead` 直说。`lead` 里说了几处，清单里要改的就是几处。\n"
+    '  - `options`——2–3 个互斥的改法：`{"kind": "options", "items": [{"title": 名称（≤ 10 字）, "detail": 一句说明（≤ 24 字）, "say": 用户点了它就替用户说的那句修改指令, "recommended": true（至多一个）}]}`。\n'
+    '  - `palettes`——问配色 / 色带时 2–3 套配色：`{"kind": "palettes", "series": 图里的系列数, "items": [{"id": 配色目录 id, "why": 为什么（≤ 24 字）, "recommended": true（至多一个）}]}`；'
+    "`id` **只能**取下面目录里的，色块由界面画，不要写色值。\n"
+    '  - `ask`——要用户先定 2 个以上的参数才能往下做时：`{"kind": "ask", "fields": [{"label": 参数名, "options": [2–4 个短选项], "initial": 默认选项}], "say": 用户点「确定」时替用户说的话（选的值会接在后面）}`。\n'
+    '  - `text`——**概念 / 原理 / 为什么**这类解释性的问题：`{"kind": "text", "text": 一段连贯的解释（≤ 120 字，可用 **粗体**；先说规律、再说这张图，不复述图上已有的文字）}`。不要把解释拆成清单或方案。\n'
+    '- `next`：1–2 个下一步，`[{"label": 按钮上的字（≤ 8 字）, "say": 点了替用户说的修改指令}]`；主体已经是 `options` / `palettes` / `ask` 时不写。'
+    "第一个按钮对准最要紧的那一处（清单里第一条不符合的）；结论是「不用改」「保持即可」时不写 `next`。\n"
+    "- `say` 写成用户自己会说的修改指令（「把图例移到左上角」），点了就当作用户的下一句话发给你。\n"
+    "- `note` 只放出处或一句提醒（≤ 40 字），不在这里加新建议。\n"
+    "- 文字仍用读图的人看得懂的话，不写参数名、属性名、gid；`answer` 里的每句话都会显示给用户，不要重复同一句。\n"
+)
+
+
+def prompt_rules() -> str:
+    """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。"""
+    return PROMPT_RULES_HEAD + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

@@ -1355,7 +1355,11 @@ def api_experiments():
     **不放进公开的 `/api/version`**（它只说「这一版会什么」）：开关是用户的设置，要会话认证。
     默认开、只有显式 `false` 关（`artifactcontext.script_backed_enabled`），每次现读配置——用户改 `config.json` 后不必重启。"""
     resp = jsonify(
-        {engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled()}
+        {
+            engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled(),
+            # 提问回答用结构块（ADR 0245）：默认关，`ai.answer_blocks.enabled` 显式 true 才开
+            "answer_blocks": engine_changeplan.answer_blocks_enabled(),
+        }
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -16729,6 +16733,8 @@ def api_change_plans_create():
                     add_start,
                     plan_standard,
                     accept_drift,
+                    # 桌面端要结构块（ADR 0245）：只认布尔 True；插件 / 其它调用方不带，回答永远是 Markdown
+                    body.get("answer_blocks") is True,
                 )
             ),
             name=f"change-plan-{task.id[:8]}",
@@ -17008,6 +17014,7 @@ def _change_plan_thread(
     add_start=None,
     standard=None,
     accept_drift=None,
+    answer_blocks=False,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail, params = "", "", None
@@ -17026,6 +17033,7 @@ def _change_plan_thread(
                 add_start,
                 standard,
                 accept_drift,
+                answer_blocks,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -17913,6 +17921,7 @@ def _change_plan_compute(
     add_start: int | None = None,
     standard: dict | None = None,
     accept_drift: str | None = None,
+    answer_blocks: bool = False,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
 
@@ -17999,6 +18008,11 @@ def _change_plan_compute(
             add_start if adding else None,
             standard,
             data_meaning,
+            # 提问回答用结构块（ADR 0245）：只在首版助手方案上、桌面端请求带了、且开关开着时
+            blocks=answer_blocks
+            and prev is None
+            and source == "assistant"
+            and ec.answer_blocks_enabled(),
         )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
@@ -18061,6 +18075,7 @@ def _change_plan_compute(
             source=source,
             reply=reply,
             todos=todos,
+            answer=proposal.get("answer"),
         )
     elif adding:
         # 再加一条：已有的待办 / 组原样带着（key 不变），新条目从下一个编号起、标「新加」；回答沿用上一版的

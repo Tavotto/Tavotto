@@ -40,6 +40,7 @@ from pathlib import Path
 from . import (
     ai_attachments,
     ai_structured,
+    answerblocks,
     config,
     figure_facts as facts_mod,
     figureverify,
@@ -930,9 +931,12 @@ def _anchor_view(anchor: dict) -> dict:
     return out
 
 
-def system_prompt(source: str = "review", revise: bool = False, standard: bool = False) -> str:
+def system_prompt(
+    source: str = "review", revise: bool = False, standard: bool = False, blocks: bool = False
+) -> str:
+    """`blocks`（ADR 0245）= 提问的回答用结构块：只对助手来源生效，关着时提示逐字节不变。"""
     if source == "assistant":
-        return _assistant_system_prompt()
+        return _assistant_system_prompt() + (answerblocks.prompt_rules() if blocks else "")
     return _review_system_prompt(revise, standard)
 
 
@@ -1114,8 +1118,9 @@ def build_review_prompt(
     facts: list[str] | None = None,
     standard: dict | None = None,
     summary: dict | None = None,
+    blocks: bool = False,
 ) -> tuple[str, str]:
-    """→ `(system, user)`。`summary`（`figure_summary`）= 全图摘要，进 `<figure_summary>` 数据块，**不在**超长时从表尾砍元素的那份里（砍的只是元素表）。`standard`（只助手来源，`clean_standard` 的结果）进 `<standard>` 数据块（`<` 转义，块前明说是数据）。`facts`（`figure_facts.figure_facts`）= 「图上的事实」，进 `<figure_facts>` 块（`<` 转义；它是我们算的数据）。意见只进用户内容里的数据块；称呼（author）不发给模型。
+    """→ `(system, user)`。`blocks`：见 `system_prompt`。`summary`（`figure_summary`）= 全图摘要，进 `<figure_summary>` 数据块，**不在**超长时从表尾砍元素的那份里（砍的只是元素表）。`standard`（只助手来源，`clean_standard` 的结果）进 `<standard>` 数据块（`<` 转义，块前明说是数据）。`facts`（`figure_facts.figure_facts`）= 「图上的事实」，进 `<figure_facts>` 块（`<` 转义；它是我们算的数据）。意见只进用户内容里的数据块；称呼（author）不发给模型。
     `previous_turn`（只助手来源，`clean_previous_turn` 的结果）= 本图对话的上一轮，只进 `<previous_turn>` 数据块（`<` 转义），块前明说它不是指令。
 
     `table` 由 `element_table` 给（已按意见锚点排序）；总长超过 `MODEL_MAX_INPUT_CHARS` 时从表尾丢元素
@@ -1132,7 +1137,7 @@ def build_review_prompt(
     ]
     # 规范块：助手来源，或批注重改（续改，`previous` 给了）带 `standard`；只当数据
     with_standard = bool(standard) and (source == "assistant" or previous is not None)
-    system = system_prompt(source, previous is not None, with_standard)
+    system = system_prompt(source, previous is not None, with_standard, blocks)
     elements = list(table)
     summary_block = (
         [
@@ -1382,6 +1387,7 @@ def validate_proposal(
     instruction: str | None = None,
     column_widths: tuple[float, ...] = (),
     aspect_ratios: tuple[float, ...] = (),
+    blocks: bool = False,
 ) -> dict:
     """模型的 JSON → 规整后的提议 `{groups: [{comment_id, changes: [{gid, prop, value}]}], unhandled: [{comment_id, reason}]}`。
 
@@ -1410,6 +1416,17 @@ def validate_proposal(
     question = (
         advice and isinstance(obj, dict) and obj.get("intent") == "question" and "groups" not in obj
     )
+    # 结构块（ADR 0245）：开着时模型偶尔只给 `answer`、把 `intent` 也省了——有 `answer` 没有 `groups` 就当提问
+    if (
+        blocks
+        and advice
+        and isinstance(obj, dict)
+        and isinstance(obj.get("answer"), dict)
+        and "groups" not in obj
+        and obj.get("intent") in (None, "question")
+    ):
+        obj = {**obj, "intent": "question"}
+        question = True
     only_bulk = isinstance(obj, dict) and "groups" not in obj and isinstance(obj.get("bulk"), list)
     if not isinstance(obj, dict) or not (
         question or only_bulk or isinstance(obj.get("groups"), list)
@@ -1590,6 +1607,15 @@ def validate_proposal(
         if intent_hint == "todos" and intent != "edit":
             intent = "todos"
         if intent == "question":
+            if blocks:
+                # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
+                # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
+                answer, md, dropped = answerblocks.clean(obj.get("answer"))
+                if answer:
+                    out["answer"] = answer
+                    reply = md
+                    if dropped:
+                        out["answer_dropped"] = dropped
             first = sorted(comment_ids)[0] if comment_ids else ASSISTANT_COMMENT_ID
             out["groups"] = []
             out["unhandled"] = [] if reply else [{"comment_id": first, "reason": "out_of_scope"}]
@@ -2756,6 +2782,7 @@ def build_plan(
     reply: str | None = None,
     todos: object = None,
     todo_keys: dict[str, str] | None = None,
+    answer: dict | None = None,
 ) -> dict:
     """ADR 0206 §一的方案形状（`preview` 给两张图的文件名，由端点换成 URL）。
 
@@ -2786,6 +2813,9 @@ def build_plan(
     # 建议待办（ADR 0214）：`reply` 空 / 没有任何落得成的待办时不带这两个键，方案与以前一字不差
     if reply:
         extra["reply"] = reply
+        # 提问回答的结构块（ADR 0245）：已过 `answerblocks.clean`；没有就不带这个键，方案与以前一字不差
+        if answer:
+            extra["answer"] = answer
     rows = build_todos(todos, out_groups, settled, todo_keys)
     if rows:
         extra["todos"] = rows
@@ -3577,6 +3607,13 @@ def wants_data_meaning(source: object, prev: object = None) -> bool:
     return isinstance(prev, dict) and prev.get("source") == "assistant"
 
 
+def answer_blocks_enabled() -> bool:
+    """提问回答用结构块的开关（ADR 0245）：`ai.answer_blocks.enabled`，**默认关**、只认布尔 `True`；每次现读配置，改了不必重启。"""
+    ai = config.load().get("ai")
+    blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
+    return isinstance(blocks, dict) and blocks.get("enabled") is True
+
+
 def ask_model(
     comments: object,
     manifest: object,
@@ -3588,8 +3625,9 @@ def ask_model(
     id_start: int | None = None,
     standard: dict | None = None,
     data_meaning: dict | None = None,
+    blocks: bool = False,
 ) -> dict:
-    """问一次模型 → 已过 `validate_proposal` 的提议；失败抛 `PlanFailure(稳定码)`。`previous_turn`（助手来源，`clean_previous_turn` 的结果）
+    """问一次模型 → 已过 `validate_proposal` 的提议；`blocks`（ADR 0245）只对助手来源生效。失败抛 `PlanFailure(稳定码)`。`previous_turn`（助手来源，`clean_previous_turn` 的结果）
     = 本图对话的上一轮，只进提示词的数据块。`previous` 给了 = 续改（批注重改）：
     `manifest` 是上一版改完之后的渲染，`previous` 是上一版的改动摘要（`previous_summary`）。
     `data_meaning`（ADR 0219 §九）= 数据含义（`figcapture.read_data_meaning`）：**只由调用方在「助手来源的方案（含它的批注重改）」时传**，
@@ -3626,6 +3664,7 @@ def ask_model(
         facts,
         standard,
         summary,
+        blocks and source == "assistant",
     )
     res = _structured(
         system,
@@ -3642,6 +3681,7 @@ def ask_model(
             instruction="\n".join(c["text"] for c in rows) if source == "assistant" else None,
             column_widths=standard_column_widths(standard),
             aspect_ratios=standard_aspect_ratios(standard),
+            blocks=blocks and source == "assistant",
         ),
         selection,
         # 批注重改（`previous` 给了）同助手来源的上限：批注常是「按期刊标准改字号」这类一句话改一片，DeepSeek 的思考 token 也算在输出里，
