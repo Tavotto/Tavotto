@@ -210,11 +210,10 @@ def clean(raw: object) -> tuple[dict | None, str, list[str]]:
                 out["main"] = {"kind": kind, "text": text}
     lead = _s(raw.get("lead"), MAX_LEAD)
     if not lead and out.get("main", {}).get("kind") == "text":
-        lead, _, rest = out["main"]["text"].partition("\n")
-        lead = lead[:MAX_LEAD]
-        if rest.strip():
-            out["main"]["text"] = rest.strip()
-        else:
+        lead, rest = _split_lead(out["main"]["text"])
+        if rest:
+            out["main"]["text"] = rest
+        elif lead:
             del out["main"]
     if not lead and "main" not in out:
         return None, "", dropped
@@ -226,6 +225,24 @@ def clean(raw: object) -> tuple[dict | None, str, list[str]]:
     if note:
         out["note"] = note
     return out, to_markdown(out), dropped
+
+
+_SENTENCE_END = re.compile(r"[。！？!?](?=\s|$)|[。！？]")
+
+
+def _split_lead(text: str) -> tuple[str, str]:
+    """缺结论时从解释里取一句作结论，**不截断**：第一行放得下就用第一行，否则取放得下的第一句；
+    一句都放不下就不另造结论（返回空），整段留作解释。返回 (结论, 剩下的解释)。"""
+    first, _, rest = text.partition("\n")
+    first = first.strip()
+    if len(first) <= MAX_LEAD:
+        return first, rest.strip()
+    m = _SENTENCE_END.search(first)
+    if m and m.end() <= MAX_LEAD:
+        return first[: m.end()].strip(), (
+            first[m.end() :].strip() + ("\n" + rest if rest.strip() else "")
+        ).strip()
+    return "", text.strip()
 
 
 _STATUS_WORD = {"ok": "符合", "warn": "需注意", "fail": "不符合"}

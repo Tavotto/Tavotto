@@ -185,3 +185,18 @@ def test_answer_without_intent_or_groups_counts_as_a_question_only_when_blocks_o
     assert p["intent"] == "question" and p["answer"]["lead"].startswith("数据跨")
     with pytest.raises(ValueError):
         cp.validate_proposal(obj, _manifest(), comment_ids={"a1"}, advice=True)
+
+
+def test_lead_missing_and_text_is_one_long_paragraph_loses_nothing():
+    """Codex #3078：缺结论、解释只有一段且长于结论上限时，不许截掉后半段。"""
+    long_sentence = "对" * 100 + "。"
+    two = "先说结论：用对数轴。" + "数据跨好几个数量级时，" * 8 + "刻度等距表示倍数。"
+    for text in (long_sentence, two, "甲" * 110):
+        a, md, _ = ab.clean({"main": {"kind": "text", "text": text}})
+        assert a is not None
+        shown = a["lead"] + a.get("main", {}).get("text", "")
+        assert shown.replace("\n", "") == text
+        for piece in (a["lead"], a.get("main", {}).get("text", "")):
+            assert piece in md
+    a, _, _ = ab.clean({"main": {"kind": "text", "text": two}})
+    assert a["lead"] == "先说结论：用对数轴。"
