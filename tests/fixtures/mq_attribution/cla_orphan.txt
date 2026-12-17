@@ -1,0 +1,4 @@
+2026-12-08T09:12:46.5059544Z     if ($matches | length) != 1 then error("candidate absent or ambiguous")
+2026-12-08T09:12:49.1000000Z jq: error (at /home/runner/work/_temp/group-queue-before.json:0): candidate absent or ambiguous
+2026-12-08T09:12:50.8684934Z {"contributors": [], "event": "merge_group", "problems": ["mergeQueue 位置、成员或候选不完整"], "reason": "config_error", "status": "failure"}
+2026-12-08T09:12:50.8702386Z ##[error]Process completed with exit code 2.

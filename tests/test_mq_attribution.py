@@ -50,8 +50,10 @@ def test_single_pr_when_later_fix_commit_touches_related_file():
 
 def test_single_pr_blamed_on_predecessor_with_same_failure():
     res = _attr()
-    assert res[1006]["category"] == "single_pr" and res[1006]["blamed_pr"] == 104
-    assert res[1006]["evidence"][0].startswith("predecessor_same_failure")
+    # 同一次失败叠在前序失败组上：并到源头（cascade），自己的归因仍保留在 own_category / 证据里
+    assert res[1006]["category"] == "cascade" and res[1006]["source_run"] == 1005
+    assert res[1006]["own_category"] == "single_pr" and res[1006]["blamed_pr"] is None
+    assert any(e.startswith("predecessor_same_failure") for e in res[1006]["evidence"])
     # 前序自己没有任何旁证：不能因为后面那条被怪到它就倒推成 single_pr
     assert res[1005]["category"] == "unknown"
 
@@ -155,6 +157,110 @@ def test_combination_needs_solo_green_on_the_same_revision():
     assert _attr()[1027]["category"] == "unknown"
 
 
+def test_same_run_rerun_green_is_flaky_and_beats_other_evidence():
+    a = _attr()[1030]
+    assert a["category"] == "flaky" and a["evidence"] == ["same_run_rerun_green:attempt2"]
+
+
+def test_rerun_still_red_is_not_flaky():
+    assert _attr()[1031]["category"] == "unknown"
+
+
+def test_cascade_when_stacked_on_a_failed_group_with_same_fingerprint_and_overlap():
+    res = _attr()
+    a = res[1041]
+    assert a["category"] == "cascade" and a["source_run"] == 1040
+    assert a["evidence"][0] == "cascade_of_run:1040"
+    assert res[1040]["category"] != "cascade"
+
+
+def test_cascade_also_for_same_log_unavailable_infra_signature():
+    res = _attr()
+    assert res[1047]["category"] == "cascade" and res[1047]["source_run"] == 1046
+    assert res[1046]["category"] == "infra"
+
+
+def test_not_cascade_when_fingerprints_differ():
+    assert _attr()[1043]["category"] != "cascade"
+
+
+def test_not_cascade_when_predecessor_had_already_finished():
+    assert _attr()[1045]["category"] != "cascade"
+
+
+def test_report_counts_independent_events_and_source_completeness():
+    ctx = mq.load_ctx(FIX / "cache")
+    md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
+    attr = [a for a in mq.attribute_all(ctx) if a["category"] != "orphan_group"]
+    n_casc = sum(1 for a in attr if a["category"] == "cascade")
+    assert n_casc == 3
+    assert (
+        f"独立失败事件数（cascade 并到源头之后）：{len(attr) - n_casc}**（逐次 {len(attr)} 次）"
+        in md
+    )
+
+
+def test_orphan_group_when_member_was_dequeued_before_the_failure():
+    a = _attr()[1050]
+    assert a["category"] == "orphan_group"
+    assert a["evidence"] == ["member_dequeued:pr150@2026-12-10T08:10:00Z"]
+
+
+def test_not_orphan_when_the_kick_came_after_the_failing_job_finished():
+    """真踢人：失败 job 先红，队列在整个运行结束前后才把 PR 移出。只有移出早于失败 job 完成才是陈旧组。"""
+    assert _attr()[1057]["category"] != "orphan_group"
+
+
+def test_orphan_still_found_when_the_pr_was_re_added_after_the_failing_run_started():
+    assert _attr()[1056]["category"] == "orphan_group"
+
+
+def test_orphan_group_from_cla_stale_group_log_signal():
+    a = _attr()[1053]
+    assert a["category"] == "orphan_group" and a["evidence"] == [
+        "cla_stale_group_signal:queue_incomplete"
+    ]
+
+
+def test_not_orphan_when_dequeued_after_the_failure():
+    assert _attr()[1051]["category"] != "orphan_group"
+
+
+def test_not_orphan_when_the_dequeue_is_the_merge_itself():
+    assert _attr()[1052]["category"] != "orphan_group"
+
+
+def test_not_orphan_when_dequeue_happened_before_this_enqueue():
+    assert _attr()[1055]["category"] != "orphan_group"
+
+
+def test_github_503_in_cla_job_is_infra_not_orphan():
+    assert _attr()[1054]["category"] == "infra"
+
+
+def test_cla_stale_signal_only_from_real_output_not_echoed_script_source():
+    assert mq.parse_log((FIX / "cla_orphan.txt").read_text(encoding="utf-8"))["orphan_signals"] == [
+        "candidate_absent_or_ambiguous",
+        "queue_incomplete",
+    ]
+    assert (
+        mq.parse_log((FIX / "cla_script_echo_only.txt").read_text(encoding="utf-8"))[
+            "orphan_signals"
+        ]
+        == []
+    )
+
+
+def test_report_lists_orphans_separately_and_excludes_them_from_failed_checks():
+    ctx = mq.load_ctx(FIX / "cache")
+    md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
+    assert "孤儿组空跑：3 次、白跑 90 分钟" in md
+    assert "| orphan_group |" not in md.split("## 浪费时间最多")[0]  # 占比表不含孤儿
+    n_attr = len(mq.attribute_all(ctx))
+    n_real = n_attr - 3 + 1  # 去掉 2 个孤儿，加上 1013 没拉详情
+    assert f"失败 {n_real} 次" in md
+
+
 # ---- 日志解析 / 指纹
 
 
@@ -231,15 +337,15 @@ def test_report_numbers_and_top_fingerprints():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
     assert "每百次入队 failed_checks" in md
-    # 28 次运行里 20 次失败（1013 没拉详情）
-    assert "失败 20 次" in md and "入队运行 28 次" in md
+    # 46 次运行里 35 次失败（1013 没拉详情）
+    assert "失败 35 次" in md and "入队运行 46 次" in md
     assert "还没拉详情" in md and "1013" in md
-    assert "归因完整率（非 unknown）：" in md
-    # 按累计等待排序：test_c 两次共 80 分钟排第一，1010（66 分钟、日志取不回）第二
+    assert "归因完整率（逐次口径" in md and "独立失败事件数" in md and "按源头算的归因完整率" in md
+    # 按累计等待排序：取不回日志的 job（1010 + 1046 + 1047，含一次 cascade）126 分钟第一，test_c 两次共 80 分钟第二
     top = md.split("## 浪费时间最多的前三个失败指纹")[1].split("## 逐次明细")[0]
     first, second = top.split("2. ")[0], top.split("2. ")[1].split("3. ")[0]
-    assert "test_c.py::test_z" in first and "累计等待 80 分钟" in first
-    assert "log_unavailable" in second and "累计等待 66 分钟" in second
+    assert "log_unavailable" in first and "累计等待 126 分钟" in first
+    assert "test_c.py::test_z" in second and "累计等待 80 分钟" in second
     assert "P50" in md and "P95" in md
 
 
@@ -357,6 +463,8 @@ def _fake_gh(calls: list[str], pr_commits: list | None = None):
             raise mq.NotFound(path)
         if "/commits/" in path and "/pulls/" not in path:
             return json.dumps({"files": [{"filename": "tests/test_a.py"}]})
+        if "/issues/" in path and "/events?" in path:
+            return json.dumps([])
         if "/pulls/" in path and path.endswith("/commits?per_page=100"):
             return json.dumps(pr_commits)
         if "event=pull_request" in path:
@@ -397,7 +505,9 @@ def test_cli_attribute_and_report_on_fixture(tmp_path, capsys):
     shutil.copytree(FIX / "cache", tmp_path / "c")
     assert mq.main(["--cache", str(tmp_path / "c"), "attribute"]) == 0
     out = capsys.readouterr().out
-    assert "flaky 1" in out and "infra 2" in out and "combination 1" in out
+    assert (
+        "flaky 2" in out and "infra 4" in out and "orphan_group 3" in out and "combination 1" in out
+    )
     res = json.loads((tmp_path / "c" / "attribution.json").read_text(encoding="utf-8"))
     assert all(r["evidence"] for r in res)  # 每条归因都带依据
     assert (
@@ -435,3 +545,52 @@ def test_collect_refreshes_pr_timeline_for_already_cached_failed_runs(tmp_path, 
     pr = json.loads((tmp_path / "prs" / "11.json").read_text(encoding="utf-8"))
     later = [c for c in pr["commits"] if c["sha"] == sha(51)]
     assert later and later[0]["files"] == ["tests/test_a.py"]  # 新提交进了时间线，文件也补上了
+
+
+def test_collect_records_every_attempt_and_the_red_attempt_rerun_to_green(tmp_path, monkeypatch):
+    sha = lambda n: f"{n:040x}"  # noqa: E731
+    run = {
+        "id": 7, "name": "CI", "head_branch": f"gh-readonly-queue/main/pr-20-{sha(900)}", "head_sha": sha(7),
+        "conclusion": "success", "status": "completed", "run_started_at": "2026-12-10T08:00:00Z",
+        "updated_at": "2026-12-10T09:00:00Z", "run_attempt": 2,
+    }  # fmt: skip
+    meta = {
+        1: {"conclusion": "failure", "run_started_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-10T08:30:00Z"},
+        2: {"conclusion": "success", "run_started_at": "2026-12-10T08:40:00Z", "updated_at": "2026-12-10T09:00:00Z"},
+    }  # fmt: skip
+    jobs = {
+        1: [{"id": 71, "name": "backend-fast (3.10, 1)", "conclusion": "failure", "steps": [{"name": "pytest", "conclusion": "failure"}]}],
+        2: [{"id": 72, "name": "backend-fast (3.10, 1)", "conclusion": "success", "steps": []}],
+    }  # fmt: skip
+    log = (FIX / "pytest_fail.txt").read_text(encoding="utf-8")
+
+    def runner(path: str, raw: bool):
+        if "/actions/runs?event=merge_group" in path:
+            return json.dumps({"workflow_runs": [run]})
+        for n in (1, 2):
+            if path.endswith(f"/runs/7/attempts/{n}"):
+                return json.dumps(meta[n])
+            if f"/runs/7/attempts/{n}/jobs" in path:
+                return json.dumps({"jobs": jobs[n]})
+        if path.endswith("/jobs/71/logs"):
+            return log
+        if "/issues/" in path and "/events?" in path:
+            return json.dumps([])
+        if "/pulls/" in path and path.endswith("/commits?per_page=100"):
+            return json.dumps(
+                [{"sha": sha(60), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
+            )
+        if "event=pull_request" in path:
+            return json.dumps({"workflow_runs": []})
+        raise AssertionError(path)
+
+    real_gh = mq.Gh
+    monkeypatch.setattr(mq, "Gh", lambda: real_gh(runner=runner, max_per_min=10_000))
+    monkeypatch.setattr(mq, "now_utc", lambda: mq.parse_ts("2026-12-11T00:00:00Z"))
+    assert mq.cmd_collect(mq.argparse.Namespace(cache=str(tmp_path), days=14)) == 0
+    rec = json.loads((tmp_path / "failed" / "7-a1.json").read_text(encoding="utf-8"))
+    assert rec["attempt"] == 1 and rec["final_failure"] is False
+    assert [a["n"] for a in rec["attempts"]] == [1, 2]
+    assert rec["attempts"][1]["jobs"] == {"backend-fast (3.10, 1)": "success"}
+    ctx = mq.load_ctx(tmp_path)
+    assert mq.attribute_all(ctx)[0]["evidence"] == ["same_run_rerun_green:attempt2"]

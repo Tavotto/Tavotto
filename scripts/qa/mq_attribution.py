@@ -51,9 +51,9 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 REPO = "Tavotto/Tavotto"
-SCHEMA = 2
+SCHEMA = 5
 DEFAULT_CACHE = "~/TavottoQA/mq"
-CATEGORIES = ("flaky", "single_pr", "combination", "infra", "unknown")
+CATEGORIES = ("flaky", "single_pr", "combination", "cascade", "orphan_group", "infra", "unknown")
 MAX_LOGS_PER_RUN = 3
 MAX_LATER_COMMITS = 5
 MAX_CALLS_PER_MIN = 50
@@ -211,10 +211,17 @@ def parse_log(text: str) -> dict:
     tests: list[str] = []
     first_error = ""
     signals: set[str] = set()
+    orphan: set[str] = set()
     pending_vitest = False
     pending_py: str | None = None
     for raw in text.splitlines():
         line = TS_RE.sub("", ANSI_RE.sub("", raw)).rstrip()
+        # 陈旧合并组（已被队列销毁、旧 run 没被取消）里 CLA 判定器的信号。脚本源码也会被回显，所以只认
+        # 实际输出：以 "jq: error" 开头的行，或判定器输出的那行 JSON。
+        if line.startswith("jq: error") and "candidate absent or ambiguous" in line:
+            orphan.add("candidate_absent_or_ambiguous")
+        if line.startswith("{") and "mergeQueue 位置、成员或候选不完整" in line:
+            orphan.add("queue_incomplete")
         m = INFRA_LOG_RE.search(line)
         if m and not line.startswith("##[group]"):
             signals.add(m.group(1).lower())
@@ -269,6 +276,7 @@ def parse_log(text: str) -> dict:
         "tests": tests[:20],
         "first_error": first_error[:300],
         "infra_signals": sorted(signals),
+        "orphan_signals": sorted(orphan),
     }
 
 
@@ -344,10 +352,40 @@ def pick_primary(jobs: list[dict]) -> list[dict]:
     return [j for j in jobs if j.get("conclusion") in ("failure", "timed_out", "cancelled")]
 
 
-def collect_failed_run(gh: Gh, run: dict, chain: list[int]) -> dict:
-    jobs_raw = gh.api(f"/repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100&filter=latest")[
-        "jobs"
-    ]
+def fetch_attempts(gh: Gh, run: dict) -> list[dict]:
+    """同一个 run id 每次 attempt 的结论和各 job 结论（同输入重跑的证据）。只对 run_attempt > 1 的运行调用。"""
+    out = []
+    for n in range(1, run["attempt"] + 1):
+        meta = gh.api(f"/repos/{REPO}/actions/runs/{run['id']}/attempts/{n}")
+        jobs = gh.api(f"/repos/{REPO}/actions/runs/{run['id']}/attempts/{n}/jobs?per_page=100")[
+            "jobs"
+        ]
+        out.append(
+            {
+                "n": n,
+                "conclusion": meta.get("conclusion"),
+                "started": meta.get("run_started_at"),
+                "updated": meta.get("updated_at"),
+                "jobs": {j["name"]: j.get("conclusion") for j in jobs},
+            }
+        )
+    return out
+
+
+def collect_failed_run(
+    gh: Gh,
+    run: dict,
+    chain: list[int],
+    attempt: int | None = None,
+    attempts: list[dict] | None = None,
+) -> dict:
+    """``attempt`` 为 None：取最新一次 attempt（最终失败）；否则取指定的、后来被重跑到绿的那次失败 attempt。"""
+    jobs_path = (
+        f"/repos/{REPO}/actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100"
+        if attempt
+        else f"/repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100&filter=latest"
+    )
+    jobs_raw = gh.api(jobs_path)["jobs"]
     primary = pick_primary(jobs_raw)
     out_jobs = []
     for i, j in enumerate(primary):
@@ -359,10 +397,12 @@ def collect_failed_run(gh: Gh, run: dict, chain: list[int]) -> dict:
             "name": j["name"],
             "conclusion": j.get("conclusion"),
             "duration_min": minutes(j.get("started_at"), j.get("completed_at")),
+            "completed_at": j.get("completed_at"),
             "failed_steps": steps,
             "tests": [],
             "first_error": "",
             "infra_signals": [],
+            "orphan_signals": [],
             "log_status": "not_fetched",
         }
         if i < MAX_LOGS_PER_RUN:
@@ -376,6 +416,9 @@ def collect_failed_run(gh: Gh, run: dict, chain: list[int]) -> dict:
     return {
         "schema": SCHEMA,
         "run_id": run["id"],
+        "attempt": attempt or run["attempt"],
+        "final_failure": attempt is None,
+        "attempts": attempts or [],
         "pr": run["pr"],
         "group_prs": chain,
         "head_sha": run["head_sha"],
@@ -398,6 +441,21 @@ def head_at(commits: list[dict], when: str | None) -> str | None:
     return best
 
 
+def fetch_queue_events(gh: Gh, n: int) -> list[dict]:
+    """PR 进出合并队列的事件（added_to_merge_queue / removed_from_merge_queue / merged），只留这三种。"""
+    out = []
+    for page in range(1, 6):
+        evs = gh.api(f"/repos/{REPO}/issues/{n}/events?per_page=100&page={page}")
+        out += [
+            {"event": e["event"], "at": e["created_at"]}
+            for e in evs
+            if e.get("event") in ("added_to_merge_queue", "removed_from_merge_queue", "merged")
+        ]
+        if len(evs) < 100:
+            break
+    return out
+
+
 def ensure_pr(gh: Gh, cache: Path, n: int, refreshed: set[int] | None = None) -> dict:
     """PR 的提交时间线。每次 collect 对每个 PR 刷新一次（失败之后才推的修复提交要看得到）；
     已拉过的提交文件列表按 sha 保留。"""
@@ -416,6 +474,7 @@ def ensure_pr(gh: Gh, cache: Path, n: int, refreshed: set[int] | None = None) ->
                 for c in commits
             ],
             "ci": (pr or {}).get("ci", {}),
+            "queue_events": fetch_queue_events(gh, n),
         }
         save_json(p, pr)
         if refreshed is not None:
@@ -491,17 +550,38 @@ def cmd_collect(a) -> int:
     by_head = {r["head_sha"]: r for r in allruns}
     done = 0
     refreshed: set[int] = set()
+    todo: list[tuple[dict, int | None, list[dict]]] = []
     for r in runs:
-        if r["conclusion"] not in ("failure", "timed_out"):
-            continue
-        p = cache / "failed" / f"{r['id']}.json"
+        attempts: list[dict] = []
+        if r["attempt"] > 1 and r["conclusion"] in ("failure", "timed_out", "success"):
+            ap = cache / "attempts" / f"{r['id']}.json"
+            attempts = load_json(ap, None)
+            if attempts is None or len(attempts) != r["attempt"]:
+                try:
+                    attempts = fetch_attempts(gh, r)
+                    save_json(ap, attempts)
+                except RuntimeError as e:
+                    print(f"跳过 run {r['id']} 的 attempts：{e}", file=sys.stderr)
+                    attempts = []
+        if r["conclusion"] in ("failure", "timed_out"):
+            todo.append((r, None, attempts))
+        elif r["conclusion"] == "success":
+            # 先红后被重跑到绿的 attempt：同样是一次失败事件，而且是同输入的最硬证据
+            for a in attempts:
+                if a["n"] < r["attempt"] and a["conclusion"] in ("failure", "timed_out"):
+                    todo.append(
+                        ({**r, "started": a["started"], "updated": a["updated"]}, a["n"], attempts)
+                    )
+    for r, attempt, attempts in todo:
+        key = f"{r['id']}-a{attempt}" if attempt else str(r["id"])
+        p = cache / "failed" / f"{key}.json"
         cached = load_json(p, {})
         try:
             if cached.get("schema") == SCHEMA:
                 # job / 日志详情不会变，照旧缓存；PR 时间线和 PR CI 证据每次都刷新
                 collect_pr_evidence(gh, cache, cached, refreshed)
                 continue
-            rec = collect_failed_run(gh, r, chain_of(r, by_head))
+            rec = collect_failed_run(gh, r, chain_of(r, by_head), attempt, attempts)
             collect_pr_evidence(gh, cache, rec, refreshed)
         except RuntimeError as e:  # 单次失败不拖垮整轮；下次增量会重拉
             print(f"跳过 run {r['id']}：{e}", file=sys.stderr)
@@ -555,6 +635,53 @@ def attribute_one(rec: dict, ctx: dict) -> dict:
         }
     fp = fingerprint(j)
     ev: list[str] = []
+
+    # -1. 孤儿组：这次运行属于已经被队列销毁的陈旧合并组（前面的组出问题，GitHub 销毁重建后面的组，
+    #     却不取消旧 run），旧 run 里的失败不是踢人的原因。证据：组内某 PR 在本次入队之后、失败之前被移出队列
+    #     （不含合入时那一次移出）；或日志里有 CLA 判定器的陈旧组信号。
+    # 「失败时」取失败 job 完成的时刻，不是整个运行结束的时刻：真踢人时队列在失败之后才把 PR 移出，
+    # 而陈旧组是 PR 早已被移出、旧 run 才红。没记 completed_at 的老记录退回运行结束时刻。
+    done = [jj["completed_at"] for jj in rec.get("jobs") or [] if jj.get("completed_at")]
+    failed_at = min(done) if done else rec["updated"]
+    orphan = []
+    for n in rec["group_prs"]:
+        evs = ctx["prs"].get(str(n), {}).get("queue_events") or []
+        merged_at = {e["at"] for e in evs if e["event"] == "merged"}
+        added = [
+            e["at"]
+            for e in evs
+            if e["event"] == "added_to_merge_queue" and e["at"] <= rec["started"]
+        ]
+        entry_start = max(added) if added else None
+        if entry_start is None:
+            continue
+        for e in evs:
+            if (
+                e["event"] == "removed_from_merge_queue"
+                and e["at"] not in merged_at
+                and entry_start <= e["at"] < failed_at
+            ):
+                orphan.append(f"member_dequeued:pr{n}@{e['at']}")
+                break
+    for jj in rec.get("jobs") or []:
+        orphan += [f"cla_stale_group_signal:{x}" for x in jj.get("orphan_signals", [])]
+    if orphan:
+        return {
+            "category": "orphan_group",
+            "evidence": orphan,
+            "blamed_pr": None,
+            "fingerprint": fp,
+        }
+
+    # 0. 同一个 run id 重跑：这次 attempt 里失败的 job，在之后的 attempt 里通过 —— 输入完全相同，最硬的 flaky 证据
+    for a in sorted(rec.get("attempts") or [], key=lambda a: a["n"]):
+        if a["n"] > rec.get("attempt", 1) and a["jobs"].get(j["name"]) == "success":
+            return {
+                "category": "flaky",
+                "evidence": [f"same_run_rerun_green:attempt{a['n']}"],
+                "blamed_pr": None,
+                "fingerprint": fp,
+            }
     runs = ctx["index"]
     by_head = {r["head_sha"]: r for r in runs}
 
@@ -699,21 +826,70 @@ def load_ctx(cache: Path) -> dict:
     return {"index": idx, "failed": failed, "prs": prs}
 
 
-def attribute_all(ctx: dict) -> list[dict]:
-    out = []
-    for rec in ctx["failed"]:
-        a = attribute_one(rec, ctx)
-        out.append(
-            {
-                "run_id": rec["run_id"],
-                "pr": rec["pr"],
-                "group_prs": rec["group_prs"],
-                "started": rec["started"],
-                "wall_min": rec["wall_min"],
-                **a,
-                "log_status": (main_job(rec) or {}).get("log_status"),
-            }
+def _cascade_source(rec: dict, own: dict, others: list[tuple[dict, dict]]) -> dict | None:
+    """本次失败叠在更早的失败运行上、指纹相同（或同一种取不到日志的 infra 特征）、时间上重叠 —— 返回最早的源头记录。"""
+    best = None
+    for o, oa in others:
+        if (
+            o["run_id"] == rec["run_id"]
+            or not o.get("final_failure", True)
+            or oa["category"] == "orphan_group"
+        ):
+            continue
+        if not set(o["group_prs"]) <= set(rec["group_prs"]) or o["pr"] == rec["pr"]:
+            continue
+        if not (parse_ts(o["started"]) < parse_ts(rec["started"]) < parse_ts(o["updated"])):
+            continue
+        same_fp = (
+            own["fingerprint"] == oa["fingerprint"] and own["fingerprint"].split(" | ")[1] != "-"
         )
+        same_infra = (
+            own["category"] == "infra"
+            and oa["category"] == "infra"
+            and sorted(own["evidence"]) == sorted(oa["evidence"])
+        )
+        if not (same_fp or same_infra):
+            continue
+        if best is None or parse_ts(o["started"]) < parse_ts(best[0]["started"]):
+            best = (o, oa)
+    return best[0] if best else None
+
+
+def attribute_all(ctx: dict) -> list[dict]:
+    recs = sorted(ctx["failed"], key=lambda r: (r["started"] or "", r["run_id"]))
+    own = {id(r): attribute_one(r, ctx) for r in recs}
+    pairs = [(r, own[id(r)]) for r in recs]
+    out, root = [], {}
+    for rec in recs:
+        a = dict(own[id(rec)])
+        src = None
+        if a["category"] != "orphan_group" and not a["evidence"][0].startswith(
+            "same_run_rerun_green"
+        ):
+            src = _cascade_source(rec, a, pairs)
+        row = {
+            "run_id": rec["run_id"],
+            "attempt": rec.get("attempt", 1),
+            "final_failure": rec.get("final_failure", True),
+            "pr": rec["pr"],
+            "group_prs": rec["group_prs"],
+            "started": rec["started"],
+            "wall_min": rec["wall_min"],
+            **a,
+            "log_status": (main_job(rec) or {}).get("log_status"),
+            "source_run": rec["run_id"],
+            "own_category": a["category"],
+        }
+        if src is not None:
+            row["source_run"] = root.get(src["run_id"], src["run_id"])
+            row["category"] = "cascade"
+            row["evidence"] = [f"cascade_of_run:{src['run_id']}"] + a["evidence"]
+            row["blamed_pr"] = None
+        root[rec["run_id"]] = row["source_run"]
+        out.append(row)
+    cat = {r["run_id"]: r["own_category"] for r in out}
+    for r in out:
+        r["source_category"] = cat.get(r["source_run"], r["own_category"])
     return out
 
 
@@ -743,13 +919,26 @@ def build_report(ctx: dict, weeks: int, now: datetime) -> str:
     runs = [r for r in ctx["index"] if (parse_ts(r["started"]) or now) >= start]
     failed_runs = [r for r in runs if r["conclusion"] in ("failure", "timed_out")]
     ids = {r["id"] for r in failed_runs}
-    attr = [a for a in attribute_all(ctx) if a["run_id"] in ids]
-    detail = {f["run_id"]: f for f in ctx["failed"]}
-    missing = sorted(ids - set(detail))
-    n_enq, n_fail = len(runs), len(failed_runs)
+    # 失败事件 = 最终失败的运行 + 先红后被重跑到绿的 attempt
+    attr = [
+        a
+        for a in attribute_all(ctx)
+        if (a["final_failure"] and a["run_id"] in ids)
+        or (not a["final_failure"] and (parse_ts(a["started"]) or now) >= start)
+    ]
+    detail = {f["run_id"] for f in ctx["failed"] if f.get("final_failure", True)}
+    missing = sorted(ids - detail)
+    # 孤儿组（已被队列销毁的陈旧组空跑）不是踢人的失败：单列，不计入 failed_checks 与各项完整率
+    orphans = [a for a in attr if a["category"] == "orphan_group"]
+    attr_all = attr
+    attr = [a for a in attr if a["category"] != "orphan_group"]
+    n_enq, n_fail = len(runs), len(attr) + len(missing)
     cancelled = sum(1 for r in runs if r["conclusion"] == "cancelled")
-    cnt = Counter(a["category"] for a in attr)
+    cnt = Counter(a["category"] for a in attr_all)
     known = len(attr) - cnt.get("unknown", 0)
+    # 连带失败并到源头：独立失败事件 = 非 cascade 的次数；按源头算的完整率 = 独立事件里非 unknown 的比例
+    indep = [a for a in attr if a["category"] != "cascade"]
+    indep_known = sum(1 for a in indep if a["own_category"] != "unknown")
 
     # 入队到合入：每个 PR 的首次运行开始 → 成功运行结束
     first: dict[int, str] = {}
@@ -784,14 +973,30 @@ def build_report(ctx: dict, weeks: int, now: datetime) -> str:
         if n_enq
         else "- 窗口内没有入队运行",
         f"- 另有 {cancelled} 次被取消（前序失败连带，不计入失败）",
-        f"- **归因完整率（非 unknown）：{pct(known, len(attr))}**（{known}/{len(attr)}）",
+        f"- **归因完整率（逐次口径，非 unknown；cascade 算已归因）：{pct(known, len(attr))}**"
+        f"（{known}/{len(attr)}）",
+        f"- **独立失败事件数（cascade 并到源头之后）：{len(indep)}**（逐次 {len(attr)} 次）；"
+        f"**按源头算的归因完整率：{pct(indep_known, len(indep))}**（{indep_known}/{len(indep)}）",
         "- 入队到合入（分钟，按各 PR 首次入队运行开始到成功运行结束近似）："
         f"P50 {percentile(waits, 0.5)}，P95 {percentile(waits, 0.95)}（{len(waits)} 个成功运行）",
     ]
     if missing:
         L.append(f"- 注意：{len(missing)} 次失败还没拉详情（先跑 collect）：{missing[:10]}")
-    L += ["", "## 各类占比", "", "| 类别 | 次数 | 占失败 | 累计等待分钟 |", "|---|---|---|---|"]
+    orphan_min = sum(a["wall_min"] for a in orphans)
+    L.insert(
+        4,
+        f"- **孤儿组空跑：{len(orphans)} 次、白跑 {orphan_min:.0f} 分钟**（不计入上面的 failed_checks 与完整率）",
+    )
+    L += [
+        "",
+        "## 各类占比（不含孤儿组）",
+        "",
+        "| 类别 | 次数 | 占失败 | 累计等待分钟 |",
+        "|---|---|---|---|",
+    ]
     for c in CATEGORIES:
+        if c == "orphan_group":
+            continue
         mins = sum(a["wall_min"] for a in attr if a["category"] == c)
         L.append(f"| {c} | {cnt.get(c, 0)} | {pct(cnt.get(c, 0), len(attr))} | {mins:.0f} |")
     L += ["", "## 浪费时间最多的前三个失败指纹", ""]
@@ -812,7 +1017,7 @@ def build_report(ctx: dict, weeks: int, now: datetime) -> str:
         "| run | PR（组） | 类别 | 等待分钟 | 依据 |",
         "|---|---|---|---|---|",
     ]
-    for a in sorted(attr, key=lambda a: a["started"] or ""):
+    for a in sorted(attr_all, key=lambda a: a["started"] or ""):
         grp = "+".join(str(n) for n in a["group_prs"])
         L.append(
             f"| {a['run_id']} | {grp} | {a['category']} | {a['wall_min']:.0f} | {'; '.join(a['evidence'])[:120]} |"

@@ -1,0 +1,24 @@
+{
+ "commits": [
+  {
+   "sha": "000000000000000000000000000000000000005a",
+   "date": "2026-12-10T07:00:00Z",
+   "files": null
+  }
+ ],
+ "ci": {},
+ "queue_events": [
+  {
+   "event": "added_to_merge_queue",
+   "at": "2026-12-10T07:59:00Z"
+  },
+  {
+   "event": "removed_from_merge_queue",
+   "at": "2026-12-10T08:10:00Z"
+  },
+  {
+   "event": "added_to_merge_queue",
+   "at": "2026-12-10T08:20:00Z"
+  }
+ ]
+}
