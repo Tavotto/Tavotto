@@ -202,3 +202,42 @@ describe('脚本方案的批注重改', () => {
     expect(e().revising).toBeUndefined()
   })
 })
+
+describe('继续完成（未完成的脚本方案，ADR 0243 §四 15）', () => {
+  it('带 continue 与连接、不带批注；出新版并入列；进行中重复点击去重', async () => {
+    put()
+    cps().removeNote('k', 'n1')
+    useChangePlanStore.setState((st) => ({ entries: { k: { ...st.entries.k, plan: { ...st.entries.k.plan!, incomplete: { reason: 'agent_budget' } } } } }))
+    getChangePlan.mockResolvedValue(ready(V2))
+    expect(await cps().continueScript('k')).toBe('started')
+    expect(await cps().continueScript('k')).toBe('busy')
+    expect(reviseChangePlan).toHaveBeenCalledTimes(1)
+    const [planId, body] = reviseChangePlan.mock.calls[0]
+    expect(planId).toBe('p1')
+    expect(body.continue).toBe(true)
+    expect(body.connection).toBe('conn1')
+    expect(body.notes).toBeUndefined()
+    expect(e().continuing).toBe(true)
+    await tick()
+    expect(e().planId).toBe('p2')
+    expect(e().continuing).toBeUndefined()
+    expect(e().plan?.incomplete).toBeUndefined()
+  })
+
+  it('完整的方案 / 非脚本方案不发请求', async () => {
+    put()
+    expect(await cps().continueScript('k')).toBe('failed')
+    expect(reviseChangePlan).not.toHaveBeenCalled()
+  })
+
+  it('请求失败：回到卡上，留一句稳定码，可以再点', async () => {
+    put()
+    useChangePlanStore.setState((st) => ({ entries: { k: { ...st.entries.k, plan: { ...st.entries.k.plan!, incomplete: { reason: 'agent_budget' } } } } }))
+    reviseChangePlan.mockRejectedValueOnce(new EngineError('x', '', 'change_plan_busy', ''))
+    expect(await cps().continueScript('k')).toBe('failed')
+    expect(e().revising).toBeUndefined()
+    expect(e().reviseError?.code).toBe('change_plan_busy')
+    reviseChangePlan.mockResolvedValue({ plan_id: 'p2', state: 'running' })
+    expect(await cps().continueScript('k')).toBe('started')
+  })
+})

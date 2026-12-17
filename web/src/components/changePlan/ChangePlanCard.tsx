@@ -60,6 +60,9 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const access = useChangePlanAccess()
   const reviseEntry = access.visible && canRevise(entry)
 
+  // 接力停下、只做完了一部分的脚本方案：主动作换成「继续完成」，「应用」改叫「应用已完成部分」（ADR 0243 §四 14–15）
+  const incomplete = isScriptPlan(entry) && !!entry.plan?.incomplete
+
   // 助手来源的建议：待办卡（ADR 0214）；回答只有一段话（`answered`）时不出卡
   if (status === 'answered') return null
   if (isTodoPlan(entry) && (status === 'ready' || status === 'applied' || status === 'stale')) return <SuggestionCard entry={entry} latest={latest} />
@@ -90,7 +93,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const canUndo = status === 'applied' && (script ? !!plan?.applied && !entry.scriptBusy && entry.revising === undefined : !!panel && canUndoApplied(entry, panel.overrides))
   // 分量：待处理（生成中 / 待确认 / 图已改过）是完整卡面 + 微投影；已应用沉到次级卡面；已放弃再降一档、预览区收矮
   const pending = generating || status === 'ready' || status === 'stale'
-  const busyText = entry.revising !== undefined ? cp('card.revising') : entry.kind === 'vector' ? cp('card.generatingVector') : entry.from === 'assistant' ? cp('card.generatingAssistant') : entry.commentCount > 0 ? cp('card.generating', { count: entry.commentCount }) : cp('card.generatingAny')
+  const busyText = entry.revising !== undefined ? cp(entry.continuing ? 'card.continuing' : 'card.revising') : entry.kind === 'vector' ? cp('card.generatingVector') : entry.from === 'assistant' ? cp('card.generatingAssistant') : entry.commentCount > 0 ? cp('card.generating', { count: entry.commentCount }) : cp('card.generatingAny')
   // 生成中的三步清单（一键排版的整版卡没有阶段，照旧一句话）
   const steps = generating ? planSteps(entry) : null
   // 有三步清单的卡（生成中 / 刚出好待确认）正文区同高
@@ -209,6 +212,11 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
           </p>
         )}
         {entry.notice && <p className="text-xs text-ink-3" data-change-plan-notice={entry.notice}>{cp(entry.notice === 'revise_stale' ? 'card.reviseStale' : entry.notice === 'apply_failed' ? (script ? 'card.applyFailedScript' : 'card.applyFailed') : script ? 'card.undoFailedScript' : 'card.undoFailed')}</p>}
+        {status === 'ready' && !generating && incomplete && entry.reviseError && (
+          <p className="text-xs text-ink-3" data-change-plan-continue-error={entry.reviseError.code}>
+            {failureText(entry.reviseError.code, entry.reviseError.params)}
+          </p>
+        )}
         {/* 生成中先把两颗按钮摆好（灰着）：出好时只是亮起来，卡片不挪 */}
         {generating && !steps && (
           <div className="flex items-center gap-2 pt-0.5" data-change-plan-pending-actions>
@@ -235,14 +243,24 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             {status === 'ready' && !ask && (
               <>
                 {/* 对比图没出来（整版预览失败）时没有可看的：只留「直接应用」 */}
-                {!!entry.afterSrc && (
+                {incomplete && (
+                  <Button variant={primary} size="md" className={btn} onClick={() => void store().continueScript(entry.key)} data-change-plan-continue>
+                    {cp('card.continue')}
+                  </Button>
+                )}
+                {!!entry.afterSrc && !incomplete && (
                   <Button variant={primary} size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
                     {cp('card.view')}
                   </Button>
                 )}
                 <Button variant="secondary" size="md" className={btn} onClick={() => void store().apply(entry.key)} disabled={entry.scriptBusy || vectorCannotApply(entry)} data-change-plan-apply>
-                  {cp('card.applyNow')}
+                  {cp(incomplete ? 'card.applyDone' : 'card.applyNow')}
                 </Button>
+                {!!entry.afterSrc && incomplete && (
+                  <Button variant="ghost" size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
+                    {cp('card.view')}
+                  </Button>
+                )}
                 {reviseEntry && !!entry.afterSrc && (
                   <ReviseLock>
                     <Button variant="ghost" size="md" className={reviseBtn} title={cp('card.markRevise')} onClick={() => store().openDialog(entry.key, { view: 'annotate' })} data-change-plan-mark>

@@ -258,6 +258,8 @@ export interface PlanEntry {
   revising?: string
   /** 这次重改发出的批注（快照）：进行中的舞台标记与右栏按它画，新版到手时挂到那一版的 `fromNotes` 上 */
   revisingNotes?: PlanNote[]
+  /** 进行中的这次重改是「继续完成」（未完成的脚本方案，没有批注）：生成中的一句话换成「正在继续完成…」 */
+  continuing?: boolean
   /** 上一次按批注重改没成：稳定码（弹窗里一句灰字，下一次动作清掉） */
   reviseError?: PlanFailure
   request: PlanRequest
@@ -512,6 +514,8 @@ interface ChangePlanState {
   discard: (key: string) => void
   /** 高级版：按批注重改，同一张卡出下一版（出好后自动切到新版） */
   revise: (key: string) => Promise<ReviseResult>
+  /** 未完成的脚本方案（接力停下只做完一部分）上的「继续完成」：同一张卡出下一版，指令由后端按存着的原话；重复点击去重 */
+  continueScript: (key: string) => Promise<ReviseResult>
   /** 弹窗里切到某一版（各版的勾选各记各的） */
   setViewVersion: (key: string, planId: string) => void
   saveNote: (key: string, note: PlanNote) => void
@@ -731,7 +735,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     const alive = () =>
       guard.still() && (adding ? get().entries[key]?.adding === planId : revising ? get().entries[key]?.revising === planId : get().entries[key]?.planId === planId && get().entries[key]?.status === 'generating')
     // 续改没成：旧版原样留着，弹窗里一句灰字
-    const failRevise = (code: string, params?: Record<string, unknown>) => patch(key, { revising: undefined, revisingNotes: undefined, reviseError: { code, params } })
+    const failRevise = (code: string, params?: Record<string, unknown>) => patch(key, { revising: undefined, revisingNotes: undefined, continuing: undefined, reviseError: { code, params } })
     // 再加一条没成：已有的待办卡原样留着，行尾一句灰字
     const failAdd = (code: string) => patch(key, { adding: undefined, addingText: undefined, addError: { code } })
     const failed = (code: string, params?: Record<string, unknown>) => (adding ? failAdd(code) : revising ? failRevise(code, params) : fail(key, code, params))
@@ -803,7 +807,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           const e0 = get().entries[key] ?? e
           const prev = versionsOf(e0).map((v) => (v.planId === e0.planId ? { ...v, unchecked: e0.unchecked, answers: e0.answers } : v))
           const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan), answers: {}, ...(e0.revisingNotes?.length ? { fromNotes: e0.revisingNotes } : {}) }
-          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
+          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, continuing: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
         }
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
@@ -1612,6 +1616,30 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           return 'failed'
         }
         patch(key, { revising: undefined, revisingNotes: undefined, reviseError: { code, params: err instanceof EngineError ? err.params : undefined } })
+        return 'failed'
+      }
+    },
+
+    continueScript: async (key) => {
+      const e = get().entries[key]
+      if (!e || !e.planId || e.status !== 'ready' || e.agent || e.plan?.kind !== 'script' || !e.plan.incomplete) return 'failed'
+      if (e.revising !== undefined) return 'busy'
+      const guard = captureProjectEpoch()
+      patch(key, { revising: '', revisingNotes: undefined, continuing: true, phase: undefined, reviseError: undefined })
+      try {
+        const task = await reviseChangePlan(e.planId, { continue: true, client_request_id: newRequestId(), ...currentRunSelection() })
+        if (!guard.still() || !get().entries[key]) return 'failed'
+        if ('ok' in task) {
+          patch(key, { revising: undefined, continuing: undefined, reviseError: { code: 'not_licensed' } })
+          return 'not_licensed'
+        }
+        patch(key, { revising: task.plan_id })
+        void poll(key, task.plan_id, guard, 'revise')
+        return 'started'
+      } catch (err) {
+        if (!guard.still() || !get().entries[key]) return 'failed'
+        const code = err instanceof EngineError && err.code ? err.code : 'change_plan_failed'
+        patch(key, { revising: undefined, continuing: undefined, reviseError: { code, params: err instanceof EngineError ? err.params : undefined } })
         return 'failed'
       }
     },
