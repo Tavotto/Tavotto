@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Button } from '@/components/ui/Button'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, TriangleAlert, X } from '@/components/ui/icons'
@@ -45,7 +46,7 @@ function OptionRow({ title, detail, recommended, colors, onPick, disabled }: { t
               ))}
             </span>
           )}
-          {!disabled && <ChevronRight size={14} className="text-ink-faint" />}
+          {!disabled && <ChevronRight size={ICON_SIZE.xs} className="text-ink-faint" />}
         </span>
       </span>
       {detail && <span className="type-caption">{detail}</span>}
@@ -108,7 +109,7 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
             const st = c.status ? STATUS[c.status] : undefined
             return (
               <div key={i} className="flex items-start gap-2 py-1.5" data-answer-check={c.status ?? 'none'}>
-                {st ? <st.Icon size={14} className={cn('mt-[3px] shrink-0', st.cls)} /> : <span className="size-3.5 shrink-0" />}
+                {st ? <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} /> : <span className="size-4 shrink-0" />}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
                     <span className="type-body text-ink">{c.label}</span>
