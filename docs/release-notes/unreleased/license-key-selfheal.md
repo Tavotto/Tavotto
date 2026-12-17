@@ -1,3 +1,0 @@
-## Activation recovers from leftover or damaged device-key files
-
-If activating Pro could not save the device key because an earlier attempt, a sync tool or an old install had left something unusable in its place, such as a damaged or read-only key file or a folder with the key's name, Tavotto now moves that leftover aside (renamed with `.broken-` and the time, never deleted) and tries once more. A key that already works is never replaced, because a new key would count as a new device. If the key file exists but cannot be read right now, for example because security software is holding it, Tavotto waits a moment, reads it again, and otherwise reports that the license file could not be saved instead of overwriting it.

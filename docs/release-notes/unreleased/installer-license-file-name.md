@@ -1,3 +1,0 @@
-## The installer no longer blocks Pro activation on a default Windows install
-
-On a default per-user Windows install, the install folder is also where Tavotto keeps its data. The installer used to place the licence text there as a file named `LICENSE`, and Windows treats that name as the same as the `license` folder Tavotto needs for Pro activation, so activation could fail to save its device key. The licence text is now installed as `LICENSE.txt` (on macOS too, inside the app), and updating removes the old `LICENSE` file. Your existing data, including any `license` or `pro-license` folder, is left alone.

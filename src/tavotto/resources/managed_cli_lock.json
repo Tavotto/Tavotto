@@ -93,73 +93,73 @@
           "entrypoint": "bin/codex",
           "file_count": 41,
           "mirror": {
-            "integrity": "sha512-3oTLmYi96o82dAFaxdxj0k1csY1Jw4if54aIrYUB1rE5UWNPv/mLzCQW9R4HjsVkuAOn4PUltYc41IJMDBh/9Q==",
-            "sha256": "38ebfe0d774a57c9daa20db059291349f08ed8ef703497140551bd125da59131",
-            "size": 141431477
+            "integrity": "sha512-q28a5045JXJ76XC+YkT/YdBg3Ua9VkycXxhK2YEO41FeTWoFA/Vypsd2xpfp6//+k8oQp9c+Enhkb0IesB0yQg==",
+            "sha256": "e373d2a57b44c972dc8083d9d722e53a0276528c7e0291f3b44de6ca019dbcf9",
+            "size": 144187423
           },
           "npm": "darwin-arm64",
           "npmjs": {
-            "integrity": "sha512-3oTLmYi96o82dAFaxdxj0k1csY1Jw4if54aIrYUB1rE5UWNPv/mLzCQW9R4HjsVkuAOn4PUltYc41IJMDBh/9Q==",
-            "sha256": "38ebfe0d774a57c9daa20db059291349f08ed8ef703497140551bd125da59131",
-            "size": 141431477
+            "integrity": "sha512-q28a5045JXJ76XC+YkT/YdBg3Ua9VkycXxhK2YEO41FeTWoFA/Vypsd2xpfp6//+k8oQp9c+Enhkb0IesB0yQg==",
+            "sha256": "e373d2a57b44c972dc8083d9d722e53a0276528c7e0291f3b44de6ca019dbcf9",
+            "size": 144187423
           },
-          "tree_sha256": "67f36bb16cd818f19ff497ba1cb3975ed55c7564e7401fc4a5a17cbde4fd6894",
+          "tree_sha256": "beeb35faf1f1142a0c338bf8f21684e11c42b348a7647652eb22a8a9f3bffb2a",
           "triple": "aarch64-apple-darwin",
-          "unpacked_size": 373127283
+          "unpacked_size": 379615891
         },
         "darwin-x64": {
           "entrypoint": "bin/codex",
           "file_count": 41,
           "mirror": {
-            "integrity": "sha512-bOV0V5q7fUYrZngA2WTbhifGigA1OR4ihub5oBkiokG8uBtoeBoZm7cg4icYQPhqpcB/tuR2doKMa9xZKSFpuQ==",
-            "sha256": "611796f783b8c66ed467ad425b8afc4829b2fdd41be8f9e08d2f5ba1ca7c707a",
-            "size": 152270085
+            "integrity": "sha512-mJ/DMpC5UqlqcO44b0x50dNb674Ml4UZA44b5CmqqCm+PFcHUdQLkwprXF/moj+6H0MFapPKN4DX6eF3kE65sA==",
+            "sha256": "ca38a599cc6c7b6543ad9c606ec01e4e10318279e84499e842ec1e1bdc7ff45c",
+            "size": 155586237
           },
           "npm": "darwin-x64",
           "npmjs": {
-            "integrity": "sha512-bOV0V5q7fUYrZngA2WTbhifGigA1OR4ihub5oBkiokG8uBtoeBoZm7cg4icYQPhqpcB/tuR2doKMa9xZKSFpuQ==",
-            "sha256": "611796f783b8c66ed467ad425b8afc4829b2fdd41be8f9e08d2f5ba1ca7c707a",
-            "size": 152270085
+            "integrity": "sha512-mJ/DMpC5UqlqcO44b0x50dNb674Ml4UZA44b5CmqqCm+PFcHUdQLkwprXF/moj+6H0MFapPKN4DX6eF3kE65sA==",
+            "sha256": "ca38a599cc6c7b6543ad9c606ec01e4e10318279e84499e842ec1e1bdc7ff45c",
+            "size": 155586237
           },
-          "tree_sha256": "d8c5d6fd6c588870aa80b6033fb65935fa7b022066d1bb978767ca842c60dc59",
+          "tree_sha256": "f3a612755892b9e743367c10e8d61ab937b13a72fd9e0be1a26bdd3fab455505",
           "triple": "x86_64-apple-darwin",
-          "unpacked_size": 395259743
+          "unpacked_size": 403295615
         },
         "linux-x64": {
           "entrypoint": "bin/codex",
           "file_count": 43,
           "mirror": {
-            "integrity": "sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==",
-            "sha256": "59e1a39c26fefa79dc757aaaa0bdcb5416d68b0cb27f0f810b63f653c3709182",
-            "size": 156572468
+            "integrity": "sha512-B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g==",
+            "sha256": "8e5bdc15a331b143e1c35863af855f29c1d420d97d5548906aa412a0ba3058ef",
+            "size": 159961158
           },
           "npm": "linux-x64",
           "npmjs": {
-            "integrity": "sha512-DRvCCqRt4krDATyxcEYVHHniCshGkSlDOAyZXp0APe1y9F3ZFlDnNKZSnGVtQVUPhjR/h5t4GeT8jCp/kUnfFw==",
-            "sha256": "59e1a39c26fefa79dc757aaaa0bdcb5416d68b0cb27f0f810b63f653c3709182",
-            "size": 156572468
+            "integrity": "sha512-B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g==",
+            "sha256": "8e5bdc15a331b143e1c35863af855f29c1d420d97d5548906aa412a0ba3058ef",
+            "size": 159961158
           },
-          "tree_sha256": "009cfc3bfe99cb92ebfa2a9002027af24536282953dfe18c05130d2b4f5ecc23",
+          "tree_sha256": "26ba501cdfcb385994298b746fbc6e4fef42e65e34e4f3d7348638e376346bfc",
           "triple": "x86_64-unknown-linux-musl",
-          "unpacked_size": 419471733
+          "unpacked_size": 427478669
         },
         "win32-x64": {
           "entrypoint": "bin/codex.exe",
           "file_count": 45,
           "mirror": {
-            "integrity": "sha512-DYswDG//5F6E1/a5g16ymZV5lx5/zdhiY0tIMGqj2mYOD2/LO3/ymubqjP/HFdMfYv3Lx30mYrz8Fx/YscL+dg==",
-            "sha256": "1974a4c0f4d21b92f01a957c4f98b638abf82c98232c66830743048e4dcbffb1",
-            "size": 165918406
+            "integrity": "sha512-/U9I4O4fMDw6NHxvFhgtWnE0LVnQHIOz/dE8ktVFCH/K6dE/3AeDTa2/02KJ9/Itle7zxIyTjYepypJJmLnzAg==",
+            "sha256": "f46df8a75169eb560dc97aad9d1d70dd25a485a92327d876e22920607ea4f440",
+            "size": 169649929
           },
           "npm": "win32-x64",
           "npmjs": {
-            "integrity": "sha512-DYswDG//5F6E1/a5g16ymZV5lx5/zdhiY0tIMGqj2mYOD2/LO3/ymubqjP/HFdMfYv3Lx30mYrz8Fx/YscL+dg==",
-            "sha256": "1974a4c0f4d21b92f01a957c4f98b638abf82c98232c66830743048e4dcbffb1",
-            "size": 165918406
+            "integrity": "sha512-/U9I4O4fMDw6NHxvFhgtWnE0LVnQHIOz/dE8ktVFCH/K6dE/3AeDTa2/02KJ9/Itle7zxIyTjYepypJJmLnzAg==",
+            "sha256": "f46df8a75169eb560dc97aad9d1d70dd25a485a92327d876e22920607ea4f440",
+            "size": 169649929
           },
-          "tree_sha256": "8191beca2459a4a99cfe7e1e312326175cd9138e96925a8610f2bf0fc7940b7e",
+          "tree_sha256": "eec9ee126fa47d261261c8e4444faee42c77ebd2fc1f20168383062f0e48c58b",
           "triple": "x86_64-pc-windows-msvc",
-          "unpacked_size": 492123002
+          "unpacked_size": 503316850
         }
       },
       "sources": [
@@ -174,7 +174,7 @@
           "url": "https://registry.npmmirror.com/@openai/codex/-/codex-{version}-{npm}.tgz"
         }
       ],
-      "version": "0.177.4"
+      "version": "0.178.0"
     }
   },
   "schema": 1

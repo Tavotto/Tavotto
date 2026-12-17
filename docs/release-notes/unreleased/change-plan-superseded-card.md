@@ -1,3 +1,0 @@
-## An earlier change plan now says a later plan was applied, instead of "The figure changed"
-
-When the assistant produced several change plans for the same figure and you applied a later one, the earlier cards switched to "The figure changed, so this plan no longer fits" with a Regenerate button, which blamed the figure and offered an action that made no sense. Those cards now read "A later plan has been applied, so this version no longer applies." and no longer offer Regenerate. Undoing the later plan brings the earlier card back to ready. If the figure was changed in any other way (a replaced file, an edited script, or your own property edits), the card keeps the original message and the Regenerate button.
