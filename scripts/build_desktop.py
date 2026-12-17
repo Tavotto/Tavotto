@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Windows 上 stdout 被重定向成管道时会退回系统区域编码（cp1252/cp936），
@@ -79,9 +80,34 @@ def write_install_manifest(sidecar_dir: Path) -> int:
     return len(rels)
 
 
+def _stamp() -> str:
+    return time.strftime("%H:%M:%S")
+
+
+def _phase_label(cmd: list[str]) -> str:
+    """阶段名：脚本取文件名，其余（cargo / pnpm / PyInstaller）取前两个词。"""
+    for part in cmd:
+        if part.endswith(".py") or part.endswith(".spec"):
+            return Path(part).name
+    return " ".join(cmd[:3])
+
+
 def run(cmd: list[str], **kw) -> None:
-    print(f"$ {' '.join(cmd)}")
-    subprocess.run(cmd, check=True, cwd=str(ROOT), **kw)
+    """跑一个子进程，并在日志里留下带时间戳的开始 / 结束行（`[phase]`）。
+
+    发行构建的 sidecar 步骤曾在 macOS Intel 腿上挂死到 job 超时、日志又取不回来（issue #1911）：
+    每个阶段单独打点，下次再挂能从日志尾部直接读出卡在哪一段、前面各段各花了多久。
+    """
+    label = _phase_label(cmd)
+    print(f"$ {' '.join(cmd)}", flush=True)
+    print(f"[phase] {_stamp()} 开始 {label}", flush=True)
+    t0 = time.monotonic()
+    try:
+        subprocess.run(cmd, check=True, cwd=str(ROOT), **kw)
+    except BaseException:
+        print(f"[phase] {_stamp()} 失败 {label}（{time.monotonic() - t0:.0f}s）", flush=True)
+        raise
+    print(f"[phase] {_stamp()} 结束 {label}（{time.monotonic() - t0:.0f}s）", flush=True)
 
 
 def read_version() -> str:
