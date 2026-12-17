@@ -16,6 +16,11 @@ import json
 import sys
 from pathlib import Path
 
+# Windows 上 stdout / stderr 被重定向成管道时会退回系统区域编码，打印中文就会 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
