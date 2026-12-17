@@ -810,6 +810,9 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         const key = e.key
         const g = guardOf(key)
         const wasRestarted = e.restarted
+        // 这次运行已经出图（意图已兑现）：之后改运行目录 / 数据指认会把修订号推高、后端重新给出 `run_when_ready`，
+        // 但那不是「继续同一次运行」，不许自动再跑一遍已完成的脚本（Codex #3088）——只有用户再点「打开并运行」才跑
+        const fulfilled = finishedWithFigures(e.report)
         // 运行意图跨过待答卡（ADR 0239 D3）：用户点过「打开并运行」（`wantsRun`），中途被运行目录 / 环境 / 数据 / 依赖这类问题拦下，
         // 回答它（envStore / 依赖框 / 数据指认改了环境 → 走到这里重新检查）就是在继续同一次运行：检查完按 `armIfReady` 同一道门槛接着认领。
         // 只认领 `run_when_ready`（不在已跑完的会话上再跑：`allowRerun = false`）；重启后重建的会话（`restarted`）仍停在卡上；意图已退役（失败 / 取消 / 没出图清了 `wantsRun`）不续
@@ -817,7 +820,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
           .act(key, 'recheck')
           .then(() => {
             const cur = entry(key)
-            if (!live(key, g) || !cur?.wantsRun || cur.armed || cur.rejection || wasRestarted || cur.restarted) return
+            if (fulfilled || !live(key, g) || !cur?.wantsRun || cur.armed || cur.rejection || wasRestarted || cur.restarted) return
             return armIfReady(key, false)
           })
       }

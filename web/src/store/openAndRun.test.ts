@@ -1225,6 +1225,20 @@ describe('运行意图跨过待答卡自动续跑（ADR 0239 D3）：回答问�
     expect(ids()).toEqual(['act-recheck'])
   })
 
+  it('已出图后改运行目录 / 数据指认：新修订重新给出 run_when_ready，也不自动再跑（Codex #3088）', async () => {
+    mockCreate.mockResolvedValueOnce(done(['a'], 'att-1', 3, { actions: [action('run'), action('recheck')] }))
+    await open()
+    // 出图后进入编辑：`armed` 收起，`wantsRun` 留着（这正是会被误续跑的状态）
+    useProjectPreparationStore.setState((s) => ({ entries: { ...s.entries, [KEY]: { ...s.entries[KEY], armed: false } } }))
+    expect(entry().wantsRun).toBe(true)
+    mockAct.mockClear()
+    answered({ observation_seq: 5, config_revision: 4 })
+    claimed(running(6))
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck'])
+  })
+
   it('已跑完的会话上环境变了：不会因为残留的运行意图再跑一遍', async () => {
     mockCreate.mockResolvedValueOnce(done(['a'], 'att-1', 3, { actions: [action('run'), action('recheck')] }))
     await open()
