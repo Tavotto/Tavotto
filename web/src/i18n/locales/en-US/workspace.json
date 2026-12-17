@@ -272,7 +272,7 @@
     "updateFound": "Version {{version}} is available.",
     "updateInstall": "Download and update",
     "updateNone": "You’re on the latest version. This layout can open once a newer version is released.",
-    "updateCheckFailed": "Couldn’t check for updates. Check your connection and try again.",
+    "updateCheckFailed": "Couldn’t check for updates. Please try again later.",
     "moreActions": "More ways to resolve"
   },
   "docWindow": {
