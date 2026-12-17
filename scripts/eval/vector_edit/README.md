@@ -120,3 +120,15 @@ A 组（桌面改图助手，真模型）首轮因缺密钥**未跑**。维护�
 
 两处产品修复：#3015（补丁写错形状被丢时带原写法与原因再问一次，93 次里实际触发 2 次）、#3016（只改文字 / 颜色不再重核字体族，text-and-color 由 0/3 变 3/3）。合起来 85 → 92，超出噪声；模型调用 113 → 114、输入 token +2%。剩下 1 次 add-arrow-peak：箭头尖锚错位置（离峰值 16.6 mm），属模型选锚点，要动提示词。
 
+## 每周循环（ADR 0244）
+
+维护者本机 launchd 每周一跑一次：origin/main 上 A 组 31 题 × 3（被测 `deepseek-v4.1-flash`），再由 `claude-sonnet-5-5` 无头会话（skill `eval-loop`）
+入库、归因、修产品缺陷、提新题候选；要拍板的发 Desk 卡。工具在 `loop.py`：
+
+- `loop.py split`：按题号 SHA-1 定约 1/4 为 holdout，找原因只看 dev。
+- `loop.py compare OLD NEW`：逐题配对、对差值非零的题做精确符号翻转置换检验；单侧 p < 0.05 才算 `improved`，单题掉 ≥2 次或显著变差算
+  `regressed`；`accept` = 全部题 `improved`、holdout 总差值不为负、且没有两边运行次数不齐的题（永远按全部题算，与 `--split` 无关）。OLD / NEW 可以是 `A.jsonl` 或已入库的 `summary.json`。
+- `loop.py record RUN --label <日期>`：只把汇总、失败记录与失败轨迹写进 `results/weekly/<日期>/`，追加 `history.jsonl`。
+
+现有 31 题冻结为回归集；新题须有来源、完全合成、能证明错误答案会失败，每批由维护者批。`results/weekly/2026-12-16/` 是 #3015 #3016 合入后
+main `5edb2fe` 的 92/93，作为第一次比较的基线。
