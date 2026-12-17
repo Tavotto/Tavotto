@@ -2833,7 +2833,10 @@ def _drive_task(sess: dict, task_run, cand, consume, on_changed, script: str, re
     def wait() -> None:
         consumed.append(True)
         consume()
-        if sess["taf"].get("plan_only") and not task_run.cancelled():
+        if sess["taf"].get("plan_only") and (
+            not task_run.cancelled() or sess["taf"].get("keep_partial")
+        ):
+            # （`keep_partial`：被新一代替代而取消的旧代次，ADR 0243 §六 24——取消了也要收下这份半成品交给新一代）
             # 每次 Agent 进程退出都记下它留在候选里的字节（ADR 0243 §四 13）：额度 / 轮数用完、截断、非零退出时编排器随后会
             # 丢弃候选目录，这份字节是脚本方案接力的起点；首次执行与有界修正共用这个 wait，两条路都覆盖
             _capture_plan_partial(cand)
@@ -3813,6 +3816,16 @@ def cancel_detailed(sid: str, project: str | None = None) -> dict:
     if result == "requested":
         return {"ok": True, "mode": CANCEL_OWNER}
     return {"ok": False, "reason": result}
+
+
+def keep_partial_on_cancel(sid: str) -> bool:
+    """方案任务（`plan_only`）被取消时仍收下 Agent 留在候选里的半成品（ADR 0243 §六 24：被替代的旧代次把半成品交给新一代）。
+    要在 `cancel` **之前**调；不是进程内的方案会话 → False。普通取消（用户点停止 / 放弃方案）不设它，取消照旧不收半成品。"""
+    taf = (SESSIONS.get(sid) or {}).get("taf")
+    if not isinstance(taf, dict) or not taf.get("plan_only"):
+        return False
+    taf["keep_partial"] = True
+    return True
 
 
 def cancel(sid: str, project: str | None = None) -> bool:

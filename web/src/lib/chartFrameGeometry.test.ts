@@ -7,11 +7,12 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { alignEntries } from '@/lib/elementGeom'
 import { setOverrides } from '@/store/actions'
 import type { Manifest } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { useDocumentStore } from '@/store/documentStore'
 import { literal } from '@/i18n'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -44,7 +45,7 @@ const manifest = (): Manifest => ({
 
 beforeEach(async () => {
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'chart-frame-geometry')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'chart-frame-geometry')
   const p = panel()
   useDocumentStore.getState().commit(literal('准备'), (d) => { d.objects = [p] })
   seedExactRender(p, manifest(), { chartRevision: 'rev-1', renderFrame: FRAME })

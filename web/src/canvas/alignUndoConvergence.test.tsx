@@ -27,8 +27,9 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { useViewportStore } from '@/store/viewportStore'
 import { syncEngine } from '@/hooks/useEngineSync'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { OverlaySvg } from './OverlaySvg'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -117,7 +118,7 @@ beforeEach(async () => {
     cropTargetId: null, selectedGids: [],
   })
   useSelectionStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_conv')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_conv')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panel())
   })

@@ -5488,6 +5488,33 @@ export async function restoreChangePlanScript(body: { backup: string; script: st
   })
 }
 
+/**
+ * 脚本方案生成中再说一句（ADR 0243 §六 24）：后端把正在运行的 `planId` 标为已替代，新一代接手它的半成品与已用预算，原请求与这句补充一起交给 Agent。
+ * 回新的 `plan_id`（轮询同 `getChangePlan`，同一张卡）；不是运行中的脚本方案 / 已结束 → `change_plan_unknown`，已被替代 / 脚本上有别的会话 → `change_plan_busy`。
+ */
+export async function supersedeChangePlan(
+  planId: string,
+  body: { instruction: string; id?: string; connection?: string; model?: string; effort?: string; client_request_id?: string },
+): Promise<ChangePlanTask> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/supersede`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as ChangePlanTask
+}
+
+/**
+ * 停止一份生成中的脚本方案（ADR 0243 §六 24）：同一个 `plan_id` 继续轮询，直到终态——留下了已改好的部分 = `ready` + `incomplete`，没有改动 = `failed` `change_plan_stopped`。
+ * 幂等；已结束 / 不是脚本方案 → `change_plan_unknown`。
+ */
+export async function stopChangePlan(planId: string): Promise<void> {
+  await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/stop`, { method: 'POST' })
+}
+
 /** 放弃一份方案（幂等）。 */
 export async function discardChangePlan(planId: string): Promise<{ discarded: boolean }> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/discard`, {

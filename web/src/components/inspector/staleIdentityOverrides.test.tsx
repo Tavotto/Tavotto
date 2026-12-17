@@ -16,8 +16,9 @@ import { useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
+import { type PanelObject, type PanelOverride } from '@/types/document'
 import { ElementInspector } from './ElementInspector'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -71,7 +72,7 @@ function Harness() {
 }
 
 async function mount(overrides: PanelOverride[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_stale_identity')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_stale_identity')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(overrides))
   })

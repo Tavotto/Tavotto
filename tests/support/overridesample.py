@@ -128,6 +128,8 @@ _ENABLERS: dict[str, tuple[tuple[str, object], ...]] = {
     "bbox_alpha": (("bbox_visible", True), ("bbox_facecolor", "#ff00ff")),
     "bbox_pad": (("bbox_visible", True), ("bbox_facecolor", "#ff00ff")),
     "bbox_rounded": (("bbox_visible", True), ("bbox_facecolor", "#ff00ff")),
+    # 上下居中（ADR 0241）改的是框高：框要看得见才量得到
+    "bbox_centering": (("bbox_visible", True), ("bbox_facecolor", "#ff00ff")),
     # `bbox_visible` 是这一组的**开关**（#412 之后现建的框不可见，样式不改显隐）：
     # 采样值钉成 True（`_SAMPLE_OVERRIDE`），使能项给它一个看得见的底色——合成
     # 默认值是 lw=0 + 白底，白纸上开了也量不到像素。

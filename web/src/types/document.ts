@@ -1291,6 +1291,9 @@ export function emptyProject(): ProjectDocument {
     project: { id: newId('p'), name: defaultDocumentName() },
     canvases: [canvas],
     activeCanvasId: canvas.id,
+    // 新建的项目：带框文字按字形上下居中（ADR 0241 分期 4）。只有这里写——读档一律整份换掉项目字段，
+    // 没有这个字段的旧项目照旧（`projectMetaOf`）；图里的框可在属性栏「背景细项」逐个关掉
+    textBoxCentering: 'glyph',
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }

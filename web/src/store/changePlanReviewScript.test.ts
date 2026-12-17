@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import type { ChangePlan, ChangePlanView, ReviewComment } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -24,6 +24,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useAiStore } from './aiStore'
 import { useDocumentStore } from './documentStore'
 import { reviewScriptIds, useChangePlanStore } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -80,7 +81,7 @@ beforeEach(async () => {
   useAiStore.setState({ start: vi.fn() as never })
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_review_script')
+  await ds().switchDocument(oldProject(), 'd_review_script')
   seed()
 })
 afterEach(() => vi.useRealTimers())

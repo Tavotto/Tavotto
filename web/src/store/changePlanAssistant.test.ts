@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -34,6 +34,7 @@ import { useDocumentStore } from './documentStore'
 import { useChangePlanStore, type ScriptFallback } from './changePlanStore'
 import { connection, connectCapsOf } from '@/components/settings/testCaps'
 import { summaryLine, failureAction } from '@/components/changePlan/changePlanModel'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -104,7 +105,7 @@ beforeEach(async () => {
   useAiStore.setState({ start: start as never })
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_assistant_plan')
+  await ds().switchDocument(oldProject(), 'd_assistant_plan')
   seed()
 })
 afterEach(() => vi.useRealTimers())

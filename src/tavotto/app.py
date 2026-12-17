@@ -16695,9 +16695,20 @@ def api_change_plans_create():
         return _change_plan_error(failure)
     ctx = current_ctx()
     try:
-        task, created = engine_changeplan.begin(ctx.id, rel_id, rid)
+        task, created = engine_changeplan.begin(
+            ctx.id, rel_id, rid, kind="script" if script_mode else ""
+        )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
+    if created and script_mode:
+        # 执行中途追加消息（ADR 0243 §六 24）时新一代照这份原样起跑
+        task.run = {
+            "base": list(base),
+            "comments": comments,
+            "target": body.get("target"),
+            "origin": source,
+            "prev": None,
+        }
     if created:
         threading.Thread(
             target=_change_plan_script_thread if script_mode else _change_plan_thread,
@@ -16808,7 +16819,9 @@ def api_change_plans_revise(plan_id: str):
     if failure is not None:
         return _change_plan_error(failure)
     try:
-        task, created = engine_changeplan.begin(ctx.id, rel_id, rid)
+        task, created = engine_changeplan.begin(
+            ctx.id, rel_id, rid, kind="script" if script_plan else ""
+        )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
     if created and script_plan:
@@ -16818,6 +16831,13 @@ def api_change_plans_revise(plan_id: str):
         # 「继续完成」沿用原请求选中的元素（存在原话的锚里）：Agent 拿到的仍是那个元素的上下文，不扩大成整张图
         anchor = (resume_comments or [{}])[0].get("anchor") or {}
         resume_target = anchor.get("gid") if anchor.get("kind") == "element" else None
+        task.run = {
+            "base": list(base),
+            "comments": comments,
+            "target": resume_target,
+            "origin": prev.get("source") or "assistant",
+            "prev": prev,
+        }
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -16857,6 +16877,119 @@ def api_change_plans_revise(plan_id: str):
     state = "running" if created else task.state
     resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
     resp.status_code = 202 if state == "running" else 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/change-plans/<plan_id>/supersede")
+def api_change_plans_supersede(plan_id: str):
+    """执行中途用户又说一句（ADR 0243 §六 24，第一期简版）：正在运行的**脚本方案**任务 `plan_id` 被标为已替代、停止后续计费，
+    新一代任务接手它的半成品与已用预算（不重置）、把原请求与这句补充一起交给 Agent（补充在后、优先）。
+    请求：`{instruction, connection, model?, effort?, client_request_id?, restart?: bool, id?}`（`connection` 等同创建脚本方案；`id` 给了必须是该任务的图；
+    `restart: true` = 用户明确说「重来」：不继承旧要求与候选，仍继承已用预算）。免费版规则与创建脚本方案相同（没有额外的收费边界）。
+    回 202 `{plan_id: 新任务, state: "running", phase}`，新任务用 `GET /api/change-plans/<plan_id>` 轮询；旧任务随后以 `change_plan_superseded` 结束、不出卡。
+    不是脚本方案 / 已结束 / 已取消 / 别的项目 → 409 `change_plan_unknown`；已被替代 → `change_plan_busy`；这份脚本上有别的 Agent 会话 → `change_plan_busy`。"""
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        return _change_plan_error("invalid_change_plan")
+    rid = body.get("client_request_id")
+    restart = body.get("restart", False)
+    if (
+        engine_changeplan.PLAN_ID.match(plan_id) is None
+        or not isinstance(restart, bool)
+        or (
+            rid is not None
+            and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid))
+        )
+        or any(k in body for k in ("comments", "share_id", "from_plan", "comment_ids", "notes"))
+    ):
+        return _change_plan_error("invalid_change_plan")
+    ctx = current_ctx()
+    old = engine_changeplan.task_of(ctx.id, plan_id)
+    if old is None or old.kind != "script" or old.run is None:
+        return _change_plan_error("change_plan_unknown")
+    if old.superseded:
+        return _change_plan_error("change_plan_busy")
+    if old.state != "running" or old.cancelled:
+        return _change_plan_error("change_plan_unknown")
+    rel_id = old.figure
+    if "id" in body and body["id"] != rel_id:
+        return _change_plan_error("invalid_change_plan")
+    selection = engine_changeplan.clean_selection(body)
+    if selection is None or "connection" not in selection:
+        return _change_plan_error("invalid_change_plan")
+    run = old.run
+    if restart:
+        comments = engine_changeplan.assistant_comments(body.get("instruction"), run.get("target"))
+    else:
+        comments = engine_changeplan.supersede_comments(
+            run.get("comments"), body.get("instruction")
+        )
+    if comments is None:
+        return _change_plan_error("invalid_change_plan")
+    _refuse_artifact_policy(body.get("source_policy"), body.get("expected_source"))
+    _refuse_adopted_source(rel_id)
+    if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
+        return _change_plan_error("change_plan_native_unsupported")
+    try:
+        worker, _stem = _engine_worker(rel_id, safe_only=True)
+    except NativeWorkerRefused:
+        return _change_plan_error("change_plan_native_unsupported")
+    except NotFound:
+        return _change_plan_error("change_plan_not_editable")
+    # 这份脚本上有别的 Agent 会话（别的图 / 改图助手）在跑：让路。旧代次自己的那次会话不算（它正是要被替代的）
+    script_name = getattr(worker, "script_name", None)
+    if script_name:
+        busy = engine_ai.busy_session(require_project() / script_name)
+        if busy is not None and busy != old.sid:
+            return _change_plan_error("change_plan_busy")
+    failure = engine_changeplan.connection_failure(selection)
+    if failure is not None:
+        return _change_plan_error(failure)
+    try:
+        task, created = engine_changeplan.begin(ctx.id, rel_id, rid, supersede=old, kind="script")
+    except engine_changeplan.PlanFailure as exc:
+        return _change_plan_error(exc.code)
+    if created:
+        task.run = {**run, "comments": comments}
+        threading.Thread(
+            target=_change_plan_script_thread,
+            args=(
+                ctx,
+                task,
+                rel_id,
+                list(run["base"]),
+                comments,
+                selection,
+                run.get("target"),
+                run.get("origin") or "assistant",
+                run.get("prev"),
+                {"old": old, "restart": restart},
+            ),
+            name=f"change-plan-{task.id[:8]}",
+            daemon=True,
+        ).start()
+    state = "running" if created else task.state
+    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
+    resp.status_code = 202 if state == "running" else 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/change-plans/<plan_id>/stop")
+def api_change_plans_stop(plan_id: str):
+    """用户在脚本方案生成中点「停止」（ADR 0243 §六 24）：只对运行中的**脚本方案**任务，标 `task.stopped`（与 `cancelled` / `superseded` 分开）。
+    编排循环随后取消当前会话（先收下半成品）、不再起下一轮；有可用半成品（完成的候选优先，否则半成品）→ 出方案、`incomplete = {reason: "stopped"}`
+    （接力预算没打开也出）；没有改动 → 以 `change_plan_stopped` 结束。回 202 `{plan_id, state: "running", phase, stopped: true}`，同一个 plan_id 继续轮询；
+    幂等（重复 stop 回同样结果）。不是脚本方案 / 已结束 / 已取消 / 已被替代 / 别的项目 → `change_plan_unknown`（与轮询同一状态码）。"""
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("invalid_change_plan")
+    ctx = current_ctx()
+    task = engine_changeplan.stop(ctx.id, plan_id)
+    if task is None:
+        return _change_plan_error("change_plan_unknown")
+    resp = jsonify({"plan_id": task.id, "state": "running", "phase": task.phase, "stopped": True})
+    resp.status_code = 202
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -16907,19 +17040,74 @@ def _change_plan_thread(
             engine_changeplan.forget_task(task)
 
 
+#: 新一代等旧代次收尾的上限（秒）：旧代次的轮询每 0.4 s 看一次取消，正常几秒内就收尾
+_PLAN_SUPERSEDE_WAIT_S = 150
+
+
+def _plan_handoff(task, start: bytes | None) -> None:
+    """被替代的旧代次收尾：把可用的最好起点、已花预算与原请求留给新一代（`task.handoff`）。"""
+    if isinstance(start, bytes) and (not start or len(start) > engine_changeplan.SCRIPT_MAX_BYTES):
+        start = None
+    task.handoff = {
+        "start": start,
+        "spent": task.spent,
+        "spent_unknown": task.spent_unknown,
+        "budget": task.budget,
+        "comments": (task.run or {}).get("comments"),
+    }
+
+
+def _supersede_inherit(old, restart: bool) -> dict:
+    """新一代起跑前：等旧代次收尾，取它留下的起点与已花预算（旧代次没在时限内收尾 / 没留下交接 → 从 B0 起，花费按未知算，只跑一轮）。
+    `restart`（用户说「重来」）不继承候选，仍继承已用预算。"""
+    finished = old.done.wait(timeout=_PLAN_SUPERSEDE_WAIT_S)
+    handoff = old.handoff if finished else None
+    src = handoff or {"spent": old.spent, "budget": old.budget, "spent_unknown": old.spent_unknown}
+    return {
+        "start": None if restart else (handoff or {}).get("start"),
+        "spent": int(src.get("spent") or 0),
+        "budget": src.get("budget"),
+        "spent_unknown": bool(src.get("spent_unknown")) or not finished,
+        "old_sid": old.sid,
+    }
+
+
 def _change_plan_script_thread(
-    ctx, task, rel_id, base, comments, selection, target, origin="assistant", prev=None
+    ctx,
+    task,
+    rel_id,
+    base,
+    comments,
+    selection,
+    target,
+    origin="assistant",
+    prev=None,
+    supersede=None,
 ) -> None:
-    """脚本修改的后台线程（ADR 0206 PR 6；`prev` 给了 = 批注重改）：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
+    """脚本修改的后台线程（ADR 0206 PR 6；`prev` 给了 = 批注重改）：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。
+    `supersede = {"old": 旧任务, "restart": bool}`（ADR 0243 §六 24）：这是替代旧代次的新一代，先等旧代次收尾、接手它的半成品与已用预算。"""
     code, detail, params = "", "", {}
     try:
         with bound_project(ctx):
+            inherit = (
+                _supersede_inherit(supersede["old"], bool(supersede.get("restart")))
+                if supersede
+                else None
+            )
             plan, before_png, after_png, new_bytes, after_man = _change_plan_script_compute(
-                ctx, task, rel_id, base, comments, selection, target, origin, prev
+                ctx, task, rel_id, base, comments, selection, target, origin, prev, inherit
             )
-            engine_changeplan.publish(
-                task, ctx.id, plan, before_png, after_png, new_bytes, after_man
-            )
+            if (
+                not engine_changeplan.publish(
+                    task, ctx.id, plan, before_png, after_png, new_bytes, after_man
+                )
+                and task.superseded
+                and not task.cancelled
+            ):
+                # 渲染完才被替代：结果不发布，已完成的候选交给新一代当起点
+                if task.handoff is None:
+                    _plan_handoff(task, new_bytes)
+                raise engine_changeplan.PlanFailure("change_plan_superseded")
     except engine_changeplan.PlanFailure as exc:
         code, detail, params = exc.code, exc.detail, exc.params
     except BaseException:  # noqa: BLE001 - 线程里不许丢结局
@@ -16989,13 +17177,25 @@ def _script_revise_start(ctx, prev: dict) -> tuple[bytes, bytes, bool]:
 
 
 def _change_plan_script_compute(
-    ctx, task, rel_id, base, comments, selection, target, origin="assistant", prev=None
+    ctx,
+    task,
+    rel_id,
+    base,
+    comments,
+    selection,
+    target,
+    origin="assistant",
+    prev=None,
+    inherit=None,
 ):
     """脚本修改：渲染 B0 → Agent 在候选里改（`plan_only`，不写用户脚本）→ 越界核对 → 候选字节用 B0 渲染出「改后」→ 数据指纹 → 方案。
     → `(plan, before_png, after_png, 候选字节, 改后 manifest)`；失败抛 `PlanFailure`，**用户脚本一个字节不动**（越界被还原的除外，如实报告）。
 
     `prev` 给了 = 脚本方案的批注重改（ADR 0206 修订 2026-11-28）：候选以**上一版候选**为起点（`plan_start`）；基线仍是原始脚本 B0
-    （diff、`base`、应用都相对 B0；「修改前」图沿用上一版那张）；出的是同一张卡的下一版（`version` + 1、`parent`）。"""
+    （diff、`base`、应用都相对 B0；「修改前」图沿用上一版那张）；出的是同一张卡的下一版（`version` + 1、`parent`）。
+
+    `inherit` 给了 = 替代旧代次的新一代（ADR 0243 §六 24）：`{start, spent, spent_unknown, budget, old_sid}`——起点用旧代次的半成品、
+    已用预算接着累计（不重置）、旧代次结算不明就只跑一轮。基线（脚本 rev0）照常核。"""
     ec = engine_changeplan
     try:
         worker, stem = _engine_worker(rel_id, safe_only=True)
@@ -17076,8 +17276,25 @@ def _change_plan_script_compute(
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     deadline = time.monotonic() + _PLAN_SCRIPT_DEADLINE_S
 
+    def _refuse_if_stale(run_start: bytes | None, outcome: dict | None = None) -> None:
+        """已取消 / 已被替代的执行代次不得再申请网关任务、起进程或覆盖新结果（ADR 0243 §六 23）。被替代的先把交接留好再抛。"""
+        if task.cancelled:
+            raise ec.PlanFailure("change_plan_script_agent_failed", "cancelled")
+        if task.superseded:
+            best = None
+            for cand_bytes in (
+                (outcome or {}).get("new_bytes"),
+                (outcome or {}).get("partial_bytes"),
+            ):
+                if isinstance(cand_bytes, bytes) and cand_bytes:
+                    best = cand_bytes
+                    break
+            _plan_handoff(task, best if best is not None else run_start)
+            raise ec.PlanFailure("change_plan_superseded")
+
     def _agent_once(run_hooks: dict, run_start: bytes | None) -> dict:
         """起一次 Agent（`plan_only`）并等到结局；越界、取消照旧当场抛。接力（ADR 0243 §三）每轮调一次。"""
+        _refuse_if_stale(run_start)
         try:
             sid = engine_ai.run(
                 agent,
@@ -17097,14 +17314,28 @@ def _change_plan_script_compute(
         except engine_ai.AgentError as exc:
             LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
             raise ec.PlanFailure("change_plan_script_agent_failed", exc.code) from None
+        task.sid = sid
         outcome = None
         cancel_sent = False
+
+        def _stop() -> None:
+            # 被替代 / 被用户「停止」（没被放弃）的代次：先要求取消后仍收下半成品、再取消（交给新一代 / 出「未完成」卡）
+            if (task.superseded or task.stopped) and not task.cancelled:
+                engine_ai.keep_partial_on_cancel(sid)
+            engine_ai.cancel(sid, str(root))
+
+        if task.cancelled or task.superseded or task.stopped:
+            # 申请网关任务 / 起进程期间被取消或替代（§六 23）：不等第一次轮询，马上停
+            _stop()
+            cancel_sent = True
         while outcome is None:
             outcome = engine_ai.plan_outcome(sid, str(root))
             if outcome is not None:
                 break
-            if (task.cancelled or time.monotonic() > deadline) and not cancel_sent:
-                engine_ai.cancel(sid, str(root))
+            if (
+                task.cancelled or task.superseded or task.stopped or time.monotonic() > deadline
+            ) and not cancel_sent:
+                _stop()
                 cancel_sent = True
             if time.monotonic() > deadline + 120:
                 raise ec.PlanFailure("change_plan_script_agent_failed", "timeout")
@@ -17146,22 +17377,80 @@ def _change_plan_script_compute(
     budget: int | None = None
     spent = 0
     run_start = start_bytes
+    no_relay = False
+    exhausted: dict | None = None
+    if inherit:
+        # 替代旧代次：起点 / 已花 / 预算都接着旧代次的，预算不重置；旧代次结算不明 = 本次只跑一轮
+        if inherit.get("start") is not None:
+            run_start = inherit["start"]
+        spent = int(inherit.get("spent") or 0)
+        budget = inherit.get("budget")
+        no_relay = bool(inherit.get("spent_unknown"))
+        task.spent, task.budget, task.spent_unknown = spent, budget, no_relay
+        if budget and spent >= budget:
+            # 继承来的额度已经用完（§六 26：预算用完后的继续由用户点「继续完成」触发）：不再起计费运行；
+            # 旧代次留下了半成品就把它当作这一轮的结局，走下面同一条「未完成」出卡路径，没有半成品才照旧失败
+            if run_start is None or run_start == start_bytes:
+                raise ec.PlanFailure("change_plan_script_agent_budget", "budget_spent")
+            try:
+                disk_bytes = b0_bytes if b0_bytes is not None else script_path.read_bytes()
+            except OSError:
+                raise ec.PlanFailure("change_plan_figure_changed") from None
+            exhausted = {
+                "status": "error",
+                "error": "agent_budget",
+                "outcome": None,
+                "new_bytes": None,
+                "partial_bytes": run_start,
+                "base_bytes": disk_bytes,
+                "reply": "",
+            }
+        # 旧会话的进程（连同进程组）退出之前这份脚本还算忙：等它放行再起新一代
+        old_sid = inherit.get("old_sid")
+        wait_until = time.monotonic() + 10
+        while old_sid and engine_ai.busy_session(script_path) == old_sid:
+            if time.monotonic() > wait_until:
+                break
+            time.sleep(0.2)
     seen: set[str] = set()
-    while True:
+    outcome = exhausted
+    while exhausted is None:
+        # 接力间隙（上一轮已结束、下一轮还没起）：已取消 / 已被替代就不再起（§六 23）
+        _refuse_if_stale(run_start)
+        if task.stopped:
+            # 用户已点「停止」：不再起新一轮（不申请网关任务、不起进程）；手里有接力来的半成品就当这一轮的结局，没有就是没改动
+            try:
+                disk_bytes = b0_bytes if b0_bytes is not None else script_path.read_bytes()
+            except OSError:
+                raise ec.PlanFailure("change_plan_figure_changed") from None
+            outcome = {
+                "status": "cancelled",
+                "error": "stopped",
+                "outcome": None,
+                "new_bytes": None,
+                "partial_bytes": run_start if run_start != start_bytes else None,
+                "base_bytes": disk_bytes,
+                "reply": "",
+            }
+            break
         run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
         outcome = _agent_once(run_hooks, run_start)
         spent += int(outcome.get("spent_micro") or 0)
         rb = outcome.get("request_budget_micro")
         if isinstance(rb, int) and not isinstance(rb, bool) and rb >= 0:
             budget = rb if budget is None else min(budget, rb)
+        no_relay = no_relay or bool(outcome.get("spent_unknown"))
+        task.spent, task.budget, task.spent_unknown = spent, budget, no_relay
+        _refuse_if_stale(run_start, outcome)
         seen.add(ec.sha256_bytes(run_start if run_start is not None else outcome["base_bytes"]))
         nxt = _plan_relay_next(outcome)
         if (
             nxt is None
             or not budget
-            or outcome.get("spent_unknown")
+            or no_relay
             or spent >= budget
             or task.cancelled
+            or task.stopped
             or time.monotonic() > deadline
             or ec.sha256_bytes(nxt) in seen
         ):
@@ -17174,8 +17463,33 @@ def _change_plan_script_compute(
     # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
     # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
     incomplete: dict | None = None
+    # 停止落在这一轮已经正常完成之后：结果本来就完整，照常出卡，不标成「未完成」
+    stopped = (
+        task.stopped
+        and not task.cancelled
+        and not (outcome["status"] == "done" and outcome["outcome"] in ("completed", "partial"))
+    )
     partial = _plan_relay_next(outcome) if budget else None
-    if (
+    if stopped:
+        # 用户点了「停止」（§六 24）：留下已改好的部分，与交接同一套挑法（完成的候选优先，否则半成品）；接力预算没打开也出
+        partial = None
+        for cand_bytes in (outcome.get("new_bytes"), outcome.get("partial_bytes")):
+            if (
+                isinstance(cand_bytes, bytes)
+                and cand_bytes
+                and len(cand_bytes) <= ec.SCRIPT_MAX_BYTES
+            ):
+                partial = cand_bytes
+                break
+        if (
+            partial is not None
+            # 不查 `seen`：那是接力防兜圈用的。停在新一轮还没再改的时候，半成品正是上一轮留下的起点，它仍是用户要留下的进度
+            and partial not in (outcome["base_bytes"], b0_bytes, start_bytes)
+        ):
+            incomplete = {"reason": "stopped"}
+        else:
+            raise ec.PlanFailure("change_plan_stopped")
+    elif (
         partial is not None
         and not task.cancelled
         and ec.sha256_bytes(partial) not in seen

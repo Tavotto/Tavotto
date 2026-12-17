@@ -693,7 +693,8 @@ async function installFromHistory(token: RestoreToken, picked: AltCandidate, rea
     if (pd && cand.name) pd = { ...pd, project: { ...pd.project, name: cand.name } }
   } else {
     // 单画布节点：先装一份空白工作副本（画布 id 沿用节点的，时间线按画布分组仍对得上），门放开后一笔 commit 写进去
-    const base = emptyProject()
+    // 节点是**旧**排版里的一张画布：不跟新建项目的默认（文字上下居中），与原项目一样不带这个字段
+    const { textBoxCentering: _newProjectOnly, ...base } = emptyProject()
     const canvas: CanvasData = { ...base.canvases[0], ...(h.canvasId ? { id: h.canvasId } : {}) }
     pd = {
       ...base,

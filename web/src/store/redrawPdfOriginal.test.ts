@@ -1,7 +1,7 @@
 // T-005 补充：PDF 原件用了 Type 3 / 有缺字时的「用脚本重画」——一条 `figure.frame = "savefig"`，画布 == 导出
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import type { PanelFontFacts, PanelInfo } from '@/lib/api'
 import { useDocumentStore } from './documentStore'
 import { useAssetStore } from './assetStore'
@@ -10,6 +10,7 @@ import { redrawPdfOriginalsWithScript, redrawWithScript } from './actions'
 import { renderTargets } from '@/hooks/useEngineSync'
 import { setCurrentProjectId } from '@/lib/session'
 import { pdfFontProblem, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
+import { oldProject } from '@/test/oldProject'
 
 const fetchFacts = vi.hoisted(() => vi.fn())
 const render = vi.hoisted(() => vi.fn(async () => ({ rev: 1, svg: '<svg/>', manifest: { size_mm: [120, 80], elements: [] } })))
@@ -32,7 +33,7 @@ const asset = (mtime: number) => ({ id: 'plot.pdf', kind: 'pdf', mtime, script: 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 async function seed(p = pdf()) {
-  await S().switchDocument(emptyProject(), 'redraw-pdf-original-test')
+  await S().switchDocument(oldProject(), 'redraw-pdf-original-test')
   S().commit(literal('seed'), (d) => { d.objects.push(p) })
   useDocumentStore.setState({ past: [], future: [] })
 }

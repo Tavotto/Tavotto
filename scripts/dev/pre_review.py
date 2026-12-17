@@ -11,7 +11,7 @@
     T 测试自身有洞          U 用户显式意图被默认覆盖
 
 每类点名相关的 M-xx（规则正文由 `lessons.load_patterns` 读，这里不复制）、命中的严格同源对
-（`docs/rules/repo/same-origin-pairs.md`）、对改动符号的 `git grep` 消费点清单，写出
+（机器可读索引 `docs/rules/repo/same-origin-pairs.json`，匹配逻辑在同目录 `pair_impact.py`）、对改动符号的 `git grep` 消费点清单，写出
 `packet.json`（含 base / head SHA）与 `packet.md`（每类一条「要你证明的事」+ 建议验证方式）。
 命中既看路径也看 diff 内容：新目录里新增的异步写状态照样点名 C。展示只折叠不删除：
 `packet.md` 重点列前 N 条 M-xx，其余折叠保留，`packet.json` 全量。
@@ -58,7 +58,7 @@ for _stream in (sys.stdout, sys.stderr):
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ROUTES = HERE / "pre_review_routes.json"
-PAIRS = ROOT / "docs" / "rules" / "repo" / "same-origin-pairs.md"
+PAIRS = ROOT / "docs" / "rules" / "repo" / "same-origin-pairs.json"
 SCHEMA_VERSION = 1
 STATUSES = ("verified", "not_applicable", "problem_fixed", "problem_open")
 #: packet.json 里每类风险最多留这么多条命中信号（全量会把大 diff 的 JSON 撑爆）。
@@ -86,6 +86,19 @@ def _lessons():
 
 
 L = _lessons()
+
+
+def _pair_impact():
+    """同上：按文件名加载同目录的同源对影响分析（pre_review 不再自带一份匹配逻辑）。"""
+    spec = importlib.util.spec_from_file_location("tavotto_pair_impact", HERE / "pair_impact.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PI = _pair_impact()
 
 
 # --------------------------------------------------------------------------- git
@@ -300,75 +313,28 @@ def find_consumers(repo: Path, head_sha: str, sym: dict, changed: set[str], rout
 
 
 def load_pairs(path: Path) -> list[dict]:
-    """同源对总表的每一行：`sides` = 第一格里反引号点名的路径，`guard` = 看护格里的。"""
-    if not path.is_file():
-        raise PreReviewError(f"同源对总表不存在：{path}")
-    rows = []
-    for ln in path.read_text(encoding="utf-8").splitlines():
-        s = ln.strip()
-        if not s.startswith("|") or set(s) <= set("|- "):
-            continue
-        cells = re.split(r"\s\|\s", s.strip("|").strip())
-        if len(cells) < 2 or cells[0].strip() in ("两侧",):
-            continue
-        rows.append(
-            {
-                "label": cells[0].strip()[:70],
-                "sides": _path_tokens(cells[0]),
-                "guard": _path_tokens(" ".join(cells[1:])),
-            }
-        )
-    return rows
-
-
-_TOKEN = re.compile(r"`([^`\s]+)`")
-# 总表里的文件写法：带扩展名的路径（含 pyproject.toml / requirements.txt / .mjs 等），或「目录/模块.符号」
-# （如 engine/changeplan.MAX_INSTRUCTION_CHARS → 按模块 engine/changeplan 匹配任意扩展名的源文件）
-_EXTS = "py|pyi|ts|tsx|js|mjs|cjs|rs|json|yaml|yml|md|toml|txt|cfg|ini|css|html|ps1|sh|lock|R|r"
-_PATHISH = re.compile(rf"^[\w./@\-]+\.(?:{_EXTS})$")
-_MODULE_QUALIFIED = re.compile(r"^((?:[\w@\-]+/)+[\w\-]+)\.[A-Za-z_]\w*$")
-
-
-def _path_tokens(cell: str) -> list[str]:
-    """反引号里的文件写法统一成可匹配的 token：路径原样；「目录/模块.符号」记成 ``模块路径.*``（任意扩展名）。"""
-    toks = []
-    for t in _TOKEN.findall(cell):
-        t = t.split("::")[0].split("(")[0].rstrip(",;。")
-        if _PATHISH.match(t):
-            tok = t
-        else:
-            m = _MODULE_QUALIFIED.match(t)
-            if not m:
-                continue
-            tok = m.group(1) + ".*"
-        if tok not in toks:
-            toks.append(tok)
-    return toks
-
-
-def _token_hits(token: str, path: str) -> bool:
-    if token.endswith(".*"):
-        stem = token[:-2]
-        base = path.rsplit(".", 1)[0] if "." in path.rsplit("/", 1)[-1] else path
-        return base == stem or base.endswith("/" + stem)
-    return path == token or path.endswith("/" + token)
+    """同源对索引（`docs/rules/repo/same-origin-pairs.json`，匹配逻辑唯一在 `pair_impact.py`）。"""
+    try:
+        return PI.load_index(path)
+    except PI.PairError as e:
+        raise PreReviewError(str(e)) from None
 
 
 def match_pairs(pairs: list[dict], paths: list[str]) -> list[dict]:
+    """命中的同源对；在 `pair_impact.analyze` 的结果上补出本脚本一直用的 `changed_sides` 等键。"""
     out = []
-    for p in pairs:
-        side = [t for t in p["sides"] if any(_token_hits(t, x) for x in paths)]
-        guard = [t for t in p["guard"] if any(_token_hits(t, x) for x in paths)]
-        if side or guard:
-            out.append(
-                {
-                    "label": p["label"],
-                    "changed_sides": side,
-                    "changed_guards": guard,
-                    "sides": p["sides"],
-                    "guard": p["guard"],
-                }
-            )
+    for h in PI.analyze(pairs, paths):
+        ch = h["changed"]
+        sides = [p for p in pairs if p["id"] == h["id"]][0]
+        out.append(
+            {
+                **h,
+                "changed_sides": ch["authoritative"] + ch["consumers"],
+                "changed_guards": ch["checks"],
+                "sides": sides["authoritative"] + sides["consumers"],
+                "guard": sides["checks"],
+            }
+        )
     return out
 
 
@@ -619,6 +585,12 @@ def render_md(packet: dict) -> str:
             out.append(
                 f"- {p['label']} —— {tag}：{', '.join(p['changed_sides'] or p['changed_guards'])}；两侧：{', '.join(p['sides'])}；看护：{', '.join(p['guard'])}"
             )
+            if p["other_side_untouched"]:
+                rest = p["untouched"]["authoritative"] + p["untouched"]["consumers"]
+                out.append(
+                    f"  - 本次 diff 没碰到的另一侧：{', '.join(rest)}（不是必须改：先跑看护确认契约仍成立）"
+                )
+            out += [f"  - 应跑：`{c}`" for c in p["commands"]]
         out.append("")
     cons = [s for s in packet["symbols"] if s["consumers"] and s["consumers"]["count"]]
     if cons:

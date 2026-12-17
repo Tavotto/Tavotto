@@ -1,6 +1,7 @@
 import type { RasterKind } from '@/lib/rasterKind'
 import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
 import { isRedrawFrameOverride, manifestLosesGlyphs, pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
+import { withoutProjectCentering } from '@/lib/projectCenteringMarker'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
@@ -3115,7 +3116,10 @@ export function redrawPdfOriginalsWithScript(
             // 只去掉面板上仍是「原样那一条重画记号」的，用户之后改过 override 的不动
             const still = ids.filter((id) => {
               const o = now.doc.objects.find((x) => x.id === id)
-              return o?.type === 'panel' && o.overrides.length === 1 && isRedrawFrameOverride(o.overrides[0])
+              if (o?.type !== 'panel') return false
+              // 项目默认的文字居中标记跟着重画一起来（ADR 0241），不算用户之后的改动；清掉重画记号后它自己撤
+              const own = withoutProjectCentering(o.overrides)
+              return own.length === 1 && isRedrawFrameOverride(own[0])
             })
             if (still.length === 0) return
             commit(msg('artifact.undoRedraw', undefined, 'errors'), (d) => {

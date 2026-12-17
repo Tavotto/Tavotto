@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { createFakeBackend } from '@/test/fakeSessionBackend'
-import { emptyProject, type PanelObject, type FigureSnapshot, type FigureExecutionOwner } from '@/types/document'
+import { type PanelObject, type FigureSnapshot, type FigureExecutionOwner } from '@/types/document'
 import type { FigureSnapshotInvalidation } from '@/lib/api'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof import('@/lib/api')>()), probeScript: vi.fn(),
@@ -23,7 +24,7 @@ const panel = (id: string, config = 'A', script = 'plot.py'): PanelObject => ({
   figureSnapshot: ref(`runtime:${id}`),
 })
 const document = () => {
-  const pd = emptyProject()
+  const pd = oldProject()
   pd.canvases[0].objects = [panel('old-A'), panel('other-config', 'B'), panel('other-script', 'A', 'other.py')]
   const inactive = structuredClone(pd.canvases[0]); inactive.id = 'inactive'
   inactive.objects = [panel('omitted-B')]
@@ -44,7 +45,7 @@ async function boot(placeholder = false) {
   const doc = await import('./documentStore')
   const runs = await import('./scriptRunStore')
   const api = await import('@/lib/api')
-  await doc.useDocumentStore.getState().switchDocument(placeholder ? emptyProject() : document(), 'layout', undefined, placeholder ? { placeholder: true } : undefined)
+  await doc.useDocumentStore.getState().switchDocument(placeholder ? oldProject() : document(), 'layout', undefined, placeholder ? { placeholder: true } : undefined)
   if (!placeholder) {
     const token = doc.beginRestore('A'); doc.settleRestore(token, { state: 'ready', reason: 'restored' })
     await doc.saveNow(); be.state.calls.length = 0

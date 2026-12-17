@@ -1223,6 +1223,8 @@
       "applyDone": "Apply what's done",
       "continue": "Continue",
       "continuing": "Continuing…",
+      "stop": "Stop",
+      "stopping": "Stopping…",
       "undo": "Undo",
       "markRevise": "Mark spots on the result and revise",
       "markReviseLabel": "Annotate",

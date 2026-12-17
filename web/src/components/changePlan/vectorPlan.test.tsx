@@ -21,7 +21,7 @@ import { unhandledViews } from './changePlanModel'
 import { useDocumentStore } from '@/store/documentStore'
 import { useLicenseStore } from '@/store/licenseStore'
 import { useSelectionStore } from '@/store/selectionStore'
-import { emptyProject, type CanvasObject } from '@/types/document'
+import { type CanvasObject } from '@/types/document'
 
 const createPlan = vi.fn()
 const getPlan = vi.fn()
@@ -53,6 +53,7 @@ import { VECTOR_TYPES, baselineHolds, diffOf, snapshotOf, vectorSelectionOf } fr
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -134,7 +135,7 @@ beforeEach(async () => {
   connectAi.mockReset()
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null })
   useAiStore.setState({ caps: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_vector_plan')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_vector_plan')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push(structuredClone(PANEL), structuredClone(T1), structuredClone(A1), structuredClone(S1), structuredClone(PATHTEXT))
   })

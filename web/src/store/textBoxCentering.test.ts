@@ -1,7 +1,7 @@
 /**
  * 项目默认的文字居中（ADR 0241 §二，分期 3b，维护者 2026-12-16 选乙）：项目字段 `textBoxCentering` 经文档写入口
  * 展开成每张图一条 `figure.text_box_centering`，只跟着「本来就由引擎画」的图走；字段缺失的旧项目一条都不加。
- * 本期新建项目不写 `glyph`，所以这些用例都手动把字段置成 `glyph`。
+ * 分期 4 起新建项目写 `glyph`（`emptyProject`）；`project()` 不给值时删掉这个字段，模拟读进来的旧项目。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { emptyProject, projectMetaOf, type PanelObject, type PanelOverride, type ProjectDocument } from '@/types/document'
@@ -24,9 +24,8 @@ function panel(id: string, fileKind: PanelObject['fileKind'], overrides: PanelOv
 }
 
 function project(centering?: string): ProjectDocument {
-  const pd = emptyProject()
-  if (centering !== undefined) pd.textBoxCentering = centering
-  return pd
+  const { textBoxCentering: _new, ...pd }: ProjectDocument = emptyProject()
+  return centering === undefined ? pd : { ...pd, textBoxCentering: centering }
 }
 
 const find = (id: string) => s().doc.objects.find((o) => o.id === id) as PanelObject
@@ -153,10 +152,18 @@ describe('旧项目（字段缺失）与其它值', () => {
 
   it('字段缺失的项目存出来也没有这个键', () => {
     expect('textBoxCentering' in projectFromState(s())).toBe(false)
-    expect('textBoxCentering' in projectMetaOf(emptyProject())).toBe(false)
+    expect('textBoxCentering' in projectMetaOf(project())).toBe(false)
   })
 
-  it('本期新建项目不写 glyph', () => {
-    expect(emptyProject().textBoxCentering).toBeUndefined()
+  it('新建项目写 glyph；之后打开旧项目不沿用它（读档整份换掉项目字段）', async () => {
+    expect(emptyProject().textBoxCentering).toBe('glyph')
+    await s().switchDocument(emptyProject(), 'd_new')
+    add(panel('rt', 'runtime'))
+    expect(stamped('rt')).toHaveLength(1)
+    expect(projectFromState(s()).textBoxCentering).toBe('glyph')
+    await s().switchDocument(project(), 'd_old')
+    add(panel('rt2', 'runtime'))
+    expect(stamped('rt2')).toHaveLength(0)
+    expect('textBoxCentering' in projectFromState(s())).toBe(false)
   })
 })

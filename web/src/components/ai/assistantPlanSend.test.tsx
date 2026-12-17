@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/hooks/useServerEvents' // 注册会话收尾提示（setAiSettledNotifier）
-import { aiRun, ApiError, createChangePlan, EngineError, fetchAiRequest, fetchAiSession, getChangePlan } from '@/lib/api'
+import { aiRun, ApiError, createChangePlan, EngineError, fetchAiRequest, fetchAiSession, getChangePlan, supersedeChangePlan } from '@/lib/api'
 import { __resetWriteStampForTests } from '@/lib/aiDraft'
 import { createDraftBackend } from '@/test/aiDraftBackend'
 import { setCurrentProjectId } from '@/lib/session'
@@ -18,7 +18,7 @@ import { useAiStore } from '@/store/aiStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { useChangePlanStore } from '@/store/changePlanStore'
+import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { AssistantPanel } from './AiPanel'
 
@@ -29,6 +29,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchAiSession: vi.fn(),
   createChangePlan: vi.fn(),
   getChangePlan: vi.fn(),
+  supersedeChangePlan: vi.fn(),
 }))
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
@@ -178,6 +179,46 @@ describe('发送路由', () => {
     await typeText('再加粗一点')
     expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(true)
     expect(createChangePlan).toHaveBeenCalledOnce()
+  })
+
+  const generatingEntry = (over: Partial<PlanEntry>): PlanEntry => {
+    const d = useDocumentStore.getState()
+    return {
+      key: 'g1', from: 'assistant', instruction: '把标题改大', pj: 'pa', panelId: 'p1', fileId: 'Fig1.pdf', source: { fileId: 'Fig1.pdf', script: 'p1.py' },
+      documentId: d.documentId, loadSeq: d.loadSeq, canvasId: d.activeCanvasId, createdAt: 1, status: 'generating', planId: 'pl1', unchecked: {}, drafts: {},
+      request: { instruction: '把标题改大', mode: 'script' }, comments: [], commentCount: 0, ...over,
+    }
+  }
+
+  it('脚本方案在生成：发送不锁——补一句话并入当前修改（调 supersede、同一张卡），不再创建新方案、不起改脚本会话；发送即清空输入框', async () => {
+    vi.mocked(supersedeChangePlan).mockReset().mockResolvedValue({ plan_id: 'pl2', state: 'running' })
+    useChangePlanStore.setState({ entries: { g1: generatingEntry({}) }, order: ['g1'] })
+    await mount()
+    await typeText('再加图例')
+    expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(false)
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(supersedeChangePlan).toHaveBeenCalledOnce()
+    expect(vi.mocked(supersedeChangePlan).mock.calls[0]).toMatchObject(['pl1', { instruction: '再加图例', id: 'Fig1.pdf' }])
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).not.toHaveBeenCalled()
+    expect(useChangePlanStore.getState().order).toEqual(['g1'])
+    expect(useChangePlanStore.getState().entries.g1).toMatchObject({ planId: 'pl2', instruction: '把标题改大；再加图例' })
+    expect(input().value).toBe('')
+  })
+
+  it('脚本方案在停止中：发送仍锁（后端不收停止之后的追加）', async () => {
+    useChangePlanStore.setState({ entries: { g1: generatingEntry({ stopping: true }) }, order: ['g1'] })
+    await mount()
+    await typeText('再加图例')
+    expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(true)
+  })
+
+  it('审阅来源的脚本方案在生成：发送仍锁（后端只收助手来源的追加）', async () => {
+    useChangePlanStore.setState({ entries: { g1: generatingEntry({ from: undefined }) }, order: ['g1'] })
+    await mount()
+    await typeText('再加图例')
+    expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(true)
   })
 
   it('开关关着（ai.change_plan.enabled = false）：照旧改脚本，一次 run，没有方案请求', async () => {

@@ -53,7 +53,7 @@ const TEXT_PROFILE: RoleProfile = {
   // 认领先于分桶、可见性仍由 `visibleWhen`（背景开关）先判：背景关着不出现；
   // 用户改过的字段永远可见，但此刻在收起的行里——行的右值报「n 项已修改」
   folds: [
-    { id: 'bboxDetail', labelKey: 'foldBboxDetail', props: ['bbox_linewidth', 'bbox_pad', 'bbox_rounded'] },
+    { id: 'bboxDetail', labelKey: 'foldBboxDetail', props: ['bbox_linewidth', 'bbox_pad', 'bbox_rounded', 'bbox_centering'] },
   ],
   more: [
     'va', 'rotation', 'linespacing', 'alpha',

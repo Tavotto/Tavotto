@@ -17,9 +17,10 @@ import { resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { PATCH_GID, PATCH_SVG, resizeElement, resizeManifest, resizePanel } from '@/test/patchResizeFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { TooltipProvider } from '../ui/Tooltip'
 import { ElementInspector } from './ElementInspector'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -50,7 +51,7 @@ async function setup(extra: Partial<PanelObject> = {}, el = resizeElement()) {
   useRenderStore.getState().clear()
   useSelectionStore.getState().clear()
   useUiStore.setState({ elementPanelId: 'p1', selectedGids: [PATCH_GID], snapEnabled: false })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_patch_size_controls')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_patch_size_controls')
   useDocumentStore.getState().commit(literal('Add panel'), (d) => { d.objects.push(resizePanel(extra)) })
   useDocumentStore.setState({ past: [], future: [] })
   element = el

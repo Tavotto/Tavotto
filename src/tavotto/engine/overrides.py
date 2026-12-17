@@ -2775,6 +2775,28 @@ def _script_boxstyle(p):
     return orig
 
 
+def _script_boxstyle_peek(p):
+    """只读版 `_script_boxstyle`：不在框上记任何东西（manifest 用，读不能改图）。"""
+    cur = p.get_boxstyle()
+    orig, written = getattr(p, _SCRIPT_BOXSTYLE, None) or (None, None)
+    return cur if orig is None or (cur is not orig and cur is not written) else orig
+
+
+def centering_row(t) -> str | None:
+    """属性栏「文字上下居中」这一行此刻的值；这个框不给开关就回 None。
+
+    只给脚本原样**确切是** round / square 的框（与项目默认同一条判据 `_DEFAULT_CENTERED_STYLES`）：自定义样式
+    （`BoxStyle` 子类、larrow 等）换成居中样式会改掉形状，按 ADR 0241「自定义的框不动」不给开关。还没有框时
+    给的是这张图的项目默认——现建的框是方框，落下之后项目默认就会带上它，显示的必须是那时的样子。"""
+    p = t.get_bbox_patch()
+    if p is None:
+        fig = pathgeom.root_figure(t.figure)
+        return getattr(fig, _FIG_CENTERING, "layout") if fig is not None else "layout"
+    if type(_script_boxstyle_peek(p)) not in _DEFAULT_CENTERED_STYLES:
+        return None
+    return _boxstyle_centering(p)
+
+
 def _boxstyle_centering(p) -> str:
     """`glyph`（引擎的按字形居中样式）/ `layout`（matplotlib 原样的排版框）。"""
     return "glyph" if isinstance(p.get_boxstyle(), glyphbox.GLYPH_STYLES) else "layout"

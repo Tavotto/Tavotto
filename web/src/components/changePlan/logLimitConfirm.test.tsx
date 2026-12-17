@@ -10,7 +10,7 @@ import { literal, setLocale } from '@/i18n'
 import type { ChangePlan, ChangePlanGroup } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -23,6 +23,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanDialog } from './ChangePlanDialog'
 import { ChangePlanTranscript } from './ChangePlanTranscript'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -109,7 +110,7 @@ beforeEach(async () => {
   root = createRoot(host)
   previewSnapshot.mockReset().mockResolvedValue({ url: 'blob:partial', manifest: { elements: [] } })
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_log_limit')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_log_limit')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })

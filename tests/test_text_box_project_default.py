@@ -238,3 +238,54 @@ def test_the_default_stays_with_a_box_held_back_late(monkeypatch):
         (ROUND, "bbox_centering"),
     }
     assert not steps
+
+
+# ---------------------------------------------------------------------------
+# 属性栏的「文字上下居中」一行（分期 4）：manifest 的 `bbox_centering` 字段
+# ---------------------------------------------------------------------------
+def _rows(w, patches, steps=()):
+    """先走过 `steps` 再落 `patches`：gid → 这一行的值（没给这一行 = None）。"""
+    for step in steps:
+        w.override(STEM, list(step))
+    man = w.override(STEM, list(patches))["manifest"]
+    out = {}
+    for e in man["elements"]:
+        f = next((f for f in e.get("editable", []) if f["prop"] == "bbox_centering"), None)
+        out[e["gid"]] = None if f is None else f["value"]
+    return out
+
+
+def test_the_switch_row_says_what_the_box_draws_and_skips_custom_styles(tmp_path):
+    """普通 round / square 的框给这一行、值就是此刻画的样子；自定义样式（子类、larrow）不给——换成居中样式会改掉形状。
+    还没有框的文字报项目默认（现建的框会被项目默认带上）。"""
+    w, _ = _worker(tmp_path)
+    try:
+        old = _rows(w, [])
+        assert {g: old[g] for g in (*MANAGED, PLAIN)} == dict.fromkeys((*MANAGED, PLAIN), "layout")
+        assert old[CUSTOM] is None and old[ARROW] is None
+        new = _rows(w, [DEFAULT])
+        assert {g: new[g] for g in (*MANAGED, PLAIN)} == dict.fromkeys((*MANAGED, PLAIN), "glyph")
+        assert new[CUSTOM] is None and new[ARROW] is None
+        own = _rows(w, [DEFAULT, _p(KEPT, "bbox_centering", "layout")])
+        assert own[KEPT] == "layout" and own[ROUND] == "glyph"
+        assert _rows(w, _glyph(ROUND))[ROUND] == "glyph"
+    finally:
+        pool.discard(w)
+
+
+@pytest.mark.parametrize("default", [[], [DEFAULT]], ids=["old", "new"])
+def test_the_switch_row_hot_equals_a_fresh_replay(tmp_path, default):
+    """给没框的文字开背景再关掉、单个框开了又撤：热态这一行 == 只见终值的全新 worker（检查器不漂）。"""
+    steps = (
+        [*default, _p(PLAIN, "bbox_visible", True)],
+        [*default, _p(PLAIN, "bbox_visible", True), _p(ROUND, "bbox_centering", "layout")],
+        [*default, _p(ROUND, "bbox_centering", "glyph")],
+    )
+    final = [*default, _p(SQUARE, "bbox_pad", 0.5)]
+    hot, _ = _worker(tmp_path, tag="hot")
+    cold, _ = _worker(tmp_path, tag="cold")
+    try:
+        assert _rows(hot, final, steps) == _rows(cold, final)
+    finally:
+        pool.discard(hot)
+        pool.discard(cold)

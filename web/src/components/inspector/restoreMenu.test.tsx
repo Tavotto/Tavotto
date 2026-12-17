@@ -31,7 +31,8 @@ import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -96,7 +97,7 @@ let host: HTMLDivElement
 let root: Root
 
 async function seed(p: PanelObject, gid: string | null) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_restore_menu')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_restore_menu')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 100, h: 80 }
     d.objects = [p]

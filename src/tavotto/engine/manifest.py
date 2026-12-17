@@ -157,6 +157,7 @@ from overrides import (
     annotation_text_draggable,
     artist_identity,
     aspect_text,
+    centering_row,
     cjk_fallback_candidates,
     collection_caps,
     collection_edge_rgba,
@@ -2361,6 +2362,20 @@ def _text_fields(t) -> list[dict]:
             "group": "背景",
         },
         {"prop": "bbox_rounded", "type": "bool", "value": bb["rounded"], "group": "背景"},
+        # 文字上下居中（ADR 0241 分期 4）：自定义样式的框不给（`centering_row` 回 None），前端画成开关
+        *(
+            [
+                {
+                    "prop": "bbox_centering",
+                    "type": "enum",
+                    "value": cen,
+                    "options": ["glyph", "layout"],
+                    "group": "背景",
+                }
+            ]
+            if (cen := centering_row(t)) is not None
+            else []
+        ),
         {"prop": "stroke_enabled", "type": "bool", "value": bool(st["enabled"]), "group": "描边"},
         {"prop": "stroke_color", "type": "color", "value": to_hex(st["color"]), "group": "描边"},
         {

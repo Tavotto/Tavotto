@@ -21,10 +21,11 @@ import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { PATCH_GID, PATCH_SVG, resizeElement, resizeManifest, resizePanel } from '@/test/patchResizeFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { OverlaySvg } from './OverlaySvg'
 import { startElementDrag, startPatchResize } from './interactions'
 import { resetNudge } from './nudge'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -56,7 +57,7 @@ async function setup(extra: Partial<PanelObject> = {}) {
   useSelectionStore.getState().clear()
   useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, originX: 0, originY: 0, viewW: 1000, viewH: 700 })
   useUiStore.setState({ tool: 'select', elementPanelId: 'p1', selectedGids: [PATCH_GID], snapEnabled: false })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_patch_resize')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_patch_resize')
   useDocumentStore.getState().commit(literal('Add panel'), (d) => { d.objects.push(resizePanel(extra)) })
   useDocumentStore.setState({ past: [], future: [] })
   element = resizeElement()

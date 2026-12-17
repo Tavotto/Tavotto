@@ -46,7 +46,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const f = (prop: string, type: EditableField['type'], value: unknown, extra = {}): EditableField =>
   ({ prop, type, value, ...extra }) as EditableField
 
-/** 与 engine/manifest.py 的 _text_fields 同形：背景七条 + 描边三条 */
+/** 与 engine/manifest.py 的 _text_fields 同形：背景八条 + 描边三条 */
 const titleEl: ManifestElement = {
   gid: 'axes_0.title',
   role: 'title',
@@ -65,6 +65,7 @@ const titleEl: ManifestElement = {
     f('bbox_linewidth', 'number', 0, { min: 0, max: 3, step: 0.25, unit: 'pt', group: '背景' }),
     f('bbox_pad', 'number', 0.3, { min: 0, max: 2, step: 0.05, group: '背景' }),
     f('bbox_rounded', 'bool', false, { group: '背景' }),
+    f('bbox_centering', 'enum', 'layout', { options: ['glyph', 'layout'], group: '背景' }),
     f('stroke_enabled', 'bool', false, { group: '描边' }),
     f('stroke_color', 'color', '#FFFFFF', { group: '描边' }),
     f('stroke_width', 'number', 1, { min: 0.25, max: 6, step: 0.25, unit: 'pt', group: '描边' }),
@@ -147,7 +148,7 @@ const openDetail = async () => {
     useInspectorPrefs.getState().setFoldOpen('title:bboxDetail', true)
   })
 }
-const DETAIL = ['bbox_linewidth', 'bbox_pad', 'bbox_rounded']
+const DETAIL = ['bbox_linewidth', 'bbox_pad', 'bbox_rounded', 'bbox_centering']
 
 async function click(el: Element | null) {
   ;(document.activeElement as HTMLElement | null)?.blur()
@@ -245,6 +246,26 @@ describe('添加：一条 override、一条历史，参数随即铺开', () => {
       setOverride('p1', 'axes_0.title', 'bbox_rounded', true)
     })
     expect(detailFold()!.textContent).toContain('2 项已修改')
+  })
+
+  it('文字上下居中：背景细项里的一个开关，开写 glyph、关写 layout，各一条历史；关背景连它一起清', async () => {
+    await mount()
+    await act(async () => {
+      setOverride('p1', 'axes_0.title', 'bbox_visible', true)
+    })
+    await openDetail()
+    const sw = switchOf('框内上下居中')
+    expect(sw).not.toBeNull()
+    expect(sw!.getAttribute('aria-checked')).toBe('false')
+    await click(sw)
+    expect(overrideOf('bbox_centering')).toBe('glyph')
+    expect(switchOf('框内上下居中')!.getAttribute('aria-checked')).toBe('true')
+    const once = past()
+    await click(switchOf('框内上下居中'))
+    expect(overrideOf('bbox_centering')).toBe('layout')
+    expect(past()).toBe(once + 1)
+    await click(switchOf('背景'))
+    expect(overrideOf('bbox_centering')).toBeUndefined()
   })
 
   it('点「添加描边」只动描边那一组', async () => {
