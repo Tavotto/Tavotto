@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Sketch, type SketchName } from './Sketch'
 import { Button } from './Button'
 import type { Variant } from './buttonClass'
@@ -39,11 +39,20 @@ export function EmptyState({
   /** 次级入口，画成文字链接而不是第二颗按钮：一屏只有一个主要行动 */
   secondary?: { label: string; onClick: () => void }
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
+  const ref = useRef<HTMLDivElement>(null)
+  const padTop = useDrawerAnchor(ref)
   return (
     <div
       {...rest}
+      ref={ref}
       data-empty-state
-      className="flex h-full min-h-32 flex-1 flex-col items-center justify-center gap-1.5 px-6 py-8 text-center"
+      data-empty-anchor={padTop !== null ? 'drawer' : undefined}
+      style={padTop !== null ? { paddingTop: padTop } : undefined}
+      className={
+        padTop !== null
+          ? 'flex min-h-32 flex-col items-center justify-start gap-1.5 px-6 pb-8 text-center'
+          : 'flex h-full min-h-32 flex-1 flex-col items-center justify-center gap-1.5 px-6 py-8 text-center'
+      }
     >
       {/* 线稿是这一屏唯一的图形线索：与标题同一条竖中线（容器 items-center，svg 宽 54 → 无半像素） */}
       <span aria-hidden className="mb-2 flex text-ink-faint">
@@ -77,4 +86,52 @@ export function EmptyState({
       )}
     </div>
   )
+}
+
+/**
+ * 左栏抽屉里的空态线稿离抽屉顶边一个固定距离（2026-12-17 维护者：切换左栏各页时插画有的在顶部、有的在中间，高度不一）。
+ * 各页标题下面的东西高矮不一（问题页的「检查依据」行、大纲的画布行、素材的区头），所以不按父容器居中，
+ * 而是量出自己离抽屉顶边多远，补足到同一条线；上面的东西已经比这条线还高时只留最小间距。抽屉之外（画布中央、对话框）照旧居中。
+ */
+export const DRAWER_EMPTY_TOP = 168
+const DRAWER_EMPTY_MIN_PAD = 24
+
+function useDrawerAnchor(ref: React.RefObject<HTMLDivElement | null>): number | null {
+  const [pad, setPad] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const drawer = el?.closest<HTMLElement>('[data-left-drawer]')
+    if (!el || !drawer) {
+      setPad(null)
+      return
+    }
+    // 只量自身上缘（不含自己的内边距）离抽屉上缘多远：补的内边距不会挪动上缘，量出来的值不随补法变，不会来回抖
+    const measure = () => {
+      const offset = el.getBoundingClientRect().top - drawer.getBoundingClientRect().top + (el.closest('[data-asset-scroll], .overflow-y-auto')?.scrollTop ?? 0)
+      setPad(Math.max(DRAWER_EMPTY_MIN_PAD, Math.round(DRAWER_EMPTY_TOP - offset)))
+    }
+    measure()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    ro?.observe(drawer)
+    // 上面的东西晚到 / 变高（问题页的「检查依据」行、提示条）时自己的上缘会动：盯住自己与各层祖先前面的兄弟
+    for (let n: Element | null = el; n && n !== drawer; n = n.parentElement) {
+      for (let sib = n.previousElementSibling; sib; sib = sib.previousElementSibling) ro?.observe(sib)
+    }
+    // 上面有一行出现 / 消失（「正在刷新」、提示条）不是尺寸变化，ResizeObserver 收不到：抽屉里增删节点时也重量一次（下一帧合并）
+    let frame = 0
+    const mo =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(() => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(measure)
+          })
+    mo?.observe(drawer, { childList: true, subtree: true })
+    return () => {
+      ro?.disconnect()
+      mo?.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [ref])
+  return pad
 }

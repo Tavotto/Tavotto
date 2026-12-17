@@ -212,8 +212,10 @@ export function ProPage() {
       </FormSection>
       )}
       {/* Pro 包含什么：五项功能一张表，有演示的悬停浮出动画（2026-12-17 用户：买了不知道买到了什么）。
-          还没激活时同一张表是介绍；买断过了在线期，在线的两项（内置 AI、审阅加量）由 `licenseHas` 说没有 */}
-      <ProFeatures status={status} owned={shown} />
+          还没激活 / 已过期时同一张表是介绍；买断过了在线期，在线的两项（内置 AI、审阅加量）由 `licenseHas` 判出不在，只淡下去、
+          不再另说一遍「已到期」（那句只在通行证里说一次） */}
+      {/* 逐项有没有只在「在用」的两态问（active / 买断）：已过期、吊销、没激活时列表是介绍，不把五行都写成「没有」 */}
+      <ProFeatures status={status} owned={active || perpetual} />
       {/* 到期日只在通行证那一块里说；这里不重复 */}
       {active && status.exp ? <span className="sr-only">{formatDate(status.exp * 1000)}</span> : null}
     </div>

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useRef, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { PRO_NAME } from '@/lib/brand'
+import { PRODUCT_NAME, PRO_NAME } from '@/lib/brand'
 import { useEffectiveTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import type { LicenseStatus } from '@/lib/api'
@@ -13,7 +13,7 @@ import { Popover } from '../ui/Popover'
 import { SCENE_H, SCENE_W } from '@/lib/quickLayoutDemo'
 
 const ps = (key: string, values?: Record<string, unknown>) =>
-  translate(`pro.${key}`, { ns: 'dialogs', pro: PRO_NAME, ...(values ?? {}) })
+  translate(`pro.${key}`, { ns: 'dialogs', pro: PRO_NAME, product: PRODUCT_NAME, ...(values ?? {}) })
 
 // 演示动画连同 vendor/stageshow 整块按需加载：不悬停就一个字节都不下（舞台只许由 components/hints 引用）
 const QuickLayoutScene = lazy(() => import('@/components/hints/QuickLayoutScene'))
@@ -89,10 +89,10 @@ function FeatureRow({
         <Icon size={ICON_SIZE.sm} aria-hidden className={included === false ? 'text-ink-faint' : 'text-ink-2'} />
       </IconSlot>
       <span className={cn('min-w-0 shrink-0 text-base', included === false ? 'text-ink-3' : 'text-ink')}>
-        {ps(`features.${id}.name`)}
+        {ps(`features.${id}.name`, { product: PRODUCT_NAME })}
       </span>
-      <span className="min-w-0 flex-1 truncate text-right text-sm text-ink-3">
-        {included === false ? ps('features.notIncluded') : ps(`features.${id}.line`)}
+      <span className={cn('min-w-0 flex-1 truncate text-right text-sm', included === false ? 'text-ink-faint' : 'text-ink-3')}>
+        {ps(`features.${id}.line`)}
       </span>
     </div>
   )
@@ -109,7 +109,7 @@ function FeatureRow({
       offset={12}
       width={360}
       flush
-      ariaLabel={ps(`features.${id}.name`)}
+      ariaLabel={ps(`features.${id}.name`, { product: PRODUCT_NAME })}
     >
       <div className="bg-canvas" style={{ aspectRatio: `${w} / ${h}` }} data-pro-feature-demo={key}>
         {open && (

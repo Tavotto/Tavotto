@@ -3206,8 +3206,7 @@
     "title": "{{pro}}",
     "features": {
       "title": "{{pro}} features",
-      "notIncluded": "Not in your current plan",
-      "agent": { "name": "Built-in Tavotto Agent", "line": "Data to figure, model on us" },
+      "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
       "quickLayout": { "name": "One-click layout", "line": "Figures into one page" },
       "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
       "submission": { "name": "Submission check", "line": "Checked against the journal" },

@@ -3015,13 +3015,12 @@ export default interface Resources {
       "features": {
         "agent": {
           "line": "读懂数据出图，免配 API Key",
-          "name": "内置 Tavotto Agent"
+          "name": "内置 {{product}} Agent"
         },
         "annotate": {
           "line": "在图上留批注，接着改",
           "name": "批注重改"
         },
-        "notIncluded": "不在当前方案内",
         "quickLayout": {
           "line": "几张图，排成一版",
           "name": "一键排版"
@@ -8282,6 +8281,7 @@ export default interface Resources {
       "editabilityEditable": "可编辑",
       "editabilityLayout": "仅排版",
       "editabilityPending": "待关联",
+      "emptyAllTitle": "项目里还没有图和脚本",
       "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
       "emptyTitle": "项目里还没有图",
       "filterActiveAria_other": "筛选（{{count}} 项生效）",

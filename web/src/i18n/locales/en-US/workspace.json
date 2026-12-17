@@ -22,6 +22,7 @@
     "editabilityPending": "Unlinked",
     "emptyHint": "Put PDF/PNG files in the project folder and they show up here.",
     "emptyTitle": "No figures in this project yet",
+    "emptyAllTitle": "No figures or scripts in this project yet",
     "filterActiveAria_one": "Filter ({{count}} active)",
     "filterActiveAria_other": "Filter ({{count}} active)",
     "filterAria": "Filter",

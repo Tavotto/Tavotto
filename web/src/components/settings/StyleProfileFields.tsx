@@ -487,6 +487,7 @@ function TextSummaryRow({ row, draft }: { row: TextRowSpec; draft: Record<string
     <div
       data-style-row={row.id}
       data-summary-row
+      role="group"
       aria-label={`${label}：${textSummary(row, draft)}`}
       className={cn(TEXT_GRID, TEXT_COLS_READ, 'text-sm')}
     >
