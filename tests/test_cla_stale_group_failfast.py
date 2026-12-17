@@ -276,8 +276,9 @@ class TestJudgeSignal:
             vf.write_text(json.dumps(verdict), encoding="utf-8")
         r = _run(
             sb,
-            f"set -euo pipefail\n{_mark_fn()}\nmark_config_error {vf}\n",
-            {"GITHUB_OUTPUT": str(out)},
+            # 路径经环境变量传、引号包住：直接拼进脚本时 Windows 的反斜杠会被 bash 当转义吃掉。
+            f'set -euo pipefail\n{_mark_fn()}\nmark_config_error "$VERDICT_FILE"\n',
+            {"GITHUB_OUTPUT": str(out), "VERDICT_FILE": str(vf)},
         )
         assert r.returncode == 0, r.stderr
         return out.read_text(encoding="utf-8")
