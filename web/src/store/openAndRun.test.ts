@@ -1104,11 +1104,14 @@ describe('沿用上次成功的参数（#982）：只从明确的打开动作发
     expect(reusedArgCount(entry())).toBe(0)
   })
 
-  it('「打开并运行」沿用了参数时不代认领：先让用户看到「沿用 N 个」（卡上有清除）', async () => {
+  it('「打开并运行」沿用了参数时同样代认领（ADR 0239 D3 / 裁决 2）：个数仍在条目上，供详情里的「沿用 N 个」行读', async () => {
     mockCreate.mockResolvedValueOnce(reusedReport())
+    claimed(running(2, { target: reusedReport().target }))
     await store().open(scriptTarget('plot.py', { reuse: true }), { run: true })
-    expect(mockAct).not.toHaveBeenCalled()
-    expect(entry().wantsRun).toBe(true)
+    expect(mockAct).toHaveBeenCalledTimes(1)
+    expect(mockAct.mock.calls[0][1].action_id).toBe('act-run_when_ready')
+    expect(entry().armed).toBe(true)
+    expect(reusedArgCount(entry())).toBe(2)
   })
 
   it('没沿用到任何参数时「打开并运行」照常一键认领', async () => {
@@ -1120,7 +1123,7 @@ describe('沿用上次成功的参数（#982）：只从明确的打开动作发
 
   it('清除：用不带标志的目标重新打开（另一个会话，旧报告不留），不替用户运行', async () => {
     mockCreate.mockResolvedValueOnce(reusedReport())
-    await store().open(scriptTarget('plot.py', { reuse: true }), { run: true })
+    await store().open(scriptTarget('plot.py', { reuse: true }), { run: false })
     mockCreate.mockResolvedValueOnce(report({ session_id: 'psess-2' }))
     await store().open(scriptTarget('plot.py'), { run: false })
     expect(mockCreate.mock.calls[1][0]).toEqual({ script: 'plot.py' })
@@ -1139,5 +1142,97 @@ describe('沿用上次成功的参数（#982）：只从明确的打开动作发
     release(report({ session_id: 'psess-2' }))
     await pending
     expect(entry().report?.session_id).toBe('psess-2')
+  })
+})
+
+describe('运行意图跨过待答卡自动续跑（ADR 0239 D3）：回答问题 = 继续同一次运行', () => {
+  const workdirQuestion = () =>
+    report({
+      phase: 'awaiting_configuration',
+      requirements: [
+        { id: 'workdir', kind: 'workdir_choice', code: 'workdir_confirmation_required', payload: { recommended: 'project_root', options: [], conflicts: [] } as never },
+      ],
+      actions: [action('recheck'), action('run_when_ready')],
+    })
+  const ids = () => mockAct.mock.calls.map((c) => c[1].action_id)
+  /** 回答之后重新检查：回包是「可以运行」的新一版报告 */
+  const answered = (over: Partial<PreparationReport> = {}) =>
+    mockAct.mockResolvedValueOnce({ claimed: false, report: report({ observation_seq: 2, config_revision: 2, ...over }) })
+
+  it('点过「打开并运行」、停在运行目录问题上；回答后重新检查 → 自动认领，不再停在「可以运行了」', async () => {
+    mockCreate.mockResolvedValueOnce(workdirQuestion())
+    await open()
+    expect(mockAct).not.toHaveBeenCalled()
+    expect(entry().wantsRun).toBe(true)
+    answered()
+    claimed(running(3))
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck', 'act-run_when_ready'])
+    expect(entry().armed).toBe(true)
+  })
+
+  it('沿用上次参数的会话：回答后同样代认领', async () => {
+    mockCreate.mockResolvedValueOnce({ ...workdirQuestion(), target: { kind: 'script', script: 'plot.py', entry: '__main__', asset_id: null, stem: null, argv_count: 2 } })
+    await store().open(scriptTarget('plot.py', { reuse: true }), { run: true })
+    answered({ target: { kind: 'script', script: 'plot.py', entry: '__main__', asset_id: null, stem: null, argv_count: 2 } })
+    claimed(running(3))
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck', 'act-run_when_ready'])
+  })
+
+  it('没点过「打开并运行」（普通打开只检查）：回答后只重新检查，不认领', async () => {
+    mockCreate.mockResolvedValueOnce(workdirQuestion())
+    await open(false)
+    answered()
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck'])
+    expect(entry().armed).toBe(false)
+  })
+
+  it('回答之后又出现要用户先看的事（要装组件）：停在那张卡上，不认领', async () => {
+    mockCreate.mockResolvedValueOnce(workdirQuestion())
+    await open()
+    answered({
+      phase: 'awaiting_confirmation',
+      requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
+      actions: [action('prepare_dependencies'), action('recheck'), action('run_when_ready')],
+    })
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck'])
+  })
+
+  it('重启后重建的会话：停在「已重新检查」的卡上，不认领', async () => {
+    mockCreate.mockResolvedValueOnce(workdirQuestion())
+    await open()
+    store().entries[KEY] && useProjectPreparationStore.setState((s) => ({ entries: { ...s.entries, [KEY]: { ...s.entries[KEY], restarted: true } } }))
+    answered()
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck'])
+  })
+
+  it('意图已退役（失败 / 取消 / 没出图清了 wantsRun）：之后的环境变化只重新检查，不再续跑', async () => {
+    mockCreate.mockResolvedValueOnce(workdirQuestion())
+    await open()
+    useProjectPreparationStore.setState((s) => ({ entries: { ...s.entries, [KEY]: { ...s.entries[KEY], wantsRun: false } } }))
+    answered()
+    store().recheckIdle()
+    await flush()
+    expect(ids()).toEqual(['act-recheck'])
+  })
+
+  it('已跑完的会话上环境变了：不会因为残留的运行意图再跑一遍', async () => {
+    mockCreate.mockResolvedValueOnce(done(['a'], 'att-1', 3, { actions: [action('run'), action('recheck')] }))
+    await open()
+    mockAct.mockClear()
+    answered({ phase: 'completed', outcome: { kind: 'succeeded' }, actions: [action('run'), action('recheck')], captured: [fig('a')], observation_seq: 4 })
+    store().recheckIdle()
+    await flush()
+    expect(ids()).not.toContain('act-run')
+    expect(ids()).not.toContain('act-run_when_ready')
   })
 })
