@@ -2,6 +2,11 @@
 export default interface Resources {
   "ai": {
     "changePlan": {
+      "answer": {
+        "confirm": "确定",
+        "recommended": "推荐",
+        "usePalette": "把配色换成 {{name}}（{{colors}}）"
+      },
       "batch": {
         "applyAll": "全部应用",
         "next": "下一张",
