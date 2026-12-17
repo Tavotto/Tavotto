@@ -47,6 +47,18 @@ export function contactOffered(failure: LicenseFailureCode | null, failCount: nu
   return (failure === 'network' || failure === 'server') && failCount >= 2
 }
 
+/**
+ * 「需要联网确认一下授权」（`lapsed`）由前端在后台自己办：载入状态时、联网恢复时静默刷新，失败按退避重试
+ * （立即 1 次，之后 3 s / 10 s / 30 s / 2 min，最后每 10 min）；**连续失败 `LAPSED_HINT_AFTER` 次**才让那一句话和
+ * 「现在确认」出现。只改调用时机，不碰授权判定与服务端协议。
+ */
+export const LAPSED_HINT_AFTER = 3
+const LAPSED_BACKOFF_MS = [0, 3_000, 10_000, 30_000, 120_000, 600_000]
+
+/** 在后台办着（还没连续失败到该露出提示）：界面不画那句话与按钮 */
+export const lapsedQuiet = (s: LicenseStatus | null, lapsedFails: number): boolean =>
+  s?.enabled === true && s.state === 'lapsed' && lapsedFails < LAPSED_HINT_AFTER
+
 function failureOf(e: unknown): LicenseFailureCode {
   const code = e instanceof ApiError ? e.message : ''
   return FAILURE_CODES.has(code) ? (code as LicenseFailureCode) : 'client_error'
@@ -58,6 +70,8 @@ interface LicenseState {
   /** 连续失败的联网操作数（成功清零；清掉失败提示不清零）：「重试过一次仍失败」的判据 */
   failCount: number
   busy: boolean
+  /** 后台自动刷新（`lapsed`）连续失败的次数；成功 / 状态不再是 lapsed 清零 */
+  lapsedFails: number
   /** 激活链接（ADR 0242）带来的、校验过的码，等 Pro 页的 `LicenseRow` 填进格子（只预填、不提交）；填进去就清空 */
   prefill: string | null
   /** 账户详情（类型 / 设备名额）：null = 还没取 / 取不到（那几行不画） */
@@ -78,16 +92,60 @@ interface LicenseState {
   setPlateName: (name: string) => Promise<void>
   setPlatePublic: (isPublic: boolean) => Promise<void>
   clearFailure: () => void
+  /** `lapsed` 时在后台静默刷新（带退避）；已在排期则不重复。载入状态与联网恢复时调 */
+  autoRefreshLapsed: (restart?: boolean) => void
 }
 
 export const useLicenseStore = create<LicenseState>((set, get) => {
+  let lapsedTimer: ReturnType<typeof setTimeout> | null = null
+  const stopLapsed = () => {
+    if (lapsedTimer !== null) clearTimeout(lapsedTimer)
+    lapsedTimer = null
+  }
+  const isLapsed = () => {
+    const st = get().status
+    return st?.enabled === true && st.state === 'lapsed'
+  }
+  const lapsedAttempt = async (): Promise<void> => {
+    lapsedTimer = null
+    if (!isLapsed()) return
+    if (get().busy) return schedule()
+    try {
+      const before = licenseHas(get().status, 'hosted-ai')
+      const next = await refreshLicense()
+      const stillLapsed = next?.enabled === true && next.state === 'lapsed'
+      set({ status: next, lapsedFails: stillLapsed ? get().lapsedFails + 1 : 0 })
+      if (licenseHas(next, 'hosted-ai') !== before) {
+        void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
+      }
+      if (stillLapsed) schedule()
+    } catch (e) {
+      const code = failureOf(e)
+      // 已吊销 / 已到期：重试没有用，直接露出提示（走原来的手动路径）
+      if (code === 'revoked' || code === 'expired') {
+        set({ lapsedFails: LAPSED_HINT_AFTER })
+        return
+      }
+      set({ lapsedFails: get().lapsedFails + 1 })
+      schedule()
+    }
+  }
+  const schedule = () => {
+    if (lapsedTimer !== null || !isLapsed()) return
+    const delay = LAPSED_BACKOFF_MS[Math.min(get().lapsedFails, LAPSED_BACKOFF_MS.length - 1)]
+    lapsedTimer = setTimeout(() => void lapsedAttempt(), delay)
+  }
+  if (typeof window !== 'undefined') {
+    // 网络恢复：从头来过（立即一次）
+    window.addEventListener('online', () => get().autoRefreshLapsed(true))
+  }
   const run = async (fn: () => Promise<LicenseStatus | null>): Promise<boolean> => {
     if (get().busy) return false
     set({ busy: true, failure: null })
     try {
       const before = licenseHas(get().status, 'hosted-ai')
       const next = await fn()
-      set(next ? { status: next, busy: false, failCount: 0 } : { busy: false, failCount: 0 })
+      set(next ? { status: next, busy: false, failCount: 0, lapsedFails: 0 } : { busy: false, failCount: 0 })
       // 「Tavotto Agent」那一行 / 连接随授权出现或消失：授权变了就重读连接视图（动态引入，免得与 aiStore 连成环）
       if (next && licenseHas(next, 'hosted-ai') !== before) {
         void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
@@ -103,6 +161,7 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     failure: null,
     failCount: 0,
     busy: false,
+    lapsedFails: 0,
     prefill: null,
     account: null,
     usage: null,
@@ -132,9 +191,21 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
         },
       })
     },
+    autoRefreshLapsed: (restart = false) => {
+      if (!isLapsed()) {
+        stopLapsed()
+        return
+      }
+      if (restart) {
+        stopLapsed()
+        set({ lapsedFails: 0 })
+      }
+      schedule()
+    },
     load: async () => {
       try {
         set({ status: await fetchLicenseStatus() })
+        get().autoRefreshLapsed()
       } catch {
         // 老后端没有这个接口 / 暂时取不到：当作没有入口，不报错
         set({ status: { enabled: false } })
