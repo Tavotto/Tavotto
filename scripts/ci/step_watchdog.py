@@ -183,7 +183,7 @@ def kill_own_tree(proc: subprocess.Popen, victims: list[int]) -> None:
         if proc.poll() is not None and not alive:
             return
         time.sleep(0.2)
-    send(signal.SIGKILL)
+    send(getattr(signal, "SIGKILL", signal.SIGTERM))
     try:
         proc.wait(timeout=KILL_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
@@ -297,5 +297,16 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_TIMEOUT
 
 
+def _force_utf8() -> None:
+    """Windows 上输出被捕获时 stdout/stderr 会退回本地代码页，中文直接炸掉；钉成 UTF-8。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 if __name__ == "__main__":
+    _force_utf8()
     sys.exit(main())
