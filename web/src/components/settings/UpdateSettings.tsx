@@ -324,7 +324,7 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
     autoDownloadFailure,
   } = useUpdateStore()
   useEffect(() => {
-    if (!desktopChecked) void checkDesktop()
+    if (!desktopChecked) void checkDesktop({ retry: true })
   }, [desktopChecked, checkDesktop])
 
   const busy = desktopPhase !== 'idle'
