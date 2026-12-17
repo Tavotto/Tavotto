@@ -608,6 +608,7 @@ _DF_REASONS = (
     "run_failed",
     "series_missing",
     "size_uneven",
+    "family_uneven",
     "session_not_retired",
     "stale_session",
     "stem_not_rendered",

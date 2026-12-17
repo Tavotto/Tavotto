@@ -387,7 +387,9 @@ def font_literals_note() -> str:
 
 
 def font_uneven_fix_text(report: str) -> str:
-    """提交前核对发现字号没统一时，修正轮里写给 Agent 的那一条（`report` 来自 `fontuniform.report`，只有角色 / 字号 / gid）。"""
+    """提交前核对发现字号 / 字体没统一时，修正轮里写给 Agent 的那一条（`report` 来自 `fontuniform.report` / `report_family`，只有角色 / 字号或请求的字体 / gid）。"""
+    if "font_size_not_uniform" not in report:
+        return "改后画出来的文字字体没有统一：" + report
     return "改后画出来的文字字号没有统一：" + report
 
 

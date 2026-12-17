@@ -384,3 +384,157 @@ def test_the_font_note_is_attached_only_when_the_instruction_mentions_fonts():
     assert fontuniform.mentions_font("全部改为7pt大小")  # pt 紧挨汉字
     assert not fontuniform.mentions_font("把标题改成 new") and not fontuniform.mentions_font(None)
     assert not fontuniform.mentions_font("adapt the layout")  # 单词里的 pt 不算
+
+
+# --------------------------------------------------------------------------- 统一字体（族）：只核正文文字，公式不核
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("所有字体改为 Times New Roman", "Times New Roman"),
+        ("所有字体都改成Times New Roman", "Times New Roman"),
+        ("统一字体为 times", "Times New Roman"),
+        ("全部字体统一用 arial", "Arial"),
+        ("change all fonts to Helvetica", "Arial"),  # 同组替身按规范名
+        ("所有字体改为 Times New Roman，7pt", "Times New Roman"),
+        ("所有字体改为 DejaVu Sans Mono", "DejaVu Sans Mono"),  # 长名字不被短名字截短
+        ("所有字体改为 Times New Roman、图例与注释框换位", "Times New Roman"),  # 另一小句与文字无关
+        (
+            "所有字体改为 Times New Roman\n线宽改为1pt",
+            "Times New Roman",
+        ),  # 多行输入（Codex P2：曾 KeyError）
+    ],
+)
+def test_clear_uniform_family_instructions_are_recognised(text, want):
+    assert fontuniform.target_family(text) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        None,
+        "字体改为 Arial",  # 没有全称词
+        "把所有 Arial 改成 Times New Roman",  # 两种字体
+        "所有字体不要用 Arial",  # 否定
+        "所有标题字体改为 Arial",  # 点名某一类
+        "所有字体改为 Comic Neue",  # 闭集外的名字不认
+        "change all fonts to Arial Black",  # 闭集外的全名不认成前缀 Arial（Codex P2）
+        "所有字体改为 Arial Narrow",
+        "所有字体改为7pt",  # 没有字体名
+        "所有字体改为 Times New Roman，标题用 Arial",
+        "所有字体改为 Times New Roman，图例保持不变",
+    ],
+)
+def test_anything_unclear_about_the_family_is_not_recognised(text):
+    assert fontuniform.target_family(text) is None
+
+
+def test_a_family_named_in_the_same_sentence_no_longer_hides_the_size():
+    """「所有字体改为 Times New Roman，7pt」：字体名夹在中间时字号也认得出（之前整句不认、字号核对一起跳过）。"""
+    for text in (
+        "所有字体改为 Times New Roman，7pt",
+        "所有字体改为Times New Roman 7pt",
+        "change all fonts to Times New Roman, 7 pt",
+    ):
+        assert fontuniform.target_pt(text) == 7.0, text
+
+
+def _fam_el(gid, family, role="text", text="x", math=None):
+    el = {
+        "gid": gid,
+        "role": role,
+        "editable": [
+            {"prop": "fontsize", "value": 7.0},
+            {"prop": "fontfamily", "value": family},
+            {"prop": "text", "value": text},
+        ],
+    }
+    if math:
+        el["math_face"] = math
+    return el
+
+
+def _fam_man(*els, installed=("Times New Roman", "Arial", "DejaVu Sans")):
+    return {"fig": {"font_families": list(installed), "elements": list(els)}}
+
+
+def test_family_check_flags_only_what_is_certainly_another_font():
+    man = _fam_man(
+        _fam_el("a", "serif"),  # 泛称、与目标同一大类：看不出，不算
+        _fam_el("b", "Times New Roman"),
+        _fam_el("c", "Nimbus Roman"),  # 度量兼容的替身：算同一种
+        _fam_el("d", "monospace"),  # 不同大类：确定没改到
+        _fam_el("e", "monospace"),
+        _fam_el("f", "Arial", role="title"),
+        _fam_el("g", "serif", role="axis_label", text="$\\eta_c$", math="STIXGeneral"),  # 公式不核
+        _fam_el("h", "sans-serif", text="  "),  # 空文字不算
+        _fam_el(
+            "i", "sans-serif", text="$x$", math="STIXGeneral"
+        ),  # 纯公式：不同大类也不核（Codex P2）
+        _fam_el("j", "sans-serif", role="ticks", text="$10^{2}$ $10^{3}$", math="STIXGeneral"),
+    )
+    items = fontuniform.uneven_family(man, "Times New Roman")
+    assert items == [
+        {"role": "text", "family": "monospace", "count": 2, "gids": ["d", "e"]},
+        {"role": "title", "family": "Arial", "count": 1, "gids": ["f"]},
+    ]
+    # 正文与公式混排的照常核：正文部分用的是正文字体
+    mixed = _fam_man(_fam_el("m", "sans-serif", text="Speed $v$ (m/s)", math="STIXGeneral"))
+    assert fontuniform.uneven_family(mixed, "Times New Roman")[0]["gids"] == ["m"]
+    text = fontuniform.report_family(items, "Times New Roman")
+    assert "font_family_not_uniform" in text and "monospace" in text and "eta_c" not in text
+    assert "x2" in text
+
+
+def test_family_check_stays_silent_when_the_font_is_not_installed():
+    """没装的字体 Agent 怎么改都画不出来：整条不核，不白费那一轮修正。"""
+    man = _fam_man(_fam_el("d", "monospace"), installed=("DejaVu Sans",))
+    assert fontuniform.uneven_family(man, "Times New Roman") == []
+    assert fontuniform.report_family([], "Times New Roman") == ""
+
+
+def test_family_target_goes_into_the_task_hooks(sc):  # noqa: F811
+    from tests.test_changeplan_script import _make
+
+    _m, client, _figs, state = sc
+    _make(client, instruction="所有字体改为 Times New Roman，7pt")
+    hooks = state["runs"][0][3]["task_hooks"]
+    assert hooks.get("uniform_font_family") == "Times New Roman"
+    assert hooks.get("uniform_font_pt") == 7.0
+
+
+FAMILY_SCRIPT = SCRIPT.replace(
+    "mpl.rcParams.update({'font.size': 8,",
+    "mpl.rcParams.update({'font.family': 'sans-serif', 'font.size': 8,",
+).replace("transform=ax.transAxes)", "transform=ax.transAxes, family='monospace')")
+
+
+def test_precommit_names_a_family_only_miss_as_family_uneven(world):  # noqa: F811
+    """真 worker 的真 manifest：图内文字写死了 monospace，目标是一定装着的 DejaVu Sans（matplotlib 自带）。"""
+    m, figs = world
+    script = figs / "plot.py"
+    script.write_text(SCRIPT, encoding="utf-8")
+    ctx = next(iter(m.PROJECTS.values()))
+    runner = m._convert_runner(ctx, "plot.py", with_manifests=True)
+    cand = ai_figure_edit.create_candidate("fu3", script, figs, "plot.py")
+    cand.target.write_text(FAMILY_SCRIPT, encoding="utf-8")
+    cand.extras.update(
+        {
+            "runner": runner,
+            "dependency_validation": ai_convert.run_validation,
+            "uniform_font_family": "DejaVu Sans",
+        }
+    )
+    run = type("R", (), {"cancel_event": None})()
+    run.used = {"corrections": 0}
+    run.envelope = type("E", (), {"budget": type("B", (), {"limit": lambda self, k: 1})()})()
+    try:
+        checks = ai_figure_edit.ADAPTER.verify("precommit", run, cand)
+        failed = [c for c in checks if c.verdict == "failed"]
+        assert [(c.id, c.reason_code) for c in failed] == [("font.uniform", "family_uneven")]
+        fix = ai_figure_edit.ADAPTER.correction(run, failed)
+        assert fix is not None and "字体没有统一" in fix["prompt"], fix
+        assert "text 'monospace' x4" in fix["prompt"], fix["prompt"]
+        assert "SECRETNOTE" not in fix["prompt"]
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)

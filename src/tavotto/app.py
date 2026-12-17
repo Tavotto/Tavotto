@@ -17053,6 +17053,14 @@ def _change_plan_script_compute(
     )
     if font_pt:
         hooks["uniform_font_pt"] = font_pt
+    # 「所有字体改为 Times New Roman」：同一条核对也核字体（只核正文文字，公式的字体不核；目标字体没装就不核）
+    font_family = (
+        engine_fontuniform.target_family(instruction)
+        if origin == "assistant" and not target
+        else None
+    )
+    if font_family:
+        hooks["uniform_font_family"] = font_family
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     deadline = time.monotonic() + _PLAN_SCRIPT_DEADLINE_S
 

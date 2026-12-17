@@ -86,6 +86,7 @@ UNMET_REASON_CODES = frozenset(
         "dependency_decision",
         "dependency_install_failed",
         "dependency_installed_late",
+        "family_uneven",
         "figures_dir_unusable",
         "label_swapped",
         "missing_dependency",
