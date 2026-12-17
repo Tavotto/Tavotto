@@ -157,7 +157,7 @@ export function DiagnosticsSettings() {
             <DiagnosticDisclosure
               variant="row"
               title={st('diagnostics.okSummary', { count: passing.length })}
-              value={fetchedAt !== null ? formatDateTime(fetchedAt) : undefined}
+              // 行尾不再挂检查时间（2026-12-17 维护者）；要知道是不是刚查过，点「重新检查」即可
               data-diagnostics-ok-details
             >
               <ul className="flex flex-col gap-1">

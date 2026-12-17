@@ -271,12 +271,14 @@ function InterpreterRow() {
       status={
         env.ok ? (
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span>{sourceLabel(shownSource)}</span>
-            {/* 路径与设置页其他路径行同一款：等宽、中间省略保头尾、悬停给全文 */}
-            {showPath && shownPython && (
-              <span data-path-tail className="min-w-0 font-mono" title={shownPython}>
+            {/* 有路径时只写路径，来源（「系统 Python / Conda」等）放进悬停（2026-12-17 维护者：去掉多余的说明行）；
+                没有路径（内置环境）时来源就是这一行唯一的话 */}
+            {showPath && shownPython ? (
+              <span data-path-tail className="min-w-0 font-mono" title={`${sourceLabel(shownSource)} · ${shownPython}`}>
                 <MiddleEllipsis text={shownPython} kind="path" title={false} />
               </span>
+            ) : (
+              <span>{sourceLabel(shownSource)}</span>
             )}
           </span>
         ) : undefined

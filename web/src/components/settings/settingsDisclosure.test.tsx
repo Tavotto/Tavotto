@@ -430,8 +430,8 @@ describe('该常驻的不许折叠', () => {
     // 「尚未选择」是用户没表过态的意思；被本机关掉时不能同时挂着这句
     expect(bodyText()).not.toContain(st('about.telemetry.unset'))
     const detail = body().querySelector('[data-telemetry-hard-detail]')!
-    expect(detail.textContent).toContain('TAVOTTO_NO_TELEMETRY=1')
-    expect(detail.className).toContain('type-meta')
+    // 变量名在悬停里（2026-12-17 维护者：开关旁不再堆一行）
+    expect(detail.getAttribute('title')).toContain('TAVOTTO_NO_TELEMETRY=1')
   })
 
   /** 项目页三段（2026-09-13 审计 B33）：项目 → 位置 → 写回源图，写回那一段说清覆盖什么、备份去哪 */

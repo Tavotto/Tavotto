@@ -631,7 +631,8 @@ export function ProfilesSettings({
                 }
                 status={
                   <>
-                    {st(`binding.source.${resolved.source}`)}
+                    {/* 内置默认：名字「通用可读性」已说明一切，不再写「没有指定过，按内置默认检查」（2026-12-17 维护者） */}
+                    {resolved.source !== 'builtin' && st(`binding.source.${resolved.source}`)}
                     {resolved.globalMissing && <span className="block">{st('binding.globalMissing')}</span>}
                     {resolved.updateAvailable && <span className="block">{st('binding.updateAvailable')}</span>}
                   </>

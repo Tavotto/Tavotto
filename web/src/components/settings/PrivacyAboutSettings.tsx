@@ -201,12 +201,10 @@ function PrivacyBlock() {
           description={st('about.telemetry.summary')}
           status={
             hard ? (
-              <>
+              // 哪个环境变量关的：放进悬停，不在开关旁再堆一行（2026-12-17 维护者）
+              <span data-telemetry-hard-detail title={st('about.telemetry.hardDisabledDetail', { env: 'TAVOTTO_NO_TELEMETRY=1' })}>
                 {st('about.telemetry.hardDisabled')}
-                <span className="type-meta block" data-telemetry-hard-detail>
-                  {st('about.telemetry.hardDisabledDetail', { env: 'TAVOTTO_NO_TELEMETRY=1' })}
-                </span>
-              </>
+              </span>
             ) : (
               consentStatus(settings)
             )

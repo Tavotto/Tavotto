@@ -3892,8 +3892,6 @@ export default interface Resources {
       },
       "canvas": {
         "companionsExplain": "关联元素是手动摆过位置的标题、轴标签、图例，以及色条轴与 twinx 孪生轴。不带它们，挪动子图时会留在原地；关掉则只动子图本身。",
-        "diagramOff": "示意：只移动子图，标题与图例留在原地",
-        "diagramOn": "示意：拖动子图时，标题与图例随之移动",
         "dragCompanions": "移动子图时，同步移动标题和图例"
       },
       "connectAi": {
