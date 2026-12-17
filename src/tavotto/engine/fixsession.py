@@ -85,6 +85,7 @@ SERVER_SEARCH_RULE = (
 #: 卡住检测（秒；测试里改小）。ADR 0149 D3：任何一种模式都不许静默挂着
 DELIVER_WAIT = 20.0  # CLI 报「MCP 工具调用开始」后应用这边这么久没收到回调 = 工具没送达（多半在等 CLI 自己的审批）
 STALL_IDLE = 120.0  # 没有工具在跑、没有 CLI 输出 / 模型事件这么久 = 卡住
+HOST_IDLE = 1800.0  # 宿主驱动的会话：没有调用这么久 = 宿主不再回来了（它在等用户回话，不能按 STALL_IDLE 算卡住）
 STALL_HARD = 300.0  # 卡住持续这么久自动取消，outcome=failed，原因码 = 卡住的原因
 TOOL_TIMEOUT = FIX_LIMITS.max_seconds  # A blocked tool must also obey the task's time bound.
 FORCE_SETTLE = 10.0  # 自动取消后内置循环（模型请求挂住）还没返回，这么久后强行收尾
@@ -600,6 +601,11 @@ class FixSession:
     #: CLI 会话收尾中（取消 / 超时 / 进程退出）：不再接受新的工具调用，在途的那个等结束后才发布终态
     closing: threading.Event = field(default_factory=threading.Event)
     cli: bool = False
+    #: 宿主驱动的会话（ADR 0248 第 2 期）：没有模型、没有 CLI、没有工作线程——调用来自宿主插件里的 Agent（`fixhost`）。
+    #: 看门狗对它用另一套空闲期限（宿主在等用户回话），其余（总时限、工具超时、取消）照旧
+    host: bool = False
+    #: 最近一次 `call_tool` 的结果码（成功 = 空串）；只给 `fixhost` 读
+    last_code: str = ""
     #: CLI 连接用的是哪个（`codex` / `claude`）：只给匿名统计的 `provider` 用；内置循环 = ""
     cli_agent: str = ""
     done: threading.Event = field(default_factory=threading.Event)
@@ -825,6 +831,10 @@ class FixSessions:
     def get(self, fix_id: object, scope: str) -> dict:
         return self.public(self._find(fix_id, scope))
 
+    def session(self, fix_id: object, scope: str) -> FixSession:
+        """会话对象本身（宿主驱动的 `fixhost` 用；不认令牌，调用方是本进程里的同一个代码，不是回调）。"""
+        return self._find(fix_id, scope)
+
     @staticmethod
     def public(s: FixSession) -> dict:
         with_card = s.card if s.state == STATE_WAITING else None
@@ -908,7 +918,11 @@ class FixSessions:
         endpoint: tuple[str, str, str] | None = None,
         on_finish: Callable[[], None] | None = None,
         cli_agent: str = "",
+        host: bool = False,
+        ask: Callable[[FixSession, dict], dict] | None = None,
     ) -> FixSession:
+        """`host=True`：宿主驱动（见 `FixSession.host`）——不起工作线程、签一枚令牌给 `call_tool` 认会话；`ask` 取代弹卡
+        （宿主里没有 Tavotto 卡片，`fixhost` 把卡片落成预览 + `next: ask_user`）。"""
         with self._lock:
             cur = self.active()
             if cur is not None:
@@ -923,7 +937,8 @@ class FixSessions:
                 endpoint=endpoint,
                 on_finish=on_finish,
                 cli_agent=cli_agent if cli is not None else "",
-                token=secrets.token_urlsafe(32) if cli is not None else "",
+                host=host,
+                token=secrets.token_urlsafe(32) if cli is not None or host else "",
                 tool_timeout=min(TOOL_TIMEOUT, (limits or FIX_LIMITS).max_seconds),
                 deadline=time.monotonic() + (limits or FIX_LIMITS).max_seconds,
             )
@@ -940,7 +955,9 @@ class FixSessions:
             Path(project_root),
             report=report,
             script_path=script_path,
-            ask=lambda card: self._ask(s, card, redactor),
+            ask=(lambda card: ask(s, redactor.redact_obj(card)))
+            if host and ask is not None
+            else (lambda card: self._ask(s, card, redactor)),
             cancel=s.cancel,
             **(ctx_kwargs or {}),
         )
@@ -978,7 +995,9 @@ class FixSessions:
             language=language,
         )
 
-        if cli is not None:
+        if host:
+            work = None  # 没有工作线程：宿主的每次调用就是一步；收尾由 `fixhost` 在 finish / 取消时调 `settle`
+        elif cli is not None:
             prompt = cli_prompt(ctx, script, language)
 
             def work() -> None:
@@ -995,12 +1014,19 @@ class FixSessions:
         threading.Thread(
             target=self._watch, args=(s,), name=f"fixwatch-{s.id}", daemon=True
         ).start()
-        if background:
+        if work is None:
+            pass
+        elif background:
             s.thread = threading.Thread(target=work, name=f"fix-{s.id}", daemon=True)
             s.thread.start()
         else:
             work()
         return s
+
+    def settle(self, s: FixSession, failed_reason: str = "") -> None:
+        """宿主驱动的会话的收尾入口（`fixhost` 在 `finish` 工具之后、取消 / 过期时调）：先等在途工具结束再发布终态。"""
+        self._drain_inflight(s)
+        self._settle(s, failed_reason)
 
     def _work(self, s: FixSession, model, toolset: FixToolset, envelope: RunEnvelope) -> None:
         done: dict = {}
@@ -1259,7 +1285,9 @@ class FixSessions:
                             code, detail = STALL_NOT_DELIVERED, name
                             break
                     else:
-                        if s.inflight == 0 and now - s.last_progress > STALL_IDLE:
+                        if s.inflight == 0 and now - s.last_progress > (
+                            HOST_IDLE if s.host else STALL_IDLE
+                        ):
                             code = STALL_IDLE_CODE
                 if code and (s.stalled is None or s.stalled["reason"] != code):
                     s.stalled = {"reason": code, "detail": detail}
@@ -1455,7 +1483,15 @@ class FixSessions:
             for t in (fixtools.tools_for(s.ctx) if s.ctx is not None else ())
         ]
 
-    def call_tool(self, fix_id: object, token: object, name: object, args: object) -> dict:
+    def call_tool(
+        self,
+        fix_id: object,
+        token: object,
+        name: object,
+        args: object,
+        *,
+        confirmed: bool = False,
+    ) -> dict:
         """MCP `tools/call`：在本进程里 `run_tool`（档位 / 同意卡 / 快照 / 审计全在里面）。阻塞到工具结束；
         卡片等用户的上限是 `ASK_TIMEOUT`，取消立即返回。"""
         s = self._authorized(fix_id, token)
@@ -1471,10 +1507,18 @@ class FixSessions:
             with s.tool_lock:
                 if s.cancel.is_set() or s.closing.is_set() or s.finished.is_set() or s.ctx is None:
                     return {"content": "The repair session has ended.", "is_error": True}
-                result = fixtools.run_tool(tool, s.ctx, args, s.audit)
+                # 宿主里（`fixhost`）：这一次调用是不是已被用户点过头（预览过同一份工具 + 参数）；只在这次调用里有效
+                s.ctx.host_confirmed = bool(confirmed and s.host)
+                try:
+                    result = fixtools.run_tool(tool, s.ctx, args, s.audit)
+                finally:
+                    s.ctx.host_confirmed = False
         finally:
             self._activity(s, name, "end", detail)
         s.steps += 1
+        s.last_code = (
+            result.code or ""
+        )  # 宿主驱动的会话（`fixhost`）据此整形回包；HTTP 回调的响应形状不变
         self._notify(s)
         return {"content": result.content, "is_error": bool(result.is_error)}
 

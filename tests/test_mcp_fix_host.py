@@ -1,0 +1,356 @@
+"""AI 修复开放给宿主（ADR 0248 第 2 期）：`tavotto_fix`，经 MCP 真入口（`server.call_tool` / `tools/list`）。
+
+判据的主语：
+
+* **执行器看到的调用**（注入的假 installer）：没预览 / 参数变了 / 预览用过一次，就**一次都不许被调到**——两步确认真拦在执行之前，
+  不是拦在回包文字上；
+* **回包里的 `executed` / `status` / `next`**：第一步只有预览，不含执行结果；
+* **工具清单**：宿主里不给 `pick_file` / `prepare_diagnostics` / `convert_script`；整个修复箱只占 **一个** MCP 工具；
+* **读取范围**：授权工作区之外的文件、凭据形状的文件读不到；
+* **会话**：取消后再调回 `fix_session_ended`，新会话取代没收尾的旧宿主会话；收尾的 `finish(fixed)` 不冒充「已验证」。
+
+假环境 / 假 installer 经桥里的 `_fix_ctx_extras` 缝注入，绝不往真实环境装包；用例里不探 5089、不起真 worker。
+"""
+
+# ruff: noqa: F811  — 夹具从别的测试模块导入后在用例形参里同名使用（pytest 的写法）
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
+
+from tavotto.engine import fixhost, pool  # noqa: E402
+from tavotto_mcp import bridge, nextstep, server  # noqa: E402
+from test_mcp_server import _body, _call, _clean_sessions, project  # noqa: E402, F401
+
+
+class FakeEnv:
+    def __init__(self) -> None:
+        self.pkgs = {"pip": "24.0", "numpy": "1.26.4"}
+        self.installs: list[list[str]] = []
+
+    def freezer(self, python):
+        return "\n".join(f"{k}=={v}" for k, v in sorted(self.pkgs.items())) + "\n"
+
+    def installer(self, python, reqs):
+        self.installs.append(list(reqs))
+        for r in reqs:
+            name, _, ver = r.partition("==")
+            self.pkgs[name.lower()] = ver or "9.9"
+        return {"ok": True, "code": "", "done": list(reqs)}
+
+    def uninstaller(self, python, dists):
+        return {"ok": True, "code": "", "done": list(dists)}
+
+
+@pytest.fixture(autouse=True)
+def fresh(project, tmp_path, tmp_path_factory, monkeypatch):
+    # 假主目录与工作区是两棵互不包含的树（主目录若是工作区的子目录，授权会被判成「范围太宽」）
+    home = tmp_path_factory.mktemp("fixhome")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    py = tmp_path / "venvs" / "lab" / ("Scripts" if os.name == "nt" else "bin") / "python"
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    env = FakeEnv()
+    monkeypatch.setattr(
+        bridge,
+        "_fix_ctx_extras",
+        lambda _project: {
+            "environments": {"e": str(py)},
+            "installer": env.installer,
+            "uninstaller": env.uninstaller,
+            "freezer": env.freezer,
+            "home": home,
+        },
+    )
+    bridge._FIX_FAILURES.clear()
+    fixhost.reset_for_tests()
+    yield env
+    fixhost.reset_for_tests()
+    bridge._FIX_FAILURES.clear()
+
+
+def _start(project, **kw):
+    res = _call(
+        "tavotto_fix", {"mode": "start", "project_path": str(project), "script": "fig1.py", **kw}
+    )
+    assert not res.get("isError"), res
+    return _body(res)
+
+
+def _tool(fix_id, tool, arguments=None, *, confirm=False):
+    args = {"mode": "tool", "fix_id": fix_id, "tool": tool, "arguments": arguments or {}}
+    if confirm:
+        args["explicit_confirm"] = True
+    return _call("tavotto_fix", args)
+
+
+def _code(res):
+    assert res.get("isError") is True, res
+    return _body(res)["code"]
+
+
+# ------------------------------- 工具表 -------------------------------------
+def test_fix_toolbox_is_one_merged_mcp_tool_not_forty_four():
+    tools = {t["name"]: t for t in server._tools()}
+    fixes = [n for n in tools if n == "tavotto_fix" or "fix" in n.split("_")[1:2]]
+    assert "tavotto_fix" in tools
+    schema = tools["tavotto_fix"]["inputSchema"]
+    assert schema["required"] == ["mode"]
+    assert schema["properties"]["mode"]["enum"] == ["start", "tool", "status", "finish"]
+    # 修复箱的 44 个工具名一个都不平铺成 MCP 工具
+    from tavotto.engine.fixtools import REGISTRY
+
+    assert not set(REGISTRY) & set(tools)
+    assert fixes == ["tavotto_fix"] or "tavotto_fix_to_journal" in fixes  # 旧的期刊工具不算
+
+
+def test_tool_is_absent_and_refuses_when_the_engine_has_no_fixhost(monkeypatch):
+    real = bridge._optional_engine
+    monkeypatch.setattr(bridge, "_optional_engine", lambda n: None if n == "fixhost" else real(n))
+    assert "tavotto_fix" not in {t["name"] for t in server._tools()}
+    res = _call("tavotto_fix", {"mode": "start"})
+    assert _code(res) == "fix_unavailable"
+
+
+def test_degraded_server_knows_the_tool_name():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "tavotto_mcp_launcher_server", Path(server.__file__).parent.parent / "server.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert "tavotto_fix" in mod.NORMAL_TOOLS
+
+
+# ------------------------------- 起会话 / 越界 ---------------------------------
+def test_start_returns_a_session_and_a_tool_index_without_host_withheld_tools(project):
+    body = _start(project)
+    names = {t["name"] for t in body["tools"]}
+    assert {"read_run_report", "read_file", "install_packages", "propose_fix", "finish"} <= names
+    assert not names & {"pick_file", "prepare_diagnostics", "convert_script"}
+    assert body["state"] == "running" and body["fix_id"].startswith("fx_")
+    assert str(project) not in json.dumps(body, ensure_ascii=False)  # 回包里没有绝对路径
+
+
+def test_start_refuses_projects_outside_the_authorized_workspace(tmp_path_factory):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "fig1.py").write_text("x = 1\n", encoding="utf-8")
+    res = _call(
+        "tavotto_fix", {"mode": "start", "project_path": str(elsewhere), "script": "fig1.py"}
+    )
+    assert _code(res) == "path_out_of_scope"
+    assert not fixhost._SCOPES  # 没有悄悄起出一个会话
+
+
+@pytest.mark.parametrize("script", ["../outside.py", "/etc/passwd", "nope.py", ""])
+def test_start_refuses_scripts_that_are_not_inside_the_project(project, script):
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": script})
+    assert res.get("isError") is True
+    assert not fixhost._SCOPES
+
+
+def test_bad_mode_and_missing_ids_are_refused(project):
+    assert _code(_call("tavotto_fix", {"mode": "nope"})) == "bad_arguments"
+    assert _code(_call("tavotto_fix", {"mode": "tool", "tool": "read_file"})) == "bad_arguments"
+    assert (
+        _code(_call("tavotto_fix", {"mode": "status", "fix_id": "fx_unknown"})) == "fix_not_found"
+    )
+
+
+# ------------------------------- 只读诊断 / 读取范围 ----------------------------
+def test_run_report_carries_the_recorded_open_failure(project):
+    bridge.note_fix_failure(
+        str(project), "fig1.py", "missing_dependency", "No module named colorcet_x"
+    )
+    fix_id = _start(project)["fix_id"]
+    res = _tool(fix_id, "read_run_report")
+    body = _body(res)
+    assert body["ok"] is True and "colorcet_x" in body["result"]
+    assert "missing_dependency" in body["result"]
+
+
+def test_read_tools_work_inside_the_project_and_refuse_outside_and_credentials(
+    project, tmp_path_factory
+):
+    (project / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (project / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "secret_data.csv").write_text("x\n", encoding="utf-8")
+    fix_id = _start(project)["fix_id"]
+    inside = _body(_tool(fix_id, "read_file", {"path": "data.csv"}))
+    assert inside["ok"] is True and "a,b" in inside["result"]
+    outside = _body(_tool(fix_id, "read_file", {"path": str(elsewhere / "secret_data.csv")}))
+    assert outside["ok"] is False and outside["code"] == "outside_scope"
+    denied = _body(_tool(fix_id, "read_file", {"path": ".env"}))
+    assert denied["ok"] is False and denied["code"] == "denied"
+
+
+# ------------------------------- 两步确认 ---------------------------------------
+INSTALL = {"env": "e", "packages": ["colorcet"]}
+
+
+def test_listed_install_is_preview_only_until_the_user_confirmed_that_exact_call(project, fresh):
+    fix_id = _start(project)["fix_id"]
+    first = _body(_tool(fix_id, "install_packages", INSTALL))
+    assert first["status"] == "needs_confirmation" and first["executed"] is False
+    assert first["next"]["action"] == "ask_user" and first["code"] == "fix_confirmation_required"
+    assert first["confirm_with"]["explicit_confirm"] is True
+    assert fresh.installs == []  # 执行器一次都没被调到
+    # 带 explicit_confirm 但参数与预览的不是同一份：照样只回预览
+    other = _body(
+        _tool(fix_id, "install_packages", {**INSTALL, "packages": ["seaborn"]}, confirm=True)
+    )
+    assert other["status"] == "needs_confirmation" and "没有找到对应的预览" in other["note"]
+    assert fresh.installs == []
+    done = _body(_tool(fix_id, "install_packages", INSTALL, confirm=True))
+    assert done["ok"] is True and "status" not in done
+    assert fresh.installs == [["colorcet"]]
+    # 一次性：同一份预览不能反复当许可
+    again = _body(_tool(fix_id, "install_packages", INSTALL, confirm=True))
+    assert again["status"] == "needs_confirmation"
+    assert fresh.installs == [["colorcet"]]
+
+
+def test_confirm_without_any_preview_never_executes(project, fresh):
+    fix_id = _start(project)["fix_id"]
+    res = _body(_tool(fix_id, "install_packages", INSTALL, confirm=True))
+    assert res["status"] == "needs_confirmation" and res["executed"] is False
+    assert fresh.installs == []
+
+
+def test_every_gated_tier_is_gated_in_the_host(project):
+    from tavotto.engine.fixtools import REGISTRY
+
+    started = _start(project)
+    fix_id = started["fix_id"]
+    offered = {t["name"] for t in started["tools"]}
+    gated = {n for n in offered if REGISTRY[n].tier in fixhost.GATED_TIERS}
+    # 三档里每一个本会话给得到的工具都在（R 专用的 install_r_packages 与被扣下的 prepare_diagnostics 不在 Python 宿主会话里）
+    assert gated == {
+        "install_packages",
+        "run_command",
+        "select_environment",
+        "install_system_component",
+        "check_package_availability",
+        "search_fix_references",
+        "read_reference",
+    }
+    for name in sorted(gated):
+        res = _body(_tool(fix_id, name, {}))
+        assert res["status"] == "needs_confirmation" and res["executed"] is False, name
+
+
+def test_propose_fix_becomes_ask_user_and_confirmation_unlocks_approved_installs(project, fresh):
+    fix_id = _start(project)["fix_id"]
+    plan = {"summary": "装 colorcet", "packages": ["colorcet"]}
+    first = _body(_tool(fix_id, "propose_fix", plan))
+    assert first["status"] == "needs_confirmation" and first["next"]["action"] == "ask_user"
+    assert first["preview"]["packages"] == ["colorcet"]
+    approved = _body(_tool(fix_id, "propose_fix", plan, confirm=True))
+    assert "approved" in approved["result"]
+
+
+def test_ask_user_question_is_handed_to_the_host_not_answered(project):
+    fix_id = _start(project)["fix_id"]
+    res = _body(
+        _tool(
+            fix_id,
+            "ask_user",
+            {"question": "数据在哪个文件夹？", "options": [{"id": "a", "label": "data/"}]},
+        )
+    )
+    assert res["status"] == "needs_user_answer" and res["executed"] is False
+    assert res["next"] == {
+        "action": "ask_user",
+        "question": "数据在哪个文件夹？",
+        "options": ["data/"],
+    }
+
+
+@pytest.mark.parametrize("name", ["pick_file", "prepare_diagnostics", "convert_script"])
+def test_withheld_tools_are_not_callable_in_the_host(project, name):
+    fix_id = _start(project)["fix_id"]
+    res = _tool(fix_id, name, {"purpose": "x", "summary": "x"})
+    body = _body(res)
+    assert body["ok"] is False and body["code"] == "tool_unavailable"
+
+
+# ------------------------------- 收尾 / 取消 -------------------------------------
+def test_finish_fixed_is_not_passed_off_as_verified(project):
+    fix_id = _start(project)["fix_id"]
+    body = _body(_tool(fix_id, "finish", {"outcome": "fixed", "summary": "装好了 colorcet"}))
+    assert body["state"]["outcome"] == "fixed" and body["state"]["state"] == "finished"
+    assert body["verified"] is False and "tavotto_open_figure" in body["next_step"]
+
+
+def test_cancel_ends_the_session_and_later_calls_are_refused(project):
+    fix_id = _start(project)["fix_id"]
+    ended = _body(_call("tavotto_fix", {"mode": "finish", "fix_id": fix_id}))
+    assert ended["state"] == "finished" and ended["outcome"] == "cancelled"
+    assert _code(_tool(fix_id, "read_run_report")) == "fix_session_ended"
+
+
+def test_a_new_start_replaces_an_abandoned_host_session(project):
+    first = _start(project)["fix_id"]
+    second = _start(project)["fix_id"]
+    assert first != second
+    assert (
+        _body(_call("tavotto_fix", {"mode": "status", "fix_id": first}))["outcome"] == "cancelled"
+    )
+    assert _body(_call("tavotto_fix", {"mode": "status", "fix_id": second}))["state"] == "running"
+
+
+def test_status_can_describe_tools_with_their_schema(project):
+    fix_id = _start(project)["fix_id"]
+    body = _body(
+        _call(
+            "tavotto_fix",
+            {"mode": "status", "fix_id": fix_id, "describe": ["install_packages", "pick_file"]},
+        )
+    )
+    assert [t["name"] for t in body["tools"]] == ["install_packages"]  # 不给的工具不描述
+    assert body["tools"][0]["input_schema"]["required"]
+
+
+# ------------------------------- 失败里的 next ------------------------------------
+def _missing_dependency_error(project):
+    exc = pool.WorkerError(
+        "No module named colorcet_x", code="missing_dependency", module="colorcet_x"
+    )
+    return bridge._bridge_error_from_worker(exc, project=str(project), script="fig1.py")
+
+
+def test_missing_dependency_next_points_at_tavotto_fix(project):
+    err = _missing_dependency_error(project)
+    payload = nextstep.attach(err.payload(), "tavotto_open_figure", {"project_path": str(project)})
+    assert payload["next"]["tool"] == "tavotto_fix"
+    assert payload["next"]["args"] == {
+        "mode": "start",
+        "project_path": str(project),
+        "script": "fig1.py",
+    }
+    # 失败那次的脱敏摘要被记下来，起会话后 read_run_report 读得到
+    fix_id = _start(project)["fix_id"]
+    assert "colorcet_x" in _body(_tool(fix_id, "read_run_report"))["result"]
+
+
+def test_missing_dependency_keeps_the_old_next_when_the_engine_has_no_fixhost(project, monkeypatch):
+    real = bridge._optional_engine
+    monkeypatch.setattr(bridge, "_optional_engine", lambda n: None if n == "fixhost" else real(n))
+    payload = nextstep.attach(
+        _missing_dependency_error(project).payload(), "tavotto_open_figure", {}
+    )
+    assert "fix_target" not in payload
+    assert payload["next"]["action"] == "ask_user"
+
+
+def test_unrelated_failures_do_not_get_a_fix_target(project):
+    exc = pool.WorkerError("boom", code="render_failed")
+    err = bridge._bridge_error_from_worker(exc, project=str(project), script="fig1.py")
+    assert "fix_target" not in err.payload()

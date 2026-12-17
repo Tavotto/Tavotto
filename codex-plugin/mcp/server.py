@@ -1408,6 +1408,7 @@ NORMAL_TOOLS = (
     "tavotto_data_inspect",
     "tavotto_data_propose",
     "tavotto_data_commit",
+    "tavotto_fix",
 )
 
 

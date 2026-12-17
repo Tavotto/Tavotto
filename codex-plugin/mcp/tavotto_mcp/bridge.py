@@ -178,6 +178,7 @@ OPTIONAL_ENGINE_MODULES = (
     "envadvice",
     "envlease",
     "execspec",
+    "fixhost",
     "fixtools.readscope",
     "journalremote",
     "journalfacts_fold",
@@ -1761,6 +1762,17 @@ def _bridge_error_from_worker(
                 "project_path": project,
                 "script": _run_settings_script(project, script),
             }
+        except BridgeError:
+            pass
+    if project and script and fix_hint_applies(code, extra) and fix_host_available():
+        # 缺包 / 数据找不到：给 `next` 一个 `tavotto_fix` 的起点（只改指向，码与判据不变），并记下这次失败供修复报告用。
+        # 只在引擎带宿主修复时才带，别的失败回包一个字节不变
+        try:
+            extra["fix_target"] = {
+                "project_path": project,
+                "script": _run_settings_script(project, script),
+            }
+            note_fix_failure(project, extra["fix_target"]["script"], code, str(exc))
         except BridgeError:
             pass
     extra["requirements"] = _requirements(code, extra)
@@ -9227,6 +9239,158 @@ def run_settings_undo(undo_token: object) -> dict:
         "script": script,
         "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }
+
+
+# ------------------------------- AI 修复开放给宿主（ADR 0248 第 2 期） ---------------------------------
+# 只翻译：修复会话、快照、审计、读取范围、两步确认全在 `engine/fixhost`（桌面修复会话同一份 `fixsession` / `fixtools.run_tool`）。
+# 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
+# Tavotto 做不到；`prepsession` / `fixsession` 是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
+FIX_MODES = ("start", "tool", "status", "finish")
+#: 最近几次「打开失败」的脱敏摘要，按 (项目, 脚本) 记：起修复会话时并进 `read_run_report` 的报告（宿主这边的失败不经桌面的准备会话）
+MAX_FIX_FAILURES = 16
+_FIX_FAILURES: dict[tuple[str, str], dict] = {}
+FIX_ERROR_TEXT_CHARS = 1200
+
+
+def fix_host_available() -> bool:
+    """`tavotto_fix` 出现在 tools/list 的条件：引擎带 `fixhost`（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("fixhost")
+    return mod is not None and all(
+        hasattr(mod, n) for n in ("start", "call", "status", "end", "FixError")
+    )
+
+
+def _require_fix_host():
+    if not fix_host_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里做 AI 修复；升级 Tavotto 后新开会话再试。",
+            code="fix_unavailable",
+        )
+    return _optional_engine("fixhost")
+
+
+def fix_hint_applies(code: str, extra: dict) -> bool:
+    """哪些打开失败值得指向 `tavotto_fix`：缺包、数据找不到。只改指向，判据（码本身）不动。"""
+    return code == "missing_dependency" or isinstance(extra.get("missing_input"), dict)
+
+
+def note_fix_failure(project: str, script: str, code: str, message: str) -> None:
+    """记下这个脚本最近一次打开失败（码 + 脱敏、截断的一段文字），有界。不抛。"""
+    try:
+        scrub = getattr(_optional_engine("fixtools.readscope"), "scrub", None)
+        text = str(message or "")
+        text = scrub(text) if callable(scrub) else text
+        key = (os.path.realpath(project), str(script))
+        _FIX_FAILURES.pop(key, None)
+        _FIX_FAILURES[key] = {"code": str(code), "error": text[-FIX_ERROR_TEXT_CHARS:]}
+        while len(_FIX_FAILURES) > MAX_FIX_FAILURES:
+            _FIX_FAILURES.pop(next(iter(_FIX_FAILURES)))
+    except Exception:  # noqa: BLE001 - 记不下不影响失败回包
+        pass
+
+
+def _fix_host_hooks(project: str) -> dict:
+    """修复工具改了项目设置 / 环境之后桥要做的事：与桌面端点同一串的桥内版本（旧 worker 作废；入口被纠正后刷新注册表）。"""
+
+    def reset_workers(*_args) -> None:
+        engine_pool.shutdown_all(project)
+
+    def registry_changed(_script: str) -> None:
+        try:
+            _local_refresh(project)
+        except BridgeError:
+            pass
+
+    return {
+        "on_workdir_changed": reset_workers,
+        "on_ignored_paths_changed": reset_workers,
+        "on_run_environment_changed": reset_workers,
+        "on_input_remap_changed": reset_workers,
+        "on_registry_changed": registry_changed,
+    }
+
+
+def _fix_ctx_extras(project: str) -> dict:
+    """起修复会话时额外塞进 `FixContext` 的参数；生产里没有，测试从这里注入假执行器（installer / runner / home …）。"""
+    return {}
+
+
+def _fix_error(exc) -> BridgeError:
+    code = str(getattr(exc, "code", "") or "fix_failed")
+    if code == "fix_busy":
+        return BridgeError(
+            "另一次修复还在进行（这个进程里同时只有一个修复会话）；先用 mode=finish 结束它再开新的。",
+            code="fix_busy",
+        )
+    if code == "fix_not_found":
+        return BridgeError(
+            "没有这个修复会话（不是这次连接开的、已被淘汰或进程重启过）；重新 mode=start。",
+            code="fix_not_found",
+        )
+    if code == "fix_session_ended":
+        return BridgeError(
+            "这个修复会话已经结束（完成、取消或超时）；要继续就重新 mode=start。",
+            code="fix_session_ended",
+        )
+    if code == "fix_script_outside_project":
+        return BridgeError(
+            "script 要写相对项目目录的路径，而且必须落在项目目录里。",
+            code="fix_script_outside_project",
+        )
+    return BridgeError(f"修复会话出错: {code}", code="bridge_error")
+
+
+def fix_session(
+    *,
+    mode: object,
+    project_path: object = None,
+    script: object = None,
+    fix_id: object = None,
+    tool: object = None,
+    arguments: object = None,
+    explicit_confirm: object = False,
+    describe: object = None,
+) -> dict:
+    """`tavotto_fix`：`mode = start | tool | status | finish`。
+
+    * `start`：项目目录（过 `check_scope`）+ 项目内相对脚本 → 起会话，回会话 id、工具索引与用法；
+    * `tool`：调一个修复工具（`tool` + `arguments`）；会改环境 / 联网 / 要批准的动作先回预览（`needs_confirmation`，没执行），
+      用户同意后同一份 `tool` + `arguments` 带 `explicit_confirm=true` 再调才执行；
+    * `status`：会话状态；`describe=[工具名…]` 取这些工具的完整说明与参数结构；
+    * `finish`：结束会话（已经由 `finish` 工具收尾的原样返回，否则取消）。"""
+    fh = _require_fix_host()
+    if mode not in FIX_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(FIX_MODES)}。", code="bad_arguments")
+    try:
+        if mode == "start":
+            if not isinstance(project_path, str) or not project_path.strip():
+                raise BridgeError("start 需要 project_path（项目目录）。", code="bad_arguments")
+            project = check_scope(project_path)
+            if not os.path.isdir(project):
+                raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+            rel = _run_settings_script(project, script)
+            local = local_scope_active()
+            return fh.start(
+                project_root=project,
+                script=rel,
+                project_id=project_id(project),
+                failure=_FIX_FAILURES.get((os.path.realpath(project), rel)),
+                workspace_roots=[] if local else allowed_roots(),
+                read_home=local,
+                hooks={**_fix_host_hooks(project), **_fix_ctx_extras(project)},
+            )
+        if not isinstance(fix_id, str) or not fix_id:
+            raise BridgeError(f"{mode} 需要 fix_id（mode=start 回的）。", code="bad_arguments")
+        if mode == "tool":
+            if not isinstance(explicit_confirm, bool):
+                raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+            return fh.call(fix_id, tool, arguments, explicit_confirm=explicit_confirm)
+        if mode == "status":
+            names = describe if isinstance(describe, list) else None
+            return fh.status(fix_id, describe_tools=names)
+        return fh.end(fix_id)
+    except fh.FixError as exc:
+        raise _fix_error(exc) from exc
 
 
 # ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------

@@ -1,0 +1,36 @@
+# AI 修复开放给宿主（`tavotto_fix`，Agent 工具对齐 ADR 第 2 期上半（该 ADR 合入后补编号））
+
+> 2026-12-17 新增。速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里；这里是这一主题的**唯一全文**，改规则改这里，并同步那一行。
+> 看护用例：`tests/test_mcp_fix_host.py`（真 MCP 入口）、`tests/test_fixhost.py`（引擎侧）、`tests/test_mcp_error_next.py`（`next` 指向）、`tests/test_mcp_compat.py` / `tests/test_desktop_mcp_serve.py`（可选引擎模块登记）、`tests/test_fixmcp.py` / `tests/test_ai_fix_endpoint.py`（桌面 / CLI 路径不变）。
+
+<!-- agents-route
+sheet: codex-plugin/AGENTS.md
+order: 56
+改到: `tavotto_fix`、`engine/fixhost.py`、`bridge.fix_session()`
+主题: 宿主 AI 修复 → `fix-for-hosts.md`
+必守要点: 同一份 `run_tool`，不写第二套；无 `pick_file`；需确认的先预览不执行
+-->
+
+- **形状**：一个合并工具 `tavotto_fix`，`mode = start | tool | status | finish`（修复箱 44 个工具不平铺成 MCP 工具）。`start` 要
+  `project_path`（过 `check_scope`）+ 项目内相对 `script`；`tool` 要 `fix_id` + `tool` + `arguments`；`status` 可带 `describe=[工具名]`
+  取完整参数结构；`finish` 取消 / 取回已收尾的结果。引擎没有 `fixhost` 时工具不出现、调用回 `fix_unavailable`（`fixhost` 是**可选引擎模块**，
+  只经 `_optional_engine`，登记在 `OPTIONAL_ENGINE_MODULES`）。工具名**不进** `usage.TOOLS`（走 `other` 桶，不升 `CONSENT_VERSION`）；
+  降级 server 的 `NORMAL_TOOLS` 要有它。
+- **会话放在 MCP 进程里**（不是运行中的桌面 Tavotto）：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），插件进程拿不到能 POST 的凭据；
+  所以用同一个 `fixsession.FixSessions` 类与 `fixtools.run_tool` 在进程内起会话（`host=True`：无工作线程，宿主就是驱动者），桌面关着也能用；
+  代价：桌面界面看不到这个会话，`SESSIONS.active()` 的单槽只在本进程内有效；新 `start` 会先结束这个进程里没收尾的旧宿主会话。
+  空闲期限 `HOST_IDLE`（30 分钟，宿主在等用户回话），不是 CLI 的 `STALL_IDLE`。
+- **宿主不给**：`pick_file`（文件选择框）、`prepare_diagnostics`（它的 `send` 卡会谎称已上传）、`convert_script`（交接单没有消费者，第 3 期）——
+  `base.HOST_WITHHELD`，`offered()` 返回 False，调用回 `tool_unavailable`。
+- **两步确认**（Agent 工具对齐 ADR §五）：档位为 `user_env` / `listed` / `outward` 的工具，与会弹批准卡的 `propose_fix` 等，宿主里**第一次调用只回预览**
+  （`status: needs_confirmation`、`executed: false`、`next: {action: ask_user, question}`、`confirm_with`），工具函数一次都不进；用户同意后用
+  **完全相同的 `tool` 与 `arguments`** 带 `explicit_confirm=true` 再调才执行。预览按 `sha256(工具 + 规范化参数)` 对号，一次性、30 分钟有效、至多 16 份；
+  没有预览就带 `explicit_confirm` 也只回预览。执行中弹出的 `approve` 卡仅在已确认的调用里答是（`ctx.host_confirmed`，调用结束即清）。
+  `ask_user` 的 `choice` 卡不自动答：回 `needs_user_answer` + `next: ask_user`，把问题原样交给用户。
+- **读取范围收紧**：`ReadScope(include_home=False, extra_roots=授权工作区根)`——项目、解释器前缀、已授权根可读，主目录其余部分不可读；
+  凭据硬拦（`DENY_*`）照旧。本机范围放开（`local_scope_active()`，ADR 0009 §1b）时才 `read_home=True`。
+- **没有验证运行**：宿主会话没有 `application_runner`，`finish(fixed)` 回 `verified: false` 并指向重新 `tavotto_open_figure`。
+- **失败里的 `next`**：`missing_dependency` 与带 `missing_input` 的打开失败，桥在引擎带 `fixhost` 时附 `fix_target`（项目 + 项目相对脚本）、
+  记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的
+  `ask_user`。只改指向，判据（码）不动。
+- **遥测**：宿主会话收尾沿用 `ai_fix_session`（provider 取已有闭集值 `other`），不新增枚举；是否要把宿主会话计入该事件由维护者定。
