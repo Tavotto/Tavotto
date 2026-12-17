@@ -211,7 +211,7 @@
       "open": "Write styles to the R script…",
       "title": "Write styles to the R script",
       "saveFailed": "The layout could not be saved, so the script was not written.",
-      "needProject": "This layout is not in a project yet. Save it to a project to write to the script.",
+      "needProject": "This layout hasn’t been saved to a project yet. Save it to write to the script.",
       "verifying": "Replaying the proposed R source and comparing the figure…",
       "count": "{{written}} edits will go into the script. {{remaining}} will stay in the layout.",
       "commit": "Modify script",
