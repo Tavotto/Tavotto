@@ -502,6 +502,15 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "这个路径在已授权的工作区之外：请用户把它所在目录加入授权，或换一个工作区内的路径。"
     ),
     "path_denied": _ask("这个路径被安全策略拒绝：请用户换一个路径，不要尝试绕过。"),
+    # 宿主给了空文件夹、改用桌面版里打开的项目（ADR 0009 §1c；roots.WORKSPACE_FAILURES）
+    "workspace_empty_desktop_off": _ask(
+        "该项目未在 Tavotto 桌面版中打开：请用户选择，在桌面版中打开它，还是将其文件夹选为宿主工作区。",
+        ["我在桌面版中打开该项目", "我将项目文件夹选为工作区"],
+    ),
+    "workspace_empty_desktop_other": _ask(
+        "该项目未在 Tavotto 桌面版中打开：请用户先在桌面版中打开它，或改用已打开的项目。",
+        ["我在桌面版中打开该项目", "改用已打开的项目"],
+    ),
     # 外部审阅分享（ADR 0205）：发送要用户同意（explicit_confirm），重试照旧带着它
     "review_quota_new_exhausted": _review_quota,
     "review_share_gone": _review_gone,
