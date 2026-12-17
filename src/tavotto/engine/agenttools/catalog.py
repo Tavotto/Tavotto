@@ -1,0 +1,478 @@
+"""Agent 工具目录（ADR 0248 第 0 期）：只登记，不改运行行为。纯标准库。
+
+工具今天散在三处定义：
+
+* 宿主 MCP：`codex-plugin/mcp/tavotto_mcp/server.py::_tools()`（对外名带 `tavotto_` 前缀）；
+* 内置 runner 四套任务工具集：`agent_runner/tools.py`（`figure_edit`、`convert_to_editable`）、
+  `data_figure_tools.py`（`data_figure_chat`）、`prepare_tools.py`（`data_prepare`）；
+* 修复：`fixtools.REGISTRY`（44 个，`fix` 任务；R 修复会话另限 `R_SESSION_TOOLS`），以及 fix-mcp 转换模式的
+  `write_conversion_target`（`fix_convert` 任务）。
+
+**目录的条目 = 一个「路线 × 任务」里的一个工具**。同名不同义的（内置 `read_file` 在 `figure_edit` 与 `fix` 里不是一回事，
+`ask_user` / `finish` 各任务各一份）按任务拆成不同条目，**不要合并**。对外名：宿主 = `tavotto_<name>`，内置 = `<name>`；
+宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（目前只有数据出图的两个）。
+
+`description` / `input_schema` 这一期不复制：真正的定义仍在 `impl` 指的地方，目录只记「它在哪、归哪组、什么档、谁开关」。
+`tier` 对 fix 工具与 `fixtools.REGISTRY` 对拍；对别的工具是登记值（运行时尚无档位字段，第 2 期起由目录强制）。
+
+四个集合各管一件事，**互不交叠**（`tests/test_agent_tool_parity.py` 守着）：
+
+* 两条路线都有（`pair`）——无需登记；
+* `EXCLUDED`：ADR §五明确不对齐的项，带原因；
+* `LOOP_NATIVE`：内置循环自己的原语（读写候选文件、跑脚本、`check`、`finish`、`ask_user`……），宿主 Agent 自带等价能力，
+  不是缺口；任务级入口的对齐另按期号走（ADR §分期 3 / 7）；
+* `KNOWN_GAPS`：当前只在一条路线有、**要补**的工具，带期号；补一项删一行。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+HOST_PREFIX = "tavotto_"
+HOST = "host"
+BUILTIN = "builtin"
+
+#: 内置路线的任务类型（`TaskToolset.task_type`；`fix` / `fix_convert` 是修复会话与它的转换模式，不走 runner 的 Toolset）
+TASKS = (
+    "figure_edit",
+    "convert_to_editable",
+    "data_figure_chat",
+    "data_prepare",
+    "fix",
+    "fix_convert",
+)
+
+#: 引擎里现有的开关 / 条件组（`tavotto_mcp/bridge.py` 的 `*_available()`；`r_session` = R 修复会话）。空串 = 无条件。
+GATES = frozenset(
+    {
+        "",
+        "journals",
+        "fix_to_journal",
+        "journal_report",
+        "review_share",
+        "review_feedback",
+        "layout_annotate",
+        "layout_story",
+        "layout_arrange",
+        "layout_edit",
+        "layout_render",
+        "reference",
+        "suggest",
+        "run_settings",
+        "data_figure",
+        "r_session",
+    }
+)
+
+#: ADR 0248 §三 的分组
+GROUPS = frozenset(
+    {
+        "figure",
+        "journal",
+        "layout",
+        "reference",
+        "data",
+        "prepare",
+        "convert",
+        "fix",
+        "review",
+        "suggest",
+        "run_settings",
+        "versions",
+        "project",
+        "feedback",
+    }
+)
+
+TIERS = frozenset({"observe", "run", "tavotto", "listed", "user_env", "outward"})
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    key: str  # 目录内唯一：宿主 `host:<对外名>`，内置 `<task>:<对外名>`
+    name: str  # 基名：宿主去掉 `tavotto_` 前缀，内置原名
+    wire_name: str  # 模型 / 宿主实际看到的名字
+    route: str  # HOST | BUILTIN
+    task: str  # 内置：TASKS 之一；宿主：""
+    group: str
+    tier: str
+    gate: str
+    impl: str  # 现有实现位置（说明，不复制 description / schema）
+    pair: str = ""  # 另一条路线上同一能力的 key
+    note: str = ""
+
+
+# --------------------------------------------------------------------------- 宿主 MCP（43）
+_SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
+
+
+def _h(
+    name: str,
+    group: str,
+    tier: str,
+    builder: str,
+    gate: str = "",
+    pair: str = "",
+    note: str = "",
+) -> ToolSpec:
+    wire = HOST_PREFIX + name
+    return ToolSpec(
+        key=f"{HOST}:{wire}",
+        name=name,
+        wire_name=wire,
+        route=HOST,
+        task="",
+        group=group,
+        tier=tier,
+        gate=gate,
+        impl=f"{_SERVER}::{builder}",
+        pair=pair,
+        note=note,
+    )
+
+
+_T = "_tools"
+_HOST: tuple[ToolSpec, ...] = (
+    _h("health", "project", "observe", _T),
+    _h("open_figure", "figure", "observe", _T),
+    _h("apply_overrides", "figure", "tavotto", _T),
+    _h("normalize_figure", "figure", "tavotto", _T),
+    _h("preflight", "figure", "observe", _T),
+    _h("export", "figure", "tavotto", _T),
+    _h("verify_replay", "figure", "run", _T),
+    _h("refresh_project", "project", "observe", _T),
+    _h("session_state", "figure", "observe", _T),
+    _h("close_session", "figure", "observe", _T),
+    _h("guide", "project", "observe", _T),
+    # 期刊
+    _h("fix_to_journal", "journal", "tavotto", "_fix_to_journal_tool", "fix_to_journal"),
+    _h("make_journal_ready", "journal", "tavotto", "_make_journal_ready_tool", "fix_to_journal"),
+    _h("list_journals", "journal", "observe", "_add_journal_catalog_tools", "journals"),
+    _h("get_journal_facts", "journal", "observe", "_add_journal_catalog_tools", "journals"),
+    _h(
+        "report_journal_issue", "journal", "outward", "_report_journal_issue_tool", "journal_report"
+    ),
+    # 审阅
+    _h("share_review", "review", "outward", "_share_review_tool", "review_share"),
+    _h("review_feedback", "review", "outward", "_review_feedback_tools", "review_feedback"),
+    _h("reply_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
+    _h("resolve_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
+    # 排版
+    _h("layout_scene", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
+    _h("layout_annotate_plan", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
+    _h("layout_annotate_apply", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
+    _h("layout_annotate_undo", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
+    _h("layout_story", "layout", "observe", "_layout_story_tools", "layout_story"),
+    _h("layout_arrange_plan", "layout", "observe", "_layout_arrange_tools", "layout_arrange"),
+    _h("layout_arrange_apply", "layout", "tavotto", "_layout_arrange_tools", "layout_arrange"),
+    _h("layout_edit_plan", "layout", "observe", "_layout_edit_tools", "layout_edit"),
+    _h("layout_edit_apply", "layout", "tavotto", "_layout_edit_tools", "layout_edit"),
+    _h("layout_render", "layout", "observe", "_layout_render_tool", "layout_render"),
+    # 参考图复刻
+    _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
+    _h("reference_outline", "reference", "observe", "_reference_tools", "reference"),
+    _h("reference_finish", "reference", "tavotto", "_reference_tools", "reference"),
+    # 建议待办
+    _h("suggest_plan", "suggest", "observe", "_suggest_tools", "suggest"),
+    _h("suggest_apply", "suggest", "tavotto", "_suggest_tools", "suggest"),
+    _h("suggest_status", "suggest", "observe", "_suggest_tools", "suggest"),
+    _h(
+        "mechanism_catalog",
+        "suggest",
+        "observe",
+        "_suggest_tools",
+        "suggest",
+        note="机理图目录（ADR 0248 §三列在内置缺口里，归属组按它在 server.py 的条件组 suggest 登记）",
+    ),
+    # 运行参数
+    _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
+    _h("run_settings_apply", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),
+    _h("run_settings_undo", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),
+    # 数据出图（与内置 data_figure_chat 的 inspect_data / propose_figures 同一能力）
+    _h(
+        "data_inspect",
+        "data",
+        "observe",
+        "_data_figure_tools",
+        "data_figure",
+        pair=f"{BUILTIN}:data_figure_chat:inspect_data",
+    ),
+    _h(
+        "data_propose",
+        "data",
+        "observe",
+        "_data_figure_tools",
+        "data_figure",
+        pair=f"{BUILTIN}:data_figure_chat:propose_figures",
+    ),
+    _h("data_commit", "data", "tavotto", "_data_figure_tools", "data_figure"),
+)
+
+
+# --------------------------------------------------------------------------- 内置路线
+_RUNNER = "src/tavotto/engine/agent_runner"
+
+
+def _b(
+    task: str,
+    name: str,
+    group: str,
+    tier: str,
+    impl: str,
+    gate: str = "",
+    pair: str = "",
+    note: str = "",
+) -> ToolSpec:
+    return ToolSpec(
+        key=f"{BUILTIN}:{task}:{name}",
+        name=name,
+        wire_name=name,
+        route=BUILTIN,
+        task=task,
+        group=group,
+        tier=tier,
+        gate=gate,
+        impl=impl,
+        pair=pair,
+        note=note,
+    )
+
+
+_FE = f"{_RUNNER}/tools.py::FigureEditToolset.tools"
+_CV = f"{_RUNNER}/tools.py::ConvertToEditableToolset.tools"
+_DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
+_PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
+
+_BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
+    # figure_edit（6）
+    _b("figure_edit", "read_image", "figure", "observe", _FE),
+    _b(
+        "figure_edit",
+        "read_file",
+        "figure",
+        "observe",
+        _FE,
+        note="项目目录内读文本（≤200 KB）；与 fix 的 read_file 不是一回事",
+    ),
+    _b("figure_edit", "list_dir", "figure", "observe", _FE),
+    _b("figure_edit", "edit_file", "figure", "tavotto", _FE),
+    _b("figure_edit", "write_file", "figure", "tavotto", _FE),
+    _b("figure_edit", "check", "figure", "run", _FE),
+    # convert_to_editable（8）
+    _b("convert_to_editable", "read_image", "convert", "observe", _CV),
+    _b("convert_to_editable", "read_file", "convert", "observe", _CV),
+    _b("convert_to_editable", "list_dir", "convert", "observe", _CV),
+    _b(
+        "convert_to_editable",
+        "create_file",
+        "convert",
+        "tavotto",
+        _CV,
+        note="唯一可写文件 = --output 的新文件",
+    ),
+    _b("convert_to_editable", "append_file", "convert", "tavotto", _CV),
+    _b("convert_to_editable", "edit_file", "convert", "tavotto", _CV),
+    _b("convert_to_editable", "check", "convert", "run", _CV),
+    _b(
+        "convert_to_editable",
+        "finish",
+        "convert",
+        "observe",
+        _CV,
+        note="交付候选；与 fix / data_prepare 的 finish 不是一回事",
+    ),
+    # data_figure_chat（3）
+    _b(
+        "data_figure_chat",
+        "inspect_data",
+        "data",
+        "observe",
+        _DF,
+        pair=f"{HOST}:{HOST_PREFIX}data_inspect",
+    ),
+    _b(
+        "data_figure_chat",
+        "propose_figures",
+        "data",
+        "observe",
+        _DF,
+        pair=f"{HOST}:{HOST_PREFIX}data_propose",
+    ),
+    _b(
+        "data_figure_chat",
+        "ask_user",
+        "data",
+        "observe",
+        _DF,
+        note="结束这一轮并把问题交给界面；与 fix 的 ask_user 不是一回事",
+    ),
+    # data_prepare（10）
+    _b("data_prepare", "list_dir", "prepare", "observe", _PR),
+    _b("data_prepare", "read_file", "prepare", "observe", _PR),
+    _b("data_prepare", "sample_file", "prepare", "observe", _PR),
+    _b("data_prepare", "create_file", "prepare", "tavotto", _PR),
+    _b("data_prepare", "append_file", "prepare", "tavotto", _PR),
+    _b("data_prepare", "edit_file", "prepare", "tavotto", _PR),
+    _b("data_prepare", "run_python", "prepare", "run", _PR),
+    _b("data_prepare", "check", "prepare", "run", _PR),
+    _b("data_prepare", "ask_user", "prepare", "observe", _PR),
+    _b("data_prepare", "finish", "prepare", "observe", _PR),
+    # fix-mcp 转换模式（1）：只有它，没有路径参数
+    _b(
+        "fix_convert",
+        "write_conversion_target",
+        "convert",
+        "tavotto",
+        "src/tavotto/engine/fixmcp.py::CONVERT_TOOL",
+        note="服务名 tavotto_convert；写入由 convertwrite.write 代办，目标路径只有 Tavotto 定",
+    ),
+)
+
+
+# --------------------------------------------------------------------------- 修复（44，`fixtools.REGISTRY`）
+_FIX = "src/tavotto/engine/fixtools/"
+#: (名字, 档, 实现文件, 条件组, 备注)；档与 `fixtools.REGISTRY[name].tier` 对拍
+_FIX_ROWS: tuple[tuple[str, str, str, str, str], ...] = (
+    ("read_run_report", "observe", "observe.py", "", ""),
+    ("read_environment_checks", "observe", "observe.py", "", ""),
+    (
+        "read_file",
+        "observe",
+        "observe.py",
+        "",
+        "读用户项目里的文件（readscope 范围内）；与 figure_edit / data_prepare 的 read_file 不是一回事",
+    ),
+    ("list_dir", "observe", "observe.py", "", ""),
+    ("find_files", "observe", "observe.py", "", ""),
+    ("grep_files", "observe", "observe.py", "", ""),
+    ("inspect_environment", "run", "envprobe.py", "", ""),
+    ("run_environment_selftest", "run", "envchecks.py", "", ""),
+    ("list_environments", "observe", "envprobe.py", "", ""),
+    ("read_logs", "observe", "observe.py", "", ""),
+    ("lookup_package", "observe", "availability.py", "", ""),
+    ("check_package_availability", "outward", "availability.py", "", ""),
+    ("search_fix_references", "outward", "reference.py", "", ""),
+    ("read_reference", "outward", "reference.py", "", ""),
+    ("try_import", "run", "trial.py", "", ""),
+    ("run_snippet", "run", "trial.py", "", ""),
+    ("try_run", "run", "trial.py", "", ""),
+    ("write_launcher", "tavotto", "change.py", "", ""),
+    ("set_run_arguments", "tavotto", "change.py", "", ""),
+    ("install_packages", "listed", "installguard.py", "", ""),
+    ("switch_execution", "tavotto", "change.py", "", ""),
+    ("switch_workdir", "tavotto", "change.py", "", ""),
+    ("set_run_environment", "tavotto", "change.py", "", ""),
+    ("fix_entry", "tavotto", "change.py", "", ""),
+    ("change_python", "tavotto", "change.py", "", ""),
+    ("select_environment", "user_env", "change.py", "", ""),
+    (
+        "convert_script",
+        "tavotto",
+        "change.py",
+        "",
+        "修复会话里的转换入口；与「转成可编辑」任务（convert_to_editable）不是一回事",
+    ),
+    ("rollback", "tavotto", "snapshots.py", "", ""),
+    ("verify_candidate_environment", "tavotto", "candidate.py", "", ""),
+    ("link_data_file", "tavotto", "link.py", "", ""),
+    ("ignore_import_folder", "tavotto", "importpath.py", "", ""),
+    ("run_command", "user_env", "command.py", "", ""),
+    ("install_system_component", "user_env", "syscomponents.py", "", ""),
+    ("ask_user_to_install", "observe", "ask.py", "", ""),
+    ("read_r_environment", "observe", "rtools.py", "r_session", "只在 R 修复会话里出现"),
+    ("run_r_selftest", "run", "rtools.py", "r_session", "只在 R 修复会话里出现"),
+    ("install_r_packages", "user_env", "rtools.py", "r_session", "只在 R 修复会话里出现"),
+    ("set_r_runtime", "tavotto", "rtools.py", "r_session", "只在 R 修复会话里出现"),
+    ("clear_r_install_lock", "tavotto", "rtools.py", "r_session", "只在 R 修复会话里出现"),
+    ("propose_fix", "observe", "ask.py", "", "说方案并请用户同意（助手面板确认卡）"),
+    (
+        "ask_user",
+        "observe",
+        "ask.py",
+        "",
+        "修复会话里的提问；与 figure_edit / data_figure_chat / data_prepare 的 ask_user 不是一回事",
+    ),
+    ("pick_file", "observe", "ask.py", "", "弹系统文件选择框"),
+    ("prepare_diagnostics", "outward", "audit.py", "", ""),
+    (
+        "finish",
+        "observe",
+        "ask.py",
+        "",
+        "结束修复会话；与 convert_to_editable / data_prepare 的 finish 不是一回事",
+    ),
+)
+
+_BUILTIN_FIX: tuple[ToolSpec, ...] = tuple(
+    _b("fix", name, "fix", tier, f"{_FIX}{impl}", gate, note=note)
+    for name, tier, impl, gate, note in _FIX_ROWS
+)
+
+
+# --------------------------------------------------------------------------- 汇总
+CATALOG: tuple[ToolSpec, ...] = (*_HOST, *_BUILTIN_RUNNER, *_BUILTIN_FIX)
+BY_KEY: dict[str, ToolSpec] = {s.key: s for s in CATALOG}
+
+
+def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
+    return [
+        s
+        for s in CATALOG
+        if (route is None or s.route == route) and (task is None or s.task == task)
+    ]
+
+
+# --------------------------------------------------------------------------- 不对齐 / 缺口
+#: ADR 0248 §五：明确不对齐的项（key → 原因）。
+EXCLUDED: dict[str, str] = {
+    "host:tavotto_health": "内置不给：引擎就在本进程里，没有「插件连不上引擎」这回事；说明写进提示词。",
+    "host:tavotto_guide": "内置不给：引擎就在本进程里；使用说明写进内置提示词，不再经工具取回。",
+    "host:tavotto_refresh_project": "内置不给：界面自己会刷新。",
+    "builtin:fix:pick_file": "宿主不给：宿主弹不了 Tavotto 的系统文件选择框，改回 next: ask_user 请用户说路径。",
+    "builtin:fix:propose_fix": "宿主不给原名：同一个确认换成宿主自己的问答，宿主侧落成 next: ask_user。",
+}
+
+#: 内置循环自己的原语：宿主 Agent 自带等价能力（读写文件、跑脚本、问答、结束），不是缺口。
+#: 任务级入口的对齐另按期号走（转成可编辑 = 第 3 期 tavotto_convert；整理数据 = 第 7 期 tavotto_data_prepare）。
+_NATIVE_FIGURE_EDIT = "宿主 Agent 自带读写项目文件与跑脚本的能力；改图脚本的校验在宿主侧走 tavotto_refresh_project / tavotto_preflight。"
+_NATIVE_CONVERT = "转换循环的候选文件原语：宿主 Agent 自带读写文件；任务级入口由第 3 期 tavotto_convert（start / status / adopt / discard）提供。"
+_NATIVE_PREPARE = "整理数据循环的原语：宿主 Agent 自带读写文件与跑脚本；任务级入口由第 7 期 tavotto_data_prepare 提供。"
+LOOP_NATIVE: dict[str, str] = {
+    **{s.key: _NATIVE_FIGURE_EDIT for s in _BUILTIN_RUNNER if s.task == "figure_edit"},
+    **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
+    **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare"},
+    "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
+    "builtin:fix_convert:write_conversion_target": "转换会话的代写通道（fix-mcp 转换模式）：宿主 Agent 直接写文件；任务级入口由第 3 期 tavotto_convert 提供。",
+}
+
+_P2 = "2"  # 修复工具开放给宿主（fixtools 经 service 给 MCP）
+_P13 = "13"  # 内置 Agent 补齐其余组
+
+
+def _gaps() -> dict[str, tuple[str, str]]:
+    """key → (期号, 缺在哪条路线)。"""
+    out: dict[str, tuple[str, str]] = {}
+    for s in _BUILTIN_FIX:
+        if s.key not in EXCLUDED:
+            out[s.key] = (_P2, HOST)
+    for s in _HOST:
+        if s.pair or s.key in EXCLUDED:
+            continue
+        out[s.key] = (_P13, BUILTIN)
+    return out
+
+
+_GAPS = _gaps()
+#: 只在一条路线有、要补的工具：key → 期号（ADR 0248 §分期）；每补一项删一行。缺在哪条路线由 `GAP_MISSING_ROUTE` 给出。
+KNOWN_GAPS: dict[str, str] = {k: v[0] for k, v in _GAPS.items()}
+GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
+
+#: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
+PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
+    "1": ("tavotto_layout_export", "tavotto_layout_preflight"),
+    "3": ("tavotto_convert",),
+    "4": ("tavotto_versions",),
+    "5": ("tavotto_palette",),
+    "6": ("tavotto_project_journal",),
+    "7": ("tavotto_data_prepare",),
+}
