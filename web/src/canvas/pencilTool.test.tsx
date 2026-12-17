@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { literal } from '@/i18n'
 import { pathToMm, rotatePoint } from '@/lib/pathEdit'
 import { setVecopsSource } from '@/lib/vecops/kernel'
+import { controlledCall } from '@/test/asyncContext'
 import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -156,6 +157,64 @@ describe('铅笔', () => {
     expect(s.doc.objects).toHaveLength(0)
     expect(useSelectionStore.getState().ids).toEqual([])
     expect(pathDraftPreview()).toBeNull()
+  })
+
+  describe('内核加载停在栅栏里（异步上下文夹具，#2036 P1）', () => {
+    const realBytes = () => {
+      const b = readFileSync(WASM)
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+    }
+    /** 内核字节来源停住：这一笔「松手后等内核」的窗口由测试显式摆出 */
+    async function strokeWhileKernelPending(switchAway: () => Promise<void>) {
+      const kernelBytes = controlledCall<[], ArrayBuffer | null>()
+      setVecopsSource(kernelBytes.fn)
+      try {
+        const pts = wave()
+        await act(async () => {
+          pencilPointerDown(down(...pts[0]))
+          for (const p of pts.slice(1)) fire('pointermove', ...p)
+        })
+        await kernelBytes.reached(1) // 预取已发出，内核还没回来
+        await act(async () => {
+          fire('pointerup', ...pts[pts.length - 1])
+        })
+        await act(async () => {
+          await switchAway()
+          kernelBytes.resolve(1, realBytes()) // 放行：这一笔此刻才拟合完
+          await pencilSettled()
+        })
+      } finally {
+        setVecopsSource(async () => realBytes())
+      }
+    }
+
+    it('等内核期间新建并切到另一张画布：这一笔作废，新画布没有这条路径、选区不被改写', async () => {
+      useSelectionStore.getState().clear()
+      const origin = useDocumentStore.getState().activeCanvasId
+      await strokeWhileKernelPending(async () => {
+        useDocumentStore.getState().addCanvas()
+        useSelectionStore.getState().set(['keep-me'])
+      })
+      const s = useDocumentStore.getState()
+      expect(s.activeCanvasId).not.toBe(origin)
+      expect(s.doc.objects).toHaveLength(0)
+      expect(useSelectionStore.getState().ids).toEqual(['keep-me'])
+      expect(pathDraftPreview()).toBeNull()
+    })
+
+    it('等内核期间换了整个文档（切项目）：这一笔作废，新文档里没有它', async () => {
+      useSelectionStore.getState().clear()
+      await strokeWhileKernelPending(async () => {
+        await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other_' + Math.random())
+      })
+      expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+      expect(useSelectionStore.getState().ids).toEqual([])
+    })
+
+    it('没切走：内核回来后这一笔照常落成（对照，证明栅栏本身没有吞掉这一笔）', async () => {
+      await strokeWhileKernelPending(async () => {})
+      expect(objects()).toHaveLength(1)
+    })
   })
 
   it('原地点一下：什么都不画、不进历史', async () => {

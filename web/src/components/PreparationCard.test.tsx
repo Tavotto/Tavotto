@@ -106,6 +106,7 @@ import { beginRestore, settleRestore, resetRestoreGateForTests, useDocumentStore
 import { deferUserEntry } from '@/store/documentRestore'
 import { emptyProject } from '@/types/document'
 import type { PanelObject } from '@/types/document'
+import { controlledCall, drain, switchProject } from '@/test/asyncContext'
 import { seedExactRender } from '@/test/renderFixtures'
 import { useScriptInputStore } from '@/store/scriptInputStore'
 import { useScriptArgvStore } from '@/store/scriptArgvStore'
@@ -2461,6 +2462,23 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         await act(async () => setCurrentProjectId('pj-b'))
         await act(async () => release({ convert_unsandboxed_windows: true }))
         await settle()
+        expect(startConvert).toHaveBeenCalledTimes(1)
+      })
+
+      it('能力刷新（loadCaps）挂起期间切换项目：重试作废，新项目里不发转换（异步上下文夹具，#1631 P1）', async () => {
+        await fail('agent_write_denied', mk('codex', false))
+        vi.mocked(setConvertUnsandboxedWindows).mockReset().mockResolvedValue({ convert_unsandboxed_windows: true })
+        const caps = controlledCall<[], void>()
+        useAiStore.setState({ loadCaps: vi.fn(async () => caps.fn()) as never })
+        await act(async () => primary()!.click())
+        await act(async () => caps.reached(1)) // PUT 已过，停在能力刷新里
+        expect(startConvert).toHaveBeenCalledTimes(1)
+        await act(async () => switchProject('pj-b'))
+        await act(async () => {
+          caps.resolve(1, undefined)
+          await drain()
+        })
+        // 用户可观察的结果：新项目里没有被发起任何转换（A 的脚本 / 路径没有被提交到 B）
         expect(startConvert).toHaveBeenCalledTimes(1)
       })
 

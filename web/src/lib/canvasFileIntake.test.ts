@@ -12,6 +12,7 @@ import { registerGesture } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
+import { controlledCall } from '@/test/asyncContext'
 import { canvasToDoc, emptyProject } from '@/types/document'
 
 const imports = vi.hoisted(() => ({ importAsset: vi.fn() }))
@@ -280,6 +281,32 @@ describe('importAndPlace', () => {
     const before = useDocumentStore.getState().past.length
     expect(before).toBeGreaterThanOrEqual(1)
     useDocumentStore.getState().undo()
+    expect(objects()).toHaveLength(0)
+  })
+
+  it('素材重扫挂起期间用户开始拖动：回来放图先收手势，之后取消拖动图仍在、一次撤销只撤图（异步上下文夹具，#1831 P1）', async () => {
+    imports.importAsset.mockImplementation(async (_f: Blob, name: string) => asset(name))
+    const rescan = controlledCall<[], null>()
+    const listed = async () => {
+      useAssetStore.setState({ panels: [info('late.png')], byId: { 'late.png': info('late.png') } } as never)
+      return rescan.fn()
+    }
+    vi.spyOn(useAssetStore.getState(), 'load').mockImplementation(listed as never)
+    const canvasId = useDocumentStore.getState().activeCanvasId
+    const pending = importAndPlace([file('late.png')], { place: { canvasId, at: { x: 20, y: 20 } } })
+    await rescan.reached(1) // 上传已完成，停在素材清单重扫里
+    // 此刻用户按下鼠标开始拖动一个对象：事务开着，手势登记了自己的收尾
+    useDocumentStore.getState().beginTxn({ key: 'drag' } as never)
+    const unregister = registerGesture(() => useDocumentStore.getState().endTxn())
+    rescan.resolve(1, null)
+    const res = await pending
+    unregister()
+    expect(res.placed).toEqual(['late'])
+    expect(useDocumentStore.getState().txn).toBeNull() // 手势已被收尾，放图没有并进它
+    // 之后「取消」那次拖动：不应回滚图
+    useDocumentStore.getState().endTxn({ discard: true })
+    expect(objects()).toHaveLength(1)
+    useDocumentStore.getState().undo() // 一次撤销只撤图
     expect(objects()).toHaveLength(0)
   })
 
