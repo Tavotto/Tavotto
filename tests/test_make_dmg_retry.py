@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,10 @@ def _run(tmp_path, fail_cmd, fail_times):
     return p, out, log.read_text()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="make_dmg.sh 只在 macOS 上跑；Windows 的 Git sh 建不了 /tmp 下的符号链接",
+)
 def test_transient_failure_is_retried_and_succeeds(tmp_path):
     p, out, calls = _run(tmp_path, "convert", 2)
     assert p.returncode == 0, p.stderr
@@ -97,6 +102,10 @@ def test_transient_failure_is_retried_and_succeeds(tmp_path):
     assert "退出码 16" in p.stderr
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="make_dmg.sh 只在 macOS 上跑；Windows 的 Git sh 建不了 /tmp 下的符号链接",
+)
 def test_persistent_failure_still_fails_loudly(tmp_path):
     p, out, calls = _run(tmp_path, "create", 99)
     assert p.returncode != 0
