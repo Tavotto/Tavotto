@@ -15,7 +15,7 @@
       "checks": [
         "tests/golden/patch_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "assetimport",
@@ -32,7 +32,7 @@
         "tests/test_asset_import.py",
         "web/src/lib/canvasFileIntake.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pool",
@@ -47,7 +47,7 @@
       "checks": [
         "tests/test_pool_adaptive_cap.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "projecthistory",
@@ -67,7 +67,7 @@
         "tests/test_project_history_restore.py",
         "web/src/lib/timelineCheckpoint.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "profiles",
@@ -87,7 +87,7 @@
         "tests/test_mcp_dpi_attribution.py",
         "web/src/lib/profile.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "preflight",
@@ -118,7 +118,7 @@
         "tests/golden/activate_link_vectors.json",
         "web/src/lib/activateLink.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "publication",
@@ -136,7 +136,7 @@
         "web/src/lib/specBinding.test.ts",
         "tests/golden/preflight_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest",
@@ -155,7 +155,7 @@
         "tests/golden/scale_domain_real.json",
         "web/src/lib/preflight.logAxis.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest-2",
@@ -174,7 +174,7 @@
         "tests/golden/bar_baseline_real.json",
         "web/src/lib/preflight.barBaseline.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "legendmodel",
@@ -193,7 +193,7 @@
         "tests/golden/legend_style_mismatch_real.json",
         "web/src/lib/preflight.legendStyle.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "legendmodel-2",
@@ -210,7 +210,7 @@
       "checks": [
         "tests/test_legend_handle_style_mismatch.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "figrelations",
@@ -229,7 +229,7 @@
         "tests/test_figure_relations.py",
         "web/src/lib/preflight.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "preflight-2",
@@ -247,7 +247,7 @@
         "tests/test_preflight.py",
         "web/src/lib/profile.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "preflight-3",
@@ -266,7 +266,7 @@
         "web/src/lib/preflight.fontConsistency.test.ts",
         "tests/golden/journal_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "interference",
@@ -285,7 +285,7 @@
         "web/src/lib/interference.test.ts",
         "tests/golden/preflight_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest-3",
@@ -304,7 +304,7 @@
         "tests/golden/interference_vectors.json",
         "tests/test_preflight_interference.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "journals",
@@ -323,7 +323,7 @@
         "tests/test_journal_catalog.py",
         "web/src/lib/journals.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "journalfacts_fold",
@@ -340,7 +340,7 @@
         "tests/golden/journal_v2_fold_vectors.json",
         "web/src/lib/journalV2.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "check_catalog",
@@ -359,7 +359,7 @@
         "tests/test_check_catalog.py",
         "web/src/lib/journalV2.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "journals-2",
@@ -374,7 +374,7 @@
       "checks": [
         "tests/test_journal_agents.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "profiles-2",
@@ -398,7 +398,7 @@
         "web/src/lib/journals.test.ts",
         "web/src/lib/preflight.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "exportroute",
@@ -414,7 +414,7 @@
         "web/src/lib/exportRoute.test.ts",
         "web/src/lib/preflight.originSource.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "richtext",
@@ -430,7 +430,7 @@
         "tests/golden/rich_text_vectors.json",
         "tests/test_glyph_plan.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "glyphplan",
@@ -447,7 +447,7 @@
         "src/tavotto/pdfbackend/canvas_coverage.json",
         "tests/test_rendercore_glyph_vectors.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "shapegeometry",
@@ -468,7 +468,7 @@
         "tests/test_compose_arrow.py",
         "tests/test_compose_shape_stroke.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pathgeom",
@@ -487,7 +487,7 @@
         "tests/test_path_object.py",
         "web/src/lib/pathGeom.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "vecops_lib",
@@ -513,7 +513,7 @@
         "tests/test_vectoredit.py",
         "web/src/lib/pathfinder.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "converttopath",
@@ -530,7 +530,7 @@
         "web/src/lib/convertToPath.golden.test.ts",
         "tests/test_vector_convert.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "outlinestroke",
@@ -548,7 +548,7 @@
         "tests/test_vector_outline.py",
         "tests/test_outline_stroke.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pathedit",
@@ -570,7 +570,7 @@
         "tests/test_pathedit_golden.py",
         "tests/test_vectoredit_anchors.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "exportpayload",
@@ -587,7 +587,7 @@
         "tests/test_svg_export_groups.py",
         "tests/golden/agent_object_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "grouptree",
@@ -604,7 +604,7 @@
         "tests/golden/svg_export_groups.json",
         "tests/golden/agent_object_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "agent_objects",
@@ -623,7 +623,7 @@
         "tests/golden/agent_object_vectors.json",
         "web/src/lib/agentObjects.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "vectorscene",
@@ -644,7 +644,7 @@
         "tests/test_vectorscene_e2e.py",
         "tests/test_vectorscene_tasks.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "shapegeometry-2",
@@ -663,7 +663,7 @@
         "tests/test_star_arc.py",
         "web/src/lib/starArc.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "livecorners",
@@ -680,7 +680,7 @@
         "web/src/lib/liveCorners.golden.test.ts",
         "tests/test_live_corners.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "gradient",
@@ -699,7 +699,7 @@
         "tests/test_gradient.py",
         "web/src/lib/gradient.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pathgeom-2",
@@ -716,7 +716,7 @@
         "web/src/canvas/pathStrokeAlign.test.tsx",
         "tests/test_path_object.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "shapegeometry-3",
@@ -734,7 +734,7 @@
         "tests/test_appearance.py",
         "web/src/lib/appearance.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "scriptadjust",
@@ -750,7 +750,7 @@
         "tests/test_text_box_project_default.py",
         "tests/test_script_adjust_copy.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "overrides",
@@ -768,7 +768,7 @@
         "web/src/lib/figureElementCopy.test.ts",
         "tests/test_figure_copy_anchor_aspect.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "handoff",
@@ -786,7 +786,7 @@
         "tests/test_handoff.py",
         "src-tauri/src/main.rs"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "elevated_copy",
@@ -801,7 +801,7 @@
       "checks": [
         "tests/test_input_copy.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "src_tauri_main",
@@ -824,7 +824,7 @@
         "web/src/lib/desktop.golden.test.ts",
         "web/src/hooks/menuActions.test.tsx"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "src_tauri_main-2",
@@ -852,7 +852,7 @@
         "tests/test_rustsrc.py",
         "tests/test_desktop_codex_button.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "src_tauri_main-3",
@@ -877,7 +877,7 @@
         "workerd/src/main.rs",
         "web/src/lib/quitGuard.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "hostconnect",
@@ -895,7 +895,7 @@
         "tests/test_desktop_hosts_button.py",
         "tests/test_desktop_codex_button.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "drop_paths",
@@ -915,7 +915,7 @@
         "web/src/components/home/HomeView.test.tsx",
         "tests/support/rustsrc.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "drop_paths-2",
@@ -933,7 +933,7 @@
         "src-tauri/src/drop_paths.rs",
         "web/src/lib/dropScriptRule.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "sourcelang",
@@ -949,7 +949,7 @@
         "tests/test_sourcelang.py",
         "web/src/lib/foreignScript.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "brand",
@@ -968,7 +968,7 @@
         "tools/updater-extract-probe/src/main.rs",
         "workerd/src/main.rs"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "brand-2",
@@ -983,7 +983,7 @@
       "checks": [
         "tests/test_license.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）",
+      "allowed_diff": null,
       "ignore_tokens": [
         "serverless/license/src/brand.ts"
       ]
@@ -1001,7 +1001,7 @@
       "checks": [
         "tests/test_mechanism.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "brand-4",
@@ -1016,7 +1016,7 @@
       "checks": [
         "tests/test_contact_send.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "app_update",
@@ -1033,7 +1033,7 @@
         "tests/test_contact_send.py",
         "tests/test_managed_cli.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "contactsend",
@@ -1046,7 +1046,7 @@
       "checks": [
         "web/src/components/contact/contact.test.tsx"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "port_memory",
@@ -1063,7 +1063,7 @@
         "src-tauri/src/sidecar/port_memory.rs",
         "tests/test_desktop_sidecar.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "safe_start",
@@ -1081,7 +1081,7 @@
         "tests/test_desktop_sidecar.py",
         "tests/test_app_main_startup.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "startupphase",
@@ -1099,7 +1099,7 @@
         "src-tauri/src/sidecar/startup_phase.rs",
         "tests/test_startup_phase.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "startupphase-2",
@@ -1119,7 +1119,7 @@
         "tests/test_startup_phase.py",
         "tests/test_no_crash_dialog_rthook.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "build_desktop",
@@ -1136,7 +1136,7 @@
         "src-tauri/src/sidecar/install_check.rs",
         "tests/test_install_manifest.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "capabilities",
@@ -1154,7 +1154,7 @@
       "checks": [
         "tests/test_engine_capabilities.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_recipe",
@@ -1169,7 +1169,7 @@
       "checks": [
         "tests/test_mcp_data_figure.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "locate",
@@ -1184,7 +1184,7 @@
       "checks": [
         "tests/test_install_locate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "session_client",
@@ -1207,7 +1207,7 @@
       "checks": [
         "tests/test_handoff_render_receipt.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "handoff-2",
@@ -1220,7 +1220,7 @@
       "checks": [
         "tests/test_origin_record.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "handoffreceipt",
@@ -1236,7 +1236,7 @@
       "checks": [
         "tests/test_handoff_render_receipt.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "projectenv",
@@ -1254,7 +1254,7 @@
         "tests/test_mcp_resolver.py",
         "tests/test_support_matrix.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "runtime",
@@ -1267,7 +1267,7 @@
       "checks": [
         "tests/test_codex_plugin.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "deprepair",
@@ -1285,7 +1285,7 @@
         "tests/test_pip_config_pair.py",
         "tests/golden/pip_options_cases.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "runtime-2",
@@ -1302,7 +1302,7 @@
       "checks": [
         "tests/test_probe_leaves_no_trace.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "codex_mcp",
@@ -1317,7 +1317,7 @@
       "checks": [
         "tests/test_codex_plugin.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "codex_mcp-2",
@@ -1330,7 +1330,7 @@
       "checks": [
         "tests/test_codex_install_cli.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "telemetry",
@@ -1345,7 +1345,7 @@
       "checks": [
         "tests/test_telemetry_proxy.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "telemetry-2",
@@ -1360,7 +1360,7 @@
       "checks": [
         "tests/test_telemetry_disclosure.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "layoutarrangeapply",
@@ -1392,7 +1392,7 @@
       "checks": [
         "tests/test_legend_model_pairs.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "chartwire",
@@ -1405,7 +1405,7 @@
       "checks": [
         "tests/test_chart_process.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "chartmodel",
@@ -1424,7 +1424,7 @@
         "web/src/types/chartModel.golden.test.ts",
         "tests/test_chart_model.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_figure",
@@ -1438,7 +1438,7 @@
       "checks": [
         "tests/test_chart_data_cell_rules.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_template",
@@ -1451,7 +1451,7 @@
       "checks": [
         "tests/test_ai_data_large.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_figure-2",
@@ -1465,7 +1465,7 @@
         "tests/test_ai_data_numcat.py",
         "tests/test_ai_data_encodings.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_figure-3",
@@ -1482,7 +1482,7 @@
         "tests/test_ai_data_group_subset.py",
         "tests/test_ai_data_encodings.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_recipe-2",
@@ -1498,7 +1498,7 @@
         "tests/test_ai_data_stack.py",
         "tests/test_ai_data_encodings.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ai_data_figure-4",
@@ -1513,7 +1513,7 @@
       "checks": [
         "tests/test_ai_data_large.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest-4",
@@ -1530,7 +1530,7 @@
         "tests/test_ai_data_figure.py",
         "tests/test_chart_recipe_bridge.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "overrides-3",
@@ -1547,7 +1547,7 @@
         "tests/test_mplot3d_data_artists.py",
         "tests/test_invariants_engine.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "overrides-4",
@@ -1565,7 +1565,7 @@
         "web/src/store/colormapGroupAction.test.ts",
         "web/src/components/inspector/colorScalePanels.test.tsx"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "colorscale",
@@ -1582,7 +1582,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ggplot_colourbar_layout",
@@ -1596,7 +1596,7 @@
         "tests/test_colorbar_resize.py",
         "tests/test_native_ggplot_details.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "colorscale-2",
@@ -1610,7 +1610,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields",
@@ -1624,7 +1624,7 @@
         "tests/test_native_ggplot_details.py",
         "web/src/components/inspector/legendSpacingCard.test.tsx"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "colorscale-3",
@@ -1639,7 +1639,7 @@
       "checks": [
         "tests/test_native_ggplot_details.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-2",
@@ -1653,7 +1653,7 @@
         "tests/test_manifest_marker_shape.py",
         "tests/test_native_ggplot_capture.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-3",
@@ -1668,7 +1668,7 @@
         "tests/test_core_v02_release_candidate.py",
         "tests/test_script_adjust.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-4",
@@ -1682,7 +1682,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-5",
@@ -1699,7 +1699,7 @@
         "tests/test_native_ggplot_details.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-6",
@@ -1715,7 +1715,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-7",
@@ -1730,7 +1730,7 @@
       "checks": [
         "tests/test_native_ggplot_hatching.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ggplot_data_label_source",
@@ -1743,7 +1743,7 @@
       "checks": [
         "tests/test_native_ggplot_details.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-8",
@@ -1758,7 +1758,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "tickadapter",
@@ -1773,7 +1773,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-9",
@@ -1788,7 +1788,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "nativeggplot",
@@ -1802,7 +1802,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_native_ggplot_details.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-10",
@@ -1817,7 +1817,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest_fields-11",
@@ -1831,7 +1831,7 @@
         "tests/test_native_ggplot_capture.py",
         "tests/test_core_v02_release_candidate.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "documents",
@@ -1849,7 +1849,7 @@
         "tests/test_document_persistence.py",
         "tests/test_documentformat.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "documentpackage",
@@ -1867,7 +1867,7 @@
         "tests/test_svg_input_cold_staging.py",
         "web/src/lib/projectPackageApi.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "diagnostics",
@@ -1882,7 +1882,7 @@
       "checks": [
         "tests/test_diagnostics_bundle.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "originalspec",
@@ -1899,7 +1899,7 @@
       "checks": [
         "tests/test_original_spec.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "profiles-3",
@@ -1914,7 +1914,7 @@
       "checks": [
         "tests/test_profile_store.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "specfix",
@@ -1929,7 +1929,7 @@
       "checks": [
         "tests/test_specfix.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "specfix-2",
@@ -1944,7 +1944,7 @@
       "checks": [
         "tests/test_specfix.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "bridge",
@@ -1961,7 +1961,7 @@
       "checks": [
         "tests/test_preflight.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "documents-2",
@@ -1977,7 +1977,7 @@
         "tests/test_document_requires.py",
         "web/src/store/forwardCompat.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "tavotto_app",
@@ -1995,7 +1995,7 @@
       "checks": [
         "tests/test_layout_timeline.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "envadvice",
@@ -2013,7 +2013,7 @@
         "tests/test_environment_coverage.py",
         "tests/support/tsconst.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "depplan",
@@ -2034,7 +2034,7 @@
         "tests/test_dependency_plan.py",
         "tests/support/tsconst.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "vertical",
@@ -2055,7 +2055,7 @@
         "web/src/canvas/textFit.ts",
         "tests/test_compose_annotations.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "textfit",
@@ -2069,7 +2069,7 @@
         "tests/test_compose_annotations.py",
         "tests/support/tsconst.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "typography",
@@ -2089,7 +2089,7 @@
         "tests/support/tsconst.py",
         "tests/test_horizontal_css_parity.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "deprepair-2",
@@ -2106,7 +2106,7 @@
       "checks": [
         "tests/test_import_origin_user_specified.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "deprepair-3",
@@ -2128,7 +2128,7 @@
         "web/src/lib/importOrigin.test.ts",
         "web/src/lib/importOrigin.structure.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "exportreq",
@@ -2143,7 +2143,7 @@
       "checks": [
         "tests/golden/filename_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "profilestore",
@@ -2158,7 +2158,7 @@
       "checks": [
         "tests/test_style_schema_pair.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "typography-2",
@@ -2174,7 +2174,7 @@
         "tests/test_typography_families.py",
         "tests/test_rendercore_typography.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "sourcefont",
@@ -2205,7 +2205,7 @@
         "web/src/lib/sourceFont.test.ts",
         "tests/golden/preflight_vectors.json"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "overrides-5",
@@ -2221,7 +2221,7 @@
       "checks": [
         "tests/test_cjk_bundled_fonts.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pyproject",
@@ -2237,7 +2237,7 @@
         "tests/test_rendercore_fonts.py",
         "scripts/ci/retirement_scan.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "figsession",
@@ -2257,7 +2257,7 @@
         "tests/test_artifact_reason_pair.py",
         "web/src/lib/artifactReason.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "userenvs",
@@ -2273,7 +2273,7 @@
         "tests/test_environment_rejection_copy_pair.py",
         "web/src/components/PreparationCard.test.tsx"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "overrides-6",
@@ -2288,7 +2288,7 @@
       "checks": [
         "tests/test_no_color_pair.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "manifest-5",
@@ -2305,7 +2305,7 @@
       "checks": [
         "tests/test_value_original_pair.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "tavotto_app-2",
@@ -2324,7 +2324,7 @@
       "checks": [
         "tests/test_ui_terminology.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "bridge_runner",
@@ -2339,7 +2339,7 @@
       "checks": [
         "tests/native/test_native_inconsistent.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pool-2",
@@ -2356,7 +2356,7 @@
         "tests/test_worker_exit_report.py",
         "workerd/tests/exit_grace_pair.rs"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "ir",
@@ -2373,7 +2373,7 @@
         "tests/test_rendercore_ir.py",
         "web/src/types/cropBounds.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "scriptargs",
@@ -2391,7 +2391,7 @@
         "web/src/lib/scriptArgsForm.golden.test.ts",
         "scripts/dev/gen_script_args_vectors.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "argvpaste",
@@ -2406,7 +2406,7 @@
         "tests/test_script_args.py",
         "web/src/lib/argvPaste.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "changeplan",
@@ -2423,7 +2423,7 @@
         "tests/test_changeplan_golden.py",
         "web/src/lib/changePlanApply.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "changeplan-2",
@@ -2438,7 +2438,7 @@
       "checks": [
         "tests/test_changeplan.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "deprepair-4",
@@ -2455,7 +2455,7 @@
         "tests/test_env_project_attribution.py",
         "web/src/store/rebuildProgressId.golden.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "runtime-3",
@@ -2472,7 +2472,7 @@
       "checks": [
         "tests/test_private_python_bundle.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "plugin_publish",
@@ -2487,7 +2487,7 @@
       "checks": [
         "tests/test_plugin_publish.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "private_python_lock",
@@ -2502,7 +2502,7 @@
       "checks": [
         "tests/test_private_python.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "pathgeom-3",
@@ -2522,7 +2522,7 @@
         "tests/test_paint_facts_geometry.py",
         "web/src/canvas/obliqueProjectionPick.test.ts"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     },
     {
       "id": "nativeggplot_setup",
@@ -2537,7 +2537,7 @@
       "checks": [
         "tests/test_fix_rtools.py"
       ],
-      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+      "allowed_diff": null
     }
   ]
 }

@@ -58,6 +58,10 @@ def test_real_index_passes_schema():
     assert PI.validate_index(INDEX) == []
 
 
+def test_allowed_diff_may_be_null_when_the_doc_names_no_exception():
+    assert PI.validate_index(_idx(_entry(allowed_diff=None))) == []
+
+
 def test_real_index_paths_all_exist():
     missing = [
         (p["id"], x) for p in PAIRS for k in PI.PATH_KEYS for x in p[k] if not (ROOT / x).is_file()

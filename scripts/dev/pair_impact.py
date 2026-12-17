@@ -97,8 +97,9 @@ def validate_index(index: object) -> list[str]:
             and not p["checks"]
         ):
             problems.append(f"{tag} 的 consumers 与 checks 不能同时为空（没有另一侧也没有检查）")
-        if not isinstance(p.get("allowed_diff"), str) or not p["allowed_diff"].strip():
-            problems.append(f"{tag}.allowed_diff 必须是非空的一句话")
+        ad = p.get("allowed_diff")
+        if ad is not None and (not isinstance(ad, str) or not ad.strip()):
+            problems.append(f"{tag}.allowed_diff 要么是 null（文档没写例外），要么是非空的一句话")
         ign = p.get("ignore_tokens", [])
         if not isinstance(ign, list) or not all(isinstance(x, str) for x in ign):
             problems.append(f"{tag}.ignore_tokens 必须是字符串数组")
@@ -273,7 +274,8 @@ def render(hits: list[dict], cap: int = DETAIL_CAP) -> str:
             rest = h["untouched"]["authoritative"] + h["untouched"]["consumers"]
             lines.append(f"- 本次 diff 没碰到的另一侧：{', '.join(rest)}")
             lines.append("  （不是必须改；去跑下面的检查确认契约仍成立，过不了才需要改这一侧）")
-        lines.append(f"- 允许差异：{h['allowed_diff']}")
+        if h["allowed_diff"]:
+            lines.append(f"- 允许差异：{h['allowed_diff']}")
         if h["commands"]:
             lines.append("- 应跑的检查：")
             lines += [f"    {c}" for c in h["commands"]]
