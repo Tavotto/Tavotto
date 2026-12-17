@@ -398,36 +398,41 @@ def head_at(commits: list[dict], when: str | None) -> str | None:
     return best
 
 
-def ensure_pr(gh: Gh, cache: Path, n: int) -> dict:
+def ensure_pr(gh: Gh, cache: Path, n: int, refreshed: set[int] | None = None) -> dict:
+    """PR 的提交时间线。每次 collect 对每个 PR 刷新一次（失败之后才推的修复提交要看得到）；
+    已拉过的提交文件列表按 sha 保留。"""
     p = cache / "prs" / f"{n}.json"
     pr = load_json(p, None)
-    if pr is None:
+    if pr is None or (refreshed is not None and n not in refreshed):
+        old_files = {c["sha"]: c.get("files") for c in (pr or {}).get("commits", [])}
         commits = gh.api(f"/repos/{REPO}/pulls/{n}/commits?per_page=100")
         pr = {
             "commits": [
                 {
                     "sha": c["sha"],
                     "date": (c["commit"].get("committer") or c["commit"]["author"])["date"],
-                    "files": None,
+                    "files": old_files.get(c["sha"]),
                 }
                 for c in commits
             ],
-            "ci": {},
+            "ci": (pr or {}).get("ci", {}),
         }
         save_json(p, pr)
+        if refreshed is not None:
+            refreshed.add(n)
     return pr
 
 
-def collect_pr_evidence(gh: Gh, cache: Path, rec: dict) -> None:
+def collect_pr_evidence(gh: Gh, cache: Path, rec: dict, refreshed: set[int] | None = None) -> None:
     """给失败运行里的每个组内 PR 补：PR CI 在其 head 上同名 job 的失败；失败后推的提交改了哪些文件。"""
     names = {
         norm_job(j["name"]) for j in rec["jobs"] if j["conclusion"] in ("failure", "timed_out")
     }
     for n in rec["group_prs"]:
-        pr = ensure_pr(gh, cache, n)
+        pr = ensure_pr(gh, cache, n, refreshed)
         dirty = False
         sha = head_at(pr["commits"], rec["started"])
-        if sha and names and sha not in pr["ci"]:
+        if sha and names and pr["ci"].get(sha) is None:
             try:
                 pr["ci"][sha] = pr_ci_failures(gh, sha, names)
             except RuntimeError as e:  # PR CI 取不到：记 None（证据缺失），不拖垮这次失败的记录
@@ -485,15 +490,19 @@ def cmd_collect(a) -> int:
     allruns = sorted(old.values(), key=lambda r: r["started"] or "")
     by_head = {r["head_sha"]: r for r in allruns}
     done = 0
+    refreshed: set[int] = set()
     for r in runs:
         if r["conclusion"] not in ("failure", "timed_out"):
             continue
         p = cache / "failed" / f"{r['id']}.json"
-        if load_json(p, {}).get("schema") == SCHEMA:
-            continue
+        cached = load_json(p, {})
         try:
+            if cached.get("schema") == SCHEMA:
+                # job / 日志详情不会变，照旧缓存；PR 时间线和 PR CI 证据每次都刷新
+                collect_pr_evidence(gh, cache, cached, refreshed)
+                continue
             rec = collect_failed_run(gh, r, chain_of(r, by_head))
-            collect_pr_evidence(gh, cache, rec)
+            collect_pr_evidence(gh, cache, rec, refreshed)
         except RuntimeError as e:  # 单次失败不拖垮整轮；下次增量会重拉
             print(f"跳过 run {r['id']}：{e}", file=sys.stderr)
             continue
@@ -568,46 +577,41 @@ def attribute_one(rec: dict, ctx: dict) -> dict:
     pr = rec["pr"]
     prs = ctx["prs"]
     t0 = rec["started"]
-    my_head = head_at(prs.get(str(pr), {}).get("commits", []), t0)
     jname = norm_job(j["name"])
 
-    # 2. flaky：同 PR、同 head 的另一次合并组运行里该 job 过了（整次运行成功即所有 job 过了）
-    if my_head:
+    # 2. flaky：另一次合并组运行里该 job 过了，且输入真的相同——同 base SHA、同一串成员、
+    #    每个成员的 revision（head_at）都相同；拿不准（取不到 revision）就不判 flaky。
+    members = rec["group_prs"]
+
+    def revisions(when: str) -> list[str | None]:
+        return [head_at(prs.get(str(n), {}).get("commits", []), when) for n in members]
+
+    mine = revisions(t0)
+    if all(mine):
         for r in runs:
             if r["pr"] != pr or r["id"] == rec["run_id"] or r["conclusion"] != "success":
                 continue
-            if head_at(prs.get(str(pr), {}).get("commits", []), r["started"]) != my_head:
+            if r["base_sha"] != rec["base_sha"] or chain_of(r, by_head) != members:
                 continue
-            same_base = r["base_sha"] == rec["base_sha"]
-            r_chain = chain_of(r, by_head)
-            if same_base or r_chain == rec["group_prs"]:
-                return {
-                    "category": "flaky",
-                    "evidence": [
-                        f"same_pr_head:{my_head[:9]}",
-                        f"passed_in_run:{r['id']}",
-                        f"same_base:{same_base}",
-                    ],
-                    "blamed_pr": None,
-                    "fingerprint": fp,
-                }
-            if len(rec["group_prs"]) == 1:
-                return {
-                    "category": "flaky",
-                    "evidence": [
-                        f"same_pr_head:{my_head[:9]}",
-                        f"passed_in_run:{r['id']}",
-                        "base_changed:True",
-                    ],
-                    "blamed_pr": None,
-                    "fingerprint": fp,
-                }
+            if revisions(r["started"]) != mine:
+                continue
+            return {
+                "category": "flaky",
+                "evidence": [
+                    f"same_base:{rec['base_sha'][:9]}",
+                    f"same_member_revisions:{','.join(m[:9] for m in mine)}",
+                    f"passed_in_run:{r['id']}",
+                ],
+                "blamed_pr": None,
+                "fingerprint": fp,
+            }
 
     # 3. single_pr
     tests = {norm_test(t) for t in j.get("tests", [])}
     for n in rec["group_prs"]:
         pr_rec = prs.get(str(n), {})
-        for sha, fails in (pr_rec.get("ci") or {}).items():
+        rev = head_at(pr_rec.get("commits", []), t0)  # 只认失败组当时该 PR 的 revision 上的 PR CI
+        for sha, fails in ((rev, (pr_rec.get("ci") or {}).get(rev)),) if rev else ():
             for f in fails or []:
                 if norm_job(f["job"]) != jname:
                     continue
@@ -664,6 +668,10 @@ def attribute_one(rec: dict, ctx: dict) -> dict:
                     r["pr"] == n
                     and r["conclusion"] == "success"
                     and not (set(chain_of(r, by_head)) & others)
+                    # 单独绿的证据要用同一个 revision：成员改过代码再单独绿的不算
+                    and head_at(prs.get(str(n), {}).get("commits", []), r["started"])
+                    == head_at(prs.get(str(n), {}).get("commits", []), t0)
+                    and head_at(prs.get(str(n), {}).get("commits", []), t0)
                 ):
                     ok = r
                     break

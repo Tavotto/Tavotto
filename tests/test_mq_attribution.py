@@ -135,6 +135,26 @@ def test_chain_stops_at_predecessor_that_already_finished():
     assert mq.chain_of(c, by) == [3]
 
 
+def test_flaky_needs_same_base_not_just_same_pr():
+    """单个 PR 重跑通过，但 base 已经变了：输入不同，不能当 flaky 的证据。"""
+    assert _attr()[1020]["category"] == "unknown"
+
+
+def test_flaky_needs_every_member_on_the_same_revision():
+    """同 base、同组链，但组内前序成员在失败之后换了 revision：不算同输入。"""
+    assert _attr()[1023]["category"] == "unknown"
+
+
+def test_single_pr_only_uses_pr_ci_on_the_revision_the_group_ran():
+    """PR CI 在旧 revision 上红过、失败组用的是更新的 revision：历史红不是证据。"""
+    assert _attr()[1025]["category"] == "unknown"
+
+
+def test_combination_needs_solo_green_on_the_same_revision():
+    """成员改过代码之后才单独绿：不能证明「原来那版组合才红」。"""
+    assert _attr()[1027]["category"] == "unknown"
+
+
 # ---- 日志解析 / 指纹
 
 
@@ -211,8 +231,8 @@ def test_report_numbers_and_top_fingerprints():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
     assert "每百次入队 failed_checks" in md
-    # 19 次运行里 16 次失败（1013 没拉详情）
-    assert "失败 16 次" in md and "入队运行 19 次" in md
+    # 28 次运行里 20 次失败（1013 没拉详情）
+    assert "失败 20 次" in md and "入队运行 28 次" in md
     assert "还没拉详情" in md and "1013" in md
     assert "归因完整率（非 unknown）：" in md
     # 按累计等待排序：test_c 两次共 80 分钟排第一，1010（66 分钟、日志取不回）第二
@@ -238,7 +258,7 @@ def test_percentile():
 # ---- collect（假 gh）
 
 
-def _fake_gh(calls: list[str]):
+def _fake_gh(calls: list[str], pr_commits: list | None = None):
     sha = lambda n: f"{n:040x}"  # noqa: E731
     runs = {
         "workflow_runs": [
@@ -318,7 +338,11 @@ def _fake_gh(calls: list[str]):
             {"id": 26, "name": "lint", "conclusion": "success", "steps": []},
         ]
     }
-    pr_commits = [{"sha": sha(50), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
+    pr_commits = (
+        pr_commits
+        if pr_commits is not None
+        else [{"sha": sha(50), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
+    )
     log = (FIX / "pytest_fail.txt").read_text(encoding="utf-8")
 
     def runner(path: str, raw: bool):
@@ -331,6 +355,8 @@ def _fake_gh(calls: list[str]):
             return log
         if "/actions/jobs/" in path and path.endswith("/logs"):
             raise mq.NotFound(path)
+        if "/commits/" in path and "/pulls/" not in path:
+            return json.dumps({"files": [{"filename": "tests/test_a.py"}]})
         if "/pulls/" in path and path.endswith("/commits?per_page=100"):
             return json.dumps(pr_commits)
         if "event=pull_request" in path:
@@ -388,3 +414,24 @@ def test_cli_attribute_and_report_on_fixture(tmp_path, capsys):
         )
         == 0
     )
+
+
+def test_collect_refreshes_pr_timeline_for_already_cached_failed_runs(tmp_path, monkeypatch):
+    """失败之后才推的修复提交，要在下一次 collect 里看得到（job / 日志详情不重拉，PR 时间线重拉）。"""
+    sha = lambda n: f"{n:040x}"  # noqa: E731
+    commits = [{"sha": sha(50), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
+    calls: list[str] = []
+    real_gh = mq.Gh
+    monkeypatch.setattr(
+        mq, "Gh", lambda: real_gh(runner=_fake_gh(calls, commits), max_per_min=10_000)
+    )
+    monkeypatch.setattr(mq, "now_utc", lambda: mq.parse_ts("2026-12-11T00:00:00Z"))
+    args = mq.argparse.Namespace(cache=str(tmp_path), days=14)
+    mq.cmd_collect(args)
+    before = len(calls)
+    commits.append({"sha": sha(51), "commit": {"committer": {"date": "2026-12-10T10:00:00Z"}}})
+    mq.cmd_collect(args)
+    assert not any("/runs/2/jobs" in c for c in calls[before:])  # 详情不重拉
+    pr = json.loads((tmp_path / "prs" / "11.json").read_text(encoding="utf-8"))
+    later = [c for c in pr["commits"] if c["sha"] == sha(51)]
+    assert later and later[0]["files"] == ["tests/test_a.py"]  # 新提交进了时间线，文件也补上了
