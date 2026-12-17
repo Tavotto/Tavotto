@@ -58,4 +58,12 @@ describe('isCopiedBakedBaseline：抄来的基线不是手改（与文件是否�
     expect(isCopiedBakedBaseline(marked, { baked_overrides: base, baked_current: false })).toBe(true)
     expect(isJustBakedBaselineOf(marked, { baked_overrides: base, baked_current: true })).toBe(false)
   })
+
+  it('新项目里写回的基线本身带着标记（写回记整张 patches）：抄进来的同一份照样认得出，标记在哪一侧都不算手改', () => {
+    const mark = { gid: 'figure', prop: 'text_box_centering', value: 'glyph' }
+    const bakedWithMark = [...structuredClone(base), mark]
+    expect(isCopiedBakedBaseline(structuredClone(bakedWithMark), { baked_overrides: bakedWithMark })).toBe(true)
+    expect(isCopiedBakedBaseline(structuredClone(base), { baked_overrides: bakedWithMark, baked_current: false })).toBe(true)
+    expect(isCopiedBakedBaseline([{ ...base[0], value: 9 }, mark], { baked_overrides: bakedWithMark })).toBe(false)
+  })
 })

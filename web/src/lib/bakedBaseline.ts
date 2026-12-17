@@ -50,10 +50,13 @@ export function hasCurrentBakedBaseline(facts: BakedBaselineFacts | undefined): 
  * 画布跟随样式的「新图」判据（ADR 0081）：拿前者判的话，基线失效的素材加进绑定画布会被当成
  * 手改过、永远不对齐（Codex #547 P2）。
  */
+const withoutMarker = (list: readonly unknown[]): unknown[] =>
+  list.filter((o) => !(o && typeof o === 'object' && isProjectCenteringOverride(o as { gid: string; prop: string })))
+
 export function isCopiedBakedBaseline(overrides: readonly unknown[], facts: BakedBaselineFacts | undefined): boolean {
   const baked = facts?.baked_overrides
   if (!baked?.length) return false
-  // 问的是「是不是用户的手改」：项目默认的文字居中标记（基线失效时它会跟着补上）不算手改（ADR 0241）
-  const own = overrides.filter((o) => !(o && typeof o === 'object' && isProjectCenteringOverride(o as { gid: string; prop: string })))
-  return JSON.stringify(own) === JSON.stringify(baked)
+  // 问的是「是不是用户的手改」：项目默认的文字居中标记不算手改（ADR 0241）。两边都去掉——基线失效时面板上会补上它；
+  // 新项目里写回的基线本身也带着它（写回把整张 patches 记进 `baked_overrides`）
+  return JSON.stringify(withoutMarker(overrides)) === JSON.stringify(withoutMarker(baked))
 }
