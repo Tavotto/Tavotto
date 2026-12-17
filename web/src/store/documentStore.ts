@@ -737,8 +737,13 @@ interface DocumentState {
   renameCanvas: (id: string, name: string) => void
   /** 复制画布（对象/成组/布局组的 id 全部换新）；返回新画布 id */
   duplicateCanvas: (id: string) => string | null
-  /** 删除画布（最后一张不可删；删除不可撤销，UI 层必须确认） */
+  /** 删除画布（最后一张不可删）；撤销由 `canvasSession` 的删除入口经 `restoreCanvas` 给 */
   deleteCanvas: (id: string) => boolean
+  /**
+   * 把被删的画布放回原位置（删除后的「撤销」）：同 id 已在、被占位 / 窗口持有挡写就不放；
+   * 不进撤销历史（删除本身也不进）。`session` = 它删之前的撤销 / 重做栈。
+   */
+  restoreCanvas: (canvas: CanvasData, index: number, session?: CanvasSession) => boolean
   reorderCanvases: (from: number, to: number) => void
   renameProject: (name: string) => void
   /** 打开画布标签（不存在则加入）并切换过去 */
@@ -1348,6 +1353,19 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       openTabs: st.openTabs.filter((t) => t !== id),
     })
     persistTabs()
+    return true
+  },
+
+  restoreCanvas: (canvas, index, session) => {
+    if (writesBlocked()) return false
+    const s = get()
+    if (s.canvases.some((c) => c.id === canvas.id)) return false
+    const canvases = [...s.canvases]
+    canvases.splice(Math.max(0, Math.min(index, canvases.length)), 0, canvas)
+    set({
+      canvases,
+      canvasSessions: session ? { ...s.canvasSessions, [canvas.id]: session } : s.canvasSessions,
+    })
     return true
   },
 

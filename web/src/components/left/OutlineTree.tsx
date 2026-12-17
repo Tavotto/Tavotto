@@ -10,7 +10,7 @@ import { useRenameFocusReturn } from '@/components/ui/useRenameFocusReturn'
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from '@/store/canvasSession'
 import { ALT, cn, combo } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
-import { askConfirm, useUiStore } from '@/store/uiStore'
+import { useUiStore } from '@/store/uiStore'
 import type { CanvasData } from '@/types/document'
 import { IconButton } from '../ui/Button'
 import { MenuItem, MenuSeparator } from '../ui/Menu'
@@ -173,16 +173,8 @@ function CanvasRow({
       useUiStore.getState().setStatus(msg('canvasList.keepOne', undefined, 'workspace'), 'error')
       return
     }
-    const ok = await askConfirm({
-      title: msg('canvasList.deleteTitle', { name: canvas.name }, 'workspace'),
-      body: msg('canvasList.deleteBody', { count: canvas.objects.length }, 'workspace'),
-      confirmLabel: msg('canvasList.deleteConfirm', undefined, 'workspace'),
-      danger: true,
-    })
-    if (!ok) return
-    // 先存节点再删（见 `deleteCanvasWithSession`）；没删成（取消 / 换了项目）就不报「已删除」
-    if (!(await deleteCanvasWithSession(canvas.id))) return
-    useUiStore.getState().setStatus(msg('canvasList.deleted', { name: canvas.name }, 'workspace'), 'done')
+    // 先存节点再删（见 `deleteCanvasWithSession`）；成功后由它给「已删除 · 撤销」提示，没删成（取消 / 换了项目）就静默
+    await deleteCanvasWithSession(canvas.id)
   }
 
   return (

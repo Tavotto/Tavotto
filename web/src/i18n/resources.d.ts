@@ -8352,10 +8352,8 @@ export default interface Resources {
     "canvasList": {
       "canvasName": "画布名",
       "collapseCanvas": "收起画布",
-      "delete": "删除画布…",
-      "deleteBody_other": "画布上的 {{count}} 个对象也会一并删除，删除前会先存入版本时间线。",
+      "delete": "删除画布",
       "deleteConfirm": "删除画布",
-      "deleteTitle": "删除画布「{{name}}」",
       "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
       "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
@@ -8368,7 +8366,8 @@ export default interface Resources {
       "newCanvas": "新建画布",
       "openCanvas": "打开画布 {{name}}",
       "rename": "重命名",
-      "rowActions": "画布 {{name}} 的操作"
+      "rowActions": "画布 {{name}} 的操作",
+      "undo": "撤销"
     },
     "canvasMenu": {
       "aria": "画布操作",
