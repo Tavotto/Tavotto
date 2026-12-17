@@ -401,7 +401,11 @@ class ReadScope:
         env_prefixes: Iterable[str | os.PathLike] = (),
         extra_deny: Iterable[str | os.PathLike] | None = None,
         case_insensitive: bool | None = None,
+        unrestricted: bool = False,
     ) -> None:
+        """`unrestricted=True`（只给宿主里的修复会话，维护者 Desk 卡 c-72ead3ca20 `scope=none`）：不再拦「在不在可读根里」——主目录、项目、
+        解释器前缀都不限，能读哪些由宿主自己的权限决定；**只保留凭据硬拦**（`DENY_*` 与 Tavotto 自己的密钥位置）。桌面 / CLI 会话不传，范围不变。"""
+        self._unrestricted = unrestricted
         if case_insensitive is None:
             case_insensitive = os.name == "nt" or sys.platform == "darwin"
         self._ci = case_insensitive
@@ -481,7 +485,7 @@ class ReadScope:
         real = self._norm(real_raw)
         if self._path_denied(real, is_dir=is_dir):
             return Resolved(False, reason=REASON_DENIED)
-        if not any(self._under(real, r) for r in self._roots):
+        if not self._unrestricted and not any(self._under(real, r) for r in self._roots):
             return Resolved(False, reason=REASON_OUTSIDE)
         return Resolved(True, real=real_raw, in_project=self._under(real, self.project_root))
 

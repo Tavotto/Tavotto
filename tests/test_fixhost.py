@@ -165,3 +165,32 @@ def test_env_file_lock_fails_open_when_the_lock_file_cannot_be_made(box, monkeyp
     with envfilelock.hold("k", str(box.tmp / "p")):
         ran.append(1)
     assert ran == [1]
+
+
+# --------------------------------------------------------------------------- 读取范围（Desk 卡 c-72ead3ca20 scope=none，只限宿主）
+def test_host_session_reads_anywhere_but_credential_files_stay_denied(box):
+    outside = box.tmp / "elsewhere" / "data.csv"  # 在主目录之外、也不在项目里
+    outside.parent.mkdir()
+    outside.write_text("a,b\n", encoding="utf-8")
+    secret = box.tmp / "elsewhere" / ".env"
+    secret.write_text("TOKEN=1\n", encoding="utf-8")
+    key = box.tmp / "elsewhere" / "deploy.pem"
+    key.write_text("x", encoding="utf-8")
+    fix_id = _start(box)["fix_id"]
+    scope = fixsession.SESSIONS.session(fix_id, "p1").ctx.scope
+    assert scope.check(str(outside)).ok  # 不限主目录 / 项目 / 解释器前缀
+    assert scope.check(str(box.tmp)).ok
+    assert scope.check(str(secret)).reason == "denied"  # 凭据硬拦照旧
+    assert scope.check(str(key)).reason == "denied"
+    assert scope.check("~/.ssh/id_rsa").reason == "denied"
+
+
+def test_desktop_and_cli_sessions_keep_their_read_scope(box):
+    from tavotto.engine.fixtools import FixContext
+
+    outside = box.tmp / "elsewhere" / "data.csv"
+    outside.parent.mkdir()
+    outside.write_text("a\n", encoding="utf-8")
+    ctx = FixContext(session_id="s", project_root=box.proj, home=box.home)
+    assert ctx.scope.check(str(outside)).reason == "outside_scope"  # 桌面 / CLI 不变
+    assert ctx.scope.check(str(box.proj / "fig.py")).ok

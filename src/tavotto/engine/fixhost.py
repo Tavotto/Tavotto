@@ -273,6 +273,7 @@ def start(
         ctx_kwargs={
             **environment_of(sess),
             "host": True,
+            "read_unrestricted": True,
             **(hooks or {}),
         },
     )

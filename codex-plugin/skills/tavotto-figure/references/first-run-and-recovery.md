@@ -53,6 +53,7 @@ tavotto codex install     # 修：把已装副本的启动命令钉到一个验�
 `propose_fix` 的方案，第一次调用只回预览（`executed:false`），把 `next.question` 原样问用户；用户同意后，用**完全相同**的 `tool` 与 `arguments`
 带 `explicit_confirm=true` 再调才执行（参数改一个字要重新预览，不要替用户点头）。`ask_user` 的问题同样原样交给用户。
 修完用 `tavotto_open_figure` 重新打开确认——这里没有验证运行，`finish` 回的 `verified:false` 就是这个意思；不修了用 `mode=finish` 结束会话。
+开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。
 没有文件选择框（`pick_file`）：要用户指认文件就让他把路径告诉你，再放进 `arguments`。工具列表里没有 `tavotto_fix` 时（旧版 Tavotto）才回到上面「告诉用户装哪个包」。
 
 ## 工具在、引擎不可用（`tavotto_health` 回 `ok: false`）

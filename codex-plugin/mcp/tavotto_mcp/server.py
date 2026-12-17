@@ -1086,7 +1086,7 @@ def _fix_tool() -> dict:
             "（参数改一个字要重新预览；不要替用户点头）。ask_user 的问题同样原样交给用户。"
             "改完用 tavotto_open_figure 重新打开确认真的好了（这里没有验证运行，finish 回的 verified:false 就是这个意思），"
             "再 mode=tool 调 finish 收尾；放弃用 mode=finish。mode=status 可带 describe=[工具名…] 取某些工具的完整参数结构。"
-            "不给 pick_file（文件选择框）与反馈诊断包。"
+            "不给 pick_file（文件选择框）与反馈诊断包。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
         ),
         "inputSchema": {
             "type": "object",

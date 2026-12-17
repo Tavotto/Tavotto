@@ -254,8 +254,10 @@ class FixContext:
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
     #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`）。
-    #: 读取范围与桌面 / CLI 会话同一份（维护者 Desk 卡 c-9a8370a467：宿主修复不再由 Tavotto 收窄目录，能读哪些由宿主自己的权限决定）
+    #: 读取范围：宿主会话 Tavotto 不限（`read_unrestricted`，Desk 卡 c-72ead3ca20），桌面 / CLI 会话保持原样
     host: bool = False
+    #: 宿主会话：读取范围不限（只留凭据硬拦），见 `ReadScope(unrestricted=…)`；桌面 / CLI 不设
+    read_unrestricted: bool = False
     #: 宿主里这一次调用已被用户点过头（`fixhost` 的两步确认：预览过同一份工具 + 参数）；只在 `call_tool` 那一次调用里为真，
     #: `fixhost` 的 `ask` 据此对「批准」类卡片答 yes，其余一律不替用户答
     host_confirmed: bool = False
@@ -271,6 +273,7 @@ class FixContext:
             env_prefixes=self.env_prefixes,
             extra_deny=self.extra_deny,
             case_insensitive=self.case_insensitive,
+            unrestricted=self.read_unrestricted,
         )
 
     @classmethod

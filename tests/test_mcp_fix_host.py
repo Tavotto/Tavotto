@@ -117,6 +117,19 @@ def test_tool_is_absent_and_refuses_when_the_engine_has_no_fixhost(monkeypatch):
     assert _code(res) == "fix_unavailable"
 
 
+PRIVACY = "修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
+
+
+def test_privacy_sentence_is_in_the_tool_description_and_the_reference_verbatim():
+    tools = {t["name"]: t for t in server._tools()}
+    assert PRIVACY in tools["tavotto_fix"]["description"]
+    ref = (
+        Path(__file__).resolve().parent.parent
+        / "codex-plugin/skills/tavotto-figure/references/first-run-and-recovery.md"
+    )
+    assert PRIVACY in ref.read_text(encoding="utf-8")
+
+
 def test_degraded_server_knows_the_tool_name():
     import importlib.util
 
@@ -175,22 +188,19 @@ def test_run_report_carries_the_recorded_open_failure(project):
     assert "missing_dependency" in body["result"]
 
 
-def test_read_scope_is_not_narrowed_by_tavotto_but_credentials_stay_denied(
+def test_read_scope_is_unrestricted_in_the_host_but_credentials_stay_denied(
     project, fresh, tmp_path_factory
 ):
-    """维护者 Desk 卡 c-9a8370a467（scope=关）：宿主修复不再收窄读取目录，与桌面 / CLI 会话同一份范围；凭据硬拦照旧。"""
+    """维护者 Desk 卡 c-72ead3ca20（scope=none，只限宿主）：主目录外的路径可读；凭据文件仍被拒。"""
     (project / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (project / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
-    home_data = Path(os.environ["HOME"]) / "analysis" / "d.csv"
-    home_data.parent.mkdir()
-    home_data.write_text("x\n", encoding="utf-8")
+    elsewhere = tmp_path_factory.mktemp("elsewhere") / "d.csv"  # 既不在项目、也不在（假）主目录里
+    elsewhere.write_text("x\n", encoding="utf-8")
     fix_id = _start(project)["fix_id"]
     inside = _body(_tool(fix_id, "read_file", {"path": "data.csv"}))
     assert inside["ok"] is True and "a,b" in inside["result"]
-    elsewhere = _body(_tool(fix_id, "read_file", {"path": str(home_data)}))
-    assert (
-        elsewhere["ok"] is True and "x" in elsewhere["result"]
-    )  # 主目录里的数据目录：不再被收窄挡掉
+    outside = _body(_tool(fix_id, "read_file", {"path": str(elsewhere)}))
+    assert outside["ok"] is True and "x" in outside["result"]
     denied = _body(_tool(fix_id, "read_file", {"path": ".env"}))
     assert denied["ok"] is False and denied["code"] == "denied"
 

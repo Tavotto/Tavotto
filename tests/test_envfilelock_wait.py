@@ -59,7 +59,7 @@ def test_waits_until_the_other_side_lets_go_then_carries_on_and_reports_progress
         with envfilelock.hold("k", py):
             got_after = time.monotonic() - t0
     assert got_after >= 0.1  # 真的等了，没有立刻拒
-    assert seen[0] == envfilelock.WAIT_NOTICE and seen[-1] == "" and len(seen) >= 3
+    assert seen[0] == envfilelock.NOTIFY_WAITING and seen[-1] == "" and len(seen) >= 3
 
 
 def test_gives_up_after_the_time_limit_with_one_sentence_and_a_flag(tmp_path, monkeypatch):
@@ -71,9 +71,29 @@ def test_gives_up_after_the_time_limit_with_one_sentence_and_a_flag(tmp_path, mo
         with pytest.raises(envlease.EnvironmentBusy) as e, envfilelock.hold("k", py):
             raise AssertionError("不该进到这里")
         assert time.monotonic() - t0 < 3
-        assert e.value.extra.get("timed_out") is True and str(e.value) == envfilelock.TIMEOUT_NOTICE
+        assert (
+            e.value.extra.get("timed_out") is True and str(e.value) == envfilelock.TIMEOUT_MESSAGE
+        )
     finally:
         h.release()
+
+
+def test_timeout_tells_the_ui_with_a_timeout_state_that_is_not_cleared_afterwards(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(envfilelock, "WAIT_TIMEOUT", 0.15)
+    py = str(tmp_path / "py")
+    h = Holder(py)
+    seen: list[str] = []
+    try:
+        with pytest.raises(envlease.EnvironmentBusy), envfilelock.wait_policy(notify=seen.append):
+            with envfilelock.hold("k", py):
+                pass
+    finally:
+        h.release()
+    assert (
+        seen[-1] == envfilelock.NOTIFY_TIMEOUT and "" not in seen
+    )  # 界面停在「没等到」那一句，不被「不再等」冲掉
 
 
 def test_cancel_stops_the_wait_with_a_cancelled_code(tmp_path):
@@ -121,7 +141,7 @@ def test_fix_installer_waits_then_installs_once_the_other_side_is_done(tmp_path,
     threading.Timer(0.2, h.release).start()
     res = executors.run_installer(ctx, py, ["colorcet"])
     assert res["ok"] is True and calls == ["colorcet"]
-    assert envfilelock.WAIT_NOTICE in shown and shown[-1] == ""
+    assert envfilelock.NOTIFY_WAITING in shown and shown[-1] == ""
 
 
 def test_fix_installer_times_out_without_running_pip(tmp_path, monkeypatch):
@@ -137,7 +157,7 @@ def test_fix_installer_times_out_without_running_pip(tmp_path, monkeypatch):
     assert (
         res["ok"] is False
         and res["code"] == "env_busy"
-        and res["detail"] == envfilelock.TIMEOUT_NOTICE
+        and res["detail"] == envfilelock.TIMEOUT_MESSAGE
     )
     assert calls == []
 
@@ -171,8 +191,10 @@ def test_fix_session_wires_the_wait_notice_into_session_activity(tmp_path):
         ctx_kwargs={"home": tmp_path / "h"},
     )
     try:
-        s.ctx.on_wait(envfilelock.WAIT_NOTICE)
-        assert s.activity["phase"] == "waiting" and s.activity["detail"] == envfilelock.WAIT_NOTICE
+        s.ctx.on_wait(envfilelock.NOTIFY_WAITING)
+        assert s.activity["phase"] == "waiting"
+        s.ctx.on_wait(envfilelock.NOTIFY_TIMEOUT)
+        assert s.activity["phase"] == "wait_timeout"
         s.ctx.on_wait("")
         assert s.activity["phase"] == "running"
     finally:

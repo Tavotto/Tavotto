@@ -313,6 +313,18 @@ describe('进度与卡住（D3）', () => {
     expect((await render(entry(CARDS.activity))).querySelector('[data-title]')?.textContent).toBe('Installing colorcet')
   })
 
+  it('另一处正在装同一个环境：排队等与等满时限各有一句（中英都有），不显示成通用一句', async () => {
+    const wait = (phase: 'waiting' | 'wait_timeout') =>
+      entry({ phase: 'running', activity: { tool: 'install_packages', phase, detail: '', at_ms: 1 } })
+    const title = async (phase: 'waiting' | 'wait_timeout') =>
+      (await render(wait(phase))).querySelector('[data-title]')?.textContent
+    expect(await title('waiting')).toBe('正在等待另一处安装完成…')
+    expect(await title('wait_timeout')).toBe('另一处的安装仍未完成，可以稍后重试，或取消本次操作。')
+    await setLocale('en-US')
+    expect(await title('waiting')).toBe('Waiting for another installation to finish…')
+    expect(await title('wait_timeout')).toBe("The other installation hasn't finished. Try again later, or cancel this.")
+  })
+
   it('运行中是一块任务清单：固定四步、走到哪听后端的 stage；第 2 轮写在进行中那步的胶囊里；没有进度条', async () => {
     const steps = (card: Element) =>
       [...card.querySelectorAll('[data-ai-fix-steps] [data-task-step]')].map(

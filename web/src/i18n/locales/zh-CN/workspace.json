@@ -1980,6 +1980,8 @@
         "switch_execution": "正在调整运行方式",
         "select_environment": "正在切换环境",
         "verify_candidate_environment": "正在用你的脚本验证新环境",
+        "waiting": "正在等待另一处安装完成…",
+        "waitTimeout": "另一处的安装仍未完成，可以稍后重试，或取消本次操作。",
         "convert_script": "正在生成可编辑版本",
         "link_data_file": "正在接入数据文件",
         "set_run_arguments": "正在填写运行参数",

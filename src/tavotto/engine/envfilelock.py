@@ -6,7 +6,7 @@
 
 拿不到锁 = 另一个进程正在改这个环境。两种处置（维护者 Desk 卡 c-9a8370a467 `lock=wait`）：
 
-* **桌面（缺省）排队等**：每 `WAIT_INTERVAL` 秒再试一次，经 `notify` 告诉界面「正在等另一处装完」，等满 `WAIT_TIMEOUT` 抛带 `timed_out` 的
+* **桌面（缺省）排队等**：每 `WAIT_INTERVAL` 秒再试一次，经 `notify` 告诉界面「正在等待另一处安装完成…」，等满 `WAIT_TIMEOUT` 抛带 `timed_out` 的
   `EnvironmentBusy`（一句话 + 下一步：重试 / 取消），取消（`cancel` 事件）抛 `code="cancelled"`；等待期间每次轮询都经 `notify` 报活，不会被看门狗当成卡死；
 * **宿主（MCP 进程）不等**：直接抛 `EnvironmentBusy(environment_mutating)`，由 `fixhost` 回 `next: ask_user`（宿主的调用不能挂十分钟）。
 锁文件建不出来（只读盘、权限）时**放行**：这把锁是额外的保护，不能反过来让修复整体不可用。纯标准库。
@@ -31,9 +31,15 @@ WAIT_INTERVAL = 2.0
 WAIT_TIMEOUT = 600.0
 #: 缺省是否排队等：桌面 True；宿主（MCP 进程）在起修复会话时改成 False（`fixhost.start`）
 DEFAULT_WAIT = True
-#: 界面文案——**占位，待文案卡定稿**（Desk 卡 c-9a8370a467 要求新增界面文案先过文案卡；这里不是最终措辞）
-WAIT_NOTICE = "正在等另一处装完"
-TIMEOUT_NOTICE = "等了很久，另一处还没装完。可以稍后重试，或取消这次操作。"
+#: 给 `notify` 的状态码（界面按它显示 i18n 文案 `activity.waiting` / `activity.waitTimeout`，引擎不写用户可见的句子）：
+#: 正在排队等 / 等满时限 / 不再等（空串）
+NOTIFY_WAITING = "waiting"
+NOTIFY_TIMEOUT = "timeout"
+#: 等满时限的异常消息：给模型看的英文（用户看到的是界面那句）
+TIMEOUT_MESSAGE = (
+    "The installation in this environment by another Tavotto window or session is still not finished after "
+    "waiting. Nothing was changed. Try again later, or cancel this operation."
+)
 CANCELLED_CODE = "cancelled"
 
 _policy: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
@@ -43,7 +49,7 @@ _policy: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
 
 @contextlib.contextmanager
 def wait_policy(*, wait: bool | None = None, cancel: threading.Event | None = None, notify=None):
-    """这一段代码里（同线程 / 同上下文）取环境锁时的处置：是否排队等、可取消的事件、给界面报进度的回调 `notify(text)`（空串 = 不再等）。"""
+    """这一段代码里（同线程 / 同上下文）取环境锁时的处置：是否排队等、可取消的事件、给界面报进度的回调 `notify(状态码)`（`NOTIFY_*`；空串 = 不再等）。"""
     outer = (
         _policy.get() or {}
     )  # 没说的项沿用外层的（宿主的 `wait=False` 不能被里层执行器的 `cancel` / `notify` 设置冲掉）
@@ -122,9 +128,10 @@ def _wait_for(fd: int) -> None:
                 pass
 
     deadline = time.monotonic() + WAIT_TIMEOUT
+    timed_out = False
     try:
         while True:
-            say(WAIT_NOTICE)
+            say(NOTIFY_WAITING)
             if cancel is not None:
                 if cancel.wait(WAIT_INTERVAL):
                     raise envlease.EnvironmentBusy(
@@ -135,9 +142,10 @@ def _wait_for(fd: int) -> None:
             if _try_lock(fd):
                 return
             if time.monotonic() >= deadline:
-                raise _busy(TIMEOUT_NOTICE, timed_out=True)
+                timed_out = True
+                raise _busy(TIMEOUT_MESSAGE, timed_out=True)
     finally:
-        say("")
+        say(NOTIFY_TIMEOUT if timed_out else "")
 
 
 @contextlib.contextmanager

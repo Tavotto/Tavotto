@@ -84,6 +84,10 @@ SERVER_SEARCH_RULE = (
 
 #: 卡住检测（秒；测试里改小）。ADR 0149 D3：任何一种模式都不许静默挂着
 DELIVER_WAIT = 20.0  # CLI 报「MCP 工具调用开始」后应用这边这么久没收到回调 = 工具没送达（多半在等 CLI 自己的审批）
+_WAIT_PHASES = {
+    "waiting": "waiting",
+    "timeout": "wait_timeout",
+}  # `envfilelock` 的状态码 -> 会话活动 phase
 STALL_IDLE = 120.0  # 没有工具在跑、没有 CLI 输出 / 模型事件这么久 = 卡住
 HOST_IDLE = 1800.0  # 宿主驱动的会话：没有调用这么久 = 宿主不再回来了（它在等用户回话，不能按 STALL_IDLE 算卡住）
 STALL_HARD = 300.0  # 卡住持续这么久自动取消，outcome=failed，原因码 = 卡住的原因
@@ -989,7 +993,7 @@ class FixSessions:
         ctx.on_wait = lambda text: self._activity(
             s,
             (s.activity or {}).get("tool") or "install_packages",
-            "waiting" if text else "running",
+            _WAIT_PHASES.get(text, "running"),
             text,
         )
         ctx.locale = locale if isinstance(locale, str) else ""

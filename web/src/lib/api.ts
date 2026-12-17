@@ -6362,7 +6362,7 @@ export interface AiFixState {
   steps: number
   seq: number
   /** 最近一次工具活动（界面按 tool 映射成一句话）；还没有 = null。`detail` 只可能是包名 / 模块名 */
-  activity?: { tool: string; phase: 'start' | 'end' | 'denied'; detail: string; at_ms: number } | null
+  activity?: { tool: string; phase: 'start' | 'end' | 'denied' | 'running' | 'waiting' | 'wait_timeout'; detail: string; at_ms: number } | null
   /** 现在卡住了：`reason` 闭集；没卡住 = null */
   stalled?: { reason: 'cli_waiting_approval' | 'cli_tool_not_delivered' | 'stalled'; detail: string } | null
   /**

@@ -27,9 +27,11 @@ order: 56
   **完全相同的 `tool` 与 `arguments`** 带 `explicit_confirm=true` 再调才执行。预览按 `sha256(工具 + 规范化参数)` 对号，一次性、30 分钟有效、至多 16 份；
   没有预览就带 `explicit_confirm` 也只回预览。执行中弹出的 `approve` 卡仅在已确认的调用里答是（`ctx.host_confirmed`，调用结束即清）。
   **`outward` 联网只读工具**（`check_package_availability` / `search_fix_references` / `read_reference`）不在宿主里多加预审，照桌面同一套分级（`outward=same`）：工具自己的批准卡把关，同一会话同意过一次就不再问，卡落成预览。`ask_user` 的 `choice` 卡不自动答：回 `needs_user_answer` + `next: ask_user`，把问题原样交给用户。
-- **读取范围不收窄**（维护者 Desk 卡 c-9a8370a467 `scope=关`：「宿主修复的目录直接放宽，能够读取的目录直接由宿主规定，我们不规定」）：宿主会话与
-  桌面 / CLI 会话同一份 `ReadScope`；Tavotto 不再按项目 / 解释器前缀 / 授权工作区收窄。保留的底线：凭据硬拦（`DENY_*`）照旧、写入不出受管目录、
-  动手类工具（`user_env` / `listed`）仍两步确认。项目路径本身仍要过 `check_scope`（那是打开哪张图的授权，不是读取范围）。
+- **读取范围：宿主会话 Tavotto 不限**（维护者 Desk 卡 c-72ead3ca20 `scope=none`，覆盖此前 c-9a8370a467 的「同桌面」；**只限宿主会话**）：
+  `FixContext.read_unrestricted=True` -> `ReadScope(unrestricted=True)` 不再拦「在不在可读根里」（不限主目录、项目、解释器前缀），能读哪些由宿主自己的权限决定。
+  **只保留凭据硬拦**（`DENY_*` 名单与 Tavotto 自己的密钥位置）。桌面 / CLI 会话不传该参数，范围不变。动手类工具（`user_env` / `listed`）仍两步确认；
+  项目路径本身仍要过 `check_scope`（那是打开哪张图的授权，不是读取范围）。
+- **隐私一句**（维护者定稿原文，逐字）：「修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。」——工具说明与 `first-run-and-recovery.md` 都有，开始前由模型转告用户。
 - **不给的三个工具各有出路**（`fixhost.WITHHELD_ROUTES`，回 `tool_unavailable` + `next: ask_user`）：`convert_script` →「在 Tavotto 里点『重建为可编辑图』」
   （第 3 期补齐）；`prepare_diagnostics` →「在 Tavotto 里点『联系作者』并附诊断」（第 11 期补齐）；`pick_file` → 请用户直接说出路径。
 - **跨进程环境锁**：`envlease` 只在进程内有效，桌面修复与宿主修复互相看不见；`pool.mutating_environment` 现在同时取 `envfilelock.hold`
@@ -37,7 +39,7 @@ order: 56
   （修复工具装 / 卸包、依赖准备）共用它。拿不到锁时（`lock=wait`，同卡）：**桌面排队等**——每 2 s 重试、界面显示「正在等另一处装完」
   （经 `ctx.on_wait` 记成会话活动，轮询算进展、不被看门狗当卡住），等满 10 分钟给一句话 + 下一步（重试 / 取消），取消事件置位即停（`cancelled`）；
   **宿主不等**（MCP 进程里 `DEFAULT_WAIT=False`，`fixhost.call` 显式 `wait=False`），回 `executed:false` + `next: ask_user`「Tavotto 里正在修这个环境，等它完成后再试？」。
-  界面文案（`WAIT_NOTICE` / `TIMEOUT_NOTICE`）目前是**占位，待文案卡定稿**。未覆盖：`run_command`（任意命令）、`install_system_component`、`change_python`（只另建一代受管环境）。
+  界面文案走 i18n（`workspace.json` 的 `prep.aiFix.activity.waiting` / `waitTimeout`，中英两份；引擎只发状态码 `waiting` / `timeout`，会话活动 phase 为 `waiting` / `wait_timeout`）。未覆盖：`run_command`（任意命令）、`install_system_component`、`change_python`（只另建一代受管环境）。
 - **没有验证运行**：宿主会话没有 `application_runner`，`finish(fixed)` 回 `verified: false` 并指向重新 `tavotto_open_figure`。
 - **失败里的 `next`**：`missing_dependency` 与带 `missing_input` 的打开失败，桥在引擎带 `fixhost` 时附 `fix_target`（项目 + 项目相对脚本）、
   记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的
