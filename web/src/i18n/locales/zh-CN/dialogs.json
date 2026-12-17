@@ -204,7 +204,8 @@
     "sourceStyle": {
       "open": "将样式写入 R 脚本…",
       "title": "将样式写入 R 脚本",
-      "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+      "saveFailed": "排版没能保存，暂时无法写入脚本。",
+      "needProject": "这份排版还没有存进项目，存进项目后即可写入脚本。",
       "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…",
       "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
       "commit": "修改脚本",

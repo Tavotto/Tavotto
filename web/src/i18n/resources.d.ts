@@ -2035,10 +2035,11 @@ export default interface Resources {
         "commit": "修改脚本",
         "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
         "done": "脚本和项目排版已更新，两处备份均已保存。",
+        "needProject": "这份排版还没有存进项目，存进项目后即可写入脚本。",
         "open": "将样式写入 R 脚本…",
         "reopen": "重新打开已保存的排版即可查看新版本。",
         "restore": "恢复脚本和排版",
-        "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+        "saveFailed": "排版没能保存，暂时无法写入脚本。",
         "title": "将样式写入 R 脚本",
         "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…"
       },
