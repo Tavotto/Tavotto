@@ -21,6 +21,15 @@ from support import hang_watchdog as hw
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _isolate_from_shard_evidence(monkeypatch):
+    """CI 的分片 pytest 步骤设了 TAVOTTO_TEST_EVIDENCE_DIR：本文件里进程内的单元用例会故意走一遍
+    挂死 / 会话超时报告（exit 被注入、进程不退），不隔离就会往真分片的 hang-report.txt 追加一份
+    「某用例挂死」的假报告，跟着 artifact 上传，误导之后看证据的人。真起内层会话的用例经 `_inner`
+    另给环境，不受影响。"""
+    monkeypatch.delenv(hw.EVIDENCE_ENV, raising=False)
+
+
 CONFTEST = """
 import importlib.util, sys
 sys.path.insert(0, {tests!r})
@@ -305,3 +314,9 @@ def test_session_report_reaches_exit_even_when_the_writer_raises():
     codes = []
     hw.session_report_and_exit(hw.Progress(), 7, write=boom, exit_fn=codes.append)
     assert codes == [hw.HANG_EXIT_CODE]
+
+
+def test_unit_cases_never_write_into_the_real_shard_evidence_dir():
+    """回归（#3072 评审）：即使外层分片设了证据目录，本文件的进程内用例也看不到它。"""
+    assert hw.EVIDENCE_ENV not in os.environ
+    assert not hw.evidence_dir()
