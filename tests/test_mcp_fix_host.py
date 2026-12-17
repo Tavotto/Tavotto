@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
-from tavotto.engine import fixhost, pool  # noqa: E402
+from tavotto.engine import fixhost, fixsession, pool  # noqa: E402
 from tavotto_mcp import bridge, nextstep, server  # noqa: E402
 from test_mcp_server import _body, _call, _clean_sessions, project  # noqa: E402, F401
 
@@ -175,18 +175,22 @@ def test_run_report_carries_the_recorded_open_failure(project):
     assert "missing_dependency" in body["result"]
 
 
-def test_read_tools_work_inside_the_project_and_refuse_outside_and_credentials(
-    project, tmp_path_factory
+def test_read_scope_is_not_narrowed_by_tavotto_but_credentials_stay_denied(
+    project, fresh, tmp_path_factory
 ):
+    """维护者 Desk 卡 c-9a8370a467（scope=关）：宿主修复不再收窄读取目录，与桌面 / CLI 会话同一份范围；凭据硬拦照旧。"""
     (project / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (project / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
-    elsewhere = tmp_path_factory.mktemp("elsewhere")
-    (elsewhere / "secret_data.csv").write_text("x\n", encoding="utf-8")
+    home_data = Path(os.environ["HOME"]) / "analysis" / "d.csv"
+    home_data.parent.mkdir()
+    home_data.write_text("x\n", encoding="utf-8")
     fix_id = _start(project)["fix_id"]
     inside = _body(_tool(fix_id, "read_file", {"path": "data.csv"}))
     assert inside["ok"] is True and "a,b" in inside["result"]
-    outside = _body(_tool(fix_id, "read_file", {"path": str(elsewhere / "secret_data.csv")}))
-    assert outside["ok"] is False and outside["code"] == "outside_scope"
+    elsewhere = _body(_tool(fix_id, "read_file", {"path": str(home_data)}))
+    assert (
+        elsewhere["ok"] is True and "x" in elsewhere["result"]
+    )  # 主目录里的数据目录：不再被收窄挡掉
     denied = _body(_tool(fix_id, "read_file", {"path": ".env"}))
     assert denied["ok"] is False and denied["code"] == "denied"
 
@@ -231,19 +235,44 @@ def test_every_gated_tier_is_gated_in_the_host(project):
     fix_id = started["fix_id"]
     offered = {t["name"] for t in started["tools"]}
     gated = {n for n in offered if REGISTRY[n].tier in fixhost.GATED_TIERS}
-    # 三档里每一个本会话给得到的工具都在（R 专用的 install_r_packages 与被扣下的 prepare_diagnostics 不在 Python 宿主会话里）
+    # `user_env` / `listed` 两档里本会话给得到的工具都在（R 专用的 install_r_packages 不在 Python 宿主会话里）。
+    # `outward`（联网只读）不在这里：按桌面同一套确认规则，由工具自己的批准卡把关（见下一条，Desk 卡 c-9a8370a467 `outward=same`）
     assert gated == {
         "install_packages",
         "run_command",
         "select_environment",
         "install_system_component",
-        "check_package_availability",
-        "search_fix_references",
-        "read_reference",
     }
     for name in sorted(gated):
         res = _body(_tool(fix_id, name, {}))
         assert res["status"] == "needs_confirmation" and res["executed"] is False, name
+
+
+def test_outward_read_tools_follow_the_desktop_rule_ask_once_per_session(project):
+    """联网只读工具（outward）与桌面同一分级：工具自己的批准卡把关，同一会话同意过一次就不再问；不在宿主里多加一道每次都问。"""
+    from tavotto.engine import packagecheck
+
+    started = _start(project)
+    fix_id = started["fix_id"]
+    ctx = fixsession.SESSIONS.session(fix_id, fixhost._SCOPES[fix_id]).ctx
+    ran = []
+
+    def dry_run(python, canonical, cancel):
+        ran.append(canonical)
+        return {"code": "dependency_not_found", "out": "", "source": "default", "index_url": None}
+
+    ctx.package_check = packagecheck.PackageCheckHooks(dry_run=dry_run)
+    args = {"env": "e", "package": "colorcet"}
+    first = _body(_tool(fix_id, "check_package_availability", args))
+    assert (
+        first["status"] == "needs_confirmation" and first["executed"] is False
+    )  # 工具自己的批准卡 -> 预览
+    assert ran == [] and ctx.package_check_approved is False
+    _tool(fix_id, "check_package_availability", args, confirm=True)  # 用户同意：这一次执行
+    assert ctx.package_check_approved is True and ran
+    ran.clear()
+    again = _body(_tool(fix_id, "check_package_availability", {**args, "package": "seaborn"}))
+    assert again.get("status") != "needs_confirmation" and ran  # 同一会话不再问
 
 
 def test_propose_fix_becomes_ask_user_and_confirmation_unlocks_approved_installs(project, fresh):
@@ -355,6 +384,10 @@ def test_install_is_refused_while_another_process_mutates_the_same_environment(
     )
     holder = other_process(str(py))
     fix_id = _start(project)["fix_id"]
+    # 缺省值只是第二道保险：这里改回「等」，证明宿主一次调用自己显式不等（挂十分钟的话这条会超时）
+    from tavotto.engine import envfilelock
+
+    monkeypatch.setattr(envfilelock, "DEFAULT_WAIT", True)
     _tool(fix_id, "install_packages", INSTALL)  # 预览
     busy = _body(_tool(fix_id, "install_packages", INSTALL, confirm=True))
     assert busy["code"] == "env_busy" and busy["executed"] is False and busy["ok"] is False

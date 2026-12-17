@@ -401,11 +401,7 @@ class ReadScope:
         env_prefixes: Iterable[str | os.PathLike] = (),
         extra_deny: Iterable[str | os.PathLike] | None = None,
         case_insensitive: bool | None = None,
-        include_home: bool = True,
-        extra_roots: Iterable[str | os.PathLike] = (),
     ) -> None:
-        """`include_home=False`（宿主里的修复会话，ADR 0248 §五）：主目录不整个算可读根，只剩项目、解释器前缀与
-        `extra_roots`（宿主已授权的工作区根）。主目录仍用来展开 `~` 与摆硬拦表，凭据位置照旧整棵拦。"""
         if case_insensitive is None:
             case_insensitive = os.name == "nt" or sys.platform == "darwin"
         self._ci = case_insensitive
@@ -413,12 +409,7 @@ class ReadScope:
         self._proj_orig = os.path.realpath(os.fspath(project_root))
         self.home = self._real(home)
         self.project_root = self._real(project_root)
-        self._roots = (
-            ([self.home] if include_home else [])
-            + [self.project_root]
-            + [self._real(p) for p in env_prefixes]
-            + [self._real(p) for p in extra_roots]
-        )
+        self._roots = [self.home, self.project_root] + [self._real(p) for p in env_prefixes]
         secret = _tavotto_secret_paths() if extra_deny is None else [Path(p) for p in extra_deny]
         deny: list[str] = []
         for rel in DENY_HOME_RELATIVE:

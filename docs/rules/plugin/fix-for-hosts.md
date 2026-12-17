@@ -16,25 +16,28 @@ order: 56
   取完整参数结构；`finish` 取消 / 取回已收尾的结果。引擎没有 `fixhost` 时工具不出现、调用回 `fix_unavailable`（`fixhost` 是**可选引擎模块**，
   只经 `_optional_engine`，登记在 `OPTIONAL_ENGINE_MODULES`）。工具名**不进** `usage.TOOLS`（走 `other` 桶，不升 `CONSENT_VERSION`）；
   降级 server 的 `NORMAL_TOOLS` 要有它。
-- **会话放在 MCP 进程里**（不是运行中的桌面 Tavotto）：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），插件进程拿不到能 POST 的凭据；
+- **会话放在 MCP 进程里**（维护者同卡 `where=plugin`：保持在插件进程，不做委托给桌面；不是运行中的桌面 Tavotto）：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），插件进程拿不到能 POST 的凭据；
   所以用同一个 `fixsession.FixSessions` 类与 `fixtools.run_tool` 在进程内起会话（`host=True`：无工作线程，宿主就是驱动者），桌面关着也能用；
   代价：桌面界面看不到这个会话，`SESSIONS.active()` 的单槽只在本进程内有效；新 `start` 会先结束这个进程里没收尾的旧宿主会话。
   空闲期限 `HOST_IDLE`（30 分钟，宿主在等用户回话），不是 CLI 的 `STALL_IDLE`。
 - **宿主不给**：`pick_file`（文件选择框）、`prepare_diagnostics`（它的 `send` 卡会谎称已上传）、`convert_script`（交接单没有消费者，第 3 期）——
   `base.HOST_WITHHELD`，`offered()` 返回 False，调用回 `tool_unavailable`。
-- **两步确认**（Agent 工具对齐 ADR §五）：档位为 `user_env` / `listed` / `outward` 的工具，与会弹批准卡的 `propose_fix` 等，宿主里**第一次调用只回预览**
+- **两步确认**（Agent 工具对齐 ADR §五）：档位为 `user_env` / `listed` 的工具，与会弹批准卡的工具（含 `propose_fix`），宿主里**第一次调用只回预览**
   （`status: needs_confirmation`、`executed: false`、`next: {action: ask_user, question}`、`confirm_with`），工具函数一次都不进；用户同意后用
   **完全相同的 `tool` 与 `arguments`** 带 `explicit_confirm=true` 再调才执行。预览按 `sha256(工具 + 规范化参数)` 对号，一次性、30 分钟有效、至多 16 份；
   没有预览就带 `explicit_confirm` 也只回预览。执行中弹出的 `approve` 卡仅在已确认的调用里答是（`ctx.host_confirmed`，调用结束即清）。
-  `ask_user` 的 `choice` 卡不自动答：回 `needs_user_answer` + `next: ask_user`，把问题原样交给用户。
-- **读取范围收紧**：`ReadScope(include_home=False, extra_roots=授权工作区根)`——项目、解释器前缀、已授权根可读，主目录其余部分不可读；
-  凭据硬拦（`DENY_*`）照旧。本机范围放开（`local_scope_active()`，ADR 0009 §1b）时才 `read_home=True`。
+  **`outward` 联网只读工具**（`check_package_availability` / `search_fix_references` / `read_reference`）不在宿主里多加预审，照桌面同一套分级（`outward=same`）：工具自己的批准卡把关，同一会话同意过一次就不再问，卡落成预览。`ask_user` 的 `choice` 卡不自动答：回 `needs_user_answer` + `next: ask_user`，把问题原样交给用户。
+- **读取范围不收窄**（维护者 Desk 卡 c-9a8370a467 `scope=关`：「宿主修复的目录直接放宽，能够读取的目录直接由宿主规定，我们不规定」）：宿主会话与
+  桌面 / CLI 会话同一份 `ReadScope`；Tavotto 不再按项目 / 解释器前缀 / 授权工作区收窄。保留的底线：凭据硬拦（`DENY_*`）照旧、写入不出受管目录、
+  动手类工具（`user_env` / `listed`）仍两步确认。项目路径本身仍要过 `check_scope`（那是打开哪张图的授权，不是读取范围）。
 - **不给的三个工具各有出路**（`fixhost.WITHHELD_ROUTES`，回 `tool_unavailable` + `next: ask_user`）：`convert_script` →「在 Tavotto 里点『重建为可编辑图』」
   （第 3 期补齐）；`prepare_diagnostics` →「在 Tavotto 里点『联系作者』并附诊断」（第 11 期补齐）；`pick_file` → 请用户直接说出路径。
 - **跨进程环境锁**：`envlease` 只在进程内有效，桌面修复与宿主修复互相看不见；`pool.mutating_environment` 现在同时取 `envfilelock.hold`
   （数据目录 `env-locks/` 下按环境路径的 flock / msvcrt 非阻塞文件锁，进程退出由系统释放；锁文件建不出来时放行）。所有往环境写包的路径
-  （修复工具装 / 卸包、依赖准备）共用它。拿不到 = `EnvironmentBusy`，安装执行器回 `env_busy`，宿主收到 `executed:false` +
-  `next: ask_user`「Tavotto 里正在修这个环境，等它完成后再试？」。未覆盖：`run_command`（任意命令）、`install_system_component`、`change_python`（只另建一代受管环境）。
+  （修复工具装 / 卸包、依赖准备）共用它。拿不到锁时（`lock=wait`，同卡）：**桌面排队等**——每 2 s 重试、界面显示「正在等另一处装完」
+  （经 `ctx.on_wait` 记成会话活动，轮询算进展、不被看门狗当卡住），等满 10 分钟给一句话 + 下一步（重试 / 取消），取消事件置位即停（`cancelled`）；
+  **宿主不等**（MCP 进程里 `DEFAULT_WAIT=False`，`fixhost.call` 显式 `wait=False`），回 `executed:false` + `next: ask_user`「Tavotto 里正在修这个环境，等它完成后再试？」。
+  界面文案（`WAIT_NOTICE` / `TIMEOUT_NOTICE`）目前是**占位，待文案卡定稿**。未覆盖：`run_command`（任意命令）、`install_system_component`、`change_python`（只另建一代受管环境）。
 - **没有验证运行**：宿主会话没有 `application_runner`，`finish(fixed)` 回 `verified: false` 并指向重新 `tavotto_open_figure`。
 - **失败里的 `next`**：`missing_dependency` 与带 `missing_input` 的打开失败，桥在引擎带 `fixhost` 时附 `fix_target`（项目 + 项目相对脚本）、
   记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的

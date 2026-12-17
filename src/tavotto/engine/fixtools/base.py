@@ -253,14 +253,14 @@ class FixContext:
     locale: str = ""
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
-    #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`），
-    #: 读取范围由 `read_home` / `extra_read_roots` 收紧到项目 + 解释器前缀 + 宿主已授权的工作区根（桌面 / CLI 会话保持原样）
+    #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`）。
+    #: 读取范围与桌面 / CLI 会话同一份（维护者 Desk 卡 c-9a8370a467：宿主修复不再由 Tavotto 收窄目录，能读哪些由宿主自己的权限决定）
     host: bool = False
     #: 宿主里这一次调用已被用户点过头（`fixhost` 的两步确认：预览过同一份工具 + 参数）；只在 `call_tool` 那一次调用里为真，
     #: `fixhost` 的 `ask` 据此对「批准」类卡片答 yes，其余一律不替用户答
     host_confirmed: bool = False
-    read_home: bool = True
-    extra_read_roots: list[Path] = field(default_factory=list)
+    #: 等别的进程装完环境时给界面报进度（`envfilelock`）：`fixsession` 接到会话活动上；None = 不报。参数是要显示的文字，空串 = 不再等
+    on_wait: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -271,8 +271,6 @@ class FixContext:
             env_prefixes=self.env_prefixes,
             extra_deny=self.extra_deny,
             case_insensitive=self.case_insensitive,
-            include_home=self.read_home,
-            extra_roots=self.extra_read_roots,
         )
 
     @classmethod

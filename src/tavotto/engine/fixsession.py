@@ -985,6 +985,13 @@ class FixSessions:
             attributes={"opaque": True} if s.cli else {"agent": "builtin", "opaque": False},
         )
         ctx.trace, ctx.trace_parent = s.trace, s.trace_agent
+        # 等别的进程装完这个环境时：把「正在等」记成会话活动（界面据此显示；每次轮询也算有进展，看门狗不会当成卡住）
+        ctx.on_wait = lambda text: self._activity(
+            s,
+            (s.activity or {}).get("tool") or "install_packages",
+            "waiting" if text else "running",
+            text,
+        )
         ctx.locale = locale if isinstance(locale, str) else ""
         language = language_rule(locale)
         toolset = FixToolset(

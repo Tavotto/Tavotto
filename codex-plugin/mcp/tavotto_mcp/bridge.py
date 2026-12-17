@@ -9242,7 +9242,7 @@ def run_settings_undo(undo_token: object) -> dict:
 
 
 # ------------------------------- AI 修复开放给宿主（ADR 0248 第 2 期） ---------------------------------
-# 只翻译：修复会话、快照、审计、读取范围、两步确认全在 `engine/fixhost`（桌面修复会话同一份 `fixsession` / `fixtools.run_tool`）。
+# 只翻译：修复会话、快照、审计、两步确认全在 `engine/fixhost`（桌面修复会话同一份 `fixsession` / `fixtools.run_tool`）。
 # 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
 # Tavotto 做不到；`prepsession` / `fixsession` 是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
 FIX_MODES = ("start", "tool", "status", "finish")
@@ -9369,14 +9369,11 @@ def fix_session(
             if not os.path.isdir(project):
                 raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
             rel = _run_settings_script(project, script)
-            local = local_scope_active()
             return fh.start(
                 project_root=project,
                 script=rel,
                 project_id=project_id(project),
                 failure=_FIX_FAILURES.get((os.path.realpath(project), rel)),
-                workspace_roots=[] if local else allowed_roots(),
-                read_home=local,
                 hooks={**_fix_host_hooks(project), **_fix_ctx_extras(project)},
             )
         if not isinstance(fix_id, str) or not fix_id:

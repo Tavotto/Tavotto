@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from tavotto.engine import fixhost, fixsession
-from tavotto.engine.fixtools import readscope
 
 
 @pytest.fixture
@@ -56,47 +55,6 @@ def test_host_session_is_not_stalled_by_the_cli_idle_limit_but_by_its_own(box, m
     while s.stalled is None and time.monotonic() < deadline:
         time.sleep(0.05)
     assert s.stalled and s.stalled["reason"] == fixsession.STALL_IDLE_CODE
-
-
-def test_read_scope_without_home_keeps_project_prefixes_and_extra_roots(tmp_path):
-    home = tmp_path / "home"
-    proj = home / "proj"
-    other = home / "other"
-    extra = tmp_path / "authorized"
-    prefix = tmp_path / "venv"
-    for d in (proj, other, extra, prefix):
-        d.mkdir(parents=True)
-    for d in (proj, other, extra, prefix):
-        (d / "a.txt").write_text("x", encoding="utf-8")
-    scope = readscope.ReadScope(
-        home=home,
-        project_root=proj,
-        env_prefixes=[prefix],
-        extra_roots=[extra],
-        include_home=False,
-    )
-    assert scope.check(str(proj / "a.txt")).ok
-    assert scope.check(str(prefix / "a.txt")).ok
-    assert scope.check(str(extra / "a.txt")).ok
-    assert scope.check(str(other / "a.txt")).reason == readscope.REASON_OUTSIDE
-    assert scope.check("~/proj/a.txt").ok  # `~` 仍按主目录展开
-    wide = readscope.ReadScope(home=home, project_root=proj)
-    assert wide.check(str(other / "a.txt")).ok  # 默认（桌面 / CLI 会话）不变
-    (proj / ".env").write_text("T=1", encoding="utf-8")
-    assert scope.check(str(proj / ".env")).reason == readscope.REASON_DENIED
-
-
-def test_host_context_scope_is_tight_by_default_and_follows_the_bridge_arguments(box):
-    wide_dir = box.home / "elsewhere"
-    wide_dir.mkdir()
-    (wide_dir / "d.csv").write_text("x", encoding="utf-8")
-    fix_id = _start(box)["fix_id"]
-    s = fixsession.SESSIONS.session(fix_id, "p1")
-    assert s.ctx.scope.check(str(wide_dir / "d.csv")).reason == readscope.REASON_OUTSIDE
-    fixhost.reset_for_tests()
-    fix_id = _start(box, read_home=True)["fix_id"]
-    s = fixsession.SESSIONS.session(fix_id, "p1")
-    assert s.ctx.scope.check(str(wide_dir / "d.csv")).ok
 
 
 def test_host_confirmed_only_lives_inside_the_confirmed_call(box):
@@ -176,7 +134,7 @@ def test_env_file_lock_excludes_a_second_holder_and_is_released_afterwards(box):
 
     py = str(box.tmp / "venv" / "bin" / "python")
     with envfilelock.hold("k", py):
-        with pytest.raises(envlease.EnvironmentBusy) as e:
+        with pytest.raises(envlease.EnvironmentBusy) as e, envfilelock.wait_policy(wait=False):
             with envfilelock.hold("k", py):
                 pass
         assert e.value.code == envlease.ENVIRONMENT_MUTATING
@@ -191,7 +149,7 @@ def test_pool_mutating_environment_takes_the_cross_process_lock(box):
 
     py = str(box.tmp / "venv" / "bin" / "python")
     with envfilelock.hold("x", py):
-        with pytest.raises(pool.EnvironmentBusy):
+        with pytest.raises(pool.EnvironmentBusy), envfilelock.wait_policy(wait=False):
             with pool.mutating_environment("x", py, shutdown=False):
                 raise AssertionError("不该进到这里")
 

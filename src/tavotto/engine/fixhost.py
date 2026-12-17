@@ -5,7 +5,7 @@
 宿主这一侧缺的三件事：
 
 * **起会话**：与 `POST /api/ai/fix` 同一套校验（脚本只认项目内相对路径）、同一份准备会话（`prepsession`）给出解释器与报告；
-* **两步确认**（ADR 0248 §五）：宿主没有 Tavotto 的卡片。`tier` 为 `user_env` / `listed` / `outward` 的动作与任何要弹「批准」卡的动作，
+* **两步确认**（ADR 0248 §五）：宿主没有 Tavotto 的卡片。`tier` 为 `user_env` / `listed` 的动作与任何要弹「批准」卡的动作，
   第一次调用**不执行**，只回预览 + `next: ask_user`；用户点头后用同一份 `tool` + `arguments` 带 `explicit_confirm=true` 再调才执行。
   确认绑定「预览过的那一份（工具 + 参数）」、一次性、会过期：没预览过就带 `explicit_confirm` 一样只回预览；
 * **问用户**：`ask_user` 的选择题与 `propose_fix` 的方案不阻塞，落成 `next: ask_user` 交回宿主（`pick_file` / `prepare_diagnostics` /
@@ -30,7 +30,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-from . import fixsession, fixtools, prepsession
+from . import envfilelock, fixsession, fixtools, prepsession
 from .fixtools.base import HOST_WITHHELD, offered
 
 #: 预览（两步确认的第一步）最多留几份、留多久：宿主在等用户回话，久了作废重新预览
@@ -42,7 +42,7 @@ RESULT_CHARS = 24000
 FixError = fixsession.FixError
 
 #: 需要先预览、用户点头才执行的档（ADR 0248 §五）
-GATED_TIERS = frozenset({"user_env", "listed", "outward"})
+GATED_TIERS = frozenset({"user_env", "listed"})
 
 CODE_CONFIRM = "fix_confirmation_required"
 CODE_QUESTION = "fix_user_question"
@@ -75,9 +75,6 @@ GATE_NOTES: dict[str, str] = {
     "select_environment": "把这个项目改用另一个 Python 环境运行",
     "run_command": "在你的电脑上运行这条命令",
     "install_system_component": "下载并安装一个系统组件（安装时系统会再请你确认）",
-    "check_package_availability": "联网查询这个包在软件源上能不能装、有哪些版本",
-    "search_fix_references": "把报错里脱敏后的一行发给搜索服务，查找已知的解决办法",
-    "read_reference": "联网读取一篇查到的参考资料",
 }
 
 
@@ -137,6 +134,7 @@ def _drop(fix_id: str) -> None:
 
 
 def reset_for_tests() -> None:
+    envfilelock.DEFAULT_WAIT = True  # `start` 会改成 False（MCP 进程）；测试之间不串
     fixsession.SESSIONS.reset_for_tests()
     with _STATES_LOCK:
         _STATES.clear()
@@ -223,13 +221,12 @@ def start(
     project_id: str,
     entry: str = "",
     failure: dict | None = None,
-    workspace_roots=(),
-    read_home: bool = False,
     hooks: dict | None = None,
     locale: object = None,
 ) -> dict:
     """起一个宿主修复会话，回公开状态（含 `fix_id`）。`failure`：宿主这边最近一次打开失败的 `{code, error}`（已脱敏），
     并进 `read_run_report` 的报告里。`hooks`：桥注入的 `on_*_changed` 与可替换的执行器（测试用）。"""
+    envfilelock.DEFAULT_WAIT = False  # 这是 MCP 进程：本进程里别的取环境锁的路径同样不排队
     root = Path(project_root)
     script_path = _script_in_project(root, script)
     if script_path is None:
@@ -276,8 +273,6 @@ def start(
         ctx_kwargs={
             **environment_of(sess),
             "host": True,
-            "read_home": read_home,
-            "extra_read_roots": [Path(p) for p in workspace_roots],
             **(hooks or {}),
         },
     )
@@ -490,7 +485,11 @@ def call(
         )
     st.take_card()  # 丢掉上一次调用残留的（理论上没有）
     try:
-        out = fixsession.SESSIONS.call_tool(s.id, s.token, reg.name, arguments, confirmed=confirmed)
+        # 宿主的一次调用不能挂十分钟：别的进程握着环境锁时不排队，直接回 `env_busy`（桌面那边才排队等）
+        with envfilelock.wait_policy(wait=False, cancel=s.cancel):
+            out = fixsession.SESSIONS.call_tool(
+                s.id, s.token, reg.name, arguments, confirmed=confirmed
+            )
     except fixsession.FixError as exc:
         if exc.code == "fix_tool_forbidden":
             raise fixsession.FixError("fix_session_ended", 409) from exc
