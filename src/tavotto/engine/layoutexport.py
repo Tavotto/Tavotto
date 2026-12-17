@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import agentobjects, drawingreview, layoutannotate as la
+from . import agentobjects, drawingreview, layoutannotate as la, preflight
 
 #: 桌面导出对话框「PDF 选项」的四个开关（`exportreq.ExportRequest` 同名字段；缺省全开，12-05 维护者「全部都默认启用」）
 PDF_OPTIONS = (
@@ -365,6 +365,10 @@ def canvas_spec(
             "unapplied_overrides": 0,
             "hidden": bool(o.get("hidden")),
         }
+        # 用户确认的图类（`preflight.ts rasterKindFact`：`rasterKind` 在闭集内 → `{status, basis: "user"}`，否则不写这个键）。
+        # 素材上自动识别的图类（`basis: "auto"`，只喂一条建议级提示）要读像素缓存，本入口不带：见模块说明
+        if o.get("rasterKind") in preflight.RASTER_KIND_FLOOR_KEYS:
+            spec["raster_kind"] = {"status": o["rasterKind"], "basis": "user"}
         if crop:
             spec["figure_rect_mm"] = _figure_rect(o)
         if _rotation(o) != 0 or o.get("flipH") or o.get("flipV"):

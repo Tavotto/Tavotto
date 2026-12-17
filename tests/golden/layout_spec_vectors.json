@@ -555,6 +555,240 @@
      }
     ]
    }
+  },
+  {
+   "name": "raster-kind-user-confirmed",
+   "doc": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "r1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "line_art"
+     },
+     {
+      "id": "r2",
+      "type": "panel",
+      "x": 70,
+      "y": 10,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "combination"
+     },
+     {
+      "id": "r3",
+      "type": "panel",
+      "x": 10,
+      "y": 50,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "photo"
+     },
+     {
+      "id": "r4",
+      "type": "panel",
+      "x": 70,
+      "y": 50,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "bogus"
+     },
+     {
+      "id": "r5",
+      "type": "panel",
+      "x": 130,
+      "y": 50,
+      "w": 40,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 40,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 180.0,
+     "h_mm": 90.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "r1",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r2",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       70.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "combination",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r3",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r4",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       70.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "hidden": false
+     },
+     {
+      "id": "r5",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       130.0,
+       50.0,
+       40.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "r1",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r2",
+      "type": "panel",
+      "rect_mm": [
+       70.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r3",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r4",
+      "type": "panel",
+      "rect_mm": [
+       70.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r5",
+      "type": "panel",
+      "rect_mm": [
+       130.0,
+       50.0,
+       40.0,
+       40.0
+      ],
+      "hidden": false
+     }
+    ]
+   }
   }
  ]
 }

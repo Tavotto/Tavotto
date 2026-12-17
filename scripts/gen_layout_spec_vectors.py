@@ -29,6 +29,7 @@ PANEL_KEYS = (
     "rect_mm",
     "scale",
     "px_w",
+    "raster_kind",
     "figure_rect_mm",
     "transformed",
     "hidden",
@@ -54,7 +55,13 @@ def project(spec: dict) -> dict:
 def python_spec(doc: dict) -> dict:
     canvas = {"id": "c", "page": doc["page"], "objects": doc["objects"]}
     plans = [
-        lx.PanelPlan(o["id"], o["fileId"], o.get("name") or o["fileId"], "static")
+        lx.PanelPlan(
+            o["id"],
+            o["fileId"],
+            o.get("name") or o["fileId"],
+            "static",
+            kind=o["fileKind"] if o["fileKind"] == "raster" else "pdf",
+        )
         for o in doc["objects"]
         if o.get("type") == "panel"
     ]

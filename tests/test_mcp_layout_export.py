@@ -484,3 +484,43 @@ def test_error_code_maps_to_next_even_without_an_explicit_one():
     )
     assert "在 Tavotto 里打开这份排版导出" in step["options"]
     assert nextstep.next_for("layout_export_unavailable", "tavotto_layout_export", {}, {}) is None
+
+
+def _raster_panel(proj, kind=None):
+    """一张 400 dpi 的磁盘位图面板（50 mm 宽、787 px）；`kind` 是用户确认的图类。"""
+    import pymupdf
+
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 8), False)
+    pix.set_rect(pix.irect, (255, 255, 255))
+    (proj / "Scan.png").write_bytes(pix.tobytes("png"))
+    return {
+        "id": "o_raster01",
+        "type": "panel",
+        "x": 100.0,
+        "y": 10.0,
+        "w": 50.0,
+        "h": 40.0,
+        "fileId": "Scan.png",
+        "fileKind": "raster",
+        "nativeW": 50,
+        "nativeH": 40,
+        "overrides": [],
+        "pxW": 787,
+        **({"rasterKind": kind} if kind else {}),
+    }
+
+
+def test_confirmed_line_art_panel_is_judged_by_the_line_art_floor(client, project):  # noqa: F811
+    """400 dpi 的位图面板：没确认图类按通用下限（300）放过；用户确认是线条图，就按线条图下限（这里 600）报分辨率问题。"""
+    journal = {"journal": {"min_raster_dpi": 300, "min_raster_dpi_line_art": 600}}
+
+    def dpi_issues(kind):
+        _write(project, objects=[_raster_panel(project, kind)])
+        pre = client.tool("tavotto_layout_preflight", {**_target(project), **journal})
+        return [i for k in ("errors", "warnings") for i in pre[k] if i["id"] == "raster-dpi"]
+
+    assert dpi_issues(None) == []
+    issues = dpi_issues("line_art")
+    assert len(issues) == 1 and issues[0]["object_ids"] == ["o_raster01"]
+    assert issues[0]["detail"]["min_dpi"] == 600 and round(issues[0]["detail"]["dpi"]) == 400
+    assert issues[0]["detail"]["rule_path"] == "min_raster_dpi_line_art"

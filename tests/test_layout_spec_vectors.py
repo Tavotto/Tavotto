@@ -38,3 +38,18 @@ def test_vectors_cover_the_divergence_prone_cases():
     )
     assert panels["pc"]["transformed"] is True and panels["pc"]["scale"] == 1.25
     assert panels["pd"]["hidden"] is True
+
+
+def test_user_confirmed_raster_kind_is_carried_into_the_spec():
+    """`preflight.ts rasterKindFact`：`rasterKind` 在闭集内 → `{status, basis: "user"}`；闭集外 / 缺席 → 不写这个键。"""
+    by = {
+        p["id"]: p
+        for p in next(v for v in VECTORS if v["name"].startswith("raster-kind"))["expected"][
+            "panels"
+        ]
+    }
+    assert by["r1"]["raster_kind"] == {"status": "line_art", "basis": "user"}
+    assert by["r2"]["raster_kind"] == {"status": "combination", "basis": "user"}
+    assert by["r3"]["raster_kind"] == {"status": "photo", "basis": "user"}
+    assert "raster_kind" not in by["r4"] and "raster_kind" not in by["r5"]
+    assert by["r1"]["kind"] == "raster"
