@@ -81,6 +81,8 @@ def _run(tmp_path, fail_cmd, fail_times):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=60,
     )
     return p, out, log.read_text()
