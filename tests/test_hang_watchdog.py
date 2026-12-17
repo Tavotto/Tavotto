@@ -252,7 +252,9 @@ def test_child_command_line_is_not_truncated():
 def test_session_limit_names_the_running_case_ends_the_process_and_leaves_files(tmp_path):
     evidence = tmp_path / "evidence"
     evidence.mkdir()
-    proc, elapsed = _inner(
+    # 不比墙钟（L-090）：内层那条用例 sleep 120 秒、_inner 的 subprocess 超时也是 120 秒——
+    # 会话上限没生效就会 TimeoutExpired 而不是走到下面；退出码是看门狗专用码，说明是它结束的进程。
+    proc, _ = _inner(
         tmp_path,
         HANG_BODY,
         TAVOTTO_TEST_SESSION_SECONDS="2",
@@ -260,7 +262,6 @@ def test_session_limit_names_the_running_case_ends_the_process_and_leaves_files(
     )
     err = proc.stdout + proc.stderr
     assert proc.returncode == hw.HANG_EXIT_CODE, err
-    assert elapsed < 60, elapsed
     assert "分片会话超时" in err and "test_inner_probe.py::test_sleeps_forever" in err, err
     report = (evidence / hw.REPORT_NAME).read_text(encoding="utf-8")
     assert "分片会话超时" in report and "test_sleeps_forever" in report, report
