@@ -8,12 +8,12 @@
     "url": "https://github.com/Tavotto/Tavotto",
     "source": "github"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "tavotto",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "packageArguments": [
         {
           "type": "positional",
