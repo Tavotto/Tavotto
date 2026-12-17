@@ -823,11 +823,7 @@ def _layout_arrange_tools() -> list[dict]:
         {
             "name": "tavotto_layout_arrange_plan",
             "title": "出多图直接排方案",
-            "description": (
-                "高级版：用户要把排版里的几张图在当前页面上重新排（如「排成 2×2」「(a) 放大、其余排一行」）时用；页面尺寸不变，改不了页宽。"
-                "先调 tavotto_layout_story 取 base_revision，把用户意图写进 intent；只算不写，回复述与局部图，"
-                "先对照用户原话核复述，用户点头后再 tavotto_layout_arrange_apply。"
-            ),
+            "description": "高级版：几张图在当前页重排（如 2×2，不改页宽）；先 layout_story 取 base_revision，只算不写，核过再 apply。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
@@ -848,10 +844,7 @@ def _layout_arrange_tools() -> list[dict]:
         {
             "name": "tavotto_layout_arrange_apply",
             "title": "写入多图直接排",
-            "description": (
-                "高级版：把用户确认过的 tavotto_layout_arrange_plan 方案写进排版文件（参数与出方案时一字不差并带 echo_digest）；"
-                "写完把复述告诉用户，撤销用 tavotto_layout_annotate_undo。"
-            ),
+            "description": "高级版：写入核过的方案（参数同出方案时）；撤销用 annotate_undo。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
