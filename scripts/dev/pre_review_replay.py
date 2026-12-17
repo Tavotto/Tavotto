@@ -42,6 +42,10 @@ import threading
 import time
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 QA = Path.home() / "TavottoQA" / "upgrade-2026-12"
