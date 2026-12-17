@@ -1,10 +1,8 @@
 import { useEffect, useReducer, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Numbers } from '@sfinterface/numbers'
-import { useInteractionStore } from '@/store/interactionStore'
 import { ArrowLeftRight, ExternalLink, LayoutGrid, Trash2 } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
-import { formatMm, UNIT_GAP } from '@/lib/units'
+import { formatMm } from '@/lib/units'
 import { onExportDefaultsHydrated, readExportDefaults } from '@/lib/exportDefaults'
 import { hasRaster } from '@/lib/exportRequest'
 import { msg, t as translate, type UiMessage } from '@/i18n'
@@ -89,14 +87,7 @@ export function CanvasPage() {
   const single = !!singlePanel
   const exportSpec = useOriginalSpec(singlePanel?.fileId ?? null)
   const ui = useUiStore()
-  const { i18n } = useTranslation('inspector')
-  // 拖页面边时逐 mm 变化即时换（duration 0）；离散跳变（吸附 / ⌥）与属性栏的一步到位才滚
-  const dragging = useInteractionStore((s) => s.kind === 'pageedge' && !s.pageEdge?.rolls)
-  const numbersProps = {
-    duration: dragging ? 0 : undefined,
-    format: { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 },
-    locale: i18n.language,
-  } as const
+  useTranslation('inspector')
   // 预设宽度跟着当前画布绑定的规范走（`usePagePresets` 订阅绑定与规范清单，换规范 / 同步新版后立刻跟随）
   const { presets: PRESETS, active } = usePagePresetState()
   // 跟随全局清单的绑定（`follow` / 只有 id 的旧绑定）要先有那份清单：没打开过样式 / 规范 / 导出界面时
@@ -244,12 +235,8 @@ export function CanvasPage() {
               </span>
             )
           ) : (
-            <span data-canvas-size-meta className="type-meta shrink-0" role="img" aria-label={cv('sizeMeta', { w: formatMm(page.w), h: formatMm(page.h) })}>
-              {/* 只读的页面尺寸读数是会滚的数字：± / 输入 / 预设一步到位地滚；拖页面边时逐 mm 即时换 */}
-              <Numbers value={page.w} {...numbersProps} />
-              {' × '}
-              <Numbers value={page.h} {...numbersProps} suffix={UNIT_GAP + 'mm'} />
-            </span>
+            // 页面尺寸就在下面「尺寸」行里：角落不再重复一行小字（2026-12-17 维护者：角落小字不协调），只留给读屏
+            <span data-canvas-size-meta className="sr-only" role="img" aria-label={cv('sizeMeta', { w: formatMm(page.w), h: formatMm(page.h) })} />
           )}
         </p>
         {/* 无框 16px 图标，槽高 32、名字块上下各 4px：第一行永远在 16 处（同 IdentityHeader） */}

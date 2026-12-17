@@ -20,7 +20,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Download, Ellipsis, Plus, RotateCcw, Trash2, Upload, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Badge } from '../ui/Badge'
 import { currentLocale, msg, t as translate } from '@/i18n'
 import type { ProfileKind, ProfileRecord } from '@/lib/api'
 import {
@@ -805,7 +804,9 @@ export function ProfilesSettings({
               ) : (
                 <>
                   <span className="min-w-0 truncate text-base font-medium text-ink">{name}</span>
-                  <Badge>{selected.built_in ? st('readOnlyBuiltinBadge') : st('readOnlyBadge')}</Badge>
+                  <span className="shrink-0 text-sm text-ink-3" data-profile-readonly>
+                    {selected.built_in ? st('readOnlyBuiltinBadge') : st('readOnlyBadge')}
+                  </span>
                 </>
               )}
               {/* 动作簇自己也折行：极窄（~350 CSS px）时「在用」+ 两颗按钮比组还宽，不折就越出组右缘被裁掉（Codex #828 P2 同族） */}
@@ -856,7 +857,7 @@ export function ProfilesSettings({
           {viewJournal && journalRef && (
             <div data-profile-identity data-profile-journal className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
               <span className="min-w-0 truncate text-base font-medium text-ink">{journalRef.label}</span>
-              <Badge>{st('journalBadge')}</Badge>
+              <span className="shrink-0 text-sm text-ink-3">{st('journalBadge')}</span>
               <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
                 <StatusPill tone="ok" dot>
                   {st('inUse')}

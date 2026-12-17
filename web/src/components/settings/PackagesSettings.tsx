@@ -395,13 +395,10 @@ function EnvironmentSection() {
           status={status}
           data-settings-anchor="packages.env"
         >
-          {exists ? (
+          {/* 没建环境时行下那句「尚未创建，首次安装时自动创建」已经说了，右侧不再重复一颗胶囊 */}
+          {exists && (
             <StatusPill tone={env?.state === 'ready' ? 'ok' : 'warn'} dot data-packages-env-state={env?.state}>
               {env?.state === 'ready' ? pk('env.ready') : pk('env.incomplete')}
-            </StatusPill>
-          ) : (
-            <StatusPill tone="neutral" data-packages-env-state="missing">
-              {pk('env.notCreatedShort')}
             </StatusPill>
           )}
           {exists && (

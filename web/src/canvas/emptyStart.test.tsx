@@ -264,9 +264,9 @@ describe('欢迎状态（体验报告 v3.1 第 1 条）', () => {
     expect(document.querySelector('[data-empty-pick-note]')!.textContent).toBe(wsw('welcomeNote', { count: 6 }))
   })
 
-  it('没有待生成项：说明只留第一句', async () => {
+  it('没有待生成项：不写说明句（按钮自己说明了要做什么，2026-12-17 维护者）', async () => {
     await mount(<EmptyPickCards items={[fig('a.pdf'), fig('b.pdf')]} paperW={700} paperH={900} />)
-    expect(document.querySelector('[data-empty-pick-note]')!.textContent).toBe(wsw('welcomeNoteReady'))
+    expect(document.querySelector('[data-empty-pick-note]')).toBeNull()
   })
 
   it('≥ 2 项：主按钮「全部添加到画布」+ 次按钮「选择要添加的图…」；已有的图一次加入（一条历史），待生成的进后台队列', async () => {
@@ -309,8 +309,8 @@ describe('欢迎状态（体验报告 v3.1 第 1 条）', () => {
     expect(primary.dataset.welcomePrimary).toBe('open')
     expect(primary.textContent).toBe(wsw('welcomeOpen'))
     expect(document.querySelector('[data-welcome-choose]')).toBeNull()
-    // 单图：说明句不提「排版」（待维护者定的文案）
-    expect(document.querySelector('[data-empty-pick-note]')!.textContent).toBe(wsw('welcomeNoteSingle'))
+    // 单图：没有待生成项时不写说明句
+    expect(document.querySelector('[data-empty-pick-note]')).toBeNull()
     await act(async () => primary.click())
     const { useWorkspaceStore } = await import('@/store/workspaceStore')
     expect(useWorkspaceStore.getState().mode).toBe('fast_edit')

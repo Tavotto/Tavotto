@@ -519,7 +519,6 @@ export default interface Resources {
       "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
       "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
       "dropNotProjectData": "未能复制到项目文件夹，请手动放入后用 @ 选入。",
-      "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
       "end": "结束",
       "error": {
         "data_chat_busy": "同时进行的太多了，等一会儿再试。",
@@ -4357,7 +4356,7 @@ export default interface Resources {
           "title": "已允许自动装包的环境"
         },
         "backgroundTitle": "背景信息",
-        "builtinCountMeta": "{{count}} 个 · 只读",
+        "builtinCountMeta": "{{count}} 个",
         "builtinEmpty": "没有内置包信息。",
         "builtinFromBundled": "随 {{product}} 安装包附带，只读。",
         "builtinFromManaged": "随 {{product}} 环境提供，只读。",
@@ -4385,7 +4384,6 @@ export default interface Resources {
           "inUse": "本项目正在使用",
           "incomplete": "未完成，下次操作前重建",
           "notCreated": "尚未创建，首次安装时自动创建",
-          "notCreatedShort": "尚未创建",
           "notInUse": "本项目暂未使用",
           "python": "Python {{version}}",
           "ready": "就绪",
@@ -4974,7 +4972,6 @@ export default interface Resources {
       "diffTitle": "与当前画布相比",
       "drawerLabel": "排版时间线",
       "duplicate": "复制节点",
-      "emptyBody": "编辑停顿后，最多每 2 分钟会自动留一个节点；导出、写回、保存、打开和离开项目时也会留一个。",
       "emptyTitle": "还没有节点",
       "enlarge": "放大查看",
       "filterAll": "全部",
@@ -10217,8 +10214,6 @@ export default interface Resources {
       "welcomeChoose": "选择要添加的图…",
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
-      "welcomeNoteReady": "添加后即可排版与编辑。",
-      "welcomeNoteSingle": "打开后即可编辑。",
       "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"

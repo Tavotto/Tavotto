@@ -332,7 +332,6 @@
       "toData": "Meant a new figure from data?"
     },
     "end": "Done",
-    "emptyHint": "Or say below what you want to see in your data. Type @ to pick a data file.",
     "mentionLabel": "Data files",
     "mentionLoading": "Reading data files…",
     "mentionEmpty": "No matching data files",

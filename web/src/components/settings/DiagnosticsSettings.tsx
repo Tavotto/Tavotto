@@ -362,7 +362,7 @@ function DiagnosticsReportSection() {
         {(sendCap || contactOn) && (
           <SettingRow
             label={st('diagnostics.send.row')}
-            description={st('diagnostics.send.rowHint')}
+            help={st('diagnostics.send.rowHint')}
             data-diagnostics-send
           >
             <Button

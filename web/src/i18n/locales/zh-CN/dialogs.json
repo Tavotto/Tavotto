@@ -1897,7 +1897,6 @@
         "ready": "就绪",
         "rebuild": "重建环境…",
         "rebuildDesc": "环境损坏时重建：新建环境并按记录重装所有包",
-        "notCreatedShort": "尚未创建",
         "actions": "环境操作"
       },
       "envTarget": "装到这里",
@@ -1973,7 +1972,7 @@
       "updateAria": "升级 {{name}}",
       "userTitle": "用户安装",
       "envSection": "环境",
-      "builtinCountMeta": "{{count}} 个 · 只读",
+      "builtinCountMeta": "{{count}} 个",
       "backgroundTitle": "背景信息",
       "moreAria": "{{name}} 的更多操作",
       "autoInstall": {
@@ -2573,7 +2572,6 @@
     },
     "versionName": "节点名称",
     "viewLabel": "怎么看",
-    "emptyBody": "编辑停顿后，最多每 2 分钟会自动留一个节点；导出、写回、保存、打开和离开项目时也会留一个。",
     "noNamed": "还没有命名节点。给任意节点起个名字，它就不会被自动清理。",
     "budgetOver": "命名节点已占用 {{used}} MB，超过 {{limit}} MB 的上限。它们不会被自动删除，但删掉几个之前不能再命名新节点。",
     "today": "今天",
