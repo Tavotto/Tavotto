@@ -8,6 +8,7 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { Menu, MenuItem } from '@/components/ui/Menu'
 import { Notice } from '@/components/ui/Notice'
 import { ProgressBar } from '@/components/ui/ProgressBar'
@@ -42,32 +43,37 @@ function useLinkFolder() {
   )
 }
 
-/** 抽屉里没有任何数据文件时的空态：一句话 + 一个主按钮（没关联：连接；关联了但里面没有数据文件：更换） */
+/**
+ * 抽屉里没有任何数据文件时的空态：与其余抽屉同一种形态——线稿 + 一句标题 + 一个按钮（没关联：连接；关联了但里面没有
+ * 数据文件：更换）。2026-12-17 用户：左对齐的一段说明 + 黑按钮像草稿，各页字号也不一
+ */
 function NoDataFiles({ link }: { link: DataLinkStatus | null }) {
   const { t } = useTranslation('ai')
   const entry = useLinkFolder()
   const linked = link?.linked === true
   return (
-    <div className="flex flex-col items-start gap-3 p-3" data-studio-data data-studio-no-files>
-      <p className="text-base text-ink-2">{t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}</p>
-      <Button variant="primary" size="md" data-studio-connect-folder onClick={entry.startOpen}>
-        {t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect')}
-      </Button>
+    <div className="flex min-h-0 flex-1 flex-col" data-studio-data data-studio-no-files>
+      <EmptyState
+        art="sheet"
+        title={t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}
+        action={{ label: t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect'), onClick: entry.startOpen, variant: 'primary', data: { 'data-studio-connect-folder': true } }}
+      />
       {entry.dialogs}
     </div>
   )
 }
 
-/** 关联的文件夹此刻找不到（挪走了 / 盘没挂上 / 换了机器）：一句话 + 一个主按钮「重新连接」；断开在标题行的菜单里。不拦着项目自己的数据 */
+/** 关联的文件夹此刻找不到（挪走了 / 盘没挂上 / 换了机器）：同一种空态，按钮「重新连接」；断开在标题行的菜单里。不拦着项目自己的数据 */
 function LinkInvalid() {
   const { t } = useTranslation('ai')
   const entry = useLinkFolder()
   return (
-    <div className="flex flex-col items-start gap-3 p-3" data-studio-link-invalid>
-      <p className="text-base text-ink-2">{t('dataFigureV2.link.invalid')}</p>
-      <Button variant="primary" size="md" data-studio-reconnect-folder onClick={entry.startOpen}>
-        {t('dataFigureV2.link.reconnect')}
-      </Button>
+    <div className="flex min-h-0 flex-1 flex-col" data-studio-link-invalid>
+      <EmptyState
+        art="warn"
+        title={t('dataFigureV2.link.invalid')}
+        action={{ label: t('dataFigureV2.link.reconnect'), onClick: entry.startOpen, variant: 'primary', data: { 'data-studio-reconnect-folder': true } }}
+      />
       {entry.dialogs}
     </div>
   )

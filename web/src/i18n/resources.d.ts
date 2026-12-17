@@ -864,15 +864,15 @@ export default interface Resources {
       "link": {
         "change": "更换数据文件夹",
         "disconnect": "断开数据文件夹",
-        "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
-        "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+        "emptyLinked": "这个文件夹里没有数据文件",
+        "invalid": "找不到已连接的数据文件夹",
         "menu": "数据文件夹",
         "pickTitle": "选择数据文件夹",
         "reconnect": "重新连接"
       },
       "list": {
         "connect": "连接数据文件夹",
-        "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+        "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
@@ -3012,6 +3012,30 @@ export default interface Resources {
         "label": "电脑",
         "value": "已用 {{used}} / {{limit}} 台"
       },
+      "features": {
+        "agent": {
+          "line": "读懂数据出图，免配 API Key",
+          "name": "内置 Tavotto Agent"
+        },
+        "annotate": {
+          "line": "在图上留批注，接着改",
+          "name": "批注重改"
+        },
+        "notIncluded": "不在当前方案内",
+        "quickLayout": {
+          "line": "几张图，排成一版",
+          "name": "一键排版"
+        },
+        "review": {
+          "line": "每天 20 个链接",
+          "name": "外部审阅"
+        },
+        "submission": {
+          "line": "对照期刊规范逐项核对",
+          "name": "投稿核对"
+        },
+        "title": "{{pro}} 功能"
+      },
       "learn": {
         "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
         "link": "了解 {{pro}}"
@@ -3060,6 +3084,13 @@ export default interface Resources {
       "builtin.style.default": "默认样式",
       "clearField": "清除{{field}}",
       "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
+      "col": {
+        "cjk": "中文字体",
+        "latin": "英文字体",
+        "size": "字号",
+        "style": "字形",
+        "weight": "字重"
+      },
       "conflict": "「{{name}}」已在别处被修改。请重新打开后再编辑。",
       "copyOf": "{{name}} 副本",
       "defaultHint": "默认 {{value}} {{unit}}",
@@ -3082,7 +3113,9 @@ export default interface Resources {
         "italic": "斜体",
         "notBold": "不加粗",
         "notItalic": "不倾斜",
+        "regular": "常规",
         "styleValue": "字形 {{value}}",
+        "upright": "正体",
         "weightValue": "字重 {{value}}"
       },
       "faceHint": {
@@ -6310,6 +6343,7 @@ export default interface Resources {
       "noneInScope": "这张图上没有问题",
       "noneInScopeHint_other": "整份排版里还有 {{count}} 项问题。",
       "noneNeeds": "未发现需要处理的问题",
+      "noneNoFigures": "画布上还没有可检查的图",
       "onCanvas": " · 画布「{{name}}」",
       "partTag": "子图 {{tag}}",
       "partWhole": "整张图",

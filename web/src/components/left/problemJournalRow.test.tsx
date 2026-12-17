@@ -100,7 +100,8 @@ describe('问题栏顶部「期刊」一行', () => {
     const row = q('[data-issues-journal]')!
     expect(row).not.toBeNull()
     expect(row.textContent).toContain('检查依据')
-    expect(q('[data-problem-basis-hint]')?.textContent).toContain('选择目标期刊')
+    // 没选期刊时不再常驻一句说明（2026-12-17 用户）：行本身就是入口
+    expect(q('[data-problem-basis-hint]')).toBeNull()
     const trigger = q('[data-issues-journal-picker]')!
     expect(trigger.textContent).toContain('严格检查')
     expect(trigger.id).toBe('')

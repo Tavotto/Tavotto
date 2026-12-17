@@ -46,7 +46,7 @@ import { GROUP_NAME_MAX_CHARS, groupPathOf, layerTree, type LayerNode } from '@/
 import { layoutKindLabel } from '@/store/actions'
 import { glyphKeyOf, LayerGlyph } from './LayerGlyph'
 import { Badge } from '../ui/Badge'
-import { EmptyLine } from '../ui/EmptyLine'
+import { EmptyState } from '../ui/EmptyState'
 import { MenuItem, MenuSeparator } from '../ui/Menu'
 import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
@@ -155,8 +155,9 @@ export function LayerTree({
   // 轻量占位：起步的那个主要行动（「添加图」）只在画布中央出现一次（审计 T03），
   // 侧栏不再各配一颗按钮
   if (!zOrder.length) {
-    // 画布空时工作台的起步动作只有画布中央的「添加图」：抽屉空态是纯占位，不配按钮 / 链接（审计 T03）
-    const empty = <EmptyLine>{lt('emptyTitle')}</EmptyLine>
+    // 画布空时工作台的起步动作只有画布中央的「添加图」：抽屉空态是纯占位，不配按钮 / 链接（审计 T03）。
+    // 形态与其余抽屉的整屏空态同一种：线稿 + 标题（2026-12-17 用户：一行小灰字像草稿）
+    const empty = <EmptyState art="canvas" title={lt('emptyTitle')} data-layer-empty />
     return embedded ? <li role="none">{empty}</li> : empty
   }
 

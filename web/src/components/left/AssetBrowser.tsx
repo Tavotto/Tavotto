@@ -55,6 +55,7 @@ import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { EmptyLine } from '../ui/EmptyLine'
+import { EmptyState } from '../ui/EmptyState'
 import { SEARCH_MIN_ITEMS } from '../ui/searchThreshold'
 import { MenuItem, PointMenu } from '../ui/Menu'
 import { Notice, NoticeReveal } from '../ui/Notice'
@@ -639,10 +640,9 @@ export function AssetBrowser() {
                 {ab('noMatch')}
               </EmptyLine>
             ) : (
-              /* 一句话 + 一个动作；「把文件放进目录」的说明在 title 里，不常驻 */
-              <EmptyLine data-asset-empty title={ab('emptyHint')}>
-                {ab('emptyTitle')}
-              </EmptyLine>
+              /* 整区空：与脚本区同一种空态（线稿 + 标题，2026-12-17 用户：一行小灰字像草稿）；
+                 「把文件放进目录」的说明不常驻 */
+              <EmptyState art="sheet" title={ab('emptyTitle')} data-asset-empty />
             )
           )}
 

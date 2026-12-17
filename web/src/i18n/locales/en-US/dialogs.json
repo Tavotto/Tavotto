@@ -1059,7 +1059,16 @@
     "row": {
       "text": "Other text"
     },
+    "col": {
+      "latin": "English font",
+      "cjk": "Chinese font",
+      "size": "Size",
+      "weight": "Weight",
+      "style": "Style"
+    },
     "face": {
+      "regular": "Regular",
+      "upright": "Upright",
       "bold": "Bold",
       "notBold": "Not bold",
       "italic": "Italic",
@@ -3195,6 +3204,15 @@
   },
   "pro": {
     "title": "{{pro}}",
+    "features": {
+      "title": "{{pro}} features",
+      "notIncluded": "Not in your current plan",
+      "agent": { "name": "Built-in Tavotto Agent", "line": "Data to figure, model on us" },
+      "quickLayout": { "name": "One-click layout", "line": "Figures into one page" },
+      "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
+      "submission": { "name": "Submission check", "line": "Checked against the journal" },
+      "review": { "name": "External review", "line": "20 links a day" }
+    },
     "tier": {
       "label": "Plan",
       "year": "Annual pass",

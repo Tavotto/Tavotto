@@ -1247,6 +1247,7 @@
     "listLabel": "Problems",
     "next": "Next",
     "none": "No problems found",
+    "noneNoFigures": "No figures to check yet",
     "noneInFilter": "No problems match this filter",
     "noneInCanvas": "No problems on canvas “{{name}}”",
     "noneInScope": "No problems on this figure",

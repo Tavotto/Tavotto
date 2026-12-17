@@ -275,7 +275,7 @@ describe('检查依据', () => {
     const trigger = q<HTMLButtonElement>('[data-issues-journal-picker]')!
     expect(trigger.textContent).toContain('检查依据')
     expect(trigger.textContent).toContain('严格检查')
-    expect(q('[data-problem-basis-hint]')?.textContent).toBe('选择目标期刊后，将按其投稿要求逐项检查。')
+    expect(q('[data-problem-basis-hint]')).toBeNull()
     await click(trigger)
     await click(document.body.querySelector('[data-journal-option="fx-zeta"]'))
     expect(trigger.textContent).toContain('Fixture Zeta')

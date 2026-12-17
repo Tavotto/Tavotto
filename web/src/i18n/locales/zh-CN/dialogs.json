@@ -1040,7 +1040,16 @@
     "row": {
       "text": "其余文字"
     },
+    "col": {
+      "latin": "英文字体",
+      "cjk": "中文字体",
+      "size": "字号",
+      "weight": "字重",
+      "style": "字形"
+    },
     "face": {
+      "regular": "常规",
+      "upright": "正体",
       "bold": "粗体",
       "notBold": "不加粗",
       "italic": "斜体",
@@ -3157,6 +3166,15 @@
   },
   "pro": {
     "title": "{{pro}}",
+    "features": {
+      "title": "{{pro}} 功能",
+      "notIncluded": "不在当前方案内",
+      "agent": { "name": "内置 Tavotto Agent", "line": "读懂数据出图，免配 API Key" },
+      "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
+      "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
+      "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
+      "review": { "name": "外部审阅", "line": "每天 20 个链接" }
+    },
     "tier": {
       "label": "类型",
       "year": "年度通行证",

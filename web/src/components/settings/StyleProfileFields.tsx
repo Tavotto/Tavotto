@@ -8,13 +8,13 @@ import { FIGURE_LINE_ROWS, FIGURE_TEXT_ROWS } from '@/lib/stylePanelModel'
 import { CANVAS_TEXT_FAMILIES, styleIsItalic, weightIsBold, withMachineFamilies } from '@/lib/typography'
 import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
 import { useRenderStore } from '@/store/renderStore'
+import { cn } from '@/lib/utils'
 import { fontFamilyOptionLabel, optionLabel } from '../inspector/roles/registry'
 import { FontMissingHint, FontMissingTag, StyleToggle } from '../inspector/controls/textRows'
 import { IconButton } from '../ui/Button'
 import { FieldGroup, FormSection } from '../ui/FormSection'
 import { NumberField } from '../ui/Input'
 import { Select } from '../ui/Select'
-import { Tip } from '../ui/Tooltip'
 import { clearPath, rawValueText, readPath, writePath } from './profilePath'
 import { SettingRow, SettingValueRow } from './SettingRow'
 
@@ -278,7 +278,10 @@ export function StyleProfileFields({
   // 两组直接成为页面内容列的子项（分组之间 24 由外壳给），不再自己包一层 gap
   return (
     <>
+      {/* 文字是一张按列对齐的表（2026-12-17 用户：「Times · 9 pt · 粗体」拼成一串、各行长短不一很难读；编辑态各控件零散不齐）：
+          只读与编辑同一副列——英文字体 / 中文字体 / 字号 / 字重 / 字形，列头一行 */}
       <StyleFieldGroup group="text">
+        <TextTableHead editable={editable} />
         {STYLE_TEXT_ROWS.map((row) =>
           editable ? (
             <TextRowEditor
@@ -291,7 +294,7 @@ export function StyleProfileFields({
               onFont={font}
             />
           ) : (
-            <SettingValueRow key={row.id} data-style-row={row.id} label={ROW_LABEL[row.id]()} value={textSummary(row, draft)} />
+            <TextSummaryRow key={row.id} row={row} draft={draft} />
           ),
         )}
       </StyleFieldGroup>
@@ -376,15 +379,34 @@ function TextRowEditor({
       </span>
     )
   }
+  const shadowed =
+    choice && (typeof primaryFamily !== 'string' || !families.latinOnly?.includes(primaryFamily))
+      ? translate('textBar.cjkFallbackShadowed', { ns: 'inspector' })
+      : undefined
   return (
-    <SettingRow label={label} density="compact" data-style-row={row.id}>
-      {/* 两行控件（字体一行、「字号 · 粗体 · 斜体 · ×」一行）铺满控件列：列是贴右缩到内容宽的，
-            不给定宽的话字体下拉会缩成它最短的那个选项 */}
-        <div className="flex w-[var(--setting-control)] min-w-0 flex-col gap-1 py-0.5">
+    <div data-style-row={row.id} data-style-table-row className={cn(TEXT_GRID, TEXT_COLS_EDIT)}>
+      <span className="min-w-0 truncate text-base text-ink" title={label}>
+        {label}
+      </span>
+      <div data-style-cell={`${row.id}.family`} className="min-w-0">
+        <FamilySelect
+          label={sp('familyOf', { row: label })}
+          value={familyRaw !== null ? RAW_FAMILY : typeof primaryFamily === 'string' ? primaryFamily : ''}
+          rawLabel={familyRaw}
+          families={families}
+          allowed={choice && row.kind === 'element' ? families.latinOnly ?? [] : undefined}
+          onChange={(v) => row.kind === 'element'
+            ? v !== RAW_FAMILY && onFont(row.family, 'primary', v === UNSET_FAMILY ? null : v)
+            : v === UNSET_FAMILY ? onClear([row.family]) : v !== RAW_FAMILY && onSet(row.family, v)}
+        />
+      </div>
+      {/* 中文字体一格：画布标注没有这一项（它用的是界面字体），格子空着，列照样对齐。
+          英文字体自带中文字形时这一格不起作用：原因放悬停（此前是格子后面一颗 ⓘ，把这一行挤得比别的行短） */}
+      <div data-style-cell={`${row.id}.fallback`} className="min-w-0" title={shadowed}>
         {row.kind === 'element' && (
-          <div data-style-cell={`${row.id}.fallback`} className="flex min-w-0 items-center gap-1">
-            <span className="w-16 shrink-0 text-xs text-ink-3">{translate('textBar.cjkFallback', { ns: 'inspector' })}</span>
+          <>
             <Select
+              className="w-full min-w-0"
               ariaLabel={translate('textBar.cjkFallback', { ns: 'inspector' })}
               value={choice?.fallback ?? '__auto__'}
               onChange={(v) => onFont(row.family, 'fallback', v === '__auto__' ? null : v)}
@@ -393,49 +415,91 @@ function TextRowEditor({
                 ...withCurrent(families.options, choice?.fallback ?? '').map((v) => ({ value: v, label: fontFamilyOptionLabel(v, families.names, families.options) })),
               ]}
             />
+            {shadowed && <span className="sr-only">{shadowed}</span>}
             {choice && families.machineKnown && !families.options.includes(choice.fallback) && <FontMissingHint />}
-            {choice && (typeof primaryFamily !== 'string' || !families.latinOnly?.includes(primaryFamily)) && <Tip label={<span className="block max-w-40 whitespace-normal">{translate('textBar.cjkFallbackShadowed', { ns: 'inspector' })}</span>} side="left"><button type="button" className="shrink-0 text-xs text-ink-3" aria-label={translate('textBar.cjkFallbackShadowed', { ns: 'inspector' })}>ⓘ</button></Tip>}
-          </div>
+          </>
         )}
-        <div data-style-cell={`${row.id}.family`} className="flex min-w-0 items-center gap-1">
-          {row.kind === 'element' && <span className="w-16 shrink-0 text-xs text-ink-3">{translate('textBar.latinFont', { ns: 'inspector' })}</span>}
-          <FamilySelect
-            label={sp('familyOf', { row: label })}
-            value={familyRaw !== null ? RAW_FAMILY : typeof primaryFamily === 'string' ? primaryFamily : ''}
-            rawLabel={familyRaw}
-            families={families}
-            allowed={choice && row.kind === 'element' ? families.latinOnly ?? [] : undefined}
-            onChange={(v) => row.kind === 'element'
-              ? v !== RAW_FAMILY && onFont(row.family, 'primary', v === UNSET_FAMILY ? null : v)
-              : v === UNSET_FAMILY ? onClear([row.family]) : v !== RAW_FAMILY && onSet(row.family, v)}
-          />
-        </div>
-        <div className="flex h-7 min-w-0 items-center gap-1">
-          <div data-style-cell={`${row.id}.size`} className="contents">
-            <NumberField
-              value={sizeSet ? (size as number) : range.min}
-              mixed={!sizeSet}
-              mixedPlaceholder={sizeRaw ?? st('unset')}
-              min={range.min}
-              max={range.max}
-              step={range.step}
-              precision={2}
-              unit="pt"
-              fill
-              ariaLabel={sp('sizeOf', { row: label })}
-              className="w-28"
-              onChange={(v) => onSet(row.size, v)}
-              onClear={size !== undefined ? () => onClear([row.size]) : undefined}
-            />
-          </div>
-          {face('weight', row.weight, weight)}
-          {face('style', row.style, style)}
-          {anySet && (
-            <ClearButton label={st('clearRow', { row: label })} onClick={() => onClear(paths)} />
-          )}
-        </div>
       </div>
-    </SettingRow>
+      <div data-style-cell={`${row.id}.size`} className="min-w-0">
+        <NumberField
+          value={sizeSet ? (size as number) : range.min}
+          mixed={!sizeSet}
+          mixedPlaceholder={sizeRaw ?? st('unset')}
+          min={range.min}
+          max={range.max}
+          step={range.step}
+          precision={2}
+          unit="pt"
+          fill
+          ariaLabel={sp('sizeOf', { row: label })}
+          className="w-full"
+          onChange={(v) => onSet(row.size, v)}
+          onClear={size !== undefined ? () => onClear([row.size]) : undefined}
+        />
+      </div>
+      <span className="flex justify-center">{face('weight', row.weight, weight)}</span>
+      <span className="flex justify-center">{face('style', row.style, style)}</span>
+      <span className="flex justify-center">
+        {anySet && <ClearButton label={st('clearRow', { row: label })} onClick={() => onClear(paths)} />}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * 文字表的列（只读与编辑同一副：行名 / 英文字体 / 中文字体 / 字号 / 字重 / 字形；编辑态多一列行尾 ×）。
+ * 行名列定宽，两列字体按比例分剩下的宽度，数字与开关列定宽——每一行的同一项都在同一条竖线上
+ */
+const TEXT_GRID = 'grid min-h-8 items-center gap-x-3'
+const TEXT_COLS_EDIT = 'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem]'
+const TEXT_COLS_READ = 'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_4rem_3.5rem_3.5rem]'
+
+/** 列头：一行小字，与下面的格子同一副列 */
+function TextTableHead({ editable }: { editable: boolean }) {
+  const head = (key: string) => <span className="min-w-0 truncate">{st(`col.${key}`)}</span>
+  return (
+    <div
+      aria-hidden
+      data-style-table-head
+      className={cn(TEXT_GRID, editable ? TEXT_COLS_EDIT : TEXT_COLS_READ, 'min-h-0 !pb-0 type-meta text-ink-3')}
+    >
+      <span />
+      {head('latin')}
+      {head('cjk')}
+      {head('size')}
+      <span className={cn('truncate', editable && 'text-center')}>{st('col.weight')}</span>
+      <span className={cn('truncate', editable && 'text-center')}>{st('col.style')}</span>
+      {editable && <span />}
+    </div>
+  )
+}
+
+/** 只读的一行：每一格一个值，没管的格是一道淡灰短横（整行都没管时同样是一行短横，不另说「未设置」） */
+function TextSummaryRow({ row, draft }: { row: TextRowSpec; draft: Record<string, unknown> }) {
+  const label = ROW_LABEL[row.id]()
+  const c = textCells(row, draft)
+  const cell = (v: string | null, key: string) => (
+    <span key={key} className={cn('min-w-0 truncate tabular-nums', v ? 'text-ink-2' : 'text-ink-faint')} title={v ?? undefined}>
+      {v ?? '—'}
+    </span>
+  )
+  return (
+    <div
+      data-style-row={row.id}
+      data-summary-row
+      aria-label={`${label}：${textSummary(row, draft)}`}
+      className={cn(TEXT_GRID, TEXT_COLS_READ, 'text-sm')}
+    >
+      <span className="min-w-0 truncate text-base text-ink" title={label}>
+        {label}
+      </span>
+      {cell(c.latin, 'latin')}
+      {/* 没设中文字体 = 自动（与编辑态下拉的「自动」同一个词） */}
+      {row.kind === 'element' ? cell(c.cjk ?? translate('textBar.cjkFallbackAuto', { ns: 'inspector' }), 'cjk') : <span />}
+      {cell(c.size, 'size')}
+      {cell(c.weight, 'weight')}
+      {cell(c.style, 'style')}
+    </div>
   )
 }
 
@@ -554,8 +618,9 @@ const FamilySelect = memo(
     const fonts = withCurrent(allowed ? families.options.filter((v) => allowed.includes(v)) : families.options, current)
     return (
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* 列方向的容器里不许 flex-1（基准 0 会把下拉压矮，曾让「英文字体」比「中文字体」矮一截） */}
         <Select
-          className="min-w-0 flex-1"
+          className="w-full min-w-0"
           ariaLabel={label}
           value={value}
           placeholder={st('unset')}
@@ -586,6 +651,25 @@ const FamilySelect = memo(
 
 const ptText = (v: unknown): string | null =>
   typeof v === 'number' && Number.isFinite(v) ? `${v} pt` : null
+
+/** 只读表里一行的各格（没管的格是 null）；认不出的值照原值说（与编辑态同一条：不当成没设） */
+export function textCells(row: TextRowSpec, draft: Record<string, unknown>) {
+  const family = readPath(draft, row.family)
+  const choice = figureFontChoice(family)
+  const primary = choice ? choice.primary : family
+  const size = readPath(draft, row.size)
+  const weight = row.weight ? readFace(row.kind, 'weight', readPath(draft, row.weight)) : null
+  const style = row.style ? readFace(row.kind, 'style', readPath(draft, row.style)) : null
+  return {
+    latin: typeof primary === 'string' && primary ? optionLabel('fontfamily', primary) : primary != null ? rawText(primary) : null,
+    cjk: choice ? optionLabel('fontfamily', choice.fallback) : null,
+    size: ptText(size) ?? (size !== undefined ? rawText(size) : null),
+    weight:
+      weight?.raw != null ? optionLabel('weight', weight.raw) : weight && weight.on !== null ? st(weight.on ? 'face.bold' : 'face.regular') : null,
+    style:
+      style?.raw != null ? optionLabel('style', style.raw) : style && style.on !== null ? st(style.on ? 'face.italic' : 'face.upright') : null,
+  }
+}
 
 /** 一行文字在只读摘要里的读法：「Arial · 9 pt · 粗体」；一项都没管就是「未设置」 */
 export function textSummary(row: TextRowSpec, draft: Record<string, unknown>): string {
