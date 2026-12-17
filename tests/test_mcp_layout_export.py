@@ -284,7 +284,12 @@ def test_unfaithful_layouts_are_refused_even_when_confirmed(client, project, tmp
         {**_target(project), "formats": ["pdf"], "out_dir": str(out_dir), "explicit_confirm": True},
     )
     assert err["code"] == "layout_export_unfaithful"
-    assert err["refusals"] == [{"code": "unfaithful", "reason": "clip_mask"}]
+    assert err["refusals"] == [
+        {"code": "unfaithful", "object": "o_mask0001", "type": "shape", "reason": "clip_mask"}
+    ]
+    # 不只给错误码：点名对象，并问用户下一步（不静默裁掉它再导）
+    assert err["next"]["action"] == "ask_user" and "o_mask0001" in err["next"]["question"]
+    assert any("桌面" in o for o in err["next"]["options"])
     assert not out_dir.exists() or not any(out_dir.iterdir())
 
 
@@ -304,11 +309,14 @@ def test_a_panel_that_cannot_be_sourced_is_named_and_refused(client, project, tm
     assert err["refusals"] == [
         {
             "code": "panel",
+            "object": "o_panel001",
+            "type": "panel",
             "panel": "o_panel001",
             "name": "Panel A",
             "reason": "composed_from_snapshot",
         }
     ]
+    assert err["next"]["action"] == "ask_user"
 
 
 def test_paths_outside_the_authorized_roots_are_refused(client, project, tmp_path_factory):  # noqa: F811
@@ -426,3 +434,26 @@ def test_eps_is_reported_like_the_desktop_not_faked(client, project, tmp_path): 
         by_fmt["eps"]["status"] != "done" and by_fmt["eps"]["error"]["code"] == "eps_not_for_canvas"
     )
     assert done["ok"] is False and done["status"] == "partial"
+    # 不只报错码：问用户是只要已出成的格式，还是去桌面导出
+    assert done["next"]["action"] == "ask_user" and "eps" in done["next"]["question"]
+    assert any("pdf" in o for o in done["next"]["options"])
+
+
+def test_preflight_names_objects_it_cannot_export_instead_of_skipping_them(client, project):  # noqa: F811
+    """桌面才画得对的对象（路径文字 / 剪切蒙版…）不悄悄跳过：逐个点名进 not_verifiable，整页需要确认。"""
+    _write(
+        project,
+        objects=[
+            {"id": "o_ptext001", "type": "pathText", "x": 10.0, "y": 70.0, "w": 40.0, "h": 8.0},
+            _text("o_vert0001", "竖", 100.0, 10.0, w=8.0, h=30.0, writingMode="vertical"),
+        ],
+    )
+    pre = client.tool("tavotto_layout_preflight", _target(project))
+    named = {
+        i["object_ids"][0]: i["detail"]["reason"]
+        for i in pre["not_verifiable"]
+        if i["id"] == "layout-object-not-exportable"
+    }
+    assert named == {"o_ptext001": "path_text", "o_vert0001": "text_writing_mode"}
+    assert pre["needs_confirm"] is True
+    assert "o_ptext001" in client.last_text

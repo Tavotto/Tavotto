@@ -2551,9 +2551,13 @@
       ],
       "entries": [],
       "checks": [
+        "tests/golden/layout_spec_vectors.json",
+        "tests/test_layout_spec_vectors.py",
+        "web/src/lib/preflight.layoutSpec.test.ts",
+        "scripts/gen_layout_spec_vectors.py",
         "tests/test_mcp_layout_export.py"
       ],
-      "allowed_diff": "尚无 spec 级 golden（已知缺口）"
+      "allowed_diff": "向量只比几何与事实类字段；manifest / 素材状态来自运行时，不在内"
     }
   ]
 }

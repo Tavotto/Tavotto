@@ -58,4 +58,5 @@ order: 90
 - 门同单图导出：有 error **或** `not_verifiable` 且没有 `explicit_confirm` 一张不出（`preflight_blocked`）；`forced` 只表示带着 error 导出。
 - **画不忠实 ≠ 可确认的风险**：剪切蒙版 / 路径文字 / 原图字体 / 竖排 / 计算图表 / 冻结快照子图等整页拒绝（`layout_export_unfaithful`，`refusals` 点名），`explicit_confirm` 不能绕过。EPS 与桌面一样画布范围没有（`eps_not_for_canvas`，该格式如实失败，`status: partial`）；含脚本子图的 SVG 因没有执行回执的 SVG 伴随件，同样按格式如实失败。
 - 子图来源是**这次现画**的 worker PDF（`_layout_measure`，带排版里的 override），不是归档快照：产物 provenance 记 `origin: static`。`skipped_checks` 列出本入口没核的项（math 排版、源字体），**不能当通过**。
-- 看护：`tests/test_mcp_layout_export.py`（真 stdio + 真 worker）。`engine/layoutexport.canvas_spec` 是 `web/src/lib/preflight.ts` `buildSpec` 的 Python 镜像，**尚无 TS 侧 golden**，改任一侧的画布 spec 字段先报维护者。
+- 看护：`tests/test_mcp_layout_export.py`（真 stdio + 真 worker）。`engine/layoutexport.canvas_spec` 是 `web/src/lib/preflight.ts` `buildSpec` 的 Python 镜像，同源向量 `tests/golden/layout_spec_vectors.json`（pytest 与 vitest 各跑一遍），改任一侧的画布 spec 字段先改向量。
+- 不能忠实交付的对象逐个点名（id + 类型 + 原因）：预检列进 `not_verifiable`（`layout-object-not-exportable`），导出整页拒绝并带 `next: ask_user`；部分格式没出成也带 `next`。完整移植 `toExportObjects` 是第 1 期后续（`layoutexport.refusals` 里留了 TODO）。

@@ -114,17 +114,43 @@ def classify_panels(
     return out
 
 
-def refusals(canvas: dict, plans: list[PanelPlan]) -> list[dict]:
-    """这页**不能忠实交付**的原因清单（空 = 可以导）。每项 `{code, ...}`：`unfaithful`（整页，带 `reason`）/ `panel`（带 `panel` 与 `reason`）。"""
+def unfaithful_objects(canvas: dict) -> list[dict]:
+    """画布里**逐个**换不成忠实载荷的对象：`[{object, type, reason}]`（判据就是 `drawingreview.unfaithful_reason`，逐对象各问一次）。"""
     out: list[dict] = []
-    reason = drawingreview.unfaithful_reason(
-        [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
-    )
-    if reason is not None:
-        out.append({"code": "unfaithful", "reason": reason})
+    for o in canvas.get("objects") or []:
+        if not isinstance(o, dict):
+            continue
+        reason = drawingreview.unfaithful_reason([o])
+        if reason is not None:
+            out.append(
+                {
+                    "object": str(o.get("id") or ""),
+                    "type": str(o.get("type") or ""),
+                    "reason": reason,
+                }
+            )
+    return out
+
+
+def refusals(canvas: dict, plans: list[PanelPlan]) -> list[dict]:
+    """这页**不能忠实交付**的原因清单（空 = 可以导），逐项点名 id 与类型。
+    每项 `{code, object, type, reason, ...}`：`unfaithful`（某个对象桌面才画得对）/ `panel`（某张子图没有可用的源，另带 `panel` 与 `name`）。
+
+    TODO(ADR 0248 第 1 期后续)：完整移植前端 `exportPayload.toExportObjects`（剪切蒙版 / 路径文字 / 渐变 / chart 面板）之后，
+    这里的整页拒绝改为按对象忠实导出；在那之前宁可点名拒绝，也不静默裁掉不支持的对象。"""
+    out: list[dict] = [{"code": "unfaithful", **u} for u in unfaithful_objects(canvas)]
     for p in plans:
         if p.how == "refused":
-            out.append({"code": "panel", "panel": p.id, "name": p.name, "reason": p.why})
+            out.append(
+                {
+                    "code": "panel",
+                    "object": p.id,
+                    "type": "panel",
+                    "panel": p.id,
+                    "name": p.name,
+                    "reason": p.why,
+                }
+            )
     return out
 
 

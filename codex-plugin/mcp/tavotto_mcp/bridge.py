@@ -8327,6 +8327,18 @@ def _layout_checks(
     }
     spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
     issues = engine_preflight.run(spec, profile, with_interference=True)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in lx.unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{_layout_object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
     issues += export_raster_issues(profile, formats, dpi)
     _soften_raster_dpi_for_journal(profile, issues)
     summary = engine_preflight.summarize(issues)
@@ -8471,6 +8483,7 @@ def layout_export(
             code="layout_export_unfaithful",
             refusals=why_not,
             preflight=checks,
+            next=_layout_unfaithful_next(why_not),
         )
     if checks["needs_confirm"] and not explicit_confirm:
         raise BridgeError(
@@ -8503,6 +8516,7 @@ def layout_export(
             code="layout_export_unfaithful",
             refusals=[{"code": exc.code, **exc.detail}],
             preflight=checks,
+            next=_layout_unfaithful_next([{"code": exc.code, **exc.detail}]),
         ) from exc
     spec = lx.export_spec(
         state.canvas,
@@ -8622,6 +8636,8 @@ def layout_export(
         "acknowledged": acknowledged,
         "opened_sessions": state.opened,
     }
+    if any(f["status"] != "done" for f in files):
+        result["next"] = _layout_partial_next(files)
     if job.report is not None:
         if job.report.status == engine_exportjob.STATUS_DONE and job.report.name:
             result["proof_path"] = str(target_dir / job.report.name)
@@ -8661,11 +8677,43 @@ _LAYOUT_REFUSAL_WORDS = {
 }
 
 
+def _layout_object_label(r: dict) -> str:
+    """「路径文字 o_abc（pathText）」：对象 id、类型与原因一并点名。"""
+    reason = str(r.get("reason") or "")
+    return f"{_LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}（{r.get('type')}）"
+
+
 def _layout_refusal_text(r: dict) -> str:
     if r.get("code") == "panel":
-        return f"子图「{r.get('name')}」（{r.get('reason')}）"
-    reason = str(r.get("reason") or "")
-    return f"整页含{_LAYOUT_REFUSAL_WORDS.get(reason, reason)}（桌面导出会处理，插件入口还画不出）"
+        return f"子图「{r.get('name')}」{r.get('object')}（{r.get('reason')}）"
+    return f"{_layout_object_label(r)}（桌面导出会处理，插件入口还画不出）"
+
+
+def _layout_unfaithful_next(refusals: list[dict]) -> dict:
+    """整页拒绝时的下一步：问用户（不替他选，也不静默裁掉不支持的对象再导）。选项只给能走通的：在 Tavotto 桌面里打开这份排版导出。"""
+    from . import nextstep
+
+    names = "、".join(_layout_refusal_text(r).split("（桌面")[0] for r in refusals[:4])
+    more = f" 等 {len(refusals)} 处" if len(refusals) > 4 else ""
+    return nextstep.ask_user(
+        f"这页含插件暂不能导出的对象：{names}{more}。要在 Tavotto 桌面里打开这份排版导出吗？",
+        ["在 Tavotto 桌面里打开这份排版导出", "先不导出，我自己处理"],
+    )
+
+
+def _layout_partial_next(files: list[dict]) -> dict:
+    """部分格式没出成：问用户是改选已经出成的格式，还是去桌面导出。"""
+    from . import nextstep
+
+    failed = [f for f in files if f["status"] != "done"]
+    done = [f["format"] for f in files if f["status"] == "done"]
+    names = "、".join(
+        f"{f['format']}（{(f.get('error') or {}).get('code') or 'export_failed'}）" for f in failed
+    )
+    options = (["只要已经出成的格式：" + "、".join(done)] if done else []) + [
+        "在 Tavotto 桌面里打开这份排版导出"
+    ]
+    return nextstep.ask_user(f"这些格式没出成：{names}。怎么处理？", options)
 
 
 def _layout_proof_bytes(
