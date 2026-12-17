@@ -101,6 +101,7 @@ import {
   isProjectConflictActive,
   setProjectFile,
   useDocumentStore,
+  withProjectCentering,
   writesBlocked,
   type CommitOptions,
   type HistoryEntry,
@@ -3220,7 +3221,8 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        const res = await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        // 试画的就是提交后要画的那一份：新项目里提交收尾会补上项目默认的居中标记（ADR 0241），试画不带它的话提交后又要再画一次（#3097）
+        const res = await engineRender(p.fileId, withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }]))
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {
