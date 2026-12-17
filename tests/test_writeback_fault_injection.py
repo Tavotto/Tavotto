@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,12 @@ def _baked(figs: Path) -> dict:
     return m.load_baked(m.PROJECTS[m._project_id(figs.resolve())])
 
 
+# Windows 上 `atomicio._fsync_dir` 打不开目录就直接返回（那里本就没有目录 fsync 这一步），
+# 注入的故障永远不会触发——与 test_write_back.py 的同类用例一样在 Windows 上跳过。
+_NO_DIR_FSYNC = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows 上打不开目录，没有目录 fsync 这一步"
+)
+
 #: (阶段, 第几次命中, 失败落在哪个目标, 期望)——对应事务 prepare→verify→commit 的每一处
 _WB_CASES = [
     # verify：一次性 worker 导出 PDF / PNG 时崩溃（staging 已写下半成品）
@@ -60,7 +67,9 @@ _WB_CASES = [
     pytest.param("fsync_file", 1, None, "rolled_back", id="fsync-backup-1st"),
     pytest.param("fsync_file", 2, None, "rolled_back", id="fsync-staging-1st"),
     pytest.param("fsync_file", 4, None, "rolled_back", id="fsync-staging-2nd"),
-    pytest.param("fsync_dir", 1, None, "rolled_back", id="fsync-dir-before-replace"),
+    pytest.param(
+        "fsync_dir", 1, None, "rolled_back", id="fsync-dir-before-replace", marks=_NO_DIR_FSYNC
+    ),
     # commit 替换：第 1 个就失败 / 第 2 个失败（第 1 个必须从备份回滚）
     pytest.param("replace", 1, "Fig1.pdf", "rolled_back", id="replace-1st"),
     pytest.param("replace", 1, "Fig1.png", "rolled_back", id="replace-2nd-rolls-1st-back"),
@@ -114,6 +123,7 @@ def test_write_back_fault_at_every_stage(client, tmp_path, monkeypatch, stage, n
     assert _leftovers(figs) == []
 
 
+@_NO_DIR_FSYNC
 def test_write_back_dir_fsync_after_replace_still_succeeds_and_keeps_both_new(
     client, tmp_path, monkeypatch
 ):
@@ -166,7 +176,9 @@ _LAYOUT_CASES = [
     pytest.param("fsync_file", "rolled_back", id="fsync-file"),
     pytest.param("replace", "rolled_back", id="replace"),
     # replace 已成功、目录项没落盘：入口如实报失败（不能报成功让前端删掉本机兜底副本），且正文是完整的某一版
-    pytest.param("fsync_dir", "committed_failed", id="fsync-dir-after-replace"),
+    pytest.param(
+        "fsync_dir", "committed_failed", id="fsync-dir-after-replace", marks=_NO_DIR_FSYNC
+    ),
 ]
 
 
