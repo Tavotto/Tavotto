@@ -356,6 +356,8 @@ def other_process(tmp_path):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent / "src")},
         )
         assert p.stdout.readline().strip() == "held"

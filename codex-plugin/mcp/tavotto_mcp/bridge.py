@@ -9250,7 +9250,7 @@ def run_settings_undo(undo_token: object) -> dict:
 # ------------------------------- AI 修复开放给宿主（ADR 0248 第 2 期） ---------------------------------
 # 只翻译：修复会话、快照、审计、两步确认全在 `engine/fixhost`（桌面修复会话同一份 `fixsession` / `fixtools.run_tool`）。
 # 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
-# Tavotto 做不到；`prepsession` / `fixsession` 是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
+# Tavotto 做不到；`fixsession` 与准备会话都是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
 FIX_MODES = ("start", "tool", "status", "finish")
 #: 最近几次「打开失败」的脱敏摘要，按 (项目, 脚本) 记：起修复会话时并进 `read_run_report` 的报告（宿主这边的失败不经桌面的准备会话）
 MAX_FIX_FAILURES = 16
