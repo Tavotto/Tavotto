@@ -469,6 +469,10 @@
     "copyOf": "{{name}} (copy)"
   },
   "enum": {
+    "bbox_centering": {
+      "glyph": "By glyphs",
+      "layout": "By layout box"
+    },
     "arrowstyle": {
       "-": "No head",
       "->": "Thin head",
@@ -861,6 +865,7 @@
     "bar_width": "Bar width",
     "bar_thickness": "Bar thickness",
     "bbox_alpha": "Background opacity",
+    "bbox_centering": "Center in box",
     "bbox_edgecolor": "Border colour",
     "bbox_facecolor": "Background colour",
     "bbox_linewidth": "Border width",

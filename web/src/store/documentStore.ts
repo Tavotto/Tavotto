@@ -881,6 +881,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     id: INITIAL.project.id,
     name: INITIAL.project.name,
     createdAt: INITIAL.createdAt,
+    textBoxCentering: INITIAL.textBoxCentering,
   },
   canvases: INITIAL.canvases,
   activeCanvasId: INITIAL.activeCanvasId,

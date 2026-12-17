@@ -2084,6 +2084,16 @@ function BatchFieldRow({
                   onPlace={(next) => setLegendPlacement(panel.id, elements, next)}
                 />
               )
+            case 'centering':
+              // 与单选同一个开关；不一致时是第三态，点一下全部设为居中
+              return (
+                <Toggle
+                  aria-label={label}
+                  mixed={mixed}
+                  checked={!mixed && v === 'glyph'}
+                  onChange={(on) => writeOnce(on ? 'glyph' : 'layout')}
+                />
+              )
             case 'arrow-style':
               return <ArrowStylePicker value={v} options={opts} onChange={writeOnce} ariaLabel={label} />
             case 'font':
@@ -2464,6 +2474,11 @@ function FieldRow({
             )
           }
         />,
+      )
+    case 'centering':
+      // 文字上下居中（ADR 0241）：一个开关，写回仍是引擎的两值 glyph / layout
+      return wrap(
+        <Toggle aria-label={label} checked={value === 'glyph'} onChange={(on) => writeOnce(on ? 'glyph' : 'layout')} />,
       )
     case 'projection':
       // 透视 / 正交各一个小立方体（审计 T24）；写入值仍是 matplotlib 的 proj_type
