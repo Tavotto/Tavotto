@@ -82,6 +82,20 @@ function Install-Package([string]$path, [string]$label) {
   return $found
 }
 
+# Licence layout (TVM-VCKA): since 1.0.2 the AGPL full text sits in the install root as LICENSE.txt, and the old
+# LICENSE file must be gone - the install root is also the data dir, NTFS ignores case, and a LICENSE file blocks
+# the engine's license\ dir. An older package under test as the -From baseline still ships LICENSE: accept either
+# name there only. Same function in .github/workflows/nightly.yml; tests/test_windows_regressions.py runs both.
+function Test-LicenseLayout([string]$loc, [string]$label) {
+  $txt = Join-Path $loc 'LICENSE.txt'
+  $old = Join-Path $loc 'LICENSE'
+  $txtOk = (Test-Path -LiteralPath $txt -PathType Leaf) -and [bool](Select-String -LiteralPath $txt -Pattern 'GNU AFFERO' -Quiet)
+  $oldFile = Test-Path -LiteralPath $old -PathType Leaf
+  $oldOk = $oldFile -and [bool](Select-String -LiteralPath $old -Pattern 'GNU AFFERO' -Quiet)
+  if ($label -eq 'from') { $ok = $txtOk -or $oldOk } else { $ok = $txtOk -and -not $oldFile }
+  return [pscustomobject]@{ ok = [bool]$ok; detail = "LICENSE.txt AGPL=$txtOk; old LICENSE file present=$oldFile" }
+}
+
 function Check-Layout($inst, [string]$label) {
   $shell = Get-ChildItem $inst.loc -Filter *.exe | Where-Object { $_.Name -like 'Tavotto*.exe' } | Select-Object -First 1
   $side = Get-ChildItem $inst.loc -Recurse -Filter $shell.Name -EA SilentlyContinue |
@@ -93,13 +107,8 @@ function Check-Layout($inst, [string]$label) {
   foreach ($rel in 'runtime\python.exe', 'runtime\runtime-manifest.json', 'tavotto-workerd.exe') {
     Emit "bundled:${rel}:$label" (Test-Path (Join-Path $internal $rel)) $label
   }
-  # 1.0.2 起许可证全文叫 LICENSE.txt（TVM-VCKA：安装根同时是数据目录，NTFS 不分大小写，旧名 LICENSE 挡住 license\）。
-  # 名字与 tauri.conf.json 的 resources 目标同源，tests/test_windows_regressions.py 钉住；升级后旧的 LICENSE 必须被安装器删掉。
-  $lic = Join-Path $inst.loc 'LICENSE.txt'
-  $old = Join-Path $inst.loc 'LICENSE'
-  $licOk = (Test-Path $lic -PathType Leaf) -and (Select-String -Path $lic -Pattern 'GNU AFFERO' -Quiet)
-  $oldGone = -not (Test-Path $old -PathType Leaf)
-  Emit "license:$label" ($licOk -and $oldGone) "AGPL full text in install root as LICENSE.txt=$licOk; old LICENSE file gone=$oldGone"
+  $licence = Test-LicenseLayout $inst.loc $label
+  Emit "license:$label" $licence.ok $licence.detail
   return @{ shell = $shell.FullName; side = $side.FullName }
 }
 
