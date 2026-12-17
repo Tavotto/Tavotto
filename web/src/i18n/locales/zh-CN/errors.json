@@ -629,6 +629,8 @@
     "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
     "change_plan_script_not_applied": "这份脚本修改还没有应用。",
     "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复。",
+    "change_plan_superseded": "这次修改已被你补充的新要求取代。",
+    "change_plan_stopped": "已停止。",
     "r_object_absent": "脚本里没有叫「{{object}}」的图。请把图存进一个变量，例如 {{object}} <- ggplot(...)，再在「图形对象名」里填它。",
     "r_packages_missing": "这个 R 还缺这些包：{{packages}}",
     "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",

@@ -1200,6 +1200,8 @@
       "applyDone": "应用已完成部分",
       "continue": "继续完成",
       "continuing": "正在继续完成…",
+      "stop": "停止",
+      "stopping": "正在停止…",
       "undo": "撤销",
       "markRevise": "在改好的图上标几处，再改一版",
       "markReviseLabel": "批注",
