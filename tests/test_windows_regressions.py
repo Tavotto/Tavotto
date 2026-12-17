@@ -5318,6 +5318,8 @@ def test_install_layout_licence_checks_enforce_the_shipped_name(tmp_path):
             [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
         assert out.returncode == 0, out.stderr
