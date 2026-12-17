@@ -32,5 +32,6 @@
    "log_status": "ok",
    "completed_at": "2026-12-10T08:05:00Z"
   }
- ]
+ ],
+ "first_failure_at": "2026-12-10T08:05:00Z"
 }

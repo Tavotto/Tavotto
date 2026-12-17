@@ -51,7 +51,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 REPO = "Tavotto/Tavotto"
-SCHEMA = 5
+SCHEMA = 6
 DEFAULT_CACHE = "~/TavottoQA/mq"
 CATEGORIES = ("flaky", "single_pr", "combination", "cascade", "orphan_group", "infra", "unknown")
 MAX_LOGS_PER_RUN = 3
@@ -100,7 +100,10 @@ class Gh:
 
     @staticmethod
     def _real(path: str, raw: bool) -> str:
-        cmd = ["gh", "api", "--allow-escape-sequences", path] if raw else ["gh", "api", path]
+        if path.startswith("graphql:"):  # GraphQL：path 里 "graphql:" 之后是查询文本
+            cmd = ["gh", "api", "graphql", "-f", f"query={path[len('graphql:') :]}"]
+        else:
+            cmd = ["gh", "api", "--allow-escape-sequences", path] if raw else ["gh", "api", path]
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode != 0:
             msg = (p.stderr or "") + (p.stdout or "")
@@ -413,9 +416,21 @@ def collect_failed_run(
             except NotFound:
                 rec["log_status"] = "log_unavailable"
         out_jobs.append(rec)
+    # 本 run 自己最早的失败信号：失败 job 的完成时刻、失败 step 的完成时刻、失败 Gate 的完成时刻，取最早
+    signals = []
+    for j in jobs_raw:
+        if j.get("conclusion") in ("failure", "timed_out"):
+            signals.append(j.get("completed_at"))
+            signals += [
+                st.get("completed_at")
+                for st in j.get("steps", [])
+                if st.get("conclusion") == "failure"
+            ]
+    first_failure_at = min((x for x in signals if x), default=None)
     return {
         "schema": SCHEMA,
         "run_id": run["id"],
+        "first_failure_at": first_failure_at,
         "attempt": attempt or run["attempt"],
         "final_failure": attempt is None,
         "attempts": attempts or [],
@@ -441,18 +456,35 @@ def head_at(commits: list[dict], when: str | None) -> str | None:
     return best
 
 
+ORPHAN_REMOVAL_REASONS = {
+    "manual"
+}  # 与本 run 结论无关的移出原因（GraphQL RemovedFromMergeQueueEvent.reason）
+
+
 def fetch_queue_events(gh: Gh, n: int) -> list[dict]:
-    """PR 进出合并队列的事件（added_to_merge_queue / removed_from_merge_queue / merged），只留这三种。"""
+    """PR 进出合并队列的事件，用 GraphQL 才带「移出原因」（manual / failed_checks / merged / branch_protection_failure）。
+    合入时那次移出同时记一条 merged。"""
+    q = (
+        'query{repository(owner:"%s",name:"%s"){pullRequest(number:%d){'
+        "timelineItems(itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT],first:100){nodes{"
+        "__typename ... on AddedToMergeQueueEvent{createdAt} "
+        "... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}" % (*REPO.split("/"), n)
+    )
+    nodes = gh.api("graphql:" + q)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
     out = []
-    for page in range(1, 6):
-        evs = gh.api(f"/repos/{REPO}/issues/{n}/events?per_page=100&page={page}")
-        out += [
-            {"event": e["event"], "at": e["created_at"]}
-            for e in evs
-            if e.get("event") in ("added_to_merge_queue", "removed_from_merge_queue", "merged")
-        ]
-        if len(evs) < 100:
-            break
+    for e in nodes:
+        if e["__typename"] == "AddedToMergeQueueEvent":
+            out.append({"event": "added_to_merge_queue", "at": e["createdAt"]})
+        else:
+            out.append(
+                {
+                    "event": "removed_from_merge_queue",
+                    "at": e["createdAt"],
+                    "reason": e.get("reason"),
+                }
+            )
+            if e.get("reason") == "merged":
+                out.append({"event": "merged", "at": e["createdAt"]})
     return out
 
 
@@ -623,6 +655,63 @@ def main_job(rec: dict) -> dict | None:
     return jobs[0] if jobs else None
 
 
+def own_first_failure(rec: dict) -> str:
+    """本 run 自己最早的失败信号；老记录没有就退回失败 job 完成时刻，再退回运行结束时刻。"""
+    if rec.get("first_failure_at"):
+        return rec["first_failure_at"]
+    done = [jj["completed_at"] for jj in rec.get("jobs") or [] if jj.get("completed_at")]
+    return min(done) if done else rec["updated"]
+
+
+def orphan_evidence(rec: dict, ctx: dict) -> list[str]:
+    ev: list[str] = []
+    mine = own_first_failure(rec)
+    # 组内成员本次入队之后、本 run 最早失败信号之前的非合入移出
+    removals = []
+    for n in rec["group_prs"]:
+        evs = ctx["prs"].get(str(n), {}).get("queue_events") or []
+        merged_at = {e["at"] for e in evs if e["event"] == "merged"}
+        added = [
+            e["at"]
+            for e in evs
+            if e["event"] == "added_to_merge_queue" and e["at"] <= rec["started"]
+        ]
+        if not added:
+            continue
+        for e in evs:
+            if (
+                e["event"] == "removed_from_merge_queue"
+                and e["at"] not in merged_at
+                and max(added) <= e["at"] < mine
+            ):
+                removals.append((n, e))
+    for n, e in sorted(removals, key=lambda x: x[1]["at"]):
+        if e.get("reason") in ORPHAN_REMOVAL_REASONS:
+            ev.append(f"removed_{e['reason']}:pr{n}@{e['at']}")
+            break
+    if not ev and removals:
+        preds = set(rec["group_prs"]) - {rec["pr"]}
+        for n, e in sorted(removals, key=lambda x: x[1]["at"]):
+            if rec["started"] >= e["at"]:
+                continue
+            for d in ctx["failed"]:
+                if (
+                    d["run_id"] != rec["run_id"]
+                    and d.get("final_failure", True)
+                    and d["pr"] != rec["pr"]
+                    and preds & set(d["group_prs"])
+                    and own_first_failure(d) < e["at"]
+                ):
+                    ev.append(f"destroyed_by:run{d['run_id']}")
+                    ev.append(f"member_dequeued:pr{n}@{e['at']}")
+                    break
+            if ev:
+                break
+    for jj in rec.get("jobs") or []:
+        ev += [f"cla_stale_group_signal:{x}" for x in jj.get("orphan_signals", [])]
+    return ev
+
+
 def attribute_one(rec: dict, ctx: dict) -> dict:
     """返回 {category, evidence:[...], blamed_pr, fingerprint}。ctx 带 index（所有运行）、prs（PR 缓存）、failed（失败详情）。"""
     j = main_job(rec)
@@ -636,35 +725,12 @@ def attribute_one(rec: dict, ctx: dict) -> dict:
     fp = fingerprint(j)
     ev: list[str] = []
 
-    # -1. 孤儿组：这次运行属于已经被队列销毁的陈旧合并组（前面的组出问题，GitHub 销毁重建后面的组，
-    #     却不取消旧 run），旧 run 里的失败不是踢人的原因。证据：组内某 PR 在本次入队之后、失败之前被移出队列
-    #     （不含合入时那一次移出）；或日志里有 CLA 判定器的陈旧组信号。
-    # 「失败时」取失败 job 完成的时刻，不是整个运行结束的时刻：真踢人时队列在失败之后才把 PR 移出，
-    # 而陈旧组是 PR 早已被移出、旧 run 才红。没记 completed_at 的老记录退回运行结束时刻。
-    done = [jj["completed_at"] for jj in rec.get("jobs") or [] if jj.get("completed_at")]
-    failed_at = min(done) if done else rec["updated"]
-    orphan = []
-    for n in rec["group_prs"]:
-        evs = ctx["prs"].get(str(n), {}).get("queue_events") or []
-        merged_at = {e["at"] for e in evs if e["event"] == "merged"}
-        added = [
-            e["at"]
-            for e in evs
-            if e["event"] == "added_to_merge_queue" and e["at"] <= rec["started"]
-        ]
-        entry_start = max(added) if added else None
-        if entry_start is None:
-            continue
-        for e in evs:
-            if (
-                e["event"] == "removed_from_merge_queue"
-                and e["at"] not in merged_at
-                and entry_start <= e["at"] < failed_at
-            ):
-                orphan.append(f"member_dequeued:pr{n}@{e['at']}")
-                break
-    for jj in rec.get("jobs") or []:
-        orphan += [f"cla_stale_group_signal:{x}" for x in jj.get("orphan_signals", [])]
+    # -1. 孤儿组：这次运行属于已经被别的东西销毁的陈旧合并组（旧 run 没被取消、后来才红）。
+    #     需要正面证据，证明是「别的」销毁了它，而不是本 run 自己失败导致 PR 被移出：
+    #     (a) 移出原因是手动等与本 run 结论无关的；(b) 另一个失败 run 包含本组前序成员，先于移出失败，且本 run
+    #     先于移出开跑；(c) CLA 判定器读到的陈旧组信号（run 自己读到的队列事实）。
+    #     并且：移出不早于本 run 自己最早的失败信号时，一律不判（(c) 除外）。
+    orphan = orphan_evidence(rec, ctx)
     if orphan:
         return {
             "category": "orphan_group",
@@ -890,6 +956,8 @@ def attribute_all(ctx: dict) -> list[dict]:
     cat = {r["run_id"]: r["own_category"] for r in out}
     for r in out:
         r["source_category"] = cat.get(r["source_run"], r["own_category"])
+        if r["category"] == "cascade":
+            r["evidence"].insert(1, f"source_category:{r['source_category']}")
     return out
 
 
@@ -1010,6 +1078,12 @@ def build_report(ctx: dict, weeks: int, now: datetime) -> str:
             f"   - 累计等待 {e['min']:.0f} 分钟、{e['n']} 次；归因：{cats}{note}",
             f"   - 运行：{', '.join(str(x) for x in e['runs'][:5])}",
         ]
+    if orphans:
+        L += ["", "## 孤儿组明细（正面证据）", ""]
+        for o in sorted(orphans, key=lambda a: a["started"] or ""):
+            L.append(
+                f"- run {o['run_id']}（PR {'+'.join(str(n) for n in o['group_prs'])}，{o['wall_min']:.0f} 分钟）：{'; '.join(o['evidence'])}"
+            )
     L += [
         "",
         "## 逐次明细",

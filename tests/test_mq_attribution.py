@@ -203,12 +203,30 @@ def test_report_counts_independent_events_and_source_completeness():
 def test_orphan_group_when_member_was_dequeued_before_the_failure():
     a = _attr()[1050]
     assert a["category"] == "orphan_group"
-    assert a["evidence"] == ["member_dequeued:pr150@2026-12-10T08:10:00Z"]
+    assert a["evidence"] == ["removed_manual:pr150@2026-12-10T08:10:00Z"]
 
 
 def test_not_orphan_when_the_kick_came_after_the_failing_job_finished():
     """真踢人：失败 job 先红，队列在整个运行结束前后才把 PR 移出。只有移出早于失败 job 完成才是陈旧组。"""
     assert _attr()[1057]["category"] != "orphan_group"
+
+
+def test_not_orphan_when_removed_for_failed_checks_and_nobody_destroyed_it():
+    assert _attr()[1058]["category"] != "orphan_group"
+
+
+def test_orphan_when_a_different_failed_run_destroyed_the_group_before_the_removal():
+    a = _attr()[1061]
+    assert a["category"] == "orphan_group"
+    assert a["evidence"][0] == "destroyed_by:run1060"
+
+
+def test_not_orphan_when_this_run_only_started_after_the_removal():
+    assert _attr()[1064]["category"] != "orphan_group"
+
+
+def test_not_orphan_when_the_supposed_destroyer_failed_after_the_removal():
+    assert _attr()[1063]["category"] != "orphan_group"
 
 
 def test_orphan_still_found_when_the_pr_was_re_added_after_the_failing_run_started():
@@ -238,6 +256,34 @@ def test_github_503_in_cla_job_is_infra_not_orphan():
     assert _attr()[1054]["category"] == "infra"
 
 
+def test_fetch_queue_events_keeps_removal_reason_and_marks_the_merge():
+    nodes = [
+        {"__typename": "AddedToMergeQueueEvent", "createdAt": "2026-12-04T06:49:29Z"},
+        {
+            "__typename": "RemovedFromMergeQueueEvent",
+            "createdAt": "2026-12-04T06:49:51Z",
+            "reason": "manual",
+        },
+        {
+            "__typename": "RemovedFromMergeQueueEvent",
+            "createdAt": "2026-12-04T09:17:51Z",
+            "reason": "merged",
+        },
+    ]
+    gh = mq.Gh(
+        runner=lambda path, raw: json.dumps(
+            {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        )
+    )
+    evs = mq.fetch_queue_events(gh, 1)
+    assert [(e["event"], e.get("reason")) for e in evs] == [
+        ("added_to_merge_queue", None),
+        ("removed_from_merge_queue", "manual"),
+        ("removed_from_merge_queue", "merged"),
+        ("merged", None),
+    ]
+
+
 def test_cla_stale_signal_only_from_real_output_not_echoed_script_source():
     assert mq.parse_log((FIX / "cla_orphan.txt").read_text(encoding="utf-8"))["orphan_signals"] == [
         "candidate_absent_or_ambiguous",
@@ -254,10 +300,10 @@ def test_cla_stale_signal_only_from_real_output_not_echoed_script_source():
 def test_report_lists_orphans_separately_and_excludes_them_from_failed_checks():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
-    assert "孤儿组空跑：3 次、白跑 90 分钟" in md
+    assert "孤儿组空跑：4 次、白跑 120 分钟" in md
     assert "| orphan_group |" not in md.split("## 浪费时间最多")[0]  # 占比表不含孤儿
     n_attr = len(mq.attribute_all(ctx))
-    n_real = n_attr - 3 + 1  # 去掉 2 个孤儿，加上 1013 没拉详情
+    n_real = n_attr - 4 + 1  # 去掉 2 个孤儿，加上 1013 没拉详情
     assert f"失败 {n_real} 次" in md
 
 
@@ -337,8 +383,8 @@ def test_report_numbers_and_top_fingerprints():
     ctx = mq.load_ctx(FIX / "cache")
     md = mq.build_report(ctx, 1, mq.parse_ts("2026-12-11T00:00:00Z"))
     assert "每百次入队 failed_checks" in md
-    # 46 次运行里 35 次失败（1013 没拉详情）
-    assert "失败 35 次" in md and "入队运行 46 次" in md
+    # 52 次运行里 40 次失败（1013 没拉详情）
+    assert "失败 40 次" in md and "入队运行 52 次" in md
     assert "还没拉详情" in md and "1013" in md
     assert "归因完整率（逐次口径" in md and "独立失败事件数" in md and "按源头算的归因完整率" in md
     # 按累计等待排序：取不回日志的 job（1010 + 1046 + 1047，含一次 cascade）126 分钟第一，test_c 两次共 80 分钟第二
@@ -463,8 +509,10 @@ def _fake_gh(calls: list[str], pr_commits: list | None = None):
             raise mq.NotFound(path)
         if "/commits/" in path and "/pulls/" not in path:
             return json.dumps({"files": [{"filename": "tests/test_a.py"}]})
-        if "/issues/" in path and "/events?" in path:
-            return json.dumps([])
+        if path.startswith("graphql:"):
+            return json.dumps(
+                {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}}}}}
+            )
         if "/pulls/" in path and path.endswith("/commits?per_page=100"):
             return json.dumps(pr_commits)
         if "event=pull_request" in path:
@@ -483,6 +531,9 @@ def test_collect_end_to_end_with_fake_gh(tmp_path, monkeypatch):
     assert mq.cmd_collect(args) == 0
     rec = json.loads((tmp_path / "failed" / "2.json").read_text(encoding="utf-8"))
     assert rec["group_prs"] == [10, 11] and rec["pr"] == 11
+    assert (
+        rec["first_failure_at"] == "2026-12-10T08:40:00Z"
+    )  # 失败 job / step / Gate 完成时刻里最早的
     names = [j["name"] for j in rec["jobs"]]
     assert "CI fast gate" not in names and len(names) == 4
     by = {j["id"]: j for j in rec["jobs"]}
@@ -506,7 +557,7 @@ def test_cli_attribute_and_report_on_fixture(tmp_path, capsys):
     assert mq.main(["--cache", str(tmp_path / "c"), "attribute"]) == 0
     out = capsys.readouterr().out
     assert (
-        "flaky 2" in out and "infra 4" in out and "orphan_group 3" in out and "combination 1" in out
+        "flaky 2" in out and "infra 4" in out and "orphan_group 4" in out and "combination 1" in out
     )
     res = json.loads((tmp_path / "c" / "attribution.json").read_text(encoding="utf-8"))
     assert all(r["evidence"] for r in res)  # 每条归因都带依据
@@ -574,8 +625,10 @@ def test_collect_records_every_attempt_and_the_red_attempt_rerun_to_green(tmp_pa
                 return json.dumps({"jobs": jobs[n]})
         if path.endswith("/jobs/71/logs"):
             return log
-        if "/issues/" in path and "/events?" in path:
-            return json.dumps([])
+        if path.startswith("graphql:"):
+            return json.dumps(
+                {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}}}}}
+            )
         if "/pulls/" in path and path.endswith("/commits?per_page=100"):
             return json.dumps(
                 [{"sha": sha(60), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]

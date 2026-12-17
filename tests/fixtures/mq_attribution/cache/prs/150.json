@@ -14,7 +14,8 @@
   },
   {
    "event": "removed_from_merge_queue",
-   "at": "2026-12-10T08:10:00Z"
+   "at": "2026-12-10T08:10:00Z",
+   "reason": "manual"
   }
  ]
 }
