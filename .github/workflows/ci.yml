@@ -358,12 +358,17 @@ jobs:
     # 那一步最多再等 120 分钟：job 超时加 fast gate 自身的 10 分钟必须 ≤ check_response_timeout（180）− 30 分钟余量，
     # 所以是 140（merge_queue_ruleset.py 的关键路径看护用例会核）。
     timeout-minutes: 140
-    # 最后一步「陈旧组快速失败」取消本 run 要 actions: write（只在 merge_group 且候选已不在队列时才发取消；
-    # 与五条重腿同一约定，见 ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
       pull-requests: read
-      actions: write
+    # 陈旧组信号（`marker` = 收集 / 等待步骤读到队列里没有本组候选；`config_error` = 判定器的原因码；空 = 无）。
+    # 本 job 保持两个只读权限（tests/test_cla_workflow_contract.py::TestClaWorkflowSecurity 钉死）、自己不取消任何东西；
+    # 信号只经 job outputs 交给下面的 `cla-stale-failfast`，由它（唯一带 actions: write 的、不检出代码的小 job）复核后取消。
+    # job 失败时 outputs 仍可用：job 级 outputs 在 job 结束时按**已经写出的** step output 求值，失败的 job 也一样，
+    # 下游用 `needs.<job>.outputs.*`（needs 上下文就是「依赖 job 的 outputs」，与 result 是 success / failure 无关；
+    # 下游 `if: failure()` 正是为此）。若某次平台行为不同、拿到空串，结果只是「不取消」（回到现状），不会多取消。
+    outputs:
+      stale_signal: ${{ steps.judge.outputs.stale_signal || steps.wait_budget.outputs.stale_signal || steps.collect_group.outputs.stale_signal }}
     steps:
       # 判定的全部输入取自默认分支——**不 checkout 本次 revision**。
       # 与两个 Gate 取判定器同一个理由：被审的树不能参与判定自己。
@@ -476,6 +481,7 @@ jobs:
       # 合并组候选的全部提交（只在服务模式）：判定器据此判「全员豁免」。同样只读元数据，
       # 同样对账：枚举条数 == 去重条数 == compare 自报的 total_commits，head 必须在其中。
       - name: 收集合并组候选的提交（只读元数据）
+        id: collect_group
         if: github.event_name == 'merge_group'
         # 重试预算：单次 gh 调用最坏 3 次尝试 + 2 个 10 s 间隔 = 额外 20 s（常态 0 s）；一轮采集约
         # 3 + 5×队列前缀长度（≤4，服务预算上限）次调用，持续 5xx 的最坏情形约 8 分钟。常态整步约 30 s，
@@ -562,13 +568,13 @@ jobs:
           }
           collect_snapshot() {
             queue > "$before"
-            # 候选已不在队列（组已被销毁 / 被新组取代）：留一个状态标记给最后一步「陈旧组快速失败」，
-            # 不靠日志文字。0 个才算缺席；多于 1 个（含糊）不是陈旧信号，仍只红、不取消。
+            # 候选已不在队列（组已被销毁 / 被新组取代）：写 step output `stale_signal=marker`，经 job outputs
+            # 交给 `cla-stale-failfast`（它再独立复核才取消），不靠日志文字。0 个才算缺席；多于 1 个（含糊）不是陈旧信号，仍只红、不取消。
             absent=$(jq -s -r --arg base "$GROUP_BASE" --arg head "$GROUP_HEAD" \
               '[.[].data.repository.mergeQueue.entries.nodes[]
                 | select(.baseCommit.oid == $base and .headCommit.oid == $head)] | length' "$before")
             if [ "$absent" = 0 ]; then
-              : > "$RUNNER_TEMP/cla-stale-group"
+              echo "stale_signal=marker" >> "${GITHUB_OUTPUT:-/dev/null}"
             fi
             # 这里只选取要读的 PR；完整分页、唯一候选、连续位置由可信 gate 最终核验。
             jq -s -r --arg base "$GROUP_BASE" --arg head "$GROUP_HEAD" '
@@ -633,6 +639,7 @@ jobs:
       # 全员豁免（预判 rc≠1）不问服务，这里也不等。上限 7200 秒 + 取数与判定的余量，
       # 必须落进合并队列 check_response_timeout（180 分钟）的余量内，所以 job 超时是 140 分钟。
       - name: 等服务有预算（合并组，只延后不判定）
+        id: wait_budget
         if: github.event_name == 'merge_group'
         timeout-minutes: 130
         env:
@@ -730,6 +737,7 @@ jobs:
       # -I（隔离模式）：不把脚本目录挂进 sys.path、无视 PYTHONPATH——
       # 与两个 Gate 同一双保险。
       - name: 判定
+        id: judge
         env:
           REPOSITORY_ID: ${{ github.event.repository.id }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -742,6 +750,13 @@ jobs:
           CLA_PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
         run: |
           set -euo pipefail
+          # 判定器结论 JSON 的原因码 reason == "config_error"（结构化字段）→ step output `stale_signal=config_error`，
+          # 经 job outputs 交给 `cla-stale-failfast`；它不决定任何判定，只是个「值得去复核队列」的提示。
+          mark_config_error() {   # $1 = 结论 JSON 文件
+            if [ -s "$1" ] && jq -e '.reason == "config_error"' "$1" > /dev/null 2>&1; then
+              echo "stale_signal=config_error" >> "${GITHUB_OUTPUT:-/dev/null}"
+            fi
+          }
           ARGS=(--event "${{ github.event_name }}"
                 --policy "$TRUSTED/.github/cla-policy.json"
                 --repo-root "$TRUSTED")
@@ -778,6 +793,7 @@ jobs:
           GITHUB_STEP_SUMMARY="$summary" python3 -I "$TRUSTED/scripts/ci/cla_gate.py" "${ARGS[@]}" \
             > "$verdict" || rc=$?
           if [ "$rc" -ne 1 ] || jq -e '.problems | any(startswith("unresolved:"))' "$verdict" > /dev/null; then
+            mark_config_error "$verdict"
             cat "$verdict"
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
             exit "$rc"
@@ -797,44 +813,58 @@ jobs:
           ARGS+=(--verification-not-before "$not_before"
                  --eligibility-nonce="$nonce"
                  --eligibility-json "$answer")
-          # 结论同时落盘：最后一步「陈旧组快速失败」读它的 reason 字段（结构化原因码）。输出与退出码不变。
+          # 结论同时落盘，读它的 reason 原因码（结构化字段）。输出与退出码不变。
           final="$RUNNER_TEMP/cla-final-verdict.json"
           rc=0
           python3 -I "$TRUSTED/scripts/ci/cla_gate.py" "${ARGS[@]}" > "$final" || rc=$?
+          mark_config_error "$final"
           cat "$final"
           exit "$rc"
 
-      # **merge_group 陈旧组快速失败（最后一步，ci-lanes.md「合并组快速失败」）**：队列把前面的组踢出后会销毁
-      # 并重建后面的组，被销毁的组的 run 不会被 GitHub 取消，CLA 红了之后其余重腿还要空跑 50~80 分钟
-      # （2026-12-04~14 合并组 9 次 CLA 红里 8 次如此，见该节「陈旧组」条）。这一步只在两个**结构化**信号
-      # 之一成立**并且**独立复核「候选确已不在 mergeQueue」时才取消本 run：
-      #   信号一：收集步骤写出的状态标记 cla-stale-group（它自己读到的队列里 0 个条目匹配本组 base/head）；
-      #   信号二：判定器结论 JSON 的 reason == "config_error"（判定器的配置 / 输入不完整原因码）。
-      # 复核：连续两次（间隔 10 s）读 mergeQueue 都成功解析、且匹配本组 base/head 的条目数都是 0；
-      # 读不出来、解析不了、条目仍在，一律不取消。真没签署的判定不是 config_error，候选也还在队列里，
-      # 两道都不满足——走原路只红、不取消。取消只发一条请求，判红仍由两个 Gate（always()）给出；
-      # `|| true`：取消失败不改变本 job 已红。
+  # ────────────────────────────────────────────────────────────────
+  # CLA 陈旧组快速失败（ci-lanes.md「合并组快速失败」·「陈旧组」条）。
+  #
+  # 队列把前面的组踢出后会销毁并重建后面的组；被销毁的组的 run 不会被 GitHub 取消，CLA 在其中读不到
+  # 候选而红，其余重腿还要空跑 50~80 分钟（2026-12-04~14 合并组 9 次 CLA 红里 8 次如此）。
+  #
+  # **为什么单独一个 job**：`cla-check` 的权限被安全看护钉死为恰好两个只读项，不能拿 `actions: write`。
+  # 取消 run 需要写权限，所以拆成这个小 job：不检出、不运行 PR 内容、不取默认分支脚本，只做
+  # 「复核队列 → 取消」一件事；唯一的写权限是 `actions: write`，另加读队列所需的两个只读项。
+  #
+  # **不进任何 Gate**：不在 `ci-fast-gate` / `ci-integration-gate` 的 needs 或 --required 里，不是 required check，
+  # 它自己红 / 绿 / 跳过都不影响 Gate 判红（Gate 照常因 cla-check 红而红）。取消后其余 job 显示 cancelled 是预期，
+  # 红腿归因见 aggregate_gate.py 的 fail_fast_attribution。
+  #
+  # 触发：cla-check 失败 **且** merge_group **且** cla-check 的 job output `stale_signal` 非空（见该 job 的 outputs 注释）。
+  # 取消前**独立复核**：连续两次（间隔 10 s）读 mergeQueue 都成功解析、匹配本组 base/head 的条目都是 0；
+  # 读不出来、解析不了、条目仍在，一律不取消。真没签署：stale_signal 为空（判定 reason 不是 config_error、
+  # 队列里也还有候选），本 job 被跳过。
+  cla-stale-failfast:
+    name: CLA 陈旧组快速失败
+    needs: [cla-check]
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.cla-check.outputs.stale_signal != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
       - name: merge_group 快速失败（陈旧组：候选已不在队列时取消本 run）
-        if: ${{ failure() && github.event_name == 'merge_group' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          STALE_SIGNAL: ${{ needs.cla-check.outputs.stale_signal }}
         run: |
           set -uo pipefail
-          signal=""
-          if [ -e "$RUNNER_TEMP/cla-stale-group" ]; then signal="收集步骤标记：候选不在 mergeQueue"; fi
-          for f in cla-verdict.json cla-final-verdict.json; do
-            if [ -s "$RUNNER_TEMP/$f" ] && jq -e '.reason == "config_error"' "$RUNNER_TEMP/$f" > /dev/null 2>&1; then
-              signal="判定器 reason=config_error"
-            fi
-          done
-          if [ -z "$signal" ]; then
-            echo "没有陈旧组信号（含真未签署）：不取消，按原路判红。"
-            exit 0
-          fi
+          # 只认两个固定取值（来自 cla-check 自己写的 step output，不是 PR 内容）。
+          case "$STALE_SIGNAL" in
+            marker | config_error) ;;
+            *) echo "信号「$STALE_SIGNAL」不是已知的陈旧组信号：不取消。"; exit 0 ;;
+          esac
           # shellcheck disable=SC2016
           candidates() {
             gh api graphql --paginate -f query='query($owner:String!,$name:String!,$branch:String!,$endCursor:String) {
@@ -849,12 +879,12 @@ jobs:
           for i in 1 2; do
             n=$(candidates 2> /dev/null) || n=""
             if ! [[ "$n" =~ ^[0-9]+$ ]] || [ "$n" != 0 ]; then
-              echo "信号「$signal」，但复核第 $i 次读不出队列或候选仍在（「${n:-空}」）：不取消。"
+              echo "信号「$STALE_SIGNAL」，但复核第 $i 次读不出队列或候选仍在（「${n:-空}」）：不取消。"
               exit 0
             fi
             if [ "$i" = 1 ]; then sleep "${CLA_STALE_RECHECK_DELAY:-10}"; fi
           done
-          echo "::warning::合并组候选已不在队列（$signal，两次复核均为 0）：取消本 run 其余 job，由 Gate 判红"
+          echo "::warning::合并组候选已不在队列（$STALE_SIGNAL，两次复核均为 0）：取消本 run 其余 job，由 Gate 判红"
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   # ────────────────────────────────────────────────────────────────

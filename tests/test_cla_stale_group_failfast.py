@@ -35,14 +35,22 @@ HEAD = "b" * 40
 OTHER = "c" * 40
 
 
-def _cla_job() -> str:
-    m = re.search(r"(?m)^  cla-check:\n(.*?)(?=^  [\w-]+:\n|\Z)", CI, re.S)
-    assert m, "切不出 cla-check job"
+def _job(job_id: str) -> str:
+    m = re.search(rf"(?m)^  {re.escape(job_id)}:\n(.*?)(?=^  [\w-]+:\n|^  # ─|\Z)", CI, re.S)
+    assert m, f"切不出 {job_id} job"
     return m.group(0)
 
 
-def _step(prefix: str) -> str:
-    job = _cla_job()
+def _cla_job() -> str:
+    return _job("cla-check")
+
+
+def _stale_job() -> str:
+    return _job("cla-stale-failfast")
+
+
+def _step(prefix: str, job: str | None = None) -> str:
+    job = job or _cla_job()
     parts = re.split(r"(?m)^(?=      - name: )", job)
     hit = [p for p in parts if p.startswith(f"      - name: {prefix}")]
     assert len(hit) == 1, f"cla-check 里切不出唯一的步骤 `{prefix}`：{len(hit)}"
@@ -66,7 +74,14 @@ STALE_STEP = "merge_group 快速失败（陈旧组"
 
 
 def _stale_script() -> str:
-    return _run_script(_step(STALE_STEP))
+    return _run_script(_step(STALE_STEP, _stale_job()))
+
+
+def _mark_fn() -> str:
+    """判定步骤里的 mark_config_error 函数（原文抽出，真跑）。"""
+    m = re.search(r"(?ms)^mark_config_error\(\) \{.*?^\}\n", _run_script(_step("判定")))
+    assert m, "抽不出 mark_config_error"
+    return m.group(0)
 
 
 # ----------------------------------------------------------------- 假 gh
@@ -193,115 +208,119 @@ VERDICT_CONFIG_ERROR = {
 
 
 class TestStaleGroupFailFast:
-    @pytest.mark.parametrize(("run", "pr", "step", "shape"), STALE_RUNS)
-    def test_the_eight_recorded_stale_groups_cancel_the_run(self, sandbox, run, pr, step, shape):
+    """`cla-stale-failfast` job 的脚本：信号来自 cla-check 的 job output（环境变量 STALE_SIGNAL）。"""
+
+    @pytest.mark.parametrize(("run", "pr", "step", "signal"), STALE_RUNS)
+    def test_the_eight_recorded_stale_groups_cancel_the_run(self, sandbox, run, pr, step, signal):
         # 队列里还有别的条目（组已被新组取代：base/head 换了），唯独没有本组的 base/head
         (sandbox["fake"] / "queue.json").write_text(_queue([(OTHER, "e" * 40)]), encoding="utf-8")
-        if shape == "marker":
-            (sandbox["tmp"] / "cla-stale-group").write_text("", encoding="utf-8")
-        else:
-            (sandbox["tmp"] / "cla-verdict.json").write_text(
-                json.dumps(VERDICT_CONFIG_ERROR), encoding="utf-8"
-            )
-        r = _run(sandbox, _stale_script(), {"GITHUB_RUN_ID": str(run)})
+        r = _run(sandbox, _stale_script(), {"GITHUB_RUN_ID": str(run), "STALE_SIGNAL": signal})
         assert r.returncode == 0, r.stderr
         assert _cancelled(sandbox), r.stdout + r.stderr
         assert f"cancel run cancel {run}" in (sandbox["fake"] / "cancelled").read_text()
         # 复核两次才取消
         assert sum("graphql" in c for c in _calls(sandbox)) == 2
 
-    def test_config_error_from_the_final_verdict_file_counts_too(self, sandbox):
+    @pytest.mark.parametrize("signal", ["", "unsigned", "marker; rm -rf /", "MARKER"])
+    def test_an_empty_or_unknown_signal_never_cancels_and_never_reads_the_queue(
+        self, sandbox, signal
+    ):
+        """真没签：cla-check 不产出信号（空串）→ 即使队列里恰好读不到也不取消。"""
         (sandbox["fake"] / "queue.json").write_text(_queue([]), encoding="utf-8")
-        (sandbox["tmp"] / "cla-final-verdict.json").write_text(
-            json.dumps(VERDICT_CONFIG_ERROR), encoding="utf-8"
-        )
-        assert _run(sandbox, _stale_script()).returncode == 0
-        assert _cancelled(sandbox)
-
-    def test_a_real_unsigned_verdict_never_cancels(self, sandbox):
-        """真没签：判定 reason 不是 config_error，候选也还在队列里——两道都不放行。"""
-        (sandbox["fake"] / "queue.json").write_text(_queue([(BASE, HEAD)]), encoding="utf-8")
-        verdict = {
-            "contributors": [{"login": "someone", "status": "unsigned"}],
-            "problems": ["unsigned: someone"],
-            "reason": "unresolved_contributors",
-            "status": "failure",
-        }
-        (sandbox["tmp"] / "cla-verdict.json").write_text(json.dumps(verdict), encoding="utf-8")
-        (sandbox["tmp"] / "cla-final-verdict.json").write_text(
-            json.dumps(verdict), encoding="utf-8"
-        )
-        r = _run(sandbox, _stale_script())
+        r = _run(sandbox, _stale_script(), {"STALE_SIGNAL": signal})
         assert r.returncode == 0
         assert not _cancelled(sandbox)
-        assert not any("graphql" in c for c in _calls(sandbox)), "没有信号就不该去读队列"
+        assert not any("graphql" in c for c in _calls(sandbox))
 
-    def test_unsigned_even_if_the_queue_read_says_absent_is_not_a_stale_signal(self, sandbox):
-        """信号门在复核之前：真没签 + 恰好队列里读不到，也不取消（信号不成立）。"""
-        (sandbox["fake"] / "queue.json").write_text(_queue([]), encoding="utf-8")
-        (sandbox["tmp"] / "cla-final-verdict.json").write_text(
-            json.dumps({"reason": "unresolved_contributors", "status": "failure"}),
-            encoding="utf-8",
-        )
-        assert _run(sandbox, _stale_script()).returncode == 0
-        assert not _cancelled(sandbox)
-
-    def test_503_collect_failure_without_marker_does_not_cancel(self, sandbox):
-        """#2730 那次：收集步骤死于 HTTP 503，没有标记、没有判定结论——不取消，只红。"""
+    def test_503_collect_failure_without_signal_does_not_cancel(self, sandbox):
+        """#2730 那次：收集步骤死于 HTTP 503，没有信号——不取消，只红。"""
         (sandbox["fake"] / "graphql_fail").write_text("", encoding="utf-8")
-        assert _run(sandbox, _stale_script()).returncode == 0
+        assert _run(sandbox, _stale_script(), {"STALE_SIGNAL": ""}).returncode == 0
         assert not _cancelled(sandbox)
 
-    def test_signal_but_candidate_still_in_queue_does_not_cancel(self, sandbox):
+    @pytest.mark.parametrize("signal", ["marker", "config_error"])
+    def test_signal_but_candidate_still_in_queue_does_not_cancel(self, sandbox, signal):
         (sandbox["fake"] / "queue.json").write_text(_queue([(BASE, HEAD)]), encoding="utf-8")
-        (sandbox["tmp"] / "cla-stale-group").write_text("", encoding="utf-8")
-        assert _run(sandbox, _stale_script()).returncode == 0
+        assert _run(sandbox, _stale_script(), {"STALE_SIGNAL": signal}).returncode == 0
         assert not _cancelled(sandbox)
 
     def test_signal_but_queue_unreadable_does_not_cancel(self, sandbox):
         (sandbox["fake"] / "graphql_fail").write_text("", encoding="utf-8")
-        (sandbox["tmp"] / "cla-stale-group").write_text("", encoding="utf-8")
-        assert _run(sandbox, _stale_script()).returncode == 0
+        assert _run(sandbox, _stale_script(), {"STALE_SIGNAL": "marker"}).returncode == 0
         assert not _cancelled(sandbox)
 
     def test_candidate_reappearing_on_the_second_read_does_not_cancel(self, sandbox):
         (sandbox["fake"] / "queue.1").write_text(_queue([]), encoding="utf-8")
         (sandbox["fake"] / "queue.2").write_text(_queue([(BASE, HEAD)]), encoding="utf-8")
-        (sandbox["tmp"] / "cla-stale-group").write_text("", encoding="utf-8")
-        assert _run(sandbox, _stale_script()).returncode == 0
+        assert _run(sandbox, _stale_script(), {"STALE_SIGNAL": "marker"}).returncode == 0
         assert not _cancelled(sandbox)
 
     def test_unparsable_queue_answer_does_not_cancel(self, sandbox):
         (sandbox["fake"] / "queue.json").write_text("not json", encoding="utf-8")
-        (sandbox["tmp"] / "cla-stale-group").write_text("", encoding="utf-8")
-        assert _run(sandbox, _stale_script()).returncode == 0
+        assert _run(sandbox, _stale_script(), {"STALE_SIGNAL": "marker"}).returncode == 0
         assert not _cancelled(sandbox)
 
-    def test_the_step_is_always_green_itself(self, sandbox):
-        """取消请求失败（|| true）也不改变本 job 已红的事实；步骤自己不额外 exit 非 0。"""
+    def test_cancel_failure_is_swallowed(self):
+        """取消请求失败（|| true）也不改变本 job 之外任何结论；Gate 不依赖本 job。"""
         assert "gh run cancel" in _stale_script() and "|| true" in _stale_script()
 
 
-class TestCollectMarker:
-    def test_collect_writes_the_marker_when_the_candidate_is_absent(self, sandbox):
-        (sandbox["fake"] / "queue.json").write_text(_queue([(OTHER, "e" * 40)]), encoding="utf-8")
-        r = _run(sandbox, _collect_script())
-        assert r.returncode != 0
-        assert (sandbox["tmp"] / "cla-stale-group").exists(), r.stdout + r.stderr
+class TestJudgeSignal:
+    """判定步骤的 mark_config_error：只认判定器结论 JSON 的 reason 原因码。"""
 
-    def test_collect_does_not_mark_when_the_candidate_is_present(self, sandbox):
-        (sandbox["fake"] / "queue.json").write_text(_queue([(BASE, HEAD)]), encoding="utf-8")
-        _run(sandbox, _collect_script())  # 之后读 pulls/N 会 404 失败，与本断言无关
-        assert not (sandbox["tmp"] / "cla-stale-group").exists()
-
-    def test_collect_does_not_mark_an_ambiguous_candidate(self, sandbox):
-        """含糊（>1 个匹配）不是陈旧信号：仍红、但不标记。"""
-        (sandbox["fake"] / "queue.json").write_text(
-            _queue([(BASE, HEAD), (BASE, HEAD)]), encoding="utf-8"
+    def _run_mark(self, sb, verdict: dict | None) -> str:
+        out = sb["tmp"] / "gh_output"
+        out.write_text("", encoding="utf-8")
+        vf = sb["tmp"] / "v.json"
+        if verdict is not None:
+            vf.write_text(json.dumps(verdict), encoding="utf-8")
+        r = _run(
+            sb,
+            f"set -euo pipefail\n{_mark_fn()}\nmark_config_error {vf}\n",
+            {"GITHUB_OUTPUT": str(out)},
         )
-        r = _run(sandbox, _collect_script())
+        assert r.returncode == 0, r.stderr
+        return out.read_text(encoding="utf-8")
+
+    def test_config_error_verdict_sets_the_output(self, sandbox):
+        assert self._run_mark(sandbox, VERDICT_CONFIG_ERROR) == "stale_signal=config_error\n"
+
+    @pytest.mark.parametrize(
+        "verdict",
+        [
+            {"reason": "unresolved_contributors", "status": "failure"},
+            {"reason": "countersigned_paper_not_qualified", "status": "failure"},
+            {"status": "failure"},
+            None,
+        ],
+    )
+    def test_a_real_unsigned_or_missing_verdict_sets_nothing(self, sandbox, verdict):
+        assert self._run_mark(sandbox, verdict) == ""
+
+
+class TestCollectMarker:
+    def _collect(self, sb, queue: str) -> tuple[subprocess.CompletedProcess, str]:
+        (sb["fake"] / "queue.json").write_text(queue, encoding="utf-8")
+        out = sb["tmp"] / "gh_output"
+        out.write_text("", encoding="utf-8")
+        r = _run(sb, _collect_script(), {"GITHUB_OUTPUT": str(out)})
+        return r, out.read_text(encoding="utf-8")
+
+    def test_collect_sets_the_output_when_the_candidate_is_absent(self, sandbox):
+        r, out = self._collect(sandbox, _queue([(OTHER, "e" * 40)]))
         assert r.returncode != 0
-        assert not (sandbox["tmp"] / "cla-stale-group").exists()
+        assert out == "stale_signal=marker\n", r.stdout + r.stderr
+
+    def test_collect_does_not_signal_when_the_candidate_is_present(self, sandbox):
+        # 之后读 pulls/N 会 404 失败，与本断言无关
+        _, out = self._collect(sandbox, _queue([(BASE, HEAD)]))
+        assert out == ""
+
+    def test_collect_does_not_signal_an_ambiguous_candidate(self, sandbox):
+        """含糊（>1 个匹配）不是陈旧信号：仍红、但不发信号。"""
+        r, out = self._collect(sandbox, _queue([(BASE, HEAD), (BASE, HEAD)]))
+        assert r.returncode != 0
+        assert out == ""
 
 
 class TestGhRetry:
@@ -369,23 +388,59 @@ class TestGhRetry:
 
 
 class TestWorkflowShape:
-    def test_stale_step_is_last_merge_group_only_and_failure_gated(self):
-        steps = re.split(r"(?m)^(?=      - name: )", _cla_job())[1:]
-        last = steps[-1]
-        assert last.startswith(f"      - name: {STALE_STEP}")
-        cond = re.search(r"(?m)^        if: (.+)$", last).group(1)
+    def test_cla_check_stays_read_only_and_never_cancels(self):
+        job = _cla_job()
+        code = "\n".join(ln for ln in job.splitlines() if not ln.lstrip().startswith("#"))
+        assert (
+            "    permissions:\n      contents: read\n      pull-requests: read\n    outputs:"
+            in code
+        )
+        assert "actions: write" not in code and "gh run cancel" not in code
+
+    def test_stale_failfast_is_a_tiny_job_outside_every_gate(self):
+        job = _stale_job()
+        assert "    needs: [cla-check]\n" in job
+        cond = re.search(r"(?m)^    if: (.+)$", job).group(1)
         assert "failure()" in cond and "github.event_name == 'merge_group'" in cond
+        assert "needs.cla-check.outputs.stale_signal != ''" in cond
         assert "always()" not in cond and "pull_request" not in cond
+        # 不检出、不跑 PR 代码、不取默认分支脚本、只有一个步骤
+        code = "\n".join(ln for ln in job.splitlines() if not ln.lstrip().startswith("#"))
+        assert "uses:" not in code and "checkout" not in code
+        assert code.count("      - name:") == 1
+        assert re.search(r"(?m)^      - name: merge_group 快速失败", code)
+        assert (
+            "    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n"
+            in code
+        )
+        # 不进任何 Gate
+        for gate in ("ci-fast-gate", "ci-integration-gate"):
+            g = _job(gate)
+            assert "cla-stale-failfast" not in g, f"{gate} 不能依赖 cla-stale-failfast"
+        # 别的 job 的 needs 里也不出现它
+        rest = CI.replace(job, "")
+        assert not re.search(r"(?m)^\s+needs:.*cla-stale-failfast", rest)
 
     def test_the_decision_uses_structured_signals_not_log_text(self):
         code = "\n".join(
             ln for ln in _stale_script().splitlines() if not ln.lstrip().startswith("#")
         )
-        assert "cla-stale-group" in code and '.reason == "config_error"' in code
+        assert "STALE_SIGNAL" in code
         assert "grep" not in code and ".log" not in code
+        assert "marker | config_error" in code
+        judge = _run_script(_step("判定"))
+        assert '.reason == "config_error"' in judge
+
+    def test_job_outputs_collect_the_signal_from_all_three_steps(self):
+        job = _cla_job()
+        m = re.search(r"(?m)^      stale_signal: (.+)$", job)
+        assert m
+        for sid in ("judge", "wait_budget", "collect_group"):
+            assert f"steps.{sid}.outputs.stale_signal" in m.group(1)
+            assert f"id: {sid}" in job
 
     def test_the_real_unsigned_path_is_not_touched(self):
-        """判定步骤的退出码与输出不变：只是多落一份 verdict 文件。"""
+        """判定步骤的退出码与输出不变：只是多落一份 verdict 文件、多一个 step output。"""
         script = _run_script(_step("判定"))
         assert 'exit "$rc"' in script and "cla-final-verdict.json" in script
         assert script.count("cla_gate.py") == 3
@@ -395,9 +450,3 @@ class TestWorkflowShape:
         assert re.search(r"(?m)^        timeout-minutes: 6$", step)
         # 取小于等待步骤（130）与 job（140）；job 本身没动
         assert re.search(r"(?m)^    timeout-minutes: 140$", _cla_job())
-
-    def test_permissions_add_only_actions_write(self):
-        assert (
-            "    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n"
-            in _cla_job()
-        )
