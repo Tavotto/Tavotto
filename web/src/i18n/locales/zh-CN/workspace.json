@@ -1544,9 +1544,9 @@
     },
     "install": {
       "runtime": "运行组件",
-      "factSizeNet": "将安装到 {{product}} 管理的环境（约 {{mb}} MB，需要连接网络），不会改动你自己的 Python。",
-      "factNet": "将安装到 {{product}} 管理的环境（需要连接网络），不会改动你自己的 Python。",
-      "factLocal": "将安装到 {{product}} 管理的环境，不会改动你自己的 Python。",
+      "factSizeNet": "将安装到 {{product}} 管理的环境（约 {{mb}} MB，需要连接网络）。",
+      "factNet": "将安装到 {{product}} 管理的环境（需要连接网络）。",
+      "factLocal": "将安装到 {{product}} 管理的环境。",
       "autoRun": "安装完成后将自动运行 {{script}}。",
       "many_other": "{{list}} 等 {{count}} 个",
       "toUser": "装到你电脑上已有的那套",
@@ -1643,7 +1643,7 @@
       "line": "这个脚本是用 {{library}} 直接画成图片的，不是 Matplotlib 图",
       "lineNoFile": "这张图是用 {{library}} 画的，Tavotto 不能直接编辑它。",
       "why": "可以把它生成的图片文件加进来排版；想逐个元素编辑，需要改成用 Matplotlib 画。",
-      "whyNoFile": "想逐个元素编辑，需要改成用 Matplotlib 画；点「生成可编辑版本」让改图助手另写一份新脚本，原脚本不会被改动。"
+      "whyNoFile": "想逐个元素编辑，需要改成用 Matplotlib 画；点「生成可编辑版本」让改图助手另写一份新脚本。"
     },
     "row": {
       "checking": "检查中",

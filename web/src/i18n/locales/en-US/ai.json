@@ -1081,7 +1081,7 @@
         "checking": "Checking the result…",
         "cancelling": "Stopping…"
       },
-      "cancelTip": "Stop this preparation. The original file is not modified.",
+      "cancelTip": "Stop this preparation",
       "ready": "Preparation complete",
       "failed": "{{reason}}.",
       "keptOld": "{{reason}}. The previous prepared table is still in use.",
@@ -1302,7 +1302,7 @@
       "commentsN_other": "{{count}} comments",
       "notesN_one": "{{count}} note",
       "notesN_other": "{{count}} notes",
-      "summaryScript": "Script edited: +{{added}} −{{removed}}. Your script isn’t touched until you apply",
+      "summaryScript": "Script edited: +{{added}} −{{removed}}",
       "summaryScriptIncomplete": "Partly done (+{{added}} −{{removed}}). Your script isn’t touched until you apply",
       "appliedScript": "Applied · script updated",
       "applyFailedScript": "Couldn’t apply. The script wasn’t changed",

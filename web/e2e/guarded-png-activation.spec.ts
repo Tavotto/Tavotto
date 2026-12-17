@@ -1013,7 +1013,7 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   const policies = traffic.requests.filter(r => r.request.patches.length === 0).map(r => r.request.source_policy)
   expect(policies.slice(0, 2)).toEqual([POLICY, SB_POLICY])
   await expect(page.getByRole('dialog')).toContainText(/\d% of pixels/)
-  await expect(page.getByRole('dialog')).toContainText('the original PNG is never changed')
+  await expect(page.getByRole('dialog')).toContainText('editing is based on the redraw')
   const left = await only(review.locator('[data-source-review-pane="original"] img'))
   const right = await only(review.locator('[data-source-review-pane="redrawn"] img'))
   expect(new URL((await left.getAttribute('src'))!, page.url()).pathname).toBe('/api/file')
