@@ -1221,7 +1221,7 @@ def _layout_export_tools() -> list[dict]:
         {
             "name": "tavotto_layout_preflight",
             "title": "整页排版的投稿前检查",
-            "description": "只读：检查整页排版，判据同问题面板。",
+            "description": "只读：对整页多图排版做投稿前检查（各子图的图内预检 + 画布线宽、文字压图等），判据同桌面「问题」面板；用户问「整页 / 这一版合不合规」时用，单张图用 tavotto_preflight。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
@@ -1245,7 +1245,7 @@ def _layout_export_tools() -> list[dict]:
         {
             "name": "tavotto_layout_export",
             "title": "导出整页排版（先预检）",
-            "description": "导出整页排版（写文件）；有问题须确认，含不支持的对象整页拒绝。",
+            "description": "把整页多图排版导出成 PDF / TIFF / PNG / SVG（写文件），与桌面导出同一条路；有 error 或无法核验项先问用户，同意才带 explicit_confirm。含插件暂不能导出的对象时整页拒绝并点名，按 next 问用户。单张图用 tavotto_export。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
