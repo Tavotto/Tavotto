@@ -191,6 +191,8 @@ def kill_own_tree(proc: subprocess.Popen, victims: list[int]) -> None:
 
 
 def _alive(pid: int) -> bool:
+    if os.name == "nt":  # Windows 上 os.kill(pid, 0) 会终止进程（#523）；本看门狗只在 macOS 腿用
+        raise NotImplementedError("step_watchdog 只支持 POSIX")
     try:
         os.kill(pid, 0)
     except OSError:

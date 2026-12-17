@@ -7,10 +7,11 @@
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
+
+from support import procprobe
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="看门狗只支持 POSIX（进程组 / ps）")
 
@@ -55,13 +56,9 @@ exit {exit_code}
 
 
 def _gone(pid: int) -> bool:
-    for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            return True
-        time.sleep(0.1)
-    return False
+    return procprobe.wait_gone(
+        pid, timeout=5.0
+    )  # 不直接 os.kill(pid, 0)：Windows 上会杀进程（#523）
 
 
 def test_hang_once_then_retry_succeeds(tmp_path):
