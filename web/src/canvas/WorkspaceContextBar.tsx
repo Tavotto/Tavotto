@@ -3,7 +3,6 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
 import { ArrowLeft, FigureSolo } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
-import { StatusPill } from '@/components/ui/StatusPill'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { Kbd } from '@/components/ui/Kbd'
@@ -200,12 +199,14 @@ export function WorkspaceContextBar() {
               `statusLabel()` / `reasonText()` 一处）+ 一颗动作钮，与面包屑同一行、同一条中线 */}
           {fastEdit && panel && !editable && !isolating && (
             <>
-              <StatusPill
+              {/* 一行灰字（不套底色胶囊，免得读成按钮；agy 审 2026-12-17）；原因在悬停里 */}
+              <span
                 data-layout-only-status={capability?.status ?? 'unknown'}
                 title={capability ? reasonText(capability) : t('fastEdit.layoutOnly')}
+                className="shrink-0 whitespace-nowrap px-1 text-ink-3"
               >
                 {statusLabel(capability?.status ?? 'layout_only')}
-              </StatusPill>
+              </span>
               <Sep />
               <Button
                 size="md"

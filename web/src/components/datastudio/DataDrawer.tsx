@@ -56,7 +56,7 @@ function NoDataFiles({ link }: { link: DataLinkStatus | null }) {
       <EmptyState
         art="sheet"
         title={t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}
-        action={{ label: t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect'), onClick: entry.startOpen, variant: 'primary', data: { 'data-studio-connect-folder': true } }}
+        action={{ label: t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect'), onClick: entry.startOpen, data: { 'data-studio-connect-folder': true } }}
       />
       {entry.dialogs}
     </div>
@@ -72,7 +72,7 @@ function LinkInvalid() {
       <EmptyState
         art="warn"
         title={t('dataFigureV2.link.invalid')}
-        action={{ label: t('dataFigureV2.link.reconnect'), onClick: entry.startOpen, variant: 'primary', data: { 'data-studio-reconnect-folder': true } }}
+        action={{ label: t('dataFigureV2.link.reconnect'), onClick: entry.startOpen, data: { 'data-studio-reconnect-folder': true } }}
       />
       {entry.dialogs}
     </div>
