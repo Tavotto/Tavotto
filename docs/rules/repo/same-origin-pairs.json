@@ -1,0 +1,2543 @@
+{
+  "schema_version": 1,
+  "pairs": [
+    {
+      "id": "patchspec",
+      "doc_row": "`engine/patchspec.py` ↔ `workerd/src/patchspec.r",
+      "authoritative": [
+        "src/tavotto/engine/patchspec.py"
+      ],
+      "consumers": [
+        "workerd/src/patchspec.rs",
+        "workerd/src/pyfloat.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/patch_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "assetimport",
+      "doc_row": "拖 / 粘贴进画布的「哪些后缀算素材图片」（ADR 0176）：`engine/assetimp",
+      "authoritative": [
+        "src/tavotto/engine/assetimport.py"
+      ],
+      "consumers": [
+        "web/src/lib/canvasFileIntake.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/asset_import_extensions.json",
+        "tests/test_asset_import.py",
+        "web/src/lib/canvasFileIntake.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pool",
+      "doc_row": "渲染请求意图闭集（ADR 0159）：`engine/pool.py` 的 `PURPOSES`",
+      "authoritative": [
+        "src/tavotto/engine/pool.py"
+      ],
+      "consumers": [
+        "web/src/lib/renderPurpose.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_pool_adaptive_cap.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "projecthistory",
+      "doc_row": "项目内时间线候选的取值闭集（ADR 0211 第一期）：`engine/projecthisto",
+      "authoritative": [
+        "src/tavotto/engine/projecthistory.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/test/fakeSessionBackend.ts",
+        "web/src/hooks/useVersionCheckpoints.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_project_history_restore.py",
+        "web/src/lib/timelineCheckpoint.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "profiles",
+      "doc_row": "旧期刊底标签的新输出替换：`engine/profiles.py::display_label`",
+      "authoritative": [
+        "src/tavotto/engine/profiles.py"
+      ],
+      "consumers": [
+        "web/src/lib/profile.ts",
+        "codex-plugin/mcp/tavotto_mcp/bridge.py"
+      ],
+      "entries": [
+        "codex-plugin/mcp/tavotto_mcp/bridge.py"
+      ],
+      "checks": [
+        "tests/golden/profile_display_vectors.json",
+        "tests/test_mcp_dpi_attribution.py",
+        "web/src/lib/profile.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "preflight",
+      "doc_row": "`engine/preflight.py` ↔ `web/src/lib/preflight.t",
+      "authoritative": [
+        "src/tavotto/engine/preflight.py"
+      ],
+      "consumers": [
+        "web/src/lib/preflight.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/preflight_vectors.json"
+      ],
+      "allowed_diff": "只比判据不比措辞"
+    },
+    {
+      "id": "activate_link",
+      "doc_row": "桌面激活链接的取码判据（ADR 0242）：`src-tauri/src/activate_li",
+      "authoritative": [
+        "src-tauri/src/activate_link.rs"
+      ],
+      "consumers": [
+        "web/src/lib/activateLink.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/activate_link_vectors.json",
+        "web/src/lib/activateLink.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "publication",
+      "doc_row": "检查依据的回退（ADR 0029 §6e，2026-12-10）：`publication.js",
+      "authoritative": [
+        "src/tavotto/profiles/publication.json"
+      ],
+      "consumers": [
+        "src/tavotto/engine/profiles.py",
+        "web/src/lib/profile.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_profile_store.py",
+        "web/src/lib/specBinding.test.ts",
+        "tests/golden/preflight_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest",
+      "doc_row": "对数轴画不出来的值（V-001）：生产方 `engine/manifest.scale_doma",
+      "authoritative": [
+        "src/tavotto/engine/manifest.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_preflight_log_axis.py",
+        "tests/golden/scale_domain_real.json",
+        "web/src/lib/preflight.logAxis.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest-2",
+      "doc_row": "线性轴上柱的基线被截掉（V-002）：生产方 `engine/manifest.bar_base",
+      "authoritative": [
+        "src/tavotto/engine/manifest.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_preflight_bar_baseline.py",
+        "tests/golden/bar_baseline_real.json",
+        "web/src/lib/preflight.barBaseline.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "legendmodel",
+      "doc_row": "图例示意与曲线样式不一致（`legend-style-mismatch`）：生产方 `engin",
+      "authoritative": [
+        "src/tavotto/engine/legendmodel.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_legend_style_mismatch.py",
+        "tests/golden/legend_style_mismatch_real.json",
+        "web/src/lib/preflight.legendStyle.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "legendmodel-2",
+      "doc_row": "代理图例句柄与它按文字唯一对上的线不一致（`legend-handle-style-mismat",
+      "authoritative": [
+        "src/tavotto/engine/legendmodel.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_legend_handle_style_mismatch.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "figrelations",
+      "doc_row": "图的科研关系层（ADR 0219，V-013 / V-014；图例 ↔ 系列不在这一行，只有上面",
+      "authoritative": [
+        "src/tavotto/engine/figrelations.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/lib/preflight.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_figure_relations.py",
+        "web/src/lib/preflight.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "preflight-2",
+      "doc_row": "画布文字（含序号）压住图内文字（ux31 第 8 条）：`engine/preflight.py",
+      "authoritative": [
+        "src/tavotto/engine/preflight.py"
+      ],
+      "consumers": [
+        "web/src/lib/preflight.ts",
+        "web/src/lib/profile.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "web/src/lib/preflight.canvasTextOverFigure.test.ts",
+        "tests/test_preflight.py",
+        "web/src/lib/profile.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "preflight-3",
+      "doc_row": "各图字体不一致（ADR 0224 修订，#2902）：`engine/preflight.py`",
+      "authoritative": [
+        "src/tavotto/engine/preflight.py"
+      ],
+      "consumers": [
+        "web/src/lib/preflight.ts",
+        "web/src/lib/profile.ts",
+        "web/src/lib/journals.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_preflight_font_consistency.py",
+        "web/src/lib/preflight.fontConsistency.test.ts",
+        "tests/golden/journal_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "interference",
+      "doc_row": "干涉检测接进常规预检（V-011）：`engine/interference.detect`（判",
+      "authoritative": [
+        "src/tavotto/engine/interference.py"
+      ],
+      "consumers": [
+        "web/src/lib/interference.ts",
+        "web/src/lib/preflight.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/interference_vectors.json",
+        "tests/test_preflight_interference.py",
+        "web/src/lib/interference.test.ts",
+        "tests/golden/preflight_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest-3",
+      "doc_row": "图例一侧的取法（V-011，与数据出图摆放共用）：生产方 `engine/manifest.le",
+      "authoritative": [
+        "src/tavotto/engine/manifest.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/lib/interference.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/golden/interference_vectors.json",
+        "tests/test_preflight_interference.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "journals",
+      "doc_row": "`engine/journals.py` ↔ `web/src/lib/journals.ts`",
+      "authoritative": [
+        "src/tavotto/engine/journals.py"
+      ],
+      "consumers": [
+        "web/src/lib/journals.ts",
+        "web/src/lib/profile.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/journal_vectors.json",
+        "scripts/gen_journal_vectors.py",
+        "tests/test_journal_catalog.py",
+        "web/src/lib/journals.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "journalfacts_fold",
+      "doc_row": "v2 事实折叠（ADR 0155 §14，2026-11-17）：`engine/journal",
+      "authoritative": [
+        "src/tavotto/engine/journalfacts_fold.py"
+      ],
+      "consumers": [
+        "web/src/lib/journalV2.ts",
+        "web/src/lib/journals.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/journal_v2_fold_vectors.json",
+        "web/src/lib/journalV2.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "check_catalog",
+      "doc_row": "期刊规范检查项清单（ADR 0218 第 1 期，2026-11-30）：`profiles/c",
+      "authoritative": [
+        "src/tavotto/profiles/check_catalog.yaml",
+        "scripts/gen_check_catalog.py",
+        "src/tavotto/engine/check_catalog.py"
+      ],
+      "consumers": [
+        "web/src/lib/checkCatalog.ts",
+        "src/tavotto/profiles/check_catalog.lock.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_check_catalog.py",
+        "web/src/lib/journalV2.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "journals-2",
+      "doc_row": "期刊库入口总开关（ADR 0155 §9）：`engine/journals.py` 的 `JO",
+      "authoritative": [
+        "src/tavotto/engine/journals.py"
+      ],
+      "consumers": [
+        "web/src/lib/journalUi.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_journal_agents.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "profiles-2",
+      "doc_row": "`engine/profiles.py` ↔ `web/src/lib/profile.ts` ",
+      "authoritative": [
+        "src/tavotto/engine/profiles.py"
+      ],
+      "consumers": [
+        "web/src/lib/profile.ts",
+        "web/src/lib/pageRange.ts",
+        "src/tavotto/engine/journals.py",
+        "web/src/lib/journals.ts",
+        "src/tavotto/engine/preflight.py",
+        "web/src/lib/preflight.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/journal_vectors.json",
+        "tests/golden/preflight_vectors.json",
+        "tests/test_journal_catalog.py",
+        "web/src/lib/journals.test.ts",
+        "web/src/lib/preflight.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "exportroute",
+      "doc_row": "`web/src/lib/exportRoute.ts` `embedsDiskBitmap`（",
+      "authoritative": [
+        "web/src/lib/exportRoute.ts"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/golden/export_route_vectors.json",
+        "tests/test_export_route_vectors.py",
+        "web/src/lib/exportRoute.test.ts",
+        "web/src/lib/preflight.originSource.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "richtext",
+      "doc_row": "`src/tavotto/richtext.py` ↔ `web/src/lib/richTex",
+      "authoritative": [
+        "src/tavotto/richtext.py"
+      ],
+      "consumers": [
+        "web/src/lib/richText.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/rich_text_vectors.json",
+        "tests/test_glyph_plan.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "glyphplan",
+      "doc_row": "`src/tavotto/glyphplan.py` ↔ `web/src/lib/glyphP",
+      "authoritative": [
+        "src/tavotto/glyphplan.py"
+      ],
+      "consumers": [
+        "web/src/lib/glyphPlan.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/glyph_plan_vectors.json",
+        "src/tavotto/pdfbackend/canvas_coverage.json",
+        "tests/test_rendercore_glyph_vectors.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "shapegeometry",
+      "doc_row": "`web/src/lib/shapeGeometry.ts` ↔ `rendercore/geo",
+      "authoritative": [
+        "web/src/lib/shapeGeometry.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/shape_geometry_vectors.json",
+        "tests/test_rendercore_geometry.py",
+        "tests/test_shape_stroke_props.py",
+        "web/src/lib/shapeGeometry.golden.test.ts",
+        "tests/golden/shape_legacy_paths.json",
+        "tests/test_compose_arrow.py",
+        "tests/test_compose_shape_stroke.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pathgeom",
+      "doc_row": "`web/src/lib/pathGeom.ts` `pathGeometry` ↔ `rend",
+      "authoritative": [
+        "web/src/lib/pathGeom.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py",
+        "web/src/types/document.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/path_vectors.json",
+        "scripts/dev/gen_path_vectors.py",
+        "tests/test_path_object.py",
+        "web/src/lib/pathGeom.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "vecops_lib",
+      "doc_row": "画布矢量几何内核（ADR 0185 M2 ↔ ADR 0212 第 3 期，2026-11-25",
+      "authoritative": [
+        "vecops/src/lib.rs"
+      ],
+      "consumers": [
+        "web/src/lib/vecops/vecops.wasm",
+        "web/src/lib/vecops/kernel.ts",
+        "src/tavotto/engine/vecops.py",
+        "web/src/lib/pathfinder.ts",
+        "src/tavotto/engine/vectorgeom.py"
+      ],
+      "entries": [],
+      "checks": [
+        "scripts/dev/gen_pathfinder_vectors.mjs",
+        "tests/golden/pathfinder_vectors.json",
+        "web/src/lib/pathfinder.test.ts",
+        "tests/test_vecops_kernel.py",
+        "tests/golden/vecops_kernel_vectors.json",
+        "tests/test_vecops_packaging.py",
+        "tests/test_vectoredit.py",
+        "web/src/lib/pathfinder.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "converttopath",
+      "doc_row": "「转为路径」（ADR 0185 §二 ↔ ADR 0212，2026-11-26）：前端 `we",
+      "authoritative": [
+        "web/src/lib/convertToPath.ts"
+      ],
+      "consumers": [
+        "src/tavotto/engine/vectorgeom.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/convert_to_path_vectors.json",
+        "web/src/lib/convertToPath.golden.test.ts",
+        "tests/test_vector_convert.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "outlinestroke",
+      "doc_row": "轮廓化描边的拆件（ADR 0185 M7 ↔ ADR 0212，2026-11-26）：前端 `",
+      "authoritative": [
+        "web/src/lib/outlineStroke.ts"
+      ],
+      "consumers": [
+        "src/tavotto/engine/vectorgeom.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/outline_stroke_vectors.json",
+        "web/src/lib/outlineStroke.golden.test.ts",
+        "tests/test_vector_outline.py",
+        "tests/test_outline_stroke.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pathedit",
+      "doc_row": "路径锚点编辑（ADR 0185 M1 ↔ ADR 0212 第 4 期，2026-11-26）：",
+      "authoritative": [
+        "web/src/lib/pathEdit.ts"
+      ],
+      "consumers": [
+        "web/src/store/pathActions.ts",
+        "web/src/lib/pathfinder.ts",
+        "src/tavotto/engine/pathedit.py",
+        "src/tavotto/engine/vectoredit.py",
+        "src/tavotto/engine/vectorgeom.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/path_edit_vectors.json",
+        "web/src/lib/pathEdit.golden.test.ts",
+        "tests/test_pathedit_golden.py",
+        "tests/test_vectoredit_anchors.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "exportpayload",
+      "doc_row": "SVG 导出的组树与名字（ADR 0208 §七之三）：前端 `lib/exportPayloa",
+      "authoritative": [
+        "web/src/lib/exportPayload.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/plan.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/svg_export_groups.json",
+        "tests/test_svg_export_groups.py",
+        "tests/golden/agent_object_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "grouptree",
+      "doc_row": "组名（ADR 0191 修订 / 0208 前置 6.0）：对象上的可选 `groupNames",
+      "authoritative": [
+        "web/src/lib/groupTree.ts"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/golden/group_names_vectors.json",
+        "tests/test_group_names.py",
+        "web/src/lib/groupNames.test.ts",
+        "tests/golden/svg_export_groups.json",
+        "tests/golden/agent_object_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "agent_objects",
+      "doc_row": "Agent 新增的画布对象（ADR 0208 §五）：字段表 `profiles/agent_o",
+      "authoritative": [
+        "src/tavotto/profiles/agent_objects.json",
+        "src/tavotto/engine/agentobjects.py",
+        "web/src/lib/agentObjects.ts"
+      ],
+      "consumers": [
+        "web/src/lib/exportPayload.ts",
+        "web/src/lib/id.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/agent_object_vectors.json",
+        "web/src/lib/agentObjects.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "vectorscene",
+      "doc_row": "Agent 加矢量元素的场景几何（ADR 0208）：`engine/vectorscene.p",
+      "authoritative": [
+        "src/tavotto/engine/vectorscene.py"
+      ],
+      "consumers": [
+        "web/src/canvas/elementGeometry.ts",
+        "web/src/lib/elementGeom.ts",
+        "web/src/types/document.ts",
+        "src/tavotto/engine/interference.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/vectorscene_vectors.json",
+        "web/src/lib/vectorscene.golden.test.ts",
+        "tests/test_vectorscene_e2e.py",
+        "tests/test_vectorscene_tasks.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "shapegeometry-2",
+      "doc_row": "星形 / 弧线（ADR 0185 M1）：`shapeGeometry.starPoints` ",
+      "authoritative": [
+        "web/src/lib/shapeGeometry.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py",
+        "web/src/types/document.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/star_arc_vectors.json",
+        "scripts/dev/gen_star_arc_vectors.py",
+        "tests/test_star_arc.py",
+        "web/src/lib/starArc.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "livecorners",
+      "doc_row": "实时圆角（ADR 0185 M3 第二批）：前端 `lib/liveCorners.roundC",
+      "authoritative": [
+        "web/src/lib/liveCorners.ts"
+      ],
+      "consumers": [
+        "scripts/dev/gen_live_corner_vectors.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/live_corner_vectors.json",
+        "web/src/lib/liveCorners.golden.test.ts",
+        "tests/test_live_corners.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "gradient",
+      "doc_row": "渐变（ADR 0186）：`lib/gradient.readGradient` / `grad",
+      "authoritative": [
+        "web/src/lib/gradient.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py",
+        "web/src/canvas/gradientPaint.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/gradient_vectors.json",
+        "scripts/dev/gen_gradient_vectors.py",
+        "tests/test_gradient.py",
+        "web/src/lib/gradient.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pathgeom-2",
+      "doc_row": "路径的描边对齐（ADR 0185 M2）：`pathGeom.pathStrokeAlign` ",
+      "authoritative": [
+        "web/src/lib/pathGeom.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py",
+        "web/src/canvas/PathView.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "web/src/canvas/pathStrokeAlign.test.tsx",
+        "tests/test_path_object.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "shapegeometry-3",
+      "doc_row": "填充与描边补齐（ADR 0185 第二批）：`shapeGeometry.validDashPa",
+      "authoritative": [
+        "web/src/lib/shapeGeometry.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/geometry.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/appearance_vectors.json",
+        "scripts/dev/gen_appearance_vectors.py",
+        "tests/test_appearance.py",
+        "web/src/lib/appearance.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "scriptadjust",
+      "doc_row": "修改后的 .py 里的块（ADR 0171，`engine/scriptadjust._RUNT",
+      "authoritative": [
+        "src/tavotto/engine/scriptadjust.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/glyphbox.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_text_box_project_default.py",
+        "tests/test_script_adjust_copy.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "overrides",
+      "doc_row": "图内副本（ADR 0207）的 gid 判据：`engine/overrides._COPY_G",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "web/src/lib/figureElementCopy.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/figure_copy_source_vectors.json",
+        "tests/test_figure_copy_source_vectors.py",
+        "web/src/lib/figureElementCopy.test.ts",
+        "tests/test_figure_copy_anchor_aspect.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "handoff",
+      "doc_row": "`handoff.desktop_argv()` ↔ `src-tauri/src/main.r",
+      "authoritative": [
+        "src/tavotto/engine/handoff.py"
+      ],
+      "consumers": [
+        "src-tauri/src/main.rs"
+      ],
+      "entries": [
+        "src-tauri/src/main.rs"
+      ],
+      "checks": [
+        "tests/test_handoff.py",
+        "src-tauri/src/main.rs"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "elevated_copy",
+      "doc_row": "提权复制助手（ADR 0173）：`src-tauri/src/elevated_copy.rs",
+      "authoritative": [
+        "src-tauri/src/elevated_copy.rs"
+      ],
+      "consumers": [
+        "src/tavotto/engine/inputcopy.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_input_copy.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "src_tauri_main",
+      "doc_row": "`src-tauri/src/main.rs::menu_spec` 真正挂上去的 `menu-",
+      "authoritative": [
+        "src-tauri/src/main.rs"
+      ],
+      "consumers": [
+        "web/src/lib/desktop.ts"
+      ],
+      "entries": [
+        "src-tauri/src/main.rs",
+        "web/src/lib/desktop.ts"
+      ],
+      "checks": [
+        "tests/golden/menu_actions.json",
+        "src-tauri/src/main.rs",
+        "tools/updater-extract-probe/src/main.rs",
+        "workerd/src/main.rs",
+        "web/src/lib/desktop.golden.test.ts",
+        "web/src/hooks/menuActions.test.tsx"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "src_tauri_main-2",
+      "doc_row": "关窗询问闸（issue #223，ADR 0002）：`src-tauri/src/main.r",
+      "authoritative": [
+        "src-tauri/src/main.rs"
+      ],
+      "consumers": [
+        "web/src/lib/desktop.ts",
+        "web/src/components/CloseGuardDialog.tsx",
+        "web/src/lib/closeGuard.ts"
+      ],
+      "entries": [
+        "src-tauri/src/main.rs",
+        "web/src/lib/desktop.ts"
+      ],
+      "checks": [
+        "tests/test_desktop_close_guard.py",
+        "src-tauri/src/main.rs",
+        "tools/updater-extract-probe/src/main.rs",
+        "workerd/src/main.rs",
+        "web/src/lib/closeGuard.test.ts",
+        "tests/support/rustsrc.py",
+        "src-tauri/build.rs",
+        "tests/test_rustsrc.py",
+        "tests/test_desktop_codex_button.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "src_tauri_main-3",
+      "doc_row": "退出冲刷闸（2026-12-04，ADR 0002「已知限制」修订）：`src-tauri/sr",
+      "authoritative": [
+        "src-tauri/src/main.rs",
+        "tests/golden/menu_actions.json"
+      ],
+      "consumers": [
+        "web/src/lib/desktop.ts",
+        "web/src/lib/quitGuard.ts",
+        "web/src/components/CloseGuardDialog.tsx"
+      ],
+      "entries": [
+        "src-tauri/src/main.rs",
+        "web/src/lib/desktop.ts"
+      ],
+      "checks": [
+        "tests/test_desktop_close_guard.py",
+        "src-tauri/src/main.rs",
+        "tools/updater-extract-probe/src/main.rs",
+        "workerd/src/main.rs",
+        "web/src/lib/quitGuard.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "hostconnect",
+      "doc_row": "「接入 AI 编辑器」的宿主闭集（2026-10-27）：`engine/hostconnect",
+      "authoritative": [
+        "src/tavotto/engine/hostconnect.py"
+      ],
+      "consumers": [
+        "src-tauri/src/main.rs"
+      ],
+      "entries": [
+        "src-tauri/src/main.rs"
+      ],
+      "checks": [
+        "tests/test_desktop_hosts_button.py",
+        "tests/test_desktop_codex_button.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "drop_paths",
+      "doc_row": "主页拖放（#665，ADR 0092）：`src-tauri/src/drop_paths.rs",
+      "authoritative": [
+        "src-tauri/src/drop_paths.rs"
+      ],
+      "consumers": [
+        "web/src/lib/desktop.ts",
+        "web/src/components/home/HomeView.tsx"
+      ],
+      "entries": [
+        "web/src/lib/desktop.ts"
+      ],
+      "checks": [
+        "tests/test_desktop_file_drop.py",
+        "web/src/components/home/HomeView.test.tsx",
+        "tests/support/rustsrc.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "drop_paths-2",
+      "doc_row": "主页拖放里「什么算脚本、打开哪个目录」：壳 `drop_paths::classify`（先 `",
+      "authoritative": [
+        "src-tauri/src/drop_paths.rs"
+      ],
+      "consumers": [
+        "web/src/lib/scriptImport.ts",
+        "web/src/lib/foreignScript.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/drop_script_rule.json",
+        "src-tauri/src/drop_paths.rs",
+        "web/src/lib/dropScriptRule.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "sourcelang",
+      "doc_row": "R / MATLAB 脚本的后缀粗判（ADR 0143 修订）：`engine/sourcela",
+      "authoritative": [
+        "src/tavotto/engine/sourcelang.py"
+      ],
+      "consumers": [
+        "web/src/lib/foreignScript.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_sourcelang.py",
+        "web/src/lib/foreignScript.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "brand",
+      "doc_row": "`engine/brand.py` `REPO_URL` ↔ `web/src/lib/bran",
+      "authoritative": [
+        "src/tavotto/engine/brand.py"
+      ],
+      "consumers": [
+        "web/src/lib/brand.ts",
+        "src-tauri/build.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_desktop_i18n.py",
+        "src-tauri/src/main.rs",
+        "tools/updater-extract-probe/src/main.rs",
+        "workerd/src/main.rs"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "brand-2",
+      "doc_row": "`engine/brand.py` `PRO_NAME` ↔ `web/src/lib/bran",
+      "authoritative": [
+        "src/tavotto/engine/brand.py"
+      ],
+      "consumers": [
+        "web/src/lib/brand.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_license.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）",
+      "ignore_tokens": [
+        "serverless/license/src/brand.ts"
+      ]
+    },
+    {
+      "id": "brand-3",
+      "doc_row": "`engine/brand.py` `WEBSITE_URL` / `premium_page_",
+      "authoritative": [
+        "src/tavotto/engine/brand.py"
+      ],
+      "consumers": [
+        "web/src/lib/brand.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_mechanism.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "brand-4",
+      "doc_row": "`engine/brand.py` `FEEDBACK_EMAIL` ↔ `web/src/li",
+      "authoritative": [
+        "src/tavotto/engine/brand.py"
+      ],
+      "consumers": [
+        "web/src/lib/brand.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_contact_send.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "app_update",
+      "doc_row": "「大陆环境」判据：壳 `src-tauri/src/app_update.rs::source_",
+      "authoritative": [
+        "src-tauri/src/app_update.rs"
+      ],
+      "consumers": [
+        "src-tauri/src/sidecar.rs",
+        "src/tavotto/engine/netregion.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_contact_send.py",
+        "tests/test_managed_cli.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "contactsend",
+      "doc_row": "联系作者的契约上限与附件白名单：`engine/contactsend.py`（`SUBJECT",
+      "authoritative": [
+        "src/tavotto/engine/contactsend.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "web/src/components/contact/contact.test.tsx"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "port_memory",
+      "doc_row": "桌面壳 stdin 首行的 `preferred_port`：生产方 `src-tauri/sr",
+      "authoritative": [
+        "src-tauri/src/sidecar/port_memory.rs"
+      ],
+      "consumers": [
+        "src/tavotto/desktop.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/desktop_preferred_port.json",
+        "src-tauri/src/sidecar/port_memory.rs",
+        "tests/test_desktop_sidecar.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "safe_start",
+      "doc_row": "桌面壳 stdin 首行的 `safe_start`（握手超时后的「重新启动」不恢复上次项目，T",
+      "authoritative": [
+        "src-tauri/src/sidecar/safe_start.rs"
+      ],
+      "consumers": [
+        "src/tavotto/desktop.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/desktop_safe_start.json",
+        "src-tauri/src/sidecar/safe_start.rs",
+        "tests/test_desktop_sidecar.py",
+        "tests/test_app_main_startup.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "startupphase",
+      "doc_row": "sidecar 启动阶段标记（TVD-DT76，进壳最小包 `failure.startup_p",
+      "authoritative": [
+        "src/tavotto/engine/startupphase.py"
+      ],
+      "consumers": [
+        "src-tauri/src/sidecar/startup_phase.rs",
+        "tests/golden/diag_shell_report.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/desktop_startup_phase.json",
+        "src-tauri/src/sidecar/startup_phase.rs",
+        "tests/test_startup_phase.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "startupphase-2",
+      "doc_row": "sidecar 启动出错类别标记（TVD-3HE6，进壳最小包 `failure.startup",
+      "authoritative": [
+        "src/tavotto/engine/startupphase.py",
+        "packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py"
+      ],
+      "consumers": [
+        "src-tauri/src/sidecar/startup_error.rs",
+        "tests/golden/diag_shell_report.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/desktop_startup_error.json",
+        "src-tauri/src/sidecar/startup_error.rs",
+        "tests/test_startup_phase.py",
+        "tests/test_no_crash_dialog_rthook.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "build_desktop",
+      "doc_row": "sidecar 安装文件清单（TVD-MHQJ，进壳最小包 `failure.install_c",
+      "authoritative": [
+        "scripts/build_desktop.py"
+      ],
+      "consumers": [
+        "src-tauri/src/sidecar/install_check.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/desktop_install_manifest.json",
+        "src-tauri/src/sidecar/install_check.rs",
+        "tests/test_install_manifest.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "capabilities",
+      "doc_row": "`engine/capabilities.py` 的能力标记（`SCRIPT_ARGV` / `",
+      "authoritative": [
+        "src/tavotto/engine/capabilities.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "src/tavotto/engine/writetripwire.py"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_engine_capabilities.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_recipe",
+      "doc_row": "「从数据到图」的码（ADR 0236）：`engine/ai_data_recipe.QUEST",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_recipe.py"
+      ],
+      "consumers": [
+        "codex-plugin/mcp/tavotto_mcp/dataask.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_mcp_data_figure.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "locate",
+      "doc_row": "`engine/locate.py` ↔ codex-plugin `handoff.py`",
+      "authoritative": [
+        "src/tavotto/engine/locate.py"
+      ],
+      "consumers": [
+        "codex-plugin/skills/tavotto-figure/scripts/handoff.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_install_locate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "session_client",
+      "doc_row": "交接状态端点路径与 scoped 凭据：`engine/session_client.py` 的",
+      "authoritative": [
+        "src/tavotto/engine/session_client.py",
+        "src/tavotto/desktop.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/handoffreceipt.py",
+        "src/tavotto/security.py",
+        "src/tavotto/app.py",
+        "web/src/lib/openRequest.ts"
+      ],
+      "entries": [
+        "src/tavotto/security.py",
+        "src/tavotto/app.py",
+        "web/src/lib/openRequest.ts"
+      ],
+      "checks": [
+        "tests/test_handoff_render_receipt.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "handoff-2",
+      "doc_row": "来源探针（ADR 0139 PR3）：codex-plugin `handoff.py` 的 `",
+      "authoritative": [
+        "codex-plugin/skills/tavotto-figure/scripts/handoff.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_origin_record.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "handoffreceipt",
+      "doc_row": "交接三态（ADR 0131 第六节）：`engine/handoffreceipt.py` 的 ",
+      "authoritative": [
+        "src/tavotto/engine/handoffreceipt.py"
+      ],
+      "consumers": [
+        "codex-plugin/skills/tavotto-figure/scripts/handoff.py",
+        "docs/handoff-protocol.md"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_handoff_render_receipt.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "projectenv",
+      "doc_row": "`engine/projectenv.PYTHON_MIN`/`PYTHON_MAX_EXCLU",
+      "authoritative": [
+        "src/tavotto/engine/projectenv.py"
+      ],
+      "consumers": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "entries": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "checks": [
+        "tests/test_mcp_resolver.py",
+        "tests/test_support_matrix.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "runtime",
+      "doc_row": "`engine/runtime._owned_mplconfigdir`（+ `_MPL_CON",
+      "authoritative": [
+        "src/tavotto/engine/runtime.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_codex_plugin.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "deprepair",
+      "doc_row": "`engine/deprepair.PIP_OPTIONS_PROBE` + `PYPI_DEF",
+      "authoritative": [
+        "src/tavotto/engine/deprepair.py"
+      ],
+      "consumers": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "entries": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "checks": [
+        "tests/test_pip_config_pair.py",
+        "tests/golden/pip_options_cases.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "runtime-2",
+      "doc_row": "`engine/runtime.PLUGIN_RUNTIME_DIRNAME` + `_owne",
+      "authoritative": [
+        "src/tavotto/engine/runtime.py"
+      ],
+      "consumers": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "entries": [
+        "codex-plugin/mcp/server.py"
+      ],
+      "checks": [
+        "tests/test_probe_leaves_no_trace.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "codex_mcp",
+      "doc_row": "codex-plugin `codex.mcp.json` ↔ `skills/tavotto-",
+      "authoritative": [
+        "codex-plugin/codex.mcp.json"
+      ],
+      "consumers": [
+        "codex-plugin/skills/tavotto-figure/agents/openai.yaml"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_codex_plugin.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "codex_mcp-2",
+      "doc_row": "上面这一对在**已装副本**里也得同步（`tavotto codex install` 换启动命",
+      "authoritative": [
+        "codex-plugin/codex.mcp.json"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_codex_install_cli.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "telemetry",
+      "doc_row": "遥测 `EVENTS` 表 ↔ 代理白名单",
+      "authoritative": [
+        "src/tavotto/engine/telemetry.py"
+      ],
+      "consumers": [
+        "services/telemetry_proxy/tavotto_telemetry_proxy/contract.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_telemetry_proxy.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "telemetry-2",
+      "doc_row": "遥测 `EVENTS` 表 ↔ `web/src/lib/telemetryDisclosure",
+      "authoritative": [
+        "src/tavotto/engine/telemetry.py"
+      ],
+      "consumers": [
+        "web/src/lib/telemetryDisclosure.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_telemetry_disclosure.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "layoutarrangeapply",
+      "doc_row": "多图直接排的落位（ADR 0235 第 4 期）：插件侧 `engine/layoutarran",
+      "authoritative": [
+        "src/tavotto/engine/layoutarrangeapply.py"
+      ],
+      "consumers": [
+        "web/src/store/quickLayoutActions.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/layout_arrange_apply_vectors.json",
+        "tests/test_layout_arrange_apply.py",
+        "web/src/store/layoutArrangeApply.golden.test.ts"
+      ],
+      "allowed_diff": "新标签 id 不比"
+    },
+    {
+      "id": "overrides-2",
+      "doc_row": "`engine/overrides.LEGEND_ENTRY_STYLE_PROPS`+`LEG",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "web/src/lib/legendModel.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_legend_model_pairs.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "chartwire",
+      "doc_row": "固定 chart 请求（ADR 0182）：`engine/chartwire.py` 是业务字",
+      "authoritative": [
+        "src/tavotto/engine/chartwire.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_chart_process.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "chartmodel",
+      "doc_row": "计算图表绑定合同（N4，ADR 0182）：`engine/chartmodel.py`（Cha",
+      "authoritative": [
+        "src/tavotto/engine/chartmodel.py"
+      ],
+      "consumers": [
+        "web/src/types/chartModel.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/chart_model_vectors.json",
+        "scripts/gen_chart_model_vectors.py",
+        "tests/test_chart_model_vectors.py",
+        "web/src/types/chartModel.golden.test.ts",
+        "tests/test_chart_model.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_figure",
+      "doc_row": "图表数据单元格判据（ADR 0178 / #1877）：`engine/ai_data_figu",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_figure.py",
+        "src/tavotto/engine/chartdata.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_chart_data_cell_rules.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_template",
+      "doc_row": "大表缩减（ADR 0178 修订·大表）：`engine/ai_data_template.py",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_template.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_large.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_figure-2",
+      "doc_row": "整数编码的类别列（ADR 0178 修订 2026-11-21）：`engine/ai_data",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_figure.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_numcat.py",
+        "tests/test_ai_data_encodings.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_figure-3",
+      "doc_row": "水平很多的分组列只画几个水平（ADR 0178 修订 2026-12-03）：`ai_data_",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_figure.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/ai_data_recipe.py",
+        "src/tavotto/engine/ai_data_propose.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_group_subset.py",
+        "tests/test_ai_data_encodings.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_recipe-2",
+      "doc_row": "把列当分组（宽表转长表，ADR 0178 修订 2026-11-21）：`ai_data_rec",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_recipe.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/ai_data_figure.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_stack.py",
+        "tests/test_ai_data_encodings.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ai_data_figure-4",
+      "doc_row": "大文件界线（ADR 0178 修订·大表）：`engine/ai_data_figure.SMA",
+      "authoritative": [
+        "src/tavotto/engine/ai_data_figure.py"
+      ],
+      "consumers": [
+        "web/src/lib/dataFigure.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_large.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest-4",
+      "doc_row": "绘图值摘要（ADR 0178 / #1877）：`engine/manifest.py::can",
+      "authoritative": [
+        "src/tavotto/engine/manifest.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/ai_data_figure.py",
+        "src/tavotto/engine/chartrecipe.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_data_figure.py",
+        "tests/test_chart_recipe_bridge.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "overrides-3",
+      "doc_row": "3D 集合的「脚本顺序」读数：`overrides.collection_sizes` / `c",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/manifest.py",
+        "src/tavotto/engine/pathgeom.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_mplot3d_data_artists.py",
+        "tests/test_invariants_engine.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "overrides-4",
+      "doc_row": "色阶组整组换色（ADR 0135 修订）：引擎 `overrides.ALIAS_GROUPS[",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "web/src/store/actions.ts",
+        "web/src/lib/colormapAlias.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_scale_group_cmap.py",
+        "web/src/store/colormapGroupAction.test.ts",
+        "web/src/components/inspector/colorScalePanels.test.tsx"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "colorscale",
+      "doc_row": "连续色阶编辑：`engine/colorscale.py` 生成 `orientation` /",
+      "authoritative": [
+        "src/tavotto/engine/colorscale.py"
+      ],
+      "consumers": [
+        "src/tavotto/resources/color_palettes.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_colorbar_orientation.py",
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ggplot_colourbar_layout",
+      "doc_row": "色条位移与大小：Matplotlib 色条的几何落到它的宿主轴，ggplot2 色条的几何落到原",
+      "authoritative": [
+        "src/tavotto/resources/native/ggplot_colourbar_layout.R"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_colorbar_resize.py",
+        "tests/test_native_ggplot_details.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "colorscale-2",
+      "doc_row": "色条轮廓：`engine/colorscale.py` 生成 `outline_visible`",
+      "authoritative": [
+        "src/tavotto/engine/colorscale.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields",
+      "doc_row": "图例排版：`engine/manifest_fields.py` 生成共用列数 `ncol` 和",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_details.py",
+        "web/src/components/inspector/legendSpacingCard.test.tsx"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "colorscale-3",
+      "doc_row": "分段色条排版：`engine/colorscale.py` 生成共用的 `orientation",
+      "authoritative": [
+        "src/tavotto/engine/colorscale.py"
+      ],
+      "consumers": [
+        "src/tavotto/resources/native/ggplot_colourbar_layout.R"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_details.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-2",
+      "doc_row": "散点样式：`engine/manifest_fields.py` 生成 `size`（pt²）/",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_manifest_marker_shape.py",
+        "tests/test_native_ggplot_capture.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-3",
+      "doc_row": "柱形样式：`engine/manifest_fields.py` 生成 `facecolor` ",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py",
+        "tests/test_script_adjust.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-4",
+      "doc_row": "误差棒样式：`engine/manifest_fields.py` 生成 `color` / `",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-5",
+      "doc_row": "范围填充样式：`engine/manifest_fields.py` 生成 `facecolor",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [
+        "src/tavotto/resources/native/ggplot_ribbon_geometry.R"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_native_ggplot_details.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-6",
+      "doc_row": "绘制层级：`engine/manifest_fields.py` 生成共用 `zorder` 字",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [
+        "src/tavotto/resources/native/ggplot_layer_order.R"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-7",
+      "doc_row": "柱形纹理：`engine/manifest_fields.py` 生成两种图源共用的 `hatc",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [
+        "scripts/dev/gen_hatch_tiles.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_hatching.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ggplot_data_label_source",
+      "doc_row": "分面的数据样式：两种图源的文字与柱形沿用共用属性栏和覆盖项。ggplot2 的单条标签在写回时用",
+      "authoritative": [
+        "src/tavotto/resources/native/ggplot_data_label_source.R"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_details.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-8",
+      "doc_row": "连续坐标轴：`engine/manifest_fields.py` 生成 `xlim` / `y",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_axes_ticks_scale.py",
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "tickadapter",
+      "doc_row": "刻度组归属：Matplotlib 与 ggplot2 都在 `ticks` 元素发 `tick_",
+      "authoritative": [
+        "web/src/components/inspector/tickAdapter.ts"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "web/src/components/inspector/tickTaskCard.test.tsx",
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-9",
+      "doc_row": "四边刻度线：`engine/manifest_fields.py` 生成 `ticks_bott",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_tick_sides_geometry.py",
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "nativeggplot",
+      "doc_row": "映射曲线分组：ggplot2 可按实际离散颜色指南为折线、阶梯线和拟合曲线发出 `line` 子",
+      "authoritative": [
+        "src/tavotto/engine/nativeggplot.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_native_ggplot_details.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-10",
+      "doc_row": "坐标网格：`engine/manifest_fields.py` 生成 `grid_x` / `",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_axes_ticks_scale.py",
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest_fields-11",
+      "doc_row": "坐标边框：`engine/manifest_fields.py` 生成 `spine_*` 共用",
+      "authoritative": [
+        "src/tavotto/engine/manifest_fields.py"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_native_ggplot_capture.py",
+        "tests/test_core_v02_release_candidate.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "documents",
+      "doc_row": "文档 schema 与存储目录的单一权威（ADR 0182 §3）：`engine/docume",
+      "authoritative": [
+        "src/tavotto/engine/documents.py"
+      ],
+      "consumers": [
+        "web/src/types/document.ts",
+        "web/src/lib/migrate.ts",
+        "src/tavotto/engine/documentformat.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_document_persistence.py",
+        "tests/test_documentformat.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "documentpackage",
+      "doc_row": "便携项目包清单（ADR 0182 §4）：`engine/documentpackage.py`",
+      "authoritative": [
+        "src/tavotto/engine/documentpackage.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_svg_input_cold_staging.py",
+        "web/src/lib/projectPackageApi.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "diagnostics",
+      "doc_row": "`engine/diagnostics.py` `BUNDLE_SCHEMA_VERSION` ",
+      "authoritative": [
+        "src/tavotto/engine/diagnostics.py"
+      ],
+      "consumers": [
+        "web/src/diagnostics/types.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_diagnostics_bundle.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "originalspec",
+      "doc_row": "`engine/originalspec.py` `DPI_SOURCES` ↔ `web/sr",
+      "authoritative": [
+        "src/tavotto/engine/originalspec.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_original_spec.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "profiles-3",
+      "doc_row": "`engine/profiles.py` `FALLBACK_MIN_FONT_SIZE_PT`",
+      "authoritative": [
+        "src/tavotto/engine/profiles.py"
+      ],
+      "consumers": [
+        "web/src/lib/profile.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_profile_store.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "specfix",
+      "doc_row": "`engine/specfix.FIXABLE_RULES`（后端修得了的规则）↔ `web/s",
+      "authoritative": [
+        "src/tavotto/engine/specfix.py"
+      ],
+      "consumers": [
+        "web/src/lib/issueFix.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_specfix.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "specfix-2",
+      "doc_row": "`engine/specfix.FONT_GRID_STEPS_PER_PT`（字号修复的档格，",
+      "authoritative": [
+        "src/tavotto/engine/specfix.py"
+      ],
+      "consumers": [
+        "web/src/lib/issueFix.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_specfix.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "bridge",
+      "doc_row": "codex-plugin `bridge.export_raster_issues()` ↔ `",
+      "authoritative": [
+        "codex-plugin/mcp/tavotto_mcp/bridge.py"
+      ],
+      "consumers": [
+        "web/src/lib/validation.ts"
+      ],
+      "entries": [
+        "codex-plugin/mcp/tavotto_mcp/bridge.py"
+      ],
+      "checks": [
+        "tests/test_preflight.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "documents-2",
+      "doc_row": "`engine/documents.KNOWN_REQUIRES`（本构建认识的必需功能项，AD",
+      "authoritative": [
+        "src/tavotto/engine/documents.py"
+      ],
+      "consumers": [
+        "web/src/types/document.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_document_requires.py",
+        "web/src/store/forwardCompat.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "tavotto_app",
+      "doc_row": "`app.VERSION_MOMENTS`（排版时间线的关键时刻闭集，ADR 0101）↔ `w",
+      "authoritative": [
+        "src/tavotto/app.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "src/tavotto/app.py",
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_layout_timeline.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "envadvice",
+      "doc_row": "`engine/envadvice.MODULE_STATES` / `COVERAGE_STA",
+      "authoritative": [
+        "src/tavotto/engine/envadvice.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_environment_coverage.py",
+        "tests/support/tsconst.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "depplan",
+      "doc_row": "`engine/depplan.BLOCK_REASONS`（联合计划 `blocked` 的理",
+      "authoritative": [
+        "src/tavotto/engine/depplan.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/components/DependencyPrepareDialog.tsx",
+        "web/src/i18n/locales/en-US/errors.json",
+        "web/src/i18n/locales/zh-CN/errors.json"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_dependency_plan.py",
+        "tests/support/tsconst.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "vertical",
+      "doc_row": "竖排折行与直立 / 侧躺（ADR 0163「横排 / 竖排」）：前端 `TextView` 的 ",
+      "authoritative": [
+        "src/tavotto/rendercore/vertical.py",
+        "src/tavotto/rendercore/typography.py"
+      ],
+      "consumers": [
+        "web/src/lib/typography.ts",
+        "web/src/lib/verticalFormula.ts",
+        "web/src/canvas/TextView.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_vertical_css_parity.py",
+        "tests/test_rendercore_vertical.py",
+        "web/src/canvas/textFit.ts",
+        "tests/test_compose_annotations.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "textfit",
+      "doc_row": "文字收框余量（ADR 0163 第 4 条）：`web/src/canvas/textFit.t",
+      "authoritative": [
+        "web/src/canvas/textFit.ts"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/test_compose_annotations.py",
+        "tests/support/tsconst.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "typography",
+      "doc_row": "横排行盒（ADR 0073 修订 2026-11-16）：`web/src/lib/typogr",
+      "authoritative": [
+        "web/src/lib/typography.ts",
+        "web/src/lib/lineBox.ts",
+        "web/src/lib/figureTextCopy.ts"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/typography.py",
+        "web/src/canvas/textFit.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_text_line_box.py",
+        "tests/support/tsconst.py",
+        "tests/test_horizontal_css_parity.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "deprepair-2",
+      "doc_row": "`engine/deprepair.TRUST_USER_SPECIFIED_UNVERIFIE",
+      "authoritative": [
+        "src/tavotto/engine/deprepair.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_import_origin_user_specified.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "deprepair-3",
+      "doc_row": "`engine/deprepair.DIST_REASONS`（装后「发行包与版本」核验没过的原",
+      "authoritative": [
+        "src/tavotto/engine/deprepair.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/lib/importOrigin.ts",
+        "web/src/i18n/locales/en-US/workspace.json",
+        "web/src/i18n/locales/zh-CN/workspace.json"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_import_origin_ui_facts.py",
+        "web/src/lib/importOrigin.test.ts",
+        "web/src/lib/importOrigin.structure.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "exportreq",
+      "doc_row": "`engine/exportreq.py` 文件名规则 ↔ `web/src/lib/expor",
+      "authoritative": [
+        "src/tavotto/engine/exportreq.py"
+      ],
+      "consumers": [
+        "web/src/lib/exportName.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/filename_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "profilestore",
+      "doc_row": "`engine/profilestore._STYLE_KEYS`（样式内容的键白名单，含 `p",
+      "authoritative": [
+        "src/tavotto/engine/profilestore.py"
+      ],
+      "consumers": [
+        "web/src/lib/stylePresets.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_style_schema_pair.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "typography-2",
+      "doc_row": "`pdfbackend.CANVAS_TEXT_FAMILIES` ↔ `web/src/lib",
+      "authoritative": [
+        "src/tavotto/rendercore/typography.py"
+      ],
+      "consumers": [
+        "web/src/lib/typography.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_typography_families.py",
+        "tests/test_rendercore_typography.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "sourcefont",
+      "doc_row": "画布文字原图字体（ADR 0164）：`rendercore/sourcefont.REASON",
+      "authoritative": [
+        "src/tavotto/rendercore/sourcefont.py"
+      ],
+      "consumers": [
+        "web/src/lib/sourceFont.ts",
+        "src/tavotto/engine/preflight.py",
+        "web/src/lib/preflight.ts",
+        "web/src/i18n/locales/en-US/errors.json",
+        "web/src/i18n/locales/zh-CN/errors.json",
+        "src/tavotto/rendercore/userfonts.py",
+        "src/tavotto/engine/manifest.py",
+        "src/tavotto/rendercore/fonts_allowlist.json",
+        "web/src/lib/sourceFontPreview.ts",
+        "tests/test_font_catalog.py",
+        "web/src/lib/exportPayload.ts",
+        "src/tavotto/rendercore/fontcatalog.py",
+        "web/src/lib/fontCatalog.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_source_font_wire.py",
+        "tests/golden/source_font_vectors.json",
+        "tests/test_rendercore_userfonts.py",
+        "web/src/lib/sourceFont.test.ts",
+        "tests/golden/preflight_vectors.json"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "overrides-5",
+      "doc_row": "worker 的随包中文字体（ADR 0045 §8）：`overrides.BUNDLED_C",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "src/tavotto/rendercore/fonts_allowlist.json",
+        "src/tavotto/rendercore/fonts.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_cjk_bundled_fonts.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pyproject",
+      "doc_row": "`pyproject.toml` `dependencies` ↔ `requirements.",
+      "authoritative": [
+        "pyproject.toml"
+      ],
+      "consumers": [
+        "requirements.txt"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_rendercore_fonts.py",
+        "scripts/ci/retirement_scan.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "figsession",
+      "doc_row": "PNG 采用失败原因闭集（ADR 0139 PR1）：后端 `figsession.Artifa",
+      "authoritative": [
+        "src/tavotto/engine/figsession.py",
+        "src/tavotto/engine/artifactcontext.py"
+      ],
+      "consumers": [
+        "web/src/lib/artifactReason.ts",
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_artifact_reason_pair.py",
+        "web/src/lib/artifactReason.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "userenvs",
+      "doc_row": "候选环境落选原因闭集（ADR 0079 修订）：后端 `userenvs.REJECT_CODE",
+      "authoritative": [
+        "src/tavotto/engine/userenvs.py"
+      ],
+      "consumers": [
+        "web/src/lib/envRejectionText.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_environment_rejection_copy_pair.py",
+        "web/src/components/PreparationCard.test.tsx"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "overrides-6",
+      "doc_row": "`engine/overrides.NO_COLOR`（manifest 颜色字段的「无」取值）",
+      "authoritative": [
+        "src/tavotto/engine/overrides.py"
+      ],
+      "consumers": [
+        "web/src/components/ui/Input.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_no_color_pair.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "manifest-5",
+      "doc_row": "`engine/manifest.VALUE_ORIGINAL_KEY`（可编辑字段上「over",
+      "authoritative": [
+        "src/tavotto/engine/manifest.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_value_original_pair.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "tavotto_app-2",
+      "doc_row": "`app._browse_shortcuts()` 的常用起点 `id`（`\"home\"` + ",
+      "authoritative": [
+        "src/tavotto/app.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/components/DirBrowser.tsx"
+      ],
+      "entries": [
+        "src/tavotto/app.py",
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_ui_terminology.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "bridge_runner",
+      "doc_row": "`engine/bridge_runner.INCONSISTENT_CODE`（runner ",
+      "authoritative": [
+        "src/tavotto/engine/bridge_runner.py"
+      ],
+      "consumers": [
+        "src/tavotto/engine/runcodes.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/native/test_native_inconsistent.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pool-2",
+      "doc_row": "`engine/pool.EXIT_GRACE`（管道 EOF 后等子进程自己退出的宽限）↔ `",
+      "authoritative": [
+        "src/tavotto/engine/pool.py"
+      ],
+      "consumers": [
+        "workerd/src/worker.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/exit_grace_ms.txt",
+        "tests/test_worker_exit_report.py",
+        "workerd/tests/exit_grace_pair.rs"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "ir",
+      "doc_row": "`rendercore/ir._crop`（引擎收得下的面板裁剪框：宽高为正、落在 [0,1]²",
+      "authoritative": [
+        "src/tavotto/rendercore/ir.py"
+      ],
+      "consumers": [
+        "web/src/types/document.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/crop_bounds_vectors.json",
+        "tests/test_rendercore_ir.py",
+        "web/src/types/cropBounds.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "scriptargs",
+      "doc_row": "`engine/scriptargs.analyze`（argparse 字面量 schema）",
+      "authoritative": [
+        "src/tavotto/engine/scriptargs.py"
+      ],
+      "consumers": [
+        "web/src/lib/scriptArgsForm.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/script_args_form_vectors.json",
+        "tests/test_script_args.py",
+        "web/src/lib/scriptArgsForm.golden.test.ts",
+        "scripts/dev/gen_script_args_vectors.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "argvpaste",
+      "doc_row": "Python `shlex.split`（粘贴命令的分词真值）↔ `web/src/lib/ar",
+      "authoritative": [
+        "web/src/lib/argvPaste.ts"
+      ],
+      "consumers": [],
+      "entries": [],
+      "checks": [
+        "tests/golden/argv_paste_vectors.json",
+        "tests/test_script_args.py",
+        "web/src/lib/argvPaste.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "changeplan",
+      "doc_row": "`engine/changeplan.apply_groups`（B0 ⊕ 勾选的组 `patc",
+      "authoritative": [
+        "src/tavotto/engine/changeplan.py"
+      ],
+      "consumers": [
+        "web/src/lib/changePlanApply.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/change_plan_apply_vectors.json",
+        "tests/test_changeplan_golden.py",
+        "web/src/lib/changePlanApply.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "changeplan-2",
+      "doc_row": "`engine/changeplan.MAX_INSTRUCTION_CHARS` ↔ `web",
+      "authoritative": [
+        "src/tavotto/engine/changeplan.py"
+      ],
+      "consumers": [
+        "web/src/lib/assistantPlanRoute.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_changeplan.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "deprepair-4",
+      "doc_row": "`engine/deprepair.REBUILD_PROGRESS_ID_RE`（重建进度 i",
+      "authoritative": [
+        "src/tavotto/engine/deprepair.py"
+      ],
+      "consumers": [
+        "web/src/store/depRepairStore.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/rebuild_progress_id.json",
+        "tests/test_env_project_attribution.py",
+        "web/src/store/rebuildProgressId.golden.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "runtime-3",
+      "doc_row": "`engine/runtime.PRIVATE_PYTHON_BUNDLE_DIR_NAME`（",
+      "authoritative": [
+        "src/tavotto/engine/runtime.py"
+      ],
+      "consumers": [
+        "packaging/tavotto.spec",
+        "scripts/stage_private_python.py",
+        "packaging/runtime-lock.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_private_python_bundle.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "plugin_publish",
+      "doc_row": "`scripts/plugin_publish.py::GIT_CONFIG` 里的维护项（`m",
+      "authoritative": [
+        "scripts/plugin_publish.py"
+      ],
+      "consumers": [
+        "tests/support/pluginkit.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_plugin_publish.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "private_python_lock",
+      "doc_row": "`src/tavotto/resources/private_python_lock.json`",
+      "authoritative": [
+        "src/tavotto/resources/private_python_lock.json"
+      ],
+      "consumers": [
+        "packaging/runtime-lock.json"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_private_python.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "pathgeom-3",
+      "doc_row": "geometry 的绘制事实 `paint_order` / `fill_alpha`（命中分层",
+      "authoritative": [
+        "src/tavotto/engine/pathgeom.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/lib/pathGeom.ts",
+        "web/src/canvas/interactions.ts"
+      ],
+      "entries": [
+        "web/src/lib/api.ts"
+      ],
+      "checks": [
+        "tests/test_paint_facts_geometry.py",
+        "web/src/canvas/obliqueProjectionPick.test.ts"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    },
+    {
+      "id": "nativeggplot_setup",
+      "doc_row": "「用 R 运行」里哪些失败算 R 环境、给「让 AI 修复」（ADR 0221 修订 §十二-1",
+      "authoritative": [
+        "src/tavotto/engine/nativeggplot_setup.py"
+      ],
+      "consumers": [
+        "web/src/components/RFix.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_fix_rtools.py"
+      ],
+      "allowed_diff": "文档行未登记允许差异：两侧应一致（真例外以文档行为准）"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+ "_comment": "历史 PR（gh pr view N --json files 取得）的文件清单；pair_impact 必须点名这些 PR 没碰到的另一侧（ADR 0244 第二期）",
+ "cases": [
+  {
+   "pr": 2763,
+   "title": "fix(pool): 图数超过会话上限时等别的会话收尾，不再误报「画到一半被中断」",
+   "files": [
+    "docs/release-notes/unreleased/many-figures-restyle-no-false-error.md",
+    "docs/rules/backend/worker-protocol-and-lifecycle.md",
+    "src/tavotto/engine/pool.py",
+    "tests/test_pool_adaptive_cap.py",
+    "tests/test_watcher_workerd_retirement.py"
+   ],
+   "pair": "pool-2",
+   "expect_untouched": [
+    "workerd/src/worker.rs"
+   ]
+  },
+  {
+   "pr": 2754,
+   "title": "fix(hosts): 应用挪了位置之后，已接入的 AI 编辑器在下次启动时自动恢复（ADR 0237）",
+   "files": [
+    "docs/adr/0237-host-entry-self-repair.md",
+    "docs/release-notes/unreleased/hosts-self-repair.md",
+    "docs/rules/plugin/non-codex-hosts.md",
+    "src/tavotto/engine/hostconnect.py",
+    "tests/test_hosts_connect.py",
+    "tests/test_hosts_repair.py",
+    "web/src/i18n/locales/en-US/dialogs.json",
+    "web/src/i18n/locales/zh-CN/dialogs.json",
+    "web/src/i18n/resources.d.ts",
+    "web/src/lib/hostConnect.ts"
+   ],
+   "pair": "hostconnect",
+   "expect_untouched": [
+    "src-tauri/src/main.rs"
+   ]
+  },
+  {
+   "pr": 2823,
+   "title": "fix(packaging): Intel Mac 上 pikepdf 单设上限 <10.14，CI 加 Intel wheel 安装腿（S8，#2740）",
+   "files": [
+    ".github/workflows/ci.yml",
+    "docs/release-notes/unreleased/intel-mac-pip-pikepdf.md",
+    "pyproject.toml",
+    "tests/test_merge_queue_workflows.py",
+    "tests/test_rendercore_fonts.py"
+   ],
+   "pair": "pyproject",
+   "expect_untouched": [
+    "requirements.txt"
+   ]
+  },
+  {
+   "pr": 3015,
+   "title": "fix(vector-edit): 补丁写错形状被丢时，带原写法与原因再问一次",
+   "files": [
+    "docs/release-notes/unreleased/edit-assistant-fixes-malformed-edits.md",
+    "docs/rules/backend/ai-changeplan-and-data-prepare.md",
+    "src/tavotto/engine/changeplan.py",
+    "src/tavotto/engine/vectorplan.py",
+    "tests/test_vector_edit_plan.py"
+   ],
+   "pair": "changeplan",
+   "expect_untouched": [
+    "web/src/lib/changePlanApply.ts"
+   ]
+  }
+ ]
+}
