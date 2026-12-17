@@ -139,26 +139,26 @@ def test_chain_stops_at_predecessor_that_already_finished():
 
 
 def test_parse_pytest_log():
-    r = mq.parse_log((FIX / "pytest_fail.log").read_text(encoding="utf-8"))
+    r = mq.parse_log((FIX / "pytest_fail.txt").read_text(encoding="utf-8"))
     assert r["tests"] == ["tests/test_a.py::test_x[case-1]", "tests/test_b.py::test_y"]
     assert r["first_error"] == "AssertionError: assert 3 == 4"
     assert r["infra_signals"] == []
 
 
 def test_parse_vitest_log():
-    r = mq.parse_log((FIX / "vitest_fail.log").read_text(encoding="utf-8"))
+    r = mq.parse_log((FIX / "vitest_fail.txt").read_text(encoding="utf-8"))
     assert r["tests"][0].startswith("src/components/inspector/colorScalePanels.test.tsx > ")
     assert r["first_error"] == "AssertionError: expected null to be truthy"
 
 
 def test_parse_infra_log_has_signal_and_no_tests():
-    r = mq.parse_log((FIX / "infra_fail.log").read_text(encoding="utf-8"))
+    r = mq.parse_log((FIX / "infra_fail.txt").read_text(encoding="utf-8"))
     assert r["tests"] == [] and "readtimeouterror" in r["infra_signals"]
 
 
 def test_parse_pytest_failures_section_without_short_summary():
     """CI 的 pytest 没有 FAILED 短摘要：用 FAILURES 小节的标题 + 末尾的 path:行 拼出用例；测试里造的 HTTP 500 不是 infra。"""
-    r = mq.parse_log((FIX / "pytest_sections.log").read_text(encoding="utf-8"))
+    r = mq.parse_log((FIX / "pytest_sections.txt").read_text(encoding="utf-8"))
     assert r["tests"] == [
         "tests/test_ai_structured.py::test_socket_timeout_and_total_deadline_both_map_to_timeout"
     ]
@@ -167,7 +167,7 @@ def test_parse_pytest_failures_section_without_short_summary():
 
 
 def test_http_5xx_counts_as_infra_signal_only_on_error_lines():
-    r = mq.parse_log((FIX / "gh_503.log").read_text(encoding="utf-8"))
+    r = mq.parse_log((FIX / "gh_503.txt").read_text(encoding="utf-8"))
     assert r["tests"] == [] and r["infra_signals"] == ["service unavailable"]
 
 
@@ -319,7 +319,7 @@ def _fake_gh(calls: list[str]):
         ]
     }
     pr_commits = [{"sha": sha(50), "commit": {"committer": {"date": "2026-12-10T07:00:00Z"}}}]
-    log = (FIX / "pytest_fail.log").read_text(encoding="utf-8")
+    log = (FIX / "pytest_fail.txt").read_text(encoding="utf-8")
 
     def runner(path: str, raw: bool):
         calls.append(path)
