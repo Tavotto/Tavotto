@@ -8667,53 +8667,28 @@ def _layout_pdf_options(raw: dict | None) -> dict:
     return opts
 
 
-_LAYOUT_REFUSAL_WORDS = {
-    "clip_mask": "剪切蒙版",
-    "path_text": "路径文字",
-    "text_source_font": "文字用了原图字体",
-    "text_writing_mode": "竖排文字",
-    "unknown_type": "本版本不认识的对象类型",
-    "unconvertible_object": "有对象缺必填字段",
-}
-
-
 def _layout_object_label(r: dict) -> str:
-    """「路径文字 o_abc（pathText）」：对象 id、类型与原因一并点名。"""
-    reason = str(r.get("reason") or "")
-    return f"{_LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}（{r.get('type')}）"
+    from . import nextstep
+
+    return nextstep.layout_object_label(r)
 
 
 def _layout_refusal_text(r: dict) -> str:
-    if r.get("code") == "panel":
-        return f"子图「{r.get('name')}」{r.get('object')}（{r.get('reason')}）"
-    return f"{_layout_object_label(r)}（桌面导出会处理，插件入口还画不出）"
+    from . import nextstep
+
+    return nextstep.layout_refusal_text(r)
 
 
 def _layout_unfaithful_next(refusals: list[dict]) -> dict:
-    """整页拒绝时的下一步：问用户（不替他选，也不静默裁掉不支持的对象再导）。选项只给能走通的：在 Tavotto 桌面里打开这份排版导出。"""
     from . import nextstep
 
-    names = "、".join(_layout_refusal_text(r).split("（桌面")[0] for r in refusals[:4])
-    more = f" 等 {len(refusals)} 处" if len(refusals) > 4 else ""
-    return nextstep.ask_user(
-        f"这页含插件暂不能导出的对象：{names}{more}。要在 Tavotto 桌面里打开这份排版导出吗？",
-        ["在 Tavotto 桌面里打开这份排版导出", "先不导出，我自己处理"],
-    )
+    return nextstep.layout_unfaithful_next(refusals)
 
 
 def _layout_partial_next(files: list[dict]) -> dict:
-    """部分格式没出成：问用户是改选已经出成的格式，还是去桌面导出。"""
     from . import nextstep
 
-    failed = [f for f in files if f["status"] != "done"]
-    done = [f["format"] for f in files if f["status"] == "done"]
-    names = "、".join(
-        f"{f['format']}（{(f.get('error') or {}).get('code') or 'export_failed'}）" for f in failed
-    )
-    options = (["只要已经出成的格式：" + "、".join(done)] if done else []) + [
-        "在 Tavotto 桌面里打开这份排版导出"
-    ]
-    return nextstep.ask_user(f"这些格式没出成：{names}。怎么处理？", options)
+    return nextstep.layout_partial_next(files)
 
 
 def _layout_proof_bytes(

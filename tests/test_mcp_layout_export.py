@@ -289,7 +289,8 @@ def test_unfaithful_layouts_are_refused_even_when_confirmed(client, project, tmp
     ]
     # 不只给错误码：点名对象，并问用户下一步（不静默裁掉它再导）
     assert err["next"]["action"] == "ask_user" and "o_mask0001" in err["next"]["question"]
-    assert any("桌面" in o for o in err["next"]["options"])
+    assert "在 Tavotto 里打开这份排版导出" in err["next"]["options"]
+    assert "剪切蒙版" in err["next"]["question"] and "shape" in err["next"]["question"]
     assert not out_dir.exists() or not any(out_dir.iterdir())
 
 
@@ -436,7 +437,9 @@ def test_eps_is_reported_like_the_desktop_not_faked(client, project, tmp_path): 
     assert done["ok"] is False and done["status"] == "partial"
     # 不只报错码：问用户是只要已出成的格式，还是去桌面导出
     assert done["next"]["action"] == "ask_user" and "eps" in done["next"]["question"]
-    assert any("pdf" in o for o in done["next"]["options"])
+    opts = done["next"]["options"]
+    assert any("改选 PDF" in o for o in opts) and any("tavotto_export" in o for o in opts)
+    assert any("pdf" in o for o in opts) and "在 Tavotto 里打开这份排版导出" in opts
 
 
 def test_preflight_names_objects_it_cannot_export_instead_of_skipping_them(client, project):  # noqa: F811
@@ -457,3 +460,23 @@ def test_preflight_names_objects_it_cannot_export_instead_of_skipping_them(clien
     assert named == {"o_ptext001": "path_text", "o_vert0001": "text_writing_mode"}
     assert pre["needs_confirm"] is True
     assert "o_ptext001" in client.last_text
+
+
+def test_error_code_maps_to_next_even_without_an_explicit_one():
+    """`layout_export_unfaithful` 在 nextstep 里登记过（不只是桥上显式带）：只凭回包里的 refusals 就能得到点名对象类型的 ask_user。"""
+    from tavotto_mcp import nextstep
+
+    payload = {
+        "refusals": [
+            {"code": "unfaithful", "object": "o_pt1", "type": "pathText", "reason": "path_text"}
+        ]
+    }
+    step = nextstep.next_for("layout_export_unfaithful", "tavotto_layout_export", {}, payload)
+    assert step["action"] == "ask_user"
+    assert (
+        "路径文字" in step["question"]
+        and "o_pt1" in step["question"]
+        and "pathText" in step["question"]
+    )
+    assert "在 Tavotto 里打开这份排版导出" in step["options"]
+    assert nextstep.next_for("layout_export_unavailable", "tavotto_layout_export", {}, {}) is None
