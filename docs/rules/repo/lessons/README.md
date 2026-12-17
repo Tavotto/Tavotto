@@ -57,3 +57,17 @@ python3 -I scripts/dev/lessons.py --patterns           # 普适模式的再犯�
 python3 -I scripts/dev/lessons.py --recurrence         # 已升级条目的再犯与看护
 python3 -I scripts/dev/lessons.py --stats              # 体积、余量、下一个编号
 ```
+
+## 评审前自查包（第一期，手动）
+
+提交评审前，按最终 diff 点名要证明什么（不调模型；不接钩子 / CI，不替代首次编辑的整份注入）：
+
+```text
+python3 -I scripts/dev/pre_review.py prepare --base origin/main --head HEAD --out DIR   # 写 packet.json / packet.md
+python3 -I scripts/dev/pre_review.py verify --packet DIR/packet.json --response DIR/findings.json
+```
+
+`prepare` 把 diff（路径 + 内容）映射到 F 失败路径 / C 异步代次 / M 消费点漏列 / T 测试有洞 / U 显式意图被覆盖
+五类（路由 `pre_review_routes.json`，只存匹配条件与 M 编号），附同源对与 `git grep` 消费点。`verify`
+要求每类都有结论（已验证 + 证据 / 不适用 + 理由 / 已修 + 提交），head 变了就作废；`findings.json` 格式见脚本 docstring。
+缺输入（非 git 仓库、base 不存在、空 diff）退出码 2，绝不报通过。
