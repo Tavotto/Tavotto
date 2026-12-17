@@ -372,8 +372,65 @@ def _rate(a: int, b: int) -> float | None:
     return a / b if b else None
 
 
+def _num(x, spec: str = ".1f") -> str:
+    """可能缺失的数字（样本为空时汇总给 None）：缺失渲染 n/a，不崩。"""
+    return "n/a" if x is None else format(x, spec)
+
+
 def _fmt(x) -> str:
     return "n/a" if x is None else f"{x * 100:.0f}%"
+
+
+_VALID_RC = ("hit", "partial", "miss")
+_VALID_FD = ("成立", "不成立", "拿不准")
+
+
+def judge_failures(rec: dict) -> dict[str, str]:
+    """校验裁判响应（纯函数）：返回 {组: 原因}，组 ∈ b|c；空 = 判决完整可信。
+
+    M-07：裁判没测到不能当「没找到」。调用失败（重试耗尽 / max_tokens）、JSON 无效、
+    或判决没覆盖该组的全部根因 / 全部发现，该组都算 judge_failed，不进召回与精度。
+    """
+    j, mp = rec.get("judge"), rec.get("judge_map")
+    if not isinstance(j, dict) or not mp:
+        return {}  # 没有裁判记录（未走裁判的旧样本）：无从校验，不凭空判失败
+    if j.get("error"):
+        return {g: f"裁判调用失败：{j['error']}" for g in ("b", "c")}
+    raw = j.get("raw")
+    if not isinstance(raw, dict) or not raw:
+        return {g: "裁判输出不是有效 JSON" for g in ("b", "c")}
+    rcs = rec.get("rcs") or []
+    by_rc = {x.get("rc"): x for x in raw.get("root_causes") or [] if isinstance(x, dict)}
+    jf = raw.get("findings")
+    jf = jf if isinstance(jf, dict) else {}
+    out: dict[str, str] = {}
+    for side in ("X", "Y"):
+        g = mp[side]
+        why = ""
+        for rc in rcs:
+            e = (by_rc.get(rc["rc_id"]) or {}).get(side)
+            if not isinstance(e, dict) or e.get("verdict") not in _VALID_RC:
+                why = f"判决缺根因 {rc['rc_id']}"
+                break
+        if not why:
+            seen = {
+                v.get("idx"): v
+                for v in jf.get(side) or []
+                if isinstance(v, dict) and v.get("verdict") in _VALID_FD
+            }
+            miss = [i for i in range(len((rec.get(g) or {}).get("findings", []))) if i not in seen]
+            if miss:
+                why = f"判决缺发现 idx {miss[:5]}"
+        if why:
+            out[g] = why
+    return out
+
+
+def _failed_groups(rec: dict) -> dict[str, str]:
+    """新记录读已存的 judge_failed；旧记录（没有该字段）用存下的裁判原文现场补校验。"""
+    if "judge_failed" in rec:
+        return rec["judge_failed"] or {}
+    return judge_failures(rec)
 
 
 def summarize(records: list[dict]) -> dict:
@@ -383,11 +440,14 @@ def summarize(records: list[dict]) -> dict:
     a_file_hit, B, C}]（B/C ∈ hit|partial|miss）、items[{rc, cls}]、b/c{findings:[{verdict, matches_rc}], cost}、
     judge_cost、in_patterns。mega 样本单独算，不进主汇总。
     """
-    main = [
-        r for r in records if r.get("replayable", True) and r["kind"] == "p1" and not r.get("mega")
-    ]
-    mega = [r for r in records if r.get("replayable", True) and r["kind"] == "p1" and r.get("mega")]
-    controls = [r for r in records if r.get("replayable", True) and r["kind"] == "control"]
+    replayable = [r for r in records if r.get("replayable", True)]
+    # 裁判失败（任一组）的样本不进任何判定类指标：B/C 要配对比较，只一边有判决会让分母错位；
+    # 它们的费用仍计入总费用，数量在 judge_failed 单列。
+    bad = [r for r in replayable if _failed_groups(r)]
+    ok = [r for r in replayable if not _failed_groups(r)]
+    main = [r for r in ok if r["kind"] == "p1" and not r.get("mega")]
+    mega = [r for r in ok if r["kind"] == "p1" and r.get("mega")]
+    controls = [r for r in ok if r["kind"] == "control"]
 
     def recall(rs: list[dict]) -> dict:
         rcs = [x | {"pr": r["pr"]} for r in rs for x in r["rcs"]]
@@ -444,11 +504,12 @@ def summarize(records: list[dict]) -> dict:
         }
 
     scored = main + controls
-    allr = main + mega + controls
     prec_main = {g: precision(main, g) for g in ("b", "c")}
     prec_ctl = {g: precision(controls, g) for g in ("b", "c")}
-    tot = cost(allr)
-    d_cost = tot["C"] - tot["B"]
+    tot = cost([r for r in replayable])
+    # 增量成本只算计分样本（与 d_conf / d_hit 同一批）；超大 PR 的 B/C 费用只进总费用
+    sc = cost(scored)
+    d_cost = sc["C"] - sc["B"]
     d_conf = (
         prec_main["c"]["extras"]["成立"]
         + prec_ctl["c"]["extras"]["成立"]
@@ -463,6 +524,12 @@ def summarize(records: list[dict]) -> dict:
         "precision_main": prec_main,
         "precision_control": prec_ctl,
         "cost": tot,
+        "judge_failed": {
+            "samples": len(bad),
+            "b": sum("b" in _failed_groups(r) for r in bad),
+            "c": sum("c" in _failed_groups(r) for r in bad),
+            "prs": sorted(r["pr"] for r in bad),
+        },
         "incremental": {
             "C_minus_B_recall": _rate(rm["ALL"]["C_hit"], rm["ALL"]["n"])
             - _rate(rm["ALL"]["B_hit"], rm["ALL"]["n"])
@@ -874,8 +941,9 @@ class Llm:
         f = self.cache / f"{h}.json"
         if f.exists():
             d = json.loads(f.read_text(encoding="utf-8"))
-            d["cached"] = True
-            return d
+            if not d.get("error"):  # 旧缓存里的 max_tokens 截断响应不复用（续跑要能重判）
+                d["cached"] = True
+                return d
         last = None
         for attempt in range(3):
             try:
@@ -901,7 +969,8 @@ class Llm:
                 }
                 if resp.stop_reason == "max_tokens":
                     d["error"] = "max_tokens"
-                f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+                else:  # 截断的响应不写缓存，免得续跑永远重放同一个坏结果
+                    f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
                 return d
             except self.anthropic.APIError as e:  # 不打印请求头 / key
                 last = f"{type(e).__name__}: {str(e)[:200]}"
@@ -1249,13 +1318,19 @@ def apply_judge(rec: dict, llm: Llm, diff: str) -> None:
     rec["judge_cost"] = jr["cost"]
     jj = as_dict(parse_json(jr["text"]))
     rec["judge"] = {"raw": jj, "error": jr.get("error")}
+    # 响应校验不过的组标 judge_failed，不写任何 miss / 拿不准默认值（M-07）
+    failed = judge_failures(rec)
+    rec["judge_failed"] = failed
     for rc in rcs:
-        rc["B"] = rc["C"] = "miss"
+        rc["B"] = "judge_failed" if "b" in failed else "miss"
+        rc["C"] = "judge_failed" if "c" in failed else "miss"
     for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
         rc = next((q for q in rcs if q["rc_id"] == x.get("rc")), None)
         if not rc:
             continue
         for side in ("X", "Y"):
+            if mp[side] in failed:
+                continue
             v = (x.get(side) or {}).get("verdict", "miss")
             rc["B" if mp[side] == "b" else "C"] = v if v in ("hit", "partial", "miss") else "miss"
             rc["reason_" + mp[side]] = (x.get(side) or {}).get("reason", "")
@@ -1264,16 +1339,19 @@ def apply_judge(rec: dict, llm: Llm, diff: str) -> None:
         grp = rec[mp[side]]
         verd = {v.get("idx"): v for v in jf.get(side, []) if isinstance(v, dict)}
         for i, fd in enumerate(grp["findings"]):
+            if mp[side] in failed:
+                fd["verdict"], fd["matches_rc"], fd["judge_reason"] = "judge_failed", None, ""
+                continue
             v = verd.get(i, {})
-            fd["verdict"] = (
-                v.get("verdict") if v.get("verdict") in ("成立", "不成立", "拿不准") else "拿不准"
-            )
+            fd["verdict"] = v["verdict"]
             m = v.get("matches_rc")
             fd["matches_rc"] = m if isinstance(m, str) and m.startswith("R") else None
             fd["judge_reason"] = v.get("reason", "")
     # 命中的发现不算「额外」：以 hit 的发现序号为准补标
     for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
         for side in ("X", "Y"):
+            if mp[side] in failed:
+                continue
             e = x.get(side) or {}
             if e.get("verdict") == "hit" and isinstance(e.get("finding"), int):
                 g = rec[mp[side]]["findings"]
@@ -1293,7 +1371,9 @@ def process_sample(
 ) -> dict:
     f = out_dir / "samples" / f"{s['pr']}.json"
     if f.exists():
-        return json.loads(f.read_text(encoding="utf-8"))
+        old = json.loads(f.read_text(encoding="utf-8"))
+        if not _failed_groups(old):  # 裁判失败的记录不复用：重新判（B/C 走 LLM 缓存）
+            return old
     n, a = s["pr"], s["analysis"]
     pr = data["prs"][n]
     sha, mb = a["first"]["sha"], s["merge_base"]
@@ -1449,6 +1529,12 @@ def render_summary(meta: dict, records: list[dict], skipped: list[dict], elapsed
     L.append(
         f"- 样本：P1 样本 {n['p1_main']}（另有超大 PR {n['mega']} 单独报告）、对照 {n['controls']}；unreplayable/跳过 {len(skipped)}"
     )
+    jf = sm["judge_failed"]
+    if jf["samples"]:
+        L.append(
+            f"- 裁判失败（不计入召回与精度，续跑会重判）：{jf['samples']} 个样本（B 组 {jf['b']}、C 组 {jf['c']}）：#"
+            + "、#".join(str(x) for x in jf["prs"])
+        )
     L += [
         "",
         "## 1. 历史召回（根因级，按类）",
@@ -1478,7 +1564,7 @@ def render_summary(meta: dict, records: list[dict], skipped: list[dict], elapsed
         "## 2. C − B 增量",
         "",
         f"- 增量召回（根因级 hit）：{_fmt(inc['C_minus_B_recall'])}；配对不一致：仅 C 命中 {A['only_C']}、仅 B 命中 {A['only_B']}（n≈{A['n']}，单次运行噪声不小）",
-        f"- 增量费用 ${inc['delta_cost']:.2f}；增量确认的额外发现 {inc['delta_confirmed_extras']}；每多发现一个真问题约 {('$%.2f' % inc['cost_per_extra_real_issue']) if inc['cost_per_extra_real_issue'] else 'n/a'}",
+        f"- 增量费用 ${inc['delta_cost']:.2f}；增量确认的额外发现 {inc['delta_confirmed_extras']}；每多发现一个真问题约 {'n/a' if inc['cost_per_extra_real_issue'] is None else '$' + _num(inc['cost_per_extra_real_issue'], '.2f')}",
     ]
     L += [
         "",
@@ -1491,7 +1577,7 @@ def render_summary(meta: dict, records: list[dict], skipped: list[dict], elapsed
         for g in ("b", "c"):
             p = sm[pk][g]["all"]
             L.append(
-                f"| {lab} | {g.upper()} | {p['n']} | {p['成立']} | {p['不成立']} | {p['拿不准']} | {_fmt(p['precision'])} | {sm[pk][g]['per_pr'] and round(sm[pk][g]['per_pr'], 1)} |"
+                f"| {lab} | {g.upper()} | {p['n']} | {p['成立']} | {p['不成立']} | {p['拿不准']} | {_fmt(p['precision'])} | {_num(sm[pk][g]['per_pr'])} |"
             )
     for g in ("b", "c"):
         p = sm["precision_main"][g]["extras"]
@@ -1691,6 +1777,7 @@ def _check_identity() -> bool:
 def rejudge_record(old: dict, llm: Llm) -> dict:
     """把旧记录里 B / C 的发现原样留下，清掉旧判定，用当前裁判重判（不重跑 B / C）。"""
     rec = json.loads(json.dumps(old))
+    rec.pop("judge_failed", None)
     for g in ("b", "c"):
         for fd in rec[g]["findings"]:
             for k in ("verdict", "matches_rc", "judge_reason"):
@@ -1723,7 +1810,9 @@ def cmd_rejudge(args: argparse.Namespace) -> int:
     def one(r: dict) -> dict:
         f = out / "samples" / f"{r['pr']}.json"
         if f.exists():
-            return json.loads(f.read_text(encoding="utf-8"))
+            old = json.loads(f.read_text(encoding="utf-8"))
+            if not _failed_groups(old):  # 裁判失败的记录不复用
+                return old
         rec = rejudge_record(r, llm)
         f.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"重判 #{r['pr']} 费用 ${rec['judge_cost']:.3f}", flush=True)
@@ -1767,8 +1856,17 @@ def render_compare(cols: list[tuple[str, list[dict]]]) -> str:
         rows = [sm["recall_main"].get(k) for _, sm, _ in sms]
         if not rows[0]:
             continue
-        cells = [f"B {_pct(r['B_hit'], r['n'])} / C {_pct(r['C_hit'], r['n'])}" for r in rows]
+        cells = [
+            f"B {_pct(r['B_hit'], r['n'])} / C {_pct(r['C_hit'], r['n'])}" if r else "n/a"
+            for r in rows
+        ]
         L.append(f"| {k} | {rows[0]['n']} | " + " | ".join(cells) + " |")
+    for lab, sm, _ in sms:
+        jf = sm["judge_failed"]
+        if jf["samples"]:
+            L.append(
+                f"\n> {lab}：裁判失败 {jf['samples']} 个样本（B 组 {jf['b']}、C 组 {jf['c']}），已排除出召回与精度。"
+            )
     L += ["", "hit+partial（ALL）：", ""]
     for lab, sm, _ in sms:
         r = sm["recall_main"]["ALL"]
@@ -1795,7 +1893,7 @@ def render_compare(cols: list[tuple[str, list[dict]]]) -> str:
             L.append(
                 f"| {scope} | {lab} | {b['all']['n']} | {b['all']['成立']} | {b['all']['不成立']} | {b['all']['拿不准']} | {_fmt(b['all']['precision'])}"
                 f" | {c['all']['n']} | {c['all']['成立']} | {c['all']['不成立']} | {c['all']['拿不准']} | {_fmt(c['all']['precision'])}"
-                f" | {b['per_pr']:.1f} / {c['per_pr']:.1f} |"
+                f" | {_num(b['per_pr'])} / {_num(c['per_pr'])} |"
             )
     L += ["", "## 4. 工具调用（agentic 列）", ""]
     for lab, _, recs in sms:
@@ -1807,7 +1905,7 @@ def render_compare(cols: list[tuple[str, list[dict]]]) -> str:
             continue
         lim = sum(bool(r[g].get("limit_hit")) for r in recs for g in "bc")
         L.append(
-            f"- {lab}：每次运行平均工具调用 B {sum(tc['b']) / len(tc['b']):.1f} / C {sum(tc['c']) / len(tc['c']):.1f}；"
+            f"- {lab}：每次运行平均工具调用 B {_num(_rate(sum(tc['b']), len(tc['b'])))} / C {_num(_rate(sum(tc['c']), len(tc['c'])))}；"
             f"触顶 {lim} / {len(tc['b']) * 2} 次运行；"
             f"读过 patterns.md 的运行 "
             f"{sum(any('lessons/patterns' in t for t in r[g].get('touched', [])) for r in recs for g in 'bc')}"

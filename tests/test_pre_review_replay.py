@@ -272,7 +272,8 @@ def test_summarize_recall_incremental_and_precision():
     assert s["precision_main"]["c"]["all"]["precision"] == pytest.approx(2 / 3)
     assert s["precision_control"]["b"]["all"]["precision"] == pytest.approx(0.5)
     assert s["cost"]["C"] == pytest.approx(1.2)
-    assert s["incremental"]["delta_cost"] == pytest.approx(0.8)
+    # 增量成本只算计分样本（主样本 + 对照，3 个 × 0.2）；超大 PR 的费用只进总费用
+    assert s["incremental"]["delta_cost"] == pytest.approx(0.6)
 
 
 def test_summarize_empty_inputs_do_not_crash():
@@ -499,3 +500,108 @@ def test_rejudge_clears_old_verdicts_and_uses_new_judge(monkeypatch):
     assert out["b"]["findings"][0]["matches_rc"] is None
     assert rec["rcs"][0]["B"] == "hit"  # 原记录不被改动
     assert out["cost"] == pytest.approx(0.1 + 0.2 + 0.05)
+
+
+# ---------------------------------------------------------------- 裁判失败不当 miss（M-07）/ 增量成本 / compare n/a
+
+
+def _judged(pr, raw, error=None, kind="p1", n_b=1, n_c=1, **kw):
+    """带裁判记录的样本：X=b、Y=c；根因 R1，B/C 各 n 条发现。"""
+    r = _rec(pr, kind, [_rc("R1", "F", "hit", "hit")] if kind == "p1" else [], **kw)
+    r["b"]["findings"] = [{"verdict": "成立", "matches_rc": None}] * n_b
+    r["c"]["findings"] = [{"verdict": "成立", "matches_rc": None}] * n_c
+    r["judge_map"] = {"X": "b", "Y": "c"}
+    r["judge"] = {"raw": raw, "error": error}
+    return r
+
+
+_FULL = {
+    "root_causes": [{"rc": "R1", "X": {"verdict": "hit"}, "Y": {"verdict": "miss"}}],
+    "findings": {"X": [{"idx": 0, "verdict": "成立"}], "Y": [{"idx": 0, "verdict": "不成立"}]},
+}
+
+
+def test_judge_failures_detects_each_root_cause():
+    assert R.judge_failures(_judged(1, _FULL)) == {}
+    both = R.judge_failures(_judged(1, _FULL, error="max_tokens"))
+    assert set(both) == {"b", "c"} and "max_tokens" in both["b"]
+    assert set(R.judge_failures(_judged(1, {}))) == {"b", "c"}  # JSON 无效 / 空
+    # 缺 Y 的根因判决 -> 只有 c 组失败
+    no_y = {**_FULL, "root_causes": [{"rc": "R1", "X": {"verdict": "hit"}}]}
+    assert set(R.judge_failures(_judged(1, no_y))) == {"c"}
+    # 缺一个发现的判决 -> 该组失败
+    short = {**_FULL, "findings": {"X": [], "Y": _FULL["findings"]["Y"]}}
+    assert set(R.judge_failures(_judged(1, short))) == {"b"}
+    # 判决里的 verdict 值非法也算不完整
+    bad = {**_FULL, "root_causes": [{"rc": "R1", "X": {"verdict": "ok"}, "Y": {"verdict": "miss"}}]}
+    assert set(R.judge_failures(_judged(1, bad))) == {"b"}
+
+
+def test_summarize_excludes_judge_failed_from_recall_and_counts_them():
+    good = _judged(1, _FULL)
+    good["rcs"] = [_rc("R1", "F", "hit", "miss")]
+    bad = _judged(2, {}, error="max_tokens")  # 假 miss 不得进分母
+    bad["rcs"] = [_rc("R1", "F", "miss", "miss")]
+    s = R.summarize([good, bad])
+    assert s["recall_main"]["ALL"]["n"] == 1 and s["recall_main"]["ALL"]["B_hit"] == 1
+    assert s["judge_failed"] == {"samples": 1, "b": 1, "c": 1, "prs": [2]}
+    assert s["precision_main"]["b"]["all"]["n"] == 1  # 失败样本的发现也不计精度
+    assert s["cost"]["B"] == pytest.approx(0.2)  # 费用仍全计
+    # 已存的 judge_failed 字段优先于现场校验
+    stored = _judged(3, _FULL)
+    stored["judge_failed"] = {"c": "x"}
+    assert R.summarize([stored])["judge_failed"]["samples"] == 1
+
+
+def test_apply_judge_marks_failed_and_resume_does_not_reuse(monkeypatch, tmp_path):
+    rec = {
+        "pr": 1,
+        "kind": "p1",
+        "commit": "c",
+        "input": {"title": "t"},
+        "judge_map": {"X": "b", "Y": "c"},
+        "answer": {"items": [{"id": 9, "path": "a.py", "line": 1, "body": "P1"}]},
+        "rcs": [{"rc_id": "R1", "item_ids": [9], "title": "x", "cls": "T"}],
+        "b": {"findings": [{"file": "a.py"}], "cost": 0.1},
+        "c": {"findings": [{"file": "b.py"}], "cost": 0.2},
+    }
+
+    class J:
+        def call(self, *a, **k):  # 只给 X 的判决：Y（c 组）不完整
+            js = '{"root_causes":[{"rc":"R1","X":{"verdict":"hit"}}],"findings":{"X":[{"idx":0,"verdict":"成立"}]}}'
+            return {"text": js, "cost": 0.05}
+
+    monkeypatch.setattr(R, "snippet", lambda *a, **k: "")
+    R.apply_judge(rec, J(), "")
+    assert set(rec["judge_failed"]) == {"c"}
+    assert rec["rcs"][0]["B"] == "hit" and rec["rcs"][0]["C"] == "judge_failed"  # 不是 miss
+    assert rec["c"]["findings"][0]["verdict"] == "judge_failed"
+    # 续跑：已存的失败记录不复用
+    f = tmp_path / "samples" / "1.json"
+    f.parent.mkdir()
+    import json
+
+    f.write_text(json.dumps(rec), encoding="utf-8")
+    assert R._failed_groups(json.loads(f.read_text(encoding="utf-8")))
+
+
+def test_incremental_cost_uses_only_scored_samples():
+    mega = _rec(3, "p1", [_rc("R1", "M", "hit", "hit")], mega=True)
+    mega["b"]["cost"], mega["c"]["cost"] = 5.0, 50.0  # 超大 PR 费用悬殊
+    main = _rec(1, "p1", [_rc("R1", "F", "miss", "hit")])
+    s = R.summarize([main, mega])
+    assert s["incremental"]["delta_cost"] == pytest.approx(0.2)  # 只有主样本 0.3 - 0.1
+    assert s["cost"]["C"] == pytest.approx(50.3)  # 总费用单列
+
+
+def test_render_compare_handles_missing_numbers():
+    # --controls 0：对照组没有样本，per_pr 为 None；也不能崩
+    col = [_judged(1, _FULL)]
+    col[0]["rcs"] = [_rc("R1", "F", "hit", "hit")]
+    out = R.render_compare([("甲", col), ("乙", col)])
+    assert "n/a / n/a" in out
+    assert "None" not in out
+    # 两次运行没有共同样本
+    other = [_judged(2, _FULL)]
+    other[0]["rcs"] = [_rc("R1", "F", "hit", "hit")]
+    assert "共同样本 0" in R.render_compare([("甲", col), ("乙", other)])
