@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { aiDataFigureCommit, aiDataFigurePropose, aiDataOverview, type AiDataCommitResult } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
+import { controlledCall, drain, switchProject } from '@/test/asyncContext'
 import '@/lib/dataFigureHost'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
@@ -60,6 +61,20 @@ describe('出图后打开新图：刷新挂起期间换项目', () => {
     release()
     await p
     await flush()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('夹具：刷新停在栅栏里，切到 B 再放行 A 的刷新——B 里没有被打开 / 运行任何脚本（#2002 P1）', async () => {
+    const refreshing = controlledCall<[], void>()
+    refresh.mockImplementation(refreshing.fn)
+    const p = drawOne()
+    await refreshing.reached(1) // 出图已成功，停在「项目先刷新」
+    expect(refreshing.calls[0]!.project).toBe('pa')
+    switchProject('pb')
+    refreshing.resolve(1, undefined)
+    await p
+    await drain()
+    // 用户可观察的结果：B 里没有走「打开并运行」（A 的相对脚本路径没被带到 B）
     expect(open).not.toHaveBeenCalled()
   })
 
