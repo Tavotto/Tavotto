@@ -16924,6 +16924,26 @@ _PLAN_SCRIPT_DEADLINE_S = 25 * 60
 _PLAN_SCRIPT_BUDGET_ERRORS = frozenset({"agent_budget", "agent_max_turns"})
 
 
+#: 可以接力的结局（`runner_error`）：单次任务的额度 / 轮数用完、输出被截断——再给一次任务、从半成品接着做多半能做完
+_PLAN_RELAY_ERRORS = frozenset({"agent_budget", "agent_max_turns", "agent_output_truncated"})
+
+
+def _plan_relay_next(outcome: dict) -> bytes | None:
+    """这一轮之后接力的起点（ADR 0243 §三 8）：可以接力的失败且留下了半成品 → 半成品字节；其余（成功、别的失败、没有半成品）→ None。"""
+    if outcome.get("status") == "done":
+        return None
+    if str(outcome.get("error") or "") not in _PLAN_RELAY_ERRORS:
+        return None
+    partial = outcome.get("partial_bytes")
+    if (
+        not isinstance(partial, bytes)
+        or not partial
+        or len(partial) > engine_changeplan.SCRIPT_MAX_BYTES
+    ):
+        return None
+    return partial
+
+
 def _script_revise_start(ctx, prev: dict) -> tuple[bytes, bytes, bool]:
     """脚本方案批注重改的起点（ADR 0206 修订 2026-11-28）→ `(B0 字节, 上一版候选字节, 上一版此刻是否已应用)`。
 
@@ -17034,67 +17054,103 @@ def _change_plan_script_compute(
     if font_pt:
         hooks["uniform_font_pt"] = font_pt
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
-    try:
-        sid = engine_ai.run(
-            agent,
-            script,
-            instruction,
-            str(root),
-            context=context,
-            on_event=None,
-            model=model,
-            effort=selection.get("effort") or None,
-            endpoint_id=endpoint_id,
-            on_changed=None,
-            task_hooks=hooks,
-            plan_only=True,
-            **({"plan_start": start_bytes} if start_bytes is not None else {}),
-        )
-    except engine_ai.AgentError as exc:
-        LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
-        raise ec.PlanFailure("change_plan_script_agent_failed", exc.code) from None
     deadline = time.monotonic() + _PLAN_SCRIPT_DEADLINE_S
-    outcome = None
-    cancel_sent = False
-    while outcome is None:
-        outcome = engine_ai.plan_outcome(sid, str(root))
-        if outcome is not None:
-            break
-        if (task.cancelled or time.monotonic() > deadline) and not cancel_sent:
-            engine_ai.cancel(sid, str(root))
-            cancel_sent = True
-        if time.monotonic() > deadline + 120:
-            raise ec.PlanFailure("change_plan_script_agent_failed", "timeout")
-        time.sleep(0.4)
-    over = outcome["overreach"] or {}
-    if over.get("touched"):
-        params: dict = {
-            "files": list(over.get("files") or [])[:5],
-            "total": int(over.get("total") or 0),
-            "target_changed": bool(over.get("target_changed")),
-        }
-        if over.get("target_changed"):
-            # 目标脚本在运行期间变了（分不清是用户保存还是 Agent 直接改）：**不自动还原**；此刻的字节与起跑快照各备份两处，
-            # 用户点了「恢复到开始前的版本」才按快照还原（`restore-script`，核此刻摘要）
-            try:
-                store = _script_store(ctx)
-                current = over.get("current_bytes")
-                snap_rec = engine_scriptbackup.backup_only(
-                    store, script, over["snapshot_bytes"], kind="change_plan_snapshot"
-                )
-                if isinstance(current, bytes):
-                    engine_scriptbackup.backup_only(
-                        store, script, current, kind="change_plan_conflict"
+
+    def _agent_once(run_hooks: dict, run_start: bytes | None) -> dict:
+        """起一次 Agent（`plan_only`）并等到结局；越界、取消照旧当场抛。接力（ADR 0243 §三）每轮调一次。"""
+        try:
+            sid = engine_ai.run(
+                agent,
+                script,
+                instruction,
+                str(root),
+                context=context,
+                on_event=None,
+                model=model,
+                effort=selection.get("effort") or None,
+                endpoint_id=endpoint_id,
+                on_changed=None,
+                task_hooks=run_hooks,
+                plan_only=True,
+                **({"plan_start": run_start} if run_start is not None else {}),
+            )
+        except engine_ai.AgentError as exc:
+            LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
+            raise ec.PlanFailure("change_plan_script_agent_failed", exc.code) from None
+        outcome = None
+        cancel_sent = False
+        while outcome is None:
+            outcome = engine_ai.plan_outcome(sid, str(root))
+            if outcome is not None:
+                break
+            if (task.cancelled or time.monotonic() > deadline) and not cancel_sent:
+                engine_ai.cancel(sid, str(root))
+                cancel_sent = True
+            if time.monotonic() > deadline + 120:
+                raise ec.PlanFailure("change_plan_script_agent_failed", "timeout")
+            time.sleep(0.4)
+        over = outcome["overreach"] or {}
+        if over.get("touched"):
+            params: dict = {
+                "files": list(over.get("files") or [])[:5],
+                "total": int(over.get("total") or 0),
+                "target_changed": bool(over.get("target_changed")),
+            }
+            if over.get("target_changed"):
+                # 目标脚本在运行期间变了（分不清是用户保存还是 Agent 直接改）：**不自动还原**；此刻的字节与起跑快照各备份两处，
+                # 用户点了「恢复到开始前的版本」才按快照还原（`restore-script`，核此刻摘要）
+                try:
+                    store = _script_store(ctx)
+                    current = over.get("current_bytes")
+                    snap_rec = engine_scriptbackup.backup_only(
+                        store, script, over["snapshot_bytes"], kind="change_plan_snapshot"
                     )
-                    params["current_sha256"] = engine_scriptbackup.sha256(current)
-                params["backup"] = snap_rec["id"]
-                params["script"] = script
-            except engine_scriptbackup.ScriptEditError as exc:
-                LOG.warning("脚本方案冲突备份失败: %s", exc.code)
-                params["backup_failed"] = True
-        raise ec.PlanFailure("change_plan_script_overreach", "overreach", params)
-    if task.cancelled:
-        raise ec.PlanFailure("change_plan_script_agent_failed", "cancelled")
+                    if isinstance(current, bytes):
+                        engine_scriptbackup.backup_only(
+                            store, script, current, kind="change_plan_conflict"
+                        )
+                        params["current_sha256"] = engine_scriptbackup.sha256(current)
+                    params["backup"] = snap_rec["id"]
+                    params["script"] = script
+                except engine_scriptbackup.ScriptEditError as exc:
+                    LOG.warning("脚本方案冲突备份失败: %s", exc.code)
+                    params["backup_failed"] = True
+            raise ec.PlanFailure("change_plan_script_overreach", "overreach", params)
+        if task.cancelled:
+            raise ec.PlanFailure("change_plan_script_agent_failed", "cancelled")
+        return outcome
+
+    # 自动接力（ADR 0243 §三 7–12）：单次任务的额度 / 轮数用完、输出截断时，从 Agent 留下的半成品接着做，用户只看到一次请求。
+    # 由网关下发的请求自动执行预算打开（`request_budget_micro`；0 / 缺字段 / 非内置 AI = 不接力，与今天一致）；
+    # 不设次数上限，靠预算、共用调度时限与「起点没有变化就不再接」停下。用户原话原样传，不另加文字
+    budget: int | None = None
+    spent = 0
+    run_start = start_bytes
+    seen: set[str] = set()
+    while True:
+        run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
+        outcome = _agent_once(run_hooks, run_start)
+        spent += int(outcome.get("spent_micro") or 0)
+        rb = outcome.get("request_budget_micro")
+        if isinstance(rb, int) and not isinstance(rb, bool) and rb >= 0:
+            budget = rb if budget is None else min(budget, rb)
+        seen.add(ec.sha256_bytes(run_start if run_start is not None else outcome["base_bytes"]))
+        nxt = _plan_relay_next(outcome)
+        if (
+            nxt is None
+            or not budget
+            or outcome.get("spent_unknown")
+            or spent >= budget
+            or task.cancelled
+            or time.monotonic() > deadline
+            or ec.sha256_bytes(nxt) in seen
+        ):
+            break
+        LOG.info(
+            "脚本修改方案接力: 原因 %s，已花 %d / %d 微元", outcome.get("error"), spent, budget
+        )
+        task.phase = "agent"
+        run_start = nxt
     # 换行风格归一到原脚本的（Windows 上文本模式写回会把整份换成 CRLF / LF）：diff、渲染、应用写入的都是归一后的字节
     new_bytes = outcome["new_bytes"]
     if new_bytes:
