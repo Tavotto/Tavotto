@@ -180,6 +180,7 @@ from .engine import (
     pathignore as engine_pathignore,
     perfprobe as engine_perfprobe,
     planbaseline as engine_planbaseline,
+    planchecklist as engine_planchecklist,
     pool as engine_pool,
     preparation as engine_preparation,
     prepsession as engine_prepsession,
@@ -17291,6 +17292,12 @@ def _change_plan_script_compute(
         hooks["uniform_font_family"] = font_family
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     deadline = time.monotonic() + _PLAN_SCRIPT_DEADLINE_S
+    # 要求清单（ADR 0243 §二 3–7）：首次执行时本地从用户原话识别，不另起模型调用；只有助手来源、没选中元素的请求才建
+    checklist = (
+        engine_planchecklist.build(instruction) if origin == "assistant" and not target else []
+    )
+    has_font_item = any(it["kind"] in ("font_size", "font_family") for it in checklist)
+    render_cache: dict[str, tuple] = {}
 
     def _refuse_if_stale(run_start: bytes | None, outcome: dict | None = None) -> None:
         """已取消 / 已被替代的执行代次不得再申请网关任务、起进程或覆盖新结果（ADR 0243 §六 23）。被替代的先把交接留好再抛。"""
@@ -17308,14 +17315,16 @@ def _change_plan_script_compute(
             _plan_handoff(task, best if best is not None else run_start)
             raise ec.PlanFailure("change_plan_superseded")
 
-    def _agent_once(run_hooks: dict, run_start: bytes | None, nudge: bool = False) -> dict:
+    def _agent_once(
+        run_hooks: dict, run_start: bytes | None, nudge: bool = False, extra: str = ""
+    ) -> dict:
         """起一次 Agent（`plan_only`）并等到结局；越界、取消照旧当场抛。接力（ADR 0243 §三）每轮调一次。"""
         _refuse_if_stale(run_start)
         try:
             sid = engine_ai.run(
                 agent,
                 script,
-                instruction + _PLAN_RELAY_NUDGE if nudge else instruction,
+                instruction + _PLAN_RELAY_NUDGE if nudge else instruction + extra,
                 str(root),
                 context=context,
                 on_event=None,
@@ -17432,6 +17441,77 @@ def _change_plan_script_compute(
     seen: set[tuple[str, bool]] = set()
     nudge = False
     outcome = exhausted
+    # 清单驱动的接力（ADR 0243 §三 9）：`extra` = 下一轮附在原话后面的固定文字（未完成项 + 自报格式）；`report_asked` = 这一轮请 Agent 自报了
+    extra = ""
+    report_asked = False
+    progress: list[tuple[int, int]] = []
+
+    def _render_checked(cand_bytes: bytes):
+        """候选渲染一次并缓存（同一份字节最终出卡时复用，不重复渲染）。→ `(渲染结果, facts)`；渲染失败 → None（交给最终那次渲染照旧报错）。"""
+        key = ec.sha256_bytes(cand_bytes)
+        if key not in render_cache:
+            facts: dict = {}
+            try:
+                res = _change_plan_script_render(
+                    ctx,
+                    task,
+                    script,
+                    script_path,
+                    root,
+                    stem,
+                    base,
+                    cand_bytes,
+                    hooks,
+                    entry,
+                    font_pt,
+                    facts=facts,
+                )
+            except ec.PlanFailure:
+                return None
+            render_cache[key] = (res, facts)
+        return render_cache[key]
+
+    def _checklist_next(out: dict) -> tuple[bytes, str] | None:
+        """正常结束但清单仍有 `pending`（本地核对不达标，或 Agent 自报「未做」）→ `(下一轮起点, 续做附加文字)`；否则 None。
+        `unknown`（只是没自报 / 本地核不了）不接力：没有证据说明有活没干，白花一轮预算（见 PR 说明）。"""
+        if (
+            not checklist
+            or out.get("status") != "done"
+            or out.get("outcome") not in ("completed", "partial")
+            or not out.get("new_bytes")
+        ):
+            return None
+        raw = out["new_bytes"]
+        cand_bytes = ec.match_newlines(b0_bytes or out["base_bytes"], raw)
+        if len(cand_bytes) > ec.SCRIPT_MAX_BYTES:
+            return None
+        local: dict = {}
+        if has_font_item:
+            task.phase = "render_after"
+            got = _render_checked(cand_bytes)
+            _refuse_if_stale(run_start, out)
+            if got is None:
+                return None
+            facts = got[1]
+            local = engine_planchecklist.apply_local(
+                checklist,
+                facts.get("script_manifests"),
+                facts.get("preview_manifests"),
+                font_pt,
+                font_family,
+            )
+        left = engine_planchecklist.pending(checklist)
+        if not left:
+            return None
+        # 起点没有变化 = 这一轮什么都没改；核对结果没有比上一轮接力改善 = 不算进展（修好一项弄坏另一项也不算）
+        if (ec.sha256_bytes(raw), False) in seen or (ec.sha256_bytes(raw), True) in seen:
+            return None
+        key = engine_planchecklist.progress_key(checklist, local)
+        if progress and key >= progress[-1]:
+            return None
+        progress.append(key)
+        return raw, engine_planchecklist.leftover_text(checklist, local, font_pt, font_family)
+
     while exhausted is None:
         # 接力间隙（上一轮已结束、下一轮还没起）：已取消 / 已被替代就不再起（§六 23）
         _refuse_if_stale(run_start)
@@ -17452,7 +17532,17 @@ def _change_plan_script_compute(
             }
             break
         run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
-        outcome = _agent_once(run_hooks, run_start, nudge)
+        asked, round_extra = report_asked, extra
+        extra, report_asked = "", False
+        outcome = _agent_once(run_hooks, run_start, nudge, round_extra)
+        if checklist and asked:
+            # 只在请求过自报的轮次解析；输出被截断 / 没正常结束的整份不采信
+            engine_planchecklist.apply_report(
+                checklist,
+                outcome.get("reply"),
+                usable=outcome.get("status") == "done"
+                and str(outcome.get("error") or "") != "agent_output_truncated",
+            )
         spent += int(outcome.get("spent_micro") or 0)
         rb = outcome.get("request_budget_micro")
         if isinstance(rb, int) and not isinstance(rb, bool) and rb >= 0:
@@ -17483,6 +17573,9 @@ def _change_plan_script_compute(
         ):
             # 额度 / 轮数 / 截断但没留下进展（只读完脚本就用完、整份重写被截断、半成品等于起点）：同一起点换方法，附续做说明再来一轮
             nudge = True
+        elif (nxt_check := _checklist_next(outcome)) is not None:
+            run_start, nudge = nxt_check[0], False
+            extra, report_asked = nxt_check[1], True
         else:
             break
         LOG.info(
@@ -17569,9 +17662,34 @@ def _change_plan_script_compute(
     if len(new_bytes) > ec.SCRIPT_MAX_BYTES:
         raise ec.PlanFailure("change_plan_too_large")
     task.phase = "render_after"
-    after_png, data_confirm, after_man, font_coverage = _change_plan_script_render(
-        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry, font_pt
-    )
+    cached = render_cache.get(ec.sha256_bytes(new_bytes))
+    if cached is not None:
+        (after_png, data_confirm, after_man, font_coverage), facts = cached
+    else:
+        facts = {}
+        after_png, data_confirm, after_man, font_coverage = _change_plan_script_render(
+            ctx,
+            task,
+            script,
+            script_path,
+            root,
+            stem,
+            base,
+            new_bytes,
+            hooks,
+            entry,
+            font_pt,
+            **({"facts": facts} if has_font_item else {}),
+        )
+    if checklist:
+        # 每轮重新核对所有可核对项：出卡前以最终候选的本地核对为准（盖过自报）
+        engine_planchecklist.apply_local(
+            checklist,
+            facts.get("script_manifests"),
+            facts.get("preview_manifests"),
+            font_pt,
+            font_family,
+        )
     if on_applied:
         # 上一版已应用：数据指纹的基线是上一版（不是 B0），上一版相对 B0 改过的数据要带过来，应用前照样问
         data_confirm = ec.merge_data_confirm(prev_group.get("confirm"), data_confirm)
@@ -17594,6 +17712,7 @@ def _change_plan_script_compute(
         coverage=font_coverage,
         incomplete=incomplete,
         resume_comments=comments if incomplete is not None else None,
+        requirements=checklist,
         **(
             {"version": int(prev.get("version") or 1) + 1, "parent": prev["id"]}
             if prev is not None
@@ -17604,7 +17723,18 @@ def _change_plan_script_compute(
 
 
 def _change_plan_script_render(
-    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main", font_pt=None
+    ctx,
+    task,
+    script,
+    script_path,
+    root,
+    stem,
+    base,
+    new_bytes,
+    hooks,
+    entry="main",
+    font_pt=None,
+    facts=None,
 ):
     """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest, 字号覆盖率 | None)`。
     改后 manifest 与改后 PNG 是同一次渲染（`preview_png_snapshot`）：存进方案目录，批注点选用它（ADR 0206 修订 2026-11-28）。
@@ -17642,6 +17772,10 @@ def _change_plan_script_render(
             raise ec.PlanFailure("change_plan_script_no_preview", "snapshot") from None
         baseline = engine_ai_figure_edit._call_hook(hooks.get("check_before"))
         after = engine_ai_figure_edit._with_original_names(res.get("manifests"), cand)
+        if facts is not None:
+            # 要求清单的本地核对（ADR 0243 §二 5 / 7）：脚本自己画出来的各图 manifest（不套 override）与套了 override 的「改后」图 manifest 分开给
+            facts["script_manifests"] = after if isinstance(after, dict) else None
+            facts["preview_manifests"] = {stem: after_man} if isinstance(after_man, dict) else None
         coverage = None
         if font_pt:
             # 有界修正之后仍有没统一的字号：做过统一字号核对就总是带覆盖率（画出来的文字里已达到目标字号的个数；全达到时 reached == matched 也带），没识别出指令才不带；没统一也照常出方案，不报成功也不丢方案

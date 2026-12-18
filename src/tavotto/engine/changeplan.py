@@ -3090,6 +3090,7 @@ def build_script_plan(
     coverage: list[dict] | None = None,
     incomplete: dict | None = None,
     resume_comments: list[dict] | None = None,
+    requirements: list[dict] | None = None,
 ) -> dict:
     """脚本修改方案：一个 `atomic` 的脚本组，没有图内改动。候选字节另存（`CANDIDATE_FILE`），应用只认它。
     `confirm`：数据指纹变了时挂在脚本组上（`data_confirm`），卡片先问、应用端点要显式确认。
@@ -3108,6 +3109,9 @@ def build_script_plan(
         # 没全达到的覆盖率事实（与图内方案的批量规则同形状 `{comment_id, prop, value, matched, reached}`；全达到 / 没有 = 不带这个键）
         **({"coverage": coverage} if coverage else {}),
         **({"incomplete": {"reason": str(incomplete.get("reason") or "")}} if incomplete else {}),
+        # 要求清单（ADR 0243 §二 3–7）：每项 `{id, kind, text, state, check, claim, reason?, masked?}`；状态见 `engine/planchecklist.py`。
+        # 与 `coverage` 一样随 `GET` 给前端（本期前端不显示），不含图内文字，只有用户原话片段
+        **({"requirements": [dict(r) for r in requirements]} if requirements else {}),
         **(
             {"resume": {"comments": [dict(c) for c in resume_comments]}}
             if incomplete and resume_comments
