@@ -34,7 +34,26 @@
     "replicates": true
    },
    "status": "ok",
-   "cause": null
+   "cause": null,
+   "structure": {
+    "region": "A1:M15",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "Time(h)",
+    "groups": [
+     "DMSP",
+     "Sodium pyruvate",
+     "Acrylate",
+     "No carbon"
+    ],
+    "replicates_per_group": 3,
+    "not_y": [
+     "Time"
+    ]
+   }
   },
   {
    "id": "PX-02",
@@ -53,7 +72,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "groups_in_rows",
     "replicates_in_columns",
@@ -69,7 +88,25 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:D8",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "groups": [
+     "Control (DddX)",
+     "1mM  SA",
+     "2mM  SA",
+     "5mM  SA",
+     "1mM SP",
+     "2mM SP",
+     "5mM SP"
+    ],
+    "replicates_per_group": 3
+   }
   },
   {
    "id": "PX-03",
@@ -104,7 +141,43 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method"
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A3:U11",
+    "header_rows": [
+     3,
+     4
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "2F-1",
+     "2F-2",
+     "4F",
+     "15S",
+     "20S",
+     "15A-1",
+     "15A-2",
+     "15N-1",
+     "15N-2",
+     "2F + 15S",
+     "2F + 15A",
+     "2F + 15N",
+     "15S + 15A",
+     "15S + 15N",
+     "15N + 15A",
+     "4F + 20S",
+     "4F + 15N",
+     "2F + 20S",
+     "20S + 15A",
+     "20S + 15N"
+    ],
+    "replicates_per_group": 7,
+    "replicate_index": "A:Replicates",
+    "not_y": [
+     "Replicates"
+    ]
+   }
   },
   {
    "id": "PX-04",
@@ -123,7 +196,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "values_split_by_category",
     "two_row_header",
@@ -137,7 +210,26 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method"
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:E893",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "Log2 FC",
+    "groups": [
+     "Non-Shared",
+     "q < 0.01",
+     "q > 0.01"
+    ],
+    "label": "A:Gene",
+    "not_y": [
+     "Gene",
+     "Log2 FC"
+    ]
+   }
   },
   {
    "id": "PX-05",
@@ -170,7 +262,26 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:U27",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "matrix",
+    "x": null,
+    "row_label": "A",
+    "groups": [
+     "PBMC",
+     "HL-60",
+     "KG-1",
+     "MV-4-11"
+    ],
+    "replicates_per_group": 5,
+    "empty_cols": [
+     "P"
+    ]
+   }
   },
   {
    "id": "PX-06",
@@ -189,7 +300,7 @@
    },
    "discipline": "biophysics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "blank_separator_columns",
     "mean_sd_pairs",
@@ -205,7 +316,27 @@
     "x": "Rel. cell cycle"
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:I21",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "Rel. cell cycle",
+    "separators": [
+     "D",
+     "G"
+    ],
+    "err": {
+     "B:Mean volume (µm3)": "C:STD",
+     "E:Mean density (mg/ml)": "F:STD",
+     "H: Mean mass (pg)": "I:STD"
+    },
+    "not_y": [
+     "STD"
+    ]
+   }
   },
   {
    "id": "PX-07",
@@ -241,7 +372,26 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:O3",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "WT",
+     "Trpm4 cKO"
+    ],
+    "groups": [
+     "Sham",
+     "TAC"
+    ],
+    "separators": [
+     "H"
+    ]
+   }
   },
   {
    "id": "PX-08",
@@ -260,7 +410,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "groups_in_rows",
     "two_row_header",
@@ -278,7 +428,26 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:N3",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "WT-2d-LV",
+     "WT-14d-LV"
+    ],
+    "groups": [
+     "Sham",
+     "TAC"
+    ],
+    "separators": [
+     "H"
+    ]
+   }
   },
   {
    "id": "PX-09",
@@ -319,7 +488,22 @@
     ]
    },
    "status": "ok",
-   "cause": null
+   "cause": null,
+   "structure": {
+    "region": "A1:I93",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "ovule stage",
+    "label": "A:image ID",
+    "err": {
+     "E:mean cell volume": "F:sd cell volume"
+    },
+    "not_y": [
+     "image ID"
+    ]
+   }
   },
   {
    "id": "PX-10",
@@ -338,7 +522,7 @@
    },
    "discipline": "biology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "mean_sd_pairs",
@@ -354,8 +538,27 @@
      "trend_facets"
     ]
    },
-   "status": "ok",
-   "cause": null
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:H7",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "stage",
+    "err": {
+     "B:width · mean": "C:width · std",
+     "D:height · mean": "E:height · std",
+     "F:h:w ratio · mean": "G:h:w ratio · std"
+    },
+    "count": "H:n",
+    "not_y": [
+     "std",
+     "n"
+    ]
+   }
   },
   {
    "id": "PX-11",
@@ -387,7 +590,21 @@
     ]
    },
    "status": "ok",
-   "cause": null
+   "cause": null,
+   "structure": {
+    "region": "B5:F21",
+    "header_rows": [
+     5
+    ],
+    "interpretation": "plain",
+    "x": "Fraction #",
+    "groups": [
+     "WT-FGF13",
+     "Mut-FGF13",
+     "WT-GAPDH",
+     "Mut-GAPDH"
+    ]
+   }
   },
   {
    "id": "PX-12",
@@ -406,7 +623,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "leading_blank_column",
@@ -422,7 +639,31 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "B5:F11",
+    "header_rows": [
+     5
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "WT-FGF13",
+     "Mut-FGF13",
+     "WT-GAPDH",
+     "Mut-GAPDH"
+    ],
+    "replicates_per_group": 6,
+    "replicate_index": "B:Mouse #",
+    "blocks": [
+     "I5:N13"
+    ],
+    "not_y": [
+     "Mouse",
+     "P value",
+     "Statistics"
+    ]
+   }
   },
   {
    "id": "PX-13",
@@ -457,7 +698,45 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method"
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A7:AE13",
+    "header_rows": [
+     7,
+     8
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "Col",
+     "Ws.4",
+     "lue1 (Col-0)",
+     "mad5 (Col-0)",
+     "bot1.7 (Ws.4)"
+    ],
+    "groups": [
+     "0-II",
+     "0-III",
+     "1-I",
+     "1-II",
+     "2-I",
+     "2-II"
+    ],
+    "value": "Class B",
+    "err": {
+     "Class B": "SE"
+    },
+    "count": "n",
+    "blocks": [
+     "A16:F24"
+    ],
+    "not_y": [
+     "SE",
+     "p-value",
+     "Plants",
+     " · n"
+    ]
+   }
   },
   {
    "id": "PX-14",
@@ -476,7 +755,7 @@
    },
    "discipline": "biophysics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "title_row",
@@ -493,7 +772,20 @@
     ]
    },
    "status": "unreadable",
-   "cause": "unreadable"
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:A2215",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "blocks": [
+     "D2:H80",
+     "J2:K93",
+     "M2:N91"
+    ]
+   }
   },
   {
    "id": "PX-15",
@@ -528,7 +820,26 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method"
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A2:F19",
+    "header_rows": [
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "ANT1",
+     "ANT2",
+     "ANT3"
+    ],
+    "subgroups": [
+     "PBMC",
+     "Leukemia"
+    ],
+    "ragged": true
+   }
   }
  ]
 }
