@@ -1206,7 +1206,7 @@ def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, 
         if m is None or (m.group("name") + ".0" == c):
             name, n = c, 0  # 可能是 `Control`（它的重复是 `Control.1`）
         else:
-            name, n = m.group("name").strip(" _-.#("), int(m.group("n"))
+            name, n = m.group("name").strip(" _-.#(·"), int(m.group("n"))
             explicit &= (
                 re.search(rf"{_REP_WORDS}[\s_\-.#]?\d+\)?$|(?:^|[\s_\-.])R\d+$", c, re.I)
                 is not None
@@ -1687,7 +1687,7 @@ def stack_x_name(xs) -> str:
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
-        stems.add(m.group("name").strip(" _-.") if m else c)
+        stems.add(m.group("name").strip(" _-.·") if m else c)
     name = stems.pop() if len(stems) == 1 else ""
     return name if name and name not in (STACK_VALUE, STACK_CAT) else "x"
 
