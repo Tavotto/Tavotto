@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { useTimelineStore } from '@/store/timelineStore'
 
 /**
- * 顶栏「保留版本」按钮此刻看得见吗（界面精简提案第 9 条）：看得见时命名框是它的 Popover，
+ * 顶栏「命名排版」按钮此刻看得见吗（界面精简提案第 9 条）：看得见时命名框是它的 Popover，
  * 看不见（窄窗口 / 没有顶栏 / 空排版）时 `NamedNodeQuickBox` 退回工作面板顶部那个浮动位置——命名框总有地方落。
  * 只由 `KeepVersionButton` 写；运行时状态，不持久化。
  */
@@ -22,7 +22,7 @@ export const useKeepVersionAnchor = create<{
 type CtxText = { ctx: string; text: string } | null
 
 /**
- * 命名框里的草稿 / 失败 / 在途：放在组件外面。窗口宽窄跨过 900px 时，命名框从「保留版本」按钮的 Popover
+ * 命名框里的草稿 / 失败 / 在途：放在组件外面。窗口宽窄跨过 900px 时，命名框从「命名排版」按钮的 Popover
  * 换到浮动位置（或反过来），两处各挂一个 `QuickNameBody`——状态放组件里就会随卸载丢掉，打了一半的名字清空
  * （Codex #2968 P2）。框关上时清草稿与错误（下次打开是空的，与原先卸载即清一致）；在途标记不清，由保存本身收尾。
  */

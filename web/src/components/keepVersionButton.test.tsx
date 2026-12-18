@@ -1,5 +1,5 @@
 /**
- * 顶栏「保留版本」（界面精简提案第 9 条）：保存状态只报告存到了哪，留版本是旁边单独的一颗，
+ * 顶栏「命名排版」（原「保留版本」）（界面精简提案第 9 条）：保存状态只报告存到了哪，留版本是旁边单独的一颗，
  * 命名框紧贴它弹出；按钮收起（窄窗口 / 空排版）时命名框退回工作面板顶部的浮动位置，总有地方落。
  * 主语：`[data-keep-version]` 在不在、`[data-timeline-quick-name]` 挂在哪（Popover 在 body 的 portal 里，浮动框在 host 里）。
  */
@@ -59,23 +59,23 @@ const render = async (withContent: boolean) => {
   )
 }
 
-describe('保留版本按钮', () => {
+describe('命名排版按钮', () => {
   it('有内容：按钮在；点击走 runManualSave（先冲刷再开框），自己不直接开框', async () => {
     await render(true)
-    expect(button()?.textContent).toBe('保留版本')
+    expect(button()?.textContent).toBe('命名排版')
     await act(async () => button()!.click())
     expect(runManualSave).toHaveBeenCalledTimes(1)
     expect(useTimelineStore.getState().namingOpen).toBe(false)
   })
 
-  it('命名框打开：是按钮的 Popover（只有一份），标题「保留当前版本」、按钮「保留」、没有说明行', async () => {
+  it('命名框打开：是按钮的 Popover（只有一份），标题「命名当前排版」、按钮「命名」、没有说明行', async () => {
     await render(true)
     await act(async () => useTimelineStore.getState().setNamingOpen(true))
     expect(boxes()).toHaveLength(1)
     expect(host.querySelector('[data-timeline-quick-name]')).toBeNull() // 不在浮动位置，在 portal 里
     const box = boxes()[0]
-    expect(box.textContent).toContain('保留当前版本')
-    expect(box.querySelector('[data-timeline-quick-name-save]')?.textContent).toBe('保留')
+    expect(box.textContent).toContain('命名当前排版')
+    expect(box.querySelector('[data-timeline-quick-name-save]')?.textContent).toBe('命名')
     expect(box.querySelector<HTMLInputElement>('input')!.placeholder).toBe('版本名，如「投稿前」')
     expect(box.querySelector('p.text-ink-3')).toBeNull()
   })

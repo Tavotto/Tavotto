@@ -939,10 +939,10 @@ describe('命名与改名', () => {
       expect($('[data-timeline-panel]')).toBeNull()
       const input = $<HTMLInputElement>('[data-timeline-quick-name-input]')!
       expect(document.activeElement).toBe(input)
-      expect($('[data-timeline-quick-name]')?.textContent).toContain('保留当前版本')
+      expect($('[data-timeline-quick-name]')?.textContent).toContain('命名当前排版')
       expect($('[data-timeline-quick-name]')?.textContent).not.toContain('起名后')
       expect($<HTMLInputElement>('[data-timeline-quick-name-input]')!.placeholder).toBe('版本名，如「投稿前」')
-      expect($('[data-timeline-quick-name-save]')?.textContent).toBe('保留')
+      expect($('[data-timeline-quick-name-save]')?.textContent).toBe('命名')
       await typeName('投稿前')
       await act(async () => {
         input.form!.requestSubmit()

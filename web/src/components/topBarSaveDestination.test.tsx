@@ -83,11 +83,14 @@ afterEach(async () => {
 })
 
 describe('保存去向', () => {
-  it('没开项目：说「已保存在此电脑」，tooltip 说没有打开项目', async () => {
+  it('没开项目：字只说「已保存」，「在本机」交给 data-save-destination 与 tooltip', async () => {
     await render()
     expect(label().dataset.saveDestination).toBe('local')
-    expect(saveText().textContent).toContain('已保存在此电脑')
-    expect(label().title).toContain('保留当前版本')
+    expect(saveText().textContent).toBe('已保存')
+    expect(label().title).toContain('已保存在本机')
+    // 读屏也要知道在本机：按钮带上整句 tooltip
+    expect(host.querySelector('[data-save-button]')!.getAttribute('aria-description')).toContain('已保存在本机')
+    expect(label().title).toContain('命名当前排版')
     expect(dot()).toBeNull()
   })
 
@@ -164,12 +167,14 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
   const on = (id = 'p1') => useProjectStore.setState({ project: { open: true, id, autosave_into_project: true, writable: true } })
   const button = () => host.querySelector<HTMLButtonElement>('[data-save-button]')!
 
-  it('开着项目、还没写成过项目文件：说「已保存在此电脑」，不说「未存进项目」；tooltip 说 ⌘S 起名字', async () => {
+  it('开着项目、还没写成过项目文件：落定在本机，不说「未存进项目」；tooltip 说 ⌘S 起名字', async () => {
     setCurrentProjectId('p1')
     on()
     await render()
-    expect(saveText().textContent).toMatch(/保存在此电脑/)
-    expect(label().title).toContain('保留当前版本')
+    expect(label().dataset.saveDestination).toBe('local')
+    expect(saveText().textContent).toMatch(/^已(于 .+ )?保存$/)
+    expect(label().title).toContain('已保存在本机')
+    expect(label().title).toContain('命名当前排版')
     expect(label().title).not.toContain('存进项目')
   })
 
@@ -185,7 +190,7 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
     })
     expect(saveText().textContent).not.toBe('未存进项目')
     expect(dot()).toBeNull()
-    expect(label().title).toContain('保留当前版本')
+    expect(label().title).toContain('命名当前排版')
     expect(button().getAttribute('aria-disabled')).toBeNull()
     await act(async () => button().click())
     expect(runStatusSave).toHaveBeenCalledTimes(1)
@@ -200,7 +205,8 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
     expect(pill?.textContent).toBe('保存失败')
     await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: null }))
     expect(host.querySelector('[data-doc-status-pill]')).toBeNull()
-    expect(saveText().textContent).toMatch(/保存在此电脑/)
+    expect(label().dataset.saveDestination).toBe('local')
+    expect(saveText().textContent).toMatch(/^已(于 .+ )?保存$/)
   })
 })
 
@@ -217,7 +223,7 @@ describe('保存芯片是按钮：点击 = ⌘S（2026-10-22）', () => {
     expect(runStatusSave).toHaveBeenCalledTimes(1)
   })
 
-  it('没开项目、已落定：字说「已保存在此电脑」，状态只报告、没有事可做（aria-disabled）', async () => {
+  it('没开项目、已落定：字说「已保存」，状态只报告、没有事可做（aria-disabled）', async () => {
     await render()
     expect(button().getAttribute('aria-disabled')).toBe('true')
     await act(async () => button().click())

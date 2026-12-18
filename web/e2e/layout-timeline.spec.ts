@@ -286,7 +286,7 @@ test('排版时间线：自动节点 → 命名 → 预览不改排版 → 恢�
   await expect(page.locator('[data-timeline-quick-name-input]')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(box).toHaveCount(0)
-  // 命名框紧贴顶栏「保留版本」按钮下沿弹出（界面精简提案第 9 条）；侧栏开合不影响它的落点
+  // 命名框紧贴顶栏「命名排版」按钮下沿弹出（界面精简提案第 9 条）；侧栏开合不影响它的落点
   const keepButton = await only(page.locator('[data-keep-version]'))
   const expectUnderButton = async () => {
     await page.keyboard.press('ControlOrMeta+Alt+S')

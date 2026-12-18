@@ -76,6 +76,7 @@ import { ReviewButton } from './review/ReviewButton'
 import { ConflictActions, ConflictDetail, hasDiskSummary } from './DocumentBanner'
 import { RestoreIssueBody, RestoreMetaBody } from './RestoreIssueBody'
 import { useWindowFullscreen } from '@/hooks/useWindowChrome'
+import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
 import { MOD, cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { formatMessage, t as translate } from '@/i18n'
@@ -87,6 +88,10 @@ export function TopBar() {
   const fullscreen = useWindowFullscreen()
   // 写回原始文件住在「⋯」第一项；它的窗口挂在菜单外面（菜单一合上，项就卸载）
   const writeBack = useWriteBackMenuEntry()
+  const headerRef = useRef<HTMLElement>(null)
+  const leftRef = useRef<HTMLDivElement>(null)
+  const rightRef = useRef<HTMLDivElement>(null)
+  const squeeze = useTopBarSqueezeLevel(headerRef, leftRef, rightRef, useTopBarSqueezeKey())
   return (
     // `data-topbar`：顶栏的稳定机器标识（e2e 量它里面的按钮，不认 <header> 标签）
     // 顶栏坐在灰色桌面上（2026-09-30 重设计）：底色就是桌面色 `bg`，不再由 App 的级联补丁覆盖（2026-10-07 审计 §4.1）。
@@ -94,64 +99,85 @@ export function TopBar() {
     // 首页胶囊 / 面包屑 / 状态芯片 / 时间线 | 撤销重做 / 导出 / 更多（e2e/topbar-narrow.spec.ts）
     // 窗框（`lib/desktop.ts` 的 `windowChrome`）：macOS 的红绿灯就坐在这一行最左——左内边距让给它们
     // （行内样式压过窄屏那档 px），空白处是拖动区；Windows 的应用菜单是最左那颗「菜单」按钮，
-    // 右侧让给右上角的窗口按钮（`WindowControls`，与顶栏同高）
-    <header
-      data-topbar
-      {...dragRegionProps()}
-      style={
-        windowChrome() === 'overlay' && !fullscreen
-          ? { paddingLeft: TRAFFIC_LIGHTS_INSET }
-          : windowChrome() === 'menu-button'
-            ? { paddingRight: WINDOW_CONTROLS_INSET }
-            : undefined
-      }
-      className={cn(
-        'flex h-11 shrink-0 items-center justify-between gap-3 bg-bg px-3 max-[899px]:gap-1.5 max-[899px]:px-2',
-        // 只有进入全屏方向有过渡；退出时红绿灯马上回来，占位必须立刻恢复（否则控件会压在红绿灯下）
-        fullscreen && 'transition-[padding-left] duration-base',
-      )}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 max-[899px]:gap-1">
-        <AppMenuButton />
-        {/* 品牌并进「回到项目列表」（2026-10-07 设计审计 §10.1 P2）：左上角一颗胶囊 = 标 + 产品名，点它离开这里。
+    // 右侧让给右上角的窗口按钮（`WindowControls`，与顶栏同高）。
+    // 900 以上放不下时按 `topBarSqueeze` 的顺序逐级收起（多语言下字宽差一倍，固定断点挡不住）
+    <TopBarSqueezeContext.Provider value={squeeze}>
+      <header
+        ref={headerRef}
+        data-topbar
+        data-topbar-squeeze={squeeze}
+        {...dragRegionProps()}
+        style={
+          windowChrome() === 'overlay' && !fullscreen
+            ? { paddingLeft: TRAFFIC_LIGHTS_INSET }
+            : windowChrome() === 'menu-button'
+              ? { paddingRight: WINDOW_CONTROLS_INSET }
+              : undefined
+        }
+        className={cn(
+          'flex h-11 shrink-0 items-center justify-between gap-3 bg-bg px-3 max-[899px]:gap-1.5 max-[899px]:px-2',
+          // 只有进入全屏方向有过渡；退出时红绿灯马上回来，占位必须立刻恢复（否则控件会压在红绿灯下）
+          fullscreen && 'transition-[padding-left] duration-base',
+        )}
+      >
+        <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-1.5 max-[899px]:gap-1">
+          <AppMenuButton />
+          {/* 品牌并进「回到项目列表」（2026-10-07 设计审计 §10.1 P2）：左上角一颗胶囊 = 标 + 产品名，点它离开这里。
             窄于 900 只留标（名字给读屏，可达名本来就是「回到项目列表」） */}
-        <HomeButton>
-          <BrandMark size={18} />
-          <span className="font-medium tracking-tight max-[899px]:sr-only">{PRODUCT_NAME}</span>
-        </HomeButton>
-        {/* 项目（图库目录）→ 文档（画布）：从大到小，与对象层级一致 */}
-        <ProjectSwitcher />
-        {/* 项目锚点（2026-10 设计审计第二轮）：项目的事实贴在项目名后面——此前是工作面板里的一条提示条 */}
-        <ProjectStatusPill />
-        {/* 项目 / 文档是一条面包屑（2026-09-15 打磨批次 F）：一个斜杠，不是竖线加两个 chip */}
-        <span aria-hidden className="type-meta shrink-0 select-none">
-          /
-        </span>
-        <DocumentMenu />
-        <SaveStateLabel />
-        <KeepVersionButton />
-        <JournalChip />
-      </div>
+          <HomeButton>
+            <BrandMark size={18} />
+            <span className="font-medium tracking-tight max-[899px]:sr-only">{PRODUCT_NAME}</span>
+          </HomeButton>
+          {/* 项目（图库目录）→ 文档（画布）：从大到小，与对象层级一致 */}
+          <ProjectSwitcher />
+          {/* 项目锚点（2026-10 设计审计第二轮）：项目的事实贴在项目名后面——此前是工作面板里的一条提示条 */}
+          <ProjectStatusPill />
+          {/* 项目 / 文档是一条面包屑（2026-09-15 打磨批次 F）：一个斜杠，不是竖线加两个 chip */}
+          <span aria-hidden className="type-meta shrink-0 select-none">
+            /
+          </span>
+          <DocumentMenu />
+          <SaveStateLabel />
+          <KeepVersionButton />
+          <JournalChip />
+        </div>
 
-      {/* 撤销 / 重做挨着导出（2026-10-07 设计审计 §10.1 P2）：此前孤零零在顶栏正中，离它撤的东西（左边的文档）
+        {/* 撤销 / 重做挨着导出（2026-10-07 设计审计 §10.1 P2）：此前孤零零在顶栏正中，离它撤的东西（左边的文档）
           与紧接着要做的事（导出）都远。缩放在画布标签行、画布工具在画布底部的浮动工具条（2026-09-30 A1）；
           导出是顶栏唯一填色主动作 */}
-      <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 max-[899px]:gap-1">
-        <TutorialChip />
-        <DesktopUpdateChip />
-        <BuildMismatchChip />
-        <UndoRedo />
-        {/* 联系作者（ADR 0145）：撤销重做与导出之间的次级胶囊，不抢导出这颗主按钮；窄于 900 只留图标。
+        <div ref={rightRef} className="flex min-w-0 shrink-0 items-center justify-end gap-2 max-[899px]:gap-1">
+          <TutorialChip />
+          <DesktopUpdateChip />
+          <BuildMismatchChip />
+          <UndoRedo />
+          {/* 联系作者（ADR 0145）：撤销重做与导出之间的次级胶囊，不抢导出这颗主按钮；窄于 900 只留图标。
             引擎说关着（`TAVOTTO_NO_CONTACT=1`）就不渲染 */}
-        <ContactButton placement="topbar" />
-        {/* 分享审阅（ADR 0187）：导出左边的次级胶囊；功能关着不渲染 */}
-        <ReviewButton />
-        <ExportButton />
-        <MoreMenu writeBackItem={writeBack.item} />
-        {writeBack.dialog}
-      </div>
-    </header>
+          <ContactButton placement="topbar" />
+          {/* 分享审阅（ADR 0187）：导出左边的次级胶囊；功能关着不渲染 */}
+          <ReviewButton iconOnly={squeeze >= SQUEEZE.reviewIcon} />
+          <ExportButton />
+          <MoreMenu writeBackItem={writeBack.item} />
+          {writeBack.dialog}
+        </div>
+      </header>
+    </TopBarSqueezeContext.Provider>
   )
+}
+
+/**
+ * 顶栏逐级收起要从头量的时机：语言、项目名、文档名、保存位置、出事与否、期刊胶囊、命名排版出现 / 收起。
+ * （保存时间每分钟在变，但保存状态的格宽由占位句撑着、不随时间跳，不必算进来）
+ */
+function useTopBarSqueezeKey(): string {
+  const { i18n } = useTranslation()
+  const projectName = useProjectStore((s) => (s.project?.open ? s.project.name : ''))
+  const docName = useDocumentStore((s) => s.projectMeta.name)
+  const bound = !!useActiveProjectFile()
+  const issue = useDocIssue()
+  const conflict = useDocumentStore(isProjectConflictActive)
+  const journal = useDocumentStore((s) => (journalCatalogUi() ? (s.doc.profile?.journalRef?.label ?? '') : ''))
+  const keepShown = useKeepVersionButtonShown()
+  return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown].join('\u0000')
 }
 
 /**
@@ -266,6 +292,7 @@ const PILL_TONE: Record<StatusTone, string> = {
  */
 function JournalChip() {
   const { t } = useTranslation('workspace')
+  const squeeze = useTopBarSqueeze()
   const label = useDocumentStore((s) => (journalCatalogUi() ? s.doc.profile?.journalRef?.label : undefined))
   if (!label) return null
   const title = t('topbar.journalTitle', { journal: label })
@@ -277,13 +304,14 @@ function JournalChip() {
         aria-label={title}
         onClick={() => useUiStore.getState().setSettingsOpen(true, 'spec')}
         className={cn(
-          'inline-flex h-6 min-w-0 max-w-48 shrink items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
+          'inline-flex h-6 max-w-48 items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
+          squeeze >= SQUEEZE.truncateNames ? 'min-w-0 shrink' : 'shrink-0 max-[899px]:min-w-0 max-[899px]:shrink',
           'focus-visible:focus-ring',
           PILL_TONE.neutral,
         )}
       >
         <BookOpen size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
-        <span className="truncate max-[899px]:sr-only">{label}</span>
+        <span className={cn('truncate max-[899px]:sr-only', squeeze >= SQUEEZE.keepIcon && 'sr-only')}>{label}</span>
       </button>
     </Tip>
   )
@@ -318,7 +346,7 @@ function useDocIssue(): DocIssue | null {
  * 绑定的项目文件说「项目里那份是不是最新」。
  *
  *   - **落定**：图标 + 一句短字（≥ 900 宽；更窄只留图标，字进读屏与气泡）——✓ 已保存到项目、硬盘 = 存在本机 /
- *     未存进项目（项目里那份落后时，文档名旁另有一枚空心环）。整枚芯片是按钮，点击 = 冲刷未写完的、没写成就把话说完（`runStatusSave`，不弹命名框：命名归旁边的「保留版本」）；落定时空操作；
+ *     未存进项目（项目里那份落后时，文档名旁另有一枚空心环）。整枚芯片是按钮，点击 = 冲刷未写完的、没写成就把话说完（`runStatusSave`，不弹命名框：命名归旁边的「命名排版」）；落定时空操作；
  *   - **进行中**：持续满 `SAVE_PENDING_REVEAL_MS` 才出字（快的一轮里一直是那枚落定图标），字的格宽按会轮到的
  *     那几句里最宽的那句占位（同格叠放、只有当前那句可见），换字不推邻居；
  *   - **出事**（冲突 / 保存失败 / 未恢复的编辑 / 上次的排版没打开 / 版本过新）：锚点色 24px 胶囊，点开是一块
@@ -327,6 +355,8 @@ function useDocIssue(): DocIssue | null {
  */
 export function SaveStateLabel() {
   const { t } = useTranslation('workspace')
+  // 顶栏放不下时：先只留图标 + 时间，再只留图标（`topBarSqueeze`）
+  const squeeze = useTopBarSqueeze()
   const saveState = useDocumentStore((s) => s.saveState)
   const lastPersisted = useDocumentStore((s) => s.lastPersisted)
   const hasContent = useDocumentStore(
@@ -470,6 +500,14 @@ export function SaveStateLabel() {
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
   // 「始终保存」下状态只报告保存位置：落定了就没有事可做，只有还没写完 / 写失败时点它才有处理（冲刷 + 把话说完）
   const nothingToSave = legacySaveUi ? !!bound && !bound.dirty && settled && !revealPending : settled && !revealPending
+  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是小圆点）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
+  // 时间用等宽数字，分钟变了格宽也不动；存进项目的那几句没有时间，第一级起就只留 ✓。
+  // 收起与展开是同一颗按钮（同一个置灰条件、同一处点击），只换外形与里面的字
+  const compact = squeeze >= SQUEEZE.saveTime
+  const time =
+    compact && squeeze < SQUEEZE.saveIcon && !bound && !legacySaveUi && !projectReadOnly && lastPersisted
+      ? formatTime(lastPersisted)
+      : null
   return (
     // 根仍是 span（与出事分支同种元素：播报区 `live` 是早已挂着的同一个节点，Codex #947），里面一颗整枚芯片大的按钮：
     // 点击 = `runStatusSave`（本机那份先写、绑了项目文件就写回；应急回退时开着项目没文件才弹「存进项目」命名框）。
@@ -478,49 +516,69 @@ export function SaveStateLabel() {
       data-save-state
       data-save-destination={bound ? 'project' : 'local'}
       data-save-shown={shownState}
-      className="flex h-6 min-w-0 shrink items-center"
+      data-save-compact={compact ? (time ? 'time' : 'icon') : undefined}
+      // 不收缩：放不下时让顶栏量得出来、按 `topBarSqueeze` 收起，而不是把字截成「Gesp…」
+      className={cn('flex h-6 shrink-0 items-center', !compact && 'max-[899px]:min-w-0 max-[899px]:shrink')}
       title={`${text} · ${title}`}
     >
       <button
         type="button"
         data-save-button
+        aria-description={title}
         aria-disabled={nothingToSave || undefined}
         onClick={() => {
           if (!nothingToSave) void runStatusSave()
         }}
         className={cn(
-          'group/save relative flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full pl-2.5 max-[899px]:px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
-          !nothingToSave && 'hover:text-ink-2 max-[899px]:hover:bg-surface-hover',
+          compact
+            ? 'flex h-6 shrink-0 items-center gap-1 rounded-full px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring'
+            : 'group/save relative flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full pl-2.5 max-[899px]:px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
+          compact && time && 'pr-2',
+          !nothingToSave && compact && 'hover:bg-surface-hover hover:text-ink-2',
+          !nothingToSave && !compact && 'hover:text-ink-2 max-[899px]:hover:bg-surface-hover',
         )}
       >
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
           {revealPending ? (
-            <span className="size-1.5 rounded-full bg-ink-3 min-[900px]:hidden" />
+            <span className={cn('size-1.5 rounded-full bg-ink-3', !compact && 'min-[900px]:hidden')} />
           ) : (
             <SettledIcon size={ICON_SIZE.sm} />
           )}
         </span>
-        <span className="grid min-w-0 items-center text-left">
-          <span
-            data-save-text
-            className={cn(
-              'relative col-start-1 row-start-1 inline-flex h-6 w-fit max-w-full items-center pr-2.5 max-[899px]:sr-only',
-              !nothingToSave &&
-                'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
+        {compact ? (
+          <>
+            {time && (
+              <span aria-hidden className="tabular-nums">
+                {time}
+              </span>
             )}
-          >
-            <span className="min-[900px]:truncate">{text}</span>
-          </span>
-          {reserve.map((r) => (
-            <span
-              key={r}
-              aria-hidden
-              className="invisible col-start-1 row-start-1 hidden truncate pr-2.5 min-[900px]:block"
-            >
-              {r}
+            <span data-save-text className="sr-only">
+              {text}
             </span>
-          ))}
-        </span>
+          </>
+        ) : (
+          <span className="grid min-w-0 items-center text-left">
+            <span
+              data-save-text
+              className={cn(
+                'relative col-start-1 row-start-1 inline-flex h-6 w-fit max-w-full items-center pr-2.5 max-[899px]:sr-only',
+                !nothingToSave &&
+                  'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
+              )}
+            >
+              <span className="min-[900px]:truncate">{text}</span>
+            </span>
+            {reserve.map((r) => (
+              <span
+                key={r}
+                aria-hidden
+                className="invisible col-start-1 row-start-1 hidden truncate pr-2.5 min-[900px]:block"
+              >
+                {r}
+              </span>
+            ))}
+          </span>
+        )}
       </button>
       {live}
     </span>
@@ -786,8 +844,9 @@ export function DocumentMenu() {
   const projectFile = useActiveProjectFile()
   // 「始终保存」时文档名旁没有「项目里那份落后」的空心环（ADR 0211 第二期 PR 3）；只有应急回退才保留
   const alwaysSavedUi = useProjectStore((s) => !!s.project?.open && s.project.autosave_into_project === true)
-  // 顶栏「保留版本」按钮收起（窄窗口）时，排版菜单里补一条同样的入口
+  // 顶栏「命名排版」按钮收起（窄窗口）时，排版菜单里补一条同样的入口
   const keepVersionInBar = useKeepVersionButtonShown()
+  const squeeze = useTopBarSqueeze()
   const [editing, setEditing] = useState(false)
   const [packageSelectionOpen, setPackageSelectionOpen] = useState(false)
   const [draft, setDraft] = useState(name)
@@ -840,7 +899,13 @@ export function DocumentMenu() {
         <Button
           ref={triggerRef}
           size="md"
-          className="min-w-0 max-w-52 shrink text-ink-2"
+          // 文档名最后才截断（`topBarSqueeze` 第 6 级），截也留出 96 px，不会只剩省略号
+          className={cn(
+            'max-w-52 text-ink-2',
+            squeeze >= SQUEEZE.truncateNames
+              ? 'min-w-24 shrink max-[899px]:min-w-0'
+              : 'shrink-0 max-[899px]:min-w-0 max-[899px]:shrink',
+          )}
           aria-label={t('topbar.documentLabel', { name })}
           data-document-menu
           title={t('topbar.documentRenameHint')}
