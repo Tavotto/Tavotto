@@ -73,7 +73,21 @@ assert not _RENAMED, (
     "「这个环境里根本没有 .github」是另一回事，由上面的 skip 守卫接住。"
 )
 
-CI = (WF / "ci.yml").read_text(encoding="utf-8")
+
+def _expand_steps_anchor(text: str) -> str:
+    """把 `steps: &x` / `steps: *x` 展开成两份完整步骤：引用别人步骤的 job 同样受每条看护约束，
+    不会因为「读不出步骤」被放过。认不出的锚点写法当场抛。"""
+    for name in re.findall(r"(?m)^    steps: &([\w-]+)$", text):
+        body = re.search(rf"(?m)^    steps: &{name}\n((?:(?:      .*)?\n)+)", text)
+        assert body, f"锚点 {name} 下面切不出步骤"
+        steps = body.group(1).rstrip("\n") + "\n"
+        text = text.replace(f"    steps: &{name}\n", "    steps:\n")
+        text = text.replace(f"    steps: *{name}\n", "    steps:\n" + steps)
+    assert not re.search(r"(?m)^    steps: [&*]", text), "steps 的锚点没有全部展开"
+    return text
+
+
+CI = _expand_steps_anchor((WF / "ci.yml").read_text(encoding="utf-8"))
 CODEQL = (WF / "codeql.yml").read_text(encoding="utf-8")
 
 # 判定器与 ruleset 工具：TestHeavyLaneDependencies 要拿真实的 `decide()` 与 `GATE_CONTEXTS`
@@ -606,6 +620,7 @@ class TestPullRequestEventTypes:
         tmp_path: Path,
         *,
         e2e_specs_changed: str = "",
+        extra_needs: dict[str, dict] | None = None,
     ) -> dict:
         """把 ci-integration-gate 那一步**原样**跑一遍：env 由 ci.yml 里真实的表达式渲染，
         `run:` 是那一步的 Bash 原文，判定器是 `scripts/ci/aggregate_gate.py` 的副本（放在
@@ -636,6 +651,9 @@ class TestPullRequestEventTypes:
             "NEEDS_JSON": json.dumps(
                 {
                     **{j: {"result": r} for j, r in heavy_results.items()},
+                    "package-rescue": {"result": "skipped", "outputs": {}},
+                    "package-retry": {"result": "skipped", "outputs": {}},
+                    **(extra_needs or {}),
                     # 普通 run 上分类 job 成功、docs_only=false（与 ci.yml 的 needs 形状一致）
                     "docs-scope": {
                         "result": "success",
@@ -1125,8 +1143,10 @@ class TestGates:
     def test_integration_gate_needs_matches_required_closed_set(self):
         block = _job(CI, "ci-integration-gate")
         # docs-scope 只作 docs-only 豁免的证据进 needs，不进 required 闭集
-        # （理由见 ci.yml 里该 Gate 的注释与 TestDocsOnlyFastLane）
-        assert _needs_of(block) == _required_of(block) | {"docs-scope"}
+        # （理由见 ci.yml 里该 Gate 的注释与 TestDocsOnlyFastLane）；package-rescue / package-retry 只作
+        # Intel 补跑的证据，判定前剔掉（tests/test_package_rescue.py 跑真实的那一步）
+        extra = {"docs-scope", "package-rescue", "package-retry"}
+        assert _needs_of(block) == _required_of(block) | extra
 
     def test_fast_gate_covers_the_fast_layer(self):
         assert {
@@ -1469,29 +1489,55 @@ class TestGates:
         ]
         assert "macOS 后端 8 片" in full_ci_branch and "GITHUB_STEP_SUMMARY" in full_ci_branch
 
-    def test_package_failfast_cancels_only_a_merge_group_whose_package_died(self):
+    def test_package_rescue_runs_only_for_a_merge_group_whose_package_died(self):
         """package 的 runner 失联（failure）或 job 超时（cancelled）时，红腿自己的快速失败步骤跑不到；
-        这个 job 在 runner 之外补取消。只在 merge_group；它不是资格，不进任何 Gate 的 needs。"""
-        block = _code(_job(CI, "package-failfast"))
-        cond = re.search(r"(?m)^    if: \$\{\{ !cancelled\(\) && (.+) \}\}$", block)
-        assert cond, "package-failfast 的条件要以 `!cancelled() && ` 起头"
+        `package-rescue` 在 runner 之外判：能补跑就补，不能就取消。两个 job 只在 merge_group 上跑。"""
 
-        def runs(event: str, result: str) -> bool:
-            return G.truthy(
-                G.evaluate(
-                    cond.group(1), {"event_name": event}, needs={"package": {"result": result}}
-                )
+        def runs(job_id: str, event: str, needs: dict) -> bool:
+            cond = re.search(
+                r"(?m)^    if: \$\{\{ !cancelled\(\) && (.+) \}\}$", _code(_job(CI, job_id))
             )
+            assert cond, f"{job_id} 的条件要以 `!cancelled() && ` 起头"
+            return G.truthy(G.evaluate(cond.group(1), {"event_name": event}, needs=needs))
 
-        assert runs("merge_group", "failure") and runs("merge_group", "cancelled")
-        assert not runs("merge_group", "success") and not runs("merge_group", "skipped")
-        assert not runs("pull_request", "failure") and not runs("pull_request", "cancelled")
-        assert "needs: [package]" in block and "gh run cancel" in block
-        assert re.search(
-            r"(?m)^    permissions:\n      contents: read\n      actions: write\n    steps:", block
-        )
-        for gate_job in ("ci-fast-gate", "ci-integration-gate"):
-            assert "package-failfast" not in _needs_of(_job(CI, gate_job))
+        for event, result, want in (
+            ("merge_group", "failure", True),
+            ("merge_group", "cancelled", True),
+            ("merge_group", "success", False),
+            ("merge_group", "skipped", False),
+            ("pull_request", "failure", False),
+            ("pull_request", "cancelled", False),
+        ):
+            assert runs("package-rescue", event, {"package": {"result": result}}) is want, (
+                event,
+                result,
+            )
+        for event, only, want in (
+            ("merge_group", "true", True),
+            ("merge_group", "false", False),
+            ("merge_group", "", False),
+            ("pull_request", "true", False),
+        ):
+            needs = {"package-rescue": {"outputs": {"intel_only": only}}}
+            assert runs("package-retry", event, needs) is want, (event, only)
+        rescue = _code(_job(CI, "package-rescue"))
+        assert _needs_of(rescue) == {"package"}
+        # 判定步骤自己坏了 = 输出为空 = 也要取消；判定脚本取自默认分支
+        cancel = _steps(_job(CI, "package-rescue"))[-1]
+        assert "gh run cancel" in cancel
+        assert "if: ${{ !cancelled() && steps.why.outputs.intel_only != 'true' }}" in cancel
+        assert "?ref=${{ github.event.repository.default_branch }}" in rescue
+
+    def test_package_retry_is_the_same_intel_leg_of_package(self):
+        """补跑不是另一套检查：步骤、runner、Python、时限与 `package` 的 Intel 那一格逐字相同。"""
+        package, retry = _job(CI, "package"), _job(CI, "package-retry")
+        assert _steps(package) == _steps(retry)
+        legs = _matrix_include(retry)
+        assert legs == [{"os": "macos-26-intel", "python": "3.13"}]
+        assert legs[0] in _matrix_include(package)
+        limit = r"(?m)^    timeout-minutes: (\d+)"
+        assert re.search(limit, _code(package)).group(1) == re.search(limit, _code(retry)).group(1)
+        assert _needs_of(retry) == {"package-rescue"}
 
     def test_unsharded_pytest_lanes_stay_unsharded(self):
         """nightly、desktop-tauri 的 pytest 命令**不带** `--shard`：不带时钩子是 no-op，
@@ -2524,6 +2570,7 @@ class TestBuildReuseAndCaches:
         "plugin-candidate",
         "workerd",
         "package",
+        "package-retry",
         "windows-exe-smoke",
         "macos-app-smoke",
         "posix-e2e",
@@ -2645,7 +2692,7 @@ class TestBuildReuseAndCaches:
         "posix-e2e",
         "cache-seed",
     }
-    PNPM_UNCACHED = {"package"}
+    PNPM_UNCACHED = {"package", "package-retry"}
 
     def test_every_setup_node_pnpm_cache_is_keyed_by_the_lockfile(self):
         cached, uncached = set(), set()
@@ -3981,6 +4028,7 @@ class TestApprovedFontsAndRetirementScan:
         "plugin-candidate": "python -m pytest",
         "workerd": "python -m pytest",
         "package": "python -m build",
+        "package-retry": "python -m build",
         "windows-exe-smoke": "pyinstaller packaging/tavotto.spec",
         "macos-app-smoke": "pyinstaller packaging/tavotto.spec",
         "posix-e2e": "pnpm e2e",
@@ -3988,6 +4036,7 @@ class TestApprovedFontsAndRetirementScan:
     #: 产物腿：退役扫描的主语与它跟在哪一步之后
     RETIREMENT = {
         "package": ("--wheel dist/*.whl", "python -m build"),
+        "package-retry": ("--wheel dist/*.whl", "python -m build"),
         "windows-exe-smoke": ("--dist dist/Tavotto", "pyinstaller packaging/tavotto.spec"),
         "macos-app-smoke": ("--dist dist/Tavotto", "pyinstaller packaging/tavotto.spec"),
     }
@@ -4089,7 +4138,7 @@ class TestApprovedFontArchiveCaches:
             ("private-python-targets.yml", {"targets"}, "python"),
         ]
         for workflow, jobs, interpreter in consumers:
-            text = (WF / workflow).read_text(encoding="utf-8")
+            text = _expand_steps_anchor((WF / workflow).read_text(encoding="utf-8"))
             caches = [
                 (job, step)
                 for job, step in _uses_steps("actions/cache", text)
@@ -4300,9 +4349,11 @@ class TestMergeGroupFailFast:
         # 第六处是独立小 job `cla-stale-failfast`（形状与行为由 tests/test_cla_stale_group_failfast.py 钉）；
         # cla-check 自己绝不取消（它的权限被 TestClaWorkflowSecurity 钉成两个只读项）
         code = _code(CI)
-        # 第七处是 `package-failfast`（runner 失联 / job 超时时红腿自己的步骤跑不到，2026-12-18）
-        assert code.count("gh run cancel") == len(self.HEAVY) + 2
-        assert "gh run cancel" in _code(_job(CI, "package-failfast"))
+        # 第七、八处是 `package-rescue`（package 失联 / 超时又不能补跑时取消，2026-12-18）与补跑那一格
+        # `package-retry`（步骤与 package 同一份，真失败照样取消）
+        assert code.count("gh run cancel") == len(self.HEAVY) + 3
+        for job_id in ("package-rescue", "package-retry"):
+            assert "gh run cancel" in _code(_job(CI, job_id))
         assert "gh run cancel" in _code(_job(CI, "cla-stale-failfast"))
         assert "gh run cancel" not in _job(CI, "cla-check")
         for job_id in ("ci-fast-gate", "ci-integration-gate"):
@@ -4322,8 +4373,8 @@ class TestMergeGroupFailFast:
         # cla-check 不在其中：它的权限恰好是两个只读项
         assert "cla-check" not in holders
         assert "actions: write" not in _code(_job(CI, "cla-check"))
-        # 第八个是 `package-failfast`（不检出代码，只在 merge_group 且 package 没成功时取消本 run）
-        small = {"cancel-superseded", "cla-stale-failfast", "package-failfast"}
+        # 第八、九个是 `package-rescue` 与 `package-retry`（都只在 merge_group 且 package 没成功时跑）
+        small = {"cancel-superseded", "cla-stale-failfast", "package-rescue", "package-retry"}
         assert holders == set(self.HEAVY) | small, holders
         assert _code(CI).count("actions: write") == len(self.HEAVY) + len(small)
 
@@ -4338,7 +4389,8 @@ class TestMergeGroupFailFast:
         assert list(MQ.GATE_CONTEXTS) == ["CI fast gate", "CI integration gate", "CodeQL gate"]
         g = _job(CI, "ci-integration-gate")
         assert "name: CI integration gate" in g
-        assert _needs_of(g) - {"docs-scope"} == set(self.HEAVY) == _required_of(g)
+        evidence = {"docs-scope", "package-rescue", "package-retry"}
+        assert _needs_of(g) - evidence == set(self.HEAVY) == _required_of(g)
         assert "if: ${{ always() &&" in g, "取消后 Gate 要靠 always() 继续跑并判红"
 
     def test_integration_gate_reads_but_never_writes_actions(self):

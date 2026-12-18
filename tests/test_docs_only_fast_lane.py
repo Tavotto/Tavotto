@@ -155,7 +155,9 @@ class TestWorkflowShape:
         assert "--classifier docs-scope" in code
 
     def test_integration_gate_sees_the_classifier_but_does_not_require_it(self):
-        assert _needs("ci-integration-gate") == HEAVY | {"docs-scope"}
+        # package-rescue / package-retry 是 Intel 补跑的证据，判定前剔掉（tests/test_package_rescue.py）
+        extra = {"docs-scope", "package-rescue", "package-retry"}
+        assert _needs("ci-integration-gate") == HEAVY | extra
         assert "docs-scope" not in _required("ci-integration-gate")
         assert _skippable_flag("ci-integration-gate") == HEAVY
         code = _job("ci-integration-gate")
