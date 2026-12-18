@@ -39,6 +39,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import tokenize
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -1808,6 +1809,21 @@ def merge(figures_dir: str | Path, *, target_python: str | None = None) -> tuple
     return merged, rep, {"added_scripts": added_scripts, "added_stems": added_stems}
 
 
+#: Windows 上「目标正被别的句柄打开」的三种错误码：5 拒绝访问 / 32 共享冲突 / 33 锁冲突。
+_SHARING_WINERRORS = (5, 32, 33)
+REGISTER_ATTEMPTS = 12
+
+
+def _registry_was_held(exc: atomicio.AtomicWriteError, figures_dir: str | Path) -> bool:
+    """这次登记是不是只因为注册表那一刻被别的句柄开着才没落盘（replace 之前，旧文件原样）。"""
+    return (
+        exc.code == "replace_failed"
+        and Path(exc.path) == registry.registry_path(figures_dir)
+        and isinstance(exc.__cause__, PermissionError)
+        and getattr(exc.__cause__, "winerror", None) in _SHARING_WINERRORS
+    )
+
+
 def register(
     figures_dir: str | Path,
     script: str,
@@ -1843,20 +1859,33 @@ def register(
     整段读改写在**项目锁**里（`inputremap.project_mutex`，ADR 0106 §五）：两个脚本同时重新登记时，后写的一方
     不许整值覆盖掉先写的那份（Codex 评 #716 P1）。调用方已持锁（登记落地在 `landing()` 里）时可重入。
     `on_written` 在锁内、原子写成功后收到本次字节的修订号；返回值仍是配置。
+
+    Windows 上杀毒扫描、另一个 Tavotto 进程或本进程的免锁读取正开着注册表时，`os.replace` 会短暂被拒：脚本已经跑成功，
+    图却登记不上。有界重试（合计约 1 秒），重试的是**整段读-改-写**，不是只重放那次 replace——每次都重读注册表再并入，
+    中间别的进程写进去的登记不会被盖掉（ADR 0140 §九 不许共享层盲目重试的原因正在这里）。仍失败就原样抛出。
     """
-    with inputremap.project_mutex(figures_dir):
-        return _register_locked(
-            figures_dir,
-            script,
-            stems,
-            entry,
-            cost,
-            notes,
-            append=append,
-            artifacts=artifacts,
-            stem_aliases=stem_aliases,
-            on_written=on_written,
-        )
+    delay = 0.005
+    for attempt in range(1, REGISTER_ATTEMPTS + 1):
+        try:
+            with inputremap.project_mutex(figures_dir):
+                return _register_locked(
+                    figures_dir,
+                    script,
+                    stems,
+                    entry,
+                    cost,
+                    notes,
+                    append=append,
+                    artifacts=artifacts,
+                    stem_aliases=stem_aliases,
+                    on_written=on_written,
+                )
+        except atomicio.AtomicWriteError as exc:
+            if attempt == REGISTER_ATTEMPTS or not _registry_was_held(exc, figures_dir):
+                raise
+        time.sleep(delay)
+        delay = min(delay * 1.6, 0.15)
+    raise AssertionError("unreachable")
 
 
 def unregister_stem(

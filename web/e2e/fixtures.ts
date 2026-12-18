@@ -1,6 +1,6 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -404,6 +404,24 @@ export async function waitForFigureEdit(page: Page): Promise<void> {
     .toHaveAttribute('data-workspace-mode', 'fast_edit', { timeout: 60_000 })
   await expect(page.locator('[data-canvas-stage] [data-display="exact"]'))
     .toHaveCount(1, { timeout: 60_000 })
+}
+
+/**
+ * 挪目录，带有界重试。Windows 上目录里任何一个文件正被打开（渲染进程、自动保存、杀毒扫描），改名都会被拒：
+ * 资源管理器里用户看到「文件夹正在使用」再点重试，这里照做。只重试 EBUSY / EPERM；一直占着不放照样红。
+ */
+export async function moveDir(from: string, to: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      renameSync(from, to)
+      return
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (Date.now() >= deadline || (code !== 'EBUSY' && code !== 'EPERM')) throw e
+      await new Promise((r) => setTimeout(r, 250))
+    }
+  }
 }
 
 /**

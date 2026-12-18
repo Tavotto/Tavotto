@@ -14283,47 +14283,14 @@ def api_native_edit():
         return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_EDIT_RENDER_FAILED))
 
 
-#: Windows 上「目标正被别的句柄打开」的三种错误码：5 拒绝访问 / 32 共享冲突 / 33 锁冲突。
-_NATIVE_REGISTER_SHARING_WINERRORS = (5, 32, 33)
-_NATIVE_REGISTER_ATTEMPTS = 12
-
-
 def _register_native_capture(figures_dir, script: str, stems) -> None:
-    """把这次 R 取图登记进 `tavotto_registry.json`；Windows 共享冲突时有界重试（#2464）。
-
-    注册表随图库放在项目目录里，Windows 上杀毒扫描、另一个 Tavotto 进程读它时，`os.replace`
-    会短暂被拒（WinError 5/32/33）。旧文件不坏，但这一次取图会整次失败、会话被关掉。
-
-    重试的是**整段读-改-写**，不是只重放那次 replace：每次都在项目锁里重新读注册表、重新并入
-    本次的图再写——中间若有别的进程改过注册表，它的改动会被并进来，不会被这次重试盖掉
-    （ADR 0140 §九 不许共享层盲目重试的原因正在这里）。只认这三种错误码，总时长约 1 秒，
-    仍失败就把最后那个错误原样抛出去。这里只管 `/build` 的这一处登记，不改 `atomicio`。
-    """
-    delay = 0.005
-    for attempt in range(1, _NATIVE_REGISTER_ATTEMPTS + 1):
-        try:
-            engine_discover.register(figures_dir, script, stems, entry="__main__", append=True)
-            return
-        except engine_atomicio.AtomicWriteError as exc:
-            winerror = getattr(exc.__cause__, "winerror", None)
-            if (
-                exc.code != "replace_failed"
-                or not isinstance(exc.__cause__, PermissionError)
-                or winerror not in _NATIVE_REGISTER_SHARING_WINERRORS
-                or attempt == _NATIVE_REGISTER_ATTEMPTS
-            ):
-                LOG.error(
-                    "原生取图登记写入失败（第 %d 次，winerror=%s）: %s",
-                    attempt,
-                    winerror,
-                    exc.message,
-                )
-                raise
-            LOG.warning(
-                "原生取图登记被占用（第 %d 次，winerror=%s），重读注册表后重试", attempt, winerror
-            )
-            time.sleep(delay)
-            delay = min(delay * 1.6, 0.15)
+    """把这次 R 取图登记进 `tavotto_registry.json`。Windows 共享冲突的有界重试在 `discover.register` 里（#2464）；
+    仍写不进去时记一行日志，把原错误抛出去。"""
+    try:
+        engine_discover.register(figures_dir, script, stems, entry="__main__", append=True)
+    except engine_atomicio.AtomicWriteError as exc:
+        LOG.error("原生取图登记写入失败（%s）", engine_atomicio.log_reason(exc))
+        raise
 
 
 def _build_native_session(session, *, register_ggplot=False):

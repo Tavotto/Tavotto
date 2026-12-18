@@ -437,7 +437,7 @@ def keep_failed(cand: ConvertCandidate) -> bool:
     meta.pop("context", None)
     meta.pop("project_before", None)
     try:
-        atomicio.write_bytes(longpath.long(cand.dir / META_NAME), atomicio.dumps_json(meta))
+        _write_meta(cand.dir, meta)
     except OSError:
         return False
     cand.kept_failed = True
@@ -1489,7 +1489,7 @@ def stage(cand: ConvertCandidate) -> None:
     try:
         if cand.preview_svg:
             longpath.long(cand.dir / PREVIEW_NAME).write_text(cand.preview_svg, encoding="utf-8")
-        atomicio.write_bytes(longpath.long(cand.dir / META_NAME), atomicio.dumps_json(meta))
+        _write_meta(cand.dir, meta)
     except OSError as exc:
         raise TaskError("stage_failed", type(exc).__name__) from exc
     cand.ready = True
@@ -1522,7 +1522,7 @@ def _hold_meta(cand: ConvertCandidate, state: str) -> dict:
 
 def _write_hold_meta(cand: ConvertCandidate, meta: dict) -> None:
     try:
-        atomicio.write_bytes(longpath.long(cand.dir / META_NAME), atomicio.dumps_json(meta))
+        _write_meta(cand.dir, meta)
     except OSError as exc:
         raise TaskError("stage_failed", type(exc).__name__) from exc
 
@@ -1787,7 +1787,10 @@ def preview_svg(sid: str, project: str) -> bytes:
 
 
 def _write_meta(cdir: Path, meta: dict) -> None:
-    atomicio.write_bytes(longpath.long(cdir / META_NAME), atomicio.dumps_json(meta))
+    """meta.json 的唯一写入处。它只有 Tavotto 自己写，轮询 `status()` 却不持锁地读：Windows 上读者正开着它时替换会被拒
+    （WinError 5 / 32），短暂重试（ADR 0140 §九的例外）——否则一次轮询就能把已经成功的转换落成 `failed`。"""
+    path, data = longpath.long(cdir / META_NAME), atomicio.dumps_json(meta)
+    atomicio.retry_windows_replace(lambda: atomicio.write_bytes(path, data))
 
 
 def adopt(sid: str, project: str, specified: object = None) -> dict:

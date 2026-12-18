@@ -297,3 +297,6 @@ order: 130
     名字不分大小写比较、符号链接当用户的、基名过 `assetimport.clean_name`、写入先隐藏临时文件再 `place_exclusive` / `publish_file`、`assetimport.LOCK` 串行化。路径只经 `projectenv.contained_path`。
   * 端点 `POST /api/notebook/extract`（JSON，项目相对路径）与 `/api/notebook/import`（字节，只写项目根）都在会话 guard 之后；错误码 `notebook_*` 在 `notebookscript.ERRORS` 与两份 errors.json 同时出现，写入失败复用 `asset_import_*`。
   * 看护 `tests/test_notebook_script.py`（含「被改过的生成件不被覆盖」反证）、`tests/test_error_codes.py`。
+
+- **登记撞上 Windows 共享冲突时重试整段读-改-写（2026-12-18）。** `discover.register` 遇到注册表替换被拒（WinError 5 / 32 / 33）就重读注册表
+  再并入、再写，合计约 1 秒；试运行、准备会话、R 取图共用这一处。不许改成只重放 `os.replace`：期间别的进程写进去的登记会被盖掉（ADR 0140 §九）。

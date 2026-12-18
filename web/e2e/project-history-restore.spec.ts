@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { addSecondFigure, expect, freePort, test, waitForDocumentReady } from './fixtures'
+import { addSecondFigure, expect, freePort, moveDir, test, waitForDocumentReady } from './fixtures'
 
 /**
  * ADR 0211 第一期：项目挪走 / 复制之后，从项目**自己的**时间线找回排版；空白排版不再往项目里留空 `.vx`。
@@ -57,20 +57,6 @@ async function stopFully(a: RunningApp) {
   await a.stop().catch(() => undefined)
   for (let i = 0; i < 60 && a.proc.exitCode === null && a.proc.signalCode === null; i++) {
     await new Promise((r) => setTimeout(r, 250))
-  }
-}
-
-/** 进程退出后句柄释放可能滞后一拍：挪目录带有界重试（只重试 EBUSY / EPERM，其余照抛）。 */
-async function moveDir(from: string, to: string) {
-  for (let i = 0; ; i++) {
-    try {
-      renameSync(from, to)
-      return
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      if (i >= 20 || (code !== 'EBUSY' && code !== 'EPERM')) throw e
-      await new Promise((r) => setTimeout(r, 250))
-    }
   }
 }
 
