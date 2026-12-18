@@ -1212,7 +1212,9 @@ def account() -> dict:
             # 银行卡自动续费开着：下次扣款日（UTC 秒）；None = 本期的钱还没到账
             if nxt is None or (_is_int(nxt) and nxt > 0):
                 out["auto_renew"] = {"next_at": nxt}
-        _READ_CACHE["account"] = (payload["lid"], _now(), out)
+        # 自动续费开着时不缓存：用户随时会在 Stripe 管理页面取消、换卡，切回来就要读到新状态
+        if "auto_renew" not in out:
+            _READ_CACHE["account"] = (payload["lid"], _now(), out)
         _log("me", "ok")
         return out
 
@@ -1372,8 +1374,7 @@ def checkout(lookup_key: object, locale: object = "zh", renew: bool = False) -> 
 
 
 def renewal_portal(locale: object = "zh") -> dict:
-    """「管理自动续费」：取 Stripe 管理页面（取消、换卡）的地址，由前端在系统浏览器打开（ADR 0193 修订 2026-12-18）。
-    同时丢掉账户缓存：用户在那一页改完回来，再读就是新状态。"""
+    """「管理自动续费」：取 Stripe 管理页面（取消、换卡）的地址，由前端在系统浏览器打开（ADR 0193 修订 2026-12-18）。"""
     target = _target()
     loc = locale if isinstance(locale, str) and _LOCALE.match(locale) else "zh"
     with _OP_LOCK:
@@ -1391,7 +1392,6 @@ def renewal_portal(locale: object = "zh") -> dict:
                 raise _Failure("server")
         except _Failure as fail:
             raise _fail("renewal_portal", fail) from None
-        _READ_CACHE.pop("account", None)
         _log("renewal_portal", "ok")
         return {"ok": True, "url": url}
 

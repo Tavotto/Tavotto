@@ -1515,16 +1515,25 @@ def test_account_reports_auto_renew_only_when_well_formed(server, clock):
         assert out["ok"] and out.get("auto_renew") == want
 
 
-def test_renewal_portal_is_signed_and_drops_the_account_cache(server):
+def test_renewal_portal_is_signed(server):
     activated(server)
     url = "https://billing.stripe.com/p/session/test_x"
-    server.script = [_me(auto_renew={"next_at": 1_800_000_000}), (200, {"url": url}), _me()]
-    assert "auto_renew" in lic.account()
+    server.script = [(200, {"url": url})]
     assert lic.renewal_portal("en") == {"ok": True, "url": url}
     path, body = server.calls[-1]
     assert path == "/v1/renewal/portal" and body["license_id"] == LID and body["locale"] == "en"
     server._check_sig(path, body, "renewal_portal")
-    assert "auto_renew" not in lic.account()  # 取消后回来读到的是新状态，不是一分钟内的旧缓存
+
+
+def test_account_is_not_cached_while_auto_renewing(server):
+    """打开管理页后先回来一次、再去取消：一分钟内第二次回来也要读到已取消，不是第一次回来存下的旧状态。"""
+    activated(server)
+    on = _me(auto_renew={"next_at": 1_800_000_000})
+    server.script = [on, (200, {"url": "https://billing.stripe.com/p/session/test_x"}), on, _me()]
+    assert "auto_renew" in lic.account()
+    lic.renewal_portal()
+    assert "auto_renew" in lic.account()  # 还没取消就切回来
+    assert "auto_renew" not in lic.account()  # 取消后再切回来，时钟没动
 
 
 def test_renewal_portal_without_a_token_is_offline_and_rejects_foreign_urls(server):
