@@ -253,7 +253,7 @@ order: 160
   上一代存在但不是 ready / 解释器不在就不登记（宁可没有撤销，也不留切不回去的承诺）。`managedenv.retire_unused` 不删登记保着的那一代；
   登记**只对 `active == to` 且未过 `UNDO_TTL_S`（30 分钟）成立**——下一次换代（`activate` 不带 undo 即摘掉上一份）、原地改包（`_run_package_job` 成功后 `clear_undo`）、过期都使它作废，
   被保的旧代随后由 `retire_unused` 回收（提交后另起一个守护定时器在期满时回收，进程退出则留到下次换代）。
-  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 正在执行（`pool.busy_workers_using`）→ `dependency_install_busy`、
+  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 在用（`pool.retire_idle_workers_using`：同一把 `pool._lock` 里先判全部空闲、再摘出池，判定与摘除之间没有窗口；「在用」= EngineWorker 的 `lock` 被持有、WorkerdWorker 的在飞请求（`hold()` 计数，其 `lock` 只是不持有的兼容占位）、或会话租约未过）→ `dependency_install_busy`、
   有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`，登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
   通过后收掉新一代上的空闲 worker、`managedenv.revert_generation`（`active` 退回、账恢复、摘登记，同一次写）——首代撤销 = `active` 清空、状态 incomplete（「没有受管环境」，再装时照常建第一代）——
   然后项目环境决策仅在仍指着被撤销那一代时恢复成安装前那份、`pool.reset_worker_python` / `invalidate_project`、回收新一代。端点 `POST /api/engine/environment/undo-install`（无请求体）。

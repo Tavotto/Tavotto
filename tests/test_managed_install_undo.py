@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
@@ -181,14 +182,82 @@ def test_undo_refused_while_environment_is_mutating(box):
     assert managedenv.undo_record(box.proj) is not None
 
 
-def test_undo_refused_while_a_worker_is_running(box, monkeypatch):
+class _FakeWorker:
+    """池里 worker 的最小替身：`python`、`lock`（EngineWorker 请求期间持有；WorkerdWorker 只是不持有的兼容占位）、`_holds`（`hold()` 计数）。"""
+
+    def __init__(self, python: str):
+        self.python = python
+        self.lock = threading.Lock()
+        self._holds = 0
+        self._lease_until = 0.0
+
+
+@pytest.fixture
+def fake_pool(monkeypatch):
+    workers: dict = {}
+    retired: list = []
+    monkeypatch.setattr(pool, "_workers", workers)
+    monkeypatch.setattr(pool, "_remember_retirements", lambda victims: None)
+    monkeypatch.setattr(pool, "_shutdown_retired", lambda key, w: retired.append(key))
+    return workers, retired
+
+
+def _two_generations(box):
     install(box, "a", undoable=False)
     second = install(box, "b")["generation"]
-    monkeypatch.setattr(pool, "busy_workers_using", lambda python: 1)
+    return second, str(managedenv.generation_python(box.proj, second))
+
+
+def test_undo_refused_while_workerd_style_worker_has_inflight_request(box, fake_pool):
+    """WorkerdWorker 的请求期间 `lock` 不被持有，在飞请求只体现在 `hold()` 的计数里。"""
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    w = _FakeWorker(python)
+    w._holds = 1
+    workers["k"] = w
+    with pytest.raises(deprepair.RepairError) as e:
+        deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_BUSY
+    assert managedenv.active_generation(box.proj) == second  # 零副作用
+    assert managedenv.undo_record(box.proj) is not None
+    assert workers == {"k": w} and retired == []  # worker 没被摘、没被关
+
+
+def test_undo_refused_while_engine_worker_holds_its_lock(box, fake_pool):
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    w = _FakeWorker(python)
+    w.lock.acquire()
+    workers["k"] = w
     with pytest.raises(deprepair.RepairError) as e:
         deprepair.undo_install(box.proj)
     assert e.value.code == deprepair.ERROR_BUSY
     assert managedenv.active_generation(box.proj) == second
+    assert workers == {"k": w} and retired == []
+
+
+def test_undo_refused_while_a_fresh_session_lease_is_open(box, fake_pool):
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    w = _FakeWorker(python)
+    w._lease_until = time.monotonic() + 30
+    workers["k"] = w
+    with pytest.raises(deprepair.RepairError):
+        deprepair.undo_install(box.proj)
+    assert workers == {"k": w} and retired == []
+
+
+def test_undo_retires_idle_workers_of_the_undone_generation_only(box, fake_pool):
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    other = _FakeWorker("/somewhere/else/python")
+    other._holds = 1  # 别的环境上在用的 worker 不影响这次撤销
+    workers["mine"] = _FakeWorker(python)
+    workers["other"] = other
+    deprepair.undo_install(box.proj)
+    assert "mine" not in workers and "other" in workers
+    assert retired == ["mine"]
+    assert managedenv.active_generation(box.proj) != second
 
 
 def test_undo_refused_when_previous_interpreter_is_gone(box):

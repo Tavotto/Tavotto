@@ -6328,10 +6328,9 @@ def undo_install(project: str) -> dict:
             undo = managedenv.undo_record(root)
             if undo is None:
                 raise RepairError(ERROR_UNDO_UNAVAILABLE, "这次安装已经不能撤销了")
-            if active_python and pool.busy_workers_using(active_python) > 0:
+            # 判空闲与摘 worker 是池里同一把锁内的一步：有脚本在运行（含 workerd 的在飞请求）就一个都不动
+            if active_python and pool.retire_idle_workers_using(active_python) is None:
                 raise RepairError(ERROR_BUSY, "有脚本正在运行，请在它结束后再撤销")
-            if active_python:
-                pool.shutdown_workers_using(active_python)
             prev = str(undo.get("generation") or "")
             try:
                 prev_ok = (not prev) or managedenv.generation_python(root, prev).is_file()
