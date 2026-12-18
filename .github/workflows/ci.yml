@@ -218,6 +218,10 @@ jobs:
               diff=$(jq -nce --argjson a "$mine" --argjson b "$now" \
                 '($a - $b) + ($b - $a) | map(select(startswith("risk:") | not))') || continue
               [ "$diff" = "[]" ] || { echo "keep $id (标签有差别 $diff)"; continue; }
+              # 打上又摘掉的标签，前后快照一样，排队的却是「摘 full-ci」那个会判红的 run——看历史，摘过就保留（#3125 Codex P1）
+              removed=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/events?per_page=100" \
+                --jq '.[] | select(.event == "unlabeled") | .label.name | select(startswith("risk:") | not)') || continue
+              [ -z "$removed" ] || { echo "keep $id (摘过标签 $removed)"; continue; }
               echo "cancel ci.yml run $id (同 SHA 的重复 run)"
               gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
             done

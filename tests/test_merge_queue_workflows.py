@@ -877,7 +877,9 @@ class TestPullRequestEventTypes:
 
     DUP_STEP = "取消同 SHA 上还没开跑的重复 run"
 
-    def _cancelled(self, tmp_path, *, mine, now, jobs=0, action="opened", runs=None, broken=""):
+    def _cancelled(
+        self, tmp_path, *, mine, now, jobs=0, action="opened", runs=None, broken="", removed=()
+    ):
         """把 workflow 里那段原文配一个假 `gh` 跑一遍 → 被取消的 run id。"""
         job = _job(CI, "cancel-superseded")
         step = job[job.index(f"- name: {self.DUP_STEP}") :]
@@ -887,6 +889,9 @@ class TestPullRequestEventTypes:
         (tmp_path / "runs").write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
         (tmp_path / "jobs").write_text(json.dumps({"total_count": jobs}), encoding="utf-8")
         (tmp_path / "labels").write_text(json.dumps([{"name": n} for n in now]), encoding="utf-8")
+        events = [{"event": "labeled", "label": {"name": "full-ci"}}, {"event": "mentioned"}]
+        events += [{"event": "unlabeled", "label": {"name": n}} for n in removed]
+        (tmp_path / "events").write_text(json.dumps(events), encoding="utf-8")
         event = {"action": action, "pull_request": {"labels": [{"name": n} for n in mine]}}
         (tmp_path / "event.json").write_text(json.dumps(event), encoding="utf-8")
         gh = tmp_path / "gh"
@@ -896,6 +901,7 @@ case "$*" in
   *"-X POST"*) echo "$*" >> "$FAKE/posts"; exit 0 ;;
   *"/jobs?"*) f=jobs ;;
   *"/labels?"*) f=labels ;;
+  *"--paginate"*"/issues/7/events?"*) f=events ;;
   *"status=pending&head_sha=aaa"*) f=runs ;;
   *) echo "没料到的调用 $*" >&2; exit 9 ;;
 esac
@@ -938,6 +944,9 @@ exec jq -rc "${@: -1}" "$FAKE/$f"
             ("没见过的标签当有影响", {"mine": [], "now": ["something-new"]}, []),
             ("full-ci 已经摘掉", {"mine": ["full-ci"], "now": []}, []),
             ("自己是摘标签的 run", {"mine": [], "now": [], "action": "unlabeled"}, []),
+            ("full-ci 打上又摘掉", {"mine": [], "now": [], "removed": ["full-ci"]}, []),
+            ("换过风险档", {"mine": [], "now": ["risk:low"], "removed": ["risk:high"]}, [200]),
+            ("标签历史读不到", {"mine": [], "now": [], "broken": "events"}, []),
             ("已经起过 job", {"mine": [], "now": [], "jobs": 3}, []),
             ("job 数读不到", {"mine": [], "now": [], "broken": "jobs"}, []),
             ("标签读不到", {"mine": [], "now": [], "broken": "labels"}, []),
