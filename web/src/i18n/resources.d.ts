@@ -5961,6 +5961,7 @@ export default interface Resources {
         "managed_env_create_failed": "没能建好运行环境，原因在详情里。",
         "managed_env_unavailable": "这台电脑缺少能用的 Python，请先从 python.org 安装。",
         "managed_env_write_failed": "磁盘写不进去（可能满了），腾出空间后点重试。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
         "package_disk_low": "磁盘空间不足，清理后再装。",
         "package_env_missing": "项目还没有运行环境，先装一个包就会建好。",
         "package_lookup_failed": "软件源的回应看不懂，直接输入包名安装。",

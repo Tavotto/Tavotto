@@ -995,7 +995,8 @@
       "private_python_source_unavailable": "下载地址上没有这份 Python，升级 {{product}} 后再试。",
       "private_python_tls": "下载地址的证书验证不过，更新系统或问网络管理员后再试。",
       "private_python_write_failed": "{{product}} 的数据目录写不进去，腾出空间或检查权限后点重试。",
-      "repair_plan_stale": "确认期间环境变了，点重试重新开始。"
+      "repair_plan_stale": "确认期间环境变了，点重试重新开始。",
+      "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。"
     },
     "repairErrorShortGeneric": "没装好，原因在详情里。",
     "repairNotFoundNamed": "软件源里找不到 {{name}}。",
