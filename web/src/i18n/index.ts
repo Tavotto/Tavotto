@@ -97,35 +97,38 @@ const SECONDARY_BUNDLES = import.meta.glob<{ default: Record<string, unknown> }>
 
 const loading = new Map<Locale, Promise<void>>()
 
+/** 只取 glob 自己列出的键：locale 来自本机存储 / 地址栏，规范化之后也只按自有键查；查不到 = 这门没有这个命名空间，走回退链 */
+function bundleLoader(locale: Locale, ns: Namespace) {
+  const key = `./locales/${locale}/${ns}.json`
+  return Object.hasOwn(SECONDARY_BUNDLES, key) ? SECONDARY_BUNDLES[key] : undefined
+}
+
+/** 还没装进实例的命名空间。逐个判：只看 `common` 的话，别的分块加载失败也会被当成装完了，再也不重试 */
+function missingNamespaces(locale: Locale): Namespace[] {
+  if (isPrimaryLocale(locale) || !(SECONDARY_LOCALES as readonly string[]).includes(locale)) return []
+  return NAMESPACES.filter((ns) => bundleLoader(locale, ns) && !i18n.hasResourceBundle(locale, ns))
+}
+
 /**
  * 把一门二档语言的 8 个命名空间装进实例（一档已在 resources 里，直接返回）。
  *
  * 幂等、并发安全（同一门只加载一次）；**加载失败不抛**——界面走回退链显示 en-US，
- * 下次切换再试。装进之后 react-i18next 经 `bindI18nStore: 'added'` 自动重渲染，
+ * 下次切换只补没装上的那几块。装进之后 react-i18next 经 `bindI18nStore: 'added'` 自动重渲染，
  * 所以先挂载、后到位的入口（MCP 画布、playground）也会换成正确的语言。
  */
 export function ensureLocaleLoaded(locale: Locale): Promise<void> {
-  if (isPrimaryLocale(locale) || i18n.hasResourceBundle(locale, DEFAULT_NS)) return Promise.resolve()
-  if (!(SECONDARY_LOCALES as readonly string[]).includes(locale)) return Promise.resolve()
+  const missing = missingNamespaces(locale)
+  if (missing.length === 0) return Promise.resolve()
   const pending = loading.get(locale)
   if (pending) return pending
-  const job = Promise.all(
-    NAMESPACES.map(async (ns) => {
-      // 只取 glob 自己列出的那几个键：locale 来自本机存储 / 地址栏，规范化之后也只按自有键查，
-      // 查不到（或不是加载函数）就当这门没有这个命名空间，界面走回退链
-      const key = `./locales/${locale}/${ns}.json`
-      if (!Object.hasOwn(SECONDARY_BUNDLES, key)) return
-      const load = SECONDARY_BUNDLES[key]
-      if (typeof load !== 'function') return
-      const mod = await load()
+  const job = Promise.allSettled(
+    missing.map(async (ns) => {
+      const mod = await bundleLoader(locale, ns)!()
       i18n.addResourceBundle(locale, ns, mod.default, true, true)
     }),
-  ).then(
-    () => undefined,
-    () => {
-      loading.delete(locale)
-    },
-  )
+  ).then(() => {
+    loading.delete(locale)
+  })
   loading.set(locale, job)
   return job
 }
@@ -203,17 +206,21 @@ export function applyLocale(next: Locale): Promise<void> {
   return switchTo(next)
 }
 
+let switchSeq = 0
+
 /**
  * 切到 next。资源已在内存里（一档、或二档已装过）就**同步**换——调用方
  * 紧接着 `t()` 拿到的就是新语言，与改造前一致；二档首次切过去才等加载完。
+ * 等的这段时间里又切了别的语言：只认最后一次，先前那次装完也不再换（资源留着，下次直接用）。
  */
 function switchTo(next: Locale): Promise<void> {
+  const seq = ++switchSeq
   const commit = () => {
     applyDocumentLang(next)
     return i18n.changeLanguage(next).then(() => undefined)
   }
-  if (isPrimaryLocale(next) || i18n.hasResourceBundle(next, DEFAULT_NS)) return commit()
-  return ensureLocaleLoaded(next).then(commit)
+  if (missingNamespaces(next).length === 0) return commit()
+  return ensureLocaleLoaded(next).then(() => (seq === switchSeq ? commit() : undefined))
 }
 
 /** 当前语言（永远是受支持的十一门之一）。 */

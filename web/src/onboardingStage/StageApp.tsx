@@ -15,7 +15,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useProjectStore } from '@/store/projectStore'
 import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
-import { applyLocale, currentLocale } from '@/i18n'
+import { applyLocale } from '@/i18n'
 import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
@@ -151,8 +151,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
 
   // 舞台的语言跟外层走（外层每条命令都带着它此刻的界面语言）：只换实例语言、不写偏好——舞台不自己读存储里的语言偏好
   // （隔离层下读到的是开局复制的内存副本，与外层此刻的语言未必一致）。排在放快照之前：这一刻放好时界面已是这门语言
+  // 不先比 `currentLocale()`：上一门还在加载时切回原来那门，比出来「没变」就不会作废那次加载，装完又被换走
   useLayoutEffect(() => {
-    if (currentLocale() !== cmd.locale) void applyLocale(cmd.locale)
+    void applyLocale(cmd.locale)
   }, [cmd.locale])
 
   // 换时刻 = 把那一刻的全部 store 状态放回去；同一时刻里换预览只走真动作。
