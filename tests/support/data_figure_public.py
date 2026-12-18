@@ -159,6 +159,12 @@ def structure_misses(case: dict, got: dict) -> list[str]:
     out = []
     if st.get("x") and got.get("x") is not None and not _same(got["x"], st["x"]):
         out.append(f"结构：横轴 {got['x']!r}，应为 {st['x']!r}")
+    if (
+        st.get("replicate_index")
+        and got.get("x") is not None
+        and _same(got["x"], st["replicate_index"])
+    ):
+        out.append(f"结构：重复编号 {got['x']!r} 当了横轴")
     bad = [y for y in got.get("y") or [] if any(_same(y, n) for n in st.get("not_y", ()))]
     if bad:
         out.append(f"结构：{bad} 不该当纵轴")

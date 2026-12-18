@@ -315,8 +315,8 @@
     ],
     "x": "Rel. cell cycle"
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "wrong",
+   "cause": "wrong_method",
    "structure": {
     "region": "A1:I21",
     "header_rows": [
@@ -638,8 +638,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "wrong",
+   "cause": "wrong_method",
    "structure": {
     "region": "B5:F11",
     "header_rows": [

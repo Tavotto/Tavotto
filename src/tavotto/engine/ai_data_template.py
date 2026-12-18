@@ -71,6 +71,7 @@ from .ai_data_figure import (
     parse_when,
     percent_mixed_columns,
     percent_scale_mismatch,
+    region_cells,
     resolve_header,
     settle_percent_scale,
     table_from_text,
@@ -122,14 +123,17 @@ def read_delimited(path, delimiter, header_row=None, units_row=False, no_header=
     return header, rows
 
 
-def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None):
+def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region=None):
     """XLSX 一张表 → `(表头, 数据行)`：读法就是内嵌的 `XlsxBook`（与 Tavotto 的 `xlsxread` 同一份源码）。`header_row`（工作表里的行号，1 起）不给 =
     第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。`units_row` 真 = 列名行后紧跟的
     那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
-    照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。"""
+    照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。`region`（`"B5:F11"`）= 只读工作表里的这一块（ADR 0247 P1：旁边是标题 /
+    统计结论），先裁再找表头；只在这种表上写进脚本。"""
     with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
+    if region is not None:
+        numbers, cells = region_cells(numbers, cells, region)  # noqa: F821 - 公共模块里同源的那一份
     table = [
         r
         for n, r in zip(numbers, cells)
@@ -1939,6 +1943,7 @@ RUNTIME_FUNCTIONS = (
     jsonl_text,
     fill_header,
     layered_table,
+    region_cells,
     NamelessTailData,
     nameless_tail,
     cut_tail,
@@ -3656,11 +3661,16 @@ def _value_label(recipe, summary) -> str:
 def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     """XLSX 读表那一句：摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     row = entry.summary.header_row
+    region = entry.summary.region
     if (
         entry.summary.header_layers is not None
     ):  # 几层表头 / 分隔列（ADR 0246）：只在这种表上多写，其余逐字不变
         depth, names, drop = entry.summary.header_layers
-        return f"read_xlsx({data}, {sheet}, {row!r}, False, ({depth!r}, {list(names)!r}, {list(drop)!r}))"
+        layers = f"({depth!r}, {list(names)!r}, {list(drop)!r})"
+        tail = f", {region!r}" if region is not None else ""
+        return f"read_xlsx({data}, {sheet}, {row!r}, False, {layers}{tail})"
+    if region is not None:  # 只读工作表里的一块（ADR 0247 P1）：同理，只在这种表上多写
+        return f"read_xlsx({data}, {sheet}, {row!r}, {bool(entry.summary.units_row)!r}, None, {region!r})"
     if entry.summary.units_row:  # 同理：只在认出单位行时才多写
         return f"read_xlsx({data}, {sheet}, {row!r}, True)"
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
