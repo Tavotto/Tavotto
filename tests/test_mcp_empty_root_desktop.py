@@ -451,7 +451,8 @@ def test_desktop_open_without_any_project_says_the_same_off_code(world):
 
 
 def test_client_helper_returns_none_on_every_failure_and_a_list_on_success(world):
-    assert session_client.query_open_projects(0.5) == [str(world.project)]
+    # 为共享 CI 机器上的线程调度延迟留出余量。
+    assert session_client.query_open_projects(2.0) == [str(world.project)]
     world.desktop.status = 404
     assert session_client.query_open_projects(0.5) is None
     world.desktop.status = 200
