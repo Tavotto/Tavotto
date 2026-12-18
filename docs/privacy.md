@@ -856,7 +856,7 @@ When you activate Pro, Tavotto sends your activation code or licence number to `
 
 While a licence is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the licence expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the licence has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
 
-When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. Payment itself is handled by the payment provider, not by Tavotto.
+When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. When you choose to manage automatic renewal, it sends your licence number and interface language to open the payment provider's management page. Payment itself is handled by the payment provider, not by Tavotto.
 
 After a licence is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
 
