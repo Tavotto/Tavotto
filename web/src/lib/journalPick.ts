@@ -23,6 +23,7 @@ import {
   type JournalFieldSource,
   type JournalSummary,
 } from './journals'
+import { pickLabel } from './pageColumns'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from './pageRange'
 import { derivePageColumns, type PageColumnSpec } from './profile'
 import { bindingFor, builtinEntryById, type JournalPrev, type JournalRef, type SpecBinding } from './specBinding'
@@ -165,7 +166,7 @@ export function fieldLabel(path: string): string {
   return text === `journal.${key}` || text === key ? (path.split('.').at(-1) ?? path) : text
 }
 
-const labelOf = (c: PageColumnSpec) => (currentLocale() === 'en-US' ? c.label.en : c.label.zh)
+const labelOf = (c: PageColumnSpec) => pickLabel(c.label)
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100)
 

@@ -20,7 +20,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Download, Ellipsis, Plus, RotateCcw, Trash2, Upload, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { currentLocale, msg, t as translate } from '@/i18n'
+import { msg, t as translate } from '@/i18n'
+import { pickLabel } from '@/lib/pageColumns'
 import type { ProfileKind, ProfileRecord } from '@/lib/api'
 import {
   profileName,
@@ -154,7 +155,7 @@ function draftColumns(draft: Record<string, unknown> | null): PageColumnSpec[] |
   return Array.isArray(cols) && cols.length ? (cols as PageColumnSpec[]) : null
 }
 
-const columnLabel = (c: PageColumnSpec) => (currentLocale() === 'en-US' ? c.label.en : c.label.zh)
+const columnLabel = (c: PageColumnSpec) => pickLabel(c.label)
 
 /**
  * 改一栏的宽度。栏位是页宽判据的权威（`derivePageColumns` 先看它），所以从期刊复制来的规范**改的是栏位本身**；

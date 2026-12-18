@@ -61,9 +61,11 @@ Onboarding 与空状态一律往这一刻引，不先教别的。
 - **全部本机运行**；插件装进本地 `~/.codex`，云端会话看不到工具。
 - **运行环境**：Python 3.10–3.14；worker 依赖 matplotlib ≥3.8,<3.12（发行与实验室
   验证档 3.11；开发机往往不是发行档）；`tavotto run`（接手用户项目 .venv）为 Beta。
-- **语言**：zh-CN / en-US 两档同为一等公民，默认 zh-CN，系统语言为第三种时落到
-  en-US。用户自己的内容（项目名、文件名、脚本、图内文字、matplotlib 输出）永远不翻。
-  **任何界面评审都要两档各看一份**（2026-09-12 确认）。
+- **语言**：一档 zh-CN / en-US，同为一等公民，默认 zh-CN；二档 ja-JP、ko-KR、zh-TW、
+  es-ES、fr-FR、de-DE、pt-BR、ru-RU、it-IT，完整翻译随版发布，新文案可以先缺、运行时回退
+  en-US。系统语言不在这十一门里时落到 en-US。用户自己的内容（项目名、文件名、脚本、图内文字、
+  matplotlib 输出）永远不翻。**任何界面评审都要一档两门各看一份**（2026-09-12 确认）；涉及紧位置
+  （顶栏、右栏、徽标）的改动再加看 de-DE 一份。
 
 ## Capabilities and Constraints
 
@@ -83,7 +85,7 @@ locator、FancyArrowPatch……），不另起一套出版语言。理由：写�
 **硬约束**：
 - 产品名只能来自 `web/src/lib/brand.ts` / `engine/brand.py`；界面与导出格式不得手写。
 - 支持矩阵唯一权威 `docs/support-matrix.json`；宣传文案不得超出它。
-- 新增文案必须双语齐全（`pnpm i18n:check` 是 CI 硬门禁）。
+- 新增文案必须中英齐全（`pnpm i18n:check` 是 CI 硬门禁）；二档语言只查结构（占位符、复数形态、多余 key），缺译在发版前统一补齐。
 - 注释里不写完整的 Tailwind 类名（扫描器会把它编进产物 CSS）。
 - 控件可访问名是类型必填的（`Toggle` / `ColorField`）。
 - 横向溢出只认 `web/e2e/overflow.ts` 那一把尺子。

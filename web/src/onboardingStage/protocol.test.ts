@@ -25,7 +25,7 @@ describe('外层 → 舞台：StageCommand', () => {
     ['类型不对', { reset: '1' }],
     ['缺字段', { finale: undefined }],
     ['缺语言', { locale: undefined }],
-    ['不支持的语言', { locale: 'ja-JP' }],
+    ['不支持的语言', { locale: 'nl-NL' }],
     ['语言写法不规范', { locale: 'en' }],
   ])('%s：整条丢掉', (_name, patch) => {
     expect(isStageCommand({ ...IDLE_COMMAND, ...patch })).toBe(false)

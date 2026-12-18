@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { msg, setLocale, SUPPORTED_LOCALES, LOCALE_LABELS, t as translate } from '@/i18n'
+import { msg, setLocale, LOCALE_LABELS, LOCALE_LANG_ATTR, LOCALE_MENU_ORDER, type Locale, t as translate } from '@/i18n'
 import { useLocale } from '@/i18n/react'
 import {
   ensureTutorialStatus,
@@ -85,14 +85,20 @@ function LanguageAndLayout() {
         {/*
           语言：选完立刻生效（i18next 的 languageChanged 会让整棵树重渲染），
           偏好写在独立的 tavotto.locale 里，不进任何文档或项目数据。
+          十一门按 LOCALE_MENU_ORDER 排（简体、繁体、English 在前，其余按自称）；每项都用该语言自称，
+          并标上 lang：读屏器按对应语言发音，日文、繁中选项用各自的字形（index.css 的 :lang 字体栈）。
         */}
         <SettingRow label={st('general.language')} data-settings-anchor="general.language">
           <Select
             className="w-full"
             ariaLabel={st('general.language')}
             value={locale}
-            onChange={(v) => void setLocale(v as (typeof SUPPORTED_LOCALES)[number])}
-            options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+            onChange={(v) => void setLocale(v as Locale)}
+            options={LOCALE_MENU_ORDER.map((l) => ({
+              value: l,
+              label: <span lang={LOCALE_LANG_ATTR[l]}>{LOCALE_LABELS[l]}</span>,
+              searchText: LOCALE_LABELS[l],
+            }))}
           />
         </SettingRow>
         <SettingRow label={st('general.layout')} data-settings-anchor="general.layout">

@@ -10,6 +10,11 @@ import zhWorkspace from '@/i18n/locales/zh-CN/workspace.json'
 import enWorkspace from '@/i18n/locales/en-US/workspace.json'
 import zhCommon from '@/i18n/locales/zh-CN/common.json'
 import enCommon from '@/i18n/locales/en-US/common.json'
+import jaWorkspace from '@/i18n/locales/ja-JP/workspace.json'
+import jaCommon from '@/i18n/locales/ja-JP/common.json'
+import twWorkspace from '@/i18n/locales/zh-TW/workspace.json'
+import deWorkspace from '@/i18n/locales/de-DE/workspace.json'
+import { SUPPORTED_LOCALES } from '@/i18n/locale'
 
 const TIMEOUT_MS = 20_000
 
@@ -130,6 +135,31 @@ describe('index.html 开机看门狗', () => {
     vi.useRealTimers()
   })
 
+  it('二档语言：手动选的日语、系统繁中都说自己的语言（同 normalizeLocale 的规则）', () => {
+    const s1 = memoryStorage()
+    s1.map.set('tavotto.bootRetry', '1')
+    const ja = run({ languages: ['zh-CN'], stored: 'ja-JP', session: s1 })
+    ja.win.__tavottoBoot!.fail()
+    expect(ja.root.textContent).toContain(jaWorkspace.boot.loadFailed)
+    expect(ja.root.textContent).toContain(jaCommon.actions.reload)
+    vi.useRealTimers()
+
+    const s2 = memoryStorage()
+    s2.map.set('tavotto.bootRetry', '1')
+    const tw = run({ languages: ['zh-Hant-HK'], session: s2 })
+    tw.win.__tavottoBoot!.fail()
+    expect(tw.root.textContent).toContain(twWorkspace.boot.loadFailed)
+    vi.useRealTimers()
+
+    // 认不出的语言（荷兰语）跳过，落到下一个认得的
+    const s3 = memoryStorage()
+    s3.map.set('tavotto.bootRetry', '1')
+    const nl = run({ languages: ['nl-NL', 'de-AT'], session: s3 })
+    nl.win.__tavottoBoot!.fail()
+    expect(nl.root.textContent).toContain(deWorkspace.boot.loadFailed)
+    vi.useRealTimers()
+  })
+
   it('sessionStorage 用不了：直接显示提示，不会陷入重载循环', () => {
     const { win, root, reload } = run({ session: memoryStorage(true) })
     win.__tavottoBoot!.fail()
@@ -164,9 +194,13 @@ describe('看门狗文案由构建插件从 locale JSON 搬运', () => {
   })
 
   it('嵌入的文案就是 locale JSON 里那两句（不另写一份）', () => {
-    expect(bootCopy()).toEqual({
-      'zh-CN': { text: zhWorkspace.boot.loadFailed, reload: zhCommon.actions.reload },
-      'en-US': { text: enWorkspace.boot.loadFailed, reload: enCommon.actions.reload },
-    })
+    const copy = bootCopy()
+    expect(copy['zh-CN']).toEqual({ text: zhWorkspace.boot.loadFailed, reload: zhCommon.actions.reload })
+    expect(copy['en-US']).toEqual({ text: enWorkspace.boot.loadFailed, reload: enCommon.actions.reload })
+    expect(copy['ja-JP']).toEqual({ text: jaWorkspace.boot.loadFailed, reload: jaCommon.actions.reload })
+  })
+
+  it('十一门界面语言都带着（与 SUPPORTED_LOCALES 同一个闭集）', () => {
+    expect(Object.keys(bootCopy()).sort()).toEqual([...SUPPORTED_LOCALES].sort())
   })
 })

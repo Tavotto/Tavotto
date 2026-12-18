@@ -22,7 +22,7 @@ import { CanvasTabs } from '@/components/CanvasTabs'
 import { Inspector } from '@/components/inspector/Inspector'
 import { TopBar } from '@/components/TopBar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { DEFAULT_LOCALE, i18n, resources } from '@/i18n'
+import { DEFAULT_LOCALE, SECONDARY_LOCALES, ensureLocaleLoaded, i18n, resources } from '@/i18n'
 import type { Namespace } from '@/i18n'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject } from '@/types/document'
@@ -141,6 +141,29 @@ describe('紧位置的英文文案有字数上限', () => {
       if (text.length > Math.ceil(max / 2)) over.push(`${ns}:${key}「${text}」（${where}）`)
     }
     expect(over).toEqual([])
+  })
+})
+
+/**
+ * 二档九门：同一套预算（拉丁、西里尔字母用英文预算，ja / ko / zh-TW 折半），**超出只报警告、不失败**——
+ * 二档是结构门禁（附录 A §8.4）。有些词没有更短的地道说法（俄语「Прямоугольник」），硬边界位置
+ * 的实际放不放得下以 e2e/i18n.spec.ts 的真浏览器测量为准；这里把超出的条目列在测试输出里，评审看得见。
+ */
+describe('二档语言的紧位置字数（只警告）', () => {
+  it('列出超预算的条目；键都在（缺的回退 en-US，不算超）', async () => {
+    const over: string[] = []
+    for (const locale of SECONDARY_LOCALES) {
+      await ensureLocaleLoaded(locale)
+      const cjk = /^(ja|ko|zh)/.test(locale)
+      for (const [ns, key, max, where] of BUDGETS) {
+        const text = i18n.getResource(locale, ns, key) as unknown
+        if (typeof text !== 'string') continue
+        const limit = cjk ? Math.ceil(max / 2) : max
+        if (text.length > limit) over.push(`${locale} ${ns}:${key}「${text}」${text.length}/${limit}（${where}）`)
+      }
+    }
+    if (over.length) console.warn(`二档语言紧位置超预算 ${over.length} 条（不失败）：\n  ${over.join('\n  ')}`)
+    expect(Array.isArray(over)).toBe(true)
   })
 })
 

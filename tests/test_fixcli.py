@@ -251,7 +251,15 @@ def test_prompt_is_the_same_text_as_the_builtin_loop_plus_a_cli_note(box):
 
 @pytest.mark.parametrize(
     ("locale", "language"),
-    [("zh-CN", "Simplified Chinese"), ("zh", "Simplified Chinese")],
+    [
+        ("zh-CN", "Simplified Chinese"),
+        ("zh", "Simplified Chinese"),
+        ("zh-TW", "Traditional Chinese"),
+        ("zh-Hant-HK", "Traditional Chinese"),
+        ("ja-JP", "Japanese"),
+        ("fr-FR", "French"),
+        ("pt-PT", "Brazilian Portuguese"),
+    ],
 )
 def test_the_ui_language_reaches_both_wires(box, locale, language):
     """中文界面里 AI 写给用户的话（propose_fix 理由、finish 总结…）要是中文：内置循环与 CLI 同一段语言规则。"""
@@ -264,7 +272,7 @@ def test_the_ui_language_reaches_both_wires(box, locale, language):
     assert rule in text.split("Current preparation report")[0]
 
 
-@pytest.mark.parametrize("locale", ["en-US", "en", "fr-FR", "", None, 3, ["zh"]])
+@pytest.mark.parametrize("locale", ["en-US", "en", "nl-NL", "", None, 3, ["zh"]])
 def test_english_or_unknown_ui_language_adds_nothing(locale):
     assert fixsession.language_rule(locale) == ""
 

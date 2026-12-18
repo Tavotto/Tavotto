@@ -52,6 +52,53 @@ const LOCALES = [
     undo: 'Undo',
     foreign: '选择项目',
   },
+  /*
+   * 二档挑三门走同一遍（附录 A §8.5）：de-DE 最长（中位长度是英文的 1.3 倍），ru-RU 是西里尔字母且复数四档，
+   * ja-JP 走 CJK 字体栈与无空格断行。二档资源是懒加载的分块——这三门同时证明「挂载前分块已到位」：
+   * 第一屏就是这门语言，没有先闪一帧英文或 key。
+   */
+  {
+    tag: 'de-DE',
+    picker: 'Projekt auswählen',
+    create: 'Neues Projekt',
+    pathLabel: 'Projektpfad',
+    open: 'Öffnen',
+    export: 'Exportieren',
+    settings: 'Einstellungen',
+    language: 'Sprache',
+    emptyCanvas: /Dieser Ordner enthält \d+ Abbildung(en)?/,
+    text: 'Text',
+    undo: 'Widerrufen',
+    foreign: 'Choose a project',
+  },
+  {
+    tag: 'ru-RU',
+    picker: 'Выбор проекта',
+    create: 'Новый проект',
+    pathLabel: 'Путь к проекту',
+    open: 'Открыть',
+    export: 'Экспорт',
+    settings: 'Настройки',
+    language: 'Язык',
+    emptyCanvas: /В этой папке \d+ рисун(ок|ка|ков)/,
+    text: 'Текст',
+    undo: 'Отменить',
+    foreign: 'Choose a project',
+  },
+  {
+    tag: 'ja-JP',
+    picker: 'プロジェクトを選択',
+    create: '新規プロジェクト',
+    pathLabel: 'プロジェクトのパス',
+    open: '開く',
+    export: 'エクスポート',
+    settings: '設定',
+    language: '言語',
+    emptyCanvas: /このフォルダーには \d+ 枚の図があります/,
+    text: 'テキスト',
+    undo: '取り消す',
+    foreign: '选择项目',
+  },
 ] as const
 
 const LOCALE_KEY = 'tavotto.locale'
@@ -101,6 +148,9 @@ for (const L of LOCALES) {
       await dialog.getByRole('combobox', { name: L.language }).click()
       await expect(page.getByRole('option', { name: '简体中文' })).toHaveCount(1)
       await expect(page.getByRole('option', { name: 'English' })).toHaveCount(1)
+      // 十一门都在，日语那一项标了 lang（读屏器发音、日本字形）
+      await expect(page.getByRole('option')).toHaveCount(11)
+      await expect(page.getByRole('option', { name: '日本語' }).locator('[lang="ja"]')).toHaveCount(1)
       await page.keyboard.press('Escape') // 关下拉
       await expect(page.getByRole('option', { name: 'English' })).toHaveCount(0)
       await page.keyboard.press('Escape') // 关设置
@@ -244,5 +294,68 @@ test.describe('英文界面的排版', () => {
       return h.scrollWidth - h.clientWidth
     })
     expect(header, '顶栏被长项目名撑开了').toBeLessThanOrEqual(1)
+  })
+})
+
+/**
+ * 二档最长的两门在断点下限（1024 宽）也不撑破：与上面英文那条同一套量法（附录 A §8.5）。
+ * 德语长复合词（Abbildungsbearbeitung）、俄语长词（Прямоугольник）都在这两门里；
+ * ja-JP 另外核界面字体栈换成了日文字形（index.css 的 :root:lang(ja)）。
+ */
+for (const [tag, exportName] of [
+  ['de-DE', 'Exportieren'],
+  ['ru-RU', 'Экспорт'],
+] as const) {
+  test.describe(`${tag} 界面的排版`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(([key, t]) => window.localStorage.setItem(key, t), [LOCALE_KEY, tag] as const)
+    })
+
+    test('1024px 下顶栏 / 右栏 / 标签条都不横向溢出', async ({ app, page }) => {
+      await page.setViewportSize({ width: 1024, height: 700 })
+      const a = await app()
+      await page.goto(a.baseURL)
+      await expect(page.getByRole('button', { name: exportName, exact: true })).toBeVisible({ timeout: 30_000 })
+      await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
+      await waitForFigureEdit(page)
+      await page.waitForFunction(
+        () => [...document.querySelectorAll('aside')].every((a) => a.getAnimations().length === 0),
+        undefined,
+        { timeout: 10_000 },
+      )
+      const bodyOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(bodyOverflow, 'body 出现了横向滚动').toBeLessThanOrEqual(0)
+      const overflowing = await page.evaluate(() => {
+        const sel = ['header', 'aside', '[role="tablist"]', '[role="toolbar"]']
+        const out: string[] = []
+        for (const s of sel) {
+          for (const el of document.querySelectorAll<HTMLElement>(s)) {
+            if (el.scrollWidth - el.clientWidth > 1) {
+              out.push(`${s} → scrollWidth=${el.scrollWidth} clientWidth=${el.clientWidth}`)
+            }
+          }
+        }
+        return out
+      })
+      expect(overflowing).toEqual([])
+    })
+  })
+}
+
+test.describe('ja-JP 的界面字体', () => {
+  test('界面字体栈换成日文字形，画布文字字体不跟界面语言走', async ({ app, page }) => {
+    await page.addInitScript(([key]) => window.localStorage.setItem(key, 'ja-JP'), [LOCALE_KEY] as const)
+    const a = await app({ noProject: true })
+    await page.goto(a.baseURL)
+    await expect(page.getByRole('main', { name: 'プロジェクトを選択' })).toBeVisible({ timeout: 30_000 })
+    const fonts = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement)
+      return { sans: cs.getPropertyValue('--font-sans'), doc: cs.getPropertyValue('--font-doc') }
+    })
+    expect(fonts.sans).toContain('Hiragino Sans')
+    expect(fonts.sans).not.toContain('PingFang SC')
+    expect(fonts.doc).toContain('Times New Roman')
   })
 })

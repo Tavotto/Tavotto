@@ -22,6 +22,7 @@ import time
 from . import (
     agentobjects,
     layoutannotate as la,
+    locales,
     mechanism,
     referenceimage,
     vectoredit as ve,
@@ -183,16 +184,10 @@ def measure_scene(canvas: dict, measure) -> dict:
     }
 
 
-#: 界面语言 → 模型写 `unhandled.reason` 用的语言名（只认这几个，其余当中文；前端的界面语言就这两种）
-REASON_LANGUAGES = {"zh-CN": "简体中文", "en-US": "English"}
-
-
-def reason_language(locale: object) -> str:
-    return (
-        REASON_LANGUAGES.get(locale, REASON_LANGUAGES["zh-CN"])
-        if isinstance(locale, str)
-        else "简体中文"
-    )
+#: 界面语言 → 模型写 `unhandled.reason` 用的语言名。唯一出处 `locales.REASON_LANGUAGES` / `locales.reason_language`
+#: （先经 `normalize_ui_locale` 归档；没带 = 简体中文，带了认不出 = English），这里只是别名，`layoutarrange` 同用这一份
+REASON_LANGUAGES = locales.REASON_LANGUAGES
+reason_language = locales.reason_language
 
 
 def system_prompt(locale: str | None = None) -> str:

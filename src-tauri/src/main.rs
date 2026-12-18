@@ -1313,9 +1313,10 @@ fn help_link(id: &str, locale: i18n::Locale) -> Option<String> {
     match id {
         "help-docs" => Some(format!(
             "{WEBSITE_URL}{}",
+            // 与 brand.ts 同一口径：只有简体中文去中文页，其余（含繁体与二档各语）一律英文页
             match locale {
                 i18n::Locale::ZhCn => "/zh/support/",
-                i18n::Locale::EnUs => "/support/",
+                _ => "/support/",
             }
         )),
         _ => None,

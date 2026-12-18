@@ -532,8 +532,11 @@ def test_unhandled_reason_language_follows_the_ui_locale(env):
     for locale, word in (
         ("en-US", "English"),
         ("zh-CN", "简体中文"),
+        ("ja-JP", "日本語"),
+        ("zh-Hant-HK", "繁體中文（台灣）"),
         (None, "简体中文"),
-        ("xx", "简体中文"),
+        # 带了但认不出：与前端「十一门之外落 en-US」一致（2026-12-18 起；之前落简体中文）
+        ("xx", "English"),
     ):
         model.calls.clear()
         body = {"canvas": _canvas(), "instruction": "放大", "selection": ["t_user0001"]}
@@ -545,8 +548,9 @@ def test_unhandled_reason_language_follows_the_ui_locale(env):
         system = model.calls[0]["system"]
         assert f"`reason` 用 {word} 写一句话" in system, locale
         # 另一种语言的名字不能出现在要求里
-        other = "English" if word != "English" else "简体中文"
-        assert f"`reason` 用 {other} 写一句话" not in system, locale
+        for other in ("English", "简体中文", "日本語"):
+            if other != word:
+                assert f"`reason` 用 {other} 写一句话" not in system, locale
 
 
 def test_instruction_mode_with_nothing_doable_returns_an_empty_ready_plan(env):

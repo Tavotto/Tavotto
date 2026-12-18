@@ -71,8 +71,31 @@ export const STAGE_TEMPLATES: readonly StageTemplate[] = ['line_band', 'scatter_
 /**
  * 界面语言（与 `@/i18n` 的 `SUPPORTED_LOCALES` 同一个闭集，`protocol.test.ts` 核两边一致；本模块不 import 应用模块，所以在这里写一份）
  */
-export type StageLocale = 'zh-CN' | 'en-US'
-export const STAGE_LOCALES: readonly StageLocale[] = ['zh-CN', 'en-US']
+export type StageLocale =
+  | 'zh-CN'
+  | 'en-US'
+  | 'ja-JP'
+  | 'ko-KR'
+  | 'zh-TW'
+  | 'es-ES'
+  | 'fr-FR'
+  | 'de-DE'
+  | 'pt-BR'
+  | 'ru-RU'
+  | 'it-IT'
+export const STAGE_LOCALES: readonly StageLocale[] = [
+  'zh-CN',
+  'en-US',
+  'ja-JP',
+  'ko-KR',
+  'zh-TW',
+  'es-ES',
+  'fr-FR',
+  'de-DE',
+  'pt-BR',
+  'ru-RU',
+  'it-IT',
+]
 
 /**
  * 舞台一开始用哪种语言：外层把它放进 iframe 地址（`/?stage=1&locale=en-US`），舞台在挂任何界面之前就定下，

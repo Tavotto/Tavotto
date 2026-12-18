@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
+import { formatBytes } from '@/i18n/format'
 import { buildSendPayload, NO_DETAIL_OPTIONS, type DetailOptions } from '@/diagnostics/detail'
 import {
   cancelDiagSend,
@@ -63,12 +64,6 @@ const failureText = (code: string | undefined): string =>
     ns: 'dialogs',
     defaultValue: translate('settings.diagnostics.send.failure.unexpected_response', { ns: 'dialogs' }),
   })
-
-function formatBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`
-  if (n >= 1024) return `${Math.max(1, Math.round(n / 1024))} KiB`
-  return `${n} B`
-}
 
 /** 「请在 N 分钟 / 小时后再试」；没有 Retry-After 就不说。 */
 function retryText(seconds: number | null | undefined): string | null {

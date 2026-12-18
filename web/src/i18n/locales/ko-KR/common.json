@@ -1,0 +1,76 @@
+{
+  "actions": {
+    "appMenu": "메뉴",
+    "cancel": "취소",
+    "clearSearch": "검색 지우기",
+    "close": "닫기",
+    "continue": "계속",
+    "copy": "복사",
+    "delete": "삭제",
+    "refresh": "새로 고침",
+    "reload": "다시 로드",
+    "save": "저장",
+    "windowMaximize": "최대화",
+    "windowMinimize": "최소화",
+    "windowRestore": "이전 크기로"
+  },
+  "colorField": {
+    "picker": "{{label}}: 색상 선택기",
+    "none": "없음",
+    "open": "{{label}}: 색상",
+    "hex": "{{label}}: 16진수 코드",
+    "documentColors": "이 레이아웃의 색상",
+    "recent": "최근 사용",
+    "system": "시스템 색상 선택기…",
+    "palette": "색상",
+    "figureColors": "그림 색상",
+    "recommended": "권장",
+    "recommendedTip": "과학 논문 그림에 널리 쓰이는 Okabe-Ito 색각 이상 배려 팔레트",
+    "recommendedTipJournal": "{{journal}}에는 색상 규정이 없어 Okabe-Ito 색각 이상 배려 팔레트를 권장합니다"
+  },
+  "count": {
+    "selectedObjects_other": "객체 {{count}}개 선택됨"
+  },
+  "keycap": {
+    "esc": "Esc"
+  },
+  "literal": "{{text}}",
+  "measure": {
+    "cmSize": "{{w}} × {{h}} cm",
+    "mm": "{{value}} mm",
+    "mmPair": "{{a}}, {{b}} mm",
+    "mmSize": "{{w}} × {{h}} mm",
+    "ppi": "{{value}} dpi",
+    "pxSize": "{{w}} × {{h}} px"
+  },
+  "mixed": "여러 값",
+  "notice": {
+    "details": "세부 정보",
+    "copied": "복사됨"
+  },
+  "objectType": {
+    "arrow": "화살표",
+    "emptyText": "빈 텍스트",
+    "panel": "그림",
+    "path": "패스",
+    "shape": "도형",
+    "text": "텍스트",
+    "unknown": "새 버전 객체",
+    "pathText": "패스 상의 텍스트"
+  },
+  "presetText": {
+    "annotation": "레이블",
+    "group": "그룹"
+  },
+  "shape": {
+    "brace": "중괄호",
+    "diamond": "마름모",
+    "ellipse": "타원",
+    "line": "직선",
+    "polygon": "다각형",
+    "rect": "직사각형",
+    "triangle": "삼각형",
+    "star": "별",
+    "arc": "호"
+  }
+}

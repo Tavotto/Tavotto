@@ -95,7 +95,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // ---- 帮助与诊断 ----
   { id: 'diagnostics.health', section: 'diagnostics', label: () => st('diagnostics.verdictLabel'), keywords: () => st('search.kw.health') },
   { id: 'diagnostics.report', section: 'diagnostics', label: () => st('diagnostics.reportTitle'), keywords: () => st('search.kw.diagnostics') },
-  // 「联系维护者」只在中文界面显示（判据与 `useWeComContactVisible` 同一个：界面语言），搜索也只在中文界面登记
+  // 「联系维护者」只在中文界面显示（判据与 `useWeComContactVisible` 同一个：界面语言），搜索也只在中文界面登记；
+  // 刻意只认 zh-CN，二档语言（含繁体）不登记
   { id: 'diagnostics.contact', section: 'diagnostics', label: () => st('diagnostics.send.contact.row'), keywords: () => st('search.kw.contact'), when: () => currentLocale() === 'zh-CN' },
   { id: 'diagnostics.perf', section: 'diagnostics', label: () => st('diagnostics.perfRow'), keywords: () => st('search.kw.dev'), anchors: ['diagnostics.perf', 'diagnostics.dev'] },
   // ---- 关于与更新 ----

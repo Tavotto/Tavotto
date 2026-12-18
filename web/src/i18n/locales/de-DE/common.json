@@ -1,0 +1,77 @@
+{
+  "actions": {
+    "appMenu": "Menü",
+    "cancel": "Abbrechen",
+    "clearSearch": "Suche löschen",
+    "close": "Schließen",
+    "continue": "Fortfahren",
+    "copy": "Kopieren",
+    "delete": "Löschen",
+    "refresh": "Aktualisieren",
+    "reload": "Neu laden",
+    "save": "Speichern",
+    "windowMaximize": "Maximieren",
+    "windowMinimize": "Minimieren",
+    "windowRestore": "Wiederherstellen"
+  },
+  "colorField": {
+    "picker": "{{label}}: Farbwähler",
+    "none": "Ohne",
+    "open": "{{label}}: Farben",
+    "hex": "{{label}}: Hex-Wert",
+    "documentColors": "In diesem Layout",
+    "recent": "Zuletzt verwendet",
+    "system": "Farbwähler des Systems …",
+    "palette": "Farben",
+    "figureColors": "Farben der Abbildung",
+    "recommended": "Empfohlen",
+    "recommendedTip": "Farbenblindfreundliche Okabe-Ito-Palette, verbreitet in wissenschaftlichen Abbildungen",
+    "recommendedTipJournal": "{{journal}} schreibt keine Farben vor; dies ist die farbenblindfreundliche Okabe-Ito-Palette"
+  },
+  "count": {
+    "selectedObjects_one": "{{count}} Objekt ausgewählt",
+    "selectedObjects_other": "{{count}} Objekte ausgewählt"
+  },
+  "keycap": {
+    "esc": "Esc"
+  },
+  "literal": "{{text}}",
+  "measure": {
+    "cmSize": "{{w}} × {{h}} cm",
+    "mm": "{{value}} mm",
+    "mmPair": "{{a}}; {{b}} mm",
+    "mmSize": "{{w}} × {{h}} mm",
+    "ppi": "{{value}} dpi",
+    "pxSize": "{{w}} × {{h}} px"
+  },
+  "mixed": "Gemischt",
+  "notice": {
+    "details": "Details",
+    "copied": "Kopiert"
+  },
+  "objectType": {
+    "arrow": "Pfeil",
+    "emptyText": "Leerer Text",
+    "panel": "Abbildung",
+    "path": "Pfad",
+    "shape": "Form",
+    "text": "Text",
+    "unknown": "Objekt aus neuerer Version",
+    "pathText": "Pfadtext"
+  },
+  "presetText": {
+    "annotation": "Beschriftung",
+    "group": "Gruppe"
+  },
+  "shape": {
+    "brace": "Klammer",
+    "diamond": "Raute",
+    "ellipse": "Ellipse",
+    "line": "Linie",
+    "polygon": "Polygon",
+    "rect": "Rechteck",
+    "triangle": "Dreieck",
+    "star": "Stern",
+    "arc": "Bogen"
+  }
+}

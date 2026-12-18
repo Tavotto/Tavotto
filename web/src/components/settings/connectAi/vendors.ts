@@ -7,7 +7,10 @@ import { sortVendors, type AiCapabilities, type AiConnection, type AiVendor, typ
 const LOGIN_AGENT: Record<string, string> = { chatgpt: 'codex', claude: 'claude' }
 export const loginAgentOf = (v: AiVendor, m?: AiVendorMethod): string => m?.agent ?? LOGIN_AGENT[v.id] ?? v.id
 
-/** 中文界面国内在前，其余海外在前（以界面语言为准，不看后端的 `locale_region` 提示） */
+/**
+ * 中文界面国内在前，其余海外在前（以界面语言为准，不看后端的 `locale_region` 提示）。
+ * **刻意只认 zh-CN**：繁体与其余二档语言的用户按海外在前排。
+ */
 export const isCnFirst = (): boolean => currentLocale() === 'zh-CN'
 
 /** 列表里出现的厂商：「自定义」另走手动入口；账号登录类 client_id 没配置（`available=false`）时不出现 */

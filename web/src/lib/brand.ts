@@ -8,6 +8,8 @@
  * 只认两代前的名字、却不认上一代的，那种半吊子状态比干净断裂更难解释。
  * 文档 schema 的迁移（`migrateToProject`，接受 schema 2/3）是另一回事，照旧。
  */
+import type { Locale } from '@/i18n/locale'
+
 export const PRODUCT_NAME = 'Tavotto'
 
 /** 付费版的名字（维护者 2026-11-24：中英文界面都叫 Pro）。界面任何地方不得手写，文案里写 `{{pro}}`、调用处传这个常量 */
@@ -19,8 +21,11 @@ export const REPO_URL = 'https://github.com/Tavotto/Tavotto'
 export const RELEASES_LATEST_URL = `${REPO_URL}/releases/latest`
 /** 隐私说明（设置页「关于与隐私」、首启遥测询问都链到它） */
 export const PRIVACY_DOC_URL = `${REPO_URL}/blob/main/docs/privacy.md`
-/** 「关于」页的「隐私政策」按界面语言打开对应版本（中文版是英文版的译本） */
-export const privacyDocUrl = (locale: 'zh-CN' | 'en-US'): string =>
+/**
+ * 「关于」页的「隐私政策」按界面语言打开对应版本（中文版是英文版的译本）。
+ * 只有简体中文与英文两版：简体中文界面去中文版，其余语言（含繁体与二档各语）一律英文版——下面两个官网页同一口径。
+ */
+export const privacyDocUrl = (locale: Locale): string =>
   locale === 'zh-CN' ? `${REPO_URL}/blob/main/docs/privacy.zh-CN.md` : PRIVACY_DOC_URL
 /**
  * 「在 Codex 里用 Tavotto（插件）」的使用指南（README 的章节锚点）。
@@ -41,10 +46,10 @@ export const FEEDBACK_EMAIL = 'feedback@tavotto.com'
  * 中文界面去官网的中文页，那一页同时给 Ko-fi 与爱发电两条路。
  */
 export const WEBSITE_URL = 'https://www.tavotto.com'
-export const supportPageUrl = (locale: 'zh-CN' | 'en-US'): string =>
+export const supportPageUrl = (locale: Locale): string =>
   `${WEBSITE_URL}${locale === 'zh-CN' ? '/zh/support/' : '/support/'}`
 /** 高级版价格页（四档通行证在那里选；应用内「购买」「续费」只是打开它） */
-export const premiumPageUrl = (locale: 'zh-CN' | 'en-US'): string =>
+export const premiumPageUrl = (locale: Locale): string =>
   `${WEBSITE_URL}${locale === 'zh-CN' ? '/zh/premium/' : '/premium/'}`
 export const CODEX_GUIDE_URL = `${REPO_URL}#using-tavotto-in-codex-plugin`
 

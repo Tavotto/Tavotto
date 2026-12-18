@@ -449,6 +449,49 @@
   --color-scrim: color-mix(in srgb, var(--color-shadow) 34%, transparent);
 }
 
+/* 界面字体按 <html lang> 换 CJK 字形（九种新语言接入，附录 A §7.3）：默认栈把 PingFang SC / 微软雅黑排在前面，
+   日文、繁中会被画成简体字形（「直」「骨」「写」写法不同），日本、台湾用户一眼就能看出来。
+   只换界面字体 --font-sans；--font-doc 是画布里用户自己的文字，不跟界面语言走。
+   拉丁字母部分与默认栈相同（SF Pro Text 在前），英文、数字的观感不变。 */
+:root {
+  --font-sans-ja:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+    'Meiryo', system-ui, sans-serif;
+  --font-sans-ko:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --font-sans-tc:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang TC', 'Helvetica Neue', 'Microsoft JhengHei UI',
+    'Microsoft JhengHei', system-ui, sans-serif;
+  --font-sans-sc:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', system-ui,
+    sans-serif;
+}
+:root:lang(ja) {
+  --font-sans: var(--font-sans-ja);
+}
+:root:lang(ko) {
+  --font-sans: var(--font-sans-ko);
+}
+:root:lang(zh-TW),
+:root:lang(zh-Hant) {
+  --font-sans: var(--font-sans-tc);
+}
+/* 单独标了 lang 的一小段（设置里语言选单的各项自称）：字体是继承下来的已算值，换变量不够，直接给 font-family */
+:not(:root)[lang|='ja'] {
+  font-family: var(--font-sans-ja);
+}
+:not(:root)[lang|='ko'] {
+  font-family: var(--font-sans-ko);
+}
+:not(:root)[lang='zh-Hant'],
+:not(:root)[lang|='zh-TW'] {
+  font-family: var(--font-sans-tc);
+}
+:not(:root)[lang='zh-Hans'],
+:not(:root)[lang|='zh-CN'] {
+  font-family: var(--font-sans-sc);
+}
+
 /* Tailwind v4 的 `-translate-x-1/2` 编译成**独立的 `translate` 属性**，不是
    `transform` 的一部分——所以居中的浮层（Dialog）套 pop-in 不会被动画的
    transform 顶掉，两者各走各的。别再「顺手」给关键帧补 translate(-50%,-50%)：

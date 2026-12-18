@@ -37,6 +37,7 @@ from . import (
     fixtools,
     folderrepair,
     hosted_ai,
+    locales,
     nativeggplot_setup,
     pool,
     telemetry,
@@ -339,16 +340,27 @@ def activity_detail(args: object) -> str:
     return ""
 
 
-#: 界面语言 → 用户看得到的那几句话（propose_fix / ask_user / finish …）用什么语言写。闭集：前端 `i18n.language` 的前缀；
+#: 界面语言 → 用户看得到的那几句话（propose_fix / ask_user / finish …）用什么语言写。闭集：键是 `locales.normalize_ui_locale`
+#: 归档后的界面语言（繁体中文 zh-TW / zh-Hant / zh-HK 先于简体判出，不当简体）；
 #: 英文与认不出的语言不加这一段（提示词本身是英文，模型默认就用英文写）
-UI_LANGUAGES = {"zh": "Simplified Chinese"}
+UI_LANGUAGES = {
+    "zh-CN": "Simplified Chinese",
+    "zh-TW": "Traditional Chinese (Taiwan)",
+    "ja-JP": "Japanese",
+    "ko-KR": "Korean",
+    "es-ES": "Spanish (Spain)",
+    "fr-FR": "French",
+    "de-DE": "German",
+    "pt-BR": "Brazilian Portuguese",
+    "ru-RU": "Russian",
+    "it-IT": "Italian",
+}
 
 
 def language_rule(locale: object) -> str:
-    """提示词里「用界面语言跟用户说话」那一段；认不出的 `locale` 回空串（不猜）。"""
-    if not isinstance(locale, str):
-        return ""
-    name = UI_LANGUAGES.get(locale.strip().lower().replace("_", "-").split("-")[0])
+    """提示词里「用界面语言跟用户说话」那一段；英文与认不出的 `locale` 回空串（不猜）。"""
+    code = locales.normalize_ui_locale(locale)
+    name = UI_LANGUAGES.get(code) if code else None
     if name is None:
         return ""
     return f"\nLANGUAGE. The user's interface is in {name}. Write every sentence the user will see in {name}: the \

@@ -3,7 +3,7 @@
 
 判据的主语是**发给模型的首条消息**（假模型记下它看到的 `history[0]`）：
 * 请求带 `locale`（`zh-CN` / `en_US` / `zh`）→ 首条消息有一行语言名；用户没写请求（默认那一句）时再多一句「用写给用户看的话按界面语言写」；
-* 没带 / 闭集外（`fr`、乱码、非字符串）→ 首条消息与没有这个功能时逐字相同（不猜、不报错）；
+* 没带 / 闭集外（`nl`、乱码、非字符串；十一门界面语言之外）→ 首条消息与没有这个功能时逐字相同（不猜、不报错）；
 * 「接着说」沿用会话起头记下的语言，新请求带了新的就以新的为准；
 * 语言代码之外的东西（`locale` 原文）不进首条消息。
 """
@@ -48,7 +48,19 @@ class Peek(Counting):
         ("ZH", "zh"),
         ("en-US", "en"),
         ("en_us", "en"),
-        ("fr-FR", None),
+        ("zh-TW", "zh-TW"),
+        ("zh-Hant", "zh-TW"),
+        ("zh_HK", "zh-TW"),
+        ("zh-Hans-HK", "zh"),
+        ("ja-JP", "ja"),
+        ("ko", "ko"),
+        ("es-MX", "es"),
+        ("fr-FR", "fr"),
+        ("de-DE", "de"),
+        ("pt-PT", "pt"),
+        ("ru-RU", "ru"),
+        ("it-IT", "it"),
+        ("nl-NL", None),
         ("", None),
         ("zh" * 20, None),
         (None, None),
@@ -74,13 +86,21 @@ def test_the_first_message_names_the_interface_language_and_nothing_else_of_the_
     assert "wrote no request" not in text and "Plot something" in text
 
 
+def test_traditional_chinese_is_not_named_as_simplified(root):
+    """繁体中文界面（zh-TW / zh-Hant-HK）的首条消息点名繁体，不能落成简体（与前端 `normalizeLocale` 同一归档）。"""
+    for locale in ("zh-TW", "zh-Hant-HK"):
+        text = first_message(root, locale=locale, instruction="Plot something")
+        assert "Interface language: Traditional Chinese (Taiwan) (zh-TW)." in text, locale
+        assert "Simplified Chinese" not in text, locale
+
+
 def test_with_no_user_request_the_model_is_told_to_use_the_interface_language(root):
     text = first_message(root, locale="en-US", instruction=None)
     assert "Interface language: English (en)." in text
     assert "wrote no request" in text and DEFAULT in text
 
 
-@pytest.mark.parametrize("locale", [None, "", "fr-FR", "x", 5])
+@pytest.mark.parametrize("locale", [None, "", "nl-NL", "x", 5])
 def test_without_a_known_language_the_first_message_is_unchanged(root, locale):
     base = first_message(root, instruction="tidy it")
     assert "Interface language" not in base

@@ -81,9 +81,12 @@ function phrase(c: ChangePlanChange): Phrase | null {
   return null
 }
 
-/** 中文与英文 / 数字相邻处补一个空格（模板拼出来的「把Y 轴」读着像拼接） */
+/**
+ * 中文 / 日文与英文 / 数字相邻处补一个空格（模板拼出来的「把Y 轴」读着像拼接）。
+ * 字符类 = 汉字 + 假名（平假名、片假名 \u3040-\u30ff）；韩文本来就按词留空格，不在这里补。
+ */
 export function spaceCjk(s: string): string {
-  return s.replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2').replace(/([A-Za-z0-9])([\u4e00-\u9fff])/g, '$1 $2')
+  return s.replace(/([\u3040-\u30ff\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2').replace(/([A-Za-z0-9])([\u3040-\u30ff\u4e00-\u9fff])/g, '$1 $2')
 }
 
 /** 几处元素的合并称呼：两处以内报名字，再多说「这 N 处」 */

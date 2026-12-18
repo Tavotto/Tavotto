@@ -39,6 +39,7 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .. import locales
 from ..fixtools import readscope
 from .tools import (
     CONVERT_LIMITS,
@@ -256,22 +257,39 @@ class PrepareHooks:
     #: "run_chars", "earlier"}`——候选里已有的 `prepare.py`（凭父进程给的 sha256 才放行）、已用掉的四个累计量（**不归零**：上限按整个任务算，
     #: 数据原文累计上限就是外发范围）、本任务里之前的用户请求（已经发给过同一个 AI）。没有 = 第一轮，行为与之前逐字相同
     resume: dict | None = None
-    #: 界面语言的代码（`PREPARE_LANGUAGES` 的键，如 `zh` / `en`；闭集外一律 None）：首条消息里多一行语言名，用户没写请求时模型按它写总结 / 提问 / 选项。
+    #: 界面语言的代码（`PREPARE_LANGUAGES` 的键，如 `zh` / `zh-TW` / `en`；闭集外一律 None）：首条消息里多一行语言名，用户没写请求时模型按它写总结 / 提问 / 选项。
     #: 只有语言代码，没有任何用户内容；没有 = 首条消息与之前逐字相同
     language: str | None = None
     #: 本轮的请求是默认那一句（用户没有写要求，例如选中文件后自动开始整理）：此时模型没有用户的原话可参照语言
     no_request: bool = False
 
 
-#: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）
-PREPARE_LANGUAGES = {"zh": "Simplified Chinese", "en": "English"}
+#: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）。
+#: 代码是主子标签，只有繁体中文用 `zh-TW`（简体仍是 `zh`）：两者同一主子标签，得分开
+PREPARE_LANGUAGES = {
+    "zh": "Simplified Chinese",
+    "zh-TW": "Traditional Chinese (Taiwan)",
+    "en": "English",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish (Spain)",
+    "fr": "French",
+    "de": "German",
+    "pt": "Brazilian Portuguese",
+    "ru": "Russian",
+    "it": "Italian",
+}
 
 
 def normalize_language(value: object) -> str | None:
-    """请求里的 `locale`（`zh-CN` / `en_US` / `zh`）→ 闭集里的语言代码；认不出 / 不是字符串 = None（不猜、不报错）。"""
+    """请求里的 `locale`（`zh-CN` / `en_US` / `zh-Hant-HK` / `ja`）→ 闭集里的语言代码；认不出 / 不是字符串 = None（不猜、不报错）。
+    归档只经 `locales.normalize_ui_locale`（与前端 `normalizeLocale` 严格同源）：繁体 → `zh-TW`，其余取界面语言的主子标签。"""
     if not isinstance(value, str) or len(value) > 16:
         return None
-    code = value.strip().lower().replace("_", "-").split("-")[0]
+    ui = locales.normalize_ui_locale(value)
+    if ui is None:
+        return None
+    code = "zh-TW" if ui == "zh-TW" else ui.split("-")[0]
     return code if code in PREPARE_LANGUAGES else None
 
 
