@@ -100,6 +100,8 @@ def canonical_name(name: str) -> str:
 
 #: 安装失败码 → 给模型的一句话（它看不到完整 stderr，靠这句分清下一步）
 _INSTALL_HINTS = {
+    "env_busy": "Another installation (possibly in another Tavotto window or session) is using this environment. "
+    "Nothing was changed here. Do not retry in a loop: wait, or ask the user.",
     "dependency_requires_build": "The package exists on the index but has no ready-made wheel for this Python "
     "(source-only or built for other Python versions); Tavotto never compiles packages. Do not try another "
     "name: use a different Python version/environment, or tell the user it must be built or installed by hand.",

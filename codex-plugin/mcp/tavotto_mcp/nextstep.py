@@ -174,6 +174,24 @@ def _workspace_changed(ctx: Ctx) -> dict:
     )
 
 
+def _fix_start(ctx: Ctx, why: str) -> dict | None:
+    """可修的打开失败（缺包、数据找不到）：指向 `tavotto_fix` 开修复会话（ADR 0248 第 2 期）。
+
+    项目与脚本只取桥解析过的 `fix_target`（项目相对的 .py；桥只在引擎带宿主修复时才给）；拿不到就回 None，由调用方走原来的出路。"""
+    target = ctx.extra("fix_target")
+    if not (
+        isinstance(target, dict)
+        and isinstance(target.get("project_path"), str)
+        and isinstance(target.get("script"), str)
+    ):
+        return None
+    return tool_step(
+        "tavotto_fix",
+        {"mode": "start", "project_path": target["project_path"], "script": target["script"]},
+        why,
+    )
+
+
 def _open_with_user_choice(ctx: Ctx) -> dict | None:
     """首开的「需要输入」：把 worker 给的选项原样交给用户，不替用户猜（first-open-questions 细则）。"""
     confirmation = ctx.payload.get("confirmation")
@@ -201,6 +219,13 @@ def _open_with_user_choice(ctx: Ctx) -> dict | None:
             [k for k in kinds if isinstance(k, str)] + ["skip"],
         )
     if isinstance(ctx.payload.get("missing_input"), dict):
+        fix = _fix_start(
+            ctx,
+            "脚本要读的数据找不到：用 tavotto_fix 开修复会话，先 read_run_report；找得到数据时由它预览、用户同意后指认位置"
+            "（不改用户的脚本）；之后再 tavotto_open_figure。",
+        )
+        if fix is not None:
+            return fix
         return ask_user(
             "脚本要读的数据找不到：请用户在 Tavotto 窗口里指认数据位置，或把数据放回脚本写的位置；"
             "好了之后再调 tavotto_open_figure。不要改用户的脚本。",
@@ -519,7 +544,13 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "不要写替身脚本：Tavotto 判的是原脚本。",
     ),
     "script_needs_input": _script_needs_input,
-    "missing_dependency": _ask("脚本缺依赖：请用户确认要不要安装，或在 Tavotto 窗口里准备环境。"),
+    "missing_dependency": lambda ctx: (
+        _fix_start(
+            ctx,
+            "脚本缺依赖：用 tavotto_fix 开修复会话（先 read_run_report）；装包要先预览、用户同意后才执行，不要自己 pip install。",
+        )
+        or ask_user("脚本缺依赖：请用户确认要不要安装，或在 Tavotto 窗口里准备环境。")
+    ),
     "write_outside_roots": _script(
         "脚本想写已授权工作区之外的位置：改成写到项目内，不要换写法绕过。"
     ),
@@ -662,6 +693,12 @@ NO_NEXT: dict[str, str] = {
     "review_client_error": "客户端或签名出错，重试也不会变，请用户在桌面里试。",
     "review_signing_unavailable": "引擎的 Python 缺 PyNaCl，重试也不会变：把 error 里的办法转告用户。",
     "workdir_mode_invalid": "workdir 取值不对，error 列出了可选值，按需改即可。",
+    # AI 修复开放给宿主（ADR 0248 第 2 期）
+    "fix_unavailable": "装着的 Tavotto 还没有宿主里的 AI 修复，要用户升级后新开会话。",
+    "fix_busy": "这个进程里已有一次修复在进行：接着用它，或用它的 fix_id 结束。",
+    "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
+    "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
+    "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
 }
 
 #: 以下是 fix_to_journal 的「结局码」（回包 `exit`，不是 BridgeError.code）：见 `fix_next`。

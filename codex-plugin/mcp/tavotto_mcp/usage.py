@@ -51,6 +51,9 @@ _NEEDS_INPUT = frozenset(
         "review_confirmation_required",
         # 提交期刊线索（ADR 0213 三期）：同上，不带确认的那次回包
         "journal_report_confirmation_required",
+        # AI 修复（ADR 0248 第 2 期）：先预览、等用户点头 / 要问用户的那次回包
+        "fix_confirmation_required",
+        "fix_user_question",
     }
 )
 _REQUEST = frozenset(

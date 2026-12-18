@@ -10,7 +10,7 @@ sheet: codex-plugin/AGENTS.md
 order: 90
 改到: `bridge.export`、`layout_export`、`layoutexport.py`、`_inspection_summary`、导出前预检
 主题: 导出：先预检与产物核验 → `export-preflight-and-inspection.md`
-必守要点: error 或 `not_verifiable` 且没确认就一张不出；与 HTTP 导出同检查器；「未核验」不是「已核验」；整页画不忠实就拒
+必守要点: error / `not_verifiable` 未确认不出；同 HTTP 导出检查器；未核验≠已核验；整页不忠实就拒
 -->
 
 ## 导出先预检（原「MCP server 与内嵌画布」一节）

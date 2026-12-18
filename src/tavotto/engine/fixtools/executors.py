@@ -75,9 +75,20 @@ def _default_installer(
                         res["detail"] = detail
                     return res
                 done.append(req)
-    except pool.EnvironmentBusy:
-        return {"ok": False, "code": "env_busy", "done": done}
+    except pool.EnvironmentBusy as exc:
+        return _busy_result(exc, done)
     return {"ok": True, "code": "", "done": done}
+
+
+def _busy_result(exc, done: list[str]) -> dict:
+    """环境忙的结构化结果：排队等时被取消 = `cancelled`；等满时限带 `waited`（桌面已经等过了，别再自动重试）；其余照旧 `env_busy`。"""
+    code = getattr(exc, "code", "")
+    if code == "cancelled":
+        return {"ok": False, "code": "cancelled", "done": done}
+    res: dict = {"ok": False, "code": "env_busy", "done": done}
+    if (getattr(exc, "extra", None) or {}).get("timed_out"):
+        res["detail"] = str(exc)
+    return res
 
 
 def _default_uninstaller(
@@ -97,8 +108,8 @@ def _default_uninstaller(
                 if code:
                     return {"ok": False, "code": str(code), "done": done}
                 done.append(dist)
-    except pool.EnvironmentBusy:
-        return {"ok": False, "code": "env_busy", "done": done}
+    except pool.EnvironmentBusy as exc:
+        return _busy_result(exc, done)
     return {"ok": True, "code": "", "done": done}
 
 
@@ -180,6 +191,13 @@ def run_python_changer(ctx: FixContext, req: dict) -> dict:
     return call_executor(_default_python_changer, req, ctx.cancel, f"fix:{ctx.session_id}")
 
 
+def _waiting(ctx: FixContext):
+    """别的进程握着这个环境的锁时：桌面排队等（经 `ctx.on_wait` 让界面显示「正在等另一处装完」，会话取消就停），宿主不等（`fixhost` 另设）。"""
+    from .. import envfilelock
+
+    return envfilelock.wait_policy(cancel=ctx.cancel, notify=ctx.on_wait)
+
+
 def run_installer(
     ctx: FixContext,
     python: str,
@@ -200,7 +218,8 @@ def run_installer(
                     ctx.installer, python, requirements, source_build=list(source_build)
                 )
             return call_executor(ctx.installer, python, requirements)
-        return call_executor(_default_installer, python, requirements, ctx.cancel, source_build)
+        with _waiting(ctx):
+            return call_executor(_default_installer, python, requirements, ctx.cancel, source_build)
     finally:
         # Pip may have changed some packages before failing. Both facts and the
         # distribution index must describe the post-operation environment.
@@ -217,7 +236,8 @@ def run_uninstaller(ctx: FixContext, python: str, distributions: list[str]) -> d
             return {"ok": False, "code": "cancelled", "done": []}
         if ctx.uninstaller is not None:
             return call_executor(ctx.uninstaller, python, distributions)
-        return call_executor(_default_uninstaller, python, distributions, ctx.cancel)
+        with _waiting(ctx):
+            return call_executor(_default_uninstaller, python, distributions, ctx.cancel)
     finally:
         depplan.reset_cache(python)
         projectenv.reset_cache(ctx.project_root)

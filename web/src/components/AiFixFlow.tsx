@@ -149,6 +149,9 @@ function PastePath({ fixKey, entry }: { fixKey: string; entry: AiFixEntry }) {
 /** 进度那一句话：按工具名映射；没有映射的工具用通用一句。`install_packages` 带包名。 */
 const activityLine = (a: NonNullable<AiFixEntry['activity']>) => {
   if (a.phase === 'denied') return ft('activity.denied')
+  // 另一处（桌面里的别的修复 / 另一个进程）正在装同一个环境：排队等（后端 `envfilelock`）；等满时限给一句下一步
+  if (a.phase === 'waiting') return ft('activity.waiting')
+  if (a.phase === 'wait_timeout') return ft('activity.waitTimeout')
   const known = ft(`activity.${a.tool}`, { detail: a.detail || ft('activity.thePackages'), defaultValue: '' })
   return known || ft('activity.generic')
 }

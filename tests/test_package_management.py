@@ -838,3 +838,77 @@ def test_a_missing_package_is_reported_with_its_own_code(tmp_path, wheelhouse, o
     python = managedenv.python_of(project)
     assert python and _in_venv(python, "import matplotlib; print('ok')") == "ok"
     assert managedenv.active_generation(project) in managedenv.generations(project)
+
+
+# ===========================================================================
+# 排队等别的进程装完时用户取消（envfilelock + pool.mutating_environment(cancel=…)）
+# ===========================================================================
+def test_cancel_while_queued_behind_another_process_returns_cancelled_and_frees_the_lease(
+    tmp_path, no_pip, monkeypatch
+):
+    import threading
+
+    from tavotto.engine import envfilelock
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(envfilelock, "WAIT_INTERVAL", 0.03)
+    monkeypatch.setattr(envfilelock, "DEFAULT_WAIT", True)
+    python = _fake_ready_env(tmp_path)
+    monkeypatch.setattr(deprepair, "inventory", lambda p: dict(_INV))
+    job = deprepair.create_package_job(tmp_path, deprepair.OP_UNINSTALL, "lmfit")
+    up, go = threading.Event(), threading.Event()
+
+    def other_process():  # 另一个「进程」握着这个环境的跨进程锁
+        with envfilelock.hold("k", str(python)):
+            up.set()
+            go.wait(10)
+
+    t = threading.Thread(target=other_process, daemon=True)
+    t.start()
+    assert up.wait(5)
+    result: dict = {}
+
+    def run():
+        try:
+            deprepair.run_package_job(job.job_id)
+        except deprepair.RepairError as exc:
+            result["code"] = exc.code
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 5
+    while job.job_id not in deprepair._cancels and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.15)  # 让它真的排上队
+    assert worker.is_alive() and envlease.is_mutating(str(python))  # 在等，进程内租约占着
+    deprepair._cancels[job.job_id].set()
+    worker.join(5)
+    stopped_while_other_still_held = (
+        not worker.is_alive()
+    )  # 对方（`go`）还没放手时它就已经返回了 = 立刻停，不是等到对方放手
+    go.set()
+    t.join(5)
+    assert stopped_while_other_still_held and result["code"] == deprepair.ERROR_CANCELLED
+    assert not envlease.is_mutating(str(python))  # 进程内租约已放
+
+
+def test_every_environment_lease_that_has_a_cancel_event_passes_it_to_the_queue():
+    """deprepair 里凡是手上有 `cancel_ev` 的函数，取环境租约时都要把它交给 `pool.mutating_environment`——否则排队中取消不了。"""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(deprepair))
+    seen = 0
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        has_cancel = "cancel_ev" in ast.unparse(fn)
+        for call in ast.walk(fn):
+            if (
+                isinstance(call, ast.Call)
+                and ast.unparse(call.func) == "pool.mutating_environment"
+                and has_cancel
+            ):
+                seen += 1
+                assert any(k.arg == "cancel" for k in call.keywords), (fn.name, call.lineno)
+    assert seen >= 4  # _install_claimed（两处）/ run_package_job / 联合安装 / _run_generation

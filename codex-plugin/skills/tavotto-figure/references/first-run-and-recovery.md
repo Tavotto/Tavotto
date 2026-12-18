@@ -45,6 +45,17 @@ tavotto codex install     # 修：把已装副本的启动命令钉到一个验�
 跑完**新开一次 Codex 会话**。用户只装了桌面版、PATH 上没有 `tavotto` 时，用桌面
 版自带的 `tavotto-cli` 跑同样的子命令。
 
+## 图打不开：缺包、数据找不到（有 `tavotto_fix` 时）
+
+`tavotto_open_figure` 回 `missing_dependency`，或回「数据找不到」（`missing_input`），并且 `next` 指向 `tavotto_fix`：用它，**不要自己
+`pip install`、不要改用户的脚本**。顺序：`tavotto_fix(mode=start, project_path, script)` → `mode=tool` 先调 `read_run_report`（还有 `read_file` /
+`list_dir` / `find_files` / `try_import` 等只读工具，`status` 带 `describe` 取参数结构）→ 要改动时**先预览再执行**：装包、换环境、跑命令、联网查询、
+`propose_fix` 的方案，第一次调用只回预览（`executed:false`），把 `next.question` 原样问用户；用户同意后，用**完全相同**的 `tool` 与 `arguments`
+带 `explicit_confirm=true` 再调才执行（参数改一个字要重新预览，不要替用户点头）。`ask_user` 的问题同样原样交给用户。
+修完用 `tavotto_open_figure` 重新打开确认——这里没有验证运行，`finish` 回的 `verified:false` 就是这个意思；不修了用 `mode=finish` 结束会话。
+开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。
+没有文件选择框（`pick_file`）：要用户指认文件就让他把路径告诉你，再放进 `arguments`。工具列表里没有 `tavotto_fix` 时（旧版 Tavotto）才回到上面「告诉用户装哪个包」。
+
 ## 工具在、引擎不可用（`tavotto_health` 回 `ok: false`）
 
 按返回的 `code` 只做**对应的一条**恢复动作，不做全套重装：

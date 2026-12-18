@@ -2077,6 +2077,8 @@
         "switch_execution": "Changing how the script runs",
         "select_environment": "Switching environment",
         "verify_candidate_environment": "Checking the new environment with your script",
+        "waiting": "Waiting for another installation to finish…",
+        "waitTimeout": "The other installation hasn't finished. Try again later, or cancel this operation.",
         "convert_script": "Making an editable version",
         "link_data_file": "Connecting the data file",
         "set_run_arguments": "Filling in the run arguments",

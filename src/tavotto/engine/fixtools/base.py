@@ -69,8 +69,16 @@ R_ONLY_TOOLS: frozenset[str] = frozenset(
 )
 
 
+#: 宿主里的修复会话（ADR 0248 §五）不给的工具：`pick_file` 要弹 Tavotto 自己的系统选择框、`prepare_diagnostics` 的「发送」卡
+#: 只有桌面对话框能落成真上传（宿主答「已发送」就是谎报；问题反馈留给 ADR 0248 第 11 期）、`convert_script` 的交接记录在宿主里没人接
+#: （「转成可编辑」开放给宿主是第 3 期）。
+HOST_WITHHELD: frozenset[str] = frozenset({"pick_file", "prepare_diagnostics", "convert_script"})
+
+
 def offered(name: str, ctx) -> bool:
     """这个工具在本会话里给不给模型（与档位放行是两件事：档位管「能不能做」，这里管「这类会话用不用得上」）。"""
+    if getattr(ctx, "host", False) and name in HOST_WITHHELD:
+        return False
     if getattr(ctx, "r_runtime", None) is not None:
         return name in R_SESSION_TOOLS
     return name not in R_ONLY_TOOLS
@@ -251,6 +259,16 @@ class FixContext:
     locale: str = ""
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
+    #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`）。
+    #: 读取范围：宿主会话 Tavotto 不限（`read_unrestricted`，Desk 卡 c-72ead3ca20），桌面 / CLI 会话保持原样
+    host: bool = False
+    #: 宿主会话：读取范围不限（只留凭据硬拦），见 `ReadScope(unrestricted=…)`；桌面 / CLI 不设
+    read_unrestricted: bool = False
+    #: 宿主里这一次调用已被用户点过头（`fixhost` 的两步确认：预览过同一份工具 + 参数）；只在 `call_tool` 那一次调用里为真，
+    #: `fixhost` 的 `ask` 据此对「批准」类卡片答 yes，其余一律不替用户答
+    host_confirmed: bool = False
+    #: 等别的进程装完环境时给界面报进度（`envfilelock`）：`fixsession` 接到会话活动上；None = 不报。参数是要显示的文字，空串 = 不再等
+    on_wait: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -261,6 +279,7 @@ class FixContext:
             env_prefixes=self.env_prefixes,
             extra_deny=self.extra_deny,
             case_insensitive=self.case_insensitive,
+            unrestricted=self.read_unrestricted,
         )
 
     @classmethod

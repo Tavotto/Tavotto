@@ -713,6 +713,8 @@ def _tools() -> list[dict]:
         tools.extend(_run_settings_tools())
     if bridge.data_figure_available():
         tools.extend(_data_figure_tools())
+    if bridge.fix_host_available():
+        tools.append(_fix_tool())
     return tools
 
 
@@ -1076,6 +1078,63 @@ def _data_figure_tools() -> list[dict]:
             },
         },
     ]
+
+
+def _fix_tool() -> dict:
+    """AI 修复开放给宿主（ADR 0248 第 2 期）：一个合并工具，`mode = start | tool | status | finish`。
+
+    **打开就失败**（缺包、数据找不到、环境不对）时用它，别自己往用户环境装包、也别改用户的脚本。"""
+    return {
+        "name": "tavotto_fix",
+        "title": "修复打不开的图（诊断与修复）",
+        "description": (
+            "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。"
+            "start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，"
+            "把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。"
+            "开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["start", "tool", "status", "finish"],
+                    "description": "start 开会话；tool 调一个修复工具；status 看状态；finish 结束会话。",
+                },
+                "project_path": {
+                    "type": "string",
+                    "description": "start 用：项目目录（要在已授权的工作区内）。",
+                },
+                "script": {
+                    "type": "string",
+                    "description": "start 用：出问题的脚本，相对项目目录的 .py 路径。",
+                },
+                "fix_id": {
+                    "type": "string",
+                    "description": "tool / status / finish 用：mode=start 回的会话 id。",
+                },
+                "tool": {
+                    "type": "string",
+                    "description": "tool 用：修复工具名（见 start 回的 tools）。",
+                },
+                "arguments": {
+                    "type": "object",
+                    "description": "tool 用：那个工具的参数（结构见 status 的 describe）。",
+                },
+                "explicit_confirm": {
+                    "type": "boolean",
+                    "description": "tool 用：只在用户看过预览并同意之后，与预览时完全相同的 tool / arguments 一起带 true。",
+                },
+                "describe": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "status 用：要取完整说明与参数结构的工具名。",
+                },
+            },
+            "required": ["mode"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def _run_settings_tools() -> list[dict]:
@@ -3698,6 +3757,51 @@ def _call_run_settings_undo(args: dict) -> dict:
     return {"content": _text("已恢复到那次写入之前的运行设置。"), "structuredContent": out}
 
 
+def _call_fix(args: dict) -> dict:
+    out = bridge.fix_session(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        script=args.get("script"),
+        fix_id=args.get("fix_id"),
+        tool=args.get("tool"),
+        arguments=args.get("arguments") if "arguments" in args else {},
+        explicit_confirm=args.get("explicit_confirm", False),
+        describe=args.get("describe"),
+    )
+    mode = args.get("mode")
+    if out.get("status") == "needs_confirmation":
+        nxt = out["next"]
+        lines = [
+            "这一步还没有执行，要先问用户：",
+            nxt["question"],
+            "用户同意后，用完全相同的 tool 与 arguments 带 explicit_confirm=true 再调一次（structuredContent.confirm_with）；"
+            "用户不同意就换办法或结束，不要替用户点头。",
+        ]
+    elif out.get("status") == "needs_user_answer":
+        lines = [
+            "要先问用户（把问题原样交给用户，不要替用户选）：",
+            out["next"]["question"],
+            *[f"- {o}" for o in out["next"]["options"]],
+        ]
+    elif mode == "start":
+        lines = [
+            f"修复会话已开（fix_id={out['fix_id']}，{len(out['tools'])} 个工具）。先 mode=tool 调 read_run_report 看失败原因；"
+            "改动前先预览、用户同意再执行；不要自己装包、不要改用户的脚本。"
+        ]
+    elif mode == "tool":
+        lines = [str(out.get("result") or out.get("error") or "")]
+        if out.get("next_step"):
+            lines.append(out["next_step"])
+    elif mode == "finish":
+        lines = [f"修复会话已结束（{out.get('outcome') or out.get('state')}）。"]
+    else:
+        lines = [f"修复会话状态：{out.get('state')}。"]
+    result = {"content": _text(*lines), "structuredContent": out}
+    if out.get("ok") is False:
+        result["isError"] = True
+    return result
+
+
 def _call_fix_to_journal(args: dict) -> dict:
     raw_dpi = args.get("dpi")
     out = bridge.fix_to_journal(
@@ -4574,6 +4678,9 @@ HANDLERS = {
     "tavotto_data_inspect": _call_data_inspect,
     "tavotto_data_propose": _call_data_propose,
     "tavotto_data_commit": _call_data_commit,
+    # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎没有 `fixhost` 时不出现、调用回 `fix_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_fix": _call_fix,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）

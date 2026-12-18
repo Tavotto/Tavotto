@@ -21325,24 +21325,11 @@ def _fix_error(exc: "engine_fixsession.FixError"):
 
 def _fix_session_env(sess) -> dict:
     """修复会话上下文里能从准备会话拿到的环境事实：当前解释器所在的前缀（可能在主目录外，读取范围要带上它）；
-    `change_python` 用缺省执行器（`executors._default_python_changer`，带会话取消信号）。"""
-    out: dict = {}
-    # The public environment payload deliberately omits absolute paths.
-    py = getattr(sess.plan, "interpreter", None)
-    if isinstance(py, str) and py:
-        prefix = engine_convertdeps._prefix_of(py)
-        if prefix.is_dir():
-            out["env_prefixes"] = [prefix]
-        # 当前在用的环境（含内置 runtime）要让 `list_environments` 列得出来，否则 AI 只能在外部 Python 里选，
-        # 而应用验证只认会话选中的那一个（TVD-QMJV）
-        source = (getattr(sess.plan, "environment", None) or {}).get("source")
-        bundled = source == "bundled"
-        out["current_environment"] = {
-            "python": py,
-            "source": source if isinstance(source, str) else "",
-            "label": "Tavotto built-in Python" if bundled else prefix.name,
-        }
-    return out
+    `change_python` 用缺省执行器（`executors._default_python_changer`，带会话取消信号）。
+    与宿主里的修复会话（`engine/fixhost`）是同一份实现。"""
+    from .engine import fixhost as engine_fixhost
+
+    return engine_fixhost.environment_of(sess)
 
 
 def _fix_remap_notifier(ctx: "ProjectCtx"):

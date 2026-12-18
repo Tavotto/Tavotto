@@ -23,9 +23,15 @@ order: 345
 - 宿主 `tavotto_x` 与内置 `x` 是同一能力时用 `pair` 互指（对称、跨路线、同组）。
 - 非 fix 工具的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；fix 工具的档与 `fixtools.REGISTRY` 对拍。
 
-## 三个桶与 PLANNED_TOOLS
+## 四个桶与 PLANNED_TOOLS
 
 每个没有 `pair` 的工具必须落在且只落在一个桶里：
+
+- `VIA_MERGED`：合并成组的对应。多个内置工具对应宿主一个合并工具（形状是多对一，所以不用一对一的 `pair`）。
+  第 2 期：内置 `fix` 任务的 33 个工具 ↔ `host:tavotto_fix` 的 `mode=tool`（同一个 `fixtools.REGISTRY`、同一套档位与两步确认）。
+  不算覆盖的：`pick_file`（EXCLUDED）、`propose_fix` / `ask_user` / `finish`（宿主走 `next: ask_user` / `mode=finish`）、
+  扣下的 `prepare_diagnostics`（缺口，第 11 期）与 `convert_script`（缺口，第 3 期）、R 专属的 5 个（宿主只起 Python 修复会话，缺口留第 8 期，与「原生 R / ggplot2 在插件里」一起做）。
+  `tests/test_agent_tool_parity.py` 真起一个宿主会话，核「已覆盖的真调得到、没覆盖的真调不到」。
 
 - `EXCLUDED`：工具对齐方案 §五明确不对齐的项（内置不给 health / guide / refresh_project；宿主不给 pick_file、propose_fix 改 `next: ask_user`），每项带原因。
 - `LOOP_NATIVE`：内置循环自己的原语（候选文件读写、跑脚本、`check`、`finish`、`ask_user`），宿主 Agent 自带等价能力，**不是缺口**；
@@ -36,6 +42,6 @@ order: 345
 ## 新加工具必须登记
 
 新加、改名、删除任一路线上的工具，都在同一个 PR 里改 `catalog.py`（加条目、必要时进某个桶或填 `pair`）。
-`tests/test_agent_tool_parity.py` 与真实产出逐名对拍：宿主 `_tools()`（全部条件组打开）、四套 `Toolset.tools()`、
+`tests/test_agent_tool_parity.py` 与真实产出逐名对拍：宿主 `_tools()`（全部条件组打开，含 `fix_host`）、四套 `Toolset.tools()`、
 `fixtools.REGISTRY`、`fixmcp.CONVERT_TOOL_NAME`——多了或少了即红；并核条件组名是真开关（全关只剩无条件的工具）、
 三个桶互不交叠且不含目录外的名字、`EXCLUDED` 恰为 ADR 列的那几项。
