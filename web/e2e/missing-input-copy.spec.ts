@@ -9,7 +9,7 @@ import { card, primary } from './prepCard'
  * native 缺数据时，把用户指认过的数据复制到脚本要读的原路径（ADR 0173）——真后端、真 native 运行、真浏览器。
  *
  * 形状：脚本读一个**绝对路径**的数据（项目外、目录在、文件不在），并把图存成 PNG 后用 PIL 读回——safe 的守卫拦下读回，
- * 浏览器模式不静默回退，卡片给「允许并运行」（要页面会话 cookie，所以这里开着会话认证起），用户点一次才以 native 重跑。
+ * 浏览器模式不静默回退，卡片给「允许并运行」（要页面会话 cookie，所以这里开着会话认证起），用户点一次才以 native 重跑（同一份脚本之后不再问）。
  * 用户此前已经指认过那份数据（改指规则），但 native 不应用改指，所以读原路径落空。
  * 判据的主语是磁盘上的真文件：目标路径里真的出现了与数据逐字节相同的文件、重跑出的图名由数据内容决定（`values_42`）。
  */
@@ -101,9 +101,8 @@ test(
     await expect.poll(() => existsSync(target), { timeout: 60_000 }).toBe(true)
     expect(readFileSync(target, 'utf-8')).toBe('42\n')
     expect(readFileSync(path.join(moved, 'values.txt'), 'utf-8')).toBe('42\n')
-    // 重跑：浏览器模式仍先走 safe、再被守卫拦下，用户再点一次「允许并运行」；这一次 native 读得到原路径
-    await expect(primary(page)).toHaveAttribute('data-prep-primary', 'confirm_native_run', { timeout: 180_000 })
-    await primary(page).click()
+    // 重跑：浏览器模式仍先走 safe、再被守卫拦下；同一份脚本上一次已点过「允许并运行」（按项目 × 脚本记住，ADR 0127 修订 2026-12-18），
+    // 后端自己核记录、不再出确认卡直接以 native 重跑——这一次 native 读得到原路径
     await expect(card(page)).toHaveAttribute('data-prep-state', 'completed', { timeout: 180_000 })
     await expect(card(page)).toContainText('values_42') // 图名由数据内容决定：读到的就是复制过去的那份
   },

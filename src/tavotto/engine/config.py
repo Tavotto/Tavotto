@@ -414,6 +414,23 @@ def set_project_settings(path: str, patch: dict) -> dict:
         return merged
 
 
+def update_project_settings(path: str, fn: Callable[[dict], dict]) -> dict:
+    """某个项目设置的**事务式**读-改-写：在 `_LOCK` 里 load → `fn(该项目设置的拷贝)` 返回 patch → 合并 → 原子落盘。
+
+    需要「先读再据此改」的写入（记住 / 撤销授权记录）必须走这里，不要 `project_settings()` 读一份再
+    `set_project_settings()` 写回——两步之间的另一个写入（如 `set_mode` 清掉记录）会被盖回来。
+    `fn` 持锁运行：不许调 config 里会取 `_LOCK` 的函数；patch 里值为 None 的键被删掉。边界同 `update_ai_settings`（进程内锁）。"""
+    with _LOCK:
+        cfg = load()
+        key = str(Path(path))
+        current = dict(cfg["projects"].get(key, {}))
+        patch = fn(copy.deepcopy(current))
+        merged = {k: v for k, v in {**current, **patch}.items() if v is not None}
+        cfg["projects"][key] = merged
+        save(cfg)
+        return merged
+
+
 def drop_project_settings(path: str) -> bool:
     """删掉一个项目路径名下的整条项目设置（新手引导副本关掉时用：副本用后即弃，它的设置不该留在配置里）；
     回删了没有。别的项目一概不碰。"""

@@ -118,7 +118,7 @@ D1 的授权边界（桌面用户发起）原本只拦「路由选的 native」�
 
 * 显式 `execution: "native"` 的非桌面来源仍 403 `native_requires_desktop`（上一节修订）；本修订是**唯一的例外**，且只在有效确认之后、经 `confirm_native_run` 一条路径。
 * CLI `tavotto run`（终端拥有进程，确认合同不变）、MCP 工具（无 `native_run`、无 `execution` 参数）、旧的 `/api/engine/preparation` 端点不触发回退也走不到这个确认；AI 修复的 `switch_execution` 只改项目策略、不运行、不替用户确认（有看护用例）。
-* 不写 `nativeperm`（「记住此项目和此 Python」）、不改 `execution_policy`：每次运行被拦都要再点一次。
+* 不写 `nativeperm`（「记住此项目和此 Python」）、不改 `execution_policy`。~~每次运行被拦都要再点一次~~——「每次确认、不记住」已被下面「修订 2026-12-18」取代（记住的是另一份、按项目 × 脚本的记录，不是 `nativeperm`，也不是 `execution_policy`）。
 * 桌面来源仍是静默回退（D1），卡片不变。
 
 **界面**：失败卡一句话「这个脚本要真的把文件写到磁盘上才能跑完」+ 一个主按钮「允许并运行」，不出现 safe / native / 执行器 / 沙盒这些词，不摆 AI 次按钮。remedy 复用 `switch_native`，把 `silent` 从恒 `true` 放宽为布尔：
@@ -217,3 +217,30 @@ MCP `decide` 同一个理由；路由直达的 native 以 `entry_unreachable` �
 **路径与隐私**：`locked_writes` 只进本机界面（`/api/engine/render`、试运行结果）；不进回执、遥测、诊断包与 app.log。
 **已知范围**：写回校验（隔离重放）与 native 运行没有覆盖层，那里照旧失败；运维开关 `TAVOTTO_SAFE_OVERLAY=0` 一并关掉本行为。
 细则：`docs/rules/backend/worker-protocol-and-lifecycle.md`「暂存覆盖层」；实现 `writetripwire._locked_target` / `locked_writes`；看护 `tests/test_worker_locked_write.py`、`web/src/lib/lockedWriteNotice.test.ts`。
+
+## 修订 2026-12-18：浏览器模式的「允许并运行」按项目 × 脚本记住（ADR 0239 D4-4，裁决 5）
+
+**起因**：2026-10-30 的「每次确认、不记住」让同一份脚本每次被 safe 拦下都要再点一次；这个对话框的价值在第一次（用户看过脚本要写盘并同意），之后只是训练下意识点掉。ADR 0239（沙盒不可见）把它改为问一次、按事记住。
+
+**记什么**：键 = **项目 × 脚本**（项目相对 POSIX 路径），值 = 点击那一刻的 `script_revision`（脚本字节摘要 + 参数 schema 摘要，启动脚本字节一并进去）与 `schema` / `granted_at`。
+存在项目设置的独立键 `native_script_grants`（`execpolicy.GRANTS_KEY`），与 `safe_only` 所在的 `execution_policy` 同在 `execpolicy` 模块、同一个项目设置；不与 `execution_policy` 混存——
+`set_mode` 整段覆盖后者、AI 修复的快照整段还原后者，混存会让撤销被还原复活。**不绑解释器**（自动换 Python 版本会让记录频繁失效，重新被问；解释器沿用 safe 当时那一个的规则不变）。
+
+**谁写**：只有 `_claim_confirm_native`——页面会话 cookie 与一次性 token 都核过、native 尝试已接上之后（`execpolicy.remember_grant`）。被否决的点击、猜错 token、本机凭据头的请求都不写。没有勾选框、没有额外界面：点了「允许并运行」就是记住。
+
+**谁读 / 怎么核**：safe 尝试以 `blocked` 收场后，`_done_callback` 在 `_plan_fallback` 与 `_start_fallback` 各问一次 `_grant_held`（每次重读设置，规划期间的撤销挡得住）：
+
+1. 这次运行的认领本身是**页面会话 cookie**认证的请求（`_Attempt.page` / `RunIntent.page`，由 `act(page_confirmed=_page_authenticated())` 写入，沿第二次尝试与「运行意图」传递）——记录顶替的是「这一次点击」，**不顶替「人在页面上」**：MCP / CLI / AI 修复工具链（本机凭据头）发起的运行有记录也不静默 native，仍记 `not_desktop_initiated`、仍只有页面读者看得到确认卡；
+2. `execpolicy.grant_held(项目, 计划的脚本, 计划的 script_revision)`：脚本换名 / 字节变了 / schema 变了都是「没有」→ 照旧出确认卡。
+
+两条都过才把 `confirmed=True` 交给 `decide_fallback(user_confirmed=True)`，它**仍只顶替来源那一道判据**：只用安全运行、运维开关、取消、过期、原因、账本闸门（一次运行至多一次回退）一道不少。请求体白名单不变，前端没有任何字段能表示「已记住」（带任何自报字段 = 400）。
+
+**失效**：脚本字节变了（含启动脚本）、换了脚本、`GRANT_SCHEMA` 升级、撤销。脚本 import 的本地模块变了**不**触发重问（与 `script_revision` 的口径一致）。
+
+**撤销**：与 `safe_only` 同一个入口——`execpolicy.set_mode`（任何一档，包括切到 `safe_only` 再切回 `compatible`）与 `execpolicy.forget` 都清掉记录，记录不会随切回而复活；AI 修复的 `switch_execution` 走的就是 `set_mode`。另有 `forget_grants(root[, script])` 单条 / 全部撤销与 `grants_listing`（只含脚本路径与时间）。
+项目搬家不迁移记录（`projectmigrate.NOT_MIGRATED_SETTINGS`）。
+
+**不变的**：会话认证（ADR 0008）、隐私白名单、显式 `execution: "native"` 的 403、桌面来源静默回退（D1）、MCP 来源（2026-11-17）、`nativeperm`（桌面 Tavotto Run 的「记住此项目和此 Python」）均不动。
+威胁模型同上：同用户本地进程不在防护范围；记录文件在用户的项目设置里，能改它的进程本来就能直接起 native。
+
+**看护**：`tests/test_native_confirm_remembered.py`（记住后不再要凭证 / 换脚本、改字节、schema、撤销后重新要 / 伪造字段 400 / 本机凭据头发起不借记录 / 只用安全运行与运维开关仍否决 / 只有 prepsession 读写记录）、`tests/test_native_confirm_browser.py`。
