@@ -6,6 +6,7 @@ import {
   fetchLicenseAccount,
   fetchLicenseUsage,
   fetchReviewQuota,
+  licenseCheckout,
   refreshLicense,
   releaseLicense,
   setLicensePlateName,
@@ -89,8 +90,10 @@ interface LicenseState {
   /** 静默刷新一次（失败不报错、不改失败提示）：打开 Pro 页时授权已过期就调一次 */
   refreshQuietly: () => Promise<void>
   release: () => Promise<boolean>
-  /** 在系统浏览器打开官网价格页（购买 / 续费共用） */
+  /** 在系统浏览器打开官网价格页（新购） */
   buy: () => Promise<boolean>
+  /** 给本机这一份续费：引擎带设备签名建同档付款页，到期日顺延、激活码不变 */
+  renew: () => Promise<boolean>
   /** 铭牌刻字：写本机（引擎 license/plate.json），不联网；失败就保持原名 */
   setPlateName: (name: string) => Promise<void>
   setPlatePublic: (isPublic: boolean) => Promise<void>
@@ -238,9 +241,21 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     },
     release: () => run(() => releaseLicense()),
     buy: async () => {
-      // 档位在官网价格页选，应用里不指定某一档（购买 / 续费都一样）；点了才出网，由系统浏览器打开
+      // 档位在官网价格页选，应用里不指定某一档；点了才出网，由系统浏览器打开
       window.open(premiumPageUrl(currentLocale()), '_blank', 'noopener,noreferrer')
       return true
+    },
+    renew: async () => {
+      // 不能去官网价格页：那里的购买一律另开一份新授权与新码，不顺延原来的（ADR 0193 §三）。
+      // 档位由服务端按这一份最近一笔购买定（`renew_<币种>`）；本机没有授权可续时才退回新购
+      const st = get().status
+      if (!st?.enabled || st.state === 'none' || st.state === 'revoked') return get().buy()
+      const locale = currentLocale()
+      return run(async () => {
+        const { url } = await licenseCheckout(locale === 'zh-CN' ? 'renew_cny' : 'renew_usd', locale, true)
+        window.open(url, '_blank', 'noopener,noreferrer')
+        return null
+      })
     },
     setPlateName: async (name) => {
       try {

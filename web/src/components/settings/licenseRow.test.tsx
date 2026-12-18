@@ -225,6 +225,32 @@ describe('授权行', () => {
     expect(q('[data-license-input]')).not.toBeNull()
   })
 
+  it('续费：给本机这一份建付款页（renew），不去官网价格页；建失败时「重试」重做续费', async () => {
+    const open = vi.fn()
+    vi.stubGlobal('open', open)
+    let down = true
+    const url = 'https://checkout.stripe.com/c/pay/cs_test_x'
+    const fetchMock = vi.fn((u: string, _init?: RequestInit) => {
+      if (u.includes('/checkout')) return down ? Promise.reject(new TypeError('offline')) : json({ ok: true, url })
+      return json(ACTIVE)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await render(<LicenseRow renewable />)
+    await act(async () => q('[data-license-action="renew"]')!.click())
+    expect(q('[data-license-state]')?.dataset.licenseState).toMatch(/^failed:/)
+    expect(open).not.toHaveBeenCalled()
+    down = false
+    await act(async () => q('[data-license-action="retry"]')!.click())
+    const calls = fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/license/checkout'))
+    expect(calls.length).toBe(2)
+    expect(JSON.parse((calls[1]![1] as RequestInit).body as string)).toMatchObject({
+      lookup_key: expect.stringMatching(/^renew_(cny|usd)$/),
+      renew: true,
+    })
+    expect(open.mock.calls.map((c) => c[0])).toEqual([url])
+    expect(q('[data-license-state]')?.dataset.licenseState).toBe('active')
+  })
+
   it('Codex #2071 P2 解绑失败（网络）后点「重试」：重做解绑，不拿刷新顶替', async () => {
     let down = true
     const fetchMock = vi.fn((u: string) => {
