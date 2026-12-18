@@ -226,7 +226,9 @@ describe('授权行', () => {
   })
 
   it('续费：给本机这一份建付款页（renew），不去官网价格页；建失败时「重试」重做续费', async () => {
-    const open = vi.fn()
+    // 浏览器里先占住空白标签（等回包再开会被弹窗拦截），拿到地址再导航
+    const tab = { opener: {} as unknown, closed: false, close: vi.fn(), location: { replace: vi.fn() } }
+    const open = vi.fn(() => tab)
     vi.stubGlobal('open', open)
     let down = true
     const url = 'https://checkout.stripe.com/c/pay/cs_test_x'
@@ -238,7 +240,8 @@ describe('授权行', () => {
     await render(<LicenseRow renewable />)
     await act(async () => q('[data-license-action="renew"]')!.click())
     expect(q('[data-license-state]')?.dataset.licenseState).toMatch(/^failed:/)
-    expect(open).not.toHaveBeenCalled()
+    expect(tab.close).toHaveBeenCalledTimes(1)
+    expect(tab.location.replace).not.toHaveBeenCalled()
     down = false
     await act(async () => q('[data-license-action="retry"]')!.click())
     const calls = fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/license/checkout'))
@@ -247,7 +250,7 @@ describe('授权行', () => {
       lookup_key: expect.stringMatching(/^renew_(cny|usd)$/),
       renew: true,
     })
-    expect(open.mock.calls.map((c) => c[0])).toEqual([url])
+    expect(tab.location.replace.mock.calls).toEqual([[url]])
     expect(q('[data-license-state]')?.dataset.licenseState).toBe('active')
   })
 

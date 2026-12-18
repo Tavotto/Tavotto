@@ -16,6 +16,7 @@ import {
   type LicenseStatus,
 } from '@/lib/api'
 import { currentLocale } from '@/i18n'
+import { openAfterFetch } from '@/lib/openAfterFetch'
 import { premiumPageUrl } from '@/lib/brand'
 
 /**
@@ -252,8 +253,7 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
       if (!st?.enabled || st.state === 'none' || st.state === 'revoked') return get().buy()
       const locale = currentLocale()
       return run(async () => {
-        const { url } = await licenseCheckout(locale === 'zh-CN' ? 'renew_cny' : 'renew_usd', locale, true)
-        window.open(url, '_blank', 'noopener,noreferrer')
+        await openAfterFetch(async () => (await licenseCheckout(locale === 'zh-CN' ? 'renew_cny' : 'renew_usd', locale, true)).url)
         return null
       })
     },
