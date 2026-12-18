@@ -1182,6 +1182,12 @@ def test_supersede_is_refused_when_the_old_request_was_already_registered(client
     assert rids == [old]
 
 
+def _starts_after_spawn(name) -> bool:
+    """会话自己的线程（`ai-…`）都在 Popen 之后起；属主心跳 `ai-owner-loop` 在 Popen **之前**起，让它失败量的就不是
+    「spawn 之后出错」。以前没撞上，只因为前面的用例留下了一条还在跑的心跳，`ensure_owner_loop()` 直接返回。"""
+    return str(name).startswith("ai-") and name != "ai-owner-loop"
+
+
 def test_an_exception_before_spawn_deletes_the_pending_row_on_the_backend(
     client, tmp_path, cli, monkeypatch
 ):
@@ -1216,7 +1222,7 @@ def test_an_error_after_spawn_never_deletes_the_pending_row(client, tmp_path, cl
 
     class FaultyThread(real_thread):
         def start(self):
-            if str(self.name).startswith("ai-"):
+            if _starts_after_spawn(self.name):
                 raise RuntimeError("can't start new thread")  # Popen 之后、返回之前
             super().start()
 
@@ -1243,7 +1249,7 @@ def test_an_http_exception_or_error_response_after_spawn_is_unresolved(
 
     class FaultyThread(real_thread):
         def start(self):
-            if str(self.name).startswith("ai-"):
+            if _starts_after_spawn(self.name):
                 raise BadRequest("late abort")
             super().start()
 
@@ -1270,7 +1276,7 @@ def test_the_post_spawn_log_never_contains_the_request_id(
 
     class FaultyThread(real_thread):
         def start(self):
-            if str(self.name).startswith("ai-"):
+            if _starts_after_spawn(self.name):
                 raise ValueError(leaked)
             super().start()
 

@@ -388,6 +388,29 @@ def _stop_project_watchers_started_by_this_test():
 
 
 @pytest.fixture(autouse=True)
+def _stop_ai_owner_loop_started_by_this_test():
+    """用例里跑过 AI 会话就会留下属主心跳线程（`ai_bridge._owner_loop`，每 2 s 开一次历史库），用例结束时停掉。
+
+    不停的话它会跑进同进程后面的用例：历史库还不存在时，Windows 上开库前会先补迁旧历史，把
+    `state/msix-migration.lock` 建进**当时那条用例**的数据目录（#3126 合并组 run 50357019203：「参考图不落盘」
+    多出 data / state / 迁移锁；11-27 在 `test_msix_migrate.py` 也红过一次）。产品里数据目录不会中途换，不受影响。
+    只停这条用例起的；`run()` 会按需重起。"""
+
+    def alive():
+        bridge = sys.modules.get("tavotto.engine.ai_bridge")
+        t = bridge._OWNER_LOOP if bridge is not None else None
+        return t if t is not None and t.is_alive() else None
+
+    before = alive()
+    yield
+    mine = alive()
+    if mine is None or mine is before:
+        return
+    sys.modules["tavotto.engine.ai_bridge"].stop_owner_loop(10)
+    assert not mine.is_alive(), "本用例起的 AI 属主心跳线程停不下来"
+
+
+@pytest.fixture(autouse=True)
 def _render_children_reaped():
     """用例 teardown：**本用例自建**的 `RenderHost`（不是进程级共享实例）起的 render child 必须已经退出。
 

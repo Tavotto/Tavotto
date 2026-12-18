@@ -595,3 +595,20 @@ def test_terminating_inside_the_intent_executor_cannot_deadlock(window_env, db, 
     assert not t.is_alive(), "执行意图时重入执行入口死锁了"
     assert out == [[sid]] and reentered == [[]]  # 重入的那次什么都没做（幂等），外层执行了一次
     assert _row(db, sid)["cancel_result"] == "ok"
+
+
+_LEFT_RUNNING: list = []
+
+
+def test_a_test_may_leave_the_owner_loop_running():
+    """下一条的前提：这条起了心跳、自己不停。"""
+    ai_bridge.ensure_owner_loop()
+    _LEFT_RUNNING.append(ai_bridge._OWNER_LOOP)
+    assert _LEFT_RUNNING[0].is_alive()
+
+
+def test_the_owner_loop_of_the_previous_test_is_gone():
+    """`tests/conftest.py::_stop_ai_owner_loop_started_by_this_test`：心跳不许跑进后面的用例。"""
+    if not _LEFT_RUNNING:
+        pytest.skip("要和上一条一起跑")
+    assert not _LEFT_RUNNING[0].is_alive()
