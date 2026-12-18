@@ -247,7 +247,7 @@ function ElementPopover({
 /** 组头：与 `ui/Menu` 的 `MenuLabel` / `MenuHeading` 同一个形（11 / 500 / ink-2） */
 function Head({ children, slotRef }: { children: ReactNode; slotRef?: (el: HTMLElement | null) => void }) {
   const name = (
-    <div className="min-w-0 truncate px-2 py-1 text-xs font-medium text-ink-2" title={String(children)} data-quick-head>
+    <div className={cn('min-w-0 truncate py-1 text-xs font-medium text-ink-2', !slotRef && 'px-2')} title={String(children)} data-quick-head>
       {children}
     </div>
   )
@@ -255,7 +255,7 @@ function Head({ children, slotRef }: { children: ReactNode; slotRef?: (el: HTMLE
   // 有文字框时，格式条就排在名字右边（同一行、右缘对齐下面的控件）：两者在同一个 flex 行里，盖不住名字。
   // 行高固定 28：焦点进出文字框、格式条出没时卡片不跳
   return (
-    <div className="mb-0.5 flex h-7 items-center justify-between gap-1 pr-1.5">
+    <div className="mb-0.5 mt-1 flex h-7 items-center justify-between gap-1.5 px-1.5">
       {name}
       <div ref={slotRef} className="shrink-0" />
     </div>
