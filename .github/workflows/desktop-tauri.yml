@@ -206,7 +206,10 @@ jobs:
           - { os: macos-latest,   bundles: app,  artifact: dmg,       arch: arm64 }
           - { os: macos-26-intel, bundles: app,  artifact: dmg-intel, arch: x86_64 }
           - { os: windows-latest, bundles: nsis, artifact: nsis,      arch: x86_64 }
-    timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
+    # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」。
+    # 80 = 原 60 + 「sidecar 构建」步看门狗最坏多花的一次重试（Intel 20 分钟）：60 分钟里
+    # 正常链路最长约 35–40 分钟，重试一次后仍装得下；真挂死由步骤级看门狗先于 job 上限处理（issue #1911）。
+    timeout-minutes: 80
     runs-on: ${{ matrix.os }}
     # Windows 发行构建且 Certum 签名已使能时，这条腿挂在 `windows-signing` 环境下：
     # 开始前要维护者批准，种子（CERTUM_OTP）只在那个环境里（ADR 0202）。其余腿与
@@ -405,7 +408,35 @@ jobs:
           # 按锁的 sha256 取到（macOS 两腿与上一步的 runtime 同一份归档，缓存命中；Windows 另下 pbs），
           # tavotto.spec 缺了 / 对不上就当场失败
           TAVOTTO_REQUIRE_PRIVATE_PYTHON: "1"
-        run: python scripts/build_desktop.py --skip-tauri
+        run: |
+          # macOS 两条腿的看门狗（issue #1911）：这一步在 macos-26-intel 上偶发挂死到 job 超时
+          # （正常 6–10 分钟、挂时约 50 分钟，日志事后取不回来）。上限给正常耗时的两倍多：
+          # Intel 20 分钟、arm64 15 分钟（正常 4–5 分钟）。超时 → 取证（进程树 / df / sample）
+          # → 清掉 sidecar 半成品 → 原地重试一次；第二次仍超时 `::error::` 失败。
+          # 只对**超时**重试，编译 / 打包自己的失败原样透传。Windows 腿不设（0 = 直通）：
+          # 没出现过挂死，且看门狗依赖 POSIX 进程组与 ps / sample。
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            if [ "${{ matrix.arch }}" = "x86_64" ]; then LIMIT=20; else LIMIT=15; fi
+          else
+            LIMIT=0
+          fi
+          if [ "$LIMIT" = "0" ]; then
+            python scripts/build_desktop.py --skip-tauri
+          else
+            python scripts/ci/step_watchdog.py --timeout-min "$LIMIT" \
+              --label "sidecar 构建" --diag-dir "$RUNNER_TEMP/build-hang-diag" \
+              --clean dist/Tavotto --clean build \
+              -- python scripts/build_desktop.py --skip-tauri
+          fi
+
+      - name: 上传 sidecar 构建挂死诊断（仅看门狗触发过时才有文件）
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: build-hang-diag-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/build-hang-diag
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: 壳的单测（交接契约 --open/--stem）
         # **只在 Apple Silicon 这条腿跑一份**：解析的是纯字符串 argv，没有平台 /
@@ -837,16 +868,16 @@ jobs:
           VER="$RELEASE_TAG"; VER="${VER#v}"
           DMG="out/Tavotto-$VER-macOS${MAC_SUFFIX}.dmg"
           codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"
-          CREDS="--apple-id $APPLE_ID --password $APPLE_APP_PASSWORD --team-id $APPLE_TEAM_ID"
-          # shellcheck disable=SC2086
-          ID=$(xcrun notarytool submit "$DMG" $CREDS --output-format json |
-               python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          # 提交对瞬时上传 / 网络错误（abortedUpload 等）退避重试 3 次；说明见 scripts/ci/notarize_submit.py
+          ID=$(python3 scripts/ci/notarize_submit.py submit "$DMG" -- \
+                 --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID")
           echo "提交 ID: $ID"
+          CREDS="--apple-id $APPLE_ID --password $APPLE_APP_PASSWORD --team-id $APPLE_TEAM_ID"
           # shellcheck disable=SC2086
           xcrun notarytool wait "$ID" $CREDS || true
           # shellcheck disable=SC2086
-          STATUS=$(xcrun notarytool info "$ID" $CREDS --output-format json |
-                   python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
+          INFO=$(xcrun notarytool info "$ID" $CREDS --output-format json || true)
+          STATUS=$(printf '%s' "$INFO" | python3 scripts/ci/notarize_submit.py field status)
           echo "公证结果: $STATUS"
           if [ "$STATUS" != "Accepted" ]; then
             echo "::group::公证详细日志"
