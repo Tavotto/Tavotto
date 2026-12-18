@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import statistics
@@ -62,13 +63,20 @@ def run(args: argparse.Namespace) -> None:
     real = changeplan._CALL
 
     def spy(**kw):
-        res = real(**kw)
+        # 缺字检查的基准必须是模型的**原样输出**：`StructuredResult.value` 已经过 validate 规整，拿它比只能比出自己（Codex P1，#3110）
+        validate = kw["validate"]
+
+        def capture(obj):
+            last["raw"] = copy.deepcopy(obj)
+            return validate(obj)
+
+        last["raw"] = None
+        res = real(**{**kw, "validate": capture})
         last.update(
             inp=res.input_tokens,
             out=res.output_tokens,
             call_ok=res.ok,
             reason=res.reason,
-            raw=res.value,
         )
         return res
 

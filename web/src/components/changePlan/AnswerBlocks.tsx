@@ -70,8 +70,9 @@ function OptionRow({ title, detail, recommended, colors, onPick }: { title: stri
 function Field({ f, value, onChange }: { f: ChangePlanAnswerField; value: string; onChange?: (v: string) => void }) {
   const short = f.options.length <= 3 && f.options.every((o) => o.length <= 8)
   return (
-    <div className="flex h-7 items-center gap-2" data-answer-field>
-      <span className="type-body w-16 shrink-0 truncate text-ink-2" title={f.label}>
+    <div className="flex min-h-7 items-center gap-2" data-answer-field>
+      {/* 参数名不截断（ADR 0245 纠正不丢字）：长了就换行 */}
+      <span className="type-body w-16 shrink-0 break-words text-ink-2">
         {f.label}
       </span>
       <div className="min-w-0 flex-1">

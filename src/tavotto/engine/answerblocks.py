@@ -17,13 +17,12 @@ from . import palettes as palettes_mod
 
 KINDS = ("checks", "options", "palettes", "ask", "text")
 STATUSES = ("ok", "warn", "fail")
-MAX_LEAD = 80
-MAX_LABEL = 24
-MAX_VALUE = 40
-MAX_HINT = 60
-MAX_SAY = 200
-MAX_TEXT = 600
-MAX_NOTE = 160
+# 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
+# 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
+MAX_LEAD = 80  # 只用于缺结论时从解释里挑一句（`_split_lead`），不截断模型给的 lead
+HARD_CAP = 400
+MAX_LABEL = MAX_VALUE = MAX_HINT = MAX_SAY = MAX_NOTE = HARD_CAP
+MAX_TEXT = 2000
 MAX_CHECKS = 8
 MAX_OPTIONS = 4
 MAX_PALETTES = 3
@@ -208,7 +207,7 @@ def clean(raw: object) -> tuple[dict | None, str, list[str]]:
             text = _text(main.get("text"), MAX_TEXT)
             if text:
                 out["main"] = {"kind": kind, "text": text}
-    lead = _s(raw.get("lead"), MAX_LEAD)
+    lead = _s(raw.get("lead"), HARD_CAP)
     if not lead and out.get("main", {}).get("kind") == "text":
         lead, rest = _split_lead(out["main"]["text"])
         if rest:
