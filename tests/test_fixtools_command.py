@@ -1141,7 +1141,9 @@ def test_a_background_grandchild_is_stopped_before_the_tool_returns(box, outside
     assert not r.is_error and "processes_left" not in r.content, r.content
     pid = re.search(r"grandchild=(\d+)", r.content)[1]
     # 返回的这一刻孙进程已经不在（或只剩不能执行的僵尸）：它以后也改不了脚本
-    state = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True, encoding="utf-8"
+    ).stdout
     assert state.strip()[:1] in ("", "Z"), state
     assert not done.exists()
     assert fig.read_bytes() == b"original\n"
