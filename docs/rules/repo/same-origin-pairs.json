@@ -1004,6 +1004,32 @@
       "allowed_diff": null
     },
     {
+      "id": "ui-locale-normalize",
+      "doc_row": "界面语言标签规范化（十一门，二档接入）：`web/src/i18n/locale.ts`",
+      "authoritative": [
+        "web/src/i18n/locale.ts"
+      ],
+      "consumers": [
+        "src-tauri/src/i18n.rs",
+        "src-tauri/shell/splash.html",
+        "src-tauri/shell/error.html",
+        "src-tauri/shell/connect.html",
+        "web/index.html",
+        "src/tavotto/engine/locales.py",
+        "web/src/onboardingStage/protocol.ts",
+        "web/scripts/boot-copy.mjs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/ui_locale_vectors.json",
+        "tests/test_desktop_i18n.py",
+        "web/src/i18n/locale.test.ts",
+        "web/src/lib/bootWatchdog.test.ts",
+        "web/src/onboardingStage/protocol.test.ts"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "brand-4",
       "doc_row": "`engine/brand.py` `FEEDBACK_EMAIL` ↔ `web/src/li",
       "authoritative": [

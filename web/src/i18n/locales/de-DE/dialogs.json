@@ -340,7 +340,6 @@
     "sizeDiskDiffers": "Die Datei auf dem Datenträger ist {{dw}} × {{dh}} mm groß (beim Speichern durch das Skript beschnitten). Exportiert wird in Abbildungsgröße, {{w}} × {{h}} mm.",
     "sizeUnknownShort": "Größe unbekannt",
     "start": "Exportieren",
-    "targetNoFigure": "Keine aktuelle Abbildung",
     "svgTextOutlined": "Text in dieser SVG-Datei wurde in Pfade umgewandelt und kann nicht mehr als Text bearbeitet werden.",
     "svgHint": "Vektorgrafik · Text bleibt standardmäßig bearbeitbar",
     "tiffHint": "Rastergrafik · verlustfrei",

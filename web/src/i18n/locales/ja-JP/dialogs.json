@@ -326,7 +326,6 @@
     "sizeDiskDiffers": "ディスク上のファイルは {{dw}} × {{dh}} mm です（スクリプトでの保存時にトリミング済み）。図のサイズ {{w}} × {{h}} mm でエクスポートします。",
     "sizeUnknownShort": "サイズ不明",
     "start": "エクスポート",
-    "targetNoFigure": "現在の図はありません",
     "svgTextOutlined": "この SVG 内のテキストはパスに変換されているため、テキストとして編集できません。",
     "svgHint": "ベクター · デフォルトでテキストは編集可能",
     "tiffHint": "ラスター · 可逆圧縮",

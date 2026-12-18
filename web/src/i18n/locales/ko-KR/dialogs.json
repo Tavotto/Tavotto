@@ -326,7 +326,6 @@
     "sizeDiskDiffers": "디스크에 있는 파일은 {{dw}} × {{dh}} mm입니다(스크립트가 저장할 때 여백이 잘림). 그림 크기인 {{w}} × {{h}} mm로 내보냅니다.",
     "sizeUnknownShort": "크기 알 수 없음",
     "start": "내보내기",
-    "targetNoFigure": "현재 그림 없음",
     "svgTextOutlined": "이 SVG의 텍스트는 패스로 변환되어 더 이상 텍스트로 편집할 수 없습니다.",
     "svgHint": "벡터 · 기본적으로 텍스트 편집 가능",
     "tiffHint": "래스터 · 무손실",

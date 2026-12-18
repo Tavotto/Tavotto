@@ -354,7 +354,6 @@
     "sizeDiskDiffers": "O arquivo no disco tem {{dw}} × {{dh}} mm (recortado quando o script o salvou). A exportação usará o tamanho da figura, {{w}} × {{h}} mm.",
     "sizeUnknownShort": "tamanho desconhecido",
     "start": "Exportar",
-    "targetNoFigure": "Nenhuma figura atual",
     "svgTextOutlined": "O texto deste SVG foi convertido em caminhos e não pode mais ser editado como texto.",
     "svgHint": "Vetorial · por padrão, o texto continua editável",
     "tiffHint": "Bitmap · sem perdas",

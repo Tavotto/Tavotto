@@ -354,7 +354,6 @@
     "sizeDiskDiffers": "Il file su disco misura {{dw}} × {{dh}} mm (ritagliato al salvataggio dallo script). Verrà esportato nelle dimensioni della figura: {{w}} × {{h}} mm.",
     "sizeUnknownShort": "dimensioni sconosciute",
     "start": "Esporta",
-    "targetNoFigure": "Nessuna figura attuale",
     "svgTextOutlined": "Il testo di questo SVG è stato convertito in tracciati e non è più modificabile come testo.",
     "svgHint": "Vettoriale · testo modificabile per impostazione predefinita",
     "tiffHint": "Raster · senza perdita",

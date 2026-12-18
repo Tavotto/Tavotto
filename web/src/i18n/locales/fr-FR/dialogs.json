@@ -354,7 +354,6 @@
     "sizeDiskDiffers": "Le fichier sur le disque mesure {{dw}} × {{dh}} mm (rogné lors de l’enregistrement par le script). L’exportation se fait à la taille de la figure, soit {{w}} × {{h}} mm.",
     "sizeUnknownShort": "taille inconnue",
     "start": "Exporter",
-    "targetNoFigure": "Aucune figure active",
     "svgTextOutlined": "Le texte de ce SVG a été converti en tracés et ne peut plus être modifié comme du texte.",
     "svgHint": "Vectoriel · texte modifiable par défaut",
     "tiffHint": "Matriciel · sans perte",

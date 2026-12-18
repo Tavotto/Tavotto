@@ -1611,7 +1611,7 @@
         "pro_unavailable": "Die Glyphenkomponente von {{pro}} ist nicht installiert oder veraltet, daher wurde nichts gezeichnet. Rahmen, Pfeile und Textbeschriftungen funktionieren weiterhin.",
         "not_editable": "Dieses Diagramm wäre nach dem Zeichnen nur schwer zu bearbeiten (in Einzelteile zerlegt oder uneinheitlich benannt), daher wurden keine Änderungen vorgenommen.",
         "kernel_unavailable": "Auf diesem Computer fehlt eine Komponente, daher ist diese Art von Änderung hier nicht möglich. Es wurde nichts geändert",
-        "too_many_steps": "Pro Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt"
+        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt"
       }
     },
     "draft": {

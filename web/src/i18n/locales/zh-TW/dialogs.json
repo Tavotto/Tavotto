@@ -326,7 +326,6 @@
     "sizeDiskDiffers": "磁碟上的檔案為 {{dw}} × {{dh}} mm（指令碼儲存時已裁切），將以圖的尺寸 {{w}} × {{h}} mm 匯出。",
     "sizeUnknownShort": "尺寸不明",
     "start": "匯出",
-    "targetNoFigure": "目前沒有圖",
     "svgTextOutlined": "此 SVG 中的文字已轉換為路徑，無法再作為文字編輯。",
     "svgHint": "向量 · 文字預設保持可編輯",
     "tiffHint": "點陣圖 · 無損",
