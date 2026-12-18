@@ -105,10 +105,12 @@ test(
     const rows = reply.locator('button[data-answer-option]')
     await expect(rows).toHaveCount(2)
     await expect(reply.locator('[data-answer-recommended]')).toHaveCount(1)
-    await expect(rows.first()).toBeVisible()
+    // 推荐的那一行（带「推荐」徽标、恰好一行）
+    const pick = rows.filter({ has: page.locator('[data-answer-recommended]') })
+    await expect(pick).toHaveCount(1)
 
-    // 点第一行：替用户说「把线条加粗一点」→ 气泡里是这句话，照常出待确认的方案卡；回答那一轮不再可点
-    await rows.first().click()
+    // 点它：替用户说「把线条加粗一点」→ 气泡里是这句话，照常出待确认的方案卡；回答那一轮不再可点
+    await pick.click()
     await expect(page.locator('[data-change-plan-user]').last()).toContainText('把线条加粗一点', { timeout: 30_000 })
     await expect(page.locator('[data-change-plan-card]').last()).toHaveAttribute('data-change-plan-card', 'ready', { timeout: 60_000 })
     await expect(reply.locator('button[data-answer-option]')).toHaveCount(0)
