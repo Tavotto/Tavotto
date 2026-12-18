@@ -18,7 +18,7 @@ Merge Queue 定版）：PR = 快速反馈（python-lint / invariants / backend-f
 frontend / frontend-test / workerd / vecops / **desktop-shell** / compat-smoke / CodeQL）；merge_group = 完整合并资格的唯一常规执行
 点（backend-platforms / package ×3 / 两个真产物冒烟，Merge Queue 对「最新
 main + 前序 PR + 当前 PR」的组合提交验证）；`full-ci` 标签 = 在 PR 自己的
-SHA 上提前跑全套；push main = 轻量落地审计（main-landing-audit，不重复打
+SHA 上提前跑全套（2026-12-18 起 **macOS 后端 8 片除外**，见下）；push main = 轻量落地审计（main-landing-audit，不重复打
 包）**+ 缓存种子（cache-seed，非门禁，2026-09-16 起）**——它不产生任何结论、
 不在任何 Gate 的闭集里，只是在 main 上把 pnpm store / CPython 归档 / rust-cache
 各种一份；为什么 push main 要多这一个 job，见下面「门禁纪律」的缓存那一段；
@@ -34,6 +34,14 @@ codeql.yml 的 `cancel-in-progress` **只对 PR 开**：merge_group 候选与 ma
 
 四条 workflow 的顶层 env 钉 `TAVOTTO_NO_TELEMETRY=1`——**CI 绝不产生真实的
 产品事件**（细节见 `src/tavotto/AGENTS.md` 的遥测一节）。
+
+**full-ci 不跑 macOS 后端 8 片；package 失联也快速失败（2026-12-18，维护者批准）。** `backend-platforms` 的 matrix 用
+`exclude` 按事件去掉 macOS：merge_group 仍是 macOS 8 片 + Windows 16 片，`full-ci` PR 只有 Windows 16 片。为什么：当天 PR 上的
+`full-ci` 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。代价：只在 macOS
+后端显形的缺陷要到合并组才红；改到 macOS 专有路径的 PR，入队前在本机 Mac 跑相关用例。`package` 的两条 macOS 腿与 `macos-app-smoke`
+在 full-ci 上照跑。`package` 超时 60 → 25 分钟，并加 `package-failfast`：runner 失联或 job 超时时红腿自己的快速失败步骤跑不到，由它取消
+本 run（只在 merge_group，不进 Gate 的 needs，不产出结论）。backend-platforms 的 macOS 分片失联不在此列：它们本来就接近最长腿。看护：
+`test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards`、`test_package_failfast_cancels_only_a_merge_group_whose_package_died`。
 
 **docs-only 快车道（`docs-scope` job，2026-10-31）。** 只改 `docs/release-notes/**.md`（**不含**
 `UNRELEASED.md` 与 `unreleased/` 片段目录：`test_claude_plugin.py` / `test_dsh_bundle.py` / `test_install_commands_from_brand.py` 读它们；只此一条，不扩到整个

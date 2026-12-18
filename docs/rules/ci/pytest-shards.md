@@ -60,6 +60,8 @@ order: 50
   47–55 分钟、是合并组最长腿，留一法模拟 16 片最慢片 pytest p50 51→28 分钟；macOS 不加：每个合并组已占 11 个 macOS job、
   4 组并行 44 个，Enterprise macOS 并发上限 50。合同按系统核：片号恰好 1..of、of 等于定好的数（`_EXPECTED_SHARD_COUNTS`）。
   上面「macOS 与 Windows 共用一个片数」那条从此失效。
+  **2026-12-18 起 matrix 改成 os × shard 的轴 + `exclude`**（`include` 的格不受 exclude 影响），命令的 N 按系统取；
+  `full-ci` PR 上去掉 macOS 8 片，合并组不变（理由见 `ci-lanes.md`）。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
