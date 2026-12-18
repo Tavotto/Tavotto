@@ -99,7 +99,8 @@ describe('Pro 页：银行卡自动续费', () => {
   it('点「管理自动续费」打开 Stripe 页面；在那里取消后回到窗口，恢复成「续费」', async () => {
     const url = 'https://billing.stripe.com/p/session/test_x'
     let on = true
-    const open = vi.fn()
+    const tab = { opener: {} as unknown, closed: false, close: vi.fn(), location: { replace: vi.fn() } }
+    const open = vi.fn(() => tab)
     vi.stubGlobal('open', open)
     vi.stubGlobal(
       'fetch',
@@ -112,7 +113,7 @@ describe('Pro 页：银行卡自动续费', () => {
     )
     await render()
     await act(async () => q('[data-license-action="manage"]')!.click())
-    expect(open.mock.calls.map((c) => c[0])).toEqual([url])
+    expect(tab.location.replace.mock.calls).toEqual([[url]])
     on = false
     await act(async () => void window.dispatchEvent(new Event('focus')))
     expect(q('[data-license-action="renew"]')).not.toBeNull()

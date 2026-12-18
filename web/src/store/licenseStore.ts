@@ -262,8 +262,7 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     },
     manageRenewal: () =>
       run(async () => {
-        const { url } = await licenseRenewalPortal(currentLocale())
-        window.open(url, '_blank', 'noopener,noreferrer')
+        await openAfterFetch(async () => (await licenseRenewalPortal(currentLocale())).url)
         return null
       }),
     setPlateName: async (name) => {
