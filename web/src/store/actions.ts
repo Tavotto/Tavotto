@@ -915,7 +915,7 @@ const confirmLoss = () =>
     danger: true,
   })
 
-/** 切换文档后视口重新适配，选中态清空——三个入口共用（切换成功后再调） */
+/** 切换文档后视口重新适配，选中态清空——各入口共用，只经 `switchDocument` 的 `onInstalled` 调（不要等它返回后再调） */
 function afterSwitch(): void {
   useSelectionStore.getState().clear()
   useUiStore.getState().setElementPanel(null)
@@ -1105,8 +1105,7 @@ export function startNamedNode(): void {
 
 export async function newBlankDocument(): Promise<void> {
   const next = emptyProject()
-  if (!(await useDocumentStore.getState().switchDocument(next, newId('d'), confirmLoss))) return
-  afterSwitch()
+  if (!(await useDocumentStore.getState().switchDocument(next, newId('d'), confirmLoss, { onInstalled: afterSwitch }))) return
   status(note('blankCreated'), 'done')
 }
 
@@ -1163,9 +1162,9 @@ export async function openLayoutDocument(
       beforeInstall,
       projectFileOpen: projectFile,
       fromProjectFile: !!projectFile,
+      onInstalled: afterSwitch,
     })
   if (!installed) return aborted ? skipped() : false
-  afterSwitch()
   const s = useDocumentStore.getState()
   status(note('documentLoaded', { name: s.projectMeta.name, count: s.canvases.length }), 'done')
   return true
@@ -1199,8 +1198,8 @@ export async function openDocumentAs(
   // 丢失确认与安装前归属复核都可能等待：调用方入口取的上下文要在等待之后再核，
   // 不再是同一个项目 / 排版就不装（Codex #936：A 的排版装进 B 并按 B 的名义自动保存）。
   const guardedConfirm = async () => (await confirmLoss()) && (opts.stillCurrent?.() ?? true)
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, { beforeInstall: opts.beforeInstall }))) return false
-  afterSwitch()
+  const install = { beforeInstall: opts.beforeInstall, onInstalled: afterSwitch }
+  if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, install))) return false
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
   return true
 }
@@ -1242,8 +1241,7 @@ export async function openRecentDocument(id: string, attempt = 0): Promise<void>
     }
     return
   }
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss))) return
-  afterSwitch()
+  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, { onInstalled: afterSwitch }))) return
   // 未决的恢复副本跟着这份文档走：switchDocument 刚把待裁决事项清空了
   if (notice) useDocumentStore.setState({ docNotice: notice })
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')

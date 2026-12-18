@@ -1010,13 +1010,9 @@ export async function openAlternative(id: string): Promise<RestoreOutcome> {
  */
 export async function continueNew(): Promise<boolean> {
   if (getRestoreGate().state === 'ready') return false
-  const ok = await useDocumentStore
+  return useDocumentStore
     .getState()
-    .switchDocument(emptyProject(), newId('d'), undefined, { reason: 'continued_new' })
-  if (ok) {
-    fitStageNow()
-  }
-  return ok
+    .switchDocument(emptyProject(), newId('d'), undefined, { reason: 'continued_new', onInstalled: fitStageNow })
 }
 
 /** 仅给用例：又一次全新启动（门回初值、在路上的恢复与线索忘掉）。 */

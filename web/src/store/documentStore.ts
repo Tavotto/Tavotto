@@ -798,6 +798,12 @@ export interface SwitchOptions {
   beforeInstall?: () => Promise<boolean>
   /** The project file already contains the document being installed. */
   fromProjectFile?: boolean
+  /**
+   * 新文档装进 store 的那一刻**同步**执行：清选区、退出图内编辑、重新取景这类界面收尾放这里，不要放在
+   * `await switchDocument()` 之后——返回前还要等服务端的项目文件绑定，用户这段时间里已经能操作新排版，
+   * 晚到的收尾会把他刚打开的图踢出编辑（#2934）。占位安装不执行。
+   */
+  onInstalled?: () => void
 }
 
 function pushHistory(state: DocumentState, entry: HistoryEntry): Partial<DocumentState> {
@@ -1485,6 +1491,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // Token installation is synchronous; network reads must not keep this global gate open.
       installingUnderToken = false
       const installedSeq = get().loadSeq
+      opts?.onInstalled?.()
       if (opts?.projectFileOpen) await bindOpenedProjectFile(opts.projectFileOpen)
       else await hydrateProjectFile().catch(() => {
         if (get().loadSeq === installedSeq) set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
