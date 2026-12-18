@@ -13773,6 +13773,13 @@ def _native_session_event(session, entry: dict) -> None:
         "native.session",
         {"pj": pj, "session": session.public_state(), "event": entry},
     )
+    if (
+        entry.get("state") == engine_nativesession.BARRIER
+        and entry.get("barrier_reason") == "script_end"
+        and not getattr(session, "script_error", None)
+    ):
+        # 脚本跑完、停在结束屏障上：桌面拥有的会话界面不 build，补齐 native 成功记录的依据只能由这里触发（ADR 0239 D2）
+        _note_native_inputs(session)
 
 
 engine_nativesession.REGISTRY.on_change = _native_session_event

@@ -489,6 +489,8 @@ class NativeSession:
         # Private evidence belongs to one existing barrier epoch. Availability
         # follows that state machine, not a second release/EOF flag.
         self._barrier_captured_inputs: tuple[int, str, dict, dict | None] | None = None
+        #: 结束屏障的 barrier 帧自带的输入观察（`observed_inputs`，脚本跑完那一刻定格）；离开屏障清掉。含项目相对路径，不公开
+        self._barrier_observed_inputs: dict | None = None
         # Application-owned, public invalidation projection; no launch spec/argv.
         self.figure_snapshot_invalidation: dict | None = None
         self.rev = 0
@@ -636,6 +638,12 @@ class NativeSession:
                     self.snapshot_epoch += 1
                     self._barrier_snapshot_epoch = self.snapshot_epoch
                     self._barrier_captured_inputs = self._captured_barrier_fact(frame)
+            observed = frame.get("observed_inputs")
+            with self._lock:
+                # 先于状态落定：读到 BARRIER 的订阅者一定看得到这一个 barrier 带来的观察
+                self._barrier_observed_inputs = (
+                    dict(observed) if isinstance(observed, dict) else None
+                )
             stems = frame.get("stems") or []
             facts = frame.get("figure_facts")
             if isinstance(facts, list):
@@ -663,6 +671,7 @@ class NativeSession:
                 if self.state == BARRIER:
                     self.snapshot_epoch += 1
                 self._barrier_snapshot_epoch = None  # The runner confirms release.
+                self._barrier_observed_inputs = None
             self._set_state(RUNNING_SCRIPT, barrier_reason="")
         elif name == INPUT_REQUEST_EVENT:
             self._on_input_request(frame)
@@ -1128,12 +1137,15 @@ class NativeSession:
     def observed_inputs(self) -> dict | None:
         """桌面拥有的运行在脚本**跑完之后**的 build 才带的输入观察（`figcapture.InputObserver.report()`，#1047）：观察到的
         项目内数据文件与本地模块（项目相对路径 + sha256）。`show()` 屏障上的 build 没有它（脚本还没跑完）= None。
-        含项目相对路径：只给启动记录用，不进 `public_state()` / 事件 / 诊断。存储仍只有 `last_build` 一份。"""
+        结束屏障的 barrier 帧同样带这一份（`_barrier_observed_inputs`）：桌面拥有的会话界面不 build，补齐记录靠它（ADR 0239 D2）；
+        build 响应里有就以 build 为准。含项目相对路径：只给启动记录用，不进 `public_state()` / 事件 / 诊断。"""
         ins = (
             (self.last_build or {}).get("observed_inputs")
             if isinstance(self.last_build, dict)
             else None
         )
+        if not isinstance(ins, dict):
+            ins = self._barrier_observed_inputs
         return dict(ins) if isinstance(ins, dict) else None
 
     @property
