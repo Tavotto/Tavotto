@@ -101,6 +101,20 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   rLock: {
     card: { id: 'c1', kind: 'approve', tool: 'clear_r_install_lock', summary: 'x', template: 'r_lock', library: '~/Library/R/arm64/4.6/library', locks: ['00LOCK-ggplot2', '00LOCK-svglite'] },
   },
+  rPlan: {
+    card: {
+      id: 'c1',
+      kind: 'approve',
+      tool: 'propose_fix',
+      summary: 'x',
+      template: 'r_plan',
+      plan: {
+        install: { packages: ['ggplot2', 'svglite'], library: '~/Library/R/arm64/4.6/library', mirror: 'cn' },
+        runtime: { rscript: '/opt/homebrew/bin/Rscript', library: '~/Library/R/arm64/4.6/library' },
+        lock: { library: '~/Library/R/arm64/4.6/library', locks: ['00LOCK-ggplot2'] },
+      },
+    },
+  },
   rManual: {
     card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'r_runtime', title: 'R', why: '这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。', link: 'https://cran.r-project.org/', how: '', manual: true },
   },
@@ -135,6 +149,44 @@ describe('内置 AI 额度用完、这次用的是自己的 Key', () => {
   it('没有退路时不出现这一行', async () => {
     const card = await render(entry({ phase: 'running' }))
     expect(card.querySelector('[data-ai-fix-hosted-fallback]')).toBeNull()
+  })
+})
+
+describe('R 修复计划卡（ADR 0239 D4-2）：三项合成一次确认', () => {
+  it('三项分行列在可见区；镜像与删锁不可撤销的原文照旧在详情里；一个确认按钮', async () => {
+    await setLocale('zh-CN')
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.rPlan))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 将按以下步骤修复 R 环境，是否允许？')
+    const rows = Array.from(card.querySelectorAll('[data-ai-fix-plan-row]')).map((n) => [n.getAttribute('data-ai-fix-plan-row'), n.textContent])
+    expect(rows).toEqual([
+      ['install', '将要安装：ggplot2、svglite'],
+      ['runtime', '改用 Rscript：/opt/homebrew/bin/Rscript'],
+      ['lock', '将要删除：00LOCK-ggplot2删除后不能撤销'],
+    ])
+    const lines = Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)
+    expect(lines).toContain('只会把包名发送给 CRAN 镜像（中国大陆使用清华大学镜像，其他地区使用 cloud.r-project.org），不发送其他内容。')
+    expect(lines).toContain('这些锁由 Tavotto 此前中断的安装留下，已超过 10 分钟没有变化；删除后不能撤销。')
+    expect(card.querySelectorAll('[data-ai-fix-confirm]')).toHaveLength(1)
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+  })
+
+  it('只列计划里有的项：没有删锁就没有删锁一行，也没有「不能撤销」那句', async () => {
+    await setLocale('zh-CN')
+    const { lock: _lock, ...rest } = CARDS.rPlan.card!.plan!
+    const card = await render(entry({ card: { ...CARDS.rPlan.card!, plan: rest } }))
+    expect(card.querySelector('[data-ai-fix-plan-row="lock"]')).toBeNull()
+    expect(card.querySelector('[data-ai-fix-r-line="lock-note"]')).toBeNull()
+    expect(card.querySelector('[data-ai-fix-plan-row="install"]')).not.toBeNull()
+  })
+
+  it('English', async () => {
+    await setLocale('en-US')
+    const card = await render(entry(CARDS.rPlan))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('Allow the AI to repair the R environment with these steps?')
+    expect(card.querySelector('[data-ai-fix-plan-row="runtime"]')?.textContent).toBe('Switch to Rscript: /opt/homebrew/bin/Rscript')
   })
 })
 

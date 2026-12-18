@@ -6339,7 +6339,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock'
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -6348,6 +6348,13 @@ export interface AiFixCard {
   rscript?: string
   library?: string
   mirror?: 'cn' | 'global'
+  /** `r_plan`（ADR 0239 D4-2，`propose_fix` 的 `r_plan`）：装 R 包 / 改运行时 / 删锁合成一张「修复计划」卡，只有计划里有的项才出现；
+   *  路径都是主目录写法，`locks` 只是锁目录名。批准范围只含卡上列出的这几项（后端各工具执行时逐项再核） */
+  plan?: {
+    install?: { packages: string[]; library: string; mirror: 'cn' | 'global' }
+    runtime?: { rscript: string; library?: string }
+    lock?: { library: string; locks: string[] }
+  }
   /** `r_lock`（第 15 期 `clear_r_install_lock`）：将要删除的锁目录名（只是名字，`library` 是它们所在的包库） */
   locks?: string[]
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */

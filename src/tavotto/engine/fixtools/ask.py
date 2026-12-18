@@ -120,6 +120,10 @@ def propose_fix(ctx: FixContext, args: dict) -> ToolResult:
             "bad_requirement",
             "`packages` must be a list of plain package names such as `colorcet` or `numpy==1.26.4`.",
         )
+    if args.get(
+        "r_plan"
+    ):  # 空对象 / 空值（弱模型爱给可选参数填空）当没传，与今天的 propose_fix 一模一样
+        return _propose_r_plan(ctx, args)
     card = {
         "kind": "approve",
         "tool": "propose_fix",
@@ -144,6 +148,71 @@ def propose_fix(ctx: FixContext, args: dict) -> ToolResult:
     return ok(
         "The user declined this fix. Do not apply it; propose something different or finish.",
         "fix declined",
+    )
+
+
+#: 计划卡批准后三个工具的执行顺序：先改运行时（装包的目标库、锁是不是「这个脚本自己的库」都按改过之后算），再清锁，最后装包
+_PLAN_ORDER = (
+    ("runtime", "set_r_runtime"),
+    ("lock", "clear_r_install_lock"),
+    ("install", "install_r_packages"),
+)
+
+
+def _plan_summary(plan: dict) -> str:
+    """后端兜底的英文一句话（界面按语言出自己的原文，不显示它）：只列计划项，不带模型写的话。"""
+    names = {
+        "runtime": "switch Rscript",
+        "lock": "remove install locks",
+        "install": "install R packages",
+    }
+    return (
+        "Carry out this R repair plan: "
+        + ", ".join(names[k] for k, _ in _PLAN_ORDER if k in plan)
+        + "."
+    )
+
+
+def _propose_r_plan(ctx: FixContext, args: dict) -> ToolResult:
+    """R 修复会话的「修复计划」卡（ADR 0239 D4-2）：装包 / 改运行时 / 删锁合成一次确认，三项分行列出。
+    卡上的文字全由前端按语言出（`template: r_plan`），模型写的 `summary` 只是后端兜底；批准范围只含卡上列出的那几项。"""
+    from . import rtools
+
+    if set(args) - {"summary", "r_plan"}:
+        return err("bad_arguments", "A plan with `r_plan` takes only `summary` and `r_plan`.")
+    # 卡上的话由前端按语言出；后端兜底句按计划项生成，不用模型写的那句（它不是卡上批准的内容）
+    built = rtools.build_plan(ctx, args["r_plan"])
+    if isinstance(built, ToolResult):
+        return built
+    plan, grant = built
+    res = _ask(
+        ctx,
+        {
+            "kind": "approve",
+            "tool": "propose_fix",
+            "template": "r_plan",
+            "summary": _plan_summary(plan),
+            "plan": plan,
+        },
+    )
+    if res is None:
+        return _needs_approval("propose_fix")
+    if res["answer"] in _NO_ANSWER:
+        return _no_answer(res)
+    if res["answer"] == "yes":
+        ctx.r_plan_grant = grant
+        ctx.call_meta["approved_by"] = "user"
+        steps = [f"{tool}" for key, tool in _PLAN_ORDER if key in plan]
+        return ok(
+            "The user approved this plan. Carry out exactly these steps now, in this order (later ones are checked "
+            "against the earlier ones): "
+            + ", ".join(steps)
+            + ". They will not ask again for exactly what the card listed.",
+            "plan approved",
+        )
+    return ok(
+        "The user declined this plan. Do not apply it; propose something different or finish.",
+        "plan declined",
     )
 
 
@@ -440,6 +509,24 @@ ASK_TOOLS: tuple[FixTool, ...] = (
                     "items": {"type": "string"},
                     "description": "Packages this fix will install (for example `colorcet`). They are listed on the card; "
                     "if the user confirms, install_packages will not ask again for exactly these names.",
+                },
+                "r_plan": obj(
+                    {
+                        "packages": {"type": "array", "items": {"type": "string"}},
+                        "runtime": obj(
+                            {"rscript": {"type": "string"}, "library": {"type": "string"}},
+                            ["rscript"],
+                        ),
+                        "clear_locks": obj({"library": {"type": "string"}}, ["library"]),
+                    }
+                )
+                | {
+                    "description": "R repair sessions only: ONE confirmation for two or three R steps. `packages` = "
+                    "CRAN names for install_r_packages; `runtime` = {rscript, library} for set_r_runtime; "
+                    "`clear_locks` = {library} for clear_r_install_lock. Include only the steps you will take. "
+                    "The card lists each step on its own line; after the user confirms, run them in this order: "
+                    "set_r_runtime, clear_r_install_lock, install_r_packages. They do not ask again for exactly what "
+                    "the card listed. Give `library` in `runtime` when you also plan packages or locks.",
                 },
             },
             ["summary"],

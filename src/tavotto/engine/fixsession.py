@@ -313,6 +313,11 @@ includes it. Tell the user; you cannot fix it;
 `rscript_found`;
    - an Rscript path was chosen but cannot be started while R is installed elsewhere: ask where R is (ask_user), \
 then set_r_runtime.
+   When two or three of install_r_packages, set_r_runtime and clear_r_install_lock are needed, call propose_fix once \
+with `r_plan` (`packages`, `runtime`, `clear_locks`: only the steps you will take) and then run exactly those steps; \
+the user confirms the whole plan on one card and those tools do not ask again for what it listed. Run the steps in \
+the order set_r_runtime, clear_r_install_lock, install_r_packages. A single step needs no plan: call its tool and \
+it asks by itself.
    If a change made things worse, rollback with the snapshot id it returned. Use ask_user when you need to know \
 something only the user knows. Never ask for a password, key or token.
 4. If the evidence points to a defect in Tavotto itself rather than the user's R, call prepare_diagnostics with an \

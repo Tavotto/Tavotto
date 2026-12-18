@@ -408,7 +408,9 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
             "R did not say which package library it would install into, so nothing was installed. "
             "Run read_r_environment, then ask the user which folder to use (ask_user) and call set_r_runtime.",
         )
-    if not ctx.r_install_approved:
+    if _take_plan_install(ctx, packages, target):
+        pass  # 「修复计划」卡上已列出（ADR 0239 D4-2）；批准记录由 `_spend` 写入
+    elif not ctx.r_install_approved:
         denied = approve(
             ctx,
             "install_r_packages",
@@ -516,10 +518,29 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
 
 
 # --------------------------------------------------------------------------- set_r_runtime
-def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
-    from .. import nativeggplot, rlocate, rruntime, runcodes
-    from . import snapshots
+def _approve_runtime(ctx: FixContext, rscript: str, library: str | None) -> ToolResult | None:
+    """`set_r_runtime` 的单项卡（原文不动，ADR 0221 修订 §十二-2）。"""
     from .change import approve
+
+    return approve(
+        ctx,
+        "set_r_runtime",
+        f"From now on run this script with Rscript {_shown(ctx, rscript)}"
+        + (
+            f" and the R package library {_shown(ctx, library)}"
+            if library
+            else " and R's default library"
+        )
+        + ". Only Tavotto's settings change.",
+        template="r_runtime",
+        rscript=_shown(ctx, rscript),
+        **({"library": _shown(ctx, library)} if library else {}),
+    )
+
+
+def _resolve_runtime(args: dict) -> tuple[str, str | None] | ToolResult:
+    """`set_r_runtime` 的参数校验（`propose_fix` 的修复计划卡用同一份）：回 `(rscript, library 或 None)`，或闭集错误。"""
+    from .. import nativeggplot, rlocate, runcodes
 
     raw_rscript = args.get("rscript")
     raw_library = args.get("library")
@@ -548,6 +569,17 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
                 "folder to use, or omit `library` to use R's default library.",
             )
         library = os.path.realpath(library)
+    return rscript, library
+
+
+def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
+    from .. import rruntime
+    from . import snapshots
+
+    resolved = _resolve_runtime(args)
+    if isinstance(resolved, ToolResult):
+        return resolved
+    rscript, library = resolved
     script = snapshots.script_rel(ctx)
     if script is None:
         return err("no_script", "This repair has no R script to remember the setting for.")
@@ -556,20 +588,11 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
         return ok(
             "This Rscript and package library are already in use; nothing changed.", "unchanged"
         )
-    denied = approve(
-        ctx,
-        "set_r_runtime",
-        f"From now on run this script with Rscript {_shown(ctx, rscript)}"
-        + (
-            f" and the R package library {_shown(ctx, library)}"
-            if library
-            else " and R's default library"
-        )
-        + ". Only Tavotto's settings change.",
-        template="r_runtime",
-        rscript=_shown(ctx, rscript),
-        **({"library": _shown(ctx, library)} if library else {}),
-    )
+    if _take_plan_runtime(ctx, rscript, library):
+        pass  # 「修复计划」卡上已列出（ADR 0239 D4-2）；批准记录由 `_spend` 写入
+        denied = None
+    else:
+        denied = _approve_runtime(ctx, rscript, library)
     if denied is not None:
         return denied
     snap = snapshots.take(ctx, "set_r_runtime")
@@ -642,9 +665,19 @@ def _quiet_locks(library: str, now: float) -> tuple[list[Path], bool]:
     return locks, True
 
 
-def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
+_LOCK_RECENT = (
+    "A lock changed within the last 10 minutes (or is too large to check), so an install may still be "
+    "running. Do not remove it now; tell the user in one plain sentence and try again later."
+)
+
+
+def _lock_gate(
+    ctx: FixContext, args: dict, *, planned_target: str | None = None, plan: bool = False
+) -> ToolResult | tuple[str, list[Path]]:
+    """`clear_r_install_lock` 弹卡之前的四道关（修复计划卡出卡前跑同一份）：回 `(包库, 锁列表)`，或要交还给模型的结果。
+    `planned_target`：同一份计划里 `runtime` 项会改掉这个脚本的包库时，按计划里的新包库判断「是不是这个脚本自己的库」。
+    `plan=True`：只核对，不忘掉中断标记。"""
     from .. import nativeggplot_setup
-    from .change import approve
 
     raw = args.get("library")
     if set(args) - {"library"} or not isinstance(raw, str) or not raw.strip():
@@ -661,10 +694,13 @@ def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
             "belong to an install that is still running (for example in RStudio). Do not remove them; tell the user "
             "in one plain sentence to wait for that install to finish or to restart R.",
         )
-    rscript = _rscript(ctx)
-    if isinstance(rscript, ToolResult):
-        return rscript
-    target = _install_target(ctx, rscript)
+    if planned_target is not None:
+        target = planned_target
+    else:
+        rscript = _rscript(ctx)
+        if isinstance(rscript, ToolResult):
+            return rscript
+        target = _install_target(ctx, rscript)
     if target is None:
         return err(
             "r_library_unknown",
@@ -678,30 +714,41 @@ def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
         )
     locks, quiet = _quiet_locks(library, time.time())
     if not locks:
-        nativeggplot_setup.forget_interruption()
+        if not plan:
+            nativeggplot_setup.forget_interruption()
         return ok("There are no install locks in this library; nothing to remove.", "no locks")
-    recent = (
-        "A lock changed within the last 10 minutes (or is too large to check), so an install may still be "
-        "running. Do not remove it now; tell the user in one plain sentence and try again later."
-    )
     if not quiet:
-        return err("r_lock_recent", recent)
+        return err("r_lock_recent", _LOCK_RECENT)
+    return library, locks
+
+
+def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
+    from .. import nativeggplot_setup
+    from .change import approve
+
+    gated = _lock_gate(ctx, args)
+    if isinstance(gated, ToolResult):
+        return gated
+    library, locks = gated
     names = [lock.name for lock in locks]
-    denied = approve(
-        ctx,
-        "clear_r_install_lock",
-        f"Remove the install locks an interrupted Tavotto install left in {_shown(ctx, library)}: "
-        + ", ".join(names[:LOCK_NAMES_SHOWN]),
-        template="r_lock",
-        library=_shown(ctx, library),
-        locks=names[:LOCK_NAMES_SHOWN],
-    )
-    if denied is not None:
-        return denied
+    if _take_plan_lock(ctx, library, names):
+        pass  # 「修复计划」卡上已列出（ADR 0239 D4-2）；批准记录由 `_spend` 写入
+    else:
+        denied = approve(
+            ctx,
+            "clear_r_install_lock",
+            f"Remove the install locks an interrupted Tavotto install left in {_shown(ctx, library)}: "
+            + ", ".join(names[:LOCK_NAMES_SHOWN]),
+            template="r_lock",
+            library=_shown(ctx, library),
+            locks=names[:LOCK_NAMES_SHOWN],
+        )
+        if denied is not None:
+            return denied
     # 卡片可能等了很久：删之前再看一次，期间有安装开始写就不删
     locks, quiet = _quiet_locks(library, time.time())
     if not quiet:
-        return err("r_lock_recent", recent)
+        return err("r_lock_recent", _LOCK_RECENT)
     removed = nativeggplot_setup.remove_install_locks(locks)
     left = [lock.name for lock in locks if lock.name not in removed]
     if left:
@@ -721,6 +768,155 @@ def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
     )
     res.mutated = True
     return res
+
+
+# --------------------------------------------------------------------------- 修复计划（ADR 0239 D4-2）
+#: `propose_fix(r_plan=…)` 里允许的项：装包、改运行时、删锁。三项合成一张卡，批准范围逐项记在 `ctx.r_plan_grant`
+PLAN_KEYS = frozenset({"packages", "runtime", "clear_locks"})
+
+
+def _target_for(ctx: FixContext, rscript: str, library: str | None) -> str | None:
+    """给定的 Rscript 与包库（None = R 默认）会往哪个库装：与 `_install_target` 同一口径，只是不读 `ctx.r_runtime`。"""
+    from .. import nativeggplot_setup
+
+    if library:
+        return os.path.realpath(library)
+    target, _, _ = nativeggplot_setup._check(rscript, [], None)
+    return os.path.realpath(target) if target else None
+
+
+def build_plan(ctx: FixContext, raw: object) -> ToolResult | tuple[dict, dict]:
+    """把模型给的 `r_plan` 变成 `(卡上的计划, 批准范围)`，或交还给模型的结果。
+
+    每一项先过**各自工具弹卡之前**的全部校验（包名白名单、`resolve_rscript`、包库存在、锁的归属与静置）——
+    过不了的项不上卡。批准范围只含上卡的这几项；`install_r_packages` / `set_r_runtime` / `clear_r_install_lock`
+    执行时再各自逐项核对（见 `_take_plan_*`），核不上就走原来的单项卡。"""
+    from .. import nativeggplot_setup
+    from . import snapshots
+
+    if ctx.r_runtime is None:
+        return err("bad_arguments", "`r_plan` is only for R repair sessions.")
+    if not isinstance(raw, dict) or not raw or set(raw) - PLAN_KEYS:
+        return err(
+            "bad_arguments",
+            "`r_plan` takes `packages`, `runtime` and `clear_locks`, at least one of them.",
+        )
+    runtime = ctx.r_runtime
+    rscript, library = runtime.get("rscript"), runtime.get("library") or None
+    plan: dict = {}
+    grant: dict = {}
+    if "runtime" in raw:
+        args = raw["runtime"]
+        resolved = _resolve_runtime(args if isinstance(args, dict) else {})
+        if isinstance(resolved, ToolResult):
+            return resolved
+        if snapshots.script_rel(ctx) is None:
+            return err("no_script", "This repair has no R script to remember the setting for.")
+        new_rscript, new_library = resolved
+        if not (rscript == new_rscript and library == new_library):
+            rscript, library = new_rscript, new_library
+            plan["runtime"] = {
+                "rscript": _shown(ctx, new_rscript),
+                **({"library": _shown(ctx, new_library)} if new_library else {}),
+            }
+            grant["runtime"] = {"rscript": new_rscript, "library": new_library, "step": ctx.step}
+    if not isinstance(rscript, str):
+        found = _rscript(ctx)
+        if isinstance(found, ToolResult):
+            return found
+        rscript = found
+    target = None
+    if "packages" in raw or "clear_locks" in raw:
+        if "runtime" in plan and library is None:
+            # 新 Rscript、没给包库：要启动它才知道目标库，而它还没获批——不为出卡去跑一个未获批的 Rscript
+            return err(
+                "bad_arguments",
+                "A new Rscript has not been approved yet, so Tavotto will not start it to find its package "
+                "library. Give `library` in `runtime`, or confirm `runtime` alone first and plan the rest afterwards.",
+            )
+        target = _target_for(ctx, rscript, library)
+    if "packages" in raw:
+        try:
+            packages = nativeggplot_setup.validate_packages(raw["packages"])
+        except ValueError:
+            return err(
+                "bad_arguments",
+                f"`packages` must be 1 to {nativeggplot_setup.MAX_PACKAGES} CRAN package names such as `ggplot2` "
+                "(letters, digits and dots only; no versions, paths or URLs).",
+            )
+        if target is None:
+            return err(
+                "r_library_unknown",
+                "R did not say which package library it would install into, so nothing was planned. "
+                "Run read_r_environment, then ask the user which folder to use (ask_user).",
+            )
+        plan["install"] = {
+            "packages": list(packages),
+            "library": _shown(ctx, target),
+            "mirror": "cn"
+            if nativeggplot_setup.cran_mirror() == nativeggplot_setup.CRAN_MIRROR_CN
+            else "global",
+        }
+        grant["install"] = {"packages": set(packages), "target": target, "step": ctx.step}
+    if "clear_locks" in raw:
+        args = raw["clear_locks"]
+        gated = _lock_gate(
+            ctx, args if isinstance(args, dict) else {}, planned_target=target, plan=True
+        )
+        if isinstance(gated, ToolResult):
+            return gated
+        lock_library, locks = gated
+        names = [lock.name for lock in locks][:LOCK_NAMES_SHOWN]
+        plan["lock"] = {"library": _shown(ctx, lock_library), "locks": names}
+        grant["lock"] = {"library": lock_library, "names": set(names), "step": ctx.step}
+    if not plan:
+        return ok("Nothing in this plan needs the user's approval.", "nothing to confirm")
+    return plan, grant
+
+
+def _spend(ctx: FixContext, item: str) -> None:
+    """取走计划卡批准的这一项（只用一次），并按 `propose_fix` 的先例把「用户批准过、是哪一步」记进这次调用的元信息。"""
+    granted = ctx.r_plan_grant.pop(item)
+    ctx.call_meta["approved_by"] = "user"
+    ctx.call_meta["approved_step"] = granted["step"]
+
+
+def _take_plan_install(ctx: FixContext, packages: list[str], target: str) -> bool:
+    """计划卡批准过这几个包、这个位置吗？是就取走这一项（只用一次）。卡上没列的包、别的位置一律不算。"""
+    from .. import nativeggplot_setup
+
+    granted = ctx.r_plan_grant.get("install")
+    if (
+        granted
+        and set(packages) <= granted["packages"]
+        and nativeggplot_setup._same_dir(granted["target"], target)
+    ):
+        _spend(ctx, "install")
+        return True
+    return False
+
+
+def _take_plan_runtime(ctx: FixContext, rscript: str, library: str | None) -> bool:
+    granted = ctx.r_plan_grant.get("runtime")
+    if granted and granted["rscript"] == rscript and granted["library"] == library:
+        _spend(ctx, "runtime")
+        return True
+    return False
+
+
+def _take_plan_lock(ctx: FixContext, library: str, names: list[str]) -> bool:
+    """锁的批准范围 = 卡上列出的那几个名字、那个包库；现在要删的锁多出一个就不算。"""
+    from .. import nativeggplot_setup
+
+    granted = ctx.r_plan_grant.get("lock")
+    if (
+        granted
+        and set(names) <= granted["names"]
+        and nativeggplot_setup._same_dir(granted["library"], library)
+    ):
+        _spend(ctx, "lock")
+        return True
+    return False
 
 
 # --------------------------------------------------------------------------- 登记
