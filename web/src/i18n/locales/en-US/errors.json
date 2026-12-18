@@ -999,7 +999,7 @@
       "private_python_tls": "The download site’s certificate couldn’t be verified; update the system or ask your network admin, then try again.",
       "private_python_write_failed": "{{product}}’s data folder can’t be written; free space or check permissions, then click Retry.",
       "repair_plan_stale": "The environment changed while confirming; click Retry to start again.",
-      "managed_install_undo_unavailable": "Couldn't undo this installation. Please manage it in Settings → Packages."
+      "managed_install_undo_unavailable": "Couldn't undo this installation; manage it in Settings → Packages."
     },
     "repairErrorShortGeneric": "It didn’t work; the reason is under Details.",
     "repairNotFoundNamed": "The package index has no {{name}}.",
