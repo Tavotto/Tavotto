@@ -88,7 +88,12 @@ def _fake_answer_call(**kw):
                 "main": {
                     "kind": "options",
                     "items": [
-                        {"title": "加粗线条", "detail": "远看也清楚", "say": "把线条加粗一点", "recommended": True},
+                        {
+                            "title": "加粗线条",
+                            "detail": "远看也清楚",
+                            "say": "把线条加粗一点",
+                            "recommended": True,
+                        },
                         {"title": "加深颜色", "detail": "线宽不变", "say": "把线条颜色加深一点"},
                     ],
                 },
