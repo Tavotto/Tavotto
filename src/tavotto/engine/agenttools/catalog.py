@@ -15,9 +15,10 @@
 `description` / `input_schema` 这一期不复制：真正的定义仍在 `impl` 指的地方，目录只记「它在哪、归哪组、什么档、谁开关」。
 `tier` 对 fix 工具与 `fixtools.REGISTRY` 对拍；对别的工具是登记值（运行时尚无档位字段，第 2 期起由目录强制）。
 
-四个集合各管一件事，**互不交叠**（`tests/test_agent_tool_parity.py` 守着）：
+五个集合各管一件事，**互不交叠**（`tests/test_agent_tool_parity.py` 守着）：
 
 * 两条路线都有（`pair`）——无需登记；
+* `VIA_MERGED`：宿主侧由合并成组的工具覆盖（`tavotto_fix` 的 `mode=tool` ↔ 内置 fix 任务的工具），多对一所以不用 `pair`；
 * `EXCLUDED`：ADR §五明确不对齐的项，带原因；
 * `LOOP_NATIVE`：内置循环自己的原语（读写候选文件、跑脚本、`check`、`finish`、`ask_user`……），宿主 Agent 自带等价能力，
   不是缺口；任务级入口的对齐另按期号走（ADR §分期 3 / 7）；
@@ -60,6 +61,7 @@ GATES = frozenset(
         "suggest",
         "run_settings",
         "data_figure",
+        "fix_host",
         "r_session",
     }
 )
@@ -102,7 +104,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（43）
+# --------------------------------------------------------------------------- 宿主 MCP（44：第 0 期清点的 43 + 第 2 期 tavotto_fix；第 1 期的两个新工具合入后按合入顺序再加）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -206,11 +208,20 @@ _HOST: tuple[ToolSpec, ...] = (
         pair=f"{BUILTIN}:data_figure_chat:propose_figures",
     ),
     _h("data_commit", "data", "tavotto", "_data_figure_tools", "data_figure"),
+    # 修复（第 2 期）：合并成组的一个工具，mode = start | tool | status | finish；tool 模式调到内置 fix 任务的工具（见 VIA_MERGED）
+    _h(
+        "fix",
+        "fix",
+        "user_env",
+        "_fix_tool",
+        "fix_host",
+        note="档位 = 本工具能调到的最高档（user_env / listed 两档先预览、再带 confirm 重发才执行）；对应内置 fix 任务的工具见 VIA_MERGED",
+    ),
 )
 
 
 # --------------------------------------------------------------------------- 内置路线
-# 注意：本节（含上面宿主 43 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 注意：本节（含上面宿主 44 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
 # 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
@@ -449,18 +460,41 @@ LOOP_NATIVE: dict[str, str] = {
     "builtin:fix_convert:write_conversion_target": "转换会话的代写通道（fix-mcp 转换模式）：宿主 Agent 直接写文件；任务级入口由第 3 期 tavotto_convert 提供。",
 }
 
-_P2 = "2"  # 修复工具开放给宿主（fixtools 经 service 给 MCP）
 _P13 = "13"  # 内置 Agent 补齐其余组
+
+#: 合并成组的对应（ADR 0248 §决定「合并成组工具」）：内置 fix 任务的这些工具，宿主侧由合并工具 `tavotto_fix` 的 `mode=tool`
+#: 调到（同一个 `fixtools.REGISTRY`、同一套档位与两步确认）。形状是「多个内置 key → 一个宿主 key」，所以不用 `pair`
+#: （`pair` 要求一对一且对称）。键 = 内置 key，值 = 宿主 key。
+FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
+#: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里。
+_FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11", "convert_script": "3"}
+#: R 修复会话专属工具：宿主会话只起 Python 修复会话（`fixhost.start` 不带 `r_runtime`），tool 模式调不到
+_P_FIX_R = _P13
+
+
+def _via_merged() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for s in _BUILTIN_FIX:
+        if s.key in EXCLUDED or s.key in LOOP_NATIVE:
+            continue
+        if s.name in _FIX_HOST_WITHHELD or s.gate == "r_session":
+            continue
+        out[s.key] = FIX_MERGED_HOST
+    return out
+
+
+VIA_MERGED: dict[str, str] = _via_merged()
 
 
 def _gaps() -> dict[str, tuple[str, str]]:
     """key → (期号, 缺在哪条路线)。"""
     out: dict[str, tuple[str, str]] = {}
     for s in _BUILTIN_FIX:
-        if s.key not in EXCLUDED and s.key not in LOOP_NATIVE:
-            out[s.key] = (_P2, HOST)
+        if s.key in EXCLUDED or s.key in LOOP_NATIVE or s.key in VIA_MERGED:
+            continue
+        out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED:
+        if s.pair or s.key in EXCLUDED or s.key == FIX_MERGED_HOST:
             continue
         out[s.key] = (_P13, BUILTIN)
     return out

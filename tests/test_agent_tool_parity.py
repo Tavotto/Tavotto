@@ -46,6 +46,7 @@ _HOST_GATE_FUNCS = {
     "suggest": "suggest_available",
     "run_settings": "run_settings_available",
     "data_figure": "data_figure_available",
+    "fix_host": "fix_host_available",
 }
 
 
@@ -147,8 +148,8 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 
 
 def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 43；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 10；修复 44；转换模式 1。"""
-    assert len(C.specs(C.HOST)) == 43
+    """ADR 0248 §问题 的清点：宿主 44（第 0 期 43 + 第 2 期 tavotto_fix）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 10；修复 44；转换模式 1。"""
+    assert len(C.specs(C.HOST)) == 44
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
         "figure_edit": 6,
@@ -190,7 +191,7 @@ def test_pairs_are_symmetric_and_cross_routes():
 
 # --------------------------------------------------------------------------- (b) 每个工具要么两条路线都有，要么有说法
 def test_every_tool_is_paired_or_accounted_for():
-    accounted = set(C.EXCLUDED) | set(C.LOOP_NATIVE) | set(C.KNOWN_GAPS)
+    accounted = _all_accounted() | {C.FIX_MERGED_HOST}
     loose = sorted(s.key for s in C.CATALOG if not s.pair and s.key not in accounted)
     assert not loose, (
         "这些工具只在一条路线有，却不在 EXCLUDED / LOOP_NATIVE / KNOWN_GAPS 里（要么补另一条路线并填 pair，要么登记原因）: "
@@ -206,7 +207,7 @@ def test_paired_tools_are_not_also_listed_as_gaps():
 
 
 def _all_accounted() -> set[str]:
-    return set(C.EXCLUDED) | set(C.LOOP_NATIVE) | set(C.KNOWN_GAPS)
+    return set(C.EXCLUDED) | set(C.LOOP_NATIVE) | set(C.KNOWN_GAPS) | set(C.VIA_MERGED)
 
 
 # --------------------------------------------------------------------------- (c) 三个集合互不交叠、不含目录外的名字
@@ -215,6 +216,7 @@ def test_excluded_loop_native_and_gaps_are_disjoint_and_inside_the_catalog():
         "EXCLUDED": set(C.EXCLUDED),
         "LOOP_NATIVE": set(C.LOOP_NATIVE),
         "KNOWN_GAPS": set(C.KNOWN_GAPS),
+        "VIA_MERGED": set(C.VIA_MERGED),
     }
     names = list(sets)
     for i, a in enumerate(names):
@@ -252,3 +254,74 @@ def test_planned_tools_do_not_collide_with_existing_names():
         assert not set(names) & existing, (
             f"第 {phase} 期的新工具已经在目录里了，从 PLANNED_TOOLS 删掉"
         )
+
+
+# --------------------------------------------------------------------------- 合并成组：tavotto_fix 的 tool 模式 ↔ 内置 fix 工具（第 2 期）
+def _host_session_tool_names(tmp_path, monkeypatch) -> set[str]:
+    """真起一个宿主修复会话，取 `tavotto_fix` 的 tool 模式实际能调到（索引里列出且 `describe` 给得出说明）的工具名。"""
+    from tavotto.engine import fixhost
+
+    home = tmp_path / "home"
+    proj = home / "proj"
+    proj.mkdir(parents=True)
+    cfg, data = tmp_path / "cfg", tmp_path / "data"
+    cfg.mkdir()
+    data.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(data))
+    (cfg / "config.json").write_bytes(b'{"ai": {"providers": []}}')
+    (proj / "fig.py").write_text("import matplotlib\n", encoding="utf-8")
+    fixhost.reset_for_tests()
+    try:
+        fix_id = fixhost.start(project_root=proj, script="fig.py", project_id="p1")["fix_id"]
+        from tavotto.engine import fixsession
+
+        s = fixsession.SESSIONS.session(fix_id, "p1")
+        indexed = {r["name"] for r in fixhost.tool_index(s)}
+        described = {d["name"] for d in fixhost.describe(s, sorted(fixtools.REGISTRY))}
+        assert indexed == described, "索引与 describe 给出的工具名不一致"
+        return indexed
+    finally:
+        fixhost.reset_for_tests()
+
+
+def test_merged_fix_tool_mode_really_reaches_the_catalogued_tools(tmp_path, monkeypatch):
+    """目录说「由 tavotto_fix 覆盖」的内置 fix 工具，宿主会话里必须真调得到；没覆盖的（扣下的、R 专属）必须真调不到。"""
+    reachable = _host_session_tool_names(tmp_path, monkeypatch)
+    covered = {C.BY_KEY[k].name for k in C.VIA_MERGED}
+    assert covered <= reachable, (
+        f"目录登记为已覆盖、宿主会话却调不到: {sorted(covered - reachable)}"
+    )
+    fix_names = {s.name for s in C.specs(C.BUILTIN, "fix")}
+    not_covered = {C.BY_KEY[k].name for k in C.KNOWN_GAPS if C.BY_KEY[k].task == "fix"}
+    assert not not_covered & reachable, (
+        f"目录说是缺口、宿主会话却调得到: {sorted(not_covered & reachable)}"
+    )
+    # 其余（EXCLUDED / LOOP_NATIVE）里能调到的只能是 propose_fix / ask_user / finish 这类走 next: ask_user / finish 模式的原语
+    rest = fix_names - covered - not_covered
+    assert rest == {"pick_file", "propose_fix", "ask_user", "finish"}
+    assert "pick_file" not in reachable
+
+
+def test_merged_fix_mapping_points_at_the_one_host_tool():
+    assert set(C.VIA_MERGED.values()) == {C.FIX_MERGED_HOST}
+    assert C.FIX_MERGED_HOST in C.BY_KEY
+    assert all(C.BY_KEY[k].task == "fix" for k in C.VIA_MERGED)
+    # 补齐的数：44 个 fix 工具 = 已覆盖 + EXCLUDED 的 pick_file / propose_fix + LOOP_NATIVE 的 ask_user / finish + 缺口
+    gaps = {k for k in C.KNOWN_GAPS if C.BY_KEY[k].task == "fix"}
+    assert len(C.VIA_MERGED) == 33
+    assert {C.BY_KEY[k].name: C.KNOWN_GAPS[k] for k in gaps} == {
+        "prepare_diagnostics": "11",
+        "convert_script": "3",
+        **{n: "13" for n in sorted(fixtools.base.R_ONLY_TOOLS)},
+    }
+
+
+def test_the_merged_host_tool_has_a_real_gate_and_the_top_tier():
+    spec = C.BY_KEY[C.FIX_MERGED_HOST]
+    assert spec.gate == "fix_host" and spec.group == "fix"
+    # 档位 = 本工具能调到的需要两步确认的最高档：被它覆盖的工具里确有 user_env 档
+    assert spec.tier == "user_env"
+    assert any(C.BY_KEY[k].tier == "user_env" for k in C.VIA_MERGED)
