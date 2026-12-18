@@ -984,7 +984,7 @@ export function ExportDialog() {
   const [advancedUser, setAdvancedUser] = useState<boolean | null>(null);
   // 右栏是固定高度里的滚动区：上下沿有内容被遮住时画一小段渐隐（共享件 `ui/scrollFade`），滚到头就收
   const settingsRef = useRef<HTMLFieldSetElement>(null);
-  const { fade: settingsFade } = useScrollFade(settingsRef, "y");
+  const { fade: settingsFade, measure: measureSettingsFade } = useScrollFade(settingsRef, "y");
   const advancedOpen = advancedUser ?? (strict || hasUnhandled);
   useEffect(() => {
     if (!open) setAdvancedUser(null);
@@ -2319,7 +2319,7 @@ export function ExportDialog() {
       {/* 渐隐遮罩挂在滚动区外面这层不滚动的包裹上，不挂在滚动元素自己身上（2026-12-17 维护者：勾格式复选框后上下渐隐失效）：
           WebKit 把可滚动元素的内容放在单独的合成层里，元素自己的 mask 在局部重绘（勾选动画）后可能不再套到那层上；
           套在祖先上，遮罩作用于整块合成结果。尺寸与滚动区完全一致，渐隐位置不变 */}
-      <div data-export-settings-fade className="relative min-w-0 md:h-full md:min-h-0" style={scrollFadeStyle(settingsFade, "y")}>
+      <div data-export-settings-fade className="min-w-0 md:h-full md:min-h-0" style={scrollFadeStyle(settingsFade, "y")}>
       <fieldset
         ref={settingsRef}
         disabled={batchActive && batch?.phase === "prepare"}
@@ -2718,6 +2718,10 @@ export function ExportDialog() {
                   requestAnimationFrame(() => requestAnimationFrame(reveal));
                   window.setTimeout(reveal, 120);
                 }
+                // 原生展开 / 收起只改内容高度：不触发提交，右栏自身尺寸也不变（ResizeObserver 不响），
+                // 浏览器夹紧 / 还原 scrollTop 时也未必有 scroll 事件——在展开后的滚动落定后补量一次渐隐
+                requestAnimationFrame(() => requestAnimationFrame(measureSettingsFade));
+                window.setTimeout(measureSettingsFade, 160);
               }}
             >
               <Summary className="min-h-7 text-sm text-ink-2 hover:text-ink">
