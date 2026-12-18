@@ -13,6 +13,17 @@
    写一行 nodeid + 秒数。`--durations=N` 只在会话正常结束时才打，被取消的 job 一行都看不到。
    每片这样的用例只有几十条，日志量可忽略。
 
+3. **整片会话上限 + 落盘证据**（#3057）：用例级看门狗只管「一条用例卡住」。合并组里另有两种形状它够不着——
+   整片没有哪条用例超过 900 秒、但整体慢到被 job 超时取消（Windows 一片 90 分钟只跑了 65%），
+   和 job 被取消 / 超时后日志流取不回（`BlobNotFound`）。所以多两个开关：
+   `TAVOTTO_TEST_SESSION_SECONDS`：pytest 会话从开始起超过它，就打出当前在跑的 nodeid、已完成条数、所有线程栈、
+   子进程，并以退出码 1 结束——step 变成明确的红灯而不是「被取消」；
+   `TAVOTTO_TEST_EVIDENCE_DIR`：每条用例开始时覆写 `pytest-progress.txt`（最后一条开始的 nodeid + 条数 + 时间），
+   会话超时 / 用例挂死时另写 `hang-report.txt`。两份都进 `if: always()` 的「分片证据」artifact，
+   日志取不回时证据也在（junit.xml 要会话正常结束才写，取消时没有）。
+   **取不到的一种**：runner 失联（"hosted runner lost communication"）时整台机器没了，任何步骤都不会再跑，
+   artifact 也上传不了——这种只能事后靠 job 结论里 step 全无 conclusion 识别，进度文件救不了。
+
 计时线程是 daemon：用例卡在 C 层持有 GIL 的死循环里它也醒不来，但本仓库已知的挂法（等子进程、等
 socket、等锁）都会释放 GIL；这类极端情况仍由 job 的 `timeout-minutes` 兜底。
 """
@@ -29,6 +40,10 @@ import time
 HANG_ENV = "TAVOTTO_TEST_HANG_SECONDS"
 SLOW_NOTE_ENV = "TAVOTTO_TEST_SLOW_NOTE_SECONDS"
 DEFAULT_SLOW_NOTE_SECONDS = 60.0
+SESSION_ENV = "TAVOTTO_TEST_SESSION_SECONDS"
+EVIDENCE_ENV = "TAVOTTO_TEST_EVIDENCE_DIR"
+PROGRESS_NAME = "pytest-progress.txt"
+REPORT_NAME = "hang-report.txt"
 HANG_EXIT_CODE = 1
 
 
@@ -43,6 +58,71 @@ def _positive_float(raw: str | None) -> float | None:
 def hang_seconds(environ=os.environ) -> float | None:
     """未设置 / 非正数 / 写坏了都当关闭——本机默认行为不变。"""
     return _positive_float(environ.get(HANG_ENV))
+
+
+def session_seconds(environ=os.environ) -> float | None:
+    """整片会话上限；未设置 / 非正数 / 写坏了都当关闭。"""
+    return _positive_float(environ.get(SESSION_ENV))
+
+
+def evidence_dir(environ=os.environ) -> str | None:
+    raw = environ.get(EVIDENCE_ENV)
+    return raw if raw else None
+
+
+class Progress:
+    """会话级进度：当前在跑的用例、开始 / 结束条数。只在主线程写、计时线程读，读到旧值无妨。"""
+
+    def __init__(self, now=time.time):
+        self._now = now
+        self.session_started = now()
+        self.current: str | None = None
+        self.started = 0
+        self.finished = 0
+
+    def begin(self, nodeid: str) -> None:
+        self.current = nodeid
+        self.started += 1
+        self._write_file(nodeid)
+
+    def end(self) -> None:
+        self.finished += 1
+
+    def line(self) -> str:
+        stamp = time.strftime("%H:%M:%SZ", time.gmtime(self._now()))
+        elapsed = self._now() - self.session_started
+        return (
+            f"{stamp} 已运行 {elapsed:.0f}s 已开始 {self.started} 条 已结束 {self.finished} 条 "
+            f"当前 {self.current}\n"
+        )
+
+    def _write_file(self, nodeid: str) -> None:
+        directory = evidence_dir()
+        if not directory:
+            return
+        try:
+            with open(os.path.join(directory, PROGRESS_NAME), "w", encoding="utf-8") as fh:
+                fh.write(self.line())
+        except Exception:  # noqa: BLE001 - 证据写不出去不许影响用例
+            pass
+
+
+def write_report_file(text: str, directory: str | None = None) -> None:
+    """把挂死 / 会话超时报告也落到证据目录（追加）；失败静默——退出路径上不许再抛。"""
+    directory = directory or evidence_dir()
+    if not directory:
+        return
+    try:
+        with open(os.path.join(directory, REPORT_NAME), "a", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            try:
+                faulthandler.dump_traceback(file=fh, all_threads=True)
+            except Exception:  # noqa: BLE001
+                pass
+            fh.write("\n子进程：\n" + describe_children() + "\n")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def slow_note_seconds(environ=os.environ) -> float | None:
@@ -139,6 +219,7 @@ def report_and_exit(nodeid: str, limit: float, *, write=_stderr_write, exit_fn=o
             pass
         faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
         write("子进程：\n" + describe_children() + "\n")
+        write_report_file(f"用例挂死：{nodeid} 运行超过 {limit:g} 秒（{HANG_ENV}）\n")
     except BaseException as exc:  # noqa: BLE001
         try:
             os.write(2, f"\n（挂死报告写出失败：{exc!r}）\n".encode("ascii", "replace"))
@@ -146,6 +227,40 @@ def report_and_exit(nodeid: str, limit: float, *, write=_stderr_write, exit_fn=o
             pass
     finally:
         exit_fn(HANG_EXIT_CODE)
+
+
+def session_report_and_exit(
+    progress: Progress, limit: float, *, write=_stderr_write, exit_fn=os._exit
+) -> None:
+    """整片会话超过上限：点名当前用例与进度，打栈，写证据文件，退出码 1。注入点与 `report_and_exit` 相同。"""
+    try:
+        head = (
+            f"\n!!! 分片会话超时：已运行超过 {limit:g} 秒（{SESSION_ENV}），pid={os.getpid()}；"
+            f"{progress.line().strip()}；下面是所有线程的栈与子进程；进程即将以退出码 "
+            f"{HANG_EXIT_CODE} 退出 !!!\n"
+        )
+        write(head)
+        try:
+            sys.__stderr__.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
+        write("子进程：\n" + describe_children() + "\n")
+        write_report_file(head)
+    except BaseException as exc:  # noqa: BLE001
+        try:
+            os.write(2, f"\n（会话超时报告写出失败：{exc!r}）\n".encode("ascii", "replace"))
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        exit_fn(HANG_EXIT_CODE)
+
+
+def start_session_timer(progress: Progress, limit: float, on_timeout) -> threading.Timer:
+    timer = threading.Timer(limit, on_timeout, args=(progress, limit))
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def format_slow_note(nodeid: str, seconds: float, now: float | None = None) -> str:

@@ -1384,7 +1384,7 @@
     "pageWrite": "Write back",
     "pagesLabel": "Write-back pages",
     "readOnlyTitle": "“Allow writing back to original files” is off for this project. Turn it on in project settings.",
-    "restoreBody": "Restore: in “Write-back records”, return to any version, or copy files back from the backup folder. The script that generates it never changes.",
+    "restoreBody": "Restore: in “Write-back records”, return to any version, or copy files back from the backup folder.",
     "rewriting": "Re-rendering…",
     "scriptChanged": "{{script}} has changed, so you’re still seeing the old figure.",
     "rerender": "Re-render",

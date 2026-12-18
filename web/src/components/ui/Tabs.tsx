@@ -61,7 +61,7 @@ export function TabList({
       className={cn(
         'pointer-events-none absolute left-0',
         variant === 'segmented'
-          ? 'inset-y-0.5 rounded-sm bg-thumb shadow-thumb'
+          ? 'inset-y-0.5 rounded-sm in-data-capsule:rounded-full bg-thumb shadow-thumb'
           : 'bottom-0 h-0.5 rounded-full bg-ink',
         indicator.animate && 'transition-[transform,width] duration-base ease-snap',
       )}
@@ -82,7 +82,7 @@ export function TabList({
           ? // 列宽按字（minmax(1.5rem,auto)，最窄 24px 免得「AI」这种短字的格太窄；格内不再留左右内边距——Linux（DejaVu）英文五个页签在 320 档只余约 3px，实测）：放得下时各格 = 自己的字 + 均分余量（中文几格字数相近，看上去仍等宽）；
             // 放不下时先让短的格停在自己的字宽，余量给长的（英文五个页签等宽时「Properties」「Assistant」被截，
             // 2026-12-05 维护者反馈）。仍不撑开槽，实在放不下的字在格内省略号截断；外槽 md 8 = 内滑块 sm 6 + 内边距 2
-            'relative grid h-7 auto-cols-[minmax(1.5rem,auto)] grid-flow-col items-stretch rounded-md bg-surface-hover p-0.5'
+            'relative grid h-7 auto-cols-[minmax(1.5rem,auto)] grid-flow-col items-stretch rounded-md in-data-capsule:rounded-full bg-surface-hover p-0.5'
           : 'relative flex h-full items-center gap-3',
         className,
       )}

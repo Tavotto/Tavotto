@@ -481,11 +481,38 @@ def _write_past_capture(config, text: str, *, resume: bool) -> None:
             capman.resume_global_capture()
 
 
+_PROGRESS = _hang.Progress()
+_SESSION_TIMER: list = []
+
+
+def pytest_sessionstart(session):
+    """整片会话上限（#3057）：只在设了 `TAVOTTO_TEST_SESSION_SECONDS` 时起计时线程；本机默认不设 = 关闭。"""
+    limit = _hang.session_seconds()
+    if limit is None or _SESSION_TIMER:
+        return
+    config = session.config
+    _PROGRESS.session_started = time.time()
+    _SESSION_TIMER.append(
+        _hang.start_session_timer(
+            _PROGRESS,
+            limit,
+            lambda progress, lim: _hang.session_report_and_exit(
+                progress, lim, write=lambda t: _write_past_capture(config, t, resume=False)
+            ),
+        )
+    )
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
+    if _hang.evidence_dir() is not None or _hang.session_seconds() is not None:
+        _PROGRESS.begin(item.nodeid)
     limit = _hang.hang_seconds()
     if limit is None:
-        return (yield)
+        try:
+            return (yield)
+        finally:
+            _PROGRESS.end()
     config = item.config
     dog = _hang.Watchdog(
         item.nodeid,
@@ -500,6 +527,7 @@ def pytest_runtest_protocol(item, nextitem):
         return (yield)
     finally:
         dog.cancel()
+        _PROGRESS.end()
         took = time.monotonic() - started
         note = _hang.slow_note_seconds()
         if note is not None and took >= note:

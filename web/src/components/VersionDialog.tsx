@@ -622,7 +622,7 @@ export function TimelinePanel() {
             </p>
           )
         ) : versions.length === 0 ? (
-          <EmptyState art="versions" title={vd('emptyTitle')} hint={vd('emptyBody')} />
+          <EmptyState art="versions" title={vd('emptyTitle')} />
         ) : scoped.length === 0 ? (
           <EmptyState
             art="versions"

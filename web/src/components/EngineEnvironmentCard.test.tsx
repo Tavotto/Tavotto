@@ -93,8 +93,10 @@ describe('项目改用的系统 Python：缘由按 automatic 分', () => {
     })
     await render(<EngineEnvironmentCard />)
     const row = host.querySelector('[data-engine-interpreter]')!
-    expect(row.textContent).toContain(en('sourceLabel.project_venv', { product: PRODUCT_NAME }))
-    expect(row.querySelector('[data-path-tail]')!.getAttribute('title')).toBe('/proj/.venv/bin/python')
+    // 有路径时只写路径，来源放进悬停（2026-12-17 维护者）
+    expect(row.querySelector('[data-path-tail]')!.getAttribute('title')).toBe(
+      `${en('sourceLabel.project_venv', { product: PRODUCT_NAME })} · /proj/.venv/bin/python`,
+    )
     expect(row.textContent).not.toContain(en('sourceLabel.bundled', { product: PRODUCT_NAME }))
   })
 

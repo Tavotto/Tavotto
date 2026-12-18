@@ -833,7 +833,7 @@ def _layout_arrange_tools() -> list[dict]:
         {
             "name": "tavotto_layout_arrange_plan",
             "title": "出多图直接排方案",
-            "description": "高级版：按意图出多图排版方案（只算不写），先核复述。",
+            "description": "高级版：几张图在当前页重排（如 2×2，不改页宽）；先 layout_story 取 base_revision；只算不写，核过再 apply。",
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
@@ -5291,6 +5291,9 @@ class Server:
                 "改完 .py 之后调 tavotto_refresh_project（不是重跑脚本），Tavotto 界面会自己更新；"
                 "会话不用关：下一次调用（open / preflight / export…）会按新脚本重跑同一个会话并保留修改，不要 close 再 open。"
                 "要把图改到某期刊合规并导出，优先用 tavotto_make_journal_ready（一步走完，失败停在哪步会说明）。"
+                "按用户的话选工具：给了数据文件要画图 → tavotto_data_inspect / tavotto_data_propose（别自己写 matplotlib 画用户数据）；"
+                "「看看有什么能改进」「按你的建议改」→ tavotto_suggest_plan；把排版里几张图排成一页 → tavotto_layout_arrange_plan；"
+                "只改宽度 / 字号下限 → tavotto_normalize_figure；往排版加箭头 / 文字标注 → tavotto_layout_annotate_plan。"
                 "项目路径必须在允许的根内，模型传的路径不是授权。结果带 elided 时用 tavotto_session_state 取件，别猜 gid。"
                 "失败结果带 next 时照它做：{tool,args} 就是下一次调用，{action:edit_script} 回代码改，"
                 "{action:ask_user} 把 question 与 options 交给用户。"

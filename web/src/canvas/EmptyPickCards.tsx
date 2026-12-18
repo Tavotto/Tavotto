@@ -70,15 +70,12 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
       <h4 className="type-title" data-welcome-title>
         {pk('welcomeTitle', { count: items.length })}
       </h4>
-      <p className="type-caption" data-empty-pick-note>
-        {layoutOnlyHover
-          ? pk('pickLayoutOnly')
-          : single
-            ? pk('welcomeNoteSingle')
-            : pending > 0
-              ? pk('welcomeNote', { count: pending })
-              : pk('welcomeNoteReady')}
-      </p>
+      {/* 只在有新信息时说一句（仅可排版的图、还在后台画的张数）；「添加后即可排版与编辑」是按钮自己就说明了的事，不再写（2026-12-17 维护者：去掉不必要的说明文字） */}
+      {(layoutOnlyHover || pending > 0) && (
+        <p className="type-caption" data-empty-pick-note>
+          {layoutOnlyHover ? pk('pickLayoutOnly') : pk('welcomeNote', { count: pending })}
+        </p>
+      )}
       <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
         {shown.map((it, i) =>
           it.kind === 'figure' ? (

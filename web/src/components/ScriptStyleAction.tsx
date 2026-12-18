@@ -4,7 +4,7 @@ import {
   backendErrorText, commitFigureStyle, previewFigureStyle,
   restoreScriptBackup, type FigureStylePreview,
 } from '@/lib/api'
-import { reloadEditedProjectLayout } from '@/store/actions'
+import { reloadEditedProjectLayout, saveLayoutForScriptWrite } from '@/store/actions'
 import { activeProjectFile, getWindowHold, saveNowWithResult, useDocumentStore } from '@/store/documentStore'
 import { useEnvStore } from '@/store/envStore'
 import { captureSaveContext, stillCurrent, type SaveContext } from '@/store/saveContext'
@@ -25,11 +25,11 @@ export function ScriptStyleAction({
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const canStart = available && canvas !== null && panel !== null && !!file?.revision && !file.dirty
+  const canStart = available && canvas !== null && panel !== null && !!file?.revision
 
   async function prepare() {
     const binding = activeProjectFile()
-    if (!binding?.revision || binding.dirty || !canvas || !panel || getWindowHold()) return
+    if (!binding?.revision || !canvas || !panel || getWindowHold()) return
     const ctx = captureSaveContext()
     setOrigin(ctx)
     setPreview(null)
@@ -38,6 +38,12 @@ export function ScriptStyleAction({
     setBusy(true)
     setError(null)
     try {
+      // 排版有没写进项目的改动：软件替用户先存（与 ⌘S 同一条路），存成了再往下；没存成状态条已说明
+      if (binding.dirty && !(await saveLayoutForScriptWrite())) {
+        if (stillCurrent(ctx)) setError(t('export.sourceStyle.saveFailed'))
+        else setOrigin(null)
+        return
+      }
       const saved = await saveNowWithResult(false, { withProject: false })
       if (!stillCurrent(ctx)) {
         setOrigin(null)
@@ -45,7 +51,7 @@ export function ScriptStyleAction({
       }
       const current = activeProjectFile()
       if (!saved.wrote || !current?.revision || current.dirty) {
-        setError(t('export.sourceStyle.saveFirst'))
+        setError(t('export.sourceStyle.saveFailed'))
         return
       }
       const entry = await previewFigureStyle({
@@ -111,7 +117,7 @@ export function ScriptStyleAction({
           <Button
             data-r-source-style
             disabled={!canStart || busy}
-            title={canStart ? undefined : t('export.sourceStyle.saveFirst')}
+            title={canStart ? undefined : t('export.sourceStyle.needProject')}
             onClick={prepare}
           >
             {t('export.sourceStyle.open')}

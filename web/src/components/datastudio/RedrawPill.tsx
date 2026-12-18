@@ -26,7 +26,7 @@ export function RedrawPill() {
   if (!fresh || draftActive || fresh.canvasId == null || fresh.canvasId !== canvasId) return null
   const file = fresh.file.path.slice(fresh.file.path.lastIndexOf('/') + 1)
   return (
-    <div data-redraw-pill className="pointer-events-auto absolute bottom-[3.75rem] left-1/2 z-canvas-chrome flex h-8 -translate-x-1/2 animate-fade-in items-center gap-2 whitespace-nowrap rounded-full glass-chrome pl-3.5 pr-1.5 text-sm text-ink-2 shadow-pop">
+    <div data-redraw-pill data-capsule className="pointer-events-auto absolute bottom-[3.75rem] left-1/2 z-canvas-chrome flex h-8 -translate-x-1/2 animate-fade-in items-center gap-2 whitespace-nowrap rounded-full glass-chrome pl-3.5 pr-1.5 text-sm text-ink-2 shadow-pop">
       <span>{t('dataFigureV2.redraw.from', { file })}</span>
       <button
         type="button"

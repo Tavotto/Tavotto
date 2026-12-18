@@ -9,6 +9,7 @@ import { TreeChevron, treeIndent } from '@/components/ui/TreeRow'
 import { useRenameFocusReturn } from '@/components/ui/useRenameFocusReturn'
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from '@/store/canvasSession'
 import { ALT, cn, combo } from '@/lib/utils'
+import { formatMm } from '@/lib/units'
 import { useDocumentStore } from '@/store/documentStore'
 import { askConfirm, useUiStore } from '@/store/uiStore'
 import type { CanvasData } from '@/types/document'
@@ -273,7 +274,8 @@ function CanvasRow({
             {canvas.name}
           </span>
           <span className="shrink-0 type-meta font-normal tabular-nums">
-            {canvas.page.w}×{canvas.page.h}
+            {/* 与属性栏「本排版」同一写法：数 × 数 mm（此前「150×100」无空格无单位，三处三种写法） */}
+            {translate('canvas.sizeMeta', { ns: 'inspector', w: Number(formatMm(canvas.page.w)), h: Number(formatMm(canvas.page.h)) })}
           </span>
         </>
       )}

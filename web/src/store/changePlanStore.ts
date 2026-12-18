@@ -3,6 +3,7 @@ import { msg } from '@/i18n'
 import {
   EngineError,
   createChangePlan,
+  fetchAnswerBlocksEnabled,
   applyChangePlanScript,
   discardChangePlan,
   supersedeChangePlan,
@@ -988,6 +989,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return key
     }
     try {
+      // 提问回答用结构块（ADR 0245）：开关开着才要；脚本方案与「写成待办」不要（后端也只在首版助手方案上用）
+      const blocks = assistant && req.mode !== 'script' && req.intent !== 'todos' && (await fetchAnswerBlocksEnabled())
+      // 等开关的这一下可能换了项目 / 卡被撤：发请求前再核一次（`changePlanFetch` 按发送时的项目解析，晚核就发到别的项目去了）
+      if (!guard.still() || !get().entries[key]) return key
       const task = await createChangePlan({
         id: panel.fileId,
         patches: panel.overrides,
@@ -999,6 +1004,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
               ...(req.mode === 'script' ? { mode: 'script' as const } : req.previousTurn ? { previous_turn: req.previousTurn } : {}),
               // 出版标准只给方案模型；脚本方案（mode: script）后端不收这一项
               ...(req.mode === 'script' ? {} : { standard: currentStandard(panelId) }),
+              ...(blocks ? { answer_blocks: true } : {}),
             }
           : req.scriptFrom
             ? { source: 'review' as const, mode: 'script' as const, from_plan: req.scriptFrom.plan_id, comment_ids: req.scriptFrom.comment_ids }

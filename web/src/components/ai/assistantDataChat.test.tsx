@@ -104,11 +104,12 @@ let host: HTMLDivElement
 
 const textObj = () => ({ id: 't1', type: 'text', x: 10, y: 80, w: 20, h: 6, text: 'A', sizePt: 8 }) as unknown as PanelObject
 
-async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean; plan?: boolean } = {}) {
+async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean; plan?: boolean; panels?: number; select?: string[] } = {}) {
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_data_chat')
-  const objects = [...(opts.panel ? [panelObj()] : []), ...(opts.vector ? [textObj()] : [])]
+  const extra = Array.from({ length: opts.panels ?? 0 }, (_, i) => ({ ...panelObj(), id: `pp${i}`, fileId: `F${i}.pdf` }))
+  const objects = [...(opts.panel ? [panelObj()] : []), ...extra, ...(opts.vector ? [textObj()] : [])]
   if (objects.length) useDocumentStore.setState((s) => ({ doc: { ...s.doc, objects } }) as never)
-  useSelectionStore.setState({ ids: opts.panel ? ['p1'] : opts.vector ? ['t1'] : [] } as never)
+  useSelectionStore.setState({ ids: opts.select ?? (opts.panel ? ['p1'] : opts.vector ? ['t1'] : []) } as never)
   useUiStore.setState({ elementPanelId: null, selectedGids: [] } as never)
   useAiStore.setState({
     sessions: [],
@@ -203,11 +204,10 @@ describe('入口：没有单独的按钮，就在输入框里', () => {
     expect(input().disabled).toBe(true)
   })
 
-  it('没选图且可用：输入框可用、占位说明可以 @，空态多一句提示', async () => {
+  it('没选图且可用：输入框可用、占位说明可以 @（空态不再重复一句同样的话）', async () => {
     await mount(true)
     expect(input().disabled).toBe(false)
     expect(input().placeholder).toBe(ai('dataChat.placeholder'))
-    expect(host.textContent).toContain(ai('dataChat.emptyHint'))
   })
 })
 
@@ -803,5 +803,24 @@ describe('没选图时拖入文件：复制进项目再 @，复制不成说一�
     await mount(false, { plan: true })
     await drop([data('growth.csv', 10)])
     expect(q('[data-ai-drop-note="notImage"]')?.textContent).toBe(ai('dataChat.dropNotImage'))
+  })
+
+  describe('只有一张图时附加文件直接用它', () => {
+    const attach = () => q<HTMLButtonElement>('[data-ai-attach-btn]')!
+    it('画布上恰好一张图、没选中：附加按钮可用，没有「请先选中」的提示', async () => {
+      await mount(false, { panels: 1 })
+      expect(attach().disabled).toBe(false)
+      expect(attach().title).toBe('')
+    })
+    it('多张图且没选中：仍然不可用，保持原提示', async () => {
+      await mount(false, { panels: 2 })
+      expect(attach().disabled).toBe(true)
+      expect(attach().title).toBe(ai('panel.attachOffNoTarget'))
+    })
+    it('零张图：同样保持原提示', async () => {
+      await mount(false)
+      expect(attach().disabled).toBe(true)
+      expect(attach().title).toBe(ai('panel.attachOffNoTarget'))
+    })
   })
 })

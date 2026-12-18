@@ -10,6 +10,12 @@
 # scripts/build_dmg_background.py），图标落点与那张图上的箭头严格同源。
 # Finder 脚本失败（无窗口会话等）只降级成朴素版式，绝不让发布链路挂掉。
 #
+# hdiutil 在托管 macOS runner 上偶发 "Resource busy"（磁盘映像辅助进程 / Spotlight /
+# XProtect 占着镜像，issue #1911）。每个 hdiutil 调用都走 hdi_retry：逐步写日志到
+# stderr、失败时打印退出码与 hdiutil 原话、有界重试（4 次，退避 2/4/8 秒），
+# 重试前清掉残留挂载 / 半成品。重试只对付偶发，最终失败仍以非零退出并给出
+# ::error:: 行——绝不吞错。
+#
 # 用法： scripts/make_dmg.sh <dist 目录> <输出 dmg 路径>
 set -eu
 
@@ -27,6 +33,50 @@ STAGE="$(mktemp -d)"
 RW="$(mktemp -d)/tavotto-rw.dmg"
 trap 'rm -rf "$STAGE" "$(dirname "$RW")"' EXIT
 
+MOUNT="/Volumes/$VOL"
+HDI_LOG="$(dirname "$RW")/hdiutil.log"
+HDI_MAX=4
+HDI_BACKOFF="${MAKE_DMG_BACKOFF_BASE:-2}"   # 退避起点（秒），测试里可置 0
+HDI_SOFT=0                                  # 1：最终失败只告警、交给调用方兜底
+
+log() { echo "[make_dmg] $*" >&2; }
+
+# 残留同名卷（上一次异常退出 / 镜像辅助进程还占着）：尽力强制卸载，失败不致命。
+hook_force_detach_stale() {
+  if [ -d "$MOUNT" ]; then
+    log "清理残留挂载 $MOUNT"
+    hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true
+  fi
+}
+hook_create() { rm -f "$RW"; }
+hook_convert() { hook_force_detach_stale; rm -f "$OUT"; }
+
+# hdi_retry <阶段名> <重试前钩子函数|-> hdiutil <参数…>
+hdi_retry() {
+  phase="$1"; hook="$2"; shift 2
+  attempt=1
+  delay="$HDI_BACKOFF"
+  while :; do
+    log "${phase}（第 ${attempt}/${HDI_MAX} 次）：$*"
+    rc=0
+    "$@" >"$HDI_LOG" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    echo "::warning::make_dmg: ${phase} 失败（退出码 ${rc}，第 ${attempt}/${HDI_MAX} 次）：$*" >&2
+    sed 's/^/    hdiutil: /' "$HDI_LOG" >&2 || true
+    if [ "$attempt" -ge "$HDI_MAX" ]; then
+      if [ "$HDI_SOFT" = 1 ]; then return "$rc"; fi
+      echo "::error::make_dmg: ${phase} 重试 ${HDI_MAX} 次仍失败（最后退出码 ${rc}）：$*" >&2
+      return "$rc"
+    fi
+    log "${phase}：${delay}s 后重试"
+    sleep "$delay"
+    [ "$hook" = "-" ] || "$hook"
+    delay=$((delay * 2))
+    
+    attempt=$((attempt + 1))
+  done
+}
+
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"   # 拖拽安装的目标
 if [ -f "$BG" ]; then
@@ -36,18 +86,18 @@ fi
 
 # 可写镜像：留出余量给 .DS_Store
 SIZE_KB=$(du -sk "$STAGE" | cut -f1)
-hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -format UDRW \
-  -size "$((SIZE_KB / 1024 + 64))m" "$RW" >/dev/null
+hdi_retry create hook_create hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -format UDRW \
+  -size "$((SIZE_KB / 1024 + 64))m" "$RW"
 
-MOUNT="/Volumes/$VOL"
 # 上一次异常退出可能残留同名卷
-[ -d "$MOUNT" ] && hdiutil detach "$MOUNT" -quiet || true
-hdiutil attach "$RW" -noautoopen >/dev/null
+hook_force_detach_stale
+hdi_retry attach hook_force_detach_stale hdiutil attach "$RW" -noautoopen
 
 # Finder 摆版式：窗口 660×400、图标 128、背景图、App 与 Applications 左右对位
 # （坐标与 build_dmg_background.py 里的箭头同源：165,190 → 495,190）。
 # Finder 认识新卷需要一拍，偶发 "disk not found"——重试而不是一次定生死。
 layout_ok=0
+log "layout：Finder 摆版式"
 for i in 1 2 3; do
   sleep "$i"
   if osascript <<APPLESCRIPT
@@ -86,9 +136,15 @@ if [ -f "$ICNS" ]; then
   command -v SetFile >/dev/null 2>&1 && SetFile -a C "$MOUNT" || true
 fi
 sync
-hdiutil detach "$MOUNT" -quiet || { sleep 2; hdiutil detach "$MOUNT" -force -quiet; }
+# 先温和卸载（有界重试），仍不行再强制；强制也失败才算失败。
+HDI_SOFT=1
+if ! hdi_retry detach - hdiutil detach "$MOUNT"; then
+  HDI_SOFT=0
+  hdi_retry detach-force - hdiutil detach "$MOUNT" -force
+fi
+HDI_SOFT=0
 
 rm -f "$OUT"
-hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -o "$OUT" >/dev/null
+hdi_retry convert hook_convert hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -o "$OUT"
 
 echo "✓ $OUT  $(du -h "$OUT" | cut -f1)"

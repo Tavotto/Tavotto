@@ -69,40 +69,22 @@ export function PrivacyAboutSettings() {
       <PrivacyBlock />
       {/* 第三方致谢：页面最底部、默认收起（用户实测：一大段挤在版本下面太乱）；内容原样保留 */}
       {paletteUi() && <CreditsFold />}
+      <LicenseFooter />
     </div>
   )
 }
 
 function ProductBlock({ version }: { version?: string }) {
+  // 「关于」是牌面（2026-12-17 用户：删掉不必要的说明文字，干净有质感）：居中的一块——标志、名字、版本、支持。
+  // 一句话的产品描述去掉；许可与源代码链接移到页底一行小字（`LicenseFooter`），不删
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-5 gap-y-3 py-1.5"
-      data-settings-anchor="about.support"
-    >
-      <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-4" data-about-product>
+    <div className="flex flex-col items-center gap-3 pb-2 pt-4 text-center" data-settings-anchor="about.support">
+      <div className="flex flex-col items-center gap-2" data-about-product>
         {/* About 是标志唯一允许的 full 档界面位置（54px，弹窗白底用默认灰） */}
         <BrandMark size={54} />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="type-title">
-            {PRODUCT_NAME}
-            {version && <span className="ml-1.5 font-mono text-sm font-normal text-ink-2">v{version}</span>}
-          </p>
-          <p className="type-caption">{st('about.tagline')}</p>
-          <p className="type-meta">
-            {st('about.licenseBefore')}{' '}
-            <a
-              href={REPO_URL}
-              target="_blank"
-              rel="noreferrer"
-              // 正文句子里的链接必须**不靠颜色**也能认出来（axe
-              // link-in-text-block，serious）——只在悬停时下划线等于对色觉障碍
-              // 与灰度打印一律无效。这一页此前从没被 axe 跑过，所以一直没人看见
-              className="text-ink-2 underline underline-offset-2 hover:text-ink"
-            >
-              {st('about.source')}
-            </a>
-            {st('about.licenseAfter')}
-          </p>
+        <div className="flex flex-col items-center gap-0.5">
+          <p className="type-heading">{PRODUCT_NAME}</p>
+          {version && <p className="text-sm tabular-nums text-ink-3" data-about-version>{`v${version}`}</p>}
         </div>
       </div>
       {/* 只是一条去官网的链接：点了才出网，由系统浏览器打开；页内不嵌任何捐赠服务 */}
@@ -111,7 +93,7 @@ function ProductBlock({ version }: { version?: string }) {
         target="_blank"
         rel="noreferrer"
         data-about-support
-        className={buttonClass({ variant: 'secondary', size: 'md', className: 'ml-auto shrink-0' })}
+        className={buttonClass({ variant: 'secondary', size: 'md', className: 'shrink-0' })}
       >
         {/* 红色实心爱心（用户要求 2026-10-22）：危险色 token，深浅两套主题各自有值；纯装饰，字已说全 */}
         <Heart size={ICON_SIZE.sm} filled className="text-danger" data-about-support-heart aria-hidden />
@@ -119,6 +101,25 @@ function ProductBlock({ version }: { version?: string }) {
         <ExternalLink size={ICON_SIZE.xs} aria-hidden />
       </a>
     </div>
+  )
+}
+
+/** 页底一行：许可与源代码（AGPL 的源代码入口常驻，只是不再挤在牌面上） */
+function LicenseFooter() {
+  return (
+    <p className="type-meta text-center text-ink-3" data-about-license>
+      {st('about.licenseBefore')}{' '}
+      <a
+        href={REPO_URL}
+        target="_blank"
+        rel="noreferrer"
+        // 正文句子里的链接必须**不靠颜色**也能认出来（axe link-in-text-block，serious）
+        className="text-ink-2 underline underline-offset-2 hover:text-ink"
+      >
+        {st('about.source')}
+      </a>
+      {st('about.licenseAfter')}
+    </p>
   )
 }
 
@@ -200,12 +201,10 @@ function PrivacyBlock() {
           description={st('about.telemetry.summary')}
           status={
             hard ? (
-              <>
+              // 哪个环境变量关的：放进悬停，不在开关旁再堆一行（2026-12-17 维护者）
+              <span data-telemetry-hard-detail title={st('about.telemetry.hardDisabledDetail', { env: 'TAVOTTO_NO_TELEMETRY=1' })}>
                 {st('about.telemetry.hardDisabled')}
-                <span className="type-meta block" data-telemetry-hard-detail>
-                  {st('about.telemetry.hardDisabledDetail', { env: 'TAVOTTO_NO_TELEMETRY=1' })}
-                </span>
-              </>
+              </span>
             ) : (
               consentStatus(settings)
             )

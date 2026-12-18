@@ -316,11 +316,11 @@ export function AssistantPanel() {
 }
 
 /** 没有目标时的空态；画布上有多张可编辑的图就列出名字，点一下选中那张 */
-function NoPanelState({ canvas = false, data = false }: { canvas?: boolean; data?: boolean }) {
+function NoPanelState({ canvas = false }: { canvas?: boolean }) {
   useTranslation('ai')
   const editable = useEditablePanels()
   // 能从数据出图时（输入框此刻就收这句话）：空态顺带说一句「或者直接说想从数据里看什么」
-  if (editable.length < 2) return <EmptyState art="select" title={ai('panel.noPanelTitle')} hint={data ? ai('dataChat.emptyHint') : undefined} />
+  if (editable.length < 2) return <EmptyState art="select" title={ai('panel.noPanelTitle')} />
   return (
     <div data-ai-no-panel className="flex min-h-full flex-col items-center justify-center pb-4">
       <div className="w-full">
@@ -568,6 +568,8 @@ function AssistantPanelBody() {
     ...planEntries.map((plan): Item => ({ at: plan.createdAt, plan })),
     ...canvasTurns.map((canvas): Item => ({ at: canvas.createdAt, canvas })),
   ].sort((a, b) => a.at - b.at)
+  const lastItem = items.at(-1)
+  const lastPlanKey = lastItem && 'plan' in lastItem ? lastItem.plan.key : undefined
   // 「从数据出图」（ADR 0236 第 3b 期）：跟随 `ai.data_figure.enabled`，且此刻有能用的 AI（数据页选了「不用 AI」/ 没连 AI = 不出现）
   const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
   const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
@@ -1203,7 +1205,7 @@ function AssistantPanelBody() {
             <div data-ai-vector-ref-blank className="min-h-full" />
           ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间；能从数据出图时多一句：直接在下面说 */
-            <NoPanelState canvas={cmode} data={dmode} />
+            <NoPanelState canvas={cmode} />
           ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 || hasDataChat || !!judgingText || hintShown ? (
             // 节奏由列表容器统一管（§6.1）：轮与轮 16、轮内各块 8；子组件不带外边距
             <div
@@ -1226,7 +1228,14 @@ function AssistantPanelBody() {
                     onRetryStalled={isDataFigureSession(it.turn) || it.turn.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
                   />
                 ) : (
-                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} />
+                  <ChangePlanTurn
+                    key={it.plan.key}
+                    entry={it.plan}
+                    latest={it.plan.key === latestPlanKey}
+                    panelId={panel?.id}
+                    // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
+                    onSay={canSend && it.plan.key === lastPlanKey ? (text) => void send({ source: 'history', text }) : undefined}
+                  />
                 ),
               )}
               {hintShown && hint!.to === 'edit' && <RerouteHint to="data" onClick={reroute} />}

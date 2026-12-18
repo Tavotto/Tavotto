@@ -4125,9 +4125,13 @@ class TestMergeGroupFailFast:
             ), lines
             assert lines[1].endswith("|| true"), "取消失败不得改变本 job 已红的结论"
 
-    def test_only_the_five_heavy_legs_may_cancel_a_run(self):
+    def test_only_the_five_heavy_legs_and_the_cla_stale_failfast_job_may_cancel_a_run(self):
+        # 第六处是独立小 job `cla-stale-failfast`（形状与行为由 tests/test_cla_stale_group_failfast.py 钉）；
+        # cla-check 自己绝不取消（它的权限被 TestClaWorkflowSecurity 钉成两个只读项）
         code = _code(CI)
-        assert code.count("gh run cancel") == len(self.HEAVY)
+        assert code.count("gh run cancel") == len(self.HEAVY) + 1
+        assert "gh run cancel" in _code(_job(CI, "cla-stale-failfast"))
+        assert "gh run cancel" not in _job(CI, "cla-check")
         for job_id in ("ci-fast-gate", "ci-integration-gate"):
             assert "gh run cancel" not in _job(CI, job_id), f"{job_id} 不该取消 run"
 
@@ -4136,13 +4140,17 @@ class TestMergeGroupFailFast:
         holders = {
             m.group(1)
             for m in re.finditer(
-                r"(?m)^  ([\w-]+):\n(?:(?!^  [\w-]+:\n).*\n)*?    permissions:\n      contents: read\n      actions: write\n",
+                r"(?m)^  ([\w-]+):\n(?:(?!^  [\w-]+:\n).*\n)*?    permissions:\n      contents: read\n(?:      pull-requests: read\n)?      actions: write\n",
                 CI,
             )
         }
-        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）
-        assert holders == set(self.HEAVY) | {"cancel-superseded"}, holders
-        assert _code(CI).count("actions: write") == len(self.HEAVY) + 1
+        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）；
+        # 第七个是 `cla-stale-failfast`（不检出代码的小 job，候选确已不在队列时才取消，只在 merge_group）。
+        # cla-check 不在其中：它的权限恰好是两个只读项
+        assert "cla-check" not in holders
+        assert "actions: write" not in _code(_job(CI, "cla-check"))
+        assert holders == set(self.HEAVY) | {"cancel-superseded", "cla-stale-failfast"}, holders
+        assert _code(CI).count("actions: write") == len(self.HEAVY) + 2
 
     @pytest.mark.parametrize("job_id", HEAVY)
     def test_cancel_comes_after_every_failure_artifact_upload(self, job_id):

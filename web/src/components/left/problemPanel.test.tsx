@@ -233,6 +233,7 @@ describe('「还没查」不许掉进绿色空态', () => {
   })
 
   it('查完了确实没问题时，才说没问题', async () => {
+    await seed()
     useValidationStore.setState({
       results: [],
       issues: [],
@@ -242,6 +243,24 @@ describe('「还没查」不许掉进绿色空态', () => {
     })
     await mount(<ProblemPanel />)
     expect(text()).toContain('未发现问题')
+  })
+
+  it('画布上一张图都没有：不说「未发现问题 · 检查了 0 张图」，只说还没有可检查的图', async () => {
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_no_figures')
+    useDocumentStore.getState().commit(literal('清空'), (d) => {
+      d.objects = []
+    })
+    useValidationStore.setState({
+      results: [],
+      issues: [],
+      ready: true,
+      failed: false,
+      running: false,
+    })
+    await mount(<ProblemPanel />)
+    expect(container.querySelector('[data-problem-no-figures]')).not.toBeNull()
+    expect(text()).toContain('画布上还没有可检查的图')
+    expect(text()).not.toContain('未发现问题')
   })
 })
 

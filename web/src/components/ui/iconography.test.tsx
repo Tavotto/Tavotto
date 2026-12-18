@@ -101,7 +101,6 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/onboarding/story/StoryIcons.tsx': 5, // 故事线引导的插图（ADR 0229）：选项卡上 64×48 的「数据表 + 观测点」「脚本 + 图」微缩器物、图例位置示意（画的是坐标区里的空白处）、收尾回顾逐条画合的勾圈；助手站 48×36 的小器物（连接区各行、「四件事」各格，一个 <svg> 按 kind 出 8 幅，同 Sketch）；不是图标集里的字形
   '/src/components/settings/VendorIcon.tsx': 1, // 厂商标（lobe-icons 的 path 数据，单色 currentColor）
   '/src/components/telemetry/ConsentArt.tsx': 3, // 首启询问框顶部的三幅插画（桌面 / 点阵 / 纸飞机），不是图标
-  '/src/components/settings/CompanionDiagram.tsx': 1, // 「一同移动关联对象」的前后空间关系
   '/src/components/settings/StyleSamplePreview.tsx': 1, // 样式示例图（viewBox 单位就是 pt）
   // 图例位置：子图容器边界 + 图例此刻落在哪（跟着 loc / bbox_to_anchor 走）+ 六个
   // 外侧预设的缩略示意，全在同一张 svg 里。画的是这张图自己的几何，不是图标
