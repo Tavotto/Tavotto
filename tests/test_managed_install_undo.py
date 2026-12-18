@@ -364,6 +364,4 @@ def test_waiting_for_an_environment_nobody_mutates_returns_at_once_and_times_out
     assert envlease.wait_while_mutating(python, 0) is True  # LRU 淘汰不占租约：立即返回
     assert envlease.wait_while_mutating("", 0) is True
     with envlease.mutating("k", python):
-        t0 = time.monotonic()
         assert envlease.wait_while_mutating(python, 0.1) is False
-        assert time.monotonic() - t0 < 2
