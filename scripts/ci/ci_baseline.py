@@ -319,7 +319,7 @@ _STEP_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "overhead",
         re.compile(
-            r"^(Set up job|Complete job)$|^merge_group 快速失败|^快速失败归因|^取消旧 SHA 的 run|"
+            r"^(Set up job|Complete job)$|^merge_group 快速失败|^快速失败归因|^取消旧 SHA 的 run|^取消同 SHA 上还没开跑的重复 run|"
             r"^等服务有预算"
         ),
     ),
