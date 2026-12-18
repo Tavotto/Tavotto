@@ -1088,7 +1088,6 @@ def test_relay_has_no_fixed_count_limit(sc, monkeypatch):
     [
         {"request_budget_micro": 0},  # 服务器没打开
         {"request_budget_micro": None},  # 旧网关 / 非内置 AI
-        {"partial_bytes": None},  # 没有半成品（只读了脚本）
         {"error": "agent_exit_nonzero"},  # 不是额度类失败
     ],
 )
@@ -1112,9 +1111,63 @@ def test_relay_stop_does_not_continue_but_keeps_the_partial_as_incomplete(sc, mo
 
 
 def test_relay_stops_when_the_partial_repeats(sc, monkeypatch):
-    out, runs = _relay(sc, monkeypatch, [_cut(1), _cut(1), {}])
-    assert len(runs) == 2, "起点没变就不再接（不重复付费）"
+    # 半成品等于本轮起点 = 没进展：同一起点换一次方法（附续做说明），再没进展就停（不重复付费）
+    out, runs = _relay(sc, monkeypatch, [_cut(1), _cut(1), _cut(1), {}])
+    assert len(runs) == 3, "起点没变：原方法一次 + 续做说明一次，之后不再接"
+    assert _NUDGE in runs[2][2] and runs[2][3]["plan_start"] == runs[1][3]["plan_start"]
     assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+# --------------------------------------------------------------------------- 没留下半成品也接力（ADR 0243 §二 6 / §三 11，真模型验收发现）
+_NUDGE = "\n\n[续做说明]"
+
+
+def _nothing(**kw) -> dict:
+    """额度用完，但没留下任何半成品（只读完脚本 / 整份重写被截断）。"""
+    return _cut(0, partial_bytes=None, **kw)
+
+
+def test_relay_without_a_partial_retries_from_the_same_start_with_the_nudge(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), {"request_budget_micro": 1_000_000}])
+    assert out["state"] == "ready", out
+    assert len(runs) == 2
+    assert runs[0][2] == "把标题改成 new", "首轮只用原话"
+    assert runs[1][2].startswith("把标题改成 new" + _NUDGE), "续做轮：原话之后附固定说明"
+    assert runs[1][3].get("plan_start") == runs[0][3].get("plan_start"), "同一起点"
+    assert runs[1][3]["task_hooks"]["spend_cap_micro"] == 900_000
+
+
+def test_relay_without_a_partial_stops_after_one_nudge_round(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), _nothing(), {}])
+    assert len(runs) == 2, "同一起点 + 续做说明还是没进展就停"
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+@pytest.mark.parametrize("err", ["agent_output_truncated", "agent_max_turns"])
+def test_relay_without_a_partial_also_covers_truncation_and_turns(sc, monkeypatch, err):
+    out, runs = _relay(sc, monkeypatch, [_nothing(error=err), {}])
+    assert out["state"] == "ready" and len(runs) == 2
+    assert _NUDGE in runs[1][2]
+
+
+@pytest.mark.parametrize("rb", [0, None])
+def test_relay_without_a_partial_and_without_budget_runs_once(sc, monkeypatch, rb):
+    out, runs = _relay(sc, monkeypatch, [_nothing(request_budget_micro=rb), {}])
+    assert len(runs) == 1 and out["state"] == "failed"
+    assert out["code"] == "change_plan_script_agent_budget"
+
+
+def test_relay_after_the_nudge_round_leaves_a_partial_goes_on_from_it(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), _cut(1), {}])
+    assert out["state"] == "ready" and len(runs) == 3
+    assert _NUDGE in runs[1][2]
+    assert runs[2][3]["plan_start"].startswith(b"# half 1\n"), "之后照常从半成品接力"
+    assert runs[2][2] == "把标题改成 new", "有半成品的接力仍只用原话"
+
+
+def test_relay_a_non_budget_failure_without_a_partial_does_not_nudge(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(error="agent_exit_nonzero"), {}])
+    assert len(runs) == 1 and out["state"] == "failed"
 
 
 def test_relay_budget_only_tightens(sc, monkeypatch):

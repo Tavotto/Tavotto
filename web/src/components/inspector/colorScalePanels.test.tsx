@@ -21,8 +21,10 @@ import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { requireOne } from '@/test/requireOne'
 import { ElementInspector } from './ElementInspector'
 import { colorScalePartner } from './ColorScaleLink'
 import { colormapAliasGids } from '@/lib/colormapAlias'
@@ -218,6 +220,10 @@ beforeEach(() => {
   document.body.innerHTML = ''
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
+  // 「更多」折叠的开合记在进程内的偏好 store 里，localStorage.clear() 清不掉它：
+  // 上一条用例留下的「已展开」会让下一条的点击变成「收起」，行靠 Reveal 的 90ms 退场保活才还在，
+  // 慢机上保活一过就卸载（CI 偶发 undefined）
+  useInspectorPrefs.setState({ moreOpen: {}, advancedOpen: {} })
 })
 
 afterEach(async () => {
@@ -242,13 +248,12 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
       ],
     }
     await mount(gid, { manifest: manifestOf(cb) })
-    await click(host.querySelector('[data-fold="more"] > button'))
+    await click(requireOne(host, '[data-fold="more"] > button'))
+    expect(requireOne(host, '[data-fold="more"] > button').getAttribute('aria-expanded')).toBe('true')
     const toggle = rowOf('outline_visible')?.querySelector('[role="switch"]')
     expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await click(toggle)
     expect(overrideOf(gid, 'outline_visible')).toBe(true)
-    // 线宽行跟着「显示外框」打开才出现，渲染可能晚一拍（CI 上偶发拿到 undefined）：等它出现再读
-    await vi.waitFor(() => expect(input('outline_width')).toBeTruthy())
     const width = input('outline_width')
     expect(width?.value).toBe('1.2')
     await typeInto(width!, '2.4')

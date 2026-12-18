@@ -135,7 +135,10 @@ def cell_texts(project, out, monkeypatch):
     monkeypatch.setattr(Figure, "savefig", lambda self, *a, **k: seen.append(self))
     monkeypatch.syspath_prepend(str(script.parent))
     monkeypatch.setattr(sys, "argv", [str(script)])
-    runpy.run_path(str(script), run_name="__main__")
+    # 生成的脚本会在进程内改 rcParams（legend.frameon、pdf.fonttype、字体……）；不还原就污染同一进程里
+    # 之后用默认 rc 的用例（分片顺序一变，导出透明用例就红），所以整段放进 rc_context。
+    with matplotlib.rc_context():
+        runpy.run_path(str(script), run_name="__main__")
     (fig,) = seen
     return [t.get_text() for t in fig.axes[0].texts]
 

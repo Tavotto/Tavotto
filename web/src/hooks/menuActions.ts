@@ -176,7 +176,7 @@ function performMenuAction(action: MenuAction) {
     case 'menu-check-updates':
       // 与设置页「检查更新」按钮同一个 action；它自己挡并发
       ui.setSettingsOpen(true, 'about')
-      void useUpdateStore.getState().checkDesktop()
+      void useUpdateStore.getState().checkDesktop({ retry: true })
       break
     case 'menu-diagnostics':
       ui.setSettingsOpen(true, 'diagnostics')

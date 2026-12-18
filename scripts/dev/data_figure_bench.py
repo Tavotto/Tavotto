@@ -42,6 +42,7 @@ import re
 import stat
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 # Windows 上被捕获 / 重定向时中文报告不能静默丢掉：两条流都钉成 UTF-8（tests/test_windows_regressions.py 看护）
@@ -61,11 +62,12 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument(
         "--suite",
-        choices=("recipes", "roles", "recommend", "layout"),
+        choices=("recipes", "roles", "recommend", "layout", "public"),
         default="recipes",
         help="recipes = 配方排序用例（第 0 步）；roles = 读懂数据用例（第 1 步，规则 / 规则+模型两臂）；"
         "recommend = 按科学意义推荐图型用例（第 2 步；只有规则臂，量天花板，不连模型）；"
-        "layout = 真实版式用例（宽表 / Excel 版式 / 一句话点名多列；什么都不答时的第一张图，只有规则臂）",
+        "layout = 真实版式用例（宽表 / Excel 版式 / 一句话点名多列；什么都不答时的第一张图，只有规则臂）；"
+        "public = 公开数据考卷（论文随图发布的原始文件；规则臂，--real --cli 另量「读懂数据」与读不成时的「让 AI 整理数据」）",
     )
     p.add_argument(
         "--arm",
@@ -125,7 +127,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--write-back",
         action="store_true",
-        help="仅 --suite layout：把这次的判定写回 layout_cases.json 的 status（改变了推荐结果的 PR 用它更新记录）",
+        help="仅 --suite layout / public（规则臂）：把这次的判定写回用例的 status（改变了推荐结果的 PR 用它更新记录）",
     )
     p.add_argument("--out", default="", help="把 JSON 报告写到这个文件")
     args = p.parse_args(argv)
@@ -137,8 +139,16 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         )
     if args.suite == "layout" and (args.cases != "main" or (args.repeats != 1 and not args.real)):
         p.error("--suite layout 不用 --cases；--repeats 只和 --real 同用")
-    if args.write_back and (args.suite != "layout" or args.only):
-        p.error("--write-back 只用于 --suite layout，且不和 --only 同用（要量全集）")
+    if args.write_back and (args.suite not in ("layout", "public") or args.only or args.real):
+        p.error(
+            "--write-back 只用于 --suite layout / public 的规则臂，且不和 --only 同用（要量全集）"
+        )
+    if args.suite == "public" and (args.cases != "main" or args.repeats != 1):
+        p.error("--suite public 不用 --cases / --repeats")
+    if args.suite == "public" and args.real and not args.cli:
+        p.error(
+            "--suite public --real 只走订阅 CLI（--cli codex|claude）：「让 AI 整理数据」那一路要起 CLI"
+        )
     if args.suite == "layout" and args.real and (args.write_back or args.only):
         p.error(
             "--suite layout --real 量全集（版式 + 推荐两套用例的表），不和 --write-back / --only 同用"
@@ -156,8 +166,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
             p.error("--cli 只能和 --real 同用")
         if args.key_file:
             p.error("--cli 与 --key-file 二选一")
-        if args.suite not in ("roles", "layout"):
-            p.error("--cli 只用于 --suite roles / layout")
+        if args.suite not in ("roles", "layout", "public"):
+            p.error("--cli 只用于 --suite roles / layout / public")
         if not args.model:
             p.error("--cli 要同时给 --model")
         if args.effort or args.auto_small or args.base_url != OPENAI_BASE:
@@ -337,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.real:
             return _main_layout_model(args, D, roles_mod, tmp_iso)
         return _main_layout(args)
+    if args.suite == "public":
+        if args.real:
+            return _main_public_model(args, roles_mod, tmp_iso)
+        return _main_public(args)
     cases = D.load_cases()
     if args.only:
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
@@ -679,6 +693,131 @@ def _main_layout(args) -> int:
             ],
         },
     )
+    return 0
+
+
+def _pick_cases(cases: list[dict], only: str) -> list[dict] | None:
+    if not only:
+        return cases
+    wanted = {x.strip() for x in only.split(",") if x.strip()}
+    unknown = wanted - {c["id"] for c in cases}
+    if unknown:
+        print(f"未知用例：{sorted(unknown)}", file=sys.stderr)
+        return None
+    return [c for c in cases if c["id"] in wanted]
+
+
+def _main_public(args) -> int:
+    """公开数据考卷的规则臂：点了那张表、什么都不答时的第一张图（不联网、不调模型），第一张真画一次。`--write-back` 写回 `status` / `cause`。"""
+    import data_figure_public as PUB  # noqa: PLC0415
+
+    if args.write_back:
+        rows = PUB.write_back()
+    else:
+        cases = _pick_cases(PUB.load_public_cases(), args.only)
+        if cases is None:
+            return 2
+        with tempfile.TemporaryDirectory(prefix="data-figure-public-") as work:
+            rows = PUB.run_all(cases, Path(work))
+    print(PUB.format_report(rows))
+    _write_report(
+        args,
+        {
+            "suite": "public",
+            "tally": PUB.tally(rows),
+            "cases": [
+                {
+                    "id": c["id"],
+                    "split": c["split"],
+                    "verdict": m["verdict"],
+                    "cause": m["cause"],
+                    "misses": m["misses"],
+                }
+                for c, m in rows
+            ],
+        },
+    )
+    return 0
+
+
+def _main_public_model(args, DR, tmp_iso) -> int:
+    """`--suite public --real --cli …`：连了 AI 的用户最终看到的第一张图。先走「读懂数据」（建议被自动套用，`judge_model`）；
+    表读不成时走应用给的出路「让 AI 整理数据」（`judge_prepare`，真起订阅 CLI、真跑模型写的准备脚本）。订阅 CLI 的 MCP 回调要打回本进程，
+    所以在 127.0.0.1 上起一个挂同一个 app 的 werkzeug 服务。只走订阅登录（本机、花订阅额度）；Lab / CI 不跑。"""
+    import threading  # noqa: PLC0415
+
+    import data_figure_public as PUB  # noqa: PLC0415
+    from werkzeug.serving import make_server  # noqa: PLC0415
+
+    from tavotto import app as app_mod  # noqa: PLC0415
+    from tavotto.engine import (  # noqa: PLC0415
+        ai_data_prepare_session as S,
+        convertwrite,
+        fixsession,
+    )
+
+    cases = _pick_cases(PUB.load_public_cases(), args.only)
+    if cases is None:
+        return 2
+    conn, rc = _real_connection(args, len(cases), "public")
+    if rc:
+        return rc
+    # 整理用这一条订阅连接（应用里由「分析用的 AI」选）
+    S.resolve_connection = lambda *, refresh: conn
+    # 订阅 CLI 起的 MCP 服务（`tavotto fix-mcp`）要与本进程是同一份源码：`-m tavotto` 用的是解释器里装的那份（借别的工作树的 venv 时就不是这一份），
+    # 所以把本进程导入的 tavotto 所在目录放在 sys.path 最前再跑 `tavotto` 模块
+    src = str(Path(app_mod.__file__).resolve().parents[1])
+    boot = "import runpy, sys; sys.path.insert(0, %r); sys.argv[0] = 'tavotto'; runpy.run_module('tavotto', run_name='__main__')"
+    fixsession.mcp_launcher = lambda: [sys.executable, "-c", boot % src, "fix-mcp"]
+    srv = make_server("127.0.0.1", 0, app_mod.app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    convertwrite.note_port(srv.server_port)
+    budget = [args.max_calls]
+    rows = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="data-figure-public-model-") as work:
+            for c in cases:
+                with DR.isolated_cache():
+                    m = PUB.judge_model(c, Path(work) / c["id"], conn=conn, request_budget=budget)
+                path = "understand"
+                if m["cause"] == "unreadable":
+                    m = PUB.judge_prepare(c, Path(work) / f"{c['id']}-prepare")
+                    path = "prepare"
+                rows.append(
+                    {
+                        "id": c["id"],
+                        "split": c["split"],
+                        "path": path,
+                        **{k: v for k, v in m.items() if k != "got"},
+                        "got": {
+                            k: v
+                            for k, v in (m.get("got") or {}).items()
+                            if k not in ("session", "top_id")
+                        },
+                    }
+                )
+                r = rows[-1]
+                print(
+                    f"{c['id']:7s}{c['split']:8s}{path:11s}{r['verdict']:8s}{r['cause'] or '-':14s}"
+                    f"{(r['got'] or {}).get('top')!s:18s}{'；'.join(map(str, r['misses']))}",
+                    flush=True,
+                )
+    finally:
+        srv.shutdown()
+    summary = {
+        "cases": len(rows),
+        "ok": sum(r["verdict"] == "ok" for r in rows),
+        "asks": sum(r["verdict"] == "asks" for r in rows),
+        "via_prepare": sum(r["path"] == "prepare" for r in rows),
+        "via_prepare_ok": sum(r["path"] == "prepare" and r["verdict"] == "ok" for r in rows),
+        "causes": dict(Counter(r["cause"] for r in rows if r["cause"])),
+    }
+    print("\n" + json.dumps(summary, ensure_ascii=False))
+    _write_report(
+        args, {"suite": "public-model", "model": conn["model"], "summary": summary, "runs": rows}
+    )
+    if tmp_iso is not None:
+        tmp_iso.cleanup()
     return 0
 
 

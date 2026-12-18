@@ -204,7 +204,8 @@
     "sourceStyle": {
       "open": "将样式写入 R 脚本…",
       "title": "将样式写入 R 脚本",
-      "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+      "saveFailed": "未能保存排版，暂无法写入脚本。",
+      "needProject": "排版尚未保存到项目，保存后即可写入脚本。",
       "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…",
       "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
       "commit": "修改脚本",
@@ -1041,7 +1042,16 @@
     "row": {
       "text": "其余文字"
     },
+    "col": {
+      "latin": "英文字体",
+      "cjk": "中文字体",
+      "size": "字号",
+      "weight": "字重",
+      "style": "字形"
+    },
     "face": {
+      "regular": "常规",
+      "upright": "正体",
       "bold": "粗体",
       "notBold": "不加粗",
       "italic": "斜体",
@@ -1141,7 +1151,7 @@
       "title": "运行参数",
       "none": "无",
       "count": "{{n}} 项",
-      "hint": "每个参数单独一项，按顺序原样交给脚本（不会按空格拆开，空项也算一项）。不填就不带参数运行。",
+      "hint": "每个参数单独一项，按顺序传给脚本。不填则不带参数运行。",
       "tokenAria": "{{script}} 的第 {{n}} 个参数",
       "upAria": "把 {{script}} 的第 {{n}} 个参数上移",
       "removeAria": "删除 {{script}} 的第 {{n}} 个参数",
@@ -1193,7 +1203,7 @@
         "clearAria": "不提供 {{name}}（用脚本默认）",
         "emptyString": "空字符串：会作为一个空参数交给脚本。不想提供请点右边的 ×。",
         "repeated": "这个参数出现了 {{n}} 次，最后一次生效；这里改的是最后一次。",
-        "outputFile": "脚本会写这个文件。相对路径落在当前工作目录；Tavotto 不会替你加覆盖开关。",
+        "outputFile": "脚本会写入这个文件，相对路径以当前工作目录为准。",
         "inputFile": "脚本会读这个文件。",
         "warn_int": "看起来不是整数，以脚本自己的检查为准。",
         "warn_float": "看起来不是数字，以脚本自己的检查为准。",
@@ -1268,7 +1278,6 @@
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
-      "tagline": "论文图排版与参数化图表编辑",
       "telemetry": {
         "autoProps": "每条记录只带应用版本、操作系统、CPU 架构和安装渠道。",
         "detailsTitle": "会发送哪些数据",
@@ -1998,7 +2007,7 @@
       "showFullPath": "显示 {{name}} 的完整路径",
       "copyPath": "复制 {{name}} 的完整路径",
       "allowWriteBack": "允许写回原始文件",
-      "writeBackOffHint": "写回已关闭。原始文件不会被覆盖，「写回原始文件」已停用。",
+      "writeBackOffHint": "写回已关闭。",
       "sectionProject": "项目",
       "sectionLocations": "位置",
       "sectionWriteBack": "写回源图",
@@ -2060,7 +2069,7 @@
       "restartAfter": "后生效。当前进程仍运行旧版本代码。",
       "restartBefore": "升级完成。",
       "restartStrong": "请重启 Tavotto",
-      "signatureNote": "更新包由官方签名，安装前会校验；校验不过不会安装。你的项目、排版与设置都不在应用的安装目录里，升级不受影响。",
+      "signatureNote": "更新包由官方签名，安装前会校验。",
       "sourceUsed": "更新来源：{{source}}",
       "sourceName": {
         "mirror": "国内镜像",
@@ -2851,8 +2860,8 @@
   },
   "sourceReview": {
     "title": "对照原图与重画",
-    "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础；原 PNG 不会被改动。",
-    "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留；原 PNG 不会被改动。",
+    "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础。",
+    "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留。",
     "original": "原图",
     "redrawn": "重画",
     "originalAlt": "磁盘上的原 PNG",
@@ -3060,7 +3069,7 @@
     "destination": "新项目目录",
     "chooseDestination": "选择位置…",
     "pickParent": "选择新项目的上级目录",
-    "newDirectory": "填写尚不存在的完整目录路径，已有文件不会被覆盖。",
+    "newDirectory": "填写尚不存在的完整目录路径。",
     "missing_other": "包中缺少 {{count}} 个资源，请补齐后重新导出。",
     "dependencies": "运行依赖尚未全部确认；安装不会自动运行包内脚本。",
     "installedAt": "资源已安装到",
@@ -3146,7 +3155,7 @@
     "notePlaceholder": "给审阅者的话（选填）…",
     "changePlan": {
       "pill": "交给 Agent 修改",
-      "pillTip": "让 Agent 按这些意见改一版，改好之前不会动你的图",
+      "pillTip": "让 Agent 按这些意见改一版",
       "pillUpdate": "更新到同一链接",
       "pillUpdateTip": "新版还没发到审阅链接，点一下更新，链接不变",
       "pillUpdated": "链接已更新",
@@ -3158,6 +3167,14 @@
   },
   "pro": {
     "title": "{{pro}}",
+    "features": {
+      "title": "{{pro}} 功能",
+      "agent": { "name": "内置 {{product}} Agent", "line": "读懂数据出图，免配 API Key" },
+      "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
+      "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
+      "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
+      "review": { "name": "外部审阅", "line": "每天 20 个链接" }
+    },
     "tier": {
       "label": "类型",
       "year": "年度通行证",
@@ -3189,8 +3206,7 @@
     },
     "pass": "通行证",
     "learn": {
-      "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
-      "link": "了解 {{pro}}"
+        "link": "了解 {{pro}}"
     }
   },
   "submissionCheck": {

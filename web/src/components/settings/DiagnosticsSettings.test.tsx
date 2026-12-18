@@ -232,7 +232,9 @@ describe('首屏', () => {
   it('两个环境不再同名，并且说清它们不是同一个（审计 T47）', async () => {
     await mount()
     await act(async () => byName(st('diagnostics.devTitle'))!.click())
-    expect(text()).toContain(st('diagnostics.envNote', { product: 'Tavotto' }))
+    // 区分说明在「解释器来源」名字的悬停里（不再夹在条目中间）
+    const note = st('diagnostics.envNote', { product: 'Tavotto' })
+    expect([...document.querySelectorAll('[data-diagnostic-item] [title]')].some((e) => e.getAttribute('title') === note)).toBe(true)
     // 「自带的」与「这个项目的」是两个不同的名字，不许有一个光叫「Tavotto 环境」
     const bundled = t('engine.sourceLabel.bundled', { ns: 'errors', product: 'Tavotto' })
     const managed = t('engine.managedEnvUsing', { ns: 'errors', product: 'Tavotto', version: '3.13' })

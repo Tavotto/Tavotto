@@ -182,7 +182,7 @@ describe('ScriptArgsForm', () => {
 
   it('输出文件参数说明写入位置，且不会出现任何覆盖开关', async () => {
     await open(schemas.mixed)
-    expect(field('out').textContent).toMatch(/写这个文件|writes this file/)
+    expect(field('out').textContent).toMatch(/写入这个文件|writes this file/)
     expect(tokens().some((t) => /overwrite|force/.test(t))).toBe(false)
   })
 

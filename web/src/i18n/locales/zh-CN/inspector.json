@@ -1351,7 +1351,7 @@
     "pageWrite": "写回",
     "pagesLabel": "写回窗口的页",
     "readOnlyTitle": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
-    "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。生成图的脚本不会改动。",
+    "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。",
     "rewriting": "正在重新渲染…",
     "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
     "rerender": "重新渲染",

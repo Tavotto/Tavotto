@@ -6,7 +6,7 @@ import { PRO_NAME } from '@/lib/brand'
 import type { LicenseFailureCode } from '@/lib/api'
 import { DURATION } from '@/lib/motion'
 import { useContactStore } from '@/store/contactStore'
-import { contactOffered, licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { contactOffered, lapsedQuiet, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { burstFrom } from '../license/burst'
 import { CODE_LEN, CodeCapsule, formatCode, normalizeCode, type CapsulePhase } from '../license/CodeCapsule'
 import { FoundingPlate } from '../license/FoundingPlate'
@@ -71,6 +71,7 @@ export function LicenseRow({
   const failure = useLicenseStore((s) => s.failure)
   const failCount = useLicenseStore((s) => s.failCount)
   const busy = useLicenseStore((s) => s.busy)
+  const lapsedFails = useLicenseStore((s) => s.lapsedFails)
   const contactOn = useContactStore((s) => s.capability !== null)
   const prefill = useLicenseStore((s) => s.prefill)
   const { load, activate, refresh, release, buy, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
@@ -222,7 +223,8 @@ export function LicenseRow({
       </>
     )
   else if (state === 'revoked') line = st('state.revoked')
-  else if (state === 'lapsed') line = st('state.lapsed')
+  // 后台自己在确认授权：连续失败几次之前不说这句话、不放按钮
+  else if (state === 'lapsed') line = lapsedQuiet(status, lapsedFails) ? '' : st('state.lapsed')
   else line = st('none')
 
   // 右边的那一颗按钮
@@ -284,7 +286,7 @@ export function LicenseRow({
       </div>
     )
   } else if (state === 'lapsed') {
-    control = (
+    control = lapsedQuiet(status, lapsedFails) ? null : (
       <Button variant="secondary" loading={busy} onClick={() => void doRefresh()} data-license-action="refresh">
         {st('action.refresh')}
       </Button>

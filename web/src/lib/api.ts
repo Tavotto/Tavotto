@@ -5013,6 +5013,25 @@ export interface ChangePlanCoverage {
   gaps?: { roles: Record<string, number>; axes: Record<string, number> }
 }
 
+export interface ChangePlanAnswerField {
+  label: string
+  options: string[]
+  initial: string
+}
+
+/** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
+export interface ChangePlanAnswer {
+  lead: string
+  main?:
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
+    | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
+    | { kind: 'text'; text: string }
+  next?: { label: string; say: string }[]
+  note?: string
+}
+
 export interface ChangePlan {
   id: string
   version: number
@@ -5020,6 +5039,8 @@ export interface ChangePlan {
   agent?: { session?: string; panel?: string; layout?: string; stem?: string; at?: number; host?: AgentHost }
   /** 助手来源给建议时的一到三句话回答（≤ 600 字）；没有 = 普通方案 */
   reply?: string
+  /** 提问回答的结构块（ADR 0245，后端 `answerblocks.clean` 规整过）；有它时 `reply` 是由它生成的等价 Markdown */
+  answer?: ChangePlanAnswer
   /** 助手把建议列成的待办；没有 = 普通方案（与以前一样只看 `groups` / `unhandled`） */
   todos?: ChangePlanTodo[]
   /** 批注重改的版本才有：它是从哪一版续改来的（每一版是自己的方案，各有 `id` 与两张图） */
@@ -5096,6 +5117,8 @@ export interface CreateChangePlanBody {
   /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
   accept_source_differs?: { file: string; script: string }
   client_request_id?: string
+  /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
+  answer_blocks?: boolean
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
@@ -8103,6 +8126,16 @@ export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: stri
  * 「按脚本重画并编辑 PNG」实验开关（ADR 0139 PR2）是否开着：问后端、不缓存（用户改 config.json 后不必重启）。
  * 只认显式 `true`；老后端没有这个端点、请求失败都当关着——此时前端不尝试来源驱动策略，行为与 PR1 一致。
  */
+/** 提问回答用结构块（ADR 0245）的开关：问后端、不缓存；只认显式 `true`，老后端 / 失败都当关着（回答照旧是 Markdown） */
+export async function fetchAnswerBlocksEnabled(): Promise<boolean> {
+  try {
+    const v = await jsonFetch<{ answer_blocks?: unknown }>('/api/experiments')
+    return v.answer_blocks === true
+  } catch {
+    return false
+  }
+}
+
 export async function fetchScriptBackedEnabled(): Promise<boolean> {
   try {
     const v = await jsonFetch<{ script_backed_figure?: unknown }>('/api/experiments')
