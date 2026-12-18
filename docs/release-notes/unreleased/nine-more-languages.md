@@ -1,0 +1,3 @@
+## The interface is available in nine more languages
+
+Settings → General → Language now also offers Japanese, Korean, Traditional Chinese, Spanish, French, German, Portuguese (Brazil), Russian and Italian, alongside Chinese and English. The new languages download the first time you choose them. Japanese, Korean and Traditional Chinese use matching system fonts for the interface; text in your figures keeps its own fonts. If a phrase has not been translated yet, it appears in English. The desktop menu bar and the start-up and error screens are shown in English for these languages. On first launch the app follows your system language when it is one of these eleven.
