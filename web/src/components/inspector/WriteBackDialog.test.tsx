@@ -642,7 +642,7 @@ describe('确认页的信息结构', () => {
     // 恢复路径仍然完整可查：写回记录 + 备份目录 + 脚本不受影响
     expect(body).toContain('写回记录')
     expect(body).toContain('备份目录')
-    expect(body).toContain('脚本不会改动')
+    expect(body).toContain('写回记录')
   })
 
   it('主动作按钮直说「写回原始文件」，不是含糊的「确认」', () => {

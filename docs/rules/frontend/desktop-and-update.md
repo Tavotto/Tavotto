@@ -32,6 +32,7 @@ ADR 0121 §九；前端拿到的 `source` 仍是实际下载来源，只进「�
   `attempts`），**壳回的字符串不当句子显示**。来源（镜像 / GitHub）与失败记录**只进「技术详情」折叠区**
   （`updateStore.desktopSource` / `desktopAttempts`），不新增横幅、不进主文案。看护 `lib/desktop.test.ts`、
   `store/updateStore.test.ts`、`components/settings/updateStates.test.tsx`。
+- **手动检查失败先自动重查一次**：`checkDesktop({ retry: true })`（设置里的「检查更新」按钮、菜单、`fetchNewerDesktopBuild` 即版本过新横幅）失败后等 `MANUAL_CHECK_RETRY_MS` 静默重查一次，仍失败才写 `desktopError` / 报 `docBanner.updateCheckFailed`；后台检查（`checkUpdateOnStartup`）不传 `retry`、失败不弹提示。仍只查一条更新通道。看护 `store/updateBackground.test.ts`。
 - **后台自动下载 + 「新版已就绪」胶囊**（2026-11-04，ADR 0121 §八）：偏好 `status.auto_download`（后端用户配置，默认开；
   `autoDownloadOn()` 只认后端明确回报的 true，取不到按关）。开着时 `checkUpdateOnStartup()` 先取偏好、再 `checkDesktop()`、
   再 `downloadDesktopInBackground()`；`pendingUpdateNotice` 的 `desktopAutoDownload` 让询问框让位；下好 → `desktopReady`，

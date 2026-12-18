@@ -21,6 +21,15 @@ from support import hang_watchdog as hw
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _isolate_from_shard_evidence(monkeypatch):
+    """CI 的分片 pytest 步骤设了 TAVOTTO_TEST_EVIDENCE_DIR：本文件里进程内的单元用例会故意走一遍
+    挂死 / 会话超时报告（exit 被注入、进程不退），不隔离就会往真分片的 hang-report.txt 追加一份
+    「某用例挂死」的假报告，跟着 artifact 上传，误导之后看证据的人。真起内层会话的用例经 `_inner`
+    另给环境，不受影响。"""
+    monkeypatch.delenv(hw.EVIDENCE_ENV, raising=False)
+
+
 CONFTEST = """
 import importlib.util, sys
 sys.path.insert(0, {tests!r})
@@ -30,6 +39,7 @@ sys.modules["outer_tests_conftest"] = mod
 spec.loader.exec_module(mod)
 # 只借真 conftest 里的这一个钩子，其余（兜底数据目录、分片选项、遥测门禁……）与本探针无关。
 pytest_runtest_protocol = mod.pytest_runtest_protocol
+pytest_sessionstart = mod.pytest_sessionstart
 """
 
 
@@ -139,7 +149,13 @@ def test_ci_arms_the_watchdog_on_both_sharded_backend_lanes():
     """没有这一条，机制写得再对，CI 上也是一次都不会触发的空门禁。"""
     text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     step = re.compile(
-        r"      - name: pytest\n        env:\n          " + hw.HANG_ENV + r': "(\d+)"\n'
+        r"      - name: pytest\n        timeout-minutes: (?P<step>[^\n]+)\n        env:\n          "
+        + hw.HANG_ENV
+        + r': "(?P<hang>\d+)"\n          '
+        + hw.SESSION_ENV
+        + r": (?P<session>[^\n]+)\n          "
+        + hw.EVIDENCE_ENV
+        + r": \$\{\{ runner\.temp \}\}\n"
         r"        run: >-\n          python -m pytest --shard="
     )
     for job_id in ("backend-fast", "backend-platforms"):
@@ -148,7 +164,25 @@ def test_ci_arms_the_watchdog_on_both_sharded_backend_lanes():
         match = step.search(text, start, end if end > 0 else len(text))
         assert match, f"{job_id} 的分片 pytest 步骤没有设置 {hw.HANG_ENV}"
         # 必须大于 pytest.ini 里 300 秒的 faulthandler 打栈线（先看到栈、再退出），且远小于 job 上限 90 分钟。
-        assert 300 < int(match.group(1)) <= 1800, (job_id, match.group(1))
+        assert 300 < int(match.group("hang")) <= 1800, (job_id, match.group("hang"))
+        # 整片会话上限（#3057）：必须小于 step 超时（先点名再被兜底），step 超时必须小于 job 超时；
+        # 每个出现的数值都要核（matrix 表达式里 `A && x || y` 的两个分支）。
+        job_block = text[start : end if end > 0 else len(text)]
+        job_limit = int(re.search(r"(?m)^    timeout-minutes: (\d+)", job_block).group(1))
+        sessions = [int(x.strip("'\"")) for x in re.findall(r"\d+", match.group("session"))]
+        steps = [int(x) for x in re.findall(r"\d+", match.group("step"))]
+        assert (
+            len(sessions) == len(steps)
+            and sessions
+            and all(sess + 120 <= st * 60 <= sess + 600 for sess, st in zip(sessions, steps))
+        ), (job_id, sessions, steps)
+        # 余量：不能比近 15 个成功合并组里该腿最慢的 pytest 步骤（42 / 46 / 63 分钟，2026-12-17 实测）更紧。
+        floor = {"backend-fast": [42], "backend-platforms": [63, 46]}[job_id]
+        assert all(
+            sess / 60 >= worst * 1.15
+            for sess, worst in zip(sorted(sessions, reverse=True), sorted(floor, reverse=True))
+        ), (job_id, sessions)
+        assert max(steps) < job_limit, (job_id, steps, job_limit)
 
 
 def test_report_survives_a_cp1252_stderr_and_still_exits(monkeypatch):
@@ -217,3 +251,72 @@ def test_child_command_line_is_not_truncated():
     finally:
         child.kill()
         child.wait()
+
+
+# ---------------------------------------------------------------------------
+# 整片会话上限 + 落盘证据（#3057）
+# ---------------------------------------------------------------------------
+
+
+def test_session_limit_names_the_running_case_ends_the_process_and_leaves_files(tmp_path):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    # 不比墙钟（L-090）：内层那条用例 sleep 120 秒、_inner 的 subprocess 超时也是 120 秒——
+    # 会话上限没生效就会 TimeoutExpired 而不是走到下面；退出码是看门狗专用码，说明是它结束的进程。
+    proc, _ = _inner(
+        tmp_path,
+        HANG_BODY,
+        TAVOTTO_TEST_SESSION_SECONDS="2",
+        TAVOTTO_TEST_EVIDENCE_DIR=str(evidence),
+    )
+    err = proc.stdout + proc.stderr
+    assert proc.returncode == hw.HANG_EXIT_CODE, err
+    assert "分片会话超时" in err and "test_inner_probe.py::test_sleeps_forever" in err, err
+    report = (evidence / hw.REPORT_NAME).read_text(encoding="utf-8")
+    assert "分片会话超时" in report and "test_sleeps_forever" in report, report
+    assert "子进程：" in report, report
+    progress = (evidence / hw.PROGRESS_NAME).read_text(encoding="utf-8")
+    assert "已开始 2 条" in progress and "test_sleeps_forever" in progress, progress
+
+
+def test_progress_file_is_written_without_any_limit_and_session_off_by_default(tmp_path):
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    proc, _ = _inner(
+        tmp_path,
+        "def test_a():\n    assert True\n\ndef test_b():\n    assert True\n",
+        TAVOTTO_TEST_EVIDENCE_DIR=str(evidence),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "已开始 2 条" in (evidence / hw.PROGRESS_NAME).read_text(encoding="utf-8")
+    assert not (evidence / hw.REPORT_NAME).exists()  # 没超时就不写报告
+
+
+@pytest.mark.parametrize("raw", [None, "", "0", "-5", "abc"])
+def test_bad_or_missing_session_limit_means_disabled(raw):
+    env = {} if raw is None else {hw.SESSION_ENV: raw}
+    assert hw.session_seconds(env) is None
+
+
+def test_unwritable_evidence_dir_never_breaks_the_run(tmp_path):
+    proc, _ = _inner(
+        tmp_path,
+        "def test_a():\n    assert True\n",
+        TAVOTTO_TEST_EVIDENCE_DIR=str(tmp_path / "no" / "such" / "dir"),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_session_report_reaches_exit_even_when_the_writer_raises():
+    def boom(_text):
+        raise UnicodeEncodeError("ascii", "x", 0, 1, "boom")
+
+    codes = []
+    hw.session_report_and_exit(hw.Progress(), 7, write=boom, exit_fn=codes.append)
+    assert codes == [hw.HANG_EXIT_CODE]
+
+
+def test_unit_cases_never_write_into_the_real_shard_evidence_dir():
+    """回归（#3072 评审）：即使外层分片设了证据目录，本文件的进程内用例也看不到它。"""
+    assert hw.EVIDENCE_ENV not in os.environ
+    assert not hw.evidence_dir()

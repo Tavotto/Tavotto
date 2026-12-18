@@ -190,17 +190,18 @@ export function DiagnosticsSettings() {
           {hasProject && <PerfProbeRow />}
           {env?.ok && (
             <>
+              {/* 两个环境曾经同名，于是两页的状态看起来对不上（审计 T47）：那句区分说明放在名字的悬停里，不夹在条目中间 */}
               <DiagnosticItem
                 name={st('about.engineStatus')}
+                title={st('diagnostics.envNote', { product: PRODUCT_NAME })}
                 value={en(`sourceLabel.${env.source || 'unknown'}`, { product: PRODUCT_NAME })}
               />
               <DiagnosticItem name="matplotlib" value={env.matplotlib ?? '—'} />
-              {/* 两个环境曾经同名，于是两页的状态看起来对不上（审计 T47） */}
-              <p className="type-caption">{st('diagnostics.envNote', { product: PRODUCT_NAME })}</p>
             </>
           )}
           {(checks ?? [])
-            .filter((c) => c.ok && c.detail)
+            // 与上面「matplotlib」一字不差的那条不再列第二遍（两行同名同值，读着像出了错）
+            .filter((c) => c.ok && c.detail && !(env?.ok && c.id === 'matplotlib' && c.detail === env.matplotlib))
             .map((c) => (
               <DiagnosticItem
                 key={c.id}

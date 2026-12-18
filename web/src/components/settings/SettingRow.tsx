@@ -543,41 +543,42 @@ export function DiagnosticDisclosure({
 }
 
 /**
- * 一条诊断项：名字在左、值在右（等宽、可换行、长路径给 title）。
- * 值是**诊断数据**（路径 / 版本），刻意不翻译。
+ * 一条诊断项：两列对齐的「名字 | 值」（2026-12-17 用户：名字长短不一、值贴右、等宽与非等宽混排，零散不齐）。
+ * 名字列定宽、值从同一条竖线起排、可换行；字体同一种（数字等宽）。值是**诊断数据**（路径 / 版本），刻意不翻译。
+ * 多条连排时每条一行、行距一致；路径值用 `PathValue`（中间省略、可展开），与其它值同一条起始线。
  */
 export function DiagnosticItem({
   name,
   value,
   ok,
+  title,
   ...rest
 }: {
   name: ReactNode
   value: ReactNode
   /** 给了才画状态点；只是信息条目就不画 */
   ok?: boolean
+  /** 名字上的悬停说明（补充解释不常驻） */
+  title?: string
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const text = typeof value === 'string' ? value : undefined
   return (
-    <div {...rest} className="flex items-start gap-1.5">
-      {ok !== undefined && (
-        <span
-          aria-hidden
-          className={cn(
-            'mt-1 h-1.5 w-1.5 shrink-0 rounded-full',
-            // 正常是 ok 绿（锚点作圆点 ≥3:1），不是灰——灰点读不出「通过」（2026-10-07 设计审计 §9.1）
-            ok ? 'bg-ok' : 'bg-danger',
-          )}
-        />
-      )}
-      {ok !== undefined && (
-        <span className="sr-only">{st(ok ? 'about.checkOk' : 'about.checkFail')}</span>
-      )}
-      <span className="shrink-0 text-xs text-ink-2">{name}</span>
-      <span
-        title={text}
-        className="min-w-0 flex-1 break-all text-right font-mono text-xs text-ink-3"
-      >
+    <div {...rest} data-diagnostic-item className="grid min-h-7 grid-cols-[9rem_minmax(0,1fr)] items-center gap-x-4 text-sm">
+      <span className="flex min-w-0 items-center gap-1.5 text-ink-3" title={title}>
+        {ok !== undefined && (
+          <span
+            aria-hidden
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
+              // 正常是 ok 绿（锚点作圆点 ≥3:1），不是灰——灰点读不出「通过」（2026-10-07 设计审计 §9.1）
+              ok ? 'bg-ok' : 'bg-danger',
+            )}
+          />
+        )}
+        {ok !== undefined && <span className="sr-only">{st(ok ? 'about.checkOk' : 'about.checkFail')}</span>}
+        <span className="min-w-0">{name}</span>
+      </span>
+      <span title={text} className="min-w-0 break-words text-ink-2 tabular-nums [&_[data-path-value]]:-ml-1 [&_[data-path-value]_button]:text-sm">
         {value}
       </span>
     </div>

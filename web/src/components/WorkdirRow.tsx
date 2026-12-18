@@ -11,7 +11,7 @@ import {
   type WorkdirConfirmation,
   type WorkdirMode,
 } from '@/lib/api'
-import { reloadEditedProjectLayout } from '@/store/actions'
+import { reloadEditedProjectLayout, saveLayoutForScriptWrite } from '@/store/actions'
 import { activeProjectFile, getWindowHold, saveNowWithResult } from '@/store/documentStore'
 import { useEnvStore } from '@/store/envStore'
 import { captureSaveContext, stillCurrent } from '@/store/saveContext'
@@ -262,10 +262,14 @@ export function ScriptBackupRows() {
     const ctx = captureSaveContext()
     const binding = activeProjectFile()
     if (!binding || binding.name !== backup.layout) return restoreBackup(backup, 'full', { pj: ctx.pj })
-    if (binding.dirty || getWindowHold()) return t('dialogs:export.sourceStyle.saveFirst')
+    if (getWindowHold()) return t('dialogs:export.sourceStyle.saveFailed')
+    // 排版有没写进项目的改动：先替用户存好（与 ⌘S 同一条路），没存成才报错
+    if (binding.dirty && !(await saveLayoutForScriptWrite())) {
+      return stillCurrent(ctx) ? t('dialogs:export.sourceStyle.saveFailed') : null
+    }
     const saved = await saveNowWithResult(false, { withProject: false })
     if (!stillCurrent(ctx)) return null
-    if (!saved.wrote || activeProjectFile()?.dirty) return t('dialogs:export.sourceStyle.saveFirst')
+    if (!saved.wrote || activeProjectFile()?.dirty) return t('dialogs:export.sourceStyle.saveFailed')
     return restoreBackup(backup, 'full', {
       pj: ctx.pj,
       workingDocId: ctx.documentId,

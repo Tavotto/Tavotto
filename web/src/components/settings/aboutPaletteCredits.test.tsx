@@ -66,8 +66,10 @@ it('入口默认开着：不设开发键，关于页最底部有默认收起的�
   const trigger = only('button', fold)
   expect(trigger.textContent).toContain('致谢')
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
-  // 在页面最底部：它后面没有别的分区
-  expect(fold.closest('.contents')!.lastElementChild).toBe(fold.parentElement)
+  // 在页面最底部：它后面只有页底那一行许可与源代码
+  const page = fold.closest('.contents')!
+  expect(page.lastElementChild!.hasAttribute('data-about-license')).toBe(true)
+  expect(page.lastElementChild!.previousElementSibling).toBe(fold.parentElement)
   // 版本那一块里不再有这一大段
   expect(host.querySelector('[data-about-product] [data-about-palette-credits]')).toBeNull()
 })

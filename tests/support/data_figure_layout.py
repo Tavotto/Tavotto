@@ -30,6 +30,8 @@ from tavotto.engine import ai_data_propose as P
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYOUT_FILE = ROOT / "tests" / "fixtures" / "data_figure_cases" / "layout_cases.json"
+#: 公开数据考卷的原始文件（`data_figure_public`）
+PUBLIC_DIR = ROOT / "tests" / "fixtures" / "data_figure_cases" / "public"
 PROJECT = "layout-bench-project"
 #: `classify` 现在给不出、但用例要求的画法（做出来时由 `classify` 认出、从这里删掉）；现在没有
 EXTRA_METHODS: frozenset[str] = frozenset()
@@ -50,6 +52,12 @@ def materialize(case: dict, root: Path) -> str:
     """把用例的表写进 `root/<id>/`（XLSX 用测试里的同一个最小写法现场生成）→ 文件夹名。"""
     folder = root / case["id"]
     folder.mkdir(parents=True, exist_ok=True)
+    if "file" in case:  # 公开数据考卷：原样拷一份真实文件（`data_figure_public`）
+        import shutil  # noqa: PLC0415
+
+        src = PUBLIC_DIR / case["file"]
+        shutil.copyfile(src, folder / src.name)
+        return case["id"]
     for name, spec in case["tables"].items():
         if isinstance(spec, str):
             (folder / name).write_text(spec, encoding="utf-8")
@@ -71,7 +79,7 @@ def run(case: dict, root: Path, answers: dict | None = None) -> dict:
         folder=folder,
         hint=case.get("hint"),
         render="lazy",
-        answers=dict(answers or {}),
+        answers={**(case.get("pick") or {}), **(answers or {})},
     )
     items = resp.get("items") or []
     top = next((it for it in items if it.get("recommended")), items[0] if items else None)
@@ -84,6 +92,8 @@ def run(case: dict, root: Path, answers: dict | None = None) -> dict:
         "y": list(drawn.get("y") or []),
         "replicates": bool(drawn.get("replicates")),
         "reasons": resp.get("reasons"),
+        "session": resp.get("session"),
+        "top_id": (top or {}).get("id"),
     }
 
 
@@ -207,8 +217,9 @@ def run_model(case: dict, root: Path, *, conn: dict, post=None, request_budget=N
         extra["request_budget"] = request_budget
     old = R.set_overrides(conn=conn, sync=True, **extra)
     try:
+        pick = dict(case.get("pick") or {})
         first = P.propose(
-            root, project=PROJECT, folder=folder, hint=case.get("hint"), render="lazy"
+            root, project=PROJECT, folder=folder, hint=case.get("hint"), render="lazy", answers=pick
         )
         und = first.get("understanding") or {}
         answers = und.get("answers") or {} if und.get("state") == "ready" else {}
@@ -220,7 +231,7 @@ def run_model(case: dict, root: Path, *, conn: dict, post=None, request_budget=N
                 folder=folder,
                 hint=case.get("hint"),
                 render="lazy",
-                answers=dict(answers),
+                answers={**pick, **answers},
                 header_rows=dict(header_rows),
                 understand=False,
             )
@@ -240,6 +251,9 @@ def run_model(case: dict, root: Path, *, conn: dict, post=None, request_budget=N
         "reasons": resp.get("reasons"),
         "understanding": und.get("state") or "off",
         "wide": answers.get("wide"),
+        "header_rows": header_rows,
+        "session": resp.get("session"),
+        "top_id": (top or {}).get("id"),
     }
 
 

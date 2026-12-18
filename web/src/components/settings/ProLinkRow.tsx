@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { formatDate } from '@/i18n/format'
 import { PRO_NAME } from '@/lib/brand'
-import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { lapsedQuiet, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { ICON_SIZE } from '../ui/Icon'
@@ -22,6 +22,7 @@ export function ProLinkRow() {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
   const load = useLicenseStore((s) => s.load)
+  const lapsedFails = useLicenseStore((s) => s.lapsedFails)
   useEffect(() => {
     if (status === null) void load()
   }, [status, load])
@@ -36,7 +37,9 @@ export function ProLinkRow() {
         : status.state === 'revoked'
           ? st('state.revoked')
           : status.state === 'lapsed'
-            ? st('state.lapsed')
+            ? lapsedQuiet(status, lapsedFails)
+              ? ''
+              : st('state.lapsed')
             : st('none')
   return (
     <FormSection data-settings-anchor="about.license" data-license-link>

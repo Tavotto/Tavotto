@@ -129,6 +129,9 @@ describe('撤销顺序（#2736）：新建面板时重画并进「加图」那�
     openFastEdit('a.pdf')
     await vi.waitFor(() => expect(panel()?.overrides.some((o) => o.prop === REDRAW_FRAME_OVERRIDE.prop)).toBe(true))
     expect(panel()!.overrides.some(isProjectCenteringOverride)).toBe(true)
+    // 试画的就是提交后的那一份（#3097）：否则提交补上标记后要再画一次，图在用户点选时被换掉
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(render).toHaveBeenCalledWith('a.pdf', panel()!.overrides)
     useUiStore.getState().statusAction?.run()
     expect(panel()?.overrides).toEqual([])
   })

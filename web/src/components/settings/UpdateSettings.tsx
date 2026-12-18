@@ -324,7 +324,7 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
     autoDownloadFailure,
   } = useUpdateStore()
   useEffect(() => {
-    if (!desktopChecked) void checkDesktop()
+    if (!desktopChecked) void checkDesktop({ retry: true })
   }, [desktopChecked, checkDesktop])
 
   const busy = desktopPhase !== 'idle'
@@ -348,7 +348,7 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
         {st('update.downloadAndInstall')}
       </Button>
     ) : (
-      <Button variant="secondary" size="sm" onClick={() => void checkDesktop()} disabled={busy}>
+      <Button variant="secondary" size="sm" onClick={() => void checkDesktop({ retry: true })} disabled={busy}>
         {st(desktopPhase === 'checking' ? 'update.checking' : 'update.checkNow')}
       </Button>
     )

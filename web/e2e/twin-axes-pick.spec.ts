@@ -78,10 +78,11 @@ test('twinx：⌥ 点击在宿主与孪生轴之间轮换，并说出换到了�
     if (new URL(req.url()).pathname !== '/api/engine/render' || req.method() !== 'POST') return
     const body = req.postDataJSON() as { patches?: unknown[] }
     // 夹具脚本按 matplotlib 默认存出 Type 3 的 PDF：进单图编辑时会自动用脚本重画（体验报告 v3.1 2A），
-    // 那条 `figure.frame = "savefig"`（gid figure / prop frame）是进入编辑带来的、与点选无关，此后每次渲染都带着它——不算点选写的 patch
+    // 那条 `figure.frame = "savefig"`（gid figure / prop frame）是进入编辑带来的、与点选无关，此后每次渲染都带着它——不算点选写的 patch。
+    // 新建项目里重画同时带上项目默认的文字居中 `figure.text_box_centering`（ADR 0241 §二，#3097），同样是进入编辑带来的
     const own = (body.patches ?? []).filter((p) => {
       const o = p as { gid?: unknown; prop?: unknown }
-      return !(o.gid === 'figure' && o.prop === 'frame')
+      return !(o.gid === 'figure' && (o.prop === 'frame' || o.prop === 'text_box_centering'))
     })
     if (own.length) patchedRenders.push(own)
   })

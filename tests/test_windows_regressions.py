@@ -5223,3 +5223,113 @@ def test_the_collision_check_would_have_caught_the_old_licence_name():
     data = _engine_data_top_names()
     old_root = (_installer_root_top_names() - {"LICENSE.txt"}) | {"LICENSE"}
     assert _case_collisions(old_root, data) == [("LICENSE", "license")]
+
+
+def _ps_function(text: str, name: str) -> str:
+    """从 PowerShell 源码里取出 `function <name> … }` 整段（按行走到与 function 同缩进的单独 `}`）。"""
+    lines = text.splitlines()
+    for k, line in enumerate(lines):
+        if line.lstrip().startswith(f"function {name}("):
+            indent = line[: len(line) - len(line.lstrip())]
+            for m in range(k + 1, len(lines)):
+                if lines[m] == indent + "}":
+                    return "\n".join(x[len(indent) :] for x in lines[k : m + 1])
+    raise AssertionError(f"function {name} not found")
+
+
+def _ps_code_lines(text: str) -> list[str]:
+    """可执行行：去掉整行注释与行尾注释（本文件里的这几行不含字符串里的 #）。"""
+    out = []
+    for line in text.splitlines():
+        code = line.split("#", 1)[0].strip()
+        if code:
+            out.append(code)
+    return out
+
+
+def _nightly_install_script() -> str:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    wf = yaml.safe_load(
+        (root / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    )
+    runs = [
+        step.get("run", "")
+        for job in wf["jobs"].values()
+        for step in job.get("steps", [])
+        if "Test-LicenseLayout" in step.get("run", "")
+    ]
+    assert len(runs) == 1, "nightly.yml 里应恰有一步用 Test-LicenseLayout"
+    return runs[0]
+
+
+def test_install_layout_licence_checks_enforce_the_shipped_name(tmp_path):
+    """1.0.2 验收：#3018 把安装根的许可证改名为 LICENSE.txt，夜跑 windows-install 与 Lab installer 检查却还找 `LICENSE`，
+    升级验收报红。现在两处都用 Test-LicenseLayout：这里把两份函数取出来，在 pwsh 里对真实目录布局跑一遍。
+    新装 / 重装：必须有 AGPL 全文的 LICENSE.txt（名字取自 tauri.conf.json），且旧名 LICENSE 文件不在；
+    升级基线（-From 的旧包，label=from）：两种名字都认。"""
+    import shutil
+    import subprocess
+
+    pwsh = shutil.which("pwsh")
+    if not pwsh:
+        pytest.skip("需要 pwsh 才能执行 PowerShell 检查函数")
+    root = Path(__file__).resolve().parents[1]
+    conf = json.loads((root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    shipped = conf["bundle"]["resources"]["../LICENSE"]
+    assert shipped == "LICENSE.txt"
+    lab_src = (root / "scripts" / "winlab" / "installer-check.ps1").read_text(encoding="utf-8")
+    nightly_src = _nightly_install_script()
+
+    # 调用点是可执行代码（注释掉就红），并且按结果判定
+    lab_code = _ps_code_lines(lab_src)
+    assert "$licence = Test-LicenseLayout $inst.loc $label" in lab_code
+    assert 'Emit "license:$label" $licence.ok $licence.detail' in lab_code
+    nightly_code = _ps_code_lines(nightly_src)
+    assert "$licence = Test-LicenseLayout $inst 'new'" in nightly_code
+    assert any(c.startswith("if (-not $licence.ok) { throw ") for c in nightly_code)
+
+    agpl = "GNU AFFERO GENERAL PUBLIC LICENSE\n"
+    cases = {
+        # 名字: (文件 {相对路径: 内容}, 目录列表, new 期望, from 期望)
+        "new-layout": ({shipped: agpl}, [], True, True),
+        "leftover-old-file": ({shipped: agpl, "LICENSE": agpl}, [], False, True),
+        "old-layout-only": ({"LICENSE": agpl}, [], False, True),
+        "txt-not-agpl": ({shipped: "MIT License\n"}, [], False, False),
+        "nothing": ({}, [], False, False),
+        "data-dir-license-folder": ({shipped: agpl}, ["license"], True, True),
+    }
+    calls = []
+    for name, (files, dirs, _new, _from) in cases.items():
+        d = tmp_path / name
+        d.mkdir()
+        for rel, body in files.items():
+            (d / rel).write_text(body, encoding="utf-8")
+        for rel in dirs:
+            (d / rel).mkdir()
+        for label in ("new", "from"):
+            calls.append(f"'{name}|{label}|' + (Test-LicenseLayout '{d}' '{label}').ok")
+    for src_name, src in (("lab", lab_src), ("nightly", nightly_src)):
+        fn = _ps_function(src, "Test-LicenseLayout")
+        script = tmp_path / f"licence-{src_name}.ps1"
+        script.write_text(fn + "\n" + "\n".join(calls) + "\n", encoding="utf-8")
+        out = subprocess.run(
+            [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        assert out.returncode == 0, out.stderr
+        got = {}
+        for line in out.stdout.splitlines():
+            if line.count("|") == 2:
+                name, label, ok = line.split("|")
+                got[(name, label)] = ok == "True"
+        want = {}
+        for name, (_f, _d, new_ok, from_ok) in cases.items():
+            want[(name, "new")] = new_ok
+            want[(name, "from")] = from_ok
+        assert got == want, (src_name, out.stdout, out.stderr)
