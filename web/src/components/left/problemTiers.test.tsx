@@ -130,7 +130,7 @@ describe('分级呈现', () => {
     expect(q('[data-problem-severity]')).toBeNull()
   })
 
-  it('选了期刊、同一处变成建议：「需要处理」没有项时说一句，建议是收起的一行摘要，脚注说明不影响导出', async () => {
+  it('选了期刊、同一处变成建议：「需要处理」没有项时说一句，建议是收起的一行摘要，「不影响导出」在它的悬停提示里', async () => {
     selectJournal('fx-zeta')
     await act(async () => runValidation())
     await mount(<ProblemPanel />)
@@ -142,7 +142,9 @@ describe('分级呈现', () => {
     expect(btn.getAttribute('aria-expanded')).toBe('false')
     expect(btn.getAttribute('aria-label')).toBe('建议，1 项')
     expect(row.querySelector('[data-issue-row]')).toBeNull()
-    expect(q('[data-problem-footnote]')?.textContent).toBe('建议与无法自动检查的项目不影响导出。')
+    // 不再在卡片下面单占一行（2026-12-17 维护者），收进摘要行的 title
+    expect(q('[data-problem-footnote]')).toBeNull()
+    expect(btn.title).toBe('建议与无法自动检查的项目不影响导出。')
   })
 
   it('「建议」的开合记进 inspectorPrefs 并跨会话保留；展开后列规则组与行，再点收起', async () => {
@@ -270,16 +272,19 @@ describe('检查依据', () => {
     expect(q<HTMLButtonElement>('[data-issues-journal-picker]')!.textContent).toContain('通用可读性')
   })
 
-  it('一行：标签 + 此刻实际生效的规范名；选刊后换成刊名与对应脚注；点按打开期刊选择器', async () => {
+  it('一行：标签 + 此刻实际生效的规范名；选刊后换成刊名、说明进悬停提示；点按打开期刊选择器', async () => {
     await mount(<ProblemPanel />)
     const trigger = q<HTMLButtonElement>('[data-issues-journal-picker]')!
     expect(trigger.textContent).toContain('检查依据')
     expect(trigger.textContent).toContain('严格检查')
     expect(q('[data-problem-basis-hint]')).toBeNull()
+    expect(trigger.title).toBe('')
     await click(trigger)
     await click(document.body.querySelector('[data-journal-option="fx-zeta"]'))
     expect(trigger.textContent).toContain('Fixture Zeta')
-    expect(q('[data-problem-basis-hint]')?.textContent).toBe('按《Fixture Zeta》投稿要求检查，每项均注明要求出处。')
+    // 不再在卡片下面单占一行（2026-12-17 维护者），收进行的 title
+    expect(q('[data-problem-basis-hint]')).toBeNull()
+    expect(trigger.title).toBe('按《Fixture Zeta》投稿要求检查，每项均注明要求出处。')
     expect(trigger.getAttribute('aria-label')).toBe('检查依据：Fixture Zeta')
   })
 })

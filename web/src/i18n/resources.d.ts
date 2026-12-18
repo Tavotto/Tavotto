@@ -1850,6 +1850,7 @@ export default interface Resources {
     },
     "export": {
       "advancedLabel": "高级",
+      "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。",
       "batchNames": "每张图用各自的名字",
       "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
       "cancelExport": "取消导出",
@@ -2013,6 +2014,7 @@ export default interface Resources {
       "retryStatus": "重试获取状态",
       "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
       "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
+      "runningScripts": "正在运行脚本…",
       "savedTo": "已保存到 {{dir}}",
       "scopeCanvas": "当前画布",
       "scopeLabel": "输出范围",
@@ -2052,9 +2054,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
-      "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
-      "targetNoFigure": "当前没有图",
       "tiffHint": "位图 · 无损压缩",
       "title": "导出",
       "toast": {
@@ -3163,9 +3163,6 @@ export default interface Resources {
       "journalBaseOutputName": "期刊检查基础",
       "journalEntry": "{{name}} · 期刊",
       "keyRules": "关键要求",
-      "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-      "leaveJournalConfirm": "改用这套规范",
-      "leaveJournalTitle": "不再按「{{journal}}」检查？",
       "library": {
         "spec": "规范库",
         "style": "样式库"
@@ -8384,10 +8381,8 @@ export default interface Resources {
     "canvasList": {
       "canvasName": "画布名",
       "collapseCanvas": "收起画布",
-      "delete": "删除画布…",
-      "deleteBody_other": "画布上的 {{count}} 个对象也会一并删除，删除前会先存入版本时间线。",
+      "delete": "删除画布",
       "deleteConfirm": "删除画布",
-      "deleteTitle": "删除画布「{{name}}」",
       "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
       "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
@@ -8400,7 +8395,8 @@ export default interface Resources {
       "newCanvas": "新建画布",
       "openCanvas": "打开画布 {{name}}",
       "rename": "重命名",
-      "rowActions": "画布 {{name}} 的操作"
+      "rowActions": "画布 {{name}} 的操作",
+      "undo": "撤销"
     },
     "canvasMenu": {
       "aria": "画布操作",
@@ -9042,11 +9038,7 @@ export default interface Resources {
       "groups": "组",
       "intro": "选一套方案后，同名的组在每张图里用同一个颜色；之后换方案，组和颜色的对应不变。",
       "keysHint": "↑↓ 在画布上预览 · ↵ 选用 · Esc 还原",
-      "mergeBody_other": "「{{names}}」在不同的图里写法略有不同（大小写、空格），当成同一组就用同一个颜色。",
-      "mergeConfirm": "并成一组",
       "mergeInto": "并入 {{name}}",
-      "mergeKeep": "分开上色",
-      "mergeTitle": "要把同名的组当成同一组吗？",
       "nameSep": "」「",
       "neutral": "中性",
       "noMatch": "没有匹配的方案",

@@ -57,6 +57,7 @@ GATES = frozenset(
         "layout_arrange",
         "layout_edit",
         "layout_render",
+        "layout_export",
         "reference",
         "suggest",
         "run_settings",
@@ -104,7 +105,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（44：第 0 期清点的 43 + 第 2 期 tavotto_fix；第 1 期的两个新工具合入后按合入顺序再加）
+# --------------------------------------------------------------------------- 宿主 MCP（46：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -170,6 +171,9 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("layout_edit_plan", "layout", "observe", "_layout_edit_tools", "layout_edit"),
     _h("layout_edit_apply", "layout", "tavotto", "_layout_edit_tools", "layout_edit"),
     _h("layout_render", "layout", "observe", "_layout_render_tool", "layout_render"),
+    # 整页预检与导出（ADR 0248 第 1 期）
+    _h("layout_preflight", "layout", "observe", "_layout_export_tools", "layout_export"),
+    _h("layout_export", "layout", "tavotto", "_layout_export_tools", "layout_export"),
     # 参考图复刻
     _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
     _h("reference_outline", "reference", "observe", "_reference_tools", "reference"),
@@ -221,7 +225,7 @@ _HOST: tuple[ToolSpec, ...] = (
 
 
 # --------------------------------------------------------------------------- 内置路线
-# 注意：本节（含上面宿主 44 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 注意：本节（含上面宿主 46 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
 # 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
@@ -507,7 +511,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "1": ("tavotto_layout_export", "tavotto_layout_preflight"),
     "3": ("tavotto_convert",),
     "4": ("tavotto_versions",),
     "5": ("tavotto_palette",),

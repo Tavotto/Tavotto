@@ -229,7 +229,6 @@
     "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
     "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
-    "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
     "cancelExport": "取消导出",
@@ -327,7 +326,6 @@
     "sizeDiskDiffers": "磁盘上的原文件为 {{dw}} × {{dh}} mm（脚本保存时已裁边），将按图幅 {{w}} × {{h}} mm 导出。",
     "sizeUnknownShort": "尺寸未知",
     "start": "开始导出",
-    "targetNoFigure": "当前没有图",
     "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
     "svgHint": "矢量 · 文字默认保留为文字",
     "tiffHint": "位图 · 无损压缩",
@@ -391,7 +389,9 @@
     "viewFiles": "查看文件",
     "viewResult": "查看",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
-    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}"
+    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
+    "runningScripts": "正在运行脚本…",
+    "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。"
   },
   "layout": {
     "conflict": "磁盘上已存在名为「{{name}}」的排版，由其他窗口或外部工具写入。",
@@ -1077,9 +1077,6 @@
     "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
     "journalEntry": "{{name}} · 期刊",
     "journalBadge": "期刊要求 · 只读",
-    "leaveJournalTitle": "不再按「{{journal}}」检查？",
-    "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-    "leaveJournalConfirm": "改用这套规范",
     "unnamed": "未命名"
   },
   "readiness": {

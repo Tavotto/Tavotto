@@ -42,6 +42,7 @@ _HOST_GATE_FUNCS = {
     "layout_arrange": "layout_arrange_available",
     "layout_edit": "layout_edit_available",
     "layout_render": "layout_render_available",
+    "layout_export": "layout_export_available",
     "reference": "reference_available",
     "suggest": "suggest_available",
     "run_settings": "run_settings_available",
@@ -148,8 +149,8 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 
 
 def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 44（第 0 期 43 + 第 2 期 tavotto_fix）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 10；修复 44；转换模式 1。"""
-    assert len(C.specs(C.HOST)) == 44
+    """ADR 0248 §问题 的清点：宿主 46（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 10；修复 44；转换模式 1。"""
+    assert len(C.specs(C.HOST)) == 46
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
         "figure_edit": 6,

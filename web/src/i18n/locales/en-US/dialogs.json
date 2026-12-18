@@ -238,7 +238,6 @@
     "redrawOriginals_other": "Redraw {{count}} bitmap or non-standard-font originals from their scripts before export",
     "redrawPdfKept": "{{files}} could not be redrawn from the script, so the original files are exported this time.",
     "routeNeedsScript": "These figures carry edits but their scripts can’t be found, so a canvas export can’t draw them: {{files}}. Restore the scripts or undo the edits first.",
-    "svgNeedsRun": "Before exporting SVG, make sure the scripts of these figures have been run: {{files}}.",
     "showInFolder": "Show in folder",
     "finish": "Done",
     "cancelExport": "Cancel export",
@@ -341,7 +340,6 @@
     "sizeDiskDiffers": "The file on disk is {{dw}} × {{dh}} mm (cropped when the script saved it). Exporting at the figure size, {{w}} × {{h}} mm.",
     "sizeUnknownShort": "size unknown",
     "start": "Export",
-    "targetNoFigure": "No current figure",
     "svgTextOutlined": "Text in this SVG was converted to paths and can no longer be edited as text.",
     "svgHint": "Vector · text stays editable by default",
     "tiffHint": "Raster · lossless",
@@ -405,7 +403,9 @@
     "viewFiles": "View files",
     "viewResult": "View",
     "journalUnlisted": "{{journal}} does not list {{format}}",
-    "journalDpi": "{{journal}} requires (dpi)\n{{detail}}"
+    "journalDpi": "{{journal}} requires (dpi)\n{{detail}}",
+    "runningScripts": "Running scripts…",
+    "autoRunFailed": "Couldn’t run the scripts for {{files}}. Check the scripts and try again."
   },
   "layout": {
     "conflict": "A layout named “{{name}}” already exists on disk, written by another window or tool.",
@@ -1096,9 +1096,6 @@
     "clearRow": "Clear the whole {{row}} row: every cell goes back to not set",
     "journalEntry": "{{name}} · Journal",
     "journalBadge": "Journal requirements · read-only",
-    "leaveJournalTitle": "Stop checking against “{{journal}}”?",
-    "leaveJournalBody": "Switching to “{{name}}” removes the journal requirements and their sources. You can undo this.",
-    "leaveJournalConfirm": "Use this spec",
     "unnamed": "Untitled"
   },
   "readiness": {

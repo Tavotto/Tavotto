@@ -1,16 +1,15 @@
-import { useDocumentStore, writesBlocked } from './documentStore'
+import { useDocumentStore, writesBlocked, type CanvasSession } from './documentStore'
 import { useSelectionStore } from './selectionStore'
-import { useUiStore } from './uiStore'
 import { type FitFrame, useViewportStore } from './viewportStore'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { finishActiveGesture } from './gestureCoordinator'
 import { takeProjectCheckpoint, captureMoment } from '@/lib/timelineCheckpoint'
 import { currentTimelineCtx } from '@/lib/timelineContext'
-import { askConfirm } from './uiStore'
+import { askConfirm, useUiStore } from './uiStore'
 import { formatTime } from '@/i18n/format'
 import { msg, t as translate } from '@/i18n'
 import { useTimelineStore } from './timelineStore'
-import { canvasToDoc } from '@/types/document'
+import { canvasToDoc, docToCanvas } from '@/types/document'
 
 /**
  * 每画布的 UI 会话：selection / 视口 / 图内编辑上下文 / 左右栏。
@@ -199,8 +198,25 @@ export async function deleteCanvasWithSession(id: string): Promise<boolean> {
     finishActiveGesture()
     const store = useDocumentStore.getState()
     const wasActive = id === store.activeCanvasId
+    // 撤销要放回的内容：激活画布的最新内容在 doc 里（canvases 里那份是切走时才同步的）
+    const index = store.canvases.findIndex((c) => c.id === id)
+    const gone = wasActive ? docToCanvas(store.doc, id) : store.canvases[index]
+    const goneSession: CanvasSession | undefined = wasActive
+      ? { past: store.past, future: store.future }
+      : store.canvasSessions[id]
+    const loadSeq = store.loadSeq
+    const documentId = store.documentId
     const ok = store.deleteCanvas(id)
     if (ok) {
+      // 撤销只在「还是同一个项目 / 排版」时有效；换了项目（`loadSeq` / 排版 id 变）就什么都不做
+      const undo = () => {
+        const s = useDocumentStore.getState()
+        if (s.loadSeq !== loadSeq || s.documentId !== documentId || ctx !== currentTimelineCtx()) return
+        s.restoreCanvas(gone, index, goneSession)
+      }
+      useUiStore.getState().setStatus(msg('canvasList.deleted', { name: gone.name }, 'workspace'), 'info', {
+        action: { label: msg('canvasList.undo', undefined, 'workspace'), run: undo },
+      })
       // 「删除前」节点记的是被删的那张画布，它已不在当前画布的视图里：时间线切到「全部画布」才看得见
       useTimelineStore.setState((st) => ({ revealAll: st.revealAll + 1 }))
       sessions.delete(id)

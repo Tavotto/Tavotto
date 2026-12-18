@@ -1,0 +1,202 @@
+"""ADR 0245：提问回答的结构块——规整（纠正而不丢字）、等价 Markdown、开关关着时提示逐字节不变。"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from tavotto.engine import answerblocks as ab, changeplan as cp
+
+
+def _all_visible_text(a: dict) -> list[str]:
+    """结构块里用户看得到的每一段文字（发回助手的 `say`、配色 id 与色值不算）。"""
+    out = [a.get("lead", ""), a.get("note", "")]
+    m = a.get("main") or {}
+    for it in m.get("items", []):
+        out += [it.get(k, "") for k in ("label", "value", "hint", "title", "detail", "name", "why")]
+    for f in m.get("fields", []):
+        out += [f["label"], *f["options"]]
+    out.append(m.get("text", ""))
+    out += [n["label"] for n in a.get("next", [])]
+    return [s for s in out if s]
+
+
+CASES = [
+    {
+        "lead": "还不能直接投：3 项不合格。",
+        "main": {
+            "kind": "checks",
+            "items": [
+                {"label": "图宽", "value": "120 mm", "status": "fail", "hint": "单栏 89 mm"},
+                {"label": "字号", "value": "6 pt", "status": "warn"},
+                {"label": "分辨率", "value": "矢量", "status": "ok"},
+            ],
+        },
+        "next": [{"label": "按 Nature 改", "say": "按 Nature 单栏规格改这张图"}],
+        "note": "依据 Nature 作者指南",
+    },
+    {
+        "lead": "把图例移到左上角就不挡了。",
+        "main": {
+            "kind": "options",
+            "items": [
+                {
+                    "title": "移到左上角",
+                    "detail": "那里没有数据",
+                    "say": "把图例移到左上角",
+                    "recommended": True,
+                },
+                {
+                    "title": "移到图外",
+                    "detail": "曲线全部露出",
+                    "say": "把图例移到图外右侧",
+                    "recommended": True,
+                },
+            ],
+        },
+    },
+    {
+        "lead": "推荐 Okabe–Ito。",
+        "main": {
+            "kind": "palettes",
+            "series": 2,
+            "items": [{"id": "okabe-ito", "why": "色盲安全", "recommended": True}],
+        },
+    },
+    {
+        "lead": "先定两个参数。",
+        "main": {
+            "kind": "ask",
+            "fields": [{"label": "栏宽", "options": ["单栏", "双栏", "单栏"], "initial": "三栏"}],
+            "say": "按 Nature 规格改",
+        },
+    },
+    {
+        "lead": "比较均值用 SD。",
+        "main": {"kind": "text", "text": "**SD** 说明个体有多分散。\n第二段。"},
+    },
+]
+
+
+@pytest.mark.parametrize("raw", CASES)
+def test_every_visible_text_survives_into_the_markdown(raw):
+    a, md, dropped = ab.clean(raw)
+    assert a is not None and not dropped
+    flat = md.replace("**", "")
+    for s in _all_visible_text(a):
+        for line in s.replace("**", "").split("\n"):
+            assert line in flat, (line, md)
+
+
+def test_coerces_instead_of_dropping():
+    a, _md, _ = ab.clean(CASES[1])
+    # 「推荐」至多一个
+    assert [o.get("recommended") for o in a["main"]["items"]] == [True, None]
+    a, _md, _ = ab.clean(CASES[3])
+    (f,) = a["main"]["fields"]
+    assert (
+        f["options"] == ["单栏", "双栏"] and f["initial"] == "单栏"
+    )  # 去重；默认值不在选项里 → 第一个
+    a, _md, _ = ab.clean(
+        {
+            "lead": "x",
+            "main": {
+                "kind": "checks",
+                "items": [{"label": "字号", "value": "6 pt", "status": "o"}],
+            },
+        }
+    )
+    assert a["main"]["items"] == [
+        {"label": "字号", "value": "6 pt"}
+    ]  # 状态不认识：不带图标，照样显示
+    a, _md, _ = ab.clean(
+        {"lead": "x", "main": {"kind": "options", "items": [{"title": "移到图外", "detail": "d"}]}}
+    )
+    assert a["main"]["items"][0]["say"] == "移到图外"  # 没写发回的话：用标题
+
+
+def test_palette_colors_come_from_the_catalog_and_unknown_ids_are_dropped():
+    raw = {
+        "lead": "x",
+        "main": {
+            "kind": "palettes",
+            "series": 3,
+            "items": [
+                {"id": "crameri.oslo", "why": "编的"},
+                {"id": "okabe-ito", "why": "w", "colors": ["#000000"]},
+            ],
+        },
+    }
+    a, md, dropped = ab.clean(raw)
+    assert dropped == ["crameri.oslo"] and "编的" not in md
+    (p,) = a["main"]["items"]
+    assert p["name"] == "Okabe–Ito" and p["colors"] == [
+        "#E69F00",
+        "#56B4E9",
+        "#009E73",
+    ]  # 不认模型写的色值
+
+
+def test_lead_missing_uses_the_first_line_of_text_without_inventing():
+    a, md, _ = ab.clean({"main": {"kind": "text", "text": "只有一句"}})
+    assert a == {"lead": "只有一句"} and md == "只有一句"
+    assert ab.clean({"main": {"kind": "checks", "items": []}})[0] is None
+    assert ab.clean("不是对象")[0] is None
+
+
+def test_prompt_is_byte_identical_when_off_and_lists_catalog_ids_when_on():
+    off = cp.system_prompt("assistant")
+    on = cp.system_prompt("assistant", blocks=True)
+    assert on.startswith(off) and on != off
+    assert cp.system_prompt("review", blocks=True) == cp.system_prompt("review")  # 只对助手来源
+    ids = re.search(r"配色目录 id：(.*)", on).group(1).split("、")
+    assert ids == ab.palette_ids() and "okabe-ito" in ids
+
+
+def _manifest():
+    return {
+        "elements": [{"gid": "t0", "role": "title", "label": "t", "props": []}],
+        "size_mm": [80, 60],
+    }
+
+
+def test_validate_question_uses_the_answer_and_derives_reply():
+    obj = {"intent": "question", "answer": CASES[0], "reply": "模型另写的话"}
+    p = cp.validate_proposal(obj, _manifest(), comment_ids={"a1"}, advice=True, blocks=True)
+    assert p["answer"]["lead"] == "还不能直接投：3 项不合格。"
+    assert p["reply"].startswith("还不能直接投") and "模型另写的话" not in p["reply"]
+    assert p["groups"] == [] and p["unhandled"] == []
+
+
+def test_validate_falls_back_to_reply_and_ignores_answer_when_off():
+    bad = {"intent": "question", "answer": {"main": {"kind": "x"}}, "reply": "1. 文字回答"}
+    p = cp.validate_proposal(bad, _manifest(), comment_ids={"a1"}, advice=True, blocks=True)
+    assert "answer" not in p and p["reply"] == "1. 文字回答"
+    p = cp.validate_proposal(
+        {**bad, "answer": CASES[0]}, _manifest(), comment_ids={"a1"}, advice=True
+    )
+    assert "answer" not in p and p["reply"] == "1. 文字回答"
+
+
+def test_answer_without_intent_or_groups_counts_as_a_question_only_when_blocks_on():
+    obj = {"answer": {"lead": "数据跨 7 个数量级时用对数轴。"}}
+    p = cp.validate_proposal(obj, _manifest(), comment_ids={"a1"}, advice=True, blocks=True)
+    assert p["intent"] == "question" and p["answer"]["lead"].startswith("数据跨")
+    with pytest.raises(ValueError):
+        cp.validate_proposal(obj, _manifest(), comment_ids={"a1"}, advice=True)
+
+
+def test_lead_missing_and_text_is_one_long_paragraph_loses_nothing():
+    """Codex #3078：缺结论、解释只有一段且长于结论上限时，不许截掉后半段。"""
+    long_sentence = "对" * 100 + "。"
+    two = "先说结论：用对数轴。" + "数据跨好几个数量级时，" * 8 + "刻度等距表示倍数。"
+    for text in (long_sentence, two, "甲" * 110):
+        a, md, _ = ab.clean({"main": {"kind": "text", "text": text}})
+        assert a is not None
+        shown = a["lead"] + a.get("main", {}).get("text", "")
+        assert shown.replace("\n", "") == text
+        for piece in (a["lead"], a.get("main", {}).get("text", "")):
+            assert piece in md
+    a, _, _ = ab.clean({"main": {"kind": "text", "text": two}})
+    assert a["lead"] == "先说结论：用对数轴。"

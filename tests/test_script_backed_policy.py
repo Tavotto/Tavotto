@@ -614,14 +614,37 @@ def test_experiments_endpoint_exposes_only_the_boolean_projection(sb_env):
     不进公开的 /api/version（那里只说这一版会什么，tests/test_engine_capabilities.py 钉着键集）。"""
     m.app.config["TESTING"] = True
     client = m.app.test_client()
-    assert client.get("/api/experiments").get_json() == {ac.EXPERIMENT: True}
+    assert client.get("/api/experiments").get_json() == {
+        ac.EXPERIMENT: True,
+        "answer_blocks": False,
+    }
     config.save({**config._defaults()})  # 没写：默认开
-    assert client.get("/api/experiments").get_json() == {ac.EXPERIMENT: True}
+    assert client.get("/api/experiments").get_json() == {
+        ac.EXPERIMENT: True,
+        "answer_blocks": False,
+    }
     for value in ("false", 0):
         config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: value}})
-        assert client.get("/api/experiments").get_json() == {ac.EXPERIMENT: True}
+        assert client.get("/api/experiments").get_json() == {
+            ac.EXPERIMENT: True,
+            "answer_blocks": False,
+        }
     config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: False}})
-    assert client.get("/api/experiments").get_json() == {ac.EXPERIMENT: False}
+    assert client.get("/api/experiments").get_json() == {
+        ac.EXPERIMENT: False,
+        "answer_blocks": False,
+    }
+
+
+def test_experiments_endpoint_projects_answer_blocks_only_on_explicit_true(sb_env):
+    """提问回答用结构块（ADR 0245）：默认关，`ai.answer_blocks.enabled` 只认布尔 true。"""
+    m.app.config["TESTING"] = True
+    client = m.app.test_client()
+    for value in ("true", 1, None):
+        config.save({**config._defaults(), "ai": {"answer_blocks": {"enabled": value}}})
+        assert client.get("/api/experiments").get_json()["answer_blocks"] is False
+    config.save({**config._defaults(), "ai": {"answer_blocks": {"enabled": True}}})
+    assert client.get("/api/experiments").get_json()["answer_blocks"] is True
 
 
 @needs_worker

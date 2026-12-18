@@ -346,6 +346,10 @@ def test_the_prompt_teaches_how_to_analyse_not_only_how_to_tidy():
         "peak positions",
         "mean and error",  # 多次测量
         "several blocks",  # 多块拼接
+        "Keep its structure",  # 已经排好的表保留结构（ADR 0247 P0）：不平均重复、不丢误差列、不拼并排的几块、不加行号列
+        "Do NOT average the",
+        "row-number column",
+        "matrix as a matrix",
     ):
         assert phrase in p, phrase
     assert len(p) < 12_000  # 超过就该挪成按需读取的参考，而不是继续往提示里堆

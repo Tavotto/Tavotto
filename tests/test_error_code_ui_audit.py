@@ -146,6 +146,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "宿主修复（tavotto_fix）的工具调用结果：只在 MCP 回包里给宿主模型（不给的工具带 next），桌面界面不经过",
         ["bad_arguments", "tool_unavailable"],
     ),
+    "engine/layoutexport.py": (
+        "插件整页导出的 refusals 条目码与内部 LayoutExportError：只在 MCP 回包里给宿主模型，桥折成 `layout_export_unfaithful`（带 next），桌面界面不经过",
+        ["panel", "unfaithful"],
+    ),
     "engine/vectoredit.py": ("矢量编辑 Agent 工具的 errors 列表：回给模型", ["checks_failed"]),
     "engine/vectorplan.py": (
         "矢量方案的拒绝原因：修改方案卡自己有文案（`ai:changePlan.*`，changePlanModel 路由）",
