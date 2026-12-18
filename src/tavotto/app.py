@@ -14947,6 +14947,10 @@ _OBSERVED_RENDER_ERRORS = frozenset(
 )
 
 
+#: 会话被撤销受管安装收走后，重取前至多等撤销事务交接多久（切代 + 回收一代通常几秒；超时照旧重取，如实报忙）
+_EVICTED_RETRY_WAIT_S = 60.0
+
+
 def _engine_attempt(
     rel_id: str,
     worker,
@@ -15043,6 +15047,13 @@ def _engine_attempt(
             evicted = isinstance(exc, engine_pool.WorkerError) and bool(exc.extra.get("evicted"))
             if attempt or not (evicted or _switched_to_project_env(worker, exc)):
                 raise
+            if evicted:
+                # 收走它的若是撤销受管安装（`retire_idle_workers_using`），那个事务此刻可能还握着环境租约：
+                # 马上重取只会撞上 `environment_mutating` 直接报给用户。等它交接完再取，落在撤销后的环境上；
+                # LRU 淘汰不占租约，这里立即返回
+                engine_envlease.wait_while_mutating(
+                    getattr(worker, "python", "") or "", _EVICTED_RETRY_WAIT_S
+                )
         worker, stem = _engine_worker(
             rel_id,
             safe_only=safe_only,

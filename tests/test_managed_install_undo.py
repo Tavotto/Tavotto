@@ -316,3 +316,54 @@ def test_undo_restores_remembered_environment_only_if_still_pointing_at_new_gene
     kept = config.project_settings(box.proj).get(projectenv.SETTINGS_KEY)
     assert kept.get("python") == "/somewhere/else/python"  # 用户改选的不碰
     assert prior and second
+
+
+def test_a_fenced_request_waits_for_the_undo_to_hand_over_before_retaking_a_session(tmp_path):
+    """Codex #3107 P2：迟到请求被收走后马上重取，撤销事务还握着租约，重取撞上 `environment_mutating` 直接报给用户。
+    重取前等租约交接（`envlease.wait_while_mutating`）：撤销一放手就醒、此刻不再算在改动中。"""
+    from tavotto.engine import envlease
+
+    envlease.reset_for_tests()
+    python = str(tmp_path / "gen2" / "bin" / "python")
+    entered, release, waited = threading.Event(), threading.Event(), {}
+
+    def undo():
+        with pool.mutating_environment("tavotto_managed:x", python, shutdown=False):
+            entered.set()
+            release.wait(5)
+
+    t = threading.Thread(target=undo)
+    t.start()
+    assert entered.wait(5)
+    with pytest.raises(pool.WorkerError) as e:
+        pool._refuse_if_mutating(python)  # 不等就重取：撞上改动中
+    assert e.value.code == pool.ENVIRONMENT_MUTATING
+
+    def late_caller():
+        waited["ok"] = envlease.wait_while_mutating(python, 5)
+        waited["mutating_after"] = envlease.is_mutating(python)
+
+    c = threading.Thread(target=late_caller)
+    c.start()
+    time.sleep(0.05)
+    assert "ok" not in waited  # 撤销还握着：在等
+    release.set()
+    c.join(5)
+    t.join(5)
+    assert waited == {"ok": True, "mutating_after": False}
+    pool._refuse_if_mutating(python)  # 交接之后重取不再被拒
+
+
+def test_waiting_for_an_environment_nobody_mutates_returns_at_once_and_times_out_otherwise(
+    tmp_path,
+):
+    from tavotto.engine import envlease
+
+    envlease.reset_for_tests()
+    python = str(tmp_path / "py")
+    assert envlease.wait_while_mutating(python, 0) is True  # LRU 淘汰不占租约：立即返回
+    assert envlease.wait_while_mutating("", 0) is True
+    with envlease.mutating("k", python):
+        t0 = time.monotonic()
+        assert envlease.wait_while_mutating(python, 0.1) is False
+        assert time.monotonic() - t0 < 2
