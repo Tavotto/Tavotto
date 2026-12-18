@@ -30,7 +30,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 ### 二、收款：Stripe Checkout（托管付款页）
 
 - 账户是维护者的 Stripe 香港个人账户。付款方式在 Stripe 后台配置：**银行卡 + 微信支付**。支付宝在该账户上开不了。Checkout Session 不再收 `payment_method_types`，以后台配置为准。
-- **只做一次性付款**（`mode=payment`）：微信支付不支持订阅，Checkout 的订阅模式、Billing、客户门户在微信下都不可用。年付 = 买一次给一段时长；再买一次在原到期日上顺延。卡用户的自动续费以后再说，不在本 ADR。
+- **只做一次性付款**（`mode=payment`）：微信支付不支持订阅，Checkout 的订阅模式、Billing、客户门户在微信下都不可用。年付 = 买一次给一段时长；再买一次在原到期日上顺延。卡用户的自动续费见文末 2026-12-18 修订。
 - **价格和权益只在 Stripe 里**：服务端只认带 `lookup_key` 的 Price，权益从 Price 的 metadata 读：`tavotto_features`（逗号分隔的功能键，必须都在 §一 的闭集里）、`tavotto_term_days`（时长）。metadata 缺失或含未登记的键，这个 Price 就不能下单。改价、加档、限量都在 Stripe 后台做，不发版。
 - 官网要有价格页和可用的结账入口：这是 Stripe 审核微信支付的硬要求，正式收款前先上线（官网仓库另开 PR）。
 
@@ -114,7 +114,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
   - 验签走 PyNaCl，延后到用的时候才 import（与 `journalremote._ed25519_verify` 同一个函数，提出来共用，不复制）。
   - `has(feature)` 成立的条件：签名有效、`kid` 已知、`device` 是本机、`now < offline_until`、`now < exp`。任何一项不满足都当作免费版，不报错。另一条成立路径：功能键在令牌的 `perpetual.features` 里（买断，不看 `exp` / `offline_until`，[ADR 0230](0230-pro-perpetual-license.md) §四）。
 - 联网时机：只有用户点「激活」，或本机已有令牌且过了 `refresh_after` 时（每次启动最多一次，之后每天最多一次）。**没有令牌时一次网络都不发。** 出站全走 `diagsend._send`，目的地钉死在 `LICENSE_HOSTS = {"license.tavotto.cn"}`。
-- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew | pro_manifest | me | ai_usage | review_pass | plate_name`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
+- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew | pro_manifest | me | ai_usage | review_pass | plate_name | renewal_portal`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
 - `/api/license/*`（会话认证照旧）：`status`、`activate`、`refresh`、`release`、`checkout`（返回付款页地址，由前端在系统浏览器打开）；Pro 页另有只读的 `account`（包 `/v1/me`：类型、设备名额）与 `usage`（包 `/v1/ai/usage`：内置 AI 已用比例），打开 Pro 页才取、缓存 60 秒，**失败一律静默降级**（`{ok:false}` / `{agent_used:null}`），没有令牌零网络；`plate-name` 写本机 `license/plate.json`（创始铭牌的刻字；默认不联网，勾选「在官网支持页展示」后才同步，见文末 2026-12-14 修订）、`plate-public` 记录这个勾选。
 - 编辑器经 MCP 接入时与桌面版共用同一个数据目录，所以应用里激活一次，编辑器那边也生效。
 - 诊断包与遥测：`license/` 目录整个排除；激活码、令牌、`email_hint` 列入脱敏规则。
@@ -207,3 +207,16 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - **本机状态**：`plate.json` 保持 `"v": 1`，新增 `public`（期望状态）与 `synced`（服务端是否已反映）；`synced` 不暴露给界面，`status().founding` 只多一个 `public`。
 - **同步时机**：勾选 / 取消（`POST /api/license/plate-public`，`{public: bool}`）时立刻一次；公开中改名同步新名字；公开中清空名字 = 撤下并取消勾选。失败（断网、`revoked`、服务端错误）不报错，只留 `synced = false`，由既有后台刷新线程每轮最多重试一次，不新增定时器 / 线程。409 = 不是创始会员：把「公开」关掉、记为已同步。
 - **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「Licence activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。
+
+## 修订（2026-12-18）：冲刺月可选银行卡自动续费
+
+维护者决定：**只做冲刺月、默认仍是一次性付款、每期扣款后 24 小时内可全额退款，退款同时停止续费**。其余档位与微信支付、支付宝不变；已有用户不会被改成自动续费。
+
+- **下单**：`POST /v1/checkout` 带 `auto_renew: true`，服务端换用循环价 `sprint_30_auto_<币种>`（每 30 天，metadata 与冲刺月相同；周期与时长不等就不卖），Checkout 用 `mode=subscription`。不能与优惠码同用。
+- **开通**：首期由 `checkout.session.completed` 开通；之后每期由 `invoice.paid`（`subscription_cycle`）顺延**同一份**授权，激活码不变。续扣的幂等主语是账单 id，其余仍是 Session id（§三）。
+- **宽限**：Stripe 在周期末约 1 小时后才扣款，客户端每天只刷新一次，所以链的最后一段是自动续费时到期日多给 2 天；不逐期累加。
+- **停扣**：退款或拒付 → 作废那一期，订阅设为本期结束后终止，并停掉草稿与未付账单的自动扣款。不用「立即取消」：Stripe 账户要求人工批准，批准前仍可能扣款。
+- **管理**：`POST /v1/renewal/portal`（设备签名，`op = renewal_portal`）→ Stripe 管理页面地址，用户在那里取消或换卡；本机经 `POST /api/license/renewal-portal` 取地址，由系统浏览器打开。
+- **账户**：`/v1/me` 在自动续费开着时多一个 `auto_renew: {next_at}`（UTC 秒；Stripe 先翻周期再扣款，本期的钱没到账时为 `null`，Pro 页照常显示有效期与剩余天数）。Pro 页据此显示下次扣款日，并以「管理自动续费」代替「续费」，避免重复付款；开着时不发到期提醒，`account` 也不走 60 秒缓存（从管理页面取消后切回来要立刻看到）。
+- **开关**：服务端 `AUTO_RENEW=1` 才能新开，默认关；关着时已有订阅照常续、照常能取消。
+- **代价**：Stripe Billing 按续费金额另收 0.7%。

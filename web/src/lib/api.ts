@@ -11799,6 +11799,10 @@ export const releaseLicense = () => jsonFetch<LicenseStatus>('/api/license/relea
 export const licenseCheckout = (lookupKey: string, locale: string, renew = false) =>
   jsonFetch<{ ok: true; url: string }>('/api/license/checkout', licenseBody({ lookup_key: lookupKey, locale, renew }))
 
+/** Stripe 的管理页面地址（取消自动续费、换卡），由前端在系统浏览器打开 */
+export const licenseRenewalPortal = (locale: string) =>
+  jsonFetch<{ ok: true; url: string }>('/api/license/renewal-portal', licenseBody({ locale }))
+
 /**
  * 账户详情（`GET /api/license/account`，引擎包一层 infra `POST /v1/me`，设备签名 `op = "me"`；失败一律静默降级成 `{ok:false}`）：
  * `tier.key` 是档名（year / season / sprint / other；创始年度也归 year，创始身份看 `status.founding`），`term_days` 是那一笔的时长，
@@ -11813,6 +11817,8 @@ export type LicenseAccount =
       exp: number
       /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
       maint_until?: number
+      /** 银行卡自动续费开着时才有：下次扣款日，UTC 秒；null = 本期的钱还没到账（待扣或被拒） */
+      auto_renew?: { next_at: number | null }
     }
   | { ok: false }
 export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')

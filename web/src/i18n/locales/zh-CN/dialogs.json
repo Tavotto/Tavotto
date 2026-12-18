@@ -2316,6 +2316,7 @@
       "label": "{{pro}}",
       "none": "还没激活",
       "until": "有效期至 {{date}}",
+      "autoRenew": "自动续费，下次扣款 {{date}}",
       "untilOnline": "在线服务至 {{date}}",
       "buyoutLocal": "本地功能永久可用",
       "codeLabel": "激活码",
@@ -2334,6 +2335,7 @@
         "release": "解绑这台电脑",
         "refresh": "现在确认",
         "renew": "续费",
+        "manageRenewal": "管理自动续费",
         "retry": "再试一次",
         "cancel": "取消",
         "renewed": "我已续费"

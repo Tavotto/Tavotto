@@ -961,6 +961,7 @@ def test_failure_codes_are_the_adr_closed_set():
         "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
         "ai_task",  # 内置 AI 网关开任务（ADR 0200 §四之一 A1）
         "plate_name",  # 创始铭牌名字公开（ADR 0193 修订 2026-12-14）
+        "renewal_portal",  # 管理银行卡自动续费（ADR 0193 修订 2026-12-18）
     }
     assert (
         lic.FEATURES
@@ -1042,6 +1043,7 @@ ROUTES = [
     ("POST", "/api/license/refresh"),
     ("POST", "/api/license/release"),
     ("POST", "/api/license/checkout"),
+    ("POST", "/api/license/renewal-portal"),
     ("POST", "/api/license/plate-public"),
 ]
 
@@ -1496,6 +1498,53 @@ def test_account_expired_license_still_reads(server, clock):
     clock["now"] = server.exp + 5
     server.script = [_me(state="expired")]
     assert lic.account()["ok"] is True
+
+
+def test_account_reports_auto_renew_only_when_well_formed(server, clock):
+    activated(server)
+    for raw, want in [
+        ({"next_at": 1_800_000_000}, {"next_at": 1_800_000_000}),
+        ({"next_at": None}, {"next_at": None}),  # 本期的钱还没到账
+        (None, None),
+        ({"next_at": "soon"}, None),
+        ([], None),
+    ]:
+        clock["now"] += lic.READ_TTL_S + 1
+        server.script = [_me(auto_renew=raw)]
+        out = lic.account()
+        assert out["ok"] and out.get("auto_renew") == want
+
+
+def test_renewal_portal_is_signed(server):
+    activated(server)
+    url = "https://billing.stripe.com/p/session/test_x"
+    server.script = [(200, {"url": url})]
+    assert lic.renewal_portal("en") == {"ok": True, "url": url}
+    path, body = server.calls[-1]
+    assert path == "/v1/renewal/portal" and body["license_id"] == LID and body["locale"] == "en"
+    server._check_sig(path, body, "renewal_portal")
+
+
+def test_account_is_not_cached_while_auto_renewing(server):
+    """打开管理页后先回来一次、再去取消：一分钟内第二次回来也要读到已取消，不是第一次回来存下的旧状态。"""
+    activated(server)
+    on = _me(auto_renew={"next_at": 1_800_000_000})
+    server.script = [on, (200, {"url": "https://billing.stripe.com/p/session/test_x"}), on, _me()]
+    assert "auto_renew" in lic.account()
+    lic.renewal_portal()
+    assert "auto_renew" in lic.account()  # 还没取消就切回来
+    assert "auto_renew" not in lic.account()  # 取消后再切回来，时钟没动
+
+
+def test_renewal_portal_without_a_token_is_offline_and_rejects_foreign_urls(server):
+    with pytest.raises(lic.LicenseError) as e:
+        lic.renewal_portal()
+    assert e.value.code == "client_error" and server.calls == []
+    activated(server)
+    server.script = [(200, {"url": "https://billing.stripe.com.evil.example/x"})]
+    with pytest.raises(lic.LicenseError) as e:
+        lic.renewal_portal()
+    assert e.value.code == "server"
 
 
 def test_read_endpoints_cache_for_a_minute(server, clock):

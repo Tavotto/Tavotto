@@ -113,6 +113,7 @@ OPS = frozenset(
         "review_pass",
         "ai_task",
         "plate_name",
+        "renewal_portal",
     }
 )
 #: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
@@ -1205,7 +1206,15 @@ def account() -> dict:
         }
         if got.get("kind") == "perpetual" and _is_int(got.get("maint_until")):
             out["maint_until"] = got["maint_until"]  # 买断（ADR 0230）：维护期末；档名见 _tier_key
-        _READ_CACHE["account"] = (payload["lid"], _now(), out)
+        auto = got.get("auto_renew")
+        if isinstance(auto, dict) and "next_at" in auto:
+            nxt = auto["next_at"]
+            # 银行卡自动续费开着：下次扣款日（UTC 秒）；None = 本期的钱还没到账
+            if nxt is None or (_is_int(nxt) and nxt > 0):
+                out["auto_renew"] = {"next_at": nxt}
+        # 自动续费开着时不缓存：用户随时会在 Stripe 管理页面取消、换卡，切回来就要读到新状态
+        if "auto_renew" not in out:
+            _READ_CACHE["account"] = (payload["lid"], _now(), out)
         _log("me", "ok")
         return out
 
@@ -1361,6 +1370,29 @@ def checkout(lookup_key: object, locale: object = "zh", renew: bool = False) -> 
         except _Failure as fail:
             raise _fail("checkout", fail) from None
         _log("checkout", "ok")
+        return {"ok": True, "url": url}
+
+
+def renewal_portal(locale: object = "zh") -> dict:
+    """「管理自动续费」：取 Stripe 管理页面（取消、换卡）的地址，由前端在系统浏览器打开（ADR 0193 修订 2026-12-18）。"""
+    target = _target()
+    loc = locale if isinstance(locale, str) and _LOCALE.match(locale) else "zh"
+    with _OP_LOCK:
+        try:
+            lid = _lid_of_local_token()
+            if lid is None:
+                raise _Failure("client_error")
+            got = _call(
+                target,
+                "/v1/renewal/portal",
+                _signed("renewal_portal", {"license_id": lid, "locale": loc}),
+            )
+            url = got.get("url")
+            if not _checkout_url_ok(url, target):
+                raise _Failure("server")
+        except _Failure as fail:
+            raise _fail("renewal_portal", fail) from None
+        _log("renewal_portal", "ok")
         return {"ok": True, "url": url}
 
 

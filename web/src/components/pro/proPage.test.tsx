@@ -74,6 +74,62 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
+describe('Pro 页：银行卡自动续费', () => {
+  const AUTO = { ...ACCOUNT, tier: { key: 'sprint', term_days: 30 }, auto_renew: { next_at: EXP - 2 * 86400 } }
+
+  it('没开：照旧是「续费」与剩余天数', async () => {
+    mockApi(ACTIVE, null)
+    await render()
+    expect(q('[data-license-action="renew"]')).not.toBeNull()
+    expect(q('[data-license-action="manage"]')).toBeNull()
+    expect(q('[data-pro-row="days"]')).not.toBeNull()
+  })
+
+  it.each([
+    ['在用', ACTIVE],
+    ['扣款没成、已过期', { ...BASE, state: 'expired', exp: 1_760_000_000 }],
+  ])('开着（%s）：给「管理自动续费」，不给「续费」（免得重复付款），不显示剩余天数', async (_n, status) => {
+    mockApi(status, null, AUTO)
+    await render()
+    expect(q('[data-license-action="manage"]')).not.toBeNull()
+    expect(q('[data-license-action="renew"]')).toBeNull()
+    expect(q('[data-pro-row="days"]')).toBeNull()
+  })
+
+  it('本期没扣成（next_at 为 null）：照实显示有效期与剩余天数，按钮仍是「管理自动续费」', async () => {
+    mockApi(ACTIVE, null, { ...AUTO, auto_renew: { next_at: null } })
+    await render()
+    expect(q('[data-license-line]')!.textContent).toContain('有效期至')
+    expect(q('[data-pro-row="days"]')).not.toBeNull()
+    expect(q('[data-license-action="manage"]')).not.toBeNull()
+    expect(q('[data-license-action="renew"]')).toBeNull()
+  })
+
+  it('点「管理自动续费」打开 Stripe 页面；在那里取消后回到窗口，恢复成「续费」', async () => {
+    const url = 'https://billing.stripe.com/p/session/test_x'
+    let on = true
+    const tab = { opener: {} as unknown, closed: false, close: vi.fn(), location: { replace: vi.fn() } }
+    const open = vi.fn(() => tab)
+    vi.stubGlobal('open', open)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        if (u.includes('/renewal-portal')) return json({ ok: true, url })
+        if (u.includes('/license/account')) return json(on ? AUTO : ACCOUNT)
+        if (u.includes('/license/status')) return json(ACTIVE)
+        return json({ error: 'x' }, 404)
+      }),
+    )
+    await render()
+    await act(async () => q('[data-license-action="manage"]')!.click())
+    expect(tab.location.replace.mock.calls).toEqual([[url]])
+    on = false
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    expect(q('[data-license-action="renew"]')).not.toBeNull()
+    expect(q('[data-license-action="manage"]')).toBeNull()
+  })
+})
+
 describe('Pro 页', () => {
   it('未激活：没有铭牌与通行证详情，不画用量；只有一句话加「了解 Pro」链接', async () => {
     mockApi(BASE, null)

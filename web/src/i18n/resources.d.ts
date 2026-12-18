@@ -4287,6 +4287,7 @@ export default interface Resources {
           "buy": "购买",
           "cancel": "取消",
           "enter": "输入激活码",
+          "manageRenewal": "管理自动续费",
           "refresh": "现在确认",
           "release": "解绑这台电脑",
           "renew": "续费",
@@ -4294,6 +4295,7 @@ export default interface Resources {
           "retry": "再试一次"
         },
         "activated": "已激活 {{pro}}",
+        "autoRenew": "自动续费，下次扣款 {{date}}",
         "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
         "contact": {
