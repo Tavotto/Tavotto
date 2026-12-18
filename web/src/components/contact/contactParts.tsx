@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
+import { formatBytes } from '@/i18n/format'
 import { cn } from '@/lib/utils'
 import { draftText, journalTipText, useContactStore, type ContactFailure } from '@/store/contactStore'
 import { Button, IconButton } from '../ui/Button'
@@ -16,12 +17,6 @@ import { FEEDBACK_EMAIL } from '@/lib/brand'
 
 export const cs = (key: string, values?: Record<string, unknown>) =>
   translate(`contact.${key}`, { ns: 'dialogs', ...(values ?? {}) })
-
-export function formatBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`
-  if (n >= 1024) return `${Math.max(1, Math.round(n / 1024))} KiB`
-  return `${n} B`
-}
 
 /** 「请在 N 分钟 / 小时后再试」；没有 Retry-After 就不说。 */
 export function retryText(seconds: number | null | undefined): string | null {

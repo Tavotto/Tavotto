@@ -1,0 +1,78 @@
+{
+  "actions": {
+    "appMenu": "Menú",
+    "cancel": "Cancelar",
+    "clearSearch": "Borrar búsqueda",
+    "close": "Cerrar",
+    "continue": "Continuar",
+    "copy": "Copiar",
+    "delete": "Eliminar",
+    "refresh": "Actualizar",
+    "reload": "Volver a cargar",
+    "save": "Guardar",
+    "windowMaximize": "Maximizar",
+    "windowMinimize": "Minimizar",
+    "windowRestore": "Restaurar"
+  },
+  "colorField": {
+    "picker": "{{label}}: selector de color",
+    "none": "Ninguno",
+    "open": "{{label}}: colores",
+    "hex": "{{label}}: código hex",
+    "documentColors": "En esta composición",
+    "recent": "Recientes",
+    "system": "Selector de colores del sistema…",
+    "palette": "Colores",
+    "figureColors": "Colores de la figura",
+    "recommended": "Sugeridos",
+    "recommendedTip": "Paleta Okabe-Ito apta para daltonismo, habitual en figuras científicas",
+    "recommendedTipJournal": "{{journal}} no especifica colores; esta es la paleta Okabe-Ito, apta para daltonismo"
+  },
+  "count": {
+    "selectedObjects_one": "{{count}} objeto seleccionado",
+    "selectedObjects_many": "{{count}} objetos seleccionados",
+    "selectedObjects_other": "{{count}} objetos seleccionados"
+  },
+  "keycap": {
+    "esc": "Esc"
+  },
+  "literal": "{{text}}",
+  "measure": {
+    "cmSize": "{{w}} × {{h}} cm",
+    "mm": "{{value}} mm",
+    "mmPair": "{{a}}; {{b}} mm",
+    "mmSize": "{{w}} × {{h}} mm",
+    "ppi": "{{value}} dpi",
+    "pxSize": "{{w}} × {{h}} px"
+  },
+  "mixed": "Varios",
+  "notice": {
+    "details": "Detalles",
+    "copied": "Copiado"
+  },
+  "objectType": {
+    "arrow": "Flecha",
+    "emptyText": "Texto vacío",
+    "panel": "Figura",
+    "path": "Trazado",
+    "shape": "Forma",
+    "text": "Texto",
+    "unknown": "Objeto de una versión más reciente",
+    "pathText": "Texto en trazado"
+  },
+  "presetText": {
+    "annotation": "Etiqueta",
+    "group": "Grupo"
+  },
+  "shape": {
+    "brace": "Llave",
+    "diamond": "Rombo",
+    "ellipse": "Elipse",
+    "line": "Línea",
+    "polygon": "Polígono",
+    "rect": "Rectángulo",
+    "triangle": "Triángulo",
+    "star": "Estrella",
+    "arc": "Arco"
+  }
+}

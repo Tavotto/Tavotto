@@ -15,7 +15,7 @@ import {
   setDesktopMenuLocale,
   windowChrome,
 } from './lib/desktop'
-import { currentLocale, i18n, initI18n, t } from './i18n'
+import { currentLocale, ensureLocaleLoaded, i18n, initI18n, t } from './i18n'
 import { installInputModality } from './lib/inputModality'
 import { applyTheme } from './lib/theme'
 import { useUiStore } from './store/uiStore'
@@ -69,7 +69,9 @@ window.__tavottoBoot?.done()
 
 // 桌面模式先换会话（fragment nonce → HttpOnly cookie）再挂载：store 一挂载就会
 // 发 API，会话没建立时全是 401。浏览器模式下 bootstrap 立即返回 skipped。
-void bootstrapDesktopSession().then((r) => {
+// 二档界面语言（ja-JP 等）的翻译分块与会话交换并行加载：挂载前到位，第一帧就是用户的语言；
+// 加载失败不挡启动（回退链显示 en-US）。
+void Promise.all([bootstrapDesktopSession(), ensureLocaleLoaded(currentLocale())]).then(([r]) => {
   if (r === 'failed' || r === 'unauthenticated') {
     // 极少数情况（nonce 被吃掉/重复使用，或没有会话的手敲地址）：
     // 给出可操作的提示而不是白屏 + 一串 401

@@ -522,6 +522,10 @@ it('草稿：同一说法的多处合并成一句、中英文之间补空格、�
   expect(three).toBe('已把 Y 轴 “Conversion (mM)”的字号从 5 pt 改到 9 pt；已隐藏图例（另有 2 处）')
   // 中文与英文 / 数字相邻处有空格
   expect(spaceCjk('已把Y轴改到9')).toBe('已把 Y 轴改到 9')
+  // 假名也算：日文模板里「を9」「Yの」同样补空格；韩文本来按词留空格，不动
+  expect(spaceCjk('フォントを9ptに')).toBe('フォントを 9pt に')
+  expect(spaceCjk('Yのラベル')).toBe('Y のラベル')
+  expect(spaceCjk('글꼴9')).toBe('글꼴9')
 })
 
 it('回复草稿框：前置小字「回复草稿」、点发送才回复的说明（placeholder / title）、收拢时没有发送钮', async () => {

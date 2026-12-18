@@ -25,7 +25,17 @@ import { ElementInspector } from '@/components/inspector/ElementInspector'
 import { ElementTree } from '@/components/left/ElementTree'
 import { useEngineSync } from '@/hooks/useEngineSync'
 import { runUndoRedo } from '@/hooks/useKeyboard'
-import { currentLocale, formatMessage, msg, setLocale, t as translate, type UiMessage } from '@/i18n'
+import {
+  currentLocale,
+  formatMessage,
+  LOCALE_LABELS,
+  LOCALE_LANG_ATTR,
+  msg,
+  setLocale,
+  t as translate,
+  type Locale,
+  type UiMessage,
+} from '@/i18n'
 import { PRODUCT_NAME, RELEASES_LATEST_URL } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
@@ -80,6 +90,15 @@ const originTitle = (origin: PlaygroundOrigin, filename: string): string => {
  * 相对路径让它在任何前缀下、以及独立托管时都指得对。
  */
 const homeHref = () => (currentLocale() === 'zh-CN' ? '../zh/' : '../')
+
+/**
+ * 语言切换按钮只在简体中文与「访客上次用的非中文语言」之间来回（没有就 English）：
+ * 从日语点一下去简体中文，再点一下回日语，而不是掉进 English。完整的十一门选择在桌面版设置里。
+ */
+let lastOtherLocale: Locale = currentLocale() === 'zh-CN' ? 'en-US' : currentLocale()
+const switchTarget = (): Locale => (currentLocale() === 'zh-CN' ? lastOtherLocale : 'zh-CN')
+/** 窄按钮上的短名：中文写「中文」，其余用语言代码大写（EN / JA / DE……） */
+const shortLocaleLabel = (l: Locale) => (l === 'zh-CN' ? '中文' : l.slice(0, 2).toUpperCase())
 
 /**
  * 顶栏左上角的品牌（20px 图形标 + 产品名）= 回站入口。两处 header 共用同一份，别各写一个；
@@ -301,7 +320,9 @@ export function PlaygroundApp() {
   }, [])
 
   const switchLocale = useCallback(async () => {
-    await setLocale(currentLocale() === 'zh-CN' ? 'en-US' : 'zh-CN')
+    const now = currentLocale()
+    if (now !== 'zh-CN') lastOtherLocale = now
+    await setLocale(switchTarget())
     setLocaleTick((n) => n + 1)
   }, [])
 
@@ -313,9 +334,9 @@ export function PlaygroundApp() {
           size="sm"
           onClick={() => void switchLocale()}
           className="text-ink-2"
-          lang={currentLocale() === 'zh-CN' ? 'en' : 'zh-Hans'}
+          lang={LOCALE_LANG_ATTR[switchTarget()]}
         >
-          {currentLocale() === 'zh-CN' ? 'English' : '简体中文'}
+          {LOCALE_LABELS[switchTarget()]}
         </Button>
         {/* 次按钮：首屏唯一的填色主动作留给案例卡上的「开始体验」 */}
         <a href={RELEASES_LATEST_URL} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
@@ -694,9 +715,9 @@ function EditorView({
           size="sm"
           onClick={onSwitchLocale}
           className="text-ink-3"
-          lang={currentLocale() === 'zh-CN' ? 'en' : 'zh-Hans'}
+          lang={LOCALE_LANG_ATTR[switchTarget()]}
         >
-          {currentLocale() === 'zh-CN' ? 'EN' : '中文'}
+          {shortLocaleLabel(switchTarget())}
         </Button>
       </WidgetHeader>
 

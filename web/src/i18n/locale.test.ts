@@ -6,10 +6,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import vectors from '../../../tests/golden/ui_locale_vectors.json'
 import {
   LOCALE_LABELS,
+  LOCALE_LANG_ATTR,
+  LOCALE_MENU_ORDER,
   LOCALE_STORAGE_KEY,
+  PRIMARY_LOCALES,
+  SECONDARY_LOCALES,
   SUPPORTED_LOCALES,
+  isPrimaryLocale,
   normalizeLocale,
   readStoredLocale,
   writeStoredLocale,
@@ -36,10 +42,28 @@ describe('normalizeLocale', () => {
     }
   })
 
-  it('繁体暂时也落到 zh-CN：中文界面比英文界面离它更近', () => {
-    for (const tag of ['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO']) {
-      expect(normalizeLocale(tag)).toBe('zh-CN')
+  it('繁体（Hant、台湾、香港、澳门）落到 zh-TW；显式写了 Hans 的仍是简体', () => {
+    for (const tag of ['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-HK', 'zh_hant_tw']) {
+      expect(normalizeLocale(tag)).toBe('zh-TW')
     }
+    expect(normalizeLocale('zh-Hans-HK')).toBe('zh-CN')
+    expect(normalizeLocale('zh-Hans-TW')).toBe('zh-CN')
+  })
+
+  it('二档九门：只看主子标签，地区变体落到各自那一门', () => {
+    const cases: [string, string][] = [
+      ['ja', 'ja-JP'],
+      ['ja-JP', 'ja-JP'],
+      ['ko-KR', 'ko-KR'],
+      ['es-MX', 'es-ES'],
+      ['es-419', 'es-ES'],
+      ['fr-CA', 'fr-FR'],
+      ['de-AT', 'de-DE'],
+      ['pt-PT', 'pt-BR'],
+      ['ru', 'ru-RU'],
+      ['it-CH', 'it-IT'],
+    ]
+    for (const [tag, want] of cases) expect(normalizeLocale(tag), tag).toBe(want)
   })
 
   it('所有 en-* 归到 en-US', () => {
@@ -49,7 +73,7 @@ describe('normalizeLocale', () => {
   })
 
   it('认不出来回 null——「认不出来」和「明确选了中文」必须分得开', () => {
-    for (const tag of ['ja', 'fr-FR', 'de', 'xx', '', '   ', null, undefined]) {
+    for (const tag of ['nl', 'sv-SE', 'xx', '', '   ', null, undefined]) {
       expect(normalizeLocale(tag)).toBeNull()
     }
   })
@@ -72,22 +96,29 @@ describe('优先级：手动 > 系统 >（非中文系统）en-US > zh-CN', () =
     expect(await detect()).toBe('en-US')
   })
 
-  it('没选过 + 系统是不支持的第三门语言 → en-US（1.0 审计 P1-02：国际用户第一屏绝不是简体中文）', async () => {
-    for (const tags of [['ja-JP', 'ko-KR'], ['fr-FR'], ['de-DE'], ['pt-BR', 'es-ES']]) {
+  it('没选过 + 系统是不支持的语言 → en-US（1.0 审计 P1-02：国际用户第一屏绝不是简体中文）', async () => {
+    for (const tags of [['nl-NL'], ['sv-SE', 'pl-PL'], ['tr-TR']]) {
       asSystem(...(tags as [string, ...string[]]))
       expect(await detect()).toBe('en-US')
     }
   })
 
-  it('繁体中文仍归 zh-CN（离它最近的一档；zh-Hant 单独翻译落地前不变）', async () => {
+  it('没选过 + 系统是二档语言 → 就用它', async () => {
+    asSystem('ja-JP', 'ko-KR')
+    expect(await detect()).toBe('ja-JP')
+    asSystem('pt-PT')
+    expect(await detect()).toBe('pt-BR')
+  })
+
+  it('繁体中文系统 → zh-TW', async () => {
     asSystem('zh-TW')
-    expect(await detect()).toBe('zh-CN')
+    expect(await detect()).toBe('zh-TW')
     asSystem('zh-HK', 'en-US')
-    expect(await detect()).toBe('zh-CN')
+    expect(await detect()).toBe('zh-TW')
   })
 
   it('navigator.languages 里第一个不支持的被跳过，取第一个认得的', async () => {
-    asSystem('ja-JP', 'en-GB', 'zh-CN')
+    asSystem('nl-NL', 'en-GB', 'zh-CN')
     expect(await detect()).toBe('en-US')
   })
 
@@ -154,10 +185,51 @@ describe('持久化', () => {
 })
 
 describe('语言清单', () => {
-  it('每档都有自称，且用目标语言自己写（切换菜单里不翻译）', () => {
-    expect(SUPPORTED_LOCALES).toEqual(['zh-CN', 'en-US'])
-    expect(LOCALE_LABELS['zh-CN']).toBe('简体中文')
-    expect(LOCALE_LABELS['en-US']).toBe('English')
+  it('一档两门、二档九门，合起来十一门且不重复', () => {
+    expect(PRIMARY_LOCALES).toEqual(['zh-CN', 'en-US'])
+    expect(SECONDARY_LOCALES).toHaveLength(9)
+    expect(SUPPORTED_LOCALES).toEqual([...PRIMARY_LOCALES, ...SECONDARY_LOCALES])
+    expect(new Set(SUPPORTED_LOCALES).size).toBe(11)
+    for (const l of PRIMARY_LOCALES) expect(isPrimaryLocale(l)).toBe(true)
+    for (const l of SECONDARY_LOCALES) expect(isPrimaryLocale(l)).toBe(false)
+  })
+
+  it('每门都有自称，且用目标语言自己写（切换菜单里不翻译）', () => {
+    expect(LOCALE_LABELS).toEqual({
+      'zh-CN': '简体中文',
+      'zh-TW': '繁體中文',
+      'en-US': 'English',
+      'ja-JP': '日本語',
+      'ko-KR': '한국어',
+      'de-DE': 'Deutsch',
+      'es-ES': 'Español',
+      'fr-FR': 'Français',
+      'it-IT': 'Italiano',
+      'pt-BR': 'Português (Brasil)',
+      'ru-RU': 'Русский',
+    })
+  })
+
+  it('选单顺序：简体、繁体、English 在前，其余按自称排；十一门一个不少', () => {
+    expect(LOCALE_MENU_ORDER.slice(0, 3)).toEqual(['zh-CN', 'zh-TW', 'en-US'])
+    expect([...LOCALE_MENU_ORDER].sort()).toEqual([...SUPPORTED_LOCALES].sort())
+  })
+
+  it('每门都有 <html lang> 写法，且 normalizeLocale 读回来是它自己', () => {
+    for (const l of SUPPORTED_LOCALES) expect(normalizeLocale(LOCALE_LANG_ATTR[l]), l).toBe(l)
+  })
+})
+
+/**
+ * 严格同源：`tests/golden/ui_locale_vectors.json` 是这条规则的唯一向量表，壳（Rust、启动页 pick()）与
+ * 后端 `engine/locales.py` 读同一份（`tests/test_desktop_i18n.py`）。这里让前端也逐条对一遍。
+ */
+describe('与 tests/golden/ui_locale_vectors.json 逐条一致', () => {
+  it('语言清单同一份', () => {
+    expect(vectors.locales).toEqual([...SUPPORTED_LOCALES])
+  })
+  it.each(vectors.vectors as [string, string | null][])('%s → %s', (tag, want) => {
+    expect(normalizeLocale(tag)).toBe(want)
   })
 })
 
@@ -201,8 +273,14 @@ describe('桌面壳经 ?lang= 带过来的选择', () => {
     expect(await detect()).toBe('en-US')
   })
 
+  it('壳带来的二档语言（选过日语、端口又变了）照样认得', async () => {
+    setSearch('?lang=ja-JP')
+    asSystem('zh-CN')
+    expect(await detect()).toBe('ja-JP')
+  })
+
   it('认不出来的 lang 直接忽略，不当成一次选择', async () => {
-    setSearch('?lang=fr-FR')
+    setSearch('?lang=nl-NL')
     asSystem('zh-CN')
     expect(await detect()).toBe('zh-CN')
   })

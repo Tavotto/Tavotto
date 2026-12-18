@@ -421,4 +421,11 @@ describe('多句依据的拼接', () => {
     expect(joinBasisSentences(['Basis: a.', 'Showing 8 of 17.', 'Third.'], 'en-US')).toBe('Basis: a. Showing 8 of 17. Third.')
     expect(joinBasisSentences([null, undefined, ''], 'zh-CN')).toBeNull()
   })
+
+  it('繁体、日文同中文（「。」后直接连）；韩文与欧洲语言空一格', () => {
+    expect(joinBasisSentences(['依據：甲。', '共 17 個。'], 'zh-TW')).toBe('依據：甲。共 17 個。')
+    expect(joinBasisSentences(['根拠：甲。', '全 17 件。'], 'ja-JP')).toBe('根拠：甲。全 17 件。')
+    expect(joinBasisSentences(['근거: 갑.', '총 17개.'], 'ko-KR')).toBe('근거: 갑. 총 17개.')
+    expect(joinBasisSentences(['Grundlage: a.', 'Dritte.'], 'de-DE')).toBe('Grundlage: a. Dritte.')
+  })
 })

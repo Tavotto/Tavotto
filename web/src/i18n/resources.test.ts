@@ -9,8 +9,8 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_LOCALE, NAMESPACES, SUPPORTED_LOCALES, i18n, resources } from './index'
-import type { Locale, Namespace } from './index'
+import { DEFAULT_LOCALE, NAMESPACES, PRIMARY_LOCALES, SECONDARY_LOCALES, ensureLocaleLoaded, i18n, resources } from './index'
+import type { Namespace, PrimaryLocale as Locale } from './index'
 
 type Json = { [k: string]: string | Json }
 
@@ -35,7 +35,7 @@ const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/
 
 describe('两份资源的 key 集合完全一致', () => {
   it('命名空间一一对应', () => {
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       expect(Object.keys(resources[locale]).sort()).toEqual([...NAMESPACES].sort())
     }
   })
@@ -55,7 +55,7 @@ describe('两份资源的 key 集合完全一致', () => {
   })
 
   it.each(NAMESPACES)('%s：没有空翻译（空串等于什么都没翻，界面上是个空按钮）', (ns) => {
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       const empty = [...flatNs(locale, ns)].filter(([, v]) => v.trim() === '').map(([k]) => k)
       expect(empty).toEqual([])
     }
@@ -152,7 +152,7 @@ describe('复数规则', () => {
   it('「单数是另一句话」的必须自己分 key，别指望中文的复数档', async () => {
     // 中文没有 one 档：塞进 _one 的「删除 折线图.pdf」永远选不中，
     // 用户看到的会是「删除 1 个对象」。这四对是按数量选 key 的。
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       await i18n.changeLanguage(locale)
       // 名字里不带数字，才断言得了「这句没有把数量说出来」
       const name = 'kinetics.pdf'
@@ -179,7 +179,7 @@ describe('资源里没有把内容当 key 的写法', () => {
 
   it('key 里不出现中文——中文是文案，不是标识符', () => {
     const bad: string[] = []
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       for (const ns of NAMESPACES) {
         for (const key of flatNs(locale, ns).keys()) {
           if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(key)) {
@@ -193,7 +193,7 @@ describe('资源里没有把内容当 key 的写法', () => {
 
   it('除 matplotlib 取值段外，key 全是语义化的 ASCII 标识符', () => {
     const bad: string[] = []
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       for (const ns of NAMESPACES) {
         for (const key of flatNs(locale, ns).keys()) {
           if (isEnumValueKey(ns, key)) continue
@@ -225,7 +225,7 @@ describe('文案里不许写不会被渲染的 Markdown', () => {
     { name: '链接 [x](y)', re: /\[[^\]]+\]\([^)]+\)/ },
   ]
 
-  for (const locale of SUPPORTED_LOCALES) {
+  for (const locale of PRIMARY_LOCALES) {
     for (const ns of NAMESPACES) {
       it(`${locale}:${ns}`, () => {
         const flat = flatten(resources[locale][ns] as Json)
@@ -248,13 +248,13 @@ describe('数值的写法只有一种（2026-09-14 审计 S11 / 二审 A8）', (
   /** 单位贴着占位符：`{{h}}cm`、`{{x}}pt` */
   const GLUED_UNIT = /\}\}(cm|mm|px|pt|ppi)\b/
   it.each(NAMESPACES)('%s：宽 × 高 的乘号两侧各一个空格', (ns) => {
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       const bad = [...flatNs(locale, ns)].filter(([, v]) => GLUED_TIMES.test(v)).map(([k, v]) => `${locale} ${k}: ${v}`)
       expect(bad).toEqual([])
     }
   })
   it.each(NAMESPACES)('%s：字母单位前一个空格（formatQuantity 的规矩）', (ns) => {
-    for (const locale of SUPPORTED_LOCALES) {
+    for (const locale of PRIMARY_LOCALES) {
       const bad = [...flatNs(locale, ns)].filter(([, v]) => GLUED_UNIT.test(v)).map(([k, v]) => `${locale} ${k}: ${v}`)
       expect(bad).toEqual([])
     }
@@ -293,5 +293,87 @@ describe('缺 key 时的回退', () => {
     expect(i18n.t('prop.zzz_not_a_real_prop', { ns: 'inspector' })).toBe(
       'prop.zzz_not_a_real_prop',
     )
+  })
+})
+
+/**
+ * 二档九门（ja-JP、ko-KR、zh-TW、es-ES、fr-FR、de-DE、pt-BR、ru-RU、it-IT）的**运行期**检查。
+ *
+ * 二档不在 `resources` 里（懒加载，见 `ensureLocaleLoaded`）。门禁只查结构、允许缺 key
+ * （缺的运行时回退 en-US）：`scripts/i18n-locales-check.mjs` 在 CI 里读盘查；这里查的是
+ * 「真的经 ensureLocaleLoaded 装进实例之后」能不能用——分块路径写错、命名空间名对不上、
+ * 复数形态 Intl 选不中，这些只有跑起来才暴露。
+ */
+describe('二档语言装进实例之后', () => {
+  const PLURAL = /_(zero|one|two|few|many|other)$/
+
+  it.each(SECONDARY_LOCALES)('%s：八个命名空间都装上了，key 是 en-US 的子集', async (locale) => {
+    await ensureLocaleLoaded(locale)
+    for (const ns of NAMESPACES) {
+      expect(i18n.hasResourceBundle(locale, ns), `${locale}:${ns}`).toBe(true)
+      const en = new Set(
+        [...flatten(resources['en-US'][ns] as unknown as Json).keys()].map((k) => k.replace(PLURAL, '')),
+      )
+      const own = [...flatten(i18n.getResourceBundle(locale, ns) as Json).keys()].map((k) => k.replace(PLURAL, ''))
+      expect(own.filter((k) => !en.has(k)), `${locale}:${ns} 多出 en-US 没有的 key`).toEqual([])
+      expect(own.length, `${locale}:${ns} 是空的`).toBeGreaterThan(0)
+    }
+  })
+
+  it.each(SECONDARY_LOCALES)('%s：复数形态正好是 Intl.PluralRules 的分类', async (locale) => {
+    await ensureLocaleLoaded(locale)
+    const want = new Set<string>(new Intl.PluralRules(locale).resolvedOptions().pluralCategories)
+    const bad: string[] = []
+    for (const ns of NAMESPACES) {
+      const forms = new Map<string, Set<string>>()
+      for (const k of flatten(i18n.getResourceBundle(locale, ns) as Json).keys()) {
+        const m = PLURAL.exec(k)
+        if (!m) continue
+        const base = k.slice(0, m.index)
+        forms.set(base, (forms.get(base) ?? new Set()).add(m[1]))
+      }
+      for (const [base, got] of forms) {
+        if ([...want].some((f) => !got.has(f)) || [...got].some((f) => !want.has(f))) {
+          bad.push(`${ns}:${base} [${[...got].sort()}]`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it.each(SECONDARY_LOCALES)('%s：{{变量}} 与 en-US 同一套', async (locale) => {
+    await ensureLocaleLoaded(locale)
+    const bad: string[] = []
+    for (const ns of NAMESPACES) {
+      const en = flatten(resources['en-US'][ns] as unknown as Json)
+      for (const [key, text] of flatten(i18n.getResourceBundle(locale, ns) as Json)) {
+        if (PLURAL.test(key)) continue // 复数各形态由检查脚本按 _one / _other 的并集比
+        const enText = en.get(key)
+        if (enText === undefined) continue
+        const a = [...varsOf(text)].sort().join(',')
+        const b = [...varsOf(enText)].sort().join(',')
+        if (a !== b) bad.push(`${ns}:${key} ${locale}=[${a}] en=[${b}]`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it.each(SECONDARY_LOCALES)('%s：i18n.t 真的取到本语言的译文，缺的回退 en-US 而不是简体中文', async (locale) => {
+    await ensureLocaleLoaded(locale)
+    const own = i18n.getResourceBundle(locale, 'common') as Json
+    const ownReload = (own.actions as Json | undefined)?.reload
+    expect(typeof ownReload).toBe('string')
+    expect(i18n.t('actions.reload', { lng: locale })).toBe(ownReload)
+    // 一条本语言没有的 key：临时从实例里拿掉，看它落到哪
+    const bundle = i18n.getResourceBundle(locale, 'common') as Json
+    const saved = bundle.actions
+    try {
+      i18n.removeResourceBundle(locale, 'common')
+      i18n.addResourceBundle(locale, 'common', { ...bundle, actions: {} }, false, true)
+      expect(i18n.t('actions.reload', { lng: locale })).toBe((resources['en-US'].common.actions as Json).reload)
+    } finally {
+      i18n.removeResourceBundle(locale, 'common')
+      i18n.addResourceBundle(locale, 'common', { ...bundle, actions: saved }, false, true)
+    }
   })
 })

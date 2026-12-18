@@ -1,0 +1,79 @@
+{
+  "actions": {
+    "appMenu": "Меню",
+    "cancel": "Отмена",
+    "clearSearch": "Очистить поиск",
+    "close": "Закрыть",
+    "continue": "Продолжить",
+    "copy": "Скопировать",
+    "delete": "Удалить",
+    "refresh": "Обновить",
+    "reload": "Перезагрузить",
+    "save": "Сохранить",
+    "windowMaximize": "Развернуть",
+    "windowMinimize": "Свернуть",
+    "windowRestore": "Восстановить"
+  },
+  "colorField": {
+    "picker": "{{label}}: выбор цвета",
+    "none": "Нет",
+    "open": "{{label}}: цвета",
+    "hex": "{{label}}: HEX-код",
+    "documentColors": "В этом макете",
+    "recent": "Недавние",
+    "system": "Системная палитра цветов…",
+    "palette": "Цвета",
+    "figureColors": "Цвета рисунка",
+    "recommended": "Рекомендуемые",
+    "recommendedTip": "Палитра Okabe-Ito, безопасная для дальтоников; часто используется в научных рисунках",
+    "recommendedTipJournal": "{{journal}} не устанавливает требований к цветам; это палитра Okabe-Ito, безопасная для дальтоников"
+  },
+  "count": {
+    "selectedObjects_one": "Выбран {{count}} объект",
+    "selectedObjects_few": "Выбрано {{count}} объекта",
+    "selectedObjects_many": "Выбрано {{count}} объектов",
+    "selectedObjects_other": "Выбрано {{count}} объекта"
+  },
+  "keycap": {
+    "esc": "Esc"
+  },
+  "literal": "{{text}}",
+  "measure": {
+    "cmSize": "{{w}} × {{h}} см",
+    "mm": "{{value}} мм",
+    "mmPair": "{{a}}; {{b}} мм",
+    "mmSize": "{{w}} × {{h}} мм",
+    "ppi": "{{value}} dpi",
+    "pxSize": "{{w}} × {{h}} px"
+  },
+  "mixed": "Разные",
+  "notice": {
+    "details": "Подробнее",
+    "copied": "Скопировано"
+  },
+  "objectType": {
+    "arrow": "Стрелка",
+    "emptyText": "Пустой текст",
+    "panel": "Рисунок",
+    "path": "Контур",
+    "shape": "Фигура",
+    "text": "Текст",
+    "unknown": "Объект новой версии",
+    "pathText": "Текст по контуру"
+  },
+  "presetText": {
+    "annotation": "Подпись",
+    "group": "Группа"
+  },
+  "shape": {
+    "brace": "Фигурная скобка",
+    "diamond": "Ромб",
+    "ellipse": "Эллипс",
+    "line": "Линия",
+    "polygon": "Многоугольник",
+    "rect": "Прямоугольник",
+    "triangle": "Треугольник",
+    "star": "Звезда",
+    "arc": "Дуга"
+  }
+}

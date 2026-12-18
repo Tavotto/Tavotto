@@ -12,7 +12,7 @@
     "i18n:lint": "i18next-cli lint",
     "i18n:status": "i18next-cli status",
     "i18n:types": "i18next-cli types",
-    "i18n:check": "i18next-cli types --ci && node scripts/i18n-check.mjs && i18next-cli lint",
+    "i18n:check": "i18next-cli types --ci && node scripts/i18n-check.mjs && i18next-cli lint && node scripts/i18n-locales-check.mjs src/i18n/locales/en-US src/i18n/locales --allow-missing",
     "preview": "vite preview",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui"

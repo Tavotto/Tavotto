@@ -160,12 +160,13 @@ function missingOf(labels: string[], band: boolean): BasisSentence | null {
 }
 
 /**
- * 依据行末尾可以接多句各自成句的话（水平很多时「共 N 个，显示峰值最高的 8 个。」等）：每句自带句末标点，中文句号后直接连、英文空一格。
+ * 依据行末尾可以接多句各自成句的话（水平很多时「共 N 个，显示峰值最高的 8 个。」等）：每句自带句末标点，中文（简繁）与日文
+ * 句号后直接连，其余语言（含韩文）空一格。
  * 空串 / null 的句子跳过；一句都没有 = null。接句的人只往 `parts` 里加，不自己拼连接符。
  */
 export function joinBasisSentences(parts: (string | null | undefined)[], lng: string): string | null {
   const ok = parts.filter((p): p is string => typeof p === 'string' && p !== '')
-  return ok.length ? ok.join(lng.toLowerCase().startsWith('zh') ? '' : ' ') : null
+  return ok.length ? ok.join(/^(zh|ja)/i.test(lng) ? '' : ' ') : null
 }
 
 /** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */

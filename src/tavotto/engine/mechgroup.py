@@ -13,6 +13,8 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from . import locales
+
 PROFILE = Path(__file__).resolve().parent.parent / "profiles" / "mechanism_names.json"
 MAX_NAME_CHARS = 120
 
@@ -23,8 +25,10 @@ def vocabulary() -> dict:
 
 
 def locale_of(raw: object) -> str:
-    """界面语言 → 词表语言：`zh*` 用中文，其余一律英文（词表只有这两份）。"""
-    return "zh" if isinstance(raw, str) and raw.lower().startswith("zh") else "en"
+    """界面语言 → 词表语言：只有简体中文界面（`locales.normalize_ui_locale == "zh-CN"`：zh、zh-CN、zh-Hans*、zh-SG…）用中文，
+    其余一律英文（词表只有这两份）。这些词会写进用户的图里：繁体中文界面（zh-TW / zh-Hant / zh-HK）拿简体字不合适，给英文。
+    词表自己的键 `zh` / `en` 原样认（`normalize_ui_locale("zh") == "zh-CN"`）。"""
+    return "zh" if locales.is_simplified_chinese(raw) else "en"
 
 
 def role_word(role: str, locale: str) -> str:

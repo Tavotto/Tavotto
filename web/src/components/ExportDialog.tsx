@@ -138,6 +138,7 @@ import { newerObjectCount } from "@/lib/exportPayload";
 import { CHECK_PROFILE_ID, type PublicationProfile } from "@/lib/profile";
 import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
+import { formatFixed } from "@/i18n/format";
 import { journalCatalogUi } from "@/lib/journalUi";
 import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
@@ -4024,9 +4025,10 @@ export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   return !saved.some((o) => inspectionState(o.manifest).tone === "failed");
 }
 
+/** 产物大小：小数点跟界面语言走（`formatFixed`），位数与舍入同 `toFixed` */
 function formatOutputBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10 * 1024 ? 0 : 1)} KB`;
+  if (n >= 1024 * 1024) return `${formatFixed(n / (1024 * 1024), 1)} MB`;
+  if (n >= 1024) return `${formatFixed(n / 1024, n >= 10 * 1024 ? 0 : 1)} KB`;
   return `${n} B`;
 }
 

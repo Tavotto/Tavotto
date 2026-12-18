@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { formatDateTime } from '@/i18n/format'
+import { formatBytes, formatDateTime } from '@/i18n/format'
 import { cn } from '@/lib/utils'
 import { useContactStore, validEmail } from '@/store/contactStore'
 import { Button, IconButton } from '../ui/Button'
@@ -19,7 +19,6 @@ import {
   AttachmentField,
   SentCard,
   cs,
-  formatBytes,
   sentMinHeight,
   useContactStatusNode,
   useFileDrop,

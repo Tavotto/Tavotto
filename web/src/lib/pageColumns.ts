@@ -56,12 +56,21 @@ export function pageColumnsOf(spec: Partial<PublicationProfile>): PageColumn[] {
   return cols.length ? cols : pageColumns(undefined)
 }
 
+/**
+ * 「中 / 英两份」的显示名（栏位 label 这类数据自带的名字）：**只有简体中文界面取 `zh`**，其余语言一律取 `en`。
+ * 二档语言（繁体、日韩、欧洲各语）缺译时回退 en-US 而不是简体中文（docs/i18n.md「分档」），这里同一口径——
+ * 繁体 / 日文界面里冒出一个简体词比英文更突兀。全站挑这两份的地方都走这一个判据，不各写一份 `=== 'en-US'`。
+ */
+export function pickLabel(label: { zh: string; en: string }): string {
+  return currentLocale() === 'zh-CN' ? label.zh : label.en
+}
+
 /** 栏位的显示名：单栏 / 双栏走界面词表（`inspector:canvas.presets.*`），期刊自有栏位用它自己的 label。 */
 export function columnName(c: PageColumn): string {
   if (c.id === 'single' || c.id === 'double') {
     return translate(`canvas.presets.${c.id}.label`, { ns: 'inspector' })
   }
-  return currentLocale() === 'en-US' ? c.label.en : c.label.zh
+  return pickLabel(c.label)
 }
 
 /**

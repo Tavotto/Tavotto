@@ -7,7 +7,10 @@ import { DiagnosticDisclosure } from './SettingRow'
 
 const wc = (key: string) => translate(`settings.diagnostics.send.contact.${key}`, { ns: 'dialogs' })
 
-/** 联系入口只在中文界面出现：判据是界面语言（`currentLocale()`），不看系统区域。 */
+/**
+ * 联系入口只在中文界面出现：判据是界面语言（`currentLocale()`），不看系统区域。
+ * **刻意只认 zh-CN**：企业微信面向中国大陆用户；繁体、日韩与欧洲各语（二档）界面不出现这个入口。
+ */
 export function useWeComContactVisible(): boolean {
   useTranslation('dialogs')
   return currentLocale() === 'zh-CN'

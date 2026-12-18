@@ -55,17 +55,26 @@
           } catch (e) {}
           var nav = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) || []
           for (var i = 0; i < nav.length; i++) tags.push(nav[i])
+          // 与 src/i18n/locale.ts 的 normalizeLocale 同一条规则（十一门；tests/golden/ui_locale_vectors.json）
+          var PRIMARY = { en: 'en-US', ja: 'ja-JP', ko: 'ko-KR', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', pt: 'pt-BR', ru: 'ru-RU', it: 'it-IT' }
           for (var j = 0; j < tags.length; j++) {
-            var p = String(tags[j] || '').trim().toLowerCase().split(/[-_]/)[0]
-            if (p === 'zh') return 'zh-CN'
-            if (p === 'en') return 'en-US'
+            var parts = String(tags[j] || '').trim().toLowerCase().replace(/_/g, '-').split('-')
+            var p = parts[0]
+            if (p === 'zh') {
+              if (parts.indexOf('hans') > 0) return 'zh-CN'
+              for (var k = 1; k < parts.length; k++) {
+                if (parts[k] === 'hant' || parts[k] === 'tw' || parts[k] === 'hk' || parts[k] === 'mo') return 'zh-TW'
+              }
+              return 'zh-CN'
+            }
+            if (Object.prototype.hasOwnProperty.call(PRIMARY, p)) return PRIMARY[p]
           }
           return nav.length ? 'en-US' : 'zh-CN'
         }
         function show() {
           var root = document.getElementById('root')
           if (!root || !COPY) return
-          var c = COPY[pick()] || COPY['zh-CN']
+          var c = COPY[pick()] || COPY['en-US']
           var wrap = document.createElement('div')
           wrap.setAttribute('data-boot-failure', 'load')
           wrap.setAttribute('data-tauri-drag-region', '')
