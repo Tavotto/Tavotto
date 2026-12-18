@@ -5906,6 +5906,7 @@ export default interface Resources {
         "managed_env_create_failed": "无法创建 {{product}} 环境。",
         "managed_env_unavailable": "没有可用于创建环境的 Python。请安装 Python 3.10 以上，或选择已有环境。",
         "managed_env_write_failed": "没能保存环境信息（磁盘可能已满或只读），这次没有切换环境。腾出空间后重试。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
         "package_disk_low": "磁盘剩余空间不足 200 MB，清理后再安装。",
         "package_env_missing": "项目还没有 {{product}} 环境。先安装包，环境会随之创建。",
         "package_lookup_failed": "无法解析软件源的响应。可直接输入包名安装。",

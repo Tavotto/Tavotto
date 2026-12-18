@@ -792,7 +792,8 @@
       "private_python_source_unavailable": "下载地址上没有这份 Python。请升级 {{product}} 后再试。",
       "private_python_tls": "无法验证下载地址的安全证书，已停止下载 Python。请更新系统或检查网络代理后重试。",
       "private_python_write_failed": "无法写入 {{product}} 的数据目录。",
-      "repair_plan_stale": "确认期间，Python 环境发生了变化。请重新开始。"
+      "repair_plan_stale": "确认期间，Python 环境发生了变化。请重新开始。",
+      "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。"
     },
     "repairExhausted": "自动依赖修复次数已用完。其余依赖请在终端里安装，或换一个已装好的 Python 环境。",
     "repairInstalling": "正在安装 {{module}}…",

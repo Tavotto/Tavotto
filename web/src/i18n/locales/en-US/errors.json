@@ -792,7 +792,8 @@
       "private_python_source_unavailable": "The download location no longer has this Python. Update {{product}} and try again.",
       "private_python_tls": "Couldn’t verify the download server’s security certificate, so Python wasn’t downloaded. Update the system or check your network proxy, then try again.",
       "private_python_write_failed": "Couldn’t write to {{product}}’s data directory.",
-      "repair_plan_stale": "The Python environment changed while you were confirming. Start again."
+      "repair_plan_stale": "The Python environment changed while you were confirming. Start again.",
+      "managed_install_undo_unavailable": "Couldn't undo this installation. Please manage it in Settings → Packages."
     },
     "repairExhausted": "This script has used up its automatic dependency repairs. Install the rest from a terminal, or switch to an environment that already has them.",
     "repairInstalling": "Installing {{module}}…",
