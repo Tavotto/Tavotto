@@ -469,7 +469,7 @@ FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
 #: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里。
 _FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11", "convert_script": "3"}
 #: R 修复会话专属工具：宿主会话只起 Python 修复会话（`fixhost.start` 不带 `r_runtime`），tool 模式调不到
-_P_FIX_R = _P13
+_P_FIX_R = "8"  # 与第 8 期「原生 R / ggplot2 在插件里」一起：宿主开 R 修复会话
 
 
 def _via_merged() -> dict[str, str]:

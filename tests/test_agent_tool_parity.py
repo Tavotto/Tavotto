@@ -315,7 +315,7 @@ def test_merged_fix_mapping_points_at_the_one_host_tool():
     assert {C.BY_KEY[k].name: C.KNOWN_GAPS[k] for k in gaps} == {
         "prepare_diagnostics": "11",
         "convert_script": "3",
-        **{n: "13" for n in sorted(fixtools.base.R_ONLY_TOOLS)},
+        **{n: "8" for n in sorted(fixtools.base.R_ONLY_TOOLS)},
     }
 
 
