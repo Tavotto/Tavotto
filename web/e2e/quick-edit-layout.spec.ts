@@ -71,8 +71,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       }
 
       await popover.locator('[data-prop="weight"] button').click()
-      // 对齐是弹层里唯一一组分段选择
-      await popover.locator('[role="radiogroup"] [role="radio"][data-value="right"]').click()
+      await popover.locator('[data-prop="ha"] [data-value="right"]').click()
       await expect(popover.locator('[data-reset-prop]')).not.toHaveCount(0)
       const after = await popover.evaluate((card) =>
         [...card.querySelectorAll('[data-row-grid]')].map((row) => {
