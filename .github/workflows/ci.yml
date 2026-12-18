@@ -113,7 +113,7 @@ on:
 #
 # 现在 group 带 head SHA、cancel-in-progress 恒为 false：同 SHA 的事件进同一个组，正在跑的
 # 跑完，后来的最多一个 pending，更新的 pending 顶掉旧 pending——被顶掉的 run 从没起过 job，
-# 不产生任何 check run，所以不会在 SHA 上留红。不同 SHA 不同组，新 push 不会排在旧 SHA 后面。
+# 不产生任何 check run，所以不会在 SHA 上留红（`cancel-superseded` 的第二步正是靠这一点省掉重复的那一轮）。不同 SHA 不同组，新 push 不会排在旧 SHA 后面。
 # 旧 SHA 不再靠 concurrency 取消，改由 `cancel-superseded` job 在新 run 一开头取消同 PR 旧
 # SHA 的 run（旧 SHA 的 Gate 不影响新 SHA，取消它们安全）。
 #
@@ -161,7 +161,7 @@ env:
 jobs:
   # 取消同一个 PR 上**旧 SHA** 的 CI run（CodeQL 自己的组仍按 PR 取消）（concurrency 不再替我们做这件事，见顶部注释）。
   # 不在任何 Gate 的 needs 里：它失败 / 被跳过（fork PR 的只读 token）只是旧 run 多跑一会儿，
-  # 绝不影响本 SHA 的结论。只取消 head_sha 不同且比自己更早创建的 run：同 SHA 的 run 永远不碰；
+  # 绝不影响本 SHA 的结论。第一步只取消 head_sha 不同且比自己更早创建的 run；同 SHA 的 run 只有第二步碰，且只碰一个 job 都没起过的；
   # 连推两次时旧 run 的这个 job 可能晚于新 run 才起跑，不限「更早」它会反过来取消新提交的验证（#1787 Codex P1）。
   cancel-superseded:
     name: Cancel superseded runs
@@ -192,6 +192,35 @@ jobs:
                 done
             done
           done
+      # `gh pr create --label x` = opened + labeled：同一 SHA 两个 run，第二个排队等第一个跑完再整套重跑一遍
+      # （2026-12-17 至 18 两天 23 个提交首轮已绿又多等一轮，合计约 30 小时）。它还没起过 job 时取消不留任何 check run。
+      # 只在标签差别对 CI 没影响时取消：`risk:*` 没有一个 job 读；别的标签（full-ci、no-release-note、将来新加的）一律当有影响、保留。
+      # 标签从事件文件读、不从表达式读：要的是**这个 run 起跑时**看到的那一份。任何一步读不到就保留。
+      - name: 取消同 SHA 上还没开跑的重复 run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          # 摘标签的 run 自己可能判红（摘 full-ci，见 ci-integration-gate），后面那个不能替它省掉
+          [ "$(jq -r .action "$GITHUB_EVENT_PATH")" != unlabeled ] || exit 0
+          mine=$(jq -ce '[.pull_request.labels[].name]' "$GITHUB_EVENT_PATH") || exit 0
+          gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&status=pending&head_sha=$HEAD_SHA&per_page=100" \
+            --jq ".workflow_runs[] | select(.head_sha == \"$HEAD_SHA\" and .id != $RUN_ID and any(.pull_requests[]?; .number == $PR_NUMBER)) | .id" \
+          | while read -r id; do
+              jobs=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=1" --jq .total_count) || continue
+              [ "$jobs" = 0 ] || { echo "keep $id (已起 job)"; continue; }
+              now=$(gh api "repos/$REPO/issues/$PR_NUMBER/labels?per_page=100" --jq '[.[].name]') || continue
+              diff=$(jq -nce --argjson a "$mine" --argjson b "$now" \
+                '($a - $b) + ($b - $a) | map(select(startswith("risk:") | not))') || continue
+              [ "$diff" = "[]" ] || { echo "keep $id (标签有差别 $diff)"; continue; }
+              echo "cancel ci.yml run $id (同 SHA 的重复 run)"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
+            done
 
   # ────────────────────────────────────────────────────────────────
   # 快线里最便宜的一格：Ruff。**十几秒回来**，只装一个 wheel，不碰科学栈、

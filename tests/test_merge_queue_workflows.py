@@ -25,8 +25,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -871,6 +874,105 @@ class TestPullRequestEventTypes:
         assert "continue-on-error: true" in code
         for gate in ("ci-fast-gate", "ci-integration-gate"):
             assert "cancel-superseded" not in _code(_job(CI, gate)), f"{gate} 不该依赖取消 job"
+
+    DUP_STEP = "取消同 SHA 上还没开跑的重复 run"
+
+    def _cancelled(self, tmp_path, *, mine, now, jobs=0, action="opened", runs=None, broken=""):
+        """把 workflow 里那段原文配一个假 `gh` 跑一遍 → 被取消的 run id。"""
+        job = _job(CI, "cancel-superseded")
+        step = job[job.index(f"- name: {self.DUP_STEP}") :]
+        script = textwrap.dedent(step[step.index("run: |\n") + len("run: |\n") :])
+        if runs is None:
+            runs = [{"id": 200, "head_sha": "aaa", "pull_requests": [{"number": 7}]}]
+        (tmp_path / "runs").write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
+        (tmp_path / "jobs").write_text(json.dumps({"total_count": jobs}), encoding="utf-8")
+        (tmp_path / "labels").write_text(json.dumps([{"name": n} for n in now]), encoding="utf-8")
+        event = {"action": action, "pull_request": {"labels": [{"name": n} for n in mine]}}
+        (tmp_path / "event.json").write_text(json.dumps(event), encoding="utf-8")
+        gh = tmp_path / "gh"
+        gh.write_text(
+            """#!/bin/bash
+case "$*" in
+  *"-X POST"*) echo "$*" >> "$FAKE/posts"; exit 0 ;;
+  *"/jobs?"*) f=jobs ;;
+  *"/labels?"*) f=labels ;;
+  *"status=pending&head_sha=aaa"*) f=runs ;;
+  *) echo "没料到的调用 $*" >&2; exit 9 ;;
+esac
+[ "$f" != "$BROKEN" ] || exit 1
+exec jq -rc "${@: -1}" "$FAKE/$f"
+""",
+            encoding="utf-8",
+        )
+        gh.chmod(0o755)
+        env = {
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "FAKE": str(tmp_path),
+            "BROKEN": broken,
+            "GITHUB_EVENT_PATH": str(tmp_path / "event.json"),
+            "REPO": "o/r",
+            "PR_NUMBER": "7",
+            "HEAD_SHA": "aaa",
+            "RUN_ID": "100",
+        }
+        r = subprocess.run(
+            ["bash", "-c", script], env=env, capture_output=True, encoding="utf-8", timeout=60
+        )
+        assert "没料到的调用" not in r.stderr, r.stderr
+        posts = tmp_path / "posts"
+        text = posts.read_text(encoding="utf-8") if posts.exists() else ""
+        return [int(x) for x in re.findall(r"actions/runs/(\d+)/cancel", text)]
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or not shutil.which("jq"),
+        reason="脚本只在 ubuntu 上跑，要 bash + jq",
+    )
+    @pytest.mark.parametrize(
+        ("case", "kw", "want"),
+        [
+            ("开 PR 带 risk 标签", {"mine": [], "now": ["risk:normal"]}, [200]),
+            ("标签完全一样", {"mine": ["full-ci"], "now": ["full-ci"]}, [200]),
+            ("full-ci 这轮没看到", {"mine": [], "now": ["risk:high", "full-ci"]}, []),
+            ("no-release-note 这轮没看到", {"mine": [], "now": ["no-release-note"]}, []),
+            ("没见过的标签当有影响", {"mine": [], "now": ["something-new"]}, []),
+            ("full-ci 已经摘掉", {"mine": ["full-ci"], "now": []}, []),
+            ("自己是摘标签的 run", {"mine": [], "now": [], "action": "unlabeled"}, []),
+            ("已经起过 job", {"mine": [], "now": [], "jobs": 3}, []),
+            ("job 数读不到", {"mine": [], "now": [], "broken": "jobs"}, []),
+            ("标签读不到", {"mine": [], "now": [], "broken": "labels"}, []),
+            ("run 列表读不到", {"mine": [], "now": [], "broken": "runs"}, []),
+            (
+                "只碰同 SHA、同 PR、不是自己的",
+                {
+                    "mine": [],
+                    "now": [],
+                    "runs": [
+                        {"id": 100, "head_sha": "aaa", "pull_requests": [{"number": 7}]},
+                        {"id": 201, "head_sha": "bbb", "pull_requests": [{"number": 7}]},
+                        {"id": 202, "head_sha": "aaa", "pull_requests": [{"number": 8}]},
+                        {"id": 99, "head_sha": "aaa", "pull_requests": [{"number": 7}]},
+                    ],
+                },
+                [99],
+            ),
+        ],
+    )
+    def test_only_a_redundant_run_that_never_started_is_cancelled(self, tmp_path, case, kw, want):
+        assert self._cancelled(tmp_path, **kw) == want, case
+
+    def test_risk_labels_really_do_not_change_what_ci_does(self):
+        """上面把 `risk:*` 当成没影响：哪天 CI 里有东西读它，这条先红，提醒回去改那一步。"""
+        rest = _code(CI).replace(_code(_job(CI, "cancel-superseded")), "")
+        assert "risk:" not in rest
+        # 读标签名的只有这两处脚本入口（`PR_LABELS` / `LABELS`），其余都是 `contains(…, 'full-ci')`
+        takes_names = re.findall(r"toJSON\(github\.event\.pull_request\.labels", rest)
+        assert len(takes_names) == 2, "多了一处把标签交给脚本的地方：先确认它不读 risk:*"
+        others = re.findall(r"pull_request\.labels\.\*\.name(?!\))(?!, 'full-ci'\))", rest)
+        assert others == [], others
+        readers = ("release_note_gate.py", "feature_registry.py")
+        for name in readers:
+            assert "risk:" not in (ROOT / "scripts" / "ci" / name).read_text(encoding="utf-8"), name
 
 
 # ============================================================ PR 的 base 过滤（2026-09-21）
