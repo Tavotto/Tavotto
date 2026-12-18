@@ -158,12 +158,12 @@ describe('R 修复计划卡（ADR 0239 D4-2）：三项合成一次确认', () =
     const answer = vi.fn(async () => {})
     useAiFixStore.setState({ answer } as never)
     const card = await render(entry(CARDS.rPlan))
-    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 计划按下面的步骤修复，是否允许？')
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 将按以下步骤修复 R 环境，是否允许？')
     const rows = Array.from(card.querySelectorAll('[data-ai-fix-plan-row]')).map((n) => [n.getAttribute('data-ai-fix-plan-row'), n.textContent])
     expect(rows).toEqual([
       ['install', '将要安装：ggplot2、svglite'],
       ['runtime', '改用 Rscript：/opt/homebrew/bin/Rscript'],
-      ['lock', '将要删除：00LOCK-ggplot2'],
+      ['lock', '将要删除：00LOCK-ggplot2删除后不能撤销'],
     ])
     const lines = Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)
     expect(lines).toContain('只会把包名发送给 CRAN 镜像（中国大陆使用清华大学镜像，其他地区使用 cloud.r-project.org），不发送其他内容。')
@@ -185,7 +185,7 @@ describe('R 修复计划卡（ADR 0239 D4-2）：三项合成一次确认', () =
   it('English', async () => {
     await setLocale('en-US')
     const card = await render(entry(CARDS.rPlan))
-    expect(card.querySelector('[data-title]')?.textContent).toBe('Allow the AI to carry out the repair steps below?')
+    expect(card.querySelector('[data-title]')?.textContent).toBe('Allow the AI to repair the R environment with these steps?')
     expect(card.querySelector('[data-ai-fix-plan-row="runtime"]')?.textContent).toBe('Switch to Rscript: /opt/homebrew/bin/Rscript')
   })
 })

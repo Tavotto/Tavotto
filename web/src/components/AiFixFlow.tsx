@@ -338,9 +338,13 @@ function buildAiFixFlow(
         // R 修复会话的「修复计划」卡（ADR 0239 D4-2）：装包 / 改运行时 / 删锁合成一次确认，三项分行列在可见区；
         // 各项的原有说明（CRAN 镜像只发包名、删锁不可撤销、撤销边界）原文不改，折进「详情」。文案待维护者批准
         const { install, runtime, lock } = card.plan
-        const row = (key: string, text: string) => (
-          <p data-ai-fix-plan-row={key} className="m-0 break-words text-pretty font-medium text-ink">
-            {text}
+        // 标签用次级字色，对象（包名 / 路径 / 锁名）用正文墨色，路径与锁名用等宽字
+        const row = (key: string, label: string, value: string, mono = false, note?: string) => (
+          <p data-ai-fix-plan-row={key} className="m-0 break-words text-pretty">
+            <span className="text-ink-3">{label}</span>
+            <span className="text-ink-3">{ft('labelSep')}</span>
+            <span className={cn('text-ink', mono && 'font-mono text-sm [overflow-wrap:anywhere]')}>{value}</span>
+            {note ? <span className="ml-1.5 text-xs text-ink-3">{note}</span> : null}
           </p>
         )
         const line = (key: string, text: string, fact = false) => (
@@ -352,9 +356,9 @@ function buildAiFixFlow(
           title: ft('rPlanTitle'),
           slot: (
             <div className="flex flex-col gap-1">
-              {install ? row('install', ft('rInstallPackages', { packages: install.packages.join(ft('listSep')) })) : null}
-              {runtime ? row('runtime', ft('rPlanRuntime', { rscript: runtime.rscript })) : null}
-              {lock ? row('lock', ft('rLockNames', { locks: lock.locks.join(ft('listSep')) })) : null}
+              {install ? row('install', ft('rPlanInstallLabel'), install.packages.join(ft('listSep'))) : null}
+              {runtime ? row('runtime', ft('rPlanRuntimeLabel'), runtime.rscript, true) : null}
+              {lock ? row('lock', ft('rPlanLockLabel'), lock.locks.join(ft('listSep')), true, ft('rPlanLockIrreversible')) : null}
             </div>
           ),
           details: (
