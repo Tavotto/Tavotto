@@ -336,6 +336,7 @@ def _run_node(node: str, script: str, *flags: str) -> object:
         [node, *flags, "--input-type=module", "-e", script],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
         check=False,
     )
