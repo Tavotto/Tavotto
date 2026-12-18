@@ -138,39 +138,49 @@ def test_a_page_click_with_the_token_reruns_natively_exactly_once(client, blocke
     assert KIND not in _kinds(final)
 
 
-def test_the_confirmation_is_not_remembered(client, blocked):
-    """不写 nativeperm、不改项目 execution_policy：下一次运行仍要再点。"""
+def test_the_confirmation_is_remembered_per_project_and_script_not_as_a_policy(client, blocked):
+    """修订 2026-12-18：点击记成「项目 × 脚本 × 字节」（`execpolicy.GRANTS_KEY`），**不**写 nativeperm、不改项目 `execution_policy`。
+    记住之后的行为看护在 `test_native_confirm_remembered.py`。"""
     report, native = blocked["report"], blocked["native"]
-    from tavotto.engine import nativeperm
-
-    root = str(m.CTX.path) if hasattr(m, "CTX") else None  # noqa: F841 — 见下：用会话自己的 project_root
     sess = prepsession.SESSIONS.session(report["session_id"], report["project_id"])
     before_mode = execpolicy.state(sess.project_root)
     assert _confirm(client, report).status_code == 202
     _settle(client, report["session_id"])
     assert execpolicy.state(sess.project_root) == before_mode
     assert execpolicy.decided(sess.project_root) is False
-    assert nativeperm.__name__  # 模块在；它的存储不应被本路径碰到（下面的源码扫描钉住）
+    assert [g["script"] for g in execpolicy.grants_listing(sess.project_root)] == ["fig.py"]
     assert len(native["calls"]) == 1
 
 
-def test_a_second_run_in_the_browser_is_offered_a_fresh_confirmation(client, tmp_path, blocked):
+def test_a_second_run_with_changed_bytes_is_offered_a_fresh_confirmation(client, tmp_path, blocked):
     report = blocked["report"]
     assert _confirm(client, report).status_code == 202
     done = _settle(client, report["session_id"])
     assert KIND not in _kinds(done)
-    # 用户再点一次运行 = 新的运行：safe 再被拦，又出现一张新的确认（新 token）
+    # 脚本字节变了 = 新的一份脚本：记住的那次不算数，safe 再被拦，又出现一张新的确认（新 token）
+    path = tmp_path / "p" / "fig.py"
+    path.write_text(path.read_text("utf-8") + "# edited\n", encoding="utf-8")
     blocked["pool"]["error"] = BLOCKED
     old = _action(report, KIND)
+    fresh = client.post(SESSIONS, json={"script": "fig.py"}).get_json()
+    if "recheck" in _kinds(fresh):
+        client.post(
+            f"{SESSIONS}/{fresh['session_id']}/actions",
+            json={
+                "action_id": _action(fresh, "recheck")["id"],
+                "expected_config_revision": fresh["config_revision"],
+            },
+        )
+        fresh = client.get(f"{SESSIONS}/{fresh['session_id']}").get_json()
     resp = client.post(
-        f"{SESSIONS}/{report['session_id']}/actions",
+        f"{SESSIONS}/{fresh['session_id']}/actions",
         json={
-            "action_id": _action(done, "run")["id"],
-            "expected_config_revision": done["config_revision"],
+            "action_id": _action(fresh, "run")["id"],
+            "expected_config_revision": fresh["config_revision"],
         },
     )
     assert resp.status_code == 202, resp.get_json()
-    again = _settle(client, report["session_id"])
+    again = _settle(client, fresh["session_id"])
     assert KIND in _kinds(again)
     assert _action(again, KIND)["confirm_token"] != old["confirm_token"]
 
@@ -409,7 +419,14 @@ def test_no_module_but_the_app_endpoint_grants_page_confirmation():
 def test_fix_tools_and_mcp_never_touch_the_session_confirmation():
     """AI 修复工具链（含 `switch_execution`）与 MCP / 插件侧不 import prepsession，也不提确认动作 / token。"""
     roots = [SRC / "engine" / "fixtools", SRC.parent.parent / "codex-plugin"]
-    needles = ("prepsession", "confirm_native_run", "confirm_token", "page_confirmed")
+    needles = (
+        "prepsession",
+        "confirm_native_run",
+        "confirm_token",
+        "page_confirmed",
+        "remember_grant",
+        "grant_held",
+    )
     hits: list[str] = []
     for root in roots:
         for path in root.rglob("*"):

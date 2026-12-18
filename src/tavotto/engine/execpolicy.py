@@ -22,12 +22,19 @@ import dataclasses
 import hashlib
 import os
 import threading
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
 from . import config, pool
 
 SETTINGS_KEY = "execution_policy"
+#: 浏览器模式「允许并运行」记住的授权（ADR 0127 修订 2026-12-18）：`{项目相对脚本路径: {"revision", "schema", "granted_at"}}`。
+#: 与 `execution_policy` 分开存（`set_mode` 整段覆盖前者、`fixtools/snapshots` 整段还原前者，混在一起会让撤销被还原复活）；
+#: 撤销入口与 `safe_only` 同——`set_mode` / `forget` 都清它。
+GRANTS_KEY = "native_script_grants"
+#: 记录形状 / 含义变了就升：旧记录自然失效（不迁移）。
+GRANT_SCHEMA = 1
 
 MODE_COMPATIBLE = "compatible"
 MODE_SAFE_ONLY = "safe_only"
@@ -155,15 +162,69 @@ def decided(root: str | Path) -> bool:
 
 
 def set_mode(root: str | Path, mode: str) -> dict:
-    """记住这个项目的执行策略（项目级，不写全局）。"""
+    """记住这个项目的执行策略（项目级，不写全局）。**同时清掉记住的「允许并运行」**：
+    用户换了运行方式 = 重新表态，切到 `safe_only` 再切回 `compatible` 不会让旧授权悄悄复活。"""
     if mode not in MODES:
         raise ValueError(f"execution policy 非法: {mode!r}（可选 {MODES}）")
-    config.set_project_settings(str(Path(root)), {SETTINGS_KEY: {"mode": mode}})
+    config.set_project_settings(str(Path(root)), {SETTINGS_KEY: {"mode": mode}, GRANTS_KEY: None})
     return state(root)
 
 
 def forget(root: str | Path) -> None:
-    config.set_project_settings(str(Path(root)), {SETTINGS_KEY: None})
+    config.set_project_settings(str(Path(root)), {SETTINGS_KEY: None, GRANTS_KEY: None})
+
+
+# ---------------------------------------------------------------- 记住的「允许并运行」（浏览器模式，项目 × 脚本）
+def _grants(root: str | Path) -> dict:
+    raw = (config.project_settings(str(Path(root))) or {}).get(GRANTS_KEY)
+    return raw if isinstance(raw, dict) else {}
+
+
+def grant_held(root: str | Path, script: str | None, revision: str | None) -> bool:
+    """这个项目里这个脚本、**这一份字节**（`script_revision`，含启动脚本字节）之前被用户在页面上点过「允许并运行」吗。
+    每次判定都重读设置（不缓存）：规划期间的撤销也挡得住。脚本换了名 / 字节变了 / schema 变了都是没有。"""
+    if not script or not revision:
+        return False
+    entry = _grants(root).get(script)
+    return (
+        isinstance(entry, dict)
+        and entry.get("schema") == GRANT_SCHEMA
+        and entry.get("revision") == revision
+    )
+
+
+def remember_grant(root: str | Path, script: str | None, revision: str | None) -> bool:
+    """记下用户的一次页面确认：只由 `prepsession._claim_confirm_native`（核过页面 cookie + 一次性 token、native 尝试已接上）调。
+    写不进去不影响这次运行；回是否写成。"""
+    if not script or not revision:
+        return False
+    grants = dict(_grants(root))
+    grants[script] = {"schema": GRANT_SCHEMA, "revision": revision, "granted_at": time.time()}
+    try:
+        config.set_project_settings(str(Path(root)), {GRANTS_KEY: grants})
+    except OSError:
+        return False
+    return True
+
+
+def forget_grants(root: str | Path, script: str | None = None) -> int:
+    """撤销记住的授权：给了脚本撤一条，没给全撤。返回撤了几条。"""
+    grants = dict(_grants(root))
+    if script:
+        removed = 1 if grants.pop(script, None) is not None else 0
+    else:
+        removed, grants = len(grants), {}
+    config.set_project_settings(str(Path(root)), {GRANTS_KEY: grants or None})
+    return removed
+
+
+def grants_listing(root: str | Path) -> list[dict]:
+    """记住了哪些脚本（只含脚本路径与时间，不含字节摘要）。"""
+    return [
+        {"script": k, "granted_at": v.get("granted_at")}
+        for k, v in sorted(_grants(root).items())
+        if isinstance(v, dict)
+    ]
 
 
 def state(root: str | Path) -> dict:

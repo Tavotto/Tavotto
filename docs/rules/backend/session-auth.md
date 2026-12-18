@@ -44,4 +44,4 @@ smoke_app 的「未认证必须 401」硬断言——**别再让任何新端点�
 
 - **「人在页面上点了」只认会话 cookie（ADR 0127 修订 2026-10-30）**：本机凭据头（`X-Tavotto-Auth`）能过 guard，但**不等于用户在页面上点了**。
   需要「用户确认」的动作（目前只有准备会话的 `confirm_native_run`）用 `app._page_authenticated()` 区分：cookie 有效且请求不带本机凭据头；
-  无会话状态（测试 / `--insecure-no-auth`）fail closed。持有凭据文件的同用户进程可经 relaunch 换 cookie——它本来就有同用户权限，这道闸防的是 MCP / AI 工具链，不是它。
+  无会话状态（测试 / `--insecure-no-auth`）fail closed。「允许并运行」点过之后按项目 × 脚本记住（ADR 0127 修订 2026-12-18）：记录只由这一个动作写；有记录时回退仍要求**这次运行的认领**也是 `_page_authenticated()`（`_Attempt.page`），记录顶替的是点击、不是「人在页面上」。持有凭据文件的同用户进程可经 relaunch 换 cookie——它本来就有同用户权限，这道闸防的是 MCP / AI 工具链，不是它。
