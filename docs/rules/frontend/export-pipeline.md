@@ -77,6 +77,15 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   列表的缩略图**不发渲染请求**：有图内修改的面板挂 `renderStore` 里已画好的
   SVG，其余走素材库同一条 `panelSrc`。「没选」（`no_figure`，让用户点一张）与
   「没得选」（`no_figures`，项目里一张图都没有）是两句话。
+- **导出 SVG 时软件替用户运行脚本，不再提示「请先运行」**（2026-12-17 维护者批准）：SVG 要核同一次运行的快照，
+  本会话没跑过脚本的图后端只能报 `svg_snapshot_missing`（后端不重跑脚本是有意的，不改）。`lib/exportAutoRun.runScriptsForExport`
+  在 `ExportDialog.start()` / `startBatch()` 里、发请求之前对这些图调 `scriptRunStore.run`（即 `/api/registry/probe`，`tests/test_export_svg.py` 的 `run_script`
+  同一动作）：每个脚本每会话最多一次（`ranThisSession`），有超时（180 s）、对话框关闭即中止，期间主按钮转圈说「正在运行脚本…」。
+  跑通后经 `rerunAfterRedraw` 重进入口再发；没跑通（含落在运行目录 / 准备依赖 / 找不到数据等要用户回答的门上）只放弃那张图的 SVG，
+  对话框说一句 `autoRunFailed`，其余格式照常导出；用户再点「开始导出」重试。带 `figureOrigin` / 保存快照的面板不在此列（按自己的存档导）。
+  **EPS 不自动运行**：EPS 取编辑器里已有的活 Figure，前端看不出冷热；导出前多跑一次脚本反而让后端认不出这张图出自磁盘原文件
+  （`eps_source_unverified`，e2e `export-eps-opacity` 看护）。冷的那种照旧由后端说 `eps_needs_live_figure`，单图档灰着的
+  `epsUnavailable.figure_not_ready` 也照旧。看护 `ExportDialog.test.tsx`「导出 SVG 时替用户运行脚本」（含「只勾 EPS 不运行」）、`lib/exportAutoRun.test.ts`。
 - **导出回执的详情只放用户要用的**（2026-11-06 用户）：文件名、尺寸、保存位置；核验只说失败，「已核验」「未核验」「已覆盖」不上界面。
   成品字号（`checks.text_size`，ADR 0203）同样只说失败：失败时那一行用两个数说清（「成品里最小的文字是 4.9 pt，低于规范的 5 pt」），
   解读只有 `artifactInspection.textSizeNote()` 一处；通过、没有规范（`not_applicable`）、公式轮廓量不全（`unknown`）都不画。

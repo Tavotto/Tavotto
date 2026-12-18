@@ -46,6 +46,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke }))
 
 import { ExportDialog, diskSizeDiffSignificant } from '@/components/ExportDialog'
 import { pixelPreview } from '@/lib/exportRequest'
+import { __resetAutoRunMemoForTests } from '@/lib/exportAutoRun'
 import { hydrateExportDefaults, readExportDefaults, writeExportDefaults } from '@/lib/exportDefaults'
 import { createPreparationSession, enginePreviewPng, enginePreviewPngSnapshot, engineRender, fetchLayoutPreviewPng, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
@@ -1718,33 +1719,129 @@ describe('来源读后端 route（#1209）', () => {
     expect(validates, '输入没变的重开也重取（脚本登记可能变了）').toBeGreaterThan(again)
   })
 
-  it('勾了 SVG 而图有脚本、SVG 要先运行脚本：点导出之前就列出这几张图（只提示，不自动运行）', async () => {
-    routeOf = (req) => ({
-      scope: req.scope,
-      formats: req.formats,
-      panels: {
-        'Fig1.pdf': panelRoute({
-          source: 'disk',
-          embeds_disk_bitmap: false,
-          formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } },
-        }),
-      },
+  describe('导出 SVG 时替用户运行脚本（不再提示「请先运行」）', () => {
+    const svgRoute = () => {
+      routeOf = (req) => ({
+        scope: req.scope,
+        formats: req.formats,
+        panels: {
+          'Fig1.pdf': panelRoute({
+            source: 'disk',
+            embeds_disk_bitmap: false,
+            formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } },
+          }),
+        },
+      })
+    }
+    /** 把「运行这个脚本」换成可观测的假动作：成功 = 捕获到一张图，失败 = 脚本报错 */
+    const stubRun = (outcome: 'ok' | 'fail') => {
+      const run = vi.fn(async (script: string) => {
+        useScriptRunStore.setState((s) => ({
+          byScript: {
+            ...s.byScript,
+            [script]: {
+              ...(s.byScript[script] ?? ({} as never)),
+              phase: outcome === 'ok' ? 'captured_one' : 'failed',
+              descriptors: [],
+              error: null,
+            } as never,
+          },
+        }))
+      })
+      useScriptRunStore.setState({ run } as never)
+      return run
+    }
+    const withScript = async () => {
+      await setup(9)
+      await act(async () => {
+        useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      })
+      await click(formatBox('SVG'))
+      await settle()
+    }
+    beforeEach(() => {
+      useScriptRunStore.getState().clear()
+      __resetAutoRunMemoForTests()
     })
-    await setup(9)
-    await act(async () => {
-      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+
+    it('不再有「请确认已运行脚本」那一行；点导出后先运行一次脚本，再带着 SVG 发出', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await withScript()
+      expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
+      expect(text()).not.toContain('请确认已运行')
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run.mock.calls[0][0]).toBe('fig1.py')
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).toContain('svg')
+      expect(document.body.querySelector('[data-export-autorun-failed]')).toBeNull()
     })
-    await click(formatBox('SVG'))
-    await settle()
-    const note = document.body.querySelector('[data-export-svg-needs-run]')
-    expect(note?.textContent).toContain('Fig1.pdf')
-    expect(note?.textContent).toContain('脚本')
-    // 没脚本的图：运行脚本没用，不提示
-    await act(async () => {
-      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 } } } as never)
+
+    it('只勾 EPS（有脚本）：不替用户运行脚本，直接发出（导出前多跑一次会让后端认不出原文件，#3087 合并组红）', async () => {
+      routeOf = (req) => ({
+        scope: req.scope,
+        formats: req.formats,
+        panels: { 'Fig1.pdf': panelRoute({ source: 'disk', embeds_disk_bitmap: false, offers: { eps: { how: 'redraw' } } }) },
+      })
+      const run = stubRun('ok')
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+      await setup(9)
+      await act(async () => {
+        useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      })
+      await click(formatBox('EPS'))
+      await settle()
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).toContain('eps')
     })
-    await settle()
-    expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
+
+    it('本会话已经运行成功过的脚本不再重跑', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await withScript()
+      await click(button('开始导出')!)
+      await settle()
+      await act(async () => {
+        resetExportState()
+      })
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(exportBodies).toHaveLength(2)
+    })
+
+    it('运行失败：对话框说一句话，SVG 不发，其余格式照常导出', async () => {
+      svgRoute()
+      const run = stubRun('fail')
+      await withScript()
+      expect(formatBox('PDF').checked).toBe(true)
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(document.body.querySelector('[data-export-autorun-failed]')?.textContent).toBe(
+        '未能运行 Fig1.pdf 的脚本，请检查脚本后重试。',
+      )
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).not.toContain('svg')
+      expect(exportBodies[0].formats).toContain('pdf')
+    })
+
+    it('没有脚本的图：不运行、不提示', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await setup(9)
+      await click(formatBox('SVG'))
+      await settle()
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(document.body.querySelector('[data-export-autorun-failed]')).toBeNull()
+    })
   })
 
   it('卡片高度固定：对话框给固定高度，预览舞台按尺寸容器等比放大，不再按正文高度算 maxHeight', async () => {
