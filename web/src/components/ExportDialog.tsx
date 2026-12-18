@@ -1467,13 +1467,15 @@ export function ExportDialog() {
   };
 
   /**
-   * 导出前要替用户运行脚本的图（SVG 要同一次运行的快照、EPS 要已有的活 Figure）：有可运行脚本、
+   * 导出前要替用户运行脚本的图：只看 SVG（后端 route 明说要同一次运行的快照，即 `svgNeedsRun`）。有可运行脚本、
    * 不带保存的快照 / 历史出处、本会话没跑过的。整版 / 单张读弹窗里的 route；「每张图单独导出」按每张图自己。
-   * 没有脚本的图不在此列（运行脚本没用，后端照旧逐项说原因）。
+   * **EPS 不在此列**：它取的是编辑器里已有的活 Figure，前端看不出冷热；导出前多跑一次脚本反而让后端认不出
+   * 这张图出自磁盘原文件（`eps_source_unverified`，#3087 合并组 export-eps-opacity 红）。冷的那种照旧由后端说
+   * `eps_needs_live_figure`。没有脚本的图不在此列（运行脚本没用，后端照旧逐项说原因）。
    */
   const autoRunNeeds = (): Array<AutoRunTarget & { formats: string[] }> => {
     const byId = new Map<string, AutoRunTarget & { formats: string[] }>();
-    const add = (id: string, owner: PanelObject | null, fmt: "svg" | "eps") => {
+    const add = (id: string, owner: PanelObject | null, fmt: "svg") => {
       if (owner && (owner.figureOrigin !== undefined || figureSnapshotFor(owner) !== undefined)) return;
       const rt = id.startsWith("runtime:") ? runtimeAssets?.find((a) => a.id === id)?.script : undefined;
       const script = rt ?? assets[id]?.script;
@@ -1491,13 +1493,9 @@ export function ExportDialog() {
     if (batchMode) {
       for (const f of canvasFigures) {
         if (formats.includes("svg")) add(f.figureId, f.panel ?? panelOf(f.figureId), "svg");
-        if (formats.includes("eps") && epsAvailability("original", f.figureId, null, false, undefined, f.panel ?? null).ok) {
-          add(f.figureId, f.panel ?? panelOf(f.figureId), "eps");
-        }
       }
     } else {
       if (formats.includes("svg")) for (const id of svgNeedsRun) add(id, panelOf(id), "svg");
-      if (formats.includes("eps") && eps.ok && figureId) add(figureId, panel ?? panelOf(figureId), "eps");
     }
     return [...byId.values()].filter((t) => !ranThisSession(t));
   };

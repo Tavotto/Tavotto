@@ -4,9 +4,9 @@ import { useProjectPreparationStore, keyOfTarget, scriptTarget, finishedWithFigu
 import { isBusyPhase, scriptRunEpoch, useScriptRunStore, whenScriptIdle } from '@/store/scriptRunStore'
 
 /**
- * 导出 SVG / EPS 前的「自动运行脚本」（维护者 2026-12-17 批准）。
+ * 导出 SVG 前的「自动运行脚本」（维护者 2026-12-17 批准）。EPS 不走这里（见 `ExportDialog.autoRunNeeds`）。
  *
- * SVG 要核**同一次运行**的快照、EPS 只取已有的活 Figure（`existing_only`，后端不替用户重跑脚本，那是有意的）：
+ * SVG 要核**同一次运行**的快照（后端不替用户重跑脚本，那是有意的）：
  * 本会话没跑过脚本的图，后端只能说「请先运行这张图的脚本」。这里在导出开始时替用户跑一次——
  * 动作就是素材库「运行」按钮在后端落到的那一条（`/api/registry/probe`，经 `scriptRunStore.run`），
  * 后端的前提（本次运行写下快照 / 建好活 Figure）由 `tests/test_export_svg.py` 里的 `run_script` 用例看护。

@@ -1779,6 +1779,27 @@ describe('来源读后端 route（#1209）', () => {
       expect(document.body.querySelector('[data-export-autorun-failed]')).toBeNull()
     })
 
+    it('只勾 EPS（有脚本）：不替用户运行脚本，直接发出（导出前多跑一次会让后端认不出原文件，#3087 合并组红）', async () => {
+      routeOf = (req) => ({
+        scope: req.scope,
+        formats: req.formats,
+        panels: { 'Fig1.pdf': panelRoute({ source: 'disk', embeds_disk_bitmap: false, offers: { eps: { how: 'redraw' } } }) },
+      })
+      const run = stubRun('ok')
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+      await setup(9)
+      await act(async () => {
+        useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      })
+      await click(formatBox('EPS'))
+      await settle()
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).toContain('eps')
+    })
+
     it('本会话已经运行成功过的脚本不再重跑', async () => {
       svgRoute()
       const run = stubRun('ok')
