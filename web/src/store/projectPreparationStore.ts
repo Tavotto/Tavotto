@@ -44,8 +44,6 @@ import { useEnvStore } from '@/store/envStore'
 import '@/store/figureSnapshotInvalidation'
 import { observeFigureExecution } from '@/lib/figureExecutionEvents'
 import { useScriptArgvStore } from '@/store/scriptArgvStore'
-import { listJoin } from '@/i18n/format'
-import { literal, msg } from '@/i18n'
 import { useUiStore } from '@/store/uiStore'
 
 /** 取报告这一次 HTTP 等待的上限（连接事实，不是后台工作的预算） */
@@ -335,26 +333,7 @@ const announceManagedInstall = (report: PreparationReport) => {
   const installed = report.managed_install
   if (!installed || installed.names.length === 0 || announcedManagedInstalls.has(installed.id)) return
   announcedManagedInstalls.add(installed.id)
-  const names = listJoin(installed.names)
-  const ui = useUiStore.getState()
-  ui.setStatus(msg('engine.managedInstallDone', { names }, 'errors'), 'done', {
-    action: {
-      label: msg('engine.managedInstallUndo', undefined, 'errors'),
-      run: () => {
-        void useEnvStore
-          .getState()
-          .undoManagedInstall()
-          .then((error) =>
-            useUiStore
-              .getState()
-              .setStatus(
-                error ? literal(error) : msg('engine.managedInstallUndone', { names }, 'errors'),
-                error ? 'error' : 'done',
-              ),
-          )
-      },
-    },
-  })
+  useEnvStore.getState().noteManagedInstall({ id: installed.id, names: installed.names })
 }
 /**
  * 正在做「过期后自动重新检查再认领」的 key → 发起时的回包戳（代 × 目标代）：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环。

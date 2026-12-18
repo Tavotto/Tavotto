@@ -52,6 +52,7 @@ import {
 } from './projectPreparationStore'
 import { useRuntimeAssetStore } from './runtimeAssetStore'
 import { useScriptArgvStore } from './scriptArgvStore'
+import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from './uiStore'
 import { addRuntimePanelToCanvas, openFastEdit } from '@/store/workspace'
 import type { PanelObject } from '@/types/document'
@@ -709,16 +710,14 @@ describe('受管环境里的缺组件：先装后告知（ADR 0239 D4-3）', () 
     expect(mockAct).not.toHaveBeenCalled()
   })
 
-  it('报告里带 managed_install：通知轨胶囊说一次装了什么并给「撤销」；同一次安装不重复说', async () => {
+  it('报告里带 managed_install：通知轨常驻胶囊记下装了什么；同一次安装不重复记', async () => {
     mockCreate.mockResolvedValueOnce(done(['a'], 'att-1', 3, { managed_install: { id: 'g1:1', names: ['lmfit'] } }))
     await open()
-    const ui = useUiStore.getState()
-    expect(ui.status).toMatchObject({ key: 'engine.managedInstallDone' })
-    expect(ui.statusAction?.label).toMatchObject({ key: 'engine.managedInstallUndo' })
-    useUiStore.getState().setStatus(null)
+    expect(useEnvStore.getState().managedInstallNotice).toMatchObject({ id: 'g1:1', names: ['lmfit'] })
+    useEnvStore.getState().dismissManagedInstallNotice()
     mockGet.mockResolvedValueOnce(done(['a'], 'att-1', 4, { managed_install: { id: 'g1:1', names: ['lmfit'] } }))
     await store().refresh(KEY)
-    expect(useUiStore.getState().status).toBeNull()
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
   })
 })
 

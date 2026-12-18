@@ -187,6 +187,13 @@ interface EnvState {
    * 环境重渲——缺的包于是又会走依赖弹窗。回 null 或一句失败原文。
    */
   revertAdoptedEnvironment: () => Promise<string | null>
+  /**
+   * 受管环境里刚装好了依赖（ADR 0239 D4-3，先装后告知）：通知轨上常驻一条「已为本次运行安装 …」+「撤销」，
+   * 用户关闭、撤销、换项目、或后端撤销窗口（30 分钟）过期才消失，不被后续状态顶掉。
+   */
+  managedInstallNotice: ManagedInstallNotice | null
+  noteManagedInstall: (notice: Omit<ManagedInstallNotice, 'token'>) => void
+  dismissManagedInstallNotice: () => void
   /** 撤销最近一次受管环境安装（ADR 0239 D4-3）；回 null = 已撤销，字符串 = 失败原因的界面句子 */
   undoManagedInstall: () => Promise<string | null>
   /**
@@ -202,6 +209,18 @@ interface EnvState {
 /** 「已改用你的环境」那条提示多久自己走（指针 / 焦点停在上面不走表，见 `NotificationRail`） */
 export const ADOPTED_NOTICE_MS = 12_000
 export const adoptedDismissTimer = createDismissTimer()
+
+/** 与后端 `managedenv.UNDO_TTL_S`（30 分钟）同一个窗口：期满胶囊自己收走 */
+export const MANAGED_INSTALL_NOTICE_MS = 30 * 60 * 1000
+let managedNoticeTimer: ReturnType<typeof setTimeout> | null = null
+
+export interface ManagedInstallNotice {
+  /** 后端 `managed_install.id`：同一次安装恒定 */
+  id: string
+  names: string[]
+  /** 每次新通知自增：同一条重复出现时 key 换掉 */
+  token: number
+}
 
 export interface AdoptedEnvironment {
   source: UserEnvironmentSource
@@ -342,6 +361,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   env: null,
   checkingEnvironment: false,
   adoptedEnvironment: null,
+  managedInstallNotice: null,
   log: '',
   installing: false,
   workdirConfirmation: null,
@@ -550,6 +570,17 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     adoptedDismissTimer.cancel()
     set({ adoptedEnvironment: null })
   },
+  noteManagedInstall: (notice) => {
+    if (managedNoticeTimer) clearTimeout(managedNoticeTimer)
+    set((s) => ({ managedInstallNotice: { ...notice, token: (s.managedInstallNotice?.token ?? 0) + 1 } }))
+    // 后端撤销窗口（`managedenv.UNDO_TTL_S`）过了，「撤销」已无处可去：胶囊随之收走
+    managedNoticeTimer = setTimeout(() => get().dismissManagedInstallNotice(), MANAGED_INSTALL_NOTICE_MS)
+  },
+  dismissManagedInstallNotice: () => {
+    if (managedNoticeTimer) clearTimeout(managedNoticeTimer)
+    managedNoticeTimer = null
+    set({ managedInstallNotice: null })
+  },
   revertAdoptedEnvironment: async () => {
     const epoch = projectEpoch
     const error = await get().setProjectPython(null)
@@ -567,9 +598,13 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     try {
       await undoManagedInstallRequest()
     } catch {
-      return epoch === projectEpoch ? formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors')) : null
+      if (epoch !== projectEpoch) return null
+      // 窗口过期 / 登记已失效 / 有脚本在运行：说一句失败；这条通知的撤销入口没有下文了，收走
+      get().dismissManagedInstallNotice()
+      return formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors'))
     }
     if (epoch !== projectEpoch) return null
+    get().dismissManagedInstallNotice()
     // 与「改回」同：后端已关掉本项目的会话；每个在用的面板都要按撤销后的环境重建
     await restaleProjectRenders(epoch)
     return null
@@ -799,6 +834,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
         rewriteSkipped: [],
         rewriteError: null,
         adoptedEnvironment: null,
+        managedInstallNotice: null,
         checkingEnvironment: false,
       })
     else
@@ -812,6 +848,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
         rewriteSkipped: [],
         rewriteError: null,
         adoptedEnvironment: null,
+        managedInstallNotice: null,
         checkingEnvironment: false,
       })
     void get().refresh()
