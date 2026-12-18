@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -430,6 +431,14 @@ def test_quick_layout_success_multi_sends_one_done_event(api, sent, monkeypatch)
     m, client = api
     consent(sent)
     monkeypatch.setattr(m.engine_quicklayout, "plan", lambda *a, **k: {"ok": True, "panels": []})
+    real = pt.event_properties
+
+    def seven_seconds_later(run, outcome, reason, body, now):
+        # 耗时钉成 7 秒：慢机器上真实耗时会跨档（#3107 合并组实得 1_5s）。两头必须是同一只单调钟
+        assert run.t0 <= now <= time.monotonic()
+        return real(run, outcome, reason, body, run.t0 + 7.0)
+
+    monkeypatch.setattr(pt, "event_properties", seven_seconds_later)
     r = client.post(QL_URL, json=_ql_body(3))
     assert r.status_code == 200 and r.get_json()["ok"] is True
     (ev,) = results(sent)
@@ -440,7 +449,7 @@ def test_quick_layout_success_multi_sends_one_done_event(api, sent, monkeypatch)
         "none",
         3,
     )
-    assert p["elapsed_bucket"] == "lt_1s" and not any(p[k] for k in pt.UNMET_PROPS)
+    assert p["elapsed_bucket"] == "5_30s" and not any(p[k] for k in pt.UNMET_PROPS)
     assert telemetry.validate(EVENT, {k: v for k, v in p.items() if k in telemetry.EVENTS[EVENT]})
 
 
