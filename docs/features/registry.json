@@ -1495,8 +1495,8 @@
       "status": "active",
       "platform": "both",
       "summary": {
-        "zh-CN": "界面语言切换（中文 / 英文）：当场生效、刷新后保持",
-        "en-US": "Switch the UI language (Chinese / English): applies at once and survives a reload"
+        "zh-CN": "界面语言切换（中文、英文，以及日、韩、繁中、西、法、德、葡、俄、意九门）：当场生效、刷新后保持",
+        "en-US": "Switch the UI language (Chinese, English and nine more: Japanese, Korean, Traditional Chinese, Spanish, French, German, Portuguese, Russian, Italian): applies at once and survives a reload"
       },
       "entry": "设置 →「常规」→ 语言",
       "e2e": [
@@ -1511,6 +1511,10 @@
         {
           "spec": "i18n.spec.ts",
           "title": "界面语言 en-US › 刷新之后仍是这门语言（手动选择压过系统语言）"
+        },
+        {
+          "spec": "i18n.spec.ts",
+          "title": "界面语言 ja-JP › 刷新之后仍是这门语言（手动选择压过系统语言）"
         }
       ],
       "desktop_manual": [
