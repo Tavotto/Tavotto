@@ -1592,6 +1592,9 @@ class BridgeRun:
                 else {}
             ),
             **({"missing_read": self.missing_read} if self.missing_read else {}),
+            # 脚本跑完之后的屏障（`script_end`）才有：观察已在 `freeze_inputs` 定格。桌面端据此补齐 native 成功记录的
+            # helper / 数据依据，不必等界面再发一次 build（桌面拥有的会话界面不 build，#1047 / ADR 0239 D2）
+            **({"observed_inputs": self.inputs_report} if self.inputs_report is not None else {}),
         )
         try:
             while not self.released:

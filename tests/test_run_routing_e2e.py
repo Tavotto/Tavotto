@@ -259,7 +259,7 @@ def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_s
     tmp_path,
 ):
     """#1047：成功收口在 `plt.show()` 屏障上——脚本还没跑完，之后还可能再读，那时的观察不是全部输入，记录先不沿用；
-    界面放行、脚本跑完后在结束屏障上 build 一次，按计划号补齐依据，之后重开才直达 native。"""
+    界面放行、脚本跑完停在结束屏障上，按计划号补齐依据（不需要再 build），之后重开才直达 native。"""
     proj, log = _project(tmp_path, DYNAMIC_SHOW)
     with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
         final = _settled(app, _run(app, _create(app)))
@@ -279,10 +279,13 @@ def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_s
         while not _at_script_end() and time.time() < deadline:
             time.sleep(0.2)
         assert _at_script_end(), "脚本没有跑到结束屏障"
-        assert _reopen(app)["plan"]["route"]["reason"] == "ordinary_plot", "还没在结束屏障上 build"
 
-        app.call(f"/api/native/sessions/{sid}/build", {}, timeout=60)
+        # 界面不会替桌面拥有的会话再 build（`nativeSessionStore.build`）：依据由结束屏障的 barrier 帧自带，不发 build 也补齐（ADR 0239 D2）
+        deadline = time.time() + 30
         route = _reopen(app)["plan"]["route"]
+        while route["reason"] != "previous_successful_profile" and time.time() < deadline:
+            time.sleep(0.3)
+            route = _reopen(app)["plan"]["route"]
         assert (route["execution"], route["reason"]) == ("native", "previous_successful_profile")
 
 
