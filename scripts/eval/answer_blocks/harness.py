@@ -30,6 +30,10 @@ import tempfile
 import time
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
 
@@ -194,7 +198,7 @@ def report(args: argparse.Namespace) -> None:
         dropped = sum(len(r.get("dropped") or []) for r in rs)
         fallback = [r for r in rs if _kind(r) is None]
         concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
-        misuse = [r for r in concept if _kind(r) not in ("text", "none")]
+        misuse = [r for r in concept if _kind(r) not in ("text", "none", None)]  # 失败（None）已计入退回，不重复算误用
         four = [r for r in rs if tasks[r["id"]]["cat"] in FOUR]
         hit = [r for r in four if _kind(r) in tasks[r["id"]]["expect"]]
         # 「先问清」（Desk c-4613c54435）：只该出表单的题（期望只有 ask）命中率；对照指令（control）不该反问

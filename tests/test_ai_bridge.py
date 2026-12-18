@@ -62,6 +62,8 @@ def test_capabilities_shape(client, monkeypatch):
         "ai_fix_available",
         # 「改图前先给我看修改方案」开关（ADR 0206 PR 4，只在 app 层并入；默认开）
         "change_plan_enabled",
+        # 提问回答用结构块（ADR 0245，只在 app 层并入；默认关）
+        "answer_blocks_enabled",
         # 「转换时允许 AI 不受沙盒限制」（#1631）只在 Windows 并入
         *(("convert_unsandboxed_windows",) if app_module._IS_WINDOWS else ()),
     }
