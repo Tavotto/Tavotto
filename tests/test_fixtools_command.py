@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -1124,19 +1125,27 @@ def test_real_tier1_failure_does_not_escalate_to_tier2(box, real_sandbox, monkey
 def test_a_background_grandchild_is_stopped_before_the_tool_returns(box, outside):
     """P1：命令起了后台孙进程后自己正常退出——工具返回前整棵树已结束，孙进程稍后改不了脚本（第②档核对放锁之后也改不了）。"""
     fig = put(box.proj / "plot.py", b"original\n")
+    # 「没有等后台任务跑完」按事件判，不按墙钟上限（#2991：慢机器上 1.0 s 会假红）：孙进程跑完会留下 done；
+    # 它在项目外，工具对项目的核对 / 还原碰不到它
+    done = box.tmp / "grandchild-done"
     bg = (
         "import subprocess, sys\n"
-        f"subprocess.Popen([sys.executable, '-c', \"import time; time.sleep(1.2); open({str(fig)!r}, 'ab').write(b'late')\"])\n"
+        f"p = subprocess.Popen([sys.executable, '-c', \"import time; time.sleep(60); open({str(done)!r}, 'w').close(); open({str(fig)!r}, 'ab').write(b'late')\"])\n"
+        "print('grandchild=%d' % p.pid, flush=True)\n"
     )
     ctx = change_ctx(box)
     args = {"argv": _py(bg), "timeout_s": 30}
     if outside:
         args.update(outside_sandbox=True, reason="r")
-    t0 = time.monotonic()
     r = call(ctx, "run_command", args)
     assert not r.is_error and "processes_left" not in r.content, r.content
-    assert time.monotonic() - t0 < 1.0  # 没有等后台任务跑完
-    time.sleep(2.5)
+    pid = re.search(r"grandchild=(\d+)", r.content)[1]
+    # 返回的这一刻孙进程已经不在（或只剩不能执行的僵尸）：它以后也改不了脚本
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True, encoding="utf-8"
+    ).stdout
+    assert state.strip()[:1] in ("", "Z"), state
+    assert not done.exists()
     assert fig.read_bytes() == b"original\n"
 
 

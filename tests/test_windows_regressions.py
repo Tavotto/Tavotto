@@ -4849,6 +4849,51 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
     monkeypatch.setattr(atomicio.os, "replace", real_replace)
 
 
+def test_every_registration_path_survives_a_brief_windows_sharing_violation(tmp_path, monkeypatch):
+    """合并组 run 50261065084：脚本跑成功了，登记撞上一瞬的 WinError 5，准备会话落成 partial。重试在 `discover.register`
+    里，试运行 / 准备会话 / R 取图共用；每次重读注册表，中间别的进程登记的脚本不丢。"""
+    from tavotto.engine import atomicio, discover
+
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    path = tmp_path / "tavotto_registry.json"
+    real_replace, calls, written = os.replace, [], []
+
+    def flaky(src, dst):
+        if Path(dst) == path:
+            calls.append(dst)
+            if len(calls) == 1:
+                other = {"other.py": {"entry": "main", "stems": ["b"]}}
+                path.write_text(json.dumps({"version": 1, "scripts": other}), encoding="utf-8")
+            if len(calls) <= 2:
+                raise _SharingViolation(5)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky)
+    discover.register(tmp_path, "fig.py", ["a"], on_written=written.append)
+    scripts = json.loads(path.read_text(encoding="utf-8"))["scripts"]
+    assert scripts["fig.py"]["stems"] == ["a"] and scripts["other.py"]["stems"] == ["b"]
+    assert len(calls) == 3 and len(written) == 1
+
+
+def test_conversion_state_write_survives_a_status_poll_holding_the_file(tmp_path, monkeypatch):
+    """合并组 run 50242354169：轮询正读着 meta.json，落 ready 的替换被拒，已成功的转换变成 failed。"""
+    from tavotto.engine import ai_convert, atomicio
+
+    monkeypatch.setattr(atomicio.time, "sleep", lambda _s: None)
+    real_replace, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(dst)
+        if len(calls) <= 2:
+            raise _SharingViolation(5)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky)
+    ai_convert._write_meta(tmp_path, {"state": "ready"})
+    assert json.loads((tmp_path / ai_convert.META_NAME).read_text("utf-8")) == {"state": "ready"}
+    assert len(calls) == 3
+
+
 # --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
 #: 真实数据目录的长度按这么多字符算：`%LOCALAPPDATA%\Tavotto` = `C:\Users\<用户名>\AppData\Local\Tavotto`，31 + 用户名；
 #: 80 = 用户名 49 字符（Windows 本地账户名上限 20，域账户 / 重定向的配置文件更长，这里再放宽）

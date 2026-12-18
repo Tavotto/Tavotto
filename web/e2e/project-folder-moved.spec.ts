@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { addSecondFigure, expect, freePort, test, waitForDocumentReady } from './fixtures'
+import { addSecondFigure, expect, freePort, moveDir, test, waitForDocumentReady } from './fixtures'
 
 /**
  * 项目文件夹被改名 / 挪走之后（B4）：后端不再把原路径重建成只有 `tavottofile/` 的空壳，
@@ -42,7 +42,7 @@ test('改名项目文件夹后继续编辑：原路径不被重建；重新选�
     await expect.poll(() => objectCount(project, dir), { timeout: 30_000 }).toBe(1)
 
     // ---- 打开之后在访达里改名 ----
-    renameSync(project, renamed)
+    await moveDir(project, renamed, 30_000)
 
     // ---- 接着改：顶栏给出口，原路径不被重建 ----
     await addSecondFigure(page)

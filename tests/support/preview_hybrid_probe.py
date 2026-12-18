@@ -258,6 +258,15 @@ def case_lifecycle(n: int) -> dict:
         sess.do_export(fx.STEM, [], str(exp), fmt="svg")
         out["export"] = _svg_stats(exp.read_text(encoding="utf-8"))
         out["rasterized_after_export"] = [m.get_rasterized() for m in meshes]
+
+        # 分析器自身的开销取几次热 render 里最快的一次：单次墙钟在满载的托管机上会混进调度停顿
+        # （12-18 合并组 run 50216703252：1.111 ms 对 1.0 上限）。放在最后，不影响上面的任何读数。
+        samples = [timings["preview_plan_ms"]]
+        for _ in range(4):
+            again: dict = {}
+            sess.do_render(fx.STEM, [], timings=again, inline_svg=False, preview={})
+            samples.append(again["preview_plan_ms"])
+        out["preview_plan_ms_samples"] = samples
         plt.close(fig)
     return out
 
