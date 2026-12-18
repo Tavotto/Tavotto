@@ -392,8 +392,8 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
     if (action === 'connect') requestConnectAi({ onConnected: () => void store().regenerate(entry.key) })
     else if (action === 'dismiss') store().dismiss(entry.key)
     else if (action === 'restore') void store().restoreScript(entry.key)
-    // 单次额度用完：直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案
-    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true })
+    // 单次额度用完：自动接力没打开时直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案；打开了就也先出方案卡
+    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true, unlessRelay: true })
     else if (action === 'script') void store().runScript(entry.key)
     else void store().regenerate(entry.key)
   }

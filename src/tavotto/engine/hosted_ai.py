@@ -280,7 +280,30 @@ def open_task(kind: str) -> TaskGrant:
     """开一个网关任务；失败一律抛 `HostedError`（没有联网实现 = `disabled`）。"""
     if _impl is None:
         raise HostedError("disabled")
-    return _impl.open_task(kind)
+    grant = _impl.open_task(kind)
+    if kind == "figure_edit":
+        note_request_budget(grant.request_budget_micro)
+    return grant
+
+
+# 自动接力是否已由服务器打开（ADR 0243 §五 18）：只记「最近一次成功开的改图任务（`figure_edit`）」网关下发的请求预算；
+# 别的任务类型、开任务失败都不改它。没记到过 = 关（进程刚启动、还没开过内置 AI 的改图任务时按关处理，行为与今天一致）
+_request_budget_lock = threading.Lock()
+_last_request_budget = 0
+
+
+def note_request_budget(micro: object) -> None:
+    global _last_request_budget
+    with _request_budget_lock:
+        _last_request_budget = (
+            micro if isinstance(micro, int) and not isinstance(micro, bool) and micro > 0 else 0
+        )
+
+
+def relay_open() -> bool:
+    """网关最近一次给改图任务的请求预算 > 0（接力打开）。只看服务器给的值，不联网。"""
+    with _request_budget_lock:
+        return _last_request_budget > 0
 
 
 def close_task(grant: TaskGrant) -> None:

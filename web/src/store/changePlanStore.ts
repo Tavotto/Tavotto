@@ -10,6 +10,7 @@ import {
   stopChangePlan,
   reportAgentPlanApplied,
   getChangePlan,
+  getChangePlanRelayOpen,
   reviseChangePlan,
   restoreChangePlanScript,
   undoChangePlanScript,
@@ -26,7 +27,7 @@ import { currentStandard } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
 import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
-import { writeChangePlanCache } from '@/lib/changePlanSwitch'
+import { changePlanEnabled, writeChangePlanCache } from '@/lib/changePlanSwitch'
 import type { ChangeGroup } from '@/lib/vectorChanges'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { isCanvasCovered } from './canvasCover'
@@ -196,6 +197,15 @@ export interface Fallthrough {
   code: string
 }
 export const isFallthrough = (x: unknown): x is Fallthrough => typeof x === 'object' && x !== null && (x as Fallthrough).kind === 'fallthrough'
+
+/**
+ * 「改脚本来做」要不要也先出方案卡（ADR 0243 §七 28–29）：**发送 / 点击那一刻**问后端——「方案卡开关」开着、本次选的是内置 AI、
+ * 且服务器已打开自动接力（请求预算 > 0）才为 true。关着 / 自填连接 / 旧网关缺字段 / 读不到一律 false，保持今天直接改脚本的行为。
+ */
+export async function relayOpenNow(): Promise<boolean> {
+  if (!changePlanEnabled(useAiStore.getState().caps)) return false
+  return getChangePlanRelayOpen(currentRunSelection().connection)
+}
 
 export const ASSISTANT_FALLTHROUGH_CODES: ReadonlySet<string> = new Set([
   'change_plan_no_connection',
@@ -493,7 +503,8 @@ interface ChangePlanState {
   /** 把这条助手指令交给现有的改脚本路径（`aiStore.start`）：「改脚本做剩下的」/ 全部都要改脚本时自动续走 / 失败后的「改脚本做」 */
   /** 助手来源：把这条指令转给画布矢量那条路（用户点「改在画布上加」；选区里没有矢量对象也能走）→ 是否发出去了 */
   runCanvasAnnotate: (key: string) => boolean
-  runScript: (key: string, opts?: { legacyOnly?: boolean }) => Promise<boolean>
+  /** `legacyOnly` = 直接改脚本（不出方案卡）；`unlessRelay` = 但接力已打开时仍先出方案卡（额度失败卡的「改脚本来做」） */
+  runScript: (key: string, opts?: { legacyOnly?: boolean; unlessRelay?: boolean }) => Promise<boolean>
   /** 失败后「重试」/ 图改过后「重新生成」：用同一份请求再来一份，旧卡换成新卡 */
   /** `acceptSourceDiffers`：按脚本当前输出继续（带上后端回的那一对摘要）；缺省 = 原请求再来一次 */
   regenerate: (key: string, opts?: { acceptSourceDiffers?: { file: string; script: string } }) => Promise<string | null>
@@ -1137,7 +1148,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       if (busy || pending.has(panelId)) return null
       pending.add(panelId)
       try {
-        const out = await start(panelId, req, fallback, false)
+        // 超过图内方案上限的长请求（只在自动接力打开时才会走到这里）：直接出脚本方案，不先发一次注定被拒的图内方案请求
+        const long = typeof req.instruction === 'string' && req.instruction.length > MAX_ASSISTANT_INSTRUCTION
+        const out: string | null | Fallthrough = long ? { kind: 'fallthrough', code: 'invalid_change_plan' } : await start(panelId, req, fallback, false)
         if (!isFallthrough(out)) return out
         // 连接本身用不了：脚本方案同样要模型，走不通——直接落回旧路径，不发注定失败的脚本方案请求
         if (CONNECTION_UNUSABLE_CODES.has(out.code)) return out
@@ -1178,6 +1191,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     },
 
     runScript: async (key, opts) => {
+      // 额度失败卡的「改脚本来做」：接力已打开就也先出方案卡（点应用才写），没打开保留 #2975 的直接改脚本退路
+      if (opts?.legacyOnly && opts.unlessRelay && (await relayOpenNow())) opts = { ...opts, legacyOnly: false }
       const e = get().entries[key]
       // 审阅来源：只能由用户点按钮走到这里（没有任何自动续走），交给「审阅意见 → 脚本方案」
       if (e && e.from !== 'assistant' && !isCanvasPlan(e)) return runReviewScript(key)

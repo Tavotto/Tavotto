@@ -16649,7 +16649,13 @@ def api_change_plans_create():
                 return _change_plan_error("invalid_change_plan")
             plan_intent = "todos"
             instruction = engine_changeplan.TODOS_INTENT_INSTRUCTION
-        comments = engine_changeplan.assistant_comments(instruction, body.get("target"))
+        comments = engine_changeplan.assistant_comments(
+            instruction,
+            body.get("target"),
+            engine_changeplan.MAX_SCRIPT_INSTRUCTION_CHARS
+            if script_mode
+            else engine_changeplan.MAX_INSTRUCTION_CHARS,
+        )
     elif script_mode:
         # 审阅方案卡上用户点「改脚本做剩下的」（ADR 0206 修订 2026-11-26）：只认「来源方案 id + 意见 id」，
         # 意见原文取自后端存档的那份方案，请求里再带任何意见文字 / 指令 / 分享记录一律拒绝
@@ -18406,6 +18412,23 @@ def _change_plan_view(ctx, plan_id: str):
         out["code"] = "change_plan_empty"
         out["error"] = engine_changeplan.MESSAGES["change_plan_empty"]
     return jsonify(out)
+
+
+@app.get("/api/change-plans/relay")
+def api_change_plans_relay():
+    """「改脚本来做」要不要也先出方案卡（ADR 0243 §七 28–29）：自动接力已由服务器打开 **且** 本次选的是内置 AI 连接才为 true。
+    只读本进程里记的网关下发值，不联网；没带 `connection`、连接解析不了、自填 Key / 订阅连接、没记到过预算（旧网关 / 预算 0）一律 false。"""
+    cid = request.args.get("connection")
+    open_ = False
+    if isinstance(cid, str) and cid and engine_hosted_ai.relay_open():
+        try:
+            _agent, picked = engine_ai.resolve_connection(cid)
+            open_ = engine_hosted_ai.is_hosted(picked)
+        except engine_ai_connections.ConnectionRefused:
+            open_ = False
+    resp = jsonify({"open": open_})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/change-plans/<plan_id>")

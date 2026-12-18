@@ -221,7 +221,7 @@ it('失败卡：一句灰字 + 一个下一步（没连 AI → 连接 AI；额�
   const runScript = vi.fn(async () => true)
   useChangePlanStore.setState({ runScript })
   act(() => act1().click())
-  expect(runScript).toHaveBeenCalledWith('a', { legacyOnly: true })
+  expect(runScript).toHaveBeenCalledWith('a', { legacyOnly: true, unlessRelay: true })
 
   put(fail('change_plan_native_unsupported'))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)

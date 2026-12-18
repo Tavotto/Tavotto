@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import '@/hooks/useServerEvents' // 注册会话收尾提示（setAiSettledNotifier）
-import { aiRun, ApiError, createChangePlan, EngineError, fetchAiRequest, fetchAiSession, getChangePlan, supersedeChangePlan } from '@/lib/api'
+import { aiRun, ApiError, createChangePlan, EngineError, fetchAiRequest, fetchAiSession, getChangePlan, getChangePlanRelayOpen, supersedeChangePlan } from '@/lib/api'
 import { __resetWriteStampForTests } from '@/lib/aiDraft'
 import { createDraftBackend } from '@/test/aiDraftBackend'
 import { setCurrentProjectId } from '@/lib/session'
@@ -29,6 +29,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchAiSession: vi.fn(),
   createChangePlan: vi.fn(),
   getChangePlan: vi.fn(),
+  getChangePlanRelayOpen: vi.fn(),
   supersedeChangePlan: vi.fn(),
 }))
 
@@ -94,6 +95,7 @@ beforeEach(async () => {
   vi.mocked(fetchAiRequest).mockRejectedValue(new TypeError('down')) // 默认读不到：还原出的未确认提交自动收尾时保持未确认（各用例按需改写）
   vi.mocked(createChangePlan).mockReset().mockResolvedValue({ plan_id: 'pl1', state: 'running' })
   vi.mocked(getChangePlan).mockReset().mockResolvedValue({ plan_id: 'pl1', state: 'running', phase: 'model' })
+  vi.mocked(getChangePlanRelayOpen).mockReset().mockResolvedValue(false)
   useChangePlanStore.getState().clear()
   vi.mocked(fetchAiSession).mockReset()
   vi.mocked(fetchAiSession).mockRejectedValue(new ApiError('nf', 404, {})) // 后端明确没有详情：凭摘要往下走
@@ -327,5 +329,87 @@ describe('发送路由', () => {
       vi.useRealTimers()
     }
     expect(input().value).toBe('A 的新稿')
+  })
+})
+
+describe('自动接力打开时，原本直写脚本的入口也先出方案卡（ADR 0243 §七 28）', () => {
+  // 助手面板发送时才问接力状态（后端核对内置 AI 与服务器预算）；这里直接桩后端的答复
+  const LONG = '把标题改成加粗。' + '再说明一下。'.repeat(500) // 约 3000 字：超过图内方案的 2000 字上限
+
+  it('超过 2000 字：接力打开 → 直接出脚本方案（mode=script，不先发被拒的图内方案、不起改脚本会话）；接力没打开 → 照旧直接改脚本', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    await sendText(LONG)
+    expect(aiRun).not.toHaveBeenCalled()
+    expect(createChangePlan).toHaveBeenCalledOnce()
+    expect(vi.mocked(createChangePlan).mock.calls[0][0]).toMatchObject({ mode: 'script', source: 'assistant', instruction: LONG })
+  })
+
+  it('超过 2000 字、接力没打开：直接改脚本，不发方案请求（与今天一致）', async () => {
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await sendText(LONG)
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+  })
+
+  it('超过 8000 字：接力打开也照旧直接改脚本（脚本方案收不下）', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await sendText('a'.repeat(8001))
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+  })
+
+  it('失败后的「重试」（钉着那一次的目标）：接力打开 → 出脚本方案；没打开 → 原样重发', async () => {
+    // 先让一次直接改脚本发送失败（接力没打开），再打开接力点「重试」
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await mount()
+    be.setPendingWriteFails(true) // 直写那条路的账本写不进：发送失败，出「重试」
+    await typeText(LONG)
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(q('[data-ai-error="send"]')).toBeTruthy()
+    expect(aiRun).not.toHaveBeenCalled()
+    expect(createChangePlan).not.toHaveBeenCalled()
+    be.setPendingWriteFails(false)
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    await click(q('[data-ai-retry]'))
+    await settle()
+    expect(aiRun).not.toHaveBeenCalled() // 重试没有再走直写
+    expect(createChangePlan).toHaveBeenCalledOnce()
+    expect(vi.mocked(createChangePlan).mock.calls[0][0]).toMatchObject({ mode: 'script', source: 'assistant' })
+  })
+
+  it('附了参考图：接力打开也照旧改脚本（脚本方案没有附件通道，本期未收口）', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await mount()
+    await typeText('照这张图的风格')
+    const { useAiAttachStore, attachTargetKey } = await import('@/store/aiAttachStore')
+    useAiAttachStore.setState({
+      byTarget: { [attachTargetKey('pa', 'Fig1.pdf')]: [{ key: 'k1', serverId: 'srv1', kind: 'image', name: 'a.png', ext: 'png', status: 'ready' } as never] },
+    } as never)
+    await settle()
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+  })
+
+  it('方案卡开关关着：接力打开也照旧直接改脚本，且根本不去问接力状态', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    useAiStore.setState({ caps: capsOf([agentCaps()], { change_plan_enabled: false }) })
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await sendText(LONG)
+    expect(getChangePlanRelayOpen).not.toHaveBeenCalled()
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+  })
+
+  it('接力状态读不到（后端 / 网络异常）：当没打开，直接改脚本', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(false)
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await sendText(LONG)
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
   })
 })

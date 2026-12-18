@@ -89,7 +89,7 @@ import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { previousTurnOf } from '@/lib/previousTurn'
 import { useAssetStore } from '@/store/assetStore'
 import { engineTransport } from '@/lib/engineTransport'
-import { canSupplement, isFallthrough, sourceOf, useChangePlanStore } from '@/store/changePlanStore'
+import { canSupplement, isFallthrough, relayOpenNow, sourceOf, useChangePlanStore } from '@/store/changePlanStore'
 import { DataChatThread, useHasDataChat } from './DataChatThread'
 import { useElasticComposerEdge } from './ElasticComposerEdge'
 
@@ -983,18 +983,20 @@ function AssistantPanelBody() {
       }
       // 只有输入框里发的才带参考图（历史里「重新发送 / 重试」的是那一轮的原话）；还在上传的图等它们落定
       // 先出修改方案卡（ADR 0206 PR 4）：判据在 `assistantUsesPlan`；后端同步说「这条路不适用」时落回下面照旧的改脚本路径
-      if (
-        assistantUsesPlan({
-          enabled: changePlanEnabled(caps),
-          source,
-          pinned: !!pinned,
-          hasRefs: source === 'composer' && refItems.length > 0,
-          length: text.length,
-          panel,
-          embedded: !!engineTransport(),
-          planBusy,
-        })
-      ) {
+      const route = {
+        enabled: changePlanEnabled(caps),
+        source,
+        pinned: !!pinned,
+        hasRefs: source === 'composer' && refItems.length > 0,
+        length: text.length,
+        panel,
+        embedded: !!engineTransport(),
+        planBusy,
+      }
+      // 失败后的重试 / 超过 2000 字：自动接力没打开时照旧直接改脚本；打开了（服务器预算 > 0 且是内置 AI）也先出方案卡（ADR 0243 §七 28）
+      const viaPlan = assistantUsesPlan(route) || (assistantUsesPlan(route, { relay: true }) && (await relayOpenNow()))
+      if (projectMoved()) return // 问接力状态的途中切了项目：作废
+      if (viaPlan) {
         const planned = await useChangePlanStore.getState().requestFromAssistant(
           panel.id,
           {
