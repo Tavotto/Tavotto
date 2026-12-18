@@ -68,6 +68,8 @@ ENVIRONMENT_MUTATING = "environment_mutating"
 ENVIRONMENT_IN_USE_BY_NATIVE = runcodes.ENVIRONMENT_IN_USE_BY_NATIVE_SESSION
 
 _lock = threading.Lock()
+#: 与 `_lock` 同一把锁：独占改动（`mutating()`）结束时叫醒等它的人（`wait_while_mutating`）
+_released = threading.Condition(_lock)
 #: env_key -> 这次改动的 owner key（受管环境先拿锁、后建解释器，所以一次
 #: 改动可能登记两个 env_key，靠 owner 归属清理）。
 _mutating: dict[str, str] = {}
@@ -106,6 +108,18 @@ def env_key_of(python: str) -> str:
 def is_mutating(python: str) -> bool:
     with _lock:
         return bool(python) and env_key_of(python) in _mutating
+
+
+def wait_while_mutating(python: str, timeout: float) -> bool:
+    """等这个解释器上的独占改动结束（至多 `timeout` 秒）；回 True = 此刻没有改动在占着它。
+
+    给「会话被池收走、请求一个字节没发」的重取用（撤销受管安装，ADR 0239 D4-3）：收它的那个事务此刻可能还握着
+    租约，马上重取只会撞上 `environment_mutating`；等它交接完再取，就落在撤销后的环境上。"""
+    if not python:
+        return True
+    k = env_key_of(python)
+    with _released:
+        return _released.wait_for(lambda: k not in _mutating, timeout)
 
 
 def is_mutating_key(key: str) -> bool:
@@ -253,6 +267,7 @@ def mutating(key: str, python: str = ""):
             # 之后对这个环境的任何操作都被判成"正在安装"。
             for k in [k for k, owner in _mutating.items() if owner == key]:
                 _mutating.pop(k, None)
+            _released.notify_all()
 
 
 @contextlib.contextmanager
@@ -318,3 +333,4 @@ def reset_for_tests() -> None:
         _native.clear()
         _retained.clear()
         _inspecting.clear()
+        _released.notify_all()

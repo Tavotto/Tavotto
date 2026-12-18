@@ -4858,7 +4858,36 @@ class WorkerdWorker:
         idle_timeout: float | None = None,
         input_declaration: dict | None = None,
     ) -> dict:
-        with hold(self), _ExecutionWatch(self, op) as watch:
+        with hold(self):
+            if getattr(self, "_evicted", False):
+                # 与 EngineWorker 拿到锁后的那道检查同义：池在调用方取到会话之后把它收了（撤销受管安装，
+                # `retire_idle_workers_using`）。先进 `hold()` 再看牌，与收的一方「先立牌再判 `_holds`」成对，不留空当；
+                # 请求一个字节都没发，带 `extra["evicted"]`，调用方换会话重来是安全的
+                err = WorkerError(
+                    "同时在画的图太多，这张还没开始画，再试一次就好。", "", code="session_dead"
+                )
+                err.extra = {"evicted": True}
+                raise err
+            return self._call_watched(
+                op,
+                timeout,
+                stem=stem,
+                payload=payload,
+                idle_timeout=idle_timeout,
+                input_declaration=input_declaration,
+            )
+
+    def _call_watched(
+        self,
+        op: str,
+        timeout: float,
+        *,
+        stem: str | None = None,
+        payload: dict | None = None,
+        idle_timeout: float | None = None,
+        input_declaration: dict | None = None,
+    ) -> dict:
+        with _ExecutionWatch(self, op) as watch:
             if watch.key is not None:
                 payload = {**(payload or {}), "execution_watch": watch.key}
             return self._call_observed(
@@ -5916,6 +5945,49 @@ def shutdown_workers_using(python: str) -> int:
     """
     with _lock:
         keys = [k for k, w in _workers.items() if same_python(w.python, python)]
+        victims = _detach_for_retirement(keys)
+        _remember_retirements(victims)
+    for key, w in victims:
+        threading.Thread(target=_shutdown_retired, args=(key, w), daemon=True).start()
+    return len(victims)
+
+
+def _worker_busy(w) -> bool:
+    """这条会话此刻有请求在飞：EngineWorker 的请求持着 `w.lock`；WorkerdWorker 的 `lock` 只是兼容占位、请求期间并不持有，
+    它的在飞请求由 `hold()` 计数（`_call` 里）。
+
+    「取到会话、还没发第一条请求」的租约（`ACQUIRE_LEASE`）**不算**：普通渲染每次取会话都立一个，命中缓存就不发请求、
+    租约挂满 30 秒——拿它判在用，跑完脚本半分钟内撤销都会被拒（#3107 e2e）。那个窗口由 `retire_idle_workers_using`
+    在句柄上关：先立 `_evicted` 再判，迟到的请求一个字节不写、按 LRU 淘汰同一条路换会话重来。"""
+    return w.lock.locked() or getattr(w, "_holds", 0) > 0
+
+
+def busy_workers_using(python: str) -> int:
+    """池里用这条解释器、此刻有人在用的 worker 数（`_worker_busy`）。"""
+    with _lock:
+        return sum(
+            1 for w in _workers.values() if same_python(w.python, python) and _worker_busy(w)
+        )
+
+
+def retire_idle_workers_using(python: str) -> int | None:
+    """用这条解释器的 worker **全都空闲**才收，回收了几个；有一条在用就一个都不收、回 `None`。
+
+    「判空闲」与「摘出池」在同一把 `_lock` 里：判定之后不会有调用方再从表里取到它们（取会话也走 `_lock`），
+    不留「判完空闲、又来一个请求、随后被收掉」的窗口。收尾（优雅关停）与 `shutdown_workers_using` 同一条异步路径。"""
+    with _lock:
+        keys = [k for k, w in _workers.items() if same_python(w.python, python)]
+        ws = [_workers[k] for k in keys]
+        # 先立牌、再判在用——与请求方「先占（拿 `w.lock` / 进 `hold()`）、再看 `_evicted`」成对：两边都是先写后读，
+        # 必有一方看见对方。判在用之后才来的请求看见牌，按 LRU 淘汰那条路一个字节不写、换会话重来（`extra["evicted"]`）；
+        # 已经占上的，这里看得见、整体放弃并把牌摘回原样
+        prior = [getattr(w, "_evicted", False) for w in ws]
+        for w in ws:
+            w._evicted = True
+        if any(_worker_busy(w) for w in ws):
+            for w, was in zip(ws, prior):
+                w._evicted = was
+            return None
         victims = _detach_for_retirement(keys)
         _remember_retirements(victims)
     for key, w in victims:

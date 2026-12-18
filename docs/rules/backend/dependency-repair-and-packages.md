@@ -247,7 +247,19 @@ order: 160
   磁盘上多个包不会让已经起来的解释器看见它。
 - **用户环境上的安装只进不退**：本轮禁止任何自动 `pip uninstall`。取消之后
   对用户 `.venv` **不假装完整 rollback**，如实说「可能已发生部分修改」；
-  受管环境标 incomplete、下次重建。
+  受管环境标 incomplete、下次重建。**受管环境的联合安装例外地可撤销**（ADR 0239 D4-3，见下条）：撤销不是 `pip uninstall`，是整代切回。
+- **撤销一次受管安装 = 切回被取代的那一代**（`deprepair._GenerationJob.undoable`，只有联合准备的界面路径为真；修复会话 / 重建 / 单包修复 / 包管理首装不登记）：
+  `_commit_generation` 在 `managedenv.activate(..., undo=)` 的**同一次 manifest 提交**里登记 `undo = {generation（被取代的代，首代为空串）, to, at, names, ledger（安装前的账）, remembered（安装前的项目环境决策）}`。
+  上一代存在但不是 ready / 解释器不在就不登记（宁可没有撤销，也不留切不回去的承诺）。`managedenv.retire_unused` 不删登记保着的那一代；
+  登记**只对 `active == to` 且未过 `UNDO_TTL_S`（30 分钟）成立**——下一次换代（`activate` 不带 undo 即摘掉上一份）、原地改包（`_run_package_job` 成功后 `clear_undo`）、过期都使它作废，
+  被保的旧代随后由 `retire_unused` 回收（提交后另起一个守护定时器在期满时回收，进程退出则留到下次换代）。
+  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 在用（`pool.retire_idle_workers_using`：同一把 `pool._lock` 里**先立 `_evicted` 再判在用**，判出在用就整体放弃、牌摘回原样，否则摘出池；「在用」= 有请求在飞——EngineWorker 的 `lock` 被持有、WorkerdWorker 的 `hold()` 计数 > 0（其 `lock` 只是不持有的兼容占位）。取会话的租约 `ACQUIRE_LEASE` **不算**在用：普通渲染每次取会话都立、命中缓存就不发请求，拿它判会让跑完脚本 30 秒内的撤销全被拒。「取到了、还没发」的窗口在句柄上关：请求方先占（拿 `lock` / 进 `hold()`）再看 `_evicted`，与这里先立牌再判成对，迟到的请求一个字节不写、带 `extra["evicted"]` 换会话重来；重取前先 `envlease.wait_while_mutating` 等撤销事务交出环境租约（至多 60 秒，LRU 淘汰不占租约、立即返回），否则重取会撞上 `environment_mutating`，交接之后才落在撤销后的环境上）→ `dependency_install_busy`、
+  有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`，登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
+  通过后收掉新一代上的空闲 worker、`managedenv.revert_generation`（`active` 退回、账恢复、摘登记，同一次写）——首代撤销 = `active` 清空、状态 incomplete（「没有受管环境」，再装时照常建第一代）——
+  然后项目环境决策仅在仍指着被撤销那一代时恢复成安装前那份、`pool.reset_worker_python` / `invalidate_project`、回收新一代。端点 `POST /api/engine/environment/undo-install`（无请求体）。
+  准备报告的 `managed_install`（「已为本次运行安装 …」）在换代提交那一刻记进内存里的进度记录（`deprepair.managed_install_notice`），报告投影只读它、轮询零 I/O；
+  前端撤销被拒时只有「忙」（`dependency_install_busy` / `environment_in_use_by_native_session`）保留胶囊、说「请在运行结束后再撤销」，登记失效才收走。
+  看护 `tests/test_managed_install_undo.py`、`tests/test_workerd_pool.py`（迟到请求不发）、`web/src/components/notificationRail.test.tsx`。
 - **隐私**：安装日志两道脱敏（pip 特有的 index 地址与 URL 凭据归
   `deprepair._sanitize`，路径与密钥走 `diagnostics.redact_text` 那一份）；
   诊断只记 `custom_package_index: true/false`，**绝不记地址**。本轮**没有加
@@ -468,7 +480,7 @@ order: 160
   `pool.mutating_environment(..., shutdown=False)`——**不收掉旧代上的 worker**、不杀 native（有活跃 native 租约就拒绝
   开始 `environment_in_use_by_native_session`）；用户 venv 目标仍是解释器路径 key + `shutdown=True`（原地，ADR 0019 §八）。
 - **旧代留到没人用**：`managedenv.retire_unused(in_use=…)` 只删「不是 active、池里没 worker 用、没有 native 租约」的代；
-  事务开始与提交后各试一次；删不掉的留到下次。
+  事务开始与提交后各试一次；删不掉的留到下次。**例外**：撤销登记（`manifest.undo`，见上文「撤销一次受管安装」）保着的那一代在撤销保留期内不删；登记作废 / 过期时 `retire_unused` 顺手摘掉它再回收。
 - **argv / 文件唯一出处**：`pip_install_joint_argv`（`-r` / `-c` 指向 `write_plan_files` 从解析结构生成的两份文件，每行过
   `parse_intent` 形状关 + `requirement_string` 重新序列化，`--hash` 只在需求文件里；其余参数与单包路径逐字相同、没有
   `--upgrade`）、`pip_check_argv`。用户 venv 的联合安装同一份 argv、只装 delta、不并入 adapter。

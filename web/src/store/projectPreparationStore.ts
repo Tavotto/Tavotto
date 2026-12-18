@@ -322,6 +322,19 @@ function newer(cur: PreparationReport | null, next: PreparationReport): boolean 
 const targetGens = new Map<string, number>()
 /** Whether an execution token was actively observed or only a passive initial baseline. */
 const observedFigureExecutions = new Map<string, boolean>()
+
+/**
+ * 受管环境里装好了依赖（ADR 0239 D4-3，先装后告知）：同一次安装（`managed_install.id`）只在通知轨说一次——一句话 +「撤销」。
+ * 撤销 = 后端切回安装之前的那一代；撤销期满 / 已作废后报告里不再有 `managed_install`，胶囊的「撤销」点了只会得到失败一句。
+ * 文案是草稿，待维护者批准。
+ */
+const announcedManagedInstalls = new Set<string>()
+const announceManagedInstall = (report: PreparationReport) => {
+  const installed = report.managed_install
+  if (!installed || installed.names.length === 0 || announcedManagedInstalls.has(installed.id)) return
+  announcedManagedInstalls.add(installed.id)
+  useEnvStore.getState().noteManagedInstall({ id: installed.id, names: installed.names })
+}
 /**
  * 正在做「过期后自动重新检查再认领」的 key → 发起时的回包戳（代 × 目标代）：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环。
  * 只认**同一代**：换了项目 / 同一脚本换参数重开之后，旧恢复留下的标记不算数，新一代的点击照样能自动恢复；旧恢复收尾也只清自己那一代的标记
@@ -388,6 +401,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         ? { editing: [], editRenders: {}, ...(before?.session_id === report.session_id ? { restarted: false } : {}) }
         : {}),
     }))
+    announceManagedInstall(report)
     // 以后端报告为准恢复「自动进入编辑」（Codex #1044）：意图只由「打开并运行」的认领创建，报告里它还在（active / launched）、会话没跑完，
     // 而这个条目是从「打开并运行」入口打开的（刷新 / 切项目后重新打开）或认领响应丢了（`armMaybe`）——就是那次认领的延续，不依赖前端内存
     const cur = entry(key)
@@ -514,12 +528,23 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
     if (!rerun && !report.actions.some((a) => a.kind === 'run_when_ready')) return
     // 只有明确的「打开并运行」入口（脚本行 ▶ / 接入中心试运行）才在已跑完的会话上再跑；「继续」回到已有结果就复用它
     if (rerun && !allowRerun) return
-    // 只在卡片会说「可以运行了」（`ready`，没有要用户先看的事）时代认领：要先答的事（运行目录 / 环境 / 数据 / 必填参数）、要装的组件（用户该先看见
-    // 装什么、装到哪）、弹窗 / 来源不明的提醒、重启后重建的会话都停在各自的卡上，由用户点那张卡的主按钮（它同样是 run_when_ready）
+    // 只在卡片会说「可以运行了」（`ready`，没有要用户先看的事）时代认领：要先答的事（运行目录 / 环境 / 数据 / 必填参数）、
+    // 要装到用户自己环境里的组件（用户该先看见装什么、装到哪）、弹窗 / 来源不明的提醒、重启后重建的会话都停在各自的卡上，
+    // 由用户点那张卡的主按钮（它同样是 run_when_ready）；装进受管环境的组件例外，见下面的 `managedInstall`
     const missing = missingArgsFor(e, e.target.argv ?? [])
     const view = prepView(e, { argsChanged: draftDiffers(e.target), editReady: false, missingArgs: missing })
     const state = view.state
-    if (rerun ? !rerunnableView(view) : state !== 'ready') return
+    // 受管环境里的缺组件（ADR 0239 D4-3 / 裁决 4）：用户点过「打开并运行」（`wantsRun`）、这次安装只进 Tavotto 自己的可撤销环境
+    // （主按钮是 `run_when_ready`：报告里有它、不改用户环境、不是运行时才发现缺的那条）——不再停下来问，直接认领，装完自动续跑，
+    // 装好后由通知轨胶囊说明并给「撤销」。用户自己的环境（主按钮是 `prepare_dependencies`）与重启后重建的会话仍停在卡上
+    const managedInstall =
+      !rerun &&
+      state === 'deps' &&
+      !!e.wantsRun &&
+      !e.restarted &&
+      view.primary?.kind === 'action' &&
+      view.primary.action === 'run_when_ready'
+    if (rerun ? !rerunnableView(view) : state !== 'ready' && !managedInstall) return
     // 沿用了上次成功的参数同样代认领（ADR 0239 D3 / 裁决 2）：「沿用 N 个参数」留在详情的参数行里，不再为它多停一次
     if (!rerun) {
       await get().act(key, 'run_when_ready')

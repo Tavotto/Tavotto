@@ -17,7 +17,8 @@ import { ALT, MOD, cn } from '@/lib/utils'
 import { useCanvasToolbarVisible } from './CanvasToolbar'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
-import { adoptedDismissTimer, useEnvStore, type AdoptedEnvironment } from '@/store/envStore'
+import { adoptedDismissTimer, useEnvStore, type AdoptedEnvironment, type ManagedInstallNotice } from '@/store/envStore'
+import { listJoin } from '@/i18n/format'
 import {
   autofillDismissTimer,
   useScriptInputStore,
@@ -496,6 +497,29 @@ export function NotificationRail({
       )
   }
 
+  // 「已为本次运行安装 …」+「撤销」（ADR 0239 D4-3）：与「已改用你的环境」同一档、同样带一次性出口，但**常驻**——
+  // 撤销入口在后端 30 分钟窗口内一直在，用户关闭 / 撤销 / 窗口期满才走，不被后续状态顶掉（没有走表的 timer）
+  const managedNotice = useEnvStore((s) => s.managedInstallNotice)
+  const lastManagedNotice = useRef<ManagedInstallNotice | null>(null)
+  if (managedNotice) lastManagedNotice.current = managedNotice
+  const managedHasSlot = higherThanNotices < RAIL_MAX
+  const managedPresence = usePresence(!!managedNotice && managedHasSlot, DURATION.fast)
+  const managedShown = managedNotice ?? lastManagedNotice.current
+  const managedText = managedShown
+    ? translate('engine.managedInstallDone', { ns: 'errors', names: listJoin(managedShown.names) })
+    : ''
+  const undoManaged = () => {
+    const names = listJoin(managedShown?.names ?? [])
+    void useEnvStore
+      .getState()
+      .undoManagedInstall()
+      .then((error) => {
+        const ui = useUiStore.getState()
+        if (error) ui.setStatus(literal(error), 'error')
+        else ui.setStatus(msg('engine.managedInstallUndone', { names }, 'errors'), 'done')
+      })
+  }
+
   // 「已用上次的答案：…（修改）」（ADR 0099 §四）：与「已改用你的环境」同一档——带一个一次性出口。
   // 两条同时在时让它让位（最多三条的规则），它 12 秒就走，环境那条更重要
   const autofilled = useScriptInputStore((s) => s.autofilled)
@@ -562,6 +586,7 @@ export function NotificationRail({
   const reviewOrder = arrival('review', reviewPresence.mounted && lastReviewUnread.current?.total)
   const addedOrder = arrival('added', addedPresence.mounted && `added:${addedDepth}`)
   const adoptedOrder = arrival('adopted', adoptedPresence.mounted && adoptedShown?.token)
+  const managedOrder = arrival('managed-install', managedPresence.mounted && managedShown?.token)
   const autofillOrder = arrival('autofill', autofillPresence.mounted && autofillShown?.token)
   const engineOrder = arrival('engine', enginePresence.mounted && lastEngineExit.current)
   const hintOrder = arrival('hint', hintPresence.mounted && hint && hintToken)
@@ -612,6 +637,20 @@ export function NotificationRail({
           text={adoptedText}
           action={{ label: translate('engine.userEnvRevert', { ns: 'errors' }), onClick: revertAdopted }}
           onClose={() => useEnvStore.getState().dismissAdoptedEnvironment()}
+          closeLabel={translate('actions.close')}
+        />
+      )}
+      {managedPresence.mounted && managedShown && (
+        <Toast
+          key={`managed-install-${managedShown.token}`}
+          order={managedOrder}
+          tone="info"
+          state={managedPresence.state}
+          data-managed-install={managedShown.id}
+          icon={<Info size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden />}
+          text={managedText}
+          action={{ label: translate('engine.managedInstallUndo', { ns: 'errors' }), onClick: undoManaged }}
+          onClose={() => useEnvStore.getState().dismissManagedInstallNotice()}
           closeLabel={translate('actions.close')}
         />
       )}

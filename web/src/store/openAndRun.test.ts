@@ -52,6 +52,7 @@ import {
 } from './projectPreparationStore'
 import { useRuntimeAssetStore } from './runtimeAssetStore'
 import { useScriptArgvStore } from './scriptArgvStore'
+import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from './uiStore'
 import { addRuntimePanelToCanvas, openFastEdit } from '@/store/workspace'
 import type { PanelObject } from '@/types/document'
@@ -89,6 +90,12 @@ const fig = (stem: string): CapturedFigureDescriptor =>
     can_writeback_artifact: false,
     can_writeback_source: false,
   }) as CapturedFigureDescriptor
+
+/** 要装进用户自己环境的依赖授权动作（`modifies_user_environment`）：主按钮是逐次确认的「安装」，不在运行意图的授权范围里 */
+const userEnvInstall = (): PreparationAction => {
+  const a = action('prepare_dependencies')
+  return { ...a, impact: { ...a.impact, modifies_user_environment: true } as PreparationAction['impact'] }
+}
 
 const report = (over: Partial<PreparationReport> = {}): PreparationReport => ({
   session_version: 1,
@@ -664,6 +671,56 @@ describe('已跑完的会话只给 run（没有 run_when_ready）：显式「打
   })
 })
 
+describe('受管环境里的缺组件：先装后告知（ADR 0239 D4-3）', () => {
+  const managedDeps = (over: Partial<PreparationReport> = {}) =>
+    report({
+      phase: 'awaiting_confirmation',
+      requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
+      actions: [action('prepare_dependencies'), action('recheck'), action('run_when_ready')],
+      ...over,
+    })
+
+  it('用户点过「打开并运行」、安装只进 Tavotto 自己的环境：不停在「安装并运行」卡上，直接认领 run_when_ready', async () => {
+    mockCreate.mockResolvedValueOnce(managedDeps())
+    claimed(running())
+    await open()
+    expect(mockAct).toHaveBeenCalledTimes(1)
+    expect(mockAct.mock.calls[0][1].action_id).toBe('act-run_when_ready')
+  })
+
+  it('只是打开（没点运行）：不擅自装', async () => {
+    mockCreate.mockResolvedValueOnce(managedDeps())
+    await open(false)
+    expect(mockAct).not.toHaveBeenCalled()
+  })
+
+  it('要改用户自己的环境：不认领，照旧先问', async () => {
+    mockCreate.mockResolvedValueOnce(managedDeps({ actions: [userEnvInstall(), action('recheck'), action('run_when_ready')] }))
+    await open()
+    expect(mockAct).not.toHaveBeenCalled()
+  })
+
+  it('运行时才发现缺的包（runtime_missing）：不在运行意图的授权范围里，不认领', async () => {
+    mockCreate.mockResolvedValueOnce(
+      managedDeps({
+        requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', origin: 'runtime_missing', payload: { module: 'lmfit', installable: true } } as never],
+      }),
+    )
+    await open()
+    expect(mockAct).not.toHaveBeenCalled()
+  })
+
+  it('报告里带 managed_install：通知轨常驻胶囊记下装了什么；同一次安装不重复记', async () => {
+    mockCreate.mockResolvedValueOnce(done(['a'], 'att-1', 3, { managed_install: { id: 'g1:1', names: ['lmfit'] } }))
+    await open()
+    expect(useEnvStore.getState().managedInstallNotice).toMatchObject({ id: 'g1:1', names: ['lmfit'] })
+    useEnvStore.getState().dismissManagedInstallNotice()
+    mockGet.mockResolvedValueOnce(done(['a'], 'att-1', 4, { managed_install: { id: 'g1:1', names: ['lmfit'] } }))
+    await store().refresh(KEY)
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+  })
+})
+
 describe('只有明确的入口才认领', () => {
   it('普通 open（只检查）：报告里有 run_when_ready 也不认领', async () => {
     mockCreate.mockResolvedValueOnce(report())
@@ -714,11 +771,11 @@ describe('只有明确的入口才认领', () => {
         },
       ],
       [
-        '要先装组件（用户该先看见装什么、装到哪）',
+        '要装进用户自己环境的组件（用户该先看见装什么、装到哪）',
         {
           phase: 'awaiting_confirmation',
           requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
-          actions: [action('prepare_dependencies'), action('recheck'), arm],
+          actions: [userEnvInstall(), action('recheck'), arm],
         },
       ],
       [
@@ -1198,7 +1255,7 @@ describe('运行意图跨过待答卡自动续跑（ADR 0239 D3）：回答问�
     answered({
       phase: 'awaiting_confirmation',
       requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
-      actions: [action('prepare_dependencies'), action('recheck'), action('run_when_ready')],
+      actions: [userEnvInstall(), action('recheck'), action('run_when_ready')],
     })
     store().recheckIdle()
     await flush()

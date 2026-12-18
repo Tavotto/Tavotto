@@ -388,6 +388,8 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
 - argv 换了：`run_when_ready` + `transfer_from`，在新旧两把会话锁内原子转移**未认领执行**的意图并退役旧会话未认领动作；旧意图已执行 / 在执行 / 不 active → 409
   `preparation_run_intent_not_transferable`；未转移而并存 → 409 `preparation_run_intent_conflict`（`params.session_id` = 旧意图所在会话，前端状态丢了也能据此转移，前端自动带 `transfer_from` 重试一次）。
 - 已执行之后才缺包（EX13）仍是 `needs_dependencies` + 新一次尝试，意图不复活；运行时 `input()` 复用原 `Pending`。
+- **受管环境的安装先装后告知**（ADR 0239 D4-3）：报告多 `managed_install: {id, names}`（`managedenv.undo_record` 此刻有效才有；`id` 同一次安装恒定）。前端在用户点过「打开并运行」（`wantsRun`）、
+  卡片是缺组件（`deps`）且主按钮是 `run_when_ready`（只进受管环境、不改用户环境、不是 `runtime_missing`）时代认领，不再停在「安装并运行」卡上；装完用通知轨胶囊说一句并给「撤销」。用户自己的环境照旧逐次确认。
 - 看护：`tests/test_preparation_run_intent.py`（假 pool：被动 0 次、一次、目录回答后继续、取消 / 外部变化 / 预算 / 重启、argv 转移与竞态；`held`：授权范围内安装、超出授权、影响扩大、
   取消后迟到 done；真 worker：装好后恰一次执行、**外部计数夹具**写一次后缺包，修复不把计数变 2）。
 

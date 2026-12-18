@@ -14926,6 +14926,10 @@ _OBSERVED_RENDER_ERRORS = frozenset(
 )
 
 
+#: 会话被撤销受管安装收走后，重取前至多等撤销事务交接多久（切代 + 回收一代通常几秒；超时照旧重取，如实报忙）
+_EVICTED_RETRY_WAIT_S = 60.0
+
+
 def _engine_attempt(
     rel_id: str,
     worker,
@@ -15022,6 +15026,13 @@ def _engine_attempt(
             evicted = isinstance(exc, engine_pool.WorkerError) and bool(exc.extra.get("evicted"))
             if attempt or not (evicted or _switched_to_project_env(worker, exc)):
                 raise
+            if evicted:
+                # 收走它的若是撤销受管安装（`retire_idle_workers_using`），那个事务此刻可能还握着环境租约：
+                # 马上重取只会撞上 `environment_mutating` 直接报给用户。等它交接完再取，落在撤销后的环境上；
+                # LRU 淘汰不占租约，这里立即返回
+                engine_envlease.wait_while_mutating(
+                    getattr(worker, "python", "") or "", _EVICTED_RETRY_WAIT_S
+                )
         worker, stem = _engine_worker(
             rel_id,
             safe_only=safe_only,
@@ -25122,6 +25133,17 @@ def api_packages_cancel():
     if _foreign_package_job(root, job_id):
         return _not_your_job()
     return jsonify({"cancelling": bool(engine_deprepair.cancel(job_id))})
+
+
+@app.post("/api/engine/environment/undo-install")
+def api_environment_undo_install():
+    """撤销最近一次受管环境安装（ADR 0239 D4-3）：切回被取代的那一代。无请求体；只作用于当前项目的受管环境。"""
+    root = str(require_project())
+    try:
+        out = engine_deprepair.undo_install(root)
+    except engine_deprepair.RepairError as exc:
+        return _repair_error(exc)
+    return jsonify(out)
 
 
 @app.get("/api/engine/packages/job")

@@ -1870,6 +1870,16 @@ class SessionService:
         )
         return bool(got.get("started")), late
 
+    @staticmethod
+    def _managed_install(sess: Session) -> dict | None:
+        """本会话最近一次依赖作业在提交时记下的「已为本次运行安装 …」（`deprepair.managed_install_notice`）。
+
+        只读内存里的进度记录——报告投影轮询零 I/O；登记过期 / 被撤销之后前端的胶囊有自己的窗口，撤销端点再按磁盘上的登记把关。"""
+        if not sess.dep_attempts:
+            return None
+        got = deprepair.progress(sess.dep_attempts[-1].plan_id).get("managed_install")
+        return dict(got) if isinstance(got, dict) else None
+
     def _impact_changed(self, sess: Session, extra: dict, *, stale: bool = True) -> SessionError:
         """用户确认的影响与此刻要执行的不是同一份，零副作用。`stale`：世界在确认之后变了（现算的计划对不上）——
         会话标失效、旧动作作废、等重新检查；否则只是调用方手里的摘要旧了，动作原样可用。"""
@@ -3465,6 +3475,9 @@ class SessionService:
                 "environment_auto_replaced": (
                     dict(sess.env_auto_replaced) if sess.env_auto_replaced else None
                 ),
+                # 可撤销的受管安装（ADR 0239 D4-3）：`{id, names}`；None = 没有（过期 / 已撤销 / 不是受管安装）。
+                # 同一个 id 前端只说一次；撤销走 `POST /api/engine/environment/undo-install`
+                "managed_install": self._managed_install(sess),
                 # 上一次依赖准备之后按新环境重新算出的差额；None = 没有
                 "dependency_delta": dict(sess.dependency_delta) if sess.dependency_delta else None,
                 # 正在等的那一问（T08）：`inputbroker.Pending.public()`——id / 序号 / 读取方式 / 要不要掩码，

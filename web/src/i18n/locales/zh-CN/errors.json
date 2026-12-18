@@ -792,7 +792,8 @@
       "private_python_source_unavailable": "下载地址上没有这份 Python。请升级 {{product}} 后再试。",
       "private_python_tls": "无法验证下载地址的安全证书，已停止下载 Python。请更新系统或检查网络代理后重试。",
       "private_python_write_failed": "无法写入 {{product}} 的数据目录。",
-      "repair_plan_stale": "确认期间，Python 环境发生了变化。请重新开始。"
+      "repair_plan_stale": "确认期间，Python 环境发生了变化。请重新开始。",
+      "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。"
     },
     "repairExhausted": "自动依赖修复次数已用完。其余依赖请在终端里安装，或换一个已装好的 Python 环境。",
     "repairInstalling": "正在安装 {{module}}…",
@@ -909,6 +910,11 @@
     "userEnvAdopted": "已改用「{{name}}」运行此脚本，所需组件均已安装。",
     "userEnvRevert": "改回",
     "userEnvReverted": "已改回原来的渲染环境",
+    "managedInstallDone": "已为本次运行安装 {{names}}。",
+    "managedInstallUndo": "撤销",
+    "managedInstallUndone": "已撤销 {{names}} 的安装。",
+    "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
+    "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
     "userEnvBody": "{{script}} 一开始就要用到的包，渲染环境里没有；这台电脑上已有装好它们的 Python 环境。",
     "oneClickRepair": "一键修复",
     "packagesMany": "{{first}} 等 {{count}} 个包",
@@ -990,7 +996,8 @@
       "private_python_source_unavailable": "下载地址上没有这份 Python，升级 {{product}} 后再试。",
       "private_python_tls": "下载地址的证书验证不过，更新系统或问网络管理员后再试。",
       "private_python_write_failed": "{{product}} 的数据目录写不进去，腾出空间或检查权限后点重试。",
-      "repair_plan_stale": "确认期间环境变了，点重试重新开始。"
+      "repair_plan_stale": "确认期间环境变了，点重试重新开始。",
+      "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。"
     },
     "repairErrorShortGeneric": "没装好，原因在详情里。",
     "repairNotFoundNamed": "软件源里找不到 {{name}}。",
