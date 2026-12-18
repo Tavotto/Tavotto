@@ -86,10 +86,12 @@ for (const size of CASES) {
     await adv.click()
     expect(await isOpen()).toBe(true)
     await expect.poll(inColumnView, { message: '展开后高级内容在右栏可视区内' }).toBe(true)
-    // 上沿有被遮住的内容：右栏画渐隐（共享件 scrollFade 的 mask），滚到头的那一侧不画
+    // 上沿有被遮住的内容：右栏画渐隐（共享件 scrollFade 的 mask），滚到头的那一侧不画。
+    // mask 挂在滚动区外层不滚的包裹上（WebKit 局部重绘后会丢掉滚动区自身的 mask）
+    const fade = dialog.locator('[data-export-settings-fade]')
     const scrolledTop = await col.evaluate((e) => e.scrollTop)
     if (scrolledTop > 1) {
-      expect(await col.evaluate((e) => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).not.toBe('none')
+      expect(await fade.evaluate((e) => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).not.toBe('none')
     }
     await mark('advanced-open')
     await adv.click()

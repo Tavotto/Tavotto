@@ -2585,8 +2585,10 @@ describe('T33 · 默认文件名跟着导出对象走', () => {
   })
 })
 
-describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次', () => {
-  const header = () => document.body.querySelector('[data-export-target]')?.textContent ?? ''
+describe('T33 · 导出尺寸只出现在预览上方那一行（标题下不再有对象头，2026-12-17 维护者）', () => {
+  /** 预览上方的尺寸 + 尺寸旁 ⓘ 的说明（磁盘原件与图幅不一致时） */
+  const sizeText = () => document.body.querySelector('[data-export-preview-size]')?.textContent ?? ''
+  const originInfo = () => document.body.querySelector<HTMLElement>('[data-export-preview-toolbar] [data-export-origin-note-info]')
 
   const vectorOnDisk = (w: number, h: number) => ({
     source_kind: 'vector',
@@ -2609,12 +2611,10 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('Fig1')
-    expect(header(), '范围词不在一行头部里复述').not.toContain('原图尺寸')
-    expect(header()).toContain('80 × 60 mm')
+    expect(document.body.querySelector('[data-export-target]'), '标题下没有对象头').toBeNull()
+    expect(sizeText()).toContain('80 × 60 mm')
     expect(text()).not.toContain('磁盘上的原件')
-    // 缩略图只在左栏大预览里（对象头不再重复一份小的）
-    expect(document.body.querySelector('[data-export-target] img')).toBeNull()
+    expect(originInfo()).toBeNull()
     expect(document.body.querySelector('[data-export-preview-stage] img')).toBeTruthy()
   })
 
@@ -2628,11 +2628,11 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
-    expect(header()).toContain('磁盘上的原文件为 75.3 × 58.7 mm')
-    expect(header()).toContain('将按图幅 80 × 57.6 mm 导出')
-    // 同一份 spec 只在三处出现：对象头、左栏预览、磁盘原件那句「将按图幅 … 导出」
-    expect(text().split('80 × 57.6 mm').length - 1).toBe(3)
+    expect(sizeText()).toContain('80 × 57.6 mm')
+    // 差得多：说明在尺寸旁的 ⓘ 里，ⓘ 用提醒色
+    expect(originInfo()?.getAttribute('aria-label')).toContain('磁盘上的原文件为 75.3 × 58.7 mm')
+    expect(originInfo()?.getAttribute('aria-label')).toContain('将按图幅 80 × 57.6 mm 导出')
+    expect(originInfo()?.dataset.loud).toBe('true')
   })
 
   it('磁盘原件与图幅只差零点几毫米：标题下只有「图名 · 尺寸」，说明收进尺寸旁的 ⓘ；差得多才在主视图写出来', async () => {
@@ -2644,11 +2644,11 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
-    expect(header()).not.toContain('磁盘上的原文件')
+    expect(sizeText()).toContain('80 × 57.6 mm')
+    expect(sizeText()).not.toContain('磁盘上的原文件')
     expect(document.body.querySelector('[data-export-origin-note]')).toBeNull()
-    const info = document.body.querySelector('[data-export-target] [data-export-origin-note-info]')
-    expect(info?.getAttribute('aria-label')).toContain('磁盘上的原文件为 79.7')
+    expect(originInfo()?.getAttribute('aria-label')).toContain('磁盘上的原文件为 79.7')
+    expect(originInfo()?.dataset.loud).toBeUndefined()
   })
 
   it('diskSizeDiffSignificant：>1 mm 或 >2% 才算有意义', () => {
@@ -2670,22 +2670,21 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
+    expect(sizeText()).toContain('80 × 57.6 mm')
     expect(text()).not.toContain('磁盘上的原件')
+    expect(originInfo()).toBeNull()
   })
 
   it('画布：画布名 + 页面尺寸，缩略图是画布列表同一张（真实内容，不发渲染）', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 9) }, page: { w: 180, h: 120 } })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain(useDocumentStore.getState().doc.name)
-    expect(header()).toContain('180 × 120 mm')
-    expect(header(), '精简成一行：名字 · 尺寸').not.toContain('1 个对象')
+    expect(document.body.querySelector('[data-export-target]')).toBeNull()
+    expect(sizeText()).toContain('180 × 120 mm')
     // 与画布列表 / 版本列表同一个组件（在左栏大预览里）：面板落位处挂的是素材预览图，不是灰方块
     const thumb = document.body.querySelector('[data-export-preview-stage] [data-canvas-thumb]')
     expect(thumb).toBeTruthy()
     expect(thumb!.querySelector('[data-thumb-panel="Fig1.pdf"]')).toBeTruthy()
-    expect(document.body.querySelector('[data-export-target] [data-canvas-thumb]')).toBeNull()
   })
 
   it('整版预览画的是改过的那张：有图内修改的面板按 overrides 出图，不挂磁盘原图', async () => {
@@ -2970,7 +2969,7 @@ describe('P02 · 检查的是哪份产物（对象头不再复述文件名清单
   it('对象头没有文件名清单（右栏文件名输入框 + 格式勾选已经说了）', async () => {
     await openFast()
     expect(document.body.querySelector('[data-export-target-files]')).toBeNull()
-    expect(document.body.querySelector('[data-export-target]')?.textContent).not.toContain('.png')
+    expect(document.body.querySelector('[data-export-target]'), '标题下不再有对象头').toBeNull()
   })
 
   it('仅 PDF：没有 DPI 一行；加上位图才出现', async () => {
@@ -3006,7 +3005,7 @@ describe('P02 · 检查的是哪份产物（对象头不再复述文件名清单
     expect(radios(), '单图编辑没有范围可选').toHaveLength(0)
     // 原图口径不可用：静默改按画布导；头部仍点名将写出的文件（默认名是这张图的名字，如「spectrum」，不是画布名），
     // 范围句如实说的是画布（不再是「没有可导出的文件名」）
-    expect(document.body.querySelector('[data-export-target]')?.textContent).toContain(useDocumentStore.getState().doc.name)
+    expect(document.body.querySelector('[data-export-preview-size]')?.textContent).toMatch(/mm/)
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
   })
 })
@@ -3151,7 +3150,6 @@ describe('#1228 评审 P2 · 不在画布上的原图不借画布的检查结论
     await setupOff()
     const canvasErrors = useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
     expect(canvasErrors, '前提：当前画布上有阻断项').toBeGreaterThan(0)
-    expect(document.body.querySelector('[data-export-target]')!.textContent).toContain('Fig9')
     expect(checkScope()).toBe('「Fig9」不在画布上，这次导出不做投稿前检查')
     expect(document.body.querySelector('[data-export-check-ok]')).toBeNull()
     expect(text()).not.toMatch(/\d+ 项要改/)
@@ -3630,11 +3628,9 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
     // 不在画布上 = 这次导出没有投稿前检查（#1228 P2）：灰色提示，不拦导出
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
     expect(figureOptions(), '单图编辑没有缩略图条').toHaveLength(0)
-    const header = document.body.querySelector('[data-export-target]')
-    expect(header, '选中了图就该有对象头').toBeTruthy()
-    expect(header!.textContent).toContain('Fig9')
-    expect(header!.textContent).toContain('70 × 50 mm')
-    expect(header!.textContent).not.toContain('没有当前图')
+    // 尺寸在预览上方那一行（标题下不再有对象头，2026-12-17 维护者）
+    expect(document.body.querySelector('[data-export-preview-size]')!.textContent).toContain('70 × 50 mm')
+    expect(text()).not.toContain('没有当前图')
     const img = document.body.querySelector('[data-export-preview-stage] img') as HTMLImageElement | null
     expect(img?.getAttribute('src'), '左栏大预览走素材同一条地址').toContain('/api/render?id=Fig9.pdf')
     await click(button('开始导出')!)
@@ -4058,7 +4054,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     const w = (single0: { w_mm: number; h_mm: number }) => `${Math.round(single0.h_mm * 10) / 10} × ${Math.round(single0.w_mm * 0.5 * 10) / 10} mm`
     await click(button('开始导出')!)
     const single = exportBodies[0].original as { figure_id: string; crop?: object; rotation?: number; w_mm: number; h_mm: number }
-    expect(document.body.querySelector('[data-export-target]')!.textContent!.replace(/\s/g, ' ')).toContain(w(single))
+    expect(document.body.querySelector('[data-export-preview-size]')!.textContent!.replace(/\s/g, ' ')).toContain(w(single))
     expect(single.figure_id).toBe('Fig1.pdf')
     expect(single.crop).toEqual({ x: 0.25, y: 0, w: 0.5, h: 1 })
     expect(single.rotation).toBe(90)
@@ -4493,20 +4489,19 @@ describe('状态区与完成态脚部', () => {
 
 describe('预览信息完善（PR3）：缩略图说真话', () => {
   const q = (sel: string) => document.body.querySelector<HTMLElement>(sel)
-  const target = () => q('[data-export-target]')!
   const stage = () => q('[data-export-preview-stage]')!
 
   it('预览角上只有尺寸，不带「示意 · 非最终文件」之类的说明（两种范围都没有）', async () => {
     await setup(9)
     expect(document.body.textContent).not.toContain('仅为示意')
-    // 尺寸标在预览框外（不叠在图上），仍在预览列里
+    // 尺寸标在预览框外（不叠在图上）：预览上方模式切换那一行的左端
     expect(stage().querySelector('[data-export-preview-size]')).toBeNull()
-    expect(document.body.querySelector('[data-export-preview] > div > [data-export-preview-size]')).toBeTruthy()
+    expect(document.body.querySelector('[data-export-preview] [data-export-preview-toolbar] [data-export-preview-size]')).toBeTruthy()
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await act(async () => useUiStore.getState().setExportOpen(false))
     await act(async () => useUiStore.getState().setExportOpen(true))
     expect(document.body.textContent).not.toContain('仅为示意')
-    expect(target()).toBeTruthy()
+    expect(q('[data-export-target]')).toBeNull()
   })
 
   it('勾了透明背景（PNG 画布范围）：左栏大预览的页面画成棋盘格；不勾就是纸白', async () => {
@@ -4708,7 +4703,6 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(big, '大预览读的是编辑后的引擎 SVG，不是磁盘原图').toBeTruthy()
     expect(big!.innerHTML).toContain('data-marker="edited"')
     expect(q('[data-export-preview-stage] [data-export-thumb="file"]')).toBeNull()
-    expect(target().querySelector('[data-export-thumb]')).toBeNull()
   })
 
   it('原图缩略图的盒按真实图幅比例（不是固定 60×40）：竖图贴高、宽图贴宽，外框尺寸不变', async () => {

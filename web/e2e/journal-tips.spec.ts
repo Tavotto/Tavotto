@@ -225,7 +225,10 @@ test(
     await waitForDocumentReady(page)
     // 还没绑期刊：问题页没有这个入口
     await page.locator('[data-rail="problems"]').click()
+    await page.locator('[data-problem-menu]').click()
+    await expect(page.locator('[data-problem-recheck]')).toBeVisible()
     await expect(page.locator('[data-editor-tip]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await openSpec(page)
     await page.locator('[data-journal-picker]').click()
     await page.locator('[data-journal-search]').fill('fixture beta')
@@ -241,16 +244,11 @@ test(
     await expect(page.locator('[data-issues-journal]')).toBeVisible()
 
     await expect(page.locator('[data-confirm-group]')).toHaveCount(0)
+    // 入口在问题页标题行的 ⋯ 菜单里（2026-12-17 起；原来是面板底部一行带下划线的小字）
+    await page.locator('[data-problem-menu]').click()
     const tip = page.locator('[data-editor-tip]')
     await expect(tip).toBeVisible({ timeout: 30_000 })
     await expect(tip).toHaveText('反馈期刊规范问题')
-    // 固定在面板底部：在顶部「期刊」行之下、整个在视口里，且是面板里最靠下的内容
-    const [tb, jb] = [(await tip.boundingBox())!, (await page.locator('[data-issues-journal]').boundingBox())!]
-    expect(tb.y).toBeGreaterThan(jb.y + jb.height)
-    expect(tb.y + tb.height).toBeLessThanOrEqual(page.viewportSize()!.height)
-    await page.mouse.move(720, 300) // 指针与焦点都挪开：别让左栏「设置」图标的提示条入镜
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await page.waitForTimeout(400)
     await shoot(page, 'editor-entry')
 
     await tip.click({ timeout: 10_000 })
