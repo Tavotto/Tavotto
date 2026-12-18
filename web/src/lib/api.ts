@@ -11787,8 +11787,8 @@ export type LicenseAccount =
       exp: number
       /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
       maint_until?: number
-      /** 银行卡自动续费开着时才有：下次扣款日，UTC 秒 */
-      auto_renew?: { next_at: number }
+      /** 银行卡自动续费开着时才有：下次扣款日，UTC 秒；null = 本期的钱还没到账（待扣或被拒） */
+      auto_renew?: { next_at: number | null }
     }
   | { ok: false }
 export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')

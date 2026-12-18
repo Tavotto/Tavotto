@@ -1504,6 +1504,7 @@ def test_account_reports_auto_renew_only_when_well_formed(server, clock):
     activated(server)
     for raw, want in [
         ({"next_at": 1_800_000_000}, {"next_at": 1_800_000_000}),
+        ({"next_at": None}, {"next_at": None}),  # 本期的钱还没到账
         (None, None),
         ({"next_at": "soon"}, None),
         ([], None),

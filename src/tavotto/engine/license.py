@@ -1207,10 +1207,11 @@ def account() -> dict:
         if got.get("kind") == "perpetual" and _is_int(got.get("maint_until")):
             out["maint_until"] = got["maint_until"]  # 买断（ADR 0230）：维护期末；档名见 _tier_key
         auto = got.get("auto_renew")
-        if isinstance(auto, dict) and _is_int(auto.get("next_at")) and auto["next_at"] > 0:
-            out["auto_renew"] = {
-                "next_at": auto["next_at"]
-            }  # 银行卡自动续费开着：下次扣款日（UTC 秒）
+        if isinstance(auto, dict) and "next_at" in auto:
+            nxt = auto["next_at"]
+            # 银行卡自动续费开着：下次扣款日（UTC 秒）；None = 本期的钱还没到账
+            if nxt is None or (_is_int(nxt) and nxt > 0):
+                out["auto_renew"] = {"next_at": nxt}
         _READ_CACHE["account"] = (payload["lid"], _now(), out)
         _log("me", "ok")
         return out

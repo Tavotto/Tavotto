@@ -117,11 +117,11 @@ export function ProPage() {
   const shown = active || expired || perpetual
   const daysLeft = status.exp ? Math.max(0, Math.ceil((status.exp * 1000 - Date.now()) / DAY_MS)) : null
 
-  // 自动续费开着：通行证那一句改说下次扣款日，「剩余天数」没有意义（会再续），不显示
+  // 自动续费开着：通行证那一句改说下次扣款日，「剩余天数」没有意义（会再续），不显示；本期没扣成（next_at 为 null）则照常显示有效期与剩余天数，按钮仍是管理（换卡）
   const autoRenew = shown ? account?.auto_renew : undefined
   const tierName = shown && account && TIER_KEYS.has(account.tier.key) ? ps(`tier.${account.tier.key}`) : undefined
   const rows: ReactNode[] = []
-  if (active && daysLeft !== null && !autoRenew) {
+  if (active && daysLeft !== null && !autoRenew?.next_at) {
     rows.push(
       <SettingValueRow
         key="days"

@@ -66,7 +66,7 @@ export function LicenseRow({
   renewable = false,
   autoEnter = false,
   nextChargeAt,
-}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean; nextChargeAt?: number } = {}) {
+}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean; nextChargeAt?: number | null } = {}) {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
   const failure = useLicenseStore((s) => s.failure)
@@ -296,7 +296,7 @@ export function LicenseRow({
         >
           {st('action.release')}
         </Button>
-        {nextChargeAt ? manageButton : renewable && !buyout && (
+        {nextChargeAt !== undefined ? manageButton : renewable && !buyout && (
           <Button variant="secondary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
             {st('action.renew')}
           </Button>
@@ -316,7 +316,7 @@ export function LicenseRow({
         <Button variant="ghost" loading={busy} onClick={() => void doRefresh()} data-license-action="refresh">
           {st('action.renewed')}
         </Button>
-        {nextChargeAt ? (
+        {nextChargeAt !== undefined ? (
           manageButton
         ) : (
           <Button variant="primary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">

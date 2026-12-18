@@ -96,6 +96,15 @@ describe('Pro 页：银行卡自动续费', () => {
     expect(q('[data-pro-row="days"]')).toBeNull()
   })
 
+  it('本期没扣成（next_at 为 null）：照实显示有效期与剩余天数，按钮仍是「管理自动续费」', async () => {
+    mockApi(ACTIVE, null, { ...AUTO, auto_renew: { next_at: null } })
+    await render()
+    expect(q('[data-license-line]')!.textContent).toContain('有效期至')
+    expect(q('[data-pro-row="days"]')).not.toBeNull()
+    expect(q('[data-license-action="manage"]')).not.toBeNull()
+    expect(q('[data-license-action="renew"]')).toBeNull()
+  })
+
   it('点「管理自动续费」打开 Stripe 页面；在那里取消后回到窗口，恢复成「续费」', async () => {
     const url = 'https://billing.stripe.com/p/session/test_x'
     let on = true
