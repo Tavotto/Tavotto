@@ -221,6 +221,8 @@ SOURCES = ("review", "assistant")
 #: 助手来源把用户的指令当成「唯一一条意见」，用这个 id
 ASSISTANT_COMMENT_ID = "a1"
 MAX_INSTRUCTION_CHARS = 2000
+#: 脚本修改方案（`mode: script`）收的一句话上限（ADR 0243 §七 28：超长请求也先出方案卡）；= 追加消息合并时旧话的截断长度，不会被悄悄截短
+MAX_SCRIPT_INSTRUCTION_CHARS = 8000
 #: 建议待办（ADR 0214）：回答、待办条数、每条一句话「做什么」与短分句「为什么」的上限；上一轮对话总预算
 MAX_REPLY_CHARS = 1200
 MAX_TODOS = 12
@@ -880,13 +882,15 @@ def clean_selection(body: dict) -> dict | None:
     return out
 
 
-def assistant_comments(instruction: object, target: object) -> list[dict] | None:
+def assistant_comments(
+    instruction: object, target: object, limit: int = MAX_INSTRUCTION_CHARS
+) -> list[dict] | None:
     """助手的一条指令 → 只有一条「意见」的列表（形状同 `open_comments` 认的）；指令不合格 None。
     `target` = 用户选中的元素 gid（没有 = 整张图）。"""
     if not isinstance(instruction, str):
         return None
     text = _CONTROL.sub(" ", instruction).strip()
-    if not text or len(text) > MAX_INSTRUCTION_CHARS:
+    if not text or len(text) > limit:
         return None
     if target is not None and not (isinstance(target, str) and 0 < len(target) <= 256):
         return None

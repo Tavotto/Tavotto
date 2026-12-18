@@ -18,6 +18,8 @@ import type { PanelObject } from '@/types/document'
 
 /** 与后端 `changeplan.MAX_INSTRUCTION_CHARS` 同值 */
 export const MAX_ASSISTANT_INSTRUCTION = 2000
+/** 与后端 `changeplan.MAX_SCRIPT_INSTRUCTION_CHARS` 同值：自动接力打开时，超长请求 / 重试也走脚本修改方案（ADR 0243 §七） */
+export const MAX_RELAY_INSTRUCTION = 8000
 
 export interface AssistantRouteInput {
   /** capabilities 的 `change_plan_enabled`（还没探测到 / 老后端 = undefined = 开） */
@@ -36,9 +38,14 @@ export interface AssistantRouteInput {
   planBusy: boolean
 }
 
-export function assistantUsesPlan(i: AssistantRouteInput): boolean {
-  if (i.enabled === false || i.embedded || i.planBusy || i.pinned || i.hasRefs) return false
-  if (i.length === 0 || i.length > MAX_ASSISTANT_INSTRUCTION) return false
+/**
+ * `relay: true`（自动接力已打开时再问一次）= 把「失败后的重试」与「超过 2000 字」两道门放开，**其余不变**：开关关着、内嵌画布、
+ * 有别的方案在生成、带参考图、没脚本 / 位图 / artifact 来源图照旧不走方案（带参考图的脚本方案目前没有附件通道，见 ADR 0243 §七 28）。
+ */
+export function assistantUsesPlan(i: AssistantRouteInput, opts?: { relay?: boolean }): boolean {
+  const relay = opts?.relay === true
+  if (i.enabled === false || i.embedded || i.planBusy || i.hasRefs || (i.pinned && !relay)) return false
+  if (i.length === 0 || i.length > (relay ? MAX_RELAY_INSTRUCTION : MAX_ASSISTANT_INSTRUCTION)) return false
   const p = i.panel
   if (!p || p.fileKind === 'raster' || !p.script) return false
   try {

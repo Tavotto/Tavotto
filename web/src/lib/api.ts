@@ -5436,6 +5436,20 @@ export async function fetchChangePlanManifest(path: string, pj: string | null, s
   return man
 }
 
+/**
+ * 「改脚本来做」要不要也先出方案卡（ADR 0243 §七）：自动接力已由服务器打开、且这次选的是内置 AI 才是 true。
+ * 读不到（老后端 / 断线 / 形状不对）一律当 false——回到今天直接改脚本的行为，不报错、不阻塞。
+ */
+export async function getChangePlanRelayOpen(connection: string | undefined): Promise<boolean> {
+  if (!connection) return false
+  try {
+    const out = await changePlanFetch(`/api/change-plans/relay?connection=${encodeURIComponent(connection)}`)
+    return out.open === true
+  } catch {
+    return false
+  }
+}
+
 /** 轮询 / 读取一份方案。 */
 export async function getChangePlan(planId: string): Promise<ChangePlanView> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}`)
