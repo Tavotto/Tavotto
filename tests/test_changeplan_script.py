@@ -259,6 +259,10 @@ def sc(plan_env, monkeypatch):  # noqa: F811
 
     def fake_render(*a, **k):
         state["render_entry"] = a[9] if len(a) > 9 else k.get("entry", "main")
+        state.setdefault("render_calls", []).append(a[7])
+        if k.get("facts") is not None and state.get("facts_for"):
+            # 要求清单的本地核对输入（脚本自己的 manifest / 套了 override 的预览 manifest），按候选字节给
+            k["facts"].update(state["facts_for"](a[7]))
         if state.get("render_error"):
             raise cp.PlanFailure(state["render_error"])
         return (

@@ -327,6 +327,40 @@ def target_pt(instruction: object) -> float | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
+def requirement_parts(instruction: object) -> dict:
+    """要求清单用（ADR 0243 §二 3）：把指令按小句拆成 `{"size": 统一字号的原话片段 | None, "family": 统一字体的原话片段 | None,
+    "rest": [其余小句原文]}`。是否识别出统一字号 / 字体完全由 `target_pt` / `target_family` 决定（本函数只负责找出对应的原话片段，
+    不另立判据）；没识别出的，整句都在 `rest`。同一小句可以同时是字号与字体的片段。"""
+    out: dict = {"size": None, "family": None, "rest": []}
+    if not isinstance(instruction, str) or not instruction.strip():
+        return out
+    text = instruction.strip()
+    has_pt = target_pt(text) is not None
+    has_family = target_family(text) is not None
+    if not (has_pt or has_family):
+        out["rest"] = [text]
+        return out
+    sizes: list[str] = []
+    families: list[str] = []
+    for clause in (c.strip() for c in _CLAUSES.split(text)):
+        if not clause:
+            continue
+        hit = False
+        if has_family and _FAMILY_NAMES.search(clause):
+            families.append(clause)
+            hit = True
+        if has_pt and (
+            _clause_pt(_FAMILY_NAMES.sub("", clause)) is not None or _BARE_SIZE.fullmatch(clause)
+        ):
+            sizes.append(clause)
+            hit = True
+        if not hit:
+            out["rest"].append(clause)
+    out["size"] = "，".join(sizes) or None
+    out["family"] = "，".join(families) or None
+    return out
+
+
 _MENTIONS = re.compile(
     r"字体|字号|文字|磅|(?<![a-z])pt(?![a-z])|\bfonts?\b|fontsize|font size|typeface", _FLAGS
 )
