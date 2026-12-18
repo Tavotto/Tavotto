@@ -35,13 +35,17 @@ codeql.yml 的 `cancel-in-progress` **只对 PR 开**：merge_group 候选与 ma
 四条 workflow 的顶层 env 钉 `TAVOTTO_NO_TELEMETRY=1`——**CI 绝不产生真实的
 产品事件**（细节见 `src/tavotto/AGENTS.md` 的遥测一节）。
 
-**full-ci 不跑 macOS 后端 8 片；package 失联也快速失败（2026-12-18，维护者批准）。** `backend-platforms` 的 matrix 用
+**full-ci 不跑 macOS 后端 8 片；Intel 打包失联在同一轮补跑（2026-12-18，维护者批准）。** `backend-platforms` 的 matrix 用
 `exclude` 按事件去掉 macOS：merge_group 仍是 macOS 8 片 + Windows 16 片，`full-ci` PR 只有 Windows 16 片。为什么：当天 PR 上的
 `full-ci` 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。代价：只在 macOS
 后端显形的缺陷要到合并组才红；改到 macOS 专有路径的 PR，入队前在本机 Mac 跑相关用例。`package` 的两条 macOS 腿与 `macos-app-smoke`
-在 full-ci 上照跑。`package` 超时 60 → 25 分钟，并加 `package-failfast`：runner 失联或 job 超时时红腿自己的快速失败步骤跑不到，由它取消
-本 run（只在 merge_group，不进 Gate 的 needs，不产出结论）。backend-platforms 的 macOS 分片失联不在此列：它们本来就接近最长腿。看护：
-`test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards`、`test_package_failfast_cancels_only_a_merge_group_whose_package_died`。
+在 full-ci 上照跑。`package` 超时 60 → 25 分钟。runner 失联或 job 超时时红腿自己的快速失败步骤跑不到，由 `package-rescue` 在 runner
+之外判（`scripts/ci/package_rescue.py`，取自默认分支）：**只有** Intel 那一格没过、没有失败步骤、注解是失联或超时，才由
+`package-retry` 补跑一次（步骤是同一份 YAML 锚点）；真失败、别的平台没过、判不出，一律取消本 run。补跑 success 时 integration gate
+那一步把 `package` 的结论换成 success 再交给判定器，并在 summary 写明；两个 job 只作证据，不进 required 闭集。补跑过的 run 整体
+结论仍是 failure（那一格确实红过），看三个 Gate。backend-platforms 的 macOS 分片不补跑：失联要 45–71 分钟才宣布，再跑约 50 分钟不划算。看护：
+`test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards`、`tests/test_package_rescue.py`、`test_package_rescue_runs_only_for_a_merge_group_whose_package_died`、
+`test_package_retry_is_the_same_intel_leg_of_package`。
 
 **docs-only 快车道（`docs-scope` job，2026-10-31）。** 只改 `docs/release-notes/**.md`（**不含**
 `UNRELEASED.md` 与 `unreleased/` 片段目录：`test_claude_plugin.py` / `test_dsh_bundle.py` / `test_install_commands_from_brand.py` 读它们；只此一条，不扩到整个

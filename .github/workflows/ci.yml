@@ -2180,7 +2180,7 @@ jobs:
           - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     # 2026-12-18 由 60 收到 25（维护者批准）：最近 150 个合并组里五个平台成功的最长 15.0 分钟（Intel，p50 6.5）。
-    # Intel 托管机失联时 job 要 46–50 分钟才结束；配合下面的 package-failfast 才有用——单独收紧超时，
+    # Intel 托管机失联时 job 要 46–50 分钟才结束；配合下面的 package-rescue 才有用——单独收紧超时，
     # Gate 仍要等最慢的 macOS 分片。
     timeout-minutes: 25
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
@@ -2188,7 +2188,7 @@ jobs:
       contents: read
       actions: write
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &package_steps
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "${{ matrix.python }}" }
@@ -2344,12 +2344,12 @@ jobs:
           echo "::warning::本腿失败，merge_group 快速失败：取消本 run 其余 job，由 CI integration gate 判红"
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
-  # **package 整格没了也要快速失败**（2026-12-18，维护者批准）：托管机失联或 job 超时时，红腿自己的
-  # 「merge_group 快速失败」步骤根本没机会跑，整轮要等最慢的 macOS 分片跑完才出结论（四次 Intel 失联都是
-  # 这样，白等约 23–60 分钟）。这个 job 在 runner 之外补同一个动作：只发取消请求，判红仍归 CI integration gate。
-  # 超时的 job 结论是 cancelled、失联的是 failure，两个都认；本 run 已经被取消时（`!cancelled()`）不再多跑。
-  # 不进任何 Gate 的 needs：它不产出资格结论，自己失败也不改变判定。
-  package-failfast:
+  # **Intel 打包失联 / 超时：同一轮里补跑一次；其余情况立即结束本轮**（2026-12-18，维护者批准；#3112）。
+  # 机器没了时红腿自己的「merge_group 快速失败」步骤跑不到，整轮要等最慢的 macOS 分片（白等约 23–60 分钟）。
+  # 四次 Intel 失联都停在开始后约 1–5 分钟，打包中位 6.5 分钟：25 分钟超时 + 补跑一次通常约 35 分钟，
+  # 早于 macOS 后端分片的约 50 分钟，所以能在原组里救回来，不用踢出队列。判定在 scripts/ci/package_rescue.py：
+  # **只有** Intel 那一格没过、且没有失败步骤、注解是失联或超时，才补跑；判不出一律取消本轮，判红归 Gate。
+  package-rescue:
     if: ${{ !cancelled() && github.event_name == 'merge_group' && (needs.package.result == 'failure' || needs.package.result == 'cancelled') }}
     needs: [package]
     runs-on: ubuntu-24.04
@@ -2357,13 +2357,47 @@ jobs:
     permissions:
       contents: read
       actions: write
+      checks: read
+    outputs:
+      intel_only: ${{ steps.why.outputs.intel_only }}
     steps:
-      - name: merge_group 快速失败（package 失败或超时，取消本 run 的其余 job）
+      - uses: actions/checkout@v5
+      # 与 Gate 同一条纪律：判定脚本取自默认分支；默认分支还没有它时（bootstrap）用本仓库副本
+      - name: 校验 package 是不是只有 Intel 失联或超时
+        id: why
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::warning::package 没有成功（失联 / 超时 / 失败），取消本 run 其余 job，由 CI integration gate 判红"
+          set -euo pipefail
+          DEST="$RUNNER_TEMP/package_rescue.py"
+          if ! { gh api "repos/${{ github.repository }}/contents/scripts/ci/package_rescue.py?ref=${{ github.event.repository.default_branch }}" \
+                   --jq .content 2>/dev/null | base64 -d > "$DEST" && [ -s "$DEST" ]; }; then
+            echo "::notice::默认分支上还没有 package_rescue.py（bootstrap）——用本仓库副本"
+            cp scripts/ci/package_rescue.py "$DEST"
+          fi
+          python3 -I "$DEST"
+      - name: merge_group 快速失败（不能补跑，取消本 run 的其余 job）
+        if: ${{ !cancelled() && steps.why.outputs.intel_only != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning::package 没有成功且不能补跑，取消本 run 其余 job，由 CI integration gate 判红"
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
+
+  # 补跑那一格：步骤与 `package` 是同一份（YAML 锚点），环境写死为 Intel 那一格。只补一次。
+  package-retry:
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.package-rescue.outputs.intel_only == 'true' }}
+    needs: [package-rescue]
+    strategy:
+      matrix:
+        include:
+          - { os: macos-26-intel, python: "3.13" }
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ${{ matrix.os }}
+    steps: *package_steps
 
   windows-exe-smoke:
     # 「只在别人电脑上发生」的问题基本都在这一段：打包后的 .exe、隔离的
@@ -3395,7 +3429,7 @@ jobs:
   ci-integration-gate:
     name: CI integration gate
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    needs: [docs-scope, backend-platforms, package, windows-exe-smoke, macos-app-smoke, posix-e2e]
+    needs: [docs-scope, backend-platforms, package, package-rescue, package-retry, windows-exe-smoke, macos-app-smoke, posix-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # actions: read 只为「快速失败归因」读本 run 各 job 的步骤结论；不给 write（Gate 不取消任何东西）。
@@ -3476,6 +3510,16 @@ jobs:
             FLAGS="--require-heavy --full-ci"
             echo "> full-ci 不含 macOS 后端 8 片：它们只在 merge_group 上跑，这里的绿不代表 macOS 后端验过。" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           fi
+          # **Intel 打包的补跑**：只有判定 job 认定「只死了 Intel 那一格，失联或超时」且补跑真的 success，才用它
+          # 代替那一格的结论；其余情况 package 的结论原样交给判定器。两个辅助 job 随后剔掉（不在 required 闭集里）。
+          RESCUED=$(printf '%s' "$NEEDS_JSON" | jq -r --arg event "$GATE_EVENT" \
+            '$event == "merge_group" and .["package-rescue"].result == "success"
+             and .["package-rescue"].outputs.intel_only == "true" and .["package-retry"].result == "success"')
+          if [ "$RESCUED" = "true" ]; then
+            echo "> Intel 打包那一格失联或超时，已在本轮补跑通过，按补跑的结果判。" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            NEEDS_JSON=$(printf '%s' "$NEEDS_JSON" | jq -c '.package.result = "success"')
+          fi
+          NEEDS_JSON=$(printf '%s' "$NEEDS_JSON" | jq -c 'del(.["package-rescue"], .["package-retry"])')
           EXTRA=()
           if [ "$DOCS_ONLY" = "true" ]; then
             EXTRA=(--classifier docs-scope
