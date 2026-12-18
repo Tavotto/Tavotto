@@ -1049,8 +1049,11 @@ describe('样式页与左栏样式面板同一张行表：字体 / 字号 / 粗�
       ),
     ) as typeof fetch
     await mount()
-    const summary = (row: string) =>
-      document.body.querySelector(`[data-summary-row][data-style-row="${row}"]`)!.textContent
+    // 文字行是按列对齐的表（每格一个值），整行的读法在 aria-label 里；线条行仍是一句摘要
+    const summary = (row: string) => {
+      const el = document.body.querySelector(`[data-summary-row][data-style-row="${row}"]`)!
+      return el.getAttribute('aria-label') ?? el.textContent
+    }
     expect(summary('title')).toContain('Arial · 9 pt · 粗体')
     expect(summary('annotation')).toContain('8 pt · 斜体')
     expect(summary('axis_label')).toContain('未设置')

@@ -92,7 +92,7 @@ describe('脚本入口的项目也有「数据」', () => {
   it('轨道上有「数据」，点开是空态：一句话 + 一个主按钮，没有清单、没有菜单', async () => {
     await mount()
     expect(q('[data-rail="data"]')).not.toBeNull()
-    expect(q('[data-studio-no-files] p')!.textContent).toBe('这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。')
+    expect(q('[data-studio-no-files] [data-empty-state] p')!.textContent).toBe('项目里还没有数据文件')
     const buttons = document.querySelectorAll('[data-studio-no-files] button')
     expect(buttons.length).toBe(1)
     expect(buttons[0]!.textContent).toBe('连接数据文件夹')
@@ -257,7 +257,7 @@ describe('更换、断开、失效', () => {
   it('关联的文件夹里没有数据文件：一句话 + 「更换数据文件夹」', async () => {
     files.mockResolvedValue({ files: [], truncated: false, link: OK })
     await mount()
-    expect(q('[data-studio-no-files] p')!.textContent).toBe('这个数据文件夹里暂时没有可用的数据文件。')
+    expect(q('[data-studio-no-files] [data-empty-state] p')!.textContent).toBe('这个文件夹里没有数据文件')
     expect(q('[data-studio-connect-folder]')!.textContent).toBe('更换数据文件夹')
     expect(q('[data-studio-link-menu]')).not.toBeNull()
   })
@@ -267,7 +267,7 @@ describe('更换、断开、失效', () => {
     pick.mockResolvedValue('/data/run1b')
     setLink.mockResolvedValue({ ...OK, path: '/data/run1b' })
     await mount()
-    expect(q('[data-studio-link-invalid] p')!.textContent).toBe('暂时无法访问已连接的数据文件夹，请重新连接。')
+    expect(q('[data-studio-link-invalid] [data-empty-state] p')!.textContent).toBe('找不到已连接的数据文件夹')
     expect(q('[data-studio-reconnect-folder]')!.textContent).toBe('重新连接')
     expect(q('[data-studio-link-menu]')).not.toBeNull()
     await act(async () => q('[data-studio-reconnect-folder]')!.click())

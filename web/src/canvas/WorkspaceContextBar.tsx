@@ -127,10 +127,9 @@ export function WorkspaceContextBar() {
         // 同一块画布上两条浮条两种壳
         // 浮动外观三档（2026-10-07 设计审计 §10.1）：只有一行时是单行浮动条 = 胶囊；带「进不了图内编辑」那第二行时
         // 是多行浮动面板 = 圆角 12
-        className={cn(
-          'pointer-events-auto flex w-max min-w-0 max-w-full flex-col gap-1 glass-chrome p-1 text-sm text-ink shadow-pop',
-          fastEdit && !editable && !isolating ? 'rounded-lg' : 'rounded-full',
-        )}
+        // 2026-12-17：「进不了图内编辑」不再另起第二行长句（用户：文字多、不对齐、AI 味），并进这一行的状态胶囊 + 动作，浮条始终是胶囊
+        data-capsule
+        className="pointer-events-auto flex w-max min-w-0 max-w-full flex-col glass-chrome rounded-full p-1 text-sm text-ink shadow-pop"
       >
         {/* 单行：出口按钮 + 面包屑。浮条按内容量宽，这一行默认正好装下，
             面包屑（唯一可伸缩项）完整显示；只有画布窄到装不下才 truncate。出口
@@ -196,6 +195,30 @@ export function WorkspaceContextBar() {
               )}
             </ol>
           </div>
+          {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误**：一枚状态胶囊（原因在悬停提示里，句子只有
+              `statusLabel()` / `reasonText()` 一处）+ 一颗动作钮，与面包屑同一行、同一条中线 */}
+          {fastEdit && panel && !editable && !isolating && (
+            <>
+              {/* 一行灰字（不套底色胶囊，免得读成按钮；agy 审 2026-12-17）；原因在悬停里 */}
+              <span
+                data-layout-only-status={capability?.status ?? 'unknown'}
+                title={capability ? reasonText(capability) : t('fastEdit.layoutOnly')}
+                className="shrink-0 whitespace-nowrap px-1 text-ink-3"
+              >
+                {statusLabel(capability?.status ?? 'layout_only')}
+              </span>
+              <Sep />
+              <Button
+                size="md"
+                variant="ghost"
+                className="shrink-0 whitespace-nowrap"
+                data-connect-source
+                onClick={() => useProjectReadinessStore.getState().focusPanel(panel.fileId, 'quickedit')}
+              >
+                {t('fastEdit.connectSource')}
+              </Button>
+            </>
+          )}
           {/* 多图排版里的图内编辑：拖边改图幅 / ⌥ 拖边改导出留白只在单图编辑里有（ADR 0161），这里给一个去处（#3004）。
               不是出口（出口仍只有左端那一颗），所以是次要的 ghost 钮，右端、不进面包屑 */}
           {editingHere && !fastEdit && !isolating && panel && (
@@ -216,24 +239,6 @@ export function WorkspaceContextBar() {
           )}
         </div>
 
-        {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误** */}
-        {fastEdit && panel && !editable && !isolating && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-0.5 text-ink-2">
-            <span className="min-w-0 flex-1 basis-40 truncate">
-              {capability
-                ? `${statusLabel(capability.status)} · ${reasonText(capability)}`
-                : t('fastEdit.layoutOnly')}
-            </span>
-            <Button
-              size="md"
-              variant="ghost"
-              className="ms-auto shrink-0 whitespace-nowrap"
-              onClick={() => useProjectReadinessStore.getState().focusPanel(panel.fileId, 'quickedit')}
-            >
-              {t('fastEdit.connectSource')}
-            </Button>
-          </div>
-        )}
       </nav>
     </div>
   )

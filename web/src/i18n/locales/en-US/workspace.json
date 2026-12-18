@@ -22,6 +22,7 @@
     "editabilityPending": "Unlinked",
     "emptyHint": "Put PDF/PNG files in the project folder and they show up here.",
     "emptyTitle": "No figures in this project yet",
+    "emptyAllTitle": "No figures or scripts in this project yet",
     "filterActiveAria_one": "Filter ({{count}} active)",
     "filterActiveAria_other": "Filter ({{count}} active)",
     "filterAria": "Filter",
@@ -270,7 +271,7 @@
     "updateFound": "Version {{version}} is available.",
     "updateInstall": "Download and update",
     "updateNone": "You’re on the latest version. This layout can open once a newer version is released.",
-    "updateCheckFailed": "Couldn’t check for updates. Check your connection and try again.",
+    "updateCheckFailed": "Couldn’t check for updates. Please try again later.",
     "moreActions": "More ways to resolve"
   },
   "docWindow": {
@@ -1629,9 +1630,9 @@
     },
     "install": {
       "runtime": "Runtime",
-      "factSizeNet": "It will be installed into the environment managed by {{product}} (about {{mb}} MB, network connection required) without changing your own Python.",
-      "factNet": "It will be installed into the environment managed by {{product}} (network connection required) without changing your own Python.",
-      "factLocal": "It will be installed into the environment managed by {{product}} without changing your own Python.",
+      "factSizeNet": "It will be installed into the environment managed by {{product}} (about {{mb}} MB, network connection required).",
+      "factNet": "It will be installed into the environment managed by {{product}} (network connection required).",
+      "factLocal": "It will be installed into the environment managed by {{product}}.",
       "autoRun": "{{script}} will run automatically once the installation finishes.",
       "many_one": "{{list}}",
       "many_other": "{{list}} and {{count}} total",
@@ -1732,7 +1733,7 @@
       "line": "This script draws an image directly with {{library}}, not a Matplotlib figure",
       "lineNoFile": "This figure was drawn with {{library}}, so Tavotto can't edit it directly.",
       "why": "You can bring the image file it saves in to lay out; to edit it element by element, it has to be redrawn with Matplotlib.",
-      "whyNoFile": "To edit it element by element, it has to be redrawn with Matplotlib. Use “Make editable version” to have the assistant write a separate new script; your original script is never changed."
+      "whyNoFile": "To edit it element by element, it has to be redrawn with Matplotlib. Use “Make editable version” to have the assistant write a separate new script."
     },
     "row": {
       "checking": "Checking",

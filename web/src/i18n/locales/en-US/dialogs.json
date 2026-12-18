@@ -210,7 +210,8 @@
     "sourceStyle": {
       "open": "Write styles to the R script…",
       "title": "Write styles to the R script",
-      "saveFirst": "Save the current layout in the project before writing to the script.",
+      "saveFailed": "The layout could not be saved, so the script was not written.",
+      "needProject": "This layout hasn’t been saved to a project yet. Save it to write to the script.",
       "verifying": "Replaying the proposed R source and comparing the figure…",
       "count": "{{written}} edits will go into the script. {{remaining}} will stay in the layout.",
       "commit": "Modify script",
@@ -1059,7 +1060,16 @@
     "row": {
       "text": "Other text"
     },
+    "col": {
+      "latin": "English font",
+      "cjk": "Chinese font",
+      "size": "Size",
+      "weight": "Weight",
+      "style": "Style"
+    },
     "face": {
+      "regular": "Regular",
+      "upright": "Upright",
       "bold": "Bold",
       "notBold": "Not bold",
       "italic": "Italic",
@@ -1160,7 +1170,7 @@
       "title": "Run arguments",
       "none": "none",
       "count": "{{n}}",
-      "hint": "One argument per entry, passed to the script exactly in this order (nothing is split on spaces; an empty entry counts). Leave empty to run without arguments.",
+      "hint": "One argument per entry, passed to the script in this order. Leave empty to run without arguments.",
       "tokenAria": "Argument {{n}} for {{script}}",
       "upAria": "Move argument {{n}} of {{script}} up",
       "removeAria": "Remove argument {{n}} of {{script}}",
@@ -1212,7 +1222,7 @@
         "clearAria": "Don't provide {{name}} (use the script default)",
         "emptyString": "Empty string: passed to the script as an empty argument. To not provide it, click × on the right.",
         "repeated": "This argument appears {{n}} times and the last one wins; you're editing the last one.",
-        "outputFile": "The script writes this file. Relative paths land in the current working directory; Tavotto never adds an overwrite switch for you.",
+        "outputFile": "The script writes this file. Relative paths are resolved from the current working directory.",
         "inputFile": "The script reads this file.",
         "warn_int": "Doesn't look like an integer; the script's own check decides.",
         "warn_float": "Doesn't look like a number; the script's own check decides.",
@@ -1288,7 +1298,6 @@
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
-      "tagline": "Figure layout and parameterized chart editing for papers",
       "telemetry": {
         "autoProps": "Every record carries: app version, operating system, CPU architecture, and how it was installed (desktop, pipx, pip, source). Deliberately absent: hostname, user name, Python path, interface language, time zone and screen size.",
         "detailsTitle": "What gets sent",
@@ -2026,7 +2035,7 @@
       "showFullPath": "Show the full path of {{name}}",
       "copyPath": "Copy the full path of {{name}}",
       "allowWriteBack": "Allow writing back to original files",
-      "writeBackOffHint": "Write-back is off. The original files can’t be overwritten; “Write back to the original file” is disabled.",
+      "writeBackOffHint": "Write-back is off.",
       "sectionProject": "Project",
       "sectionLocations": "Locations",
       "sectionWriteBack": "Writing back to sources",
@@ -2088,7 +2097,7 @@
       "restartAfter": " to use it. This process is still running the old code.",
       "restartBefore": "Upgrade complete. ",
       "restartStrong": "Restart Tavotto",
-      "signatureNote": "Update packages are officially signed, and the signature is checked before installing; if it fails, nothing is installed. Your projects, layouts and settings live outside the app’s install folder, so upgrades don’t touch them.",
+      "signatureNote": "Update packages are officially signed and checked before installing.",
       "sourceUsed": "Update source: {{source}}",
       "sourceName": {
         "mirror": "China mirror",
@@ -2883,8 +2892,8 @@
   },
   "sourceReview": {
     "title": "Compare the original and the redraw",
-    "description": "The redraw differs from the original in {{percent}}% of pixels. After you confirm, editing is based on the redraw; the original PNG is never changed.",
-    "descriptionChanged": "The script, data or environment changed: the redraw differs from the original in {{percent}}% of pixels. After you confirm, editing is based on the new redraw and your edits are kept; the original PNG is never changed.",
+    "description": "The redraw differs from the original in {{percent}}% of pixels. After you confirm, editing is based on the redraw.",
+    "descriptionChanged": "The script, data or environment changed: the redraw differs from the original in {{percent}}% of pixels. After you confirm, editing is based on the new redraw and your edits are kept.",
     "original": "Original",
     "redrawn": "Redrawn",
     "originalAlt": "The original PNG on disk",
@@ -3092,7 +3101,7 @@
     "destination": "New project folder",
     "chooseDestination": "Choose location…",
     "pickParent": "Choose the parent folder for the new project",
-    "newDirectory": "Enter a full folder path that does not exist. Existing files will not be overwritten.",
+    "newDirectory": "Enter a full folder path that does not exist yet.",
     "missing_one": "The package is missing {{count}} resource. Add it and export the package again.",
     "missing_other": "The package is missing {{count}} resources. Add them and export the package again.",
     "dependencies": "Run dependencies are not fully confirmed. Installation will not run scripts from the package.",
@@ -3180,7 +3189,7 @@
     "notePlaceholder": "Note for reviewers (optional)…",
     "changePlan": {
       "pill": "Hand to Agent",
-      "pillTip": "Have the Agent revise the figure from these comments. Your figure stays as is until you apply",
+      "pillTip": "Have the Agent revise the figure from these comments",
       "pillUpdate": "Update same link",
       "pillUpdateTip": "The review link doesn't have the new version yet. Update it; the link stays the same",
       "pillUpdated": "Link updated",
@@ -3192,6 +3201,14 @@
   },
   "pro": {
     "title": "{{pro}}",
+    "features": {
+      "title": "{{pro}} features",
+      "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
+      "quickLayout": { "name": "One-click layout", "line": "Figures into one page" },
+      "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
+      "submission": { "name": "Submission check", "line": "Checked against the journal" },
+      "review": { "name": "External review", "line": "20 links a day" }
+    },
     "tier": {
       "label": "Plan",
       "year": "Annual pass",
@@ -3224,8 +3241,7 @@
     },
     "pass": "Pass",
     "learn": {
-      "line": "{{pro}} includes built-in AI and more external review links",
-      "link": "Learn about {{pro}}"
+        "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {

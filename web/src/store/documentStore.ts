@@ -48,7 +48,7 @@ import { boundedCount, captureTelemetry, classifyEditKind } from '@/lib/telemetr
 import { documentDigest, recordDiagnosticEvent } from '@/diagnostics'
 import { patchRefs } from '@/diagnostics/patches'
 import { remapGroupPath } from '@/lib/groupTree'
-import { defaultCanvasName, type CanvasData, type FigureDocument, type FigureExecutionOwner, type FigureSnapshot, type PanelObject, type ProjectDocument } from '@/types/document'
+import { defaultCanvasName, type CanvasData, type FigureDocument, type FigureExecutionOwner, type FigureSnapshot, type CanvasObject, type PanelObject, type PanelOverride, type ProjectDocument } from '@/types/document'
 import {
   SCHEMA_CURRENT,
   SCHEMA_PROJECT,
@@ -174,6 +174,17 @@ const bakedFactsOf: BakedFactsOf = (fileId) => useAssetStore.getState().byId[fil
 /** 此刻项目的文字居中默认（字段缺失 = layout）。在调用时取，模块求值时 store 还没建好 */
 function currentCentering(): TextBoxCentering {
   return centeringOf(useDocumentStore.getState().projectMeta.textBoxCentering)
+}
+
+/**
+ * 这张图若写下 `overrides`，提交收尾时项目默认居中会让它变成什么（ADR 0241 §二）——与 `produceStamped` 同一个
+ * `syncProjectCentering`，不另写一份判据。给「先试画、再提交」的路径用：试画的 patches 要与提交后渲染的一致，
+ * 否则提交后多出那一条标记会再画一次（进单图编辑时的自动重画，#3097）。
+ */
+export function withProjectCentering(panel: PanelObject, overrides: PanelOverride[]): PanelOverride[] {
+  const draft = { objects: [{ ...panel, overrides: [...overrides] }] as CanvasObject[] }
+  syncProjectCentering(draft, currentCentering(), bakedFactsOf)
+  return (draft.objects[0] as PanelObject).overrides
 }
 
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */

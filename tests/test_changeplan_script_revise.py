@@ -472,6 +472,32 @@ def test_continue_reruns_with_the_original_words_from_the_candidate_and_clears_i
     assert (figs / "fig.py").read_text() == SCRIPT
 
 
+@pytest.mark.parametrize("same", ["half", None], ids=["start", "none"])
+def test_continue_when_the_agent_finds_nothing_left_to_do_is_a_complete_plan(sc, monkeypatch, same):
+    # ADR 0243 真模型验收：「继续完成」时 Agent 读完起点判断已经做完——不是失败，以上一版候选出完整方案
+    m, client, figs, state = sc
+    v1, half = _incomplete_v1(client, monkeypatch, m, figs)
+
+    def outcome(sid, project):
+        out = _outcome(figs, NEW)
+        out.update(spent_micro=0, spent_unknown=False, request_budget_micro=1_000_000)
+        out["new_bytes"] = half if same == "half" else None
+        return out
+
+    monkeypatch.setattr(m.engine_ai, "plan_outcome", outcome)
+    resp = client.post(
+        f"/api/change-plans/{v1['id']}/revise", json={"continue": True, "connection": "conn1"}
+    )
+    assert resp.status_code == 202, resp.get_json()
+    out = wait(client, resp.get_json()["plan_id"])
+    assert out["state"] == "ready", out
+    v2 = out["plan"]
+    assert v2["version"] == v1["version"] + 1 and v2["parent"] == v1["id"]
+    assert "incomplete" not in v2
+    assert cp.script_new_bytes(m.current_ctx().id, v2["id"]) == half, "结果就是上一版候选"
+    assert v2["groups"][0]["script"]["diff"] == v1["groups"][0]["script"]["diff"]
+
+
 def test_continue_keeps_the_element_the_original_request_targeted(sc, monkeypatch):
     m, client, figs, state = sc
     v1, _half = _incomplete_v1(client, monkeypatch, m, figs, target="l0")
