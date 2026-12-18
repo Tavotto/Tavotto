@@ -342,4 +342,5 @@ def test_descriptions_stay_short():
     desc = _tool_descriptions()
     assert max(len(t) for t in desc.values()) <= 1200
     # 9000 → 9300（ADR 0236：新增「从数据到图」三个工具，合计约 260 字；开场前总量已是约 8970）
-    assert sum(len(t) for t in desc.values()) <= 9300
+    # 9300 → 10500（ADR 0248 工具对齐，Desk 卡 c-6751033e3a；后续按 ADR 合并成组工具腾回字数）
+    assert sum(len(t) for t in desc.values()) <= 10500

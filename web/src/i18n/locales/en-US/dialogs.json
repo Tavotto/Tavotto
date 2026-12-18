@@ -340,7 +340,6 @@
     "sizeDiskDiffers": "The file on disk is {{dw}} × {{dh}} mm (cropped when the script saved it). Exporting at the figure size, {{w}} × {{h}} mm.",
     "sizeUnknownShort": "size unknown",
     "start": "Export",
-    "targetNoFigure": "No current figure",
     "svgTextOutlined": "Text in this SVG was converted to paths and can no longer be edited as text.",
     "svgHint": "Vector · text stays editable by default",
     "tiffHint": "Raster · lossless",

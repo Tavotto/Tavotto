@@ -118,7 +118,8 @@ describe('问题栏顶部「期刊」一行', () => {
     await click(q('[data-issues-journal-picker]'))
     await click(q('[data-journal-option="fx-zeta"]'))
     expect(q('[data-issues-journal-picker]')!.textContent).toContain('Fixture Zeta')
-    expect(q('[data-problem-basis-hint]')?.textContent).toContain('按《Fixture Zeta》投稿要求检查')
+    expect(q('[data-problem-basis-hint]')).toBeNull()
+    expect((q('[data-issues-journal-picker]') as HTMLElement).title).toContain('按《Fixture Zeta》投稿要求检查')
   })
 
   it('点选之后等取刊包的几秒里：行上的箭头换成转圈、标「还在取」，取到提交后恢复（#2867）', async () => {

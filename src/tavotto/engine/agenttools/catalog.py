@@ -56,6 +56,7 @@ GATES = frozenset(
         "layout_arrange",
         "layout_edit",
         "layout_render",
+        "layout_export",
         "reference",
         "suggest",
         "run_settings",
@@ -168,6 +169,9 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("layout_edit_plan", "layout", "observe", "_layout_edit_tools", "layout_edit"),
     _h("layout_edit_apply", "layout", "tavotto", "_layout_edit_tools", "layout_edit"),
     _h("layout_render", "layout", "observe", "_layout_render_tool", "layout_render"),
+    # 整页预检与导出（ADR 0248 第 1 期）
+    _h("layout_preflight", "layout", "observe", "_layout_export_tools", "layout_export"),
+    _h("layout_export", "layout", "tavotto", "_layout_export_tools", "layout_export"),
     # 参考图复刻
     _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
     _h("reference_outline", "reference", "observe", "_reference_tools", "reference"),
@@ -473,7 +477,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "1": ("tavotto_layout_export", "tavotto_layout_preflight"),
     "3": ("tavotto_convert",),
     "4": ("tavotto_versions",),
     "5": ("tavotto_palette",),

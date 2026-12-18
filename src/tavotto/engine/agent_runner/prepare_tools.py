@@ -147,18 +147,25 @@ that interface language instead.
 How to analyse (this decides what table you make; do it before writing any code):
 1. Say to yourself what the data is and which scientific question a researcher asks of it. If the user wrote a
    request, that is the question; otherwise take the most likely one for this kind of file.
-2. Choose the derived quantities that answer it. The raw columns are often only intermediate values (one row per
-   atom, per record, per instrument point). Whenever a script can compute something that says more than the raw
-   columns do (an aggregate per frame / per group, a statistic, a distribution, a peak, a fit, a normalised curve),
-   compute it: a table that merely copies raw columns is the last resort, not the default.
+2. Decide what kind of file it is.
+   - Raw records (one row per atom, per record, per instrument point; a trajectory, a log): choose the derived quantities
+     that answer the question and compute them in the script (an aggregate per frame / per group, a statistic, a
+     distribution, a peak, a fit, a normalised curve). A table that merely copies raw records is the last resort.
+   - A table a researcher already laid out (a spreadsheet with group names, replicate columns, mean and SD columns, a
+     gene x sample matrix): it is already the result. Keep its structure; only make it readable. Do NOT average the
+     replicates, do NOT drop error columns, do NOT merge blocks that sit side by side into one table, and do NOT add a
+     row-number column. Keep every replicate value (long format: one row per value, with a column for the group and one
+     for the replicate when the plot needs it), keep each SD / SEM column next to the value it belongs to, and keep a
+     matrix as a matrix (one row per row label, one column per sample). When a sheet holds several separate blocks,
+     use the one the request names; if it names none, ask_user which one instead of combining them.
 3. State the computation in the script: the formula, the reference (for example the mean plane), the units, the
    binning, which rows were excluded. Put the essentials in the summary of finish, so the researcher can check it.
 4. Axes: Tavotto draws every axis linear unless `plot.y_scale` is "log" in finish. For a logarithmic vertical axis,
    keep the original column(s) in `y` and set `y_scale` to "log"; do not add log-transformed columns for that purpose.
    If a plotting request cannot be met through `plot` (any other axis or style option), say so in the summary.
    Never claim in the summary that something is drawn on a log axis (or in any other way) unless `plot` makes it so.
-5. Keep the table small enough to read: one row per frame / time step / group / bin, not per atom or raw record.
-   Never invent a value: every number comes from the data or from a calculation written in the script.
+5. For raw records, keep the table small enough to read: one row per frame / time step / group / bin, not per atom or
+   raw record. Never invent a value: every number comes from the data or from a calculation written in the script.
 
 Per kind of data (pick what fits, do not do all of it):
 - Molecular dynamics / LAMMPS dump or other trajectories (.lammpstrj, dump, xyz, XDATCAR, gro): one row per frame
@@ -173,10 +180,12 @@ Per kind of data (pick what fits, do not do all of it):
   the baseline is clearly there; keep the axis in the instrument's unit (2theta, cm^-1, nm, eV, deg C) and say so.
 - Time-series logs and thermo output (.log, .out, sensor and instrument logs): align the blocks, aggregate per step
   or time window (mean, min, max, last value), keep the unit of each column, drop headers and repeated sections.
-- Several files or repeated measurements of one thing: combine them, give mean and error (sd or sem; say which
-  and how many repeats) per x value instead of one curve per replicate.
-- A file with several blocks (multiple sample sections, several runs concatenated): split it into blocks first and
-  tag each row with its block, so the groups can be compared.
+- Several raw runs or files of one measurement: combine them, give mean and error (sd or sem; say which and how
+  many repeats) per x value instead of one curve per replicate. Not for a spreadsheet that already lays out its
+  replicate columns: keep those values (step 2), Tavotto draws the mean and error from them.
+- A raw file with several blocks (multiple sample sections, several runs concatenated): split it into blocks first and
+  tag each row with its block, so the groups can be compared. Separate blocks side by side in a spreadsheet are
+  separate tables (step 2), not groups of one table.
 When a quantity needs a choice the data cannot settle (which atoms are the surface, which column is the sample,
 which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
 when two readings would give a different scientific answer.

@@ -97,6 +97,8 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
               disabled={disabled}
               aria-busy={pending ? true : undefined}
               aria-label={pr('basisAria', { name: picked ?? name })}
+              // 「按《…》投稿要求检查，每项均注明要求出处」不再在卡片下面单占一行（2026-12-17 维护者：排版杂乱），收进悬停提示
+              title={journal ? pr('basisHintJournal', { journal }) : undefined}
               className={SUMMARY_ROW}
             >
               <IconSlot>
@@ -118,12 +120,6 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
           )}
         />
       </TierCard>
-      {/* 没选期刊时不再常驻一句「选择目标期刊后…」（2026-12-17 用户：要删的说明文字）：行本身就是去选期刊的入口 */}
-      {journal && (
-        <p data-problem-basis-hint className="type-meta px-5 pt-2 text-ink-3">
-          {pr('basisHintJournal', { journal })}
-        </p>
-      )}
     </section>
   )
 }
@@ -153,11 +149,21 @@ export function NeedsHeader({
   )
 }
 
-/** 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行 */
+/**
+ * 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行：与上下两张卡同一种卡片行（图标槽 + 正文），
+ * 不再是两张卡之间一行悬空的灰字（2026-12-17 维护者：问题页排版杂乱）。不可点，没有箭头。
+ */
 export function NeedsNone() {
   return (
-    <li data-problem-needs-none className="mt-5 px-5 pb-2 text-xs text-ink-3">
-      {pr('noneNeeds')}
+    <li data-problem-needs-none className="mt-5">
+      <TierCard>
+        <p className={cn(SUMMARY_ROW, 'm-0 cursor-default text-ink-2 hover:bg-transparent active:bg-transparent')}>
+          <IconSlot>
+            <CircleCheck size={ICON_SIZE.sm} aria-hidden className="text-ink-3" />
+          </IconSlot>
+          <span className="min-w-0 flex-1 truncate">{pr('noneNeeds')}</span>
+        </p>
+      </TierCard>
     </li>
   )
 }
@@ -204,6 +210,8 @@ export function SummaryTierRow({
         onClick={() => tree.toggle(drill, false)}
         aria-expanded={open}
         aria-label={pr('tierRowAria', { name: title, count })}
+        // 「建议与无法自动检查的项目不影响导出」不再在卡片下面单占一行（2026-12-17 维护者），收进这两档的悬停提示
+        title={tier === 'passed' ? undefined : pr('tierFootnote')}
         className={SUMMARY_ROW}
       >
         <IconSlot>
@@ -223,14 +231,5 @@ export function SummaryTierRow({
       </button>
       {open && <ul data-problem-tier-body={tier}>{children}</ul>}
     </li>
-  )
-}
-
-/** 「建议与无法自动检查的项目不影响导出。」 */
-export function TierFootnote() {
-  return (
-    <p data-problem-footnote className="type-meta px-5 pt-2 text-ink-3">
-      {pr('tierFootnote')}
-    </p>
   )
 }

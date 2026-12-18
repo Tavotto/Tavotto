@@ -63,6 +63,7 @@ CAUSES = ("unreadable", "asks", "wrong_layout", "wrong_method", "no_method", "re
 CASE_KEYS = frozenset(
     {
         "id",
+        "structure",
         "title",
         "source",
         "file",
@@ -105,6 +106,76 @@ def _cause(case: dict, got: dict, misses: list[str]) -> str | None:
     return "wrong_layout" if misses else None
 
 
+#: 没真画（`render=False`）：「画得出」这一层不计，不能把「有备选」当成画出来了
+NOT_RENDERED = "not_rendered"
+
+
+STRUCTURE_KEYS = frozenset(
+    {
+        "region",
+        "header_rows",
+        "interpretation",
+        "x",
+        "groups",
+        "subgroups",
+        "row_groups",
+        "replicates_per_group",
+        "replicate_index",
+        "row_label",
+        "label",
+        "value",
+        "count",
+        "err",
+        "not_y",
+        "blocks",
+        "separators",
+        "empty_cols",
+        "ragged",
+    }
+)
+INTERPRETATIONS = ("plain", "matrix", "row_groups")
+
+
+def _norm(name: object) -> str:
+    return " ".join(str(name or "").split()).casefold()
+
+
+def _col_name(ref: str) -> str:
+    """答案里「列号:表头」→ 表头文字；没写列号就是表头文字本身。"""
+    head, sep, rest = ref.partition(":")
+    return rest if sep and head.isalpha() and head.isupper() else ref
+
+
+def _same(drawn: object, answer: str) -> bool:
+    """画出来的列名对得上答案里的表头：整名相同，或多层表头拼成的名字（ADR 0246「组 · 子列」）最后一层相同。"""
+    d, a = _norm(drawn), _norm(_col_name(answer))
+    return d == a or d.rsplit(" · ", 1)[-1] == a
+
+
+def structure_misses(case: dict, got: dict) -> list[str]:
+    """第一张图的配方对不对得上用例的结构答案（ADR 0247 P1 前写定）：横轴、不许当纵轴的列、误差列绑没绑对。
+    区域 / 表头行 / 矩阵或行分组这些答案要等 `table_layout`（P1）出来才能直接比，这里只比配方看得见的部分。"""
+    st = case.get("structure") or {}
+    out = []
+    if st.get("x") and got.get("x") is not None and not _same(got["x"], st["x"]):
+        out.append(f"结构：横轴 {got['x']!r}，应为 {st['x']!r}")
+    bad = [y for y in got.get("y") or [] if any(_same(y, n) for n in st.get("not_y", ()))]
+    if bad:
+        out.append(f"结构：{bad} 不该当纵轴")
+    err = got.get("err")
+    errs = [err] if isinstance(err, str) else list(err or [])
+    for value, error in (st.get("err") or {}).items():
+        drawn = [y for y in got.get("y") or [] if _same(y, value)]
+        if drawn and not any(_same(e, error) for e in errs):
+            out.append(f"结构：{drawn} 没用 {_col_name(error)!r} 当误差")
+    return out
+
+
+def layout_misses(misses) -> list[str]:
+    """读表 / 列角色这一层的错（横轴、纵轴、合并重复……）：判据里不是画法（`top=`）、也不是画不出的那些。"""
+    return [m for m in misses if not m.startswith("top=") and not m.startswith("画不出")]
+
+
 def render_top(got: dict, project: str = LAY.PROJECT) -> str | None:
     """第一张真画一次（懒模式的唯一画图入口 `ensure_thumbnail`：真渲染 + 数据指纹对拍）→ 画不出的原因码，画出来 = `None`。"""
     if not got.get("session") or not got.get("top_id"):
@@ -132,15 +203,16 @@ def judge(case: dict, root: Path, *, render: bool = True) -> dict:
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got)
+    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
     cause = _cause(case, got, misses)
-    rendered = render_top(got) if render else None
-    if cause is None and rendered is not None:
+    rendered = render_top(got) if render else NOT_RENDERED
+    if cause is None and rendered not in (None, NOT_RENDERED):
         cause = "render_failed"
     return {
         "verdict": "ok" if cause is None else "wrong",
         "cause": cause,
-        "misses": misses + ([f"画不出：{rendered}"] if rendered else []),
+        "misses": misses
+        + ([f"画不出：{rendered}"] if rendered not in (None, NOT_RENDERED) else []),
         "got": got,
         "rendered": rendered,
     }
@@ -171,15 +243,16 @@ def judge_model(
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got)
+    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
     cause = _cause(case, got, misses)
-    rendered = render_top(got) if render else None
-    if cause is None and rendered is not None:
+    rendered = render_top(got) if render else NOT_RENDERED
+    if cause is None and rendered not in (None, NOT_RENDERED):
         cause = "render_failed"
     return {
         "verdict": "ok" if cause is None else "wrong",
         "cause": cause,
-        "misses": misses + ([f"画不出：{rendered}"] if rendered else []),
+        "misses": misses
+        + ([f"画不出：{rendered}"] if rendered not in (None, NOT_RENDERED) else []),
         "got": got,
         "rendered": rendered,
     }
@@ -194,16 +267,16 @@ def tally(rows: Sequence[tuple[dict, dict]]) -> dict:
 
     def one(rs):
         n = len(rs)
-        read = sum(m["got"]["kind"] == "candidates" for _c, m in rs)
-        rec = sum(
-            m["got"]["kind"] == "candidates" and m["cause"] in (None, "render_failed")
-            for _c, m in rs
-        )
+        read = [(c, m) for c, m in rs if m["got"]["kind"] == "candidates"]
+        # 三层拆硬（ADR 0247 P0）：读得成 = 出了备选；结构对 = 读得成且列角色没错；推荐对 = 结构对且画法对；画得出 = 推荐对且真画过、画出来了
+        structure = [(c, m) for c, m in read if not layout_misses(m["misses"])]
+        rec = [(c, m) for c, m in structure if m["cause"] in (None, "render_failed")]
         return {
             "cases": n,
-            "read": read,
-            "recommend": rec,
-            "render": sum(m["cause"] is None for _c, m in rs),
+            "read": len(read),
+            "structure": len(structure),
+            "recommend": len(rec),
+            "render": sum(m["cause"] is None and m.get("rendered") is None for _c, m in rec),
             "causes": dict(Counter(m["cause"] for _c, m in rs if m["cause"])),
         }
 
@@ -222,14 +295,14 @@ def format_report(rows: Sequence[tuple[dict, dict]]) -> str:
         )
     t = tally(rows)
     lines.append(
-        f"\n合计 {t['cases']} 条：读得成 {t['read']}、推荐对 {t['recommend']}、画出来 {t['render']}；"
+        f"\n合计 {t['cases']} 条：读得成 {t['read']}、结构对 {t['structure']}、推荐对 {t['recommend']}、画出来 {t['render']}；"
         f"失败归因 {json.dumps(t['causes'], ensure_ascii=False)}"
     )
     for split in SPLITS:
         s = t[split]
         if s["cases"]:
             lines.append(
-                f"  {split}：{s['cases']} 条，读 {s['read']} / 推荐 {s['recommend']} / 画出 {s['render']}"
+                f"  {split}：{s['cases']} 条，读 {s['read']} / 结构 {s['structure']} / 推荐 {s['recommend']} / 画出 {s['render']}"
             )
     return "\n".join(lines)
 
@@ -245,6 +318,9 @@ def check_case_shape(case: dict) -> None:
     assert case["split"] in SPLITS and case["lang"] in ("en", "zh"), cid
     assert set(case["shape"]) <= SHAPES, cid
     assert case["task"] in RC.TASKS, cid
+    st = case["structure"]
+    assert set(st) <= STRUCTURE_KEYS and st["interpretation"] in INTERPRETATIONS, cid
+    assert st["region"] and st["header_rows"] and "x" in st, cid
     expect = case["expect"]
     assert set(expect) <= LAY.EXPECT_KEYS and expect.get("acceptable_top"), cid
     for key in ("acceptable_top", "forbidden"):

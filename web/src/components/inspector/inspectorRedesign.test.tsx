@@ -2,7 +2,7 @@
  * 属性栏 / 画布栏重做（2026-10-07 设计审计 §9.2 / §9.3 / §9.4 P2）的行为契约：
  *   1. 行网格：恢复钮住在常驻的状态槽里（出现 / 消失不改控件那一格的内容）；修改点全部 = 实心、部分 = 空心环；
  *   2. ColorField 在属性栏里带可编辑 hex（回车提交、非法值退回）与取色面板（文档颜色），浮动栏不带；
- *   3. 身份头：没有问题胶囊（入口只在左栏「问题」）；锁定状态胶囊点了就解锁；路径行常驻（两行固定）；
+ *   3. 身份头：没有问题胶囊（入口只在左栏「问题」）；锁定状态胶囊点了就解锁；路径行只在有话说时出现；
  *   4. 页签顺序 属性 | 画布 | 时间线 | 助手；没有选中时属性页是文档摘要卡，「画布设置 ›」切到画布页。
  * 选择器只认 data-*。
  */
@@ -216,12 +216,13 @@ describe('ColorField：属性栏里的 hex 与取色面板', () => {
 })
 
 describe('身份头与右栏', () => {
-  it('有错误 / 警告时头部也没有问题胶囊；路径行常驻（两行固定）', async () => {
+  it('有错误 / 警告时头部也没有问题胶囊；没有状态、类型也切换不了时不占空的路径行', async () => {
     await seed([{ ...textObj, locked: false } as CanvasObject], ['t1'])
     useValidationStore.setState({ issues: [issue('error', 't1')] })
     await render(<Inspector />)
     expect(q('[data-identity-problems]')).toBeNull()
-    expect(q('header[data-identity] [data-identity-path]')).not.toBeNull()
+    // 2026-12-17 维护者：名字上面单写一个类型词是浪费一行；路径行只在有状态胶囊 / 类型切换 / 多选摘要时出现
+    expect(q('header[data-identity] [data-identity-path]')).toBeNull()
   })
 
   it('「已锁定」胶囊点了就解锁', async () => {

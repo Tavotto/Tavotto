@@ -77,7 +77,6 @@ import {
   type ExportJob,
   type ExportOutput,
   type ExportScriptReport,
-  type PanelInfo,
 } from "@/lib/api";
 import { formatMessage, literal, msg, t as translate, type UiMessage } from "@/i18n";
 import { emitActivity } from "@/lib/activity";
@@ -986,7 +985,7 @@ export function ExportDialog() {
   const [advancedUser, setAdvancedUser] = useState<boolean | null>(null);
   // 右栏是固定高度里的滚动区：上下沿有内容被遮住时画一小段渐隐（共享件 `ui/scrollFade`），滚到头就收
   const settingsRef = useRef<HTMLFieldSetElement>(null);
-  const { fade: settingsFade } = useScrollFade(settingsRef, "y");
+  const { fade: settingsFade, measure: measureSettingsFade } = useScrollFade(settingsRef, "y");
   const advancedOpen = advancedUser ?? (strict || hasUnhandled);
   useEffect(() => {
     if (!open) setAdvancedUser(null);
@@ -2253,6 +2252,11 @@ export function ExportDialog() {
           ),
         };
 
+  // 导出尺寸与磁盘原件不一致的说明（原来在标题下那行里）：挪到预览上方尺寸旁的 ⓘ；差得多时 ⓘ 用提醒色
+  const originAsset = scope === "original" && figureId ? assets[figureId] : undefined;
+  const originNote = scope === "original" && availability.spec ? diskSizeNote(availability.spec, originAsset?.original_spec) : null;
+  const originLoud =
+    !!originNote && !!availability.spec && !!originAsset?.original_spec && diskSizeDiffSignificant(availability.spec, originAsset.original_spec);
   return (
     <Dialog
       open={open}
@@ -2260,19 +2264,8 @@ export function ExportDialog() {
       // Esc 的安全答案：撞名时 = 另存一份（绝不是覆盖）；其余 = 关（关掉不取消作业）
       onEscape={conflicts.length > 0 ? () => restart("rename") : close}
       title={ex("title")}
-      // 对象头（缩略图 · 名字 · 范围 · 尺寸）就是这个对话框的说明：要导的是什么
-      description={
-        (scope === "canvas" || figure) && (
-          <TargetHeader
-            scope={scope}
-            figure={figure}
-            spec={availability.spec}
-            page={originalLook?.box ?? exportPage}
-            doc={doc}
-            asset={figureId ? assets[figureId] : undefined}
-          />
-        )
-      }
+      // 标题下不再有「Figure 1 · 150 × 100 mm」那行（2026-12-17 维护者）：切「每张图单独导出」时它会消失，整页跟着抽动；
+      // 要导的是什么由左栏选中的缩略卡和预览说，尺寸在预览上方那一行
       // 左栏预览 + 右栏表单两列；比 `xl` 再宽一点，右栏的标签 + 下拉才排得下
       width="min(1040px, calc(100vw - 32px))"
       // 固定高度（用户实测：点缩略图 / 切预览模式 / 展开「高级」卡片高度都在跳）：高度只由视口决定，
@@ -2310,11 +2303,16 @@ export function ExportDialog() {
         profile={profile}
         specName={checkSpecName}
         onShow={showPreview}
+        originNote={originNote}
+        originLoud={originLoud}
       />
       {/* 点「导出」之后的冻结阶段（逐张摆好、生成请求输入）里表单整块禁用：这几百毫秒里改动不会只落进一部分图 */}
+      {/* 渐隐遮罩挂在滚动区外面这层不滚动的包裹上，不挂在滚动元素自己身上（2026-12-17 维护者：勾格式复选框后上下渐隐失效）：
+          WebKit 把可滚动元素的内容放在单独的合成层里，元素自己的 mask 在局部重绘（勾选动画）后可能不再套到那层上；
+          套在祖先上，遮罩作用于整块合成结果。尺寸与滚动区完全一致，渐隐位置不变 */}
+      <div data-export-settings-fade className="min-w-0 md:h-full md:min-h-0" style={scrollFadeStyle(settingsFade, "y")}>
       <fieldset
         ref={settingsRef}
-        style={scrollFadeStyle(settingsFade, "y")}
         disabled={batchActive && batch?.phase === "prepare"}
         data-export-settings
         className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pb-4 md:pr-1 md:[scrollbar-gutter:stable]"
@@ -2505,38 +2503,6 @@ export function ExportDialog() {
                   </p>
                 </FormRow>
               )}
-              {/* 画布范围：有脚本的整张位图默认先转成脚本重画；取消 = 用原文件 */}
-              {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
-                <FormRow>
-                  <div className="flex w-full min-w-0 flex-col gap-1">
-                    {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
-                      <label data-export-redraw-bitmaps className="flex min-h-7 items-center gap-2 text-ink">
-                        <Checkbox checked={redrawBitmaps} onChange={() => setRedrawBitmaps((v) => !v)} />
-                        <span>
-                          {pdfProblemPanels.length > 0
-                            ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
-                            : ex("redrawBitmaps", { count: scriptedBitmaps.length })}
-                        </span>
-                      </label>
-                    )}
-                    {redrawPdfKept.length > 0 && (
-                      <p data-export-redraw-pdf-kept className="type-caption">
-                        {ex("redrawPdfKept", { files: redrawPdfKept.join("、") })}
-                      </p>
-                    )}
-                    {redrawKept.length > 0 && (
-                      // 说明放在勾选项下面、占满整行；一句话，改用重画的做法放 title
-                      <p
-                        data-export-redraw-kept
-                        className="type-caption"
-                        title={ex("redrawBitmapsKeptHint", { files: redrawKept.join("、") })}
-                      >
-                        {ex("redrawBitmapsKept", { files: redrawKept.join("、") })}
-                      </p>
-                    )}
-                  </div>
-                </FormRow>
-              )}
               {/* 导出 SVG / EPS 前软件会替用户运行脚本；只有没跑通时才说一句，其余格式照常导出 */}
               {autoRunFailedFiles.length > 0 && !runBusy && (
                 <FormRow>
@@ -2607,6 +2573,46 @@ export function ExportDialog() {
               {transparentPageOnly && (
                 <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
               )}
+              {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
+                  与透明背景同一种开关行、同一组里紧跟其后，不另起分隔线（2026-12-17 维护者：放到透明背景下面，做成切换开关；
+                  原来是格式下面的一个复选框） */}
+            {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
+              <>
+                {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
+                  <label data-export-redraw-bitmaps className="flex min-h-7 items-center justify-between gap-4 text-ink">
+                    <span>
+                      {pdfProblemPanels.length > 0
+                        ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
+                        : ex("redrawBitmaps", { count: scriptedBitmaps.length })}
+                    </span>
+                    <Toggle
+                      aria-label={
+                        pdfProblemPanels.length > 0
+                          ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
+                          : ex("redrawBitmaps", { count: scriptedBitmaps.length })
+                      }
+                      checked={redrawBitmaps}
+                      onChange={(checked) => setRedrawBitmaps(checked)}
+                    />
+                  </label>
+                )}
+                {redrawPdfKept.length > 0 && (
+                  <p data-export-redraw-pdf-kept className="type-caption">
+                    {ex("redrawPdfKept", { files: redrawPdfKept.join("、") })}
+                  </p>
+                )}
+                {redrawKept.length > 0 && (
+                  // 说明放在开关下面、占满整行；一句话，改用重画的做法放 title
+                  <p
+                    data-export-redraw-kept
+                    className="type-caption"
+                    title={ex("redrawBitmapsKeptHint", { files: redrawKept.join("、") })}
+                  >
+                    {ex("redrawBitmapsKept", { files: redrawKept.join("、") })}
+                  </p>
+                )}
+              </>
+            )}
             </div>
           </FieldGroup>
         </FormSection>
@@ -2703,6 +2709,10 @@ export function ExportDialog() {
                   requestAnimationFrame(() => requestAnimationFrame(reveal));
                   window.setTimeout(reveal, 120);
                 }
+                // 原生展开 / 收起只改内容高度：不触发提交，右栏自身尺寸也不变（ResizeObserver 不响），
+                // 浏览器夹紧 / 还原 scrollTop 时也未必有 scroll 事件——在展开后的滚动落定后补量一次渐隐
+                requestAnimationFrame(() => requestAnimationFrame(measureSettingsFade));
+                window.setTimeout(measureSettingsFade, 160);
               }}
             >
               <Summary className="min-h-7 text-sm text-ink-2 hover:text-ink">
@@ -2729,6 +2739,7 @@ export function ExportDialog() {
           </FieldGroup>
         </FormSection>
       </fieldset>
+      </div>
       </div>
       {epsGate.prompt}
     </Dialog>
@@ -2927,6 +2938,8 @@ function ExportPreviewPane({
   profile,
   specName,
   onShow,
+  originNote,
+  originLoud,
 }: {
   single: boolean;
   /** 单图档原图口径不可用、改按画布导：预览显示导出的页面 */
@@ -2953,6 +2966,10 @@ function ExportPreviewPane({
   profile: PublicationProfile;
   specName: string;
   onShow: (id: string) => void;
+  /** 导出尺寸与磁盘原件不一致的说明（原图范围）；没有就是 null */
+  originNote: string | null;
+  /** 差得多：ⓘ 用提醒色 */
+  originLoud: boolean;
 }) {
   useTranslation("dialogs");
   const [previewAttempt, setPreviewAttempt] = useState(0);
@@ -3042,83 +3059,76 @@ function ExportPreviewPane({
     // 预览框：画布灰（bg-canvas）+ md 圆角 + 12px 内边距，纸面（白）在里面按图幅比例 contain；缩略卡一排与尺寸标签都在框外
     <div data-export-preview className="relative min-w-0 md:h-full md:min-h-0">
      <div className="flex min-h-0 flex-col md:h-full">
-      {/* 缩略卡直接放在对话框白面上（无底带、无分隔线），与下方预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
-        {hasTabs && (
-          <div
-            role="tablist"
-            aria-label={ex("previewTabs")}
-            data-export-preview-tabs
-            ref={strip}
-            style={scrollFadeStyle(fade, "x")}
-            className="-mx-1 mb-2 flex max-w-full shrink-0 gap-2 overflow-x-auto p-1"
-          >
-            <PreviewTab
-              id="page"
-              label={ex("previewWhole")}
-              selected={!shownFigure}
-              flagged={pageFlagged}
-              onShow={onShow}
-            >
-              {/* flush：不画页框与内边距（卡片自己有边），页面在缩略图区里 contain 铺满 */}
-              <CanvasThumb
-                exportPreview
-                page={doc.page}
-                objects={doc.objects}
-                className="h-full w-full"
-                flush
-                editedPanel={editedPanelOf}
-              />
-            </PreviewTab>
-            {figures.map((f) => (
-              <PreviewTab
-                key={f.figureId}
-                id={f.figureId}
-                label={f.name}
-                selected={shownFigure?.figureId === f.figureId}
-                flagged={flagged(f)}
-                onShow={onShow}
-              >
-                <PreviewTabArt figure={f} doc={doc} masks={masks} />
-              </PreviewTab>
-            ))}
-          </div>
-        )}
+      <ExportPreviewScope>
+      {/* 预览上方一行，两端对齐（agy：尺寸靠左、模式居中时左紧右空）：左端尺寸（+ 与磁盘原件不一致的 ⓘ）、预览状态与导完印记；
+          右端「换一个位置」与「原图预览 / 版面预览」，分别贴预览框的左右沿。尺寸原来在预览下面单占一行（2026-12-17 维护者），现在并进这一行 */}
       <div
         data-export-preview-toolbar
         data-export-preview-mode={effectiveMode}
-        className="relative mb-2.5 flex shrink-0 items-center justify-center"
+        className="mb-2.5 flex min-h-7 shrink-0 items-center justify-between gap-3"
       >
-        <Segmented<ExportPreviewMode>
-          value={effectiveMode}
-          onChange={onPreviewModeChange}
-          ariaLabel={ex("previewModeLabel")}
-          data-testid="export-preview-mode"
-          className="grid w-44 shrink-0 grid-cols-2"
-          items={[
-            { value: "figure", label: ex("previewModeFigure") },
-            {
-              value: "manuscript",
-              label: ex("previewModeLayout"),
-              disabled: !canPreviewManuscript,
-              title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
-            },
-          ]}
-        />
-        {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
-          <Button
-            variant="ghost"
-            size="sm"
-            data-export-manuscript-cycle
-            title={ex("previewLayoutCycleHint")}
-            onClick={onCycleSlot}
-            className="absolute right-0 gap-1 px-2 text-xs text-ink-3 hover:text-ink"
-          >
-            <RefreshCw size={ICON_SIZE.xs} aria-hidden />
-            <span>{ex("previewLayoutCycle")}</span>
-          </Button>
-        )}
+        <span className="type-meta flex min-w-0 items-center gap-2 text-ink-3">
+          <span className="flex min-w-0 items-center gap-0.5">
+            <span
+              data-export-preview-size
+              className="min-w-0 truncate tabular-nums"
+              title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : sizeLabel}
+            >
+              {sizeLabel}
+              {canvasScaleNote && <span data-export-canvas-scale-note className="sr-only"> · {canvasScaleNote}</span>}
+            </span>
+            {originNote && (
+              <IconButton
+                label={originNote}
+                iconSize="sm"
+                data-export-origin-note-info
+                data-loud={originLoud || undefined}
+                className={originLoud ? "text-warn-content" : undefined}
+              >
+                <Info size={ICON_SIZE.sm} />
+              </IconButton>
+            )}
+          </span>
+          <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
+          {signoffFormats && (
+            <span data-export-signoff className="inline-flex min-w-0 items-center gap-1 font-medium text-ink-2" title={ex("signoffReady", { formats: signoffFormats })}>
+              <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
+              <span className="truncate">{ex("signoffReady", { formats: signoffFormats })}</span>
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-export-manuscript-cycle
+              title={ex("previewLayoutCycleHint")}
+              onClick={onCycleSlot}
+              className="gap-1 px-2 text-xs text-ink-3 hover:text-ink"
+            >
+              <RefreshCw size={ICON_SIZE.xs} aria-hidden />
+              <span>{ex("previewLayoutCycle")}</span>
+            </Button>
+          )}
+            <Segmented<ExportPreviewMode>
+              value={effectiveMode}
+              onChange={onPreviewModeChange}
+              ariaLabel={ex("previewModeLabel")}
+              data-testid="export-preview-mode"
+              className="grid w-44 shrink-0 grid-cols-2"
+              items={[
+                { value: "figure", label: ex("previewModeFigure") },
+                {
+                  value: "manuscript",
+                  label: ex("previewModeLayout"),
+                  disabled: !canPreviewManuscript,
+                  title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
+                },
+              ]}
+            />
+        </span>
       </div>
-      <ExportPreviewScope>
       {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，
           不再由图的高度反过来决定卡片多高。单栏（窄屏）给一个固定高度 */}
       <div
@@ -3203,23 +3213,48 @@ function ExportPreviewPane({
           )}
         </div>
       </div>
-      {/* 尺寸标在预览框外、左对齐的灰色小字；干净导完时右侧并排亮出中性墨色导出印记（遵守 ADR 0068 未核验不画绿、不叠图、不推挤） */}
-      <p data-export-preview-size className="type-meta mt-1.5 flex shrink-0 items-center justify-between gap-2 tabular-nums text-ink-3">
-        <span className="min-w-0 truncate" title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : undefined}>
-          {sizeLabel}
-          {canvasScaleNote && (
-            <span data-export-canvas-scale-note> · {canvasScaleNote}</span>
-          )}
-        </span>
-        <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
-        {signoffFormats && (
-          <span data-export-signoff className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-2">
-            <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
-            <span>{ex("signoffReady", { formats: signoffFormats })}</span>
-          </span>
-        )}
-      </p>
       </ExportPreviewScope>
+      {/* 缩略卡放在预览下面（2026-12-17 维护者：导出选项栏放预览下方更好看），直接在对话框白面上（无底带、无分隔线），与预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
+        {hasTabs && (
+          <div
+            role="tablist"
+            aria-label={ex("previewTabs")}
+            data-export-preview-tabs
+            ref={strip}
+            style={scrollFadeStyle(fade, "x")}
+            className="-mx-1 mt-2 flex max-w-full shrink-0 gap-2 overflow-x-auto p-1"
+          >
+            <PreviewTab
+              id="page"
+              label={ex("previewWhole")}
+              selected={!shownFigure}
+              flagged={pageFlagged}
+              onShow={onShow}
+            >
+              {/* flush：不画页框与内边距（卡片自己有边），页面在缩略图区里 contain 铺满 */}
+              <CanvasThumb
+                exportPreview
+                page={doc.page}
+                objects={doc.objects}
+                className="h-full w-full"
+                flush
+                editedPanel={editedPanelOf}
+              />
+            </PreviewTab>
+            {figures.map((f) => (
+              <PreviewTab
+                key={f.figureId}
+                id={f.figureId}
+                label={f.name}
+                selected={shownFigure?.figureId === f.figureId}
+                flagged={flagged(f)}
+                onShow={onShow}
+              >
+                <PreviewTabArt figure={f} doc={doc} masks={masks} />
+              </PreviewTab>
+            ))}
+          </div>
+        )}
      </div>
     </div>
   );
@@ -3534,67 +3569,6 @@ export function diskSizeDiffSignificant(
   );
 }
 
-/**
- * 导出对象头部，一行：名字 · 最终尺寸（原图 = `OriginalOutputSpec`，画布 = 页面尺寸）。
- * 缩略图在左栏预览（`ExportPreviewPane`）；会写出的文件名由右栏文件名输入框 + 格式勾选说了，这里不复述。
- */
-function TargetHeader({
-  scope,
-  figure,
-  spec,
-  page,
-  doc,
-  asset,
-}: {
-  scope: ExportScope;
-  /** 原图范围下这次导的那张（候选清单里的那一条；还没上画布的素材 `panel` 为 null 也是它） */
-  figure: ExportableFigure | null;
-  spec: OriginalOutputSpec | null;
-  /** 导出的页面尺寸，包含原图裁剪、旋转、留白或单图退路的包围盒。 */
-  page: { w: number; h: number };
-  doc: FigureDocument;
-  /** 素材清单里的那一条（缩略图换代的 mtime + 磁盘原件的尺寸）；不在清单里就是 undefined */
-  asset: PanelInfo | undefined;
-}) {
-  useTranslation("dialogs");
-  const original = scope === "original";
-  const name = original
-    ? figure
-      ? figure.name
-      : ex("targetNoFigure")
-    : doc.name;
-  const size = original && (!spec || spec.fallback)
-    ? ex("sizeUnknownShort")
-    : ex("mmSize", { w: round1(page.w), h: round1(page.h) });
-  const originNote =
-    original && spec ? diskSizeNote(spec, asset?.original_spec) : null;
-  const originalSpec = asset?.original_spec;
-  const noteLoud =
-    !!originNote && !!spec && !!originalSpec && diskSizeDiffSignificant(spec, originalSpec);
-  return (
-    // 一行：名字 · 尺寸（范围 / 对象数 / 文件名清单都不重复：右栏的导出内容与文件名输入框已经说了）
-    <div data-export-target className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <p className="truncate font-medium text-ink" title={name}>
-          {name}
-          {" · "}
-          <span className="tabular-nums font-normal text-ink-2">{size}</span>
-        </p>
-        {/* 差别很小：说明收进 ⓘ（悬停 / 聚焦出气泡，读屏读得到） */}
-        {originNote && !noteLoud && (
-          <IconButton label={originNote} iconSize="sm" data-export-origin-note-info>
-            <Info size={ICON_SIZE.sm} />
-          </IconButton>
-        )}
-      </div>
-      {noteLoud && (
-        <p className="type-caption" data-export-origin-note>
-          {originNote}
-        </p>
-      )}
-    </div>
-  );
-}
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
