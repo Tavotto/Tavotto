@@ -17151,6 +17151,10 @@ _PLAN_RELAY_ERRORS = frozenset({"agent_budget", "agent_max_turns", "agent_output
 
 #: 续做说明（ADR 0243 §二 6 / §三 11，真模型验收发现）：上一轮在额度 / 输出上限内没留下任何进展时，下一轮仍从同一起点起跑，
 #: 在用户原话之后附这一段固定文字，换成小块编辑的方法。不含任何用户内容。
+#: 剩余请求预算不足这个数就不再起新一轮（真模型验收：剩 ¥0.01 时再起一轮，单次调用就能花到 ¥0.08，白白超出预算）。
+#: 第一轮不受它限制；它只决定要不要接力。
+_PLAN_RELAY_MIN_LEFT_MICRO = 30_000
+
 _PLAN_RELAY_NUDGE = (
     "\n\n[续做说明] 上一轮在额度或输出长度的上限内没能完成这项修改。这一次请只用小块、定点的编辑来修改脚本，"
     "不要把整份文件重写一遍；先改最关键的部分，改完的部分会被保留。"
@@ -17427,7 +17431,7 @@ def _change_plan_script_compute(
         budget = inherit.get("budget")
         no_relay = bool(inherit.get("spent_unknown"))
         task.spent, task.budget, task.spent_unknown = spent, budget, no_relay
-        if budget and spent >= budget:
+        if budget and budget - spent < _PLAN_RELAY_MIN_LEFT_MICRO:
             # 继承来的额度已经用完（§六 26：预算用完后的继续由用户点「继续完成」触发）：不再起计费运行；
             # 旧代次留下了半成品就把它当作这一轮的结局，走下面同一条「未完成」出卡路径，没有半成品才照旧失败
             if run_start is None or run_start == start_bytes:
@@ -17575,7 +17579,7 @@ def _change_plan_script_compute(
         if (
             not budget
             or no_relay
-            or spent >= budget
+            or budget - spent < _PLAN_RELAY_MIN_LEFT_MICRO
             or task.cancelled
             or task.stopped
             or time.monotonic() > deadline

@@ -1213,3 +1213,12 @@ def test_no_partial_keeps_the_original_failure_code(sc, monkeypatch):
 def test_successful_plan_has_no_incomplete(sc, monkeypatch):
     out, _runs = _relay(sc, monkeypatch, [_cut(1), {}])
     assert out["state"] == "ready" and "incomplete" not in out["plan"]
+
+
+@pytest.mark.parametrize(("spent", "rounds"), [(975_000, 1), (970_000, 2)])
+def test_relay_does_not_start_a_round_with_too_little_budget_left(sc, monkeypatch, spent, rounds):
+    # 真模型验收：剩 ¥0.014 时仍起一轮，单次调用花了 ¥0.084。剩余不足 ¥0.03 就停，半成品照常出未完成卡
+    out, runs = _relay(sc, monkeypatch, [_cut(1, spent_micro=spent), {}])
+    assert len(runs) == rounds
+    if rounds == 1:
+        assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "agent_budget"}
