@@ -17445,6 +17445,9 @@ def _change_plan_script_compute(
     extra = ""
     report_asked = False
     progress: list[tuple[int, int]] = []
+    # 清单驱动接力前那一轮的候选（已渲染核对过、正常完成）：后面的轮次核对变差或失败时退回它，不拿更差的结果出卡（M-02）
+    best: tuple[dict, list, tuple[int, int]] | None = None
+    evaluated: dict[int, tuple[int, int]] = {}
 
     def _render_checked(cand_bytes: bytes):
         """候选渲染一次并缓存（同一份字节最终出卡时复用，不重复渲染）。→ `(渲染结果, facts)`；渲染失败 → None（交给最终那次渲染照旧报错）。"""
@@ -17500,13 +17503,14 @@ def _change_plan_script_compute(
                 font_pt,
                 font_family,
             )
+        key = engine_planchecklist.progress_key(checklist, local)
+        evaluated[id(out)] = key
         left = engine_planchecklist.pending(checklist)
         if not left:
             return None
         # 起点没有变化 = 这一轮什么都没改；核对结果没有比上一轮接力改善 = 不算进展（修好一项弄坏另一项也不算）
         if (ec.sha256_bytes(raw), False) in seen or (ec.sha256_bytes(raw), True) in seen:
             return None
-        key = engine_planchecklist.progress_key(checklist, local)
         if progress and key >= progress[-1]:
             return None
         progress.append(key)
@@ -17574,6 +17578,7 @@ def _change_plan_script_compute(
             # 额度 / 轮数 / 截断但没留下进展（只读完脚本就用完、整份重写被截断、半成品等于起点）：同一起点换方法，附续做说明再来一轮
             nudge = True
         elif (nxt_check := _checklist_next(outcome)) is not None:
+            best = (outcome, copy.deepcopy(checklist), progress[-1])
             run_start, nudge = nxt_check[0], False
             extra, report_asked = nxt_check[1], True
         else:
@@ -17586,6 +17591,23 @@ def _change_plan_script_compute(
             nudge,
         )
         task.phase = "agent"
+    if best is not None and not task.stopped and not task.cancelled:
+        # 清单接力之后的轮次失败、没正常完成，或核对没有比接力前严格改善：退回接力前那份已核对的候选（不发布更差的结果）
+        b_out, b_list, b_key = best
+        done = (
+            outcome is not b_out
+            and outcome.get("status") == "done"
+            and outcome.get("outcome") in ("completed", "partial")
+            and outcome.get("new_bytes")
+        )
+        if outcome is not b_out:
+            if done and id(outcome) not in evaluated:
+                _checklist_next(outcome)
+            k = evaluated.get(id(outcome)) if done else None
+            if k is None or k > b_key:
+                LOG.info("脚本修改方案接力: 清单接力后核对没有改善或失败，退回接力前的候选")
+                outcome = b_out
+                checklist[:] = b_list
     # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
     # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
     incomplete: dict | None = None
@@ -17607,6 +17629,9 @@ def _change_plan_script_compute(
             ):
                 partial = cand_bytes
                 break
+        if partial is None and best is not None:
+            # 停在清单接力轮还没留下东西时：留下接力前那份已核对的候选
+            partial = best[0].get("new_bytes")
         if (
             partial is not None
             # 不查 `seen`：那是接力防兜圈用的。停在新一轮还没再改的时候，半成品正是上一轮留下的起点，它仍是用户要留下的进度

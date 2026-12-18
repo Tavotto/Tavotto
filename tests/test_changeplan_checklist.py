@@ -341,3 +341,43 @@ def test_no_checklist_for_non_assistant_sources_and_empty_plans_carry_no_key():
         requirements=[],
     )
     assert "requirements" not in plan
+
+
+WORSE = {"fig": _fonts(a=5.6, b=5.6, c=5.6)}
+
+
+def _published(sc, out) -> bytes:
+    m = sc[0]
+    return (cp.plan_dir(m.current_ctx().id, out["plan"]["id"]) / cp.CANDIDATE_FILE).read_bytes()
+
+
+def test_a_checklist_relay_that_makes_things_worse_falls_back_to_the_checked_candidate(
+    sc, monkeypatch
+):
+    # Codex P1（#3103）：接力后那一轮不齐的元素更多 → 不发布它，退回接力前已核对的候选
+    out, state = _go(
+        sc,
+        monkeypatch,
+        [_round(NEW.encode()), _round(NEW2.encode(), reply="r1 | 已做 | x\nr2 | 已做 | y")],
+        _facts({"round 2": (WORSE, WORSE), "": (UNEVEN, UNEVEN)}),
+    )
+    assert out["state"] == "ready", out
+    assert len(state["runs"]) == 2
+    assert _published(sc, out) == NEW.encode()
+    r = _items(out)
+    assert r["r1"]["state"] == "pending" and r["r1"]["claim"] is None, "清单也退回接力前的样子"
+
+
+def test_a_checklist_relay_round_that_fails_keeps_the_checked_candidate(sc, monkeypatch):
+    out, state = _go(
+        sc,
+        monkeypatch,
+        [
+            _round(NEW.encode()),
+            _round(None, status="failed", error="agent_failed", outcome=None, partial_bytes=None),
+        ],
+        _facts({"": (UNEVEN, UNEVEN)}),
+    )
+    assert out["state"] == "ready", out
+    assert len(state["runs"]) == 2
+    assert _published(sc, out) == NEW.encode()
