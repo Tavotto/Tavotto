@@ -245,8 +245,16 @@ def test_properties_clamp_and_filter_whatever_comes_in():
 
 # --------------------------------------------------------------------------- 出口：每种结局恰好一条
 def test_a_successful_run_sends_exactly_one_record(
-    client, tmp_path, fake_pool, native, sessions, sent
+    client, tmp_path, fake_pool, native, sessions, sent, monkeypatch
 ):
+    real = rt.properties
+
+    def seven_seconds_later(rows, note, *, now):
+        # 耗时钉成 7 秒：慢机器上真实耗时会跨档。两头必须是同一只单调钟
+        assert note.t0 <= now <= time.monotonic()
+        return real(rows, note, now=note.t0 + 7.0)
+
+    monkeypatch.setattr(rt, "properties", seven_seconds_later)
     sid = _start(client, tmp_path, fake_pool, error=None)
     final = _settle(client, sid)
     assert final["outcome"]["kind"] == "succeeded"
@@ -256,7 +264,7 @@ def test_a_successful_run_sends_exactly_one_record(
     assert p["outcome"] == "succeeded" and p["code"] == "none" and p["declined"] == "none"
     assert (p["executions"], p["native_runs"]) == (1, 0)
     assert p["fell_back"] is False and p["asked_user"] is False and p["app_mode"] == "desktop"
-    assert _flags(p) == set() and p["elapsed_bucket"] == "lt_1s"
+    assert _flags(p) == set() and p["elapsed_bucket"] == "5_30s"
     assert set(p) == set(telemetry.EVENTS[EVENT])
 
 
