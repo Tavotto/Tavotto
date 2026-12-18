@@ -7,8 +7,8 @@
     "title": "Unsaved changes"
   },
   "contact": {
-    "buttonLabel": "Contact the maker",
-    "title": "Contact the maker",
+    "buttonLabel": "Contact the developers",
+    "title": "Contact the developers",
     "subjectLabel": "Subject (optional)",
     "subjectPlaceholder": "A line on what this is about",
     "bodyLabel": "Your message",
@@ -23,13 +23,13 @@
     },
     "diagLabel": "Attach diagnostic info",
     "diagHint": "Logs may contain text your script printed. The bundle also includes managed-environment Python package names and versions, but not your script or data files.",
-    "diagHintExtras": "Logs may contain text your script printed. The bundle also includes managed-environment Python package names and versions, plus what you tick below.",
+    "diagHintExtras": "Logs may contain text your script printed. The bundle also includes managed-environment Python package names and versions, plus what you check below.",
     "diagExtrasTitle": "Extra content",
-    "diagExtrasPrompt": "The maker often needs these to track a problem down. Tick them if you can.",
+    "diagExtrasPrompt": "The developers often need these to track a problem down. Check them if you can.",
     "diagPreparing": "Preparing the diagnostics bundle...",
     "diagReady": "Diagnostics bundle · {{size}}",
-    "diagFailedPrepare": "The diagnostics bundle isn't ready. Untick this or try again later.",
-    "diagTooLarge": "The diagnostics bundle is too large to send along. Untick this.",
+    "diagFailedPrepare": "The diagnostics bundle isn't ready. Uncheck this or try again later.",
+    "diagTooLarge": "The diagnostics bundle is too large to send along. Uncheck this.",
     "diagContents": "See what will be sent",
     "diagKindsTitle": "Includes",
     "emailLabel": "Email for the reply (optional)",
@@ -44,14 +44,14 @@
       "init": "Connecting to the server...",
       "upload": "Uploading attachments... {{pct}}%",
       "complete": "Finishing up...",
-      "cancel": "Cancelling...",
-      "cancelling": "Cancelling..."
+      "cancel": "Canceling...",
+      "cancelling": "Canceling..."
     },
-    "cancelledNote": "Cancelled. Nothing was sent.",
+    "cancelledNote": "Canceled. Nothing was sent.",
     "sentTitle": "Sent",
     "sentNumber": "Message {{id}}",
     "sentCopyNumber": "Copy number",
-    "sentReplyHere": "Replies will show up under My letters.",
+    "sentReplyHere": "Replies will appear under My messages.",
     "sentNoInboxEmail": "The reply will go to your email.",
     "sentNoInboxNoEmail": "This computer could not save replies. To get one, add your email and send again.",
     "sentAnother": "Write another",
@@ -77,14 +77,14 @@
       "journalNeedsClue": "Paste a link or attach a file.",
       "creditInvalid": "The name has to be 1–32 characters, with no @ or web address.",
       "journal_invalid": "Something is off with this tip. Close the window and try again.",
-      "report_invalid": "The diagnostics number is invalid. Untick Attach diagnostic info and try again.",
+      "report_invalid": "The diagnostics number is invalid. Uncheck Attach diagnostic info and try again.",
       "attachments_limit": "Too many attachments.",
       "attachments_too_large": "The attachments are too large together.",
       "attachment_type": "One of the attachments is a type that isn't supported.",
       "attachment_empty": "One of the attachments is empty.",
       "attachment_mismatch": "One of the attachments doesn't match its file extension.",
       "meta_invalid": "The form data is malformed. Reopen this window and try again.",
-      "disabled": "Contact the maker is turned off.",
+      "disabled": "Contact the developers is turned off.",
       "send_in_progress": "The previous message is still being sent."
     },
     "failure": {
@@ -110,15 +110,15 @@
       "internal": "Something went wrong while sending — your message wasn't sent.",
       "invalid_email": "That email address doesn't look right. Check it, or leave it empty.",
       "attachment_invalid": "The server's check of an attachment failed. Try a different file.",
-      "report_not_found": "The diagnostics bundle didn't reach the server. Untick Attach diagnostic info and try again."
+      "report_not_found": "The diagnostics bundle didn't reach the server. Uncheck Attach diagnostic info and try again."
     },
     "diagFailureCode": {
       "prepare_failed": "The diagnostics bundle isn't ready.",
       "unknown": "The result can't be confirmed. Check it under Send problem report."
     },
-    "letters": "My letters",
+    "letters": "My messages",
     "write": "Write",
-    "lettersEmpty": "You haven't written yet. Letters you send are listed here, and so are the maker's replies.",
+    "lettersEmpty": "You haven't sent any messages yet. Messages you send and replies from the developers will appear here.",
     "lettersCheck": "Check for replies",
     "lettersChecking": "Checking...",
     "lettersNumber": "Message {{id}}",
@@ -132,20 +132,20 @@
       "replied": "Replied",
       "closed": "Closed"
     },
-    "replyFrom": "Reply from the maker",
+    "replyFrom": "Reply from the developers",
     "replyNew": "New",
     "lettersYouWrote": "What you wrote",
     "lettersExpand": "Show more",
     "lettersCollapse": "Show less",
     "lettersAttachments": "Attachments: {{names}}",
-    "replyPaperTitle": "Reply from the maker (formatted)",
+    "replyPaperTitle": "Reply from the developers (formatted)",
     "replyLoading": "Opening the reply…",
     "replyPaperFailed": "This reply could not be shown formatted. Here is the plain-text version.",
     "lettersForget": "Remove from this computer",
     "pollTooLarge": "There are too many replies to fetch at once; we will try again later.",
     "pollBad": "Couldn't fetch replies just now; we will try again later.",
     "unreadDot": "New reply",
-    "capsule": "The maker replied",
+    "capsule": "Developer replied",
     "capsuleOpen": "View",
     "capsuleClose": "Dismiss the reply notice",
     "wecom": "WeCom",
@@ -241,8 +241,8 @@
     "showInFolder": "Show in folder",
     "finish": "Done",
     "cancelExport": "Cancel export",
-    "cancelled": "Export cancelled",
-    "cancelledNote": "Cancelled — no files were written.",
+    "cancelled": "Export canceled",
+    "cancelledNote": "Canceled — no files were written.",
     "canvasObjects_one": "{{count}} object",
     "canvasObjects_other": "{{count}} objects",
     "checkLabel": "Checks",
@@ -295,7 +295,7 @@
     "outputFailed": "{{format}} couldn’t be produced: {{reason}}",
     "pdfHint": "Vector",
     "phase": {
-      "cancelled": "Cancelled",
+      "cancelled": "Canceled",
       "conflict": "Waiting for you to decide about the existing files",
       "done": "Finished",
       "failed": "Failed",
@@ -313,7 +313,7 @@
     "ppiSelectLabel": "Raster resolution",
     "preflightFailed": "Couldn’t run the pre-submission check. Verify before exporting.",
     "preflightFailedKept": "Couldn’t run the pre-submission check. The findings below are from an earlier run and may be out of date.",
-    "preflightCoverage": "Covers recognised text, lines and layout only; anything not recognised (such as embedded images) isn’t checked",
+    "preflightCoverage": "Covers recognized text, lines and layout only; anything not recognized (such as embedded images) isn’t checked",
     "preflightOk": "No problems found against {{spec}}",
     "profileAria": "Publication profile",
     "profileLabel": "Profile",
@@ -778,7 +778,7 @@
         "label": "Reflect vertically"
       },
       "quick-layout": {
-        "keywords": "quick layout auto arrange align yjpb",
+        "keywords": "quick layout auto arrange align",
         "label": "Auto layout"
       },
       "explode-svg": {
@@ -1047,8 +1047,8 @@
     "usedForProject": "This project now checks against “{{name}}”",
     "warning": {
       "legacyUnnamed": "One old style had no name and was skipped",
-      "other": "One entry needs a look: {{code}}",
-      "unmappedField": "One entry was not recognised and was kept as-is: {{field}}"
+      "other": "One entry needs review: {{code}}",
+      "unmappedField": "One entry was not recognized and was kept as-is: {{field}}"
     },
     "library": {
       "style": "Style library",
@@ -1061,8 +1061,8 @@
       "text": "Other text"
     },
     "col": {
-      "latin": "English font",
-      "cjk": "Chinese font",
+      "latin": "Latin font",
+      "cjk": "CJK font",
       "size": "Size",
       "weight": "Weight",
       "style": "Style"
@@ -1294,7 +1294,7 @@
       "exporting": "Building…",
       "licenseAfter": ".",
       "licenseBefore": "Free software, released under AGPL-3.0-only —",
-      "privacy": "Rendering, editing and export run on the machine that runs the engine: your computer by default, or the server when you connect to a remote instance. {{product}} connects on its own to check for updates and, by default, download new versions in the background; to sync the journal standards catalog once a day; to refresh your licence once a day while {{pro}} is activated (stopping 30 days after it expires); to update the Codex plugin when Codex is connected; and to check for new comments when you have created a review link. The following is sent only after you act or agree: usage statistics; diagnostics bundles and messages to the maker; images for review links; error summaries during repair (without paths or user names); and downloads when you install packages or tools. When you use {{product}} Agent, your instructions and the content they need are relayed by {{product}} to the model provider; the relay does not store them. An AI you connect yourself handles requests under its own privacy settings. The desktop app checks for updates at startup and has no in-app switch to turn this off. See the privacy policy for details.",
+      "privacy": "Rendering, editing and export run on the machine that runs the engine: your computer by default, or the server when you connect to a remote instance. {{product}} connects on its own to check for updates and, by default, download new versions in the background; to sync the journal standards catalog once a day; to refresh your license once a day while {{pro}} is activated (stopping 30 days after it expires); to update the Codex plugin when Codex is connected; and to check for new comments when you have created a review link. The following is sent only after you act or agree: usage statistics; diagnostics bundles and messages to the developers; images for review links; error summaries during repair (without paths or user names); and downloads when you install packages or tools. When you use {{product}} Agent, your instructions and the content they need are relayed by {{product}} to the model provider; the relay does not store them. An AI you connect yourself handles requests under its own privacy settings. The desktop app checks for updates at startup and has no in-app switch to turn this off. See the privacy policy for details.",
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
@@ -1319,7 +1319,7 @@
           "context_bar_multi_used": "The multi-selection bar: which button, and the size bucket of the selection.",
           "document_saved": "A save to disk: manual or auto, and whether it ended ok, in conflict, or failed.",
           "export_completed": "A successful export: the format, whether it included a report, and how many figures.",
-          "export_result": "How an export ended: done, partial, failed or cancelled, which formats were requested, how many files were written, the step it stopped at and a broad error category. Never file names, paths or error text.",
+          "export_result": "How an export ended: done, partial, failed or canceled, which formats were requested, how many files were written, the step it stopped at and a broad error category. Never file names, paths or error text.",
           "figure_edit_completed": "One completed edit: the kind of change and how many.",
           "figure_opened": "Entering in-figure editing: PDF or raster image, and whether it’s editable.",
           "package_action": "A package job: install, update or remove, and how it ended. Never the package name.",
@@ -1343,7 +1343,7 @@
         "hardDisabledDetail": "The environment variable {{env}} is in effect; remove it to make the switch available"
       },
       "privacySend": "A diagnostics bundle is uploaded to the Tavotto maintainers' service only when you confirm each send in “Send problem report”; exporting a bundle only saves it on this machine.",
-      "privacyContact": "A letter written in “Contact the maker” is sent to the Tavotto maintainers' service only when you press Send; nothing is sent automatically and your mail program is never opened.",
+      "privacyContact": "A message written in “Contact the developers” is sent to the Tavotto maintainers' service only when you click Send; nothing is sent automatically and your email client is never opened.",
       "creditsTitle": "Acknowledgments",
       "paletteCredits": "The recommended color schemes draw on the scientific color maps of Okabe–Ito, Paul Tol, ColorBrewer and Fabio Crameri, and the journal-style sets of ggsci, with our thanks to their authors. The license of each scheme is listed in THIRD_PARTY_NOTICES.txt in the installation folder. When citing the Crameri color maps, please use:"
     },
@@ -1547,7 +1547,7 @@
           "expired": "The code has expired.",
           "denied": "Access was denied on the page.",
           "failed": "Sign-in didn't finish. Please try again later.",
-          "cancelled": "Sign-in was cancelled."
+          "cancelled": "Sign-in was canceled."
         },
         "signedIn": "Signed in",
         "signedOut": "Signed out",
@@ -1691,7 +1691,7 @@
       "refetch": "Check again",
       "reportTitle": "Diagnostic report",
       "summaryFailing_one": "{{count}} problem",
-      "summaryFailing_other": "{{count}} problem(s)",
+      "summaryFailing_other": "{{count}} problems",
       "summaryOk": "Runtime environment is healthy",
       "summaryUnavailable": "Couldn’t check",
       "perfRow": "Record drag performance",
@@ -1733,11 +1733,11 @@
           "detail_console": "Recent errors and warnings from the interface console",
           "detail_display": "Display environment (scale, window, language, theme)",
           "detail_network": "Network facts (proxy, name resolution, time zone)",
-          "detail_source": "Script source and dependency declaration files (you ticked this)",
-          "detail_crash_reports": "System crash reports (you ticked this)",
-          "detail_corrupt_sessions": "Contents of corrupted session copies (you ticked this)",
-          "detail_prepare_log": "Conversation with the AI and preparation script (you ticked this)",
-          "detail_data_files": "Data file (you ticked this; kept long term, used only to reproduce the problem and for internal testing)"
+          "detail_source": "Script source and dependency declaration files (you checked this)",
+          "detail_crash_reports": "System crash reports (you checked this)",
+          "detail_corrupt_sessions": "Contents of corrupted session copies (you checked this)",
+          "detail_prepare_log": "Conversation with the AI and preparation script (you checked this)",
+          "detail_data_files": "Data file (you checked this; kept long term, used only to reproduce the problem and for internal testing)"
         },
         "notIncluded": "Not included by default: your script files, data files, or the anonymous-statistics identifier. Errors and logs may mention folder names, file names and output printed by your script, and if you used AI repair, the parts of your script it read.",
         "save": "Save this bundle",
@@ -1764,12 +1764,12 @@
           "init": "Contacting the diagnostics service…",
           "upload": "Uploading {{percent}}%",
           "complete": "Verifying…",
-          "cancelling": "Cancelling…"
+          "cancelling": "Canceling…"
         },
-        "cancelled": "Cancelled. Nothing was sent.",
+        "cancelled": "Canceled. Nothing was sent.",
         "doneTitle": "Sent",
         "reportId": "Report ID",
-        "replyInbox": "Sent. The maker's reply will appear in Contact the maker › My letters",
+        "replyInbox": "Sent. Replies will appear in Contact the developers › My messages",
         "copyId": "Copy report ID",
         "send": "Send",
         "retry": "Try again",
@@ -1785,7 +1785,7 @@
           "network": "Could not reach the diagnostics service. Check your network and try again.",
           "timeout": "The diagnostics service did not respond in time. Try again later.",
           "tls": "The diagnostics service's certificate could not be trusted, so nothing was sent. Check the system clock, proxy or security software.",
-          "bad_response": "The diagnostics service replied with something unrecognised. Nothing was sent.",
+          "bad_response": "The diagnostics service replied with something unrecognized. Nothing was sent.",
           "api_incompatible": "The diagnostics service version is not compatible with this Tavotto. Update Tavotto and try again.",
           "rate_limited": "Too many reports were sent in a short time.",
           "daily_quota_exceeded": "The diagnostics service has reached today's intake limit.",
@@ -1816,7 +1816,7 @@
         "policy": "Privacy policy",
         "cardButton": "Send problem report",
         "reprepare": "Prepare again",
-        "doneAfterCancel": "Cancelled too late — the report had already arrived",
+        "doneAfterCancel": "Canceled too late — the report had already arrived",
         "unknownOutcome": "Could not confirm whether the report arrived; to have it removed, open a GitHub issue quoting only the report ID",
         "extrasTitle": "Extras",
         "extrasSelectAll": "Select all",
@@ -1830,7 +1830,7 @@
         },
         "extraHint": {
           "crash_reports": "A Windows crash dump is a memory snapshot and may hold file contents and paths; it cannot be redacted.",
-          "corrupt_sessions": "Only names and sizes by default; tick to attach contents.",
+          "corrupt_sessions": "Only names and sizes by default; check to attach contents.",
           "data_files": "The attached data file will be kept by the maintainer long term and used only to reproduce the problem and for internal testing. It will not be made public or sent to any AI service; you may write in to ask for its deletion."
         },
         "filesTitle": "Files in the bundle ({{count}})",
@@ -1857,7 +1857,7 @@
           "data_files": "data file"
         },
         "optionsLost": "The extras were too large, so they could not be attached this time.",
-        "sentenceExtras": "Includes errors, logs (may include output printed by your script) and the extras you tick",
+        "sentenceExtras": "Includes errors, logs (may include output printed by your script) and the extras you check",
         "contact": {
           "hintNoId": "Want to talk directly? ",
           "link": "Contact us on WeCom",
@@ -1930,7 +1930,7 @@
       "install": "Install",
       "job": {
         "cancel": "Cancel",
-        "cancelled": "Cancelled: {{op}} {{name}}. The environment is marked incomplete and will be rebuilt before the next operation.",
+        "cancelled": "Canceled: {{op}} {{name}}. The environment is marked incomplete and will be rebuilt before the next operation.",
         "copyLog": "Copy log",
         "creating_env": "Creating the Tavotto environment…",
         "dismiss": "Dismiss",
@@ -2170,7 +2170,7 @@
         "contact": "wecom wechat contact maintainer",
         "updates": "updates version upgrade",
         "telemetry": "privacy statistics telemetry data",
-        "theme": "theme dark light mode appearance night colour color canvas paper white"
+        "theme": "theme dark light mode appearance night color color canvas paper white"
       }
     },
     "connectAi": {
@@ -2362,7 +2362,7 @@
         "enter": "Enter code",
         "buy": "Buy",
         "activate": "Activate",
-        "release": "Unbind this computer",
+        "release": "Deactivate this computer",
         "refresh": "Check now",
         "renew": "Renew",
         "retry": "Try again",
@@ -2371,7 +2371,7 @@
       },
       "failure": {
         "invalid_code": "That code isn't right. Check it and try again",
-        "device_limit": "This license is already on its maximum number of computers. Unbind one of them first",
+        "device_limit": "This license is already on its maximum number of computers. Deactivate one of them first",
         "device_cooldown": "A lifetime license can move to a new computer once every 30 days. It cannot be activated on another computer until that period ends",
         "revoked": "This license is no longer valid",
         "expired": "This license has expired",
@@ -2383,7 +2383,7 @@
         "client_error": "That didn't go through. Please try again later"
       },
       "contact": {
-        "action": "Contact the maker",
+        "action": "Contact the developers",
         "subject": "Activation did not complete",
         "body": "Activating {{pro}} did not complete (code: {{code}})."
       },
@@ -2391,7 +2391,7 @@
         "tip": "{{pro}} feature. Click to learn more",
         "aria": "{{pro}} feature, learn about {{pro}}"
       },
-      "releaseTitle": "After unbinding, you can activate it on another computer",
+      "releaseTitle": "After deactivating, you can activate it on another computer",
       "plate": {
         "label": "Founding member",
         "defaultName": "Early supporter",
@@ -2432,9 +2432,9 @@
     "newStyle": "New style",
     "noSavedStyles": "No styles saved yet",
     "pageSizeSuffix": " ({{w}} × {{h}} mm)",
-    "paletteSwatchAria": "Palette colour {{index}}",
+    "paletteSwatchAria": "Palette color {{index}}",
     "paletteTitle": "Series palette, cycled in order of appearance.",
-    "removeColor": "Remove colour",
+    "removeColor": "Remove color",
     "removeEntry": "Remove this item",
     "removeEntryNamed": "Remove “{{role}} · {{prop}}” from this style",
     "roleLabel": {
@@ -2454,7 +2454,7 @@
     "saved": "Saved style “{{name}}”",
     "savedStyles": "Saved styles",
     "subLabel": "Panel labels (a)(b)(c)",
-    "textColorAria": "Text colour",
+    "textColorAria": "Text color",
     "title": "Paper styles",
     "unmappableEntry": "{{label}}: no “{{prop}}”",
     "willAffect": "Will affect",
@@ -2632,7 +2632,7 @@
     "scopeLayout": "This layout",
     "noneHereFigure": "No versions for this figure yet",
     "noneHereLayout": "No versions for this layout yet",
-    "scopeLabel": "Whose versions to show",
+    "scopeLabel": "Show versions for",
     "scopeCanvas": "This canvas",
     "scopeAll": "All canvases",
     "noneHere": "No versions for this canvas yet",
@@ -2669,7 +2669,7 @@
       "locked": "A file in the sample project is in use by another program. Close it and try again.",
       "layouts_changed": "The sample project has new saved layouts, so nothing was reset. Open Reset sample project again and re-confirm.",
       "document_failed": "The sample layout couldn’t be read (incompatible version or missing file). Try “Reset sample project”.",
-      "cancelled": "Cancelled.",
+      "cancelled": "Canceled.",
       "no_api": "This environment doesn’t provide the sample project."
     },
     "reset": {
@@ -2914,7 +2914,7 @@
     "listAria": "Journals",
     "none": "No journals available",
     "noMatch": "No matching journal",
-    "noJournalListed": "Tell the maker to add it",
+    "noJournalListed": "Ask the developers to add it",
     "noJournalListedTitle": "Send the journal name or its author guidelines and we will add it",
     "current": "Checking against {{name}}",
     "requirements": "Journal requirements",
@@ -2972,7 +2972,7 @@
       "v2_font_family": "Font",
       "v2_font_size_pt": "Font size",
       "v2_file_format": "File format",
-      "v2_color_mode": "Colour mode",
+      "v2_color_mode": "Color mode",
       "v2_min_line_width_pt": "Line width",
       "v2_width_mm": "Figure width",
       "v2_width_in": "Figure width",
@@ -3077,7 +3077,7 @@
     "skippedCapacity": "{{capacity}} run configurations exceeded the local limit and were skipped.",
     "skippedBoth": "Local settings took precedence for {{conflict}} run configurations, and {{capacity}} others exceeded the local limit.",
     "importEntry": "Import project package…",
-    "remapRelink": "Some Figure snapshots were captured under another machine's input mapping. After opening the project, relink those figures to their original files; the old paths will not be reused.",
+    "remapRelink": "Some figure snapshots were captured under another machine's input mapping. After opening the project, relink those figures to their original files; the old paths will not be reused.",
     "entry": "Install project package to a new folder…",
     "title": "Install computational chart package",
     "description": "Inspect resources, then install a new project. Your current layout is preserved when opening it.",
@@ -3124,18 +3124,18 @@
     "stopConfirm": "Click again to stop now",
     "linkLabel": "Review link",
     "stage": {
-      "rendering": "Preparing the picture…",
+      "rendering": "Preparing the image…",
       "uploading": "Uploading…"
     },
     "failure": {
       "quota_new_exhausted": "You have used today's new links.",
       "share_gone": "This link is no longer valid; the comments are kept on this computer.",
-      "too_large": "The picture is too large. Make the figure smaller and try again.",
+      "too_large": "The image is too large. Make the figure smaller and try again.",
       "rate_limited": "Too many requests. Try again in a moment.",
       "network": "Can't reach the review service. Check your network and retry.",
       "server": "The review service had a problem. Try again later.",
       "client_error": "That didn't work. Try again.",
-      "render_failed": "The picture couldn't be generated. Try again.",
+      "render_failed": "The image couldn't be generated. Try again.",
       "source_differs": "The figure file no longer matches the script's output."
     },
     "retry": "Retry",
@@ -3179,7 +3179,7 @@
     "changed": "Canvas has new changes",
     "updateHere": "Update this link",
     "shareNote": "Anyone with the link can view and comment · expires {{date}}",
-    "privacyFoot": "Only the picture is uploaded; scripts and data stay on this computer",
+    "privacyFoot": "Only the image is uploaded; scripts and data stay on this computer",
     "dailyNew": "1 new link per day",
     "dailyNewPro": "20 new links per day",
     "notePlaceholder": "Note for reviewers (optional)…",
@@ -3199,11 +3199,26 @@
     "title": "{{pro}}",
     "features": {
       "title": "{{pro}} features",
-      "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
-      "quickLayout": { "name": "One-click layout", "line": "Figures into one page" },
-      "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
-      "submission": { "name": "Submission check", "line": "Checked against the journal" },
-      "review": { "name": "External review", "line": "20 links a day" }
+      "agent": {
+        "name": "Built-in {{product}} Agent",
+        "line": "Data to figure, model on us"
+      },
+      "quickLayout": {
+        "name": "Auto layout",
+        "line": "Figures into one page"
+      },
+      "annotate": {
+        "name": "Comment to revise",
+        "line": "Comment on the figure, it revises"
+      },
+      "submission": {
+        "name": "Submission check",
+        "line": "Checked against the journal"
+      },
+      "review": {
+        "name": "External review",
+        "line": "20 links a day"
+      }
     },
     "tier": {
       "label": "Plan",
@@ -3237,7 +3252,7 @@
     },
     "pass": "Pass",
     "learn": {
-        "link": "Learn about {{pro}}"
+      "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {
@@ -3281,7 +3296,7 @@
     "confirmAllDone": "All reviewed",
     "handleAll": "Handle all",
     "ackAll": "Mark all reviewed",
-    "handleAllTip": "Apply the {{count}} that can be fixed as the guide says; mark the rest reviewed",
+    "handleAllTip": "Apply the {{count}} that can be fixed according to the guidelines; mark the rest reviewed",
     "ackAllTip": "Mark as reviewed",
     "fig": {
       "width": "{{w}} mm wide, no change",
@@ -3329,7 +3344,7 @@
       "fixed": "fixed",
       "acked": "Reviewed",
       "choose": "Your pick",
-      "fixable": "Can be fixed as the guide says",
+      "fixable": "Can be fixed per guidelines",
       "confirm": "Check against the guide",
       "not_applicable": "Doesn't apply",
       "figs": "Figure {{figs}}: {{state}}",

@@ -338,7 +338,7 @@ describe('发送', () => {
     expect(before).toBe(ds('sentence'))
     expect(line.querySelector('[data-diag-send-reply-inbox]')!.textContent).toBe(ds('replyInbox'))
     expect(ds('replyInbox')).toBe('已发送。作者回复会出现在「联系作者 › 我的来信」')
-    expect((enDialogs as any).settings.diagnostics.send.replyInbox).toContain('My letters')
+    expect((enDialogs as any).settings.diagnostics.send.replyInbox).toContain('My messages')
     expect(q('[data-diag-report-id]')!.textContent).toBe('TVD-ABCD-EFGH-JKMN-PQRS')
     expect(document.body.querySelectorAll('[data-diag-send-sentence]')).toHaveLength(1)
   })

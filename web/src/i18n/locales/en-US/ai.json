@@ -3,7 +3,7 @@
     "adjustFontSize": "Adjust font size",
     "adjustMarkerSize": "Adjust marker size",
     "adjustPadding": "Adjust padding",
-    "avoidOverlap": "Avoid overlapping neighbours",
+    "avoidOverlap": "Avoid overlapping neighbors",
     "changeColormap": "Change the colormap",
     "checkMinFontSize": "Check minimum font size",
     "distinguishablePalette": "Use a more distinguishable palette",
@@ -16,7 +16,7 @@
     "switchToTimes": "Switch to Times",
     "thickenLines": "Thicken the lines",
     "unifyAxisFont": "Unify axis fonts",
-    "unifyColorScale": "Unify colour-scale range",
+    "unifyColorScale": "Unify color-scale range",
     "unifyFont": "Unify fonts",
     "unifyLineWidth": "Unify line widths",
     "unifyTickFormat": "Unify tick formatting"
@@ -109,11 +109,11 @@
       "cli": "Local CLI"
     },
     "viewDiff": "View changes",
-    "legacyLine_one": "{{count}} earlier task didn't come over",
-    "legacyLine_other": "{{count}} earlier tasks didn't come over",
-    "legacyRestore": "Bring back",
+    "legacyLine_one": "{{count}} earlier task was not imported",
+    "legacyLine_other": "{{count}} earlier tasks were not imported",
+    "legacyRestore": "Restore",
     "legacyConfirm_one": "Bring it back? It returns even if you deleted it",
-    "legacyConfirm_other": "Bring back all {{count}}? Deleted ones come back too",
+    "legacyConfirm_other": "Restore all {{count}} tasks? Previously deleted tasks will also be restored.",
     "legacyCancel": "Cancel",
     "legacyBusy": "Bringing back…",
     "legacyFailed": "Couldn't bring them back. Try again later",
@@ -166,7 +166,7 @@
     "taskRejected": "The edit didn’t pass the pre-write checks and wasn’t written to your project.",
     "unmetHeading": "Checks not met",
     "dataFigurePartial": "Some rows aren’t numbers, so they weren’t drawn. The script was created, but the result isn’t fully verified.",
-    "dataFigureNeedsInput": "I couldn’t tell which column is x and which is y. Name the two columns in your instruction.",
+    "dataFigureNeedsInput": "Could not determine which column is x and which is y. Name the two columns in your instruction.",
     "dataFigureNeedsInputExample": "I couldn’t tell which column is x and which is y. Name the two columns in your instruction, for example “plot {{y}} against {{x}}”.",
     "dataFigureFailedWritten": "The new script was written to the project, but the plotted data doesn’t match the CSV. If it’s wrong, you can delete this new script.",
     "dataFigureUnconfirmed": "No result came back; the figure may already exist. Check the result first instead of submitting again.",
@@ -282,7 +282,7 @@
     "dataFigureRunning": "Reading the data and drawing…",
     "dataFigureDone": "Created script {{script}}",
     "dataFigurePartial": "Created script {{script}}; some rows weren’t drawn",
-    "dataFigureNeedsInput": "Nothing drawn; tell me which two columns to use",
+    "dataFigureNeedsInput": "Nothing drawn; specify which two columns to use",
     "dataFigureFailedWritten": "Created {{script}}, but verification failed",
     "dataFigureUnconfirmed": "Result unconfirmed",
     "stalled": "No activity from the AI for {{seconds}}s",
@@ -308,7 +308,7 @@
     "attachOverflow": "Up to 6 files; the rest were skipped",
     "attachTooLarge": "A file was too large (25 MB each) and wasn't attached",
     "attachUploadFailed": "That file didn't go through. Try again.",
-    "cancelled": "Cancelled",
+    "cancelled": "Canceled",
     "done": "Done",
     "failed": "Failed",
     "interrupted": "Interrupted",
@@ -437,7 +437,7 @@
         "running": "Running",
         "ok": "Done",
         "error": "Failed",
-        "cancelled": "Cancelled",
+        "cancelled": "Canceled",
         "unknown": "Unknown"
       },
       "field": {
@@ -547,7 +547,7 @@
       "partial": "Partly completed",
       "needs_input": "Needs your input",
       "failed": "Failed",
-      "cancelled": "Cancelled",
+      "cancelled": "Canceled",
       "interrupted": "Interrupted",
       "fixed": "Fixed",
       "not_fixed": "Not fixed",
@@ -705,15 +705,15 @@
       },
       "heatmap": {
         "title": "Heatmap",
-        "why": "Each row is an item and each column a sample; colour shows the value."
+        "why": "Each row is an item and each column a sample; color shows the value."
       },
       "heatmap_corr": {
         "title": "Heatmap",
-        "why": "Rows and columns are the same variables; each cell's colour shows their correlation, red positive and blue negative."
+        "why": "Rows and columns are the same variables; each cell's color shows their correlation, red positive and blue negative."
       },
       "heatmap_square": {
         "title": "Heatmap",
-        "why": "Rows and columns are the same items; each cell's colour shows the value between them."
+        "why": "Rows and columns are the same items; each cell's color shows the value between them."
       },
       "hist": {
         "title": "Histogram",
@@ -877,7 +877,7 @@
       "unreadable": "This file is not a table and can't be read.",
       "failed": "That didn't draw. Your data is fine.",
       "failedData": "That didn't draw.",
-      "cancelled": "Cancelled. This file wasn't fully read.",
+      "cancelled": "Canceled. This file wasn't fully read.",
       "readAgain": "Read again",
       "expand": "Expand",
       "collapse": "Collapse"
@@ -1096,7 +1096,7 @@
         "refused": "AI did not accept this request",
         "network": "Network connection failed; AI could not be reached",
         "internal": "An unexpected error occurred",
-        "cancelled": "Cancelled",
+        "cancelled": "Canceled",
         "timeout": "It took too long and was stopped",
         "check_not_passed": "The prepared table did not pass the check"
       },
@@ -1158,11 +1158,57 @@
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})"
     },
-    "sourceDiffers": { "title": "Figure file differs from script output", "titleHint": "The saved figure file and what the script draws now are not the same picture", "file": "Figure file", "script": "Script output", "useScript": "Edit from script output", "useScriptShare": "Send script output", "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again", "recheck": "I’ve run the script — check again", "recheckTitle": "Run the script again to update the figure file, then compare" },
-    "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },
-    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again.", "outcome": { "choices": "Please choose one of the arrangements below; the figures will be arranged as selected once you confirm.", "edit": "This request was handled as a change to the figure content; the layout remains unchanged.", "notLicensed": "Arranging requires {{pro}}; only layout suggestions are provided this time.", "busy": "Another arrangement is currently in progress. Please try again shortly.", "failed": "The arrangement could not be completed. Please try again later.", "unchanged": "Arrangement complete; the position and size of each figure are unchanged." }, "layoutGrid": "The figures were arranged in a {{rows}} × {{cols}} grid.", "layoutMain": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells.", "layoutMainSide": { "left": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the left.", "top": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the top.", "right": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the right.", "bottom": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the bottom." } },
+    "sourceDiffers": {
+      "title": "Figure file differs from script output",
+      "titleHint": "The saved figure file does not match what the script currently generates",
+      "file": "Figure file",
+      "script": "Script output",
+      "useScript": "Edit from script output",
+      "useScriptShare": "Send script output",
+      "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again",
+      "recheck": "I’ve run the script — check again",
+      "recheckTitle": "Run the script again to update the figure file, then compare"
+    },
+    "batch": {
+      "show": "Show the plan for figure {{n}}",
+      "prev": "Previous",
+      "next": "Next",
+      "title_one": "Change plans for {{count}} figure",
+      "title_other": "Change plans for {{count}} figures",
+      "applyAll": "Apply all",
+      "waiting": "Available once every figure's plan is ready"
+    },
+    "canvas": {
+      "applyTodos_one": "Apply the {{count}} checked change",
+      "applyTodos_other": "Apply the {{count}} checked changes",
+      "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.",
+      "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.",
+      "arrangeStale": "The layout changed while this was being prepared. Send it again.",
+      "outcome": {
+        "choices": "Please choose one of the arrangements below; the figures will be arranged as selected once you confirm.",
+        "edit": "This request was handled as a change to the figure content; the layout remains unchanged.",
+        "notLicensed": "Arranging requires {{pro}}; only layout suggestions are provided this time.",
+        "busy": "Another arrangement is currently in progress. Please try again shortly.",
+        "failed": "The arrangement could not be completed. Please try again later.",
+        "unchanged": "Arrangement complete; the position and size of each figure are unchanged."
+      },
+      "layoutGrid": "The figures were arranged in a {{rows}} × {{cols}} grid.",
+      "layoutMain": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells.",
+      "layoutMainSide": {
+        "left": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the left.",
+        "top": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the top.",
+        "right": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the right.",
+        "bottom": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the bottom."
+      }
+    },
     "vector": {
-      "kind": { "text": "Text", "arrow": "Arrow", "shape": "Shape", "path": "Path", "object": "Object" },
+      "kind": {
+        "text": "Text",
+        "arrow": "Arrow",
+        "shape": "Shape",
+        "path": "Path",
+        "object": "Object"
+      },
       "named": "{{kind}} “{{name}}”",
       "deleted": "Delete {{subject}}",
       "added": "Add {{subject}}",
@@ -1177,8 +1223,22 @@
       "panelOther": "a figure",
       "anchoredAt": "Placed at {{where}}",
       "panelFrame": "{{panel}} frame",
-      "at": { "panel": "{{panel}} {{point}}", "data": "{{panel}} data point ({{x}}, {{y}})", "element": "an element in {{panel}}" },
-      "point": { "nw": "top left", "n": "top edge", "ne": "top right", "w": "left edge", "center": "center", "e": "right edge", "sw": "bottom left", "s": "bottom edge", "se": "bottom right" },
+      "at": {
+        "panel": "{{panel}} {{point}}",
+        "data": "{{panel}} data point ({{x}}, {{y}})",
+        "element": "an element in {{panel}}"
+      },
+      "point": {
+        "nw": "top left",
+        "n": "top edge",
+        "ne": "top right",
+        "w": "left edge",
+        "center": "center",
+        "e": "right edge",
+        "sw": "bottom left",
+        "s": "bottom edge",
+        "se": "bottom right"
+      },
       "needsConfirm": "You didn’t mention “{{text}}”, so it isn’t added yet",
       "needsConfirmPlain": "You didn’t mention this statistical mark, so it isn’t added yet",
       "provenanceData": "“{{text}}” is a statistical mark that needs data to check, and there is none here, so it wasn’t added",
@@ -1199,15 +1259,60 @@
       "z": "Stacking order",
       "toPath": "Converted to a path",
       "nodes": "Anchors {{from}} → {{to}}",
-      "geom": { "pos": "Position", "size": "Size", "rot": "Rotation" },
+      "geom": {
+        "pos": "Position",
+        "size": "Size",
+        "rot": "Rotation"
+      },
       "field": {
-        "strokePt": "Line width", "sizePt": "Font size", "color": "Color", "fill": "Fill", "bg": "Background", "borderColor": "Border color", "borderPt": "Border width",
-        "bold": "Bold", "italic": "Italic", "underline": "Underline", "text": "Text", "align": "Align", "fontFamily": "Font", "lineHeight": "Line spacing",
-        "strokeOpacity": "Stroke opacity", "fillOpacity": "Fill opacity", "dash": "Dash", "cornerRadius": "Corner radius", "locked": "Lock", "hidden": "Hide",
-        "subpaths": "Path shape", "anchor": "Anchoring", "layoutPinned": "Pinned position", "start": "Start point", "end": "End point", "shape": "Shape type", "sides": "Sides", "starRatio": "Star ratio",
-        "headStart": "Start arrowhead", "headEnd": "End arrowhead", "headSizeStart": "Start arrowhead size", "headSizeEnd": "End arrowhead size", "fillGradient": "Fill gradient", "strokeGradient": "Stroke gradient",
-        "fillRule": "Fill rule", "strokeAlign": "Stroke alignment", "dashPattern": "Dash pattern", "miterLimit": "Miter limit", "interpretation": "Text interpretation", "textFormat": "Text format", "clipMask": "Clipping mask", "clipOff": "Clipping mask", "groupNames": "Group name",
-        "name": "Name", "stroke": "Stroke", "lineCap": "Line cap", "lineJoin": "Corner", "padding": "Padding"
+        "strokePt": "Line width",
+        "sizePt": "Font size",
+        "color": "Color",
+        "fill": "Fill",
+        "bg": "Background",
+        "borderColor": "Border color",
+        "borderPt": "Border width",
+        "bold": "Bold",
+        "italic": "Italic",
+        "underline": "Underline",
+        "text": "Text",
+        "align": "Align",
+        "fontFamily": "Font",
+        "lineHeight": "Line spacing",
+        "strokeOpacity": "Stroke opacity",
+        "fillOpacity": "Fill opacity",
+        "dash": "Dash",
+        "cornerRadius": "Corner radius",
+        "locked": "Lock",
+        "hidden": "Hide",
+        "subpaths": "Path shape",
+        "anchor": "Anchoring",
+        "layoutPinned": "Pinned position",
+        "start": "Start point",
+        "end": "End point",
+        "shape": "Shape type",
+        "sides": "Sides",
+        "starRatio": "Star ratio",
+        "headStart": "Start arrowhead",
+        "headEnd": "End arrowhead",
+        "headSizeStart": "Start arrowhead size",
+        "headSizeEnd": "End arrowhead size",
+        "fillGradient": "Fill gradient",
+        "strokeGradient": "Stroke gradient",
+        "fillRule": "Fill rule",
+        "strokeAlign": "Stroke alignment",
+        "dashPattern": "Dash pattern",
+        "miterLimit": "Miter limit",
+        "interpretation": "Text interpretation",
+        "textFormat": "Text format",
+        "clipMask": "Clipping mask",
+        "clipOff": "Clipping mask",
+        "groupNames": "Group name",
+        "name": "Name",
+        "stroke": "Stroke",
+        "lineCap": "Line cap",
+        "lineJoin": "Corner",
+        "padding": "Padding"
       }
     },
     "reviewNote": {
@@ -1259,11 +1364,11 @@
       "thinking": "Thinking…",
       "steps": {
         "before": "Read the figure",
-        "model": "Work out the changes",
+        "model": "Plan the changes",
         "agent": "Edit the script",
         "after": "Draw the result",
-        "measure": "Take a look at the figures",
-        "vectorPlan": "Work out the result"
+        "measure": "Measure the figures",
+        "vectorPlan": "Compute the result"
       },
       "summaryAssistant": "Changed {{places}}",
       "summaryAssistantScript": "Changed {{places}}; the rest needs the script, so it wasn't touched",
@@ -1312,7 +1417,7 @@
       "applyFailedScript": "Couldn’t apply. The script wasn’t changed",
       "undoFailedScript": "The script changed again after applying, so nothing was undone",
       "overreachOthers": "The agent changed files in your project. Your script wasn’t changed.",
-      "overreachMore": "{{files}} and {{count}} in all",
+      "overreachMore": "{{files}} ({{count}} total)",
       "overreachChanged": "Your script changed while this was running (you may have saved it, or the agent edited it directly). It wasn’t restored automatically. Both versions are backed up.",
       "restoreScript": "Restore the version from before",
       "keepCurrent": "Keep the current version",
@@ -1332,7 +1437,7 @@
       "title": "Suggestions",
       "apply_one": "Make this {{count}} change",
       "apply_other": "Make these {{count}} changes",
-      "none": "Nothing ticked",
+      "none": "Nothing checked",
       "compare": "Compare",
       "count_one": "{{count}} item",
       "count_other": "{{count}} items",
@@ -1349,11 +1454,31 @@
       "addPlaceholder": "e.g. remove the legend frame",
       "addFailed": "Couldn't add that one. Try again",
       "toTodos": "Turn into to-dos",
-      "fromHost": { "codex": "From Codex", "claude_code": "From Claude Code", "other": "From a plugin" },
-      "agentScriptTag": { "codex": "Script edits · back to Codex", "claude_code": "Script edits · back to Claude Code", "other": "Script edits · back to the plugin" },
-      "agentScriptTip": { "codex": "These edit the script, so they aren't done here. Ticked ones go back to Codex", "claude_code": "These edit the script, so they aren't done here. Ticked ones go back to Claude Code", "other": "These edit the script, so they aren't done here. Ticked ones go back to the plugin" },
-      "agentSettled": { "codex": "Codex already applied this; the edits here couldn't be rolled back automatically", "claude_code": "Claude Code already applied this; the edits here couldn't be rolled back automatically", "other": "The plugin already applied this; the edits here couldn't be rolled back automatically" },
-      "handedHost": { "codex": "{{count}} left for Codex", "claude_code": "{{count}} left for Claude Code", "other": "{{count}} left for the plugin" },
+      "fromHost": {
+        "codex": "From Codex",
+        "claude_code": "From Claude Code",
+        "other": "From a plugin"
+      },
+      "agentScriptTag": {
+        "codex": "Script edits · back to Codex",
+        "claude_code": "Script edits · back to Claude Code",
+        "other": "Script edits · back to the plugin"
+      },
+      "agentScriptTip": {
+        "codex": "These edit the script, so they aren't done here. Checked ones go back to Codex",
+        "claude_code": "These edit the script, so they aren't done here. Checked ones go back to Claude Code",
+        "other": "These edit the script, so they aren't done here. Checked ones go back to the plugin"
+      },
+      "agentSettled": {
+        "codex": "Codex already applied this; the edits here couldn't be rolled back automatically",
+        "claude_code": "Claude Code already applied this; the edits here couldn't be rolled back automatically",
+        "other": "The plugin already applied this; the edits here couldn't be rolled back automatically"
+      },
+      "handedHost": {
+        "codex": "{{count}} left for Codex",
+        "claude_code": "{{count}} left for Claude Code",
+        "other": "{{count}} left for the plugin"
+      },
       "notNow": "Not now",
       "pickJournal": "Pick a journal"
     },
@@ -1479,7 +1604,7 @@
         "duplicate_name": "Two marks in the same batch share a name, so nothing changed",
         "unknown_ref": "The figure or element the mark points to doesn’t exist, so nothing changed",
         "ambiguous_ref": "The name the mark points to matches more than one object on the canvas, so nothing changed",
-        "anchor_unresolvable": "Couldn’t work out where this mark goes, so nothing changed",
+        "anchor_unresolvable": "Could not determine where to place this annotation, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
         "pro_required": "Glyphs and pathway diagrams require {{pro}} and were not drawn. Frames, arrows and text marks are unaffected.",
