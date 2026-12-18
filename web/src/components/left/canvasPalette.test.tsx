@@ -314,7 +314,7 @@ describe('中性对照与合并只建议', () => {
     expect(colorOf('A', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
   })
 
-  it('第一次上色时同名不同写法的组问一次；点「并成一组」就同色', async () => {
+  it('第一次上色时同名不同写法的组默认分开、不先问；点该组的「并入」才同色', async () => {
     localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
     await seed({ labelsB: ['Drug A', 'control'] })
     await mount(<CanvasPaletteSection />)
@@ -325,9 +325,12 @@ describe('中性对照与合并只建议', () => {
     await act(async () => {
       q('[data-select-option="okabe-ito"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    const req = useUiStore.getState().confirm
-    expect(req, '问了一次').not.toBeNull()
-    await act(async () => req!.resolve(true))
+    expect(useUiStore.getState().confirm, '不再先问').toBeNull()
+    expect(qa('[data-palette-group]')).toHaveLength(3)
+    expect(colorOf('B', 'axes_0.lines_1')).not.toBe(colorOf('A', 'axes_0.lines_0'))
+    const merge = qa('[data-palette-action]').filter((b) => b.getAttribute('data-palette-action') !== null && b.textContent?.includes('Control') && !b.textContent?.includes('中性'))
+    expect(merge, '同名组上有「并入」').toHaveLength(1)
+    await act(async () => merge[0].dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(colorOf('B', 'axes_0.lines_1')).toBe(colorOf('A', 'axes_0.lines_0'))
     expect(qa('[data-palette-group]')).toHaveLength(2)
   })

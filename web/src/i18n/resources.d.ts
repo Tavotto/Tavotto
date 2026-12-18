@@ -3164,9 +3164,6 @@ export default interface Resources {
       "journalBaseOutputName": "期刊检查基础",
       "journalEntry": "{{name}} · 期刊",
       "keyRules": "关键要求",
-      "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-      "leaveJournalConfirm": "改用这套规范",
-      "leaveJournalTitle": "不再按「{{journal}}」检查？",
       "library": {
         "spec": "规范库",
         "style": "样式库"
@@ -8385,10 +8382,8 @@ export default interface Resources {
     "canvasList": {
       "canvasName": "画布名",
       "collapseCanvas": "收起画布",
-      "delete": "删除画布…",
-      "deleteBody_other": "画布上的 {{count}} 个对象也会一并删除，删除前会先存入版本时间线。",
+      "delete": "删除画布",
       "deleteConfirm": "删除画布",
-      "deleteTitle": "删除画布「{{name}}」",
       "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
       "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
@@ -8401,7 +8396,8 @@ export default interface Resources {
       "newCanvas": "新建画布",
       "openCanvas": "打开画布 {{name}}",
       "rename": "重命名",
-      "rowActions": "画布 {{name}} 的操作"
+      "rowActions": "画布 {{name}} 的操作",
+      "undo": "撤销"
     },
     "canvasMenu": {
       "aria": "画布操作",
@@ -9043,11 +9039,7 @@ export default interface Resources {
       "groups": "组",
       "intro": "选一套方案后，同名的组在每张图里用同一个颜色；之后换方案，组和颜色的对应不变。",
       "keysHint": "↑↓ 在画布上预览 · ↵ 选用 · Esc 还原",
-      "mergeBody_other": "「{{names}}」在不同的图里写法略有不同（大小写、空格），当成同一组就用同一个颜色。",
-      "mergeConfirm": "并成一组",
       "mergeInto": "并入 {{name}}",
-      "mergeKeep": "分开上色",
-      "mergeTitle": "要把同名的组当成同一组吗？",
       "nameSep": "」「",
       "neutral": "中性",
       "noMatch": "没有匹配的方案",

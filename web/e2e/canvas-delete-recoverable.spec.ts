@@ -57,9 +57,8 @@ test('删除刚建的画布：删除前存进时间线，从「删除画布前�
   const items = page.locator('[role="menu"] [role="menuitem"]')
   await expect(items.last()).toBeVisible()
   await items.last().click() // 删除是菜单最后一项
-  await (await only(page.locator('[data-confirm-ok]'))).click()
 
-  // 只有一次确认（节点存下了，不再问第二次），画布没了
+  // 不再弹确认框（删除前已存进时间线，状态栏另给「撤销」），画布直接没了
   await expect(doomed).toHaveCount(0, { timeout: 15_000 })
   expect(await ids()).toEqual(kept)
   await expect(page.locator('[data-confirm-ok]')).toHaveCount(0)

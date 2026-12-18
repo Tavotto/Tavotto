@@ -5298,6 +5298,28 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     })
   }
 
+  it('在导出窗口里从期刊换成别的规范：不先问，同一次修改可撤销回期刊', async () => {
+    await setup(9)
+    await bindActa()
+    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+    if (!Element.prototype.scrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
+    }
+    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    expect(trigger, '找不到规范下拉').toBeTruthy()
+    await click(trigger)
+    const opts = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+    const other = opts.find((o) => !(o.textContent ?? '').includes('Acta Materialia'))
+    expect(other, '下拉里没有别的规范').toBeTruthy()
+    await click(other!)
+    expect(useUiStore.getState().confirm, '不该再弹确认').toBeNull()
+    expect(useDocumentStore.getState().doc.profile?.journalRef).toBeUndefined()
+    await act(async () => {
+      useDocumentStore.getState().undo()
+    })
+    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+  })
+
   it('PDF + PNG → PDF + TIFF，分辨率取期刊最高档 1000；PNG 仍能勾，名字后有标记、气泡说期刊没列出', async () => {
     await setup(9)
     await bindActa()

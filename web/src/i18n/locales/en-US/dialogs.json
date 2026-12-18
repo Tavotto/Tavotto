@@ -1097,9 +1097,6 @@
     "clearRow": "Clear the whole {{row}} row: every cell goes back to not set",
     "journalEntry": "{{name}} · Journal",
     "journalBadge": "Journal requirements · read-only",
-    "leaveJournalTitle": "Stop checking against “{{journal}}”?",
-    "leaveJournalBody": "Switching to “{{name}}” removes the journal requirements and their sources. You can undo this.",
-    "leaveJournalConfirm": "Use this spec",
     "unnamed": "Untitled"
   },
   "readiness": {

@@ -191,7 +191,7 @@ import { PRO_NAME } from "@/lib/brand";
 import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
 import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
-import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
+import { dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
 import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
@@ -1359,20 +1359,10 @@ export function ExportDialog() {
   };
 
   /* -------------------------------- 动作 --------------------------------- */
-  const applyProfile = async (id: string) => {
+  const applyProfile = (id: string) => {
     // 规范绑定写在当前画布上；检查按的是别的画布时下拉是灰的，这里再挡一道
     if (!checkOnActive) return;
-    const entry0 = catalog.find((e) => e.id === id);
-    // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：与设置页同一句确认，不静默发生
-    const journalRef = journalCatalogUi() ? doc.profile?.journalRef : undefined;
-    if (journalRef && entry0) {
-      const ok = await askConfirm({
-        title: msg("profiles.leaveJournalTitle", { journal: journalRef.label }, "dialogs"),
-        body: msg("profiles.leaveJournalBody", { name: profileName(entry0) }, "dialogs"),
-        confirmLabel: msg("profiles.leaveJournalConfirm", undefined, "dialogs"),
-      });
-      if (!ok) return;
-    }
+    // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：下面同一次 commit，撤销即回到期刊，不先问
     setProfileId(id);
     writeExportDefaults({ profileId: id });
     const entry = catalog.find((e) => e.id === id);
