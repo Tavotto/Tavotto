@@ -22,6 +22,7 @@ import {
   detectLocale,
   isPrimaryLocale,
   normalizeLocale,
+  SECONDARY_LOCALES,
   writeStoredLocale,
   type Locale,
 } from './locale'
@@ -105,12 +106,17 @@ const loading = new Map<Locale, Promise<void>>()
  */
 export function ensureLocaleLoaded(locale: Locale): Promise<void> {
   if (isPrimaryLocale(locale) || i18n.hasResourceBundle(locale, DEFAULT_NS)) return Promise.resolve()
+  if (!(SECONDARY_LOCALES as readonly string[]).includes(locale)) return Promise.resolve()
   const pending = loading.get(locale)
   if (pending) return pending
   const job = Promise.all(
     NAMESPACES.map(async (ns) => {
-      const load = SECONDARY_BUNDLES[`./locales/${locale}/${ns}.json`]
-      if (!load) return
+      // 只取 glob 自己列出的那几个键：locale 来自本机存储 / 地址栏，规范化之后也只按自有键查，
+      // 查不到（或不是加载函数）就当这门没有这个命名空间，界面走回退链
+      const key = `./locales/${locale}/${ns}.json`
+      if (!Object.hasOwn(SECONDARY_BUNDLES, key)) return
+      const load = SECONDARY_BUNDLES[key]
+      if (typeof load !== 'function') return
       const mod = await load()
       i18n.addResourceBundle(locale, ns, mod.default, true, true)
     }),

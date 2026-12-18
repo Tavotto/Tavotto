@@ -210,7 +210,7 @@ for (const loc of LOCALES) {
   if (outliers.length) {
     report.push(`### Longest relative to en-US (top ${Math.min(15, outliers.length)})`, '', '| key | × en | en | translation |', '|---|---|---|---|')
     for (const o of outliers.slice(0, 15)) {
-      const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, '⏎').slice(0, 90)
+      const cell = (s) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, '⏎').slice(0, 90)
       report.push(`| ${o.kid} | ${o.r.toFixed(2)} | ${cell(o.en)} | ${cell(o.v)} |`)
     }
     report.push('')
