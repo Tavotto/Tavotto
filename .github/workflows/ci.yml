@@ -10,7 +10,8 @@ name: CI
 #                   重型资格**不在 PR 上跑**——CI integration gate 显式回
 #                   deferred（summary 与 JSON 都写明），PR 靠三个 Gate 进队列。
 #   full-ci PR      打上 `full-ci` 标签 = 在 PR 自己的 SHA 上提前跑全套重型
-#                   资格（backend-platforms / package ×3 / 两个真产物冒烟），
+#                   资格（backend-platforms / package ×3 / 两个真产物冒烟；**macOS 后端 8 片除外**，
+#                   2026-12-18 起只在 merge_group 跑），
 #                   此时 integration gate 真实聚合、不许 deferred。cache-seed
 #                   也在这里跑一遍作首验（非门禁；PR 作用域的缓存 main 读不到）。
 #   merge_group     完整合并资格的**唯一常规执行点**。Merge Queue 为
@@ -39,7 +40,7 @@ name: CI
 # 真实合并组的实测（资格中位 56.9 → 26.4 分钟）也在那里。
 #
 # pytest 分片（CI03a，2026-09-16）：backend-fast / backend-platforms 的 matrix 各加一根
-# `shard` 轴，目前 backend-fast 是 `[1..12]`（`--shard=K/12`）、backend-platforms 按系统分（Windows 16、macOS 8，`--shard=K/${{ matrix.of }}`），
+# `shard` 轴，目前 backend-fast 是 `[1..12]`（`--shard=K/12`）、backend-platforms 按系统分（Windows 16、macOS 8），
 # 每档全量 pytest 拆成并行 job（按文件分、不拆文件、
 # 每个进程先算全部各片并自验并集 == 全集）。**覆盖一条没减**：漏片在进程里
 # 就是 rc 4；任一片不 success，`needs.backend-fast.result` 就不是 success，Gate
@@ -1456,42 +1457,35 @@ jobs:
           && contains(github.event.pull_request.labels.*.name, 'full-ci')))
       && needs.docs-scope.outputs.docs_only != 'true'
     needs: [docs-scope]
-    # 显示名保持 `backend-platforms (<os>, <片号>)`（include 形状默认会把 of 也排进去）：pr-watch 历史库、
+    # 显示名保持 `backend-platforms (<os>, <片号>)`：pr-watch 历史库、
     # ci_baseline 的显示名映射都按这个形状认。
     name: backend-platforms (${{ matrix.os }}, ${{ matrix.shard }})
     strategy:
       fail-fast: false
-      # 2026-11-24 起片数按系统分（交付提速方案 B3），所以写成 include（每格自带 of = 该系统的片数）：
+      # 2026-11-24 起片数按系统分（交付提速方案 B3）：
       # Windows 16 片——合并组里 8 片每片 47–55 分钟，是合并组最长腿；按 11-24 权重表留一法模拟最慢片 pytest
       # p50 51 → 28 分钟。macOS 保持 8 片（每片 37–44 分钟）：每个合并组已占 11 个 macOS job、4 组并行 44 个，
       # Enterprise 的 macOS 并发上限是 50，再加就会排队。python 固定 3.13，写在 setup-python 上。
-      # 合同（tests/test_merge_queue_workflows.py）按系统核：片号恰好 1..of、of 等于该系统定的片数、命令用 matrix.of。
+      # **2026-12-18 起 full-ci PR 不跑 macOS 的 8 片，只在 merge_group 跑**（维护者批准）：当天 PR 上的 full-ci
+      # 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。
+      # 所以写成 os × shard 的轴 + exclude：前 8 行去掉 macOS 不存在的 9..16 片，最后一行按事件去掉 macOS。
+      # `include` 的格不受 exclude 影响，不能用它写。full-ci 的绿因此**不含** macOS 后端，Gate 步骤会在 summary 写明。
+      # 合同（tests/test_merge_queue_workflows.py）把这张表按两种事件各展开一遍：merge_group 必须是 macOS 1..8
+      # 加 Windows 1..16，full-ci PR 必须恰好是 Windows 1..16；命令里的 N 按系统取。
       matrix:
-        include:
-          - { os: macos-latest,   shard: 1, of: 8 }
-          - { os: macos-latest,   shard: 2, of: 8 }
-          - { os: macos-latest,   shard: 3, of: 8 }
-          - { os: macos-latest,   shard: 4, of: 8 }
-          - { os: macos-latest,   shard: 5, of: 8 }
-          - { os: macos-latest,   shard: 6, of: 8 }
-          - { os: macos-latest,   shard: 7, of: 8 }
-          - { os: macos-latest,   shard: 8, of: 8 }
-          - { os: windows-latest, shard: 1, of: 16 }
-          - { os: windows-latest, shard: 2, of: 16 }
-          - { os: windows-latest, shard: 3, of: 16 }
-          - { os: windows-latest, shard: 4, of: 16 }
-          - { os: windows-latest, shard: 5, of: 16 }
-          - { os: windows-latest, shard: 6, of: 16 }
-          - { os: windows-latest, shard: 7, of: 16 }
-          - { os: windows-latest, shard: 8, of: 16 }
-          - { os: windows-latest, shard: 9, of: 16 }
-          - { os: windows-latest, shard: 10, of: 16 }
-          - { os: windows-latest, shard: 11, of: 16 }
-          - { os: windows-latest, shard: 12, of: 16 }
-          - { os: windows-latest, shard: 13, of: 16 }
-          - { os: windows-latest, shard: 14, of: 16 }
-          - { os: windows-latest, shard: 15, of: 16 }
-          - { os: windows-latest, shard: 16, of: 16 }
+        os: [macos-latest, windows-latest]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        exclude:
+          - { os: macos-latest, shard: 9 }
+          - { os: macos-latest, shard: 10 }
+          - { os: macos-latest, shard: 11 }
+          - { os: macos-latest, shard: 12 }
+          - { os: macos-latest, shard: 13 }
+          - { os: macos-latest, shard: 14 }
+          - { os: macos-latest, shard: 15 }
+          - { os: macos-latest, shard: 16 }
+          # full-ci PR 上去掉全部 macOS 格；merge_group 上这一行展开成不存在的 'none'，什么都不去掉。
+          - { os: "${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}" }
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -1544,7 +1538,7 @@ jobs:
       # worker 复用的决定要从这份名单来，不从猜。
       # 路径用 `${{ runner.temp }}`（runner 替换，与 shell 无关）：Windows 腿默认 pwsh、
       # macOS 腿 bash，`$RUNNER_TEMP` / `$env:RUNNER_TEMP` 两种写法只有一种能同时成立。
-      # `--shard=K/N` 的 N 取本格的 matrix.of（Windows 16、macOS 8），合同测试按系统对拍片号恰好 1..N；
+      # `--shard=K/N` 的 N 按系统取（Windows 16、macOS 8），合同测试按系统对拍片号恰好 1..N；
       # 两个 conftest 选项写成 `--opt=值` 的理由见 backend-fast 那一步。
       # 挂死看门狗（#1226）：任一用例超过 900 秒 → 打 nodeid + 所有线程栈 + 子进程并以退出码 1 结束，
       # 变成一个点名的红灯，而不是整片跑满 90 分钟被取消。900 的取法：本仓库单条最慢的正常用例
@@ -1562,7 +1556,7 @@ jobs:
           TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.of }}
+          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 8 || 16 }}
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs -vv
@@ -2185,7 +2179,10 @@ jobs:
           # 看护 pyproject 里给 Intel Mac 单设的 pikepdf 上限一直有效。
           - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
-    timeout-minutes: 60  # 与 windows-exe-smoke / macos-app-smoke 同档；没有上限的 job 会堵死合并队列
+    # 2026-12-18 由 60 收到 25（维护者批准）：最近 150 个合并组里五个平台成功的最长 15.0 分钟（Intel，p50 6.5）。
+    # Intel 托管机失联时 job 要 46–50 分钟才结束；配合下面的 package-failfast 才有用——单独收紧超时，
+    # Gate 仍要等最慢的 macOS 分片。
+    timeout-minutes: 25
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -2345,6 +2342,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "::warning::本腿失败，merge_group 快速失败：取消本 run 其余 job，由 CI integration gate 判红"
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
+
+  # **package 整格没了也要快速失败**（2026-12-18，维护者批准）：托管机失联或 job 超时时，红腿自己的
+  # 「merge_group 快速失败」步骤根本没机会跑，整轮要等最慢的 macOS 分片跑完才出结论（四次 Intel 失联都是
+  # 这样，白等约 23–60 分钟）。这个 job 在 runner 之外补同一个动作：只发取消请求，判红仍归 CI integration gate。
+  # 超时的 job 结论是 cancelled、失联的是 failure，两个都认；本 run 已经被取消时（`!cancelled()`）不再多跑。
+  # 不进任何 Gate 的 needs：它不产出资格结论，自己失败也不改变判定。
+  package-failfast:
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && (needs.package.result == 'failure' || needs.package.result == 'cancelled') }}
+    needs: [package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: merge_group 快速失败（package 失败或超时，取消本 run 的其余 job）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning::package 没有成功（失联 / 超时 / 失败），取消本 run 其余 job，由 CI integration gate 判红"
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   windows-exe-smoke:
@@ -3456,6 +3474,7 @@ jobs:
             FLAGS="--require-heavy"
           elif [ "$GATE_FULL_CI" = "true" ]; then
             FLAGS="--require-heavy --full-ci"
+            echo "> full-ci 不含 macOS 后端 8 片：它们只在 merge_group 上跑，这里的绿不代表 macOS 后端验过。" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           fi
           EXTRA=()
           if [ "$DOCS_ONLY" = "true" ]; then

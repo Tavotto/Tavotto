@@ -231,9 +231,12 @@ def _parse_job_block(job_id: str, block: list[str]) -> dict:
 
 
 def _parse_matrix(job_id: str, block: list[str], start: int) -> list[dict] | dict:
-    """`strategy.matrix` 只认两种形状：`include:` 下的 `- { k: v, … }` 行，或
-    `key: [a, b]` 的单维列表。"""
+    """`strategy.matrix` 只认三种形状：`include:` 下的 `- { k: v, … }` 行、`key: [a, b]` 的轴，
+    或轴 + `exclude:`（返回展开后的格；值里带 `${{` 的 exclude 行按事件生效，这里不应用，
+    得到的是 merge_group 上的全集）。"""
     include: list[dict] = []
+    exclude: list[dict] = []
+    in_exclude = False
     axes: dict[str, list[str]] = {}
     j = start
     while j < len(block) and (block[j].startswith("      ") or not block[j].strip()):
@@ -244,14 +247,22 @@ def _parse_matrix(job_id: str, block: list[str], start: int) -> list[dict] | dic
             for part in fm.group(1).split(","):
                 k, _, v = part.partition(":")
                 entry[k.strip()] = v.strip().strip("'\"")
-            include.append(entry)
+            (exclude if in_exclude else include).append(entry)
         else:
+            if s.endswith(":"):
+                in_exclude = s == "exclude:"
             am = re.fullmatch(r"([a-z_-]+):\s*\[(.*)\]", s)
             if am and am.group(1) not in ("include",):
                 axes[am.group(1)] = [x.strip().strip("'\"") for x in am.group(2).split(",")]
         j += 1
     if include:
         return include
+    if axes and exclude:
+        rules = [e for e in exclude if not any("${{" in v for v in e.values())]
+        cells: list[dict] = [{}]
+        for k, vs in axes.items():
+            cells = [{**c, k: v} for c in cells for v in vs]
+        return [c for c in cells if not any(e.items() <= c.items() for e in rules)]
     if axes:
         return axes
     raise BaselineError(f"{job_id}: strategy.matrix 的形状认不出")
