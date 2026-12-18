@@ -994,6 +994,39 @@ def test_c34_a_held_file_lock_times_out_instead_of_hanging(data_dir, monkeypatch
     assert layoutsession.record_owner("d_1", None) is True  # 释放后恢复
 
 
+def test_c34_a_waiter_gets_the_lock_before_the_holder_can_take_it_again(data_dir):
+    """放锁后立刻重新上锁的一方不许插到正在等的人前面，否则等的人会一直等到超时（#2795）。"""
+    path = layoutsession.lock_path()
+    order: list[str] = []
+    deadline = time.monotonic() + 30
+    fd = layoutsession.acquire_file_lock(path, deadline)
+
+    def wait_for_it():
+        got = layoutsession.acquire_file_lock(path, deadline)
+        order.append("等着的")
+        layoutsession.release_file_lock(got)
+
+    waiter = threading.Thread(target=wait_for_it)
+    waiter.start()
+    # 等到它确实占住排队位再放锁：此刻它已经在等 `path`
+    while True:
+        probe = os.open(layoutsession._queue_path(path), os.O_RDWR | os.O_CREAT)  # noqa: SLF001
+        try:
+            layoutsession._try_file_lock(probe)  # noqa: SLF001
+        except OSError:
+            os.close(probe)
+            break
+        layoutsession.release_file_lock(probe)
+        assert time.monotonic() < deadline, "等锁的一方没有占排队位"
+        time.sleep(0.005)
+    layoutsession.release_file_lock(fd)
+    again = layoutsession.acquire_file_lock(path, deadline)
+    order.append("刚放锁的")
+    layoutsession.release_file_lock(again)
+    waiter.join(30)
+    assert order == ["等着的", "刚放锁的"]
+
+
 def test_lock_order_has_no_deadlock_under_mixed_load(client, tmp_path, monkeypatch):
     """自动保存 / DELETE / PUT last / 清理 / GET 同时打同一批槽位：全部在限时内结束（文档锁 → 会话锁）。"""
     a = _project(client, tmp_path, "a", default=True)
