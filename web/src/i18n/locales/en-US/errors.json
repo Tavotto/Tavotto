@@ -314,7 +314,7 @@
     "tiff_unreadable": "Can’t read {{file}}: it isn’t a complete TIFF file.",
     "user_environment_gone": "That Python environment can no longer be found. Check again.",
     "user_environment_incomplete": "That Python environment is still missing {{packages}}. Check again.",
-    "user_environment_unverifiable": "Cannot determine which packages this script needs right now, so this environment can't be confirmed. Check again.",
+    "user_environment_unverifiable": "Can't work out which packages this script needs right now, so this environment can't be confirmed. Check again.",
     "script_changed": "Write-back blocked: the script changed during this session. Re-render and try again.",
     "script_error": "The script failed while building the figure: {{error}}",
     "tex_command_missing": "This figure uses LaTeX typesetting (text.usetex), but {{command}} is not on the PATH of the rendering environment. It is a system TeX tool, not a Python package. Install a TeX distribution; if you just installed it, restart Tavotto so it picks up the new PATH, then try again.",

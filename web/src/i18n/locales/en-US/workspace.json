@@ -1704,7 +1704,7 @@
           "no_new_root_cause": "No new cause; not retried",
           "not_runnable": "Running as-is needs an answer first; not switched",
           "interpreter_changed": "The interpreter changed; not switched",
-          "plan_unavailable": "Could not determine how to run as-is; not switched",
+          "plan_unavailable": "Couldn't work out how to run as-is; not switched",
           "launch_failed": "Couldn't start running as-is",
           "attempt_cap": "Already tried several times in this run; not trying again"
         }

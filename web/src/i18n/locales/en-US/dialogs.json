@@ -7,8 +7,8 @@
     "title": "Unsaved changes"
   },
   "contact": {
-    "buttonLabel": "Contact the developers",
-    "title": "Contact the developers",
+    "buttonLabel": "Contact the maker",
+    "title": "Contact the maker",
     "subjectLabel": "Subject (optional)",
     "subjectPlaceholder": "A line on what this is about",
     "bodyLabel": "Your message",
@@ -25,7 +25,7 @@
     "diagHint": "Logs may contain text your script printed. The bundle also includes managed-environment Python package names and versions, but not your script or data files.",
     "diagHintExtras": "Logs may contain text your script printed. The bundle also includes managed-environment Python package names and versions, plus what you check below.",
     "diagExtrasTitle": "Extra content",
-    "diagExtrasPrompt": "The developers often need these to track a problem down. Check them if you can.",
+    "diagExtrasPrompt": "The maker often needs these to track a problem down. Check them if you can.",
     "diagPreparing": "Preparing the diagnostics bundle...",
     "diagReady": "Diagnostics bundle · {{size}}",
     "diagFailedPrepare": "The diagnostics bundle isn't ready. Uncheck this or try again later.",
@@ -51,7 +51,7 @@
     "sentTitle": "Sent",
     "sentNumber": "Message {{id}}",
     "sentCopyNumber": "Copy number",
-    "sentReplyHere": "Replies will appear under My messages.",
+    "sentReplyHere": "Replies will show up under My letters.",
     "sentNoInboxEmail": "The reply will go to your email.",
     "sentNoInboxNoEmail": "This computer could not save replies. To get one, add your email and send again.",
     "sentAnother": "Write another",
@@ -84,7 +84,7 @@
       "attachment_empty": "One of the attachments is empty.",
       "attachment_mismatch": "One of the attachments doesn't match its file extension.",
       "meta_invalid": "The form data is malformed. Reopen this window and try again.",
-      "disabled": "Contact the developers is turned off.",
+      "disabled": "Contact the maker is turned off.",
       "send_in_progress": "The previous message is still being sent."
     },
     "failure": {
@@ -116,9 +116,9 @@
       "prepare_failed": "The diagnostics bundle isn't ready.",
       "unknown": "The result can't be confirmed. Check it under Send problem report."
     },
-    "letters": "My messages",
+    "letters": "My letters",
     "write": "Write",
-    "lettersEmpty": "You haven't sent any messages yet. Messages you send and replies from the developers will appear here.",
+    "lettersEmpty": "You haven't written yet. Letters you send are listed here, and so are the maker's replies.",
     "lettersCheck": "Check for replies",
     "lettersChecking": "Checking...",
     "lettersNumber": "Message {{id}}",
@@ -132,20 +132,20 @@
       "replied": "Replied",
       "closed": "Closed"
     },
-    "replyFrom": "Reply from the developers",
+    "replyFrom": "Reply from the maker",
     "replyNew": "New",
     "lettersYouWrote": "What you wrote",
     "lettersExpand": "Show more",
     "lettersCollapse": "Show less",
     "lettersAttachments": "Attachments: {{names}}",
-    "replyPaperTitle": "Reply from the developers (formatted)",
+    "replyPaperTitle": "Reply from the maker (formatted)",
     "replyLoading": "Opening the reply…",
     "replyPaperFailed": "This reply could not be shown formatted. Here is the plain-text version.",
     "lettersForget": "Remove from this computer",
     "pollTooLarge": "There are too many replies to fetch at once; we will try again later.",
     "pollBad": "Couldn't fetch replies just now; we will try again later.",
     "unreadDot": "New reply",
-    "capsule": "Developer replied",
+    "capsule": "The maker replied",
     "capsuleOpen": "View",
     "capsuleClose": "Dismiss the reply notice",
     "wecom": "WeCom",
@@ -1047,7 +1047,7 @@
     "usedForProject": "This project now checks against “{{name}}”",
     "warning": {
       "legacyUnnamed": "One old style had no name and was skipped",
-      "other": "One entry needs review: {{code}}",
+      "other": "One entry needs a look: {{code}}",
       "unmappedField": "One entry was not recognized and was kept as-is: {{field}}"
     },
     "library": {
@@ -1294,7 +1294,7 @@
       "exporting": "Building…",
       "licenseAfter": ".",
       "licenseBefore": "Free software, released under AGPL-3.0-only —",
-      "privacy": "Rendering, editing and export run on the machine that runs the engine: your computer by default, or the server when you connect to a remote instance. {{product}} connects on its own to check for updates and, by default, download new versions in the background; to sync the journal standards catalog once a day; to refresh your license once a day while {{pro}} is activated (stopping 30 days after it expires); to update the Codex plugin when Codex is connected; and to check for new comments when you have created a review link. The following is sent only after you act or agree: usage statistics; diagnostics bundles and messages to the developers; images for review links; error summaries during repair (without paths or user names); and downloads when you install packages or tools. When you use {{product}} Agent, your instructions and the content they need are relayed by {{product}} to the model provider; the relay does not store them. An AI you connect yourself handles requests under its own privacy settings. The desktop app checks for updates at startup and has no in-app switch to turn this off. See the privacy policy for details.",
+      "privacy": "Rendering, editing and export run on the machine that runs the engine: your computer by default, or the server when you connect to a remote instance. {{product}} connects on its own to check for updates and, by default, download new versions in the background; to sync the journal standards catalog once a day; to refresh your license once a day while {{pro}} is activated (stopping 30 days after it expires); to update the Codex plugin when Codex is connected; and to check for new comments when you have created a review link. The following is sent only after you act or agree: usage statistics; diagnostics bundles and messages to the maker; images for review links; error summaries during repair (without paths or user names); and downloads when you install packages or tools. When you use {{product}} Agent, your instructions and the content they need are relayed by {{product}} to the model provider; the relay does not store them. An AI you connect yourself handles requests under its own privacy settings. The desktop app checks for updates at startup and has no in-app switch to turn this off. See the privacy policy for details.",
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
@@ -1343,7 +1343,7 @@
         "hardDisabledDetail": "The environment variable {{env}} is in effect; remove it to make the switch available"
       },
       "privacySend": "A diagnostics bundle is uploaded to the Tavotto maintainers' service only when you confirm each send in “Send problem report”; exporting a bundle only saves it on this machine.",
-      "privacyContact": "A message written in “Contact the developers” is sent to the Tavotto maintainers' service only when you click Send; nothing is sent automatically and your email client is never opened.",
+      "privacyContact": "A letter written in “Contact the maker” is sent to the Tavotto maintainers' service only when you press Send; nothing is sent automatically and your mail program is never opened.",
       "creditsTitle": "Acknowledgments",
       "paletteCredits": "The recommended color schemes draw on the scientific color maps of Okabe–Ito, Paul Tol, ColorBrewer and Fabio Crameri, and the journal-style sets of ggsci, with our thanks to their authors. The license of each scheme is listed in THIRD_PARTY_NOTICES.txt in the installation folder. When citing the Crameri color maps, please use:"
     },
@@ -1769,7 +1769,7 @@
         "cancelled": "Canceled. Nothing was sent.",
         "doneTitle": "Sent",
         "reportId": "Report ID",
-        "replyInbox": "Sent. Replies will appear in Contact the developers › My messages",
+        "replyInbox": "Sent. The maker's reply will appear in Contact the maker › My letters",
         "copyId": "Copy report ID",
         "send": "Send",
         "retry": "Try again",
@@ -2383,7 +2383,7 @@
         "client_error": "That didn't go through. Please try again later"
       },
       "contact": {
-        "action": "Contact the developers",
+        "action": "Contact the maker",
         "subject": "Activation did not complete",
         "body": "Activating {{pro}} did not complete (code: {{code}})."
       },
@@ -2914,7 +2914,7 @@
     "listAria": "Journals",
     "none": "No journals available",
     "noMatch": "No matching journal",
-    "noJournalListed": "Ask the developers to add it",
+    "noJournalListed": "Tell the maker to add it",
     "noJournalListedTitle": "Send the journal name or its author guidelines and we will add it",
     "current": "Checking against {{name}}",
     "requirements": "Journal requirements",
@@ -3199,26 +3199,11 @@
     "title": "{{pro}}",
     "features": {
       "title": "{{pro}} features",
-      "agent": {
-        "name": "Built-in {{product}} Agent",
-        "line": "Data to figure, model on us"
-      },
-      "quickLayout": {
-        "name": "Auto layout",
-        "line": "Figures into one page"
-      },
-      "annotate": {
-        "name": "Comment to revise",
-        "line": "Comment on the figure, it revises"
-      },
-      "submission": {
-        "name": "Submission check",
-        "line": "Checked against the journal"
-      },
-      "review": {
-        "name": "External review",
-        "line": "20 links a day"
-      }
+      "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
+      "quickLayout": { "name": "Auto layout", "line": "Figures into one page" },
+      "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
+      "submission": { "name": "Submission check", "line": "Checked against the journal" },
+      "review": { "name": "External review", "line": "20 links a day" }
     },
     "tier": {
       "label": "Plan",
@@ -3252,7 +3237,7 @@
     },
     "pass": "Pass",
     "learn": {
-      "link": "Learn about {{pro}}"
+        "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {
