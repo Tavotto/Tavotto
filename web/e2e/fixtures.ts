@@ -179,6 +179,11 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
         TAVOTTO_NO_DIAG_UPLOAD: '1',
         // 「联系作者」（ADR 0145）同理：线路是内置的两个生产主机，e2e 默认硬关；要测它的用例（contact.spec.ts）显式传 '0' + 回环端点。
         TAVOTTO_NO_CONTACT: '1',
+        // 「外部审阅」（ADR 0187 / 0233）：两条线路内置的也是生产主机，打开 Pro 页 / 分享审阅就会去查额度，每次都叫醒线上数据库、按格计费
+        // （2026-12-17 一天 596 次来自 CI）。不硬关（那样「分享审阅」入口会从所有用例里消失），改指到没人监听的回环端口：界面照常、请求出不了本机。
+        TAVOTTO_DIAG_DEV_LOOPBACK: '1',
+        TAVOTTO_REVIEW_ENDPOINT: 'http://127.0.0.1:9',
+        TAVOTTO_REVIEW_ENDPOINT_GLOBAL: 'http://127.0.0.1:9',
         HOME: home,
         USERPROFILE: home,
         APPDATA: path.join(workdir, 'AppData', 'Roaming'),
