@@ -260,18 +260,11 @@ describe('T39 界面：结果式名称 + 条件状态', () => {
     expect(bodyText()).not.toContain('刷新')
   })
 
-  it('联动开关配前后示意，而且随开关换说法', async () => {
+  it('联动开关：说明只在小问号里，行下不再配示意图（2026-12-17 维护者）', async () => {
     useUiStore.setState({ dragAxesWithCompanions: true })
     await open('general')
-    const svg = body().querySelector('svg[role="img"]')
-    expect(svg?.getAttribute('aria-label')).toBe(st('canvas.diagramOn'))
-    await act(async () => {
-      byAria(st('helpAbout', { label: st('canvas.dragCompanions') }))
-      document.getElementById('setting-drag-companions')?.click()
-    })
-    expect(body().querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe(
-      st('canvas.diagramOff'),
-    )
+    expect(body().querySelector('svg[role="img"]')).toBeNull()
+    expect(byAria(st('helpAbout', { label: st('canvas.dragCompanions') }))).toBeTruthy()
   })
 
   it('通用页不再有「打开画布设置」一行（画布属性在右栏「画布」页）', async () => {

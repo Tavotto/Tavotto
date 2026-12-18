@@ -497,7 +497,8 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
 
   /**
    * 「打开并运行」入口的下半截：检查完了，报告里有后端的 `run_when_ready` 动作、会话也没卡在必填参数上，就代用户认领它。
-   * 只由 `open(..., { run: true })` 调——也就是用户明确点了那个入口；其余任何路径（刷新 / 重连 / 重建会话 / `recheckIdle`）都不走这里。
+   * 只由 `open(..., { run: true })` 调——也就是用户明确点了那个入口；`recheckIdle` 在**运行意图还在**（`wantsRun`）时也经这里续跑（ADR 0239 D3，
+   * 见 `recheckIdle`）；其余路径（刷新 / 重连 / 重建会话）都不走这里。
    * 必填参数没填齐时不认领（卡片已换成参数卡，填完用卡上的主按钮）。
    */
   const armIfReady = async (key: string, allowRerun = true) => {
@@ -519,8 +520,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
     const view = prepView(e, { argsChanged: draftDiffers(e.target), editReady: false, missingArgs: missing })
     const state = view.state
     if (rerun ? !rerunnableView(view) : state !== 'ready') return
-    // 沿用了上次成功的参数：一键运行之前让用户看一眼「将沿用 N 个参数」（卡上有清除），所以这一次不代认领
-    if (reusedArgCount(e) > 0) return
+    // 沿用了上次成功的参数同样代认领（ADR 0239 D3 / 裁决 2）：「沿用 N 个参数」留在详情的参数行里，不再为它多停一次
     if (!rerun) {
       await get().act(key, 'run_when_ready')
       return
@@ -806,7 +806,23 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
     recheckIdle: () => {
       for (const e of Object.values(get().entries)) {
         if (e.pending || !e.report) continue
-        if (e.report.actions.some((a) => a.kind === 'recheck')) void get().act(e.key, 'recheck')
+        if (!e.report.actions.some((a) => a.kind === 'recheck')) continue
+        const key = e.key
+        const g = guardOf(key)
+        const wasRestarted = e.restarted
+        // 这次运行已经出图（意图已兑现）：之后改运行目录 / 数据指认会把修订号推高、后端重新给出 `run_when_ready`，
+        // 但那不是「继续同一次运行」，不许自动再跑一遍已完成的脚本（Codex #3088）——只有用户再点「打开并运行」才跑
+        const fulfilled = finishedWithFigures(e.report)
+        // 运行意图跨过待答卡（ADR 0239 D3）：用户点过「打开并运行」（`wantsRun`），中途被运行目录 / 环境 / 数据 / 依赖这类问题拦下，
+        // 回答它（envStore / 依赖框 / 数据指认改了环境 → 走到这里重新检查）就是在继续同一次运行：检查完按 `armIfReady` 同一道门槛接着认领。
+        // 只认领 `run_when_ready`（不在已跑完的会话上再跑：`allowRerun = false`）；重启后重建的会话（`restarted`）仍停在卡上；意图已退役（失败 / 取消 / 没出图清了 `wantsRun`）不续
+        void get()
+          .act(key, 'recheck')
+          .then(() => {
+            const cur = entry(key)
+            if (fulfilled || !live(key, g) || !cur?.wantsRun || cur.armed || cur.rejection || wasRestarted || cur.restarted) return
+            return armIfReady(key, false)
+          })
       }
     },
 

@@ -421,6 +421,9 @@ class DataSummary:
     col_units: dict[str, str] = field(default_factory=dict)
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
+    #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
+    #: `层数` 行是表头，列名是父进程拼好的（`<组> · <下层>`）。脚本照抄（`read_xlsx(…, layers=…)`）；None = 读法不变。不进 `to_dict`
+    header_layers: tuple | None = None
     #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
     #: （后缀不再是唯一依据）；不进 `to_dict`（对外响应逐字不变）。
     kind: str | None = None
@@ -711,6 +714,16 @@ def fill_header(header):
     if len(out) >= 2 and not out[0].strip():
         out[0] = "col1"
     return out
+
+
+def layered_table(rows, depth, names, drop):
+    """XLSX 表头有两三层（上一层是组名、下一层是各列）时的读法（ADR 0246）：`rows` 的前 `depth` 条是表头，不读；列名用父进程定下的 `names`；
+    `drop` 里的列（0 起的下标）是整列为空的分隔列，删掉。→ `(表头, 数据行)`。**运行时函数**：父进程与生成的脚本读的是同一张表——
+    怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。"""
+    width = max((len(r) for r in rows), default=0)
+    keep = [j for j in range(width) if j not in drop]
+    body = [[r[j] if j < len(r) else "" for j in keep] for r in rows[depth:]]
+    return list(names), body
 
 
 class NamelessTailData(ValueError):
@@ -1139,6 +1152,135 @@ def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
         return None
     layout = _pick_header("xlsx", block, width, k)
     return None if layout.header_line == recs[0][0] else layout.header_line
+
+
+#: 表头最多几层（ADR 0246）
+LAYERS_MAX = 3
+#: 几层表头拼列名的分隔（维护者 2026-12-17 定：`Sham · 1`）
+LAYER_SEP = " · "
+
+
+def _counter_row(cells, below) -> bool:
+    """组名下面那一行是不是各组的重复编号：有字的格子全是正整数、从 1 起逐个 +1、至少重新从 1 数过一次（`1 2 3 1 2 3`），且下一行（数据）在
+    这一行空着的某一列里是数（横轴那一列：编号行在那里空着）。只看形状，不看列名。"""
+    vals = [c.strip() for c in cells if c.strip()]
+    if len(vals) < 2 or not all(v.isdigit() for v in vals):
+        return False
+    nums = [int(v) for v in vals]
+    steps_ok = nums[0] == 1 and all(b in (a + 1, 1) for a, b in zip(nums, nums[1:]))
+    gap = any(not c.strip() and _numlike(d) for c, d in zip(cells, below))
+    return steps_ok and nums.count(1) >= 2 and gap
+
+
+def _side_by_side(body, width, drop) -> bool:
+    """分隔列两边是不是**并排的几张表**（ADR 0246 第 3 条，跟进再做）：分隔列把列切成几段，有一段不止一列、且各段的数据止于不同的行。
+    这时删掉分隔列会把不相干的几块拼成一张表——不读（仍报原来的错）。只有一列的段长短不一是各组样本数不同（`WT |（空）| KO`），照读。"""
+    segs: list[list[int]] = [[]]
+    for j in range(width):
+        if j in drop:
+            if segs[-1]:
+                segs.append([])
+        else:
+            segs[-1].append(j)
+    segs = [g for g in segs if g]
+    if len(segs) < 2 or all(len(g) == 1 for g in segs):
+        return False
+    ends = {
+        max((i for i, (_n, r) in enumerate(body) if any(r[j].strip() for j in g)), default=-1)
+        for g in segs
+    }
+    return len(ends) > 1
+
+
+def xlsx_layers(table, numbers, merges=(), *, start=None):
+    """XLSX 的表头读不成（`data_header_invalid`）时才问（ADR 0246）：是不是「两三层表头」或「夹着整列为空的分隔列」。
+    → `(第一层的工作表行号, 层数, 列名, 删掉的列下标)`；不是 = None，调用方照旧报原来的错。
+
+    * 表头层：第一条数据行（数值列里有数，`_header_end`）之前的记录。`start` 没给时先去掉开头只有一格有字的标题行（`Figure 4B`）；
+      给了 = 表头从这一行起（出图 / 提交拿记下的行号重读时）。最多 `LAYERS_MAX` 层。
+    * 分隔列：表头层与数据行在这一列全空 → 删掉。表头空、下面有数据的不删（仍读不成，不替用户猜名字）。
+    * 组名铺满它横向合并的那几格（`merges`）；这一层没有任何合并信息时，上面几层的空格子接左边的组名——只在最下一层这一格与组名那一格都有名字时
+      （`ANT1 |（空）` 下面是 `PBMC | Leukemia`）。遇到分隔列就断开。最下一层只按合并铺（`mean | std | … |（空）`：空着的那格不属于左边那一列）。
+    * 列名 = 各层的名字（去空、去掉与上一层相同的）用 `LAYER_SEP` 连起来；第一列空着叫 `col1`（与 `fill_header` 同一个叫法），别处空着 = None。
+      两层以上时，同名的列**相邻**成串（同一组、下一层空着：几次重复）→ 依次加 ` · 1`、` · 2`…；其余重名 = None。
+    * 只有一层、也没有分隔列 = None（那是原来的读法管的事）；只有一层时不编号——组名只有一层、下面直接是数据的表（每行是一组、重复横排）不在本期。"""
+    recs = [
+        (n, list(r))
+        for n, r in zip(numbers, table)
+        if any(c.strip() for c in r) and (start is None or n >= start)
+    ]
+    if len(recs) < 2:
+        return None
+    width = max(len(r) for _, r in recs)
+    recs = [(n, r + [""] * (width - len(r))) for n, r in recs]
+    k = _header_end(recs, _numeric_columns(recs, width))
+    if 1 <= k < len(recs) - 1 and _counter_row(recs[k][1], recs[k + 1][1]):
+        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）：它也是表头
+    if k < 1 or k >= len(recs):
+        return None
+    head = recs[:k]
+    if start is None:
+        while len(head) > 1 and sum(1 for c in head[0][1] if c.strip()) <= 1:
+            head = head[1:]
+    elif head[0][0] != start:
+        return None
+    if len(head) > LAYERS_MAX:
+        return None
+    drop = tuple(j for j in range(width) if not any(r[j].strip() for _, r in head + recs[k:]))
+    if len(head) == 1 and not drop:
+        return None
+    if _side_by_side(recs[k:], width, drop):
+        return None
+    layers = [[c.strip() for c in r] for _, r in head]
+    spans: dict[int, list[tuple[int, int]]] = {}
+    for row, c1, c2 in merges:
+        spans.setdefault(row, []).append((c1, c2))
+    for (n, _r), cells in zip(head, layers):
+        for c1, c2 in spans.get(n, ()):
+            if c1 >= width or not cells[c1]:
+                continue
+            for j in range(c1 + 1, min(c2, width - 1) + 1):
+                if j in drop:
+                    break
+                cells[j] = cells[j] or cells[c1]
+    bottom = layers[-1]
+    for (n, _r), cells in zip(head[:-1], layers[:-1]):
+        if n in spans:
+            continue  # 这一层写了合并范围：组到哪儿为止以它为准，不再往右接（Codex #3075）
+        anchor = None
+        for j in range(width):
+            if j in drop:
+                anchor = None
+            elif cells[j]:
+                anchor = j
+            elif anchor is not None and bottom[j] and bottom[anchor]:
+                cells[j] = cells[anchor]
+            else:
+                anchor = None
+    names = []
+    for j in range(width):
+        if j in drop:
+            continue
+        parts: list[str] = []
+        for cells in layers:
+            if cells[j] and (not parts or parts[-1] != cells[j]):
+                parts.append(cells[j])
+        names.append(LAYER_SEP.join(parts))
+    if names and not names[0]:
+        names[0] = "col1"
+    if not all(names):
+        return None
+    out: list[str] = []
+    i = 0
+    while i < len(names):
+        j = i
+        while len(head) > 1 and j + 1 < len(names) and names[j + 1] == names[i]:
+            j += 1
+        out += [f"{names[i]}{LAYER_SEP}{m}" for m in range(1, j - i + 2)] if j > i else [names[i]]
+        i = j + 1
+    if len(set(out)) != len(out):
+        return None
+    return head[0][0], len(head), tuple(out), drop
 
 
 def _units_below(rows: list[list[str]]) -> bool:
@@ -2370,6 +2512,28 @@ def _summarize_book(
     table = book.read(info.index, percent_cell=NumberCell if v2 else None)
     numbers = list(getattr(book, "row_numbers", []))
 
+    def layered(found):
+        # 两三层表头 / 分隔列（ADR 0246）：表从第一层起；列名与删掉的列由 `xlsx_layers` 定，读表用运行时的 `layered_table`（脚本照抄同一组参数）
+        first, depth, names, drop = found
+        rows, nums = skip(first)
+        header, body = layered_table(rows, depth, names, drop)
+        return replace(
+            _summarize(
+                [header, *settle_percent_scale(body)],
+                row_numbers=[nums[depth - 1], *nums[depth:]],
+                path_name=book.name,
+                sha256=book.raw_sha256,
+                size=book.size,
+                sheet=info.name,
+                keep_rows=keep_rows,
+                parse=parse,
+                header_row=first,
+                header_line=first,
+            ),
+            kind="xlsx",
+            header_layers=(depth, tuple(names), tuple(drop)),
+        )
+
     def one(rows, nums, hrow):
         # 列名行后紧跟的单位行（`min | a.u.`）不是数据：切掉、记下每列的单位。生成的脚本里由 `read_xlsx(…, units_row)` 做同一件事。全空行先去掉再看「下一行」
         unit_cells: tuple[str, ...] = ()
@@ -2402,22 +2566,46 @@ def _summarize_book(
         pairs = [(n, r) for n, r in zip(numbers, table) if n >= first]
         return [r for _, r in pairs], [n for n, _ in pairs]
 
+    merges = getattr(book, "merges", ())
     if v2 and header_row is not None and len(numbers) == len(table):
         rows, nums = skip(header_row)
         if not rows:
             raise DataSourceError("data_header_row_invalid")
-        return one(rows, nums, nums[0] if len(rows) < len(table) else None)
+        try:
+            return one(rows, nums, nums[0] if len(rows) < len(table) else None)
+        except DataSourceError as exc:
+            # 记下的表头行是几层表头的第一层（出图 / 提交拿 `header_line` 重读）：同一套判读，从这一行起
+            found = (
+                xlsx_layers(table, numbers, merges, start=nums[0])
+                if exc.code == "data_header_invalid"
+                else None
+            )
+            if found is None:
+                raise
+            return layered(found)
     try:
         return one(table, numbers, None)
     except DataSourceError as exc:
         if not v2 or exc.code != "data_header_invalid" or len(numbers) != len(table):
             raise
         guess = xlsx_header_guess(table, numbers)
-        if guess is None:
-            raise
-        rows, nums = skip(guess)
+        if guess is not None:
+            rows, nums = skip(guess)
+            try:
+                return one(rows, nums, nums[0])
+            except DataSourceError:
+                pass
+        found = xlsx_layers(table, numbers, merges)
+        if found is None:
+            raise exc from None
+        # 与「拿记下的行号重读」同一个先后（上面 `header_row` 那一支）：从第一层起照原来的读法读得成就用它，读不成才拼几层表头
+        rows, nums = skip(found[0])
         try:
             return one(rows, nums, nums[0])
+        except DataSourceError:
+            pass
+        try:
+            return layered(found)
         except DataSourceError:
             raise exc from None
 

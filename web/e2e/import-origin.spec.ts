@@ -249,12 +249,7 @@ test(
       expect(execs(w)).toEqual([])
 
       // —— 经正式入口跑：卡里选目录 → 可以运行 → 打开并运行（V2 PR4：画好一张图就自动进入编辑）
-      await startToWorkdir(page, a)
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 120_000 })
-      await expect(card(page)).toHaveAttribute('data-origin-view', 'ready')
-      expect(execs(w)).toEqual([]) // 准备阶段不执行用户脚本
-      await expect(primary(page)).toHaveText('打开并运行')
-      await primary(page).click()
+      await startToWorkdir(page, a) // 入口是「打开并运行」；答完目录就是这次运行的最后一次点击（ADR 0239 D3：重新检查后自动认领）
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       await expect(card(page)).toHaveCount(0)
 
@@ -486,18 +481,12 @@ test(
       await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveValue('mystery-lib==0.3')
       await page.locator('[data-origin-primary="confirm"]').click()
       await expect(page.locator('[data-origin-step]')).toHaveCount(0, { timeout: LONG })
-      // 装好了、核验通过：受管环境里有这个包（磁盘上的 .dist-info），脚本仍没被执行
+      // 装好了、核验通过：受管环境里有这个包（磁盘上的 .dist-info）；此后是否已开跑取决于自动续跑的时机，这里不断言执行数
       await expect.poll(() => managedDistInfos(a!).some((n) => n.toLowerCase().startsWith('mystery_lib-0.3')), {
         timeout: LONG,
       }).toBe(true)
-      expect(execs(w)).toEqual([])
       // 装好、核验通过之后会话重新检查：表外名已被受管环境里装好的唯一 index 来源发行包满足（#938，
-      // `depplan._installed_index_satisfies`），联合计划不再给 origins——卡片回到「可以运行」，主按钮是「运行」
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: LONG })
-      await expect(primary(page)).not.toHaveText('仍然运行')
-      await expect(primary(page)).toHaveText('打开并运行')
-
-      await primary(page).click()
+      // `depplan._installed_index_satisfies`），联合计划不再给 origins。用户确认包名、装好核验通过 = 回答了这次「打开并运行」被拦住的问题：重新检查后自动接着跑（ADR 0239 D3），不再停在「可以运行了」
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       const runs = execs(w)
       expect(runs).toHaveLength(1)

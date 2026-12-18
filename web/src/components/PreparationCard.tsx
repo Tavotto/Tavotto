@@ -426,6 +426,7 @@ function Pill({
     <div
       {...attrs}
       data-prep-pill
+      data-capsule
       className="pointer-events-auto flex h-9 max-w-full animate-pop-in items-center gap-2 rounded-full bg-surface pl-1.5 pr-1.5 text-base text-ink shadow-dialog"
     >
       <button

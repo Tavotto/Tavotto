@@ -1673,9 +1673,7 @@
     },
     "canvas": {
       "companionsExplain": "Companion elements are hand-placed titles, axis labels, legends, colorbar axes and twinx twins. Without this, they stay behind when the axes move; turn it off to move only the axes.",
-      "dragCompanions": "When moving axes, move their title and legend too",
-      "diagramOn": "Diagram: the title and legend move with the axes.",
-      "diagramOff": "Diagram: only the axes move; the title and legend stay behind"
+      "dragCompanions": "When moving axes, move their title and legend too"
     },
     "copied": "Copied",
     "copy": "Copy",
@@ -1928,7 +1926,6 @@
         "ready": "Ready",
         "rebuild": "Rebuild environment…",
         "rebuildDesc": "Rebuild a broken environment: creates a fresh one and reinstalls every recorded package",
-        "notCreatedShort": "Not created",
         "actions": "Environment actions"
       },
       "envTarget": "Installs go here",
@@ -2004,7 +2001,7 @@
       "updateAria": "Upgrade {{name}}",
       "userTitle": "Installed by you",
       "envSection": "Environment",
-      "builtinCountMeta": "{{count}} · read-only",
+      "builtinCountMeta": "{{count}}",
       "backgroundTitle": "Background",
       "moreAria": "More actions for {{name}}",
       "autoInstall": {
@@ -2609,7 +2606,6 @@
     },
     "versionName": "Point name",
     "viewLabel": "View",
-    "emptyBody": "When you pause editing, a point is saved at most every 2 minutes. Exporting, writing back, saving, and opening or leaving the project each save one too.",
     "noNamed": "No named points yet. Name any point and it will never be cleaned up automatically.",
     "budgetOver": "Named points use {{used}} MB, over the {{limit}} MB limit. They won’t be deleted automatically, but you can’t name new points until you delete a few.",
     "today": "Today",
