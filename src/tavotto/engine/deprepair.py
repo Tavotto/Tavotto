@@ -6265,7 +6265,21 @@ def _commit_generation(
     privatepython.retire_unused(in_use=_private_runtime_in_use)
     if undo is not None:
         _schedule_undo_expiry(project)
+        notice = managed_install_notice(undo)
+        if notice and progress_id:
+            # 准备报告的投影不碰磁盘（轮询零 I/O）：「已为本次运行安装 …」在提交这一刻记进内存里的进度记录，报告只读它
+            with _lock:
+                rec = _progress.get(progress_id)
+                if rec is not None:
+                    rec["managed_install"] = notice
     return installed, retired
+
+
+def managed_install_notice(undo: dict | None) -> dict | None:
+    """撤销登记 → 前端通知轨那一条的 `{id, names}`（`id` = 这次安装的身份，同一次安装只说一次）。没装包 / 没登记回 None。"""
+    if not undo or not undo.get("names"):
+        return None
+    return {"id": f"{undo['to']}:{int(float(undo.get('at') or 0))}", "names": list(undo["names"])}
 
 
 # --------------------------------------------------------------- 撤销一次受管安装（ADR 0239 D4-3）

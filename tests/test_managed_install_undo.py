@@ -90,6 +90,18 @@ def gen_dirs(box) -> set[str]:
     return {p.name for p in root.iterdir()} if root.exists() else set()
 
 
+def test_the_install_notice_is_recorded_in_memory_at_commit(box, monkeypatch):
+    """准备报告轮询零 I/O：「已为本次运行安装 …」在提交那一刻记进内存里的进度记录，报告只读它（#3107 CI）。"""
+    for pid in ("pid-a", "pid-b"):
+        monkeypatch.setitem(deprepair._progress, pid, {"state": "running", "plan_id": pid})
+    install(box, "a", undoable=False)
+    assert "managed_install" not in deprepair.progress("pid-a")  # 不可撤销的换代不说
+    second = install(box, "b")["generation"]
+    notice = deprepair.progress("pid-b")["managed_install"]
+    assert notice == deprepair.managed_install_notice(managedenv.undo_record(box.proj))
+    assert notice["id"].startswith(f"{second}:") and notice["names"]
+
+
 def test_undo_switches_back_to_previous_generation_and_restores_ledger(box):
     first = install(box, "a", undoable=False)["generation"]
     managedenv.record_install(
@@ -190,6 +202,7 @@ class _FakeWorker:
         self.lock = threading.Lock()
         self._holds = 0
         self._lease_until = 0.0
+        self._evicted = False
 
 
 @pytest.fixture
@@ -236,15 +249,34 @@ def test_undo_refused_while_engine_worker_holds_its_lock(box, fake_pool):
     assert workers == {"k": w} and retired == []
 
 
-def test_undo_refused_while_a_fresh_session_lease_is_open(box, fake_pool):
+def test_a_fresh_session_lease_does_not_block_undo_and_the_late_request_is_fenced(box, fake_pool):
+    """普通渲染每次取会话都立 30 秒租约、命中缓存就不发请求：拿租约判在用，跑完脚本半分钟内撤销都被拒（#3107 e2e）。
+    租约不算在用；那个「取到了、还没发」的窗口由句柄上的 `_evicted` 关——迟到的请求按 LRU 淘汰那条路换会话重来。"""
     workers, retired = fake_pool
     second, python = _two_generations(box)
     w = _FakeWorker(python)
     w._lease_until = time.monotonic() + 30
     workers["k"] = w
-    with pytest.raises(deprepair.RepairError):
+    deprepair.undo_install(box.proj)
+    assert workers == {} and retired == ["k"]
+    assert w._evicted is True
+    assert managedenv.active_generation(box.proj) != second
+
+
+def test_a_refused_undo_puts_the_fence_back_as_it_was(box, fake_pool):
+    """先立牌再判在用：判出在用就整体放弃，牌摘回原样（本来就被 LRU 淘汰的那条保持淘汰）。"""
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    busy, idle, already = _FakeWorker(python), _FakeWorker(python), _FakeWorker(python)
+    busy._holds = 1
+    already._evicted = True
+    workers.update(busy=busy, idle=idle, already=already)
+    with pytest.raises(deprepair.RepairError) as e:
         deprepair.undo_install(box.proj)
-    assert workers == {"k": w} and retired == []
+    assert e.value.code == deprepair.ERROR_BUSY
+    assert busy._evicted is False and idle._evicted is False and already._evicted is True
+    assert len(workers) == 3 and retired == []
+    assert managedenv.active_generation(box.proj) == second
 
 
 def test_undo_retires_idle_workers_of_the_undone_generation_only(box, fake_pool):

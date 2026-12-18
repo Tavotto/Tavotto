@@ -53,7 +53,6 @@ from . import (
     fixrouter,
     launchscript,
     libmodule,
-    managedenv,
     nativesession,
     onboardingstage,
     pool,
@@ -1862,16 +1861,13 @@ class SessionService:
 
     @staticmethod
     def _managed_install(sess: Session) -> dict | None:
-        try:
-            undo = managedenv.undo_record(sess.project_root)
-        except Exception:  # noqa: BLE001 — 读不出就当没有，不拖垮报告
+        """本会话最近一次依赖作业在提交时记下的「已为本次运行安装 …」（`deprepair.managed_install_notice`）。
+
+        只读内存里的进度记录——报告投影轮询零 I/O；登记过期 / 被撤销之后前端的胶囊有自己的窗口，撤销端点再按磁盘上的登记把关。"""
+        if not sess.dep_attempts:
             return None
-        if not undo or not undo.get("names"):
-            return None
-        return {
-            "id": f"{undo['to']}:{int(float(undo.get('at') or 0))}",
-            "names": list(undo["names"]),
-        }
+        got = deprepair.progress(sess.dep_attempts[-1].plan_id).get("managed_install")
+        return dict(got) if isinstance(got, dict) else None
 
     def _impact_changed(self, sess: Session, extra: dict, *, stale: bool = True) -> SessionError:
         """用户确认的影响与此刻要执行的不是同一份，零副作用。`stale`：世界在确认之后变了（现算的计划对不上）——

@@ -211,6 +211,9 @@ export const ADOPTED_NOTICE_MS = 12_000
 export const adoptedDismissTimer = createDismissTimer()
 
 /** 与后端 `managedenv.UNDO_TTL_S`（30 分钟）同一个窗口：期满胶囊自己收走 */
+/** 撤销受管安装被拒、但窗口仍在的两种「忙」（`deprepair.undo_install`：有 worker 在执行 / native 会话在用这个环境）。 */
+const UNDO_BUSY_CODES = new Set(['dependency_install_busy', 'environment_in_use_by_native_session'])
+
 export const MANAGED_INSTALL_NOTICE_MS = 30 * 60 * 1000
 let managedNoticeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -597,9 +600,14 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     const epoch = projectEpoch
     try {
       await undoManagedInstallRequest()
-    } catch {
+    } catch (e) {
       if (epoch !== projectEpoch) return null
-      // 窗口过期 / 登记已失效 / 有脚本在运行：说一句失败；这条通知的撤销入口没有下文了，收走
+      // 有脚本正在这个环境上运行：后端零副作用拒绝，撤销窗口仍在——通知**留着**，运行结束后再点即可
+      const code = e instanceof ApiError ? e.body?.code : undefined
+      if (typeof code === 'string' && UNDO_BUSY_CODES.has(code)) {
+        return formatMessage(msg('engine.managedInstallUndoBusy', undefined, 'errors'))
+      }
+      // 窗口过期 / 登记已失效：撤销入口没有下文了，收走并说一句失败
       get().dismissManagedInstallNotice()
       return formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors'))
     }

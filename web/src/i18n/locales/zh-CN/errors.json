@@ -914,6 +914,7 @@
     "managedInstallUndo": "撤销",
     "managedInstallUndone": "已撤销 {{names}} 的安装。",
     "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
+    "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
     "userEnvBody": "{{script}} 一开始就要用到的包，渲染环境里没有；这台电脑上已有装好它们的 Python 环境。",
     "oneClickRepair": "一键修复",
     "packagesMany": "{{first}} 等 {{count}} 个包",

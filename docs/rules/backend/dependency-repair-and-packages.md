@@ -253,11 +253,13 @@ order: 160
   上一代存在但不是 ready / 解释器不在就不登记（宁可没有撤销，也不留切不回去的承诺）。`managedenv.retire_unused` 不删登记保着的那一代；
   登记**只对 `active == to` 且未过 `UNDO_TTL_S`（30 分钟）成立**——下一次换代（`activate` 不带 undo 即摘掉上一份）、原地改包（`_run_package_job` 成功后 `clear_undo`）、过期都使它作废，
   被保的旧代随后由 `retire_unused` 回收（提交后另起一个守护定时器在期满时回收，进程退出则留到下次换代）。
-  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 在用（`pool.retire_idle_workers_using`：同一把 `pool._lock` 里先判全部空闲、再摘出池，判定与摘除之间没有窗口；「在用」= EngineWorker 的 `lock` 被持有、WorkerdWorker 的在飞请求（`hold()` 计数，其 `lock` 只是不持有的兼容占位）、或会话租约未过）→ `dependency_install_busy`、
+  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 在用（`pool.retire_idle_workers_using`：同一把 `pool._lock` 里**先立 `_evicted` 再判在用**，判出在用就整体放弃、牌摘回原样，否则摘出池；「在用」= 有请求在飞——EngineWorker 的 `lock` 被持有、WorkerdWorker 的 `hold()` 计数 > 0（其 `lock` 只是不持有的兼容占位）。取会话的租约 `ACQUIRE_LEASE` **不算**在用：普通渲染每次取会话都立、命中缓存就不发请求，拿它判会让跑完脚本 30 秒内的撤销全被拒。「取到了、还没发」的窗口在句柄上关：请求方先占（拿 `lock` / 进 `hold()`）再看 `_evicted`，与这里先立牌再判成对，迟到的请求一个字节不写、带 `extra["evicted"]` 换会话重来，跑在撤销后的环境上）→ `dependency_install_busy`、
   有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`，登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
   通过后收掉新一代上的空闲 worker、`managedenv.revert_generation`（`active` 退回、账恢复、摘登记，同一次写）——首代撤销 = `active` 清空、状态 incomplete（「没有受管环境」，再装时照常建第一代）——
   然后项目环境决策仅在仍指着被撤销那一代时恢复成安装前那份、`pool.reset_worker_python` / `invalidate_project`、回收新一代。端点 `POST /api/engine/environment/undo-install`（无请求体）。
-  看护 `tests/test_managed_install_undo.py`。
+  准备报告的 `managed_install`（「已为本次运行安装 …」）在换代提交那一刻记进内存里的进度记录（`deprepair.managed_install_notice`），报告投影只读它、轮询零 I/O；
+  前端撤销被拒时只有「忙」（`dependency_install_busy` / `environment_in_use_by_native_session`）保留胶囊、说「请在运行结束后再撤销」，登记失效才收走。
+  看护 `tests/test_managed_install_undo.py`、`tests/test_workerd_pool.py`（迟到请求不发）、`web/src/components/notificationRail.test.tsx`。
 - **隐私**：安装日志两道脱敏（pip 特有的 index 地址与 URL 凭据归
   `deprepair._sanitize`，路径与密钥走 `diagnostics.redact_text` 那一份）；
   诊断只记 `custom_package_index: true/false`，**绝不记地址**。本轮**没有加

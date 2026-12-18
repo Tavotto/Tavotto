@@ -26,7 +26,7 @@ import { NotificationRail } from '@/components/StatusBar'
 import { restartEngine } from '@/lib/desktop'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { literal, t } from '@/i18n'
-import { prepareDiagSend, setProjectEnvironment, startDiagSend, undoManagedInstall } from '@/lib/api'
+import { ApiError, prepareDiagSend, setProjectEnvironment, startDiagSend, undoManagedInstall } from '@/lib/api'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUnexpectedErrorStore } from '@/store/unexpectedErrorStore'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
@@ -553,6 +553,24 @@ describe('「已为本次运行安装 …」+「撤销」（常驻）', () => {
     expect(status()?.key).toBe('engine.managedInstallUndone')
     expect(useUiStore.getState().statusTone).toBe('done')
   })
+
+  it.each(['dependency_install_busy', 'environment_in_use_by_native_session'])(
+    '有脚本正在运行（%s）：说「请在运行结束后再撤销」，胶囊留着、之后还能再点',
+    async (code) => {
+      vi.mocked(undoManagedInstall).mockRejectedValueOnce(new ApiError('busy', 400, { code }))
+      noteInstall()
+      await act(async () => undoButton().click())
+      await act(async () => {})
+      expect(useEnvStore.getState().managedInstallNotice).not.toBeNull()
+      expect(useUiStore.getState().statusTone).toBe('error')
+      expect(status()).toEqual(literal(t('engine.managedInstallUndoBusy', { ns: 'errors' })))
+      vi.mocked(undoManagedInstall).mockResolvedValueOnce({ undone: true, names: ['lmfit'] })
+      await act(async () => undoButton().click())
+      await act(async () => {})
+      expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+      expect(status()?.key).toBe('engine.managedInstallUndone')
+    },
+  )
 
   it('窗口已失效（后端拒绝）后点「撤销」：说「未能撤销本次安装…」、胶囊收走', async () => {
     vi.mocked(undoManagedInstall).mockRejectedValue(new Error('managed_install_undo_unavailable'))

@@ -5796,6 +5796,7 @@ export default interface Resources {
       "managedEnvUsing": "本项目的 {{product}} 环境：Python {{version}}",
       "managedInstallDone": "已为本次运行安装 {{names}}。",
       "managedInstallUndo": "撤销",
+      "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
       "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
       "managedInstallUndone": "已撤销 {{names}} 的安装。",
       "missingBody": "编辑图内元素需要一个装了 matplotlib 的 Python。摆放、标注和导出不受影响。",
