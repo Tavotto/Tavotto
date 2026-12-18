@@ -1,0 +1,794 @@
+{
+ "_doc": "整页预检的画布 spec 同源向量（ADR 0248 第 1 期）：doc → 几何类字段。`engine/layoutexport.canvas_spec` ↔ `web/src/lib/preflight.ts buildSpec`。expected 由 `python scripts/gen_layout_spec_vectors.py --write` 按 Python 侧生成；pytest 与 vitest 读同一份。",
+ "vectors": [
+  {
+   "name": "texts-rotation-family-hidden",
+   "doc": {
+    "page": {
+     "w": 180,
+     "h": 90,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 10,
+      "y": 10,
+      "w": 40,
+      "h": 8,
+      "text": "A",
+      "sizePt": 8,
+      "bold": true,
+      "color": "#000"
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "x": 60,
+      "y": 20,
+      "w": 40,
+      "h": 8,
+      "text": "B",
+      "sizePt": 7,
+      "bold": false,
+      "color": "#000",
+      "rotationDeg": 30,
+      "fontFamily": "sans-serif"
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "x": 60,
+      "y": 40,
+      "w": 40,
+      "h": 8,
+      "text": "C",
+      "sizePt": 6,
+      "bold": false,
+      "color": "#000",
+      "fontFamily": "not-a-family",
+      "hidden": true
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 180.0,
+     "h_mm": 90.0,
+     "margin_mm": 5.0
+    },
+    "panels": [],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "A",
+      "size_pt": 8.0,
+      "bold": true,
+      "font_family": "serif",
+      "rect_mm": [
+       10.0,
+       10.0,
+       40.0,
+       8.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "text": "B",
+      "size_pt": 7.0,
+      "bold": false,
+      "font_family": "sans-serif",
+      "rect_mm": [
+       60.67949192431122,
+       10.535898384862247,
+       38.64101615137755,
+       26.928203230275507
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t3",
+      "text": "C",
+      "size_pt": 6.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       60.0,
+       40.0,
+       40.0,
+       8.0
+      ],
+      "hidden": true
+     }
+    ],
+    "objects": [
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       10.0,
+       10.0,
+       40.0,
+       8.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "rect_mm": [
+       60.67949192431122,
+       10.535898384862247,
+       38.64101615137755,
+       26.928203230275507
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "rect_mm": [
+       60.0,
+       40.0,
+       40.0,
+       8.0
+      ],
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "canvas-strokes",
+   "doc": {
+    "page": {
+     "w": 100,
+     "h": 60
+    },
+    "objects": [
+     {
+      "id": "a1",
+      "type": "arrow",
+      "x": 5,
+      "y": 5,
+      "w": 30,
+      "h": 10,
+      "strokePt": 0.1,
+      "color": "#000",
+      "head": "triangle",
+      "rotationDeg": 90
+     },
+     {
+      "id": "s1",
+      "type": "shape",
+      "shape": "rect",
+      "x": 40,
+      "y": 5,
+      "w": 20,
+      "h": 10,
+      "strokePt": 0.3,
+      "stroke": false,
+      "fill": "#fff",
+      "color": "#000"
+     },
+     {
+      "id": "s2",
+      "type": "shape",
+      "shape": "line",
+      "x": 40,
+      "y": 25,
+      "w": 20,
+      "h": 0,
+      "strokePt": 0.25,
+      "stroke": false,
+      "color": "#000"
+     },
+     {
+      "id": "p1",
+      "type": "path",
+      "subpaths": [],
+      "x": 5,
+      "y": 30,
+      "w": 10,
+      "h": 10,
+      "strokePt": 0.2,
+      "color": "#000",
+      "fill": null
+     },
+     {
+      "id": "p2",
+      "type": "path",
+      "subpaths": [],
+      "x": 20,
+      "y": 30,
+      "w": 10,
+      "h": 10,
+      "strokePt": 0.2,
+      "stroke": false,
+      "color": "#000",
+      "fill": "#f00"
+     },
+     {
+      "id": "s3",
+      "type": "shape",
+      "shape": "rect",
+      "x": 70,
+      "y": 5,
+      "w": 10,
+      "h": 10,
+      "strokePt": 0.3,
+      "strokeOpacity": 0,
+      "color": "#000"
+     },
+     {
+      "id": "s4",
+      "type": "shape",
+      "shape": "rect",
+      "x": 70,
+      "y": 25,
+      "w": 10,
+      "h": 10,
+      "strokePt": 0,
+      "color": "#000",
+      "hidden": true
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 100.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [],
+    "texts": [],
+    "objects": [
+     {
+      "id": "a1",
+      "type": "arrow",
+      "rect_mm": [
+       15.0,
+       -5.0,
+       10.000000000000002,
+       30.0
+      ],
+      "hidden": false,
+      "stroke_pt": 0.1
+     },
+     {
+      "id": "s1",
+      "type": "shape",
+      "rect_mm": [
+       40.0,
+       5.0,
+       20.0,
+       10.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "s2",
+      "type": "shape",
+      "rect_mm": [
+       40.0,
+       25.0,
+       20.0,
+       0.0
+      ],
+      "hidden": false,
+      "stroke_pt": 0.25
+     },
+     {
+      "id": "p1",
+      "type": "path",
+      "rect_mm": [
+       5.0,
+       30.0,
+       10.0,
+       10.0
+      ],
+      "hidden": false,
+      "stroke_pt": 0.2
+     },
+     {
+      "id": "p2",
+      "type": "path",
+      "rect_mm": [
+       20.0,
+       30.0,
+       10.0,
+       10.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "s3",
+      "type": "shape",
+      "rect_mm": [
+       70.0,
+       5.0,
+       10.0,
+       10.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "s4",
+      "type": "shape",
+      "rect_mm": [
+       70.0,
+       25.0,
+       10.0,
+       10.0
+      ],
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "panels-crop-rotation-scale",
+   "doc": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "pa",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80,
+      "h": 60,
+      "fileId": "F.pdf",
+      "fileKind": "pdf",
+      "nativeW": 40,
+      "nativeH": 30,
+      "overrides": []
+     },
+     {
+      "id": "pb",
+      "type": "panel",
+      "x": 100,
+      "y": 10,
+      "w": 40,
+      "h": 30,
+      "fileId": "F.pdf",
+      "fileKind": "pdf",
+      "nativeW": 40,
+      "nativeH": 30,
+      "overrides": [],
+      "crop": {
+       "x": 0.1,
+       "y": 0.2,
+       "w": 0.5,
+       "h": 0.5
+      },
+      "pxW": 1200
+     },
+     {
+      "id": "pc",
+      "type": "panel",
+      "x": 10,
+      "y": 50,
+      "w": 30,
+      "h": 50,
+      "fileId": "F.pdf",
+      "fileKind": "pdf",
+      "nativeW": 40,
+      "nativeH": 30,
+      "overrides": [],
+      "rotation": 90,
+      "flipH": true
+     },
+     {
+      "id": "pd",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80,
+      "h": 60,
+      "fileId": "F.pdf",
+      "fileKind": "pdf",
+      "nativeW": 0,
+      "nativeH": 30,
+      "overrides": [],
+      "hidden": true
+     },
+     {
+      "id": "pe",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80,
+      "h": 60,
+      "fileId": "F.pdf",
+      "fileKind": "pdf",
+      "nativeW": 40,
+      "nativeH": 30,
+      "overrides": [],
+      "flipV": true
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 180.0,
+     "h_mm": 90.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "pa",
+      "name": "F.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "scale": 2.0,
+      "hidden": false
+     },
+     {
+      "id": "pb",
+      "name": "F.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       100.0,
+       10.0,
+       40.0,
+       30.0
+      ],
+      "scale": 2.0,
+      "px_w": 1200,
+      "figure_rect_mm": [
+       92.0,
+       -2.0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "pc",
+      "name": "F.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       50.0,
+       30.0,
+       50.0
+      ],
+      "scale": 1.25,
+      "transformed": true,
+      "hidden": false
+     },
+     {
+      "id": "pd",
+      "name": "F.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "hidden": true
+     },
+     {
+      "id": "pe",
+      "name": "F.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "scale": 2.0,
+      "transformed": true,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "pa",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "pb",
+      "type": "panel",
+      "rect_mm": [
+       100.0,
+       10.0,
+       40.0,
+       30.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "pc",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       50.0,
+       30.0,
+       50.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "pd",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "hidden": true
+     },
+     {
+      "id": "pe",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "raster-kind-user-confirmed",
+   "doc": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "r1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "line_art"
+     },
+     {
+      "id": "r2",
+      "type": "panel",
+      "x": 70,
+      "y": 10,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "combination"
+     },
+     {
+      "id": "r3",
+      "type": "panel",
+      "x": 10,
+      "y": 50,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "photo"
+     },
+     {
+      "id": "r4",
+      "type": "panel",
+      "x": 70,
+      "y": 50,
+      "w": 50,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 50,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787,
+      "rasterKind": "bogus"
+     },
+     {
+      "id": "r5",
+      "type": "panel",
+      "x": 130,
+      "y": 50,
+      "w": 40,
+      "h": 40,
+      "fileId": "R.png",
+      "fileKind": "raster",
+      "nativeW": 40,
+      "nativeH": 40,
+      "overrides": [],
+      "pxW": 787
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 180.0,
+     "h_mm": 90.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "r1",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r2",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       70.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "combination",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r3",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "user"
+      },
+      "hidden": false
+     },
+     {
+      "id": "r4",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       70.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "hidden": false
+     },
+     {
+      "id": "r5",
+      "name": "R.png",
+      "kind": "raster",
+      "rect_mm": [
+       130.0,
+       50.0,
+       40.0,
+       40.0
+      ],
+      "scale": 1.0,
+      "px_w": 787,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "r1",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r2",
+      "type": "panel",
+      "rect_mm": [
+       70.0,
+       10.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r3",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r4",
+      "type": "panel",
+      "rect_mm": [
+       70.0,
+       50.0,
+       50.0,
+       40.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "r5",
+      "type": "panel",
+      "rect_mm": [
+       130.0,
+       50.0,
+       40.0,
+       40.0
+      ],
+      "hidden": false
+     }
+    ]
+   }
+  }
+ ]
+}

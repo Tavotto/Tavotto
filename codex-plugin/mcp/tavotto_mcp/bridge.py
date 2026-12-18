@@ -188,6 +188,7 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutarrange",
     "layoutarrangeapply",
     "layoutdigest",
+    "layoutexport",
     "mechanism",
     "nativeedit",
     "nativefallback",
@@ -4250,18 +4251,9 @@ def run_preflight(
     # 分开是因为它量的是「画出来撞没撞上」，不是「该长什么样」；形状同一份，
     # 进同一份报告（ADR 0051）。
     issues += engine_interference.detect(session.manifest, profile, panel_id=session.stem)
-    if profile.get("journal_ref"):
-        for issue in issues:
-            if issue.get("id") != "raster-dpi":
-                continue
-            # The session stores a profile and journal reference, not a bound
-            # per-rule source record. Do not claim that this threshold is a
-            # journal requirement, even when the catalog has changed since open.
-            issue["text"] = issue["text"].replace("低于规范的", "低于当前检查阈值 ", 1)
-            issue["text"] += "；此回执未核验该阈值的期刊出处"
-            message = issue.get("message")
-            if isinstance(message, dict) and message.get("key") in {"rasterDpi", "exportRasterDpi"}:
-                message["key"] += "JournalSourceUnverified"
+    # The session stores a profile and journal reference, not a bound per-rule source record: do not
+    # claim that this threshold is a journal requirement, even when the catalog has changed since open.
+    _soften_raster_dpi_for_journal(profile, issues)
     summary = engine_preflight.summarize(issues)
     # 匿名用量统计：**结果算完之后**记一次，且只记四个计数 + 一个布尔。
     # 检查项的文案、字体名、gid、对象 id、stem 一个都不发（白名单里没有这些
@@ -8234,6 +8226,525 @@ def layout_render(
         out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
     _attach_reference(out, ds, dkey)
     return out
+
+
+# ------------------------ 整页排版的导出与预检（ADR 0248 第 1 期） ------------------------
+
+
+def layout_export_available() -> bool:
+    """引擎有整页排版的导出 / 预检模块（`layoutexport`）且排版读取能力齐全；旧引擎没有就不出这两个工具。"""
+    return layout_render_available() and _optional_engine("layoutexport") is not None
+
+
+def require_layout_export():
+    lx = _optional_engine("layoutexport") if layout_export_available() else None
+    if lx is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能导出 / 检查整页排版；升级 Tavotto 后新开会话再试。",
+            code="layout_export_unavailable",
+        )
+    return lx
+
+
+@dataclass
+class _LayoutState:
+    """一次整页读取的结果：排版文档 + 每张可见子图这次怎么来 + 量到的 manifest。预检与导出共用同一份。"""
+
+    project: str
+    layout: str
+    canvas: dict
+    revision: str
+    plans: list
+    manifests: dict
+    opened: list
+
+
+def _layout_state(target: str, layout: str, canvas_id: str | None) -> _LayoutState:
+    la = require_layout_annotate()
+    lx = require_layout_export()
+    project, registry = _layout_project(target)
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        panels, refs, unmeasured = la.measure_panels(
+            canvas, None, _layout_measure(project, registry, la, opened, pdfs)
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    plans = lx.classify_panels(canvas, project, pdfs, {refs[k]: v for k, v in unmeasured.items()})
+    manifests = {refs[k]: e.get("draw_manifest") for k, e in panels.items()}
+    return _LayoutState(project, layout, canvas, lay.revision, plans, manifests, opened)
+
+
+def _layout_profile(profile_id: str | None, journal: dict | None, journal_id: str | None) -> dict:
+    """整页检查依据：与单图 `tavotto_open_figure` 同一条解析（没指定 = 检查依据，不是样式默认）。"""
+    profile_id, journal, ref = journal_selection(profile_id, journal, journal_id)
+    try:
+        profile = engine_profilestore.resolve_spec(profile_id, journal)
+    except (engine_profiles.ProfileError, engine_profilestore.ProfileStoreError) as exc:
+        raise BridgeError(str(exc), code="unknown_profile") from exc
+    return {**profile, "journal_ref": ref} if ref else profile
+
+
+def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
+    """按期刊 id 检查时，位图 dpi 的阈值不是「期刊要求」（会话 / 请求只存了期刊引用，没有逐条出处）：单图预检与整页预检同一句改写。"""
+    if not profile.get("journal_ref"):
+        return
+    for issue in issues:
+        if issue.get("id") != "raster-dpi":
+            continue
+        issue["text"] = issue["text"].replace("低于规范的", "低于当前检查阈值 ", 1)
+        issue["text"] += "；此回执未核验该阈值的期刊出处"
+        message = issue.get("message")
+        if isinstance(message, dict) and message.get("key") in {"rasterDpi", "exportRasterDpi"}:
+            message["key"] += "JournalSourceUnverified"
+
+
+#: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
+def _layout_skipped_checks(canvas: dict) -> list[str]:
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
+    texts = [o for o in objs if o.get("type") == "text"]
+    skipped = []
+    if any(o.get("textFormat") == "latex" for o in texts):
+        skipped.append("math_typeset")  # 公式能不能排出来
+    if any(o.get("sourceFont") for o in texts):
+        skipped.append("source_font")  # 原图字体在本机是否可用
+    return skipped
+
+
+def _layout_checks(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
+    lx = require_layout_export()
+    render_errors = {
+        p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
+    }
+    spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
+    issues = lx.run_canvas_preflight(spec, profile)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in lx.unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{_layout_object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
+    issues += export_raster_issues(profile, formats, dpi)
+    _soften_raster_dpi_for_journal(profile, issues)
+    summary = engine_preflight.summarize(issues)
+    out = {
+        "ok": True,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "profile": _profile_stamp(profile),
+        "page_mm": spec["page"],
+        "panels": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "source": p.how,
+                **({"why": p.why} if p.why else {}),
+                "verified": state.manifests.get(p.id) is not None
+                or (p.how == "static" and p.kind == "raster"),
+            }
+            for p in state.plans
+        ],
+        "errors": summary["errors"],
+        "warnings": summary["warnings"],
+        "not_verifiable": summary["not_verifiable"],
+        "suggestions": summary["suggestions"],
+        "counts": summary["counts"],
+        "blocking": summary["blocking"],
+        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
+        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
+        "skipped_checks": _layout_skipped_checks(state.canvas),
+        "opened_sessions": state.opened,
+    }
+    if profile.get("journal_ref"):
+        out["journal_ref"] = profile["journal_ref"]
+    out["report"] = _format_layout_preflight(out, issues)
+    return out
+
+
+#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
+_LAYOUT_RENDER_FAILURES = ("open_failed", "export_failed")
+
+
+def _format_layout_preflight(out: dict, issues: list[dict]) -> str:
+    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
+    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
+    if not issues:
+        lines.append("✓ 全部通过")
+    label = {
+        "error": "✗ 阻断",
+        "warn": "! 警告",
+        "not_verifiable": "? 无法核验",
+        "suggestion": "· 建议",
+    }
+    for level in ("error", "warn", "not_verifiable", "suggestion"):
+        group = [i for i in issues if i["severity"] == level]
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"{label[level]}（{len(group)}）")
+        for issue in group:
+            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
+            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
+    if out["skipped_checks"]:
+        lines.append("")
+        lines.append(
+            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
+        )
+    if out["blocking"]:
+        lines.append("")
+        lines.append(
+            "有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。"
+        )
+    return "\n".join(lines)
+
+
+def layout_preflight(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    profile_id: str | None = None,
+    journal: dict | None = None,
+    journal_id: str | None = None,
+    export_formats: list[str] | None = None,
+    export_dpi: int | None = None,
+) -> dict:
+    """只读：整页排版的投稿前检查（每张子图的图内检查 + 画布级检查）。判据是 `preflight.run`，与桌面问题面板同一份；不写盘、不导出。"""
+    profile = _layout_profile(profile_id, journal, journal_id)
+    state = _layout_state(target, layout, canvas_id)
+    return _layout_checks(state, profile, export_formats, export_dpi)
+
+
+def layout_export(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    formats: list[str] | None = None,
+    dpi: int = 600,
+    out_dir: str | None = None,
+    stem: str | None = None,
+    profile_id: str | None = None,
+    journal: dict | None = None,
+    journal_id: str | None = None,
+    pdf_options: dict | None = None,
+    explicit_confirm: bool = False,
+    proof: bool = True,
+) -> dict:
+    """先预检，再把**整页排版**导出成文件（PDF / PNG / TIFF / SVG；EPS 与桌面一样画布范围没有）。
+
+    合成是桌面画布导出同一个 `rendercore.job.produce`；请求、作业生命周期（`engine/exportjob`）与产物核验
+    （`artifactinspect.inspect_produced`）与 `tavotto_export` 同一份。**有 error 或无法核验项且没有 `explicit_confirm` 时一张都不出**；
+    不能忠实交付的排版（剪切蒙版、路径文字、原图字体、竖排、计算图表、冻结快照子图…）整页拒绝（`layout_export_unfaithful`），
+    `explicit_confirm` 也不能绕过——那是画不出来，不是用户接受的风险。"""
+    lx = require_layout_export()
+    fmts = [str(f).lower().strip() for f in (formats or []) if str(f).strip()]
+    bad = [f for f in fmts if f not in lx.FORMATS]
+    if bad:
+        raise BridgeError(
+            f"不支持的导出格式: {', '.join(bad)}（支持 {', '.join(lx.FORMATS)}）", code="bad_format"
+        )
+    profile = _layout_profile(profile_id, journal, journal_id)
+    if not fmts:
+        fmts = [f for f in (profile["preferred_formats"]["export_default"]) if f in lx.FORMATS] or [
+            "pdf"
+        ]
+    try:
+        dpi = int(dpi)
+    except (TypeError, ValueError):
+        raise BridgeError(f"dpi 必须是整数: {dpi!r}", code="bad_dpi") from None
+    if dpi <= 0:
+        raise BridgeError(f"dpi 必须为正: {dpi}", code="bad_dpi")
+    opts = _layout_pdf_options(pdf_options)
+
+    state = _layout_state(target, layout, canvas_id)
+    checks = _layout_checks(state, profile, fmts, dpi)
+    why_not = lx.refusals(state.canvas, state.plans)
+    if why_not:
+        raise BridgeError(
+            "这份排版有交付不了的内容，整页未导出："
+            + "；".join(_layout_refusal_text(r) for r in why_not[:6]),
+            code="layout_export_unfaithful",
+            refusals=why_not,
+            preflight=checks,
+            next=_layout_unfaithful_next(why_not),
+        )
+    if checks["needs_confirm"] and not explicit_confirm:
+        raise BridgeError(
+            f"投稿前检查有 {len(checks['errors'])} 类要改的问题、"
+            f"{len(checks['not_verifiable'])} 类无法核验项，未导出。"
+            "修好它们，或者在用户明确要求后带 explicit_confirm=true 再调一次。",
+            code="preflight_blocked",
+            preflight=checks,
+        )
+
+    if out_dir:
+        target_dir = Path(check_scope(out_dir))
+    else:
+        target_dir = Path(check_scope(str(engine_config.project_export_dir(state.project))))
+    target_dir.mkdir(parents=True, exist_ok=True)
+    forced = bool(checks["blocking"] and explicit_confirm)
+    acknowledged = (
+        [i["id"] for i in checks["errors"]] + [i["id"] for i in checks["not_verifiable"]]
+        if (checks["needs_confirm"] and explicit_confirm)
+        else []
+    )
+    try:
+        objects = lx.export_objects(
+            state.canvas,
+            bookmarks=bool(opts.get("pdf_panel_bookmarks") or opts.get("pdf_panel_layers")),
+        )
+    except lx.LayoutExportError as exc:
+        raise BridgeError(
+            "这份排版有交付不了的内容，整页未导出。",
+            code="layout_export_unfaithful",
+            refusals=[{"code": exc.code, **exc.detail}],
+            preflight=checks,
+            next=_layout_unfaithful_next([{"code": exc.code, **exc.detail}]),
+        ) from exc
+    spec = lx.export_spec(
+        state.canvas,
+        objects,
+        formats=fmts,
+        dpi=dpi,
+        stem=stem or state.layout,
+        pdf_options=opts,
+        proof=proof,
+    )
+    try:
+        job = engine_exportjob.prepare(spec, target_dir, allowed_formats=engine_exportreq.FORMATS)
+    except engine_exportreq.ExportRequestError as exc:
+        raise BridgeError(exc.message, code=exc.code, params=exc.params) from exc
+    engine_exportjob.sweep_stale_tmp_dirs(target_dir)
+
+    def _produce(job, tmp_dir: Path) -> list:
+        from tavotto import pdfbackend
+        from tavotto.rendercore import facade as rc_facade, job as rc_job
+
+        pdfbackend.selected()  # 退役 / 写错的后端名在这里报，不进作业再说
+        try:
+            return rc_job.produce(
+                job,
+                tmp_dir,
+                sources=lx.resolver(state.project, state.plans),
+                provider=rc_facade.provider(),
+                host=rc_facade.host(),
+                math=lx.math_layouts(objects, state.project),
+            )
+        except engine_exportreq.ExportRequestError as exc:
+            # 合成编译失败（缺字 / 源打不开…）：每个要的格式各带这一个稳定码进 partial，不留半套文件
+            return [
+                engine_exportjob.Produced(
+                    format=f, error_code=exc.code, error_params={**exc.params, "error": exc.message}
+                )
+                for f in job.request.formats
+            ]
+
+    def _inspect(job, produced: list) -> list:
+        return engine_artifactinspect.inspect_produced(
+            job, produced, backend="rendercore", probe=_probe_asset
+        )
+
+    def _report(job, outputs: list) -> bytes:
+        return _layout_proof_bytes(
+            state,
+            checks,
+            [
+                str(target_dir / o.name)
+                for o in outputs
+                if o.status == engine_exportjob.STATUS_DONE and o.name
+            ],
+            dpi,
+            list(job.request.formats),
+            forced=forced,
+            acknowledged=acknowledged,
+            pdf_options=opts,
+        )
+
+    engine_exportjob.run(job, _produce, report=_report if proof else None, inspect=_inspect)
+
+    if job.status == engine_exportjob.STATUS_CONFLICT:
+        raise BridgeError(
+            f"导出目录里这几个名字正被另一次导出占用：{'、'.join(job.conflicts)}",
+            code="export_conflict",
+            conflicts=list(job.conflicts),
+        )
+    if job.status == engine_exportjob.STATUS_FAILED:
+        code = job.error_code or "export_failed"
+        raise BridgeError(
+            job.error_params.get("error") or f"导出失败（{code}）",
+            code=code,
+            params=job.error_params,
+        )
+    files = []
+    for o in job.outputs:
+        entry = {
+            "format": o.format,
+            "path": str(target_dir / o.name) if o.name else None,
+            "bytes": o.bytes or 0,
+            "vector": o.vector,
+            "dpi": job.request.ppi if o.format in engine_exportreq.RASTER_FORMATS else None,
+            "status": o.status,
+        }
+        if o.error_code:
+            entry["error"] = {"code": o.error_code, "params": o.error_params}
+        if o.manifest is not None:
+            entry["manifest"] = o.manifest
+        files.append(entry)
+    result = {
+        "ok": job.status == engine_exportjob.STATUS_DONE,
+        "status": job.status,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "export_dir": str(target_dir),
+        "files": files,
+        "profile": checks["profile"],
+        **({"journal_ref": checks["journal_ref"]} if checks.get("journal_ref") else {}),
+        "pdf_options": opts if "pdf" in fmts else None,
+        "warnings": list(job.warnings),
+        "preflight": {
+            k: checks[k]
+            for k in (
+                "counts",
+                "blocking",
+                "needs_confirm",
+                "errors",
+                "warnings",
+                "not_verifiable",
+                "suggestions",
+                "skipped_checks",
+            )
+        },
+        "forced": forced,
+        "acknowledged": acknowledged,
+        "opened_sessions": state.opened,
+    }
+    if any(f["status"] != "done" for f in files):
+        result["next"] = _layout_partial_next(files)
+    if job.report is not None:
+        if job.report.status == engine_exportjob.STATUS_DONE and job.report.name:
+            result["proof_path"] = str(target_dir / job.report.name)
+        else:
+            result["proof_error"] = {
+                "code": job.report.error_code,
+                "params": job.report.error_params,
+            }
+    return result
+
+
+def _layout_pdf_options(raw: dict | None) -> dict:
+    """PDF 选项：与桌面导出对话框同名同义（缺省全开）；未知键 / 非布尔直说，不静默忽略。"""
+    lx = require_layout_export()
+    opts = {k: True for k in lx.PDF_OPTIONS}
+    if raw is None:
+        return opts
+    if not isinstance(raw, dict):
+        raise BridgeError("pdf_options 必须是对象", code="bad_arguments")
+    for k, v in raw.items():
+        if k not in lx.PDF_OPTIONS or not isinstance(v, bool):
+            raise BridgeError(
+                f"pdf_options 里的 {k!r} 不认识（支持 {', '.join(lx.PDF_OPTIONS)}，值必须是布尔）",
+                code="bad_arguments",
+            )
+        opts[k] = v
+    return opts
+
+
+def _layout_object_label(r: dict) -> str:
+    from . import nextstep
+
+    return nextstep.layout_object_label(r)
+
+
+def _layout_refusal_text(r: dict) -> str:
+    from . import nextstep
+
+    return nextstep.layout_refusal_text(r)
+
+
+def _layout_unfaithful_next(refusals: list[dict]) -> dict:
+    from . import nextstep
+
+    return nextstep.layout_unfaithful_next(refusals)
+
+
+def _layout_partial_next(files: list[dict]) -> dict:
+    from . import nextstep
+
+    return nextstep.layout_partial_next(files)
+
+
+def _layout_proof_bytes(
+    state: _LayoutState,
+    checks: dict,
+    paths: list[str],
+    dpi: int,
+    formats: list[str],
+    *,
+    forced: bool,
+    acknowledged: list[str],
+    pdf_options: dict,
+) -> bytes:
+    """整页导出的 proof report：与单图 proof 同一个 kind / version，另带排版名 / 画布 / 修订号；强制导出与确认项都记进来。"""
+    from tavotto.engine.brand import PROOF_KIND  # 品牌常量唯一出处
+
+    page = checks["page_mm"]
+    payload = {
+        "kind": PROOF_KIND,
+        "version": 2,
+        "source": "codex-mcp-layout",
+        "layout": state.layout,
+        "canvas_id": checks["canvas_id"],
+        "revision": state.revision,
+        "profile": checks["profile"],
+        "page_mm": {"w": page["w_mm"], "h": page["h_mm"], "margin": page["margin_mm"]},
+        "dpi": dpi,
+        "formats": formats,
+        "pdf_options": pdf_options if "pdf" in formats else None,
+        "checks": [
+            {
+                "id": i["id"],
+                "severity": i["severity"],
+                "text": i["text"],
+                "count": len(i["object_ids"]),
+                "object_ids": i["object_ids"],
+                "gids": i["gids"],
+                "detail": i["detail"],
+            }
+            for level in ("errors", "warnings", "not_verifiable", "suggestions")
+            for i in checks[level]
+        ],
+        "check_counts": checks["counts"],
+        "not_verifiable": [
+            {"id": i["id"], "text": i["text"], "object_ids": i["object_ids"]}
+            for i in checks["not_verifiable"]
+        ],
+        "skipped_checks": checks["skipped_checks"],
+        "forced": forced,
+        "acknowledged": acknowledged,
+        "files": paths,
+        "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    if checks.get("journal_ref"):
+        payload["journal_ref"] = checks["journal_ref"]
+    return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 # ------------------------ 参考图复刻（ADR 0223 §四）：参考图与结构清单只在绘图会话账本的内存里 ------------------------

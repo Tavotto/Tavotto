@@ -389,6 +389,60 @@ def _repropose(ctx: Ctx) -> dict:
     )
 
 
+# ----------------------------- 整页排版导出（tavotto_layout_export） -----------------------------
+
+#: 桌面才画得对的对象类别（`drawingreview.unfaithful_reason` 的闭集短码）→ 给人看的词
+LAYOUT_REFUSAL_WORDS = {
+    "clip_mask": "剪切蒙版",
+    "path_text": "路径文字",
+    "text_source_font": "文字用了原图字体",
+    "text_writing_mode": "竖排文字",
+    "unknown_type": "本版本不认识的对象类型",
+    "unconvertible_object": "有对象缺必填字段",
+}
+LAYOUT_DESKTOP_OPTION = "在 Tavotto 里打开这份排版导出"
+
+
+def layout_object_label(r: dict) -> str:
+    """「路径文字 o_abc」：念给用户的只有中文类别名与对象 id；内部类型码（pathText…）留在回包的 `refusals` 里。"""
+    reason = str(r.get("reason") or "")
+    return f"{LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}"
+
+
+def layout_refusal_text(r: dict) -> str:
+    if r.get("code") == "panel":
+        return f"子图「{r.get('name')}」{r.get('object')}（{r.get('reason')}）"
+    return f"{layout_object_label(r)}（桌面导出会处理，插件入口还画不出）"
+
+
+def layout_unfaithful_next(refusals: list) -> dict:
+    """整页拒绝：问用户，不替他选，也不静默裁掉不支持的对象再导。选项只给走得通的：去桌面里导出这份排版。"""
+    rows = [r for r in refusals if isinstance(r, dict)]
+    names = "、".join(layout_refusal_text(r).split("（桌面")[0] for r in rows[:4])
+    more = f" 等 {len(rows)} 处" if len(rows) > 4 else ""
+    return ask_user(
+        f"这页含插件暂不能导出的对象：{names}{more}。要在 Tavotto 里打开这份排版导出吗？",
+        [LAYOUT_DESKTOP_OPTION, "先不导出，我自己处理"],
+    )
+
+
+def layout_partial_next(files: list) -> dict:
+    """部分格式没出成：问用户怎么处理。EPS 画布范围没有（与桌面一致）：建议改选 PDF，或在单图会话里用 tavotto_export 出 EPS。"""
+    failed = [f for f in files if f.get("status") != "done"]
+    done = [f["format"] for f in files if f.get("status") == "done"]
+    names = "、".join(
+        f"{f['format']}（{(f.get('error') or {}).get('code') or 'export_failed'}）" for f in failed
+    )
+    options = []
+    if any((f.get("error") or {}).get("code") == "eps_not_for_canvas" for f in failed):
+        options.append("改选 PDF（整页排版没有 EPS）")
+        options.append("在单图会话里用 tavotto_export 出某一张图的 EPS")
+    if done:
+        options.append("只要已经出成的格式：" + "、".join(done))
+    options.append(LAYOUT_DESKTOP_OPTION)
+    return ask_user(f"这些格式没出成：{names}。怎么处理？", options)
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
     "propose_session_expired": _repropose,
@@ -404,6 +458,9 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "no_project": _reopen,
     "reference_not_attached": _reference_attach_step,
     "scene_needs_edit_plan": _scene_to_edit_plan,
+    "layout_export_unfaithful": lambda ctx: layout_unfaithful_next(
+        ctx.payload.get("refusals") or []
+    ),
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,
     "stem_required": _stem_choice,
@@ -526,6 +583,7 @@ NO_NEXT: dict[str, str] = {
     # 从数据到图（ADR 0236）
     "data_figure_unavailable": "这个 Tavotto 关着「从数据到图」或版本太旧：请用户在设置里打开或升级，不要自己写 matplotlib 代替。",
     # 插件会话绑定排版子图（ADR 0217）
+    "layout_export_unavailable": "装着的 Tavotto 还没有整页排版导出能力，要用户升级后新开会话；单张图仍可用 tavotto_export。",
     "layout_binding_mismatch": "layout / panel 对不上这张图（reason 说了为什么）；不带它们让 Tavotto 自动找。",
     # 建议待办（ADR 0214 第 3 期）
     "bad_todos": "todos 写法不对（要 1..12 条 {label, why?, kind, changes?}），照工具说明改了再出方案。",

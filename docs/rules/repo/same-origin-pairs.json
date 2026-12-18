@@ -2538,6 +2538,26 @@
         "tests/test_fix_rtools.py"
       ],
       "allowed_diff": null
+    },
+    {
+      "id": "layout-preflight-spec",
+      "doc_row": "整页排版的预检 spec（工具对等第 1 期，待 ADR 合入后补引用）：`engine/layoutexport.canvas_spec`（Python 侧从排版 JSON 拼 `PreflightSpec`，供 `tavotto_layout_preflight`）↔ `web/src/lib/preflight.ts` `buildSpec` / `panelSpec`（前端权威）；判据本身仍只有 `engine/preflight.py` ↔ `preflight.ts` 那一对",
+      "authoritative": [
+        "web/src/lib/preflight.ts"
+      ],
+      "consumers": [
+        "src/tavotto/engine/layoutexport.py",
+        "src/tavotto/engine/preflight.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/layout_spec_vectors.json",
+        "tests/test_layout_spec_vectors.py",
+        "web/src/lib/preflight.layoutSpec.test.ts",
+        "scripts/gen_layout_spec_vectors.py",
+        "tests/test_mcp_layout_export.py"
+      ],
+      "allowed_diff": "向量只比几何与事实类字段；manifest / 素材状态来自运行时，不在内"
     }
   ]
 }
