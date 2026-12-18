@@ -513,14 +513,11 @@ export function NotificationRail({
     void useEnvStore
       .getState()
       .undoManagedInstall()
-      .then((error) =>
-        useUiStore
-          .getState()
-          .setStatus(
-            error ? literal(error) : msg('engine.managedInstallUndone', { names }, 'errors'),
-            error ? 'error' : 'done',
-          ),
-      )
+      .then((error) => {
+        const ui = useUiStore.getState()
+        if (error) ui.setStatus(literal(error), 'error')
+        else ui.setStatus(msg('engine.managedInstallUndone', { names }, 'errors'), 'done')
+      })
   }
 
   // 「已用上次的答案：…（修改）」（ADR 0099 §四）：与「已改用你的环境」同一档——带一个一次性出口。
