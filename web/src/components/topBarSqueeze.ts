@@ -66,6 +66,9 @@ export function useTopBarSqueezeLevel(
   levelRef.current = level
   // needs[L] = 停在第 L 级时整条顶栏需要多宽（收到 L + 1 那一刻量的）
   const needs = useRef<number[]>([])
+  // 换了内容、要回第 0 级重量：第 0 级真正渲染出来之前不量——否则拿旧级别量出的「放不下」会
+  // `setLevel(L + 1)` 盖掉排队中的 `setLevel(0)`，低几级的宽度记不下，窗口再宽也放不回来
+  const resetPending = useRef(false)
 
   const check = useCallback(() => {
     const header = headerRef.current
@@ -73,6 +76,10 @@ export function useTopBarSqueezeLevel(
     const right = rightRef.current
     if (!header || !left || !right) return
     const L = levelRef.current
+    if (resetPending.current) {
+      if (L !== 0) return
+      resetPending.current = false
+    }
     // 窄于 900 顶栏本来就只留图标（CSS 的 `max-[899px]`，「命名排版」收进排版菜单）：那一档不归这里管
     if (typeof matchMedia !== 'undefined' && !matchMedia(WIDE_QUERY).matches) {
       if (L !== 0) {
@@ -100,6 +107,7 @@ export function useTopBarSqueezeLevel(
     if (lastKey.current === resetKey) return
     lastKey.current = resetKey
     needs.current = []
+    if (levelRef.current !== 0) resetPending.current = true
     setLevel(0)
   }, [resetKey])
 
