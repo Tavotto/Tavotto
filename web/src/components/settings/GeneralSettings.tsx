@@ -24,7 +24,6 @@ import { Menu, MenuItem } from '../ui/Menu'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
-import { CompanionDiagram } from './CompanionDiagram'
 import { SettingRow, settingRowLabelId } from './SettingRow'
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -170,12 +169,9 @@ function CanvasGroup() {
       <FieldGroup>
         <SettingRow
           label={st('canvas.dragCompanions')}
-          // 一行只留两种辅助（2026-09-14 审计 D2）：小问号里那句已经把色条轴 / 孪生轴说全了，
-          // 说明行再说一遍是第二份；示意图讲空间关系，留着
+          // 小问号里那句已经把色条轴 / 孪生轴说全了；行下的小示意图 2026-12-17 维护者定删去（孤零零一张小图，拉散卡片）
           help={st('canvas.companionsExplain')}
           controlId="setting-drag-companions"
-          // 示意图是说明的一部分，坐在标题列的说明下方（Session 6）
-          illustration={<CompanionDiagram on={withCompanions} />}
           data-settings-anchor="general.dragCompanions"
         >
           <Toggle

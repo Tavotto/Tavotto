@@ -316,11 +316,11 @@ export function AssistantPanel() {
 }
 
 /** 没有目标时的空态；画布上有多张可编辑的图就列出名字，点一下选中那张 */
-function NoPanelState({ canvas = false, data = false }: { canvas?: boolean; data?: boolean }) {
+function NoPanelState({ canvas = false }: { canvas?: boolean }) {
   useTranslation('ai')
   const editable = useEditablePanels()
   // 能从数据出图时（输入框此刻就收这句话）：空态顺带说一句「或者直接说想从数据里看什么」
-  if (editable.length < 2) return <EmptyState art="select" title={ai('panel.noPanelTitle')} hint={data ? ai('dataChat.emptyHint') : undefined} />
+  if (editable.length < 2) return <EmptyState art="select" title={ai('panel.noPanelTitle')} />
   return (
     <div data-ai-no-panel className="flex min-h-full flex-col items-center justify-center pb-4">
       <div className="w-full">
@@ -1205,7 +1205,7 @@ function AssistantPanelBody() {
             <div data-ai-vector-ref-blank className="min-h-full" />
           ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间；能从数据出图时多一句：直接在下面说 */
-            <NoPanelState canvas={cmode} data={dmode} />
+            <NoPanelState canvas={cmode} />
           ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 || hasDataChat || !!judgingText || hintShown ? (
             // 节奏由列表容器统一管（§6.1）：轮与轮 16、轮内各块 8；子组件不带外边距
             <div

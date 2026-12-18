@@ -129,7 +129,8 @@ export function VendorRow({
         )}
         <Button
           variant={anyReady || (open && !onChooseMethods) ? 'ghost' : 'secondary'}
-          size="sm"
+          // 只剩箭头时是 28 的方格：与「可管理」行那颗箭头同一个中心线，两种行的箭头上下对齐
+          size={anyReady || (open && !onChooseMethods) ? 'icon' : 'sm'}
           data-connect-action="methods"
           aria-expanded={onChooseMethods ? undefined : open}
           aria-label={anyReady || (open && !onChooseMethods) ? cx('connect') : undefined}
@@ -270,7 +271,9 @@ export function VendorRow({
           {status}
           {action}
           {canManage && (
-            <ChevronRight size={ICON_SIZE.xs} aria-hidden className={cn('text-ink-3 transition-transform', open && 'rotate-90')} />
+            <span aria-hidden className="flex size-7 items-center justify-center text-ink-3">
+              <ChevronRight size={ICON_SIZE.xs} className={cn('transition-transform', open && 'rotate-90')} />
+            </span>
           )}
         </span>
       </div>

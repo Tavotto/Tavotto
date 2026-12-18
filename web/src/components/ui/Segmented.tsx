@@ -115,7 +115,7 @@ export function Segmented<T extends string>({
       className={cn(
         // 精密仪器外槽（md 8 = 滑块 sm 6 + 内边距 2，与 OptionGrid 同心圆角法则一致）
         // min-w-fit：整组至少与各档文字一样宽——放进按内容收缩的格子里（设置行的控件格）也不把字挤出去
-        'relative flex w-full min-w-fit items-stretch rounded-md p-0.5',
+        'relative flex w-full min-w-fit items-stretch rounded-md in-data-capsule:rounded-full p-0.5',
         compact ? 'h-6 bg-surface-hover/60' : 'h-7 bg-surface-hover',
         className,
       )}
@@ -126,7 +126,7 @@ export function Segmented<T extends string>({
           aria-hidden
           data-segmented-thumb
           className={cn(
-            'pointer-events-none absolute inset-y-0.5 left-0 rounded-sm bg-thumb shadow-thumb',
+            'pointer-events-none absolute inset-y-0.5 left-0 rounded-sm in-data-capsule:rounded-full bg-thumb shadow-thumb',
             thumb.animate && 'transition-[transform,width] duration-base ease-snap',
           )}
           style={thumb.style}
@@ -156,7 +156,7 @@ export function Segmented<T extends string>({
               'relative flex min-w-7 flex-auto items-center justify-center gap-1 whitespace-nowrap px-2 outline-none',
               compact ? 'text-xs' : 'text-sm',
               // 每格同形（与滑块同为 sm 档圆角）：此前首尾限定落在滑块上失效，只剩键盘焦点环末格圆角、其余方角
-              'rounded-sm',
+              'rounded-sm in-data-capsule:rounded-full',
               'transition-colors duration-fast focus-visible:z-sticky focus-visible:focus-ring',
               active
                 ? 'font-semibold text-ink'

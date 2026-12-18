@@ -185,7 +185,8 @@ describe('首屏', () => {
     const row = document.querySelector('[data-diagnostics-ok-details]')!
     const head = row.querySelector('button')!
     expect(head.textContent).toContain(st('diagnostics.okSummary', { count: 2 }))
-    expect(head.textContent).toMatch(/\d{1,2}:\d{2}/)
+    // 行尾不再挂检查时间（2026-12-17 维护者）
+    expect(head.textContent).not.toMatch(/\d{1,2}:\d{2}/)
     expect(head.getAttribute('aria-expanded')).toBe('false')
     await act(async () => head.click())
     expect(row.textContent).toContain(st('about.check.matplotlib'))
@@ -221,7 +222,6 @@ describe('首屏', () => {
 
   it('说清本页数据什么时候取的，并且重取一次真的再发一次请求（审计 T47）', async () => {
     await mount()
-    expect(document.querySelector('[data-diagnostics-ok-details]')!.textContent).toMatch(/\d{1,2}:\d{2}/)
     const calls = () => (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length
     const before = calls()
     await act(async () => byName(st('diagnostics.refetch'))!.click())

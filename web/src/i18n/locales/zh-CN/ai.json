@@ -322,7 +322,6 @@
       "toData": "想从数据出新图？"
     },
     "end": "结束",
-    "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
     "mentionLabel": "数据文件",
     "mentionLoading": "正在读取数据文件…",
     "mentionEmpty": "没有匹配的数据文件",

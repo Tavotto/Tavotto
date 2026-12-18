@@ -204,6 +204,8 @@ function Toast({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drop('focus')
       }}
       style={{ order }}
+      // 胶囊里的动作钮跟着取全圆（buttonClass 的 in-data-capsule），内外同心
+      data-capsule
       className={cn(
         // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
         // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）

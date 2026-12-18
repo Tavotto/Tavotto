@@ -204,11 +204,10 @@ describe('入口：没有单独的按钮，就在输入框里', () => {
     expect(input().disabled).toBe(true)
   })
 
-  it('没选图且可用：输入框可用、占位说明可以 @，空态多一句提示', async () => {
+  it('没选图且可用：输入框可用、占位说明可以 @（空态不再重复一句同样的话）', async () => {
     await mount(true)
     expect(input().disabled).toBe(false)
     expect(input().placeholder).toBe(ai('dataChat.placeholder'))
-    expect(host.textContent).toContain(ai('dataChat.emptyHint'))
   })
 })
 
