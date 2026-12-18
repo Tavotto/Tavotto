@@ -26,6 +26,7 @@ import {
   type WorkdirConfirmation,
   type WorkdirMode,
   restoreScriptBackup as restoreScriptBackupRequest,
+  undoManagedInstall as undoManagedInstallRequest,
 } from '@/lib/api'
 import { createDismissTimer } from '@/lib/dismissTimer'
 import { retryArtifactEntry } from '@/lib/artifactValidation'
@@ -186,6 +187,8 @@ interface EnvState {
    * 环境重渲——缺的包于是又会走依赖弹窗。回 null 或一句失败原文。
    */
   revertAdoptedEnvironment: () => Promise<string | null>
+  /** 撤销最近一次受管环境安装（ADR 0239 D4-3）；回 null = 已撤销，字符串 = 失败原因的界面句子 */
+  undoManagedInstall: () => Promise<string | null>
   /**
    * 换项目：`env.project`（项目环境 / 工作目录模式）属于旧项目，立刻清掉再按
    * 新项目重取。不清的话在请求回来之前，开关与错误块的建议说的都是上一个
@@ -555,6 +558,19 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     if (error) return error
     get().dismissAdoptedEnvironment()
     // 后端已关掉本项目的会话；每个在用的面板都要按原来的环境重建（不只是失败的那些）
+    await restaleProjectRenders(epoch)
+    return null
+  },
+
+  undoManagedInstall: async () => {
+    const epoch = projectEpoch
+    try {
+      await undoManagedInstallRequest()
+    } catch {
+      return epoch === projectEpoch ? formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors')) : null
+    }
+    if (epoch !== projectEpoch) return null
+    // 与「改回」同：后端已关掉本项目的会话；每个在用的面板都要按撤销后的环境重建
     await restaleProjectRenders(epoch)
     return null
   },

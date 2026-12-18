@@ -10765,6 +10765,8 @@ export interface PreparationReport {
     } | null
   }
   dependency_delta?: Record<string, unknown> | null
+  /** 可撤销的受管安装（ADR 0239 D4-3）：`id` 同一次安装恒定、`names` 装了哪些包；没有 / 过期 / 老后端 = null 或缺省 */
+  managed_install?: { id: string; names: string[] } | null
   /**
    * 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：环境在检查与认领之间被后端自己换了（用户没选、没锁）。
    * `count` 发生了几次；`revision` 最近一次发生时的配置修订；`continued` 运行意图是不是随之继续。
@@ -10968,6 +10970,10 @@ export const fetchPreparationInputDeclarationContext = (sessionId: string, pj: s
     `/api/engine/preparation-sessions/${encodeURIComponent(sessionId)}?include_input_declaration=1`,
     { signal, cache: 'no-store' }, pj,
   )
+
+/** 撤销最近一次受管环境安装（ADR 0239 D4-3）：切回安装之前的那一代；撤销期满 / 已作废 / 有运行在进行 → 抛 `ApiError` */
+export const undoManagedInstall = () =>
+  jsonFetch<{ undone: boolean; names: string[] }>('/api/engine/environment/undo-install', { method: 'POST' })
 
 /** 认领一个后端生成的动作：只交不透明 id + 看到的配置修订（+ 依赖授权回显的影响摘要） */
 export const actOnPreparationSession = (

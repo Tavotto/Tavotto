@@ -53,6 +53,7 @@ from . import (
     fixrouter,
     launchscript,
     libmodule,
+    managedenv,
     nativesession,
     onboardingstage,
     pool,
@@ -1859,6 +1860,19 @@ class SessionService:
         )
         return bool(got.get("started")), late
 
+    @staticmethod
+    def _managed_install(sess: Session) -> dict | None:
+        try:
+            undo = managedenv.undo_record(sess.project_root)
+        except Exception:  # noqa: BLE001 — 读不出就当没有，不拖垮报告
+            return None
+        if not undo or not undo.get("names"):
+            return None
+        return {
+            "id": f"{undo['to']}:{int(float(undo.get('at') or 0))}",
+            "names": list(undo["names"]),
+        }
+
     def _impact_changed(self, sess: Session, extra: dict, *, stale: bool = True) -> SessionError:
         """用户确认的影响与此刻要执行的不是同一份，零副作用。`stale`：世界在确认之后变了（现算的计划对不上）——
         会话标失效、旧动作作废、等重新检查；否则只是调用方手里的摘要旧了，动作原样可用。"""
@@ -3412,6 +3426,9 @@ class SessionService:
                 "environment_auto_replaced": (
                     dict(sess.env_auto_replaced) if sess.env_auto_replaced else None
                 ),
+                # 可撤销的受管安装（ADR 0239 D4-3）：`{id, names}`；None = 没有（过期 / 已撤销 / 不是受管安装）。
+                # 同一个 id 前端只说一次；撤销走 `POST /api/engine/environment/undo-install`
+                "managed_install": self._managed_install(sess),
                 # 上一次依赖准备之后按新环境重新算出的差额；None = 没有
                 "dependency_delta": dict(sess.dependency_delta) if sess.dependency_delta else None,
                 # 正在等的那一问（T08）：`inputbroker.Pending.public()`——id / 序号 / 读取方式 / 要不要掩码，

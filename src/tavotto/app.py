@@ -24948,6 +24948,17 @@ def api_packages_cancel():
     return jsonify({"cancelling": bool(engine_deprepair.cancel(job_id))})
 
 
+@app.post("/api/engine/environment/undo-install")
+def api_environment_undo_install():
+    """撤销最近一次受管环境安装（ADR 0239 D4-3）：切回被取代的那一代。无请求体；只作用于当前项目的受管环境。"""
+    root = str(require_project())
+    try:
+        out = engine_deprepair.undo_install(root)
+    except engine_deprepair.RepairError as exc:
+        return _repair_error(exc)
+    return jsonify(out)
+
+
 @app.get("/api/engine/packages/job")
 def api_packages_job():
     """某个作业的当前进度（SSE 断了之后的补拉）。只给自己项目的作业。"""

@@ -5923,6 +5923,13 @@ def shutdown_workers_using(python: str) -> int:
     return len(victims)
 
 
+def busy_workers_using(python: str) -> int:
+    """池里用这条解释器、此刻正在处理请求的 worker 数（`w.lock` 被持着 = 有请求在跑）。"""
+    with _lock:
+        ws = [w for w in _workers.values() if same_python(w.python, python)]
+    return sum(1 for w in ws if w.lock.locked())
+
+
 @contextlib.contextmanager
 def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
     """安装期间独占一个环境：挡住新会话、先把旧会话收掉。

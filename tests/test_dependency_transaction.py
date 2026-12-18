@@ -860,6 +860,8 @@ class TestJointTransaction:
         assert managedenv.generation_dir(project, old_gen).exists()
         assert managedenv.active_generation(project) != old_gen
         busy.clear()
+        # 联合准备登记了「撤销这次安装」（ADR 0239 D4-3），旧代另受撤销保留期保护；登记作废后才轮到「没人用就删」
+        managedenv.clear_undo(project)
         assert managedenv.retire_unused(project, in_use=deprepair._generation_in_use) == [old_gen]
         assert not managedenv.generation_dir(project, old_gen).exists()
 

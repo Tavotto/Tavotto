@@ -1,0 +1,217 @@
+"""撤销一次受管环境安装（ADR 0239 D4-3）：被取代的那一代在撤销保留期内留在磁盘上，撤销 = `active` 切回它。
+
+判据的主语：**manifest 的 active / 账 / undo 登记**、**磁盘上各代解释器文件在不在**、**`undo_install` 的返回码与异常码**、
+**项目记着的环境决策**。真实的 `managedenv`、真实的 `_run_generation` / `_commit_generation` / `retire_unused` / `mutating_environment`，
+只有 pip / 建 venv / 自检用替身（同 `test_fixrollback_managed.py`）。
+"""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from tavotto.engine import config, deprepair, envlease, managedenv, pool, projectenv
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    proj = home / "proj"
+    proj.mkdir(parents=True)
+    cfg, data = tmp_path / "cfg", tmp_path / "data"
+    cfg.mkdir()
+    data.mkdir()
+    for k in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(k, str(home))
+    monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(data))
+    (cfg / "config.json").write_bytes(b'{"ai": {"providers": []}}')
+    envlease.reset_for_tests()
+
+    def create_venv(project, generation, base):
+        py = managedenv.generation_python(project, generation)
+        py.parent.mkdir(parents=True, exist_ok=True)
+        py.write_bytes(b"")
+        return True, ""
+
+    monkeypatch.setattr(managedenv, "create_generation_venv", create_venv)
+    monkeypatch.setattr(deprepair, "_run", lambda *a, **k: (0, ""))
+    monkeypatch.setattr(deprepair, "_run_pip_install", lambda *a, **k: ("", ""))
+    monkeypatch.setattr(deprepair, "_verify_imports", lambda *a, **k: None)
+    monkeypatch.setattr(deprepair, "_verify_distributions", lambda *a, **k: [])
+    monkeypatch.setattr(deprepair, "worker_self_test", lambda python: {"ok": True})
+    monkeypatch.setattr(deprepair, "_versions_of", lambda *a, **k: {})
+    monkeypatch.setattr(deprepair, "_freeze", lambda python: "")
+    monkeypatch.setattr(deprepair, "inventory", lambda python: {})
+    monkeypatch.setattr(deprepair, "_private_runtime_of", lambda base: "")
+    monkeypatch.setattr(deprepair.privatepython, "retire_unused", lambda **k: None)
+    monkeypatch.setattr(deprepair, "_note_unreadable_installs", lambda *a, **k: None)
+    monkeypatch.setattr(deprepair, "_provider_receipt", lambda *a, **k: [])
+    monkeypatch.setattr(deprepair, "_schedule_undo_expiry", lambda project: None)
+    monkeypatch.setattr(managedenv, "python_version_of", lambda python: "3.12")
+    monkeypatch.setattr(projectenv, "probe_environment", lambda python, *a, **k: {"ok": True})
+    monkeypatch.setattr(deprepair, "base_python", lambda *a, **k: "/base/python")
+    yield type("Box", (), {"proj": str(proj)})
+    envlease.reset_for_tests()
+
+
+REC = {
+    "distribution": "lmfit",
+    "import_name": "lmfit",
+    "specifier": "",
+    "resolution_source": "project_declared",
+}
+
+
+def install(box, name: str, *, undoable=True, rec=REC):
+    job = deprepair._GenerationJob(
+        progress_id=f"pid-{name}",
+        project=box.proj,
+        script="",
+        delta=(),
+        constraints=(),
+        hashes={},
+        require_hashes=False,
+        needed_imports=(),
+        record=(rec,),
+        reason="test",
+        identity=name * 12,
+        emit=lambda state, **kw: kw.get("result") or {},
+        on_log=lambda text: None,
+        undoable=undoable,
+    )
+    return deprepair._run_generation(job, threading.Event())
+
+
+def gen_dirs(box) -> set[str]:
+    root = managedenv.env_dir(box.proj) / managedenv.ENVS_DIRNAME
+    return {p.name for p in root.iterdir()} if root.exists() else set()
+
+
+def test_undo_switches_back_to_previous_generation_and_restores_ledger(box):
+    first = install(box, "a", undoable=False)["generation"]
+    managedenv.record_install(
+        box.proj,
+        import_name="old",
+        distribution="old",
+        requested_specifier="",
+        resolved_version="1",
+        reason="r",
+    )
+    before = managedenv.ledger_entries(box.proj)
+    second = install(box, "b")["generation"]
+    assert managedenv.active_generation(box.proj) == second
+    # 旧代在撤销保留期内不被回收
+    assert first in gen_dirs(box)
+    undo = managedenv.undo_record(box.proj)
+    assert undo and undo["generation"] == first and undo["names"] == ["lmfit"]
+    assert any(e["distribution"] == "lmfit" for e in managedenv.ledger_entries(box.proj))
+
+    out = deprepair.undo_install(box.proj)
+
+    assert out == {"undone": True, "names": ["lmfit"]}
+    assert managedenv.active_generation(box.proj) == first
+    assert managedenv.ledger_entries(box.proj) == before
+    assert managedenv.undo_record(box.proj) is None
+    assert managedenv.python_of(box.proj) == str(managedenv.generation_python(box.proj, first))
+    assert second not in gen_dirs(box)  # 被撤销的新一代随后回收，不泄漏磁盘
+
+
+def test_undo_of_first_generation_returns_to_no_environment(box):
+    gen = install(box, "a")["generation"]
+    assert managedenv.python_of(box.proj)
+    deprepair.undo_install(box.proj)
+    assert managedenv.python_of(box.proj) is None
+    assert gen not in gen_dirs(box)
+    assert managedenv.ledger_entries(box.proj) == []
+    # 之后仍能装：新一代照常建
+    again = install(box, "c")["generation"]
+    assert managedenv.python_of(box.proj) == str(managedenv.generation_python(box.proj, again))
+
+
+def test_next_generation_releases_held_generation(box):
+    first = install(box, "a", undoable=False)["generation"]
+    install(box, "b")
+    assert first in gen_dirs(box)
+    install(box, "c")  # 又换代：登记换成「b」，a 不再受保护
+    assert first not in gen_dirs(box)
+    undo = managedenv.undo_record(box.proj)
+    assert undo and undo["generation"] != first
+
+
+def test_expired_undo_is_not_held_and_is_refused(box, monkeypatch):
+    first = install(box, "a", undoable=False)["generation"]
+    install(box, "b")
+    monkeypatch.setattr(managedenv, "UNDO_TTL_S", -1)
+    assert managedenv.undo_record(box.proj) is None
+    with pytest.raises(deprepair.RepairError) as e:
+        deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_UNDO_UNAVAILABLE
+    managedenv.retire_unused(box.proj, in_use=lambda p: False)
+    assert first not in gen_dirs(box)  # 过期后回收，不泄漏
+
+
+def test_in_place_package_change_voids_undo(box):
+    install(box, "a", undoable=False)
+    install(box, "b")
+    managedenv.clear_undo(box.proj)
+    with pytest.raises(deprepair.RepairError) as e:
+        deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_UNDO_UNAVAILABLE
+
+
+def test_non_undoable_install_registers_nothing(box):
+    install(box, "a", undoable=False)
+    install(box, "b", undoable=False)
+    assert managedenv.undo_record(box.proj) is None
+
+
+def test_undo_refused_while_environment_is_mutating(box):
+    install(box, "a", undoable=False)
+    second = install(box, "b")["generation"]
+    key = deprepair._env_key(deprepair.TARGET_MANAGED, "", box.proj)
+    with pool.mutating_environment(
+        key, str(managedenv.generation_python(box.proj, second)), shutdown=False
+    ):
+        with pytest.raises(deprepair.RepairError) as e:
+            deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_BUSY
+    assert managedenv.active_generation(box.proj) == second  # 零副作用
+    assert managedenv.undo_record(box.proj) is not None
+
+
+def test_undo_refused_while_a_worker_is_running(box, monkeypatch):
+    install(box, "a", undoable=False)
+    second = install(box, "b")["generation"]
+    monkeypatch.setattr(pool, "busy_workers_using", lambda python: 1)
+    with pytest.raises(deprepair.RepairError) as e:
+        deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_BUSY
+    assert managedenv.active_generation(box.proj) == second
+
+
+def test_undo_refused_when_previous_interpreter_is_gone(box):
+    first = install(box, "a", undoable=False)["generation"]
+    install(box, "b")
+    managedenv.generation_python(box.proj, first).unlink()
+    with pytest.raises(deprepair.RepairError) as e:
+        deprepair.undo_install(box.proj)
+    assert e.value.code == deprepair.ERROR_UNDO_UNAVAILABLE
+
+
+def test_undo_restores_remembered_environment_only_if_still_pointing_at_new_generation(box):
+    first = install(box, "a", undoable=False)["generation"]
+    projectenv.remember(
+        box.proj, str(managedenv.generation_python(box.proj, first)), automatic=False, trigger="t"
+    )
+    prior = config.project_settings(box.proj).get(projectenv.SETTINGS_KEY)
+    second = install(box, "b")["generation"]
+    # 提交时 `remember` 在 `_commit_generation` 里把决策指向新一代；这里手动模拟用户之后自己改选了别的
+    projectenv.remember(
+        box.proj, "/somewhere/else/python", automatic=False, trigger="user_selected"
+    )
+    deprepair.undo_install(box.proj)
+    kept = config.project_settings(box.proj).get(projectenv.SETTINGS_KEY)
+    assert kept.get("python") == "/somewhere/else/python"  # 用户改选的不碰
+    assert prior and second

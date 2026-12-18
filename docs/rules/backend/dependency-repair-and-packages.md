@@ -247,7 +247,17 @@ order: 160
   磁盘上多个包不会让已经起来的解释器看见它。
 - **用户环境上的安装只进不退**：本轮禁止任何自动 `pip uninstall`。取消之后
   对用户 `.venv` **不假装完整 rollback**，如实说「可能已发生部分修改」；
-  受管环境标 incomplete、下次重建。
+  受管环境标 incomplete、下次重建。**受管环境的联合安装例外地可撤销**（ADR 0239 D4-3，见下条）：撤销不是 `pip uninstall`，是整代切回。
+- **撤销一次受管安装 = 切回被取代的那一代**（`deprepair._GenerationJob.undoable`，只有联合准备的界面路径为真；修复会话 / 重建 / 单包修复 / 包管理首装不登记）：
+  `_commit_generation` 在 `managedenv.activate(..., undo=)` 的**同一次 manifest 提交**里登记 `undo = {generation（被取代的代，首代为空串）, to, at, names, ledger（安装前的账）, remembered（安装前的项目环境决策）}`。
+  上一代存在但不是 ready / 解释器不在就不登记（宁可没有撤销，也不留切不回去的承诺）。`managedenv.retire_unused` 不删登记保着的那一代；
+  登记**只对 `active == to` 且未过 `UNDO_TTL_S`（30 分钟）成立**——下一次换代（`activate` 不带 undo 即摘掉上一份）、原地改包（`_run_package_job` 成功后 `clear_undo`）、过期都使它作废，
+  被保的旧代随后由 `retire_unused` 回收（提交后另起一个守护定时器在期满时回收，进程退出则留到下次换代）。
+  `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 正在执行（`pool.busy_workers_using`）→ `dependency_install_busy`、
+  有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`，登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
+  通过后收掉新一代上的空闲 worker、`managedenv.revert_generation`（`active` 退回、账恢复、摘登记，同一次写）——首代撤销 = `active` 清空、状态 incomplete（「没有受管环境」，再装时照常建第一代）——
+  然后项目环境决策仅在仍指着被撤销那一代时恢复成安装前那份、`pool.reset_worker_python` / `invalidate_project`、回收新一代。端点 `POST /api/engine/environment/undo-install`（无请求体）。
+  看护 `tests/test_managed_install_undo.py`。
 - **隐私**：安装日志两道脱敏（pip 特有的 index 地址与 URL 凭据归
   `deprepair._sanitize`，路径与密钥走 `diagnostics.redact_text` 那一份）；
   诊断只记 `custom_package_index: true/false`，**绝不记地址**。本轮**没有加
@@ -468,7 +478,7 @@ order: 160
   `pool.mutating_environment(..., shutdown=False)`——**不收掉旧代上的 worker**、不杀 native（有活跃 native 租约就拒绝
   开始 `environment_in_use_by_native_session`）；用户 venv 目标仍是解释器路径 key + `shutdown=True`（原地，ADR 0019 §八）。
 - **旧代留到没人用**：`managedenv.retire_unused(in_use=…)` 只删「不是 active、池里没 worker 用、没有 native 租约」的代；
-  事务开始与提交后各试一次；删不掉的留到下次。
+  事务开始与提交后各试一次；删不掉的留到下次。**例外**：撤销登记（`manifest.undo`，见上文「撤销一次受管安装」）保着的那一代在撤销保留期内不删；登记作废 / 过期时 `retire_unused` 顺手摘掉它再回收。
 - **argv / 文件唯一出处**：`pip_install_joint_argv`（`-r` / `-c` 指向 `write_plan_files` 从解析结构生成的两份文件，每行过
   `parse_intent` 形状关 + `requirement_string` 重新序列化，`--hash` 只在需求文件里；其余参数与单包路径逐字相同、没有
   `--upgrade`）、`pip_check_argv`。用户 venv 的联合安装同一份 argv、只装 delta、不并入 adapter。

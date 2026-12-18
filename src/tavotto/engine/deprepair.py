@@ -50,6 +50,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import (
+    config,
     depplan,
     depresolve,
     devfault,
@@ -58,6 +59,7 @@ from . import (
     envlease,
     execspec,
     importscan,
+    interpreterpath,
     launcher,
     logsafe,
     managedenv,
@@ -4464,6 +4466,7 @@ def _run_package_job(job: PackageJob, env_key: str, on_event, cancel_ev: threadi
             else str(prior.get("reason") or managedenv.REASON_USER_REQUESTED),
         )
     managedenv.mark_ready(project)
+    managedenv.clear_undo(project)  # 原地改包之后，「切回上一代」不再等于安装之前
     if job.op != OP_UNINSTALL:
         # 装进受管环境却不用它，用户看到的是「装了怎么还缺」——与缺包修复
         # 同一条处置：让这个项目从此用这个环境（ADR 0018 项目作用域）。
@@ -5524,6 +5527,7 @@ def prepare(
                 user_specified=plan.user_specified,
                 extra_imports=plan.extra_imports,
                 keep_candidate=keep_candidate,
+                undoable=not keep_candidate,
             )
             return _run_generation(job, cancel_ev)
         key = _env_key(TARGET_PROJECT_VENV, plan.python, plan.project)
@@ -5679,6 +5683,9 @@ class _GenerationJob:
     #: 修复会话发起的换代（ADR 0221 §四）：自检没过时这一代不立即丢弃，留成候选代（`_keep_candidate`），值 = 会话租约 owner
     #: （`fix:<会话 id>`）。空串 = 界面 / 其余路径，行为与以前逐字节相同。
     keep_candidate: str = ""
+    #: 提交时登记「撤销这次安装」（ADR 0239 D4-3）：被取代的那一代与安装前的账留在磁盘 / manifest 上，`undo_install` 切回去。
+    #: 只有联合准备的界面路径为真；修复会话、重建、单包修复、包管理首装为假（行为逐字节不变）。
+    undoable: bool = False
     #: Diagnostic observations only; never consulted by the environment transaction.
     diagnostic: dict = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
@@ -6005,6 +6012,7 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
         diagnostic=job.diagnostic,
         base_runtime=base_runtime,
         progress_id=job.progress_id,
+        undoable=job.undoable,
     )
     result = {
         "ok": True,
@@ -6162,6 +6170,7 @@ def _commit_generation(
     diagnostic: dict,
     base_runtime: str,
     progress_id: str = "",
+    undoable: bool = False,
 ) -> tuple[dict, list]:
     """**提交点**及之后：把 `active` 指向这一代并做完记账 / 作废 worker / 清缓存 / 清旧代（代事务的收尾）。
 
@@ -6197,6 +6206,7 @@ def _commit_generation(
             "scope": scope,
         }
 
+    undo = _undo_record_for(project, generation, record) if undoable else None
     try:
         managedenv.activate(
             project,
@@ -6206,6 +6216,7 @@ def _commit_generation(
             ledger=[managedenv.ledger_entry(**ledger_fields(r)) for r in record]
             if replace_ledger
             else None,
+            undo=undo,
         )
         diagnostic.update(
             committed=True,
@@ -6252,7 +6263,107 @@ def _commit_generation(
     if base_runtime:
         privatepython.touch(privatepython.source_for())
     privatepython.retire_unused(in_use=_private_runtime_in_use)
+    if undo is not None:
+        _schedule_undo_expiry(project)
     return installed, retired
+
+
+# --------------------------------------------------------------- 撤销一次受管安装（ADR 0239 D4-3）
+ERROR_UNDO_UNAVAILABLE = "managed_install_undo_unavailable"
+
+
+def _undo_record_for(project: str, generation: str, record) -> dict | None:
+    """换代提交那一刻要登记的撤销信息：被取代的那一代（首代为空串）、安装前的账、安装前记着的项目环境决策、装了哪些包。
+
+    上一代存在但不可用（不是 ready / 解释器不在）时不登记——撤销目标必须此刻就能用，宁可没有撤销也不留一个切不回去的承诺。"""
+    prev = managedenv.active_generation(project) or ""
+    if prev:
+        gens = managedenv.generations(project)
+        ok = (gens.get(prev) or {}).get("state") == managedenv.GEN_STATE_READY
+        try:
+            ok = ok and managedenv.generation_python(project, prev).is_file()
+        except OSError:
+            ok = False
+        if not ok:
+            return None
+    names = sorted(
+        {
+            depresolve.normalize_distribution(str(r.get("distribution") or ""))
+            for r in record or ()
+            if r.get("distribution")
+        }
+    )
+    return {
+        "generation": prev,
+        "to": generation,
+        "at": time.time(),
+        "names": names,
+        "ledger": managedenv.ledger_entries(project),
+        "remembered": (config.project_settings(str(project)) or {}).get(projectenv.SETTINGS_KEY),
+    }
+
+
+def _schedule_undo_expiry(project: str) -> None:
+    """撤销保留期满后回收被保着的旧代（不靠下一次换代才清；进程退出则下次换代 / 启动后的 `retire_unused` 清）。"""
+    timer = threading.Timer(managedenv.UNDO_TTL_S + 5, lambda: _retire_under_lease(project))
+    timer.daemon = True
+    timer.start()
+
+
+def undo_install(project: str) -> dict:
+    """撤销最近一次受管安装：`active` 切回被取代的那一代（首代 = 回到没有受管环境），账与项目环境决策随之恢复。
+
+    全程在换代租约里（`mutating_environment`，`shutdown=True`：新一代上的空闲 worker 收掉）；有换代 / 包操作 / native 会话在
+    这个环境上、或有 worker 正在执行，一律拒绝（`busy` / `in_use_by_native`），零副作用。登记过期 / 已作废 / 上一代已不在 →
+    `managed_install_undo_unavailable`，零副作用。回 `{"undone": True, "names": [...]}`。"""
+    root = str(project)
+    undo = managedenv.undo_record(root)
+    if undo is None:
+        raise RepairError(ERROR_UNDO_UNAVAILABLE, "这次安装已经不能撤销了")
+    key = _env_key(TARGET_MANAGED, "", root)
+    active_python = managedenv.python_of(root) or ""
+    try:
+        with pool.mutating_environment(key, active_python, shutdown=False):
+            # 租约在手之后重读：拿租约之前的登记可能已被换代 / 原地改包作废
+            undo = managedenv.undo_record(root)
+            if undo is None:
+                raise RepairError(ERROR_UNDO_UNAVAILABLE, "这次安装已经不能撤销了")
+            if active_python and pool.busy_workers_using(active_python) > 0:
+                raise RepairError(ERROR_BUSY, "有脚本正在运行，请在它结束后再撤销")
+            if active_python:
+                pool.shutdown_workers_using(active_python)
+            prev = str(undo.get("generation") or "")
+            try:
+                prev_ok = (not prev) or managedenv.generation_python(root, prev).is_file()
+                managedenv.revert_generation(root, undo, previous_ok=prev_ok)
+            except (OSError, ValueError) as exc:
+                raise RepairError(ERROR_UNDO_UNAVAILABLE, "这次安装已经不能撤销了") from exc
+            _restore_remembered(root, undo, active_python)
+            pool.reset_worker_python()
+            pool.invalidate_project(root)
+            depplan.reset_cache(active_python)
+            projectenv.reset_cache(root)
+            managedenv.retire_unused(root, in_use=_generation_in_use)
+    except pool.EnvironmentBusy as exc:
+        raise _busy_error(exc) from exc
+    return {"undone": True, "names": list(undo.get("names") or [])}
+
+
+def _restore_remembered(root: str, undo: dict, new_python: str) -> None:
+    """项目环境决策退回安装之前记着的那份——只在它此刻还指着刚被撤销的那一代时才动（用户安装之后自己改过就不碰）。"""
+    current = projectenv.remembered_record(root)
+    if not current or not new_python or not current.get("path"):
+        return
+    try:
+        same = interpreterpath.same_python(str(current["path"]), new_python)
+    except Exception:  # noqa: BLE001 — 判不出就不动用户的决策
+        return
+    if not same:
+        return
+    try:
+        config.set_project_settings(root, {projectenv.SETTINGS_KEY: undo.get("remembered")})
+    except OSError:
+        LOG.warning("撤销安装后项目环境决策未能恢复")
 
 
 def _provider_receipt(
