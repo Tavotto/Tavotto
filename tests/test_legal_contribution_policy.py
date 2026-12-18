@@ -476,18 +476,18 @@ class TestAuditBaseline:
         )
 
     @staticmethod
-    def _git(*args: str) -> subprocess.CompletedProcess:
+    def _git(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess:
         # **`encoding="utf-8"` 不能省。** `text=True` 单独出现时按系统默认代码页
         # 解码，Windows 上是 ANSI——git 的中文输出（本仓库的提交信息、以及
         # git 自己的本地化错误）会静默丢掉 stdout/stderr，于是这里的失败信息
         # 在最需要它的那台机器上正好是空的。
         # 看护判据：tests/test_source_hygiene.py::test_windows_bound_subprocesses_pin_their_decoding
         return subprocess.run(
-            ["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8"
+            ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8"
         )
 
     @classmethod
-    def _is_ancestor(cls, sha: str) -> tuple[int, bool]:
+    def _is_ancestor(cls, sha: str, cwd: Path = ROOT) -> tuple[int, bool]:
         """`git merge-base --is-ancestor` 的三种退出码必须分开读。
 
         0   是祖先
@@ -506,19 +506,74 @@ class TestAuditBaseline:
         HEAD 自己也没有父提交，跨越 shallow 边界算不出可达性。那只是把 128
         换成 1，仓库照样锁死。
 
-        所以浅克隆下**补全历史再判**（实测 3.7s / +7MB，只在浅克隆里付一次）。
+        所以浅克隆下**补全历史再判**。只取提交记录、不取目录树与文件内容（`--filter=tree:0`）：判可达性只要这些；
+        2026-12-19 实测 4.7s / +5MB，连内容一起取是 17.8s / +98MB，后者在合并组里拖满 300 秒没取完
+        （run 50373588827）。断流 30 秒就放弃这一次，最多试 3 次；**仍失败就如实报「下载失败」并判红**，
+        不能当成「提交取不到」，也不放行。
         不把 128 判成 skip：一条在 CI 上从没执行过的判据，是用假绿换真红；
         也不给 `backend-fast` 加 `fetch-depth: 0`，那会把代价记在每个 job 上。
 
         返回 (退出码, 是否补全过历史)。
         """
-        rc = cls._git("merge-base", "--is-ancestor", sha, "HEAD").returncode
-        shallow = cls._git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+        rc = cls._git("merge-base", "--is-ancestor", sha, "HEAD", cwd=cwd).returncode
+        shallow = cls._git("rev-parse", "--is-shallow-repository", cwd=cwd).stdout.strip() == "true"
         if rc == 0 or not shallow:
             # 完整克隆里的 0/1 都是可信答案，一分钱不花。
             return rc, False
-        cls._git("fetch", "--quiet", "--unshallow")
-        return cls._git("merge-base", "--is-ancestor", sha, "HEAD").returncode, True
+        stall = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30")
+        for _ in range(3):
+            got = cls._git(*stall, "fetch", "--quiet", "--unshallow", "--filter=tree:0", cwd=cwd)
+            if got.returncode == 0:
+                break
+        else:
+            raise AssertionError(
+                f"补全历史时下载失败（git fetch 退出码 {got.returncode}，试了 3 次），没法判断审计基线：{got.stderr.strip()[-500:]}"
+            )
+        return cls._git("merge-base", "--is-ancestor", sha, "HEAD", cwd=cwd).returncode, True
+
+    @pytest.fixture
+    def shallow_clone(self, tmp_path):
+        """一个三次提交的本地仓库，和它的 `--depth=1` 克隆（CI checkout 的形状）。"""
+        origin, clone = tmp_path / "origin", tmp_path / "clone"
+        origin.mkdir()
+
+        def git(*args, cwd=origin):
+            got = self._git("-c", "user.name=t", "-c", "user.email=t@example.com", *args, cwd=cwd)
+            assert got.returncode == 0, got.stderr
+            return got.stdout.strip()
+
+        git("init", "--quiet")
+        git("config", "uploadpack.allowFilter", "true")
+        shas = []
+        for i in range(3):
+            (origin / "f.txt").write_text(str(i), encoding="utf-8")
+            git("add", "f.txt")
+            git("commit", "--quiet", "-m", f"c{i}")
+            shas.append(git("rev-parse", "HEAD"))
+        git("clone", "--quiet", "--depth=1", origin.as_uri(), str(clone))
+        return origin, clone, shas
+
+    def test_a_shallow_clone_is_completed_before_judging(self, shallow_clone):
+        """三种答案在浅克隆里都要读对：是祖先 0、不是祖先 1、哪儿都没有 128。"""
+        origin, clone, shas = shallow_clone
+        assert self._git("rev-list", "--count", "HEAD", cwd=clone).stdout.strip() == "1"
+        assert self._is_ancestor("1" * 40, clone) == (128, True)
+        assert self._is_ancestor(shas[0], clone) == (0, False)  # 上一次已经补全
+        tree = self._git("rev-parse", "HEAD^{tree}", cwd=clone).stdout.strip()
+        side = self._git(
+            *("-c", "user.name=t", "-c", "user.email=t@example.com"),
+            *("commit-tree", tree, "-m", "side"),
+            cwd=clone,
+        ).stdout.strip()
+        assert self._is_ancestor(side, clone) == (1, False)
+
+    def test_a_failed_download_is_red_and_says_so(self, shallow_clone):
+        """下载失败不是「这个提交不存在」，更不是通过。"""
+        _origin, clone, shas = shallow_clone
+        gone = (clone.parent / "gone").as_uri()
+        assert self._git("remote", "set-url", "origin", gone, cwd=clone).returncode == 0
+        with pytest.raises(AssertionError, match="下载失败"):
+            self._is_ancestor(shas[0], clone)
 
     def test_current_baseline_is_a_real_commit_in_this_history(self):
         cur = self._sha("### Current audited baseline")
