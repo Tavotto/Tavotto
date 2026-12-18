@@ -94,6 +94,8 @@ def test_hot_render_reports_hybrid_metadata(life):
 def test_preview_plan_costs_nothing_next_to_the_savefig_it_saves(life):
     """分析器进的是 render 热路径，它必须比它省下的那件事便宜几个数量级。"""
     # 上限不变，量的是分析器自己的开销：五次里最快的一次。真变慢了，每一次都会超
+    # wallclock-ok: 实测 0.047–0.061 ms（本机 10 次），合并组单次最坏 1.111 ms（run 50216703252）；
+    # 上限 = 1.0 ms（未放宽，约 16 倍实测）；反证：分析器里加 2 ms 停顿，五次全超、本用例红
     samples = life["preview_plan_ms_samples"]
     assert len(samples) == 5 and min(samples) < 1.0, samples
     # 比例取 100×（两个数量级）而不是 1000×：两边都是墙钟，满载的 Windows runner 上
