@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QuickNameBody, closeQuickName } from '@/components/NamedNodeQuickBox'
-import { Button } from '@/components/ui/Button'
+import { SQUEEZE, useTopBarSqueeze } from '@/components/topBarSqueeze'
+import { Button, type ButtonProps } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { ChevronDown } from '@/components/ui/icons'
+import { Bookmark, ChevronDown } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/Popover'
+import { Tip } from '@/components/ui/Tooltip'
+import { keyOf } from '@/lib/keymap'
 import { runManualSave } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useKeepVersionAnchor } from '@/store/keepVersionAnchor'
@@ -28,7 +31,7 @@ function useWideTopBar(): boolean {
   return wide
 }
 
-/** 「保留版本」按钮此刻在顶栏里吗（宽窗口、排版里有东西）；窄窗口时排版菜单里的「保留版本…」顶上 */
+/** 「命名排版」按钮此刻在顶栏里吗（宽窗口、排版里有东西）；窄窗口时排版菜单里的「命名排版…」顶上 */
 export function useKeepVersionButtonShown(): boolean {
   const wide = useWideTopBar()
   const hasContent = useDocumentStore(
@@ -37,7 +40,7 @@ export function useKeepVersionButtonShown(): boolean {
   return wide && hasContent
 }
 
-/** 窄窗口：排版菜单里的「保留版本…」。命名框锚到菜单触发按钮；没开成（没写成）就撤掉标记，免得串到下一次 ⌘S */
+/** 窄窗口：排版菜单里的「命名排版…」。命名框锚到菜单触发按钮；没开成（没写成）就撤掉标记，免得串到下一次 ⌘S */
 export async function keepVersionFromMenu(): Promise<void> {
   useKeepVersionAnchor.getState().setFromMenu(true)
   await runManualSave()
@@ -45,7 +48,7 @@ export async function keepVersionFromMenu(): Promise<void> {
 }
 
 /**
- * 顶栏「保留版本 ⌄」（界面精简提案第 9 条）：保存状态只报告存到了哪，留版本是它旁边单独的一颗。
+ * 顶栏「命名排版 ⌄」（界面精简提案第 9 条）：保存状态只报告存到了哪，留版本是它旁边单独的一颗。
  * 点击 = ⌘S（`runManualSave`：该写的先写完，写成了才弹命名框；没写成就把话说完，不开框）；
  * 命名框是这颗按钮的 Popover，紧贴按钮下沿——⌘S / ⌥⌘S / 命令面板打开它时也锚在这里（开关是 `timelineStore.namingOpen`）。
  * 按钮收起时（窄窗口 / 空排版）不渲染，`NamedNodeQuickBox` 退回浮动位置。
@@ -61,9 +64,25 @@ export function KeepVersionButton() {
   return <KeepVersionTrigger />
 }
 
+/**
+ * 收起后的「命名排版」：书签 + 小箭头（与版本对话框里「已命名的版本」同一个书签），名字和 ⌘S 在气泡里。
+ * 它同时是 Popover 的触发器，所以要把 Radix 塞进来的 ref 与属性原样转给按钮（`Tip` 自己不转）。
+ */
+const KeepVersionIconTrigger = forwardRef<HTMLButtonElement, ButtonProps & { label: string; tipHidden: boolean }>(
+  function KeepVersionIconTrigger({ label, tipHidden, ...props }, ref) {
+    return (
+      <Tip label={label} shortcut={keyOf('save')} suppress={tipHidden}>
+        <Button ref={ref} size="md" variant="ghost" aria-label={label} {...props} />
+      </Tip>
+    )
+  },
+)
+
 function KeepVersionTrigger() {
   const { t } = useTranslation('workspace')
   const open = useTimelineStore((s) => s.namingOpen)
+  // 顶栏放不下时（`topBarSqueeze` 第 2 级）只留书签图标
+  const iconOnly = useTopBarSqueeze() >= SQUEEZE.keepIcon
   const busyRef = useRef(false)
   const headingId = useId()
   return (
@@ -79,18 +98,34 @@ function KeepVersionTrigger() {
       width={360}
       ariaLabel={t('topbar.keepVersion')}
       trigger={
-        <Button
-          size="md"
-          variant="ghost"
-          data-keep-version
-          className="shrink-0 text-ink-2"
-          onClick={() => {
-            if (!open) void runManualSave()
-          }}
-        >
-          {t('topbar.keepVersion')}
-          <ChevronDown size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
-        </Button>
+        iconOnly ? (
+          <KeepVersionIconTrigger
+            label={t('topbar.keepVersion')}
+            tipHidden={open}
+            data-keep-version
+            data-icon-only
+            className="shrink-0 gap-0.5 px-1.5 text-ink-2"
+            onClick={() => {
+              if (!open) void runManualSave()
+            }}
+          >
+            <Bookmark size={ICON_SIZE.sm} aria-hidden />
+            <ChevronDown size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
+          </KeepVersionIconTrigger>
+        ) : (
+          <Button
+            size="md"
+            variant="ghost"
+            data-keep-version
+            className="shrink-0 text-ink-2"
+            onClick={() => {
+              if (!open) void runManualSave()
+            }}
+          >
+            {t('topbar.keepVersion')}
+            <ChevronDown size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
+          </Button>
+        )
       }
     >
       <div data-timeline-quick-name role="group" aria-labelledby={headingId} className="p-1">

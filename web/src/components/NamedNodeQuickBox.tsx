@@ -12,10 +12,10 @@ import { useKeepVersionAnchor, useQuickNameDraft } from '@/store/keepVersionAnch
 import { useTimelineStore } from '@/store/timelineStore'
 
 /**
- * 「保留当前版本」的命名框（ADR 0101 修订，2026-10-01；界面精简提案第 9 条，2026-12-15）。
+ * 「命名当前排版」的命名框（ADR 0101 修订，2026-10-01；界面精简提案第 9 条，2026-12-15）。
  *
  * 落点有两处，内容是同一份 `QuickNameBody`：
- *   - 顶栏有「保留版本」按钮（`KeepVersionButton`，宽窗口）时，框是它的 Popover，紧贴按钮下沿弹出；
+ *   - 顶栏有「命名排版」按钮（`KeepVersionButton`，宽窗口）时，框是它的 Popover，紧贴按钮下沿弹出；
  *   - 按钮收起（窄窗口 / 没有顶栏）时退回这里：浮在工作面板顶部居中（挂在 `[data-work-panel]` 内部）。
  * 两处都**不打开时间线抽屉**。回车保存、Esc / 点外面关闭；成功后关闭（`saveNamedNode` 自带状态条提示），
  * 失败（命名节点超上限的 409）那句话留在框里、名字不丢。开关是 `timelineStore.namingOpen`。
