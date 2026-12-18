@@ -21065,6 +21065,8 @@ def api_ai_capabilities():
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
+            # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认关）：设置里那一行的开关状态
+            "answer_blocks_enabled": engine_changeplan.answer_blocks_enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
             # 或有可用的 Codex / Claude Code（经 MCP 修复模式，D3）时为 true；都没有则按钮照常出现，点击走「这个问题 AI 暂时还不会修」降级
             "ai_fix_available": engine_fixsession.available(),
@@ -21152,6 +21154,22 @@ def api_ai_convert_unsandboxed():
         abort(400)
     value = engine_config.set_convert_unsandboxed_windows(body["enabled"])
     resp = jsonify({"convert_unsandboxed_windows": value})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.put("/api/ai/answer-blocks")
+def api_ai_answer_blocks_switch():
+    """设置里的开关：提问的回答用结构块呈现（`ai.answer_blocks.enabled`，默认关；ADR 0245）。只认 `{enabled: bool}`。"""
+    body = request.get_json(silent=True)
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"enabled"}
+        or not isinstance(body["enabled"], bool)
+    ):
+        abort(400)
+    value = engine_changeplan.set_answer_blocks_enabled(body["enabled"])
+    resp = jsonify({"answer_blocks_enabled": value})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

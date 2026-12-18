@@ -3614,6 +3614,12 @@ def answer_blocks_enabled() -> bool:
     return isinstance(blocks, dict) and blocks.get("enabled") is True
 
 
+def set_answer_blocks_enabled(value: bool) -> bool:
+    """设置里的开关（`PUT /api/ai/answer-blocks`，ADR 0245）：显式存布尔值（关 = `false`，不删键），回存下的值。"""
+    config.set_ai_settings({"answer_blocks": {"enabled": bool(value)}})
+    return bool(value)
+
+
 def ask_model(
     comments: object,
     manifest: object,

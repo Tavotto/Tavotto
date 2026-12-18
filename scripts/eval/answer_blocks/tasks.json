@@ -1,0 +1,30 @@
+{
+  "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。",
+  "tasks": [
+    {"id": "j1", "split": "dev", "cat": "checks", "fig": "Bars", "q": "这张图能直接投 Nature 吗？", "expect": ["checks"]},
+    {"id": "j2", "split": "dev", "cat": "checks", "fig": "Scatter", "q": "按 Cell 单栏要求还要改哪些？", "expect": ["checks"]},
+    {"id": "j3", "split": "dev", "cat": "checks", "fig": "Growth", "q": "帮我看看这张图有什么问题", "expect": ["checks"]},
+    {"id": "p1", "split": "dev", "cat": "palettes", "fig": "Growth", "q": "换成色盲友好的配色，有哪些选择？", "expect": ["palettes"]},
+    {"id": "p2", "split": "dev", "cat": "palettes", "fig": "Heat", "q": "热图用什么色带合适？", "expect": ["palettes", "options"], "note": "配色目录暂无发散色带（第二期），方案行也算对"},
+    {"id": "e1", "split": "dev", "cat": "options", "fig": "Growth", "q": "图例挡住曲线了，怎么办？", "expect": ["options"]},
+    {"id": "o1", "split": "dev", "cat": "options", "fig": "Scatter", "q": "横轴标签太挤了怎么办？", "expect": ["options"]},
+    {"id": "o2", "split": "dev", "cat": "options", "fig": "Scatter", "q": "这张图怎么改更好看？", "expect": ["options", "checks"]},
+    {"id": "c1", "split": "dev", "cat": "concept", "fig": "Bars", "q": "误差棒用 SD 还是 SEM？", "expect": ["text", "none"]},
+    {"id": "c2", "split": "dev", "cat": "concept", "fig": "Heat", "q": "颜色条要不要关于 0 对称？", "expect": ["text", "none"]},
+    {"id": "c3", "split": "dev", "cat": "concept", "fig": "Growth", "q": "纵轴什么时候该用对数坐标？", "expect": ["text", "none"]},
+    {"id": "e2", "split": "dev", "cat": "checks", "fig": "Bars", "q": "这个字号打印出来看得清吗？", "expect": ["checks", "text", "none"]},
+
+    {"id": "hj1", "split": "holdout", "cat": "checks", "fig": "Scatter", "q": "按 Science 的要求逐项检查一下这张图", "expect": ["checks"]},
+    {"id": "hj2", "split": "holdout", "cat": "checks", "fig": "Growth", "q": "投稿前帮我核对一下字号和线宽够不够", "expect": ["checks"]},
+    {"id": "hj3", "split": "holdout", "cat": "checks", "fig": "Heat", "q": "这张热图符合期刊的出图要求吗？", "expect": ["checks"]},
+    {"id": "hp1", "split": "holdout", "cat": "palettes", "fig": "Bars", "q": "柱子换一套更适合投稿的配色，推荐几套", "expect": ["palettes"]},
+    {"id": "hp2", "split": "holdout", "cat": "palettes", "fig": "Scatter", "q": "四组点的颜色太接近了，有什么配色可以选？", "expect": ["palettes"]},
+    {"id": "ha1", "split": "holdout", "cat": "ask", "fig": "Growth", "q": "帮我把这张图改成期刊要求的尺寸", "expect": ["ask"]},
+    {"id": "ha2", "split": "holdout", "cat": "ask", "fig": "Bars", "q": "统一一下全图的字体和字号", "expect": ["ask"]},
+    {"id": "ha3", "split": "holdout", "cat": "ask", "fig": "Scatter", "q": "按我们组的习惯统一这张图的字体、线宽和点的大小", "expect": ["ask"]},
+    {"id": "ho1", "split": "holdout", "cat": "options", "fig": "Bars", "q": "标题太长了，怎么处理好？", "expect": ["options"]},
+    {"id": "ho2", "split": "holdout", "cat": "options", "fig": "Scatter", "q": "图例和数据点挤在一起，有什么办法？", "expect": ["options"]},
+    {"id": "hc1", "split": "holdout", "cat": "concept", "fig": "Heat", "q": "为什么不推荐用彩虹色带？", "expect": ["text", "none"]},
+    {"id": "hc2", "split": "holdout", "cat": "concept", "fig": "Scatter", "q": "散点图的坐标轴一定要从 0 开始吗？", "expect": ["text", "none"]}
+  ]
+}

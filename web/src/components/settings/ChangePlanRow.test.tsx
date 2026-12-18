@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   setChangePlanEnabled: vi.fn(),
+  setAnswerBlocksEnabled: vi.fn(),
 }))
 
-import { setChangePlanEnabled } from '@/lib/api'
+import { setAnswerBlocksEnabled, setChangePlanEnabled } from '@/lib/api'
 import { t } from '@/i18n'
 import { useAiStore } from '@/store/aiStore'
 import { ChangePlanRow } from './ChangePlanRow'
@@ -25,15 +26,18 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const putMock = vi.mocked(setChangePlanEnabled)
+const putBlocks = vi.mocked(setAnswerBlocksEnabled)
 const label = t('settings.agents.changePlan', { ns: 'dialogs' })
 
 let host: HTMLDivElement
 let root: Root
 
-async function mount(flag: boolean | undefined) {
+async function mount(flag: boolean | undefined, blocks?: boolean) {
   const caps = capsOf([agentCaps()])
   if (flag === undefined) delete caps.change_plan_enabled
   else caps.change_plan_enabled = flag
+  if (blocks === undefined) delete caps.answer_blocks_enabled
+  else caps.answer_blocks_enabled = blocks
   useAiStore.setState({ caps, loadCaps: vi.fn(async () => {}) })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -47,6 +51,7 @@ const sw = () => document.querySelector('[data-change-plan-switch] [role="switch
 
 beforeEach(() => {
   putMock.mockReset()
+  putBlocks.mockReset()
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -81,5 +86,28 @@ describe('ChangePlanRow', () => {
     await act(async () => sw()!.click())
     await act(async () => {})
     expect(sw()?.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('结构块（ADR 0245）：老后端没这一键不出；有则在下面一行，默认关，切换调自己的接口', async () => {
+    await mount(true)
+    expect(document.querySelector('[data-answer-blocks-switch]')).toBeNull()
+    act(() => root.unmount())
+    host.remove()
+    putBlocks.mockResolvedValue({ answer_blocks_enabled: true })
+    await mount(true, false)
+    const row = document.querySelector('[data-answer-blocks-switch]')!
+    expect(row.textContent).toBe(t('settings.agents.answerBlocks', { ns: 'dialogs' }))
+    const bs = () => row.querySelector('[role="switch"]') as HTMLButtonElement
+    expect(bs().getAttribute('aria-checked')).toBe('false')
+    await act(async () => bs().click())
+    expect(putBlocks).toHaveBeenCalledWith(true)
+    expect(putMock).not.toHaveBeenCalled()
+    expect(bs().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('修改方案关着：结构块那一行不出现（结构块走的是方案这条路）', async () => {
+    await mount(false, true)
+    expect(document.querySelector('[data-change-plan-switch]')).not.toBeNull()
+    expect(document.querySelector('[data-answer-blocks-switch]')).toBeNull()
   })
 })
