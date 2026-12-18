@@ -198,23 +198,36 @@ def remember_grant(root: str | Path, script: str | None, revision: str | None) -
     写不进去不影响这次运行；回是否写成。"""
     if not script or not revision:
         return False
-    grants = dict(_grants(root))
-    grants[script] = {"schema": GRANT_SCHEMA, "revision": revision, "granted_at": time.time()}
+
+    def patch(settings: dict) -> dict:
+        raw = settings.get(GRANTS_KEY)
+        grants = dict(raw) if isinstance(raw, dict) else {}
+        grants[script] = {"schema": GRANT_SCHEMA, "revision": revision, "granted_at": time.time()}
+        return {GRANTS_KEY: grants}
+
     try:
-        config.set_project_settings(str(Path(root)), {GRANTS_KEY: grants})
+        # 读-改-写在 config 的同一把锁里：与 `set_mode` / `forget` / 撤销交错时，被清掉的记录不会被写回
+        config.update_project_settings(str(Path(root)), patch)
     except OSError:
         return False
     return True
 
 
 def forget_grants(root: str | Path, script: str | None = None) -> int:
-    """撤销记住的授权：给了脚本撤一条，没给全撤。返回撤了几条。"""
-    grants = dict(_grants(root))
-    if script:
-        removed = 1 if grants.pop(script, None) is not None else 0
-    else:
-        removed, grants = len(grants), {}
-    config.set_project_settings(str(Path(root)), {GRANTS_KEY: grants or None})
+    """撤销记住的授权：给了脚本撤一条，没给全撤。返回撤了几条。读-改-写在 config 的同一把锁里。"""
+    removed = 0
+
+    def patch(settings: dict) -> dict:
+        nonlocal removed
+        raw = settings.get(GRANTS_KEY)
+        grants = dict(raw) if isinstance(raw, dict) else {}
+        if script:
+            removed = 1 if grants.pop(script, None) is not None else 0
+        else:
+            removed, grants = len(grants), {}
+        return {GRANTS_KEY: grants or None}
+
+    config.update_project_settings(str(Path(root)), patch)
     return removed
 
 

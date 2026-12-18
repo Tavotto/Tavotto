@@ -318,3 +318,39 @@ def test_only_the_session_service_writes_or_reads_the_record():
         n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_grant_held"
     )
     assert "page" in {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
+
+
+# ---------------------------------------------------------------- 读-改-写原子：撤销不会被并发的写入复活
+
+
+def test_a_concurrent_revoke_is_not_resurrected_by_remember(tmp_path, monkeypatch):
+    """remember 读到旧记录之后、写回之前，另一个线程 `set_mode`（清记录）：最终必须是空的，不能把旧记录连同新的写回。"""
+    import threading
+    import time as _time
+
+    from tavotto.engine import config
+
+    monkeypatch.setattr(config, "config_dir", lambda: tmp_path / "cfg")
+    root = str(tmp_path / "proj")
+    assert execpolicy.remember_grant(root, "old.py", "rev-old")
+
+    read_done, release = threading.Event(), threading.Event()
+    real_time = _time.time
+
+    def slow_time():
+        # 在 remember 已读到 old.py 之后被调用：停一下，给 set_mode 一个插进来的窗口
+        read_done.set()
+        release.wait(0.5)
+        return real_time()
+
+    monkeypatch.setattr(execpolicy.time, "time", slow_time)
+    t = threading.Thread(target=execpolicy.remember_grant, args=(root, "new.py", "rev-new"))
+    t.start()
+    assert read_done.wait(5)
+    revoker = threading.Thread(target=execpolicy.set_mode, args=(root, execpolicy.MODE_SAFE_ONLY))
+    revoker.start()
+    release.set()
+    t.join(5)
+    revoker.join(5)
+    assert not t.is_alive() and not revoker.is_alive()
+    assert execpolicy.grants_listing(root) == []
