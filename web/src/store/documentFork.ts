@@ -77,14 +77,16 @@ export async function installFork(pd: ProjectDocument, beforeSwitch?: () => void
   suspendAutosaveFor(oldId)
   // 换文档前完成调用方动作；switchDocument 安装后还会读取服务端绑定。
   beforeSwitch?.()
-  const ok = await useDocumentStore.getState().switchDocument(pd, id, undefined, { projectFileDirty: dirty })
+  const ok = await useDocumentStore.getState().switchDocument(pd, id, undefined, {
+    projectFileDirty: dirty,
+    onInstalled: afterSwitch,
+  })
   finishProjectFileFork(id)
   if (!ok) {
     // 只读窗口（`windowHold`）的挂起是它自己的，不能因为分叉没成就放开
     resumeAutosaveAfterFork(oldId)
     return null
   }
-  afterSwitch()
   return id
 }
 
