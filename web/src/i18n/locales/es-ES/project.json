@@ -17,7 +17,7 @@
     "noSubdirs": "No hay subcarpetas",
     "parentDir": "Carpeta superior",
     "pathLabel": "Ruta actual",
-    "pathPlaceholder": "Escriba o pegue una ruta y pulse Enter",
+    "pathPlaceholder": "Escriba o pegue una ruta y pulse Intro",
     "projectName": "Nombre del proyecto",
     "shortcut": {
       "desktop": "Escritorio",
@@ -70,7 +70,7 @@
     "openProject": "Abrir el proyecto {{name}}",
     "opening": "Abriendo…",
     "pathLabel": "Ruta del proyecto",
-    "pathPlaceholder": "Busque proyectos o pegue una ruta y pulse Enter",
+    "pathPlaceholder": "Busque proyectos o pegue una ruta y pulse Intro",
     "recentCount": "{{count}}",
     "recentHeading": "Proyectos recientes",
     "recentLabel": "Proyectos recientes",

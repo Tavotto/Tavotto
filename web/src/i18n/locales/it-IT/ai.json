@@ -322,7 +322,7 @@
     "done": "Completato",
     "failed": "Non riuscito",
     "interrupted": "Interrotto",
-    "reverted": "Ripristinato",
+    "reverted": "Annullato",
     "running": "In esecuzione",
     "timeout": "Tempo scaduto"
   },

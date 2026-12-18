@@ -435,7 +435,7 @@
     "recoverUnavailable": "目前無法讀取這部電腦上的版面。",
     "recoverUnverified": "目前無法確認此版面是否已變更，因此未開啟。請稍後再試。列表已重新整理。",
     "recoverUnnamed": "未命名版面",
-    "saveAs": "另存為",
+    "saveAs": "另存新檔",
     "saveTitle": "另存版面",
     "saveToProject": "儲存至專案",
     "saveToProjectHint": "此版面目前只存在這部電腦上。儲存至專案後，再次儲存會更新專案中的該檔案。",

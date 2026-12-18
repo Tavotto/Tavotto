@@ -183,7 +183,7 @@
     "unpinLabel": "Rimuovi {{name}} dai preferiti"
   },
   "readOnlyPrompt": {
-    "title": "{{product}} non può scrivere in questa cartella. Vuoi salvarne una copia in una propria cartella per modificarla?",
+    "title": "{{product}} non può scrivere in questa cartella. Vuoi salvarne una copia in una tua cartella per modificarla?",
     "save": "Salva una copia…",
     "continue": "Apri in sola lettura",
     "pickTitle": "Scegli dove salvare la copia",

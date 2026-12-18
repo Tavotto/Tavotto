@@ -790,7 +790,7 @@
     "crop": "Recortar",
     "cropCancelTip": "Cancelar el recorte (Esc)",
     "cropDone": "Terminar recorte",
-    "cropDoneTip": "Terminar el recorte (Enter)",
+    "cropDoneTip": "Terminar el recorte (Intro)",
     "cropTip": "Arrastre el marco de recorte en el lienzo para encuadrar",
     "cropped": "Recortado",
     "currentAsset": "Actual",

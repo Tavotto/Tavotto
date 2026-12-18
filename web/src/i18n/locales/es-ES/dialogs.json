@@ -1499,7 +1499,7 @@
         "modelAdd": "Añadir",
         "modelDefault": "predeterminado",
         "modelDraftAria": "Nombre del modelo que se va a añadir",
-        "modelPlaceholder": "Nombre del modelo; pulse Enter para añadirlo",
+        "modelPlaceholder": "Nombre del modelo; pulse Intro para añadirlo",
         "modelRemove": "Quitar el modelo {{name}}",
         "models": "Modelos",
         "name": "Nombre",
@@ -2692,7 +2692,7 @@
     "quickNamePlaceholder": "Nombre de la versión (p. ej., “Antes del envío”)",
     "quickNameTitle": "Nombrar la composición actual",
     "quickSave": "Nombrar",
-    "scrubberLabel": "Tira de versiones: ←/→ para recorrerlas, Enter para abrir"
+    "scrubberLabel": "Tira de versiones: ←/→ para recorrerlas, Intro para abrir"
   },
   "onboarding": {
     "hintsReset": "Se restablecieron las sugerencias contextuales; cada una volverá a mostrarse una vez",
@@ -2861,12 +2861,12 @@
     "finish": "Terminar y guardar",
     "noData": "No se registró ningún arrastre, por lo que no se guardó ningún informe.",
     "notDraggable": "Ahí no hay nada que se pueda arrastrar. Pruebe en otro lugar.",
-    "pickTarget": "Haga clic en el objeto que desea probar. No mueva el mouse durante la prueba.",
+    "pickTarget": "Haga clic en el objeto que desea probar. No mueva el ratón durante la prueba.",
     "recording": "Registrando. Arrastre lo que le parezca lento, como lo haría normalmente.",
     "retrySave": "Volver a intentarlo",
     "revealFailed": "No se pudo mostrar el archivo en el gestor de archivos. Está en: {{path}}",
     "runTest": "Prueba automática",
-    "running": "Prueba automática en curso ({{pass}}/{{total}}). No mueva el mouse.",
+    "running": "Prueba automática en curso ({{pass}}/{{total}}). No mueva el ratón.",
     "saveFailed": "No se pudo escribir el informe en la carpeta de datos, por lo que aún no se guardó. Compruebe el espacio en disco y los permisos, y vuelva a intentarlo.",
     "saved": "Informe guardado. Solo contiene números (sin nombres de archivo, texto de las figuras ni rutas), por lo que puede enviarlo tal cual a los desarrolladores.",
     "saving": "Guardando el informe…",

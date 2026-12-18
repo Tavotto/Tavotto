@@ -168,7 +168,7 @@
     "connectionOk": "La conexión ya funciona. Puede reintentarlo",
     "taskFailedChanged": "El cambio se guardó, pero las comprobaciones detectaron que los datos o el resultado cambiaron. Si no es correcto, vuelva a la versión anterior.",
     "taskPartial": "El cambio se guardó, pero algunas comprobaciones no se pudieron ejecutar, por lo que el resultado no está completamente verificado.",
-    "taskRejected": "El cambio no superó las comprobaciones previas a la escritura y no se escribió en el proyecto.",
+    "taskRejected": "El cambio no superó las comprobaciones previas al volcado y no se escribió en el proyecto.",
     "unmetHeading": "Comprobaciones no superadas",
     "dataFigurePartial": "Algunas filas no son números, por lo que no se dibujaron. Se creó el script, pero el resultado no está completamente verificado.",
     "dataFigureNeedsInput": "No se pudo determinar qué columna es x y cuál es y. Indique las dos columnas en las instrucciones.",
@@ -283,9 +283,9 @@
     "answering": "Respondiendo…",
     "taskFailedChanged": "Modificado, pero no superó las comprobaciones",
     "taskPartial": "Modificado; algunas comprobaciones no se pudieron completar",
-    "taskRejected": "El cambio no superó las comprobaciones previas a la escritura; el proyecto no se modificó",
+    "taskRejected": "El cambio no superó las comprobaciones previas al volcado; el proyecto no se modificó",
     "taskVerified": "Modificado; los datos se comprobaron y no cambiaron",
-    "correcting": "El primer intento no superó las comprobaciones previas a la escritura; corrigiéndolo automáticamente…",
+    "correcting": "El primer intento no superó las comprobaciones previas al volcado; corrigiéndolo automáticamente…",
     "taskVerifiedCorrected_one": "Modificado tras una corrección automática; los datos coinciden",
     "taskVerifiedCorrected_many": "Modificado tras {{count}} correcciones automáticas; los datos coinciden",
     "taskVerifiedCorrected_other": "Modificado tras {{count}} correcciones automáticas; los datos coinciden",
@@ -394,7 +394,7 @@
       },
       "metric": {
         "duration": "Duración",
-        "cost": "Costo",
+        "cost": "Coste",
         "tokens": "Tokens",
         "modelCalls": "Llamadas al modelo",
         "toolCalls": "Llamadas a herramientas",
@@ -453,7 +453,7 @@
       "field": {
         "duration": "Duración",
         "started": "Inicio",
-        "cost": "Costo",
+        "cost": "Coste",
         "tokens": "Tokens",
         "tokensIn": "Tokens de entrada",
         "tokensOut": "Tokens de salida",
@@ -603,10 +603,10 @@
       "refresh": "Actualización del proyecto",
       "usage": "Uso",
       "usageEstimated": "Estimado (el servicio no lo comunicó)",
-      "cost": "Costo",
+      "cost": "Coste",
       "costEstimated": "Estimado según la tabla de precios ({{version}}); no es una factura",
       "firstFailure": "Primer paso que falló",
-      "costCharged": "Costo cobrado realmente por la pasarela (CNY)"
+      "costCharged": "Coste cobrado realmente por la pasarela (CNY)"
     }
   },
   "dependency": {
