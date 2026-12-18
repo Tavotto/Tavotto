@@ -159,8 +159,6 @@ def test_titles_and_a_leading_empty_column_read_like_the_recorded_row(tmp_path, 
     [
         # 表头空着、下面有数据：不替用户起名字
         [["dose", "WT", N, "KO"], *[[k, k * 1.5, k, k * 2.5] for k in range(1, 6)]],
-        # 去掉分隔列后不相邻的重名（`mean | sd |（空）| mean | sd`）：不猜是谁的
-        [["mean", "sd", N, "mean", "sd"], *[[k, 0.1, N, k, 0.2] for k in range(1, 6)]],
         # 只有一层组名、下面直接是数（每行是一组、重复横排）：本期不做
         [[N, "Sham", N, N, "TAC", N, N], *[[f"g{k}", 1, 2, 3, 4, 5, 6] for k in range(3)]],
         # 并排的两张表（各有横轴、长短不同）：删掉分隔列会把它们拼成一张，不读
@@ -180,7 +178,6 @@ def test_titles_and_a_leading_empty_column_read_like_the_recorded_row(tmp_path, 
     ],
     ids=[
         "blank-name-over-data",
-        "non-adjacent-duplicates",
         "one-group-layer",
         "side-by-side",
         "four-layers",

@@ -252,7 +252,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-15 占比图（ADR 0178 修订）：公共模块多了 `share_data`（只有占比图脚本才调它；别的图一个像素不变）→ 这一个
 #: 2026-12-15 热图（ADR 0178 修订）：公共模块多了 `matrix_data`（只有热图脚本才调它；别的图一个像素不变）→ 这一个
 #: 2026-12-17 XLSX 表头有两三层 / 夹着整列为空的分隔列（ADR 0246）：公共模块多了 `layered_table`，`read_xlsx` 多一个可选的 `layers` 参数，内嵌的 `xlsxread` 记下横向合并的单元格（只在这种表上写进脚本；别的脚本文本与图都不变）→ 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_d062a766.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_d2431b5e.py"
 
 
 # =========================================================================== 接口
