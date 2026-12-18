@@ -49,7 +49,7 @@ export function TextStyleBar({
   panel: PanelObject
   element: ManifestElement
   className?: string
-  /** 标签列宽：属性页显式传 `LABEL_W`（与 FieldRow 同一条竖线），快捷编辑弹层用默认的 72 */
+  /** 标签列宽：属性页显式传 `LABEL_W`（与 FieldRow 同一条竖线），快捷编辑弹层用默认的行网格，外面包 `QUICK_EDIT_ROWS` */
   labelWidth?: RowLabelWidth
 }) {
   useTranslation('inspector')

@@ -35,6 +35,7 @@ import { figureTextCodec } from '@/lib/richEditor'
 import { figureMathFamily, mathFontFollow } from '@/lib/figureMathFont'
 import { TextSelection } from 'prosemirror-state'
 import { hasTextStyleBar, TextStyleBar } from '@/components/inspector/TextStyleBar'
+import { QUICK_EDIT_ROWS } from '@/components/inspector/layout'
 import { Button } from '@/components/ui/Button'
 import { MenuButton } from '@/components/ui/Menu'
 import { NumberField } from '@/components/ui/Input'
@@ -228,7 +229,7 @@ function ElementPopover({
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos.x, top: pos.y }}
       className={cn(
-        'fixed z-dialog w-[268px] rounded-lg bg-surface p-1',
+        'fixed z-dialog w-[288px] rounded-lg bg-surface p-1',
         // 12px：与菜单项同档（M2）。此前整块 11，而里面的数字框是 12
         'text-sm text-ink shadow-pop data-[state=open]:animate-pop-in data-[state=closed]:pointer-events-none data-[state=closed]:animate-pop-out',
       )}
@@ -244,10 +245,19 @@ function ElementPopover({
 /* -------------------------------------------------------------------------- */
 
 /** 组头：与 `ui/Menu` 的 `MenuLabel` / `MenuHeading` 同一个形（11 / 500 / ink-2） */
-function Head({ children }: { children: ReactNode }) {
-  return (
-    <div className="truncate px-2 py-1 text-xs font-medium text-ink-2" title={String(children)}>
+function Head({ children, slotRef }: { children: ReactNode; slotRef?: (el: HTMLElement | null) => void }) {
+  const name = (
+    <div className="min-w-0 truncate px-2 py-1 text-xs font-medium text-ink-2" title={String(children)} data-quick-head>
       {children}
+    </div>
+  )
+  if (!slotRef) return name
+  // 有文字框时，格式条就排在名字右边（同一行、右缘对齐下面的控件）：两者在同一个 flex 行里，盖不住名字。
+  // 行高固定 28：焦点进出文字框、格式条出没时卡片不跳
+  return (
+    <div className="mb-0.5 flex h-7 items-center justify-between gap-1 pr-1.5">
+      {name}
+      <div ref={slotRef} className="shrink-0" />
     </div>
   )
 }
@@ -296,6 +306,7 @@ function ElementQuick({
   const selectedGids = useUiStore((s) => s.selectedGids)
   // 「创建副本」要读锚点、写位置：只认权威（exact）清单（ADR 0017）；正在重渲染时置灰，不拿旧清单算
   const exact = useExactPanelManifest(panel)
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
   const el = manifest?.elements.find((e) => e.gid === target.gid)
   // 从元素树选中的真实组（ADR 0102，`Manifest.groups`）不在元素表里：右键它的组框手柄时目标是组 gid
   // （Codex #833）。组没有自己的样式字段，弹层只说它是谁、给「全部属性」——不把一个不存在的元素当目标关掉
@@ -381,10 +392,13 @@ function ElementQuick({
 
   return (
     <>
-      <Head>{field('text') ? engineCategory(el.label) : engineLabel(el.label)}</Head>
+      <Head slotRef={field('text') ? setBarSlot : undefined}>
+        {field('text') ? engineCategory(el.label) : engineLabel(el.label)}
+      </Head>
 
       {field('text') && (
         <TextContentRow
+          barSlot={barSlot}
           read={read}
           mathFamily={figureMathFamily(panel, el, String(read('text') ?? ''))}
           write={(prop, value, immediate) => {
@@ -407,7 +421,7 @@ function ElementQuick({
         />
       )}
       {hasTextStyleBar(el) && (
-        <div className="px-1.5 py-1">
+        <div className={cn('px-1.5 py-1', QUICK_EDIT_ROWS)}>
           <TextStyleBar panel={panel} element={el} />
         </div>
       )}
@@ -548,11 +562,14 @@ function engineCategory(label: string): string {
  * Enter 提交并关闭，⌥/⌘/Ctrl+Enter 换行，Esc 由弹层统一接管。
  */
 function TextContentRow({
+  barSlot,
   read,
   mathFamily,
   write,
   close,
 }: {
+  /** 格式条落在标题行里的位置 */
+  barSlot: HTMLElement | null
   read: (prop: string) => unknown
   /** 公式块与源码预览按它排（`figureMathFamily`：图上画公式的那张脸） */
   mathFamily: string
@@ -577,6 +594,7 @@ function TextContentRow({
           return true
         }}
         testId="quick-edit-text"
+        barSlot={barSlot}
         extra={<TextCaseMenu text={text} onChange={(next) => write('text', next, true)} />}
       />
     </div>

@@ -28,6 +28,19 @@ export const INSPECTOR_CONTROL_X = 'pl-[calc(var(--insp-label,88px)+0.5rem)] pr-
 /** 半列控件：控件列的一半（两个半列之间是 Row 的 6px 间距） */
 export const INSPECTOR_HALF = 'w-[calc((100%-0.375rem)/2)] shrink-0'
 
+/**
+ * 图内元素快捷编辑弹层里的行网格：卡片只有 288 宽，常驻在右边的状态槽会让控件列少 28px、右缘也对不齐文字框，
+ * 英文字体名只剩 22px。这里把恢复钮收进标签列的右端（改值照样不挤动控件），控件列一直伸到卡片内容右缘。
+ * 标签列 = 标签 + 20px 恢复钮：中文两个字 46，别的语言 60。
+ */
+export const QUICK_EDIT_ROWS = cn(
+  '[--insp-label:3.75rem] [:lang(zh)_&]:[--insp-label:2.875rem]',
+  '[&_[data-row-grid]]:grid-cols-[var(--insp-label)_minmax(0,1fr)]',
+  '[&_[data-row-grid]>*]:col-start-2 [&_[data-row-grid]>*]:row-start-1',
+  '[&_[data-row-grid]>[data-row-label]]:col-start-1 [&_[data-row-grid]>[data-row-label]]:pr-5',
+  '[&_[data-row-grid]>[data-row-status]]:col-start-1 [&_[data-row-grid]>[data-row-status]]:justify-self-end',
+)
+
 /** 标签列同宽的类名，给不走 `Row`（自己排的开关行 / 列表行）的地方用 */
 export const INSPECTOR_LABEL_COL = 'w-[var(--insp-label,88px)]'
 
