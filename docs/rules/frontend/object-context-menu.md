@@ -49,7 +49,8 @@ order: 130
   目标图不在画布上时「同步并写回」走标准 `WriteBackDialog`（`detached`），不许在这里再长出第二条写回路径。
 * **图内元素弹层的排版**（2026-12-18）：文字元素的格式条排在标题行里、元素名右边（`RichTextField barSlot`，圆角矩形轨槽），
   不浮在卡片上，所以盖不住名字；属性页的文字框仍是浮动胶囊。样式行包 `QUICK_EDIT_ROWS`：恢复钮收进标签列右端，
-  控件列伸到卡片内容右缘，与文字框、格式条同一条右边线。看护 `e2e/quick-edit-layout.spec.ts`。
+  控件列伸到卡片内容右缘，与文字框、格式条同一条右边线；颜色行与属性页一样带色号框与取色面板（`useRichColorHost`），
+  色号框里的 Esc 只放弃输入、取色面板开着时 Esc 只收面板，都不关弹层。看护 `e2e/quick-edit-layout.spec.ts`。
 * 不可用的项用 `MenuItem.reason` 常驻原因，不用 tooltip（禁用项收不到指针）。
 * **图内元素弹层的「选中全部同类（N 个）」**（ADR 0037 2026-11-23 修订节）：分隔线下第一项（`data-quick-item="select-same-kind"`），
   同一张图里同 `role`、能进多选的元素一次选中，右键的那个排最后（主选），并切到「属性」页签。判据只在 `lib/elementGeom.sameKindGids` /

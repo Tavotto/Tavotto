@@ -38,24 +38,29 @@ const measure = (page: Page) =>
     }
   })
 
+const openLegendCard = async (app: () => Promise<{ baseURL: string }>, page: Page) => {
+  const a = await app()
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await page.goto(a.baseURL)
+  await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
+  await waitForFigureEdit(page)
+  const at = await page.locator('[data-element-svg] [id="axes_0.legend.texts_0"]').evaluate((n) => {
+    const r = n.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  })
+  await page.mouse.dblclick(at.x, at.y)
+  const popover = page.locator('[data-quick-popover]')
+  await expect(page.locator('[data-rich-pill]')).toBeVisible()
+  await expect.poll(() => popover.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+  return popover
+}
+
 for (const locale of ['zh-CN', 'en-US'] as const) {
   test.describe(locale, () => {
     test.use({ locale })
 
     test(`快捷编辑弹层：格式条不盖元素名，控件右缘对齐，恢复钮不压标签（${locale}）`, async ({ app, page }) => {
-      const a = await app()
-      await page.setViewportSize({ width: 1500, height: 950 })
-      await page.goto(a.baseURL)
-      await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
-      await waitForFigureEdit(page)
-      const at = await page.locator('[data-element-svg] [id="axes_0.legend.texts_0"]').evaluate((n) => {
-        const r = n.getBoundingClientRect()
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
-      })
-      await page.mouse.dblclick(at.x, at.y)
-      const popover = page.locator('[data-quick-popover]')
-      await expect(page.locator('[data-rich-pill]')).toBeVisible()
-      await expect.poll(() => popover.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+      const popover = await openLegendCard(app, page)
 
       const m = await measure(page)
       expect(m.headCut, '元素名应当完整').toBe(false)
@@ -104,3 +109,29 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     })
   })
 }
+
+test('快捷编辑弹层的色号框：右缘对齐、回车生效、Esc 放弃输入不关卡片，取色面板的 Esc 只收面板', async ({ app, page }) => {
+  const popover = await openLegendCard(app, page)
+  const hex = popover.locator('[data-prop="color"] [data-color-hex]')
+  await expect(hex).toBeVisible()
+  const right = (sel: string) => popover.locator(sel).evaluate((n) => n.getBoundingClientRect().right)
+  expect(Math.abs((await right('[data-prop="color"] [data-color-hex]')) - (await right('[data-rich-mode]')))).toBeLessThanOrEqual(0.5)
+
+  await hex.fill('#C0392B')
+  await hex.press('Enter')
+  await expect(popover.locator('[data-prop="color"] [data-reset-prop]')).toBeVisible()
+  await expect(hex).toHaveValue('#C0392B')
+
+  // 打到一半恰好是合法的三位简写：Esc 必须放弃它，而不是随失焦写进去
+  await hex.fill('#0af')
+  await hex.press('Escape')
+  await expect(hex).toHaveValue('#C0392B')
+  await expect(popover).toHaveAttribute('data-state', 'open')
+
+  await popover.locator('[data-prop="color"] [data-color-swatch]').click()
+  const panel = page.locator('[data-popover]')
+  await expect(panel).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(popover).toHaveAttribute('data-state', 'open')
+})

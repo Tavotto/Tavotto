@@ -36,6 +36,8 @@ import { figureMathFamily, mathFontFollow } from '@/lib/figureMathFont'
 import { TextSelection } from 'prosemirror-state'
 import { hasTextStyleBar, TextStyleBar } from '@/components/inspector/TextStyleBar'
 import { QUICK_EDIT_ROWS } from '@/components/inspector/layout'
+import { useRichColorHost } from '@/components/inspector/documentColors'
+import { ColorFieldContext } from '@/components/ui/colorPalette'
 import { Button } from '@/components/ui/Button'
 import { MenuButton } from '@/components/ui/Menu'
 import { NumberField } from '@/components/ui/Input'
@@ -187,12 +189,15 @@ function ElementPopover({
       // 焦点陷阱（2026-10-07 设计审计 §10.1）：Tab 在弹层里转圈，不掉回画布 / 页面后面那一串控件——
       // 它是一个对话框（role=dialog），Tab 出去了用户就找不回来，Esc 也没人接
       // 文字框的浮动格式条挂在 body 的 portal 里（不被弹层裁掉）：它自己管 Tab / Esc（Esc 先回框），这里不插手
-      if ((e.target as Element | null)?.closest?.('[data-rich-pill]')) return
+      // 取色面板同理（Radix 管它的 Tab / Esc：Esc 只收面板）
+      if ((e.target as Element | null)?.closest?.('[data-rich-pill], [data-popover]')) return
       if (e.key === 'Tab') {
         trapTab(e, ref.current)
         return
       }
       if (e.key !== 'Escape') return
+      // 色号框里的 Esc = 放弃这次输入：这里先关弹层的话，失焦会把打了一半的色号提交进去
+      if ((e.target as Element | null)?.closest?.('[data-color-hex]')) return
       e.preventDefault()
       e.stopPropagation()
       close()
@@ -422,7 +427,9 @@ function ElementQuick({
       )}
       {hasTextStyleBar(el) && (
         <div className={cn('px-1.5 py-1', QUICK_EDIT_ROWS)}>
-          <TextStyleBar panel={panel} element={el} />
+          <RichColors>
+            <TextStyleBar panel={panel} element={el} />
+          </RichColors>
         </div>
       )}
       {isGeometric(el) && <GeomControls panel={panel} el={el} />}
@@ -509,6 +516,11 @@ function ElementQuick({
       </MenuButton>
     </>
   )
+}
+
+/** 里面的颜色字段带可编辑的色号与取色面板，与属性页同一份 */
+function RichColors({ children }: { children: ReactNode }) {
+  return <ColorFieldContext.Provider value={useRichColorHost()}>{children}</ColorFieldContext.Provider>
 }
 
 /** 「粘贴」/「粘贴为标注」：已知剪贴板里没有本工具的对象时置灰（读不出来 = 不知道 = 可点）。 */
