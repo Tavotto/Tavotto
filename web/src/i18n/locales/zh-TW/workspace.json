@@ -1257,7 +1257,7 @@
     "renameDocument": "重新命名版面…",
     "saveConflict": "已在他處變更",
     "saveDirty": "尚未儲存的變更",
-    "saveDocumentAs": "將版面另存新檔…",
+    "saveDocumentAs": "另存為新版面…",
     "saveError": "無法儲存",
     "saveLocal": "已儲存",
     "saveLocalAt": "已於 {{time}} 儲存",

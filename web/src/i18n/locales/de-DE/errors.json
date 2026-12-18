@@ -219,7 +219,7 @@
     "svg_source_unavailable": "Die Export-Momentaufnahme der gespeicherten Abbildung ist nicht verfügbar. Öffnen Sie die aktuelle Abbildung und speichern Sie das Layout erneut.",
     "native_input_not_pending": "Das Skript wartet nicht auf diese Eingabe (sie wurde möglicherweise in einem anderen Fenster beantwortet, oder das Skript ist beendet).",
     "native_input_invalid": "Diese Antwort kann nicht an das Skript übergeben werden: {{reason}}",
-    "native_process_not_owned": "Sie haben dieses Skript in einem Terminal gestartet, daher stoppt Tavotto es nicht. Drücken Sie in diesem Terminal Ctrl+C.",
+    "native_process_not_owned": "Sie haben dieses Skript in einem Terminal gestartet, daher stoppt Tavotto es nicht. Drücken Sie in diesem Terminal Strg+C.",
     "native_session_ended": "Diese Tavotto-Run-Sitzung ist beendet.",
     "native_session_not_at_barrier": "Das Skript läuft und wartet auf die nächste Matplotlib-Figure. Die Bearbeitung ist wieder möglich, sobald es anhält.",
     "native_session_offline": "Die Ausführung, die diese Abbildung erzeugt hat, ist beendet. Führen Sie das Skript erneut aus, um weiter zu bearbeiten.",

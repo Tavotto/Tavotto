@@ -1351,7 +1351,7 @@
     "ellipse": "Arrastre para dibujar una elipse. Esc para cancelar.",
     "eyedropper": "Haga clic en cualquier elemento del lienzo para aplicar sus colores a la selección; Esc para salir",
     "line": "Arrastre para dibujar una línea. Esc para cancelar.",
-    "pen": "Haga clic para añadir un punto de esquina o arrastre para crear un punto suave; haga clic en el punto inicial para cerrar, o pulse Intro o Esc para terminar",
+    "pen": "Haga clic para añadir un punto de esquina o arrastre para crear un punto suave; haga clic en el punto inicial para cerrar, o pulse Enter o Esc para terminar",
     "polygon": "Arrastre para dibujar un polígono; Esc para cancelar",
     "rect": "Arrastre para dibujar un rectángulo. Esc para cancelar.",
     "star": "Arrastre para dibujar una estrella; Esc para cancelar",
