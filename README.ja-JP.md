@@ -265,7 +265,7 @@ Windows インストーラーおよびインストールされるすべてのプ
 
 ## コントリビュート
 
-Issue の起票や Pull Request を歓迎します。変更の検証方法、コードベースが守る境界、Contributor License Agreement（CLA）の仕組みは [CONTRIBUTING.md](CONTRIBUTING.md) にまとめています。初回 PR を作成すると、CI から [cla.tavotto.com](https://cla.tavotto.com) にて GitHub アカウントでオンライン署名する案内が表示されます。バグ報告の際は、**「設定 → ヘルプと診断 → 診断情報をエクスポート」**を使うと、キーや個人パスをマスクした状態で必要な情報をまとめて収集できます。デスクトップアプリでは、GitHub アカウントがなくても**「ヘルプ → 問題を報告」**から作者へ直接連絡できます。
+Issue の起票や Pull Request を歓迎します。変更の検証方法、コードベースが守る境界、Contributor License Agreement（CLA）の仕組みは [CONTRIBUTING.md](CONTRIBUTING.md) にまとめています。初回 PR を作成すると、CI から [cla.tavotto.com](https://cla.tavotto.com) にて GitHub アカウントでオンライン署名する案内が表示されます。バグ報告の際は、**「設定 → ヘルプと診断 → 診断情報をエクスポート」**を使うと、キーや個人パスをマスクした状態で必要な情報をまとめて収集できます。デスクトップアプリでは、GitHub アカウントがなくても**「Help → Report an Issue」**から作者へ直接連絡できます。
 
 **コントリビューター向け：ソースからの開発。** これは Tavotto 本体を改修するための手順であり、通常インストールに失敗した際の代替手段ではありません（UI のビルドには node と pnpm が必要です）。
 

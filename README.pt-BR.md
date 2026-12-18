@@ -265,7 +265,7 @@ O instalador para Windows e todos os arquivos de programa instalados por ele sã
 
 ## Contribuir
 
-Issues e pull requests são bem-vindos. O arquivo [CONTRIBUTING.md](CONTRIBUTING.md) descreve como verificar alterações, quais limites a base de código preserva e como funciona o Acordo de Licença de Contribuidor (CLA). Ao abrir seu primeiro PR, a CI solicitará a assinatura online com sua conta GitHub em [cla.tavotto.com](https://cla.tavotto.com). Ao relatar um bug, **Configurações → Ajuda e diagnóstico → Exportar diagnóstico** reúne as informações geralmente necessárias, já com chaves e caminhos pessoais removidos. No aplicativo desktop, **Ajuda → Relatar um problema** envia a mensagem ao autor sem exigir conta no GitHub.
+Issues e pull requests são bem-vindos. O arquivo [CONTRIBUTING.md](CONTRIBUTING.md) descreve como verificar alterações, quais limites a base de código preserva e como funciona o Acordo de Licença de Contribuidor (CLA). Ao abrir seu primeiro PR, a CI solicitará a assinatura online com sua conta GitHub em [cla.tavotto.com](https://cla.tavotto.com). Ao relatar um bug, **Configurações → Ajuda e diagnóstico → Exportar diagnóstico** reúne as informações geralmente necessárias, já com chaves e caminhos pessoais removidos. No aplicativo desktop, **Help → Report an Issue** envia a mensagem ao autor sem exigir conta no GitHub.
 
 **Contribuidores: desenvolvimento a partir do código-fonte.** Este caminho destina-se apenas a modificar o próprio Tavotto, nunca como alternativa para uma instalação comum que falhou (requer node e pnpm para compilar a interface):
 

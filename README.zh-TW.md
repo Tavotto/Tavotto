@@ -265,7 +265,7 @@ Windows 安裝程式及其安裝的所有程式檔案皆已加上程式碼簽章
 
 ## 參與貢獻
 
-歡迎提出 issue 與 pull request。變更驗證方式、程式碼庫維護的架構邊界，以及貢獻者授權協議（CLA）運作說明皆詳載於 [CONTRIBUTING.md](CONTRIBUTING.md)。當您首次建立 PR 時，CI 會引導您前往 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 帳號線上簽署。回報錯誤時，透過**設定 → 說明與診斷 → 匯出診斷資訊**即可一次收集常見排查資料（已自動去除金鑰與個人路徑）。在桌面版中，也可經由**說明 → 回報問題**直接聯繫作者，無須 GitHub 帳號。
+歡迎提出 issue 與 pull request。變更驗證方式、程式碼庫維護的架構邊界，以及貢獻者授權協議（CLA）運作說明皆詳載於 [CONTRIBUTING.md](CONTRIBUTING.md)。當您首次建立 PR 時，CI 會引導您前往 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 帳號線上簽署。回報錯誤時，透過**設定 → 說明與診斷 → 匯出診斷資訊**即可一次收集常見排查資料（已自動去除金鑰與個人路徑）。在桌面版中，也可經由**Help → Report an Issue**直接聯繫作者，無須 GitHub 帳號。
 
 **貢獻者：從原始碼開發。** 此流程僅供修改 Tavotto 本身，絕非一般安裝失敗時的替代方案（建置前端介面需要 node 與 pnpm）：
 

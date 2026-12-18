@@ -265,7 +265,7 @@ El instalador de Windows y cada archivo ejecutable que instala cuentan con firma
 
 ## Cómo contribuir
 
-Los informes de errores y las solicitudes de extracción (PR) son bienvenidos. [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo verificar un cambio, qué límites arquitectónicos preserva el código base y cómo funciona el Acuerdo de Licencia de Colaborador (CLA). Cuando abra su primera PR, CI le solicitará firmarlo en línea con su cuenta de GitHub en [cla.tavotto.com](https://cla.tavotto.com). Al informar un fallo, **Configuración → Ayuda y diagnóstico → Exportar diagnóstico** recopila lo que suele necesitarse, con claves y rutas personales ya redactadas. En la aplicación de escritorio, **Ayuda → Informar de un problema** permite contactar con el autor sin necesidad de cuenta de GitHub.
+Los informes de errores y las solicitudes de extracción (PR) son bienvenidos. [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo verificar un cambio, qué límites arquitectónicos preserva el código base y cómo funciona el Acuerdo de Licencia de Colaborador (CLA). Cuando abra su primera PR, CI le solicitará firmarlo en línea con su cuenta de GitHub en [cla.tavotto.com](https://cla.tavotto.com). Al informar un fallo, **Configuración → Ayuda y diagnóstico → Exportar diagnóstico** recopila lo que suele necesitarse, con claves y rutas personales ya redactadas. En la aplicación de escritorio, **Help → Report an Issue** permite contactar con el autor sin necesidad de cuenta de GitHub.
 
 **Colaboradores: desarrollo desde el código fuente.** Esta vía es exclusivamente para modificar Tavotto, nunca una alternativa ante una instalación habitual fallida (requiere node y pnpm para compilar la interfaz):
 
