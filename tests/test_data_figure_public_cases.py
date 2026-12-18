@@ -28,9 +28,9 @@ def test_every_file_is_attributed_and_nothing_else_is_in_the_folder():
         assert f"| {c['id']} | `{c['file']}` |" in sources, c["id"]
 
 
-def test_both_splits_are_used():
-    splits = [c["split"] for c in CASES]
-    assert set(splits) == set(PUB.SPLITS)
+def test_every_split_is_known():
+    """试点 15 张已被看过、且据它讨论过设计：全部是开发集（ADR 0247 决定 8）；真正的留出集在补齐 60 张时另收。"""
+    assert {c["split"] for c in CASES} <= set(PUB.SPLITS)
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
