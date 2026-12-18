@@ -500,52 +500,14 @@ export function SaveStateLabel() {
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
   // 「始终保存」下状态只报告保存位置：落定了就没有事可做，只有还没写完 / 写失败时点它才有处理（冲刷 + 把话说完）
   const nothingToSave = legacySaveUi ? !!bound && !bound.dirty && settled && !revealPending : settled && !revealPending
-  if (squeeze >= SQUEEZE.saveTime) {
-    // 收起：图标（进行中是小圆点）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
-    // 时间用等宽数字，分钟变了格宽也不动；存进项目的那几句没有时间，第一级起就只留 ✓
-    const time =
-      squeeze < SQUEEZE.saveIcon && !bound && !legacySaveUi && !projectReadOnly && lastPersisted
-        ? formatTime(lastPersisted)
-        : null
-    return (
-      <span
-        data-save-state
-        data-save-destination={bound ? 'project' : 'local'}
-        data-save-shown={shownState}
-        data-save-compact={time ? 'time' : 'icon'}
-        className="flex h-6 shrink-0 items-center"
-        title={`${text} · ${title}`}
-      >
-        <button
-          type="button"
-          data-save-button
-          aria-description={title}
-          aria-disabled={nothingToSave || undefined}
-          onClick={() => {
-            if (!nothingToSave) void runStatusSave()
-          }}
-          className={cn(
-            'flex h-6 shrink-0 items-center gap-1 rounded-full px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
-            time && 'pr-2',
-            !nothingToSave && 'hover:bg-surface-hover hover:text-ink-2',
-          )}
-        >
-          <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-            {revealPending ? <span className="size-1.5 rounded-full bg-ink-3" /> : <SettledIcon size={ICON_SIZE.sm} />}
-          </span>
-          {time && (
-            <span aria-hidden className="tabular-nums">
-              {time}
-            </span>
-          )}
-          <span data-save-text className="sr-only">
-            {text}
-          </span>
-        </button>
-        {live}
-      </span>
-    )
-  }
+  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是小圆点）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
+  // 时间用等宽数字，分钟变了格宽也不动；存进项目的那几句没有时间，第一级起就只留 ✓。
+  // 收起与展开是同一颗按钮（同一个置灰条件、同一处点击），只换外形与里面的字
+  const compact = squeeze >= SQUEEZE.saveTime
+  const time =
+    compact && squeeze < SQUEEZE.saveIcon && !bound && !legacySaveUi && !projectReadOnly && lastPersisted
+      ? formatTime(lastPersisted)
+      : null
   return (
     // 根仍是 span（与出事分支同种元素：播报区 `live` 是早已挂着的同一个节点，Codex #947），里面一颗整枚芯片大的按钮：
     // 点击 = `runStatusSave`（本机那份先写、绑了项目文件就写回；应急回退时开着项目没文件才弹「存进项目」命名框）。
@@ -554,8 +516,9 @@ export function SaveStateLabel() {
       data-save-state
       data-save-destination={bound ? 'project' : 'local'}
       data-save-shown={shownState}
+      data-save-compact={compact ? (time ? 'time' : 'icon') : undefined}
       // 不收缩：放不下时让顶栏量得出来、按 `topBarSqueeze` 收起，而不是把字截成「Gesp…」
-      className="flex h-6 shrink-0 items-center max-[899px]:min-w-0 max-[899px]:shrink"
+      className={cn('flex h-6 shrink-0 items-center', !compact && 'max-[899px]:min-w-0 max-[899px]:shrink')}
       title={`${text} · ${title}`}
     >
       <button
@@ -567,38 +530,55 @@ export function SaveStateLabel() {
           if (!nothingToSave) void runStatusSave()
         }}
         className={cn(
-          'group/save relative flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full pl-2.5 max-[899px]:px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
-          !nothingToSave && 'hover:text-ink-2 max-[899px]:hover:bg-surface-hover',
+          compact
+            ? 'flex h-6 shrink-0 items-center gap-1 rounded-full px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring'
+            : 'group/save relative flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full pl-2.5 max-[899px]:px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
+          compact && time && 'pr-2',
+          !nothingToSave && compact && 'hover:bg-surface-hover hover:text-ink-2',
+          !nothingToSave && !compact && 'hover:text-ink-2 max-[899px]:hover:bg-surface-hover',
         )}
       >
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
           {revealPending ? (
-            <span className="size-1.5 rounded-full bg-ink-3 min-[900px]:hidden" />
+            <span className={cn('size-1.5 rounded-full bg-ink-3', !compact && 'min-[900px]:hidden')} />
           ) : (
             <SettledIcon size={ICON_SIZE.sm} />
           )}
         </span>
-        <span className="grid min-w-0 items-center text-left">
-          <span
-            data-save-text
-            className={cn(
-              'relative col-start-1 row-start-1 inline-flex h-6 w-fit max-w-full items-center pr-2.5 max-[899px]:sr-only',
-              !nothingToSave &&
-                'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
+        {compact ? (
+          <>
+            {time && (
+              <span aria-hidden className="tabular-nums">
+                {time}
+              </span>
             )}
-          >
-            <span className="min-[900px]:truncate">{text}</span>
-          </span>
-          {reserve.map((r) => (
-            <span
-              key={r}
-              aria-hidden
-              className="invisible col-start-1 row-start-1 hidden truncate pr-2.5 min-[900px]:block"
-            >
-              {r}
+            <span data-save-text className="sr-only">
+              {text}
             </span>
-          ))}
-        </span>
+          </>
+        ) : (
+          <span className="grid min-w-0 items-center text-left">
+            <span
+              data-save-text
+              className={cn(
+                'relative col-start-1 row-start-1 inline-flex h-6 w-fit max-w-full items-center pr-2.5 max-[899px]:sr-only',
+                !nothingToSave &&
+                  'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
+              )}
+            >
+              <span className="min-[900px]:truncate">{text}</span>
+            </span>
+            {reserve.map((r) => (
+              <span
+                key={r}
+                aria-hidden
+                className="invisible col-start-1 row-start-1 hidden truncate pr-2.5 min-[900px]:block"
+              >
+                {r}
+              </span>
+            ))}
+          </span>
+        )}
       </button>
       {live}
     </span>
