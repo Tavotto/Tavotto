@@ -150,8 +150,10 @@ def _visible(raw: object) -> list[str]:
 
 
 def _kind(row: dict) -> str | None:
-    """开结构块那次实际用上的主体：`none` = 只写了结论；None = 没出结构块（退回 / 失败）。"""
+    """开结构块那次实际用上的主体：`none` = 只写了结论；`edit` = 当修改指令直接出了修改（不是退回）；None = 没出结构块（退回 / 失败）。"""
     a = row.get("answer")
+    if row.get("ok") and not a and row.get("intent") in ("edit", "todos"):
+        return "edit"
     if not row.get("ok") or not a:
         return None
     return (a.get("main") or {}).get("kind", "none")
@@ -195,9 +197,14 @@ def report(args: argparse.Namespace) -> None:
         misuse = [r for r in concept if _kind(r) not in ("text", "none")]
         four = [r for r in rs if tasks[r["id"]]["cat"] in FOUR]
         hit = [r for r in four if _kind(r) in tasks[r["id"]]["expect"]]
+        # 「先问清」（Desk c-4613c54435）：只该出表单的题（期望只有 ask）命中率；对照指令（control）不该反问
+        ask_only = [r for r in rs if tasks[r["id"]]["expect"] == ["ask"]]
+        ask_hit = [r for r in ask_only if _kind(r) == "ask"]
+        control = [r for r in rs if tasks[r["id"]]["cat"] == "control"]
+        misask = [r for r in control if _kind(r) not in ("edit", None)]
         per_cat = {
             c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
-            for c in (*FOUR, "concept")
+            for c in (*FOUR, "concept", "control")
         }
         s = {
             "n": len(rs),
@@ -208,6 +215,8 @@ def report(args: argparse.Namespace) -> None:
             "concept_misuse": f"{len(misuse)}/{len(concept)}",
             "four_kind_hit": f"{len(hit)}/{len(four)}",
             "per_category_hit": per_cat,
+            "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
+            "control_misask": f"{len(misask)}/{len(control)}",
             "p50_sec": statistics.median(r["sec"] for r in rs),
             "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
         }
@@ -218,6 +227,10 @@ def report(args: argparse.Namespace) -> None:
             "4 概念题误用 ≤ 10%": len(misuse) <= 0.10 * max(len(concept), 1),
             "5 四类命中 ≥ 80%": len(hit) >= 0.80 * max(len(four), 1),
         }
+        if ask_only:
+            ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
+        if control:
+            ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
         if plain:
             ids = {r["id"] for r in rs}
             ps = [r["sec"] for r in plain if r["id"] in ids and r.get("ok")]
