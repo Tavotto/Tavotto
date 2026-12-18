@@ -214,6 +214,10 @@ export const adoptedDismissTimer = createDismissTimer()
 /** 撤销受管安装被拒、但窗口仍在的两种「忙」（`deprepair.undo_install`：有 worker 在执行 / native 会话在用这个环境）。 */
 const UNDO_BUSY_CODES = new Set(['dependency_install_busy', 'environment_in_use_by_native_session'])
 
+/** 在路上的那次撤销：后端会先等应用自己的短暂渲染结束（最多 8 秒），这期间再点不发第二次请求——
+ *  否则第一次成功之后，第二次会因为「已经没有可撤销的」报一句失败 */
+let undoInFlight: { epoch: number; done: Promise<string | null> } | null = null
+
 export const MANAGED_INSTALL_NOTICE_MS = 30 * 60 * 1000
 let managedNoticeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -596,26 +600,35 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     return null
   },
 
-  undoManagedInstall: async () => {
-    const epoch = projectEpoch
-    try {
-      await undoManagedInstallRequest()
-    } catch (e) {
-      if (epoch !== projectEpoch) return null
-      // 有脚本正在这个环境上运行：后端零副作用拒绝，撤销窗口仍在——通知**留着**，运行结束后再点即可
-      const code = e instanceof ApiError ? e.body?.code : undefined
-      if (typeof code === 'string' && UNDO_BUSY_CODES.has(code)) {
-        return formatMessage(msg('engine.managedInstallUndoBusy', undefined, 'errors'))
+  undoManagedInstall: () => {
+    if (undoInFlight?.epoch === projectEpoch) return undoInFlight.done
+    const undoOnce = async (epoch: number): Promise<string | null> => {
+      try {
+        await undoManagedInstallRequest()
+      } catch (e) {
+        if (epoch !== projectEpoch) return null
+        // 有脚本正在这个环境上运行：后端零副作用拒绝，撤销窗口仍在——通知**留着**，运行结束后再点即可
+        const code = e instanceof ApiError ? e.body?.code : undefined
+        if (typeof code === 'string' && UNDO_BUSY_CODES.has(code)) {
+          return formatMessage(msg('engine.managedInstallUndoBusy', undefined, 'errors'))
+        }
+        // 窗口过期 / 登记已失效：撤销入口没有下文了，收走并说一句失败
+        get().dismissManagedInstallNotice()
+        return formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors'))
       }
-      // 窗口过期 / 登记已失效：撤销入口没有下文了，收走并说一句失败
+      if (epoch !== projectEpoch) return null
       get().dismissManagedInstallNotice()
-      return formatMessage(msg('engine.managedInstallUndoFailed', undefined, 'errors'))
+      // 与「改回」同：后端已关掉本项目的会话；每个在用的面板都要按撤销后的环境重建
+      await restaleProjectRenders(epoch)
+      return null
     }
-    if (epoch !== projectEpoch) return null
-    get().dismissManagedInstallNotice()
-    // 与「改回」同：后端已关掉本项目的会话；每个在用的面板都要按撤销后的环境重建
-    await restaleProjectRenders(epoch)
-    return null
+    const mine = { epoch: projectEpoch, done: undoOnce(projectEpoch) }
+    undoInFlight = mine
+    const clear = () => {
+      if (undoInFlight === mine) undoInFlight = null
+    }
+    void mine.done.then(clear, clear)
+    return mine.done
   },
 
   refresh: async () => {

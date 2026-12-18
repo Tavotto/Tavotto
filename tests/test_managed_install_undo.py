@@ -50,6 +50,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(deprepair, "_note_unreadable_installs", lambda *a, **k: None)
     monkeypatch.setattr(deprepair, "_provider_receipt", lambda *a, **k: [])
     monkeypatch.setattr(deprepair, "_schedule_undo_expiry", lambda project: None)
+    monkeypatch.setattr(deprepair, "UNDO_IDLE_WAIT_S", 0.2)  # 一直忙的用例不必真等满 8 秒
     monkeypatch.setattr(managedenv, "python_version_of", lambda python: "3.12")
     monkeypatch.setattr(projectenv, "probe_environment", lambda python, *a, **k: {"ok": True})
     monkeypatch.setattr(deprepair, "base_python", lambda *a, **k: "/base/python")
@@ -247,6 +248,65 @@ def test_undo_refused_while_engine_worker_holds_its_lock(box, fake_pool):
     assert e.value.code == deprepair.ERROR_BUSY
     assert managedenv.active_generation(box.proj) == second
     assert workers == {"k": w} and retired == []
+
+
+@pytest.mark.parametrize("how", ["holds", "lock"])
+def test_undo_waits_out_a_short_request_instead_of_refusing(box, fake_pool, monkeypatch, how):
+    """图刚出来时应用自己的渲染还在飞：点一次「撤销」就该成功，不该让用户等它结束再点（#3134）。
+    等待期间不立 `_evicted`、不占换代租约——那条请求照常跑完。"""
+    monkeypatch.setattr(deprepair, "UNDO_IDLE_WAIT_S", 30)
+    workers, retired = fake_pool
+    second, python = _two_generations(box)
+    w = _FakeWorker(python)
+    if how == "holds":
+        w._holds = 1
+    else:
+        w.lock.acquire()
+    workers["k"] = w
+    seen: list = []
+    key = deprepair._env_key(deprepair.TARGET_MANAGED, "", box.proj)
+    real_sleep, polls = time.sleep, []
+
+    def finish_after_a_few_polls(s):
+        polls.append(s)
+        seen.append((w._evicted, managedenv.active_generation(box.proj) == second))
+        with pool.mutating_environment(key, python, shutdown=False):  # 租约没被等待的一方占着
+            pass
+        if len(polls) == 3:
+            w._holds = 0
+            if how == "lock":
+                w.lock.release()
+        real_sleep(0)
+
+    monkeypatch.setattr(deprepair.time, "sleep", finish_after_a_few_polls)
+    retire, tries = pool.retire_idle_workers_using, []
+    monkeypatch.setattr(
+        pool, "retire_idle_workers_using", lambda python: tries.append(python) or retire(python)
+    )
+    assert deprepair.undo_install(box.proj)["undone"] is True
+    assert seen == [(False, True)] * 3
+    assert len(tries) == 1  # 只在看到空闲之后才立牌，等待期间一次都不立
+    assert retired == ["k"] and managedenv.active_generation(box.proj) != second
+
+
+def test_undo_waits_out_a_short_environment_lease(box, monkeypatch):
+    """同一刻也可能是环境检查占着租约：同样等它过去，不报「有脚本正在运行」。"""
+    monkeypatch.setattr(deprepair, "UNDO_IDLE_WAIT_S", 30)
+    second, python = _two_generations(box)
+    key = deprepair._env_key(deprepair.TARGET_MANAGED, "", box.proj)
+    lease = pool.mutating_environment(key, python, shutdown=False)
+    lease.__enter__()
+    polls: list = []
+
+    def release_on_second_poll(s):
+        polls.append(s)
+        if len(polls) == 2:
+            lease.__exit__(None, None, None)
+
+    monkeypatch.setattr(deprepair.time, "sleep", release_on_second_poll)
+    assert deprepair.undo_install(box.proj)["undone"] is True
+    assert len(polls) == 2
+    assert managedenv.active_generation(box.proj) != second
 
 
 def test_a_fresh_session_lease_does_not_block_undo_and_the_late_request_is_fenced(box, fake_pool):

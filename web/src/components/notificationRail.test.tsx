@@ -554,6 +554,26 @@ describe('「已为本次运行安装 …」+「撤销」（常驻）', () => {
     expect(useUiStore.getState().statusTone).toBe('done')
   })
 
+  it('后端还在等的时候连点两次：只发一次请求，成功后不报「未能撤销」；之后新的安装照常能撤销', async () => {
+    let finish = () => {}
+    vi.mocked(undoManagedInstall)
+      .mockImplementationOnce(() => new Promise((ok) => (finish = () => ok({ undone: true, names: ['lmfit'] }))))
+      .mockRejectedValueOnce(new Error('managed_install_undo_unavailable'))
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => undoButton().click())
+    await act(async () => finish())
+    await act(async () => {})
+    expect(undoManagedInstall).toHaveBeenCalledTimes(1)
+    expect(status()?.key).toBe('engine.managedInstallUndone')
+    expect(useUiStore.getState().statusTone).toBe('done')
+    vi.mocked(undoManagedInstall).mockReset().mockResolvedValue({ undone: true, names: ['lmfit'] })
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => {})
+    expect(undoManagedInstall).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['dependency_install_busy', 'environment_in_use_by_native_session'])(
     '有脚本正在运行（%s）：说「请在运行结束后再撤销」，胶囊留着、之后还能再点',
     async (code) => {

@@ -254,7 +254,8 @@ order: 160
   登记**只对 `active == to` 且未过 `UNDO_TTL_S`（30 分钟）成立**——下一次换代（`activate` 不带 undo 即摘掉上一份）、原地改包（`_run_package_job` 成功后 `clear_undo`）、过期都使它作废，
   被保的旧代随后由 `retire_unused` 回收（提交后另起一个守护定时器在期满时回收，进程退出则留到下次换代）。
   `deprepair.undo_install(project)` 在换代租约（`mutating_environment`，`shutdown=False`）里重读登记、拒绝有 worker 在用（`pool.retire_idle_workers_using`：同一把 `pool._lock` 里**先立 `_evicted` 再判在用**，判出在用就整体放弃、牌摘回原样，否则摘出池；「在用」= 有请求在飞——EngineWorker 的 `lock` 被持有、WorkerdWorker 的 `hold()` 计数 > 0（其 `lock` 只是不持有的兼容占位）。取会话的租约 `ACQUIRE_LEASE` **不算**在用：普通渲染每次取会话都立、命中缓存就不发请求，拿它判会让跑完脚本 30 秒内的撤销全被拒。「取到了、还没发」的窗口在句柄上关：请求方先占（拿 `lock` / 进 `hold()`）再看 `_evicted`，与这里先立牌再判成对，迟到的请求一个字节不写、带 `extra["evicted"]` 换会话重来；重取前先 `envlease.wait_while_mutating` 等撤销事务交出环境租约（至多 60 秒，LRU 淘汰不占租约、立即返回），否则重取会撞上 `environment_mutating`，交接之后才落在撤销后的环境上）→ `dependency_install_busy`、
-  有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`，登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
+  **「忙」不立即拒绝**（#3134）：图刚出来时应用自己的渲染 / 环境检查还在飞，用户并没有在跑脚本；`undo_install` 在 `UNDO_IDLE_WAIT_S`（8 秒）内等它过去再试，仍忙才回。等待在换代租约之外、用只读的 `pool.busy_workers_using` 看，不许拿着租约等，也不许靠反复调 `retire_idle_workers_using` 来等（会反复立 `_evicted`）；
+  有换代 / 包操作 / native 会话 → `busy` / `in_use_by_native`（后者立即拒绝），登记失效或上一代解释器已不在 → `managed_install_undo_unavailable`（都零副作用）；
   通过后收掉新一代上的空闲 worker、`managedenv.revert_generation`（`active` 退回、账恢复、摘登记，同一次写）——首代撤销 = `active` 清空、状态 incomplete（「没有受管环境」，再装时照常建第一代）——
   然后项目环境决策仅在仍指着被撤销那一代时恢复成安装前那份、`pool.reset_worker_python` / `invalidate_project`、回收新一代。端点 `POST /api/engine/environment/undo-install`（无请求体）。
   准备报告的 `managed_install`（「已为本次运行安装 …」）在换代提交那一刻记进内存里的进度记录（`deprepair.managed_install_notice`），报告投影只读它、轮询零 I/O；
