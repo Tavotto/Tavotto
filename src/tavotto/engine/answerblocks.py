@@ -17,13 +17,12 @@ from . import palettes as palettes_mod
 
 KINDS = ("checks", "options", "palettes", "ask", "text")
 STATUSES = ("ok", "warn", "fail")
-MAX_LEAD = 80
-MAX_LABEL = 24
-MAX_VALUE = 40
-MAX_HINT = 60
-MAX_SAY = 200
-MAX_TEXT = 600
-MAX_NOTE = 160
+# 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
+# 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
+MAX_LEAD = 80  # 只用于缺结论时从解释里挑一句（`_split_lead`），不截断模型给的 lead
+HARD_CAP = 400
+MAX_LABEL = MAX_VALUE = MAX_HINT = MAX_SAY = MAX_NOTE = HARD_CAP
+MAX_TEXT = 2000
 MAX_CHECKS = 8
 MAX_OPTIONS = 4
 MAX_PALETTES = 3
@@ -208,7 +207,7 @@ def clean(raw: object) -> tuple[dict | None, str, list[str]]:
             text = _text(main.get("text"), MAX_TEXT)
             if text:
                 out["main"] = {"kind": kind, "text": text}
-    lead = _s(raw.get("lead"), MAX_LEAD)
+    lead = _s(raw.get("lead"), HARD_CAP)
     if not lead and out.get("main", {}).get("kind") == "text":
         lead, rest = _split_lead(out["main"]["text"])
         if rest:
@@ -295,6 +294,7 @@ PROMPT_RULES_HEAD = (
     '  - `palettes`——问配色 / 色带时 2–3 套配色：`{"kind": "palettes", "series": 图里的系列数, "items": [{"id": 配色目录 id, "why": 为什么（≤ 24 字）, "recommended": true（至多一个）}]}`；'
     "`id` **只能**取下面目录里的，色块由界面画，不要写色值。\n"
     '  - `ask`——要用户先定 2 个以上的参数才能往下做时：`{"kind": "ask", "fields": [{"label": 参数名, "options": [2–4 个短选项], "initial": 默认选项}], "say": 用户点「确定」时替用户说的话（选的值会接在后面）}`。\n'
+    "    修改指令缺了**图里推不出、又必须由用户定**的数值（项目没选期刊时的目标尺寸、「我们组的标准」这类没给出的数值）时，不要猜着改，也不要在文字里反问：`intent` 用 `question`，不出修改，用 `ask` 列出要定的参数（每个给 2–4 个常见取值，`initial` 选最常用的），`say` 写成补全后的那句修改指令。能从图或常规推出合理值的（如「统一字号」就统一成图里最常见的字号）照常直接改。\n"
     '  - `text`——**概念 / 原理 / 为什么**这类解释性的问题：`{"kind": "text", "text": 一段连贯的解释（≤ 120 字，可用 **粗体**；先说规律、再说这张图，不复述图上已有的文字）}`。不要把解释拆成清单或方案。\n'
     '- `next`：1–2 个下一步，`[{"label": 按钮上的字（≤ 8 字）, "say": 点了替用户说的修改指令}]`；主体已经是 `options` / `palettes` / `ask` 时不写。'
     "第一个按钮对准最要紧的那一处（清单里第一条不符合的）；结论是「不用改」「保持即可」时不写 `next`。\n"

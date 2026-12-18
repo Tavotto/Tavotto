@@ -200,3 +200,40 @@ def test_lead_missing_and_text_is_one_long_paragraph_loses_nothing():
             assert piece in md
     a, _, _ = ab.clean({"main": {"kind": "text", "text": two}})
     assert a["lead"] == "先说结论：用对数轴。"
+
+
+def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
+    """Codex P1（#3110）：提示里的字数是写法要求，规整不按它截断——超长的标题、说明、结论、清单项都原样留到界面和 Markdown 里。"""
+    long_title = "把三个处理组的柱子统一成同一种颜色并加深描边让对比更清楚"
+    long_hint = "期刊要求误差线在图注里写明是标准差、标准误还是置信区间，并且所有子图保持一致的写法，否则审稿人会追问"
+    long_lead = "还不能直接投：误差线没有写明含义，字号偏小，而且三根柱子用了三种默认颜色，看起来像三类不同的东西，建议一并改掉"
+    raw = {
+        "lead": long_lead,
+        "main": {
+            "kind": "options",
+            "items": [
+                {"title": long_title, "detail": long_hint, "say": "统一柱子颜色"},
+                {"title": "保持现状", "detail": "不改"},
+            ],
+        },
+        "note": long_hint,
+    }
+    out, md, _ = ab.clean(raw)
+    assert out["lead"] == long_lead and out["note"] == long_hint
+    assert (
+        out["main"]["items"][0]["title"] == long_title
+        and out["main"]["items"][0]["detail"] == long_hint
+    )
+    for s in (long_title, long_hint, long_lead):
+        assert s in md
+    checks = {
+        "kind": "checks",
+        "items": [{"label": long_title, "value": long_hint, "status": "warn", "hint": long_hint}],
+    }
+    out, md, _ = ab.clean({"lead": "有一处要改。", "main": checks})
+    assert out["main"]["items"][0] == {
+        "label": long_title,
+        "value": long_hint,
+        "status": "warn",
+        "hint": long_hint,
+    }

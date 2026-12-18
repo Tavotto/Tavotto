@@ -6044,6 +6044,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
+  answer_blocks_enabled?: boolean
   /**
    * 「使用你的 AI 来修复」的 AI 环境修复任务后端能不能真跑（ADR 0148 / 0149）。老后端没有；`false` = 没有内置执行器能用的 API 连接
    * （只连了命令行 AI 时也是 false）：按钮照常出现（每次失败都出），点击走「这个问题 AI 暂时还不会修」降级
@@ -6526,6 +6528,14 @@ export const setConvertUnsandboxedWindows = (enabled: boolean) =>
   })
 
 /** 设置里的开关「改图前先给我看修改方案」（`ai.change_plan.enabled`，默认开） */
+/** 设置里的开关：提问的回答用结构块呈现（ADR 0245） */
+export const setAnswerBlocksEnabled = (enabled: boolean) =>
+  jsonFetch<{ answer_blocks_enabled: boolean }>('/api/ai/answer-blocks', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+
 export const setChangePlanEnabled = (enabled: boolean) =>
   jsonFetch<{ change_plan_enabled: boolean }>('/api/ai/change-plan', {
     method: 'PUT',

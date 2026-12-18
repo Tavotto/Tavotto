@@ -1,0 +1,275 @@
+"""ADR 0245 结构块打开条件评测：真实的改图助手提问管线（`changeplan.ask_model`：同一份系统提示、元素表、校验、`call_structured`），
+只把连接换成评测用的 OpenCode Go（内置 AI 同款 `deepseek-v4.1-flash`）。
+
+    python scripts/eval/answer_blocks/harness.py run --mode blocks --reps 5 [--split holdout] [--ids hj1,ha1]
+    python scripts/eval/answer_blocks/harness.py run --mode plain --reps 2
+    python scripts/eval/answer_blocks/harness.py report results/<文件>.jsonl [--plain results/<文件>.jsonl]
+
+`run` 每次调用追加一行到 `results/<mode>-<时间>.jsonl`（含模型原样输出，**完整结果只留本机**，仓库里只提交 `report` 的汇总）。
+密钥只从 `~/.config/tavotto-eval/opencode-go.key` 读，不落盘、不打印。图是 `corpus/figs.py` 里的合成图，不含任何用户数据。
+
+`report` 按 ADR 0245「第一期打开条件」逐条判：
+  1. 屏幕缺字 = 0：模型原样写在 `answer` 里、本该显示的每一段文字，都要出现在规整后生成的 `reply` 里（编造的配色 id 单独计）；
+  2. 编造 id 去掉的项 ≤ 2%（占配色项）；
+  3. 退回 ≤ 5%（开结构块却没出结构块，或整次失败）；
+  4. 概念题误用结构块 ≤ 10%（主体不是 `text` / 只写结论）；
+  5. 四类题（清单 / 配色 / 先问清 / 方案）用上对应结构块 ≥ 80%；
+  6. P50 耗时 ≤ Markdown 的 1.5 倍（同一批题，给了 `--plain` 才判）。
+盲评（agy / 维护者）不在这里，看 `gallery` 子命令导出的页面。
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import statistics
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+HERE = Path(__file__).resolve().parent
+FOUR = ("checks", "palettes", "ask", "options")
+
+
+def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
+    ts = json.loads((HERE / "tasks.json").read_text())["tasks"]
+    return [t for t in ts if (not split or t["split"] == split) and (not ids or t["id"] in ids)]
+
+
+def run(args: argparse.Namespace) -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="answer-blocks-eval-"))
+    os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "cfg")
+    os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
+    from tavotto.engine import ai_connections, changeplan, pool
+
+    key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
+    cid, err, _ = ai_connections.add_connection(
+        {"vendor": "opencode-go", "api_key": key, "model": "deepseek-v4.1-flash"}
+    )
+    if err:
+        sys.exit(f"connection: {err}")
+    proj = tmp / "proj"
+    proj.mkdir()
+    (proj / "figs.py").write_text((HERE / "corpus" / "figs.py").read_text())
+    w = pool.one_shot("figs.py", str(proj), "main")
+    w.ensure_built()
+    tasks = _tasks(args.split, set(args.ids.split(",")) if args.ids else None)
+    manifests = {f: w.override(f, [])["manifest"] for f in sorted({t["fig"] for t in tasks})}
+
+    last: dict = {}
+    real = changeplan._CALL
+
+    def spy(**kw):
+        # 缺字检查的基准必须是模型的**原样输出**：`StructuredResult.value` 已经过 validate 规整，拿它比只能比出自己（Codex P1，#3110）
+        validate = kw["validate"]
+
+        def capture(obj):
+            last["raw"] = copy.deepcopy(obj)
+            return validate(obj)
+
+        last["raw"] = None
+        res = real(**{**kw, "validate": capture})
+        last.update(
+            inp=res.input_tokens,
+            out=res.output_tokens,
+            call_ok=res.ok,
+            reason=res.reason,
+        )
+        return res
+
+    changeplan._CALL = spy
+    path = HERE / "results" / f"{args.mode}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a") as out:
+        for rep in range(args.reps):
+            for t in tasks:
+                last.clear()
+                t0 = time.time()
+                row: dict = {"id": t["id"], "rep": rep, "mode": args.mode}
+                try:
+                    p = changeplan.ask_model(
+                        changeplan.assistant_comments(t["q"], None),
+                        manifests[t["fig"]],
+                        source="assistant",
+                        selection={"connection": cid},
+                        blocks=args.mode == "blocks",
+                    )
+                    row.update(
+                        ok=True,
+                        intent=p.get("intent"),
+                        reply=p.get("reply"),
+                        answer=p.get("answer"),
+                        dropped=p.get("answer_dropped"),
+                    )
+                except changeplan.PlanFailure as e:
+                    row.update(ok=False, code=e.args[0] if e.args else str(e))
+                row.update(sec=round(time.time() - t0, 1), **last)
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+                out.flush()
+                print(
+                    t["id"],
+                    rep,
+                    "answer" if row.get("answer") else "-",
+                    row.get("sec"),
+                    row.get("code", ""),
+                    flush=True,
+                )
+    pool.discard(w)
+    print(path)
+
+
+def _visible(raw: object) -> list[str]:
+    """模型原样 `answer` 里本该显示给用户的文字（不含按钮背后的 say、id、状态枚举、下拉里没选中的项）。"""
+    if not isinstance(raw, dict):
+        return []
+    s: list[str] = []
+
+    def add(v: object) -> None:
+        if isinstance(v, str) and v.strip():
+            s.append(v.strip())
+
+    add(raw.get("lead"))
+    add(raw.get("note"))
+    for n in raw.get("next") or []:
+        if isinstance(n, dict):
+            add(n.get("label"))
+    m = raw.get("main")
+    if isinstance(m, dict):
+        add(m.get("text"))
+        for it in m.get("items") or []:
+            if isinstance(it, dict):
+                for k in ("label", "value", "hint", "title", "detail", "why"):
+                    add(it.get(k))
+        for f in m.get("fields") or []:
+            if isinstance(f, dict):
+                add(f.get("label"))
+    return s
+
+
+def _kind(row: dict) -> str | None:
+    """开结构块那次实际用上的主体：`none` = 只写了结论；`edit` = 当修改指令直接出了修改（不是退回）；None = 没出结构块（退回 / 失败）。"""
+    a = row.get("answer")
+    if row.get("ok") and not a and row.get("intent") in ("edit", "todos"):
+        return "edit"
+    if not row.get("ok") or not a:
+        return None
+    return (a.get("main") or {}).get("kind", "none")
+
+
+def _norm(s: str) -> str:
+    return "".join(s.split())
+
+
+def report(args: argparse.Namespace) -> None:
+    tasks = {t["id"]: t for t in _tasks(None, None)}
+    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    plain = (
+        [json.loads(line) for line in Path(args.plain).read_text().splitlines() if line.strip()]
+        if args.plain
+        else []
+    )
+    res: dict = {"file": Path(args.file).name, "splits": {}}
+    for split in ("all", "dev", "holdout"):
+        rs = [r for r in rows if split == "all" or tasks[r["id"]]["split"] == split]
+        if not rs:
+            continue
+        missing: list[dict] = []
+        for r in rs:
+            raw = (r.get("raw") or {}).get("answer")
+            if not r.get("ok") or not r.get("answer") or not isinstance(raw, dict):
+                continue
+            ids_dropped = set(r.get("dropped") or [])
+            md = _norm(r.get("reply") or "")
+            for s in _visible(raw):
+                if _norm(s) not in md and not any(i in s for i in ids_dropped):
+                    missing.append({"id": r["id"], "rep": r["rep"], "text": s[:60]})
+        pal_items = sum(
+            len(((r.get("raw") or {}).get("answer") or {}).get("main", {}).get("items") or [])
+            for r in rs
+            if _kind(r) == "palettes" or (r.get("dropped"))
+        )
+        dropped = sum(len(r.get("dropped") or []) for r in rs)
+        fallback = [r for r in rs if _kind(r) is None]
+        concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
+        misuse = [
+            r for r in concept if _kind(r) not in ("text", "none", None)
+        ]  # 失败（None）已计入退回，不重复算误用
+        four = [r for r in rs if tasks[r["id"]]["cat"] in FOUR]
+        hit = [r for r in four if _kind(r) in tasks[r["id"]]["expect"]]
+        # 「先问清」（Desk c-4613c54435）：只该出表单的题（期望只有 ask）命中率；对照指令（control）不该反问
+        ask_only = [r for r in rs if tasks[r["id"]]["expect"] == ["ask"]]
+        ask_hit = [r for r in ask_only if _kind(r) == "ask"]
+        control = [r for r in rs if tasks[r["id"]]["cat"] == "control"]
+        misask = [r for r in control if _kind(r) not in ("edit", None)]
+        per_cat = {
+            c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
+            for c in (*FOUR, "concept", "control")
+        }
+        s = {
+            "n": len(rs),
+            "missing_text": len(missing),
+            "missing_examples": missing[:5],
+            "dropped_ids": f"{dropped}/{pal_items}",
+            "fallback": f"{len(fallback)}/{len(rs)}",
+            "concept_misuse": f"{len(misuse)}/{len(concept)}",
+            "four_kind_hit": f"{len(hit)}/{len(four)}",
+            "per_category_hit": per_cat,
+            "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
+            "control_misask": f"{len(misask)}/{len(control)}",
+            "p50_sec": statistics.median(r["sec"] for r in rs),
+            "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
+        }
+        ok = {
+            "1 屏幕缺字 = 0": len(missing) == 0,
+            "2 编造 id ≤ 2%": dropped <= 0.02 * max(pal_items, 1),
+            "3 退回 ≤ 5%": len(fallback) <= 0.05 * len(rs),
+            "4 概念题误用 ≤ 10%": len(misuse) <= 0.10 * max(len(concept), 1),
+            "5 四类命中 ≥ 80%": len(hit) >= 0.80 * max(len(four), 1),
+        }
+        if ask_only:
+            ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
+        if control:
+            ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
+        if plain:
+            ids = {r["id"] for r in rs}
+            ps = [r["sec"] for r in plain if r["id"] in ids and r.get("ok")]
+            if ps:
+                s["plain_p50_sec"] = statistics.median(ps)
+                ok["6 P50 ≤ 1.5 × Markdown"] = s["p50_sec"] <= 1.5 * s["plain_p50_sec"]
+        s["pass"] = ok
+        res["splits"][split] = s
+    text = json.dumps(res, ensure_ascii=False, indent=1)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--mode", choices=("blocks", "plain"), required=True)
+    r.add_argument("--reps", type=int, default=5)
+    r.add_argument("--split", choices=("dev", "holdout"))
+    r.add_argument("--ids")
+    r.set_defaults(fn=run)
+    p = sub.add_parser("report")
+    p.add_argument("file")
+    p.add_argument("--plain")
+    p.add_argument("--out")
+    p.set_defaults(fn=report)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

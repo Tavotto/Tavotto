@@ -3579,6 +3579,7 @@ export default interface Resources {
           "done": "改图助手检测完成。",
           "failed": "检测失败。显示上次结果。"
         },
+        "answerBlocks": "回答用清单和选项呈现",
         "backAria": "返回改图助手列表",
         "changePlan": "改图前先给我看修改方案",
         "codexInstall": {
