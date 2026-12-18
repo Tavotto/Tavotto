@@ -6,7 +6,17 @@
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="https://github.com/Tavotto/Tavotto/blob/main/README.zh-CN.md">简体中文</a>
+  <b>English</b> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.zh-CN.md">简体中文</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.zh-TW.md">繁體中文</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.ja-JP.md">日本語</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.ko-KR.md">한국어</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.de-DE.md">Deutsch</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.es-ES.md">Español</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.fr-FR.md">Français</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.it-IT.md">Italiano</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/README.ru-RU.md">Русский</a>
 </p>
 
 <p align="center">
@@ -91,15 +101,15 @@ Pick a CSV, TSV or Excel file with **Figure from data** and Tavotto shows a few 
 
 ### Edit inside the figure
 
-Double-click a panel and Tavotto runs your script once and keeps the matplotlib `Figure` in memory. Pick the title, a tick, a curve, the legend or an arrow from the tree or on the canvas, then change its size, colour, dash pattern or position; dragging follows the cursor, and matplotlib runs once when you let go. [What can be edited](docs/guide/editing-reference.md).
+Double-click a panel and Tavotto runs your script once and keeps the matplotlib `Figure` in memory. Pick the title, a tick, a curve, the legend or an arrow from the tree or on the canvas, then change its size, color, dash pattern or position; dragging follows the cursor, and matplotlib runs once when you let go. [What can be edited](docs/guide/editing-reference.md).
 
-![Editing inside figure (a): the element tree on the left, the page in view with the title selected, and its content, font, size and colour on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
+![Editing inside figure (a): the element tree on the left, the page in view with the title selected, and its content, font, size and color on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
 
 ### Lay out several figures on one page
 
-Place panels on a page measured in millimetres at the size their script drew them, snap and align them, bind them into rows and grids, add (a)(b)(c) labels, and draw arrows, scale bars and zoom boxes on top. For diagrams and finishing touches the canvas also has a pen and pencil, anchor editing, pathfinder operations, gradients and clipping masks, and everything you draw exports to PDF, SVG, EPS and PNG as it looks on the canvas.
+Place panels on a page measured in millimeters at the size their script drew them, snap and align them, bind them into rows and grids, add (a)(b)(c) labels, and draw arrows, scale bars and zoom boxes on top. For diagrams and finishing touches the canvas also has a pen and pencil, anchor editing, pathfinder operations, gradients and clipping masks, and everything you draw exports to PDF, SVG, EPS and PNG as it looks on the canvas.
 
-![The canvas: figures (a), (b) and (c) arranged on a 150 × 125 mm page, with (a) selected and its X, Y, W and H in millimetres on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
+![The canvas: figures (a), (b) and (c) arranged on a 150 × 125 mm page, with (a) selected and its X, Y, W and H in millimeters on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
 
 ### Check and export for submission
 
@@ -111,7 +121,7 @@ Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at
 
 ### Ask your AI to change the figure, and review the plan first
 
-Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. Apart from an explicit write-back, this is the only path that changes your script, and you have to start it.
+Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, uncheck item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. Apart from an explicit write-back, this is the only path that changes your script, and you have to start it.
 
 ![Settings, Figure assistants: Tavotto Agent for Pro members at the top, then OpenAI, Claude, MiniMax, Z.AI and other providers, each with a Connect button.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
@@ -136,7 +146,7 @@ Your layout is saved into the project folder as you work, so moving or copying t
 |  | Edit the script and re-run | Finish in a vector editor | Tavotto |
 |---|---|---|---|
 | Move a legend by 3 mm | Change a number, run, look, repeat | Drag it | Drag it |
-| Knows it is a legend, not paths | In code | No | Yes: title, legend, ticks, series, colourbar |
+| Knows it is a legend, not paths | In code | No | Yes: title, legend, ticks, series, colorbar |
 | Edits survive the next data update | Yes | No, the hand-made layout is lost | Yes, replayed onto a fresh run |
 | Several panels on a page in mm | By hand in code | Yes | Yes |
 | Journal rules checked before export | No | No | Yes |
@@ -145,7 +155,7 @@ A dedicated vector editor still has the larger set of drawing tools. It does not
 
 ## Pro
 
-Everything that is free today stays free. Pro adds new features on top: **Tavotto Agent**, a built-in AI with an allowance, so you need no API key of your own; **Submission check**, which checks every figure against a journal's author guidelines, adjusts what the guidelines state explicitly and saves the files to send with a report; **Auto layout**, which arranges the figures on a page, or the plots inside one figure, in one step; notes on a change plan's revised figure to have it redone; and 20 new review links a day instead of one. Licences, including a lifetime option, are described on [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto makes no licence requests until you activate a code.
+Everything that is free today stays free. Pro adds new features on top: **Tavotto Agent**, a built-in AI with an allowance, so you need no API key of your own; **Submission check**, which checks every figure against a journal's author guidelines, adjusts what the guidelines state explicitly and saves the files to send with a report; **Auto layout**, which arranges the figures on a page, or the plots inside one figure, in one step; notes on a change plan's revised figure to have it redone; and 20 new review links a day instead of one. Licenses, including a lifetime option, are described on [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto makes no license requests until you activate a code.
 
 ## Common questions
 
@@ -159,7 +169,7 @@ Everything that is free today stays free. Pro adds new features on top: **Tavott
 
 **Do I need to install Python?** Not for the desktop app, which carries its own. The PyPI install needs Python 3.10 to 3.14.
 
-**Does it work with R and ggplot2?** Experimentally. Single-panel ggplot2 figures can sit in a layout next to matplotlib figures, and their titles, axis ranges and scales, colours, bars, points, lines and error bars can be edited. It uses your own R installation, which **Run with R** finds. What is covered is listed in [`docs/support-matrix.json`](docs/support-matrix.json).
+**Does it work with R and ggplot2?** Experimentally. Single-panel ggplot2 figures can sit in a layout next to matplotlib figures, and their titles, axis ranges and scales, colors, bars, points, lines and error bars can be edited. It uses your own R installation, which **Run with R** finds. What is covered is listed in [`docs/support-matrix.json`](docs/support-matrix.json).
 
 **What about plotly or Pillow figures?** They are not matplotlib objects, so they cannot be edited inside. Tavotto says so and can ask your connected AI for an editable matplotlib version as a new script, leaving the original alone.
 
@@ -247,7 +257,7 @@ Rendering, composition and export are local; Tavotto does not upload your figure
 On its own, Tavotto:
 - checks for updates at startup and downloads new versions in the background (from GitHub Releases, or `dl.tavotto.cn` depending on your time zone);
 - syncs the journal standards catalog at most once a day;
-- refreshes your licence once a day while Pro is activated (stopping 30 days after it expires);
+- refreshes your license once a day while Pro is activated (stopping 30 days after it expires);
 - updates the Codex plugin when Codex is connected;
 - checks for new review comments while you have a review link.
 
@@ -303,17 +313,17 @@ Supporters on the $50/month **Sponsor** tier on [Ko-fi](https://ko-fi.com/tavott
 
 [AGPL-3.0-only](LICENSE).
 
-Using Tavotto, modifying it and running it inside your lab are all unrestricted, and **the figures and PDFs you produce with it are entirely yours** — the licence does not reach your work. The obligations apply to distribution: if you give a modified Tavotto to others, or run it as a network service for them, the corresponding source has to be available to those users.
+Using Tavotto, modifying it and running it inside your lab are all unrestricted, and **the figures and PDFs you produce with it are entirely yours** — the license does not reach your work. The obligations apply to distribution: if you give a modified Tavotto to others, or run it as a network service for them, the corresponding source has to be available to those users.
 
 ### Contributing
 
-Contributions are accepted under the Tavotto Contributor License Agreement, which lets you **keep the copyright in your contribution** while allowing the project to distribute it under the community licence and, where applicable, under separate commercial terms. The Tavotto copyright holder(s) may offer separately licensed editions.
+Contributions are accepted under the Tavotto Contributor License Agreement, which lets you **keep the copyright in your contribution** while allowing the project to distribute it under the community license and, where applicable, under separate commercial terms. The Tavotto copyright holder(s) may offer separately licensed editions.
 
 When you open your first pull request, CI will prompt you to sign the Individual CLA online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). The agreement takes effect once countersigned by the rights holder. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/legal/](docs/legal/) for details, including corporate contributions.
 
 ### Trademark
 
-**Tavotto™** is an unregistered trademark of the Tavotto project. An open-source copyright licence is not a trademark licence: forks are welcome and may say they are based on Tavotto, but shouldn't present themselves as the official release. See [TRADEMARKS.md](TRADEMARKS.md).
+**Tavotto™** is an unregistered trademark of the Tavotto project. An open-source copyright license is not a trademark license: forks are welcome and may say they are based on Tavotto, but shouldn't present themselves as the official release. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ---
 
