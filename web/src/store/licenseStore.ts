@@ -7,6 +7,7 @@ import {
   fetchLicenseUsage,
   fetchReviewQuota,
   licenseCheckout,
+  licenseRenewalPortal,
   refreshLicense,
   releaseLicense,
   setLicensePlateName,
@@ -95,6 +96,8 @@ interface LicenseState {
   buy: () => Promise<boolean>
   /** 给本机这一份续费：引擎带设备签名建同档付款页，到期日顺延、激活码不变 */
   renew: () => Promise<boolean>
+  /** 打开 Stripe 的管理页面：取消自动续费、换卡（ADR 0193 修订 2026-12-18） */
+  manageRenewal: () => Promise<boolean>
   /** 铭牌刻字：写本机（引擎 license/plate.json），不联网；失败就保持原名 */
   setPlateName: (name: string) => Promise<void>
   setPlatePublic: (isPublic: boolean) => Promise<void>
@@ -257,6 +260,12 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
         return null
       })
     },
+    manageRenewal: () =>
+      run(async () => {
+        const { url } = await licenseRenewalPortal(currentLocale())
+        window.open(url, '_blank', 'noopener,noreferrer')
+        return null
+      }),
     setPlateName: async (name) => {
       try {
         set({ status: await setLicensePlateName(name) })

@@ -65,7 +65,8 @@ export function LicenseRow({
   title,
   renewable = false,
   autoEnter = false,
-}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean } = {}) {
+  nextChargeAt,
+}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean; nextChargeAt?: number } = {}) {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
   const failure = useLicenseStore((s) => s.failure)
@@ -74,12 +75,12 @@ export function LicenseRow({
   const lapsedFails = useLicenseStore((s) => s.lapsedFails)
   const contactOn = useContactStore((s) => s.capability !== null)
   const prefill = useLicenseStore((s) => s.prefill)
-  const { load, activate, refresh, release, buy, renew, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
+  const { load, activate, refresh, release, buy, renew, manageRenewal, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
   const [entering, setEntering] = useState(false)
   /** 12 位码本体（不带 TVK 与短横）；提交时 `formatCode` 成 `TVK-XXXX-XXXX-XXXX` */
   const [code, setCode] = useState('')
   /** 上一次联网做的是哪一件：失败后的「重试」重做那一件，不拿刷新顶替解绑（Codex #2071 P2） */
-  const [lastOp, setLastOp] = useState<'activate' | 'refresh' | 'release' | 'renew'>('refresh')
+  const [lastOp, setLastOp] = useState<'activate' | 'refresh' | 'release' | 'renew' | 'manage'>('refresh')
   /** 这一次激活刚成功：胶囊停在「已激活 Pro」上，礼花在放 */
   const [celebrating, setCelebrating] = useState(false)
   /** 庆祝结束、胶囊正在收起（Reveal 的退场那一下） */
@@ -178,11 +179,16 @@ export function LicenseRow({
     setLastOp('renew')
     return renew()
   }
+  const doManage = () => {
+    setLastOp('manage')
+    return manageRenewal()
+  }
   const act = (kind: 'retry' | 'buy' | 'renew') => {
     if (kind === 'buy') return buy()
     if (kind === 'renew') return doRenew()
     if (entering) return submit()
     if (lastOp === 'renew') return doRenew()
+    if (lastOp === 'manage') return doManage()
     return lastOp === 'release' ? doRelease() : doRefresh()
   }
   const enterCode = () => {
@@ -217,7 +223,7 @@ export function LicenseRow({
   else if (active)
     line = (
       <>
-        {buyout ? st('buyoutLocal') : st('until', { date })}
+        {nextChargeAt ? st('autoRenew', { date: dateOf(nextChargeAt) }) : buyout ? st('buyoutLocal') : st('until', { date })}
         {hint && <span className="font-mono text-ink-3"> · {hint}</span>}
       </>
     )
@@ -241,6 +247,12 @@ export function LicenseRow({
     clearFailure()
   }
   let control: React.ReactNode
+  // 自动续费开着：不给「续费」（会重复付款），换成去 Stripe 页面取消 / 换卡
+  const manageButton = (
+    <Button variant="secondary" loading={busy} onClick={() => void doManage()} data-license-action="manage">
+      {st('action.manageRenewal')}
+    </Button>
+  )
   const buyButton = (
     <Button variant="ghost" loading={busy && lastOp !== 'activate'} onClick={() => void buy()} data-license-action="buy">
       {st('action.buy')}
@@ -284,7 +296,7 @@ export function LicenseRow({
         >
           {st('action.release')}
         </Button>
-        {renewable && !buyout && (
+        {nextChargeAt ? manageButton : renewable && !buyout && (
           <Button variant="secondary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
             {st('action.renew')}
           </Button>
@@ -304,9 +316,13 @@ export function LicenseRow({
         <Button variant="ghost" loading={busy} onClick={() => void doRefresh()} data-license-action="refresh">
           {st('action.renewed')}
         </Button>
-        <Button variant="primary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
-          {st('action.renew')}
-        </Button>
+        {nextChargeAt ? (
+          manageButton
+        ) : (
+          <Button variant="primary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
+            {st('action.renew')}
+          </Button>
+        )}
       </div>
     )
   } else {

@@ -10843,7 +10843,7 @@ def api_contact_forget(mid: str):
 
 # --------------------- 高级版授权（ADR 0193）---------------------
 # 全部在会话认证之内（ADR 0008，全局 before_request guard，没有旁路；`test_browser_auth` 从 url_map 枚举）。逻辑在
-# `engine/license.py`（出站、设备签名、令牌验签 / 落盘）。**只有 `POST /api/license/{activate,refresh,release,checkout}` 会引出远程请求**
+# `engine/license.py`（出站、设备签名、令牌验签 / 落盘）。**只有 `POST /api/license/{activate,refresh,release,checkout,renewal-portal}` 会引出远程请求**
 # （启动后的后台刷新另在 `engine_license.start_background_refresh`，没有令牌就一次网络都不发）；`GET /api/license/status` 纯本机、
 # 不含令牌原文与设备密钥。`TAVOTTO_NO_LICENSE=1`、端点不合规或 `PRODUCTION_LIVE = False` 且没设端点：status 回 `{"enabled": false}`，其余 404。
 
@@ -10926,6 +10926,11 @@ def api_license_checkout():
         body.get("locale", "zh"),
         body.get("renew") is True,
     )
+
+
+@app.post("/api/license/renewal-portal")
+def api_license_renewal_portal():
+    return _license_result(engine_license.renewal_portal, _review_body().get("locale", "zh"))
 
 
 # --------------------- 外部审阅（ADR 0187）---------------------

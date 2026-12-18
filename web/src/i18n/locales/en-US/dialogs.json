@@ -2347,6 +2347,7 @@
       "label": "{{pro}}",
       "none": "Not activated",
       "until": "Valid until {{date}}",
+      "autoRenew": "Renews automatically, next charge {{date}}",
       "untilOnline": "Online services until {{date}}",
       "buyoutLocal": "Local features are yours to keep",
       "codeLabel": "Activation code",
@@ -2365,6 +2366,7 @@
         "release": "Unbind this computer",
         "refresh": "Check now",
         "renew": "Renew",
+        "manageRenewal": "Manage renewal",
         "retry": "Try again",
         "cancel": "Cancel",
         "renewed": "I have renewed"
