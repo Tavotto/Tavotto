@@ -704,7 +704,7 @@
     "openInspector": "Afficher toutes les propriétés",
     "scale": "Échelle",
     "scaleDown": "Réduire de 5 %",
-    "scaleProxiedTip": "La position et la taille appartiennent au sous-graphique hôte « {{label}} » ; la mise à l’échelle les modifie",
+    "scaleProxiedTip": "La position et la taille appartiennent au sous-graphique parent « {{label}} » ; la mise à l’échelle les modifie",
     "scaleTip": "Mettre à l’échelle autour du centre du sous-graphique, par pas de 5 %",
     "scaleUp": "Agrandir de 5 %",
     "show": "Afficher",
@@ -1152,7 +1152,7 @@
     "dragNotMovable": {
       "annotationArrow": "La flèche d’une annotation pointe vers les données et suit son texte — faites glisser le texte pour déplacer l’annotation",
       "axisLabel3d": "Le titre d’un axe 3D est placé selon l’angle de vue et ne peut pas être déplacé ; ajustez sa distance à l’axe dans le volet Propriétés",
-      "hostPlaced": "La position de « {{label}} » dépend de son sous-graphique hôte — faites plutôt glisser ce dernier",
+      "hostPlaced": "La position de « {{label}} » dépend de son sous-graphique parent — faites plutôt glisser ce dernier",
       "legendEntry": "Les entrées de légende se déplacent avec la légende — faites glisser la légende elle-même",
       "pixelCoords": "La position de « {{label}} » est définie en pixels ou par rapport à un autre objet, et dériverait après un déplacement ; le glissement n’est pas encore pris en charge",
       "series": "La position de « {{label}} » dépend de ses données et ne peut pas être modifiée par glissement ; pour déplacer tout le sous-graphique, faites glisser une zone vide de celui-ci",

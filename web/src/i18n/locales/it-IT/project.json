@@ -105,9 +105,9 @@
     "menuOpen": "Apri",
     "more": "Altro",
     "narrative": {
-      "script": "Apri uno script",
-      "scriptOnly": "<script/> e trasformalo in una figura modificabile per la pubblicazione.",
-      "withRecent": "Continua <recent/> oppure <script/> per iniziare un nuovo layout."
+      "script": "uno script",
+      "scriptOnly": "Apri <script/> e trasformalo in una figura modificabile per la pubblicazione.",
+      "withRecent": "Continua <recent/> oppure apri <script/> per iniziare un nuovo layout."
     },
     "newcomer": {
       "import": "Importa il mio script",
@@ -183,7 +183,7 @@
     "unpinLabel": "Rimuovi {{name}} dai preferiti"
   },
   "readOnlyPrompt": {
-    "title": "{{product}} non può scrivere in questa cartella. Vuoi salvarne una copia in una cartella tua per modificarla?",
+    "title": "{{product}} non può scrivere in questa cartella. Vuoi salvarne una copia in una propria cartella per modificarla?",
     "save": "Salva una copia…",
     "continue": "Apri in sola lettura",
     "pickTitle": "Scegli dove salvare la copia",

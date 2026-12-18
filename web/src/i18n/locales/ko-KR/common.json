@@ -56,7 +56,7 @@
     "shape": "도형",
     "text": "텍스트",
     "unknown": "새 버전 객체",
-    "pathText": "패스 상의 텍스트"
+    "pathText": "패스 위의 텍스트"
   },
   "presetText": {
     "annotation": "레이블",

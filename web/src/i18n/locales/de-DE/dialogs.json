@@ -779,7 +779,7 @@
         "label": "Vertikal spiegeln"
       },
       "quick-layout": {
-        "keywords": "automatisches layout anordnen ausrichten quick layout auto arrange align yjpb",
+        "keywords": "automatisches layout anordnen ausrichten quick layout auto arrange align",
         "label": "Automatisches Layout"
       },
       "explode-svg": {
@@ -2850,7 +2850,7 @@
     "rememberNote": "Antworten werden für dieses Projekt gespeichert und bei der nächsten Ausführung wiederverwendet.",
     "submit": "Senden",
     "eof": "Eingabe beenden",
-    "eofTip": "Dem Skript mitteilen, dass keine weitere Eingabe folgt (wie Strg+D)",
+    "eofTip": "Dem Skript mitteilen, dass keine weitere Eingabe folgt (wie Ctrl+D)",
     "stop": "Skript stoppen",
     "failed": "Die Eingabe konnte nicht gesendet werden: {{error}}",
     "autofilled": "Letzte Antwort verwendet: {{answer}}",

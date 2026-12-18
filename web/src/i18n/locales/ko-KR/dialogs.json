@@ -562,7 +562,7 @@
       },
       "grid": {
         "keywords": "grid background squares 격자 배경 모눈",
-        "label": "격자 보기 / 가리기"
+        "label": "격자 보기 / 숨기기"
       },
       "group": {
         "keywords": "group selection combine 그룹 선택 묶기",
@@ -602,7 +602,7 @@
       },
       "rulers": {
         "keywords": "ruler guides measure 눈금자 안내선 측정",
-        "label": "눈금자 보기 / 가리기"
+        "label": "눈금자 보기 / 숨기기"
       },
       "save-document": {
         "keywords": "save layout write disk name version milestone 저장 레이아웃 디스크 이름 버전 시점",
@@ -761,7 +761,7 @@
         "label": "세로로 뒤집기"
       },
       "quick-layout": {
-        "keywords": "quick layout auto arrange align yjpb 자동 레이아웃 배열 정렬",
+        "keywords": "quick layout auto arrange align 자동 레이아웃 배열 정렬",
         "label": "자동 레이아웃"
       },
       "explode-svg": {
@@ -1064,15 +1064,15 @@
         "unset": "굵게: 설정 안 됨. 적용 시 각 그림의 원래 굵기를 유지합니다(클릭하여 굵게 설정)",
         "on": "굵게: 켬(클릭하여 항상 굵게 안 함으로 설정)",
         "off": "굵게: 항상 굵게 안 함. 적용 시 그림의 굵게 서식을 제거합니다(클릭하여 ‘설정 안 됨’으로 되돌리기)",
-        "otherOn": "굵게: 스타일 값 “{{value}}”는 굵게로 간주됩니다. 적용 시 이 값을 그대로 씁니다(클릭하여 항상 굵게 안 함으로 설정)",
-        "otherOff": "굵게: 스타일 값 “{{value}}”는 굵게로 간주되지 않습니다. 적용 시 이 값을 그대로 씁니다(클릭하여 굵게 설정)"
+        "otherOn": "굵게: 스타일에 지정된 “{{value}}” 값은 굵게로 간주됩니다. 적용 시 이 값을 그대로 씁니다(클릭하여 항상 굵게 안 함으로 설정)",
+        "otherOff": "굵게: 스타일에 지정된 “{{value}}” 값은 굵게로 간주되지 않습니다. 적용 시 이 값을 그대로 씁니다(클릭하여 굵게 설정)"
       },
       "style": {
         "unset": "기울임꼴: 설정 안 됨. 적용 시 각 그림의 원래 기울기를 유지합니다(클릭하여 기울임꼴 설정)",
         "on": "기울임꼴: 켬(클릭하여 항상 기울임꼴 안 함으로 설정)",
         "off": "기울임꼴: 항상 기울임꼴 안 함. 적용 시 그림의 기울임꼴 서식을 제거합니다(클릭하여 ‘설정 안 됨’으로 되돌리기)",
-        "otherOn": "기울임꼴: 스타일 값 “{{value}}”는 기울임꼴로 간주됩니다. 적용 시 이 값을 그대로 씁니다(클릭하여 항상 기울임꼴 안 함으로 설정)",
-        "otherOff": "기울임꼴: 스타일 값 “{{value}}”는 기울임꼴로 간주되지 않습니다. 적용 시 이 값을 그대로 씁니다(클릭하여 기울임꼴 설정)"
+        "otherOn": "기울임꼴: 스타일에 지정된 “{{value}}” 값은 기울임꼴로 간주됩니다. 적용 시 이 값을 그대로 씁니다(클릭하여 항상 기울임꼴 안 함으로 설정)",
+        "otherOff": "기울임꼴: 스타일에 지정된 “{{value}}” 값은 기울임꼴로 간주되지 않습니다. 적용 시 이 값을 그대로 씁니다(클릭하여 기울임꼴 설정)"
       }
     },
     "clearRow": "{{row}} 행 전체 지우기: 모든 셀이 ‘설정 안 됨’으로 돌아갑니다",
@@ -1652,7 +1652,7 @@
       "copyReport": "요약 복사",
       "envNote": "{{product}}에 포함된 렌더링 환경은 읽기 전용입니다. 패키지를 설치하면 별도의 “이 프로젝트의 {{product}} 환경”이 만들어지며, 두 환경의 상태는 따로 관리됩니다.",
       "fetchFailed": "검사 결과를 읽을 수 없습니다. 다시 시도하려면 ‘다시 확인’을 선택하세요.",
-      "hidePreview": "가리기",
+      "hidePreview": "숨기기",
       "nextStep": {
         "engine": "렌더링 엔진을 시작할 수 없습니다. 아래 렌더링 환경 카드에서 Python 환경을 설치하거나 전환할 수 있습니다.",
         "project_open": "먼저 프로젝트를 여세요. 프로젝트를 열어야 프로젝트 검사를 할 수 있습니다.",
@@ -1829,7 +1829,7 @@
         "optionsLost": "추가 항목이 너무 커서 이번에는 첨부할 수 없습니다.",
         "sentenceExtras": "오류, 로그(스크립트가 출력한 내용이 있을 수 있음), 선택한 추가 항목이 포함됨",
         "contact": {
-          "hintNoId": "직접 문의하고 싶으신가요? ",
+          "hintNoId": "직접 문의하시겠습니까? ",
           "link": "WeCom으로 문의",
           "qrAlt": "Tavotto 개발자의 WeCom QR 코드. 휴대폰의 WeChat으로 스캔하세요",
           "row": "개발자에게 문의",
@@ -1865,7 +1865,7 @@
       "builtinEmpty": "내장 패키지 정보가 없습니다.",
       "builtinFromBundled": "{{product}} 설치 프로그램에 포함되어 있으며 읽기 전용입니다.",
       "builtinFromManaged": "{{product}} 환경과 함께 제공되며 읽기 전용입니다.",
-      "builtinPlanned": "환경을 만들 때 matplotlib와 그 종속성을 설치합니다.",
+      "builtinPlanned": "환경을 만들 때 matplotlib과 그 종속성을 설치합니다.",
       "builtinTitle": "내장 패키지",
       "confirm": {
         "uninstallAction": "제거",
@@ -2010,7 +2010,7 @@
       "change": "변경…",
       "python": "Python 인터프리터",
       "pathActions": "{{name}}의 기타 작업",
-      "hideFullPath": "전체 경로 가리기",
+      "hideFullPath": "전체 경로 숨기기",
       "alreadyDefault": "이미 기본 위치를 사용 중"
     },
     "section": {
@@ -2549,9 +2549,9 @@
     "restoreLayoutBody": "캔버스에 이 버전의 그림 {{n}}개({{names}})가 표시됩니다. 현재 내용은 먼저 ‘복원 전’ 시점으로 저장됩니다. {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
     "restoreLayoutBodyMore": "캔버스에 이 버전의 그림 {{n}}개({{names}} 등)가 표시됩니다. 현재 내용은 먼저 ‘복원 전’ 시점으로 저장됩니다. {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
     "restoreReplaceFiguresBody": "현재 캔버스의 그림 {{m}}개는 먼저 ‘복원 전’ 시점으로 저장된 다음 이 그림으로 대체됩니다. {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
-    "restoreReplaceFigureBody": "현재 그림 “{{to}}”는 먼저 ‘복원 전’ 시점으로 저장된 다음 대체됩니다. {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
+    "restoreReplaceFigureBody": "현재 “{{to}}” 그림은 먼저 ‘복원 전’ 시점으로 저장된 다음 대체됩니다. {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
     "restoreOtherFigureTitle": "“{{name}}” 그림을 복원하시겠습니까?",
-    "restoreOtherFigureBody": "이 버전은 “{{from}}” 그림의 버전입니다. 복원하면 “{{from}}” 그림으로 전환하며 현재 그림 “{{to}}”는 변경하지 않습니다.",
+    "restoreOtherFigureBody": "이 버전은 “{{from}}” 그림의 버전입니다. 복원하면 “{{from}}” 그림으로 전환하며 현재 “{{to}}” 그림은 변경하지 않습니다.",
     "restoreUnknownCanvasBody": "이전 버전에서 기록되어 원래 캔버스 정보가 없습니다. 계속하면 현재 캔버스 “{{to}}”에 기존 내용을 대체하여 기록합니다.",
     "restoreUnknownCanvasTitle": "원래 캔버스 정보가 없는 시점",
     "restored": "“{{name}}” 시점으로 복원했습니다. 복원 전 레이아웃은 시점으로 저장되었으며, {{undo}} 키를 눌러 실행 취소할 수 있습니다.",
@@ -3295,7 +3295,7 @@
       "width": "{{value}} mm로 설정",
       "size": "{{value}} pt로 설정",
       "family": "{{family}} 사용",
-      "line": "{{value}} pt로 굵게"
+      "line": "{{value}} pt로 두껍게"
     },
     "result": {
       "pass": "충족",

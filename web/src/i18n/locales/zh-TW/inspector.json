@@ -467,7 +467,7 @@
       "fancy": "花式",
       "simple": "簡約",
       "wedge": "楔形",
-      "|-|": "兩端直線"
+      "|-|": "兩端短線"
     },
     "aspect": {
       "auto": "自動",
@@ -1159,7 +1159,7 @@
     "italic": "斜體（僅限拉丁字形）",
     "lineHeight": "行高",
     "matchAction": "符合",
-    "matchHint": "圖內內文的顯示大小約為 {{eff}} pt",
+    "matchHint": "圖中內文的顯示大小約為 {{eff}} pt",
     "matchTitle": "標註的字型大小是頁面上的絕對值。「{{panel}}」縮放至 {{scale}}% 後，{{base}} pt 的內文顯示約為 {{eff}} pt；使用此值即可與之相符。",
     "newlineTitle": "在游標處插入換行（在畫布上編輯時也可使用 {{alt}} / {{mod}}）",
     "padding": "內距",
@@ -1367,7 +1367,7 @@
     "topBarReadOnly": "此專案已關閉「允許寫回原始檔案」。請在專案設定中開啟。",
     "updateFailed": "無法更新：{{error}}",
     "updatedIntro": "已更新下列檔案：",
-    "verified_other": "已與完整重播結果核對：{{count}} 個元素一致。",
+    "verified_other": "已從頭重繪核對：{{count}} 個元素一致。",
     "withAnnotations_other": "同時寫回畫布標註（{{count}}）"
   },
   "kindSwitch": {

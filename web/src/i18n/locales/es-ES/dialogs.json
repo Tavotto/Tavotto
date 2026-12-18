@@ -218,7 +218,7 @@
       "title": "Volcar estilos en el script de R",
       "saveFailed": "No se pudo guardar la composición, por lo que no se modificó el script.",
       "needProject": "Esta composición aún no se ha guardado en un proyecto. Guárdela para poder volcar los cambios en el script.",
-      "verifying": "Reproduciendo el código R propuesto y comparando la figura…",
+      "verifying": "Ejecutando de nuevo el código R propuesto y comparando la figura…",
       "count": "Se volcarán {{written}} cambios en el script. {{remaining}} se mantendrán en la composición.",
       "commit": "Modificar script",
       "restore": "Restaurar script y composición",
@@ -228,7 +228,7 @@
     "scriptUnavailable": {
       "canvas_scope": "Elija “Cada figura por separado” para exportar los scripts modificados.",
       "no_script": "Esta figura no tiene script",
-      "native": "No se puede reproducir el código de esta figura de R en un entorno aislado."
+      "native": "No se puede volver a ejecutar el código de esta figura de R en un entorno aislado."
     },
     "mergePdf": "Combinar en un único PDF de varias páginas: {{name}} ({{count}} páginas)",
     "batchNames": "Cada figura conserva su propio nombre",
@@ -1499,7 +1499,7 @@
         "modelAdd": "Añadir",
         "modelDefault": "predeterminado",
         "modelDraftAria": "Nombre del modelo que se va a añadir",
-        "modelPlaceholder": "Nombre del modelo; pulse Intro para añadirlo",
+        "modelPlaceholder": "Nombre del modelo; pulse Enter para añadirlo",
         "modelRemove": "Quitar el modelo {{name}}",
         "models": "Modelos",
         "name": "Nombre",
@@ -2435,7 +2435,7 @@
         "publicLabel": "Mostrar en la página de apoyo",
         "publicTitle": "Si se marca, el nombre de la placa se mostrará públicamente en la página de apoyo de tavotto.com, junto con el número de miembro y la fecha. Si se desmarca, se retirará en unos 10 minutos.",
         "turnTitle": "Arrastre para darle la vuelta",
-        "issued": "EMITIDA EL"
+        "issued": "ISSUED ON"
       },
       "open": "{{pro}} y activación"
     }
@@ -2692,7 +2692,7 @@
     "quickNamePlaceholder": "Nombre de la versión (p. ej., “Antes del envío”)",
     "quickNameTitle": "Nombrar la composición actual",
     "quickSave": "Nombrar",
-    "scrubberLabel": "Tira de versiones: ←/→ para recorrerlas, Intro para abrir"
+    "scrubberLabel": "Tira de versiones: ←/→ para recorrerlas, Enter para abrir"
   },
   "onboarding": {
     "hintsReset": "Se restablecieron las sugerencias contextuales; cada una volverá a mostrarse una vez",
@@ -2861,12 +2861,12 @@
     "finish": "Terminar y guardar",
     "noData": "No se registró ningún arrastre, por lo que no se guardó ningún informe.",
     "notDraggable": "Ahí no hay nada que se pueda arrastrar. Pruebe en otro lugar.",
-    "pickTarget": "Haga clic en el objeto que desea probar. No mueva el ratón durante la prueba.",
+    "pickTarget": "Haga clic en el objeto que desea probar. No mueva el mouse durante la prueba.",
     "recording": "Registrando. Arrastre lo que le parezca lento, como lo haría normalmente.",
     "retrySave": "Volver a intentarlo",
     "revealFailed": "No se pudo mostrar el archivo en el gestor de archivos. Está en: {{path}}",
     "runTest": "Prueba automática",
-    "running": "Prueba automática en curso ({{pass}}/{{total}}). No mueva el ratón.",
+    "running": "Prueba automática en curso ({{pass}}/{{total}}). No mueva el mouse.",
     "saveFailed": "No se pudo escribir el informe en la carpeta de datos, por lo que aún no se guardó. Compruebe el espacio en disco y los permisos, y vuelva a intentarlo.",
     "saved": "Informe guardado. Solo contiene números (sin nombres de archivo, texto de las figuras ni rutas), por lo que puede enviarlo tal cual a los desarrolladores.",
     "saving": "Guardando el informe…",

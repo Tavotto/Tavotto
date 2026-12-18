@@ -275,7 +275,7 @@
     "retry": "Reintentar guardado",
     "saveAs": "Guardar como…",
     "saveErrorBody": "Los cambios se conservan por ahora, pero aún no están en el disco.",
-    "tooNewBody": "{{product}} no lo abrió, así que el archivo no se modificó. Actualice la aplicación y vuelva a intentarlo.",
+    "tooNewBody": "{{product}} no la abrió, así que el archivo no se modificó. Actualice la aplicación y vuelva a intentarlo.",
     "tooNewTitle": "Esta composición procede de una versión más reciente de {{product}}",
     "checkUpdate": "Buscar actualizaciones",
     "updateReady": "La nueva versión ya se descargó. Haga clic en “Reiniciar ahora”, en la barra superior, para abrir esta composición.",
@@ -704,7 +704,7 @@
     "openInspector": "Abrir todas las propiedades",
     "scale": "Escalar",
     "scaleDown": "Reducir un 5 %",
-    "scaleProxiedTip": "La posición y el tamaño pertenecen al subgráfico anfitrión “{{label}}”; al escalar, se modifican los de este",
+    "scaleProxiedTip": "La posición y el tamaño pertenecen al subgráfico contenedor “{{label}}”; al escalar, se modifican los de este",
     "scaleTip": "Escala respecto al centro del subgráfico, un 5 % cada vez",
     "scaleUp": "Ampliar un 5 %",
     "show": "Mostrar",
@@ -1152,7 +1152,7 @@
     "dragNotMovable": {
       "annotationArrow": "La flecha de una anotación apunta a los datos y sigue a su texto; arrastre el texto para mover la anotación",
       "axisLabel3d": "La posición de una etiqueta de eje 3D depende del ángulo de visión y no se puede arrastrar; ajuste su distancia al eje en el panel de propiedades",
-      "hostPlaced": "La posición de “{{label}}” depende de su subgráfico anfitrión y se mueve con él; arrastre el subgráfico anfitrión",
+      "hostPlaced": "La posición de “{{label}}” depende de su subgráfico contenedor y se mueve con él; arrastre el subgráfico contenedor",
       "legendEntry": "Las entradas de la leyenda se mueven con la leyenda; arrastre la propia leyenda",
       "pixelCoords": "“{{label}}” se posiciona en píxeles o respecto a otro objeto, por lo que su posición se desviaría al arrastrarlo; aún no se puede arrastrar",
       "series": "La posición de “{{label}}” depende de sus datos y no se puede arrastrar; para mover todo el subgráfico, arrastre una zona vacía de este",
@@ -1351,7 +1351,7 @@
     "ellipse": "Arrastre para dibujar una elipse. Esc para cancelar.",
     "eyedropper": "Haga clic en cualquier elemento del lienzo para aplicar sus colores a la selección; Esc para salir",
     "line": "Arrastre para dibujar una línea. Esc para cancelar.",
-    "pen": "Haga clic para añadir un punto de esquina o arrastre para crear un punto suave; haga clic en el punto inicial para cerrar, o pulse Intro o Esc para terminar",
+    "pen": "Haga clic para añadir un punto de esquina o arrastre para crear un punto suave; haga clic en el punto inicial para cerrar, o pulse Enter o Esc para terminar",
     "polygon": "Arrastre para dibujar un polígono; Esc para cancelar",
     "rect": "Arrastre para dibujar un rectángulo. Esc para cancelar.",
     "star": "Arrastre para dibujar una estrella; Esc para cancelar",
@@ -2185,8 +2185,8 @@
         "stalled": "La IA no responde"
       },
       "stalledWhy": {
-        "cli_waiting_approval": "Codex o Claude Code están esperando una aprobación. Apruébela allí, o deténgala y vuelva a intentarlo.",
-        "cli_tool_not_delivered": "La solicitud de la IA no llegó. Deténgala para volver a intentarlo.",
+        "cli_waiting_approval": "Codex o Claude Code están esperando una aprobación. Apruébela allí, o detenga la corrección y vuelva a intentarlo.",
+        "cli_tool_not_delivered": "La solicitud de la IA no llegó. Detenga la corrección para volver a intentarlo.",
         "stalled": "La IA no responde. Se detendrá automáticamente en breve."
       },
       "notFixed": "Esta vez no se pudo corregir",

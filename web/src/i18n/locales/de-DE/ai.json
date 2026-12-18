@@ -1345,7 +1345,7 @@
       "regenerate": "Neu erstellen",
       "thumbAlt": "Abbildung nach den Änderungen",
       "beforeAlt": "Aktuelle Abbildung",
-      "holdBefore": "Gedrückt halten, um den vorherigen Zustand zu sehen",
+      "holdBefore": "Gedrückt halten: Vorher",
       "generating_one": "{{count}} Kommentar wird umgesetzt …",
       "generating_other": "{{count}} Kommentare werden umgesetzt …",
       "generatingAny": "Kommentare werden umgesetzt …",

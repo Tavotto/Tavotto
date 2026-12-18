@@ -797,7 +797,7 @@
         "label": "Rifletti verticalmente"
       },
       "quick-layout": {
-        "keywords": "layout automatico disponi allinea quick auto layout arrange align yjpb",
+        "keywords": "layout automatico disponi allinea quick auto layout arrange align",
         "label": "Layout automatico"
       },
       "explode-svg": {
@@ -2435,7 +2435,7 @@
         "publicLabel": "Mostra nella pagina dei sostenitori",
         "publicTitle": "Se selezioni questa opzione, il nome sulla targa viene mostrato pubblicamente nella pagina dei sostenitori di tavotto.com, insieme al numero e alla data di emissione. Deselezionandola, il nome viene rimosso entro circa 10 minuti.",
         "turnTitle": "Trascina per girarla",
-        "issued": "EMESSA IL"
+        "issued": "ISSUED ON"
       },
       "open": "{{pro}} e attivazione"
     }
@@ -2711,7 +2711,7 @@
     },
     "reset": {
       "title": "Vuoi reimpostare il progetto di esempio?",
-      "body": "Il progetto di esempio torna allo stato dell’installazione. Le modifiche apportate e le figure riportate nello script vengono cancellate; gli altri progetti non vengono modificati.",
+      "body": "Il progetto di esempio torna allo stato dell’installazione. Le modifiche apportate e le figure riportate nei file originali vengono cancellate; gli altri progetti non vengono modificati.",
       "bodyWithLayouts": "Il progetto di esempio torna allo stato dell’installazione. Vengono cancellati anche i layout salvati al suo interno: {{names}}. Per conservarli, esportali prima; gli altri progetti non vengono modificati.",
       "confirm": "Reimposta progetto di esempio"
     },

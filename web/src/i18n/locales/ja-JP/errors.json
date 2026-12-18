@@ -414,7 +414,7 @@
     "project_copy_failed": "コピーが完了しませんでした：{{reason}}",
     "output_folder_read_only": "{{product}} にそのフォルダーへの書き込み権限がないため、一部の出力ファイルが作成されませんでした。",
     "interpreter_cache_denied": "この Python 環境では {{product}} のキャッシュにフォルダーを作成できないため、{{product}} で使用できません。代わりに {{product}} に内蔵の Python を使用してください。",
-    "export_raster_too_large": "現在の設定では、この図に {{width}} × {{height}} ピクセルのビットマップが必要となり、上限の {{max_pixels}} ピクセルを超えるため、エクスポートされませんでした。エクスポートの解像度を下げるか、図のサイズを小さくして、もう一度お試しください。",
+    "export_raster_too_large": "現在の設定では、この図に {{width}} × {{height}} ピクセルのラスター画像が必要となり、上限の {{max_pixels}} ピクセルを超えるため、エクスポートされませんでした。エクスポートの解像度を下げるか、図のサイズを小さくして、もう一度お試しください。",
     "script_input_stream_gone": "イベントストリームが切断されました。再接続しています。",
     "script_input_transcript_failed": "スクリプト入力の実行記録を読み書きできなかったため、この操作は完了しませんでした（何も変更・実行されていません）。もう一度お試しください。",
     "missing_input": "スクリプトのデータファイルが見つかりません：{{error}}",
@@ -1148,7 +1148,7 @@
     "spinesNotEnclosed": "サブプロットの枠線のうち、{{sides}}がありません。規定では四辺を枠線で囲む必要があります。",
     "staleRender": "この図のスクリプトは変更されましたが、まだ再描画されていません。エクスポートすると古い図が使用されます。",
     "textBelowFloor": "キャンバス上のテキスト（{{size}} pt）が、絶対的な下限 {{floor}} pt を下回っています",
-    "textCjkFallbackMissing": "キャンバス上の中国語テキストに、使用可能な CJK 代替フォントがありません",
+    "textCjkFallbackMissing": "キャンバス上の日本語などの CJK テキストに、使用可能な代替フォントがありません",
     "textFontFamilySubstituted": "キャンバス上のテキストに {{family}} が使用されています。規定では {{want}} が必要です",
     "textFontFamilySubstitutedKnown": "キャンバス上のテキストに {{family}} が使用されています。規定では {{want}} が必要です。{{family}} は一般的な代替フォントです。",
     "textGlyphMissing": "このキャンバス上のテキストには、描画できない文字が {{count}} 個あります。エクスポートすると □ で表示されます：{{chars}}",
@@ -1162,7 +1162,7 @@
     "textSourceFontUnsupportedFormat": "このキャンバス上のテキストで使用しているフォント“{{font}}”は、まだサポートされていない形式です（バリアブルフォントやカラーフォントなど）。{{fallback}} でエクスポートされます。",
     "textSourceFontUnreadable": "このキャンバス上のテキストで使用しているフォント“{{font}}”を読み込めません。{{fallback}} でエクスポートされます。",
     "textSourceFontInvalid": "このキャンバス上のテキストで使用しているフォント“{{font}}”は、記録された情報が不完全です。{{fallback}} でエクスポートされます。",
-    "textSourceFontUnsupported": "このキャンバス上のテキストで使用しているフォント“{{font}}”は、この環境（ブラウザ版）では読み込めません。{{fallback}} でエクスポートされます。",
+    "textSourceFontUnsupported": "このキャンバス上のテキストで使用しているフォント“{{font}}”は、この環境（ブラウザー版）では読み込めません。{{fallback}} でエクスポートされます。",
     "textTooSmall": "キャンバス上のテキスト（{{size}} pt）が、規定の {{min}} pt を下回っています",
     "textWeightPolicy": "規定では {{role}} のフォントの太さは {{want}} とされていますが、現在は {{got}} です。",
     "tickDirection": "目盛りの向きは {{got}} ですが、規定では {{want}} が必要です",
@@ -1418,7 +1418,7 @@
   },
   "writeBackAnnotations": {
     "flipped": "図が反転しているため、注釈の座標を対応付けられません",
-    "rasterOnly": "この素材はビットマップ画像のみで、ベクター形式の PDF がありません",
+    "rasterOnly": "この素材はラスター画像のみで、ベクター形式の PDF がありません",
     "rotated": "図が回転しているため、注釈の座標を対応付けられません"
   }
 }

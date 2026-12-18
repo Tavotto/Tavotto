@@ -218,7 +218,7 @@
       "title": "Gravar estilos no script R",
       "saveFailed": "Não foi possível salvar o layout, por isso o script não foi gravado.",
       "needProject": "Este layout ainda não foi salvo em um projeto. Salve-o para gravar no script.",
-      "verifying": "Reproduzindo o código R proposto e comparando a figura…",
+      "verifying": "Reexecutando o código R proposto e comparando a figura…",
       "count": "{{written}} alterações serão gravadas no script. {{remaining}} continuarão no layout.",
       "commit": "Alterar script",
       "restore": "Restaurar script e layout",
@@ -228,7 +228,7 @@
     "scriptUnavailable": {
       "canvas_scope": "Escolha “Cada figura separadamente” para exportar os scripts editados.",
       "no_script": "Esta figura não tem script",
-      "native": "A reprodução protegida do código-fonte não está disponível para esta figura R."
+      "native": "A reexecução protegida do código-fonte não está disponível para esta figura R."
     },
     "mergePdf": "Combinar em um único PDF de várias páginas: {{name}} ({{count}} páginas)",
     "batchNames": "Cada figura mantém o próprio nome",
@@ -797,7 +797,7 @@
         "label": "Refletir verticalmente"
       },
       "quick-layout": {
-        "keywords": "layout automático organizar alinhar quick auto layout arrange align yjpb",
+        "keywords": "layout automático organizar alinhar quick auto layout arrange align",
         "label": "Layout automático"
       },
       "explode-svg": {
@@ -2435,7 +2435,7 @@
         "publicLabel": "Mostrar na página de apoio",
         "publicTitle": "Quando esta opção está marcada, o nome da placa aparece publicamente na página de apoio de tavotto.com, com o número do assento e a data. Ao desmarcá-la, ele é removido em cerca de 10 minutos.",
         "turnTitle": "Arraste para virar a placa",
-        "issued": "EMITIDA EM"
+        "issued": "ISSUED ON"
       },
       "open": "{{pro}} e ativação"
     }

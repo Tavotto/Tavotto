@@ -39,10 +39,10 @@
   },
   "literal": "{{text}}",
   "measure": {
-    "cmSize": "{{w}} × {{h}} cm",
-    "mm": "{{value}} mm",
-    "mmPair": "{{a}}; {{b}} mm",
-    "mmSize": "{{w}} × {{h}} mm",
+    "cmSize": "{{w}} × {{h}} см",
+    "mm": "{{value}} мм",
+    "mmPair": "{{a}}; {{b}} мм",
+    "mmSize": "{{w}} × {{h}} мм",
     "ppi": "{{value}} dpi",
     "pxSize": "{{w}} × {{h}} px"
   },
@@ -66,7 +66,7 @@
     "group": "Группа"
   },
   "shape": {
-    "brace": "Скобка",
+    "brace": "Фигурная скобка",
     "diamond": "Ромб",
     "ellipse": "Эллипс",
     "line": "Линия",

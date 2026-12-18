@@ -4,7 +4,7 @@
     "adjustMarkerSize": "Ajuster la taille des marqueurs",
     "adjustPadding": "Ajuster les marges",
     "avoidOverlap": "Éviter les chevauchements",
-    "changeColormap": "Changer de colormap",
+    "changeColormap": "Changer de carte de couleurs",
     "checkMinFontSize": "Vérifier la taille de police minimale",
     "distinguishablePalette": "Utiliser une palette plus contrastée",
     "fixLegendOverlap": "Corriger le chevauchement de la légende",
@@ -322,7 +322,7 @@
     "done": "Terminé",
     "failed": "Échec",
     "interrupted": "Interrompu",
-    "reverted": "Annulé",
+    "reverted": "Rétabli",
     "running": "En cours d’exécution",
     "timeout": "Délai expiré"
   },

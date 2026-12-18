@@ -114,7 +114,7 @@
       "tryResume": "サンプルのチュートリアルを再開",
       "tryStart": "サンプルで学ぶ（ガイド付き）"
     },
-    "openedAgo": "{{when}}に開いた",
+    "openedAgo": "前回：{{when}}",
     "otherWays": "新規作成、またはパスを指定して開く",
     "recentMenu": "{{name}} のその他の操作",
     "returning": {

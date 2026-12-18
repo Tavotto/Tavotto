@@ -158,7 +158,7 @@
     "presetGroup": "Seitenformate",
     "presets": {
       "double": {
-        "hint": "{{w}} mm – zweispaltige Breite gemäß den aktuellen Journalvorgaben",
+        "hint": "{{w}} mm – zweispaltige Breite gemäß den aktuellen Publikationsvorgaben",
         "label": "Zweispaltig"
       },
       "full": {
@@ -268,7 +268,7 @@
     "aspectShort": {
       "auto": "Auto",
       "equal": "Gleich",
-      "custom": "Eigene"
+      "custom": "Eigenes"
     }
   },
   "element": {
@@ -1314,14 +1314,14 @@
       "b": "Unten Mitte",
       "br": "Unten rechts"
     },
-    "refPointTip": "Bezugspunkt: {{point}}. X / Y geben diesen Punkt an; beim Skalieren, Drehen, Verbiegen und Spiegeln bleibt er fest",
+    "refPointTip": "Bezugspunkt: {{point}}. X / Y geben diesen Punkt an; beim Skalieren, Drehen, Neigen und Spiegeln bleibt er fest",
     "lockRatio": "Seitenverhältnis sperren",
     "ratioLocked": "Seitenverhältnis gesperrt",
     "ratioUnlocked": "Seitenverhältnis nicht gesperrt",
-    "rotationSkew": "Drehen · Verbiegen",
-    "skew": "Horizontal verbiegen",
-    "skewTip": "Horizontal verbiegen: Formen werden zu Pfaden",
-    "skewUnsupported": "Text und Abbildungen können nicht verbogen werden",
+    "rotationSkew": "Drehen · Neigen",
+    "skew": "Horizontal neigen",
+    "skewTip": "Horizontal neigen: Formen werden zu Pfaden",
+    "skewUnsupported": "Text und Abbildungen können nicht geneigt werden",
     "rotatePanelHint": "Abbildungen drehen Sie im Abschnitt „Abbildung“ in 90°-Schritten",
     "reflectH": "Horizontal spiegeln",
     "reflectV": "Vertikal spiegeln",
@@ -1424,12 +1424,12 @@
     "moveDown": "„{{label}}“ nach unten verschieben",
     "badge": {
       "follow": "Verknüpft",
-      "custom": "Eigene",
+      "custom": "Angepasst",
       "unbound": "Nicht verknüpft"
     },
     "stateFollow": "Folgt dem Diagrammelement",
     "stateCustom": "Benutzerdefiniert",
-    "followHint": "Heben Sie die Verknüpfung auf, um Farbe, Linienstil und Marker eigens festzulegen.",
+    "followHint": "Heben Sie die Verknüpfung auf, um Farbe, Linienstil und Marker unabhängig festzulegen.",
     "customHint": "Durch erneutes Verknüpfen wird die Darstellung aus der Abbildung wiederhergestellt.",
     "customHintStyled": "Durch erneutes Verknüpfen wird der hier festgelegte Stil verworfen.",
     "viewSource": "Quelle anzeigen: {{label}}",

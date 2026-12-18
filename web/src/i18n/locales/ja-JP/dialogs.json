@@ -222,11 +222,11 @@
     "batchNames": "各図の名前をそのまま使用",
     "exportAgain": "再度エクスポート",
     "newerObjects_other": "{{count}} 個のオブジェクトは新しいバージョンで作成されています。エクスポートするには、アップデートしてください。",
-    "redrawBitmaps_other": "エクスポート前に、スクリプトのあるビットマップ {{count}} 枚をベクターで再描画",
-    "redrawingBitmaps": "ビットマップを再描画中…",
+    "redrawBitmaps_other": "エクスポート前に、スクリプトのあるラスター画像 {{count}} 枚をベクターで再描画",
+    "redrawingBitmaps": "ラスター画像を再描画中…",
     "redrawBitmapsKept": "{{files}} は再描画の結果が元の図と一致しなかったため、今回は元のファイルをエクスポートします。",
     "redrawBitmapsKeptHint": "{{files}} は再描画の結果が元の図と一致しなかったため、今回は元のファイルをエクスポートします。再描画版に切り替えるには、キャンバスで図を選択し、バッジの「再生成」を選んで比較してください。",
-    "redrawOriginals_other": "エクスポート前に、ビットマップまたは非標準フォントの元の図 {{count}} 枚をスクリプトから再描画",
+    "redrawOriginals_other": "エクスポート前に、ラスター画像または非標準フォントの元の図 {{count}} 枚をスクリプトから再描画",
     "redrawPdfKept": "{{files}} はスクリプトから再描画できなかったため、今回は元のファイルをエクスポートします。",
     "routeNeedsScript": "次の図には編集が含まれていますが、スクリプトが見つからないため、キャンバスとしてエクスポートできません：{{files}}。先にスクリプトを復元するか、編集を取り消してください。",
     "showInFolder": "フォルダーに表示",
@@ -343,7 +343,7 @@
       "failedItems": "検証に不合格：{{items}}",
       "advisory": {
         "type3_fonts": "要確認：Type 3 フォント（{{fonts}}）が使用されています。IEEE や Elsevier などのジャーナルでは差し戻しの対象になります。スクリプトのある図は、スクリプトから再描画すると Type 3 フォントが含まれなくなります。",
-        "scripted_raster": "要確認：{{panels}} は 1 枚のビットマップとして埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
+        "scripted_raster": "要確認：{{panels}} は 1 枚のラスター画像として埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
       },
       "check": {
         "integrity": "整合性",
@@ -529,8 +529,8 @@
         "label": "アンカーポイントを削除"
       },
       "convert-anchor": {
-        "keywords": "convert anchor smooth corner アンカーポイント 切り換え スムーズ コーナー あんかー",
-        "label": "アンカーポイントを切り換え"
+        "keywords": "convert anchor smooth corner アンカーポイント 切り替え スムーズ コーナー あんかー",
+        "label": "アンカーポイントを切り替え"
       },
       "cut-path": {
         "keywords": "cut scissors split break カット はさみ 分割 切断 かっと",
@@ -761,7 +761,7 @@
         "label": "垂直方向に反転"
       },
       "quick-layout": {
-        "keywords": "quick layout auto arrange align yjpb 自動レイアウト 整列 配置 じどう",
+        "keywords": "quick layout auto arrange align 自動レイアウト 整列 配置 じどう",
         "label": "自動レイアウト"
       },
       "explode-svg": {
@@ -807,7 +807,7 @@
     "copied": "コピーしました",
     "copyCode": "コードをコピー",
     "coverAlt": "「{{name}}」の Matplotlib の図のプレビュー",
-    "desktopNote": "ブラウザーで動作する、Tavotto と同じエディタです。デスクトップ版では、お使いの Python 環境と図ライブラリ全体に接続できます。",
+    "desktopNote": "ブラウザーで動作する、Tavotto と同じエディターです。デスクトップ版では、お使いの Python 環境と図ライブラリ全体に接続できます。",
     "downloadDesktop": "Tavotto をダウンロード",
     "draggingAnnounce": "「{{name}}」をドラッグ中です。作業台にドロップすると実行されます",
     "editableLabel": "編集可能",
@@ -994,7 +994,7 @@
       "fonts": "フォントサイズ",
       "lines": "線",
       "page": "ページと段幅",
-      "raster": "ビットマップ",
+      "raster": "ラスター画像",
       "text": "テキスト"
     },
     "import": "ファイルからインポート",
@@ -1291,7 +1291,7 @@
           "data_figure_result": "データから作図の結果：ファイルの種類とサイズの区分、図の種類、作図できたかどうか、理由コード。ファイル名、列名、データの値は送信されません。",
           "pro_feature_result": "{{pro}} 機能の結果：使用した機能、完了したかどうか、完了しなかった場合の理由コード、図の数、所要時間の範囲。ファイル名、図内のテキスト、データは送信されません。",
           "script_run_result": "スクリプト実行の結果：実行された回数、そのまま実行に切り替えたかどうか、確認を求めたかどうか、ブロックされたファイル操作の種類、理由コード、所要時間の範囲。送信されるのは回数と分類コードのみで、ファイル名、パス、スクリプト、データは送信されません。",
-          "app_started": "アプリの起動：デスクトップ版かブラウザ版か。",
+          "app_started": "アプリの起動：デスクトップ版かブラウザー版か。",
           "canvas_created": "新しいキャンバス：空白、プロジェクトから作成、複製のいずれか。",
           "context_bar_multi_used": "複数選択バー：押したボタンと、選択数の区分。",
           "document_saved": "ディスクへの保存：手動か自動か、および結果（成功、競合、失敗）。",
@@ -1498,7 +1498,7 @@
       "lastChecked": "最終確認：{{time}}",
       "login": {
         "action": "{{account}} にサインイン",
-        "browserHint": "ブラウザが開きませんか？",
+        "browserHint": "ブラウザーが開きませんか？",
         "done": "サインインしました",
         "manualHint": "ターミナルが見つかりませんでした。ターミナルを開いて、次のコマンドを実行してください：{{command}}",
         "openLink": "サインインページを開く",
@@ -1643,7 +1643,7 @@
       "changePlan": "編集前に変更案を表示"
     },
     "canvas": {
-      "companionsExplain": "関連要素とは、手動で配置したタイトル、軸ラベル、凡例、カラーバーの Axes、twinx の双子軸のことです。この設定がオフの場合、サブプロットを移動しても関連要素は元の位置に残ります。サブプロットだけを移動したい場合はオフにしてください。",
+      "companionsExplain": "関連要素とは、手動で配置したタイトル、軸ラベル、凡例、カラーバーの軸、twinx の双子軸のことです。この設定がオフの場合、サブプロットを移動しても関連要素は元の位置に残ります。サブプロットだけを移動したい場合はオフにしてください。",
       "dragCompanions": "サブプロットの移動時に、タイトルと凡例も一緒に移動"
     },
     "copied": "コピーしました",
@@ -2168,7 +2168,7 @@
       "disconnectBody": "このコンピューターに保存されている API キーが削除されます。",
       "changeAccount": "アカウントを切り替え",
       "changeAccountTitle": "{{name}} のアカウントを切り替えますか？",
-      "changeAccountBody": "ブラウザが開くので、もう一度サインインしてください。このコンピューターの {{product}} も新しいアカウントに切り替わります。",
+      "changeAccountBody": "ブラウザーが開くので、もう一度サインインしてください。このコンピューターの {{product}} も新しいアカウントに切り替わります。",
       "disconnectSubscriptionTitle": "{{name}} のサブスクリプションとの連携を解除しますか？",
       "disconnectSubscriptionBody": "このサブスクリプションは今後ここで使用されなくなります。このコンピューターの {{product}} はサインインしたままです。",
       "advanced": "詳細設定",
@@ -2244,7 +2244,7 @@
       "siwc": {
         "continue": "ChatGPT で続ける",
         "cancel": "キャンセル",
-        "browserHint": "ブラウザでサインインを完了してください。",
+        "browserHint": "ブラウザーでサインインを完了してください。",
         "openAgain": "もう一度開く",
         "failed": "サインインが完了しませんでした。",
         "expired": "サインインがタイムアウトしました。",
@@ -2400,7 +2400,7 @@
     "needPanel": "先に描画済みで編集可能な図を選択してください",
     "newStyle": "新規スタイル",
     "noSavedStyles": "保存されたスタイルはまだありません",
-    "pageSizeSuffix": " ({{w}} × {{h}} mm)",
+    "pageSizeSuffix": "（{{w}} × {{h}} mm）",
     "paletteSwatchAria": "パレットの色 {{index}}",
     "paletteTitle": "データ系列の配色です。表示順に繰り返し適用されます。",
     "removeColor": "色を削除",
@@ -2933,7 +2933,7 @@
     },
     "field": {
       "page_columns": "段幅",
-      "v2_raster_dpi_dpi": "ビットマップ",
+      "v2_raster_dpi_dpi": "ラスター",
       "v2_font_family": "フォント",
       "v2_font_size_pt": "フォントサイズ",
       "v2_file_format": "ファイル形式",

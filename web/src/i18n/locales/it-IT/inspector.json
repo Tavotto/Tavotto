@@ -1566,7 +1566,7 @@
     "alignEnd": "Termina sul punto iniziale",
     "flip": "Sposta sull’altro lato",
     "offset": "Scostamento",
-    "offsetTip": "Distanza tra la linea e la linea di base del testo: con 0 il testo poggia sulla linea, con un valore negativo la sovrappone; lascia vuoto per il valore automatico",
+    "offsetTip": "Distanza tra la linea e la linea di base del testo: con 0 il testo poggia sulla linea, con un valore negativo vi si sovrappone; lascia vuoto per il valore automatico",
     "offsetAuto": "Automatico {{value}}",
     "offsetAutoBare": "Automatico",
     "offsetReset": "Automatico",

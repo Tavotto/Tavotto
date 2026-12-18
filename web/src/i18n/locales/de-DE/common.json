@@ -64,7 +64,7 @@
     "group": "Gruppe"
   },
   "shape": {
-    "brace": "Klammer",
+    "brace": "Geschweifte Klammer",
     "diamond": "Raute",
     "ellipse": "Ellipse",
     "line": "Linie",

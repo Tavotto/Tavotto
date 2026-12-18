@@ -490,7 +490,7 @@
       "dependency_diagnosis": "相依性檢查",
       "script_run": "執行指令碼",
       "render": "繪製",
-      "receipt": "回執",
+      "receipt": "完成回報",
       "validate": "寫入前檢查",
       "correct": "自動修正",
       "commit": "寫入檔案",
@@ -504,7 +504,7 @@
       "check": "檢查規劃",
       "spawn": "啟動處理程序",
       "execute": "執行指令碼",
-      "receipt": "回執",
+      "receipt": "完成回報",
       "prepare": "準備",
       "source": "取得來源",
       "compile": "編譯",
@@ -1390,7 +1390,7 @@
       "summaryVectorChecks_other": "已修改 {{count}} 個物件，{{fails}} 項檢查未通過",
       "appliedVector_other": "已套用 · 已修改 {{count}} 個物件",
       "generatingVector": "正在修改所選物件…",
-      "vectorKernel": "這台電腦缺少一個元件，無法在此執行合併、位移與外框化，因此未作任何變更"
+      "vectorKernel": "這部電腦缺少一個元件，無法在此執行合併、位移與外框化，因此未作任何變更"
     },
     "todo": {
       "title": "建議",
@@ -1555,7 +1555,7 @@
         "pro_required": "圖元與通路圖需要 {{pro}}，本次未繪製。示意框、箭頭與文字標註不受影響。",
         "pro_unavailable": "{{pro}} 圖元元件尚未安裝或版本過舊，因此未繪製任何內容。示意框、箭頭與文字標註仍可正常使用。",
         "not_editable": "此示意圖繪製後將難以編輯（會被拆散或命名不一致），因此未作任何變更。",
-        "kernel_unavailable": "這台電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
+        "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
         "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更"
       }
     },

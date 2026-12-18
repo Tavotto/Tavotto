@@ -643,10 +643,10 @@
     "legendEntry": "범례 항목"
   },
   "hiddenState": "숨김",
-  "hide": "가리기",
+  "hide": "숨기기",
   "deleteCopy": "사본 삭제",
-  "hideElement": "요소 가리기",
-  "hideElementTip": "요소 가리기",
+  "hideElement": "요소 숨기기",
+  "hideElementTip": "요소 숨기기",
   "history": {
     "addFill": "채우기 추가",
     "addStroke": "윤곽선 추가",
@@ -714,9 +714,9 @@
     "setFillRule": "채우기 규칙 변경",
     "setGradientKind": "채우기/윤곽선 유형 변경",
     "setGradient": "그레이디언트 편집",
-    "flipPathText": "패스 상의 텍스트 뒤집기",
+    "flipPathText": "패스 위의 텍스트 뒤집기",
     "pathTextStart": "텍스트 시작점 이동",
-    "pathTextOffset": "패스 상의 텍스트 간격 변경"
+    "pathTextOffset": "패스 위의 텍스트 간격 변경"
   },
   "lock": "잠금",
   "locked": "잠김",
@@ -1381,7 +1381,7 @@
     "entriesAria": "범례 항목",
     "selectEntry": "범례 항목 “{{label}}” 선택",
     "showEntry": "범례 항목 “{{label}}” 보기",
-    "hideEntry": "범례 항목 “{{label}}” 가리기",
+    "hideEntry": "범례 항목 “{{label}}” 숨기기",
     "moveUp": "“{{label}}” 위로 이동",
     "moveDown": "“{{label}}” 아래로 이동",
     "badge": {
@@ -1481,7 +1481,7 @@
     "strokeRadius": "윤곽선 반경"
   },
   "pathText": {
-    "title": "패스 상의 텍스트",
+    "title": "패스 위의 텍스트",
     "start": "시작점",
     "alignStart": "시작점에서 시작",
     "alignCenter": "시작점 기준 가운데 정렬",

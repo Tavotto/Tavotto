@@ -39,7 +39,7 @@
     "foldStyle": "スタイルのコピー / ペースト",
     "group": "グループ化",
     "hdist": "水平方向に分布（3 個以上のオブジェクトが必要）",
-    "layerValue": "{{total}} 層中 {{n}} 層目",
+    "layerValue": "レイヤー {{n}} / {{total}}",
     "layout": "配置",
     "layoutCol": "列",
     "layoutGrid": "グリッド",
@@ -424,7 +424,7 @@
     "barSeries": "棒グラフ系列 {{value}}",
     "barSeriesNamed": "棒グラフ系列“{{value}}”",
     "colorbar": "カラーバー",
-    "colorbarAxes": "カラーバーの Axes",
+    "colorbarAxes": "カラーバーの軸",
     "errorbar": "エラーバー {{value}}",
     "figure": "図全体",
     "fillArea": "塗りつぶし領域 {{value}}",
@@ -594,9 +594,9 @@
       "bold": "太字",
       "heavy": "極太",
       "light": "細字",
-      "medium": "中太",
+      "medium": "ミディアム",
       "normal": "標準",
-      "semibold": "やや太字"
+      "semibold": "セミボールド"
     },
     "xscale": {
       "linear": "線形",
@@ -753,7 +753,7 @@
     "cropped": "トリミング済み",
     "currentAsset": "現在",
     "diagnostics": "診断情報",
-    "dpiHint": "現在のサイズにおけるビットマップの実際の解像度",
+    "dpiHint": "現在のサイズにおけるラスター画像の実際の解像度",
     "dpiHintBad": "300dpi 未満のため、印刷するとぼやけて見えます",
     "editElements": "図の要素を編集",
     "effectiveDpi": "実効 DPI",
@@ -1054,7 +1054,7 @@
       "dot": "円",
       "none": "なし",
       "open": "開いた矢印",
-      "stealth": "燕尾形",
+      "stealth": "ステルス",
       "triangle": "三角形"
     },
     "join": {
@@ -1222,7 +1222,7 @@
     "writingHorizontalTip": "横書き：左から右へ書き、行は上から下へ進みます",
     "writingMode": "文字の方向",
     "writingVertical": "縦書き",
-    "writingVerticalTip": "縦書き：上から下へ書き、列は右から左へ進みます。漢字やかなは正立し、欧文と数字は横向きになります"
+    "writingVerticalTip": "縦書き：上から下へ書き、行は右から左へ進みます。漢字やかなは正立し、欧文と数字は横向きになります"
   },
   "textControls": {
     "align": "揃え",
@@ -1270,7 +1270,7 @@
     "rotation": "回転",
     "summary": "X {{x}} · Y {{y}} mm",
     "textHeightAuto": "高さは内容に合わせて自動調整されます",
-    "textWidthAuto": "縦書き：幅は列数に合わせて自動調整されます",
+    "textWidthAuto": "縦書き：幅は行数に合わせて自動調整されます",
     "title": "位置とサイズ",
     "refPoint": {
       "label": "基準点",
@@ -1301,7 +1301,7 @@
   },
   "unlock": "ロック解除",
   "unsupported": {
-    "child_axes_locator": "この子 Axes の位置は、描画のたびに親によって再計算されます。変更しても、次の描画時に元に戻ります。",
+    "child_axes_locator": "この子サブプロット（Axes）の位置は、描画のたびに親によって再計算されます。変更しても、次の描画時に元に戻ります。",
     "multi_host_colorbar": "このカラーバーは {{hosts}} 個のサブプロットにまたがっているため、このバージョンでは向きを切り替えられません。",
     "parasite_host_draw": "host_subplot の寄生 Axes です。内容は親サブプロットによって描画されるため、この表示設定は反映されません。非表示にするには、この Axes 上の要素を個別に非表示にしてください。",
     "parasite_host_rect": "host_subplot の寄生 Axes です。位置は描画のたびに親サブプロットによってリセットされます。親サブプロットを移動すると、一緒に移動します。",

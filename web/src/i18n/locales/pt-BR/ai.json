@@ -1538,7 +1538,7 @@
       "hold": "Segure",
       "space": "Espaço",
       "holdBefore": "para ver a versão anterior",
-      "holdSee": "para ver a {{label}}",
+      "holdSee": "para ver {{label}}",
       "changes_one": "Alteração · {{count}}",
       "changes_many": "Alterações · {{count}}",
       "changes_other": "Alterações · {{count}}",
