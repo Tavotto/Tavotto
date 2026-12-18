@@ -2233,6 +2233,22 @@
       ]
     },
     {
+      "id": "assistant.answer-blocks",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "提问的回答用结构块（ADR 0245，默认关）：设置 › 改图助手 › 高级里打开「回答用清单和选项呈现」→ 提问的回答画成清单、可点的方案行、配色或小表单 → 点一行 = 替用户说那句话，照常出修改方案卡",
+        "en-US": "Structured answers to questions (ADR 0245, off by default): turn on “Present replies as checklists and options” under Settings › Figure assistant › Advanced → answers render as checklists, clickable option rows, palettes or a small form → clicking a row sends that sentence for the user and the change-plan card follows as usual"
+      },
+      "entry": "设置 › 改图助手 › 高级；图内编辑 › 右栏「助手」",
+      "e2e": [
+        {
+          "spec": "change-plan.spec.ts",
+          "title": "结构块：设置里打开 → 提问的回答画成可点的方案 → 点一行 = 替用户说那句话，照常出方案卡"
+        }
+      ]
+    },
+    {
       "id": "assistant.figure-from-data",
       "status": "active",
       "platform": "both",

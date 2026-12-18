@@ -16,7 +16,7 @@ import { expect, test, waitForFigureEdit, type RunningApp } from './fixtures'
  *
  * 要一个「可用」的改图助手才能发：往 PATH 里放一个假的 `codex`（`fakeCodex.ts`）。只在源码形态下列出（`playwright.config.ts` 的 `SOURCE_ONLY`）。定位一律走 `data-*`，两个 locale 都跑。
  */
-async function start(app: (o?: Parameters<typeof import('./fixtures').startApp>[0]) => Promise<RunningApp>, planModel: 'ok' | 'log' | 'unsupported_sync' | 'unsupported_thread') {
+async function start(app: (o?: Parameters<typeof import('./fixtures').startApp>[0]) => Promise<RunningApp>, planModel: 'ok' | 'answer' | 'log' | 'unsupported_sync' | 'unsupported_thread') {
   return app({ planModel, env: { PATH: `${fakeCodexDir()}${path.delimiter}${process.env.PATH ?? ''}`, TAVOTTO_EXPERIMENTAL_SIWC: '0' } })
 }
 
@@ -75,6 +75,45 @@ test('方案卡：发指令 → 待确认 → 查看 → 应用（overrides 真�
   await expect(card).toHaveAttribute('data-change-plan-card', 'ready')
   await expect.poll(() => hasWidth(doc.last()), { timeout: 30_000 }).toBe(false)
 })
+
+test(
+  '结构块：设置里打开 → 提问的回答画成可点的方案 → 点一行 = 替用户说那句话，照常出方案卡',
+  { tag: '@feature:assistant.answer-blocks' },
+  async ({ app, page }) => {
+    const a = await start(app, 'answer')
+    // 设置 → 改图助手：默认关，点开（真接口落盘）
+    await page.goto(a.baseURL)
+    await page.locator('[data-rail="settings"]').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible({ timeout: 30_000 })
+    await dialog.locator('[data-section="ai"]').click()
+    await dialog.locator('[data-connect-advanced] summary').click() // 这一行在「高级」里
+    const sw = dialog.locator('[data-answer-blocks-switch] [role="switch"]')
+    await expect(sw).toHaveCount(1)
+    await expect(sw).toHaveAttribute('aria-checked', 'false')
+    await sw.click()
+    await expect(sw).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    // 提问：回答是结构块（两行方案），不是一段文字
+    await openAssistant(page, a.baseURL)
+    await page.locator('[data-ai-input]').fill('线条太细了怎么办？')
+    await page.locator('[data-ai-send="send"]').click()
+    const reply = page.locator('[data-change-plan-reply]')
+    await expect(reply).toContainText('线条偏细，加粗最直接。', { timeout: 60_000 })
+    const rows = reply.locator('button[data-answer-option]')
+    await expect(rows).toHaveCount(2)
+    await expect(reply.locator('[data-answer-recommended]')).toHaveCount(1)
+    await expect(rows.first()).toBeVisible()
+
+    // 点第一行：替用户说「把线条加粗一点」→ 气泡里是这句话，照常出待确认的方案卡；回答那一轮不再可点
+    await rows.first().click()
+    await expect(page.locator('[data-change-plan-user]').last()).toContainText('把线条加粗一点', { timeout: 30_000 })
+    await expect(page.locator('[data-change-plan-card]').last()).toHaveAttribute('data-change-plan-card', 'ready', { timeout: 60_000 })
+    await expect(reply.locator('button[data-answer-option]')).toHaveCount(0)
+  },
+)
 
 test('对数轴下限：先问「一起改吗」，没回答前没有查看 / 应用；一起改 → 应用带上正数下限', async ({ app, page }) => {
   const a = await start(app, 'log')

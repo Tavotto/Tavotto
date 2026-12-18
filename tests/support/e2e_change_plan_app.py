@@ -11,6 +11,8 @@
   * `unsupported_thread`：预检放行，后台线程里解析连接才判出不支持（轮询得到 failed，前端同样落回改脚本路径）；
   * `arrange`（多图排版助手，ADR 0235）：整张画布的调用（提示里有 `<digest>`）回一份固定方案——对前两张图各出一条逐图修改（线宽）、一条版面建议；
     逐图的单图调用走 `ok` 的假件；
+  * `answer`（提问回答的结构块，ADR 0245）：问句（带「？」）回一份提问回答——系统提示里有结构块那一节（设置里开着）时写 `answer`
+    （两行可点的方案，第一行替用户说「把线条加粗一点」），没有时只写 `reply`；不是问句的指令照 `ok` 出线宽方案；
   * `review`：审阅意见交给 Agent（ADR 0206 修订 2026-12-04）。进程内另起一个**回环假审阅服务**（`review_fakes.FakeReviewServer`，
     走 http + `TAVOTTO_DIAG_DEV_LOOPBACK`，绝不连线上），分享一建好就按上传的元素表放两条意见：一条整体意见，一条落在
     第一张图的图例上（单图分享落在图例上）。模型对每条意见各回一处改动：第 k 条意见把元素表里第 k 个带 `linewidth` 的元素线宽改成 4。
@@ -67,6 +69,34 @@ def _fake_call(**kw):
             }
             return ai_structured.StructuredResult(True, value=kw["validate"](proposal))
     return ai_structured.StructuredResult(False, reason="refused")
+
+
+ANSWER_LEAD = "线条偏细，加粗最直接。"
+
+
+def _fake_answer_call(**kw):
+    """`answer` 模式：问句回提问回答（开着结构块就写 `answer`，否则只写 `reply`）；其余照 `ok`。"""
+    m = re.search(r"<comments>\n(.*?)\n</comments>", kw["user"], re.S)
+    said = m.group(1) if m else ""  # 只看这一轮的原话：`<previous_turn>` 里还带着上一轮的问句
+    if "？" not in said and "?" not in said:
+        return _fake_call(**kw)
+    if "`answer`" in kw["system"]:
+        out = {
+            "intent": "question",
+            "answer": {
+                "lead": ANSWER_LEAD,
+                "main": {
+                    "kind": "options",
+                    "items": [
+                        {"title": "加粗线条", "detail": "远看也清楚", "say": "把线条加粗一点", "recommended": True},
+                        {"title": "加深颜色", "detail": "线宽不变", "say": "把线条颜色加深一点"},
+                    ],
+                },
+            },
+        }
+    else:
+        out = {"intent": "question", "reply": ANSWER_LEAD + "可以把线条加粗一点。"}
+    return ai_structured.StructuredResult(True, value=kw["validate"](out))
 
 
 def _fake_arrange_call(**kw):
@@ -181,6 +211,8 @@ def apply() -> None:
         if MODE == "review"
         else _fake_arrange_call
         if MODE == "arrange"
+        else _fake_answer_call
+        if MODE == "answer"
         else _fake_call
     )
     if MODE == "review":
