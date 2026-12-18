@@ -334,6 +334,48 @@ function buildAiFixFlow(
           ghost: skip(ft('sysManualSkip'), 'no'),
         }
       }
+      if (card.template === 'r_plan' && card.plan) {
+        // R 修复会话的「修复计划」卡（ADR 0239 D4-2）：装包 / 改运行时 / 删锁合成一次确认，三项分行列在可见区；
+        // 各项的原有说明（CRAN 镜像只发包名、删锁不可撤销、撤销边界）原文不改，折进「详情」。文案待维护者批准
+        const { install, runtime, lock } = card.plan
+        const row = (key: string, text: string) => (
+          <p data-ai-fix-plan-row={key} className="m-0 break-words text-pretty font-medium text-ink">
+            {text}
+          </p>
+        )
+        const line = (key: string, text: string, fact = false) => (
+          <p data-ai-fix-r-line={key} className={cn('m-0 break-words text-pretty', fact && 'text-ink')}>
+            {text}
+          </p>
+        )
+        return {
+          title: ft('rPlanTitle'),
+          slot: (
+            <div className="flex flex-col gap-1">
+              {install ? row('install', ft('rInstallPackages', { packages: install.packages.join(ft('listSep')) })) : null}
+              {runtime ? row('runtime', ft('rPlanRuntime', { rscript: runtime.rscript })) : null}
+              {lock ? row('lock', ft('rLockNames', { locks: lock.locks.join(ft('listSep')) })) : null}
+            </div>
+          ),
+          details: (
+            <>
+              {install ? line('install-library', ft('rInstallLibrary', { library: install.library }), true) : null}
+              {install ? line('install-mirror', ft('rInstallMirror')) : null}
+              {install ? line('install-undo', ft('rInstallUndo')) : null}
+              {runtime?.library ? line('runtime-library', ft('rRuntimeLibrary', { library: runtime.library }), true) : null}
+              {runtime ? line('runtime-note', ft('rRuntimeNote', { product: PRODUCT_NAME })) : null}
+              {lock ? line('lock-library', ft('rLockLibrary', { library: lock.library }), true) : null}
+              {lock ? line('lock-note', ft('rLockNote', { product: PRODUCT_NAME })) : null}
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('rRuntimeConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
       if (card.template === 'r_lock') {
         // 清除 Tavotto 自己中断的安装留下的锁（ADR 0221 修订 §十二-2，第 15 期）：可见区一句问话，包库与锁名折进「详情」
         return {

@@ -9194,6 +9194,8 @@ export default interface Resources {
         "rLockNames": "将要删除：{{locks}}",
         "rLockNote": "这些锁由 {{product}} 此前中断的安装留下，已超过 10 分钟没有变化；删除后不能撤销。",
         "rLockTitle": "AI 需要删除上次中断的安装在 R 包库中留下的锁，是否允许？",
+        "rPlanRuntime": "改用 Rscript：{{rscript}}",
+        "rPlanTitle": "AI 计划按下面的步骤修复，是否允许？",
         "rRuntimeConfirm": "确认",
         "rRuntimeLibrary": "R 包库：{{library}}",
         "rRuntimeNote": "只修改 {{product}} 的设置，不改动你的 R，可以撤销。",

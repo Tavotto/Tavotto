@@ -1360,3 +1360,192 @@ def test_stable_rscript_prefers_the_path_link_over_the_versioned_cellar_path(tmp
     assert rlocate.stable_rscript(str(other)) == str(other)
     # 不是 Cellar 路径：原样
     assert rlocate.stable_rscript(str(link)) == str(link)
+
+
+# =========================================================================== ADR 0239 D4-2：一张「修复计划」卡
+def _plan_world(tmp_path, monkeypatch, answer="yes"):
+    """R 修复会话：旧 Rscript、一个带陈旧锁（Tavotto 自己中断留下的）的包库；`other` 是计划里要改用的 Rscript。"""
+    lib = tmp_path / "Rlib"
+    lib.mkdir()
+    ask = Asker(answer)
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask)
+    monkeypatch.setattr(nativeggplot_setup, "_check", lambda *a: (str(lib), [], []))
+    nativeggplot_setup._record_interruption(str(lib))
+    lock = _lock(lib)
+    installer = FakeInstall(lib)
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", installer)
+    plan = {
+        "packages": ["svglite"],
+        "runtime": {"rscript": _other_rscript(tmp_path), "library": str(lib)},
+        "clear_locks": {"library": str(lib)},
+    }
+    return ctx, ask, lib, lock, plan
+
+
+def _propose(ctx, plan):
+    return run_tool(REGISTRY["propose_fix"], ctx, {"summary": "Fix R.", "r_plan": plan})
+
+
+def test_one_plan_card_covers_install_runtime_and_lock(tmp_path, monkeypatch):
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch)
+    result = _propose(ctx, plan)
+    assert not result.is_error, result.content
+    [card] = ask.cards
+    assert card["tool"] == "propose_fix" and card["template"] == "r_plan"
+    assert set(card["plan"]) == {"install", "runtime", "lock"}
+    assert card["plan"]["install"]["packages"] == ["svglite"]
+    assert card["plan"]["install"]["library"] == "~/Rlib"
+    assert card["plan"]["install"]["mirror"] in {"cn", "global"}
+    assert card["plan"]["lock"] == {"library": "~/Rlib", "locks": ["00LOCK-ggplot2"]}
+    assert card["plan"]["runtime"]["rscript"].startswith("~/")
+    # 三个工具各自执行，一张卡都不再弹
+    for name, args in (
+        ("set_r_runtime", plan["runtime"]),
+        ("clear_r_install_lock", {"library": str(lib)}),
+        ("install_r_packages", {"packages": ["svglite"]}),
+    ):
+        done = run_tool(REGISTRY[name], ctx, args)
+        assert not done.is_error, (name, done.content)
+    assert len(ask.cards) == 1
+    assert not lock.exists() and (lib / "svglite").is_dir()
+    assert ctx.r_runtime["rscript"] == plan["runtime"]["rscript"]
+    assert ctx.r_install_approved is False, "计划批准不顺手放开卡上没列的包"
+
+
+def test_plan_approval_covers_only_what_the_card_listed(tmp_path, monkeypatch):
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch)
+    _propose(ctx, plan)
+    # 卡上是 svglite：另一个包要走自己的单项卡
+    run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["patchwork"]})
+    assert [c["tool"] for c in ask.cards] == ["propose_fix", "install_r_packages"]
+    # 卡上是 other：换成第三个 Rscript 要走自己的单项卡
+    third = tmp_path / "third" / ("Rscript.exe" if os.name == "nt" else "Rscript")
+    third.parent.mkdir()
+    third.write_text("", encoding="utf-8")
+    run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": str(third), "library": str(lib)})
+    assert [c["tool"] for c in ask.cards][-1] == "set_r_runtime"
+    # 卡上是 00LOCK-ggplot2：又多出一把锁，要走自己的单项卡
+    _lock(lib, "00LOCK-rlang")
+    run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert [c["tool"] for c in ask.cards][-1] == "clear_r_install_lock"
+    assert lock.exists() is False
+
+
+def test_plan_grants_are_single_use(tmp_path, monkeypatch):
+    ctx, ask, lib, _lock_path, plan = _plan_world(tmp_path, monkeypatch)
+    _propose(ctx, plan)
+    run_tool(REGISTRY["set_r_runtime"], ctx, plan["runtime"])
+    run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert len(ask.cards) == 1
+    run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert len(ask.cards) == 2, "同一项第二次不再有计划卡的批准"
+
+
+def test_a_declined_plan_grants_nothing(tmp_path, monkeypatch):
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch, answer="no")
+    result = _propose(ctx, plan)
+    assert "declined" in result.content and ctx.r_plan_grant == {}
+    run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert len(ask.cards) == 2 and lock.exists(), "没批准就走单项卡，这里也被拒绝，锁还在"
+
+
+def test_plan_items_that_fail_their_own_gates_never_reach_the_card(tmp_path, monkeypatch):
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch)
+    bad = {**plan, "packages": ["../evil"]}
+    assert _propose(ctx, bad).code == "bad_arguments"
+    nativeggplot_setup.forget_interruption()
+    assert _propose(ctx, {"clear_locks": {"library": str(lib)}}).code == "r_lock_not_ours"
+    assert _propose(ctx, {"runtime": {"rscript": "/nope/Rscript"}}).code == (
+        "interpreter_not_executable"
+    )
+    assert _propose(ctx, {"bogus": 1}).code == "bad_arguments"
+    assert ask.cards == [] and lock.exists()
+
+
+def test_plan_never_starts_an_rscript_the_user_has_not_approved(tmp_path, monkeypatch):
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch)
+    probed = []
+    monkeypatch.setattr(
+        nativeggplot_setup,
+        "_check",
+        lambda rscript, *a: probed.append(rscript) or (str(lib), [], []),
+    )
+    new = plan["runtime"]["rscript"]
+    # 没给包库：要启动新 Rscript 才知道目标库——不为出卡去跑它
+    no_library = {"packages": ["svglite"], "runtime": {"rscript": new}}
+    assert _propose(ctx, no_library).code == "bad_arguments"
+    # 给了包库：目标库直接就是它，不需要问任何 Rscript
+    assert not _propose(ctx, plan).is_error
+    assert new not in probed and ask.cards[-1]["template"] == "r_plan"
+
+
+def test_the_plan_card_reaches_the_page_with_its_items_and_one_card_does_the_whole_repair(live):
+    client, runner, tmp_path, monkeypatch = live
+    lib = tmp_path / "newlib"
+    lib.mkdir()
+    other = _other_rscript(tmp_path)
+    nativeggplot_setup._record_interruption(str(lib))
+    _lock(lib)
+    plan = {
+        "packages": ["svglite"],
+        "runtime": {"rscript": other, "library": str(lib)},
+        "clear_locks": {"library": str(lib)},
+    }
+    model = Scripted(
+        [("propose_fix", {"summary": "Model's own sentence.", "r_plan": plan})],
+        [("set_r_runtime", plan["runtime"])],
+        [("clear_r_install_lock", {"library": str(lib)})],
+        [("install_r_packages", {"packages": ["svglite"]})],
+        [("finish", {"outcome": "not_fixed", "summary": "Stopped."})],
+    )
+    monkeypatch.setattr(fixsession, "build_model", lambda _c: (model, fixsession.NO_REDACTION))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, deps=()))
+    monkeypatch.setattr(nativeggplot_setup, "_check", lambda *a: (str(lib), [], []))
+    fix_id = client.post(
+        "/api/ai/fix/r", json={"script": "plot.R", "rscript": _rscript(tmp_path)}
+    ).get_json()["fix_id"]
+    import time
+
+    cards = []
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        body = client.get(f"/api/ai/fix/{fix_id}").get_json()
+        if body["state"] == "finished":
+            break
+        card = body.get("card")
+        if body["state"] == "waiting" and card and card["id"] not in {c["id"] for c in cards}:
+            cards.append(card)
+            client.post(
+                f"/api/ai/fix/{fix_id}/answer", json={"card_id": card["id"], "answer": "yes"}
+            )
+        time.sleep(0.02)
+    [card] = cards
+    assert card["template"] == "r_plan" and card["tool"] == "propose_fix"
+    assert card["plan"]["install"]["packages"] == ["svglite"]
+    assert card["plan"]["runtime"]["rscript"].endswith(Path(other).name)
+    assert card["plan"]["lock"]["locks"] == ["00LOCK-ggplot2"]
+    assert "Model's own sentence" not in card["summary"], "卡上不显示模型自己写的那句"
+    assert (lib / "svglite").is_dir() and not (lib / "00LOCK-ggplot2").exists()
+
+
+@pytest.mark.parametrize("take", ["install", "runtime", "lock"])
+def test_the_grant_is_what_lets_each_tool_skip_its_own_card(tmp_path, monkeypatch, take):
+    """反证：没有计划批准时三项都各自问；有了就都不问，并记下是用户批准的、是哪一步。"""
+    ctx, ask, lib, lock, plan = _plan_world(tmp_path, monkeypatch)
+    calls = {
+        "install": ("install_r_packages", {"packages": ["svglite"]}),
+        "runtime": ("set_r_runtime", plan["runtime"]),
+        "lock": ("clear_r_install_lock", {"library": str(lib)}),
+    }
+    name, args = calls[take]
+    if take != "runtime":
+        ctx.r_runtime.update(rscript=plan["runtime"]["rscript"], library=str(lib))
+    run_tool(REGISTRY[name], ctx, args)
+    assert len(ask.cards) == 1, "没有计划批准：自己问"
+    _propose(ctx, plan)
+    ask.cards.clear()
+    if take != "runtime":
+        ctx.r_runtime.update(rscript=_rscript(tmp_path), library=str(lib))
+    ctx.step = 7
+    run_tool(REGISTRY[name], ctx, args)
+    assert ask.cards == [], "计划批准过的这一项不再弹自己的卡"
