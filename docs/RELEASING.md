@@ -595,10 +595,12 @@ macOS:   Tavotto.app → …/_internal/runtime/bin/python3.13 → engine/worker.
 里有一条用例盯着）。哪天解析结果真的分叉了，不要硬凑——如实记下来并在发布说明里讲清楚。
 
 **架构范围（如实记录，别扩大）**：macOS **按架构各发一个 dmg**（ADR 0076）。
-`macos-arm64` 与 `macos-x86_64` 都 `shipped: true`；Intel 那条腿**只在原生 Intel
-runner 上**构建和冒烟——交叉构建或 Rosetta 都证明不了内置 runtime 能在 Intel 上
-import + 画图。GitHub 的 Intel 镜像有退役日期，退役前要换成自备 Intel 机器，
-否则这一档降回 unsupported。目前**不产出 universal2**：科学栈的 wheel 是分架构
+`macos-arm64` 与 `macos-x86_64` 都 `shipped: true`；Intel 那条腿目前**只在原生 Intel
+runner 上**构建和冒烟。ADR 0076 的 2026-12-17 修订已决定改为「arm64 runner 经
+Rosetta 构建 + 真 Intel 终验 job（`intel-smoke`）」，**实施 PR 合入前仍按本段执行**：
+修订后 Rosetta 下的构建期闸不再证明 Intel 能跑，这条证明由终验 job 承担；发布要求终验成功，
+或维护者在 Desk 明确批准本次跳过（Rosetta 冒烟只当参考、不算通过，发布说明如实写明）。
+Intel 镜像有退役风险，退役或长期缺货时按同一规则处理，否则这一档降回 unsupported。目前**不产出 universal2**：科学栈的 wheel 是分架构
 发布的，把两份 .so 硬拼成 universal2 没有验证过，不能凭「应该可以」就发。
 **Intel 腿不在合并队列里**：发版前的 `release.yml` 演练（`publish=false`）是它
 每个版本的第一次执行，别跳过。
