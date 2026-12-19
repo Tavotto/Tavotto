@@ -2006,7 +2006,7 @@
       "sectionLocations": "位置",
       "sectionWriteBack": "写回源图",
       "sectionRuntime": "Python 与运行",
-      "writeBackDesc": "写回会覆盖原始 PDF / PNG；执行前先将原文件备份到上面的位置。",
+      "writeBackDesc": "覆盖原图前自动备份到上方目录",
       "change": "更改…",
       "python": "Python 解释器",
       "pathActions": "{{name}}的更多操作",

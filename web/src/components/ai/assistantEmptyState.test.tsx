@@ -106,12 +106,12 @@ describe('还没发过任务时的信息布局', () => {
    * 2026-09-14 二审 D2（部分收回审计 T37）：「助手会做什么」那一句是**空态**，放回滚动区正中；
    * 2026-10-07 §6.7：空态换成 EmptyState v2，那一句是它的说明（hint）。
    */
-  it('说明是滚动区里的空态，不和输入框叠在底部', async () => {
+  it('空态在滚动区正中（无冗余提示句），不和输入框叠在底部', async () => {
     await mount({ withPanel: true })
     const empty = q('[data-ai-empty]')
     expect(empty, '找不到空态').toBeTruthy()
     expect(q('[data-ai-scroller]')!.contains(empty)).toBe(true)
-    expect(empty!.querySelector('[data-empty-state]')!.textContent).toContain(ai('panel.emptyHint'))
+    expect(empty!.querySelector('[data-empty-state]')!.textContent).not.toContain(ai('panel.emptyHint'))
     expect(empty!.contains(q('[data-ai-input]'))).toBe(false)
   })
 

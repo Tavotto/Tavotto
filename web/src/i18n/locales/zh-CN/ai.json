@@ -202,7 +202,7 @@
     "notReceivedBody": "可以重新发送，不会重复执行。",
     "notReceivedTitle": "这条指令未能送达",
     "openAiSettings": "打开改图助手设置",
-    "placeholder": "例如：把图例移到左上角",
+    "placeholder": "描述要做的修改…",
     "vectorPlaceholder_other": "想怎么改选中的 {{count}} 个对象？",
     "vectorEmptyTitle_other": "选中了 {{count}} 个对象",
     "vectorEmptyHint": "说说想怎么改，比如「线宽统一成 0.75 pt」",

@@ -541,6 +541,7 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
         ref={buttonRef}
         type="button"
         data-home-dropzone
+        data-home-import
         data-dragging={dragging || undefined}
         disabled={switching}
         onClick={importer.start}
@@ -559,12 +560,12 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
         <span className="type-heading mt-4">
           {dragging ? t('home.returning.dropRelease') : t('home.returning.dropTitle')}
         </span>
-        <span id="home-dropzone-hint" className="mt-2 flex flex-col items-center gap-0.5 text-base text-ink-2">
-          {/* 拿得到真实路径（macOS 桌面壳）才说「拖进来就开」；否则如实说还要再选一次 */}
-          <span>{t(importer.native ? 'home.returning.dropHint' : 'home.returning.dropHintPicker')}</span>
-          <span>
-            {t('home.returning.dropOr')}
-            <span className="underline underline-offset-2">{t('home.returning.dropChoose')}</span>
+        <span id="home-dropzone-hint" className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-base text-ink-2">
+          {/* 拿得到真实路径（macOS 桌面壳）才说「点击选择 · 格式」；否则如实说还要再选一次 */}
+          <span className="underline underline-offset-2">{t('home.returning.dropChoose')}</span>
+          <span aria-hidden className="text-ink-faint">·</span>
+          <span className={importer.native ? 'font-mono text-sm text-ink-3' : undefined}>
+            {t(importer.native ? 'home.returning.dropHint' : 'home.returning.dropHintPicker')}
           </span>
         </span>
       </button>
@@ -595,9 +596,6 @@ function Newcomer({ importer, dragging, onOpenData }: { importer: Importer; drag
           <header className="flex flex-col items-center gap-(--home-gap-tight) text-center">
             <Wordmark size="sm" />
             <h1 className="type-display">{t('home.newcomer.title')}</h1>
-            <p data-home-newcomer-subtitle className="max-w-[46ch] type-reading text-ink-2">
-              {t('home.newcomer.subtitle')}
-            </p>
           </header>
 
           <DropZone importer={importer} dragging={dragging} />
@@ -605,18 +603,20 @@ function Newcomer({ importer, dragging, onOpenData }: { importer: Importer; drag
       )}
       {importer.noticeView}
 
-      {/* 这一屏唯一的填色主动作（EmptyState v2 的约定：一屏一颗、32px） */}
+      {/* 新手版单入口：拖放卡本身就是主导入动作（不再叠一颗重复的大黑按钮）；双入口版保留主按钮 */}
       <div className="flex flex-wrap justify-center gap-3">
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={switching}
-          data-home-import
-          onClick={importer.start}
-        >
-          <FolderOpen size={ICON_SIZE.md} />
-          {t('home.newcomer.import')}
-        </Button>
+        {onOpenData && (
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={switching}
+            data-home-import
+            onClick={importer.start}
+          >
+            <FolderOpen size={ICON_SIZE.md} />
+            {t('home.newcomer.import')}
+          </Button>
+        )}
         {/* 三步原生教程（ADR 0136）：内置演示、不依赖后端的教程资源，所以总是可用 */}
         <Button
           variant="secondary"
@@ -672,11 +672,9 @@ function Returning({
             <FileCodeCorner size={ICON_SIZE.md} />
             {t('home.returning.sample')}
           </Button>
-          <p className="mt-2 text-sm text-ink-3">
-            {sample.unavailable
-              ? t('picker.tutorialUnavailable')
-              : t('home.returning.sampleHint', { product: PRODUCT_NAME })}
-          </p>
+          {sample.unavailable && (
+            <p className="mt-2 text-sm text-ink-3">{t('picker.tutorialUnavailable')}</p>
+          )}
           <SampleFailure failure={sample.failure} />
         </div>
       )}
