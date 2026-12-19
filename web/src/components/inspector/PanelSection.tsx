@@ -515,16 +515,16 @@ function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
           </Button>
         </Tip>
       </Row>
-      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        <div className="flex min-w-0 flex-wrap gap-1.5">
+      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W}>
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
         <Tip label={pn('fitTip')}>
-          <Button variant="secondary" size="sm" onClick={() => fitPanels(ids)}>
+          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fitPanels(ids)}>
             <Minimize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fit')}
           </Button>
         </Tip>
         <Tip label={pn('fillTip')}>
-          <Button variant="secondary" size="sm" onClick={() => fillPanels(ids)}>
+          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fillPanels(ids)}>
             <Maximize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fill')}
           </Button>
@@ -805,8 +805,8 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
   // 各自 `panel.overrides.length` 一遍就是同一条判据的两份实现
   const overrides = overrideCounts(panel.overrides, null).figure
   return (
-    <Section className="pb-4">
-      <div className="flex items-center gap-1.5">
+    <Section className="pb-3">
+      <div className="flex flex-col gap-1.5">
         {/*
           进图内编辑是导航动作，**不能**绑渲染状态：进去本来就不依赖上一次渲染
           完成，而 renderStore 的 busy 一旦因为某次 fetch 没 settle 卡住，
@@ -817,7 +817,7 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
           variant="secondary"
           size="sm"
           // 整行宽（2026-09-30 重设计）：选中一张图时，属性栏第一件事就是「进去改」
-          className="min-w-0 flex-1 justify-center"
+          className="w-full min-w-0 justify-center"
           active={editing}
           onClick={() => {
             if (editing) {
@@ -837,11 +837,8 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
           {pn(editing ? 'exitElementEdit' : 'editElements')}
         </Button>
         {overrides > 0 && (
-          /* 「22」孤零零挂在按钮旁会被读成元素数（审计 T07）：徽标自己说清是
-             修改数，与右栏头部的「N 项已修改」同一句话；完整说明在 tooltip。
-             它是状态不是动作：meta 字色、无底无框，与旁边那颗按钮一眼分得开 */
           <Tip label={pn('overrideCount', { count: overrides })}>
-            <span data-override-badge className="type-meta flex h-7 shrink-0 items-center tabular-nums">
+            <span data-override-badge className="type-meta flex justify-center tabular-nums text-ink-3">
               {translate('element.modifiedCount', { ns: 'inspector', count: overrides })}
             </span>
           </Tip>

@@ -1,6 +1,6 @@
 import { useEffect, useReducer, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, ExternalLink, LayoutGrid, Trash2 } from '@/components/ui/icons'
+import { ArrowLeftRight, ChevronRight, LayoutGrid, Trash2 } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { formatMm } from '@/lib/units'
 import { onExportDefaultsHydrated, readExportDefaults } from '@/lib/exportDefaults'
@@ -23,7 +23,7 @@ import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
 import { Tip } from '../ui/Tooltip'
-import { INSPECTOR_LABEL_COL, INSPECTOR_LABEL_W } from './layout'
+import { INSPECTOR_LABEL_W } from './layout'
 import { MmField } from './MmField'
 import { usePagePresetState } from './pagePreset'
 import { StyleTokensRows, styleTokensInUse, styleTokensSummary } from './StyleTokensSection'
@@ -260,7 +260,7 @@ export function CanvasPage() {
           <div aria-hidden className="mx-3 mb-1 h-px bg-border" />
         </>
       ) : (
-        <Section title={cv('pageSize')}>{pageControls}</Section>
+        <Section title={cv('pageSize')} className="pb-1.5">{pageControls}</Section>
       )}
 
       <SummaryRow
@@ -326,7 +326,7 @@ export function CanvasPage() {
           </ToggleRow>
           <Row label={cv('gridSize')} labelWidth={LABEL_W}>
             <NumberField
-              half
+              fill
               ariaLabel={cv('gridSize')}
               value={ui.gridSize}
               min={1}
@@ -411,27 +411,30 @@ export function CanvasPage() {
               {guides.map((g, i) => {
                 const axis = cv(g.axis === 'x' ? 'guideVertical' : 'guideHorizontal')
                 return (
-                  // 方向是一列字形（│ 垂直 / ─ 水平），不是每行重复一遍「垂直参考线」；名字在 sr-only 与删除钮里
+                  // 方向是一列轴标（X 垂直 / Y 水平），与 W / H / X / Y 坐标框同一套规范；完整名字在 sr-only 与删除钮里
                   <li key={`${g.axis}-${i}`} data-guide-row={g.axis} className={cn('grid h-7 items-center gap-x-2', ROW_GRID_COLS)}>
                     <span className="flex items-center text-ink-3">
-                      <span aria-hidden className="w-4 text-center font-mono text-sm leading-none">
-                        {g.axis === 'x' ? '│' : '─'}
+                      <span aria-hidden className="w-4 text-center text-xs font-medium leading-none">
+                        {g.axis === 'x' ? 'X' : 'Y'}
                       </span>
                       <span className="sr-only">{axis}</span>
                     </span>
-                    <span className="type-number min-w-0 text-ink">
-                      {translate('measure.mm', { value: formatMm(g.pos) })}
+                    <span className="flex min-w-0 items-center justify-between gap-2">
+                      <span className="type-number min-w-0 text-ink">
+                        {translate('measure.mm', { value: formatMm(g.pos) })}
+                      </span>
+                      <IconButton
+                        label={cv('deleteGuide', { axis, pos: formatMm(g.pos) })}
+                        tip={false}
+                        iconSize="xs"
+                        className="text-ink-2 hover:text-danger"
+                        disabled={ui.guidesLocked}
+                        onClick={() => removeGuide(i)}
+                      >
+                        <Trash2 size={ICON_SIZE.sm} />
+                      </IconButton>
                     </span>
-                    <IconButton
-                      label={cv('deleteGuide', { axis, pos: formatMm(g.pos) })}
-                      tip={false}
-                      iconSize="xs"
-                      className="text-ink-2 hover:text-danger"
-                      disabled={ui.guidesLocked}
-                      onClick={() => removeGuide(i)}
-                    >
-                      <Trash2 size={ICON_SIZE.sm} />
-                    </IconButton>
+                    <span aria-hidden />
                   </li>
                 )
               })}
@@ -473,7 +476,7 @@ export function CanvasPage() {
           </ToggleRow>
           <Row label={cv('margin')} labelWidth={LABEL_W}>
             <NumberField
-              half
+              fill
               ariaLabel={cv('margin')}
               value={page.margin ?? 0}
               min={0}
@@ -506,7 +509,7 @@ export function CanvasPage() {
               : exportFormatsText}
           </span>
           <span aria-hidden className="flex w-5 justify-center text-ink-3">
-            <ExternalLink size={ICON_SIZE.xs} />
+            <ChevronRight size={ICON_SIZE.xs} />
           </span>
         </button>
       </div>
@@ -547,7 +550,6 @@ function ToggleRow({
     >
       <span
         className={cn(
-          INSPECTOR_LABEL_COL,
           'line-clamp-2 min-w-0 text-sm leading-tight text-ink-2',
           dim && 'opacity-40',
         )}

@@ -113,10 +113,6 @@ function ArrangeRow({
  * ghost sm。一组键之间 `gap-0.5`，**组与组之间是一段 12px 的空**（`GroupGap`）——
  * 2026-10-07 设计审计 §9.2：不再画竖线，发丝线只留给节与节之间。
  */
-function GroupGap() {
-  return <span aria-hidden data-group-gap className="w-3 shrink-0" />
-}
-
 const ZORDER: { move: ZMove; icon: typeof MoveUp; key: string; shortcut?: string }[] = [
   { move: 'top', icon: ArrowUpToLine, key: 'zTop', shortcut: `⇧${MOD}]` },
   { move: 'up', icon: MoveUp, key: 'zUp', shortcut: `${MOD}]` },
@@ -157,16 +153,21 @@ function AlignToolbar({
 }) {
   const horizontal = ALIGN_BUTTONS.filter((b) => H_ALIGN.has(b.mode))
   const vertical = ALIGN_BUTTONS.filter((b) => !H_ALIGN.has(b.mode))
-  const render = ({ mode, icon: Icon }: (typeof ALIGN_BUTTONS)[number]) => (
-    <IconButton key={mode} data-inspector-align-mode={mode} label={nameFor(mode)} tip={tipFor(mode)} side="left" onClick={() => onPick(mode)}>
-      <Icon size={ICON_SIZE.md} />
-    </IconButton>
-  )
   return (
-    <div role="toolbar" aria-label={label} className="flex flex-wrap items-center">
-      <div className="flex items-center gap-0.5">{horizontal.map(render)}</div>
-      {horizontal.length > 0 && vertical.length > 0 && <GroupGap />}
-      <div className="flex items-center gap-0.5">{vertical.map(render)}</div>
+    <div role="toolbar" aria-label={label} className="grid w-full grid-cols-6 items-center gap-1 rounded-md bg-surface-hover p-1">
+      {[...horizontal, ...vertical].map(({ mode, icon: Icon }) => (
+        <IconButton
+          key={mode}
+          data-inspector-align-mode={mode}
+          label={nameFor(mode)}
+          tip={tipFor(mode)}
+          side="left"
+          className="h-7 w-full rounded-sm hover:bg-surface"
+          onClick={() => onPick(mode)}
+        >
+          <Icon size={ICON_SIZE.md} />
+        </IconButton>
+      ))}
     </div>
   )
 }
