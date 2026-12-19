@@ -444,9 +444,15 @@ def test_acquire_records_whether_this_call_created_the_session(monkeypatch, tmp_
 # ===================================================================== 三、取消与取会话的交错（T11 压测）
 @pytest.fixture
 def jittery_pool(monkeypatch):
-    """每次试运行一条新会话；取会话前后各插一段随机小停顿，让「取消」落在任意位置。取到之后最多等 3 s 被杀，
-    没被杀就当脚本跑完（成功）。所以「取消已登记却没杀到自己的会话」会表现为 3 s 后成功，而不是当场取消。"""
-    box: dict = {"owned": True, "workers": [], "force_cancel": []}
+    """取会话前后随机停顿。自有会话等本轮取消请求返回，共享会话可以自然跑完。"""
+    box: dict = {
+        "owned": True,
+        "workers": [],
+        "force_cancel": [],
+        "entered": threading.Event(),
+        "cancel_done": threading.Event(),
+        "timed_out": False,
+    }
 
     def build(script, root, entry, *, before_build=None, **kw):
         time.sleep(random.uniform(0, 0.002))
@@ -456,7 +462,17 @@ def jittery_pool(monkeypatch):
         if before_build is not None:
             before_build(worker)
         time.sleep(random.uniform(0, 0.001))
-        if worker.killed.wait(3.0 if box["owned"] else 0.05):
+        if box["owned"]:
+            box["entered"].set()
+            if not box["cancel_done"].wait(_STEP_WAIT):
+                # 探测可能把异常转成取消响应，主线程也要检查超时。
+                box["timed_out"] = True
+                raise AssertionError("等待取消请求返回超时")
+            if not worker.killed.is_set():
+                raise AssertionError("取消返回后自有会话仍在运行")
+        else:
+            worker.killed.wait(0.05)
+        if worker.killed.is_set():
             raise engine_pool.WorkerError("worker 被关掉", code="worker_crashed")
         return worker, {
             "stems": {"fig": {"size_mm": [50, 25], "source": "savefig"}},
@@ -479,20 +495,57 @@ def jittery_pool(monkeypatch):
     sys.setswitchinterval(1e-6)  # 线程切换尽量频繁：交错点更分散
     yield box
     sys.setswitchinterval(old)
+    assert not box["timed_out"], "等待取消请求返回超时"
 
 
-def _race_once(client, pj: str) -> tuple[dict, float]:
+def _cancel_and_release(client, box):
+    try:
+        return _cancel(client)
+    finally:
+        box["cancel_done"].set()
+
+
+def _race_once(client, pj: str, box: dict) -> dict:
+    box["cancel_done"] = threading.Event()
+    box["entered"].clear()
     th, done = _start_probe(client)
-    deadline = time.time() + 5
+    deadline = time.monotonic() + _STEP_WAIT
     while (pj, "fig.py") not in m._PROBES and th.is_alive():
-        assert time.time() < deadline
+        assert time.monotonic() < deadline, "等待试运行登记超时"
         time.sleep(0.0005)
     time.sleep(random.uniform(0, 0.003))
-    t0 = time.monotonic()
-    landed = _cancel(client)["cancelling"]
-    th.join(timeout=10)
+    landed = _cancel_and_release(client, box)["cancelling"]
+    th.join(timeout=_STEP_WAIT)
+    assert not th.is_alive(), "取消后试运行未退出"
+    return {"landed": landed, **done}
+
+
+def _assert_cancelled(out: dict, context: str) -> None:
+    body = out.get("json")
+    detail = f"{context}, HTTP {out.get('status')}, 响应={body!r}"
+    assert out.get("status") == 200 and isinstance(body, dict), detail
+    error = body.get("error")
+    assert isinstance(error, dict), detail
+    assert error.get("code") == "execution_cancelled", detail
+
+
+def test_owned_probe_waits_for_cancel_after_entering_build(client, tmp_path, jittery_pool):
+    """自有会话进入执行后才发取消，等待期间不能自行返回成功。"""
+    pj = _open(client, _project(tmp_path, "p"))
+    th, done = _start_probe(client)
+    assert jittery_pool["entered"].wait(_STEP_WAIT), "自有会话一直没进入 build"
+    worker = jittery_pool["workers"][-1]
+    assert th.is_alive() and not done
+    assert not worker.killed.is_set()
+    assert (pj, "fig.py") in m._PROBE_OWNERS
+    cancel = _cancel_and_release(client, jittery_pool)
+    th.join(_STEP_WAIT)
     assert not th.is_alive()
-    return {"landed": landed, **done}, time.monotonic() - t0
+    assert cancel["cancelling"] is True
+    _assert_cancelled(done, "进入执行后取消")
+    assert jittery_pool["force_cancel"] == [worker]
+    assert worker.killed.is_set()
+    assert (pj, "fig.py") not in m._PROBE_OWNERS
 
 
 @pytest.mark.parametrize("seed", [11, 23])
@@ -500,7 +553,7 @@ def test_cancel_and_taking_the_session_interleaved_never_lose_the_cancel_or_kill
     client, tmp_path, jittery_pool, seed
 ):
     """T09b 留下的复核：取消端点「先置标志、再读所有权」与试运行「先记所有权、再看标志」在任意交错下，
-    ① 自己建的会话：登记了的取消一定当场生效（`execution_cancelled`，远早于 3 s 的自然结束），杀的只有自己那条；
+    ① 自己建的会话：登记了的取消必须返回 `execution_cancelled`，且只杀本轮新建的会话；
     ② 别人的会话（`owned is False`）：一次都不杀。随机交错 × 2 个种子；不是证明，是把窄窗口反复撞几百次。"""
     random.seed(seed)
     root = _project(tmp_path, "p")
@@ -508,19 +561,19 @@ def test_cancel_and_taking_the_session_interleaved_never_lose_the_cancel_or_kill
     for i in range(150):
         jittery_pool["owned"] = True
         before = len(jittery_pool["workers"])
-        out, took = _race_once(client, pj)
-        assert out["landed"] is True, i
-        assert out["json"]["error"]["code"] == "execution_cancelled", (i, out["json"])
-        assert took < 2.5, (i, took)  # 不是等 3 s 自己结束
+        out = _race_once(client, pj, jittery_pool)
+        context = f"种子={seed}, 轮次={i}"
+        assert out["landed"] is True, (context, out)
+        _assert_cancelled(out, context)
         new = jittery_pool["workers"][before:]  # 取消早于进入入口循环时一条会话都不取（空）
-        assert all(w.killed.is_set() for w in new), i
-        assert all(w in new for w in jittery_pool["force_cancel"]), i
+        assert all(w.killed.is_set() for w in new), context
+        assert all(w in new for w in jittery_pool["force_cancel"]), context
         jittery_pool["force_cancel"].clear()
         assert (pj, "fig.py") not in m._PROBE_OWNERS
     for i in range(100):
         jittery_pool["owned"] = False
         before = len(jittery_pool["workers"])
-        out, _took = _race_once(client, pj)
+        out = _race_once(client, pj, jittery_pool)
         assert jittery_pool["force_cancel"] == [], i
         assert not any(w.killed.is_set() for w in jittery_pool["workers"][before:]), i
         assert out["status"] == 200, i
@@ -602,7 +655,9 @@ def test_a_cancel_that_reads_the_owner_before_the_probe_records_it_is_still_seen
     # （11-25 macOS run 45673762570）。那是测试没把它要的交错排出来，不是取消丢了。
     assert entered.wait(_STEP_WAIT), "试运行一直没进到 build"
     assert (pj, "fig.py") in m._PROBES
-    canceller = threading.Thread(target=lambda: done.update(cancel=_cancel(client)))
+    canceller = threading.Thread(
+        target=lambda: done.update(cancel=_cancel_and_release(client, jittery_pool))
+    )
     canceller.start()
     assert lock.cancel_read_done.wait(_STEP_WAIT)
     taking.set()  # 取消已读完所有权（还没有）：现在才让试运行去取会话、记所有权、看标志
@@ -610,8 +665,7 @@ def test_a_cancel_that_reads_the_owner_before_the_probe_records_it_is_still_seen
     th.join(_STEP_WAIT)
     assert not th.is_alive()
     assert done["cancel"]["cancelling"] is True
-    # 取消丢了的样子：试运行 3 s 后「成功」登记（error 为空）、会话没被杀
-    assert (done["json"].get("error") or {}).get("code") == "execution_cancelled", done["json"]
+    _assert_cancelled(done, "记录所有权前取消")
     assert jittery_pool["workers"][-1].killed.is_set()
 
 
@@ -629,12 +683,11 @@ def test_a_probe_that_looks_at_the_flag_before_recording_its_owner_is_still_canc
     while not jittery_pool["workers"]:
         assert time.time() < deadline  # 试运行已取到会话、停在记所有权之前
         time.sleep(0.005)
-    done["cancel"] = _cancel(client)
+    done["cancel"] = _cancel_and_release(client, jittery_pool)
     th.join(_STEP_WAIT)
     assert not th.is_alive()
     assert done["cancel"]["cancelling"] is True
-    # 取消丢了的样子：试运行 3 s 后「成功」登记（error 为空）、会话没被杀
-    assert (done["json"].get("error") or {}).get("code") == "execution_cancelled", done["json"]
+    _assert_cancelled(done, "记录所有权前取消")
     assert jittery_pool["workers"][-1].killed.is_set()
 
 
