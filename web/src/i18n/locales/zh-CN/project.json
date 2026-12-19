@@ -109,7 +109,6 @@
     },
     "newcomer": {
       "import": "导入我的脚本",
-      "subtitle": "支持 .py、.ipynb 与 R / MATLAB 脚本；直接微调字号、图例与排版，源脚本默认只读不改。",
       "title": "把画好的图，打磨成投稿终稿",
       "tryResume": "继续示例教程",
       "tryStart": "用示例体验"
@@ -121,11 +120,9 @@
       "dropChoose": "点击选择",
       "dropHint": ".py · .ipynb · .R · .m",
       "dropHintPicker": "拖入 .py 后选择所在文件夹",
-      "dropOr": "或",
       "dropRelease": "松开即可导入",
       "dropTitle": "拖入脚本或项目文件夹",
-      "sample": "使用示例脚本试试看",
-      "sampleHint": "{{product}} 会读取脚本画出的图，并直接进入工作台。"
+      "sample": "使用示例脚本试试看"
     },
     "entry": {
       "dataTitle": "只有数据，还没有图",

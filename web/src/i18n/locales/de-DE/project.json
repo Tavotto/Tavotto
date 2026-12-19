@@ -110,7 +110,6 @@
     },
     "newcomer": {
       "import": "Mein Skript importieren",
-      "subtitle": "Für .py, .ipynb sowie R- und MATLAB-Skripte – verfeinern Sie Schriftgrößen, Legenden und Layout, während Ihr Quellskript unverändert bleibt.",
       "title": "Ihre Abbildung publikationsreif machen",
       "tryResume": "Einführung fortsetzen",
       "tryStart": "Mit einem Beispiel lernen (geführt)"
@@ -119,14 +118,12 @@
     "otherWays": "Neues Projekt oder über Pfad öffnen",
     "recentMenu": "Weitere Aktionen für {{name}}",
     "returning": {
-      "dropChoose": "klicken, um eine Datei auszuwählen",
-      "dropHint": ".py-Datei oder Projektordner hier ablegen",
-      "dropHintPicker": "Nach dem Ablegen einer .py-Datei wählen Sie im folgenden Fenster einmalig ihren Ordner aus",
-      "dropOr": "oder ",
+      "dropChoose": "Zum Auswählen klicken",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": "nach dem Ablegen einer .py-Datei ihren Ordner auswählen",
       "dropRelease": "Zum Importieren loslassen",
-      "dropTitle": "Python-Skript hierher ziehen",
-      "sample": "Beispielskript ausprobieren",
-      "sampleHint": "{{product}} öffnet die vom Skript gezeichneten Abbildungen direkt auf der Zeichenfläche."
+      "dropTitle": "Skript oder Projektordner hierher ziehen",
+      "sample": "Beispielskript ausprobieren"
     },
     "entry": {
       "dataTitle": "Ich habe Daten, aber noch keine Abbildung",

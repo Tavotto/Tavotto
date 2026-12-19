@@ -194,7 +194,6 @@
     "effortDefault": "Default",
     "effortPill": "Reasoning {{effort}}",
     "effortRaw": "Raw effort: {{value}}",
-    "emptyHint": "The assistant edits the script directly; every change can be reverted.",
     "emptyTitle": "How should this figure change?",
     "inputAria": "Describe how to change this figure",
     "ledgerFailed": "Couldn’t record this request locally, so nothing was sent. Try again in a moment.",

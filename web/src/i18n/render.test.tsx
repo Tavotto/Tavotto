@@ -123,7 +123,7 @@ describe('ProjectPicker', () => {
     await switchTo('en-US')
     let text = uiText()
     expect(text).toContain('Choose a project')
-    expect(text).toContain('Drag a Python script here')
+    expect(text).toContain('Drag a script or project folder here')
     expect(hasCjk(text)).toBe(false)
     act(() => useOnboardingStore.setState({ status: 'completed' }))
     text = uiText()

@@ -109,7 +109,6 @@
     },
     "newcomer": {
       "import": "匯入我的指令碼",
-      "subtitle": "支援 .py、.ipynb 及 R / MATLAB 指令碼。可精修字型、圖例與版面，原始指令碼保持不變。",
       "title": "將您的圖精修為投稿定稿",
       "tryResume": "繼續範例教學",
       "tryStart": "透過範例學習（含引導）"
@@ -118,14 +117,12 @@
     "otherWays": "新增專案或依路徑開啟",
     "recentMenu": "{{name}} 的更多動作",
     "returning": {
-      "dropChoose": "按一下以選擇檔案",
-      "dropHint": "拖入 .py 檔案或專案資料夾",
-      "dropHintPicker": "拖入 .py 檔案後，還需在開啟的視窗中選擇一次其所在的資料夾",
-      "dropOr": "或 ",
+      "dropChoose": "按一下以選擇",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": "拖入 .py 後選擇所在資料夾",
       "dropRelease": "放開即可匯入",
-      "dropTitle": "將 Python 指令碼拖移到這裡",
-      "sample": "試用範例指令碼",
-      "sampleHint": "{{product}} 會直接在畫布上開啟指令碼繪製的圖。"
+      "dropTitle": "將指令碼或專案資料夾拖移到這裡",
+      "sample": "試用範例指令碼"
     },
     "entry": {
       "dataTitle": "我有資料，但還沒有圖",

@@ -48,8 +48,10 @@ for (const { dataFigure, tag: modeTag, width } of HOME_MODES.flatMap((m) => [900
     await expect(main).toBeVisible()
     await expect(main.locator('ol > li')).toHaveCount(0)
     await expect(main.locator('[data-home-dropzone]')).toBeVisible()
-    await expect(page.getByRole('button', { name: '用示例学一遍（带引导）' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '导入我的脚本' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '用示例体验' })).toBeVisible()
+    // 双入口版保留黑色主按钮；单入口版拖放卡本身就是导入动作，不再叠一颗重复的
+    await expect(page.getByRole('button', { name: '导入我的脚本' })).toHaveCount(dataFigure ? 1 : 0)
+    await expect(main.locator('[data-home-import]')).toBeVisible()
     expect(await horizontalOffenders(page, 'main')).toEqual([])
   })
 

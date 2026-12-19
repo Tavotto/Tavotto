@@ -199,7 +199,6 @@
     "effortDefault": "Padrão",
     "effortPill": "Raciocínio: {{effort}}",
     "effortRaw": "Valor bruto: {{value}}",
-    "emptyHint": "O assistente edita o script diretamente; todas as alterações podem ser revertidas.",
     "emptyTitle": "Como você quer alterar esta figura?",
     "inputAria": "Descreva como alterar esta figura",
     "ledgerFailed": "Não foi possível registrar este pedido localmente, por isso nada foi enviado. Tente novamente em instantes.",

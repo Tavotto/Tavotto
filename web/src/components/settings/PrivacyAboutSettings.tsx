@@ -246,6 +246,13 @@ function consentStatus(settings: TelemetrySettings | null): string | undefined {
   return undefined
 }
 
+/** 「事件名：内容」拆成两列；上限放到 60 字是给西文的长事件名用的，中文都在 26 字以内 */
+function splitEventLine(raw: string): [string | null, string] {
+  const m = raw.match(/^([^：:]{2,60})[：:]\s*(.+)$/)
+  if (!m) return [null, raw]
+  return [m[1], m[2]]
+}
+
 /**
  * 「会发送哪些数据」。默认折叠——它是一张清单，读一次就够，不该每次打开设置
  * 都占半屏；但它必须**在同意之前就读得到**，所以留在这一页上而不是文档里。
@@ -254,12 +261,6 @@ function consentStatus(settings: TelemetrySettings | null): string | undefined {
  * 的同源约定）。「跨启动稳定」那句要突出：没有它，读者会以为每次启动都是全新
  * 的匿名身份，而我们确实靠它算留存。
  */
-function splitEventLine(raw: string): [string | null, string] {
-  const m = raw.match(/^([^：:]{2,26})[：:]\s*(.+)$/)
-  if (!m) return [null, raw]
-  return [m[1], m[2]]
-}
-
 function TelemetryDataDisclosure() {
   // 「发送问题反馈」只在维护者打开时才存在；存在时这页的网络摘要要多说一句（ADR 0118）。默认关闭 = 不多说。
   const diagSend = useDiagSendStore((s) => s.capability !== null)

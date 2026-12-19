@@ -189,7 +189,6 @@
     "effortDefault": "默认",
     "effortPill": "推理 {{effort}}",
     "effortRaw": "强度原始值：{{value}}",
-    "emptyHint": "助手会直接修改脚本，改动可回滚。",
     "emptyTitle": "想怎么改这张图？",
     "inputAria": "描述要怎么改这张图",
     "ledgerFailed": "未能确认本机任务状态，这条指令尚未发出。请稍后重试。",

@@ -189,7 +189,6 @@
     "effortDefault": "預設",
     "effortPill": "推理：{{effort}}",
     "effortRaw": "原始強度值：{{value}}",
-    "emptyHint": "助理會直接修改指令碼；每項修改都可以還原。",
     "emptyTitle": "要如何修改這張圖？",
     "inputAria": "描述要如何修改這張圖",
     "ledgerFailed": "無法在本機記錄這則指示，因此未傳送。請稍後再試。",

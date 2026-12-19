@@ -111,7 +111,7 @@ describe('还没发过任务时的信息布局', () => {
     const empty = q('[data-ai-empty]')
     expect(empty, '找不到空态').toBeTruthy()
     expect(q('[data-ai-scroller]')!.contains(empty)).toBe(true)
-    expect(empty!.querySelector('[data-empty-state]')!.textContent).not.toContain(ai('panel.emptyHint'))
+    expect(empty!.querySelector('[data-empty-state]')!.textContent).toBe(ai('panel.emptyTitle'))
     expect(empty!.contains(q('[data-ai-input]'))).toBe(false)
   })
 
