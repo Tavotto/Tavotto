@@ -111,7 +111,6 @@
     },
     "newcomer": {
       "import": "Importar meu script",
-      "subtitle": "Compatível com .py, .ipynb e scripts R / MATLAB — ajuste a tipografia, as legendas e o layout sem alterar o script original.",
       "title": "Prepare sua figura para publicação",
       "tryResume": "Retomar o tutorial de exemplo",
       "tryStart": "Aprender com um exemplo (guiado)"
@@ -120,14 +119,12 @@
     "otherWays": "Novo projeto ou abrir por caminho",
     "recentMenu": "Mais ações para {{name}}",
     "returning": {
-      "dropChoose": "clique para escolher um arquivo",
-      "dropHint": "Solte um arquivo .py ou uma pasta de projeto",
-      "dropHintPicker": "Depois de soltar um arquivo .py, você escolherá a pasta dele uma única vez na janela que se abrir",
-      "dropOr": "ou ",
+      "dropChoose": "Clique para escolher",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": "depois de soltar um arquivo .py, escolha a pasta dele",
       "dropRelease": "Solte para importar",
-      "dropTitle": "Arraste um script Python para cá",
-      "sample": "Experimentar um script de exemplo",
-      "sampleHint": "O {{product}} abre as figuras desenhadas pelo script diretamente na prancheta."
+      "dropTitle": "Arraste um script ou uma pasta de projeto para cá",
+      "sample": "Experimentar um script de exemplo"
     },
     "entry": {
       "dataTitle": "Tenho dados, mas ainda não tenho a figura",

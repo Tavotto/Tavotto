@@ -246,6 +246,13 @@ function consentStatus(settings: TelemetrySettings | null): string | undefined {
   return undefined
 }
 
+/** 「事件名：内容」拆成两列；上限放到 60 字是给西文的长事件名用的，中文都在 26 字以内 */
+function splitEventLine(raw: string): [string | null, string] {
+  const m = raw.match(/^([^：:]{2,60})[：:]\s*(.+)$/)
+  if (!m) return [null, raw]
+  return [m[1], m[2]]
+}
+
 /**
  * 「会发送哪些数据」。默认折叠——它是一张清单，读一次就够，不该每次打开设置
  * 都占半屏；但它必须**在同意之前就读得到**，所以留在这一页上而不是文档里。
@@ -259,37 +266,72 @@ function TelemetryDataDisclosure() {
   const diagSend = useDiagSendStore((s) => s.capability !== null)
   const contact = useContactStore((s) => s.capability !== null)
   useTranslation('dialogs')
+  const networkLines = `${st('about.privacy', { product: PRODUCT_NAME, pro: PRO_NAME })}${diagSend ? ` ${st('about.privacySend')}` : ''}${contact ? ` ${st('about.privacyContact')}` : ''}`
+    .split(/(?<=[。])\s*|(?<=\.)\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
   return (
     <DiagnosticDisclosure variant="row" data-privacy-disclosure title={st('about.telemetry.detailsTitle')}>
-      <p className="type-caption">{st('about.telemetry.autoProps')}</p>
-      <p className="type-caption">
-        {st('about.telemetry.sendsBefore')}
-        <strong className="font-medium text-ink">{st('about.telemetry.sendsPersist')}</strong>
-        {st('about.telemetry.sendsAfter')}
-      </p>
-      <ul
-        data-telemetry-disclosure
-        className="type-caption flex list-inside list-disc flex-col gap-0.5"
-      >
-        {TELEMETRY_DISCLOSED_EVENTS.map((event) => (
-          <li key={event} data-telemetry-event={event}>
-            {st(`about.telemetry.sends.${event}`, { pro: PRO_NAME })}
-          </li>
-        ))}
-      </ul>
-      <p data-telemetry-error-summary className="type-caption">
-        {st('about.telemetry.errorSummary')}
-      </p>
-      <p className="type-caption">
-        <strong className="font-medium text-ink">{st('about.telemetry.neverLabel')}</strong>
-        {st('about.telemetry.never')}
-      </p>
-      {/* 「本机优先」这条完整承诺 */}
-      <p data-privacy-network-summary className="type-caption">
-        {st('about.privacy', { product: PRODUCT_NAME, pro: PRO_NAME })}
-        {diagSend && ` ${st('about.privacySend')}`}
-        {contact && ` ${st('about.privacyContact')}`}
-      </p>
+      <div className="flex flex-col gap-3 pt-1">
+        {/* 最重要的承诺置顶，一眼回答「会不会传我的图」 */}
+        <p className="type-caption rounded-md bg-surface-hover px-3 py-2 leading-relaxed text-ink-2">
+          <strong className="font-medium text-ink">{st('about.telemetry.neverLabel')}</strong>
+          {st('about.telemetry.never')}
+        </p>
+
+        {/* 事件清单：去掉散乱圆点，拆成「事件名 · 内容」对齐行 */}
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="flex flex-col gap-1 border-b border-border pb-2">
+            <p className="type-caption leading-relaxed">{st('about.telemetry.autoProps')}</p>
+            <p className="type-caption leading-relaxed">
+              {st('about.telemetry.sendsBefore')}
+              <strong className="font-medium text-ink">{st('about.telemetry.sendsPersist')}</strong>
+              {st('about.telemetry.sendsAfter')}
+            </p>
+          </div>
+          <ul
+            data-telemetry-disclosure
+            className="type-caption flex flex-col divide-y divide-border/70"
+          >
+            {TELEMETRY_DISCLOSED_EVENTS.map((event) => {
+              const raw = st(`about.telemetry.sends.${event}`, { pro: PRO_NAME })
+              const [title, desc] = splitEventLine(raw)
+              return (
+                <li
+                  key={event}
+                  data-telemetry-event={event}
+                  className="grid grid-cols-1 gap-x-3 gap-y-0.5 py-1.5 sm:grid-cols-[148px_1fr]"
+                >
+                  {title ? (
+                    <>
+                      <span className="font-medium text-ink-2">{title}</span>
+                      <span className="leading-relaxed text-ink-3">{desc}</span>
+                    </>
+                  ) : (
+                    <span className="leading-relaxed text-ink-3 sm:col-span-2">{raw}</span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          <p data-telemetry-error-summary className="type-caption border-t border-border pt-2 leading-relaxed">
+            {st('about.telemetry.errorSummary')}
+          </p>
+        </div>
+
+        {/* 本地处理与联网边界：每一条独立成行，留出呼吸感 */}
+        <div
+          data-privacy-network-summary
+          className="type-caption flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3 py-1"
+        >
+          {networkLines.map((line, i) => (
+            <p key={i} className="py-2 leading-relaxed text-ink-2">
+              {line}
+            </p>
+          ))}
+        </div>
+      </div>
     </DiagnosticDisclosure>
   )
 }

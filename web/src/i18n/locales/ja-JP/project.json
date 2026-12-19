@@ -109,7 +109,6 @@
     },
     "newcomer": {
       "import": "スクリプトをインポート",
-      "subtitle": ".py、.ipynb、R / MATLAB スクリプトに対応しています。元のスクリプトには手を加えずに、フォントサイズや凡例、レイアウトを調整できます。",
       "title": "図を、投稿できる仕上がりに",
       "tryResume": "サンプルのチュートリアルを再開",
       "tryStart": "サンプルで学ぶ（ガイド付き）"
@@ -118,14 +117,12 @@
     "otherWays": "新規作成、またはパスを指定して開く",
     "recentMenu": "{{name}} のその他の操作",
     "returning": {
-      "dropChoose": "クリックしてファイルを選択",
-      "dropHint": ".py ファイルまたはプロジェクトフォルダーをドロップ",
-      "dropHintPicker": ".py ファイルをドロップすると、開いたウィンドウでそのファイルがあるフォルダーを一度だけ選択します",
-      "dropOr": "または",
+      "dropChoose": "クリックして選択",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": ".py ファイルをドロップした後、そのフォルダーを選択",
       "dropRelease": "ドロップしてインポート",
-      "dropTitle": "Python スクリプトをここにドラッグ",
-      "sample": "サンプルスクリプトを試す",
-      "sampleHint": "スクリプトで描かれた図が、{{product}} のキャンバスにそのまま開きます。"
+      "dropTitle": "スクリプトまたはプロジェクトフォルダーをここにドラッグ",
+      "sample": "サンプルスクリプトを試す"
     },
     "entry": {
       "dataTitle": "データはあるが、図はまだない",

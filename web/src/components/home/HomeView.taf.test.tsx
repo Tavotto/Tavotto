@@ -95,7 +95,7 @@ afterEach(() => {
 
 describe('开关关着：显示正式主页', () => {
   // 正式主页加入项目包导入入口后的 DOM 摘要。以后有意改动主页时重新核对两版。（2026-12-02：品牌标外层加了 `data-home-wordmark` 供 e2e 量跳动，只多这一个属性，重算。2026-12-10：最近项目卡的缩略图格换成 `RecentThumb`（取到图前仍是斜线占位，左右留出 ⋯ 按钮的边距），两版重算；returning 版的路径再换成 `ui/MiddleEllipsis`（中间省略），又重算一次。2026-12-16：sm / md 按钮类名加 `in-data-capsule:rounded-full`（浮条内按钮同心圆，#3003），只多这一个类，两版重算。）
-  const BASE_DIGEST = { returning: '3d042f6d588863e6', newcomer: '01479a1aa9262320' } as const
+  const BASE_DIGEST = { returning: 'd689b664ac8626d9', newcomer: '91b2a189f75384d5' } as const
   it.each([['returning', 'completed'], ['newcomer', 'not_started']] as const)('%s 版匹配正式主页 DOM 摘要', async (name, status) => {
     await mount(status, false)
     expect(q('button[data-install-project-package]')).not.toBeNull()

@@ -371,9 +371,7 @@ describe('该常驻的不许折叠', () => {
       } as never,
     })
     await open('project')
-    expect(bodyText()).toContain(st('project.writeBackOffHint'))
-    // 关掉时是组里最后一行的 warn Notice；它管什么（覆盖原始文件、先备份）那句说明照样在（常驻说明）
-    expect(document.querySelector('[data-write-back-off] [data-notice]')!.getAttribute('data-notice')).toBe('warn')
+    expect(document.querySelector('[data-write-back-off]')).toBeNull()
     expect(bodyText()).toContain(st('project.writeBackDesc'))
   })
 

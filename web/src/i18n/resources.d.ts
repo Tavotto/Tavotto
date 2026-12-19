@@ -1258,7 +1258,6 @@ export default interface Resources {
       "effortDefault": "默认",
       "effortPill": "推理 {{effort}}",
       "effortRaw": "强度原始值：{{value}}",
-      "emptyHint": "助手会直接修改脚本，改动可回滚。",
       "emptyTitle": "想怎么改这张图？",
       "finishing": "正在结束上一次修改…",
       "inputAria": "描述要怎么改这张图",
@@ -1272,7 +1271,7 @@ export default interface Resources {
       "notReceivedBody": "可以重新发送，不会重复执行。",
       "notReceivedTitle": "这条指令未能送达",
       "openAiSettings": "打开改图助手设置",
-      "placeholder": "例如：把图例移到左上角",
+      "placeholder": "描述要做的修改…",
       "placeholderNoPanel": "先选中一张可编辑的图",
       "probing": "正在查找本机 CLI…",
       "processSteps_other": "{{count}} 步",
@@ -4489,7 +4488,6 @@ export default interface Resources {
         "dirPlaceholder": "留空使用默认位置",
         "exportDir": "导出位置",
         "hideFullPath": "收起完整路径",
-        "noScriptsSuffix": "（此项目的图暂不支持图内编辑）",
         "pathActions": "{{name}}的更多操作",
         "python": "Python 解释器",
         "registry": "管理来源…",
@@ -4502,8 +4500,7 @@ export default interface Resources {
         "showFullPath": "显示 {{name}} 的完整路径",
         "switch": "切换项目…",
         "useDefault": "恢复默认",
-        "writeBackDesc": "写回会覆盖原始 PDF / PNG；执行前先将原文件备份到上面的位置。",
-        "writeBackOffHint": "写回已关闭。"
+        "writeBackDesc": "覆盖原图前自动备份到上方目录"
       },
       "search": {
         "clear": "清除搜索",
@@ -8092,23 +8089,20 @@ export default interface Resources {
       },
       "newcomer": {
         "import": "导入我的脚本",
-        "subtitle": "支持 .py、.ipynb 与 R / MATLAB 脚本；直接微调字号、图例与排版，源脚本默认只读不改。",
         "title": "把画好的图，打磨成投稿终稿",
         "tryResume": "继续示例教程",
-        "tryStart": "用示例学一遍（带引导）"
+        "tryStart": "用示例体验"
       },
       "openedAgo": "打开于 {{when}}",
       "otherWays": "新建项目或按路径打开",
       "recentMenu": "{{name}} 的更多操作",
       "returning": {
-        "dropChoose": "点击选择文件",
-        "dropHint": "拖入 .py 文件或项目文件夹",
-        "dropHintPicker": "拖入 .py 文件后，还要在弹出的窗口里选一次它所在的文件夹",
-        "dropOr": "或",
+        "dropChoose": "点击选择",
+        "dropHint": ".py · .ipynb · .R · .m",
+        "dropHintPicker": "拖入 .py 后选择所在文件夹",
         "dropRelease": "松开即可导入",
-        "dropTitle": "把 Python 脚本拖到这里",
-        "sample": "使用示例脚本试试看",
-        "sampleHint": "{{product}} 会读取脚本画出的图，并直接进入工作台。"
+        "dropTitle": "拖入脚本或项目文件夹",
+        "sample": "使用示例脚本试试看"
       }
     },
     "picker": {

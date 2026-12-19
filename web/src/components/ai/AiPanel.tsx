@@ -1267,7 +1267,6 @@ function AssistantPanelBody() {
                   art="pencil"
                   figure={<ThinkingOrb form="searching" size="hero" tone="settled" />}
                   title={ai('panel.emptyTitle')}
-                  hint={ai('panel.emptyHint')}
                 />
               </div>
               <div className="-mt-4 flex w-full max-w-[17rem] flex-col gap-1.5">
