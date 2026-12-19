@@ -12800,6 +12800,12 @@ _PROBE_OWNERS: dict[tuple[str, str], tuple[object, bool | None]] = {}
 _PROBES_LOCK = threading.Lock()
 
 
+def _raw_script_name(val) -> str:
+    """Return raw script name preserving leading/trailing whitespace, or '' if blank."""
+    raw = str(val or "")
+    return raw if raw.strip() else ""
+
+
 def _resolve_project_script(ctx: "ProjectCtx", raw: str):
     """用户给的脚本路径 → 项目相对 POSIX 路径；不行就回现成的拒绝响应。回 `(script, None)` 或 `(None, 响应)`。
 
@@ -12808,7 +12814,7 @@ def _resolve_project_script(ctx: "ProjectCtx", raw: str):
     指到项目外、项目外绝对路径都在 resolve 那一步现出原形，逐条模式匹配防不完。
     """
     # 只允许跑项目目录内的 .py
-    if not raw:
+    if not raw or not raw.strip():
         return None, (
             jsonify(
                 {
@@ -12883,7 +12889,7 @@ def api_registry_probe():
     """
     ctx = current_ctx()
     body = request.get_json(force=True)
-    script, rejected = _resolve_project_script(ctx, str(body.get("script") or "").strip())
+    script, rejected = _resolve_project_script(ctx, _raw_script_name(body.get("script")))
     if rejected is not None:
         return rejected
     # T03：用户给的精确 argv（字符串数组，空 = 不带参数）。校验 + 登记一次做完；坏的当场 400，不截断不"修"
@@ -13048,7 +13054,7 @@ def api_registry_probe_cancel():
     """
     ctx = current_ctx()
     body = request.get_json(force=True)
-    script = str(body.get("script") or "").strip()
+    script = _raw_script_name(body.get("script"))
     key = (ctx.id, script)
     # 取消标志与运行配置必须在**同一把锁**里一起取：分两次加锁的话，带参数的试运行恰好在两次之间收尾
     # （finally 把两张表都删了），run 会被读成 None，force_cancel 就打到同脚本无参数的 worker 上，
@@ -13447,7 +13453,7 @@ def api_registry_relink_candidates():
     ctx = current_ctx()
     # 上一次接回停在两步之间（关了页面）：按注册表此刻的事实收尾，不留带过去又没用上的参数
     engine_scriptrelink.settle_stale(ctx.path, abort=False)
-    asked = str(request.args.get("script") or "").replace("\\", "/").strip()
+    asked = _raw_script_name(request.args.get("script")).replace("\\", "/")
     empty = {"script": asked, "missing": False, "fingerprint": False, "matches": [], "scripts": []}
     script = _registered_script_key(ctx, asked)
     if script is None:
@@ -13494,10 +13500,10 @@ def _registered_script_key(ctx, asked: str) -> str | None:
 def _relink_pair(ctx) -> tuple[str, str] | tuple[None, object]:
     """`{from, to}` → (注册表里那个已经不在的脚本, 项目里要接上的那份)；不成立回 (None, 拒绝响应)。"""
     body = request.get_json(silent=True) or {}
-    old = _registered_script_key(ctx, str(body.get("from") or "").replace("\\", "/").strip())
+    old = _registered_script_key(ctx, _raw_script_name(body.get("from")).replace("\\", "/"))
     if old is None or (Path(ctx.path) / old).exists():
         return None, (jsonify({"error": "不是一个挪走了的登记脚本", "code": "bad_request"}), 400)
-    new, rejected = _resolve_project_script(ctx, str(body.get("to") or "").strip())
+    new, rejected = _resolve_project_script(ctx, _raw_script_name(body.get("to")))
     if rejected is not None:
         return None, rejected
     return old, new
@@ -13541,7 +13547,7 @@ def api_registry_write():
     """手工裁决：直接写一条脚本的 stem 归属（冲突仲裁、改 entry/cost）。"""
     ctx = current_ctx()
     body = request.get_json(force=True)
-    script = str(body.get("script") or "").strip()
+    script = _raw_script_name(body.get("script"))
     if not script:
         return jsonify({"error": "缺少脚本名", "code": "script_name_missing"}), 400
     entry = str(body.get("entry") or "main")
@@ -22298,7 +22304,7 @@ def api_engine_script_arguments():
 
     给「运行参数」编辑器的表单视图用；它是建议，token 列表仍是权威。脚本路径与试运行同一道越权检查。"""
     ctx = current_ctx()
-    script, rejected = _resolve_project_script(ctx, str(request.args.get("script") or "").strip())
+    script, rejected = _resolve_project_script(ctx, _raw_script_name(request.args.get("script")))
     if rejected is not None:
         return rejected
     # 负数 token 的文法随 worker 的 Python 版本变（3.14 起更宽）：带上项目记住的版本（只读、不体检；没有就不带，
@@ -23710,7 +23716,7 @@ def _session_target(ctx: "ProjectCtx", body: dict):
             )
         found = _preparation_target(rel_id)
         return {**found, "kind": engine_preparation.TARGET_ASSET, "asset_id": rel_id}, None
-    script, rejected = _resolve_project_script(ctx, str(body.get("script") or "").strip())
+    script, rejected = _resolve_project_script(ctx, _raw_script_name(body.get("script")))
     if rejected is not None:
         return None, rejected
     execution = body.get("execution")
@@ -24269,7 +24275,7 @@ def api_engine_environment_check():
     scope = str(body.get("scope") or engine_envadvice.SCOPE_PROJECT)
     if scope not in engine_envadvice.CHECK_SCOPES:
         return jsonify({"error": "scope 不认识", "code": "bad_request"}), 400
-    script = str(body.get("script") or "").strip() or None
+    script = _raw_script_name(body.get("script")) or None
     modules = body.get("modules")
     if modules is not None and (
         not isinstance(modules, list)
@@ -24321,7 +24327,7 @@ def api_engine_environment_set():
             raw,
             module=str(body.get("module") or "").strip(),
             user_environment=str(body.get("user_environment") or "").strip(),
-            script=str(body.get("script") or "").strip(),
+            script=_raw_script_name(body.get("script")),
             candidate=str(body.get("candidate") or "").strip(),
             expected_generation=str(body.get("expected_generation") or "").strip(),
         )
@@ -24690,7 +24696,7 @@ def api_dependency_plan():
     root = str(require_project())
     body = request.get_json(force=True)
     module = str(body.get("module") or "").strip()
-    script = str(body.get("script") or "").strip()
+    script = _raw_script_name(body.get("script"))
     target = str(body.get("target") or "").strip()
     # 空 module / 不合形状的 module 一律交给 `create_plan`：「什么样的模块名
     # 能拿去 import」只有 `projectenv.valid_module_name` 一份判据，端点这里
@@ -24809,7 +24815,7 @@ def _project_script(raw: str) -> str:
     （CodeQL #470 三条 py/path-injection 的处置：不再拿原串重拼）。
     """
     ctx = current_ctx()
-    raw = str(raw or "").strip()
+    raw = _raw_script_name(raw)
     if not raw:
         raise _ScriptRejected("script_not_found", 404, raw)
     real = engine_projectenv.contained_path(ctx.path, raw)
