@@ -98,7 +98,7 @@ def test_the_rest_of_the_runs_file_still_strips_source_lines_when_unticked(tmp_p
 
 def test_the_dialog_says_ai_repair_parts_are_included():
     for lang, phrase in (
-        ("zh-CN", "AI 修复时还会带上它读过的脚本片段"),
+        ("zh-CN", "用过 AI 修复时，还含它读过的脚本片段"),
         ("en-US", "the parts of your script it read"),
     ):
         path = (
