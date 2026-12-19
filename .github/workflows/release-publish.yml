@@ -113,6 +113,7 @@ jobs:
       contents: read
       issues: read
       statuses: read
+      actions: read  # 核第一段 run 的来历
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
       version: ${{ steps.resolve.outputs.version }}
@@ -293,6 +294,24 @@ jobs:
           esac
           echo "lab_run_url=$LAB_URL" >> "$GITHUB_OUTPUT"
           echo "✅ lab/release = success（$LAB_URL）"
+
+      # ── 产物来源：第一段 run 的来历，以及 Lab 验的是不是它 ──
+      # 前面只验了 source_run_id 的形状。这里按 GitHub 上的事实核：它是本仓库 release.yml 的一次
+      # 成功 run，且 `lab/release` 写明验过的就是它（过渡期没写只警告，见脚本抬头）。
+      # Lab 的结论用上一步读到的那一份，不再读第二次。
+      - name: 核对产物来源（第一段 run 与 Lab 验的是同一次）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+          REL_TAG: ${{ steps.resolve.outputs.tag }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" > "$RUNNER_TEMP/source-run.json"
+          python3 scripts/ci/release_source.py \
+            --run-json "$RUNNER_TEMP/source-run.json" \
+            --lab-status-json "$RUNNER_TEMP/lab-status.json" \
+            --sha "$SHA" --tag "$REL_TAG" --run-id "$SOURCE_RUN_ID"
 
       - name: 第二段的编排摘要
         env:
