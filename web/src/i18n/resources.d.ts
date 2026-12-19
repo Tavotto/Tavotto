@@ -4143,7 +4143,7 @@ export default interface Resources {
             "ui_trace": "最近的界面操作轨迹（只有操作类型）"
           },
           "listSeparator": "、",
-          "notIncluded": "默认不含脚本、数据与统计标识（日志可能含文件名或脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段）。",
+          "notIncluded": "默认不含脚本、数据与统计标识（日志可能含文件夹名、文件名或脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段）。",
           "noteCount": "{{count}} / {{max}}",
           "noteLabel": "补充说明（可选）",
           "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
@@ -4910,7 +4910,7 @@ export default interface Resources {
       "neverScripts": "脚本与源码",
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
-      "reconsentDelta": "新增：AI 修复、数据出图、{{pro}} 与脚本运行结果；仅含类别与状态码，不含路径或数据。",
+      "reconsentDelta": "新增四项：AI 修复的过程与结果（涉及常见公开软件包时含包名和版本号）、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
       "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",

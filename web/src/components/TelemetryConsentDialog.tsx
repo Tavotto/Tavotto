@@ -134,7 +134,7 @@ export function TelemetryConsentDialog() {
           </div>
           {detailsOpen && (
             <div data-telemetry-details className="flex flex-col gap-3 pb-1">
-              {/* 重新同意（升版后）：「比上次多了什么」放成清晰的层次卡片，原文一字不改 */}
+              {/* 重新同意（升版后）：「比上次多了什么」放成清晰的层次卡片，按句分行 */}
               {reconsent && (
                 <div
                   data-telemetry-reconsent-delta
@@ -153,15 +153,15 @@ export function TelemetryConsentDialog() {
                     ))}
                 </div>
               )}
-              {/* 发什么 / 绝不发什么：干净的双列 hairline 表格，标签清晰易扫 */}
-              <dl className="flex flex-col divide-y divide-border/70 rounded-md bg-surface-hover px-3.5 py-1 type-meta">
-                <div className="grid grid-cols-[56px_1fr] gap-x-3 py-2">
+              {/* 发什么 / 绝不发什么：双列 hairline 表格；标签列随文字宽（subgrid 对齐两行），西文标签比中文长得多 */}
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 divide-y divide-border/70 rounded-md bg-surface-hover px-3.5 py-1 type-meta">
+                <div className="col-span-2 grid grid-cols-subgrid py-2">
                   <dt className="font-medium text-ink-2">{tt('sendsTitle')}</dt>
                   <dd data-telemetry-sends className="leading-relaxed text-ink-3">
                     {listJoin([tt('sendsVersion'), tt('sendsPlatform'), tt('sendsFeatures'), tt('sendsOutcome'), tt('sendsErrorSummary')])}
                   </dd>
                 </div>
-                <div className="grid grid-cols-[56px_1fr] gap-x-3 py-2">
+                <div className="col-span-2 grid grid-cols-subgrid py-2">
                   <dt className="font-medium text-ink-2">{tt('neverTitle')}</dt>
                   <dd data-telemetry-never className="leading-relaxed text-ink-2">
                     {listJoin([tt('neverFigures'), tt('neverScripts'), tt('neverPaths'), tt('neverData'), tt('neverPrompts')])}

@@ -295,7 +295,6 @@ export function GroupNotice({
   title,
   action,
   detail,
-  stacked,
   children,
   ...rest
 }: {
@@ -304,13 +303,11 @@ export function GroupNotice({
   action?: ReactNode
   /** 技术细节：折叠在「详情」里，带「复制」（`ui/Notice` 的同名项） */
   detail?: ReactNode
-  /** 动作与「详情」另起一行（`ui/Notice` 的同名项） */
-  stacked?: boolean
   children?: ReactNode
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   return (
     <div {...rest} data-group-notice className="min-w-0">
-      <Notice tone={tone} title={title} action={action} detail={detail} stacked={stacked}>
+      <Notice tone={tone} title={title} action={action} detail={detail}>
         {children}
       </Notice>
     </div>
