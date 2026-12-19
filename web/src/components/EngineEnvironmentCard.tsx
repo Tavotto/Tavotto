@@ -10,8 +10,8 @@ import { currentProjectId } from '@/lib/session'
 import { InputRemapRows, ScriptBackupRows, WorkdirRow } from './WorkdirRow'
 import { GroupNotice, SettingRow } from './settings/SettingRow'
 import { MiddleEllipsis } from './ui/MiddleEllipsis'
-import { Ellipsis, RotateCcw } from './ui/icons'
-import { ICON_SIZE } from './ui/Icon'
+import { CircleAlert, Ellipsis, RotateCcw } from './ui/icons'
+import { ICON_SIZE, IconSlot } from './ui/Icon'
 import { Button, IconButton } from './ui/Button'
 import { FieldGroup } from './ui/FormSection'
 import { TextInput } from './ui/Input'
@@ -141,24 +141,31 @@ export function EngineEnvironmentCard({ compact }: { compact?: boolean }) {
         </GroupNotice>
       )}
       {!env.ok && !userEnvFailure && !env.runtime?.expected && (
-        <GroupNotice
-          tone="danger"
-          title={en('missingTitle')}
-          action={env.can_install ? <AutoInstallButton size="sm" /> : undefined}
-        >
-          {en('missingBody')}
-          {env.can_install ? (
-            <span className="mt-1 block">
-              {en('autoInstallHintBefore')}
-              <strong className="font-medium">{en('autoInstallHintStrong')}</strong>
-              {en('autoInstallHintAfter')}
-            </span>
-          ) : (
-            <span className="mt-1 block">
-              <NoPython />
-            </span>
-          )}
-        </GroupNotice>
+        <div role="alert" data-group-notice data-notice="danger" className="flex min-w-0 items-start gap-2 py-2.5 text-sm leading-5 text-ink">
+          <IconSlot>
+            <CircleAlert size={ICON_SIZE.sm} aria-hidden data-notice-icon="attention" className="text-danger" />
+          </IconSlot>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="font-medium text-ink">{en('missingTitle')}</p>
+            <span className="text-ink-2">{en('missingBody')}</span>
+            {env.can_install ? (
+              <span className="text-ink-3">
+                {en('autoInstallHintBefore')}
+                <strong className="font-medium text-ink-2">{en('autoInstallHintStrong')}</strong>
+                {en('autoInstallHintAfter')}
+              </span>
+            ) : (
+              <span className="text-ink-3">
+                <NoPython />
+              </span>
+            )}
+            {env.can_install && (
+              <div className="pt-1">
+                <AutoInstallButton size="sm" />
+              </div>
+            )}
+          </div>
+        </div>
       )}
       {!env.ok && log && (
         <div>

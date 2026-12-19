@@ -704,7 +704,7 @@
     "managedEnvInstalled": "已安装：{{packages}}",
     "managedEnvRebuild": "重建 {{product}} 环境",
     "managedEnvUsing": "本项目的 {{product}} 环境：Python {{version}}",
-    "missingBody": "编辑图内元素需要一个装了 matplotlib 的 Python。摆放、标注和导出不受影响。",
+    "missingBody": "图内编辑需 matplotlib，不影响排版与导出。",
     "missingModuleBody": "脚本需要额外的 Python 包，切换到你常用的 Python 或 Conda 环境即可。",
     "missingModulePackage": "这个包",
     "missingModuleTitle": "渲染环境里没有 {{module}}",

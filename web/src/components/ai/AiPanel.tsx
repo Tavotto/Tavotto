@@ -1427,6 +1427,7 @@ function AssistantPanelBody() {
             // 「没装 CLI」不是错误，用中性语气 + 一个可执行的下一步
             <Notice
               tone="neutral"
+              stacked
               data-ai-no-agent
               className="mb-2"
               action={

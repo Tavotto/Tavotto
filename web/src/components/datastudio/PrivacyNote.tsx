@@ -60,7 +60,19 @@ export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boole
         </button>
       }
     >
-      <p data-prepare-privacy-text className="text-sm leading-[1.6] text-ink-2">{t(`dataFigureV2.privacy.${key}`)}</p>
+      <div
+        data-prepare-privacy-text
+        className="flex flex-col divide-y divide-border/70 text-sm leading-[1.6] text-ink-2"
+      >
+        {t(`dataFigureV2.privacy.${key}`)
+          .split(/(?<=[。；])|(?<=[.;])\s/)
+          .filter(Boolean)
+          .map((line, i) => (
+            <span key={i} className="py-1.5 first:pt-0 last:pb-0">
+              {line}
+            </span>
+          ))}
+      </div>
     </Popover>
     </div>
   )
