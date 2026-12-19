@@ -73,6 +73,8 @@ pub struct ReportInput {
     pub install_check: Option<&'static str>,
     /// 握手前提前退出时未处理异常的类别（`sidecar::startup_error` 闭集 + `none`，`rescue::startup_error_applies`）；其余为 `None`（报告里是 `null`）。
     pub startup_error: Option<&'static str>,
+    /// 那个异常的细节（`sidecar::startup_error::Detail`，只能由它的解析器造出来，TVD-T56B）；没有类别就没有细节。
+    pub startup_error_detail: Option<crate::sidecar::startup_error::Detail>,
     pub created_at: String,
 }
 
@@ -127,6 +129,13 @@ impl ReportInput {
             .is_some_and(|k| !crate::sidecar::startup_error::is_known(k))
         {
             s.startup_error = Some(crate::sidecar::startup_error::NONE);
+        }
+        // 细节跟着类别走：没有类别（不收集 / 别的失败码）或没有异常（`none`）就没有细节
+        if matches!(
+            s.startup_error,
+            None | Some(crate::sidecar::startup_error::NONE)
+        ) {
+            s.startup_error_detail = None;
         }
         s
     }
@@ -189,10 +198,12 @@ pub fn build_documents(input: &ReportInput) -> (Value, Value) {
             "spawn_error": i.spawn_error,
             // 闭集阶段名（或 `none`），不是日志原文
             "startup_phase": i.startup_phase,
-            // 闭集结论（intact / missing / unreadable / unknown），不带路径
+            // 闭集结论（intact / missing / unreadable / corrupted / unknown），不带路径
             "install_check": i.install_check,
             // 闭集类别名（或 `none`），不是异常原文
             "startup_error": i.startup_error,
+            // 内置异常类型名、系统错误号、Tavotto 自家模块名；没有异常原文与路径
+            "startup_error_detail": i.startup_error_detail,
         },
     });
     (manifest, report)
@@ -1022,6 +1033,7 @@ mod tests {
                     .find(|e| **e == k)
                     .expect("样例里的 startup_error 在闭集里")
             }),
+            startup_error_detail: None,
             created_at: i["created_at"].as_str().unwrap().into(),
         }
     }
@@ -1184,6 +1196,31 @@ mod tests {
             let (_, r) = build_documents(&input);
             assert_eq!(r["failure"]["startup_error"], Value::Null, "{code}");
         }
+    }
+
+    #[test]
+    fn the_startup_error_detail_goes_out_only_next_to_a_kind() {
+        use crate::sidecar::startup_error::{parse_detail, NONE};
+        let c = contract();
+        let mut input = sample_input(&c);
+        input.stage = "handshake".into();
+        input.code = "sidecar_exited".into();
+        input.startup_error = Some("other");
+        input.startup_error_detail = parse_detail("OSError,1455,22,tavotto.engine.pool");
+        let (_, r) = build_documents(&input);
+        assert_eq!(
+            r["failure"]["startup_error_detail"],
+            json!({"exception": "OSError", "winerror": 1455, "errno": 22, "module": "tavotto.engine.pool"})
+        );
+        for kind in [None, Some(NONE)] {
+            input.startup_error = kind;
+            let (_, r) = build_documents(&input);
+            assert_eq!(r["failure"]["startup_error_detail"], Value::Null);
+        }
+        input.startup_error = Some("other");
+        input.code = "sidecar_timeout".into();
+        let (_, r) = build_documents(&input);
+        assert_eq!(r["failure"]["startup_error_detail"], Value::Null);
     }
 
     #[test]

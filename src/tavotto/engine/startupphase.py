@@ -16,11 +16,16 @@
 [`ERROR_KINDS`]，不带异常原文 / 路径 / 模块名。壳（`src-tauri/src/sidecar/startup_error.rs`）只在 `sidecar_exited`
 上读它，一个都没有记 `none`（没有 Python 层面的未处理异常：多半是被外部结束）。闭集与 `ERROR_MARKER_PREFIX` 是与壳的
 严格同源对：两侧各读 `tests/golden/desktop_startup_error.json`。
+
+**出错细节**（TVD-T56B，维护者 2026-12-19 裁决）：类别是 `other` 时仍不知道是什么错，所以类别行之后另写一行
+`TAVOTTO_STARTUP_ERROR_DETAIL=<异常类型>,<winerror>,<errno>,<模块>`（[`error_detail`]）。四样都是闭集或固定形状：异常类型只取内置类名
+（[`EXCEPTION_NAMES`]，自定义类取最近的内置基类）、错误号是小整数、模块只认 Tavotto 自家的模块名；不带异常原文、路径、别家模块名。
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 MARKER_PREFIX = "TAVOTTO_STARTUP_PHASE="
@@ -100,12 +105,114 @@ def classify(exc: BaseException) -> str:
     return "other"
 
 
+DETAIL_PREFIX = "TAVOTTO_STARTUP_ERROR_DETAIL="
+#: 那一项没有 / 不合形状
+DETAIL_EMPTY = "-"
+#: Windows 系统错误号与 errno 都远小于它；HRESULT 那样的大数 / 负数不写
+OS_ERROR_MAX = 99999
+MODULE_PATTERN = r"^tavotto(\.[a-z_][a-z0-9_]{0,39}){0,5}$"
+#: 能写出去的异常类型名（都是内置类）。不在里面的沿 MRO 取最近的一个，兜底 `Exception`。
+EXCEPTION_NAMES = (
+    "Exception",
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BlockingIOError",
+    "BrokenPipeError",
+    "BufferError",
+    "ConnectionError",
+    "EOFError",
+    "FileExistsError",
+    "FileNotFoundError",
+    "ImportError",
+    "IndexError",
+    "IsADirectoryError",
+    "KeyError",
+    "LookupError",
+    "MemoryError",
+    "ModuleNotFoundError",
+    "NameError",
+    "NotADirectoryError",
+    "NotImplementedError",
+    "OSError",
+    "PermissionError",
+    "RecursionError",
+    "RuntimeError",
+    "SyntaxError",
+    "SystemError",
+    "TimeoutError",
+    "TypeError",
+    "UnicodeDecodeError",
+    "UnicodeEncodeError",
+    "UnicodeError",
+    "ValueError",
+)
+
+
+def _root_cause(exc: BaseException) -> BaseException:
+    """只沿 `raise … from …` 的显式 cause 走到底。隐式 context 不跟：那常是已经处理掉的探测失败，不是死因。"""
+    cur = exc
+    for _ in range(_CHAIN_MAX):
+        if cur.__cause__ is None:
+            break
+        cur = cur.__cause__
+    return cur
+
+
+def _exception_name(exc: BaseException) -> str:
+    for cls in type(exc).__mro__:
+        if cls.__module__ == "builtins" and cls.__name__ in EXCEPTION_NAMES:
+            return cls.__name__
+    return EXCEPTION_NAMES[0]
+
+
+def _os_error_number(exc: BaseException, attr: str) -> str:
+    try:
+        value = getattr(exc, attr, None) if isinstance(exc, OSError) else None
+    except Exception:  # noqa: BLE001
+        value = None
+    return str(value) if type(value) is int and 0 <= value <= OS_ERROR_MAX else DETAIL_EMPTY
+
+
+def _own_module(exc: BaseException) -> str | None:
+    """回溯里离出错点最近的那个 Tavotto 模块的名字（取帧的 `__name__`，不碰文件路径）。"""
+    found = None
+    tb = exc.__traceback__
+    while tb is not None:
+        name = tb.tb_frame.f_globals.get("__name__")
+        if isinstance(name, str) and re.match(MODULE_PATTERN, name) and "\n" not in name:
+            found = name
+        tb = tb.tb_next
+    return found
+
+
+def error_detail(exc: BaseException) -> str:
+    """未处理异常 → `<异常类型>,<winerror>,<errno>,<模块>`。任何意外都退成兜底值，绝不抛。"""
+    try:
+        root = _root_cause(exc)
+        module = _own_module(root) or _own_module(exc) or DETAIL_EMPTY
+        return ",".join(
+            (
+                _exception_name(root),
+                _os_error_number(root, "winerror"),
+                _os_error_number(root, "errno"),
+                module,
+            )
+        )
+    except Exception:  # noqa: BLE001
+        return ",".join((EXCEPTION_NAMES[0], DETAIL_EMPTY, DETAIL_EMPTY, DETAIL_EMPTY))
+
+
 def mark_error(exc: BaseException, *, fd: int = 2) -> None:
-    """写一行出错类别标记（只在 `--desktop-sidecar` 下）。写失败一律吞掉。"""
+    """写出错类别与出错细节各一行（只在 `--desktop-sidecar` 下）。写失败一律吞掉。"""
     if not enabled():
         return
-    kind = classify(exc)
-    try:
-        os.write(fd, f"\n{ERROR_MARKER_PREFIX}{kind}\n".encode("ascii"))
-    except OSError:
-        pass
+    # 类别先单独写出去：细节那一步再出什么事，壳至少还有类别
+    for line in (
+        lambda: ERROR_MARKER_PREFIX + classify(exc),
+        lambda: DETAIL_PREFIX + error_detail(exc),
+    ):
+        try:
+            os.write(fd, f"\n{line()}\n".encode("ascii"))
+        except OSError:
+            pass

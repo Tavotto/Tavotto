@@ -1,6 +1,34 @@
 {
-  "_comment": "桌面 sidecar 握手前以未处理异常退出时的出错类别（TVD-3HE6）。Windows 冻结产物的运行时钩子在写堆栈之前往 fd 2 写一行 <marker_prefix><类别>，壳只在 sidecar_exited 上只读本次新增的 sidecar.log、取最后一个合法标记写进最小诊断包 failure.startup_error；一个都没有记 none_value（没有 Python 层面的未处理异常，多半是被外部结束）。严格同源对：生产方 src/tavotto/engine/startupphase.py（ERROR_MARKER_PREFIX / ERROR_KINDS，tests/test_startup_phase.py）与钩子兜底行（tests/test_no_crash_dialog_rthook.py），消费方 src-tauri/src/sidecar/startup_error.rs（kinds_are_the_golden_pair）各读这份，不读对方源码。",
+  "_comment": "桌面 sidecar 握手前以未处理异常退出时的出错类别（TVD-3HE6）。Windows 冻结产物的运行时钩子在写堆栈之前往 fd 2 写一行 <marker_prefix><类别>，壳只在 sidecar_exited 上只读本次新增的 sidecar.log、取最后一个合法标记写进最小诊断包 failure.startup_error；一个都没有记 none_value（没有 Python 层面的未处理异常，多半是被外部结束）。严格同源对：生产方 src/tavotto/engine/startupphase.py（ERROR_MARKER_PREFIX / ERROR_KINDS，tests/test_startup_phase.py）与钩子兜底行（tests/test_no_crash_dialog_rthook.py），消费方 src-tauri/src/sidecar/startup_error.rs（kinds_are_the_golden_pair）各读这份，不读对方源码。出错细节（TVD-T56B）：类别行之后另写一行 <detail_prefix><异常类型>,<winerror>,<errno>,<模块>，没有的写 detail_empty；异常类型是 exceptions 闭集（不在里面的沿 MRO 取最近的内置基类），两个错误号在 0..=os_error_max，模块只认合 module_pattern 的 Tavotto 自家模块名；detail_vectors 是壳一侧的解析向量（kind / detail）。",
   "marker_prefix": "TAVOTTO_STARTUP_ERROR=",
   "none_value": "none",
-  "kinds": ["os_policy", "module_missing", "dll_load", "permission", "other"]
+  "kinds": ["os_policy", "module_missing", "dll_load", "permission", "other"],
+  "detail_prefix": "TAVOTTO_STARTUP_ERROR_DETAIL=",
+  "detail_empty": "-",
+  "os_error_max": 99999,
+  "module_pattern": "^tavotto(\\.[a-z_][a-z0-9_]{0,39}){0,5}$",
+  "exceptions": [
+    "Exception", "ArithmeticError", "AssertionError", "AttributeError", "BlockingIOError", "BrokenPipeError",
+    "BufferError", "ConnectionError", "EOFError", "FileExistsError", "FileNotFoundError", "ImportError", "IndexError",
+    "IsADirectoryError", "KeyError", "LookupError", "MemoryError", "ModuleNotFoundError", "NameError",
+    "NotADirectoryError", "NotImplementedError", "OSError", "PermissionError", "RecursionError", "RuntimeError",
+    "SyntaxError", "SystemError", "TimeoutError", "TypeError", "UnicodeDecodeError", "UnicodeEncodeError",
+    "UnicodeError", "ValueError"
+  ],
+  "detail_vectors": [
+    {"line": "OSError,1455,22,tavotto.engine.pool", "detail": {"exception": "OSError", "winerror": 1455, "errno": 22, "module": "tavotto.engine.pool"}},
+    {"line": "ValueError,-,-,tavotto.engine.ai_catalog", "detail": {"exception": "ValueError", "winerror": null, "errno": null, "module": "tavotto.engine.ai_catalog"}},
+    {"line": "MemoryError,-,-,-", "detail": {"exception": "MemoryError", "winerror": null, "errno": null, "module": null}},
+    {"line": "JSONDecodeError,-,-,tavotto.app", "detail": null},
+    {"line": "OSError,100000,-,-", "detail": null},
+    {"line": "OSError,-2,-,-", "detail": null},
+    {"line": "OSError,+2,-,-", "detail": null},
+    {"line": "OSError,-,-,C:/Users/x/secret.py", "detail": null},
+    {"line": "OSError,-,-,numpy.core", "detail": null},
+    {"line": "OSError,-,-,tavottopro.x", "detail": null},
+    {"line": "OSError,-,-,tavotto.", "detail": null},
+    {"line": "OSError,-,-", "detail": null},
+    {"line": "OSError,-,-,-,extra", "detail": null},
+    {"line": "", "detail": null}
+  ]
 }

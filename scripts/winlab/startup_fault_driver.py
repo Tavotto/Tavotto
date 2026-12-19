@@ -1,7 +1,7 @@
 """冻结包启动故障注入（规则 docs/rules/ci/windows-lab.md「启动故障注入（`startup-fault`）」，TVD-3HE6）。
 
     python scripts/winlab/startup_fault_driver.py --dist <解好的 Tavotto 目录> --repo <检出根> --work <一次性目录> \\
-        --out <证据目录> --mode all|dll-corrupt|kill-mid-import|deny-load
+        --out <证据目录> --mode all|dll-corrupt|data-corrupt|kill-mid-import|deny-load
 
 由 `agent.run_startup_fault_task` 在 Lab 的 venv 里拉起。被验对象是 CI 上传的冻结 sidecar（`windows-exe-dist-shard1`），
 本驱动照壳的样子起它（`Tavotto.exe --desktop-sidecar`、stdin 管道、stdout / stderr 一起重定向进 `sidecar.log`，
@@ -11,6 +11,8 @@
 
 - `dll-corrupt`：把 `_lzma.pyd`（`app.py` 顶层 `import lzma`，落在 `interpreter` 与 `imports_done` 之间；两个分类模块
   `startupphase` / `bridgeboot` 不碰它）的 PE 头改坏 → 期望 `dll_load`、退出码 1；
+- `data-corrupt`（TVD-T56B）：把导入期要读的 `ai_catalog.json` 清零 → 期望 `other`、退出码 1，且细节行说得出
+  `ValueError` 与 `tavotto.engine.ai_catalog`；
 - `kill-mid-import`：看到 `interpreter` 标记、还没到 `imports_done` 时从外部结束进程（TerminateProcess，退出码 1，
   与 `taskkill /F` 相同）→ 期望没有任何出错类别标记（壳记 `none`）、最后阶段 `interpreter`；
 - `deny-load`：给本账户在同一个 `.pyd` 上加一条拒绝读取 / 执行的 ACL → 期望 `dll_load`（LoadLibrary 返回拒绝访问）、退出码 1。
@@ -43,13 +45,18 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-MODES = ("all", "dll-corrupt", "kill-mid-import", "deny-load")
-FAULTS = ("dll-corrupt", "kill-mid-import", "deny-load")
+MODES = ("all", "dll-corrupt", "data-corrupt", "kill-mid-import", "deny-load")
+FAULTS = ("dll-corrupt", "data-corrupt", "kill-mid-import", "deny-load")
 #: 故障打在这个扩展模块上：`app.py` 顶层 `import lzma`；`shutil` 对它的导入包在 try 里，吞掉第一次失败
 VICTIM = "_lzma.pyd"
+#: `data-corrupt` 打在这份数据文件上（相对包根）
+DATA_VICTIM = "_internal/tavotto/engine/ai_catalog.json"
+#: 场景 → 期望的细节行（去掉前缀）
+EXPECT_DETAIL = {"data-corrupt": "ValueError,-,-,tavotto.engine.ai_catalog"}
 #: 场景 → (期望的出错类别, 期望的最后阶段或 None)
 EXPECT: dict[str, tuple[str, str | None]] = {
     "dll-corrupt": ("dll_load", None),
+    "data-corrupt": ("other", "interpreter"),
     "kill-mid-import": ("none", "interpreter"),
     "deny-load": ("dll_load", None),
 }
@@ -69,6 +76,7 @@ def load_goldens(repo: Path) -> dict:
     return {
         "error_prefix": err["marker_prefix"],
         "kinds": tuple(err["kinds"]),
+        "detail_prefix": err["detail_prefix"],
         "none": err["none_value"],
         "phase_prefix": phase["marker_prefix"],
         "phases": tuple(phase["phases"]),
@@ -79,6 +87,7 @@ def read_markers(text: str, golden: dict) -> dict:
     """按壳的规则读日志：只认去掉行尾空白后整行是「前缀 + 闭集里的值」的行。"""
     phases: list[str] = []
     kind = golden["none"]
+    detail = None
     for line in text.splitlines():
         line = line.rstrip()
         if line.startswith(golden["phase_prefix"]):
@@ -88,8 +97,11 @@ def read_markers(text: str, golden: dict) -> dict:
         elif line.startswith(golden["error_prefix"]):
             name = line[len(golden["error_prefix"]) :]
             if name in golden["kinds"]:
-                kind = name
-    return {"phases": phases, "last_phase": phases[-1] if phases else golden["none"], "kind": kind}
+                kind, detail = name, None
+        elif line.startswith(golden["detail_prefix"]) and kind != golden["none"] and detail is None:
+            detail = line[len(golden["detail_prefix"]) :]
+    last = phases[-1] if phases else golden["none"]
+    return {"phases": phases, "last_phase": last, "kind": kind, "detail": detail}
 
 
 def judge(scenario: str, markers: dict, exit_code: int | None) -> tuple[str, str]:
@@ -98,6 +110,9 @@ def judge(scenario: str, markers: dict, exit_code: int | None) -> tuple[str, str
     problems = []
     if markers["kind"] != want_kind:
         problems.append(f"kind={markers['kind']} (want {want_kind})")
+    want_detail = EXPECT_DETAIL.get(scenario)
+    if want_detail is not None and markers["detail"] != want_detail:
+        problems.append(f"detail={markers['detail']} (want {want_detail})")
     if exit_code != EXPECT_EXIT:
         problems.append(f"exit_code={exit_code} (want {EXPECT_EXIT})")
     if want_phase is not None and markers["last_phase"] != want_phase:
@@ -342,12 +357,20 @@ def run_fault(
     log_path = d / "sidecar.log"
     env = isolated_env(base_env, d, d / "handshake.json")
     sc: dict = {"id": scenario, "expected": EXPECT[scenario][0]}
-    backup = d / (VICTIM + ".orig")
+    if scenario == "data-corrupt":
+        victim = exe.parent / DATA_VICTIM
+        if not victim.is_file():
+            return dict(sc, status="error", reason=f"{DATA_VICTIM} is not in the package")
+    backup = d / (victim.name + ".orig")
     sid = None
     try:
         if scenario == "dll-corrupt":
             retrying(lambda: shutil.copyfile(victim, backup))
             corrupt_header(victim)
+            run = run_until_exit(exe, log_path, env, FAULT_TIMEOUT_S)
+        elif scenario == "data-corrupt":
+            retrying(lambda: shutil.copyfile(victim, backup))
+            retrying(lambda: victim.write_bytes(b"\0" * victim.stat().st_size))
             run = run_until_exit(exe, log_path, env, FAULT_TIMEOUT_S)
         elif scenario == "deny-load":
             sid = _whoami_sid()
@@ -368,12 +391,13 @@ def run_fault(
             and _icacls(victim, "/remove:d", f"*{sid}") != 0
         ):
             sc["restore_error"] = "icacls /remove:d failed"
-        if scenario == "dll-corrupt" and backup.is_file():
+        if scenario in ("dll-corrupt", "data-corrupt") and backup.is_file():
             retrying(lambda: shutil.copyfile(backup, victim))
         _keep_log(log_path, out, scenario)
     markers = read_markers(_read(log_path), golden)
     sc.update(run)
     sc.update(phases=markers["phases"], last_phase=markers["last_phase"], kind=markers["kind"])
+    sc["detail"] = markers["detail"]
     if run.get("timed_out"):
         sc.update(status="error", reason=f"sidecar still running after {FAULT_TIMEOUT_S}s")
     else:

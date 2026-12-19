@@ -280,7 +280,7 @@ HOSTED_SMOKE_MODES = ("keygen", "run")
 PRO_LICENSE_MODES = ("copy", "seed-refresh")
 #: startup-fault（TVD-3HE6）：冻结包上的启动故障注入。驱动随被验提交走（不另部署），场景名与驱动的 `MODES` 对拍（tests/test_winlab.py）
 STARTUP_FAULT_DRIVER = "scripts/winlab/startup_fault_driver.py"
-STARTUP_FAULT_MODES = ("all", "dll-corrupt", "kill-mid-import", "deny-load")
+STARTUP_FAULT_MODES = ("all", "dll-corrupt", "data-corrupt", "kill-mid-import", "deny-load")
 STARTUP_FAULT_DRIVER_TIMEOUT_S = 2400
 #: 吃 CI 冻结产物 zip（`tavotto-e2e-*.zip`，经 `admin stage-e2e-package` 送入）的任务
 FROZEN_PACKAGE_KINDS = ("e2e-exe", "startup-fault")

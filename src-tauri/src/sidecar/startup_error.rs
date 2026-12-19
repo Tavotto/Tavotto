@@ -10,6 +10,11 @@
 //! 严格同源对：两侧各读 `tests/golden/desktop_startup_error.json`。钩子只装在 Windows 冻结产物里，所以壳也只在 Windows 上读
 //! （[`collected_here`]）：别的平台「没有标记」说明不了任何事。
 
+//!
+//! **出错细节**（TVD-T56B）：类别行之后的 `TAVOTTO_STARTUP_ERROR_DETAIL=<异常类型>,<winerror>,<errno>,<模块>` 解析成 [`Detail`]。
+//! 异常类型是闭集、错误号有上限、模块只认 Tavotto 自家模块名的形状；任何一项不合就整行不要。
+
+use serde::Serialize;
 use std::path::Path;
 
 pub const MARKER_PREFIX: &str = "TAVOTTO_STARTUP_ERROR=";
@@ -27,6 +32,97 @@ pub const DLL_LOAD: &str = "dll_load";
 /// 本次新增部分里没有任何合法标记。
 pub const NONE: &str = "none";
 
+pub const DETAIL_PREFIX: &str = "TAVOTTO_STARTUP_ERROR_DETAIL=";
+pub const DETAIL_EMPTY: &str = "-";
+pub const OS_ERROR_MAX: u32 = 99_999;
+/// 与 Python 侧 `startupphase.EXCEPTION_NAMES` 同序。
+pub const EXCEPTIONS: &[&str] = &[
+    "Exception",
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BlockingIOError",
+    "BrokenPipeError",
+    "BufferError",
+    "ConnectionError",
+    "EOFError",
+    "FileExistsError",
+    "FileNotFoundError",
+    "ImportError",
+    "IndexError",
+    "IsADirectoryError",
+    "KeyError",
+    "LookupError",
+    "MemoryError",
+    "ModuleNotFoundError",
+    "NameError",
+    "NotADirectoryError",
+    "NotImplementedError",
+    "OSError",
+    "PermissionError",
+    "RecursionError",
+    "RuntimeError",
+    "SyntaxError",
+    "SystemError",
+    "TimeoutError",
+    "TypeError",
+    "UnicodeDecodeError",
+    "UnicodeEncodeError",
+    "UnicodeError",
+    "ValueError",
+];
+
+/// 出错细节。字段私有、只能由 [`parse_detail`] 造出来：进报告的值不可能绕过形状检查。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Detail {
+    exception: &'static str,
+    winerror: Option<u32>,
+    errno: Option<u32>,
+    module: Option<String>,
+}
+
+/// golden 的 `module_pattern`：`tavotto` 后跟至多 5 段 `.[a-z_][a-z0-9_]{0,39}`。
+fn own_module(name: &str) -> bool {
+    let mut parts = name.split('.');
+    parts.next() == Some("tavotto")
+        && parts.clone().count() <= 5
+        && parts.all(|p| {
+            p.len() <= 40
+                && p.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+}
+
+/// `-` → `Some(None)`；合法的数 → `Some(Some(n))`；别的 → `None`（整行不要）。
+fn os_error(text: &str) -> Option<Option<u32>> {
+    if text == DETAIL_EMPTY {
+        return Some(None);
+    }
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|n| *n <= OS_ERROR_MAX).map(Some)
+}
+
+/// 前缀之后的那一段 → [`Detail`]。
+pub fn parse_detail(text: &str) -> Option<Detail> {
+    let parts: Vec<&str> = text.split(',').collect();
+    let [exception, winerror, errno, module] = parts[..] else {
+        return None;
+    };
+    Some(Detail {
+        exception: EXCEPTIONS.iter().find(|e| **e == exception)?,
+        winerror: os_error(winerror)?,
+        errno: os_error(errno)?,
+        module: match module {
+            DETAIL_EMPTY => None,
+            m if own_module(m) => Some(m.to_string()),
+            _ => return None,
+        },
+    })
+}
+
 /// 这个平台上的 sidecar 会不会写出错类别（钩子只装在 Windows 冻结产物里）。
 pub const fn collected_here() -> bool {
     cfg!(windows)
@@ -37,27 +133,37 @@ pub fn is_known(value: &str) -> bool {
     value == NONE || KINDS.contains(&value)
 }
 
-/// 日志文本 → 最后一个合法类别；没有则 [`NONE`]。
-pub fn last_kind(text: &str) -> &'static str {
+/// 日志文本 → 最后一个合法类别（没有则 [`NONE`]）与**紧随它**的出错细节。新的类别行把旧细节作废：两者必须说的是同一次异常。
+pub fn last_error(text: &str) -> (&'static str, Option<Detail>) {
     let mut found = NONE;
+    let mut detail = None;
     for line in text.lines() {
         if let Some(name) = line.trim_end().strip_prefix(MARKER_PREFIX) {
             if let Some(k) = KINDS.iter().find(|k| **k == name) {
                 found = k;
+                detail = None;
+            }
+        } else if let Some(rest) = line.trim_end().strip_prefix(DETAIL_PREFIX) {
+            if found != NONE && detail.is_none() {
+                detail = parse_detail(rest);
             }
         }
     }
-    found
+    (found, detail)
 }
 
-/// 读 `path` 里 `start` 之后新增的部分（与启动阶段同一份读法与上限），取最后一个合法类别。读不了 → [`NONE`]。
-pub fn from_log(path: &Path, start: u64) -> &'static str {
-    super::startup_phase::new_tail(path, start).map_or(NONE, |text| last_kind(&text))
+/// 读 `path` 里 `start` 之后新增的部分（与启动阶段同一份读法与上限），取最后一个合法类别与它的细节。读不了 → [`NONE`]。
+pub fn from_log(path: &Path, start: u64) -> (&'static str, Option<Detail>) {
+    super::startup_phase::new_tail(path, start).map_or((NONE, None), |text| last_error(&text))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn last_kind(text: &str) -> &'static str {
+        last_error(text).0
+    }
 
     fn marker(k: &str) -> String {
         format!("\n{MARKER_PREFIX}{k}\n")
@@ -118,12 +224,48 @@ mod tests {
         let p = d.join("sidecar.log");
         std::fs::write(&p, marker("dll_load")).unwrap(); // 上一次启动留下的
         let start = super::super::startup_phase::log_len(&p);
-        assert_eq!(from_log(&p, start), NONE);
+        assert_eq!(from_log(&p, start).0, NONE);
         let mut data = std::fs::read(&p).unwrap();
         data.extend_from_slice(b"\nTAVOTTO_STARTUP_PHASE=interpreter\n");
         data.extend_from_slice(marker("module_missing").as_bytes());
         std::fs::write(&p, data).unwrap();
-        assert_eq!(from_log(&p, start), "module_missing");
-        assert_eq!(from_log(&d.join("nope.log"), 0), NONE);
+        assert_eq!(from_log(&p, start).0, "module_missing");
+        assert_eq!(from_log(&d.join("nope.log"), 0), (NONE, None));
+    }
+
+    #[test]
+    fn the_detail_is_the_golden_pair_and_anything_off_shape_is_dropped() {
+        let g: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/golden/desktop_startup_error.json"
+        ))
+        .unwrap();
+        assert_eq!(g["detail_prefix"], DETAIL_PREFIX);
+        assert_eq!(g["detail_empty"], DETAIL_EMPTY);
+        assert_eq!(g["os_error_max"], OS_ERROR_MAX);
+        assert_eq!(g["exceptions"], serde_json::json!(EXCEPTIONS));
+        let vectors = g["detail_vectors"].as_array().unwrap();
+        assert!(vectors.len() > 5);
+        for v in vectors {
+            let got = parse_detail(v["line"].as_str().unwrap());
+            assert_eq!(serde_json::to_value(&got).unwrap(), v["detail"], "{v}");
+        }
+        let seg = "a".repeat(40);
+        assert!(own_module(&format!("tavotto.{seg}")));
+        assert!(!own_module(&format!("tavotto.{seg}a")));
+        assert!(own_module("tavotto.a.b.c.d.e") && !own_module("tavotto.a.b.c.d.e.f"));
+        assert!(!own_module("tavotto.9a") && !own_module("tavotto.A"));
+    }
+
+    #[test]
+    fn the_detail_belongs_to_the_last_kind() {
+        let detail = |s: &str| format!("\n{DETAIL_PREFIX}{s}\n");
+        let old = detail("ValueError,-,-,tavotto.app");
+        assert_eq!(last_error(&old), (NONE, None), "没有类别的细节不算");
+        let one = format!("{}{old}", marker("other"));
+        let (kind, got) = last_error(&one);
+        assert_eq!((kind, got.unwrap().exception), ("other", "ValueError"));
+        // 钩子兜底只写类别：不许把上一次的细节安在它头上
+        let fallback = format!("{one}{}", marker("other"));
+        assert_eq!(last_error(&fallback), ("other", None));
     }
 }

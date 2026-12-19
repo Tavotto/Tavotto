@@ -67,8 +67,12 @@ impl StartError {
         self
     }
 
-    fn with_startup_error(mut self, kind: &'static str) -> Self {
-        *self.info = self.info.with_startup_error(kind);
+    fn with_startup_error(
+        mut self,
+        kind: &'static str,
+        detail: Option<startup_error::Detail>,
+    ) -> Self {
+        *self.info = self.info.with_startup_error(kind, detail);
         self
     }
 
@@ -240,7 +244,8 @@ fn exited_error(
     let e = e.with_startup_phase(startup_phase::from_log(log_path, log_start));
     // 未处理异常的类别（TVD-3HE6）：只有装了钩子的平台上「没有标记」才说明问题
     if startup_error::collected_here() {
-        e.with_startup_error(startup_error::from_log(log_path, log_start))
+        let (kind, detail) = startup_error::from_log(log_path, log_start);
+        e.with_startup_error(kind, detail)
     } else {
         e
     }
