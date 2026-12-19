@@ -76,7 +76,7 @@
 |---|---|---|---|
 | `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
 | `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
-| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`** | — |
+| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`**；不跑前端/Rust（合并组已逐条跑过，`tests/test_lab_release_skips_frontend.py` 看护） | — |
 | `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
