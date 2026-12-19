@@ -21,6 +21,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_reuse import LAB_CONTEXT, REPOSITORY, WORKFLOW_PATH  # noqa: E402
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 _MENTION = "source_run="
 _SOURCE_RUN = re.compile(r".* source_run=([0-9]+)")
 
