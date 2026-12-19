@@ -782,7 +782,7 @@ export function ReplaceAssetDialog({
  *
  * 它是头部的延伸，不是一个分组：此前这里是「图内元素」小标题 + 一颗撑满整栏的
  * 「编辑图内元素」——标题与按钮说的是同一件事（2026-09-13 审计 B09）。现在只有
- * 那颗按钮，按内容取宽，「n 项已修改」徽标跟在旁边。
+ * 那颗按钮，整行宽，「n 项已修改」居中放在它下面。
  */
 function ElementEditEntry({ panel }: { panel: PanelObject }) {
   useTranslation('inspector')
@@ -805,7 +805,8 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
   // 各自 `panel.overrides.length` 一遍就是同一条判据的两份实现
   const overrides = overrideCounts(panel.overrides, null).figure
   return (
-    <Section className="pb-3">
+    // pb-4 不能再缩：下面那行「脚本已更新」（2 + 12px）就浮在这段内边距里，pb-3 会盖到下一节
+    <Section className="pb-4">
       <div className="flex flex-col gap-1.5">
         {/*
           进图内编辑是导航动作，**不能**绑渲染状态：进去本来就不依赖上一次渲染
