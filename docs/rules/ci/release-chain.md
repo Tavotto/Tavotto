@@ -41,6 +41,10 @@ order: 140
   `_DISPATCHERS` 两个、发布判据主语扩到第二段、七条两段链专属用例，变异 49 + 15 条打红）、
   `test_merge_queue_workflows.py::TestRunnerTrustZones`（`uses` reusable 的 workflow 集合 == ∅、
   派发的 == {lab-ci, release}）、`test_update_chain_gates.py`（pattern 点名的 universe 学会跨 run）。
+- **`trust2` 核产物来源（2026-12-20）**：`scripts/ci/release_source.py` 按 GitHub 上的事实核
+  `source_run_id`——本仓库 `release.yml` 的一次成功 run（tag push 且 SHA 一致，或 main 上的派发），
+  且 `lab/release` 描述末尾的 `source_run=<id>`（ci-infra 写）就是它。描述里没写时暂时只警告，
+  等带着它的第一次演练跑通后改成必须有。看护 `tests/test_release_source.py`。
 - **发版期间 main 不冻结（维护者 2026-12-16）**：`trust` / `trust2` 只要求发布 SHA 可达 origin/main、
   待发片段闸只读该 SHA 的树，所以截止点 = 发版 PR 的合并提交，演练、资格验证、正式 tag 都用它；
   发版 PR 合入后 main 立即照常合并，之后的片段归下一版。只挑修复的发版分支要改 main 可达性判据，
