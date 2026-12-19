@@ -4143,7 +4143,7 @@ export default interface Resources {
             "ui_trace": "最近的界面操作轨迹（只有操作类型）"
           },
           "listSeparator": "、",
-          "notIncluded": "默认不含脚本、数据与统计标识（日志可能含文件名或脚本打印出的内容）。",
+          "notIncluded": "默认不含脚本、数据与统计标识（日志可能含文件名或脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段）。",
           "noteCount": "{{count}} / {{max}}",
           "noteLabel": "补充说明（可选）",
           "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
