@@ -408,6 +408,9 @@ jobs:
           # 按锁的 sha256 取到（macOS 两腿与上一步的 runtime 同一份归档，缓存命中；Windows 另下 pbs），
           # tavotto.spec 缺了 / 对不上就当场失败
           TAVOTTO_REQUIRE_PRIVATE_PYTHON: "1"
+        # 三个平台共用这一步，脚本是 bash 写法；Windows 的默认 shell 是 pwsh，不写明会当场 ParserError
+        # （1.0.3 演练 50474317734）。看护：tests/test_workflow_shells.py
+        shell: bash
         run: |
           # macOS 两条腿的看门狗（issue #1911）：这一步在 macos-26-intel 上偶发挂死到 job 超时
           # （正常 6–10 分钟、挂时约 50 分钟，日志事后取不回来）。上限给正常耗时的两倍多：
