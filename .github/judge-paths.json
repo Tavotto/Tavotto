@@ -34,6 +34,7 @@
     {"path": "tests/test_package_rescue.py", "why": "Intel 打包补跑的看护：只有失联或超时才补、真失败不补、补跑通过才替换那一格的结论"},
     {"path": "tests/test_rerun_lost_runners.py", "why": "失联自动重跑的看护：只有失联才重跑、只一次、写权限只给 main 上的代码"},
     {"path": "tests/test_windows_pe_signing.py", "why": "Windows 逐个 PE 签名与复验（ADR 0228）的看护：上游闭集、豁免表、下限、会话不外泄"},
+    {"path": "tests/test_lab_release_skips_frontend.py", "why": "发行档 Lab 去掉「前端与 Rust」的前提（合并组逐条跑过同一批命令）的看护"},
     {"path": "tests/test_workflow_shells.py", "why": "会在 Windows 上跑的步骤用了 bash 写法就必须写明 shell 的看护（1.0.3 演练 ParserError）"},
     {"path": "tests/test_compat_guardian*", "why": "Guardian 判据与 workflow 的看护"},
     {"path": "tests/test_compat_explore*", "why": "Guardian 探索的看护"},
