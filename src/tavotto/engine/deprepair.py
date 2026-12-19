@@ -6286,6 +6286,9 @@ def managed_install_notice(undo: dict | None) -> dict | None:
 
 # --------------------------------------------------------------- 撤销一次受管安装（ADR 0239 D4-3）
 ERROR_UNDO_UNAVAILABLE = "managed_install_undo_unavailable"
+#: 撤销遇到「忙」先等多久再拒绝：图刚出来时应用自己还有短暂的渲染 / 环境检查在飞，那不是用户要处理的事（#3134）
+UNDO_IDLE_WAIT_S = 8.0
+_UNDO_POLL_S = 0.05
 
 
 def _undo_record_for(project: str, generation: str, record) -> dict | None:
@@ -6327,6 +6330,25 @@ def _schedule_undo_expiry(project: str) -> None:
 
 
 def undo_install(project: str) -> dict:
+    """`_undo_install_once`，「忙」时在 `UNDO_IDLE_WAIT_S` 内等它过去再试，仍忙才拒绝（`busy`）。其余拒绝立即抛出。
+
+    等待在租约**之外**、用只读的 `busy_workers_using` 看：拿着换代租约等会挡住正在收尾的请求取会话；反复调
+    `retire_idle_workers_using` 会反复立 `_evicted`，把恰好赶上的请求逼去换会话。"""
+    root = str(project)
+    deadline = time.monotonic() + UNDO_IDLE_WAIT_S
+    while True:
+        python = managedenv.python_of(root) or ""
+        while python and pool.busy_workers_using(python) and time.monotonic() < deadline:
+            time.sleep(_UNDO_POLL_S)
+        try:
+            return _undo_install_once(root)
+        except RepairError as exc:
+            if exc.code != ERROR_BUSY or time.monotonic() >= deadline:
+                raise
+        time.sleep(_UNDO_POLL_S)
+
+
+def _undo_install_once(project: str) -> dict:
     """撤销最近一次受管安装：`active` 切回被取代的那一代（首代 = 回到没有受管环境），账与项目环境决策随之恢复。
 
     全程在换代租约里（`mutating_environment`，`shutdown=True`：新一代上的空闲 worker 收掉）；有换代 / 包操作 / native 会话在
