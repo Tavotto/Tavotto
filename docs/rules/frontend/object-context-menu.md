@@ -2,7 +2,7 @@
 
 > 原文出自 `web/AGENTS.md`「画布对象的右键菜单（2026-09-02，ADR 0037）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`web/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`canvas/objectContextMenu.test.tsx`、`lib/figureTextClipboard.test.tsx`（元素弹层四项）、`store/quickEditActions.test.ts`、`components/inspector/syncOverrides.test.tsx`、`components/inspector/writeBackRecords.test.tsx`、`e2e/sync-overrides.spec.ts`、`e2e/quick-menu.spec.ts`、`tests/test_engine_invalidate.py`
+> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`canvas/objectContextMenu.test.tsx`、`lib/figureTextClipboard.test.tsx`（元素弹层四项）、`store/quickEditActions.test.ts`、`components/inspector/syncOverrides.test.tsx`、`components/inspector/writeBackRecords.test.tsx`、`e2e/sync-overrides.spec.ts`、`e2e/quick-menu.spec.ts`、`e2e/quick-edit-layout.spec.ts`、`tests/test_engine_invalidate.py`
 
 <!-- agents-route
 sheet: web/AGENTS.md
@@ -47,6 +47,10 @@ order: 130
 * **「把这些修改用到同脚本的其他图…」**（2026-10-01，ADR 0037 末节）：`panel` 形态，只在「这张图有图内修改且有同脚本
   兄弟图」时摆（不做 disabled）；点它只调 `openSyncOverrides`，窗口是画布舞台上常驻的 `SyncOverridesHost`。
   目标图不在画布上时「同步并写回」走标准 `WriteBackDialog`（`detached`），不许在这里再长出第二条写回路径。
+* **图内元素弹层的排版**（2026-12-18）：文字元素的格式条排在标题行里、元素名右边（`RichTextField barSlot`，圆角矩形轨槽），
+  不浮在卡片上，所以盖不住名字；属性页的文字框仍是浮动胶囊。样式行包 `QUICK_EDIT_ROWS`：恢复钮收进标签列右端，
+  控件列伸到卡片内容右缘，与文字框、格式条同一条右边线；颜色行与属性页一样带色号框与取色面板（`useRichColorHost`），
+  色号框里的 Esc 只放弃输入、取色面板开着时 Esc 只收面板，都不关弹层。看护 `e2e/quick-edit-layout.spec.ts`。
 * 不可用的项用 `MenuItem.reason` 常驻原因，不用 tooltip（禁用项收不到指针）。
 * **图内元素弹层的「选中全部同类（N 个）」**（ADR 0037 2026-11-23 修订节）：分隔线下第一项（`data-quick-item="select-same-kind"`），
   同一张图里同 `role`、能进多选的元素一次选中，右键的那个排最后（主选），并切到「属性」页签。判据只在 `lib/elementGeom.sameKindGids` /
