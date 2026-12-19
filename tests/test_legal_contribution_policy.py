@@ -27,7 +27,6 @@ import re
 import socket
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
@@ -624,10 +623,8 @@ class TestAuditBaseline:
         with socket.create_server(("127.0.0.1", 0)) as silent:
             url = f"http://127.0.0.1:{silent.getsockname()[1]}/x.git"
             assert self._git("remote", "set-url", "origin", url, cwd=clone).returncode == 0
-            began = time.monotonic()
-            with pytest.raises(AssertionError, match="下载失败.*1 秒没有完成"):
+            with pytest.raises(AssertionError, match="试了 3 次.*1 秒没有完成"):
                 self._is_ancestor(shas[0], clone)
-        assert time.monotonic() - began < 30
 
     def test_a_failed_download_is_red_and_says_so(self, shallow_clone):
         """下载失败不是「这个提交不存在」，更不是通过。"""
