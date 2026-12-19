@@ -4,7 +4,7 @@
 发布链验证的完整插件（含内嵌画布），由 `scripts/plugin_publish.py` 从固定的
 源码 commit 构建并投影到这里。源码在 `main`。
 
-当前：插件 1.0.2，源码 `19536c87f9d7`，内容摘要 `67cb48420f8c…`（详见 `plugin-release.json`）。
+当前：插件 1.0.3，源码 `ec6bf68094c1`，内容摘要 `4d4c380b4894…`（详见 `plugin-release.json`）。
 
 安装：
 

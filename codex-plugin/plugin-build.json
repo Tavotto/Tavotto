@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "plugin": "tavotto",
-  "plugin_version": "1.0.2",
+  "plugin_version": "1.0.3",
   "min_tavotto_version": "0.16.0",
-  "source_sha": "19536c87f9d71ffbd25df11785976c7187cf41bb",
-  "build_inputs_fingerprint": "9b9ec59dd2679321",
-  "lockfile_sha256": "09e585c7b8aa61432a9ddcf690e5c4a09cf6a962aaac76c3c1924355fe2470a5",
+  "source_sha": "ec6bf68094c14c8acb2051e85e30eff5e27c87c3",
+  "build_inputs_fingerprint": "5722ab6a5eb098b3",
+  "lockfile_sha256": "283d88802b722ca3622f449949054b4311561fd65df4e6d661fa9acaa0351dc7",
   "toolchain": {
     "python": "3.13.18",
     "node": "22.23.5",
@@ -14,20 +14,20 @@
   "files": [
     {
       "path": ".claude-plugin/plugin.json",
-      "sha256": "85ba95ef283cd67cf95882859f466fd1be6b4ed36ba33995de9477a4c194f30e",
+      "sha256": "5b5f99f400f88385873ed29d9052001a54515512d2e08402dcaae99aac1d3d0e",
       "size": 911,
       "mode": "100644"
     },
     {
       "path": ".codex-plugin/plugin.json",
-      "sha256": "b068e010f1e3dbc2bfe4bc6ff50fb5826b0342b739e6c682cae885114d09aa5a",
+      "sha256": "32c74cde990f65fcd9920587fbb26d584b0f730a04cedb57087f5c1909fbaad7",
       "size": 1930,
       "mode": "100644"
     },
     {
       "path": "AGENTS.md",
-      "sha256": "7581cc233649c4d339802dfd19a0299c938f45ef74a0972df804119f613f4e9b",
-      "size": 7933,
+      "sha256": "bbbf3fe6ab1b620e6e4bdcaeb96bc83862a4e2a8ee70d4bd1342a9839b8573a2",
+      "size": 7980,
       "mode": "100644"
     },
     {
@@ -86,8 +86,8 @@
     },
     {
       "path": "mcp/server.py",
-      "sha256": "2598bd51fd859512a1059b428be7021f1db4b697d0e2391192c9ce2c5390b24f",
-      "size": 106079,
+      "sha256": "d79be94dac2ea4c83444b104455fb87748ec04b65cba6cde738f4f5ce26b6eb8",
+      "size": 106159,
       "mode": "100644"
     },
     {
@@ -104,8 +104,8 @@
     },
     {
       "path": "mcp/tavotto_mcp/bridge.py",
-      "sha256": "795c7b4dcac2caa99cd54cd0dcc3ec57841a8dc994bf99a4c8e62c9889653ad7",
-      "size": 435999,
+      "sha256": "2b2ecf709cc1ca707dc8a50d3225e1972865a47a606f4230addab877f4e34f86",
+      "size": 466544,
       "mode": "100644"
     },
     {
@@ -122,8 +122,8 @@
     },
     {
       "path": "mcp/tavotto_mcp/nextstep.py",
-      "sha256": "99b109c2ad5258c0d53ed18be11888dd262bff0442540172e32a170ef7d890c1",
-      "size": 39883,
+      "sha256": "20d51bffbe1951db13d03a8796723599dc79242ecb148ad1d16eb59aa2ef29e1",
+      "size": 44811,
       "mode": "100644"
     },
     {
@@ -140,8 +140,8 @@
     },
     {
       "path": "mcp/tavotto_mcp/server.py",
-      "sha256": "639531f6b57230ee0114467569b81031127eb241eb2068659265de48687e3c88",
-      "size": 259315,
+      "sha256": "e3570ca84f72bae98a0b30f548340939e79bf0f30b879272309b7cbf5eb55664",
+      "size": 273798,
       "mode": "100644"
     },
     {
@@ -158,8 +158,8 @@
     },
     {
       "path": "mcp/tavotto_mcp/usage.py",
-      "sha256": "ff5c97ab2650531e4628a3bb1e9c2027d4b279d7ccf6647166f162de7b45623c",
-      "size": 5324,
+      "sha256": "014aada263fae57f35069de0deef424347c81dbba313ea56d29775b10283ad86",
+      "size": 5494,
       "mode": "100644"
     },
     {
@@ -170,20 +170,20 @@
     },
     {
       "path": "mcp/widget/canvas.html",
-      "sha256": "268b046e3b2ef3a7ce0fce3a22186dac745e5df54d771e4707d5233d0d8476de",
-      "size": 3438026,
+      "sha256": "155b105ddc9b1196c64cb6a6d0444fdd3faa9a6ddcf9fc272d1658698d9fc869",
+      "size": 9439088,
       "mode": "100644"
     },
     {
       "path": "package.json",
-      "sha256": "2ee3bb732370606f7ac8d102e59ba811413c2c739880df0677b0175b63fbd0a8",
+      "sha256": "eb957ad702b493adef7193a244e69ef088fb88775977584570f370a0197aadeb",
       "size": 822,
       "mode": "100644"
     },
     {
       "path": "skills/tavotto-figure/SKILL.md",
-      "sha256": "09d081e5472c8401f1dcbad25d12f0065268475b7a1b0e79d6aff4921bc82b11",
-      "size": 12770,
+      "sha256": "97c0fdcfd91863cea8e3603991a974b9a2b8ecb3331796c701919865126410d0",
+      "size": 12693,
       "mode": "100644"
     },
     {
@@ -194,8 +194,8 @@
     },
     {
       "path": "skills/tavotto-figure/references/compatibility.md",
-      "sha256": "5b3484f664454d34ff477b73d7549c17b773ec15ab69169360be3da470fe26ac",
-      "size": 22083,
+      "sha256": "63a502b01167d758cb2df56a401169d6e3d0fa7f39aa3e7e6f3970a2bdd0cb37",
+      "size": 22266,
       "mode": "100644"
     },
     {
@@ -212,8 +212,8 @@
     },
     {
       "path": "skills/tavotto-figure/references/first-run-and-recovery.md",
-      "sha256": "4f3f608993f28246894e3c3e01de9301ca1488a59a2864b12735485818b57c43",
-      "size": 11943,
+      "sha256": "a6fd9110305e0a5e258c2bfedfdf3cf2de81348212eaf99cd68272249b2570a4",
+      "size": 13386,
       "mode": "100644"
     },
     {
@@ -224,8 +224,8 @@
     },
     {
       "path": "skills/tavotto-figure/references/layout-annotate.md",
-      "sha256": "8d665da795cd417ef84f758f2cff80858a5b9320f9d3ec5084f2f2b765f463dd",
-      "size": 21987,
+      "sha256": "9bd561a1183c3f630ef2e43153fbce6f90142a136c1b19e89489e68392fab00f",
+      "size": 23103,
       "mode": "100644"
     },
     {
@@ -303,10 +303,10 @@
       ]
     }
   },
-  "content_digest": "67cb48420f8c0853e46a954ef90d24c82c865dc94fb162fd533db72a0982a11c",
+  "content_digest": "4d4c380b48947544f8b16a49d3d8ce84ad4c8d18b2c612db77ed89df626991f0",
   "audit": {
     "workflow": "release",
-    "run_id": "50005371669",
-    "tag": "v1.0.2"
+    "run_id": "50500556011",
+    "tag": "v1.0.3"
   }
 }

@@ -1395,6 +1395,8 @@ NORMAL_TOOLS = (
     "tavotto_layout_edit_plan",
     "tavotto_layout_edit_apply",
     "tavotto_layout_render",
+    "tavotto_layout_preflight",
+    "tavotto_layout_export",
     "tavotto_reference_attach",
     "tavotto_reference_outline",
     "tavotto_reference_finish",
@@ -1408,6 +1410,7 @@ NORMAL_TOOLS = (
     "tavotto_data_inspect",
     "tavotto_data_propose",
     "tavotto_data_commit",
+    "tavotto_fix",
 )
 
 
