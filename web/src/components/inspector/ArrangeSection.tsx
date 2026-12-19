@@ -110,8 +110,7 @@ function ArrangeRow({
 /**
  * 面板内的工具键全部走公共 primitive（Session 2 删掉了这里的第二套 ToolButton）：
  * 方块键 = `IconButton`（ghost、28×28、16px 图标、名字即气泡），文字键 = `Button`
- * ghost sm。一组键之间 `gap-0.5`，**组与组之间是一段 12px 的空**（`GroupGap`）——
- * 2026-10-07 设计审计 §9.2：不再画竖线，发丝线只留给节与节之间。
+ * ghost sm。对齐六颗是一条等宽六列的浅灰托盘，组间不画竖线（发丝线只留给节与节之间）。
  */
 const ZORDER: { move: ZMove; icon: typeof MoveUp; key: string; shortcut?: string }[] = [
   { move: 'top', icon: ArrowUpToLine, key: 'zTop', shortcut: `⇧${MOD}]` },

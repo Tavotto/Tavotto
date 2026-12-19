@@ -1,5 +1,3 @@
-### Changed
-- **Inspector right rail polish**:
-  - `CanvasPage`: expanded `网格间距` and `页边距` number fields to `fill` the control column, replaced the export row's `ExternalLink` icon with `ChevronRight`, switched guide axis indicators from Unicode box-drawing characters (`│` / `─`) to unified `X` / `Y` axis labels (preserving full `sr-only` names), aligned guide delete buttons inside the main control column alongside toggles and `全部清除`, and removed the redundant `INSPECTOR_LABEL_COL` on `ToggleRow`.
-  - `PanelSection`: made `改图里的内容` full-width with its modified-count caption centered below, and laid out `完整放入` / `填满框` in an equal-width 2-column grid.
-  - `ArrangeSection`: arranged the 6 single-selection alignment buttons in an equal-width 6-column grid.
+## Controls in the right sidebar line up
+
+On the Canvas page, the grid spacing and page margin fields now span the full control column, so they share one right edge with the switches and menus. Guides in the list are labelled X or Y like the position fields, and their delete buttons sit inside the same column instead of against the sidebar edge. With a figure selected, "Edit figure elements" takes the full width with the number of changes below it, "Fit inside" and "Fill frame" share the row equally, and the six alignment buttons are evenly spaced.
