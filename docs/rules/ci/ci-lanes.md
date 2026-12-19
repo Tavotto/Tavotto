@@ -114,13 +114,6 @@ run，09:35:34Z 的 push 才起了 CI / CodeQL / conflict domains 三个。看�
 workflow 只要带同一行过滤（叠栈分支上的 `foundation-u06-rendercore.yml` /
 `private-python-targets.yml` 已经带了）。
 
-**同 SHA 的重复 run 在开跑前取消（2026-12-18）。** 规则：`cancel-superseded` 的第二步取消同 SHA、同 PR、还在排队且 0 个 job 的
-`ci.yml` run，前提是这个 run 起跑时的标签与此刻 PR 上的标签除 `risk:*` 外完全相同，且这个 PR 从没摘过 `risk:*` 以外的标签（打上又摘掉，前后快照看不出来）；读不到、摘标签的 run、已起 job 的一律保留。
-为什么：`gh pr create --label` 是 opened + labeled 两个事件，第二个 run 要等第一个跑完再重跑一遍（12-17 至 18 两天 23 个提交首轮已绿又多等一轮）；
-没起过 job 的 run 被取消不产生 check run。代价：首轮偶发红时不再有一轮自动的重跑，要手动重跑失败的 job。
-看护：`TestPullRequestEventTypes::test_only_a_redundant_run_that_never_started_is_cancelled`、
-`test_risk_labels_really_do_not_change_what_ci_does`。
-
 **同 SHA 不互相取消（2026-11-04）。** 规则：`ci.yml` 的 concurrency 组带 `pull_request.head.sha`、
 `cancel-in-progress` 恒为 `false`；同 PR 旧 SHA 的 run 由 job `cancel-superseded` 取消。
 事实：旧写法按 PR 号分组、PR 事件取消在跑的 run，同一 SHA 上出现第二个事件（推提交后补打 `full-ci`；
