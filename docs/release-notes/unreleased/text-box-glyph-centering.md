@@ -1,3 +1,0 @@
-## Text in background boxes is centred vertically in new projects
-
-In projects you create from now on, text inside a background box sits in the middle of the box, measured by the letters themselves rather than by the font's line box, which leaves extra room below the text. Projects you already have look exactly as before. To turn it off for one box, select the text and switch off "Center in box" under Background details in the inspector. Boxes with a custom shape from your script are never changed. The exported .py file draws the same centred boxes, so in new projects a box can be slightly taller than the one plain matplotlib draws from your original script.

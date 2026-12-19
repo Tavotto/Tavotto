@@ -4,6 +4,6 @@
 import 代价不该由 `import tavotto` 承担（CLI 探测版本号等场景）。
 """
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 __all__ = ["__version__"]
