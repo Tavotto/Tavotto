@@ -4,7 +4,9 @@
 """
 
 import json
-import re
+import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +21,11 @@ yaml = pytest.importorskip("yaml")
 SHA = "ec6bf68094c14c8acb2051e85e30eff5e27c87c3"
 TAG = "v1.0.3"
 RUN_ID = 50500556011
+STEP = "核对产物来源"
+
+needs_posix_shell = pytest.mark.skipif(
+    os.name == "nt", reason="这一步只在 ubuntu 上跑，测试要真的执行它的 bash"
+)
 
 
 def _run(**changes) -> dict:
@@ -133,28 +140,65 @@ def test_exit_code_and_annotations(tmp_path, capsys):
     assert code == 1 and "::error::" in out
 
 
-def _uses_the_check(jobs: dict) -> bool:
-    """trust2 里有一步无条件地跑这个检查，且用的是第一次读到的 lab 结论与重算出的 SHA / tag。"""
+#: workflow 表达式在本测试里的取值；载荷里的 sha 故意与重算出的不同，用错来源就核不上
+_VALUES = {
+    "${{ github.token }}": "t",
+    "${{ steps.resolve.outputs.sha }}": SHA,
+    "${{ steps.resolve.outputs.tag }}": TAG,
+    "${{ inputs.source_run_id }}": str(RUN_ID),
+    "${{ inputs.sha }}": "c" * 40,
+}
+
+
+def _lets_through(step: dict, tmp: Path, run: dict, lab: dict) -> bool:
+    """真的执行这一步的 shell（`gh` 换成只认那一个 API 路径的假货），看它放不放行。"""
+    bin_dir, temp = tmp / "bin", tmp / "runner"
+    bin_dir.mkdir(exist_ok=True)
+    temp.mkdir(exist_ok=True)
+    (tmp / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    (temp / "source-run.json").unlink(missing_ok=True)
+    (temp / "lab-status.json").write_text(json.dumps(lab), encoding="utf-8")
+    api = f"api repos/Tavotto/Tavotto/actions/runs/{RUN_ID}"
+    fakes = {
+        "gh": f'[ "$*" = "{api}" ] || exit 4\ncat {shlex.quote(str(tmp / "run.json"))}',
+        "python3": f'exec {shlex.quote(sys.executable)} "$@"',
+    }
+    for name, body in fakes.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    env = {
+        **os.environ,
+        **{key: _VALUES[value] for key, value in step.get("env", {}).items()},
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(temp),
+        "GITHUB_REPOSITORY": "Tavotto/Tavotto",
+    }
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, timeout=60
+    )
+    return done.returncode == 0
+
+
+def _uses_the_check(jobs: dict, tmp: Path) -> bool:
+    """trust2 里读完 lab 结论之后，有恰好一步无条件地核来源：对的放行，错的拦下。"""
     steps = jobs["trust2"]["steps"]
-    found = [i for i, s in enumerate(steps) if "scripts/ci/release_source.py" in s.get("run", "")]
+    found = [i for i, s in enumerate(steps) if s.get("name", "").startswith(STEP)]
     lab = [i for i, s in enumerate(steps) if s.get("id") == "lab"]
     if len(found) != 1 or len(lab) != 1 or found[0] < lab[0]:
         return False
     step = steps[found[0]]
-    run = re.sub(r"\\\n\s*", "", step["run"])
+    wrong = [
+        (_run(conclusion="failure"), _lab()),
+        (_run(head_sha="b" * 40), _lab()),
+        (_run(head_branch="v1.0.2"), _lab()),
+        (_run(), _lab("lab/release 通过 source_run=1")),
+    ]
     return (
-        not step.get("if")
-        and not step.get("continue-on-error")
-        and run.startswith("set -euo pipefail\n")
-        and "||" not in run
-        and 'actions/runs/${SOURCE_RUN_ID}" > "$RUNNER_TEMP/source-run.json"' in run
-        and '--run-json "$RUNNER_TEMP/source-run.json"' in run
-        and '--lab-status-json "$RUNNER_TEMP/lab-status.json"' in run
-        and '--sha "$SHA" --tag "$REL_TAG" --run-id "$SOURCE_RUN_ID"' in run
-        and step["env"]["SHA"] == "${{ steps.resolve.outputs.sha }}"
-        and step["env"]["REL_TAG"] == "${{ steps.resolve.outputs.tag }}"
-        and step["env"]["SOURCE_RUN_ID"] == "${{ inputs.source_run_id }}"
+        "if" not in step
+        and "continue-on-error" not in step
         and jobs["trust2"]["permissions"].get("actions") == "read"
+        and _lets_through(step, tmp, _run(), _lab())
+        and not any(_lets_through(step, tmp, run, lab_status) for run, lab_status in wrong)
     )
 
 
@@ -163,22 +207,34 @@ def _jobs() -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
 
 
-def test_the_publish_chain_runs_the_check_unconditionally():
-    assert _uses_the_check(_jobs())
+def _comment_out(step: dict) -> None:
+    head, *rest = step["run"].splitlines()
+    step["run"] = "\n".join([head, *(f"# {line}" for line in rest)]) + "\n"
 
 
+@needs_posix_shell
+def test_the_publish_chain_runs_the_check_unconditionally(tmp_path):
+    assert _uses_the_check(_jobs(), tmp_path)
+
+
+@needs_posix_shell
 @pytest.mark.parametrize(
     "break_it",
     [
+        _comment_out,
         lambda step: step.update({"if": "needs.x.outputs.publish == 'true'"}),
         lambda step: step.update({"continue-on-error": True}),
         lambda step: step.update(run=step["run"].rstrip() + " || true\n"),
+        lambda step: step.update(run="exit 0\n" + step["run"]),
         lambda step: step.update(run="echo skipped\n"),
         lambda step: step["env"].update(SHA="${{ inputs.sha }}"),
+        lambda step: step.update(run=step["run"].replace("${SOURCE_RUN_ID}", "1")),
     ],
 )
-def test_switching_the_check_off_is_noticed(break_it):
+def test_switching_the_check_off_is_noticed(break_it, tmp_path):
     jobs = _jobs()
-    (step,) = [s for s in jobs["trust2"]["steps"] if "release_source.py" in s.get("run", "")]
+    (step,) = [s for s in jobs["trust2"]["steps"] if s.get("name", "").startswith(STEP)]
+    before = json.dumps(step)
     break_it(step)
-    assert not _uses_the_check(jobs)
+    assert json.dumps(step) != before
+    assert not _uses_the_check(jobs, tmp_path)
