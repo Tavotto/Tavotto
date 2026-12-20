@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { emitActivity } from '@/lib/activity'
 import { newId } from '@/lib/id'
 import {
+  ApiError,
   armNoProjectRecovery,
   backendErrorMsg,
   fetchOpenProjects,
@@ -29,7 +30,6 @@ import { currentProjectId, setCurrentProjectId } from '@/lib/session'
 import {
   BOOT_REQUEST_TIMEOUT_MS,
   cancelStartupProbe,
-  isConnectFailure,
   readStartup,
   retryOnConnectFailure,
   STARTUP_PROBE_CANCELLED,
@@ -107,9 +107,9 @@ import { fitStageNow } from '@/store/zoomToSelection'
  */
 export interface ProjectState {
   phase: 'loading' | 'open' | 'none'
-  /** 当前项目没有及时回应。未认领新项目，不清掉本标签页原有的项目 id。 */
-  startupTimedOut: boolean
-  chooseProjectAfterTimeout: () => void
+  /** 读取当前项目失败时保留标签页的项目归属。重试只读项目，不重新登录。 */
+  startupIssue: 'timeout' | 'unavailable' | 'session' | null
+  chooseProjectAfterFailure: () => void
   project: ProjectStatus | null
   recent: RecentProject[]
   /** 收藏的项目，按用户排的顺序（左栏「工作区」抽屉）；与最近列表互相独立 */
@@ -501,7 +501,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 三个入口（open / adoptOpenedProject / switchTransaction）都经此；init 自己不走 runSwitch
     cancelStartupProbe()
     inFlight += 1
-    set({ switching: true, startupTimedOut: false })
+    set({ switching: true, startupIssue: null })
     return switchQueue(fn)
       .catch((e: unknown) => {
         // 开局 init 已被上面作废：切换又失败、phase 仍是 loading 时没有别的路径会落定它，
@@ -542,10 +542,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   return {
   phase: 'loading',
-  startupTimedOut: false,
-  chooseProjectAfterTimeout: () => {
-    if (!get().startupTimedOut || get().phase !== 'loading' || get().switching) return
-    set({ phase: 'none', startupTimedOut: false })
+  startupIssue: null,
+  chooseProjectAfterFailure: () => {
+    const { startupIssue, phase, switching } = get()
+    if (!startupIssue || startupIssue === 'session' || phase !== 'loading' || switching) return
+    set({ phase: 'none', startupIssue: null })
     void refreshLists()
   },
   project: null,
@@ -562,25 +563,20 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const mine = startupProbeEpoch()
     const cancelled = (): boolean => mine !== startupProbeEpoch()
     const deadline = performance.now() + BOOT_REQUEST_TIMEOUT_MS
-    if (get().startupTimedOut) set({ startupTimedOut: false })
+    const requested = currentProjectId()
+    if (get().startupIssue) set({ startupIssue: null })
     try {
-      let project: ProjectStatus
-      try {
-        project = await retryOnConnectFailure(fetchProject, deadline)
-      } catch (e) {
-        // 被取代（组件卸载 / 重新 init）：静默退出，不把 phase 落到 none
-        if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
-        if (e === STARTUP_PROBE_TIMEOUT) throw e
-        // 连接层重试用尽：后端就是没起来，忘掉项目 id 也救不了，交给外层落到 Picker
-        if (isConnectFailure(e)) throw e
-        // 收到了响应但失败（ApiError / 非 JSON 体等）：
-        // 本标签页记着的项目在后端已不存在（进程重启/项目已关闭）：
-        // 忘掉它退回默认项目，绝不继续拿一个失效 id 去请求
-        if (!currentProjectId()) throw e
-        setCurrentProjectId(null)
-        project = await retryOnConnectFailure(fetchProject, deadline)
+      // 有 pj 的读取必须仍然属于它。临时错误或异常回包都不能证明该项目已关闭，
+      // 更不能清掉 pj 再问默认项目。只有 409 no_project 经过 API 的归属校验后会回选择器。
+      const project = await retryOnConnectFailure(fetchProject, deadline)
+      if (cancelled() || requested !== currentProjectId()) return
+      const matches = project?.open === true
+        ? typeof project.id === 'string' && !!project.id && (!requested || project.id === requested)
+        : project?.open === false && !requested
+      if (!matches) {
+        if (get().phase === 'loading') set({ startupIssue: 'unavailable' })
+        return
       }
-      if (cancelled()) return
       if (project.open && project.id) {
         setCurrentProjectId(project.id)
         armNoProjectRecovery()
@@ -602,11 +598,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       void refreshLists(cancelled)
     } catch (e) {
       if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
-      if (e === STARTUP_PROBE_TIMEOUT) {
-        if (get().phase === 'loading') set({ startupTimedOut: true })
-        return
-      }
-      // 后端不可达（连接层重试用尽）时也进 Picker：它是现有的可恢复界面，用户点打开 / 新建即再试一次
+      // 409 no_project 的统一出口或其他任务可能已经完成换代，不碰新的界面。
+      if (get().phase !== 'loading' || requested !== currentProjectId()) return
+      if (e === STARTUP_PROBE_TIMEOUT) return set({ startupIssue: 'timeout' })
+      if (e instanceof ApiError && e.status === 401) return set({ startupIssue: 'session' })
+      if (requested) return set({ startupIssue: 'unavailable' })
+      // 没有认领过项目，连接失败仍可直接选择项目。
       set({ phase: 'none' })
     }
   },
@@ -711,7 +708,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     setCurrentProjectId(null)
     // 项目没了：这个项目上还在等的恢复不再有人等（等待者拿 superseded）
     releaseRestoreGate()
-    set({ project: null, phase: 'none', lastDocumentIssue: null })
+    set({ project: null, phase: 'none', lastDocumentIssue: null, startupIssue: null })
     // 选择器要用「最近 / 已打开」两份列表；这两个端点与项目无关，不会再 409
     void get().refreshRecent()
   },

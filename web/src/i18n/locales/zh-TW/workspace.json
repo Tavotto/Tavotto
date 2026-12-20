@@ -82,6 +82,7 @@
   },
   "boot": {
     "checkingProject": "正在讀取目前的專案…",
+    "projectUnavailable": "無法讀取目前的專案。請重試或選擇專案。",
     "projectTimeout": "讀取目前的專案逾時",
     "chooseProject": "選擇專案",
     "retryProject": "重試",

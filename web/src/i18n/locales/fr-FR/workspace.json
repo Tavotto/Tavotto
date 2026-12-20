@@ -88,6 +88,7 @@
   },
   "boot": {
     "checkingProject": "Chargement du projet en cours…",
+    "projectUnavailable": "Impossible de charger le projet actuel. Réessayez ou choisissez un projet.",
     "projectTimeout": "Le délai de chargement du projet actuel est dépassé.",
     "chooseProject": "Choisir un projet",
     "retryProject": "Réessayer",

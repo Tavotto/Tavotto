@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, showAllProjects, test } from './fixtures'
 
@@ -221,4 +221,48 @@ test('随包的项目翻译分块迟迟未到：能先操作，分块到达后�
   } finally {
     release()
   }
+})
+
+test('启动时读取 A 返回异常，不能把当前标签页换成默认项目 B', async ({ app, page }) => {
+  const a = await app({ auth: true })
+  let exchanges = 0
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/session/bootstrap') exchanges++
+  })
+  await page.goto(a.loginURL!)
+  const canvas = page.locator('[data-card="Fig1_kinetics.pdf"]')
+  await expect(canvas).toBeVisible({ timeout: 30_000 })
+  const current = () => page.evaluate(() => sessionStorage.getItem('tavotto:project'))
+  const original = await current()
+  expect(original).toBeTruthy()
+  // 同一进程中另一标签页让 B 成为默认项目。两份目录都在夹具自己清理的临时目录下。
+  const other = path.join(a.home, 'another-project')
+  mkdirSync(other)
+  const opened = await page.request.post(`${a.baseURL}/api/projects/open`, {
+    data: { path: other, default: true },
+  })
+  expect(opened.ok()).toBe(true)
+  const next = (await opened.json()).id
+  expect(next).toBeTruthy()
+  expect(next).not.toBe(original)
+  expect((await (await page.request.get(`${a.baseURL}/api/project`)).json()).id).toBe(next)
+  const probes: (string | null)[] = []
+  await page.route((url) => url.pathname === '/api/project', async (route) => {
+    probes.push(new URL(route.request().url()).searchParams.get('pj'))
+    if (probes.length === 1) {
+      await route.fulfill({ status: 503, json: { error: 'unavailable' } })
+    } else {
+      await route.continue()
+    }
+  })
+  await page.reload()
+  const retry = page.locator('[data-project-check-retry]')
+  await expect(page.locator('[data-rail="settings"]').or(retry).first()).toBeVisible({ timeout: 15_000 })
+  expect(await current(), `The original tab must not switch to the server default ${next}`).toBe(original)
+  expect(probes).toEqual([original])
+  await retry.click()
+  await expect(canvas).toBeVisible({ timeout: 30_000 })
+  expect(probes).toEqual([original, original])
+  expect(await current()).toBe(original)
+  expect(exchanges).toBe(1)
 })

@@ -82,6 +82,7 @@
   },
   "boot": {
     "checkingProject": "正在读取当前项目…",
+    "projectUnavailable": "无法读取当前项目。请重试或选择项目。",
     "projectTimeout": "读取当前项目超时",
     "chooseProject": "选择项目",
     "retryProject": "重试",

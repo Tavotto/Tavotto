@@ -85,6 +85,7 @@
   },
   "boot": {
     "checkingProject": "Checking the current project…",
+    "projectUnavailable": "Couldn’t load the current project. Retry or choose a project.",
     "projectTimeout": "The current project took too long to load.",
     "chooseProject": "Choose a project",
     "retryProject": "Retry",

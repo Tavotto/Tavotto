@@ -15,7 +15,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   setCurrentProjectId(null)
   projectCalls = 0
-  useProjectStore.setState({ phase: 'loading', project: null, startupTimedOut: false })
+  useProjectStore.setState({ phase: 'loading', project: null, startupIssue: null })
   globalThis.fetch = (async (url: unknown) => {
     const u = String(url)
     if (u.includes('/api/project') && !u.includes('/api/projects') && !u.includes('/readiness')) {
@@ -72,12 +72,12 @@ describe('开局读当前项目：连接层失败有界重试', () => {
       await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS - 1)
       expect(signals).toHaveLength(2)
       expect(signals.map((s) => s.aborted)).toEqual([true, false])
-      expect(useProjectStore.getState().startupTimedOut).toBe(false)
+      expect(useProjectStore.getState().startupIssue).toBeNull()
       await vi.advanceTimersByTimeAsync(1)
       await ready
       expect(bodies).toBe(stall === 'body' ? 2 : 0)
       expect(signals.every((s) => s.aborted)).toBe(true)
-      expect(useProjectStore.getState()).toMatchObject({ phase: 'loading', startupTimedOut: true })
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'loading', startupIssue: 'timeout' })
       expect(currentProjectId()).toBe('saved')
       expect(vi.getTimerCount()).toBe(0)
       globalThis.fetch = inner
@@ -86,7 +86,7 @@ describe('开局读当前项目：连接层失败有界重试', () => {
       expect(projectCalls).toBe(1)
       release()
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'saved' }, startupTimedOut: false })
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'saved' }, startupIssue: null })
       expect(currentProjectId()).toBe('saved')
       expect(signals).toHaveLength(2)
       expect(vi.getTimerCount()).toBe(0)
@@ -120,7 +120,7 @@ describe('开局读当前项目：连接层失败有界重试', () => {
       await ready
       release()
       await vi.advanceTimersByTimeAsync(0)
-      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'saved' }, startupTimedOut: false })
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'saved' }, startupIssue: null })
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       release()
@@ -213,14 +213,14 @@ describe('开局读当前项目：连接层失败有界重试', () => {
     try {
       const ready = useProjectStore.getState().init()
       await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS - 1)
-      expect(useProjectStore.getState().startupTimedOut).toBe(false)
+      expect(useProjectStore.getState().startupIssue).toBeNull()
       await vi.advanceTimersByTimeAsync(1)
-      expect(useProjectStore.getState().startupTimedOut).toBe(true)
+      expect(useProjectStore.getState().startupIssue).toBe('timeout')
       await ready
-      useProjectStore.getState().chooseProjectAfterTimeout()
+      useProjectStore.getState().chooseProjectAfterFailure()
       release()
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(useProjectStore.getState()).toMatchObject({ phase: 'none', startupTimedOut: false, project: null })
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'none', startupIssue: null, project: null })
       expect(currentProjectId()).toBe('saved')
       expect(sent).toBe(2)
       expect(vi.getTimerCount()).toBe(0)
@@ -266,15 +266,49 @@ describe('开局读当前项目：连接层失败有界重试', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('记着旧项目 id、首次返回非 JSON → 清 id 后再请求默认项目', async () => {
-    setCurrentProjectId('stale-id')
-    projectReply = () =>
-      projectCalls === 1 ? new Response('<html>proxy</html>', { status: 200 }) : NONE()
+  it.each([
+    ['服务繁忙', () => Response.json({ error: 'busy' }, { status: 503 })],
+    ['代理返回 HTML', () => new Response('<html>proxy</html>', { status: 200 })],
+    ['另一项目', () => Response.json({ open: true, id: 'proj-b', tutorial: true })],
+    ['缺少 id', () => Response.json({ open: true })],
+    ['空对象', () => Response.json({})],
+    ['空数据', () => Response.json(null)],
+    ['错误的开关', () => Response.json({ open: 'false', id: 'proj-a' })],
+    ['无项目', NONE],
+    ['其他 409', () => Response.json({ code: 'stale_write' }, { status: 409 })],
+  ] as const)('已认领项目 A，读到%s：不能改问默认项目 B，重试仍属于 A', async (_name, reply) => {
+    setCurrentProjectId('proj-a')
+    projectReply = () => projectCalls === 1 ? reply() : Response.json({ open: true, id: 'proj-b', tutorial: true })
+    await useProjectStore.getState().init()
+    expect(currentProjectId()).toBe('proj-a')
+    expect(projectCalls).toBe(1)
+    expect(useProjectStore.getState()).toMatchObject({ phase: 'loading', project: null, startupIssue: 'unavailable' })
+    projectReply = () => Response.json({ open: true, id: 'proj-a', tutorial: true })
     await useProjectStore.getState().init()
     expect(projectCalls).toBe(2)
+    expect(currentProjectId()).toBe('proj-a')
+    expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: 'proj-a' }, startupIssue: null })
+    await vi.advanceTimersByTimeAsync(0) // 打开后两份列表异步完成
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('明确的 409 no_project 才能忘掉当前项目，仍须由用户选择接下来要用的项目', async () => {
+    setCurrentProjectId('proj-a')
+    projectReply = () => Response.json({ code: 'no_project' }, { status: 409 })
+    await useProjectStore.getState().init()
+    await vi.advanceTimersByTimeAsync(0)
     expect(currentProjectId()).toBeNull()
-    expect(useProjectStore.getState().phase).toBe('none')
-    expect(useProjectStore.getState().project).toEqual({ open: false })
+    expect(projectCalls).toBe(1)
+    expect(useProjectStore.getState()).toMatchObject({ phase: 'none', project: null })
+  })
+
+  it.each(['proj-a', null])('会话失效不进入假首页，保留原有的项目归属（%s）', async (id) => {
+    setCurrentProjectId(id)
+    projectReply = () => Response.json({ code: 'session_auth_required' }, { status: 401 })
+    await useProjectStore.getState().init()
+    expect(currentProjectId()).toBe(id)
+    expect(projectCalls).toBe(1)
+    expect(useProjectStore.getState()).toMatchObject({ phase: 'loading', startupIssue: 'session', project: null })
   })
 
   it('等待中被取消（卸载）→ 不再请求、不落 phase、没有残留定时器', async () => {

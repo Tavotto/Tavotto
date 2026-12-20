@@ -100,8 +100,8 @@ async function checkStartupProject(): Promise<void> {
 
 function StartupProjectView() {
   const { t } = useTranslation('workspace')
-  const timedOut = useProjectStore((s) => s.startupTimedOut)
-  const chooseProject = useProjectStore((s) => s.chooseProjectAfterTimeout)
+  const issue = useProjectStore((s) => s.startupIssue)
+  const chooseProject = useProjectStore((s) => s.chooseProjectAfterFailure)
   const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setWaiting(true), 250)
@@ -110,14 +110,19 @@ function StartupProjectView() {
 
   return (
     <div className="flex h-full items-center justify-center bg-bg p-4" {...dragRegionProps('self')}>
-      {timedOut ? (
-        <div role="alert" data-project-check="timeout" className="flex w-[420px] max-w-full flex-col gap-4 rounded-panel bg-surface p-5 shadow-dialog">
-          <h1 className="type-heading">{t('boot.projectTimeout')}</h1>
+      {issue ? (
+        <div role="alert" data-project-check={issue} className="flex w-[420px] max-w-full flex-col gap-4 rounded-panel bg-surface p-5 shadow-dialog">
+          <h1 className="type-heading">
+            {issue === 'timeout' ? t('boot.projectTimeout') : issue === 'session'
+              ? t('boot.sessionUnauthenticated') : t('boot.projectUnavailable')}
+          </h1>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button data-project-check-picker variant="secondary" onClick={chooseProject}>{t('boot.chooseProject')}</Button>
+            {issue !== 'session' && (
+              <Button data-project-check-picker variant="secondary" onClick={chooseProject}>{t('boot.chooseProject')}</Button>
+            )}
             <Button data-project-check-retry variant="primary" onClick={() => {
               const state = useProjectStore.getState()
-              if (state.phase === 'loading' && state.startupTimedOut && !state.switching) return checkStartupProject()
+              if (state.phase === 'loading' && state.startupIssue && !state.switching) return checkStartupProject()
             }}>{t('boot.retryProject')}</Button>
           </div>
         </div>

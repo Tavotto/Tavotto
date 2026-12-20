@@ -85,6 +85,7 @@
   },
   "boot": {
     "checkingProject": "Aktuelles Projekt wird geladen…",
+    "projectUnavailable": "Das aktuelle Projekt konnte nicht geladen werden. Versuchen Sie es erneut oder wählen Sie ein Projekt aus.",
     "projectTimeout": "Zeitüberschreitung beim Laden des aktuellen Projekts.",
     "chooseProject": "Projekt auswählen",
     "retryProject": "Erneut versuchen",

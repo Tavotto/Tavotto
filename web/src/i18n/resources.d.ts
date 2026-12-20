@@ -8360,6 +8360,7 @@ export default interface Resources {
       "desktopSessionFailed": "无法建立 Tavotto 桌面会话。请关闭窗口后重新打开应用。",
       "loadFailed": "界面未能完整加载。",
       "projectTimeout": "读取当前项目超时",
+      "projectUnavailable": "无法读取当前项目。请重试或选择项目。",
       "retryProject": "重试",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },

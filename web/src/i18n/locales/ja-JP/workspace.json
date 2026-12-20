@@ -82,6 +82,7 @@
   },
   "boot": {
     "checkingProject": "現在のプロジェクトを読み込んでいます…",
+    "projectUnavailable": "現在のプロジェクトを読み込めません。もう一度試すか、プロジェクトを選択してください。",
     "projectTimeout": "現在のプロジェクトの読み込みがタイムアウトしました。",
     "chooseProject": "プロジェクトを選択",
     "retryProject": "再試行",
