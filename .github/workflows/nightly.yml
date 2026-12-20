@@ -437,12 +437,15 @@ jobs:
       # 安装包随附的第三方许可声明（issue #182）：tauri.conf.json 的 bundle.resources 指向它，
       # tauri-build 校验它存在。这里不走 build_desktop.py，得自己生成；不加 --strict（nightly 验的是装 / 卸载，
       # 声明是否完整由 PR 级「第三方许可证门禁」与发行构建的 --strict 负责）。
-      - name: 生成第三方许可声明
+      - name: 生成第三方许可声明与渲染服务文件清单
         if: matrix.python == 'none'
         shell: pwsh
         run: |
           & "${{ steps.buildpy.outputs.python-path }}" scripts/ci/third_party_notices.py --generate build/THIRD_PARTY_NOTICES.txt
           if ($LASTEXITCODE -ne 0) { throw "第三方许可声明生成失败（$LASTEXITCODE）" }
+          # 与发行构建同一份清单。缺它时，握手前退出只能诊断为 unknown，锁住的 .pyd 也认不出来。
+          & "${{ steps.buildpy.outputs.python-path }}" -c "from pathlib import Path; from scripts.build_desktop import write_install_manifest; print(write_install_manifest(Path('dist/Tavotto')))"
+          if ($LASTEXITCODE -ne 0) { throw "渲染服务文件清单生成失败（$LASTEXITCODE）" }
       - name: Tauri 打包（NSIS 安装器）
         if: matrix.python == 'none'
         env:
@@ -622,6 +625,9 @@ jobs:
           }
           $side = Find-Sidecar $inst $shell
           Write-Host "sidecar: $($side.FullName)"
+          $expected = Get-FileHash -LiteralPath 'dist\Tavotto\install-files.txt' -ErrorAction Stop
+          $installed = Get-FileHash -LiteralPath (Join-Path $side.Directory.FullName 'install-files.txt') -ErrorAction Stop
+          if ($installed.Hash -ne $expected.Hash) { throw "安装后的渲染服务文件清单与打包输入不一致" }
           $internal = Join-Path $side.Directory.FullName "_internal"
           foreach ($rel in @("runtime\python.exe",
                              "runtime\runtime-manifest.json",
