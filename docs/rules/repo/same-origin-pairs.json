@@ -1148,6 +1148,23 @@
       "allowed_diff": null
     },
     {
+      "id": "windows_policy_blocks",
+      "doc_row": "Windows 明确阻止文件的组策略与应用控制错误号",
+      "authoritative": [
+        "src/tavotto/engine/bridgeboot.py"
+      ],
+      "consumers": [
+        "src-tauri/src/rescue.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/windows_policy_blocks.json",
+        "src-tauri/src/rescue.rs",
+        "tests/test_os_policy_block.py"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "build_desktop",
       "doc_row": "sidecar 安装文件清单（TVD-MHQJ，进壳最小包 `failure.install_c",
       "authoritative": [

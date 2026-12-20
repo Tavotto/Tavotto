@@ -8,7 +8,7 @@
 sheet: src-tauri/AGENTS.md
 order: 30
 改到: `src-tauri/src/rescue.rs`、`src-tauri/src/shell_report.rs`、`shell/error.html`、`capabilities/rescue-page.json`、`tests/golden/diag_shell_report.json`、`sidecar/safe_start.rs`、`sidecar/startup_phase.rs`、`sidecar/startup_error.rs`、`sidecar/install_check.rs`
-主题: sidecar 起不来时的原生救援页 → `rescue-page.md`
+主题: sidecar 启动救援页 → `rescue-page.md`（策略看护 `test_os_policy_block.py`）
 必守要点: 只在「从未进入编辑态」时可用；只许主窗口壳自带 `error.html` 调用，`remote-*.json` 不得出现 `allow-rescue-*`
 -->
 
