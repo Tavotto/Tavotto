@@ -60,6 +60,28 @@ def test_status_reuses_only_its_own_import_probe(tmp_path, monkeypatch):
     assert marker.read_text() == "iiii"
 
 
+def test_status_retry_cannot_report_a_version_from_before_the_reset(tmp_path, monkeypatch):
+    python = tmp_path / "python"
+    python.touch()
+    checked = []
+    monkeypatch.setattr(
+        pool, "_prioritized_candidates", lambda: [(str(python), pool.SOURCE_CURRENT)]
+    )
+
+    def probe(path):
+        checked.append(path)
+        if len(checked) == 1:
+            pool._STATUS_VERSIONS.get()[path, False] = "3.9.1"
+            pool.reset_worker_python()
+        return True
+
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **kw: "3.11.1")
+    status = bootstrap.status()
+    assert status["ok"] and status["matplotlib"] == "3.11.1"
+    assert checked == [str(python), str(python)]
+
+
 def test_status_version_error_does_not_reject_importable_worker(tmp_path, monkeypatch):
     import os
     import sys
@@ -190,7 +212,7 @@ def test_install_records_choice_so_next_launch_uses_it(monkeypatch):
     bootstrap.install()
     assert config.worker_python() == str(bootstrap.venv_python())
     # 缓存要被清掉，否则本次进程仍认为「找不到」
-    assert pool._worker_python is None
+    assert pool._worker_choice is None
 
 
 # ---------------- 失败路径 ----------------------------------------------------

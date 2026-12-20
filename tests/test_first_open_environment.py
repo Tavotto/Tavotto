@@ -393,6 +393,28 @@ def test_rebuild_during_a_probe_never_inherits_the_old_result(tmp_path, monkeypa
     assert engine_pool.invalidated_decision(root) is None
 
 
+@pytest.mark.parametrize("ok", [False, True])
+def test_reset_during_project_probe_drops_old_results_at_the_same_path(monkeypatch, tmp_path, ok):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+    assert projectenv.remember(root, str(candidate), automatic=True)
+    before = projectenv.remembered_record(root)
+
+    def probe(*args, **kwargs):
+        # 原地装包、修复 DLL 不一定改变解释器文件和项目记录。
+        engine_pool.reset_worker_python()
+        return ok
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py", discover=False)
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered_record(root) == before
+    assert engine_pool._cached_verdict(str(candidate)) is None
+    assert engine_pool.invalidated_decision(root) is None
+
+
 @needs_worker
 def test_first_render_after_a_late_probe_runs_in_the_new_project_venv(tmp_path, monkeypatch):
     """等旧解释器真正导入 matplotlib 后换环境，再让体检返回。由实际执行脚本的进程报告 prefix。"""

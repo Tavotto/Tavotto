@@ -702,10 +702,32 @@ SOURCE_LABELS = {
     SOURCE_MANAGED_PROJECT: "Tavotto 为这个项目建的环境",
 }
 
-_worker_python: str | None = None
-#: 选定 `_worker_python` 时的启动上下文（`launcher.context_key`）：体检结论按它分区
-_worker_ctx: str = ""
-_worker_source: str = ""
+# 解释器选择、同请求合并与重置共用一把短锁。构造 worker 时调用者可能已经持有 _lock。
+# 锁内只交换内存快照，不探测、不等另一个请求、不读盘。
+_python_state_lock = threading.Lock()
+_python_epoch = 0
+
+
+@dataclass(frozen=True)
+class _ProbeTarget:
+    python: str
+    context: str
+    fingerprint: tuple
+    epoch: int
+
+    @classmethod
+    def read(cls, python: str) -> "_ProbeTarget":
+        with _python_state_lock:
+            epoch = _python_epoch
+        return cls(
+            python,
+            launcher_mod.context_key(python),
+            projectenv.interpreter_fingerprint(python),
+            epoch,
+        )
+
+
+_worker_choice: tuple[_ProbeTarget, str] | None = None
 _workers: dict[tuple[str, ...], "EngineWorker"] = {}
 # Detached workerd handles whose supervisor close has not been confirmed. A
 # parent object's _dead flag does not prove its spawn-hash entry was removed.
@@ -2573,23 +2595,46 @@ def select_worker_python() -> tuple[str, str]:
     别的工具的配置里，往往是过期的全局状态，`test_a_stale_env_var_does_not_hide_an_explicit_setting`
     钉着；设置里指定的那条不在了则要说出来（那是用户在这个应用里做的选择）。
     """
-    global _worker_python, _worker_source, _worker_ctx
-    if _worker_python:
+    global _worker_choice
+    # 只读选择可以在设置变化后重试一次。持续变化就由原有的 environment_changed
+    # 交还调用方，不在后台无限重试，也不把旧的成功或失败交给新一代。
+    for _ in range(2):
+        with _python_state_lock:
+            epoch, cached = _python_epoch, _worker_choice
         try:
-            still_there = Path(_worker_python).exists()
+            target, source = _select_worker_python(epoch, cached)
+        except WorkerError as exc:
+            with _python_state_lock:
+                if epoch == _python_epoch and exc.code != ENVIRONMENT_CHANGED:
+                    raise
+        else:
+            with _python_state_lock:
+                if epoch == _python_epoch:
+                    _worker_choice = target, source
+                    return target.python, source
+        versions = _STATUS_VERSIONS.get()
+        if versions is not None:
+            versions.clear()
+    raise _environment_changed()
+
+
+def _select_worker_python(
+    epoch: int, cached: tuple[_ProbeTarget, str] | None
+) -> tuple[_ProbeTarget, str]:
+    global _worker_choice
+    if cached is not None:
+        target, source = cached
+        try:
+            still_there = Path(target.python).exists()
         except OSError:
             still_there = False
-        if still_there and _worker_ctx == launcher_mod.context_key(_worker_python):
-            return _worker_python, _worker_source
-        if still_there:
-            # 选定时的 `import matplotlib` 体检是在另一个启动上下文里做的（直接 ↔ Conda 激活）：结论不跨上下文复用，重新选
-            _worker_python, _worker_source = None, ""
-        else:
-            # 选定之后那条解释器被删了（用户删掉了设置里指定的环境、外置盘拔了）：缓存不许替它作答，
-            # 否则起 worker 时 `FileNotFoundError` 原文外露成 internal_error、环境状态仍报旧路径
-            # （QA ENV-03-B1）。重新走一遍下面的链条：设置里指定的那条以 `missing` 收场。
-            LOG.warning("已选定的渲染解释器不在了，重新选择: %s", _worker_python)
-            _worker_python, _worker_source = None, ""
+        if still_there and target == _ProbeTarget.read(target.python):
+            return cached
+        if not still_there:
+            LOG.warning("已选定的渲染解释器不在了，重新选择: %s", target.python)
+        with _python_state_lock:
+            if _worker_choice is cached:
+                _worker_choice = None
     seen: set[str] = set()
     launcher_failure: WorkerError | None = None
     for cand, source in _prioritized_candidates():
@@ -2608,14 +2653,16 @@ def select_worker_python() -> tuple[str, str]:
         seen.add(cand)  # 同一个解释器不重复探测（每次探测最多 30s）
         # 枚举候选时另一路可能已经完成体检，离开了单飞表。只认走到当前
         # 候选才命中的同路径、同来源、同启动上下文，不能借缓存跳过前面的显式选择。
-        if _worker_python == cand and (cand, source, launcher_mod.context_key(cand)) == (
-            _worker_python,
-            _worker_source,
-            _worker_ctx,
-        ):
-            return cand, source
+        target = _ProbeTarget.read(cand)
+        with _python_state_lock:
+            if epoch != _python_epoch:
+                raise _environment_changed()
+            if _worker_choice == (target, source):
+                return target, source
         try:
-            has_mpl = _has_matplotlib_once(cand, bundled=source == SOURCE_BUNDLED)
+            has_mpl = _has_matplotlib_once(cand, bundled=source == SOURCE_BUNDLED, target=target)
+            if target != _ProbeTarget.read(cand):
+                raise _environment_changed()
         except launcher_mod.CaptureDeferred:
             raise  # 持锁时缓存没命中：不是“这个候选不行”，不许跳到下一个候选（那会静默换解释器）
         except launcher_mod.LauncherUnavailable as exc:
@@ -2627,13 +2674,8 @@ def select_worker_python() -> tuple[str, str]:
             launcher_failure = launcher_failure or err
             continue
         if has_mpl:
-            _worker_python, _worker_source, _worker_ctx = (
-                cand,
-                source,
-                launcher_mod.context_key(cand),
-            )
             LOG.info("渲染解释器: %s（来源 %s）", cand, logsafe.known(source, SOURCE_LABELS))
-            return cand, source
+            return target, source
         if source in _EXPLICIT_SOURCES:
             raise _explicit_unusable(source, cand, "no_matplotlib")
     if launcher_failure is not None:
@@ -2655,15 +2697,15 @@ class _ProbeFlight:
         self.result: bool | None = None  # None = 领头者失败，没有可共享的结论
 
 
-#: 在飞的探测，键 = (解释器, 启动上下文, bundled)。**刻意不共用 `_lock`**（同 `_project_python_ok` 的理由：
-#: 调用方可能已持有 `_lock`）。
-_probe_flights: dict[tuple[str, str, bool], _ProbeFlight] = {}
-_probe_flights_lock = threading.Lock()
+#: 同一路径在重建、启动上下文变化或设置重置后不能再等旧探测。
+_probe_flights: dict[tuple[_ProbeTarget, bool], _ProbeFlight] = {}
 #: 后来者最多陪领头者等这么久（领头者自己的预算是 `_HAS_MPL_BUDGET_S`），超了就自己探测，不无限等
 _PROBE_FOLLOW_TIMEOUT_S = _HAS_MPL_BUDGET_S + 5.0
 
 
-def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
+def _has_matplotlib_once(
+    python: str, *, bundled: bool = False, target: _ProbeTarget | None = None
+) -> bool:
     """`_has_matplotlib` 的单飞版：同一条解释器**同时**的多个探测合并成一个子进程。
 
     冷启动时渲染、准备会话、预热会同时解析解释器，每一路都先 `python -c "import matplotlib"`
@@ -2671,13 +2713,16 @@ def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
     N 倍 CPU 与磁盘争用，前台那一路被后台拖慢（TVD-ZWV6）。只共享**成功得出的结论**：领头者抛异常
     （Conda 激活失败、`CaptureDeferred` 取决于调用线程的锁状态）时后来者各自重来，不继承别人的异常。
     """
-    key = (python, launcher_mod.context_key(python), bundled)
+    target = target or _ProbeTarget.read(python)
+    key = (target, bundled)
 
     def probe(py: str) -> bool:
         # 调用形状与原来一致：只有内置 runtime 才带 `bundled`
         return _has_matplotlib(py, bundled=True) if bundled else _has_matplotlib(py)
 
-    with _probe_flights_lock:
+    with _python_state_lock:
+        if target.epoch != _python_epoch:
+            raise _environment_changed()
         flight = _probe_flights.get(key)
         leader = flight is None
         if leader:
@@ -2685,12 +2730,14 @@ def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
     if not leader:
         if flight.done.wait(_PROBE_FOLLOW_TIMEOUT_S) and flight.result is not None:
             return flight.result
+        if target != _ProbeTarget.read(python):
+            raise _environment_changed()
         return probe(python)
     try:
         flight.result = probe(python)
         return flight.result
     finally:
-        with _probe_flights_lock:
+        with _python_state_lock:
             _probe_flights.pop(key, None)
         flight.done.set()
 
@@ -2708,23 +2755,26 @@ def alive_count() -> int:
 _project_python_ok: dict[tuple[str, str], tuple[bool, tuple]] = {}
 
 
-def _cached_verdict(python: str) -> bool | None:
-    """这条解释器在本进程里的体检结论；没验过、或验过之后原路径上的环境被替换了，回 None。"""
-    with _project_python_lock:
-        hit = _project_python_ok.get((python, launcher_mod.context_key(python)))  # 按启动上下文分区
-    if hit is None:
+def _cached_verdict(python: str, *, target: _ProbeTarget | None = None) -> bool | None:
+    """这条解释器在本进程里的体检结论。路径重建、启动上下文变化或重置后重新体检。"""
+    checked = target or _ProbeTarget.read(python)
+    with _python_state_lock:
+        if checked.epoch != _python_epoch:
+            return None
+        hit = _project_python_ok.get((python, checked.context))
+    if hit is None or hit[1] != checked.fingerprint:
         return None
-    ok, fingerprint = hit
-    if projectenv.interpreter_fingerprint(python) != fingerprint:
-        return None
-    return ok
+    return hit[0]
 
 
-def _record_verdict(python: str, ok: bool, fingerprint: tuple | None = None) -> None:
-    if fingerprint is None:
-        fingerprint = projectenv.interpreter_fingerprint(python)
-    with _project_python_lock:
-        _project_python_ok[(python, launcher_mod.context_key(python))] = (ok, fingerprint)
+def _record_verdict(python: str, ok: bool, *, target: _ProbeTarget | None = None) -> None:
+    checked = target or _ProbeTarget.read(python)
+    with _python_state_lock:
+        if checked.epoch != _python_epoch:
+            if target is not None:
+                raise _environment_changed()
+            return
+        _project_python_ok[(python, checked.context)] = (ok, checked.fingerprint)
 
 
 def forget_python_verdict(python: str | None) -> None:
@@ -2735,14 +2785,11 @@ def forget_python_verdict(python: str | None) -> None:
     """
     if not python:
         return
-    with _project_python_lock:
+    with _python_state_lock:
         for key in [
             k for k in _project_python_ok if k[0] == python
         ]:  # 所有启动上下文下的结论一起丢
             _project_python_ok.pop(key, None)
-
-
-_project_python_lock = threading.Lock()
 
 
 #: Tavotto 自己的引擎文件缺了（安装副本不完整，issue #961）：与 `missing_dependency` 分开——缺的不是用户的包，
@@ -2797,8 +2844,9 @@ _invalidated: dict[str, dict] = {}
 
 def invalidated_decision(figures_dir: str | Path) -> dict | None:
     """这个项目上一条自动记住的解释器是不是刚被作废了（只读；没有回 None）。"""
-    with _project_python_lock:
-        return _invalidated.get(projectenv._key(figures_dir))
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        return _invalidated.get(key)
 
 
 def consume_invalidated(figures_dir: str | Path) -> dict | None:
@@ -2806,8 +2854,9 @@ def consume_invalidated(figures_dir: str | Path) -> dict | None:
 
     `_invalidated` 只在 `reset_worker_python()` 时清，不消费的话之后每一次检查都会再报一遍「换过了」。
     准备计划把它写进报告的那一刻就算这次转变已经说出口；下一次检查看不到它，除非又发生了新的作废。"""
-    with _project_python_lock:
-        return _invalidated.pop(projectenv._key(figures_dir), None)
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        return _invalidated.pop(key, None)
 
 
 def first_open_outcome(figures_dir: str | Path) -> dict | None:
@@ -2882,30 +2931,27 @@ def resolve_worker_python(
                 raise _project_python_unusable(remembered, "rebuilt", record)
             _invalidate_remembered(figures_dir, remembered, "rebuilt", record)
         else:
-            ok = _cached_verdict(remembered)
+            target = _ProbeTarget.read(remembered)
+            ok = _cached_verdict(remembered, target=target)
             if ok is None:
                 # 轻量复检：venv 被删掉 / 被重建成另一个 Python 是常事，
                 # 记住过不等于现在还成立。每个进程每条解释器（每个指纹）只做一次。
-                fingerprint = projectenv.interpreter_fingerprint(remembered)
-                ctx = launcher_mod.context_key(remembered)
                 try:
-                    # 记着的是内置 runtime（带叠加环境的组合）时按内置的那套量；其余调用形状不变
-                    if same_python(remembered, runtime.bundled_python()):
-                        ok = _has_matplotlib_once(remembered, bundled=True)
-                    else:
-                        ok = _has_matplotlib_once(remembered)
+                    # 记着的是带叠加环境的内置 runtime 时，按内置的启动条件体检。
+                    ok = _has_matplotlib_once(
+                        remembered,
+                        bundled=same_python(remembered, runtime.bundled_python()),
+                        target=target,
+                    )
                 except launcher_mod.LauncherUnavailable as exc:
                     # 项目已选定 / 记住的环境：稳定码直接交给用户。不记体检结论、不作废记住的解释器、不静默换别的
                     raise _launcher_error(exc) from exc
                 # 体检期间用户可以重新选择，甚至在原路径重建环境。旧成功不能给新环境背书，
                 # 旧失败也不能删除用户刚保存的决定。作废时还会在写入事务内复查。
-                if (
-                    record != projectenv.remembered_record(figures_dir)
-                    or ctx != launcher_mod.context_key(remembered)
-                    or fingerprint != projectenv.interpreter_fingerprint(remembered)
-                ):
+                current = projectenv.remembered_record(figures_dir)
+                if record != current or target != _ProbeTarget.read(remembered):
                     raise _environment_changed()
-                _record_verdict(remembered, ok, fingerprint)
+                _record_verdict(remembered, ok, target=target)
             if ok:
                 return remembered, remembered_source(figures_dir, remembered)
             if explicit_for_project:
@@ -3086,8 +3132,9 @@ def _invalidate_remembered(figures_dir: str | Path, python: str, reason: str, re
     if not projectenv.forget(figures_dir, expected=record):
         raise _decision_not_saved(figures_dir, record)
     LOG.warning("项目自动记住的解释器已不可用（%s），作废并重新发现: %s", reason, python)
-    with _project_python_lock:
-        _invalidated[projectenv._key(figures_dir)] = {
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        _invalidated[key] = {
             "python": python,
             "reason": reason,
             "trigger": record.get("trigger", ""),
@@ -3156,8 +3203,10 @@ def source_of(python: str) -> str:
     """
     import sys
 
-    if _worker_python and same_python(python, _worker_python) and _worker_source:
-        return _worker_source
+    with _python_state_lock:
+        choice = _worker_choice
+    if choice and same_python(python, choice[0].python):
+        return choice[1]
     if same_python(python, worker_python_env()):
         return SOURCE_ENV
     configured = config.worker_python()
@@ -3185,12 +3234,11 @@ def reset_worker_python() -> None:
     项目级那半边（`projectenv` 的解析缓存、本模块的复检结果）一并清掉：
     用户刚把设置里的解释器改掉，项目侧还端着上一轮的结论就是两套答案。
     """
-    global _worker_python, _worker_source
+    global _worker_choice, _python_epoch
     reset_unreadable_installs()  # 换了环境：旧环境里「装过」的记账不再作数
-    with _lock:
-        _worker_python = None
-        _worker_source = ""
-    with _project_python_lock:
+    with _lock, _python_state_lock:
+        _python_epoch += 1
+        _worker_choice = None
         _project_python_ok.clear()
         _invalidated.clear()
     projectenv.reset_cache()

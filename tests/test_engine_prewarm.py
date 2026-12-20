@@ -355,9 +355,7 @@ def test_probe_finishing_during_candidate_discovery(monkeypatch, tmp_path, chang
     candidate = tmp_path / "python"
     candidate.touch()
     py = str(candidate)
-    monkeypatch.setattr(pool, "_worker_python", None)
-    monkeypatch.setattr(pool, "_worker_source", "")
-    monkeypatch.setattr(pool, "_worker_ctx", "")
+    monkeypatch.setattr(pool, "_worker_choice", None)
     context = "direct"
     monkeypatch.setattr(pool.launcher_mod, "context_key", lambda _: context)
     probes = []
@@ -398,6 +396,150 @@ def test_probe_finishing_during_candidate_discovery(monkeypatch, tmp_path, chang
         expected.append((py, change == "source", context))
     assert probes == expected
     assert not pool._probe_flights
+
+
+@pytest.fixture
+def selecting(monkeypatch, tmp_path):
+    first, next_one = tmp_path / "first", tmp_path / "second"
+    first.touch()
+    next_one.touch()
+    selection = [str(first)]
+    monkeypatch.setattr(
+        pool, "_prioritized_candidates", lambda: [(selection[0], pool.SOURCE_CONFIGURED)]
+    )
+    pool.reset_worker_python()
+    yield selection, str(first), str(next_one)
+    pool.reset_worker_python()
+    assert not pool._probe_flights
+
+
+@pytest.mark.parametrize("during", ["probe_ok", "probe_failed", "cached", "discovery"])
+def test_global_selection_cannot_publish_a_previous_choice(selecting, monkeypatch, during):
+    selection, first, second = selecting
+    checked = []
+
+    def select_new():
+        selection[0] = second
+        pool.reset_worker_python()
+
+    def probe(python):
+        checked.append(python)
+        if python == first and during.startswith("probe"):
+            select_new()
+            return during == "probe_ok"
+        return True
+
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    if during == "cached":
+        assert pool.select_worker_python() == (first, pool.SOURCE_CONFIGURED)
+        original = pool.launcher_mod.context_key
+
+        def context(python):
+            if python == first and selection[0] == first:
+                select_new()
+            return original(python)
+
+        monkeypatch.setattr(pool.launcher_mod, "context_key", context)
+    elif during == "discovery":
+
+        def candidates():
+            current = selection[0]
+            if current == first:
+                select_new()
+            return [(current, pool.SOURCE_CONFIGURED)]
+
+        monkeypatch.setattr(pool, "_prioritized_candidates", candidates)
+    assert pool.select_worker_python() == (second, pool.SOURCE_CONFIGURED)
+    assert pool.select_worker_python() == (second, pool.SOURCE_CONFIGURED)
+    assert checked == ([second] if during == "discovery" else [first, second])
+
+
+@pytest.mark.parametrize("change", ["replaced", "replaced_during_probe", "activation"])
+def test_global_selection_rechecks_the_exact_interpreter_probed(selecting, monkeypatch, change):
+    _, first, _ = selecting
+    ctx = "direct"
+    checked = []
+
+    def replace():
+        with open(first, "wb") as file:
+            file.write(b"new interpreter")
+
+    def probe(python):
+        nonlocal ctx
+        checked.append(python)
+        if len(checked) != 1:
+            return False
+        if change == "replaced_during_probe":
+            replace()
+        if change == "activation":
+            ctx = "conda"
+        return True
+
+    monkeypatch.setattr(pool.launcher_mod, "context_key", lambda _: ctx)
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    if change == "replaced":
+        assert pool.find_worker_python() == first
+        replace()
+    with pytest.raises(pool.WorkerError) as error:
+        pool.find_worker_python()
+    assert error.value.code == pool.EXPLICIT_UNUSABLE_CODE
+    assert checked == [first, first]
+
+
+def test_global_selection_bounds_retries_during_continuous_changes(selecting, monkeypatch):
+    _, first, _ = selecting
+    checked = []
+
+    def probe(python):
+        checked.append(python)
+        assert len(checked) <= 2
+        pool.reset_worker_python()
+        return True
+
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    with pytest.raises(pool.WorkerError) as error:
+        pool.select_worker_python()
+    assert error.value.code == pool.ENVIRONMENT_CHANGED
+    assert checked == [first, first]
+
+
+def test_reset_during_a_shared_probe_separates_old_and_new_followers(selecting, monkeypatch):
+    _, first, _ = selecting
+    started, release = threading.Event(), threading.Event()
+    checked = []
+
+    def probe(python):
+        checked.append(python)
+        if len(checked) == 1:
+            started.set()
+            assert release.wait(10)
+            return True
+        return False
+
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(pool.select_worker_python)
+        try:
+            assert started.wait(10)
+            (old,) = pool._probe_flights.values()
+            wait = old.done.wait
+
+            def waiting_on_old(timeout):
+                release.set()
+                return wait(timeout)
+
+            monkeypatch.setattr(old.done, "wait", waiting_on_old)
+            pool.reset_worker_python()
+            with pytest.raises(pool.WorkerError) as error:
+                pool.select_worker_python()
+            assert error.value.code == pool.EXPLICIT_UNUSABLE_CODE
+            assert not release.is_set()
+        finally:
+            release.set()
+        with pytest.raises(pool.WorkerError) as error:
+            pending.result(timeout=10)
+        assert error.value.code == pool.EXPLICIT_UNUSABLE_CODE
+    assert checked == [first, first, first]
 
 
 def test_a_leader_failure_is_not_inherited_by_followers(monkeypatch):
