@@ -2432,61 +2432,22 @@ jobs:
       && needs.docs-scope.outputs.docs_only != 'true'
     # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [docs-scope, frontend]
-    # **Playwright 分到三台机器**（CI03c，2026-09-16 按 project 分两片；2026-10-19 chromium 再拆一刀成三片，见下）。这条腿是 CI01 删边之后
-    # 合并资格里第二长的一条（CI00：Playwright 步 1124s 中位，其中 chromium 89 条 505s、
-    # webkit 23 条 267s、chromium-en 16 条 111s）。按 project 切而不是按文件切或 `--shard`：
-    # Playwright 自带的 `--shard` 按 group 顺序等分、不看时长，跨 project 平衡要自写分区器；
-    # 按 project 切，完整性判据最简单——**三个 project 各恰好出现在一片里**，三层看住：
-    #   ① 合同测试（tests/test_merge_queue_workflows.py::TestPlaywrightShards）读
-    #      web/playwright.config.ts 的 project 名集合与下面 include 的 `--project=` 集合比：
-    #      并集 == 配置、两两不交、无空片、`others` == 其余片之并；
-    #   ② 每片跑 e2e 之前先「分片自验」（scripts/ci/playwright_shard_check.py）：对着
-    #      Playwright 自己的 `--list` 再比一次集合（本片 == 全集里属于本片 project 的那些、
-    #      本片 ∪ 另一片 == 全集的 project 集），不成立就红在 e2e 之前；
-    #   ③ matrix 语义：任一片不 success，`needs.windows-exe-smoke.result` 就不是 success，
-    #      Gate 闭集不动。job id 不变，显示名 `windows-exe-smoke (1)` / `(2)` / `(3)`（下面 `name:`），
-    #      required contexts 仍只有三个 Gate，仓库设置不用重登记。
-    # **chromium 再拆两半（2026-10-19）**：chromium 一个 project 涨到 ~292 条、片 1 的 e2e 一步 36–49 分钟
-    # （合并组里 5 次在 50 分钟被 interrupted，不同用例轮流被中断），按 project 切已经切不动。
-    # 做法是同一 project 内用 Playwright 原生 `--shard=i/2`（片 1 = 前半、片 3 = 后半；片 2 不变，所以
-    # 现有片号 1 / 2 的名字与含义不动，只新增片 3）。选原生 `--shard` 而不是显式文件清单 / grep 分区：
-    # 新增 spec 不需要人工维护清单；本配置 `workers: 1` + `fullyParallel: false`，分组 == 文件，原生
-    # 按文件顺序等分到「前半 151 条 / 32 个文件、后半 141 条 / 43 个文件」。拿 run 39235718807 片 1 的
-    # 日志逐文件累加用例耗时：前半 ≈ 23.4 分钟、后半 ≈ 20.0 分钟（54% / 46%，e2e 步合计 43.4 分钟 → 每片 ≈ 一半），
-    # 目标 ≤ 30 分钟。跨 project 平衡的担忧在这里不成立（只在 chromium 一个 project 内切）。
-    # 代价：`--shard` 按条数等分、不看时长，新增 / 改动的 spec 会让两半慢慢偏；偏到某半 e2e 逼近 30 分钟
-    # 再重估（回头看 playwright-shard-check 证据里的两份 `--list`）。
-    # 每片的 `projects` 现在可以带一个 `--shard=i/n`；`others` 是**其余每一片**的 `projects`，用 `|` 隔开
-    # （值里不能有逗号，`|` 可以）。自验脚本对着真 `--list` 验：各片并集 == 全集、两两不交、同一 project
-    # 的 `--shard` 是 1/n..n/n 各一次；合同测试在源码层钉同样的事。
-    # 三片各自完整地构建产物（前端 / 画布 / workerd / runtime / PyInstaller，~4 分钟）并
-    # **都跑**三条断言与冒烟①②③（合计约 1 分钟）——不用 `if:` 把它们收窄到一片上：
-    # 「必需步骤条件跳过」是本仓库明令禁止的陷阱，而这 1 分钟买到的是每片各自独立成立。
-    # 浏览器按片装：片 1、3 只 chromium；片 2 chromium + webkit（chromium-en 用的也是 chromium）。
-    # 值里不能有逗号（scripts/ci/ci_baseline.py 的 matrix 解析按逗号切）；`projects` /
-    # `others` 是 `--project=` 参数的字面形状，直接进 `pnpm e2e` 与自验脚本的命令行。
-    # 回退：
-    #   · 只撤销 chromium 拆分：删掉 matrix 里 shard 3 那一行，片 1 的 `projects` 改回 `--project=chromium`、
-    #     `others` 改回 `--project=webkit --project=chromium-en`，片 2 的 `others` 改回 `--project=chromium`
-    #     （合同测试与自验都认单 project 整片的形状；片 3 的 check 名消失前，先把它从必需检查里移除）；
-    #   · 全部撤销：删掉 strategy 与 name，`pnpm e2e` 去掉 `${{ matrix.projects }}`，artifact 名去掉
-    #     片号；自验步骤与 step 级 timeout 留着也无害。
-    # **三片 → 六片（2026-11-26）**：合并组里三片的 job 中位 34 / 31 / 37 分钟（Playwright 步 29 / 25 / 31，构建约 6 分钟），
-    # 改到界面的 PR 的 CI 中位 57–58 分钟、最晚完成的就是这条腿（不改界面的 PR 加片后已是 34–35 分钟）。按 project 实测：
-    # webkit 87 条约 17 分钟、chromium-en 58 条约 8.5 分钟、chromium 两半各约 30 分钟。于是 chromium 原生 `--shard=i/4`
-    # 切四份（片 1–4）、webkit 与 chromium-en 各自一片（片 5、6；片 6 的 chromium-en 只装 chromium）。最长一片 e2e
-    # 约 17 分钟，job 约 23 分钟。必需检查只有三个 Gate，片名改义不用动仓库设置。回退 = 把 include 换回上面那三行的形状。
+    # 保留完整构建和冒烟。每片用 Playwright 的 --list 核对项目、用例并集和交集。
+    # 每行的 others 按矩阵顺序列出其余各片，分隔符用 |（ci_baseline 按逗号解析）。
+    # 2026-12-20：原第 3 片的工作表回归在 45 分钟被截断（run 50607583665）。
+    # Chromium 改分五片，另外两个 project 各一片。依据见 docs/rules/ci/playwright-shards.md。
     name: windows-exe-smoke (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/4", others: "--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=webkit|--project=chromium-en" }
-          - { shard: 5, browsers: "webkit",   projects: "--project=webkit",               others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=chromium-en" }
-          - { shard: 6, browsers: "chromium", projects: "--project=chromium-en",          others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit" }
+          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/5", others: "--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=webkit|--project=chromium-en" }
+          - { shard: 6, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=chromium-en" }
+          - { shard: 7, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit" }
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -3190,7 +3151,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   posix-e2e:
-    name: posix-e2e (${{ matrix.shard }}/5)
+    name: posix-e2e (${{ matrix.shard }}/7)
     # **POSIX 那条 e2e 腿**（issue #30 / STATUS 的 R-16）。
     #
     # 在这之前，全仓唯一执行 `pnpm e2e` 的地方是 windows-exe-smoke，于是
@@ -3225,13 +3186,13 @@ jobs:
       && needs.docs-scope.outputs.docs_only != 'true'
     # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [docs-scope, frontend]
-    # #768：独立 GitHub 托管 Runner 通过 Playwright 原生 --shard 划分测试（2026-11-26 三台 → 五台：每片 job 22–26 分钟、
-    # 在 frontend 之后才开始，Windows 那条切六片后它会变成最晚的腿；五片每片约 14–16 分钟）。
+    # #768：计划清单和实跑使用相同的原生分片。run 50607583665 第 3、4 片
+    # 达到 35 分钟上限。按工作表主题拆分文件并改七片，保持单进程和超时保护。
     # Gate 原有 posix-e2e id 不变；任一矩阵副本失败整个 needs 都失败。
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -3317,9 +3278,9 @@ jobs:
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
             --project=chromium --project=chromium-en > "$RUNNER_TEMP/e2e-planned-all.json"
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
-            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5 \
+            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7 \
             > "$RUNNER_TEMP/e2e-planned.json"
-          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5
+          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7
 
       # 功能登记表的「真跑」那一半（ADR 0097）：合并态这次运行的报告里，每个 active 功能登记的
       # 用例都出现了、结论都是 expected / flaky。skipped 判红（skip 不是绿），报告里没有它也判红

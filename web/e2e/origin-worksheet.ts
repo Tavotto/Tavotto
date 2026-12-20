@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page, TestInfo } from '@playwright/test'
 import type { ChartBinding } from '../src/types/chartModel'
-import { expect, openElementsTab, test, waitForDocumentReady } from './fixtures'
+import { expect, openElementsTab, type startApp, test, waitForDocumentReady } from './fixtures'
 import { chooseOriginFile, saveOriginCopy } from './origin'
 
 // Playwright fill() can fire thousands of input events for a long TSV in Chromium.
@@ -22,403 +22,36 @@ function singleCellEdit(before: string, after: string) {
   }
 }
 
-// 每个样例都用独立的项目和进程，按样例分片，避免整组集中在同一台 CI 机器上。
-// 同一台机器仍按 playwright.config.ts 的 workers 设置运行。
-test.describe.configure({ mode: 'parallel' })
+interface WorksheetSample {
+  file: string
+  title: string
+  field: 'data-chart-data' | 'data-chart-grid' | 'data-chart-grid-cell'
+  graphPage?: string
+  cell?: { column: string; row: number; value: number | string; linkedColumns: string[] }
+  otherCells?: Record<string, number>
+  markerGid?: string
+  widenedColumn?: string
+  depthHeader?: {
+    column: string
+    field: 'label' | 'unit' | 'comment' | 'parameter'
+    before: string
+    after: string
+    count: number
+  }
+}
 
-for (const sample of [
-  {
-    file: 'originlab/TerDensity', field: 'data-chart-data', title: 'a ternary component driving both position and density',
-    cell: { column: 'Book1_A', row: 0, value: 0.25, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/CorrChord', field: 'data-chart-data', title: 'the width at one end of a paired chord',
-    cell: { column: 'Book613_D@3', row: 1, value: 2, linkedColumns: ['Book613_D@3'] },
-  },
-  {
-    file: 'originlab/PeriodicTable', field: 'data-chart-data', title: 'a periodic table cell bound to position, colour and label',
-    cell: { column: 'Book1_E', row: 0, value: 2000, linkedColumns: ['Book1_E'] },
-  },
-  {
-    file: 'originlab/CorrelationNetwork', field: 'data-chart-data', title: 'a node referenced by eight correlation links',
-    cell: { column: 'ProteinConsum_E@2', row: 0, value: 0.35, linkedColumns: ['ProteinConsum_E@2'] },
-  },
-  {
-    file: 'originlab/CorrelationNetwork', field: 'data-chart-data', title: 'a node name shared by incoming and outgoing network links',
-    cell: { column: 'ProteinConsum_D@2', row: 3, value: '03', linkedColumns: ['ProteinConsum_D@2'] },
-  },
-  {
-    file: 'originlab/CorrelationNetwork', field: 'data-chart-data', title: 'a weighted link redirected to its own network node',
-    cell: { column: 'ProteinConsum_B@2', row: 0, value: 'Red Meat', linkedColumns: ['ProteinConsum_B@2'] },
-  },
-  { file: 'originlab/3DMap', graphPage: 'Image1', field: 'data-chart-grid-cell', title: 'two elevations of a native image window' },
-  { file: 'originlab/3DMap', graphPage: 'Graph1', field: 'data-chart-grid-cell', title: 'two elevations bound to the mapped 3D surface' },
-  { file: 'originlab/Climate', field: 'data-chart-grid-cell', title: 'a missing temperature and the last cell of a 360 by 720 matrix' },
-  {
-    file: 'originlab/3DHistogram', field: 'data-chart-grid', title: 'a count matrix and its original pair of observation columns',
-  },
-  {
-    file: 'originlab/gcirbar', field: 'data-chart-data', title: 'the named worksheet row of a grouped circular bar',
-    cell: { column: 'Book1_C@2', row: 21, value: 17, linkedColumns: ['Book1_C@2'] },
-  },
-  {
-    file: 'originlab/Speedometer', field: 'data-chart-data', title: 'a radial pointer and its worksheet-linked dial reading',
-    cell: { column: 'Book1_C@2', row: 0, value: 20, linkedColumns: ['Book1_C@2'] },
-  },
-  {
-    file: 'originlab/CircularRadar', field: 'data-chart-data', title: 'worksheet spokes of a circular radar chart',
-    cell: { column: 'Book1_A', row: 2, value: 'New spoke', linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/CircularRadar', field: 'data-chart-data', title: 'an added worksheet row and sixth spoke of a circular radar chart',
-    cell: { column: 'Book1_A', row: 5, value: '006', linkedColumns: ['Book1_A'] },
-    otherCells: { Book1_B: 6.75, Book1_C: 7.5, Book1_D: 5.25 },
-  },
-  {
-    file: 'originlab/CornerHist', field: 'data-chart-data', title: 'paired measurements feeding the rotated grouped histogram',
-    cell: { column: 'Book1_A', row: 0, value: 2.2729083707116, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/CornerHist-stored-counts', field: 'data-chart-data', title: 'paired measurements replacing saved histogram counts',
-    cell: { column: 'Book1_A', row: 0, value: 2.2729083707116, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/StackedBarMap', field: 'data-chart-data', title: 'map columns sized against the largest worksheet total',
-    depthHeader: { column: 'Book1_E', field: 'label', before: 'C', after: 'Canopy', count: 3 },
-    cell: { column: 'Book1_D', row: 0, value: 24, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/PStackedBarMap', graphPage: 'Graph1', field: 'data-chart-data', title: 'map columns normalized independently at each coordinate',
-    depthHeader: { column: 'Book1_E', field: 'label', before: 'C', after: 'Canopy', count: 3 },
-    cell: { column: 'Book1_D', row: 0, value: 24, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/DistBoxData', field: 'data-chart-data', title: 'two distribution layers sharing four worksheet columns',
-    cell: { column: 'Book1_A', row: 0, value: 3.99, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/raincloud', field: 'data-chart-data', title: 'raincloud observations with linked dots, density and standard deviation',
-    cell: { column: 'Book2_A', row: 0, value: 5.25, linkedColumns: ['Book2_A'] },
-  },
-  {
-    file: 'originlab/ViolinSplitConf', field: 'data-chart-data', title: 'split violin observations linked to two worksheets and six native intervals',
-    cell: { column: 'Book1_A@2', row: 0, value: 78, linkedColumns: ['Book1_A@2'] },
-  },
-  {
-    file: 'originlab/gradSunburst', field: 'data-chart-data', title: 'inherited sunburst colors, a weighted sector and a regrouped month',
-    cell: { column: 'Book1_D', row: 1, value: 70, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/csunburst', field: 'data-chart-data', title: 'a sunburst branch and its radial caption',
-    cell: { column: 'Book1_A', row: 0, value: 'A2', linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/PieCat', field: 'data-chart-data', title: 'pie sectors following a new worksheet category',
-    cell: { column: 'Book1_A@3', row: 0, value: '010', linkedColumns: ['Book1_A@3'] },
-  },
-  {
-    file: 'originlab/TriContourNoLine', field: 'data-chart-data', title: 'XYZ contours recalculated from their worksheet',
-    cell: { column: 'Book1_A', row: 4996, value: 5.447, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/LogLog', field: 'data-chart-data', title: 'a missing X cell shared by three logarithmic curves',
-    cell: { column: 'Book1_A', row: 24, value: '', linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/multiBridge', field: 'data-chart-data', title: 'a cumulative bridge row moved to another panel',
-    cell: { column: 'Book1_B@3', row: 2, value: 'G2', linkedColumns: ['Book1_B@3'] },
-  },
-  {
-    file: 'originlab/clusterellipse', field: 'data-chart-data', title: 'group prediction ellipses following scatter observations',
-    cell: { column: 'Book1_A', row: 0, value: -1.4, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/DistributionArea', field: 'data-chart-data', title: 'peak-normalized distributions bound to worksheet observations',
-    cell: { column: 'Book125_A', row: 1, value: 17.4, linkedColumns: ['Book125_A'] },
-  },
-  {
-    file: 'originlab/BeAfBar', markerGid: 'axes_2.lines_54', field: 'data-chart-data', title: 'paired scores and names across three panels',
-    cell: { column: 'Book1_D@2', row: 0, value: 19, linkedColumns: ['Book1_D@2'] },
-  },
-  {
-    file: 'originlab/BeAf2Ys', field: 'data-chart-data', title: 'paired observations on independent Y axes',
-    cell: { column: 'Book1_B', row: 2, value: 0.42, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/2Ys_StackColLine', field: 'data-chart-data', title: 'a right-axis line on its own worksheet above patterned stacks',
-    cell: { column: 'Book2_B@2', row: 1, value: 0.75, linkedColumns: ['Book2_B@2'] },
-  },
-  {
-    file: 'originlab/EnergyDiagram', field: 'data-chart-data', title: 'energy level labels bound to their worksheet rows',
-    cell: { column: 'Book1_D@2', row: 1, value: 'Intermediate', linkedColumns: ['Book1_D@2'] },
-  },
-  {
-    file: 'originlab/RadialBub', field: 'data-chart-data', title: 'radial bubbles linked to spokes, rings and the source matrix',
-    cell: { column: 'Book1_C@2', row: 0, value: 91, linkedColumns: ['Book1_C@2'] },
-  },
-  {
-    file: 'originlab/MatrixBubble', field: 'data-chart-data', title: 'categorical bubbles sized and coloured by the worksheet',
-    cell: { column: 'Book2_C@2', row: 0, value: 70, linkedColumns: ['Book2_C@2'] },
-  },
-  {
-    file: 'originlab/ColormapLine', field: 'data-chart-data', title: 'line segments coloured from a third worksheet column',
-    cell: { column: 'Book1_C', row: 100, value: 0.95, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'iris', field: 'data-chart-data', title: 'iris fit bounds identified by their worksheet names',
-    cell: { column: 'Book2_I', row: 48, value: 2.5, linkedColumns: ['Book2_I'] },
-  },
-  {
-    file: 'iris', field: 'data-chart-data', title: 'iris observations growing past the original scatter range',
-    cell: { column: 'Book2_A', row: 50, value: 5.65, linkedColumns: ['Book2_A'] },
-    otherCells: { Book2_B: 1.85 },
-  },
-  {
-    file: 'fmri', field: 'data-chart-data', title: 'a time point shared by two means and both confidence bands',
-    cell: { column: 'Book2_A', row: 19, value: 19, linkedColumns: ['Book2_A'] },
-    otherCells: { Book2_B: -0.025, Book2_D: -0.045, Book2_E: -0.005, Book2_F: 0.035, Book2_H: 0.01, Book2_I: 0.06 },
-  },
-  {
-    file: 'fmri', field: 'data-chart-data', title: 'a fractional time point on a formerly integer worksheet axis',
-    cell: { column: 'Book2_A', row: 2, value: 2.375, linkedColumns: ['Book2_A'] },
-    widenedColumn: 'Book2_A',
-  },
-  {
-    file: 'tips', field: 'data-chart-data', title: 'numeric columns with attached errors',
-    cell: { column: 'Book2_C', row: 0, value: 0.84, linkedColumns: ['Book2_C'] },
-  },
-  {
-    file: 'penguins_box', field: 'data-chart-data', title: 'box observations and a whisker beyond the original bin range',
-    cell: { column: 'Book2_A', row: 0, value: 2501, linkedColumns: ['Book2_A'] },
-  },
-  {
-    file: 'originlab/Delaunay', markerGid: 'axes_0.lines_0', field: 'data-chart-data', title: 'a Delaunay mesh following its editable XY observations',
-    cell: { column: 'Book1_B', row: 44, value: 17.25, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/clusterscatters', markerGid: 'axes_0.lines_1', field: 'data-chart-data', title: 'scatter colours from numeric worksheet groups',
-    cell: { column: 'Book1_C', row: 0, value: 3, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/gLineSymbol', field: 'data-chart-data', title: 'worksheet groups controlling lines, symbols and legend entries',
-    cell: { column: 'Book1_C', row: 4, value: 'Extra group', linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/gLine', field: 'data-chart-data', title: 'worksheet groups controlling lines and legend entries',
-    cell: { column: 'Book1_C', row: 4, value: 'Extra group', linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/PosNegBar', field: 'data-chart-data', title: 'signed columns following a changed worksheet value',
-    cell: { column: 'Book1_B', row: 0, value: 1.65, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/g3DStackedBar', field: 'data-chart-data', title: 'a worksheet value under a grouped XYZ stack',
-    depthHeader: { column: 'Book1_D', field: 'comment', before: 'A', after: 'B', count: 13 },
-    cell: { column: 'Book1_C', row: 0, value: 137, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/2ZsXYZBars', field: 'data-chart-data', title: 'paired XYZ columns using independent depth scales',
-    cell: { column: 'Book1_D', row: 0, value: 11000, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/GL3DFloatBar', field: 'data-chart-data', title: 'a floating XYZ column bound to both worksheet endpoints',
-    depthHeader: { column: 'Book1_C', field: 'unit', before: '', after: 'kg', count: 6 },
-    cell: { column: 'Book1_C', row: 0, value: 15, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/3Dgradbars', field: 'data-chart-data', title: 'a height-coloured XYZ column sharing two categorical axes',
-    cell: { column: 'Book1_C', row: 0, value: 19.5, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/3DCylinder', field: 'data-chart-data', title: 'grouped cylinders following an edited categorical time point',
-    cell: { column: 'Book2_A', row: 0, value: '90 min', linkedColumns: ['Book2_A'] },
-  },
-  {
-    file: 'originlab/3DConLine', field: 'data-chart-data', title: 'connected cone tips sharing the edited worksheet height',
-    depthHeader: { column: 'Book34_B', field: 'label', before: '', after: 'Group Label', count: 8 },
-    cell: { column: 'Book34_B', row: 7, value: 6.3, linkedColumns: ['Book34_B'] },
-  },
-  {
-    file: 'originlab/3DBar2Plane', graphPage: 'Graph1', field: 'data-chart-data', title: 'two projected bar series following their shared worksheet spacing',
-    depthHeader: { column: 'Book1_B', field: 'comment', before: '', after: 'Measured bar', count: 8 },
-    cell: { column: 'Book1_A', row: 6, value: 7.5, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/2YsWaterfall3D', field: 'data-chart-data', title: 'a right-ordinate waterfall cell and depth on the shared camera',
-    depthHeader: { column: 'Book214_E', field: 'parameter', before: '1', after: '2.25', count: 8 },
-    cell: { column: 'Book214_E', row: 1, value: 17.4, linkedColumns: ['Book214_E'] },
-  },
-  {
-    file: 'originlab/3DXRD', field: 'data-chart-data', title: 'a projected band end with linked worksheet caption and group ink',
-    cell: { column: 'Book1_B', row: 448, value: 36, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/glStackedLineSymb', field: 'data-chart-data', title: 'a 3D error bar and its worksheet depth',
-    depthHeader: { column: 'Book1_B', field: 'comment', before: '100', after: '250', count: 12 },
-    cell: { column: 'Book1_C', row: 5, value: 150, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/waterfallcolorfill', field: 'data-chart-data', title: 'a colormapped waterfall peak with a shared colour scale',
-    depthHeader: { column: 'Book1_C', field: 'label', before: '602', after: '603', count: 6 },
-    cell: { column: 'Book1_C', row: 250, value: 940, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/waterfallinset', field: 'data-chart-data', title: 'a worksheet peak on its depth plane with an independent inset',
-    depthHeader: { column: 'Book1_C', field: 'label', before: '0.01', after: '0.030', count: 13 },
-    cell: { column: 'Book1_C', row: 1100, value: 48000, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/OffsetStackArea', field: 'data-chart-data', title: 'filled spectra moving together after a worksheet peak edit',
-    cell: { column: 'Book3_C', row: 15, value: 180, linkedColumns: ['Book3_C'] },
-  },
-  {
-    file: 'originlab/gStackedLines', field: 'data-chart-data', title: 'stacked spectra moving after a peak edit',
-    cell: { column: 'Book1_B', row: 270, value: 1470.37, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/BoxNWidth', field: 'data-chart-data', title: 'sample-size boxes in an embedded workbook report',
-    cell: { column: 'Book2_A@3', row: 5, value: 3.8, linkedColumns: ['Book2_A@3'] },
-  },
-  {
-    file: 'originlab/HorBox', field: 'data-chart-data', title: 'horizontal quartiles and a new worksheet outlier',
-    depthHeader: { column: 'Book1_A', field: 'label', before: '', after: 'Batch 1', count: 6 },
-    cell: { column: 'Book1_B', row: 1, value: 9.75, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/BoxStyle', markerGid: 'axes_0.lines_14', field: 'data-chart-data', title: 'quartile boxes with live component legend and outliers',
-    cell: { column: 'Book1_A', row: 0, value: 2, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/gradbars', field: 'data-chart-data', title: 'horizontal gradient bars following a changed worksheet maximum',
-    cell: { column: 'Book1_B', row: 3, value: 750, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/pColormapLine', field: 'data-chart-data', title: 'polar line with radius-bound colours',
-    cell: { column: 'Book1_B', row: 90, value: 28, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/MeanConnBox', field: 'data-chart-data', title: 'six connected worksheet means and their quartile boxes',
-    cell: { column: 'Book1_B', row: 0, value: 190, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/Schoeller', field: 'data-chart-data', title: 'worksheet-linked well profiles',
-    cell: { column: 'Book1_A', row: 4, value: 'P-05α', linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/Notch', field: 'data-chart-data', title: 'notched boxes with recalculated whiskers and outliers',
-    cell: { column: 'Book1_A', row: 0, value: 4.25, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/BoxHist', field: 'data-chart-data', title: 'a marginal histogram and five worksheet percentile references',
-    cell: { column: 'Book1_A', row: 0, value: 5277, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/IShape', field: 'data-chart-data', title: 'I-shaped boxes with worksheet-driven percentile marks',
-    cell: { column: 'Book1_A', row: 0, value: 89, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/BarStick', field: 'data-chart-data', title: 'horizontal observations in an originally empty bin',
-    cell: { column: 'Book1_A', row: 26, value: 3.025, linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/ScaSmoLines', field: 'data-chart-data', title: 'smoothed lines sharing worksheet observations',
-    cell: { column: 'Book1_B', row: 4, value: 1.4, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/ellipse', field: 'data-chart-data', title: 'worksheet-bound ellipse radii',
-    cell: { column: 'Book2_C', row: 0, value: 1.2, linkedColumns: ['Book2_C'] },
-  },
-  {
-    file: 'originlab/ErrorRectangle', field: 'data-chart-data', title: 'error rectangles with signed vertical radii',
-    cell: { column: 'Book1_D', row: 2, value: -9.5, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/MeanRef', field: 'data-chart-data', title: 'six spectra with individually styled markers',
-    cell: { column: 'Book2_C', row: 2, value: 1234, linkedColumns: ['Book2_C'] },
-  },
-  {
-    file: 'originlab/Ternary0at1node', field: 'data-chart-data', title: 'ternary scatter with three worksheet components',
-    depthHeader: { column: 'Book1_C', field: 'label', before: '', after: 'Carbon', count: 7 },
-    cell: { column: 'Book1_C', row: 2, value: 0.51, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/ColumnLine', field: 'data-chart-data', title: 'grouped columns with connected markers and errors',
-    cell: { column: 'Book1_A', row: 2, value: 'Week1', linkedColumns: ['Book1_A'] },
-  },
-  {
-    file: 'originlab/BarStyle', field: 'data-chart-data', title: 'grouped columns with worksheet row labels',
-    cell: { column: 'Book1_A', row: 1, value: '001', linkedColumns: ['Book1_A'] },
-    depthHeader: { column: 'Book1_B', field: 'unit', before: '', after: 'N', count: 6 },
-  },
-  {
-    file: 'originlab/RngLabelsHisto', field: 'data-chart-data', title: 'histogram with literal range labels',
-    cell: { column: 'Book1_A@2', row: 1, value: '粒径≤18', linkedColumns: ['Book1_A@2'] },
-  },
-  {
-    file: 'originlab/VarHist', field: 'data-chart-data', title: 'histogram with worksheet-bound bin widths',
-    cell: { column: 'Book1_F@2', row: 0, value: 3, linkedColumns: ['Book1_F@2'] },
-  },
-  {
-    file: 'originlab/2Ys_StackedCol', field: 'data-chart-data', title: 'stacked columns on independent left and right axes',
-    cell: { column: 'Book1_C', row: 0, value: 0.85, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/gStackedCol', field: 'data-chart-data', title: 'side-by-side stacked columns',
-    cell: { column: 'Book1_B', row: 0, value: 33, linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/YSharedDoubleX', field: 'data-chart-data', title: 'dual X edges sharing one worksheet trace',
-    cell: { column: 'Book1_C', row: 2, value: 3.75, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/XXXYPlanels', field: 'data-chart-data', title: 'three panels sharing one worksheet column',
-    depthHeader: { column: 'Book1_D', field: 'comment', before: '', after: 'Shared Y', count: 9 },
-    cell: { column: 'Book1_D', row: 2, value: 0.65, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/XXXYPlots', field: 'data-chart-data', title: 'shared worksheet row across three curves',
-    depthHeader: { column: 'Book2_D', field: 'comment', before: '', after: 'Shared Y', count: 5 },
-    cell: { column: 'Book2_D[0:8]', row: 3, value: 444.5, linkedColumns: ['Book2_D', 'Book2_D[0:9]', 'Book2_D[0:8]'] },
-  },
-  {
-    file: 'originlab/XPSArea', field: 'data-chart-data', title: 'one background sample shared by eight XPS peak areas',
-    cell: { column: 'Book1_D', row: 399, value: 18258.4, linkedColumns: ['Book1_D'] },
-  },
-  {
-    file: 'originlab/WindVectorStick', field: 'data-chart-data', title: 'wind vectors linked to worksheet directions and magnitudes',
-    cell: { column: 'Book4_C@2', row: 9, value: 90, linkedColumns: ['Book4_C@2'] },
-  },
-  {
-    file: 'originlab/arrow', field: 'data-chart-data', title: 'row arrows with two worksheet endpoints',
-    cell: { column: 'Book1_C', row: 0, value: 32772, linkedColumns: ['Book1_C'] },
-  },
-  {
-    file: 'originlab/gpyramid', field: 'data-chart-data', title: 'a shared group column in two pyramid panels',
-    cell: { column: 'Book1_B@2', row: 2, value: 'G1', linkedColumns: ['Book1_B@2'] },
-  },
-  {
-    file: 'originlab/Gantt', field: 'data-chart-data', title: 'task names and floating intervals in a grouped schedule',
-    cell: { column: 'Book1_B', row: 0, value: 'Edited item', linkedColumns: ['Book1_B'] },
-  },
-  {
-    file: 'originlab/XOffsetSym', field: 'data-chart-data', title: 'a measured uncertainty on offset scatter symbols',
-    cell: { column: 'Book1_E', row: 2, value: 3.45, linkedColumns: ['Book1_E'] },
-  },
-  { file: 'originlab/PolarHeatmap', field: 'data-chart-grid', title: 'annular matrix cells and angular worksheet labels' },
-  { file: 'originlab/HeatmapLabel', field: 'data-chart-grid', title: 'measurements and independently bound heatmap cell labels' },
-  { file: 'originlab/triHeatmap', field: 'data-chart-grid', title: 'visible and hidden data in a triangle heatmap' },
-  { file: 'originlab/WaferMap', field: 'data-chart-grid', title: 'missing wafer dies and their worksheet boundary' },
-  { file: 'flights', field: 'data-chart-grid', title: 'two opposite cells of a matrix heatmap' },
-  {
-    file: 'originlab/StackedColMultiP', graphPage: 'Graph2', field: 'data-chart-data', title: 'a missing stack segment at its original worksheet row',
-    cell: { column: 'Book1_D@2', row: 1, value: 0.2, linkedColumns: ['Book1_D@2'] },
-  },
-  { file: 'originlab/HeatmapGroup_Preview', graphPage: 'Graph4', field: 'data-chart-grid', title: 'one worksheet cell referenced by five graph pages' },
-  {
-    file: 'originlab/HeatmapGroup', field: 'data-chart-data', title: 'a worksheet row label on a grouped heatmap',
-    cell: { column: 'Book1_A', row: 0, value: 'sample A', linkedColumns: ['Book1_A'] },
-  },
-]) test(`edit and reopen ${sample.title} from the native Origin copy`, async ({ page, app }, info) => {
+// Each sample opens an isolated project and process. Playwright can shard
+// neighboring samples independently while keeping a single worker per runner.
+export function originWorksheets(samples: WorksheetSample[]) {
+  test.describe.configure({ mode: 'parallel' })
+  return samples.map(sample => ({
+    title: `edit and reopen ${sample.title} from the native Origin copy`,
+    run: async ({ page, app }: { page: Page; app: typeof startApp }, info: TestInfo) =>
+      editAndReopen(sample, page, app, info),
+  }))
+}
+
+async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof startApp, info: TestInfo) {
   if (sample.file === 'originlab/2Ys_StackedCol') info.setTimeout(info.timeout + 60_000)
   const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-worksheet-'))
   const instance = await app({ figures: project })
@@ -2102,4 +1735,4 @@ for (const sample of [
     await instance.stop()
     rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
-})
+}
