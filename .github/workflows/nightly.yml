@@ -206,6 +206,7 @@ jobs:
           python -c 'from tavotto.engine.pool import find_worker_python; import os, sys; assert os.path.samefile(find_worker_python(), sys.executable)'
           python -m pytest -q \
             tests/test_preview_fixed_title.py \
+            tests/test_constrained_layout_exports.py \
             tests/test_preview_font_paths.py::test_title_metrics_reuse_only_the_same_scalable_font_chain \
             tests/test_preview_font_paths.py::test_hidden_legend_still_repositions_without_painting_scratch_pixels \
             tests/test_preview_layout_geometry.py::test_pdf_math_legend_preview_and_hit_boxes_follow_the_export \
