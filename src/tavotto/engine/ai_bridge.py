@@ -2473,7 +2473,34 @@ def _run(
 
     agent_runs = [0]
 
+    def _reap_attempt(*, abort: bool) -> None:
+        if sess["exited"].is_set():
+            return
+        current = sess["proc"]
+        if abort:
+            _terminate(sess)
+        _await_exit(sess)
+        # The session stays available for undo. Do not keep the prompt/check
+        # pipe and stdout alive with it. Other users of _await_exit still have
+        # separate reader threads at that point and own their own streams.
+        for stream in (getattr(current, "stdin", None), getattr(current, "stdout", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError, AttributeError):
+                    pass  # broken pipe after cancellation or a non-file test double
+
     def _consume():
+        if sess["exited"].is_set():
+            return  # cancelled before _respawn started another attempt
+        try:
+            _consume_attempt()
+        finally:
+            # Task Core may catch a delivery/decoding error and discard the
+            # candidate without propagating it to _pump. Reap before it can.
+            _reap_attempt(abort=True)
+
+    def _consume_attempt():
         # `endpoint_backed`：这次是不是真的走第三方接口（判据问注入方自己，与 `_agent_caps` 同一条）——适配器据此决定
         # 某些失败码算不算数（Codex 的 404：官方登录下是「CLI 太旧不认识型号」，第三方接口下多半是地址错）
         st: dict = {
@@ -2536,7 +2563,7 @@ def _run(
                     if kind != "delta":  # delta only streams; transcript keeps final text
                         sess["transcript"].append({"kind": kind, "text": text})
                     emit("ai.delta", {"session": sid, "kind": kind, "text": text})
-            _await_exit(sess)
+            _reap_attempt(abort=False)
             if edit_stage is not None:
                 edit_stage.exited()
             if (
@@ -2750,8 +2777,7 @@ def _run(
                 },
             )
         except Exception as exc:  # noqa: BLE001
-            _terminate(sess)
-            _await_exit(sess)
+            _reap_attempt(abort=True)
             sess["status"] = "failed"
             sess["changed"] = False
             sess["diff"] = ""
