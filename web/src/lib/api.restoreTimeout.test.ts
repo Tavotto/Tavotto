@@ -65,3 +65,92 @@ for (const [name, read, expected] of cases) {
     expect(vi.getTimerCount()).toBe(0)
   })
 }
+
+it('首开的清单换一次连接，晚到的旧错误无效，后续刷新不复用这次机会', async () => {
+  vi.useFakeTimers()
+  setCurrentProjectId('A')
+  const recover = vi.fn()
+  setNoProjectHandler(recover)
+  armNoProjectRecovery({ startup: true })
+  let giveError!: (value: unknown) => void
+  const old = new Promise(resolve => { giveError = resolve })
+  const first = Response.json({}, { status: 409 })
+  first.json = () => old
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(Response.json({ panels: [], figures_dir: 'A' }))
+    .mockImplementationOnce(() => new Promise(() => {}))
+  vi.stubGlobal('fetch', request)
+  const pending = fetchPanels()
+  await vi.advanceTimersByTimeAsync(1_999)
+  expect(request).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  expect(request.mock.calls[1][0]).toBe(request.mock.calls[0][0])
+  await expect(pending).resolves.toMatchObject({ figures_dir: 'A' })
+  giveError({ code: 'no_project' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(recover).not.toHaveBeenCalled()
+  const normal = expect(fetchPanels()).rejects.toThrow('project_file_timeout')
+  await vi.advanceTimersByTimeAsync(29_999)
+  expect(request.mock.calls[2][1]?.signal?.aborted).toBe(false)
+  await vi.advanceTimersByTimeAsync(1)
+  await normal
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('两次都没回音时共享原来的时限，不反复排到队尾', async () => {
+  vi.useFakeTimers()
+  setCurrentProjectId('A')
+  armNoProjectRecovery({ startup: true })
+  const request = vi.fn<typeof fetch>(() => new Promise(() => {}))
+  vi.stubGlobal('fetch', request)
+  const results: unknown[] = []
+  const pending = fetchLayoutSessionResult('A').then(result => results.push(result))
+  await vi.advanceTimersByTimeAsync(29_999)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(results).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(results).toEqual([unavailable])
+  await pending
+  expect(request.mock.calls.every(([, init]) => init?.signal?.aborted)).toBe(true)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['A-B-A', 'reopen', 'no_project', 'expired'])('首次清单 %s 后不再发下一次', async kind => {
+  vi.useFakeTimers()
+  setCurrentProjectId('A')
+  setNoProjectHandler(vi.fn())
+  armNoProjectRecovery({ startup: true })
+  const request = vi.fn<typeof fetch>(() => new Promise(() => {}))
+  vi.stubGlobal('fetch', request)
+  if (kind === 'expired') await vi.advanceTimersByTimeAsync(15_001)
+  const outcome = expect(fetchPanels()).rejects.toThrow()
+  if (kind === 'A-B-A') {
+    setCurrentProjectId('B')
+    setCurrentProjectId('A')
+  }
+  if (kind === 'reopen') armNoProjectRecovery({ startup: true })
+  if (kind === 'no_project') {
+    request.mockResolvedValueOnce(Response.json({ code: 'no_project' }, { status: 409 }))
+    expect(await fetchLayoutSessionResult('A')).toEqual({ kind: 'unavailable', status: 409 })
+  }
+  await vi.advanceTimersByTimeAsync(kind === 'expired' ? 30_000 : 2_000)
+  expect(request).toHaveBeenCalledTimes(kind === 'no_project' ? 2 : 1)
+  await outcome
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([401, 403, 409, 503])('首读 HTTP %i 仍交由调用方判断，不算连接无响应', async status => {
+  vi.useFakeTimers()
+  setCurrentProjectId('A')
+  armNoProjectRecovery({ startup: true })
+  const get = vi.fn(async () => Response.json({}, { status }))
+  vi.stubGlobal('fetch', get)
+  expect(await fetchLayoutSessionResult()).toEqual({ kind: 'unavailable', status })
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(get).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
+})

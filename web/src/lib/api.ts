@@ -9,6 +9,7 @@ import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { BOOT_REQUEST_TIMEOUT_MS, readStartup, STARTUP_PROBE_TIMEOUT } from '@/lib/startupProbe'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import { currentReviewLine } from '@/lib/reviewLine'
@@ -405,7 +406,7 @@ export function backendCodeMsg(
  */
 let noProjectHandler: (() => void) | null = null
 /** 一次认领只恢复一次。A → B → A 时，同一个项目 id 也已是另一次认领。 */
-let recovery = { fired: false }
+let recovery: { fired: boolean; startup?: { until: number; started: Set<string> } } = { fired: false }
 
 /** 必须在发送前捕获。等到读取完错误体再问当前项目，会把旧请求的 409 算给新项目。 */
 function projectClaim(pj: string | null = currentProjectId(), signal?: AbortSignal | null) {
@@ -417,8 +418,9 @@ export function setNoProjectHandler(fn: (() => void) | null): void {
 }
 
 /** 重新认领到项目后调用：下一次项目失效时还要能把用户送回选择器 */
-export function armNoProjectRecovery(): void {
+export function armNoProjectRecovery(opts?: { startup: true }): void {
   recovery = { fired: false }
+  if (opts?.startup) recovery.startup = { until: performance.now() + BOOT_REQUEST_TIMEOUT_MS, started: new Set() }
 }
 
 /**
@@ -1321,8 +1323,24 @@ async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T
 
 // 清单和恢复证据同样可能卡在连接池或响应体。只限定这一批只读请求；
 // 请求与 JSON 读取共用同一时限，过期回复不能触发 no_project。
-function projectMetadata<T>(url: string, pj?: string | null) {
-  return projectFileRequest(signal => jsonFetch<T>(url, { signal }, pj))
+async function projectMetadata<T>(url: string, pj = currentProjectId()): Promise<T> {
+  const read = (signal: AbortSignal) => jsonFetch<T>(url, { signal }, pj)
+  const startup = recovery.startup
+  const path = url.split('?')[0]
+  if (!startup || !pj || pj !== currentProjectId() || startup.started.has(path) || performance.now() >= startup.until) {
+    return projectFileRequest(read)
+  }
+  // 只在冷启动对每类清单的第一次请求留一次换连接的机会。总时限仍为 30 s。
+  // 后续分页、刷新、连接池拥挤时的补问均按正常时限，不能反复退回队尾。
+  startup.started.add(path)
+  const owner = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  try {
+    return await readStartup(read, 2_000)
+  } catch (e) {
+    if (e !== STARTUP_PROBE_TIMEOUT || !owner.still() || recovery.fired) throw e
+    return readStartup(read, deadline - performance.now())
+  }
 }
 
 /**
