@@ -46,11 +46,4 @@ done
 [[ "$part" != stop ]] || exit 0
 tail -5 "$control/progress.log"
 [[ "$(<"$control/exit")" == 0 ]]
-"$py" - "$report/report.json" "${TARGET_SHA:?missing checkout hash}" <<'PY'
-import json, sys
-from pathlib import Path
-result = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-if (result["sha"] != sys.argv[2] or result["qualified"] is not True
-    or result["smoke"] is not False or result["failures"] != []):
-    sys.exit("Missing or mismatched browser qualification")
-PY
+"$py" "$(dirname "$0")/browser_soak.py" --verify "$report" "${TARGET_SHA:?missing checkout hash}"

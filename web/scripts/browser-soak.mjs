@@ -53,6 +53,10 @@ async function wait(read, reason) {
 }
 
 async function send(event, data = {}) {
+  if (event === 'done' || (data.i >= 0 && ['interrupt', 'stable', 'cycle'].includes(event))) {
+    const figure = panel()
+    data.view = [useDocumentStore.getState().documentId, figure?.id, figure?.figureSnapshot?.snapshotId]
+  }
   const response = await fetch('/api/mixed-soak', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event, ...data }),
     signal: AbortSignal.timeout(60_000),

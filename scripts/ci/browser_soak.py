@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUPERVISOR = ROOT / "workerd/target/release/tavotto-workerd"
 CYCLES, WARMUP, EDITS, PERIOD_MS = 120, 8, 10, 240_000
 ENDPOINT = "/api/mixed-soak"
+PROJECTS = ("a", "b")
 METRICS = ("ink", "exact", "nextFrame", "http", "gap")
 ROLES = ("host", "app_children", "browser")
 ROLE_MEMORY = tuple(f"{r}_pss_kib" for r in ROLES)
@@ -47,6 +48,79 @@ def append(path, row):
         print(json.dumps({"ms": time.monotonic_ns() / 1e6, **row}, allow_nan=False), file=stream)
 
 
+def read_projects(tmp):
+    """Reopen both autosaves and exact PDF/SVG pairs without access to browser state."""
+    from tavotto.engine import config, documentformat, documents, layoutdir, patchspec, svgstore
+
+    slots = documentformat.autosave_dir(tmp / "TAVOTTO_DATA_DIR" / "layouts")
+    paths = {p.stem: p for p in slots.glob("*.json") if p.is_file() and not p.is_symlink()}
+    rr.require(len(paths) == 2, "disk_autosaves")
+    pairs = []
+    for name in PROJECTS:
+        project = tmp / name
+        store = documentformat.named_dir(config.project_store_dir(project))
+        entries = layoutdir.list_layouts(store)
+        rr.require(len(entries) == 1, "disk_layout_count")
+        entry = entries[0]
+        rr.require(entry.state == layoutdir.DIR and not entry.problem, "disk_layout")
+        doc_id = (entry.manifest or {}).get("doc_id")
+        rr.require(doc_id in paths, "disk_binding")
+        layout = documents.validate_document(documents.loads_document(entry.read_path.read_bytes()))
+        slot = documents.validate_document(documents.loads_document(paths.pop(doc_id).read_bytes()))
+        # The autosave and named file have independent save times. All editable content
+        # and references must agree, including the project, canvas and object identities.
+        for doc in (layout, slot):
+            doc.pop("updatedAt", None)
+        content = rr.digest(layout)
+        rr.require(rr.digest(slot) == content, "disk_working_copy")
+        (canvas,) = layout["canvases"]
+        (panel,) = canvas["objects"]
+        rr.require(
+            canvas["id"] == layout["activeCanvasId"]
+            and panel["type"] == "panel"
+            and panel["fileId"] == soak.SIMPLE_PANEL,
+            "disk_panel",
+        )
+        edits = panel["overrides"]
+        sizes = [
+            e["value"]
+            for e in edits
+            if e.get("gid") == "axes_0.title" and e.get("prop") == "fontsize"
+        ]
+        rr.require(len(sizes) == 1, "disk_title")
+        ref = panel["figureSnapshot"]
+        record = svgstore.load_document_snapshot(
+            project,
+            ref,
+            source_id=soak.SIMPLE_PANEL,
+            patch_hash=patchspec.patch_hash(edits),
+            storage_root=store / svgstore.STORE_DIRNAME,
+        )
+        rr.require(record is not None, "disk_snapshot")
+        pairs.append(
+            dict(
+                doc=doc_id,
+                panel=panel["id"],
+                snapshot=ref["snapshotId"],
+                size=sizes[0],
+                content=content,
+                pdf=hashlib.sha256(record["pdf"]).hexdigest(),
+                svg=hashlib.sha256(record["svg"]).hexdigest(),
+            )
+        )
+    return pairs
+
+
+def disk_evidence(tmp):
+    # Only fixed failure labels leave the disposable directory.
+    try:
+        return read_projects(tmp)
+    except rr.CheckError as exc:
+        return {"error": exc.code}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"error": "disk_unreadable"}
+
+
 def serve(tmp, web, port, smoke):
     """Only available in this disposable test process. The normal authentication guard applies."""
     from flask import request
@@ -59,7 +133,7 @@ def serve(tmp, web, port, smoke):
     charts = tmp / "charts"
     charts.mkdir()
     projects = []
-    for name in ("a", "b"):
+    for name in PROJECTS:
         projects.append(str(shutil.copytree(soak.DEFAULT_FIGURES, tmp / name)))
     cycles, warmup = (2, 1) if smoke else (CYCLES, WARMUP)
     lock = threading.Lock()
@@ -71,10 +145,19 @@ def serve(tmp, web, port, smoke):
         if not 0 < (request.content_length or 0) <= 65_536:
             return "", 413
         data = request.get_json()
-        if not isinstance(data, dict) or "ms" in data:
+        if not isinstance(data, dict) or "ms" in data or "disk" in data:
             return "", 400
         event = data.get("event")
         with lock:
+            if event == "done" or (
+                event in {"interrupt", "stable", "cycle"} and data.get("i", -1) >= 0
+            ):
+                data["disk"] = disk_evidence(tmp)
+                if isinstance(data["disk"], dict):
+                    append(
+                        tmp / "events.jsonl", {"event": "failed", "reason": data["disk"]["error"]}
+                    )
+                    return "", 500
             if event == "interrupt":
                 if count >= cycles + warmup or data.get("i") != count - warmup:
                     return "", 409
@@ -321,6 +404,46 @@ def verify_window(samples, end, check):
     return {k: statistics.median(r[k] for r in rows) for k in RESOURCES}
 
 
+def verify_documents(event, sizes, current, previous, check):
+    """Link the saved view to both on-disk projects through switch, idle and shutdown."""
+    kind = event["event"]
+    rows = event.get("disk")
+    if isinstance(rows, dict) and rows.get("error"):
+        check(False, rows["error"])
+        return None
+    if not isinstance(rows, list) or len(rows) != 2:
+        check(False, "disk_missing")
+        return None
+    if not all(
+        isinstance(r, dict)
+        and all(isinstance(r.get(k), str) and r[k] for k in ("doc", "panel"))
+        and all(
+            isinstance(r.get(k), str) and re.fullmatch(r"[0-9a-f]{64}", r[k])
+            for k in ("content", "snapshot", "pdf", "svg")
+        )
+        and type(r.get("size")) in (int, float)
+        for r in rows
+    ):
+        check(False, "disk_identity")
+        return None
+    check(rows[0]["doc"] != rows[1]["doc"], "disk_identity")
+    check([r["size"] for r in rows] == sizes, "disk_size")
+    if previous is not None:
+        if kind == "interrupt":
+            check(rows[1 - current] == previous[1 - current], "disk_inactive")
+            check(
+                all(a[k] == b[k] for a, b in zip(rows, previous) for k in ("doc", "panel")),
+                "disk_binding",
+            )
+        else:
+            check(rows == previous, "disk_changed")
+    if kind != "closed":
+        visible = current if kind in ("interrupt", "done") else 1 - current
+        row = rows[visible]
+        check(event.get("view") == [row["doc"], row["panel"], row["snapshot"]], "disk_view")
+    return rows
+
+
 def validate(events, samples, status, *, smoke=False):
     """Missing observations and partial runs are failures. Short integration runs never qualify."""
     cycles, warmup = (2, 1) if smoke else (CYCLES, WARMUP)
@@ -353,12 +476,14 @@ def validate(events, samples, status, *, smoke=False):
         names.extend((event, i) for event in ("edits", "interrupt", "stable"))
         if i >= 0:
             names.append(("cycle", i))
-    names.append(("done", None))
+    names.extend([("done", None), ("closed", None)])
     if [(e["event"], e.get("i")) for e in events] != names:
         failed.append("incomplete_or_repeated_cycle")
+        if events and events[-1]["event"] == "failed" and events[-1].get("reason"):
+            failed.append(events[-1]["reason"])
         return result
     science(events[0])
-    counts = [e["workers"] for e in events]
+    counts = [e["workers"] for e in events[:-1]]
     check(
         all(0 <= c["live"] <= c["capacity"] and c["capacity"] > 0 for c in counts), "worker_limit"
     )
@@ -377,10 +502,15 @@ def validate(events, samples, status, *, smoke=False):
     stable = []
     tasks = []
     current, want = 0, 0
-    for event in events[1:-1]:
+    pair = None
+    disk_checks = 0
+    for event in events[1:-2]:
         i = event["i"]
         sequence = i + warmup
         kind = event["event"]
+        if i >= 0 and kind != "edits":
+            pair = verify_documents(event, size, current, pair, check)
+            disk_checks += int(pair is not None)
         if kind == "edits":
             current = sequence % 2
             check(len(event["edits"]) == EDITS, "edit_count")
@@ -446,7 +576,11 @@ def validate(events, samples, status, *, smoke=False):
             if window:
                 windows.append(window)
 
-    done = events[-1]
+    done = events[-2]
+    for event in events[-2:]:
+        pair = verify_documents(event, size, current, pair, check)
+        disk_checks += int(pair is not None)
+    result["disk_checks"] = disk_checks
     check(size == done["sizes"], "last_edit")
     checkpoint(done["state"], size[current])
     check(samples and any(s["metrics"] for s in samples), "no_sampling")
@@ -506,9 +640,63 @@ def validate(events, samples, status, *, smoke=False):
     return result
 
 
+def exit_receipt(report, samples):
+    """Keep the attempt, cleanup outcome and sampling stream together at shutdown."""
+    return {
+        **{k: report[k] for k in ("sha", "run_id", "run_attempt", "mode", "status")},
+        "resources_sha256": hashlib.sha256(samples).hexdigest(),
+    }
+
+
+def summarize_evidence(out, report, *, smoke):
+    """Derive the report and its digests from the same bytes, including failed runs."""
+    events = (out / "events.jsonl").read_bytes()
+    samples = (out / "resources.jsonl").read_bytes()
+    rows = [json.loads(line) for line in events.splitlines()]
+    if rows and rows[-1]["event"] == "closed":
+        rr.require(rows[-1].get("receipt") == exit_receipt(report, samples), "wrong_receipt")
+    results = validate(
+        rows,
+        [json.loads(line) for line in samples.splitlines()],
+        report["status"],
+        smoke=smoke,
+    )
+    results["evidence_sha256"] = {
+        "events.jsonl": hashlib.sha256(events).hexdigest(),
+        "resources.jsonl": hashlib.sha256(samples).hexdigest(),
+    }
+    return results
+
+
+def verify_run(out, target):
+    """The finishing step must replay a complete record of this very attempt."""
+    report = json.loads((out / "report.json").read_bytes())
+    rr.require(bool(target) and report["sha"] == target, "wrong_revision")
+    for field, variable in (
+        ("run_id", "GITHUB_RUN_ID"),
+        ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+        ("mode", "LAB_MODE"),
+    ):
+        rr.require(
+            report.get(field) and report[field] == os.environ.get(variable), "wrong_" + field
+        )
+    rr.require(
+        report["smoke"] is False and report["qualified"] is True and report["failures"] == [],
+        "not_qualified",
+    )
+    for name in ("events.jsonl", "resources.jsonl"):
+        path = out / name
+        rr.require(path.is_file() and not path.is_symlink(), "missing_evidence")
+    result = summarize_evidence(out, report, smoke=False)
+    rr.require(result["qualified"] and not result["failures"], "replay_failed")
+    rr.require(rr.digest(result) == rr.digest({k: report[k] for k in result}), "evidence_changed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--web", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--web", type=Path)
+    mode.add_argument("--verify", nargs=2, metavar=("EVIDENCE_DIR", "TARGET_SHA"))
     parser.add_argument("--browser", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument(
@@ -517,6 +705,9 @@ def main():
     parser.add_argument("--serve", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.verify:
+        verify_run(Path(args.verify[0]), args.verify[1])
+        return 0
     web = args.web.resolve()
     if args.serve:
         serve(args.serve, web, args.port, args.smoke)
@@ -562,18 +753,21 @@ def main():
             tmp = Path(work)
             try:
                 launch(tmp, web, browser, args.smoke, status, out.parent / "control" / "stop")
+                # Only the parent can supply this receipt, after the browser and service exit.
+                if status.get("shutdown") and status["survivors"] == 0:
+                    path = tmp / "events.jsonl"
+                    rows = read_rows(path)
+                    if rows and rows[-1]["event"] == "done":
+                        receipt = exit_receipt(report, (tmp / "resources.jsonl").read_bytes())
+                        append(
+                            path,
+                            {"event": "closed", "disk": disk_evidence(tmp), "receipt": receipt},
+                        )
             finally:
                 for name in ("events.jsonl", "resources.jsonl"):
                     if (tmp / name).is_file():
                         shutil.copyfile(tmp / name, out / name)
-        report.update(
-            validate(
-                read_rows(out / "events.jsonl"),
-                read_rows(out / "resources.jsonl"),
-                status,
-                smoke=args.smoke,
-            )
-        )
+        report.update(summarize_evidence(out, report, smoke=args.smoke))
     except Exception as exc:
         report["failures"] = [getattr(exc, "code", None) or type(exc).__name__]
         raise

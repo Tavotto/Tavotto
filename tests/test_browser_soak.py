@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -19,6 +21,7 @@ def timeline():
     events = [{"event": "start", "ms": 1, **science}]
     resources = []
     size = [9, 9]
+    revisions = [0, 0]
     epoch = 8 * 240_000
 
     def checkpoint(at):
@@ -33,6 +36,17 @@ def timeline():
             elements=1081,
             **science,
         )
+
+    def disk(project):
+        return {
+            "size": size[project],
+            "doc": f"d_{project}",
+            "panel": f"p_{project}",
+            **{
+                k: f"{(revisions[project] + 1) * 10 + j:064x}"
+                for j, k in enumerate(("snapshot", "pdf", "svg", "content"))
+            },
+        }
 
     for seq in range(128):
         i = seq - 8
@@ -126,6 +140,21 @@ def timeline():
     )
     for e in events:
         e["workers"] = {"live": 5, "capacity": 7}
+    # Only the controller observes the already closed processes.
+    events.append(dict(event="closed", ms=epoch + 28_800_120))
+    size = [9, 9]
+    for e in events:
+        if e["event"] == "edits":
+            current = (e["i"] + 8) % 2
+            size[current] = e["edits"][-1]["target"]
+            revisions[current] = e["i"] + 8
+        if e.get("i", 0) < 0 or e["event"] in ("start", "edits"):
+            continue
+        e["disk"] = [disk(0), disk(1)]
+        if e["event"] != "closed":
+            seen = current if e["event"] in ("interrupt", "done") else 1 - current
+            row = e["disk"][seen]
+            e["view"] = [row["doc"], row["panel"], row["snapshot"]]
     return events, resources, dict(deny=401, shutdown=True, survivors=0)
 
 
@@ -133,6 +162,7 @@ def test_requires_all_cycles_and_both_clocks(timeline):
     report = mix.validate(*timeline)
     assert report["qualified"] and not report["failures"]
     assert report["edits"] == 1200 and report["faults"]["recovered"] == 128
+    assert report["disk_checks"] == 362
     assert not mix.validate(*timeline, smoke=True)["qualified"]
 
 
@@ -148,6 +178,11 @@ def test_requires_all_cycles_and_both_clocks(timeline):
         ("edit", "nextFrame", 0, "timing"),
         ("edit", "exact", 150, "timing_order"),
         ("state", "size", 15, "persisted_size"),
+        ("cycle", "view", None, "disk_view"),
+        ("done", "disk", {}, "disk_missing"),
+        ("closed", "disk", [None, "empty"], "disk_identity"),
+        ("closed", "disk", [{}, {}], "disk_identity"),
+        ("closed", "disk", {"error": "disk_snapshot"}, "disk_snapshot"),
         ("state", "history", 1, "retained_history"),
         ("state", "byKey", 2, "retained_byKey"),
         ("fault", "recovered", False, "fault_recovered"),
@@ -176,6 +211,128 @@ def test_no_partial_qualification(timeline, section, key, value, failure):
     rows[section][key] = value
     r = mix.validate(events, samples, status)
     assert not r["qualified"] and failure in r["failures"]
+
+
+@pytest.mark.parametrize("missing", ("both_projects", "after_shutdown"))
+def test_no_qualification_from_browser_memory_alone(timeline, missing):
+    events, samples, status = copy.deepcopy(timeline)
+    if missing == "both_projects":
+        for e in events:
+            e.pop("disk", None)
+    else:
+        events = [e for e in events if e["event"] != "closed"]
+    assert not mix.validate(events, samples, status)["qualified"]
+
+
+@pytest.fixture
+def persisted(tmp_path):
+    """Real document containers and snapshot reader. Blobs test integrity only."""
+    from tavotto.engine import config, documentformat, figcapture, layoutdir, patchspec, svgstore
+
+    slots = documentformat.autosave_dir(tmp_path / "TAVOTTO_DATA_DIR" / "layouts", create=True)
+    for index, name in enumerate(("a", "b")):
+        folder = tmp_path / name
+        folder.mkdir()
+        store = config.project_store_dir(folder)
+        store.mkdir()
+        source = "Fig1_kinetics.pdf"
+        doc_id = "d_" + name
+        edits = [dict(gid="axes_0.title", prop="fontsize", value=12.5 + index)]
+        patch = patchspec.patch_hash(edits)
+        pdf = b"%PDF-test-" + name.encode()
+        receipt = dict(
+            receipt_id="sha256:" + name * 64,
+            receipt_identity="sha256:" + "c" * 64,
+            generation=1,
+            source_revision="test",
+        )
+        artifact = figcapture.SourceArtifact(
+            source_id=source,
+            origin=figcapture.ORIGIN_EXECUTION,
+            kind="pdf",
+            bytes_sha256=hashlib.sha256(pdf).hexdigest(),
+            size_bytes=len(pdf),
+            receipt_id=receipt["receipt_id"],
+            receipt_identity=receipt["receipt_identity"],
+            generation=1,
+            patch_hash=patch,
+        )
+        proof = svgstore.save(
+            folder,
+            source,
+            patch,
+            pdf=pdf,
+            svg=b"<svg/>",
+            artifact=artifact.to_payload(),
+            receipt=receipt,
+            static_sha256="d" * 64,
+            storage_root=store / svgstore.STORE_DIRNAME,
+        )
+        panel = dict(
+            id="obj_" + name,
+            type="panel",
+            fileId=source,
+            overrides=edits,
+            figureSnapshot=proof["snapshot_ref"],
+        )
+        doc = dict(
+            schema=3,
+            project=dict(id="project_" + name),
+            canvases=[dict(id="c", objects=[panel])],
+            activeCanvasId="c",
+            updatedAt=1,
+        )
+        layoutdir.write(store, "figure", doc, doc_id=doc_id, enable_new=True)
+        (slots / (doc_id + ".json")).write_bytes(json.dumps(dict(doc, updatedAt=2)).encode())
+    return tmp_path, slots
+
+
+@pytest.mark.parametrize("kind", ("pdf", "svg"))
+def test_disk_receipt_reads_both_figures_after_close(persisted, kind):
+    from tavotto.engine import config, svgstore
+
+    root, _ = persisted
+    saved = mix.read_projects(root)
+    assert [(r["doc"], r["size"]) for r in saved] == [("d_a", 12.5), ("d_b", 13.5)]
+    store = config.project_store_dir(root / "b") / svgstore.STORE_DIRNAME
+    blob = store / "blobs" / (saved[1][kind] + "." + kind)
+    blob.write_bytes(blob.read_bytes()[:-1])
+    assert mix.disk_evidence(root) == {"error": "disk_snapshot"}
+
+
+def test_rejects_stale_snapshot_even_with_matching_autosave(persisted):
+    from tavotto.engine import config, documents, layoutdir
+
+    root, slots = persisted
+    slot = slots / "d_a.json"
+    doc = documents.loads_document(slot.read_bytes())
+    doc["canvases"][0]["objects"][0]["overrides"][0]["value"] = 11
+    slot.write_bytes(json.dumps(doc).encode())
+    assert mix.disk_evidence(root) == {"error": "disk_working_copy"}
+    layoutdir.write(
+        config.project_store_dir(root / "a"), "figure", doc, doc_id="d_a", enable_new=True
+    )
+    assert mix.disk_evidence(root) == {"error": "disk_snapshot"}
+
+
+@pytest.mark.parametrize(
+    ("stage", "key", "reason"),
+    [
+        ("interrupt", "doc", "disk_binding"),
+        ("interrupt", "content", "disk_inactive"),
+        ("stable", "pdf", "disk_changed"),
+        ("cycle", "snapshot", "disk_changed"),
+        ("closed", "svg", "disk_changed"),
+        ("closed", "size", "disk_size"),
+    ],
+)
+def test_disk_pair_must_follow_edits_and_remain_through_shutdown(timeline, stage, key, reason):
+    events, samples, status = copy.deepcopy(timeline)
+    row = next(e for e in reversed(events) if e["event"] == stage)
+    # The last cycle edits project b. Project a must retain its previous proof.
+    row["disk"][0][key] = 99 if key == "size" else "a" * 64
+    result = mix.validate(events, samples, status)
+    assert not result["qualified"] and reason in result["failures"]
 
 
 def test_missing_or_replayed_evidence(timeline):
@@ -383,6 +540,66 @@ def test_long_run_uses_clean_source_and_only_this_attempts_verified_fonts(tmp_pa
     assert (source / entry).read_bytes() == b"changed by another test"
 
 
+def write_timeline(out, timeline):
+    events, samples, status = timeline
+    meta = dict(sha="a" * 40, run_id="81", run_attempt="4", mode="weekly", status=status)
+    raw = "".join(json.dumps(row) + "\n" for row in samples).encode()
+    (out / "resources.jsonl").write_bytes(raw)
+    receipt = dict(meta, resources_sha256=hashlib.sha256(raw).hexdigest())
+    rows = [*events[:-1], dict(events[-1], receipt=receipt)]
+    (out / "events.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    result = mix.summarize_evidence(out, meta, smoke=False)
+    assert result["qualified"]
+    return dict(result, **meta)
+
+
+def test_replay_checks_the_raw_rows_and_the_claimed_metrics(tmp_path, timeline, monkeypatch):
+    monkeypatch.setenv("GITHUB_RUN_ID", "81")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "4")
+    monkeypatch.setenv("LAB_MODE", "weekly")
+    result = write_timeline(tmp_path, timeline)
+    sha = result["sha"]
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(result), encoding="utf-8")
+    mix.verify_run(tmp_path, sha)
+    # An old bundle cannot be used for a retry by updating the report alone.
+    with monkeypatch.context() as retry:
+        retry.setenv("GITHUB_RUN_ATTEMPT", "5")
+        report.write_text(json.dumps(dict(result, run_attempt="5")), encoding="utf-8")
+        with pytest.raises(mix.rr.CheckError, match="wrong_receipt"):
+            mix.verify_run(tmp_path, sha)
+    report.write_text(json.dumps(result), encoding="utf-8")
+    events = tmp_path / "events.jsonl"
+    original = events.read_bytes()
+    # Losing just one checkpoint must fail even if the stored hashes are recomputed.
+    short = original[: original.rfind(b"\n", 0, -1) + 1]
+    events.write_bytes(short)
+    forged = copy.deepcopy(result)
+    forged["evidence_sha256"][events.name] = hashlib.sha256(short).hexdigest()
+    report.write_text(json.dumps(forged), encoding="utf-8")
+    with pytest.raises(mix.rr.CheckError, match="replay_failed"):
+        mix.verify_run(tmp_path, sha)
+    events.write_bytes(original)
+    report.write_text(json.dumps(dict(result, disk_checks=10)), encoding="utf-8")
+    with pytest.raises(mix.rr.CheckError, match="evidence_changed"):
+        mix.verify_run(tmp_path, sha)
+    report.write_text(json.dumps(result), encoding="utf-8")
+    # Same reported latency, different evidence.
+    events.write_bytes(b" " + original)
+    with pytest.raises(mix.rr.CheckError, match="evidence_changed"):
+        mix.verify_run(tmp_path, sha)
+    events.write_bytes(original)
+    samples = tmp_path / "resources.jsonl"
+    samples.write_bytes(samples.read_bytes() + b" ")
+    with pytest.raises(mix.rr.CheckError, match="wrong_receipt"):
+        mix.verify_run(tmp_path, sha)
+    samples.unlink()
+    with pytest.raises(mix.rr.CheckError, match="missing_evidence"):
+        mix.verify_run(tmp_path, sha)
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux-only Actions job")
 @pytest.mark.parametrize(
     ("exit_code", "change"),
@@ -392,27 +609,39 @@ def test_long_run_uses_clean_source_and_only_this_attempts_verified_fonts(tmp_pa
         (0, {"qualified": False}),
         (0, {"smoke": True}),
         (0, {"sha": "b" * 40}),
+        (0, {"run_id": "82"}),
+        (0, {"run_attempt": "3"}),
+        (0, {"mode": "release"}),
+        (0, {"disk_checks": 0}),
+        (0, {"evidence_sha256": {}}),
         (0, {"failures": ["recovery_output"]}),
     ],
 )
-def test_job_requires_exit_code_and_matching_qualification(tmp_path, exit_code, change):
-    import json
+def test_job_requires_exit_code_and_matching_qualification(tmp_path, exit_code, change, timeline):
     import os
     import subprocess
 
     root = tmp_path / "job files"
     for sub in ("control", "evidence", "venv/bin"):
         (root / sub).mkdir(parents=True)
-    (root / "venv/bin/python").symlink_to(sys.executable)
+    (root / "venv/bin/python").write_text('#!/bin/sh\nexec "$TEST_PYTHON" "$@"\n', encoding="utf-8")
+    (root / "venv/bin/python").chmod(0o700)
     (root / "control/pid").write_text(str(os.getpid()))
     (root / "control/progress.log").touch()
     (root / "control/exit").write_text(str(exit_code))
-    data = dict(sha="a" * 40, qualified=True, smoke=False, failures=[])
+    data = write_timeline(root / "evidence", timeline)
     data.update(change)
     (root / "evidence/report.json").write_text(json.dumps(data))
     result = subprocess.run(
         ["bash", mix.ROOT / "scripts/ci/browser_soak_job.sh", root, "finish"],
-        env={**os.environ, "TARGET_SHA": "a" * 40},
+        env={
+            **os.environ,
+            "TEST_PYTHON": sys.executable,
+            "TARGET_SHA": "a" * 40,
+            "GITHUB_RUN_ID": "81",
+            "GITHUB_RUN_ATTEMPT": "4",
+            "LAB_MODE": "weekly",
+        },
         timeout=30,
         check=False,
     )
