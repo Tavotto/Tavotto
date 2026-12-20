@@ -11,7 +11,7 @@
 4. 那条 status 写明 Lab 验的就是这次 run（描述末尾的 `source_run=<id>`，由 ci-infra 写）。
 
 哪次演练由 `--run-id` 给，或写在正式 tag 的附注里（单独一行 `rehearsal-run: <id>`，`--tag` 去读）。
-目前 `release.yml::trust` **只报告**这个答案，不据此改变发布方式。
+`release.yml::trust` 的「走哪条路」一步读这个答案：开关没开时正式发布照走完整路径。
 
 纯标准库。取数走 `gh api`，判断是纯函数 `evaluate`，用例见 tests/test_release_reuse.py。
 """
@@ -223,7 +223,11 @@ def main(argv: list[str] | None = None) -> int:
             fh.write("## 能否复用演练产物\n\n" + "\n".join(lines) + "\n")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as fh:
-            fh.write(f"reuse={str(result['reuse']).lower()}\nlab_run_id={result['lab_run_id']}\n")
+            fh.write(
+                f"reuse={str(result['reuse']).lower()}\n"
+                f"source_run_id={run_id if result['reuse'] else ''}\n"
+                f"lab_run_id={result['lab_run_id']}\n"
+            )
     return 0
 
 
