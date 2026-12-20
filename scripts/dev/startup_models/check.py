@@ -540,6 +540,42 @@ def cases():
     ]:
         yield "LayerPairing", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        ReadSave=True,
+        ReadSwitch=True,
+        ReadIdle=True,
+        ReadLast=True,
+        ReadExit=True,
+        Both=True,
+        CheckView=True,
+        NeedExit=True,
+        MatchRun=True,
+        BindReceipt=True,
+        Replay=True,
+        Compare=True,
+        AllowClean=True,
+        Deadline=True,
+    )
+    inv = "AllSamples Exited ThisRun Useful"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("after-save", dict(ReadSave=False), "AllSamples"),
+        ("after-switch", dict(ReadSwitch=False), "AllSamples"),
+        ("before-next", dict(ReadIdle=False), "AllSamples"),
+        ("last-open", dict(ReadLast=False), "AllSamples"),
+        ("after-exit", dict(ReadExit=False), "AllSamples"),
+        ("active-only", dict(Both=False), "AllSamples"),
+        ("memory-only", dict(CheckView=False), "AllSamples"),
+        ("summary-before-exit", dict(NeedExit=False), "Exited"),
+        ("old-run", dict(MatchRun=False), "ThisRun"),
+        ("retry-label", dict(BindReceipt=False), "ThisRun"),
+        ("digest-only", dict(Replay=False), "ThisRun"),
+        ("changed-metric", dict(Compare=False), "ThisRun"),
+        ("refuse-all", dict(AllowClean=False), "Useful"),
+        ("no-timeout", dict(Deadline=False), "Settles"),
+    ]:
+        yield "SoakQualification", tag, base | change, inv, "Settles", result
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""
