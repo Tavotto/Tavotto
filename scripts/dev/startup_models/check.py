@@ -95,6 +95,31 @@ def cases():
     ]:
         yield "PublishHandshake", tag, base | change, inv, "Progress", result
     base = dict(
+        HoldCleanup=True,
+        RespectLock=True,
+        RequireValue=True,
+        DropOpposite=True,
+        CheckAlive=True,
+        KeepLive=True,
+        Staged=True,
+        DropTemp=True,
+        CanFinish=True,
+    )
+    inv = "Atomic NewStays OnlyCurrent BeforeReplace NoDeadStatus NoTemp"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("unlock-before-delete", dict(HoldCleanup=False), "NewStays"),
+        ("unlocked-publication", dict(RespectLock=False), "NewStays"),
+        ("pid-only", dict(RequireValue=False), "NewStays"),
+        ("old-mode", dict(DropOpposite=False), "OnlyCurrent"),
+        ("trust-stale-status", dict(CheckAlive=False), "NoDeadStatus"),
+        ("expiry-only", dict(KeepLive=False), "BeforeReplace"),
+        ("in-place", dict(Staged=False), "Atomic"),
+        ("abandoned-temp", dict(DropTemp=False), "NoTemp"),
+        ("wait-forever", dict(CanFinish=False), "Settled"),
+    ]:
+        yield "SessionPublication", tag, base | change, inv, "Settled", result
+    base = dict(
         PinOwner=True,
         FenceEpoch=True,
         Deadline=True,
