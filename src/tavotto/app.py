@@ -24447,6 +24447,10 @@ def api_engine_environment_set():
         # 的环境都能被存下来，第一次渲染 worker 起到一半就死，用户看到的是一句
         # 「渲染进程崩溃」而不是「这个环境不能用，因为……」（issue #435 那一族）。
         # 「选了但用不了」比「没选」更难查：体检不过一律 400 + 稳定 code，绝不先存。
+        try:
+            selection.bind(str(p))
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         health = engine_projectenv.probe_environment(str(p))
         if not health.get("ok"):
             # 与项目路径同一份体检、不同一套 code：那边的文案说的是「项目环境」，
@@ -24641,6 +24645,7 @@ def _set_project_environment(
     # （`envlease.inspecting`），与 `envadvice.adopt_candidate` 同一条（Codex 评 #915 补审 P2）
     try:
         with engine_envlease.inspecting(str(candidate)):
+            selection.bind(str(candidate))
             if user_environment:
                 try:
                     entry = engine_deprepair.recheck_user_environment(
@@ -24687,6 +24692,7 @@ def _set_project_environment(
                         root,
                         str(candidate),
                         automatic=False,
+                        checked_generation=selection.generation,
                         trigger=(
                             engine_deprepair.TRIGGER_USER_ENVIRONMENT
                             if user_environment

@@ -707,10 +707,24 @@ class ExplicitSelection:
     def __init__(self, root: str | Path | None = None, *, default: bool = False):
         key = projectenv._key(root) if root is not None else None
         self._check_pin = root is not None and not default
+        self._python: str | None = None
+        self.generation: str | None = None
         with _selection_lock:
             self._order = _selection_orders.setdefault(key, _SelectionOrder())
             self._order.started += 1
             self._position = self._order.started
+
+    def bind(self, python: str, expected: str | None = None) -> None:
+        """手填路径绑定体检开始时的环境。建议还必须匹配用户看到的那一代。"""
+        self._python = python
+        observed = projectenv.environment_generation(python)
+        if not observed or (expected is not None and observed != expected):
+            raise AdoptionRefused(
+                "这个环境在你确认之前被重建过，请重新查看再确认",
+                code=ERROR_CHANGED,
+                status=409,
+            )
+        self.generation = observed
 
     def check_pin(self) -> None:
         if self._check_pin and pool.explicit_worker_python():
@@ -730,6 +744,8 @@ class ExplicitSelection:
                     status=409,
                 )
             self.check_pin()
+            if self._python is not None:
+                self.bind(self._python, self.generation)
             saved = save()
             if saved:
                 self._order.saved = self._position
@@ -767,12 +783,7 @@ def adopt_candidate(
             "采用候选环境需要带上你确认时看到的环境版本，请重新查看再确认",
             code=ERROR_GENERATION_REQUIRED,
         )
-    if projectenv.environment_generation(found) != expected_generation:
-        raise AdoptionRefused(
-            "这个环境在你确认之前被重建过，请重新查看再确认",
-            code=ERROR_CHANGED,
-            status=409,
-        )
+    selection.bind(found, expected_generation)
     if not Path(found).is_file():
         raise AdoptionRefused(
             "找不到这个环境的解释器", code=ERROR_INTERPRETER_NOT_FOUND, python=found
@@ -789,31 +800,19 @@ def adopt_candidate(
                 health=health,
                 python=found,
             )
-        stale = False
 
         def _commit():
-            nonlocal stale
-            # 最后一道：体检（可能数十秒）期间环境可能被重建，health 量的就不是用户确认的那一代。
-            # 紧贴写入再比一次，不符就什么都不记
-            if projectenv.environment_generation(found) != expected_generation:
-                stale = True
-                return None
             return projectenv.remember(
                 root,
                 found,
                 automatic=False,
                 trigger=projectenv.TRIGGER_RECOMMENDED,
+                checked_generation=selection.generation,
                 module=module,
                 health=health,
             )
 
         saved = deprepair.unless_installing(root, lambda: selection.commit(_commit))
-    if stale:
-        raise AdoptionRefused(
-            "这个环境在你确认之前被重建过，请重新查看再确认",
-            code=ERROR_CHANGED,
-            status=409,
-        )
     if not saved:
         # `remember()` 回 False = 决定没写进项目设置（只读 / 数据卷满）：解析器不变，后面的脚本仍在旧 / 默认
         # 解释器里跑。不重置池、不假装采用（Codex #818 r4220889695）

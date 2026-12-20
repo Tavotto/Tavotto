@@ -1611,11 +1611,14 @@ def remember(
     health: dict | None = None,
     only_if=None,
     env_overlay: dict | None = None,
+    checked_generation: str | None = None,
 ) -> bool:
     """把这个项目的解释器选择写入项目设置，返回是否保存成功。
 
     `env_overlay`（`rootenv.overlay_spec`）：解释器要带着叠加环境才跑得了这个脚本（ROOT）——一并持久化，
     `pool.worker_env` 起 worker 时叠上；不给 = 清掉先前记着的叠加层（换了解释器就不该再带旧的）。
+
+    `checked_generation`：明确采用时写入实际通过体检的环境代。不能在体检后重新认领路径上的新环境。
 
     `only_if(record)`：给了就在写入锁里拿此刻的 `remembered_record()` 问一次，False 就不写（回 False）。
     项目设置写不进去（数据目录只读 / 满）同样回 False：`resolve_worker_python()` 读的是持久化的记录，
@@ -1628,10 +1631,21 @@ def remember(
     with _decision_lock:
         if only_if is not None and not only_if(remembered_record(figures_dir)):
             return False
-        return _remember(figures_dir, python, automatic, trigger, module, health, env_overlay)
+        return _remember(
+            figures_dir, python, automatic, trigger, module, health, env_overlay, checked_generation
+        )
 
 
-def _remember(figures_dir, python, automatic, trigger, module, health, env_overlay=None) -> bool:
+def _remember(
+    figures_dir,
+    python,
+    automatic,
+    trigger,
+    module,
+    health,
+    env_overlay=None,
+    checked_generation=None,
+) -> bool:
     root = Path(figures_dir)
     payload = {"automatic": bool(automatic), "trigger": trigger or "", "module": module or ""}
     # 把体检当时的事实一并存下来：诊断包要回答「为什么用了这个 Python」，
@@ -1643,7 +1657,9 @@ def _remember(figures_dir, python, automatic, trigger, module, health, env_overl
     spec = rootenv.valid_spec(env_overlay)
     if spec is not None:
         payload["env_overlay"] = spec
-    generation = environment_generation(python)
+    generation = (
+        checked_generation if checked_generation is not None else environment_generation(python)
+    )
     if generation:
         # 采用时的环境代：解析解释器时对一遍，同一路径被重建就要重新确认（ADR 0114 §四）
         payload["generation"] = generation

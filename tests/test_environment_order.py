@@ -188,3 +188,61 @@ def test_a_newer_failed_write_does_not_retire_earlier_writes(tmp_path):
     with pytest.raises(envadvice.AdoptionRefused) as out:
         a.commit(lambda: pytest.fail("a superseded write ran"))
     assert out.value.code == envadvice.ERROR_SELECTION_CHANGED
+
+
+@pytest.mark.parametrize("kind", ["global", "manual", "repair", "candidate"])
+def test_a_rebuilt_interpreter_does_not_inherit_the_previous_health(choices, kind, monkeypatch):
+    root, paths, resets, write = choices
+    before = config.config_path().read_bytes()
+    probed = []
+
+    def rebuild(python, module=None):
+        assert python == str(paths[0])
+        original = projectenv.environment_generation(python)
+        replacement = paths[0].with_suffix(".new")
+        replacement.write_bytes(b"different interpreter")
+        replacement.replace(paths[0])
+        assert original != projectenv.environment_generation(python)
+        probed.append(original)
+        return {"ok": True, "python": python, "satisfies": True}
+
+    monkeypatch.setattr(projectenv, "probe_environment", rebuild)
+    monkeypatch.setattr(deprepair, "recheck_user_environment", lambda *_: rebuild(str(paths[0])))
+    response = write(kind, 0)
+    assert len(probed) == 1
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "environment_changed"
+    assert config.config_path().read_bytes() == before
+    assert projectenv.remembered_record(root) is None
+    assert resets == []
+
+
+@pytest.mark.parametrize("kind", ["manual", "candidate", "repair"])
+def test_a_path_replaced_at_persistence_never_gets_the_previous_consent(choices, kind, monkeypatch):
+    """即使操作系统在最后一次核对之后又换了文件，授权也只属于实际体检过的那一代。"""
+    root, paths, _, write = choices
+    python = str(paths[0])
+    generation = projectenv.environment_generation(python)
+    remember = projectenv.remember
+
+    def switchover(*args, **kwargs):
+        paths[0].write_bytes(b"rebuilt during save")
+        assert projectenv.environment_generation(python) != generation
+        return remember(*args, **kwargs)
+
+    monkeypatch.setattr(projectenv, "remember", switchover)
+    monkeypatch.setattr(projectenv, "probe_environment", lambda *_: {"ok": True})
+    monkeypatch.setattr(
+        deprepair,
+        "recheck_user_environment",
+        lambda *_: {"ok": True, "python": python, "satisfies": True},
+    )
+    saved = write(kind, 0)
+    assert saved.status_code == 200, saved.get_json()
+    record = projectenv.remembered_record(root)
+    assert record["generation"] == generation
+    assert projectenv.generation_changed(record)
+    with pytest.raises(pool.WorkerError) as exc:
+        pool.resolve_worker_python(str(root))
+    assert exc.value.code == pool.PROJECT_PYTHON_UNUSABLE_CODE
+    assert exc.value.explicit["reason"] == "rebuilt"
