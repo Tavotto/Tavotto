@@ -449,3 +449,65 @@ test('恢复时再次改写，保留磁盘原稿并把画布编辑存成独立�
   expect(original).toBeDefined()
   expect(await (await page.request.get(url)).body()).toEqual(original)
 })
+
+test('两个标签页交接时切走又重开，旧窗口的保存操作不能留给新一次打开', async ({ app, page, context }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const first = await newBlank(page)
+  const slot = '/api/autosave/' + encodeURIComponent(first)
+  const written = page.waitForResponse(r =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname === slot && r.ok())
+  await addOne(page, 'Fig1_kinetics.pdf')
+  const url = new URL((await written).url())
+  url.searchParams.delete('base_revision')
+  const original = await page.request.get(url.href)
+  expect(original.ok()).toBe(true)
+  const project = await original.json()
+  const id = project.canvases[0].objects[0].id
+  expect(id).toBeTruthy()
+
+  const tab = await context.newPage()
+  await tab.goto(baseURL)
+  await waitForDocumentReady(tab)
+  const contested = tab.locator('[data-doc-window-role="contested"]')
+  const take = contested.locator('[data-doc-window-action="take"]')
+  const current = () => tab.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
+  const panel = tab.locator(`[data-canvas-stage] [data-object-id="${id}"]`)
+  await expect(panel).toHaveCount(1)
+  await expect(contested).toBeVisible()
+  await tab.keyboard.press('ControlOrMeta+s')
+  await expect(contested).toHaveAttribute('data-doc-window-held', '')
+  // 两个标签页用真的 BroadcastChannel 交接。只延后接管读取，允许第二次打开读取同一文件。
+  let release!: () => void
+  const barrier = new Promise<void>(r => { release = r })
+  let pending = false
+  await tab.route(u => u.pathname === slot, async route => {
+    if (!pending && route.request().method() === 'GET') {
+      pending = true
+      await barrier
+    }
+    await route.continue()
+  })
+  try {
+    await take.click()
+    await expect.poll(() => pending).toBe(true)
+    await expect(page.locator('[data-doc-window-role="yielded"]')).toHaveCount(1)
+    await newBlank(tab)
+    await tab.locator('[data-document-menu]').click()
+    const recent = tab.getByRole('menuitem').filter({ hasText: project.project.name + ' · ' })
+    await expect(recent).toHaveCount(1)
+    await recent.click()
+    await expect.poll(current).toBe(first)
+    await expect(contested).toBeVisible()
+    await expect(take).toBeDisabled()
+    await expect(contested).not.toHaveAttribute('data-doc-window-held', '')
+  } finally {
+    release()
+  }
+  await expect(take).toBeEnabled()
+  await expect(contested).not.toHaveAttribute('data-doc-window-held', '')
+  await expect(panel).toHaveCount(1)
+  expect(await current()).toBe(first)
+  expect((await (await page.request.get(url.href)).json()).canvases).toEqual(project.canvases)
+})

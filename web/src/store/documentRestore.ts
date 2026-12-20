@@ -37,6 +37,7 @@
  */
 import { msg } from '@/i18n'
 import { newId } from '@/lib/id'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { currentProjectId } from '@/lib/session'
 import { emptyProject, migrateToProject, type CanvasData, type FigureDocument, type ProjectDocument } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
@@ -45,6 +46,7 @@ import {
   armRestoreToken,
   beginRestore,
   canCommitRestore,
+  captureDocumentLoad,
   consumeSkipRestoreOnce,
   DOCUMENT_READY_TIMEOUT_MS,
   getRestoreGate,
@@ -1063,6 +1065,7 @@ export function takeDeferredEntryOutcome(): Promise<DeferredEntryOutcome> | null
 /* ------------------------------ 记住的用户动作 ------------------------------ */
 
 interface HeldEntry {
+  sameProject: () => boolean
   run: () => void
   pj: string | null
   /**
@@ -1110,8 +1113,10 @@ const CHOSEN_REASONS = new Set<RestoreGate['reason']>(['restored', 'explicit', '
 const RESTORED_REASONS = new Set<RestoreGate['reason']>(['restored', 'empty', 'blank_requested'])
 
 function runnable(e: HeldEntry, g: RestoreGate): boolean {
-  if (g.state !== 'ready' || g.pj !== e.pj) return false
+  if (g.state !== 'ready' || g.pj !== e.pj || !e.sameProject()) return false
   if (e.anyReady) return true
+  const { documentId, loadSeq } = useDocumentStore.getState()
+  if (g.docId !== documentId || g.settledLoadSeq !== loadSeq) return false
   if (e.queuedGen === null) return CHOSEN_REASONS.has(g.reason)
   const sameLifecycle =
     g.gen === e.queuedGen ||
@@ -1167,14 +1172,16 @@ function onGateChanged(): void {
  * 取走此刻记住的、等这个窗口拿到编辑权的动作，返回「执行它们 / 放回去」两个函数。选择方在**放开编辑权之前**取走，
  * 放开之后（分叉换了文档、接管载入了最新版）再调返回的函数——放开那一刻会清掉没被取走的（见 `ensureHooks`）。
  */
-export function takeWindowEntries(): { run: () => void; putBack: () => void; drop: () => void } {
+export function takeWindowEntries() {
+  const source = captureDocumentLoad()
+  const hold = getWindowHold()
   const batch = heldWindow.splice(0)
   if (batch.length > 0) heldChanged()
   return {
-    run: () => {
+    run: (still = source.still) => {
       for (const e of batch) {
-        // 执行途中编辑权又被收走了（极少见）：剩下的不往里写
-        if (getWindowHold()) {
+        // 前一个入口可能同步切走；跨项目 / 重开的载入都没有获得这次授权。
+        if (getWindowHold() || !still() || !e.sameProject()) {
           e.settle('dropped')
           continue
         }
@@ -1188,7 +1195,7 @@ export function takeWindowEntries(): { run: () => void; putBack: () => void; dro
     },
     /** 选择没做成（分叉失败 / 接管没载入）：动作放回去，仍等用户再选 */
     putBack: () => {
-      if (!getWindowHold()) {
+      if (!hold || getWindowHold() !== hold || !source.still()) {
         for (const e of batch) e.settle('dropped')
         return
       }
@@ -1225,14 +1232,17 @@ export function deferUserEntry(run: () => void): EntryGate {
     let settle!: (o: DeferredEntryOutcome) => void
     lastDeferred = new Promise<DeferredEntryOutcome>((r) => (settle = r))
     if (heldWindow.length >= HELD_MAX) heldWindow.shift()?.settle('dropped')
-    heldWindow.push({ run, pj: g.pj, queuedGen: null, anyReady: false, settle })
+    heldWindow.push({ run, pj: g.pj, queuedGen: null, anyReady: false, settle, sameProject: captureProjectEpoch().still })
     heldChanged()
     notifyWindowChoose()
     return 'deferred'
   }
   let settle!: (o: DeferredEntryOutcome) => void
   lastDeferred = new Promise<DeferredEntryOutcome>((r) => (settle = r))
-  hold({ run, pj: g.pj, queuedGen: g.state === 'restoring' ? g.gen : null, anyReady: false, settle })
+  hold({
+    run, pj: g.pj, sameProject: captureProjectEpoch().still,
+    queuedGen: g.state === 'restoring' ? g.gen : null, anyReady: false, settle,
+  })
   if (g.state === 'needs_user') resolveHeldIssue()
   return 'deferred'
 }
@@ -1258,6 +1268,7 @@ export function whenDocumentSettledForEntry(
       resolve(r)
     }
     const entry: HeldEntry = {
+      sameProject: captureProjectEpoch().still,
       run: () => finish('ready'),
       pj,
       queuedGen: null,

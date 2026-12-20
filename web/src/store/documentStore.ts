@@ -271,6 +271,8 @@ export interface RestoreGate {
   pj: string | null
   /** 落定时开着的文档（恢复中为 null） */
   docId: string | null
+  /** 恢复落定所授权的那次载入。门已打开后，普通切换不会再推进 gen。 */
+  settledLoadSeq?: number
   reason: RestoreReason
 }
 
@@ -434,7 +436,7 @@ export type SettleOutcome =
  */
 export function settleRestore(token: RestoreToken, outcome: SettleOutcome): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  const docId = useDocumentStore.getState().documentId
+  const { documentId: docId, loadSeq } = useDocumentStore.getState()
   if (outcome.state === 'ready') {
     // 占位转正：确认没有历史 / 开空白 / 让位给绕过门写进来的那份内存文档（后者此前同样没有归属）
     if (outcome.reason === 'empty' || outcome.reason === 'blank_requested' || outcome.reason === 'superseded') {
@@ -442,7 +444,7 @@ export function settleRestore(token: RestoreToken, outcome: SettleOutcome): bool
       announceDocOpen(docId)
     }
     tokenIdentity = null
-    setGate({ state: 'ready', gen: token.gen, pj: token.pj, docId, reason: outcome.reason })
+    setGate({ state: 'ready', gen: token.gen, pj: token.pj, docId, settledLoadSeq: loadSeq, reason: outcome.reason })
     return true
   }
   useDocumentStore.setState({ restoreIssue: outcome.issue })
@@ -464,7 +466,9 @@ export function supersedeRestore(docId: string, reason: RestoreReason): void {
   if (gate.state === 'ready') return
   tokenIdentity = null
   useDocumentStore.setState({ restoreIssue: null })
-  setGate({ state: 'ready', gen: ++gateSeq, pj: currentProjectId(), docId, reason })
+  // switchDocument 即将在本轮同步安装一次。等微任务真正执行时不能把后续的普通切换也当成用户当时的选择。
+  const settledLoadSeq = useDocumentStore.getState().loadSeq + 1
+  setGate({ state: 'ready', gen: ++gateSeq, pj: currentProjectId(), docId, settledLoadSeq, reason })
 }
 
 /**
@@ -545,7 +549,6 @@ export function holdHasUnconfirmedContent(): boolean {
 
 export function setWindowHold(next: WindowHold | null): void {
   windowHold = next
-  useDocumentStore.setState({ windowHold: next })
   if (next && next.role !== 'yielding') {
     holdDigest = documentDigest(useDocumentStore.getState().doc)
     suspendAutosaveFor(next.docId)
@@ -557,6 +560,8 @@ export function setWindowHold(next: WindowHold | null): void {
       resumeAutosave()
     }
   }
+  // 同步订阅可能切文档或再次设置只读。挂起和摘要必须和只读状态一起生效。
+  useDocumentStore.setState({ windowHold: next })
 }
 
 /** 只读期间用户动手被拒：由 `documentRestore` 登记，说一句先选（与 `onBlockedWrite` 平行） */
@@ -2610,9 +2615,7 @@ export function recoverLocalCopy(shown = useDocumentStore.getState().docNotice):
   if (!reviewed) return false
   const state = useDocumentStore.getState()
   if ((state.dirty || hasUnsavedWork(state.saveState)) && !keepRecovery(state.documentId, state.buildProject())) return false
-  applyProject(reviewed.pd, reviewed.source.id, { dirty: true })
-  setDocNotice(null)
-  setSaveState('dirty')
+  applyProject(reviewed.pd, reviewed.source.id, { dirty: true, notice: null })
   captureTelemetry('recovery_action', { action: 'restore' })
   return true
 }
@@ -2703,9 +2706,7 @@ export async function reloadFromDisk(opts: {
   }
   disk.rememberRevision(id, fetched)
   disk.setBaseline(id, pd.updatedAt)
-  applyProject(pd, id, { dirty: false })
-  setSaveState('clean')
-  setDocNotice(backup ? recoveryNotice(id, backup) : initial.docNotice)
+  applyProject(pd, id, { dirty: false, notice: backup ? recoveryNotice(id, backup) : initial.docNotice })
   return true
 }
 
@@ -3047,10 +3048,12 @@ export async function loadAutosavedDocument(
  * 加载、启动恢复都走它。恢复路径**必须**不写本机副本：那个槽位正是待恢复的
  * 那份，写一次就没了。
  */
-function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean }): void {
+function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean; notice: DocNotice | null }): void {
   const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
   const state = useDocumentStore.getState()
   beginDocumentLoad(pd, state.loadSeq + 1)
+  // 和 switchDocument 一样，一次发布这次载入的内容与保存状态。订阅者可以同步切走或开始下一次编辑。
+  window.clearTimeout(savedTimer)
   const change = {
     doc: canvasToDoc(active),
     documentId: id,
@@ -3060,6 +3063,9 @@ function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean })
     canvasSessions: {},
     openTabs: restoreTabs(id, pd.canvases, active.id),
     dirty: opts.dirty,
+    saveState: opts.dirty ? 'dirty' as const : 'clean' as const,
+    saveIssue: null,
+    docNotice: opts.notice,
     projectFile: readProjectFile(id),
     loadSeq: state.loadSeq + 1,
     past: [],
@@ -3443,7 +3449,7 @@ export function installRestoredDocument(
   if (!canCommitRestore(token)) return false
   installingUnderToken = true
   try {
-    applyProject(pd, id, { dirty: false })
+    applyProject(pd, id, { dirty: false, notice })
     // 恢复出来的只会是这个项目自己的排版（候选已按归属验过）：归属钉在这个项目上，本机索引里不知道归属的
     // 那条（升级前的）当场补上（#773）
     docProject = { id: token.pj, name: currentProjectLabel() }
@@ -3453,9 +3459,6 @@ export function installRestoredDocument(
     useDocumentStore.setState({
       recentDocs: readIndex(),
       lastPersisted: readIndex().find((e) => e.id === id)?.savedAt ?? null,
-      saveState: 'clean',
-      saveIssue: null,
-      docNotice: notice,
       restoreMetaIssue: null,
     })
     announceDocOpen(id)
