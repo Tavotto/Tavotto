@@ -58,6 +58,9 @@ def _legacy_silent_adoption(monkeypatch):
     """本文件测的是 ADR 0057 / 0079 / 0107 的**静默采用**机制——ADR 0114 把它收进兼容开关保留一版
     （`TAVOTTO_ENV_ADOPTION=auto`）。默认的确认模式（建议 → 检查 → 采用）见 `test_environment_adoption.py`。"""
     monkeypatch.setenv("TAVOTTO_ENV_ADOPTION", "auto")
+    # WORKER_PY 在收集时已选好，供造 venv 使用。用例运行时只有明确测试全局覆盖
+    # 的场景才设置它，否则整个项目解释器选择分支都会被跳过。
+    monkeypatch.delenv(engine_pool.WORKER_PYTHON_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -413,6 +416,80 @@ def test_reset_during_project_probe_drops_old_results_at_the_same_path(monkeypat
     assert projectenv.remembered_record(root) == before
     assert engine_pool._cached_verdict(str(candidate)) is None
     assert engine_pool.invalidated_decision(root) is None
+
+
+@pytest.mark.parametrize("previous", ["project", "default", "undecided"])
+def test_reset_while_reading_a_project_never_starts_the_previous_candidate(
+    tmp_path, monkeypatch, previous
+):
+    root = _project(tmp_path)
+    old, new = root / "first", root / "second"
+    old.touch()
+    new.touch()
+    if previous == "project":
+        assert projectenv.remember(root, str(old), automatic=True)
+    elif previous == "default":
+        assert projectenv.remember_default(root)
+    read = projectenv.remembered_record
+
+    def late_read(path):
+        record = read(path)
+        monkeypatch.setattr(projectenv, "remembered_record", read)
+        assert projectenv.remember(path, str(new), automatic=False, trigger="user_selected")
+        engine_pool.reset_worker_python()
+        return record
+
+    def wrong_interpreter(*args, **kwargs):
+        pytest.fail("the old choice was admitted after a reset")
+
+    monkeypatch.setattr(projectenv, "remembered_record", late_read)
+    monkeypatch.setattr(projectenv, "first_open_candidate", wrong_interpreter)
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", wrong_interpreter)
+    monkeypatch.setattr(engine_pool, "select_worker_python", wrong_interpreter)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered(root) == str(new)
+
+
+def test_reset_during_discovery_cannot_override_a_global_setting(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    candidate, explicit = root / "auto", tmp_path / "configured"
+    candidate.touch()
+    explicit.touch()
+
+    def changed(*args):
+        engine_config.set_worker_python(str(explicit))
+        engine_pool.reset_worker_python()
+        return {"ok": True, "python": str(candidate)}
+
+    monkeypatch.setattr(projectenv, "first_open_candidate", changed)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered_record(root) is None
+    assert engine_pool._cached_verdict(str(candidate)) is None
+    assert engine_config.worker_python() == str(explicit)
+
+
+def test_two_first_opens_can_accept_the_same_completed_automatic_choice(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+
+    def another_open(*args):
+        assert projectenv.remember(
+            root, str(candidate), automatic=True, trigger=projectenv.TRIGGER_FIRST_OPEN
+        )
+        engine_pool.note_project_python_ok(str(candidate))
+        return {"ok": True, "python": str(candidate)}
+
+    monkeypatch.setattr(projectenv, "first_open_candidate", another_open)
+    assert engine_pool.resolve_worker_python(root, script="figure.py") == (
+        str(candidate),
+        engine_pool.SOURCE_PROJECT_VENV,
+    )
+    assert projectenv.remembered(root) == str(candidate)
 
 
 @needs_worker

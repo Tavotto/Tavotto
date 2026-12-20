@@ -2903,20 +2903,36 @@ def resolve_worker_python(
         if not scoped.matches(scoped.python):
             raise _environment_changed()
         return scoped.python, scoped.source
+    with _python_state_lock:
+        epoch = _python_epoch
+
+    def require_current():
+        with _python_state_lock:
+            if epoch != _python_epoch:
+                raise _environment_changed()
+
+    def default_chain():
+        # 项目决定可能已经从默认变成指定（或反过来），不能只重试全局那一半。
+        require_current()
+        selected = select_worker_python()
+        require_current()
+        return selected
+
     if explicit_worker_python():
         # 显式选择还在：交给老链条（它会挑中这条，用不了就抛 `explicit_python_unusable`），
         # 不做任何自动决策。`explicit_worker_python()` 已把 `bootstrap.install()` 自建的那条
         # 排除在「显式」之外（#469：它是自动决策，不压过项目级环境）。
-        return select_worker_python()
+        return default_chain()
     configured = config.worker_python()
     if configured and _configured_source(configured) != SOURCE_MANAGED:
         # 设置里指定的那条已经不在了：`select_worker_python()` 会以 missing 收场——
         # 这里不许绕过它去做自动决策。（自建 venv 不在此列：它不是用户的选择。）
-        return select_worker_python()
+        return default_chain()
     record = projectenv.remembered_record(figures_dir)
+    require_current()
     if record is not None and record.get("mode") == projectenv.MODE_DEFAULT_CHAIN:
         # 用户明确为这个项目选了默认链条：不发现、不体检、不采用项目 venv（FO-013）。
-        return select_worker_python()
+        return default_chain()
     if record is not None:
         remembered = record["path"]
         explicit_for_project = _stops_when_unusable(record)
@@ -2932,6 +2948,7 @@ def resolve_worker_python(
             _invalidate_remembered(figures_dir, remembered, "rebuilt", record)
         else:
             target = _ProbeTarget.read(remembered)
+            require_current()
             ok = _cached_verdict(remembered, target=target)
             if ok is None:
                 # 轻量复检：venv 被删掉 / 被重建成另一个 Python 是常事，
@@ -2953,6 +2970,7 @@ def resolve_worker_python(
                     raise _environment_changed()
                 _record_verdict(remembered, ok, target=target)
             if ok:
+                require_current()
                 return remembered, remembered_source(figures_dir, remembered)
             if explicit_for_project:
                 raise _project_python_unusable(remembered, "no_matplotlib", record)
@@ -2960,22 +2978,39 @@ def resolve_worker_python(
     if discover and projectenv.legacy_adoption_enabled():
         # 兼容开关（ADR 0114 §五）：只在旧模式下解析解释器时体检候选、只看健康就采用项目 venv。默认的检测模式
         # 由 `deprepair.decide_environment` 在解析**之前**按「能不能跑这个脚本」决定（ADR 0114 §六），确认模式只给建议
+        require_current()
         outcome = projectenv.first_open_candidate(figures_dir, script)
+        require_current()
         if outcome.get("ok"):
             python = outcome["python"]
+
+            def unclaimed(current):
+                require_current()
+                return current is None
+
             if not projectenv.remember(
                 figures_dir,
                 python,
                 automatic=True,
                 trigger=projectenv.TRIGGER_FIRST_OPEN,
                 health=outcome.get("health"),
-                only_if=lambda current: current is None,
+                only_if=unclaimed,
             ):
+                current = projectenv.remembered_record(figures_dir)
+                if (
+                    current
+                    and current.get("automatic")
+                    and current.get("trigger") == projectenv.TRIGGER_FIRST_OPEN
+                    and same_python(current.get("path"), python)
+                ):
+                    # 两个并发首开启用了同一候选。只复核已落盘的决定，不再发现或改写。
+                    return resolve_worker_python(figures_dir, script=script, discover=False)
                 raise _decision_not_saved(figures_dir, None)
+            require_current()
             note_project_python_ok(python)
             LOG.info("首开采用项目自带的环境: %s（%s）", python, figures_dir)
             return python, remembered_source(figures_dir, python)
-    return select_worker_python()
+    return default_chain()
 
 
 def peek_worker_python(figures_dir: str | Path) -> tuple[str, str] | None:
