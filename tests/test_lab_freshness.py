@@ -151,7 +151,7 @@ def _nightly_job(name: str) -> str:
 CHECKS = {
     "slow": "pytest -m slow",
     "sequences": "tests/test_override_sequences.py",
-    "package-upgrade": "scripts/ci/upgrade_acceptance.py",
+    "package-upgrade": 'scripts/ci/upgrade_acceptance.py --candidate "${WHEELS[0]}"',
     "golden": "scripts/ci/visual_regression.py",
     "compat": "compat_matrix.py --all --fidelity --browser --gate nightly",
     "soak": 'soak.py --python "$PY" --iterations 500',
