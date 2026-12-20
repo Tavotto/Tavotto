@@ -461,7 +461,7 @@ def _stage_and_publish(
 
 
 def _swap_placeholder(loc: Located, expected: atomicio.ExpectedRevision | None) -> None:
-    atomicio.write_bytes(loc.logical, placeholder_bytes(loc.stem), expected=expected)
+    atomicio.write_document_bytes(loc.logical, placeholder_bytes(loc.stem), expected)
 
 
 def _valid_doc_id(doc_id: object) -> str | None:
@@ -472,7 +472,7 @@ def _write_dir_form(
     loc: Located, data: bytes, doc_id: str | None, expected: atomicio.ExpectedRevision | None
 ) -> str:
     """目录已经就位、占位已换好：写 `layout.json`，再更新清单里的提示字段。"""
-    atomicio.write_bytes(loc.layout_file, data, expected=expected)
+    atomicio.write_document_bytes(loc.layout_file, data, expected)
     revision = atomicio.revision_of(data)
     manifest = dict(loc.manifest or {})
     want = dict(manifest, layout_revision=revision)
@@ -574,7 +574,7 @@ def write(
     # 关着、或这个名字 / 这个位置做不了目录：就是改造前的那一次原子写
     if document is not None:
         return atomicio.write_json(loc.logical, document, indent=1, expected=expected)
-    atomicio.write_bytes(loc.logical, data, expected=expected)
+    atomicio.write_document_bytes(loc.logical, data, expected)
     return atomicio.revision_of(data)
 
 
