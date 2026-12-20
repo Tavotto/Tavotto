@@ -71,6 +71,8 @@ import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { CardMeta, CardPreview } from './assetCardParts'
 import { DrawerHeaderActions } from './DrawerHeader'
 import { ScriptLibrary } from './ScriptLibrary'
+import { MaterialLibrary } from './MaterialLibrary'
+import { TemplateLibrary } from './TemplateLibrary'
 
 /** 面板文件名（带扩展名）：同 stem 的 PDF / PNG 靠它区分 */
 const fileName = (id: string) => id.split('/').pop() ?? id
@@ -467,6 +469,7 @@ export function AssetBrowser() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="px-3 pt-2"><MaterialLibrary /><TemplateLibrary /></div>
       {/* 两颗同权重的图标钮（筛选 / 刷新）进标题行的动作槽（2026-10-07 设计审计 §10.3）；
           「只看可编辑」从这里的图标钮换成了搜索框下那排胶囊——藏在图标里没人找得到。都是 IconButton：28px、透明底、hover 才浮出，名字与气泡同一份；
           图标走默认的 16px——与面板头的钉、画布页的「+」同一档（左栏审计 L13） */}
