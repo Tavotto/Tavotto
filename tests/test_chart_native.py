@@ -84,6 +84,52 @@ def element(result, gid):
     return next(e for e in result["manifest"]["elements"] if e["gid"] == gid)
 
 
+def test_native_metric_fallback_preserves_requested_family_and_script_fonts(monkeypatch):
+    from matplotlib.font_manager import FontProperties
+
+    from tavotto.engine.bridgeboot import load_render_modules
+    from tavotto.rendercore.svgfonts import REAL_FIRST_FAMILY
+
+    # Exercise an absent face even on Windows, where Arial is normally installed.
+    missing = "Unavailable chart typeface"
+    monkeypatch.setitem(REAL_FIRST_FAMILY, "Liberation Sans", missing)
+    monkeypatch.setitem(REAL_FIRST_FAMILY, "Liberation Serif", "DejaVu Serif")
+    runtime = load_render_modules()
+    before = runtime.overrides._family_chain(missing)
+    _, model, _, frame = setup_chart()
+    model["axes"][0].update(xlabel="Date", ylabel="Value")
+    edits = [
+        dict(gid="axes_0.xlabel", prop="fontfamily", value=missing),
+        dict(gid="axes_0.ylabel", prop="fontfamily", value="DejaVu Serif"),
+    ]
+    # A pre-existing native SVG without the layout preference keeps its original
+    # fallback, including after importing a new chart in the same worker.
+    archived = native(model, frame, edits)
+    assert element(archived, "axes_0.xlabel")["face"] == FontProperties(family=before).get_name()
+    installed = runtime.overrides.font_installed("Liberation Sans")
+    compatible = {**model, "metric_compatible_fonts": True}
+    result = native(compatible, frame, edits)
+    label = element(result, "axes_0.xlabel")
+    assert label["face"] == "Liberation Sans"
+    assert next(e["value"] for e in label["editable"] if e["prop"] == "fontfamily") == missing
+    assert element(result, "axes_0.ylabel")["face"] == "DejaVu Serif"
+    assert native(compatible, frame, edits)["fragment"] == result["fragment"]
+    assert runtime.overrides.font_installed("Liberation Sans") is installed
+
+    def failed_draw(*args, **kwargs):
+        assert runtime.overrides.font_installed("Liberation Sans")
+        assert runtime.overrides._family_chain(missing)[:2] == [missing, "Liberation Sans"]
+        raise ValueError("draw interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(svgchart, "_scaffold_fragment", failed_draw)
+        with pytest.raises(ValueError, match="draw interrupted"):
+            native(compatible, frame, edits)
+    assert runtime.overrides.font_installed("Liberation Sans") is installed
+    assert native(model, frame, edits)["fragment"] == archived["fragment"]
+    assert runtime.overrides._family_chain(missing) == before
+
+
 @pytest.mark.parametrize("reject_response", [False, True])
 def test_chart_worker_releases_figures_with_linked_frames_and_legends(monkeypatch, reject_response):
     import gc

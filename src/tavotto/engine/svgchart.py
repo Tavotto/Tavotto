@@ -29,7 +29,7 @@ _MAX_LABEL_PT = 72.0
 
 
 @contextmanager
-def _svg_renderer(archive_order):
+def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
     from matplotlib import cbook, patheffects
     from matplotlib.axes import Axes
@@ -38,6 +38,16 @@ def _svg_renderer(archive_order):
 
     orders = set()
     with ExitStack() as stack:
+        if metric_compatible_fonts:
+            from tavotto.engine.bridgeboot import load_render_modules
+            from tavotto.rendercore.svgfonts import APPROVED_FAMILIES, REAL_FIRST_FAMILY
+
+            # Resolve before layout so the first draw and edits use the same metrics.
+            equivalents = {
+                primary: (APPROVED_FAMILIES[name], name)
+                for name, primary in REAL_FIRST_FAMILY.items()
+            }
+            stack.enter_context(load_render_modules().overrides.chart_font_substitutes(equivalents))
         twins = Axes._twinned_axes
         if not hasattr(twins, "_ordering"):
             # 3.8 updates a live shared position through an unordered WeakSet.
@@ -116,7 +126,9 @@ def scaffold_fragment(
     # Native editable lines and their filled boundaries can share a worksheet.
     # SVG path simplification shortcuts only the stroke, separating the two.
     with (
-        _svg_renderer(archive_order) as orders,
+        _svg_renderer(
+            archive_order, metric_compatible_fonts=model.get("metric_compatible_fonts") is True
+        ) as orders,
         matplotlib.rc_context({"text.usetex": False, "savefig.bbox": None, "path.simplify": False}),
     ):
         result = _scaffold_fragment(
@@ -3161,8 +3173,11 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
         if edges := appearance.get("edges"):
             _colorbar_edges(cax, edges)
         if family := appearance.get("label_fontfamily"):
+            from .bridgeboot import load_render_modules
+
+            chain = load_render_modules().overrides.chart_font_family(family)
             for tick in cax.get_xticklabels() if horizontal else cax.get_yticklabels():
-                tick.set_fontfamily(family)
+                tick.set_fontfamily(chain)
         if explicit_ticks:
             cbar.minorticks_off()
 

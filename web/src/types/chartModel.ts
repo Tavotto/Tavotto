@@ -557,6 +557,7 @@ export interface ChartDataset {
 export interface ChartModel {
   schema: string
   rev: number
+  metric_compatible_fonts?: true
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
@@ -866,6 +867,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
   const major = Number(schema[1])
   if (major > contract.SUPPORTED_MAJOR) return reject('chart_model_unsupported')
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
+  if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
 
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()

@@ -1991,6 +1991,8 @@ def _validated_dataset(model: Any) -> dict:
     rev = model.get("rev")
     if isinstance(rev, bool) or not isinstance(rev, int) or rev < 1:
         raise ChartModelError("chart_model_invalid", "model.rev must be a positive int")
+    if "metric_compatible_fonts" in model and model["metric_compatible_fonts"] is not True:
+        raise ChartModelError("chart_model_invalid", "model.metric_compatible_fonts must be true")
 
     axes_by_id = _validate_axes(model)
     available_titles = _validate_texts(model, axes_by_id)

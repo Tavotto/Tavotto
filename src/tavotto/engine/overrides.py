@@ -11,6 +11,7 @@ worker 在此转换为各 artist 自己的坐标系。
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import filecmp
 import hashlib
@@ -640,7 +641,7 @@ def _mathtext_font_name(fam: str, *, style=None, weight=None) -> str | None:
     # A raw ':file=…' suffix must never become a file selector in mathtext.
     # Delegate escaping and all property syntax to Matplotlib itself; emitting
     # styles separately also avoids duplicate attributes hiding italic/bold.
-    props = FontProperties(family=[fam])
+    props = FontProperties(family=[_CHART_SUBSTITUTES.get().get(fam, fam)])
     if style is not None:
         props.set_style(style)
     if weight is not None:
@@ -1054,8 +1055,8 @@ def _sha256_of(path: str) -> str:
     return h.hexdigest()
 
 
-def _bundled_faces() -> dict[str, list[str]]:
-    """随包中文字体 → 每族**已核过字节**的文件路径；不注册、不读注册表。
+def _bundled_faces(families=BUNDLED_CJK_FAMILIES) -> dict[str, list[str]]:
+    """随包字体 → 每族**已核过字节**的文件路径；不注册、不读注册表。
 
     只认 allowlist 里登记的字节（`rendercore/fonts.py` 的规则 1）：逐张核 sha256，不符的整族不要——
     把别的字体拷进目录不会让它变成回退字体。常规与粗体两个字重都要在（轴标题是粗体，与 `pick_fonts` 同一条要求），
@@ -1066,9 +1067,12 @@ def _bundled_faces() -> dict[str, list[str]]:
         fonts_dir, allowlist = _bundled_paths()
         with open(allowlist, encoding="utf-8") as fh:
             faces = list(json.load(fh)["faces"].values())
-        for key, name in BUNDLED_CJK_FAMILIES.items():
+        for key, name in families.items():
             mine = [f for f in faces if f.get("family") == key]
-            if {bool(f.get("bold")) for f in mine} != {False, True}:
+            slants = (False,) if key in BUNDLED_CJK_FAMILIES else (False, True)
+            if {(f.get("bold"), f.get("italic")) for f in mine} != {
+                (bold, italic) for bold in (False, True) for italic in slants
+            }:
                 continue
             paths = []
             for f in mine:
@@ -1253,6 +1257,55 @@ def _is_serif_family(name: str) -> bool:
     return _SERIF_NAME.search(name) is not None
 
 
+_CHART_SUBSTITUTES = contextvars.ContextVar("chart_substitutes", default={})
+
+
+@contextlib.contextmanager
+def _chart_faces(needed):
+    """Temporarily extend the serial chart worker's font list, even across a failed draw."""
+    global _ALIAS_CURSOR
+    from matplotlib import font_manager
+
+    fm = font_manager.fontManager
+    original, cursor = fm.ttflist, _ALIAS_CURSOR
+    fm.ttflist = original.copy()
+    try:
+        for paths in _bundled_faces(needed).values():
+            start = len(fm.ttflist)
+            try:
+                for path in paths:
+                    fm.addfont(path)
+            except (OSError, RuntimeError, ValueError):
+                # A partially registered family could silently lose bold or italic.
+                del fm.ttflist[start:]
+        yield
+    finally:
+        fm.ttflist, _ALIAS_CURSOR = original, cursor
+        fm._findfont_cached.cache_clear()
+        sync_font_caches()
+
+
+@contextlib.contextmanager
+def chart_font_substitutes(equivalents):
+    """Resolve missing chart faces before measuring anything, including unpatched labels."""
+    missing = {name: pair for name, pair in equivalents.items() if not font_installed(name)}
+    needed = {key: alt for key, alt in missing.values() if not font_installed(alt)}
+    with _chart_faces(needed) if needed else contextlib.nullcontext():
+        token = _CHART_SUBSTITUTES.set(
+            {name: alt for name, (_, alt) in missing.items() if font_installed(alt)}
+        )
+        try:
+            yield
+        finally:
+            _CHART_SUBSTITUTES.reset(token)
+
+
+def chart_font_family(family: str) -> list[str]:
+    """Keep the requested name for the inspector even when a substitute is used."""
+    alternate = _CHART_SUBSTITUTES.get().get(family)
+    return [family, alternate] if alternate else [family]
+
+
 def _family_chain(fam) -> list[str]:
     """正文族（一个名字或一条链）+ 回退尾巴。已经点了名的不重复加。
 
@@ -1260,6 +1313,8 @@ def _family_chain(fam) -> list[str]:
     manifest 与预检报的都是它；尾巴只在正文那张脸缺字形时逐字形接手。
     """
     head = [str(f) for f in fam] if isinstance(fam, (list, tuple)) else [str(fam)]
+    if len(head) == 1:
+        head = chart_font_family(head[0])
     tail = list(fallback_tail())
     sans, serif = BUNDLED_CJK_FAMILIES["cjk"], BUNDLED_CJK_FAMILIES["cjk-serif"]
     if sans in tail and serif in tail and tail.index(sans) < tail.index(serif):

@@ -14,6 +14,7 @@ MAX_CONTOUR_CELLS = 4 * MAX_JSON_NODES
 MODEL_KEYS = (
     "schema",
     "rev",
+    "metric_compatible_fonts",
     "axes",
     "series",
     "texts",

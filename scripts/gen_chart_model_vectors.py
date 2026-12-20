@@ -2915,6 +2915,17 @@ def _schema_cases(binding):
             "chart_model_invalid",
         ),
         mutated("reject-schema-major", set_schema_v2, "chart_model_unsupported"),
+        mutated(
+            "metric-compatible-fonts",
+            lambda m: m.update(metric_compatible_fonts=True),
+            "ok",
+            binding,
+        ),
+        mutated(
+            "reject-numeric-font-policy",
+            lambda m: m.update(metric_compatible_fonts=1),
+            "chart_model_invalid",
+        ),
         mutated("reject-unknown-key", add_unknown_key, "chart_model_invalid"),
         mutated("reject-infinite", set_infinite, "chart_model_invalid"),
         mutated("reject-duplicate-series", duplicate_series, "chart_duplicate_id"),

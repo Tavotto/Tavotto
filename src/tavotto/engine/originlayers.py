@@ -678,6 +678,7 @@ def bound_page(
     source = ET.tostring(root, encoding="utf-8")
     digest = scene_inventory(source)["scene_digest"]
     model = chartmodel.create_model(
+        metric_compatible_fonts=True,
         axes=axes,
         series=series,
         dataset=dataset,
