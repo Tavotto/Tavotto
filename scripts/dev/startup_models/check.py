@@ -120,6 +120,31 @@ def cases():
     ]:
         yield "SessionPublication", tag, base | change, inv, "Settled", result
     base = dict(
+        CheckRetired=True,
+        BeforeLaunch=True,
+        AfterLaunch=True,
+        HoldBusy=True,
+        DrainOnError=True,
+        ClosePipes=True,
+        HonorStop=True,
+        OnlyOnce=True,
+        CanReap=True,
+    )
+    inv = "NoStaleSignal NoLateLaunch StopRegistered RetainBusy DrainFirst NoPipes NoWrite Bounded"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("reuse-pid", dict(CheckRetired=False), "NoStaleSignal"),
+        ("skip-admission", dict(BeforeLaunch=False), "NoLateLaunch"),
+        ("miss-inflight", dict(AfterLaunch=False), "StopRegistered"),
+        ("release-early", dict(HoldBusy=False), "RetainBusy"),
+        ("callback-leak", dict(DrainOnError=False), "DrainFirst"),
+        ("keep-handles", dict(ClosePipes=False), "NoPipes"),
+        ("allow-late-commit", dict(HonorStop=False), "NoWrite"),
+        ("extra-attempt", dict(OnlyOnce=False), "Bounded"),
+        ("no-exit", dict(CanReap=False), "Settled"),
+    ]:
+        yield "EditAttempt", tag, base | change, inv, "Settled", result
+    base = dict(
         PinOwner=True,
         FenceEpoch=True,
         Deadline=True,

@@ -12,12 +12,13 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 253 组，其中 30 组应通过，199 组应违反指定不变量，24 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 263 组，其中 31 组应通过，207 组应违反指定不变量，25 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
 | [DesktopHandshake](DesktopHandshake.tla) | 478 / 342 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。失败时区分发出终止请求、退出、回收状态和清理文件。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
 | [PublishHandshake](PublishHandshake.tla) | 65 / 53 | 一次启动，调试变量、不可用的临时目录、创建失败、已有临时文件、策略拒绝、连续占用 1 至 5 次。检查监听、通知发布和退出清理。 | [桌面服务](../../../src/tavotto/desktop.py)、[真进程与 Windows 读句柄](../../../tests/test_desktop_sidecar.py)、[安装版](../../../tests/desktop_windows/test_render_edit.py) |
+| [EditAttempt](EditAttempt.tla) | 75 / 48 | 一次改图与至多一轮修正。可在进度通知、准备环境、启动中或退出后接受取消。检查进程归属、脚本占用、候选释放、管道及提交。 | [进程与回调](../../../src/tavotto/engine/ai_bridge.py)、[切换项目](../../../tests/test_ai_figure_edit.py)、[真实改图子进程](../../../tests/test_ai_connections.py) |
 | [SessionPublication](SessionPublication.tla) | 1524 / 776 | 同一端口的两次会话，桌面和浏览器两个文件名。旧进程清理与新会话发布、发现和清旧交错，覆盖同 PID 和发布失败。 | [凭据文件](../../../src/tavotto/engine/session_client.py)、[进程交错](../../../tests/test_desktop_sidecar.py)、[交接查询](../../../tests/test_handoff_render_receipt.py) |
 | [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
 | [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
@@ -42,6 +43,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 ## 读反例
 
 - `PublishHandshake/swallow-error` 在通知文件写入失败后仍进入服务循环，窗口拿不到端口。`first-error` 会在下一次改名原本能成功时提前退出，`repeat-policy` 则把重试扩大到了策略拒绝。`await-serve` 在监听成功但无法通知时一直等。模型把释放端口、删除自己的临时文件和撤销自己的状态凭据视为能完成的操作，未模拟持续拒绝删除、进程被强杀或多进程复用端口。
+- `EditAttempt/callback-leak` 中，进度投递报错后，任务已准备丢弃候选，运行进程还在。`skip-admission` 在准备环境时收到取消仍起新进程，`miss-inflight` 漏掉已经启动但尚未登记的子进程。假定系统最终完成进程启动和退出，取消由任务层接受。模型不证明进程号永不复用或退出需要多久。真实测试扣住登记前的窗口，并在删除候选时检查子进程已收回。
 - `SessionPublication/unlock-before-delete` 在核对和删除之间让下一实例发布，`pid-only` 会把同一进程的新会话误判成旧的。`old-mode` 留下另一个模式的过期文件，`trust-stale-status` 让读者采用已结束进程的状态。模型仅对共同遵守锁的写者和可判定进程存活的情况给出结论。未覆盖 PID 重用、系统永久拒绝删除、跨设备共享数据目录或外部进程直接改文件。
 - `DesktopHandshake/kill-without-wait` 模拟启动管道中断。只发终止请求就返回，父进程仍欠一次回收。`tmp-left-behind` 和 `parsed-only` 分别遗留临时文件和坏文件，`unlink-before-exit` 让子进程在清理后又写出临时文件。模型假定操作系统允许终止进程和删除文件。Unix 的产品测试用 `ps` 在测试自身执行 `wait` 前观察父子进程，并检查本次的两个文件和相邻的对照文件。
 - `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
