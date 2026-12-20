@@ -168,6 +168,51 @@ describe('开局读当前项目：连接层失败有界重试', () => {
 
   const B = { open: true, id: 'proj-b', name: 'B', path: '/b' } as never
 
+  it.each([
+    ['project', false],
+    ['recent', false],
+    ['recent', true],
+  ] as const)('切换后不接受旧 %s 的 409（切回同 id %s）', async (kind, back) => {
+    const { useProjectScanStore } = await import('./projectScanStore')
+    const scan = vi.spyOn(useProjectScanStore.getState(), 'start').mockResolvedValue(null)
+    const inner = globalThis.fetch
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let held = false
+    const endpoint = kind === 'project' ? '/api/project' : '/api/projects/recent'
+    const A = { open: true, id: 'proj-a', name: 'A', figures_dir: '/a' }
+    setCurrentProjectId(A.id)
+    projectReply = () => Response.json(A)
+    globalThis.fetch = async (url, init) => {
+      const request = new URL(String(url), 'http://localhost')
+      if (!held && request.pathname === endpoint) {
+        held = true
+        await hold
+        return Response.json({ code: 'no_project' }, { status: 409 })
+      }
+      return inner(url, init)
+    }
+    try {
+      const starting = useProjectStore.getState().init()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(held).toBe(true)
+      await useProjectStore.getState().adoptOpenedProject(B)
+      if (back) await useProjectStore.getState().adoptOpenedProject(A)
+      const expected = back ? A.id : 'proj-b'
+      expect(currentProjectId()).toBe(expected)
+      release()
+      await starting
+      await vi.advanceTimersByTimeAsync(0)
+      expect(currentProjectId()).toBe(expected)
+      expect(useProjectStore.getState()).toMatchObject({ phase: 'open', project: { id: expected } })
+    } finally {
+      release()
+      scan.mockRestore()
+    }
+  })
+
   it('重试等待中切到项目 B → 旧 init 不覆盖 B（project 仍是 B、不启动旧项目扫描）', async () => {
     const { useProjectScanStore } = await import('./projectScanStore')
     const startSpy = vi.spyOn(useProjectScanStore.getState(), 'start').mockResolvedValue(undefined as never)

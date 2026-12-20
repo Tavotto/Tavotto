@@ -404,8 +404,13 @@ export function backendCodeMsg(
  * import projectStore：那边 import 了本模块，反向再引一次就成了循环依赖。
  */
 let noProjectHandler: (() => void) | null = null
-/** 节流：一屏十几个请求会同时 409，恢复动作只能跑一次 */
-let noProjectFired = false
+/** 一次认领只恢复一次。A → B → A 时，同一个项目 id 也已是另一次认领。 */
+let recovery = { fired: false }
+
+/** 必须在发送前捕获。等到读取完错误体再问当前项目，会把旧请求的 409 算给新项目。 */
+function projectClaim(pj: string | null = currentProjectId(), signal?: AbortSignal | null) {
+  return { pj, recovery, signal }
+}
 
 export function setNoProjectHandler(fn: (() => void) | null): void {
   noProjectHandler = fn
@@ -413,7 +418,7 @@ export function setNoProjectHandler(fn: (() => void) | null): void {
 
 /** 重新认领到项目后调用：下一次项目失效时还要能把用户送回选择器 */
 export function armNoProjectRecovery(): void {
-  noProjectFired = false
+  recovery = { fired: false }
 }
 
 /**
@@ -424,15 +429,14 @@ export function armNoProjectRecovery(): void {
 function noteProjectGone(
   status: number,
   body: Record<string, unknown>,
-  /** 发出请求时的项目；缺省 = 当前项目。 */
-  pj: string | null = currentProjectId(),
+  claim: ReturnType<typeof projectClaim>,
 ): void {
   if (status !== 409 || body?.code !== 'no_project') return
   // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
   // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
-  if (pj !== currentProjectId()) return
-  if (noProjectFired || !noProjectHandler) return
-  noProjectFired = true
+  if (claim.signal?.aborted || claim.recovery !== recovery || claim.pj !== currentProjectId()) return
+  if (recovery.fired || !noProjectHandler) return
+  recovery.fired = true
   try {
     noProjectHandler()
   } catch {
@@ -470,6 +474,7 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
 async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
+  const claim = projectClaim(pj, init?.signal)
   const res =
     pj === undefined
       ? await fetch(apiUrl(url), withProject(init))
@@ -483,7 +488,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null,
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    if (recoverProject) noteProjectGone(res.status, body, pj)
+    if (recoverProject) noteProjectGone(res.status, body, claim)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -1083,6 +1088,7 @@ export interface FetchedLayout {
 
 export async function fetchLayout(name: string, pj?: string | null): Promise<FetchedLayout> {
   const path = `/api/layouts/${encodeURIComponent(name)}`
+  const claim = projectClaim(pj)
   const res = pj === undefined ? await fetch(apiUrl(path), withProject())
     : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (!res.ok) {
@@ -1092,7 +1098,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1393,13 +1399,14 @@ export async function fetchAutosave(
   pj?: string | null,
 ): Promise<FetchedAutosave | null> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
+  const claim = projectClaim(pj)
   const res =
     pj === undefined
       ? await fetch(apiUrl(path), withProject())
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res), pj)
+    noteProjectGone(res.status, await errorBody(res), claim)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1424,6 +1431,7 @@ export type AutosaveProbe =
  */
 export async function probeAutosave(docId: string, pj?: string | null): Promise<AutosaveProbe> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
+  const claim = projectClaim(pj)
   let res: Response
   try {
     res =
@@ -1436,7 +1444,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
   if (res.status === 404) return { kind: 'missing' }
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     if (res.status === 400 || res.status === 422) {
       return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
     }
@@ -4231,6 +4239,7 @@ export async function engineRender(
   opts: EngineRenderOptions = {},
 ): Promise<EngineRenderResponse> {
   const origin = checkedFigureOrigin(id, opts.figure_origin, opts)
+  const claim = projectClaim(undefined, opts.signal)
   const res = await fetch(apiUrl('/api/engine/render'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4254,7 +4263,7 @@ export async function engineRender(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4399,6 +4408,7 @@ export async function engineSpecfix(
   pj: string | null = currentProjectId(),
 ): Promise<SpecFixResponse> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const claim = projectClaim(pj)
   const res = await fetch(apiUrlFor('/api/engine/specfix', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4406,7 +4416,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4645,6 +4655,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
  * 失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLayoutResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/quick-layout/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4652,7 +4663,7 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -4808,6 +4819,7 @@ function isSubmissionCheckResponse(body: Record<string, unknown>): boolean {
  * 由前端逐块画布 commit。失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise<SubmissionCheckResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/submission-check/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4815,7 +4827,7 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5135,10 +5147,11 @@ export interface ChangePlanStandard {
 }
 
 async function changePlanFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const claim = projectClaim(undefined, init?.signal)
   const res = await fetch(apiUrl(path), withProject(init ?? {}))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5200,6 +5213,7 @@ export async function fetchLayoutPreviewPng(
   options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
   const pj = options ? options.pj : currentProjectId()
+  const claim = projectClaim(pj, signal)
   const res = await fetch(
     apiUrlFor('/api/change-plans/layout-preview', pj),
     withProjectFor({
@@ -5209,7 +5223,7 @@ export async function fetchLayoutPreviewPng(
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out, pj)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()
@@ -5569,6 +5583,7 @@ export async function discardChangePlan(planId: string): Promise<{ discarded: bo
  * 或没有会话可杀）——调用方的「已停止」仍成立：本地在途请求已经丢弃。
  */
 export async function engineStop(id: string): Promise<{ stopped: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/stop'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5576,7 +5591,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5593,6 +5608,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
 export async function engineInvalidate(
   id: string,
 ): Promise<{ invalidated: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/invalidate'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5600,7 +5616,7 @@ export async function engineInvalidate(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5660,13 +5676,14 @@ export async function fetchFigureSnapshotPreview(
 ): Promise<FigureSnapshotPreview> {
   if (!validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null) throw invalidFigureSnapshotPreview()
   const frozen = structuredClone(reference)
+  const claim = projectClaim(pj, signal)
   const res = await fetch(apiUrlFor('/api/figure-preview', pj), withProjectFor({
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, patches, figure_snapshot: frozen }), signal,
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
       body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
@@ -5712,6 +5729,7 @@ async function previewPngResponse(
   const reference = archived ? structuredClone(source.figure_snapshot) : undefined
   if (archived && (withManifest || source.chart !== undefined || source.chart_source !== undefined
     || !validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null)) throw invalidFigureSnapshotPreview()
+  const claim = projectClaim(pj, signal)
   const res = await fetch(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5720,7 +5738,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
