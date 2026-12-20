@@ -528,9 +528,14 @@ test('带 overrides 的面板：归档前直接画编辑后的 SVG，归档后�
   await expect(await only(ready, 60_000)).toBeVisible()
   const gid = 'axes_0.legend.texts_0'
   const legend = await only(page.locator(`[data-element-svg] svg [id="${gid}"]`), 60_000)
-  const c = await legend.boundingBox()
-  expect(c).not.toBeNull()
-  await page.mouse.click(c!.x + c!.width / 2, c!.y + c!.height / 2)
+  // Windows WebKit 偶尔不给 SVG 组返回自动化层的边界框。按画布使用的视口坐标实点图例。
+  const center = () => legend.evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return width > 0 && height > 0 ? { x: x + width / 2, y: y + height / 2 } : null
+  })
+  let point: Awaited<ReturnType<typeof center>>
+  await expect.poll(async () => (point = await center())).not.toBeNull()
+  await page.mouse.click(point!.x, point!.y)
   // 右栏属性页的字号（`data-inspector-prop="fontsize"`；浮动栏里那份是 sizePt）
   const size = await only(page.locator('[data-inspector-prop="fontsize"]'))
   const was = Number(await size.inputValue())
@@ -578,7 +583,8 @@ test('带 overrides 的面板：归档前直接画编辑后的 SVG，归档后�
       for (const e of await trace()) expect(e.steps).toEqual(['svg:ok'])
     } finally {
       release()
-      await page.unroute(slot, hold)
+      // 放行后不移除这个路由。移除会替仍在等待的处理器放行一次，和它自己的 continue 冲突。
+      // 后续写入直接通过已兑现的 gate，用例结束后随 page 一并清理。
     }
   })
 
