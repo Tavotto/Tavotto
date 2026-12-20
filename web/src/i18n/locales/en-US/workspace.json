@@ -1327,6 +1327,7 @@
     "originEditedPage": "Current edited page",
     "originEditedLayer": "Current edited layer {{number}}",
     "originThumbnailUnavailable": "The thumbnail for this graph page could not be loaded.",
+    "originReferencePngFailed": "Choose a valid PNG file for comparison.",
     "originEditedPreviewLoading": "Rendering the current edits…",
     "originEditedPreviewFailed": "The current edits could not be displayed.",
     "chooseOriginLayer": "Open a graph layer",

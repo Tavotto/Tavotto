@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { sniffImageMime } from '@/lib/aiAttachments'
 import { enginePreviewPngSnapshot } from '@/lib/api'
 import { apiUrlFor } from '@/lib/session'
 import { useDocumentStore } from '@/store/documentStore'
@@ -8,26 +9,39 @@ import type { PanelObject } from '@/types/document'
 import { Dialog } from './ui/Dialog'
 import { Button } from './ui/Button'
 
-function PageImage({ src, label, native }: { src: string; label: string; native?: boolean }) {
+function PageImage({ src, label, kind }: { src?: string; label: string; kind: 'native' | 'file' | 'edited' }) {
   const { t } = useTranslation('workspace')
   const [failed, setFailed] = useState(false)
   return <figure className="flex w-full min-w-0 flex-col gap-2">
     <figcaption className="type-meta">{label}</figcaption>
-    {failed
-      ? <p role="status">{t(native ? 'topbar.originThumbnailUnavailable' : 'topbar.originEditedPreviewFailed')}</p>
-      : <img data-origin-reference-image={native ? 'native' : 'edited'} src={src} alt={label}
+    {failed || !src
+      ? <p role="status">{kind === 'file' ? t('topbar.originReferencePngFailed')
+        : t(kind === 'native' ? 'topbar.originThumbnailUnavailable' : 'topbar.originEditedPreviewFailed')}</p>
+      : <img data-origin-reference-image={kind === 'edited' ? 'edited' : 'native'} src={src} alt={label}
           className="block max-h-[60vh] w-full object-contain object-top" onError={() => setFailed(true)} />}
   </figure>
 }
 
 function LocalReference({ png, label }: { png: Blob; label: string }) {
-  const [src, setSrc] = useState<string>()
+  const [image, setImage] = useState<{ png: Blob; url?: string }>()
   useEffect(() => {
-    const url = URL.createObjectURL(png)
-    setSrc(url)
-    return () => URL.revokeObjectURL(url)
+    let active = true
+    let url: string | undefined
+    // File pickers can supply arbitrary bytes and MIME types. Keep the original PNG bytes.
+    void png.slice(0, 8).arrayBuffer().then(header => {
+      if (!active) return
+      if (sniffImageMime(new Uint8Array(header)) === 'image/png') {
+        url = URL.createObjectURL(png.slice(0, png.size, 'image/png'))
+      }
+      setImage({ png, url })
+    }).catch(() => { if (active) setImage({ png }) })
+    return () => {
+      active = false
+      if (url) URL.revokeObjectURL(url)
+    }
   }, [png])
-  return src && <PageImage key={src} src={src} native label={label} />
+  if (image?.png !== png) return null
+  return <PageImage key={image.url} src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} />
 }
 
 function OriginalPage({ url }: { url: string }) {
@@ -36,8 +50,8 @@ function OriginalPage({ url }: { url: string }) {
   const [original, setOriginal] = useState<File>()
   return <div className="flex min-w-0 flex-col items-start gap-2">
     {original
-      ? <LocalReference key={original.name + original.lastModified} png={original} label={original.name} />
-      : <PageImage src={url} native label={t('topbar.originSavedThumbnail')} />}
+      ? <LocalReference png={original} label={original.name} />
+      : <PageImage src={url} kind="native" label={t('topbar.originSavedThumbnail')} />}
     <input hidden ref={input} type="file" accept="image/png,.png" data-origin-reference-file
       onChange={event => {
         const file = event.target.files?.[0]
@@ -68,7 +82,7 @@ function EditedPage({ panel, project }: { panel: PanelObject; project: string | 
   const label = panel.originProject?.layer
     ? t('topbar.originEditedLayer', { number: panel.originProject.layer })
     : t('topbar.originEditedPage')
-  return <PageImage key={result.url} src={result.url} label={label} />
+  return <PageImage key={result.url} src={result.url} kind="edited" label={label} />
 }
 
 export function OriginPageReference() {

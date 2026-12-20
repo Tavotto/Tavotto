@@ -10672,6 +10672,7 @@ export default interface Resources {
       "originLayerNumber": "第 {{number}} 层",
       "originLayerScope": "{{page}} 共 {{total}} 层。选择一层可编辑本层的样式和文字，并保存工程副本。修改共享工作表后，需要打开整页才能保存为 Origin 工程。",
       "originPreviewRetained": "工程保留了原缩略图，打开图页可查看此次编辑。",
+      "originReferencePngFailed": "请选择有效的 PNG 原图。",
       "originSavedThumbnail": "原工程保存的整页缩略图",
       "originSiblingPreviewsRetained": "{{pages}} 的部分或全部缩略图仍显示原图。",
       "originThumbnailUnavailable": "无法读取这张图页的缩略图。",

@@ -1253,6 +1253,7 @@
     "originEditedPage": "当前编辑的图页",
     "originEditedLayer": "当前编辑的第 {{number}} 层",
     "originThumbnailUnavailable": "无法读取这张图页的缩略图。",
+    "originReferencePngFailed": "请选择有效的 PNG 原图。",
     "originEditedPreviewLoading": "正在渲染当前编辑结果…",
     "originEditedPreviewFailed": "无法显示当前编辑结果。",
     "chooseOriginLayer": "打开图层",
