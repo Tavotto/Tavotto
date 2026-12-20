@@ -85,8 +85,8 @@ on:
         default: ""
       reuse_run:
         description: >-
-          前一次演练的 run id：在摘要里报告它的产物能不能直接用来发布。
-          目前只报告，不改变本次怎么跑。
+          前一次演练的 run id：核对通过就直接用它的产物进第二段，不再构建、不再过 Lab；
+          核不上照走完整流程。publish 打勾时还要仓库变量 RELEASE_REUSE_ENABLED=true 才生效。
         required: false
         default: ""
 
@@ -128,6 +128,9 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       publish: ${{ steps.resolve.outputs.publish }}
       pypi_target: ${{ steps.resolve.outputs.pypi_target }}
+      reuse: ${{ steps.route.outputs.reuse }}
+      reuse_source_run_id: ${{ steps.route.outputs.source_run_id }}
+      reuse_lab_run_id: ${{ steps.route.outputs.lab_run_id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -282,10 +285,11 @@ jobs:
           python3 scripts/ci/diag_contract.py --client "$RUNNER_TEMP/diagsend.py" \
             --contract "$RUNNER_TEMP/diag-contract.json" --ack "${ACK:-}" --event "$EVENT"
 
-      # ── 能否复用演练产物：**只报告** ──
-      # 答案写进摘要，没有任何 job 读它；本步红了也不影响发布。正式 tag 从附注的 `rehearsal-run:`
-      # 取 run id，手动派发从 reuse_run 取，没给就不报。判定在 scripts/ci/release_reuse.py。
-      - name: 能否复用演练产物（只报告）
+      # ── 能否复用演练产物 ──
+      # 正式 tag 从附注的 `rehearsal-run:` 取 run id，手动派发从 reuse_run 取，没给就不问。判定在
+      # scripts/ci/release_reuse.py。本步红了等于「不能」，照走完整路径，不拦发布。
+      - name: 能否复用演练产物
+        id: reuse
         if: github.event_name == 'push' || inputs.reuse_run != ''
         continue-on-error: true
         env:
@@ -302,8 +306,41 @@ jobs:
             python3 scripts/ci/release_reuse.py --sha "$SHA" --run-id "$REUSE_RUN"
           fi
 
+      # ── 走哪条路：默认完整路径 ──
+      # 只有「核对通过」且「开关打开，或这是一次不发布的手动演练」才直接用演练产物。后一支让这条路
+      # 能在开关打开之前、不发布的情况下先真跑一遍。把 RELEASE_REUSE_ENABLED 清空即回到完整路径。
+      - name: 走哪条路（完整构建 / 直接用演练产物）
+        id: route
+        env:
+          ENABLED: ${{ vars.RELEASE_REUSE_ENABLED }}
+          EVENT: ${{ github.event_name }}
+          PUBLISH: ${{ steps.resolve.outputs.publish }}
+          REUSE: ${{ steps.reuse.outputs.reuse }}
+          SOURCE_RUN_ID: ${{ steps.reuse.outputs.source_run_id }}
+          LAB_RUN_ID: ${{ steps.reuse.outputs.lab_run_id }}
+        run: |
+          set -euo pipefail
+          ALLOWED=false
+          if [ "$ENABLED" = "true" ]; then ALLOWED=true; fi
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$PUBLISH" = "false" ]; then ALLOWED=true; fi
+          if [ "$REUSE" = "true" ] && [ "$ALLOWED" = "true" ] \
+            && [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] && [[ "$LAB_RUN_ID" =~ ^[0-9]+$ ]]; then
+            {
+              echo "reuse=true"
+              echo "source_run_id=$SOURCE_RUN_ID"
+              echo "lab_run_id=$LAB_RUN_ID"
+            } >> "$GITHUB_OUTPUT"
+            NOTE="直接用演练 run $SOURCE_RUN_ID 的产物，不再构建、不再过 Lab"
+          else
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            NOTE="完整路径：重新构建、重新过 Lab"
+          fi
+          echo "$NOTE"
+          printf '\n**走哪条路：** %s\n' "$NOTE" >> "$GITHUB_STEP_SUMMARY"
+
   build:
     needs: trust
+    if: needs.trust.outputs.reuse != 'true'
     timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
     runs-on: ubuntu-24.04
     steps:
@@ -444,6 +481,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   desktop:
     needs: trust
+    if: needs.trust.outputs.reuse != 'true'
     uses: ./.github/workflows/desktop-tauri.yml
     with:
       sha: ${{ needs.trust.outputs.sha }}
@@ -490,6 +528,7 @@ jobs:
   # contents: write，也就拿不到 PyPI 与 Release 的任何签发能力。
   # ────────────────────────────────────────────────────────────────
   dispatch_lab:
+    # 本 job 不带条件；直接用演练产物时 build / desktop 被跳过，它随之跳过，改由 promote 派发第二段。
     # desktop 也要先完成：第二段的 validate_artifacts 按本 run 的 id 取**全部**产物，
     # lab 绿了才派发它——产物没齐就派 lab，第二段可能在产物还没上传时被派发。
     needs: [build, desktop, trust]
@@ -568,3 +607,41 @@ jobs:
             fi
             echo "| 结论去哪看 | 本 SHA 的 commit status \`lab/release\`，以及 release-publish.yml 有没有本 SHA 的 run |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ────────────────────────────────────────────────────────────────
+  # 直接用演练产物：跳过构建与 Lab，派发第二段。
+  #
+  # 与 ci-infra 在 lab 绿后做的是同一次派发，只是产物 id 指向那次演练、lab id 指向验过它的那次 Lab。
+  # 第二段不信任载荷：trust2 照样重验 SHA / tag / blocker / publish、读一次 lab/release，并核对产物
+  # 来源；validate_artifacts 逐个核 source_sha 与哈希。派发失败就红在这里，什么都没发布；清空
+  # RELEASE_REUSE_ENABLED 后手动派发即走完整路径。
+  #
+  # 用 GITHUB_TOKEN：它触发的事件一般不再触发 workflow，workflow_dispatch 是 GitHub 写明的例外。
+  # ────────────────────────────────────────────────────────────────
+  promote:
+    needs: trust
+    if: needs.trust.outputs.reuse == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write  # 派发 release-publish.yml，别的都不需要
+    steps:
+      - name: 派发第二段（产物来自演练）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.trust.outputs.sha }}
+          SOURCE_RUN_ID: ${{ needs.trust.outputs.reuse_source_run_id }}
+          LAB_RUN_ID: ${{ needs.trust.outputs.reuse_lab_run_id }}
+          PUBLISH: ${{ needs.trust.outputs.publish }}
+          PYPI_TARGET: ${{ needs.trust.outputs.pypi_target }}
+          ACK: ${{ inputs.ack_open_blockers }}
+        run: |
+          set -euo pipefail
+          gh workflow run release-publish.yml -R "$GITHUB_REPOSITORY" -r main \
+            -f sha="$SHA" \
+            -f source_run_id="$SOURCE_RUN_ID" \
+            -f lab_run_id="$LAB_RUN_ID" \
+            -f publish="$PUBLISH" \
+            -f ack_open_blockers="$ACK" \
+            -f pypi_target="$PYPI_TARGET"
+          echo "已派发第二段：产物来自演练 run ${SOURCE_RUN_ID}，publish=${PUBLISH}" | tee -a "$GITHUB_STEP_SUMMARY"

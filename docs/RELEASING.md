@@ -56,7 +56,8 @@ git rev-parse origin/main
 gh workflow run release.yml --ref main -f ref=<那个 SHA>
 
 # 3. 演练全绿之后，在**同一个 SHA** 上打正式 tag
-#    附注里写明是哪次演练；发布流程会在摘要里报告它的产物能不能直接用（目前只报告，照样重新构建）
+#    附注里写明是哪次演练：仓库变量 RELEASE_REUSE_ENABLED=true 且核对通过时，直接发布那次演练的产物；
+#    否则照常重新构建、重新过 Lab，原因写在 trust 的摘要里
 git tag -a v1.0.0 <那个 SHA> -m "v1.0.0" -m "rehearsal-run: <演练的 run id>" && git push origin v1.0.0
 ```
 

@@ -301,7 +301,7 @@ def test_release_actions_use_audited_node24_commit_pins(action: str, sha: str):
 @pytest.mark.parametrize(
     "path,jobs",
     [
-        (RELEASE, ("trust", "build", "dispatch_lab")),
+        (RELEASE, ("trust", "build", "dispatch_lab", "promote")),
         (
             PUBLISH,
             (
@@ -465,8 +465,8 @@ def test_the_parser_itself_still_sees_what_it_should():
     这正是本仓库反复强调的空门禁形状。
     """
     rel = _wf(RELEASE)
-    assert set(rel.jobs) == {"trust", "build", "desktop", "dispatch_lab"}, (
-        f"release.yml 解析出的 job：{sorted(rel.jobs)}——第一段到 dispatch_lab 为止（F.2）"
+    assert set(rel.jobs) == {"trust", "build", "desktop", "dispatch_lab", "promote"}, (
+        f"release.yml 解析出的 job：{sorted(rel.jobs)}——第一段到派发为止（F.2）"
     )
     assert "artifact_manifest.py build" in rel.run_text()
 
@@ -624,14 +624,15 @@ def test_every_publishing_job_is_gated_on_publish():
 
 
 def test_the_first_segment_has_no_publishing_job():
-    """**第一段到 dispatch_lab 为止。** 发布 job 一个都不在 release.yml 里，
+    """**第一段到派发为止。** 发布 job 一个都不在 release.yml 里，
     「lab 没绿就不发」靠的是第二段从未开始，而不是某个 `if:`。
 
-    正面形式：job 集合 == 四个；三种发布标记都不出现；没有任何 job 要
+    正面形式：job 集合 == 五个（`promote` 只派发第二段）；三种发布标记都不出现；没有任何 job 要
     `contents: write`（第一段只造产物、只派发）。
     """
     rel = _wf(RELEASE)
-    assert set(rel.jobs) == {"trust", "build", "desktop", "dispatch_lab"}, sorted(rel.jobs)
+    expected = {"trust", "build", "desktop", "dispatch_lab", "promote"}
+    assert set(rel.jobs) == expected, sorted(rel.jobs)
     for marker in _PUBLISHING_MARKERS:
         assert marker not in rel.text, (
             f"release.yml 里出现了 {marker}——发布 job 应全在 release-publish.yml"
