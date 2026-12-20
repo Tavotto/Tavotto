@@ -273,6 +273,76 @@ test('首图先于字体结果，自动重画必须落盘并在重开后保持�
   expect(await curves()).toEqual(before)
 })
 
+test('保存并关闭等到正在重画的那一张也落盘，再答复壳', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // 只代替壳的事件通道。两个渲染、写盘与重开均走真实后端。
+  type Shell = Window & { closeWindow: () => void; decisions: string[] }
+  await page.addInitScript(() => {
+    const callbacks = new Map<number, () => void>()
+    const shell = window as unknown as Shell
+    shell.decisions = []
+    Object.assign(window, {
+      __TAVOTTO_REMOTE_ENGINE__: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback(fn: () => void) {
+          const id = callbacks.size + 1
+          callbacks.set(id, fn)
+          return id
+        },
+        async invoke(command: string, args: { event?: string; handler: number; decision: string }) {
+          if (command === 'plugin:event|listen') {
+            if (args.event === 'tavotto:close-requested') shell.closeWindow = callbacks.get(args.handler)!
+            return args.handler
+          }
+          if (command === 'resolve_close_request') shell.decisions.push(args.decision)
+        },
+      },
+    })
+  })
+  const answers = () => page.evaluate(() => (window as unknown as Shell).decisions)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let trials = 0
+  await page.route('**/api/engine/render**', async route => {
+    const patches = route.request().postDataJSON().patches
+    if (!patches.some((p: { prop: string }) => p.prop === 'frame')) return route.continue()
+    trials++
+    const response = await route.fetch({ timeout: 90_000 })
+    await gate
+    await route.fulfill({ response })
+  })
+  try {
+    const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL, async () => {
+      await expect.poll(() => trials, { timeout: 60_000 }).toBe(1)
+      await page.evaluate(() => (window as unknown as Shell).closeWindow())
+      const save = page.locator('[data-close-guard="save"]')
+      await expect(save).toBeVisible()
+      const first = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
+        r.request().method() === 'PUT' && r.ok())
+      await save.click()
+      const put = await first
+      expect(await put.finished()).toBeNull()
+      const saved = put.request().postDataJSON()
+      const original = saved.canvases[0].objects.find((p: { fileId: string }) => p.fileId === 'Fig1_kinetics.pdf')
+      expect(original.overrides).toEqual([])
+      await expect(page.locator('[data-save-shown="settled"]')).toHaveCount(1)
+      expect(await answers()).toEqual(['hold'])
+      release()
+    })
+    await expect.poll(answers).toEqual(['hold', 'close'])
+    expect(trials).toBe(1)
+    await page.reload()
+    await expect(panel).toHaveCount(1, { timeout: 60_000 })
+    if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
+    expect(await curves()).toEqual(before)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
+})
+
 test('按下标题后收到自动重画，松开没拖动时仍保存同一张图', async ({ app, page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1440, height: 900 })

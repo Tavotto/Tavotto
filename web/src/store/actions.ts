@@ -17,7 +17,7 @@ import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmiss
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { watchUnqueuedTrial } from '@/store/previewQueue'
 import { rescueFocus } from '@/lib/focusRescue'
-import { noteAutomaticPdfRedraw } from '@/lib/closeGuard'
+import { beginCloseRedraw, noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
@@ -3118,6 +3118,7 @@ export function setRedrawUndoRunner(run: () => void): void {
 export function redrawPdfOriginalsWithScript(
   panelIds: readonly string[],
   opts?: { auto?: boolean; openedEntry?: HistoryEntry },
+  trial?: ReturnType<typeof beginCloseRedraw>['job'],
 ): string[] {
   // 用户动作触发的静默重画不替用户收手势：调用方已确认此刻没有进行中的手势（`autoRedrawPdfOriginals`）
   if (!opts?.auto) finishActiveGesture()
@@ -3148,7 +3149,7 @@ export function redrawPdfOriginalsWithScript(
     // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
     // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
     const at = useDocumentStore.getState()
-    noteAutomaticPdfRedraw(before, at)
+    noteAutomaticPdfRedraw(before, at, trial)
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
@@ -3278,53 +3279,59 @@ export async function prepareScriptedPdfOriginalsForRedraw(
       now.past === initial.past && now.future === initial.future && !now.txn
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
-  const rendered: string[] = []
-  let adopt: ((live: PanelObject) => void) | undefined
-  // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
-  const tried = new Map<string, boolean>()
-  for (const p of problem) {
-    if (!current()) break
-    if (!tried.has(p.fileId)) {
-      try {
-        // 试画和提交后的渲染必须使用同一份项目居中标记（ADR 0241，#3097）。
-        const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
-        const res = auto
-          ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
-          : await engineRender(p.fileId, patches)
-        if (!res) continue
-        const tap = singleTap()
-        if (tap && 'fresh' in res && res.fresh) {
-          // 此时已经交还 worker。等松手期间不锁队列，后来的真实编辑仍然可以抢先。
-          const watch = watchUnqueuedTrial(subject(p))
-          const tapped = await plainTap(tap, watch.cancelled)
-          if (!watch.detach() || !tapped) continue
-        }
-        if (!current() || ('fresh' in res && res.fresh && !res.fresh())) continue
-        // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
-        // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
-        if (manifestLosesGlyphs(res.manifest)) {
-          // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
-          if (current()) usePdfFontFacts.getState().hold(p.fileId)
+  const trial = auto && candidates.length === 1 && problem.length === 1
+    ? beginCloseRedraw(() => current('receive')) : undefined
+  try {
+    const rendered: string[] = []
+    let adopt: ((live: PanelObject) => void) | undefined
+    // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
+    const tried = new Map<string, boolean>()
+    for (const p of problem) {
+      if (!current()) break
+      if (!tried.has(p.fileId)) {
+        try {
+          // 试画和提交后的渲染必须使用同一份项目居中标记（ADR 0241，#3097）。
+          const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
+          const res = auto
+            ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
+            : await engineRender(p.fileId, patches)
+          if (!res) continue
+          const tap = singleTap()
+          if (tap && 'fresh' in res && res.fresh) {
+            // 此时已经交还 worker。等松手期间不锁队列，后来的真实编辑仍然可以抢先。
+            const watch = watchUnqueuedTrial(subject(p))
+            const tapped = await plainTap(tap, watch.cancelled)
+            if (!watch.detach() || !tapped) continue
+          }
+          if (!current() || ('fresh' in res && res.fresh && !res.fresh())) continue
+          // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
+          // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
+          if (manifestLosesGlyphs(res.manifest)) {
+            // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
+            if (current()) usePdfFontFacts.getState().hold(p.fileId)
+            tried.set(p.fileId, false)
+          } else {
+            tried.set(p.fileId, true)
+            if ('adopt' in res) adopt = res.adopt
+          }
+        } catch {
           tried.set(p.fileId, false)
-        } else {
-          tried.set(p.fileId, true)
-          if ('adopt' in res) adopt = res.adopt
+          // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
+          if (auto && current()) usePdfFontFacts.getState().settle(p.fileId)
         }
-      } catch {
-        tried.set(p.fileId, false)
-        // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
-        if (auto && current()) usePdfFontFacts.getState().settle(p.fileId)
       }
+      if (tried.get(p.fileId)) rendered.push(p.id)
     }
-    if (tried.get(p.fileId)) rendered.push(p.id)
+    const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts, trial?.job) : []
+    if (adopt && redrawn.length === 1 && useDocumentStore.getState().loadSeq === initial.loadSeq) {
+      const live = findObject(redrawn[0])
+      if (live?.type === 'panel') adopt(live)
+    }
+    for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
+    return out
+  } finally {
+    trial?.finish()
   }
-  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
-  if (adopt && redrawn.length === 1 && useDocumentStore.getState().loadSeq === initial.loadSeq) {
-    const live = findObject(redrawn[0])
-    if (live?.type === 'panel') adopt(live)
-  }
-  for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
-  return out
 }
 
 /** 静默重画正在进行的文件（项目代际 + 身份键）：同一份文件的两次触发只跑一遍；切了项目就是另一代，旧项目还没回来的那次不挡新项目（复制出来的项目文件名与 mtime 可以一样） */

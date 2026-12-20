@@ -18,11 +18,14 @@ import type { PanelObject, ProjectDocument, TextObject } from '@/types/document'
 import { literal } from '@/i18n'
 import type { PanelInfo } from '@/lib/api'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
-import { redrawPdfOriginalsWithScript } from '@/store/actions'
+import * as api from '@/lib/api'
+import { autoRedrawPdfOriginals, redrawPdfOriginalsWithScript } from '@/store/actions'
+import { useRenderStore } from '@/store/renderStore'
 import { useAssetStore } from '@/store/assetStore'
-import { pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
-import { startAutosave, useDocumentStore } from '@/store/documentStore'
-import { answerCloseRequest, beginCloseRequest } from './closeGuard'
+import { registerGesture } from '@/store/gestureCoordinator'
+import { ENSURE_TIMEOUT_MS, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { resumeAutosave, saveNow, startAutosave, suspendAutosaveFor, useDocumentStore } from '@/store/documentStore'
+import { answerCloseRequest, beginCloseRedraw, beginCloseRequest } from './closeGuard'
 
 /** 前端答给壳的每一句都记在这里 */
 const said: string[] = []
@@ -117,12 +120,120 @@ describe('壳问「能关吗」', () => {
   )
 })
 
+describe('关窗期间的输入和异步工作', () => {
+  it.each(['rich-text', 'rich-source', 'gesture'] as const)('先接住尚未提交的 %s，再判断能不能关窗', async mode => {
+    const stop = startAutosave()
+    const field = document.createElement('textarea')
+    const finalize = vi.fn(() => s().commit(literal('finish'), d => { d.name = '最后一个输入' }))
+    const unregister = mode === 'gesture' ? registerGesture(finalize) : undefined
+    if (mode !== 'gesture') {
+      field.setAttribute('data-' + mode, '')
+      document.body.append(field)
+      field.addEventListener('blur', finalize)
+      field.focus()
+    }
+    try {
+      expect(s().saveState).toBe('saved')
+      const asked = await beginCloseRequest()
+      expect.soft(said).toEqual(['hold'])
+      expect.soft(asked).toBe(true)
+      expect(finalize).toHaveBeenCalledTimes(1)
+      expect(await answerCloseRequest('save')).toBe('closing')
+      expect(said).toEqual(['hold', 'close'])
+      expect(s().doc.name).toBe('最后一个输入')
+      expect(puts).toEqual(['d_close'])
+    } finally {
+      unregister?.()
+      field.removeEventListener('blur', finalize)
+      field.remove()
+      stop()
+    }
+  })
+
+  it.each(['timeout', 'firstError', 'anotherLoad', 'transaction', 'cancel', 'discard', 'stale', 'two'] as const)(
+    '等待只属于点击保存时的本次重画，结束释放订阅（%s）',
+    async mode => {
+      useDocumentStore.setState({ saveState: 'dirty' })
+      vi.useFakeTimers()
+      const one = beginCloseRedraw(() => mode !== 'stale')
+      const two = beginCloseRedraw(() => mode === 'two')
+      try {
+        const initial = vi.getTimerCount()
+        if (mode === 'firstError') putOk = false
+        const start = performance.now()
+        const closing = answerCloseRequest(mode === 'discard' || mode === 'cancel' ? mode : 'save')
+        const wait = ['timeout', 'anotherLoad', 'transaction', 'two'].includes(mode)
+        await vi.waitFor(() => {
+          if (wait) expect(one.job.listeners.size).toBe(1)
+          else expect(said).toHaveLength(1)
+        })
+        if (wait) expect(said).toEqual([])
+        expect(two.job.listeners.size).toBe(mode === 'two' ? 1 : 0)
+        if (mode === 'timeout') {
+          await vi.advanceTimersByTimeAsync(ENSURE_TIMEOUT_MS - (performance.now() - start) - 1)
+          expect(said).toEqual([])
+          await vi.advanceTimersByTimeAsync(1)
+        }
+        if (mode === 'anotherLoad') useDocumentStore.setState({ loadSeq: s().loadSeq + 1 })
+        if (mode === 'transaction') {
+          s().beginTxn(literal('edit'))
+          one.finish()
+        }
+        if (mode === 'two') {
+          one.finish()
+          await tick()
+          expect(said).toEqual([])
+          two.finish()
+        }
+        const close = mode === 'discard' || mode === 'stale' || mode === 'two'
+        expect(await closing).toBe(close ? 'closing' : 'stay')
+        expect(one.job.listeners.size + two.job.listeners.size).toBe(0)
+        one.finish()
+        two.finish()
+        await tick()
+        expect(said).toEqual([close ? 'close' : 'cancel'])
+        expect(puts).toEqual(mode === 'discard' || mode === 'cancel' ? [] : ['d_close'])
+        if (mode === 'timeout') expect(vi.getTimerCount()).toBe(initial)
+      } finally {
+        one.finish()
+        two.finish()
+        if (s().txn) s().endTxn({ discard: true })
+        vi.useRealTimers()
+      }
+    },
+  )
+})
+
 describe('三选一的答复', () => {
   it('取消：窗口留着，壳收到 cancel', async () => {
     useDocumentStore.setState({ saveState: 'dirty' })
     expect(await answerCloseRequest('cancel')).toBe('stay')
     expect(said).toEqual(['cancel'])
     expect(puts).toEqual([])
+  })
+
+  it('保存框打开后写入被挂起，不借上一次的 saved 放行', async () => {
+    const stop = startAutosave()
+    try {
+      s().commit(literal('edit'), d => { d.name = '保存前' })
+      expect(await beginCloseRequest()).toBe(true)
+      // 用户还没回答时，先前的普通自动保存已完成，之后分叉暂时挂起了原稿写入。
+      await saveNow()
+      expect(puts).toEqual(['d_close'])
+      suspendAutosaveFor(s().documentId)
+      s().commit(literal('edit'), d => { d.name = '挂起中收到的修改' })
+      expect(s().doc.name).toBe('挂起中收到的修改')
+      expect(s().saveState).toBe('saved')
+      expect(await answerCloseRequest('save')).toBe('stay')
+      expect(said).toEqual(['hold', 'cancel'])
+      expect(puts).toEqual(['d_close'])
+      resumeAutosave()
+      expect(await answerCloseRequest('save')).toBe('closing')
+      expect(puts).toEqual(['d_close', 'd_close'])
+    } finally {
+      resumeAutosave()
+      stop()
+    }
   })
 
   it('不保存：直接关，一次磁盘都不碰', async () => {
@@ -175,6 +286,79 @@ describe.each([
     await settleInitialSnapshot()
     puts.length = 0
   })
+
+  it.each(['amend', 'commit', 'secondError', 'edit', 'duringSecond', 'trialFailed', 'cancelTrial'] as const)(
+    '先收到原件写入回执，再收到后台自动重画（%s）',
+    async mode => {
+      const fileId = 'late.pdf'
+      const panel: PanelObject = {
+        id: 'late', fileId, fileKind: 'pdf', script: 'figure.py', type: 'panel', figureFrame: 1,
+        nativeW: 120, nativeH: 80, x: 10, y: 10, w: 60, h: 40, overrides: [],
+      }
+      useRenderStore.getState().clear()
+      usePdfFontFacts.getState().clear()
+      useAssetStore.setState({ byId: { [fileId]: { id: fileId, kind: 'pdf', mtime: 1, script: 'figure.py' } as PanelInfo } })
+      const key = pdfFactsKey(fileId)!
+      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false } } })
+      const stop = startAutosave()
+      const payloads: PanelObject[] = []
+      const edit = () => s().commit(literal('edit'), d => { d.name = 'later user edit' })
+      s().commit(literal('panel'), d => { d.objects.push(panel) })
+      const openedEntry = mode === 'commit' ? undefined : s().past.at(-1)
+      const response = {
+        rev: 1, svg: '<svg/>', manifest: { size_mm: [120, 80], elements: [{ gid: 't', glyphs_missing: [] }] },
+      } as unknown as api.EngineRenderResponse
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const render = vi.spyOn(api, 'engineRender').mockResolvedValueOnce(response).mockImplementationOnce(async () => {
+        await gate
+        if (mode === 'trialFailed') throw new Error('controlled trial failure')
+        return { ...response, rev: 2 }
+      })
+      globalThis.fetch = (async (url, init) => {
+        if (init?.method === 'PUT' && String(url).includes('/api/autosave/')) {
+          const pd: ProjectDocument = JSON.parse(String(init.body))
+          payloads.push(pd.canvases[0].objects.find(o => o.id === 'late') as PanelObject)
+          if (payloads.length === 2 && mode === 'duringSecond') edit()
+          if (payloads.length === 2 && mode === 'secondError') putOk = false
+        }
+        return fakeFetch(url, init)
+      }) as typeof fetch
+      try {
+        await useRenderStore.getState().render(fileId, [])
+        const trial = autoRedrawPdfOriginals([panel.id], { openedEntry })
+        await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2))
+        expect(render.mock.calls[1][1]).toEqual(expected)
+        expect(render.mock.calls[1][2]?.includeFigureExecution).toBe(true)
+        const closing = answerCloseRequest('save')
+        await vi.waitFor(() => expect(s().saveState).toBe('saved'))
+        await tick()
+        const early = [...said]
+        expect(payloads.map(p => p.overrides)).toEqual([[]])
+        if (mode === 'edit') edit()
+        if (mode === 'cancelTrial') useRenderStore.getState().clear()
+        release()
+        await trial
+        const result = await closing
+        const followup = !['edit', 'trialFailed', 'cancelTrial'].includes(mode)
+        const closes = !['secondError', 'edit', 'duringSecond'].includes(mode)
+        expect.soft(early).toEqual([])
+        expect.soft(payloads.map(p => p.overrides)).toEqual(followup ? [[], expected] : [[]])
+        expect.soft((s().doc.objects.find(o => o.id === 'late') as PanelObject).overrides).toEqual(followup ? expected : [])
+        expect.soft(result).toBe(closes ? 'closing' : 'stay')
+        expect.soft(said).toEqual([closes ? 'close' : 'cancel'])
+        if (mode === 'secondError') expect(s().saveState).toBe('save_error')
+        if (mode === 'edit' || mode === 'duringSecond') expect(s().doc.name).toBe('later user edit')
+        expect(render).toHaveBeenCalledTimes(2)
+      } finally {
+        release()
+        stop()
+        render.mockRestore()
+        globalThis.fetch = fakeFetch
+        useRenderStore.getState().clear()
+      }
+    },
+  )
 
   it.each(['amend', 'commit', 'firstError', 'secondError', 'newEdit', 'duringSecond', 'manual'] as const)(
     '原始 PUT 已经发出时重画落地（%s）',

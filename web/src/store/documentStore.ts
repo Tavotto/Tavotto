@@ -2477,7 +2477,7 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
  * 都在同一个"队列排空"上醒来，不会并发覆盖。
  */
 export async function saveNow(): Promise<SaveState> {
-  return (await saveWorkingCopy(false, true, 'required')).state
+  return (await saveNowWithResult(false, { requireConfirmation: true })).state
 }
 
 /**
@@ -2488,9 +2488,9 @@ export async function saveNow(): Promise<SaveState> {
  */
 export function saveNowWithResult(
   allowEmpty = false,
-  { withProject = true }: { withProject?: boolean } = {},
+  { withProject = true, requireConfirmation = false }: { withProject?: boolean; requireConfirmation?: boolean } = {},
 ): Promise<{ state: SaveState; wrote: boolean }> {
-  return saveWorkingCopy(allowEmpty, withProject, 'best-effort')
+  return saveWorkingCopy(allowEmpty, withProject, requireConfirmation ? 'required' : 'best-effort')
 }
 
 /** 只授权给这次载入。项目 A → B → A 或同名排版重开都不能借用旧操作。 */
@@ -2979,6 +2979,12 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+/** 与自动保存判断回执时比较同一组字段，包含非激活画布及项目元信息。 */
+export function samePersistedContent(start: DocumentState, now: DocumentState): boolean {
+  const identity = persistedIdentity(start)
+  return persistedIdentity(now).every((part, i) => part === identity[i])
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */

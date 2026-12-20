@@ -469,6 +469,11 @@ order: 200
 - **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；项目里的
   `layout.json` 停手 5 s、一直在改时最长 30 s（`documentStore.noteProjectEdit`）；手动保存 / 离开页面 / 切文档的冲刷顺带写。
   同一 id 排队合并时「要写项目」标记取并集（`diskWriter.schedule`），不被后来的 1 s 本机那笔吞掉。
+- **桌面关窗的「保存并关闭」**（`lib/closeGuard.ts`）先收下当前富文本和连续编辑，再按 `hasUnsavedWork` 决定是否询问。
+  保存须有这一次的写盘回执，沿用上次的 saved 不算。进图内编辑已开始的同一张 PDF 自动试画可能在回执前后落定。
+  只在项目、载入代次、画布、历史和文档仍属于这次操作时，给自动重画的变更补存至多一次。其余编辑、事务、冲突和写入失败均留窗。
+  等试画不占引擎队列，等待预算从点击保存算起，沿用 `ENSURE_TIMEOUT_MS`，到期仍无结果就留窗。它不改变写盘本身的超时。
+  明确取消、不保存和下述应用退出各走原有路径。用 `closeGuard.test.ts` 检查两次写入之间的输入和回执，用 `render-swap-continuity.spec.ts` 检查保存重开后的曲线。
 - **桌面退出前冲刷**（2026-12-04，ADR 0002「已知限制」修订）：⌘Q / 「文件 → 退出」时壳发 `tavotto:quit-requested`，`lib/quitGuard.ts` 调 `flushAutosaveBeforeQuit()`——只在有待写的（防抖或项目写入计时器在走、dirty、`hasUnsavedWork`）时取消防抖并冲刷，干净文档退出一个字节不写（不改写项目、不留本机副本）；不弹框、写不成也答 `done`。
 - **写给谁、基线是什么在发请求那一刻才问**（`projectWriteSpecFor`）：绑定的 `name` + 修订号；没有绑定 = 后端按清单 docId 找、找不到按画布名起名（`suggest_name`）。
   写成后由 `project_file` 回执建立 / 推进绑定，并保留排队后发生的编辑；旧后端才由 `afterProjectLayout` 兼容落账。**本机槽位是崩溃缓冲，不因写项目成功而删**（「标为已落盘」= 绑定的 `dirty:false` + 修订号）。

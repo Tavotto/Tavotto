@@ -10,7 +10,9 @@
  * 一份判据的结果是「刷新会拦、关窗不拦」这种只有真机才看得见的分叉。
  */
 
-import { hasUnsavedWork, saveNow, useDocumentStore } from '@/store/documentStore'
+import { finishFocusedRichText, runDiscreteAction } from '@/store/gestureCoordinator'
+import { ENSURE_TIMEOUT_MS } from '@/store/pdfFontFacts'
+import { captureDocumentLoad, hasUnsavedWork, samePersistedContent, saveNowWithResult, useDocumentStore } from '@/store/documentStore'
 import { resolveDesktopCloseRequest } from './desktop'
 
 /** 三选一里用户点了哪个 */
@@ -29,7 +31,12 @@ export type CloseOutcome = 'closing' | 'stay'
  * `beforeunload` 先读状态再冲刷是同一条理由）。
  */
 export async function beginCloseRequest(): Promise<boolean> {
-  if (!hasUnsavedWork(useDocumentStore.getState().saveState)) {
+  // 壳发的关窗请求没有页面内的 pointerdown / blur。先像手动保存一样收下
+  // 富文本的组字和连续编辑的最后一笔，否则读到的仍是上一次的 saved。
+  finishFocusedRichText()
+  const unsaved = runDiscreteAction('app', document.activeElement, () =>
+    hasUnsavedWork(useDocumentStore.getState().saveState))
+  if (!unsaved) {
     await resolveDesktopCloseRequest('close')
     return false
   }
@@ -39,16 +46,23 @@ export async function beginCloseRequest(): Promise<boolean> {
 }
 
 type State = ReturnType<typeof useDocumentStore.getState>
-type CloseSave = { before: State; redrawn?: State }
+type Redraw = { current: () => boolean; listeners: Set<() => void> }
+type CloseSave = { before: State; pending: Redraw[]; redrawn?: State }
 const closeSaves = new Set<CloseSave>()
+const redraws = new Set<Redraw>()
 
-// 只跟踪用户点「保存并关闭」后这一次写盘。PDF 试画结束时可能正好把重画记号
-// 追加到刚打开的面板上（包括并入加图的历史）。按实际提交前后的文档身份认领，
-// 不能把另一笔编辑、换文档、撤销或手动重画当成这次保存的延续。
-export function noteAutomaticPdfRedraw(before: State, after: State): void {
-  if (before.saveState !== 'saving' || before.doc === after.doc) return
-  for (const save of closeSaves) {
-    if (save.before.doc === before.doc) save.redrawn = after
+// 进编辑的单张自动重画已经过字体检查，可能在保存回执之后才提交。
+// 只登记这个任务。手动重画、导出和其它窗口不加入关窗等待。
+export function beginCloseRedraw(current: () => boolean) {
+  const job: Redraw = { current, listeners: new Set() }
+  redraws.add(job)
+  return {
+    job,
+    finish: () => {
+      if (!redraws.delete(job)) return
+      for (const notify of job.listeners) notify()
+      job.listeners.clear()
+    },
   }
 }
 
@@ -57,21 +71,69 @@ function sameSession(start: State, now: State): boolean {
     start.activeCanvasId === now.activeCanvasId
 }
 
+function unchanged(start: State, now: State): boolean {
+  return samePersistedContent(start, now) && start.txn === now.txn &&
+    start.past === now.past && start.future === now.future
+}
+
+// 写盘中的补存仍按实际提交前后身份认领。回执之后只接续按下保存时已登记的那一次。
+export function noteAutomaticPdfRedraw(before: State, after: State, job?: Redraw): void {
+  if (before.doc === after.doc) return
+  for (const save of closeSaves) {
+    if (before.saveState !== 'saving' && (!job || !save.pending.includes(job))) continue
+    if (unchanged(save.before, before)) save.redrawn = after
+  }
+}
+
+// 不占发送队列，文档一变马上复核。主写入耗时计入这个上限，超时不替用户批准关闭。
+function settleRedraw(save: CloseSave, deadline: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer)
+      unsubscribe()
+      for (const job of save.pending) job.listeners.delete(check)
+      resolve(ok)
+    }
+    const check = () => {
+      if (!unchanged(save.before, useDocumentStore.getState()) || !save.pending.some(job => redraws.has(job))) {
+        finish(true)
+      }
+    }
+    const timer = setTimeout(() => finish(false), Math.max(0, deadline - performance.now()))
+    const unsubscribe = useDocumentStore.subscribe(check)
+    for (const job of save.pending) job.listeners.add(check)
+    check()
+  })
+}
+
 async function saveForClose(): Promise<boolean> {
-  const save: CloseSave = { before: useDocumentStore.getState() }
+  const owner = captureDocumentLoad()
+  const deadline = performance.now() + ENSURE_TIMEOUT_MS
+  const save: CloseSave = {
+    before: useDocumentStore.getState(),
+    pending: [...redraws].filter(job => job.current()),
+  }
   closeSaves.add(save)
   try {
-    const result = await saveNow()
+    // 确认失败或文档被挂起时，旧的 saved 不是这次写盘的回执。
+    const { state: result, wrote } = await saveNowWithResult(false, { requireConfirmation: true })
+    if (!wrote || !owner.still() || !sameSession(save.before, useDocumentStore.getState())) return false
+    if (hasUnsavedWork(result) && result !== 'dirty') return false
+    if (save.pending.length && !save.redrawn && !hasUnsavedWork(result)) {
+      if (!(await settleRedraw(save, deadline))) return false
+    }
     const now = useDocumentStore.getState()
-    if (!sameSession(save.before, now)) return false
-    if (!hasUnsavedWork(result)) return !hasUnsavedWork(now.saveState)
+    if (!owner.still() || !sameSession(save.before, now) || now.txn) return false
+    if (!hasUnsavedWork(result) && !hasUnsavedWork(now.saveState)) {
+      return unchanged(save.redrawn ?? save.before, now)
+    }
     // 第一笔写成时只有刚落定的自动重画未写。最多再冲刷一次，失败与冲突都交还用户。
-    if (result !== 'dirty' || now.saveState !== 'dirty' || now.txn ||
-      now.doc !== save.redrawn?.doc || now.past !== save.redrawn.past ||
+    if (now.saveState !== 'dirty' || !save.redrawn || !unchanged(save.redrawn, now) ||
       now.canvases !== save.before.canvases || now.projectMeta !== save.before.projectMeta) return false
-    const final = await saveNow()
+    const final = await saveNowWithResult(false, { requireConfirmation: true })
     const current = useDocumentStore.getState()
-    return sameSession(now, current) && !hasUnsavedWork(final) && !hasUnsavedWork(current.saveState)
+    return final.wrote && owner.still() && unchanged(now, current) &&
+      !hasUnsavedWork(final.state) && !hasUnsavedWork(current.saveState)
   } finally {
     closeSaves.delete(save)
   }
