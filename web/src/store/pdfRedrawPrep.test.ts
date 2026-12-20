@@ -49,6 +49,34 @@ beforeEach(async () => {
 })
 
 describe('prepareScriptedPdfOriginalsForRedraw', () => {
+  it.each(['A → B', 'A → B → A'])('旧项目字体请求收尾后，导出仍等当前代同名文件的实测结果（%s）', async route => {
+    let finishOld!: (value: PanelFontFacts) => void
+    let finishNow!: (value: PanelFontFacts) => void
+    fetchFacts.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishNow = resolve }))
+    const old = usePdfFontFacts.getState().ensure('plot.pdf')
+    setCurrentProjectId('B')
+    usePdfFontFacts.getState().clear()
+    if (route === 'A → B → A') {
+      setCurrentProjectId('A')
+      usePdfFontFacts.getState().clear()
+    }
+    const current = usePdfFontFacts.getState().ensure('plot.pdf')
+    finishOld(facts({ type3: false }))
+    await old
+    expect(pdfFontFactsOf('plot.pdf')).toBeUndefined()
+    const pending = prepareScriptedPdfOriginalsForRedraw(['p'])
+    // 本轮微任务里只可能消费到旧请求的收尾，当前事实下一轮才返回。
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(render).not.toHaveBeenCalled()
+    finishNow(facts({ type3: true }))
+    await current
+    expect(await pending).toEqual({ p: 'redrawn' })
+    expect(byId('p').overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    expect(fetchFacts).toHaveBeenCalledTimes(2)
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
   it('还没问过字体事实就点导出：先等事实，再试画、一次提交（含成组的面板）', async () => {
     expect(pdfFontFactsOf('plot.pdf')).toBeUndefined()
     const out = await prepareScriptedPdfOriginalsForRedraw(['p', 'g'])
