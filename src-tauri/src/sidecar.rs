@@ -86,6 +86,15 @@ impl StartError {
     }
 }
 
+/// 握手失败时还没有 Sidecar 接管子进程。结束本次创建的进程并收回退出状态。
+fn stop_unready(child: &mut Child) {
+    if child.kill().is_ok() {
+        let _ = child.wait();
+    } else {
+        let _ = child.try_wait();
+    }
+}
+
 pub struct Sidecar {
     child: Mutex<Option<Child>>,
     stdin: Mutex<Option<ChildStdin>>,
@@ -652,36 +661,50 @@ impl Sidecar {
         )?;
 
         let deadline = Instant::now() + handshake_timeout;
+        // 握手文件只证明端口已经 listen。Python 还可能卡在 serve_forever 之前。
+        // 先用公开的只读 GET 等到 HTTP 应答，再记端口、交给窗口导航。登录仍只由页面做一次。
+        let mut announced = None;
+        let mut probes = 0;
         let port = loop {
-            if let Ok(text) = std::fs::read_to_string(&handshake) {
-                if let Ok(hs) = serde_json::from_str::<Handshake>(&text) {
+            if announced.is_none() {
+                if let Some(hs) = std::fs::read_to_string(&handshake)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Handshake>(&text).ok())
+                {
                     let _ = std::fs::remove_file(&handshake);
-                    if hs.ready {
-                        match hs.port {
-                            Some(p) => break p,
-                            None => {
-                                let _ = child.kill();
-                                return Err(StartError::new(
-                                    stage::HANDSHAKE,
-                                    code::SIDECAR_HANDSHAKE_FAILED,
-                                    m.sidecar_handshake_no_port,
-                                ));
-                            }
-                        }
+                    if !hs.ready {
+                        stop_unready(&mut child);
+                        return Err(StartError::new(
+                            stage::HANDSHAKE,
+                            code::SIDECAR_HANDSHAKE_FAILED,
+                            hs.error.unwrap_or_else(|| m.sidecar_start_failed.into()),
+                        ));
                     }
-                    let _ = child.kill();
-                    return Err(StartError::new(
-                        stage::HANDSHAKE,
-                        code::SIDECAR_HANDSHAKE_FAILED,
-                        hs.error.unwrap_or_else(|| m.sidecar_start_failed.into()),
-                    ));
+                    announced = hs.port.filter(|p| *p != 0);
+                    if announced.is_none() {
+                        stop_unready(&mut child);
+                        return Err(StartError::new(
+                            stage::HANDSHAKE,
+                            code::SIDECAR_HANDSHAKE_FAILED,
+                            m.sidecar_handshake_no_port,
+                        ));
+                    }
                 }
             }
             if let Ok(Some(status)) = child.try_wait() {
                 return Err(exited_error(status, &log_path, log_start, m));
             }
+            let reply = announced.map(|p| {
+                probes += 1;
+                crate::remote::sidecar_ready(p, deadline).map(|()| p)
+            });
+            if reply.is_some() {
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(exited_error(status, &log_path, log_start, m));
+                }
+            }
             if Instant::now() >= deadline {
-                let _ = child.kill();
+                stop_unready(&mut child);
                 return Err(StartError::new(
                     stage::HANDSHAKE,
                     code::SIDECAR_TIMEOUT,
@@ -690,7 +713,23 @@ impl Sidecar {
                 // 卡在启动的哪一步：闭集值，不含日志原文（TVD-DT76）
                 .with_startup_phase(startup_phase::from_log(&log_path, log_start)));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            match reply {
+                Some(Ok(p)) => break p,
+                // 只给连接中断两次补问机会。不重启进程、不请求用户项目、不重发凭据。
+                Some(Err(crate::remote::ConnectError::Unreachable)) if probes < 3 => {}
+                Some(Err(_)) => {
+                    stop_unready(&mut child);
+                    return Err(StartError::new(
+                        stage::HANDSHAKE,
+                        code::SIDECAR_HANDSHAKE_FAILED,
+                        m.sidecar_start_failed,
+                    ));
+                }
+                None => {}
+            }
+            std::thread::sleep(
+                Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
+            );
         };
 
         let next = port_memory::after_launch(stored, preferred, port);
@@ -1572,6 +1611,113 @@ mod tests {
         match started {
             Ok(_) => panic!("must not start"),
             Err(e) => e,
+        }
+    }
+
+    #[cfg(unix)]
+    fn start_with_listener(port: u16, budget: Duration) -> Result<(Sidecar, u16), StartError> {
+        let res = scratch("listen");
+        let logs = scratch("logs");
+        let body = format!(
+            r#"#!/bin/sh
+IFS= read -r hello
+printf 'TAVOTTO_STARTUP_PHASE=serving\n' >&2
+printf '{{"ready":true,"pid":%s,"port":{port}}}\n' "$$" > "$TAVOTTO_DESKTOP_HANDSHAKE"
+while IFS= read -r line; do :; done
+"#
+        );
+        bundled(&res, body.as_bytes());
+        let result = spawn_gate(|| {
+            Sidecar::start_with(
+                Some(res.clone()),
+                &logs,
+                "nonce-only-on-stdin",
+                None,
+                None,
+                crate::i18n::DEFAULT_LOCALE,
+                false,
+                budget,
+            )
+        });
+        let _ = std::fs::remove_dir_all(&res);
+        let _ = std::fs::remove_dir_all(&logs);
+        result
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_readiness_probe_can_recover_without_restarting_the_engine() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for attempt in 1..=2 {
+                let mut stream = crate::remote::read_test_probe(&listener);
+                if attempt == 2 {
+                    stream
+                        .write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"version\":\"1\",\"build\":\"ui\"}")
+                        .unwrap();
+                }
+            }
+        });
+        let result = start_with_listener(port, Duration::from_secs(5));
+        let Ok((sidecar, connected)) = result else {
+            panic!("did not recover");
+        };
+        sidecar.shutdown();
+        server.join().unwrap();
+        assert_eq!(connected, port);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn interrupted_http_probes_stop_after_three_attempts() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for _ in 0..3 {
+                drop(crate::remote::read_test_probe(&listener));
+            }
+            listener
+        });
+        match start_with_listener(port, Duration::from_secs(5)) {
+            Ok((sidecar, _)) => {
+                sidecar.shutdown();
+                panic!("connection interruptions cannot authorize navigation");
+            }
+            Err(err) => {
+                assert_eq!(err.info.code, crate::rescue::code::SIDECAR_HANDSHAKE_FAILED);
+                let listener = server.join().unwrap();
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn listening_without_an_http_response_cannot_finish_startup() {
+        // Simulate a sidecar stalled between writing the handshake and
+        // serve_forever. The TCP handshake succeeds, but HTTP cannot respond.
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let budget = Duration::from_millis(900);
+        let start = Instant::now();
+        let result = start_with_listener(port, budget);
+        let elapsed = start.elapsed();
+        match result {
+            Ok((sidecar, _)) => {
+                sidecar.shutdown();
+                panic!("a listening port alone cannot authorize navigation");
+            }
+            Err(err) => {
+                assert_eq!(err.info.code, crate::rescue::code::SIDECAR_TIMEOUT);
+                assert_eq!(err.info.startup_phase, Some("serving"));
+                assert!(elapsed >= budget);
+                listener.set_nonblocking(true).unwrap();
+                assert!(listener.accept().is_ok(), "did not check the HTTP listener");
+            }
         }
     }
 

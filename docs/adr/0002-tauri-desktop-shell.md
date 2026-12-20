@@ -46,8 +46,10 @@ matplotlib worker（用户/内置 Python，独立子进程）
   **stdin 首行** JSON `{nonce, parent_pid}` → sidecar 绑 `127.0.0.1:0`（端口 0 =
   OS 分配，天然无「先查再绑」竞态，5089 被占也无感）→ 原子写握手文件
   （`TAVOTTO_DESKTOP_HANDSHAKE` 路径，内容仅 ready/port/pid 或 error，**无密钥**）
-  → 壳读到 ready 后把窗口从 splash 导航到 `http://127.0.0.1:<port>/#dnonce=<nonce>`。
-  失败则导航到内置 error.html（含日志路径）。
+  → ready 只说明端口已监听。壳在同一个握手期限内直连该端口，以不带凭据的
+  `GET /api/version` 确认 HTTP 服务已响应（200，含 version 与 build。连接中断至多再试两次）
+  → 再把窗口从 splash 导航到 `http://127.0.0.1:<port>/#dnonce=<nonce>`，由页面兑换一次性登录凭据。
+  握手失败则收回本次启动的子进程，进入内置救援页。
 - **退出（正常）**：窗口关闭 / ⌘Q → Tauri `RunEvent::Exit` → 关 sidecar stdin →
   sidecar 收到 EOF：停 watcher → `pool.shutdown_all(wait=True)` 同步等 worker 退 →
   中断 AI 子进程 → 删握手文件 → 退出。壳限时（10s）等不到则 kill 兜底。
