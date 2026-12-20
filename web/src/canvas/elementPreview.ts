@@ -122,7 +122,13 @@ export function fixedTitleScale(panelId: string, gid: string, value: unknown): P
   if (!scale || Number(scale[1]) !== -Number(scale[2])
     || Math.abs(Number(scale[1]) * 100 - proof.size_pt) > Number.EPSILON * proof.size_pt) return null
   const [ox, oy] = el.anchor
-  return { s: value / proof.size_pt, ox, oy }
+  const s = value / proof.size_pt
+  if (proof.pdf_dx_pt === undefined) return { s, ox, oy }
+  // PDF 按目标字号量字宽。不能拿邻近字号的值插值，也不能把缺测当作位移为零。
+  const hundredths = Math.round(value * 100)
+  const dxPt = proof.pdf_dx_pt?.[hundredths]
+  if (value !== hundredths / 100 || typeof dxPt !== 'number' || !Number.isFinite(dxPt)) return null
+  return { s, ox, oy, dxPt }
 }
 
 export { cancelPreview as cancelElementPreview }

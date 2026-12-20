@@ -498,6 +498,8 @@ export interface PreviewScale {
   s: number
   ox: number
   oy: number
+  /** 居中排版的字宽修正（SVG pt），属于缩放，不让覆盖层当成一次拖动。 */
+  dxPt?: number
 }
 
 type PendingOp =
@@ -702,8 +704,8 @@ function writeTransform(op: Extract<PendingOp, { kind: 'transform' }>): void {
     // 带缩放时写成绕不动点的 matrix（同样落在父坐标系、同样前置于原始变换）
     const own = op.scale
       ? (() => {
-          const { s: k, ox, oy } = op.scale
-          const e = ((basis.originX ?? 0) + ox * vb[0]) * (1 - k) + tx
+          const { s: k, ox, oy, dxPt = 0 } = op.scale
+          const e = ((basis.originX ?? 0) + ox * vb[0]) * (1 - k) + tx + dxPt
           const f = ((basis.originY ?? 0) + oy * vb[1]) * (1 - k) + ty
           return `matrix(${k},0,0,${k},${e},${f})`
         })()
@@ -804,7 +806,7 @@ export function clearPreviewScale(panelId: string, gid: string): void {
  * `lib/legendScale`），画出来几乎就是线性缩放；子图缩放**不**用它（matplotlib
  * 重排后刻度和字号不跟着线性缩放，假预览会骗人）。
  */
-export function previewScale(gid: string, s: number, ox: number, oy: number): void {
+export function previewScale(gid: string, s: number, ox: number, oy: number, dxPt = 0): void {
   if (!session || session.settled) return
   schedule(`t:${gid}`, {
     kind: 'transform',
@@ -812,7 +814,7 @@ export function previewScale(gid: string, s: number, ox: number, oy: number): vo
     gid,
     dfx: 0,
     dfy: 0,
-    scale: { s, ox, oy },
+    scale: { s, ox, oy, dxPt },
   })
 }
 

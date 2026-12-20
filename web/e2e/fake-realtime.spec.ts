@@ -611,6 +611,16 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
+/** 核对浏览器真正挂载的每个字形。消掉视口和缩放，只比较 SVG 内的落笔坐标。 */
+async function titleOrigins(node: Locator) {
+  return node.evaluate(root => Array.from(root.querySelectorAll('use'), glyph => {
+    const frame = glyph.ownerSVGElement!.getScreenCTM()!
+    const matrix = frame.inverse().multiply(glyph.getScreenCTM()!)
+    const p = new DOMPoint(glyph.x.baseVal.value, glyph.y.baseVal.value).matrixTransform(matrix)
+    return [p.x, p.y]
+  }))
+}
+
 // 缩放属性已经写入也可能仍显示旧几何。屏住真实响应，在第一次变更回调里读画布。
 // 不能用重试断言等到 CSS 过渡走完，否则又会把后端返回的结果当作首个反馈。
 test('减少动态效果时标题缩放在首次变更就可见', async ({ app, page }) => {
@@ -645,9 +655,18 @@ test('减少动态效果时标题缩放在首次变更就可见', async ({ app, 
   const sample = await first.jsonValue()
   expect(sample.connected).toBe(true)
   expect(sample.ratio).toBeCloseTo(size / before, 3)
+  const preview = await titleOrigins(node)
+  expect(preview.length).toBeGreaterThan(1)
   await held[0].continue()
   await expect(page.locator('[data-authority="ready"]')).toBeVisible()
   await expect(node.locator(':scope > g')).toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/)
+  const actual = await titleOrigins(node)
+  expect(actual).toHaveLength(preview.length)
+  // 浏览器用单精度矩阵。根据真实 DOM 量，逐字比较初次反馈与正式替换。
+  for (const [i, point] of actual.entries()) {
+    expect(Math.abs(point[0] - preview[i][0])).toBeLessThan(0.0001)
+    expect(Math.abs(point[1] - preview[i][1])).toBeLessThan(0.0001)
+  }
 })
 
 // 新项目第一次由引擎重画时才展开居中设置（ADR 0241）。以下直接断言线上载荷与顺序。

@@ -186,6 +186,7 @@ class FigState:
         # 那份快照，下一个屏障 rebase 重放它，丢了身份就又按位置落到别的对象上。
         self.applied_identity: dict[tuple, str] = {}
         self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
+        self.title_metrics: tuple[tuple, dict[int, tuple[float, float]]] | None = None
 
     @property
     def pdf_text_metrics(self) -> bool:

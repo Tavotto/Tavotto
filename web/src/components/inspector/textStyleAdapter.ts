@@ -105,7 +105,7 @@ export function useTextStyleAdapter(
     if (titleSize) {
       const session = previewSession()
       if (scale && session?.panelId === panel.id && !session.settled && !session.move) {
-        previewScale(elements[0].gid, scale.s, scale.ox, scale.oy)
+        previewScale(elements[0].gid, scale.s, scale.ox, scale.oy, scale.dxPt)
         // 键入后按回车 / 失焦只有一次定稿。先贴到当前帧，连续 scrub 仍逐帧合并。
         if (immediate) flushPreviewFrame()
         previewed = true

@@ -13,7 +13,7 @@ SCRIPT = r"""
 import matplotlib.pyplot as plt
 
 def main():
-    for name in ("Fixed", "Rotated", "Multiline", "Math", "Box", "Top", "Layout",
+    for name in ("Fixed", "SvgTitle", "Cropped", "Rotated", "Multiline", "Math", "Box", "Top", "Layout",
                  "Paired", "Inset", "Secondary", "Custom", "Linewrap", "Side", "TickOffset"):
         fig, ax = plt.subplots(figsize=(5, 3), layout="constrained" if name=="Layout" else None)
         ax.plot([0, 1, 2], [0, 1, 0])
@@ -30,7 +30,8 @@ def main():
         if name=="Linewrap": title.set_wrap(True)
         if name=="Side": ax.set_title("Left", loc="left")
         if name=="TickOffset": ax.set_ylim(1e6, 1e6 + 1)
-        fig.savefig(name + ".pdf")
+        opts = {"bbox_inches": "tight", "pad_inches": 0.02} if name=="Cropped" else {}
+        fig.savefig(name + (".svg" if name == "SvgTitle" else ".pdf"), **opts)
         plt.close(fig)
 """
 
@@ -70,16 +71,22 @@ def _positions(response):
     return (x * w, y * h), kx, positions, items["axes_0"]["bbox"]
 
 
-def test_each_glyph_follows_the_advertised_scale_without_moving_the_axes(worker):
+@pytest.mark.parametrize("stem", ["Fixed", "SvgTitle", "Cropped"])
+def test_each_glyph_follows_the_advertised_scale_without_moving_the_axes(worker, stem):
     gid = "axes_0.title"
-    initial = worker.override("Fixed", [], inline_svg=True)
+    frame = [{"gid": "figure", "prop": "frame", "value": "savefig"}] if stem == "Cropped" else []
+    initial = worker.override(stem, frame, inline_svg=True)
     proof = initial["preview"]["fixed_title"]
     assert proof["gid"] == gid and proof["size_pt"] == 9
     assert 14 < proof["max_pt"] < 200
     origin, scale, positions, axes = _positions(initial)
-    for size in (12.5, 14, 9):
+    assert ("pdf_dx_pt" in proof) == (stem != "SvgTitle")
+    if stem == "Cropped":
+        width = float(ET.fromstring(initial["svg"]).attrib["viewBox"].split()[2])
+        assert abs(width - 5 * 72) > 1
+    for size in (12.5, 14, 9, 8.1, 12.25, 10.7):
         response = worker.override(
-            "Fixed", [{"gid": gid, "prop": "fontsize", "value": size}], inline_svg=True
+            stem, [*frame, {"gid": gid, "prop": "fontsize", "value": size}], inline_svg=True
         )
         assert response["preview"]["fixed_title"]["size_pt"] == size
         assert "fixed_title" not in response["manifest"]
@@ -88,10 +95,15 @@ def test_each_glyph_follows_the_advertised_scale_without_moving_the_axes(worker)
         assert new_axes == axes
         assert anchor == pytest.approx(origin, abs=1e-9)
         assert new_scale == pytest.approx(scale * ratio, abs=1e-12)
+        dx = proof["pdf_dx_pt"][str(round(size * 100))] if stem != "SvgTitle" else 0
+        if stem != "SvgTitle" and size == 12.5:
+            assert abs(dx) > 2e-6
         for (x, y), point in zip(positions, actual, strict=True):
             ox, oy = origin
             # Matplotlib serializes translations to six decimal places in the SVG.
-            assert point == pytest.approx((ox + ratio * (x - ox), oy + ratio * (y - oy)), abs=2e-6)
+            assert point == pytest.approx(
+                (ox + ratio * (x - ox) + dx, oy + ratio * (y - oy)), abs=2e-6
+            )
 
 
 @pytest.mark.parametrize(

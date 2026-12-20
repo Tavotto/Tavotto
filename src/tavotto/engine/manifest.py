@@ -5861,6 +5861,114 @@ _FONT_RC_KEYS = tuple(
 )
 
 
+def _size_independent_lookup(manager) -> bool:
+    """Only standard scalable TTF faces give the same lookup at every size."""
+    cls = font_manager.FontManager
+    return (
+        type(manager) is cls
+        and {"_findfont_cached", "score_size", "findfont", "_find_fonts_by_props"}.isdisjoint(
+            vars(manager)
+        )
+        and all(
+            getattr(vars(cls).get(name), "__module__", None) == font_manager.__name__
+            for name in ("_findfont_cached", "score_size", "findfont", "_find_fonts_by_props")
+        )
+        and all(
+            type(face) is font_manager.FontEntry and face.size == "scalable"
+            for face in manager.ttflist
+        )
+    )
+
+
+def _lookup_default_size(prop):
+    """Call only after _size_independent_lookup has proved that the face is invariant."""
+    if prop.get_size() == mpl.rcParams["font.size"]:
+        return prop
+    query = prop.copy()
+    query.set_size(mpl.rcParams["font.size"])
+    return query
+
+
+def _pdf_title_metrics(prop, text, paths):
+    """Measure on a private PDF renderer. Resolve the fallback chain only once."""
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    renderer = RendererPdf(None, 72, 1, 1)
+    font = font_manager.get_font(paths)
+    target = prop.copy()
+
+    def scaled_font(p):
+        font.clear()
+        font.set_size(p.get_size_in_points(), 72)
+        return font
+
+    def sample():
+        measure = renderer.get_text_width_height_descent
+        w, _, d = measure(text, target, False)
+        # Text._get_layout reserves at least the descent of 'lp'.
+        return w, max(d, measure("lp", target, False)[2])
+
+    # Bound work independently of the figure dimensions. Cover tenths and
+    # quarter points. Other sizes still use the full renderer.
+    result = {}
+    try:
+        with mcbook._setattr_cm(renderer, _get_font_ttf=scaled_font):
+            for n in range(300, 3601, 5):
+                if n % 10 and n % 25:
+                    continue
+                target.set_size(n / 100)
+                result[n] = sample()
+    finally:
+        # get_font can return a shared face, also used by the next draw.
+        scaled_font(prop)
+    return result
+
+
+def pdf_title_offsets(state, title, limit):
+    """Horizontal corrections in SVG points keyed by hundredths of a point."""
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    text = title.get_text()
+    prop = title.get_fontproperties()
+    manager = font_manager.fontManager
+    if (
+        not _size_independent_lookup(manager)
+        or type(prop) is not font_manager.FontProperties
+        or mpl.rcParams["pdf.use14corefonts"]
+        or len(text) > 128
+    ):
+        return None
+    paths = tuple(manager._find_fonts_by_props(_lookup_default_size(prop)))
+    key = (
+        text,
+        tuple(font_file_key(path) for path in paths),
+        mpl.rcParams["text.hinting_factor"],
+        mpl.rcParams["text.kerning_factor"],
+        mpl.rcParams.get("font.enable_last_resort"),
+    )
+    # One table per live figure, never retained globally or written to disk.
+    memo = state.title_metrics
+    if memo is None or memo[0] != key:
+        memo = state.title_metrics = (key, _pdf_title_metrics(prop, text, paths))
+    size = float(prop.get_size_in_points())
+    current = memo[1].get(round(size * 100))
+    if current is None or round(size * 100) / 100 != size:
+        # A script or an earlier edit can use any size, including a hundredth.
+        measure = RendererPdf(None, 72, 1, 1).get_text_width_height_descent
+        w0, _, d = measure(text, prop, False)
+        d0 = max(d, measure("lp", prop, False)[2])
+    else:
+        w0, d0 = current
+    # The SVG may carry a tight or explicitly cropped savefig frame. Its
+    # coordinate unit is still a point, but its width is not fig.get_figwidth().
+    room = d0 * limit / size
+    return {
+        str(n): float((w0 * (n / 100 / size) - w) / 2)
+        for n, (w, descent) in memo[1].items()
+        if n / 100 <= limit and descent < room
+    }
+
+
 @contextmanager
 def preview_font_paths():
     """只复用本次绘制中相同的完整字体路径序列（含 TTC 面序号，ADR 0045 / 0164）。
@@ -5921,20 +6029,8 @@ def preview_font_paths():
         # 这种注册表上 score_size 恒为零；每次改字号会白白重扫每个回退族。
         # 仅路径查询的副本改用默认字号，度量、字形和实际绘制仍用原属性。
         query = prop
-        if (
-            prop.get_size() != mpl.rcParams["font.size"]
-            and "_findfont_cached" not in vars(self)
-            and "score_size" not in vars(self)
-            and getattr(vars(cls).get("_findfont_cached"), "__module__", None)
-            == font_manager.__name__
-            and getattr(vars(cls).get("score_size"), "__module__", None) == font_manager.__name__
-            and all(
-                type(face) is font_manager.FontEntry and face.size == "scalable"
-                for face in self.ttflist
-            )
-        ):
-            query = prop.copy()
-            query.set_size(mpl.rcParams["font.size"])
+        if prop.get_size() != mpl.rcParams["font.size"] and _size_independent_lookup(self):
+            query = _lookup_default_size(prop)
         paths = original(self, query)
         # 有族找不到时每次都让 matplotlib 自己报告；不缓存失败或不完整的链。
         if len(memo) < 256 and len(paths) == len(prop.get_family()):

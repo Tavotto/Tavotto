@@ -89,6 +89,68 @@ def legend_layout(source_format):
     }
 
 
+def title_metrics():
+    """Compare actual PDF origins with the hint and observe cache ownership."""
+    from matplotlib.backends.backend_pdf import RendererPdf
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(5, 3))
+    title = fig.subplots().set_title(
+        "A line", fontsize=9, fontfamily=["DejaVu Sans", "DejaVu Serif"]
+    )
+    state = manifest.FigState(fig)
+    state.source_format = "pdf"
+    facts = {}
+
+    def proof():
+        return manifest.pdf_title_offsets(state, title, 28)
+
+    def verify():
+        before = title.get_fontproperties()
+        copy = before.copy()
+        sample = proof()
+        assert before == copy and sample
+        renderer = RendererPdf(None, 72, 1, 1)
+        text = title.get_text()
+
+        def measure(size):
+            prop = copy.copy()
+            prop.set_size(size)
+            return renderer.get_text_width_height_descent(text, prop, False)[0]
+
+        width = measure(before.get_size())
+        for size in (9, 10.2, 12.25, 13.4, 18):
+            expected = (width * (size / before.get_size()) - measure(size)) / 2
+            assert abs(sample[str(round(size * 100))] - expected) < 1e-9
+        assert "1357" not in sample
+        return state.title_metrics
+
+    first = verify()
+    before = manager._findfont_cached.cache_info().misses
+    for size in (9.1, 9.3, 9.8, 10.1):
+        title.set_fontsize(size)
+        assert proof()
+    facts["rescans"] = manager._findfont_cached.cache_info().misses - before
+    facts["reused"] = first is state.title_metrics
+    title.set_fontsize(11.73)
+    assert verify() is first
+    title.set_text("A different line")
+    changed = verify()
+    title.set_fontfamily(["DejaVu Serif", "DejaVu Sans"])
+    reordered = verify()
+    with mpl.rc_context({"text.kerning_factor": 3}):
+        kern = verify()
+    facts["fresh"] = first is not changed and changed is not reordered and reordered is not kern
+    with patch.object(manager, "score_size", lambda a, b: 0):
+        facts["custom"] = proof() is None
+    with mpl.rc_context({"pdf.use14corefonts": True}):
+        facts["afm"] = proof() is None
+    faces = [*manager.ttflist, fm.FontEntry(fname="unknown", name="fixed", size="13")]
+    with patch.object(manager, "ttflist", faces):
+        facts["fixed"] = proof() is None
+    return facts
+
+
 def size_resolution():
     """Count actual searches on two scalable faces, then make size matter."""
     from unittest.mock import patch
@@ -339,6 +401,7 @@ def main():
     facts["retained"] = retained(prop) == original(manager, prop)
     facts["initial_scores"] = initial_scores()
     facts["legend"] = {fmt: legend_layout(fmt) for fmt in ("svg", "pdf")}
+    facts["title"] = title_metrics()
     facts["resolution"] = size_resolution()
     facts["primary_only"] = primary_only()
     facts["fallback"] = fallback_order()

@@ -298,9 +298,15 @@ def _fixed_title_preview(state, manifest):
     if not (clearance > descent > 0 and size > 0):
         return None
     limit = float(size * clearance / descent)
-    if math.isfinite(limit) and math.isfinite(size):
-        return {"gid": gid, "size_pt": size, "max_pt": limit}
-    return None
+    if not (math.isfinite(limit) and math.isfinite(size)):
+        return None
+    proof = {"gid": gid, "size_pt": size, "max_pt": limit}
+    if state.pdf_text_metrics:
+        offsets = manifest_mod.pdf_title_offsets(state, title, limit)
+        if not offsets:
+            return None
+        proof["pdf_dx_pt"] = offsets
+    return proof
 
 
 def _static_transform(transform):

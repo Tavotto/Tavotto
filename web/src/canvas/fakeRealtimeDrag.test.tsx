@@ -725,6 +725,55 @@ describe.each([
     expect(fixedTitleScale('p1', gid, 18)).toBeNull()
   })
 
+  it('PDF 标题按实际字宽修正中心，只影响预览，不进入覆盖记录', () => {
+    const pdf_dx_pt = { '900': 0, '1350': 0.04, '1800': -0.02 }
+    useRenderStore.getState().patch(key, {
+      preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+    })
+    // 第二个字号仍然从原始字形计算，不在第一帧上累加。
+    for (const [pt, dx] of [[13.5, 0.04], [18, -0.02]] as const) {
+      act(() => writer.write('fontsize', pt))
+      flushPreviewFrame()
+      const matrix = tf(gid)!.slice(7, -1).split(',').map(Number)
+      expect(matrix[4]).toBeCloseTo(200 * 0.5125 * (1 - pt / 9) + dx, 10)
+      expect(matrix[5]).toBeCloseTo(100 * 0.08325 * (1 - pt / 9), 10)
+      expect(livePanel().overrides.filter(o => o.gid === gid)).toEqual([{ gid, prop: 'fontsize', value: pt }])
+    }
+    expect(engineRender).not.toHaveBeenCalled()
+    act(() => writer.endGesture())
+    expect(engineRender).toHaveBeenCalledTimes(1)
+    expect(useDocumentStore.getState().past).toHaveLength(1)
+  })
+
+  it('PDF 的测量表或目标项是 null 时不拿它做零位移缩放', () => {
+    for (const raw of [null, { '1350': null }]) {
+      const pdf_dx_pt = raw as unknown as Record<string, number>
+      useRenderStore.getState().patch(key, {
+        preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+      })
+      expect(fixedTitleScale('p1', gid, 13.5)).toBeNull()
+    }
+  })
+
+  it('PDF 只能使用同一字号的测量值，缺少或损坏时让权威渲染接手', () => {
+    const pdf_dx_pt = { '900': 0, '1350': 0, '1800': NaN }
+    useRenderStore.getState().patch(key, {
+      preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+    })
+    expect(fixedTitleScale('p1', gid, 13.5)).not.toBeNull()
+    expect(fixedTitleScale('p1', gid, 13.501)).toBeNull()
+    expect(fixedTitleScale('p1', gid, 13.57)).toBeNull()
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+    act(() => writer.write('fontsize', 13.5))
+    flushPreviewFrame()
+    expect(tf(gid)).not.toBeNull()
+    act(() => writer.writeOnce('fontsize', 13.57))
+    flushPreviewFrame()
+    expect(tf(gid)).toBeNull()
+    expect(overrideOf(gid, 'fontsize')).toBe(13.57)
+    expect(engineRender).toHaveBeenCalled()
+  })
+
   it('连续改字号绕同一锚点现算，一次定稿只提交最后的值', () => {
     act(() => writer.write('fontsize', 13.5))
     flushPreviewFrame()

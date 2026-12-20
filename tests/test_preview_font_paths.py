@@ -52,6 +52,12 @@ def test_first_render_reuses_scores_without_changing_font_matching(counts):
     assert scores["kept"] and scores["calls"] == 2
 
 
+def test_title_metrics_reuse_only_the_same_scalable_font_chain(counts):
+    facts = counts["title"]
+    assert facts["reused"] and facts["fresh"] and facts["rescans"] == 0
+    assert facts["custom"] and facts["afm"] and facts["fixed"]
+
+
 def test_size_change_reuses_only_scalable_face_searches_across_draws(counts):
     facts = counts["resolution"]
     assert facts["same"] and facts["size"] == 23.5
