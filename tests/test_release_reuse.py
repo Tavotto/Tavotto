@@ -344,7 +344,12 @@ def test_each_trigger_names_the_rehearsal_its_own_way(tmp_path, event, reuse_run
     env = {**os.environ, **{k: values[v] for k, v in step["env"].items()}}
     env["PATH"] = f"{tmp_path}{os.pathsep}{env['PATH']}"
     done = subprocess.run(
-        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, timeout=60
+        ["bash", "-e", "-c", step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == ["scripts/ci/release_reuse.py", *expected]
