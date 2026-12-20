@@ -120,8 +120,9 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   await size.press('Enter')
   await applied
   await expect(ready).toHaveCount(1)
-  await page.locator('[data-context-back]').first().click()
-  const panel = page.locator('[data-object-id]').first()
+  await page.locator('[data-context-back]').click()
+  const panel = page.locator('[data-object-id]')
+  await expect(panel).toHaveCount(1)
   const display = panel.locator('[data-display]')
   await expect(display).toHaveAttribute('data-display', 'exact')
   const oldKey = await display.getAttribute('data-display-key')

@@ -819,14 +819,16 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   expect(shown.manifest).toEqual(expected.manifest)
   const sameTitle = await page.evaluate(({ svg, response, gid }) => {
     const shape = (root: ParentNode) => {
-      const n = root.querySelector(`[id="${gid}"]`)
-      if (!n) throw new Error('渲染结果中缺少标题')
-      return n
+      const titles = root.querySelectorAll(`[id="${gid}"]`)
+      if (titles.length !== 1) throw new Error(`渲染结果应恰有一个标题，实际 ${titles.length}`)
+      return titles[0]
     }
     // XML 会把属性换行读成空格，画布按 HTML 挂载会保留。分别要求两条路径逐节点完全相同。
     const xml = (value: string) => new DOMParser().parseFromString(value, 'image/svg+xml')
     const direct = shape(xml(svg))
-    const display = document.querySelector('[data-element-svg] svg')!
+    const figures = document.querySelectorAll('[data-element-svg] > svg')
+    if (figures.length !== 1) throw new Error(`画布应恰有一张矢量图，实际 ${figures.length}`)
+    const display = figures[0]
     const template = document.createElement('template')
     template.innerHTML = svg
     return {
