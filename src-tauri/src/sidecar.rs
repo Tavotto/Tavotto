@@ -86,6 +86,20 @@ impl StartError {
     }
 }
 
+/// The sidecar publishes `<path>.tmp` by rename (desktop.py). On an early
+/// exit or timeout it may never reach its own cleanup, or even publish valid
+/// JSON. Scope cleanup to these two names and to this launch only.
+struct HandshakeFiles<'a>(&'a Path);
+
+impl Drop for HandshakeFiles<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+        let mut tmp = self.0.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let _ = std::fs::remove_file(tmp);
+    }
+}
+
 /// 握手失败时还没有 Sidecar 接管子进程。结束本次创建的进程并收回退出状态。
 fn stop_unready(child: &mut Child) {
     if child.kill().is_ok() {
@@ -312,7 +326,7 @@ fn send_hello(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = child.kill();
+    stop_unready(child);
     Err(StartError::new(
         stage::LAUNCH,
         code::SIDECAR_STDIN_FAILED,
@@ -595,6 +609,7 @@ impl Sidecar {
             rand::random::<u64>()
         ));
         let _ = std::fs::remove_file(&handshake);
+        let _cleanup = HandshakeFiles(&handshake);
 
         let mut cmd = Command::new(&exe);
         cmd.args(&extra_args);
@@ -636,7 +651,7 @@ impl Sidecar {
         let stored = port_memory::load(memory_path.as_deref());
         let preferred = port_memory::preferred(stored, rand::random::<u16>());
         let mut stdin = child.stdin.take().ok_or_else(|| {
-            let _ = child.kill();
+            stop_unready(&mut child);
             StartError::new(
                 stage::LAUNCH,
                 code::SIDECAR_STDIN_FAILED,
@@ -671,7 +686,6 @@ impl Sidecar {
                     .ok()
                     .and_then(|text| serde_json::from_str::<Handshake>(&text).ok())
                 {
-                    let _ = std::fs::remove_file(&handshake);
                     if !hs.ready {
                         stop_unready(&mut child);
                         return Err(StartError::new(
@@ -1545,11 +1559,40 @@ mod tests {
         assert!(e.message.contains("SECRET_STDERR_TEXT"));
     }
 
+    // Calling wait/try_wait would reap a zombie and hide a missing wait in the
+    // shell. Observe only the two PIDs, and require the parent as a positive control.
+    #[cfg(unix)]
+    fn child_state(pid: u32) -> Option<String> {
+        let parent = std::process::id().to_string();
+        let pid = pid.to_string();
+        let output = spawn_gate(|| {
+            Command::new("ps")
+                .args(["-o", "pid=,ppid=,stat=", "-p", &format!("{parent},{pid}")])
+                .output()
+        })
+        .unwrap();
+        assert!(output.status.success());
+        let table = String::from_utf8(output.stdout).unwrap();
+        let mut visible = false;
+        let mut state = None;
+        for row in table.lines() {
+            let mut fields = row.split_whitespace();
+            let id = fields.next().unwrap();
+            visible |= id == parent;
+            if id == pid && fields.next().unwrap() == parent {
+                state = Some(fields.next().unwrap().to_owned());
+            }
+        }
+        assert!(visible, "ps missed the parent");
+        state
+    }
+
     /// 写失败而子进程仍在跑（自己关了 stdin 读端）→ 仍是 sidecar_stdin_failed，且不留孤儿。
     #[cfg(unix)]
     #[test]
     fn a_hello_write_to_a_live_sidecar_with_closed_stdin_is_a_stdin_failure() {
-        let (mut child, mut stdin) = spawn_sh("exec 0<&-; sleep 30");
+        let (mut child, mut stdin) = spawn_sh("exec 0<&-; exec sleep 30");
+        assert!(child_state(child.id()).is_some());
         let log = scratch("log").join("sidecar.log");
         let m = crate::i18n::text(crate::i18n::DEFAULT_LOCALE);
         // 等 sh 真把 stdin 关掉：写到失败为止（sh 启动前管道缓冲区能吃下小写入）
@@ -1566,7 +1609,9 @@ mod tests {
             (e.info.stage, e.info.code, e.info.exit_code),
             ("launch", "sidecar_stdin_failed", None)
         );
-        assert!(child.wait().is_ok(), "killed, no orphan");
+        let pending = child_state(child.id());
+        child.wait().unwrap();
+        assert_eq!(pending, None, "send_hello left a child behind");
     }
 
     #[cfg(unix)]
@@ -1594,7 +1639,7 @@ mod tests {
     fn start_hanging(res: &Path, logs: &Path, safe: bool, script_body: &str) -> StartError {
         bundled(
             res,
-            format!("#!/bin/sh\nIFS= read -r hello\n{script_body}\nsleep 30\n").as_bytes(),
+            format!("#!/bin/sh\nIFS= read -r hello\n{script_body}\nexec sleep 30\n").as_bytes(),
         );
         let started = spawn_gate(|| {
             Sidecar::start_with(
@@ -1611,6 +1656,38 @@ mod tests {
         match started {
             Ok(_) => panic!("must not start"),
             Err(e) => e,
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_startup_removes_its_unreadable_handshake_and_unpublished_temporary_file() {
+        for (stop, expected) in [("exit 3", "sidecar_exited"), (":", "sidecar_timeout")] {
+            let res = scratch("res");
+            let logs = scratch("logs");
+            let script = format!(
+                r#"set -e
+h="$TAVOTTO_DESKTOP_HANDSHAKE"
+printf '{{' > "$h"
+printf 'partial' > "$h.tmp"
+printf 'keep' > "$h.other"
+printf 'WROTE:%s\n' "$h" >&2
+{stop}"#
+            );
+            let e = start_hanging(&res, &logs, false, &script);
+            let log = std::fs::read_to_string(logs.join("sidecar.log")).unwrap();
+            let h = log.lines().find_map(|l| l.strip_prefix("WROTE:")).unwrap();
+            let tmp = format!("{h}.tmp");
+            let other = format!("{h}.other");
+            let left = [h, &tmp].map(|name| Path::new(name).try_exists().unwrap());
+            assert_eq!(std::fs::read(&other).unwrap(), b"keep");
+            for path in [h, &tmp, &other] {
+                let _ = std::fs::remove_file(path);
+            }
+            let _ = std::fs::remove_dir_all(res);
+            let _ = std::fs::remove_dir_all(logs);
+            assert_eq!(e.info.code, expected);
+            assert_eq!(left, [false, false], "{expected}");
         }
     }
 

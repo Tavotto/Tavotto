@@ -23,13 +23,21 @@ def cases():
         GuardRescue=True,
         RequireSession=True,
         SplashTimer=True,
+        WaitForStdinExit=True,
+        CleanTmp=True,
+        CleanBad=True,
+        CleanLast=True,
     )
-    inv = "NoPrematureNavigation SameLaunch Bound NoFailedChild Authenticated Classified NoExchangeOnSplash"
+    inv = "NoPrematureNavigation SameLaunch Bound NoFailedChild NoLeftovers Authenticated Classified NoExchangeOnSplash"
     for tag, change, result in [
         ("candidate", {}, "pass"),
         ("normal", dict(Mode='"healthy"'), "pass"),
         ("silent", dict(Mode='"silent"'), "pass"),
         ("dropped", dict(Mode='"dropped"'), "pass"),
+        ("kill-without-wait", dict(WaitForStdinExit=False), "NoFailedChild"),
+        ("tmp-left-behind", dict(CleanTmp=False), "NoLeftovers"),
+        ("parsed-only", dict(CleanBad=False), "NoLeftovers"),
+        ("unlink-before-exit", dict(CleanLast=False), "NoLeftovers"),
         ("listener-only", dict(RequireHTTP=False), "NoPrematureNavigation"),
         ("missing-probe-limit", dict(AttemptLimit=False, Mode='"dropped"'), "Bound"),
         ("stale-path", dict(FreshPath=False), "SameLaunch"),
