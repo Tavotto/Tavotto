@@ -176,6 +176,12 @@ export function LayoutRecover({ open, onClose }: { open: boolean; onClose: () =>
       void load(scope)
       return false
     }
+    // 列表刷新和最后安装检查遇到的都是同一件事，统一重读当前分组。
+    const onSourceChanged = () => {
+      useUiStore.getState().setStatus(msg('layout.recoverChanged', { name }, 'dialogs'), 'error')
+      seq.current += 1
+      void load(scope)
+    }
     if (expectedRevision !== null && diskRevision !== null && diskRevision !== expectedRevision) {
       const ev = await fetchLayoutOwnerEvidence(id, ctx.pj)
       // 结论还要绑在刚探测到的这一版正文上：revision 对不上（下结论之后又被存了新的一版）就不算
@@ -185,9 +191,7 @@ export function LayoutRecover({ open, onClose }: { open: boolean; onClose: () =>
         return false
       }
       if (!mine) {
-        useUiStore.getState().setStatus(msg('layout.recoverChanged', { name }, 'dialogs'), 'error')
-        seq.current += 1
-        void load(scope)
+        onSourceChanged()
         return false
       }
     }
@@ -216,11 +220,7 @@ export function LayoutRecover({ open, onClose }: { open: boolean; onClose: () =>
       autosaveOpen: {
         probe, pj: ctx.pj, stillCurrent: current,
         confirmOwner: () => { if (correctsIndex && ctx.pj) correctRecordedProject(id, ctx.pj) },
-        onSourceChanged: () => {
-          useUiStore.getState().setStatus(msg('layout.recoverChanged', { name }, 'dialogs'), 'error')
-          seq.current += 1
-          void load(scope)
-        },
+        onSourceChanged,
       },
     })
   }
