@@ -2903,7 +2903,8 @@ class Worker(wireproto.V1Handler):
                 raise figsession.ArtifactSourceUnavailable("unsupported_render_state")
             self.session.prepare_artifact()
             t_instrument = time.perf_counter()
-            self.session.instrument_all(suppressed_savefig=True, raise_if_none_live=True)
+            with _PKG.manifest.initial_font_scores():
+                self.session.instrument_all(suppressed_savefig=True, raise_if_none_live=True)
             self.session.finish_artifact()
         except figsession.ArtifactSourceUnavailable as exc:
             raise ProtocolError(

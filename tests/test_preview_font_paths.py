@@ -43,6 +43,15 @@ def test_every_property_and_font_registration_invalidates_the_lookup(counts):
     assert counts["registered"] >= 2
 
 
+def test_first_render_reuses_scores_without_changing_font_matching(counts):
+    scores = counts["initial_scores"]
+    assert scores["plain"] == scores["other"] == scores["after"] == scores["retained"] == [9, 9]
+    assert scores["first"] == scores["again"] == [1, 1]
+    assert scores["same"] and scores["updated"] and scores["custom"]
+    assert scores["restored"] and scores["no_instance_fields"]
+    assert scores["kept"] and scores["calls"] == 2
+
+
 def test_size_change_reuses_only_scalable_face_searches_across_draws(counts):
     facts = counts["resolution"]
     assert facts["same"] and facts["size"] == 23.5

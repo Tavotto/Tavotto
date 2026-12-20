@@ -5678,6 +5678,84 @@ def _measure_like_vector(renderer) -> None:
     renderer.get_text_width_height_descent = measure
 
 
+# 初次给捕获的图建状态时，Matplotlib 会用几十组不同的字体属性遍历同一份
+# 注册表。只复用其中反复出现的两个标量评分。候选、顺序、平局、告警和
+# 实际选脸始终交给原来的 findfont（包括用户自己装的解析器）。
+_FONT_SCORE_SCOPE = threading.Lock()
+_FONT_SCORERS = {
+    name: vars(font_manager.FontManager).get("score_" + name) for name in ("weight", "stretch")
+}
+
+
+def _memo_font_score(original, manager, table, thread):
+    cache = {}
+    missing = object()
+
+    @wraps(original)
+    def score(self, *args, **kwargs):
+        if self is not manager or threading.get_ident() != thread or kwargs or len(args) != 2:
+            return original(self, *args, **kwargs)
+        a, b = args
+        mapping = getattr(font_manager, table, None)
+        if type(mapping) is not dict or type(a) not in (str, int) or type(b) not in (str, int):
+            return original(self, a, b)
+        # 脚本和 draw 回调能原地修改 weight_dict / stretch_dict。连同本次
+        # 两个输入的映射一起作键，保留不存在与值为 0 的区别。
+        x, y = mapping.get(a, missing), mapping.get(b, missing)
+        if (x is not missing and type(x) is not int) or (y is not missing and type(y) is not int):
+            return original(self, a, b)
+        key = a, b, x, y
+        value = cache.get(key)
+        if value is None:
+            value = original(self, a, b)
+            if len(cache) < 128:
+                cache[key] = value
+        return value
+
+    def release():
+        # 回调可能保留这个方法。离开本次建图后，即使再调也走原始评分。
+        nonlocal manager
+        manager = None
+        cache.clear()
+
+    return score, release
+
+
+@contextmanager
+def initial_font_scores():
+    """仅在独立 worker 的首轮 instrument 内共享，不给可序列化的 manager 增加字段。"""
+    cls = font_manager.FontManager
+    manager = font_manager.fontManager
+    if type(manager) is not cls or not _FONT_SCORE_SCOPE.acquire(blocking=False):
+        yield
+        return
+    installed = []
+    try:
+        for name, original in _FONT_SCORERS.items():
+            attr = "score_" + name
+            if (
+                getattr(original, "__module__", None) != font_manager.__name__
+                or vars(cls).get(attr) is not original
+                or attr in vars(manager)
+            ):
+                continue
+            score, release = _memo_font_score(
+                original, manager, name + "_dict", threading.get_ident()
+            )
+            setattr(cls, attr, score)
+            installed.append((attr, original, score, release))
+        yield
+    finally:
+        try:
+            for attr, original, score, release in installed:
+                release()
+                # 绘制期间回调对类的修改要保留。
+                if vars(cls).get(attr) is score:
+                    setattr(cls, attr, original)
+        finally:
+            _FONT_SCORE_SCOPE.release()
+
+
 # 同一张预览内，布局、SVG draw 和几何测量会逐次解析同一条回退链。
 # Matplotlib 的 findfont 只缓存单张脸，逐族复制属性和读 rcParams 都在缓存之外。
 _FONT_LOOKUP_SCOPE = threading.Lock()

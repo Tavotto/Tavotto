@@ -191,6 +191,96 @@ def fallback_order():
         }
 
 
+def initial_scores():
+    """Count executions of Matplotlib's scorers. Exercise the real resolver as well."""
+    cls = fm.FontManager
+    originals = (cls.score_weight, cls.score_stretch)
+    codes = tuple(f.__code__ for f in originals)
+
+    def measure_scores(scorers=None):
+        weight, stretch = scorers or (manager.score_weight, manager.score_stretch)
+        count = [0, 0]
+
+        def profile(frame, event, arg):
+            if event == "call" and frame.f_code in codes:
+                count[codes.index(frame.f_code)] += 1
+
+        prev = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            for _ in range(9):
+                weight("normal", 400)
+                stretch("normal", "condensed")
+        finally:
+            sys.setprofile(prev)
+        return count
+
+    def resolve():
+        manager._findfont_cached.cache_clear()
+        return [
+            (str(path), getattr(path, "face_index", 0))
+            for family in ["DejaVu Sans", "DejaVu Serif", "sans-serif"]
+            for weight in ["normal", "bold", 500]
+            for stretch in ["normal", "condensed"]
+            for path in [
+                manager.findfont(fm.FontProperties(family=[family], weight=weight, stretch=stretch))
+            ]
+        ]
+
+    expected = resolve()
+    before = dict(vars(manager))
+    result = {"plain": measure_scores()}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            with manifest.initial_font_scores():
+                result["first"] = measure_scores()
+                result["other"] = pool.submit(measure_scores).result(timeout=5)
+                result["same"] = resolve() == expected
+                result["no_instance_fields"] = vars(manager) == before
+                retained = manager.score_weight, manager.score_stretch
+                saved = manager.score_stretch
+                with (
+                    patch.dict(fm.stretch_dict, {"normal": 100, "condensed": 600}),
+                    patch.dict(fm.weight_dict, {"normal": 900}),
+                ):
+                    result["updated"] = saved("normal", "condensed") == originals[1](
+                        manager, "normal", "condensed"
+                    ) and manager.score_weight("normal", 400) == originals[0](
+                        manager, "normal", 400
+                    )
+                assert manager.score_weight(weight1="normal", weight2=500) == originals[0](
+                    manager, "normal", 500
+                )
+
+                class UnhashableName(str):
+                    __hash__ = None
+
+                # The original can compare two identical names without consulting a table.
+                result["custom"] = manager.score_weight(
+                    UnhashableName("normal"), "normal"
+                ) == originals[0](manager, UnhashableName("normal"), "normal")
+                raise RuntimeError("stop after scoring")
+        except RuntimeError as exc:
+            if str(exc) != "stop after scoring":
+                raise
+    result["restored"] = originals == (cls.score_weight, cls.score_stretch)
+    result["after"] = measure_scores()
+    result["retained"] = measure_scores(retained)
+    with patch.object(cls, "score_weight", return_value=0.81) as custom:
+        with manifest.initial_font_scores():
+            manager.score_weight("normal", 400)
+            manager.score_weight("normal", 400)
+        result["calls"] = custom.call_count
+    try:
+        with manifest.initial_font_scores():
+            result["again"] = measure_scores()
+            cls.score_stretch = lambda *args: 0.2
+        result["kept"] = manager.score_stretch("normal", "normal") == 0.2
+    finally:
+        cls.score_stretch = originals[1]
+    return result
+
+
 def main():
     original = fm.FontManager._find_fonts_by_props
     family = ["sans-serif", "DejaVu Serif"]
@@ -246,6 +336,7 @@ def main():
         facts["next_frame"], _ = measure(prop)
         facts["next_hit"], _ = measure(prop)
     facts["retained"] = retained(prop) == original(manager, prop)
+    facts["initial_scores"] = initial_scores()
     facts["legend"] = legend_layout()
     facts["resolution"] = size_resolution()
     facts["primary_only"] = primary_only()
