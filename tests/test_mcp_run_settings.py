@@ -316,7 +316,7 @@ def test_stdin_with_argv_and_env_in_one_apply(project):
 
 
 @pytest.mark.parametrize(
-    "bad", ["x" * 4097, "a\x00b", "é" * 2049], ids=["ascii-over-limit", "nul", "utf8-over-limit"]
+    "bad", ["x" * 4097, "a\x00b", "é" * 2049], ids=["ascii-overflow", "nul", "utf8-overflow"]
 )
 def test_stdin_limits(project, bad):
     assert _code(_plan(project, stdin_text=bad)) == "bad_arguments"

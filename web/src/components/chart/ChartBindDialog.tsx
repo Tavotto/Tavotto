@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
@@ -24,10 +24,7 @@ import { chartBindConfirmReady, chartBindPanelUnchanged, useChartBindStore } fro
 import type { ChartSeriesForm } from '@/store/chartBindStore'
 import { useDocumentStore } from '@/store/documentStore'
 
-// 舞台拖动时会逐帧更新，绑定窗口只需跟随自己的 store 和语言变化。
-export const ChartBindDialog = memo(ChartBindForm)
-
-function ChartBindForm() {
+export function ChartBindDialog() {
   const { t } = useTranslation('workspace')
   const s = useChartBindStore()
   const ready = chartBindConfirmReady(s)
