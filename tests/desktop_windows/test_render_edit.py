@@ -324,10 +324,10 @@ def _copy_scripts(project_dir):
         shutil.copy2(source / name, project_dir / name)
 
 
-def _check_locked_service(desktop_app, project_dir, win32, *, socket_module):
+def _check_locked_service(desktop_app, project_dir, win32, *, component=None):
     # The only fault is a read handle with sharing denied. It outlasts all retries.
     # Keep the original rescue window intact until the exclusive handle is gone.
-    with win32.exclusive_service_file(desktop_app.exe, socket_module=socket_module):
+    with win32.exclusive_service_file(desktop_app.exe, component=component):
         driver = desktop_app.launch_to_window("--open", str(project_dir))
         driver.wait_js(
             """
@@ -356,7 +356,7 @@ def _check_locked_service(desktop_app, project_dir, win32, *, socket_module):
                   busy: body.checkVisibility() && /占用|still in use/.test(body.textContent)});
               }).catch(() => done({unavailable:true}));
         """)
-        if socket_module:
+        if component == "_socket.pyd":
             # The executable started. The component stayed locked during import and
             # the subsequent read-only install check.
             assert observed["stage"] == "handshake" and observed["code"] == "sidecar_exited"
@@ -382,9 +382,12 @@ def _check_locked_service(desktop_app, project_dir, win32, *, socket_module):
 
 def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
     """Distinguish a persistent sharing violation from a slow fresh installation."""
-    _check_locked_service(desktop_app, project_dir, win32, socket_module=False)
+    _check_locked_service(desktop_app, project_dir, win32)
     if _CI_BUILD:
-        _check_locked_service(desktop_app, project_dir, win32, socket_module=True)
+        _check_locked_service(desktop_app, project_dir, win32, component="_socket.pyd")
+        # The windowed bootloader cannot report a Python error before it has
+        # read this archive. Expect a launch-stage busy hint, not a timeout.
+        _check_locked_service(desktop_app, project_dir, win32, component="base_library.zip")
 
     # Reopen the same project with the same profile after releasing the file.
     # Isolate web storage on a PDF-only launch, then request the actual scientific figure.

@@ -160,16 +160,17 @@ kernel32.QueryFullProcessImageNameW.argtypes = [
 
 
 @contextmanager
-def exclusive_service_file(shell, *, installing=False, socket_module=False):
+def exclusive_service_file(shell, *, installing=False, component=None):
     """Only the disposable install under test. Never replace an existing marker."""
-    assert not (socket_module and installing)
+    assert component in (None, "_socket.pyd", "base_library.zip")
+    assert not (component and installing)
     if installing:
         path = shell.parent / ".tavotto-installing"
         # Same CREATE_NEW / DELETE_ON_CLOSE / OPEN_REPARSE_POINT as NSIS.
         access, create, flags = 0x40000000, 1, 0x04200100
     else:
         service_dir = shell.parent / "sidecar" / "Tavotto"
-        path = service_dir / ("_internal/_socket.pyd" if socket_module else shell.name)
+        path = service_dir / "_internal" / component if component else service_dir / shell.name
         assert path.is_file() and not path.samefile(shell)
         assert path.resolve().is_relative_to(shell.parent.resolve())
         # GENERIC_READ / OPEN_EXISTING. Do not edit, rename or replace the executable.

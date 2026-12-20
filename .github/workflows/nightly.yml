@@ -497,8 +497,9 @@ jobs:
           if ($checks -cnotcontains 'TAVOTTO_TEST_BUSY_RECOVERED=300/300') {
             throw "未完成 300 次真实文件占用恢复验证"
           }
-          if ($checks -cnotcontains 'TAVOTTO_TEST_BUSY_IMPORTS=7') {
-            throw "没有逐个验证 7 个启动组件的占用与解锁"
+          if ($checks -cnotcontains 'TAVOTTO_TEST_BUSY_IMPORTS=14' -or
+              $checks -cnotcontains 'TAVOTTO_TEST_BOOT_DIALOG=guarded') {
+            throw "没有逐个验证 14 个启动组件的占用、解锁和持续占用时的弹窗防护"
           }
 
       # 仓库模板只是原料：真正喂给 makensis 的是 Tauri 把 {{...}} 展开后的

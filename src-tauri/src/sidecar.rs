@@ -338,9 +338,9 @@ fn append_open_args(cmd: &mut Command, open: Option<&crate::OpenRequest>, safe: 
 }
 
 // Windows PyInstaller onedir, relative to the service's _internal directory.
-// Holding each top-level .pyd separately at launch (ADR 0130) blocked the
-// handshake for these seven. Do not scan the worker runtime or optional modules.
-const STARTUP_MODULES: [&str; 7] = [
+// These extension and library locks failed imports after Python started.
+// Keep them advisory. An import could become optional in another build.
+const STARTUP_MODULES: [&str; 11] = [
     "_ctypes.pyd",
     "_lzma.pyd",
     "_socket.pyd",
@@ -348,14 +348,52 @@ const STARTUP_MODULES: [&str; 7] = [
     "_ssl.pyd",
     "select.pyd",
     "unicodedata.pyd",
+    "libcrypto-3.dll",
+    "libffi-8.dll",
+    "libssl-3.dll",
+    "sqlite3.dll",
 ];
 
-fn startup_module_busy(dir: &Path) -> bool {
-    STARTUP_MODULES.iter().any(|name| {
-        std::fs::File::open(dir.join(name)).is_err_and(|e| {
-            crate::rescue::spawn_error_kind(e.raw_os_error(), e.kind(), true) == "file_in_use"
+// Every one of these locks stopped the windowed bootloader *before*
+// Python could run, leaving a modal dialog and no handshake. The DLL name
+// comes from the packaged sidecar at build time, not the worker's version.
+const BOOT_FILES: [&str; 3] = [
+    "base_library.zip",
+    "VCRUNTIME140.dll",
+    env!("TAVOTTO_SERVICE_PYTHON_DLL"),
+];
+
+fn sharing_error(dir: &Path, names: &[&str]) -> Option<std::io::Error> {
+    names
+        .iter()
+        .filter(|name| !name.is_empty())
+        .find_map(|name| {
+            std::fs::File::open(dir.join(name)).err().filter(|e| {
+                crate::rescue::spawn_error_kind(e.raw_os_error(), e.kind(), true) == "file_in_use"
+            })
         })
-    })
+}
+
+fn spawn_service<T>(
+    mut spawn: impl FnMut() -> std::io::Result<T>,
+    windows: bool,
+    bundled_internal: Option<&Path>,
+    wait: impl FnMut(Duration),
+) -> std::io::Result<T> {
+    let internal = bundled_internal.filter(|_| windows);
+    spawn_when_available(
+        || {
+            // Check again on the last attempt. Any other failure, including a
+            // policy decision, belongs to the normal launch and rescue path.
+            if let Some(e) = internal.and_then(|dir| sharing_error(dir, &BOOT_FILES)) {
+                return Err(e);
+            }
+            spawn()
+        },
+        windows,
+        || internal.is_some_and(|dir| sharing_error(dir, &STARTUP_MODULES).is_some()),
+        wait,
+    )
 }
 
 /// 只在系统明确返回「文件占用」、尚未创建 sidecar 时重试同一个命令。
@@ -368,8 +406,8 @@ fn spawn_when_available<T>(
     mut wait: impl FnMut(Duration),
 ) -> std::io::Result<T> {
     for delay in [50, 150, 300, 500, 1000] {
-        // One budget for the service and all imports. A file check can only defer
-        // creation. Never deny the last attempt, or retry an existing child.
+        // Deferred Python imports cannot veto the final attempt. That attempt
+        // still checks the bootloader inputs. Never retry a started child.
         if windows && module_busy() {
             wait(Duration::from_millis(delay));
             continue;
@@ -575,10 +613,10 @@ impl Sidecar {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let mut child = spawn_when_available(
+        let mut child = spawn_service(
             || cmd.spawn(),
             cfg!(windows),
-            || bundled_internal.as_deref().is_some_and(startup_module_busy),
+            bundled_internal.as_deref(),
             std::thread::sleep,
         )
         .map_err(|e| launch_error(&exe, e, locale))?;
@@ -907,7 +945,7 @@ mod tests {
     }
 
     #[test]
-    fn spawn_module_locks_share_the_executable_budget_and_can_never_veto_launch() {
+    fn spawn_import_locks_share_the_executable_budget_and_cannot_veto_launch() {
         // The module check is advisory. After all five delays, the OS still decides
         // whether this build can launch even if an import has become optional.
         use std::cell::Cell;
@@ -1033,21 +1071,24 @@ mod tests {
         let dir = scratch("locked-imports");
         let mut released = 0;
         let mut paths = std::collections::HashSet::new();
-        assert!(!startup_module_busy(&dir));
-        for name in STARTUP_MODULES {
+        for name in STARTUP_MODULES
+            .into_iter()
+            .chain(BOOT_FILES)
+            .filter(|s| !s.is_empty())
+        {
             let path = dir.join(name);
             assert!(paths.insert(path.clone()));
             std::fs::write(&path, b"native module").unwrap();
             let mut handle = Some(lock_test_copy(&path, std::thread::sleep).unwrap());
             let mut attempts = 0;
             let mut waits = vec![];
-            spawn_when_available(
+            spawn_service(
                 || {
                     attempts += 1;
                     std::fs::File::open(&path).map(|_| ())
                 },
                 true,
-                || startup_module_busy(&dir),
+                Some(&dir),
                 |d| {
                     waits.push(d.as_millis());
                     drop(handle.take());
@@ -1058,17 +1099,68 @@ mod tests {
             assert_eq!(waits, [50], "{name}");
             released += 1;
         }
-        assert_eq!(released, 7);
-        for name in ["_decimal.pyd", "optional.dll", "runtime/_socket.pyd"] {
+        for name in [
+            "_decimal.pyd",
+            "optional.dll",
+            "runtime/_socket.pyd",
+            "python3.dll",
+            "VCRUNTIME140_1.dll",
+        ] {
             let path = dir.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"optional").unwrap();
             let handle = lock_test_copy(&path, std::thread::sleep).unwrap();
-            assert!(!startup_module_busy(&dir), "{name}");
+            spawn_service(|| Ok(()), true, Some(&dir), |_| panic!("{name}")).unwrap();
             drop(handle);
         }
         std::fs::remove_dir_all(dir).unwrap();
         println!("TAVOTTO_TEST_BUSY_IMPORTS={released}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn spawn_prevents_a_boot_dialog_only_on_a_confirmed_persistent_lock() {
+        let dir = scratch("boot-dialog");
+        for name in BOOT_FILES.into_iter().filter(|s| !s.is_empty()) {
+            let path = dir.join(name);
+            std::fs::write(&path, b"required").unwrap();
+            let mut handle = Some(lock_test_copy(&path, std::thread::sleep).unwrap());
+            // External commands and non-Windows services do not consume this bundle.
+            for (windows, internal) in [(false, Some(dir.as_path())), (true, None)] {
+                spawn_service(|| Ok(()), windows, internal, |_| panic!("unexpected wait")).unwrap();
+            }
+            let mut waits = Vec::new();
+            let error = spawn_service::<()>(
+                || panic!("would start a blocked bootloader"),
+                true,
+                Some(&dir),
+                |d| waits.push(d.as_millis()),
+            )
+            .unwrap_err();
+            assert_eq!(waits, [50, 150, 300, 500, 1000]);
+            assert_eq!(error.raw_os_error(), Some(32));
+            // A release even during the very last delay still permits one launch.
+            let mut elapsed = Duration::ZERO;
+            let mut attempts = 0;
+            spawn_service(
+                || {
+                    attempts += 1;
+                    std::fs::File::open(&path).map(|_| ())
+                },
+                true,
+                Some(&dir),
+                |d| {
+                    elapsed += d;
+                    if elapsed >= Duration::from_secs(2) {
+                        drop(handle.take());
+                    }
+                },
+            )
+            .unwrap();
+            assert_eq!((attempts, elapsed), (1, Duration::from_secs(2)));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("TAVOTTO_TEST_BOOT_DIALOG=guarded");
     }
 
     #[cfg(windows)]
