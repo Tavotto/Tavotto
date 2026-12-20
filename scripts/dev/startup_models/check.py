@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -141,6 +142,79 @@ def cases():
     ]:
         yield "AssetHandoff", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        AdoptProbe=False,
+        StopConflict=True,
+        CheckLoad=True,
+        BindQueue=True,
+        BindReply=True,
+        CompareCopy=True,
+        KeepOthers=True,
+    )
+    common = "NoSilentOverwrite NoLateReceipt KeepNewCopy"
+    # Replay the entire old path past the earlier errors, all the way to a disk overwrite.
+    yield (
+        "SaveOwnership",
+        "replay-unseen",
+        base | dict(AdoptProbe=True, StopConflict=False),
+        common,
+        "OthersDrain",
+        "NoSilentOverwrite",
+    )
+    inv = common + " ProbeNotPermission StopSameBase NewLoadCanSave"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("unseen-as-base", dict(AdoptProbe=True), "ProbeNotPermission"),
+        ("continue-conflict", dict(StopConflict=False), "StopSameBase"),
+        ("stale-conflict", dict(CheckLoad=False), "NewLoadCanSave"),
+        ("borrow-new-base", dict(BindQueue=False), "NoSilentOverwrite"),
+        ("late-receipt", dict(BindReply=False), "NoLateReceipt"),
+        ("drop-later-edit", dict(CompareCopy=False), "KeepNewCopy"),
+        ("abandon-other", dict(KeepOthers=False), "OthersDrain"),
+    ]:
+        yield "SaveOwnership", tag, base | change, inv, "OthersDrain", result
+
+    base = dict(CheckPrompt=True, CheckSummary=True)
+    inv = "OnlyShownConflict NoOtherTarget ConsentHonoured"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("same-document", dict(CheckPrompt=False), "OnlyShownConflict"),
+        ("after-summary", dict(CheckSummary=False), "NoOtherTarget"),
+    ]:
+        yield "OverwriteConsent", tag, base | change, inv, "Settles", result
+
+
+def validate_plan(plan):
+    """A valid subset of the models cannot stand in for the full protocol check."""
+    models = {p.stem for p in Path(__file__).resolve().parent.glob("*.tla")}
+    if not models or {row[0] for row in plan} != models:
+        raise ValueError("Model inventory does not match the plan")
+    if len({(row[0], row[1]) for row in plan}) != len(plan):
+        raise ValueError("duplicate model scenario")
+    for model in models:
+        controls = [(tag, result) for name, tag, *_, result in plan if name == model]
+        if ("candidate", "pass") not in controls or not any(r != "pass" for _, r in controls):
+            raise ValueError(f"{model} requires a candidate and a negative control")
+    for model, tag, _, invariants, properties, expected in plan:
+        checks = invariants.split() + properties.split()
+        if expected != "pass" and (
+            not expected.split() or not set(expected.split()) <= set(checks)
+        ):
+            raise ValueError(f"{model}/{tag} expects an undeclared counterexample")
+
+
+def verified(plan, rows):
+    return (
+        bool(plan)
+        and len(plan) == len(rows)
+        and all(
+            (row["model"], row["scenario"]) == (entry[0], entry[1])
+            and row["expected"] == row["outcome"] == entry[-1]
+            and 0 < (row["distinct"] or 0) <= (row["generated"] or 0)
+            for entry, row in zip(plan, rows, strict=True)
+        )
+    )
+
 
 def run(case, jar, root):
     model, tag, params, invariants, properties, expected = case
@@ -174,26 +248,49 @@ def run(case, jar, root):
             path.name,
             source.name,
         ]
-        result = subprocess.run(
-            cmd,
-            cwd=wd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            timeout=120,
-        )
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=wd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired as exc:
+            partial = (exc.stdout or b"").decode("utf-8", errors="replace")
+            result = subprocess.CompletedProcess(cmd, 124, stdout=partial + "\nTLC timed out\n")
     log = result.stdout
     (folder / "result.log").write_text(log, encoding="utf-8")
-    n = re.search(r"(\d+) states generated, (\d+) distinct states found", log)
-    failure = re.search(r"Error: Invariant (\w+) is violated", log)
-    temporal = re.search(r"Error: Temporal propert(?:y|ies) (.+?) (?:was|were) violated\.", log)
-    if result.returncode == 0 and "Model checking completed. No error has been found." in log:
+    # Progress(depth) also reports counters. Only use the final standalone
+    # summary and never accept a successful run with unexplored states.
+    counts = re.findall(
+        r"^(\d+) states generated, (\d+) distinct states found, (\d+) states left on queue\.$",
+        log,
+        re.MULTILINE,
+    )
+    generated, distinct, remaining = map(int, counts[0]) if len(counts) == 1 else (None, None, None)
+    start = re.search(r"^State 1: <Initial predicate>$", log, re.MULTILINE)
+    trace = log[start.end() :] if start else ""
+    failure = re.search(r"^Error: Invariant (\w+) is violated\.$", log, re.MULTILINE)
+    temporal = re.search(
+        r"^Error: Temporal propert(?:y|ies) (.+?) (?:was|were) violated\.$", log, re.MULTILINE
+    )
+    if (
+        result.returncode == 0
+        and remaining == 0
+        and "Model checking completed. No error has been found." in log
+    ):
         observed = "pass"
-    elif result.returncode == 12 and failure and "State 2:" in log:
+    elif result.returncode == 12 and failure and re.search(r"^State 2: <", trace, re.MULTILINE):
         observed = failure[1]
-    elif result.returncode == 13 and temporal and ("Stuttering" in log or "Back to state" in log):
+    elif (
+        result.returncode == 13
+        and temporal
+        and re.search(r"^(?:State \d+: Stuttering|Back to state \d+)", trace, re.MULTILINE)
+    ):
         observed = temporal[1].replace(" and ", " ")
     else:
         observed = "error"
@@ -203,8 +300,8 @@ def run(case, jar, root):
         expected=expected,
         outcome=observed,
         exit=result.returncode,
-        generated=int(n[1]) if n else None,
-        distinct=int(n[2]) if n else None,
+        generated=generated,
+        distinct=distinct,
         source_sha256=hashlib.sha256(model_bytes).hexdigest(),
         config_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
     )
@@ -234,11 +331,13 @@ def main():
         raise SystemExit("Use the checked TLA+ v1.8.0 release of tla2tools.jar.")
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    rows = [run(case, jar, out) for case in cases()]
-    (out / "results.json").write_text(
-        json.dumps(dict(tlc_sha256=JAR, cases=rows), indent=2) + "\n", encoding="utf-8"
-    )
-    if not rows or not all(r["distinct"] and r["expected"] == r["outcome"] for r in rows):
+    plan = list(cases())
+    validate_plan(plan)
+    rows = [run(case, jar, out) for case in plan]
+    passed = verified(plan, rows)
+    report = dict(sha=os.environ.get("GITHUB_SHA"), tlc_sha256=JAR, passed=passed, cases=rows)
+    (out / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if not passed:
         raise SystemExit(1)
 
 

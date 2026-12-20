@@ -1262,6 +1262,29 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
+      - name: 校验启动、渲染与保存协议的有限状态模型
+        id: protocol-models
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
+            "$jar" "$RUNNER_TEMP/tavotto-models"
+      - name: 上传协议检查证据与反例
+        if: always() && steps.protocol-models.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tavotto-models/
+          retention-days: 7
+          if-no-files-found: warn
+
   # 跨平台是产品承诺，就得跨平台跑——但**在哪个提交上跑**分了工：
   # backend-fast 守 Python 下界、主开发版本与上界，每个 PR push 都回来；
   # backend-platforms 守 mac / Windows 的平台相关代码（数据目录、worker

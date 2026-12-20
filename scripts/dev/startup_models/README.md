@@ -1,4 +1,4 @@
-# 启动和画面一致性的有限状态检查
+# 启动、画面一致性与编辑保存的有限状态检查
 
 这组小模型用来找事件顺序上的反例。改启动或渲染协议前，先写清谁拥有当前项目、哪一版画面可以提供几何、程序要等谁返回。把反例变成能在产品上失败的用例，再改实现。模型和产品代码各自维护，修改协议时要一起更新。
 
@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 45 组，其中 13 组应通过，23 组应违反指定不变量，9 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 57 组，其中 15 组应通过，32 组应违反指定不变量，10 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -21,6 +21,8 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [FirstFigureRepair](FirstFigureRepair.tla) | 413 / 196 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [AssetHandoff](AssetHandoff.tla) | 290 / 141 | 一次点击运行、最多两次项目切换和一次清单换连接。磁盘已有同名 PDF，脚本可能失败、只生成 PNG、产生运行时图或生成其它图。旧清单可以晚到。 | [交接](../../../web/src/lib/openRequest.test.ts)、[素材刷新](../../../web/src/store/assetStore.test.ts)、[超时](../../../web/src/lib/api.restoreTimeout.test.ts)、[真实脚本](../../../web/e2e/boot-recovery.spec.ts) |
+| [SaveOwnership](SaveOwnership.tla) | 351 / 182 | 两份文档，首份可能在写入时重开，外部程序也能改动磁盘。探测、写入和回执分开，冲突时还可继续编辑。 | [磁盘队列](../../../web/src/lib/autosave/diskWriter.test.ts)、[文档状态](../../../web/src/store/saveStateMachine.test.ts)、[真实保存与恢复](../../../web/e2e/autosave-conflict.spec.ts) |
+| [OverwriteConsent](OverwriteConsent.tla) | 69 / 39 | 同一槽位可产生新冲突，查看摘要和确认之间可以换文档。每次覆盖只授权屏幕上那一次冲突。 | [冲突操作](../../../web/src/components/documentBanner.test.tsx)、[摘要返回后切换](../../../web/src/store/saveStateMachine.test.ts) |
 
 ## 读反例
 
@@ -29,9 +31,11 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `VisualConsistency/release-new-task` 中，旧任务收尾时释放了后来者的等待。相同错误也发生在同名 PDF 的字体请求上。导出用例检查实际文档写入。
 - `FirstFigureRepair/late-facts` 中，先来的图幅校正让晚到的字体结果无法继续。`late-cancel` 则在等待期间停止，迟到的结果仍能写入。只允许接续同一面板的那次尺寸同步，旧项目和用户编辑都不允许被替换。
 - `AssetHandoff/late-success` 让新的一次刷新失败，再放行更早的成功。失败也必须推进请求序号。`unrelated-run` 和 `prefer-pdf` 分别查脚本没有产出指定图、只产出 PNG 时能否误开旧文件。真实脚本用例在错误回到界面前放回旧 PDF，核对错误卡、脚本运行次数和渲染请求数。换连接的次数只对某一笔首读计数，文件变化触发的另一次刷新由浏览器用例单独计数。
+- `SaveOwnership/replay-unseen` 中，写入前查到磁盘原稿，下一笔排队保存拿这份原稿的版本号覆盖了它。浏览器用例用真实文件构造该次序，核对旧槽位的 PUT 数、原始字节、本机恢复副本和后一个文档的落盘内容。另有负对照检查重开后收到上一轮的成功或冲突回执。
+- `OverwriteConsent/same-document` 和 `after-summary` 分别在等待用户确认和等待读取摘要期间换掉目标。确认时和真正执行前都要核对这条冲突的身份。
 
 ## 结论边界
 
 模型假定可持续执行的自动步骤最终有机会执行。截止时间只抽象成超时事件，不计算秒数。首页始终没有提交时，只能要求可见提示。探测结果、密钥、进程退出、文件和字形都以抽象值表示。模型没有覆盖所有操作系统调度、崩溃、进程回收、字体解析、导出内容或断电持久化。显示尺寸、科学语义、像素、资源和耗时仍由真实测试判断。成功率以实际场景数计算，不能把模型状态数当作启动次数。
 
-这组检查供开发时复现。常规前端、桌面和浏览器回归直接运行对应实现，不要求用户或 PR 安装 Java。
+[CI 的 invariants 任务](../../../.github/workflows/ci.yml)在托管的 Ubuntu 环境使用 JDK 21 和固定摘要的 TLC。网络下载、摘要校验、反例检查或候选验证失败会使该任务失败。运行器核对模型清单、正反对照、最后一行状态统计和反例轨迹。诊断工件 `protocol-models-<run>-<attempt>` 单独上传，保留七天。桌面程序和常规产品测试不需要 Java。

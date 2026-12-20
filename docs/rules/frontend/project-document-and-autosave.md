@@ -153,6 +153,9 @@ order: 200
   localStorage / 遥测），`documentStore` 只装配端口；用例 `lib/autosave/diskWriter.test.ts`
   用假端口 + 手动 gate 直接量时序。首次写前探测失败时不发 PUT、不记基线，
   保留本机兜底副本供重试；只有读到明确缺席后才用 absent，不能把 422 附件错误当成无基线写入。
+  **探测到已有版本不构成覆盖许可**。排队写和回执绑定该次打开的基线，同文档重开也要区分。
+  冲突只停这一轮，保留后续编辑的本机副本，别的文档继续写。等待确认或摘要后，重新核对原冲突身份。
+  [协议反例与产品用例](../../../scripts/dev/startup_models/README.md)。
 - **⌘S 保存到项目（ADR 0096，2026-09-26）**：排版可以**绑定**项目里的一个文件
   （`lib/projectFile.ts`，按 documentId 存 `tavotto.projectFile.<id>`，不进文档）——从「项目里的
   排版」打开的、存进项目的（「存进项目」与开着项目时的另存为）都绑定。`runManualSave` 三条路：
