@@ -26,22 +26,29 @@ function LocalReference({ png, label }: { png: Blob; label: string }) {
   const [image, setImage] = useState<{ png: Blob; url?: string }>()
   useEffect(() => {
     let active = true
-    let url: string | undefined
-    // File pickers can supply arbitrary bytes and MIME types. Keep the original PNG bytes.
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      if (!active) return
+      const data = reader.result
+      const url = typeof data === 'string' && data.startsWith('data:image/png;base64,') ? data : undefined
+      setImage({ png, url })
+    }
+    // Check the bytes before reading the whole file. Only encode a PNG, regardless of the picker's MIME type.
     void png.slice(0, 8).arrayBuffer().then(header => {
       if (!active) return
-      if (sniffImageMime(new Uint8Array(header)) === 'image/png') {
-        url = URL.createObjectURL(png.slice(0, png.size, 'image/png'))
+      if (sniffImageMime(new Uint8Array(header)) !== 'image/png') {
+        setImage({ png })
+        return
       }
-      setImage({ png, url })
+      reader.readAsDataURL(png.slice(0, png.size, 'image/png'))
     }).catch(() => { if (active) setImage({ png }) })
     return () => {
       active = false
-      if (url) URL.revokeObjectURL(url)
+      reader.abort()
     }
   }, [png])
   if (image?.png !== png) return null
-  return <PageImage key={image.url} src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} />
+  return <PageImage src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} />
 }
 
 function OriginalPage({ url }: { url: string }) {

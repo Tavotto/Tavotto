@@ -46,6 +46,7 @@ test('compare the current iris fit with the author PNG and inspect an unsupporte
     await expect(dialog.getByText(/请选择有效的 PNG 原图|Choose a valid PNG file/i)).toBeVisible()
     await picker.setInputFiles({ name: 'iris.png', mimeType: 'application/octet-stream', buffer: readFileSync(iris) })
     await expect.poll(() => original.evaluate(e => (e as HTMLImageElement).naturalWidth)).toBe(1800)
+    await expect(original).toHaveAttribute('src', /^data:image\/png;base64,/)
     const local = await original.evaluate(async e => {
       const image = await (await fetch((e as HTMLImageElement).src)).blob()
       const hash = await crypto.subtle.digest('SHA-256', await image.arrayBuffer())
