@@ -117,3 +117,17 @@ python scripts/build_mcp_widget.py --check     # 只有动过 web/src 才需要�
 升级 matplotlib 后先跑 `tests/test_teedraw.py`（含自检）。它依赖两处内部：`backend_pdf` 模块里的 `MixedModeRenderer` 名字，
 以及 renderer 协议（`draw_*` 集合、`flipy`、`start/stop_rasterizing`、`copy_properties` 方向）。新增了 `draw_*` 方法时要补进
 `teedraw._DRAW_CALLS`。自检不过不会导出错文件（自动退回二次绘制 + 回调阻断），但会让带用户回调的图重新导不出 SVG——要尽快修。
+
+[PDF 原稿的文字度量](../adr/0098-savefig-frame-is-the-figure.md) 依赖
+`FigureCanvasBase.print_figure` 在最终绘制前将活跃布局换成空布局或
+`PlaceHolderLayoutEngine`，并依赖 `MixedModeRenderer.figure`、
+`_vector_renderer`、`cbook._setattr_cm` 和 `RendererPdf` 的文字测量接口。
+分别在 minimum、browser、bundled 目标运行下列用例，覆盖同图前后两次显示、
+自动布局与最终绘制、出错恢复、延迟回调、栅格化和混排段间距离。
+browser 目标是 CPython 版本对照。真实 Pyodide 还要运行 `web/e2e/playground.spec.ts`。
+
+```bash
+TAVOTTO_WORKER_PYTHON="$(python -c 'import sys; print(sys.executable)')" \
+  python -m pytest -q tests/test_preview_layout_geometry.py tests/test_mixed_math_cjk_runs.py \
+    tests/bridge/test_bridge_svg_pair.py -k 'pdf_math or late_pdf'
+```

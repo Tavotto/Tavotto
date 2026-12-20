@@ -235,6 +235,37 @@ def cases():
     ]:
         yield "DraftRetention", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        BindFigure=True,
+        RequireLive=True,
+        RestoreFailure=True,
+        RemoveHook=True,
+        SkipLayout=True,
+        VectorOnly=True,
+        AlignPreview=True,
+        AlignHit=True,
+        AlignExport=True,
+        AlignRuns=True,
+    )
+    inv = (
+        "NoLeak Released OwnFigure Expired LayoutNative RasterNative "
+        "PreviewAuthority HitAuthority ExportAuthority RunAuthority"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("other-figure", dict(BindFigure=False), "OwnFigure"),
+        ("copied-context", dict(RequireLive=False), "Expired"),
+        ("failed-save", dict(RestoreFailure=False), "Released"),
+        ("draw-retained", dict(RemoveHook=False), "NoLeak"),
+        ("layout-probe", dict(SkipLayout=False), "LayoutNative"),
+        ("bitmap", dict(VectorOnly=False), "RasterNative"),
+        ("preview-measure", dict(AlignPreview=False), "PreviewAuthority"),
+        ("legend-reflow", dict(AlignHit=False), "HitAuthority"),
+        ("svg-only", dict(AlignExport=False), "ExportAuthority"),
+        ("split-label", dict(AlignRuns=False), "RunAuthority"),
+    ]:
+        yield "VectorMetrics", tag, base | change, inv, "Settles", result
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""

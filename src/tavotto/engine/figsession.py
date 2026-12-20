@@ -1581,12 +1581,12 @@ class LiveFigureSession:
             raise ArtifactSourceUnavailable("source_mismatch") from exc
         self.artifact_probe = {"initialized": str(path)}
 
-    def establish_frame(self, stem: str, fig) -> None:
+    def establish_frame(self, stem: str, fig) -> str | None:
         """给这张图挂上图幅（ADR 0098）：定义它的那次 savefig 会裁到的框。
 
         在脚本跑完之后、instrument 之前（一切 override 之前）调；热会话、写回的一次性
-        重放、native 屏障都走这一处，所以两边算出同一个框。没有调用 / 没观察到 /
-        `bbox_inches` 为 None → 不挂，一切与以前逐字节相同。算不出 → 不挂，原因挂在图上
+        重放、native 屏障都走这一处，所以两边算出同一个框。返回定义图幅的那次保存格式，
+        即使没要求裁切也能按它量文字。未观察到调用时返回 None。算不出框时原因挂在图上
         （`pathgeom.frame_unavailable`），manifest 报 `frame_unavailable`。
         """
         if not figcapture.defines_frame(
@@ -1618,6 +1618,7 @@ class LiveFigureSession:
                 f"[frame] {stem}: 算不出 savefig 的裁切框，按 figsize 显示（{error}）",
                 file=sys.stderr,
             )
+        return call.get("format") if call else None
 
     def instrument_all(
         self, *, suppressed_savefig: bool = False, raise_if_none_live: bool = False
@@ -1679,22 +1680,23 @@ class LiveFigureSession:
         framed = []
         for stem, fig in fresh:
             try:
-                self.establish_frame(stem, fig)
+                source_format = self.establish_frame(stem, fig)
             except Exception as exc:  # noqa: BLE001 — 逐图隔离：见 `_isolate`
                 first_error = first_error or exc
                 self._isolate(stem, None, exc)
                 continue
-            framed.append((stem, fig))
+            framed.append((stem, fig, source_format))
         if framed:
             # 从采 baseline 起由 Tavotto 渲染：`$…$` 外正文脸画不出的中日韩字分段交给回退链（ADR 0045 §7）。
             # 放在 FigState 之前，baseline、预览、导出、写回重放走同一条路
             mixedtext.arm()
         try:
-            for stem, fig in framed:
+            for stem, fig, source_format in framed:
                 state = None
                 try:
                     overrides_mod.ensure_figure_fallback(fig)
                     state = overrides_mod.FigState(fig)
+                    state.source_format = source_format
                     manifest_mod.instrument(state)
                     self.states[stem] = state
                     staged = self._stage_preview(stem)
@@ -2048,7 +2050,10 @@ class LiveFigureSession:
         # `preview_plan_ms` / `canvas_draw_ms` 由 `save_preview_svg` 自己填——
         # 只有它知道那两段各自从哪到哪（升档时 savefig 跑两遍）。
         try:
-            with manifest_mod.capture_preview_manifest(state, stem) as measured:
+            with (
+                manifest_mod.svg_text_metrics(state),
+                manifest_mod.capture_preview_manifest(state, stem) as measured,
+            ):
                 plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
                 # Rasterization has been restored before reading semantic fields.
                 t2 = time.perf_counter()
@@ -2455,7 +2460,12 @@ class LiveFigureSession:
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
                 with (
-                    _NULL_CTX if snapshot_only else export_font_context(fmt, svg_fonttype or "path")
+                    _NULL_CTX
+                    if snapshot_only
+                    else export_font_context(fmt, svg_fonttype or "path"),
+                    manifest_mod.svg_text_metrics(state)
+                    if str(fmt).lower() == "svg"
+                    else _NULL_CTX,
                 ):
                     # Matplotlib opens SVG paths in text mode with platform newline
                     # translation. Own the UTF-8 stream so Windows writes the same bytes.
@@ -2522,6 +2532,7 @@ class LiveFigureSession:
                         with (
                             self.real_output(),
                             export_font_context("svg"),
+                            manifest_mod.svg_text_metrics(state),
                             layout_context(),
                             companion.open("w", encoding="utf-8", newline="") as fh,
                         ):
@@ -2556,6 +2567,7 @@ class LiveFigureSession:
                                 with (
                                     self.real_output(),
                                     export_font_context("svg", "none"),
+                                    manifest_mod.svg_text_metrics(state),
                                     layout_context(),
                                     text_out.open("w", encoding="utf-8", newline="") as fh,
                                 ):

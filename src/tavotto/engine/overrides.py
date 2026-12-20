@@ -185,6 +185,12 @@ class FigState:
         # 会话快照（`FigSession.snapshot`）要把身份一起交出去——native 屏障离开时存的就是
         # 那份快照，下一个屏障 rebase 重放它，丢了身份就又按位置落到别的对象上。
         self.applied_identity: dict[tuple, str] = {}
+        self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
+
+    @property
+    def pdf_text_metrics(self) -> bool:
+        """Use the source PDF's text dimensions for SVG painting and picking."""
+        return self.source_format == "pdf"
 
     def index_ids(self) -> set[int]:
         """已登记 artist 的 `id()` 集合（伪元素也在，它们不是真 artist 但不碍事）。"""

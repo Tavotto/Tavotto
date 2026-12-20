@@ -508,6 +508,8 @@ class BrowserSession:
             raise KeyError(stem)
         if stem not in self.states:
             state = overrides_mod.FigState(self.capture[stem])
+            call = figcapture.frame_call(self.savefig_calls.get(stem), None)
+            state.source_format = call.get("format") if call else None
             manifest_mod.instrument(state)
             self.states[stem] = state
         return self.states[stem]
@@ -633,7 +635,10 @@ class BrowserSession:
                 )
             return buf.tell()
 
-        with manifest_mod.capture_preview_manifest(state, stem) as measured:
+        with (
+            manifest_mod.svg_text_metrics(state),
+            manifest_mod.capture_preview_manifest(state, stem) as measured,
+        ):
             plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save)
             man = measured()
         # manifest 走一遍 JSON 序列化再解回来：worker 是「落盘再读」，这里

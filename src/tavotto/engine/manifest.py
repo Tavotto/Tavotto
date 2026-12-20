@@ -17,7 +17,8 @@ import re
 import sys
 import threading
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from functools import lru_cache, wraps
 
 import matplotlib as mpl
@@ -5653,7 +5654,74 @@ def _clear_text_metrics_cache(renderer) -> None:
         impl.cache_clear()
 
 
-def _measure_like_vector(renderer) -> None:
+# An SVG renderer uses 100 pt text metrics even for a small font. PDF
+# measures at the actual size. At 8 pt a missing math descent can move
+# the first line of a two-row legend by more than a point. Use the same
+# PDF measurements as the real draw, including mixed-script advances.
+def _with_pdf_text(measure):
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    pdf = RendererPdf(None, 72, 1, 1)
+
+    def vector_measure(s, prop, ismath):
+        if ismath == "TeX":
+            return measure(s, prop, ismath)
+        return pdf.get_text_width_height_descent(s, prop, ismath)
+
+    return vector_measure
+
+
+_SVG_OWNER = ContextVar("pdf_text_svg_owner", default=None)
+
+
+@contextmanager
+def svg_text_metrics(state: FigState):
+    """Match the defining PDF during SVG paint and the following hit test (ADR 0098)."""
+    owner = object() if state.pdf_text_metrics else None
+    with ExitStack() as restore:
+        restore.callback(_SVG_OWNER.reset, _SVG_OWNER.set(owner))
+        if owner is None:
+            yield
+            return
+
+        from matplotlib import cbook
+        from matplotlib.backends.backend_svg import RendererSVG
+        from matplotlib.layout_engine import PlaceHolderLayoutEngine
+
+        fig = state.fig
+        original = fig.draw
+        active = True
+
+        @wraps(original)
+        def draw(renderer, *args, **kwargs):
+            # print_figure solves tight/constrained layout before paint. Changing
+            # the ruler during that solve moves axes on the NEXT PDF/PNG save.
+            # Matplotlib sets the layout engine to 'none' for the final draw.
+            if active and _SVG_OWNER.get() is owner and getattr(renderer, "figure", None) is fig:
+                layout = fig.get_layout_engine()
+                vector = getattr(renderer, "_vector_renderer", None)
+                if (layout is None or type(layout) is PlaceHolderLayoutEngine) and isinstance(
+                    vector, RendererSVG
+                ):
+                    # Keep Agg rasterization native. A callback can retain the
+                    # renderer, so undo both the method and cached extents.
+                    measure = _with_pdf_text(vector.get_text_width_height_descent)
+                    restore.callback(_clear_text_metrics_cache, renderer)
+                    restore.enter_context(
+                        cbook._setattr_cm(vector, get_text_width_height_descent=measure)
+                    )  # noqa: SLF001
+            return original(renderer, *args, **kwargs)
+
+        # Only this Figure. Other saves keep their original renderer factory.
+        restore.enter_context(cbook._setattr_cm(fig, draw=draw))  # noqa: SLF001
+        try:
+            yield
+        finally:
+            # A callback may hold both a copy of this context and fig.draw.
+            active = False
+
+
+def _measure_like_vector(renderer, *, pdf_text=False) -> None:
     """让这个 Agg 渲染器按**矢量输出的那把尺**量文字（实例属性，调用方负责撤掉）。
 
     画布上挂的是矢量 SVG（`svg.fonttype='path'`，字形经 `TextToPath` 在 100 pt、
@@ -5662,16 +5730,20 @@ def _measure_like_vector(renderer) -> None:
     0.121（figure 分数，#576）。锚在预设位置的图例、tight 布局这类**位置取决于文字
     尺寸**的东西因此在 manifest 里落在别处——拖一下写成绝对位置就跳。
 
-    换成与 SVG 同一个 `TextToPath` 度量后，同一布局 / 锚点下文字的宽高与 SVG 一致。
+    默认与 SVG 共用 `TextToPath`。PDF 原稿的文字按原字号测量，避免 SVG 先以
+    100 pt 取整再缩放造成错位。图例子项的临时排版也须使用同一套度量。
     这不保证随后的 SVG draw 不会重排布局；最终预览几何还须经 `capture_preview_manifest`
     按实际 draw 量。usetex 的文字两边本来就同走 dvi，不动。
     """
     agg = renderer.get_text_width_height_descent
+    vector = text_to_path.get_text_width_height_descent
+    if pdf_text:
+        vector = _with_pdf_text(vector)
 
     def measure(s, prop, ismath):
         if ismath == "TeX":
             return agg(s, prop, ismath)
-        w, h, d = text_to_path.get_text_width_height_descent(s, prop, ismath)
+        w, h, d = vector(s, prop, ismath)
         k = renderer.points_to_pixels(1.0)
         return w * k, h * k, d * k
 
@@ -5873,7 +5945,7 @@ def preview_font_paths():
 
 
 @contextmanager
-def vector_text_metrics():
+def vector_text_metrics(*, pdf_text=False):
     """manifest 的**测量阶段**用矢量的文字度量；交出 `arm(renderer)`，布局 draw 之后再挂。
 
     **布局那一次 draw 不换尺**：`constrained_layout` 这类布局的结果在 ulp 级依赖上一次
@@ -5896,7 +5968,7 @@ def vector_text_metrics():
 
     def arm(renderer) -> None:
         _clear_text_metrics_cache(renderer)
-        _measure_like_vector(renderer)
+        _measure_like_vector(renderer, pdf_text=pdf_text)
         armed.append(renderer)
 
     try:
@@ -6023,7 +6095,7 @@ def _layout_legends_for_measure(state: FigState, fig, vector_metrics: bool = Tru
             scratch = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
             # 与 manifest 其余部分同一把尺（`vector_text_metrics`）；一次性的，用完即弃
             if vector_metrics:
-                _measure_like_vector(scratch)
+                _measure_like_vector(scratch, pdf_text=state.pdf_text_metrics)
         # 和 Figure.draw_without_rendering 用相同的测量模式。OffsetBox 仍须完整
         # 走 draw 以更新每个子项的偏移。一次性画布的像素没有读者，尤其别为
         # 已按矢量度量排过的公式再解析一遍 Agg 位图。真实 SVG / 导出照常画。
@@ -6303,7 +6375,7 @@ def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -
     之后重测。两条路各开一次刻度记忆表，绝不把它跨过两次 draw。
     `timings` 为可选的诊断出参；未传时不增加时钟调用。
     """
-    with ticklabel_memo(), vector_text_metrics() as arm:
+    with ticklabel_memo(), vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm:
         return _build_manifest(state, stem, arm, timings=timings)
 
 
@@ -6316,7 +6388,7 @@ def prepare_preview(state: FigState, *, timings: dict | None = None, frame_paint
     """
     start = time.perf_counter() if timings is not None else 0.0
     fig = state.fig
-    with ticklabel_memo(), vector_text_metrics() as arm:
+    with ticklabel_memo(), vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm:
         renderer = _ensure_agg_canvas(fig)
         with pathgeom.in_frame(fig, renderer) as frame:
             if frame.active:

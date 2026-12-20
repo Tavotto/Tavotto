@@ -1401,7 +1401,7 @@ class BridgeRun:
                 figcapture.pin_generic_font_families(
                     state.fig
                 )  # #2396：先于图幅（量 tight 框要真渲染），同 instrument_all
-                self.session.establish_frame(stem, state.fig)
+                state.source_format = self.session.establish_frame(stem, state.fig)
                 # 字体回退尾巴（ADR 0045）：屏障之间脚本可能往这张图加了默认族的文字；有 TeX
                 # 文字的图不补 rcParams，只有逐 Text 这一步兜得住它们。幂等
                 overrides.ensure_figure_fallback(state.fig)
