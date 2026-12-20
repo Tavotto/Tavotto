@@ -24334,7 +24334,8 @@ def api_engine_environment_install():
     if st.get("runtime", {}).get("expected"):
         # 桌面版自带渲染环境，缺了就是安装文件不完整——现场联网建 venv 只会
         # 把一个包装问题伪装成用户的环境问题
-        return jsonify({"error": engine_runtime.repair_hint(), "code": st.get("code")}), 400
+        # 用户指定的环境或 Conda 激活失败时沿用状态页的原因，别让用户重装完好的应用。
+        return jsonify({"error": st["error"], "code": st["code"]}), 400
     if not st.get("can_install"):
         return jsonify(
             {

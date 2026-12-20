@@ -535,6 +535,31 @@ def test_bootstrap_never_builds_a_venv_out_of_the_embedded_python(tmp_path, monk
     assert base != py
 
 
+@pytest.mark.parametrize(
+    "code", [runtime.CODE_MISSING, pool.EXPLICIT_UNUSABLE_CODE, "conda_launcher_unavailable"]
+)
+def test_desktop_failure_does_not_run_installation_candidates(client, monkeypatch, code):
+    """安装包不会自动建 venv。状态页和直接请求安装都不能为它再起系统 Python。"""
+
+    def fail():
+        raise pool.WorkerError("原环境用不了", code=code)
+
+    monkeypatch.setattr(pool, "select_worker_python", fail)
+    monkeypatch.setattr(runtime, "ships_bundled_runtime", lambda: True)
+    checked = []
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: checked.append("base") or "/py")
+    status = client.get("/api/engine/environment").get_json()
+    response = client.post("/api/engine/environment/install")
+    assert response.status_code == 400
+    assert status["code"] == response.get_json()["code"] == code
+    assert status["error"] == response.get_json()["error"]
+    assert status["error"] == (
+        runtime.repair_hint() if code == runtime.CODE_MISSING else "原环境用不了"
+    )
+    assert checked == []
+    assert not status["can_install"] and status["base_python"] is None
+
+
 def test_desktop_install_refuses_and_tells_user_to_reinstall(monkeypatch):
     """桌面版缺内置环境时，现场联网建 venv 是在把包装问题伪装成用户的环境问题。"""
     monkeypatch.setattr(runtime, "ships_bundled_runtime", lambda: True)

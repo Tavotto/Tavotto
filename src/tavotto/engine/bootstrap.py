@@ -225,7 +225,8 @@ def status_with_resolution() -> tuple[dict, tuple[str, str] | pool.WorkerError]:
     except pool.WorkerError as exc:
         code = exc.code
         failure = exc
-    base = find_base_python()
+    # 桌面包不提供自动安装。找能建 venv 的 Python 会逐个执行候选，对这个响应没有用途。
+    base = None if rt["expected"] else find_base_python()
     snap = _snapshot()  # 同上：在可能很慢的 find_base_python 之后再取
     result = {
         "ok": False,
@@ -239,7 +240,7 @@ def status_with_resolution() -> tuple[dict, tuple[str, str] | pool.WorkerError]:
         # 该带 runtime 却带坏了：这不是「缺 Python」，是安装文件不完整。
         # 自动安装在这种情况下毫无意义（且 embeddable 里没有 pip），必须关掉。
         "code": code,
-        "can_install": base is not None and not rt["expected"],
+        "can_install": base is not None,
         "base_python": base,
         "state": snap["state"],
         "attempt": snap["attempt"],
