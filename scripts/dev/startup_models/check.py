@@ -145,6 +145,36 @@ def cases():
     ]:
         yield "EditAttempt", tag, base | change, inv, "Settled", result
     base = dict(
+        CheckAdmission=True,
+        SeparateFlights=True,
+        CheckCompletion=True,
+        ClearVersion=True,
+        CompareRecord=True,
+        KeepChoice=True,
+        OneRead=True,
+        SaveFirst=True,
+        BoundRetry=True,
+        Returns=True,
+    )
+    inv = (
+        "CurrentAtStart NoOldFlight CurrentCache FreshVersion PreserveChoice "
+        "ConsistentStatus KeepSession Bounded"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("old-candidate", dict(CheckAdmission=False), "CurrentAtStart"),
+        ("join-before-reset", dict(SeparateFlights=False), "NoOldFlight"),
+        ("late-result", dict(CheckCompletion=False), "CurrentCache"),
+        ("reuse-version", dict(ClearVersion=False), "FreshVersion"),
+        ("delete-after-check", dict(CompareRecord=False), "PreserveChoice"),
+        ("replace-after-discovery", dict(KeepChoice=False), "PreserveChoice"),
+        ("split-status", dict(OneRead=False), "ConsistentStatus"),
+        ("close-before-save", dict(SaveFirst=False), "KeepSession"),
+        ("extra-retry", dict(BoundRetry=False), "Bounded"),
+        ("probe-stalled", dict(Returns=False), "Settled"),
+    ]:
+        yield "EnvironmentProbe", tag, base | change, inv, "Settled", result
+    base = dict(
         PinOwner=True,
         FenceEpoch=True,
         Deadline=True,
