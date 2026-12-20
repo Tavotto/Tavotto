@@ -107,14 +107,31 @@ def cases():
             inv += " HasRepresentation"
         yield "VisualConsistency", tag, base | change, inv, "Drained", result
 
-    base = dict(TrackSizeEarly=True, CancelEarly=True, CheckDocument=True, CheckGlyphs=True)
-    inv = "NoOrphanWrites NoLostEdit CompleteGlyphs FirstFit"
+    base = dict(
+        TrackSizeEarly=True,
+        CancelEarly=True,
+        CheckDocument=True,
+        CheckGlyphs=True,
+        WaitForTap=True,
+        KeepReply=True,
+        RememberGesture=True,
+        RecheckHeld=True,
+        Deadline=True,
+        FreeQueue=True,
+    )
+    inv = "NoOrphanWrites NoLostEdit CompleteGlyphs NoPressWrite RespectGesture QueueFree FirstFit KeepGood"
     for tag, change, result in [
         ("candidate", {}, "pass"),
         ("late-facts", dict(TrackSizeEarly=False), "FirstFit"),
         ("late-cancel", dict(CancelEarly=False), "NoOrphanWrites"),
         ("allow-edit", dict(CheckDocument=False), "NoLostEdit"),
         ("allow-tofu", dict(CheckGlyphs=False), "CompleteGlyphs"),
+        ("drop-on-press", dict(KeepReply=False), "KeepGood"),
+        ("apply-on-press", dict(WaitForTap=False), "NoPressWrite"),
+        ("forget-cancel", dict(RememberGesture=False), "RespectGesture"),
+        ("stopped-while-held", dict(RecheckHeld=False), "NoOrphanWrites"),
+        ("queue-held-by-pointer", dict(FreeQueue=False), "QueueFree"),
+        ("pointer-never-returns", dict(Deadline=False), "Settles"),
     ]:
         yield "FirstFigureRepair", tag, base | change, inv, "Settles", result
 

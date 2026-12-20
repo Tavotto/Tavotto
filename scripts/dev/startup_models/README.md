@@ -12,14 +12,14 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 140 组，其中 23 组应通过，103 组应违反指定不变量，14 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 146 组，其中 23 组应通过，108 组应违反指定不变量，15 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
 | [DesktopHandshake](DesktopHandshake.tla) | 235 / 124 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
 | [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
 | [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
-| [FirstFigureRepair](FirstFigureRepair.tla) | 413 / 196 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
+| [FirstFigureRepair](FirstFigureRepair.tla) | 2359 / 1034 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正与一次按下。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [AssetHandoff](AssetHandoff.tla) | 290 / 141 | 一次点击运行、最多两次项目切换和一次清单换连接。磁盘已有同名 PDF，脚本可能失败、只生成 PNG、产生运行时图或生成其它图。旧清单可以晚到。 | [交接](../../../web/src/lib/openRequest.test.ts)、[素材刷新](../../../web/src/store/assetStore.test.ts)、[超时](../../../web/src/lib/api.restoreTimeout.test.ts)、[真实脚本](../../../web/e2e/boot-recovery.spec.ts) |
 | [SaveOwnership](SaveOwnership.tla) | 351 / 182 | 两份文档，首份可能在写入时重开，外部程序也能改动磁盘。探测、写入和回执分开，冲突时还可继续编辑。 | [磁盘队列](../../../web/src/lib/autosave/diskWriter.test.ts)、[文档状态](../../../web/src/store/saveStateMachine.test.ts)、[真实保存与恢复](../../../web/e2e/autosave-conflict.spec.ts) |
 | [OverwriteConsent](OverwriteConsent.tla) | 69 / 39 | 同一槽位可产生新冲突，查看摘要和确认之间可以换文档。每次覆盖只授权屏幕上那一次冲突。 | [冲突操作](../../../web/src/components/documentBanner.test.tsx)、[摘要返回后切换](../../../web/src/store/saveStateMachine.test.ts) |
@@ -38,6 +38,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `VisualConsistency/retain-old-image` 让第二个响应缺 SVG，旧画面和新几何被当成同一版。这里单独检查版本配对。另一个对照 `missing-first` 专查第一张图就没有画面的情形。位图的后续解码需要真实浏览器验证。
 - `VisualConsistency/release-new-task` 中，旧任务收尾时释放了后来者的等待。相同错误也发生在同名 PDF 的字体请求上。导出用例检查实际文档写入。
 - `FirstFigureRepair/late-facts` 中，先来的图幅校正让晚到的字体结果无法继续。`late-cancel` 则在等待期间停止，迟到的结果仍能写入。只允许接续同一面板的那次尺寸同步，旧项目和用户编辑都不允许被替换。
+- `FirstFigureRepair/drop-on-press` 重现按下标题时丢掉有效回包。`apply-on-press` 抢先提交，`forget-cancel` 在取消后误用空闲状态，`stopped-while-held` 漏掉等待期间的停止。`queue-held-by-pointer` 让指针占住队列，`pointer-never-returns` 取消超时后有一条永远等不到松手的路径。模型只看同一面板一次按下和是否采用结果。浏览器用真实响应、保存回读及重开后的路径做对照。
 - `AssetHandoff/late-success` 让新的一次刷新失败，再放行更早的成功。失败也必须推进请求序号。`unrelated-run` 和 `prefer-pdf` 分别查脚本没有产出指定图、只产出 PNG 时能否误开旧文件。真实脚本用例在错误回到界面前放回旧 PDF，核对错误卡、脚本运行次数和渲染请求数。换连接的次数只对某一笔首读计数，文件变化触发的另一次刷新由浏览器用例单独计数。
 - `SaveOwnership/replay-unseen` 中，写入前查到磁盘原稿，下一笔排队保存拿这份原稿的版本号覆盖了它。浏览器用例用真实文件构造该次序，核对旧槽位的 PUT 数、原始字节、本机恢复副本和后一个文档的落盘内容。另有负对照检查重开后收到上一轮的成功或冲突回执。
 - `OverwriteConsent/same-document` 和 `after-summary` 分别在等待用户确认和等待读取摘要期间换掉目标。确认时和真正执行前都要核对这条冲突的身份。
