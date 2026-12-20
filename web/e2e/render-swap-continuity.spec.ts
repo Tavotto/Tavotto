@@ -1,4 +1,5 @@
-import { expect, openElementsTab, test } from './fixtures'
+import type { Page } from '@playwright/test'
+import { expect, liveElementBox, openElementsTab, test } from './fixtures'
 
 /**
  * Keep the displayed bitmap until its replacement actually loads. The real
@@ -200,9 +201,8 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   }
 })
 
-test('首图先于字体结果，自动重画必须落盘并在重开后保持两条曲线', async ({ app, page }) => {
+async function redrawnCurves(page: Page, baseURL: string) {
   // 只控制先后次序。等待真引擎时停住页面时钟，避免慢机器先走到读字体超时。
-  const a = await app()
   const now = Date.now()
   await page.clock.install({ time: now })
   let release!: () => void
@@ -224,7 +224,7 @@ test('首图先于字体结果，自动重画必须落盘并在重开后保持�
       .find((o: { fileId: string }) => o.fileId === 'Fig1_kinetics.pdf')
     if (panel?.overrides?.length) slot = path
   })
-  await page.goto(a.baseURL)
+  await page.goto(baseURL)
   const card = page.locator('[data-card="Fig1_kinetics.pdf"]')
   await expect(card).toHaveCount(1, { timeout: 30_000 })
   await page.clock.pauseAt(now + 120_000)
@@ -258,9 +258,52 @@ test('首图先于字体结果，自动重画必须落盘并在重开后保持�
   const before = await curves()
   expect(before.every(d => d?.includes('L'))).toBe(true)
   expect(before[0]).not.toBe(before[1])
+  const selector = `[data-object-id="${saved.id}"]`
+  return { before, curves, selector, panel: page.locator(selector) }
+}
+
+test('首图先于字体结果，自动重画必须落盘并在重开后保持两条曲线', async ({ app, page }) => {
+  const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL)
   await page.reload()
-  const panel = page.locator(`[data-object-id="${saved.id}"]`)
   await expect(panel).toHaveCount(1, { timeout: 60_000 })
-  if (await page.locator('[data-element-svg]').count() === 0) await panel.dblclick()
+  // 重开时，预览 PNG 到达前可能先挂出备用 SVG。只有该面板的命中层表明
+  // 已进入图内编辑（同步中或就绪），有 SVG 本身不能替代进入编辑的双击。
+  if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
   expect(await curves()).toEqual(before)
+})
+
+test('重开双击时第二次按下与松开之间换成 PNG，仍能进入图内编辑', async ({ app, page }) => {
+  const { selector, panel, before, curves } = await redrawnCurves(page, (await app()).baseURL)
+  // 真实的两份预览，只控制交接时机。等请求已完成再按，松开前确认绘图节点真的换掉。
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let loaded = false
+  await page.route('**/api/engine/preview_png**', async route => {
+    const response = await route.fetch({ timeout: 60_000 })
+    loaded = response.ok()
+    await gate
+    await route.fulfill({ response })
+  })
+  try {
+    await page.reload()
+    await expect.poll(() => loaded, { timeout: 60_000 }).toBe(true)
+    const svg = panel.locator('[data-element-svg] > svg')
+    await expect(svg).toHaveCount(1)
+    await expect(panel.locator('[data-authority]')).toHaveCount(0)
+    const box = await liveElementBox(page, { selector })
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down({ clickCount: 2 })
+    try {
+      release()
+      await expect(svg).toHaveCount(0)
+      await expect(panel.locator('img:not([aria-hidden])')).toBeVisible()
+    } finally {
+      await page.mouse.up({ clickCount: 2 })
+    }
+    await expect(panel.locator('[data-authority="ready"]')).toHaveCount(1)
+    expect(await curves()).toEqual(before)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
 })

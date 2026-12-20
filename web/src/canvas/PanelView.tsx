@@ -468,7 +468,10 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
       data-display-key={diagnosticHash(displayView?.sourceKey ?? null)}
     >
       <div
-        className="absolute overflow-hidden"
+        // 整图选择和双击由外层接收。预览 SVG 与 IMG 会在按下、松开之间互换，
+        // 若浏览器把它们当成不同的按键目标，连 dblclick 都不会派发。
+        // 图内编辑保留命中层，没图时仍让占位提示接收悬停。
+        className={cn('absolute overflow-hidden', !editing && (showSvg || !!src) && 'pointer-events-none')}
         // 只收起旧图，角标必须留在外面：尺寸渲染失败也要能看见错误。
         style={figureFramePending ? { ...contentStyle, opacity: 0, pointerEvents: 'none' } : contentStyle}
       >
