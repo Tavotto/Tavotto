@@ -74,6 +74,7 @@ class DesktopApp:
         #: 这条用例还没起过应用：第一次起来时先清掉 WebView2 里这个 origin 的本机存储（见 `launch`）
         self.fresh = True
         self.close_save_clicked = False
+        self.close_save_snapshot: dict | None = None
 
     # ---------------------------------------------------------------- 环境
 
@@ -297,6 +298,7 @@ class DesktopApp:
         """发 WM_CLOSE，等壳退出。只有显式要求保存的用例才接手关窗询问。"""
         hwnd = self.hwnd()
         self.close_save_clicked = False
+        self.close_save_snapshot = None
         if save_if_prompted:
             # 在 WebView 就绪后才按需启动的渲染进程也要检查清理。早先的句柄保留到退出。
             self._capture_tree()
@@ -309,13 +311,17 @@ class DesktopApp:
             # 落盘与新一轮重画之间仍可能有编辑。保持驱动连接，看到真实的保存按钮才点一次。
             while self.proc.poll() is None and time.monotonic() < deadline:
                 try:
-                    self.close_save_clicked = self.driver.js("""
+                    clicked = self.driver.js("""
                         const buttons = document.querySelectorAll('[data-close-guard="save"]');
                         if (buttons.length !== 1 || !buttons[0].checkVisibility() ||
                             buttons[0].disabled) return false;
+                        const at = performance.now();
                         buttons[0].click();
-                        return true;
+                        return window.__dwColdOpen?.atSave?.(at) ?? true;
                     """)
+                    self.close_save_clicked = clicked is True or isinstance(clicked, dict)
+                    if isinstance(clicked, dict):
+                        self.close_save_snapshot = clicked
                 except (OSError, WebDriverError):
                     # 窗口正常退出也会让正在执行的 WebDriver 命令中断，仍须核对进程退出码。
                     break

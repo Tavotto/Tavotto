@@ -23,6 +23,7 @@ from support.installed_render import (
     installed_cold_summary,
     installed_edit_stages,
     installed_panel_edits,
+    installed_render_completions,
     installed_render_stages,
     timing_distribution,
 )
@@ -570,17 +571,20 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         # same-origin transport times. A response end is not a DOM commit.
         snapshot = d.js("""
             const s = window.__dwFirstSelection;
-            const renders = performance.getEntriesByType('resource').filter(r => {
+            // Reuse the save click's own driver call. Only include responses that
+            // had ended before the click, even if the click handler takes time.
+            const renders = at => performance.getEntriesByType('resource').filter(r => {
                 const u = new URL(r.name);
                 return u.origin === location.origin && u.pathname === '/api/engine/render'
-                    && r.responseEnd > window.__dwColdOpen.seen.first;
-            });
+                    && r.responseEnd > window.__dwColdOpen.seen.first && r.responseEnd <= at;
+            }).map(r => [r.startTime, r.responseEnd]);
+            window.__dwColdOpen.atSave = at => ({at, renders: renders(at)});
+            const observed = performance.now();
             return {
                 panel: document.querySelector('[data-element-svg]')?.dataset.elementSvg,
                 down: s.at - s.responseMs,
                 up: Number.isFinite(s.upMs) ? s.at - s.responseMs + s.upMs : null,
-                observed: performance.now(),
-                renders: renders.map(r => [r.startTime, r.responseEnd]),
+                observed, renders: renders(observed),
             };
         """)
         panel = snapshot.pop("panel", None)
@@ -592,6 +596,7 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
             assert desktop_app.close_window(save_if_prompted=True) == 0
         finally:
             row["save_clicked"] = desktop_app.close_save_clicked
+            row["at_save"] = desktop_app.close_save_snapshot
         assert not desktop_app.leftovers()
         # Read only this test's isolated app log, after the process and children exit.
         # The script-free setup launch cannot supply a render for this stem.
@@ -600,6 +605,7 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
             desktop_app.data_dir, "Fig1_kinetics", row["observed_ms"], require_phases=_CI_BUILD
         )
         row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
+        row["server_renders"] = installed_render_completions(desktop_app.data_dir, "Fig1_kinetics")
         # Persist valid clocks even when the separate disk check below fails.
         row["stage"] = "saved_panel"
         row["saved_redraw"] = {}

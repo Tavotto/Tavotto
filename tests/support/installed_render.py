@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Iterator
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -105,10 +106,7 @@ def _numeric_stages(record: dict, fields: tuple[str, ...]) -> dict[str, float]:
     return stages
 
 
-def installed_render_stages(
-    data_dir: Path, stem: str, observed_ms: float, *, require_phases: bool = False
-) -> dict[str, float]:
-    """The first render must itself have executed the script. Never borrow a later timing."""
+def _render_records(data_dir: Path, stem: str) -> Iterator[dict]:
     log = data_dir / "cache" / "app.log"
     for line in log.read_text(encoding="utf-8").splitlines():
         prefix, sep, payload = line.partition(" timings=")
@@ -117,6 +115,25 @@ def installed_render_stages(
         record = json.loads(payload)
         if not isinstance(record, dict):
             raise ValueError("Missing render timings")
+        yield record
+
+
+def installed_render_completions(data_dir: Path, stem: str) -> list[dict[str, float]]:
+    """Backend timings in log order, independent of transport, display and save."""
+    completed = []
+    for record in _render_records(data_dir, stem):
+        stages = _numeric_stages(record, _STAGES)
+        if "server_ms" not in stages:
+            raise ValueError("Missing server timing")
+        completed.append(stages)
+    return completed
+
+
+def installed_render_stages(
+    data_dir: Path, stem: str, observed_ms: float, *, require_phases: bool = False
+) -> dict[str, float]:
+    """The first render must itself have executed the script. Never borrow a later timing."""
+    for record in _render_records(data_dir, stem):
         stages = _numeric_stages(record, _STAGES)
         if stages.get("preloaded_handshake_ms", -1) > stages.get("handshake_ms", -1):
             raise ValueError("Invalid preloaded handshake timing")

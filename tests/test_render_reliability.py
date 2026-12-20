@@ -904,6 +904,34 @@ def test_installed_edit_stages_reject_other_windows_and_cold_samples(tmp_path):
     assert snapshot() == {"status": "no_log"}
 
 
+def test_installed_render_completions_never_replace_the_first_sample(tmp_path):
+    from support.installed_render import installed_render_completions, installed_render_stages
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    log = cache / "app.log"
+
+    def entry(stem, data):
+        return f"INFO app: 引擎渲染: {stem} 30ms timings={json.dumps(data)}\n"
+
+    first = {"script_exec_ms": 10, "script_build_ms": 21, "server_ms": 30}
+    other = entry("line2", {"server_ms": 1100})
+    log.write_text(other, encoding="utf-8")
+    assert installed_render_completions(tmp_path, "line") == []
+    second = {"server_ms": 22, "canvas_draw_ms": 5}
+    log.write_text(
+        entry("line", first) + other + entry("line", dict(second, path="private", script="text")),
+        encoding="utf-8",
+    )
+    assert installed_render_completions(tmp_path, "line") == [first, second]
+    assert installed_render_stages(tmp_path, "line", 42) == first
+    for bad in ({}, [], {"server_ms": True}, {"server_ms": -1}, {"server_ms": math.inf}):
+        log.write_text(entry("line", first) + entry("line", bad), encoding="utf-8")
+        assert installed_render_stages(tmp_path, "line", 42) == first
+        with pytest.raises(ValueError):
+            installed_render_completions(tmp_path, "line")
+
+
 def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path):
     from support.installed_render import installed_render_stages
 
