@@ -11512,9 +11512,12 @@ def api_shutdown():
 @app.get("/api/projects")
 def api_projects_open_list():
     """进程里打开着的全部项目——快速切换菜单据此标出「已打开」。"""
+    # 成员和默认项目取同一时刻的快照。project_status 会查磁盘，慢盘不能挡住其他项目的切换。
     with _PROJECT_LOCK:
-        items = [project_status(c) for c in PROJECTS.values()]
-    resp = jsonify({"projects": items, "default": DEFAULT_PROJECT})
+        opened = tuple(PROJECTS.values())
+        default = DEFAULT_PROJECT
+    items = [project_status(c) for c in opened]
+    resp = jsonify({"projects": items, "default": default})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

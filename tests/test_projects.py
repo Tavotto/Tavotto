@@ -729,6 +729,45 @@ def test_reopening_same_project_reuses_context(client, tmp_path):
     assert again["id"] == first["id"] and again["reused"] is True
 
 
+def test_slow_status_of_an_open_project_does_not_block_switching(client, tmp_path, monkeypatch):
+    """Block a directory probe after list capture. Another client must still be able to switch."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    a, b = _make_figs(tmp_path, "slow"), _make_figs(tmp_path, "local")
+    second = m.open_project(str(b))
+    first = m.open_project(str(a))
+    probing, release = Event(), Event()
+    original = m.project_status
+
+    def slow_status(ctx):
+        if ctx is not None and ctx.id == first["id"]:
+            probing.set()
+            assert release.wait(10)
+        return original(ctx)
+
+    monkeypatch.setattr(m, "project_status", slow_status)
+
+    def listed():
+        return m.app.test_client().get("/api/projects").get_json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = pool.submit(listed)
+        try:
+            assert probing.wait(5)
+            switched = pool.submit(m.open_project, str(b)).result(timeout=5)
+            assert switched["reused"] and switched["id"] == second["id"]
+            assert client.get("/api/project").get_json()["id"] == second["id"]
+        finally:
+            release.set()
+        snapshot = pending.result(timeout=5)
+
+    # The default belongs to the same point in time as the open project list.
+    assert snapshot["default"] == first["id"]
+    assert {p["id"] for p in snapshot["projects"]} == {first["id"], second["id"]}
+    assert listed()["default"] == second["id"]
+
+
 def test_close_project_leaves_others_alone(client, tmp_path):
     a, b = _make_figs(tmp_path, "close_a"), _make_figs(tmp_path, "close_b")
     ida = client.post("/api/projects/open", json={"path": str(a)}).get_json()["id"]
