@@ -243,6 +243,46 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      # 托管机直接跑真实浏览器、自动保存和 workerd 的恢复路径。短测只看正确性，
+      # 不代替连续八小时的时序、资源增长和发布资格检查。
+      - uses: pnpm/action-setup@v4
+        if: matrix.target == 'bundled'
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@v4
+        if: matrix.target == 'bundled'
+        with: { node-version: 22 }
+      - name: 准备隔离的浏览器恢复测试
+        if: matrix.target == 'bundled'
+        shell: bash
+        run: |
+          set -euo pipefail
+          google-chrome --version
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+          cargo build --release --locked --manifest-path workerd/Cargo.toml
+          cd web
+          pnpm install --frozen-lockfile
+          node scripts/build-browser-soak.mjs "$RUNNER_TEMP/browser-web"
+
+      - name: 浏览器切图、编辑、故障恢复和落盘检查
+        id: browser-recovery
+        if: matrix.target == 'bundled'
+        shell: bash
+        run: |
+          python scripts/ci/browser_soak.py --smoke --browser "$(command -v google-chrome)" --web "$RUNNER_TEMP/browser-web" --out "$RUNNER_TEMP/browser-recovery"
+
+      - name: 仅保存本次短测的指标
+        if: always() && steps.browser-recovery.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/browser-recovery/report.json
+            ${{ runner.temp }}/browser-recovery/events.jsonl
+            ${{ runner.temp }}/browser-recovery/resources.jsonl
+          retention-days: 14
+          if-no-files-found: error
+
   windows-install:
     timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
     runs-on: windows-latest

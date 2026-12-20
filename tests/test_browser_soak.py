@@ -219,6 +219,51 @@ def test_sustained_growth_even_below_ten_percent(timeline):
     assert "drift_pss_kib" not in result["failures"]
 
 
+def test_nightly_runs_the_short_browser_recovery_on_the_bundled_runtime():
+    """Bind the two-cycle smoke test to the checked-out build, never to a release receipt."""
+    import shlex
+
+    import yaml
+
+    workflow = mix.ROOT / ".github/workflows/nightly.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["compat-version-matrix"]
+    assert job["runs-on"].startswith("ubuntu-")
+    assert "if" not in job and not job.get("continue-on-error")
+    targets = [spec["target"] for spec in job["strategy"]["matrix"]["include"]]
+    assert targets.count("bundled") == 1
+    steps = job["steps"]
+    (checkout,) = [s for s in steps if s.get("uses", "").startswith("actions/checkout@")]
+    assert "ref" not in checkout.get("with", {}) and "if" not in checkout
+    (smoke,) = [s for s in steps if s.get("id") == "browser-recovery"]
+    assert steps.index(checkout) < steps.index(smoke)
+    assert smoke["if"] == "matrix.target == 'bundled'"
+    assert not smoke.get("continue-on-error")
+    assert shlex.split(smoke["run"]) == [
+        "python",
+        "scripts/ci/browser_soak.py",
+        "--smoke",
+        "--browser",
+        "$(command -v google-chrome)",
+        "--web",
+        "$RUNNER_TEMP/browser-web",
+        "--out",
+        "$RUNNER_TEMP/browser-recovery",
+    ]
+    (upload,) = [
+        s
+        for s in steps
+        if s.get("uses", "").startswith("actions/upload-artifact@")
+        and s.get("with", {}).get("name", "").startswith("browser-recovery-")
+    ]
+    assert steps.index(upload) > steps.index(smoke)
+    assert upload["if"] == "always() && steps.browser-recovery.outcome != 'skipped'"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert set(upload["with"]["path"].splitlines()) == {
+        "${{ runner.temp }}/browser-recovery/" + name
+        for name in ("report.json", "events.jsonl", "resources.jsonl")
+    }
+
+
 def test_release_and_weekly_use_a_continuous_session_on_the_trusted_machine():
     import shlex
 
