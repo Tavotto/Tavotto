@@ -45,6 +45,9 @@ order: 140
   `source_run_id`——本仓库 `release.yml` 的一次成功 run（tag push 且 SHA 一致，或 main 上的派发），
   且 `lab/release` 描述末尾的 `source_run=<id>`（ci-infra 写）就是它。描述里没写时暂时只警告，
   等带着它的第一次演练跑通后改成必须有。看护 `tests/test_release_source.py`。
+- **能否复用演练产物只报告（2026-12-20）**：`trust` 末尾用 `scripts/ci/release_reuse.py` 判断，答案只进
+  摘要，没有 job 读它，报告失败也不拦发布。演练的 run id：正式 tag 写在附注 `rehearsal-run: <id>`，
+  手动派发填 `reuse_run`。看护 `tests/test_release_reuse.py`。
 - **发版期间 main 不冻结（维护者 2026-12-16）**：`trust` / `trust2` 只要求发布 SHA 可达 origin/main、
   待发片段闸只读该 SHA 的树，所以截止点 = 发版 PR 的合并提交，演练、资格验证、正式 tag 都用它；
   发版 PR 合入后 main 立即照常合并，之后的片段归下一版。只挑修复的发版分支要改 main 可达性判据，
