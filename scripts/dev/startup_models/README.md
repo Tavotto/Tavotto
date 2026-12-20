@@ -12,11 +12,12 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 229 组，其中 28 组应通过，179 组应违反指定不变量，22 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 243 组，其中 29 组应通过，191 组应违反指定不变量，23 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
 | [DesktopHandshake](DesktopHandshake.tla) | 478 / 342 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。失败时区分发出终止请求、退出、回收状态和清理文件。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
+| [PublishHandshake](PublishHandshake.tla) | 65 / 53 | 一次启动，调试变量、不可用的临时目录、创建失败、已有临时文件、策略拒绝、连续占用 1 至 5 次。检查监听、通知发布和退出清理。 | [桌面服务](../../../src/tavotto/desktop.py)、[真进程与 Windows 读句柄](../../../tests/test_desktop_sidecar.py)、[安装版](../../../tests/desktop_windows/test_render_edit.py) |
 | [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
 | [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [FirstFigureRepair](FirstFigureRepair.tla) | 2359 / 1034 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正与一次按下。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
@@ -39,6 +40,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 ## 读反例
 
+- `PublishHandshake/swallow-error` 在通知文件写入失败后仍进入服务循环，窗口拿不到端口。`first-error` 会在下一次改名原本能成功时提前退出，`repeat-policy` 则把重试扩大到了策略拒绝。`await-serve` 在监听成功但无法通知时一直等。模型把释放端口、删除自己的临时文件和撤销自己的状态凭据视为能完成的操作，未模拟持续拒绝删除、进程被强杀或多进程复用端口。
 - `DesktopHandshake/kill-without-wait` 模拟启动管道中断。只发终止请求就返回，父进程仍欠一次回收。`tmp-left-behind` 和 `parsed-only` 分别遗留临时文件和坏文件，`unlink-before-exit` 让子进程在清理后又写出临时文件。模型假定操作系统允许终止进程和删除文件。Unix 的产品测试用 `ps` 在测试自身执行 `wait` 前观察父子进程，并检查本次的两个文件和相邻的对照文件。
 - `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
 - `VisualConsistency/retain-old-image` 让第二个响应缺 SVG，旧画面和新几何被当成同一版。这里单独检查版本配对。另一个对照 `missing-first` 专查第一张图就没有画面的情形。位图的后续解码需要真实浏览器验证。

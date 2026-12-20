@@ -60,6 +60,41 @@ def cases():
             result,
         )
     base = dict(
+        ClearDebug=True,
+        AppDirectory=True,
+        Exclusive=True,
+        Limit=5,
+        OnlySharing=True,
+        Reuse=True,
+        StopUnpublished=True,
+        ReleasePort=True,
+        Revoke=True,
+        RemoveTemp=True,
+        DeferWatch=True,
+        Finish=True,
+    )
+    inv = (
+        "OneLaunch OnlyShell ProtectOthers Bound NoPolicyRetry NoBlindServer "
+        "NoEarlyShutdown CleanExit CanStart"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("inherited-credentials", dict(ClearDebug=False), "OnlyShell"),
+        ("broken-temp", dict(AppDirectory=False), "CanStart"),
+        ("truncate-foreign", dict(Exclusive=False), "ProtectOthers"),
+        ("first-error", dict(Limit=1), "CanStart"),
+        ("extra-attempt", dict(Limit=6), "Bound"),
+        ("repeat-policy", dict(OnlySharing=False), "NoPolicyRetry"),
+        ("restart", dict(Reuse=False), "OneLaunch"),
+        ("swallow-error", dict(StopUnpublished=False), "NoBlindServer"),
+        ("held-port", dict(ReleasePort=False), "CleanExit"),
+        ("lost-token", dict(Revoke=False), "CleanExit"),
+        ("drop-cleanup", dict(RemoveTemp=False), "CleanExit"),
+        ("early-watch", dict(DeferWatch=False), "NoEarlyShutdown"),
+        ("await-serve", dict(Finish=False), "Progress"),
+    ]:
+        yield "PublishHandshake", tag, base | change, inv, "Progress", result
+    base = dict(
         PinOwner=True,
         FenceEpoch=True,
         Deadline=True,
