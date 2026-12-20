@@ -307,7 +307,7 @@ def test_first_open_keeps_a_registry_created_during_discovery(
     if arrival == "corrupt":
         original = b'{"scripts":'
     build = m.engine_discover.build_draft
-    write = m.engine_atomicio.write_bytes
+    publish = m.engine_atomicio._publish_if_absent
     inserted = []
 
     def inject():
@@ -324,10 +324,12 @@ def test_first_open_keeps_a_registry_created_during_discovery(
                 inject()
         return result
 
-    def pause_before_write(path, *args, **kwargs):
-        if path.parent == figs and arrival == "publish":
+    def pause_before_publish(src, dest, **kwargs):
+        if dest == target and arrival == "publish":
+            # 确认正要发布的是本次完整草稿，再让另一个写者抢先落盘。
+            assert json.loads(src.read_bytes())["scripts"]["auto.py"]["stems"] == ["p1"]
             inject()
-        return write(path, *args, **kwargs)
+        return publish(src, dest, **kwargs)
 
     if arrival == "denied":
         # 写入被拒后再次确认已有文件也读不了，不许把这当成没有注册表的只读目录。
@@ -343,7 +345,7 @@ def test_first_open_keeps_a_registry_created_during_discovery(
         monkeypatch.setattr(m.os, "access", lambda p, mode: p != figs and access(p, mode))
 
     monkeypatch.setattr(m.engine_discover, "build_draft", pause_after_scan)
-    monkeypatch.setattr(m.engine_atomicio, "write_bytes", pause_before_write)
+    monkeypatch.setattr(m.engine_atomicio, "_publish_if_absent", pause_before_publish)
     response = client.post("/api/projects/open", json={"path": str(figs)})
     assert inserted
     assert winner.read_bytes() == original
