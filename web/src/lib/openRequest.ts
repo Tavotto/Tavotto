@@ -23,6 +23,7 @@ import { currentProjectId } from '@/lib/session'
 import { whenDocumentSettledForEntry } from '@/store/documentRestore'
 import { findFigurePanel, openFastEdit } from '@/store/workspace'
 import { pendingPanelLoad, useAssetStore } from '@/store/assetStore'
+import { retryOrFeedback } from '@/store/failureExit'
 import { useFigurePickerStore } from '@/store/figurePickerStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectStore } from '@/store/projectStore'
@@ -236,6 +237,7 @@ export function loadWorkspacePanels(): Promise<PanelsResponse | null> {
 async function resolveOpenRequest(
   req: OpenRequest,
   startupPanels?: Promise<PanelsResponse | null>,
+  attempt = 0,
 ): Promise<OpenOutcome> {
   const stem = (req.stem ?? '').trim()
   const pick = (req.pick ?? '').trim()
@@ -285,8 +287,10 @@ async function resolveOpenRequest(
       // URL 在工作台初次挂载时就已认领。两份只读清单并行，侧栏挂载也共用同一次在途读取。
       if (startupPanels && (stem || pick)) startupRuntime = useRuntimeAssetStore.getState().loadAssets()
       if ((!startupPanels || !(await startupPanels)) && target.still()) {
-        // 首次扫描失败时仍保留交接自己的那次读取，切项目后不再补问。
-        await useAssetStore.getState().load()
+        // 连接建立时可能已经排了补问。首读失败可等它，不能再排第三次。
+        // 后来的桌面事件仍需要事件之后的新读取。
+        const refresh = startupPanels ? pendingPanelLoad() : null
+        await (refresh ?? useAssetStore.getState().load())
       }
     }
   } catch (err) {
@@ -336,6 +340,22 @@ async function resolveOpenRequest(
       'error',
     )
     return 'deferred'
+  }
+  // 读失败时，磁盘清单会保留旧值，运行时清单会清空。两者都不能证明同名
+  // 产物就是交接要的图。只重试这次落图，不重放项目切换或 native 确认。
+  if (useAssetStore.getState().error !== null || useRuntimeAssetStore.getState().assetsError !== null) {
+    const owner = 'handoff.assetRead'
+    ui.setStatus(msg('assets.loadFailed', undefined, 'workspace'), 'error', {
+      owner,
+      action: retryOrFeedback({
+        owner,
+        attempt,
+        run: next => {
+          if (target.still()) return resolveOpenRequest({ stem, pick }, undefined, next)
+        },
+      }),
+    })
+    return 'failed'
   }
   if (pick) {
     useFigurePickerStore.getState().open(pick)

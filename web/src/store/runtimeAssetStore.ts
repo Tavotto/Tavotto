@@ -123,7 +123,7 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
           } catch (e) {
             if (epoch !== started) return
             if (assetsInvalidated) continue
-            // 取不到（旧后端 404 / 网络）：给空清单 + 错误，不留 null 骨架
+            // 网络或服务错误：给空清单 + 错误，不留 null 骨架。旧端点不支持由 API 层单独识别。
             set({ assets: [], assetsError: e instanceof Error ? e.message : String(e) })
           }
         } while (epoch === started && assetsInvalidated)

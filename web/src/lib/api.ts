@@ -495,7 +495,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null,
   return res.json() as Promise<T>
 }
 
-export const fetchPanels = () => jsonFetch<PanelsResponse>('/api/panels')
+export const fetchPanels = () => projectMetadata<PanelsResponse>('/api/panels')
 
 /** 磁盘素材文件 id → 注册表认的 stem（后端 `Registry.artifact_stem`，#1251）：权威值，清单里没有这个文件也答得出。 */
 export const fetchPanelStem = (id: string) =>
@@ -1305,7 +1305,7 @@ function validProjectFileResult(value: unknown): ProjectFileResult {
  */
 const PROJECT_FILE_TIMEOUT_MS = 30_000
 
-/** 元信息等待有界；宿主忽略 abort 时也释放保存链，正文 API 的行为不变。 */
+/** 元信息等待有界；宿主忽略 abort 时也释放等待者，正文写入 API 的行为不变。 */
 async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -1317,6 +1317,12 @@ async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T
   } finally {
     clearTimeout(timer)
   }
+}
+
+// 清单和恢复证据同样可能卡在连接池或响应体。只限定这一批只读请求；
+// 请求与 JSON 读取共用同一时限，过期回复不能触发 no_project。
+function projectMetadata<T>(url: string, pj?: string | null) {
+  return projectFileRequest(signal => jsonFetch<T>(url, { signal }, pj))
 }
 
 /**
@@ -1431,31 +1437,30 @@ export type AutosaveProbe =
  */
 export async function probeAutosave(docId: string, pj?: string | null): Promise<AutosaveProbe> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
-  const claim = projectClaim(pj)
-  let res: Response
   try {
-    res =
-      pj === undefined
-        ? await fetch(apiUrl(path), withProject())
-        : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
+    return await projectFileRequest<AutosaveProbe>(async signal => {
+      const claim = projectClaim(pj, signal)
+      const res = pj === undefined
+        ? await fetch(apiUrl(path), withProject({ signal }))
+        : await fetch(apiUrlFor(path, pj), withProjectFor({ signal }, pj))
+      if (res.status === 404) return { kind: 'missing' }
+      if (!res.ok) {
+        const body = await errorBody(res)
+        noteProjectGone(res.status, body, claim)
+        if (res.status === 400 || res.status === 422) {
+          return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
+        }
+        return { kind: 'unavailable', status: res.status }
+      }
+      try {
+        return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
+      } catch {
+        // 响应体中途断开也不代表磁盘文件已损坏。真坏的文件由后端返回 400。
+        return { kind: 'unavailable', status: res.status }
+      }
+    })
   } catch {
     return { kind: 'unavailable', status: null }
-  }
-  if (res.status === 404) return { kind: 'missing' }
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, claim)
-    if (res.status === 400 || res.status === 422) {
-      return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
-    }
-    return { kind: 'unavailable', status: res.status }
-  }
-  try {
-    return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
-  } catch {
-    // 200 但读不出 JSON：多半是连接中途断了，重读一次就会好。按「坏文件」算会把好文件说成坏的，
-    // 所以归「不可用」（真坏的文件后端会回 400）
-    return { kind: 'unavailable', status: res.status }
   }
 }
 
@@ -1555,7 +1560,7 @@ const INDEX_STATUSES: readonly SessionIndexStatus[] = ['ok', 'missing', 'degrade
 
 export async function fetchLayoutSessionResult(pj?: string | null, opts?: { includeOpenIntent: true }): Promise<SessionFetch> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, pj)
     const index = INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok'
     return {
       kind: 'ok',
@@ -1632,9 +1637,8 @@ export async function fetchLayoutOwnerEvidence(
   pj?: string | null,
 ): Promise<OwnerEvidence | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
+    const body = await projectMetadata<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
       `/api/layout-session/owner?doc_id=${encodeURIComponent(docId)}`,
-      undefined,
       pj,
     )
     const owner = body?.owner === 'this' || body?.owner === 'other' ? body.owner : 'unknown'
@@ -1753,9 +1757,8 @@ export async function fetchRecoveryCandidates(
   const q = new URLSearchParams({ scope, limit: String(limit) })
   if (cursor) q.set('cursor', cursor)
   try {
-    const body = await jsonFetch<Record<string, unknown>>(
+    const body = await projectMetadata<Record<string, unknown>>(
       `/api/layout-session/candidates?${q.toString()}`,
-      undefined,
       pj,
     )
     const items = Array.isArray(body?.items)
@@ -1845,7 +1848,7 @@ export async function fetchProjectHistory(
   pj: string | null,
 ): Promise<{ items: ProjectHistoryItem[]; index: SessionIndexStatus; truncated: boolean } | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>('/api/layout-session/project-history', undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>('/api/layout-session/project-history', pj)
     const items = Array.isArray(body?.items)
       ? body.items.map(parseHistoryItem).filter((x): x is ProjectHistoryItem => x !== null)
       : []
@@ -11290,8 +11293,17 @@ export const descriptorName = (d: Pick<CapturedFigureDescriptor, 'capture_source
 }
 
 /** runtime 素材清单。**只读**：后端绝不因此执行脚本。 */
-export const fetchRuntimeAssets = () =>
-  jsonFetch<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+export async function fetchRuntimeAssets(): Promise<{ assets: RuntimeAssetInfo[] }> {
+  try {
+    const data = await projectMetadata<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+    if (!Array.isArray(data?.assets)) throw new Error('invalid_runtime_assets')
+    return data
+  } catch (e) {
+    // 旧后端没有运行时清单；网络失败或 5xx 不能据此选中同名磁盘旧样本。
+    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return { assets: [] }
+    throw e
+  }
+}
 
 /**
  * 「从素材中移除」：脚本已不在磁盘上的 runtime 素材，摘掉它的登记与物化 cache（绝不动用户文件）。

@@ -269,6 +269,9 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       })
       .catch((err: unknown) => {
         if (pj !== currentProjectId() || born !== epoch || mine < applied) return null
+        // 失败也算这一轮的结论。失败前就开始的后台读取无权替用户的刷新报成功，
+        // 否则交接会把刷新前的同名旧图当成本次确认的图。
+        applied = mine
         // **panels / byId 一个都不清**：后台刷新失败时清空等于让画布上的
         // 面板集体变成「缺失素材」，而磁盘上它们好好的。首次加载失败时
         // `loaded` 仍是 false，界面照旧显示 EmptyState。
