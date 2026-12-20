@@ -4,8 +4,11 @@ import { expect, test, waitForDocumentReady } from './fixtures'
 async function addOne(page: Page, file: string) {
   const rail = page.locator('[data-rail="assets"]')
   if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
-  await page.locator(`[data-card="${file}"]`).focus()
-  await page.keyboard.press('Shift+Enter')
+  // 菜单收起时会归还焦点。分两步聚焦再按键，WebKit 可能把 Enter 送回菜单。
+  // 空白画布没有上一张图的渲染，直接点这张卡上的「添加」，只发一次操作。
+  const card = page.locator(`[data-card="${file}"]`)
+  await card.hover()
+  await card.locator('[data-card-add]').click()
   await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
 }
 
@@ -14,6 +17,7 @@ async function newBlank(page: Page) {
   const previous = await current()
   await page.locator('[data-document-menu]').click()
   await page.locator('[data-new-document]').click()
+  await expect(page.locator('[data-new-document]')).toHaveCount(0)
   await waitForDocumentReady(page)
   await expect.poll(current).not.toBe(previous)
   await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(0)
