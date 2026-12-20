@@ -421,4 +421,11 @@ Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps
 旧项目的字体请求也只能释放自己的等待。只认这次校正实际写入的前后两个文档版本，起点须为
 进入时的版本。用户修改、事务、其它写入或试画发出后的改动仍使结果作废。
 
+单击与拖动的分界。可移动元素在按下时就会占用手势。仅当同一面板的单张试画已经开始，
+允许在等字体或完整回包到达时，等这一次按下被判定为普通单击。等待期间不执行新的脚本、
+不写文档、不记缺字结论、不占用发送队列。每次等松手以 8 秒为限，读字体原有的期限单独计算。
+按下期间越过起拖阈值、取消、被其它手势替代或等待超时，一律作废。即使取消后手势已空闲，
+也不能让旧回包继续。松手后重新核查项目、文档、历史、来源、最新请求和缺字。
+这里的等待不推迟首图，选中标题仍在按下时发生。
+
 看护：`web/src/store/pdfRedrawOnEditEntry.test.ts`（「静默转换的守则」一组）、`pdfRedrawPrep.test.ts`、`redrawPdfOriginal.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、`web/e2e/single-figure-font-redraw.spec.ts`。

@@ -849,7 +849,7 @@ function noteRenderRequest(fileId: string, key: string, policy?: RenderRequestPo
 /** 先验缺字。若首图已经可用，单图自动重画直接发含执行证据的完整请求，
  * 仅在文档实际写入相同记号后同步交给常规发布路径，避免先撤掉命中权威再等第三次请求。 */
 export function tryPdfRedraw(
-  panel: PanelObject, patches: unknown[], loadSeq: number, current: () => boolean,
+  panel: PanelObject, patches: unknown[], loadSeq: number, current: (phase?: 'receive') => boolean,
   resized: (before: FigureDocument, after: FigureDocument) => void, single: boolean,
 ) {
   const owner = captureProjectEpoch(renderEpoch)
@@ -882,7 +882,7 @@ export function tryPdfRedraw(
       const response = await untilAbort(engineRender(fileId, patches, {
         signal: ctrl.signal, includeFigureExecution: true,
       }), ctrl.signal)
-      if (!fresh() || !current()) {
+      if (!fresh() || !current('receive')) {
         perfRenderResponse(perfHandle, false, response.timings, response.svg?.length)
         return
       }

@@ -107,7 +107,7 @@ import { clamp } from '@/lib/units'
 import { svgPreviewTargets } from '@/lib/svgPreviewTargets'
 import { setTxnAnchor, useDocumentStore } from '@/store/documentStore'
 import { hasActiveGesture, hasActivePointerGesture, registerPointerCancel, subscribeGestureCoordinator } from '@/store/gestureCoordinator'
-import { useInteractionStore, type SnapFeedback } from '@/store/interactionStore'
+import { beginElementPress, useInteractionStore, type SnapFeedback } from '@/store/interactionStore'
 import { feedbackFor } from '@/lib/snapFeedback'
 import { displayedExactManifest } from '@/store/mountedSvgStore'
 import { exactPanelManifest, renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -1934,7 +1934,7 @@ function trackInFigureMove(
   onTap?: () => void,
 ) {
   e.stopPropagation()
-  interaction().begin('element')
+  const finishPress = beginElementPress(panel.id)
   const toContent = contentDelta(panel, layout)
   // raw = 未吸附的原始位移（含 ⇧ 锁向）；last = 按当前修饰键算出的最终位移（松手提交它）。
   // 吸上后手不动、只按下 / 松开 ⌘ / Ctrl 没有新的 pointermove，预览与提交都得按此刻的修饰键重算
@@ -1973,6 +1973,7 @@ function trackInFigureMove(
       raw = [dfx, dfy]
       rawShift = ev.shiftKey
       const first = !started
+      if (first) finishPress(false)
       started = true
       frame(ev)
       // 首次越过起拖阈值时，整组目标都已按吸附后的同一位移排好。先画这一帧，
@@ -1984,6 +1985,7 @@ function trackInFigureMove(
       window.removeEventListener('keyup', onKey)
       // 吸附与跟随集合都按松手那一下的修饰键定（见 carriesContents）；先重算再 end（end 收掉吸附线 / 反馈）
       if (moved && !end.cancelled) frame(ev)
+      finishPress(!moved && !end.cancelled)
       interaction().end()
       if (!moved || end.cancelled) {
         mv.cancel(end.cancelled)

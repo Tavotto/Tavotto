@@ -15,7 +15,7 @@ import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sou
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
-import { watchTrialDuringFontCheck } from '@/store/previewQueue'
+import { watchUnqueuedTrial } from '@/store/previewQueue'
 import { rescueFocus } from '@/lib/focusRescue'
 import { noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
@@ -115,7 +115,7 @@ import { deferWhileWindowHeld } from './documentRestore'
 import { alwaysSavedEnabled } from '@/lib/autosaveProject'
 import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
 import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, reportAutosaveFailure, reportProjectRecovery, retrySaveAction } from './saveFailureActions'
-import { useInteractionStore } from './interactionStore'
+import { gestureVersion, pendingElementTap, useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
 import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
@@ -3188,6 +3188,19 @@ export type PdfRedrawOutcome =
   /** 保留原件：先试画失败 / 读不出字体事实 / 文档在等待期间变了。读得出且没问题的 PDF 不进结果（本来就不重画） */
   | 'kept'
 
+// 等待只发生在按下与单击判定之间。超时、取消、真正起拖都放弃，不重跑脚本。
+async function plainTap(tap: Promise<boolean>, cancelled: Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      tap, cancelled,
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), ENSURE_TIMEOUT_MS) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * 画布 / 原图导出前，把「有脚本、零编辑、字体事实说用了 Type 3 或有缺字」的 PDF 原件默认换成脚本重画
  * （ADR 0139 修订 2026-12-08）：与画布角标「用脚本重画」是同一步（`redrawPdfOriginalsWithScript`，提交一条
@@ -3222,17 +3235,24 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   const resized = (before: FigureDocument, after: FigureDocument) => {
     if (candidates.length === 1 && before === initial.doc) expectedDoc = after
   }
-  const watches = auto ? candidates.map(p => watchTrialDuringFontCheck({
-    owner: project, panelId: p.id, fileId: p.fileId, sourceKey: renderKeyOf(p), resized,
-  })) : []
+  const gesture = gestureVersion()
+  const singleTap = () => auto && candidates.length === 1 ? pendingElementTap(candidates[0].id) : undefined
+  const subject = (p: PanelObject) => ({
+    owner: project, panelId: p.id, fileId: p.fileId, sourceKey: renderKeyOf(p),
+  })
+  const watches = auto ? candidates.map(p => watchUnqueuedTrial({ ...subject(p), resized })) : []
   let timer: ReturnType<typeof setTimeout> | undefined
   let cancelled = false
   try {
-    await Promise.race([
+    const checked = await Promise.race([
       Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
       new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
       ...watches.map(w => w.cancelled),
     ])
+    // 读字体超时或取消后不能借等待松手延长原来的期限。
+    clearTimeout(timer)
+    const tap = checked && singleTap()
+    if (tap && !(await plainTap(tap, watches[0].cancelled))) cancelled = true
   } finally {
     clearTimeout(timer)
     // 字体完成和取消可能在同一轮到达。逐个解除登记，不让先兑现的 Promise 决定归属。
@@ -3240,10 +3260,11 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   }
   if (cancelled) return out
   // 与进图内编辑 / 位图导出前重画同一套「这次结果还算数」：项目、渲染纪元、文档、撤销栈都没变
-  const current = () => {
+  const current = (phase?: 'receive') => {
     const now = useDocumentStore.getState()
-    // 静默路径多两条让位：只读窗口不写；用户这时又开始了手势（拖动 / 缩放……），不去收他的手势
-    if (auto && (writesBlocked(false) || useInteractionStore.getState().kind !== 'none')) return false
+    if (auto && (writesBlocked(false) || gestureVersion() !== gesture)) return false
+    // 尚未判定的单击只允许收下回包。发请求、记缺字、提交前仍必须空闲。
+    if (auto && useInteractionStore.getState().kind !== 'none' && !(phase === 'receive' && singleTap())) return false
     return project.still() &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
       now.activeCanvasId === initial.activeCanvasId && now.doc === expectedDoc &&
@@ -3263,7 +3284,15 @@ export async function prepareScriptedPdfOriginalsForRedraw(
         const res = auto
           ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
           : await engineRender(p.fileId, patches)
-        if (!res || ('fresh' in res && res.fresh && !res.fresh())) continue
+        if (!res) continue
+        const tap = singleTap()
+        if (tap && 'fresh' in res && res.fresh) {
+          // 此时已经交还 worker。等松手期间不锁队列，后来的真实编辑仍然可以抢先。
+          const watch = watchUnqueuedTrial(subject(p))
+          const tapped = await plainTap(tap, watch.cancelled)
+          if (!watch.detach() || !tapped) continue
+        }
+        if (!current() || ('fresh' in res && res.fresh && !res.fresh())) continue
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {

@@ -201,7 +201,7 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   }
 })
 
-async function redrawnCurves(page: Page, baseURL: string) {
+async function redrawnCurves(page: Page, baseURL: string, afterFirst?: () => Promise<void>) {
   // 只控制先后次序。等待真引擎时停住页面时钟，避免慢机器先走到读字体超时。
   const now = Date.now()
   await page.clock.install({ time: now })
@@ -240,6 +240,7 @@ async function redrawnCurves(page: Page, baseURL: string) {
     release()
     await page.clock.resume()
   }
+  await afterFirst?.()
   await expect.poll(() => slot, { timeout: 60_000 }).not.toBe('')
   const saved = await page.evaluate(async target => {
     const doc = await (await fetch(target)).json()
@@ -270,6 +271,52 @@ test('首图先于字体结果，自动重画必须落盘并在重开后保持�
   // 已进入图内编辑（同步中或就绪），有 SVG 本身不能替代进入编辑的双击。
   if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
   expect(await curves()).toEqual(before)
+})
+
+test('按下标题后收到自动重画，松开没拖动时仍保存同一张图', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let trials = 0
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/engine/render**', async route => {
+    const patches = route.request().postDataJSON().patches
+    if (!patches.some((p: { prop: string }) => p.prop === 'frame')) return route.continue()
+    const response = await route.fetch({ timeout: 90_000 })
+    trials++
+    await gate
+    await route.fulfill({ response })
+  })
+  const field = page.locator('[data-inspector-gid="axes_0.title"] [data-inspector-prop="fontsize"]')
+  try {
+    const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL, async () => {
+      await expect.poll(() => trials, { timeout: 60_000 }).toBe(1)
+      const box = await page.locator('[data-element-svg] [id="axes_0.title"]').boundingBox()
+      expect(box).toBeTruthy()
+      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
+      await page.mouse.down()
+      try {
+        await expect(field).toBeVisible()
+        const delivered = page.waitForResponse(r => r.url().includes('/api/engine/render') && r.ok())
+        release()
+        expect(await (await delivered).finished()).toBeNull()
+        await page.evaluate(() => new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await expect(field).toBeVisible()
+      } finally {
+        await page.mouse.up()
+      }
+    })
+    expect(trials).toBe(1)
+    await expect(field).toBeVisible()
+    await page.reload()
+    await expect(panel).toHaveCount(1, { timeout: 60_000 })
+    if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
+    expect(await curves()).toEqual(before)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
 })
 
 test('重开双击时第二次按下与松开之间换成 PNG，仍能进入图内编辑', async ({ app, page }) => {
