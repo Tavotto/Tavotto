@@ -29,7 +29,10 @@ LRU 在「循环访问的工作集 > 容量」时命中率塌到 0。Windows 上
    - **迟滞**：自适应上限的下降量小于 `MAX_ALIVE_HYSTERESIS`（2）时沿用旧值（只掉 1 不采纳），掉 2 以上才算真的内存吃紧。
    - **淘汰只发生在 `acquire()`**，且只在活会话数 > 上限时；上限回升或抖动从不主动杀热会话。环境变量 `TAVOTTO_MAX_ALIVE`（整数，夹到 [1, 64]，非整数忽略）覆盖自适应，给 Lab 压测用。
    - 读取在新模块 `engine/sysmem.py`，**纯标准库**（Flask 父进程规则）：Windows `ctypes GlobalMemoryStatusEx`、macOS `vm_stat`（free+inactive+speculative）、Linux `/proc/meminfo` 的 `MemAvailable`。
-   - 每会话占用用保守估计，**不取实测 RSS**：worker 在 workerd 里时 Flask 拿不到子进程 PID，硬取会引入平台分支，宁可高估。
+   - Windows 把已建好的会话按峰值复核（2026-12-20）。初版取不到 workerd 的子进程号，现在两条控制面都有用于回执核验的 `child_pid`。前台新键即将挤掉会话且常规预算刚好用满时，父进程可在池锁外用 [GetProcessMemoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-getprocessmemoryinfo) 查询池内每个进程。只要求有限查询权，用完关闭句柄。取[工作集和提交量](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters)两个峰值中更大的一个。
+     任一会话仍在执行、建图未成功、正在收尾、身份变化、峰值缺失或大于 250 MiB，均沿用常规估算。macOS 和 Linux 也沿用常规估算。
+     全部合格时，已驻留的每条按峰值的两倍预留，至少 250 MiB。设这些预留合计为 R，给下一条未知会话仍预留完整的 500 MiB。只有 `R + 500 MiB ≤ (可用物理内存 + R) × 0.5` 时才允许在常规上限之上多留一席，最多 8 条。等价地，给新会话留额后，至少还有与整个池预算相同的空闲内存。
+     额外容量只绑定被测会话及其进程，身份变更时重算，不计入常规迟滞。缓存到期时，在这一席已被占用的情况下需要重新核全池峰值，以 `R ≤ (可用物理内存 + R) × 0.5` 续用。没有更改租约、关闭确认、在途任务或后台准入规则。
    - `max_alive()` 不许在持 `_lock` 时调（macOS 读内存是带超时的子进程）。
 2. **取会话带意图**（闭集 `purpose`，请求体可选字段，缺省 `foreground`）：`foreground` / `neighbour`。
    - `neighbour` 命中热会话：**不刷新 `last_used`**，也不摘掉会话的「仅后台用过」标记。

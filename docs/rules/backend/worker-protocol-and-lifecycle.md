@@ -115,6 +115,7 @@ order: 60
   淘汰、冷启动容量、未确认退役的拒绝线、发布账本**只问这一个函数**（`tests/test_pool_adaptive_cap.py` 用 AST 钉「别处不许读 `MAX_ALIVE`」；
   测试里 `pool.MAX_ALIVE` 是覆盖钩子，conftest 默认钉成 3）。读内存的 `engine/sysmem.py` 纯标准库，读不到一律下限，且不许在持 `_lock` 时调。
   读数通常缓存 60 秒。上次有读数且池未满时，前台新键首次填满后需要额外会话，按 ADR 0159 提前复核一次。并发共享测量，热命中和后台请求不触发提前复核。
+  Windows 前台新键将触发淘汰时可按 ADR 0159 复核已建会话的工作集和提交量峰值，预算充足最多再留一席，仍封顶 8。只认本次测过的会话和进程，不带入普通迟滞，缺失峰值沿用常规预算。
   workerd 的 `max_sessions` 只是兜底，渲染池拿到客户端时写进 `session_cap = pool.workerd_session_cap()`（池能取到的上界 + 一次性会话余量），**绝不比池紧**——比池紧时它悄悄杀掉池以为还活着的会话，`require_built` 导出直接 `svg_source_unavailable`。
   取会话带闭集意图 `purpose`（`foreground` 缺省 / `neighbour`，`acquire_purpose()` 上下文，请求体可选字段）：`neighbour` 命中热会话不刷新 `last_used`；
   需要冷启动而别的活会话已满上限 → `background_render_deferred`（HTTP 409，不是失败，前端保留旧画面）；淘汰时「仅后台用过」的会话先走。

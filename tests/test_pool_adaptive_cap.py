@@ -317,6 +317,161 @@ def test_rechecked_budget_cannot_keep_growing_with_demand(
     assert len(rig.alive()) == expected
 
 
+def _small_sessions(rig, monkeypatch, *, free=2900):
+    """模拟开五张小图后还剩 2900 MiB。固定按每张 500 MiB 计只能留五张。"""
+    monkeypatch.setattr(
+        sysmem,
+        "available_memory_bytes",
+        lambda: (free if len(rig.alive()) >= 5 else 5100) * 1024**2,
+    )
+    names = [f"s{i}.py" for i in range(6)]
+    # 首次估计能容纳五张。给每个已完成的会话各自的进程身份。
+    for i, name in enumerate(names[:5]):
+        w = rig.take(name)
+        w.built = True
+        w.child_pid = i + 10
+        w.lock = threading.Lock()
+    return names
+
+
+def test_resident_peaks_can_keep_six_small_figures_on_rotation(rig, adaptive, monkeypatch):
+    calls = []
+
+    def measured(pid):
+        assert not pool._lock.locked()
+        calls.append(pid)
+        return 130 * 1024**2
+
+    monkeypatch.setattr(sysmem, "worker_peak_bytes", measured)
+    names = _small_sessions(rig, monkeypatch)
+    assert pool.max_alive() == 5
+    with pytest.raises(pool.WorkerError) as deferred:
+        rig.take(names[5], pool.PURPOSE_NEIGHBOUR)
+    assert deferred.value.code == pool.BACKGROUND_DEFERRED
+    assert not calls
+    _rotate(rig, names, 21)
+    assert len(rig.cold) == 6
+    assert pool.max_alive() == 6
+    assert sorted(calls) == list(range(10, 15))
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["unreadable", "large", "busy", "building", "reused", "changed", "pending", "sometimes-small"],
+)
+def test_extra_seat_needs_a_complete_stable_measurement(rig, adaptive, monkeypatch, case):
+    _small_sessions(rig, monkeypatch)
+    first, *_, last = pool._workers.values()
+    if case == "busy":
+        first._holds = 1
+    if case == "building":
+        first.built = False
+    if case == "reused":
+        first.child_pid = last.child_pid
+    if case == "pending":
+        pool._pending_retirements[("other",)] = [Worker("closing.py")]
+
+    def measured(pid):
+        if pid == last.child_pid:
+            if case == "unreadable":
+                return None
+            if case == "large":
+                return 251 * 1024**2
+            if case == "changed":
+                first.child_pid += 100
+        # 都是小图也不代表总量够。每张留 400 MiB，另一个新会话预留 500 MiB。
+        return (200 if case == "sometimes-small" else 100) * 1024**2
+
+    monkeypatch.setattr(sysmem, "worker_peak_bytes", measured)
+    assert pool.max_alive(incoming=("p", "next")) == 5
+
+
+def test_credit_expires_on_replacement_or_when_actual_peak_grows(rig, adaptive, monkeypatch):
+    from dataclasses import replace
+
+    _small_sessions(rig, monkeypatch)
+    monkeypatch.setattr(sysmem, "worker_peak_bytes", lambda pid: 100 * 1024**2)
+    assert pool.max_alive(incoming=("p", "new")) == 6
+    first, *_ = pool._workers.values()
+    first.child_pid += 20
+    assert pool.max_alive() == 5
+    monkeypatch.setattr(pool, "_cap_cache", None)
+    sixth = rig.take("sixth.py")
+    sixth.built = True
+    sixth.lock = threading.Lock()
+    sixth.child_pid = 55
+    assert pool.max_alive() == 6
+    assert pool.max_alive(incoming=("p", "seventh")) == 6
+
+    # 先确认六条都还小，可保留。接着两张图变大，缓存到期后不能把额外一席当作普通上限沿用。
+    monkeypatch.setattr(pool, "_cap_cache", replace(pool._cap_cache, measured=-1e9))
+    assert pool.max_alive() == 6
+    monkeypatch.setattr(
+        sysmem, "worker_peak_bytes", lambda pid: (400 if pid >= 30 else 100) * 1024**2
+    )
+    monkeypatch.setattr(pool, "_cap_cache", replace(pool._cap_cache, measured=-1e9))
+    assert pool.max_alive() == 5
+
+
+def test_peak_counters_are_optional_and_only_for_valid_process_ids(monkeypatch):
+    seen = []
+
+    def denied(pid):
+        seen.append(pid)
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(sysmem, "_windows_peak", denied)
+    monkeypatch.setattr(sysmem.sys, "platform", "linux")
+    assert sysmem.worker_peak_bytes(101) is None
+    monkeypatch.setattr(sysmem.sys, "platform", "win32")
+    for bad in (0, -1, None, True, 2**32 + 101):
+        assert sysmem.worker_peak_bytes(bad) is None
+    assert not seen
+    assert sysmem.worker_peak_bytes(101) is None
+    assert seen == [101]
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"), [("open", None), ("read", None), ("empty", None), ("ok", 200)]
+)
+def test_windows_peak_uses_both_counters_and_closes_handle(monkeypatch, mode, expected):
+    import ctypes
+    from types import SimpleNamespace
+
+    handle = 2**36 + 99
+    closed = []
+
+    def acquire(rights, inherit, pid):
+        assert rights == 0x1000 and not inherit and pid == 101
+        return 0 if mode == "open" else handle
+
+    def query(received, pointer, size):
+        assert received == handle
+        counters = pointer._obj
+        assert counters.cb == size == 8 + 8 * ctypes.sizeof(ctypes.c_size_t)
+        counters.PeakWorkingSetSize = 120
+        counters.PeakPagefileUsage = 0 if mode == "empty" else 200
+        return mode != "read"
+
+    def close(value):
+        closed.append(value)
+        return True
+
+    library = SimpleNamespace(OpenProcess=acquire, K32GetProcessMemoryInfo=query, CloseHandle=close)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_args, **_kw: library, raising=False)
+    assert sysmem._windows_peak(101) == expected
+    assert acquire.restype is ctypes.c_void_p
+    assert query.argtypes[0] is close.argtypes[0] is ctypes.c_void_p
+    assert closed == ([] if mode == "open" else [handle])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process counters")
+def test_windows_peak_of_current_process():
+    import os
+
+    assert (sysmem.worker_peak_bytes(os.getpid()) or 0) > 0
+
+
 def test_recheck_is_shared_and_keeps_hot_queries_out_of_the_probe(rig, adaptive, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 

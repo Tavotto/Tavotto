@@ -68,7 +68,7 @@ WORKER_PY = Path(__file__).resolve().parent / "worker.py"
 #: 是 LRU 的最坏情形——每一次都冷启动（实测热渲染约 105ms，冷启动约 1.6s，Windows 上可达 20–40s）。
 MIN_ALIVE = 3
 MAX_ALIVE_CEILING = 8
-#: 每个会话的保守内存估计（matplotlib + numpy + 一整套 Figure）。取不到实测 RSS 时用它；宁可高估。
+#: 新会话的内存预算（matplotlib + numpy + 一整套 Figure）。驻留会话缺少可靠峰值时也用它。
 SESSION_MEMORY_ESTIMATE = 500 * 1024 * 1024
 #: 只拿可用内存的这一部分给会话池，剩下的留给用户的其它程序和脚本自己的峰值。
 MEMORY_SAFETY_FACTOR = 0.5
@@ -89,9 +89,17 @@ class _Capacity:
     limit: int
     # 上次测量时池还未满。填满后第一次确实需要新席位时，允许提前重测。
     recheck_on_fill: bool
+    # 只在复核已驻留的小图后多留一席，既不传给另一组进程，也不参与普通上限的迟滞。
+    residents: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def ordinary(self) -> int:
+        return self.limit - bool(self.residents)
 
     def usable(self, now: float, incoming: tuple | None) -> bool:
         if now - self.measured >= MAX_ALIVE_REFRESH:
+            return False
+        if self.residents and not _same_residents(self.residents):
             return False
         return (
             incoming is None
@@ -103,6 +111,51 @@ class _Capacity:
 
 _cap_cache: _Capacity | None = None
 _cap_probe = threading.Lock()
+
+
+def _same_residents(residents: tuple[tuple[int, int], ...]) -> bool:
+    current = {id(w): getattr(w, "child_pid", None) for w in list(_workers.values())}
+    return all(current.get(identity) == pid for identity, pid in residents)
+
+
+def _fits_one_more(workers: list, available: int, limit: int) -> tuple[tuple[int, int], ...]:
+    """给已有会话按峰值留余量，下一条未知会话仍按完整 500 MiB 预留。
+
+    空闲物理内存已经扣过现有进程的实际工作集。以保守估计值给既有会话计费，
+    用同一份估计值重建总预算，仍只分配其中一半。只允许多保留一席。
+    """
+    if _pending_retirements or len(workers) != len(_workers):
+        return ()
+    residents = []
+    used = 0
+    for w in workers:
+        pid = getattr(w, "child_pid", None)
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or not getattr(w, "built", False)
+            or w.build_failed
+            or getattr(w, "_evicted", False)
+            or _worker_busy(w)
+        ):
+            return ()
+        peak = sysmem.worker_peak_bytes(pid)
+        if not peak or not 0 < peak <= SESSION_MEMORY_ESTIMATE // 2:
+            return ()
+        used += max(SESSION_MEMORY_ESTIMATE // 2, 2 * peak)
+        residents.append((id(w), pid))
+    # PID 在进程重启时可能变化。整个采样期间必须仍是同一批已建好的会话。
+    checked = tuple(residents)
+    if (
+        len({pid for _, pid in checked}) != len(workers)
+        or _pending_retirements
+        or len(workers) != len(_workers)
+        or not _same_residents(checked)
+        or any(not w.built or not w.alive() or _worker_busy(w) for w in workers)
+    ):
+        return ()
+    projected = used + (limit + 1 - len(workers)) * SESSION_MEMORY_ESTIMATE
+    return checked if projected <= (available + used) * MEMORY_SAFETY_FACTOR else ()
 
 
 def cap_from_available(available: int | None, alive: int = 0) -> int:
@@ -166,17 +219,36 @@ def max_alive(*, incoming: tuple | None = None) -> int:
             return cached.limit
         # 锁外近似读。未清掉的死会话不能充当可用内存。
         try:
-            alive = sum(1 for w in list(_workers.values()) if w.alive())
+            workers = [w for w in list(_workers.values()) if w.alive()]
         except Exception:  # noqa: BLE001 - 近似值，读不到按 0
-            alive = 0
-        if cached and now - cached.measured < MAX_ALIVE_REFRESH and alive < cached.limit:
+            workers = []
+        alive = len(workers)
+        if (
+            cached
+            and not cached.residents
+            and now - cached.measured < MAX_ALIVE_REFRESH
+            and alive < cached.limit
+        ):
             return cached.limit
         available = sysmem.available_memory_bytes()
         cap = cap_from_available(available, alive)
         measured = isinstance(available, int) and available > 0
-        if measured and cached and cached.limit - MAX_ALIVE_HYSTERESIS < cap < cached.limit:
-            cap = cached.limit
-        _cap_cache = _Capacity(now, cap, measured and alive < cap < MAX_ALIVE_CEILING)
+        if measured and cached and cached.ordinary - MAX_ALIVE_HYSTERESIS < cap < cached.ordinary:
+            cap = cached.ordinary
+        residents = ()
+        new_seat = alive == cap and incoming is not None and incoming not in _workers
+        renew = (
+            alive == cap + 1
+            and cached is not None
+            and cached.residents
+            and _same_residents(cached.residents)
+        )
+        if measured and cap < MAX_ALIVE_CEILING and (new_seat or renew):
+            residents = _fits_one_more(workers, available, cap)
+        recheck = measured and alive < cap < MAX_ALIVE_CEILING
+        if residents:
+            cap += 1
+        _cap_cache = _Capacity(now, cap, recheck, residents)
         return cap
 
 
