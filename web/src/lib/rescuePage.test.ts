@@ -145,6 +145,15 @@ describe('error.html 默认只露一句话和一个主按钮', () => {
     expect(($('more') as HTMLElement).hidden).toBe(true)
   })
 
+  it('未识别的重装原因保留通用说明，不推断安装不完整', async () => {
+    for (const [lang, message] of [['zh-CN', '本机渲染服务没有启动成功'], ['en-US', 'The local render service did not start']]) {
+      await openPage({ rescue_status: () => ({ ...ELIGIBLE, reinstall: false, reinstall_reason: 'unknown' }) }, `lang=${lang}`)
+      expect($('body').textContent).toContain(message)
+      expect($('reinstall').hidden).toBe(true)
+      expect(cmds()).toEqual(['rescue_status'])
+    }
+  })
+
   it('英文界面不残留中文', async () => {
     await openPage({ rescue_status: () => ELIGIBLE }, 'lang=en-US&msg=boom')
     await click('diag')

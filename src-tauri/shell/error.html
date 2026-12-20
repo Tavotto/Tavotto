@@ -329,9 +329,10 @@
       $('retryRow').hidden = false
       $('more').hidden = false
       // 故障说明不依赖更新通道。是否可以重装、说哪一种都由壳回答，页面不按错误码猜。
-      if (status.reinstall_reason) {
-        say('body', { blocked: s.bodyBlocked, damaged: s.bodyDamaged, signature: s.bodySignature }[status.reinstall_reason] || s.bodyMissing)
-      }
+      if (status.reinstall_reason === 'missing') say('body', s.bodyMissing)
+      if (status.reinstall_reason === 'blocked') say('body', s.bodyBlocked)
+      if (status.reinstall_reason === 'damaged') say('body', s.bodyDamaged)
+      if (status.reinstall_reason === 'signature') say('body', s.bodySignature)
       if (status.reinstall) {
         $('reinstall').hidden = false
         $('retry').classList.remove('primary')

@@ -158,10 +158,9 @@ def test_every_status_field_and_value_the_page_reads_comes_from_the_shell():
     read = set(re.findall(r"\bstatus\.(\w+)", page))
     assert read and read <= fields, sorted(read - fields)
     consts = dict(re.findall(r'pub const (REASON_\w+|HINT_\w+): &str = "(\w+)";', rust))
-    hints = set(re.findall(r"status\.hint === '(\w+)'", page))
-    assert hints and hints == {v for k, v in consts.items() if k.startswith("HINT_")}, hints
-    reasons = re.search(r"\{ blocked: s\.bodyBlocked, damaged: s\.bodyDamaged \}", page)
-    assert reasons and {"blocked", "damaged"} <= {
-        consts["REASON_BLOCKED"],
-        consts["REASON_DAMAGED"],
-    }
+    # 两张表都要与壳的闭集相等。不能拿「安装文件缺失」兜未知值，否则漏接新增理由也会通过。
+    script = _inline_script(page)
+    for field, prefix in (("hint", "HINT_"), ("reinstall_reason", "REASON_")):
+        values = set(re.findall(rf"status\.{field} === '(\w+)'", script))
+        expected = {v for k, v in consts.items() if k.startswith(prefix)}
+        assert values and values == expected, (field, values, expected)
