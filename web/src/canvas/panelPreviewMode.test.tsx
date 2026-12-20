@@ -943,7 +943,9 @@ describe('PNG geometry is paired with the image that loaded', () => {
     seed({ svg: null, preview: RASTER })
     await mount()
     await loadCurrentPng()
-    previewPngImpl = () => new Promise<Blob>(() => {})
+    const previous = latestPng()
+    let resolveNew!: (value: Blob) => void
+    previewPngImpl = () => new Promise<Blob>(resolve => { resolveNew = resolve })
     const other = { ...PANEL, fileId: 'Other.pdf' }
     useRenderStore.getState().patch(renderKeyOf(other), {
       fileId: other.fileId, manifest: MANIFEST, rev: 3, status: 'ready',
@@ -951,8 +953,14 @@ describe('PNG geometry is paired with the image that loaded', () => {
     })
     await act(async () => { root.render(<PanelView obj={other} />) })
     expect(exact(other)).toBeNull()
-    await loadCurrentPng()
+    expect(previous.isConnected).toBe(false)
+    await act(async () => previous.dispatchEvent(new Event('load')))
     expect(exact(other)).toBeNull()
+    await act(async () => resolveNew(new Blob(['other'])))
+    expect(latestPng()).not.toBe(previous)
+    expect(exact(other)).toBeNull()
+    await loadCurrentPng()
+    expect(exact(other)).toBe(pngManifest)
   })
 
   it('a rebuilt worker reusing key/revision must fetch and load the new response', async () => {

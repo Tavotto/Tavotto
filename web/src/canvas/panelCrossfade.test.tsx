@@ -15,13 +15,17 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelView } from './PanelView'
-import { renderKeyOf, useRenderStore } from '@/store/renderStore'
+import { useDocumentStore } from '@/store/documentStore'
+import { useMountedPngStore } from '@/store/mountedPngStore'
+import { exactPanelManifest, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import type { Manifest } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 
+const archive = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  fetchFigureSnapshotPreview: archive,
   enginePreviewPngSnapshot: async () => ({ url: URL.createObjectURL(new Blob(['png'])), manifest }),
 }))
 
@@ -49,6 +53,7 @@ let root: Root
 let urls = 0
 
 beforeEach(() => {
+  archive.mockReset().mockImplementation(() => new Promise(() => {}))
   urls = 0
   URL.createObjectURL = vi.fn(() => `blob:mock/${++urls}`)
   URL.revokeObjectURL = vi.fn()
@@ -85,6 +90,103 @@ const load = async (src: string) => {
 }
 
 describe('BufferedImage', () => {
+  const saved = (p: PanelObject): PanelObject => ({
+    ...p,
+    figureSnapshot: { version: 1, sourceId: p.fileId, patchHash: 'sha256:p', receiptId: 'sha256:r', snapshotId: 's1' },
+  })
+  async function beforeReceipt() {
+    const p = panel()
+    seed(p, 1)
+    await act(async () => root.render(<PanelView obj={p} />))
+    await load('blob:mock/1')
+    expect(live().getAttribute('src')).toBe('blob:mock/1')
+    expect(useMountedPngStore.getState().byPanel[p.id]?.manifest).toBe(manifest)
+    return p
+  }
+
+  it('保存回执到了，快照请求和解码期间保留原节点，旧像素不能授权几何操作', async () => {
+    const p = await beforeReceipt()
+    let deliver!: () => void
+    archive.mockImplementationOnce(() => new Promise(resolve => {
+      deliver = () => resolve({ svg: '<svg/>' })
+    }))
+    const previous = live()
+    const next = saved(p)
+    await act(async () => root.render(<PanelView obj={next} />))
+    expect(archive).toHaveBeenCalledOnce()
+    expect(live()).toBe(previous)
+    expect(exactPanelManifest(useRenderStore.getState(), next)).toBeNull()
+    await act(async () => deliver())
+    expect(live()).toBe(previous)
+    expect(hidden()?.getAttribute('src')).toBe('blob:mock/2')
+    expect(exactPanelManifest(useRenderStore.getState(), next)).toBeNull()
+    await load('blob:mock/2')
+    expect(live()).not.toBe(previous)
+    expect(live().getAttribute('src')).toBe('blob:mock/2')
+    expect(exactPanelManifest(useRenderStore.getState(), next)).toBe(manifest)
+  })
+
+  it('存档请求取消后，同一 PNG 字节不触发第二次 load，仍应恢复已上屏的几何', async () => {
+    const p = await beforeReceipt()
+    const original = live()
+    await act(async () => root.render(<PanelView obj={saved(p)} />))
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBeNull()
+    // HTTP 引擎用 data URL，同一组编辑回到同一份字节时 src 不变。
+    vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:mock/1')
+    await act(async () => root.render(<PanelView obj={p} />))
+    expect(archive.mock.calls[0][3].aborted).toBe(true)
+    expect(live()).toBe(original)
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBe(manifest)
+  })
+
+  it('旧快照迟到时，撤销后的保存请求都不能续接上一张位图', async () => {
+    const p = await beforeReceipt()
+    let deliver!: () => void
+    archive.mockImplementationOnce(() => new Promise(resolve => {
+      deliver = () => resolve({ svg: '<svg/>' })
+    }))
+    const previous = live()
+    await act(async () => root.render(<PanelView obj={saved(p)} />))
+    expect(live()).toBe(previous)
+    const changed = saved({ ...p, overrides: [] })
+    await act(async () => root.render(<PanelView obj={changed} />))
+    expect(archive.mock.calls[0][3].aborted).toBe(true)
+    expect(imgs()).toHaveLength(0)
+    await act(async () => deliver())
+    expect(imgs()).toHaveLength(0)
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('切换文档后，同 id 同编辑不能复用上次打开时的像素，旧 URL 及时回收', async () => {
+    const p = await beforeReceipt()
+    const seq = useDocumentStore.getState().loadSeq
+    try {
+      await act(async () => {
+        useDocumentStore.setState({ loadSeq: seq + 1 })
+        root.render(<PanelView obj={saved(p)} />)
+      })
+      expect(imgs()).toHaveLength(0)
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock/1')
+    } finally {
+      await act(async () => useDocumentStore.setState({ loadSeq: seq }))
+    }
+  })
+
+  it('同一文档同源文件的另一面板在读快照时不能借用上一面板的像素', async () => {
+    const p = await beforeReceipt()
+    await act(async () => root.render(<PanelView obj={saved({ ...p, id: 'p2' })} />))
+    expect(imgs()).toHaveLength(0)
+  })
+
+  it('服务器拒绝快照后不能一直用旧图冒充存档', async () => {
+    const p = await beforeReceipt()
+    archive.mockRejectedValueOnce(new Error('gone'))
+    await act(async () => root.render(<PanelView obj={saved(p)} />))
+    expect(archive).toHaveBeenCalledOnce()
+    expect(imgs()).toHaveLength(0)
+    expect(container.textContent).toContain('近似预览')
+  })
+
   it('新位图未加载时，旧位图持续可见，不能在淡出计时结束后露空白', async () => {
     vi.useFakeTimers()
     const p = panel()

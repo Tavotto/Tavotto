@@ -1,4 +1,5 @@
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
+import type { PreviewOwner } from '@/lib/previewOwner'
 import { chartRequestIdentity, chartSourceFields } from '@/lib/chartSource'
 import { adoptionGuardOf, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, isSourceBackedZeroEdit, isAdoptedPanel } from '@/lib/artifactValidation'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -73,7 +74,7 @@ import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useRuntimePreview } from '@/hooks/useRuntimePreview'
 import { useFigureSnapshotPreview } from '@/hooks/useFigureSnapshotPreview'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
-import { figureOriginFields, figureOriginFor, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
+import { figureOriginFields, figureOriginFor, sameFigureInputs, sameFigureOrigin, validFigureOrigin, validFigureSnapshot } from '@/lib/figureSnapshot'
 import { useDisplayedExactManifest, useMountedSvgStore } from '@/store/mountedSvgStore'
 import { useMountedPngStore } from '@/store/mountedPngStore'
 import { reattachPreview, settleFailedAuthority, settleUnbackedCommit } from '@/store/svgPreviewStore'
@@ -127,6 +128,13 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 const badge = (key: string) => translate(`panelBadge.${key}`, { ns: 'workspace' })
 
 export function PanelView({ obj }: { obj: PanelObject }) {
+  // 双缓冲只在同一次打开、同一张面板内复用。文档重装时文件名和面板 id 都
+  // 可能复用，旧请求和 blob 必须随旧节点一起退出。
+  const owner = useDocumentPreviewOwner(obj)
+  return <PanelContent key={JSON.stringify([owner.key, obj.id, obj.fileId])} obj={obj} owner={owner} />
+}
+
+function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner }) {
   perfCount('render.PanelView')
   // 订阅界面语言：本组件被 memo 的 ObjectView 包着，切语言时父级不会重渲染它（#2920）
   useLocale()
@@ -143,11 +151,10 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   void bakedCurrent
   const editing = useUiStore((s) => s.elementPanelId === obj.id)
   const archiveDisplay = !editing && !engineTransport() && hasFigureSnapshotPreview(obj)
-  const archivePreview = useFigureSnapshotPreview(obj, archiveDisplay)
+  const archivePreview = useFigureSnapshotPreview(obj, archiveDisplay, owner)
   // 正文归属：A 的排版在 B 里打开时，渲染 store 里同 fileId / 同 overrides 的
   // B 渲染与 A 共用一个键。显示只能收**正文所属项目**发出的那份——否则 A 的画布
   // 会静默显示 B 的同名图（位图链路早已按 owner.pj 拒收，SVG 这条也得同口径）。
-  const owner = useDocumentPreviewOwner(obj)
   // 自己那份变体的渲染态（同文件的另一个副本有它自己的一份，互不相干）。
   // `render` 保持不筛项目：PNG 链路有自己的归属闸（请求按 owner.pj 发、响应与
   // `render.projectId` 比对）；**显示**（SVG 与退路）只收正文所属项目的那份。
@@ -241,7 +248,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const pngRender = previewRenderForProject(useExactPanelRender(obj), owner.pj)
   const pngSource = pngRender?.manifest ?? null
   const renderRev = pngRender?.rev ?? 0
-  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng && !siblingFallback, renderRev, pngSource)
+  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng && !siblingFallback, renderRev, pngSource, owner)
   // 位图与配对 SVG 渲染必须在同一项目里（document owner ≠ 活动项目时，PNG 按文档归属
   // 项目取、渲染按活动项目落账——不一致就不收，退 SVG / 近似角标）
   const pngIsCurrent = pngSource !== null && pngBlob.source === pngSource && pngBlob.fileId === obj.fileId &&
@@ -295,7 +302,16 @@ export function PanelView({ obj }: { obj: PanelObject }) {
         : runtime
           ? (runtimePreview.url ?? (runtimePreview.failed ? panelSrc(obj.fileId, kind, bucket, mtime) : null))
           : panelSrc(obj.fileId, kind, bucket, mtime)
-  const src = (useEnginePng && enginePng) || fileSrc || ''
+  // 保存回执把当前位图换成归档 SVG。请求发出到 blob URL 就绪之间不能卸掉
+  // 已经解码的 <img>。只续接本次打开、同一面板同一输入真正上屏的图，
+  // 不用磁盘原图或别的副本填空。归档开始接管时仍立即撤销位图几何。
+  const painted = useRef<{ panel: PanelObject; variant: string; url: string } | null>(null)
+  const prior = painted.current
+  const waitingForArchive = archiveDisplay && (archivePreview.loading || !!archivePreview.url) &&
+    prior !== null && prior.variant === docKey && validFigureSnapshot(obj.figureSnapshot, obj.fileId) &&
+    sameFigureInputs(prior.panel, obj)
+  const handoff = waitingForArchive && archivePreview.loading ? prior.url : null
+  const src = (useEnginePng && enginePng) || fileSrc || handoff || ''
   // `/api/render` 在候选后端下会以 503 表达背压（child 队列满）；<img> 只看得到「失败」，
   // 有界重试同一地址（`lib/imgRetry`），blob / 磁盘原件失败不在此列
   const retry = useRetryingSrc(src)
@@ -338,27 +354,36 @@ export function PanelView({ obj }: { obj: PanelObject }) {
     engineSvgStandby ??
     (src || bitmapOnly || foreignStandby ? null : (displayRender?.svg ?? null))
   const showSvg = inlineSvg != null
+  useLayoutEffect(() => {
+    if (showSvg || (!waitingForArchive && (!useEnginePng || !enginePng || painted.current?.url !== enginePng))) {
+      painted.current = null
+    }
+  }, [showSvg, waitingForArchive, useEnginePng, enginePng])
   const loadedPngUrl = useRef<string | null>(null)
   const currentPngUrl = pngIsCurrent ? pngBlob.url : null
   useLayoutEffect(() => {
     const store = useMountedPngStore.getState()
     if (showSvg || !useEnginePng) {
-      loadedPngUrl.current = null
-      store.clear(panelId)
+      // 等待中若回执被撤销，原节点和 data URL 都没变，浏览器不会再触发 load。
+      if (!waitingForArchive) loadedPngUrl.current = null
+      // clear 会让几何读取回退到矢量清单。仍显示 PNG 时两套度量可能不同，
+      // 等到保存的 SVG 真正切入 DOM 才允许这条回退。
+      if (waitingForArchive) store.show(panelId, docKey, renderRev, pngSource, null)
+      else store.clear(panelId)
     } else {
       store.show(panelId, docKey, renderRev, pngSource, currentPngUrl)
     }
     return () => store.clear(panelId)
-  }, [showSvg, useEnginePng, panelId, docKey, renderRev, pngSource, currentPngUrl])
+  }, [showSvg, useEnginePng, waitingForArchive, panelId, docKey, renderRev, pngSource, currentPngUrl])
   const pngManifest = pngIsCurrent ? pngBlob.manifest : null
   useLayoutEffect(() => {
     // A cached data URL can stay identical across revisions: it is already decoded.
-    if (!showSvg && pngIsCurrent && pngBlob.url && loadedPngUrl.current === pngBlob.url) {
+    if (!showSvg && useEnginePng && pngIsCurrent && pngBlob.url && loadedPngUrl.current === pngBlob.url) {
       useMountedPngStore.getState().loaded(panelId, {
         key: docKey, rev: renderRev, source: pngSource, url: pngBlob.url, manifest: pngManifest,
       })
     }
-  }, [showSvg, pngIsCurrent, pngBlob.url, pngManifest, panelId, docKey, renderRev, pngSource])
+  }, [showSvg, useEnginePng, pngIsCurrent, pngBlob.url, pngManifest, panelId, docKey, renderRev, pngSource])
   // 同一份字符串 = 同一个 `{__html}` 对象：否则每次重渲都会原样重写 innerHTML，把挂在节点上的
   // 拖动预览抹掉（松手弹回原位，见 `lib/useHtmlMarkup`）。hook 必须在任何提前 return 之前调用
   // 换一版时先把新图里的位图解码好再换（松手后「整张图糊一下」，见 `lib/useDecodedSvg`）
@@ -468,7 +493,13 @@ export function PanelView({ obj }: { obj: PanelObject }) {
                 failure?.src === url && failure.fileId === obj.fileId ? null : failure,
               )
               loadedPngUrl.current = url
-              if (pngIsCurrent && url === pngBlob.url) {
+              if (useEnginePng && url === enginePng && pngBlob.variant === docKey && owner.still()) {
+                painted.current = { panel: obj, variant: docKey, url }
+              } else if (archiveDisplay && url === archivePreview.url) {
+                painted.current = null
+                useMountedPngStore.getState().clear(panelId)
+              }
+              if (useEnginePng && pngIsCurrent && url === pngBlob.url) {
                 useMountedPngStore.getState().loaded(panelId, {
                   key: docKey, rev: renderRev, source: pngSource, url, manifest: pngManifest,
                 })
@@ -509,6 +540,7 @@ function useEnginePngBlob(
   enabled: boolean,
   rev: number,
   source: Manifest | null,
+  owner: PreviewOwner,
 ): { url: string | null; manifest: Manifest | null; source: Manifest | null; fileId: string | null; variant: string | null; rev: number; failed: boolean; chartRequest: string | null; pj: string | null; figureOrigin?: FigureOrigin } {
   // `variant` 记的是 `url` 那张图**按哪组 overrides**出的：消费方靠它分辨
   // 「暂挂的上一张」与「就是当前这版」。`failed` = 最近一次取图以失败告终
@@ -531,7 +563,6 @@ function useEnginePngBlob(
   const urlRef = useRef<string | null>(null)
   // 依赖用变体串而不是 overrides 数组：数组每次 commit 都是新引用
   const variant = renderKeyOf(obj)
-  const owner = useDocumentPreviewOwner(obj)
   const activeOwner = owner.still()
   const { fileId, overrides } = obj
 

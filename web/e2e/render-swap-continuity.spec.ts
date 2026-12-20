@@ -116,53 +116,88 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   const applied = page.waitForResponse(r => r.url().includes('/api/engine/render') && r.ok() &&
     r.request().postDataJSON().patches.some((p: { gid: string; prop: string; value: number }) =>
       p.gid === 'axes_0.title' && p.prop === 'fontsize' && String(p.value) === edited))
-  await size.fill(edited)
-  await size.press('Enter')
-  await applied
-  await expect(ready).toHaveCount(1)
-  await page.locator('[data-context-back]').click()
-  const panel = page.locator('[data-object-id]')
-  await expect(panel).toHaveCount(1)
-  const display = panel.locator('[data-display]')
-  await expect(display).toHaveAttribute('data-display', 'exact')
-  const oldKey = await display.getAttribute('data-display-key')
-  // The layout view uses a bitmap outside the inline SVG editor.
-  const visible = display.locator('img:not([aria-hidden])')
-  await expect(visible).toBeVisible()
-  await expect.poll(() => visible.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
-  const previous = await visible.getAttribute('src')
-  expect(previous).toBeTruthy()
-
-  // Use actual worker output. Only the SVG is removed, after a successful
-  // re-render of the same variant, without touching the document or the file.
-  let dropped = false
-  await page.route('**/api/engine/render**', async route => {
-    const response = await route.fetch({ timeout: 120_000 })
-    const body = await response.json()
-    if (!response.ok() || !body.svg || !body.manifest || body.preview?.mode === 'raster') {
-      return route.fulfill({ response })
+  // Capture the live PNG before the save receipt can legitimately switch the
+  // layout to the archived SVG. Hold only the handoff, never fabricate pixels.
+  let releaseSave!: () => void
+  const save = new Promise<void>(resolve => { releaseSave = resolve })
+  let releaseArchive!: () => void
+  const archive = new Promise<void>(resolve => { releaseArchive = resolve })
+  let waiting = false
+  await page.route('**/api/autosave/**', async route => {
+    if (route.request().method() === 'PUT') await save
+    await route.continue()
+  })
+  await page.route('**/api/figure-preview**', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const patches = route.request().postDataJSON().patches
+    if (patches.some((p: { gid: string; prop: string; value: number }) =>
+      p.gid === 'axes_0.title' && p.prop === 'fontsize' && String(p.value) === edited)) {
+      waiting = true
+      await archive
     }
-    dropped = true
-    delete body.svg
-    await route.fulfill({ response, json: body })
-  }, { times: 1 })
-  await panel.click({ button: 'right' })
-  await page.locator('[data-quick-item="rebuild"]').click()
-  await expect.poll(() => dropped, { timeout: 90_000 }).toBe(true)
-  await expect(panel.locator('[data-panel-render-live]')).toHaveText('渲染失败')
-  await expect(display).toHaveAttribute('data-display', 'fallback')
-  await expect(display).toHaveAttribute('data-display-key', oldKey!)
-  await expect(visible).toBeVisible()
-  expect(await visible.getAttribute('src') === previous).toBe(true)
-  await page.getByRole('button', { name: '重试渲染', exact: true }).click()
-  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 90_000 })
-  await expect(display).toHaveAttribute('data-display-key', oldKey!)
-  await panel.dblclick()
-  await expect(ready).toHaveCount(1, { timeout: 30_000 })
-  await openElementsTab(page)
-  if (await axes.getAttribute('aria-expanded') === 'false') await axes.press('ArrowRight')
-  await title.click()
-  await expect(size).toHaveValue(edited)
+    await route.continue()
+  })
+  try {
+    await size.fill(edited)
+    await size.press('Enter')
+    await applied
+    await expect(ready).toHaveCount(1)
+    await page.locator('[data-context-back]').click()
+    const panel = page.locator('[data-object-id]')
+    await expect(panel).toHaveCount(1)
+    const display = panel.locator('[data-display]')
+    await expect(display).toHaveAttribute('data-display', 'exact')
+    const oldKey = await display.getAttribute('data-display-key')
+    // The layout view uses a bitmap outside the inline SVG editor.
+    const visible = display.locator('img:not([aria-hidden])')
+    await expect(visible).toBeVisible()
+    await expect.poll(() => visible.evaluate((img: HTMLImageElement) =>
+      img.complete && img.naturalWidth > 0 && img.src.startsWith('data:image/png;base64,')),
+      { timeout: 30_000 }).toBe(true)
+    const previous = await visible.evaluateHandle((img: HTMLImageElement) => ({ img, src: img.src }))
+    const holdsPrevious = () => visible.evaluate((img: HTMLImageElement, before) =>
+      img === before.img && img.src === before.src && img.complete && img.naturalWidth > 0, previous)
+    releaseSave()
+    await expect.poll(() => waiting, { timeout: 30_000 }).toBe(true)
+    await expect(visible).toBeVisible()
+    expect(await holdsPrevious()).toBe(true)
+
+    // Use actual worker output. Only the SVG is removed, after a successful
+    // re-render of the same variant, without touching the document or the file.
+    let dropped = false
+    await page.route('**/api/engine/render**', async route => {
+      const response = await route.fetch({ timeout: 120_000 })
+      const body = await response.json()
+      if (!response.ok() || !body.svg || !body.manifest || body.preview?.mode === 'raster') {
+        return route.fulfill({ response })
+      }
+      dropped = true
+      delete body.svg
+      await route.fulfill({ response, json: body })
+    }, { times: 1 })
+    await panel.click({ button: 'right' })
+    await page.locator('[data-quick-item="rebuild"]').click()
+    await expect.poll(() => dropped, { timeout: 90_000 }).toBe(true)
+    await expect(panel.locator('[data-panel-render-live]')).toHaveText('渲染失败')
+    await expect(display).toHaveAttribute('data-display', 'fallback')
+    await expect(display).toHaveAttribute('data-display-key', oldKey!)
+    await expect(visible).toBeVisible()
+    expect(await holdsPrevious()).toBe(true)
+    releaseArchive()
+    await page.getByRole('button', { name: '重试渲染', exact: true }).click()
+    await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 90_000 })
+    await expect(display).toHaveAttribute('data-display-key', oldKey!)
+    await panel.dblclick()
+    await expect(ready).toHaveCount(1, { timeout: 30_000 })
+    await openElementsTab(page)
+    if (await axes.getAttribute('aria-expanded') === 'false') await axes.press('ArrowRight')
+    await title.click()
+    await expect(size).toHaveValue(edited)
+  } finally {
+    releaseSave()
+    releaseArchive()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
 })
 
 test('首图先于字体结果，自动重画必须落盘并在重开后保持两条曲线', async ({ app, page }) => {
