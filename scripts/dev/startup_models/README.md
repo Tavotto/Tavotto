@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 96 组，其中 19 组应通过，67 组应违反指定不变量，10 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 105 组，其中 20 组应通过，74 组应违反指定不变量，11 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [OverwriteConsent](OverwriteConsent.tla) | 69 / 39 | 同一槽位可产生新冲突，查看摘要和确认之间可以换文档。每次覆盖只授权屏幕上那一次冲突。 | [冲突操作](../../../web/src/components/documentBanner.test.tsx)、[摘要返回后切换](../../../web/src/store/saveStateMachine.test.ts) |
 | [RecentSelection](RecentSelection.tla) | 202 / 85 | 从跨项目提示、读取和丢失确认到绑定完成。允许后来一次选择失败、重开相同文档或项目切走再切回。 | [打开顺序与恢复稿](../../../web/src/store/recentOpenOwnership.test.ts)、[落盘归属](../../../web/e2e/autosave-conflict.spec.ts) |
 | [DraftRetention](DraftRetention.tla) | 1548 / 864 | 同文档、同名、同时间戳的两份副本。审阅、重新加载期间可编辑、切项目再返回、替换副本、读盘失败或空间不足。随后模拟定时器、自动测量、离开窗口或手动保存。 | [副本与自动保存](../../../web/src/store/recoveryChoice.test.ts)、[重启与写盘回执](../../../web/src/store/slowSnapshotSave.test.ts)、[双标签页](../../../web/e2e/autosave-conflict.spec.ts) |
+| [SaveAdmission](SaveAdmission.tla) | 465 / 244 | 等待绑定确认、重试、冲突按钮和排队期间可重新打开同名文档、切换项目再返回，或产生另一场冲突。返回后可主动再存一次。 | [等待确认](../../../web/src/store/documentUnconfirmedOpen.test.ts)、[项目队列](../../../web/src/store/projectSave.test.ts)、[失败按钮](../../../web/src/store/saveFailureActions.test.ts)、[浏览器实测](../../../web/e2e/autosave-conflict.spec.ts) |
 | [VectorMetrics](VectorMetrics.tla) | 65 / 36 | 两张以 PDF 定义的图。自动布局、矢量绘字、栅格化、命中框、混排段间的偏移、保存失败和退出后再调用。 | [预览与命中](../../../tests/test_preview_layout_geometry.py)、[混排落笔](../../../tests/test_mixed_math_cjk_runs.py)、[原生会话再次显示](../../../tests/bridge/test_bridge_svg_pair.py) |
 | [LayerPairing](LayerPairing.tla) | 44 / 28 | 数据底图和可拖贴图共存。区分脚本自定义方法、绘制期间临时方法以及导出中断。 | [拖动与撤销](../../../tests/test_axes_layout_collections_drag.py)、[用户方法与异常](../../../tests/test_worker_svg_pair.py) |
 
@@ -39,6 +40,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `OverwriteConsent/same-document` 和 `after-summary` 分别在等待用户确认和等待读取摘要期间换掉目标。确认时和真正执行前都要核对这条冲突的身份。
 - `RecentSelection/newer-fails` 让后一次打开失败，只有第一次读取成功。前一次不再能接管画布。`early-copy` 检查在用户确认之前移动本机稿的行为。产品测试覆盖 200、404、503 的两两组合和两个返回顺序，共 18 组。浏览器测试还检查下一笔编辑实际写入哪个文件。
 - `DraftRetention/other-tab`、`single-slot` 和 `no-space` 分别检查用户看到的版本、两个待恢复副本共存、备份写失败。`old-timer`、`measured-text` 和 `before-unload` 分开检查自动写入来源。`block-explicit` 要求确认保存仍可成功。浏览器会在真实后端运行时装入另一页写的副本，在恢复后推进页面时钟 31 秒，检查写盘次数、原稿字节和屏幕上的对象。模型把一次读改写视为原子步骤，未覆盖两个进程在本机存储的最后一次比对与写入之间同时写入。
+- `SaveAdmission/unchecked-confirm` 让 A 的保存穿过等待，写了后来才打开的排版。`coalesce-across-projects` 把切回 A 后的新保存并入已经失效的旧请求。`late-get` 让迟到的重载结果收掉新的冲突按钮。这个模型只管发请求、提示归属和已排队请求能否继续。真正写盘时的版本与副本检查见 `SaveOwnership` 和 `DraftRetention`。
 - `VectorMetrics/layout-probe` 在自动布局时提前换用 PDF 度量，影响下一次导出的轴位置。`split-label` 中首段原点相同，后面的公式因量法不同而偏移。`copied-context` 检查回调同时保留绘制函数和上下文的情形。模型区分各阶段的度量来源。实际点坐标要用真实渲染器检查。它不预言 Matplotlib 多次重跑布局会收敛到哪一个位置。
 - `LayerPairing/inspect-group` 先替换方法再判资格，普通图也会失去配对证据。跳过检查则误认脚本自定义的 `draw` 或 `can_composite`。检查器还分别验证漏掉可拖分组、把图片并入背景、成功或中断时未归还用户方法。是否确实能拖动由真实 SVG 的分组和坐标验证。
 

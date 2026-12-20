@@ -5,7 +5,7 @@
  * 后端用一个可切换故障的假 fetch：自动保存 PUT（200 / 409 / 500）与项目排版 POST（200 / 500）。
  */
 import { formatMessage, literal } from '@/i18n'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject, type TextObject } from '@/types/document'
 import { setCurrentProjectId } from '@/lib/session'
 import { forgetLayoutRevisions } from '@/lib/layoutRevision'
@@ -28,12 +28,15 @@ let layoutPost: 200 | 500 = 200
 let layoutPosts = 0
 /** 每次自动保存 PUT 的尝试（不论成败） */
 const putAttempts: string[] = []
+const attempts: string[] = []
+let readGate: Promise<void> | undefined
 
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const u = new URL(String(url), 'http://x')
   const auto = u.pathname.match(/^\/api\/autosave\/([^/]+)$/)
   if (auto) {
     const id = decodeURIComponent(auto[1])
+    attempts.push((init?.method ?? 'GET') + ' ' + id)
     if (init?.method === 'PUT') {
       putAttempts.push(id)
       if (autosavePut === 'external') return new Response(JSON.stringify({ code: 'external_change', error: 'x', revision: 'r-disk' }), { status: 409 })
@@ -43,6 +46,7 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
       return new Response(JSON.stringify({ ok: true, saved_at: 1, revision: revisionOf(String(init.body)) }))
     }
     if (init?.method === 'DELETE') return new Response('{"ok":true}')
+    if (readGate) await readGate
     const v = autosave.get(id)
     return new Response(v ?? '{}', { status: v ? 200 : 404, headers: v ? { 'X-Tavotto-Revision': revisionOf(v) } : {} })
   }
@@ -76,6 +80,7 @@ beforeEach(async () => {
   autosavePut = 200
   layoutPost = 200
   layoutPosts = 0
+  attempts.length = 0
   putAttempts.length = 0
   forgetLayoutRevisions()
   setCurrentProjectId(null)
@@ -129,6 +134,24 @@ describe('自动保存写盘失败 →「重试保存」', () => {
 })
 
 describe('「重试保存」绑定失败的那份排版', () => {
+  it('同一份重新载入后，旧的自动保存重试没有写新内容的权限', async () => {
+    autosavePut = 500
+    edit('initial')
+    await saveNow()
+    const action = ui().statusAction!
+    autosavePut = 200
+    await s().switchDocument(emptyProject(), s().documentId)
+    await saveNow()
+    putAttempts.length = 0
+    edit('current')
+    action.run()
+    // 有效的保存会同步冲刷本机副本。新编辑仍可由本次载入主动保存。
+    expect(s().dirty).toBe(true)
+    expect(putAttempts).toEqual([])
+    await saveNow()
+    expect(ids(autosave.get('d_fail'))).toEqual(['current'])
+  })
+
   it('自动保存失败后切到别的排版再点：只收掉提示，不对此刻开着的那份写盘', async () => {
     autosavePut = 500
     edit('t1')
@@ -140,10 +163,13 @@ describe('「重试保存」绑定失败的那份排版', () => {
     edit('b1') // 此刻开着的这份有内容：不核对象的话 saveNow() 会真去写它
     await saveNow() // 先把 B 自己的防抖写掉（写盘仍是 500，不会真写进去）
     const before = putAttempts.length
+    const current = ui().statusAction
+    expect(current).not.toBe(action)
+    expect(actionLabel()).toBe('重试保存')
     action.run()
     await new Promise((r) => setTimeout(r, 50))
     expect(putAttempts.length, '没有对此刻开着的排版发起写盘').toBe(before)
-    expect(ui().status).toBeNull()
+    expect(ui().statusAction).toBe(current)
   })
 
   it('⌘S 失败后切到别的排版再点：不对新排版重跑 ⌘S，说「切换了排版」', async () => {
@@ -187,6 +213,32 @@ describe('自动保存被另一个窗口的新版挡下（stale）→「存成�
     expect(ids(autosave.get(s().documentId))).toEqual(['theirs', 'mine'])
   })
 
+  it.each([409, 'external'] as const)('旧 %s 出口不能裁决重新出现的冲突', async (reason) => {
+    edit('disk')
+    await saveNow()
+    autosavePut = reason
+    edit('first')
+    await saveNow()
+    const action = ui().statusAction!
+    const previous = s().saveIssue
+    useDocumentStore.setState({ saveState: 'dirty', saveIssue: null })
+    edit('second')
+    await saveNow()
+    expect(s().saveIssue).not.toBe(previous)
+    expect(s().saveState).toBe('conflict')
+    const current = ui().statusAction
+    const before = s().doc
+    const storage = new Map(autosave)
+    const beforeClick = attempts.length
+    action.run()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(attempts.slice(beforeClick)).toEqual([])
+    expect(ui().statusAction).toBe(current)
+    expect(s().doc).toBe(before)
+    expect(s().saveState).toBe('conflict')
+    expect(autosave).toEqual(storage)
+  })
+
   it('点下去时冲突已被别处裁决：只收掉提示，不分叉、不动文档', async () => {
     edit('theirs')
     await saveNow()
@@ -204,6 +256,36 @@ describe('自动保存被另一个窗口的新版挡下（stale）→「存成�
 })
 
 describe('自动保存撞上外部修改（external）→「重新加载」', () => {
+  it('重新加载尚未返回时发生新的冲突，新按钮仍能保留新编辑', async () => {
+    edit('disk')
+    await saveNow()
+    autosavePut = 'external'
+    edit('first')
+    await saveNow()
+    const action = ui().statusAction!
+    let release!: () => void
+    readGate = new Promise<void>((resolve) => { release = resolve })
+    const before = attempts.length
+    try {
+      action.run()
+      await vi.waitFor(() => expect(attempts.slice(before)).toEqual(['GET d_fail']))
+      useDocumentStore.setState({ saveState: 'dirty', saveIssue: null })
+      edit('second')
+      autosavePut = 409
+      await saveNow()
+      const current = ui().statusAction
+      expect(actionLabel()).toBe('存成副本')
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(ui().statusAction).toBe(current)
+      expect(s().doc.objects.map((o) => o.id)).toEqual(['disk', 'first', 'second'])
+      expect(ids(autosave.get('d_fail'))).toEqual(['disk'])
+    } finally {
+      release()
+      readGate = undefined
+    }
+  })
+
   it('提示带按钮；点下去取回磁盘那版，本窗口的编辑进恢复槽位，冲突态清掉', async () => {
     edit('theirs')
     await saveNow()

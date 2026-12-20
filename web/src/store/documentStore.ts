@@ -1995,11 +1995,10 @@ function retryUnconfirmedOpen(session: BindingSession): Promise<boolean> {
   const generation = editGenerationOf(session.address.documentId)
   const run = bindOpenedProjectFile(opened).then(() => {
     // 确认的网络往返期间又编辑了：本机绑定不能留在「干净」（`bindOpenedProjectFile` 起手把它设成打开时的样子）
+    if (!bindingCoordinator.current(session) || !isCurrentDoc(session.address.documentId, session.loadSeq)) return false
     if (editGenerationOf(session.address.documentId) !== generation) markProjectFileDirtyFor(session.address.documentId)
     const ok = !unconfirmedOpens.has(session)
-    const state = useDocumentStore.getState()
-    if (ok && bindingCoordinator.current(session) && state.loadSeq === session.loadSeq
-      && state.restoreMetaIssue?.docId === session.address.documentId) {
+    if (ok && useDocumentStore.getState().restoreMetaIssue?.docId === session.address.documentId) {
       useDocumentStore.setState({ restoreMetaIssue: null })
     }
     return ok
@@ -2346,19 +2345,7 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
  * 都在同一个"队列排空"上醒来，不会并发覆盖。
  */
 export async function saveNow(): Promise<SaveState> {
-  const session = currentBindingSession()
-  const opened = session && unconfirmedOpens.get(session)
-  if (opened) {
-    await retryUnconfirmedOpen(session!)
-    if (unconfirmedOpens.has(session!)) return useDocumentStore.getState().saveState
-  }
-  if (session && bindingCoordinator.hasPending(session)) {
-    try {
-      if (!(await bindingCoordinator.retry(session))) return useDocumentStore.getState().saveState
-      if (bindingCoordinator.current(session)) useDocumentStore.setState({ restoreMetaIssue: null })
-    } catch { return useDocumentStore.getState().saveState }
-  }
-  return (await saveNowWithResult()).state
+  return (await saveWorkingCopy(false, true, 'required')).state
 }
 
 /**
@@ -2367,21 +2354,49 @@ export async function saveNow(): Promise<SaveState> {
  * （排队合并成更新的一份也算：盘上的内容只会比按下时更新），或者根本没有要写的（空文档）。
  * 「排版写成了」（时间线的「保存」点）跟 `wrote` 走，不跟 `state` 走（Codex #679）。
  */
-export async function saveNowWithResult(
+export function saveNowWithResult(
   allowEmpty = false,
   { withProject = true }: { withProject?: boolean } = {},
 ): Promise<{ state: SaveState; wrote: boolean }> {
-  // 恢复没落定时没有「要存的文档」：不举手动标志、不认领、不等写盘队列
-  if (isDocumentPlaceholder()) {
-    return { state: useDocumentStore.getState().saveState, wrote: false }
+  return saveWorkingCopy(allowEmpty, withProject, 'best-effort')
+}
+
+/** 只授权给这次载入。项目 A → B → A 或同名排版重开都不能借用旧操作。 */
+export function captureDocumentLoad() {
+  const { documentId, loadSeq } = useDocumentStore.getState()
+  const project = captureProjectEpoch()
+  return {
+    documentId, loadSeq, pj: project.pj, generation: project.generation,
+    still: () => project.still() && isCurrentDoc(documentId, loadSeq),
+  } as const
+}
+
+async function saveWorkingCopy(
+  allowEmpty: boolean,
+  withProject: boolean,
+  confirmation: 'required' | 'best-effort',
+): Promise<{ state: SaveState; wrote: boolean }> {
+  const skipped = () => ({ state: useDocumentStore.getState().saveState, wrote: false })
+  if (isDocumentPlaceholder()) return skipped()
+  const owner = captureDocumentLoad()
+  const session = currentBindingSession()
+  // 绑定确认可能等待网络。在认领排版、取消防抖、接替恢复副本之前重验。
+  // 普通 ⌘S 尽力补确认，槽位 PUT 本身还要负责修复旧编辑轴。
+  if (session && unconfirmedOpens.has(session)) {
+    await retryUnconfirmedOpen(session)
+    if (!owner.still() || (confirmation === 'required' && unconfirmedOpens.has(session))) return skipped()
   }
-  // 普通 ⌘S 走的是这里而不是 `saveNow()`：打开没确认时先补一次（尽力而为，不拦写——这一笔槽位 PUT
-  // 本身就是修轴的那一步，拦了它轴永远修不好）
-  const openSession = currentBindingSession()
-  if (openSession && unconfirmedOpens.has(openSession)) await retryUnconfirmedOpen(openSession)
+  if (confirmation === 'required' && session && bindingCoordinator.hasPending(session)) {
+    try {
+      if (!(await bindingCoordinator.retry(session)) || !owner.still()) return skipped()
+      if (bindingCoordinator.current(session)) useDocumentStore.setState({ restoreMetaIssue: null })
+    } catch { return skipped() }
+  }
+  if (!owner.still() || isDocumentPlaceholder()) return skipped()
   // 手动保存是用户的动作：显式打开的别的项目的排版，存一下就归到这个项目（与真改一笔同一档）
   claimDocumentOnEdit()
-  const id = useDocumentStore.getState().documentId
+  if (!owner.still()) return skipped()
+  const id = owner.documentId
   const before = disk.writeVersion(id).scheduled
   cancelPendingAutosave()
   if (installedRecovery) installedRecovery.review = undefined
@@ -2597,17 +2612,16 @@ export async function reloadFromDisk(opts: {
   return true
 }
 
-/** 覆盖只授权给用户看到的那一次冲突。回答确认框与补读摘要都可能跨越另一次载入。 */
-export function captureOverwriteTarget() {
-  const { documentId, loadSeq, saveIssue, saveState } = useDocumentStore.getState()
-  if (saveState !== 'conflict' || !saveIssue || saveIssue.docId !== documentId) return null
-  const pj = currentProjectId()
+/** 覆盖、重新加载、存成副本都只授权给用户看到的那一次冲突。 */
+export function captureConflictTarget() {
+  const { saveIssue, saveState } = useDocumentStore.getState()
+  const owner = captureDocumentLoad()
+  if (saveState !== 'conflict' || !saveIssue || saveIssue.docId !== owner.documentId) return null
   const current = () => {
     const now = useDocumentStore.getState()
-    return now.saveState === 'conflict' && now.saveIssue === saveIssue &&
-      now.documentId === documentId && now.loadSeq === loadSeq && currentProjectId() === pj
+    return owner.still() && now.saveState === 'conflict' && now.saveIssue === saveIssue
   }
-  return { documentId, pj, saveIssue, current }
+  return { documentId: owner.documentId, pj: owner.pj, saveIssue, current }
 }
 
 /**
@@ -2625,7 +2639,7 @@ export function captureOverwriteTarget() {
  * 一个猜出来的基线去盖。
  */
 export async function overwriteDisk(): Promise<SaveState> {
-  const target = captureOverwriteTarget()
+  const target = captureConflictTarget()
   if (!target) return useDocumentStore.getState().saveState
   const { documentId, pj, saveIssue } = target
   let revision = saveIssue.disk?.revision

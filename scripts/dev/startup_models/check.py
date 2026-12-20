@@ -236,6 +236,30 @@ def cases():
         yield "DraftRetention", tag, base | change, inv, "Settles", result
 
     base = dict(
+        BindWait=True,
+        BindLoad=True,
+        BindEpoch=True,
+        BindConflict=True,
+        BindStatus=True,
+        SplitQueue=True,
+        AllowCurrent=True,
+        DrainQueue=True,
+    )
+    inv = "OnlyRequested CurrentWorks KeepNewStatus OwnQueueSlot"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("unchecked-confirm", dict(BindWait=False), "OnlyRequested"),
+        ("reopen-same-id", dict(BindLoad=False), "OnlyRequested"),
+        ("return-to-project", dict(BindEpoch=False), "OnlyRequested"),
+        ("same-conflict-kind", dict(BindConflict=False), "OnlyRequested"),
+        ("late-get", dict(BindStatus=False), "KeepNewStatus"),
+        ("coalesce-across-projects", dict(SplitQueue=False), "OwnQueueSlot"),
+        ("refuse-current", dict(AllowCurrent=False), "CurrentWorks"),
+        ("stalled-queue", dict(DrainQueue=False), "Settles"),
+    ]:
+        yield "SaveAdmission", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,

@@ -44,7 +44,7 @@ const lastByContext = new Map<string, QueuedWrite>()
 /** 队列里还没落定的项数：0 = 空闲，这次当场开始（同步读绑定与内容，不等一个微任务） */
 let pending = 0
 
-const keyOf = (ctx: SaveContext) => JSON.stringify([ctx.documentId, ctx.loadSeq, ctx.pj, ctx.file])
+const keyOf = (ctx: SaveContext) => JSON.stringify([ctx.documentId, ctx.loadSeq, ctx.pj, ctx.generation, ctx.file])
 
 /**
  * 写回 `ctx` 那一刻绑定的项目文件。返回是否写成；**没写成时一定已经把话说完**（状态条 /

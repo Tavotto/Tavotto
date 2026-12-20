@@ -253,8 +253,6 @@ test('另一标签页换了副本，同一时间和同名的旧提示也不能�
   const restore = page.locator('[data-recovery-action="recover"]')
   const pill = page.locator('[data-doc-status-pill="recovery"]')
   await expect(pill).toBeVisible()
-  if (!(await keep.isVisible())) await pill.click()
-  await expect(keep).toBeVisible()
   // 同一 origin 的另一个标签页只写本机稿，绝不挂载第二个工作台。
   const writes: string[] = []
   page.on('request', req => {
@@ -265,6 +263,10 @@ test('另一标签页换了副本，同一时间和同名的旧提示也不能�
   const writer = await page.context().newPage()
   try {
     await writer.goto(baseURL + '/api/projects')
+    // 新标签页可能抢走焦点、关掉正在打开的浮层。先回到工作台打开旧提示，再让后台页改稿。
+    await page.bringToFront()
+    if (!(await keep.isVisible())) await pill.click()
+    await expect(keep).toBeVisible()
     for (const [action, x] of [[keep, 3], [restore, 4]] as const) {
       const raw = JSON.stringify(version(x))
       await writer.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key, raw })
@@ -286,5 +288,110 @@ test('另一标签页换了副本，同一时间和同名的旧提示也不能�
   } finally {
     await page.clock.resume()
     await writer.close()
+  }
+})
+
+test('A 保存等待项目确认期间切到 B 的恢复稿，旧确认不能让 B 落盘', async ({ app, page }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const home = await newBlank(page)
+  const projects = await page.request.get(baseURL + '/api/projects')
+  expect(projects.ok()).toBe(true)
+  const { default: pj } = await projects.json() as { default: string }
+  expect(pj).toBeTruthy()
+  const id = 'd_review'
+  const name = 'Second review'
+  const first = 'FirstNamed'
+  const key = 'tavotto.recovery.' + id
+  const path = '/api/autosave/' + id
+  const url = baseURL + path + '?pj=' + encodeURIComponent(pj)
+  const version = (mark: string, docName: string) => ({
+    schema: 3, project: { id: mark === 'first' ? 'first' : id, name: docName }, createdAt: 1756800000000, updatedAt: 1756800000000,
+    activeCanvasId: 'c_1',
+    canvases: [{ id: 'c_1', name: 'Page', page: { w: 225, h: 110 }, guides: [], objects: [
+      { id: 't_' + mark, x: 10, y: 10, w: 25, h: 7, type: 'text', text: mark, sizePt: 9, bold: false, color: '#000', align: 'left' },
+    ] }],
+  })
+  const named = version('first', first)
+  named.canvases[0].objects = []
+  const initial = await page.request.post(baseURL + '/api/layouts/' + first + '?target=project&pj=' + encodeURIComponent(pj),
+    { data: named })
+  expect(initial.ok()).toBe(true)
+  expect((await page.request.put(url + '&base_revision=absent', { data: version('disk', name) })).ok()).toBe(true)
+  const pending = JSON.stringify(version('local', name))
+  await page.evaluate(({ id, name, key, pj, pending }) => {
+    const list = JSON.parse(localStorage.getItem('tavotto.docIndex') ?? '[]')
+    localStorage.setItem('tavotto.docIndex', JSON.stringify([
+      { id, name, projectId: pj, savedAt: Date.now(), objects: 1 }, ...list,
+    ]))
+    localStorage.setItem(key, pending)
+  }, { id, name, key, pj, pending })
+
+  const homeSaved = page.waitForResponse((r) =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/autosave/' + home && r.ok())
+  await addOne(page, 'Fig2_correlation.pdf')
+  await homeSaved
+  let phase: 'offline' | 'saving' | 'released' = 'offline'
+  let failed = 0
+  let held = false
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route(u => u.pathname.startsWith('/api/layout-session/project-file/') && u.pathname.endsWith('/confirm'), async route => {
+    if (phase === 'offline') {
+      failed++
+      await route.fulfill({ status: 503, json: { error: 'down' } })
+    } else {
+      if (phase === 'saving') {
+        held = true
+        await gate
+      }
+      await route.continue()
+    }
+  })
+  const stage = page.locator('[data-canvas-stage]')
+  try {
+    await page.locator('[data-document-menu]').click()
+    await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
+    const open = page.getByRole('dialog')
+    await open.getByRole('button', { name: new RegExp(first) }).click()
+    await expect(open).toBeHidden()
+    await expect(stage.locator('[data-object-id]')).toHaveCount(0)
+    await expect.poll(() => failed).toBe(1)
+    phase = 'saving'
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect.poll(() => held).toBe(true)
+    await page.locator('[data-document-menu]').click()
+    const snapshot = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === path && r.ok())
+    await page.getByRole('menuitem').filter({ hasText: name + ' · ' }).click()
+    await snapshot
+    await expect(stage.locator('[data-object-id="t_disk"]')).toBeVisible()
+    const before = await page.request.get(url)
+    expect((await before.json()).canvases[0].objects[0].id).toBe('t_disk')
+    const restore = page.locator('[data-recovery-action="recover"]')
+    if (!(await restore.isVisible())) await page.locator('[data-doc-status-pill="recovery"]').click()
+    await restore.click()
+    await expect(stage.locator('[data-object-id="t_local"]')).toBeVisible()
+    const writes: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'PUT' && new URL(req.url()).pathname === path) {
+        writes.push(req.postDataJSON().canvases[0].objects[0]?.id)
+      }
+    })
+    phase = 'released'
+    release()
+    await expect(page.getByText(/按下保存之后切换了排版或项目/).first()).toBeVisible()
+    const after = await page.request.get(url)
+    expect(writes).toEqual([])
+    expect((await after.body()).equals(await before.body())).toBe(true)
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(pending)
+    // 真正按在 B 上的保存可以写入。
+    const accepted = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === path && r.ok())
+    await page.keyboard.press('ControlOrMeta+s')
+    await accepted
+    expect(writes).toEqual(['t_local'])
+    expect((await (await page.request.get(url)).json()).canvases[0].objects[0].id).toBe('t_local')
+  } finally {
+    release()
   }
 })

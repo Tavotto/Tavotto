@@ -971,7 +971,7 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   const { state } = await saveNowWithResult()
   // 「还是同一份排版、同一个项目」：**不比绑定的文件**——这一刻的冲刷本来就可能第一次把工作副本写进项目、建立绑定
   const cur = useDocumentStore.getState()
-  if (cur.documentId !== ctx.documentId || cur.loadSeq !== ctx.loadSeq || currentProjectId() !== ctx.pj) {
+  if (!ctx.still()) {
     reportSaveSkipped(ctx)
     return
   }
@@ -1039,9 +1039,9 @@ async function runLegacyManualSave(): Promise<void> {
   // 按下 ⌘S 那一刻的排版 / 项目 / 绑定：整条链只用它（`saveContext.ts`）
   const ctx = captureSaveContext()
   const { state, wrote } = await saveNowWithResult()
-  // saveNow 途中切走了：本机那一份（入口那份）已经照常落盘，项目文件这一步不再做——
-  // 此刻开着的是另一份，写它、给它弹「存进项目」都不是用户要的；没写进项目要说出来
-  if (ctx.pj !== null && !stillCurrent(ctx)) {
+  // 在绑定确认时就切走，可能连本机写入都还没开始。已写成的本机快照只记在原排版名下。
+  if (!stillCurrent(ctx)) {
+    if (ctx.pj === null && wrote) emitLayoutSaved('local', { moment: ctx.moment })
     reportSaveSkipped(ctx)
     return
   }

@@ -182,6 +182,8 @@ order: 200
   （`rememberLayoutName`，前端不复刻净化规则）；**保存上下文**（`store/saveContext.ts`，ADR 0096 §四之四）：
   ⌘S / 另存为 / 打开在入口 `captureSaveContext()` 一次，链上每个 await 之后作用于此刻界面的事先过
   `stillCurrent(ctx)`，否则报「没写成 / 没打开」；新增 await 点要登记进那张清单并进参数化用例；
+  工作副本保存与显式保存共用 `captureDocumentLoad()`，等绑定确认之后、动当前副本之前复核项目代次与载入代次。
+  同项目切走再返回时，新保存不得并入旧队列项。失败重试绑定到原载入，冲突裁决还须匹配原 `saveIssue`。
   写成之后判「途中改没改过」（`projectFileSnapshot()`）比的是**被提交那份排版自己的编辑代次**，
   不拿此刻开着的文档去比；代次与上面的 `dirty` 同源（只在 `markProjectFileDirty()` 里前进，
   派生同步 / 载入 / 换文档不算），不另写判据；对话框 await 之后的界面变更一律

@@ -576,6 +576,10 @@ describe('⌘S 链上每个 await 点之后切走', () => {
       edit('other')
     },
     换项目: () => setCurrentProjectId('pjB'),
+    切回原项目: () => {
+      setCurrentProjectId('pjB')
+      setCurrentProjectId('pjA')
+    },
     同一份重新载入: () => s().switchDocument(s().buildProject(), 'd_save'),
     另存为改绑: () => bind({ ...B_FILE, revision: 'rev-b' }),
   }
@@ -626,6 +630,28 @@ describe('⌘S 链上每个 await 点之后切走', () => {
       expect(useUiStore.getState().statusTone).toBe('error')
       expect(statusText()).toContain('没有写入项目里的 tavottofile/排版一.json')
     }
+  })
+
+  it('切走后再回原项目：旧队列项退出，本次明确按下的保存仍会写成', async () => {
+    bind()
+    edit('t1')
+    const release = hold('layout')
+    const first = runManualSave()
+    await tick()
+    edit('t2')
+    const stale = runManualSave()
+    await tick()
+    switches.切回原项目()
+    edit('t3')
+    const current = runManualSave()
+    await tick()
+    expect(requests).toHaveLength(1)
+    release()
+    await Promise.all([first, stale, current])
+    expect(requests).toHaveLength(2)
+    expect(JSON.parse(projectFiles.get('排版一')!).canvases[0].objects.map((o: TextObject) => o.id))
+      .toEqual(['t1', 't2', 't3'])
+    expect(s().projectFile?.dirty).toBe(false)
   })
 
   it('排着一次时另存为改绑，再按 ⌘S：新的那次自成一项写进新文件，不被并进旧的那项一起跳过', async () => {

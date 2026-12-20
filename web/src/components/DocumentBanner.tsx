@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Ellipsis, TriangleAlert } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { formatTime } from '@/i18n/format'
-import { captureOverwriteTarget, overwriteDisk, reloadFromDisk } from '@/store/documentStore'
+import { captureConflictTarget, overwriteDisk, reloadFromDisk } from '@/store/documentStore'
 import { msg } from '@/i18n'
 import { askConfirm, useUiStore } from '@/store/uiStore'
 import { Button } from './ui/Button'
@@ -96,7 +96,7 @@ export function ConflictActions({ onAction }: { onAction?: () => void }) {
  * 等用户回答的那段时间里冲突可能已经被别处裁决了（另一颗按钮、换了文档）：回答之后仍是用户刚确认的那次冲突才覆盖，否则什么都不做。
  */
 async function confirmOverwriteDisk(): Promise<boolean> {
-  const target = captureOverwriteTarget()
+  const target = captureConflictTarget()
   if (!target) return false
   const stale = target.saveIssue.kind === 'stale'
   const ok = await askConfirm({
