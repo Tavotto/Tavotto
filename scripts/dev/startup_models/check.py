@@ -323,6 +323,34 @@ def cases():
         yield "DocumentExchange", tag, base | change, inv, "Settles", result
 
     base = dict(
+        CheckProject=True,
+        CheckFile=True,
+        CheckRevision=True,
+        CheckSession=True,
+        CheckQueued=True,
+        PropagateOwn=True,
+        PropagateForeign=False,
+        KeepDirty=True,
+        ContinueLocal=True,
+        Dispatch=True,
+    )
+    inv = "OnlyCurrent EditsRemain NoRetarget OwnSuccessor IndependentSlot NoFalseSuccess"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("other-project", dict(CheckProject=False), "OnlyCurrent"),
+        ("other-file", dict(CheckFile=False), "OnlyCurrent"),
+        ("other-revision", dict(CheckRevision=False), "OnlyCurrent"),
+        ("old-load", dict(CheckSession=False), "OnlyCurrent"),
+        ("retarget-at-dispatch", dict(CheckQueued=False), "NoRetarget"),
+        ("inherit-foreign-revision", dict(PropagateForeign=True), "NoRetarget"),
+        ("lose-own-revision", dict(PropagateOwn=False), "OwnSuccessor"),
+        ("hide-edits", dict(KeepDirty=False), "EditsRemain"),
+        ("drop-local", dict(ContinueLocal=False), "IndependentSlot"),
+        ("block-dispatch", dict(Dispatch=False), "Settles"),
+    ]:
+        yield "ProjectWriteQueue", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,
