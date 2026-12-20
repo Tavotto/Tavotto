@@ -275,6 +275,8 @@
     "overwriteConfirmTitle": "Remplacer la copie sur le disque par la version de cette fenêtre ?",
     "recover": "Récupérer",
     "recoveryBody": "{{name}} · {{canvases}} canevas · {{objects}} objets · enregistrée {{time}}",
+    "recoveryChanged": "La copie locale a changé. Le canevas reste intact. Vérifiez la nouvelle copie et choisissez à nouveau.",
+    "recoveryUnavailable": "Impossible d’utiliser cette copie. Enregistrez la mise en page actuelle sous un autre nom, puis réessayez.",
     "recoveryTitle": "Modifications non récupérées",
     "reload": "Recharger",
     "retry": "Réessayer d’enregistrer",

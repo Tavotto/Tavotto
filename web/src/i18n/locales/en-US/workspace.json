@@ -264,6 +264,8 @@
     "overwriteConfirmTitle": "Overwrite the copy on disk with this window’s version?",
     "recover": "Recover",
     "recoveryBody": "{{name}} · {{canvases}} canvases · {{objects}} objects · saved {{time}}",
+    "recoveryChanged": "The local copy changed. Your canvas is unchanged. Review the new copy and choose again.",
+    "recoveryUnavailable": "Couldn’t use this copy. Save the current layout under a new name, then try again.",
     "recoveryTitle": "Unrecovered edits",
     "reload": "Reload",
     "retry": "Retry save",

@@ -253,6 +253,8 @@
     "overwriteConfirmTitle": "ディスク上のファイルをこのウィンドウの内容で上書きしますか？",
     "recover": "復元",
     "recoveryBody": "{{name}} · {{canvases}} 枚のキャンバス · {{objects}} 個のオブジェクト · 保存日時 {{time}}",
+    "recoveryChanged": "ローカルコピーが変わりました。キャンバスはそのままです。新しいコピーを確認して選び直してください。",
+    "recoveryUnavailable": "このコピーを処理できません。現在のレイアウトに別の名前を付けて保存し、もう一度お試しください。",
     "recoveryTitle": "復元されていない編集があります",
     "reload": "再読み込み",
     "retry": "保存を再試行",

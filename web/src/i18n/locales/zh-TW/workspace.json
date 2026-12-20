@@ -253,6 +253,8 @@
     "overwriteConfirmTitle": "要以這個視窗的版本覆寫磁碟上的檔案嗎？",
     "recover": "復原",
     "recoveryBody": "{{name}} · {{canvases}} 張畫布 · {{objects}} 個物件 · 儲存於 {{time}}",
+    "recoveryChanged": "本機副本已更換，畫布未變更。請核對新副本後再選一次。",
+    "recoveryUnavailable": "暫時無法處理這份副本。請先另存目前的排版，再試一次。",
     "recoveryTitle": "有尚未復原的編輯",
     "reload": "重新載入",
     "retry": "重試儲存",

@@ -200,3 +200,91 @@ test('最近排版连续打开两项，迟到的第一份不能接管画布、�
   expect(final.ok()).toBe(true)
   expect((await final.json()).canvases[0].objects.map((o: { fileId: string }) => o.fileId)).toEqual(['Fig1_kinetics.pdf'])
 })
+
+test('另一标签页换了副本，同一时间和同名的旧提示也不能丢弃或直接恢复新稿', async ({ app, page }) => {
+  const { baseURL } = await app()
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const home = await newBlank(page)
+  const projects = await page.request.get(baseURL + '/api/projects')
+  expect(projects.ok()).toBe(true)
+  const { default: pj } = await projects.json() as { default: string }
+  expect(pj).toBeTruthy()
+  const id = 'd_two_tabs'
+  const name = 'Recovery review'
+  const key = 'tavotto.recovery.' + id
+  const path = '/api/autosave/' + id
+  const url = baseURL + path + '?pj=' + encodeURIComponent(pj)
+  const at = 1756800000000
+  const version = (x: number) => ({
+    schema: 3, project: { id, name }, createdAt: at, updatedAt: at, activeCanvasId: 'c_1',
+    canvases: [{ id: 'c_1', name: 'Page', page: { w: 225, h: 110 }, guides: [], objects: [
+      { id: 't_' + x, x, y: 10, w: 25, h: 7, type: 'text', text: 'A', sizePt: 9, bold: false, color: '#000', align: 'left' },
+    ] }],
+  })
+  expect((await page.request.put(url + '&base_revision=absent', { data: version(1) })).ok()).toBe(true)
+  await page.evaluate(({ id, name, key, pj, pending }) => {
+    const list = JSON.parse(localStorage.getItem('tavotto.docIndex') ?? '[]')
+    localStorage.setItem('tavotto.docIndex', JSON.stringify([
+      { id, name, projectId: pj, savedAt: Date.now(), objects: 1 }, ...list,
+    ]))
+    localStorage.setItem(key, pending)
+  }, { id, name, key, pj, pending: JSON.stringify(version(2)) })
+  const saved = page.waitForResponse((r) =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/autosave/' + home && r.ok())
+  await addOne(page, 'Fig2_correlation.pdf')
+  await saved
+  await page.locator('[data-document-menu]').click()
+  // 打开后会落一次当前快照，以下只比较用户审阅期间磁盘上的那份。
+  const snapshot = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === path && r.ok())
+  await page.getByRole('menuitem').filter({ hasText: name + ' · ' }).click()
+  await snapshot
+  // 等当前主稿的自动测高完成。固定前端时钟，恢复后再跨过自动保存窗口。
+  await page.clock.pauseAt(start + 120_000)
+  const original = await page.request.get(url)
+  expect(original.ok()).toBe(true)
+  const before = await original.body()
+  expect((await original.json()).canvases[0].objects[0].id).toBe('t_1')
+  const current = page.locator('[data-canvas-stage] [data-object-id="t_1"] [data-text-body]')
+  await expect(current).toBeVisible()
+  const keep = page.locator('[data-recovery-action="keep-main"]')
+  const restore = page.locator('[data-recovery-action="recover"]')
+  const pill = page.locator('[data-doc-status-pill="recovery"]')
+  await expect(pill).toBeVisible()
+  if (!(await keep.isVisible())) await pill.click()
+  await expect(keep).toBeVisible()
+  // 同一 origin 的另一个标签页只写本机稿，绝不挂载第二个工作台。
+  const writes: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'PUT' && new URL(req.url()).pathname === path) {
+      writes.push(req.postDataJSON().canvases[0].objects[0]?.id)
+    }
+  })
+  const writer = await page.context().newPage()
+  try {
+    await writer.goto(baseURL + '/api/projects')
+    for (const [action, x] of [[keep, 3], [restore, 4]] as const) {
+      const raw = JSON.stringify(version(x))
+      await writer.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key, raw })
+      await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBe(raw)
+      await action.click()
+      expect(await writer.evaluate(key => localStorage.getItem(key), key)).toBe(raw)
+      await expect(current).toBeVisible()
+      await expect(page.locator('[data-recovery-review="changed"]')).toBeVisible()
+    }
+    await restore.click()
+    await expect(page.locator('[data-canvas-stage] [data-object-id="t_4"] [data-text-body]')).toBeVisible()
+    await page.clock.fastForward(31_000)
+    await page.clock.runFor(64)
+    const after = await page.request.get(url)
+    expect(after.ok()).toBe(true)
+    expect(writes).toEqual([])
+    expect((await after.body()).equals(before)).toBe(true)
+    expect(await writer.evaluate(key => localStorage.getItem(key), key)).toBe(JSON.stringify(version(4)))
+  } finally {
+    await page.clock.resume()
+    await writer.close()
+  }
+})

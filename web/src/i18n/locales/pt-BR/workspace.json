@@ -275,6 +275,8 @@
     "overwriteConfirmTitle": "Substituir a cópia no disco pela versão desta janela?",
     "recover": "Recuperar",
     "recoveryBody": "{{name}} · {{canvases}} pranchetas · {{objects}} objetos · salvo {{time}}",
+    "recoveryChanged": "A cópia local mudou. A tela permanece igual. Confira a nova cópia e escolha novamente.",
+    "recoveryUnavailable": "Não foi possível usar esta cópia. Salve o layout atual com outro nome e tente novamente.",
     "recoveryTitle": "Edições não recuperadas",
     "reload": "Recarregar",
     "retry": "Tentar salvar novamente",

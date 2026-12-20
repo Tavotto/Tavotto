@@ -205,6 +205,36 @@ def cases():
     ]:
         yield "RecentSelection", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        ReviewBytes=True,
+        ReviewLoad=True,
+        CheckEdit=True,
+        CheckEpoch=True,
+        RequireBackup=True,
+        KeepBoth=True,
+        ClearOldTimer=True,
+        AllowChoice=True,
+        GuardMeasure=True,
+        GuardLeave=True,
+        HonorSave=True,
+    )
+    inv = "OnlyDisplayed FreshReload KeepMine KeepOther NoImplicitSave ExplicitSave Useful"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("other-tab", dict(ReviewBytes=False), "OnlyDisplayed"),
+        ("old-button", dict(ReviewLoad=False), "OnlyDisplayed"),
+        ("edit-during-reload", dict(CheckEdit=False), "FreshReload"),
+        ("return-to-project", dict(CheckEpoch=False), "FreshReload"),
+        ("no-space", dict(RequireBackup=False), "KeepMine"),
+        ("single-slot", dict(KeepBoth=False), "KeepOther"),
+        ("old-timer", dict(ClearOldTimer=False), "NoImplicitSave"),
+        ("measured-text", dict(GuardMeasure=False), "NoImplicitSave"),
+        ("before-unload", dict(GuardLeave=False), "NoImplicitSave"),
+        ("block-explicit", dict(HonorSave=False), "ExplicitSave"),
+        ("refuse-all", dict(AllowChoice=False), "Useful"),
+    ]:
+        yield "DraftRetention", tag, base | change, inv, "Settles", result
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""

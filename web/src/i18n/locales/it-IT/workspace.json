@@ -275,6 +275,8 @@
     "overwriteConfirmTitle": "Vuoi sovrascrivere la copia su disco con la versione di questa finestra?",
     "recover": "Recupera",
     "recoveryBody": "{{name}} · {{canvases}} tele · {{objects}} oggetti · salvato {{time}}",
+    "recoveryChanged": "La copia locale è cambiata. L’area di disegno è rimasta invariata. Verifica la nuova copia e scegli di nuovo.",
+    "recoveryUnavailable": "Impossibile usare questa copia. Salva il layout attuale con un altro nome e riprova.",
     "recoveryTitle": "Modifiche non recuperate",
     "reload": "Ricarica",
     "retry": "Riprova a salvare",

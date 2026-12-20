@@ -253,6 +253,8 @@
     "overwriteConfirmTitle": "用这个窗口的版本覆盖磁盘？",
     "recover": "恢复",
     "recoveryBody": "{{name}} · {{canvases}} 张画布 · {{objects}} 个对象 · 存于 {{time}}",
+    "recoveryChanged": "本机副本已更换，画布未改动。请核对新副本后再选一次。",
+    "recoveryUnavailable": "暂时无法处理这份副本。请先另存当前排版，再重试。",
     "recoveryTitle": "有未恢复的编辑",
     "reload": "重新加载",
     "retry": "重试保存",

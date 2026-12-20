@@ -1,0 +1,377 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { literal } from '@/i18n'
+import type { ProjectDocument } from '@/types/document'
+import { be, boot, resetAll, seedSaved, settle, shapeOf, type Req } from './recovery.harness'
+
+const id = 'd_saved'
+const local = 'tavotto.autosave.' + id
+const recovery = 'tavotto.recovery.' + id
+const get = (r: Req) => r.method === 'GET' && r.docId === id
+const disk = () => JSON.parse(be.slots.get(id)!) as ProjectDocument
+
+function moved(distance: number) {
+  const pd = disk()
+  pd.canvases[0].objects[0].x += distance
+  // Keep the name, timestamp, dimensions and object counts identical.
+  return JSON.stringify(pd)
+}
+
+beforeEach(resetAll)
+afterEach(async () => {
+  vi.restoreAllMocks()
+  be.gates.forEach(g => g.release())
+  await settle()
+})
+
+async function opened(key?: string) {
+  seedSaved()
+  if (key) localStorage.setItem(key, moved(1))
+  const app = await boot()
+  expect(await app.doc.restoreSession()).toBe(true)
+  const state = app.doc.useDocumentStore.getState
+  const edit = () => state().commit(literal('move panel'), (d) => { d.objects[0].x += 23 })
+  const now = () => shapeOf(state().buildProject())
+  return { ...app, state, edit, now }
+}
+
+it.each([
+  [local, 'discard'], [local, 'restore'], [recovery, 'discard'], [recovery, 'restore'],
+])('the choice for %s cannot %s a replacement, even with an identical summary', async (key, choice) => {
+  const { doc, state, now } = await opened(key)
+  const before = now()
+  const shown = state().docNotice
+  expect(shown?.kind).toBe('recovery')
+  const later = moved(12)
+  localStorage.setItem(recovery, later)
+  if (choice === 'discard') doc.discardLocalCopy()
+  else expect(doc.recoverLocalCopy()).toBe(false)
+  expect(localStorage.getItem(recovery)).toBe(later)
+  expect(now()).toEqual(before)
+  expect(state().docNotice).toEqual(shown)
+  expect(state().docNotice).not.toBe(shown)
+  if (choice === 'discard') {
+    doc.discardLocalCopy()
+    expect(localStorage.getItem(recovery)).toBeNull()
+    expect(now()).toEqual(before)
+  } else {
+    expect(doc.recoverLocalCopy()).toBe(true)
+    expect(now()).toEqual(shapeOf(JSON.parse(later)))
+    expect(localStorage.getItem(recovery)).toBe(later)
+  }
+  expect(state().docNotice).toBeNull()
+  expect(shapeOf(disk())).toEqual(before)
+})
+
+it.each(['discard', 'restore'])('a stale button cannot %s after reopening the same document', async (choice) => {
+  const { doc, state, now } = await opened(recovery)
+  const before = now()
+  const shown = state().docNotice
+  expect(shown?.kind).toBe('recovery')
+  const later = moved(4)
+  localStorage.setItem(recovery, later)
+  const { openRecentDocument } = await import('./actions')
+  await openRecentDocument(id)
+  const current = state().docNotice
+  expect(current?.kind).toBe('recovery')
+  expect(current).not.toBe(shown)
+  if (choice === 'discard') doc.discardLocalCopy(shown)
+  else expect(doc.recoverLocalCopy(shown)).toBe(false)
+  expect(state().docNotice).toBe(current)
+  expect(localStorage.getItem(recovery)).toBe(later)
+  expect(now()).toEqual(before)
+})
+
+it.each(['edited', 'A B A', 'cancelled', 'failed', 'wrong revision'] as const)(
+  'reloading the primary has no side effects when %s while loading', async (why) => {
+    const { doc, state, edit, now, session } = await opened()
+    edit()
+    const copy = moved(8)
+    localStorage.setItem(recovery, copy)
+    const other = moved(9)
+    localStorage.setItem(local, other)
+    if (why === 'failed') be.fail(get, 503)
+    const gate = be.hold(get)
+    const pending = doc.reloadFromDisk({
+      canInstall: () => why !== 'cancelled',
+      expectedRevision: why === 'wrong revision' ? 'different' : undefined,
+    })
+    await gate.reached
+    if (why === 'edited') edit()
+    if (why === 'A B A') {
+      session.setCurrentProjectId('p_b')
+      session.setCurrentProjectId('p_a')
+    }
+    const current = now()
+    const { loadSeq } = state()
+    gate.release()
+    expect(await pending).toBe(false)
+    expect(now()).toEqual(current)
+    expect(state().loadSeq).toBe(loadSeq)
+    expect(localStorage.getItem(local)).toBe(other)
+    expect(localStorage.getItem(recovery)).toBe(copy)
+  },
+)
+
+it.each([true, false])('even without another draft, an edit during reload survives (keepMine=%s)', async (keepMine) => {
+  const { doc, now, edit } = await opened()
+  const gate = be.hold(get)
+  const pending = doc.reloadFromDisk({ keepMine })
+  await gate.reached
+  edit()
+  const current = now()
+  gate.release()
+  expect(await pending).toBe(false)
+  expect(now()).toEqual(current)
+  expect(localStorage.getItem(recovery)).toBeNull()
+})
+
+it('if backup cannot be made, a reload cannot replace an unsaved edit', async () => {
+  const { doc, edit, now } = await opened()
+  edit()
+  const current = now()
+  const set = Storage.prototype.setItem
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === recovery || key === local) throw new DOMException('full', 'QuotaExceededError')
+    set.call(this, key, value)
+  })
+  expect(await doc.reloadFromDisk()).toBe(false)
+  expect(now()).toEqual(current)
+  expect(localStorage.getItem(recovery)).toBeNull()
+})
+
+it('an existing unreviewed draft survives a second reload attempt', async () => {
+  const { doc, edit, now, state } = await opened(recovery)
+  const original = localStorage.getItem(recovery)
+  const shown = state().docNotice
+  edit()
+  const current = now()
+  const reloaded = await doc.reloadFromDisk()
+  expect(localStorage.getItem(recovery)).toBe(original)
+  expect(reloaded).toBe(true)
+  expect(state().docNotice).not.toBe(shown)
+  expect(now()).toEqual(shapeOf(disk()))
+  // Use the new offer, save it, then retrieve the previously pending draft.
+  expect(doc.recoverLocalCopy()).toBe(true)
+  expect(now()).toEqual(current)
+  await doc.saveNow()
+  expect(localStorage.getItem(recovery)).toBe(original)
+  expect(doc.recoverLocalCopy()).toBe(true)
+  expect(now()).toEqual(shapeOf(JSON.parse(original!)))
+})
+
+it.each([true, false])('a draft and a different pending recovery both survive the next save (recover first=%s)', async (first) => {
+  seedSaved()
+  const original = moved(1)
+  const other = moved(3)
+  localStorage.setItem(recovery, original)
+  localStorage.setItem(local, other)
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  const state = doc.useDocumentStore.getState
+  expect(state().docNotice?.kind).toBe('recovery')
+  if (first) {
+    expect(doc.recoverLocalCopy()).toBe(true)
+    expect(shapeOf(state().buildProject())).toEqual(shapeOf(JSON.parse(original)))
+  } else {
+    expect(doc.discardLocalCopy()).toBe(true)
+  }
+  state().commit(literal('new work'), (d) => { d.objects[0].x += 24 })
+  const edited = shapeOf(state().buildProject())
+  expect((await doc.saveNowWithResult()).wrote).toBe(true)
+  expect(shapeOf(disk())).toEqual(edited)
+  const reopened = (await boot()).doc
+  expect(await reopened.restoreSession()).toBe(true)
+  expect(reopened.useDocumentStore.getState().docNotice?.kind).toBe('recovery')
+  expect(reopened.recoverLocalCopy()).toBe(true)
+  expect(shapeOf(reopened.useDocumentStore.getState().buildProject())).toEqual(shapeOf(JSON.parse(other)))
+  expect(shapeOf(disk())).toEqual(edited)
+})
+
+it.each(['blocked', 'promoted', 'replaced'])('a local draft cannot be overwritten if moving to recovery is %s', async (scenario) => {
+  seedSaved()
+  const original = moved(2)
+  localStorage.setItem(local, original)
+  const set = Storage.prototype.setItem
+  const calls = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === recovery && scenario === 'blocked') throw new DOMException('full', 'QuotaExceededError')
+    set.call(this, key, value)
+  })
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  const state = doc.useDocumentStore.getState
+  expect(state().docNotice?.kind).toBe('recovery')
+  const newer = moved(5)
+  if (scenario === 'replaced') localStorage.setItem(local, newer)
+  state().commit(literal('save main'), (d) => { d.objects[0].x += 17 })
+  const current = shapeOf(state().buildProject())
+  expect((await doc.saveNowWithResult()).wrote).toBe(true)
+  calls.mockRestore()
+  expect(shapeOf(disk())).toEqual(current)
+  const reopened = (await boot()).doc
+  expect(await reopened.restoreSession()).toBe(true)
+  expect(reopened.recoverLocalCopy()).toBe(true)
+  expect(shapeOf(reopened.useDocumentStore.getState().buildProject())).toEqual(shapeOf(JSON.parse(original)))
+  if (scenario === 'replaced') {
+    await reopened.saveNow()
+    const third = (await boot()).doc
+    expect(await third.restoreSession()).toBe(true)
+    expect(third.recoverLocalCopy()).toBe(true)
+    expect(shapeOf(third.useDocumentStore.getState().buildProject())).toEqual(shapeOf(JSON.parse(newer)))
+  }
+})
+
+it('recovery after a new edit preserves that edit even when the earlier draft is saved', async () => {
+  const { doc, edit, now } = await opened(recovery)
+  const offered = shapeOf(JSON.parse(localStorage.getItem(recovery)!))
+  const stop = doc.startAutosave()
+  try {
+    edit()
+  } finally {
+    stop()
+  }
+  const expected = now()
+  expect(doc.recoverLocalCopy()).toBe(true)
+  expect(now()).toEqual(offered)
+  expect((await doc.saveNowWithResult()).wrote).toBe(true)
+  const cold = (await boot()).doc
+  expect(await cold.restoreSession()).toBe(true)
+  expect(cold.recoverLocalCopy()).toBe(true)
+  expect(shapeOf(cold.useDocumentStore.getState().buildProject())).toEqual(expected)
+  expect(shapeOf(disk())).toEqual(offered)
+})
+
+it('refuses to act on a notice if the store entry is gone, corrupt, or inaccessible', async () => {
+  const { doc, state, now } = await opened(recovery)
+  const current = now()
+  const shown = state().docNotice
+  const malformed = '{'
+  localStorage.setItem(recovery, malformed)
+  expect(doc.discardLocalCopy()).toBe(false)
+  expect(doc.recoverLocalCopy()).toBe(false)
+  expect(localStorage.getItem(recovery)).toBe(malformed)
+  expect(state().docNotice).toBe(shown)
+  localStorage.removeItem(recovery)
+  expect(doc.discardLocalCopy()).toBe(false)
+  expect(doc.recoverLocalCopy()).toBe(false)
+  expect(now()).toEqual(current)
+})
+
+it('the old edit’s timer cannot commit a recovery the user has only opened for review', async () => {
+  const { doc, now, edit, state } = await opened(recovery)
+  const original = be.slots.get(id)
+  const first = localStorage.getItem(recovery)
+  const before = be.count(r => r.method === 'PUT' && r.docId === id)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const stop = doc.startAutosave()
+  try {
+    edit()
+    expect(state().dirty).toBe(true)
+    expect(doc.recoverLocalCopy()).toBe(true)
+    expect(now()).toEqual(shapeOf(JSON.parse(first!)))
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(be.count(r => r.method === 'PUT' && r.docId === id)).toBe(before)
+    expect(be.slots.get(id)).toBe(original)
+    expect(localStorage.getItem(recovery)).toBe(first)
+    expect(state().dirty).toBe(true)
+    edit()
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(be.count(r => r.method === 'PUT' && r.docId === id)).toBeGreaterThan(before)
+  } finally {
+    stop()
+    vi.useRealTimers()
+  }
+})
+
+it('an explicit reset only clears all the drafts for the selected document', async () => {
+  seedSaved()
+  const extra = moved(11)
+  const original = moved(4)
+  const other = recovery + '.1'
+  localStorage.setItem(local, extra)
+  localStorage.setItem(recovery, original)
+  localStorage.setItem(other, extra)
+  const { doc } = await boot()
+  const { extraDraftKeys, extraDraftPrefix, hasLocalBody } = await import('@/lib/docOwnership')
+  const neighbor = extraDraftPrefix(id + '.1') + 'r_1'
+  localStorage.setItem(neighbor, original)
+  expect(await doc.restoreSession()).toBe(true)
+  expect(extraDraftKeys(id)).toHaveLength(1)
+  doc.forgetLocalDocument(id)
+  expect(extraDraftKeys(id)).toHaveLength(0)
+  expect(hasLocalBody(id)).toBe(false)
+  expect(localStorage.getItem(other)).toBe(extra)
+  expect(localStorage.getItem(neighbor)).toBe(original)
+})
+
+it.each(['measurement', 'metadata', 'refresh', 'quit', 'switch'] as const)(
+  'review only, %s cannot approve saving the restored draft', async (cause) => {
+    const { doc, now, edit, state } = await opened(recovery)
+    const primary = be.slots.get(id)
+    const raw = localStorage.getItem(recovery)
+    const before = be.count(r => r.method === 'PUT' && r.docId === id)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stop = doc.startAutosave()
+    try {
+      expect(doc.recoverLocalCopy()).toBe(true)
+      if (cause === 'measurement') {
+        const { writeMeasured } = await import('@/canvas/measuredWriteback')
+        const object = state().doc.objects[0]
+        writeMeasured(object.id, o => { o.h += 2 })
+        expect(state().doc.objects[0].h).toBe(object.h + 2)
+      }
+      if (cause === 'metadata') {
+        const next = structuredClone(state().doc)
+        next.objects[0].w += 2
+        doc.applyDerivedUpdate({ doc: next })
+      }
+      if (cause === 'switch') {
+        await state().switchDocument(disk(), 'd_other')
+      } else if (cause === 'refresh') {
+        const leaving = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(leaving)
+        expect(leaving.defaultPrevented).toBe(true)
+      } else if (cause === 'quit') {
+        const flushing = doc.flushAutosaveBeforeQuit()
+        await vi.advanceTimersByTimeAsync(100)
+        await flushing
+      }
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(be.count(r => r.method === 'PUT' && r.docId === id)).toBe(before)
+      expect(be.slots.get(id)).toBe(primary)
+      expect(localStorage.getItem(recovery)).toBe(raw)
+      if (cause === 'switch') return
+      expect(state().saveState).toBe('dirty')
+      if (cause === 'metadata') edit()
+      const expected = now()
+      const saved = doc.saveNowWithResult()
+      await vi.advanceTimersByTimeAsync(100)
+      expect((await saved).wrote).toBe(true)
+      expect(shapeOf(disk())).toEqual(expected)
+      expect(localStorage.getItem(recovery)).toBeNull()
+    } finally {
+      stop()
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('a confirmed missing primary does not create a false recovery for the very copy just loaded', async () => {
+  seedSaved()
+  const source = moved(6)
+  be.slots.delete(id)
+  localStorage.setItem(local, source)
+  const { doc } = await boot()
+  const { openRecentDocument } = await import('./actions')
+  const block = be.hold(r => r.method === 'PUT' && r.docId === id)
+  const opened = openRecentDocument(id)
+  await block.reached
+  await opened
+  expect(shapeOf(doc.useDocumentStore.getState().buildProject())).toEqual(shapeOf(JSON.parse(source)))
+  block.release()
+  expect((await doc.saveNowWithResult()).wrote).toBe(true)
+  expect(shapeOf(disk())).toEqual(shapeOf(JSON.parse(source)))
+  const restarted = (await boot()).doc
+  expect(await restarted.restoreSession()).toBe(true)
+  expect(restarted.useDocumentStore.getState().docNotice).toBeNull()
+  expect(localStorage.getItem(recovery)).toBeNull()
+})

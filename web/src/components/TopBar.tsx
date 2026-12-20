@@ -698,6 +698,7 @@ function IssuePill({
 function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
   const { t } = useTranslation('workspace')
   const notice = useDocumentStore((s) => s.docNotice)
+  const [reviewError, setReviewError] = useState<'changed' | 'unavailable' | null>(null)
   const saveIssue = useDocumentStore((s) => s.saveIssue)
   const lastDoc = useProjectStore((s) => s.lastDocumentIssue)
   const restoreIssue = useDocumentStore((s) => s.restoreIssue)
@@ -754,6 +755,10 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
   if (issue === 'restore_meta') return <RestoreMetaBody close={close} />
   if (issue === 'recovery' && notice?.kind === 'recovery') {
     const s = notice.summary
+    const review = (choose: typeof recoverLocalCopy) => () => {
+      if (choose(notice)) close()
+      else setReviewError(useDocumentStore.getState().docNotice === notice ? 'unavailable' : 'changed')
+    }
     return (
       <>
         {head(
@@ -766,12 +771,17 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
             time: formatTime(s.savedAt),
           }),
         )}
+        {reviewError && (
+          <p className="type-reading text-ink" role="alert" data-recovery-review={reviewError}>
+            {reviewError === 'changed' ? t('docBanner.recoveryChanged') : t('docBanner.recoveryUnavailable')}
+          </p>
+        )}
         {row(
           <>
-            <Button variant="primary" size="sm" data-recovery-action="recover" onClick={done(recoverLocalCopy)}>
+            <Button variant="primary" size="sm" data-recovery-action="recover" onClick={review(recoverLocalCopy)}>
               {t('docBanner.recover')}
             </Button>
-            <Button size="sm" data-recovery-action="keep-main" onClick={done(discardLocalCopy)}>
+            <Button size="sm" data-recovery-action="keep-main" onClick={review(discardLocalCopy)}>
               {t('docBanner.keepMain')}
             </Button>
           </>,

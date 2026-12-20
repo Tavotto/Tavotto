@@ -275,6 +275,8 @@
     "overwriteConfirmTitle": "¿Desea sobrescribir la copia del disco con la versión de esta ventana?",
     "recover": "Recuperar",
     "recoveryBody": "{{name}} · lienzos: {{canvases}} · objetos: {{objects}} · guardada {{time}}",
+    "recoveryChanged": "La copia local ha cambiado. El lienzo sigue igual. Revisa la nueva copia y vuelve a elegir.",
+    "recoveryUnavailable": "No se pudo usar esta copia. Guarda el diseño actual con otro nombre y vuelve a intentarlo.",
     "recoveryTitle": "Cambios sin recuperar",
     "reload": "Volver a cargar",
     "retry": "Reintentar guardado",

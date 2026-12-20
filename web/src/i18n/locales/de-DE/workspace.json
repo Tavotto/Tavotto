@@ -264,6 +264,8 @@
     "overwriteConfirmTitle": "Kopie auf dem Datenträger mit der Version dieses Fensters überschreiben?",
     "recover": "Wiederherstellen",
     "recoveryBody": "{{name}} · {{canvases}} Zeichenflächen · {{objects}} Objekte · gespeichert {{time}}",
+    "recoveryChanged": "Die lokale Kopie hat sich geändert. Die Zeichenfläche bleibt unverändert. Prüfen Sie die neue Kopie und wählen Sie erneut.",
+    "recoveryUnavailable": "Diese Kopie kann nicht verwendet werden. Speichern Sie das aktuelle Layout unter einem neuen Namen und versuchen Sie es erneut.",
     "recoveryTitle": "Nicht wiederhergestellte Änderungen",
     "reload": "Neu laden",
     "retry": "Speichern erneut versuchen",

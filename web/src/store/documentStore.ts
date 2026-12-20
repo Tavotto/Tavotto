@@ -10,7 +10,11 @@ import { useAssetStore } from '@/store/assetStore'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
-import { DOC_INDEX_KEY, hasLocalBody, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
+import { DOC_INDEX_KEY, extraDraftKeys, hasLocalBody, isForeignDocument, recordedProjectOf, recoveryKey, slotKey } from '@/lib/docOwnership'
+import {
+  keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
+  type LocalSnapshot, type RecoverySource,
+} from '@/lib/autosave/localDrafts'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import { containsChartState } from '@/lib/documentFormat'
 import { clearChangedChartSources } from '@/lib/chartSource'
@@ -1206,7 +1210,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       syncProjectCentering(d, centering, bakedFactsOf)
       clearChangedDocumentSources(d, base)
     })
-    if (patches.length) set({ doc: clean })
+    if (patches.length) set(carryReview(get(), { doc: clean }))
     // 给请求回执的调用方这一笔实际产生的两个版本。订阅者若又有写入，
     // 新的 get().doc 不属于这一笔。空操作不发回执。
     if (applied && patches.length) applied(base, clean)
@@ -1470,7 +1474,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
     if (token) installingUnderToken = true
     try {
-      installRecoverySource(pd, get().loadSeq + 1)
+      beginDocumentLoad(pd, get().loadSeq + 1)
       set({
         doc: canvasToDoc(active),
         documentId: nextId,
@@ -1512,7 +1516,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
       }
       if (opts?.projectFileDirty) markProjectFileDirty()
-      // 新文档立刻落一次快照，这样它马上出现在「最近文档」里
+      // 绑定期间完成的测量已包含在这次快照里，不再补发相同内容的一次防抖保存。
+      cancelPendingAutosave()
       flushAutosave(false, !opts?.fromProjectFile)
     } finally {
       installingUnderToken = false
@@ -1543,7 +1548,6 @@ function nextCanvasName(canvases: CanvasData[]): string {
  * 注意：本机自动保存与「布局文件」是两件事——前者是浏览器里的工作副本，
  * 后者是写到服务器 layouts 的命名文件。保存布局文件不会改变文档身份。
  */
-const SLOT_PREFIX = 'tavotto.autosave.'
 const INDEX_KEY = DOC_INDEX_KEY
 const CURRENT_KEY = 'tavotto.currentDoc'
 const MAX_SLOTS = 12
@@ -1643,7 +1647,6 @@ export function pinDocumentOwner(): void {
   docProject ??= { id: currentProjectId(), name: currentProjectLabel() }
 }
 
-const slotKey = (id: string) => SLOT_PREFIX + id
 const TABS_PREFIX = 'tavotto.tabs.'
 
 /** 打开标签的本机持久化：{ open: canvasId[], active }，按 documentId 一档 */
@@ -2104,7 +2107,7 @@ const disk = createDiskWriter({
       const key = slotKey(id)
       // 比的是刚落盘的整份快照，不只比 Date.now()：同毫秒编辑或时钟回拨
       // 仍可能产生内容更新、updatedAt 却相同或更小的恢复副本（#646）。
-      if (localStorage.getItem(key) === JSON.stringify(written)) localStorage.removeItem(key)
+      removeMatching(key, JSON.stringify(written))
     } catch {
       /* 读取时会再核对正文，不能按 updatedAt 猜新旧 */
     }
@@ -2272,6 +2275,8 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
   // 占位文档（恢复还没落定）一个字节都不写：它不是用户的文档，写了 last / 最近文档 / 本机副本就是假的
   if (isDocumentPlaceholder()) return 'skipped'
   const state = useDocumentStore.getState()
+  // 恢复后的测高、项目切换、刷新和退出都不能替用户同意覆盖主稿。
+  if (reviewingDraft(state)) return 'skipped'
   // 挂起中的文档一个字节都不写（见 `suspendAutosaveFor`）：内存里的编辑还在，
   // 换文档时它们随旧文档一起被放弃——这正是「重新开始」要的
   if (autosaveSuspendedFor !== null && autosaveSuspendedFor === state.documentId) return 'skipped'
@@ -2282,18 +2287,14 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
     return 'empty'
   }
   const savedAt = Date.now()
-  let localOk = true
-  try {
-    localStorage.setItem(slotKey(state.documentId), JSON.stringify(pd))
-  } catch {
-    // 本机副本写不进去也照样走磁盘；只有两个都不可用才真会丢
-    localOk = false
-  }
   const restored = installedRecovery
-  if (restored && restored.loadSeq === state.loadSeq && restored.source.id === state.documentId) {
-    // 新兜底写成后才让它接班，否则旧恢复槽会在下次打开时抢在新编辑前面。
-    if (localOk) releaseRecoverySource(state.documentId, restored.source)
-    else recoverySources.set(pd, restored.source)
+  const source = restored?.loadSeq === state.loadSeq && restored.source.id === state.documentId
+    ? restored.source : undefined
+  const localOk = writeLocalDraft(state.documentId, state.loadSeq, pd, source)
+  if (source) {
+    // 原稿就在兜底键（临时挪不动）时，写成的新稿归成功回执清理。
+    if (localOk && source.key !== slotKey(state.documentId)) releaseRecoverySource(state.documentId, source)
+    else recoverySources.set(pd, source)
   }
   // 冲突未决时**只写本机副本**：再往磁盘上撞只会继续 409，而每撞一次就把
   // 用户的编辑又晾在一次失败上。内容一个字节都没丢——它在本机副本里
@@ -2383,6 +2384,7 @@ export async function saveNowWithResult(
   const id = useDocumentStore.getState().documentId
   const before = disk.writeVersion(id).scheduled
   cancelPendingAutosave()
+  if (installedRecovery) installedRecovery.review = undefined
   disk.markManual()
   const result = flushAutosave(allowEmpty, withProject)
   const target = disk.writeVersion(id).scheduled
@@ -2409,9 +2411,6 @@ export async function saveNowWithResult(
 /*  现在的规则是：主文档照常打开，本机那份挪进一个专用槽位等用户裁决。          */
 /* -------------------------------------------------------------------------- */
 
-const RECOVERY_PREFIX = 'tavotto.recovery.'
-const recoveryKey = (id: string) => RECOVERY_PREFIX + id
-
 function summarizeRecovery(pd: ProjectDocument): RecoverySummary {
   return {
     savedAt: pd.updatedAt,
@@ -2421,31 +2420,33 @@ function summarizeRecovery(pd: ProjectDocument): RecoverySummary {
   }
 }
 
-/**
- * 把本机兜底副本挪进恢复槽位（**挪**，不是拷）。
- *
- * 留在原槽位不行：那个键是"在途的兜底副本"，下一次 flush 就会把它按当前
- * 内存内容覆盖掉——用户还没做决定，待恢复的那份就没了。
- */
-function promoteToRecovery(id: string): ProjectDocument | null {
-  const pd = readLocalSlot(id)
-  if (!pd) return null
-  try {
-    localStorage.setItem(recoveryKey(id), JSON.stringify(pd))
-    localStorage.removeItem(slotKey(id))
-  } catch {
-    return null // 存不下就当没有：不能把唯一一份挪丢了
-  }
-  return pd
-}
-
 // 恢复进内存不等于已经保存。用读到的原始字节（迁移前）标识那份副本，
 // 只跟随本次载入和它交给写盘队列的快照，不进入文档、历史或导出。
-interface RecoverySource { id: string; raw: string }
-const recoverySources = new WeakMap<ProjectDocument, RecoverySource>()
-let installedRecovery: { source: RecoverySource; loadSeq: number } | undefined
+let installedRecovery: {
+  source: RecoverySource
+  loadSeq: number
+  review?: ReturnType<typeof persistedIdentity>
+} | undefined
 
-function installRecoverySource(pd: ProjectDocument, loadSeq: number): void {
+function reviewingDraft(state: DocumentState): boolean {
+  const review = installedRecovery?.review
+  return !!review && persistedIdentity(state).every((v, i) => v === review[i])
+}
+
+// 只有本来还在审阅、且本次属于自动校正时才沿用原资格。若中间有过用户编辑，
+// 不能借后到的测量把那笔编辑也排除在保存之外。
+function carryReview<T extends Partial<DocumentState>>(state: DocumentState, change: T): T {
+  if (installedRecovery && reviewingDraft(state)) {
+    installedRecovery.review = persistedIdentity({ ...state, ...change })
+  }
+  return change
+}
+
+function beginDocumentLoad(pd: ProjectDocument, loadSeq: number): void {
+  // 旧编辑安排的写盘不能把新打开的恢复稿当成用户已确认保存的版本。
+  cancelPendingAutosave()
+  cancelProjectTimers()
+  resetLocalWriter()
   const source = recoverySources.get(pd)
   installedRecovery = source ? { source, loadSeq } : undefined
 }
@@ -2453,60 +2454,64 @@ function installRecoverySource(pd: ProjectDocument, loadSeq: number): void {
 function releaseRecoverySource(id: string, source: RecoverySource | undefined): void {
   if (!source || source.id !== id || installedRecovery?.source !== source) return
   try {
-    const key = recoveryKey(id)
-    if (localStorage.getItem(key) === source.raw) localStorage.removeItem(key)
+    if (localStorage.getItem(source.key) === source.raw) localStorage.removeItem(source.key)
     installedRecovery = undefined
+    const state = useDocumentStore.getState()
+    if (state.documentId === id && !state.docNotice) offerNextRecovery(id)
   } catch {
     /* 保留副本，下次成功保存时再试 */
   }
 }
 
-function readRecovery(id: string): ProjectDocument | null {
-  try {
-    const raw = localStorage.getItem(recoveryKey(id))
-    if (!raw) return null
-    const doc = migrateToProject(JSON.parse(raw))
-    if (doc) recoverySources.set(doc, { id, raw })
-    return doc
-  } catch {
+// 两份稿子可以有完全相同的时间、名称和元素数。确认跟随这次展示和迁移前的原文。
+// 不把原文放进可序列化的提示或遥测。
+const shownRecoveries = new WeakMap<DocNotice, RecoverySource>()
+
+function recoveryNotice(id: string, doc: ProjectDocument): DocNotice {
+  const notice: DocNotice = { kind: 'recovery', docId: id, summary: summarizeRecovery(doc) }
+  const source = recoverySources.get(doc)
+  if (source) shownRecoveries.set(notice, source)
+  return notice
+}
+
+function reviewedRecovery(shown: DocNotice | null) {
+  const { documentId, docNotice } = useDocumentStore.getState()
+  if (shown?.kind !== 'recovery' || shown !== docNotice || shown.docId !== documentId) return null
+  const source = shownRecoveries.get(shown)
+  const pd = readRecovery(documentId, source?.key)
+  if (!pd) return null
+  if (!source || source.id !== documentId || recoverySources.get(pd)?.raw !== source.raw) {
+    setDocNotice(recoveryNotice(documentId, pd))
     return null
   }
+  return { pd, source }
 }
 
-function dropRecovery(id: string): void {
-  try {
-    localStorage.removeItem(recoveryKey(id))
-  } catch {
-    /* 删不掉只影响下次还会再问一遍 */
-  }
+function offerNextRecovery(id: string): void {
+  const next = readRecovery(id)
+  setDocNotice(next ? recoveryNotice(id, next) : null)
 }
 
-/**
- * 恢复这份副本：进入内存并**置 dirty** —— 用户确认保存后才覆盖主文档。
- *
- * 主文档此刻一个字节没动：恢复只发生在内存里，磁盘上仍是刚才打开的那份，
- * 用户改主意就撤销（恢复是一次普通的载入，`past` 清空但主文件还在）。
- */
-export function recoverLocalCopy(): boolean {
-  const notice = useDocumentStore.getState().docNotice
-  if (notice?.kind !== 'recovery') return false
-  const { documentId } = useDocumentStore.getState()
-  const pd = readRecovery(notice.docId)
-  if (!pd || notice.docId !== documentId) return false
-  applyProject(pd, notice.docId, { dirty: true })
+/** 恢复只发生在内存里，原副本留到这次载入有了新的存档。 */
+export function recoverLocalCopy(shown = useDocumentStore.getState().docNotice): boolean {
+  const reviewed = reviewedRecovery(shown)
+  if (!reviewed) return false
+  const state = useDocumentStore.getState()
+  if ((state.dirty || hasUnsavedWork(state.saveState)) && !keepRecovery(state.documentId, state.buildProject())) return false
+  applyProject(reviewed.pd, reviewed.source.id, { dirty: true })
   setDocNotice(null)
   setSaveState('dirty')
   captureTelemetry('recovery_action', { action: 'restore' })
   return true
 }
 
-/** 保留磁盘上的主版本：扔掉恢复副本（**只删自己那一个键**） */
-export function discardLocalCopy(): void {
-  const notice = useDocumentStore.getState().docNotice
-  if (notice?.kind !== 'recovery') return
-  dropRecovery(notice.docId)
-  setDocNotice(null)
+/** 保留主版本，只能删掉用户刚审阅的那份。 */
+export function discardLocalCopy(shown = useDocumentStore.getState().docNotice): boolean {
+  const reviewed = reviewedRecovery(shown)
+  if (!reviewed || !removeMatching(reviewed.source.key, reviewed.source.raw)) return false
+  offerNextRecovery(reviewed.source.id)
   captureTelemetry('recovery_action', { action: 'keep_main' })
+  return true
 }
 
 /** 「这份读不了」的裁决：知道了。磁盘上那份文件一个字节没动。 */
@@ -2535,6 +2540,7 @@ export function forgetLocalDocument(id: string): void {
   try {
     localStorage.removeItem(slotKey(id))
     localStorage.removeItem(recoveryKey(id))
+    for (const key of extraDraftKeys(id)) localStorage.removeItem(key)
     localStorage.removeItem(TABS_PREFIX + id)
   } catch {
     /* 删不掉只是留几个垃圾键 */
@@ -2549,58 +2555,45 @@ export function forgetLocalDocument(id: string): void {
 /* -------------------------------------------------------------------------- */
 
 /**
- * 重新加载磁盘上那份。
- *
- * **加载前先保护当前内存版本**：本机副本此刻正好就是它（写盘失败时故意
- * 没清），把它挪进恢复槽位，加载完立刻以 `recovery_available` 提供出来。
- * 所以"重新加载"不是一个会丢东西的按钮。
+ * 重新加载成功前不移动任何草稿。读盘期间用户可能切走再切回、处理另一场冲突，
+ * 或继续在这张画布上编辑。只有原来的上下文才能安装，安装前必须确实保存本窗口的编辑。
  */
 export async function reloadFromDisk(opts: {
   keepMine?: boolean
   expectedRevision?: string
   canInstall?: () => boolean
 } = {}): Promise<boolean> {
-  const id = useDocumentStore.getState().documentId
-  // 发请求那一刻的上下文：读盘期间用户切了排版 / 重新载入过 / 切了项目，响应不属于现在开着的这份，
-  // 绝不装进去（A 项目的响应不得落进 B）。请求也按这一刻的项目发，不按回来时的
-  const loadSeq0 = useDocumentStore.getState().loadSeq
-  const pj0 = currentProjectId()
-  const stillHere = () => {
-    const cur = useDocumentStore.getState()
-    return cur.documentId === id && cur.loadSeq === loadSeq0 && currentProjectId() === pj0
-  }
-  // `keepMine: false` = 这个窗口没有自己的改动要保护（只读窗口接管时载入最新版）：不把内存里那份旧内容
-  // 写进本机副本再晋升成恢复——槽位是各窗口共用的，那样会把一份过时的内容当成「未恢复的编辑」摆出来
-  const keepMine = opts.keepMine ?? true
-  if (keepMine) {
-    // 先落一次本机副本：冲突可能发生在防抖窗口之前，副本未必是最新的内存内容
-    try {
-      localStorage.setItem(slotKey(id), JSON.stringify(useDocumentStore.getState().buildProject()))
-    } catch {
-      /* 存不下就用已有的那份副本（可能旧一点，总比没有强） */
-    }
-  }
-  const backup = keepMine ? promoteToRecovery(id) : null
+  const owner = captureProjectEpoch()
+  const initial = useDocumentStore.getState()
+  const id = initial.documentId
+  const identity = persistedIdentity(initial)
   let fetched: Awaited<ReturnType<typeof fetchAutosave>>
   try {
-    fetched = await fetchAutosave(id, pj0)
+    fetched = await fetchAutosave(id, owner.pj)
   } catch {
-    return false // 读不回来就别动内存里那份
+    return false
   }
-  if (!stillHere()) return false // 上下文已被取代：丢弃响应
+  const current = useDocumentStore.getState()
+  if (!owner.still() || persistedIdentity(current).some((part, i) => part !== identity[i])) return false
+  if (current.saveIssue !== initial.saveIssue || current.docNotice !== initial.docNotice) return false
   if (opts.expectedRevision !== undefined && fetched?.revision !== opts.expectedRevision) return false
   if (opts.canInstall && !opts.canInstall()) return false
   const pd = fetched ? migrateToProject(fetched.doc) : null
   if (!pd) return false
+  // 没有自己的改动（例如只读窗口接管）时不把旧内容伪装成一份新编辑。
+  let backup: ProjectDocument | null = null
+  if (opts.keepMine !== false) {
+    const mine = current.buildProject()
+    const local = readLocalSnapshot(id)
+    const original = local && !localRecoveryKind(local, mine, mine) ? local.bytes : undefined
+    backup = keepRecovery(id, mine, original)
+    if (!backup) return false
+  }
   disk.rememberRevision(id, fetched)
   disk.setBaseline(id, pd.updatedAt)
   applyProject(pd, id, { dirty: false })
   setSaveState('clean')
-  // 刚才那份内存版本没有丢：它进了恢复槽位，横幅立刻把它提供出来。
-  // 「重新加载」因此不是一个会丢东西的按钮。
-  setDocNotice(
-    backup ? { kind: 'recovery', docId: id, summary: summarizeRecovery(backup) } : null,
-  )
+  setDocNotice(backup ? recoveryNotice(id, backup) : initial.docNotice)
   return true
 }
 
@@ -2647,29 +2640,6 @@ export async function overwriteDisk(): Promise<SaveState> {
   disk.forgetBaseline(documentId)
   setSaveState('dirty')
   return saveNow()
-}
-
-interface LocalSnapshot {
-  raw: unknown
-  doc: ProjectDocument
-}
-
-/** 原始快照与可打开的文档一起读取；旧格式迁移生成的身份不能用于判断原稿是否相同。 */
-function readLocalSnapshot(id: string): LocalSnapshot | null {
-  try {
-    const raw = localStorage.getItem(slotKey(id))
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    const doc = migrateToProject(parsed)
-    return doc ? { raw: parsed, doc } : null
-  } catch {
-    return null
-  }
-}
-
-/** 本机兜底副本（若有）；schema 2 旧槽位自动迁移 */
-function readLocalSlot(id: string): ProjectDocument | null {
-  return readLocalSnapshot(id)?.doc ?? null
 }
 
 type LocalRecoveryKind = 'local_newer' | 'local_distinct'
@@ -2758,6 +2728,8 @@ export async function probeDocument(id: string, pj: string | null): Promise<Prob
   }
   // 磁盘 missing / unavailable / invalid（或认不出）：本机那份就是文档本身，没有就是没有
   const fallback = local ?? pending
+  // 本机稿本身成了工作副本时，只有这次读到的原文可以由它自己的后续保存接替。
+  if (localSnapshot) recoverySources.set(localSnapshot.doc, { id, key: slotKey(id), raw: localSnapshot.bytes })
   // 只有确认过 404 才自动把本机副本当文档本身；读失败（不可用 / 坏）保持磁盘的结局，副本另放
   if (fallback && disk.kind === 'missing') {
     return { id, kind: 'found', disk, doc: fallback, from: 'local', pendingRecovery: null, local: fallback }
@@ -2779,7 +2751,6 @@ export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreT
   }
   if (p.kind !== 'found' || !p.doc) return null
   const localSnapshot = readLocalSnapshot(id)
-  const local = localSnapshot?.doc ?? null
   const pending = readRecovery(id)
   if (p.from === 'disk' && p.disk.kind === 'found') {
     const diskDoc = p.doc
@@ -2787,19 +2758,17 @@ export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreT
     // 读到什么就以什么为基线：之后本标签页的写盘都从这一版往前推进
     if (typeof diskDoc.updatedAt === 'number') disk.setBaseline(id, diskDoc.updatedAt)
     const localKind = localRecoveryKind(localSnapshot, diskDoc, p.disk.doc)
-    const candidate = pending ?? (localKind ? local : null)
-    if (local && !pending && !localKind) {
-      // 内容已经在磁盘中；仅 updatedAt 或 JSON 键序不同，没有要恢复的编辑。
-      try {
-        localStorage.removeItem(slotKey(id))
-      } catch {
-        /* 下次读档或同一份内容成功写入时再核对 */
+    if (localSnapshot && !localKind) removeMatching(slotKey(id), localSnapshot.bytes)
+    let kept = pending
+    if (localSnapshot && localKind) {
+      const moved = keepRecovery(id, localSnapshot.doc, localSnapshot.bytes)
+      if (!moved) {
+        // 本机放不下两份。就地审阅，下一笔自动保存仍须先保护它。
+        recoverySources.set(localSnapshot.doc, { id, key: slotKey(id), raw: localSnapshot.bytes })
       }
+      kept ??= moved ?? localSnapshot.doc
     }
-    if (!candidate) return null
-    const kept = pending ?? promoteToRecovery(id)
-    if (!kept) return null
-    return { kind: 'recovery', docId: id, summary: summarizeRecovery(kept) }
+    return kept ? recoveryNotice(id, kept) : null
   }
   // 磁盘上没有 / 读不到：本机那份就是文档本身
   // 只有恢复槽位时也保留它，首次 PUT 失败不能连最后一份一起丢。
@@ -2911,6 +2880,7 @@ const editGenerationOf = (documentId: string) => editGeneration.get(documentId) 
  * 磁盘还是恢复前的内容，界面却说「已保存」。
  */
 export function markProjectFileDirty(): void {
+  if (installedRecovery) installedRecovery.review = undefined
   const s = useDocumentStore.getState()
   editGeneration.set(s.documentId, editGenerationOf(s.documentId) + 1)
   const bindingSession = currentBindingSession()
@@ -2968,8 +2938,9 @@ export async function loadAutosavedDocument(
  */
 function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean }): void {
   const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
-  installRecoverySource(pd, useDocumentStore.getState().loadSeq + 1)
-  useDocumentStore.setState({
+  const state = useDocumentStore.getState()
+  beginDocumentLoad(pd, state.loadSeq + 1)
+  const change = {
     doc: canvasToDoc(active),
     documentId: id,
     projectMeta: projectMetaOf(pd),
@@ -2979,11 +2950,13 @@ function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean })
     openTabs: restoreTabs(id, pd.canvases, active.id),
     dirty: opts.dirty,
     projectFile: readProjectFile(id),
-    loadSeq: useDocumentStore.getState().loadSeq + 1,
+    loadSeq: state.loadSeq + 1,
     past: [],
     future: [],
     txn: null,
-  })
+  }
+  if (opts.dirty && installedRecovery) installedRecovery.review = persistedIdentity({ ...state, ...change })
+  useDocumentStore.setState(change)
 }
 
 /** Source-run generations are runtime facts, scoped by project; never inferred from a render refresh. */
@@ -3149,7 +3122,7 @@ export function mergeSavedFigureSnapshots(
     for (const canvas of cs) merge(canvas.objects)
   })
   if (docPatches.length || canvasPatches.length) {
-    useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
+    useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
   }
   if (corrective.size) {
     // This reply just persisted an execution that was retired while the write was in flight.
@@ -3191,7 +3164,7 @@ export function mergeSavedDocumentSources(
       if (panel.type === 'panel') panel.chartSource = source
     }
   })
-  useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
+  useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
 }
 
 /** Witnessed execution changes the live document; separately saved disk documents retain their references. */
@@ -3286,7 +3259,7 @@ export function applyDerivedUpdate(next: {
         if (before) clearChangedDocumentSources(canvasToDoc(canvas), canvasToDoc(before))
       }
     })
-    return { doc, canvases, derivedSeq: s.derivedSeq + 1 }
+    return carryReview(s, { doc, canvases, derivedSeq: s.derivedSeq + 1 })
   })
 }
 
@@ -3487,7 +3460,7 @@ export function startAutosave(): () => void {
     // 整体换文档不是编辑：磁盘恢复根本不该回写（内容就是从那儿读的），
     // 载入 / 切项目那条自己已经显式 flush 过一次了（为了立刻进「最近文档」），
     // 再排一次防抖写只会多一个新的 updatedAt 去和别的标签页抢。
-    if (state.loadSeq !== prev.loadSeq || state.snapshotSeq !== prev.snapshotSeq) return
+    if (state.loadSeq !== prev.loadSeq || state.snapshotSeq !== prev.snapshotSeq || reviewingDraft(state)) return
     if (state.doc === prev.doc && state.canvases === prev.canvases) return
     // 占位文档的变化不是编辑：写入口都看门，这里再守一道（绕过门的写入也不排队落盘）
     if (isDocumentPlaceholder()) return
