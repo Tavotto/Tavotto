@@ -95,7 +95,7 @@ describe('单选面板：变换 → 内容适配 → 排列 → 源文件', () =
       | HTMLButtonElement
       | undefined
     expect(btn).toBeDefined()
-    expect(btn!.className).toMatch(/\bflex-1\b/)
+    expect(btn!.className).toMatch(/\bw-full\b/)
     // 它在第一个分组之前（头部延伸），不在任何带标题的分组里
     const firstTitled = section('位置与尺寸')
     expect(btn!.compareDocumentPosition(firstTitled) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
