@@ -19,6 +19,8 @@ import struct
 import time
 import unicodedata
 from dataclasses import dataclass
+from os import fstat
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -183,6 +185,22 @@ class SVGError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+def read_svg_bytes(path: Path, budget: SVGBudget) -> bytes:
+    """Size reads to the open file. A changing file must never yield a validated prefix."""
+    with Path(path).open("rb") as stream:
+        size = fstat(stream.fileno()).st_size
+        if size > budget.max_bytes:
+            raise SVGError("svg_resource_limit")
+        data = stream.read(size + 1)
+        if len(data) > size:
+            # File grew after fstat. Complete the same bounded read as before,
+            # retaining the overflow byte even when size was exactly the limit.
+            data += stream.read(budget.max_bytes + 1 - len(data))
+    if len(data) > budget.max_bytes:
+        raise SVGError("svg_resource_limit")
+    return data
 
 
 def _check_deadline(deadline: float) -> None:
