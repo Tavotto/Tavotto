@@ -494,7 +494,7 @@ describe('非编辑态：画布不许静默挂磁盘原图', () => {
   })
 
   afterEach(() => {
-    useAssetStore.setState({ byId: {}, panels: [] })
+    useAssetStore.setState({ byId: {}, panels: [], loaded: false })
   })
 
   it('打开画布时先画好的副本不能替换仍在等待的另一张图', async () => {
