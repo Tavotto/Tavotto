@@ -258,6 +258,7 @@ function AllProjects({
               <span className="flex min-w-0 flex-1 items-center gap-2 pl-3 pr-2">
               <Search size={ICON_SIZE.md} aria-hidden className="shrink-0 text-ink-3" />
               <input
+                data-picker-path
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => {
@@ -280,6 +281,7 @@ function AllProjects({
               {pathMode ? (
                 <Button
                   type="submit"
+                  data-picker-submit
                   size="md"
                   variant="secondary"
                   className={cn(FIELD_ACTION, 'text-ink-2')}
@@ -325,7 +327,7 @@ function AllProjects({
           </form>
 
           {error && (
-            <p role="alert" className="mt-2 text-xs leading-relaxed text-danger">
+            <p data-picker-error role="alert" className="mt-2 text-xs leading-relaxed text-danger">
               {error}
             </p>
           )}

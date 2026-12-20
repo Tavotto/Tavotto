@@ -964,7 +964,7 @@ export function DocumentMenu() {
       >
         {t('topbar.saveDocumentAs')}
       </MenuItem>
-      <MenuItem onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
+      <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
@@ -984,6 +984,7 @@ export function DocumentMenu() {
         recent.map((r) => (
           <MenuItem
             key={r.id}
+            data-recent-document={r.id}
             onSelect={() => void openRecentEntry(r)}
             shortcut={formatTime(r.savedAt)}
           >

@@ -96,7 +96,8 @@ test('写前发现外部排版时切换文档，原稿和本机编辑都保留�
   const local = JSON.parse(pending!) as { project: { name: string }, canvases: { objects: { id: string }[] }[] }
   expect(local.canvases[0].objects).toHaveLength(1)
   await page.locator('[data-document-menu]').click()
-  const entry = page.getByRole('menuitem').filter({ hasText: local.project.name + ' · ' })
+  const entry = page.locator(`[data-recent-document="${first}"]`)
+  await expect(entry).toContainText(local.project.name)
   await expect(entry).toHaveCount(1)
   await entry.click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))).toBe(first)
@@ -145,9 +146,9 @@ test('最近排版连续打开两项，迟到的第一份不能接管画布、�
     r.request().method() === 'PUT' && new URL(r.url()).pathname === slot(home) && r.ok())
   await addOne(page, 'Fig2_correlation.pdf')
   await homeSaved
-  const open = async (name: string) => {
+  const open = async (id: string) => {
     await page.locator('[data-document-menu]').click()
-    const row = page.getByRole('menuitem').filter({ hasText: name + ' · ' })
+    const row = page.locator(`[data-recent-document="${id}"]`)
     await expect(row).toHaveCount(1)
     await row.click()
     await expect(row).toHaveCount(0)
@@ -170,9 +171,9 @@ test('最近排版连续打开两项，迟到的第一份不能接管画布、�
   const current = () => page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
   const delayed = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === slot(slow.id))
   try {
-    await open(slow.name)
+    await open(slow.id)
     await expect.poll(() => held).toBe(true)
-    await open(fast.name)
+    await open(fast.id)
     await expect.poll(current).toBe(fast.id)
     await expect(page.locator('[data-document-menu]')).toContainText(fast.name)
   } finally {
@@ -240,7 +241,7 @@ test('另一标签页换了副本，同一时间和同名的旧提示也不能�
   await page.locator('[data-document-menu]').click()
   // 打开后会落一次当前快照，以下只比较用户审阅期间磁盘上的那份。
   const snapshot = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === path && r.ok())
-  await page.getByRole('menuitem').filter({ hasText: name + ' · ' }).click()
+  await page.locator(`[data-recent-document="${id}"]`).click()
   await snapshot
   // 等当前主稿的自动测高完成。固定前端时钟，恢复后再跨过自动保存窗口。
   await page.clock.pauseAt(start + 120_000)
@@ -353,10 +354,10 @@ test('A 保存等待项目确认期间切到 B 的恢复稿，旧确认不能让
   const stage = page.locator('[data-canvas-stage]')
   try {
     await page.locator('[data-document-menu]').click()
-    await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
-    const open = page.getByRole('dialog')
-    await open.getByRole('button', { name: new RegExp(first) }).click()
-    await expect(open).toBeHidden()
+    await page.locator('[data-open-document]').click()
+    const row = page.locator(`[data-layout-row="${first}"]`)
+    await row.click()
+    await expect(row).toBeHidden()
     await expect(stage.locator('[data-object-id]')).toHaveCount(0)
     await expect.poll(() => failed).toBe(1)
     phase = 'saving'
@@ -364,7 +365,7 @@ test('A 保存等待项目确认期间切到 B 的恢复稿，旧确认不能让
     await expect.poll(() => held).toBe(true)
     await page.locator('[data-document-menu]').click()
     const snapshot = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === path && r.ok())
-    await page.getByRole('menuitem').filter({ hasText: name + ' · ' }).click()
+    await page.locator(`[data-recent-document="${id}"]`).click()
     await snapshot
     await expect(stage.locator('[data-object-id="t_disk"]')).toBeVisible()
     const before = await page.request.get(url)
@@ -496,7 +497,7 @@ test('两个标签页交接时切走又重开，旧窗口的保存操作不能�
     await expect(page.locator('[data-doc-window-role="yielded"]')).toHaveCount(1)
     await newBlank(tab)
     await tab.locator('[data-document-menu]').click()
-    const recent = tab.getByRole('menuitem').filter({ hasText: project.project.name + ' · ' })
+    const recent = tab.locator(`[data-recent-document="${first}"]`)
     await expect(recent).toHaveCount(1)
     await recent.click()
     await expect.poll(current).toBe(first)
@@ -525,7 +526,7 @@ test(title, async ({ app, page }, info) => {
   const slot = '/api/autosave/' + encodeURIComponent(id)
   const saved = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === slot && r.ok())
   const stage = page.locator('[data-canvas-stage]')
-  const item = stage.getByText('Keep this label', { exact: true })
+  const item = stage.locator('[data-object-id] [data-text-body]').filter({ hasText: /^Keep this label$/ })
   await page.locator('[data-tool="text"]').click()
   await stage.click({ position: { x: 420, y: 240 } })
   await page.keyboard.type('Keep this label')
@@ -556,11 +557,20 @@ test(title, async ({ app, page }, info) => {
     mkdirSync(dir, { recursive: true })
     const from = await page.evaluate(() => sessionStorage.getItem('tavotto:project'))
     expect(from).toBeTruthy()
-    await page.locator('[data-home-button]').first().click()
+    const home = page.locator('[data-home-button]')
+    await expect(home).toHaveCount(1)
+    await home.click()
     await showAllProjects(page)
-    await page.getByLabel('项目路径').fill(dir)
+    await page.locator('[data-picker-path]').fill(dir)
+    const submit = page.locator('[data-picker-submit]')
+    const error = page.locator('[data-picker-error]')
+    // 确认真错误会显示，再检查用户取消不会误报。重试走真实项目服务。
+    await page.route(u => u.pathname === '/api/projects/open', route =>
+      route.fulfill({ status: 503, json: { error: 'controlled' } }), { times: 1 })
+    await submit.click()
+    await expect(error).toBeVisible()
     const open = page.waitForResponse(r => new URL(r.url()).pathname === '/api/projects/open')
-    await page.getByRole('button', { name: '打开', exact: true }).click()
+    await submit.click()
     const next = await open
     expect(next.ok()).toBe(true)
     const other = (await next.json()).id
@@ -568,8 +578,8 @@ test(title, async ({ app, page }, info) => {
     expect(other).not.toBe(from)
     await expect(page.locator('[data-confirm-ok]')).toBeVisible()
     await page.locator('[data-confirm-cancel]').click()
-    await expect(page.getByLabel('项目路径')).toBeEnabled()
-    await expect(page.locator('header [role="alert"]')).toHaveCount(0)
+    await expect(submit).toBeEnabled()
+    await expect(error).toHaveCount(0)
     expect(await page.evaluate(() => sessionStorage.getItem('tavotto:project'))).toBe(from)
     await page.locator('[data-home-back]').click()
     await page.locator('[data-home-back-current]').click()
@@ -646,7 +656,7 @@ test('等待离开确认时另一窗口换掉本机稿，不能打开或写回�
   await failLocalSave(page, home)
   const open = async () => {
     await page.locator('[data-document-menu]').click()
-    await page.getByRole('menuitem').filter({ hasText: target.name + ' · ' }).click()
+    await page.locator(`[data-recent-document="${target.id}"]`).click()
     await expect(page.locator('[data-confirm-ok]')).toBeVisible()
   }
   const read = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === slot)
