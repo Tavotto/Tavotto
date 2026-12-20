@@ -1,11 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, showAllProjects, test } from './fixtures'
 
 // 文案从 locale JSON 读（与看门狗构建时嵌入的是同一份），定位一律走 data-*（web/AGENTS.md）
-const LOAD_FAILED: string = JSON.parse(
+const workspace = JSON.parse(
   readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
-).boot.loadFailed
+)
+const LOAD_FAILED: string = workspace.boot.loadFailed
 
 const appMain = /\/assets\/appMain-[^/]+\.js(\?.*)?$/
 const entryCSS = /\/assets\/index-[^/]+\.css(\?.*)?$/
@@ -113,6 +114,141 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
   await expect(page.locator('main[data-home-variant]')).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.getItem('tavotto.bootRetry'))).toBeNull()
 })
+
+// 仅让每个 GET 的第一次读取悬挂。持有到正确上屏之后，避免放行旧请求制造假成功。
+test('首开交接图时两份素材清单和排版恢复同时无回应，有限重试后打开指定图', async ({ app, page }) => {
+  const a = await app({ auth: true })
+  const url = new URL(a.loginURL!)
+  url.searchParams.set('open', 'Fig1_kinetics')
+  const reads = new Map(['/api/panels', '/api/runtime/assets', '/api/layout-session'].map((path) => [path, 0]))
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let exchanges = 0
+  let navigations = 0
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/session/bootstrap') exchanges++
+    if (r.isNavigationRequest() && r.resourceType() === 'document') navigations++
+  })
+  await page.route((url) => reads.has(url.pathname), async (route) => {
+    const request = route.request()
+    if (request.method() === 'GET') {
+      const path = new URL(request.url()).pathname
+      const count = reads.get(path)! + 1
+      reads.set(path, count)
+      if (count === 1) await gate
+    }
+    await route.continue().catch(() => {}) // 已被取消的旧请求
+  })
+  try {
+    await page.goto(url.toString(), { waitUntil: 'commit' })
+    await expect(page.locator('[data-authority="ready"]')).toHaveCount(1, { timeout: 24_000 })
+    await expect(page.locator('[data-element-svg] [id="axes_0.title"] use')).toHaveCount(17)
+    for (const i of [0, 1]) {
+      await expect(page.locator(`[data-element-svg] [id="axes_0.lines_${i}"] > path`)).toHaveCount(1)
+    }
+    for (const [path, count] of reads) {
+      expect(count, path).toBeGreaterThanOrEqual(2)
+      // SSE 首次连上时还可独立重扫磁盘一次。
+      expect(count, path).toBeLessThanOrEqual(path === '/api/panels' ? 3 : 2)
+    }
+    expect(exchanges).toBe(1)
+    expect(navigations).toBe(1)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+})
+
+test('首开交接图时运行时清单持续失败，保留明确的重试入口，不能先打开同名文件', async ({ app, page }) => {
+  const a = await app({ auth: true })
+  const url = new URL(a.loginURL!)
+  url.searchParams.set('open', 'Fig1_kinetics')
+  let reads = 0
+  let renders = 0
+  let exchanges = 0
+  let allow = false
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path === '/api/engine/render') renders++
+    if (path === '/api/session/bootstrap') exchanges++
+  })
+  await page.route((u) => u.pathname === '/api/runtime/assets', async (route) => {
+    reads++
+    if (allow) return route.continue()
+    await route.fulfill({ status: 503, json: { error: 'test unavailable' } })
+  })
+  await page.goto(url.toString(), { waitUntil: 'commit' })
+  const error = page.locator('[data-toast-layout][data-toast-tone="error"]').filter({ hasText: workspace.assets.loadFailed })
+  await expect(error).toBeVisible()
+  const retry = error.locator('[data-toast-action]')
+  await expect(retry).toHaveText(workspace.prep.btn.retry)
+  expect(reads).toBe(2)
+  expect(renders).toBe(0)
+  await expect(page.locator('[data-authority="ready"]')).toHaveCount(0)
+  allow = true
+  await retry.click()
+  await expect(page.locator('[data-authority="ready"]')).toHaveCount(1)
+  await expect(page.locator('[data-element-svg] [id="axes_0.title"] use')).toHaveCount(17)
+  expect(reads).toBe(3)
+  expect(exchanges).toBe(1)
+})
+
+for (const failed of [true, false]) {
+  const result = failed ? '失败，提示原因且不打开晚到的同名旧文件' : '成功，只执行一次并打开本次的图'
+  test(`未缓存的交接图由用户点击运行后${result}`, async ({ app, page }) => {
+    const a = await app({ auth: true })
+    const url = new URL(a.loginURL!)
+    url.searchParams.set('open', 'Fig1_kinetics')
+    // fixtures.ts 给本例创建的独立副本。登记仍在，初始没有原件或已缓存的图。
+    expect(a.figures).toBe(path.join(path.dirname(a.home), 'figures'))
+    const pdf = path.join(a.figures, 'Fig1_kinetics.pdf')
+    const held = pdf + '.hold'
+    renameSync(pdf, held)
+    if (failed) {
+      writeFileSync(path.join(a.figures, 'fig1_kinetics.py'), [
+        'def main():',
+        '    raise RuntimeError("handoff probe stopped")',
+        'if __name__ == "__main__":',
+        '    main()',
+        '',
+      ].join('\n'))
+    }
+    let runs = 0
+    let renders = 0
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname
+      if (path === '/api/registry/probe') runs++
+      if (path === '/api/engine/render') renders++
+    })
+    if (failed) {
+      // 让旧 PDF 正好在失败响应返回给页面之前出现。保留真实的脚本错误和状态码。
+      await page.route((u) => u.pathname === '/api/registry/probe', async (route) => {
+        const response = await route.fetch()
+        renameSync(held, pdf)
+        await route.fulfill({ response })
+      })
+    }
+    await page.goto(url.toString(), { waitUntil: 'commit' })
+    const run = page.locator('[data-toast-layout]').filter({ hasText: 'Fig1_kinetics' }).locator('[data-toast-action]')
+    await expect(run).toHaveText(workspace.prep.btn.run)
+    expect(runs).toBe(0)
+    await run.click()
+    if (failed) {
+      const note = page.locator('[data-script-row="fig1_kinetics.py"] [data-script-note]')
+      await expect(note).toContainText('handoff probe stopped', { timeout: 30_000 })
+      await expect(note).toBeVisible()
+      expect(renders).toBe(0)
+      await expect(page.locator('[data-authority="ready"]')).toHaveCount(0)
+    } else {
+      await expect(page.locator('[data-authority="ready"]')).toHaveCount(1, { timeout: 30_000 })
+      await expect(page.locator('[data-element-svg] [id="axes_0.title"] use')).toHaveCount(17)
+      for (const i of [0, 1]) {
+        await expect(page.locator(`[data-element-svg] [id="axes_0.lines_${i}"] > path`)).toHaveCount(1)
+      }
+    }
+    expect(runs).toBe(1)
+  })
+}
 
 for (const mode of ['transient', 'sustained'] as const) {
   test(`认证后读取项目无回应（${mode}）：有界恢复，凭证只用一次`, async ({ app, page }) => {
