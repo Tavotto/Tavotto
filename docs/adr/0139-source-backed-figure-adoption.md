@@ -416,7 +416,9 @@ Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps
 首图的 `[]` 不为新记号提供凭据。这样提交后不再等待第三次请求，也不绕过写回时的完整回放与验证。
 导出前的试画、多图、来源采用和历史来源不经过这条路径。
 
-若进入编辑时的首图先完成，允许排队中的单面板试画承接同一面板的原生图幅校正。只认这次校正
-实际写入的前后两个文档版本，起点须为进入时的版本。用户修改、事务、其它写入或试画发出后的改动仍使结果作废。
+若进入编辑时的首图先完成，允许等字体事实或排队中的单面板试画承接同一面板的原生图幅校正。
+等字体期间先登记归属，不占用发送队列。停止、源失效、移除最后的消费者或清空时取消，
+旧项目的字体请求也只能释放自己的等待。只认这次校正实际写入的前后两个文档版本，起点须为
+进入时的版本。用户修改、事务、其它写入或试画发出后的改动仍使结果作废。
 
 看护：`web/src/store/pdfRedrawOnEditEntry.test.ts`（「静默转换的守则」一组）、`pdfRedrawPrep.test.ts`、`redrawPdfOriginal.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、`web/e2e/single-figure-font-redraw.spec.ts`。

@@ -163,3 +163,68 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   await title.click()
   await expect(size).toHaveValue(edited)
 })
+
+test('首图先于字体结果，自动重画必须落盘并在重开后保持两条曲线', async ({ app, page }) => {
+  // 只控制先后次序。等待真引擎时停住页面时钟，避免慢机器先走到读字体超时。
+  const a = await app()
+  const now = Date.now()
+  await page.clock.install({ time: now })
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let type3 = false
+  let slot = ''
+  await page.route('**/api/panel-font-facts**', async route => {
+    const response = await route.fetch()
+    const facts = await response.json()
+    type3 = facts.readable && facts.type3 && facts.id === 'Fig1_kinetics.pdf'
+    await gate
+    await route.fulfill({ response })
+  })
+  page.on('response', res => {
+    const path = new URL(res.url()).pathname
+    if (!path.startsWith('/api/autosave/') || res.request().method() !== 'PUT' || !res.ok()) return
+    const doc = res.request().postDataJSON()
+    const panel = doc.canvases.flatMap((c: { objects: unknown[] }) => c.objects)
+      .find((o: { fileId: string }) => o.fileId === 'Fig1_kinetics.pdf')
+    if (panel?.overrides?.length) slot = path
+  })
+  await page.goto(a.baseURL)
+  const card = page.locator('[data-card="Fig1_kinetics.pdf"]')
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  await page.clock.pauseAt(now + 120_000)
+  const ready = page.locator('[data-authority="ready"]')
+  try {
+    await card.dblclick()
+    await expect.poll(async () => {
+      await page.clock.runFor(32)
+      return type3 && await ready.count() === 1
+    }, { timeout: 90_000 }).toBe(true)
+    await page.clock.runFor(64)
+  } finally {
+    release()
+    await page.clock.resume()
+  }
+  await expect.poll(() => slot, { timeout: 60_000 }).not.toBe('')
+  const saved = await page.evaluate(async target => {
+    const doc = await (await fetch(target)).json()
+    return doc.canvases.flatMap((c: { objects: unknown[] }) => c.objects)
+      .find((o: { fileId: string }) => o.fileId === 'Fig1_kinetics.pdf')
+  }, slot)
+  expect(saved.overrides).toEqual([
+    { gid: 'figure', prop: 'frame', value: 'savefig' },
+    { gid: 'figure', prop: 'text_box_centering', value: 'glyph' },
+  ])
+  const curves = async () => {
+    await expect(ready).toHaveCount(1, { timeout: 60_000 })
+    const svg = page.locator(`[data-element-svg="${saved.id}"] > svg`)
+    return Promise.all([0, 1].map(i => svg.locator(`[id="axes_0.lines_${i}"] > path`).getAttribute('d')))
+  }
+  const before = await curves()
+  expect(before.every(d => d?.includes('L'))).toBe(true)
+  expect(before[0]).not.toBe(before[1])
+  await page.reload()
+  const panel = page.locator(`[data-object-id="${saved.id}"]`)
+  await expect(panel).toHaveCount(1, { timeout: 60_000 })
+  if (await page.locator('[data-element-svg]').count() === 0) await panel.dblclick()
+  expect(await curves()).toEqual(before)
+})

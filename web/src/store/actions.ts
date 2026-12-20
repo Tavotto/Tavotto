@@ -15,6 +15,7 @@ import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sou
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { watchTrialDuringFontCheck } from '@/store/previewQueue'
 import { rescueFocus } from '@/lib/focusRescue'
 import { noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
@@ -3203,12 +3204,23 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   const resized = (before: FigureDocument, after: FigureDocument) => {
     if (candidates.length === 1 && before === initial.doc) expectedDoc = after
   }
+  const watches = auto ? candidates.map(p => watchTrialDuringFontCheck({
+    owner: project, panelId: p.id, fileId: p.fileId, sourceKey: renderKeyOf(p), resized,
+  })) : []
   let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
-  ])
-  clearTimeout(timer)
+  let cancelled = false
+  try {
+    await Promise.race([
+      Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
+      ...watches.map(w => w.cancelled),
+    ])
+  } finally {
+    clearTimeout(timer)
+    // 字体完成和取消可能在同一轮到达。逐个解除登记，不让先兑现的 Promise 决定归属。
+    for (const watch of watches) if (!watch.detach()) cancelled = true
+  }
+  if (cancelled) return out
   // 与进图内编辑 / 位图导出前重画同一套「这次结果还算数」：项目、渲染纪元、文档、撤销栈都没变
   const current = () => {
     const now = useDocumentStore.getState()

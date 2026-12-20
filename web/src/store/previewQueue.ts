@@ -25,6 +25,26 @@ export function previewGroup(fileId: string, chartPanelId?: string) {
   return JSON.stringify(chartPanelId === undefined ? [fileId] : [fileId, chartPanelId])
 }
 const sending = new Map<string, Queue>()
+
+// 等字体时先登记归属，不占发送队列；否则首图会排在自己等待的试画后面。
+// 回到调用方的同一轮同步代码才转入发送队列。在那之前停止或移除都能撤掉它。
+type ReadingFonts = Pick<Trial, 'owner' | 'fileId' | 'sourceKey' | 'panelId' | 'resized'>
+const readingFonts = new Set<ReadingFonts & { cancel: () => void }>()
+
+export function watchTrialDuringFontCheck(subject: ReadingFonts) {
+  let release!: () => void
+  const cancelled = new Promise<void>(resolve => { release = resolve })
+  const entry = {
+    ...subject,
+    cancel: () => {
+      readingFonts.delete(entry)
+      release()
+    },
+  }
+  readingFonts.add(entry)
+  return { cancelled, detach: () => readingFonts.delete(entry) }
+}
+
 const timers = new Map<string, Ticket & { handle: number }>()
 
 export function deferPreview(ticket: Ticket, fire: () => void, delay: number) {
@@ -67,6 +87,7 @@ export function hasScheduledRender(panelId: string, key?: string) {
 }
 
 export function cancelPreviewTasks(fileId?: string) {
+  for (const entry of readingFonts) if (fileId === undefined || fileId === entry.fileId) entry.cancel()
   for (const [id, timer] of timers) {
     if (fileId === undefined || fileId === timer.fileId) cancelTimer(id)
   }
@@ -79,6 +100,7 @@ export function cancelPreviewTasks(fileId?: string) {
 }
 
 export function pruneScheduledRenders(live: Set<string>) {
+  for (const entry of readingFonts) if (!live.has(entry.sourceKey)) entry.cancel()
   for (const [id, timer] of timers) if (!live.has(timer.key)) cancelTimer(id)
   for (const queue of sending.values()) {
     for (const key of queue.waiting.keys()) if (!live.has(key)) queue.waiting.delete(key)
@@ -86,8 +108,11 @@ export function pruneScheduledRenders(live: Set<string>) {
   }
 }
 
-// 只交给首图后面排队的试画。已经发出的试画仍按出发时的文档判定。
+// 等字体、等首图期间均可续接。已经发出的试画仍按出发时的文档判定。
 export function notePreviewSize(panelId: string, before: FigureDocument, after: FigureDocument) {
+  for (const entry of readingFonts) {
+    if (entry.panelId === panelId && entry.owner.still()) entry.resized(before, after)
+  }
   for (const { trial } of sending.values()) {
     if (trial?.panelId === panelId && trial.owner.still()) trial.resized(before, after)
   }
