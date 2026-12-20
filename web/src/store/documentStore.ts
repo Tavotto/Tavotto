@@ -1584,6 +1584,12 @@ export type FlushResult = 'saved' | 'empty' | 'error' | 'skipped'
 /** 本机兜底失败时只认这一次快照的写盘回执。被合并或失败的快照随队列一起释放。 */
 const diskOnlyWrites = new WeakMap<ProjectDocument, () => boolean>()
 
+/** 与自动保存判断回执时比较同一组字段，包含非激活画布及项目元信息。 */
+export function samePersistedContent(start: DocumentState, now: DocumentState): boolean {
+  const identity = persistedIdentity(start)
+  return persistedIdentity(now).every((part, i) => part === identity[i])
+}
+
 function captureOutgoingContent(state = useDocumentStore.getState()) {
   const project = captureProjectEpoch()
   const identity = persistedIdentity(state)
@@ -2988,12 +2994,6 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
-
-/** 与自动保存判断回执时比较同一组字段，包含非激活画布及项目元信息。 */
-export function samePersistedContent(start: DocumentState, now: DocumentState): boolean {
-  const identity = persistedIdentity(start)
-  return persistedIdentity(now).every((part, i) => part === identity[i])
-}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */
