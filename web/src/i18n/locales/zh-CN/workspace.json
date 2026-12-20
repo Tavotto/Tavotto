@@ -2342,7 +2342,11 @@
     "visionHint": "只是预览：画布按这种色觉显示，排版内容与导出都不变。",
     "groups": "组",
     "groupCount_other": "{{count}} 组",
-    "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}"
+    "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}",
+    "copyPalette": "复制配色",
+    "copyColor": "复制 {{color}}",
+    "copyColorHint": "{{color}} · 点击复制",
+    "copyAll": "复制全部"
   },
   "buildList": {
     "title": "正在准备图",

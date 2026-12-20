@@ -790,3 +790,62 @@ describe('下拉里的方案名优先于来源', () => {
     expect(src.getAttribute('title')).toBe(paletteSource(crameri!.source)!.name)
   })
 })
+
+
+describe('调色板颜色复制控件', () => {
+  it('未选择方案时保持虚线圆点，隐藏复制入口', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    await mount(<CanvasPaletteSection />)
+    expect(q('button[aria-label="复制配色"]')).toBeNull()
+    expect(qa('[data-palette-group] button[aria-label]')).toHaveLength(0)
+    expect(qa('[data-palette-group] [data-palette-dot]').every((dot) => !dot.style.background)).toBe(true)
+  })
+
+  it('点击已选方案的圆点复制 HEX，并显示成功勾', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+
+    const dot = q<HTMLButtonElement>('[data-palette-group] button[aria-label]')
+    expect(dot).not.toBeNull()
+    const color = dot!.getAttribute('aria-label')!.replace('复制 ', '')
+    await act(async () => {
+      dot!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith(color)
+    expect(dot!.querySelector('svg')).not.toBeNull()
+  })
+
+  it('弹出窄面板后可复制单色和逗号分隔的全部颜色', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+
+    const trigger = q<HTMLButtonElement>('button[aria-label="复制配色"]')
+    expect(trigger).not.toBeNull()
+    await act(async () => trigger!.click())
+    const colorButton = qa<HTMLButtonElement>('[data-palette-group] button[aria-label]')[0]
+    expect(colorButton).toBeDefined()
+    await act(async () => {
+      colorButton.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith(colorButton.getAttribute('aria-label')!.replace('复制 ', ''))
+
+    const all = q<HTMLButtonElement>('button[aria-label="复制全部"]')
+    expect(all).not.toBeNull()
+    await act(async () => {
+      all!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenLastCalledWith('#E69F00, #56B4E9, #009E73, #F0E442, #0072B2, #D55E00, #CC79A7, #000000')
+  })
+})
