@@ -12,6 +12,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { useTextStyleAdapter } from '@/components/inspector/textStyleAdapter'
+import { oldProject } from '@/test/oldProject'
+import { PROJECT_CENTERING_OVERRIDE } from '@/lib/textBoxCentering'
 import { VECTOR_PREVIEW } from '@/lib/previewBudget'
 import { useMountedSvgStore } from '@/store/mountedSvgStore'
 import { fixedTitleScale } from './elementPreview'
@@ -665,7 +667,10 @@ describe('松手后权威在途：旧 manifest 不得作为几何写的输入', 
   })
 })
 
-describe('Inspector 的固定标题字号预览', () => {
+describe.each([
+  { kind: '旧项目', make: oldProject, patches: [] },
+  { kind: '新项目', make: emptyProject, patches: [PROJECT_CENTERING_OVERRIDE] },
+])('$kind Inspector 的固定标题字号预览', ({ make, patches }) => {
   const gid = textEl.gid
   const title: ManifestElement = {
     ...textEl, anchor: [0.5125, 0.08325],
@@ -673,15 +678,26 @@ describe('Inspector 的固定标题字号预览', () => {
   }
   // 来自单行字形版 SVG，保留真正决定能否缩放的层级与变换。
   const svg = '<svg viewBox="0 0 200 100"><g><g id="axes_0.title"><g transform="translate(85.103676 13.593071) scale(0.09 -0.09)"><use href="#A"/></g></g></g></svg>'
-  const key = renderKeyOf(panelOf())
+  const key = renderKeyOf(panelOf(patches))
   let writer: ReturnType<typeof useTextStyleAdapter>
   let root: Root
   function Harness() {
     writer = useTextStyleAdapter(livePanel(), [title], ['fontsize'])
     return null
   }
-  beforeEach(() => {
+  beforeEach(async () => {
+    // 固定标题凭据来自引擎画出的 SVG。新项目里这一帧就已经有居中标记，
+    // 不能用未编辑的原件 PDF 充当它，也不能让待决的居中变化借用旧凭据。
+    await useDocumentStore.getState().switchDocument(make(), 'd_title')
+    useDocumentStore.getState().commit(literal('加面板'), d => {
+      d.objects.push({ ...panelOf(), fileKind: 'runtime' })
+    })
+    useDocumentStore.setState({ past: [], future: [] })
+    expect(livePanel().overrides).toEqual(patches)
+    useRenderStore.getState().clear()
+    useRenderStore.setState({ latest: { 'Fig1.pdf': key } })
     useRenderStore.getState().patch(key, {
+      fileId: 'Fig1.pdf', rev: 1, status: 'ready', lastPatches: JSON.stringify(patches),
       manifest: { ...manifest, elements: [axesEl, title] }, svg,
       preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27 } },
     })
@@ -774,6 +790,14 @@ describe('Inspector 的固定标题字号预览', () => {
     expect(scale()).not.toBeNull()
     useRenderStore.getState().patch(key, { preview: VECTOR_PREVIEW })
     expect(scale()).toBeNull()
+  })
+
+  it('渲染之后改变了居中方式，不能沿用上一版的预览凭据', () => {
+    expect(fixedTitleScale('p1', gid, 18)?.s).toBe(2)
+    const changed = patches.length === 0 ? [PROJECT_CENTERING_OVERRIDE] : []
+    const panel = { ...livePanel(), overrides: [...changed, { gid, prop: 'fontsize', value: 13.5 }] }
+    useDocumentStore.setState(({ doc }) => ({ doc: { ...doc, objects: [panel] } }))
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
   })
 
   it('另一项尚未渲染的编辑不能借上次字号的凭据', () => {

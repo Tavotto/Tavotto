@@ -12,6 +12,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
+import { PROJECT_CENTERING_OVERRIDE } from '@/lib/textBoxCentering'
 import type { PanelObject, ProjectDocument, TextObject } from '@/types/document'
 import { literal } from '@/i18n'
 import type { PanelInfo } from '@/lib/api'
@@ -38,8 +40,8 @@ const text = (id: string): TextObject => ({
   color: '#000', align: 'left', x: 0, y: 0, w: 20, h: 8,
 })
 
-const seeded = (): ProjectDocument => {
-  const pd = emptyProject()
+const seeded = (make = emptyProject): ProjectDocument => {
+  const pd = make()
   pd.canvases[0].objects = [text('t0')]
   pd.updatedAt = 1
   return pd
@@ -164,7 +166,16 @@ describe('三选一的答复', () => {
   })
 })
 
-describe('保存并关闭遇到后台 PDF 重画', () => {
+describe.each([
+  { kind: '新项目', make: emptyProject, expected: [REDRAW_FRAME_OVERRIDE, PROJECT_CENTERING_OVERRIDE] },
+  { kind: '旧项目', make: oldProject, expected: [REDRAW_FRAME_OVERRIDE] },
+])('$kind 保存并关闭遇到后台 PDF 重画', ({ make, expected }) => {
+  beforeEach(async () => {
+    await s().switchDocument(seeded(make), 'd_close_redraw')
+    await settleInitialSnapshot()
+    puts.length = 0
+  })
+
   it.each(['amend', 'commit', 'firstError', 'secondError', 'newEdit', 'duringSecond', 'manual'] as const)(
     '原始 PUT 已经发出时重画落地（%s）',
     async (mode) => {
@@ -198,10 +209,10 @@ describe('保存并关闭遇到后台 PDF 重画', () => {
         const result = await answerCloseRequest('save')
         const closes = mode === 'amend' || mode === 'commit'
         const followup = closes || mode === 'secondError' || mode === 'duringSecond'
-        expect((s().doc.objects.find(o => o.id === 'late') as PanelObject).overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+        expect((s().doc.objects.find(o => o.id === 'late') as PanelObject).overrides).toEqual(expected)
         expect(payloads[0].overrides).toEqual([])
         expect(payloads).toHaveLength(followup ? 2 : 1)
-        if (followup) expect(payloads[1].overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+        if (followup) expect(payloads[1].overrides).toEqual(expected)
         expect(result).toBe(closes ? 'closing' : 'stay')
         expect(said).toEqual([closes ? 'close' : 'cancel'])
         if (mode.endsWith('Error')) expect(s().saveState).toBe('save_error')
