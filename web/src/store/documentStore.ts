@@ -1443,29 +1443,18 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   },
 
   switchDocument: async (next, nextId, confirmLoss, opts) => {
-    const { loadSeq, documentId } = get()
-    const leaving = captureOutgoingContent()
+    const { loadSeq } = get()
     const opening = opts?.autosaveOpen
     if (opening && (opening.probe.id !== nextId || opening.probe.doc !== next || !opening.stillCurrent())) return false
     const editBlocked = () => opts?.editCurrent && (writesBlocked() || get().documentId !== nextId || get().loadSeq !== loadSeq)
     if (editBlocked()) return false
     const placeholder = opts?.placeholder === true
     const token = opts?.restoreToken
+    const { current: leaving, diskOnly } = placeholder
+      ? { current: captureOutgoingContent(), diskOnly: null }
+      : flushForReplacement()
     if (!placeholder) {
-      const before = disk.writeVersion(documentId).scheduled
-      if (flushAutosave() === 'error') {
-        // 冲突中磁盘通道关闭，本机写满后不能把沉默当成同意离开。
-        // 未冲突时同一份仍可能通过磁盘通道写成。只有本次请求的回执能代替确认。
-        if (!leaving()) return false
-        if (confirmLoss) {
-          if (!(await confirmLoss()) || !leaving()) return false
-        } else {
-          const target = disk.writeVersion(documentId).scheduled
-          if (target === before) return false
-          await disk.whenIdle()
-          if (!leaving() || disk.writeVersion(documentId).written !== target) return false
-        }
-      }
+      if (diskOnly && (!leaving() || !(await (confirmLoss ?? diskOnly)()) || !leaving())) return false
       // Reopening the same named file must finish its outgoing write before confirming
       // the read revision. Other installations supersede old captures without waiting.
       if (nextId === get().documentId && opts?.projectFileOpen) {
@@ -2400,6 +2389,26 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
 export function flushAutosave(allowEmpty = false, withProject = true): FlushResult {
   // 性能探针（ADR 0075）：同步那一段在主线程上，落在拖动途中就是一次卡顿
   return perfSpan('autosave.flush', () => flushAutosaveNow(allowEmpty, withProject))
+}
+
+/**
+ * 离开画布前只冲刷一次。写入本机副本时不等后端；写不进时，已排队的
+ * **这一笔**落盘才算有兜底。磁盘冲突可能一笔都没有排，旧的回执不算。
+ * 调用方须在最后一次等待之后、实际替换之前同步重验 current()。
+ */
+export function flushForReplacement() {
+  const state = useDocumentStore.getState()
+  const current = captureOutgoingContent(state)
+  const id = state.documentId
+  const before = disk.writeVersion(id).scheduled
+  if (flushAutosave() !== 'error') return { current, diskOnly: null }
+  const target = disk.writeVersion(id).scheduled
+  const diskOnly = async () => {
+    if (target === before) return false
+    await disk.whenIdle()
+    return disk.writeVersion(id).written === target
+  }
+  return { current, diskOnly }
 }
 
 function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResult {

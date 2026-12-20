@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+import { confirmLoss, ProjectSwitchCancelled } from './documentDeparture'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { create } from 'zustand'
 import { emitActivity } from '@/lib/activity'
@@ -38,24 +40,24 @@ import {
   waitForStartupExtras,
 } from '@/lib/startupProbe'
 import { pushPickerEntry } from '@/lib/pickerHistory'
-import { cancelActivePointerGesture, finishActiveGesture } from '@/store/gestureCoordinator'
+import { cancelActivePointerGesture, finishActiveGesture, finishFocusedRichText } from '@/store/gestureCoordinator'
 import { markMoment } from '@/lib/timelineCheckpoint'
 import { useTimelineStore } from '@/store/timelineStore'
 import { openRecentDocument } from '@/store/actions'
 import {
-  captureClues,
+  prepareRestoreClues,
   beginStartupRestore,
   continueNew,
   resolveProjectDocument,
   retryRestore,
   settlePrepared,
-  type RestoreClues,
 } from '@/store/documentRestore'
 import { useAssetBrowseStore } from '@/store/assetBrowseStore'
 import {
   armRestoreToken,
   beginRestore,
   flushAutosave,
+  flushForReplacement,
   isDocumentPlaceholder,
   onDocumentClaimed,
   onDocumentPersisted,
@@ -220,6 +222,7 @@ export interface ProjectState {
  */
 function settleGesturesBeforeLeaving(): void {
   cancelActivePointerGesture()
+  finishFocusedRichText()
   finishActiveGesture()
 }
 
@@ -237,15 +240,10 @@ function settleAndMarkLeaving(leaving: boolean): void {
  * 换项目时把属于旧项目的前端会话状态全部丢掉，并把**恢复门关上**、换上一份占位空白文档。
  * 返回这一轮恢复的令牌（持它才能在门关着时安装文档）。
  *
- * 顺序是硬的：先收手势、**先冲刷旧文档**（此刻门还开着，旧文档的最后一笔照常落盘，DiskWriter
- * 已排的队也不清），再设门，最后才换占位。线索（currentDoc / 项目缓存 / 内存文档身份）由调用方在
- * 调这里**之前**捕获——占位文档不写 currentDoc，但捕获不依赖这条细节。
+ * 调用方先收手势、捕获线索、确认旧文档可离开，再认领新项目。这里才关门、换占位。
+ * 保留 DiskWriter 已排的队，不能用新项目身份再冲刷旧文档。
  */
 async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
-  // 1. 冲刷当前文档的自动保存（切走的文档可从「最近文档」取回）；手势先收掉，
-  //    否则松手那一笔会落进换上来的空白文档
-  settleGesturesBeforeLeaving()
-  flushAutosave()
   const token = beginRestore(pj)
   // 2. 清选择 / 图内编辑态 / 渲染缓存
   useSelectionStore.getState().set([])
@@ -451,9 +449,18 @@ export const useProjectStore = create<ProjectState>((set, get) => {
   ): Promise<ProjectStatus> => {
     // 认领新项目之前把内存里这份排版的归属钉在旧项目上：下面换代时那次冲刷写的是旧项目的排版
     pinDocumentOwner()
-    // 线索在任何 reset / currentDoc 写入**之前**捕获（currentDoc、内存文档身份、一次性的开空白标记）：
-    // 重置会改写它们，恢复协调不能从已经被覆盖的状态里再去读候选
-    const clues: RestoreClues = captureClues(status.id ?? null)
+    const takeClues = prepareRestoreClues(status.id ?? null)
+    // 换项目会用占位文档替换整个工作区。只有本机副本写不进时才等磁盘，
+    // 仍没有落盘证据才问。取消或有了新的编辑，项目身份和文档都留在原处。
+    const { current, diskOnly } = flushForReplacement()
+    const unsaved = () => new Error(t('confirm.docLossTitle', { ns: 'workspace' }))
+    if (diskOnly && !(await diskOnly())) {
+      // 启动探测页没有确认框。返回选择器后可以重试，不能把切换队列留在无人回答的等待中。
+      if (!current() || get().phase === 'loading') throw unsaved()
+      if (!(await confirmLoss())) throw new ProjectSwitchCancelled()
+    }
+    if (!current()) throw unsaved()
+    const clues = takeClues()
     if (status.id) setCurrentProjectId(status.id)
     // 「最近文档」要在条目上标出所属项目（审计 T04）；名字的权威在这里，
     // documentStore 只读那份投影（否则两个 store 互相 import 成环）
@@ -678,7 +685,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 去 Picker = 工作台整个卸载：自动保存的防抖计时器被取消、beforeunload 兜底被摘掉，
     // 开着的手势（拖动、改字号的安静计时器）不会自己收尾。所以离开之前先把它们收干净、
     // 再立刻冲刷一次——防抖窗口里的最后一下改动，不能等到用户在 Picker 上关掉窗口才发现没了。
-    // 与切项目（`resetForNewProject`）、`dropProject` 是同一句 `flushAutosave()`。
+    // 这里只换界面，内存文档仍然保留。真正切走时 adoptSteps 要再确认最后一笔。
     // 排版时间线的关键时刻（ADR 0101）：回主页 = 离开这份排版（先收手势、再打点）
     settleAndMarkLeaving(get().phase === 'open')
     flushAutosave()
@@ -701,8 +708,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 幂等：api.ts 已经节流过一次，这里再兜一层（已经在选择器上就什么都不做）
     if (get().phase === 'none' && !get().project && !currentProjectId()) return
     // 编辑中的文档先落本机兜底副本。此刻磁盘那一份必然写不进去（同样 409），
-    // 但 flushAutosave 绝不会因为写盘失败去清本机副本，改动不会丢。
+    // 本机也写不进则保留内存文档，下一次认领项目时须通过离开检查。
     settleGesturesBeforeLeaving()
+    pinDocumentOwner()
     flushAutosave()
     // 先冲刷再忘掉 pj：反过来的话这份自动保存会落到后端的默认项目里去。
     setCurrentProjectId(null)

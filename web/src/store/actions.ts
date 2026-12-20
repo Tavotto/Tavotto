@@ -17,6 +17,7 @@ import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmiss
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { watchUnqueuedTrial } from '@/store/previewQueue'
 import { rescueFocus } from '@/lib/focusRescue'
+import { confirmLoss } from './documentDeparture'
 import { beginCloseRedraw, noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
@@ -905,18 +906,6 @@ export function selectAll() {
 }
 
 /* ------------------------------- 文档切换 --------------------------------- */
-
-/**
- * 快照失败时才会走到的确认——正常路径永远静默。
- * 文案要说清影响范围：不是「可能丢失」，而是「切走后取不回来」。
- */
-const confirmLoss = () =>
-  askConfirm({
-    title: msg('confirm.docLossTitle', undefined, 'workspace'),
-    body: msg('confirm.docLossBody', undefined, 'workspace'),
-    confirmLabel: msg('confirm.docLossConfirm', undefined, 'workspace'),
-    danger: true,
-  })
 
 /** 切换文档后视口重新适配，选中态清空——各入口共用，只经 `switchDocument` 的 `onInstalled` 调（不要等它返回后再调） */
 function afterSwitch(): void {

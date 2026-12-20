@@ -35,6 +35,7 @@ import {
 import { disambiguateRecent, looksLikePath, splitRecent, submitTargetFor } from '@/lib/recentProjects'
 import { cn } from '@/lib/utils'
 import { useOnboardingStore } from '@/store/onboardingStore'
+import { ProjectSwitchCancelled } from '@/store/documentDeparture'
 import { useProjectStore } from '@/store/projectStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DirBrowser, NewProjectNameDialog, PathText } from './DirBrowser'
@@ -81,7 +82,7 @@ export function ProjectPicker() {
       await (entry ? open(path, create, entry) : open(path, create))
       return true
     } catch (e) {
-      setError(backendErrorText(e))
+      if (!(e instanceof ProjectSwitchCancelled)) setError(backendErrorText(e))
       return false
     } finally {
       setBusyPath(null)

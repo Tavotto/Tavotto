@@ -147,14 +147,16 @@ export interface RestoreClues {
   skip: boolean
 }
 
-export function captureClues(pj: string | null): RestoreClues {
+/** 旧稿冲刷会写 currentDoc。先记住来源，获准离开时才消费一次性的开空白决定。 */
+export function prepareRestoreClues(pj: string | null): () => RestoreClues {
   ensureHooks()
-  return {
-    pj,
-    globalCurrent: readCurrentDocId(),
-    memDocId: useDocumentStore.getState().documentId,
-    skip: consumeSkipRestoreOnce(),
-  }
+  const globalCurrent = readCurrentDocId()
+  const memDocId = useDocumentStore.getState().documentId
+  return () => ({ pj, globalCurrent, memDocId, skip: consumeSkipRestoreOnce() })
+}
+
+export function captureClues(pj: string | null): RestoreClues {
+  return prepareRestoreClues(pj)()
 }
 
 /* ------------------------------ 有界重试 ------------------------------ */

@@ -191,6 +191,8 @@ export function App() {
       // 设置对话框里有 Tooltip：这一层也要有自己的 TooltipProvider（工作区那一层在 Workspace 里）
       <TooltipProvider>
         <ProjectPicker />
+        {/* 从主页打开下一项目时，上一份排版可能只剩内存稿。与工作区互斥，保留同一个取消出口。 */}
+        <ConfirmDialog />
         <ProjectPackageInstallDialog />
         {/* 新手引导也挂在这一层：首启就出现在还没打开项目的主页上（ADR 0229） */}
         <StoryHost />

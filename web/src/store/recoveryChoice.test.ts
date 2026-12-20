@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import type { ProjectDocument } from '@/types/document'
-import { be, boot, resetAll, seedSaved, settle, shapeOf, type Req } from './recovery.harness'
+import { be, boot, resetAll, seedSaved, settle, shapeOf, STATUS_B, type Req } from './recovery.harness'
 
 const id = 'd_saved'
 const local = 'tavotto.autosave.' + id
@@ -386,6 +386,166 @@ function failLocalWrites() {
     set.call(this, key, value)
   })
 }
+
+it.each(['cancel', 'confirm', 'edit', 'return', 'picker', 'dropped'] as const)(
+  'project replacement cannot silently discard the old document on quota plus conflict (%s)',
+  async mode => {
+    const { doc, state, session, proj, edit, now } = await opened()
+    const { useUiStore } = await import('./uiStore')
+    const project = proj.useProjectStore.getState
+    const stop = doc.startAutosave()
+    try {
+      doc.useDocumentStore.setState({ saveState: 'conflict', saveIssue: { kind: 'external', docId: id } })
+      edit()
+      failLocalWrites()
+      const original = be.slotBytes(id)
+      if (mode === 'picker') project().showPicker()
+      if (mode === 'dropped') project().dropProject()
+      const from = session.currentProjectId()
+      const load = state().loadSeq
+      const phase = project().phase
+      const before = now()
+      let done = false
+      const switching = project().adoptOpenedProject(STATUS_B).then(() => true, () => false).finally(() => { done = true })
+      await vi.waitFor(() => expect(done || !!useUiStore.getState().confirm).toBe(true))
+      const choice = useUiStore.getState().confirm
+      expect.soft(done).toBe(false)
+      expect.soft(session.currentProjectId()).toBe(from)
+      expect.soft(state().documentId).toBe(id)
+      expect.soft(now()).toEqual(before)
+      expect(choice?.danger).toBe(true)
+      if (mode === 'edit') edit()
+      if (mode === 'return') {
+        session.setCurrentProjectId('other')
+        session.setCurrentProjectId(from)
+      }
+      const latest = now()
+      useUiStore.getState().setConfirm(null)
+      choice!.resolve(['edit', 'return', 'confirm'].includes(mode))
+      expect(await switching).toBe(mode === 'confirm')
+      expect(project().switching).toBe(false)
+      expect(be.slotBytes(id)).toBe(original)
+      if (mode === 'confirm') {
+        expect(session.currentProjectId()).toBe('p_b')
+        expect(state().documentId).not.toBe(id)
+      } else {
+        expect(project().phase).toBe(phase)
+        expect(session.currentProjectId()).toBe(from)
+        expect(state().documentId).toBe(id)
+        expect(state().loadSeq).toBe(load)
+        expect(state().saveState).toBe('conflict')
+        expect(now()).toEqual(latest)
+      }
+    } finally {
+      stop()
+    }
+  },
+)
+
+it.each(['replaced', 'cancelled', 'loading'] as const)(
+  'a project switch that cannot finish releases its queue and keeps the next startup choice (%s)',
+  async mode => {
+    const { doc, state, proj, edit, session, now } = await opened()
+    const { useUiStore, askConfirm } = await import('./uiStore')
+    const project = proj.useProjectStore.getState
+    const stop = doc.startAutosave()
+    try {
+      doc.useDocumentStore.setState({ saveState: 'conflict', saveIssue: { kind: 'external', docId: id } })
+      edit()
+      failLocalWrites()
+      const before = now()
+      doc.requestBlankStart()
+      if (mode === 'loading') proj.useProjectStore.setState({ phase: 'loading' })
+      let done = false
+      const switching = project().adoptOpenedProject(STATUS_B).then(() => true, () => false).finally(() => { done = true })
+      await vi.waitFor(() => expect(done || !!useUiStore.getState().confirm).toBe(true))
+      const first = useUiStore.getState().confirm
+      try {
+        if (mode === 'loading') {
+          expect(first).toBeNull()
+        } else {
+          expect(first?.danger).toBe(true)
+          if (mode === 'replaced') {
+            const second = askConfirm({ title: literal('Other choice'), body: literal('Unrelated') })
+            const fresh = useUiStore.getState().confirm
+            expect(fresh).not.toBe(first)
+            useUiStore.getState().setConfirm(null)
+            fresh!.resolve(true)
+            expect(await second).toBe(true)
+          } else {
+            useUiStore.getState().setConfirm(null)
+            first!.resolve(false)
+          }
+        }
+        await settle()
+        expect(done).toBe(true)
+        expect(project().switching).toBe(false)
+        expect(doc.consumeSkipRestoreOnce()).toBe(true)
+        expect(state().documentId).toBe(id)
+        expect(session.currentProjectId()).toBe('p_a')
+        expect(now()).toEqual(before)
+      } finally {
+        useUiStore.getState().setConfirm(null)
+        first?.resolve(false)
+        expect(await switching).toBe(false)
+      }
+    } finally {
+      stop()
+    }
+  },
+)
+
+it.each(['disk', 'failed', 'late edit', 'superseded'] as const)(
+  'a project switch with no local space waits for this outgoing snapshot (%s)',
+  async mode => {
+    const { doc, state, session, proj, edit, now } = await opened()
+    const { useUiStore } = await import('./uiStore')
+    const project = proj.useProjectStore.getState
+    const stop = doc.startAutosave()
+    const put = (r: Req) => r.method === 'PUT' && r.docId === id
+    const gate = be.hold(put)
+    try {
+      const original = now()
+      if (mode === 'failed') be.fail(put, 500)
+      failLocalWrites()
+      edit()
+      const source = now()
+      let done = false
+      const switching = project().adoptOpenedProject(STATUS_B).then(() => true, () => false).finally(() => { done = true })
+      await gate.reached
+      expect.soft(session.currentProjectId()).toBe('p_a')
+      expect.soft(state().documentId).toBe(id)
+      expect.soft(useUiStore.getState().confirm).toBeNull()
+      if (state().documentId === id && (mode === 'late edit' || mode === 'superseded')) {
+        edit()
+        if (mode === 'superseded') doc.flushAutosave()
+      }
+      const latest = now()
+      gate.release()
+      await vi.waitFor(() => expect(done || !!useUiStore.getState().confirm).toBe(true))
+      const choice = useUiStore.getState().confirm
+      if (choice) {
+        useUiStore.getState().setConfirm(null)
+        choice.resolve(false)
+      }
+      expect(!!choice).toBe(mode === 'failed')
+      expect(await switching).toBe(mode === 'disk')
+      expect(project().switching).toBe(false)
+      expect(shapeOf(disk())).toEqual(mode === 'failed' ? original : mode === 'superseded' ? latest : source)
+      if (mode === 'disk') {
+        expect(session.currentProjectId()).toBe('p_b')
+        expect(state().documentId).not.toBe(id)
+      } else {
+        expect(session.currentProjectId()).toBe('p_a')
+        expect(state().documentId).toBe(id)
+        expect(now()).toEqual(latest)
+      }
+    } finally {
+      gate.release()
+      stop()
+    }
+  },
+)
 
 it.each(['no confirmation', 'clear last object', 'cancel', 'new edit', 'new project', 'confirmed'] as const)(
   'a full local store during conflict cannot silently drop pending work (%s)',

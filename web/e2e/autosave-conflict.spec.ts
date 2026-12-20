@@ -1,5 +1,6 @@
+import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test, waitForDocumentReady } from './fixtures'
+import { expect, showAllProjects, test, waitForDocumentReady } from './fixtures'
 
 async function addOne(page: Page, file: string) {
   const rail = page.locator('[data-rail="assets"]')
@@ -512,7 +513,11 @@ test('两个标签页交接时切走又重开，旧窗口的保存操作不能�
   expect((await (await page.request.get(url.href)).json()).canvases).toEqual(project.canvases)
 })
 
-test('删除最后一个对象遇到磁盘冲突和存储已满，取消切换后仍能撤销', async ({ app, page }) => {
+for (const [viaHome, title] of [
+  [false, '删除最后一个对象遇到磁盘冲突和存储已满，取消切换后仍能撤销'],
+  [true, '从主页取消切换项目后，原稿最后一次删除仍可撤销'],
+] as const)
+test(title, async ({ app, page }, info) => {
   const { baseURL } = await app()
   await page.goto(baseURL)
   await waitForDocumentReady(page)
@@ -545,10 +550,35 @@ test('删除最后一个对象遇到磁盘冲突和存储已满，取消切换�
   await expect(stage.locator('[data-object-id]')).toHaveCount(0)
   const conflict = page.locator('[data-doc-status-pill="conflict"]')
   await expect(conflict).toBeVisible()
-  await page.locator('[data-document-menu]').click()
-  await page.locator('[data-new-document]').click()
-  await expect(page.locator('[data-confirm-ok]')).toBeVisible()
-  await page.locator('[data-confirm-cancel]').click()
+  if (viaHome) {
+    // 真正打开另一个空目录，只有上一项目当前排版的两个存储出口失效。
+    const dir = info.outputPath('Next project')
+    mkdirSync(dir, { recursive: true })
+    const from = await page.evaluate(() => sessionStorage.getItem('tavotto:project'))
+    expect(from).toBeTruthy()
+    await page.locator('[data-home-button]').first().click()
+    await showAllProjects(page)
+    await page.getByLabel('项目路径').fill(dir)
+    const open = page.waitForResponse(r => new URL(r.url()).pathname === '/api/projects/open')
+    await page.getByRole('button', { name: '打开', exact: true }).click()
+    const next = await open
+    expect(next.ok()).toBe(true)
+    const other = (await next.json()).id
+    expect(other).toBeTruthy()
+    expect(other).not.toBe(from)
+    await expect(page.locator('[data-confirm-ok]')).toBeVisible()
+    await page.locator('[data-confirm-cancel]').click()
+    await expect(page.getByLabel('项目路径')).toBeEnabled()
+    await expect(page.locator('header [role="alert"]')).toHaveCount(0)
+    expect(await page.evaluate(() => sessionStorage.getItem('tavotto:project'))).toBe(from)
+    await page.locator('[data-home-back]').click()
+    await page.locator('[data-home-back-current]').click()
+  } else {
+    await page.locator('[data-document-menu]').click()
+    await page.locator('[data-new-document]').click()
+    await expect(page.locator('[data-confirm-ok]')).toBeVisible()
+    await page.locator('[data-confirm-cancel]').click()
+  }
   await expect(conflict).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))).toBe(id)
   await expect(stage.locator('[data-object-id]')).toHaveCount(0)

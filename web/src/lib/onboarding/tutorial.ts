@@ -49,6 +49,7 @@ import {
 import { ONBOARDING_FLOW_VERSION, type OnboardingStatus, useOnboardingStore } from '@/store/onboardingStore'
 
 import { isStepId } from './stepIds'
+import { ProjectSwitchCancelled } from '@/store/documentDeparture'
 import { useProjectStore, type ProjectState } from '@/store/projectStore'
 import { retryOrFeedback } from '@/store/failureExit'
 import { useUiStore, askConfirm } from '@/store/uiStore'
@@ -397,6 +398,10 @@ async function landTutorial(
         },
       })
     } catch (e) {
+      if (e instanceof ProjectSwitchCancelled) {
+        useTutorialStore.setState({ busy: null, failure: null })
+        return { ok: false, reason: 'cancelled', message: failureMessage('cancelled') }
+      }
       return fail('open_failed', e)
     }
   }
