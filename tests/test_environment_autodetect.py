@@ -1612,12 +1612,7 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
     """Codex #820 r4234766732：`pip install --user` 的包只在这个解释器正常启动会启用用户 site 时才算数——venv（不含系统
     site-packages）默认关，非 venv 的解释器开。"""
     user_base = tmp_path / "ubase"
-    ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    site_dir = user_base / "lib" / ver / "site-packages"
-    if sys.platform == "darwin":
-        site_dir = user_base / "lib" / "python" / "site-packages"
-    site_dir.mkdir(parents=True)
-    (site_dir / "usermod_only.py").write_text("X = 1\n", "utf-8")
+    plain_py = os.path.realpath(getattr(sys, "_base_executable", sys.executable))
     monkeypatch.setenv("PYTHONUSERBASE", str(user_base))
     monkeypatch.delenv("PYTHONNOUSERSITE", raising=False)
 
@@ -1631,6 +1626,29 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
         ),
         "utf-8",
     )
+    # macOS 的 framework / 非 framework Python 用户目录不同，宿主与 venv 也可能不同。
+    # 让两个实际解释器各自报路径，再用正常启动核对夹具的可见性。
+    for python, visible in ((venv_py, False), (plain_py, True)):
+        path = subprocess.check_output(
+            [python, "-B", "-S", "-c", "import site; print(site.getusersitepackages())"],
+            text=True,
+            timeout=30,
+        )
+        site_dir = Path(path.strip())
+        assert site_dir.resolve().is_relative_to(user_base.resolve())
+        site_dir.mkdir(parents=True, exist_ok=True)
+        (site_dir / "usermod_only.py").write_text("X = 1\n", "utf-8")
+        found = subprocess.check_output(
+            [
+                python,
+                "-B",
+                "-c",
+                "import importlib.util; print(importlib.util.find_spec('usermod_only') is not None)",
+            ],
+            text=True,
+            timeout=30,
+        )
+        assert found.strip() == str(visible)
     spec = projectenv.probe_environment(
         venv_py, modules=("usermod_only",), import_mode="spec", project_root=str(tmp_path / "proj")
     )
@@ -1639,10 +1657,7 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
     )
     # 非 venv 的解释器：用户 site 正常启用
     plain = projectenv.probe_environment(
-        os.path.realpath(getattr(sys, "_base_executable", sys.executable)),
-        modules=("usermod_only",),
-        import_mode="spec",
-        project_root=str(tmp_path / "proj"),
+        plain_py, modules=("usermod_only",), import_mode="spec", project_root=str(tmp_path / "proj")
     )
     assert plain["modules_ok"] == {"usermod_only": True}
 
