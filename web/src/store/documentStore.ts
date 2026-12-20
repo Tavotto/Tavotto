@@ -39,6 +39,7 @@ import { announceDocOpen } from '@/lib/docPresence'
 import { currentProjectLabel } from '@/lib/projectLabel'
 import {
   bindingForProject,
+  sameProjectFileVersion,
   forgetProjectFile,
   readProjectFile,
   writeProjectFile,
@@ -585,11 +586,14 @@ export function onDocumentPersisted(fn: PersistedListener): () => void {
   }
 }
 
-interface ProjectConflict {
+interface ProjectWriteTarget {
   docId: string
   projectId: string
   file: string | null
   base: string
+}
+
+interface ProjectConflict extends ProjectWriteTarget {
   recovery?: true
 }
 
@@ -639,7 +643,7 @@ interface DocumentState {
    * 这份排版的自动保存写不进项目（文件夹只读，ADR 0211 第二期 PR 2）：存的是 documentId，**等于当前文档时**顶栏保存处
    * 说一句「这个文件夹只读 · 修改存在本机」。与 `saveState` 正交（本机那份照常存好）；下一次写进项目成功就清。
    */
-  projectReadOnlyDoc: string | null
+  projectReadOnlyDoc: ProjectWriteTarget | null
   /**
    * 自动保存写进项目时撞上外部修改、还没裁决（ADR 0211 第二期 PR 2，维护者 2026-11-27）：`base` 是当时绑定的修订号（没有 = ''）。
    * **只走顶栏胶囊**（「别处有改动」），不弹对话框打断编辑；用户点胶囊或按 ⌘S 才进 ⌘S 同一个冲突岔口。
@@ -651,7 +655,7 @@ interface DocumentState {
    * 不能再说「已保存」。顶栏落到现有的「保存失败」档（带重试 = 再存一次）；下一次写成就清。单次瞬时失败（Windows 杀毒软件占着
    * 文件，后端已退避重试）不闪红。
    */
-  projectWriteFailedDoc: string | null
+  projectWriteFailedDoc: ProjectWriteTarget | null
   /**
    * 项目文件夹被改名 / 挪走了（B4，后端 409 `project_folder_missing` / 自动保存回 `folder_missing`）：存的是**项目 id**，
    * **等于当前项目时**顶栏落到「项目文件夹不在原位」档（说明 + 「重新选择文件夹」）。它说的是项目、不是某份文档，所以不挂 documentId。
@@ -1827,10 +1831,7 @@ function afterWriteOk(
   savedAt: number,
   meta?: WrittenInfo,
 ): void {
-  if (meta?.bindingWrite) {
-    bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
-    bindingReceipts.set(meta.bindingWrite, meta.projectFile)
-  }
+  if (meta?.bindingWrite) acceptBindingReceipt(meta.bindingWrite, meta.projectFile)
   // 打开时轴还是 `known:false` 的那次打开一直没确认：这一笔槽位 PUT 用恢复 CAS 把轴修好了（回执 accepted /
   // bound），现在补完那次打开；没补完之前 `restoreMetaIssue` 不能被这次回执清掉（下面）
   const openSession = meta?.bindingWrite?.session
@@ -1880,8 +1881,34 @@ function afterWriteOk(
   emitActivity({ kind: 'document.saved' })
 }
 
-/** 这一笔槽位 PUT 的绑定回执（`afterProjectLayout` 要知道元信息有没有落下；同一次回包里 onWritten 先于 onProjectLayout） */
-const bindingReceipts = new WeakMap<BindingWrite, ProjectFileResult | undefined>()
+/** 和工作副本一起排队的目标版本。只能由同次载入的前一笔成功写入推进。 */
+const bindingReceipts = new WeakMap<BindingWrite, {
+  target: ProjectFileBinding | null
+  result?: ProjectFileResult
+  superseded?: boolean
+}>()
+
+function acceptBindingReceipt(write: BindingWrite, result?: ProjectFileResult): boolean {
+  const id = write.session.address.documentId
+  const receipt = bindingReceipts.get(write)
+  const current = readProjectFile(id)
+  const superseded = !bindingCoordinator.current(write.session)
+    || (!!receipt && !sameProjectFileVersion(receipt.target, current))
+  if (receipt) {
+    receipt.result = result
+    receipt.superseded = superseded
+  }
+  // 槽位的编辑轴照常推进。更新文件绑定的权限只属于出发时的那个版本。
+  const accepted = bindingCoordinator.accepted(write, result, !superseded)
+  if (accepted && superseded && current && result?.state === 'bound' && result.binding
+    && current.projectId === write.session.address.projectId && current.file === result.binding.file) {
+    // 这次服务端绑定也向前走了一步。已经并入的本地版本要和新服务端基线对账，
+    // 否则下一次 prepare 重新读绑定时还会把它退回去。
+    const held = reconciledRevisions.get(id)
+    if (held && sameProjectFileVersion(held.local, current)) held.server = result.binding.revision
+  }
+  return accepted
+}
 const forkBindingOwners = new Map<string, { documentId: string; loadSeq: number; pj: string }>()
 const unconfirmedOpens = new Map<BindingSession, ProjectFileBinding>()
 const bindingCoordinator = createProjectFileCoordinator({
@@ -1921,20 +1948,23 @@ const bindingCoordinator = createProjectFileCoordinator({
  * 合并判据放弃，弹冲突框（agent-merge e2e 196 / 238）。服务端绑定一旦走到别的修订号（我们自己
  * 写成了）就以它为准、不再保留。
  */
-const reconciledRevisions = new Map<string, { server: string | null; local: string }>()
+const reconciledRevisions = new Map<string, { server: string | null; local: ProjectFileBinding }>()
 
 export function noteReconciledRevision(documentId: string, from: string | null, to: string): void {
+  const current = readProjectFile(documentId)
+  if (!current || current.revision !== from) return
   const held = reconciledRevisions.get(documentId)
-  reconciledRevisions.set(documentId, { server: held ? held.server : from, local: to })
+  const server = held && sameProjectFileVersion(held.local, current) ? held.server : from
+  reconciledRevisions.set(documentId, { server, local: { ...current, revision: to } })
 }
 
 export function keepReconciledRevision(documentId: string, binding: ProjectFileBinding | null): ProjectFileBinding | null {
   const held = reconciledRevisions.get(documentId)
   if (!held) return binding
   const local = readProjectFile(documentId)
-  if (binding && local && local.file === binding.file && local.revision === held.local
-    && binding.revision === held.server) {
-    return { ...binding, revision: held.local }
+  if (binding && local && sameProjectFileVersion(held.local, local)
+    && sameProjectFileVersion({ ...local, revision: held.server }, binding)) {
+    return { ...binding, revision: local.revision, dirty: binding.dirty || local.dirty }
   }
   reconciledRevisions.delete(documentId)
   return binding
@@ -2030,7 +2060,9 @@ export async function prepareProjectFileSave(name: string): Promise<BindingInten
   if (blocksDiskWrite(useDocumentStore.getState().saveState) || useDocumentStore.getState().saveState === 'save_error') {
     throw new ApiError(t('save.projectBindingUnavailable', { ns: 'workspace' }), 503, { code: 'session_unavailable' })
   }
-  return bindingCoordinator.reserve(session, name)
+  const intent = await bindingCoordinator.reserve(session, name)
+  if (intent) bindingReceipts.set(intent, { target: readProjectFile(session.address.documentId) })
+  return intent
 }
 
 /** Reserve a fresh identity while the original document stays suspended and unchanged. */
@@ -2054,7 +2086,7 @@ export function projectFileSaveOptions(intent: BindingIntent | null) {
 
 export function acceptProjectFileSave(intent: BindingIntent | null, result?: ProjectFileResult, revision?: string | null): boolean {
   if (!intent) return false
-  const accepted = bindingCoordinator.accepted(intent, result)
+  const accepted = acceptBindingReceipt(intent, result)
   if (!accepted && revision) {
     bindingCoordinator.rememberConfirmation(intent, revision)
     if (bindingCoordinator.current(intent.session) && useDocumentStore.getState().documentId === intent.session.address.documentId) {
@@ -2069,9 +2101,12 @@ export async function cancelProjectFileSave(intent: BindingIntent | null): Promi
 }
 
 const disk = createDiskWriter({
-  captureBinding: (id, pj, context) => pj && context
-    ? bindingCoordinator.capture(bindingCoordinator.install({ projectId: pj, documentId: id }, context.loadSeq))
-    : undefined,
+  captureBinding: (id, pj, context) => {
+    if (!pj || !context) return
+    const write = bindingCoordinator.capture(bindingCoordinator.install({ projectId: pj, documentId: id }, context.loadSeq))
+    bindingReceipts.set(write, { target: readProjectFile(id) })
+    return write
+  },
   // 经箭头函数转发而不是直接递函数值：几份用例对 `@/lib/api` 做的是**部分** mock
   // （没有 putAutosave），模块加载那一刻去取它就会撞上 vitest 的「export 未定义」——
   // 搬出去之前这些名字只在调用那一刻才被读到，这里保持同样的懒。
@@ -2081,6 +2116,9 @@ const disk = createDiskWriter({
       const opts = bindingWrite ? await bindingCoordinator.prepare(bindingWrite, revision === 'absent' ? null : revision ?? null) : undefined
       if (projectWrite && opts) projectWrite = projectWriteSpecFor(id, pj) ?? undefined
       if (bindingWrite && (bindingCoordinator.hasPending(bindingWrite.session) || unconfirmedOpens.has(bindingWrite.session))) projectWrite = undefined
+      // 另存为或采纳外部编辑后，之前排队的正文不能借新文件的修订号写项目。本机槽位仍要保存。
+      const receipt = bindingWrite && bindingReceipts.get(bindingWrite)
+      if (receipt && !sameProjectFileVersion(receipt.target, readProjectFile(id))) projectWrite = undefined
       if (!opts && !projectWrite) return putAutosave(id, pd, baseline, revision, pj)
       return putAutosave(id, pd, baseline, revision, pj, opts, projectWrite)
     },
@@ -2123,7 +2161,17 @@ const disk = createDiskWriter({
    * 三种结局，没有文档名、路径、修订号。 */
   outcome: (trigger, outcome) => captureTelemetry('document_saved', { trigger, outcome }),
   projectSpec: projectWriteSpecFor,
-  onProjectLayout: afterProjectLayout,
+  onProjectLayout: (id, pj, result, gen, write, queued) => {
+    afterProjectLayout(id, pj, result, gen, write)
+    if (result.state !== 'saved' || !write || !queued || queued.session !== write.session) return
+    const previous = bindingReceipts.get(write)
+    const next = bindingReceipts.get(queued)
+    if (!previous || previous.superseded || !next || !sameProjectFileVersion(previous.target, next.target)) return
+    const adopted = readProjectFile(id)
+    if (adopted && adopted.projectId === pj && adopted.file === result.file && adopted.revision === result.revision) {
+      next.target = adopted
+    }
+  },
 })
 
 /* -------------------------------------------------------------------------- */
@@ -2152,7 +2200,7 @@ function clearProjectConflict(id: string, pj: string): void {
 }
 
 /** 每份文档写进项目连着失败了几次（成功 / 只读 / 冲突清零；`skipped` 不算） */
-const projectWriteFailures = new Map<string, number>()
+const projectWriteFailures = new Map<string, { target: ProjectWriteTarget; count: number }>()
 const PROJECT_FAILURES_BEFORE_ERROR = 2
 let projectQuietTimer: number | undefined
 let projectMaxTimer: number | undefined
@@ -2204,18 +2252,26 @@ function projectWriteSpecFor(id: string, pj: string | null): ProjectWriteSpec | 
 }
 
 /** 内容相同的两个文件可以有同一修订号。冲突只属于原项目、原文件和原基线。 */
-function sameProjectVersion(conflict: ProjectConflict, pj: string | null, binding: ProjectFileBinding | null): boolean {
-  return conflict.projectId === pj && conflict.file === (binding?.file ?? null) && conflict.base === (binding?.revision ?? '')
+function projectWriteTarget(docId: string, projectId: string, binding: ProjectFileBinding | null): ProjectWriteTarget {
+  return { docId, projectId, file: binding?.file ?? null, base: binding?.revision ?? '' }
+}
+
+function sameProjectVersion(target: ProjectWriteTarget, pj: string | null, binding: ProjectFileBinding | null): boolean {
+  return target.projectId === pj && target.file === (binding?.file ?? null) && target.base === (binding?.revision ?? '')
+}
+
+export function isProjectNoticeActive(s: Pick<DocumentState, 'documentId' | 'projectFile'>, target: ProjectWriteTarget | null): boolean {
+  const pj = currentProjectId()
+  return target?.docId === s.documentId && sameProjectVersion(target, pj, bindingForProject(s.projectFile, pj))
 }
 
 export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict' | 'documentId' | 'projectFile'>): boolean {
-  const pj = currentProjectId()
-  return s.projectConflict?.docId === s.documentId && sameProjectVersion(s.projectConflict, pj, bindingForProject(s.projectFile, pj))
+  return isProjectNoticeActive(s, s.projectConflict)
 }
 
 export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
   const conflict: ProjectConflict = {
-    docId: id, projectId: pj, file: binding?.file ?? null, base: binding?.revision ?? '', ...(recovery ? { recovery: true } : {}),
+    ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
   }
   projectConflictBase.set(projectConflictKey(id, pj), conflict)
   showProjectConflict(conflict)
@@ -2235,6 +2291,8 @@ export function clearProjectFolderMissing(): void {
 }
 
 function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number, bindingWrite?: BindingWrite): void {
+  const receipt = bindingWrite ? bindingReceipts.get(bindingWrite) : undefined
+  if (receipt?.superseded || pj === null) return
   if (result.state === 'folder_missing') {
     // 不是只读、也不是瞬时失败：什么都没写进项目，不进「连败计数」，直接给「重新选择文件夹」的出口
     markProjectFolderMissing(pj)
@@ -2243,33 +2301,36 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
   // 能写进项目 = 文件夹还在（改回来了）：出口自己熄灭
   if (result.state === 'saved' && useDocumentStore.getState().projectFolderMissingFor === pj) clearProjectFolderMissing()
   if (result.state === 'busy' || result.state === 'failed' || result.state === 'refused') {
-    const n = (projectWriteFailures.get(id) ?? 0) + 1
-    projectWriteFailures.set(id, n)
+    const binding = bindingForProject(readProjectFile(id), pj)
+    const previous = projectWriteFailures.get(id)
+    const count = previous && sameProjectVersion(previous.target, pj, binding) ? previous.count + 1 : 1
+    const target = projectWriteTarget(id, pj, binding)
+    projectWriteFailures.set(id, { target, count })
     // 项目里那份已经落后（绑定还在、且有没写进去的编辑）：不能再说「已保存」，不等第二次；
     // 还没有绑定（从没写成过）时才容忍单次瞬时失败（顶栏本来就说「已存在本机」，没有谎）
-    const lagging = readProjectFile(id)?.dirty === true
-    if ((n >= PROJECT_FAILURES_BEFORE_ERROR || lagging) && useDocumentStore.getState().projectWriteFailedDoc !== id) {
-      useDocumentStore.setState({ projectWriteFailedDoc: id })
+    if (count >= PROJECT_FAILURES_BEFORE_ERROR || binding?.dirty) {
+      useDocumentStore.setState({ projectWriteFailedDoc: target })
     }
     return
   }
   if (result.state !== 'skipped') {
-    projectWriteFailures.delete(id)
-    if (useDocumentStore.getState().projectWriteFailedDoc === id) useDocumentStore.setState({ projectWriteFailedDoc: null })
+    if (projectWriteFailures.get(id)?.target.projectId === pj) projectWriteFailures.delete(id)
+    const failed = useDocumentStore.getState().projectWriteFailedDoc
+    if (failed?.docId === id && failed.projectId === pj) useDocumentStore.setState({ projectWriteFailedDoc: null })
   }
   if (result.state === 'saved') {
+    const readOnly = useDocumentStore.getState().projectReadOnlyDoc
+    if (readOnly?.docId === id && readOnly.projectId === pj) useDocumentStore.setState({ projectReadOnlyDoc: null })
     // 有绑定回执的保存：服务端绑定（bound）已由 `afterWriteOk` 推进本机基线，这里不重复。
     // 例外：正文已经写成（saved，带修订 L2）而元信息没落下（unavailable / unconfirmed）——
     // 本机基线若停在旧修订，下一次写项目带着旧基线撞自己刚写下的 L2，报 external_change 并把
     // 之后的项目写入压在冲突状态下。此时基线跟到 L2；服务端绑定还停在旧修订，登记「对账」让
     // 之后读回来的旧绑定不把它退回去（与 Agent 并入同一机制），服务端下次写成后自然赶上。
-    const receipt = bindingWrite ? bindingReceipts.get(bindingWrite) : undefined
-    const metaMissed = receipt?.state === 'unavailable' || receipt?.state === 'unconfirmed'
+    const metaMissed = receipt?.result?.state === 'unavailable' || receipt?.result?.state === 'unconfirmed'
     if (bindingWrite && !bindingCoordinator.unsupported(bindingWrite.session) && !metaMissed) return
     const current = readProjectFile(id)
     // 写的途中被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执只属于旧文件
-    if (current && current.file !== result.file) return
-    if (pj === null) return
+    if (current && (current.projectId !== pj || current.file !== result.file)) return
     const behind = gen !== undefined && editGenerationOf(id) !== gen
     if (metaMissed && current?.revision) noteReconciledRevision(id, current.revision, result.revision)
     setProjectFile(
@@ -2277,16 +2338,14 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
       id,
     )
     clearProjectConflict(id, pj)
-    if (useDocumentStore.getState().projectReadOnlyDoc === id) useDocumentStore.setState({ projectReadOnlyDoc: null })
     return
   }
   if (result.state === 'read_only') {
-    useDocumentStore.setState({ projectReadOnlyDoc: id })
+    useDocumentStore.setState({ projectReadOnlyDoc: projectWriteTarget(id, pj, bindingForProject(readProjectFile(id), pj)) })
     return
   }
   const recovery = result.state === 'recovery_required'
   if (recovery || result.state === 'external_change') {
-    if (pj === null) return
     const binding = bindingForProject(readProjectFile(id), pj)
     // 从判冲突到收回执之间可能已经另存或改绑。旧回执不能把新文件的保存堵住。
     if (binding && binding.name !== result.name) return

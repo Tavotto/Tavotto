@@ -1070,11 +1070,7 @@ async function runLegacyManualSave(): Promise<void> {
   if (state === 'saved' || state === 'clean') {
     ui.setStatus(msg('save.doneLocal', undefined, 'workspace'), 'done')
   } else if (state === 'conflict') {
-    // 先裁决哪一版是对的：「重新加载」取回磁盘那版（本窗口的编辑进恢复槽位，不丢）
-    ui.setStatus(msg('save.conflict', undefined, 'workspace'), 'error', {
-      owner: AUTOSAVE_FAILURE_OWNER,
-      action: reloadLatestAction(ctx.documentId),
-    })
+    reportSaveTrouble(state, ctx)
   } else if (state === 'save_error') {
     // 再按一次 ⌘S 的全部动作（本机 + 写项目），不是只重写本机
     ui.setStatus(msg('save.failed', undefined, 'workspace'), 'error', {

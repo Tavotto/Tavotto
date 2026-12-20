@@ -45,6 +45,7 @@ import {
   discardLocalCopy,
   dismissDocNotice,
   isProjectConflictActive,
+  isProjectNoticeActive,
   recoverLocalCopy,
   saveNow,
   useDocumentStore,
@@ -324,7 +325,7 @@ function useDocIssue(): DocIssue | null {
   // 恢复问题与保存进度是两根轴：`saved → clean` 清不掉它，只有恢复成功 / 用户选了出口才清
   const restore = useDocumentStore((s) => s.restoreIssue !== null)
   const metaIssue = useDocumentStore((s) => s.restoreMetaIssue?.docId === s.documentId)
-  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
+  const projectWriteFailed = useDocumentStore((s) => isProjectNoticeActive(s, s.projectWriteFailedDoc))
   // 项目文件夹被改名 / 挪走：本机那份存着，但项目里写不进去——排在「保存失败」前，因为它的出口是重新选文件夹，不是重试
   const folderMissing = useDocumentStore((s) => s.projectFolderMissingFor !== null && s.projectFolderMissingFor === currentProjectId())
   if (saveState === 'conflict') return 'conflict'
@@ -363,7 +364,7 @@ export function SaveStateLabel() {
     (s) => s.doc.objects.length > 0 || s.doc.guides.length > 0 || s.canvases.length > 1,
   )
   // 自动保存写不进项目（文件夹只读）：本机那份存好了，落定那句换成一句灰字说清楚（ADR 0211 第二期 PR 2）
-  const writeFailedReadOnly = useDocumentStore((s) => s.projectReadOnlyDoc === s.documentId)
+  const writeFailedReadOnly = useDocumentStore((s) => isProjectNoticeActive(s, s.projectReadOnlyDoc))
   // 整个项目文件夹本来就不可写（后端开着「自动保存写进项目」时才这么说；关着时界面照旧）
   const folderReadOnly = useProjectStore(
     (s) => !!s.project?.open && s.project.autosave_into_project === true && s.project.writable === false,
@@ -378,7 +379,7 @@ export function SaveStateLabel() {
   // 只有后端把开关关了（应急回退）才保留改造前的几句
   const alwaysSaved = useProjectStore((s) => s.project?.autosave_into_project === true)
   const legacySaveUi = projectOpen && !alwaysSaved
-  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
+  const projectWriteFailed = useDocumentStore((s) => isProjectNoticeActive(s, s.projectWriteFailedDoc))
   const issue = useDocIssue()
   const restoreKind = useDocumentStore((s) => s.restoreIssue?.kind ?? null)
   const localPending = saveState === 'dirty' || saveState === 'saving'

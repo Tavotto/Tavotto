@@ -12,7 +12,7 @@ import { forgetLayoutRevisions } from '@/lib/layoutRevision'
 import { bindingForReuse, readProjectFile } from '@/lib/projectFile'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type TextObject } from '@/types/document'
-import { flushAutosaveBeforeQuit, loadAutosavedDocument, recoverLocalCopy, saveNow, saveNowWithResult, startAutosave, useDocumentStore } from './documentStore'
+import { flushAutosaveBeforeQuit, loadAutosavedDocument, noteReconciledRevision, recoverLocalCopy, saveNow, saveNowWithResult, setProjectFile, startAutosave, useDocumentStore } from './documentStore'
 
 const text = (id: string): TextObject => ({
   id, type: 'text', text: id, sizePt: 9, bold: false,
@@ -25,6 +25,7 @@ const server = {
   known: false, axis: null as Axis, revision: 'legacy' as string | null,
   binding: null as null | { sequence: number; name: string; file: string; revision: string | null; dirty: boolean },
   intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false,
+  late: null as null | { gate: Promise<void>; state: 'unavailable' | 'bound' },
   puts: [] as { projectWrite: string | null; recovery: boolean }[],
 }
 const view = () => ({
@@ -45,6 +46,16 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     const revision = revisionOf(body)
     if (!edit) return json({ ok: true, saved_at: 1, revision, metadata: 'ok' })
     server.known = true; server.axis = edit.axis; server.revision = revision
+    if (server.late && u.searchParams.has('project_write')) {
+      const { gate, state } = server.late
+      server.late = null
+      if (state === 'bound') server.binding = { ...server.binding!, revision: 'L2' }
+      const result = json({ ok: true, saved_at: 1, revision, metadata: 'ok',
+        project_layout: { state: 'saved', name: '排版一', file: 'tavottofile/排版一.json', revision: 'L2' },
+        project_file: state === 'bound' ? { state, ...view() } : { state } })
+      await gate
+      return result
+    }
     if (server.layoutUnavailable && u.searchParams.has('project_write')) {
       // 项目里的工作副本写成了（L2），但 commit_project_layout 的元信息没落下
       return json({ ok: true, saved_at: 1, revision, metadata: 'ok',
@@ -82,7 +93,7 @@ beforeEach(async () => {
   await s().switchDocument({ ...emptyProject(), project: { id: 'p0', name: '空白' } }, 'd_blank')
   await settle()
   localStorage.clear()
-  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false, puts: [] })
+  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false, late: null, puts: [] })
   forgetLayoutRevisions()
   setCurrentProjectId('pjA')
   setProjectWriteCapability(true)
@@ -170,6 +181,27 @@ describe('项目文件写成、元信息没落下', () => {
     })
     await settle()
   }
+
+  it.each(['unavailable', 'bound'] as const)('项目回执 %s 迟于同文件的新修订，不把刚并进来的版本退回去', async (state) => {
+    await reopenWithKnownAxis()
+    expect(server.binding?.revision).toBe('named1')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    server.late = { gate, state }
+    edit('before')
+    const saving = saveNowWithResult()
+    await settle()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('named1')
+    // 回执仍在路上时，用户采纳了同一文件的外部编辑，走 agentMerge 同一套对账。
+    edit('after')
+    noteReconciledRevision('d_open', 'named1', 'merged')
+    setProjectFile({ ...readProjectFile('d_open')!, revision: 'merged', dirty: true })
+    release()
+    await saving
+    expect(readProjectFile('d_open')).toMatchObject({ revision: 'merged', dirty: true })
+    await saveNowWithResult()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('merged')
+  })
 
   it('project_layout 回 saved(L2) 而 project_file 是 unavailable：本机基线跟到 L2，下一次写项目不自撞 external_change', async () => {
     await reopenWithKnownAxis()

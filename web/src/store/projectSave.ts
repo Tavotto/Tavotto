@@ -16,7 +16,7 @@ import { mergeAgentAdditions, mergeableAgentAdditions } from '@/lib/agentMerge'
 import { ApiError, REVISION_ABSENT, backendErrorText, saveLayout, type DiskDocumentSummary } from '@/lib/api'
 import { isRecoveryRequired } from '@/lib/autosave/diskWriter'
 import { rememberLayoutRevision } from '@/lib/layoutRevision'
-import { readProjectFile } from '@/lib/projectFile'
+import { readProjectFile, sameProjectFileVersion } from '@/lib/projectFile'
 import {
   activeProjectFile,
   prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave,
@@ -161,7 +161,7 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     // 写的途中这份排版被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执
     // 只属于旧文件——整份写回去的话，之后的 ⌘S 会静默地又写回旧文件（#674 评审 P2）
     const now = readProjectFile(ctx.documentId)
-    if (!intent && now && now.projectId === ctx.pj && now.file === binding.file) {
+    if (!intent && now && sameProjectFileVersion(now, binding)) {
       // 写的途中又改过：项目里这份已经落后了，圆点不能灭
       setProjectFile({ ...now, name, file, revision: res.revision, dirty: edited() }, ctx.documentId)
     }

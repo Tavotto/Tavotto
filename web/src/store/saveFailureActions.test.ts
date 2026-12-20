@@ -190,7 +190,8 @@ describe('「重试保存」绑定失败的那份排版', () => {
   })
 })
 
-it('恢复过程中再次有人写入，自动保存和手动保存都保留冲突并提供另存出口', async () => {
+it.each([null, 'pjA'])('项目 %s 下恢复过程中再次有人写入，自动保存和手动保存都保留冲突并提供另存出口', async (pj) => {
+  setCurrentProjectId(pj)
   edit('theirs')
   await saveNow()
   const original = autosave.get('d_fail')

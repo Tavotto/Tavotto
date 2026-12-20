@@ -20,6 +20,7 @@ import {
   type SaveState,
 } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
+import { setCurrentProjectId } from '@/lib/session'
 import { useUiStore } from '@/store/uiStore'
 import { SAVE_PENDING_REVEAL_MS, SaveStateLabel } from './TopBar'
 
@@ -75,14 +76,20 @@ afterEach(() => {
   host.remove()
   vi.useRealTimers()
   resumeAutosave()
+  setCurrentProjectId(null)
+  useDocumentStore.setState({ projectReadOnlyDoc: null })
 })
 
 describe('顶栏保存状态', () => {
   it('写不进项目（文件夹只读，ADR 0211 第二期）：落定那句换成一句灰字；别的文档的只读标记不影响这份', () => {
     expect(visibleText()).toBe('已保存')
-    act(() => useDocumentStore.setState({ projectReadOnlyDoc: 'another' }))
+    setCurrentProjectId('pj1')
+    const target = { docId: useDocumentStore.getState().documentId, projectId: 'pj1', file: null, base: '' }
+    act(() => useDocumentStore.setState({ projectReadOnlyDoc: { ...target, docId: 'another' } }))
     expect(visibleText()).toBe('已保存')
-    act(() => useDocumentStore.setState({ projectReadOnlyDoc: useDocumentStore.getState().documentId }))
+    act(() => useDocumentStore.setState({ projectReadOnlyDoc: { ...target, projectId: 'elsewhere' } }))
+    expect(visibleText()).toBe('已保存')
+    act(() => useDocumentStore.setState({ projectReadOnlyDoc: target }))
     expect(visibleText()).toBe('这个文件夹只读 · 修改存在本机')
     expect(label().getAttribute('title')).toContain('这个文件夹只读 · 修改存在本机')
     act(() => useDocumentStore.setState({ projectReadOnlyDoc: null }))
@@ -98,7 +105,6 @@ describe('顶栏保存状态', () => {
     const id = useDocumentStore.getState().documentId
     const binding = { projectId: 'pj1', name: 'a', file: 'tavottofile/a.json', revision: 'old', dirty: false }
     const { setProjectFile } = await import('@/store/documentStore')
-    const { setCurrentProjectId } = await import('@/lib/session')
     setCurrentProjectId('pj1')
     act(() => {
       setProjectFile(binding, id)

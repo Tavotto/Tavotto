@@ -17,7 +17,7 @@ import {
   useDocumentStore,
 } from './documentStore'
 
-const DOC_ID = 'd_project'
+let docId: string
 const puts: { url: string; spec: { name: string | null; base: string | null } | null }[] = []
 let reply: Record<string, unknown> = {}
 /** 按 PUT 的先后各自的回复（用完退回 `reply`）；`gateNext` 非空时下一笔 PUT 挂起到它落定 */
@@ -58,7 +58,7 @@ function seed(): void {
   const canvas: CanvasData = { id: 'c1', name: 'Fig 1', page: { w: 150, h: 100 }, objects: [panel()], guides: [] }
   useDocumentStore.setState({
     doc: canvasToDoc(canvas),
-    documentId: DOC_ID,
+    documentId: docId,
     projectMeta: { id: 'p1', name: '排版一', createdAt: 1 },
     canvases: [canvas],
     activeCanvasId: 'c1',
@@ -73,6 +73,7 @@ function seed(): void {
     projectConflict: null,
     projectFile: null,
     projectReadOnlyDoc: null,
+    projectWriteFailedDoc: null,
     projectFolderMissingFor: null,
     loadSeq: useDocumentStore.getState().loadSeq + 1,
   })
@@ -86,7 +87,8 @@ const settle = () => vi.advanceTimersByTimeAsync(10)
 const s = () => useDocumentStore.getState()
 
 let stop: () => void
-beforeEach(() => {
+beforeEach(({ task }) => {
+  docId = `d_project_${task.id}`
   vi.useFakeTimers()
   localStorage.clear()
   forgetProjectFilesInSession()
@@ -199,7 +201,7 @@ describe('开关开着：节奏', () => {
     edit()
     flushAutosave()
     await settle()
-    expect(readProjectFile(DOC_ID)).toMatchObject({ name: '排版一', file: 'tavottofile/排版一.json', revision: 'rev1', dirty: false })
+    expect(readProjectFile(docId)).toMatchObject({ name: '排版一', file: 'tavottofile/排版一.json', revision: 'rev1', dirty: false })
     edit(5)
     flushAutosave()
     await settle()
@@ -212,16 +214,106 @@ describe('开关开着：节奏', () => {
     flushAutosave()
     edit(7) // 排队的那份已经定了，这一笔不在里面
     await settle()
-    expect(readProjectFile(DOC_ID)?.dirty).toBe(true)
+    expect(readProjectFile(docId)?.dirty).toBe(true)
+  })
+
+  it.each(['pj1', 'pj2'])('回执到达时已切到 %s 中同名但重绑过的文件，旧保存不能推进它的基线', async (pj) => {
+    // 经过真实切换建立文档归属，不依赖前一个用例最后打开的项目。
+    expect(await s().switchDocument(s().buildProject(), docId, undefined, { fromProjectFile: true })).toBe(true)
+    await settle()
+    const original = { projectId: 'pj1', name: '共享', file: 'tavottofile/共享.json', revision: 'prior', dirty: false }
+    setProjectFile(original)
+    let release!: () => void
+    gateNext = new Promise<void>((resolve) => { release = resolve })
+    replyQueue = [{ project_layout: { state: 'saved', name: original.name, file: original.file, revision: 'old-write' } }]
+    edit()
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: original.name, base: original.revision })
+    try {
+      setCurrentProjectId(pj)
+      if (pj === 'pj2') {
+        expect(await s().switchDocument(s().buildProject(), docId, undefined, { fromProjectFile: true })).toBe(true)
+      }
+      const current = { ...original, projectId: pj, revision: 'later-write', dirty: true }
+      setProjectFile(current)
+      release()
+      await settle()
+      expect(s().projectFile).toMatchObject(current)
+      expect(readProjectFile(docId)).toMatchObject(current)
+      edit(4)
+      flushAutosave()
+      await settle()
+      expect(new URL(puts.at(-1)!.url, 'http://x').searchParams.get('pj')).toBe(pj)
+      expect(puts.at(-1)?.spec).toEqual({ name: current.name, base: current.revision })
+    } finally {
+      release()
+      setCurrentProjectId('pj1')
+      await s().switchDocument(s().buildProject(), 'reset')
+      await settle()
+    }
+  })
+
+  it('先前载入的成功回执到达时，相同项目、文件和修订号已经属于重新打开的排版', async () => {
+    const original = { projectId: 'pj1', name: '原版', file: 'tavottofile/原版.json', revision: 'prior', dirty: false }
+    setProjectFile(original)
+    let release!: () => void
+    gateNext = new Promise<void>((resolve) => { release = resolve })
+    replyQueue = [{ project_layout: { state: 'saved', name: original.name, file: original.file, revision: 'late-reply' } }]
+    const reopened = s().buildProject()
+    edit(12)
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: original.name, base: original.revision })
+    const load = s().loadSeq
+    try {
+      expect(await s().switchDocument(reopened, docId, undefined, { fromProjectFile: true })).toBe(true)
+      expect(s().loadSeq).toBeGreaterThan(load)
+      setProjectFile(original)
+    } finally {
+      release()
+      await settle()
+    }
+    expect(s().projectFile).toMatchObject(original)
+    edit(44)
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: original.name, base: original.revision })
+  })
+
+  it.each(['same', 'adopt', 'another'] as const)('排队期间%s，先前的工作副本不得拿后来才看到的文件版本去覆盖', async (change) => {
+    const original = { projectId: 'pj1', name: '共享', file: 'tavottofile/共享.json', revision: 'prior', dirty: false }
+    setProjectFile(original)
+    let release!: () => void
+    gateNext = new Promise<void>((resolve) => { release = resolve })
+    edit(11)
+    flushAutosave(false, false)
+    await settle()
+    expect(puts.map(p => p.spec)).toEqual([null])
+    edit(22)
+    flushAutosave()
+    const latest = change === 'same' ? original : change === 'adopt'
+      ? { ...original, revision: 'incorporated' }
+      : { ...original, file: 'tavottofile/新稿.json', name: '新稿' }
+    if (change !== 'same') {
+      edit(33)
+      setProjectFile({ ...latest, dirty: true })
+    }
+    release()
+    await settle()
+    expect(puts.map(p => p.spec)).toEqual([null, change === 'same' ? { name: original.name, base: original.revision } : null])
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: latest.name, base: latest.revision })
   })
 
   it('写的途中被另存为改绑到了别的文件：这次的回执只属于旧文件，不把新绑定改回去', async () => {
-    writeProjectFile(DOC_ID, { projectId: 'pj1', name: 'b', file: 'tavottofile/b.json', revision: 'rb', dirty: false })
+    writeProjectFile(docId, { projectId: 'pj1', name: 'b', file: 'tavottofile/b.json', revision: 'rb', dirty: false })
     reply = { project_layout: { state: 'saved', name: 'a', file: 'tavottofile/a.json', revision: 'ra' } }
     edit()
     flushAutosave()
     await settle()
-    expect(readProjectFile(DOC_ID)).toMatchObject({ name: 'b', revision: 'rb' })
+    expect(readProjectFile(docId)).toMatchObject({ name: 'b', revision: 'rb' })
   })
 
   it('A 在写时排进 B：A 成功后绑定仍是 dirty（回包按这一笔自己的编辑代次判断）；B 没写成时顶栏不再说「已保存」', async () => {
@@ -240,27 +332,28 @@ describe('开关开着：节奏', () => {
     release()
     await settle()
     await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: '排版一', base: 'revA' })
     // A 成功：A 之后又有编辑（B 的内容），项目里那份落后
-    expect(readProjectFile(DOC_ID)).toMatchObject({ revision: 'revA', dirty: true })
+    expect(readProjectFile(docId)).toMatchObject({ revision: 'revA', dirty: true })
     // B 没写成（busy）：绑定不被改回「最新」，仍是 dirty；落后的绑定不能再被说成「已保存」——不等第二次，直接落到「保存失败」档
-    expect(readProjectFile(DOC_ID)?.dirty).toBe(true)
-    expect(s().projectWriteFailedDoc).toBe(DOC_ID)
+    expect(readProjectFile(docId)?.dirty).toBe(true)
+    expect(s().projectWriteFailedDoc).toMatchObject({ docId, projectId: 'pj1' })
   })
 
   it('外部修改：不覆盖、进冲突岔口一次；岔口没裁决前不再带着旧基线去撞', async () => {
-    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'old', dirty: false })
+    writeProjectFile(docId, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'old', dirty: false })
     reply = { project_layout: { state: 'external_change', name: '排版一', revision: 'theirs', summary: null } }
     edit()
     flushAutosave()
     await settle()
     // 只记在 store 里让顶栏胶囊亮起，不弹任何对话框打断编辑（见 topBarSaveLabel 用例）
-    expect(s().projectConflict).toEqual({ docId: DOC_ID, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'old' })
+    expect(s().projectConflict).toEqual({ docId, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'old' })
     edit(3)
     flushAutosave()
     await settle()
     expect(puts.at(-1)?.spec).toBeNull() // 基线没动：不再撞
     // 裁决之后绑定的基线变了：恢复写项目
-    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'theirs', dirty: false })
+    writeProjectFile(docId, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'theirs', dirty: false })
     reply = {}
     edit(4)
     flushAutosave()
@@ -270,18 +363,18 @@ describe('开关开着：节奏', () => {
   })
 
   it('项目文件还需确认恢复副本时，后续编辑只写本机，不自动重放项目写入', async () => {
-    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'original', dirty: false })
+    writeProjectFile(docId, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'original', dirty: false })
     reply = { project_layout: { state: 'recovery_required', name: '排版一', base: 'original' } }
     edit()
     flushAutosave()
     await settle()
-    expect(s().projectConflict).toEqual({ docId: DOC_ID, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'original', recovery: true })
+    expect(s().projectConflict).toEqual({ docId, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'original', recovery: true })
     edit(3)
     flushAutosave()
     await settle()
     expect(puts.at(-1)?.spec).toBeNull()
     expect(s().saveState).toBe('saved')
-    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '副本', file: 'tavottofile/副本.json', revision: 'original', dirty: false })
+    writeProjectFile(docId, { projectId: 'pj1', name: '副本', file: 'tavottofile/副本.json', revision: 'original', dirty: false })
     edit(4)
     flushAutosave()
     await settle()
@@ -318,7 +411,7 @@ describe('开关开着：节奏', () => {
     edit()
     flushAutosave()
     await settle()
-    expect(s().projectReadOnlyDoc).toBe(DOC_ID)
+    expect(s().projectReadOnlyDoc).toMatchObject({ docId, projectId: 'pj1' })
     reply = { project_layout: { state: 'saved', name: 'a', file: 'tavottofile/a.json', revision: 'r' } }
     edit(2)
     flushAutosave()
@@ -344,10 +437,39 @@ describe('开关开着：节奏', () => {
     expect(s().projectFolderMissingFor).toBeNull()
   })
 
+  it('同一文档转到另一个项目，第一次忙不能与旧项目的忙累计', async () => {
+    expect(await s().switchDocument(s().buildProject(), docId, undefined, { fromProjectFile: true })).toBe(true)
+    await settle()
+    const saveBusy = async (x: number, pj: string) => {
+      reply = { project_layout: { state: 'busy' } }
+      edit(x)
+      flushAutosave()
+      await settle()
+      expect(new URL(puts.at(-1)!.url, 'http://x').searchParams.get('pj')).toBe(pj)
+      expect(puts.at(-1)?.spec).not.toBeNull()
+      reply = {}
+    }
+    await saveBusy(10, 'pj1')
+    expect(s().projectWriteFailedDoc).toBeNull()
+    try {
+      setCurrentProjectId('pj2')
+      expect(await s().switchDocument(s().buildProject(), docId, undefined, { fromProjectFile: true })).toBe(true)
+      await settle()
+      await saveBusy(20, 'pj2')
+      expect(s().projectWriteFailedDoc).toBeNull()
+      await saveBusy(30, 'pj2')
+      expect(s().projectWriteFailedDoc).toMatchObject({ docId, projectId: 'pj2' })
+    } finally {
+      setCurrentProjectId('pj1')
+      await s().switchDocument(s().buildProject(), 'reset')
+      await settle()
+    }
+  })
+
   it('瞬时失败（busy）：单次不闪红；连着两次才落到「保存失败」档；写成就恢复；skipped 不计', async () => {
     const fail = async (state: string) => {
       reply = { project_layout: { state } }
-      edit(Math.random() * 100)
+      edit(10 + puts.length)
       flushAutosave()
       await settle()
     }
@@ -356,9 +478,9 @@ describe('开关开着：节奏', () => {
     await fail('skipped') // 空白 / 归属对不上：不算失败，也不清零
     expect(s().projectWriteFailedDoc).toBeNull()
     await fail('failed')
-    expect(s().projectWriteFailedDoc).toBe(DOC_ID)
+    expect(s().projectWriteFailedDoc).toMatchObject({ docId, projectId: 'pj1' })
     expect(s().projectReadOnlyDoc).toBeNull()
-    expect(readProjectFile(DOC_ID)).toBeNull()
+    expect(readProjectFile(docId)).toBeNull()
     reply = { project_layout: { state: 'saved', name: 'a', file: 'tavottofile/a.json', revision: 'r' } }
     edit(1)
     flushAutosave()

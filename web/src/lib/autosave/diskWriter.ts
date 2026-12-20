@@ -156,7 +156,10 @@ export interface DiskWriterPorts {
    */
   projectSpec?: (id: string, pj: string | null) => ProjectWriteSpec | null
   /** 带了 `project_write` 的 PUT 回来后，写进项目的结局（`pj` 是排队那一刻的项目） */
-  onProjectLayout?: (id: string, pj: string | null, result: ProjectLayoutResult, gen: number | undefined, bindingWrite?: BindingWrite) => void
+  onProjectLayout?: (
+    id: string, pj: string | null, result: ProjectLayoutResult, gen: number | undefined,
+    bindingWrite?: BindingWrite, queued?: BindingWrite,
+  ) => void
 }
 
 /** 「先别写，这是个待裁决的冲突」——走 catch 那条路，不占用 ApiError 的语义 */
@@ -388,7 +391,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
         })
         ports.outcome(trigger, 'ok')
         if (res.project_layout) {
-          if (bindingWrite) ports.onProjectLayout?.(id, pj, res.project_layout, gen, bindingWrite)
+          if (bindingWrite) ports.onProjectLayout?.(id, pj, res.project_layout, gen, bindingWrite, diskQueue.get(id)?.bindingWrite)
           else ports.onProjectLayout?.(id, pj, res.project_layout, gen)
         }
       })
