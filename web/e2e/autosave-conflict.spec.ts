@@ -380,7 +380,9 @@ test('A 保存等待项目确认期间切到 B 的恢复稿，旧确认不能让
     })
     phase = 'released'
     release()
-    await expect(page.getByText(/按下保存之后切换了排版或项目/).first()).toBeVisible()
+    const warning = page.locator('[data-status-tone="error"][data-state="open"]')
+    await expect(warning).toContainText('按下保存之后切换了排版或项目')
+    await expect(warning).toBeVisible()
     const after = await page.request.get(url)
     expect(writes).toEqual([])
     expect((await after.body()).equals(await before.body())).toBe(true)
