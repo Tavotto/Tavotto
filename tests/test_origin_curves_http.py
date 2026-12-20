@@ -219,16 +219,21 @@ def test_inverted_break_subdivides_the_retained_ranges_and_projects_the_text_anc
     assert math.isnan(ax.transData.inverted().transform(((start + stop) / 2, 0))[0])
 
 
-def test_log_region_matches_native_linear_distances_below_one(project):
-    client, _ = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
+def _with_linear_log_region(raw):
     # The scale record contains two independent values, threshold and span.
     policy = (
         bytes.fromhex("0d040697011083013090b69cde0d")
         + opju.encode_number(1.0)
         + opju.encode_number(0.5)
     )
-    raw = _with_y_scale(raw, policy)
+    return _with_y_scale(raw, policy)
+
+
+def test_log_region_matches_native_linear_distances_below_one(project):
+    client, _ = project
+    raw = _with_linear_log_region(
+        (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
+    )
     asset, panel = import_origin_page(client, "scale.opju", raw)
     chart = panel["chart"]
     ticks = chart["model"]["axes"][0]["log_ticks"]["y"]
@@ -254,6 +259,46 @@ def test_log_region_matches_native_linear_distances_below_one(project):
     assert reply.status_code == 201, reply.get_json()
     fresh, cold = import_origin_page(client, "saved.opju", read_origin_copy(reply.get_json()))
     assert _render(client, cold["chart"], cold["overrides"], file=fresh)["svg"] == hot["svg"]
+
+
+def test_log_region_reports_the_drawn_transform_for_data_notes(project):
+    from support.origin_note import with_note_anchor
+
+    client, _ = project
+    iris = (Path(__file__).parent / "fixtures/origin/iris.opju").read_bytes()
+    raw = _with_linear_log_region(with_note_anchor(iris, 34, (5, 0.5)))
+    asset, panel = import_origin_page(client, "note.opju", raw)
+    gid = "fig.texts_0"
+    chart = panel["chart"]
+    patches = [
+        *panel["overrides"],
+        dict(gid="axes_0", prop="yscale", value="log"),
+        dict(gid="axes_0", prop="ylim", value=[0.1, 100]),
+    ]
+    hot = _render(client, chart, patches, file=asset)
+    note = _element(hot, gid)
+    coords = note["data_coordinates"]
+    assert coords["xscale"] == "linear"
+    assert coords["yscale"] == {
+        "linthresh": 1,
+        "logstep": pytest.approx(2 / math.log(10)),
+        "positive_only": True,
+    }
+    # 0.1 → 0.5 uses 0.2 decades in a view spanning 0.45 + 2 decades.
+    _, _, bottom, top = coords["y"]
+    assert (note["anchor"][1] - bottom) / (top - bottom) == pytest.approx(0.2 / 2.45, abs=1e-5)
+    patches.append(dict(gid=gid, prop="pos_data", value=[5, 10]))
+    moved = _render(client, chart, patches, file=asset)
+    y = _element(moved, gid)["anchor"][1]
+    assert (y - bottom) / (top - bottom) == pytest.approx(1.45 / 2.45, abs=1e-5)
+    reply = post_origin_copy(client, asset, panel, chart=chart, patches=patches, render=moved)
+    assert reply.status_code == 201, reply.get_json()
+    fresh, cold = import_origin_page(client, "saved.opju", read_origin_copy(reply.get_json()))
+    reopened = _render(client, cold["chart"], cold["overrides"], file=fresh)
+    assert reopened["svg"] == moved["svg"]
+    assert _element(reopened, gid)["data_coordinates"] == coords
+    assert cold["chart"]["model"]["texts"][0]["data_anchor"] == {"axes": "axis", "x": 5, "y": 10}
+    assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
 
 
 def _line_drawing(mode, xs, ys, *, head=0, tip=None, dash=0, width=1500):

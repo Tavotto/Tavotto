@@ -421,6 +421,9 @@ test('opens an Origin project from the document menu and reopens its editable pa
     instance = await app({ figures: project })
     await page.goto(instance.baseURL)
     await waitForDocumentReady(page)
+    await page.getByRole('button', { name: '新建画布', exact: true }).first().click()
+    const checkpoint = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname.startsWith('/api/versions/') && r.request().postDataJSON()?.doc?.schema === 3)
     await page.locator('[data-document-menu]').click()
     const choosing = page.waitForEvent('filechooser')
     await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
@@ -434,6 +437,12 @@ test('opens an Origin project from the document menu and reopens its editable pa
     const reply = await imported
     expect(reply.status()).toBe(201)
     expect(existsSync(path.join(project, 'iris.svg'))).toBe(true)
+    const before = await checkpoint
+    expect(before.ok()).toBe(true)
+    const versionId = (await before.json()).version?.id
+    expect(typeof versionId).toBe('string')
+    const backup = new URL(before.url())
+    backup.pathname += `/${encodeURIComponent(versionId)}`
     const model = (await rendering).postDataJSON().chart.model
     expect(model.series.filter((s: { kind: string }) => s.kind === 'band')).toHaveLength(1)
     expect(model.texts[0].text).toBe('r = 0.87')
@@ -457,6 +466,10 @@ test('opens an Origin project from the document menu and reopens its editable pa
     await page.reload()
     await waitForDocumentReady(page)
     await expect(drawn).toBeVisible({ timeout: 60_000 })
+    // Read the durable version after saving and reloading the upgraded project.
+    const saved = await page.request.get(backup.toString())
+    expect(saved.ok()).toBe(true)
+    expect((await saved.json()).doc).toMatchObject({ schema: 3, canvases: [{ objects: [] }, { objects: [] }] })
     await page.locator('[data-document-menu]').click()
     const save = page.locator('[data-save-origin-copy]')
     await expect(save).toBeEnabled({ timeout: 90_000 })

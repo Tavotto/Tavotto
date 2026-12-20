@@ -34,6 +34,22 @@ it('preserves the inner and outer branches of an inverted Matplotlib symlog scal
   }
 })
 
+it('round-trips Origin log captions through the linear region without accepting nonpositive data', () => {
+  const scale = { linthresh: 1, logstep: 2 / Math.log(10), positive_only: true as const }
+  const coordinates: Coordinates = {
+    x: [0.1, 100, 0, 1], y: [100, 0.1, 1, 0], xscale: scale, yscale: scale,
+  }
+  for (const [value, decades] of [[0.5, 0.2], [1, 0.45], [10, 1.45]]) {
+    const fraction = decades / 2.45
+    const shown = textAnchorPoint(coordinates, [value, value], 'display')!
+    const data = textAnchorPoint(coordinates, [fraction, fraction], 'data')!
+    for (const n of shown) expect(n).toBeCloseTo(fraction, 12)
+    for (const n of data) expect(n).toBeCloseTo(value, 12)
+  }
+  expect(textAnchorPoint(coordinates, [0, 1], 'display')).toBeNull()
+  expect(textAnchorPoint(coordinates, [0.1, -0.1], 'data')).toBeNull()
+})
+
 it('round-trips both sides of a reversed broken axis and excludes the open gap', () => {
   const coordinates: Coordinates = {
     x: [100, 0, 0, 1], y: [0, 1, 1, 0],

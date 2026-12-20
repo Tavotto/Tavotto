@@ -11,17 +11,18 @@
 import { literal, msg, type UiMessage } from '@/i18n'
 import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, type ImportedAsset } from '@/lib/api'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
-import { currentProjectId } from '@/lib/session'
+import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
+import { SCHEMA_PROJECT } from '@/types/document'
 import { foreignLanguageOf } from '@/lib/foreignScript'
 import { isNotebookName, isScriptName } from '@/lib/scriptImport'
 import { useAssetStore } from '@/store/assetStore'
-import { runDiscreteAction } from '@/store/gestureCoordinator'
+import { finishActiveGesture, runDiscreteAction } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { chooseOriginPage, originPreviewSlice } from '@/store/originPagePicker'
 import { showOriginPageReference } from '@/store/originPageReference'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
-import { deferUserEntry } from '@/store/documentRestore'
-import { useDocumentStore } from '@/store/documentStore'
+import { deferUserEntry, takeDeferredEntryOutcome } from '@/store/documentRestore'
+import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 import { useUiStore, type StatusAction } from '@/store/uiStore'
 import { addPanelToCanvas, openFastEdit } from '@/store/workspace'
 
@@ -293,9 +294,10 @@ export async function importAndPlace(
   files: readonly File[],
   opts: { place?: CanvasDropPlace | null; nameOf?: (f: File, i: number) => string; canvasId?: string } = {},
 ): Promise<PlaceResult> {
-  const pj = currentProjectId()
+  const epoch = captureProjectEpoch()
+  const pj = epoch.pj
   /** 项目换了，或（指定了画布时）画布换了：这一批作废 */
-  const moved = () => currentProjectId() !== pj || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
+  const moved = () => !epoch.still() || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
   const problems: IntakeProblem[] = []
   // 没有项目就没有项目文件夹可放（浏览器 playground / MCP 画布里没有这个后端）：每个文件各说一句原因，不白发请求
   if (pj === null)
@@ -317,7 +319,35 @@ export async function importAndPlace(
   await useAssetStore.getState().load({ force: true })
   if (moved()) return { placed: [], problems: [], aborted: true }
 
-  const sameCanvas = opts.place ? useDocumentStore.getState().activeCanvasId === opts.place.canvasId : false
+  // 备份的是恢复后的整份排版。整批共用一个升级节点，先于任何面板或新画布。
+  let currentRevision = () => true
+  let backupError: UiMessage | undefined
+  let queued = false
+  if (imported.some(({ asset }) => asset.imported_chart)) {
+    const enter = () => {
+      if (moved()) return
+      finishActiveGesture()
+      currentRevision = captureDocumentRevision()
+    }
+    const entry = deferUserEntry(enter)
+    if (entry === 'run') enter()
+    else {
+      queued = true
+      if (entry !== 'deferred' || await takeDeferredEntryOutcome() !== 'ran')
+        return { placed: [], problems: [], aborted: true }
+    }
+    if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    const project = useDocumentStore.getState().buildProject()
+    if (project.schema === SCHEMA_PROJECT) {
+      try {
+        await checkpointChartUpgrade(project)
+      } catch (e) {
+        backupError = reasonOf(e)
+      }
+      if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    }
+  }
+  const sameCanvas = !queued && opts.place && useDocumentStore.getState().activeCanvasId === opts.place.canvasId
   const at = sameCanvas ? opts.place?.at : undefined
   const placed: string[] = []
   const notices: OriginNotices = {}
@@ -326,13 +356,17 @@ export async function importAndPlace(
   let late = false
   runDiscreteAction('app', null, () => {
     // 真正提交前再核一次（收手势 / 恢复门可能让这一刻晚于上面的检查）
-    if (moved()) {
+    if (moved() || !currentRevision()) {
       late = true
       return
     }
     const pages: ImportedAsset[] = []
     let drop = at
     for (const { name, asset, separateCanvas } of imported) {
+      if (asset.imported_chart && backupError) {
+        problems.push({ name, reason: backupError })
+        continue
+      }
       const info = useAssetStore.getState().byId[asset.id]
       if (!info) {
         // 后端落盘后核过它在素材清单里；这里仍对不上（清单取失败 / 被别处删了）：如实算没成，别静默

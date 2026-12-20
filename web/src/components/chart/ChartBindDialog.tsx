@@ -13,18 +13,17 @@ import { Select } from '@/components/ui/Select'
 import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
-import { formatTime } from '@/i18n/format'
 import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
 import { graphicRank, inkOf } from '@/lib/chartSceneNodes'
-import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
+import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
 import { finishActiveGesture } from '@/store/gestureCoordinator'
 import { chartBindConfirmReady, chartBindPanelUnchanged, editableMatrix, hasBoundLayout, useChartBindStore } from '@/store/chartBindStore'
 import type { ChartSeriesForm } from '@/store/chartBindStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 
 export function ChartBindDialog() {
   const { t } = useTranslation('workspace')
@@ -48,12 +47,9 @@ export function ChartBindDialog() {
       // 首次写 chart = 这份排版原地升级 schema 3→4：升级前整份项目先落一份可退回的备份
       // 节点（规则与 ADR 0182 §3）；备份没落定就不得写图表。已有 chart 的重绑不升级、免备份。
       if (!panel.chart) {
-        await takeProjectCheckpoint({
-          auto: true,
-          name: t('chartBind.beforeUpgrade', { time: formatTime(Date.now()) }),
-          programName: true,
-          allowEmpty: true,
-        })
+        const currentRevision = captureDocumentRevision()
+        await checkpointChartUpgrade(useDocumentStore.getState().buildProject())
+        if (!currentRevision()) return
         // await 之后上下文可能已变（L-123）：对话框被取消 / 重新打开，或表单、预览已作废，
         // 都不能让备份回来之后继续提交——取消的绑定绝不能借备份完成落盘。
         const after = useChartBindStore.getState()

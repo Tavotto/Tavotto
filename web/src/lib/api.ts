@@ -4409,7 +4409,7 @@ export interface LegendCoverFact {
 }
 
 export type TextCoordinateScale = 'linear' | 'log' | 'logit'
-  | { linthresh: number; logstep: number }
+  | { linthresh: number; logstep: number; positive_only?: true }
   | { low: number; high: number; gap: number }
 
 export interface ManifestElement {

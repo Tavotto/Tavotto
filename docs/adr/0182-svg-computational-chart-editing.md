@@ -241,10 +241,10 @@ schema 4 与 schema 3 落在**同一套目录、同一个文档列表、同一�
 schema 4，既有版本历史保留。**升级前必须先**把整份项目文档存成时间线节点作为可退回的备份
 （`takeProjectCheckpoint` 原语已就位），备份没落定不得继续写图表。版本节点按正文 schema 分派：2 是单画布检查点，
 3 / 4 是整份项目，恢复整份项目节点换的是同一 documentId 的全部画布。
-**接线状态（勿读成已实现）**：把图表第一次写进正文的入口属于 7/9；在它接线之前，
-`takeProjectCheckpoint` 在生产代码里只有「恢复前」节点一个调用方，本层没有「先备份再升级」的
-执行路径。`tests/test_chart_document_upgrade.py` 只覆盖后端能强制的边界（同一文件 / 时间线、
-来源冻结失败时正文零改动），**不覆盖**前端那条备份接线。
+桌面绑定和导入可编辑图表（OPJU、便携 SVG）共用 `checkpointChartUpgrade`。多页导入在新增
+画布前为整批备份一次。等待备份期间文档换代或正文变动，旧请求不得继续写入。
+`ChartBindDialog.test.tsx` 和 `canvasFileIntake.test.ts` 分别验证这两个入口。
+`tests/test_chart_document_upgrade.py` 只覆盖后端边界（同一文件 / 时间线、来源冻结失败时正文零改动）。
 本草案不重定义现役保存 writer；ADR 整体仍为 Proposed，不因这一合同成立而宣称已取得合入或发布资格。
 
 ### 4. 项目包封存、检视与安装

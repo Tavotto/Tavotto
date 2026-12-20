@@ -19,6 +19,8 @@ function axisValue(scale: TextCoordinateScale, value: number, inverse: boolean, 
     return (inverse ? high : low + gap) + (value - start)
   }
   const { linthresh, logstep } = scale
+  // The linear branch maps zero to zero in both directions.
+  if (scale.positive_only && value <= 0) return NaN
   const magnitude = Math.abs(value)
   if (magnitude <= linthresh) return value
   return Math.sign(value) * (inverse

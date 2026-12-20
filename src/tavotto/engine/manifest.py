@@ -6368,10 +6368,10 @@ def _text_data_coordinates(text, axes, width, height):
             or not all(_in_scale_domain(name, v) for v in (lo, hi, value))
         ):
             raise ValueError("Invalid text coordinate range")
-        if limits := getattr(axis.get_transform(), "_tavotto_linear_break", None):
+        transform = axis.get_transform()
+        if limits := getattr(transform, "_tavotto_linear_break", None):
             result[dim + "scale"] = limits
-        elif name == "symlog":
-            transform = axis.get_transform()
+        elif isinstance(transform, mpl.scale.SymmetricalLogTransform):
             threshold = transform.linthresh
             # Normalize the inner linear segment to unit slope. Measure one
             # natural log unit on the outer branch from the actual axis transform.
@@ -6380,6 +6380,9 @@ def _text_data_coordinates(text, axes, width, height):
             if not math.isfinite(step) or step <= 0:
                 raise ValueError("Invalid symmetric log text coordinate range")
             result[dim + "scale"] = {"linthresh": threshold, "logstep": step}
+            # Origin's log scale can have a linear inner region but still requires positive data.
+            if name == "log":
+                result[dim + "scale"]["positive_only"] = True
         elif name in ("linear", "log", "logit"):
             result[dim + "scale"] = name
         else:

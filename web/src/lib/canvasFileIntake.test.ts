@@ -15,13 +15,19 @@ import { registerGesture } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { controlledCall } from '@/test/asyncContext'
+import { controlledCall, deferred, switchProject, switchProjectBack } from '@/test/asyncContext'
 import { canvasToDoc, emptyProject } from '@/types/document'
 
-const imports = vi.hoisted(() => ({ importAsset: vi.fn() }))
+const imports = vi.hoisted(() => ({ importAsset: vi.fn(), checkpoint: vi.fn() }))
+vi.mock('@/lib/timelineCheckpoint', async orig => ({
+  ...(await orig<typeof import('@/lib/timelineCheckpoint')>()), takeProjectCheckpoint: imports.checkpoint,
+}))
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), importAsset: imports.importAsset }))
-const gate = vi.hoisted(() => ({ deferUserEntry: vi.fn(() => 'run' as 'run' | 'deferred' | 'blocked') }))
-vi.mock('@/store/documentRestore', async (orig) => ({ ...(await orig<typeof import('@/store/documentRestore')>()), deferUserEntry: gate.deferUserEntry }))
+const gate = vi.hoisted(() => ({
+  deferUserEntry: vi.fn((_run: () => void) => 'run' as 'run' | 'deferred' | 'blocked'),
+  takeDeferredEntryOutcome: vi.fn(),
+}))
+vi.mock('@/store/documentRestore', async (orig) => ({ ...(await orig<typeof import('@/store/documentRestore')>()), ...gate }))
 
 import {
   ASSET_EXTENSIONS,
@@ -54,6 +60,7 @@ const say = () => formatMessage(useUiStore.getState().status)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  imports.checkpoint.mockResolvedValue({ version: { id: 'v-1' } })
   gate.deferUserEntry.mockReturnValue('run')
   setCurrentProjectId('pj_a')
   const canvases = emptyProject().canvases
@@ -194,6 +201,76 @@ describe('importAndPlace', () => {
     expect(objects()[0]).toMatchObject({ chart: payload.chart, overrides: payload.overrides })
   })
 
+  const chartAsset = (id: string) => {
+    const { model, binding } = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    return asset(id, { kind: 'svg', imported_chart: {
+      chart: { model, binding }, overrides: [], omissions: [],
+    } as unknown as NonNullable<ImportedAsset['imported_chart']> })
+  }
+
+  it('waits for a full schema 3 checkpoint before placing the first chart in a restored project', async () => {
+    const ready = deferred<'ran'>()
+    gate.deferUserEntry.mockReturnValueOnce('deferred')
+    gate.takeDeferredEntryOutcome.mockReturnValueOnce(ready.promise)
+    const saved = deferred<{ skipped: true; version: { id: string } }>()
+    imports.checkpoint.mockReturnValueOnce(saved.promise)
+    imports.importAsset.mockResolvedValueOnce(chartAsset('restored.svg'))
+    const pending = importAndPlace([file('restored.svg')])
+    await vi.waitFor(() => expect(gate.deferUserEntry).toHaveBeenCalled())
+    expect(imports.checkpoint).not.toHaveBeenCalled()
+    const state = useDocumentStore.getState
+    state().addCanvas('Second')
+    const before = state().buildProject()
+    gate.deferUserEntry.mock.calls[0][0]()
+    ready.resolve('ran')
+    await vi.waitFor(() => expect(imports.checkpoint).toHaveBeenCalledOnce())
+    expect(imports.checkpoint.mock.calls[0][0]).toMatchObject({ auto: true, programName: true, allowEmpty: true })
+    expect(imports.checkpoint.mock.calls[0][1]).toMatchObject({ schema: 3, canvases: before.canvases })
+    expect(objects()).toHaveLength(0)
+    saved.resolve({ skipped: true, version: { id: 'v-prev' } })
+    expect((await pending).placed).toEqual(['restored'])
+    expect(state().buildProject().schema).toBe(4)
+  })
+
+  it('does not upgrade a document after a queued import was discarded', async () => {
+    gate.deferUserEntry.mockReturnValueOnce('deferred')
+    gate.takeDeferredEntryOutcome.mockResolvedValueOnce('dropped')
+    imports.importAsset.mockResolvedValueOnce(chartAsset('discarded.svg'))
+    expect((await importAndPlace([file('discarded.svg')])).aborted).toBe(true)
+    expect(imports.checkpoint).not.toHaveBeenCalled()
+    expect(objects()).toHaveLength(0)
+  })
+
+  it.each(['offline', 'empty', 'skipped without a version'])('keeps only ordinary images when the backup is %s', async cause => {
+    imports.importAsset.mockResolvedValueOnce(chartAsset('a.svg')).mockResolvedValueOnce(asset('b.png'))
+    if (cause === 'offline') imports.checkpoint.mockRejectedValueOnce(new Error('timeline offline'))
+    else imports.checkpoint.mockResolvedValueOnce(cause === 'empty' ? null : { skipped: true })
+    const result = await importAndPlace([file('a.opju'), file('b.png')])
+    expect(result.placed).toEqual(['b'])
+    expect(result.problems).toMatchObject([{ name: 'a.opju' }])
+    expect(objects()).toMatchObject([{ fileId: 'b.png' }])
+    expect(useDocumentStore.getState().buildProject().schema).toBe(3)
+  })
+
+  it.each(['project', 'reload', 'canvas', 'edit'])('drops an obsolete chart checkpoint after a %s change', async change => {
+    const saved = deferred<{ version: { id: string } }>()
+    imports.checkpoint.mockReturnValueOnce(saved.promise)
+    imports.importAsset.mockResolvedValueOnce(chartAsset('late.svg'))
+    const pending = importAndPlace([file('late.opju')])
+    await vi.waitFor(() => expect(imports.checkpoint).toHaveBeenCalledOnce())
+    const state = useDocumentStore.getState
+    if (change === 'project') {
+      switchProject('pj_b')
+      switchProjectBack()
+    } else if (change === 'reload') useDocumentStore.setState({ loadSeq: state().loadSeq + 1 })
+    else if (change === 'canvas') state().addCanvas('Other')
+    else useDocumentStore.setState({ doc: { ...state().doc, name: 'Edited while saving' } })
+    const before = state().buildProject()
+    saved.resolve({ version: { id: 'v-old' } })
+    expect((await pending).aborted).toBe(true)
+    expect(state().buildProject().canvases).toEqual(before.canvases)
+  })
+
   it.each([false, true])('导回完整显示框的 SVG，在同一条历史中恢复图与留白（带呈现 %s）', async (withLook) => {
     const { model, binding } = chartVectors.vectors.find(v => v.name === 'band-valid')!
     const crop = { x: 0.1, y: 0, w: 0.65, h: 1 }
@@ -287,6 +364,8 @@ describe('importAndPlace', () => {
       expect((await pending).problems).toEqual([])
     }
     await open([input, photo])
+    expect(imports.checkpoint).toHaveBeenCalledOnce()
+    expect(imports.checkpoint.mock.calls[0][1]).toMatchObject({ schema: 3, canvases: [{ objects: [] }] })
     expect(imports.importAsset.mock.calls.slice(2, 4).map(call => [call[0], call[3]])).toEqual([
       [{ originSha256: digest }, 'Right'], [input, 'Right'],
     ])
@@ -301,6 +380,7 @@ describe('importAndPlace', () => {
     digest = 'd'.repeat(64)
     await open([input])
     const reopened = useDocumentStore.getState().buildProject().canvases
+    expect(imports.checkpoint).toHaveBeenCalledOnce()
     expect(reopened.slice(0, 3)).toEqual(original)
     expect(reopened.slice(3).map(c => c.objects.map(p => p.type === 'panel' && p.originProject)))
       .toEqual(pages.map(page => [{ page, sha256: digest }]))
@@ -309,7 +389,7 @@ describe('importAndPlace', () => {
   it('defers opening the full set of graph pages as one action during document restore', async () => {
     const pages = Array.from({ length: 10 }, (_, i) => `Graph${i + 1}`)
     const held: (() => void)[] = []
-    gate.deferUserEntry.mockImplementation(((run: () => void) => { held.push(run); return 'deferred' }) as unknown as () => 'deferred')
+    gate.deferUserEntry.mockImplementation(run => { held.push(run); return 'deferred' })
     imports.importAsset.mockImplementation(async (_file: File, _name: string, _pj: string, page?: string) => {
       if (!page) throw new ApiError('choose', 422, { code: 'origin_page_required', params: { pages } })
       return asset(page + '.svg')
