@@ -1058,7 +1058,9 @@ def _terminate(sess: dict) -> None:
     """杀掉会话的整个进程组（POSIX `killpg`；Windows `taskkill /T`，要趁组长还活着）。只是发出终止——
     「已经退出」由 `_await_exit` 观察到才算（`script_busy` 看的是它）。"""
     proc = sess.get("proc")
-    if proc is None:
+    if proc is None or getattr(proc, "returncode", None) is not None:
+        # A cancellation may arrive between two attempts. A reaped child's
+        # numeric PID can already belong to an unrelated process.
         return
     pid = getattr(proc, "pid", None)
     try:
@@ -2630,7 +2632,7 @@ def _run(
         取消与换进程的竞争：`cancel` 先在任务上置取消、再 `_terminate(sess["proc"])`。新进程登记进会话之后再复查一次取消，
         两边总有一边看到对方：要么 `cancel` 杀的就是新进程，要么这里看到取消标记自己杀掉。"""
         if task_run.cancelled():
-            return  # 已取消：不起新进程；随后的 wait 读空输出、编排器按取消收尾
+            return  # 已取消，wait 跳过已收尾的上一轮，由编排器按取消收尾
         # 界面的「正在自动修正」：会话详情（刷新后接回）读 `task.phase`，在线的标签页收 `ai.task`
         sess["task"] = {**sess["task"], "phase": "correcting"}
         if edit_stage is not None:
@@ -2639,6 +2641,8 @@ def _run(
             "ai.task",
             {"session": sid, "task_type": sess["task"]["task_type"], "phase": "correcting"},
         )
+        if task_run.cancelled():
+            return  # the progress callback may itself switch projects or cancel
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
         if correction_kw.get("max_spend_micro") is not None:
@@ -2661,6 +2665,13 @@ def _run(
         LOG.info(
             "AI 任务修正命令: %s", " ".join("<prompt>" if part == again else part for part in cmd2)
         )
+        env2 = {
+            **_spawn_env(cmd2[0], extra2),
+            **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
+        }
+        stdin2 = stdin_for(again)
+        if task_run.cancelled():
+            return  # discovery and environment preparation can outlast a cancellation
         log_state["log"] = open(SNAP_DIR / f"{sid}.stderr.log", "ab", buffering=0)
         log_state["start"] = log_state["log"].tell()
         sess["exited"].clear()
@@ -2668,12 +2679,9 @@ def _run(
             sess["proc"] = _popen(
                 cmd2,
                 agent_cwd,
-                {
-                    **_spawn_env(cmd2[0], extra2),
-                    **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
-                },
+                env2,
                 log_state["log"],
-                stdin_for(again),
+                stdin2,
                 builtin_ipc,
             )
         except BaseException:
