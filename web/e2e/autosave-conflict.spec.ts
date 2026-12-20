@@ -533,17 +533,7 @@ test('删除最后一个对象遇到磁盘冲突和存储已满，取消切换�
   const bytes = await original.body()
   const object = (await original.json()).canvases[0].objects[0]
   expect(object.text).toBe('Keep this label')
-  // 只让这份文档的本机兜底失败，浏览器其它存储和前面的真实 PUT 不受影响。
-  await page.evaluate(id => {
-    const set = Storage.prototype.setItem
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'tavotto.autosave.' + id || key === 'tavotto.recovery.' + id
-          || key.startsWith('tavotto.recoveryExtra.' + id.length + '.' + id + '.')) {
-        throw new DOMException('full', 'QuotaExceededError')
-      }
-      return set.call(this, key, value)
-    }
-  }, id)
+  await failLocalSave(page, id)
   let writes = 0
   await page.route(u => u.pathname === slot, async route => {
     if (route.request().method() !== 'PUT') return route.continue()
@@ -567,4 +557,91 @@ test('删除最后一个对象遇到磁盘冲突和存储已满，取消切换�
   await expect(stage.locator(`[data-object-id="${object.id}"]`)).toHaveCount(1)
   expect(writes).toBe(1)
   expect(await (await read()).body()).toEqual(bytes)
+})
+
+async function failLocalSave(page: Page, id: string) {
+  // 只让这份文档的本机兜底失败，浏览器其它存储和之前的真实 PUT 不受影响。
+  await page.evaluate(id => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'tavotto.autosave.' + id || key === 'tavotto.recovery.' + id
+          || key.startsWith('tavotto.recoveryExtra.' + id.length + '.' + id + '.')) {
+        throw new DOMException('full', 'QuotaExceededError')
+      }
+      return set.call(this, key, value)
+    }
+  }, id)
+}
+
+test('等待离开确认时另一窗口换掉本机稿，不能打开或写回已过期的稿件', async ({ app, page, context }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const home = await newBlank(page)
+  const projects = await page.request.get(baseURL + '/api/projects')
+  expect(projects.ok()).toBe(true)
+  const { default: pj } = await projects.json() as { default: string }
+  expect(pj).toBeTruthy()
+  const target = { id: 'd_local_replaced', name: 'Local working copy' }
+  const slot = '/api/autosave/' + target.id
+  const key = 'tavotto.autosave.' + target.id
+  const url = baseURL + slot + '?pj=' + encodeURIComponent(pj)
+  const version = (pos: number) => JSON.stringify({
+    schema: 3, project: target, activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
+    canvases: [{ id: 'c1', name: 'Page', page: { w: 225, h: 110 }, objects: [], guides: [{ axis: 'x', pos }] }],
+  })
+  const earlier = version(10)
+  const later = version(20)
+  await page.evaluate(({ key, earlier, target, pj }) => {
+    const other = JSON.parse(localStorage.getItem('tavotto.docIndex') ?? '[]')
+    localStorage.setItem('tavotto.docIndex', JSON.stringify([
+      { ...target, savedAt: Date.now(), objects: 0, projectId: pj }, ...other,
+    ]))
+    localStorage.setItem(key, earlier)
+  }, { key, earlier, target, pj })
+  const saved = page.waitForResponse(r =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/autosave/' + home && r.ok())
+  await addOne(page, 'Fig2_correlation.pdf')
+  await saved
+  const other = await context.newPage()
+  // 同一 origin 的第二个窗口只写本机稿，不另外启动编辑器或抢占当前排版。
+  await other.route('**/draft-writer', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await other.goto(baseURL + '/draft-writer')
+  const local = () => page.evaluate(key => localStorage.getItem(key), key)
+  expect(await local()).toBe(earlier)
+  const writes: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'PUT' && new URL(r.url()).pathname === slot) writes.push(r.postData() ?? '')
+  })
+  await failLocalSave(page, home)
+  const open = async () => {
+    await page.locator('[data-document-menu]').click()
+    await page.getByRole('menuitem').filter({ hasText: target.name + ' · ' }).click()
+    await expect(page.locator('[data-confirm-ok]')).toBeVisible()
+  }
+  const read = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === slot)
+  await open()
+  expect((await read).status()).toBe(404)
+  await other.evaluate(({ key, later }) => localStorage.setItem(key, later), { key, later })
+  await expect.poll(local).toBe(later)
+  await other.close()
+  await page.locator('[data-confirm-ok]').click()
+  const warning = page.locator('[data-status-tone="error"][data-state="open"]')
+  await expect(warning).toContainText('暂时读不到这份排版')
+  await expect(warning).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))).toBe(home)
+  await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1)
+  expect(await local()).toBe(later)
+  expect((await page.request.get(url)).status()).toBe(404)
+  expect(writes).toHaveLength(0)
+  // 用户重新选择后可保存当前版本，所有发出的 PUT 都必须是新稿。
+  const published = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === slot && r.ok())
+  await open()
+  await page.locator('[data-confirm-ok]').click()
+  await published
+  const disk = await page.request.get(url)
+  expect(disk.ok()).toBe(true)
+  expect((await disk.json()).canvases[0].guides).toEqual([{ axis: 'x', pos: 20 }])
+  expect(writes.length).toBeGreaterThan(0)
+  for (const raw of writes) expect(JSON.parse(raw).canvases[0].guides).toEqual([{ axis: 'x', pos: 20 }])
 })

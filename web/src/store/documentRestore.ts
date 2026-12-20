@@ -226,15 +226,17 @@ function installProbe(
     settleRestore(token, { state: 'ready', reason: 'superseded' })
     return { kind: 'kept_explicit' }
   }
-  if (plan && token.pj) {
-    // 同步前缀先纠正本机归属：本机副本在 acceptProbe 中安排首次写回时就会读取它。
-    // 迁移推送异步完成；此时令牌与提交权已经检查，后续安装仍在同一个同步段。
-    void confirmRestored(token.pj, { id: probe.id, name: name || probe.doc.project.name }, plan).catch(() => {})
-  } else if (cand?.correctsIndex && token.pj) {
-    // 备选选择没有保留原计划；已验证的 C1 结论仍须在安装 / 首次保存之前落到本机索引。
-    correctRecordedProject(probe.id, token.pj)
-  }
-  const notice = acceptProbe(probe, token.pj, token)
+  const notice = acceptProbe(probe, token.pj, token, () => {
+    if (plan && token.pj) {
+      // 同步前缀先纠正本机归属：本机副本在 acceptProbe 中安排首次写回时就会读取它。
+      // 迁移推送异步完成；此时令牌与提交权已经检查，后续安装仍在同一个同步段。
+      void confirmRestored(token.pj, { id: probe.id, name: name || probe.doc!.project.name }, plan).catch(() => {})
+    } else if (cand?.correctsIndex && token.pj) {
+      // 备选选择没有保留原计划；已验证的 C1 结论仍须在安装 / 首次保存之前落到本机索引。
+      correctRecordedProject(probe.id, token.pj)
+    }
+  })
+  if (notice === undefined) return needsUser(token, 'unavailable', { id: probe.id, name })
   installRestoredDocument(token, probe.doc, probe.id, notice)
   settleRestore(token, { state: 'ready', reason })
   return { kind: 'restored', id: probe.id }

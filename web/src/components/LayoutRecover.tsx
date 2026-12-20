@@ -18,7 +18,7 @@ import { currentProjectId } from '@/lib/session'
 import { correctRecordedProject, isForeignDocument } from '@/lib/docOwnership'
 import { cn } from '@/lib/utils'
 import { openDocumentAs } from '@/store/actions'
-import { acceptProbe, dropRecentEntry, probeDocument, useDocumentStore } from '@/store/documentStore'
+import { dropRecentEntry, probeDocument, useDocumentStore } from '@/store/documentStore'
 import { retryOrFeedback, tooNewAction } from '@/store/failureExit'
 import { useProjectStore } from '@/store/projectStore'
 import { captureSaveContext, stillCurrent } from '@/store/saveContext'
@@ -191,21 +191,17 @@ export function LayoutRecover({ open, onClose }: { open: boolean; onClose: () =>
         return false
       }
     }
-    let notice: ReturnType<typeof acceptProbe> = null
+    let correctsIndex = false
     const beforeInstall = async () => {
       if (!stillCurrent(ctx)) return false
-      if ((scope !== 'project' && !verifiedTarget) || !isForeignDocument(id, ctx.pj)) {
-        notice = acceptProbe(probe, ctx.pj)
-        return true
-      }
+      if ((scope !== 'project' && !verifiedTarget) || !isForeignDocument(id, ctx.pj)) return true
       if (ctx.pj === null) return false
       // 本机索引还记着旧项目：列表行必须再有针对刚读到的正文的权威 owners 结论。
       const ev = await fetchLayoutOwnerEvidence(id, ctx.pj)
       if (!stillCurrent(ctx)) return false
       if (diskRevision && ev !== 'unsupported' && ev !== 'unavailable' &&
           ev.owner === 'this' && ev.evidence === 'owners' && ev.verified && ev.revision === diskRevision) {
-        correctRecordedProject(id, ctx.pj)
-        notice = acceptProbe(probe, ctx.pj)
+        correctsIndex = true
         return true
       }
       useUiStore.getState().setStatus(msg('layout.recoverUnverified', { name }, 'dialogs'), 'error')
@@ -213,10 +209,20 @@ export function LayoutRecover({ open, onClose }: { open: boolean; onClose: () =>
       void load(scope)
       return false
     }
-    if (!(await openDocumentAs(probe.doc, id, { stillCurrent: () => stillCurrent(ctx), beforeInstall }))) return false
-    // 未决的恢复副本跟着这份文档走：switchDocument 刚把待裁决事项清空了
-    if (notice) useDocumentStore.setState({ docNotice: notice })
-    return useDocumentStore.getState().documentId === id
+    const current = () => stillCurrent(ctx)
+    return openDocumentAs(probe.doc, id, {
+      stillCurrent: current,
+      beforeInstall,
+      autosaveOpen: {
+        probe, pj: ctx.pj, stillCurrent: current,
+        confirmOwner: () => { if (correctsIndex && ctx.pj) correctRecordedProject(id, ctx.pj) },
+        onSourceChanged: () => {
+          useUiStore.getState().setStatus(msg('layout.recoverChanged', { name }, 'dialogs'), 'error')
+          seq.current += 1
+          void load(scope)
+        },
+      },
+    })
   }
 
   /** 这一行是替别的项目读的（项目换了而界面还没换）：不动，状态条说没打开，并按新项目重读 */

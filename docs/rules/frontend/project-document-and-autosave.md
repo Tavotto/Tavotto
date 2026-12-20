@@ -271,6 +271,9 @@ order: 200
   `restoreSession`、`openRecentEntry` 都把提示挂在接收这份文档的那一次载入上。打开最近排版从点击开始计次。
   后一次即使取消或读取失败，也取代前一次。跨项目确认、读盘和丢失确认后要复核项目代次、载入代次和选择序号。
   探测阶段不动本机稿。只有仍能安装这份文档时才接收版本和恢复副本。绑定回来不再替别的选择清除或覆盖提示。
+  以本机稿为正文时，安装前复核优先级、来源键和原文。等待期间被换掉、丢弃或让位给新在途稿的副本，
+  不改归属、不推回磁盘，保留重试入口。示例项目只在确认槽位缺席后打开初始模板，模板取回后再核对。
+  文件太新、损坏或暂时读不到要分别提示，不能把读取失败当作没有进度。
   看护 `store/recentOpenOwnership.test.ts`、`store/documentStore.test.ts`、
   `store/projectStore.lastDocument.test.ts`、`lib/onboarding/tutorial.test.ts`（原旧教程 e2e 用例「教程刚打开就拖」
   已随新手引导换代删除，ADR 0229）。

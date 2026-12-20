@@ -35,12 +35,16 @@ import {
   type TutorialOpenResult,
   type TutorialStatus,
 } from '@/lib/api'
+import { hasLocalBody } from '@/lib/docOwnership'
 import {
+  captureDocumentLoad,
   forgetLocalDocument,
   loadAutosavedDocument,
+  probeDocument,
   resumeAutosave,
   suspendAutosaveFor,
   useDocumentStore,
+  type ProbeResult,
 } from '@/store/documentStore'
 import { ONBOARDING_FLOW_VERSION, type OnboardingStatus, useOnboardingStore } from '@/store/onboardingStore'
 
@@ -150,7 +154,10 @@ function classify(e: unknown): TutorialFailure {
 }
 
 function fail(reason: TutorialFailure, e?: unknown): TutorialOutcome {
-  const message = failureMessage(reason, e)
+  return reportFailure(reason, failureMessage(reason, e))
+}
+
+function reportFailure(reason: TutorialFailure, message: UiMessage): TutorialOutcome {
   useTutorialStore.setState({ busy: null, failure: { reason, message } })
   return { ok: false, reason, message }
 }
@@ -158,30 +165,38 @@ function fail(reason: TutorialFailure, e?: unknown): TutorialOutcome {
 /**
  * 把教程画布装进 documentStore。
  *
- * 普通打开**保留进度**：本机 / 磁盘的自动保存槽位里有就用它（`readAutosaveDoc`
- * 自己裁决哪份新）；没有才读项目里的 `tavottofile/<document_name>.json`。
+ * 普通打开保留进度。只有确认缺席才读项目里的 `tavottofile/<document_name>.json`。
+ * 版本过新、读失败或本机稿变化要分别说明，不能引导用户重置仍有编辑的示例项目。
  * 重置后槽位已经被后端清掉、本机那格也被 `forgetLocalDocument` 忘掉，于是
  * 自然走第二条路拿到干净的画布。
  *
  * documentId 一律是 `meta.document_id`（T-106）。
  */
-async function loadTutorialDocument(meta: TutorialMetadata): Promise<boolean> {
+async function loadTutorialDocument(meta: TutorialMetadata): Promise<ProbeResult['kind']> {
   const id = meta.document_id
-  // 槽位里有就切过去，读盘带回来的恢复副本 / schema 太新的提示由它挂上（切换之后）
+  const owner = captureDocumentLoad()
   const saved = await loadAutosavedDocument(id)
-  if (saved.loaded) return true
+  if (saved.kind !== 'missing') return saved.kind
+  if (!owner.still()) return 'unavailable'
   let raw: unknown
   try {
     raw = (await fetchLayout(meta.document_name)).doc
-  } catch {
-    return false
+  } catch (e) {
+    return e instanceof ApiError && e.status === 404 ? 'missing' : 'unavailable'
   }
   const pd = migrateToProject(raw)
-  if (!pd) return false
-  const ok = await useDocumentStore.getState().switchDocument(pd, id)
-  // 槽位读不了（schema 太新）才退到项目里的画布文件：那句提示同样要说，在这次切换之后挂上
-  if (ok && saved.notice) useDocumentStore.setState({ docNotice: saved.notice })
-  return ok
+  if (!pd) return 'invalid'
+  const stillEmpty = () => owner.still() && !hasLocalBody(id)
+  if (!stillEmpty()) return 'unavailable'
+  const installed = await useDocumentStore.getState().switchDocument(pd, id, undefined, {
+    // 等模板和旧文档冲刷时，另一个窗口可能已经把进度存进磁盘，并清掉了本机稿。
+    beforeInstall: async () => {
+      if (!stillEmpty()) return false
+      const latest = await probeDocument(id, owner.pj)
+      return latest.kind === 'missing' && stillEmpty()
+    },
+  })
+  return installed ? 'found' : 'unavailable'
 }
 
 const inTutorialProject = (projectId: string | undefined | null) =>
@@ -365,27 +380,30 @@ async function landTutorial(
   useTutorialStore.setState({ meta })
   const proj = useProjectStore.getState()
   const alreadyHere = proj.phase === 'open' && inTutorialProject(projectId)
-  let docOk = true
+  let result: ProbeResult['kind'] = 'found'
   if (alreadyHere) {
     // 同一个项目绝不再走一遍认领（那会把用户正在排的版换成空白文档——与
     // `lib/openRequest` 同一条纪律）；只在文档不是示例画布时换过去
     if (useDocumentStore.getState().documentId !== meta.document_id || how === 'reset') {
-      docOk = await loadTutorialDocument(meta)
+      result = await loadTutorialDocument(meta)
     }
   } else {
     try {
       await adopt(res.project, {
         // 返回值就是「准备成功了没有」：认领据此确认（失败 → 门停在「需要用户处理」，初始空白不标 ready）
         prepareDocument: async () => {
-          docOk = await loadTutorialDocument(meta)
-          return docOk
+          result = await loadTutorialDocument(meta)
+          return result === 'found'
         },
       })
     } catch (e) {
       return fail('open_failed', e)
     }
   }
-  if (!docOk) return fail('document_failed')
+  if (result === 'unavailable') return reportFailure('open_failed', msg('layout.recoverFailUnavailable', undefined, 'dialogs'))
+  if (result === 'too_new') return reportFailure('document_failed', msg('status.recentTooNew', undefined, 'workspace'))
+  if (result === 'invalid') return reportFailure('document_failed', msg('layout.recoverFailInvalid', { name: meta.document_name }, 'dialogs'))
+  if (result !== 'found') return fail('document_failed')
   useTutorialStore.setState({ busy: null, failure: null })
   const kind = how === 'reset' ? 'restarted' : 'opened'
   useUiStore.getState().setStatus(msg(`onboarding.landed.${kind}`, undefined, 'dialogs'), 'done')

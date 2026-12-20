@@ -108,6 +108,7 @@ import {
   type CommitOptions,
   type HistoryEntry,
   type SaveState,
+  type SwitchOptions,
 } from './documentStore'
 import { finishActiveGesture, finishFocusedRichText } from './gestureCoordinator'
 import { writeBoundProjectFile } from './projectSave'
@@ -1199,12 +1200,12 @@ export async function reloadEditedProjectLayout(
 export async function openDocumentAs(
   pd: ProjectDocument,
   id: string,
-  opts: { stillCurrent?: () => boolean; beforeInstall?: () => Promise<boolean> } = {},
+  opts: Pick<SwitchOptions, 'beforeInstall' | 'autosaveOpen'> & { stillCurrent?: () => boolean } = {},
 ): Promise<boolean> {
   // 丢失确认与安装前归属复核都可能等待：调用方入口取的上下文要在等待之后再核，
   // 不再是同一个项目 / 排版就不装（Codex #936：A 的排版装进 B 并按 B 的名义自动保存）。
   const guardedConfirm = async () => (await confirmLoss()) && (opts.stillCurrent?.() ?? true)
-  const install = { beforeInstall: opts.beforeInstall, onInstalled: afterSwitch }
+  const install = { beforeInstall: opts.beforeInstall, autosaveOpen: opts.autosaveOpen, onInstalled: afterSwitch }
   if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, install))) return false
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
   return true
@@ -1250,6 +1251,25 @@ export async function openRecentEntry(entry: {
   }
   const probe = await probeExplicitOpen(id, owner.pj)
   if (!ownsView()) return
+  const reportReadError = (corrupt = false) => {
+    // 暂时读不到（文件多半还在）→「再试一次」；读到了但坏 → 重试没用，直接「发给我们看看」。都保留这一行
+    const name = useDocumentStore.getState().recentDocs.find((e) => e.id === id)?.name
+    const invalid = corrupt && !!name
+    status(
+      invalid ? msg('layout.recoverFailInvalid', { name }, 'dialogs') : msg('layout.recoverFailUnavailable', undefined, 'dialogs'),
+      'error',
+      {
+        owner: failureOwner,
+        action: retryOrFeedback({
+          owner: failureOwner,
+          attempt,
+          retryable: !invalid,
+          // 点的时候已换了项目：只收提示，不在别的项目里再去开它
+          run: (next) => (ownsView() ? openRecentDocument(id, next) : undefined),
+        }),
+      },
+    )
+  }
   const { doc: pd, kind } = probe
   if (!pd) {
     // 「读不了」与「不见了」分开说：只有确认过不在（missing）才把这一行去掉
@@ -1261,28 +1281,15 @@ export async function openRecentEntry(entry: {
       dropRecentEntry(id)
       status(note('recentMissing'), 'info')
     } else {
-      // 暂时读不到（文件多半还在）→「再试一次」；读到了但坏 → 重试没用，直接「发给我们看看」。都保留这一行
-      const name = useDocumentStore.getState().recentDocs.find((e) => e.id === id)?.name
-      const invalid = kind === 'invalid' && !!name
-      status(
-        invalid ? msg('layout.recoverFailInvalid', { name }, 'dialogs') : msg('layout.recoverFailUnavailable', undefined, 'dialogs'),
-        'error',
-        {
-          owner: failureOwner,
-          action: retryOrFeedback({
-            owner: failureOwner,
-            attempt,
-            retryable: !invalid,
-            // 点的时候已换了项目：只收提示，不在别的项目里再去开它
-            run: (next) => (ownsView() ? openRecentDocument(id, next) : undefined),
-          }),
-        },
-      )
+      reportReadError(kind === 'invalid')
     }
     return
   }
   const installed = await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, {
-    autosaveOpen: { probe, pj: owner.pj, stillCurrent: ownsView },
+    autosaveOpen: {
+      probe, pj: owner.pj, stillCurrent: ownsView,
+      onSourceChanged: reportReadError,
+    },
     onInstalled: afterSwitch,
   })
   // 绑定请求可晚于另一次打开失败，不能把它的重试提示换掉。

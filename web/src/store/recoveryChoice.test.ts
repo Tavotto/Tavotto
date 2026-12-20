@@ -529,3 +529,105 @@ it.each(['same', 'edit'] as const)('with local quota exhausted, an exact disk re
     stop()
   }
 })
+
+it.each([
+  [local, 'replaced'], [recovery, 'replaced'], [local, 'discarded'], [recovery, 'discarded'],
+  [recovery, 'new primary'], [local, 'moved'], [local, 'unchanged'], [recovery, 'unchanged'],
+])('a local-only open must still own its source at installation (%s, %s)', async (key, change) => {
+  seedSaved()
+  const original = moved(6)
+  const later = moved(13)
+  be.slots.delete(id)
+  localStorage.setItem(key, original)
+  const { doc } = await boot()
+  const state = doc.useDocumentStore.getState
+  const initial = state()
+  const probe = await doc.probeExplicitOpen(id, 'p_a')
+  expect(probe.from).toBe('local')
+  expect(shapeOf(probe.doc!)).toEqual(shapeOf(JSON.parse(original)))
+  const check = vi.fn(async () => {
+    if (change === 'replaced') localStorage.setItem(key, later)
+    if (change === 'new primary') localStorage.setItem(local, later)
+    if (change === 'discarded' || change === 'moved') localStorage.removeItem(key)
+    if (change === 'moved') localStorage.setItem(recovery, original)
+    return true
+  })
+  const changed = await state().switchDocument(probe.doc!, id, undefined, {
+    autosaveOpen: { probe, pj: 'p_a', stillCurrent: () => true },
+    beforeInstall: check,
+  })
+  await settle()
+  expect(check).toHaveBeenCalledOnce()
+  if (change === 'unchanged') {
+    expect(changed).toBe(true)
+    expect(shapeOf(state().buildProject())).toEqual(shapeOf(JSON.parse(original)))
+    expect(shapeOf(disk())).toEqual(shapeOf(JSON.parse(original)))
+    return
+  }
+  expect.soft(changed).toBe(false)
+  expect.soft(state().loadSeq).toBe(initial.loadSeq)
+  expect.soft(state().documentId).toBe(initial.documentId)
+  expect.soft(be.count(r => r.method === 'PUT' && r.docId === id)).toBe(0)
+  expect.soft(be.slots.has(id)).toBe(false)
+  if (change === 'replaced') expect.soft(localStorage.getItem(key)).toBe(later)
+  if (change === 'new primary') expect.soft(localStorage.getItem(local)).toBe(later)
+  if (change === 'discarded') expect.soft(localStorage.getItem(key)).toBeNull()
+  if (change === 'moved') expect.soft(localStorage.getItem(recovery)).toBe(original)
+})
+
+it.each([local, recovery])('a discarded %s cannot be re-published by a delayed acceptance', async key => {
+  seedSaved()
+  const original = moved(6)
+  be.slots.delete(id)
+  localStorage.setItem(key, original)
+  const { doc } = await boot()
+  const probe = await doc.probeDocument(id, 'p_a')
+  expect(probe.from).toBe('local')
+  localStorage.removeItem(key)
+  doc.acceptProbe(probe, 'p_a')
+  await settle()
+  expect(be.count(r => r.method === 'PUT' && r.docId === id)).toBe(0)
+  expect(be.slots.has(id)).toBe(false)
+})
+
+it.each(['startup', 'recent', 'read', 'install'] as const)(
+  'a local replacement after the probe prevents stale installation and writeback (%s)', async entry => {
+    seedSaved()
+    const original = moved(1)
+    const later = moved(2)
+    be.slots.delete(id)
+    localStorage.setItem(local, original)
+    const { doc } = await boot()
+    const { openRecentDocument } = await import('./actions')
+    const state = doc.useDocumentStore.getState
+    const initial = state()
+    const read = Storage.prototype.getItem
+    let changed = false
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+      const value = read.call(this, key)
+      if (!changed && key === local && value === original) {
+        changed = true
+        queueMicrotask(() => localStorage.setItem(local, later))
+      }
+      return value
+    })
+    if (entry === 'startup') {
+      expect.soft(await doc.restoreSession()).toBe(false)
+      expect.soft(doc.getRestoreGate().state).toBe('needs_user')
+      expect.soft(state().restoreIssue?.kind).toBe('unavailable')
+    } else if (entry === 'read') {
+      expect.soft(await doc.readAutosaveDoc(id)).toMatchObject({ kind: 'unavailable', doc: null })
+    } else if (entry === 'install') {
+      expect.soft((await doc.loadAutosavedDocument(id)).loaded).toBe(false)
+    } else {
+      await openRecentDocument(id)
+    }
+    await settle()
+    expect(changed).toBe(true)
+    expect.soft(state().loadSeq).toBe(initial.loadSeq)
+    expect.soft(state().documentId).toBe(initial.documentId)
+    expect.soft(be.count(r => r.method === 'PUT' && r.docId === id)).toBe(0)
+    expect.soft(be.slots.has(id)).toBe(false)
+    expect.soft(localStorage.getItem(local)).toBe(later)
+  },
+)

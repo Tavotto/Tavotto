@@ -69,6 +69,23 @@ export function readRecovery(id: string, key?: string): ProjectDocument | null {
   return null
 }
 
+/** 以本机稿作为正文前再验证读到的键和原文。等候期间新来的在途稿仍优先于恢复槽位。 */
+export function isCurrentLocalDraft(id: string, doc: ProjectDocument): boolean {
+  const source = recoverySources.get(doc)
+  if (!source || source.id !== id) return false
+  try {
+    const primary = slotKey(id)
+    const bytes = localStorage.getItem(primary)
+    if (source.key === primary) return bytes === source.raw
+    if (parse(bytes)) return false
+    const pending = readRecovery(id)
+    const latest = pending && recoverySources.get(pending)
+    return !!latest && latest.key === source.key && latest.raw === source.raw
+  } catch {
+    return false
+  }
+}
+
 /** 主键已被另一份稿子占用时，写独立键。只有再次读到原文才算备份成功。 */
 export function keepRecovery(id: string, pd: ProjectDocument, original?: string): ProjectDocument | null {
   try {

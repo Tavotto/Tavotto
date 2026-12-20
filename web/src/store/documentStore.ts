@@ -12,7 +12,7 @@ import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelN
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
 import { DOC_INDEX_KEY, extraDraftKeys, hasLocalBody, isForeignDocument, recordedProjectOf, recoveryKey, slotKey } from '@/lib/docOwnership'
 import {
-  keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
+  isCurrentLocalDraft, keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
   type LocalSnapshot, type RecoverySource,
 } from '@/lib/autosave/localDrafts'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
@@ -818,7 +818,13 @@ export interface SwitchOptions {
   /** 显式找回在取代恢复门、确定新文档归属前核实并纠正本机索引；拒绝时保留旧文档。 */
   beforeInstall?: () => Promise<boolean>
   /** 显式打开的只读探测。通过丢失确认并仍有提交权，才接收这份槽位的版本和恢复副本。 */
-  autosaveOpen?: { probe: ProbeResult; pj: string | null; stillCurrent: () => boolean }
+  autosaveOpen?: {
+    probe: ProbeResult
+    pj: string | null
+    stillCurrent: () => boolean
+    onSourceChanged?: () => void
+    confirmOwner?: () => void
+  }
   /** The project file already contains the document being installed. */
   fromProjectFile?: boolean
   /**
@@ -1475,13 +1481,16 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!isRestoreTokenCurrent(token)) return false
     } else if (!placeholder) {
       if (opts?.beforeInstall && !(await opts.beforeInstall())) return false
-      if (!leaving() || editBlocked() || (opening && !opening.stillCurrent())) return false
-      // 显式意图取代未落定的恢复（门本来就开着时什么都不动）
-      supersedeRestore(nextId, opts?.reason ?? 'explicit')
     }
+    if (!leaving() || editBlocked() || (opening && !opening.stillCurrent())) return false
+    // 先冲刷旧文档，再同步接收新基线和恢复副本。只有被接受的打开才能取代未落定的恢复。
+    const notice = opening ? acceptProbe(opening.probe, opening.pj, token, opening.confirmOwner) : null
+    if (notice === undefined) {
+      if (opening?.stillCurrent()) opening.onSourceChanged?.()
+      return false
+    }
+    if (!token && !placeholder) supersedeRestore(nextId, opts?.reason ?? 'explicit')
     if (!leaving() || editBlocked()) return false
-    // 先冲刷旧文档，再同步接收新基线和恢复副本。不能在读盘回来时提前挪键，或等绑定网络请求后再挂提示。
-    const notice = opening ? acceptProbe(opening.probe, opening.pj) : null
     // 换文档 = 挂起结束（上面那次 flush 已经按挂起跳过了，旧文档的编辑随它一起放弃）
     const leavingBinding = currentBindingSession()
     if (leavingBinding) {
@@ -2873,19 +2882,23 @@ export async function probeDocument(id: string, pj: string | null): Promise<Prob
 
 /**
  * 接受探测结果：**只在选中且仍有提交权时调**。revision / 基线 / 恢复副本挪动 /
- * 本机副本推回磁盘都在这里。`token` 给了就要求它仍是当前恢复代次，过期什么都不做、回 null。
- * 返回读盘带回来的待裁决事项（调用方在文档换进来**之后**挂上）。
+ * 本机副本推回磁盘都在这里。undefined 表示拒绝安装，null 表示已接受且没有待裁决事项。
+ * 纠正归属要在最终复核通过之后、按归属安排首次写回之前，同步完成。
  */
-export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreToken | null): DocNotice | null {
-  if (token && !isRestoreTokenCurrent(token)) return null
+export function acceptProbe(
+  p: ProbeResult, _pj: string | null, token?: RestoreToken | null, confirmOwner?: () => void,
+): DocNotice | null | undefined {
+  if (token && !isRestoreTokenCurrent(token)) return undefined
+  if (p.from === 'local' && (!p.doc || !isCurrentLocalDraft(p.id, p.doc))) return undefined
   const id = p.id
   if (p.kind === 'too_new') {
     return { kind: 'schema_too_new', docId: id, schema: p.schema ?? 0 }
   }
   if (p.kind !== 'found' || !p.doc) return null
-  const localSnapshot = readLocalSnapshot(id)
-  const pending = readRecovery(id)
+  confirmOwner?.()
   if (p.from === 'disk' && p.disk.kind === 'found') {
+    const localSnapshot = readLocalSnapshot(id)
+    const pending = readRecovery(id)
     const diskDoc = p.doc
     disk.rememberRevision(id, { revision: p.disk.revision })
     // 读到什么就以什么为基线：之后本标签页的写盘都从这一版往前推进
@@ -2954,6 +2967,7 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
   const pj = currentProjectId()
   const probe = await probeExplicitOpen(id, pj)
   const notice = acceptProbe(probe, pj)
+  if (notice === undefined) return { doc: null, notice: null, kind: 'unavailable' }
   return { doc: probe.doc, notice, kind: probe.kind }
 }
 
@@ -3045,20 +3059,23 @@ export function projectFileSnapshot(): () => boolean {
   return () => editGenerationOf(documentId) !== before
 }
 
-/**
- * 读自动保存槽位并切到这份文档（同一个 documentId），**切过去之后**再把读盘带回来的待裁决事项
- * （上次没写进盘的恢复副本、schema 太新）挂到 `docNotice` 上——`switchDocument` 会清掉它，
- * 挂早了就没了。教程装文档、切项目接回上次的文档都走这里；工作台挂载时的 `restoreSession()`
- * 看到文档已经装好就不再读盘，所以这句提示每条路径上恰好出现一次。
- */
+/** 打开已有自动保存。仅在确认槽位缺席时返回 missing，调用方才可以用初始模板。 */
 export async function loadAutosavedDocument(
   id: string,
-): Promise<{ loaded: boolean; notice: DocNotice | null }> {
-  const { doc, notice } = await readAutosaveDoc(id)
-  if (!doc) return { loaded: false, notice }
-  const loaded = await useDocumentStore.getState().switchDocument(doc, id)
-  if (loaded && notice) setDocNotice(notice)
-  return { loaded, notice }
+): Promise<{ loaded: boolean; kind: ProbeResult['kind']; notice: DocNotice | null }> {
+  const owner = captureDocumentLoad()
+  const probe = await probeExplicitOpen(id, owner.pj)
+  if (!owner.still()) return { loaded: false, kind: 'unavailable', notice: null }
+  if (!probe.doc) {
+    const kind = probe.kind === 'missing' && hasLocalBody(id) ? 'unavailable' : probe.kind
+    return { loaded: false, kind, notice: acceptProbe(probe, owner.pj) ?? null }
+  }
+  const loaded = await useDocumentStore.getState().switchDocument(probe.doc, id, undefined, {
+    autosaveOpen: { probe, pj: owner.pj, stillCurrent: owner.still },
+  })
+  return loaded
+    ? { loaded, kind: 'found', notice: useDocumentStore.getState().docNotice }
+    : { loaded, kind: 'unavailable', notice: null }
 }
 
 /**
