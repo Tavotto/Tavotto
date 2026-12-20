@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 
-type Palette = { id: string; name: string; colors: string[] }
+export type Palette = { id: string; name: string; colors: string[] }
+export type MaterialLibraryProps = { activePanel?: { id: string; script?: string }; onApply?: (palette: Palette) => Promise<void> }
 const DEFAULT_PALETTES: Palette[] = [
   { id: 'nature', name: 'Nature', colors: ['#1B9E77', '#D95F02', '#7570B3', '#E7298A', '#66A61E'] },
   { id: 'academic', name: 'Academic', colors: ['#3B5BA9', '#E07A5F', '#81B29A', '#F2CC8F', '#264653'] },
   { id: 'okabe-ito', name: 'Okabe–Ito', colors: ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9'] },
 ]
 const KEY = 'tavotto.material-library.palettes'
-export function MaterialLibrary() {
+export function MaterialLibrary({ activePanel, onApply }: MaterialLibraryProps) {
   const [palettes, setPalettes] = useState<Palette[]>(DEFAULT_PALETTES)
   const [copied, setCopied] = useState<string | null>(null)
   useEffect(() => { try { const raw = localStorage.getItem(KEY); if (raw) setPalettes(JSON.parse(raw)) } catch { /* keep defaults */ } }, [])
