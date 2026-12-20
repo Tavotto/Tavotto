@@ -8355,8 +8355,12 @@ export default interface Resources {
     },
     "boot": {
       "browserLinkSpent": "此链接中的启动凭据已经使用过，无法再次打开。请在终端再次运行 {{product}}，它将在浏览器中打开新的链接。",
+      "checkingProject": "正在读取当前项目…",
+      "chooseProject": "选择项目",
       "desktopSessionFailed": "无法建立 Tavotto 桌面会话。请关闭窗口后重新打开应用。",
       "loadFailed": "界面未能完整加载。",
+      "projectTimeout": "读取当前项目超时",
+      "retryProject": "重试",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },
     "buildList": {

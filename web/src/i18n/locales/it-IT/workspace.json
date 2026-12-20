@@ -87,6 +87,10 @@
     "staleOtherWindow": "Un’altra finestra ha salvato una versione più recente."
   },
   "boot": {
+    "checkingProject": "Caricamento del progetto corrente…",
+    "projectTimeout": "Tempo scaduto durante il caricamento del progetto corrente.",
+    "chooseProject": "Scegli un progetto",
+    "retryProject": "Riprova",
     "desktopSessionFailed": "Impossibile avviare una sessione desktop di Tavotto. Chiudi questa finestra e riapri l’app.",
     "browserLinkSpent": "Questo link è già stato usato e non può essere riaperto. Esegui di nuovo {{product}} nel terminale per aprire un nuovo link nel browser.",
     "sessionUnauthenticated": "Questa pagina non ha una sessione di Tavotto. Avvia di nuovo Tavotto dal terminale o dall’app, poi apri il link autenticato che ti viene fornito.",

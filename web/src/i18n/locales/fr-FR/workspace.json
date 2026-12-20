@@ -87,6 +87,10 @@
     "staleOtherWindow": "Une autre fenêtre a enregistré une version plus récente."
   },
   "boot": {
+    "checkingProject": "Chargement du projet en cours…",
+    "projectTimeout": "Le délai de chargement du projet actuel est dépassé.",
+    "chooseProject": "Choisir un projet",
+    "retryProject": "Réessayer",
     "desktopSessionFailed": "Impossible de démarrer une session de bureau Tavotto. Fermez cette fenêtre, puis rouvrez l’application.",
     "browserLinkSpent": "Ce lien a déjà été utilisé et ne peut plus être ouvert. Exécutez de nouveau {{product}} dans le terminal pour ouvrir un nouveau lien dans votre navigateur.",
     "sessionUnauthenticated": "Cette page n’est associée à aucune session Tavotto. Relancez Tavotto depuis le terminal ou l’application, puis ouvrez le lien d’accès qui vous est fourni.",

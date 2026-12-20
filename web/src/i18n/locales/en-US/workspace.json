@@ -84,6 +84,10 @@
     "staleOtherWindow": "Another window saved a newer version."
   },
   "boot": {
+    "checkingProject": "Checking the current project…",
+    "projectTimeout": "The current project took too long to load.",
+    "chooseProject": "Choose a project",
+    "retryProject": "Retry",
     "desktopSessionFailed": "Couldn’t start a Tavotto desktop session. Close this window and reopen the app.",
     "browserLinkSpent": "This link has already been used and cannot be opened again. Run {{product}} again in the terminal to open a new link in your browser.",
     "sessionUnauthenticated": "This page has no Tavotto session. Start Tavotto again from your terminal or app, then open the credentialed link it gives you.",

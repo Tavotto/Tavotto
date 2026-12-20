@@ -748,11 +748,11 @@ export const RECENT_THUMB_MAX_PANELS = 6
 export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
   `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
 
-export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
+export const fetchProject = (signal?: AbortSignal) => jsonFetch<ProjectStatus>('/api/project', { signal })
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
-export const fetchOpenProjects = () =>
-  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects').then(
+export const fetchOpenProjects = (signal?: AbortSignal) =>
+  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects', { signal }).then(
     (r) => r.projects,
   )
 
@@ -787,8 +787,8 @@ export const addViewScopeScript = (script: string) =>
  * 最近与收藏两份列表（同一个端点、同一种条目）。收藏是左栏「工作区」抽屉的；
  * 老后端没有这个字段——当成「没有收藏」，而不是整份请求失败。
  */
-export const fetchProjectLists = () =>
-  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent').then(
+export const fetchProjectLists = (signal?: AbortSignal) =>
+  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent', { signal }).then(
     (r) => ({ recent: r.recent, pinned: r.pinned ?? [] }),
   )
 

@@ -81,6 +81,10 @@
     "staleOtherWindow": "別のウィンドウでより新しいバージョンが保存されました。"
   },
   "boot": {
+    "checkingProject": "現在のプロジェクトを読み込んでいます…",
+    "projectTimeout": "現在のプロジェクトの読み込みがタイムアウトしました。",
+    "chooseProject": "プロジェクトを選択",
+    "retryProject": "再試行",
     "desktopSessionFailed": "Tavotto のデスクトップセッションを開始できませんでした。このウィンドウを閉じて、アプリを開き直してください。",
     "browserLinkSpent": "このリンクは使用済みのため、再度開くことはできません。ターミナルで {{product}} をもう一度実行すると、ブラウザーで新しいリンクが開きます。",
     "sessionUnauthenticated": "このページには Tavotto のセッションがありません。ターミナルまたはアプリから Tavotto を起動し直し、表示される認証情報付きのリンクから開いてください。",

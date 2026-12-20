@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test } from './fixtures'
+import { expect, showAllProjects, test } from './fixtures'
 
 // 文案从 locale JSON 读（与看门狗构建时嵌入的是同一份），定位一律走 data-*（web/AGENTS.md）
 const LOAD_FAILED: string = JSON.parse(
@@ -112,4 +112,113 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
   await failure.locator('[data-boot-reload]').click()
   await expect(page.locator('main[data-home-variant]')).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.getItem('tavotto.bootRetry'))).toBeNull()
+})
+
+for (const mode of ['transient', 'sustained'] as const) {
+  test(`认证后读取项目无回应（${mode}）：有界恢复，凭证只用一次`, async ({ app, page }) => {
+    test.setTimeout(60_000)
+    const a = await app({ auth: true })
+    let probes = 0
+    let exchanges = 0
+    let navigations = 0
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/session/bootstrap') exchanges++
+      if (r.isNavigationRequest() && r.resourceType() === 'document') navigations++
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route((url) => url.pathname === '/api/project', async (route) => {
+      probes++
+      if (probes <= (mode === 'transient' ? 1 : 2)) await gate
+      await route.continue().catch(() => {}) // 超时的请求已由浏览器取消
+    })
+    try {
+      await page.goto(a.loginURL!, { waitUntil: 'commit' })
+      await expect(page.locator('[data-project-check="waiting"]')).toBeVisible()
+      const retry = page.locator('[data-project-check-retry]')
+      if (mode === 'sustained') {
+        await expect(retry).toBeVisible({ timeout: 22_000 })
+        expect(probes).toBe(2)
+        await expect(page.locator('[data-project-check-picker]')).toBeEnabled()
+        await retry.click()
+      }
+      await expect(page.locator('[data-rail="settings"]')).toBeVisible({ timeout: 15_000 })
+      release()
+      await page.locator('[data-rail="settings"]').click()
+      await page.locator('[data-settings-shell] [data-section="about"]').click()
+      await expect(page.locator('[data-about-credits]')).toBeVisible()
+      expect(probes).toBe(mode === 'transient' ? 2 : 3)
+      expect(exchanges).toBe(1)
+      expect(navigations).toBe(1)
+      await expect(retry).toHaveCount(0)
+    } finally {
+      release()
+    }
+  })
+}
+
+for (const path of ['/api/projects/recent', '/api/projects']) {
+  test(`没有当前项目：${path} 一直无回应也能操作主页`, async ({ app, page }) => {
+    const a = await app({ auth: true, noProject: true })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let held = false
+    await page.route((url) => url.pathname === path, async (route) => {
+      held = true
+      await gate
+      await route.continue().catch(() => {})
+    })
+    try {
+      await page.goto(a.loginURL!, { waitUntil: 'commit' })
+      await expect.poll(() => held).toBe(true)
+      await expect(page.locator('main[data-home-variant]')).toBeVisible({ timeout: 3000 })
+      await showAllProjects(page)
+      await page.locator('[data-home-back]').click()
+      await expect(page.locator('main[data-home-variant]')).toBeVisible()
+    } finally {
+      release()
+    }
+  })
+}
+
+test('随包的项目翻译分块迟迟未到：能先操作，分块到达后原地补齐', async ({ app, page }) => {
+  const a = await app({ auth: true, noProject: true })
+  await page.addInitScript(() => localStorage.setItem('tavotto.locale', 'ja-JP'))
+  const otherWays = (language: string) => JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', language, 'project.json'), 'utf-8'),
+  ).home.otherWays as string
+  let requests = 0
+  let exchanges = 0
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/session/bootstrap') exchanges++
+  })
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/assets\/project-[^/]+\.js(\?.*)?$/, async (route) => {
+    requests++
+    await gate
+    await route.continue().catch(() => {})
+  })
+  try {
+    await page.goto(a.loginURL!, { waitUntil: 'commit' })
+    await expect.poll(() => requests).toBe(1)
+    await expect.poll(() => exchanges).toBe(1)
+    const all = page.locator('[data-home-all]')
+    await expect(all).toContainText(otherWays('en-US'), { timeout: 10_000 })
+    await showAllProjects(page)
+    await page.locator('[data-home-back]').click()
+    await expect(all).toBeVisible()
+    release()
+    await expect(all).toContainText(otherWays('ja-JP'))
+    expect(exchanges).toBe(1)
+    expect(requests).toBe(1)
+  } finally {
+    release()
+  }
 })

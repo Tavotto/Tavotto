@@ -84,6 +84,10 @@
     "staleOtherWindow": "Ein anderes Fenster hat eine neuere Version gespeichert."
   },
   "boot": {
+    "checkingProject": "Aktuelles Projekt wird geladen…",
+    "projectTimeout": "Zeitüberschreitung beim Laden des aktuellen Projekts.",
+    "chooseProject": "Projekt auswählen",
+    "retryProject": "Erneut versuchen",
     "desktopSessionFailed": "Die Tavotto-Desktopsitzung konnte nicht gestartet werden. Schließen Sie dieses Fenster und öffnen Sie die App erneut.",
     "browserLinkSpent": "Dieser Link wurde bereits verwendet und kann nicht erneut geöffnet werden. Führen Sie {{product}} im Terminal erneut aus, um einen neuen Link im Browser zu öffnen.",
     "sessionUnauthenticated": "Diese Seite hat keine Tavotto-Sitzung. Starten Sie Tavotto erneut über das Terminal oder die App und öffnen Sie dann den dabei ausgegebenen Link mit Zugangsdaten.",

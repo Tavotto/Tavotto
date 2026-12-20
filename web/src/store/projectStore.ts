@@ -27,11 +27,15 @@ import {
 import { isForeignDocument } from '@/lib/docOwnership'
 import { currentProjectId, setCurrentProjectId } from '@/lib/session'
 import {
+  BOOT_REQUEST_TIMEOUT_MS,
   cancelStartupProbe,
   isConnectFailure,
+  readStartup,
   retryOnConnectFailure,
   STARTUP_PROBE_CANCELLED,
+  STARTUP_PROBE_TIMEOUT,
   startupProbeEpoch,
+  waitForStartupExtras,
 } from '@/lib/startupProbe'
 import { pushPickerEntry } from '@/lib/pickerHistory'
 import { cancelActivePointerGesture, finishActiveGesture } from '@/store/gestureCoordinator'
@@ -103,6 +107,9 @@ import { fitStageNow } from '@/store/zoomToSelection'
  */
 export interface ProjectState {
   phase: 'loading' | 'open' | 'none'
+  /** 当前项目没有及时回应。未认领新项目，不清掉本标签页原有的项目 id。 */
+  startupTimedOut: boolean
+  chooseProjectAfterTimeout: () => void
   project: ProjectStatus | null
   recent: RecentProject[]
   /** 收藏的项目，按用户排的顺序（左栏「工作区」抽屉）；与最近列表互相独立 */
@@ -386,9 +393,6 @@ let pinnedRev = 0
  */
 let listSeq = 0
 
-const fetchProjectOnConnect = (): Promise<ProjectStatus> =>
-  retryOnConnectFailure(fetchProject, (e) => !isConnectFailure(e))
-
 export const useProjectStore = create<ProjectState>((set, get) => {
   // 最近项目会逐个探测目录是否存在（可能是离线的网络盘）。这两份列表只供导航，
   // 不能决定已确认的项目能否打开。失败各自保留旧快照，未取得列表不等于列表为空。
@@ -396,17 +400,21 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const rev = pinnedRev
     const seq = ++listSeq
     const pj = currentProjectId()
-    const [lists, opened] = await Promise.all([
-      fetchProjectLists().catch(() => null),
-      fetchOpenProjects().catch(() => null),
+    const current = () => !cancelled?.() && seq === listSeq && pj === currentProjectId()
+    // 两份列表互不依赖。即使只有「最近」一直在等离线目录，也能切到已打开的项目。
+    await Promise.all([
+      readStartup(fetchProjectLists).catch(() => null).then((lists) => {
+        if (!lists || !current()) return
+        set({
+          recent: lists.recent,
+          listsLoaded: true,
+          ...(rev === pinnedRev && { pinned: lists.pinned }),
+        })
+      }),
+      readStartup(fetchOpenProjects).catch(() => null).then((opened) => {
+        if (opened && current()) set({ opened })
+      }),
     ])
-    if (cancelled?.() || seq !== listSeq || pj !== currentProjectId()) return
-    if (!lists && !opened) return
-    set({
-      ...(opened && { opened }),
-      ...(lists && { recent: lists.recent, listsLoaded: true }),
-      ...(lists && rev === pinnedRev && { pinned: lists.pinned }),
-    })
   }
 
   /** 切项目的前端换代本体；对外的两个入口都经 `switchQueue` 串行地调它 */
@@ -493,7 +501,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 三个入口（open / adoptOpenedProject / switchTransaction）都经此；init 自己不走 runSwitch
     cancelStartupProbe()
     inFlight += 1
-    set({ switching: true })
+    set({ switching: true, startupTimedOut: false })
     return switchQueue(fn)
       .catch((e: unknown) => {
         // 开局 init 已被上面作废：切换又失败、phase 仍是 loading 时没有别的路径会落定它，
@@ -534,6 +542,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   return {
   phase: 'loading',
+  startupTimedOut: false,
+  chooseProjectAfterTimeout: () => {
+    if (!get().startupTimedOut || get().phase !== 'loading' || get().switching) return
+    set({ phase: 'none', startupTimedOut: false })
+    void refreshLists()
+  },
   project: null,
   recent: [],
   pinned: [],
@@ -544,15 +558,19 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   init: async () => {
     // 代次贯穿整个 init：任何 await 回来发现已被取消 / 取代，就静默退出，不再写 store 或起副作用
+    cancelStartupProbe()
     const mine = startupProbeEpoch()
     const cancelled = (): boolean => mine !== startupProbeEpoch()
+    const deadline = performance.now() + BOOT_REQUEST_TIMEOUT_MS
+    if (get().startupTimedOut) set({ startupTimedOut: false })
     try {
       let project: ProjectStatus
       try {
-        project = await fetchProjectOnConnect()
+        project = await retryOnConnectFailure(fetchProject, deadline)
       } catch (e) {
         // 被取代（组件卸载 / 重新 init）：静默退出，不把 phase 落到 none
-        if (e === STARTUP_PROBE_CANCELLED) return
+        if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
+        if (e === STARTUP_PROBE_TIMEOUT) throw e
         // 连接层重试用尽：后端就是没起来，忘掉项目 id 也救不了，交给外层落到 Picker
         if (isConnectFailure(e)) throw e
         // 收到了响应但失败（ApiError / 非 JSON 体等）：
@@ -560,7 +578,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         // 忘掉它退回默认项目，绝不继续拿一个失效 id 去请求
         if (!currentProjectId()) throw e
         setCurrentProjectId(null)
-        project = await fetchProjectOnConnect()
+        project = await retryOnConnectFailure(fetchProject, deadline)
       }
       if (cancelled()) return
       if (project.open && project.id) {
@@ -571,8 +589,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       }
       setCurrentProjectLabel(project.open ? project.name : null)
       if (!project.open) {
-        // 首页要用列表判定是否首次使用。探测被换项目或卸载取代时不再发布首页。
-        await refreshLists(cancelled)
+        // 新手引导另等 listsLoaded，不能因慢盘阻塞整个首页。
+        await waitForStartupExtras(refreshLists(cancelled), 100)
         if (!cancelled()) set({ project, phase: 'none' })
         return
       }
@@ -584,6 +602,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       void refreshLists(cancelled)
     } catch (e) {
       if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
+      if (e === STARTUP_PROBE_TIMEOUT) {
+        if (get().phase === 'loading') set({ startupTimedOut: true })
+        return
+      }
       // 后端不可达（连接层重试用尽）时也进 Picker：它是现有的可恢复界面，用户点打开 / 新建即再试一次
       set({ phase: 'none' })
     }

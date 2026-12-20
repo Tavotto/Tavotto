@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CloseGuardDialog } from '@/components/CloseGuardDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ExportDialog } from '@/components/ExportDialog'
@@ -36,6 +37,8 @@ import { ReadOnlyProjectPrompt } from '@/components/ReadOnlyProjectPrompt'
 import { WorkdirConfirmDialog } from '@/components/WorkdirConfirmDialog'
 import { MissingInputDialog } from '@/components/MissingInputDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { Button } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/Spinner'
 import { EngineRenderSync, useEngineDocumentSync } from '@/hooks/useEngineSync'
 import { PrewarmSync } from '@/hooks/usePrewarm'
 import { startStyleBindingSync } from '@/store/styleBinding'
@@ -80,20 +83,60 @@ import { dragRegionProps, onDesktopMenu, onDesktopOpen } from '@/lib/desktop'
 import { applyOpenRequest, loadWorkspacePanels } from '@/lib/openRequest'
 import { hydrateExportDefaults } from '@/lib/exportDefaults'
 import { initExitNotices } from '@/lib/exitNotices'
-import { cancelStartupProbe } from '@/lib/startupProbe'
+import { cancelStartupProbe, startupProbeEpoch } from '@/lib/startupProbe'
 import { SourceBackedReviewDialog } from '@/components/SourceBackedReviewDialog'
 import { SubmitDialog } from '@/components/submit/SubmitDialog'
 import { fitStageNow } from '@/store/zoomToSelection'
+
+/** 只重复项目探测。会话已经建立，不能重载页面、重放登录凭证或重启引擎。 */
+async function checkStartupProject(): Promise<void> {
+  const ready = useProjectStore.getState().init()
+  const mine = startupProbeEpoch()
+  await ready
+  if (mine === startupProbeEpoch() && useProjectStore.getState().phase !== 'loading') {
+    void refreshStartupEnvironment()
+  }
+}
+
+function StartupProjectView() {
+  const { t } = useTranslation('workspace')
+  const timedOut = useProjectStore((s) => s.startupTimedOut)
+  const chooseProject = useProjectStore((s) => s.chooseProjectAfterTimeout)
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setWaiting(true), 250)
+    return () => clearTimeout(timer)
+  }, [])
+
+  return (
+    <div className="flex h-full items-center justify-center bg-bg p-4" {...dragRegionProps('self')}>
+      {timedOut ? (
+        <div role="alert" data-project-check="timeout" className="flex w-[420px] max-w-full flex-col gap-4 rounded-panel bg-surface p-5 shadow-dialog">
+          <h1 className="type-heading">{t('boot.projectTimeout')}</h1>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button data-project-check-picker variant="secondary" onClick={chooseProject}>{t('boot.chooseProject')}</Button>
+            <Button data-project-check-retry variant="primary" onClick={() => {
+              const state = useProjectStore.getState()
+              if (state.phase === 'loading' && state.startupTimedOut && !state.switching) return checkStartupProject()
+            }}>{t('boot.retryProject')}</Button>
+          </div>
+        </div>
+      ) : waiting && (
+        <div role="status" data-project-check="waiting" className="flex items-center gap-2 text-sm text-ink-2">
+          <Spinner />
+          {t('boot.checkingProject')}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function App() {
   const phase = useProjectStore((s) => s.phase)
 
   useEffect(() => {
     // 先认领项目再查环境，避免未绑定项目的旧快照落到这次打开的项目里。
-    let mounted = true
-    void useProjectStore.getState().init().then(() => {
-      if (mounted) void refreshStartupEnvironment()
-    })
+    void checkStartupProject()
     // 静默取一次版本状态（有新版本才弹 UpdateNoticeDialog、点顶栏圆点）。
     // 桌面与浏览器是两条互斥的升级通道，由 checkUpdateOnStartup 决定查哪一条
     checkUpdateOnStartup()
@@ -121,7 +164,6 @@ export function App() {
     // 导出对话框 / 设置页同步读本机缓存，这一步在它们打开之前就落地了
     void hydrateExportDefaults()
     return () => {
-      mounted = false
       stopContactWatch()
       stopReviewWatch()
       stopAgentMergeWatch()
@@ -136,8 +178,7 @@ export function App() {
   usePickerHistory()
 
   // 启动探测中不闪 Picker；探测完没有项目 → Picker 接管整个界面
-  // 探测中的空白屏也是窗框的一部分：桌面主窗口没有可拖的系统标题栏，没有拖动区窗口就拖不动
-  if (phase === 'loading') return <div className="h-full bg-bg" {...dragRegionProps('self')} />
+  if (phase === 'loading') return <StartupProjectView />
   // 首启询问挂在 Picker 与 Workspace **共同的**根上：还没打开项目的用户
   // 一样该被问到，而不是等他开了项目才弹
   if (phase === 'none')

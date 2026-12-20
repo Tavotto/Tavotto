@@ -81,6 +81,10 @@
     "staleOtherWindow": "另一個視窗已儲存較新的版本。"
   },
   "boot": {
+    "checkingProject": "正在讀取目前的專案…",
+    "projectTimeout": "讀取目前的專案逾時",
+    "chooseProject": "選擇專案",
+    "retryProject": "重試",
     "desktopSessionFailed": "無法啟動 Tavotto 桌面工作階段。請關閉此視窗，然後重新開啟應用程式。",
     "browserLinkSpent": "此連結已使用過，無法再次開啟。請在終端機中再次執行 {{product}}，以在瀏覽器中開啟新的連結。",
     "sessionUnauthenticated": "此頁面沒有 Tavotto 工作階段。請從終端機或應用程式重新啟動 Tavotto，再透過它提供的授權連結開啟。",
