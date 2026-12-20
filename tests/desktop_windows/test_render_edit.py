@@ -689,8 +689,9 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
     summary = {}
     replay = {}
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
-    # Read twice, outside the measured loop. Never export the log itself.
-    before = None
+    # Snapshot outside each measured gesture. Keep the first interval separate
+    # in case automatic PDF repair is still in flight. Never export the log.
+    before = after_first = None
     stages = {"status": "interrupted"}
     if target:
         try:
@@ -705,6 +706,11 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             d.chord(KEY_ENTER)
             row = d.js_async("window.__editResult.then(arguments[arguments.length - 1])")
             rows.append(row)
+            if i == 0 and before is not None:
+                try:
+                    after_first = (desktop_app.data_dir / "cache" / "app.log").read_bytes()
+                except OSError:
+                    before = None
             assert row.get("size") == size and row.get("stable"), (i, row)
             assert (
                 row["first"] is not None
@@ -715,7 +721,9 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             for k in ("delivery", "first", "exact", "afterFrames")
         }
         if target:
-            stages = installed_edit_stages(desktop_app.data_dir, "Fig1_kinetics", before, len(rows))
+            stages = installed_edit_stages(
+                desktop_app.data_dir, "Fig1_kinetics", before, len(rows), after_first=after_first
+            )
         _check_title_replay(desktop_app, project_dir, d, rows[-1]["size"], replay)
     finally:
         if target:

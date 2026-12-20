@@ -151,7 +151,9 @@ _EDIT_PHASES = (
 _EDIT_OPTIONAL = ("queue_wait_ms", "pool_wait_ms", "preview_plan_ms", "total_ms")
 
 
-def installed_edit_stages(data_dir: Path, stem: str, before: bytes | None, count: int) -> dict:
+def installed_edit_stages(
+    data_dir: Path, stem: str, before: bytes | None, count: int, *, after_first: bytes | None = None
+) -> dict:
     """Report the batch separately from browser clocks. No joining by nearest timestamp.
 
     Measure only the log appended between title selection and the final edit.
@@ -166,9 +168,24 @@ def installed_edit_stages(data_dir: Path, stem: str, before: bytes | None, count
         return {"status": "no_log"}
     if not before or not after.startswith(before):
         return {"status": "log_changed"}
+    if after_first is None:
+        return _edit_batch(stem, after[len(before) :], count)
+    if not after_first.startswith(before) or not after.startswith(after_first):
+        return {"status": "log_changed"}
+    # The automatic font repair can land in the first interval. Never trim
+    # an extra record or use a matching grand total across two wrong windows.
+    first = _edit_batch(stem, after_first[len(before) :], 1)
+    rest = _edit_batch(stem, after[len(after_first) :], count - 1)
+    if first["status"] == rest["status"] == "complete":
+        return {"status": "complete", "samples": first["samples"] + rest["samples"]}
+    status = "partial" if "complete" in (first["status"], rest["status"]) else "unattributed"
+    return {"status": status, "first": first, "subsequent": rest}
+
+
+def _edit_batch(stem: str, tail: bytes, count: int) -> dict:
     samples = []
     try:
-        for line in after[len(before) :].decode("utf-8").splitlines():
+        for line in tail.decode("utf-8").splitlines():
             prefix, sep, payload = line.partition(" timings=")
             if not sep or f" 引擎渲染: {stem} " not in prefix:
                 continue
@@ -183,7 +200,7 @@ def installed_edit_stages(data_dir: Path, stem: str, before: bytes | None, count
     except (ValueError, OverflowError):
         return {"status": "invalid"}
     if len(samples) != count or not samples:
-        return {"status": "count_mismatch"}
+        return {"status": "count_mismatch", "observed": len(samples)}
     return {"status": "complete", "samples": samples}
 
 

@@ -804,6 +804,32 @@ def test_installed_edit_stages_reject_other_windows_and_cold_samples(tmp_path):
         "status": "complete",
         "samples": [keys, dict(keys, server_ms=82, queue_wait_ms=0)],
     }
+
+    def segmented(boundary):
+        return installed_edit_stages(tmp_path, "line", baseline, 2, after_first=boundary)
+
+    assert segmented(baseline + other + one) == snapshot()
+    assert segmented(baseline + b"rotated") == {"status": "log_changed"}
+    # The initial PDF repair can finish between title selection and Enter.
+    # Never assume the last entry belongs to the edit. Only the later interval is clean.
+    repaired = baseline + one + one
+    log.write_bytes(repaired + two)
+    assert segmented(repaired) == {
+        "status": "partial",
+        "first": {"status": "count_mismatch", "observed": 2},
+        "subsequent": {
+            "status": "complete",
+            "samples": [dict(keys, server_ms=82, queue_wait_ms=0)],
+        },
+    }
+    # The total is now exactly two, but both are before the boundary.
+    log.write_bytes(repaired)
+    assert segmented(repaired) == {
+        "status": "unattributed",
+        "first": {"status": "count_mismatch", "observed": 2},
+        "subsequent": {"status": "count_mismatch", "observed": 0},
+    }
+    log.write_bytes(baseline + other + one + two)
     assert snapshot(b"different") == {"status": "log_changed"}
     assert snapshot(None) == {"status": "no_log"}
     for tail, status in [
@@ -819,7 +845,10 @@ def test_installed_edit_stages_reject_other_windows_and_cold_samples(tmp_path):
         (b"INFO app: " + "引擎渲染: line 80ms timings={".encode(), "invalid"),
     ]:
         log.write_bytes(baseline + one + tail)
-        assert snapshot() == {"status": status}
+        expected = {"status": status}
+        if status == "count_mismatch":
+            expected["observed"] = 1 if tail == other else 3
+        assert snapshot() == expected
     log.unlink()
     assert snapshot() == {"status": "no_log"}
 
