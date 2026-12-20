@@ -109,7 +109,7 @@ def write_handshake(
         LOG.error("握手文件写入失败 %s: %s", path, exc)
         if owned is not None:
             try:
-                owned.unlink(missing_ok=True)
+                atomicio.unlink_owned(owned)
             except OSError:
                 pass  # 壳在子进程退出后还会清理本次握手
         return False
@@ -395,7 +395,7 @@ class SidecarServer:
             except Exception:  # noqa: BLE001 — 清理路径绝不能把退出堵死
                 LOG.exception("sidecar 清理：%s异常（继续退出）", what)
         if self._status_published:
-            engine_session_client.remove_status_token(self.port)
+            engine_session_client.remove_status_token(self.port, expected=self._state.status_token)
         if self._handshake is not None:
             try:
                 self._handshake.unlink(missing_ok=True)

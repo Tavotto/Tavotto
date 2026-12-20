@@ -592,6 +592,43 @@ def test_second_launch_rebinds_the_port_while_a_server_side_time_wait_is_there(t
 # ---------------------------------------------------------------------------
 # 握手文件
 # ---------------------------------------------------------------------------
+def test_old_cleanup_leaves_a_new_sidecar_on_the_same_port_reachable(tmp_path, monkeypatch):
+    """端口先归还，旧进程的 worker 尚未收完时新进程已在服务。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    old = Sidecar(tmp_path / "old")
+    drained, finish = threading.Event(), threading.Event()
+    cleanup = old.srv._cleanup
+
+    def delayed():
+        drained.set()
+        finish.wait(90)
+        cleanup()
+
+    monkeypatch.setattr(old.srv, "_cleanup", delayed)
+    new = None
+    try:
+        old.srv.shutdown()
+        assert drained.wait(10)
+        new, handshake = _spawn_sidecar(tmp_path, old.port, safe_start=True)
+        assert _await_handshake(new, handshake)["port"] == old.port
+        session = desktop.engine_session_client
+        path = Path(session.status_file_path(old.port))
+        before = path.read_bytes()
+        assert json.loads(before)["pid"] == new.pid
+        finish.set()
+        assert old.srv.wait_stopped(10)
+        assert new.poll() is None
+        assert path.is_file() and path.read_bytes() == before
+        projects = session.query_open_projects(timeout=5)
+        assert projects is not None
+    finally:
+        finish.set()
+        old.thread.join(timeout=10)
+        if new is not None:
+            _stop_via_stdin_eof(new)
+    assert not path.exists()
+
+
 def test_handshake_ready_no_secret(sidecar):
     data = json.loads(sidecar.handshake.read_text(encoding="utf-8"))
     assert data == {"ready": True, "pid": os.getpid(), "port": sidecar.port}

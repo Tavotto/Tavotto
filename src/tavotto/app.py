@@ -31923,7 +31923,7 @@ def main():
         url += "#dnonce=" + nonce
         import atexit
 
-        atexit.register(engine_session_client.remove_secret, port)
+        atexit.register(engine_session_client.remove_secret, port, expected=state.api_secret)
     if port != args.port:
         print(f"* 端口 {args.port} 被占用，改用 {port}")
     # 没有图形会话（经 SSH / 纯终端）时不开：webbrowser 会退到 lynx / w3m，占满终端还跑不了 JS
@@ -31950,7 +31950,7 @@ def main():
         )
     finally:
         if not insecure:
-            engine_session_client.remove_secret(port)
+            engine_session_client.remove_secret(port, expected=state.api_secret)
 
 
 if __name__ == "__main__":

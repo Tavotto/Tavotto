@@ -147,12 +147,21 @@ class AtomicWriteError(OSError):
         return {"error": self.message, "code": self.public_code}
 
 
+def unlink_owned(path: str | Path) -> None:
+    """只供持写锁或独占本次临时文件的调用方使用。重试期间该名字不能转交给下一位。"""
+    _retry_windows_sharing(lambda: os.unlink(path))
+
+
 def retry_windows_replace(operation: Callable[[], object]) -> None:
     """Retry a replace blocked by a Windows read handle for up to 200 ms of backoff.
 
     Callers keep their write lock across attempts. A structured error counts
     only when the replace itself failed, before the new data became visible.
     """
+    _retry_windows_sharing(operation)
+
+
+def _retry_windows_sharing(operation: Callable[[], object]) -> None:
     for attempt in range(5):
         try:
             operation()
