@@ -244,6 +244,7 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
       editable: [
         ...base.editable,
         f('outline_visible', 'bool', false),
+        f('outline_color', 'color', '#182834'),
         f('outline_width', 'number', 1.2, { min: 0, max: 10, step: 0.1, unit: 'pt' }),
       ],
     }
@@ -254,9 +255,15 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
     expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await click(toggle)
     expect(overrideOf(gid, 'outline_visible')).toBe(true)
-    const width = input('outline_width')
-    expect(width?.value).toBe('1.2')
-    await typeInto(width!, '2.4')
+    // 开启外框和提交颜色都能触发重绘。每次读取即将编辑的控件。
+    const ready = (prop: string, value: string) => vi.waitFor(() => {
+      const field = input(prop)
+      expect(field?.value).toBe(value)
+      return field!
+    })
+    await typeInto(await ready('outline_color', '#182834'), '#b33f65')
+    expect(overrideOf(gid, 'outline_color')).toBe('#b33f65')
+    await typeInto(await ready('outline_width', '1.2'), '2.4')
     expect(overrideOf(gid, 'outline_width')).toBe(2.4)
   })
 

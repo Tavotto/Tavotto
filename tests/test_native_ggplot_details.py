@@ -4,7 +4,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.request
 from collections import Counter
+from pathlib import Path
 from xml.etree import ElementTree
 
 import pymupdf
@@ -2388,13 +2390,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         )
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert _render(app, asset, edits)["svg"] == changed["svg"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Legend", asset, changed, edits, retained=edits[1:]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Legend", asset, changed, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        reopened = _render(app, asset, edits[1:])
+        reopened = _render(app, asset, [])
         assert reopened["svg"] == changed["svg"]
         legend = _element(reopened, legend["gid"])
         assert next(field["value"] for field in legend["editable"] if field["prop"] == "ncol") == 2
@@ -2808,13 +2808,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         assert named(changed, "legend.right.2") == named(original, "legend.right.2")
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert _render(app, asset, edits)["svg"] == changed["svg"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Entries", asset, changed, edits, retained=[color]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Entries", asset, changed, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        reopened = _render(app, asset, [color])
+        reopened = _render(app, asset, [])
         assert reopened["svg"] == changed["svg"]
         assert named(reopened, gid)["options"] == ["Valley", "Coast", "Plateau"]
         assert _element(reopened, leaf["gid"])["identity"] == leaf["identity"]
@@ -2824,15 +2822,27 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
             for gid, identity, bbox in before_lines
         )
         second = {**order, "value": [2, 1, 0]}
-        repeated = _render(app, asset, [second, color])
+        updated_color = {**color, "value": "#486c2a"}
+        other = next(e for e in reopened["manifest"]["elements"] if e["label"] == "Plateau")
+        other_color = {
+            **color,
+            "gid": other["gid"],
+            "identity": other["identity"],
+            "value": "#893923",
+        }
+        changes = [second, updated_color, other_color]
+        repeated = _render(app, asset, changes)
         assert drawn_order(repeated) == ["Plateau", "Coast", "Valley"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Entries", asset, repeated, [second, color], retained=[color]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Entries", asset, repeated, changes)
 
     with sidecar_app(project, tmp_path / "second-reopen") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        assert _render(app, asset, [color])["svg"] == repeated["svg"]
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == repeated["svg"]
+        for caption, ink in (("Coast", "#486C2A"), ("Plateau", "#893923")):
+            assert any(
+                f">{caption}<".encode() in item for item in _device_text(reopened["svg"], ink)
+            )
 
 
 @pytest.mark.parametrize("authored", [True, False], ids=["authored", "switch-from-linear"])
@@ -3726,6 +3736,151 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, script.name, rscript)
         assert _render(app, asset, [])["svg"] == edited["svg"]
+
+
+def _assert_iris_marks(elements, gids, observations, xlim, *, edited):
+    axes = elements["axes_0"]
+    assert next(f["value"] for f in axes["editable"] if f["prop"] == "xlim") == xlim
+    left, top, width, height = axes["bbox"]
+    ymin, ymax = 0.6, 8.1
+    for i, (gid, rows) in enumerate(zip(gids, observations, strict=True)):
+        paths = elements[gid]["geometry"]["paths"]
+        assert len(rows) == len(paths) == 50
+        for path, (x, y) in zip(paths, rows, strict=True):
+            xs, ys = zip(*path["points"], strict=True)
+            square = len(set(xs)) == len(set(ys)) == 2
+            assert path["closed"] and square == (edited and i == 1)
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            assert (cx - left) / width == pytest.approx(
+                (x - xlim[0]) / (xlim[1] - xlim[0]), abs=1e-4
+            )
+            assert (cy - top) / height == pytest.approx((ymax - y) / (ymax - ymin), abs=1e-4)
+
+
+def test_origin_and_ggplot_iris_share_axis_and_marker_edits(tmp_path):
+    """Exercise the same point, axis, fit, band and legend edits on two real sources."""
+    rscript = _rscript_with_capture_packages()
+    library = subprocess.check_output(
+        [rscript, "--vanilla", "-e", 'cat(enc2utf8(dirname(find.package("ggplot2"))))'],
+        encoding="utf-8",
+        timeout=45,
+    )
+    project = tmp_path / "iris"
+    project.mkdir()
+    (project / "Iris.R").write_text(
+        """library(ggplot2)
+plot <- ggplot(iris, aes(Sepal.Length, Petal.Length)) + geom_point(aes(colour = Species)) +
+  geom_smooth(method = "lm", formula = y ~ x, n = 100, colour = "#3F3F3F",
+              fill = "#808000", alpha = .15) +
+  scale_colour_manual(values = c("#3B6EA8", "#C44E52", "#4C9A6A")) +
+  coord_cartesian(xlim = c(4.2, 8.05), ylim = c(.6, 8.1), expand = FALSE)
+""",
+        encoding="utf-8",
+    )
+    source = Path(__file__).parent / "fixtures" / "origin" / "iris.opju"
+    with sidecar_app(project, tmp_path / "session") as app:
+        r_asset = _run_ggplot(app, "Iris.R", rscript, library=library)
+        request = urllib.request.Request(
+            app.base + "/api/assets/import?name=Iris.opju",
+            data=source.read_bytes(),
+            headers={**app.auth, "Content-Type": "application/octet-stream"},
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            imported = json.load(response)
+        panel = imported["imported_chart"]
+        model = panel["chart"]["model"]
+        columns = model["dataset"]["columns"]
+        groups = [s for s in model["series"] if s["kind"] == "scatter"]
+        assert len(groups) == 3
+        observations = [
+            [
+                (x, y)
+                for x, y in zip(columns[s["x"]], columns[s["y"]], strict=True)
+                if x is not None and y is not None
+            ]
+            for s in groups
+        ]
+
+        def render(source_args, patches):
+            _, result = app.call(
+                "/api/engine/render",
+                {**source_args, "patches": patches, "inline_svg": True},
+                timeout=120,
+            )
+            assert not result.get("warnings") and not result.get("unrestored")
+            return {e["gid"]: e for e in result["manifest"]["elements"]}, result["svg"]
+
+        for source_args, gids, fit, band, caption, ticks, defaults in (
+            (
+                {"id": r_asset},
+                [f"layer.1.scatter.group.{i}" for i in (1, 2, 3)],
+                "layer.2.line",
+                "layer.2.ribbon",
+                "legend.right.1.entry.3.2",
+                "axis.x.bottom.ticks",
+                [],
+            ),
+            (
+                {"id": imported["id"], "chart": panel["chart"]},
+                [f"axes_0.lines_{i}" for i in (0, 1, 2)],
+                "axes_0.lines_5",
+                "axes_0.fill_0",
+                "axes_0.legend.texts_1",
+                "axes_0.xticks",
+                panel["overrides"],
+            ),
+        ):
+            original, before = render(source_args, defaults)
+            changes = []
+            for gid, prop, value in [
+                ("axes_0", "xlim", [4, 9]),
+                (ticks, "weight", "bold"),
+                (ticks, "style", "italic"),
+                (gids[1], "marker", "s"),
+                (fit, "linewidth", 4.0),
+                (fit, "color", "#A82354"),
+                (band, "alpha", 0.6),
+                (band, "facecolor", "#129987"),
+                (caption, "color", "#4C177B"),
+            ]:
+                edit = {"gid": gid, "prop": prop, "value": value}
+                if "identity" in original[gid]:
+                    edit["identity"] = original[gid]["identity"]
+                changes.append(edit)
+            _assert_iris_marks(original, gids, observations, [4.2, 8.05], edited=False)
+            changed, after = render(source_args, [*defaults, *changes])
+            _assert_iris_marks(changed, gids, observations, [4, 9], edited=True)
+            for edit in changes:
+                fields = {f["prop"]: f.get("value") for f in changed[edit["gid"]]["editable"]}
+                value = fields[edit["prop"]]
+                if edit["prop"] in {"color", "facecolor"}:
+                    value = value.upper()
+                assert value == edit["value"]
+            paths = []
+            captions = []
+            rightmost_tick = []
+            for node in ElementTree.fromstring(after).iter():
+                tag = node.tag.rsplit("}", 1)[-1]
+                declarations = [
+                    d.split(":", 1) for d in node.get("style", "").split(";") if ":" in d
+                ]
+                paint = {k.strip(): v.strip().lower() for k, v in declarations}
+                if tag in {"path", "polygon", "polyline"}:
+                    paths.append(paint)
+                elif tag == "text" and "".join(node.itertext()).strip().casefold() == "versicolor":
+                    captions.append(paint.get("fill"))
+                elif tag == "text" and "".join(node.itertext()).strip() in ("9", "9.0"):
+                    # This label appears only after extending the horizontal range.
+                    rightmost_tick.append((paint.get("font-weight"), paint.get("font-style")))
+            assert rightmost_tick in ([("bold", "italic")], [("700", "italic")])
+            assert "#4c177b" not in before.lower() and captions == ["#4c177b"]
+            # Both SVG view boxes are in physical points. Verify the actual painted pen and fill.
+            assert any(
+                p.get("stroke") == "#a82354" and float(p["stroke-width"]) == 4 for p in paths
+            )
+            assert any(
+                p.get("fill") == "#129987" and float(p["fill-opacity"]) == 0.6 for p in paths
+            )
 
 
 # ---- canvas style font names reach native R figures (ADR 0224 revision, #2902) ----

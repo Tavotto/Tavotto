@@ -201,7 +201,7 @@ import {
   type LegendAnchor,
 } from '@/lib/legendModel'
 import { mergeUnsupported, UnsupportedProps } from './UnsupportedProps'
-import { effectiveOverride } from '@/lib/effectiveOverride'
+import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
 import { figureFontChoice, figurePrimaryValue } from '@/lib/figureFontChoice'
 import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
@@ -479,7 +479,8 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
             warnings={render?.warnings ?? []}
             buckets={buckets}
           />
-        ) : element?.role === 'errorbar' ? (
+        ) : element?.role === 'errorbar' &&
+          element.editable.some((f) => f.prop === 'capsize' || f.prop === 'cap_thickness') ? (
           /* 误差棒：端帽长度 / 端帽线宽配一张示意图（审计 T20） */
           <ErrorBarPage
             panel={panel}
@@ -513,6 +514,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
                       first
                     />
                   )}
+                  <ViewAngleRow panel={panel} element={element} />
                   <AxesRangeCard panel={panel} element={element} warnings={render?.warnings ?? []} />
                   <div className="flex flex-col gap-1.5">
                     <GroupHead>{el('groupTicksGrid')}</GroupHead>
@@ -591,8 +593,13 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
 function OrphanOverrides({ panel, manifest }: { panel: PanelObject; manifest?: Manifest | null }) {
   useTranslation('inspector')
   if (!manifest) return null
+  const targets = new Set(manifest.elements.map((e) => e.gid))
+  for (const gid of manifest.unlisted_override_gids ?? []) targets.add(gid)
+  // 清除按 (gid, prop) 删除整组。旧文档前一条过期的身份不能连带删掉最后一条有效编辑。
   const orphans = panel.overrides.filter(
-    (o) => !manifest.elements.some((e) => e.gid === o.gid) || isStaleIdentityOverride(o, manifest),
+    (o, i) =>
+      (!targets.has(o.gid) || isStaleIdentityOverride(o, manifest)) &&
+      isEffectiveOverrideAt(panel.overrides, i),
   )
   if (!orphans.length) return null
   const gids = new Set(orphans.map((o) => o.gid))
@@ -602,6 +609,7 @@ function OrphanOverrides({ panel, manifest }: { panel: PanelObject; manifest?: M
       <Button
         size="sm"
         variant="secondary"
+        data-clear-orphans=""
         onClick={() =>
           clearOverrides(
             panel.id,
@@ -649,6 +657,13 @@ function relatedGids(
     push(find(`${target.gid}.xticks`))
     push(find(`${target.gid}.yticks`))
     push(find(`${target.gid}.zticks`))
+    push(find(`${target.gid}.z2ticks`))
+  }
+  if (target.role === 'ticks' && target.tick_host?.axis === 'z') {
+    const primary = `${target.tick_host.axes_gid}.zticks`
+    const secondary = find(`${target.tick_host.axes_gid}.z2ticks`)
+    if (secondary && target.gid === primary) push(secondary)
+    if (target.gid === secondary?.gid) push(find(primary), undefined, () => el('sharedDepthStyle'))
   }
   return out
 }
@@ -1524,7 +1539,8 @@ function TickPage({
   // 「显示」管着整段：排在段首（二审 A6），关着时下面的行退到禁用那一档而不是消失——
   // 此前它排在最后，用户从上往下改完字体字号才发现整段是关的
   const labelSwitch = labelFields.find((f) => f.prop === 'visible')
-  const labels = labelFields.filter((f) => f !== labelSwitch)
+  const axisLine = labelFields.filter((f) => f.prop === 'axline_color' || f.prop === 'axline_width')
+  const labels = labelFields.filter((f) => f !== labelSwitch && !axisLine.includes(f))
   const labelsOn = labelSwitch ? currentValue(panel, element.gid, labelSwitch) !== false : true
   const typography = hasTextStyleBar(element)
     ? <TextStyleBar panel={panel} element={element} labelWidth={LABEL_W} />
@@ -1575,13 +1591,20 @@ function TickPage({
     () => locateFold && setFoldOpen(`ticks:${locateFold.spec.id}`, true),
   )
   const minorFields = foldFields('minor')
-  const hasMajorMarks = self && ['direction', 'length', 'width'].some(self.has)
+  const hasMajorMarks = self && ['direction', 'length', 'width', 'mark_color'].some(self.has)
   // 小刻度：开关 + 长 / 宽在卡里（`TickMinorBlock`），方式 / 间距 / 格式是认领来的字段。
-  // 引擎一条次刻度能力都没发（Z 轴）时整行不出现——计数为 0 的节不显示
-  const hasMinor = (!!self && self.has('minor_visible')) || minorFields.length > 0
+  // A fixed subdivision count can expose a pen without a visibility toggle.
+  const hasMinor = (!!self && TICK_CARD_PROPS.some(prop => prop.startsWith('minor_') &&
+    self.has(prop) && self.visible(prop))) || minorFields.length > 0
 
   return (
     <div className="flex flex-col gap-4">
+      {axisLine.length > 0 && (
+        <div className="flex flex-col gap-1.5" data-tick-section="axis">
+          <GroupHead>{translate('group.axis', { ns: 'inspector' })}</GroupHead>
+          {rows(axisLine)}
+        </div>
+      )}
       {hasMajorMarks && (
         <div className="flex flex-col gap-1.5" data-tick-section="marks">
           <GroupHead>{translate('tick.sectionMarks', { ns: 'inspector' })}</GroupHead>
@@ -1633,15 +1656,17 @@ function TickPage({
           钮内文字与上面的分区头对齐；按钮字 12 之后英文整句在 320px 的 DejaVu Sans 下是
           297.88，超 1.88px（e2e/inspector-overflow 刻度屏）所以仍收在栏内。中文主力字号提到 13px 之后
           连这一点余量也没了：整句允许折成两行（h-auto + whitespace-normal），不截断、不撑破栏宽 */}
-      <Button
-        size="sm"
-        data-tick-spines-link
-        className="-ml-2 h-auto min-h-7 w-fit max-w-full shrink whitespace-normal py-1 text-start text-ink-2"
-        onClick={() => useUiStore.getState().setSelectedGid(host.gid)}
-      >
-        {translate('tick.editSpinesOnAxes', { ns: 'inspector' })}
-        <ChevronRight size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
-      </Button>
+      {axisLine.length === 0 && (
+        <Button
+          size="sm"
+          data-tick-spines-link
+          className="-ml-2 h-auto min-h-7 w-fit max-w-full shrink whitespace-normal py-1 text-start text-ink-2"
+          onClick={() => useUiStore.getState().setSelectedGid(host.gid)}
+        >
+          {translate('tick.editSpinesOnAxes', { ns: 'inspector' })}
+          <ChevronRight size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
+        </Button>
+      )}
     </div>
   )
 }
@@ -1840,6 +1865,21 @@ function sharedLegendAnchor(panel: PanelObject, elements: ManifestElement[]): Le
   return anchors.every((a) => JSON.stringify(a ?? null) === head) ? (anchors[0] ?? null) : null
 }
 
+// A reflow can expand a data interval while its authored value stays fixed.
+// This ratio is independent of the panel's physical point scale.
+function displayScale(field: EditableField) {
+  const k = field.display_scale
+  return field.type === 'number' && k && k > 0 && Number.isFinite(k) ? k : 1
+}
+
+function displayValue(field: EditableField, v: unknown) {
+  return typeof v === 'number' ? v * displayScale(field) : v
+}
+
+function storedValue(field: EditableField, v: unknown) {
+  return typeof v === 'number' ? v / displayScale(field) : v
+}
+
 function BatchFieldRow({
   panel,
   elements,
@@ -1853,10 +1893,24 @@ function BatchFieldRow({
   // 「多个值」在**脚本值**上判：换算后碰巧相等的两个不同值仍然是多个值，不压扁
   const lens = pagePtLens(panel)
   const pageField = lens.field(field)
+  const fieldOf = (el: ManifestElement) => el.editable.find((f) => f.prop === field.prop) ?? field
   const values = elements.map((el) => {
-    const own = el.editable.find((f) => f.prop === field.prop) ?? field
-    return currentValue(panel, el.gid, own)
+    const own = fieldOf(el)
+    return displayValue(own, currentValue(panel, el.gid, own))
   })
+  // Intersect numeric limits in display units, after each member's reflow.
+  const bounds = (key: 'min' | 'max') => {
+    if (!elements.some((el) => fieldOf(el).display_scale)) return pageField[key]
+    let bound: number | undefined
+    for (const el of elements) {
+      const own = fieldOf(el)
+      const limit = lens.field(own)[key]
+      if (limit == null) continue
+      const value = limit * displayScale(own)
+      bound = bound == null ? value : key === 'min' ? Math.max(bound, value) : Math.min(bound, value)
+    }
+    return bound
+  }
   const mixed = values.some((v) => JSON.stringify(v) !== JSON.stringify(values[0]))
   const first = lens.toPage(field.prop, values[0])
   const label = propLabel(field.prop, elements[0].role)
@@ -1872,7 +1926,7 @@ function BatchFieldRow({
     if (previewables.length && !gesture.isOpen()) gesture.start()
     let previewed = previewables.length === elements.length
     for (const el of previewables) {
-      if (!previewStyle(el.gid, el.role, field.prop, v)) previewed = false
+      if (!previewStyle(el.gid, el.role, field.prop, storedValue(fieldOf(el), v))) previewed = false
     }
     // 只要有一个成员没预览成功就照旧走后端：宁可多渲染一次，
     // 也不能让画布上一部分元素显示新值、另一部分停在旧值
@@ -1892,7 +1946,7 @@ function BatchFieldRow({
       setOverrides(
         panel.id,
         elMsg('batchEdit', { label }),
-        elements.map((item) => ({ gid: item.gid, prop: field.prop, value: v })),
+        elements.map((item) => ({ gid: item.gid, prop: field.prop, value: storedValue(fieldOf(item), v) })),
         previewed ? 'none' : immediate,
       )
     }
@@ -1931,8 +1985,8 @@ function BatchFieldRow({
             half
             value={mixed ? 0 : Number(first ?? 0)}
             mixed={mixed}
-            min={pageField.min}
-            max={pageField.max}
+            min={bounds('min')}
+            max={bounds('max')}
             step={field.step ?? 1}
             precision={2}
             unit={field.unit}
@@ -2246,7 +2300,7 @@ function FieldRow({
   // 换算）；写 override 与局部预览之前在 `write` 里换回脚本值。表外的字段原样进出
   const lens = pagePtLens(panel)
   const pageField = lens.field(field)
-  const value = lens.toPage(field.prop, currentValue(panel, element.gid, field))
+  const value = lens.toPage(field.prop, displayValue(field, currentValue(panel, element.gid, field)))
   /** 同一个元素上另一条字段此刻的值（override 优先）：色条预览要看色图与方向 */
   const siblingValue = (prop: string) => {
     const other = element.editable.find((x) => x.prop === prop)
@@ -2363,7 +2417,7 @@ function FieldRow({
    * 后端——immediate 参数照旧生效，行为与改动前一字不差。
    */
   const write = (pageValue: unknown, immediate = false) => {
-    const v = lens.toScript(field.prop, pageValue)
+    const v = storedValue(field, lens.toScript(field.prop, pageValue))
     if (previewable && !gesture.isOpen()) gesture.start()
     const previewed = previewable && previewStyle(element.gid, element.role, field.prop, v)
     if (field.prop === 'cmap') {
@@ -2717,8 +2771,8 @@ function FieldRow({
           <NumberField
             half
             value={Number(value ?? 0)}
-            min={pageField.min}
-            max={pageField.max}
+            min={pageField.min == null ? undefined : pageField.min * displayScale(field)}
+            max={pageField.max == null ? undefined : pageField.max * displayScale(field)}
             step={field.step ?? 1}
             precision={2}
             unit={field.unit}
@@ -3352,7 +3406,9 @@ function SourceAdvancedSection({
           <div className="flex flex-col gap-1.5">
             {element &&
               advanced.map(({ field }) => (
-                <FieldRow key={field.prop} panel={panel} element={element} field={field} />
+                <div key={field.prop} data-gid={element.gid} data-prop={field.prop}>
+                  <FieldRow panel={panel} element={element} field={field} />
+                </div>
               ))}
           </div>
         )}

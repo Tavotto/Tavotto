@@ -123,6 +123,9 @@ class FigState:
 
     def __init__(self, fig: Figure):
         self.fig = fig
+        # Composite furniture can expose its actually drawn stroke for native picking.
+        self.stroke_sources = {}
+
         self.elements: list[dict] = []  # manifest.instrument 填充（含 artist 引用）
         self.index: dict[str, object] = {}  # gid -> artist（"figure" -> Figure）
         self.applied: dict[tuple, object] = {}  # (gid,prop) -> 请求值
@@ -571,6 +574,12 @@ def _set_text_pos_frac(t: Text, value, state=None) -> None:
     _place_text(t, value)
     pins[t] = (tuple(value), native)
     _ensure_text_pin_hook(t.get_figure())
+
+
+def _set_text_pos_data(t: Text, value) -> None:
+    if getattr(t, "_tavotto_data_axes", None) is None:
+        raise ValueError("Text has no data anchor")
+    t.set_position(_drag_value(value, 2))
 
 
 _set_text_pos_frac._needs_state = True  # noqa: SLF001
@@ -3825,9 +3834,9 @@ def _set_member_cmap(a, v, state) -> None:
     登记不了的独立 `ScalarMappable` 色条在 `_sync_standalone_colorbars` 里跟上。写的是
     各成员自己的 `set_cmap`（cmap 是各拿各的引用，共用 norm 不会让它们自动一起换）。
     vmin / vmax 本来就经共用的 norm 联动，不在这里。"""
-    a.set_cmap(v)
+    colorbarmodel.set_member_cmap(a, v)
     for sib in colorbarmodel.scale_siblings(state, a):
-        sib.set_cmap(v)
+        colorbarmodel.set_member_cmap(sib, v)
 
 
 _set_member_cmap._needs_state = True  # noqa: SLF001
@@ -3909,6 +3918,9 @@ def _sync_standalone_colorbars(state, *, record_only: bool = False) -> None:
 
 
 def _set_collection_sizes(coll, v) -> None:
+    if setter := getattr(coll, "_tavotto_set_bound_area", None):
+        setter(v)
+        return
     coll.set_sizes([float(v)] if isinstance(v, (int, float)) else v)
 
 
@@ -4428,6 +4440,14 @@ def _mk_scale_handlers(which: str):
 
     def set_scale(ax: Axes, value) -> None:
         tickmodel.set_axis_scale(ax, which, str(value))
+        # A declared numeric scale can have a fixed linear view through zero.
+        # Ensure its new locator sees valid endpoints even while applying the
+        # tick styles that precede an explicit range edit in the same replay.
+        axis = getattr(ax, which + "axis")
+        if value == "log" and getattr(axis, "_tavotto_scale_defaults", None):
+            lo, hi = axis.get_view_interval()
+            if min(lo, hi) <= 0:
+                getattr(ax, f"set_{which}lim")(*_positive_log_range(ax, which, lo, hi))
 
     def restore(ax: Axes, original: tickmodel.AxisScaleBaseline) -> None:
         tickmodel.restore_axis_scale(ax, which, original)
@@ -5809,6 +5829,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("text", "rotation"): (lambda a: a.get_rotation(), lambda a, v: a.set_rotation(float(v))),
     ("text", "visible"): (lambda a: a.get_visible(), lambda a, v: a.set_visible(bool(v))),
     ("text", "pos_frac"): (_get_text_pos, _set_text_pos_frac),
+    ("text", "pos_data"): (lambda t: t.get_position(), _set_text_pos_data),
     ("text", "alpha"): (
         lambda a: a.get_alpha(),
         lambda a, v: a.set_alpha(None if v is None else float(v)),
@@ -5968,11 +5989,19 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # 边框显隐 + 颜色 / 线宽的「全部」档（模型在 spinemodel，应用顺序不影响结果）
     **spinemodel.HANDLERS_VISIBILITY,
     # ---- axes3d: 视角 / 网格（manifest 只对 3D 轴放出这些字段）----
+    ("axes", "angular_axis_position"): (
+        lambda a: a.angular_axis_position,
+        lambda a, v: a.set_angular_axis_position(v),
+    ),
     ("axes", "elev"): (_view3d_get("elev"), _view3d_set("elev")),
     ("axes", "azim"): (_view3d_get("azim"), _view3d_set("azim")),
     ("axes", "roll"): (_view3d_get("roll"), _view3d_set("roll")),
     ("axes", "grid_visible"): (
-        lambda a: bool(getattr(a, "_draw_grid", True)),
+        lambda a: (
+            _grid_visible(a, "x")
+            if getattr(a, "shared_major_grid", False)
+            else bool(getattr(a, "_draw_grid", True))
+        ),
         lambda a, v: a.grid(bool(v)),
     ),
     ("axes", "proj_type"): (
@@ -6078,6 +6107,7 @@ for _prop, _g1, _s1 in [
     ("visible", lambda r: r.get_visible(), lambda r, v: r.set_visible(bool(v))),
     ("zorder", lambda r: float(r.get_zorder()), lambda r, v: r.set_zorder(float(v))),
     ("bar_width", _bar_width_get, _bar_width_set),
+    ("bar_shape", lambda r: r.get_bar_shape(), lambda r, v: r.set_bar_shape(v)),
     ("bar_thickness", _bar_thickness_get, _bar_thickness_set),
 ]:
     _h, _r = _bar_handler(_g1, _s1)
@@ -6655,7 +6685,7 @@ def _must_replay(prop: str, artist, state=None) -> bool:
     重放的代价是每次渲染多几次 locator 赋值，与 draw 相比可以忽略。
     """
     if isinstance(artist, TickSet):
-        return prop in tickmodel._TICK_MODEL_PROPS
+        return prop in tickmodel._TICK_MODEL_PROPS or prop in ("weight", "style")
     # 注释箭头的端点：它生不生效取决于注释**这一轮**的文字（见 `_set_arrow_endpoints`）。
     # 文字 override 撤掉 / 加上而端点值没变时，跳过它热态就停在上一次的裁决上——所以
     # **裁决变了**就重放。裁决没变不重放：布局会在锚点落下后重排，每轮重算会追着布局走

@@ -40,6 +40,7 @@ import { contentToPageVec, pageToContentVec, panelContentTransform } from '@/lib
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import {
   anchorOf,
+  displayAnchorOf,
   arrowEndpointsOf,
   LINE_POINTS_MAX,
   linePointsOf,
@@ -2220,12 +2221,7 @@ function frameBaseline(panel: PanelObject, value: [number, number]): [number, nu
 export function elementMove(panel: PanelObject, element: ManifestElement): InFigureMove | null {
   if (!element.anchor || !element.drag_prop) return null
   const dragProp = element.drag_prop
-  // 基准走 anchorOf：它优先取文档里已写下的 override（见那边的说明）。
-  // /2 面板的 override 锚点在 S 空间，先换到 F 再加手势位移。
-  const stored = anchorOf(panel, element) ?? element.anchor
-  const anchor = effectiveOverride(panel.overrides, element.gid, dragProp) !== undefined
-    ? frameBaseline(panel, stored)
-    : stored
+  const anchor = displayAnchorOf(panel, element) ?? element.anchor
   // 形状带着装在里面的字 / 形状 / 箭头端点一起走（`patchContents`）——读的是几何，
   // 只认权威那一份 manifest
   const manifest =
@@ -3004,7 +3000,9 @@ export function startAxesDrag(
   if (!start) return
   e.stopPropagation()
 
-  const MIN = 0.05
+  // Colour scales are often narrower than 5% of the page. Dragging their
+  // edge inward must never enlarge the strip, including an already thin one.
+  const MIN = element.is_colorbar ? Math.min(0.001, start[2], start[3]) : 0.05
   interaction().begin('element')
   beginElementPreview(panel)
   noteDragBegin(

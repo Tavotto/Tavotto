@@ -272,6 +272,8 @@ WRITES: dict[tuple[str, str], str | None] = {
         for s in _SIDES
     },
     ("ticks", "fontsize"): "{o}.params(labelsize={v})",
+    ("ticks", "weight"): "{o}.font('weight', {v})",
+    ("ticks", "style"): "{o}.font('style', {v})",
     ("ticks", "color"): "{o}.params(labelcolor={v})",
     ("ticks", "rotation"): "{o}.params(labelrotation={v})",
     ("ticks", "direction"): "{o}.params(direction={v})",
@@ -279,6 +281,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "width"): "{o}.params(which='major', width={v})",
     ("ticks", "minor_length"): "{o}.params(which='minor', length={v})",
     ("ticks", "minor_width"): "{o}.params(which='minor', width={v})",
+    ("ticks", "mark_color"): "{o}.params(which='major', color={v})",
+    ("ticks", "minor_mark_color"): "{o}.params(which='minor', color={v})",
     ("ticks", "visible"): None,
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
@@ -359,6 +363,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("colorbar", "tick_fontsize"): "{o}.tick_params(labelsize={v})",
     ("colorbar", "tick_color"): "{o}.tick_params(labelcolor={v})",
     ("colorbar", "outline_visible"): "{o}.spines['outline'].set_visible({v})",
+    ("colorbar", "outline_color"): "_outline_color({o}.spines['outline'], {v})",
     ("colorbar", "outline_width"): "{o}.spines['outline'].set_linewidth({v})",
     ("colorbar", "visible"): "{o}.set_visible({v})",
 }
@@ -372,15 +377,22 @@ NOT_WRITABLE: dict[str, str] = {
     "legend": "entry_order",
     # `visible`（条目级的隐藏整项）与 `pos_frac` 沿用 ① 的结论，不在文字描边与底框这一族里；
     # `labelpad` 只有 3D 轴标签有，图例项的文字从来不发这条，写进表里也永远采不到、验不了
-    "legend_text": "visible pos_frac labelpad",
+    # pos_data uses a worksheet-bound transform installed by the shared chart renderer.
+    # Native project copies persist it through the chart adapter.
+    "text": "pos_data",
+    "legend_text": "visible pos_frac pos_data labelpad",
     "patch": "pos_frac size_frac",
     # artist = `ax.add_artist` 放进来的锚定框 / 插框（AnchoredText、比例尺……）与表格。显隐、层次写得进；
     # 位置要改锚框的 loc / bbox_to_anchor / xybox，各类各一套（引擎 `_place_offsetbox`），不写
     "artist": "pos_frac",
     "line": "pos_frac points_frac",
+    # These controls belong to artists installed by the shared chart renderer.
+    # Their edit requests have no counterpart in the original matplotlib script.
+    "bar_series": "bar_shape",
+    "ticks": "bbox_visible axline_color axline_width",
     "axes": "visible position aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
-    "axline_width pane_visible pane_color",
+    "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
     "figure": "size_mm frame transparent",
@@ -1283,6 +1295,13 @@ class _TickSet:
     def params(self, which="both", **kw):
         self.ax.tick_params(axis=self.which, which=which, **kw)
 
+    def font(self, prop, value):
+        axis = getattr(self.ax, self.which + "axis")
+        for ticks in (axis.majorTicks, axis.minorTicks):
+            for tick in ticks:
+                for label in (tick.label1, tick.label2):
+                    getattr(label, "set_font" + prop)(value)
+
     def show_labels(self):
         # Each side keeps what the axis had (a colorbar or twinx has its labels on the
         # right); only when no major side has them do they go bottom / left. A tick the
@@ -1506,6 +1525,14 @@ def _legend_handle_set(ax, j, prop, value):
         h.set_color(value)
     elif isinstance(h, (Patch, Collection)):
         h.set_facecolor(value)
+
+
+def _outline_color(outline, color):
+    if isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        from matplotlib.colors import to_rgba
+
+        color = to_rgba(color, alpha=outline.get_edgecolor()[3] or 1)
+    outline.set_edgecolor(color)
 
 
 def _frame_rounded(leg, rounded):

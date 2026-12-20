@@ -318,6 +318,7 @@ _INHERITED = frozenset(
         "font-style",
         "text-anchor",
         "color",
+        "color-interpolation",
         "visibility",
         "clip-rule",
         "dominant-baseline",
@@ -326,6 +327,8 @@ _INHERITED = frozenset(
     )
 )
 _PRESENTATION = _INHERITED | {
+    "stop-color",
+    "stop-opacity",
     "opacity",
     "overflow",
     "clip-path",
@@ -720,12 +723,112 @@ class _Translator:
             rgb, alpha * min(1, max(0, _length(st.get(f"{key}-opacity", "1"), percent=1)))
         )
 
-    def _rect_pattern(self, el, st, segments):
+    def _gradient_template(self, gradient):
+        # A derived SVG gradient may reuse the stops and coordinates of a local
+        # template. Nearest attributes and the first explicit stop list win.
+        geometry = {}
+        stops = None
+        seen = set()
+        while gradient is not None:
+            if gradient in seen or len(seen) >= 32 or _tag(gradient) != "linearGradient":
+                raise SVGIRError("svgir_gradient", "invalid linear gradient template")
+            seen.add(gradient)
+            for key, value in gradient.attrib.items():
+                if key in ("gradientUnits", "spreadMethod", "x1", "x2", "y1", "y2"):
+                    geometry.setdefault(key, value)
+                elif key not in ("id", "class", "href", XLINK_HREF):
+                    raise SVGIRError("svgir_gradient", "unsupported linear gradient geometry")
+            if len(gradient) and stops is None:
+                stops = gradient
+            href = gradient.get("href", gradient.get(XLINK_HREF))
+            if href is None:
+                break
+            gradient = self.ids.get(href[1:]) if href.startswith("#") else None
+            if gradient is None:
+                raise SVGIRError("svgir_gradient", "missing local linear gradient template")
+        return geometry, stops
+
+    def _shape_fill(self, st, segments):
+        ref = _REF_RE.fullmatch(st.get("fill", ""))
+        gradient = self.ids.get(ref[1]) if ref else None
+        if gradient is None or _tag(gradient) != "linearGradient":
+            return self._paint(st, "fill")
+        geometry, stops_node = self._gradient_template(gradient)
+        if (
+            geometry.get("gradientUnits", "objectBoundingBox") != "objectBoundingBox"
+            or geometry.get("spreadMethod", "pad") != "pad"
+            or stops_node is None
+            or not 2 <= len(stops_node) <= 256
+            or any(s[0] not in ("M", "L", "Z") for s in segments)
+        ):
+            raise SVGIRError("svgir_gradient", "unsupported linear gradient geometry")
+        points = [(s[1], s[2]) for s in segments if s[0] != "Z"]
+        if not points:
+            return None
+        xs, ys = zip(*points, strict=True)
+        left, top = min(xs), min(ys)
+        w, h = max(xs) - left, max(ys) - top
+        if not w or not h:
+            return None
+        x1, y1, x2, y2 = (
+            _length(geometry.get(k, v), percent=1)
+            for k, v in (("x1", "0"), ("y1", "0"), ("x2", "1"), ("y2", "0"))
+        )
+        dx, dy = x2 - x1, y2 - y1
+        if not dx and not dy:
+            raise SVGIRError("svgir_gradient", "degenerate gradient vector")
+        # SVG interpolates in a unit square before its non-uniform map to the
+        # path box. Transform the gradient normal, so the midpoint of a wide
+        # box's top edge and the midpoint of its left edge have equal weight.
+        nx, ny = dx / w, dy / h
+        norm2 = nx * nx + ny * ny
+        if not norm2 or not math.isfinite(norm2):
+            raise SVGIRError("svgir_gradient", "invalid gradient dimensions")
+        scale = (dx * dx + dy * dy) / norm2
+        p0 = (left + x1 * w, top + y1 * h)
+        p1 = (p0[0] + nx * scale, p0[1] + ny * scale)
+        if p0 == p1 or not all(map(math.isfinite, (*p0, *p1))):
+            raise SVGIRError("svgir_gradient", "invalid gradient dimensions")
+        ancestors, parent = [], self.parents.get(stops_node)
+        while parent is not None:
+            ancestors.append(parent)
+            parent = self.parents.get(parent)
+        inherited, _ = self._clip_context(reversed(ancestors))
+        style = self._style(stops_node, inherited)
+        if style.get("color-interpolation", "sRGB") not in ("auto", "sRGB"):
+            raise SVGIRError("svgir_gradient", "unsupported gradient colour interpolation")
+        opacity = min(1, max(0, _length(st.get("fill-opacity", "1"), percent=1)))
+        stops = []
+        for node in stops_node:
+            if _tag(node) != "stop":
+                raise SVGIRError("svgir_gradient", "unsupported gradient stop")
+            values = self._style(node, style)
+            rgb, alpha = _parse_color(
+                values.get("stop-color", "black"), values.get("color", "black")
+            ) or ((0, 0, 0), 0)
+            offset = min(
+                1,
+                max(stops[-1].offset if stops else 0, _length(node.get("offset", "0"), percent=1)),
+            )
+            alpha *= opacity * min(1, max(0, _length(values.get("stop-opacity", "1"), percent=1)))
+            stops.append(ir.GradientStop(offset, rgb, alpha))
+        return ir.LinearGradient(tuple(stops), p0, p1)
+
+    def _shape_pattern(self, el, st, segments):
         ref = _REF_RE.fullmatch(st.get("fill", ""))
         definition = self.ids.get(ref[1]) if ref else None
         if definition is None or _tag(definition) != "pattern":
             return None
-        allowed = {"id", "x", "y", "width", "height", "patternUnits", "patternContentUnits"}
+        allowed = {
+            "id",
+            "class",
+            "x",
+            "y",
+            "width",
+            "height",
+            "patternUnits",
+            "patternContentUnits",
+        }
         drawings = {
             "pattern",
             "g",
@@ -740,7 +843,7 @@ class _Translator:
         nodes = list(definition.iter())
         if (
             self.in_pattern
-            or _tag(el) != "rect"
+            or (_tag(el) != "rect" and any(seg[0] not in ("M", "L", "Z") for seg in segments))
             or definition.get("patternUnits") != "userSpaceOnUse"
             or definition.get("patternContentUnits", "userSpaceOnUse") != "userSpaceOnUse"
             or definition.attrib.keys() - allowed
@@ -762,7 +865,16 @@ class _Translator:
         inherited, viewport = self._clip_context(reversed(ancestors))
         style = self._style(definition, inherited)
         self._check_style(style)
-        x, y, w, h = bounds(el, st)
+        if _tag(el) == "rect":
+            x, y, w, h = bounds(el, st)
+        else:
+            # Tile the bounding box, then clip to the original compound path (including holes).
+            points = [seg[1:] for seg in segments if seg[0] != "Z"]
+            if not points:
+                return ir.Group(())
+            xs, ys = zip(*points, strict=True)
+            x, y = min(xs), min(ys)
+            w, h = max(xs) - x, max(ys) - y
         left, top, width, height = bounds(definition, style)
         if min(width, height) <= 0:
             raise SVGIRError("svgir_gradient", "invalid pattern tile size")
@@ -1375,11 +1487,11 @@ class _Translator:
         elif tag in ("path", "rect", "circle", "ellipse", "line", "polygon", "polyline"):
             segments, stroke = self._shape(el, st), self._stroke(st)
             tiled = (
-                self._rect_pattern(el, st, segments)
+                self._shape_pattern(el, st, segments)
                 if segments and st.get("fill", "").startswith("url(")
                 else None
             )
-            fill = self._paint(st, "fill") if tiled is None else None
+            fill = self._shape_fill(st, segments) if tiled is None else None
             children = (
                 [
                     ir.Path(

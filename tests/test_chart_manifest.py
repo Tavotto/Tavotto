@@ -36,35 +36,44 @@ def figure(cls=Figure):
     return fig, ax
 
 def render(name, fig, owned, patches=(), **kw):
-    result = render_scaffold(fig, owned, FRAME, list(patches), **kw)
+    edits = list(patches)
+    before = json.dumps(edits)
+    result = render_scaffold(fig, owned, FRAME, edits, **kw)
+    assert json.dumps(edits) == before, "the renderer modified the supplied overrides"
     result["fragment"] = result["fragment"].decode("utf-8")
     for key in ("font_families", "font_latin_only_families", "font_family_names"):
         result["manifest"].pop(key, None)
     out[name] = result
     return result
 
-def line_case(name, patches=()):
+def line_case(name, patches=(), **kw):
     fig, ax = figure()
     line, = ax.plot([2,8],[5,15],gid="tv-series-s1")
-    return render(name,fig,{"axes:ax1":ax,"series:s1":line},patches)
+    return render(name,fig,{"axes:ax1":ax,"series:s1":line},patches,**kw)
 
 line_case("line")
 line_case("repeated")
+line_case("hidden_ticks", [
+    {"gid":"axes_0.xticks","prop":"fontsize","value":15},
+    {"gid":"axes_0.xticks","prop":"visible","value":False},
+])
 line_case("edited", [
     {"gid":"axes_0.lines_0","prop":"color","value":"#00ff00"},
     {"gid":"axes_0","prop":"xlim","value":[0,20]},
     {"gid":"axes_0.lines_0","prop":"linewidth","value":3},
     {"gid":"axes_0.lines_0","prop":"color","value":"#ff0000"},
-])
+    {"gid":"axes_0.lines_0","prop":"alpha","value":0.43},
+], alpha_steps={"series:s1":4})
 
 fig, ax = figure()
 scatter = ax.scatter([2,8],[5,15],s=[36,81],gid="tv-series-s1")
 render("scatter",fig,{"axes:ax1":ax,"series:s1":scatter})
 
 fig, ax = figure()
-bars = ax.bar([2,8],[5,15],width=1,color="#336699")
+bars = ax.bar([2,8],[5,15],width=1,color="#336699",edgecolor="#442200")
 render("bar",fig,{"axes:ax1":ax,"series:s1":bars},[
     {"gid":"axes_0.barseries_0.bar_0","prop":"facecolor","value":"#ff0000"},
+    {"gid":"axes_0.barseries_0.bar_0","prop":"edgecolor","value":"#ff00ff"},
     {"gid":"axes_0.barseries_0","prop":"facecolor","value":"#00ff00"},
 ])
 
@@ -251,10 +260,12 @@ def test_style_range_and_last_wins_are_measured_from_final_svg(report):
     assert values(element(result, "axes_0"))["xlim"] == [0, 20]
     assert values(line)["color"] == "#ff0000"
     assert values(line)["linewidth"] == 3
+    assert values(line)["alpha"] == 0.5
     assert line["geometry"]["paths"][0]["points"][0] == pytest.approx([0.18, 0.675])
     path = next(svg_group(result, "axes_0.lines_0").iter(NS + "path"))
     assert "stroke: #ff0000" in path.get("style")
     assert "stroke-width: 3" in path.get("style")
+    assert "stroke-opacity: 0.5" in path.get("style")
     assert numbers(path.get("d"))[:2] == pytest.approx([0.18 * 360, 0.675 * 252])
     assert result["unrestored"] == 0 and result["warnings"] == []
 
@@ -301,12 +312,25 @@ def test_scatter_centres_and_marker_sizes_have_real_geometry(report):
         assert path["closed"] is True
 
 
+def test_hidden_tick_targets_still_own_their_edits_without_a_hit_box(report):
+    hidden = report["hidden_ticks"]
+    assert hidden["unrestored"] == 0 and not hidden["warnings"]
+    assert "axes_0.xticks" not in {e["gid"] for e in hidden["manifest"]["elements"]}
+    assert hidden["manifest"]["unlisted_override_gids"] == ["axes_0.xticks"]
+    assert "unlisted_override_gids" not in report["edited"]["manifest"]
+
+
 def test_bar_proxy_native_hierarchy_members_and_native_narrow_overrides(report):
     result = report["bar"]
     role = result["roles"]["series:s1"]
     assert "axes_0.barseries_0" in role["gids"]
     assert {"axes_0.barseries_0.bar_0", "axes_0.barseries_0.bar_1"} <= set(role["gids"])
     assert "axes_0.barseries_0" not in role["svg_ids"]  # native proxy is not a DOM group
+    # A row-specific brush must not replace either series default in the inspector.
+    series = values(element(result, "axes_0.barseries_0"))
+    assert series["facecolor"] == "#00ff00"
+    assert series["edgecolor"] == "#442200"
+    assert values(element(result, "axes_0.barseries_0.bar_0"))["edgecolor"] == "#ff00ff"
     geometry = element(result, "axes_0.barseries_0")["geometry"]
     assert len(geometry["paths"]) == 2
     assert geometry["paths"][0]["points"][0] == pytest.approx([0.22, 0.85])

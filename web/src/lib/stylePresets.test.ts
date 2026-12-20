@@ -157,6 +157,33 @@ describe('样式里的数字 = 页面上读者量到的 pt', () => {
   })
 })
 
+it('在不同来源的色条之间复用外框样式，保留各自的数据映射', () => {
+  const withScale = (gid: string, color: string): Manifest => ({
+    ...manifest(),
+    elements: [el(gid, 'colorbar', [
+      field('outline_color', color, 'color'),
+      field('outline_width', 2),
+      field('outline_visible', true, 'bool'),
+      field('cmap', 'viridis'),
+      field('vmin', 0),
+      field('vmax', 100),
+    ]) as unknown as Manifest['elements'][number]],
+  })
+  const source = withScale('legend.left.1.colourbar', '#B33F65')
+  const element = extractFromManifest(source, 0.5)
+  expect(element.colorbar).toEqual({ outline_color: '#B33F65', outline_width: 1 })
+  const gid = 'axes_1.colorbar'
+  const target = withScale(gid, '#000000')
+  const preset: StylePreset = { name: '外框', pt_basis: 'page', element }
+  const updates = plan(preset, panelAt(80), target).patches
+  expect(updates).toEqual([
+    { gid, prop: 'outline_width', value: 1 },
+    { gid, prop: 'outline_color', value: '#B33F65' },
+  ])
+  const panel = panelAt(80, [...updates, { gid, prop: 'cmap', value: 'plasma' }])
+  expect(styleOverrideTargets(panel, target)).toEqual(updates.map(({ gid, prop }) => ({ gid, prop })))
+})
+
 describe('「恢复原样」清的范围 = 样式能写的范围', () => {
   it('只挑样式管得到的 role × prop（含配色那一格），别的修改原样留着', () => {
     const panel = panelAt(80, [

@@ -106,6 +106,7 @@ def test_api_default_deny_without_session(served):
         "/api/ai/sessions/changes?since=0",
         "/api/update/check",
         "/api/render?id=x&w=400",
+        "/api/assets/origin-preview/" + "0" * 64,
         "/exports/whatever.pdf",
         "/api/browse?path=/",
         "/api/autosave/doc1",

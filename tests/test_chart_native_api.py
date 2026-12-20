@@ -255,9 +255,24 @@ def _assert_line(result, *, y, color="#0000ff", width=3.0):
     assert "Source keep" in "".join(root.itertext())
 
 
-def _png(client, chart, patches=(), *, file="chart.svg"):
+def _png_on_white(raw):
+    """Compare visible ink on the same white page as the reference, including transparent margins."""
     from PIL import Image
 
+    with Image.open(io.BytesIO(raw)) as image:
+        rgba = image.convert("RGBA")
+    return Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
+
+
+def _preview_on_white(client, file, chart, patches, *, width):
+    response = client.post(
+        "/api/engine/preview_png", json=dict(id=file, chart=chart, patches=patches, w=width)
+    )
+    assert response.status_code == 200, response.get_json()
+    return _png_on_white(response.data)
+
+
+def _png(client, chart, patches=(), *, file="chart.svg", expected_size=(400, 400)):
     response = client.post(
         "/api/engine/preview_png",
         json={
@@ -273,9 +288,10 @@ def _png(client, chart, patches=(), *, file="chart.svg"):
     result = response.get_json()
     raw = base64.b64decode(result["png"], validate=True)
     assert raw.startswith(b"\x89PNG\r\n\x1a\n")
-    with Image.open(io.BytesIO(raw)) as image:
-        assert image.size == (400, 400), "230px 请求沿用既有400px bucket，并核对真实IHDR"
-        pixels = image.convert("RGB")
+    pixels = _png_on_white(raw)
+    assert pixels.width == 400
+    if expected_size is not None:
+        assert pixels.size == expected_size, "230px 请求沿用既有400px bucket，并核对真实IHDR"
     return result, pixels
 
 
@@ -320,6 +336,9 @@ def test_compute_default_contract_stays_legacy_and_native_returns_measured_manif
     assert "render_frame" not in native
     assert native["manifest"].get("render_frame") is None
     assert native["render_revision"] != legacy["render_revision"]
+    points = native["facts"]["series_points"]
+    assert points.keys() == legacy["facts"]["series_points"].keys()
+    assert [p["y"] for p in next(iter(points.values()))] == pytest.approx([0.25, 0.25])
     rendered = _render(client, chart, [_color("#ff0000")])
     assert native["render_revision"] == rendered["chart_revision"]
     assert native["manifest"] == rendered["manifest"]
@@ -399,6 +418,19 @@ def test_raw_patch_order_is_in_revision_even_when_canonical_patch_hash_matches(p
     _assert_line(first, y=0.25, color="#ff0000", width=5)
     _assert_line(second, y=0.25, color="#ff0000", width=5)
     assert first["chart_revision"] != second["chart_revision"]
+
+
+def test_native_indentation_survives_svg_whitespace_collapsing(project):
+    from tavotto.rendercore import svgir
+
+    client, _ = project
+    chart = _bind(client)
+    chart["model"]["axes"][0]["xlabel"] = "       peak  1\npeak 2"
+    root = ET.fromstring(_render(client, chart)["svg"])
+    label = root.find(".//*[@id='axes_0.xlabel']")
+    first, second = label.iter(NS + "text")
+    assert first.text == "       peak  1" and first.get(svgir.XML_SPACE) == "preserve"
+    assert second.text == "peak 2" and second.get(svgir.XML_SPACE) is None
 
 
 def test_png_dimensions_pixels_manifest_and_revision_belong_to_the_requested_model(project):
@@ -578,6 +610,55 @@ def test_self_consistent_visible_tamper_still_fails_actual_replay_before_native_
     assert response.get_json()["code"] == "chart_source_mismatch"
     assert "computed SVG differs" in response.get_json()["error"]
     assert path.read_bytes() == data
+
+
+def test_ungrouped_38_effects_require_exact_replay_on_import_and_edit(project, monkeypatch):
+    from matplotlib import patheffects
+    from matplotlib.backend_bases import RendererBase
+
+    from tavotto.engine import chartprocess, svgchart
+
+    client, root = project
+
+    def draw(_project, payload, *, timeout):
+        result = svgchart.execute_request(payload)
+        result["engine"]["matplotlib"] = "3.8.4"
+        return {"ok": True, **result}
+
+    monkeypatch.setattr(chartprocess, "run_request", draw)
+    effects = patheffects.PathEffectRenderer
+    for attr in ("open_group", "close_group"):
+        monkeypatch.setattr(effects, attr, getattr(RendererBase, attr))
+    chart = _bind(client)
+    line = chart["model"]["series"][0]
+    line["style"]["linestyle"] = "--"
+    line["dash_stroke"] = {"patterns": {"--": [3, 2]}, "capstyle": "butt"}
+    # Reproduce a 3.8 archive with no group around its dashed stroke.
+    with monkeypatch.context() as old:
+        old.setattr(effects, "close_group", lambda *args: None)
+        visible = _render(client, chart, [])["svg"]
+    assert ET.fromstring(visible).find(".//*[@id='axes_0.lines_0']") is None
+    for name, text in (("saved", "Source keep"), ("changed", "Altered visible")):
+        data = chartbundle.embed_chart(
+            visible.replace("Source keep", text).encode(),
+            SOURCE,
+            chart,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )
+        asset = client.post(f"/api/assets/import?name={name}.svg", data=data).get_json()
+        assert bool(asset.get("imported_chart")) == (name == "saved")
+        result = client.post(
+            "/api/engine/render",
+            json=dict(id=asset["id"], chart=chart, patches=[_color("#ff0000")], inline_svg=True),
+        )
+        if name == "saved":
+            assert result.status_code == 200, result.get_json()
+            _assert_line(result.get_json(), y=0.25, color="#ff0000")
+        else:
+            assert (
+                result.status_code == 422 and result.get_json()["code"] == "chart_source_mismatch"
+            )
+        assert (root / asset["id"]).read_bytes() == data
 
 
 def test_native_v2_restores_complete_edits_without_the_original_file(project):
@@ -829,3 +910,30 @@ def test_padded_chart_original_uses_the_captured_size(project):
     path = Path(body["export_dir"]) / body["outputs"][0]["name"]
     with pypdfium2.PdfDocument(path) as pdf:
         assert pdf.get_page_size(0) == pytest.approx((100 + 3 * 72 / 25.4, 100 + 4 * 72 / 25.4))
+
+
+def _native_graph_preview(raw):
+    from tavotto.engine import opju, originchart
+
+    (_, _, layers, stop), *_ = originchart.select_page(raw, None)
+    images = {layers[-1] < a < b <= stop: raw[a:b] for a, b in opju.preview_directory(raw)[2]}
+    assert set(images) == {True, False}
+    return images[True], images[False]
+
+
+def _restore_primary_preview(saved, source):
+    """Undo exactly the refreshed image packet before comparing all other native bytes."""
+    from tavotto.engine import opju, originchart, originwrite
+
+    def thumbnail(raw):
+        (_, _, layers, stop), *_ = originchart.select_page(raw, None)
+        (span,) = opju.graph_preview_spans(sorted(opju.preview_directory(raw)[2]), layers, stop)
+        return raw[slice(*span)]
+
+    before = thumbnail(source)
+    after = thumbnail(saved)
+    assert before != after
+    assert after[:20] == before[:20]
+    restored, status = originwrite.refresh_page_preview(saved, None, [], lambda width: before)
+    assert status in ("updated", "updated_with_secondary")
+    return restored

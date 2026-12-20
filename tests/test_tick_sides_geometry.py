@@ -255,6 +255,33 @@ def test_minor_width_is_split_the_same_way(library):
     assert _field(man, "axes_0.yticks", "minor_width") == 0.3
 
 
+def test_mark_colours_are_distinct_from_labels_and_survive_replay(library):
+    gid = "axes_0.yticks"
+    patches = [
+        dict(gid=gid, prop="mark_color", value="#c43628"),
+        dict(gid=gid, prop="minor_mark_color", value="#0033e4"),
+    ]
+    worker = _worker(library, "fig_plain.py")
+    try:
+        original = worker.override("Plain", [])
+        edited = worker.override("Plain", patches)
+        restored = worker.override("Plain", [])
+        assert not any(frame.get("warnings") for frame in (original, edited, restored))
+        for prop, expected in (("mark_color", "#c43628"), ("minor_mark_color", "#0033e4")):
+            assert _field(edited["manifest"], gid, prop) == expected
+            assert _field(restored["manifest"], gid, prop) == _field(
+                original["manifest"], gid, prop
+            )
+            assert _field(edited["manifest"], "axes_0.xticks", prop) == _field(
+                original["manifest"], "axes_0.xticks", prop
+            )
+        assert _field(edited["manifest"], gid, "color") == _field(
+            original["manifest"], gid, "color"
+        )
+    finally:
+        pool.discard(worker)
+
+
 def test_minor_length_set_before_minor_ticks_exist_survives_turning_them_on(library):
     """次刻度还没开时设长度：值落在轴的 kw 上，开了之后新建的次刻度继承。"""
     man = _render(
@@ -268,6 +295,62 @@ def test_minor_length_set_before_minor_ticks_exist_survives_turning_them_on(libr
     )
     assert _field(man, "axes_4.xticks", "minor_visible") is True
     assert _field(man, "axes_4.xticks", "minor_length") == 5
+
+
+def test_tick_font_undo_restores_distinct_faces_after_new_ticks_are_allocated(tmp_path):
+    script = LIBRARY["fig_plain.py"].replace(
+        "    ax.minorticks_on()",
+        """    ax.minorticks_on()
+    ax.tick_params(axis="x", labeltop=True)
+    ax.xaxis.get_major_ticks()[1].label1.set_fontstyle("oblique")
+    ax.xaxis.get_major_ticks()[0].label2.set_fontweight("bold")""",
+    )
+    (tmp_path / "mixed.py").write_text(script, encoding="utf-8")
+    worker = _worker(tmp_path, "mixed.py")
+    try:
+        base = worker.preview_png("Plain", [], 700, "face-base").read_bytes()
+        font = [
+            dict(gid="axes_0.xticks", prop="weight", value="bold"),
+            dict(gid="axes_0.xticks", prop="style", value="italic"),
+        ]
+        dense = [
+            dict(gid="axes_0.xticks", prop="major_mode", value="step"),
+            dict(gid="axes_0.xticks", prop="major_step", value=0.05),
+        ]
+        reference = _worker(tmp_path, "mixed.py")
+        try:
+            expanded = reference.preview_png("Plain", dense, 700, "face-dense-base").read_bytes()
+        finally:
+            pool.discard(reference)
+        assert worker.preview_png("Plain", font, 700, "face-styled").read_bytes() != base
+        assert (
+            worker.preview_png("Plain", dense + font, 700, "face-dense-styled").read_bytes()
+            != expanded
+        )
+        assert worker.preview_png("Plain", dense, 700, "face-dense-undone").read_bytes() == expanded
+        assert worker.preview_png("Plain", [], 700, "face-undone").read_bytes() == base
+    finally:
+        pool.discard(worker)
+
+
+def test_undo_direction_restores_mixed_major_and_minor_marks(tmp_path):
+    script = LIBRARY["fig_plain.py"].replace(
+        "    ax.minorticks_on()",
+        '    ax.minorticks_on()\n    ax.tick_params(axis="x", which="minor", direction="in")',
+    )
+    (tmp_path / "mixed.py").write_text(script, encoding="utf-8")
+    w = _worker(tmp_path, "mixed.py")
+    try:
+        base = w.preview_png("Plain", [], 500, "mixed-base").read_bytes()
+        edit = [dict(gid="axes_0.xticks", prop="direction", value="inout")]
+        changed = w.preview_png("Plain", edit, 500, "mixed-both").read_bytes()
+        assert not w.override("Plain", edit)["warnings"]
+        assert not w.override("Plain", [])["warnings"]
+        undone = w.preview_png("Plain", [], 500, "mixed-undone").read_bytes()
+    finally:
+        pool.discard(w)
+    assert changed != base
+    assert undone == base
 
 
 def test_minor_length_really_changes_pixels_and_undoes(library):

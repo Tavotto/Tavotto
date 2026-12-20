@@ -18,6 +18,7 @@ import pytest
 
 from tavotto import pdfbackend, svgcoord
 from tavotto.rendercore import ir
+from tavotto.rendercore.svgcheck import SVGError
 from tavotto.rendercore.svgir import SVGIRError, svg_to_ir
 
 
@@ -45,12 +46,19 @@ def path_points(page, object_id="p"):
     ]
 
 
-def test_rectangular_pattern_replay_preserves_origin_repeat_and_clip(tmp_path):
+@pytest.mark.parametrize(
+    "shape",
+    [
+        '<rect x="6" y="3" width="17" height="17" fill="url(#hatch)"/>',
+        '<path d="M6 3 H23 V20 H6 Z" fill="url(#hatch)"/>',
+    ],
+)
+def test_rectangular_pattern_replay_preserves_origin_repeat_and_clip(tmp_path, shape):
     frame = 'width="32pt" height="24pt" viewBox="0 0 32 24"'
     patterned = svg(
         '<defs><pattern id="hatch" patternUnits="userSpaceOnUse" x="4" y="4" '
         'width="8" height="8"><rect x="1" y="2" width="3" height="3" fill="#118877"/>'
-        '</pattern></defs><rect x="6" y="3" width="17" height="17" fill="url(#hatch)"/>',
+        "</pattern></defs>" + shape,
         frame,
     )
     rectangles = "".join(
@@ -261,6 +269,42 @@ def render_pdf(tmp_path, page, provider, files=None):
     pdf_page.close()
     document.close()
     return image, text
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["inline", "local-template"])
+def test_diagonal_band_gradient_uses_object_box_coordinates_in_the_pdf(tmp_path, shared):
+    source = svg(
+        '<defs><linearGradient id="shade" x2="1" y2="1">'
+        '<stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/>'
+        "</linearGradient>"
+        + ('<linearGradient id="alias" href="#shade"/>' if shared else "")
+        + "</defs>"
+        + '<path d="M10 20 L90 20 L90 40 L10 40 Z" fill="url(#{})" fill-opacity=".5"/>'.format(
+            "alias" if shared else "shade"
+        )
+    )
+    page, _ = svg_to_ir(source, 100, 100, None)
+    image, _ = render_pdf(tmp_path, page, None)
+    for x, y in ((11, 21), (50, 21), (12, 30), (50, 30), (88, 38)):
+        fraction = ((x - 10) / 80 + (y - 20) / 20) / 2
+        assert image.getpixel((2 * x, 2 * y)) == pytest.approx([127.5 * (1 + fraction)] * 3, abs=4)
+
+
+@pytest.mark.parametrize(
+    ("ref", "error", "code"),
+    [
+        ("#missing", SVGError, "svg_missing_reference"),
+        ("#cycle", SVGError, "svg_reference_cycle"),
+        ("#other", SVGIRError, "svgir_gradient"),
+    ],
+)
+def test_linear_gradient_templates_require_a_resolvable_local_gradient(ref, error, code):
+    source = svg(
+        f'<defs><linearGradient id="cycle" href="{ref}"/><rect id="other"/></defs>'
+        '<rect width="20" height="10" fill="url(#cycle)"/>'
+    )
+    with pytest.raises(error, match=code):
+        svg_to_ir(source, 100, 100, None)
 
 
 @pytest.mark.parametrize("compact_path_instances", [False, True], ids=["grouped", "compact"])

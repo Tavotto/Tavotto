@@ -23,8 +23,7 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
         raise pool.WorkerError("Invalid chart timeout", code="svg_scaffold_invalid")
     worker = None
     try:
-        request = chartwire.json_bytes(payload, chartwire.MAX_REQUEST_BYTES)
-        frozen = json.loads(request)
+        frozen = json.loads(chartwire.json_bytes(payload, chartwire.MAX_REQUEST_BYTES))
         prepared = frozen.get("prepared") if frozen.get("action") == "pack_eps" else None
         if frozen.get("action") == "pack_eps" and not isinstance(prepared, dict):
             prepared = {}
@@ -52,8 +51,7 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
                 "total_ms",
             }
         }
-        raw = chartwire.json_bytes(result, chartwire.MAX_STDOUT_BYTES)
-        result = chartwire.response(raw, frozen.get("probe") is True, prepared=prepared)
+        result = chartwire.response(result, frozen.get("probe") is True, prepared=prepared)
         if time.monotonic() > deadline:
             worker.force_kill()
             raise pool.WorkerError("Chart response exceeded the deadline", code="worker_timeout")

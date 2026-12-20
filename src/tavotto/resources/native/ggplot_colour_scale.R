@@ -245,6 +245,10 @@ measure_ggplot_colour_scales <- function(table, targets, frame_pt) {
   result
 }
 
+ggplot_colourbar_ink <- function(value) {
+  is.character(value) && length(value) == 1L && !is.na(value) && grepl("^#[0-9A-Fa-f]{6}$", value)
+}
+
 ggplot_colourbar_appearance <- function(target, edit) {
   appearance <- edit[intersect(names(edit), c("label", "tick_color", "tick_fontsize", "visible"))]
   if (!all(names(appearance) %in% names(target$appearance))) {
@@ -254,8 +258,7 @@ ggplot_colourbar_appearance <- function(target, edit) {
     value <- appearance[[prop]]
     switch(prop,
       label = is.character(value) && length(value) == 1L && !is.na(value),
-      tick_color = is.character(value) && length(value) == 1L && !is.na(value) &&
-        grepl("^#[0-9A-Fa-f]{6}$", value),
+      tick_color = ggplot_colourbar_ink(value),
       tick_fontsize = is_positive_ggplot_number(value) && value >= 3 && value <= 200,
       visible = is.logical(value) && length(value) == 1L && !is.na(value)
     )
@@ -318,7 +321,10 @@ ggplot_colour_scale_state <- function(target, edit, catalog) {
   if (length(outline)) {
     visible <- outline$outline_visible %||% FALSE
     width <- outline$outline_width %||% 0
-    if (is.null(target$outline) || !is.logical(visible) || length(visible) != 1L || is.na(visible) ||
+    ink <- outline$outline_color
+    if (!all(names(outline) %in% names(target$outline)) ||
+        (!is.null(ink) && !identical(ink, "none") && !ggplot_colourbar_ink(ink)) ||
+        !is.logical(visible) || length(visible) != 1L || is.na(visible) ||
         !is.numeric(width) || length(width) != 1L || !is.finite(width) || width < 0 || width > 10) {
       stop("Invalid native R colourbar outline.")
     }
@@ -478,7 +484,8 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
            }
          ))
     element$colour_source_anchor <- anchors[[gid]]
-    layout_edits <- edits[[gid]][intersect(names(edits[[gid]]), c("orientation", "extend"))]
+    layout_keys <- c("orientation", "extend", ggplot_colourbar_outline_keys)
+    layout_edits <- edits[[gid]][intersect(names(edits[[gid]]), layout_keys)]
     if (!is.null(selection$position)) layout_edits$position <- as.list(selection$position)
     if (length(layout_edits) && !is.null(target$source_layout)) {
       element$source_colourbar_layout <- list(scope = target$source_layout, edited = layout_edits)

@@ -128,6 +128,11 @@ def test_real_render_profiles_and_patches_preserve_results(task, profile):
     assert first["ok"] and base64.b64decode(first["fragment_b64"]).strip()
     assert first["facts"]
     assert task.run(payload) == first
+    # Preview needs all of the drawing, hit geometry and layout, without
+    # a second list of every sample in axes coordinates.
+    preview = task.run({**payload, "include_series_points": False})
+    assert first["facts"].pop("series_points")
+    assert preview == first
     assert not task.get().built
 
 
@@ -263,6 +268,14 @@ def test_request_budget_is_checked_before_acquisition(monkeypatch):
     "raw,probe",
     [
         (b"not json", True),
+        (
+            {
+                "ok": True,
+                "engine": {"numpy": "n", "matplotlib": "m", "tavotto": "t"},
+                "value": float("inf"),
+            },
+            True,
+        ),
         (b"[]", True),
         (b'{"ok":1}', True),
         (b'{"ok":true,"engine":{"matplotlib":"m","numpy":"n","tavotto":NaN}}', True),
@@ -346,6 +359,87 @@ def test_actual_task_installs_shared_file_guards_before_computation(task, monkey
     assert task.run()["ok"]
     assert protected.read_text(encoding="utf-8") == "KEEP"
     assert marker.read_text(encoding="utf-8") == str(task.get().sandbox)
+
+
+def test_decoded_chart_checks_do_not_reencode_small_valid_messages(monkeypatch):
+    result = {
+        "ok": True,
+        "engine": {"matplotlib": "m", "numpy": "n", "tavotto": "t"},
+        "facts": {"温度": [None, False, 1, -1.5, "🧪"]},
+        "fragment_b64": "PHN2Zy8+",
+    }
+    monkeypatch.setattr(chartwire, "_measure", lambda *args: pytest.fail("redundant encoding"))
+    chartwire.check_json(result, chartwire.MAX_STDOUT_BYTES)
+    assert chartwire.response(result, False) is result
+
+
+def test_chart_bounds_preserve_exact_compact_utf8_limits():
+    class Label(str):
+        def __len__(self):
+            return 0
+
+    for value in (
+        {"\0" * 64: "x"},
+        {"x": "\0" * 64},
+        [False] * 32,
+        (-sys.float_info.max,) * 16,
+        10**128,
+        Label("a" * 100),
+    ):
+        raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+        assert chartwire.json_bytes(value, chartwire.MAX_REQUEST_BYTES) == raw
+        chartwire.check_json(value, len(raw))
+        with pytest.raises(chartwire.ChartWireError) as error:
+            chartwire.check_json(value, len(raw) - 1)
+        assert error.value.code == "svg_resource_limit"
+
+
+def test_chart_bounds_keep_invalid_values_and_keys_out():
+    for bad in ({"\ud800": None}, {"x": "\udfff"}, object(), float("nan")):
+        with pytest.raises(chartwire.ChartWireError) as error:
+            chartwire.check_json(bad, chartwire.MAX_REQUEST_BYTES)
+        assert error.value.code == "svg_scaffold_invalid"
+    with pytest.raises(chartwire.ChartWireError) as error:
+        chartwire.check_json([{0: "bad key"}, "large"], 1)
+    assert error.value.code == "chart_model_invalid"
+
+
+@pytest.mark.parametrize("probe", [True, False])
+def test_response_counts_metadata_and_envelope_utf8_bytes_separately(monkeypatch, probe):
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+    result = {
+        "ok": True,
+        "engine": {"matplotlib": "m", "numpy": "n", "tavotto": "t"},
+        "facts": {"label": '温度\n"🧪"'},
+    }
+    meta = size(result)
+    if not probe:
+        result["fragment_b64"] = "PHN2Zy8+"
+    total = size(result)
+    monkeypatch.setattr(chartwire, "MAX_METADATA_BYTES", meta)
+    monkeypatch.setattr(chartwire, "MAX_STDOUT_BYTES", total)
+    original = json.dumps(result).encode()
+    assert (
+        chartwire.response(result, probe)
+        == chartwire.response(original, probe)
+        == json.loads(original)
+    )
+    for limit, amount in (("MAX_METADATA_BYTES", meta), ("MAX_STDOUT_BYTES", total)):
+        with monkeypatch.context() as patch, pytest.raises(chartwire.ChartWireError) as error:
+            patch.setattr(chartwire, limit, amount - 1)
+            chartwire.response(result, probe)
+        assert error.value.code == "svg_resource_limit"
+
+
+def test_oversize_decoded_reply_retires_its_worker(task, monkeypatch):
+    worker = task.get()
+    monkeypatch.setattr(chartwire, "MAX_METADATA_BYTES", 8)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "svg_resource_limit"
+    assert not worker.alive()
 
 
 def test_response_preserves_structure_and_fragment_budgets(monkeypatch):

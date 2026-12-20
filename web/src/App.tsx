@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { CloseGuardDialog } from '@/components/CloseGuardDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { OriginPagePicker } from '@/components/OriginPagePicker'
+import { OriginPageReference } from '@/components/OriginPageReference'
 import { ExportDialog } from '@/components/ExportDialog'
 import { TimelinePreviewDialog } from '@/components/VersionDialog'
 import { LayoutDialog } from '@/components/LayoutDialog'
@@ -310,6 +312,8 @@ function Workspace() {
         <CommandPalette />
         <ShortcutHelp />
         <ConfirmDialog />
+        <OriginPagePicker />
+        <OriginPageReference />
         {/* 首开要先选运行目录（U03）：渲染 store 把后端的「需要输入」交到 envStore，这里渲染 */}
         <WorkdirConfirmDialog />
         {/* 项目文件夹没有写入权限：打开时问一次要不要另存一份到自己的文件夹 */}

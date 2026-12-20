@@ -6,6 +6,7 @@ import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
+import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
 import { hasCurrentBakedBaseline, isJustBakedBaselineOf } from '@/lib/bakedBaseline'
@@ -115,6 +116,7 @@ import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext }
 import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './saveFailureActions'
 import { useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
+import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
 import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
@@ -273,7 +275,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
   const plan = planFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
-  const box = plan.box
+  const { imported_chart: imported } = info
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -286,15 +288,19 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     script: info.script ?? null,
     cost: info.cost,
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
-    overrides: info.baked_overrides ? structuredClone(info.baked_overrides) : [],
+    ...(imported ? { chart: structuredClone(imported.chart) } : {}),
+    ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
+    overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
-    ...box,
+    ...plan.box,
   }
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     applyMoves(d.objects, plan.moves) // 重排与加入同一条历史：一步撤销全部还原
     d.objects.push(obj)
+    if (imported) applyRestoredPresentation(d, obj, imported.presentation, imported.computed_frame)
   })
   if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
@@ -1715,6 +1721,7 @@ export const optionLabel = (prop: string, value: string): string => {
  */
 // 精确配对帧与 S ↔ F 双向换算的唯一出处；这里重导出给既有的 actions 消费方。
 import { chartFrameBaseline, chartFrameWrite, exactFrameAuthority, FRAME_FRACTION_PROPS } from '@/lib/chartFrameAuthority'
+import { textAnchorPoint } from '@/lib/dataAnchor'
 export { chartFrameBaseline, chartFrameWrite, exactFrameAuthority }
 
 /**
@@ -1728,6 +1735,21 @@ function chartFrameWrites(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
 ): { gid: string; prop: string; value: unknown }[] | null {
+  if (patches.some(p => p.prop === 'pos_data')) {
+    const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+    const converted = []
+    for (const patch of patches) {
+      if (patch.prop !== 'pos_data') {
+        converted.push(patch)
+        continue
+      }
+      const target = manifest?.elements.find(el => el.gid === patch.gid)
+      const value = textAnchorPoint(target?.data_coordinates, patch.value, 'data')
+      if (value === null) return null
+      converted.push({ ...patch, value })
+    }
+    patches = converted
+  }
   if (panel.chartFrame === undefined) return patches
   if (!patches.some((p) => FRAME_FRACTION_PROPS.has(p.prop))) return patches
   const authority = exactFrameAuthority(panel)
@@ -1917,15 +1939,21 @@ export function toggleElementLocked(panelId: string, gid: string, label?: string
   }
 }
 
-/** 恢复：移除该元素的 visible override，而不是写 visible:true */
+/** 显示源图中已隐藏的对象需要显式打开，普通隐藏仍通过撤掉覆盖恢复。 */
 export function unhideElement(panelId: string, gid: string) {
+  finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
-  updateObject<PanelObject>(panelId, hist('unhideElement'), (o) => {
-    o.overrides = o.overrides.filter((p) => !(p.gid === gid && p.prop === 'visible'))
-  })
-  const next = findObject(panelId)
-  if (next?.type === 'panel') requestRender(next, true)
+  const target = { gid, prop: 'visible' }
+  const override = readPanelOverride(panel, gid, target.prop)
+  const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+  const visibility = manifest?.elements.find(el => el.gid === (override?.gid ?? gid))
+    ?.editable.find(field => field.prop === target.prop)
+  if ((override ? visibility?.value_original : visibility?.value) === false) {
+    setOverride(panelId, gid, target.prop, true, true)
+    return
+  }
+  clearOverrides(panelId, hist('unhideElement'), [target])
 }
 
 /**
@@ -2341,7 +2369,14 @@ export function setColormapOverrides(
  * 差别的历史。issue #131 里对齐一次能挪好几条，键churn 尤其明显。
  */
 function pendingAliasClears(panel: PanelObject, patches: { gid: string; prop: string }[]) {
-  return aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  const clears = aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  for (const { gid, prop } of patches) {
+    // Moving a data-bound text replaces any earlier pin in the other coordinate system.
+    if (prop !== 'pos_data' && prop !== 'pos_frac') continue
+    const other = prop === 'pos_data' ? 'pos_frac' : 'pos_data'
+    if (effectiveOverride(panel.overrides, gid, other)) clears.push({ gid, prop: other })
+  }
+  return clears
 }
 
 export function readPanelOverride(panel: PanelObject, gid: string, prop: string) {
@@ -2354,13 +2389,17 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
-function upsertOverrides(
+export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
   preserveFontFallback = true,
 ) {
   // 一个量只留一个 override 地址：同一次写入里把另一个地址上的旧 override 清掉（`lib/aliasOverrides.ts`）。
   // 事实来自引擎 manifest 的 `alias_covers`；拿不到 manifest / 旧引擎没发 = 什么都不清，行为同从前
+  if (patches.some(p => p.prop === 'zorder')) {
+    const orders = structuralPanelManifest(useRenderStore.getState(), panel)?.series_orders
+    if (orders) patches = seriesRankWrites(orders, panel.overrides, patches)
+  }
   const clears = pendingAliasClears(panel, patches)
   if (clears.length) {
     panel.overrides = panel.overrides.filter((o) => !clears.some((c) => c.gid === o.gid && c.prop === o.prop))
