@@ -5318,7 +5318,7 @@ def _math_path_metrics(s: str, prop):
     return MathTextParser("path").parse(s, 72, prop)
 
 
-def _cjk_glyph_overhang(t: Text, bb, renderer):
+def _cjk_glyph_overhang(t: Text, bb, renderer, *, pdf_text=False):
     """含中日韩字的单行文字：把排版框补成**字真正画出来的那块**（ADR 0086 同一条「框跟着墨迹」）。
 
     matplotlib 排一行字时，行的下行取 `max(这行字自己的, "lp" 的)`，`"lp"` 用的是**正文脸**（Times 这类西文字体）——
@@ -5381,7 +5381,15 @@ def _cjk_glyph_overhang(t: Text, bb, renderer):
             elif pin == "center":
                 up = down = total / 2
         else:
-            _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
+            if pdf_text:
+                # PDF 原字号度量决定布局和基线。小字号的回退字形高度与下行有量化误差，
+                # 选中轮廓只取矢量路径的上下沿（pt），不改变排版宽度、锚点或导出。
+                _w, h_pt, d_pt = text_to_path.get_text_width_height_descent(
+                    s, t.get_fontproperties(), False
+                )
+                h, d = renderer.points_to_pixels(h_pt), renderer.points_to_pixels(d_pt)
+            else:
+                _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
             up = (h - d) - float(lay.y1)  # 字在基线以上比排版框多（正）/ 少（负）的
             down = d + float(
                 lay.y0
@@ -5416,7 +5424,7 @@ def _cjk_glyph_overhang(t: Text, bb, renderer):
         return bb
 
 
-def _text_ink_extent(t: Text, bb, renderer):
+def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     """文字元素的框 = **它自己画出来的那块**：字 + 它的底框（`bbox=dict(...)`），不含注释箭头。
 
     `Text.get_window_extent` 只量字形的排版框，底框（`FancyBboxPatch`，带 pad、圆角）
@@ -5438,7 +5446,7 @@ def _text_ink_extent(t: Text, bb, renderer):
             base = Text.get_window_extent(t, renderer)
     else:
         base = bb
-    base = _cjk_glyph_overhang(t, base, renderer)
+    base = _cjk_glyph_overhang(t, base, renderer, pdf_text=pdf_text)
     patch = t.get_bbox_patch()
     if patch is None or not patch.get_visible() or not _finite_box(base):
         return base
@@ -7068,7 +7076,9 @@ def _measure_manifest(
                 else:
                     bb = artist.get_window_extent(renderer)
                 if isinstance(artist, Text):
-                    bb = _text_ink_extent(artist, bb, renderer)
+                    bb = _text_ink_extent(
+                        artist, bb, renderer, pdf_text=vector_metrics and state.pdf_text_metrics
+                    )
                 if not _finite_box(bb) or (bb.width <= 0 and bb.height <= 0):
                     # 这一支只剩**非 Collection** 的 artist（上面那支已经把
                     # 整族接走了），它们没有数据范围可换算——量不出框就如实

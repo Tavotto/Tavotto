@@ -254,14 +254,15 @@ def test_drawn_ink_stays_inside_the_measured_box(has_cjk):
 
 
 _STROKE = r"""
-from matplotlib import backend_bases, patheffects
+from matplotlib import patheffects
 mixedtext.arm()
 drawn = []
-real = backend_bases.RendererBase._draw_text_as_path
+# 3.8 自己实现此方法，后续版本继承基类。观察真正给描边文字落笔的接收方。
+real = patheffects.PathEffectRenderer._draw_text_as_path
 def spy(self, gc, x, y, s, prop, angle, ismath, *rest):
     drawn.append([type(self).__name__, s, ismath is True])
     return real(self, gc, x, y, s, prop, angle, ismath, *rest)
-backend_bases.RendererBase._draw_text_as_path = spy
+patheffects.PathEffectRenderer._draw_text_as_path = spy
 fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
 t = ax.set_ylabel("浓度 ($\\mu$mol/L)")
 # 与 `overrides.text_stroke` 同一种描边：文字改由 PathEffectRenderer 落笔
