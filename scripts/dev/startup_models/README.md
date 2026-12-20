@@ -1,0 +1,35 @@
+# 启动和画面一致性的有限状态检查
+
+这组小模型用来找事件顺序上的反例。改启动或渲染协议前，先写清谁拥有当前项目、哪一版画面可以提供几何、程序要等谁返回。把反例变成能在产品上失败的用例，再改实现。模型和产品代码各自维护，修改协议时要一起更新。
+
+## 复现
+
+使用 Python 3.10 以上、可从命令行运行的 Java 和 [TLA+ 1.8.0 的 tla2tools.jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0)。在仓库根目录执行，第二个参数指向一个尚不存在的输出目录。运行器只读本地文件，校验工具的 SHA-256，不下载依赖。
+
+```sh
+python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-model-results
+```
+
+每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
+
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 36 组，其中 11 组应通过，17 组应违反指定不变量，8 组应违反指定时序性质。
+
+| 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
+| --- | --- | --- | --- |
+| [DesktopHandshake](DesktopHandshake.tla) | 235 / 124 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
+| [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
+| [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
+| [FirstFigureRepair](FirstFigureRepair.tla) | 413 / 196 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
+
+## 读反例
+
+- `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
+- `VisualConsistency/retain-old-image` 让第二个响应缺 SVG，旧画面和新几何被当成同一版。这里单独检查版本配对。另一个对照 `missing-first` 专查第一张图就没有画面的情形。位图的后续解码需要真实浏览器验证。
+- `VisualConsistency/release-new-task` 中，旧任务收尾时释放了后来者的等待。相同错误也发生在同名 PDF 的字体请求上。导出用例检查实际文档写入。
+- `FirstFigureRepair/late-facts` 中，先来的图幅校正让晚到的字体结果无法继续。`late-cancel` 则在等待期间停止，迟到的结果仍能写入。只允许接续同一面板的那次尺寸同步，旧项目和用户编辑都不允许被替换。
+
+## 结论边界
+
+模型假定可持续执行的自动步骤最终有机会执行。截止时间只抽象成超时事件，不计算秒数。首页始终没有提交时，只能要求可见提示。探测结果、密钥、进程退出、文件和字形都以抽象值表示。模型没有覆盖所有操作系统调度、崩溃、进程回收、字体解析、导出内容或断电持久化。显示尺寸、科学语义、像素、资源和耗时仍由真实测试判断。成功率以实际场景数计算，不能把模型状态数当作启动次数。
+
+这组检查供开发时复现。常规前端、桌面和浏览器回归直接运行对应实现，不要求用户或 PR 安装 Java。
