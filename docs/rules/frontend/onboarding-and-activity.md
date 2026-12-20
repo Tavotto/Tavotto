@@ -37,8 +37,8 @@ order: 150
   没换文档 / 没做成就 `resumeAutosave` 接回。
 * **主页两版只按 onboarding 状态分（2026-09-26）**：`lib/onboarding/tutorial.homeVariant(status)`
   是唯一判据——`completed` / `skipped` → 老手版，`not_started` / `active` / `paused` → 新手版；
-  **不另设标志、渲染主页不写任何东西**（派生出来的版式不许回写偏好）。新手版 = 一句大问题 + 拖放区 + 黑色主按钮「导入我的脚本」，教程入口
-  （`runTutorialEntry('picker')`，锚点 `tutorial-entry`，暂停过的显示「继续」）降为次按钮「用示例学一遍（带引导）」
+  **不另设标志、渲染主页不写任何东西**（派生出来的版式不许回写偏好）。新手版 = 一句大问题 + 拖放区（本身就是导入动作，`data-home-import`；两张入口卡那一版没有拖放卡，保留黑色主按钮「导入我的脚本」），教程入口
+  （`runTutorialEntry('picker')`，锚点 `tutorial-entry`，暂停过的显示「继续」）降为次按钮「用示例体验」
   （三步说明卡与提示条已删，拖放区标题本身就是说明；两版共用一个 `DropZone`）。**2026-10-07 设计刷新（审计 §4.2）**：
   拖放区静态时是一张普通 `ui/Card`、只有带文件拖进页面才是接收态（`ui/dropZone`）；两颗 CTA 是 `size="lg"`、一屏一颗
   填色主按钮；老手版标题下是一句叙事句，句中两枚 24px chip（`data-home-chip="recent"` 直接打开最近一个仍存在的项目、

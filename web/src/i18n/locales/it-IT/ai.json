@@ -199,7 +199,6 @@
     "effortDefault": "Predefinito",
     "effortPill": "Ragionamento: {{effort}}",
     "effortRaw": "Valore originale: {{value}}",
-    "emptyHint": "L’assistente modifica direttamente lo script; ogni modifica si può annullare.",
     "emptyTitle": "Come vuoi modificare questa figura?",
     "inputAria": "Descrivi come modificare questa figura",
     "ledgerFailed": "Impossibile registrare la richiesta in locale, quindi non è stato inviato nulla. Riprova tra qualche istante.",

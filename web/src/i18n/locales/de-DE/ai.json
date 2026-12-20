@@ -194,7 +194,6 @@
     "effortDefault": "Standard",
     "effortPill": "Denkaufwand: {{effort}}",
     "effortRaw": "Rohwert: {{value}}",
-    "emptyHint": "Der Assistent bearbeitet das Skript direkt; jede Änderung lässt sich rückgängig machen.",
     "emptyTitle": "Wie soll sich diese Abbildung ändern?",
     "inputAria": "Beschreiben, wie diese Abbildung geändert werden soll",
     "ledgerFailed": "Die Anweisung konnte nicht lokal erfasst werden, daher wurde nichts gesendet. Versuchen Sie es gleich erneut.",
