@@ -515,8 +515,8 @@ def test_only_the_bundled_runtime_gets_b_flag(tmp_path, monkeypatch):
 def test_bootstrap_status_says_bundled_and_offers_no_install(tmp_path, monkeypatch):
     """有内置环境时界面必须显示「Tavotto 内置环境」，且**不出现任何安装引导**
     ——那时什么都不缺，弹窗只会让人以为出了问题。"""
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     st = bootstrap.status()
     assert st["ok"] is True
@@ -571,8 +571,8 @@ def client():
 
 
 def test_environment_endpoint_exposes_source_and_runtime(client, tmp_path, monkeypatch):
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     body = client.get("/api/engine/environment").get_json()
     assert body["source"] == "bundled" and body["bundled"] is True
@@ -587,8 +587,6 @@ def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
 
     py = _bundled(tmp_path, monkeypatch)
     monkeypatch.setattr(app, "require_project", lambda: tmp_path)
-    # 状态页和已打开项目都经同一选择器取解释器。只替换 find_worker_python
-    # 会让项目分支探测测试机的 Python，被下面的盘点超时桩误拦。
     monkeypatch.setattr(pool, "select_worker_python", lambda: (py, pool.SOURCE_BUNDLED))
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     calls = []
@@ -643,8 +641,8 @@ def test_bundle_marks_an_inconclusive_inventory_without_disclosing_probe_output(
 
 def test_environment_probe_reports_each_package(client, tmp_path, monkeypatch):
     """「内置环境能导入并报告所有固定科学包版本」——冒烟就是断言这一条。"""
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     monkeypatch.setattr(
         runtime,
@@ -659,7 +657,7 @@ def test_install_endpoint_tells_desktop_users_to_reinstall(client, monkeypatch):
     def boom():
         raise pool.WorkerError("no", code=runtime.CODE_MISSING)
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(runtime, "ships_bundled_runtime", lambda: True)
     resp = client.post("/api/engine/environment/install")
     assert resp.status_code == 400

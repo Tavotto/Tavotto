@@ -475,7 +475,7 @@ def test_matplotlib_probe_of_the_bundled_runtime_uses_the_workers_env(
 
     bundled_py = str(tmp_path / "app" / "runtime" / "bin" / "python3")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "hostile"))
-    monkeypatch.setattr(pool, "find_worker_python", lambda: bundled_py)
+    monkeypatch.setattr(pool, "select_worker_python", lambda: (bundled_py, pool.SOURCE_BUNDLED))
     monkeypatch.setattr(pool, "source_of", lambda py: pool.SOURCE_BUNDLED)
     seen: list = []
     real_run = subprocess.run

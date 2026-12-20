@@ -2282,10 +2282,15 @@ def test_the_environment_package_probe_reports_the_activation_code(monkeypatch):
         runtime.probe_packages(sys.executable, ["json"], env_for=boom)
     assert runtime.probe_packages(sys.executable, ["json"])["json"]  # 不注入：照常问到版本
     monkeypatch.setattr(
-        m.engine_bootstrap, "status", lambda: {"python": sys.executable, "bundled": False}
+        m.engine_bootstrap,
+        "status_with_resolution",
+        lambda: (
+            {"python": sys.executable, "bundled": False},
+            (sys.executable, m.engine_pool.SOURCE_CURRENT),
+        ),
     )
     monkeypatch.setattr(m.engine_launcher, "activate_env", boom)
-    monkeypatch.setattr(m, "_project_environment_state", lambda: {"open": False})
+    monkeypatch.setattr(m, "_project_environment_state", lambda **kw: {"open": False})
     body = m.app.test_client().get("/api/engine/environment?probe=json").get_json()
     assert "imports" not in body
     assert body["imports_error"]["code"] == "conda_launcher_unavailable"

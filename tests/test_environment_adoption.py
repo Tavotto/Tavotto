@@ -610,6 +610,100 @@ def test_adopting_never_reaches_the_installer(client, tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # E05 全局锁定 / E04 删除 / 迁移
 # ---------------------------------------------------------------------------
+def test_failed_global_import_is_tried_once_per_report_and_rechecked_next_time(
+    client, tmp_path, monkeypatch
+):
+    """失败不缓存到下一次刷新。同一份全局 / 项目报告不能问两次、给两个不同答案。"""
+    from tavotto.engine import bootstrap
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    pj = _open(client, root)
+    python = tmp_path / "chosen"
+    python.touch()
+    config.set_worker_python(str(python))
+    engine_pool.reset_worker_python()
+    calls = []
+
+    def probe(path, **kwargs):
+        calls.append(path)
+        return len(calls) > 1
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **k: "3.10.9")
+
+    failed = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert not failed["ok"] and failed["code"] == engine_pool.EXPLICIT_UNUSABLE_CODE
+    assert calls == [str(python)]
+    project = failed["project"]
+    assert not project["python"] and not project["source"]
+    error = project["resolution_error"]
+    assert error["code"] == failed["code"]
+    assert error["explicit"] == {
+        "source": engine_pool.SOURCE_CONFIGURED,
+        "reason": "no_matplotlib",
+    }
+
+    recovered = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert calls == [str(python)] * 2
+    assert recovered["ok"] and recovered["project"]["resolution_error"] is None
+    assert recovered["python"] == recovered["project"]["python"] == str(python)
+    assert recovered["source"] == recovered["project"]["source"] == engine_pool.SOURCE_CONFIGURED
+
+
+@posix_only
+def test_failed_global_import_starts_one_matplotlib_process_per_report(client, world, monkeypatch):
+    """真进程信号分开计数。同一个 venv 能否安装仍由独立的 import venv 检查。"""
+    pj = _open(client, world.root)
+    python = world.fake_venv("chosen")
+    fired = world.sentinel / "calls"
+    python.write_text(
+        f"""#!/bin/sh
+case "$*" in
+  *'import matplotlib'*) echo mpl >> "{fired}" ;;
+  *'import venv'*) echo base >> "{fired}" ;;
+  *) echo other >> "{fired}" ;;
+esac
+exit 1
+""",
+        encoding="utf-8",
+    )
+    config.set_worker_python(str(python))
+    engine_pool.reset_worker_python()
+    monkeypatch.setattr(
+        engine_pool,
+        "_prioritized_candidates",
+        lambda: [(str(python), engine_pool.SOURCE_CONFIGURED)],
+    )
+    body = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert (
+        not body["ok"]
+        and body["project"]["resolution_error"]["explicit"]["reason"] == "no_matplotlib"
+    )
+    assert fired.read_text(encoding="utf-8").splitlines() == ["mpl", "base"]
+
+
+def test_global_report_preserves_the_source_returned_by_selection(client, tmp_path, monkeypatch):
+    from tavotto.engine import bootstrap
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    pj = _open(client, root)
+    python = str(tmp_path / "chosen")
+    calls = []
+
+    def select():
+        calls.append(python)
+        return python, engine_pool.SOURCE_CONFIGURED
+
+    monkeypatch.setattr(engine_pool, "select_worker_python", select)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **k: "3.10.9")
+    body = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert body["source"] == body["project"]["source"] == engine_pool.SOURCE_CONFIGURED
+    assert calls == [python]
+
+
 def test_a_global_lock_is_named_and_nothing_is_adopted_into_an_environment_that_will_not_be_used(
     client, tmp_path, monkeypatch
 ):

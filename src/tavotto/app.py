@@ -22090,7 +22090,7 @@ def api_engine_environment():
     `?probe=1` 会**真去 import** 一遍内置科学栈并报各自版本（最长几十秒）。
     平时不做：普通刷新不该为了贴个版本号卡住界面；排障与冒烟才用得上。
     """
-    st = engine_bootstrap.status()
+    st, resolution = engine_bootstrap.status_with_resolution()
     probe = request.args.get("probe")
     if probe:
         # `?probe=1` 用 manifest 里声明的那批；`?probe=numpy,scipy` 指定要问哪些
@@ -22112,13 +22112,15 @@ def api_engine_environment():
         except engine_runtime.ActivationUnavailable as exc:
             # 探测超时和激活失败只回各自的错误码与说明，保留已取得的环境信息。
             st["imports_error"] = {"code": exc.code, "detail": str(exc)[:400]}
-    st["project"] = _project_environment_state()
+    st["project"] = _project_environment_state(default=resolution)
     resp = jsonify(st)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
-def _project_environment_state() -> dict:
+def _project_environment_state(
+    *, default: tuple[str, str] | engine_pool.WorkerError | None = None
+) -> dict:
     """当前项目的渲染环境（ADR 0018）——**不做任何体检**。
 
     界面刷新不该为了贴个版本号去起一个 Python（体检最长 60s）。这里只把
@@ -22139,16 +22141,22 @@ def _project_environment_state() -> dict:
         # 不 `import matplotlib` 复检——打开项目就调的状态读取不该为它背一次子进程。能不能用是真正解析 / 明确
         # 核验（`?probe=1` / 检查动作）的事。用户挑的那条不在 / 被重建 → 如实带出 code，不降级。
         got = engine_pool.peek_project_resolution(root, snapshot=snapshot)
-        python, source = got if got is not None else engine_pool.select_worker_python()
-        resolution_error = None
+        # 一份环境报告只问一次默认链条。失败也复用本次结论，下一次刷新才重新探测。
+        if got is None:
+            got = default if default is not None else engine_pool.select_worker_python()
     except engine_pool.WorkerError as exc:
+        got = exc
+    resolution_error = None
+    if isinstance(got, engine_pool.WorkerError):
         python, source = "", ""
-        resolution_error = {"code": exc.code, "message": str(exc)}
-        explicit = getattr(exc, "explicit", None)
+        resolution_error = {"code": got.code, "message": str(got)}
+        explicit = getattr(got, "explicit", None)
         if isinstance(explicit, dict):
             resolution_error["explicit"] = {
                 k: v for k, v in explicit.items() if k in ("source", "reason", "trigger")
             }
+    else:
+        python, source = got
     out = {
         "open": True,
         "source": source,
@@ -24500,8 +24508,8 @@ def api_engine_environment_set():
     engine_pool.reset_worker_python()
     # 与 GET 同一形状（带 `project`）：前端拿这份整体替换 `env`，少了项目那半边
     # 就会把受管环境 / 工作目录那几行藏到下一次无关刷新（Codex 评审 #469 P2）
-    st = engine_bootstrap.status()
-    st["project"] = _project_environment_state()
+    st, resolution = engine_bootstrap.status_with_resolution()
+    st["project"] = _project_environment_state(default=resolution)
     return jsonify(st)
 
 

@@ -27,8 +27,12 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import config, diagnostictext, runtime
+
+if TYPE_CHECKING:
+    from . import pool
 
 VENV_DIR_NAME = "worker-env"
 INSTALL_TIMEOUT_S = 900  # 首次装 matplotlib 要下几十 MB，网络慢时给足
@@ -185,19 +189,23 @@ def status() -> dict:
     `source` 是关键字段：`bundled` 表示用的是随包附带的 Tavotto 内置环境，
     界面显示「Tavotto 内置环境」并且**不出现任何安装引导**——那时什么都不缺。
     """
+    return status_with_resolution()[0]
+
+
+def status_with_resolution() -> tuple[dict, tuple[str, str] | pool.WorkerError]:
+    """公开状态和本次全局选择（或失败）。后者只供同一报告的项目部分使用，不进 JSON 或跨请求缓存。"""
     from . import pool
 
     rt = _runtime_block()
     try:
         with pool.collect_status_versions() as versions:
-            python = pool.find_worker_python()
-        source = pool.source_of(python)
+            python, source = pool.select_worker_python()
         bundled = source == pool.SOURCE_BUNDLED
         mpl = versions.get((python, bundled)) or matplotlib_version(python, bundled=bundled)
         # {attempt, state, error} 一次取成一致的快照，且放在探测之后、组装响应之前：
         # 探测期间安装若已走到终态，GET 要报这个终态——丢了终态 SSE 的重连对账全靠它
         snap = _snapshot()
-        return {
+        result = {
             "ok": True,
             "python": python,
             "source": source,
@@ -213,12 +221,13 @@ def status() -> dict:
             "attempt": snap["attempt"],
             "boot": _BOOT_ID,
         }
+        return result, (python, source)
     except pool.WorkerError as exc:
         code = exc.code
         failure = exc
     base = find_base_python()
     snap = _snapshot()  # 同上：在可能很慢的 find_base_python 之后再取
-    return {
+    result = {
         "ok": False,
         "python": None,
         "source": "",
@@ -237,6 +246,7 @@ def status() -> dict:
         "boot": _BOOT_ID,
         "error": _error_text(rt, failure, snap),
     }
+    return result, failure
 
 
 # ---------------------------------------------------------------------------
