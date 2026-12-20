@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -116,6 +117,30 @@ def cases():
     ]:
         yield "FirstFigureRepair", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        EpochGuard=True,
+        CheckRun=True,
+        CheckRead=True,
+        FenceFailure=True,
+        UseArtifact=True,
+        Deadline=True,
+        RetryLimit=2,
+        Silent=False,
+    )
+    inv = "OwnedAction BoundReads NoStaleScan ValidRun ValidRead RightArtifact CurrentProject Opens"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("silent", dict(Silent=True), "pass"),
+        ("reused-project", dict(EpochGuard=False), "OwnedAction"),
+        ("unrelated-run", dict(CheckRun=False), "ValidRun"),
+        ("ignore-read-error", dict(CheckRead=False), "ValidRead"),
+        ("late-success", dict(FenceFailure=False), "NoStaleScan"),
+        ("prefer-pdf", dict(UseArtifact=False), "RightArtifact"),
+        ("extra-read", dict(RetryLimit=3, Silent=True), "BoundReads"),
+        ("unbounded", dict(Deadline=False, Silent=True), "Settles"),
+    ]:
+        yield "AssetHandoff", tag, base | change, inv, "Settles", result
+
 
 def run(case, jar, root):
     model, tag, params, invariants, properties, expected = case
@@ -197,6 +222,9 @@ def run(case, jar, root):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jar", type=Path)
     parser.add_argument("output", type=Path)
