@@ -1611,7 +1611,7 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
 ):
     """Codex #820 r4234766732：`pip install --user` 的包只在这个解释器正常启动会启用用户 site 时才算数——venv（不含系统
     site-packages）默认关，非 venv 的解释器开。"""
-    user_base = tmp_path / "ubase"
+    user_base = tmp_path / "中文 user base"
     plain_py = os.path.realpath(getattr(sys, "_base_executable", sys.executable))
     monkeypatch.setenv("PYTHONUSERBASE", str(user_base))
     monkeypatch.delenv("PYTHONNOUSERSITE", raising=False)
@@ -1630,8 +1630,16 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
     # 让两个实际解释器各自报路径，再用正常启动核对夹具的可见性。
     for python, visible in ((venv_py, False), (plain_py, True)):
         path = subprocess.check_output(
-            [python, "-B", "-S", "-c", "import site; print(site.getusersitepackages())"],
-            text=True,
+            [
+                python,
+                "-X",
+                "utf8",
+                "-B",
+                "-S",
+                "-c",
+                "import site; print(site.getusersitepackages())",
+            ],
+            encoding="utf-8",
             timeout=30,
         )
         site_dir = Path(path.strip())
@@ -1641,11 +1649,13 @@ def test_the_isolated_probe_only_sees_the_user_site_when_the_interpreter_would(
         found = subprocess.check_output(
             [
                 python,
+                "-X",
+                "utf8",
                 "-B",
                 "-c",
                 "import importlib.util; print(importlib.util.find_spec('usermod_only') is not None)",
             ],
-            text=True,
+            encoding="utf-8",
             timeout=30,
         )
         assert found.strip() == str(visible)
