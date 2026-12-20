@@ -578,6 +578,276 @@ def test_revision_baseline_blocks_a_write_over_someone_elses_content(client, tmp
     assert json.loads(slot.read_text(encoding="utf-8"))["project"]["name"] == "n"
 
 
+@pytest.mark.parametrize("kind", ["autosave", "save_as"])
+def test_write_receipt_does_not_authorize_an_unseen_external_version(
+    kind, client, tmp_path, monkeypatch
+):
+    """外部写入不取文档锁。A 替换成功后，即使 B 立刻换掉文件，A 的回执也不能认领 B。"""
+    slot = kind == "autosave"
+    target = m._autosave_path("own") if slot else tmp_path / "own.json"
+    other = atomicio.dumps_json({**PD, "project": {"id": "p", "name": "another edit"}})
+    original = os.replace
+    written = []
+
+    def interfere(src, dst):
+        original(src, dst)
+        if Path(dst) == target:
+            written.append(target.read_bytes())
+            if len(written) == 1:
+                replacement = tmp_path / "external.tmp"
+                replacement.write_bytes(other)
+                original(replacement, dst)
+
+    def save(revision, tick):
+        doc = {**PD, "updatedAt": tick}
+        if slot:
+            return client.put(f"/api/autosave/own?base_revision={revision}", json=doc)
+        return _save_as(client, "own", doc=doc, base_revision=revision)
+
+    baseline = save(m.REVISION_ABSENT, 1).get_json()["revision"]
+    monkeypatch.setattr(os, "replace", interfere)
+    first = save(baseline, 2)
+    assert first.status_code == 200 and len(written) == 1
+    assert target.read_bytes() == other != written[0]
+    receipt = first.get_json()["revision"]
+    second = save(receipt, 3)
+    assert (second.status_code, len(written), target.read_bytes() == other) == (409, 1, True)
+    assert receipt == atomicio.revision_of(written[0])
+    assert second.get_json()["code"] == "external_change"
+    assert second.get_json()["revision"] == atomicio.revision_of(other)
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+@pytest.mark.parametrize("result", ["released", "permanent", "changed", "unreadable"])
+def test_verified_autosave_retries_only_a_busy_unchanged_slot(
+    winerror, result, client, monkeypatch
+):
+    initial = client.put("/api/autosave/busy", json=PD).get_json()["revision"]
+    target = m._autosave_path("busy")
+    old = target.read_bytes()
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 7})
+    original = os.replace
+    revision = atomicio.existing_revision
+    attempts, waits = [], []
+    lock = m._document_lock(target)
+
+    def replace(src, dst):
+        if Path(dst) == target:
+            assert lock.locked() and Path(src).is_file()
+            attempts.append(Path(src))
+            if len(attempts) <= 2 or result == "permanent":
+                error = PermissionError("controlled")
+                error.winerror = winerror
+                raise error
+        original(src, dst)
+
+    def backoff(seconds):
+        assert lock.locked() and not attempts[-1].exists()
+        waits.append(seconds)
+        if result == "changed" and len(waits) == 2:
+            target.write_bytes(theirs)
+
+    def check(path):
+        if path == target and result == "unreadable" and waits:
+            raise PermissionError("baseline no longer readable")
+        return revision(path)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(atomicio.time, "sleep", backoff)
+    monkeypatch.setattr(atomicio, "existing_revision", check)
+    response = client.put(
+        f"/api/autosave/busy?base_revision={initial}", json={**PD, "updatedAt": 2}
+    )
+    assert all(not p.exists() for p in attempts)
+    data = response.get_json()
+    if result == "permanent":
+        assert (response.status_code, data["code"], len(attempts)) == (500, "file_locked", 5)
+        assert target.read_bytes() == old
+    elif result == "unreadable":
+        assert (response.status_code, data["code"], len(attempts)) == (
+            409,
+            "revision_unreadable",
+            1,
+        )
+        assert target.read_bytes() == old
+    elif result == "changed":
+        assert (response.status_code, data["code"], len(attempts)) == (409, "external_change", 2)
+        assert data["revision"] == atomicio.revision_of(theirs)
+        assert target.read_bytes() == theirs
+    else:
+        assert response.status_code == 200 and len(attempts) == 3
+        assert data["revision"] == revision(target) != initial
+        assert json.loads(target.read_bytes())["updatedAt"] == 2
+    pauses = {"released": 2, "permanent": 4, "changed": 2, "unreadable": 1}
+    assert waits == [0.05] * pauses[result]
+    assert not list(target.parent.glob("*.tmp"))
+
+
+def test_summary_and_explicit_overwrite_refer_to_the_same_bytes(client, monkeypatch):
+    first = client.put("/api/autosave/info", json=PD).get_json()["revision"]
+    target = m._autosave_path("info")
+    original = target.read_bytes()
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 91})
+    parse = documents.loads_document
+    swapped = []
+
+    def swap_after_read(raw, *args, **kwargs):
+        value = parse(raw, *args, **kwargs)
+        if raw == original and not swapped:
+            target.write_bytes(theirs)
+            swapped.append(True)
+        return value
+
+    monkeypatch.setattr(documents, "loads_document", swap_after_read)
+    summary = client.get("/api/autosave/info/summary").get_json()
+    assert swapped and summary["updatedAt"] == 1
+    # 用户确认的正是摘要里看过的版本，之后到达的更新仍要触发冲突。
+    answer = client.put(f"/api/autosave/info?base_revision={summary['revision']}", json=PD)
+    assert (answer.status_code, target.read_bytes() == theirs) == (409, True)
+    assert summary["revision"] == first
+
+
+def test_conflict_and_summary_name_one_external_version(client, monkeypatch):
+    revision = client.put("/api/autosave/between", json=PD).get_json()["revision"]
+    target = m._autosave_path("between")
+    target.write_bytes(atomicio.dumps_json({**PD, "updatedAt": 88}))
+    latest = atomicio.dumps_json({**PD, "updatedAt": 99})
+    summary = m.document_summary
+
+    def change_before_summary(path):
+        assert path == target
+        target.write_bytes(latest)
+        return summary(path)
+
+    monkeypatch.setattr(m, "document_summary", change_before_summary)
+    result = client.put(f"/api/autosave/between?base_revision={revision}", json=PD)
+    assert result.status_code == 409
+    data = result.get_json()
+    assert data["summary"]["updatedAt"] == 99
+    assert data["revision"] == data["summary"]["revision"] == atomicio.revision_of(latest)
+
+
+@pytest.mark.parametrize("kind", ["autosave", "save_as"])
+@pytest.mark.parametrize("new", [True, False])
+def test_external_change_during_source_freeze_survives(kind, new, client, tmp_path, monkeypatch):
+    slot = kind == "autosave"
+    target = m._autosave_path("freezing") if slot else tmp_path / "freezing.json"
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 42})
+
+    def save(revision):
+        if slot:
+            return client.put(f"/api/autosave/freezing?base_revision={revision}", json=PD)
+        return _save_as(client, "freezing", base_revision=revision)
+
+    base = m.REVISION_ABSENT if new else save(m.REVISION_ABSENT).get_json()["revision"]
+    freeze = m._freeze_document_sources
+
+    def interfere(doc):
+        value = freeze(doc)
+        target.write_bytes(theirs)
+        return value
+
+    monkeypatch.setattr(m, "_freeze_document_sources", interfere)
+    result = save(base)
+    assert (result.status_code, target.read_bytes() == theirs) == (409, True)
+    assert result.get_json()["code"] == "external_change"
+
+
+@pytest.mark.parametrize("kind", ["autosave", "save_as"])
+@pytest.mark.parametrize("new", [True, False])
+def test_external_change_during_temp_fsync_survives(kind, new, client, tmp_path, monkeypatch):
+    """在字节已写完、系统替换之前插入外部写入，也不能被归入本次回执。"""
+    slot = kind == "autosave"
+    target = m._autosave_path("syncing") if slot else tmp_path / "syncing.json"
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 92})
+
+    def save(revision):
+        if slot:
+            return client.put(f"/api/autosave/syncing?base_revision={revision}", json=PD)
+        return _save_as(client, "syncing", base_revision=revision)
+
+    base = m.REVISION_ABSENT if new else save(m.REVISION_ABSENT).get_json()["revision"]
+    fsync = os.fsync
+    injected = []
+
+    def write_during_sync(fd):
+        fsync(fd)
+        if not injected and list(target.parent.glob(target.name + ".*.tmp")):
+            target.write_bytes(theirs)
+            injected.append(True)
+
+    monkeypatch.setattr(os, "fsync", write_during_sync)
+    response = save(base)
+    assert injected and response.status_code == 409
+    assert response.get_json()["revision"] == atomicio.revision_of(theirs)
+    assert response.get_json()["code"] == "external_change"
+    assert target.read_bytes() == theirs and not list(target.parent.glob("*.tmp"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 文件打开期间真实的共享冲突")
+def test_windows_autosave_recovers_when_reader_closes(client, monkeypatch):
+    initial = client.put("/api/autosave/openhandle", json=PD).get_json()["revision"]
+    target = m._autosave_path("openhandle")
+    held = target.open("rb")
+    attempts = []
+    replace = os.replace
+    wait = m.time.sleep
+
+    def observe(src, dst):
+        if Path(dst) != target:
+            return replace(src, dst)
+        try:
+            replace(src, dst)
+        except PermissionError as exc:
+            attempts.append(exc.winerror)
+            raise
+        attempts.append("ok")
+
+    def release(seconds):
+        if attempts and not held.closed:
+            assert m.engine_doclock.holds_lock()
+            held.close()
+        wait(seconds)
+
+    with held:
+        monkeypatch.setattr(os, "replace", observe)
+        monkeypatch.setattr(m.time, "sleep", release)
+        response = client.put(
+            f"/api/autosave/openhandle?base_revision={initial}", json={**PD, "updatedAt": 2}
+        )
+    assert attempts and attempts[0] in {5, 32, 33}
+    assert attempts[-1] == "ok" and 2 <= len(attempts) <= 5
+    assert response.status_code == 200
+    assert atomicio.existing_revision(target) == response.get_json()["revision"] != initial
+    assert json.loads(target.read_bytes())["updatedAt"] == 2
+
+
+@pytest.mark.parametrize("why", ["unversioned", "write_failed", "dir_fsync_failed", "other"])
+def test_unverified_or_nonreplace_failures_are_never_replayed(why, client, monkeypatch):
+    initial = client.put("/api/autosave/boundary", json=PD).get_json()["revision"]
+    target = m._autosave_path("boundary")
+    before = target.read_bytes()
+    write = atomicio.write_json
+    calls = []
+
+    def fail(path, doc, **kwargs):
+        if path != target:
+            return write(path, doc, **kwargs)
+        calls.append(True)
+        if why == "dir_fsync_failed":
+            write(path, doc, **kwargs)
+        stage = "replace_failed" if why in {"unversioned", "other"} else why
+        error = PermissionError("controlled")
+        error.winerror = 87 if why == "other" else 32
+        raise atomicio.AtomicWriteError(stage, "controlled", target) from error
+
+    monkeypatch.setattr(atomicio, "write_json", fail)
+    suffix = "?base=1" if why == "unversioned" else f"?base_revision={initial}"
+    result = client.put(f"/api/autosave/boundary{suffix}", json={**PD, "updatedAt": 2})
+    assert result.status_code == 500 and len(calls) == 1
+    assert (target.read_bytes() == before) == (why != "dir_fsync_failed")
+
+
 def test_matching_revision_passes_and_advances(client):
     put = client.put("/api/autosave/d1", json=PD).get_json()
     again = client.put(f"/api/autosave/d1?base_revision={put['revision']}", json=PD)
@@ -796,7 +1066,7 @@ def test_autosave_get_does_not_hand_out_an_open_file_handle(client):
 
     同一类问题仓库里早有一份处方（`_publish_render_cache` 的退让重试 +
     `tests/test_windows_regressions.py`），但那条处方只适合渲染缓存：同键的
-    字节逐字节相同，退让是安全的。用户的文档不能退让——那就别拿句柄。
+    字节逐字节相同，退让是安全的。用户文档只有带基线且逐次复核才可重试，读侧仍要及时关句柄。
 
     判据直接看**原始响应**（经过测试客户端一层包装之后这一维就看不见了）：
     这是「测那段逻辑本身」而不是假装在 Windows 上跑。
@@ -833,74 +1103,78 @@ def test_the_revision_header_describes_the_bytes_it_just_served(client, monkeypa
     assert resp.headers["X-Tavotto-Revision"] == atomicio.revision_of(resp.data)
 
 
-def test_two_concurrent_creates_cannot_both_win(client, monkeypatch):
-    """两个标签页同时**新建**同一份文档：只有一个能落盘，另一个必须拿到 409。
-
-    `absent` 哨兵本来就是为这个场景加的，但判据与写入之间放开一瞬就绕过去了
-    ——双方都在对方落盘之前读到「磁盘上没有」，双方都判「没冲突」，后写的把
-    先写的整份盖掉，**而两边都收到 200**。
-
-    判据把缝**撑开**：让第一个请求在读完修订号之后、写之前停住，等第二个请求
-    整个跑完。串行执行下这个交错根本不会发生，所以不撑开就等于没测。
-    """
+def _race_creates(target, monkeypatch, save):
+    """第一个请求读完「不存在」时暂停，等第二个请求确实来取锁后再继续。"""
     import threading
+    from concurrent.futures import ThreadPoolExecutor
 
-    first_checked, second_done = threading.Event(), threading.Event()
-    real_revision = m.engine_atomicio.content_revision
-    calls = {"n": 0}
+    first_checked, second_arrived = threading.Event(), threading.Event()
+    real_revision = atomicio.existing_revision
+    real_lock = m._document_lock
+    reads = []
 
-    def slow_revision(path):
+    def observe_lock(path):
+        if path == target and first_checked.is_set():
+            second_arrived.set()
+        return real_lock(path)
+
+    def pause_after_read(path):
         value = real_revision(path)
-        calls["n"] += 1
-        if calls["n"] == 1:  # 只掰开第一个请求的那条缝
-            first_checked.set()
-            second_done.wait(10)
+        if path == target:
+            assert m.engine_doclock.holds_lock() and real_lock(path).locked()
+            reads.append(value)
+            if len(reads) == 1:
+                first_checked.set()
+                assert second_arrived.wait(10)
         return value
 
-    monkeypatch.setattr(m.engine_atomicio, "content_revision", slow_revision)
-
-    results: list[int] = []
-
-    def put(doc):
-        results.append(client.put("/api/autosave/race?base_revision=absent", json=doc).status_code)
-
-    a = threading.Thread(target=put, args=({**PD, "updatedAt": 1},), daemon=True)
-    a.start()
-    assert first_checked.wait(5), "第一个请求没能停在读完修订号之后"
-    put({**PD, "updatedAt": 2})  # 第二个请求整个跑完
-    second_done.set()
-    a.join(10)
-
-    assert sorted(results) == [200, 409], f"两个新建都成功了 = 有一份被静默盖掉：{results}"
+    monkeypatch.setattr(m, "_document_lock", observe_lock)
+    monkeypatch.setattr(atomicio, "existing_revision", pause_after_read)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(save, 1)
+        assert first_checked.wait(10)
+        second = pool.submit(save, 2)
+        winner, refused = first.result(15), second.result(15)
+    assert (winner.status_code, refused.status_code) == (200, 409)
+    assert refused.get_json()["code"] == "external_change"
+    assert reads == [None, winner.get_json()["revision"]]
+    assert real_revision(target) == reads[1]
+    assert json.loads(target.read_bytes())["updatedAt"] == 1
 
 
-def test_the_returned_revision_is_read_while_we_still_hold_the_lock(client, monkeypatch):
-    """交回去的修订号必须是**在锁里**读的。
+def test_two_concurrent_creates_cannot_both_win(client, monkeypatch):
+    def save(tick):
+        return client.put("/api/autosave/race?base_revision=absent", json={**PD, "updatedAt": tick})
 
-    挪到锁外的话，A 读到的可能是 B 刚写下的那份的 hash——而 A 的下一次写会
-    带着它当基线，后端一比「和磁盘一致」就放行：判据看起来完全成立，实际是
-    拿着别人的内容当自己的起点，于是 A 能**静默**盖掉 B。
+    _race_creates(m._autosave_path("race"), monkeypatch, save)
 
-    这条只能白盒量：黑盒看到的两种实现在单个请求下完全一样，差别只在一个
-    交错窗口里，而那个窗口正好是锁的存在与否决定的。
-    """
 
-    path = m._autosave_path("held")
-    lock = m._document_lock(path)
-    real = m.engine_atomicio.content_revision
-    held: list[bool] = []
+def test_write_receipt_and_metadata_share_the_same_document_lock(client, monkeypatch):
+    target = m._autosave_path("held")
+    lock = m._document_lock(target)
+    write = atomicio.write_json
+    commit = m._commit_autosave_metadata
+    seen = []
 
-    def spy(target):
-        held.append(lock.locked())
-        return real(target)
+    def spy(path, *args, **kwargs):
+        result = write(path, *args, **kwargs)
+        if path == target:
+            assert m.engine_doclock.holds_lock() and lock.locked()
+            seen.append(("write", result))
+        return result
 
-    monkeypatch.setattr(m.engine_atomicio, "content_revision", spy)
-    assert client.put("/api/autosave/held", json=PD).status_code == 200
-    assert held, "这次请求根本没读修订号"
-    assert held[-1], "交回去的那个修订号是在锁外读的"
-    assert callable(
-        getattr(lock, "locked", None)
-    )  # 槽位文档锁现在是跨进程锁对象，不再是裸 threading.Lock
+    def record(doc_id, revision, **kwargs):
+        assert doc_id == "held" and m.engine_doclock.holds_lock() and lock.locked()
+        seen.append(("metadata", revision))
+        return commit(doc_id, revision, **kwargs)
+
+    monkeypatch.setattr(atomicio, "write_json", spy)
+    monkeypatch.setattr(m, "_commit_autosave_metadata", record)
+    response = client.put("/api/autosave/held", json=PD)
+    assert response.status_code == 200
+    revision = response.get_json()["revision"]
+    assert seen == [("write", revision), ("metadata", revision)]
+    assert revision == atomicio.existing_revision(target)
 
 
 # ------------------------- 严格同源：schema 版本 -----------------------------
@@ -1003,40 +1277,14 @@ def test_save_as_reuses_the_one_conflict_predicate(client, monkeypatch, tmp_path
 
 
 def test_two_concurrent_save_as_cannot_both_win(client, monkeypatch, tmp_path):
-    """issue #222 §1 的原场景：两个窗口对同名画布各「另存为」一次。
+    """issue #222 §1 的原场景：两个窗口对同名画布各「另存为」一次。"""
 
-    判据与写入之间放开一瞬就绕过去了——双方都在对方落盘之前读到「磁盘上没有」，
-    双方都判「没冲突」。串行执行下这个交错根本不会发生，所以判据要把缝**撑开**。
-    """
-    import threading
-
-    first_checked, second_done = threading.Event(), threading.Event()
-    real_revision = m.engine_atomicio.content_revision
-    calls = {"n": 0}
-
-    def slow_revision(path):
-        value = real_revision(path)
-        calls["n"] += 1
-        if calls["n"] == 1:
-            first_checked.set()
-            second_done.wait(10)
-        return value
-
-    monkeypatch.setattr(m.engine_atomicio, "content_revision", slow_revision)
-    results: list[int] = []
-
-    def save(doc):
-        results.append(
-            _save_as(client, "race", doc=doc, base_revision=m.REVISION_ABSENT).status_code
+    def save(tick):
+        return _save_as(
+            client, "race", doc={**PD, "updatedAt": tick}, base_revision=m.REVISION_ABSENT
         )
 
-    a = threading.Thread(target=save, args=({**PD, "updatedAt": 1},), daemon=True)
-    a.start()
-    assert first_checked.wait(5), "第一个请求没能停在读完修订号之后"
-    save({**PD, "updatedAt": 2})
-    second_done.set()
-    a.join(10)
-    assert sorted(results) == [200, 409], f"两次另存为都成功了 = 有一份被静默盖掉：{results}"
+    _race_creates(tmp_path / "race.json", monkeypatch, save)
 
 
 # ------------------- 读侧的非有限数闸（issue #222 §2） ------------------------

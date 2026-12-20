@@ -28277,6 +28277,7 @@ def api_layout_save(name):
         # 项目里的排版可能是目录形态（ADR 0211 第二期）：锁与身份是逻辑路径 `<名>.json`，
         # 「当前正文」与它的修订号以 `engine_layoutdir` 为准（占位不是正文）
         located = engine_layoutdir.locate(path.parent, path.stem) if ctx is not None else None
+        current = None
         if base_revision:
             try:
                 current = (
@@ -28300,19 +28301,18 @@ def api_layout_save(name):
                     path.stem,
                     body,
                     doc_id=working_doc_id if has_binding else None,
+                    expected=engine_atomicio.ExpectedRevision(current) if base_revision else None,
                 )
+            elif base_revision:
+                revision = _write_checked_document(path, body, current, indent=1)
             else:
-                engine_atomicio.write_json(path, body, indent=1)
+                revision = engine_atomicio.write_json(path, body, indent=1)
         except engine_layoutdir.LayoutDirError as exc:
             return _layout_dir_refused(exc.code)
         except engine_atomicio.AtomicWriteError as exc:
             if ctx is not None and _is_read_only_failure(exc):
                 return _layout_read_only()
             raise
-        # **在锁里读**：放到锁外读的话，交回去的可能是另一个窗口刚写下的那份
-        # 内容的 hash，于是下一次写会带着一个「不是我写的」基线过来。
-        if ctx is None:
-            revision = engine_atomicio.content_revision(path)
         project_file = None
         if has_binding:
             project_file = pending
@@ -28378,7 +28378,8 @@ def _layout_read_only():
     return jsonify({"error": "项目文件夹是只读的，排版没有写进去", "code": "layout_read_only"}), 403
 
 
-def _revision_unreadable():
+@app.errorhandler(engine_atomicio.RevisionUnreadable)
+def _revision_unreadable(_exc=None):
     """目标文件在，但读不出来（没有读权限 / 被别的程序独占）：核对不了它是不是我上次那份，
     就不写——`_revision_conflict` 会把读不出当成「被删了」放行，那等于闭着眼整份覆盖。"""
     return jsonify(
@@ -28560,8 +28561,11 @@ def document_summary(path: Path) -> dict | None:
     # 响应的一部分（抛出去会把 409 变成 400，用户看到的是另一件事），一个是
     # `/api/autosave/<id>/summary`（None → 404）。**原因由 GET 那条路负责说清**。
     try:
-        raw = engine_documents.loads_document(path.read_bytes())
-        mtime = int(path.stat().st_mtime * 1000)
+        # 摘要是用户「明确覆盖」的依据。路径可能在解析时被换掉，三项都取同一份文件。
+        with path.open("rb") as stream:
+            data = stream.read()
+            mtime = int(os.fstat(stream.fileno()).st_mtime * 1000)
+        raw = engine_documents.loads_document(data)
     except (OSError, ValueError):
         return None
     if not isinstance(raw, dict):
@@ -28576,8 +28580,13 @@ def document_summary(path: Path) -> dict | None:
         "name": (raw.get("project") or {}).get("name")
         if isinstance(raw.get("project"), dict)
         else None,
-        "revision": engine_atomicio.content_revision(path),
+        "revision": engine_atomicio.revision_of(data),
     }
+
+
+@app.errorhandler(engine_atomicio.RevisionChanged)
+def _revision_changed(exc: engine_atomicio.RevisionChanged):
+    return _external_change(exc.observed, exc.path)
 
 
 def _external_change(current: str | None, path: Path | None):
@@ -28588,12 +28597,13 @@ def _external_change(current: str | None, path: Path | None):
     （ADR 0024 §3c：**不是清空基线**——清空等于用户按一次覆盖就把这份文档的
     外部修改检测永久关掉了）。
     """
+    summary = document_summary(path) if path is not None else None
     return jsonify(
         {
             "error": "磁盘上的这份排版已被 Tavotto 之外的改动覆盖过",
             "code": "external_change",
-            "revision": current,
-            "summary": document_summary(path) if path is not None else None,
+            "revision": summary["revision"] if summary is not None else current,
+            "summary": summary,
         }
     ), 409
 
@@ -28627,6 +28637,31 @@ def _requires_newer_refusal():
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
+
+
+def _write_checked_document(
+    path: Path, body: dict, current: str | None, *, indent: int | None = None
+) -> str:
+    """来源冻结、临时文件同步、退避期间外部程序仍可写，逐次复核原先看到的修订号。
+
+    ADR 0140：只有带基线的单文件保存可在文档锁内重试未发布的占用失败。已有文件的
+    最后一次检查与系统替换之间仍有窗口。回执只认本次写入的字节，绝不读回路径。
+    """
+    expected = engine_atomicio.ExpectedRevision(current)
+    for attempt in range(5):
+        try:
+            return engine_atomicio.write_json(path, body, indent=indent, expected=expected)
+        except engine_atomicio.AtomicWriteError as exc:
+            if (
+                current is None
+                or attempt == 4
+                or exc.code != "replace_failed"
+                or exc.public_code != "file_locked"
+                or not isinstance(exc.__cause__, PermissionError)
+            ):
+                raise
+            time.sleep(0.05)
+    raise AssertionError("unreachable")
 
 
 @app.put("/api/autosave/<doc_id>")
@@ -28738,12 +28773,10 @@ def api_autosave_put(doc_id):
             # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
             # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
             snapshot_warnings = []
-        engine_atomicio.write_json(p, body)
-        # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
-        # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
-        # **在锁里读**：放到锁外读的话，返回给 A 的可能是 B 刚写下的那份内容的
-        # hash，于是 A 的下一次写会带着一个「不是我写的」基线过来。
-        revision = engine_atomicio.content_revision(p)
+        if base_revision:
+            revision = _write_checked_document(p, body, current)
+        else:
+            revision = engine_atomicio.write_json(p, body)
         # 槽位归属 + 晋升 pending 的 last 与正文在**同一把文档锁**里提交（文档恢复可靠性 R6）：
         # 以前归属在锁外记，F/G 两个项目同 docId 交错保存时，旧请求的归属回调能晚于新正文落地、把归属
         # 改回旧项目。锁顺序全局固定：文档锁 → 会话锁。

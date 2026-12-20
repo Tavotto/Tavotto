@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -348,13 +349,57 @@ def dumps_json(obj: Any, *, indent: int | None = None) -> bytes:
     return text.encode("utf-8")
 
 
-def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
+class RevisionUnreadable(Exception):
+    """替换前无法核对内容。读失败不能当成文件已被删除。"""
+
+
+class RevisionChanged(Exception):
+    """调用方最初看到的文件在准备写入期间又变了。"""
+
+    def __init__(self, path: Path | None, observed: str | None):
+        self.path = path
+        self.observed = observed
+
+
+@dataclass(frozen=True)
+class ExpectedRevision:
+    """显式保护调用方已核对的文件。值为 None 表示只能新建，不能覆盖。"""
+
+    value: str | None
+
+    @staticmethod
+    def observe(path: Path | None) -> str | None:
+        try:
+            return existing_revision(path) if path is not None else None
+        except OSError as exc:
+            raise RevisionUnreadable() from exc
+
+    def check(self, path: Path | None) -> None:
+        observed = self.observe(path)
+        if self.value != observed:
+            raise RevisionChanged(path, observed)
+
+
+def write_bytes(
+    path: Path,
+    data: bytes,
+    *,
+    mode: int | None = None,
+    expected: ExpectedRevision | None = None,
+) -> None:
     """原子写字节。见模块文档的六步序列。
 
     `mode`：替换前把临时文件的权限位设成它（替换用户的脚本要保留原来的可执行位——临时文件按
     umask 建出来，直接 replace 会把 0755 变成 0644；ADR 0110 §五）。设不上就整次失败、原件未动。
+    `expected`：仅由持锁且已核对基线的调用方选用。新建走排他发布，更新在临时文件关闭后再核对内容。
     """
     path = Path(path)
+    if expected is not None and expected.value is None:
+        try:
+            write_bytes_if_absent(path, data, mode=mode)
+        except FileExistsError as exc:
+            raise RevisionChanged(path, expected.observe(path)) from exc
+        return
     # 项目根永远不由保存动作创建（B4）：根不在 / 不是同一个目录时抛 `ProjectFolderMissing`，一个字节都没写
     projectroot.check(path)
     try:
@@ -379,6 +424,12 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
             _discard(tmp)
             raise AtomicWriteError("write_failed", f"权限位设不上：{_why(exc)}", path) from exc
 
+    if expected is not None:
+        try:
+            expected.check(path)
+        except BaseException:
+            _discard(tmp)
+            raise
     try:
         os.replace(tmp, path)
     except OSError as exc:
@@ -613,7 +664,13 @@ def publish_directory_if_absent(tmp: Path, dest: Path) -> None:
         ) from exc
 
 
-def write_json(path: Path, obj: Any, *, indent: int | None = None) -> str:
+def write_json(
+    path: Path,
+    obj: Any,
+    *,
+    indent: int | None = None,
+    expected: ExpectedRevision | None = None,
+) -> str:
     """原子写 JSON，成功后返回**本次写入字节**的修订号。
 
     序列化在**碰磁盘之前**完成——载荷有问题时原文件一字未动。修订号从同一份
@@ -621,7 +678,10 @@ def write_json(path: Path, obj: Any, *, indent: int | None = None) -> str:
     """
     path = Path(path)
     data = dumps_json(obj, indent=indent)
-    write_bytes(path, data)
+    if expected is None:
+        write_bytes(path, data)
+    else:
+        write_bytes(path, data, expected=expected)
     return revision_of(data)
 
 

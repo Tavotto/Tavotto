@@ -78,6 +78,88 @@ def test_bound_save_writes_into_the_project_and_reports_where(env):
     )
 
 
+@pytest.mark.parametrize("directory", [False, True])
+@pytest.mark.parametrize("phase", ["freeze", "fsync", "before_receipt"])
+def test_project_save_competes_with_an_external_writer(directory, phase, env, monkeypatch):
+    from tavotto.engine import layoutdir
+
+    monkeypatch.setenv(layoutdir.WRITER_ENV, "1" if directory else "0")
+    client, project, _ = env
+    pj = _open(project)
+    base = _save(client, "active", pj, base_revision=m.REVISION_ABSENT).get_json()["revision"]
+    loc = layoutdir.locate(project / "tavottofile", "active")
+    assert loc.is_dir_form == directory
+    target = loc.read_path
+    assert target is not None and atomicio.existing_revision(target) == base
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 99})
+    freeze, fsync, replace = m._freeze_document_sources, os.fsync, os.replace
+    injected = []
+
+    def interfere(at):
+        if at == phase and not injected:
+            injected.append(True)
+            target.write_bytes(theirs)
+
+    def after_freeze(body):
+        result = freeze(body)
+        interfere("freeze")
+        return result
+
+    def during_sync(fd):
+        fsync(fd)
+        if list(target.parent.glob(target.name + ".*.tmp")):
+            interfere("fsync")
+
+    def after_replace(src, dst):
+        replace(src, dst)
+        if Path(dst) == target:
+            interfere("before_receipt")
+
+    monkeypatch.setattr(m, "_freeze_document_sources", after_freeze)
+    monkeypatch.setattr(os, "fsync", during_sync)
+    monkeypatch.setattr(os, "replace", after_replace)
+    reply = _save(client, "active", pj, doc={**PD, "updatedAt": 2}, base_revision=base)
+    assert injected
+    if phase == "before_receipt":
+        assert reply.status_code == 200
+        receipt = reply.get_json()["revision"]
+        assert receipt != atomicio.revision_of(theirs)
+        reply = _save(client, "active", pj, base_revision=receipt)
+    assert (reply.status_code, target.read_bytes() == theirs) == (409, True)
+    assert reply.get_json()["code"] == "external_change"
+    assert reply.get_json()["revision"] == atomicio.revision_of(theirs)
+    assert not list(target.parent.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_foreign_file_during_project_migration_is_not_replaced_with_a_placeholder(
+    legacy, env, monkeypatch
+):
+    from tavotto.engine import layoutdir
+
+    client, project, _ = env
+    pj = _open(project)
+    base = m.REVISION_ABSENT
+    if legacy:
+        base = _save(client, "race", pj, base_revision=base).get_json()["revision"]
+    monkeypatch.setenv(layoutdir.WRITER_ENV, "1")
+    target = project / "tavottofile" / "race.json"
+    theirs = atomicio.dumps_json({**PD, "updatedAt": 99})
+    injected = []
+
+    def change(point):
+        if point == "dir_published":
+            target.write_bytes(theirs)
+            injected.append(True)
+
+    monkeypatch.setattr(layoutdir, "FAULT_HOOK", change)
+    result = _save(client, "race", pj, doc={**PD, "updatedAt": 2}, base_revision=base)
+    assert injected
+    assert (result.status_code, target.read_bytes() == theirs) == (409, True)
+    assert result.get_json()["revision"] == atomicio.revision_of(theirs)
+    assert layoutdir.locate(target.parent, "race").read_path == target
+
+
 def test_project_target_never_falls_back_to_the_data_dir(env):
     """没打开项目时 `project_layout_dir()` 会退回数据目录——⌘S 那一档不许。"""
     client, _, tmp_path = env
@@ -150,7 +232,7 @@ def test_read_only_failure_has_its_own_code(env, monkeypatch):
     client, project, _ = env
     pj = _open(project)
 
-    def refuse(path, obj, indent=None):
+    def refuse(path, obj, **kwargs):
         raise atomicio.AtomicWriteError("write_failed", "ro", Path(path)) from OSError(
             errno.EROFS, "Read-only file system"
         )
@@ -185,7 +267,7 @@ def test_other_write_failures_stay_generic(env, monkeypatch):
     client, project, _ = env
     pj = _open(project)
 
-    def full(path, obj, indent=None):
+    def full(path, obj, **kwargs):
         raise atomicio.AtomicWriteError("write_failed", "full", Path(path)) from OSError(
             errno.ENOSPC, "No space left on device"
         )
