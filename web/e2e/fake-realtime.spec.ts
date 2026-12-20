@@ -650,6 +650,10 @@ test('减少动态效果时标题缩放在首次变更就可见', async ({ app, 
   await expect(node.locator(':scope > g')).toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/)
 })
 
+// 新项目第一次由引擎重画时才展开居中设置（ADR 0241）。以下直接断言线上载荷与顺序。
+const projectCentering = { gid: 'figure', prop: 'text_box_centering', value: 'glyph' }
+const redrawPatches = [{ gid: 'figure', prop: 'frame', value: 'savefig' }, projectCentering]
+
 test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async ({ app, page }) => {
   const a = await app()
   const id = 'Fig1_kinetics.pdf'
@@ -721,11 +725,10 @@ test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async 
   const { total, lost } = await samples.evaluate(stop => stop())
   expect(total).toBeGreaterThan(1)
   expect(lost).toBe(0)
-  const frame = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
   expect(peak).toBe(1)
   expect(calls).toEqual([
     { patches: [], proof: true, status: 200 },
-    { patches: frame, proof: true, status: 200 },
+    { patches: redrawPatches, proof: true, status: 200 },
   ])
   await expect(page.locator('[data-authority="ready"]')).toBeVisible()
   const display = page.locator('[data-element-svg]')
@@ -747,6 +750,8 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   const assertSwap = await observeDisplayKey(display)
   const held: Route[] = []
   await page.route('**/api/engine/render**', route => { held.push(route) })
+  // 在第一笔输入之前核定原图是否已经按 ADR 0139 用脚本重画。
+  const redrawn = net.log.renders.some(body => overridesOf(body, 'figure', 'frame').includes('savefig'))
   net.reset()
   const amounts = Array.from({ length: 20 }, (_, i) => (101 + i) / 10)
   const final = amounts.at(-1)!
@@ -789,11 +794,12 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   )).toBe(true)
   expect(held).toHaveLength(1)
   expect(overridesOf(net.log.renders[0], title.id, 'fontsize')).toEqual([amounts[0]])
-  // 进编辑时可能已按 ADR 0139 采用了脚本重画的原始图幅。用第一笔请求核定起点，
-  // 终值和直接渲染都必须原样保留该图幅，不能从待验证的最终请求反推期望。
+  // 已重画的保留原图幅与居中标记。原件第一次编辑时，居中标记跟在用户编辑后面。
   const first = held[0].request().postDataJSON().patches
-  const frame = first.length === 2 ? [{ gid: 'figure', prop: 'frame', value: 'savefig' }] : []
-  const edits = (value: number) => [...frame, { gid: title.id, prop: 'fontsize', value }]
+  const edits = (value: number) => {
+    const sizePatch = { gid: title.id, prop: 'fontsize', value }
+    return redrawn ? [...redrawPatches, sizePatch] : [sizePatch, projectCentering]
+  }
   expect(first).toEqual(edits(amounts[0]))
   await held[0].continue()
   await expect.poll(() => held.length).toBe(2)
