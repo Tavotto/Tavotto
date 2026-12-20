@@ -72,12 +72,22 @@
 
 ## 四个档位
 
+**当前耐久资格**由 [`_lab-qualification.yml`](../../.github/workflows/_lab-qualification.yml) 按输入档位执行。
+`main` 跑 100 轮，`nightly` 跑 500 轮。`weekly` 和 `release` 都跑 **1,000 轮**，
+另加至少 **8 小时**连续浏览器混合测试。两个作业都要成功，单独后端通过不能取得完整资格。
+具体派发方式看 [实验室入口](../../.github/workflows/lab-ci.yml) 与 [发行入口](../../.github/workflows/release.yml)。
+有资格定义也要有可用的受信执行机和实际成功的报告。手动派发、托管机短测和等待分配执行机均不能替代长测。
+
+### 原始档位表
+
+这张表保留供核对历史报告。表内的 800 轮和目标时长沿用旧口径，新报告按上面的耐久资格判定。
+
 | 档位 | 触发 | 内容 | 目标墙钟 |
 |---|---|---|---|
 | `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
 | `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
-| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 1,000 轮 soak + 性能（不写基线） + **CompatBench `--gate release`** + 浏览器混合耐久。跳过合并组已覆盖的前端/Rust 检查（`tests/test_lab_release_skips_frontend.py` 看护） | 至少 8 小时 |
-| `weekly` | 周日 20:00 UTC | 完整 nightly 检查（soak 增至 1,000 轮） + 浏览器混合耐久 + mutation | 至少 8 小时 |
+| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`**；不跑前端/Rust（合并组已逐条跑过，`tests/test_lab_release_skips_frontend.py` 看护） | — |
+| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
 2~4 分钟）——nightly 那份 150 case × 多运行时的东西绝不塞进每个 PR。
@@ -315,7 +325,7 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 
 ### 浏览器混合耐久测试 `browser_soak.py`
 
-每周和发行验证在 `qualify` 成功后，再用同一 SHA 的源码构建一次带测试入口的前端。
+`weekly` 和 `release` 档在 `qualify` 成功后，再用同一 SHA 的源码构建一次带测试入口的前端。
 只在独立测试进程中挂本地路由，沿用应用认证和常规渲染路径。Chromium 不接调试器。
 这个作业测 Linux 源码版在浏览器中的表现。安装包、原生窗口、拖拽和显示器的实测仍需单独验收。
 
@@ -412,8 +422,9 @@ ci-infra lab-qualification.yml
       ├── 候选包验收（**下载第一段 build 的同一份 dist**）
       ├── slow 用例 / 升级 N-1 → 候选 / 完整 golden + 视觉回归
       ├── **CompatBench 全量（--gate release：任何 product_bug 都红）**
-      ├── 800 轮 soak + 泄漏检测
+      ├── 1,000 轮 soak + 稳定性与泄漏检测
       └── 性能回归（不写基线）
+    browser-soak（同一提交，独立受信执行机，连续 8 小时）
     report（GitHub 托管）——给 SHA 打 commit status `lab/release`；
       **release 且绿** → gh workflow run release-publish.yml -R Tavotto/Tavotto -r main
                           -f sha -f source_run_id -f lab_run_id=<本 run> -f publish -f ack_open_blockers -f pypi_target
@@ -525,7 +536,7 @@ macOS 的同等验证（`.app.tar.gz` 通道）尚未自动化——后做，见
 | `reports/upgrade.json` | N-1 tag、逐条升级核对 |
 | `reports/visual.json` + `visual/*.png` | 每张的三个指标 + baseline/candidate/diff |
 | `reports/soak.json` / `soak-metrics.json` | 逐轮资源时间序列、孤儿清单 |
-| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，每周和发行档 |
+| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，`weekly` 与 `release` 档 |
 | `reports/benchmark.json` | 逐指标对比、基线元数据、环境状态 |
 | `reports/mutation.json` | 各类计数与 survived 清单 |
 
