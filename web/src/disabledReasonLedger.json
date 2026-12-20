@@ -525,25 +525,25 @@
     },
     {
       "file": "components/chart/ChartBindDialog.tsx",
-      "key": "ChartBindForm :: <Button disabled={lg.entries.length === 1}>",
+      "key": "ChartBindDialog :: <Button disabled={lg.entries.length === 1}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `lg.entries.length === 1` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/chart/ChartBindDialog.tsx",
-      "key": "ChartBindForm :: <Button disabled={s.busy || !canPreview}>",
+      "key": "ChartBindDialog :: <Button disabled={s.busy || !canPreview}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `s.busy || !canPreview` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/chart/ChartBindDialog.tsx",
-      "key": "ChartBindForm :: <Select disabled={columns.length === 0 && !sr.xCol}>",
+      "key": "ChartBindDialog :: <Select disabled={columns.length === 0 && !sr.xCol}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `columns.length === 0 && !sr.xCol` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/chart/ChartBindDialog.tsx",
-      "key": "ChartBindForm :: <Select disabled={columns.length === 0 && !sr.yCol}>",
+      "key": "ChartBindDialog :: <Select disabled={columns.length === 0 && !sr.yCol}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `columns.length === 0 && !sr.yCol` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
