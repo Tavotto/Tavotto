@@ -222,10 +222,6 @@
    "line": "assert time.monotonic() - t0 < 60"
   },
   {
-   "file": "tests/test_probe_owner_and_unlinked_stems.py",
-   "line": "assert took < 2.5, (i, took)"
-  },
-  {
    "file": "tests/test_proinstall.py",
    "line": "assert time.monotonic() - t0 < 1.0"
   },
