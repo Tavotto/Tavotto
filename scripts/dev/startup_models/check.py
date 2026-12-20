@@ -183,6 +183,28 @@ def cases():
     ]:
         yield "OverwriteConsent", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        CheckIntent=True,
+        CheckEpoch=True,
+        CheckLoad=True,
+        CheckConsent=True,
+        AdoptEarly=False,
+        CheckStatus=True,
+        AlwaysInstall=True,
+    )
+    inv = "OnlyCurrentEffects NoEarlyAdoption KeepLaterView Feedback OpenIfApproved"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("newer-fails", dict(CheckIntent=False), "OnlyCurrentEffects"),
+        ("return-to-project", dict(CheckEpoch=False), "OnlyCurrentEffects"),
+        ("reopened-doc", dict(CheckLoad=False), "OnlyCurrentEffects"),
+        ("late-confirm", dict(CheckConsent=False), "OnlyCurrentEffects"),
+        ("early-copy", dict(AdoptEarly=True), "NoEarlyAdoption"),
+        ("late-status", dict(CheckStatus=False), "OnlyCurrentEffects"),
+        ("skip-install", dict(AlwaysInstall=False), "OpenIfApproved"),
+    ]:
+        yield "RecentSelection", tag, base | change, inv, "Settles", result
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""
@@ -335,7 +357,13 @@ def main():
     validate_plan(plan)
     rows = [run(case, jar, out) for case in plan]
     passed = verified(plan, rows)
-    report = dict(sha=os.environ.get("GITHUB_SHA"), tlc_sha256=JAR, passed=passed, cases=rows)
+    report = dict(
+        sha=os.environ.get("GITHUB_SHA"),
+        pr_head=os.environ.get("PROTOCOL_PR_HEAD") or None,
+        tlc_sha256=JAR,
+        passed=passed,
+        cases=rows,
+    )
     (out / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if not passed:
         raise SystemExit(1)

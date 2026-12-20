@@ -106,3 +106,97 @@ test('写前发现外部排版时切换文档，原稿和本机编辑都保留�
   await recover.click()
   await expect(page.locator(`[data-canvas-stage] [data-object-id="${local.canvases[0].objects[0].id}"]`)).toBeVisible()
 })
+
+test('最近排版连续打开两项，迟到的第一份不能接管画布、挪动恢复稿或带走新编辑', async ({ app, page }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const home = await newBlank(page)
+  const projects = await page.request.get(baseURL + '/api/projects')
+  expect(projects.ok()).toBe(true)
+  const { default: pj } = await projects.json() as { default: string }
+  expect(pj).toBeTruthy()
+  const slot = (id: string) => '/api/autosave/' + id
+  const url = (id: string) => baseURL + slot(id) + '?pj=' + encodeURIComponent(pj)
+  const cards = [{ id: 'd_slow', name: 'First on disk' }, { id: 'd_fast', name: 'Last chosen' }]
+  const [slow, fast] = cards
+  const doc = (project: typeof slow) => ({
+    schema: 3, project,
+    canvases: [{ id: 'c1', name: 'Page', page: { w: 225, h: 110 }, objects: [], guides: [] }],
+    activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
+  })
+  for (const project of cards) {
+    const response = await page.request.put(url(project.id) + '&base_revision=absent', { data: doc(project) })
+    expect(response.ok()).toBe(true)
+  }
+  const original = await page.request.get(url(slow.id))
+  expect(original.ok()).toBe(true)
+  const copy = JSON.stringify(doc({ id: slow.id, name: 'Independent recovery copy' }))
+  await page.evaluate(({ cards, copy, pj }) => {
+    const other = JSON.parse(localStorage.getItem('tavotto.docIndex') ?? '[]')
+    localStorage.setItem('tavotto.docIndex', JSON.stringify([
+      ...cards.map(c => ({ ...c, savedAt: Date.now(), objects: 0, projectId: pj })), ...other,
+    ]))
+    localStorage.setItem('tavotto.autosave.' + cards[0].id, copy)
+  }, { cards, copy, pj })
+  // 真保存刷新菜单，从当前文档进入两份预置的排版。
+  const homeSaved = page.waitForResponse((r) =>
+    r.request().method() === 'PUT' && new URL(r.url()).pathname === slot(home) && r.ok())
+  await addOne(page, 'Fig2_correlation.pdf')
+  await homeSaved
+  const open = async (name: string) => {
+    await page.locator('[data-document-menu]').click()
+    const row = page.getByRole('menuitem').filter({ hasText: name + ' · ' })
+    await expect(row).toHaveCount(1)
+    await row.click()
+    await expect(row).toHaveCount(0)
+  }
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => { release = resolve })
+  let held = false
+  const slowWrites: string[] = []
+  await page.route(u => u.pathname === slot(slow.id), async (route) => {
+    if (route.request().method() !== 'GET') {
+      slowWrites.push(route.request().method())
+      await route.continue()
+      return
+    }
+    const response = await route.fetch()
+    held = true
+    await hold
+    await route.fulfill({ response })
+  })
+  const current = () => page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
+  const delayed = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === slot(slow.id))
+  try {
+    await open(slow.name)
+    await expect.poll(() => held).toBe(true)
+    await open(fast.name)
+    await expect.poll(current).toBe(fast.id)
+    await expect(page.locator('[data-document-menu]')).toContainText(fast.name)
+  } finally {
+    release()
+  }
+  const first = await delayed
+  expect(first.ok()).toBe(true)
+  await first.finished()
+  // 以实际编辑成功写入收尾。即使在收到旧响应之前已显示新标题，仍须验证编辑去了哪里。
+  const saved = page.waitForResponse((r) => {
+    const path = new URL(r.url()).pathname
+    return [slot(slow.id), slot(fast.id)].includes(path) && r.request().method() === 'PUT' && r.ok() &&
+      r.request().postData()?.includes('Fig1_kinetics.pdf') === true
+  })
+  await addOne(page, 'Fig1_kinetics.pdf')
+  const written = await saved
+  expect.soft(new URL(written.url()).pathname).toBe(slot(fast.id))
+  expect.soft(await current()).toBe(fast.id)
+  expect.soft(slowWrites).toEqual([])
+  expect.soft(await page.evaluate(id => localStorage.getItem('tavotto.autosave.' + id), slow.id)).toBe(copy)
+  expect.soft(await page.evaluate(id => localStorage.getItem('tavotto.recovery.' + id), slow.id)).toBeNull()
+  const after = await page.request.get(url(slow.id))
+  expect(after.ok()).toBe(true)
+  expect.soft((await after.body()).equals(await original.body())).toBe(true)
+  const final = await page.request.get(url(fast.id))
+  expect(final.ok()).toBe(true)
+  expect((await final.json()).canvases[0].objects.map((o: { fileId: string }) => o.fileId)).toEqual(['Fig1_kinetics.pdf'])
+})

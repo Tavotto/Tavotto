@@ -32,6 +32,7 @@ def test_models_block_the_existing_invariants_job():
     ]
     assert "if" not in step and not step.get("continue-on-error")
     assert step["shell"] == "bash"
+    assert step["env"]["PROTOCOL_PR_HEAD"] == "${{ github.event.pull_request.head.sha }}"
     # The command must be the last one and propagate its exit code. Inspect the
     # expanded YAML body without executing shell provided by a pull request.
     lines = step["run"].replace("\\\n", " ").strip().splitlines()
@@ -100,6 +101,9 @@ def test_model_run_requires_complete_evidence(checker, monkeypatch, tmp_path, de
     jar = tmp_path / "test.jar"
     jar.write_bytes(b"not executable")
     monkeypatch.setattr(checker, "JAR", hashlib.sha256(jar.read_bytes()).hexdigest())
+    # pull_request builds use GitHub's synthetic merge, not the branch head.
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("PROTOCOL_PR_HEAD", "b" * 40 if defect is None else "")
     out = tmp_path / "run"
     monkeypatch.setattr(sys, "argv", ["check", str(jar), str(out)])
     cases = list(checker.cases())
@@ -150,6 +154,8 @@ def test_model_run_requires_complete_evidence(checker, monkeypatch, tmp_path, de
         assert raised.value.code == 1
     report = json.loads((out / "results.json").read_text(encoding="utf-8"))
     assert report["passed"] is (defect is None)
+    assert report["sha"] == "a" * 40
+    assert report["pr_head"] == ("b" * 40 if defect is None else None)
     if defect == "timeout":
         assert "still running" in (out / name / "candidate/result.log").read_text(encoding="utf-8")
 

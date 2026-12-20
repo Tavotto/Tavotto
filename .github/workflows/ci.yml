@@ -1265,6 +1265,9 @@ jobs:
       # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
       - name: 校验启动、渲染与保存协议的有限状态模型
         id: protocol-models
+        env:
+          # GITHUB_SHA identifies the tested merge. Keep the PR branch separately.
+          PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         timeout-minutes: 8
         shell: bash
         run: |

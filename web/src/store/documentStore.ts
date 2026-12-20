@@ -10,7 +10,7 @@ import { useAssetStore } from '@/store/assetStore'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
-import { DOC_INDEX_KEY, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
+import { DOC_INDEX_KEY, hasLocalBody, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import { containsChartState } from '@/lib/documentFormat'
 import { clearChangedChartSources } from '@/lib/chartSource'
@@ -796,6 +796,8 @@ export interface SwitchOptions {
   reason?: Exclude<RestoreReason, 'initial'>
   /** 显式找回在取代恢复门、确定新文档归属前核实并纠正本机索引；拒绝时保留旧文档。 */
   beforeInstall?: () => Promise<boolean>
+  /** 显式打开的只读探测。通过丢失确认并仍有提交权，才接收这份槽位的版本和恢复副本。 */
+  autosaveOpen?: { probe: ProbeResult; pj: string | null; stillCurrent: () => boolean }
   /** The project file already contains the document being installed. */
   fromProjectFile?: boolean
   /**
@@ -1415,6 +1417,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   switchDocument: async (next, nextId, confirmLoss, opts) => {
     const loadSeq = get().loadSeq
+    const opening = opts?.autosaveOpen
+    if (opening && (opening.probe.id !== nextId || opening.probe.doc !== next || !opening.stillCurrent())) return false
     const editBlocked = () => opts?.editCurrent && (writesBlocked() || get().documentId !== nextId || get().loadSeq !== loadSeq)
     if (editBlocked()) return false
     const placeholder = opts?.placeholder === true
@@ -1439,11 +1443,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!isRestoreTokenCurrent(token)) return false
     } else if (!placeholder) {
       if (opts?.beforeInstall && !(await opts.beforeInstall())) return false
-      if (editBlocked()) return false
+      if (editBlocked() || (opening && !opening.stillCurrent())) return false
       // 显式意图取代未落定的恢复（门本来就开着时什么都不动）
       supersedeRestore(nextId, opts?.reason ?? 'explicit')
     }
     if (editBlocked()) return false
+    // 先冲刷旧文档，再同步接收新基线和恢复副本。不能在读盘回来时提前挪键，或等绑定网络请求后再挂提示。
+    const notice = opening ? acceptProbe(opening.probe, opening.pj) : null
     // 换文档 = 挂起结束（上面那次 flush 已经按挂起跳过了，旧文档的编辑随它一起放弃）
     const leavingBinding = currentBindingSession()
     if (leavingBinding) {
@@ -1478,7 +1484,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         // 挂在新文档头上会让用户对着一份根本没冲突的文档点「重新加载」。
         saveState: 'clean',
         saveIssue: null,
-        docNotice: null,
+        docNotice: notice,
         restoreMetaIssue: null,
         windowHold: null,
         loadSeq: get().loadSeq + 1,
@@ -1710,20 +1716,13 @@ function readIndex(): RecentDoc[] {
   }
 }
 
-/** 索引里没有的槽位一并清掉，避免 localStorage 无限增长；返回实际保留的条目 */
+/** 限制普通历史条数。未收到匹配回执的本机稿和未决恢复稿仍要能从菜单找到。 */
 function writeIndex(next: RecentDoc[]): RecentDoc[] {
-  const kept = next.slice(0, MAX_SLOTS)
-  const keptIds = new Set(kept.map((e) => e.id))
+  const kept = next.filter((entry, i) => i < MAX_SLOTS || hasLocalBody(entry.id))
   try {
+    // 索引没有写入凭据。另一标签页可能刚存好唯一副本，甚至还没来得及登记条目。
+    // 清理交给相同内容的成功回执、读回核对以及用户明确的处置。
     localStorage.setItem(INDEX_KEY, JSON.stringify(kept))
-    const stale: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (key?.startsWith(SLOT_PREFIX) && !keptIds.has(key.slice(SLOT_PREFIX.length))) {
-        stale.push(key)
-      }
-    }
-    for (const key of stale) localStorage.removeItem(key)
   } catch {
     /* 索引写不进去时列表会退化，但不影响已存的槽位 */
   }
@@ -2715,7 +2714,7 @@ export interface ProbeResult {
    * 本机副本（崩溃兜底 / 恢复槽位），**与磁盘探测的结局分开放**：磁盘 `unavailable` / `invalid` 时 `kind` 照实是那个，
    * `doc` 为 null——不能因为手边有副本就把读失败说成「读到了」（那份副本可能比磁盘旧）。只有确认过 404（`missing`）
    * 才自动把它当文档本身。恢复协调把它作为用户明确选择的备选（「打开本机副本」）提供；显式打开最近文档
-   * （`readAutosaveDoc`）保持老行为，直接用它。
+   * （`probeExplicitOpen`）保持老行为，直接用它。
    */
   local: ProjectDocument | null
 }
@@ -2794,7 +2793,7 @@ export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreT
       try {
         localStorage.removeItem(slotKey(id))
       } catch {
-        /* 删不掉只是留个垃圾键，下次索引清理还会再试 */
+        /* 下次读档或同一份内容成功写入时再核对 */
       }
     }
     if (!candidate) return null
@@ -2838,14 +2837,20 @@ export async function adoptSlotBaseline(id: string): Promise<void> {
   }
 }
 
-/** 读文档并落账（`probeDocument` + `acceptProbe`）：显式打开最近文档 / 教程装文档用，现有调用方不变 */
-export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
-  const pj = currentProjectId()
-  let probe = await probeDocument(id, pj)
+/** 显式打开允许读不到磁盘时使用本机副本。探测本身不改动任一份文档。 */
+export async function probeExplicitOpen(id: string, pj: string | null): Promise<ProbeResult> {
+  const probe = await probeDocument(id, pj)
   // 显式打开最近文档：读盘失败时本机副本就是能给用户的那份（老行为）；恢复协调不走这里
   if (!probe.doc && probe.local && (probe.kind === 'unavailable' || probe.kind === 'invalid')) {
-    probe = { ...probe, kind: 'found', doc: probe.local, from: 'local' }
+    return { ...probe, kind: 'found', doc: probe.local, from: 'local' }
   }
+  return probe
+}
+
+/** 已选定槽位的读取。可被另一项选择取代的入口须延至 switchDocument 才落账。 */
+export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
+  const pj = currentProjectId()
+  const probe = await probeExplicitOpen(id, pj)
   const notice = acceptProbe(probe, pj)
   return { doc: probe.doc, notice, kind: probe.kind }
 }

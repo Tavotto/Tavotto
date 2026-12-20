@@ -97,7 +97,7 @@ import {
   dropRecentEntry,
   getWindowHold,
   markProjectFileDirty,
-  readAutosaveDoc,
+  probeExplicitOpen,
   reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
@@ -1206,16 +1206,50 @@ export async function openDocumentAs(
   return true
 }
 
-/** 「最近的排版」读不到那条提示的主人：点「再试一次」先收掉自己那一条 */
-const RECENT_OPEN_OWNER = 'recent.openFailure'
-
 /** 切回本机自动保存过的文档；沿用它原来的身份，槽位因此不会分叉 */
-export async function openRecentDocument(id: string, attempt = 0): Promise<void> {
-  const pj = currentProjectId()
-  const { doc: pd, notice, kind } = await readAutosaveDoc(id)
+export function openRecentDocument(id: string, attempt = 0): Promise<void> {
+  return openRecentEntry({ id }, attempt)
+}
+
+let recentIntent = 0
+
+/**
+ * 「最近的排版」菜单点一行：别的项目的排版先问一句再开（QA-WIN-33）。
+ * 沿用原 documentId（#773：允许显式打开别的项目的排版），只是装进当前项目后里面的
+ * 运行时图（脚本产物）找不到脚本，所以先让用户知道。归属没记的旧条目是「不知道」，不弹。
+ */
+export async function openRecentEntry(entry: {
+  id: string
+  projectId?: string
+  projectName?: string
+}, attempt = 0): Promise<void> {
+  // 点击就取代前一次，包括后来取消或读取失败的点击。项目切回同一 ID 也属于另一代。
+  recentIntent++
+  // 旧按钮也会先尝试清除自己的提示，不能连后来一次失败的提示一起清掉。
+  const failureOwner = `recent.openFailure.${recentIntent}`
+  const owner = captureProjectEpoch(() => recentIntent)
+  const { id } = entry
+  const { loadSeq, documentId } = useDocumentStore.getState()
+  const ownsView = () => {
+    const s = useDocumentStore.getState()
+    return owner.still() && s.loadSeq === loadSeq && s.documentId === documentId
+  }
+  if (entry.projectId && entry.projectId !== currentProjectId()) {
+    const ok = await askConfirm({
+      title: msg('topbar.foreignOpen.title', undefined, 'workspace'),
+      body: entry.projectName
+        ? msg('topbar.foreignOpen.body', { name: entry.projectName }, 'workspace')
+        : msg('topbar.foreignOpen.bodyUnnamed', undefined, 'workspace'),
+      confirmLabel: msg('topbar.foreignOpen.confirm', undefined, 'workspace'),
+    })
+    if (!ok || !ownsView()) return
+  }
+  const probe = await probeExplicitOpen(id, owner.pj)
+  if (!ownsView()) return
+  const { doc: pd, kind } = probe
   if (!pd) {
     // 「读不了」与「不见了」分开说：只有确认过不在（missing）才把这一行去掉
-    if (notice?.kind === 'schema_too_new') {
+    if (kind === 'too_new') {
       // 桌面版「检查更新」，浏览器版「发给我们看看」
       status(note('recentTooNew'), 'error', { action: tooNewAction() })
     } else if (kind === 'missing') {
@@ -1230,46 +1264,26 @@ export async function openRecentDocument(id: string, attempt = 0): Promise<void>
         invalid ? msg('layout.recoverFailInvalid', { name }, 'dialogs') : msg('layout.recoverFailUnavailable', undefined, 'dialogs'),
         'error',
         {
-          owner: RECENT_OPEN_OWNER,
+          owner: failureOwner,
           action: retryOrFeedback({
-            owner: RECENT_OPEN_OWNER,
+            owner: failureOwner,
             attempt,
             retryable: !invalid,
             // 点的时候已换了项目：只收提示，不在别的项目里再去开它
-            run: (next) => (currentProjectId() === pj ? openRecentDocument(id, next) : undefined),
+            run: (next) => (ownsView() ? openRecentDocument(id, next) : undefined),
           }),
         },
       )
     }
     return
   }
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, { onInstalled: afterSwitch }))) return
-  // 未决的恢复副本跟着这份文档走：switchDocument 刚把待裁决事项清空了
-  if (notice) useDocumentStore.setState({ docNotice: notice })
+  const installed = await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, {
+    autosaveOpen: { probe, pj: owner.pj, stillCurrent: ownsView },
+    onInstalled: afterSwitch,
+  })
+  // 绑定请求可晚于另一次打开失败，不能把它的重试提示换掉。
+  if (!installed || !owner.still() || useDocumentStore.getState().loadSeq !== loadSeq + 1) return
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
-}
-
-/**
- * 「最近的排版」菜单点一行：别的项目的排版先问一句再开（QA-WIN-33）。
- * 打开仍走 `openRecentDocument`（#773：允许显式打开别的项目的排版），只是装进当前项目后里面的
- * 运行时图（脚本产物）找不到脚本，所以先让用户知道。归属没记的旧条目是「不知道」，不弹。
- */
-export async function openRecentEntry(entry: {
-  id: string
-  projectId?: string
-  projectName?: string
-}): Promise<void> {
-  if (entry.projectId && entry.projectId !== currentProjectId()) {
-    const ok = await askConfirm({
-      title: msg('topbar.foreignOpen.title', undefined, 'workspace'),
-      body: entry.projectName
-        ? msg('topbar.foreignOpen.body', { name: entry.projectName }, 'workspace')
-        : msg('topbar.foreignOpen.bodyUnnamed', undefined, 'workspace'),
-      confirmLabel: msg('topbar.foreignOpen.confirm', undefined, 'workspace'),
-    })
-    if (!ok) return
-  }
-  await openRecentDocument(entry.id)
 }
 
 /* --------------------------------- 页面 ----------------------------------- */

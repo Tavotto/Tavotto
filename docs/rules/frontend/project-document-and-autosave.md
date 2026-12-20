@@ -255,9 +255,11 @@ order: 200
   连后端都不问）；问后端 / 读盘在路上时
   `persistedIdentity()`（`buildProject` 读的每一片 + `documentId` / `loadSeq`，**它多读一片这里就多加一片**）
   任一变了就让位——身份在**第一个 await 之前**取。启动时的 `documentId` 是随机新 id，刷新后恢复不受影响。
-  **读盘带回来的待裁决事项（恢复副本 / schema 太新）每条路径恰好说一次**：`readAutosaveDoc` 的调用方只有
-  `loadAutosavedDocument`（教程装文档、切项目接回上次文档，切换之后挂 `docNotice`——`switchDocument` 会清掉它）、
-  `restoreSession`、`openRecentDocument` 三个，都把 `notice` 挂上。看护 `store/documentStore.test.ts`、
+  **读盘带回来的待裁决事项（恢复副本 / schema 太新）每条路径恰好说一次**。`loadAutosavedDocument`、
+  `restoreSession`、`openRecentEntry` 都把提示挂在接收这份文档的那一次载入上。打开最近排版从点击开始计次。
+  后一次即使取消或读取失败，也取代前一次。跨项目确认、读盘和丢失确认后要复核项目代次、载入代次和选择序号。
+  探测阶段不动本机稿。只有仍能安装这份文档时才接收版本和恢复副本。绑定回来不再替别的选择清除或覆盖提示。
+  看护 `store/recentOpenOwnership.test.ts`、`store/documentStore.test.ts`、
   `store/projectStore.lastDocument.test.ts`、`lib/onboarding/tutorial.test.ts`（原旧教程 e2e 用例「教程刚打开就拖」
   已随新手引导换代删除，ADR 0229）。
 - **`doc` / `canvases` 的变化有三种性质**，`startAutosave` 的订阅按两个代次
@@ -346,8 +348,9 @@ order: 200
     本机有旧记录）推之前同样先标待确认。已知未覆盖：同 origin 多标签页并发写时后端按到达顺序落地（#738）。
     导出默认值同理（`tavotto.export.defaults.pending` 存唯一标识，有它就本机为准重推）。换了 origin 时本机缓存本来
     就是空的，这条只护同一个 origin。
-  - **磁盘槽位的清理只由后端做**：`flushAutosave` 不再按本机 12 条 `docIndex` 发 DELETE——那只是本机「最近文档」
-    放不下了，不是用户不要了；换了 origin 的索引是空的，按它删会删错。`docIndex` 仍只管本机列表与本机兜底副本。
+  - **磁盘槽位的清理只由后端做**。`docIndex` 只决定菜单可见性。保留前 12 项，另保留仍带本机稿或待确认恢复稿的条目。
+    不能按索引淘汰情况删除任何正文，另一标签页也可能刚把唯一一份写进本机。清理依据是匹配的落盘回执、
+    读回时的内容核对或用户明确的处置。
   - **导出默认值**同理：`GET/PUT /api/preferences/export-defaults`（按用户一份），字段语义只在
     `lib/exportDefaults.ts`；`readExportDefaults()` 仍同步读本机缓存，`App` 挂载时 `hydrateExportDefaults()` 用后端那份
     覆盖它，写入两边都写。导出对话框在 `App` 里常驻挂载、初值只在挂载时读一次缓存：取回之后经
