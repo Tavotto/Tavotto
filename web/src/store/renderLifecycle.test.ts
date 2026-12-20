@@ -6,7 +6,7 @@ import { currentProjectId, setCurrentProjectId } from '@/lib/session'
 import type { PanelObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { hasScheduledRender, requestRender, stopBuildOf } from './renderScheduler'
-import { exactPanelRender, panelRender, renderKeyOf, useRenderStore } from './renderStore'
+import { exactPanelRender, panelDisplayView, panelRender, renderKeyOf, useRenderStore } from './renderStore'
 
 const api = vi.hoisted(() => ({ engineRender: vi.fn(), engineStop: vi.fn(async () => {}) }))
 vi.mock('@/lib/api', async (load) => ({ ...(await load<typeof import('@/lib/api')>()), ...api }))
@@ -29,7 +29,7 @@ function reply(rev: number) {
 type Attempt = {
   value: number
   signal?: AbortSignal
-  complete: (result: ReturnType<typeof reply>) => void
+  complete: (result: Partial<ReturnType<typeof reply>>) => void
   fail: (error: Error) => void
 }
 const requests: Attempt[] = []
@@ -389,6 +389,53 @@ describe('渲染租期与生命周期', () => {
     } finally {
       parse.mockRestore()
     }
+  })
+
+  it.each<[string, Partial<ReturnType<typeof reply>>]>([
+    ['没有图形', { svg: undefined }],
+    ['没有几何', { manifest: undefined }],
+    ['几何尺寸无效', { manifest: { ...reply(1).manifest, size_mm: [80, 0] } }],
+    ['丢失版本号', { rev: undefined }],
+  ])('首帧不完整（%s）不能宣称就绪', async (_label, partial) => {
+    const p = panel(17)
+    display(p)
+    const first = store().render(p.fileId, p.overrides)
+    requests[0].complete({ ...reply(1), ...partial })
+    await first
+    expect(store().get(renderKeyOf(p))).toMatchObject({ status: 'error', code: 'render_preview_invalid' })
+    expect(panelDisplayView(store(), p).kind).toBe('empty')
+    expect(exactPanelRender(store(), p)).toBeNull()
+  })
+
+  it.each(['legacy', 'vector', 'hybrid'] as const)('定稿缺少 SVG（%s），不得把第 1 次画面配给第 2 次几何', async (mode) => {
+    const p = panel(18)
+    display(p)
+    const first = store().render(p.fileId, p.overrides, 100)
+    requests[0].complete(reply(1))
+    await first
+    const previous = exactPanelRender(store(), p)!
+    expect(previous.svg).toContain('<text>1</text>')
+    const second = store().render(p.fileId, p.overrides)
+    const incomplete = {
+      ...reply(2), svg: undefined,
+      ...(mode === 'legacy' ? {} : { preview: { mode } }),
+    }
+    requests[1].complete(incomplete)
+    await second
+    expect(exactPanelRender(store(), p)).toBeNull()
+    expect(panelDisplayView(store(), p)).toMatchObject({ kind: 'fallback', svg: previous.svg })
+    expect(store().get(renderKeyOf(p))).toMatchObject({
+      status: 'error', code: 'render_preview_invalid', stale: true,
+      rev: 1, manifest: previous.manifest, svg: previous.svg,
+    })
+    expect(useDocumentStore.getState().doc.objects).toEqual([p])
+
+    const retry = store().render(p.fileId, p.overrides)
+    requests[2].complete(reply(3))
+    await retry
+    expect(panelDisplayView(store(), p)).toMatchObject({
+      kind: 'exact', svg: expect.stringContaining('<text>3</text>'), manifest: { version: 3 },
+    })
   })
 
   it('损坏的 SVG 不得和新几何配对，旧画面仍可见', async () => {

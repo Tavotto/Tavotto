@@ -37,7 +37,7 @@ describe('同源副本的渲染顺序', () => {
     render.mockReset().mockImplementation(async (_file, patches) => {
       const color = patches.at(-1).value
       if (color === 'red') await first
-      return { rev: 1, svg: `<svg>${color}</svg>`, manifest: { stem: color, elements: [] } }
+      return { rev: 1, svg: `<svg>${color}</svg>`, manifest: { stem: color, size_mm: [60, 40], elements: [] } }
     })
   })
   afterEach(() => {

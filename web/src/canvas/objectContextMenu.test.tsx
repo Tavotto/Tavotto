@@ -231,7 +231,7 @@ beforeEach(async () => {
   }
   engineRender.mockReset()
   engineInvalidate.mockReset()
-  engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [] }, warnings: [] })
+  engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [], size_mm: [100, 80] }, svg: '<svg/>', warnings: [] })
   engineInvalidate.mockResolvedValue({ invalidated: true })
   useRenderStore.getState().clear()
   useAssetStore.setState({ byId: {} })

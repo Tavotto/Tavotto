@@ -823,6 +823,14 @@ type FullRedraw = {
 }
 
 function preparePreview(response: EngineRenderResponse, previous?: PanelRender) {
+  // 只允许同一次响应的图与几何成对生效。否则下面合并同键条目时，
+  // 缺图的定稿响应会留下旧 SVG，却把新元素框交给命中与写操作。
+  const size = response.manifest?.size_mm
+  if (!Number.isFinite(response.rev) || !Array.isArray(response.manifest?.elements) ||
+      !Array.isArray(size) || size.length !== 2 || !size.every(value => Number.isFinite(value) && value > 0) ||
+      (response.preview?.mode !== 'raster' && typeof response.svg !== 'string')) {
+    throw new EngineError('The rendered SVG preview is invalid.', '', 'render_preview_invalid')
+  }
   const guarded = resolvePreview(response)
   const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg, previous)
   return { guarded, prepared }
@@ -879,12 +887,6 @@ export function tryPdfRedraw(
         return
       }
       const preview = preparePreview(response, source)
-      const size = response.manifest?.size_mm
-      if (!Array.isArray(response.manifest?.elements) || !Array.isArray(size) || size.length !== 2 ||
-          !size.every(value => Number.isFinite(value) && value > 0) ||
-          (!preview.prepared && preview.guarded.preview.mode !== 'raster')) {
-        throw new EngineError('The rendered SVG preview is invalid.', '', 'render_preview_invalid')
-      }
       perfRenderResponse(perfHandle, true, response.timings, response.svg?.length)
       const adopt = (live: PanelObject) => {
         if (!fresh() || live.id !== panel.id || live.script !== panel.script || renderKeyOf(live) !== key ||

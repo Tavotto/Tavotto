@@ -96,3 +96,70 @@ test('raster 参数编辑：新图加载期间保留已显示的图', async ({ a
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   }
 })
+
+test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重试带回用户的字号', async ({ app, page }) => {
+  test.setTimeout(240_000)
+  const a = await app()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(a.baseURL)
+  await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
+  const ready = page.locator('[data-authority="ready"]')
+  await expect(ready).toHaveCount(1, { timeout: 120_000 })
+  await openElementsTab(page)
+  const tree = page.locator('[data-tree="elements"]')
+  const axes = tree.locator('[data-el="axes_0"]')
+  if (await axes.getAttribute('aria-expanded') === 'false') await axes.press('ArrowRight')
+  const title = tree.locator('[data-el="axes_0.title"]')
+  await title.click()
+  const size = page.locator('[data-inspector-prop="fontsize"]')
+  const edited = String(Number(await size.inputValue()) + 3)
+  const applied = page.waitForResponse(r => r.url().includes('/api/engine/render') && r.ok() &&
+    r.request().postDataJSON().patches.some((p: { gid: string; prop: string; value: number }) =>
+      p.gid === 'axes_0.title' && p.prop === 'fontsize' && String(p.value) === edited))
+  await size.fill(edited)
+  await size.press('Enter')
+  await applied
+  await expect(ready).toHaveCount(1)
+  await page.locator('[data-context-back]').first().click()
+  const panel = page.locator('[data-object-id]').first()
+  const display = panel.locator('[data-display]')
+  await expect(display).toHaveAttribute('data-display', 'exact')
+  const oldKey = await display.getAttribute('data-display-key')
+  // The layout view uses a bitmap outside the inline SVG editor.
+  const visible = display.locator('img:not([aria-hidden])')
+  await expect(visible).toBeVisible()
+  await expect.poll(() => visible.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
+  const previous = await visible.getAttribute('src')
+  expect(previous).toBeTruthy()
+
+  // Use actual worker output. Only the SVG is removed, after a successful
+  // re-render of the same variant, without touching the document or the file.
+  let dropped = false
+  await page.route('**/api/engine/render**', async route => {
+    const response = await route.fetch({ timeout: 120_000 })
+    const body = await response.json()
+    if (!response.ok() || !body.svg || !body.manifest || body.preview?.mode === 'raster') {
+      return route.fulfill({ response })
+    }
+    dropped = true
+    delete body.svg
+    await route.fulfill({ response, json: body })
+  }, { times: 1 })
+  await panel.click({ button: 'right' })
+  await page.locator('[data-quick-item="rebuild"]').click()
+  await expect.poll(() => dropped, { timeout: 90_000 }).toBe(true)
+  await expect(panel.locator('[data-panel-render-live]')).toHaveText('渲染失败')
+  await expect(display).toHaveAttribute('data-display', 'fallback')
+  await expect(display).toHaveAttribute('data-display-key', oldKey!)
+  await expect(visible).toBeVisible()
+  expect(await visible.getAttribute('src') === previous).toBe(true)
+  await page.getByRole('button', { name: '重试渲染', exact: true }).click()
+  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 90_000 })
+  await expect(display).toHaveAttribute('data-display-key', oldKey!)
+  await panel.dblclick()
+  await expect(ready).toHaveCount(1, { timeout: 30_000 })
+  await openElementsTab(page)
+  if (await axes.getAttribute('aria-expanded') === 'false') await axes.press('ArrowRight')
+  await title.click()
+  await expect(size).toHaveValue(edited)
+})
