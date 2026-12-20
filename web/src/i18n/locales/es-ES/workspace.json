@@ -1126,6 +1126,7 @@
   "status": {
     "dragSyncCancelled": "No se pudo sincronizar la figura, por lo que no se aplicó el arrastre posterior. Vuelva a intentarlo.",
     "chartFrameStale": "El renderizado asociado de este gráfico calculado aún no está listo, por lo que no se aplicó el último cambio. Vuelva a intentarlo cuando termine el renderizado.",
+    "chartPositionInvalid": "Esta posición no se puede convertir en coordenadas de datos. No se aplicó el cambio. Prueba con otra posición.",
     "alignAllLocked": "Todos los objetos seleccionados están bloqueados; desbloquéelos para organizarlos",
     "alignLockedSkipped_one": "Se omitió {{count}} objeto bloqueado",
     "alignLockedSkipped_many": "Se omitieron {{count}} objetos bloqueados",

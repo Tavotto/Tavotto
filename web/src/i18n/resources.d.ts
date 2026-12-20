@@ -10338,6 +10338,7 @@ export default interface Resources {
       "blockedGroupsAll": "组内有锁定对象，先解锁才能移动整组",
       "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
       "chartFrameStale": "这张计算图表的配对渲染还没就绪，刚才的修改没有写入；等渲染完成后重试。",
+      "chartPositionInvalid": "这个位置无法换算成数据坐标。本次修改未应用，请换个位置。",
       "clipMade": "已建立剪切蒙版",
       "clipNeedPathOnTop": "最上面的对象要是路径或封闭形状，才能当剪切蒙版",
       "clipNeedTwo": "至少选中 2 个对象才能建立剪切蒙版",

@@ -1727,25 +1727,26 @@ export { chartFrameBaseline, chartFrameWrite, exactFrameAuthority }
 /**
  * N5 第 4 步的**写入侧**（与 interactions.ts 的 `frameBaseline` 注释同一份合同）：
  * /2 面板新写的图内几何带的是显示帧 F 的分数，落盘语义是源分数 S——经唯一适配器
- * `sourceFrameOverride` 换回 S 一次。缺精确配对帧（渲染在途 / 已失效）时返回 null：
+ * `sourceFrameOverride` 换回 S 一次。缺精确配对帧或位置无法换算为数据坐标时返回对应提示：
  * 调用方拒绝整批写入并给可见提示，绝不能把 F 分数冒充 S 落盘。
  * /1 面板（无 chartFrame）与非帧相对 prop 原样通过。
  */
 function chartFrameWrites(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
-): { gid: string; prop: string; value: unknown }[] | null {
+): { gid: string; prop: string; value: unknown }[] | UiMessage {
   if (patches.some(p => p.prop === 'pos_data')) {
     const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+    if (!manifest) return note('chartFrameStale')
     const converted = []
     for (const patch of patches) {
       if (patch.prop !== 'pos_data') {
         converted.push(patch)
         continue
       }
-      const target = manifest?.elements.find(el => el.gid === patch.gid)
+      const target = manifest.elements.find(el => el.gid === patch.gid)
       const value = textAnchorPoint(target?.data_coordinates, patch.value, 'data')
-      if (value === null) return null
+      if (value === null) return note('chartPositionInvalid')
       converted.push({ ...patch, value })
     }
     patches = converted
@@ -1753,7 +1754,7 @@ function chartFrameWrites(
   if (panel.chartFrame === undefined) return patches
   if (!patches.some((p) => FRAME_FRACTION_PROPS.has(p.prop))) return patches
   const authority = exactFrameAuthority(panel)
-  if (authority === undefined) return null
+  if (authority === undefined) return note('chartFrameStale')
   return patches.map((p) =>
     FRAME_FRACTION_PROPS.has(p.prop)
       ? sourceFrameOverride(p as PanelOverride, authority, authority.inputIdentity)
@@ -1761,9 +1762,9 @@ function chartFrameWrites(
   )
 }
 
-/** 缺精确配对帧的 /2 几何写入：零正文 + 可见提示（N5 第 4 步合同）。 */
-function rejectChartFrameWrite(): false {
-  useUiStore.getState().setStatus(msg('status.chartFrameStale', undefined, 'workspace'), 'error')
+/** 无法换算时整批拒绝，正文不变，显示具体原因。 */
+function rejectChartFrameWrite(reason: UiMessage): false {
+  status(reason, 'error')
   return false
 }
 
@@ -1779,7 +1780,7 @@ export function setOverride(
   if (current?.type === 'panel') {
     // /2 写入侧适配（先换算再判同值：no-op 看的是落盘语义 S 的那把尺子）
     const adapted = chartFrameWrites(current, [{ gid, prop, value }])
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     writeValue = adapted[0]!.value
     // 同值写入是 no-op：不改数组、不进历史、不渲染（GEO-B6）。按 JSON 比——override
     // 数组的 JSON 就是变体键，这里与键同一把尺子
@@ -2466,7 +2467,7 @@ export function setOverrides(
   let write = patches
   if (snapshot?.type === 'panel') {
     const adapted = chartFrameWrites(snapshot, patches)
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {

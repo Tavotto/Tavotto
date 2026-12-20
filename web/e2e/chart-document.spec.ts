@@ -421,9 +421,18 @@ test('opens an Origin project from the document menu and reopens its editable pa
     instance = await app({ figures: project })
     await page.goto(instance.baseURL)
     await waitForDocumentReady(page)
-    await page.getByRole('button', { name: '新建画布', exact: true }).first().click()
-    const checkpoint = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname.startsWith('/api/versions/') && r.request().postDataJSON()?.doc?.schema === 3)
+    const addCanvas = page.locator('[data-new-canvas-tab]')
+    await expect(addCanvas).toHaveCount(1)
+    await addCanvas.click()
+    const tabs = page.locator('[data-canvas-tab]')
+    await expect(tabs).toHaveCount(2)
+    const canvases = await tabs.evaluateAll(nodes => nodes.map(node => ({ id: node.getAttribute('data-canvas-tab'), objects: [] })))
+    const activeCanvasId = await page.locator('[data-canvas-tab][data-active]').getAttribute('data-canvas-tab')
+    const checkpoint = page.waitForResponse(r => {
+      if (r.request().method() !== 'POST' || !new URL(r.url()).pathname.startsWith('/api/versions/')) return false
+      const body = r.request().postDataJSON()
+      return body?.auto === true && Boolean(body.name) && !body.moment && body.doc?.schema === 3
+    })
     await page.locator('[data-document-menu]').click()
     const choosing = page.waitForEvent('filechooser')
     await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
@@ -440,7 +449,7 @@ test('opens an Origin project from the document menu and reopens its editable pa
     const before = await checkpoint
     expect(before.ok()).toBe(true)
     const versionId = (await before.json()).version?.id
-    expect(typeof versionId).toBe('string')
+    expect(versionId).toMatch(/\S/)
     const backup = new URL(before.url())
     backup.pathname += `/${encodeURIComponent(versionId)}`
     const model = (await rendering).postDataJSON().chart.model
@@ -469,7 +478,7 @@ test('opens an Origin project from the document menu and reopens its editable pa
     // Read the durable version after saving and reloading the upgraded project.
     const saved = await page.request.get(backup.toString())
     expect(saved.ok()).toBe(true)
-    expect((await saved.json()).doc).toMatchObject({ schema: 3, canvases: [{ objects: [] }, { objects: [] }] })
+    expect((await saved.json()).doc).toMatchObject({ schema: 3, canvases, activeCanvasId })
     await page.locator('[data-document-menu]').click()
     const save = page.locator('[data-save-origin-copy]')
     await expect(save).toBeEnabled({ timeout: 90_000 })

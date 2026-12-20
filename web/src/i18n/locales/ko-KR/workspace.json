@@ -1034,6 +1034,7 @@
   "status": {
     "dragSyncCancelled": "그림을 동기화할 수 없어 이후의 드래그를 적용하지 않았습니다. 다시 시도하세요.",
     "chartFrameStale": "이 계산 차트와 짝을 이루는 렌더링이 아직 준비되지 않아 마지막 편집을 적용하지 않았습니다. 렌더링이 완료된 후 다시 시도하세요.",
+    "chartPositionInvalid": "이 위치는 데이터 좌표로 변환할 수 없어 변경 사항을 적용하지 않았습니다. 다른 위치를 선택하세요.",
     "alignAllLocked": "선택한 객체가 모두 잠겨 있습니다. 배열하려면 잠금을 해제하세요",
     "alignLockedSkipped_other": "잠긴 객체 {{count}}개를 건너뜀",
     "assetReplaced": "“{{name}}” 에셋으로 교체됨, 위치와 크기는 유지됨",

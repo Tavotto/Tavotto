@@ -1126,6 +1126,7 @@
   "status": {
     "dragSyncCancelled": "La figure n’a pas pu être synchronisée ; le déplacement suivant n’a donc pas été appliqué. Réessayez.",
     "chartFrameStale": "Le rendu associé à ce graphique calculé n’est pas encore prêt ; la dernière modification n’a donc pas été appliquée. Réessayez une fois le rendu terminé.",
+    "chartPositionInvalid": "Cette position ne correspond à aucune coordonnée de données. La modification n’a pas été appliquée. Essayez une autre position.",
     "alignAllLocked": "Tous les objets sélectionnés sont verrouillés ; déverrouillez-les pour les organiser",
     "alignLockedSkipped_one": "{{count}} objet verrouillé ignoré",
     "alignLockedSkipped_many": "{{count}} objets verrouillés ignorés",
