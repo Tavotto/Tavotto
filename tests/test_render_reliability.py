@@ -309,6 +309,57 @@ def test_cold_budget_subtracts_per_request_and_requires_every_attempt():
         cold.budget({"samples": rows[:-1]}, 60, smoke=False)
 
 
+def test_cold_preview_uses_glyph_origins_from_the_actual_pdf(tmp_path):
+    """Read the finished PDF, independently of both Matplotlib and Tavotto."""
+    import ctypes
+    import os
+    import re
+    import subprocess
+    import xml.etree.ElementTree as ET
+
+    import pypdfium2 as pdfium
+
+    import cold_render as cold
+
+    where = tmp_path / "reference"
+    subprocess.run(
+        [sys.executable, cold.__file__, "--native-reference", where],
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        check=True,
+        timeout=120,
+    )
+    svg = ET.parse(where / "reference.svg")
+    with pdfium.PdfDocument(where / cold.PANEL) as doc:
+        page = doc[0]
+        text = page.get_textpage()
+        raw = pdfium.raw
+        chars = "".join(
+            chr(raw.FPDFText_GetUnicode(text.raw, i)) for i in range(text.count_chars())
+        )
+        for gid, label in (
+            ("title", "Line"),
+            ("xlabel", "x"),
+            ("ylabel", "y"),
+            ("legend.texts_0", "sin"),
+            ("legend.texts_1", "cos"),
+        ):
+            node = svg.find(f".//{{*}}g[@id='axes_0.{gid}']/{{*}}g")
+            assert node is not None
+            move = re.match(r"translate\(([-.\d]+) ([-.\d]+)\)", node.get("transform", ""))
+            assert move, gid
+            x, y = ctypes.c_double(), ctypes.c_double()
+            assert chars.count(label) == 1
+            assert raw.FPDFText_GetCharOrigin(
+                text.raw, chars.index(label), ctypes.byref(x), ctypes.byref(y)
+            )
+            # PDFium stores single precision points. SVG translates from the top.
+            assert tuple(map(float, move.groups())) == pytest.approx(
+                (x.value, page.get_height() - y.value), abs=0.0001, rel=0
+            ), gid
+        text.close()
+        page.close()
+
+
 def test_cold_reference_checks_both_arrays_visible_paths_and_title():
     import cold_render as cold
 

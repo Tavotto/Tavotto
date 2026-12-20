@@ -38,14 +38,40 @@ METRIC = f"{PANEL}::launch_to_first_response_minus_script_p95_ms"
 
 def native_reference(directory: Path) -> None:
     """Run only in the separate fixture process. Avoid importing pyplot into the CI parent."""
+    from unittest.mock import patch
+
     directory.mkdir()
     os.chdir(directory)
     digest = runpy.run_path(str(SCRIPTS.parent / "tests/fixtures/figurebench/_probe.py"))["digest"]
     import matplotlib
     import matplotlib.pyplot as plt
     import numpy as np
+    from matplotlib.backends.backend_pdf import RendererPdf
+    from matplotlib.backends.backend_svg import RendererSVG
 
-    runpy.run_path(str(FIXTURE), run_name="__main__")
+    # Record the dimensions *used by the unmodified PDF save* before asking
+    # Matplotlib for any SVG. No product imports or inferred font sizes here.
+    measurements = {}
+    positions = []
+    pdf_measure = RendererPdf.get_text_width_height_descent
+    pdf_draw = RendererPdf.draw_text
+
+    def record(renderer, s, prop, ismath):
+        measured = pdf_measure(renderer, s, prop, ismath)
+        key = (s, prop.copy(), ismath)
+        if measurements.setdefault(key, measured) != measured:
+            raise ValueError("unstable PDF metrics in the Line fixture")
+        return measured
+
+    def observe_pdf(renderer, gc, x, y, s, prop, angle, *args, **kwargs):
+        positions.append((s, prop.copy(), angle, x, y))
+        return pdf_draw(renderer, gc, x, y, s, prop, angle, *args, **kwargs)
+
+    with (
+        patch.object(RendererPdf, "get_text_width_height_descent", record),
+        patch.object(RendererPdf, "draw_text", observe_pdf),
+    ):
+        runpy.run_path(str(FIXTURE), run_name="__main__")
     figure = plt.gcf()
     (ax,) = figure.axes
     if ax.get_title() != "Line" or [line.get_label() for line in ax.lines] != ["sin", "cos"]:
@@ -62,10 +88,40 @@ def native_reference(directory: Path) -> None:
     for i, line in enumerate(ax.lines):
         line.set_gid(f"axes_0.lines_{i}")
         arrays[line.get_gid()] = digest(line.get_xydata())
-    figure.savefig("reference.svg")
+
+    # The preview is for a PDF original (ADR 0098). An independent SVG
+    # save uses a different ruler. Replay only measurements from that PDF,
+    # checking that even the resulting tick and legend baselines agree.
+    def replay(_renderer, s, prop, ismath):
+        return measurements[s, prop, ismath]
+
+    svg_positions = []
+    svg_draw = RendererSVG.draw_text
+
+    def observe_svg(renderer, gc, x, y, s, prop, angle, *args, **kwargs):
+        svg_positions.append((s, prop.copy(), angle, x, renderer.height - y))
+        return svg_draw(renderer, gc, x, y, s, prop, angle, *args, **kwargs)
+
+    with (
+        patch.object(RendererSVG, "get_text_width_height_descent", replay),
+        patch.object(RendererSVG, "draw_text", observe_svg),
+    ):
+        figure.savefig("reference.svg")
+
+    if not {"Line", "sin", "cos", "x", "y"}.issubset({p[0] for p in positions}):
+        raise ValueError("incomplete PDF text")
+    for pdf, svg in zip(positions, svg_positions, strict=True):
+        if pdf[:3] != svg[:3] or not math.isclose(math.dist(pdf[3:], svg[3:]), 0, abs_tol=1e-9):
+            raise ValueError("inconsistent native PDF and SVG text placement")
     Path("reference.json").write_text(
         json.dumps(
-            {"arrays": arrays, "matplotlib": matplotlib.__version__, "numpy": np.__version__}
+            {
+                "arrays": arrays,
+                "matplotlib": matplotlib.__version__,
+                "numpy": np.__version__,
+                "text_source": "native_pdf",
+                "text_runs": len(positions),
+            }
         ),
         encoding="utf-8",
     )
