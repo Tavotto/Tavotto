@@ -135,7 +135,12 @@ def installed_render_stages(
 
 
 def installed_panel_edits(
-    slot: Path, panel: str, *, title_size: float | None = None, require_new_redraw: bool = False
+    slot: Path,
+    panel: str,
+    *,
+    title_size: float | None = None,
+    require_new_redraw: bool = False,
+    facts: dict | None = None,
 ) -> list[dict]:
     """Read the actual disk copy after closing. A panel alone does not prove its edits survived."""
     doc = json.loads(slot.read_text(encoding="utf-8"))
@@ -151,12 +156,19 @@ def installed_panel_edits(
         # The cold fixture is a Type 3 PDF. Entry redraw adds the savefig marker.
         # ADR 0241 expands centering only for a redrawn panel in a glyph project.
         # Old installed versions can still be waiting for automatic font repair.
+        glyph = doc.get("textBoxCentering") == "glyph"
+        frame = {"gid": "figure", "prop": "frame", "value": "savefig"}
+        centering = {"gid": "figure", "prop": "text_box_centering", "value": "glyph"}
+        if facts is not None:
+            facts.update(
+                glyph_project=glyph,
+                frame=frame in edits,
+                glyph=centering in edits,
+                count=len(edits),
+            )
         if not edits and not require_new_redraw:
             return edits
-        glyph = doc.get("textBoxCentering") == "glyph"
-        expected = [{"gid": "figure", "prop": "frame", "value": "savefig"}]
-        if glyph:
-            expected.append({"gid": "figure", "prop": "text_box_centering", "value": "glyph"})
+        expected = [frame, centering] if glyph else [frame]
         if (require_new_redraw and not glyph) or edits != expected:
             raise ValueError("Saved automatic redraw does not match the project")
     else:
@@ -210,13 +222,22 @@ def installed_cold_summary(rows: list[dict], requested: int, *, require_selectio
         "response_to_ready_ms",
         *_STAGES,
     )
-    samples: dict[str, list] = {key: [] for key in keys}
+    completed: dict[str, list] = {key: [] for key in keys}
+    failed_after_timing: dict[str, list] = {key: [] for key in keys}
     failed, late, unconfirmed = [], [], []
     for r in sorted(rows, key=lambda row: row["ordinal"]):
         i = r["ordinal"]
+        samples = completed
         if r.get("ok") is not True or r.get("stage") != "complete":
             failed.append(i)
-            continue
+            # Only this stage follows all clock, visibility and shutdown checks.
+            # Keep its timings visible without treating persistence as successful.
+            if r.get("stage") != "saved_panel" or r.get("ok") is not False:
+                continue
+            # Older series checked the panel before reading the script clock.
+            if "stages" not in r and "excluding_script_ms" not in r:
+                continue
+            samples = failed_after_timing
         total = r["observed_ms"]
         script = r["stages"]["script_exec_ms"]
         dom = r["dom"]
@@ -270,7 +291,8 @@ def installed_cold_summary(rows: list[dict], requested: int, *, require_selectio
         "failed": failed,
         "ready_on_attach": late,
         "unconfirmed_first_response": unconfirmed,
-        "ms": {k: timing_distribution(v) for k, v in samples.items()},
+        "ms": {k: timing_distribution(v) for k, v in completed.items()},
+        "timed_ms": {k: timing_distribution(completed[k] + failed_after_timing[k]) for k in keys},
     }
 
 

@@ -567,7 +567,10 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
         # Persist valid clocks even when the separate disk check below fails.
         row["stage"] = "saved_panel"
-        saved = installed_panel_edits(slot, panel, require_new_redraw=_CI_BUILD)
+        row["saved_redraw"] = {}
+        saved = installed_panel_edits(
+            slot, panel, require_new_redraw=_CI_BUILD, facts=row["saved_redraw"]
+        )
         row["saved_override_count"] = len(saved)
         row.update(stage="complete", ok=True)
     finally:

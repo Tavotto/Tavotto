@@ -702,6 +702,28 @@ def test_installed_cold_summary_uses_each_launch_and_keeps_failures():
         "max": 24,
     }
     assert active["ms"]["launch_to_selection_ms"]["p95"] == 4240
+    # A saved-panel failure after valid clocks still counts in the denominator.
+    # Preserve both views so a late failure cannot remove a slow measurement.
+    disk_failure = dict(
+        selected[-1],
+        stage="saved_panel",
+        observed_ms=5555,
+        excluding_script_ms=5455,
+        selection={"at": 3200, "responseMs": 150, "hit": True},
+    )
+    mixed = installed_cold_summary([*selected[:-1], disk_failure], 4, require_selection=True)
+    assert mixed["failed"] == [0] and mixed["complete"] == 3
+    assert mixed["ms"] == active["ms"]
+    assert mixed["timed_ms"]["observed_ms"]["n"] == 4
+    assert mixed["timed_ms"]["excluding_script_ms"]["p95"] == 5455
+    assert mixed["timed_ms"]["first_selection_ms"]["p95"] == 150
+    assert active["timed_ms"] == active["ms"]
+    legacy = dict(disk_failure)
+    del legacy["stages"], legacy["excluding_script_ms"]
+    prior = installed_cold_summary([*selected[:-1], legacy], 4, require_selection=True)
+    assert prior["timed_ms"] == active["ms"] and prior["failed"] == [0]
+    with pytest.raises(ValueError, match="Invalid launch clocks"):
+        installed_cold_summary([*selected[:-1], dict(disk_failure, observed_ms=9999)], 4)
     for invalid in (
         slow,
         dict(selected[0], dom=dict(slow["dom"], modalAtFirst=True)),
@@ -839,6 +861,13 @@ def test_installed_cold_copy_must_match_the_project_redraw_and_have_no_user_edit
         save(mode, edits)
         with pytest.raises(ValueError, match="automatic redraw"):
             installed_panel_edits(slot, "p", require_new_redraw=True)
+    # Artifacts can distinguish a missing marker from an extra edit without
+    # recording the figure content, panel id, project name or user text.
+    save("glyph", [frame, {"gid": "user text", "prop": "text", "value": "private"}])
+    facts = {}
+    with pytest.raises(ValueError, match="automatic redraw"):
+        installed_panel_edits(slot, "p", require_new_redraw=True, facts=facts)
+    assert facts == {"glyph_project": True, "frame": True, "glyph": False, "count": 2}
 
 
 def test_installed_saved_title_belongs_to_one_panel_on_disk(tmp_path):
