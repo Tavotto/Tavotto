@@ -52,6 +52,8 @@ import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
+import { useAiStore } from '@/store/aiStore'
+import { currentProjectId } from '@/lib/session'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { EmptyLine } from '../ui/EmptyLine'
@@ -429,6 +431,8 @@ export function AssetBrowser() {
   const activeCap = activeItem?.kind === 'file' ? activeItem.panel.capability : undefined
   const activeForeign = activeCap?.foreign_source ?? null
   const activeName = activeItem ? (activeItem.kind === 'file' ? fileName(activeItem.panel.id) : runtimeAssetName(activeItem.asset)) : ''
+  const activePanel = activeItem?.kind === 'file' ? activeItem.panel : undefined
+  const runAssetAi = useCallback(async (prompt: string) => { if (!activePanel?.script) return; const ai = useAiStore.getState(); await ai.start({ project: currentProjectId(), generation: ai.generation, prompt, fileId: activePanel.id, panelId: activePanel.id, gid: null, label: activeName || null, scope: 'figure', target: activeName, overrides: [], canvas: null, script: activePanel.script }) }, [activePanel, activeName])
 
   const focusId = items.some((it) => itemId(it) === activeId)
     ? activeId
@@ -469,7 +473,7 @@ export function AssetBrowser() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-3 pt-2"><MaterialLibrary /><TemplateLibrary /></div>
+      <div className="px-3 pt-2"><MaterialLibrary activePanel={activePanel} onApply={(p) => runAssetAi(`仅修改当前脚本的配色，不改变数据、图表类型、布局、坐标轴和输出路径。将科研配色 ${p.name} 应用于颜色序列：${p.colors.join(', ')}。`)} /><TemplateLibrary activePanel={activePanel} onReplicate={(t) => runAssetAi(`以 ${t.name}（${t.description}）为视觉模板，基于当前脚本和原有数据生成新的脚本副本。不得覆盖原脚本，仅调整绘图实现并注册为新的可编辑素材。`)} /></div>
       {/* 两颗同权重的图标钮（筛选 / 刷新）进标题行的动作槽（2026-10-07 设计审计 §10.3）；
           「只看可编辑」从这里的图标钮换成了搜索框下那排胶囊——藏在图标里没人找得到。都是 IconButton：28px、透明底、hover 才浮出，名字与气泡同一份；
           图标走默认的 16px——与面板头的钉、画布页的「+」同一档（左栏审计 L13） */}
