@@ -539,12 +539,6 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         finally:
             row["save_clicked"] = desktop_app.close_save_clicked
         assert not desktop_app.leftovers()
-        row["stage"] = "saved_panel"
-        saved = installed_panel_edits(slot, panel)
-        row["saved_override_count"] = len(saved)
-        # No manual edits in this case. Automatic font repair can finish
-        # before the close or still be pending. Check the actual edit when present.
-        assert saved in ([], [{"gid": "figure", "prop": "frame", "value": "savefig"}])
         # Read only this test's isolated app log, after the process and children exit.
         # The script-free setup launch cannot supply a render for this stem.
         row["stage"] = "timings"
@@ -552,6 +546,10 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
             desktop_app.data_dir, "Fig1_kinetics", row["observed_ms"], require_phases=_CI_BUILD
         )
         row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
+        # Persist valid clocks even when the separate disk check below fails.
+        row["stage"] = "saved_panel"
+        saved = installed_panel_edits(slot, panel, require_new_redraw=_CI_BUILD)
+        row["saved_override_count"] = len(saved)
         row.update(stage="complete", ok=True)
     finally:
         if target and row["stage"] in {"isolate", "start", "canvas"}:

@@ -134,7 +134,9 @@ def installed_render_stages(
     raise ValueError("Missing measured render")
 
 
-def installed_panel_edits(slot: Path, panel: str, *, title_size: float | None = None) -> list[dict]:
+def installed_panel_edits(
+    slot: Path, panel: str, *, title_size: float | None = None, require_new_redraw: bool = False
+) -> list[dict]:
     """Read the actual disk copy after closing. A panel alone does not prove its edits survived."""
     doc = json.loads(slot.read_text(encoding="utf-8"))
     (saved,) = [
@@ -145,7 +147,19 @@ def installed_panel_edits(slot: Path, panel: str, *, title_size: float | None = 
     edits = saved.get("overrides", [])
     if not isinstance(edits, list):
         raise ValueError("Invalid saved edits")
-    if title_size is not None:
+    if title_size is None:
+        # The cold fixture is a Type 3 PDF. Entry redraw adds the savefig marker.
+        # ADR 0241 expands centering only for a redrawn panel in a glyph project.
+        # Old installed versions can still be waiting for automatic font repair.
+        if not edits and not require_new_redraw:
+            return edits
+        glyph = doc.get("textBoxCentering") == "glyph"
+        expected = [{"gid": "figure", "prop": "frame", "value": "savefig"}]
+        if glyph:
+            expected.append({"gid": "figure", "prop": "text_box_centering", "value": "glyph"})
+        if (require_new_redraw and not glyph) or edits != expected:
+            raise ValueError("Saved automatic redraw does not match the project")
+    else:
         sizes = [
             edit["value"]
             for edit in edits

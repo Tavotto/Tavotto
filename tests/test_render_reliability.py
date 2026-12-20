@@ -803,6 +803,44 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
         installed_render_stages(tmp_path, "line", 901)
 
 
+def test_installed_cold_copy_must_match_the_project_redraw_and_have_no_user_edits(tmp_path):
+    from support.installed_render import installed_panel_edits
+
+    slot = tmp_path / "cold.json"
+    frame = dict(gid="figure", prop="frame", value="savefig")
+    glyph = dict(gid="figure", prop="text_box_centering", value="glyph")
+
+    def save(mode, edits):
+        panel = dict(id="p", type="panel", fileId="Fig1_kinetics.pdf", overrides=edits)
+        doc = {"canvases": [{"objects": [panel]}]}
+        if mode is not None:
+            doc["textBoxCentering"] = mode
+        slot.write_text(json.dumps(doc), encoding="utf-8")
+
+    for mode in (None, "layout", "future", "glyph"):
+        expected = [frame, glyph] if mode == "glyph" else [frame]
+        save(mode, expected)
+        assert installed_panel_edits(slot, "p") == expected
+        for wrong in (
+            [frame] if mode == "glyph" else [frame, glyph],
+            [glyph],
+            [glyph, frame],
+            [frame, glyph, glyph],
+            [frame, dict(glyph, value="layout")],
+            [dict(frame, value="figsize")],
+            [*expected, dict(gid="axes_0.title", prop="fontsize", value=14)],
+        ):
+            save(mode, wrong)
+            with pytest.raises(ValueError, match="automatic redraw"):
+                installed_panel_edits(slot, "p")
+    save("glyph", [frame, glyph])
+    assert installed_panel_edits(slot, "p", require_new_redraw=True) == [frame, glyph]
+    for mode, edits in ((None, [frame]), ("layout", [frame]), ("glyph", []), (None, [])):
+        save(mode, edits)
+        with pytest.raises(ValueError, match="automatic redraw"):
+            installed_panel_edits(slot, "p", require_new_redraw=True)
+
+
 def test_installed_saved_title_belongs_to_one_panel_on_disk(tmp_path):
     from support.installed_render import installed_panel_edits
 
