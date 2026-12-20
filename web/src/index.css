@@ -1058,9 +1058,9 @@
 
 /* 指针操作之后的程序化 focus 不画环（2026-10-31 UI 审计 D4，`lib/inputModality`）：WebKit 在鼠标点击之后，
    经 Enter 进图内编辑 / 菜单关闭还焦点这类程序化 focus 仍会让 :focus-visible 成立。
-   `data-input-modality` 只在指针按下时是 pointer、Tab / 方向键时回到 keyboard；没有它（启动后无指针操作）一切照旧。
+   指针操作只标记当前有焦点的元素。Tab / 方向键撤销这个标记，键盘焦点环照常显示。
    不用 `!important`：未分层的规则本来就压过 utilities 层。 */
-:root[data-input-modality='pointer'] :focus-visible {
+:root [data-pointer-focus]:focus-visible {
   outline: none;
 }
 
