@@ -404,6 +404,90 @@ def cases():
         yield "WindowHandoff", tag, base | change, inv, "Settles", result
 
     base = dict(
+        FlushInput=True,
+        CheckWrite=True,
+        CheckSecond=True,
+        WaitTrial=True,
+        SaveRepair=True,
+        CheckEdit=True,
+        CheckTxn=True,
+        CheckLoad=True,
+        CheckProject=True,
+        CheckAfter=True,
+        BoundAttempts=True,
+        Detach=True,
+        Deadline=True,
+        StayOnTimeout=True,
+        KeepSuccess=True,
+    )
+    inv = (
+        "InputHandled OwnDocument Bound BaseWritten TrialSettled RepairWritten Released NormalClose"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("unfinished-input", dict(FlushInput=False), "InputHandled"),
+        ("earlier-saved", dict(CheckWrite=False), "BaseWritten"),
+        ("late-failure", dict(CheckSecond=False), "RepairWritten"),
+        ("early-close", dict(WaitTrial=False), "TrialSettled"),
+        ("unsaved-redraw", dict(SaveRepair=False), "RepairWritten"),
+        ("later-edit", dict(CheckEdit=False), "OwnDocument"),
+        ("new-gesture", dict(CheckTxn=False), "OwnDocument"),
+        ("reopen", dict(CheckLoad=False), "OwnDocument"),
+        ("project-return", dict(CheckProject=False), "OwnDocument"),
+        ("late-switch", dict(CheckAfter=False), "OwnDocument"),
+        ("retry-save", dict(BoundAttempts=False), "Bound"),
+        ("leaked-listener", dict(Detach=False), "Released"),
+        ("no-deadline", dict(Deadline=False), "Settles"),
+        ("close-on-timeout", dict(StayOnTimeout=False), "TrialSettled"),
+        ("always-stay", dict(KeepSuccess=False), "NormalClose"),
+    ]:
+        yield "CloseRedraw", tag, base | change, inv, "Settles", result
+
+    base = dict(
+        GuardProject=True,
+        CheckConflict=True,
+        CheckReceipt=True,
+        CheckConsent=True,
+        CheckEdit=True,
+        CheckLoad=True,
+        CheckProject=True,
+        CheckKey=True,
+        CheckBytes=True,
+        CheckPriority=True,
+        CheckTemplate=True,
+        RecheckDisk=True,
+        LateOwner=True,
+        AllowOpen=True,
+        Dispatch=True,
+        GuardHidden=True,
+        SettleDisplaced=True,
+        SeparateConsent=True,
+    )
+    inv = "SafeExit NoLaterEdit SelectedSource NoEarlyEffects CanOpen"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("project-ignores-flush", dict(GuardProject=False), "SafeExit"),
+        ("conflict-and-full", dict(CheckConflict=False), "SafeExit"),
+        ("other-write", dict(CheckReceipt=False), "SafeExit"),
+        ("ignore-cancel", dict(CheckConsent=False), "SafeExit"),
+        ("pending-edit", dict(CheckEdit=False), "NoLaterEdit"),
+        ("reopen", dict(CheckLoad=False), "NoLaterEdit"),
+        ("project-return", dict(CheckProject=False), "NoLaterEdit"),
+        ("shifted-slot", dict(CheckKey=False), "SelectedSource"),
+        ("same-time", dict(CheckBytes=False), "SelectedSource"),
+        ("new-primary", dict(CheckPriority=False), "SelectedSource"),
+        ("unknown-progress", dict(CheckTemplate=False), "SelectedSource"),
+        ("late-progress", dict(RecheckDisk=False), "SelectedSource"),
+        ("early-owner", dict(LateOwner=False), "NoEarlyEffects"),
+        ("refuse-all", dict(AllowOpen=False), "CanOpen"),
+        ("no-disk-result", dict(Dispatch=False), "Settles"),
+        ("invisible-question", dict(GuardHidden=False), "Settles"),
+        ("replaced-question", dict(SettleDisplaced=False), "Settles"),
+        ("borrow-answer", dict(SeparateConsent=False), "SafeExit"),
+    ]:
+        yield "LeaveDocument", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,
