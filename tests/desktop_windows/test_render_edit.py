@@ -566,7 +566,25 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         row["stage"] = "verify build"
         _prove_install(desktop_app, d, row)
         row["stage"] = "autosave"
-        panel = d.js("return document.querySelector('[data-element-svg]')?.dataset.elementSvg")
+        # Reuse the existing panel lookup after both event clocks. Capture only
+        # same-origin transport times. A response end is not a DOM commit.
+        snapshot = d.js("""
+            const s = window.__dwFirstSelection;
+            const renders = performance.getEntriesByType('resource').filter(r => {
+                const u = new URL(r.name);
+                return u.origin === location.origin && u.pathname === '/api/engine/render'
+                    && r.responseEnd > window.__dwColdOpen.seen.first;
+            });
+            return {
+                panel: document.querySelector('[data-element-svg]')?.dataset.elementSvg,
+                down: s.at - s.responseMs,
+                up: Number.isFinite(s.upMs) ? s.at - s.responseMs + s.upMs : null,
+                observed: performance.now(),
+                renders: renders.map(r => [r.startTime, r.responseEnd]),
+            };
+        """)
+        panel = snapshot.pop("panel", None)
+        row["after_first"] = snapshot
         assert panel
         slot = wait_on_disk(desktop_app.data_dir, panel)
         row["stage"] = "close"
