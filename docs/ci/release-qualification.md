@@ -74,7 +74,7 @@
 
 **当前耐久资格**由 [`_lab-qualification.yml`](../../.github/workflows/_lab-qualification.yml) 按输入档位执行。
 `main` 跑 100 轮，`nightly` 跑 500 轮。`weekly` 和 `release` 都跑 **1,000 轮**，
-另加至少 **8 小时**连续浏览器混合测试。两个作业都要成功，单独后端通过不能取得完整资格。
+另加至少 **8 小时**连续浏览器混合测试。同一作业内的两段都要成功，单独后端通过不能取得完整资格。
 具体派发方式看 [实验室入口](../../.github/workflows/lab-ci.yml) 与 [发行入口](../../.github/workflows/release.yml)。
 有资格定义也要有可用的受信执行机和实际成功的报告。手动派发、托管机短测和等待分配执行机均不能替代长测。
 
@@ -325,7 +325,7 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 
 ### 浏览器混合耐久测试 `browser_soak.py`
 
-`weekly` 和 `release` 档在 `qualify` 成功后，再用同一 SHA 的源码构建一次带测试入口的前端。
+`weekly` 和 `release` 档的 `qualify` 在常规检查通过后，从同一 SHA 的干净副本构建带测试入口的前端。
 只在独立测试进程中挂本地路由，沿用应用认证和常规渲染路径。Chromium 不接调试器。
 这个作业测 Linux 源码版在浏览器中的表现。安装包、原生窗口、拖拽和显示器的实测仍需单独验收。
 
@@ -340,9 +340,11 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 - 每轮末尾取 60 秒的稳定窗口，按轮取中位数。前后各 10 轮再取中位数，比较总 RSS、总 PSS、
   宿主、应用子进程和浏览器各自的 PSS，以及文件描述符、线程和进程数，增长上限 10%。
   PSS 每连续 10 轮取一组中位数，12 组始终递增同样失败。
-- 常驻机上一个作业分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
+- 第一阶段 180 分钟内完成，整个作业上限 750 分钟。连续测试分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
   最后检查进程退出码、受测 SHA 和正式报告。短测 `--smoke` 只检查接线，不能取得资格。
   作业退出或取消时按本轮独立目录请求停止，上传 `browser-soak-*` 中的报告和两份逐次记录。
+- GitHub 托管的 bundled 版本矩阵还会做两轮浏览器短测，检查编辑、恢复与保存，留存 `browser-recovery-*`。
+  只把短测的错误作为日常回归信号，报告中的 `qualified` 始终为假。执行机与回收边界见[受信 runner](self-hosted-runner.md#10-release-档的按需竞价机)。
 
 ### 性能回归 `benchmark.py`
 
@@ -423,8 +425,8 @@ ci-infra lab-qualification.yml
       ├── slow 用例 / 升级 N-1 → 候选 / 完整 golden + 视觉回归
       ├── **CompatBench 全量（--gate release：任何 product_bug 都红）**
       ├── 1,000 轮 soak + 稳定性与泄漏检测
-      └── 性能回归（不写基线）
-    browser-soak（同一提交，独立受信执行机，连续 8 小时）
+      ├── 性能回归（不写基线）
+      └── 浏览器耐久验证（同一受信作业、同一提交、独立目录，连续 8 小时）
     report（GitHub 托管）——给 SHA 打 commit status `lab/release`；
       **release 且绿** → gh workflow run release-publish.yml -R Tavotto/Tavotto -r main
                           -f sha -f source_run_id -f lab_run_id=<本 run> -f publish -f ack_open_blockers -f pypi_target
@@ -474,7 +476,7 @@ lab 侧只有 `contents: read`；签发能力（Release 写权限、PyPI OIDC、
 版本，就是没有这道门的代价。
 
 切两段之后 ack 随载荷经 ci-infra 原样传回第二段，`trust2` 对着**此刻** open 的
-清单再跑一次同一个脚本：lab 跑的那一两个小时里新开的 blocker 会让第二段停在
+清单再跑一次同一个脚本：lab 验证期间新开的 blocker 会让第二段停在
 trust2，而不是无声发出去。第二段**不新增签字入口**——要签新 blocker，从第一段
 用 `workflow_dispatch(ref=<同一 SHA>, ack_open_blockers=…)` 重来。
 

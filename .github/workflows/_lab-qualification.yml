@@ -94,11 +94,9 @@ jobs:
   qualify:
     # 发行档（mode=release）跑在 ci-infra 按需开的竞价机上（标签 tavotto-lab-spot，
     # JIT runner、跑完一个 job 即注销；见 docs/ci/self-hosted-runner.md「release 档的按需竞价机」）；
-    # 其余档位仍是常驻 VM（tavotto-lab）。两个数组都必须是字面量——合同测试按字面量展开。
-    runs-on: ${{ fromJSON(inputs.mode == 'release' && '["self-hosted","linux","x64","tavotto-lab-spot"]' || '["self-hosted","linux","x64","tavotto-lab"]') }}
-    timeout-minutes: 180
-    outputs:
-      soak-fonts: ${{ steps.soak-fonts.outputs.artifact-id }}
+    # 发行只匹配本次运行和尝试号。日常档不占用发行机器。
+    runs-on: ${{ fromJSON(inputs.mode == 'release' && format('["self-hosted","linux","x64","tavotto-lab-spot","tavotto-lab-spot-{0}-{1}"]', github.run_id, github.run_attempt) || '["self-hosted","linux","x64","tavotto-lab"]') }}
+    timeout-minutes: ${{ (inputs.mode == 'weekly' || inputs.mode == 'release') && 750 || 180 }}
     concurrency:
       # **每条调用链一个槽，两条链绝不共用。**
       # `github.workflow` 在可复用 workflow 里取的是**调用方**的名字，
@@ -123,6 +121,7 @@ jobs:
       cancel-in-progress: false
     env:
       LAB_MODE: ${{ inputs.mode }}
+      TARGET_SHA: ${{ inputs.sha }}
       # **被验的代码来自哪个仓库**——脚本里一切「我在哪个仓库」的判断都读它
       # （`scripts/ci/_common.source_repository`，顺序：显式源仓库 > 运行仓库 > 默认）。
       # 被 ci-infra 跨仓库调用时 `GITHUB_REPOSITORY` / `GITHUB_SHA` / `GITHUB_REF` 说的是
@@ -146,7 +145,11 @@ jobs:
       # 上一轮的 junit 会被当成这一轮的。放在 checkout 之前：它不需要源码树，而 checkout 是
       # 第一个可失败步骤。
       - name: 清掉上一轮的分片产物
-        run: rm -f "$RUNNER_TEMP"/pytest-shard-* "$RUNNER_TEMP"/seq-shard-*
+        id: begin
+        run: |
+          set -euo pipefail
+          python3 -c 'import time; print("monotonic=", time.clock_gettime(time.CLOCK_MONOTONIC), sep="")' >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP"/pytest-shard-* "$RUNNER_TEMP"/seq-shard-*
 
       - uses: actions/checkout@v5
         with:
@@ -154,6 +157,7 @@ jobs:
           repository: Tavotto/Tavotto
           # 只认 trust-check 验过的那个 SHA。**不要**改回分支名。
           ref: ${{ inputs.sha }}
+          persist-credentials: false
           clean: true
 
       - name: 开跑前体检
@@ -407,18 +411,6 @@ jobs:
             fi
           done
           exit "$fail"
-
-      # 跨机交接本轮验过的同一套字体（含许可证）。发行时来自候选 wheel，
-      # 长测机无需另连字体源。使用产物 ID，单独重跑后续 job 也不会误用别轮的包。
-      - name: 留下混合耐久测试所用字体
-        id: soak-fonts
-        if: inputs.mode == 'weekly' || inputs.mode == 'release'
-        uses: actions/upload-artifact@v6
-        with:
-          name: soak-fonts-${{ github.run_id }}-${{ github.run_attempt }}
-          path: src/tavotto/resources/fonts/
-          if-no-files-found: error
-          retention-days: 3
 
       # 发行档不跑：这七条命令 ci.yml 的 frontend / frontend-test / workerd 三个 job 在
       # 合并组里对同一棵树逐条跑过（维护者 2026-12-19 同意去掉）。那边哪条没了，
@@ -680,53 +672,38 @@ jobs:
         if: always()
         run: rm -rf "$TAVOTTO_CI_STATE_ROOT/tmp/venv-run-${GITHUB_RUN_ID}"
 
-  # 竞价机只为原来的发行资格 job 服务，不能容纳连续 8 小时的测试。
-  # 常驻机按 job 独占。此处是同一 SHA 的源码和浏览器，安装包门禁仍由 qualify 负责。
-  browser-soak:
-    needs: qualify
-    if: inputs.mode == 'weekly' || inputs.mode == 'release'
-    runs-on: [self-hosted, linux, x64, tavotto-lab]
-    timeout-minutes: 570
-    env:
-      LAB_MODE: ${{ inputs.mode }}
-      FONT_ARTIFACT_ID: ${{ needs.qualify.outputs.soak-fonts }}
-      TARGET_SHA: ${{ inputs.sha }}
-      TAVOTTO_SOURCE_REPOSITORY: Tavotto/Tavotto
-      TAVOTTO_CI_STATE_ROOT: ${{ vars.LAB_CI_STATE_ROOT || '/srv/tavotto-ci' }}
-      TZ: UTC
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-      PYTHONHASHSEED: "0"
-      MPLBACKEND: Agg
-      OMP_NUM_THREADS: "1"
-      OPENBLAS_NUM_THREADS: "1"
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          repository: Tavotto/Tavotto
-          ref: ${{ inputs.sha }}
-          persist-credentials: false
-          clean: true
-
+      # 发行用 JIT runner 只接一个任务。长测必须在同一作业中继续，不占第二台机器。
+      # 源码、浏览器、环境和报告独立，沿用本轮已验证的字体。任一阶段失败都不授予资格。
       - name: 核查受测版本并分配独立目录
         id: scratch
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        env:
+          STARTED: ${{ steps.begin.outputs.monotonic }}
+          GITHUB_TOKEN: ""
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          import os, time
+          elapsed = time.clock_gettime(time.CLOCK_MONOTONIC) - float(os.environ["STARTED"])
+          if not 0 <= elapsed <= 180 * 60:
+              raise SystemExit("Main qualification exceeded its 180 minute budget")
+          PY
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
-          [[ "$FONT_ARTIFACT_ID" =~ ^[0-9]+$ ]]
-          python3 scripts/ci/lab_preflight.py --mode "$LAB_MODE" --reap-stale
           root=$(mktemp -d "$RUNNER_TEMP/tavotto-browser-XXXXXXXX")
+          git clone -q --no-checkout --no-hardlinks . "$root/source"
+          git -C "$root/source" checkout -q --detach "$TARGET_SHA"
+          test "$(git -C "$root/source" rev-parse HEAD)" = "$TARGET_SHA"
+          cp -R src/tavotto/resources/fonts "$root/source/src/tavotto/resources/"
           echo "dir=$root" >> "$GITHUB_OUTPUT"
           echo "SOAK_ROOT=$root" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$root/browsers" >> "$GITHUB_ENV"
 
-      - uses: actions/download-artifact@v7
-        with:
-          artifact-ids: ${{ needs.qualify.outputs.soak-fonts }}
-          merge-multiple: true
-          path: src/tavotto/resources/fonts/
-
       - name: 构建专用测试页面和常规渲染进程
+        id: browser-build
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        env:
+          GITHUB_TOKEN: ""
         run: |
           set -euo pipefail
           python3 -m venv "$SOAK_ROOT/venv"
@@ -748,15 +725,28 @@ jobs:
       # 一个 step 最长 360 分钟。跨 step 延续同一进程，后半段必须读到
       # 真实退出码和本 SHA 的完整报告，任何中断都不能凭前半段判通过。
       - name: 启动并观察前四小时
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
         timeout-minutes: 265
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          GITHUB_TOKEN: ""
         run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" first "$BROWSER_BIN"
 
       - name: 继续同一会话直至完成八小时并核对报告
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
         timeout-minutes: 300
+        env:
+          GITHUB_TOKEN: ""
         run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" finish
 
       - name: 中断时通知本轮测试正常退出
         if: always() && steps.scratch.outputs.dir != ''
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        env:
+          GITHUB_TOKEN: ""
         run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" stop
 
       - name: 保存计时、资源采样与验收结论

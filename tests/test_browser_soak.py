@@ -264,38 +264,123 @@ def test_nightly_runs_the_short_browser_recovery_on_the_bundled_runtime():
     }
 
 
-def test_release_and_weekly_use_a_continuous_session_on_the_trusted_machine():
+def test_release_and_weekly_qualify_on_one_runner_in_one_continuous_session():
     import shlex
 
     import yaml
 
     workflow = mix.ROOT / ".github/workflows/_lab-qualification.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-    job = jobs["browser-soak"]
-    assert job["needs"] == "qualify"
-    assert job["if"] == "inputs.mode == 'weekly' || inputs.mode == 'release'"
-    assert job["runs-on"] == ["self-hosted", "linux", "x64", "tavotto-lab"]
-    assert job["timeout-minutes"] > 480
+    # 竞价机只接一个 job。拆出第二个 job 会等到已退役的常驻机。
+    assert set(jobs) == {"qualify"}
+    job = jobs["qualify"]
+    gate = "inputs.mode == 'weekly' || inputs.mode == 'release'"
+    assert job["timeout-minutes"] == "${{ (" + gate + ") && 750 || 180 }}"
     assert not job.get("continue-on-error")
     assert job["env"]["TARGET_SHA"] == "${{ inputs.sha }}"
-    (checkout,) = [
-        s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")
-    ]
+    steps = job["steps"]
+    (checkout,) = [s["with"] for s in steps if s.get("uses", "").startswith("actions/checkout@")]
     assert checkout["repository"] == "Tavotto/Tavotto"
     assert checkout["ref"] == job["env"]["TARGET_SHA"]
     assert not checkout["persist-credentials"]
+    isolated = "${{ steps.scratch.outputs.dir }}/source"
+    (scratch,) = [s for s in steps if s.get("id") == "scratch"]
+    assert scratch["if"] == gate and not scratch.get("continue-on-error")
+    (build,) = [s for s in steps if s.get("id") == "browser-build"]
+    assert build["if"] == gate and not build.get("continue-on-error")
+    assert build["working-directory"] == isolated
+    assert steps.index(build) == steps.index(scratch) + 1
     calls = []
-    for step in job["steps"]:
-        assert not step.get("continue-on-error")
+    for step in steps[steps.index(build) + 1 :]:
         argv = shlex.split(step.get("run", ""))
         if argv[:2] == ["bash", "scripts/ci/browser_soak_job.sh"]:
+            assert not step.get("continue-on-error")
+            assert step["working-directory"] == isolated
             assert argv[2] == "$SOAK_ROOT"
             if argv[3] != "stop":
-                assert "if" not in step and 240 < step["timeout-minutes"] <= 360
+                assert step["if"] == gate and 240 < step["timeout-minutes"] <= 360
+                assert step["env"]["GITHUB_TOKEN"] == ""
             else:
-                assert "always()" in step["if"]
+                assert step["if"] == "always() && steps.scratch.outputs.dir != ''"
             calls.append(argv[3:])
     assert calls == [["first", "$BROWSER_BIN"], ["finish"], ["stop"]]
+    (report,) = [s for s in steps if s.get("with", {}).get("name", "").startswith("browser-soak-")]
+    assert report["if"] == "always() && steps.scratch.outputs.dir != ''"
+    assert not report.get("continue-on-error")
+    assert report["with"]["if-no-files-found"] == "error"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Bash Actions step on Linux")
+def test_long_run_uses_clean_source_and_only_this_attempts_verified_fonts(tmp_path):
+    """Exercise the workflow commands against a detached shallow checkout, with no remote access."""
+    import os
+    import subprocess
+    import time
+
+    import yaml
+
+    workflow = mix.ROOT / ".github/workflows/_lab-qualification.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["qualify"]["steps"]
+    (begin,) = [step["run"] for step in steps if step.get("id") == "begin"]
+    (isolate,) = [step["run"] for step in steps if step.get("id") == "scratch"]
+    source = tmp_path / "short tests"
+    output, env_file = tmp_path / "output", tmp_path / "environment"
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_ALLOW_PROTOCOL": "file",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_ENV": str(env_file),
+        "RUNNER_TEMP": str(tmp_path),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+
+    def git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, env=env, encoding="utf-8").strip()
+
+    entry = Path("src/tavotto/resources/marker")
+    repo = tmp_path / "local"
+    (repo / entry).parent.mkdir(parents=True)
+    git(repo, "init", "-q")
+    (repo / entry).write_bytes(b"measured")
+    git(repo, "add", str(entry))
+    git(repo, "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "commit", "-qm", "input")
+    sha = git(repo, "rev-parse", "HEAD")
+    git(tmp_path, "clone", "-q", "--depth=1", repo.as_uri(), str(source))
+    git(source, "checkout", "--detach", "-q", sha)
+    (source / entry).write_bytes(b"changed by another test")
+    fonts = entry.parent / "fonts"
+    (source / fonts).mkdir()
+    (source / fonts / "license").write_bytes(b"candidate")
+    (source / "stale").touch()
+
+    def run(code, **extra):
+        return subprocess.run(
+            ["bash", "-c", code], cwd=source, env={**env, **extra}, capture_output=True
+        )
+
+    assert run(begin).returncode == 0
+    (key, started) = output.read_text().strip().split("=")
+    assert key == "monotonic"
+    assert (
+        run(
+            isolate, STARTED=str(time.clock_gettime(time.CLOCK_MONOTONIC) - 10801), TARGET_SHA=sha
+        ).returncode
+        != 0
+    )
+    assert run(isolate, STARTED=started, TARGET_SHA="a" * 40).returncode != 0
+    assert not env_file.exists() and "dir=" not in output.read_text()
+    result = run(isolate, STARTED=started, TARGET_SHA=sha)
+    assert result.returncode == 0, result.stderr
+    values = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+    root = Path(values["SOAK_ROOT"])
+    assert root.parent == tmp_path and f"dir={root}" in output.read_text().splitlines()
+    assert git(root / "source", "rev-parse", "HEAD") == sha
+    assert (root / "source" / entry).read_bytes() == b"measured"
+    assert (root / "source" / fonts / "license").read_bytes() == b"candidate"
+    assert not (root / "source/stale").exists()
+    assert (source / entry).read_bytes() == b"changed by another test"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux-only Actions job")
