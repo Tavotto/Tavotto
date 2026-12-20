@@ -69,8 +69,16 @@ R_ONLY_TOOLS: frozenset[str] = frozenset(
 )
 
 
+#: 宿主里的修复会话（ADR 0248 §五）不给的工具：`pick_file` 要弹 Tavotto 自己的系统选择框、`prepare_diagnostics` 的「发送」卡
+#: 只有桌面对话框能落成真上传（宿主答「已发送」就是谎报；问题反馈留给 ADR 0248 第 11 期）、`convert_script` 的交接记录在宿主里没人接
+#: （「转成可编辑」开放给宿主是第 3 期）。
+HOST_WITHHELD: frozenset[str] = frozenset({"pick_file", "prepare_diagnostics", "convert_script"})
+
+
 def offered(name: str, ctx) -> bool:
     """这个工具在本会话里给不给模型（与档位放行是两件事：档位管「能不能做」，这里管「这类会话用不用得上」）。"""
+    if getattr(ctx, "host", False) and name in HOST_WITHHELD:
+        return False
     if getattr(ctx, "r_runtime", None) is not None:
         return name in R_SESSION_TOOLS
     return name not in R_ONLY_TOOLS
@@ -189,6 +197,12 @@ class FixContext:
     package_check_approved: bool = False
     #: R 修复会话里用户已同意装 R 包（`install_r_packages` 每个会话第一次弹卡，ADR 0221 修订 §十二-2 维护者裁决的例外）
     r_install_approved: bool = False
+    #: 本会话里用户已批准过的「试跑校验」卡面（`try_run` 应用路径的整句话：运行方式、工作目录、写入模式都在里面）。
+    #: 同一句话不再问第二次；运行方式 / 工作目录一变，卡面就变，会再问（ADR 0239 D4-1）
+    run_verification_approved: set = field(default_factory=set)
+    #: R 修复会话里用户在一张「修复计划」卡上批准的范围（ADR 0239 D4-2）：`install` / `runtime` / `lock` 各一项，
+    #: 只写入由 `propose_fix(r_plan=…)` 展示给用户的那几项；三个 R 工具执行时各自逐项核对并取走，核不上就走原来的单项卡
+    r_plan_grant: dict = field(default_factory=dict)
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
     package_check: object | None = None
     #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
@@ -245,6 +259,16 @@ class FixContext:
     locale: str = ""
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
+    #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`）。
+    #: 读取范围：宿主会话 Tavotto 不限（`read_unrestricted`，Desk 卡 c-72ead3ca20），桌面 / CLI 会话保持原样
+    host: bool = False
+    #: 宿主会话：读取范围不限（只留凭据硬拦），见 `ReadScope(unrestricted=…)`；桌面 / CLI 不设
+    read_unrestricted: bool = False
+    #: 宿主里这一次调用已被用户点过头（`fixhost` 的两步确认：预览过同一份工具 + 参数）；只在 `call_tool` 那一次调用里为真，
+    #: `fixhost` 的 `ask` 据此对「批准」类卡片答 yes，其余一律不替用户答
+    host_confirmed: bool = False
+    #: 等别的进程装完环境时给界面报进度（`envfilelock`）：`fixsession` 接到会话活动上；None = 不报。参数是要显示的文字，空串 = 不再等
+    on_wait: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -255,6 +279,7 @@ class FixContext:
             env_prefixes=self.env_prefixes,
             extra_deny=self.extra_deny,
             case_insensitive=self.case_insensitive,
+            unrestricted=self.read_unrestricted,
         )
 
     @classmethod

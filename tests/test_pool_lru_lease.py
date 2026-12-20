@@ -135,6 +135,33 @@ def test_engine_attempt_retries_once_when_the_session_was_evicted_unsent(monkeyp
     assert len(calls) == 2 and len(fetched) == 1
 
 
+def test_engine_attempt_waits_for_the_undo_lease_before_retaking_the_session(monkeypatch):
+    """撤销受管安装收走会话时还握着环境租约（Codex #3107 P2）：重取要等它交接完，不是马上撞 `environment_mutating`。"""
+    from tavotto.engine import envlease
+
+    app_mod, fetched = _attempt_rig(monkeypatch)
+    old = _Stub()
+    old.python = "/envs/gen2/bin/python"
+    waits = []
+    monkeypatch.setattr(
+        envlease,
+        "wait_while_mutating",
+        lambda python, timeout: (waits.append((python, len(fetched))), True)[1],
+    )
+    calls = []
+
+    def action(worker, stem):
+        calls.append(worker)
+        if len(calls) == 1:
+            raise _evicted_error()
+        return {"ok": True}
+
+    _, _, result = app_mod._engine_attempt("id", old, "S", action)
+    assert result == {"ok": True}
+    assert waits == [(old.python, 0)]  # 先等交接、再重取
+    assert len(fetched) == 1
+
+
 def test_engine_attempt_does_not_retry_a_real_session_death(monkeypatch):
     app_mod, fetched = _attempt_rig(monkeypatch)
     dead = pool.WorkerError("died", "", code="session_dead")  # 没有 evicted 标记：真崩溃

@@ -26,6 +26,7 @@
     {"path": "tests/test_docs_only_fast_lane.py", "why": "docs-only 快车道的看护"},
     {"path": "tests/test_agents_rules_index.py", "why": "速查表 ↔ 细则与每份指令的棘轮上限"},
     {"path": "tests/test_legal_contribution_policy.py", "why": "CLA 判定链的看护"},
+    {"path": "tests/test_cla_stale_group_failfast.py", "why": "CLA 陈旧组快速失败（cla-stale-failfast 只在两次复核确认候选已不在队列时取消本 run）与收集重试的看护"},
     {"path": "tests/test_cla_workflow_service_mode.py", "why": "cla-check 步骤原样执行的看护（含合并组 budget_deferred 的等待步：只延后不判定）"},
     {"path": "scripts/check_lab_freshness.py", "why": "lab/main 72 小时新鲜度判据（issue #287）：改阈值 / 上下文名等于改门禁尺子"},
     {"path": "tests/test_lab_freshness.py", "why": "Lab 新鲜度门禁与 lab-ci 定时派发形状的看护"},
@@ -38,10 +39,14 @@
     {"path": "tests/desktop_windows/test_drag_undo.py", "why": "安装版真窗口选中、拖动与撤销验收"},
     {"path": "tests/desktop_windows/test_render_edit.py", "why": "安装版真窗口渲染验收"},
     {"path": "tests/test_judge_guard.py", "why": "本分类器的看护"},
+    {"path": "tests/test_release_reuse.py", "why": "演练产物能不能直接用来发布的判定的看护"},
     {"path": "tests/test_third_party_notices.py", "why": "第三方许可证 / copyleft 门禁的看护"},
     {"path": "packaging/third_party_overrides.json", "why": "copyleft 待审清单与原生库清单（门禁的豁免表）"},
+    {"path": "tests/test_package_rescue.py", "why": "Intel 打包补跑的看护：只有失联或超时才补、真失败不补、补跑通过才替换那一格的结论"},
     {"path": "tests/test_rerun_lost_runners.py", "why": "失联自动重跑的看护：只有失联才重跑、只一次、写权限只给 main 上的代码"},
     {"path": "tests/test_windows_pe_signing.py", "why": "Windows 逐个 PE 签名与复验（ADR 0228）的看护：上游闭集、豁免表、下限、会话不外泄"},
+    {"path": "tests/test_lab_release_skips_frontend.py", "why": "发行档 Lab 去掉「前端与 Rust」的前提（合并组逐条跑过同一批命令）的看护"},
+    {"path": "tests/test_workflow_shells.py", "why": "会在 Windows 上跑的步骤用了 bash 写法就必须写明 shell 的看护（1.0.3 演练 ParserError）"},
     {"path": "tests/test_compat_guardian*", "why": "Guardian 判据与 workflow 的看护"},
     {"path": "tests/test_compat_explore*", "why": "Guardian 探索的看护"},
     {"path": "tests/test_compat_triage*", "why": "Guardian 分诊的看护"},
@@ -49,6 +54,9 @@
     {"path": "tests/test_compat_drag.py", "why": "CompatBench 拖动阶段判据的看护"},
     {"path": "tests/test_invariant_groups.py", "why": "invariants 一步按图分组并行的看护：三组并集 == 全集、每个按图参数化都按组过滤、ci.yml 逐组收退出码"},
     {"path": "tests/support/invariant_figures.py", "why": "INVARIANT_GROUPS / TAVOTTO_INVARIANT_GROUP 决定 invariants 一步里每个进程跑哪些图"},
+    {"path": "tests/test_first_match_selector_guard.py", "why": "M-10「测试取第一个匹配」看护：扫描规则、豁免写法与 ENFORCE_HELPERS 观察/阻断开关（维护者 2026-12-17 Desk 卡 c-969019b898）"},
+    {"path": "tests/first_match_selector_baseline.json", "why": "M-10 第一层旧债登记：加数等于给自己放行"},
+    {"path": "tests/first_match_helper_baseline.json", "why": "M-10 第二层（帮手 / 变量取首个）旧债登记：加数等于给自己放行"},
     {"path": "docs/ci/compat-guardian.md", "why": "Guardian 比对口径与评审边界"}
   ]
 }

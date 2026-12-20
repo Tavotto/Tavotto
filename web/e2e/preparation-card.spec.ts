@@ -11,7 +11,7 @@ import { openScanResultsFromPalette, card, expectPageNotShifted, openDetails, pi
  * 数据 / input 回答是什么——不是界面上的 toast，也不是 store 里的期望值。
  *
  *   1. 首跑闭环：打开项目 → 页面不下移、右下引导卡自动弹出（弹出时不建会话）→ 打开并运行（V2 PR4：检查完，只有卡片会说「可以运行」才代认领
- *      run_when_ready；这里要先选运行目录，所以停在目录卡上）→ 卡里选目录（推荐项预选，确认只重新检查）→ 「打开并运行」→ 运行时 input
+ *      run_when_ready；这里要先选运行目录，所以停在目录卡上）→ 卡里选目录（推荐项预选）→ 自动续跑（ADR 0239 D3）→ 运行时 input
  *      在卡里答 → 自动进入编辑（卡片收起、图内元素可见）——全程执行恰好 1 次；
  *   2. 恢复：收起卡片 → 同一问由原对话框接着问；取报告的 HTTP 断开而后台照跑 → 只标「连不上」、不标失败、不重提交，
  *      恢复后读到真实终局；应用重启 → 旧会话 404 → 重建只读检查、不自动重跑；明确停止 → 本会话新建的会话当场关掉。
@@ -128,15 +128,9 @@ test('首跑闭环：只有脚本与数据 → 欢迎状态列出它、卡不自
     await expect(card(page).locator('[data-workdir-option="project_root"] input')).toBeChecked()
     await expect(primary(page)).toHaveText('用项目根目录')
     await primary(page).click()
-    await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 60_000 })
+    // 回答运行目录 = 继续这次「打开并运行」（ADR 0239 D3）：检查完前端自动认领 run_when_ready，不再停在「可以运行了」再点一次；
+    // 运行时 input 在卡里答（同一请求只有一个展示面：原对话框不出现）
     await expect(page.locator('[data-dialog="workdir-confirm"]')).toHaveCount(0)
-    expect(starts(log)).toBe(0) // 选了目录也只是重新检查，不运行
-    await expectPageNotShifted(page)
-
-    // 可以运行：主按钮就是「打开并运行」（认领 run_when_ready，之后不再点任何东西）；运行时 input 在卡里答（同一请求只有一个展示面：原对话框不出现）
-    await expect(primary(page)).toHaveAttribute('data-prep-primary', 'run_when_ready')
-    await expect(primary(page)).toHaveText('打开并运行')
-    await primary(page).click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'input', { timeout: 120_000 })
     await expect(page.locator('[data-dialog="script-input"]')).toHaveCount(0)
     await expectPageNotShifted(page)

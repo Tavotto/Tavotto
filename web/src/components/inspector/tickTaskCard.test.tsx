@@ -29,9 +29,10 @@ import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { ElementInspector } from './ElementInspector'
 import { tickElementOf, tickHostOf } from './tickAdapter'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -222,7 +223,7 @@ beforeEach(async () => {
   document.body.innerHTML = ''
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_ticks')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_ticks')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf())
   })

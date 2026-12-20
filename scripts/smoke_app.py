@@ -283,8 +283,56 @@ def _tail(path: Path, n: int = 120) -> str:
     return "\n".join(lines[-n:])
 
 
+#: 字体缓存预热的上限（秒）。只防「真卡死」；正常冷机是 15 s 量级，负载高的 runner 上实测过两三分钟。
+FONT_CACHE_WARMUP_TIMEOUT_S = 600
+
+
+def warm_font_cache(python: str, data_dir: Path, env: dict[str, str]) -> float:
+    """在**判据之外**先把内置 runtime 的 matplotlib 字体缓存建好，返回用时（秒）。
+
+    为什么：冷机上第一次 `import matplotlib` 要建字体缓存，macOS 上还要等 `system_profiler SPFontsDataType`
+    （真机 M 系列实测 冷 31.7 s / 热 3.1 s，其中 system_profiler 单独就 14 s；Intel runner 负载高时是它的数倍）。
+    这一笔是 matplotlib + 操作系统的冷启动成本，**不是**本冒烟要证明的东西（runtime 在、workerd 真在渲染、
+    包能 import），却会让第一个有时限的步骤（探测 60 s、首渲染 120 s）随机超时（#2517 三次）。
+    与产物同一套启动条件：同一解释器、`-B`、`MPLCONFIGDIR=<数据目录>/cache/mpl`（`runtime.child_env` 的约定）。
+    这一步**不下结论**：失败只打印，后面的真判据照常跑、照常红；只有它自己超过上限才判红（真卡死）。
+    """
+    wenv = {k: v for k, v in env.items() if k not in _HOSTILE_TO_BUNDLED}
+    wenv["MPLCONFIGDIR"] = str(data_dir / "cache" / "mpl")
+    wenv["PYTHONNOUSERSITE"] = "1"
+    (data_dir / "cache" / "mpl").mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(
+            [python, "-B", "-c", "import matplotlib.font_manager"],
+            env=wenv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=FONT_CACHE_WARMUP_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SmokeError(
+            f"matplotlib 字体缓存预热 {FONT_CACHE_WARMUP_TIMEOUT_S} s 仍未完成（机器卡死或 system_profiler 挂住）"
+        ) from exc
+    dt = time.monotonic() - t0
+    note = (
+        ""
+        if proc.returncode == 0
+        else f"（退出码 {proc.returncode}：{(proc.stderr or '')[-300:].strip()}）"
+    )
+    print(f"· 字体缓存预热（不计入判据）: {dt:.1f}s{note}", flush=True)
+    return dt
+
+
 def _check_environment(
-    base: str, expect_source: str | None, expect_packages: list[str], expect_runtime: bool = False
+    base: str,
+    expect_source: str | None,
+    expect_packages: list[str],
+    expect_runtime: bool = False,
+    warm: tuple[Path, dict[str, str]] | None = None,
 ) -> None:
     """渲染环境自检：解释器来源 + 内置 runtime 完整性 + 科学栈真能 import。
 
@@ -293,6 +341,11 @@ def _check_environment(
     文件都在但某个扩展模块被杀毒软件隔离（Windows）或没签名被 Gatekeeper
     拦下（macOS）时，只看前两步都会以为一切正常。
     """
+    if warm and expect_packages:
+        # 先问一次不带探测的现状拿解释器路径（不 import 任何包、瞬时），再在判据之外预热字体缓存
+        pre = _get(f"{base}/api/engine/environment")
+        if pre.get("python") and pre.get("bundled"):
+            warm_font_cache(pre["python"], warm[0], warm[1])
     query = "?probe=" + (",".join(expect_packages) if expect_packages else "1")
     env = _get(f"{base}/api/engine/environment{query}", timeout=180)
     if isinstance(issue := env.get("imports_error"), dict) and issue:
@@ -687,7 +740,9 @@ def run_smoke(
 
         _assert_auth_enforced(base, data_dir, port)
 
-        _check_environment(base, expect_source, expect_packages or [], expect_runtime)
+        _check_environment(
+            base, expect_source, expect_packages or [], expect_runtime, warm=(data_dir, env)
+        )
 
         project = _get(f"{base}/api/project")
         if not project.get("open"):

@@ -24,6 +24,7 @@ export const TEXT_EFFECTS: Readonly<Record<string, readonly string[]>> = {
     'bbox_linewidth',
     'bbox_pad',
     'bbox_rounded',
+    'bbox_centering',
   ],
   stroke_enabled: ['stroke_color', 'stroke_width'],
 }

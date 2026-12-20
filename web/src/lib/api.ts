@@ -3333,6 +3333,8 @@ export interface EditableField {
   options?: string[]
   /** This renderer only accepts the listed values for this field. */
   strict_options?: boolean
+  /** 接受本机已安装的具体字体名（原生 R 图的 fontfamily，ADR 0224 修订）：引擎核对，不在 options 里也可写 */
+  installed_family?: boolean
   /**
    * `options` 里**这个运行时画不出来**的那几个。
    *
@@ -3817,10 +3819,27 @@ export interface ManifestElement {
    */
   legend_style_source?: string
   /**
+   * 代理图例句柄（脚本自己画的 `plt.Line2D`，没确证来源）按文字**唯一**对上的那条线的 gid；对不上 / 对上多条时缺席（ADR 0219 修订 2026-12-14）。
+   * 改这条线的样式时这根示意线不会跟着变。产生者 `engine/legendmodel.proxy_series_match`。
+   */
+  legend_proxy_source?: string
+  /** 同上那根示意线与那条线颜色 / 线型对不上的几处（`prop` 只有 `color` / `linestyle`）；消费者 `lib/preflight.ts` 的 `checkLegendHandleStyleMismatch` */
+  legend_proxy_mismatch?: LegendStyleMismatch[]
+  /** 同一子图里与这条线 / 散点同属一个逻辑系列的其它部件的 gid（线层 + 点层，按 label 的「分组」段对上）；没有别的部件时缺席 */
+  same_label_gids?: string[]
+  /**
    * `false` = 装饰线（小提琴 / 箱线图里没有名字、成群出现的须线 / 箱体 / 中位数点），不是数据系列：配色与样式的配色循环跳过它
    * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
    */
   palette_series?: boolean
+  /**
+   * 数据指纹（`engine/manifest.data_fingerprint`，TAF L2）：数据类元素才有。预检只读它判「散点是不是这条曲线的 marker」
+   * （`status: 'ok'` 才算数；`parts` 只有一份数据：曲线 `xy` / 散点 `offsets`）。**缺席 = 判不了**。
+   */
+  data_fingerprint?: {
+    status?: string
+    parts?: Record<string, { sha256?: string; shape?: number[]; finite?: number }>
+  }
   /**
    * `true` = 小提琴的面（`fill`）/ 箱线的箱体（`patch`）这类**主体**：配色按脚本原来的填充色分类、一类一色（ADR 0210 修订 2026-12-10）。
    * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
@@ -4474,6 +4493,8 @@ export interface QuickLayoutGrid {
   row_ratios: number[]
   /** 主图跨格（ADR 0235，组件 pro_api 2）：`{图: [占几行, 占几列]}`；没有跨格 = 缺席 */
   spans?: Record<string, [number, number]>
+  /** 每行撑满栏宽的网格（组件 2026-12-14 起）：每行几张；`cols` 是各行张数的最小公倍数拆出的刻度，说版面用 `max(per_row)` */
+  per_row?: number[]
 }
 
 /** 意图的处置：`applied` 排成了没有；`tier` 1 = 开源侧骨架、2 = 组件原生、0 = 核对不过；`dropped` 档 1 做不到而略去的；`reason` 没排成的原因码 */
@@ -4520,8 +4541,8 @@ export type QuickLayoutResponse =
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
-  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席 */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -4565,8 +4586,10 @@ function isQuickLayoutGrid(g: unknown): boolean {
         (rc) =>
           Array.isArray(rc) && rc.length === 2 && Number.isInteger(rc[0]) && rc[0] >= 1 && rc[0] <= rows && Number.isInteger(rc[1]) && rc[1] >= 1 && rc[1] <= cols,
       ))
+  const perRowOk = g.per_row === undefined || (Array.isArray(g.per_row) && g.per_row.length === rows && g.per_row.every(isCount))
   return (
     spansOk &&
+    perRowOk &&
     isWeights(g.col_ratios, cols) &&
     isWeights(g.row_ratios, rows) &&
     Object.values(g.cells).every(
@@ -4583,7 +4606,12 @@ function isQuickLayoutGrid(g: unknown): boolean {
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
   if (body.ok === false)
-    return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code) && (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr)))
+    return (
+      isStr(body.code) &&
+      QUICK_LAYOUT_FAILURES.has(body.code) &&
+      (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
+      (body.why === undefined || body.why === 'legend_overlap')
+    )
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
@@ -4977,6 +5005,36 @@ export interface ChangePlanTodo {
   added?: boolean
 }
 
+/** 批量改动（「所有字号改 7」）的覆盖率（后端 `bulk_coverage`，ADR 0206 修订 2026-12-15）：规则选中 `matched` 个元素，改后真实渲染里有 `reached` 个达到目标值；`reached < matched` = 有没改到的 */
+export interface ChangePlanCoverage {
+  comment_id: string
+  prop: string
+  value: unknown
+  matched: number
+  reached: number
+  /** 没全达到时：没达到的那些在规则自己的选择范围里的分布（role 名 / 子图 gid（图级 = ''）→ 个数）；脚本核对的覆盖率不带 */
+  gaps?: { roles: Record<string, number>; axes: Record<string, number> }
+}
+
+export interface ChangePlanAnswerField {
+  label: string
+  options: string[]
+  initial: string
+}
+
+/** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
+export interface ChangePlanAnswer {
+  lead: string
+  main?:
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
+    | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
+    | { kind: 'text'; text: string }
+  next?: { label: string; say: string }[]
+  note?: string
+}
+
 export interface ChangePlan {
   id: string
   version: number
@@ -4984,6 +5042,8 @@ export interface ChangePlan {
   agent?: { session?: string; panel?: string; layout?: string; stem?: string; at?: number; host?: AgentHost }
   /** 助手来源给建议时的一到三句话回答（≤ 600 字）；没有 = 普通方案 */
   reply?: string
+  /** 提问回答的结构块（ADR 0245，后端 `answerblocks.clean` 规整过）；有它时 `reply` 是由它生成的等价 Markdown */
+  answer?: ChangePlanAnswer
   /** 助手把建议列成的待办；没有 = 普通方案（与以前一样只看 `groups` / `unhandled`） */
   todos?: ChangePlanTodo[]
   /** 批注重改的版本才有：它是从哪一版续改来的（每一版是自己的方案，各有 `id` 与两张图） */
@@ -4992,6 +5052,8 @@ export interface ChangePlan {
   base: { target: string; fingerprint: string; script_sha256?: string }
   /** `script` = 脚本修改方案（一张卡只含一类）；缺省 = 图内修改 */
   kind?: 'script'
+  /** 接力停下时只做完了一部分（ADR 0243 §四 14）：半成品当候选出的方案；`reason` = 最后一轮停下的原因（如 `agent_budget`）。没有 = 完整方案 */
+  incomplete?: { reason: string }
   /** 脚本方案已应用时：那份备份的 id 与应用之后的脚本摘要（后端记，重启后仍认）；没应用 / 已撤销 = null */
   applied?: { backup: string; after_sha256: string } | null
   /** 请求时的 B0 全量 override（规范化后） */
@@ -4999,7 +5061,10 @@ export interface ChangePlan {
   /** B0 ⊕ 全部组的 `patch`（规范化后）：「全部应用」直接写它；逐组取消勾选时前端用 `base_patches` ⊕ 勾选组的 `patch` 重算（与后端 `changeplan.apply_groups` 同源） */
   candidate_patches: ChangePlanPatch[]
   groups: ChangePlanGroup[]
-  unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason }[]
+  /** `note = 'partial_series'`：服务端判定图内覆盖改不全这个系列（点层 / 代理图例不跟着变），整条意见已改走脚本（`reason` 仍是 `needs_script`） */
+  unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason; note?: 'partial_series' }[]
+  /** 方案里有批量改动时才有（全达到的也带）；没有 = 没有批量规则 */
+  coverage?: ChangePlanCoverage[]
   /** 审阅来源的方案里后端存的意见原文（`{id, text}` 之外还有锚点）：「改脚本做剩下的」按它取，前端只传 id */
   comments?: { id: string; text: string }[]
   /**
@@ -5055,6 +5120,8 @@ export interface CreateChangePlanBody {
   /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
   accept_source_differs?: { file: string; script: string }
   client_request_id?: string
+  /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
+  answer_blocks?: boolean
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
@@ -5339,12 +5406,12 @@ export interface ChangePlanNoteBody {
 
 /**
  * 按批注重改（ADR 0206 §五）：在 `planId` 那一版的「修改后」上写的批注 → 同一张卡的下一版（新的 `plan_id`，轮询同 `getChangePlan`）。
- * 没解锁回 `{ ok: false, code: 'not_licensed' }`（与一键排版同口径）；其余失败抛带稳定 code 的 `EngineError`。
+ * `continue: true` 的「继续完成」不要求高级版。没解锁回 `{ ok: false, code: 'not_licensed' }`（与一键排版同口径）；其余失败抛带稳定 code 的 `EngineError`。
  */
 export async function reviseChangePlan(
   planId: string,
   /** 脚本方案的重改必须带 `connection`（改脚本 Agent 走哪条路由，与创建脚本方案同一条）；图内方案可不带 */
-  body: { notes: ChangePlanNoteBody[]; client_request_id?: string; connection?: string; model?: string; effort?: string; standard?: ChangePlanStandard },
+  body: { notes?: ChangePlanNoteBody[]; /** 未完成脚本方案上的「继续完成」：不带批注，后端按上一版存着的原话再跑（ADR 0243 §四 15） */ continue?: true; client_request_id?: string; connection?: string; model?: string; effort?: string; standard?: ChangePlanStandard },
 ): Promise<ChangePlanTask | { ok: false; code: 'not_licensed' }> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/revise`, {
     method: 'POST',
@@ -5370,6 +5437,20 @@ export async function fetchChangePlanManifest(path: string, pj: string | null, s
     throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', 'change_plan_unknown', '')
   }
   return man
+}
+
+/**
+ * 「改脚本来做」要不要也先出方案卡（ADR 0243 §七）：自动接力已由服务器打开、且这次选的是内置 AI 才是 true。
+ * 读不到（老后端 / 断线 / 形状不对）一律当 false——回到今天直接改脚本的行为，不报错、不阻塞。
+ */
+export async function getChangePlanRelayOpen(connection: string | undefined): Promise<boolean> {
+  if (!connection) return false
+  try {
+    const out = await changePlanFetch(`/api/change-plans/relay?connection=${encodeURIComponent(connection)}`)
+    return out.open === true
+  } catch {
+    return false
+  }
 }
 
 /** 轮询 / 读取一份方案。 */
@@ -5445,6 +5526,33 @@ export async function restoreChangePlanScript(body: { backup: string; script: st
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+/**
+ * 脚本方案生成中再说一句（ADR 0243 §六 24）：后端把正在运行的 `planId` 标为已替代，新一代接手它的半成品与已用预算，原请求与这句补充一起交给 Agent。
+ * 回新的 `plan_id`（轮询同 `getChangePlan`，同一张卡）；不是运行中的脚本方案 / 已结束 → `change_plan_unknown`，已被替代 / 脚本上有别的会话 → `change_plan_busy`。
+ */
+export async function supersedeChangePlan(
+  planId: string,
+  body: { instruction: string; id?: string; connection?: string; model?: string; effort?: string; client_request_id?: string },
+): Promise<ChangePlanTask> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/supersede`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as ChangePlanTask
+}
+
+/**
+ * 停止一份生成中的脚本方案（ADR 0243 §六 24）：同一个 `plan_id` 继续轮询，直到终态——留下了已改好的部分 = `ready` + `incomplete`，没有改动 = `failed` `change_plan_stopped`。
+ * 幂等；已结束 / 不是脚本方案 → `change_plan_unknown`。
+ */
+export async function stopChangePlan(planId: string): Promise<void> {
+  await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/stop`, { method: 'POST' })
 }
 
 /** 放弃一份方案（幂等）。 */
@@ -5953,6 +6061,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
+  answer_blocks_enabled?: boolean
   /**
    * 「使用你的 AI 来修复」的 AI 环境修复任务后端能不能真跑（ADR 0148 / 0149）。老后端没有；`false` = 没有内置执行器能用的 API 连接
    * （只连了命令行 AI 时也是 false）：按钮照常出现（每次失败都出），点击走「这个问题 AI 暂时还不会修」降级
@@ -6248,7 +6358,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock'
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -6257,6 +6367,13 @@ export interface AiFixCard {
   rscript?: string
   library?: string
   mirror?: 'cn' | 'global'
+  /** `r_plan`（ADR 0239 D4-2，`propose_fix` 的 `r_plan`）：装 R 包 / 改运行时 / 删锁合成一张「修复计划」卡，只有计划里有的项才出现；
+   *  路径都是主目录写法，`locks` 只是锁目录名。批准范围只含卡上列出的这几项（后端各工具执行时逐项再核） */
+  plan?: {
+    install?: { packages: string[]; library: string; mirror: 'cn' | 'global' }
+    runtime?: { rscript: string; library?: string }
+    lock?: { library: string; locks: string[] }
+  }
   /** `r_lock`（第 15 期 `clear_r_install_lock`）：将要删除的锁目录名（只是名字，`library` 是它们所在的包库） */
   locks?: string[]
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
@@ -6294,7 +6411,7 @@ export interface AiFixState {
   steps: number
   seq: number
   /** 最近一次工具活动（界面按 tool 映射成一句话）；还没有 = null。`detail` 只可能是包名 / 模块名 */
-  activity?: { tool: string; phase: 'start' | 'end' | 'denied'; detail: string; at_ms: number } | null
+  activity?: { tool: string; phase: 'start' | 'end' | 'denied' | 'running' | 'waiting' | 'wait_timeout'; detail: string; at_ms: number } | null
   /** 现在卡住了：`reason` 闭集；没卡住 = null */
   stalled?: { reason: 'cli_waiting_approval' | 'cli_tool_not_delivered' | 'stalled'; detail: string } | null
   /**
@@ -6428,6 +6545,14 @@ export const setConvertUnsandboxedWindows = (enabled: boolean) =>
   })
 
 /** 设置里的开关「改图前先给我看修改方案」（`ai.change_plan.enabled`，默认开） */
+/** 设置里的开关：提问的回答用结构块呈现（ADR 0245） */
+export const setAnswerBlocksEnabled = (enabled: boolean) =>
+  jsonFetch<{ answer_blocks_enabled: boolean }>('/api/ai/answer-blocks', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+
 export const setChangePlanEnabled = (enabled: boolean) =>
   jsonFetch<{ change_plan_enabled: boolean }>('/api/ai/change-plan', {
     method: 'PUT',
@@ -7168,6 +7293,9 @@ export interface AiDataRoles {
   replicates?: { groups: [string, string[]][] }
   /** 横轴按倍数取值（剂量、稀释倍数）时才有：趋势图此刻用的刻度；`linear` = 用户点了「改用线性刻度」（`answers.x_scale`） */
   x_scale?: 'log' | 'linear'
+  /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
+  y_scale?: 'log' | 'linear'
+  y_scale_note?: 'nonpositive'
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
@@ -8049,6 +8177,16 @@ export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: stri
  * 「按脚本重画并编辑 PNG」实验开关（ADR 0139 PR2）是否开着：问后端、不缓存（用户改 config.json 后不必重启）。
  * 只认显式 `true`；老后端没有这个端点、请求失败都当关着——此时前端不尝试来源驱动策略，行为与 PR1 一致。
  */
+/** 提问回答用结构块（ADR 0245）的开关：问后端、不缓存；只认显式 `true`，老后端 / 失败都当关着（回答照旧是 Markdown） */
+export async function fetchAnswerBlocksEnabled(): Promise<boolean> {
+  try {
+    const v = await jsonFetch<{ answer_blocks?: unknown }>('/api/experiments')
+    return v.answer_blocks === true
+  } catch {
+    return false
+  }
+}
+
 export async function fetchScriptBackedEnabled(): Promise<boolean> {
   try {
     const v = await jsonFetch<{ script_backed_figure?: unknown }>('/api/experiments')
@@ -10678,6 +10816,8 @@ export interface PreparationReport {
     } | null
   }
   dependency_delta?: Record<string, unknown> | null
+  /** 可撤销的受管安装（ADR 0239 D4-3）：`id` 同一次安装恒定、`names` 装了哪些包；没有 / 过期 / 老后端 = null 或缺省 */
+  managed_install?: { id: string; names: string[] } | null
   /**
    * 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：环境在检查与认领之间被后端自己换了（用户没选、没锁）。
    * `count` 发生了几次；`revision` 最近一次发生时的配置修订；`continued` 运行意图是不是随之继续。
@@ -10881,6 +11021,10 @@ export const fetchPreparationInputDeclarationContext = (sessionId: string, pj: s
     `/api/engine/preparation-sessions/${encodeURIComponent(sessionId)}?include_input_declaration=1`,
     { signal, cache: 'no-store' }, pj,
   )
+
+/** 撤销最近一次受管环境安装（ADR 0239 D4-3）：切回安装之前的那一代；撤销期满 / 已作废 / 有运行在进行 → 抛 `ApiError` */
+export const undoManagedInstall = () =>
+  jsonFetch<{ undone: boolean; names: string[] }>('/api/engine/environment/undo-install', { method: 'POST' })
 
 /** 认领一个后端生成的动作：只交不透明 id + 看到的配置修订（+ 依赖授权回显的影响摘要） */
 export const actOnPreparationSession = (
@@ -11626,6 +11770,7 @@ export type LicenseFailureCode =
   | 'rate_limited'
   | 'network'
   | 'server'
+  | 'local_storage'
   | 'client_error'
 
 /** `perpetual` = 买断：在线服务已到期、本地功能永久可用（ADR 0230） */
@@ -11674,6 +11819,10 @@ export const releaseLicense = () => jsonFetch<LicenseStatus>('/api/license/relea
 export const licenseCheckout = (lookupKey: string, locale: string, renew = false) =>
   jsonFetch<{ ok: true; url: string }>('/api/license/checkout', licenseBody({ lookup_key: lookupKey, locale, renew }))
 
+/** Stripe 的管理页面地址（取消自动续费、换卡），由前端在系统浏览器打开 */
+export const licenseRenewalPortal = (locale: string) =>
+  jsonFetch<{ ok: true; url: string }>('/api/license/renewal-portal', licenseBody({ locale }))
+
 /**
  * 账户详情（`GET /api/license/account`，引擎包一层 infra `POST /v1/me`，设备签名 `op = "me"`；失败一律静默降级成 `{ok:false}`）：
  * `tier.key` 是档名（year / season / sprint / other；创始年度也归 year，创始身份看 `status.founding`），`term_days` 是那一笔的时长，
@@ -11688,6 +11837,8 @@ export type LicenseAccount =
       exp: number
       /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
       maint_until?: number
+      /** 银行卡自动续费开着时才有：下次扣款日，UTC 秒；null = 本期的钱还没到账（待扣或被拒） */
+      auto_renew?: { next_at: number | null }
     }
   | { ok: false }
 export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')

@@ -387,7 +387,9 @@ test('流程 D：设置页没有文字墙，问号键盘可达、Esc 可关，�
 
   // --- 诊断：完整解释器路径只在折叠的「技术详情」里（Session 19 把诊断拆成独立分区）---
   await dialog.getByRole('navigation').getByRole('button', { name: '帮助与诊断', exact: true }).click()
-  const diag = dialog.getByRole('button', { name: '给开发者' })
+  // 用稳定锚点，不按译文找：文案再改也不牵动这条路径可见性的检查
+  const diag = dialog.locator('[data-diagnostics-dev] > div > button')
+  await expect(diag).toHaveCount(1)
   await expect(diag).toHaveAttribute('aria-expanded', 'false')
   // Wait for diagnostic data before testing either collapsed or expanded visibility.
   await expect(dialog.locator('[data-diagnostics-summary]')).toBeVisible({ timeout: 30_000 })

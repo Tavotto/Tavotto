@@ -27,7 +27,7 @@ import io
 import re
 from pathlib import Path
 
-from . import brand
+from . import brand, locales
 
 MAX_BYTES = 10 * 1024 * 1024  # 参考图体积上限（ADR 0223 §4.1 缺省）
 REF_LONG_EDGE = 1000  # 参考图在会话里留的长边像素（与截图缺省同一量级）
@@ -826,7 +826,8 @@ def honesty_note(not_replicated: list[dict], style_gaps: list[str], total: int) 
 def edition(*, licensed: bool, used_pro: bool, locale: str | None = "zh") -> dict:
     """免费 / Pro 口径（ADR 0223 §七 方案 A）：示意图框 + 文字 + 箭头免费；用到图元（glyph / recipe / embed）算高级版。"""
     pro = brand.PRO_NAME
-    en = not (isinstance(locale, str) and locale.lower().startswith("zh"))
+    # 只有简体中文界面给中文（文案只有中 / 英两份；繁体中文界面给英文，不给简体）
+    en = not locales.is_simplified_chinese(locale)
     if used_pro:
         scope = (
             f"This figure uses component-grammar glyphs, which are a {pro} feature."

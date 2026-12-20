@@ -1,6 +1,6 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -65,7 +65,7 @@ export interface AppOptions {
    * 用 `tests/support/e2e_change_plan_app.py` 起：把修改方案的模型缝换成假件（e2e 绝不真调模型），模式见该文件。
    * 隐含 `changePlan: true`。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
-  planModel?: 'ok' | 'arrange' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
+  planModel?: 'ok' | 'answer' | 'arrange' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
   /**
    * 用 `tests/support/e2e_offline_app.py` 起（`python -m tavotto` 的同一个入口，只多套了「受管环境能在离线机器上建出来」
    * 的补丁，见该文件）。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
@@ -179,6 +179,11 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
         TAVOTTO_NO_DIAG_UPLOAD: '1',
         // 「联系作者」（ADR 0145）同理：线路是内置的两个生产主机，e2e 默认硬关；要测它的用例（contact.spec.ts）显式传 '0' + 回环端点。
         TAVOTTO_NO_CONTACT: '1',
+        // 「外部审阅」（ADR 0187 / 0233）：两条线路内置的也是生产主机，打开 Pro 页 / 分享审阅就会去查额度，每次都叫醒线上数据库、按格计费
+        // （2026-12-17 一天 596 次来自 CI）。不硬关（那样「分享审阅」入口会从所有用例里消失），改指到没人监听的回环端口：界面照常、请求出不了本机。
+        TAVOTTO_DIAG_DEV_LOOPBACK: '1',
+        TAVOTTO_REVIEW_ENDPOINT: 'http://127.0.0.1:9',
+        TAVOTTO_REVIEW_ENDPOINT_GLOBAL: 'http://127.0.0.1:9',
         HOME: home,
         USERPROFILE: home,
         APPDATA: path.join(workdir, 'AppData', 'Roaming'),
@@ -419,6 +424,24 @@ export async function waitForFigureEdit(page: Page): Promise<void> {
     .toHaveAttribute('data-workspace-mode', 'fast_edit', { timeout: 60_000 })
   await expect(page.locator('[data-canvas-stage] [data-display="exact"]'))
     .toHaveCount(1, { timeout: 60_000 })
+}
+
+/**
+ * 挪目录，带有界重试。Windows 上目录里任何一个文件正被打开（渲染进程、自动保存、杀毒扫描），改名都会被拒：
+ * 资源管理器里用户看到「文件夹正在使用」再点重试，这里照做。只重试 EBUSY / EPERM；一直占着不放照样红。
+ */
+export async function moveDir(from: string, to: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      renameSync(from, to)
+      return
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (Date.now() >= deadline || (code !== 'EBUSY' && code !== 'EPERM')) throw e
+      await new Promise((r) => setTimeout(r, 250))
+    }
+  }
 }
 
 /**

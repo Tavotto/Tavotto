@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from tavotto.engine import changeplan as cp
 from tests.test_changeplan_endpoints import (  # noqa: F401 - `env` 是 fixture
     env,
     post,
+    post_assistant,
     wait,
 )
 from tests.test_specfix_real import SCRIPT, WORKER_PY, _rpc, _spawn_render
@@ -135,3 +139,171 @@ def test_real_worker_log_yscale_on_a_zero_based_axis_gets_a_positive_lower_limit
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=10)
+
+
+#: 2×3 子图的图：每格 3 条曲线 + 图例 + 标题 / 轴标签，前两格带色条与两段文字；字号混着 5.6 / 6 / 7 / 8（真机 2026-12-15「所有的字体都改为 7pt」）
+GRID_SCRIPT = r"""
+from pathlib import Path
+import matplotlib
+matplotlib.use('Agg')
+import numpy as np, matplotlib as mpl, matplotlib.pyplot as plt
+OUT = Path(__file__).resolve().parent
+def main():
+    mpl.rcParams.update({'font.family':'serif','font.size':8,'axes.labelsize':8,'xtick.labelsize':7,'ytick.labelsize':7,'legend.fontsize':6.3})
+    fig, axs = plt.subplots(2, 3, figsize=(7.16, 4.6), layout='constrained')
+    x = np.linspace(0, 45, 60)
+    for i, ax in enumerate(axs.flat):
+        for k in range(3):
+            ax.plot(x, np.sin(x/10+k)*(k+1)*100+300, label=f'series {k}', lw=0.9)
+        ax.set_xlabel('Vehicle speed v (m/s)'); ax.set_ylabel('Thrust F_x (N)')
+        ax.set_title(f'({"abcdef"[i]})', fontsize=8)
+        ax.legend(fontsize=5.6, frameon=False)
+        if i < 2:
+            sc = ax.scatter(x[::5], x[::5]*10, c=x[::5], cmap='viridis', s=6)
+            cb = fig.colorbar(sc, ax=ax); cb.set_label('g_2 (mm)', fontsize=7); cb.ax.tick_params(labelsize=6)
+            ax.text(0.05, 0.9, 'peak 85 N m', transform=ax.transAxes, fontsize=5.6)
+            ax.text(0.05, 0.3, 'prototype rating 35 N m', transform=ax.transAxes, fontsize=5.6)
+    fig.savefig(OUT / 'fig.pdf')
+
+if __name__ == '__main__':
+    main()
+"""
+
+
+def _font_values(manifest) -> dict[str, float]:
+    """改后 manifest 里所有**看得见**的、带字号的元素（含色条刻度）→ 字号。"""
+    out = {}
+    for e in manifest["elements"]:
+        fields = {f["prop"]: f["value"] for f in e["editable"]}
+        if fields.get("visible") is False:
+            continue
+        for prop in ("fontsize", "tick_fontsize"):
+            if prop in fields:
+                out[e["gid"]] = fields[prop]
+    return out
+
+
+def test_real_worker_bulk_sets_every_font_to_7_across_all_six_subplots(env, tmp_path, monkeypatch):
+    """真 manifest：模型只给一条 `bulk`（所有字号 7），引擎在完整 manifest 上展开；改后真实渲染里每个可见文字都是 7。
+
+    同时盯住元素表：六个子图都有元素进表（改前只有子图 (a)）；方案不带 `no_effect` / `over_limit`、覆盖率全达到（`coverage` 一行 reached == matched）。"""
+    m, client, _figs, _fake, model, _retired = env
+    real_dir = tmp_path / "real_bulk"
+    real_dir.mkdir()
+    proc, render = _spawn_render(real_dir, GRID_SCRIPT, "fig")
+    try:
+        manifest = render([])["manifest"]
+        before = _font_values(manifest)
+        assert len(before) >= 60 and set(before.values()) - {7.0}  # 字号确实混着，不是已经全 7
+        monkeypatch.setattr(
+            m, "_resolve_engine_worker", lambda rel_id, **kw: (RealAdapter(proc), "fig")
+        )
+        seen = {}
+        real_call = model.__call__
+
+        def spy(**kw):
+            seen.update(kw)
+            return real_call(**kw)
+
+        monkeypatch.setattr(cp, "_CALL", spy)
+        model.result = {
+            "groups": [],
+            "bulk": [
+                {
+                    "comment_id": "a1",
+                    "select": {"roles": "all"},
+                    "prop": "fontsize",
+                    "value": 7,
+                }
+            ],
+            "unhandled": [],
+            "intent": "edit",
+        }
+        resp = post_assistant(client, patches=[], instruction="所有的字体都改为7pt大小")
+        assert resp.status_code == 202, resp.get_json()
+        out = wait(client, resp.get_json()["plan_id"], timeout=180)
+        assert out["state"] == "ready", out
+        plan = out["plan"]
+        assert [u for u in plan["unhandled"] if u["comment_id"] == "a1"] == []
+        (cov,) = plan["coverage"]
+        assert (
+            cov["prop"] == "fontsize"
+            and cov["value"] == 7
+            and cov["reached"] == cov["matched"] == len(before)
+        )
+        (group,) = plan["groups"]
+        changed_gids = {c["target_gid"] for c in group["changes"]}
+        after = render(plan["candidate_patches"])["manifest"]
+        sizes = _font_values(after)
+        assert set(sizes) == set(before)
+        assert {v for v in sizes.values()} == {7.0}, {g: v for g, v in sizes.items() if v != 7.0}
+        # 元素表：六个子图都有元素进表（表里没有的元素靠摘要数个数、靠 bulk 选中）
+        user = seen["user"]
+        table = json.loads(user.split("<elements>\n")[1].split("\n</elements>")[0])
+        hosts = cp._axes_hosts(manifest)
+        covered = {cp._axes_key(r["gid"], hosts) for r in table}
+        assert {f"axes_{i}" for i in range(6)} <= covered, covered
+        in_table = {r["gid"] for r in table}
+        assert len(in_table & set(before)) < len(before)  # 确有表外的字号元素：bulk 不是多余的
+        assert (
+            changed_gids - in_table
+        )  # 方案里有表外元素的改动：靠的是完整 manifest 展开，不是模型逐条列
+        assert "<figure_summary>" in user
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+
+
+TWIN_SCRIPT = r"""
+from pathlib import Path
+import matplotlib
+matplotlib.use('Agg')
+import numpy as np, matplotlib.pyplot as plt
+OUT = Path(__file__).resolve().parent
+def main():
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7, 3), layout='constrained')
+    x = np.linspace(0, 10, 20)
+    a.plot(x, x); a.set_ylabel('Left A'); a.set_xlabel('x')
+    t = a.twinx(); t.plot(x, x**2, color='r'); t.set_ylabel('Right A')
+    sc = b.scatter(x, x, c=x); cb = fig.colorbar(sc, ax=b); cb.set_label('cb')
+    b.set_ylabel('Left B')
+    fig.savefig(OUT / 'fig.pdf')
+
+if __name__ == '__main__':
+    main()
+"""
+
+
+def test_real_worker_twinx_select_axes_keeps_own_elements_and_colorbar_host(tmp_path):
+    """真 manifest 里 twinx 的 `follow_gids` 是双向（axes_0 ↔ axes_2）、色条单向（axes_1 → axes_3）：
+    选 axes_0 时 axes_0 的轴标签一定在内（含孪生轴），选 axes_1 带上它的色条。（Codex P1）"""
+    real_dir = tmp_path / "real_twin"
+    real_dir.mkdir()
+    proc, render = _spawn_render(real_dir, TWIN_SCRIPT, "fig")
+    try:
+        manifest = render([])["manifest"]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+    follows = {e["gid"]: e.get("follow_gids") for e in manifest["elements"] if e["role"] == "axes"}
+    assert follows["axes_0"] == ["axes_2"] and follows["axes_2"] == ["axes_0"]  # 真实上游：双向
+    assert follows["axes_1"] == ["axes_3"] and not follows.get("axes_3")  # 色条：单向
+
+    def picked(axes):
+        rule = cp.clean_bulk(
+            [
+                {
+                    "comment_id": "a1",
+                    "select": {"roles": ["axis_label"], "axes": axes},
+                    "prop": "fontsize",
+                    "value": 7,
+                }
+            ]
+        )[0]
+        return {e["gid"] for e, _p in cp.bulk_targets(manifest, rule)}
+
+    assert {"axes_0.ylabel", "axes_2.ylabel"} <= picked(["axes_0"])
+    assert "axes_1.ylabel" not in picked(["axes_0"])
+    assert {"axes_1.ylabel", "axes_3.ylabel"} <= picked(["axes_1"])

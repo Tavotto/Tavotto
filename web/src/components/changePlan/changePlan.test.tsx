@@ -9,7 +9,7 @@ import { literal } from '@/i18n'
 import type { ChangePlan, ReviewComment } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -29,6 +29,7 @@ import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
 import { ChangePlanTranscript } from './ChangePlanTranscript'
 import { ReviewNoteCard } from './ReviewNoteCard'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -117,7 +118,7 @@ beforeEach(async () => {
   connectAi.mockReset()
   previewSnapshot.mockReset()
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_change_plan_ui')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_change_plan_ui')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })
@@ -208,6 +209,19 @@ it('失败卡：一句灰字 + 一个下一步（没连 AI → 连接 AI；额�
   put(fail('change_plan_model_quota'))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   expect(act1().dataset.changePlanFailedAction).toBe('retry')
+
+  // 单次额度用完：不给必然再失败的「重试」，主动作是「改脚本来做」，也不再另出一个同名按钮
+  put(fail('change_plan_script_agent_budget'))
+  render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
+  expect(act1().dataset.changePlanFailedAction).toBe('script')
+  expect(act1().textContent).toBe('改脚本来做')
+  expect(q('[data-change-plan-run-script]')).toBeNull()
+  expect(q('[data-change-plan-card]')!.textContent).toContain('超出单次额度')
+  expect(q('[data-change-plan-card]')!.textContent).not.toContain('可以再试一次')
+  const runScript = vi.fn(async () => true)
+  useChangePlanStore.setState({ runScript })
+  act(() => act1().click())
+  expect(runScript).toHaveBeenCalledWith('a', { legacyOnly: true, unlessRelay: true })
 
   put(fail('change_plan_native_unsupported'))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)

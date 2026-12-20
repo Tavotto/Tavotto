@@ -2,6 +2,11 @@
 export default interface Resources {
   "ai": {
     "changePlan": {
+      "answer": {
+        "confirm": "确定",
+        "recommended": "推荐",
+        "usePalette": "把配色换成 {{name}}（{{colors}}）"
+      },
       "batch": {
         "applyAll": "全部应用",
         "next": "下一张",
@@ -36,6 +41,7 @@ export default interface Resources {
         "appliedScript": "已应用 · 脚本已修改",
         "appliedVector_other": "已应用 · 改了 {{count}} 个对象",
         "applied_other": "已应用 · {{count}} 条意见已处理",
+        "applyDone": "应用已完成部分",
         "applyFailed": "没能应用，图没有改动",
         "applyFailedScript": "没能应用，脚本没有改动",
         "applyNow": "直接应用",
@@ -46,6 +52,14 @@ export default interface Resources {
         "canvasUnavailable": "这条要加在画布上，但画布已变化或另有一份方案在生成，这次没有发出。",
         "commentsN_other": "{{count}} 条意见",
         "connect": "连接 AI",
+        "continue": "继续完成",
+        "continuing": "正在继续完成…",
+        "coverageAllGeneric_other": "{{count}} 处{{noun}}已全部改到位。",
+        "coverageAll_other": "{{count}} 处{{noun}}已全部改为 {{value}}。",
+        "coverageNounElement_other": "元素",
+        "coverageNounText_other": "文字",
+        "coveragePartialGeneric_other": "已将 {{count}} 处{{noun}}改到位，另有 {{rest}} 处未能改到。",
+        "coveragePartial_other": "已将 {{count}} 处{{noun}}改为 {{value}}，另有 {{rest}} 处未能改到。",
         "dataChangedAsk": "这会改动图里画的数据，要应用吗？",
         "dataChangedNo": "先不改",
         "dataChangedYes": "就这样改",
@@ -94,17 +108,21 @@ export default interface Resources {
           "model": "想怎么改",
           "vectorPlan": "算出结果"
         },
+        "stop": "停止",
+        "stopping": "正在停止…",
         "summaryAll": "按 {{done}}改了 {{places}}",
         "summaryAssistant": "改了 {{places}}",
         "summaryAssistantOther": "改了 {{places}}，其余无法直接修改",
         "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
         "summaryNotes": "按 {{notes}}又改了 {{places}}",
         "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条无法直接修改",
-        "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
+        "summaryScript": "改了脚本：+{{added}} −{{removed}}",
+        "summaryScriptIncomplete": "已完成部分修改（+{{added}} −{{removed}}），应用前原脚本不变",
         "summaryVectorChecks_other": "改了 {{count}} 个对象，{{fails}} 处核对没过",
         "summaryVectorRest_other": "改了 {{count}} 个对象，另有 {{rest}} 条没改",
         "summaryVector_other": "改了 {{count}} 个对象",
         "summary_other": "按 {{done}}改了 {{places}}，{{count}} 条要改脚本",
+        "superseded": "已应用后面的方案，这一版不再适用。",
         "thinking": "想一想…",
         "thumbAlt": "修改后的图",
         "title": "修改方案",
@@ -301,6 +319,7 @@ export default interface Resources {
         "not_editable": "这一项不能直接改，这次没动",
         "out_of_scope": "不在图内修改的范围，这次没动",
         "over_limit": "改动太多，这条没动",
+        "partialSeries": "此项改动无法在图内完整应用，已改为修改脚本。",
         "render_warning": "这样改会让图出问题，这处没动",
         "size_locked": "图幅受期刊栏宽约束，这次没动",
         "unclear": "意见不够具体，这次没动",
@@ -505,7 +524,6 @@ export default interface Resources {
       "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
       "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
       "dropNotProjectData": "未能复制到项目文件夹，请手动放入后用 @ 选入。",
-      "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
       "end": "结束",
       "error": {
         "data_chat_busy": "同时进行的太多了，等一会儿再试。",
@@ -601,6 +619,7 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "toggle": "依据",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"
@@ -624,7 +643,11 @@ export default interface Resources {
         "xToLinear": "改用线性刻度",
         "xToLog": "改用对数刻度",
         "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
-        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
+        "yLog": "纵轴已采用对数刻度。",
+        "yNonPositive": "纵轴含 0 或负值，无法使用对数刻度，已按线性刻度绘制。",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+        "yToLinear": "纵轴改用线性刻度",
+        "yToLog": "纵轴改用对数刻度"
       },
       "batch": {
         "done": "已完成",
@@ -677,6 +700,18 @@ export default interface Resources {
         "grouped_bar": {
           "title": "分组柱",
           "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
+        },
+        "heatmap": {
+          "title": "热图",
+          "why": "每行表示一个对象，每列表示一个样本，以颜色表示数值大小。"
+        },
+        "heatmap_corr": {
+          "title": "热图",
+          "why": "行与列是同一组变量，每格以颜色表示两者的相关系数，红色为正、蓝色为负。"
+        },
+        "heatmap_square": {
+          "title": "热图",
+          "why": "行与列是同一组对象，每格以颜色表示两者之间的数值。"
         },
         "hist": {
           "title": "直方图",
@@ -795,7 +830,6 @@ export default interface Resources {
         "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
         "pickLead": "点一张，放进画布接着改。",
         "readAgain": "重新读取",
-        "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
         "switchLabel": "候选画法",
         "unreadable": "非表格文件，暂无法分析。"
       },
@@ -834,15 +868,15 @@ export default interface Resources {
       "link": {
         "change": "更换数据文件夹",
         "disconnect": "断开数据文件夹",
-        "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
-        "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+        "emptyLinked": "这个文件夹里没有数据文件",
+        "invalid": "找不到已连接的数据文件夹",
         "menu": "数据文件夹",
         "pickTitle": "选择数据文件夹",
         "reconnect": "重新连接"
       },
       "list": {
         "connect": "连接数据文件夹",
-        "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+        "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
@@ -873,7 +907,6 @@ export default interface Resources {
         "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
-        "note": "原文件不会改。",
         "wide": {
           "groups": "每列是一组",
           "heading": "数据排布",
@@ -889,7 +922,7 @@ export default interface Resources {
         "asked": "需要你确认一个问题",
         "authNamed": "{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录",
         "basisB": "这张表由 AI 编写的脚本整理得到",
-        "cancelTip": "停止本次整理，原文件不会被修改。",
+        "cancelTip": "停止本次整理",
         "choicesLabel": "可选回复",
         "defaultSaid": "按默认方式整理",
         "facts": "读取 {{read}} 行，写出 {{written}} 行，丢弃 {{dropped}} 行",
@@ -1817,6 +1850,7 @@ export default interface Resources {
     },
     "export": {
       "advancedLabel": "高级",
+      "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。",
       "batchNames": "每张图用各自的名字",
       "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
       "cancelExport": "取消导出",
@@ -1827,6 +1861,7 @@ export default interface Resources {
       "cancelled": "已取消导出",
       "cancelledNote": "已取消，没有写出任何文件。",
       "canvasObjects_other": "{{count}} 个对象",
+      "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
       "changeLocationExport": "换个位置导出",
       "checkLabel": "检查",
       "checkScopeCanvasNamed": "查整个画布「{{name}}」",
@@ -1979,6 +2014,7 @@ export default interface Resources {
       "retryStatus": "重试获取状态",
       "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
       "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
+      "runningScripts": "正在运行脚本…",
       "savedTo": "已保存到 {{dir}}",
       "scopeCanvas": "当前画布",
       "scopeLabel": "输出范围",
@@ -2005,10 +2041,11 @@ export default interface Resources {
         "commit": "修改脚本",
         "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
         "done": "脚本和项目排版已更新，两处备份均已保存。",
+        "needProject": "排版尚未保存到项目，保存后即可写入脚本。",
         "open": "将样式写入 R 脚本…",
         "reopen": "重新打开已保存的排版即可查看新版本。",
         "restore": "恢复脚本和排版",
-        "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+        "saveFailed": "未能保存排版，暂无法写入脚本。",
         "title": "将样式写入 R 脚本",
         "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…"
       },
@@ -2017,9 +2054,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
-      "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
-      "targetNoFigure": "当前没有图",
       "tiffHint": "位图 · 无损压缩",
       "title": "导出",
       "toast": {
@@ -2032,6 +2067,7 @@ export default interface Resources {
       "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
       "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
       "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
+      "viewFiles": "查看文件",
       "viewResult": "查看",
       "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致："
     },
@@ -2492,7 +2528,7 @@ export default interface Resources {
       "installedAt": "资源已安装到",
       "installing": "正在安装资源。关闭窗口会停止后续打开，安装结果仍会保留。",
       "missing_other": "包中缺少 {{count}} 个资源，请补齐后重新导出。",
-      "newDirectory": "填写尚不存在的完整目录路径，已有文件不会被覆盖。",
+      "newDirectory": "填写尚不存在的完整目录路径。",
       "openInstalled": "打开已安装项目",
       "opening": "正在打开项目并保存工作副本…",
       "pickParent": "选择新项目的上级目录",
@@ -2981,8 +3017,30 @@ export default interface Resources {
         "label": "电脑",
         "value": "已用 {{used}} / {{limit}} 台"
       },
+      "features": {
+        "agent": {
+          "line": "读懂数据出图，免配 API Key",
+          "name": "内置 {{product}} Agent"
+        },
+        "annotate": {
+          "line": "在图上留批注，接着改",
+          "name": "批注重改"
+        },
+        "quickLayout": {
+          "line": "几张图，排成一版",
+          "name": "一键排版"
+        },
+        "review": {
+          "line": "每天 20 个链接",
+          "name": "外部审阅"
+        },
+        "submission": {
+          "line": "对照期刊规范逐项核对",
+          "name": "投稿核对"
+        },
+        "title": "{{pro}} 功能"
+      },
       "learn": {
-        "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
         "link": "了解 {{pro}}"
       },
       "pass": "通行证",
@@ -3009,7 +3067,7 @@ export default interface Resources {
       }
     },
     "profiles": {
-      "adviceHint": "建议 {{pt}} pt",
+      "adviceTag": "建议",
       "binding": {
         "builtinDefault": "通用可读性",
         "current": "当前项目使用",
@@ -3029,6 +3087,13 @@ export default interface Resources {
       "builtin.style.default": "默认样式",
       "clearField": "清除{{field}}",
       "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
+      "col": {
+        "cjk": "中文字体",
+        "latin": "英文字体",
+        "size": "字号",
+        "style": "字形",
+        "weight": "字重"
+      },
       "conflict": "「{{name}}」已在别处被修改。请重新打开后再编辑。",
       "copyOf": "{{name}} 副本",
       "defaultHint": "默认 {{value}} {{unit}}",
@@ -3051,7 +3116,9 @@ export default interface Resources {
         "italic": "斜体",
         "notBold": "不加粗",
         "notItalic": "不倾斜",
+        "regular": "常规",
         "styleValue": "字形 {{value}}",
+        "upright": "正体",
         "weightValue": "字重 {{value}}"
       },
       "faceHint": {
@@ -3096,13 +3163,11 @@ export default interface Resources {
       "journalBaseOutputName": "期刊检查基础",
       "journalEntry": "{{name}} · 期刊",
       "keyRules": "关键要求",
-      "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-      "leaveJournalConfirm": "改用这套规范",
-      "leaveJournalTitle": "不再按「{{journal}}」检查？",
       "library": {
         "spec": "规范库",
         "style": "样式库"
       },
+      "lineArtHint": "线条图 {{value}}",
       "more": "更多操作",
       "name": "名称",
       "new": "新建",
@@ -3128,6 +3193,7 @@ export default interface Resources {
       "saved": "已保存「{{name}}」",
       "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
       "snapshotTitle": "本项目实际检查的规则",
+      "typicalHint": "约 {{pt}} pt",
       "unnamed": "未命名",
       "unset": "未设置",
       "unspecified": "未规定",
@@ -3170,7 +3236,7 @@ export default interface Resources {
           "off": "关",
           "on": "开",
           "other": "表单认不出的参数（原样保留）：{{tokens}}",
-          "outputFile": "脚本会写这个文件。相对路径落在当前工作目录；Tavotto 不会替你加覆盖开关。",
+          "outputFile": "脚本会写入这个文件，相对路径以当前工作目录为准。",
           "outsideChoices": "{{value}}（不在可选项里）",
           "present": "（已出现 {{n}} 次）",
           "readonly": "表单只读：在参数列表里填写，原样交给脚本。",
@@ -3196,7 +3262,7 @@ export default interface Resources {
           "warn_float": "看起来不是数字，以脚本自己的检查为准。",
           "warn_int": "看起来不是整数，以脚本自己的检查为准。"
         },
-        "hint": "每个参数单独一项，按顺序原样交给脚本（不会按空格拆开，空项也算一项）。不填就不带参数运行。",
+        "hint": "每个参数单独一项，按顺序传给脚本。不填则不带参数运行。",
         "listHint": "参数列表就是交给脚本的原样参数（表单改的也是它）：表单认不出的参数在这里填，一项一个。",
         "none": "无",
         "paste": {
@@ -3316,7 +3382,7 @@ export default interface Resources {
         "draftHint": "点发送才会回复给审阅者",
         "draftLabel": "回复草稿",
         "pill": "交给 Agent 修改",
-        "pillTip": "让 Agent 按这些意见改一版，改好之前不会动你的图",
+        "pillTip": "让 Agent 按这些意见改一版",
         "pillUpdate": "更新到同一链接",
         "pillUpdateTip": "新版还没发到审阅链接，点一下更新，链接不变",
         "pillUpdated": "链接已更新",
@@ -3463,7 +3529,6 @@ export default interface Resources {
         "privacyTitle": "隐私与数据",
         "source": "获取源代码",
         "support": "支持 {{product}}",
-        "tagline": "论文图排版与参数化图表编辑",
         "telemetry": {
           "autoProps": "每条记录只带应用版本、操作系统、CPU 架构和安装渠道。",
           "detailsTitle": "会发送哪些数据",
@@ -3514,6 +3579,7 @@ export default interface Resources {
           "done": "改图助手检测完成。",
           "failed": "检测失败。显示上次结果。"
         },
+        "answerBlocks": "回答用清单和选项呈现",
         "backAria": "返回改图助手列表",
         "changePlan": "改图前先给我看修改方案",
         "codexInstall": {
@@ -3829,8 +3895,6 @@ export default interface Resources {
       },
       "canvas": {
         "companionsExplain": "关联元素是手动摆过位置的标题、轴标签、图例，以及色条轴与 twinx 孪生轴。不带它们，挪动子图时会留在原地；关掉则只动子图本身。",
-        "diagramOff": "示意：只移动子图，标题与图例留在原地",
-        "diagramOn": "示意：拖动子图时，标题与图例随之移动",
         "dragCompanions": "移动子图时，同步移动标题和图例"
       },
       "connectAi": {
@@ -3857,6 +3921,7 @@ export default interface Resources {
         "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
         "disconnectTitle": "断开 {{name}}？",
         "err": {
+          "badResponse": "未能获取该地址的型号列表，请核对后重试。",
           "network": "连不上服务商。",
           "planUsageDisabled": "未允许使用订阅额度",
           "timeout": "连接超时。",
@@ -3949,28 +4014,25 @@ export default interface Resources {
       "copied": "已复制",
       "copy": "复制",
       "diagnostics": {
-        "bundleLabel": "诊断包",
-        "copyReport": "复制诊断",
-        "devTitle": "给开发者",
+        "bundleLabel": "本地诊断包",
+        "copyReport": "复制摘要",
+        "devTitle": "开发者选项",
         "envNote": "「{{product}} 自带的渲染环境」随安装包附带，只读。装包会另建「本项目的 {{product}} 环境」，两者状态各自独立。",
-        "fetchFailed": "没能取到检查结果，可点「重新获取」再试",
-        "fetchedAt": "本页数据取自 {{time}}",
-        "healthTitle": "健康状态",
+        "fetchFailed": "没能取到检查结果，可点「重新检查」再试",
         "hidePreview": "收起",
         "nextStep": {
           "engine": "渲染引擎未能启动。可在下方的渲染环境卡片中安装或切换 Python 环境。",
           "project_open": "先打开一个项目，才能检查项目。",
           "project_readable": "这个目录暂时读不到。重新打开这个项目，或在「全部项目」里换一个。",
-          "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新获取」。"
+          "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新检查」。"
         },
-        "okCount_other": "{{count}} 项正常",
-        "okDetails": "各项检查结果",
+        "okSummary_other": "{{count}} 项检查通过",
         "perfRow": "记录拖动性能",
         "perfStart": "开始",
         "prepareFailed": "无法生成诊断报告。请重试。",
         "preparing": "正在生成…",
         "previewNote": "以下是将要复制的内容，密钥与个人路径已脱敏。确认后再复制。",
-        "refetch": "重新获取",
+        "refetch": "重新检查",
         "reportTitle": "诊断报告",
         "resultsTitle": "检查结果",
         "send": {
@@ -3992,12 +4054,11 @@ export default interface Resources {
           "categoryLabel": "问题类型",
           "close": "关闭",
           "contact": {
+            "channel": "企业微信",
             "hintNoId": "想直接沟通？",
             "link": "加企业微信联系我们",
             "qrAlt": "Tavotto 维护者的企业微信二维码，用手机微信扫码添加",
-            "row": "联系维护者",
-            "rowHint": "想直接沟通，可以加企业微信。",
-            "showQr": "显示二维码"
+            "row": "联系维护者"
           },
           "copyId": "复制报告编号",
           "dataFilesTooLarge": "文件超过 32 MB，无法附上。",
@@ -4140,7 +4201,7 @@ export default interface Resources {
         },
         "summaryFailing_other": "{{count}} 项异常",
         "summaryLabel": "诊断摘要",
-        "summaryOk": "运行环境检查通过",
+        "summaryOk": "运行环境正常",
         "summaryUnavailable": "未能检测",
         "verdictLabel": "运行环境"
       },
@@ -4156,12 +4217,10 @@ export default interface Resources {
         "groupSidebars": "侧栏",
         "language": "界面语言",
         "layout": "重置界面布局",
-        "layoutDesc": "侧栏宽度、开合与画布偏好回到默认，当场生效",
         "layoutReset": "界面布局已恢复默认",
         "resetLayout": "恢复默认",
         "theme": "外观",
         "themeDark": "深色",
-        "themeDesc": "深色模式下画布纸面仍为白色，与导出一致",
         "themeLight": "浅色",
         "themeSystem": "跟随系统"
       },
@@ -4228,6 +4287,7 @@ export default interface Resources {
           "buy": "购买",
           "cancel": "取消",
           "enter": "输入激活码",
+          "manageRenewal": "管理自动续费",
           "refresh": "现在确认",
           "release": "解绑这台电脑",
           "renew": "续费",
@@ -4235,14 +4295,21 @@ export default interface Resources {
           "retry": "再试一次"
         },
         "activated": "已激活 {{pro}}",
+        "autoRenew": "自动续费，下次扣款 {{date}}",
         "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
+        "contact": {
+          "action": "联系作者",
+          "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。",
+          "subject": "激活未成功"
+        },
         "failure": {
           "client_error": "没能完成，请稍后再试",
           "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
           "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
           "expired": "这份授权已经到期",
           "invalid_code": "激活码不对，核对一下再试",
+          "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
           "network": "连不上授权服务器，检查网络后再试",
           "price_unavailable": "现在还不能购买，请稍后再试",
           "rate_limited": "试得太频繁了，过一会儿再试",
@@ -4288,13 +4355,11 @@ export default interface Resources {
       "navLabel": "设置分区",
       "packages": {
         "autoInstall": {
-          "empty": "还没有环境被允许自动装包。",
-          "loading": "正在读取…",
           "revoke": "撤销",
           "title": "已允许自动装包的环境"
         },
         "backgroundTitle": "背景信息",
-        "builtinCountMeta": "{{count}} 个 · 只读",
+        "builtinCountMeta": "{{count}} 个",
         "builtinEmpty": "没有内置包信息。",
         "builtinFromBundled": "随 {{product}} 安装包附带，只读。",
         "builtinFromManaged": "随 {{product}} 环境提供，只读。",
@@ -4322,7 +4387,6 @@ export default interface Resources {
           "inUse": "本项目正在使用",
           "incomplete": "未完成，下次操作前重建",
           "notCreated": "尚未创建，首次安装时自动创建",
-          "notCreatedShort": "尚未创建",
           "notInUse": "本项目暂未使用",
           "python": "Python {{version}}",
           "ready": "就绪",
@@ -4412,19 +4476,7 @@ export default interface Resources {
         "uninstallAria": "卸载 {{name}}",
         "update": "升级",
         "updateAria": "升级 {{name}}",
-        "userEmpty": "还没有安装过包。",
         "userTitle": "用户安装"
-      },
-      "pageDesc": {
-        "about": "版本、更新与隐私。",
-        "ai": "连接一个 AI，就能用它改图和修复脚本。",
-        "diagnostics": "运行环境是否正常，以及给我们的诊断报告。",
-        "export": "导出对话框打开时的默认选择。",
-        "general": "语言、侧栏、画布与教程。",
-        "packages": "这个项目的 Python 环境里装了什么。",
-        "project": "当前项目的位置、运行环境与写回。",
-        "spec": "图要满足什么：投稿前检查用的规则。",
-        "style": "图长什么样：字体、字号与线宽。"
       },
       "project": {
         "allowWriteBack": "允许写回原始文件",
@@ -4435,7 +4487,6 @@ export default interface Resources {
         "copyPath": "复制 {{name}} 的完整路径",
         "current": "当前项目",
         "dirPlaceholder": "留空使用默认位置",
-        "effectivePath": "实际位置",
         "exportDir": "导出位置",
         "hideFullPath": "收起完整路径",
         "noScriptsSuffix": "（此项目的图暂不支持图内编辑）",
@@ -4452,17 +4503,19 @@ export default interface Resources {
         "switch": "切换项目…",
         "useDefault": "恢复默认",
         "writeBackDesc": "写回会覆盖原始 PDF / PNG；执行前先将原文件备份到上面的位置。",
-        "writeBackOffHint": "写回已关闭。原始文件不会被覆盖，「写回原始文件」已停用。"
+        "writeBackOffHint": "写回已关闭。"
       },
       "search": {
         "clear": "清除搜索",
         "kw": {
           "agents": "助手 codex claude agent 默认",
           "contact": "企业微信 微信 联系我们 联系维护者 反馈",
+          "dev": "开发者 开发者选项 性能 拖动 技术详情",
           "diagnostics": "诊断 报告 日志 导出 问题",
           "formats": "格式 pdf png svg tiff eps",
+          "health": "运行环境 健康 状态 检查 正常 诊断",
           "language": "语言 中文 英文 locale",
-          "layout": "布局 重置 恢复 侧栏宽度 界面",
+          "layout": "布局 重置 恢复 侧栏宽度 开合 画布偏好 默认 界面",
           "packages": "包 安装 pip pypi 库",
           "ppi": "分辨率 dpi ppi 位图",
           "python": "python 解释器 环境 conda venv",
@@ -4471,9 +4524,10 @@ export default interface Resources {
           "spec": "规范 期刊 检查 字号 栏宽",
           "support": "支持 捐赠 赞助 爱发电 ko-fi",
           "telemetry": "隐私 统计 遥测 数据",
-          "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色",
+          "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色 画布纸面 白色",
           "tutorial": "教程 新手 提示 引导",
           "updates": "更新 版本 升级",
+          "workdir": "运行目录 工作目录 沙盒 脚本目录 项目根目录 相对路径 cwd",
           "writeBack": "写回 原始文件 覆盖 备份"
         },
         "label": "搜索设置",
@@ -4558,7 +4612,7 @@ export default interface Resources {
         "restartBefore": "升级完成。",
         "restartNow": "现在重启",
         "restartStrong": "请重启 Tavotto",
-        "signatureNote": "更新包由官方签名，安装前会校验；校验不过不会安装。你的项目、排版与设置都不在应用的安装目录里，升级不受影响。",
+        "signatureNote": "更新包由官方签名，安装前会校验。",
         "sourceName": {
           "edge": "国内镜像",
           "github": "GitHub",
@@ -4577,8 +4631,8 @@ export default interface Resources {
     },
     "sourceReview": {
       "confirm": "以重画为基础编辑",
-      "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础；原 PNG 不会被改动。",
-      "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留；原 PNG 不会被改动。",
+      "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础。",
+      "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留。",
       "imageFailed": "有一张图未能加载，无法对照，请选择「保留原图」。",
       "keepOriginal": "保留原图",
       "original": "原图",
@@ -4921,7 +4975,6 @@ export default interface Resources {
       "diffTitle": "与当前画布相比",
       "drawerLabel": "排版时间线",
       "duplicate": "复制节点",
-      "emptyBody": "编辑停顿后，最多每 2 分钟会自动留一个节点；导出、写回、保存、打开和离开项目时也会留一个。",
       "emptyTitle": "还没有节点",
       "enlarge": "放大查看",
       "filterAll": "全部",
@@ -4961,9 +5014,9 @@ export default interface Resources {
       "previewApproximate": "图内修改预览不可用，面板显示的是磁盘上的原图。",
       "previewCanvasMissing": "这个节点记录的画布不在它的排版里，无法预览或恢复。",
       "previewTitle": "预览：{{time}} {{name}}",
-      "quickNameHint": "起名后这版会一直留着，随时能找回。",
-      "quickNameTitle": "给这一版起名字",
-      "quickSave": "保存",
+      "quickNamePlaceholder": "版本名，如「投稿前」",
+      "quickNameTitle": "命名当前排版",
+      "quickSave": "命名",
       "rename": "改名…",
       "restore": "恢复到这里",
       "restoreAbortedEdited": "读取节点期间排版有了改动，这次没有恢复，刚才的改动保留着。",
@@ -5153,6 +5206,7 @@ export default interface Resources {
       "change_plan_no_connection": "还没有连接 AI，连接后才能按意见生成修改方案。",
       "change_plan_not_editable": "这张图没有可改的脚本，暂时不能出修改方案。",
       "change_plan_render_failed": "渲染修改后的图时出了问题，没有生成修改方案，图没有改动。",
+      "change_plan_script_agent_budget": "本次修改所需的处理量超出单次额度，脚本未作改动。可将要求拆分后分别发送。",
       "change_plan_script_agent_failed": "Agent 未能完成运行，你的脚本未被改动。可以再试一次。",
       "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改。",
       "change_plan_script_check_failed": "改后的脚本没能通过检查，你的脚本没有被改动。可以再试一次。",
@@ -5166,6 +5220,8 @@ export default interface Resources {
       "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
       "change_plan_script_unsupported": "当前连接暂时不能用来改脚本。",
       "change_plan_source_differs": "图文件与脚本当前的输出不一致，图没有改动。",
+      "change_plan_stopped": "已停止。",
+      "change_plan_superseded": "这次修改已被你补充的新要求取代。",
       "change_plan_too_large": "意见或图太长，超出了一次能处理的范围，图没有改动。",
       "change_plan_unknown": "这份修改方案不存在或已过期。",
       "change_plan_unsupported_connection": "当前的 AI 连接暂不支持生成修改方案，可以换一个连接。",
@@ -5258,7 +5314,7 @@ export default interface Resources {
       "duplicate_candidate": "这个备选和前面的一样。",
       "endpoint_invalid": "接口配置无效：{{reason}}",
       "endpoint_save_failed": "无法保存接口：{{reason}}",
-      "engine_capability_missing": "本机的 Tavotto 引擎版本较旧，不支持按参数运行。请升级 Tavotto 后再试；不会改用空参数运行。",
+      "engine_capability_missing": "本机的 Tavotto 引擎版本较旧，不支持按参数运行。请升级 Tavotto 后重试。",
       "engine_files_incomplete": "{{product}} 的程序文件不完整，无法正常渲染。请重新安装 {{product}}。",
       "environment_candidate_gone": "这个环境已经找不到了，请重新检查",
       "environment_changed": "这个环境在你确认之前被重建过，请重新查看再确认",
@@ -5268,7 +5324,7 @@ export default interface Resources {
       "environment_locked": "全局指定的 Python 正在生效，项目里的选择不会被使用。请先解除全局指定",
       "environment_mutating": "该 Python 环境正在安装依赖，请稍候再试。",
       "environment_save_failed": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
-      "eps_annotations_unsupported": "这张图的标注里有半透明等 EPS 画不出的效果（EPS 不支持透明），所以这一项没有导出，标注不会被悄悄丢掉。想要 EPS，请先把标注改成不透明。其余格式已照常导出。",
+      "eps_annotations_unsupported": "这张图的标注含有半透明等 EPS 不支持的效果，未导出 EPS。如需 EPS，请先将标注改为不透明。其余格式已照常导出。",
       "eps_background_unsupported": "EPS 无法保留 {{figure}} 的半透明底色，已跳过该格式。可用 PDF 或 SVG 保留底色。",
       "eps_needs_live_figure": "要导出 {{figure}} 的 EPS，请先在画布上打开并运行这张图。",
       "eps_needs_script": "{{figure}} 没有可重新运行的脚本，无法生成 EPS。其余格式已照常导出。",
@@ -5278,12 +5334,12 @@ export default interface Resources {
       "error_values_negative": "误差列里有负数，误差不能是负的。",
       "execution_cancelled": "试运行已中断。",
       "execution_timeout": "{{entry}} 运行超时，已停下。每次都超时的话，检查脚本里耗时的那一段。",
-      "explicit_python_unusable": "你指定的渲染环境用不了；Tavotto 不会自动换成别的环境。请在设置里重新指定，或清除它回到自动选择。",
+      "explicit_python_unusable": "你指定的渲染环境暂无法使用。请在设置里重新指定，或清除它以恢复自动选择。",
       "export_basis_mismatch": "{{format}} 与同批其他格式不是出自同一份来源，为避免交出不一致的文件，这一项没有导出。其余格式已照常导出。",
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置要生成 {{width}} × {{height}} 像素的位图，超过了上限（{{max_pixels}} 像素），为避免内存耗尽没有导出，原文件也没有改动。建议降低导出分辨率，或缩小图幅后再试；Tavotto 不会自动替你降低。",
+      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超过上限（{{max_pixels}} 像素），未能导出。请降低导出分辨率或缩小图幅后重试。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
@@ -5468,7 +5524,7 @@ export default interface Resources {
       "project_env_unusable": "项目环境无法启动。",
       "project_env_worker_import_failed": "项目环境可导入 matplotlib，但无法在其中启动渲染组件。",
       "project_folder_missing": "项目文件夹已不在原来的位置，本次未保存。请重新选择它的新位置，改动仍保留在本机。",
-      "project_python_unusable": "为这个项目指定的解释器用不了；Tavotto 不会自动换成别的环境。请在渲染环境设置里重新指定，或清除它回到自动选择。",
+      "project_python_unusable": "为这个项目指定的解释器暂无法使用。请在渲染环境设置里重新指定，或清除它以恢复自动选择。",
       "project_scan_not_started": "这个项目还没有开始检查（或应用重启过）。重新检查即可。",
       "propose_candidate_unknown": "找不到你选的这个备选，请重新生成一次。",
       "propose_cells_invalid": "这条处理规则无法使用，请重新选择。",
@@ -5524,8 +5580,8 @@ export default interface Resources {
       "roles_invalid": "这种图需要的列没有选对，或者选了它用不上的列。",
       "run_config_missing": "这台机器上没有这张图当初用的运行参数（可能来自另一台机器，或记录已清理）。请重新输入参数后再运行。",
       "run_config_secret_missing": "这次运行含敏感参数，Tavotto 没有保存它。请重新输入后再运行。",
-      "run_config_unreadable": "这个项目保存的运行参数记录已损坏，Tavotto 没有拿它去运行（否则可能用错参数画出一张看似正常的图）。Tavotto 不会自动覆盖或删除它。请修复或删除该项目的运行参数记录文件后再重试（无参数运行不受影响）。",
-      "run_config_unsupported": "这份运行参数记录由新版本的 Tavotto 保存，当前版本无法读取。请升级后再试（不会回退为空参数运行）。",
+      "run_config_unreadable": "这个项目保存的运行参数记录已损坏，未予使用。请修复或删除该记录文件后重试。",
+      "run_config_unsupported": "这份运行参数记录由新版本的 Tavotto 保存，当前版本无法读取。请升级后重试。",
       "runtime_asset_has_no_original_artifact": "运行时素材没有原始图文件，无法写回。磁盘上有同名文件时，请从素材库写回。",
       "runtime_asset_in_use": "画布或已保存的排版中正在使用，不能从素材中移除。",
       "runtime_asset_source_present": "这张图所属的脚本还在磁盘上，不能从素材中移除。",
@@ -5713,7 +5769,7 @@ export default interface Resources {
       "envAdviceUse": "使用它",
       "incompleteAfter": "——请重新安装。若是杀毒软件误删，装好后把安装目录加入白名单。",
       "incompleteBefore": "渲染环境",
-      "incompleteHint": "摆放、标注和导出不受影响，只有编辑图内元素需要它。设置 →「环境诊断」可导出诊断包。",
+      "incompleteHint": "摆放、标注和导出不受影响，只有编辑图内元素需要它。设置 →「帮助与诊断」可导出诊断包。",
       "incompleteInvalid": "已损坏",
       "incompleteMissing": "不见了",
       "incompleteTitle": "安装文件不完整",
@@ -5741,6 +5797,11 @@ export default interface Resources {
       "managedEnvInstalled": "已安装：{{packages}}",
       "managedEnvRebuild": "重建 {{product}} 环境",
       "managedEnvUsing": "本项目的 {{product}} 环境：Python {{version}}",
+      "managedInstallDone": "已为本次运行安装 {{names}}。",
+      "managedInstallUndo": "撤销",
+      "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
+      "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
+      "managedInstallUndone": "已撤销 {{names}} 的安装。",
       "missingBody": "编辑图内元素需要一个装了 matplotlib 的 Python。摆放、标注和导出不受影响。",
       "missingInputDetails": "详情",
       "missingInputLater": "稍后",
@@ -5755,7 +5816,7 @@ export default interface Resources {
       "missingInputPickFolder": "找到这个文件夹…",
       "missingInputPreviewRewrite": "预览要改的地方",
       "missingInputProbe": "脚本会先检查数据是否存在，这类检查无法自动改指到别处。请把数据放回脚本中写明的位置（相对路径从脚本所在的文件夹算起）。",
-      "missingInputReadOnly": "只影响读取：不会移动、复制你的数据，也不会修改脚本。位置只对本项目记住，可在 设置 →「环境诊断」里删除。",
+      "missingInputReadOnly": "位置只对本项目记住，可在 设置 →「帮助与诊断」里删除。",
       "missingInputRemembered": "已记住数据位置，正在重新运行",
       "missingInputRewriteHint": "可以把脚本里的路径改成数据现在的位置（改前会逐处预览并备份），也可以把数据放回脚本写的位置（相对路径从脚本所在的文件夹算起）。",
       "missingInputSentence": "脚本要读的 {{name}} 不在原来的位置了，请指给 {{product}} 看它现在在哪。",
@@ -5795,8 +5856,6 @@ export default interface Resources {
       "projectEnvUnsupported": "项目环境 {{venv}} 的 Python {{version}} 版本不受支持。",
       "projectEnvUnusable": "项目环境 {{venv}} 中的 Python 无法启动，完整报错见诊断信息。",
       "projectEnvUseBuiltIn": "改回 {{product}} 内置环境",
-      "projectEnvUsing": "项目环境：{{path}}",
-      "projectEnvUsingSystem": "项目已改用：{{path}}",
       "projectEnvWhy": "内置环境没有 {{module}}，已自动改用项目环境。",
       "projectEnvWhySystem": "内置环境没有 {{module}}，已改用你为项目选择的现有环境。",
       "projectEnvWhySystemAuto": "内置环境没有 {{module}}，已自动改用这台机器上装着它的 Python。",
@@ -5851,6 +5910,7 @@ export default interface Resources {
         "managed_env_create_failed": "无法创建 {{product}} 环境。",
         "managed_env_unavailable": "没有可用于创建环境的 Python。请安装 Python 3.10 以上，或选择已有环境。",
         "managed_env_write_failed": "没能保存环境信息（磁盘可能已满或只读），这次没有切换环境。腾出空间后重试。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
         "package_disk_low": "磁盘剩余空间不足 200 MB，清理后再安装。",
         "package_env_missing": "项目还没有 {{product}} 环境。先安装包，环境会随之创建。",
         "package_lookup_failed": "无法解析软件源的响应。可直接输入包名安装。",
@@ -5905,6 +5965,7 @@ export default interface Resources {
         "managed_env_create_failed": "没能建好运行环境，原因在详情里。",
         "managed_env_unavailable": "这台电脑缺少能用的 Python，请先从 python.org 安装。",
         "managed_env_write_failed": "磁盘写不进去（可能满了），腾出空间后点重试。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
         "package_disk_low": "磁盘空间不足，清理后再装。",
         "package_env_missing": "项目还没有运行环境，先装一个包就会建好。",
         "package_lookup_failed": "软件源的回应看不懂，直接输入包名安装。",
@@ -5990,7 +6051,7 @@ export default interface Resources {
       "rewriteChecksums": "同一文件夹里的 {{files}} 记着这个脚本的校验值，改完会对不上。",
       "rewriteConfirm": "我已查看以上改动，知道这会修改我的脚本",
       "rewriteCount": "要改 {{n}} 处路径，只换这几个字符串，别的不动：",
-      "rewriteDone": "已改写「{{script}}」里的数据路径，正在重新运行。可以在 设置 →「环境诊断」里恢复原脚本。",
+      "rewriteDone": "已改写「{{script}}」里的数据路径，正在重新运行。可以在 设置 →「帮助与诊断」里恢复原脚本。",
       "rewriteGitClean": "这个脚本受 git 管理，也可以用 git 恢复。",
       "rewriteGitDirty": "这个脚本受 git 管理，且有未提交的修改。也可以用 git 恢复。",
       "rewriteGitUntracked": "这个脚本在 git 仓库里，但没有被 git 跟踪。",
@@ -6075,11 +6136,7 @@ export default interface Resources {
       "workdirConfirmOk": "在脚本目录里运行",
       "workdirConfirmTitle": "改为在脚本目录里运行？",
       "workdirHintEmptyFigure": "这张图可能缺数据：{{script}} 要找的数据在沙盒里找不到，但在脚本所在的目录里找得到。",
-      "workdirHintProject": "脚本在自己的目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。",
-      "workdirHintProjectNative": "正在用你自己的 Python，脚本在自己的目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。想隔离就改回沙盒。",
-      "workdirHintProjectRoot": "脚本在项目根目录里运行，用相对路径写出的文件会落进项目目录并改写同名文件；项目里的文件被删除、改名仍会被拦下。",
       "workdirHintRuntime": "{{script}} 要找的数据在沙盒里找不到，但在脚本所在的目录里找得到。",
-      "workdirHintSandbox": "脚本在沙盒里运行，写出的文件不会碰项目；用 open 读相对路径的数据时会回退到脚本目录。",
       "workdirLabel": "脚本的运行目录",
       "workdirMode_project": "脚本目录",
       "workdirMode_project_root": "项目根目录",
@@ -6101,6 +6158,9 @@ export default interface Resources {
       "workdirRootConfirmTitle": "改为在项目根目录里运行？",
       "workdirSuggest": "如果脚本先检查文件在不在，或用专门的读取库读数据，这些在沙盒里找不到项目数据；可以改在脚本所在的目录运行。",
       "workdirSuggestButton": "改为在脚本目录里运行",
+      "workdirTip_project": "在脚本所在目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_project_root": "在项目根目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_sandbox": "写出的文件不会影响项目；读取相对路径的数据时回退到脚本目录。",
       "writeBackFutureNotice": "这张图里有用更新版本做的修改，这一版写不回去，原文件没动。",
       "writeBackMultipagePdfExport": "导出",
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
@@ -6128,6 +6188,7 @@ export default interface Resources {
       "elementOutsideFigure": "有元素超出图幅 {{mm}} mm，导出时会裁掉超出的部分。",
       "errorbarColorMismatch": "误差棒为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
+      "figureFontInconsistent": "当前版面中各图的正文字体不一致：{{families}}。",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
       "fontFamilySerifAdvised": "图内文字用了衬线字体 {{family}}；{{journal}} 的作者指南要求无衬线字体：“{{quote}}”",
@@ -6177,7 +6238,7 @@ export default interface Resources {
       "spinesNotEnclosed": "坐标轴缺 {{sides}} 边。规范要求封闭坐标轴。",
       "staleRender": "这张图的脚本已更新，还没重建。导出的是旧图。",
       "textBelowFloor": "画布文字 {{size}} pt，低于绝对下限 {{floor}} pt。",
-      "textCjkFallbackMissing": "画布中文没有可用的中文字体 fallback。",
+      "textCjkFallbackMissing": "画布中的中日韩文字没有可用的 CJK 字体回退。",
       "textFontFamilySerifAdvised": "画布文字用了衬线字体 {{family}}；{{journal}} 的作者指南要求无衬线字体：“{{quote}}”",
       "textFontFamilySubstituted": "画布文字用的是{{family}}，规范要求 {{want}}",
       "textFontFamilySubstitutedKnown": "画布文字用的是{{family}}，规范要求 {{want}}。该字体是常见替代品。",
@@ -6205,7 +6266,6 @@ export default interface Resources {
       "ariaThresholdValues": "当前 {{current}}，检查阈值 {{expected}}",
       "ariaValues": "当前 {{current}}，要求 {{expected}}",
       "basisAria": "检查依据：{{name}}",
-      "basisHintDefault": "选择目标期刊后，将按其投稿要求逐项检查。",
       "basisHintJournal": "按《{{journal}}》投稿要求检查，每项均注明要求出处。",
       "basisLabel": "检查依据",
       "cardFixTip_other": "修复这里能自动修的 {{count}} 项（含建议），可撤销",
@@ -6288,6 +6348,7 @@ export default interface Resources {
       "noneInScope": "这张图上没有问题",
       "noneInScopeHint_other": "整份排版里还有 {{count}} 项问题。",
       "noneNeeds": "未发现需要处理的问题",
+      "noneNoFigures": "画布上还没有可检查的图",
       "onCanvas": " · 画布「{{name}}」",
       "partTag": "子图 {{tag}}",
       "partWhole": "整张图",
@@ -6352,6 +6413,7 @@ export default interface Resources {
         "discouraged-colormap": "不推荐的色谱",
         "element-outside-figure": "元素超出图幅",
         "errorbar-color-mismatch": "误差棒颜色与所属数据不一致",
+        "figure-font-inconsistent": "各图字体不一致",
         "fit-without-ci": "拟合曲线没有置信区间",
         "font-below-absolute-floor": "字号低于绝对下限",
         "font-family-serif": "期刊要求无衬线字体",
@@ -6362,6 +6424,7 @@ export default interface Resources {
         "hidden": "对象已隐藏",
         "legend-font-size": "图例字号超出区间",
         "legend-frame": "图例带边框",
+        "legend-handle-style-mismatch": "图例样式与曲线不一致",
         "legend-over-data": "图例压住数据",
         "legend-style-mismatch": "图例与曲线对不上",
         "line-width-below-min": "线条太细",
@@ -6921,6 +6984,10 @@ export default interface Resources {
         "auto": "自动",
         "equal": "等比"
       },
+      "bbox_centering": {
+        "glyph": "按字形居中",
+        "layout": "按排版框"
+      },
       "binding": {
         "custom": "自定义",
         "follow_source": "跟随图中对象"
@@ -7385,6 +7452,7 @@ export default interface Resources {
       "bar_thickness": "横向柱厚度",
       "bar_width": "柱宽",
       "bbox_alpha": "背景不透明度",
+      "bbox_centering": "框内上下居中",
       "bbox_edgecolor": "边框色",
       "bbox_facecolor": "背景色",
       "bbox_linewidth": "边框粗细",
@@ -7923,7 +7991,7 @@ export default interface Resources {
       "pagesLabel": "写回窗口的页",
       "readOnlyTitle": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
       "rerender": "重新渲染",
-      "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。生成图的脚本不会改动。",
+      "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。",
       "rewriting": "正在重新渲染…",
       "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
       "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
@@ -8224,6 +8292,7 @@ export default interface Resources {
       "editabilityEditable": "可编辑",
       "editabilityLayout": "仅排版",
       "editabilityPending": "待关联",
+      "emptyAllTitle": "项目里还没有图和脚本",
       "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
       "emptyTitle": "项目里还没有图",
       "filterActiveAria_other": "筛选（{{count}} 项生效）",
@@ -8290,6 +8359,14 @@ export default interface Resources {
       "loadFailed": "界面未能完整加载。",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },
+    "buildList": {
+      "building": "正在构建…",
+      "count_other": "{{count}} 张",
+      "details": "运行详情",
+      "stop": "停止",
+      "stopHint": "停止准备这张图，之后可在画布上重新运行",
+      "title": "正在准备图"
+    },
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
       "cannotRun": "「{{name}}」的文件名首尾有空格，暂时不能直接运行。",
@@ -8315,10 +8392,8 @@ export default interface Resources {
     "canvasList": {
       "canvasName": "画布名",
       "collapseCanvas": "收起画布",
-      "delete": "删除画布…",
-      "deleteBody_other": "画布上的 {{count}} 个对象也会一并删除，删除前会先存入版本时间线。",
+      "delete": "删除画布",
       "deleteConfirm": "删除画布",
-      "deleteTitle": "删除画布「{{name}}」",
       "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
       "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
@@ -8331,7 +8406,8 @@ export default interface Resources {
       "newCanvas": "新建画布",
       "openCanvas": "打开画布 {{name}}",
       "rename": "重命名",
-      "rowActions": "画布 {{name}} 的操作"
+      "rowActions": "画布 {{name}} 的操作",
+      "undo": "撤销"
     },
     "canvasMenu": {
       "aria": "画布操作",
@@ -8459,10 +8535,9 @@ export default interface Resources {
       "replaceAssetBody_other": "这张图有 {{count}} 项图内修改，换素材后会清空（可撤销）。位置、尺寸、裁剪与层级保留。",
       "replaceAssetConfirm": "替换并清空修改",
       "replaceAssetTitle": "替换为「{{name}}」？",
-      "resetOverridesBodyBaked": "这些修改已写回原始文件。恢复后，这张图回到源脚本当前生成的状态（可撤销），原始文件与源脚本保持现状，同一文件的其他图不受影响。",
-      "resetOverridesBody_other": "这张图会回到源脚本当前生成的状态，{{count}} 项图内修改将清除（可撤销）。源脚本与原始文件不变。",
-      "resetOverridesConfirm": "恢复",
-      "resetOverridesTitle": "恢复图内修改？"
+      "resetOverridesBodyBaked": "这些修改已写入原始文件。还原只影响画布上的这张图（可撤销），已写入的文件保持不变。",
+      "resetOverridesConfirm": "还原",
+      "resetOverridesTitle": "仅还原画布？"
     },
     "contextBar": {
       "alignMenu": "对齐",
@@ -8555,7 +8630,7 @@ export default interface Resources {
       "saveErrorBody": "改动已暂存，尚未写入磁盘。",
       "tooNewBody": "{{product}} 没有打开它，文件没有改动。升级后再试。",
       "tooNewTitle": "这份排版来自更新的 {{product}}",
-      "updateCheckFailed": "没能检查更新，请确认网络后再点一次。",
+      "updateCheckFailed": "未能检查更新，请稍后重试。",
       "updateFound": "有新版 {{version}}。",
       "updateInstall": "下载并更新",
       "updateNone": "已经是最新版，这份排版要等新版发布才能打开。",
@@ -8899,6 +8974,9 @@ export default interface Resources {
       "grid": "网格布局",
       "row": "行布局"
     },
+    "menu": {
+      "needProject": "此功能需要先打开项目。"
+    },
     "nativeSession": {
       "aiFix": "让 AI 修复",
       "allowMcpEditing": "允许 MCP 编辑",
@@ -8971,11 +9049,7 @@ export default interface Resources {
       "groups": "组",
       "intro": "选一套方案后，同名的组在每张图里用同一个颜色；之后换方案，组和颜色的对应不变。",
       "keysHint": "↑↓ 在画布上预览 · ↵ 选用 · Esc 还原",
-      "mergeBody_other": "「{{names}}」在不同的图里写法略有不同（大小写、空格），当成同一组就用同一个颜色。",
-      "mergeConfirm": "并成一组",
       "mergeInto": "并入 {{name}}",
-      "mergeKeep": "分开上色",
-      "mergeTitle": "要把同名的组当成同一组吗？",
       "nameSep": "」「",
       "neutral": "中性",
       "noMatch": "没有匹配的方案",
@@ -9008,9 +9082,7 @@ export default interface Resources {
       "approxPreview": "近似预览",
       "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
       "bitmapOriginal": "位图原件",
-      "cold": "冷启动中，可能需要几分钟…",
       "error": "渲染失败",
-      "firstBuild": "首次构建中…",
       "frameLegacy": "按 figsize 显示",
       "frameLegacyBlockedHint": "脚本保存的原图裁得不一样，但这张图的裁剪范围完全在原图之外。先在右侧属性里调整或重置裁剪。",
       "frameLegacyHint": "脚本保存的原图裁得不一样。在右侧属性里可以改用原图的图幅。",
@@ -9088,7 +9160,9 @@ export default interface Resources {
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",
           "try_run": "正在试运行脚本",
-          "verify_candidate_environment": "正在用你的脚本验证新环境"
+          "verify_candidate_environment": "正在用你的脚本验证新环境",
+          "waitTimeout": "另一处的安装仍未完成，可以稍后重试，或取消本次操作。",
+          "waiting": "正在等待另一处安装完成…"
         },
         "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
         "busy": "已经有一个修复在进行",
@@ -9111,6 +9185,7 @@ export default interface Resources {
           "stalled": "AI 太久没有动静，已自动停止"
         },
         "gotIt": "知道了",
+        "labelSep": "：",
         "listSep": "、",
         "notFixed": "这次没能修好",
         "other": "我自己填…",
@@ -9132,6 +9207,11 @@ export default interface Resources {
         "rLockNames": "将要删除：{{locks}}",
         "rLockNote": "这些锁由 {{product}} 此前中断的安装留下，已超过 10 分钟没有变化；删除后不能撤销。",
         "rLockTitle": "AI 需要删除上次中断的安装在 R 包库中留下的锁，是否允许？",
+        "rPlanInstallLabel": "将要安装",
+        "rPlanLockIrreversible": "删除后不能撤销",
+        "rPlanLockLabel": "将要删除",
+        "rPlanRuntimeLabel": "改用 Rscript",
+        "rPlanTitle": "AI 将按以下步骤修复 R 环境，是否允许？",
         "rRuntimeConfirm": "确认",
         "rRuntimeLibrary": "R 包库：{{library}}",
         "rRuntimeNote": "只修改 {{product}} 的设置，不改动你的 R，可以撤销。",
@@ -9546,9 +9626,9 @@ export default interface Resources {
       "install": {
         "autoRun": "安装完成后将自动运行 {{script}}。",
         "download": "需要先下载约 {{mb}} MB。",
-        "factLocal": "将安装到 {{product}} 管理的环境，不会改动你自己的 Python。",
-        "factNet": "将安装到 {{product}} 管理的环境（需要连接网络），不会改动你自己的 Python。",
-        "factSizeNet": "将安装到 {{product}} 管理的环境（约 {{mb}} MB，需要连接网络），不会改动你自己的 Python。",
+        "factLocal": "将安装到 {{product}} 管理的环境。",
+        "factNet": "将安装到 {{product}} 管理的环境（需要连接网络）。",
+        "factSizeNet": "将安装到 {{product}} 管理的环境（约 {{mb}} MB，需要连接网络）。",
         "managedPlace": "{{product}} 管理的环境",
         "many_other": "{{list}} 等 {{count}} 个",
         "runtime": "运行组件",
@@ -9720,7 +9800,7 @@ export default interface Resources {
         "line": "这个脚本是用 {{library}} 直接画成图片的，不是 Matplotlib 图",
         "lineNoFile": "这张图是用 {{library}} 画的，Tavotto 不能直接编辑它。",
         "why": "可以把它生成的图片文件加进来排版；想逐个元素编辑，需要改成用 Matplotlib 画。",
-        "whyNoFile": "想逐个元素编辑，需要改成用 Matplotlib 画；点「生成可编辑版本」让改图助手另写一份新脚本，原脚本不会被改动。"
+        "whyNoFile": "想逐个元素编辑，需要改成用 Matplotlib 画；点「生成可编辑版本」让改图助手另写一份新脚本。"
       },
       "row": {
         "attention": "需要处理",
@@ -9796,7 +9876,7 @@ export default interface Resources {
       "pasteAsAnnotation": "粘贴为标注",
       "pathfinder": "路径查找器",
       "rebuild": "重新构建",
-      "resetOverridesCount_other": "恢复图内修改（{{count}} 项）",
+      "resetOverrides": "还原为脚本效果",
       "scale": "缩放",
       "scaleDown": "缩小 5%",
       "scaleProxiedTip": "位置和大小属于宿主子图「{{label}}」，缩放改的是它",
@@ -9848,6 +9928,7 @@ export default interface Resources {
       "assets": "素材",
       "data": "数据",
       "elements": "图内元素",
+      "elementsPreparing_other": "图内元素 · 正在准备 {{count}} 张图",
       "navLabel": "工作区侧栏",
       "outline": "大纲",
       "pro": "{{pro}}",
@@ -10125,6 +10206,9 @@ export default interface Resources {
       "batchView": "查看",
       "contextBarLabel": "工作区位置",
       "crumbsLabel": "当前对象",
+      "editAlone": "单独编辑",
+      "editAloneItem": "单独编辑这张图",
+      "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
       "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
@@ -10144,8 +10228,6 @@ export default interface Resources {
       "welcomeChoose": "选择要添加的图…",
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
-      "welcomeNoteReady": "添加后即可排版与编辑。",
-      "welcomeNoteSingle": "打开后即可编辑。",
       "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"
@@ -10159,8 +10241,6 @@ export default interface Resources {
       "blankCreated": "已新建空白排版，原来的排版可从「本机最近的排版」取回",
       "blockedGroupsAll": "组内有锁定对象，先解锁才能移动整组",
       "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
-      "building": "正在构建 {{name}}…",
-      "buildingWithHint": "正在构建 {{name}}（{{hint}}）",
       "chartFrameStale": "这张计算图表的配对渲染还没就绪，刚才的修改没有写入；等渲染完成后重试。",
       "clipMade": "已建立剪切蒙版",
       "clipNeedPathOnTop": "最上面的对象要是路径或封闭形状，才能当剪切蒙版",
@@ -10168,10 +10248,6 @@ export default interface Resources {
       "clipboardReadDenied": "无法读取剪贴板。浏览器未授权。",
       "clipboardReadUnsupported": "浏览器不支持读取剪贴板，无法粘贴对象",
       "clipboardWriteDenied": "无法访问剪贴板。浏览器未授权。",
-      "coldHint": {
-        "heavy": "冷启动可能需要几分钟",
-        "medium": "首次运行可能需要更久"
-      },
       "copiedDetails": "已复制",
       "copyDeleted": "已删除副本",
       "copyDetails": "复制详情",
@@ -10221,7 +10297,8 @@ export default interface Resources {
       "outlineFailed_other": "{{count}} 个文字没转成轮廓（字体不可用）",
       "outlinePartial_other": "有 {{count}} 个文字没转成（字体不可用）",
       "outlined_other": "{{count}} 个文字已转成轮廓",
-      "overridesCleared": "已清空这张图的图内修改",
+      "overridesCleared": "已还原 {{name}}",
+      "overridesClearedRedraw": "已还原 {{name}}，并取消了用脚本重画",
       "packageDrift_other": "已打开项目包。{{count}} 个素材与打包时不一致，请核对。",
       "packageFailed": "无法打包。{{error}}",
       "packageIncomplete_other": "项目包有 {{count}} 份计算图表来源缺失或损坏，请补齐后重试。",
@@ -10249,6 +10326,7 @@ export default interface Resources {
       "quickLayoutIntentOutdated": "当前的{{pro}}组件还不能按所说的方式排版，已按图的位置排好",
       "quickLayoutIntentShape": "没能按所说的顺序排版，已按图的位置排好",
       "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
+      "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
       "quickLayoutNoteColumns_other": "文字较多，已改为 {{count}} 列排版",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
@@ -10352,6 +10430,8 @@ export default interface Resources {
       "modeFigure": "单图",
       "modeFigureTip": "只改选中的那张图，不动画布样式",
       "modeLabel": "样式范围",
+      "nativeGapOffline": "{{count}} 张 R 图已结束运行，请重新「用 R 运行」以应用样式。",
+      "nativeGaps": "R 图形中有 {{count}} 处文字未能应用画布样式，悬停可查看详情。",
       "needRender": "要读出这张图的样式，需要渲染一次。",
       "noManifest": "这张图还没有可读的图内元素。",
       "pendingSizeCancelled": "字号调整未应用：图形状态已变化或渲染失败，请重试。",
@@ -10466,6 +10546,8 @@ export default interface Resources {
       "issueLastDoc": "没接上上次的排版",
       "issueTooNew": "排版版本较新",
       "journalTitle": "按「{{journal}}」检查 · 点开期刊规范",
+      "keepVersion": "命名排版",
+      "keepVersionMenu": "命名排版…",
       "more": "更多",
       "moreGroup": {
         "file": "文件",
@@ -10495,16 +10577,16 @@ export default interface Resources {
       "saveDirty": "有未保存修改",
       "saveDocumentAs": "另存为新排版…",
       "saveError": "保存失败",
-      "saveLocal": "已保存在此电脑",
-      "saveLocalAt": "已于 {{time}} 保存在此电脑",
+      "saveLocal": "已保存",
+      "saveLocalAt": "已于 {{time}} 保存",
       "saveProjectPending": "未存进项目",
       "saveProjectReadOnly": "这个文件夹只读 · 修改存在本机",
-      "saveProjectSaved": "已保存到项目文件夹",
+      "saveProjectSaved": "已保存到项目",
       "saveSaving": "正在保存…",
-      "saveTitleLocalAlways": "已保存在本机。{{mod}}S 给这一版起名字；⇧{{mod}}S 另存为新排版",
+      "saveTitleLocalAlways": "已保存在本机。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
       "saveTitleLocalInProject": "这份排版只存在本机，还没有存进项目。{{mod}}S 存进项目",
       "saveTitleProject": "已保存到项目：{{file}}。{{mod}}S 保存到这个文件；⇧{{mod}}S 另存为新排版",
-      "saveTitleProjectAlways": "已保存到项目：{{file}}。{{mod}}S 给这一版起名字；⇧{{mod}}S 另存为新排版",
+      "saveTitleProjectAlways": "已保存到项目：{{file}}。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
       "saveTitleProjectPending": "项目里的 {{file}} 有未保存的改动（改动已暂存在本机）。{{mod}}S 保存到这个文件",
       "shortcutHelp": "快捷键帮助",
       "subLabelsTip": "按阅读顺序添加 (a)(b)(c) 标签",

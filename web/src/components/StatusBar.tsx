@@ -17,7 +17,8 @@ import { ALT, MOD, cn } from '@/lib/utils'
 import { useCanvasToolbarVisible } from './CanvasToolbar'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
-import { adoptedDismissTimer, useEnvStore, type AdoptedEnvironment } from '@/store/envStore'
+import { adoptedDismissTimer, useEnvStore, type AdoptedEnvironment, type ManagedInstallNotice } from '@/store/envStore'
+import { listJoin } from '@/i18n/format'
 import {
   autofillDismissTimer,
   useScriptInputStore,
@@ -136,6 +137,7 @@ function Toast({
   text,
   copyDetail,
   action,
+  secondaryAction,
   onClose,
   closeLabel,
   state,
@@ -152,6 +154,8 @@ function Toast({
   /** 错误胶囊「复制详情」在句子后多带的一行 */
   copyDetail?: string
   action?: { label: string; onClick: () => void; loading?: boolean }
+  /** 排在 action 后面的第二个动作（同一种幽灵按钮） */
+  secondaryAction?: { label: string; onClick: () => void }
   onClose?: () => void
   closeLabel?: string
   state: 'open' | 'closed'
@@ -201,6 +205,8 @@ function Toast({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drop('focus')
       }}
       style={{ order }}
+      // 胶囊里的动作钮跟着取全圆（buttonClass 的 in-data-capsule），内外同心
+      data-capsule
       className={cn(
         // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
         // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）
@@ -234,6 +240,17 @@ function Toast({
           loading={action.loading}
         >
           {action.label}
+        </Button>
+      )}
+      {action && secondaryAction && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 text-ink"
+          data-toast-action-secondary=""
+          onClick={secondaryAction.onClick}
+        >
+          {secondaryAction.label}
         </Button>
       )}
       {onClose && (
@@ -367,24 +384,26 @@ export function NotificationRail({
   const status = useUiStore((s) => s.status)
   const tone = useUiStore((s) => s.statusTone)
   const statusAction = useUiStore((s) => s.statusAction)
+  const statusSecondary = useUiStore((s) => s.statusSecondaryAction)
   const statusCopyDetail = useUiStore((s) => s.statusCopyDetail)
   const statusSubline = useUiStore((s) => s.statusSubline)
   const statusModalEpoch = useUiStore((s) => s.statusModalEpoch)
   // 退场那 90ms 里 status 已经是 null 了，得把最后一条文案留着播完，
   // 否则会看到一个空壳滑下去。留的是**描述符**，不是翻好的字符串：
   // 退场期间切语言也跟着换。
-  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; modalEpoch: number; detail: string | null; subline: UiMessage | null }>({
+  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; secondary: typeof statusSecondary; modalEpoch: number; detail: string | null; subline: UiMessage | null }>({
     status: null,
     tone: 'info',
     action: null,
+    secondary: null,
     modalEpoch: 0,
     detail: null,
     subline: null,
   })
   useEffect(() => {
-    if (status) last.current = { status, tone, action: statusAction, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline }
-  }, [status, tone, statusAction, statusModalEpoch, statusCopyDetail, statusSubline])
-  const shown = status ? { status, tone, action: statusAction, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline } : last.current
+    if (status) last.current = { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline }
+  }, [status, tone, statusAction, statusSecondary, statusModalEpoch, statusCopyDetail, statusSubline])
+  const shown = status ? { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline } : last.current
   // 弹窗打开之前画布上遗留的普通 done/info 提示（modalEpoch 落后于当前模态代际）留在画布层（遮罩之下），
   // 只有弹窗期间新触发的提示或 error 级告警才升进 z-toast 压在弹窗之上
   const statusInModalLayer = !overModal || shown.tone === 'error' || shown.modalEpoch >= modalEpoch
@@ -478,6 +497,29 @@ export function NotificationRail({
       )
   }
 
+  // 「已为本次运行安装 …」+「撤销」（ADR 0239 D4-3）：与「已改用你的环境」同一档、同样带一次性出口，但**常驻**——
+  // 撤销入口在后端 30 分钟窗口内一直在，用户关闭 / 撤销 / 窗口期满才走，不被后续状态顶掉（没有走表的 timer）
+  const managedNotice = useEnvStore((s) => s.managedInstallNotice)
+  const lastManagedNotice = useRef<ManagedInstallNotice | null>(null)
+  if (managedNotice) lastManagedNotice.current = managedNotice
+  const managedHasSlot = higherThanNotices < RAIL_MAX
+  const managedPresence = usePresence(!!managedNotice && managedHasSlot, DURATION.fast)
+  const managedShown = managedNotice ?? lastManagedNotice.current
+  const managedText = managedShown
+    ? translate('engine.managedInstallDone', { ns: 'errors', names: listJoin(managedShown.names) })
+    : ''
+  const undoManaged = () => {
+    const names = listJoin(managedShown?.names ?? [])
+    void useEnvStore
+      .getState()
+      .undoManagedInstall()
+      .then((error) => {
+        const ui = useUiStore.getState()
+        if (error) ui.setStatus(literal(error), 'error')
+        else ui.setStatus(msg('engine.managedInstallUndone', { names }, 'errors'), 'done')
+      })
+  }
+
   // 「已用上次的答案：…（修改）」（ADR 0099 §四）：与「已改用你的环境」同一档——带一个一次性出口。
   // 两条同时在时让它让位（最多三条的规则），它 12 秒就走，环境那条更重要
   const autofilled = useScriptInputStore((s) => s.autofilled)
@@ -544,6 +586,7 @@ export function NotificationRail({
   const reviewOrder = arrival('review', reviewPresence.mounted && lastReviewUnread.current?.total)
   const addedOrder = arrival('added', addedPresence.mounted && `added:${addedDepth}`)
   const adoptedOrder = arrival('adopted', adoptedPresence.mounted && adoptedShown?.token)
+  const managedOrder = arrival('managed-install', managedPresence.mounted && managedShown?.token)
   const autofillOrder = arrival('autofill', autofillPresence.mounted && autofillShown?.token)
   const engineOrder = arrival('engine', enginePresence.mounted && lastEngineExit.current)
   const hintOrder = arrival('hint', hintPresence.mounted && hint && hintToken)
@@ -562,6 +605,7 @@ export function NotificationRail({
       copyDetail={shown.detail ?? undefined}
       subline={shown.subline && shown.tone !== 'error' ? fmt(shown.subline) : undefined}
       action={shown.action ? { label: fmt(shown.action.label), onClick: shown.action.run } : undefined}
+      secondaryAction={shown.secondary ? { label: fmt(shown.secondary.label), onClick: shown.secondary.run } : undefined}
       onClose={shown.tone === 'error' || shown.action ? () => useUiStore.getState().setStatus(null) : undefined}
       closeLabel={t('status.dismissError')}
     />
@@ -593,6 +637,20 @@ export function NotificationRail({
           text={adoptedText}
           action={{ label: translate('engine.userEnvRevert', { ns: 'errors' }), onClick: revertAdopted }}
           onClose={() => useEnvStore.getState().dismissAdoptedEnvironment()}
+          closeLabel={translate('actions.close')}
+        />
+      )}
+      {managedPresence.mounted && managedShown && (
+        <Toast
+          key={`managed-install-${managedShown.token}`}
+          order={managedOrder}
+          tone="info"
+          state={managedPresence.state}
+          data-managed-install={managedShown.id}
+          icon={<Info size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden />}
+          text={managedText}
+          action={{ label: translate('engine.managedInstallUndo', { ns: 'errors' }), onClick: undoManaged }}
+          onClose={() => useEnvStore.getState().dismissManagedInstallNotice()}
           closeLabel={translate('actions.close')}
         />
       )}

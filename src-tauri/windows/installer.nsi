@@ -802,6 +802,14 @@ Section Install
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
 
+  ; TAVOTTO PATCH: 清掉 1.0.0 / 1.0.1 装在安装根的旧许可证全文 `LICENSE`（TVM-VCKA）。
+  ; 默认按用户安装时安装根同时是数据目录，NTFS 不分大小写，这个文件会占住授权目录 `license\`。
+  ; 正常升级时旧卸载器的资源清单已经删过它；这里兜住「选了不卸载直接覆盖装」与旧卸载器没跑成的情形。
+  ; `Delete` 只删文件、碰到同名目录（用户的 `license\`）什么都不做，也不会碰 `pro-license\`；
+  ; 新的 `LICENSE.txt` 是另一个名字，不受影响。
+  Delete "$INSTDIR\LICENSE"
+  ; TAVOTTO PATCH END ----------------------------------------------------
+
   ; Copy external binaries
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
@@ -822,6 +830,14 @@ Section Install
        !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "$INSTDIR\${MAINBINARYNAME}.exe,0" "Open with ${PRODUCTNAME}" "$INSTDIR\${MAINBINARYNAME}.exe $\"%1$\""
     {{/each}}
   {{/each}}
+
+  ; TAVOTTO PATCH: 注册 tavotto:// 链接协议（ADR 0242，官网「在 Tavotto 中激活」）。不用 tauri-plugin-deep-link：
+  ; 取链接靠单实例 argv 转发（macOS 靠 RunEvent::Opened），这里只需要把协议指到本次安装的可执行文件。
+  ; 每次安装 / 覆盖安装 / 应用内更新都重写，安装目录变了也跟着变；卸载段只在它仍指向本安装目录时才删。
+  WriteRegStr SHCTX "Software\Classes\tavotto" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\tavotto" "" "URL:${BUNDLEID} protocol"
+  WriteRegStr SHCTX "Software\Classes\tavotto\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\tavotto\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
 
   ; Register deep links
   {{#each deep_link_protocols as |protocol| ~}}
@@ -1044,6 +1060,12 @@ Section Uninstall
       !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
     {{/each}}
   {{/each}}
+
+  ; TAVOTTO PATCH: 删 tavotto:// 协议（只在它仍指向本安装目录时；别的安装接管了就不动）
+  ReadRegStr $R7 SHCTX "Software\Classes\tavotto\shell\open\command" ""
+  ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    DeleteRegKey SHCTX "Software\Classes\tavotto"
+  ${EndIf}
 
   ; Delete deep links
   {{#each deep_link_protocols as |protocol| ~}}

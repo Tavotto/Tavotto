@@ -55,6 +55,7 @@ import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { EmptyLine } from '../ui/EmptyLine'
+import { EmptyState } from '../ui/EmptyState'
 import { SEARCH_MIN_ITEMS } from '../ui/searchThreshold'
 import { MenuItem, PointMenu } from '../ui/Menu'
 import { Notice, NoticeReveal } from '../ui/Notice'
@@ -458,6 +459,11 @@ export function AssetBrowser() {
   // （同 L04）。筛到 0 条是另一回事——「0 / 7」告诉你还有 7 张只是没匹配上，那是有信息的
   const figuresCount =
     !loaded || total === 0 ? undefined : items.length === total ? total : `${items.length} / ${total}`
+  // 图与脚本都没有（也没在搜、没筛选）：整页一个空态，与其余抽屉同一高度（2026-12-17 维护者：各页插画高度不一）。
+  // 两个区头各配一幅线稿会把第一幅推到别处的位置、第二幅更低
+  const nothingAtAll =
+    loaded && !error && scriptsLoaded && !searching && chips.length === 0 && editability === 'all' &&
+    total === 0 && unsupportedShown.length === 0 && scriptCount === 0
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -566,6 +572,8 @@ export function AssetBrowser() {
       )}
 
       <div ref={scrollRef} data-asset-scroll="" className="min-h-0 flex-1 overflow-y-auto">
+        {nothingAtAll && <EmptyState art="sheet" title={ab('emptyAllTitle')} data-asset-empty data-asset-empty-all />}
+        <div hidden={nothingAtAll} className="contents">
         {/* ---- 图：FileAsset + RuntimeFigureAsset ---- */}
         {/* 「图」与「脚本」是同级的两个区，同一副可折叠区头（左栏审计 L06，拍板取 a）；
             图默认展开、带计数 */}
@@ -639,10 +647,9 @@ export function AssetBrowser() {
                 {ab('noMatch')}
               </EmptyLine>
             ) : (
-              /* 一句话 + 一个动作；「把文件放进目录」的说明在 title 里，不常驻 */
-              <EmptyLine data-asset-empty title={ab('emptyHint')}>
-                {ab('emptyTitle')}
-              </EmptyLine>
+              /* 整区空：与脚本区同一种空态（线稿 + 标题，2026-12-17 用户：一行小灰字像草稿）；
+                 「把文件放进目录」的说明不常驻 */
+              <EmptyState art="sheet" title={ab('emptyTitle')} data-asset-empty />
             )
           )}
 
@@ -727,6 +734,7 @@ export function AssetBrowser() {
             <ScriptLibrary query={query} />
           </div>
         )}
+        </div>
       </div>
 
       {/* 卡片的全部动作在右键 / ⇧F10 菜单里（2026-10-16：页脚那条常驻动作栏去掉了——同一对动作在卡片上有

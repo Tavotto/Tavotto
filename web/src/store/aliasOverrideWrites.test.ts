@@ -13,7 +13,8 @@ import { clearOverride, readPanelOverride, setOverride, setOverrides } from '@/s
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -70,7 +71,7 @@ const ov = () => (useDocumentStore.getState().doc.objects[0] as PanelObject).ove
 const past = () => useDocumentStore.getState().past.length
 
 async function seed(overrides: PanelObject['overrides'], manifest: Manifest | null = MANIFEST) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_alias_' + Math.random())
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_alias_' + Math.random())
   useDocumentStore.getState().commit(literal('放对象'), (d) => {
     d.objects.push(panel(overrides))
   })

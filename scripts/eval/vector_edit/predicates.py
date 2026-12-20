@@ -205,14 +205,27 @@ def p_top_between(spec: dict, before: list[dict], after: list[dict]) -> Result:
 
 
 def p_gaps_equal(spec: dict, before: list[dict], after: list[dict]) -> Result:
+    """这几个对象沿 `axis`（缺省 `h` 水平；`v` 竖直）按位置排序后，相邻间距彼此相等；给了 `eq` 还要每个间距等于它。"""
     idx = _by_id(after)
+    pos, size = ("y", "h") if spec.get("axis") == "v" else ("x", "w")
     boxes = sorted(
-        ((idx[i]["x"], idx[i]["x"] + idx[i]["w"]) for i in spec["ids"] if i in idx),
+        ((idx[i][pos], idx[i][pos] + idx[i][size]) for i in spec["ids"] if i in idx),
         key=lambda b: b[0],
     )
     gaps = [boxes[k + 1][0] - boxes[k][1] for k in range(len(boxes) - 1)]
-    ok = len(boxes) == len(spec["ids"]) and gaps and max(gaps) - min(gaps) <= spec.get("tol", 0.1)
-    return bool(ok), f"间距 {[round(g, 3) for g in gaps]}"
+    tol = spec.get("tol", 0.1)
+    ok = len(boxes) == len(spec["ids"]) and gaps and max(gaps) - min(gaps) <= tol
+    if ok and "eq" in spec:
+        ok = all(abs(g - spec["eq"]) <= tol for g in gaps)
+    want = f"（要都是 {spec['eq']}）" if "eq" in spec else ""
+    return bool(ok), f"间距 {[round(g, 3) for g in gaps]}{want}"
+
+
+def p_left_between(spec: dict, before: list[dict], after: list[dict]) -> Result:
+    o = _by_id(after).get(spec["id"])
+    x = o["x"] if o else None
+    lo, hi = spec["between"]
+    return x is not None and lo <= x <= hi, f"{spec['id']} 左边 x = {x}（要在 {lo}~{hi}）"
 
 
 def p_new_arrow_tip(spec: dict, before: list[dict], after: list[dict]) -> Result:
@@ -346,6 +359,7 @@ PREDICATES: dict[str, Callable[[dict, list[dict], list[dict]], Result]] = {
     "outlined": p_outlined,
     "center_x": p_center_x,
     "top_between": p_top_between,
+    "left_between": p_left_between,
     "gaps_equal": p_gaps_equal,
     "new_arrow_tip": p_new_arrow_tip,
     "new_text": p_new_text,

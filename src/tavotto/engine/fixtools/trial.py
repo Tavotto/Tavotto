@@ -1477,7 +1477,14 @@ def try_run(ctx: FixContext, args: dict) -> ToolResult:
         ctx.verification = None
 
         def approve_run(summary, details):
-            return approve(ctx, "try_run", summary, details=details) is None
+            # 同一次修复里批准过的这句话（运行方式 / 工作目录 / 写入模式都在句子里）不再问；句子变了就是另一件事，再问
+            if summary in ctx.run_verification_approved:
+                ctx.call_meta["approved_by"] = "user"
+                return True
+            allowed = approve(ctx, "try_run", summary, details=details) is None
+            if allowed:
+                ctx.run_verification_approved.add(summary)
+            return allowed
 
         before = _current_shape(ctx)
         result = ctx.application_runner(python, timeout, ctx.cancel, approve_run)

@@ -204,7 +204,8 @@
     "sourceStyle": {
       "open": "将样式写入 R 脚本…",
       "title": "将样式写入 R 脚本",
-      "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+      "saveFailed": "未能保存排版，暂无法写入脚本。",
+      "needProject": "排版尚未保存到项目，保存后即可写入脚本。",
       "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…",
       "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
       "commit": "修改脚本",
@@ -228,7 +229,6 @@
     "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
     "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
-    "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
     "cancelExport": "取消导出",
@@ -275,6 +275,7 @@
     "formatLabel": "格式",
     "jobLost": "这次导出在中途中断。部分文件可能已写出，请检查导出文件夹或重新导出。",
     "mmSize": "{{w}} × {{h}} mm",
+    "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
     "openProblems": "在问题面板中查看",
     "operationFailed": "无法完成：{{error}}",
     "outputFailed": "无法导出 {{format}}：{{reason}}",
@@ -325,7 +326,6 @@
     "sizeDiskDiffers": "磁盘上的原文件为 {{dw}} × {{dh}} mm（脚本保存时已裁边），将按图幅 {{w}} × {{h}} mm 导出。",
     "sizeUnknownShort": "尺寸未知",
     "start": "开始导出",
-    "targetNoFigure": "当前没有图",
     "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
     "svgHint": "矢量 · 文字默认保留为文字",
     "tiffHint": "位图 · 无损压缩",
@@ -386,9 +386,12 @@
       "partial": "导出只完成了一部分，有文件没能写出。",
       "unknown": "找不到这次导出的作业，文件可能已写出。"
     },
+    "viewFiles": "查看文件",
     "viewResult": "查看",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
-    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}"
+    "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
+    "runningScripts": "正在运行脚本…",
+    "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。"
   },
   "layout": {
     "conflict": "磁盘上已存在名为「{{name}}」的排版，由其他窗口或外部工具写入。",
@@ -1016,7 +1019,9 @@
     "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
     "snapshotTitle": "本项目实际检查的规则",
     "unspecified": "未规定",
-    "adviceHint": "建议 {{pt}} pt",
+    "typicalHint": "约 {{pt}} pt",
+    "adviceTag": "建议",
+    "lineArtHint": "线条图 {{value}}",
     "defaultHint": "默认 {{value}} {{unit}}",
     "unset": "未设置",
     "useForProject": "本项目用这套规范",
@@ -1036,7 +1041,16 @@
     "row": {
       "text": "其余文字"
     },
+    "col": {
+      "latin": "英文字体",
+      "cjk": "中文字体",
+      "size": "字号",
+      "weight": "字重",
+      "style": "字形"
+    },
     "face": {
+      "regular": "常规",
+      "upright": "正体",
       "bold": "粗体",
       "notBold": "不加粗",
       "italic": "斜体",
@@ -1063,9 +1077,6 @@
     "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
     "journalEntry": "{{name}} · 期刊",
     "journalBadge": "期刊要求 · 只读",
-    "leaveJournalTitle": "不再按「{{journal}}」检查？",
-    "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-    "leaveJournalConfirm": "改用这套规范",
     "unnamed": "未命名"
   },
   "readiness": {
@@ -1136,7 +1147,7 @@
       "title": "运行参数",
       "none": "无",
       "count": "{{n}} 项",
-      "hint": "每个参数单独一项，按顺序原样交给脚本（不会按空格拆开，空项也算一项）。不填就不带参数运行。",
+      "hint": "每个参数单独一项，按顺序传给脚本。不填则不带参数运行。",
       "tokenAria": "{{script}} 的第 {{n}} 个参数",
       "upAria": "把 {{script}} 的第 {{n}} 个参数上移",
       "removeAria": "删除 {{script}} 的第 {{n}} 个参数",
@@ -1188,7 +1199,7 @@
         "clearAria": "不提供 {{name}}（用脚本默认）",
         "emptyString": "空字符串：会作为一个空参数交给脚本。不想提供请点右边的 ×。",
         "repeated": "这个参数出现了 {{n}} 次，最后一次生效；这里改的是最后一次。",
-        "outputFile": "脚本会写这个文件。相对路径落在当前工作目录；Tavotto 不会替你加覆盖开关。",
+        "outputFile": "脚本会写入这个文件，相对路径以当前工作目录为准。",
         "inputFile": "脚本会读这个文件。",
         "warn_int": "看起来不是整数，以脚本自己的检查为准。",
         "warn_float": "看起来不是数字，以脚本自己的检查为准。",
@@ -1263,7 +1274,6 @@
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
-      "tagline": "论文图排版与参数化图表编辑",
       "telemetry": {
         "autoProps": "每条记录只带应用版本、操作系统、CPU 架构和安装渠道。",
         "detailsTitle": "会发送哪些数据",
@@ -1629,45 +1639,41 @@
         "clearBody_other": "删掉全部 {{count}} 条？删了找不回。",
         "cancel": "取消"
       },
-      "changePlan": "改图前先给我看修改方案"
+      "changePlan": "改图前先给我看修改方案",
+      "answerBlocks": "回答用清单和选项呈现"
     },
     "canvas": {
       "companionsExplain": "关联元素是手动摆过位置的标题、轴标签、图例，以及色条轴与 twinx 孪生轴。不带它们，挪动子图时会留在原地；关掉则只动子图本身。",
-      "dragCompanions": "移动子图时，同步移动标题和图例",
-      "diagramOn": "示意：拖动子图时，标题与图例随之移动",
-      "diagramOff": "示意：只移动子图，标题与图例留在原地"
+      "dragCompanions": "移动子图时，同步移动标题和图例"
     },
     "copied": "已复制",
     "copy": "复制",
     "diagnostics": {
-      "copyReport": "复制诊断",
+      "copyReport": "复制摘要",
       "envNote": "「{{product}} 自带的渲染环境」随安装包附带，只读。装包会另建「本项目的 {{product}} 环境」，两者状态各自独立。",
-      "fetchedAt": "本页数据取自 {{time}}",
-      "fetchFailed": "没能取到检查结果，可点「重新获取」再试",
-      "healthTitle": "健康状态",
+      "fetchFailed": "没能取到检查结果，可点「重新检查」再试",
       "hidePreview": "收起",
       "nextStep": {
         "engine": "渲染引擎未能启动。可在下方的渲染环境卡片中安装或切换 Python 环境。",
         "project_open": "先打开一个项目，才能检查项目。",
         "project_readable": "这个目录暂时读不到。重新打开这个项目，或在「全部项目」里换一个。",
-        "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新获取」。"
+        "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新检查」。"
       },
-      "okDetails": "各项检查结果",
       "prepareFailed": "无法生成诊断报告。请重试。",
       "preparing": "正在生成…",
       "previewNote": "以下是将要复制的内容，密钥与个人路径已脱敏。确认后再复制。",
-      "refetch": "重新获取",
+      "refetch": "重新检查",
       "reportTitle": "诊断报告",
       "summaryFailing_other": "{{count}} 项异常",
-      "summaryOk": "运行环境检查通过",
+      "summaryOk": "运行环境正常",
       "summaryUnavailable": "未能检测",
       "perfRow": "记录拖动性能",
       "perfStart": "开始",
-      "devTitle": "给开发者",
+      "devTitle": "开发者选项",
       "verdictLabel": "运行环境",
       "resultsTitle": "检查结果",
-      "okCount_other": "{{count}} 项正常",
-      "bundleLabel": "诊断包",
+      "okSummary_other": "{{count}} 项检查通过",
+      "bundleLabel": "本地诊断包",
       "summaryLabel": "诊断摘要",
       "send": {
         "row": "发送问题反馈",
@@ -1825,10 +1831,9 @@
         "contact": {
           "hintNoId": "想直接沟通？",
           "link": "加企业微信联系我们",
-          "showQr": "显示二维码",
           "qrAlt": "Tavotto 维护者的企业微信二维码，用手机微信扫码添加",
           "row": "联系维护者",
-          "rowHint": "想直接沟通，可以加企业微信。"
+          "channel": "企业微信"
         },
         "attachmentTitle": "附带诊断包",
         "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
@@ -1849,9 +1854,7 @@
       "groupSidebars": "侧栏",
       "groupCanvas": "画布",
       "groupLearning": "学习",
-      "layoutDesc": "侧栏宽度、开合与画布偏好回到默认，当场生效",
       "theme": "外观",
-      "themeDesc": "深色模式下画布纸面仍为白色，与导出一致",
       "themeSystem": "跟随系统",
       "themeLight": "浅色",
       "themeDark": "深色"
@@ -1890,7 +1893,6 @@
         "ready": "就绪",
         "rebuild": "重建环境…",
         "rebuildDesc": "环境损坏时重建：新建环境并按记录重装所有包",
-        "notCreatedShort": "尚未创建",
         "actions": "环境操作"
       },
       "envTarget": "装到这里",
@@ -1964,16 +1966,13 @@
       "uninstallAria": "卸载 {{name}}",
       "update": "升级",
       "updateAria": "升级 {{name}}",
-      "userEmpty": "还没有安装过包。",
       "userTitle": "用户安装",
       "envSection": "环境",
-      "builtinCountMeta": "{{count}} 个 · 只读",
+      "builtinCountMeta": "{{count}} 个",
       "backgroundTitle": "背景信息",
       "moreAria": "{{name}} 的更多操作",
       "autoInstall": {
         "title": "已允许自动装包的环境",
-        "empty": "还没有环境被允许自动装包。",
-        "loading": "正在读取…",
         "revoke": "撤销"
       },
       "python": {
@@ -1997,13 +1996,12 @@
       "scripts": "可编辑来源",
       "switch": "切换项目…",
       "dirPlaceholder": "留空使用默认位置",
-      "effectivePath": "实际位置",
       "chooseFolder": "选择…",
       "useDefault": "恢复默认",
       "showFullPath": "显示 {{name}} 的完整路径",
       "copyPath": "复制 {{name}} 的完整路径",
       "allowWriteBack": "允许写回原始文件",
-      "writeBackOffHint": "写回已关闭。原始文件不会被覆盖，「写回原始文件」已停用。",
+      "writeBackOffHint": "写回已关闭。",
       "sectionProject": "项目",
       "sectionLocations": "位置",
       "sectionWriteBack": "写回源图",
@@ -2065,7 +2063,7 @@
       "restartAfter": "后生效。当前进程仍运行旧版本代码。",
       "restartBefore": "升级完成。",
       "restartStrong": "请重启 Tavotto",
-      "signatureNote": "更新包由官方签名，安装前会校验；校验不过不会安装。你的项目、排版与设置都不在应用的安装目录里，升级不受影响。",
+      "signatureNote": "更新包由官方签名，安装前会校验。",
       "sourceUsed": "更新来源：{{source}}",
       "sourceName": {
         "mirror": "国内镜像",
@@ -2115,17 +2113,6 @@
       "integrations": "集成",
       "system": "系统"
     },
-    "pageDesc": {
-      "general": "语言、侧栏、画布与教程。",
-      "project": "当前项目的位置、运行环境与写回。",
-      "style": "图长什么样：字体、字号与线宽。",
-      "spec": "图要满足什么：投稿前检查用的规则。",
-      "export": "导出对话框打开时的默认选择。",
-      "ai": "连接一个 AI，就能用它改图和修复脚本。",
-      "packages": "这个项目的 Python 环境里装了什么。",
-      "diagnostics": "运行环境是否正常，以及给我们的诊断报告。",
-      "about": "版本、更新与隐私。"
-    },
     "search": {
       "placeholder": "搜索设置",
       "label": "搜索设置",
@@ -2133,11 +2120,12 @@
       "noResults": "没有匹配的设置",
       "kw": {
         "language": "语言 中文 英文 locale",
-        "layout": "布局 重置 恢复 侧栏宽度 界面",
+        "layout": "布局 重置 恢复 侧栏宽度 开合 画布偏好 默认 界面",
         "shortcuts": "快捷键 键盘 速查表",
         "tutorial": "教程 新手 提示 引导",
         "scripts": "脚本 来源 注册",
         "python": "python 解释器 环境 conda venv",
+        "workdir": "运行目录 工作目录 沙盒 脚本目录 项目根目录 相对路径 cwd",
         "writeBack": "写回 原始文件 覆盖 备份",
         "spec": "规范 期刊 检查 字号 栏宽",
         "formats": "格式 pdf png svg tiff eps",
@@ -2145,11 +2133,13 @@
         "agents": "助手 codex claude agent 默认",
         "packages": "包 安装 pip pypi 库",
         "diagnostics": "诊断 报告 日志 导出 问题",
+        "health": "运行环境 健康 状态 检查 正常 诊断",
+        "dev": "开发者 开发者选项 性能 拖动 技术详情",
         "support": "支持 捐赠 赞助 爱发电 ko-fi",
         "contact": "企业微信 微信 联系我们 联系维护者 反馈",
         "updates": "更新 版本 升级",
         "telemetry": "隐私 统计 遥测 数据",
-        "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色"
+        "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色 画布纸面 白色"
       }
     },
     "connectAi": {
@@ -2187,6 +2177,7 @@
         "unauthorized": "Key 无效或已过期。",
         "network": "连不上服务商。",
         "timeout": "连接超时。",
+        "badResponse": "未能获取该地址的型号列表，请核对后重试。",
         "planUsageDisabled": "未允许使用订阅额度"
       },
       "checkConnection": "检查连接",
@@ -2325,6 +2316,7 @@
       "label": "{{pro}}",
       "none": "还没激活",
       "until": "有效期至 {{date}}",
+      "autoRenew": "自动续费，下次扣款 {{date}}",
       "untilOnline": "在线服务至 {{date}}",
       "buyoutLocal": "本地功能永久可用",
       "codeLabel": "激活码",
@@ -2343,6 +2335,7 @@
         "release": "解绑这台电脑",
         "refresh": "现在确认",
         "renew": "续费",
+        "manageRenewal": "管理自动续费",
         "retry": "再试一次",
         "cancel": "取消",
         "renewed": "我已续费"
@@ -2357,7 +2350,13 @@
         "rate_limited": "试得太频繁了，过一会儿再试",
         "network": "连不上授权服务器，检查网络后再试",
         "server": "授权服务暂时不可用，请稍后再试",
+        "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
         "client_error": "没能完成，请稍后再试"
+      },
+      "contact": {
+        "action": "联系作者",
+        "subject": "激活未成功",
+        "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。"
       },
       "lock": {
         "tip": "{{pro}} 功能，点一下了解",
@@ -2571,7 +2570,6 @@
     },
     "versionName": "节点名称",
     "viewLabel": "怎么看",
-    "emptyBody": "编辑停顿后，最多每 2 分钟会自动留一个节点；导出、写回、保存、打开和离开项目时也会留一个。",
     "noNamed": "还没有命名节点。给任意节点起个名字，它就不会被自动清理。",
     "budgetOver": "命名节点已占用 {{used}} MB，超过 {{limit}} MB 的上限。它们不会被自动删除，但删掉几个之前不能再命名新节点。",
     "today": "今天",
@@ -2621,9 +2619,9 @@
     "zoomOut": "缩小",
     "zoomFit": "适配",
     "diffTitle": "与当前画布相比",
-    "quickNameHint": "起名后这版会一直留着，随时能找回。",
-    "quickNameTitle": "给这一版起名字",
-    "quickSave": "保存",
+    "quickNamePlaceholder": "版本名，如「投稿前」",
+    "quickNameTitle": "命名当前排版",
+    "quickSave": "命名",
     "scrubberLabel": "版本时间条：←/→ 逐个查看，回车打开"
   },
   "onboarding": {
@@ -2857,8 +2855,8 @@
   },
   "sourceReview": {
     "title": "对照原图与重画",
-    "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础；原 PNG 不会被改动。",
-    "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留；原 PNG 不会被改动。",
+    "description": "重画与原图有 {{percent}}% 像素不同。确认后以重画为编辑基础。",
+    "descriptionChanged": "脚本、数据或环境变了：重画与原图有 {{percent}}% 像素不同。确认后以新的重画为基础，你的修改会保留。",
     "original": "原图",
     "redrawn": "重画",
     "originalAlt": "磁盘上的原 PNG",
@@ -3066,7 +3064,7 @@
     "destination": "新项目目录",
     "chooseDestination": "选择位置…",
     "pickParent": "选择新项目的上级目录",
-    "newDirectory": "填写尚不存在的完整目录路径，已有文件不会被覆盖。",
+    "newDirectory": "填写尚不存在的完整目录路径。",
     "missing_other": "包中缺少 {{count}} 个资源，请补齐后重新导出。",
     "dependencies": "运行依赖尚未全部确认；安装不会自动运行包内脚本。",
     "installedAt": "资源已安装到",
@@ -3152,7 +3150,7 @@
     "notePlaceholder": "给审阅者的话（选填）…",
     "changePlan": {
       "pill": "交给 Agent 修改",
-      "pillTip": "让 Agent 按这些意见改一版，改好之前不会动你的图",
+      "pillTip": "让 Agent 按这些意见改一版",
       "pillUpdate": "更新到同一链接",
       "pillUpdateTip": "新版还没发到审阅链接，点一下更新，链接不变",
       "pillUpdated": "链接已更新",
@@ -3164,6 +3162,14 @@
   },
   "pro": {
     "title": "{{pro}}",
+    "features": {
+      "title": "{{pro}} 功能",
+      "agent": { "name": "内置 {{product}} Agent", "line": "读懂数据出图，免配 API Key" },
+      "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
+      "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
+      "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
+      "review": { "name": "外部审阅", "line": "每天 20 个链接" }
+    },
     "tier": {
       "label": "类型",
       "year": "年度通行证",
@@ -3195,8 +3201,7 @@
     },
     "pass": "通行证",
     "learn": {
-      "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
-      "link": "了解 {{pro}}"
+        "link": "了解 {{pro}}"
     }
   },
   "submissionCheck": {

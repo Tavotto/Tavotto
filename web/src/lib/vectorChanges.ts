@@ -127,6 +127,17 @@ function anchorLineOf(snap: VectorSnapshot, result: VectorEditResult): (id: stri
   }
 }
 
+/** 没能照做的每一条（与 `result.unhandled` 同序）点名的对象叫法：取补丁里的 `id` / `ids`，叫法与改动清单是同一个 `objectNamer`；
+ * 没点名对象（没有 id、或 id 不在画布上）= null，那一行照旧只写原因 */
+export function unhandledSubjects(snap: VectorSnapshot, result: VectorEditResult): (string | null)[] {
+  const name = objectNamer(snap, result)
+  return (result.unhandled ?? []).map((u) => {
+    const op = u.op as { id?: unknown; ids?: unknown } | null | undefined
+    const ids = [op?.id, ...(Array.isArray(op?.ids) ? op.ids : [])].filter((x): x is string => typeof x === 'string' && snap.byId.has(x))
+    return ids.length ? listJoin([...new Set(ids)].map(name)) : null
+  })
+}
+
 /** 按步骤（后端 `changes[].op`）分组的改动清单：一行 = 一步操作，行内按对象和字段；没有 `op`（老后端）时每个对象一行、不能勾选 */
 export function changeGroups(snap: VectorSnapshot, result: VectorEditResult): ChangeGroup[] {
   const changes = result.changes ?? []

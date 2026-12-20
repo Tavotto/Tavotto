@@ -507,3 +507,20 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **隐私**：外发内容的**种类没有变**（`prepare_tools` 模块文档里「发给模型的内容」那一列表多写了第 2 条后面的「界面语言：只有语言代码」）；语言代码不是用户数据，首条消息本来就带着环境说明等非用户内容。**界面隐私文字（`dataFigureV2.privacy.*`）一字未改**——如果维护者认为一个语言代码也要在文字里点出，请单独定稿，本次没有擅改。
 
 **看护**：`tests/test_ai_data_prepare_language.py`（闭集、首条消息有无语言行、默认请求那一句、接着说沿用与更新、系统提示词与文档列表）、`tests/test_ai_data_prepare_api.py` 末尾一条（两个端点把 `locale` 传到会话）、`tests/test_ai_data_prepare_suggest.py`（`finish.plot` 工具模式的字段集）。
+
+
+---
+
+## 修订（2026-12-16）：`finish(plot.y_scale)`——分析需求里的纵轴刻度要落到图上（#3010）
+
+**起因**：真机验收里用户写「比较 control 和 treated 的生长曲线，纵轴用对数坐标」，模型的总结写「对数纵轴上实际画出的量」，推荐的「点 + 折线」却是线性纵轴。根因：用户这句话只送进整理模型；模型回给 Tavotto 的只有一张表和 `finish(plot)`（`y` / `x` / `group` / `x_kind` / `color`），**没有任何坐标轴刻度的通道**，配方层的 `scale`（`log_y` 等，ADR 0178）只会按判据自动设；总结是自由文字，没有人核对它与图是否一致。模型只好自己多算了 `ln` 列去「凑」对数。
+
+**决定（维护者 2026-12-16 批准）**：
+1. `finish(plot)` 多一个可选的 `y_scale`，闭集 `linear` / `log`（缺省线性）。`Checker.suggest` 只收 `log`，与有合法 `y` 的建议同进同出；`suggested_answers` / `merge_suggested` 换算成默认 `answers.y_scale`，用户已给的（依据行上点了「纵轴改用线性刻度」）以用户的为准。`answers.y_scale` 闭集 `log` / `linear`，不算接管列角色，进幂等键。
+2. 配方层（`ai_data_recipe.default_candidates`）只对趋势类生效：**画出来的每个纵轴值都 > 0**（与 `validate_recipe` 的 `log_nonpositive` 同一口径；夹文字的格子先套用户的处理规则，大表看概览扫描的最小值）才给 `scale: log_y`（横轴也是对数时合成 `log_xy`）。含 0 或负值整张保持线性、一个点不丢，响应 `roles.y_scale = "linear"` 并带 `roles.y_scale_note = "nonpositive"`；原先就没有刻度要求的表，响应与配方逐字不变。
+3. 界面：依据行末尾一句「纵轴已采用对数刻度。」+ 行内「纵轴改用线性刻度」（改回线性后是「纵轴改用对数刻度」）；退回线性时只说原因，不给切换。与横轴的 `x_scale` 同一模式。
+4. 整理模型的系统提示词新增「Axes」一条：Tavotto 默认画线性轴，要对数纵轴就保留原始列、设 `y_scale: "log"`，不要为此另算对数列；总结里不得声称按某种坐标绘制，除非 `plot` 确实让它如此。其余坐标轴 / 样式要求做不到时要在总结里说明。
+
+**不做**：没有给 `x_scale`、坐标范围、图幅等别的图形选项开通道（需要时再按同一形状加）；不用关键词解析用户原话；不检查总结文字（靠提示词约束，图上的依据行才是事实来源）。
+
+**看护**：`tests/test_ai_data_y_scale.py`（对数 / 缺省线性 / 与对数横轴合成 / 含 0 与负值退回并说明 / 用户改回线性与闭集 / 只看真会画的点 / 建议换算与用户优先）、`tests/test_ai_data_prepare_suggest.py`（`Checker.suggest` 的 `y_scale` 闭集、工具模式与提示词）、`web/src/components/datastudio/dataYScale.test.tsx`。

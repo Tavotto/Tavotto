@@ -28,9 +28,10 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { flushPreviewFrame, previewSession, resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { startElementDrag } from './interactions'
 import { PanelView } from './PanelView'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -140,7 +141,7 @@ beforeEach(async () => {
   useUiStore.setState({ tool: 'select', snapEnabled: false, elementPanelId: 'p1', selectedGids: [] })
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_gesture_lifecycle')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_gesture_lifecycle')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf())
   })

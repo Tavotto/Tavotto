@@ -102,7 +102,10 @@ Release 资产里还有一个**不在清单里**的文件：项目 `LICENSE`（#
 从自己的 checkout 拷进 `out/`，与 `SHA256SUMS.txt` 同路进 `release-assets`，
 再由 `github_release` 一次挂全部。桌面安装包里的那份走
 `src-tauri/tauri.conf.json` 的 `bundle.resources`（Windows 落安装根、macOS 落
-`Contents/Resources`），**不走 `licenseFile`**——那会把许可证页放回安装器。
+`Contents/Resources`，文件名 `LICENSE.txt`），**不走 `licenseFile`**——那会把许可证页放回安装器。
+文件名**不能是 `LICENSE`**：Windows 默认按用户安装时安装根同时是数据目录，NTFS 不分大小写，
+`LICENSE` 会占住授权目录 `license\`（TVM-VCKA）；`tests/test_windows_regressions.py` 的
+「安装根顶层名字与数据目录顶层名字不分大小写不重名」守着。
 
 ## 发行资格验证只有一份定义
 
@@ -404,6 +407,31 @@ manifest 一致，指纹又是从建它的那棵脏树重算的，两边自然�
 不开补条目的 PR 去赶本版（v0.19.2 补两个纯文档 PR，每个跑满整条 CI 加合并队列，
 约 3 小时）；该条目随下一版的待发片段走。
 
+**发版期间 main 不冻结：截止点就是发版 PR 的合并提交（维护者 2026-12-16）。** 发布链认的是
+**精确 SHA**，只要求它可达 origin/main（`trust` / `trust2`，见上表），不要求它是 main 的最新
+提交；待发片段闸（`check_pending_release_notes.py`）也只读那个 SHA 的树。所以截止点定下之后，
+main 照常合并，不影响这一版。顺序：
+
+1. **拉发版 PR 之前**，先把已经排好、带待发片段的 PR 合完——它们归本版。
+2. 拉发版 PR（版本号 + `vX.Y.Z.md` 搬片段），**立刻**交维护者审更新日志，批了马上入队。
+   这是整个发版期间**唯一**需要压住带片段 PR 的窗口（约一轮 CI）：在这期间合入的片段
+   要么得补进更新日志、再请维护者看一遍，要么代码进了本版却没有说明。不带片段的 PR
+   （`no-release-note`）这段时间照常合。
+3. 发版 PR 的**合并提交**就是本版截止点：演练（`publish=false`）、发行资格验证、正式 tag
+   都用这一个 SHA（上面「`publish=false`」一节的流程不变，只是 SHA 不再是「此刻的
+   origin/main」，而是这个合并提交）。
+4. 发版 PR 合入后 main **立即解冻**：之后合入的 PR、新的待发片段一律归下一版，留在
+   `unreleased/` 里，不影响本版的闸。
+
+1.0.1 就是反例：发版 PR #2977 于 2026-12-16 00:49（北京时间）合入后，仍把带片段的 PR 与
+引擎改动压到确认 tag 打在哪个 SHA 上为止（约 11:30），排队的 PR 停了约 11 小时；确认 tag
+钉在 #2977 的合并提交（41afb3ead）之后，正式发布链跑着的那 4 个小时里 main 合进了 15 个
+PR，互不影响。
+
+**发版途中发现真 bug**：修复照常合进 main，再从 main 选新的截止点重跑演练与资格验证——
+新截止点会带上这期间合入的其他改动，要重新过一遍。只挑修复的发版分支需要改 `trust`
+的 main 可达性判据，属于改发布判据，要另立 ADR、维护者点头，不在发版当天临时做。
+
 **docs-only 快车道。** 只改 `docs/release-notes/` 下 `vX.Y.Z.md` 这类已发出的发行说明
 （**不含** `UNRELEASED.md` 与 `unreleased/` 片段——有测试读它们）的 PR，CI 只跑 python-lint / cla-check / 发行说明闸 /
 `docs-scope` 分类（含发行说明相对链接检查），backend / frontend / 打包 / 冒烟都 skipped，
@@ -567,10 +595,12 @@ macOS:   Tavotto.app → …/_internal/runtime/bin/python3.13 → engine/worker.
 里有一条用例盯着）。哪天解析结果真的分叉了，不要硬凑——如实记下来并在发布说明里讲清楚。
 
 **架构范围（如实记录，别扩大）**：macOS **按架构各发一个 dmg**（ADR 0076）。
-`macos-arm64` 与 `macos-x86_64` 都 `shipped: true`；Intel 那条腿**只在原生 Intel
-runner 上**构建和冒烟——交叉构建或 Rosetta 都证明不了内置 runtime 能在 Intel 上
-import + 画图。GitHub 的 Intel 镜像有退役日期，退役前要换成自备 Intel 机器，
-否则这一档降回 unsupported。目前**不产出 universal2**：科学栈的 wheel 是分架构
+`macos-arm64` 与 `macos-x86_64` 都 `shipped: true`；Intel 那条腿目前**只在原生 Intel
+runner 上**构建和冒烟。ADR 0076 的 2026-12-17 修订已决定改为「arm64 runner 经
+Rosetta 构建 + 真 Intel 终验 job（`intel-smoke`）」，**实施 PR 合入前仍按本段执行**：
+修订后 Rosetta 下的构建期闸不再证明 Intel 能跑，这条证明由终验 job 承担；发布要求终验成功，
+或维护者在 Desk 明确批准本次跳过（Rosetta 冒烟只当参考、不算通过，发布说明如实写明）。
+Intel 镜像有退役风险，退役或长期缺货时按同一规则处理，否则这一档降回 unsupported。目前**不产出 universal2**：科学栈的 wheel 是分架构
 发布的，把两份 .so 硬拼成 universal2 没有验证过，不能凭「应该可以」就发。
 **Intel 腿不在合并队列里**：发版前的 `release.yml` 演练（`publish=false`）是它
 每个版本的第一次执行，别跳过。

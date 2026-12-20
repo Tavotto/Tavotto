@@ -155,6 +155,7 @@ def test_regenerable_cache_and_runtime_state_not_copied(world):
         "state/tutorial-cleanup-pending",
         "state/msix-migration-v1.json",
         "state/layout-sessions.lock",
+        "state/layout-sessions.queue.lock",
         "tutorial/t.py",
     ):
         put(local / rel)
@@ -165,6 +166,7 @@ def test_regenerable_cache_and_runtime_state_not_copied(world):
         "origin/keep.json",
         "state/msix-migration-v1.json",
         "state/msix-migration.lock",
+        "state/msix-migration.queue.lock",  # 同一把锁的排队位（#2795），是本次新建的，不是搬来的
     ]
 
 

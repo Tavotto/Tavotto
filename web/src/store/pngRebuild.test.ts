@@ -3,7 +3,7 @@ import { formatMessage, literal } from '@/i18n'
 import { useDiagSendStore } from './diagSendStore'
 import type { CapturedFigureDescriptor, ProbeResult } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { createCanvasAndActivate, activateCanvas } from './canvasSession'
 import { useFigurePickerStore } from './figurePickerStore'
@@ -15,6 +15,7 @@ import { useWorkspaceStore } from './workspace'
 import { runPngRebuild } from './pngAdmissionMemory'
 import { useEnvStore } from './envStore'
 import { GATE_CANCEL_GRACE_MS, rebuildEditableFromScript } from './pngRebuild'
+import { oldProject } from '@/test/oldProject'
 
 const probe = vi.fn()
 const stemApi = vi.fn()
@@ -57,7 +58,7 @@ beforeEach(async () => {
   useWorkspaceStore.getState().clear()
   useUiStore.getState().setStatus(null)
   useEnvStore.setState({ dependencyPreparation: null, workdirConfirmation: null })
-  await S().switchDocument(emptyProject(), 'rebuild-test')
+  await S().switchDocument(oldProject(), 'rebuild-test')
   S().commit(literal('seed'), (d) => { d.objects.push(pngPanel()) })
   useDocumentStore.setState({ past: [], future: [] })
   stemApi.mockReset()
@@ -246,7 +247,7 @@ describe('rebuild: setup gates and the originating layout (Codex #1204)', () => 
     const done = rebuildEditableFromScript('p')
     await vi.waitFor(() => expect(probe).toHaveBeenCalled())
     // 另一份已保存的排版里恰好有同 id 的面板：只看「面板还在」会放行
-    await S().switchDocument(emptyProject(), 'other-layout')
+    await S().switchDocument(oldProject(), 'other-layout')
     S().commit(literal('seed'), (d) => { d.objects.push(pngPanel()) })
     const other = structuredClone(panels())
     release(ok([desc('same')]))

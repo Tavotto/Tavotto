@@ -21,7 +21,8 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof import('@/lib/api')>()),
@@ -98,7 +99,7 @@ beforeEach(async () => {
       status: 200, headers: { 'Content-Type': 'application/json' },
     })
   }))
-  await state().switchDocument(emptyProject(), 'guarded-export')
+  await state().switchDocument(oldProject(), 'guarded-export')
   useRenderStore.setState({ byKey: {}, latest: {}, recent: {}, tracked: {}, building: {} })
   useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
   useSelectionStore.getState().clear()

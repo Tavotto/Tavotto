@@ -15,6 +15,8 @@
  * 是它读素材表的那层薄包装。
  */
 
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
+
 export interface BakedBaselineFacts {
   baked_overrides?: readonly { gid: string; prop: string; value: unknown }[] | null
   baked_current?: boolean
@@ -31,6 +33,15 @@ export function isJustBakedBaselineOf(
 }
 
 /**
+ * 「这份素材的磁盘文件此刻带着写回的修改」：有基线、且文件自写回之后没被外部改过（`baked_current`
+ * 三档同上，`undefined` 当有效）。**不看**面板 overrides 是否与基线逐字相等——写回之后再改一笔，
+ * 文件里仍是写回的那份修改。消费点：「还原为脚本效果」决定要不要先确认「仅还原画布？」（Codex #2967 P2）。
+ */
+export function hasCurrentBakedBaseline(facts: BakedBaselineFacts | undefined): boolean {
+  return !!facts?.baked_overrides?.length && facts.baked_current !== false
+}
+
+/**
  * 「这个面板的 overrides 就是从素材基线原样抄来的」：只比内容，**不看** `baked_current`。
  *
  * 与 `isJustBakedBaselineOf` 回答的是两个问题：那个问「磁盘文件是否已经带着这些 override」
@@ -39,8 +50,13 @@ export function isJustBakedBaselineOf(
  * 画布跟随样式的「新图」判据（ADR 0081）：拿前者判的话，基线失效的素材加进绑定画布会被当成
  * 手改过、永远不对齐（Codex #547 P2）。
  */
+const withoutMarker = (list: readonly unknown[]): unknown[] =>
+  list.filter((o) => !(o && typeof o === 'object' && isProjectCenteringOverride(o as { gid: string; prop: string })))
+
 export function isCopiedBakedBaseline(overrides: readonly unknown[], facts: BakedBaselineFacts | undefined): boolean {
   const baked = facts?.baked_overrides
   if (!baked?.length) return false
-  return JSON.stringify(overrides) === JSON.stringify(baked)
+  // 问的是「是不是用户的手改」：项目默认的文字居中标记不算手改（ADR 0241）。两边都去掉——基线失效时面板上会补上它；
+  // 新项目里写回的基线本身也带着它（写回把整张 patches 记进 `baked_overrides`）
+  return JSON.stringify(withoutMarker(overrides)) === JSON.stringify(withoutMarker(baked))
 }

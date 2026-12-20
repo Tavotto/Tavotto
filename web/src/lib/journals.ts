@@ -99,6 +99,10 @@ export const SEVERITY_BUMP: Record<string, string> = {
   text_weight_policy: 'text-weight-policy',
   page_columns: 'page-width',
 }
+/** 被抬级的检查顺带抬哪些检查（期刊对正文字体写了要求时，「各图字体不一致」同样升级）。同源对：`SEVERITY_BUMP_COMPANIONS`。 */
+export const SEVERITY_BUMP_COMPANIONS: Record<string, string[]> = {
+  'font-family-substituted': ['figure-font-inconsistent'],
+}
 /**
  * 不折进 override 字段、只生成建议性提示（`advisories`，suggestion 级，不是判据）的规则路径 → 角色。
  * 上下标最小字号求值器分不出上下标，只进提示不进判据；正文最小字号的 recommended / typical 同理。
@@ -109,7 +113,7 @@ export const ADVISORY_PATHS: Record<string, 'body_min' | 'script_min'> = {
   min_effective_font_size_pt: 'body_min',
 }
 const ADVISORY_QUALIFIERS = ['recommended', 'typical']
-const ADVISORY_CHECK = 'font-size-recommended'
+export const ADVISORY_CHECK = 'font-size-recommended'
 /** 期刊要求无衬线字体的提示从这两条规则里认。同源对：`journals.py` 的 `SANS_ADVISORY_PATHS` / `FAMILY_ADVISORY_CHECK`。 */
 const SANS_ADVISORY_PATHS = ['font_family.latin_accepted', 'info.font_names_raw']
 const FAMILY_ADVISORY_CHECK = 'font-family-serif'
@@ -656,8 +660,12 @@ function overrideOf(cat: JournalCatalog, journalId: string): JournalOverride {
     if (check === undefined) continue
     const sev = (out.severity ?? {}) as Record<string, string>
     if (has(sev, check)) continue
-    if ((baseSev[check] ?? DEFAULT_SEVERITY) === 'suggestion') {
-      out.severity = { ...sev, [check]: BUMPED_SEVERITY }
+    for (const target of [check, ...(SEVERITY_BUMP_COMPANIONS[check] ?? [])]) {
+      const now = (out.severity ?? {}) as Record<string, string>
+      if (target !== check && has(now, target)) continue
+      if ((baseSev[target] ?? DEFAULT_SEVERITY) === 'suggestion') {
+        out.severity = { ...now, [target]: BUMPED_SEVERITY }
+      }
     }
   }
   return out as JournalOverride

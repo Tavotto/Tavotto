@@ -25,6 +25,7 @@ export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'axis-label-missing': 'suggestion',
   'font-family-serif': 'suggestion',
   'canvas-text-not-verifiable': 'not_verifiable',
+  'figure-font-inconsistent': 'suggestion',
 }
 
 /**

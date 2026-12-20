@@ -87,6 +87,8 @@ const proseCount = () =>
   [...body().querySelectorAll('p')].filter((p) => (p.textContent ?? '').trim().length >= 30).length
 
 beforeEach(() => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   document.body.innerHTML = ''
   vi.stubGlobal(
     'fetch',
@@ -428,8 +430,8 @@ describe('该常驻的不许折叠', () => {
     // 「尚未选择」是用户没表过态的意思；被本机关掉时不能同时挂着这句
     expect(bodyText()).not.toContain(st('about.telemetry.unset'))
     const detail = body().querySelector('[data-telemetry-hard-detail]')!
-    expect(detail.textContent).toContain('TAVOTTO_NO_TELEMETRY=1')
-    expect(detail.className).toContain('type-meta')
+    // 变量名在悬停里（2026-12-17 维护者：开关旁不再堆一行）
+    expect(detail.getAttribute('title')).toContain('TAVOTTO_NO_TELEMETRY=1')
   })
 
   /** 项目页三段（2026-09-13 审计 B33）：项目 → 位置 → 写回源图，写回那一段说清覆盖什么、备份去哪 */
@@ -460,7 +462,7 @@ describe('诊断页（Session 19 起渲染环境从 About 搬到这里）', () =
 
   it('首屏是健康状态 + 复制 / 导出诊断，不是环境路径', async () => {
     await open('diagnostics')
-    expect(bodyText()).toContain(st('diagnostics.healthTitle'))
+    expect(bodyText()).toContain(st('diagnostics.summaryOk'))
     expect(bodyText()).toContain(st('diagnostics.copyReport'))
     expect(bodyText()).toContain(st('about.exportBundle'))
     // 解释器来源与 matplotlib 版本是技术详情，不在首屏

@@ -1,0 +1,46 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.title",
+     "prop": "fontsize",
+     "value": 12
+    },
+    {
+     "gid": "axes_1.title",
+     "prop": "fontsize",
+     "value": 12
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontsize",
+     "value": 7
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

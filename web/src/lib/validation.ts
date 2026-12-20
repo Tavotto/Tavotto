@@ -187,6 +187,8 @@ const RULES: Record<
   // （只写 binding 修不好），与检查器「恢复跟随」共用 `legendModel.followSourcePlan`；只在写入后绑定指向这次核实的同一条曲线时
   // 才有（`buildIssue` 校验，不满足回 none，点击仍定位到那一项）
   'legend-style-mismatch': { category: 'color', context: 'document', fix: 'user_choice' },
+  // 代理句柄（脚本自己画的示意线）与按文字唯一对上的曲线不一致：改的是脚本，没有一键修复（ADR 0219 修订 2026-12-14）
+  'legend-handle-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
   // ADR 0219 关系层（结论在 worker，预检只折叠）：「以哪边为准」由作者定，不给一键修复
   'errorbar-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
   'condition-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
@@ -197,6 +199,7 @@ const RULES: Record<
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
   // ux31 第 8 条：画布文字（含序号）压住图内文字——挪文字或调图间距，目标位置不唯一；判不了的另给一条「无法核验」
   'canvas-text-over-figure-text': { category: 'layout', context: 'document', fix: 'none' },
+  'figure-font-inconsistent': { category: 'text', context: 'document', fix: 'none' },
   'canvas-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'text-overlap': { category: 'layout', context: 'document', fix: 'none' },
   'text-over-axes': { category: 'layout', context: 'document', fix: 'none' },

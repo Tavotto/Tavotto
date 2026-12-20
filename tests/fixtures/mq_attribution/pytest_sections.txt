@@ -1,0 +1,24 @@
+2026-12-08T10:25:55.7723136Z =================================== FAILURES ===================================
+2026-12-08T10:25:55.7723971Z __________ test_socket_timeout_and_total_deadline_both_map_to_timeout __________
+2026-12-08T10:25:55.7724551Z 
+2026-12-08T10:25:55.7724875Z     def test_socket_timeout_and_total_deadline_both_map_to_timeout():
+2026-12-08T10:25:55.7725758Z         res, t = call([wires.RunnerFailure("network", "TimeoutError", retryable=True)])
+2026-12-08T10:25:55.7726880Z         assert (res.reason, len(t.calls)) == ("timeout", 1)  # 传输失败不重发
+2026-12-08T10:25:55.7727335Z     
+2026-12-08T10:25:55.7727853Z         def slow(body):
+2026-12-08T10:25:55.7728125Z             time.sleep(0.6)
+2026-12-08T10:25:55.7728445Z             return D.reply_body("anthropic", JSON_OK)
+2026-12-08T10:25:55.7728785Z     
+2026-12-08T10:25:55.7729022Z         started = time.monotonic()
+2026-12-08T10:25:55.7729392Z         res, _ = call([slow], limits=S.Limits(timeout_s=0.2))
+2026-12-08T10:25:55.7729920Z >       assert res.reason == "timeout" and time.monotonic() - started < 0.55
+2026-12-08T10:25:55.7730432Z E       AssertionError: assert ('timeout' == 'timeout'
+2026-12-08T10:25:55.7730799Z E         
+2026-12-08T10:25:55.7731073Z E           timeout and (241.11934854 - 240.313558532) < 0.55)
+2026-12-08T10:25:55.7731508Z E        +  where 241.11934854 = <built-in function monotonic>()
+2026-12-08T10:25:55.7731974Z E        +    where <built-in function monotonic> = time.monotonic
+2026-12-08T10:25:55.7732575Z 
+2026-12-08T10:25:55.7732737Z tests/test_ai_structured.py:160: AssertionError
+2026-12-08T10:25:55.7733178Z =============================== warnings summary ===============================
+2026-12-08T10:25:55.9Z     assert resp.status == 500  # 测试故意造的 HTTP 500
+2026-12-08T10:26:01.4353865Z ##[error]Process completed with exit code 1.

@@ -1,4 +1,5 @@
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
+import { userEditCount } from '@/lib/overrideCounts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, FileUp, RotateCcwClock, ShieldAlert, TriangleAlert } from '@/components/ui/icons'
@@ -348,7 +349,7 @@ export function WriteBackDialog({
   // **数的是图不是磁盘文件**——后端只覆盖 `<stem>.pdf` / `<stem>.png` 里
   // 真实存在的那些（`_write_source_files` 的 targets），而前端拿不到「同名
   // PNG 在不在」；报一个可能不对的精确文件数，比报一个诚实的粗略数更坏。
-  const editCount = panels.reduce((n, p) => n + p.overrides.length, 0)
+  const editCount = panels.reduce((n, p) => n + userEditCount(p.overrides), 0)
   // 会被覆盖的文件：与后端 `_write_source_files` 同一判据——`<stem>.pdf` / `<stem>.png` 里**真实存在**的那些
   // （同名文件在素材清单里就是存在；写回的这张图本身必然在）
   const assetsById = useAssetStore((st) => st.byId)
@@ -640,17 +641,19 @@ export function UpdateSourceButton({ panel }: { panel: PanelObject }) {
   // 无从谈起，ADR 0013 §7），后端另有 runtime_asset_has_no_original_artifact
   // 硬拒绝兜底
   if (panel.fileKind === 'runtime') return null
+  // 只数用户的修改：项目默认的「文字上下居中」等标记不是可写回的改动（与对话框的 editCount 同一口径）
+  const edits = userEditCount(panel.overrides)
 
   return (
     <>
       <Button
         variant="secondary"
         size="sm"
-        disabled={!panel.overrides.length || readOnly}
+        disabled={!edits || readOnly}
         title={wb(
           readOnly
             ? 'readOnlyTitle'
-            : panel.overrides.length
+            : edits
               ? 'hasOverridesTitle'
               : 'noOverridesTitle',
         )}
@@ -720,7 +723,7 @@ export function useWriteBackTargets(active = true): PanelObject[] {
         o.type === 'panel' &&
         // runtime 素材没有原件，写回入口整个不出现（后端另有硬拒绝兜底）
         o.fileKind !== 'runtime' &&
-        o.overrides.length > 0 &&
+        userEditCount(o.overrides) > 0 &&
         !isJustBakedBaseline(o),
     )
     const pick = (list: PanelObject[]) => {

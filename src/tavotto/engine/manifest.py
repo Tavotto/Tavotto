@@ -99,6 +99,9 @@ from legendmodel import (
     legend_proxy_names,
     legend_style_mismatch,
     legend_verified_gid,
+    proxy_series_match,
+    series_label_key,
+    series_parts_index,
 )
 from manifest_fields import (
     AXIS_FRAME_SIDES,
@@ -156,6 +159,7 @@ from overrides import (
     annotation_text_draggable,
     artist_identity,
     aspect_text,
+    centering_row,
     cjk_fallback_candidates,
     collection_caps,
     collection_edge_rgba,
@@ -2351,6 +2355,20 @@ def _text_fields(t) -> list[dict]:
             "group": "背景",
         },
         {"prop": "bbox_rounded", "type": "bool", "value": bb["rounded"], "group": "背景"},
+        # 文字上下居中（ADR 0241 分期 4）：自定义样式的框不给（`centering_row` 回 None），前端画成开关
+        *(
+            [
+                {
+                    "prop": "bbox_centering",
+                    "type": "enum",
+                    "value": cen,
+                    "options": ["glyph", "layout"],
+                    "group": "背景",
+                }
+            ]
+            if (cen := centering_row(t)) is not None
+            else []
+        ),
         {"prop": "stroke_enabled", "type": "bool", "value": bool(st["enabled"]), "group": "描边"},
         {"prop": "stroke_color", "type": "color", "value": to_hex(st["color"]), "group": "描边"},
         {
@@ -6341,6 +6359,8 @@ def _measure_manifest(
     elements = []
     #: `seriesrole.palette_series` 的按轴缓存（一次 manifest 里每个 axes 只判一遍装饰线）
     series_role_cache: dict[int, seriesrole.AxesFacts] = {}
+    #: 同一逻辑系列的各部件（线层 / 点层）与代理图例对上的线：改系列样式的方案据此知道图内改不全（ADR 0219 修订 2026-12-14）
+    series_parts = series_parts_index(state.elements)
     #: 登记了、却在这一轮 build 里被丢掉的元素（量不出几何 / 文字空了 / 刻度
     #: 没了）。**必须报出去**：`census` 判「已知」用的是登记表，所以这些元素
     #: 既不在 `elements` 里、也不会被普查报成漏掉——两头都不出现，正是普查
@@ -6425,6 +6445,21 @@ def _measure_manifest(
         ident = state.identity.get(el["gid"])
         if ident is not None:
             entry["identity"] = ident
+        # 同一逻辑系列的其它部件（线层 + 点层）：只写有别的部件时；改样式的方案靠它判断图内改不全
+        if el["role"] in ("line", "scatter"):
+            key = series_label_key(getattr(artist, "get_label", lambda: None)())
+            ax_id = id(getattr(artist, "axes", None))
+            others = (
+                sorted(
+                    g
+                    for g, _a, _r, ax in series_parts.get(key, ())
+                    if g != el["gid"] and ax == ax_id
+                )
+                if key
+                else []
+            )
+            if others:
+                entry["same_label_gids"] = others
         # 「是不是数据系列」（ADR 0210 修订 2026-12-09）：只在判成**装饰线**（小提琴 / 箱线的内部零件）时写 False，
         # 缺席 = 系列（与旧后端同义，前端保持现行为）；判不了也当系列
         if el["role"] == "line" and not seriesrole.palette_series(artist, series_role_cache):
@@ -6475,6 +6510,17 @@ def _measure_manifest(
                     if diffs:
                         entry["legend_style_mismatch"] = diffs
                         entry["legend_style_source"] = verified
+                else:
+                    # 没确证来源的代理句柄：图例文字唯一对上一条线时，记下是哪条（改这条线时示意不会跟着变），
+                    # 颜色 / 线型对不上再记 `legend_proxy_mismatch`；对不上 / 对上多条时两个键都缺席
+                    try:
+                        proxy = proxy_series_match(artist, series_parts)
+                    except Exception:  # noqa: BLE001 — 事实只是提示，量不了不拖垮清单
+                        proxy = None
+                    if proxy is not None:
+                        entry["legend_proxy_source"] = proxy[0]
+                        if proxy[1]:
+                            entry["legend_proxy_mismatch"] = proxy[1]
         if el["role"] == "legend":
             entry["legend_cover"] = legend_cover(
                 artist, renderer, W, H, fig.dpi, legend_cover_budget

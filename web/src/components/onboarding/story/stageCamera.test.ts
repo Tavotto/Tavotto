@@ -135,6 +135,7 @@ describe('舞台地址与语言（StageFrame）', () => {
     expect(stageSrc('dark', 'en-US')).toBe('/?stage=1&theme=dark&locale=en-US')
     expect(stageLocaleOf('zh-CN')).toBe('zh-CN')
     expect(stageLocaleOf('en-US')).toBe('en-US')
+    expect(stageLocaleOf('ja-JP')).toBe('ja-JP')
     expect(stageLocaleOf('fr')).toBe('en-US')
   })
 })

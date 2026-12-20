@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { requestConnectAi } from '@/store/connectAiStore'
-import { DATA_DECLINED, wantsCanvasAnnotation, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
+import { DATA_DECLINED, wantsCanvasAnnotation, canStopPlan, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { apiUrlFor } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../ai/Markdown'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
-import { Check, Lock, Pencil, RefreshCw } from '../ui/icons'
+import { Check, CircleDashed, Lock, Pencil, RefreshCw } from '../ui/icons'
 import { PremiumLock } from '../license/PremiumLock'
 import { LearnPremiumLink } from './LearnPremiumLink'
 import { ICON_SIZE } from '../ui/Icon'
@@ -16,7 +16,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
-import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { useSuperseded, CHANGE_PLAN_FEATURE, canRevise, coverageLine, coverageShort, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { SourceDiffersChoice } from './SourceDiffersChoice'
 import { SuggestionCard } from './SuggestionCard'
@@ -35,7 +35,9 @@ const MAX_THUMB_ASPECT = 2
 export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; latest?: boolean }) {
   useTranslation('ai')
   const panel = usePlanPanel(entry)
-  const status = effectiveStatus(entry, panel?.overrides ?? null, usePlanSource(panel))
+  const planSource = usePlanSource(panel)
+  const status = effectiveStatus(entry, panel?.overrides ?? null, planSource)
+  const superseded = useSuperseded(entry, status, panel?.overrides ?? null, planSource)
   const plan = entry.plan
   // 历史栈顶：「撤销」只在它还是应用那一次 commit 时给（订阅它，之后改了别的这里跟着收起）
   useDocumentStore((s) => s.past.at(-1))
@@ -57,6 +59,9 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   // 批注重改的入口（高级版，ADR 0206 §五）：只在审阅 / 助手的图内修改卡上；授权入口没上线整个不画，免费用户带锁点了不进入
   const access = useChangePlanAccess()
   const reviseEntry = access.visible && canRevise(entry)
+
+  // 接力停下、只做完了一部分的脚本方案：主动作换成「继续完成」，「应用」改叫「应用已完成部分」（ADR 0243 §四 14–15）
+  const incomplete = isScriptPlan(entry) && !!entry.plan?.incomplete
 
   // 助手来源的建议：待办卡（ADR 0214）；回答只有一段话（`answered`）时不出卡
   if (status === 'answered') return null
@@ -88,15 +93,22 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const canUndo = status === 'applied' && (script ? !!plan?.applied && !entry.scriptBusy && entry.revising === undefined : !!panel && canUndoApplied(entry, panel.overrides))
   // 分量：待处理（生成中 / 待确认 / 图已改过）是完整卡面 + 微投影；已应用沉到次级卡面；已放弃再降一档、预览区收矮
   const pending = generating || status === 'ready' || status === 'stale'
-  const busyText = entry.revising !== undefined ? cp('card.revising') : entry.kind === 'vector' ? cp('card.generatingVector') : entry.from === 'assistant' ? cp('card.generatingAssistant') : entry.commentCount > 0 ? cp('card.generating', { count: entry.commentCount }) : cp('card.generatingAny')
+  const busyText = entry.revising !== undefined ? cp(entry.continuing ? 'card.continuing' : 'card.revising') : entry.kind === 'vector' ? cp('card.generatingVector') : entry.from === 'assistant' ? cp('card.generatingAssistant') : entry.commentCount > 0 ? cp('card.generating', { count: entry.commentCount }) : cp('card.generatingAny')
   // 生成中的三步清单（一键排版的整版卡没有阶段，照旧一句话）
   const steps = generating ? planSteps(entry) : null
+  // 生成中的脚本方案：行尾一颗「停止」（ADR 0243 §六 24）——停下后留下已改好的部分；不加说明、不另占一行
+  const stopBtn =
+    generating && status === 'generating' && canStopPlan(entry) ? (
+      <Button variant="ghost" size="sm" className="shrink-0 rounded-full" loading={!!entry.stopping} onClick={() => void store().stop(entry.key)} data-change-plan-stop>
+        {cp(entry.stopping ? 'card.stopping' : 'card.stop')}
+      </Button>
+    ) : null
   // 有三步清单的卡（生成中 / 刚出好待确认）正文区同高
   const plotStage = sketchStageOf(steps)
   const freshFlow = !!steps || (status === 'ready' && !isCanvasPlan(entry))
   // 「改脚本做剩下的」只在已应用之后出现（维护者 2026-11-28：待确认时点了会先替用户应用图内修改，不再给），并进摘要那句做行内链接，不占按钮行
   const scriptRest =
-    status === 'applied' && !generating && !entry.scriptStarted && (entry.from === 'assistant' ? (plan?.unhandled ?? []).some((u) => u.reason === 'needs_script') : reviewScriptIds(entry).length > 0)
+    status === 'applied' && !generating && !entry.scriptStarted && (entry.from === 'assistant' ? (plan?.unhandled ?? []).some((u) => u.reason === 'needs_script') || (!script && coverageShort(entry)) : reviewScriptIds(entry).length > 0)
 
   return (
     <Card
@@ -106,7 +118,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
       data-change-plan-card={generating ? 'generating' : status}
     >
       {/* 标题在图上面、三步清单在图下面（用户 2026-11-26） */}
-      <div className="flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5">
+      <div className={cn('flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5', status === 'stale' && 'opacity-60')}>
         <span className="text-base font-medium text-ink">{cp('card.title')}</span>
         {!generating && plan && <span className="type-meta">{cp('card.version', { n: versionNumber(entry) })}</span>}
       </div>
@@ -147,16 +159,23 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             <p className="sr-only" role="status" data-change-plan-generating>
               {busyText}
             </p>
-            <TaskChecklist bare steps={steps} className="-mx-1.5 bg-transparent px-1.5 py-0" data-change-plan-steps />
+            <div className="flex items-start gap-2">
+              <TaskChecklist bare steps={steps} className="-mx-1.5 min-w-0 flex-1 bg-transparent px-1.5 py-0" data-change-plan-steps />
+              {stopBtn}
+            </div>
           </>
         ) : generating ? (
-          <p className="flex items-center gap-2 text-sm text-ink-2" data-change-plan-generating>
-            <ThinkingOrb form="solving" />
-            <span>{busyText}</span>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm text-ink-2" data-change-plan-generating>
+              <ThinkingOrb form="solving" />
+              <span>{busyText}</span>
+            </p>
+            {stopBtn}
+          </div>
         ) : (
-          <p className={cn('flex items-center gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
-            {status === 'applied' && <Check size={ICON_SIZE.sm} className="shrink-0 text-ok" />}
+          <p className={cn('flex items-start gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
+            {/* 部分达到不用表示成功的绿勾（与待办行「没做完」同一个点状圈） */}
+            {status === 'applied' && (coverageShort(entry) ? <CircleDashed size={ICON_SIZE.sm} className="shrink-0 text-ink-faint" /> : <Check size={ICON_SIZE.sm} className="shrink-0 text-ok" />)}
             {/* 文字与行内链接在同一个 span 里：窄栏下一起折行，不另占按钮位 */}
             <span className="min-w-0">
             {status === 'applied'
@@ -165,12 +184,12 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                 : entry.kind === 'vector'
                   ? cp('card.appliedVector', { count: entry.vector?.count ?? 0 })
                 : entry.from === 'assistant'
-                  ? cp('card.appliedAssistant', { places: placesPhrase(planTally(entry).places) })
+                  ? (coverageLine(entry) ?? cp('card.appliedAssistant', { places: placesPhrase(planTally(entry).places) }))
                   : cp('card.applied', { count: handled })
               : status === 'discarded'
                 ? cp('card.discarded')
                 : status === 'stale'
-                  ? cp('card.stale')
+                  ? cp(superseded ? 'card.superseded' : 'card.stale')
                   : ask?.confirm?.kind === 'script_data_changed'
                     ? cp('card.dataChangedAsk')
                     : ask?.confirm?.kind === 'log_lower_limit'
@@ -178,7 +197,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                       : summaryLine(entry)}
             {scriptRest && (
               <>
-                {cp('card.restJoin')}
+                {coverageShort(entry) ? ' ' : cp('card.restJoin')}
                 <button type="button" className={SUBTLE_LINK_CLASS} onClick={() => void store().runScript(entry.key)} data-change-plan-run-script>
                   {cp('card.runScriptRest')}
                 </button>
@@ -206,6 +225,11 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
           </p>
         )}
         {entry.notice && <p className="text-xs text-ink-3" data-change-plan-notice={entry.notice}>{cp(entry.notice === 'revise_stale' ? 'card.reviseStale' : entry.notice === 'apply_failed' ? (script ? 'card.applyFailedScript' : 'card.applyFailed') : script ? 'card.undoFailedScript' : 'card.undoFailed')}</p>}
+        {status === 'ready' && !generating && incomplete && entry.reviseError && (
+          <p className="text-xs text-ink-3" data-change-plan-continue-error={entry.reviseError.code}>
+            {failureText(entry.reviseError.code, entry.reviseError.params)}
+          </p>
+        )}
         {/* 生成中先把两颗按钮摆好（灰着）：出好时只是亮起来，卡片不挪 */}
         {generating && !steps && (
           <div className="flex items-center gap-2 pt-0.5" data-change-plan-pending-actions>
@@ -232,14 +256,24 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             {status === 'ready' && !ask && (
               <>
                 {/* 对比图没出来（整版预览失败）时没有可看的：只留「直接应用」 */}
-                {!!entry.afterSrc && (
+                {incomplete && (
+                  <Button variant={primary} size="md" className={btn} onClick={() => void store().continueScript(entry.key)} data-change-plan-continue>
+                    {cp('card.continue')}
+                  </Button>
+                )}
+                {!!entry.afterSrc && !incomplete && (
                   <Button variant={primary} size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
                     {cp('card.view')}
                   </Button>
                 )}
                 <Button variant="secondary" size="md" className={btn} onClick={() => void store().apply(entry.key)} disabled={entry.scriptBusy || vectorCannotApply(entry)} data-change-plan-apply>
-                  {cp('card.applyNow')}
+                  {cp(incomplete ? 'card.applyDone' : 'card.applyNow')}
                 </Button>
+                {!!entry.afterSrc && incomplete && (
+                  <Button variant="ghost" size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
+                    {cp('card.view')}
+                  </Button>
+                )}
                 {reviseEntry && !!entry.afterSrc && (
                   <ReviseLock>
                     <Button variant="ghost" size="md" className={reviseBtn} title={cp('card.markRevise')} onClick={() => store().openDialog(entry.key, { view: 'annotate' })} data-change-plan-mark>
@@ -281,7 +315,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                 {cp('card.canvasAnnotate')}
               </Button>
             )}
-            {status === 'stale' && (
+            {status === 'stale' && !superseded && (
               <Button variant={primary} size="md" className={btn} onClick={() => void store().regenerate(entry.key)} data-change-plan-regenerate>
                 <RefreshCw size={ICON_SIZE.sm} />
                 {cp('card.regenerate')}
@@ -352,18 +386,20 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
   const store = useChangePlanStore.getState
   const un = code === 'change_plan_empty' ? unhandledViews(entry) : []
   const assistant = entry.from === 'assistant'
-  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: cp('card.retry'), restore: cp('card.restoreScript') }[action]
+  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: code === 'change_plan_script_agent_budget' ? cp('card.runScriptAll') : cp('card.retry'), restore: cp('card.restoreScript') }[action]
   const run = () => {
     // 连上 AI 之后接着生成（同一份请求），不用再回来点一次
     if (action === 'connect') requestConnectAi({ onConnected: () => void store().regenerate(entry.key) })
     else if (action === 'dismiss') store().dismiss(entry.key)
     else if (action === 'restore') void store().restoreScript(entry.key)
+    // 单次额度用完：自动接力没打开时直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案；打开了就也先出方案卡
+    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true, unlessRelay: true })
     else if (action === 'script') void store().runScript(entry.key)
     else void store().regenerate(entry.key)
   }
   // 助手来源：用户的指令不能掉在地上——方案没出来时，另给一条「改脚本做」的路（现有改脚本路径）
   // 审阅来源：没有一条能落成图内修改、但有「要改脚本」的意见时，同样给这条路（只由用户点，不自动续走）
-  const scriptWay = code !== DATA_DECLINED && entry.kind !== 'vector' && !wantsCanvasAnnotation(entry) && (assistant ? true : code === 'change_plan_empty' && !entry.scriptStarted && reviewScriptIds(entry).length > 0) && action !== 'script' && action !== 'restore'
+  const scriptWay = code !== DATA_DECLINED && code !== 'change_plan_stopped' && entry.kind !== 'vector' && !wantsCanvasAnnotation(entry) && (assistant ? true : code === 'change_plan_empty' && !entry.scriptStarted && reviewScriptIds(entry).length > 0) && action !== 'script' && action !== 'restore'
   return (
     <Card appearance="subtle" padding="sm" data-change-plan-card="failed" data-change-plan-code={code}>
       <div className="flex flex-col gap-2 px-1.5 py-1">
@@ -404,7 +440,7 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
                     </>
                   )}
                 </span>
-                {(u.reviewer || u.reason) && <span className="type-meta">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
+                {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                 {u.action && (
                   <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => entry.vector?.confirm?.(u.action!.item, u.action!.op)} data-change-plan-confirm-item>
                     {cp('vector.confirmButton')}

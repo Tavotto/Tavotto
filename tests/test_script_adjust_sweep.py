@@ -49,6 +49,14 @@ _DEDICATED: dict[tuple[str, str], str] = {
         for cls in ("line", "collection", "bar_series", "stem_series")
     },
     ("arrowpatch", "endpoints_frac"): "test_arrow_endpoints_replay_identically",
+    # ADR 0241 分期 2：manifest 行要到分期 4 才上，扫描采不到；正文 / 图例文字走同一个 `_bbox` 块，
+    # 块与引擎逐框对拍（西文 / 多行 / 公式 / 中文 / 阿拉伯文、自定义样式、热冷序列）
+    **{
+        (cls, "bbox_centering"): "test_block_bbox_matches_the_engine"
+        for cls in ("text", "legend_text")
+    },
+    # 分期 3 的项目默认：manifest 里没有它（前端按项目字段落），扫描采不到；修改后的 .py 在全新 worker 里与热态逐像素比
+    ("figure", "text_box_centering"): "test_the_edited_script_draws_what_the_editor_shows",
 }
 
 

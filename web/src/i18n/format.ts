@@ -8,7 +8,7 @@
 import { currentLocale } from './index'
 
 /**
- * 列表连接。中文用顿号、英文用 "a, b and c"。
+ * 列表连接。中文用顿号、英文用 "a, b and c"，其余语言按 `Intl.ListFormat` 各自的写法。
  * `Intl.ListFormat` 在 Safari 14.1+ / Chrome 72+ 都有；没有就退回逗号。
  */
 export function listJoin(parts: string[], type: 'conjunction' | 'disjunction' = 'conjunction'): string {
@@ -27,12 +27,50 @@ export function listJoin(parts: string[], type: 'conjunction' | 'disjunction' = 
       })
       .join('')
   } catch {
-    return parts.join(currentLocale() === 'zh-CN' ? '、' : ', ')
+    // 中文（简繁）与日文的列举都用顿号；其余语言逗号加空格
+    return parts.join(/^(zh|ja)/.test(currentLocale()) ? '、' : ', ')
   }
 }
 
 export function formatNumber(n: number, opts?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(currentLocale(), opts).format(n)
+}
+
+/**
+ * 当前界面语言的小数点：中英日韩是「.」，德法西意葡俄是「,」。从 `Intl.NumberFormat` 现取（切语言后立刻跟上）。
+ */
+export function decimalSeparator(): string {
+  try {
+    return new Intl.NumberFormat(currentLocale()).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.'
+  } catch {
+    return '.'
+  }
+}
+
+/**
+ * 已按 `toFixed` / `String(n)` 成文的数字串换成当前语言的小数点：位数、舍入、不分组都与原串逐字节相同，
+ * 用「.」的语言（zh-CN / en-US 等）原样返回，只有用小数逗号的语言把「.」换成「,」。
+ * 不直接走 `formatNumber`：`Intl` 的舍入与分组和 `toFixed` 不完全一致，一档界面的既有读数一个字节都不该变。
+ * **只给界面读数用**——要被 `Number()` 读回去的串（数字框的值、比较、拼进请求）不要过这里。
+ */
+export function localizeDecimal(s: string): string {
+  const sep = decimalSeparator()
+  return sep === '.' ? s : s.replace('.', sep)
+}
+
+/** `n.toFixed(digits)` 的界面语言版（见 `localizeDecimal`）：拖动读数里的「12.5」在德语界面是「12,5」。 */
+export function formatFixed(n: number, digits: number): string {
+  return localizeDecimal(n.toFixed(digits))
+}
+
+/**
+ * 文件 / 诊断包大小的读数：≥ 1 MiB 一位小数 MiB，≥ 1 KiB 取整 KiB（至少 1），其余 B。
+ * 单位符号用二进制前缀原样（IEC 符号，不随语言换写法），只有小数点跟界面语言走。
+ */
+export function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${formatFixed(n / (1024 * 1024), 1)} MiB`
+  if (n >= 1024) return `${Math.max(1, Math.round(n / 1024))} KiB`
+  return `${n} B`
 }
 
 /** 数字与单位之间要不要留空：字母单位留一个空格，`%` / `°` 贴着数字（SI 的写法） */

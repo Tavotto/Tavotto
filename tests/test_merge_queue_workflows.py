@@ -70,7 +70,21 @@ assert not _RENAMED, (
     "「这个环境里根本没有 .github」是另一回事，由上面的 skip 守卫接住。"
 )
 
-CI = (WF / "ci.yml").read_text(encoding="utf-8")
+
+def _expand_steps_anchor(text: str) -> str:
+    """把 `steps: &x` / `steps: *x` 展开成两份完整步骤：引用别人步骤的 job 同样受每条看护约束，
+    不会因为「读不出步骤」被放过。认不出的锚点写法当场抛。"""
+    for name in re.findall(r"(?m)^    steps: &([\w-]+)$", text):
+        body = re.search(rf"(?m)^    steps: &{name}\n((?:(?:      .*)?\n)+)", text)
+        assert body, f"锚点 {name} 下面切不出步骤"
+        steps = body.group(1).rstrip("\n") + "\n"
+        text = text.replace(f"    steps: &{name}\n", "    steps:\n")
+        text = text.replace(f"    steps: *{name}\n", "    steps:\n" + steps)
+    assert not re.search(r"(?m)^    steps: [&*]", text), "steps 的锚点没有全部展开"
+    return text
+
+
+CI = _expand_steps_anchor((WF / "ci.yml").read_text(encoding="utf-8"))
 CODEQL = (WF / "codeql.yml").read_text(encoding="utf-8")
 
 # 判定器与 ruleset 工具：TestHeavyLaneDependencies 要拿真实的 `decide()` 与 `GATE_CONTEXTS`
@@ -214,10 +228,34 @@ def _matrix_axes(job_block: str) -> dict[str, list[str]]:
     return axes
 
 
-def _matrix_cells(job_block: str) -> list[dict[str, str]]:
-    """matrix 展开后的每一格：轴形状取笛卡尔积；`include:` 形状（backend-platforms 2026-11-24 起，
-    片数按系统分）逐行读 `- { k: v, … }`。认不出的写法当场抛。"""
+def _flow_row(line: str) -> dict[str, str]:
+    """`- { k: v, … }` 一行 → dict；写法认不出当场抛。"""
+    body = re.fullmatch(r"\s+- \{(.*)\}", line)
+    assert body, f"matrix 行的写法认不出：{line!r}"
+    row = {}
+    for part in body.group(1).split(","):
+        k, sep, v = part.partition(":")
+        assert sep, f"matrix 行的写法认不出：{line!r}"
+        row[k.strip()] = v.strip().strip('"')
+    return row
+
+
+def _matrix_cells(job_block: str, event: str = "merge_group") -> list[dict[str, str]]:
+    """matrix 在某个事件上展开后的每一格：轴取笛卡尔积，再按 GitHub 的规则去掉 `exclude:`
+    （行里的键值全部相符的格都去掉；值里的表达式按 `event` 算）；`include:` 形状逐行读。
+    认不出的写法当场抛。"""
     code = _code(job_block)
+    ex = re.search(r"(?m)^        exclude:\n((?:          - \{.*\}\n)+)", code)
+    if ex:
+        axes = _matrix_axes(code[: ex.start()] + code[ex.end() :])
+        rules = [
+            {k: G.render(v, {"event_name": event}) for k, v in _flow_row(line).items()}
+            for line in ex.group(1).splitlines()
+        ]
+        full: list[dict[str, str]] = [{}]
+        for k, vs in axes.items():
+            full = [{**c, k: v} for c in full for v in vs]
+        return [c for c in full if not any(r.items() <= c.items() for r in rules)]
     m = re.search(r"(?m)^      matrix:\n        include:\n((?:          - \{.*\}\n)+)", code)
     if not m:
         axes = _matrix_axes(job_block)
@@ -579,6 +617,7 @@ class TestPullRequestEventTypes:
         tmp_path: Path,
         *,
         e2e_specs_changed: str = "",
+        extra_needs: dict[str, dict] | None = None,
     ) -> dict:
         """把 ci-integration-gate 那一步**原样**跑一遍：env 由 ci.yml 里真实的表达式渲染，
         `run:` 是那一步的 Bash 原文，判定器是 `scripts/ci/aggregate_gate.py` 的副本（放在
@@ -609,6 +648,9 @@ class TestPullRequestEventTypes:
             "NEEDS_JSON": json.dumps(
                 {
                     **{j: {"result": r} for j, r in heavy_results.items()},
+                    "package-rescue": {"result": "skipped", "outputs": {}},
+                    "package-retry": {"result": "skipped", "outputs": {}},
+                    **(extra_needs or {}),
                     # 普通 run 上分类 job 成功、docs_only=false（与 ci.yml 的 needs 形状一致）
                     "docs-scope": {
                         "result": "success",
@@ -990,8 +1032,10 @@ class TestGates:
     def test_integration_gate_needs_matches_required_closed_set(self):
         block = _job(CI, "ci-integration-gate")
         # docs-scope 只作 docs-only 豁免的证据进 needs，不进 required 闭集
-        # （理由见 ci.yml 里该 Gate 的注释与 TestDocsOnlyFastLane）
-        assert _needs_of(block) == _required_of(block) | {"docs-scope"}
+        # （理由见 ci.yml 里该 Gate 的注释与 TestDocsOnlyFastLane）；package-rescue / package-retry 只作
+        # Intel 补跑的证据，判定前剔掉（tests/test_package_rescue.py 跑真实的那一步）
+        extra = {"docs-scope", "package-rescue", "package-retry"}
+        assert _needs_of(block) == _required_of(block) | extra
 
     def test_fast_gate_covers_the_fast_layer(self):
         assert {
@@ -1252,7 +1296,7 @@ class TestGates:
     #: 各 job 现在定的片数——两个 job **不必相同**；backend-fast 2026-10-12 起 4 片（#896）、2026-10-24 起 6 片、2026-11-24 起 12 片、
     #: backend-platforms 2026-10-21 起 4 片、2026-10-24 起 8 片、2026-11-24 起按系统分（docs/rules/ci/pytest-shards.md）。改一个 job
     #: 的片数要同时改这里与文档里的实测。
-    #: 2026-11-24 起 backend-platforms 片数按系统分（include 形状，每格带 of）：Windows 16、macOS 8。
+    #: 2026-11-24 起 backend-platforms 片数按系统分：Windows 16、macOS 8。
     _EXPECTED_SHARD_COUNTS = {
         "backend-fast": 12,
         "backend-platforms": {"macos-latest": 8, "windows-latest": 16},
@@ -1270,14 +1314,11 @@ class TestGates:
         code = _code(block)
         expected = self._EXPECTED_SHARD_COUNTS[job_id]
         if isinstance(expected, dict):
-            # 按系统分片数（include 形状）：每个系统的片号恰好 1..N、每格 of == N、N 是定好的数，
-            # 命令里的 N 取 matrix.of——片号与 of 写在同一行，对不上只能是这张表写错，这里逐系统钉住。
-            cells = _matrix_cells(block)
+            # 按系统分片数：merge_group 上每个系统的片号恰好 1..N，命令里的 N 按系统取同一个数。
+            cells = _matrix_cells(block, "merge_group")
             by_os: dict[str, list[dict[str, str]]] = {}
             for c in cells:
-                assert {"os", "shard", "of"} <= set(c), (
-                    f"{job_id} 的 include 格缺 os / shard / of：{c}"
-                )
+                assert set(c) == {"os", "shard"}, f"{job_id} 的格不是 os × shard：{c}"
                 by_os.setdefault(c["os"], []).append(c)
             assert set(by_os) == set(expected), f"{job_id} 的系统集合漂了：{sorted(by_os)}"
             for os_name, n in expected.items():
@@ -1285,14 +1326,12 @@ class TestGates:
                 assert [c["shard"] for c in group] == [str(i) for i in range(1, n + 1)], (
                     f"{job_id} {os_name} 的片号必须恰好是 1..{n}，收到 {[c['shard'] for c in group]}"
                 )
-                assert {c["of"] for c in group} == {str(n)}, (
-                    f"{job_id} {os_name} 的 of 必须都是 {n}"
-                )
-            assert re.search(
-                r"python -m pytest --shard=\$\{\{ matrix\.shard \}\}/\$\{\{ matrix\.of \}\}", code
-            ), (
-                f"{job_id} 的 pytest 命令要写成 `--shard=${{{{ matrix.shard }}}}/${{{{ matrix.of }}}}`"
+            mac, win = expected["macos-latest"], expected["windows-latest"]
+            want = (
+                "python -m pytest --shard=${{ matrix.shard }}/"
+                f"${{{{ matrix.os == 'macos-latest' && {mac} || {win} }}}}\n"
             )
+            assert want in code, f"{job_id} 的 pytest 命令要写成 `{want.strip()}`"
             n = None
         else:
             axes = _matrix_axes(block)
@@ -1323,6 +1362,71 @@ class TestGates:
         assert re.search(
             r"name: pytest-" + re.escape(job_id) + r"-.*shard\$\{\{ matrix\.shard \}\}", code
         ), f"{job_id} 的分片证据 artifact 名字里没有片号——两片会互相覆盖"
+
+    def test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards(self):
+        """2026-12-18 维护者批准：full-ci PR 不跑 macOS 后端 8 片，merge_group 一片不少。
+        Windows 在两种事件上必须相同；Gate 步骤要在 summary 写明 full-ci 的绿不含 macOS 后端。"""
+        block = _job(CI, "backend-platforms")
+        queue = _matrix_cells(block, "merge_group")
+        pr = _matrix_cells(block, "pull_request")
+        assert [c for c in queue if c["os"] != "macos-latest"] == pr
+        assert {c["os"] for c in pr} == {"windows-latest"}
+        assert len(queue) - len(pr) == 8
+        gate = _code(_job(CI, "ci-integration-gate"))
+        full_ci_branch = gate.split('elif [ "$GATE_FULL_CI" = "true" ]; then', 1)[1].split("fi\n")[
+            0
+        ]
+        assert "macOS 后端 8 片" in full_ci_branch and "GITHUB_STEP_SUMMARY" in full_ci_branch
+
+    def test_package_rescue_runs_only_for_a_merge_group_whose_package_died(self):
+        """package 的 runner 失联（failure）或 job 超时（cancelled）时，红腿自己的快速失败步骤跑不到；
+        `package-rescue` 在 runner 之外判：能补跑就补，不能就取消。两个 job 只在 merge_group 上跑。"""
+
+        def runs(job_id: str, event: str, needs: dict) -> bool:
+            cond = re.search(
+                r"(?m)^    if: \$\{\{ !cancelled\(\) && (.+) \}\}$", _code(_job(CI, job_id))
+            )
+            assert cond, f"{job_id} 的条件要以 `!cancelled() && ` 起头"
+            return G.truthy(G.evaluate(cond.group(1), {"event_name": event}, needs=needs))
+
+        for event, result, want in (
+            ("merge_group", "failure", True),
+            ("merge_group", "cancelled", True),
+            ("merge_group", "success", False),
+            ("merge_group", "skipped", False),
+            ("pull_request", "failure", False),
+            ("pull_request", "cancelled", False),
+        ):
+            assert runs("package-rescue", event, {"package": {"result": result}}) is want, (
+                event,
+                result,
+            )
+        for event, only, want in (
+            ("merge_group", "true", True),
+            ("merge_group", "false", False),
+            ("merge_group", "", False),
+            ("pull_request", "true", False),
+        ):
+            needs = {"package-rescue": {"outputs": {"intel_only": only}}}
+            assert runs("package-retry", event, needs) is want, (event, only)
+        rescue = _code(_job(CI, "package-rescue"))
+        assert _needs_of(rescue) == {"package"}
+        # 判定步骤自己坏了 = 输出为空 = 也要取消；判定脚本取自默认分支
+        cancel = _steps(_job(CI, "package-rescue"))[-1]
+        assert "gh run cancel" in cancel
+        assert "if: ${{ !cancelled() && steps.why.outputs.intel_only != 'true' }}" in cancel
+        assert "?ref=${{ github.event.repository.default_branch }}" in rescue
+
+    def test_package_retry_is_the_same_intel_leg_of_package(self):
+        """补跑不是另一套检查：步骤、runner、Python、时限与 `package` 的 Intel 那一格逐字相同。"""
+        package, retry = _job(CI, "package"), _job(CI, "package-retry")
+        assert _steps(package) == _steps(retry)
+        legs = _matrix_include(retry)
+        assert legs == [{"os": "macos-26-intel", "python": "3.13"}]
+        assert legs[0] in _matrix_include(package)
+        limit = r"(?m)^    timeout-minutes: (\d+)"
+        assert re.search(limit, _code(package)).group(1) == re.search(limit, _code(retry)).group(1)
+        assert _needs_of(retry) == {"package-rescue"}
 
     def test_unsharded_pytest_lanes_stay_unsharded(self):
         """nightly、desktop-tauri 的 pytest 命令**不带** `--shard`：不带时钩子是 no-op，
@@ -2155,12 +2259,12 @@ class TestPackageSmokeIsolation:
             )
 
     def test_the_smoke_step_has_a_step_level_timeout_and_the_job_level_is_unchanged(self):
-        """主语是 **step** 的 `timeout-minutes`（缩进 8）；job 级 60 不动。"""
+        """主语是 **step** 的 `timeout-minutes`（缩进 8）；job 级 25（2026-12-18 由 60 收紧）。"""
         _, _, smoke = self._steps()
         m = re.search(r"(?m)^        timeout-minutes: (\d+)\s*$", smoke)
         assert m and int(m.group(1)) == 5, smoke
         jm = re.search(r"(?m)^    timeout-minutes: (\d+)", _code(_job(CI, self.JOB)))
-        assert jm and int(jm.group(1)) == 60
+        assert jm and int(jm.group(1)) == 25
 
     def test_failure_logs_are_uploaded_under_a_name_unique_per_leg(self):
         """`if: failure()` 的 upload-artifact：名字带 os 与 python（四条腿互异）；路径**只收**
@@ -2355,6 +2459,7 @@ class TestBuildReuseAndCaches:
         "plugin-candidate",
         "workerd",
         "package",
+        "package-retry",
         "windows-exe-smoke",
         "macos-app-smoke",
         "posix-e2e",
@@ -2476,7 +2581,7 @@ class TestBuildReuseAndCaches:
         "posix-e2e",
         "cache-seed",
     }
-    PNPM_UNCACHED = {"package"}
+    PNPM_UNCACHED = {"package", "package-retry"}
 
     def test_every_setup_node_pnpm_cache_is_keyed_by_the_lockfile(self):
         cached, uncached = set(), set()
@@ -3537,6 +3642,8 @@ def _jobs_of(text: str) -> dict[str, str]:
 def _matrix_os_values(job_block: str) -> set[str]:
     """`runs-on: ${{ matrix.os }}` 时 os 的全部取值：轴 `os: [a, b]` 或 include 条目里的 `os: x`。"""
     values: set[str] = set()
+    # `exclude:` 的行只会去掉格、不会加出新的 runner，先剥掉再读
+    job_block = re.sub(r"(?m)^        exclude:\n(?:          .*\n)+", "", job_block)
     for axis in re.finditer(r"(?m)^\s+os: \[([^\]]*)\]", job_block):
         values |= {v.strip().strip("\"'") for v in axis.group(1).split(",") if v.strip()}
     for entry in re.finditer(r"(?m)^\s+- (?:\{ *)?os: ([^,}\s]+)", job_block):
@@ -3810,6 +3917,7 @@ class TestApprovedFontsAndRetirementScan:
         "plugin-candidate": "python -m pytest",
         "workerd": "python -m pytest",
         "package": "python -m build",
+        "package-retry": "python -m build",
         "windows-exe-smoke": "pyinstaller packaging/tavotto.spec",
         "macos-app-smoke": "pyinstaller packaging/tavotto.spec",
         "posix-e2e": "pnpm e2e",
@@ -3817,6 +3925,7 @@ class TestApprovedFontsAndRetirementScan:
     #: 产物腿：退役扫描的主语与它跟在哪一步之后
     RETIREMENT = {
         "package": ("--wheel dist/*.whl", "python -m build"),
+        "package-retry": ("--wheel dist/*.whl", "python -m build"),
         "windows-exe-smoke": ("--dist dist/Tavotto", "pyinstaller packaging/tavotto.spec"),
         "macos-app-smoke": ("--dist dist/Tavotto", "pyinstaller packaging/tavotto.spec"),
     }
@@ -3918,7 +4027,7 @@ class TestApprovedFontArchiveCaches:
             ("private-python-targets.yml", {"targets"}, "python"),
         ]
         for workflow, jobs, interpreter in consumers:
-            text = (WF / workflow).read_text(encoding="utf-8")
+            text = _expand_steps_anchor((WF / workflow).read_text(encoding="utf-8"))
             caches = [
                 (job, step)
                 for job, step in _uses_steps("actions/cache", text)
@@ -4125,9 +4234,17 @@ class TestMergeGroupFailFast:
             ), lines
             assert lines[1].endswith("|| true"), "取消失败不得改变本 job 已红的结论"
 
-    def test_only_the_five_heavy_legs_may_cancel_a_run(self):
+    def test_only_the_five_heavy_legs_and_the_cla_stale_failfast_job_may_cancel_a_run(self):
+        # 第六处是独立小 job `cla-stale-failfast`（形状与行为由 tests/test_cla_stale_group_failfast.py 钉）；
+        # cla-check 自己绝不取消（它的权限被 TestClaWorkflowSecurity 钉成两个只读项）
         code = _code(CI)
-        assert code.count("gh run cancel") == len(self.HEAVY)
+        # 第七、八处是 `package-rescue`（package 失联 / 超时又不能补跑时取消，2026-12-18）与补跑那一格
+        # `package-retry`（步骤与 package 同一份，真失败照样取消）
+        assert code.count("gh run cancel") == len(self.HEAVY) + 3
+        for job_id in ("package-rescue", "package-retry"):
+            assert "gh run cancel" in _code(_job(CI, job_id))
+        assert "gh run cancel" in _code(_job(CI, "cla-stale-failfast"))
+        assert "gh run cancel" not in _job(CI, "cla-check")
         for job_id in ("ci-fast-gate", "ci-integration-gate"):
             assert "gh run cancel" not in _job(CI, job_id), f"{job_id} 不该取消 run"
 
@@ -4136,13 +4253,19 @@ class TestMergeGroupFailFast:
         holders = {
             m.group(1)
             for m in re.finditer(
-                r"(?m)^  ([\w-]+):\n(?:(?!^  [\w-]+:\n).*\n)*?    permissions:\n      contents: read\n      actions: write\n",
+                r"(?m)^  ([\w-]+):\n(?:(?!^  [\w-]+:\n).*\n)*?    permissions:\n      contents: read\n(?:      pull-requests: read\n)?      actions: write\n",
                 CI,
             )
         }
-        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）
-        assert holders == set(self.HEAVY) | {"cancel-superseded"}, holders
-        assert _code(CI).count("actions: write") == len(self.HEAVY) + 1
+        # 第六个持有者是 `cancel-superseded`（取消同 PR 旧 SHA 的 run，只在 pull_request 上跑）；
+        # 第七个是 `cla-stale-failfast`（不检出代码的小 job，候选确已不在队列时才取消，只在 merge_group）。
+        # cla-check 不在其中：它的权限恰好是两个只读项
+        assert "cla-check" not in holders
+        assert "actions: write" not in _code(_job(CI, "cla-check"))
+        # 第八、九个是 `package-rescue` 与 `package-retry`（都只在 merge_group 且 package 没成功时跑）
+        small = {"cancel-superseded", "cla-stale-failfast", "package-rescue", "package-retry"}
+        assert holders == set(self.HEAVY) | small, holders
+        assert _code(CI).count("actions: write") == len(self.HEAVY) + len(small)
 
     @pytest.mark.parametrize("job_id", HEAVY)
     def test_cancel_comes_after_every_failure_artifact_upload(self, job_id):
@@ -4155,7 +4278,8 @@ class TestMergeGroupFailFast:
         assert list(MQ.GATE_CONTEXTS) == ["CI fast gate", "CI integration gate", "CodeQL gate"]
         g = _job(CI, "ci-integration-gate")
         assert "name: CI integration gate" in g
-        assert _needs_of(g) - {"docs-scope"} == set(self.HEAVY) == _required_of(g)
+        evidence = {"docs-scope", "package-rescue", "package-retry"}
+        assert _needs_of(g) - evidence == set(self.HEAVY) == _required_of(g)
         assert "if: ${{ always() &&" in g, "取消后 Gate 要靠 always() 继续跑并判红"
 
     def test_integration_gate_reads_but_never_writes_actions(self):

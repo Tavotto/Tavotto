@@ -136,6 +136,10 @@
 - 这幅图接收过参考图（`references/reference-replicate.md`）时，本工具缺省回**对照图**（左参考、右此刻的画布，同样大的框，仍只占一张截图额度）；`with_reference: false` 只要截图。plan / apply / render 回包的 `reference.outline` 是你写的结构清单，每一轮照它对照。
 - 看不了图的宿主 / 模型：用 `facts`（对象名、毫米框、交叠的对）代替图，照样能判断「标签压没压住、有没有出框」。
 
+## 整页检查与交出文件：`tavotto_layout_preflight` / `tavotto_layout_export`
+
+用户要「整页检查一下」或「把这页排版导出成 PDF / PNG / TIFF / SVG」时用它们（`tavotto_preflight` / `tavotto_export` 只认单张图的会话）。预检是只读的，判据与桌面「问题」面板同一份（每张子图的图内检查 + 画布线宽、画布文字压住图内文字等画布级检查），回包与 `tavotto_preflight` 同形；量不到的子图落在 `not_verifiable`，`skipped_checks` 里是这个入口还没核的项，**两者都不是「通过」**。导出先跑同一份预检：有 `error` 或无法核验项且没有 `explicit_confirm`（用户明确说「带着这些问题也要导」才置 true）一张都不出。排版里有剪切蒙版、路径文字、原图字体、竖排文字、计算图表或冻结快照子图时整页拒绝（`layout_export_unfaithful`，`refusals` 点名，`explicit_confirm` 也绕不过）：如实告诉用户，请他在 Tavotto 桌面里导出。`pdf_options` 与桌面导出对话框的 PDF 选项同名同义，缺省全开。
+
 ## 样式变量：按角色写样式，不逐对象写死颜色
 
 画机理图 / 示意图时**不要自己挑色值、线宽**：条目写 `role`，改一个变量整幅图跟着变。

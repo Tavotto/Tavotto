@@ -14,7 +14,8 @@ const WEB_DIR = import.meta.url.startsWith('file:')
   : process.cwd()
 
 export const BOOT_COPY_PLACEHOLDER = '/*__TAVOTTO_BOOT_COPY__*/ null'
-export const BOOT_LOCALES = ['zh-CN', 'en-US']
+// 十一门界面语言都带上（每门两句，体积可以忽略）：看门狗出场时应用还没起来，说用户自己的语言最要紧
+export const BOOT_LOCALES = ['zh-CN', 'en-US', 'ja-JP', 'ko-KR', 'zh-TW', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ru-RU', 'it-IT']
 
 function readLocale(locale, ns) {
   return JSON.parse(readFileSync(path.join(WEB_DIR, 'src', 'i18n', 'locales', locale, `${ns}.json`), 'utf8'))

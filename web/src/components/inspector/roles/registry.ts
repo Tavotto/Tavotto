@@ -111,7 +111,7 @@ function sharedNames(
 }
 
 /**
- * 字体下拉一项的显示名：中文界面显示中文名（`Songti SC` → 宋体-简），英文界面显示
+ * 字体下拉一项的显示名：简体中文界面显示中文名（`Songti SC` → 宋体-简），其余语言（含繁体）显示
  * 族名——一种语言只显示一个名字。没有中文名的、通用族（serif 等）照旧走 `optionLabel`。
  *
  * 唯一的例外是**重名**（见 `sharedNames`）：下拉里另有一项也显示成这个中文名时，只显示
@@ -127,7 +127,8 @@ export function fontFamilyOptionLabel(
   options: readonly string[],
 ): string {
   const zh = labels?.[value]
-  if (!labels || !zh || zh === value || !currentLocale().startsWith('zh')) {
+  // 只有简体中文界面显示中文名：表里多是简体名（「宋体-简」），繁体界面里冒出简体字比族名更别扭，与其余语言一样显示族名
+  if (!labels || !zh || zh === value || currentLocale() !== 'zh-CN') {
     return optionLabel('fontfamily', value)
   }
   return sharedNames(labels, options).has(zh) ? `${zh}（${value}）` : zh

@@ -1,0 +1,31 @@
+{
+ "schema": 2,
+ "run_id": 1020,
+ "pr": 120,
+ "group_prs": [
+  120
+ ],
+ "head_sha": "00000000000000000000000000000000000003fc",
+ "base_sha": "0000000000000000000000000000000000002329",
+ "conclusion": "failure",
+ "started": "2026-12-10T08:00:00Z",
+ "updated": "2026-12-10T08:30:00Z",
+ "wall_min": 30.0,
+ "jobs": [
+  {
+   "id": 1,
+   "name": "backend-fast (3.10, 4)",
+   "conclusion": "failure",
+   "duration_min": 20.0,
+   "failed_steps": [
+    "pytest"
+   ],
+   "tests": [
+    "tests/test_k.py::t"
+   ],
+   "first_error": "E: x",
+   "infra_signals": [],
+   "log_status": "ok"
+  }
+ ]
+}

@@ -64,12 +64,14 @@ from .ai_data_figure import (
     iter_records,
     iter_table,
     jsonl_text,
+    layered_table,
     nameless_tail,
     parse_cell,
     parse_date,
     parse_when,
     percent_mixed_columns,
     percent_scale_mismatch,
+    region_cells,
     resolve_header,
     settle_percent_scale,
     table_from_text,
@@ -121,18 +123,25 @@ def read_delimited(path, delimiter, header_row=None, units_row=False, no_header=
     return header, rows
 
 
-def read_xlsx(path, sheet, header_row=None, units_row=False):
+def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region=None):
     """XLSX 一张表 → `(表头, 数据行)`：读法就是内嵌的 `XlsxBook`（与 Tavotto 的 `xlsxread` 同一份源码）。`header_row`（工作表里的行号，1 起）不给 =
     第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。`units_row` 真 = 列名行后紧跟的
-    那一行是单位（`min | a.u.`），不是数据、切掉。"""
+    那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
+    照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。`region`（`"B5:F11"`）= 只读工作表里的这一块（ADR 0247 P1：旁边是标题 /
+    统计结论），先裁再找表头；只在这种表上写进脚本。"""
     with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
+    if region is not None:
+        numbers, cells = region_cells(numbers, cells, region)  # noqa: F821 - 公共模块里同源的那一份
     table = [
         r
         for n, r in zip(numbers, cells)
         if any(c.strip() for c in r) and (header_row is None or n >= header_row)
     ]
+    if layers is not None:
+        header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
+        return header, settle_percent_scale(body)
     if units_row:
         del table[1]
     header, body = _trim_tail(
@@ -672,6 +681,39 @@ def composition_data(header, rows, x, ys):
     return {"cats": cats, "parts": parts}
 
 
+def share_data(header, rows, x, y, whole, one_whole):
+    """占比图的数据（ADR 0178 修订 2026-12-15）：换算成百分比，形状同 `composition_data`，另带 `order`（各段的名字，按叠的顺序）。
+    `one_whole`：只有一根柱（名字 = 计数列名），每个类别（行序）一段 = 计数 / 合计 × 100；`whole`：每行一根柱，两段 = 部分 / 整体 × 100 与
+    （整体 − 部分）/ 整体 × 100，第二段的名字是「整体列名 − 部分列名」。类别那一格为空、取值不是数、整体不是正数的行不画（校验通过的表里没有这种行）。"""
+    xi, yi = header.index(x), header.index(y)
+    wi = header.index(whole) if whole else None
+    good = []
+    for r in rows:
+        name = r[xi].strip()
+        kind, v = parse_cell(r[yi])
+        if not name or kind != "numeric" or v != v:
+            continue
+        w = None
+        if wi is not None:
+            kw, w = parse_cell(r[wi])
+            if kw != "numeric" or w != w or w <= 0:
+                continue
+        good.append((name, v, w))
+    if one_whole:
+        total = sum(v for _n, v, _w in good)
+        parts = {n: [100.0 * v / total if total > 0 else 0.0] for n, v, _w in good}
+        return {"cats": [y], "parts": parts, "order": [n for n, _v, _w in good]}
+    rest = f"{whole} \u2212 {y}"
+    return {
+        "cats": [n for n, _v, _w in good],
+        "parts": {
+            y: [100.0 * v / w for _n, v, w in good],
+            rest: [100.0 * (w - v) / w for _n, v, w in good],
+        },
+        "order": [y, rest],
+    }
+
+
 def composition_bars(d, ys, stacked):
     """每个部分一组柱 `(位置, 底, 高, 宽)`：堆叠 = 同一位置按部分的顺序依次往上叠；并排 = 每个位置里各部分左右排开、底都是 0。"""
     n, k = len(d["cats"]), len(ys)
@@ -782,6 +824,28 @@ def field_limits(cs):
         pad = abs(lo) * 0.5 or 1.0
         return lo - pad, hi + pad, False
     return lo, hi, False
+
+
+def matrix_data(header, rows, x, ys):
+    """热图的数据（ADR 0178 修订 2026-12-15）：每行一个对象（名字在 `x` 列）、每列一个样本，格子里是原值——不聚类、不标准化、不改行列次序。
+    不是数的格子记 NaN（规则只对完整的矩阵给热图）。→ `{"names": 行名, "cols": 列名, "z": 行 × 列, "lo" / "hi": 色阶两端}`；
+    色阶取数据的最小 / 最大（sciviz G-023：不凭有负数就用发散色图），全部相同时两端各拉开一点。"""
+    xi = header.index(x)
+    idx = [header.index(c) for c in ys]
+    names, z = [], []
+    for r in rows:
+        names.append(r[xi].strip())
+        line = []
+        for i in idx:
+            kind, v = parse_cell(r[i])
+            line.append(v if kind == "numeric" else float("nan"))
+        z.append(line)
+    flat = [v for line in z for v in line if v == v]
+    lo, hi = (min(flat), max(flat)) if flat else (0.0, 1.0)
+    if lo == hi:
+        pad = abs(lo) * 0.5 or 1.0
+        lo, hi = lo - pad, hi + pad
+    return {"names": names, "cols": list(ys), "z": z, "lo": lo, "hi": hi}
 
 
 def field_spacing(xs, ys, w, h, xlim, ylim):
@@ -1878,6 +1942,8 @@ RUNTIME_FUNCTIONS = (
     JsonlError,
     jsonl_text,
     fill_header,
+    layered_table,
+    region_cells,
     NamelessTailData,
     nameless_tail,
     cut_tail,
@@ -1936,12 +2002,14 @@ RUNTIME_FUNCTIONS = (
     relationship_pairs,
     identity_limits,
     composition_data,
+    share_data,
     composition_bars,
     paired_data,
     paired_points,
     paired_segments,
     paired_cells,
     field_data,
+    matrix_data,
     field_key,
     field_grid,
     field_limits,
@@ -2265,9 +2333,21 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         raise TemplateError("template_option_unsupported", "color")
     if recipe.coord != "cartesian":
         raise TemplateError("template_option_unsupported", "coord")
+    share = recipe.whole is not None or recipe.one_whole
+    if (
+        share
+        and (
+            recipe.family != "composition"
+            or recipe.layers[0].mark != "stacked_bar"
+            or len(recipe.y) != 1
+            or recipe.x is None
+            or (recipe.whole is not None and recipe.one_whole)
+        )
+    ):  # 占比图只有「类别列 + 一个计数 / 部分列（+ 整体列）」叠成 100% 柱这一种写法（`validate_recipe` 同一口径）
+        raise TemplateError("template_option_unsupported", "composition")
     if recipe.family == "composition" and (
         len(recipe.layers) != 1
-        or len(recipe.y) < 2
+        or len(recipe.y) < (1 if share else 2)
         or recipe.scale != "linear"
         or recipe.group
         or recipe.facet
@@ -2279,6 +2359,24 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or recipe.orient == "h"
     ):  # 构成图只有宽表这一种写法：一层、一个类别列 + 几个部分列（`validate_recipe` 同一口径）
         raise TemplateError("template_option_unsupported", "composition")
+    if recipe.family == "matrix" and (
+        len(recipe.layers) != 1
+        or recipe.layers[0].mark != "heatmap"
+        or recipe.x is None
+        or len(recipe.y) < 2
+        or recipe.scale != "linear"
+        or recipe.group
+        or recipe.facet
+        or recipe.unit
+        or recipe.stack
+        or recipe.err is not None
+        or recipe.numcat
+        or recipe.keep_levels
+        or recipe.cells
+        or recipe.orient == "h"
+        or _merge_of(entry) is not None
+    ):  # 热图只有「名字列 + 几个数值列、原值上色」这一种写法（`heatmap_columns` 同一口径）
+        raise TemplateError("template_option_unsupported", "matrix")
     if recipe.paired != (
         recipe.family == "paired"
     ):  # 配对标记只属于配对族（`validate_recipe` 同一口径）
@@ -2647,6 +2745,7 @@ MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 MARKS_COMPOSITION = ("stacked_bar", "bar")
 MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
+MARKS_MATRIX = ("heatmap",)
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2656,6 +2755,7 @@ MARKS_RENDERED = {
     "distribution": MARKS_DISTRIBUTION,
     "composition": MARKS_COMPOSITION,
     "paired": MARKS_PAIRED,
+    "matrix": MARKS_MATRIX,
 }
 
 
@@ -3129,8 +3229,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
         if x_is_date:
             L.append("        ax.xaxis_date()")
-        if recipe.scale == "log_x":
+        if recipe.scale in ("log_x", "log_xy"):
             L.append('        ax.set_xscale("log")')
+        if recipe.scale in ("log_y", "log_xy"):
+            L.append('        ax.set_yscale("log")')
         L += [
             "        mine = [i for i in range(len(YS)) if PANELS[i] == k]",
             "        if len(mine) > 1:",
@@ -3259,6 +3361,89 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
         "    if not grid:",
         "        fit_field_markers(fig, ax, art, xs, ys)",
     ]
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
+def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
+    """热图（ADR 0178 修订 2026-12-15）：每行一个对象、每列一个样本，颜色表示原值，带色条；第一行在最上面。
+    亮度单调的顺序色图（sciviz G-022）、色阶取数据的最小 / 最大（G-023：中点要有语义，不凭有负数就发散）；不聚类、不标准化。
+    方阵（`recipe.matrix_kind`，ADR 0178 修订 2026-12-17）画正方格；相关系数矩阵（`corr`）的 0 有确定含义，才用红蓝发散色、色阶固定 −1..1。
+    `matrix_kind` 为 None 时脚本与从前逐字相同。"""
+    is_xlsx = _is_xlsx(entry)
+    L = _header(entry, recipe, data_rel, "热图", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    tag = _layer_tags(recipe)[0]
+    units = {u for u in (adf.column_unit(c, entry.summary) for c in recipe.y) if u}
+    L += [
+        f"X = {recipe.x!r}",
+        f"COLS = {list(recipe.y)!r}",
+        f"CLABEL = {(next(iter(units)) if len(units) == 1 else '')!r}",
+        f"CMAP = {(FIELD_DIVERGING_CMAP if recipe.matrix_kind == 'corr' else FIELD_SEQUENTIAL_CMAP)!r}",
+        f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += ["    from mpl_toolkits.axes_grid1 import make_axes_locatable", ""]
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += ["    d = matrix_data(header, rows, X, COLS)"]
+    L += _rc_lines(style, False)
+    L += [
+        # 色阵栅格化（坐标轴、文字仍是矢量）：矢量的相邻色块在阅读器里会被抗锯齿出不规则的细白缝
+        '    plt.rcParams["savefig.dpi"] = RASTER_DPI',
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    art = ax.pcolormesh(",
+        '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,'
+        if recipe.matrix_kind != "corr"
+        else '        d["z"], cmap=CMAP, vmin=-1.0, vmax=1.0, edgecolors="face", linewidth=0,',
+        f"        rasterized=True, label=make_label({tag!r}),",
+        "    )",
+        *(["    ax.set_aspect('equal')  # 行与列是同一组：正方格"] if recipe.matrix_kind else []),
+        "    ax.set_xticks([i + 0.5 for i in range(len(d['cols']))])",
+        "    ax.set_xticklabels(d['cols'])",
+        "    ax.set_yticks([i + 0.5 for i in range(len(d['names']))])",
+        "    ax.set_yticklabels(d['names'])",
+        "    ax.tick_params(length=0)",
+        "    ax.invert_yaxis()",
+        "    bar = fig.colorbar(art, cax=make_axes_locatable(ax).append_axes('right', size='4%', pad=0.08))",
+        "    bar.ax.tick_params(direction='out')  # 刻度朝外，不压在色带上",
+        "    bar.solids.set_rasterized(True)",
+        "    if CLABEL:",
+        "        bar.set_label(CLABEL)",
+    ]
+    if recipe.matrix_kind:
+        # 方阵格内标数值（灰度打印也读得出正负）：字色按格子底色的明度取黑 / 白；排版定了以后量，任一个数字放不进格子就一个都不标
+        L += [
+            "    vals = [v for line in d['z'] for v in line]",
+            *(
+                ["    nd = 2"]
+                if recipe.matrix_kind == "corr"
+                else [
+                    "    import math",
+                    "",
+                    "    top = max(abs(v) for v in vals) or 1.0",
+                    "    nd = 0 if all(v == int(v) for v in vals) else min(3, max(0, 2 - math.floor(math.log10(top))))",
+                ]
+            ),
+            "    marks = []",
+            "    for i, line in enumerate(d['z']):",
+            "        for j, v in enumerate(line):",
+            "            r, g, b, _ = art.cmap(art.norm(v))",
+            "            ink = 'white' if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 else 'black'",
+            "            s = f'{v:.{nd}f}'.replace('-', '\\u2212')",
+            "            marks.append(ax.text(j + 0.5, i + 0.5, s, ha='center', va='center', color=ink,",
+            f"                                 fontsize={style['min_font_pt']!r}))",
+        ]
+    L += _footer(recipe, style)
+    if recipe.matrix_kind:
+        L += [
+            "    fig.draw_without_rendering()",
+            "    w = ax.get_window_extent().width / max(1, len(d['cols']))",
+            "    if any(t.get_window_extent().width > 0.9 * w for t in marks):",
+            "        for t in marks:",
+            "            t.remove()",
+        ]
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
@@ -3476,6 +3661,16 @@ def _value_label(recipe, summary) -> str:
 def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     """XLSX 读表那一句：摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     row = entry.summary.header_row
+    region = entry.summary.region
+    if (
+        entry.summary.header_layers is not None
+    ):  # 几层表头 / 分隔列（ADR 0246）：只在这种表上多写，其余逐字不变
+        depth, names, drop = entry.summary.header_layers
+        layers = f"({depth!r}, {list(names)!r}, {list(drop)!r})"
+        tail = f", {region!r}" if region is not None else ""
+        return f"read_xlsx({data}, {sheet}, {row!r}, False, {layers}{tail})"
+    if region is not None:  # 只读工作表里的一块（ADR 0247 P1）：同理，只在这种表上多写
+        return f"read_xlsx({data}, {sheet}, {row!r}, {bool(entry.summary.units_row)!r}, None, {region!r})"
     if entry.summary.units_row:  # 同理：只在认出单位行时才多写
         return f"read_xlsx({data}, {sheet}, {row!r}, True)"
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
@@ -3539,8 +3734,63 @@ def _composition_label(parts, summary) -> str:
     return _shared_label(parts, summary)
 
 
+def _render_share(entry, recipe, data_rel, stem, style) -> str:
+    """占比图（`whole` / `one_whole`，ADR 0178 修订 2026-12-15）：各段换算成百分比后叠成 100% 的柱；图例按段上色，纵轴标题「计数列名 (%)」/「整体列名 (%)」。"""
+    is_xlsx = _is_xlsx(entry)
+    lw = style["line_widths_pt"]
+    L = _header(entry, recipe, data_rel, "看各部分占整体的比例", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    L += [
+        f"X = {recipe.x!r}",
+        f"Y = {recipe.y[0]!r}",
+        f"WHOLE = {recipe.whole!r}",
+        f"ONE_WHOLE = {recipe.one_whole!r}",
+        f"XLABEL = {('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary))!r}",
+        # 纵轴是「占整体的百分比」：一根柱时整体就是计数列的合计，用计数列名；部分 + 整体时用整体列名
+        f"YLABEL = {(recipe.whole or recipe.y[0]) + ' (%)'!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += [
+        "    d = share_data(header, rows, X, Y, WHOLE, ONE_WHOLE)",
+        "    segs = d['order']",
+        "    bars = composition_bars(d, segs, True)",
+    ]
+    L += _rc_lines(style, False)
+    L += [
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    for j, seg in enumerate(segs):",
+        "        xs, bottoms, heights, width = bars[seg]",
+        "        drawn = ax.bar(",
+        "            xs, heights, width, bottom=bottoms, color=PALETTE[j % len(PALETTE)],",
+        f"            edgecolor='white', linewidth={lw[0]!r}, label=make_label('stacked_bar', seg),",
+        "        )",
+        "        for bar, h in zip(drawn, heights):",
+        "            bar.set_height(h)",
+        "    ax.set_xticks(range(len(d['cats'])))",
+        "    ax.set_xticklabels(d['cats'])",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel(YLABEL)",
+        "    ax.set_ylim(0, 100)",
+        "    if ONE_WHOLE:",
+        "        ax.set_xlim(-1.0, 1.0)  # 只有一根柱：不让它撑满整个横轴",
+        "    ax.legend(",
+        "        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=seg) for j, seg in enumerate(segs)],",
+        f"        frameon={bool(style['legend_frame'])!r},",
+        "    )",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     """构成图：横轴每个类别一根柱，各部分按列的顺序叠起来（`stacked_bar`）或并排（`bar`）；图例按部分上色。"""
+    if recipe.whole is not None or recipe.one_whole:
+        return _render_share(entry, recipe, data_rel, stem, style)
     is_xlsx = _is_xlsx(entry)
     lw = style["line_widths_pt"]
     mark = recipe.layers[0].mark
@@ -3650,6 +3900,7 @@ RENDERERS = {
     "distribution": _render_distribution,
     "composition": _render_composition,
     "paired": _render_paired,
+    "matrix": _render_matrix,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4009,7 +4260,20 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_composition(values, recipe)
     if recipe.family == "paired":
         return _expected_paired(values, recipe)
+    if recipe.family == "matrix":
+        return _expected_matrix(values, recipe)
     return _expected_trend(values, recipe)
+
+
+def _expected_matrix(values, recipe) -> list[dict]:
+    """热图的色阵：行 × 列、原值，与脚本调用同一个 `matrix_data`（`pcolormesh` 的数组按行展开，第一行画在最上面靠反转纵轴，不翻数据）。"""
+    d = matrix_data(values.columns, values.rows, recipe.x, list(recipe.y))
+    flat = [v for line in d["z"] for v in line]
+    if not flat:
+        return []
+    return [
+        _entry(make_label(_layer_tags(recipe)[0]), "array", flat, (len(d["z"]), len(d["cols"])))
+    ]
 
 
 def _expected_paired(values, recipe) -> list[dict]:
@@ -4033,9 +4297,16 @@ def _expected_paired(values, recipe) -> list[dict]:
 
 def _expected_composition(values, recipe) -> list[dict]:
     """构成图每个部分一组柱：`(底, 高)`，与脚本调用同一批函数。"""
-    ys = list(recipe.y)
-    d = composition_data(values.columns, values.rows, recipe.x, ys)
-    bars = composition_bars(d, ys, recipe.layers[0].mark == "stacked_bar")
+    if recipe.whole is not None or recipe.one_whole:
+        d = share_data(
+            values.columns, values.rows, recipe.x, recipe.y[0], recipe.whole, recipe.one_whole
+        )
+        ys = list(d["order"])
+        bars = composition_bars(d, ys, True)
+    else:
+        ys = list(recipe.y)
+        d = composition_data(values.columns, values.rows, recipe.x, ys)
+        bars = composition_bars(d, ys, recipe.layers[0].mark == "stacked_bar")
     tag = _layer_tags(recipe)[0]
     out = []
     for part in ys:

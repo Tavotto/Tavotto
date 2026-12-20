@@ -6,13 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
 const discardChangePlan = vi.fn(async () => ({ discarded: true }))
 const requestRender = vi.fn()
 const createVectorEditPlan = vi.fn()
+const fetchAnswerBlocksEnabled = vi.fn(async () => false)
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -21,6 +22,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   createChangePlan: (...a: unknown[]) => createChangePlan(...a),
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
   discardChangePlan: (...a: unknown[]) => discardChangePlan(...(a as [])),
+  fetchAnswerBlocksEnabled: () => fetchAnswerBlocksEnabled(),
 }))
 vi.mock('@/store/renderScheduler', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
@@ -34,6 +36,7 @@ import { useDocumentStore } from './documentStore'
 import { useChangePlanStore, type ScriptFallback } from './changePlanStore'
 import { connection, connectCapsOf } from '@/components/settings/testCaps'
 import { summaryLine, failureAction } from '@/components/changePlan/changePlanModel'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -97,6 +100,7 @@ beforeEach(async () => {
     return { plan_id: 'p1', state: 'running' }
   })
   getChangePlan.mockReset()
+  fetchAnswerBlocksEnabled.mockReset().mockResolvedValue(false)
   createVectorEditPlan.mockReset().mockResolvedValue({ plan_id: 'vp1', state: 'running' })
   discardChangePlan.mockClear()
   requestRender.mockReset()
@@ -104,7 +108,7 @@ beforeEach(async () => {
   useAiStore.setState({ start: start as never })
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_assistant_plan')
+  await ds().switchDocument(oldProject(), 'd_assistant_plan')
   seed()
 })
 afterEach(() => vi.useRealTimers())
@@ -134,6 +138,29 @@ describe('发起', () => {
     expect(createChangePlan).toHaveBeenCalledOnce()
     expect(createChangePlan.mock.calls[0][0].source).toBe('review')
     expect('standard' in createChangePlan.mock.calls[0][0]).toBe(false)
+  })
+
+  it('结构块（ADR 0245）：开关开着才带 answer_blocks；关着不带', async () => {
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'model' })
+    await ask()
+    expect('answer_blocks' in createChangePlan.mock.calls[0][0]).toBe(false)
+    cps().clear()
+    createChangePlan.mockClear()
+    fetchAnswerBlocksEnabled.mockResolvedValue(true)
+    await ask()
+    expect(createChangePlan.mock.calls[0][0].answer_blocks).toBe(true)
+  })
+
+  it('等结构块开关时换了项目：不发方案请求（Codex #3079：请求按发送时的项目解析，会发到新项目去）', async () => {
+    let release: (v: boolean) => void = () => undefined
+    fetchAnswerBlocksEnabled.mockImplementation(() => new Promise<boolean>((r) => (release = r)))
+    const pending = ask()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchAnswerBlocksEnabled).toHaveBeenCalledOnce()
+    setCurrentProjectId('pj_b')
+    release(true)
+    await pending
+    expect(createChangePlan).not.toHaveBeenCalled()
   })
 
   it('整张图范围（没有选中元素）不带 target', async () => {

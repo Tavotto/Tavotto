@@ -23,9 +23,10 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore, worldToMm } from '@/store/viewportStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject, type ShapeObject } from '@/types/document'
+import { type PanelObject, type ShapeObject } from '@/types/document'
 import { ObjectView } from './ObjectView'
 import { OverlaySvg } from './OverlaySvg'
+import { oldProject } from '@/test/oldProject'
 
 const BOX = [0.52, 0.82, 0.38, 0.09] as const
 const MANIFEST: Manifest = {
@@ -73,7 +74,7 @@ afterEach(() => {
 
 async function mount(p: PanelObject, overlay = false) {
   await act(async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'fractional-origin-test')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'fractional-origin-test')
     useDocumentStore.getState().commit(literal('fixture'), d => { d.objects.push(p) })
     useAssetStore.setState({ panels: [], byId: {} })
     seedExactRender(p, MANIFEST, { svg: SVG })

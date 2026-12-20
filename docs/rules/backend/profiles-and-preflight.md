@@ -62,7 +62,7 @@ order: 260
   （需要上下文才能判的数据语义——误差棒、拟合置信带、曲线可分辨——全在这档，**绝不替用户裁决**；
   2026-11-21 用户裁决修订：**客观可判定的数据 ↔ 编码不一致**可以进 warn，例如下条 V-001，仍不自动修）。
   **没登记的检查项兜底为 warn**，刻意不是 suggestion——忘了登记会让用户以为它通过了。
-- **`log-axis-nonpositive`（V-001，对数轴上有 ≤ 0 的值画不出来；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+- **`log-axis-nonpositive`（V-001，对数轴上有 ≤ 0 的值画不出来）**：
   事实是 axes 元素上的只读 `scale_domain`，产生者只有 `engine/manifest.scale_domain`（不进 `editable`、不进文档），
   只在某一维尺度是 `log` 时出现，色条轴 / 3D 轴不发。只数三类可见元素——折线 `get_xydata()`、散点
   `PathCollection` 的 offsets（offset transform）、`ErrorbarContainer` 的误差线段（下端单独计 `errorbar_low_nonpositive`，
@@ -73,7 +73,7 @@ order: 260
   问题面板归 `lines`。求值器 `_check_log_axis_nonpositive` ↔ `preflight.ts` `checkLogAxisNonpositive`（计数口径
   `_domain_count` ↔ `domainCount`），golden `log-axis-*`；真 worker 看护 `tests/test_preflight_log_axis.py`，
   它重出的 `tests/golden/scale_domain_real.json` 由 `web/src/lib/preflight.logAxis.test.ts` 消费。
-- **`bar-baseline-truncated`（V-002，线性轴上柱的共同基线被截掉；与 V-001 同一行 1.0 豁免）**：事实是 axes 元素上的只读
+- **`bar-baseline-truncated`（V-002，线性轴上柱的共同基线被截掉）**：事实是 axes 元素上的只读
   `bar_baseline`，产生者只有 `engine/manifest.bar_baseline`（不进 `editable`、不进文档），只在**直角坐标轴**
   （`ax.name == "rectilinear"`，twin / inset 都是；极坐标玫瑰图、3D 的 `bar` 不发）上有**可见**的 `BarContainer`
   （`bar` / `barh` / `hist`）时出现；竖柱记 `y`、横柱（`orientation == "horizontal"`）记 `x`，说不出方向（手工构造的
@@ -93,7 +93,7 @@ order: 260
   （含仓库里其它含柱真脚本的防误报扫描），它重出的 `tests/golden/bar_baseline_real.json`（带那几个 editable 字段）由
   `web/src/lib/preflight.barBaseline.test.ts` 消费。已知会报、规格未裁决的写法（维护者待定，不加特例）：inset 放大图、
   断轴图的上半幅、逐柱循环画的瀑布 / 甘特图（每个容器只有一根柱，天然有「共同基线」）。
-- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
+- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
   **只在确证来源时判**（ADR 0219 §一「两档把握」，#2342 维护者实测：独立设计的绿色 `Blank` 代理图例被当成错、建议跟随蓝色曲线）：
   确证 = `figcapture.install_legend_capture` 在图例创建时记下这一项**实际传入**的 handle 对象，且它按对象身份恰好是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
   确实画在坐标轴上的系列（`legendmodel.bind_verified_sources`，写 `verified_sources` / `verified_gids`）。`legend_entry.source_gid` /
@@ -114,7 +114,7 @@ order: 260
   真 worker 看护 `tests/test_legend_style_mismatch.py`（含仓库里带图例的真脚本防误报），它重出的 `tests/golden/legend_style_mismatch_real.json`
   由 `web/src/lib/preflight.legendStyle.test.ts` 消费。**不挡事务**（`preflight.NON_BLOCKING_RULES`）：按规范修图（`specfix.verdict`）、
   规范化（`normalize._blocks`）、改图验收（`figureverify._issue_keys`）都不拿它当「这次新增的问题」——改曲线本身是对的，不跟随的图例没跟上是图例的事。
-- **干涉检测接进常规预检（V-011，用户 2026-11-23 裁决；1.0 豁免并在 V-001 那一行）**：`text-overlap` / `text-over-axes` /
+- **干涉检测接进常规预检（V-011，用户 2026-11-23 裁决）**：`text-overlap` / `text-over-axes` /
   `legend-over-data` 的判据只有 `engine/interference.detect` 一份（MCP、保留式规范化、改图验收逐对用的也是它）。`preflight.run`
   在矢量面板上经 `_check_panel_interference` 把逐对结果折进 `_Sink`：文字重叠两段文字都是主语（排名 = 面积）；压到别的子图的
   主语是那段文字、被压的子图进 `detail.against`；图例压数据的主语是图例，「确定」（真折线相交，`detail.certain`）与「风险」（只有
@@ -142,7 +142,7 @@ order: 260
   `LEGEND_COVER_STATUSES` 闭集，单图例条目数上限同 `pathgeom.MAX_MARKERS`、整图与 geometry 同上限另一份计数器），
   量不了退回整块框。已知误报来源：没有 `text_block`
   的斜排文字仍按轴对齐的布局框判；`text-over-axes` 不做斜排复核。
-- **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+- **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014）**：
   `engine/figrelations.build` 在 `manifest._measure_manifest` 末尾写 manifest 只读字段 `relations`（`status` 闭集 `ok` / `unknown`，
   `entities` / `relations` / `findings` 各有上限、按 gid 自然序、浮点 3 位、只用计数预算不用时钟——同一份渲染逐字节相同；出错只记
   `unknown`）。两档把握只认 matplotlib 自己给的对应：`certain` = 图例项 ↔ 创建图例时实际传入的那条已画系列（**只读**上面
@@ -252,3 +252,4 @@ order: 260
   手改 JSON 不行——下次重新生成就丢。
 - **逐柱分色的柱组（ADR 0210 修订 2026-12-11）**：manifest `bar_series.palette_groups`（`seriesrole.bar_color_groups`，按脚本原样的颜色算、整组同色时缺席）是唯一事实，前端 `stylePresets.barColorGroups` 据此逐柱上色，推荐配色与样式循环共用；多于 12 种颜色写 `palette_series: false`。看护 `tests/test_palette_bar_groups.py`、`web/src/lib/palette/palette.test.ts`。
 - **画布文字压住图内文字（ux31 第 8 条，用户 2026-12-09 同意）**：`canvas-text-over-figure-text`（warn）。主语是**画布上文字对象的框（含序号）**与**面板内由精确 manifest 给出的文字元素（ticklabel / axis_label / legend_text / title / text）在页面上的框**，两个方向都咬进 `CANVAS_TEXT_MIN_OVERLAP_MM`（0.5 mm，吸收文字对象框比字形大一圈的余量）才算。只有精确 manifest 才判（矢量、不是显示回退借来的、没旋转 / 翻转）；文字落在一张判不了的图上报 `canvas-text-not-verifiable`（not_verifiable，旧规范快照里同样），不是通过。裁剪过的面板按整图矩形 `figure_rect_mm` 摊开再与可见框求交。不判 `clip_bbox`（被数据裁掉的注释文字仍按布局框算）、不判斜排文字字形、不修复（`fix: none`，位置由作者定）。MCP / Codex 插件走同一个 `preflight.run`（`spec_from_manifest` 单图没有画布文字，天然不触发）；画布与导出对话框走 `preflight.ts` 的 `runSpec`。
+- **各图字体不一致（ADR 0224 修订，#2902，用户 2026-12-14 同意）**：`figure-font-inconsistent`（默认 suggestion；课题组规范等对正文字体有要求的 profile 在 severities 表里写 warn；期刊填了 `font_family.latin_accepted` 时随 `font-family-substituted` 一起抬到 warn，见 `journals.SEVERITY_BUMP_COMPANIONS`）。主语是**同一份排版里每张可判面板的正文字体**：面板画出来的文字元素（title / axis_label / ticks / ticklabel / legend_text / text）里按元素数取多数的实际族，R 图取字体字段的 `drawn_family`（引擎解析出的真实族），matplotlib 取有效 `fontfamily`；族名按 `_family_key` 折叠（大小写、空格 / 连字符、`psmt` 后缀）。两张及以上面板的折叠键不同才报，一条命中带上所有相关面板；位图、借来的 manifest、隐藏面板、没有带字体文字的面板不参与（不假装通过也不另报）。不修复（`fix: none`，修法是画布样式统一字体）；旧规范快照里没登记时是 suggestion。

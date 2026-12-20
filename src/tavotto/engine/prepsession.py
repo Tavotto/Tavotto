@@ -939,6 +939,9 @@ class _Attempt:
     entry_origin_code: str = ""
     #: 换入口那次**失败收场**后落定：等于 `entry_origin_code`（账本里它自己的码照实保留）；空 = 不适用
     cause_override: str = ""
+    #: 这次运行的认领是**页面 cookie 认证**的请求（不是 MCP / CLI / 本机凭据头）；第二次尝试沿用。
+    #: 记住的「允许并运行」（`execpolicy.grant_held`）只对页面发起的运行生效——记录顶替的是「这一次点击」，不是「人在页面上」
+    page: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1041,6 +1044,8 @@ class RunIntent:
     prepare: Callable | None = dataclasses.field(default=None, repr=False)
     #: 创建这个意图的动作是否来自桌面窗口（服务端验证过，ADR 0127）；意图之后自动推进的执行沿用它
     desktop: bool = False
+    #: 同上，来自「页面 cookie 认证」的请求（`_page_authenticated`，服务端验证过）：记住的「允许并运行」只对这样发起的运行生效
+    page: bool = False
 
     def note(self, kind: str, ref: str, at: float) -> None:
         self.ledger.append({"kind": kind, "ref": ref, "at": at})
@@ -1688,7 +1693,12 @@ class SessionService:
                 if action.attempt_id is not None:
                     return sess, False, action.kind  # 幂等认领：同一个动作 → 同一次尝试
                 claimed = self._claim_run(
-                    sess, action, launch=launch, finalize=finalize, desktop=desktop_initiated
+                    sess,
+                    action,
+                    launch=launch,
+                    finalize=finalize,
+                    desktop=desktop_initiated,
+                    page=page_confirmed,
                 )
             elif action.kind == ACTION_PREPARE:
                 if action.attempt_id is not None:
@@ -1706,6 +1716,7 @@ class SessionService:
                     finalize=finalize,
                     prepare=prepare,
                     desktop=desktop_initiated,
+                    page=page_confirmed,
                 )
                 claimed = arming = True
             elif action.kind == ACTION_CONFIRM_NATIVE:
@@ -1858,6 +1869,16 @@ class SessionService:
             else None
         )
         return bool(got.get("started")), late
+
+    @staticmethod
+    def _managed_install(sess: Session) -> dict | None:
+        """本会话最近一次依赖作业在提交时记下的「已为本次运行安装 …」（`deprepair.managed_install_notice`）。
+
+        只读内存里的进度记录——报告投影轮询零 I/O；登记过期 / 被撤销之后前端的胶囊有自己的窗口，撤销端点再按磁盘上的登记把关。"""
+        if not sess.dep_attempts:
+            return None
+        got = deprepair.progress(sess.dep_attempts[-1].plan_id).get("managed_install")
+        return dict(got) if isinstance(got, dict) else None
 
     def _impact_changed(self, sess: Session, extra: dict, *, stale: bool = True) -> SessionError:
         """用户确认的影响与此刻要执行的不是同一份，零副作用。`stale`：世界在确认之后变了（现算的计划对不上）——
@@ -2017,6 +2038,24 @@ class SessionService:
             and _module_provided(python, module) is True
         )
 
+    @staticmethod
+    def _grant_held(sess: Session, attempt: _Attempt, done_plan) -> bool:
+        """记住的「允许并运行」此刻还作数吗（ADR 0127 修订 2026-12-18）。只读判据，**每次**重读项目设置（规划期间的撤销挡得住）：
+
+        * 这次运行的认领是页面 cookie 认证的请求（`attempt.page`）——记录顶替「这一次点击」，不顶替「人在页面上」，
+          MCP / CLI / 本机凭据头发起的运行照旧不静默 native、仍出确认卡；
+        * 项目 × 脚本（`done_plan.script`）记着、且记的是**这一份字节**（`script_revision`，含启动脚本字节）。
+
+        回 True 只意味着「可以把这一步当作用户已确认」——`decide_fallback(user_confirmed=True)` 仍只顶替来源那一道判据，
+        只用安全运行 / 运维开关 / 取消 / 过期 / 账本闸门一道不少。"""
+        return bool(
+            attempt.page
+            and done_plan.target == TARGET_SCRIPT
+            and execpolicy.grant_held(
+                sess.project_root, done_plan.script, done_plan.script_revision
+            )
+        )
+
     def _native_confirm_offered(self, sess: Session) -> bool:
         """此刻该不该在失败卡上给「允许并运行」。只读判据，报告与认领共用：
 
@@ -2128,10 +2167,20 @@ class SessionService:
                 {"reason": sess.ledger.current()[-1].declined, "executed": False},
             )
         action.attempt_id = sess.attempts[-1].attempt_id
+        # 页面 cookie 与一次性 token 都核过、native 尝试也已接上：这一次点击记成「项目 × 脚本 × 这份字节」（默认记住，无勾选）。
+        # 之后同一份脚本在页面发起的运行里被 safe 拦下，后端读这条记录自己决定（`_grant_held`），不再要点
+        execpolicy.remember_grant(sess.project_root, done_plan.script, done_plan.script_revision)
         return True
 
     def _claim_run(
-        self, sess: Session, action: _Action, *, launch, finalize, desktop: bool = False
+        self,
+        sess: Session,
+        action: _Action,
+        *,
+        launch,
+        finalize,
+        desktop: bool = False,
+        page: bool = False,
     ) -> bool:
         """会话锁内：核对 → 失效检查 → 认领 → 提交给 provider。四步之间没有无保护窗口。"""
         if self._has_active_attempt(sess):
@@ -2189,6 +2238,7 @@ class SessionService:
             created_at=self._clock(),
             profile=plan.execution,
             epoch=nativesession.REGISTRY.project_epoch(sess.project_root),
+            page=bool(page),
         )
         # 新的一次用户发起的运行：回退预算与取消标记都从头算（ADR 0127）
         self._flush_pending_run(
@@ -2305,7 +2355,14 @@ class SessionService:
                 entry_retry = self._plan_entry_retry(sess, attempt, done_plan, done_result, code)
                 if entry_retry is None:
                     fallback = self._plan_fallback(
-                        sess, attempt, done_plan, done_result, cause, desktop, entry=origin_entry
+                        sess,
+                        attempt,
+                        done_plan,
+                        done_result,
+                        cause,
+                        desktop,
+                        confirmed=self._grant_held(sess, attempt, done_plan),
+                        entry=origin_entry,
                     )
             except Exception:  # noqa: BLE001 — 回退的判断出错不能改写这次尝试已经发生的终局
                 LOG.exception("执行回退的判断失败 %s", done_plan.script)
@@ -2357,6 +2414,7 @@ class SessionService:
                         launch=launch,
                         finalize=finalize,
                         desktop=desktop,
+                        confirmed=self._grant_held(sess, attempt, done_plan),
                     )
                 if rerun is not None:
                     self._start_python_rerun(
@@ -2698,6 +2756,7 @@ class SessionService:
             epoch=attempt.epoch,
             entry_origin=attempt.attempt_id if entry_change else "",
             entry_origin_code=code if entry_change else "",
+            page=attempt.page,
         )
         sess.ledger.record(nplan.plan_id, key, cause=code)
         self._prep.register(nplan, project_epoch=attempt.epoch)
@@ -2877,6 +2936,7 @@ class SessionService:
             created_at=self._clock(),
             profile=nplan.execution,
             epoch=attempt.epoch,
+            page=attempt.page,
         )
         sess.ledger.record(nplan.plan_id, key, cause="python_changed")
         self._prep.register(nplan, project_epoch=attempt.epoch)
@@ -3005,6 +3065,7 @@ class SessionService:
         finalize,
         prepare,
         desktop: bool = False,
+        page: bool = False,
     ) -> None:
         """会话锁内（转移时新旧两把锁都在）：核对授权摘要 → 核会话可武装 → 冲突 / 转移 → 创建意图。
         什么都不执行；失败一律零副作用。"""
@@ -3074,6 +3135,7 @@ class SessionService:
                 finalize=finalize,
                 prepare=prepare,
                 desktop=desktop,
+                page=page,
             )
             intent.note("arm", action.id, now)
             sess.intent = intent
@@ -3299,6 +3361,7 @@ class SessionService:
                 launch=intent.launch,
                 finalize=intent.finalize,
                 desktop=intent.desktop,
+                page=intent.page,
             )
         except SessionError as exc:
             self._revoke_intent(sess, INTENT_REVOKED, f"claim_refused:{exc.code}")
@@ -3412,6 +3475,9 @@ class SessionService:
                 "environment_auto_replaced": (
                     dict(sess.env_auto_replaced) if sess.env_auto_replaced else None
                 ),
+                # 可撤销的受管安装（ADR 0239 D4-3）：`{id, names}`；None = 没有（过期 / 已撤销 / 不是受管安装）。
+                # 同一个 id 前端只说一次；撤销走 `POST /api/engine/environment/undo-install`
+                "managed_install": self._managed_install(sess),
                 # 上一次依赖准备之后按新环境重新算出的差额；None = 没有
                 "dependency_delta": dict(sess.dependency_delta) if sess.dependency_delta else None,
                 # 正在等的那一问（T08）：`inputbroker.Pending.public()`——id / 序号 / 读取方式 / 要不要掩码，

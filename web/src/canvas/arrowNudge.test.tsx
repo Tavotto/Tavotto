@@ -31,8 +31,9 @@ import { flushPreviewFrame, resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspace'
-import { emptyProject, type PanelObject, type ShapeObject } from '@/types/document'
+import { type PanelObject, type ShapeObject } from '@/types/document'
 import { NUDGE_QUIET_MS, NUDGE_STEP_MM, nudgeActive, resetNudge } from './nudge'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -240,7 +241,7 @@ async function setup(
   useWorkspaceStore.getState().clear()
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_arrow_nudge')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_arrow_nudge')
   useDocumentStore.getState().commit(literal('加对象'), (d) => {
     d.objects.push(panelOf(opts.panel), ...(opts.extra ?? []))
   })

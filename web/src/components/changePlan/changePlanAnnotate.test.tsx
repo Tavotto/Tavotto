@@ -11,7 +11,7 @@ import { setChangePlanUndoRunner, useChangePlanStore, type PlanEntry, type PlanN
 import { useDocumentStore } from '@/store/documentStore'
 import { useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -30,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -120,7 +121,7 @@ beforeEach(async () => {
   reviseApi.mockReset().mockResolvedValue({ plan_id: 'p2' })
   clearHint()
   useChangePlanStore.setState({ ...realActions, entries: {}, order: [], dialogKey: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_change_plan_annotate')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_change_plan_annotate')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })

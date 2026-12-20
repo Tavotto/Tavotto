@@ -1,0 +1,4 @@
+2026-12-16T04:32:15.7025695Z  FAIL  src/components/inspector/colorScalePanels.test.tsx > 色阶共用关系 > 色条在更多属性中编辑自己的外框
+2026-12-16T04:32:15.7043339Z AssertionError: expected null to be truthy
+2026-12-16T04:32:15.7567293Z ##[error]AssertionError: expected null to be truthy
+2026-12-16T04:32:15.9405153Z ##[error]Process completed with exit code 1.

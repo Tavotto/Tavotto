@@ -1,0 +1,86 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_1.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_1.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_2.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_2.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_3.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_3.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_4.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_4.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_5.xticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_5.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_6.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_7.yticks",
+     "prop": "fontsize",
+     "value": 6
+    },
+    {
+     "gid": "axes_8.yticks",
+     "prop": "fontsize",
+     "value": 6
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

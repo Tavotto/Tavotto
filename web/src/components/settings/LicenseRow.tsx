@@ -5,9 +5,10 @@ import { formatDate } from '@/i18n/format'
 import { PRO_NAME } from '@/lib/brand'
 import type { LicenseFailureCode } from '@/lib/api'
 import { DURATION } from '@/lib/motion'
-import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { useContactStore } from '@/store/contactStore'
+import { contactOffered, lapsedQuiet, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { burstFrom } from '../license/burst'
-import { CODE_LEN, CodeCapsule, formatCode, type CapsulePhase } from '../license/CodeCapsule'
+import { CODE_LEN, CodeCapsule, formatCode, normalizeCode, type CapsulePhase } from '../license/CodeCapsule'
 import { FoundingPlate } from '../license/FoundingPlate'
 import { Button } from '../ui/Button'
 import { Reveal } from '../ui/Field'
@@ -30,6 +31,7 @@ const FAILURE_ACTION: Record<LicenseFailureCode, 'retry' | 'buy' | 'renew'> = {
   rate_limited: 'retry',
   network: 'retry',
   server: 'retry',
+  local_storage: 'retry',
   client_error: 'retry',
 }
 
@@ -63,22 +65,30 @@ export function LicenseRow({
   title,
   renewable = false,
   autoEnter = false,
-}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean } = {}) {
+  nextChargeAt,
+}: { plate?: boolean; extra?: ReactNode; label?: string; title?: string; renewable?: boolean; autoEnter?: boolean; nextChargeAt?: number | null } = {}) {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
   const failure = useLicenseStore((s) => s.failure)
+  const failCount = useLicenseStore((s) => s.failCount)
   const busy = useLicenseStore((s) => s.busy)
-  const { load, activate, refresh, release, buy, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
+  const lapsedFails = useLicenseStore((s) => s.lapsedFails)
+  const contactOn = useContactStore((s) => s.capability !== null)
+  const prefill = useLicenseStore((s) => s.prefill)
+  const { load, activate, refresh, release, buy, renew, manageRenewal, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
   const [entering, setEntering] = useState(false)
   /** 12 位码本体（不带 TVK 与短横）；提交时 `formatCode` 成 `TVK-XXXX-XXXX-XXXX` */
   const [code, setCode] = useState('')
   /** 上一次联网做的是哪一件：失败后的「重试」重做那一件，不拿刷新顶替解绑（Codex #2071 P2） */
-  const [lastOp, setLastOp] = useState<'activate' | 'refresh' | 'release'>('refresh')
+  const [lastOp, setLastOp] = useState<'activate' | 'refresh' | 'release' | 'renew' | 'manage'>('refresh')
   /** 这一次激活刚成功：胶囊停在「已激活 Pro」上，礼花在放 */
   const [celebrating, setCelebrating] = useState(false)
   /** 庆祝结束、胶囊正在收起（Reveal 的退场那一下） */
   const [folding, setFolding] = useState(false)
   const [shakeKey, setShakeKey] = useState(0)
+  /** 码是激活链接预填的（ADR 0242）：不自动提交，焦点落在「激活」上；用户改了任何一格就恢复常规 */
+  const [prefilled, setPrefilled] = useState(false)
+  const activateBox = useRef<HTMLSpanElement>(null)
   const capsuleBox = useRef<HTMLDivElement>(null)
   const timers = useRef<number[]>([])
   const burst = useRef<(() => void) | null>(null)
@@ -102,6 +112,30 @@ export function LicenseRow({
     const t = window.setTimeout(() => setEntering(true), AUTO_ENTER_MS)
     timers.current.push(t)
   }, [autoEnter, canEnter, failure])
+
+  // 官网激活链接带来的码（只有 Pro 页那一份认领）：填进格子、展开、不提交；认领后立刻清掉，码不在 store 里久留
+  useEffect(() => {
+    if (!autoEnter || !prefill || !canEnter) return
+    useLicenseStore.setState({ prefill: null })
+    clearFailure()
+    setCode(normalizeCode(prefill))
+    setPrefilled(true)
+    setEntering(true)
+  }, [autoEnter, prefill, canEnter, clearFailure])
+  // 预填之后焦点落在「激活」上：胶囊自己的 effect 先把焦点给了输入框、对话框刚打开时也会抢一下焦点，
+  // 所以立刻落一次、等它们都过去再落一次（第二次只在焦点还在 body / 输入框时才动，不抢用户已经去了别处的焦点）
+  useEffect(() => {
+    if (!prefilled || !entering || code.length !== CODE_LEN) return
+    const go = (guard: boolean) => {
+      const btn = activateBox.current?.querySelector<HTMLButtonElement>('[data-license-action="activate"]')
+      const at = document.activeElement
+      if (!btn || (guard && at && at !== document.body && !at.hasAttribute('data-license-input'))) return
+      btn.focus({ preventScroll: true })
+    }
+    go(false)
+    const t = window.setTimeout(() => go(true), AUTO_ENTER_MS + 80)
+    return () => window.clearTimeout(t)
+  }, [prefilled, entering, code])
 
   // 输入着的时候别处把授权弄成了 active（不是这一次提交）：收起输入，不放庆祝
   const activeNow = status?.enabled === true && status.state === 'active'
@@ -141,9 +175,20 @@ export function LicenseRow({
     setLastOp('release')
     return release()
   }
+  const doRenew = () => {
+    setLastOp('renew')
+    return renew()
+  }
+  const doManage = () => {
+    setLastOp('manage')
+    return manageRenewal()
+  }
   const act = (kind: 'retry' | 'buy' | 'renew') => {
-    if (kind !== 'retry') return buy()
+    if (kind === 'buy') return buy()
+    if (kind === 'renew') return doRenew()
     if (entering) return submit()
+    if (lastOp === 'renew') return doRenew()
+    if (lastOp === 'manage') return doManage()
     return lastOp === 'release' ? doRelease() : doRefresh()
   }
   const enterCode = () => {
@@ -160,6 +205,8 @@ export function LicenseRow({
   const showCapsule = celebrating || entering || (!active && (state === 'none' || state === 'revoked'))
   const phase: CapsulePhase =
     celebrating || (entering && active) ? 'done' : !entering ? 'pill' : busy && lastOp === 'activate' ? 'verifying' : 'entry'
+  // 失败且重试大概率不会好：那一句话下面多一个很轻的「联系作者」，预填标题 / 失败码并预先勾选诊断信息（不带激活码）
+  const showContact = !!failure && !celebrating && contactOn && contactOffered(failure, failCount)
   const date = dateOf(status.exp)
   const hint = status.email_hint
 
@@ -176,7 +223,7 @@ export function LicenseRow({
   else if (active)
     line = (
       <>
-        {buyout ? st('buyoutLocal') : st('until', { date })}
+        {nextChargeAt ? st('autoRenew', { date: dateOf(nextChargeAt) }) : buyout ? st('buyoutLocal') : st('until', { date })}
         {hint && <span className="font-mono text-ink-3"> · {hint}</span>}
       </>
     )
@@ -188,16 +235,24 @@ export function LicenseRow({
       </>
     )
   else if (state === 'revoked') line = st('state.revoked')
-  else if (state === 'lapsed') line = st('state.lapsed')
+  // 后台自己在确认授权：连续失败几次之前不说这句话、不放按钮
+  else if (state === 'lapsed') line = lapsedQuiet(status, lapsedFails) ? '' : st('state.lapsed')
   else line = st('none')
 
   // 右边的那一颗按钮
   const cancel = () => {
+    setPrefilled(false)
     setEntering(false)
     setCode('')
     clearFailure()
   }
   let control: React.ReactNode
+  // 自动续费开着：不给「续费」（会重复付款），换成去 Stripe 页面取消 / 换卡
+  const manageButton = (
+    <Button variant="secondary" loading={busy} onClick={() => void doManage()} data-license-action="manage">
+      {st('action.manageRenewal')}
+    </Button>
+  )
   const buyButton = (
     <Button variant="ghost" loading={busy && lastOp !== 'activate'} onClick={() => void buy()} data-license-action="buy">
       {st('action.buy')}
@@ -212,6 +267,12 @@ export function LicenseRow({
       <Button variant="secondary" loading={busy} onClick={() => act(kind)} data-license-action={kind}>
         {st(`action.${kind}`)}
       </Button>
+    ) : prefilled && code.length === CODE_LEN && !busy ? (
+      <span ref={activateBox}>
+        <Button variant="primary" onClick={() => void submit()} data-license-action="activate">
+          {st('action.activate')}
+        </Button>
+      </span>
     ) : (
       buyButton
     )
@@ -235,15 +296,15 @@ export function LicenseRow({
         >
           {st('action.release')}
         </Button>
-        {renewable && !buyout && (
-          <Button variant="secondary" loading={busy} onClick={() => void buy()} data-license-action="renew">
+        {nextChargeAt !== undefined ? manageButton : renewable && !buyout && (
+          <Button variant="secondary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
             {st('action.renew')}
           </Button>
         )}
       </div>
     )
   } else if (state === 'lapsed') {
-    control = (
+    control = lapsedQuiet(status, lapsedFails) ? null : (
       <Button variant="secondary" loading={busy} onClick={() => void doRefresh()} data-license-action="refresh">
         {st('action.refresh')}
       </Button>
@@ -255,9 +316,13 @@ export function LicenseRow({
         <Button variant="ghost" loading={busy} onClick={() => void doRefresh()} data-license-action="refresh">
           {st('action.renewed')}
         </Button>
-        <Button variant="primary" loading={busy} onClick={() => void buy()} data-license-action="renew">
-          {st('action.renew')}
-        </Button>
+        {nextChargeAt !== undefined ? (
+          manageButton
+        ) : (
+          <Button variant="primary" loading={busy} onClick={() => void doRenew()} data-license-action="renew">
+            {st('action.renew')}
+          </Button>
+        )}
       </div>
     )
   } else {
@@ -270,7 +335,26 @@ export function LicenseRow({
       <FieldGroup>
         <SettingRow
           label={label ?? st('label', { pro: PRO_NAME })}
-          description={<span data-license-line>{line}</span>}
+          description={
+            <>
+              <span data-license-line>{line}</span>
+              {showContact && (
+                <button
+                  type="button"
+                  data-license-contact
+                  onClick={() =>
+                    useContactStore.getState().openPrefilled({
+                      subject: st('contact.subject'),
+                      body: st('contact.body', { pro: PRO_NAME, code: failure }),
+                    })
+                  }
+                  className="ml-2 inline rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] outline-none hover:text-ink hover:decoration-current focus-visible:focus-ring"
+                >
+                  {st('contact.action')}
+                </button>
+              )}
+            </>
+          }
           below={
             showCapsule ? (
               <Reveal open={!folding}>
@@ -278,7 +362,9 @@ export function LicenseRow({
                   <CodeCapsule
                     phase={phase}
                     value={code}
+                    holdSubmit={prefilled}
                     onValueChange={(v) => {
+                      setPrefilled(false)
                       setCode(v)
                       if (failure) clearFailure()
                     }}

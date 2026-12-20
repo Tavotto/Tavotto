@@ -443,6 +443,9 @@ class NativeSession:
         self.cancelled = False
         #: 所属计划的登记序号（桌面拥有的会话由 `desktopproc.start` 盖；终端拥有的恒 None）
         self.launch_order: int | None = None
+        #: 注册表在 spawn 之前领在途登记时盖的单调启动序号（`begin_start`；每次启动唯一、不依赖准备计划）：
+        #: 「谁先启动」的唯一判据，接管只许后启动的拿先启动的（#2981）。终端拥有的恒 None
+        self.start_seq: int | None = None
         #: 脚本此刻正停在的那一次提问（桌面拥有的才有；事实在后端，不属于某个窗口）。键：`request_id` / `kind` /
         #: `prompt` / `masked` / `ordinal` / `at`。**答复从不存在这里**。
         self._pending_input: dict | None = None
@@ -486,6 +489,8 @@ class NativeSession:
         # Private evidence belongs to one existing barrier epoch. Availability
         # follows that state machine, not a second release/EOF flag.
         self._barrier_captured_inputs: tuple[int, str, dict, dict | None] | None = None
+        #: 结束屏障的 barrier 帧自带的输入观察（`observed_inputs`，脚本跑完那一刻定格）；离开屏障清掉。含项目相对路径，不公开
+        self._barrier_observed_inputs: dict | None = None
         # Application-owned, public invalidation projection; no launch spec/argv.
         self.figure_snapshot_invalidation: dict | None = None
         self.rev = 0
@@ -633,6 +638,12 @@ class NativeSession:
                     self.snapshot_epoch += 1
                     self._barrier_snapshot_epoch = self.snapshot_epoch
                     self._barrier_captured_inputs = self._captured_barrier_fact(frame)
+            observed = frame.get("observed_inputs")
+            with self._lock:
+                # 先于状态落定：读到 BARRIER 的订阅者一定看得到这一个 barrier 带来的观察
+                self._barrier_observed_inputs = (
+                    dict(observed) if isinstance(observed, dict) else None
+                )
             stems = frame.get("stems") or []
             facts = frame.get("figure_facts")
             if isinstance(facts, list):
@@ -660,6 +671,7 @@ class NativeSession:
                 if self.state == BARRIER:
                     self.snapshot_epoch += 1
                 self._barrier_snapshot_epoch = None  # The runner confirms release.
+                self._barrier_observed_inputs = None
             self._set_state(RUNNING_SCRIPT, barrier_reason="")
         elif name == INPUT_REQUEST_EVENT:
             self._on_input_request(frame)
@@ -1125,12 +1137,15 @@ class NativeSession:
     def observed_inputs(self) -> dict | None:
         """桌面拥有的运行在脚本**跑完之后**的 build 才带的输入观察（`figcapture.InputObserver.report()`，#1047）：观察到的
         项目内数据文件与本地模块（项目相对路径 + sha256）。`show()` 屏障上的 build 没有它（脚本还没跑完）= None。
-        含项目相对路径：只给启动记录用，不进 `public_state()` / 事件 / 诊断。存储仍只有 `last_build` 一份。"""
+        结束屏障的 barrier 帧同样带这一份（`_barrier_observed_inputs`）：桌面拥有的会话界面不 build，补齐记录靠它（ADR 0239 D2）；
+        build 响应里有就以 build 为准。含项目相对路径：只给启动记录用，不进 `public_state()` / 事件 / 诊断。"""
         ins = (
             (self.last_build or {}).get("observed_inputs")
             if isinstance(self.last_build, dict)
             else None
         )
+        if not isinstance(ins, dict):
+            ins = self._barrier_observed_inputs
         return dict(ins) if isinstance(ins, dict) else None
 
     @property
@@ -1655,6 +1670,7 @@ class StartTicket:
         "script",
         "order",
         "cancel_check",
+        "seq",
         "owner",
         "cancelled",
         "done",
@@ -1670,6 +1686,8 @@ class StartTicket:
         self.script = script
         #: 所属计划的登记序号（`PreparationPlan.launch_order`）；None = 未知
         self.order = order
+        #: 注册表盖的单调启动序号（`begin_start`）；0 = 未盖
+        self.seq = 0
         #: 启动方的「我是不是已被取消 / 取代」判定（`PreparationService.is_cancelled`）；None = 不核。`check_start`
         #: 在 Popen 之前最后再问一次，与 `reserve` / `begin_start` 是同一个判定
         self.cancel_check = None
@@ -1697,6 +1715,7 @@ class NativeSessionRegistry:
         #: launch_id → 已 spawn、还在握手 / 登记中的所有者。不在 `_sessions` 里，但进程已经在跑：
         #: `shutdown_all` 必须看得见它，否则 sidecar 关停时漏掉成孤儿。
         self._starting: dict[str, StartTicket] = {}
+        self._start_seq = 0
         #: sidecar 退出中 / 已退出：`shutdown_all()` 第一步在锁内置位。此后 `reserve` / `begin_start` /
         #: `attach_owner` / `adopt` 一律原子拒绝（`native_registry_closing`），在途的启动在下一个检查点
         #: 自行收掉子进程。只有 `reopen()`（测试 / 同进程重启）能清。
@@ -1805,6 +1824,8 @@ class NativeSessionRegistry:
                 launch_id, os.path.realpath(project_root) if project_root else "", script, order
             )
             ticket.cancel_check = cancelled
+            self._start_seq += 1
+            ticket.seq = self._start_seq
             self._starting[launch_id] = ticket
             return ticket
 
@@ -1938,6 +1959,48 @@ class NativeSessionRegistry:
                 for key in claims:
                     self._routes[key] = session.session_id
         return rejected
+
+    def takeover_candidates(self, session: NativeSession) -> list[NativeSession]:
+        """桌面端新运行可以接管的旧会话（ADR 0021 §9.2 修订，#2981）。
+
+        只在**三件事同时成立**时才算：旧会话与新会话同为桌面拥有（`owned` 与启动身份 `spec` 都在——终端 /
+        外部会话永远不接管）、是**同一个脚本**（路由键相同且 `spec.target` 一致）、
+        **比新会话先启动**（`start_seq` 更小；先启动、后完成的不得反过来接管后启动的）、并且旧会话**停在屏障上**（`barrier`：脚本已跑到取图点停下、等人编辑，用户看到的是
+        「已停下，N 张图可以编辑」）。仍在跑（running_script / continuing 等）的不接管，照旧
+        报 `native_asset_conflict`；已终态的本来就不占路由。
+        """
+        if session.owned is None or session.spec is None or session.start_seq is None:
+            return []
+        out: list[NativeSession] = []
+        with self._lock:
+            for desc in session.descriptors:
+                if not isinstance(desc, dict):
+                    continue
+                key = self.route_key(
+                    session.project_root, desc.get("script", ""), desc.get("stem", "")
+                )
+                holder = self._routes.get(key)
+                if holder is None or holder == session.session_id:
+                    continue
+                other = self._sessions.get(holder)
+                if (
+                    other is not None
+                    and other not in out
+                    and other.owned is not None
+                    and other.spec is not None
+                    and other.spec.target == session.spec.target
+                    # 只许后启动的拿先启动的：先启动、后完成的那一条（build 慢）不得把已发布的新结果换回旧的
+                    and other.start_seq is not None
+                    and other.start_seq < session.start_seq
+                    and other.state == BARRIER
+                    and other.alive()
+                ):
+                    out.append(other)
+        return out
+
+    def evict(self, session_id: str) -> None:
+        """旧会话已被结束 / 接管：立刻放掉它占的路由（不等它的终态事件走到 `_changed`）。"""
+        self._drop_routes(session_id)
 
     def route_for(self, project_root: str, script: str, stem: str) -> NativeSession | None:
         """logical asset → **还活着的**那条会话；没有就 None（= offline）。

@@ -34,7 +34,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_verify as av  # noqa: E402 — 与本文件一同部署；结果闭集的唯一出处
@@ -280,7 +280,7 @@ HOSTED_SMOKE_MODES = ("keygen", "run")
 PRO_LICENSE_MODES = ("copy", "seed-refresh")
 #: startup-fault（TVD-3HE6）：冻结包上的启动故障注入。驱动随被验提交走（不另部署），场景名与驱动的 `MODES` 对拍（tests/test_winlab.py）
 STARTUP_FAULT_DRIVER = "scripts/winlab/startup_fault_driver.py"
-STARTUP_FAULT_MODES = ("all", "dll-corrupt", "kill-mid-import", "deny-load")
+STARTUP_FAULT_MODES = ("all", "dll-corrupt", "data-corrupt", "kill-mid-import", "deny-load")
 STARTUP_FAULT_DRIVER_TIMEOUT_S = 2400
 #: 吃 CI 冻结产物 zip（`tavotto-e2e-*.zip`，经 `admin stage-e2e-package` 送入）的任务
 FROZEN_PACKAGE_KINDS = ("e2e-exe", "startup-fault")
@@ -433,9 +433,12 @@ TASKS: dict[str, Task] = {
             accepts_package=True,
             claim=(
                 "与 nightly windows-install 同一组检查，在 Lab（非管理员 currentUser 安装、zh-CN、Defender 开）上对"
-                "这个具体安装包成立；给了 --from 时另证升级保留用户数据、版本号变化"
+                "这个具体安装包成立（记录完整才算：缺步骤 / 缺收尾哨兵都不是 passed）；给了 --from 时另证升级后版本为目标版本、"
+                "卸载项唯一、两份合成文件标记保留"
             ),
             unverified=(
+                "已有的 Tavotto 安装若不是本执行器装的（账本对不上），任务停下且不改动它：不会替你清理未知安装",
+                "合成状态只是文件标记：不证明旧版真的使用过那个目录，也不证明项目迁移成功",
                 "安装界面那几屏（非 /S）与 SmartScreen 体验不在内",
                 "SSH 会话在 session 0：壳能拉起 sidecar 不代表真窗口能显示",
                 "Server 2025 不是 Windows 10 / 11 客户端",
@@ -3229,6 +3232,298 @@ def receive_fonts(lab: Lab, data: bytes) -> dict:
     }
 
 
+# --- installer 任务的验收判定（第一期，质量体系升级 ③）：判定全在这里，PowerShell 只如实逐步输出 -------------
+#: 旧包不认识新 smoke_app.py 传来的参数（0.18.0 不认 --ssl-selftest，2026-10-24 实测）：这是「验证器与旧包不兼容」，
+#: 不是升级失败。只对 smoke:from 这一步认。
+SMOKE_ARG_REJECTED_RE = re.compile(
+    r"unrecogni[sz]ed arguments?|unexpected argument|unknown (?:option|argument|flag|command)"
+    r"|no such option|invalid choice",
+    re.IGNORECASE,
+)
+INSTALLER_LEDGER_NAME = "installer-ledger.json"
+_INSTALLER_LAYOUT = (
+    "sidecar",
+    "bundled:runtime\\python.exe",
+    "bundled:runtime\\runtime-manifest.json",
+    "bundled:tavotto-workerd.exe",
+    "license",
+)
+
+
+def installer_required_steps(upgrade: bool) -> list[str]:
+    """这个场景必须出现的步骤名（与 installer-check.ps1 同源；test_winlab 逐项对拍）。缺任何一项 = 记录不完整。"""
+
+    def layout(label: str) -> list[str]:
+        return [f"{kind}:{label}" for kind in _INSTALLER_LAYOUT]
+
+    req = ["preflight:identity"]
+    if upgrade:
+        req += ["install:from", "registry:from", *layout("from"), "smoke:from"]
+        req += ["user-data-before-upgrade"]
+    req += ["install:new", "registry:new", *layout("new")]
+    if upgrade:
+        req += ["version-changed", "target-version", "uninstall-entry-single", "state-key-kept"]
+        req += ["user-data-dir:config"]
+    req += [
+        "shell-starts-sidecar:new",
+        "kill-shell:new",
+        "sidecar-follows-shell-exit:new",
+        "smoke:new",
+        "reinstall",
+        *layout("reinstall"),
+        "smoke:reinstall",
+        "hosts-connected",
+        "hosts-kept:manual-upgrade",
+        # 成功的运行里卸载由 Check-Hosts 完成（hosts-removed:uninstall 已核 uninstall.exe 消失），之后的
+        # Uninstall-All 'after' 找不到卸载项、只发 registry-clean:after，不会有 uninstall:after——不能把它列为必需
+        "hosts-removed:uninstall",
+        "registry-clean:after",
+    ]
+    return req
+
+
+def parse_installer_output(text: str) -> tuple[list[dict], int]:
+    """逐行读 PowerShell 的 JSON 步骤行；返回（步骤，坏行数）。以 `{` 开头却解析不了的行 = 被截断，要计数。"""
+    steps: list[dict] = []
+    malformed = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if isinstance(obj, dict) and "step" in obj:
+            steps.append(obj)
+        else:
+            malformed += 1
+    return steps, malformed
+
+
+def judge_installer_steps(
+    steps: list[dict],
+    *,
+    upgrade: bool,
+    malformed: int = 0,
+    exit_code: int | None = 0,
+    timed_out: bool = False,
+) -> dict:
+    """步骤记录 → 结论。passed 只在：必需步骤齐全、`finished` 是最后一行且计数吻合、没有坏行、退出码 0、
+    没有失败步、没有阻断性的未核实项。其余一律不是 passed。"""
+    status: dict[str, str] = {}
+    for s in steps:
+        name = str(s.get("step"))
+        cause = str(s.get("cause") or "")
+        detail = str(s.get("detail") or "")
+        if s.get("ok"):
+            st = "ok"
+        elif name == "smoke:from" and SMOKE_ARG_REJECTED_RE.search(detail):
+            st = "validator_incompatible"
+        elif cause == "unverified":
+            st = "unverified"
+        elif cause == "noted":
+            st = "noted"
+        else:
+            st = "failed"
+        # 同名步骤出现多次：最坏的那次算数
+        order = ("ok", "noted", "unverified", "validator_incompatible", "failed")
+        if name not in status or order.index(st) > order.index(status[name]):
+            status[name] = st
+    names = [str(s.get("step")) for s in steps]
+    required = installer_required_steps(upgrade)
+    for n in list(status):
+        if n.startswith("user-data-dir:") and status[n] == "ok":
+            label = n.split(":", 1)[1]
+            required += [f"user-data-kept:{label}", f"cleanup:marker:{label}"]
+    missing = [n for n in required if n not in names]
+    body = [s for s in steps if s.get("step") != "finished"]
+    fin = steps[-1] if steps and steps[-1].get("step") == "finished" else None
+    m = re.fullmatch(r"steps=(\d+)", str((fin or {}).get("detail", "")))
+    count_ok = bool(fin and fin.get("ok") and m and int(m.group(1)) == len(body))
+    incomplete = []
+    if not count_ok:
+        incomplete.append("no complete `finished` record (output cut short or script died)")
+    if malformed:
+        incomplete.append(f"{malformed} unreadable step line(s)")
+    if missing:
+        incomplete.append(f"missing steps: {missing}")
+    if exit_code not in (0, None):
+        incomplete.append(f"installer-check exit code {exit_code}")
+    failed = [n for n, st in status.items() if st == "failed"]
+    unverified = sorted(
+        n for n, st in status.items() if st in ("unverified", "validator_incompatible", "noted")
+    )
+    base = {
+        "step_status": status,
+        "missing_steps": missing,
+        "unverified_steps": unverified,
+        "incomplete": incomplete,
+    }
+    ok_n = sum(1 for v in status.values() if v == "ok")
+    tally = f"{ok_n}/{len(status)} steps ok"
+    if timed_out:
+        return {"result": "error", "summary": "installer check timed out", **base}
+    if not steps:
+        return {"result": "error", "summary": "installer check produced no steps", **base}
+    if status.get("preflight:identity") == "failed":
+        return {
+            "result": "environment_unavailable",
+            "summary": "stopped before any change: an existing Tavotto install or process is not owned by this executor",
+            **base,
+        }
+    if failed:
+        early = failed == ["aborted"] and len(steps) < 4
+        return {
+            "result": "error" if early else "failed",
+            "summary": f"{tally}; failed: {failed}"
+            + (f"; also incomplete: {incomplete}" if incomplete else ""),
+            **base,
+        }
+    if incomplete:
+        return {
+            "result": "failed",
+            "summary": f"{tally}; INCOMPLETE record, not a pass: {incomplete}",
+            **base,
+        }
+    if any(status[n] == "validator_incompatible" for n in status):
+        return {
+            "result": "environment_unavailable",
+            "summary": f"{tally}; the old package rejected this repo's smoke_app.py arguments (validator compatibility, not an upgrade failure): use a --ref source matching the old package for that step",
+            **base,
+        }
+    if any(status[n] == "unverified" for n in status):
+        return {
+            "result": "not_run",
+            "summary": f"{tally}; not verified: {[n for n in status if status[n] == 'unverified']}",
+            **base,
+        }
+    return {"result": "passed", "summary": tally, **base}
+
+
+def _norm_loc(value: object) -> str:
+    return str(value or "").strip().strip('"').rstrip("\\/").casefold()
+
+
+def read_installer_ledger(lab: Lab) -> list[dict]:
+    """本执行器装过、仍应在机器上的安装（键名 + 位置 + 显示名）。读不出来 = 空：宁可拦下也不放行。"""
+    try:
+        raw = json.loads((lab.state / INSTALLER_LEDGER_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    entries = raw.get("entries") if isinstance(raw, dict) else None
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+
+
+def write_installer_ledger(lab: Lab, run_id: str, installs: list[dict]) -> None:
+    lab.state.mkdir(parents=True, exist_ok=True)
+    entries = [
+        {
+            "key": i.get("key"),
+            "display_name": i.get("DisplayName"),
+            "install_location": _norm_loc(i.get("InstallLocation")),
+            "run_id": run_id,
+        }
+        for i in installs
+    ]
+    (lab.state / INSTALLER_LEDGER_NAME).write_text(
+        json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def installer_preflight(installs: list[dict], ledger: list[dict]) -> dict:
+    """已有的 Tavotto* 安装逐条对账本：键名、安装位置、显示名三者都对得上才算「本执行器装的」。
+    对不上的（含没有安装位置的、Beta 等名字相近的）一律是身份不明——整个任务停下，什么都不改。"""
+    owned, unknown = [], []
+    for inst in installs:
+        hit = any(
+            str(e.get("key", "")).casefold() == str(inst.get("key", "")).casefold()
+            and _norm_loc(e.get("install_location")) == _norm_loc(inst.get("InstallLocation"))
+            and str(e.get("display_name", "")).casefold()
+            == str(inst.get("DisplayName", "")).casefold()
+            for e in ledger
+        )
+        (owned if hit else unknown).append(inst)
+    return {"ok": not unknown, "owned_keys": [i["key"] for i in owned], "unknown": unknown}
+
+
+def pick_user_data_dir(
+    names: list[str], root: str, expected: str = "Tavotto"
+) -> tuple[str | None, str]:
+    """用户数据目录只认 `<root>\\Tavotto`（engine/config.py 的规则）：不按通配取第一个。
+    `Tavotto Beta`、`com.tavotto.*`、`Tavotto-old` 之类名字相近的是别人的目录，不选。
+    大小写不同的同名目录有两个（区分大小写的文件系统）= 身份不明，返回 None。"""
+    hits = sorted({n for n in names if n.casefold() == expected.casefold()})
+    if len(hits) > 1:
+        return None, f"ambiguous: {hits}"
+    if hits:
+        return str(PureWindowsPath(root) / hits[0]), "existing"
+    return str(PureWindowsPath(root) / expected), "absent (the product creates it on first run)"
+
+
+def resolve_installer_user_dirs(env: dict, listdir=os.listdir) -> dict:
+    out: dict = {}
+    for key, var in (("config", "APPDATA"), ("data", "LOCALAPPDATA")):
+        root = env.get(var) or ""
+        if not root:
+            out[key] = (None, f"{var} not set")
+            continue
+        try:
+            names = [n for n in listdir(root)]
+        except OSError:
+            names = []
+        out[key] = pick_user_data_dir(names, root)
+    return out
+
+
+def expected_target_version(lab: Lab) -> str | None:
+    """被验提交（--ref，应与安装包同源）里的应用版本；读不到就让升级的版本核对记 unverified，不猜。"""
+    try:
+        conf = json.loads((lab.repo / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ver = conf.get("version") if isinstance(conf, dict) else None
+    return ver if isinstance(ver, str) and ver else None
+
+
+def _hkcu_tavotto_entries() -> list[dict]:
+    """HKCU 卸载项里一切名字带 tavotto 的（含 Beta、含没有 InstallLocation 的）：身份核对要看全，不是只看能用的。"""
+    import winreg
+
+    out: list[dict] = []
+    base = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    try:
+        root = winreg.OpenKey(winreg.HKEY_CURRENT_USER, base)
+    except OSError:
+        return out
+    with root:
+        i = 0
+        while True:
+            try:
+                name = winreg.EnumKey(root, i)
+            except OSError:
+                break
+            i += 1
+            vals: dict = {"key": name}
+            with winreg.OpenKey(root, name) as k:
+                for v in ("DisplayName", "DisplayVersion", "InstallLocation"):
+                    with contextlib.suppress(OSError):
+                        vals[v] = winreg.QueryValueEx(k, v)[0]
+            if "tavotto" in f"{name} {vals.get('DisplayName', '')}".casefold():
+                out.append(vals)
+    return out
+
+
+def _version_from_steps(steps: list[dict], step: str) -> str | None:
+    for s in steps:
+        if s.get("step") == step:
+            m = re.search(r"DisplayVersion=(\S+)", str(s.get("detail", "")))
+            if m:
+                return m.group(1)
+    return None
+
+
 def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: str | None) -> dict:
     setup, err = package_path(lab, package)
     if err:
@@ -3244,6 +3539,25 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
             "result": "environment_unavailable",
             "summary": "venv missing: run `winlab prepare` first",
         }
+    run_id = run_dir.name
+    # 身份核对在任何改动之前：不是本执行器装的 Tavotto 安装 = 停，不碰
+    installs = _hkcu_tavotto_entries()
+    pre = installer_preflight(installs, read_installer_ledger(lab))
+    packages = {
+        "new": {"name": package, "sha256": _file_sha256(setup)},
+        **({"from": {"name": frm, "sha256": _file_sha256(old)}} if old and frm else {}),
+    }
+    if not pre["ok"]:
+        return {
+            "result": "environment_unavailable",
+            "summary": "stopped before any change: Tavotto install(s) this executor did not install: "
+            + "; ".join(f"{u.get('DisplayName')} [{u.get('key')}]" for u in pre["unknown"]),
+            "preflight": {"ok": False, "unknown_installs": pre["unknown"]},
+            "packages": packages,
+            "unverified_steps": ["every installer step (nothing was run)"],
+        }
+    dirs = resolve_installer_user_dirs(env)
+    target = expected_target_version(lab)
     pwsh = r"C:\Program Files\PowerShell\7\pwsh.exe"
     script = Path(__file__).resolve().parent / "installer-check.ps1"
     ev = run_dir / "evidence" / "installer"
@@ -3261,40 +3575,57 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
         str(py),
         "-Evidence",
         str(ev),
+        "-RunId",
+        run_id,
+        "-OwnedKeys",
+        ",".join(pre["owned_keys"]),
+        "-ConfigDir",
+        dirs["config"][0] or "",
+        "-DataDir",
+        dirs["data"][0] or "",
     ]
+    if target and frm:
+        argv += ["-ExpectVersion", target]
     if old:
         argv += ["-From", str(old)]
-    step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "installer-check", 3500)
-    steps = []
-    for line in (
-        Path(f"{run_dir / 'evidence' / 'installer-check'}.stdout.log")
-        .read_text(encoding="utf-8", errors="replace")
-        .splitlines()
-    ):
-        line = line.strip()
-        if line.startswith("{"):
-            with contextlib.suppress(ValueError):
-                steps.append(json.loads(line))
-    if step.get("timed_out"):
-        return {"result": "error", "summary": "installer check timed out", "steps": steps}
-    if not steps:
-        return {"result": "error", "summary": "installer check produced no steps", "step": step}
-    bad = [s for s in steps if not s.get("ok")]
-    result = (
-        "passed"
-        if not bad
-        else (
-            "error"
-            if any(s.get("step") == "aborted" for s in bad) and len(bad) == 1 and len(steps) < 4
-            else "failed"
-        )
+    try:
+        step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "installer-check", 3500)
+    finally:
+        # 不论怎么结束，机器上还剩的 Tavotto 安装都是这次（或之前被核过的）运行装的：记进账本，下次对账用
+        left = _hkcu_tavotto_entries()
+        write_installer_ledger(lab, run_id, left)
+    log = Path(f"{run_dir / 'evidence' / 'installer-check'}.stdout.log")
+    steps, malformed = parse_installer_output(log.read_text(encoding="utf-8", errors="replace"))
+    verdict = judge_installer_steps(
+        steps,
+        upgrade=bool(old),
+        malformed=malformed,
+        exit_code=step.get("exit_code"),
+        timed_out=bool(step.get("timed_out")),
     )
+    for label in ("from", "new"):
+        v = _version_from_steps(steps, f"registry:{label}")
+        if v and label in packages:
+            packages[label]["version"] = v
+    cleanup = {
+        "installs_left": [
+            {"key": i.get("key"), "name": i.get("DisplayName"), "version": i.get("DisplayVersion")}
+            for i in left
+        ],
+        "steps": {
+            s["step"]: bool(s.get("ok"))
+            for s in steps
+            if str(s.get("step", "")).startswith(("uninstall:", "registry-clean:", "cleanup:"))
+        },
+    }
     return {
-        "result": result,
-        "summary": f"{len(steps) - len(bad)}/{len(steps)} steps ok"
-        + (f"; failed: {[s['step'] for s in bad]}" if bad else ""),
+        **verdict,
         "package": package,
         "from": frm,
+        "packages": packages,
+        "target_version": target if frm else None,
+        "user_data_dirs": {k: {"path": v[0], "note": v[1]} for k, v in dirs.items()},
+        "cleanup": cleanup,
         # 只记录、不参与通过与否：PR 构建的包没有签名，发版前看这里是不是 Valid
         "signature": authenticode(setup),
         "steps": steps,

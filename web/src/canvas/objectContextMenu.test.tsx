@@ -22,10 +22,10 @@ import { useInteractionStore } from '@/store/interactionStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
+import '@/hooks/useKeyboard'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import {
-  emptyProject,
   type ArrowObject,
   type CanvasObject,
   type PanelObject,
@@ -38,6 +38,7 @@ import { QuickEdit } from './QuickEdit'
 import { SyncOverridesHost } from '@/components/inspector/SyncOverridesDialog'
 import { useQuickEdit } from './quickEditStore'
 import { CHROMIUM_UA, SAFARI_UA, WKWEBVIEW_UA, stubClipboardEngine } from '@/test/asyncClipboard'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -163,7 +164,7 @@ let root: Root
 let mountEl: HTMLDivElement
 
 async function seed(items: CanvasObject[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_objmenu_' + Math.random())
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_objmenu_' + Math.random())
   useDocumentStore.getState().commit(literal('放对象'), (d) => {
     d.objects.push(...items)
   })
@@ -363,6 +364,7 @@ describe('可编辑面板', () => {
     expect(menu()?.dataset.quickMenu).toBe('panel')
     expect(itemKeys()).toEqual([
       'edit-elements',
+      'edit-alone',
       'rebuild',
       'crop',
       'fit',
@@ -404,6 +406,15 @@ describe('可编辑面板', () => {
     expect(past()).toHaveLength(1)
     await act(async () => { useDocumentStore.getState().undo() })
     expect(objs()).toEqual([original])
+  })
+
+  it('单独编辑这张图 → 切到它自己的单图画布（模式变单图编辑）、菜单关掉；排版里的两张图不动（#3004）', async () => {
+    await openOn('p2')
+    const layout = useDocumentStore.getState().activeCanvasId
+    await click(item('edit-alone'))
+    expect(useDocumentStore.getState().activeCanvasId).not.toBe(layout)
+    expect(useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel')).toHaveLength(1)
+    expect(useQuickEdit.getState().target).toBeNull()
   })
 
   it('没有 override 就没有「恢复图内修改」', async () => {
@@ -469,32 +480,26 @@ describe('可编辑面板', () => {
     expect(p.w / p.h).toBeCloseTo(40 / 30, 5)
   })
 
-  it('恢复图内修改 → 先问；确认后清空、可撤销、同文件的另一个实例不动', async () => {
+  it('还原为脚本效果 → 不弹确认直接还原；撤销提示把修改请回来；同文件的另一个实例不动', async () => {
     useDocumentStore.getState().commit(literal('给 p2 也加一条'), (d) => {
       const o = d.objects.find((x) => x.id === 'p2') as PanelObject
       o.overrides = [{ gid: 'axes_0.title', prop: 'text', value: 'B' }]
     })
     useDocumentStore.setState({ past: [], future: [] })
     await openOn('p1')
-    expect(item('reset-overrides')?.textContent).toContain('1')
+    // 菜单上不写数字：数量只在属性栏（同一份 userEditCount）
+    expect(item('reset-overrides')?.textContent).not.toMatch(/\d/)
     await click(item('reset-overrides'))
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0))
     })
     expect(menu()).toBeNull()
-    const req = useUiStore.getState().confirm
-    expect(req?.title.key).toBe('confirm.resetOverridesTitle')
-    expect(byId<PanelObject>('p1').overrides).toHaveLength(1) // 还没点头
-    await act(async () => {
-      useUiStore.getState().setConfirm(null)
-      req!.resolve(true)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    expect(useUiStore.getState().confirm).toBeNull()
     expect(byId<PanelObject>('p1').overrides).toEqual([])
     expect(byId<PanelObject>('p2').overrides).toHaveLength(1)
     expect(past()).toHaveLength(1)
     await act(async () => {
-      useDocumentStore.getState().undo()
+      useUiStore.getState().statusAction!.run()
     })
     expect(byId<PanelObject>('p1').overrides).toHaveLength(1)
   })

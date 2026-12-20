@@ -48,7 +48,7 @@ export function frameInset(width: number, chrome: WindowChrome): number {
 export const stageSrc = (theme: string, locale: StageLocale): string =>
   `/?stage=1&theme=${encodeURIComponent(theme)}&locale=${encodeURIComponent(locale)}`
 
-/** 外层此刻的界面语言 → 舞台认得的语言（舞台只有这两套；别的一律按英文） */
+/** 外层此刻的界面语言 → 舞台认得的语言（与界面同一个十一门闭集；认不出的一律按英文） */
 export const stageLocaleOf = (locale: string): StageLocale => ((STAGE_LOCALES as readonly string[]).includes(locale) ? (locale as StageLocale) : 'en-US')
 
 /**

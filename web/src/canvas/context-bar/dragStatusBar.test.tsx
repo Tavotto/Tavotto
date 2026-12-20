@@ -3,14 +3,14 @@
  * 「拖动即藏」影响；没有状态时一切照旧（移动、框选、普通缩放……仍然拖动即藏）；不拖时选中面板，胶囊里有
  * 「贴合内容 / 取消裁剪」。
  */
-import { formatMessage, literal } from '@/i18n'
+import { applyLocale, formatMessage, literal } from '@/i18n'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore, type DragStatus } from '@/store/interactionStore'
-import { cropDragStatus, scaleDragStatus } from '@/lib/dragStatus'
+import { cropDragStatus, frameCornerDragStatus, scaleDragStatus } from '@/lib/dragStatus'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -207,6 +207,19 @@ describe('状态构造（手势侧：语气与句子）', () => {
     expect(s('blocked').tone).toBe('warn')
     expect(s('blocked').main).toMatch(/^紧凑 · 已到内容边缘，按住 .+ 继续会裁掉内容$/)
     expect(s('content', 'r')).toMatchObject({ main: '裁剪 · 右 4.2 mm，将裁掉内容', tone: 'danger' })
+  })
+
+  it('读数的小数点跟界面语言走：德语等用小数逗号，位数与中英文一致（只看参数，不依赖二档译文）', async () => {
+    const values = (st: DragStatus) => (st.main as { values?: Record<string, unknown> }).values ?? {}
+    await applyLocale('de-DE')
+    expect(values(cropDragStatus({ side: 'l', state: 'trim', mm: 3.14, box: BOX })).mm).toBe('3,1')
+    expect(values(scale())).toMatchObject({ ptFrom: '7,4', ptTo: '6,0' })
+    const corner = () => frameCornerDragStatus({ free: true, from: [89, 60.25], to: [120.5, 80], col: null, box: BOX })
+    expect(values(corner())).toMatchObject({ fw: '89', fh: '60,3', tw: '120,5', th: '80' })
+    await applyLocale('en-US')
+    expect(values(cropDragStatus({ side: 'l', state: 'trim', mm: 3.14, box: BOX })).mm).toBe('3.1')
+    expect(values(corner())).toMatchObject({ fw: '89', fh: '60.3', tw: '120.5', th: '80' })
+    await applyLocale('zh-CN')
   })
 })
 

@@ -4849,6 +4849,51 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
     monkeypatch.setattr(atomicio.os, "replace", real_replace)
 
 
+def test_every_registration_path_survives_a_brief_windows_sharing_violation(tmp_path, monkeypatch):
+    """合并组 run 50261065084：脚本跑成功了，登记撞上一瞬的 WinError 5，准备会话落成 partial。重试在 `discover.register`
+    里，试运行 / 准备会话 / R 取图共用；每次重读注册表，中间别的进程登记的脚本不丢。"""
+    from tavotto.engine import atomicio, discover
+
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    path = tmp_path / "tavotto_registry.json"
+    real_replace, calls, written = os.replace, [], []
+
+    def flaky(src, dst):
+        if Path(dst) == path:
+            calls.append(dst)
+            if len(calls) == 1:
+                other = {"other.py": {"entry": "main", "stems": ["b"]}}
+                path.write_text(json.dumps({"version": 1, "scripts": other}), encoding="utf-8")
+            if len(calls) <= 2:
+                raise _SharingViolation(5)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky)
+    discover.register(tmp_path, "fig.py", ["a"], on_written=written.append)
+    scripts = json.loads(path.read_text(encoding="utf-8"))["scripts"]
+    assert scripts["fig.py"]["stems"] == ["a"] and scripts["other.py"]["stems"] == ["b"]
+    assert len(calls) == 3 and len(written) == 1
+
+
+def test_conversion_state_write_survives_a_status_poll_holding_the_file(tmp_path, monkeypatch):
+    """合并组 run 50242354169：轮询正读着 meta.json，落 ready 的替换被拒，已成功的转换变成 failed。"""
+    from tavotto.engine import ai_convert, atomicio
+
+    monkeypatch.setattr(atomicio.time, "sleep", lambda _s: None)
+    real_replace, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(dst)
+        if len(calls) <= 2:
+            raise _SharingViolation(5)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky)
+    ai_convert._write_meta(tmp_path, {"state": "ready"})
+    assert json.loads((tmp_path / ai_convert.META_NAME).read_text("utf-8")) == {"state": "ready"}
+    assert len(calls) == 3
+
+
 # --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
 #: 真实数据目录的长度按这么多字符算：`%LOCALAPPDATA%\Tavotto` = `C:\Users\<用户名>\AppData\Local\Tavotto`，31 + 用户名；
 #: 80 = 用户名 49 字符（Windows 本地账户名上限 20，域账户 / 重定向的配置文件更长，这里再放宽）
@@ -4971,3 +5016,365 @@ def test_onboarding_stage_snapshot_blobs_match_their_records():
         for rel, entry in reg["scripts"].items():
             digest = hashlib.sha256((reg_path.parent / rel).read_bytes()).hexdigest()
             assert digest == entry["sha256"], f"{reg_path.parent.name}/{rel} 散列与登记不符"
+
+
+def test_pro_activation_works_when_install_dir_ships_LICENSE(tmp_path, monkeypatch):
+    """TVM-VCKA：Windows 按用户安装时 `%LOCALAPPDATA%\\Tavotto` 既是安装目录也是数据目录，安装包放了 `LICENSE` 文件；
+    NTFS 不分大小写，`license\\` 目录建不出来，激活卡在「设备密钥写入失败」。在真 Windows 上用大写 `LICENSE` 钉死。"""
+    from tavotto.engine import license as lic
+
+    data = tmp_path / "Tavotto"
+    data.mkdir()
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(data))
+    (data / "LICENSE").write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    # 写密钥之前判断：不分大小写的文件系统（Windows / 默认 macOS）上 `license` 此刻已被 `LICENSE` 占着
+    case_insensitive = (data / "license").exists()
+    lic.reset_for_tests()
+    try:
+        key = lic._signing_key(create=True)
+        assert key is not None and len(lic._key_path().read_bytes()) == 32
+        if case_insensitive:
+            assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+        else:
+            assert lic._key_path().parent.name == lic.DIR_NAME
+        assert (data / "LICENSE").read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
+    finally:
+        lic.reset_for_tests()
+
+
+# ---------------------------------------------------------------------------
+# 设备密钥写不下去（TVM-VCKA）：真 Windows 上哪些本机状态会让 license/device.key 写失败，
+# 其中确定无效的自愈、有效 / 读不出来的一律不碰。实测的阶段码 / errno / winerror 写在各用例注释里（Lab 2026-12-15）。
+# ---------------------------------------------------------------------------
+def _key_slot(tmp_path, monkeypatch):
+    pytest.importorskip("nacl.signing")
+    from tavotto.engine import license as lic
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    lic.reset_for_tests()
+    return lic, lic._key_path()
+
+
+def _attrib(*flags_and_path):
+    subprocess.run(["attrib", *flags_and_path], check=True, capture_output=True)
+
+
+def _held_open(path, *, access, share):
+    """另一个「进程」（这里是同进程的另一个句柄，Windows 共享语义一样）以给定共享方式占着文件。"""
+    import ctypes
+    from ctypes import wintypes
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    h = k.CreateFileW(str(path), access, share, None, 3, 0x80, None)
+    assert h not in (None, wintypes.HANDLE(-1).value), ctypes.get_last_error()
+    return lambda: k.CloseHandle(h)
+
+
+def _broken(directory):
+    return sorted(x.name for x in directory.iterdir() if ".broken-" in x.name)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只有 Windows 有这些文件属性 / 共享语义")
+class TestDeviceKeyWriteStates:
+    def test_license_is_a_plain_file(self, tmp_path, monkeypatch):
+        # 实测：mkdir 抛 FileExistsError（errno 17 / winerror 183）；这是安装目录里的 LICENSE 占名：改用 pro-license/，文件原样
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        legacy = lic.config.data_path(lic.DIR_NAME)
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"x")
+        lic.sign_body({"op": "activate", "ts": 1})
+        key = lic._key_path()
+        assert key.parent.name == lic.ALT_DIR_NAME and len(key.read_bytes()) == 32
+        assert legacy.read_bytes() == b"x" and _broken(legacy.parent) == []
+
+    @pytest.mark.parametrize("junk", [b"", b"abc"])
+    def test_readonly_bad_length_key(self, tmp_path, monkeypatch, junk):
+        # 实测（带 +R 的 3 字节）：replace_failed，EACCES / winerror 5；0 字节但可写的本来就能直接覆盖
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(junk)
+        _attrib("+R", str(key))
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32
+        assert len(_broken(key.parent)) == 1
+
+    def test_zero_byte_key_and_tmp_pile_need_no_heal(self, tmp_path, monkeypatch):
+        # 实测：0 字节密钥、3000 个残留 device.key.*.tmp 都不挡写入（OK，无需自愈）
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(b"")
+        for i in range(3000):
+            (key.parent / f"device.key.{i}.{i}.tmp").write_bytes(b"x")
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32 and _broken(key.parent) == []
+
+    def test_key_slot_is_a_directory(self, tmp_path, monkeypatch):
+        # 实测：replace_failed，EACCES / winerror 5
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.mkdir(parents=True)
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32 and len(_broken(key.parent)) == 1
+
+    def test_exclusively_held_key_is_never_replaced(self, tmp_path, monkeypatch):
+        # 实测：被别的句柄不共享占着，读与 replace 都失败（replace_failed，EACCES / winerror 5）。
+        # 占着的可能是有效密钥：不覆盖、不改名，回 local_storage；释放后原密钥仍可用。
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+        release = _held_open(key, access=0x80000000, share=0)
+        try:
+            with pytest.raises(lic.diagsend._Failure) as e:
+                lic.sign_body({"op": "activate", "ts": 1})
+            assert e.value.code == "local_storage"
+        finally:
+            release()
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_key_held_open_for_read_sharing_is_used_as_is(self, tmp_path, monkeypatch):
+        # 实测：别的句柄只读且共享读时，读得出来：直接用原密钥，不写、不改名
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        release = _held_open(key, access=0x80000000, share=1)
+        try:
+            lic.sign_body({"op": "activate", "ts": 1})
+        finally:
+            release()
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_valid_readonly_key_is_used_as_is(self, tmp_path, monkeypatch):
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        _attrib("+R", "+H", "+S", str(key))
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_directory_acl_denying_write_stays_local_storage(self, tmp_path, monkeypatch):
+        # 实测：write_failed（建临时文件阶段），EACCES、无 winerror；这是真被拦，不自愈
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        user = os.environ["USERNAME"]
+        subprocess.run(
+            ["icacls", str(key.parent), "/deny", f"{user}:(WD,AD)"], check=True, capture_output=True
+        )
+        try:
+            with pytest.raises(lic.diagsend._Failure) as e:
+                lic.sign_body({"op": "activate", "ts": 1})
+            assert e.value.code == "local_storage"
+        finally:
+            subprocess.run(["icacls", str(key.parent), "/remove:d", user], capture_output=True)
+        assert not key.exists() and _broken(key.parent) == []
+
+
+# ---------------------------------------------------------------------------
+# TVM-VCKA：安装根与数据目录同址时，顶层名字不分大小写不许重名
+# ---------------------------------------------------------------------------
+#
+# Windows 默认按用户安装（currentUser）：安装根 %LOCALAPPDATA%\Tavotto 同时是数据目录
+# （config.data_dir()）。NTFS 不分大小写，安装包放在根上的 `LICENSE` 文件让引擎建不出
+# `license\` 目录，1.0.0 的默认安装用户全部激活不了 Pro。这里两侧都从真实来源取数，
+# 不手抄清单：安装根看 tauri.conf.json（resources 目标 + 主程序 + 卸载器），数据目录看
+# 引擎源码里 `data_path(<常量或字面量>)` / `data_dir() / <字面量>` 的第一段。
+
+
+def _engine_data_top_names() -> set[str]:
+    engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
+    trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in sorted(engine.glob("*.py"))}
+    consts: dict[str, set[str]] = {}  # 常量名 → 所有模块里该名字的字符串值
+    for tree in trees.values():
+        for node in tree.body:
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        consts.setdefault(t.id, set()).add(node.value.value)
+
+    def resolve(arg: ast.expr) -> set[str]:
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return {arg.value}
+        if isinstance(arg, ast.Name):
+            return consts.get(arg.id, set())
+        if isinstance(arg, ast.Attribute):  # reviewinbox.DIR_NAME 之类
+            return consts.get(arg.attr, set())
+        return set()
+
+    names: set[str] = set()
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, (ast.Name, ast.Attribute))
+                and getattr(node.func, "attr", getattr(node.func, "id", "")) == "data_path"
+                and node.args
+            ):
+                names |= resolve(node.args[0])
+            elif (
+                isinstance(node, ast.BinOp)
+                and isinstance(node.op, ast.Div)
+                and isinstance(node.left, ast.Call)
+                and getattr(node.left.func, "attr", getattr(node.left.func, "id", "")) == "data_dir"
+            ):
+                names |= resolve(node.right)
+    return {n.replace("\\", "/").split("/")[0] for n in names if n}
+
+
+def _installer_root_top_names() -> set[str]:
+    conf = json.loads(
+        (Path(__file__).resolve().parents[1] / "src-tauri" / "tauri.conf.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    names = {"uninstall.exe", conf["productName"] + ".exe"}
+    for target in conf["bundle"]["resources"].values():
+        names.add(target.replace("\\", "/").split("/")[0])
+    return names
+
+
+def _case_collisions(a: set[str], b: set[str]) -> list[tuple[str, str]]:
+    folded = {n.casefold(): n for n in b}
+    return sorted((n, folded[n.casefold()]) for n in a if n.casefold() in folded)
+
+
+def test_installer_root_names_never_collide_with_data_dir_names_case_insensitively():
+    data = _engine_data_top_names()
+    # 取数没有悄悄变空：授权目录两个名字与几个老牌目录必须扫得到
+    assert {"license", "pro-license", "cache", "review"} <= data, sorted(data)
+    root = _installer_root_top_names()
+    assert {"sidecar", "Tavotto.exe"} <= root, sorted(root)
+    clash = _case_collisions(root, data)
+    assert not clash, (
+        f"安装根顶层名字与数据目录顶层名字（NTFS 不分大小写）重名：{clash}——"
+        "默认按用户安装时两者同址，重名会让引擎建不出对应目录（TVM-VCKA）"
+    )
+
+
+def test_the_collision_check_would_have_caught_the_old_licence_name():
+    """反向对照：把安装根的名字换回 1.0.0 的 `LICENSE`，检查必须红。"""
+    data = _engine_data_top_names()
+    old_root = (_installer_root_top_names() - {"LICENSE.txt"}) | {"LICENSE"}
+    assert _case_collisions(old_root, data) == [("LICENSE", "license")]
+
+
+def _ps_function(text: str, name: str) -> str:
+    """从 PowerShell 源码里取出 `function <name> … }` 整段（按行走到与 function 同缩进的单独 `}`）。"""
+    lines = text.splitlines()
+    for k, line in enumerate(lines):
+        if line.lstrip().startswith(f"function {name}("):
+            indent = line[: len(line) - len(line.lstrip())]
+            for m in range(k + 1, len(lines)):
+                if lines[m] == indent + "}":
+                    return "\n".join(x[len(indent) :] for x in lines[k : m + 1])
+    raise AssertionError(f"function {name} not found")
+
+
+def _ps_code_lines(text: str) -> list[str]:
+    """可执行行：去掉整行注释与行尾注释（本文件里的这几行不含字符串里的 #）。"""
+    out = []
+    for line in text.splitlines():
+        code = line.split("#", 1)[0].strip()
+        if code:
+            out.append(code)
+    return out
+
+
+def _nightly_install_script() -> str:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    wf = yaml.safe_load(
+        (root / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    )
+    runs = [
+        step.get("run", "")
+        for job in wf["jobs"].values()
+        for step in job.get("steps", [])
+        if "Test-LicenseLayout" in step.get("run", "")
+    ]
+    assert len(runs) == 1, "nightly.yml 里应恰有一步用 Test-LicenseLayout"
+    return runs[0]
+
+
+def test_install_layout_licence_checks_enforce_the_shipped_name(tmp_path):
+    """1.0.2 验收：#3018 把安装根的许可证改名为 LICENSE.txt，夜跑 windows-install 与 Lab installer 检查却还找 `LICENSE`，
+    升级验收报红。现在两处都用 Test-LicenseLayout：这里把两份函数取出来，在 pwsh 里对真实目录布局跑一遍。
+    新装 / 重装：必须有 AGPL 全文的 LICENSE.txt（名字取自 tauri.conf.json），且旧名 LICENSE 文件不在；
+    升级基线（-From 的旧包，label=from）：两种名字都认。"""
+    import shutil
+    import subprocess
+
+    pwsh = shutil.which("pwsh")
+    if not pwsh:
+        pytest.skip("需要 pwsh 才能执行 PowerShell 检查函数")
+    root = Path(__file__).resolve().parents[1]
+    conf = json.loads((root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    shipped = conf["bundle"]["resources"]["../LICENSE"]
+    assert shipped == "LICENSE.txt"
+    lab_src = (root / "scripts" / "winlab" / "installer-check.ps1").read_text(encoding="utf-8")
+    nightly_src = _nightly_install_script()
+
+    # 调用点是可执行代码（注释掉就红），并且按结果判定
+    lab_code = _ps_code_lines(lab_src)
+    assert "$licence = Test-LicenseLayout $inst.loc $label" in lab_code
+    assert 'Emit "license:$label" $licence.ok $licence.detail' in lab_code
+    nightly_code = _ps_code_lines(nightly_src)
+    assert "$licence = Test-LicenseLayout $inst 'new'" in nightly_code
+    assert any(c.startswith("if (-not $licence.ok) { throw ") for c in nightly_code)
+
+    agpl = "GNU AFFERO GENERAL PUBLIC LICENSE\n"
+    cases = {
+        # 名字: (文件 {相对路径: 内容}, 目录列表, new 期望, from 期望)
+        "new-layout": ({shipped: agpl}, [], True, True),
+        "leftover-old-file": ({shipped: agpl, "LICENSE": agpl}, [], False, True),
+        "old-layout-only": ({"LICENSE": agpl}, [], False, True),
+        "txt-not-agpl": ({shipped: "MIT License\n"}, [], False, False),
+        "nothing": ({}, [], False, False),
+        "data-dir-license-folder": ({shipped: agpl}, ["license"], True, True),
+    }
+    calls = []
+    for name, (files, dirs, _new, _from) in cases.items():
+        d = tmp_path / name
+        d.mkdir()
+        for rel, body in files.items():
+            (d / rel).write_text(body, encoding="utf-8")
+        for rel in dirs:
+            (d / rel).mkdir()
+        for label in ("new", "from"):
+            calls.append(f"'{name}|{label}|' + (Test-LicenseLayout '{d}' '{label}').ok")
+    for src_name, src in (("lab", lab_src), ("nightly", nightly_src)):
+        fn = _ps_function(src, "Test-LicenseLayout")
+        script = tmp_path / f"licence-{src_name}.ps1"
+        script.write_text(fn + "\n" + "\n".join(calls) + "\n", encoding="utf-8")
+        out = subprocess.run(
+            [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        assert out.returncode == 0, out.stderr
+        got = {}
+        for line in out.stdout.splitlines():
+            if line.count("|") == 2:
+                name, label, ok = line.split("|")
+                got[(name, label)] = ok == "True"
+        want = {}
+        for name, (_f, _d, new_ok, from_ok) in cases.items():
+            want[(name, "new")] = new_ok
+            want[(name, "from")] = from_ok
+        assert got == want, (src_name, out.stdout, out.stderr)

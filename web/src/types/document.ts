@@ -791,6 +791,14 @@ export const isLinear = (o: CanvasObject): o is LinearObject =>
   o.type === 'arrow' || (o.type === 'shape' && o.shape === 'line')
 
 /**
+ * 「线段」路径：恰好一个开放子路径、恰好两个锚点（钢笔点两下、拆分出的单段等）。
+ * 选中时与箭头 / 直线一样只给两个端点手柄、不给 8 点缩放选框（`lib/geometry.dirsFor` ↔ `OverlaySvg` 唯一判据）；
+ * 多锚点 / 闭合 / 多子路径一律不算，仍是选框。
+ */
+export const isSegmentPath = (o: CanvasObject): o is PathObject =>
+  o.type === 'path' && o.subpaths.length === 1 && !o.subpaths[0].closed && o.subpaths[0].nodes.length === 2
+
+/**
  * 线状对象的端点统一读取：直线的 start/end 是可选字段（旧文档没有），
  * 缺省兜底为包围盒水平中线 (0,0.5)→(1,0.5)；箭头两个字段必填，原样返回。
  * 渲染 / 拖拽 / 导出的每个读取点都走这里，缺省值只此一份。
@@ -1060,6 +1068,11 @@ export interface ProjectDocument {
   /** 数组序 = 画布显示顺序 */
   canvases: CanvasData[]
   activeCanvasId: string
+  /**
+   * 文字背景框的项目默认（ADR 0241 §二）：`glyph` = 按字形上下居中；缺失 / 其它值 = `layout`（本版之前的项目）。
+   * 原样保留不认识的值；由 `lib/textBoxCentering.syncProjectCentering` 展开成每张图一条图级 override。
+   */
+  textBoxCentering?: string
   createdAt: number
   updatedAt: number
 }
@@ -1111,7 +1124,8 @@ const DOC_KEYS = {
   style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
 } as const satisfies Record<keyof FigureDocument, true>
 const PROJECT_KEYS = {
-  schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, createdAt: true, updatedAt: true,
+  schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, textBoxCentering: true,
+  createdAt: true, updatedAt: true,
 } as const satisfies Record<keyof ProjectDocument, true>
 /** `project` 子对象：只认 id / name */
 const PROJECT_INFO_KEYS: Readonly<Record<string, true>> = { id: true, name: true }
@@ -1141,6 +1155,8 @@ export interface ProjectMeta {
   id: string
   name: string
   createdAt: number
+  /** 文字背景框的项目默认，原样（见 `ProjectDocument.textBoxCentering`）；缺失 = 字段不在 */
+  textBoxCentering?: string
   /** 顶层不认识的键，连同 `requires`（已知键，单独搬运） */
   extras?: Record<string, unknown>
   /** `project` 对象里不认识的键 */
@@ -1157,6 +1173,7 @@ export function projectMetaOf(pd: ProjectDocument): ProjectMeta {
     id: pd.project.id,
     name: pd.project.name,
     createdAt: pd.createdAt,
+    ...(typeof pd.textBoxCentering === 'string' ? { textBoxCentering: pd.textBoxCentering } : {}),
     ...(extras ? { extras } : {}),
     ...(infoExtras ? { infoExtras } : {}),
   }
@@ -1274,6 +1291,9 @@ export function emptyProject(): ProjectDocument {
     project: { id: newId('p'), name: defaultDocumentName() },
     canvases: [canvas],
     activeCanvasId: canvas.id,
+    // 新建的项目：带框文字按字形上下居中（ADR 0241 分期 4）。只有这里写——读档一律整份换掉项目字段，
+    // 没有这个字段的旧项目照旧（`projectMetaOf`）；图里的框可在属性栏「背景细项」逐个关掉
+    textBoxCentering: 'glyph',
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }

@@ -45,6 +45,7 @@ PROFILES = {
 
 def _setup(tmp: Path):
     os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
+    os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "config")  # 配置目录不跟着数据目录走（#2869）
     sys.path.insert(0, str(ROOT / "src"))
     from tavotto.engine import exectrace
 

@@ -41,6 +41,9 @@ import {
   onEngineExited,
   restartEngine,
   takePreviousExit,
+  takePendingActivate,
+  onDesktopActivate,
+  ACTIVATE_PENDING_EVENT,
   FULLSCREEN_EVENT,
   getFullscreen,
   onFullscreenChange,
@@ -862,5 +865,48 @@ describe('bootFailureView：换不到会话时的那一页', () => {
         expect(i18n.exists(key, { ns: 'workspace', lng })).toBe(true)
       }
     }
+  })
+})
+
+describe('激活链接（ADR 0242）：壳的取货与回退契约', () => {
+  const w = window as unknown as Record<string, unknown>
+  afterEach(() => {
+    delete w.__TAURI_INTERNALS__
+    delete w.__TAVOTTO_REMOTE_ENGINE__
+    vi.clearAllMocks()
+  })
+
+  it('浏览器 / 远程窗口：null 与空订阅，不发 IPC', async () => {
+    expect(await takePendingActivate()).toBeNull()
+    await onDesktopActivate(() => {})
+    w.__TAURI_INTERNALS__ = {}
+    w.__TAVOTTO_REMOTE_ENGINE__ = true
+    expect(await takePendingActivate()).toBeNull()
+    expect(tauri.invoke).not.toHaveBeenCalled()
+    expect(tauri.listen).not.toHaveBeenCalled()
+  })
+
+  it('本机主窗口：事件名与命令名与壳同源；订阅时先取一次，收到提醒再取一次', async () => {
+    w.__TAURI_INTERNALS__ = {}
+    expect(ACTIVATE_PENDING_EVENT).toBe('tavotto:activate-pending')
+    tauri.invoke.mockResolvedValueOnce('TVK-ABCD-EFGH-JKMN').mockResolvedValueOnce('TVK-0000-1111-2222')
+    const seen: string[] = []
+    await onDesktopActivate((c) => seen.push(c))
+    await vi.waitFor(() => expect(seen).toEqual(['TVK-ABCD-EFGH-JKMN']))
+    expect(tauri.invoke).toHaveBeenLastCalledWith('take_pending_activate')
+    expect(tauri.listen).toHaveBeenCalledWith(ACTIVATE_PENDING_EVENT, expect.any(Function))
+    const pull = (tauri.listen.mock.calls as unknown as [string, () => void][]).find((c) => c[0] === ACTIVATE_PENDING_EVENT)![1]
+    pull()
+    await vi.waitFor(() => expect(seen).toEqual(['TVK-ABCD-EFGH-JKMN', 'TVK-0000-1111-2222']))
+  })
+
+  it('没有等着的码 / 非字符串 / 命令出错：都当没有', async () => {
+    w.__TAURI_INTERNALS__ = {}
+    tauri.invoke.mockResolvedValueOnce(null)
+    expect(await takePendingActivate()).toBeNull()
+    tauri.invoke.mockResolvedValueOnce(42)
+    expect(await takePendingActivate()).toBeNull()
+    tauri.invoke.mockRejectedValueOnce(new Error('denied'))
+    expect(await takePendingActivate()).toBeNull()
   })
 })

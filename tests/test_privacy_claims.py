@@ -182,6 +182,7 @@ NOT_OUTBOUND: dict[str, str] = {
     "api.minimaxi.com": "用户选的服务商预设",
     "api.anthropic.com": "用户选的服务商预设（计价表键）",
     "open.bigmodel.cn": "用户选的服务商预设（计价表键）",
+    "api.deepseek.com": "注释里举的例子：用户在「其他」自填的服务商地址",
     "tavotto.com": "裸域只出现在注释 / 邮箱里；真实出站是 www.tavotto.com / api.tavotto.com / telemetry.tavotto.com",
     # 只是展示 / 注释 / 文档里的链接，不发请求
     "docs.bigmodel.cn": "计价页链接",

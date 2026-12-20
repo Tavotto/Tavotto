@@ -149,6 +149,9 @@ function PastePath({ fixKey, entry }: { fixKey: string; entry: AiFixEntry }) {
 /** 进度那一句话：按工具名映射；没有映射的工具用通用一句。`install_packages` 带包名。 */
 const activityLine = (a: NonNullable<AiFixEntry['activity']>) => {
   if (a.phase === 'denied') return ft('activity.denied')
+  // 另一处（桌面里的别的修复 / 另一个进程）正在装同一个环境：排队等（后端 `envfilelock`）；等满时限给一句下一步
+  if (a.phase === 'waiting') return ft('activity.waiting')
+  if (a.phase === 'wait_timeout') return ft('activity.waitTimeout')
   const known = ft(`activity.${a.tool}`, { detail: a.detail || ft('activity.thePackages'), defaultValue: '' })
   return known || ft('activity.generic')
 }
@@ -332,6 +335,52 @@ function buildAiFixFlow(
             </Button>
           ),
           ghost: skip(ft('sysManualSkip'), 'no'),
+        }
+      }
+      if (card.template === 'r_plan' && card.plan) {
+        // R 修复会话的「修复计划」卡（ADR 0239 D4-2）：装包 / 改运行时 / 删锁合成一次确认，三项分行列在可见区；
+        // 各项的原有说明（CRAN 镜像只发包名、删锁不可撤销、撤销边界）原文不改，折进「详情」。文案待维护者批准
+        const { install, runtime, lock } = card.plan
+        // 标签用次级字色，对象（包名 / 路径 / 锁名）用正文墨色，路径与锁名用等宽字
+        const row = (key: string, label: string, value: string, mono = false, note?: string) => (
+          <p data-ai-fix-plan-row={key} className="m-0 break-words text-pretty">
+            <span className="text-ink-3">{label}</span>
+            <span className="text-ink-3">{ft('labelSep')}</span>
+            <span className={cn('text-ink', mono && 'font-mono text-sm [overflow-wrap:anywhere]')}>{value}</span>
+            {note ? <span className="ml-1.5 text-xs text-ink-3">{note}</span> : null}
+          </p>
+        )
+        const line = (key: string, text: string, fact = false) => (
+          <p data-ai-fix-r-line={key} className={cn('m-0 break-words text-pretty', fact && 'text-ink')}>
+            {text}
+          </p>
+        )
+        return {
+          title: ft('rPlanTitle'),
+          slot: (
+            <div className="flex flex-col gap-1">
+              {install ? row('install', ft('rPlanInstallLabel'), install.packages.join(ft('listSep'))) : null}
+              {runtime ? row('runtime', ft('rPlanRuntimeLabel'), runtime.rscript, true) : null}
+              {lock ? row('lock', ft('rPlanLockLabel'), lock.locks.join(ft('listSep')), true, ft('rPlanLockIrreversible')) : null}
+            </div>
+          ),
+          details: (
+            <>
+              {install ? line('install-library', ft('rInstallLibrary', { library: install.library }), true) : null}
+              {install ? line('install-mirror', ft('rInstallMirror')) : null}
+              {install ? line('install-undo', ft('rInstallUndo')) : null}
+              {runtime?.library ? line('runtime-library', ft('rRuntimeLibrary', { library: runtime.library }), true) : null}
+              {runtime ? line('runtime-note', ft('rRuntimeNote', { product: PRODUCT_NAME })) : null}
+              {lock ? line('lock-library', ft('rLockLibrary', { library: lock.library }), true) : null}
+              {lock ? line('lock-note', ft('rLockNote', { product: PRODUCT_NAME })) : null}
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('rRuntimeConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
         }
       }
       if (card.template === 'r_lock') {

@@ -44,6 +44,7 @@ from . import (
     config,
     convertwrite,
     exectrace,
+    fontuniform,
     hosted_ai,
     logsafe,
     managedcli,
@@ -224,6 +225,33 @@ _TRACE_END = {
     "timeout": exectrace.STATUS_TIMEOUT,
     "interrupted": exectrace.STATUS_INTERRUPTED,
 }
+
+
+def _spend_cap(task_hooks: dict | None, endpoint: dict | None) -> int | None:
+    """调用方（`task_hooks["spend_cap_micro"]`）给的本次花费上限（人民币微元）。**只对内置 AI 连接生效**：
+    别的连接网关不结算、没有人民币可言，一律忽略。非法值（负数 / 布尔 / 非整数）= 不设。"""
+    cap = (task_hooks or {}).get("spend_cap_micro")
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+        return None
+    return cap if hosted_ai.is_hosted(endpoint) else None
+
+
+def _note_spend(sess: dict, line: str, endpoint: dict | None) -> None:
+    """执行器 `usage` 事件 → 本会话的结算累计。内置 AI 连接下某轮没回结算（`charged_micro` 缺失）= 花费未知。"""
+    try:
+        if '"usage"' not in line or not line.startswith("{") or not hosted_ai.is_hosted(endpoint):
+            return
+        ev = json.loads(line)
+        if not isinstance(ev, dict) or ev.get("type") != "usage":
+            return
+        charged = ev.get("charged_micro")
+        spend = sess["spend"]
+        if isinstance(charged, int) and not isinstance(charged, bool) and charged >= 0:
+            spend["micro"] += charged
+        else:
+            spend["unknown"] = True
+    except Exception:  # noqa: BLE001 —— 观察失败不影响会话
+        pass
 
 
 def _trace_runner_event(trace, parent, line: str, model, endpoint) -> None:
@@ -1534,6 +1562,7 @@ def _cmd(
     convert_task: bool = False,
     convert_unsandboxed: bool = False,
     read_dirs: tuple[str, ...] = (),
+    max_spend_micro: int | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """→ (命令行, 需要追加到环境的变量)。第三方接口全部走这两样注入，
     绝不改写用户自己的 ~/.claude 或 ~/.codex 配置。
@@ -1558,6 +1587,7 @@ def _cmd(
                 resume_output_sha256=resume_output_sha256,
                 checks_used=checks_used,
                 check_ipc=check_ipc,
+                max_spend_micro=max_spend_micro,
                 model=model,
                 endpoint_args=list(extra_args),
                 endpoint_env=dict(extra_env),
@@ -2161,6 +2191,9 @@ def _run(
             # 科学图形准则（docs/sciviz/）：只给改图，转换任务（ADR 0143）不加
             from . import ai_prompt_pack
 
+            # 指令提到字体 / 字号才附（其余指令的提示词与冻结基准逐字一致）
+            if fontuniform.mentions_font(user_prompt):
+                prompt += "\n\n" + ai_prompt_pack.font_literals_note()
             prompt += "\n\n" + ai_prompt_pack.sciviz_note()
         # 用户附的参考图（ADR 0175）：不附图时这一段一行都不执行
         ref_note, ref_dirs, attachment_count = _attach_attachments(
@@ -2196,6 +2229,9 @@ def _run(
             cmd_kw = {"target": cand.target_name if cand is not None else script} if builtin else {}
             if builtin_ipc:
                 cmd_kw["check_ipc"] = True
+        spend_cap = _spend_cap(task_hooks, endpoint) if builtin else None
+        if spend_cap is not None:
+            cmd_kw["max_spend_micro"] = spend_cap
 
         def stdin_for(text: str) -> str | None:
             if not builtin:
@@ -2347,6 +2383,16 @@ def _run(
             "final": False,
             #: 执行追踪（只观察；`SESSION_INTERNAL_KEYS`，不进任何响应）。终局在 `_finish_session` 冻结
             "trace": trace,
+            #: 本会话的内置 AI 结算（执行器 usage 事件里的 `charged_micro` 累计；`SESSION_INTERNAL_KEYS`，只给 `plan_outcome`）
+            "spend": {
+                "micro": 0,
+                "unknown": False,
+                "request_budget_micro": (
+                    hosted.grant.request_budget_micro
+                    if hosted is not None and hosted.grant
+                    else None
+                ),
+            },
         }
         if convert is not None:
             sess["kind"] = "convert"
@@ -2481,6 +2527,7 @@ def _run(
                     continue
                 if agent == ai_agents.BUILTIN_ID:
                     _trace_runner_event(trace, run_span, line, model, endpoint)
+                    _note_spend(sess, line, endpoint)
                 elif run_facts is not None:
                     run_facts.observe(line)
                 for kind, text in _classify(agent, line, st):
@@ -2567,6 +2614,12 @@ def _run(
         )
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
+        if correction_kw.get("max_spend_micro") is not None:
+            # 修正轮是同一个任务的新进程：上限是整任务的，这里只给剩下的（花费未知 = 不再放行）
+            sp = sess["spend"]
+            correction_kw["max_spend_micro"] = (
+                0 if sp["unknown"] else max(0, int(spend_cap or 0) - int(sp["micro"]))
+            )
         if builtin_convert:
             correction_kw.update(
                 resume_output_sha256=(
@@ -2780,6 +2833,13 @@ def _drive_task(sess: dict, task_run, cand, consume, on_changed, script: str, re
     def wait() -> None:
         consumed.append(True)
         consume()
+        if sess["taf"].get("plan_only") and (
+            not task_run.cancelled() or sess["taf"].get("keep_partial")
+        ):
+            # （`keep_partial`：被新一代替代而取消的旧代次，ADR 0243 §六 24——取消了也要收下这份半成品交给新一代）
+            # 每次 Agent 进程退出都记下它留在候选里的字节（ADR 0243 §四 13）：额度 / 轮数用完、截断、非零退出时编排器随后会
+            # 丢弃候选目录，这份字节是脚本方案接力的起点；首次执行与有界修正共用这个 wait，两条路都覆盖
+            _capture_plan_partial(cand)
         if sess["status"] == "timeout":
             raise ai_tasks.TaskError("timeout", "agent")
         if task_run.cancelled() or sess["status"] in ("cancelled", "interrupted"):
@@ -3457,6 +3517,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "owner_pid",
         "taf",
         "trace",
+        "spend",
         "cli_runs",
         "cli_live",
     }
@@ -3757,6 +3818,16 @@ def cancel_detailed(sid: str, project: str | None = None) -> dict:
     return {"ok": False, "reason": result}
 
 
+def keep_partial_on_cancel(sid: str) -> bool:
+    """方案任务（`plan_only`）被取消时仍收下 Agent 留在候选里的半成品（ADR 0243 §六 24：被替代的旧代次把半成品交给新一代）。
+    要在 `cancel` **之前**调；不是进程内的方案会话 → False。普通取消（用户点停止 / 放弃方案）不设它，取消照旧不收半成品。"""
+    taf = (SESSIONS.get(sid) or {}).get("taf")
+    if not isinstance(taf, dict) or not taf.get("plan_only"):
+        return False
+    taf["keep_partial"] = True
+    return True
+
+
 def cancel(sid: str, project: str | None = None) -> bool:
     """`cancel_detailed` 的布尔形（旧调用方）：取消已生效或已转交属主都算 True。"""
     return bool(cancel_detailed(sid, project)["ok"])
@@ -3895,8 +3966,44 @@ def _plan_guard(cand, snap: Path) -> dict:
     return out
 
 
+#: 半成品字节的上限：与 `changeplan.SCRIPT_MAX_BYTES`（方案能装下的脚本大小）同值；超过的方案端点本来也出不了卡
+PLAN_PARTIAL_MAX_BYTES = 1024 * 1024
+
+
+def _capture_plan_partial(cand) -> None:
+    """把候选里目标脚本此刻的字节记进 `cand.extras["plan_partial_bytes"]`（只覆盖、不清空：读不到就留上一次的）。
+
+    只认候选目录里的**普通文件**：链接（Agent 可能把目标换成指向别处的链接）、目录、超过上限的一律不收；POSIX 上用 `O_NOFOLLOW`
+    打开并对打开的句柄 `fstat`，判断与读取之间换不成链接。与起跑时的字节相同的不收（没有半成品）。这份字节**只是接力的起点**，
+    方案端点仍要做完整的候选与越界核对才用；不写用户脚本、不出卡。"""
+    from . import ai_figure_edit
+
+    if not isinstance(cand, ai_figure_edit.Candidate):
+        return
+    path = cand.target
+    try:
+        if Path(os.path.realpath(path.parent)) != Path(os.path.realpath(cand.dir)):
+            return
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > PLAN_PARTIAL_MAX_BYTES:
+                return
+            with os.fdopen(fd, "rb", closefd=False) as fh:
+                data = fh.read(PLAN_PARTIAL_MAX_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return
+    if len(data) > PLAN_PARTIAL_MAX_BYTES or data == cand.base_bytes:
+        return
+    cand.extras["plan_partial_bytes"] = data
+
+
 def plan_outcome(sid: str, project: str) -> dict | None:
-    """方案任务的结局（会话终态之后才有；没有 / 别的项目的 → None）：`{status, error, outcome, unmet, new_bytes, base_bytes, overreach}`。"""
+    """方案任务的结局（会话终态之后才有；没有 / 别的项目的 → None）：`{status, error, outcome, unmet, new_bytes, partial_bytes, base_bytes, overreach}`。"""
     sess = SESSIONS.get(sid)
     if sess is None or sess.get("project") != str(Path(project).resolve()) or not sess.get("final"):
         return None
@@ -3919,7 +4026,13 @@ def plan_outcome(sid: str, project: str) -> dict | None:
         "outcome": task.get("outcome"),
         "unmet": task.get("unmet") or [],
         "new_bytes": cand.extras.get("plan_bytes"),
+        # Agent 最后一次退出时留在候选里的字节（`_capture_plan_partial`）：失败时也有，只作接力起点（ADR 0243 §四 13）
+        "partial_bytes": cand.extras.get("plan_partial_bytes"),
         "base_bytes": cand.base_bytes,
         "base_sha256": cand.base_sha256,
         "overreach": taf.get("overreach") or {},
+        # 内置 AI 的结算（ADR 0243 §五）：本会话各轮网关结算之和（微元）/ 有没有哪一轮没回结算 / 网关给的请求预算（没有 lease = None）
+        "spent_micro": (sess.get("spend") or {}).get("micro", 0),
+        "spent_unknown": bool((sess.get("spend") or {}).get("unknown", False)),
+        "request_budget_micro": (sess.get("spend") or {}).get("request_budget_micro"),
     }

@@ -22,6 +22,7 @@ import time
 from . import (
     agentobjects,
     layoutannotate as la,
+    locales,
     mechanism,
     referenceimage,
     vectoredit as ve,
@@ -183,16 +184,10 @@ def measure_scene(canvas: dict, measure) -> dict:
     }
 
 
-#: 界面语言 → 模型写 `unhandled.reason` 用的语言名（只认这几个，其余当中文；前端的界面语言就这两种）
-REASON_LANGUAGES = {"zh-CN": "简体中文", "en-US": "English"}
-
-
-def reason_language(locale: object) -> str:
-    return (
-        REASON_LANGUAGES.get(locale, REASON_LANGUAGES["zh-CN"])
-        if isinstance(locale, str)
-        else "简体中文"
-    )
+#: 界面语言 → 模型写 `unhandled.reason` 用的语言名。唯一出处 `locales.REASON_LANGUAGES` / `locales.reason_language`
+#: （先经 `normalize_ui_locale` 归档；没带 = 简体中文，带了认不出 = English），这里只是别名，`layoutarrange` 同用这一份
+REASON_LANGUAGES = locales.REASON_LANGUAGES
+reason_language = locales.reason_language
 
 
 def system_prompt(locale: str | None = None) -> str:
@@ -318,6 +313,57 @@ def _dropped(i: int, op: object, exc: ve.EditError) -> dict:
         # `add` 的错误里 field 是条目名：桌面卡上「按我说的加」要点名它（`confirmed: [条目名]`）
         out["field"] = _clip(exc.field, 80)
     return out
+
+
+#: 模型把补丁**写错形状**的错误码：照错误说明改写法就能过（字段名、值的写法、条目键、对象 id、名字引用）。
+#: 不在里面的（要量子图、要确认、要授权、内核不可用、贴不下……）改写法也过不了，不值得再问一次
+REPAIRABLE_CODES = frozenset(
+    {
+        "bad_op",
+        "unknown_object",
+        "bad_field",
+        "bad_value",
+        "out_of_range",
+        "duplicate_target",
+        "bad_item",
+        "duplicate_name",
+        "unknown_ref",
+        "bad_point",
+        "unknown_token",
+        "unknown_role",
+        "bad_ref",
+    }
+)
+MAX_REPAIR_OP_CHARS = 1500
+
+
+def repairable(unhandled: list) -> list[dict]:
+    """`validate_ops` 丢掉的条目里，改写法就能过的那几条（带着原操作）。"""
+    return [
+        u
+        for u in unhandled or []
+        if isinstance(u, dict)
+        and isinstance(u.get("op"), dict)
+        and u.get("code") in REPAIRABLE_CODES
+    ]
+
+
+def repair_block(kept: list, rejected: list[dict]) -> str:
+    """接在用户内容后的一段：上一版哪几条操作写法不对被丢掉、为什么，请改正后重给**完整**回包（含已通过的）。
+    只回显模型自己写的操作（不含用户数据以外的东西：画布内容本来就在提示里）。"""
+    lines = [
+        "<repair>",
+        f"上一版回包里有 {len(rejected)} 条操作写法不对、没有通过检查，已被丢掉。请对照操作说明与字段表改正写法，"
+        "重新给出完整回包：`ops` 写全这次要做的全部操作（包括下面「已通过」的那些），确实做不到的写进 `unhandled`。",
+        "已通过的操作：" + _clip(_dumps(kept), MAX_REPAIR_OP_CHARS * 4),
+        "没通过的操作：",
+    ]
+    for u in rejected:
+        hint = ve.error_hint({"code": u.get("code"), "field": u.get("field")})
+        lines.append(f"- {u.get('reason')}" + (f" {hint}" if hint else ""))
+        lines.append("  原写法：" + _clip(_dumps(u["op"]), MAX_REPAIR_OP_CHARS))
+    lines.append("</repair>")
+    return "\n".join(lines)
 
 
 def _drop_nulls(op: object) -> object:

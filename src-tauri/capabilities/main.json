@@ -26,6 +26,7 @@
     "allow-desktop-update-install",
     "allow-desktop-update-download",
     "allow-take-previous-exit",
+    "allow-take-pending-activate",
     "allow-current-engine-exit",
     "allow-current-fullscreen",
     "allow-screen-ppi",

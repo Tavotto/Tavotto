@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -224,13 +226,154 @@ def test_shell_page_carries_both_languages(page: str):
 @pytest.mark.parametrize("page", SHELL_PAGES)
 def test_shell_page_normalizes_locale_the_same_way(page: str):
     """
-    与 `web/src/i18n/locale.ts` / `src-tauri/src/i18n.rs` 同一条规则：只看主
-    子标签。三处任意一处走样，用户就会遇到「同一台机器上壳说英文、界面说中文」。
+    语言来源三档：壳带来的 `?lang=` > 系统语言 > zh-CN；页面文案只有中、英两份，
+    二档九门（以及任何没有自己那份文案的语言）显示英文——不是 `STRINGS[locale]` 取成
+    `undefined`、整页脚本在第一行文案处抛错。
     """
     text = (TAURI / "shell" / page).read_text(encoding="utf-8")
-    assert "primary === 'zh'" in text and "primary === 'en'" in text
     assert "q.get('lang')" in text, f"{page} 没有认壳带过来的 ?lang="
     assert "navigator.language" in text, f"{page} 没有系统语言这一档回退"
+    assert "const shown = STRINGS[locale] ? locale : 'en-US'" in text, f"{page} 没有退回英文文案"
+    # 文案、窗口按钮、lang 属性都按实际显示的那份取；只有 `locale` 本身（如 uiLang）才是用户的语言
+    assert not re.search(r"\b(?:STRINGS|WINCTL)\[locale\](?! \?)", text), (
+        f"{page} 还在用 locale 直接索引文案表：二档语言会取到 undefined"
+    )
+    assert "document.documentElement.lang = shown" in text
+
+
+# --------------------------------------------------------------------------- #
+# 语言标签规范化：严格同源（前端 normalizeLocale ↔ 壳 normalize ↔ 壳页面 pick() ↔
+# 后端 normalize_ui_locale），各侧都与同一份向量表比
+# --------------------------------------------------------------------------- #
+
+LOCALE_VECTORS = ROOT / "tests" / "golden" / "ui_locale_vectors.json"
+LOCALE_TS = ROOT / "web" / "src" / "i18n" / "locale.ts"
+
+
+def _vectors() -> dict:
+    return json.loads(LOCALE_VECTORS.read_text(encoding="utf-8"))
+
+
+def _pick_source(page: str) -> str:
+    """页面里 `const pick = (tag) => { … }` 那一段（按花括号配平截）。"""
+    text = (TAURI / "shell" / page).read_text(encoding="utf-8")
+    head = "const pick = (tag) => {"
+    assert text.count(head) == 1, f"{page} 里 pick() 的写法变了（或不止一个）"
+    start = text.index(head)
+    depth = 0
+    for i in range(start + len(head) - 1, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    raise AssertionError(f"{page} 的 pick() 花括号没配平")
+
+
+def test_locale_vectors_cover_every_locale_and_branch():
+    """向量表本身不能退化：十一门都要作为期望值出现，中文三条分支与「认不出」都要有。"""
+    g = _vectors()
+    ts = LOCALE_TS.read_text(encoding="utf-8")
+    names = []
+    for const in ("PRIMARY_LOCALES", "SECONDARY_LOCALES"):
+        m = re.search(rf"export const {const} = \[([^\]]*)\] as const", ts)
+        assert m, f"locale.ts 里找不到 {const}"
+        names += re.findall(r"'([\w-]+)'", m.group(1))
+    assert g["locales"] == names, "向量表的语言名单与前端 SUPPORTED_LOCALES 不一致"
+    want = {w for _, w in g["vectors"]}
+    assert set(g["locales"]) <= want, f"这些语言没有一条向量：{set(g['locales']) - want}"
+    assert None in want
+    zh = {t: w for t, w in g["vectors"] if t.strip().lower().startswith("zh")}
+    # Hans 压过台港澳地区、Hant 压过 CN、台港澳三地都在
+    assert zh.get("zh-Hans-TW") == "zh-CN" and zh.get("zh-Hant-CN") == "zh-TW"
+    assert {zh.get("zh-TW"), zh.get("zh-HK"), zh.get("zh-MO")} == {"zh-TW"}
+    tags = [t for t, _ in g["vectors"]]
+    assert len(tags) == len(set(tags)), "向量表里有重复的标签"
+
+
+def test_rust_normalize_is_checked_against_the_vectors():
+    """
+    Rust 那一侧的比对在 `i18n.rs` 的单测里（`cargo test`）；这里只看那条单测真的读的是这份
+    向量表，以及 `Locale::tag` 的名单与前端相同——Python 跑不了 Rust，但能看住它别悄悄换源。
+    """
+    src = _rs()
+    code = "\n".join(line.split("//")[0] for line in src.splitlines())
+    assert 'include_str!("../../tests/golden/ui_locale_vectors.json")' in code
+    body = src[src.index("pub fn tag(self)") :]
+    body = body[: body.index("\n    }\n")]
+    tags = re.findall(r'Locale::\w+ => "([\w-]+)"', body)
+    assert tags == _vectors()["locales"], "Locale::tag 的名单与前端 SUPPORTED_LOCALES 不一致"
+
+
+def test_backend_normalize_agrees_with_the_vectors():
+    from tavotto.engine.locales import UI_LOCALES, normalize_ui_locale
+
+    g = _vectors()
+    assert list(UI_LOCALES) == g["locales"]
+    bad = [(t, w, normalize_ui_locale(t)) for t, w in g["vectors"] if normalize_ui_locale(t) != w]
+    assert not bad, f"engine/locales.py 与向量表不一致：{bad}"
+
+
+def test_shell_pages_share_one_pick():
+    """三张壳页面的 pick() 逐字相同：改一张忘了另外两张，就是「启动画面英文、失败页中文」。"""
+    sources = {page: _pick_source(page) for page in SHELL_PAGES}
+    first = sources[SHELL_PAGES[0]]
+    for page, src in sources.items():
+        assert src == first, f"{page} 的 pick() 与 {SHELL_PAGES[0]} 不一样"
+
+
+@pytest.fixture(scope="module")
+def node() -> str:
+    exe = shutil.which("node")
+    if exe is None:
+        pytest.skip("没有 node")
+    return exe
+
+
+def _run_node(node: str, script: str, *flags: str) -> object:
+    out = subprocess.run(
+        [node, *flags, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.parametrize("page", SHELL_PAGES)
+def test_shell_page_pick_agrees_with_the_vectors(node: str, page: str):
+    """真跑页面里的 pick()，逐条与向量表比（判的是行为，不是源码里有没有某个子串）。"""
+    g = _vectors()
+    script = (
+        _pick_source(page)
+        + "\nconst vectors = "
+        + json.dumps(g["vectors"], ensure_ascii=False)
+        + "\nprocess.stdout.write(JSON.stringify(vectors.map(([t]) => pick(t))))\n"
+    )
+    got = _run_node(node, script)
+    bad = [(t, w, r) for (t, w), r in zip(g["vectors"], got, strict=True) if r != w]
+    assert not bad, f"{page} 的 pick() 与向量表不一致：{bad}"
+
+
+def test_frontend_normalize_agrees_with_the_vectors(node: str):
+    """前端 `normalizeLocale` 也对一遍同一份向量（node 22 直接剥类型跑 .ts；locale.ts 没有 import）。"""
+    g = _vectors()
+    script = (
+        f"const m = await import({json.dumps(LOCALE_TS.as_uri())})\n"
+        "const vectors = "
+        + json.dumps(g["vectors"], ensure_ascii=False)
+        + "\nprocess.stdout.write(JSON.stringify({locales: m.SUPPORTED_LOCALES,"
+        " got: vectors.map(([t]) => m.normalizeLocale(t))}))\n"
+    )
+    # 22.18 起剥类型默认开；显式带上旗标，22.6–22.17 也能跑
+    out = _run_node(node, script, "--experimental-strip-types", "--no-warnings")
+    assert out["locales"] == g["locales"]
+    bad = [(t, w, r) for (t, w), r in zip(g["vectors"], out["got"], strict=True) if r != w]
+    assert not bad, f"web/src/i18n/locale.ts 与向量表不一致：{bad}"
 
 
 def test_error_page_shows_the_raw_message_untranslated():

@@ -110,7 +110,8 @@ interface UpdateState {
   desktopCheckedAtMs: number | null
   /** 后台已下好、验过签、等着装的那一版（壳里留着包）；null = 没有 */
   desktopReady: { version: string; source: UpdateSource } | null
-  checkDesktop: () => Promise<void>
+  /** `retry`：用户手动点的检查，失败先静默重查一次（短延迟）再报；后台检查不传，失败不重试 */
+  checkDesktop: (opts?: { retry?: boolean }) => Promise<void>
   /** 后台下载 `desktopUpdate`（不安装）；失败静默：不写 desktopError，用户仍可手动下载 */
   downloadDesktopInBackground: () => Promise<void>
   installDesktop: () => Promise<void>
@@ -134,6 +135,9 @@ function attemptsOf(e: unknown): UpdateAttempt[] {
 export function autoDownloadOn(status: Pick<UpdateStatus, 'auto_download'> | null): boolean {
   return status?.auto_download === true
 }
+
+/** 手动检查失败后、自动重查一次之前等多久 */
+export const MANUAL_CHECK_RETRY_MS = 1500
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
   status: null,
@@ -253,11 +257,18 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     set({ dismissedVersion: version })
   },
 
-  checkDesktop: async () => {
+  checkDesktop: async (opts) => {
     if (get().desktopPhase !== 'idle') return
     set({ desktopPhase: 'checking', desktopError: null, desktopAttempts: [] })
     try {
-      const info = await checkDesktopUpdate(get().desktopReady?.version)
+      let info: DesktopUpdateInfo | null
+      try {
+        info = await checkDesktopUpdate(get().desktopReady?.version)
+      } catch (first) {
+        if (!opts?.retry) throw first
+        await new Promise((r) => setTimeout(r, MANUAL_CHECK_RETRY_MS))
+        info = await checkDesktopUpdate(get().desktopReady?.version)
+      }
       const ready = get().desktopReady
       set({
         // 壳在查到别的版本 / 没有新版时会丢掉旧包；这边同步，别留一个指着已丢的包的胶囊
@@ -382,7 +393,7 @@ export type NewerBuildOutcome = 'ready' | 'found' | 'none' | 'error'
  */
 export async function fetchNewerDesktopBuild(): Promise<NewerBuildOutcome> {
   const s = useUpdateStore.getState()
-  await s.checkDesktop()
+  await s.checkDesktop({ retry: true })
   let now = useUpdateStore.getState()
   if (now.desktopError) return 'error'
   if (!now.desktopUpdate) return 'none'

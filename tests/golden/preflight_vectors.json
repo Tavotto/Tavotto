@@ -34990,6 +34990,1896 @@
    ]
   },
   {
+   "name": "legend-handle-unique-match-color-mismatch",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_1",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 1
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#d62728",
+           "source": "#1f77b4"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "legend-handle-style-mismatch",
+     "severity": "warn",
+     "message": {
+      "key": "legendStyleMismatchColor",
+      "params": {
+       "label": "Sample B"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.legend.texts_1"
+     ],
+     "detail": {
+      "props": [
+       "color"
+      ],
+      "source_gid": "axes_0.lines_1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "legend-handle-unique-match-many",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_1",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 1
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#d62728",
+           "source": "#1f77b4"
+          },
+          {
+           "prop": "linestyle",
+           "legend": "--",
+           "source": "-"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "legend-handle-style-mismatch",
+     "severity": "warn",
+     "message": {
+      "key": "legendStyleMismatchMany",
+      "params": {
+       "label": "Sample B"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.legend.texts_1"
+     ],
+     "detail": {
+      "props": [
+       "color",
+       "linestyle"
+      ],
+      "source_gid": "axes_0.lines_1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "legend-handle-no-report",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_1",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 1
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": []
+        },
+        {
+         "gid": "axes_0.legend.texts_2",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_2",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 2
+         },
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#9467bd",
+           "source": "#ff7f0e"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_3",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_3",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 3
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "linewidth",
+           "legend": 1.0,
+           "source": 2.5
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_4",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_4",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 4
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#9467bd",
+           "source": "#ff7f0e"
+          }
+         ],
+         "legend_style_source": "axes_0.lines_1"
+        },
+        {
+         "gid": "axes_0.legend.texts_5",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_5",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 5
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": {
+          "prop": "color"
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "legend-handle-hidden-legend-no-report",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "visible",
+           "type": "bool",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_1",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 1
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#9467bd",
+           "source": "#ff7f0e"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "legend-handle-free-form",
+   "profile_id": "free-form-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_1",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "text",
+           "value": "Sample B"
+          }
+         ],
+         "legend_entry": {
+          "index": 1
+         },
+         "legend_proxy_source": "axes_0.lines_1",
+         "legend_proxy_mismatch": [
+          {
+           "prop": "color",
+           "legend": "#9467bd",
+           "source": "#ff7f0e"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "legend-handle-style-mismatch",
+     "severity": "warn",
+     "message": {
+      "key": "legendStyleMismatchColor",
+      "params": {
+       "label": "Sample B"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.legend.texts_1"
+     ],
+     "detail": {
+      "props": [
+       "color"
+      ],
+      "source_gid": "axes_0.lines_1"
+     }
+    }
+   ]
+  },
+  {
    "name": "relation-inferred-legacy-and-facts-no-report",
    "profile_id": "lab-publication-v1",
    "spec": {
@@ -46157,6 +48047,3028 @@
      ],
      "detail": {
       "lines": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-companion-scatter-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#D55E00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-companion-on-one-line-only-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-scatter-other-color-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#009e73"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#cc79a7"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-scatter-other-data-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "xx",
+            "shape": [
+             10,
+             2
+            ],
+            "finite": 20
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "yy",
+            "shape": [
+             10,
+             2
+            ],
+            "finite": 20
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-hidden-scatter-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-transparent-scatter-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 0.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 0.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-broken-line-finite-count-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "zz",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "ww",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-scatter-without-fingerprint-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-scatter-on-another-axes-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_1.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_1.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
      }
     }
    ]
@@ -68329,6 +73241,3238 @@
      },
      "object_ids": [
       "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "figure-font-same-family-no-claim",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "times new roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-postscript-name-folds",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "TimesNewRomanPSMT"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-differs",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "sans-serif",
+           "drawn_family": "Helvetica"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "sans-serif",
+           "drawn_family": "Helvetica"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "font-family-substituted",
+     "severity": "warn",
+     "message": {
+      "key": "fontFamilySubstitutedKnown",
+      "params": {
+       "family": "sans-serif",
+       "want": "Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p2"
+     ],
+     "gids": [
+      "axes_0.t0",
+      "axes_0.t1"
+     ],
+     "detail": {
+      "family": "sans-serif"
+     }
+    },
+    {
+     "id": "figure-font-inconsistent",
+     "severity": "warn",
+     "message": {
+      "key": "figureFontInconsistent",
+      "params": {
+       "families": "Helvetica、Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "p2"
+     ],
+     "gids": [],
+     "detail": {
+      "families": [
+       "Helvetica",
+       "Times New Roman"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-drawn-family-wins",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "sans-serif",
+           "drawn_family": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "font-family-substituted",
+     "severity": "warn",
+     "message": {
+      "key": "fontFamilySubstitutedKnown",
+      "params": {
+       "family": "sans-serif",
+       "want": "Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p2"
+     ],
+     "gids": [
+      "axes_0.t0"
+     ],
+     "detail": {
+      "family": "sans-serif"
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-generic-family-resolves-differently",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "DejaVu Serif"
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "DejaVu Serif"
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "Times New Roman"
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "Times New Roman"
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "figure-font-inconsistent",
+     "severity": "warn",
+     "message": {
+      "key": "figureFontInconsistent",
+      "params": {
+       "families": "DejaVu Serif、Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "p2"
+     ],
+     "gids": [],
+     "detail": {
+      "families": [
+       "DejaVu Serif",
+       "Times New Roman"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-generic-family-resolves-to-same-font",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "Times New Roman"
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "serif"
+          }
+         ],
+         "face": "Times New Roman"
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ],
+         "face": "Times New Roman"
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ],
+         "face": "Times New Roman"
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-majority-decides-panel-font",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t2",
+         "role": "axis_label",
+         "label": "axes_0.t2",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t3",
+         "role": "axis_label",
+         "label": "axes_0.t3",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Arial"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "font-family-substituted",
+     "severity": "warn",
+     "message": {
+      "key": "fontFamilySubstitutedKnown",
+      "params": {
+       "family": "Arial",
+       "want": "Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.t3"
+     ],
+     "detail": {
+      "family": "Arial"
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-three-panels-one-claim",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       60.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "pdf",
+      "rect_mm": [
+       70,
+       0,
+       60.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Arial"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "name": "p3",
+      "kind": "pdf",
+      "rect_mm": [
+       140,
+       0,
+       55.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "DejaVu Sans"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       60.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       70,
+       0,
+       60.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "type": "panel",
+      "rect_mm": [
+       140,
+       0,
+       55.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "font-family-substituted",
+     "severity": "warn",
+     "message": {
+      "key": "fontFamilySubstitutedKnown",
+      "params": {
+       "family": "Arial",
+       "want": "Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p2",
+      "p3"
+     ],
+     "gids": [
+      "axes_0.t0"
+     ],
+     "detail": {
+      "family": "Arial"
+     }
+    },
+    {
+     "id": "figure-font-inconsistent",
+     "severity": "warn",
+     "message": {
+      "key": "figureFontInconsistent",
+      "params": {
+       "families": "Arial、DejaVu Sans、Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "gids": [],
+     "detail": {
+      "families": [
+       "Arial",
+       "DejaVu Sans",
+       "Times New Roman"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "figure-font-unjudgeable-panels-excluded",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t1",
+         "role": "axis_label",
+         "label": "axes_0.t1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Times New Roman"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "p2",
+      "kind": "raster",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 2400,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "name": "p3",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Arial"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "manifest_borrowed": true
+     },
+     {
+      "id": "p4",
+      "name": "p4",
+      "kind": "pdf",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.t0",
+         "role": "axis_label",
+         "label": "axes_0.t0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "enum",
+           "value": "Arial"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": true
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p4",
+      "type": "panel",
+      "rect_mm": [
+       100,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": true
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p2"
+     ],
+     "gids": [],
+     "detail": {}
+    },
+    {
+     "id": "font-family-substituted",
+     "severity": "warn",
+     "message": {
+      "key": "fontFamilySubstitutedKnown",
+      "params": {
+       "family": "Arial",
+       "want": "Times New Roman"
+      }
+     },
+     "object_ids": [
+      "p3"
+     ],
+     "gids": [
+      "axes_0.t0"
+     ],
+     "detail": {
+      "family": "Arial"
+     }
+    },
+    {
+     "id": "overlap",
+     "severity": "warn",
+     "message": {
+      "key": "overlap",
+      "params": {}
+     },
+     "object_ids": [
+      "p2",
+      "p3"
+     ],
+     "gids": [],
+     "detail": {}
+    },
+    {
+     "id": "hidden",
+     "severity": "warn",
+     "message": {
+      "key": "hidden",
+      "params": {}
+     },
+     "object_ids": [
+      "p4"
      ],
      "gids": [],
      "detail": {}

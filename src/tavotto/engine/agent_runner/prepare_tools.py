@@ -39,6 +39,7 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .. import locales
 from ..fixtools import readscope
 from .tools import (
     CONVERT_LIMITS,
@@ -128,7 +129,7 @@ How to work:
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes), fix errors, then call check. check runs the script on the whole file
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
-   language of the user's request (what the table contains, what was dropped and why) and with `plot`: which columns
+   language of the user's request (what the table contains, what was dropped and why; say only what the table and `plot` really deliver) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
    "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). When the two
    columns you draw against each other are positions (a surface grid, a map, a two-parameter scan) and each position has one value,
@@ -146,14 +147,25 @@ that interface language instead.
 How to analyse (this decides what table you make; do it before writing any code):
 1. Say to yourself what the data is and which scientific question a researcher asks of it. If the user wrote a
    request, that is the question; otherwise take the most likely one for this kind of file.
-2. Choose the derived quantities that answer it. The raw columns are often only intermediate values (one row per
-   atom, per record, per instrument point). Whenever a script can compute something that says more than the raw
-   columns do (an aggregate per frame / per group, a statistic, a distribution, a peak, a fit, a normalised curve),
-   compute it: a table that merely copies raw columns is the last resort, not the default.
+2. Decide what kind of file it is.
+   - Raw records (one row per atom, per record, per instrument point; a trajectory, a log): choose the derived quantities
+     that answer the question and compute them in the script (an aggregate per frame / per group, a statistic, a
+     distribution, a peak, a fit, a normalised curve). A table that merely copies raw records is the last resort.
+   - A table a researcher already laid out (a spreadsheet with group names, replicate columns, mean and SD columns, a
+     gene x sample matrix): it is already the result. Keep its structure; only make it readable. Do NOT average the
+     replicates, do NOT drop error columns, do NOT merge blocks that sit side by side into one table, and do NOT add a
+     row-number column. Keep every replicate value (long format: one row per value, with a column for the group and one
+     for the replicate when the plot needs it), keep each SD / SEM column next to the value it belongs to, and keep a
+     matrix as a matrix (one row per row label, one column per sample). When a sheet holds several separate blocks,
+     use the one the request names; if it names none, ask_user which one instead of combining them.
 3. State the computation in the script: the formula, the reference (for example the mean plane), the units, the
    binning, which rows were excluded. Put the essentials in the summary of finish, so the researcher can check it.
-4. Keep the table small enough to read: one row per frame / time step / group / bin, not per atom or raw record.
-   Never invent a value: every number comes from the data or from a calculation written in the script.
+4. Axes: Tavotto draws every axis linear unless `plot.y_scale` is "log" in finish. For a logarithmic vertical axis,
+   keep the original column(s) in `y` and set `y_scale` to "log"; do not add log-transformed columns for that purpose.
+   If a plotting request cannot be met through `plot` (any other axis or style option), say so in the summary.
+   Never claim in the summary that something is drawn on a log axis (or in any other way) unless `plot` makes it so.
+5. For raw records, keep the table small enough to read: one row per frame / time step / group / bin, not per atom or
+   raw record. Never invent a value: every number comes from the data or from a calculation written in the script.
 
 Per kind of data (pick what fits, do not do all of it):
 - Molecular dynamics / LAMMPS dump or other trajectories (.lammpstrj, dump, xyz, XDATCAR, gro): one row per frame
@@ -168,10 +180,12 @@ Per kind of data (pick what fits, do not do all of it):
   the baseline is clearly there; keep the axis in the instrument's unit (2theta, cm^-1, nm, eV, deg C) and say so.
 - Time-series logs and thermo output (.log, .out, sensor and instrument logs): align the blocks, aggregate per step
   or time window (mean, min, max, last value), keep the unit of each column, drop headers and repeated sections.
-- Several files or repeated measurements of one thing: combine them, give mean and error (sd or sem; say which
-  and how many repeats) per x value instead of one curve per replicate.
-- A file with several blocks (multiple sample sections, several runs concatenated): split it into blocks first and
-  tag each row with its block, so the groups can be compared.
+- Several raw runs or files of one measurement: combine them, give mean and error (sd or sem; say which and how
+  many repeats) per x value instead of one curve per replicate. Not for a spreadsheet that already lays out its
+  replicate columns: keep those values (step 2), Tavotto draws the mean and error from them.
+- A raw file with several blocks (multiple sample sections, several runs concatenated): split it into blocks first and
+  tag each row with its block, so the groups can be compared. Separate blocks side by side in a spreadsheet are
+  separate tables (step 2), not groups of one table.
 When a quantity needs a choice the data cannot settle (which atoms are the surface, which column is the sample,
 which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
 when two readings would give a different scientific answer.
@@ -252,22 +266,39 @@ class PrepareHooks:
     #: "run_chars", "earlier"}`——候选里已有的 `prepare.py`（凭父进程给的 sha256 才放行）、已用掉的四个累计量（**不归零**：上限按整个任务算，
     #: 数据原文累计上限就是外发范围）、本任务里之前的用户请求（已经发给过同一个 AI）。没有 = 第一轮，行为与之前逐字相同
     resume: dict | None = None
-    #: 界面语言的代码（`PREPARE_LANGUAGES` 的键，如 `zh` / `en`；闭集外一律 None）：首条消息里多一行语言名，用户没写请求时模型按它写总结 / 提问 / 选项。
+    #: 界面语言的代码（`PREPARE_LANGUAGES` 的键，如 `zh` / `zh-TW` / `en`；闭集外一律 None）：首条消息里多一行语言名，用户没写请求时模型按它写总结 / 提问 / 选项。
     #: 只有语言代码，没有任何用户内容；没有 = 首条消息与之前逐字相同
     language: str | None = None
     #: 本轮的请求是默认那一句（用户没有写要求，例如选中文件后自动开始整理）：此时模型没有用户的原话可参照语言
     no_request: bool = False
 
 
-#: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）
-PREPARE_LANGUAGES = {"zh": "Simplified Chinese", "en": "English"}
+#: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）。
+#: 代码是主子标签，只有繁体中文用 `zh-TW`（简体仍是 `zh`）：两者同一主子标签，得分开
+PREPARE_LANGUAGES = {
+    "zh": "Simplified Chinese",
+    "zh-TW": "Traditional Chinese (Taiwan)",
+    "en": "English",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish (Spain)",
+    "fr": "French",
+    "de": "German",
+    "pt": "Brazilian Portuguese",
+    "ru": "Russian",
+    "it": "Italian",
+}
 
 
 def normalize_language(value: object) -> str | None:
-    """请求里的 `locale`（`zh-CN` / `en_US` / `zh`）→ 闭集里的语言代码；认不出 / 不是字符串 = None（不猜、不报错）。"""
+    """请求里的 `locale`（`zh-CN` / `en_US` / `zh-Hant-HK` / `ja`）→ 闭集里的语言代码；认不出 / 不是字符串 = None（不猜、不报错）。
+    归档只经 `locales.normalize_ui_locale`（与前端 `normalizeLocale` 严格同源）：繁体 → `zh-TW`，其余取界面语言的主子标签。"""
     if not isinstance(value, str) or len(value) > 16:
         return None
-    code = value.strip().lower().replace("_", "-").split("-")[0]
+    ui = locales.normalize_ui_locale(value)
+    if ui is None:
+        return None
+    code = "zh-TW" if ui == "zh-TW" else ui.split("-")[0]
     return code if code in PREPARE_LANGUAGES else None
 
 
@@ -969,13 +1000,17 @@ class DataPrepareToolset:
                             "value as `color` (for example the surface height): it is drawn as a colour map with a colour "
                             "bar. Never give a spatial coordinate as `x` with the height or another value as `y`: that "
                             "would be drawn as a scatter with a fit line, which means nothing for positions. Leave it out "
-                            "when unsure. A suggestion only; the user can change it.",
+                            'when unsure. `y_scale` (optional): "log" when the request asks for a logarithmic vertical axis; Tavotto then draws '
+                            "the `y` column(s) themselves on a log axis (do not take the logarithm of the data yourself for this), and "
+                            "falls back to a linear axis when any plotted value is zero or negative. Leave it out for a linear axis. "
+                            "A suggestion only; the user can change it.",
                             "properties": {
                                 "y": {"type": "array", "items": {"type": "string"}},
                                 "x": {"type": ["string", "null"]},
                                 "group": {"type": ["string", "null"]},
                                 "x_kind": {"type": "string", "enum": ["ordered", "measure"]},
                                 "color": {"type": ["string", "null"]},
+                                "y_scale": {"type": "string", "enum": ["linear", "log"]},
                             },
                         },
                     },

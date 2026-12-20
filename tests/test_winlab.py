@@ -1097,7 +1097,7 @@ def test_installer_check_upgrade_proves_one_install_and_the_state_key_survives()
     text = (WINLAB / "installer-check.ps1").read_text(encoding="utf-8")
     upgrade = text[text.index("if ($From) {\n    Emit 'version-changed'") :]
     for needle in (
-        "'uninstall-entry-single' ($entries.Count -eq 1)",
+        "'uninstall-entry-single' (($entries.Count -eq 1) -and $sameLoc)",
         "HKCU:\\Software\\Tavotto\\Tavotto",
         "'state-key-kept'",
     ):
@@ -5734,7 +5734,17 @@ def test_driver_reads_the_log_the_way_the_shell_does():
         "TAVOTTO_STARTUP_PHASE=warp-drive",
     )
     m = SF.read_markers(text, GOLDEN_SF)
-    assert m == {"phases": ["interpreter"], "last_phase": "interpreter", "kind": "dll_load"}
+    assert m == {
+        "phases": ["interpreter"],
+        "last_phase": "interpreter",
+        "kind": "dll_load",
+        "detail": None,
+    }
+    line = SF.EXPECT_DETAIL["data-corrupt"]
+    detail = GOLDEN_SF["detail_prefix"] + line
+    assert SF.read_markers(_log("TAVOTTO_STARTUP_ERROR=other", detail), GOLDEN_SF)["detail"] == line
+    twice = _log("TAVOTTO_STARTUP_ERROR=other", detail, "TAVOTTO_STARTUP_ERROR=other")
+    assert SF.read_markers(twice, GOLDEN_SF)["detail"] is None, "细节只属于最后那次异常"
     assert (
         SF.read_markers(_log("x", "TAVOTTO_STARTUP_PHASE=interpreter"), GOLDEN_SF)["kind"] == "none"
     )
@@ -5756,6 +5766,13 @@ def test_driver_reads_the_log_the_way_the_shell_does():
 )
 def test_driver_judges_each_fault_on_kind_exit_code_and_phase(scenario, markers, exit_code, want):
     assert SF.judge(scenario, markers, exit_code)[0] == want
+
+
+def test_driver_wants_the_exact_detail_for_a_corrupt_data_file():
+    m = {"kind": "other", "last_phase": "interpreter", "detail": SF.EXPECT_DETAIL["data-corrupt"]}
+    assert SF.judge("data-corrupt", m, 1)[0] == "passed"
+    assert SF.judge("data-corrupt", dict(m, detail=None), 1)[0] == "failed"
+    assert SF.judge("data-corrupt", dict(m, detail="Exception,-,-,-"), 1)[0] == "failed"
 
 
 def test_driver_never_aggregates_a_non_pass_into_passed():

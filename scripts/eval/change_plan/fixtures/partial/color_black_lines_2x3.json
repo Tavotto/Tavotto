@@ -1,0 +1,26 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_3.lines_0",
+     "prop": "color",
+     "value": "#000000"
+    },
+    {
+     "gid": "axes_3.lines_1",
+     "prop": "color",
+     "value": "#000000"
+    },
+    {
+     "gid": "axes_4.lines_0",
+     "prop": "color",
+     "value": "#000000"
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

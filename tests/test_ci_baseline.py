@@ -141,8 +141,9 @@ def test_the_real_ci_yml_yields_the_two_gates_and_their_closed_sets(live_workflo
     heavy = live_workflow["ci-integration-gate"]
     assert fast["name"] == "CI fast gate" and heavy["name"] == "CI integration gate"
     assert "backend-fast" in fast["needs"] and "backend-fast" not in heavy["needs"]
-    # 2026-09-25 从 40 抬到 60 止血（#636）；2026-10-09 套件继续变大、合并组每片实测近 60，再抬到 90
-    assert live_workflow["backend-fast"]["timeout_minutes"] == 90
+    # 2026-09-25 从 40 抬到 60 止血（#636）；2026-10-09 套件继续变大、合并组每片实测近 60，再抬到 90；
+    # 2026-12-17 分到 12 片后整 job 最长 43 分钟，加了整片会话上限 50 分钟，收回到 65（#3057）
+    assert live_workflow["backend-fast"]["timeout_minutes"] == 65
     # backend-platforms（macOS / Windows 各 8 片）同档：2026-10-10 Windows 单片贴着 60 被取消，抬到 90
     assert live_workflow["backend-platforms"]["timeout_minutes"] == 90
     # CI03a 起 matrix 是轴（python × shard），解析器回的是 {轴: 值}，不再是 include 列表
@@ -152,10 +153,10 @@ def test_the_real_ci_yml_yields_the_two_gates_and_their_closed_sets(live_workflo
     }
     # backend-fast 2026-11-24 起 12 片（10-24 起 6 片）、backend-platforms 2026-10-24 起 8 片；两个 job
     # 片数不必相同，理由见 docs/rules/ci/pytest-shards.md。
-    # backend-platforms 2026-11-24 起片数按系统分（include 形状）：Windows 16、macOS 8。
+    # backend-platforms 2026-11-24 起片数按系统分：Windows 16、macOS 8（2026-12-18 起轴 + exclude，解析器回展开后的格）。
     assert live_workflow["backend-platforms"]["matrix"] == [
-        {"os": "macos-latest", "shard": str(k), "of": "8"} for k in range(1, 9)
-    ] + [{"os": "windows-latest", "shard": str(k), "of": "16"} for k in range(1, 17)]
+        {"os": "macos-latest", "shard": str(k)} for k in range(1, 9)
+    ] + [{"os": "windows-latest", "shard": str(k)} for k in range(1, 17)]
 
 
 def test_sharded_display_names_map_back_to_the_job_id(live_workflow):

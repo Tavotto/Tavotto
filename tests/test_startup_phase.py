@@ -175,9 +175,76 @@ def test_mark_error_writes_one_line_only_for_the_desktop_sidecar(tmp_path, monke
     with open(log, "ab", buffering=0) as f:
         f.write(b"half a line")
         startupphase.mark_error(exc, fd=f.fileno())
-    lines = log.read_text("ascii").splitlines()
-    assert lines == ["half a line", ERROR_GOLDEN["marker_prefix"] + "module_missing"]
+    lines = [x for x in log.read_text("ascii").splitlines() if x]
+    assert lines == [
+        "half a line",
+        ERROR_GOLDEN["marker_prefix"] + "module_missing",
+        ERROR_GOLDEN["detail_prefix"] + "ModuleNotFoundError,-,-,-",
+    ]
     r, w = os.pipe()
     os.close(w)
     os.close(r)
     startupphase.mark_error(exc, fd=r)  # 已关闭的 fd：吞掉 OSError
+
+
+def test_detail_constants_are_the_golden_pair():
+    assert startupphase.DETAIL_PREFIX == ERROR_GOLDEN["detail_prefix"]
+    assert startupphase.DETAIL_EMPTY == ERROR_GOLDEN["detail_empty"]
+    assert startupphase.OS_ERROR_MAX == ERROR_GOLDEN["os_error_max"]
+    assert startupphase.MODULE_PATTERN == ERROR_GOLDEN["module_pattern"]
+    assert list(startupphase.EXCEPTION_NAMES) == ERROR_GOLDEN["exceptions"]
+    import builtins
+
+    assert all(issubclass(getattr(builtins, n), Exception) for n in ERROR_GOLDEN["exceptions"])
+
+
+def _in_module(name: str, source: str) -> BaseException:
+    """在名为 `name` 的模块里跑一段源码，拿到它抛的异常（回溯里的帧带那个模块名）。"""
+    return _raised(
+        lambda: exec(compile(source, "C:/Users/someone/x.py", "exec"), {"__name__": name})
+    )
+
+
+def test_detail_names_the_builtin_type_the_error_number_and_our_module_only():
+    e = _in_module("tavotto.engine.fake", "import json\njson.loads('secret')")
+    assert startupphase.error_detail(e) == "ValueError,-,-,tavotto.engine.fake", (
+        "json 的异常取最近的内置基类；最深的帧在 json 里，取最近的 Tavotto 模块"
+    )
+    assert startupphase.error_detail(_in_module("numpy.core", "raise MemoryError")) == (
+        "MemoryError,-,-,-"
+    ), "别人的模块名不写"
+    e = OSError(28, "No space left", "C:/Users/someone/secret.txt")
+    assert startupphase.error_detail(e) == "OSError,-,28,-"
+    e.winerror = 1455
+    assert startupphase.error_detail(e) == "OSError,1455,28,-"
+    for bad in (-2147024891, 100000, True, "5"):
+        e.winerror = bad
+        assert startupphase.error_detail(e) == "OSError,-,28,-", bad
+
+
+def test_detail_follows_an_explicit_cause_but_not_a_handled_context():
+    wrapped = _in_module(
+        "tavotto.engine.catalog",
+        "class CatalogError(Exception): pass\n"
+        "try:\n    int('x')\nexcept ValueError as e:\n    raise CatalogError('bad') from e",
+    )
+    assert startupphase.error_detail(wrapped) == "ValueError,-,-,tavotto.engine.catalog"
+    fallback = _in_module(
+        "tavotto.engine.catalog", "try:\n    {}['a']\nexcept KeyError:\n    raise RuntimeError('b')"
+    )
+    assert startupphase.error_detail(fallback) == "RuntimeError,-,-,tavotto.engine.catalog"
+
+
+def test_detail_never_raises_and_every_line_it_writes_fits_the_shell_shape():
+    class Nasty(OSError):
+        @property
+        def winerror(self):
+            raise RuntimeError("no")
+
+    import re
+
+    for exc in (Nasty("x"), KeyboardInterrupt(), _in_module("tavotto.Evil,x", "raise TypeError")):
+        line = startupphase.error_detail(exc)
+        name, win, err, mod = line.split(",")
+        assert name in ERROR_GOLDEN["exceptions"]
+        assert mod == "-" or re.match(ERROR_GOLDEN["module_pattern"], mod)

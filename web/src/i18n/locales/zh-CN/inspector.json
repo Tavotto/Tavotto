@@ -450,6 +450,10 @@
     "copyOf": "{{name}} 的副本"
   },
   "enum": {
+    "bbox_centering": {
+      "glyph": "按字形居中",
+      "layout": "按排版框"
+    },
     "arrowstyle": {
       "-": "无箭头",
       "->": "细箭头",
@@ -838,6 +842,7 @@
     "bar_width": "柱宽",
     "bar_thickness": "横向柱厚度",
     "bbox_alpha": "背景不透明度",
+    "bbox_centering": "框内上下居中",
     "bbox_edgecolor": "边框色",
     "bbox_facecolor": "背景色",
     "bbox_linewidth": "边框粗细",
@@ -1346,7 +1351,7 @@
     "pageWrite": "写回",
     "pagesLabel": "写回窗口的页",
     "readOnlyTitle": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
-    "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。生成图的脚本不会改动。",
+    "restoreBody": "恢复：在「写回记录」里回到任一版本，或从备份目录拷回。",
     "rewriting": "正在重新渲染…",
     "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
     "rerender": "重新渲染",

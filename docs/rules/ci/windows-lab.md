@@ -83,8 +83,9 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   驱动 `scripts/winlab/startup_fault_driver.py` 随被验提交走：把包整份拷进 run 目录、只在拷贝上动手，照壳的样子起 `Tavotto.exe --desktop-sidecar`
   （stdin 管道、stdout / stderr 一起进 `sidecar.log`、一次性配置 / 数据目录，遥测 / 期刊同步 / 诊断上传 / 联系作者硬关）。先跑 `baseline`：原样的包要起到
   `serving`，否则整次 `error`。`--mode` 闭集（`STARTUP_FAULT_MODES`，与驱动的 `MODES` 对拍）：`dll-corrupt` 改坏 `_lzma.pyd` 的 PE 头 → 期望 `dll_load`；
+  `data-corrupt` 把导入期要读的 `ai_catalog.json` 清零 → 期望 `other` 与精确的细节行（`SF.EXPECT_DETAIL`，TVD-T56B）；
   `kill-mid-import` 看到 `interpreter`、还没到 `imports_done` 时 TerminateProcess（退出码 1）→ 期望没有出错类别标记（`none`）、最后阶段 `interpreter`，
-  三次都没抓到导入窗口记 `skipped`；`deny-load` 给本账户在同一个 `.pyd` 上加拒绝读取 / 执行的 ACL → 期望 `dll_load`；`all` 依次三个。故障场景都要退出码 1。
+  三次都没抓到导入窗口记 `skipped`；`deny-load` 给本账户在同一个 `.pyd` 上加拒绝读取 / 执行的 ACL → 期望 `dll_load`；`all` 依次四个。故障场景都要退出码 1。
   日志按壳的同一条规则读（整行、闭集、取最后一个；闭集读 `tests/golden/desktop_startup_*.json`）。每个场景结束还原（ACL 先撤再删），拷贝在驱动 `finally` 与执行器两处删。
   壳把标记写进诊断包、救援页给哪句话由 `cargo test` 覆盖，不在冻结包上验；`os_policy` 要改系统配置，不模拟。新任务要先 `admin deploy-agent` 才生效。
 - 结果用 ADR 0131 的闭集，**任何非 passed 都不聚合成 passed**：skip 让结论降为 `skipped`；

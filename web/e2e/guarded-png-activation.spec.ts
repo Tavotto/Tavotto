@@ -328,9 +328,12 @@ async function openOriginalExport(page: Page, id: string, snapshot = false) {
   const scopeOriginal = dialog.locator('[data-onboarding-anchor="export-scope"] [data-value="original"]')
   if (await scopeOriginal.count()) await (await only(scopeOriginal)).click()
   // The displayed name is a stem; identity belongs to the actual source thumbnail and request.
-  await only(dialog.locator('[data-export-target]'))
+  // 标题下不再有对象头（2026-12-17）：对话框就绪的标志改认预览上方的尺寸
+  await only(dialog.locator('[data-export-preview-size]'))
   // 左栏大预览（对象头不再重复缩略图）：图带着图内修改（或在引擎里）时是引擎 SVG（`data-export-thumb="svg"`，
   // 身份由引擎渲染与下面的导出请求认），否则是磁盘原图的 <img>（身份认它 src 里的 id）。两种都只有一个、不能是占位
+  // 引擎重画 / 取图期间预览位置是占位（`none`），「正在加载预览…」标记在场；等它退场才读形态（Windows 冻结包上渲染更慢）
+  await expect(dialog.locator('[data-export-preview-status]')).toHaveCount(0)
   const thumb = await only(dialog.locator('[data-export-preview-stage] [data-export-thumb]'))
   const kind = await thumb.getAttribute('data-export-thumb')
   expect(['file', 'svg'], `缩略图形态 ${kind}`).toContain(kind)
@@ -1000,7 +1003,8 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   await expect(await only(object(page, 'a'))).toBeVisible({ timeout: 60_000 })
   await paintedOriginal(page, 'a', source.png)
   expect(traffic.requests).toEqual([])
-  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true })
+  // 整份相等（不用 toMatchObject）：多出 / 少了任何一项都该红；结构块开关（ADR 0245）在没写配置时是关的
+  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true, answer_blocks: false })
 
   // 1. Entering edit: the strict policy refuses (legend), the source-backed one finds a visible difference → the compare dialog.
   await (await only(object(page, 'a'))).click({ button: 'right' })
@@ -1011,7 +1015,7 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   const policies = traffic.requests.filter(r => r.request.patches.length === 0).map(r => r.request.source_policy)
   expect(policies.slice(0, 2)).toEqual([POLICY, SB_POLICY])
   await expect(page.getByRole('dialog')).toContainText(/\d% of pixels/)
-  await expect(page.getByRole('dialog')).toContainText('the original PNG is never changed')
+  await expect(page.getByRole('dialog')).toContainText('editing is based on the redraw')
   const left = await only(review.locator('[data-source-review-pane="original"] img'))
   const right = await only(review.locator('[data-source-review-pane="redrawn"] img'))
   expect(new URL((await left.getAttribute('src'))!, page.url()).pathname).toBe('/api/file')

@@ -12,9 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/store/actions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/actions')>()),
-  runManualSave: vi.fn(async () => {}),
+  runStatusSave: vi.fn(async () => {}),
 }))
-import { runManualSave } from '@/store/actions'
+import { runStatusSave } from '@/store/actions'
 import { literal } from '@/i18n'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type TextObject } from '@/types/document'
@@ -79,15 +79,18 @@ afterEach(async () => {
   setCurrentProjectId(null)
   useProjectStore.setState({ project: null })
   useDocumentStore.setState({ projectFolderMissingFor: null })
-  vi.mocked(runManualSave).mockClear()
+  vi.mocked(runStatusSave).mockClear()
 })
 
 describe('保存去向', () => {
-  it('没开项目：说「已保存在此电脑」，tooltip 说没有打开项目', async () => {
+  it('没开项目：字只说「已保存」，「在本机」交给 data-save-destination 与 tooltip', async () => {
     await render()
     expect(label().dataset.saveDestination).toBe('local')
-    expect(saveText().textContent).toContain('已保存在此电脑')
-    expect(label().title).toContain('给这一版起名字')
+    expect(saveText().textContent).toBe('已保存')
+    expect(label().title).toContain('已保存在本机')
+    // 读屏也要知道在本机：按钮带上整句 tooltip
+    expect(host.querySelector('[data-save-button]')!.getAttribute('aria-description')).toContain('已保存在本机')
+    expect(label().title).toContain('命名当前排版')
     expect(dot()).toBeNull()
   })
 
@@ -99,13 +102,13 @@ describe('保存去向', () => {
     expect(label().title).toContain('还没有存进项目')
   })
 
-  it('绑定且最新：「已保存到项目文件夹」，tooltip 给出 tavottofile 里的相对路径', async () => {
+  it('绑定且最新：「已保存到项目」，tooltip 给出 tavottofile 里的相对路径', async () => {
     setCurrentProjectId('p1')
     useProjectStore.setState({ project: { open: true, id: 'p1' } })
     setProjectFile({ projectId: 'p1', name: 'A', file: 'tavottofile/A.json', revision: 'r', dirty: false })
     await render()
     expect(label().dataset.saveDestination).toBe('project')
-    expect(saveText().textContent).toBe('已保存到项目文件夹')
+    expect(saveText().textContent).toBe('已保存到项目')
     expect(label().title).toContain('已保存到项目：tavottofile/A.json')
     expect(dot()).toBeNull()
   })
@@ -125,7 +128,7 @@ describe('保存去向', () => {
     expect(label().title).toContain('有未保存的改动')
   })
 
-  it('别的项目的绑定在这里不显示成「已保存到项目文件夹」', async () => {
+  it('别的项目的绑定在这里不显示成「已保存到项目」', async () => {
     setCurrentProjectId('p2')
     useProjectStore.setState({ project: { open: true, id: 'p2' } })
     setProjectFile({ projectId: 'p1', name: 'A', file: 'tavottofile/A.json', revision: 'r', dirty: true })
@@ -136,7 +139,7 @@ describe('保存去向', () => {
 })
 
 describe('项目文件夹不在原位（B4）', () => {
-  it('绑定且最新也不说「已保存到项目文件夹」：顶栏落到「项目文件夹不在原位」，自动展开说明与「重新选择文件夹」', async () => {
+  it('绑定且最新也不说「已保存到项目」：顶栏落到「项目文件夹不在原位」，自动展开说明与「重新选择文件夹」', async () => {
     setCurrentProjectId('p1')
     useProjectStore.setState({ project: { open: true, id: 'p1', autosave_into_project: true, writable: true } })
     setProjectFile({ projectId: 'p1', name: 'A', file: 'tavottofile/A.json', revision: 'r', dirty: false })
@@ -144,7 +147,7 @@ describe('项目文件夹不在原位（B4）', () => {
     await render()
     expect(label().dataset.docIssue).toBe('folder_missing')
     expect(label().textContent).toContain('项目文件夹不在原位')
-    expect(label().textContent).not.toContain('已保存到项目文件夹')
+    expect(label().textContent).not.toContain('已保存到项目')
     // 说明块自动展开（会丢编辑的那一档，与「保存失败」同级）：一句话 + 一个动作
     const action = document.body.querySelector<HTMLButtonElement>('[data-folder-missing-action]')
     expect(action?.textContent).toBe('重新选择文件夹')
@@ -164,16 +167,18 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
   const on = (id = 'p1') => useProjectStore.setState({ project: { open: true, id, autosave_into_project: true, writable: true } })
   const button = () => host.querySelector<HTMLButtonElement>('[data-save-button]')!
 
-  it('开着项目、还没写成过项目文件：说「已保存在此电脑」，不说「未存进项目」；tooltip 说 ⌘S 起名字', async () => {
+  it('开着项目、还没写成过项目文件：落定在本机，不说「未存进项目」；tooltip 说 ⌘S 起名字', async () => {
     setCurrentProjectId('p1')
     on()
     await render()
-    expect(saveText().textContent).toMatch(/保存在此电脑/)
-    expect(label().title).toContain('给这一版起名字')
+    expect(label().dataset.saveDestination).toBe('local')
+    expect(saveText().textContent).toMatch(/^已(于 .+ )?保存$/)
+    expect(label().title).toContain('已保存在本机')
+    expect(label().title).toContain('命名当前排版')
     expect(label().title).not.toContain('存进项目')
   })
 
-  it('绑定了：落定永远是「已保存到项目文件夹」，途中编辑不再变「未存进项目」、没有空心环；芯片可点（= 起名字）', async () => {
+  it('绑定了：落定永远是「已保存到项目」，途中编辑不再变「未存进项目」、没有空心环；芯片可点（= 冲刷，不弹命名框）', async () => {
     setCurrentProjectId('p1')
     on()
     setProjectFile({ projectId: 'p1', name: 'A', file: 'tavottofile/A.json', revision: 'r', dirty: false })
@@ -185,10 +190,10 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
     })
     expect(saveText().textContent).not.toBe('未存进项目')
     expect(dot()).toBeNull()
-    expect(label().title).toContain('给这一版起名字')
+    expect(label().title).toContain('命名当前排版')
     expect(button().getAttribute('aria-disabled')).toBeNull()
     await act(async () => button().click())
-    expect(runManualSave).toHaveBeenCalledTimes(1)
+    expect(runStatusSave).toHaveBeenCalledTimes(1)
   })
 
   it('写进项目连着失败：落到现有的「保存失败」档（带重试）；写成就恢复', async () => {
@@ -200,27 +205,29 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
     expect(pill?.textContent).toBe('保存失败')
     await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: null }))
     expect(host.querySelector('[data-doc-status-pill]')).toBeNull()
-    expect(saveText().textContent).toMatch(/保存在此电脑/)
+    expect(label().dataset.saveDestination).toBe('local')
+    expect(saveText().textContent).toMatch(/^已(于 .+ )?保存$/)
   })
 })
 
 describe('保存芯片是按钮：点击 = ⌘S（2026-10-22）', () => {
   const button = () => host.querySelector<HTMLButtonElement>('[data-save-button]')!
 
-  it('开着项目但没绑定：字说「未存进项目」，点击走 runManualSave（那里弹「存进项目」）', async () => {
+  it('开着项目但没绑定：字说「未存进项目」，点击走 runStatusSave（那里弹「存进项目」）', async () => {
     setCurrentProjectId('p1')
     useProjectStore.setState({ project: { open: true, id: 'p1' } })
     await render()
     expect(saveText().textContent).toBe('未存进项目')
     expect(button().getAttribute('aria-disabled')).toBeNull()
     await act(async () => button().click())
-    expect(runManualSave).toHaveBeenCalledTimes(1)
+    expect(runStatusSave).toHaveBeenCalledTimes(1)
   })
 
-  it('没开项目：字说「已保存在此电脑」，点击照样走 runManualSave', async () => {
+  it('没开项目、已落定：字说「已保存」，状态只报告、没有事可做（aria-disabled）', async () => {
     await render()
+    expect(button().getAttribute('aria-disabled')).toBe('true')
     await act(async () => button().click())
-    expect(runManualSave).toHaveBeenCalledTimes(1)
+    expect(runStatusSave).not.toHaveBeenCalled()
   })
 
   it('绑定且最新：aria-disabled，点击无副作用', async () => {
@@ -230,7 +237,7 @@ describe('保存芯片是按钮：点击 = ⌘S（2026-10-22）', () => {
     await render()
     expect(button().getAttribute('aria-disabled')).toBe('true')
     await act(async () => button().click())
-    expect(runManualSave).not.toHaveBeenCalled()
+    expect(runStatusSave).not.toHaveBeenCalled()
   })
 
   it('绑定且有改动：可点，点击写回项目文件', async () => {
@@ -240,6 +247,6 @@ describe('保存芯片是按钮：点击 = ⌘S（2026-10-22）', () => {
     await render()
     expect(saveText().textContent).toBe('未存进项目')
     await act(async () => button().click())
-    expect(runManualSave).toHaveBeenCalledTimes(1)
+    expect(runStatusSave).toHaveBeenCalledTimes(1)
   })
 })

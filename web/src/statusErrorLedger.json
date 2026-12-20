@@ -34,8 +34,8 @@
     {
       "file": "components/ExportDialog.tsx",
       "key": "revealFailed",
-      "count": 1,
-      "reason": "导出本身已成功，只是「在文件夹中显示」没打开；句子把完整路径写出来了，用户自己去找即可。"
+      "count": 2,
+      "reason": "导出本身已成功，只是「在文件夹中显示」没打开；句子把完整路径写出来了，用户自己去找即可。导出完成回执的「查看文件」失败时同理（2026-12-15）。"
     },
     {
       "file": "components/LayoutDialog.tsx",
@@ -101,7 +101,7 @@
       "file": "store/failureExit.ts",
       "key": "docBanner.updateCheckFailed",
       "count": 1,
-      "reason": "用户点的是「检查更新」，多半是网络不通；菜单项仍在，网络恢复后再点就是原动作，没有别的出路可给。"
+      "reason": "用户点的是「检查更新」，已自动重查一次仍没成（多半是网络不通）；菜单项仍在，稍后再点就是原动作，没有别的出路可给。"
     },
     {
       "file": "components/VersionDialog.tsx",
@@ -366,6 +366,12 @@
       "key": "fastEdit.figureMissing",
       "count": 1,
       "reason": "要打开 / 添加 / 拖入的图已不在素材清单里（被删或改名），原动作无从继续；素材库会随文件变化刷新，用户另选一张即可（三个入口经 reportFigureMissing 说同一句）。"
+    },
+    {
+      "file": "components/StatusBar.tsx",
+      "key": "literal()",
+      "count": 1,
+      "reason": "受管安装的「撤销」被拒（窗口已过 / 环境正被脚本使用）：句子本身指向设置里的包管理，那里可以逐个卸载；脚本跑完后胶囊仍在时也可再点撤销，不是死胡同（ADR 0239 D4-3）。"
     }
   ]
 }

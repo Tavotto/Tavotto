@@ -3,10 +3,14 @@ import { msg } from '@/i18n'
 import {
   EngineError,
   createChangePlan,
+  fetchAnswerBlocksEnabled,
   applyChangePlanScript,
   discardChangePlan,
+  supersedeChangePlan,
+  stopChangePlan,
   reportAgentPlanApplied,
   getChangePlan,
+  getChangePlanRelayOpen,
   reviseChangePlan,
   restoreChangePlanScript,
   undoChangePlanScript,
@@ -23,7 +27,7 @@ import { currentStandard } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
 import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
-import { writeChangePlanCache } from '@/lib/changePlanSwitch'
+import { changePlanEnabled, writeChangePlanCache } from '@/lib/changePlanSwitch'
 import type { ChangeGroup } from '@/lib/vectorChanges'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { isCanvasCovered } from './canvasCover'
@@ -137,6 +141,8 @@ export interface VectorHandle extends LayoutHandle {
   result?: VectorEditResult
   /** 按对象分组、翻成界面语言的改动清单（`lib/vectorChanges`）；空 = 退回显示后端的复述原文 */
   groups?: ChangeGroup[]
+  /** 没能照做的各条点名的对象叫法（与 `result.unhandled` 同序，null = 没点名）：那一行前面带上是谁 */
+  skipped?: (string | null)[]
   /** 模型给的全部补丁（第 6c 期：卡片按步勾选，取消某几步后用剩下的重算） */
   ops?: unknown[]
   /** 取消勾选后正在重算：「应用」先不可点、对比图跟着更新 */
@@ -192,6 +198,15 @@ export interface Fallthrough {
 }
 export const isFallthrough = (x: unknown): x is Fallthrough => typeof x === 'object' && x !== null && (x as Fallthrough).kind === 'fallthrough'
 
+/**
+ * 「改脚本来做」要不要也先出方案卡（ADR 0243 §七 28–29）：**发送 / 点击那一刻**问后端——「方案卡开关」开着、本次选的是内置 AI、
+ * 且服务器已打开自动接力（请求预算 > 0）才为 true。关着 / 自填连接 / 旧网关缺字段 / 读不到一律 false，保持今天直接改脚本的行为。
+ */
+export async function relayOpenNow(): Promise<boolean> {
+  if (!changePlanEnabled(useAiStore.getState().caps)) return false
+  return getChangePlanRelayOpen(currentRunSelection().connection)
+}
+
 export const ASSISTANT_FALLTHROUGH_CODES: ReadonlySet<string> = new Set([
   'change_plan_no_connection',
   'change_plan_unsupported_connection',
@@ -213,8 +228,14 @@ export interface PlanEntry {
   kind?: 'figure' | 'vector'
   /** 矢量编辑方案（`kind: 'vector'`）的内容与落地 / 重来 */
   vector?: VectorHandle
-  /** 助手来源：用户的原话（对话里的用户气泡；改动清单里这一组的标题） */
+  /** 助手来源：用户的原话（对话里的用户气泡；改动清单里这一组的标题）；脚本方案生成中追加过话的，是「原话；补充；补充」 */
   instruction?: string
+  /** 脚本方案生成中追加的话（ADR 0243 §六 24，按先后）：同一张卡接着转，`instruction` 已把它们接在原话后面 */
+  supplements?: string[]
+  /** 追加的话已发出、新一代还没回（防连发、期间不给「停止」）；回来 / 失败就清 */
+  superseding?: boolean
+  /** 点了「停止」、等脚本方案落成「未完成」卡或「已停止」（卡上的按钮换成「正在停止…」） */
+  stopping?: boolean
   /** 助手来源的改脚本后路（见 `ScriptFallback`） */
   fallback?: ScriptFallback
   /** 助手来源：已经把这条指令交给改脚本那条路了（卡上不再给「改脚本做剩下的」；全是要改脚本时卡只剩一行灰字） */
@@ -256,6 +277,8 @@ export interface PlanEntry {
   revising?: string
   /** 这次重改发出的批注（快照）：进行中的舞台标记与右栏按它画，新版到手时挂到那一版的 `fromNotes` 上 */
   revisingNotes?: PlanNote[]
+  /** 进行中的这次重改是「继续完成」（未完成的脚本方案，没有批注）：生成中的一句话换成「正在继续完成…」 */
+  continuing?: boolean
   /** 上一次按批注重改没成：稳定码（弹窗里一句灰字，下一次动作清掉） */
   reviseError?: PlanFailure
   request: PlanRequest
@@ -437,6 +460,19 @@ export const DATA_DECLINED = 'change_plan_script_data_declined'
 /** 这张卡上所有版本（含在途的那一版）的后端方案 id：放弃时一并收掉 */
 const allPlanIds = (e: PlanEntry): string[] => [...new Set([...versionsOf(e).map((v) => v.planId), ...(e.planId ? [e.planId] : []), ...(e.revising ? [e.revising] : [])])]
 
+/**
+ * 生成中、用户可以再补一句话的脚本方案（ADR 0243 §六 24）：助手来源的脚本方案、方案 id 已到手、没在停止 / 追加途中。
+ * 这样的卡不锁发送——话并入当前修改（`requestFromAssistant` → supersede）；别的生成中的方案仍锁发送。
+ */
+export const canSupplement = (e: PlanEntry): boolean =>
+  e.status === 'generating' && e.from === 'assistant' && e.request.mode === 'script' && !!e.planId && !e.stopping && !e.superseding && e.revising === undefined
+
+/** 生成中的脚本方案卡上的「停止」：同样只对助手来源的脚本方案、方案 id 已到手（追加途中等新一代回来再给） */
+/** 与后端 `changeplan.MAX_INSTRUCTION_CHARS` 同值：合并后的话再长就不写回请求 */
+const MAX_SUPPLEMENTED = 2000
+
+export const canStopPlan = (e: PlanEntry): boolean => e.status === 'generating' && e.request.mode === 'script' && !!e.planId && !e.superseding && e.revising === undefined
+
 interface ChangePlanState {
   entries: Record<string, PlanEntry>
   /** 创建顺序（旧 → 新） */
@@ -467,7 +503,8 @@ interface ChangePlanState {
   /** 把这条助手指令交给现有的改脚本路径（`aiStore.start`）：「改脚本做剩下的」/ 全部都要改脚本时自动续走 / 失败后的「改脚本做」 */
   /** 助手来源：把这条指令转给画布矢量那条路（用户点「改在画布上加」；选区里没有矢量对象也能走）→ 是否发出去了 */
   runCanvasAnnotate: (key: string) => boolean
-  runScript: (key: string, opts?: { legacyOnly?: boolean }) => Promise<boolean>
+  /** `legacyOnly` = 直接改脚本（不出方案卡）；`unlessRelay` = 但接力已打开时仍先出方案卡（额度失败卡的「改脚本来做」） */
+  runScript: (key: string, opts?: { legacyOnly?: boolean; unlessRelay?: boolean }) => Promise<boolean>
   /** 失败后「重试」/ 图改过后「重新生成」：用同一份请求再来一份，旧卡换成新卡 */
   /** `acceptSourceDiffers`：按脚本当前输出继续（带上后端回的那一对摘要）；缺省 = 原请求再来一次 */
   regenerate: (key: string, opts?: { acceptSourceDiffers?: { file: string; script: string } }) => Promise<string | null>
@@ -508,8 +545,12 @@ interface ChangePlanState {
   /** 冲突卡（生成期间脚本被改过）上的「恢复到开始前的版本」：用户点了才按起跑快照还原，脚本之后又变了就拒绝 */
   restoreScript: (key: string) => Promise<boolean>
   discard: (key: string) => void
+  /** 停止一张生成中的脚本方案（ADR 0243 §六 24）：同一张卡继续轮询到终态（有改动 = 未完成卡，没有 = 已停止） */
+  stop: (key: string) => Promise<void>
   /** 高级版：按批注重改，同一张卡出下一版（出好后自动切到新版） */
   revise: (key: string) => Promise<ReviseResult>
+  /** 未完成的脚本方案（接力停下只做完一部分）上的「继续完成」：同一张卡出下一版，指令由后端按存着的原话；重复点击去重 */
+  continueScript: (key: string) => Promise<ReviseResult>
   /** 弹窗里切到某一版（各版的勾选各记各的） */
   setViewVersion: (key: string, planId: string) => void
   saveNote: (key: string, note: PlanNote) => void
@@ -522,8 +563,12 @@ interface ChangePlanState {
 }
 
 const POLL_MS = 1200
-const POLL_MAX_MS = 4 * 60 * 1000
-const POLL_ERRORS_MAX = 3
+/** 轮询出错（断线、代理页）= 暂时不知道结果：从 1 s 起翻倍退避、上限 30 s，一直重连同一个任务（ADR 0243 §六 22） */
+const POLL_RETRY_MIN_MS = 1000
+const POLL_RETRY_MAX_MS = 30 * 1000
+export const pollRetryDelay = (errors: number) => Math.min(POLL_RETRY_MAX_MS, POLL_RETRY_MIN_MS * 2 ** Math.max(0, errors - 1))
+/** 绝对安全上限（防无限轮询，不是等待上限）：后端任务仍在跑就一直等，只有它回终态才结束；到这个上限才落成本地超时码 */
+const POLL_MAX_MS = 2 * 60 * 60 * 1000
 /** 本地的轮询超时码：文案复用「生成失败」 */
 export const POLL_TIMEOUT = 'change_plan_poll_timeout'
 
@@ -643,7 +688,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return { entries: rest, order: s.order.filter((k) => k !== key), dialogKey: s.dialogKey === key ? null : s.dialogKey }
     })
   const fail = (key: string, code: string, params?: Record<string, unknown>) =>
-    patch(key, { status: 'failed', failure: { code, params } })
+    patch(key, { status: 'failed', failure: { code, params }, stopping: undefined, superseding: undefined })
 
   /**
    * Agent 建议卡落定后告诉后端勾了哪几项（图内的已写进文档，脚本的交回 Agent；`suggest_status` 据此回 `by: desktop`）。先落定的赢：
@@ -725,12 +770,12 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     const alive = () =>
       guard.still() && (adding ? get().entries[key]?.adding === planId : revising ? get().entries[key]?.revising === planId : get().entries[key]?.planId === planId && get().entries[key]?.status === 'generating')
     // 续改没成：旧版原样留着，弹窗里一句灰字
-    const failRevise = (code: string, params?: Record<string, unknown>) => patch(key, { revising: undefined, revisingNotes: undefined, reviseError: { code, params } })
+    const failRevise = (code: string, params?: Record<string, unknown>) => patch(key, { revising: undefined, revisingNotes: undefined, continuing: undefined, reviseError: { code, params } })
     // 再加一条没成：已有的待办卡原样留着，行尾一句灰字
     const failAdd = (code: string) => patch(key, { adding: undefined, addingText: undefined, addError: { code } })
     const failed = (code: string, params?: Record<string, unknown>) => (adding ? failAdd(code) : revising ? failRevise(code, params) : fail(key, code, params))
     while (alive()) {
-      await sleep(POLL_MS)
+      await sleep(errors ? pollRetryDelay(errors) : POLL_MS)
       if (!alive()) return
       if (Date.now() - t0 > POLL_MAX_MS) return failed(POLL_TIMEOUT)
       let view
@@ -740,9 +785,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       } catch (err) {
         if (!alive()) return
         const code = err instanceof EngineError ? err.code : ''
-        // 方案没了（过期 / 被放弃）是终态；其余（断线、代理页）容忍几次再说失败
+        // 方案没了（后端 404 `change_plan_unknown`：过期 / 被放弃）是终态；其余（断线、代理页、5xx）只表示暂时不知道，
+        // 退避后重连同一个任务 id——后端任务还在跑、在计费，绝不重新发起，也不判失败
         if (code === 'change_plan_unknown') return failed(code)
-        if (++errors >= POLL_ERRORS_MAX) return failed('change_plan_failed')
+        errors++
         continue
       }
       if (!alive()) return
@@ -753,6 +799,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         continue
       }
       if (view.state === 'failed') {
+        // 旧一代被同一张卡的新一代接管（ADR 0243 §六 24）：追加请求的回包还在路上时旧任务先收了尾——不是失败，接着等；
+        // 回包到手后 `planId` 换成新的，这一轮轮询自己停（`alive()`）
+        if (!revising && !adding && view.code === 'change_plan_superseded' && e?.superseding) continue
         // 助手来源：这条路不适用（线程里才解析出连接不支持结构化调用 / 没连上……）与同步被拒同一处理——不留失败卡，
         // 接着走现有的改脚本路径，用户的指令照旧交给 Agent（出的是改脚本那一轮自己的结果 / 错误卡）
         if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
@@ -796,7 +845,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           const e0 = get().entries[key] ?? e
           const prev = versionsOf(e0).map((v) => (v.planId === e0.planId ? { ...v, unchecked: e0.unchecked, answers: e0.answers } : v))
           const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan), answers: {}, ...(e0.revisingNotes?.length ? { fromNotes: e0.revisingNotes } : {}) }
-          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
+          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, continuing: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
         }
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
@@ -846,6 +895,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         unchecked: initialUnchecked(plan),
         beforeSrc: src(plan.preview.before),
         afterSrc: src(plan.preview.after),
+        stopping: undefined,
         ...(view.code === 'change_plan_empty' && !todoPlan
           ? { status: 'failed' as const, failure: { code: 'change_plan_empty' } }
           : { status: 'ready' as const, failure: undefined }),
@@ -950,6 +1000,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return key
     }
     try {
+      // 提问回答用结构块（ADR 0245）：开关开着才要；脚本方案与「写成待办」不要（后端也只在首版助手方案上用）
+      const blocks = assistant && req.mode !== 'script' && req.intent !== 'todos' && (await fetchAnswerBlocksEnabled())
+      // 等开关的这一下可能换了项目 / 卡被撤：发请求前再核一次（`changePlanFetch` 按发送时的项目解析，晚核就发到别的项目去了）
+      if (!guard.still() || !get().entries[key]) return key
       const task = await createChangePlan({
         id: panel.fileId,
         patches: panel.overrides,
@@ -961,6 +1015,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
               ...(req.mode === 'script' ? { mode: 'script' as const } : req.previousTurn ? { previous_turn: req.previousTurn } : {}),
               // 出版标准只给方案模型；脚本方案（mode: script）后端不收这一项
               ...(req.mode === 'script' ? {} : { standard: currentStandard(panelId) }),
+              ...(blocks ? { answer_blocks: true } : {}),
             }
           : req.scriptFrom
             ? { source: 'review' as const, mode: 'script' as const, from_plan: req.scriptFrom.plan_id, comment_ids: req.scriptFrom.comment_ids }
@@ -1022,6 +1077,39 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     }
   }
 
+  /**
+   * 生成中的脚本方案卡上再说一句（ADR 0243 §六 24）：调 supersede，**同一张卡**换上新一代的 `planId` 继续轮询；
+   * 卡上的原话换成「原话；补充」。→ 卡的键；没发出去（项目换了 / 后端不收：已经收尾、别的会话占着脚本……）→ null，输入框里的话原样留着。
+   */
+  const supplementScript = async (e: PlanEntry, text: string): Promise<string | null> => {
+    const key = e.key
+    const guard = captureProjectEpoch()
+    if (!e.planId || guard.pj !== e.pj) return null
+    patch(key, { superseding: true })
+    try {
+      const task = await supersedeChangePlan(e.planId, { instruction: text, id: e.fileId, ...currentRunSelection(), client_request_id: newRequestId() })
+      const cur = get().entries[key]
+      if (!guard.still() || !cur) return key
+      const shown = `${cur.instruction ?? cur.request.instruction ?? ''}；${text}`
+      const asked = `${cur.request.instruction ?? ''}；${text}`
+      patch(key, {
+        planId: task.plan_id,
+        supplements: [...(cur.supplements ?? []), text],
+        instruction: shown,
+        // 「重新生成」按合并后的话再来（超出后端上限就不动，仍是原话）
+        request: { ...cur.request, ...(asked.length <= MAX_SUPPLEMENTED ? { instruction: asked } : {}) },
+        ...(cur.fallback && asked.length <= MAX_SUPPLEMENTED ? { fallback: { ...cur.fallback, prompt: asked } } : {}),
+        phase: undefined,
+        superseding: undefined,
+      })
+      void poll(key, task.plan_id, guard)
+      return key
+    } catch {
+      if (get().entries[key]) patch(key, { superseding: undefined })
+      return null
+    }
+  }
+
   return {
     entries: {},
     order: [],
@@ -1051,12 +1139,18 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     },
 
     requestFromAssistant: async (panelId, req, fallback) => {
+      // 这张图上有一份生成中的脚本方案：这句话并入它（ADR 0243 §六 24）——同一张卡接着转，不出第二张；
+      // 不满足补充条件的在途方案（图内方案、审阅来源的脚本方案、停止 / 追加途中）照旧不再起第二份
+      const running = get().order.map((k) => get().entries[k]).find((x) => x?.panelId === panelId && x.status === 'generating')
+      if (running && canSupplement(running) && !pending.has(panelId)) return supplementScript(running, req.instruction)
       // 同一时刻只发一份（与审阅来源共用这把门）；同一张图已有在途方案时不再起第二份
       const busy = get().order.some((k) => get().entries[k]?.panelId === panelId && get().entries[k]?.status === 'generating')
       if (busy || pending.has(panelId)) return null
       pending.add(panelId)
       try {
-        const out = await start(panelId, req, fallback, false)
+        // 超过图内方案上限的长请求（只在自动接力打开时才会走到这里）：直接出脚本方案，不先发一次注定被拒的图内方案请求
+        const long = typeof req.instruction === 'string' && req.instruction.length > MAX_ASSISTANT_INSTRUCTION
+        const out: string | null | Fallthrough = long ? { kind: 'fallthrough', code: 'invalid_change_plan' } : await start(panelId, req, fallback, false)
         if (!isFallthrough(out)) return out
         // 连接本身用不了：脚本方案同样要模型，走不通——直接落回旧路径，不发注定失败的脚本方案请求
         if (CONNECTION_UNUSABLE_CODES.has(out.code)) return out
@@ -1097,6 +1191,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     },
 
     runScript: async (key, opts) => {
+      // 额度失败卡的「改脚本来做」：接力已打开就也先出方案卡（点应用才写），没打开保留 #2975 的直接改脚本退路
+      if (opts?.legacyOnly && opts.unlessRelay && (await relayOpenNow())) opts = { ...opts, legacyOnly: false }
       const e = get().entries[key]
       // 审阅来源：只能由用户点按钮走到这里（没有任何自动续走），交给「审阅意见 → 脚本方案」
       if (e && e.from !== 'assistant' && !isCanvasPlan(e)) return runReviewScript(key)
@@ -1540,6 +1636,21 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return true
     },
 
+    stop: async (key) => {
+      const e = get().entries[key]
+      if (!e || !e.planId || !canStopPlan(e) || e.stopping) return
+      const guard = captureProjectEpoch()
+      if (guard.pj !== e.pj) return
+      patch(key, { stopping: true })
+      try {
+        await stopChangePlan(e.planId)
+      } catch (err) {
+        if (!get().entries[key]) return
+        // 任务已经落定（`change_plan_unknown`）：轮询自己会读到结果；别的失败（断线）= 没停成，按钮回来可以再点
+        if (!(err instanceof EngineError && err.code === 'change_plan_unknown')) patch(key, { stopping: undefined })
+      }
+    },
+
     discard: (key) => {
       const e = get().entries[key]
       if (!e) return
@@ -1605,6 +1716,30 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           return 'failed'
         }
         patch(key, { revising: undefined, revisingNotes: undefined, reviseError: { code, params: err instanceof EngineError ? err.params : undefined } })
+        return 'failed'
+      }
+    },
+
+    continueScript: async (key) => {
+      const e = get().entries[key]
+      if (!e || !e.planId || e.status !== 'ready' || e.agent || e.plan?.kind !== 'script' || !e.plan.incomplete) return 'failed'
+      if (e.revising !== undefined) return 'busy'
+      const guard = captureProjectEpoch()
+      patch(key, { revising: '', revisingNotes: undefined, continuing: true, phase: undefined, reviseError: undefined })
+      try {
+        const task = await reviseChangePlan(e.planId, { continue: true, client_request_id: newRequestId(), ...currentRunSelection() })
+        if (!guard.still() || !get().entries[key]) return 'failed'
+        if ('ok' in task) {
+          patch(key, { revising: undefined, continuing: undefined, reviseError: { code: 'not_licensed' } })
+          return 'not_licensed'
+        }
+        patch(key, { revising: task.plan_id })
+        void poll(key, task.plan_id, guard, 'revise')
+        return 'started'
+      } catch (err) {
+        if (!guard.still() || !get().entries[key]) return 'failed'
+        const code = err instanceof EngineError && err.code ? err.code : 'change_plan_failed'
+        patch(key, { revising: undefined, continuing: undefined, reviseError: { code, params: err instanceof EngineError ? err.params : undefined } })
         return 'failed'
       }
     },

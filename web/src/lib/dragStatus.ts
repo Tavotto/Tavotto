@@ -1,4 +1,5 @@
 import { msg, type UiMessage } from '@/i18n'
+import { formatFixed, localizeDecimal } from '@/i18n/format'
 import type { DragStatus } from '@/store/interactionStore'
 import { ALT } from '@/lib/utils'
 import { round1 } from '@/lib/units'
@@ -11,6 +12,13 @@ import type { PadEdgeState } from '@/lib/framePad'
  */
 const cb = (key: string, values?: Record<string, unknown>): UiMessage =>
   msg(`contextBar.${key}`, values, 'workspace')
+
+/**
+ * 读数里的数：一位小数（`round1`），小数点跟界面语言走（德法西意葡俄是「12,5」）。
+ * `fixed1` 总写一位小数（「12.0」），`num1` 整数不带「.0」——两种写法与改之前逐字节相同，只换小数点。
+ */
+const fixed1 = (v: number): string => formatFixed(round1(v), 1)
+const num1 = (v: number): string => localizeDecimal(String(round1(v)))
 
 type Box = DragStatus['box']
 
@@ -31,8 +39,8 @@ export function scaleDragStatus(i: {
     i.fromPt != null && i.toPt != null
       ? cb('layoutScalePtFull', {
           ...pct,
-          ptFrom: round1(i.fromPt).toFixed(1),
-          ptTo: round1(i.toPt).toFixed(1),
+          ptFrom: fixed1(i.fromPt),
+          ptTo: fixed1(i.toPt),
         })
       : cb('layoutScale', pct)
   const detail =
@@ -61,7 +69,7 @@ export function cropDragStatus(i: {
   box: Box
 }): DragStatus {
   const side = cb(SIDE_KEY[i.side])
-  const mm = round1(i.mm).toFixed(1)
+  const mm = fixed1(i.mm)
   switch (i.state) {
     case 'full':
       return {
@@ -95,8 +103,8 @@ export function edgeGrowDragStatus(i: {
   return {
     tone: 'normal',
     main: cb(horizontal ? 'layoutGrowWidth' : 'layoutGrowHeight', {
-      from: String(round1(i.from[axis])),
-      to: String(round1(i.to[axis])),
+      from: num1(i.from[axis]),
+      to: num1(i.to[axis]),
     }),
     detail: cb('frameCornerDetail'),
     box: i.box,
@@ -116,8 +124,8 @@ export function framePadDragStatus(i: {
   box: Box
 }): DragStatus {
   const side = cb(SIDE_KEY[i.side])
-  const mm = String(round1(i.mm))
-  const size = cb('frameCanvasSize', { w: String(round1(i.canvas[0])), h: String(round1(i.canvas[1])) })
+  const mm = num1(i.mm)
+  const size = cb('frameCanvasSize', { w: num1(i.canvas[0]), h: num1(i.canvas[1]) })
   const withCol = (m: UiMessage): UiMessage => (i.col ? cb('frameWithCol', { base: m, col: i.col }) : m)
   switch (i.state) {
     case 'grow':
@@ -147,8 +155,8 @@ export function frameEdgeResizeDragStatus(i: {
   const horizontal = i.side === 'l' || i.side === 'r'
   const axis = horizontal ? 0 : 1
   const base = cb(horizontal ? 'layoutGrowWidth' : 'layoutGrowHeight', {
-    from: String(round1(i.from[axis])),
-    to: String(round1(i.to[axis])),
+    from: num1(i.from[axis]),
+    to: num1(i.to[axis]),
   })
   return {
     tone: 'normal',
@@ -172,7 +180,7 @@ export function frameCornerDragStatus(i: {
   square?: boolean
   box: Box
 }): DragStatus {
-  const f = (v: number) => String(round1(v))
+  const f = num1
   const main = i.free
     ? cb('frameCornerFree', { fw: f(i.from[0]), fh: f(i.from[1]), tw: f(i.to[0]), th: f(i.to[1]) })
     : cb('frameCornerUniform', { from: f(i.from[0]), to: f(i.to[0]) })

@@ -1,4 +1,4 @@
-//! 桌面壳自己那点用户可见文案的两套翻译（原生菜单 + 启动失败）。
+//! 桌面壳自己那点用户可见文案（原生菜单 + 启动失败），以及壳认得的界面语言。
 //!
 //! 为什么这些字符串不复用前端的 JSON：原生菜单由 Rust 在 webview 起来**之前**
 //! 就建好了（macOS 的菜单栏一直在那儿），那时既没有 i18next 实例也没有页面。
@@ -7,43 +7,99 @@
 //! `tests/test_desktop_i18n.py` 看护两侧对得上：撤销/重做/导出这几条菜单与
 //! 界面必须说同一个词，英文表里不许残留中文。
 //!
+//! 语言与文案是两回事：
+//!   - **语言**（`Locale`）与前端同一份名单，十一门：一档 zh-CN / en-US，二档 ja-JP / ko-KR /
+//!     zh-TW / es-ES / fr-FR / de-DE / pt-BR / ru-RU / it-IT（`web/src/i18n/locale.ts`）。壳必须
+//!     认得每一门：`set_menu_locale` 认不出就报错、不写 `menu-locale`，下次启动落地 URL 就带不上
+//!     `?lang=`，端口一换（ADR 0108）用户选的语言就丢了。
+//!   - **文案**（`ShellText`）目前只有中、英两张表。二档第一期原生菜单与失败文案先用英文表
+//!     （`text`），但选择照样记下、照样经 `?lang=` 交给前端和 splash / error 页。
+//!
 //! 语言从哪儿来（见 `read_locale`）：
 //!   ① 上次前端报上来的那个，落在应用配置目录里的 `menu-locale`；
-//!   ② 读不到（首启）就按**系统语言**——zh* → zh-CN、en* → en-US、
-//!     其他语言 → en-US（与前端 `detectLocale` 同一条规则，审计 P1-02：
-//!     日语/法语系统的第一屏菜单不该是简体中文）；
+//!   ② 读不到（首启）就按**系统语言**——认得的十一门之一就用它（ja → ja-JP，菜单暂为英文、
+//!     界面是日文），认不出的第三门语言 → en-US（与前端 `detectLocale` 同一条规则，审计 P1-02：
+//!     非中文系统的第一屏菜单不该是简体中文）；
 //!   ③ 连系统语言都取不到才落回 zh-CN。
 //! 前端每次 i18n 就绪或用户切语言都会 invoke `set_menu_locale`，Rust 重建菜单
 //! 并把新值写回文件，所以此后每一次启动都是用户实际用的那门语言。
 
 use std::path::PathBuf;
 
-/// 与 `web/src/i18n/locale.ts` 的 `SUPPORTED_LOCALES` 同一集合。
+/// 与 `web/src/i18n/locale.ts` 的 `SUPPORTED_LOCALES` 同一集合（一档两门 + 二档九门）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Locale {
     ZhCn,
     EnUs,
+    JaJp,
+    KoKr,
+    ZhTw,
+    EsEs,
+    FrFr,
+    DeDe,
+    PtBr,
+    RuRu,
+    ItIt,
 }
 
 pub const DEFAULT_LOCALE: Locale = Locale::ZhCn;
 
 impl Locale {
+    /// BCP-47 标签，与前端 `Locale` 的字面量逐字相同（`menu-locale` 文件、`?lang=` 都写它）。
     pub fn tag(self) -> &'static str {
         match self {
             Locale::ZhCn => "zh-CN",
             Locale::EnUs => "en-US",
+            Locale::JaJp => "ja-JP",
+            Locale::KoKr => "ko-KR",
+            Locale::ZhTw => "zh-TW",
+            Locale::EsEs => "es-ES",
+            Locale::FrFr => "fr-FR",
+            Locale::DeDe => "de-DE",
+            Locale::PtBr => "pt-BR",
+            Locale::RuRu => "ru-RU",
+            Locale::ItIt => "it-IT",
         }
     }
 }
 
-/// BCP-47 → 支持的语言，规则与 `web/src/i18n/locale.ts` 的 `normalizeLocale`
-/// 严格同源：只看主子标签，`zh*` → zh-CN、`en*` → en-US，其余认不出（None）。
+/// BCP-47 → 支持的语言。
+///
+/// **严格同源**：与 `web/src/i18n/locale.ts` 的 `normalizeLocale`、`src-tauri/shell/{splash,error,connect}.html`
+/// 的 `pick()`、`engine/locales.py` 的 `normalize_ui_locale` 逐分支一致；向量表
+/// `tests/golden/ui_locale_vectors.json` 两侧各读一遍（本文件单测 + `tests/test_desktop_i18n.py`）。
+/// 规则：去首尾空白、小写、`_` → `-`、按 `-` 切开；主子标签 `zh`：任一段是 `hans` → zh-CN，
+/// 否则任一段是 `hant` 或 `tw` / `hk` / `mo` → zh-TW，其余 zh-CN；`en` / `ja` / `ko` / `es` / `fr` /
+/// `de` / `pt` / `ru` / `it` 各归一门（es-MX → es-ES、pt-PT → pt-BR），其余认不出（None）。
 pub fn normalize(tag: &str) -> Option<Locale> {
-    let lower = tag.trim().to_ascii_lowercase().replace('_', "-");
-    let primary = lower.split('-').next().unwrap_or("");
-    match primary {
-        "zh" => Some(Locale::ZhCn),
+    // `to_lowercase` 而不是 `to_ascii_lowercase`：与 JS `toLowerCase` / Python `lower` 同一套大小写映射
+    let lower = tag.trim().to_lowercase().replace('_', "-");
+    if lower.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = lower.split('-').collect();
+    match parts[0] {
+        "zh" => {
+            if parts.contains(&"hans") {
+                Some(Locale::ZhCn)
+            } else if parts
+                .iter()
+                .any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo"))
+            {
+                Some(Locale::ZhTw)
+            } else {
+                Some(Locale::ZhCn)
+            }
+        }
         "en" => Some(Locale::EnUs),
+        "ja" => Some(Locale::JaJp),
+        "ko" => Some(Locale::KoKr),
+        "es" => Some(Locale::EsEs),
+        "fr" => Some(Locale::FrFr),
+        "de" => Some(Locale::DeDe),
+        "pt" => Some(Locale::PtBr),
+        "ru" => Some(Locale::RuRu),
+        "it" => Some(Locale::ItIt),
         _ => None,
     }
 }
@@ -306,10 +362,24 @@ const EN: ShellText = ShellText {
     sidecar_timeout: "The render service didn't become ready in 60s.",
 };
 
+/// 语言 → 壳的文案表。
+///
+/// 二档九门第一期没有自己的表，原生菜单与失败文案用英文（繁体中文也是：简体表会把繁体用户
+/// 的菜单写成另一种字形，英文至少不会认错字）。**逐个列出、不写 `_`**：将来给某一门补表时，
+/// 编译器会把这里点出来，而不是让它悄悄继续落英文。
 pub fn text(locale: Locale) -> &'static ShellText {
     match locale {
         Locale::ZhCn => &ZH,
-        Locale::EnUs => &EN,
+        Locale::EnUs
+        | Locale::JaJp
+        | Locale::KoKr
+        | Locale::ZhTw
+        | Locale::EsEs
+        | Locale::FrFr
+        | Locale::DeDe
+        | Locale::PtBr
+        | Locale::RuRu
+        | Locale::ItIt => &EN,
     }
 }
 
@@ -342,9 +412,9 @@ pub fn read_stored(path: Option<PathBuf>) -> Option<StoredLocale> {
     Some(StoredLocale { locale, explicit })
 }
 
-/// 首启（没有存储偏好）的档位：系统语言认得出就用它；是我们不支持的第三门
-/// 语言就退英文（对 ja/fr/de 用户英文比简体中文近）；连系统语言都取不到
-/// （极少见）才落回 zh-CN。与 `web/src/i18n/locale.ts` 的 `detectLocale`
+/// 首启（没有存储偏好）的档位：系统语言是十一门之一就用它（ja → ja-JP：菜单暂为英文，
+/// 界面是日文）；是我们不支持的第三门语言就退英文（对 nl/sv 用户英文比简体中文近）；
+/// 连系统语言都取不到（极少见）才落回 zh-CN。与 `web/src/i18n/locale.ts` 的 `detectLocale`
 /// 同一条规则——两侧分叉的表现是「菜单一种语言、界面另一种」。
 pub fn initial_from_tag(tag: Option<&str>) -> Locale {
     match tag {
@@ -378,16 +448,118 @@ pub fn write_locale(path: Option<PathBuf>, locale: Locale, explicit: bool) {
 mod tests {
     use super::*;
 
+    /// 十一门，与前端 `SUPPORTED_LOCALES` 同序。
+    const ALL: [Locale; 11] = [
+        Locale::ZhCn,
+        Locale::EnUs,
+        Locale::JaJp,
+        Locale::KoKr,
+        Locale::ZhTw,
+        Locale::EsEs,
+        Locale::FrFr,
+        Locale::DeDe,
+        Locale::PtBr,
+        Locale::RuRu,
+        Locale::ItIt,
+    ];
+
     #[test]
     fn normalize_matches_the_frontend_rules() {
-        for tag in ["zh", "zh-CN", "zh-Hans", "zh-Hans-CN", "zh_TW", " ZH-cn "] {
+        for tag in [
+            "zh",
+            "zh-CN",
+            "zh-Hans",
+            "zh-Hans-CN",
+            "zh-Hans-HK",
+            "zh-SG",
+            " ZH-cn ",
+        ] {
             assert_eq!(normalize(tag), Some(Locale::ZhCn), "{tag}");
+        }
+        for tag in ["zh_TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN"] {
+            assert_eq!(normalize(tag), Some(Locale::ZhTw), "{tag}");
         }
         for tag in ["en", "en-US", "en-GB", "EN_us"] {
             assert_eq!(normalize(tag), Some(Locale::EnUs), "{tag}");
         }
-        for tag in ["ja", "fr-FR", "", "   ", "klingon"] {
+        assert_eq!(normalize("ja"), Some(Locale::JaJp));
+        assert_eq!(normalize("es-419"), Some(Locale::EsEs));
+        assert_eq!(normalize("pt-PT"), Some(Locale::PtBr));
+        for tag in ["nl-NL", "sv", "", "   ", "klingon", "jp", "-ja"] {
             assert_eq!(normalize(tag), None, "{tag}");
+        }
+    }
+
+    /// 与前端 / 后端 / 壳页面同一份向量（`tests/golden/ui_locale_vectors.json`）：
+    /// 两侧各自与它比，不读对方源码。
+    #[test]
+    fn normalize_agrees_with_the_golden_vectors() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/golden/ui_locale_vectors.json"))
+                .unwrap();
+        let vectors = golden["vectors"].as_array().unwrap();
+        assert!(vectors.len() > 30, "向量表被截短了");
+        for v in vectors {
+            let tag = v[0].as_str().unwrap();
+            let want = v[1].as_str();
+            assert_eq!(normalize(tag).map(Locale::tag), want, "{tag:?}");
+        }
+        let locales: Vec<&str> = golden["locales"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            locales,
+            ALL.map(Locale::tag),
+            "壳的语言名单与 golden 不一致"
+        );
+    }
+
+    /// 每一门的标签都能原样认回来：`set_menu_locale(tag)` 与 `menu-locale` 文件靠它。
+    /// 漏了这一条的表现：前端选了日文，壳报错、不落盘，下次启动换端口后语言丢失。
+    #[test]
+    fn every_locale_tag_round_trips() {
+        for l in ALL {
+            assert_eq!(normalize(l.tag()), Some(l), "{}", l.tag());
+        }
+    }
+
+    /// 二档的选择要真的落盘，且下次启动读得回来、仍算「亲手选的」。
+    #[test]
+    fn second_tier_choice_is_remembered() {
+        let dir = std::env::temp_dir().join(format!(
+            "tavotto-i18n-test-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = locale_file(Some(dir.clone()));
+        for l in ALL {
+            write_locale(file.clone(), l, true);
+            let got = read_stored(file.clone()).expect("写进去的读不回来");
+            assert_eq!(got.locale, l);
+            assert!(got.explicit);
+            assert_eq!(read_locale(file.clone()), l);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 二档第一期：原生菜单与失败文案用英文表；简体中文只给 zh-CN（繁体也不拿简体表）。
+    #[test]
+    fn second_tier_uses_the_english_table_for_now() {
+        // `ZH` / `EN` 是 const，取址不保证同一处，按文案比而不是按指针比
+        for l in ALL {
+            let (got, want) = (text(l), if l == Locale::ZhCn { &ZH } else { &EN });
+            for (g, w) in [
+                (got.file, want.file),
+                (got.edit_undo, want.edit_undo),
+                (got.help, want.help),
+                (got.sidecar_start_failed, want.sidecar_start_failed),
+            ] {
+                assert_eq!(g, w, "{}", l.tag());
+            }
         }
     }
 
@@ -395,9 +567,24 @@ mod tests {
     fn first_run_follows_the_system_language() {
         // 与前端 detectLocale 同一条规则（审计 P1-02）
         assert_eq!(initial_from_tag(Some("zh-CN")), Locale::ZhCn);
-        assert_eq!(initial_from_tag(Some("zh-TW")), Locale::ZhCn);
+        assert_eq!(initial_from_tag(Some("zh-TW")), Locale::ZhTw);
+        assert_eq!(initial_from_tag(Some("zh-Hant-HK")), Locale::ZhTw);
         assert_eq!(initial_from_tag(Some("en-GB")), Locale::EnUs);
-        for other in ["ja-JP", "fr-FR", "de-DE", "pt-BR"] {
+        // 十一门里的系统语言直接用它（菜单暂为英文，界面是那门语言）
+        for (sys, want) in [
+            ("ja-JP", Locale::JaJp),
+            ("ko_KR", Locale::KoKr),
+            ("es-MX", Locale::EsEs),
+            ("fr-FR", Locale::FrFr),
+            ("de-DE", Locale::DeDe),
+            ("pt-PT", Locale::PtBr),
+            ("ru-RU", Locale::RuRu),
+            ("it-IT", Locale::ItIt),
+        ] {
+            assert_eq!(initial_from_tag(Some(sys)), want, "{sys}");
+        }
+        // 认不出的第三门语言退英文
+        for other in ["nl-NL", "sv-SE", "pl", "tr-TR"] {
             assert_eq!(initial_from_tag(Some(other)), Locale::EnUs, "{other}");
         }
         // 连系统语言都取不到才落回默认档

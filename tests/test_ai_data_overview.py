@@ -828,7 +828,8 @@ def test_files_that_no_row_can_rescue_have_no_raw_lines(project, name, raw, code
 def test_xlsx_is_unaffected_by_the_recovery_preview(project):
     m, client, figs, _ = project
     (figs / "d").mkdir()
-    make_xlsx(figs / "d" / "x.xlsx", {"S": [["a", "a"], [1, 2], [3, 4]]})
+    # 表头第二格空着、下面有数（ADR 0247 P1 起写出来的重名列会另起名字、读得成，所以这里换成仍读不成的表头）
+    make_xlsx(figs / "d" / "x.xlsx", {"S": [["a", None], [1, 2], [3, 4]]})
     body = get(client, "d/x.xlsx", header_row=2).get_json()
     assert body["status"] == "unreadable" and body["code"] == "data_header_invalid"
     assert body["raw_lines"] == [] and body["lead_lines"] == [] and body["header_row"] is None

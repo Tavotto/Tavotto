@@ -29,9 +29,10 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { flushPreviewFrame, resetPreview } from '@/store/svgPreviewStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { alignEntries } from '@/lib/elementGeom'
 import { startAxesDrag, startElementGroupMove } from './interactions'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 
@@ -172,7 +173,7 @@ async function setup(overrides: PanelObject['overrides'] = []) {
   })
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_axes_companion')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_axes_companion')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(overrides))
   })

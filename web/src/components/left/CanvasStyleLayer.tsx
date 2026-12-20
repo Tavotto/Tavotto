@@ -8,7 +8,9 @@ import { profileName } from '@/lib/profileText'
 import { CANVAS_TEXT_FAMILIES, styleIsItalic, weightIsBold } from '@/lib/typography'
 import { paletteUi } from '@/lib/paletteUi'
 import { cn } from '@/lib/utils'
-import { bindCanvasStyle, bindingName, editBoundStyle, resolvedStyle } from '@/store/styleBinding'
+import { bindCanvasStyle, bindingName, editBoundStyle, nativeStyleGaps, resolvedStyle } from '@/store/styleBinding'
+import { useRenderStore } from '@/store/renderStore'
+import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProfileStore } from '@/store/profileStore'
 import { optionLabel } from '../inspector/roles/registry'
@@ -62,6 +64,23 @@ export function CanvasStyleLayer() {
     [binding, detached, records, loaded], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const summary = data ? styleSummaryText(data) : null
+  // R 图里样式没能作用到的地方：一句话 + 悬停明细（图渲染 / R 会话状态变了要重算）
+  const objects = useDocumentStore((s) => s.doc.objects)
+  const renders = useRenderStore((s) => s.byKey)
+  const sessions = useNativeSessionStore((s) => s.sessions)
+  const gaps = useMemo(
+    () => (data ? nativeStyleGaps() : null),
+    [data, objects, renders, sessions], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // 说得出的文字项优先；只剩已结束运行的 R 图时，直接说这一句
+  const gapLine = !gaps
+    ? ''
+    : gaps.count
+      ? sp('nativeGaps', { count: gaps.count })
+      : sp('nativeGapOffline', { count: gaps.offline })
+  const gapDetail = gaps
+    ? [...gaps.entries, ...(gaps.offline ? [sp('nativeGapOffline', { count: gaps.offline })] : [])].join('\n')
+    : ''
 
   const options: SelectOption[] = [
     ...(binding && detached ? [{ value: DETACHED, label: sp('detached', { name: bindingName(binding) }) }] : []),
@@ -101,6 +120,11 @@ export function CanvasStyleLayer() {
               </p>
             )}
           </div>
+        )}
+        {gapLine && (
+          <p data-style-native-gaps className="type-caption mt-1.5" title={gapDetail}>
+            {gapLine}
+          </p>
         )}
         {detached && (
           <p data-style-bind-hint className="type-caption mt-1.5">

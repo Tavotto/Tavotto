@@ -38,6 +38,8 @@ const CONTROL_BY_PROP: Record<string, ControlKind> = {
   cmap: 'colormap',
   fontfamily: 'font',
   arrowstyle: 'arrow-style',
+  // 文字上下居中（ADR 0241）：引擎发 glyph / layout 两值，界面是一个开关（开 = glyph）
+  bbox_centering: 'centering',
 }
 
 /**

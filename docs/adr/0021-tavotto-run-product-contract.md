@@ -560,6 +560,16 @@ ADR 0013 的 asset id 是 `runtime:<script>#<stem>`。**一次性 session token
 第二条会话照常跑脚本（那是用户的进程，Tavotto 无权干涉），但**不自动占用
 现有 panel**，报 `native_asset_conflict`。
 
+> **修订（2026-12-15，#2981）：桌面端重跑同一脚本接管自己停在屏障上的上一条会话。**
+> V1 的「后来者不占面板」是给「两个终端各跑一次」设计的；用户在桌面端对同一个脚本再点一次「用 R 运行」
+> （含 AI 修复后的自动重跑）时，意思是「重新出这张图」，不是并发。因此 `bind_assets` 之前，当持有路由的旧会话
+> **同时满足**：同为桌面拥有（`owned` 与启动身份 `spec` 都在）、`spec.target` 与新会话相同（同一脚本）、
+> 状态为 `barrier`（脚本已停在取图点、界面写的是「已停下，N 张图可以编辑」）、并且**比新会话先启动**（注册表在 spawn 前
+> 盖的单调 `start_seq` 更小；先启动、后完成的那一条不得反过来接管后启动的，照旧报冲突）时，新运行先结束旧会话
+> （`cancel_owned`，不放行让脚本跑完剩下的部分）并放掉它的路由，再绑定。终端 / 外部会话、不同脚本、仍在跑
+> （`running_script` / `continuing` 等）的会话**不接管**，照旧报 `native_asset_conflict`；全有或全无不变。
+> 判据唯一出处：`NativeSessionRegistry.takeover_candidates`。
+
 ### 9.3 只有 barrier 才能编辑
 
 | state | 允许 |

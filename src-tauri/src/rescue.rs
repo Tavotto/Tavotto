@@ -110,7 +110,7 @@ pub fn spawn_error_kind(raw: Option<i32>, kind: std::io::ErrorKind, windows: boo
 
 /// 启动失败的结构化事实：阶段 + 稳定码 + 退出码 + 安装文件事实 + spawn 错误类别。**不含任何文本**——人读的报错原文走 error.html 的 `msg`，
 /// 那是另一条链路，不进 shell 报告。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FailureInfo {
     pub stage: &'static str,
     pub code: &'static str,
@@ -128,6 +128,8 @@ pub struct FailureInfo {
     /// 只在 [`startup_error_applies`] 的失败码上、且本平台收集它时（[`crate::sidecar::startup_error::collected_here`]）有值：
     /// 未处理异常的类别（[`crate::sidecar::startup_error::KINDS`]，或 `none` = 没有 Python 层面的未处理异常）；其余为 `None`。
     pub startup_error: Option<&'static str>,
+    /// 与 `startup_error` 同一次异常的细节（内置异常类型 / 系统错误号 / Tavotto 模块名，TVD-T56B）；没有就是 `None`。
+    pub startup_error_detail: Option<crate::sidecar::startup_error::Detail>,
 }
 
 impl FailureInfo {
@@ -141,6 +143,7 @@ impl FailureInfo {
             startup_phase: None,
             install_check: None,
             startup_error: None,
+            startup_error_detail: None,
         }
     }
 
@@ -164,8 +167,13 @@ impl FailureInfo {
         self
     }
 
-    pub fn with_startup_error(mut self, kind: &'static str) -> Self {
+    pub fn with_startup_error(
+        mut self,
+        kind: &'static str,
+        detail: Option<crate::sidecar::startup_error::Detail>,
+    ) -> Self {
         self.startup_error = Some(kind);
+        self.startup_error_detail = detail;
         self
     }
 }
@@ -198,7 +206,7 @@ impl RescueState {
     }
 
     fn failure(&self) -> Option<FailureInfo> {
-        *self.failure.lock().unwrap()
+        self.failure.lock().unwrap().clone()
     }
 }
 
@@ -297,6 +305,8 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
             Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
+            // 内容和构建时不一样（TVD-T56B）：不看出错类别，损坏已经直接核出来了
+            Some(v) if v == install_check::CORRUPTED => Some(REASON_DAMAGED),
             // 文件齐全却缺模块 / 装载失败：只有握手前退出才有出错类别（TVD-3HE6）
             Some(v) if v == install_check::INTACT && damaged_files(info) => Some(REASON_DAMAGED),
             _ => None,
@@ -567,6 +577,7 @@ fn ensure_prepared(app: &tauri::AppHandle, state: &RescueState) -> Prepared {
         startup_phase: info.startup_phase,
         install_check: info.install_check,
         startup_error: info.startup_error,
+        startup_error_detail: info.startup_error_detail,
         created_at: now_iso(),
     });
     *slot = Some(p.clone());
@@ -867,7 +878,9 @@ mod tests {
 
     #[test]
     fn same_version_reinstall_needs_the_trusted_page_a_clean_window_and_a_reinstallable_failure() {
-        use crate::sidecar::install_check::{CHECKS, INTACT, MISSING, UNKNOWN, UNREADABLE};
+        use crate::sidecar::install_check::{
+            CHECKS, CORRUPTED, INTACT, MISSING, UNKNOWN, UNREADABLE,
+        };
         let page = u("tauri://localhost/error.html");
         let missing = failed(code::SIDECAR_NOT_FOUND, None);
         let reinstallable = [code::SIDECAR_NOT_FOUND, code::SIDECAR_SPAWN_FAILED];
@@ -878,11 +891,12 @@ mod tests {
                 "{c}"
             );
         }
-        // 引擎起来了却没握手：只有安装文件核对为缺 / 读不了时才放行（TVD-MHQJ）
+        // 引擎起来了却没握手：只有安装文件核对为缺 / 读不了 / 内容损坏时才放行（TVD-MHQJ、TVD-T56B）
         for c in [code::SIDECAR_EXITED, code::SIDECAR_TIMEOUT] {
             for (check, want) in [
                 (Some(MISSING), Some(REASON_MISSING)),
                 (Some(UNREADABLE), Some(REASON_BLOCKED)),
+                (Some(CORRUPTED), Some(REASON_DAMAGED)),
                 (Some(INTACT), None),
                 (Some(UNKNOWN), None),
                 (None, None),
@@ -1168,6 +1182,7 @@ mod tests {
             startup_phase: None,
             install_check: None,
             startup_error: None,
+            startup_error_detail: None,
             created_at: "2026-01-01T00:00:00Z".into(),
         }));
         s.set_failure(FailureInfo::new("launch", "sidecar_spawn_failed"));

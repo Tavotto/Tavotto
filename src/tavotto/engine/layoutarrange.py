@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 
-from . import layoutdigest, layoutintent, vectorplan
+from . import layoutdigest, layoutintent, locales, vectorplan
 
 #: 一次最多扇出多少张图的单图方案（维护者 2026-12-07「最多 8 张」；上限的唯一出处，前端读回包 `over_limit`，不抄）
 MAX_FAN_OUT = 8
@@ -40,7 +40,7 @@ MAX_REASON_CHARS = 200
 INTENTS = ("question", "arrange", "edit")
 TODO_KINDS = ("layout", "figure")
 
-REASON_LANGUAGES = vectorplan.REASON_LANGUAGES
+REASON_LANGUAGES = locales.REASON_LANGUAGES
 MAX_INSTRUCTION_CHARS = 2000
 
 
@@ -111,11 +111,7 @@ STORY_GUIDANCE_IDS = ("G-027", "G-058", "G-059", "G-060", "G-061", "G-062")
 
 
 def system_prompt(locale: str | None = None) -> str:
-    lang = (
-        REASON_LANGUAGES.get(locale, REASON_LANGUAGES["zh-CN"])
-        if isinstance(locale, str)
-        else "简体中文"
-    )
+    lang = locales.reason_language(locale)
     return (
         "你在帮一个科研绘图工具的「排版助手」读一整张画布上的几张图，回答用户关于这几张图的话，并在用户要排版时按「故事线」给出排法。"
         "你只能看到文字摘要（<digest>：每张图的短号 ref、画布上的位置与大小、文件名、画法的归纳：图型、轴标题与范围、系列名、有无图例与色条、"

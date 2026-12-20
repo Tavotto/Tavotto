@@ -2,14 +2,14 @@ import type { TaskStep } from '../ui/TaskChecklist'
 import { formatMessage, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
 import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason } from '@/lib/api'
-import { DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
+import { useChangePlanStore, DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
 import { failedChecks, touchedCount } from '@/lib/vectorEdit'
 import type { ChangeLine, ChangeValue } from '@/lib/vectorChanges'
 import { optionLabel, propLabel } from '../inspector/roles/registry'
 import type { PlotStage } from './PlotSketch'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 
-import { effectiveStatus as effectiveStatusOf, type PlanSource } from '@/lib/changePlanApply'
+import { effectiveStatus as effectiveStatusOf, sameSource, type PlanSource } from '@/lib/changePlanApply'
 
 /** 卡片此刻的状态（`lib/changePlanApply.effectiveStatus`）；矢量编辑卡待确认时点名的对象变了 = 图已改过 */
 export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { vector?: { holds: () => boolean; landed: () => boolean; result?: unknown } }, current: readonly unknown[] | null, source?: PlanSource | null) {
@@ -20,6 +20,40 @@ export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { v
     return e.status === 'applied' && e.vector.landed() ? 'applied' : 'stale'
   }
   return effectiveStatusOf(e, current, source)
+}
+
+/**
+ * 这张卡判成「图已改过」，原因是不是同一张图上**后面**另一张方案卡已应用、图此刻正是它写下的样子：
+ * 是 → 卡片说「已应用后面的方案」且不给「重新生成」（重新生成基于已改过的图，没有意义）。
+ * 全从此刻文档事实推：后面那张卡的有效状态仍是 applied（⌘Z 撤回 / 之后又手改属性就不是了，这张卡自动回到原来的判定），不存标记。
+ */
+export function supersededBy(
+  entry: PlanEntry,
+  entries: Readonly<Record<string, PlanEntry>>,
+  order: readonly string[],
+  current: readonly unknown[] | null,
+  source: PlanSource | null,
+): boolean {
+  if (!current || !source || entry.kind === 'vector' || entry.plan?.kind === 'script') return false
+  // 前一张卡自己的图源身份也得与此刻一致（含素材修订）：后一张已应用的卡刻意不看 mtime，
+  // 但图源（脚本重出素材 / 换素材）变了，前一张就是普通的「图已改过」，要留着「重新生成」
+  if (entry.source && !sameSource(entry.source, source)) return false
+  if (entry.plan?.base && entry.plan.base.target !== source.fileId) return false
+  const i = order.indexOf(entry.key)
+  if (i < 0) return false
+  for (const k of order.slice(i + 1)) {
+    const o = entries[k]
+    if (!o || o.key === entry.key || o.panelId !== entry.panelId || o.kind === 'vector' || o.plan?.kind === 'script' || !o.appliedPatches) continue
+    if (effectiveStatusOf(o, current, source) === 'applied') return true
+  }
+  return false
+}
+
+/** 卡片 / 待办卡用：此刻是不是「被后面已应用的方案顶掉」（订阅条目表与排序，状态变了跟着重画） */
+export function useSuperseded(entry: PlanEntry, status: string, current: readonly unknown[] | null, source: PlanSource | null): boolean {
+  const entries = useChangePlanStore((s) => s.entries)
+  const order = useChangePlanStore((s) => s.order)
+  return status === 'stale' && supersededBy(entry, entries, order, current, source)
 }
 
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
@@ -301,14 +335,14 @@ function unhandledViewsOf(e: PlanEntry): UnhandledView[] {
   return (e.plan?.unhandled ?? []).map((u, i) => {
     const c = u.comment_id ? e.comments.find((x) => x.id === u.comment_id) : undefined
     if (e.from === 'assistant') {
-      const reason = u.reason === 'unclear' ? cp('unhandled.unclearAssistant') : unhandledReason(u.reason)
+      const reason = u.reason === 'unclear' ? cp('unhandled.unclearAssistant') : u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason)
       return { id: u.comment_id ?? `u${i}`, text: clip(e.instruction ?? ''), reviewer: '', reason }
     }
     return {
       id: u.comment_id ?? `u${i}`,
       text: clip(c?.text ?? (u.comment_id ? e.noteTexts?.[u.comment_id] : '') ?? '') || cp('dialog.groupN', { n: i + 1 }),
       reviewer: c?.author ?? '',
-      reason: unhandledReason(u.reason),
+      reason: u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason),
     }
   })
 }
@@ -355,6 +389,7 @@ const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'ba
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
   // 一行一句原因（没有「谁说的」那一层，也不重复整条指令）
+  const subjects = e.vector?.skipped ?? []
   return (e.vector?.result?.unhandled ?? []).map((u, i) => {
     // 统计标注：没核到原话 = 一句话 + 「按我说的加」；来源写成「数据」本期不收（一句话、没有按钮）
     const said = ((u.op as { items?: { name?: string; text?: string }[] } | null | undefined)?.items ?? []).find((x) => x?.name === u.field)?.text
@@ -369,9 +404,12 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
         ...(u.code === 'needs_confirmation' && u.field && u.op ? { action: { kind: 'confirm' as const, item: u.field, op: u.op } } : {}),
       }
     }
+    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
+    // 点名了对象的写上是谁（与改动清单同一个叫法、同一句式「对象：说明」）
+    const who = subjects[i]
     return {
       id: `u${i}`,
-      text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason'),
+      text: who ? cp('vector.lineOf', { subject: who, label: said1 }) : said1,
       reviewer: '',
       reason: '',
       ...(u.code === 'pro_required' ? { learn: true } : {}),
@@ -475,10 +513,60 @@ export function planTally(e: PlanEntry) {
   }
 }
 
+/** 批量改动覆盖率那一句的数据：合起来选中几处、达到几处；一条规则时带属性与目标值（拼「已改为 7 pt」），多条规则只给总数 */
+export interface CoverageView {
+  matched: number
+  reached: number
+  prop?: string
+  value?: unknown
+}
+
+export function coverageOf(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): CoverageView | null {
+  // 用户取消勾选过组：覆盖率说的是整份方案，不再适用
+  if (Object.values(e.unchecked ?? {}).some(Boolean)) return null
+  const rows = (e.plan?.coverage ?? []).filter((r) => Number.isFinite(r.matched) && r.matched > 0)
+  if (!rows.length) return null
+  const matched = rows.reduce((a, r) => a + r.matched, 0)
+  const reached = rows.reduce((a, r) => a + Math.min(r.reached, r.matched), 0)
+  return rows.length === 1 ? { matched, reached, prop: rows[0].prop, value: rows[0].value } : { matched, reached }
+}
+
+/** 有批量规则没改到的元素（要改脚本才能做到）：卡上给「剩下的改脚本来做」 */
+export const coverageShort = (e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): boolean => {
+  const c = coverageOf(e)
+  return !!c && c.reached < c.matched
+}
+
+const FONT_PROPS = new Set(['fontsize', 'tick_fontsize', 'title_fontsize', 'fontfamily', 'weight', 'style'])
+
+/** 目标值的说法：字号 `7 pt`、字体名原样；别的属性没有统一说法，返回 null（用「已改到位」的通用句） */
+function coverageValueText(prop: string | undefined, value: unknown): string | null {
+  if (!prop) return null
+  if (/fontsize$/.test(prop) && typeof value === 'number' && Number.isFinite(value)) return `${Number(value.toFixed(2))} pt`
+  if (prop === 'fontfamily' && typeof value === 'string' && value) return value
+  return null
+}
+
+/** 批量改动覆盖率那一行：部分达到 / 全部达到；没有批量规则 = null（用原来的摘要） */
+export function coverageLine(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): string | null {
+  const c = coverageOf(e)
+  if (!c) return null
+  const full = c.reached >= c.matched
+  // 部分达到时句子数的是「已改到的」，单复数跟 reached；全部达到时跟总数
+  const n = full ? c.matched : c.reached
+  const noun = cp(c.prop && FONT_PROPS.has(c.prop) ? 'card.coverageNounText' : 'card.coverageNounElement', { count: n })
+  const value = coverageValueText(c.prop, c.value)
+  const key = `card.coverage${full ? 'All' : 'Partial'}${value ? '' : 'Generic'}`
+  return cp(key, { count: n, noun, reached: c.reached, rest: c.matched - c.reached, ...(value ? { value } : {}) })
+}
+
 /** 卡片上那一句：按几条意见改了几处（还有几条没改） */
 export function summaryLine(e: PlanEntry): string {
+  const covered = coverageLine(e)
+  if (covered && e.kind !== 'vector') return covered
   const script = scriptInfo(e)
-  if (script) return cp('card.summaryScript', { added: script.added, removed: script.removed })
+  // 接力停下、只做完一部分（ADR 0243 §六 25）：同一行改说「已完成部分」，不另加第二行
+  if (script) return cp(e.plan?.incomplete ? 'card.summaryScriptIncomplete' : 'card.summaryScript', { added: script.added, removed: script.removed })
   const t = planTally(e)
   // 数量带单位的短语（「5 处」「1 place」）由各自的复数键出，句子里只放短语
   const places = placesPhrase(t.places)
@@ -526,6 +614,8 @@ export function failureAction(code: string, params?: Record<string, unknown>): F
     case 'change_plan_model_auth':
       return 'connect'
     case 'change_plan_script_failed':
+    // 单次额度用完：原样重试多半同样用完，主动作直接走改脚本
+    case 'change_plan_script_agent_budget':
       return 'script'
     case 'change_plan_figure_changed':
     case 'change_plan_unknown':

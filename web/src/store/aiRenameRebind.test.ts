@@ -16,12 +16,13 @@ import {
   rebindOverrideIdentities,
   type IdentityRename,
 } from '@/lib/overrideIdentity'
-import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
+import { type PanelObject, type PanelOverride } from '@/types/document'
 import { rebindRenamedIdentities } from './aiRenameRebind'
 import { adoptDependencyResume, useAiStore } from './aiStore'
 import { useUiStore } from './uiStore'
 import { useAssetStore } from './assetStore'
 import { useDocumentStore } from './documentStore'
+import { oldProject } from '@/test/oldProject'
 
 enablePatches()
 
@@ -62,7 +63,7 @@ let seq = 0
 /** 激活画布放 `objects`；`extraCanvas` 给了就再建一张画布放它，然后切回第一张。 */
 async function load(objects: PanelObject[], extraCanvas?: PanelObject[]) {
   const store = useDocumentStore.getState()
-  await store.switchDocument(emptyProject(), `d_rebind_${++seq}`)
+  await store.switchDocument(oldProject(), `d_rebind_${++seq}`)
   const first = useDocumentStore.getState().activeCanvasId
   if (extraCanvas) {
     useDocumentStore.getState().addCanvas('c2')

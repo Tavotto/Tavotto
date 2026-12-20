@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { rememberProjectDocument } from '@/lib/projectDocs'
 import { setCurrentProjectId } from '@/lib/session'
+import { controlledCall } from '@/test/asyncContext'
 import type { CanvasData, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import { useDocumentStore, markProjectFolderMissing, resetRestoreGateForTests } from './documentStore'
@@ -143,6 +144,41 @@ describe('等打开的响应期间继续编辑（走真实的切项目流程，�
     expect(opened).toContain('d_theirs') // 前提：新文件夹自己的那份真的被换上过
     expect(useDocumentStore.getState().documentId).toBe('d_moved')
     expect(xs()).toEqual([123])
+  })
+
+  it('夹具：打开请求停在栅栏里，期间连改两笔再放行——最终文档带着等待期间的编辑，也没有被旧快照写回（#2765 P1）', async () => {
+    const opening = controlledCall<[string], Response>()
+    // 新文件夹自己有一份开过的排版：恢复协调会换上它，「把这一份装回来」那一支才会走到
+    const theirs = useDocumentStore.getState().buildProject()
+    theirs.canvases[0].objects[0].x = 5
+    const theirsJson = JSON.stringify(theirs)
+    rememberProjectDocument('pjNew', { id: 'd_theirs', name: '对方的排版' })
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/projects/open')) return opening.fn(url)
+      if (url.includes('/api/autosave/d_theirs')) return new Response(theirsJson, { status: 200, headers: { 'X-Tavotto-Revision': 'r1' } })
+      if (url.includes('/api/panels')) return json({ panels: [], figures_dir: '/new/place' })
+      return json({}, 404)
+    }))
+    useDocumentStore.getState().commit(literal('打开之前'), (d) => { d.objects[0].x = 77 })
+    markProjectFolderMissing('pjOld')
+    const opened: string[] = []
+    const off = useDocumentStore.subscribe((s, prev) => {
+      if (s.documentId !== prev.documentId) opened.push(s.documentId)
+    })
+    const going = relocateProjectTo('/new/place')
+    await opening.reached(1) // 请求已发出、后端还没回
+    useDocumentStore.getState().commit(literal('等待期间一'), (d) => { d.objects[0].x = 101 })
+    useDocumentStore.getState().commit(literal('等待期间二'), (d) => { d.objects[0].x = 202 })
+    opening.resolve(1, json({ open: true, id: 'pjNew', name: 'new', path: '/new/place' }))
+    expect(await going).toBe(true)
+    off()
+    // 用户可观察的结果：画布上是他最后改成的样子，没有退回「打开之前」的 77
+    expect(xs()).toEqual([202])
+    expect(useDocumentStore.getState().documentId).toBe('d_moved')
+    expect(opened).toContain('d_theirs') // 前提：新文件夹自己的那份真的被换上过，接过去那一支真的走到了
   })
 
   it('等待期间另开了一份排版：接过去的是后开的那份，不是占位空白，也不是先前那份', async () => {

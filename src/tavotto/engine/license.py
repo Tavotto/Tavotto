@@ -83,6 +83,7 @@ FAILURES: dict[str, bool] = {
     "rate_limited": True,
     "network": True,
     "server": True,
+    "local_storage": False,
     "client_error": False,
 }
 #: 失败码 → 本机 HTTP 状态（`/api/license/*` 用）
@@ -96,6 +97,7 @@ HTTP_STATUS: dict[str, int] = {
     "rate_limited": 429,
     "network": 502,
     "server": 502,
+    "local_storage": 500,
     "client_error": 400,
 }
 #: 设备签名的 op 闭集（服务端核对与端点一致）。`ai_task` 是内置 AI 网关开任务的那一次签名（ADR 0200 §四之一 A1，`hosted_ai.py` 用）
@@ -111,6 +113,7 @@ OPS = frozenset(
         "review_pass",
         "ai_task",
         "plate_name",
+        "renewal_portal",
     }
 )
 #: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
@@ -127,6 +130,9 @@ DAY_S = 86_400
 EXPIRED_BACKGROUND_REFRESH_S = 30 * DAY_S
 
 DIR_NAME = "license"
+#: Windows 默认按用户安装时，安装目录就是数据目录（`%LOCALAPPDATA%\Tavotto`），安装包在那里放了许可证全文文件 `LICENSE`；
+#: Windows 文件名不分大小写，`license\` 目录永远建不出来，激活卡在本机（TVM-VCKA）。这时改用这个目录名。
+ALT_DIR_NAME = "pro-license"
 KEY_FILE = "device.key"
 TOKEN_FILE = "token.json"
 
@@ -291,17 +297,31 @@ def _now() -> float:
     return float(_time())
 
 
+def _store_dir():
+    """授权文件（设备密钥、令牌、铭牌）所在目录。一旦用过就不再换（换目录 = 换设备密钥 = 多占一个设备名额）：
+    `pro-license/` 已在 → 用它；`license/` 是目录或还不存在 → 用 `license/`；`license` 被同名**文件**占着
+    （Windows 安装目录里的许可证全文 `LICENSE`，不分大小写）→ 用 `pro-license/`。绝不动那个文件。"""
+    alt = config.data_path(ALT_DIR_NAME)
+    if alt.is_dir():
+        return alt
+    legacy = config.data_path(DIR_NAME)
+    if legacy.is_dir() or not legacy.exists():
+        return legacy
+    return alt
+
+
 def _key_path():
-    return config.data_path(DIR_NAME, KEY_FILE)
+    return _store_dir() / KEY_FILE
 
 
 def _token_path():
-    return config.data_path(DIR_NAME, TOKEN_FILE)
+    return _store_dir() / TOKEN_FILE
 
 
 def _signing_key(*, create: bool):
     """本机设备密钥。`create=False`（`has` / `status` 用）只读、不存在返回 None；`create=True` 首次使用时生成（32 字节种子，0600，目录 0700）。
-    PyNaCl 缺失 / 写不下去 → `client_error`（不用一次性密钥：那等于每次新设备）。"""
+    PyNaCl 缺失 → `client_error`；写不下去 → `local_storage`（重试也不会好，界面说「可能被安全软件拦截」，不说「稍后再试」）。
+    目录选择见 `_store_dir`（TVM-VCKA 的真因是 `license` 被安装目录里的 `LICENSE` 文件占名）。不用一次性密钥：那等于每次新设备。"""
     try:
         from nacl.signing import SigningKey
     except ImportError:
@@ -310,26 +330,86 @@ def _signing_key(*, create: bool):
         return None
     p = _key_path()
     with _STORE_LOCK:
-        try:
-            seed = p.read_bytes()
-        except OSError:
-            seed = b""
-        if len(seed) == 32:
+        seed = _read_key_seed(p)
+        if seed is _UNREADABLE:
+            # 读不出来多半是被安全软件 / 同步盘临时占着，里面可能是有效密钥（换密钥 = 换设备、占设备名额）：不覆盖、不改名
+            LOG.warning("高级版授权: 设备密钥读不出来，保持原样 %s", "key_unreadable")
+            if create:
+                raise _Failure("local_storage")
+            return None
+        if isinstance(seed, bytes) and len(seed) == 32:
             return SigningKey(seed)
         if not create:
             return None
         key = SigningKey.generate()
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
+            _prepare_key_slot(p)
             try:
-                p.parent.chmod(0o700)
+                atomicio.write_bytes(p, bytes(key), mode=0o600)
+            except OSError as exc:
+                LOG.warning("高级版授权: 设备密钥写入失败 %s", atomicio.log_reason(exc))
+                # 只修「确定无效」的残留：长度不是 32 的旧文件（只读属性会挡住替换）改名挪开后，最多再试一次
+                again = _read_key_seed(p)
+                if isinstance(again, bytes) and len(again) == 32:
+                    return SigningKey(again)  # 写的间隙里别处已经写好了有效密钥
+                if again is _UNREADABLE or again is None or not _set_aside(p, "bad_key_moved"):
+                    raise
+                atomicio.write_bytes(p, bytes(key), mode=0o600)
+        except OSError as exc:
+            LOG.warning("高级版授权: 设备密钥写入失败 %s", atomicio.log_reason(exc))
+            raise _Failure("local_storage") from None
+        return key
+
+
+_UNREADABLE = object()
+
+
+def _read_key_seed(p):
+    """读设备密钥：不存在（含上级是文件 / 本身是目录）→ None；读不出来（被占用等）等一下再读一次，仍不行 → `_UNREADABLE`。"""
+    for attempt in range(2):
+        try:
+            return p.read_bytes()
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            return None
+        except OSError:
+            try:
+                if p.is_dir():  # Windows 上打开目录是「拒绝访问」
+                    return None
             except OSError:
                 pass
-            atomicio.write_bytes(p, bytes(key), mode=0o600)
-        except OSError:
-            LOG.warning("高级版授权: 设备密钥写入失败")
-            raise _Failure("client_error") from None
-        return key
+            if attempt == 0:
+                time.sleep(0.3)
+    return _UNREADABLE
+
+
+def _set_aside(path, action: str) -> bool:
+    """把挡路的东西改名成 `<名>.broken-<时间>`（绝不删）。日志只写动作名，不含路径。"""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        dest = path.with_name(f"{path.name}.broken-{stamp}" + (f"-{n}" if n else ""))
+        if dest.exists():
+            continue
+        try:
+            os.replace(path, dest)
+        except OSError as exc:
+            LOG.warning("高级版授权: 设备密钥自愈失败 %s %s", action, atomicio.log_reason(exc))
+            return False
+        LOG.warning("高级版授权: 设备密钥自愈 %s", action)
+        return True
+    return False
+
+
+def _prepare_key_slot(p) -> None:
+    """建好授权目录（`license` 被同名文件占着的情况已由 `_store_dir` 改用 `pro-license/`，那个文件是安装文件，绝不挪）。
+    密钥位置被同名目录占着时（不可能是有效数据）改名挪开。"""
+    d = p.parent
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        d.chmod(0o700)
+    except OSError:
+        pass
+    if p.is_dir() and not _set_aside(p, "key_dir_moved"):
+        raise PermissionError(13, "key slot is a directory")
 
 
 def _device_hash() -> str | None:
@@ -570,7 +650,7 @@ PLATE_NAME_MAX = 24
 
 def _plate_path():
     # 放在 `license/` 里：这个目录整个不进诊断包 / 遥测；名字只在用户勾选公开后经授权服务出机
-    return config.data_path(DIR_NAME, PLATE_FILE)
+    return _store_dir() / PLATE_FILE
 
 
 def _clean_plate_name(raw: object) -> str:
@@ -789,7 +869,7 @@ def _server_code(resp: diagsend._Response) -> str:
 
 def classify(status: int, server_code: str) -> str:
     """服务端错误 → `FAILURES` 的键。服务端 code 在闭集里直通（`network` 是客户端自己判的，服务端发了也不认）。"""
-    if server_code in FAILURES and server_code != "network":
+    if server_code in FAILURES and server_code not in ("network", "local_storage"):
         return server_code
     if status == 429:
         return "rate_limited"
@@ -1126,7 +1206,15 @@ def account() -> dict:
         }
         if got.get("kind") == "perpetual" and _is_int(got.get("maint_until")):
             out["maint_until"] = got["maint_until"]  # 买断（ADR 0230）：维护期末；档名见 _tier_key
-        _READ_CACHE["account"] = (payload["lid"], _now(), out)
+        auto = got.get("auto_renew")
+        if isinstance(auto, dict) and "next_at" in auto:
+            nxt = auto["next_at"]
+            # 银行卡自动续费开着：下次扣款日（UTC 秒）；None = 本期的钱还没到账
+            if nxt is None or (_is_int(nxt) and nxt > 0):
+                out["auto_renew"] = {"next_at": nxt}
+        # 自动续费开着时不缓存：用户随时会在 Stripe 管理页面取消、换卡，切回来就要读到新状态
+        if "auto_renew" not in out:
+            _READ_CACHE["account"] = (payload["lid"], _now(), out)
         _log("me", "ok")
         return out
 
@@ -1282,6 +1370,29 @@ def checkout(lookup_key: object, locale: object = "zh", renew: bool = False) -> 
         except _Failure as fail:
             raise _fail("checkout", fail) from None
         _log("checkout", "ok")
+        return {"ok": True, "url": url}
+
+
+def renewal_portal(locale: object = "zh") -> dict:
+    """「管理自动续费」：取 Stripe 管理页面（取消、换卡）的地址，由前端在系统浏览器打开（ADR 0193 修订 2026-12-18）。"""
+    target = _target()
+    loc = locale if isinstance(locale, str) and _LOCALE.match(locale) else "zh"
+    with _OP_LOCK:
+        try:
+            lid = _lid_of_local_token()
+            if lid is None:
+                raise _Failure("client_error")
+            got = _call(
+                target,
+                "/v1/renewal/portal",
+                _signed("renewal_portal", {"license_id": lid, "locale": loc}),
+            )
+            url = got.get("url")
+            if not _checkout_url_ok(url, target):
+                raise _Failure("server")
+        except _Failure as fail:
+            raise _fail("renewal_portal", fail) from None
+        _log("renewal_portal", "ok")
         return {"ok": True, "url": url}
 
 

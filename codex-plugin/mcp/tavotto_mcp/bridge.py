@@ -74,6 +74,7 @@ from .roots import (
     CODE_ROOT_TOO_BROAD,
     CODE_ROOTS_ERROR,
     CODE_ROOTS_NO_RESPONSE,
+    EMPTY_DESKTOP_EN,
     ROOTS_ENV,
     SOURCE_LOCAL_SCOPE,
     WORKSPACE_ENVS,
@@ -114,6 +115,20 @@ APPLY_RECEIPT_KEYS = (
 #: Codex 用来定位 `./mcp/server.py` 的那个 cwd，不是用户的工作区。
 _PLUGIN_DIR = canonical_path(os.path.join(os.path.dirname(__file__), "..", ".."))
 _ROOT_AUTHORITY = RootAuthority(_PLUGIN_DIR)
+
+
+def _desktop_open_projects() -> list[str] | None:
+    """宿主给了空文件夹时问桌面「此刻打开着哪些项目」（ADR 0009 §1c）。旧引擎 / 桌面不可用 → None（静默）。
+
+    只经 `_optional_engine("session_client")`：scoped 只读 token、回环直连、1 秒上限；这里不判任何路径。"""
+    client = _optional_engine("session_client")
+    query = getattr(client, "query_open_projects", None)
+    if not callable(query):
+        return None
+    return query(timeout=1.0)
+
+
+_ROOT_AUTHORITY.set_desktop_provider(_desktop_open_projects)
 #: 会话上限：一个 Codex 会话同时端着几十张图没有意义，而每个 worker 都是一个
 #: 常驻 Python 进程（几百 MB）。超了按最久未用淘汰。
 MAX_SESSIONS = 8
@@ -163,6 +178,7 @@ OPTIONAL_ENGINE_MODULES = (
     "envadvice",
     "envlease",
     "execspec",
+    "fixhost",
     "fixtools.readscope",
     "journalremote",
     "journalfacts_fold",
@@ -173,6 +189,7 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutarrange",
     "layoutarrangeapply",
     "layoutdigest",
+    "layoutexport",
     "mechanism",
     "nativeedit",
     "nativefallback",
@@ -183,6 +200,7 @@ OPTIONAL_ENGINE_MODULES = (
     "runconfig",
     "runenv",
     "scriptargs",
+    "session_client",
     "specfix",
     "vecops",
     "vectoredit",
@@ -700,7 +718,7 @@ def _nt_rooted_escape(value: str, roots: list[str], resolve=lambda p: p) -> str 
     if not vdrive:
         return value  # `\x` / `/x` / `\` / `/`：有根无盘符，落点取决于 worker 的盘
     real = resolve(ntpath.normpath(value))
-    if local_scope_active():
+    if local_scope_active() or desktop_roots():
         return real if _judge_path(value, roots)[1] else None
     for root in roots:
         try:
@@ -919,6 +937,11 @@ def root_diagnostics() -> dict:
     return _ROOT_AUTHORITY.diagnostics()
 
 
+def desktop_roots() -> tuple[str, ...]:
+    """此刻并入的桌面项目根（宿主给了空文件夹时，ADR 0009 §1c）；没并入就是空。"""
+    return _ROOT_AUTHORITY.desktop_roots()
+
+
 def local_scope_active() -> bool:
     """这条连接此刻的根是不是「本机兜底」那一档（`roots.SOURCE_LOCAL_SCOPE`，ADR 0009 §1b）。"""
     return _ROOT_AUTHORITY.snapshot().source == SOURCE_LOCAL_SCOPE
@@ -1071,16 +1094,31 @@ def _judge_path(raw: str, roots) -> tuple[str, str | None]:
     - 其余档：最终真实路径在不在允许的根内（`canonical_path` = 内核同语义的 realpath）。"""
     real = canonical_path(raw)
     if local_scope_active():
-        try:
-            chain = _lookup_chain(raw)
-        except (OSError, ValueError):
-            return real, CODE_PATH_DENIED
-        if any(_scope_denied(p) for p in dict.fromkeys([*chain, real])):
-            return real, CODE_PATH_DENIED
+        return real, _credential_verdict(raw, real)
+    desk = tuple(d for d in desktop_roots() if d in roots)
+    host = [r for r in roots if r not in desk]
+    if any(_within(real, r) for r in host):
         return real, None
-    if any(_within(real, r) for r in roots):
-        return real, None
+    if desk and any(_within(real, d) or _within(os.path.normpath(raw), d) for d in desk):
+        # 桌面项目这一档比宿主声明的根更严：信任来源是「用户在桌面里打开过」，所以同样逐段走一遍、过凭据黑名单（§1c）
+        refused = _credential_verdict(raw, real)
+        if refused is not None:
+            return real, refused
+        if any(_within(real, d) for d in desk):
+            return real, None
     return real, CODE_PATH_OUT_OF_SCOPE
+
+
+def _credential_verdict(raw: str, real: str) -> str | None:
+    """`_lookup_chain` 走过的每个对象（每一段、每一跳链接自己）加最终真实路径，任一是凭据类 → `path_denied`；
+    解析中任何一步拿不准一律 `path_denied`（失败封闭）。本机兜底与桌面项目两档共用这一份。"""
+    try:
+        chain = _lookup_chain(raw)
+    except (OSError, ValueError):
+        return CODE_PATH_DENIED
+    if any(_scope_denied(p) for p in dict.fromkeys([*chain, real])):
+        return CODE_PATH_DENIED
+    return None
 
 
 def observe_mcp_client(protocol_version: str | None, capabilities, client_info) -> None:
@@ -1209,7 +1247,13 @@ def check_scope(path: str) -> str:
             recovery=failure.next_step,
             path=real,
         )
-    failure = WORKSPACE_FAILURES[CODE_PATH_OUT_OF_SCOPE]
+    failure = WORKSPACE_FAILURES[_ROOT_AUTHORITY.out_of_scope_code()]
+    extra = {}
+    if failure.code in EMPTY_DESKTOP_EN:
+        # 宿主给的是空文件夹：话术说清桌面这一头；英文对照给英文宿主 / 日志
+        extra = dict(
+            zip(("message_en", "recovery_en"), EMPTY_DESKTOP_EN[failure.code], strict=True)
+        )
     raise BridgeError(
         f"{failure.summary}不在范围内的是 {real}；当前允许的根: {os.pathsep.join(roots)}。",
         code=failure.code,
@@ -1217,6 +1261,7 @@ def check_scope(path: str) -> str:
         recovery=failure.next_step,
         roots=roots,
         path=real,
+        **extra,
     )
 
 
@@ -1718,6 +1763,23 @@ def _bridge_error_from_worker(
                 "project_path": project,
                 "script": _run_settings_script(project, script),
             }
+        except BridgeError:
+            pass
+    if project and script and fix_hint_applies(code, extra) and fix_host_available():
+        # 缺包 / 数据找不到：给 `next` 一个 `tavotto_fix` 的起点（只改指向，码与判据不变），并记下这次失败供修复报告用。
+        # 只在引擎带宿主修复时才带，别的失败回包一个字节不变
+        try:
+            extra["fix_target"] = {
+                "project_path": project,
+                "script": _run_settings_script(project, script),
+            }
+            note_fix_failure(
+                project,
+                extra["fix_target"]["script"],
+                code,
+                str(exc),
+                extra.get("missing_input"),
+            )
         except BridgeError:
             pass
     extra["requirements"] = _requirements(code, extra)
@@ -4207,18 +4269,9 @@ def run_preflight(
     # 分开是因为它量的是「画出来撞没撞上」，不是「该长什么样」；形状同一份，
     # 进同一份报告（ADR 0051）。
     issues += engine_interference.detect(session.manifest, profile, panel_id=session.stem)
-    if profile.get("journal_ref"):
-        for issue in issues:
-            if issue.get("id") != "raster-dpi":
-                continue
-            # The session stores a profile and journal reference, not a bound
-            # per-rule source record. Do not claim that this threshold is a
-            # journal requirement, even when the catalog has changed since open.
-            issue["text"] = issue["text"].replace("低于规范的", "低于当前检查阈值 ", 1)
-            issue["text"] += "；此回执未核验该阈值的期刊出处"
-            message = issue.get("message")
-            if isinstance(message, dict) and message.get("key") in {"rasterDpi", "exportRasterDpi"}:
-                message["key"] += "JournalSourceUnverified"
+    # The session stores a profile and journal reference, not a bound per-rule source record: do not
+    # claim that this threshold is a journal requirement, even when the catalog has changed since open.
+    _soften_raster_dpi_for_journal(profile, issues)
     summary = engine_preflight.summarize(issues)
     # 匿名用量统计：**结果算完之后**记一次，且只记四个计数 + 一个布尔。
     # 检查项的文案、字体名、gid、对象 id、stem 一个都不发（白名单里没有这些
@@ -7745,7 +7798,9 @@ def _arrange_run(fn, target, layout, intent, scope, *, canvas_id, base_revision,
     except aa.ArrangeApplyError as exc:
         if exc.code == "not_licensed":
             return {**aa.pro_required_result(), "opened_sessions": opened}
-        raise BridgeError(aa.failure_text(exc.code), code=f"arrange_{exc.code}") from exc
+        raise BridgeError(
+            aa.failure_text(exc.code, getattr(exc, "why", "")), code=f"arrange_{exc.code}"
+        ) from exc
     out["opened_sessions"] = opened
     out["panels_by_ref"] = refs
     return out
@@ -8189,6 +8244,525 @@ def layout_render(
         out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
     _attach_reference(out, ds, dkey)
     return out
+
+
+# ------------------------ 整页排版的导出与预检（ADR 0248 第 1 期） ------------------------
+
+
+def layout_export_available() -> bool:
+    """引擎有整页排版的导出 / 预检模块（`layoutexport`）且排版读取能力齐全；旧引擎没有就不出这两个工具。"""
+    return layout_render_available() and _optional_engine("layoutexport") is not None
+
+
+def require_layout_export():
+    lx = _optional_engine("layoutexport") if layout_export_available() else None
+    if lx is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能导出 / 检查整页排版；升级 Tavotto 后新开会话再试。",
+            code="layout_export_unavailable",
+        )
+    return lx
+
+
+@dataclass
+class _LayoutState:
+    """一次整页读取的结果：排版文档 + 每张可见子图这次怎么来 + 量到的 manifest。预检与导出共用同一份。"""
+
+    project: str
+    layout: str
+    canvas: dict
+    revision: str
+    plans: list
+    manifests: dict
+    opened: list
+
+
+def _layout_state(target: str, layout: str, canvas_id: str | None) -> _LayoutState:
+    la = require_layout_annotate()
+    lx = require_layout_export()
+    project, registry = _layout_project(target)
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        panels, refs, unmeasured = la.measure_panels(
+            canvas, None, _layout_measure(project, registry, la, opened, pdfs)
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    plans = lx.classify_panels(canvas, project, pdfs, {refs[k]: v for k, v in unmeasured.items()})
+    manifests = {refs[k]: e.get("draw_manifest") for k, e in panels.items()}
+    return _LayoutState(project, layout, canvas, lay.revision, plans, manifests, opened)
+
+
+def _layout_profile(profile_id: str | None, journal: dict | None, journal_id: str | None) -> dict:
+    """整页检查依据：与单图 `tavotto_open_figure` 同一条解析（没指定 = 检查依据，不是样式默认）。"""
+    profile_id, journal, ref = journal_selection(profile_id, journal, journal_id)
+    try:
+        profile = engine_profilestore.resolve_spec(profile_id, journal)
+    except (engine_profiles.ProfileError, engine_profilestore.ProfileStoreError) as exc:
+        raise BridgeError(str(exc), code="unknown_profile") from exc
+    return {**profile, "journal_ref": ref} if ref else profile
+
+
+def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
+    """按期刊 id 检查时，位图 dpi 的阈值不是「期刊要求」（会话 / 请求只存了期刊引用，没有逐条出处）：单图预检与整页预检同一句改写。"""
+    if not profile.get("journal_ref"):
+        return
+    for issue in issues:
+        if issue.get("id") != "raster-dpi":
+            continue
+        issue["text"] = issue["text"].replace("低于规范的", "低于当前检查阈值 ", 1)
+        issue["text"] += "；此回执未核验该阈值的期刊出处"
+        message = issue.get("message")
+        if isinstance(message, dict) and message.get("key") in {"rasterDpi", "exportRasterDpi"}:
+            message["key"] += "JournalSourceUnverified"
+
+
+#: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
+def _layout_skipped_checks(canvas: dict) -> list[str]:
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
+    texts = [o for o in objs if o.get("type") == "text"]
+    skipped = []
+    if any(o.get("textFormat") == "latex" for o in texts):
+        skipped.append("math_typeset")  # 公式能不能排出来
+    if any(o.get("sourceFont") for o in texts):
+        skipped.append("source_font")  # 原图字体在本机是否可用
+    return skipped
+
+
+def _layout_checks(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
+    lx = require_layout_export()
+    render_errors = {
+        p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
+    }
+    spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
+    issues = lx.run_canvas_preflight(spec, profile)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in lx.unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{_layout_object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
+    issues += export_raster_issues(profile, formats, dpi)
+    _soften_raster_dpi_for_journal(profile, issues)
+    summary = engine_preflight.summarize(issues)
+    out = {
+        "ok": True,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "profile": _profile_stamp(profile),
+        "page_mm": spec["page"],
+        "panels": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "source": p.how,
+                **({"why": p.why} if p.why else {}),
+                "verified": state.manifests.get(p.id) is not None
+                or (p.how == "static" and p.kind == "raster"),
+            }
+            for p in state.plans
+        ],
+        "errors": summary["errors"],
+        "warnings": summary["warnings"],
+        "not_verifiable": summary["not_verifiable"],
+        "suggestions": summary["suggestions"],
+        "counts": summary["counts"],
+        "blocking": summary["blocking"],
+        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
+        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
+        "skipped_checks": _layout_skipped_checks(state.canvas),
+        "opened_sessions": state.opened,
+    }
+    if profile.get("journal_ref"):
+        out["journal_ref"] = profile["journal_ref"]
+    out["report"] = _format_layout_preflight(out, issues)
+    return out
+
+
+#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
+_LAYOUT_RENDER_FAILURES = ("open_failed", "export_failed")
+
+
+def _format_layout_preflight(out: dict, issues: list[dict]) -> str:
+    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
+    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
+    if not issues:
+        lines.append("✓ 全部通过")
+    label = {
+        "error": "✗ 阻断",
+        "warn": "! 警告",
+        "not_verifiable": "? 无法核验",
+        "suggestion": "· 建议",
+    }
+    for level in ("error", "warn", "not_verifiable", "suggestion"):
+        group = [i for i in issues if i["severity"] == level]
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"{label[level]}（{len(group)}）")
+        for issue in group:
+            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
+            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
+    if out["skipped_checks"]:
+        lines.append("")
+        lines.append(
+            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
+        )
+    if out["blocking"]:
+        lines.append("")
+        lines.append(
+            "有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。"
+        )
+    return "\n".join(lines)
+
+
+def layout_preflight(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    profile_id: str | None = None,
+    journal: dict | None = None,
+    journal_id: str | None = None,
+    export_formats: list[str] | None = None,
+    export_dpi: int | None = None,
+) -> dict:
+    """只读：整页排版的投稿前检查（每张子图的图内检查 + 画布级检查）。判据是 `preflight.run`，与桌面问题面板同一份；不写盘、不导出。"""
+    profile = _layout_profile(profile_id, journal, journal_id)
+    state = _layout_state(target, layout, canvas_id)
+    return _layout_checks(state, profile, export_formats, export_dpi)
+
+
+def layout_export(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    formats: list[str] | None = None,
+    dpi: int = 600,
+    out_dir: str | None = None,
+    stem: str | None = None,
+    profile_id: str | None = None,
+    journal: dict | None = None,
+    journal_id: str | None = None,
+    pdf_options: dict | None = None,
+    explicit_confirm: bool = False,
+    proof: bool = True,
+) -> dict:
+    """先预检，再把**整页排版**导出成文件（PDF / PNG / TIFF / SVG；EPS 与桌面一样画布范围没有）。
+
+    合成是桌面画布导出同一个 `rendercore.job.produce`；请求、作业生命周期（`engine/exportjob`）与产物核验
+    （`artifactinspect.inspect_produced`）与 `tavotto_export` 同一份。**有 error 或无法核验项且没有 `explicit_confirm` 时一张都不出**；
+    不能忠实交付的排版（剪切蒙版、路径文字、原图字体、竖排、计算图表、冻结快照子图…）整页拒绝（`layout_export_unfaithful`），
+    `explicit_confirm` 也不能绕过——那是画不出来，不是用户接受的风险。"""
+    lx = require_layout_export()
+    fmts = [str(f).lower().strip() for f in (formats or []) if str(f).strip()]
+    bad = [f for f in fmts if f not in lx.FORMATS]
+    if bad:
+        raise BridgeError(
+            f"不支持的导出格式: {', '.join(bad)}（支持 {', '.join(lx.FORMATS)}）", code="bad_format"
+        )
+    profile = _layout_profile(profile_id, journal, journal_id)
+    if not fmts:
+        fmts = [f for f in (profile["preferred_formats"]["export_default"]) if f in lx.FORMATS] or [
+            "pdf"
+        ]
+    try:
+        dpi = int(dpi)
+    except (TypeError, ValueError):
+        raise BridgeError(f"dpi 必须是整数: {dpi!r}", code="bad_dpi") from None
+    if dpi <= 0:
+        raise BridgeError(f"dpi 必须为正: {dpi}", code="bad_dpi")
+    opts = _layout_pdf_options(pdf_options)
+
+    state = _layout_state(target, layout, canvas_id)
+    checks = _layout_checks(state, profile, fmts, dpi)
+    why_not = lx.refusals(state.canvas, state.plans)
+    if why_not:
+        raise BridgeError(
+            "这份排版有交付不了的内容，整页未导出："
+            + "；".join(_layout_refusal_text(r) for r in why_not[:6]),
+            code="layout_export_unfaithful",
+            refusals=why_not,
+            preflight=checks,
+            next=_layout_unfaithful_next(why_not),
+        )
+    if checks["needs_confirm"] and not explicit_confirm:
+        raise BridgeError(
+            f"投稿前检查有 {len(checks['errors'])} 类要改的问题、"
+            f"{len(checks['not_verifiable'])} 类无法核验项，未导出。"
+            "修好它们，或者在用户明确要求后带 explicit_confirm=true 再调一次。",
+            code="preflight_blocked",
+            preflight=checks,
+        )
+
+    if out_dir:
+        target_dir = Path(check_scope(out_dir))
+    else:
+        target_dir = Path(check_scope(str(engine_config.project_export_dir(state.project))))
+    target_dir.mkdir(parents=True, exist_ok=True)
+    forced = bool(checks["blocking"] and explicit_confirm)
+    acknowledged = (
+        [i["id"] for i in checks["errors"]] + [i["id"] for i in checks["not_verifiable"]]
+        if (checks["needs_confirm"] and explicit_confirm)
+        else []
+    )
+    try:
+        objects = lx.export_objects(
+            state.canvas,
+            bookmarks=bool(opts.get("pdf_panel_bookmarks") or opts.get("pdf_panel_layers")),
+        )
+    except lx.LayoutExportError as exc:
+        raise BridgeError(
+            "这份排版有交付不了的内容，整页未导出。",
+            code="layout_export_unfaithful",
+            refusals=[{"code": exc.code, **exc.detail}],
+            preflight=checks,
+            next=_layout_unfaithful_next([{"code": exc.code, **exc.detail}]),
+        ) from exc
+    spec = lx.export_spec(
+        state.canvas,
+        objects,
+        formats=fmts,
+        dpi=dpi,
+        stem=stem or state.layout,
+        pdf_options=opts,
+        proof=proof,
+    )
+    try:
+        job = engine_exportjob.prepare(spec, target_dir, allowed_formats=engine_exportreq.FORMATS)
+    except engine_exportreq.ExportRequestError as exc:
+        raise BridgeError(exc.message, code=exc.code, params=exc.params) from exc
+    engine_exportjob.sweep_stale_tmp_dirs(target_dir)
+
+    def _produce(job, tmp_dir: Path) -> list:
+        from tavotto import pdfbackend
+        from tavotto.rendercore import facade as rc_facade, job as rc_job
+
+        pdfbackend.selected()  # 退役 / 写错的后端名在这里报，不进作业再说
+        try:
+            return rc_job.produce(
+                job,
+                tmp_dir,
+                sources=lx.resolver(state.project, state.plans),
+                provider=rc_facade.provider(),
+                host=rc_facade.host(),
+                math=lx.math_layouts(objects, state.project),
+            )
+        except engine_exportreq.ExportRequestError as exc:
+            # 合成编译失败（缺字 / 源打不开…）：每个要的格式各带这一个稳定码进 partial，不留半套文件
+            return [
+                engine_exportjob.Produced(
+                    format=f, error_code=exc.code, error_params={**exc.params, "error": exc.message}
+                )
+                for f in job.request.formats
+            ]
+
+    def _inspect(job, produced: list) -> list:
+        return engine_artifactinspect.inspect_produced(
+            job, produced, backend="rendercore", probe=_probe_asset
+        )
+
+    def _report(job, outputs: list) -> bytes:
+        return _layout_proof_bytes(
+            state,
+            checks,
+            [
+                str(target_dir / o.name)
+                for o in outputs
+                if o.status == engine_exportjob.STATUS_DONE and o.name
+            ],
+            dpi,
+            list(job.request.formats),
+            forced=forced,
+            acknowledged=acknowledged,
+            pdf_options=opts,
+        )
+
+    engine_exportjob.run(job, _produce, report=_report if proof else None, inspect=_inspect)
+
+    if job.status == engine_exportjob.STATUS_CONFLICT:
+        raise BridgeError(
+            f"导出目录里这几个名字正被另一次导出占用：{'、'.join(job.conflicts)}",
+            code="export_conflict",
+            conflicts=list(job.conflicts),
+        )
+    if job.status == engine_exportjob.STATUS_FAILED:
+        code = job.error_code or "export_failed"
+        raise BridgeError(
+            job.error_params.get("error") or f"导出失败（{code}）",
+            code=code,
+            params=job.error_params,
+        )
+    files = []
+    for o in job.outputs:
+        entry = {
+            "format": o.format,
+            "path": str(target_dir / o.name) if o.name else None,
+            "bytes": o.bytes or 0,
+            "vector": o.vector,
+            "dpi": job.request.ppi if o.format in engine_exportreq.RASTER_FORMATS else None,
+            "status": o.status,
+        }
+        if o.error_code:
+            entry["error"] = {"code": o.error_code, "params": o.error_params}
+        if o.manifest is not None:
+            entry["manifest"] = o.manifest
+        files.append(entry)
+    result = {
+        "ok": job.status == engine_exportjob.STATUS_DONE,
+        "status": job.status,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "export_dir": str(target_dir),
+        "files": files,
+        "profile": checks["profile"],
+        **({"journal_ref": checks["journal_ref"]} if checks.get("journal_ref") else {}),
+        "pdf_options": opts if "pdf" in fmts else None,
+        "warnings": list(job.warnings),
+        "preflight": {
+            k: checks[k]
+            for k in (
+                "counts",
+                "blocking",
+                "needs_confirm",
+                "errors",
+                "warnings",
+                "not_verifiable",
+                "suggestions",
+                "skipped_checks",
+            )
+        },
+        "forced": forced,
+        "acknowledged": acknowledged,
+        "opened_sessions": state.opened,
+    }
+    if any(f["status"] != "done" for f in files):
+        result["next"] = _layout_partial_next(files)
+    if job.report is not None:
+        if job.report.status == engine_exportjob.STATUS_DONE and job.report.name:
+            result["proof_path"] = str(target_dir / job.report.name)
+        else:
+            result["proof_error"] = {
+                "code": job.report.error_code,
+                "params": job.report.error_params,
+            }
+    return result
+
+
+def _layout_pdf_options(raw: dict | None) -> dict:
+    """PDF 选项：与桌面导出对话框同名同义（缺省全开）；未知键 / 非布尔直说，不静默忽略。"""
+    lx = require_layout_export()
+    opts = {k: True for k in lx.PDF_OPTIONS}
+    if raw is None:
+        return opts
+    if not isinstance(raw, dict):
+        raise BridgeError("pdf_options 必须是对象", code="bad_arguments")
+    for k, v in raw.items():
+        if k not in lx.PDF_OPTIONS or not isinstance(v, bool):
+            raise BridgeError(
+                f"pdf_options 里的 {k!r} 不认识（支持 {', '.join(lx.PDF_OPTIONS)}，值必须是布尔）",
+                code="bad_arguments",
+            )
+        opts[k] = v
+    return opts
+
+
+def _layout_object_label(r: dict) -> str:
+    from . import nextstep
+
+    return nextstep.layout_object_label(r)
+
+
+def _layout_refusal_text(r: dict) -> str:
+    from . import nextstep
+
+    return nextstep.layout_refusal_text(r)
+
+
+def _layout_unfaithful_next(refusals: list[dict]) -> dict:
+    from . import nextstep
+
+    return nextstep.layout_unfaithful_next(refusals)
+
+
+def _layout_partial_next(files: list[dict]) -> dict:
+    from . import nextstep
+
+    return nextstep.layout_partial_next(files)
+
+
+def _layout_proof_bytes(
+    state: _LayoutState,
+    checks: dict,
+    paths: list[str],
+    dpi: int,
+    formats: list[str],
+    *,
+    forced: bool,
+    acknowledged: list[str],
+    pdf_options: dict,
+) -> bytes:
+    """整页导出的 proof report：与单图 proof 同一个 kind / version，另带排版名 / 画布 / 修订号；强制导出与确认项都记进来。"""
+    from tavotto.engine.brand import PROOF_KIND  # 品牌常量唯一出处
+
+    page = checks["page_mm"]
+    payload = {
+        "kind": PROOF_KIND,
+        "version": 2,
+        "source": "codex-mcp-layout",
+        "layout": state.layout,
+        "canvas_id": checks["canvas_id"],
+        "revision": state.revision,
+        "profile": checks["profile"],
+        "page_mm": {"w": page["w_mm"], "h": page["h_mm"], "margin": page["margin_mm"]},
+        "dpi": dpi,
+        "formats": formats,
+        "pdf_options": pdf_options if "pdf" in formats else None,
+        "checks": [
+            {
+                "id": i["id"],
+                "severity": i["severity"],
+                "text": i["text"],
+                "count": len(i["object_ids"]),
+                "object_ids": i["object_ids"],
+                "gids": i["gids"],
+                "detail": i["detail"],
+            }
+            for level in ("errors", "warnings", "not_verifiable", "suggestions")
+            for i in checks[level]
+        ],
+        "check_counts": checks["counts"],
+        "not_verifiable": [
+            {"id": i["id"], "text": i["text"], "object_ids": i["object_ids"]}
+            for i in checks["not_verifiable"]
+        ],
+        "skipped_checks": checks["skipped_checks"],
+        "forced": forced,
+        "acknowledged": acknowledged,
+        "files": paths,
+        "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    if checks.get("journal_ref"):
+        payload["journal_ref"] = checks["journal_ref"]
+    return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 # ------------------------ 参考图复刻（ADR 0223 §四）：参考图与结构清单只在绘图会话账本的内存里 ------------------------
@@ -9182,6 +9756,200 @@ def run_settings_undo(undo_token: object) -> dict:
         "script": script,
         "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }
+
+
+# ------------------------------- AI 修复开放给宿主（ADR 0248 第 2 期） ---------------------------------
+# 只翻译：修复会话、快照、审计、两步确认全在 `engine/fixhost`（桌面修复会话同一份 `fixsession` / `fixtools.run_tool`）。
+# 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
+# Tavotto 做不到；`fixsession` 与准备会话都是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
+FIX_MODES = ("start", "tool", "status", "finish")
+#: 最近几次「打开失败」的脱敏摘要，按 (项目, 脚本) 记：起修复会话时并进 `read_run_report` 的报告（宿主这边的失败不经桌面的准备会话）
+MAX_FIX_FAILURES = 16
+_FIX_FAILURES: dict[tuple[str, str], dict] = {}
+FIX_ERROR_TEXT_CHARS = 1200
+#: 宿主修复会话 -> 它起会话时的项目目录（规范化后）。每次 tool / status / finish 前按当前授权根重新核（见 `_recheck_fix_project`）
+_FIX_PROJECTS: dict[str, str] = {}
+MAX_FIX_PROJECTS = 32
+
+
+def fix_host_available() -> bool:
+    """`tavotto_fix` 出现在 tools/list 的条件：引擎带 `fixhost`（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("fixhost")
+    return mod is not None and all(
+        hasattr(mod, n) for n in ("start", "call", "status", "end", "FixError")
+    )
+
+
+def _require_fix_host():
+    if not fix_host_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里做 AI 修复；升级 Tavotto 后新开会话再试。",
+            code="fix_unavailable",
+        )
+    return _optional_engine("fixhost")
+
+
+def fix_hint_applies(code: str, extra: dict) -> bool:
+    """哪些打开失败值得指向 `tavotto_fix`：缺包、数据找不到。只改指向，判据（码本身）不动。"""
+    return code == "missing_dependency" or isinstance(extra.get("missing_input"), dict)
+
+
+def note_fix_failure(
+    project: str, script: str, code: str, message: str, missing_input: dict | None = None
+) -> None:
+    """记下这个脚本最近一次打开失败（码 + 脱敏、截断的一段文字），有界。不抛。"""
+    try:
+        scrub = getattr(_optional_engine("fixtools.readscope"), "scrub", None)
+        text = str(message or "")
+        text = scrub(text) if callable(scrub) else text
+        key = (os.path.realpath(project), str(script))
+        _FIX_FAILURES.pop(key, None)
+        entry = {"code": str(code), "error": text[-FIX_ERROR_TEXT_CHARS:]}
+        if isinstance(missing_input, dict):
+            # 数据找不到的弹窗载荷（worker 实际读不到的那一串，含 `open(f"{name}.csv")` 这类动态路径）：
+            # 起修复会话时并进报告的 input_location 需求，`link_data_file` 才认得出它（否则 requested_unknown）
+            entry["missing_input"] = missing_input
+        _FIX_FAILURES[key] = entry
+        while len(_FIX_FAILURES) > MAX_FIX_FAILURES:
+            _FIX_FAILURES.pop(next(iter(_FIX_FAILURES)))
+    except Exception:  # noqa: BLE001 - 记不下不影响失败回包
+        pass
+
+
+def _fix_host_hooks(project: str) -> dict:
+    """修复工具改了项目设置 / 环境之后桥要做的事：与桌面端点同一串的桥内版本（旧 worker 作废；入口被纠正后刷新注册表）。"""
+
+    def reset_workers(*_args) -> None:
+        engine_pool.shutdown_all(project)
+
+    def registry_changed(_script: str) -> None:
+        try:
+            _local_refresh(project)
+        except BridgeError:
+            pass
+
+    return {
+        "on_workdir_changed": reset_workers,
+        "on_ignored_paths_changed": reset_workers,
+        "on_run_environment_changed": reset_workers,
+        "on_input_remap_changed": reset_workers,
+        "on_registry_changed": registry_changed,
+    }
+
+
+def _fix_ctx_extras(project: str) -> dict:
+    """起修复会话时额外塞进 `FixContext` 的参数；生产里没有，测试从这里注入假执行器（installer / runner / home …）。"""
+    return {}
+
+
+def _fix_error(exc) -> BridgeError:
+    code = str(getattr(exc, "code", "") or "fix_failed")
+    if code == "fix_busy":
+        return BridgeError(
+            "另一次修复还在进行（这个进程里同时只有一个修复会话）；先用 mode=finish 结束它再开新的。",
+            code="fix_busy",
+        )
+    if code == "fix_not_found":
+        return BridgeError(
+            "没有这个修复会话（不是这次连接开的、已被淘汰或进程重启过）；重新 mode=start。",
+            code="fix_not_found",
+        )
+    if code == "fix_session_ended":
+        return BridgeError(
+            "这个修复会话已经结束（完成、取消或超时）；要继续就重新 mode=start。",
+            code="fix_session_ended",
+        )
+    if code == "fix_script_outside_project":
+        return BridgeError(
+            "script 要写相对项目目录的路径，而且必须落在项目目录里。",
+            code="fix_script_outside_project",
+        )
+    return BridgeError(f"修复会话出错: {code}", code="bridge_error")
+
+
+def _recheck_fix_project(fh, fix_id: str) -> None:
+    """宿主改了工作区根之后，旧 `fix_id` 不能再动原项目：每次调用前按**当前**授权根重新核会话的项目（与 `get_session` 同一口径与错误码
+    `workspace_root_changed`，所以 `next` 也同一条）。不再在范围内 = 收掉这个修复会话（单槽放出来）、不执行任何东西。"""
+    project = _FIX_PROJECTS.get(fix_id)
+    if project is None:
+        return  # 不是这次连接起的：交给 `fixhost` 回 `fix_not_found`
+    roots = allowed_roots()
+    current: str | None = None
+    resolution_error: str | None = None
+    if roots:
+        try:
+            current = canonical_path(project)  # 路径可能后来被换成符号链接 / junction：每次重新解析
+        except (OSError, ValueError) as exc:
+            resolution_error = str(exc)
+    if not roots or current is None or not os.path.isdir(current) or _judge_path(current, roots)[1]:
+        _FIX_PROJECTS.pop(fix_id, None)
+        try:
+            fh.end(fix_id)
+        except fh.FixError:
+            pass
+        raise BridgeError(
+            f"修复会话 {fix_id} 的项目已不在当前工作区根内，请重新开始。",
+            code="workspace_root_changed",
+            roots=roots,
+            project=project,
+            resolved_project=current,
+            resolution_error=resolution_error,
+        )
+
+
+def fix_session(
+    *,
+    mode: object,
+    project_path: object = None,
+    script: object = None,
+    fix_id: object = None,
+    tool: object = None,
+    arguments: object = None,
+    explicit_confirm: object = False,
+    describe: object = None,
+) -> dict:
+    """`tavotto_fix`：`mode = start | tool | status | finish`。
+
+    * `start`：项目目录（过 `check_scope`）+ 项目内相对脚本 → 起会话，回会话 id、工具索引与用法；
+    * `tool`：调一个修复工具（`tool` + `arguments`）；会改环境 / 联网 / 要批准的动作先回预览（`needs_confirmation`，没执行），
+      用户同意后同一份 `tool` + `arguments` 带 `explicit_confirm=true` 再调才执行；
+    * `status`：会话状态；`describe=[工具名…]` 取这些工具的完整说明与参数结构；
+    * `finish`：结束会话（已经由 `finish` 工具收尾的原样返回，否则取消）。"""
+    fh = _require_fix_host()
+    if mode not in FIX_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(FIX_MODES)}。", code="bad_arguments")
+    try:
+        if mode == "start":
+            if not isinstance(project_path, str) or not project_path.strip():
+                raise BridgeError("start 需要 project_path（项目目录）。", code="bad_arguments")
+            project = check_scope(project_path)
+            if not os.path.isdir(project):
+                raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+            rel = _run_settings_script(project, script)
+            started = fh.start(
+                project_root=project,
+                script=rel,
+                project_id=project_id(project),
+                failure=_FIX_FAILURES.get((os.path.realpath(project), rel)),
+                hooks={**_fix_host_hooks(project), **_fix_ctx_extras(project)},
+            )
+            _FIX_PROJECTS[started["fix_id"]] = project
+            while len(_FIX_PROJECTS) > MAX_FIX_PROJECTS:
+                _FIX_PROJECTS.pop(next(iter(_FIX_PROJECTS)))
+            return started
+        if not isinstance(fix_id, str) or not fix_id:
+            raise BridgeError(f"{mode} 需要 fix_id（mode=start 回的）。", code="bad_arguments")
+        _recheck_fix_project(fh, fix_id)
+        if mode == "tool":
+            if not isinstance(explicit_confirm, bool):
+                raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+            return fh.call(fix_id, tool, arguments, explicit_confirm=explicit_confirm)
+        if mode == "status":
+            names = describe if isinstance(describe, list) else None
+            return fh.status(fix_id, describe_tools=names)
+        return fh.end(fix_id)
+    except fh.FixError as exc:
+        raise _fix_error(exc) from exc
 
 
 # ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------

@@ -102,6 +102,8 @@ function project(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   document.body.innerHTML = ''
   vi.stubGlobal(
     'fetch',
@@ -258,18 +260,11 @@ describe('T39 界面：结果式名称 + 条件状态', () => {
     expect(bodyText()).not.toContain('刷新')
   })
 
-  it('联动开关配前后示意，而且随开关换说法', async () => {
+  it('联动开关：说明只在小问号里，行下不再配示意图（2026-12-17 维护者）', async () => {
     useUiStore.setState({ dragAxesWithCompanions: true })
     await open('general')
-    const svg = body().querySelector('svg[role="img"]')
-    expect(svg?.getAttribute('aria-label')).toBe(st('canvas.diagramOn'))
-    await act(async () => {
-      byAria(st('helpAbout', { label: st('canvas.dragCompanions') }))
-      document.getElementById('setting-drag-companions')?.click()
-    })
-    expect(body().querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe(
-      st('canvas.diagramOff'),
-    )
+    expect(body().querySelector('svg[role="img"]')).toBeNull()
+    expect(byAria(st('helpAbout', { label: st('canvas.dragCompanions') }))).toBeTruthy()
   })
 
   it('通用页不再有「打开画布设置」一行（画布属性在右栏「画布」页）', async () => {
@@ -294,9 +289,8 @@ describe('T40 项目：路径可核实、默认值由控件表达', () => {
     expect(document.querySelector('[data-settings-anchor="project.current"] [data-setting-below]')!.textContent).toContain(FIGURES)
   })
 
-  it('目录留空时，这一刻真正在用的位置就写在输入框下面', async () => {
+  it('目录留空时，这一刻真正在用的位置就是这一行的路径', async () => {
     await open('project')
-    expect(bodyText()).toContain(st('project.effectivePath'))
     expect(bodyText()).toContain(EXPORTS)
     // 没设过时「恢复默认」停用并说为什么（禁用项第二行常驻原因）——在 ⋯ 里
     const items = await menuItems(rowMenu('project.exportDir'))

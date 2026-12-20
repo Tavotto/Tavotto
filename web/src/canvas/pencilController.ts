@@ -33,6 +33,8 @@ const SMOOTH_STEP_PX = 1
 const SMOOTH_HALF_PX = 3
 /** 拟合后相邻锚点至少隔 6 px（更近的合并） */
 export const MIN_GAP_PX = 6
+/** 近似直线：整笔离首尾弦不超过 1.5 px 就拟成两锚点直线段（手抖 ≤ 1 px 拉直，有意画的 3 px 弓形保留；理由见 `lib/pencil`） */
+export const STRAIGHT_PX = 1.5
 
 const opts = (): PencilOptions => {
   const t = getTransform()
@@ -43,6 +45,7 @@ const opts = (): PencilOptions => {
     smoothStepMm: pxToMm(SMOOTH_STEP_PX, t),
     smoothHalfMm: pxToMm(SMOOTH_HALF_PX, t),
     minGapMm: pxToMm(MIN_GAP_PX, t),
+    straightTolMm: pxToMm(STRAIGHT_PX, t),
   }
 }
 

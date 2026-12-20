@@ -75,6 +75,17 @@ export function startAnchorDrag(e: ReactPointerEvent, path: PathObject, ref: Anc
   }
   const keys = pe.anchors.includes(key) ? pe.anchors : [key]
   pe.setAnchors(keys)
+  dragAnchors(e, path, ref, keys)
+}
+
+/** 线段路径的端点手柄（不在锚点编辑里）：只拖这一个锚点，另一端不动；吸附 / ⇧ 锁 45° 与拖锚点同一份 */
+export function startSegmentEndpointDrag(e: ReactPointerEvent, path: PathObject, i: number): void {
+  e.stopPropagation()
+  if (e.button !== 0) return
+  dragAnchors(e, path, { sp: 0, i }, [anchorKey({ sp: 0, i })])
+}
+
+function dragAnchors(e: ReactPointerEvent, path: PathObject, ref: AnchorRef, keys: string[]): void {
   const refs = keys.map(parseAnchorKey).filter((a): a is AnchorRef => a != null)
   // 按住的那个锚点在页面上的起点：⇧ 锁 45° 与吸附都按它算，其余选中的锚点跟着同一段位移走
   const p0 = rotatePoint(path, pathToMm(path)[ref.sp].nodes[ref.i].p)

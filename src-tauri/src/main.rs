@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activate_link;
 mod app_update;
 #[cfg(test)]
 mod app_update_flow_tests;
@@ -76,6 +77,9 @@ struct AppState {
     /// `?open=`。**第二次启动不走这里**——单实例插件会把 argv 转发给已经在
     /// 跑的窗口，那条路发 `tavotto:open` 事件。
     open: Option<OpenRequest>,
+    /// 用户点了官网的 `tavotto://activate?code=…` 链接带来的激活码（ADR 0242），已校验成 `TVK-XXXX-XXXX-XXXX`。
+    /// 前端经 `take_pending_activate` 取走即清空；新到的覆盖旧的。码是凭据：不写日志、不放进事件载荷。
+    pending_activate: Mutex<Option<String>>,
     /// 关窗询问闸（issue #223），**每个窗口一道**（键是窗口 label）：主窗口与远程实例
     /// 窗口各自的前端各自 arm、各自答复。窗口关闭按钮 / Alt+F4 / 任务栏关闭都先经过它。
     close_gates: Mutex<HashMap<String, CloseGate>>,
@@ -89,6 +93,7 @@ struct AppState {
 
 /// 主窗口：内容来自壳自己拉起的本机 sidecar。
 const MAIN_WINDOW: &str = "main";
+const MAIN_MIN_SIZE: window_fit::Size = (1024.0, 680.0);
 /// 远程实例窗口（ADR 0105）：内容来自经 `ssh -L` 转发过来的服务器上的引擎。
 /// **ACL 按这个 label 给权限**（`capabilities/remote.json`）——它拿不到任何本机文件类命令。
 const REMOTE_WINDOW: &str = "remote";
@@ -1308,9 +1313,10 @@ fn help_link(id: &str, locale: i18n::Locale) -> Option<String> {
     match id {
         "help-docs" => Some(format!(
             "{WEBSITE_URL}{}",
+            // 与 brand.ts 同一口径：只有简体中文去中文页，其余（含繁体与二档各语）一律英文页
             match locale {
                 i18n::Locale::ZhCn => "/zh/support/",
-                i18n::Locale::EnUs => "/support/",
+                _ => "/support/",
             }
         )),
         _ => None,
@@ -1868,7 +1874,7 @@ fn restore_main_window_state(win: &tauri::WebviewWindow) {
         eprintln!("restore main window state: {e}");
     }
     // 插件把保存过的物理尺寸原样设回、不看工作区：换了屏幕 / 缩放后可能比屏幕还大（window_fit.rs）
-    window_fit::clamp_restored_window(win, (1024.0, 680.0));
+    window_fit::clamp_restored_window(win, MAIN_MIN_SIZE);
 }
 
 /// Windows：主窗口的菜单栏藏起来（窗框形态见 `window_chrome`）。菜单仍挂在窗口上——加速键
@@ -2123,6 +2129,35 @@ fn take_previous_exit(
     let state = app.state::<AppState>();
     let taken = state.previous_exit.lock().unwrap().take();
     Ok(taken.map(exit_marker::Previous::as_str))
+}
+
+/// 前端收到「有激活码在等」的提醒事件（**不带载荷**——码不进事件，只经 `take_pending_activate` 交出一次）。
+/// 与 `web/src/lib/desktop.ts` 的 `ACTIVATE_PENDING_EVENT` 严格同源。
+const ACTIVATE_PENDING_EVENT: &str = "tavotto:activate-pending";
+
+/// 激活链接带来的码入槽，聚焦主窗口，提醒前端来取（ADR 0242）。码已由 `activate_link` 校验过。
+fn stash_activate_code(app: &tauri::AppHandle, code: String) {
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.pending_activate.lock().unwrap() = Some(code);
+    }
+    if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit_to(MAIN_WINDOW, ACTIVATE_PENDING_EVENT, ());
+}
+
+/// 取走激活链接留下的码：读一次即清空（页面重载 / 引擎重启不会重复预填）。`None` = 没有，或已取过。
+#[tauri::command]
+fn take_pending_activate(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    only_main_window(&window)?;
+    let state = app.state::<AppState>();
+    let taken = state.pending_activate.lock().unwrap().take();
+    Ok(taken)
 }
 
 /// 本次会话里引擎是否已意外退出（回读，防事件早于前端监听）。重启成功后复位。
@@ -2552,6 +2587,10 @@ fn main() {
         fullscreen: window_chrome::FullscreenTracker::default(),
         screen_ppi: screen_ppi::PpiCache::default(),
         open: parse_open_args(&std::env::args().skip(1).collect::<Vec<_>>()),
+        // 冷启动：Windows 把链接作为 argv 交给进程（macOS 走 `RunEvent::Opened`，见 `app.run`）
+        pending_activate: Mutex::new(activate_link::code_from_args(
+            &std::env::args().skip(1).collect::<Vec<_>>(),
+        )),
         // 真正的初值在 build_menu 里按配置目录读；这里先摆默认档，
         // 免得 set_menu_locale 把「和现在一样」误判成需要重建。
         menu_locale: Mutex::new(i18n::DEFAULT_LOCALE),
@@ -2573,6 +2612,10 @@ fn main() {
             }
             if let Some(req) = parse_open_args(argv.get(1..).unwrap_or(&[])) {
                 let _ = app.emit_to("main", "tavotto:open", req);
+            }
+            // 已经开着时点了激活链接：单实例转发的 argv 里带着它（ADR 0242）
+            if let Some(code) = activate_link::code_from_args(argv.get(1..).unwrap_or(&[])) {
+                stash_activate_code(app, code);
             }
         }))
         // 记住窗口位置 / 大小 / 最大化，状态位见 `window_state_flags`（不管窗框与可见性）。
@@ -2620,6 +2663,7 @@ fn main() {
             desktop_update_download,
             show_app_menu,
             take_previous_exit,
+            take_pending_activate,
             current_engine_exit,
             current_fullscreen,
             screen_ppi,
@@ -2666,6 +2710,10 @@ fn main() {
                 }
             }
             match event {
+                #[cfg(windows)]
+                tauri::WindowEvent::Resized(_) if window.label() == MAIN_WINDOW => {
+                    window_fit::enforce_minimum(window, MAIN_MIN_SIZE);
+                }
                 tauri::WindowEvent::CloseRequested { api, .. } => on_close_requested(window, api),
                 // 远程实例窗口没了：它的闸与放行的端口一起收掉，下次再开是新的一代。
                 // 闸**不删**只复位：代号接着往上数，上一代还在睡的看门狗醒来对不上号，
@@ -2721,7 +2769,7 @@ fn main() {
             let window_ready = spawn_sidecar_and_navigate(handle.clone());
             // 小屏 / 高缩放下窗口不得大于工作区（window_fit.rs）
             let (main_size, main_min) =
-                window_fit::fit_to_primary(&handle, (1280.0, 860.0), (1024.0, 680.0));
+                window_fit::fit_to_primary(&handle, (1280.0, 860.0), MAIN_MIN_SIZE);
             let win = tauri::WebviewWindowBuilder::new(
                 app,
                 MAIN_WINDOW,
@@ -2803,6 +2851,18 @@ fn main() {
         .expect("Tavotto 桌面壳初始化失败");
 
     app.run(|app_handle, event| {
+        // macOS：系统把 `tavotto://` 链接交给应用（冷启动与已运行都走这里，ADR 0242）
+        #[cfg(target_os = "macos")]
+        {
+            if let tauri::RunEvent::Opened { urls } = &event {
+                if let Some(code) = urls
+                    .iter()
+                    .find_map(|u| activate_link::parse_activate_url(u.as_str()))
+                {
+                    stash_activate_code(app_handle, code);
+                }
+            }
+        }
         // 应用级退出（⌘Q / 「退出」菜单 / app.exit）：先让前端冲刷防抖窗口里的编辑，两条看门狗兜底
         if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
             on_exit_requested(app_handle, *code, api);

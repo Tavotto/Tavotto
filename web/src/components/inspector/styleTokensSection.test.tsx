@@ -64,12 +64,13 @@ afterEach(() => {
 })
 
 describe('画布页「样式变量」面板', () => {
-  it('收起时只有一行摘要：没改过 = 缺省；展开后有预设与六个角色、五个中性色、三档线宽', () => {
+  it('收起时只有一行摘要：没改过 = 缺省；展开后只有在用的角色（这里只有「强调」）与五个中性色', () => {
     const row = container.querySelector('[data-fold="canvas-style-tokens"]')!
     expect(row.textContent).toContain('样式变量')
     expect(row.textContent).toContain('缺省')
     act(() => fold().click())
-    expect(container.querySelectorAll('[data-style-token-role]')).toHaveLength(6)
+    // 膜 / 核酸这些角色没有对象在用就不出现（2026-12-17 维护者：不是所有人都需要知道这些）
+    expect([...container.querySelectorAll<HTMLElement>('[data-style-token-role]')].map((r) => r.dataset.styleTokenRole)).toEqual(['accent'])
     expect(container.querySelectorAll('[data-style-token]')).toHaveLength(5)
     expect(panel().querySelector('[data-style-token-strokes]')).toBeNull() // 不再有单独的「线宽」行：粗细改到各行的数字框里
   })
@@ -145,7 +146,7 @@ describe('画布页「样式变量」面板', () => {
   it('「恢复缺省」各行同一个位置：没改过的行也占着位，改过的行才出现按钮（含线宽行）', () => {
     act(() => fold().click())
     const rows = [...panel().querySelectorAll('[data-style-token-role], [data-style-token]')]
-    expect(rows).toHaveLength(11) // 6 角色 + 5 单色
+    expect(rows).toHaveLength(6) // 1 个在用的角色 + 5 单色
     const sizes = new Set(rows.map((r) => r.querySelectorAll('[data-style-token-reset], span[aria-hidden].w-6').length))
     expect(sizes).toEqual(new Set([1])) // 每行恰好一个：按钮或同宽占位
     act(() => panel().querySelector<HTMLButtonElement>('[data-value="gray"]')!.click())
@@ -153,10 +154,11 @@ describe('画布页「样式变量」面板', () => {
     expect(panel().querySelectorAll('[data-style-token-reset]')).toHaveLength(0)
   })
 
-  it('线宽数字框：6 个角色行（外框粗细）、箭头行（箭头与强调箭头共用）、容器线行各一个；单位 pt 与对象写在 title 里，不加文案行', () => {
+  it('线宽数字框：角色行（外框粗细）、箭头行（箭头与强调箭头共用）、容器线行各一个；单位 pt 与对象写在 title 里，不加文案行', () => {
     act(() => fold().click())
+    // 色块只要色块（swatchOnly）：旁边不再挤一个空的 hex 框，数字框只有线宽那一个
     const inputs = (sel: string) => container.querySelectorAll<HTMLInputElement>(`${sel} input[type="text"], ${sel} input:not([type])`)
-    for (const r of ['membrane', 'membrane_protein', 'soluble', 'nucleic', 'organelle', 'accent']) {
+    for (const r of ['accent']) {
       expect(inputs(`[data-style-token-role="${r}"]`)).toHaveLength(1)
       expect(container.querySelector(`[data-style-token-role="${r}"] [title="该角色外框的线宽（pt）"]`)).not.toBeNull()
     }
@@ -211,7 +213,24 @@ describe('画布页「样式变量」面板', () => {
     act(() => fold().click())
     const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
     expect(accent.getAttribute('title')).toBe('3 个对象在用') // a / hand（填充）+ weight（线宽）
-    expect(container.querySelector<HTMLElement>('[data-style-token-role="organelle"]')!.getAttribute('title')).toBe('暂无对象在用')
+    expect(container.querySelector('[data-style-token-role="organelle"]')).toBeNull() // 没人用的角色不出现
     expect(panel().getAttribute('title')).toContain('手动改过的对象保持不变')
+  })
+
+  it('改过的角色即使已没有对象在用也留着（能恢复缺省）；文档里没有任何引用、也没改过值时整组不出现', () => {
+    act(() => fold().click())
+    act(() =>
+      useDocumentStore.getState().commit({ key: 'literal', ns: 'common', values: { text: '改' } }, (d) => {
+        d.styleTokens = { values: { 'roles.organelle.fill': '#112233' } }
+      }),
+    )
+    expect(container.querySelector('[data-style-token-role="organelle"]')).not.toBeNull()
+    act(() =>
+      useDocumentStore.getState().commit({ key: 'literal', ns: 'common', values: { text: '清' } }, (d) => {
+        d.styleTokens = undefined
+        for (const o of d.objects as unknown as Record<string, unknown>[]) delete o.styleRefs
+      }),
+    )
+    expect(container.querySelector('[data-fold="canvas-style-tokens"]')).toBeNull()
   })
 })

@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type AgentPlanRef, type ChangePlan } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const listAgentChangePlans = vi.fn()
 const getChangePlan = vi.fn()
@@ -28,6 +28,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { discoverAgentPlans, resetAgentPlanCache } from './agentPlanDiscovery'
 import { resetHiddenAgentPlans, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { setProjectFile, useDocumentStore } from './documentStore'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -81,7 +82,7 @@ beforeEach(async () => {
   resetHiddenAgentPlans()
   resetAgentPlanCache()
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_agent_plans')
+  await ds().switchDocument(oldProject(), 'd_agent_plans')
   setProjectFile(null)
   setChangePlanUndoRunner(() => ds().undo())
 })

@@ -216,11 +216,26 @@
         saveFailed: 'Saving failed (%c).',
       },
     }
-    // 与 web/src/i18n/locale.ts 的 normalizeLocale 同一条规则：只看主子标签
+    // 严格同源：与 web/src/i18n/locale.ts 的 normalizeLocale、src-tauri/src/i18n.rs 的 normalize 逐分支一致，
+    // 三张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
+    // 回十一门界面语言之一的完整标签，认不出回 null。
     const pick = (tag) => {
-      const primary = String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')[0]
-      if (primary === 'zh') return 'zh-CN'
+      const parts = String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')
+      const primary = parts[0]
+      if (primary === 'zh') {
+        if (parts.includes('hans')) return 'zh-CN'
+        if (parts.some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo')) return 'zh-TW'
+        return 'zh-CN'
+      }
       if (primary === 'en') return 'en-US'
+      if (primary === 'ja') return 'ja-JP'
+      if (primary === 'ko') return 'ko-KR'
+      if (primary === 'es') return 'es-ES'
+      if (primary === 'fr') return 'fr-FR'
+      if (primary === 'de') return 'de-DE'
+      if (primary === 'pt') return 'pt-BR'
+      if (primary === 'ru') return 'ru-RU'
+      if (primary === 'it') return 'it-IT'
       return null
     }
     const WINCTL = {
@@ -228,14 +243,17 @@
       'en-US': { minimize: 'Minimize', toggle_maximize: 'Maximize', restore: 'Restore', close: 'Close' },
     }
     const q = new URLSearchParams(location.search)
+    // locale 是用户的语言（十一门之一）；页面文案只有中、英两份，二档九门先显示英文。
+    // lang 属性跟着实际显示的那份走（读屏按它选发音），不跟 locale
     const locale = pick(q.get('lang')) || pick(navigator.language) || 'zh-CN'
-    const s = STRINGS[locale]
-    document.documentElement.lang = locale
+    const shown = STRINGS[locale] ? locale : 'en-US'
+    const s = STRINGS[shown]
+    document.documentElement.lang = shown
     // 窗口按钮（见上面 #winctl 的样式注释）：壳注入的窗框标记说 menu-button 才露出来。
     // 走窗口插件的命令（main.json 授权）；关闭照旧进 CloseRequested，这张页面没有关窗询问
     if (window.__TAVOTTO_WINDOW_CHROME__ === 'menu-button') {
       const box = document.getElementById('winctl')
-      const labels = WINCTL[locale]
+      const labels = WINCTL[shown]
       for (const b of box.querySelectorAll('button')) b.setAttribute('aria-label', labels[b.dataset.act])
       box.addEventListener('click', (e) => {
         const b = e.target.closest('button')

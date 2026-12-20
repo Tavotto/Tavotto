@@ -7,6 +7,7 @@ import {
   isStaleProposeCode,
   isWorkbook,
   mergeAnswers,
+  noteJoin,
   sameTable,
   tableKey,
   usableOptions,
@@ -171,5 +172,12 @@ describe('按内容认出来的文件：后缀不在名单里，响应形状说�
     const { LARGE_FILE_BYTES, isLargeFile } = await import('@/lib/dataFigure')
     const entries: AiDataFileEntry[] = [{ path: 'book.dat2', size: LARGE_FILE_BYTES + 1, sheets: null }]
     expect(isLargeFile(entries, { path: 'book.dat2', sheet: 'S' })).toBe(false)
+  })
+})
+
+describe('noteJoin：说明句的拼接', () => {
+  it('中文（简繁）与日文句号后直接接，其余语言（含韩文）空一格', () => {
+    for (const lng of ['zh-CN', 'zh-TW', 'ja-JP']) expect(noteJoin(lng)).toBe('')
+    for (const lng of ['en-US', 'ko-KR', 'de-DE', 'fr-FR', 'ru-RU']) expect(noteJoin(lng)).toBe(' ')
   })
 })

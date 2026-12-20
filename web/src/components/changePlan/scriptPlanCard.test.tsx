@@ -9,7 +9,7 @@ import { literal } from '@/i18n'
 import type { ChangePlan } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -21,6 +21,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanDialog } from './ChangePlanDialog'
 import { ChangePlanTranscript } from './ChangePlanTranscript'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -92,7 +93,7 @@ beforeEach(async () => {
   applyScript.mockReset().mockResolvedValue('applied')
   undoScript.mockReset().mockResolvedValue(true)
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null, applyScript: applyScript as never, undoScript: undoScript as never })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_script_cards')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_script_cards')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })
@@ -207,4 +208,71 @@ it('会话里的 diff 卡不变：正文仍是最高 max-h-52 的紧凑卡', asy
   const { DiffView } = await import('../ai/DiffView')
   await render(<DiffView diff={'--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n'} script="fig.py" />)
   expect(q('[data-ai-diff-body]')!.className).toContain('max-h-52')
+})
+
+// ---- 接力停下的「未完成」方案（ADR 0243 §四 14–15）
+it('未完成的脚本方案卡：摘要那一行改说已完成部分（不加第二行）；按钮依次为继续完成、应用已完成部分、查看；点继续只调一次', async () => {
+  const continueScript = vi.fn().mockResolvedValue('started')
+  act(() => useChangePlanStore.setState({ continueScript: continueScript as never }))
+  await put(entry('a', { plan: { ...PLAN, incomplete: { reason: 'agent_budget' } } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(document.body.textContent).toContain('已完成部分修改（+1 −1），应用前原脚本不变')
+  expect(document.body.textContent).not.toContain('改了脚本：')
+  const order = [...document.querySelectorAll('[data-change-plan-continue],[data-change-plan-apply],[data-change-plan-view]')].map((b) => b.textContent)
+  expect(order).toEqual(['继续完成', '应用已完成部分', '查看'])
+  expect(q('[data-change-plan-continue]')!.textContent).toBe('继续完成')
+  expect(q('[data-change-plan-apply]')!.textContent).toBe('应用已完成部分')
+  expect(q('[data-change-plan-view]')).toBeTruthy()
+  await act(async () => q('[data-change-plan-continue]')!.click())
+  expect(continueScript).toHaveBeenCalledWith('a')
+  await act(async () => q('[data-change-plan-apply]')!.click())
+  expect(applyScript).toHaveBeenCalledWith('a')
+})
+
+it('完整的脚本方案卡没有「继续完成」、没有说明句、按钮文字照旧', async () => {
+  await put(entry('a'))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(document.body.textContent).toContain('改了脚本：')
+  expect(q('[data-change-plan-continue]')).toBeNull()
+  expect(q('[data-change-plan-apply]')!.textContent).toBe('直接应用')
+})
+
+// ---- 生成中停止 / 追加（ADR 0243 §六 24）
+const generating = (over: Partial<PlanEntry> = {}) => entry('g', { status: 'generating', plan: undefined, beforeSrc: undefined, afterSrc: undefined, ...over })
+
+it('生成中的脚本方案卡：行尾有「停止」（文字按钮、不另加说明）；点了调 store.stop', async () => {
+  const stop = vi.fn().mockResolvedValue(undefined)
+  act(() => useChangePlanStore.setState({ stop: stop as never }))
+  await put(generating())
+  await render(<ChangePlanTranscript panelId="p1" />)
+  const btn = q('[data-change-plan-stop]')!
+  expect(btn.textContent).toBe('停止')
+  expect(q('[data-change-plan-body]')!.contains(btn)).toBe(true)
+  await act(async () => btn.click())
+  expect(stop).toHaveBeenCalledWith('g')
+})
+
+it('停止进行中：按钮显示「正在停止…」', async () => {
+  await put(generating({ stopping: true }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-stop]')!.textContent).toContain('正在停止…')
+})
+
+it('生成中的图内方案卡没有「停止」；脚本方案出好（待确认）后也没有', async () => {
+  await put(generating({ request: { instruction: '把标题改成 new' } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-thinking]')).toBeTruthy() // 图内方案生成中只一行思考小球
+  expect(q('[data-change-plan-stop]')).toBeNull()
+  await put(entry('a'))
+  expect(q('[data-change-plan-stop]')).toBeNull()
+})
+
+it('停止后没有改动（change_plan_stopped）：失败卡只一句「已停止。」，下一步只有「收起」，没有重试 / 改脚本做', async () => {
+  await put(entry('a', { status: 'failed', plan: undefined, failure: { code: 'change_plan_stopped' } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  const card = q('[data-change-plan-card="failed"]')!
+  expect(card.textContent).toContain('已停止。')
+  expect(q('[data-change-plan-failed-action]')!.getAttribute('data-change-plan-failed-action')).toBe('dismiss')
+  expect(q('[data-change-plan-run-script]')).toBeNull()
+  expect(q('[data-change-plan-dismiss]')).toBeNull()
 })

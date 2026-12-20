@@ -158,7 +158,7 @@ afterEach(async () => {
 /*  徽标的两种形态                                                              */
 /* -------------------------------------------------------------------------- */
 
-describe('徽标：能切换的是按钮，不能切换的还是那颗静态徽标', () => {
+describe('徽标：能切换的是按钮；不能切换的单选不再占一行（名字左边的图标已经在说类型）', () => {
   it('形状：徽标是按钮，写着当前类型，可达名说出「更改」', async () => {
     await mount([shapeOf('s1', { shape: 'ellipse' })])
     const b = badge()!
@@ -174,17 +174,17 @@ describe('徽标：能切换的是按钮，不能切换的还是那颗静态徽�
     expect(badge()!.textContent).toContain('箭头')
   })
 
-  it('文字：徽标还在（它回答「我在改什么」），但不是按钮', async () => {
+  // 2026-12-17 维护者：名字上面单写一个「图」是浪费一行——不能切换类型时整行不出现
+  it('文字：没有徽标，也没有空着的路径行', async () => {
     await mount([textOf()])
-    expect(badge()!.tagName).toBe('SPAN')
-    expect(badge()!.textContent).toBe('文字')
+    expect(badge()).toBeNull()
+    expect(host.querySelector('[data-identity-path]')).toBeNull()
   })
 
-  it('图：同样是静态徽标', async () => {
+  it('图：同样没有徽标与路径行', async () => {
     await mount([panelOf()])
-    expect(badge()!.tagName).toBe('SPAN')
-    // 画布对象那个 panel 在界面上叫「图」（2026-09-15 全站统一）
-    expect(badge()!.textContent).toBe('图')
+    expect(badge()).toBeNull()
+    expect(host.querySelector('[data-identity-path]')).toBeNull()
   })
 
   it('多选跨族（矩形 + 箭头）：徽标整个不出现（没有一个类型可说）', async () => {
@@ -228,9 +228,9 @@ describe('徽标：能切换的是按钮，不能切换的还是那颗静态徽�
     expect(rect).toContain('square')
   })
 
-  it('文字对象不受影响：类型是「文字」，标题是那句话', async () => {
+  it('文字对象不受影响：标题是那句话', async () => {
     await mount([textOf()])
-    expect(badge()!.textContent).toBe('文字')
+    expect(badge()).toBeNull()
     expect(host.querySelector('h2')!.textContent).toContain('一段标注')
   })
 })

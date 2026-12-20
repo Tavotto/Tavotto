@@ -15,6 +15,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { setProjectWorkdir, type EngineEnvironment } from '@/lib/api'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { WorkdirRow, WorkdirSuggestion } from '@/components/WorkdirRow'
 import { i18n, t } from '@/i18n'
 import { useEnvStore } from '@/store/envStore'
@@ -53,7 +54,7 @@ async function render(node: React.ReactNode) {
   document.body.appendChild(host)
   root = createRoot(host)
   await act(async () => {
-    root.render(node)
+    root.render(<TooltipProvider>{node}</TooltipProvider>)
   })
   await act(async () => {})
 }
@@ -87,7 +88,7 @@ afterEach(async () => {
 describe('脚本的运行目录', () => {
   it('三档都在，当前档选中，切到脚本目录要先确认；取消则什么都不改', async () => {
     await render(<WorkdirRow />)
-    expect(text()).toContain(en('workdirHintSandbox'))
+    for (const m of ['sandbox', 'project', 'project_root']) expect(text()).not.toContain(en(`workdirTip_${m}`)) // 提示只在悬停时出现，行里没有说明段
     expect(radios().map((r) => r.dataset.value)).toEqual(['sandbox', 'project', 'project_root'])
     expect(checked()).toBe('sandbox')
     await act(async () => radio('project')!.click())
@@ -133,7 +134,6 @@ describe('脚本的运行目录', () => {
     await answerConfirm(true)
     expect(setMock).toHaveBeenCalledWith('project')
     expect(checked()).toBe('project')
-    expect(text()).toContain(en('workdirHintProject'))
     await vi.waitFor(() => expect(useRenderStore.getState().byKey.k.stale, '没重新排上').toBe(true))
   })
 
@@ -145,7 +145,6 @@ describe('脚本的运行目录', () => {
       project: { open: true, workdir: { mode: 'sandbox', modes: ['sandbox', 'project', 'project_root'] } },
     } as never)
     await render(<WorkdirRow />)
-    expect(text()).toContain(en('workdirHintProjectRoot'))
     await act(async () => radio('sandbox')!.click())
     await act(async () => {})
     expect(useUiStore.getState().confirm).toBeNull()
@@ -163,12 +162,10 @@ describe('脚本的运行目录', () => {
     } as never)
     await render(<WorkdirRow />)
     expect(checked()).toBe('project')
-    expect(text()).toContain(en('workdirHintProjectNative'))
     await act(async () => radio('sandbox')!.click())
     await act(async () => {})
     expect(useUiStore.getState().confirm).toBeNull()
     expect(setMock).toHaveBeenCalledWith('sandbox')
-    expect(text()).toContain(en('workdirHintSandbox'))
   })
 
   it('错误块里的建议只在沙盒模式下出现', async () => {

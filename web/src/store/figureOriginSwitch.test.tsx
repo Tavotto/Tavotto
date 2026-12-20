@@ -36,7 +36,10 @@ import { useUiStore } from '@/store/uiStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore, type ScriptRunState } from '@/store/scriptRunStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
+import { emptyProject } from '@/types/document'
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -128,7 +131,7 @@ beforeEach(async () => {
   resetGestureCoordinator()
   useRenderStore.getState().clear()
   useTafFlagStore.setState({ enabled: true })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_switch')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_switch')
   addRuntimePanel(D1)
   useRuntimeAssetStore.setState({ assets: [asset(D1)] })
   useScriptRunStore.setState({ byScript: {}, run: runResult(D2) })
@@ -191,7 +194,7 @@ describe('哪些图登记成「可换误差类型」', () => {
   })
 
   it('还没有面板的来历留在待认领表里，面板出现后才落盘', async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_empty')
+    await useDocumentStore.getState().switchDocument(oldProject(), 'd_empty')
     register()
     expect(Object.keys(useFigureOriginStore.getState().pending)).toEqual([SCRIPT1])
     addRuntimePanel(D1)
@@ -206,6 +209,15 @@ describe('属性页那一行：出现条件', () => {
     await mountRow(panels()[0]!)
     expect(row()).not.toBeNull()
     expect(row()!.textContent).toContain('标准差')
+  })
+
+  it('新建的项目（ADR 0241）：图上项目默认的文字居中标记不算改过，照样出现', async () => {
+    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_switch_glyph')
+    addRuntimePanel(D1)
+    expect(panels()[0]!.overrides.some(isProjectCenteringOverride)).toBe(true)
+    register()
+    await mountRow(panels()[0]!)
+    expect(row()).not.toBeNull()
   })
 
   it('开关关着：不出现', async () => {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { msg, setLocale, SUPPORTED_LOCALES, LOCALE_LABELS, t as translate } from '@/i18n'
+import { msg, setLocale, LOCALE_LABELS, LOCALE_LANG_ATTR, LOCALE_MENU_ORDER, type Locale, t as translate } from '@/i18n'
 import { useLocale } from '@/i18n/react'
 import {
   ensureTutorialStatus,
@@ -24,7 +24,6 @@ import { Menu, MenuItem } from '../ui/Menu'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
-import { CompanionDiagram } from './CompanionDiagram'
 import { SettingRow, settingRowLabelId } from './SettingRow'
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -74,11 +73,7 @@ function LanguageAndLayout() {
   return (
     <FormSection title={st('general.groupLanguage')}>
       <FieldGroup>
-        <SettingRow
-          label={st('general.theme')}
-          description={st('general.themeDesc')}
-          data-settings-anchor="general.theme"
-        >
+        <SettingRow label={st('general.theme')} data-settings-anchor="general.theme">
           <Segmented
             ariaLabel={st('general.theme')}
             data-testid="settings-theme"
@@ -90,21 +85,23 @@ function LanguageAndLayout() {
         {/*
           语言：选完立刻生效（i18next 的 languageChanged 会让整棵树重渲染），
           偏好写在独立的 tavotto.locale 里，不进任何文档或项目数据。
+          十一门按 LOCALE_MENU_ORDER 排（简体、繁体、English 在前，其余按自称）；每项都用该语言自称，
+          并标上 lang：读屏器按对应语言发音，日文、繁中选项用各自的字形（index.css 的 :lang 字体栈）。
         */}
         <SettingRow label={st('general.language')} data-settings-anchor="general.language">
           <Select
             className="w-full"
             ariaLabel={st('general.language')}
             value={locale}
-            onChange={(v) => void setLocale(v as (typeof SUPPORTED_LOCALES)[number])}
-            options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+            onChange={(v) => void setLocale(v as Locale)}
+            options={LOCALE_MENU_ORDER.map((l) => ({
+              value: l,
+              label: <span lang={LOCALE_LANG_ATTR[l]}>{LOCALE_LABELS[l]}</span>,
+              searchText: LOCALE_LABELS[l],
+            }))}
           />
         </SettingRow>
-        <SettingRow
-          label={st('general.layout')}
-          description={st('general.layoutDesc')}
-          data-settings-anchor="general.layout"
-        >
+        <SettingRow label={st('general.layout')} data-settings-anchor="general.layout">
           <Button
             variant="secondary"
             size="sm"
@@ -178,12 +175,9 @@ function CanvasGroup() {
       <FieldGroup>
         <SettingRow
           label={st('canvas.dragCompanions')}
-          // 一行只留两种辅助（2026-09-14 审计 D2）：小问号里那句已经把色条轴 / 孪生轴说全了，
-          // 说明行再说一遍是第二份；示意图讲空间关系，留着
+          // 小问号里那句已经把色条轴 / 孪生轴说全了；行下的小示意图 2026-12-17 维护者定删去（孤零零一张小图，拉散卡片）
           help={st('canvas.companionsExplain')}
           controlId="setting-drag-companions"
-          // 示意图是说明的一部分，坐在标题列的说明下方（Session 6）
-          illustration={<CompanionDiagram on={withCompanions} />}
           data-settings-anchor="general.dragCompanions"
         >
           <Toggle

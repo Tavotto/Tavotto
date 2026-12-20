@@ -128,7 +128,8 @@ order: 90
   * 摘要行默认收起、收起时内容不挂载：量里面控件的测试要先点开（`[data-fold="<id>"] > button`；
     `data-fold` 是它的稳定锚点）。展开状态是模块级 store，`src/test/setup.ts` 每条用例前清掉 `foldOpen`。
   * 文字角色（title / text / axis_label / legend_text 共用 `TEXT_PROFILE`）的「背景细项」摘要行（`bboxDetail`）认领
-    `bbox_linewidth` / `bbox_pad` / `bbox_rounded`；背景开关、背景色、不透明度、边框色仍在首屏（2026-09-11 反馈）。
+    `bbox_linewidth` / `bbox_pad` / `bbox_rounded` / `bbox_centering`（文字上下居中，ADR 0241：引擎发 glyph / layout 两值，
+    控件形态 `centering` 画成开关）；背景开关、背景色、不透明度、边框色仍在首屏（2026-09-11 反馈）。
     它只在背景开着时出现（沿用 `visibleWhen`）；背景关着而细项被改过时，行仍出现，右值报「n 项已修改」
     （`foldValue` 的 `isOverridden` 档，同「更多」）——改过的字段在收起的行里，不是不可见。问题面板的 `focusField`
     按 `data-prop` 找字段、没有「定位时先展开」的机制：折叠行里的字段**不得**成为预检问题的 `prop`

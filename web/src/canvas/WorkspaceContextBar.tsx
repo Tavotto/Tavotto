@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { ArrowLeft } from '@/components/ui/icons'
+import { ArrowLeft, FigureSolo } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import { Button } from '@/components/ui/Button'
@@ -17,7 +17,8 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { isRightOverlay, useUiStore } from '@/store/uiStore'
-import { useWorkspaceStore } from '@/store/workspace'
+import { openFigureAlone, useWorkspaceStore } from '@/store/workspace'
+import { ALT } from '@/lib/utils'
 import { useIsolationStore, validPath } from '@/store/isolationStore'
 import { groupNameOf } from '@/lib/groupTree'
 import { exitAllGroups } from '@/store/groupActions'
@@ -35,6 +36,7 @@ import type { PanelObject } from '@/types/document'
  * 单图编辑由「画布上恰好一张图」推出（`workspaceStore.settleMode`），不是用户进来的一个模式：没有
  * 「回排版」这一步——第二张图进来自然就是多图排版。出口按钮因此只剩「退出图内编辑」（Esc 同一个动作），
  * 两种模式里做的是同一件事：退出图内编辑并选中该面板。面包屑从大到小：图 / 当前对象；
+ * 多图排版 + 图内编辑时右端另有一颗次要的「单独编辑」（#3004，`openFigureAlone`）：它不是出口，只是去单图编辑的入口；
  * 模式不画成标签，机器读取走 `data-workspace-mode`。
  *
  * **说什么话不在这里判**：状态标签与那句原因取自 `lib/readinessText.ts`，对象名过
@@ -125,10 +127,9 @@ export function WorkspaceContextBar() {
         // 同一块画布上两条浮条两种壳
         // 浮动外观三档（2026-10-07 设计审计 §10.1）：只有一行时是单行浮动条 = 胶囊；带「进不了图内编辑」那第二行时
         // 是多行浮动面板 = 圆角 12
-        className={cn(
-          'pointer-events-auto flex w-max min-w-0 max-w-full flex-col gap-1 glass-chrome p-1 text-sm text-ink shadow-pop',
-          fastEdit && !editable && !isolating ? 'rounded-lg' : 'rounded-full',
-        )}
+        // 2026-12-17：「进不了图内编辑」不再另起第二行长句（用户：文字多、不对齐、AI 味），并进这一行的状态胶囊 + 动作，浮条始终是胶囊
+        data-capsule
+        className="pointer-events-auto flex w-max min-w-0 max-w-full flex-col glass-chrome rounded-full p-1 text-sm text-ink shadow-pop"
       >
         {/* 单行：出口按钮 + 面包屑。浮条按内容量宽，这一行默认正好装下，
             面包屑（唯一可伸缩项）完整显示；只有画布窄到装不下才 truncate。出口
@@ -194,26 +195,50 @@ export function WorkspaceContextBar() {
               )}
             </ol>
           </div>
+          {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误**：一枚状态胶囊（原因在悬停提示里，句子只有
+              `statusLabel()` / `reasonText()` 一处）+ 一颗动作钮，与面包屑同一行、同一条中线 */}
+          {fastEdit && panel && !editable && !isolating && (
+            <>
+              {/* 一行灰字（不套底色胶囊，免得读成按钮；agy 审 2026-12-17）；原因在悬停里 */}
+              <span
+                data-layout-only-status={capability?.status ?? 'unknown'}
+                title={capability ? reasonText(capability) : t('fastEdit.layoutOnly')}
+                className="shrink-0 whitespace-nowrap px-1 text-ink-3"
+              >
+                {statusLabel(capability?.status ?? 'layout_only')}
+              </span>
+              <Sep />
+              <Button
+                size="md"
+                variant="ghost"
+                className="shrink-0 whitespace-nowrap"
+                data-connect-source
+                onClick={() => useProjectReadinessStore.getState().focusPanel(panel.fileId, 'quickedit')}
+              >
+                {t('fastEdit.connectSource')}
+              </Button>
+            </>
+          )}
+          {/* 多图排版里的图内编辑：拖边改图幅 / ⌥ 拖边改导出留白只在单图编辑里有（ADR 0161），这里给一个去处（#3004）。
+              不是出口（出口仍只有左端那一颗），所以是次要的 ghost 钮，右端、不进面包屑 */}
+          {editingHere && !fastEdit && !isolating && panel && (
+            <>
+              <Sep />
+              <Button
+                size="md"
+                variant="ghost"
+                className="shrink-0 whitespace-nowrap rounded-full text-ink-2 hover:text-ink"
+                data-edit-alone
+                title={t('stage.editAloneTip', { alt: ALT })}
+                onClick={() => void openFigureAlone(panel.id)}
+              >
+                <FigureSolo size={ICON_SIZE.sm} />
+                {t('stage.editAlone')}
+              </Button>
+            </>
+          )}
         </div>
 
-        {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误** */}
-        {fastEdit && panel && !editable && !isolating && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-0.5 text-ink-2">
-            <span className="min-w-0 flex-1 basis-40 truncate">
-              {capability
-                ? `${statusLabel(capability.status)} · ${reasonText(capability)}`
-                : t('fastEdit.layoutOnly')}
-            </span>
-            <Button
-              size="md"
-              variant="ghost"
-              className="ms-auto shrink-0 whitespace-nowrap"
-              onClick={() => useProjectReadinessStore.getState().focusPanel(panel.fileId, 'quickedit')}
-            >
-              {t('fastEdit.connectSource')}
-            </Button>
-          </div>
-        )}
       </nav>
     </div>
   )

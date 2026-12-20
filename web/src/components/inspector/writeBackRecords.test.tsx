@@ -20,8 +20,9 @@ import { useAssetStore } from '@/store/assetStore'
 import { heldEntryCount, takeWindowEntries } from '@/store/documentRestore'
 import { setWindowHold, useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { WriteBackDialog, WriteBackRecordsButton } from './UpdateSourceButton'
+import { oldProject } from '@/test/oldProject'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -91,7 +92,7 @@ beforeEach(async () => {
   vi.mocked(updateSourceFiles).mockReset()
   useProjectStore.setState({ project: null } as never)
   useAssetStore.setState({ byId: { 'A.pdf': { mtime: 1 } }, figuresDir: '' } as never)
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_wb_records')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_wb_records')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panel())
   })

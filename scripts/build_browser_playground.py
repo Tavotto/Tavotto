@@ -62,6 +62,7 @@ ENGINE_FILES = [
     "facemetadata.py",
     "figcapture.py",
     "figrelations.py",
+    "glyphbox.py",
     "legendmodel.py",
     "manifest.py",
     "manifest_fields.py",

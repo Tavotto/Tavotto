@@ -43,7 +43,12 @@ WORKER = textwrap.dedent(
 
 def _env(data_dir: Path) -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("TAVOTTO_")}
-    env.update(PYTHONPATH=str(ROOT / "src"), TAVOTTO_DATA_DIR=str(data_dir))
+    # 配置目录也要隔离：macOS 上它不跟着 TAVOTTO_DATA_DIR 走（#2869）
+    env.update(
+        PYTHONPATH=str(ROOT / "src"),
+        TAVOTTO_DATA_DIR=str(data_dir),
+        TAVOTTO_CONFIG_DIR=str(data_dir.parent / "config"),
+    )
     return env
 
 

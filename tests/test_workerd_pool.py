@@ -329,6 +329,18 @@ def _worker(monkeypatch, tmp_path, script):
     return pool.WorkerdWorker("fig.py", str(tmp_path), "main", client=client), client
 
 
+def test_a_request_on_a_session_the_pool_took_back_sends_nothing(monkeypatch, tmp_path):
+    """池在调用方取到会话之后把它收了（撤销受管安装 / LRU 淘汰立 `_evicted`）：迟到的请求一个字节不发，
+    带 `extra["evicted"]`，调用方换会话重来是安全的——与 EngineWorker 拿到锁后的那道检查同义。"""
+    w, client = _worker(monkeypatch, tmp_path, [{"ok": True, "session_id": "s-1"}])
+    w._evicted = True
+    with pytest.raises(pool.WorkerError) as e:
+        w.ensure_built()
+    assert e.value.extra == {"evicted": True}
+    assert [op for op, _ in client.calls if op != "open_session"] == []
+    assert w._holds == 0
+
+
 def test_fatal_codes_mark_the_session_dead_so_get_rebuilds(monkeypatch, tmp_path):
     """超时 / 崩溃 / 协议错乱之后 `alive()` 必须回 False。
 

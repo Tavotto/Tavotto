@@ -18,7 +18,7 @@ Merge Queue 定版）：PR = 快速反馈（python-lint / invariants / backend-f
 frontend / frontend-test / workerd / vecops / **desktop-shell** / compat-smoke / CodeQL）；merge_group = 完整合并资格的唯一常规执行
 点（backend-platforms / package ×3 / 两个真产物冒烟，Merge Queue 对「最新
 main + 前序 PR + 当前 PR」的组合提交验证）；`full-ci` 标签 = 在 PR 自己的
-SHA 上提前跑全套；push main = 轻量落地审计（main-landing-audit，不重复打
+SHA 上提前跑全套（2026-12-18 起 **macOS 后端 8 片除外**，见下）；push main = 轻量落地审计（main-landing-audit，不重复打
 包）**+ 缓存种子（cache-seed，非门禁，2026-09-16 起）**——它不产生任何结论、
 不在任何 Gate 的闭集里，只是在 main 上把 pnpm store / CPython 归档 / rust-cache
 各种一份；为什么 push main 要多这一个 job，见下面「门禁纪律」的缓存那一段；
@@ -34,6 +34,18 @@ codeql.yml 的 `cancel-in-progress` **只对 PR 开**：merge_group 候选与 ma
 
 四条 workflow 的顶层 env 钉 `TAVOTTO_NO_TELEMETRY=1`——**CI 绝不产生真实的
 产品事件**（细节见 `src/tavotto/AGENTS.md` 的遥测一节）。
+
+**full-ci 不跑 macOS 后端 8 片；Intel 打包失联在同一轮补跑（2026-12-18，维护者批准）。** `backend-platforms` 的 matrix 用
+`exclude` 按事件去掉 macOS：merge_group 仍是 macOS 8 片 + Windows 16 片，`full-ci` PR 只有 Windows 16 片。为什么：当天 PR 上的
+`full-ci` 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。代价：只在 macOS
+后端显形的缺陷要到合并组才红；改到 macOS 专有路径的 PR，入队前在本机 Mac 跑相关用例。`package` 的两条 macOS 腿与 `macos-app-smoke`
+在 full-ci 上照跑。`package` 超时 60 → 25 分钟。runner 失联或 job 超时时红腿自己的快速失败步骤跑不到，由 `package-rescue` 在 runner
+之外判（`scripts/ci/package_rescue.py`，取自默认分支）：**只有** Intel 那一格没过、没有失败步骤、注解是失联或超时，才由
+`package-retry` 补跑一次（步骤是同一份 YAML 锚点）；真失败、别的平台没过、判不出，一律取消本 run。补跑 success 时 integration gate
+那一步把 `package` 的结论换成 success 再交给判定器，并在 summary 写明；两个 job 只作证据，不进 required 闭集。补跑过的 run 整体
+结论仍是 failure（那一格确实红过），看三个 Gate。backend-platforms 的 macOS 分片不补跑：失联要 45–71 分钟才宣布，再跑约 50 分钟不划算。看护：
+`test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards`、`tests/test_package_rescue.py`、`test_package_rescue_runs_only_for_a_merge_group_whose_package_died`、
+`test_package_retry_is_the_same_intel_leg_of_package`。
 
 **docs-only 快车道（`docs-scope` job，2026-10-31）。** 只改 `docs/release-notes/**.md`（**不含**
 `UNRELEASED.md` 与 `unreleased/` 片段目录：`test_claude_plugin.py` / `test_dsh_bundle.py` / `test_install_commands_from_brand.py` 读它们；只此一条，不扩到整个
@@ -151,6 +163,19 @@ test_same_sha_events_queue_and_never_cancel_each_other`、`TestConcurrency`。
   Gate 在 merge_group 上先读本 run 各 job 的**步骤**结论（步骤结论不受取消影响；Gate 为此有 `actions: read`、
   没有 write），经 `RUN_JOBS_FILE` 环境变量交给判定器，`root_failures` 写「job 显示名 · 失败步骤」。走环境变量
   而不是新参数：判定器取自默认分支，新参数在合入前会让旧判定器 argparse 报错。取不到就留空，不改变结论；
+* **陈旧组（2026-12-17，独立小 job 取消）**：队列踢出前面的组后，会销毁并重建后面的组；被销毁的组的 run
+  不会被 GitHub 取消，CLA 在其中读不到候选而红（`candidate absent or ambiguous` / `config_error`），其余重腿
+  仍空跑 50~80 分钟（2026-12-04~14 合并组 9 次 CLA 红里 8 次，另 1 次是收集步骤遇 `HTTP 503`）。`cla-check`
+  的权限被 `TestClaWorkflowSecurity` 钉成两个只读项，**不能**拿 `actions: write`、自己也不取消：它的收集 / 等待 /
+  判定步骤把结构化信号写成 step output（`marker` = 读到的队列里 0 个条目匹配本组 base/head；`config_error` =
+  判定器结论 JSON 的 `reason` 原因码），经 job output `stale_signal` 交给新的小 job `cla-stale-failfast`
+  （`needs: [cla-check]`，`if: failure() && merge_group && stale_signal != ''`；不检出、不跑 PR 代码；权限
+  `contents`/`pull-requests` 只读 + `actions: write`；**不在任何 Gate 的 needs / required 里**，自己的结果不影响判红）。
+  它先**独立两次（间隔 10 s）复核**候选确已不在 mergeQueue，才 `gh run cancel`；读不出队列、候选仍在、信号为空
+  （真没签署：reason 不是 config_error）一律不取消。job 失败时 job outputs 仍随 step output 传出；若平台给空串，结果只是
+  不取消、回到现状。步骤名以「merge_group 快速失败」开头（`ci_baseline` 按名归为开销）。同时收集步骤的
+  `gh api` 套有界重试（3 次、10 s，只对 5xx / 网络错误，4xx 不重试），步骤自带 `timeout-minutes: 6`。
+  看护：`tests/test_cla_stale_group_failfast.py`（真跑抽出来的 bash + 假 gh）。
 * 生效判据（合入后核）：红组里 Gate 在红腿之后几分钟内出现 failure、summary 写出真红的「job · 步骤」、其余腿
   cancelled；若 Gate 没出结论（候选超时），回滚 = revert 本提交，Gate 与闭集本就没动。
 看护：`TestMergeGroupFailFast`（最后一步、只在 merge_group、不含判定、只有五腿拿 `actions: write`、
@@ -197,6 +222,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 把无关的 #2130 踢出队列，前后几轮绿的合并组里它也跑了 29 分 41 秒、29 分 56 秒。看护：只靠人记。
 2026-12-05 再犯：打开海外审阅线路的 PR 在合并组只看了 job 列表——失败的那条腿自己也显示 cancelled，当成「整轮被取消、原因不明」重排一次，同一条 posix-e2e 真红又踢一次（#2609）；integration gate 的 `root_failures` 一直写着 `posix-e2e (5/5)`。
 2026-12-07 再犯：纯文档 PR 的合并组按 job 结论数成「72 成功、16 取消、0 失败」，报成整组被取消；integration gate 的 `root_failures` 写着 Windows 后端分片 pytest 真红（读到空 pidfile 的竞态），其余是快速失败连带（#2622）。
+2026-12-15 再犯：评测集 PR 的合并组约 30 个 job 在 20 秒内同时 cancelled、fast gate 的 `root_failures` 为空，据此判成「没有用例失败、被外部取消」去问合并协调；integration gate 写着 `backend-platforms (windows-latest, 5) · pytest` 真红（R 捕获超时），早 20 多分钟就红了（#2974）。
 - **平台故障残局三步：gate 卡住整轮 rerun，PR 无检查推空提交，超时或分支保护踢出而自身 CI 绿、head 未变的按原 head 重排一次，同因再踢才查（错题本 L-159 升级，2026-11-27）。**
   合并组单独 rerun 带 needs 的 gate job 会 startup_failure；PR 上「no checks reported」是事件被吞。为什么：照这三步把一批 14 个 PR 一夜合完（#1857、#1864、#1866）；
   11-21 CLA 判定按合并前缀控预算报 budget_deferred 整组红，等前序合入后原样重排（#2064）；2026-11-25 组 CI 全绿、5 秒后合入被分支保护拒，同秒四个组一起被重建，原样重排一次过（#2207）。看护：只靠人记。

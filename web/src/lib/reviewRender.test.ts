@@ -7,7 +7,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
+import { type CanvasObject, type PanelObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 const panel: PanelObject = {
   id: 'p1', type: 'panel', fileId: 'runtime:show.py#fig', fileKind: 'runtime', nativeW: 80, nativeH: 60,
@@ -15,7 +16,7 @@ const panel: PanelObject = {
 } as PanelObject
 
 async function seed(objects: CanvasObject[]) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_rr')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_rr')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 150, h: 100 }
     d.objects = objects

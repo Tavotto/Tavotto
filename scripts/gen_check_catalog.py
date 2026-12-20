@@ -126,6 +126,16 @@ def model(schema: dict) -> dict:
     bad_kinds = sorted(set(kinds) - set(value_sets[by_kind["condition_key"]]["values"]))
     if bad_kinds:
         raise CatalogError(f"foldable_by_kind.paths 的图类不在值集里：{bad_kinds}")
+    by_col = b["foldable_by_column"]
+    if by_col["check_item"] not in items:
+        raise CatalogError("foldable_by_column: check_item 不在清单里")
+    cols = {str(k): str(v) for k, v in by_col["paths"].items()}
+    bad_cols = sorted(set(cols) - set(value_sets[by_col["condition_key"]]["values"]))
+    if bad_cols:
+        raise CatalogError(f"foldable_by_column.paths 的栏不在值集里：{bad_cols}")
+    font_iv = b["foldable_font_interval"]
+    if font_iv["check_item"] not in items:
+        raise CatalogError("foldable_font_interval: check_item 不在清单里")
     stage = b["stage"]
     bad_stage = sorted(set(stage.values()) - set(value_sets["stage"]["values"]))
     if bad_stage:
@@ -137,7 +147,10 @@ def model(schema: dict) -> dict:
         "value_sets": value_sets,
         "v2": {
             "prescriptive": prescriptive,
-            "listable": [*prescriptive, *_strs(b["listable_extra"], "listable_extra")],
+            # 去重保序：unspecified 2026-12-16 起也在 prescriptive 里
+            "listable": list(
+                dict.fromkeys([*prescriptive, *_strs(b["listable_extra"], "listable_extra")])
+            ),
             "extra_listable": {
                 k: _strs(v, f"extra_listable.{k}") for k, v in b["extra_listable"].items()
             },
@@ -151,6 +164,18 @@ def model(schema: dict) -> dict:
                 "raw_condition_keys": _strs(by_kind["raw_condition_keys"], "raw_condition_keys"),
                 "relations": _strs(by_kind["relations"], "foldable_by_kind.relations"),
                 "paths": kinds,
+            },
+            "foldable_by_column": {
+                **{
+                    k: by_col[k]
+                    for k in ("subject", "relation", "condition_key", "qualifier", "check_item")
+                },
+                "units": {str(k): float(v) for k, v in by_col["units"].items()},
+                "paths": cols,
+            },
+            "foldable_font_interval": {
+                k: font_iv[k]
+                for k in ("subject", "relation", "unit", "path", "qualifier", "check_item")
             },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}
@@ -279,6 +304,11 @@ def render_py(m: dict) -> str:
                     p: v2["foldable_by_kind"]["check_item"]
                     for p in v2["foldable_by_kind"]["paths"].values()
                 },
+                **{
+                    p: v2["foldable_by_column"]["check_item"]
+                    for p in v2["foldable_by_column"]["paths"].values()
+                },
+                v2["foldable_font_interval"]["path"]: v2["foldable_font_interval"]["check_item"],
             }
         ),
         "#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。\n"
@@ -289,6 +319,16 @@ def render_py(m: dict) -> str:
         f"V2_KIND_FOLD_RAW_KEYS = {_py(_t(v2['foldable_by_kind']['raw_condition_keys']))}\n"
         f"V2_KIND_FOLD_RELATIONS = {_py(_t(v2['foldable_by_kind']['relations']))}\n"
         f"V2_KIND_FOLD_PATHS: dict[str, str] = {_py(v2['foldable_by_kind']['paths'])}",
+        "#: 按栏的成图宽度（维护者 2026-12-16）：事实的（主语, 比较, 条件键）、单位换算到 mm 的倍数、栏 → 规则路径。\n"
+        f"V2_COLUMN_FOLD_SUBJECT = {_py(v2['foldable_by_column']['subject'])}\n"
+        f"V2_COLUMN_FOLD_RELATION = {_py(v2['foldable_by_column']['relation'])}\n"
+        f"V2_COLUMN_FOLD_CONDITION_KEY = {_py(v2['foldable_by_column']['condition_key'])}\n"
+        f"V2_COLUMN_FOLD_QUALIFIER = {_py(v2['foldable_by_column']['qualifier'])}\n"
+        f"V2_COLUMN_FOLD_UNITS: dict[str, float] = {_py(v2['foldable_by_column']['units'])}\n"
+        f"V2_COLUMN_FOLD_PATHS: dict[str, str] = {_py(v2['foldable_by_column']['paths'])}",
+        "#: 字号区间的下界作建议（维护者 2026-12-16）：事实的（主语, 比较, 单位）→（规则路径, qualifier）。\n"
+        f"V2_FONT_INTERVAL_FOLD = {_py((v2['foldable_font_interval']['subject'], v2['foldable_font_interval']['relation'], v2['foldable_font_interval']['unit']))}\n"
+        f"V2_FONT_INTERVAL_TARGET = {_py((v2['foldable_font_interval']['path'], v2['foldable_font_interval']['qualifier']))}",
         "V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = "
         + _py({r["subject"]: _t(r["units"]) for r in v2["confirm_units"]}),
         f"V2_CONFIRM_RELATIONS = {_py(_t(v2['confirm_relations']))}\n"

@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "_说明": "评审前自查包的路由（scripts/dev/pre_review.py 读）。只放匹配条件与要证明的事；M-xx 的规则正文一律从 docs/rules/repo/lessons/patterns.md 读（lessons.load_patterns），这里只写编号。改完要跑 tests/test_pre_review.py。",
+  "focus_patterns": 5,
+  "code_exts": [".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".rs"],
+  "doc_path_re": ["^docs/", "\\.md$"],
+  "test_path_re": [
+    "(^|/)tests?/",
+    "(^|/)__tests__/",
+    "(^|/)test_[^/]+\\.py$",
+    "\\.(test|spec)\\.[cm]?[jt]sx?$",
+    "(^|/)conftest\\.py$",
+    "(^|/)fakes?[A-Z][^/]*\\.[jt]sx?$"
+  ],
+  "consumer_exts": ["*.py", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.rs"],
+  "consumer_cap": 12,
+  "symbol_cap": 40,
+  "symbol_min_len": 4,
+  "risks": {
+    "F": {
+      "name": "失败 / 部分失败路径",
+      "patterns": ["M-02", "M-18"],
+      "path_re": ["(^|/)(export|save|writeback|write_back|persist|batch|import|register)[^/]*\\.\\w+$"],
+      "content_re": [
+        "\\b(?:def|function|fn|const|async)\\s+\\w*(?:save|export|persist|commit|batch|writeback|write_back|replace|register|import)\\w*",
+        "\\bos\\.(?:replace|rename|remove|unlink)\\b|\\bshutil\\.(?:move|copy\\w*|rmtree)\\b",
+        "\\.(?:write_text|write_bytes|unlink|rmdir)\\(|\\bwriteFile\\w*\\(|\\bfs::(?:write|rename|remove\\w*)\\b"
+      ],
+      "prove": "这次改动里「做到一半失败」时，磁盘 / 内存 / 界面三处的状态是自洽的：旧记录还在、成败按落盘结果判、部分成功如实报告而不是整体报成功或整体失败。",
+      "verify": "造「第一步成功、第二步失败」（例如先成功导出 PDF、再让 PNG 抛错），断言磁盘上的旧文件未被删、返回 / 提示里区分了成功与失败的部分、重试能走通；撤掉保护看用例是否变红。"
+    },
+    "C": {
+      "name": "异步上下文代次",
+      "patterns": ["M-19", "M-20"],
+      "path_re": [],
+      "content_re": [
+        "\\bawait\\b|\\basync\\s+(?:def|function|\\()",
+        "\\bsetTimeout\\(|\\bsetInterval\\(|\\.then\\(|\\bPromise\\b|\\bAbortController\\b|requestAnimationFrame",
+        "\\basyncio\\.|\\bcreate_task\\(|\\bthreading\\.|\\bThread\\(|\\bThreadPoolExecutor\\b|\\btokio::|\\bspawn\\("
+      ],
+      "prove": "异步调用回来时，发起它的项目 / 会话 / 文档可能已经换了：回调先核上下文还在，请求带不复用的代次标识，旧请求的结果不会写进新上下文。",
+      "verify": "确定地挂起请求 A（用栅栏 / 手动 resolve，不用 sleep 碰运气），切到 B，再释放 A，断言 B 的状态不变；再测 A→B→A 往返，断言旧代次的结果被丢弃。"
+    },
+    "M": {
+      "name": "同类入口 / 消费点漏列",
+      "patterns": ["M-17", "M-04"],
+      "path_re": ["(^|/)golden/", "(^|/)profiles/[^/]+\\.json$", "\\.proto$", "(^|/)[^/]*schema[^/]*\\.\\w+$"],
+      "content_re": [
+        "^\\s*(?:export\\s+)?(?:interface|type|enum)\\s+\\w+",
+        "^\\s*@dataclass\\b|\\bTypedDict\\b|\\(\\s*(?:\\w*Enum|BaseModel)\\s*\\)\\s*:",
+        "^[A-Z][A-Z0-9_]{2,}\\s*(?::[^=]+)?=|^(?:export\\s+)?const\\s+[A-Z][A-Z0-9_]{2,}\\b"
+      ],
+      "content_scope": "both",
+      "extra_signals": ["pairs", "symbol_consumers"],
+      "prove": "被改的判据 / 数据结构 / 入口，仓库里所有消费点与同类入口（菜单 / 快捷键 / 拖入 / 恢复 / 另一平台 / 严格同源对的另一侧）都已逐个核对，各有用例或明确的不适用理由。",
+      "verify": "对 packet 列出的每个消费点与同源对另一侧逐个给结论；对没列进来的潜在消费点再 git grep 一遍；同源对要跑它登记的看护用例。"
+    },
+    "T": {
+      "name": "测试自身有洞",
+      "patterns": ["M-09", "M-10"],
+      "path_re": [],
+      "extra_signals": ["tests"],
+      "prove": "新增 / 改过的测试真能区分对错：撤掉被它看护的修复它会变红，且断言经产品真入口与稳定锚点，不依赖源码文本、第一个匹配或夹具里的巧合。",
+      "verify": "逐个新增用例撤掉对应实现看它变红；造零个与两个匹配对象的夹具，证明断言在歧义时也失败；夹具来自真实生产者的输出。"
+    },
+    "U": {
+      "name": "用户显式意图被默认覆盖",
+      "patterns": ["M-27", "M-05"],
+      "path_re": [],
+      "content_re": [
+        "\\b(?:default|recommend|suggest|preselect|autoselect|auto_select|autofill|auto_fill|fallback)\\w*",
+        "\\b(?:selected|selection|choice|override|explicit|userChosen|user_chosen)\\w*",
+        "\\b(?:filter|exclude|include|ignore|skip)\\w*\\s*[(=:]"
+      ],
+      "prove": "用户已经明确指定的选择（只选某一项、否定要求、多选、空值）不会被自动推荐 / 默认值 / 过滤静默覆盖或丢弃；认得但处理不了的输入要么兑现要么明说。",
+      "verify": "分别喂：显式指定、显式否定、多选、空值，对照「未指定」基线，断言前四种都保持用户给的值（或给出明说的提示）。"
+    }
+  }
+}

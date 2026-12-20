@@ -1,0 +1,31 @@
+{
+ "schema": 1,
+ "run_id": 1011,
+ "pr": 109,
+ "group_prs": [
+  109
+ ],
+ "head_sha": "00000000000000000000000000000000000003f3",
+ "base_sha": "0000000000000000000000000000000000002329",
+ "conclusion": "failure",
+ "started": "2026-12-10T08:00:00Z",
+ "updated": "2026-12-10T08:10:00Z",
+ "wall_min": 10.0,
+ "jobs": [
+  {
+   "id": 1,
+   "name": "backend-fast (3.10, 4)",
+   "conclusion": "failure",
+   "duration_min": 20.0,
+   "failed_steps": [
+    "Install dependencies"
+   ],
+   "tests": [],
+   "first_error": "pip failed",
+   "infra_signals": [
+    "read timed out"
+   ],
+   "log_status": "ok"
+  }
+ ]
+}

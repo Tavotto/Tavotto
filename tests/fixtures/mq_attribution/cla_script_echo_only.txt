@@ -1,0 +1,3 @@
+2026-12-08T09:12:46.5059544Z     if ($matches | length) != 1 then error("candidate absent or ambiguous")
+2026-12-08T09:12:46.5060000Z   # mergeQueue 位置、成员或候选不完整 只在判定器真的输出时才算
+2026-12-08T09:12:50.8702386Z ##[error]Process completed with exit code 2.

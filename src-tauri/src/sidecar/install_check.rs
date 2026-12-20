@@ -5,24 +5,29 @@
 //! 写一份文件清单（[`MANIFEST_NAME`]），失败后逐项核对：
 //! - 有文件不在 → [`MISSING`]（被隔离 / 安装不完整）；
 //! - 都在但有打不开读的 → [`UNREADABLE`]（被锁 / 被拒绝访问）；
-//! - 都在都能读 → [`INTACT`]；
+//! - 都在都能读，但带摘要的数据文件内容对不上 → [`CORRUPTED`]（TVD-T56B：坏了的 JSON 让引擎在导入期崩溃，在不在、能不能读都看不出来）；
+//! - 都在都能读、摘要都对得上 → [`INTACT`]；
 //! - 清单不在、写坏了、核对超时 → [`UNKNOWN`]。
 //!
-//! 只核在不在、能不能打开读一个字节，不核大小：签名会改 exe / dll 的字节。只回闭集值，不带路径。
+//! exe / dll 只核在不在、能不能打开读一个字节：签名会改它们的字节。构建时签名不改的那几类（启动期引擎要读的）在路径后带 TAB + sha256。
+//! 只回闭集值，不带路径。
 //! 清单格式是与构建脚本的严格同源对：两侧各读 `tests/golden/desktop_install_manifest.json`。
 
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
 
 pub const MANIFEST_NAME: &str = "install-files.txt";
-pub const HEADER: &str = "# tavotto-install-files v1";
+pub const HEADER: &str = "# tavotto-install-files v2";
 pub const INTACT: &str = "intact";
 pub const MISSING: &str = "missing";
 pub const UNREADABLE: &str = "unreadable";
+/// 在、能读，内容和构建时记下的不一样。
+pub const CORRUPTED: &str = "corrupted";
 pub const UNKNOWN: &str = "unknown";
 /// 报告里允许出现的值。
-pub const CHECKS: &[&str] = &[INTACT, MISSING, UNREADABLE, UNKNOWN];
+pub const CHECKS: &[&str] = &[INTACT, MISSING, UNREADABLE, CORRUPTED, UNKNOWN];
 /// 核对的时间上限：Lab 上 5167 个文件全打开读一遍 1.15 s（Defender 开）；超了就不下结论。
 pub const BUDGET: Duration = Duration::from_secs(10);
 
@@ -40,6 +45,20 @@ fn plain_relative(line: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// 清单一行 → （相对路径，内容摘要）。摘要在就必须是 64 位小写十六进制；不合形状 → `None`。
+fn parse_line(line: &str) -> Option<(&str, Option<&str>)> {
+    let (rel, digest) = match line.split_once('\t') {
+        Some((rel, d)) => (rel, Some(d)),
+        None => (line, None),
+    };
+    let digest_ok = digest.is_none_or(|d| {
+        d.len() == 64
+            && d.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    });
+    (plain_relative(rel) && digest_ok).then_some((rel, digest))
+}
+
 /// 核对 `dir`（sidecar 目录）。`budget` 是总时间上限。
 pub fn check(dir: &Path, budget: Duration) -> &'static str {
     let started = Instant::now();
@@ -52,21 +71,22 @@ pub fn check(dir: &Path, budget: Duration) -> &'static str {
     }
     let mut entries = Vec::new();
     for line in lines {
-        let line = line.trim_end();
+        // 不用 trim_end：它会吃掉 TAB，把「摘要被截没了」的一行当成没带摘要
+        let line = line.trim_end_matches(['\r', ' ']);
         if line.is_empty() {
             continue;
         }
-        if !plain_relative(line) {
+        let Some((rel, digest)) = parse_line(line) else {
             return UNKNOWN;
-        }
-        entries.push(dir.join(line));
+        };
+        entries.push((dir.join(rel), digest));
     }
     if entries.is_empty() {
         return UNKNOWN;
     }
     // 先只看在不在（便宜）：有缺就是 missing，不必再逐个打开
     let mut denied = false;
-    for p in &entries {
+    for (p, _) in &entries {
         if started.elapsed() > budget {
             return UNKNOWN;
         }
@@ -81,7 +101,7 @@ pub fn check(dir: &Path, budget: Duration) -> &'static str {
         return UNREADABLE;
     }
     let mut buf = [0u8; 1];
-    for p in &entries {
+    for (p, _) in &entries {
         if started.elapsed() > budget {
             return UNKNOWN;
         }
@@ -90,6 +110,23 @@ pub fn check(dir: &Path, budget: Duration) -> &'static str {
             .is_ok();
         if !readable {
             return UNREADABLE;
+        }
+    }
+    // 最后才比内容：前两步的结论（缺 / 读不了）更具体，正文也不同
+    for (p, digest) in &entries {
+        let Some(want) = digest else { continue };
+        if started.elapsed() > budget {
+            return UNKNOWN;
+        }
+        let Ok(bytes) = std::fs::read(p) else {
+            return UNREADABLE;
+        };
+        let got: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if got != *want {
+            return CORRUPTED;
         }
     }
     INTACT
@@ -136,6 +173,51 @@ mod tests {
             .map(|v| v.as_str().unwrap())
             .collect();
         assert_eq!(CHECKS, want.as_slice());
+        // 构建侧按 golden 写出的那一行，壳读得懂，且摘要算法相同
+        let line = g["digest_vector"]["line"].as_str().unwrap();
+        let (rel, digest) = parse_line(line).unwrap();
+        assert!(digest.is_some());
+        let d = scratch("vec");
+        std::fs::create_dir_all(d.join("_internal/tavotto")).unwrap();
+        std::fs::write(d.join(rel), g["digest_vector"]["content"].as_str().unwrap()).unwrap();
+        std::fs::write(d.join(MANIFEST_NAME), format!("{HEADER}\n{line}\n")).unwrap();
+        assert_eq!(check(&d, BUDGET), INTACT);
+    }
+
+    /// TVD-T56B：内容坏了（清零 / 截断）但在、也读得了 → corrupted；缺与读不了优先；没带摘要的二进制不比内容。
+    #[test]
+    fn a_data_file_whose_content_changed_is_corrupted() {
+        let digest: String = Sha256::digest(b"{}")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        for bad in [&b"\0\0"[..], b"", b"{"] {
+            let d = scratch("bad-content");
+            install(&d, FILES);
+            let mani = d.join(MANIFEST_NAME);
+            let text = std::fs::read_to_string(&mani).unwrap();
+            std::fs::write(&mani, format!("{text}_internal/pkg/c.json\t{digest}\n")).unwrap();
+            let json = d.join("_internal/pkg/c.json");
+            std::fs::write(&json, b"{}").unwrap();
+            assert_eq!(check(&d, BUDGET), INTACT);
+            std::fs::write(d.join("_internal/a.dll"), b"signed later").unwrap();
+            assert_eq!(check(&d, BUDGET), INTACT, "签名改过的二进制不算坏");
+            std::fs::write(&json, bad).unwrap();
+            assert_eq!(check(&d, BUDGET), CORRUPTED);
+            std::fs::remove_file(d.join("Tavotto.exe")).unwrap();
+            assert_eq!(check(&d, BUDGET), MISSING, "缺文件优先");
+        }
+    }
+
+    #[test]
+    fn a_malformed_digest_makes_the_manifest_unknown() {
+        for bad in ["", "abc", &"g".repeat(64), &"A".repeat(64), &"a".repeat(65)] {
+            let d = scratch("bad-digest");
+            std::fs::write(d.join("Tavotto.exe"), b"x").unwrap();
+            let text = format!("{HEADER}\nTavotto.exe\t{bad}\n");
+            std::fs::write(d.join(MANIFEST_NAME), text).unwrap();
+            assert_eq!(check(&d, BUDGET), UNKNOWN, "{bad:?}");
+        }
     }
 
     #[test]

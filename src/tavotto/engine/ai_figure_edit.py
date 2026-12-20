@@ -33,6 +33,7 @@ from . import (
     config,
     discover,
     figureverify,
+    fontuniform,
     longpath,
     registry,
     scriptlock,
@@ -449,7 +450,52 @@ class FigureEditAdapter:
             checks.append(
                 _check("candidate.render", "precommit", "integrity", FAILED, "missing_dependency")
             )
+        checks += self._font_uniform_checks(run, cand)
         return checks
+
+    def _font_uniform_checks(self, run, cand: Candidate) -> list[CheckResult]:
+        """「全图字号统一成 X pt」（`fontuniform.target_pt` 保守识别、由 app 经 `cand.extras["uniform_font_pt"]` 带进来，只有修改方案的
+        脚本修改带）：改后画出来的字号不一致 = 失败，进有界修正，把「角色 + 字号」反馈给 Agent。
+        同一份候选字节只渲染一次（内置执行器的 `check` 已量过的直接用它的结论）；没有渲染入口 / 渲染没成 = 不核（其余检查与
+        提交后的渲染照旧兜底）。"""
+        pt = cand.extras.get("uniform_font_pt")
+        family = cand.extras.get("uniform_font_family")
+        if not (pt or family) or cand.new_bytes is None or cand.new_bytes == cand.base_bytes:
+            return []
+        digest = _sha256(cand.new_bytes)
+        cache = cand.extras.setdefault("font_uniform_report", {})
+        if digest not in cache:
+            runner, validate = cand.extras.get("runner"), cand.extras.get("dependency_validation")
+            if runner is None or validate is None:
+                return []
+            cand.extras["cancel"] = getattr(run, "cancel_event", None)
+            try:
+                res = validate(cand, runner)
+            except Exception:  # noqa: BLE001 - 量不了就不核，不让旁路拖垮提交前检查
+                return []
+            if res.get("status") != "ok":
+                return []
+            _font_uniform_report(cand, _with_original_names(res.get("manifests"), cand))
+        text = cache.get(digest)
+        if text is None:
+            return []
+        if not text:
+            return [_check("font.uniform", "precommit", "integrity", VERIFIED)]
+        # 只要一轮有界修正：修正已用过 / 预算没了 / 这条已经报过一次，就不再拦——照常出方案，由 app 在改后渲染里量出覆盖率挂在方案上
+        if cand.extras.get("font_uniform_tried") or not _can_correct(run):
+            return [
+                _check(
+                    "font.uniform",
+                    "precommit",
+                    "integrity",
+                    NOT_APPLICABLE,
+                    "uneven_after_correction",
+                )
+            ]
+        cand.extras["font_uniform_tried"] = True
+        # 字号有不齐的记 size_uneven；只有字体没统一记 family_uneven（两者的反馈并在同一段、同一轮修正里）
+        reason = cand.extras.get("font_uniform_reason", {}).get(digest) or "size_uneven"
+        return [_check("font.uniform", "precommit", "integrity", FAILED, reason, report=text)]
 
     def hold(self, cand: Candidate):
         if cand.hold is None:
@@ -693,6 +739,12 @@ class FigureEditAdapter:
         pack = ai_prompt_pack.DEFAULT
         lines = []
         for c in failed:
+            if c.id == "font.uniform" and c.reason_code in ("size_uneven", "family_uneven"):
+                # 不进 `CORRECTABLE`（那一份与冻结旧实现对拍），字号核对的修正文字由 `ai_prompt_pack.font_uneven_fix_text` 给
+                lines.append(
+                    ai_prompt_pack.font_uneven_fix_text(str(c.observed.get("report") or ""))
+                )
+                continue
             if (c.id, c.reason_code) not in ai_prompt_pack.CORRECTABLE:
                 return None
             lines.append(ai_prompt_pack.fix_text(pack, (c.id, c.reason_code), c.observed))
@@ -1117,6 +1169,36 @@ def legend_label_suggestions(cand: object, outcome: str | None) -> list[dict]:
     return sorted(out, key=lambda s: (s["stem"], s["gid"]))[:LABEL_SUGGESTION_MAX]
 
 
+def _can_correct(run) -> bool:
+    """这次任务还有一轮有界修正的余量（量不出来按没有算：宁可不拦，也不让这条核对把整个方案拦成失败）。"""
+    try:
+        return run.used["corrections"] < run.envelope.budget.limit("corrections")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _font_uniform_report(cand: Candidate, after: object) -> str | None:
+    """统一字号核对的结论（`""` = 都一致；非空 = 给 Agent 的反馈），按候选字节摘要缓存在 `cand.extras`。
+    没有目标字号与目标字体（`uniform_font_pt` / `uniform_font_family` 都没设）或量不了 → `None`，调用方当作不核。"""
+    pt = cand.extras.get("uniform_font_pt")
+    family = cand.extras.get("uniform_font_family")
+    if not (pt or family) or cand.new_bytes is None or not isinstance(after, dict) or not after:
+        return None
+    size_text = fontuniform.report(fontuniform.uneven(after, float(pt)), float(pt)) if pt else ""
+    family_text = (
+        fontuniform.report_family(fontuniform.uneven_family(after, str(family)), str(family))
+        if family
+        else ""
+    )
+    text = " ".join(t for t in (size_text, family_text) if t)
+    digest = _sha256(cand.new_bytes)
+    cand.extras.setdefault("font_uniform_report", {})[digest] = text
+    cand.extras.setdefault("font_uniform_reason", {})[digest] = (
+        "size_uneven" if size_text else "family_uneven" if family_text else ""
+    )
+    return text
+
+
 def agent_check(
     cand: Candidate, run_validation, *, data_change_allowed: bool = False
 ) -> tuple[bool, str]:
@@ -1181,6 +1263,7 @@ def agent_check(
         baseline = _call_hook(cand.extras.get("check_before"))  # 只读；整个会话取一次
         cand.extras["check_baseline"] = baseline
     after = _with_original_names(res.get("manifests"), cand)
+    uneven = _font_uniform_report(cand, after)
     if not baseline or not isinstance(after, dict) or not after:
         notes.append(
             "data fingerprint not measured (no baseline render of the original in this session)"
@@ -1202,6 +1285,10 @@ def agent_check(
         else:
             notes.append("data unchanged")
         text_note = ". " + text_changes_note(after, baseline)
+    if (
+        uneven
+    ):  # 数据指纹的失败（上面）优先报；字号没统一在这里拦下，让 Agent 在 check 预算内再改一次
+        return False, "check failed: " + uneven[:1400]
     # A full successful check supersedes only evidence for the exact bytes it
     # validated. A later failed check or a different candidate cannot erase it.
     if cand.new_bytes is not None:

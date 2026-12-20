@@ -264,3 +264,41 @@ describe('配色循环按脚本的逐柱分色写（ADR 0210 修订 2026-12-11�
     expect(styleOverrideTargets(panel, plain)).toEqual([])
   })
 })
+
+describe('原生 R 图：字体族接受具体字体名（ADR 0224 修订，#2902）', () => {
+  const rManifest = (installed: boolean): Manifest => {
+    const family = { ...field('fontfamily', 'sans-serif'), options: ['sans-serif', 'serif', 'monospace'], strict_options: true, ...(installed ? { installed_family: true } : {}) }
+    return {
+      stem: 'Fig1',
+      size_mm: [80, 57.6],
+      elements: [
+        el('plot.title', 'title', [field('fontsize', 8), family]),
+        el('axis.x.bottom.title', 'axis_label', [field('fontsize', 7), family]),
+        el('axis.x.bottom.ticks', 'ticks', [field('fontsize', 6), family]),
+        el('legend.right.1.entry.1.2', 'legend_text', [field('color', '#000000', 'color')]),
+      ],
+    } as unknown as Manifest
+  }
+  const preset = (family: unknown) =>
+    ({ element: { title: { fontfamily: family }, axis_label: { fontfamily: family }, ticks: { fontfamily: family }, legend_text: { fontfamily: family } } }) as unknown as StylePreset
+
+  it('具体字体名写成这张图的 override；图例条目没有字体入口，如实进 unmappable', () => {
+    const p = plan(preset('Times New Roman'), panelAt(80), rManifest(true))
+    expect(p.patches.map((x) => [x.gid, x.value])).toEqual([
+      ['plot.title', 'Times New Roman'],
+      ['axis.x.bottom.title', 'Times New Roman'],
+      ['axis.x.bottom.ticks', 'Times New Roman'],
+    ])
+    expect(p.unmappable).toHaveLength(1)
+  })
+
+  it('「主字体 + 备选」只取主字体，备选不传', () => {
+    const p = plan(preset({ primary: ['Times New Roman', 'Times'], fallback: 'serif' }), panelAt(80), rManifest(true))
+    expect(p.patches.every((x) => x.value === 'Times New Roman')).toBe(true)
+  })
+
+  it('没有 installed_family 的旧引擎仍按封闭枚举判，具体名进 unmappable', () => {
+    const p = plan(preset('Times New Roman'), panelAt(80), rManifest(false))
+    expect(p.patches).toHaveLength(0)
+  })
+})

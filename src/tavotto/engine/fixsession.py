@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -36,6 +37,7 @@ from . import (
     fixtools,
     folderrepair,
     hosted_ai,
+    locales,
     nativeggplot_setup,
     pool,
     telemetry,
@@ -83,7 +85,12 @@ SERVER_SEARCH_RULE = (
 
 #: 卡住检测（秒；测试里改小）。ADR 0149 D3：任何一种模式都不许静默挂着
 DELIVER_WAIT = 20.0  # CLI 报「MCP 工具调用开始」后应用这边这么久没收到回调 = 工具没送达（多半在等 CLI 自己的审批）
+_WAIT_PHASES = {
+    "waiting": "waiting",
+    "timeout": "wait_timeout",
+}  # `envfilelock` 的状态码 -> 会话活动 phase
 STALL_IDLE = 120.0  # 没有工具在跑、没有 CLI 输出 / 模型事件这么久 = 卡住
+HOST_IDLE = 1800.0  # 宿主驱动的会话：没有调用这么久 = 宿主不再回来了（它在等用户回话，不能按 STALL_IDLE 算卡住）
 STALL_HARD = 300.0  # 卡住持续这么久自动取消，outcome=failed，原因码 = 卡住的原因
 TOOL_TIMEOUT = FIX_LIMITS.max_seconds  # A blocked tool must also obey the task's time bound.
 FORCE_SETTLE = 10.0  # 自动取消后内置循环（模型请求挂住）还没返回，这么久后强行收尾
@@ -312,6 +319,11 @@ includes it. Tell the user; you cannot fix it;
 `rscript_found`;
    - an Rscript path was chosen but cannot be started while R is installed elsewhere: ask where R is (ask_user), \
 then set_r_runtime.
+   When two or three of install_r_packages, set_r_runtime and clear_r_install_lock are needed, call propose_fix once \
+with `r_plan` (`packages`, `runtime`, `clear_locks`: only the steps you will take) and then run exactly those steps; \
+the user confirms the whole plan on one card and those tools do not ask again for what it listed. Run the steps in \
+the order set_r_runtime, clear_r_install_lock, install_r_packages. A single step needs no plan: call its tool and \
+it asks by itself.
    If a change made things worse, rollback with the snapshot id it returned. Use ask_user when you need to know \
 something only the user knows. Never ask for a password, key or token.
 4. If the evidence points to a defect in Tavotto itself rather than the user's R, call prepare_diagnostics with an \
@@ -338,16 +350,27 @@ def activity_detail(args: object) -> str:
     return ""
 
 
-#: 界面语言 → 用户看得到的那几句话（propose_fix / ask_user / finish …）用什么语言写。闭集：前端 `i18n.language` 的前缀；
+#: 界面语言 → 用户看得到的那几句话（propose_fix / ask_user / finish …）用什么语言写。闭集：键是 `locales.normalize_ui_locale`
+#: 归档后的界面语言（繁体中文 zh-TW / zh-Hant / zh-HK 先于简体判出，不当简体）；
 #: 英文与认不出的语言不加这一段（提示词本身是英文，模型默认就用英文写）
-UI_LANGUAGES = {"zh": "Simplified Chinese"}
+UI_LANGUAGES = {
+    "zh-CN": "Simplified Chinese",
+    "zh-TW": "Traditional Chinese (Taiwan)",
+    "ja-JP": "Japanese",
+    "ko-KR": "Korean",
+    "es-ES": "Spanish (Spain)",
+    "fr-FR": "French",
+    "de-DE": "German",
+    "pt-BR": "Brazilian Portuguese",
+    "ru-RU": "Russian",
+    "it-IT": "Italian",
+}
 
 
 def language_rule(locale: object) -> str:
-    """提示词里「用界面语言跟用户说话」那一段；认不出的 `locale` 回空串（不猜）。"""
-    if not isinstance(locale, str):
-        return ""
-    name = UI_LANGUAGES.get(locale.strip().lower().replace("_", "-").split("-")[0])
+    """提示词里「用界面语言跟用户说话」那一段；英文与认不出的 `locale` 回空串（不猜）。"""
+    code = locales.normalize_ui_locale(locale)
+    name = UI_LANGUAGES.get(code) if code else None
     if name is None:
         return ""
     return f"\nLANGUAGE. The user's interface is in {name}. Write every sentence the user will see in {name}: the \
@@ -394,10 +417,36 @@ R_CLI_ADDENDUM = CLI_ADDENDUM.replace(
 )
 
 
+def r_platform_note(platform: str | None = None) -> str:
+    """R 修复提示的平台句（#2981）：问用户「R 装在哪」时举的 Rscript 路径例子按用户的系统给，不给别的系统的路径。
+
+    模型自己不知道这台电脑是什么系统，缺了这句就会拿训练里最常见的 Windows 路径当例子。"""
+    plat = platform or sys.platform
+    if plat == "win32":
+        example = r"C:\Program Files\R\R-4.4.1\bin\Rscript.exe"
+        system = "Windows"
+        stable = ""
+    elif plat == "darwin":
+        example = "/opt/homebrew/bin/Rscript (Homebrew) or /Library/Frameworks/R.framework/Resources/bin/Rscript (CRAN)"
+        system = "macOS"
+        stable = (
+            " Prefer the stable link on PATH (what `which Rscript` prints, such as /opt/homebrew/bin/Rscript) over a "
+            "versioned real path under Homebrew's Cellar folder, which stops working after `brew upgrade r`."
+        )
+    else:
+        example = "/usr/bin/Rscript or /usr/local/bin/Rscript"
+        system = "Linux"
+        stable = ""
+    return (
+        f"\nThis computer runs {system}. When you ask the user where R is, give example Rscript paths for {system} "
+        f"only, such as {example}; never give a path from another system.{stable}\n"
+    )
+
+
 def cli_prompt(ctx: fixtools.FixContext, script: str, language: str = "") -> str:
     # 只截准备报告：规则、语言那一段与 CLI 说明一个字都不丢（规则变长时截断也不会落进规则里）
     if ctx.r_runtime is not None:
-        head = R_SYSTEM_PROMPT + language + R_CLI_ADDENDUM + "\n"
+        head = R_SYSTEM_PROMPT + r_platform_note() + language + R_CLI_ADDENDUM + "\n"
     else:
         head = SYSTEM_PROMPT + language + CLI_ADDENDUM + "\n"
     report = _first_message(ctx, script)
@@ -478,7 +527,7 @@ class FixToolset:
 
     def system_prompt(self, envelope: RunEnvelope) -> str:
         if self.ctx.r_runtime is not None:
-            return R_SYSTEM_PROMPT + self.language
+            return R_SYSTEM_PROMPT + r_platform_note() + self.language
         return SYSTEM_PROMPT + self.language + self.web_search_rule
 
     def budget(self, envelope: RunEnvelope) -> Limits:
@@ -573,6 +622,11 @@ class FixSession:
     #: CLI 会话收尾中（取消 / 超时 / 进程退出）：不再接受新的工具调用，在途的那个等结束后才发布终态
     closing: threading.Event = field(default_factory=threading.Event)
     cli: bool = False
+    #: 宿主驱动的会话（ADR 0248 第 2 期）：没有模型、没有 CLI、没有工作线程——调用来自宿主插件里的 Agent（`fixhost`）。
+    #: 看门狗对它用另一套空闲期限（宿主在等用户回话），其余（总时限、工具超时、取消）照旧
+    host: bool = False
+    #: 最近一次 `call_tool` 的结果码（成功 = 空串）；只给 `fixhost` 读
+    last_code: str = ""
     #: CLI 连接用的是哪个（`codex` / `claude`）：只给匿名统计的 `provider` 用；内置循环 = ""
     cli_agent: str = ""
     done: threading.Event = field(default_factory=threading.Event)
@@ -798,6 +852,10 @@ class FixSessions:
     def get(self, fix_id: object, scope: str) -> dict:
         return self.public(self._find(fix_id, scope))
 
+    def session(self, fix_id: object, scope: str) -> FixSession:
+        """会话对象本身（宿主驱动的 `fixhost` 用；不认令牌，调用方是本进程里的同一个代码，不是回调）。"""
+        return self._find(fix_id, scope)
+
     @staticmethod
     def public(s: FixSession) -> dict:
         with_card = s.card if s.state == STATE_WAITING else None
@@ -881,7 +939,11 @@ class FixSessions:
         endpoint: tuple[str, str, str] | None = None,
         on_finish: Callable[[], None] | None = None,
         cli_agent: str = "",
+        host: bool = False,
+        ask: Callable[[FixSession, dict], dict] | None = None,
     ) -> FixSession:
+        """`host=True`：宿主驱动（见 `FixSession.host`）——不起工作线程、签一枚令牌给 `call_tool` 认会话；`ask` 取代弹卡
+        （宿主里没有 Tavotto 卡片，`fixhost` 把卡片落成预览 + `next: ask_user`）。"""
         with self._lock:
             cur = self.active()
             if cur is not None:
@@ -896,7 +958,8 @@ class FixSessions:
                 endpoint=endpoint,
                 on_finish=on_finish,
                 cli_agent=cli_agent if cli is not None else "",
-                token=secrets.token_urlsafe(32) if cli is not None else "",
+                host=host,
+                token=secrets.token_urlsafe(32) if cli is not None or host else "",
                 tool_timeout=min(TOOL_TIMEOUT, (limits or FIX_LIMITS).max_seconds),
                 deadline=time.monotonic() + (limits or FIX_LIMITS).max_seconds,
             )
@@ -913,7 +976,9 @@ class FixSessions:
             Path(project_root),
             report=report,
             script_path=script_path,
-            ask=lambda card: self._ask(s, card, redactor),
+            ask=(lambda card: ask(s, redactor.redact_obj(card)))
+            if host and ask is not None
+            else (lambda card: self._ask(s, card, redactor)),
             cancel=s.cancel,
             **(ctx_kwargs or {}),
         )
@@ -941,6 +1006,13 @@ class FixSessions:
             attributes={"opaque": True} if s.cli else {"agent": "builtin", "opaque": False},
         )
         ctx.trace, ctx.trace_parent = s.trace, s.trace_agent
+        # 等别的进程装完这个环境时：把「正在等」记成会话活动（界面据此显示；每次轮询也算有进展，看门狗不会当成卡住）
+        ctx.on_wait = lambda text: self._activity(
+            s,
+            (s.activity or {}).get("tool") or "install_packages",
+            _WAIT_PHASES.get(text, "running"),
+            text,
+        )
         ctx.locale = locale if isinstance(locale, str) else ""
         language = language_rule(locale)
         toolset = FixToolset(
@@ -951,7 +1023,9 @@ class FixSessions:
             language=language,
         )
 
-        if cli is not None:
+        if host:
+            work = None  # 没有工作线程：宿主的每次调用就是一步；收尾由 `fixhost` 在 finish / 取消时调 `settle`
+        elif cli is not None:
             prompt = cli_prompt(ctx, script, language)
 
             def work() -> None:
@@ -968,12 +1042,19 @@ class FixSessions:
         threading.Thread(
             target=self._watch, args=(s,), name=f"fixwatch-{s.id}", daemon=True
         ).start()
-        if background:
+        if work is None:
+            pass
+        elif background:
             s.thread = threading.Thread(target=work, name=f"fix-{s.id}", daemon=True)
             s.thread.start()
         else:
             work()
         return s
+
+    def settle(self, s: FixSession, failed_reason: str = "") -> None:
+        """宿主驱动的会话的收尾入口（`fixhost` 在 `finish` 工具之后、取消 / 过期时调）：先等在途工具结束再发布终态。"""
+        self._drain_inflight(s)
+        self._settle(s, failed_reason)
 
     def _work(self, s: FixSession, model, toolset: FixToolset, envelope: RunEnvelope) -> None:
         done: dict = {}
@@ -1232,7 +1313,9 @@ class FixSessions:
                             code, detail = STALL_NOT_DELIVERED, name
                             break
                     else:
-                        if s.inflight == 0 and now - s.last_progress > STALL_IDLE:
+                        if s.inflight == 0 and now - s.last_progress > (
+                            HOST_IDLE if s.host else STALL_IDLE
+                        ):
                             code = STALL_IDLE_CODE
                 if code and (s.stalled is None or s.stalled["reason"] != code):
                     s.stalled = {"reason": code, "detail": detail}
@@ -1428,7 +1511,15 @@ class FixSessions:
             for t in (fixtools.tools_for(s.ctx) if s.ctx is not None else ())
         ]
 
-    def call_tool(self, fix_id: object, token: object, name: object, args: object) -> dict:
+    def call_tool(
+        self,
+        fix_id: object,
+        token: object,
+        name: object,
+        args: object,
+        *,
+        confirmed: bool = False,
+    ) -> dict:
         """MCP `tools/call`：在本进程里 `run_tool`（档位 / 同意卡 / 快照 / 审计全在里面）。阻塞到工具结束；
         卡片等用户的上限是 `ASK_TIMEOUT`，取消立即返回。"""
         s = self._authorized(fix_id, token)
@@ -1444,10 +1535,18 @@ class FixSessions:
             with s.tool_lock:
                 if s.cancel.is_set() or s.closing.is_set() or s.finished.is_set() or s.ctx is None:
                     return {"content": "The repair session has ended.", "is_error": True}
-                result = fixtools.run_tool(tool, s.ctx, args, s.audit)
+                # 宿主里（`fixhost`）：这一次调用是不是已被用户点过头（预览过同一份工具 + 参数）；只在这次调用里有效
+                s.ctx.host_confirmed = bool(confirmed and s.host)
+                try:
+                    result = fixtools.run_tool(tool, s.ctx, args, s.audit)
+                finally:
+                    s.ctx.host_confirmed = False
         finally:
             self._activity(s, name, "end", detail)
         s.steps += 1
+        s.last_code = (
+            result.code or ""
+        )  # 宿主驱动的会话（`fixhost`）据此整形回包；HTTP 回调的响应形状不变
         self._notify(s)
         return {"content": result.content, "is_error": bool(result.is_error)}
 

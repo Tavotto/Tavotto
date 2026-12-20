@@ -168,6 +168,11 @@ export interface RichTextFieldProps {
   mathLineBox?: { shiftPx: number }
   /** 工具条右侧宿主自己的按钮（大小写菜单等） */
   extra?: ReactNode
+  /**
+   * 格式条排进宿主给的这个元素里（快捷编辑弹层的标题行），而不是浮在框上方。
+   * 不传 = 浮动胶囊；传 null = 宿主的位置还没挂上，先不画
+   */
+  barSlot?: HTMLElement | null
   /** 框最多长到几行再滚动（`field`） */
   maxRows?: number
   autoFocus?: boolean
@@ -200,6 +205,7 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
     mathFamily,
     mathLineBox,
     extra,
+    barSlot,
     maxRows = 6,
     autoFocus,
     selectAllOnMount,
@@ -602,7 +608,7 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
         {rt('modeShort')}
       </button>
       {open && pillHasContent && (
-        <FormatPill anchor={rootRef} pillRef={pillRef} editor={() => (latex ? sourceRef.current : viewRef.current?.dom ?? null)} label={rt('formatBar')}>
+        <FormatPill slot={barSlot} anchor={rootRef} pillRef={pillRef} editor={() => (latex ? sourceRef.current : viewRef.current?.dom ?? null)} label={rt('formatBar')}>
           {!latex && (
             <>
               {tool('bold', <Bold size={ICON_SIZE.sm} />, 'bold', modKey('B'))}
@@ -653,26 +659,29 @@ function nextTabbableAfter(from: HTMLElement | null): HTMLElement | null {
 /**
  * 编辑中浮在框上方居中的格式条：与画布上选中文字时的浮动条同一副（胶囊 + shadow-pop + surface 底，`data-capsule`），
  * 不占布局。挂在 body 的 portal 里、fixed 定位，不被属性页的滚动容器 / 弹层裁掉；滚动 / 缩放 / 框长高时重算位置，
- * 上方放不下翻到框下方。Tab 从框进入条；条里 Tab 走到头继续往下走，Shift+Tab 走到头与 Esc 都回框。
+ * 上方放不下翻到框下方。宿主给了 `slot` 时不浮动，排进那个元素里（圆角矩形轨槽，不投影）。Tab 从框进入条；条里 Tab 走到头继续往下走，Shift+Tab 走到头与 Esc 都回框。
  */
 function FormatPill({
+  slot,
   anchor,
   pillRef,
   editor,
   label,
   children,
 }: {
+  slot?: HTMLElement | null
   anchor: React.RefObject<HTMLElement | null>
   pillRef: React.RefObject<HTMLDivElement | null>
   editor: () => HTMLElement | null
   label: string
   children: ReactNode
 }) {
+  const inline = slot !== undefined
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const place = () => {
     const a = anchor.current?.getBoundingClientRect()
     const p = pillRef.current
-    if (!a || !p) return
+    if (inline || !a || !p) return
     const w = p.offsetWidth
     const h = p.offsetHeight
     const GAP = 6
@@ -695,17 +704,21 @@ function FormatPill({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  if (slot === null) return null
   return createPortal(
     <div
       ref={pillRef}
       role="toolbar"
       aria-label={label}
       data-rich-pill
-      data-capsule
-      style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0 }}
+      data-capsule={inline ? undefined : ''}
+      style={inline ? undefined : pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0 }}
       className={cn(
-        'fixed z-popover flex w-max items-center gap-1 rounded-full bg-surface p-1 text-sm text-ink shadow-pop',
-        pos ? 'animate-pop-in' : 'invisible',
+        'flex w-max items-center text-sm text-ink',
+        inline
+          ? // 与下面 B / I 那组字形钮同一副轨槽：28 高、圆角矩形，里面的钮 24
+            'h-7 gap-0.5 rounded-sm border border-border/65 bg-field p-0.5 animate-fade-in [&_button]:h-6 [&_button]:w-6 [&_button]:rounded-xs'
+          : cn('fixed z-popover gap-1 rounded-full bg-surface p-1 shadow-pop', pos ? 'animate-pop-in' : 'invisible'),
       )}
       onKeyDown={(e) => {
         const items = [...(e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])]
@@ -730,6 +743,6 @@ function FormatPill({
     >
       {children}
     </div>,
-    document.body,
+    slot ?? document.body,
   )
 }

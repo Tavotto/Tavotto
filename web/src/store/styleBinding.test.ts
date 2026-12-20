@@ -19,7 +19,7 @@ import type { ProfileRecord } from '@/lib/api'
 import { FIGSIZE_SOURCE_POLICY } from '@/lib/artifactValidation'
 import { stampOverrideIdentities } from '@/lib/overrideIdentity'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject, type ProjectDocument } from '@/types/document'
+import { type PanelObject, type ProjectDocument } from '@/types/document'
 import { clearOverride, enterElementEdit, setOverride, setOverrides, startLayoutAutoReflow } from './actions'
 import { useAssetStore } from './assetStore'
 import { registerOverrideStamper, useDocumentStore } from './documentStore'
@@ -43,6 +43,7 @@ import {
 import { useUiStore } from './uiStore'
 import { hasPendingStyleWork, styleWork } from './styleWork'
 import { renderTargets } from '@/hooks/useEngineSync'
+import { oldProject } from '@/test/oldProject'
 
 // 渲染请求**永远不回来**（中止时才落定）：这里的 manifest 一律由用例自己挂（`seedExactRender`）。
 // 回一个空的 `{}` 的话，那次渲染会以「就绪、没有 manifest」落地，把用例刚挂好的精确 manifest 冲掉——
@@ -147,7 +148,7 @@ function fakeLibrary(records: ProfileRecord[]) {
 }
 
 async function seed(panels: PanelObject[], extra: (p: ProjectDocument) => void = () => {}) {
-  const project = emptyProject()
+  const project = oldProject()
   project.canvases[0].objects = panels
   project.canvases[0].page = { w: 180, h: 80, bg: '#ffffff' }
   extra(project)
@@ -783,7 +784,7 @@ describe('Codex #547 第二轮评审：库写入一条队列 + 代次', () => {
   })
 
   it('P2 队列排空时补跑同步：存库期间切到另一张绑同一条样式的画布，存完它跟上', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     const c2 = { ...structuredClone(c1), id: 'c2', name: '第二张', objects: [panel('b', 'FigB')] }
@@ -1030,7 +1031,7 @@ describe('Codex #547 第六轮评审', () => {
   })
 
   it('P1 转发只在改绑真的落进发起那张画布时才记：A 上的复制任务回来时已切到 B，B 上排着的改动照常生效', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     c1.style = { id: BUILTIN.id, snapshot: structuredClone(BUILTIN.data) }
@@ -1098,7 +1099,7 @@ describe('Codex #547 第七轮评审', () => {
 
 describe('Codex #547 第八轮评审', () => {
   it('P1 复制出来的副本在等存库时被另一张画布绑上了：原处放弃时不删它', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     c1.style = { id: BUILTIN.id, snapshot: structuredClone(BUILTIN.data) }
@@ -1201,7 +1202,7 @@ describe('Codex #547 第十三轮评审', () => {
   })
 
   it('P1 排队中的绑定在切走画布后执行不了：状态栏说一声，不静默丢掉', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     const c2 = { ...structuredClone(c1), id: 'c2', name: '第二张', objects: [panel('b', 'FigB')] }
@@ -1277,7 +1278,7 @@ describe('Codex #547 第十四轮评审', () => {
 
 describe('Codex #547 第十五轮评审', () => {
   it('P1 副本改动存失败、而另一张画布排队要绑这个副本：不删副本，排队的绑定照常绑上', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     c1.style = { id: BUILTIN.id, snapshot: structuredClone(BUILTIN.data) }
@@ -1334,7 +1335,7 @@ describe('Codex #547 第十六轮评审', () => {
 describe('Codex #547 第十七轮评审', () => {
 
   it('P2 复制内置样式的改动因切走画布作废、副本要删：先说出来', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     c1.style = { id: BUILTIN.id, snapshot: structuredClone(BUILTIN.data) }
@@ -2037,7 +2038,7 @@ describe('撤销只退画布、不推回样式库（ADR 0081 §十二，用户 2
   })
 
   it('一张画布撤销了改样式：另一张绑同一条样式的画布照样跟上新值', async () => {
-    const project = emptyProject()
+    const project = oldProject()
     const c1 = project.canvases[0]
     c1.objects = [panel('a', 'FigA')]
     const c2 = { ...structuredClone(c1), id: 'c2', name: '第二张', objects: [panel('b', 'FigB')] }

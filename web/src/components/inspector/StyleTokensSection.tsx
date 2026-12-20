@@ -29,6 +29,15 @@ const NEUTRAL_STROKE_TITLE: Record<string, string> = { 'stroke.bold': 'strokeArr
 /** 一轮连续改动（取色盘拖动、数字拖拽）的静默收尾：整轮压成一步历史 */
 const QUIET_MS = 700
 
+/** 文档里有没有东西用到样式变量：没有对象引用、也没改过任何值时，画布页整组不出现 */
+export function styleTokensInUse(objects: readonly { styleRefs?: unknown }[], over: StyleTokens | undefined): boolean {
+  if (over?.preset === 'gray' || Object.keys(over?.values ?? {}).length > 0) return true
+  return objects.some((o) => {
+    const refs = o.styleRefs as Record<string, { ref?: string } | null | undefined> | undefined
+    return !!refs && Object.values(refs).some((r) => !!r?.ref)
+  })
+}
+
 /** 收起时的一句摘要：缺省 / 灰阶 / 已修改 N 项 */
 export function styleTokensSummary(over: StyleTokens | undefined): string {
   const n = Object.keys(over?.values ?? {}).length
@@ -149,6 +158,13 @@ export function StyleTokensRows() {
     </span>
   )
   const divider = <div aria-hidden data-style-token-divider className="h-px bg-border/70" />
+  /**
+   * 角色行（膜 / 膜蛋白 / 核酸…）只为文档里真有对象在用、或改过的那几个角色出现（2026-12-17 维护者：不是所有人都需要知道膜、核酸，
+   * 预制图元已经不做了）。数据与协议不动（ADR 0220 修订），只是不在用的角色不占画布页。
+   */
+  const roles = ROLES.filter(
+    (role) => roleOverridden(values, role) || ['fill', 'line', 'stroke'].some((k) => usageCount(objects, `roles.${role}.${k}`) > 0),
+  )
   return (
     <div data-style-tokens className={cn('flex flex-col gap-1', SWATCH)} title={st('hint')}>
       <Row label={st('preset')} labelWidth={INSPECTOR_LABEL_W}>
@@ -162,8 +178,9 @@ export function StyleTokensRows() {
           ]}
         />
       </Row>
-      {divider}
-      {/* 第一段：六个角色，每个两个色块（填充 = 实心，外框 = 方环，线宽 = 数字框；三列的小标题与控件同宽、居中对齐） */}
+      {roles.length > 0 && divider}
+      {/* 第一段：用到的角色，每个两个色块（填充 = 实心，外框 = 方环，线宽 = 数字框；三列的小标题与控件同宽、居中对齐） */}
+      {roles.length > 0 && (
       <Row labelWidth={INSPECTOR_LABEL_W}>
         {slot(<span className="type-caption">{st('fill')}</span>)}
         {slot(<span className="type-caption">{st('line')}</span>)}
@@ -171,13 +188,14 @@ export function StyleTokensRows() {
           <span className="type-caption">{st('width')}</span>
         </span>
       </Row>
-      {ROLES.map((role) => {
+      )}
+      {roles.map((role) => {
         const paths = [`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`]
         return (
           <div key={role} data-style-token-role={role} title={usage(...paths)}>
             <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W} status={restore(paths, roleOverridden(values, role))}>
-              {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
-              {ring(String(eff[paths[1]]), <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
+              {slot(<ColorField swatchOnly ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
+              {ring(String(eff[paths[1]]), <ColorField swatchOnly ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
               {num(paths[2], st(`roles.${role}`), st('strokeRole'))}
             </Row>
           </div>
@@ -191,8 +209,8 @@ export function StyleTokensRows() {
         return (
           <div key={path} data-style-token={path} title={path === 'arrow.accent' ? `${usage(...paths)} · ${st('sameAsArrow')}` : usage(...paths)}>
             <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W} status={restore(paths, paths.some((p) => p in values))}>
-              {slot(<ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
-              {slot(null)}
+              {slot(<ColorField swatchOnly ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
+              {roles.length > 0 && slot(null)}
               {num(stroke, st(`neutral.${path}`), stroke ? st(NEUTRAL_STROKE_TITLE[stroke]) : '')}
             </Row>
           </div>

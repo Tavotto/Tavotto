@@ -1,0 +1,29 @@
+{
+  "$comment": "tavotto://activate 链接的取码判据（ADR 0242）。Rust src-tauri/src/activate_link.rs::parse_activate_url 与 web/src/lib/activateLink.ts::parseActivateCode 同读这一份；expect 为 null = 整条丢弃。",
+  "vectors": [
+    {"name": "plain", "input": "tavotto://activate?code=TVK-ABCD-EFGH-JKMN", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "lowercase-code-is-uppercased", "input": "tavotto://activate?code=tvk-abcd-efgh-jkmn", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "scheme-and-host-case-insensitive", "input": "TAVOTTO://Activate?code=TVK-ABCD-EFGH-JKMN", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "trailing-slash-from-windows", "input": "tavotto://activate/?code=TVK-0123-4567-89AB", "expect": "TVK-0123-4567-89AB"},
+    {"name": "percent-encoded-dash", "input": "tavotto://activate?code=TVK%2DABCD%2DEFGH%2DJKMN", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "extra-params-and-fragment-dropped", "input": "tavotto://activate?utm=x&code=TVK-ABCD-EFGH-JKMN&next=open#frag", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "surrounding-whitespace", "input": "  tavotto://activate?code=TVK-ABCD-EFGH-JKMN\n", "expect": "TVK-ABCD-EFGH-JKMN"},
+    {"name": "other-action", "input": "tavotto://open?code=TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "other-scheme", "input": "https://activate?code=TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "extra-path-segment", "input": "tavotto://activate/extra?code=TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "userinfo", "input": "tavotto://evil@activate?code=TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "port", "input": "tavotto://activate:80?code=TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "no-code", "input": "tavotto://activate", "expect": null},
+    {"name": "empty-code", "input": "tavotto://activate?code=", "expect": null},
+    {"name": "duplicate-code", "input": "tavotto://activate?code=TVK-ABCD-EFGH-JKMN&code=TVK-0000-0000-0000", "expect": null},
+    {"name": "wrong-prefix", "input": "tavotto://activate?code=XYZ-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "too-short", "input": "tavotto://activate?code=TVK-ABCD-EFGH-JKM", "expect": null},
+    {"name": "too-long", "input": "tavotto://activate?code=TVK-ABCD-EFGH-JKMNP", "expect": null},
+    {"name": "no-dashes", "input": "tavotto://activate?code=TVKABCDEFGHJKMN", "expect": null},
+    {"name": "non-alphanumeric", "input": "tavotto://activate?code=TVK-AB%20D-EFGH-JKMN", "expect": null},
+    {"name": "script-injection", "input": "tavotto://activate?code=TVK-<b>-EFGH-JKMN", "expect": null},
+    {"name": "non-ascii-letters", "input": "tavotto://activate?code=TVK-ÀBCD-EFGH-JKMN", "expect": null},
+    {"name": "not-a-url", "input": "TVK-ABCD-EFGH-JKMN", "expect": null},
+    {"name": "empty", "input": "", "expect": null}
+  ]
+}

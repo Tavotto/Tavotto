@@ -77,7 +77,6 @@ import {
   type ExportJob,
   type ExportOutput,
   type ExportScriptReport,
-  type PanelInfo,
 } from "@/lib/api";
 import { formatMessage, literal, msg, t as translate, type UiMessage } from "@/i18n";
 import { emitActivity } from "@/lib/activity";
@@ -101,7 +100,7 @@ import {
 } from "@/lib/exportFigures";
 import { openProblems } from "@/lib/issueFocus";
 import type { Severity } from "@/lib/profile";
-import type { OriginalOutputSpec } from "@/lib/originalSpec";
+import { ignoredTransforms, type OriginalOutputSpec } from "@/lib/originalSpec";
 import {
   exportContextIssues,
   exportContextRaw,
@@ -124,6 +123,7 @@ import {
   type ExportScope,
   type ExportRequestInput,
 } from "@/lib/exportRequest";
+import { runScriptsForExport, ranThisSession, type AutoRunTarget } from "@/lib/exportAutoRun";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { captureExportSources } from "@/lib/exportSources";
 import { needsTransparentPreview, pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
@@ -138,8 +138,9 @@ import { newerObjectCount } from "@/lib/exportPayload";
 import { CHECK_PROFILE_ID, type PublicationProfile } from "@/lib/profile";
 import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
+import { formatFixed } from "@/i18n/format";
 import { journalCatalogUi } from "@/lib/journalUi";
-import { applyJournalExport, journalExportAdvice } from "@/lib/journalExport";
+import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
@@ -190,9 +191,9 @@ import { PRO_NAME } from "@/lib/brand";
 import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
 import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
-import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
+import { dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
+import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
@@ -340,7 +341,23 @@ export function ExportDialog() {
   const activeCanvasId = useDocumentStore((s) => s.activeCanvasId);
   const assets = useAssetStore((s) => s.byId);
   const [redrawBitmaps, setRedrawBitmaps] = useState(true);
-  const [redrawBusy, setRedrawBusy] = useState(false);
+  const [redrawBusy0, setRedrawBusy] = useState(false);
+  /** 导出开始时替用户运行脚本（SVG / EPS 要同一次运行的结果）：期间主按钮转圈，说「正在运行脚本…」 */
+  const [runBusy, setRunBusy] = useState(false);
+  const redrawBusy = redrawBusy0 || runBusy;
+  /** 本回导出已经自动运行过的图（同一次点击内不重复）；用户重新点导出时清空。ref：重进 `start()` 要立刻读到 */
+  const autoRunAttempted = useRef<Set<string>>(new Set());
+  /** 自动运行没跑通的图 → 因它而放弃的格式（svg / eps）；其余格式照常导出 */
+  const autoRunBlocked = useRef<Map<string, string[]>>(new Map());
+  const [autoRunFailedFiles, setAutoRunFailedFiles] = useState<string[]>([]);
+  const autoRunAbort = useRef<AbortController | null>(null);
+  /** 自动运行没跑通的格式不进请求（整版 / 单张：任何一张没跑通就整体去掉那个格式；每张单独导出：只去掉那一张的） */
+  const formatsWithoutBlocked = (list: readonly string[], figure?: string): string[] => {
+    const drop = new Set<string>();
+    for (const [id, fmts] of autoRunBlocked.current) if (figure === undefined || figure === id) for (const f of fmts) drop.add(f);
+    return list.filter((f) => !drop.has(f));
+  };
+
   const [redrawAttempted, setRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
   /**
    * PDF 原件那一遍试过的面板，**与上面位图那一遍分开记**：同一块面板会先以位图被换成同脚本的矢量主文件（id 不变），
@@ -420,6 +437,8 @@ export function ExportDialog() {
    * 脚部回到「开始导出」——用户打开导出就是要导，不该先面对一个「完成」。
    */
   const [settledJobId, setSettledJobId] = useState<string | null>(null);
+  /** 全部成功后对话框自己收起的那次作业：再打开时结果块照常摆出，不再按「干净」藏起来 */
+  const [autoClosedJobId, setAutoClosedJobId] = useState<string | null>(null);
   /** 完成态「在文件夹中显示」失败时的完整路径（不静默） */
   const [revealError, setRevealError] = useState<string | null>(null);
 
@@ -842,7 +861,13 @@ export function ExportDialog() {
   const journalDpiNote = journalAdvice?.dpi != null
     ? ex("journalDpi", {
         journal: journalAdvice.journal,
-        detail: journalAdvice.dpiParts.map(([k, v]) => (k ? `${k} ${v}` : String(v))).join("\n"),
+        detail: journalAdvice.dpiParts
+          .map(([k, v]) => {
+            if (!k) return String(v);
+            const kind = dpiKindOf(k);
+            return `${kind ? translate(`panel.rasterKindName.${kind}`, { ns: "inspector" }) : k} ${v}`;
+          })
+          .join("\n"),
       })
     : null;
   // 只出 PDF 时这条规则自己就不出场（`exportContextRaw()` 先看格式里有没有
@@ -960,7 +985,7 @@ export function ExportDialog() {
   const [advancedUser, setAdvancedUser] = useState<boolean | null>(null);
   // 右栏是固定高度里的滚动区：上下沿有内容被遮住时画一小段渐隐（共享件 `ui/scrollFade`），滚到头就收
   const settingsRef = useRef<HTMLFieldSetElement>(null);
-  const { fade: settingsFade } = useScrollFade(settingsRef, "y");
+  const { fade: settingsFade, measure: measureSettingsFade } = useScrollFade(settingsRef, "y");
   const advancedOpen = advancedUser ?? (strict || hasUnhandled);
   useEffect(() => {
     if (!open) setAdvancedUser(null);
@@ -1227,6 +1252,13 @@ export function ExportDialog() {
   const startBatch = () => {
     // 所有会发起导出的入口共用「位置写入在飞」这一个前置条件（canStart / 冲突按钮 / Esc / 批的逐张发送都读它）
     if (locationUpdating || redrawBusy) return;
+    const runNeeds = autoRunNeeds().filter((n) => !autoRunAttempted.current.has(n.id));
+    if (runNeeds.length > 0) {
+      void (async () => {
+        if (await runScriptsBeforeExport(runNeeds)) setRerunBatch(true);
+      })();
+      return;
+    }
     const pendingPdf = redrawBitmaps ? pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p))) : [];
     if (pendingPdf.length > 0) {
       void redrawThenBatch(pendingPdf.map((p) => p.id));
@@ -1274,6 +1306,8 @@ export function ExportDialog() {
       return false;
     };
     if (!await prepareCurrentSources()) return;
+    // 自动运行没跑通的图：只去掉它那几个格式，其余的图和格式照常
+    const sharedFor = (f: ExportableFigure): BatchShared => ({ ...shared, formats: formatsWithoutBlocked(shared.formats, f.figureId) });
     // ① 只取 route
     const routes = new Map<string, { route: ExportRoute | null; key: string | null }>();
     for (const f of figs) {
@@ -1283,7 +1317,7 @@ export function ExportDialog() {
         await useAssetStore.getState().ensureOriginalSource(f.figureId);
         if (!alive()) return;
       }
-      const probe = buildBatchInput(f, shared, null);
+      const probe = buildBatchInput(f, sharedFor(f), null);
       let route: ExportRoute | null = null;
       if (probe.ok) {
         route = await Promise.race([
@@ -1303,9 +1337,9 @@ export function ExportDialog() {
     // ② 同一个同步块：下面到 `recordBatchFrozen` 之间没有 await
     const items = figs.map((f, pos) => {
       const got = routes.get(f.figureId);
-      let res = buildBatchInput(f, shared, got?.route ?? null);
+      let res = buildBatchInput(f, sharedFor(f), got?.route ?? null);
       // route 回答的是取它那一刻的面板编辑；等待期间编辑变了（键对不上）就按退路再建一次，不拿旧答案配新内容
-      if (res.ok && got?.route && routeKeyOf(res.input) !== got.key) res = buildBatchInput(f, shared, null);
+      if (res.ok && got?.route && routeKeyOf(res.input) !== got.key) res = buildBatchInput(f, sharedFor(f), null);
       if (res.ok) return { ok: true as const, pos, name: f.name, input: res.input };
       return { ok: false as const, name: f.name, reason: failure(res.reason) };
     });
@@ -1325,20 +1359,10 @@ export function ExportDialog() {
   };
 
   /* -------------------------------- 动作 --------------------------------- */
-  const applyProfile = async (id: string) => {
+  const applyProfile = (id: string) => {
     // 规范绑定写在当前画布上；检查按的是别的画布时下拉是灰的，这里再挡一道
     if (!checkOnActive) return;
-    const entry0 = catalog.find((e) => e.id === id);
-    // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：与设置页同一句确认，不静默发生
-    const journalRef = journalCatalogUi() ? doc.profile?.journalRef : undefined;
-    if (journalRef && entry0) {
-      const ok = await askConfirm({
-        title: msg("profiles.leaveJournalTitle", { journal: journalRef.label }, "dialogs"),
-        body: msg("profiles.leaveJournalBody", { name: profileName(entry0) }, "dialogs"),
-        confirmLabel: msg("profiles.leaveJournalConfirm", undefined, "dialogs"),
-      });
-      if (!ok) return;
-    }
+    // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：下面同一次 commit，撤销即回到期刊，不先问
     setProfileId(id);
     writeExportDefaults({ profileId: id });
     const entry = catalog.find((e) => e.id === id);
@@ -1428,9 +1452,65 @@ export function ExportDialog() {
     return inputOf({
       overwrite,
       report: report as Record<string, unknown> | undefined,
+      formats: formatsWithoutBlocked(formats),
     });
   };
 
+  /**
+   * 导出前要替用户运行脚本的图：只看 SVG（后端 route 明说要同一次运行的快照，即 `svgNeedsRun`）。有可运行脚本、
+   * 不带保存的快照 / 历史出处、本会话没跑过的。整版 / 单张读弹窗里的 route；「每张图单独导出」按每张图自己。
+   * **EPS 不在此列**：它取的是编辑器里已有的活 Figure，前端看不出冷热；导出前多跑一次脚本反而让后端认不出
+   * 这张图出自磁盘原文件（`eps_source_unverified`，#3087 合并组 export-eps-opacity 红）。冷的那种照旧由后端说
+   * `eps_needs_live_figure`。没有脚本的图不在此列（运行脚本没用，后端照旧逐项说原因）。
+   */
+  const autoRunNeeds = (): Array<AutoRunTarget & { formats: string[] }> => {
+    const byId = new Map<string, AutoRunTarget & { formats: string[] }>();
+    const add = (id: string, owner: PanelObject | null, fmt: "svg") => {
+      if (owner && (owner.figureOrigin !== undefined || figureSnapshotFor(owner) !== undefined)) return;
+      const rt = id.startsWith("runtime:") ? runtimeAssets?.find((a) => a.id === id)?.script : undefined;
+      const script = rt ?? assets[id]?.script;
+      if (!script) return;
+      const have = byId.get(id);
+      if (have) {
+        if (!have.formats.includes(fmt)) have.formats.push(fmt);
+        return;
+      }
+      const runConfig = owner?.source?.runConfig;
+      byId.set(id, { id, script, ...(runConfig ? { runConfig } : {}), formats: [fmt] });
+    };
+    const panelOf = (id: string): PanelObject | null =>
+      (doc.objects.find((o): o is PanelObject => o.type === "panel" && o.fileId === id) ?? null);
+    if (batchMode) {
+      for (const f of canvasFigures) {
+        if (formats.includes("svg")) add(f.figureId, f.panel ?? panelOf(f.figureId), "svg");
+      }
+    } else {
+      if (formats.includes("svg")) for (const id of svgNeedsRun) add(id, panelOf(id), "svg");
+    }
+    return [...byId.values()].filter((t) => !ranThisSession(t));
+  };
+  /**
+   * 运行这些图的脚本并记下结果。返回 false = 中途被打断（关了对话框 / 换了项目），调用方不再往下发。
+   * 没跑通的图因之放弃的格式记进 `autoRunBlocked`，其余格式照常导出；对话框里说一句话。
+   */
+  const runScriptsBeforeExport = async (needs: Array<AutoRunTarget & { formats: string[] }>): Promise<boolean> => {
+    const owner = captureDocumentPreviewOwner();
+    const ctrl = new AbortController();
+    autoRunAbort.current = ctrl;
+    for (const n of needs) autoRunAttempted.current.add(n.id);
+    setRunBusy(true);
+    let outcome: Awaited<ReturnType<typeof runScriptsForExport>>;
+    try {
+      outcome = await runScriptsForExport(needs, { signal: ctrl.signal });
+    } finally {
+      setRunBusy(false);
+      if (autoRunAbort.current === ctrl) autoRunAbort.current = null;
+    }
+    if (ctrl.signal.aborted || !owner.still() || owner.pj !== currentProjectId() || !currentSourceScope.current.open) return false;
+    for (const t of outcome.failed) autoRunBlocked.current.set(t.id, needs.find((n) => n.id === t.id)?.formats ?? []);
+    setAutoRunFailedFiles([...autoRunBlocked.current.keys()]);
+    return true;
+  };
   const sourceAttempt = useRef(0);
   const sourceScope = useMemo(() => ({
     open, documentId, doc, canvases, scope, figureId, panel, filename, formats, ppi,
@@ -1477,6 +1557,13 @@ export function ExportDialog() {
       // 有脚本的整张位图：先转成脚本重画（会改文档，是可撤销的提交），转成了就等文档落进表单再走同一个入口重来——
       // 检查、proof report、请求读的都是渲染时的 `doc`，同一个事件处理里接着发还是旧文档（与 `rerunAtPpi` 同一手法）
       const pendingPdfRedraw = pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p)));
+      // SVG / EPS 要本会话运行过的脚本：替用户跑一次（成功与否都再回到这个入口——route、可用性按跑完后的状态重取，失败的格式届时已被去掉）
+      const runNeeds = autoRunNeeds().filter((n) => !autoRunAttempted.current.has(n.id));
+      if (runNeeds.length > 0) {
+        if (!(await runScriptsBeforeExport(runNeeds))) return;
+        setRerunAfterRedraw(overwrite);
+        return;
+      }
       if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
         const pdfIds = pendingPdfRedraw.map((p) => p.id);
@@ -1518,6 +1605,8 @@ export function ExportDialog() {
         strictInspection: strict,
       });
       const input = buildRequestInput(overwrite);
+      // 只勾了没跑通的格式：没有可导的东西，失败的那句话已经在对话框里
+      if (input.formats.length === 0 && !input.includeScript) return;
       // EPS 画不出标注里的半透明：先问用户（逻辑在 EpsOpacityPrompt，命中就不在这里发）
       if (epsGate.intercept(input, runExport)) return;
       await runExport(input);
@@ -1571,7 +1660,13 @@ export function ExportDialog() {
   }, [rerunAfterRedraw]);
   // 每次打开对话框重新来过：上一次没转成的原因（环境、样式）可能已经解决
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      autoRunAbort.current?.abort();
+      return;
+    }
+    autoRunAttempted.current = new Set();
+    autoRunBlocked.current = new Map();
+    setAutoRunFailedFiles([]);
     setRedrawAttempted(new Set());
     setPdfRedrawAttempted(new Set());
     setRedrawKept([]);
@@ -1595,7 +1690,14 @@ export function ExportDialog() {
       : undefined;
 
   /** 主按钮 / 再次导出 / 重试的同一个入口：一批或单张 */
-  const startExport = () => (batchMode ? startBatch() : void start("ask"));
+  const startExport = () => {
+    // 用户这一下点击 = 新的一回：上一回没跑通的脚本重新试一次
+    autoRunAttempted.current = new Set();
+    autoRunBlocked.current = new Map();
+    setAutoRunFailedFiles([]);
+    if (batchMode) startBatch();
+    else void start("ask");
+  };
 
   /**
    * 位图太大之后的「改用 N dpi 导出」：先把分辨率设成 N，等它落进表单再走同一个入口重新导出
@@ -1790,6 +1892,8 @@ export function ExportDialog() {
    * 否则用户以为已经导出了）。
    */
   const announced = useRef<string | null>(null);
+  /** 挂载时 store 里就留着的上一回作业：它不是「刚导完」，不触发自动收起 */
+  const jobAtMount = useRef(useExportStore.getState().job?.job_id ?? null);
   const resultVisible = open && !covered;
   useEffect(() => {
     if (!job) return;
@@ -1803,7 +1907,12 @@ export function ExportDialog() {
     // 对话框开着：结果块就在眼前，不弹第二份——例外是**全部成功**：那一块不插进对话框（不位移），改由浮在
     // 对话框上面的胶囊说一声（见 `exportResultClean`）
     const clean = exportResultClean(job, editedDuringExport);
-    if (resultVisible && !clean) return;
+    // 桌面版全部成功：对话框自己收起（浏览器版产物要靠结果块里的打开 / 下载链接取，不收，见 `exportResultClean`），画布底部一条回执说「已导出 N 个文件」。
+    // 有修改没写进 .py 的不收（那句话要留给结果块 / 胶囊，ADR 0171）
+    const skippedInScript = job.outputs.reduce((n, o) => n + (o.script_report?.skipped.length ?? 0), 0);
+    const collapse =
+      clean && !!job.export_dir && skippedInScript === 0 && job.job_id !== jobAtMount.current;
+    if (resultVisible && !clean && !collapse) return;
     const ui = useUiStore.getState();
     const view = {
       label: msg("export.viewResult", undefined, "dialogs"),
@@ -1814,7 +1923,32 @@ export function ExportDialog() {
     };
     const owner = { owner: EXPORT_STATUS_OWNER, action: view };
     const done = job.outputs.filter((o) => o.status === "done" && o.name);
-    if (job.status === "done" && done.length) {
+    if (collapse && done.length) {
+      // 「查看文件」：在文件夹中显示第一件
+      const dir = job.export_dir!; // collapse 已保证有目录
+      const first = done[0]!.name!;
+      const viewFiles = {
+        label: msg("export.viewFiles", undefined, "dialogs"),
+        run: () => {
+          void revealExportedFile(dir, first).then((ok) => {
+            if (!ok)
+              useUiStore.getState().setStatus(
+                literal(ex("revealFailed", { path: `${dir}/${first}` })),
+                "error",
+              );
+          });
+        },
+      };
+      ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
+        owner: EXPORT_STATUS_OWNER,
+        action: viewFiles,
+        secondaryAction: { label: msg("export.exportAgain", undefined, "dialogs"), run: view.run },
+        dismissMs: EXPORT_DONE_DISMISS_MS,
+      });
+      // 重新打开时结果块照常摆出（上一次的详情仍可查），不再按「干净」藏起来
+      setAutoClosedJobId(job.job_id);
+      if (resultVisible) useUiStore.getState().setExportOpen(false);
+    } else if (job.status === "done" && done.length) {
       // 带「在文件夹中显示」（能显示时）：用 job 里的目录与第一件文件，不依赖渲染期闭包
       const dir = job.export_dir;
       const first = done[0]!.name!;
@@ -1947,7 +2081,8 @@ export function ExportDialog() {
   /** 「在文件夹中显示」失败的标题里是完整路径，要能在任意处折行 */
   const failureIsPath = failure?.kind === "reveal-error";
   // 干净地全部成功：结果块不插进对话框（不位移），胶囊在对话框上面说「已导出 …」
-  const cleanDone = !!job && !busy && exportResultClean(job, editedDuringExport);
+  const cleanDone =
+    !!job && !busy && job.job_id !== autoClosedJobId && exportResultClean(job, editedDuringExport);
   // 预览台底栏的终稿就绪印记（不推挤，零位移）：不区分桌面 / 浏览器，只要本次全部写出且零警告 / 零核验失败 / 零中途编辑才亮出
   const signoffClean =
     finished &&
@@ -2107,7 +2242,7 @@ export function ExportDialog() {
               data-export-start
               disabled={batchMode ? !canStartBatch : !canStart}
               loading={redrawBusy}
-              loadingLabel={ex("redrawingBitmaps")}
+              loadingLabel={runBusy ? ex("runningScripts") : ex("redrawingBitmaps")}
               onClick={startExport}
             >
               {/* 先重画位图再导：这一段要跑脚本，按钮灰着却不说在干什么会像卡住了 */}
@@ -2117,6 +2252,11 @@ export function ExportDialog() {
           ),
         };
 
+  // 导出尺寸与磁盘原件不一致的说明（原来在标题下那行里）：挪到预览上方尺寸旁的 ⓘ；差得多时 ⓘ 用提醒色
+  const originAsset = scope === "original" && figureId ? assets[figureId] : undefined;
+  const originNote = scope === "original" && availability.spec ? diskSizeNote(availability.spec, originAsset?.original_spec) : null;
+  const originLoud =
+    !!originNote && !!availability.spec && !!originAsset?.original_spec && diskSizeDiffSignificant(availability.spec, originAsset.original_spec);
   return (
     <Dialog
       open={open}
@@ -2124,19 +2264,8 @@ export function ExportDialog() {
       // Esc 的安全答案：撞名时 = 另存一份（绝不是覆盖）；其余 = 关（关掉不取消作业）
       onEscape={conflicts.length > 0 ? () => restart("rename") : close}
       title={ex("title")}
-      // 对象头（缩略图 · 名字 · 范围 · 尺寸）就是这个对话框的说明：要导的是什么
-      description={
-        (scope === "canvas" || figure) && (
-          <TargetHeader
-            scope={scope}
-            figure={figure}
-            spec={availability.spec}
-            page={originalLook?.box ?? exportPage}
-            doc={doc}
-            asset={figureId ? assets[figureId] : undefined}
-          />
-        )
-      }
+      // 标题下不再有「Figure 1 · 150 × 100 mm」那行（2026-12-17 维护者）：切「每张图单独导出」时它会消失，整页跟着抽动；
+      // 要导的是什么由左栏选中的缩略卡和预览说，尺寸在预览上方那一行
       // 左栏预览 + 右栏表单两列；比 `xl` 再宽一点，右栏的标签 + 下拉才排得下
       width="min(1040px, calc(100vw - 32px))"
       // 固定高度（用户实测：点缩略图 / 切预览模式 / 展开「高级」卡片高度都在跳）：高度只由视口决定，
@@ -2174,11 +2303,16 @@ export function ExportDialog() {
         profile={profile}
         specName={checkSpecName}
         onShow={showPreview}
+        originNote={originNote}
+        originLoud={originLoud}
       />
       {/* 点「导出」之后的冻结阶段（逐张摆好、生成请求输入）里表单整块禁用：这几百毫秒里改动不会只落进一部分图 */}
+      {/* 渐隐遮罩挂在滚动区外面这层不滚动的包裹上，不挂在滚动元素自己身上（2026-12-17 维护者：勾格式复选框后上下渐隐失效）：
+          WebKit 把可滚动元素的内容放在单独的合成层里，元素自己的 mask 在局部重绘（勾选动画）后可能不再套到那层上；
+          套在祖先上，遮罩作用于整块合成结果。尺寸与滚动区完全一致，渐隐位置不变 */}
+      <div data-export-settings-fade className="min-w-0 md:h-full md:min-h-0" style={scrollFadeStyle(settingsFade, "y")}>
       <fieldset
         ref={settingsRef}
-        style={scrollFadeStyle(settingsFade, "y")}
         disabled={batchActive && batch?.phase === "prepare"}
         data-export-settings
         className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pb-4 md:pr-1 md:[scrollbar-gutter:stable]"
@@ -2369,43 +2503,11 @@ export function ExportDialog() {
                   </p>
                 </FormRow>
               )}
-              {/* 画布范围：有脚本的整张位图默认先转成脚本重画；取消 = 用原文件 */}
-              {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
+              {/* 导出 SVG / EPS 前软件会替用户运行脚本；只有没跑通时才说一句，其余格式照常导出 */}
+              {autoRunFailedFiles.length > 0 && !runBusy && (
                 <FormRow>
-                  <div className="flex w-full min-w-0 flex-col gap-1">
-                    {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
-                      <label data-export-redraw-bitmaps className="flex min-h-7 items-center gap-2 text-ink">
-                        <Checkbox checked={redrawBitmaps} onChange={() => setRedrawBitmaps((v) => !v)} />
-                        <span>
-                          {pdfProblemPanels.length > 0
-                            ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
-                            : ex("redrawBitmaps", { count: scriptedBitmaps.length })}
-                        </span>
-                      </label>
-                    )}
-                    {redrawPdfKept.length > 0 && (
-                      <p data-export-redraw-pdf-kept className="type-caption">
-                        {ex("redrawPdfKept", { files: redrawPdfKept.join("、") })}
-                      </p>
-                    )}
-                    {redrawKept.length > 0 && (
-                      // 说明放在勾选项下面、占满整行；一句话，改用重画的做法放 title
-                      <p
-                        data-export-redraw-kept
-                        className="type-caption"
-                        title={ex("redrawBitmapsKeptHint", { files: redrawKept.join("、") })}
-                      >
-                        {ex("redrawBitmapsKept", { files: redrawKept.join("、") })}
-                      </p>
-                    )}
-                  </div>
-                </FormRow>
-              )}
-              {/* 导出 SVG：有脚本的图要先运行过（取同一次运行的快照）；只提示，不自动运行 */}
-              {svgNeedsRun.length > 0 && (
-                <FormRow>
-                  <p data-export-svg-needs-run className="type-caption">
-                    {ex("svgNeedsRun", { files: svgNeedsRun.join("、") })}
+                  <p data-export-autorun-failed role="alert" className="type-caption">
+                    {ex("autoRunFailed", { files: autoRunFailedFiles.join("、") })}
                   </p>
                 </FormRow>
               )}
@@ -2471,6 +2573,46 @@ export function ExportDialog() {
               {transparentPageOnly && (
                 <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
               )}
+              {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
+                  与透明背景同一种开关行、同一组里紧跟其后，不另起分隔线（2026-12-17 维护者：放到透明背景下面，做成切换开关；
+                  原来是格式下面的一个复选框） */}
+            {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
+              <>
+                {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
+                  <label data-export-redraw-bitmaps className="flex min-h-7 items-center justify-between gap-4 text-ink">
+                    <span>
+                      {pdfProblemPanels.length > 0
+                        ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
+                        : ex("redrawBitmaps", { count: scriptedBitmaps.length })}
+                    </span>
+                    <Toggle
+                      aria-label={
+                        pdfProblemPanels.length > 0
+                          ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
+                          : ex("redrawBitmaps", { count: scriptedBitmaps.length })
+                      }
+                      checked={redrawBitmaps}
+                      onChange={(checked) => setRedrawBitmaps(checked)}
+                    />
+                  </label>
+                )}
+                {redrawPdfKept.length > 0 && (
+                  <p data-export-redraw-pdf-kept className="type-caption">
+                    {ex("redrawPdfKept", { files: redrawPdfKept.join("、") })}
+                  </p>
+                )}
+                {redrawKept.length > 0 && (
+                  // 说明放在开关下面、占满整行；一句话，改用重画的做法放 title
+                  <p
+                    data-export-redraw-kept
+                    className="type-caption"
+                    title={ex("redrawBitmapsKeptHint", { files: redrawKept.join("、") })}
+                  >
+                    {ex("redrawBitmapsKept", { files: redrawKept.join("、") })}
+                  </p>
+                )}
+              </>
+            )}
             </div>
           </FieldGroup>
         </FormSection>
@@ -2567,6 +2709,10 @@ export function ExportDialog() {
                   requestAnimationFrame(() => requestAnimationFrame(reveal));
                   window.setTimeout(reveal, 120);
                 }
+                // 原生展开 / 收起只改内容高度：不触发提交，右栏自身尺寸也不变（ResizeObserver 不响），
+                // 浏览器夹紧 / 还原 scrollTop 时也未必有 scroll 事件——在展开后的滚动落定后补量一次渐隐
+                requestAnimationFrame(() => requestAnimationFrame(measureSettingsFade));
+                window.setTimeout(measureSettingsFade, 160);
               }}
             >
               <Summary className="min-h-7 text-sm text-ink-2 hover:text-ink">
@@ -2593,6 +2739,7 @@ export function ExportDialog() {
           </FieldGroup>
         </FormSection>
       </fieldset>
+      </div>
       </div>
       {epsGate.prompt}
     </Dialog>
@@ -2791,6 +2938,8 @@ function ExportPreviewPane({
   profile,
   specName,
   onShow,
+  originNote,
+  originLoud,
 }: {
   single: boolean;
   /** 单图档原图口径不可用、改按画布导：预览显示导出的页面 */
@@ -2817,6 +2966,10 @@ function ExportPreviewPane({
   profile: PublicationProfile;
   specName: string;
   onShow: (id: string) => void;
+  /** 导出尺寸与磁盘原件不一致的说明（原图范围）；没有就是 null */
+  originNote: string | null;
+  /** 差得多：ⓘ 用提醒色 */
+  originLoud: boolean;
 }) {
   useTranslation("dialogs");
   const [previewAttempt, setPreviewAttempt] = useState(0);
@@ -2869,6 +3022,18 @@ function ExportPreviewPane({
   const { fade } = useScrollFade(strip, "x");
   const fitted = stageRatio !== null && stageRatio > 0 && Number.isFinite(stageRatio);
   const hasTabs = !single && figures.length > 0;
+  // 单图原图导出按原尺寸（缩放不套用，12-13 决定）：画布上缩放过的图，用一句小字说清缩放比例
+  const canvasScalePercent = (() => {
+    const p = single && !showPage ? shownFigure?.panel : undefined;
+    if (!p || !(p.nativeW > 0)) return null;
+    // 「是否缩放」只认 ignoredTransforms 的判据（同一判据一个出处）；比例按未裁剪的完整尺寸算，
+    // 只裁剪 / 旋转的面板 `w` 不是完整内容宽度，直接除会误报
+    if (!ignoredTransforms(p).includes("scale")) return null;
+    const full = panelFullSize(p);
+    return full.w > 0 ? Math.round((full.w / p.nativeW) * 100) : null;
+  })();
+  const canvasScaleNote =
+    canvasScalePercent === null ? null : ex("canvasScaleNote", { percent: canvasScalePercent });
   const sizeLabel = (() => {
     if (!sizeMm) return ex("sizeUnknownShort");
     const w = round1(sizeMm[0]);
@@ -2894,83 +3059,76 @@ function ExportPreviewPane({
     // 预览框：画布灰（bg-canvas）+ md 圆角 + 12px 内边距，纸面（白）在里面按图幅比例 contain；缩略卡一排与尺寸标签都在框外
     <div data-export-preview className="relative min-w-0 md:h-full md:min-h-0">
      <div className="flex min-h-0 flex-col md:h-full">
-      {/* 缩略卡直接放在对话框白面上（无底带、无分隔线），与下方预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
-        {hasTabs && (
-          <div
-            role="tablist"
-            aria-label={ex("previewTabs")}
-            data-export-preview-tabs
-            ref={strip}
-            style={scrollFadeStyle(fade, "x")}
-            className="-mx-1 mb-2 flex max-w-full shrink-0 gap-2 overflow-x-auto p-1"
-          >
-            <PreviewTab
-              id="page"
-              label={ex("previewWhole")}
-              selected={!shownFigure}
-              flagged={pageFlagged}
-              onShow={onShow}
-            >
-              {/* flush：不画页框与内边距（卡片自己有边），页面在缩略图区里 contain 铺满 */}
-              <CanvasThumb
-                exportPreview
-                page={doc.page}
-                objects={doc.objects}
-                className="h-full w-full"
-                flush
-                editedPanel={editedPanelOf}
-              />
-            </PreviewTab>
-            {figures.map((f) => (
-              <PreviewTab
-                key={f.figureId}
-                id={f.figureId}
-                label={f.name}
-                selected={shownFigure?.figureId === f.figureId}
-                flagged={flagged(f)}
-                onShow={onShow}
-              >
-                <PreviewTabArt figure={f} doc={doc} masks={masks} />
-              </PreviewTab>
-            ))}
-          </div>
-        )}
+      <ExportPreviewScope>
+      {/* 预览上方一行，两端对齐（agy：尺寸靠左、模式居中时左紧右空）：左端尺寸（+ 与磁盘原件不一致的 ⓘ）、预览状态与导完印记；
+          右端「换一个位置」与「原图预览 / 版面预览」，分别贴预览框的左右沿。尺寸原来在预览下面单占一行（2026-12-17 维护者），现在并进这一行 */}
       <div
         data-export-preview-toolbar
         data-export-preview-mode={effectiveMode}
-        className="relative mb-2.5 flex shrink-0 items-center justify-center"
+        className="mb-2.5 flex min-h-7 shrink-0 items-center justify-between gap-3"
       >
-        <Segmented<ExportPreviewMode>
-          value={effectiveMode}
-          onChange={onPreviewModeChange}
-          ariaLabel={ex("previewModeLabel")}
-          data-testid="export-preview-mode"
-          className="grid w-44 shrink-0 grid-cols-2"
-          items={[
-            { value: "figure", label: ex("previewModeFigure") },
-            {
-              value: "manuscript",
-              label: ex("previewModeLayout"),
-              disabled: !canPreviewManuscript,
-              title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
-            },
-          ]}
-        />
-        {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
-          <Button
-            variant="ghost"
-            size="sm"
-            data-export-manuscript-cycle
-            title={ex("previewLayoutCycleHint")}
-            onClick={onCycleSlot}
-            className="absolute right-0 gap-1 px-2 text-xs text-ink-3 hover:text-ink"
-          >
-            <RefreshCw size={ICON_SIZE.xs} aria-hidden />
-            <span>{ex("previewLayoutCycle")}</span>
-          </Button>
-        )}
+        <span className="type-meta flex min-w-0 items-center gap-2 text-ink-3">
+          <span className="flex min-w-0 items-center gap-0.5">
+            <span
+              data-export-preview-size
+              className="min-w-0 truncate tabular-nums"
+              title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : sizeLabel}
+            >
+              {sizeLabel}
+              {canvasScaleNote && <span data-export-canvas-scale-note className="sr-only"> · {canvasScaleNote}</span>}
+            </span>
+            {originNote && (
+              <IconButton
+                label={originNote}
+                iconSize="sm"
+                data-export-origin-note-info
+                data-loud={originLoud || undefined}
+                className={originLoud ? "text-warn-content" : undefined}
+              >
+                <Info size={ICON_SIZE.sm} />
+              </IconButton>
+            )}
+          </span>
+          <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
+          {signoffFormats && (
+            <span data-export-signoff className="inline-flex min-w-0 items-center gap-1 font-medium text-ink-2" title={ex("signoffReady", { formats: signoffFormats })}>
+              <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
+              <span className="truncate">{ex("signoffReady", { formats: signoffFormats })}</span>
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-export-manuscript-cycle
+              title={ex("previewLayoutCycleHint")}
+              onClick={onCycleSlot}
+              className="gap-1 px-2 text-xs text-ink-3 hover:text-ink"
+            >
+              <RefreshCw size={ICON_SIZE.xs} aria-hidden />
+              <span>{ex("previewLayoutCycle")}</span>
+            </Button>
+          )}
+            <Segmented<ExportPreviewMode>
+              value={effectiveMode}
+              onChange={onPreviewModeChange}
+              ariaLabel={ex("previewModeLabel")}
+              data-testid="export-preview-mode"
+              className="grid w-44 shrink-0 grid-cols-2"
+              items={[
+                { value: "figure", label: ex("previewModeFigure") },
+                {
+                  value: "manuscript",
+                  label: ex("previewModeLayout"),
+                  disabled: !canPreviewManuscript,
+                  title: canPreviewManuscript ? undefined : ex("previewLayoutUnavailable"),
+                },
+              ]}
+            />
+        </span>
       </div>
-      <ExportPreviewScope>
       {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，
           不再由图的高度反过来决定卡片多高。单栏（窄屏）给一个固定高度 */}
       <div
@@ -3055,20 +3213,48 @@ function ExportPreviewPane({
           )}
         </div>
       </div>
-      {/* 尺寸标在预览框外、左对齐的灰色小字；干净导完时右侧并排亮出中性墨色导出印记（遵守 ADR 0068 未核验不画绿、不叠图、不推挤） */}
-      <p data-export-preview-size className="type-meta mt-1.5 flex shrink-0 items-center justify-between gap-2 tabular-nums text-ink-3">
-        <span className="min-w-0 truncate">
-          {sizeLabel}
-        </span>
-        <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
-        {signoffFormats && (
-          <span data-export-signoff className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-2">
-            <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
-            <span>{ex("signoffReady", { formats: signoffFormats })}</span>
-          </span>
-        )}
-      </p>
       </ExportPreviewScope>
+      {/* 缩略卡放在预览下面（2026-12-17 维护者：导出选项栏放预览下方更好看），直接在对话框白面上（无底带、无分隔线），与预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
+        {hasTabs && (
+          <div
+            role="tablist"
+            aria-label={ex("previewTabs")}
+            data-export-preview-tabs
+            ref={strip}
+            style={scrollFadeStyle(fade, "x")}
+            className="-mx-1 mt-2 flex max-w-full shrink-0 gap-2 overflow-x-auto p-1"
+          >
+            <PreviewTab
+              id="page"
+              label={ex("previewWhole")}
+              selected={!shownFigure}
+              flagged={pageFlagged}
+              onShow={onShow}
+            >
+              {/* flush：不画页框与内边距（卡片自己有边），页面在缩略图区里 contain 铺满 */}
+              <CanvasThumb
+                exportPreview
+                page={doc.page}
+                objects={doc.objects}
+                className="h-full w-full"
+                flush
+                editedPanel={editedPanelOf}
+              />
+            </PreviewTab>
+            {figures.map((f) => (
+              <PreviewTab
+                key={f.figureId}
+                id={f.figureId}
+                label={f.name}
+                selected={shownFigure?.figureId === f.figureId}
+                flagged={flagged(f)}
+                onShow={onShow}
+              >
+                <PreviewTabArt figure={f} doc={doc} masks={masks} />
+              </PreviewTab>
+            ))}
+          </div>
+        )}
      </div>
     </div>
   );
@@ -3383,67 +3569,6 @@ export function diskSizeDiffSignificant(
   );
 }
 
-/**
- * 导出对象头部，一行：名字 · 最终尺寸（原图 = `OriginalOutputSpec`，画布 = 页面尺寸）。
- * 缩略图在左栏预览（`ExportPreviewPane`）；会写出的文件名由右栏文件名输入框 + 格式勾选说了，这里不复述。
- */
-function TargetHeader({
-  scope,
-  figure,
-  spec,
-  page,
-  doc,
-  asset,
-}: {
-  scope: ExportScope;
-  /** 原图范围下这次导的那张（候选清单里的那一条；还没上画布的素材 `panel` 为 null 也是它） */
-  figure: ExportableFigure | null;
-  spec: OriginalOutputSpec | null;
-  /** 导出的页面尺寸，包含原图裁剪、旋转、留白或单图退路的包围盒。 */
-  page: { w: number; h: number };
-  doc: FigureDocument;
-  /** 素材清单里的那一条（缩略图换代的 mtime + 磁盘原件的尺寸）；不在清单里就是 undefined */
-  asset: PanelInfo | undefined;
-}) {
-  useTranslation("dialogs");
-  const original = scope === "original";
-  const name = original
-    ? figure
-      ? figure.name
-      : ex("targetNoFigure")
-    : doc.name;
-  const size = original && (!spec || spec.fallback)
-    ? ex("sizeUnknownShort")
-    : ex("mmSize", { w: round1(page.w), h: round1(page.h) });
-  const originNote =
-    original && spec ? diskSizeNote(spec, asset?.original_spec) : null;
-  const originalSpec = asset?.original_spec;
-  const noteLoud =
-    !!originNote && !!spec && !!originalSpec && diskSizeDiffSignificant(spec, originalSpec);
-  return (
-    // 一行：名字 · 尺寸（范围 / 对象数 / 文件名清单都不重复：右栏的导出内容与文件名输入框已经说了）
-    <div data-export-target className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <p className="truncate font-medium text-ink" title={name}>
-          {name}
-          {" · "}
-          <span className="tabular-nums font-normal text-ink-2">{size}</span>
-        </p>
-        {/* 差别很小：说明收进 ⓘ（悬停 / 聚焦出气泡，读屏读得到） */}
-        {originNote && !noteLoud && (
-          <IconButton label={originNote} iconSize="sm" data-export-origin-note-info>
-            <Info size={ICON_SIZE.sm} />
-          </IconButton>
-        )}
-      </div>
-      {noteLoud && (
-        <p className="type-caption" data-export-origin-note>
-          {originNote}
-        </p>
-      )}
-    </div>
-  );
-}
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -3888,7 +4013,7 @@ const svgTextOutlined = (o: ExportOutput) =>
 export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   if (job.status !== "done" || edited) return false;
   // 只有桌面壳里胶囊才带得出「在文件夹中显示」：浏览器 / 远程服务器上，产物的打开 / 下载链接只在结果块的
-  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块
+  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块、对话框也不自动收起
   if (!canRevealInFileManager()) return false;
   const saved = job.outputs.filter(outputSaved);
   if (saved.length === 0 || saved.length !== job.outputs.length) return false;
@@ -3900,9 +4025,10 @@ export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   return !saved.some((o) => inspectionState(o.manifest).tone === "failed");
 }
 
+/** 产物大小：小数点跟界面语言走（`formatFixed`），位数与舍入同 `toFixed` */
 function formatOutputBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10 * 1024 ? 0 : 1)} KB`;
+  if (n >= 1024 * 1024) return `${formatFixed(n / (1024 * 1024), 1)} MB`;
+  if (n >= 1024) return `${formatFixed(n / 1024, n >= 10 * 1024 ? 0 : 1)} KB`;
   return `${n} B`;
 }
 

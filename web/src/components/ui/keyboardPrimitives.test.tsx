@@ -264,7 +264,7 @@ describe('Toggle：「多个值」第三态（2026-10-07 审计 §9.2 P0）', ()
   it('mixed 的滑块停在正中，不在「关」的位置', async () => {
     await render(<Toggle aria-label="显示" mixed checked={false} onChange={() => {}} />)
     const thumb = sw().querySelector('span > span') as HTMLElement
-    expect(thumb.className).toContain('translate-x-1.5')
+    expect(thumb.className).toContain('translate-x-1.125')
     expect(thumb.className).not.toContain('translate-x-0')
   })
 

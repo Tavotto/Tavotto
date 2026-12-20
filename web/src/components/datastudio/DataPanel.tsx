@@ -64,7 +64,7 @@ const CAPSULE = 'h-6 shrink-0 rounded-full border border-border bg-surface-hover
 /**
  * 右侧面板在临时标签激活时显示的这份数据：文件名、行列数；横轴 / 纵轴 / 分组三个下拉（值与可选的列来自响应的 `roles`，
  * 某个角色没有可选的列就不显示那一行；横轴多一项「不要横轴」，分组多一项「不分组」）；有非数字格时一行「N 格不是数字」+ 下拉
- * （不画这 N 行 / 只用里面的数字，多列时对每一列都带上同一个处理方式）；底部一行「原文件不会改。」。
+ * （不画这 N 行 / 只用里面的数字，多列时对每一列都带上同一个处理方式）。
  * 改任何一项都带着 `answers` 重新出候选；这些下拉始终挂在这里（重新出候选期间 `roles` / `mixed` 不清），不会闪。
  */
 /** 一张图上纵轴最多选几列：= 后端 `ai_data_recipe.MULTI_Y_MAX`（趋势图多条纵轴）= `STACK_MAX_COLUMNS`（把列当分组），都是 `MAX_GROUP_LEVELS`（颜色分得清的上限）。排序点图只取 3 列（`RANK_MULTI_MAX`）、单位不同的不共轴，超出的由后端按「不合格当没给」处理、响应的 `roles.y` 如实回报 */
@@ -122,6 +122,8 @@ export function DataPanel() {
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
   const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
+  // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
+  const heatmapShown = shownCand?.title_code.startsWith('heatmap') ?? false
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
   const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign, designTopic, designOptions } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
   const usedKinds = kindsDiffer && !mixedUnsure
@@ -212,7 +214,7 @@ export function DataPanel() {
       )}
       {roles && (
         <div data-data-roles className="flex flex-col gap-1">
-          {(roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
+          {!heatmapShown && (roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
             <div data-data-role="x" className="contents">
               <Row label={rowLabel(t('dataFigureV2.panel.x'))} labelWidth={LABEL_W}>
                 {/* 「数据排布」两项（外部评审 P7）放在横轴下拉的末尾一组：只由用户点选，不加新行；选了别的横轴 = 回到按列选 */}
@@ -229,7 +231,7 @@ export function DataPanel() {
               </Row>
             </div>
           )}
-          {roles.options.y.length > 0 && (
+          {!heatmapShown && roles.options.y.length > 0 && (
             <div data-data-role="y" className="contents">
               <Row label={rowLabel(t(yLabelKey))} labelWidth={LABEL_W}>
                 {roles.options.y.length > 1 && !roles.field ? (
@@ -349,7 +351,6 @@ export function DataPanel() {
           </Row>
         </>
       )}
-      <p className="mt-auto pt-4 text-xs text-ink-3">{t('dataFigureV2.panel.note')}</p>
     </div>
   )
 }

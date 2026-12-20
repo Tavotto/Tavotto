@@ -63,6 +63,9 @@ const page = (items: string[], next: string | null) =>
 /** 非空 = autosave 的 PUT 卡在这里（模拟「排队的保存在切项目之后才完成」） */
 let putHold: Promise<void> | null = null
 let putsHeld = 0
+/** 非空 = 项目文件绑定的请求（新文档装上之后那一次）卡在这里 */
+let bindingHold: Promise<void> | null = null
+let bindingsHeld = 0
 /** true = autosave GET 的回包被剥掉 X-Tavotto-Revision（模拟代理吃头） */
 let stripRevisionHeader = false
 /** 非 undefined = /owner 回的 revision 强制成这个值（模拟「复核之后正文又被换了」） */
@@ -73,6 +76,10 @@ const fetchImpl = (async (url: unknown, init?: RequestInit) => {
   if (putHold && init?.method === 'PUT' && u.pathname.startsWith('/api/autosave/')) {
     putsHeld += 1
     await putHold
+  }
+  if (bindingHold && u.pathname.startsWith('/api/layout-session/project-file/')) {
+    bindingsHeld += 1
+    await bindingHold
   }
   if (candidatePages && u.pathname === '/api/layout-session/candidates') {
     candidateCalls += 1
@@ -137,6 +144,8 @@ function seedSavedLast(id = 'd_saved', name = 'Saved Fig') {
 beforeEach(() => {
   putHold = null
   putsHeld = 0
+  bindingHold = null
+  bindingsHeld = 0
   stripRevisionHeader = false
   ownerRevisionOverride = undefined
   candidatePages = null
@@ -1513,4 +1522,62 @@ it('启动恢复保留附件缺失的原因，不折成笼统 invalid', async ()
   expect(await app.doc.restoreSession()).toBe(false)
   expect(ds(app).restoreIssue?.kind).toBe('chart_source_mismatch')
   expect(autosavePuts()).toEqual([])
+})
+
+describe('换文档的界面收尾在装上那一刻做，不等服务端绑定（#2934）', () => {
+  const entries: [string, () => Promise<unknown>][] = [
+    ['新建空白排版', async () => (await import('@/store/actions')).newBlankDocument()],
+    ['打开排版', async () => (await import('@/store/actions')).openLayoutDocument(savedProject('打开的'))],
+    ['从项目里打开排版', async () =>
+      (await import('@/store/actions')).openLayoutDocument(savedProject('项目里的'), {
+        projectId: 'p_a', name: '项目里的', file: '项目里的.json', revision: 'r1', dirty: false,
+      })],
+    ['打开找回的副本', async () => (await import('@/store/actions')).openDocumentAs(savedProject('副本'), 'd_copy')],
+    ['最近的排版', async () => (await import('@/store/actions')).openRecentDocument('d_saved')],
+    ['另存一份', async () => (await import('@/store/documentFork')).installFork(savedProject('另一份'))],
+  ]
+
+  it.each(entries)('%s：旧的编辑状态当场清掉；应答回来前用户打开的图不被踢出编辑', async (_name, open) => {
+    seedSavedLast()
+    const app = await boot()
+    await ds(app).switchDocument(savedProject('原来的'), 'd_prev')
+    const { useUiStore } = await import('@/store/uiStore')
+    const { useSelectionStore } = await import('@/store/selectionStore')
+    useUiStore.getState().setElementPanel('panel_saved')
+    useSelectionStore.getState().set(['panel_saved'])
+
+    const hold = gate()
+    bindingHold = hold.promise
+    const opening = open()
+    await reached(() => bindingsHeld > 0)
+    expect(ds(app).documentId).not.toBe('d_prev')
+    expect(useUiStore.getState().elementPanelId).toBeNull()
+    expect(useSelectionStore.getState().ids).toEqual([])
+
+    // 机器慢：应答还没回来，用户已经在新排版里打开了一张图
+    ds(app).commit(literal('加图'), (d) => { d.objects.push(panel({ id: 'panel_new' })) })
+    useUiStore.getState().setElementPanel('panel_new')
+    useSelectionStore.getState().set(['panel_new'])
+    hold.release()
+    await opening
+    expect(useUiStore.getState().elementPanelId).toBe('panel_new')
+    expect(useSelectionStore.getState().ids).toEqual(['panel_new'])
+  })
+
+  it('继续新建：应答回来后不再重新取景', async () => {
+    seedSavedLast()
+    be.state.failGetDoc.set('d_saved', 500)
+    const app = await boot()
+    await app.doc.restoreSession()
+    const { useViewportStore } = await import('@/store/viewportStore')
+    useViewportStore.getState().setViewRect({ width: 800, height: 600, left: 0, top: 0 })
+    const hold = gate()
+    bindingHold = hold.promise
+    const creating = app.restore.continueNew()
+    await reached(() => bindingsHeld > 0)
+    useViewportStore.getState().setView({ zoom: 3, panX: 11, panY: 22 })
+    hold.release()
+    expect(await creating).toBe(true)
+    expect(useViewportStore.getState()).toMatchObject({ zoom: 3, panX: 11, panY: 22 })
+  })
 })

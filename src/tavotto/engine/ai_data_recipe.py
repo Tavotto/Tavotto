@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_figure as adf
+from . import ai_data_figure as adf, ai_data_said as said_mod
 
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
@@ -460,8 +460,9 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=2,
             y_max=MAX_Y,
-            marks=("heatmap", "dot_matrix"),
-            primary=("heatmap", "dot_matrix"),
+            # 点阵（`dot_matrix`）没有模板，不列（允许的图元都要画得出，`tests/test_ai_data_template.py` 看护）
+            marks=("heatmap",),
+            primary=("heatmap",),
             group=False,
             facet=False,
             rejects=("matrix_too_large",),
@@ -579,7 +580,11 @@ RENDERABLE: tuple[str, ...] = (
     "distribution",
     "composition",
     "paired",
+    "matrix",
 )
+#: 只由规则写的族（ADR 0178 修订 2026-12-15）：热图只作规则给的备选，模型写的这一族的配方在解析时丢掉（`ai_data_model`），
+#: 告诉模型「哪些族能画」时也不列它（`family_eligibility` 的 `renderable`）
+RULE_ONLY_FAMILIES = frozenset({"matrix"})
 
 
 def renderable(family: str) -> bool:
@@ -807,6 +812,17 @@ class FigureRecipe:
     #: 上下分格（ADR 0178 修订 2026-12-12，`panel_columns`）：与 `y` 等长，每个纵轴列画在第几格（0 起、自上而下，共 2–`MAX_PANELS` 格、共用横轴，
     #: 各格各有自己的纵轴）。只有趋势类、只有规则自己写（模型写不出这个键，与 `stack_labels` 同理）；空 = 与从前逐字相同。
     panels: tuple[int, ...] = ()
+    #: 占比图里的「整体」列（ADR 0178 修订 2026-12-15，维护者裁决）：构成族、`y` 只有一个「部分」列、`x` 是类别列时，每根柱画「部分 / 整体」与
+    #: 「整体 − 部分」两段（换算成占整体的百分比）。只有规则写（话里明说看占比 + `share_default` 认出「部分 ≤ 整体」）；模型写不出这个键。
+    #: 空 = 与从前逐字相同（`to_dict` 不出这个键，脚本文本不变）。
+    whole: str | None = None
+    #: 占比图「这几行是同一个整体的几个部分」（同一修订）：构成族、`x` 是每行一个名字的类别列、`y` 只有一个计数列时，画**一根** 100% 的柱，
+    #: 每行一段（换算成占合计的百分比）。只有规则写；False = 与从前逐字相同。与 `whole` 互斥。
+    one_whole: bool = False
+    #: 方阵热图（ADR 0178 修订 2026-12-17，维护者裁决）：行与列是同一组变量 / 对象（`square_matrix`）。`corr` = 相关系数矩阵（对角线全 1、值都在
+    #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
+    #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
+    matrix_kind: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -927,6 +943,9 @@ class FigureRecipe:
             **({"keep_levels": list(self.keep_levels)} if self.keep_levels else {}),
             **({"color": self.color} if self.color is not None else {}),
             **({"panels": list(self.panels)} if self.panels else {}),
+            **({"whole": self.whole} if self.whole is not None else {}),
+            **({"one_whole": True} if self.one_whole else {}),
+            **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
         }
 
 
@@ -1187,7 +1206,7 @@ def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, 
         if m is None or (m.group("name") + ".0" == c):
             name, n = c, 0  # 可能是 `Control`（它的重复是 `Control.1`）
         else:
-            name, n = m.group("name").strip(" _-.#("), int(m.group("n"))
+            name, n = m.group("name").strip(" _-.#(·"), int(m.group("n"))
             explicit &= (
                 re.search(rf"{_REP_WORDS}[\s_\-.#]?\d+\)?$|(?:^|[\s_\-.])R\d+$", c, re.I)
                 is not None
@@ -1364,10 +1383,173 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
         )
         or recipe.stack
         or recipe.numcat
-        or recipe.scale not in ("linear", "log_x")
+        or recipe.scale not in ("linear", "log_x", "log_y", "log_xy")
     ):
         return [Problem("roles_invalid", "panels")]
     return []
+
+
+#: 热图备选（ADR 0178 修订 2026-12-15）的形状下限：至少几行、几个数值列（再少用柱 / 点看得更清楚）
+HEATMAP_MIN_ROWS = 6
+HEATMAP_MIN_COLS = 4
+
+
+def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
+    """「每行一个对象、每列一个样本、格子里是同一种量」的数值矩阵（基因 × 样本）→ `(名字列, (数值列…))`；认不准 = None。
+    **全部满足才认**（只看取值与列名后缀里的单位）：带行数据的小宽表；恰好一列文字、每行一个不同的名字；其余 `HEATMAP_MIN_COLS`–`MAX_MATRIX_COLS` 列全是数值、
+    每一格都有限；`HEATMAP_MIN_ROWS`–`MAX_MATRIX_ROWS` 行；不是每行合计 100 的构成（`composition_columns`）；没有误差列；列名后缀里的单位至多一种
+    （共用一条色阶才有意义）。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "wide":
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns):
+        return None
+    if not HEATMAP_MIN_COLS <= len(nums) <= MAX_MATRIX_COLS:
+        return None
+    if not HEATMAP_MIN_ROWS <= len(s.rows) <= MAX_MATRIX_ROWS:
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    if any(x is None or x != x or x in (math.inf, -math.inf) for c in nums for x in v.nums(c)):
+        return None
+    if composition_columns(s) is not None or any(c in error_columns(s) for c in nums):
+        return None
+    if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
+        return None
+    return text[0], tuple(nums)
+
+
+#: 方阵热图的两种（`FigureRecipe.matrix_kind`）
+MATRIX_KINDS = ("corr", "square")
+#: 方阵至少几个变量（两个变量的相关矩阵只有一个数）
+SQUARE_MIN_VARS = 3
+#: 判相关矩阵时的容差：对角线与 1、对称两格之差、超出 [−1, 1] 的量（表里常见保留 2–3 位小数）
+_CORR_TOL = 5e-3
+
+
+def square_matrix(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...], str] | None:
+    """行与列是同一组变量 / 对象的方阵（`layout == "matrix"`：首列的名字正是其余列的表头）→ `(名字列, (按行顺序排的数值列…), "corr" | "square")`；
+    认不准 = None。要求：带行数据、不是大表；恰好一列文字、每行一个不同的名字、行数 = 列数；`SQUARE_MIN_VARS`–`MAX_MATRIX_COLS` 个变量；每一格都有限。
+    **相关系数矩阵**只认取值：对角线全是 1、所有值在 [−1, 1]、关于对角线对称（容差 `_CORR_TOL`）——这时 0 有确定的含义（不相关），才用发散色（G-023）。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "matrix":
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns):
+        return None
+    if not SQUARE_MIN_VARS <= len(nums) <= MAX_MATRIX_COLS or len(s.rows) != len(nums):
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if len(set(names)) != len(names) or set(names) != set(nums):
+        return None
+    cols = tuple(names)  # 列按行的顺序排：对角线落在对角线上
+    grid = [v.nums(c) for c in cols]  # grid[j][i] = 第 i 行、第 j 列
+    if any(x is None or x != x or x in (math.inf, -math.inf) for col in grid for x in col):
+        return None
+    n = len(cols)
+    corr = all(abs(grid[i][i] - 1.0) <= _CORR_TOL for i in range(n)) and all(
+        abs(grid[j][i]) <= 1.0 + _CORR_TOL and abs(grid[j][i] - grid[i][j]) <= _CORR_TOL
+        for i in range(n)
+        for j in range(n)
+    )
+    return text[0], cols, "corr" if corr else "square"
+
+
+def _heatmap_picks_ok(picks: dict, name: str, cols: tuple[str, ...]) -> bool:
+    """右栏的选择与热图不冲突：什么都没点 / 点了「拿不准」/ 正是热图回传的那一组（横轴 = 名字列、纵轴 = 全部数值列、不分组）。"""
+    x, y, g = picks.get("x"), picks.get("y"), picks.get("group")
+    return (
+        x in (None, "unsure", "none", name)
+        and (y in (None, "unsure") or (isinstance(y, list) and set(y) == set(cols)))
+        and g in (None, "unsure", "none")
+        and not any(picks.get(k) not in (None, "unsure", "none") for k in ("facet", "unit"))
+    )
+
+
+#: 占比图最多几根柱 / 几段（再多一张图里看不清）
+SHARE_MAX_BARS = 30
+#: 列名在说「我已经是比例 / 百分比 / 比率」的：这样的列不是计数，不再换算（`share_default`；Codex #2953）
+_ALREADY_SHARE_NAME = re.compile(
+    r"%|‰|pct|percent|ratio|rate|frac|proportion|share|比例|占比|百分|比率|率", re.I
+)
+
+
+def _share_pick_ok(picks: dict, key: str, allowed: set) -> bool:
+    v = picks.get(key)
+    if v in (None, "unsure"):
+        return True
+    if isinstance(v, list):
+        return len(v) == 1 and v[0] in allowed
+    return v in allowed
+
+
+def share_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[str, str, str, str | None] | None:
+    """话里明说看占比（`ai_data_said.said_share`）时，表能不能换算成占比画（ADR 0178 修订 2026-12-15）→
+    `("long", 类别列, 计数列, None)`：一列名字（每行唯一）+ 一列非负数，几行是同一个整体的几个部分（流式分选各类细胞计数），画一根 100% 的柱；
+    `("whole", 类别列, 部分列, 整体列)`：一列名字 + 两列非负数、每行「部分 ≤ 整体」且整体 > 0（阳性数与样本总数），每行一根柱、分「部分」与「整体 − 部分」两段；
+    认不准 / 话里没说 = None。**只看取值，不看列名**；右栏点了别的列 / 分组 = None（照他点的画）。"""
+    if (
+        values is None
+        or values.large is not None
+        or not values.rows
+        or not said_mod.said_share(hint)
+    ):
+        return None
+    s = values
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns) or not 1 <= len(nums) <= 2:
+        return None
+    # 已经是构成（每行合计 100 / 1）的表按构成图画（`composition_default`），不把其中一个部分当整体（Codex #2953 P1）；
+    # 误差列（均值 + SD）、名字说自己已是比例 / 比率的列都不是计数（Codex #2953）
+    if (
+        composition_columns(s) is not None
+        or any(c in error_columns(s) for c in nums)
+        or any(_ALREADY_SHARE_NAME.search(c) for c in nums)
+    ):
+        return None
+    name = text[0]
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(name)]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    if not 2 <= len(names) <= SHARE_MAX_BARS:
+        return None
+    cols = {c: v.nums(c) for c in nums}
+    # 计数：非负整数（`0.32`、`5.2` 这样的不是计数）
+    if any(x is None or x != x or x < 0 or x != int(x) for col in cols.values() for x in col):
+        return None
+    if not _share_pick_ok(picks, "x", {"none", name}) or not _share_pick_ok(
+        picks, "group", {"none", name}
+    ):
+        return None
+    if len(nums) == 1:
+        (col,) = nums
+        if len(names) > MAX_COMPOSITION_PARTS or sum(cols[col]) <= 0:
+            return None
+        if not _share_pick_ok(picks, "y", {col}):
+            return None
+        return ("long", name, col, None)
+    a, b = nums
+    if all(x <= y for x, y in zip(cols[a], cols[b])):
+        part, whole = a, b
+    elif all(y <= x for x, y in zip(cols[a], cols[b])):
+        part, whole = b, a
+    else:
+        return None
+    if cols[part] == cols[whole] or any(w <= 0 for w in cols[whole]):
+        return None
+    if not _share_pick_ok(picks, "y", {part}):
+        return None
+    return ("whole", name, part, whole)
 
 
 def composition_default(
@@ -1505,7 +1687,7 @@ def stack_x_name(xs) -> str:
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
-        stems.add(m.group("name").strip(" _-.") if m else c)
+        stems.add(m.group("name").strip(" _-.·") if m else c)
     name = stems.pop() if len(stems) == 1 else ""
     return name if name and name not in (STACK_VALUE, STACK_CAT) else "x"
 
@@ -2149,7 +2331,19 @@ def _value_problems(
         )
         if not ok or not per_unit:
             P.append(Problem("paired_incomplete", "unit"))
-    if spec.key == "composition":
+    if spec.key == "composition" and r.one_whole:
+        # 一个整体的几个部分：每行都有非负计数，合计 > 0（`share_default` 同一口径）
+        counts = v.nums(y0)
+        if any(a is None or a < 0 for a in counts):
+            P.append(Problem("composition_negative", "y"))
+        elif sum(counts) <= 0:
+            P.append(Problem("composition_total_not_positive", "y"))
+    elif spec.key == "composition" and r.whole is not None:
+        # 占比图「部分 / 整体」：每行部分、整体都是非负数，部分 ≤ 整体，整体 > 0（`share_default` 同一口径）
+        parts, wholes = v.nums(y0), v.nums(r.whole)
+        if any(a is None or w is None or a < 0 or w <= 0 or a > w for a, w in zip(parts, wholes)):
+            P.append(Problem("roles_invalid", "whole"))
+    elif spec.key == "composition":
         if any(y < 0 for y in finite_y):
             P.append(Problem("composition_negative", "y"))
         totals: dict[tuple, float] = {}
@@ -2465,7 +2659,38 @@ def validate_recipe(
             )
         )
         cols_ok = False
-    if spec.key == "composition" and (recipe.group is None) == (len(recipe.y) == 1):
+    if recipe.whole is not None and (
+        spec.key != "composition"
+        or len(recipe.y) != 1
+        or recipe.x is None
+        or recipe.group is not None
+        or recipe.whole in (recipe.x, recipe.y[0])
+        or recipe.whole not in s.per_column
+        or not numeric_like(s.per_column[recipe.whole])
+    ):
+        # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
+        P.append(Problem("roles_invalid", "whole"))
+        cols_ok = False
+    elif recipe.matrix_kind is not None and (
+        spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
+    ):
+        P.append(Problem("roles_invalid", "matrix_kind"))
+        cols_ok = False
+    elif recipe.one_whole and (
+        spec.key != "composition"
+        or len(recipe.y) != 1
+        or recipe.x is None
+        or recipe.group is not None
+        or recipe.whole is not None
+    ):
+        P.append(Problem("roles_invalid", "one_whole"))
+        cols_ok = False
+    elif (
+        spec.key == "composition"
+        and recipe.whole is None
+        and not recipe.one_whole
+        and (recipe.group is None) == (len(recipe.y) == 1)
+    ):
         # 长格式：一个值列 + 部分列（group）；宽格式：多个值列、不给 group
         P.append(Problem("roles_invalid", "group"))
         cols_ok = False
@@ -2716,7 +2941,14 @@ def eligible(
     for spec in FAMILIES.values():
         reasons = _structure_reasons(spec, s, confirmed)
         if reasons:
-            out.append(Eligibility(spec.key, "no", tuple(reasons), renderable=renderable(spec.key)))
+            out.append(
+                Eligibility(
+                    spec.key,
+                    "no",
+                    tuple(reasons),
+                    renderable=renderable(spec.key) and spec.key not in RULE_ONLY_FAMILIES,
+                )
+            )
             continue
         rejected: dict[str, str] = {}
         unchecked: tuple[str, ...] = ()
@@ -2736,7 +2968,7 @@ def eligible(
                 rejected,
                 unchecked,
                 order_rules,
-                renderable(spec.key),
+                renderable(spec.key) and spec.key not in RULE_ONLY_FAMILIES,
             )
         )
     return out
@@ -3019,6 +3251,9 @@ CANDIDATE_CODES = (
     "ecdf",
     "density",
     "box_points_single",
+    "heatmap",
+    "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
+    "heatmap_square",  # 其他方阵
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -3663,7 +3898,7 @@ def _resolve_roles_raw(
     （`picks.group == "none"` / `picks.x == "none"`：用户在右侧面板明确不要分组 / 不要有序横轴——当没有这个角色，不问。）
     （读懂数据的三处例外，条件各一处实现：`picks.y` 可以是 2–`MULTI_Y_MAX` 个列名的数组（`multi_y_ok`，不合格当没给）；`picks.group` 点名一个名字像编号、但文字且有重复
     取值的列（`id_group_ok`）时它进分组列；`picks.x` 在有分组列时本来就认。没有这些 `picks` 时与上面逐字相同。）
-    4. layout 是 `matrix`（对称矩阵）→ 画不了（`matrix_unsupported`）：模板没有热图。"""
+    4. layout 是 `matrix`（对称矩阵）→ 画不了（`matrix_unsupported`）：热图模板只接「名字列 + 数值列」的宽表（`heatmap_columns`），对称矩阵还没做。"""
     s = entry.summary
     cols = s.columns
     ids = set(s.id_like)
@@ -4021,6 +4256,35 @@ def _label_columns(
         if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
             labels.append(c)
     return labels
+
+
+Y_SCALE_PICKS = ("log", "linear")
+
+
+def _ys_positive(
+    values: adf.DataSummary | None,
+    ys: tuple[str, ...] | list[str],
+    cells: dict[str, CellRule] | None,
+    entry: adf.TableEntry,
+    keep: tuple[str, ...] = (),
+    keep_column: str | None = None,
+) -> bool | None:
+    """画出来的纵轴值是不是全部 > 0（对数纵轴的前提，与 `validate_recipe` 的 `log_nonpositive` 同一口径）。True / False；读不到取值（没有行数据又不是大表）= None。
+    夹着文字的格子先套上用户定的处理规则（与 `_geometric_x` 同理）；只画分组列的几个水平（`keep`）时只看被选水平的行（没画的水平里的 0 / 负数不挡对数）；大表只看概览扫描留下的每列最小值。"""
+    if values is not None and values.rows:
+        if keep and keep_column is not None and keep_column in values.columns:
+            values = levels_kept(values, keep_column, keep)
+        rules = [cells[c].args() for c in ys if c in (cells or {})]
+        if rules:
+            rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+            values = replace(values, rows=rows)
+        v = _Values(values)
+        return all(y > 0 for c in ys for y in v.nums(c) if y is not None)
+    large = entry.summary.large
+    if large is not None:
+        los = [large.stats[c].lo if c in large.stats else None for c in ys]
+        return None if any(lo is None for lo in los) else all(lo > 0 for lo in los)
+    return None
 
 
 def _geometric_x(
@@ -4455,6 +4719,34 @@ def _composition_candidates(
     )
 
 
+def _share_candidates(
+    profile: adf.FolderProfile,
+    entry: adf.TableEntry,
+    found: tuple[str, str, str, str | None],
+    *,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+) -> Candidates | None:
+    """占比图（`share_default`）：一张堆叠柱，经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则，不出空备选）。"""
+    mode, name, col, whole = found
+    layers = [("stacked_bar", "none", "main")]
+    if mode == "long":
+        rec = _recipe(entry, "stacked_bar", "composition", layers, [col], x=name, one_whole=True)
+        roles = {"x": name, "y": [col], "group": None}
+    else:
+        rec = _recipe(entry, "stacked_bar", "composition", layers, [col], x=name, whole=whole)
+        roles = {"x": name, "y": [col], "group": None}
+    roles.update({"facet": None, "unit": None, "options": {"x": [name], "y": [col], "group": []}})
+    problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
+    if problems:
+        return None
+    res = enforce_order(profile, [rec], confirmed=confirmed, values=values)
+    items = tuple(Candidate("stacked_bar", r) for r in res.kept)
+    if not items:
+        return None
+    return Candidates(entry.path, entry.sheet, items, tuple(res.dropped), (), confirmed, roles)
+
+
 def _panel_candidates(
     profile: adf.FolderProfile,
     entry: adf.TableEntry,
@@ -4463,6 +4755,8 @@ def _panel_candidates(
     confirmed: Confirmed,
     values: adf.DataSummary,
     rest: tuple[str, ...],
+    cells: dict[str, CellRule] | None = None,
+    y_scale: str | None = None,
 ) -> Candidates | None:
     """上下分格的点 + 折线（与 `line_points` 同一套图元）；经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则）。"""
     x, ys, panels = found
@@ -4485,6 +4779,16 @@ def _panel_candidates(
         ),
         panels=panels,
     )
+    # 纵轴刻度（与 `candidates_for` 趋势类同一口径）：每格各自对数纵轴；画出来的值全部 > 0 才真画，否则线性并报 `y_scale_note`
+    if y_scale in Y_SCALE_PICKS:
+        positive = _ys_positive(values, ys, cells, entry)
+        if y_scale == "log" and positive is True:
+            rec = replace(rec, scale="log_y")
+            roles["y_scale"] = "log"
+        elif y_scale == "log" and positive is False:
+            roles["y_scale"], roles["y_scale_note"] = "linear", "nonpositive"
+        elif y_scale == "linear" and positive is True:
+            roles["y_scale"] = "linear"
     problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
     if problems:
         return None
@@ -4571,6 +4875,119 @@ def default_candidates(
     picks: dict | None = None,
     cells: dict[str, CellRule] | None = None,
 ) -> Candidates | NeedsChoice | MixedCells:
+    """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
+    out = _default_candidates_core(
+        profile,
+        table=table,
+        sheet=sheet,
+        confirmed=confirmed,
+        hint=hint,
+        values=values,
+        picks=picks,
+        cells=cells,
+    )
+    if isinstance(out, Candidates) and out.items and not cells:
+        return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
+    if (
+        isinstance(out, Candidates)
+        and not out.items
+        and out.reasons == ("matrix_unsupported",)
+        and not cells
+    ):
+        return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
+    return out
+
+
+def _square_heatmap(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """方阵（`square_matrix`）唯一能画的就是热图（ADR 0178 修订 2026-12-17）：画得出就给这一张（第一张即推荐），否则原样回「方阵画不了」。"""
+    found = square_matrix(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    name, cols, kind = found
+    if not _heatmap_picks_ok(picks, name, cols):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    code = f"heatmap_{kind}"
+    rec = _recipe(
+        entry, code, "matrix", [("heatmap", "none", "main")], list(cols), x=name, matrix_kind=kind
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    return replace(cands, items=(Candidate(code, rec),), reasons=())
+
+
+def _with_heatmap(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    hint: str | None,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """热图只作备选（ADR 0178 修订 2026-12-15，维护者裁决）：表是数值矩阵、右栏的选择不冲突、还没给过热图时，追加在常规备选之后
+    （已满 `MAX_CANDIDATES` 张就顶替最后一张）；话里明说热图 / 矩阵（`said_heatmap`）才排第一。热图过不了校验 = 原样返回。"""
+    found = heatmap_columns(values)
+    if (
+        found is None
+        # 只有确认成配对 / 重复测量才不给（那是同一对象的前后，热图读不出配对）；确认「彼此独立」不影响（Codex #2963）
+        or confirmed.design in ("paired", "repeated")
+        or any(c.recipe.family == "matrix" for c in cands.items)
+        or not _heatmap_picks_ok(picks, *found)
+    ):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    name, cols = found
+    rec = _recipe(entry, "heatmap", "matrix", [("heatmap", "none", "main")], list(cols), x=name)
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    heat = Candidate("heatmap", rec)
+    rest = list(cands.items)
+    if said_mod.said_heatmap(hint):
+        items = [heat, *rest][:MAX_CANDIDATES]
+    else:
+        items = [*rest[: MAX_CANDIDATES - 1], heat]
+    return replace(cands, items=tuple(items))
+
+
+def _default_candidates_core(
+    profile: adf.FolderProfile,
+    *,
+    table: str | None = None,
+    sheet: str | None = None,
+    confirmed: Confirmed,
+    hint: str | None = None,
+    values: adf.DataSummary | None = None,
+    picks: dict | None = None,
+    cells: dict[str, CellRule] | None = None,
+) -> Candidates | NeedsChoice | MixedCells:
     """不调模型的备选：对选定的表给 2–4 个现在**有模板能画**（`RENDERABLE`）的配方，全部经 `validate_recipe` + `enforce_order`。
 
     * 选表、列角色挑选的规则见 `pick_table` / `_resolve_roles`（有歧义 → `NeedsChoice`，不猜）；`hint` 只做「按词点名列 / 文件」的确定性
@@ -4628,6 +5045,12 @@ def default_candidates(
         )
         if as_replicates:
             return as_replicates
+        share = share_default(values, hint, picks)
+        as_share = share and _share_candidates(
+            profile, entry, share, confirmed=confirmed, values=values
+        )
+        if as_share:
+            return as_share
         parts = composition_default(values, hint, picks)
         as_parts = parts and _composition_candidates(
             profile, entry, parts, confirmed=confirmed, values=values
@@ -4642,6 +5065,8 @@ def default_candidates(
             confirmed=confirmed,
             values=values,
             rest=tuple(values.columns[1:]),
+            cells=cells,
+            y_scale=picks.get("y_scale"),
         )
         if as_panels:
             return as_panels
@@ -4983,6 +5408,20 @@ def default_candidates(
         role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
         if role_info["x_scale"] == "log":
             log_x = {"scale": "log_x"}
+    # 纵轴刻度（ADR 0215 修订 2026-12-16）：`picks.y_scale` = 模型在 `finish(plot.y_scale)` 里给的、或用户在依据行上改的（`log` / `linear`）。
+    # 趋势类才有；画出来的纵轴值全部 > 0 才真画对数（含 0 / 负数的整张保持线性、一个点不丢，与 `log_x` 同理），并如实报 `y_scale_note: "nonpositive"`
+    log_y_on = False
+    y_pref = picks.get("y_scale")
+    if y_pref in Y_SCALE_PICKS and view_entry is entry and "trend" in ok_families:
+        positive = _ys_positive(values, roles.ys, cells, entry, keep, roles.subset)
+        if y_pref == "log" and positive is True:
+            log_y_on, role_info["y_scale"] = True, "log"
+        elif y_pref == "log" and positive is False:
+            role_info["y_scale"], role_info["y_scale_note"] = "linear", "nonpositive"
+        elif y_pref == "linear" and positive is True:  # 用户改回线性：留着「改用对数刻度」的入口
+            role_info["y_scale"] = "linear"
+    if log_y_on:
+        log_x = {"scale": "log_xy" if log_x else "log_y"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:

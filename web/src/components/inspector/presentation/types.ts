@@ -47,6 +47,8 @@ export type ControlKind =
   | 'colorbar-extend'
   /** 三维投影方式：透视 / 正交，两个小立方体预览 */
   | 'projection'
+  /** 背景框里的文字上下居中（ADR 0241）：开关，开 = `glyph`、关 = `layout`，写回仍是这两个字符串 */
+  | 'centering'
 
 /** 一条被摆好位置的字段：manifest 的字段本体 + 展示决策 */
 export interface PresentedField {

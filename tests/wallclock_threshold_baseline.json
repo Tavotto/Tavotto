@@ -150,10 +150,6 @@
    "line": "assert time.monotonic() - t < 1.0 and calls == [4242]"
   },
   {
-   "file": "tests/test_fixtools_command.py",
-   "line": "assert time.monotonic() - t0 < 1.0"
-  },
-  {
    "file": "tests/test_fixtools_source_build.py",
    "line": "assert code == deprepair.ERROR_TIMEOUT and time.time() - t0 < 60"
   },
@@ -208,10 +204,6 @@
   {
    "file": "tests/test_msix_migrate.py",
    "line": "assert time.monotonic() - t0 < 5"
-  },
-  {
-   "file": "tests/test_preview_hybrid.py",
-   "line": "assert life[\"timings\"][\"preview_plan_ms\"] < 1.0"
   },
   {
    "file": "tests/test_preview_hybrid.py",

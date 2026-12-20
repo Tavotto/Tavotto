@@ -33,7 +33,12 @@ LOG = logging.getLogger("tavotto.projectmigrate")
 PENDING_KEY = "moved_from"
 
 #: 明确**不迁**的本机项目设置（运行许可、执行策略、记住的解释器）。只用来给用例钉住，迁移代码不读它们。
-NOT_MIGRATED_SETTINGS = ("native_run_permissions", "execution_policy", "environment")
+NOT_MIGRATED_SETTINGS = (
+    "native_run_permissions",
+    "execution_policy",
+    "native_script_grants",
+    "environment",
+)
 
 
 def _identity(path: str | os.PathLike) -> str:

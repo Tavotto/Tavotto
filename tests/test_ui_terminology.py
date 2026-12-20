@@ -67,6 +67,14 @@ EXEMPT: dict[tuple[str, str], str] = {
         "web:en-US",
         "workspace:prep.folder.documents",
     ): "系统文件夹名 Documents（macOS 受保护文件夹卡片点名用户要去哪个文件夹，ADR 0173）",
+    (
+        "web:fr-FR",
+        "project:browser.shortcut.documents",
+    ): "法文 macOS / Windows 的系统文件夹名同样叫 Documents（目录选择器的常用起点）",
+    (
+        "web:fr-FR",
+        "workspace:prep.folder.documents",
+    ): "法文系统文件夹名同样叫 Documents（macOS 受保护文件夹卡片，ADR 0173）",
     ("shell:ZH", "help_docs"): "「使用文档」= 帮助手册（菜单「帮助」里那一项）",
 }
 
@@ -99,10 +107,6 @@ REGISTER_EXEMPT: dict[tuple[str, str], str] = {
         "web:en-US",
         "ai:dataFigureV2.reason.figures_dir_unusable",
     ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
-    (
-        "web:zh-CN",
-        "dialogs:settings.about.tagline",
-    ): "品牌口号「参数化图表编辑」，措辞待用户定（见 S11 待定清单）",
 }
 
 

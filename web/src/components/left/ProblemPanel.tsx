@@ -7,6 +7,7 @@ import {
   ChevronUp,
   ClipboardList,
   Ellipsis,
+  MessageSquare,
   RefreshCw,
   X,
 } from '@/components/ui/icons'
@@ -61,12 +62,11 @@ import { Tip } from '../ui/Tooltip'
 import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
 import { IssueItemRow } from './ProblemCards'
-import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard, TierFootnote } from './ProblemGroups'
+import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard } from './ProblemGroups'
 import { PassedRows } from './ProblemCards'
 import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
 import { ConfirmEntry } from './ProblemTreeRows'
-import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { tipForEditor } from '@/lib/journalTip'
 import { journalTipsAvailable, useContactStore } from '@/store/contactStore'
 import { useScopedProblems } from './useProblemScope'
@@ -533,7 +533,6 @@ export function ProblemPanel() {
                     {passedRow}
                   </ul>
                 </TierCard>
-                {(suggestions.length > 0 || unverifiable.length > 0) && <TierFootnote />}
               </li>
             )}
             <ConfirmEntry />
@@ -543,7 +542,6 @@ export function ProblemPanel() {
 
       {open && cursor && groups.length > 0 && <CursorBar view={cursorAt} onStep={step} />}
       <ReadinessLink />
-      <EditorTipLink />
     </div>
   )
 }
@@ -716,6 +714,7 @@ function ScopePill({
 /** 标题行的「⋯」：分组方式（取值，单选）、画布上的问题标记（开关）、重新检查 */
 function PanelMenu({ view }: { view: ProblemView }) {
   const pins = useUiStore((s) => s.problemPins)
+  const editorTip = useEditorTip()
   return (
     <Menu
       width={220}
@@ -742,6 +741,11 @@ function PanelMenu({ view }: { view: ProblemView }) {
       <MenuItem icon={RefreshCw} data-problem-recheck onSelect={() => schedule()}>
         {pr('retry')}
       </MenuItem>
+      {editorTip && (
+        <MenuItem icon={MessageSquare} data-editor-tip onSelect={editorTip}>
+          {translate('journal.confirm.editorTip', { ns: 'dialogs' })}
+        </MenuItem>
+      )}
     </Menu>
   )
 }
@@ -837,6 +841,8 @@ function NoneEvidence() {
     : names.length === 1
       ? pr('noneEvidence', { spec: names[0], count: figures, when })
       : pr('noneEvidenceMulti', { specs: listJoin(names), specCount: names.length, count: figures, when })
+  // 一张图都没有时「未发现问题 · 检查了 0 张图」读起来像查过了（「没查过」≠「没问题」）：只说还没有可检查的图
+  if (figures === 0) return <EmptyState art="canvas" title={pr('noneNoFigures')} data-problem-no-figures />
   return <EmptyState art="ok" title={pr('none')} hint={hint} data-problem-evidence />
 }
 
@@ -879,25 +885,15 @@ function CursorBar({ view, onStep }: { view: ReturnType<typeof cursorView>; onSt
 }
 
 /**
- * 「反馈期刊规范问题」（打开通用的期刊线索表单：问题描述或编辑部原话）：固定在问题页最底部（不随树滚动、不随分组折叠或有没有待确认项出没）。
- * 门槛：当前排版绑了期刊，且期刊线索入口可用（期刊入口常量 + 联系作者 + 引擎没关期刊联网）。
+ * 「反馈期刊规范问题」（打开通用的期刊线索表单：问题描述或编辑部原话）：放在标题行的 ⋯ 菜单里
+ * （原来是问题页最底下一行带下划线的小字，2026-12-17 维护者：角落的小字又脏又不协调）。
+ * 门槛：当前排版绑了期刊，且期刊线索入口可用（期刊入口常量 + 联系作者 + 引擎没关期刊联网）；不满足时返回 null，菜单里没有这一项。
  */
-function EditorTipLink(): ReactNode {
+function useEditorTip(): (() => void) | null {
   const ref = useDocumentStore((s) => s.doc.profile?.journalRef)
   const canTip = useContactStore((s) => journalTipsAvailable(s.capability))
   if (!ref || !canTip) return null
-  return (
-    <div className="shrink-0 px-3 pb-3 pt-1.5 text-xs">
-      <button
-        type="button"
-        data-editor-tip
-        onClick={() => useContactStore.getState().openJournalTip(tipForEditor(ref.id, ref.label))}
-        className={SUBTLE_LINK_CLASS}
-      >
-        {translate('journal.confirm.editorTip', { ns: 'dialogs' })}
-      </button>
-    </div>
-  )
+  return () => useContactStore.getState().openJournalTip(tipForEditor(ref.id, ref.label))
 }
 
 /**

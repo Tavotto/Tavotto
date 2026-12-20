@@ -37,7 +37,7 @@ import { flushPreviewFrame, resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { useViewportStore } from '@/store/viewportStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject, type ShapeObject } from '@/types/document'
+import { type PanelObject, type ShapeObject } from '@/types/document'
 import fixture from './__fixtures__/geoReference.json'
 import {
   startAxesDrag,
@@ -47,6 +47,7 @@ import {
   startMoveDrag,
   startResizeDrag,
 } from './interactions'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -161,7 +162,7 @@ async function setup(stem: Stem, zoom = 1) {
   useUiStore.setState({ tool: 'select', snapEnabled: false, elementPanelId: 'p1', selectedGids: [] })
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), `d_geo_${stem}`)
+  await useDocumentStore.getState().switchDocument(oldProject(), `d_geo_${stem}`)
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(stem))
   })

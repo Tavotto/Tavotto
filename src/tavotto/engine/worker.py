@@ -475,6 +475,7 @@ _ENGINE_MODULES = (
     "manifest_fields",
     "facemetadata",
     "mixedtext",
+    "glyphbox",
     "overrides",
     "seriesrole",
     "manifest",

@@ -27,7 +27,8 @@
 | ink-disabled | `ink-faint` | `#a39f95` | 禁用 / 装饰。不用于要读的字 |
 | border | `border` | ink 12% | hairline。只给区域边界、次级按钮；浮层不再画边（环在投影里） |
 | border-strong | `border-strong` | ink 18% | hover 中的区域边界 |
-| border-control | `border-control` | `#848178` | 未选中的复选框 / 单选、开关关态轨道：边界就是控件的全部识别信息，≥3:1（2026-09-14 审计 S10） |
+| border-control | `border-control` | `#848178` | 未选中的复选框 / 单选：边界就是控件的全部识别信息，≥3:1（2026-09-14 审计 S10）。开关关态轨道 2026-12-15 起改用 `switch-*`（见 Toggle） |
+| switch | `switch-on` / `switch-off` / `switch-edge` / `switch-knob` | `#2c73de` / `#e4e2dc` / `#c4c1ba` / `#fcfbf9` | 滑动开关专用（`ui/Toggle`）：开 = 主色实轨，关 = 暖灰实轨 + 柔边，钮 = 暖白胶囊；暗色 `#3478db` / `#585652` / 白 10% / `#ededeb` |
 | field | `field` / `field-hover` | `#f3f3f5` / `#ececef` | 所有可编辑框的**底**（`ui/fieldBox.ts`）：清透冷瓷灰底 + 微细描边，聚焦 / 打开才是不透明 accent 边。**有框 = 能改**不变 |
 | canvas | `canvas` | `#f6f5f3` | 工作面板里画布那一块中性浅底，比桌面浅一档，纯白纸面浮在它上面 |
 | group | `group` | ink 3% | 设置页字段组（`FieldGroup`）的底，比 hover 还淡一档 |
@@ -120,8 +121,11 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   Select 同一副框；`aria-haspopup` 字面量不在页面里出现（`foundation.test` 守着）。
 - **Checkbox / Radio**：16px 方块 / 圆、xs 圆角、选中近黑 + 白勾（唯一允许加粗描边的图标）；hover 只加深
   （2026-09-15 全面打磨 B04 / A07：14 在 48px 的设置行里像角标，OpenAI 18 / Claude 16）。
-- **Toggle**：唯一的滑动开关，28×16、thumb 12 带 `shadow-thumb`（B03：两家的 thumb 都有 0 1px 2px 的投影），
-  名字必填；滑块动 `transform`（二审 E4）。复选框的勾 / 单选的点
+- **Toggle**：唯一的滑动开关，32×18、胶囊钮 19×14（`switch-*` 色 + `shadow-switch-*` 投影）；开 = 主色实轨 + 顶部 1px 高光，
+  关 = 暖灰实轨 + 柔边 + 顶部内阴影；滑动 `duration-base` + `ease-pop`、不过冲，按住时钮朝行进方向拉长 2px。
+  2026-12-15 用户嫌原来的 28×16 黑轨 + 空心描边「不精致」，按参考视频做了三版原型、经 agy 审阅后**用户选定 A1（柔边）**：
+  关态柔边对白约 1.7:1，**有意不走 border-control 的 ≥3:1**——开 / 关靠整条轨道「蓝 / 灰」与钮在哪一头两条线索区分，不靠那圈边。
+  名字必填；滑块动 translate（二审 E4）。复选框的勾 / 单选的点
   与框同一个 `fast` 淡入（E5）。`CopyButton` 的「复制 → 已复制」两份内容叠同一格取宽者、图标淡换（E7）。
 - **Badge**：胶囊、16px 高、五种语义色。
 - **Tabs / tabClass**：下划线标签页，选中 = **600** + ink + 2px 近黑线（2026-09-15 打磨批次 A，用户拍板「页签选中态可以 600」；
@@ -191,7 +195,7 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 字重 / 对勾）；disabled 统一 **`opacity-40 + cursor-not-allowed`**（一档，2026-09-14 审计 S7 之前
 有 35 / 40 / 45 / 60 四种），不用 pointer-events-none（那会连 title / tooltip 一起吞掉），
 `foundation.test` 守着两条；destructive 只有红字，不用红底。
-未选中复选框 / 单选的边框与开关关态轨道用 `border-control`（≥3:1），`border-strong` 只做 hover
+未选中复选框 / 单选的边框用 `border-control`（≥3:1；开关关态轨道 2026-12-15 起是柔边，见 Toggle），`border-strong` 只做 hover
 输入框与区域边界（S10）。
 
 - **Dialog**：打开后焦点落在 `role=dialog` 容器本身（不预选控件；读屏先念标题与说明），
@@ -651,7 +655,7 @@ UI 正文 14 / 控件字最小 12、台阶 2px；强调至少高一档且配深�
 - **菜单分组标题是小一号的半粗字**（11/500/ink-2；原 12/400/ink-3 已修订，见本行末），不再是 type-section；`MenuLabel` 与 `MenuHeading` 同一样式。**2026-10-31 修订（UI 审计 D2）**：组标题改 11 / 500 / ink-2——禁用项是 ink 40% 的灰，与 ink-3 的 12/400 组头撞成同一种浅灰，读起来像两行都不能点；改小一号、半粗、深一档后与禁用项分开。
 - **触发钮有打开态**：ghost / secondary 作为 Menu / Popover 触发器时 `data-[state=open]` 底色常驻（surface-active）。
 - **20px 行内小钮是 28 之外唯一的一档**（`Button size="icon-xs"` / `IconButton iconSize="xs"`）：标题行里的 ?、搜索框清除、通知 ×。
-- **Checkbox / Radio 16、Toggle 28×16 + shadow-thumb**；hover 只能加深。
+- **Checkbox / Radio 16、Toggle 32×18 胶囊钮 + shadow-switch-knob**；hover 只能加深。
 - **快捷键与 Kbd 是系统字体 + tabular-nums**；等宽字体只留代码 / 路径 / 脚本名 / 取值代号。
 - **Dialog 内边距 20、遮罩 ink 30% 不模糊、关闭钮 12 / 12**。
 - **分区头上宽下紧**（上 16 下 4）；分区级折叠头（Disclosure）是 type-section 那一档。
@@ -986,7 +990,7 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
 - **身份头固定两行**（路径 24 + 名字 32）：面包屑每级 24px 命中区、长名字中间省略（`TruncateMiddle`）；名字 `type-heading`、折两行、全文在 title；
   角色图标底座圆角 8；右侧簇两种对象同一副——路径行右端是状态胶囊（n 项已修改 / 已锁定 / 已隐藏，点它就是撤销那个状态或去看问题），
   名字行右端是 ⋯；修改徽标是胶囊、hover 只加深；多选图标是 Layers。头部不放问题入口（2026-10-22 起），问题只在左栏「问题」。
-- **ColorField**：属性栏里（宿主挂 `ColorFieldContext`）色块旁是可编辑的 hex，点色块开取色面板（文档颜色 / 最近使用 / 系统取色器…）；
+- **ColorField**：属性栏与图内文字的快捷编辑弹层里（宿主挂 `ColorFieldContext`）色块旁是可编辑的 hex，点色块开取色面板（文档颜色 / 最近使用 / 系统取色器…）；
   浮动栏不挂这层，色块照旧直接开系统取色盘。`disabled` 是真禁用（画布页透明背景时的背景色），不再 `pointer-events-none` 假禁用。
   「无」与不透明度不进面板：有这两件事的属性各有自己的开关 / 一行（同一属性不出第二个控件）。
 - **OptionGrid 与 Segmented 同一副皮**：灰槽 + 无边样张格，选中格浮起白底 + shadow-thumb + 600，不再压角标 check。

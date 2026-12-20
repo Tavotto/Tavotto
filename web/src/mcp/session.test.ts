@@ -22,6 +22,7 @@ import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 import type { AppsBridge, ToolCallResult } from './appsBridge'
 import { installMcpTransport, seedSession, unwrap, type OpenFigureResult } from './session'
+import { forgetProjectCentering } from '@/test/forgetProjectCentering'
 
 const manifest = (tickPt = 9): Manifest =>
   ({
@@ -85,6 +86,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  forgetProjectCentering()
   restore()
   restore = () => {}
   useRenderStore.getState().clear()

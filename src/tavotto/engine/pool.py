@@ -1198,7 +1198,7 @@ class WorkerError(RuntimeError):
 
 
 def _check_lru_ownership(worker) -> None:
-    # Only an LRU eviction before dispatch is safe to repeat. A stale supervisor
+    # Only eviction before dispatch is safe to repeat. A stale supervisor
     # id must never go through unknown_session and start a detached worker.
     if getattr(worker, "_evicted", False) is True:
         err = WorkerError("同时在画的图太多，这张还没开始画，再试一次就好。", code="session_dead")
@@ -5017,11 +5017,31 @@ class WorkerdWorker:
         idle_timeout: float | None = None,
         input_declaration: dict | None = None,
     ) -> dict:
-        with hold(self), _ExecutionWatch(self, op) as watch:
-            # The supervisor serializes RPCs. From here through the response
-            # hold() protects the worker, including the wait in its queue.
+        with hold(self):
+            # The supervisor serializes RPCs. Enter hold before checking the
+            # eviction flag, including when undoing a managed installation.
             self._lease_until = 0.0
             _check_lru_ownership(self)
+            return self._call_watched(
+                op,
+                timeout,
+                stem=stem,
+                payload=payload,
+                idle_timeout=idle_timeout,
+                input_declaration=input_declaration,
+            )
+
+    def _call_watched(
+        self,
+        op: str,
+        timeout: float,
+        *,
+        stem: str | None = None,
+        payload: dict | None = None,
+        idle_timeout: float | None = None,
+        input_declaration: dict | None = None,
+    ) -> dict:
+        with _ExecutionWatch(self, op) as watch:
             if watch.key is not None:
                 payload = {**(payload or {}), "execution_watch": watch.key}
             return self._call_observed(
@@ -6139,8 +6159,53 @@ def shutdown_workers_using(python: str) -> int:
     return len(victims)
 
 
+def _worker_busy(w) -> bool:
+    """这条会话此刻有请求在飞：EngineWorker 的请求持着 `w.lock`；WorkerdWorker 的 `lock` 只是兼容占位、请求期间并不持有，
+    它的在飞请求由 `hold()` 计数（`_call` 里）。
+
+    「取到会话、还没发第一条请求」的租约（`ACQUIRE_LEASE`）**不算**：普通渲染每次取会话都立一个，命中缓存就不发请求、
+    租约挂满 30 秒——拿它判在用，跑完脚本半分钟内撤销都会被拒（#3107 e2e）。那个窗口由 `retire_idle_workers_using`
+    在句柄上关：先立 `_evicted` 再判，迟到的请求一个字节不写、按 LRU 淘汰同一条路换会话重来。"""
+    return w.lock.locked() or getattr(w, "_holds", 0) > 0
+
+
+def busy_workers_using(python: str) -> int:
+    """池里用这条解释器、此刻有人在用的 worker 数（`_worker_busy`）。"""
+    with _lock:
+        return sum(
+            1 for w in _workers.values() if same_python(w.python, python) and _worker_busy(w)
+        )
+
+
+def retire_idle_workers_using(python: str) -> int | None:
+    """用这条解释器的 worker **全都空闲**才收，回收了几个；有一条在用就一个都不收、回 `None`。
+
+    「判空闲」与「摘出池」在同一把 `_lock` 里：判定之后不会有调用方再从表里取到它们（取会话也走 `_lock`），
+    不留「判完空闲、又来一个请求、随后被收掉」的窗口。收尾（优雅关停）与 `shutdown_workers_using` 同一条异步路径。"""
+    with _lock:
+        keys = [k for k, w in _workers.items() if same_python(w.python, python)]
+        ws = [_workers[k] for k in keys]
+        # 先立牌、再判在用——与请求方「先占（拿 `w.lock` / 进 `hold()`）、再看 `_evicted`」成对：两边都是先写后读，
+        # 必有一方看见对方。判在用之后才来的请求看见牌，按 LRU 淘汰那条路一个字节不写、换会话重来（`extra["evicted"]`）；
+        # 已经占上的，这里看得见、整体放弃并把牌摘回原样
+        prior = [getattr(w, "_evicted", False) for w in ws]
+        for w in ws:
+            w._evicted = True
+        if any(_worker_busy(w) for w in ws):
+            for w, was in zip(ws, prior):
+                w._evicted = was
+            return None
+        victims = _detach_for_retirement(keys)
+        _remember_retirements(victims)
+    for key, w in victims:
+        threading.Thread(target=_shutdown_retired, args=(key, w), daemon=True).start()
+    return len(victims)
+
+
 @contextlib.contextmanager
-def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
+def mutating_environment(
+    key: str, python: str = "", *, shutdown: bool = True, cancel: threading.Event | None = None
+):
     """安装期间独占一个环境：挡住新会话、先把旧会话收掉。
 
     独占语义整个在 `envlease.mutating()`（三方共用的那一份）；本函数只多做
@@ -6150,7 +6215,15 @@ def mutating_environment(key: str, python: str = "", *, shutdown: bool = True):
     目录里，active 那一代的 site-packages 一个字节不动，旧代上的 worker 可以跑完——
     锁仍然登记（新会话不起、包管理的原地作业不并发），只是不杀。
     """
-    with envlease.mutating(key, python):
+    from . import envfilelock
+
+    # `cancel`：别的进程握着环境锁、本调用排队等时，用户取消就立刻停（抛 `EnvironmentBusy(cancelled)`），
+    # 进程内租约随 with 退出释放，不会白占着等
+    with (
+        envlease.mutating(key, python),
+        envfilelock.wait_policy(cancel=cancel),
+        envfilelock.hold(key, python),
+    ):
         if python and shutdown:
             shutdown_workers_using(python)
         yield

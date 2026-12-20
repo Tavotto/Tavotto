@@ -13,6 +13,7 @@ import type { CanvasData, CanvasObject, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { syncPanelSourceMetadata } from './panelSourceSync'
+import { forgetProjectCentering } from '@/test/forgetProjectCentering'
 
 const info = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
   id,
@@ -68,6 +69,7 @@ const s = () => useDocumentStore.getState()
 const panelAt = (i: number) => s().doc.objects[i] as PanelObject
 
 beforeEach(() => {
+  forgetProjectCentering()
   useDocumentStore.setState({ documentId: 'doc-sync-test' })
   seed([])
 })

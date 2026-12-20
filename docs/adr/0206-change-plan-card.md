@@ -272,3 +272,41 @@ plan = {
 
 - **画布级调用只出回答 / 待办 / 排版建议 / 逐图修改**；逐图修改**扇成现有的单图方案卡**（`source: "assistant"`，每张图一张卡，上限 8 张，共用 `request.batch`，复用 2026-12-04 修订的 `BatchGroup` / `BatchApplyBar`）。画布级回答自己不是 `PlanEntry`。
 - **扇出出来的卡不自动续走改脚本**：单图方案若判定「整条要改脚本」，批里的卡只落成交给改脚本的一行灰字，由用户逐张点（避免一次起最多 8 个脚本 Agent）。排版的「直接排」（0235 第 3 期）沿用 2026-11-30 修订：不出卡、一次 commit、⌘Z。
+
+## 修订（2026-12-15）：「全部 / 某一类」由引擎确定性展开（`bulk`），元素表瘦身并按子图均摊
+
+**根因（真机，付费用户）**：对改图助手说「所有的字体都改为 7pt 大小」，方案一处都没改成 7 pt。元素表受 `MAX_TABLE_CHARS = 30,000` 限制，
+每个元素带二三十个属性（每个 1.2–2.4k 字符），一张 2×3 子图的图 179 个元素只有 17 个进表（几乎全是子图 (a)），62 个带字号的元素只有 11 个进表；
+模型只能改表里的 `gid`，(b)–(f) 的元素它根本看不到，「全部」类指令必然落空；逐元素列又会撞 `MAX_CHANGES = 60`。
+
+**新形状（助手与审阅两种来源同一份，两份系统提示共用 `_SUMMARY_INPUT` / `_BULK_RULES`）**：
+
+- 模型输出多一个可选的 `bulk: [{comment_id, select: {roles: [...] | "all", axes?: [子图 gid]}, prop, value}]`。`validate_proposal` 在**完整 manifest** 上展开
+  （`bulk_targets`）：可见、`role` 与子图符合、有这个属性的元素（`fontsize` 在色条上并入 `tick_fontsize`，`_BULK_ALIASES`），展开成逐元素改动，
+  与逐条改动过**同一份**守卫（`_check_value` 对该元素自己的范围 / 选项、`size_locked`、`dense_curve`、`hides_data`、`whole_script` 等）、并进该意见的组。
+  逐条给的同一 (gid, prop) 优先，`bulk` 静默让位（不记 `conflict`）；当前值已等于目标的不展开（否则 `effective_changes` 把整条意见记 `no_effect`）。
+  `text` 类属性不能批量；整张图 / 子图的 `visible: false` 不批量；`select` 形状不对**一律丢弃、绝不读成「全部」**（要全部只能显式写 `roles: "all"`）。
+- 上限：每次提议 ≤ `MAX_BULK_RULES = 12` 条规则、每条 `roles` / `axes` ≤ `MAX_BULK_SELECT = 16` 个、展开后逐元素改动总数 ≤ `MAX_BULK_CHANGES = 300`
+  （**与 `MAX_CHANGES = 60` 分开记**；超出记该意见 `over_limit`）。展开出来的组很大，`shed_warning_changes` 的试渲染预算随最大那一组的规模放宽
+  （`warning_trial_budget`：基础 24 次，组里的改动数每翻一倍加 8 次，封顶 96；实测 300 条里一条引出 warning 约 27 次渲染、两条约 49 次）。
+- 展开结果照常走候选渲染、`effective_changes`、`shed_warning_changes`，卡上的改前 / 改后仍从两份真实 manifest 现算；规整后的规则随提议的 `bulk` 键走完流水线
+  （重建提议的几处一律 `{**proposal, ...}`）。
+- **覆盖率**（`bulk_coverage`，只读两份真实 manifest）：每条规则在改前 manifest 里选中多少元素（`matched`）、改后真实 manifest 里有多少达到目标值（`reached`；
+  元素改后不在了算达到）。有批量规则就进方案顶层 `coverage: [{comment_id, prop, value, matched, reached}]`，**全达到的也带**（`reached == matched`，卡片据此说「全部已改」；没全达到 = `reached < matched`）；
+  没有批量规则 = 不带这个键，方案与以前一字不差。
+  本修订不改界面文案（后续前端 PR 显示「已改 N / M」）。批注重改（续改）不继承上一版的 `coverage`。
+
+**元素表**（`element_table`）：意见锚到的元素（焦点）仍给全部属性（≤ `MAX_TABLE_PROPS`）；**非焦点元素只给 `_SLIM_PROPS` 里的常用属性**（文字类：text / fontsize / fontfamily / color / weight / style / visible；
+线 / 散点：颜色、线宽、线型、标记、透明度、显隐；图例、色条、子图各有一套），理由是改图指令里最常被点名的是字体、颜色、线、显隐、范围、位置，外框线宽、气泡底、描边这类细项占了每个文字元素一半的字符；
+很长的 `enum` 选项只在第一个元素上写，后面写 `options_same_as: <gid>`。名额**按子图轮流**取（`_interleave`：每轮每个子图一个，色条轴并入宿主；刻度文字整体排最后），第一个子图占不满名额。
+没进表的元素不是丢了：由摘要数个数、由 `bulk` 选中。
+
+**全图摘要**（`figure_summary`，进用户内容的 `<figure_summary>` 数据块）：`axes`（子图 gid、通用标签「子图 N」、画面框）+ `roles`（每种 role 的可见元素个数、常用属性当前取值的分布 `[[取值, 个数], …]`
+至多 6 种取值其余并成「其余」、表里没列的属性名 `more_props` ≤ 24 个）。让模型知道表外还有什么、非焦点元素的其余属性存在。上限 `MAX_SUMMARY_CHARS = 6,000`（超了先去 `more_props` 再从尾部去 role 行）。
+
+**隐私影响：发给模型的内容只少不多。** 摘要只含 role、属性名、取值统计与子图的 gid / 通用标签 / 画面框，**不含任何图内文字**（`text` / `label` 这类文字类型的属性结构上不进分布；
+有用例以埋入的哨兵文字断言摘要里没有它）；不新增数据种类。元素表上限 30,000 → 24,000，摘要 ≤ 6,000，两者合计仍不超过改前的 30,000，整份输入仍受 `MODEL_MAX_INPUT_CHARS` 约束；
+非焦点元素给的属性变少、元素更均匀但总量不增。`docs/privacy.md` 的发送清单不用改（种类没变）。
+
+**看护**：`tests/test_changeplan_bulk.py`（展开 / 守卫 / 子图与 role 选择 / 形状不对不读成全部 / 覆盖率 / 流水线保留 / 均摊 / 瘦身 / 摘要无文字 / 试渲染预算）、
+`tests/test_changeplan_real.py::test_real_worker_bulk_sets_every_font_to_7_across_all_six_subplots`（真 worker：2×3 图，模型只给一条 `bulk`，改后真实 manifest 所有可见字号都是 7，六个子图都有元素进表）。

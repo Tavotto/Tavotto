@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { formatMessage } from '@/i18n'
 import type { QuickLayoutResponse } from '@/lib/api'
-import { emptyProject, type PanelObject, type TextObject } from '@/types/document'
+import { type PanelObject, type TextObject } from '@/types/document'
 
 const quickLayoutPlan = vi.fn()
 const requestRender = vi.fn()
@@ -50,6 +50,7 @@ import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { useAiStore } from './aiStore'
 import { useChangePlanStore } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -111,7 +112,7 @@ beforeEach(async () => {
   useChangePlanStore.getState().clear()
   useSelectionStore.getState().clear()
   useUiStore.getState().setStatus(null)
-  await s().switchDocument(emptyProject(), 'd_quick_layout')
+  await s().switchDocument(oldProject(), 'd_quick_layout')
 })
 
 describe('收集', () => {
@@ -491,7 +492,7 @@ describe('等待期间与失败', () => {
     quickLayoutPlan.mockResolvedValue(okPlan())
     const run = runQuickLayout('double', 3)
     await Promise.resolve()
-    await s().switchDocument(emptyProject(), 'd_other')
+    await s().switchDocument(oldProject(), 'd_other')
     seed(panel('p1'), panel('p2'))
     const dest = s().doc
     const depth = s().past.length
@@ -557,6 +558,16 @@ describe('等待期间与失败', () => {
     quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'render_failed', refs: ['gone'] })
     await runQuickLayout('double', 3)
     expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
+  })
+
+  it('图例挪不开：点名是哪张图、说图例压住了数据或刻度（同一个 not_converged 码下的 why）', async () => {
+    seed(panel('p1'), panel('p2', { fileId: 'out/fig_e.pdf' }))
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'not_converged', refs: ['p2'], why: 'legend_overlap' })
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(statusText()).toBe('「fig_e.pdf」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。')
+    expect(useUiStore.getState().statusTone).toBe('info')
+    useUiStore.getState().statusAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {

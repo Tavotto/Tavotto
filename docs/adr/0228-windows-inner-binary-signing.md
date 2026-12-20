@@ -53,7 +53,7 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
 ### 二、拓扑（只在发行构建且 `vars.CERTUM_SIGNING_ENABLED == 'true'` 时生效）
 
 ```
-构建内置 runtime → 构建 sidecar（build_desktop.py --skip-tauri；install-files.txt 只记路径，签名改字节不影响它）
+构建内置 runtime → 构建 sidecar（build_desktop.py --skip-tauri；install-files.txt 对 PE 只记路径，签名改字节不影响它；带摘要的只有 JSON 与 base_library.zip）
 → 装 ssign                （无 secret；从 0202 的位置提前）
 →【S1】签名内层二进制     （种子只在这一步；dist/Tavotto 下所有未签名 PE，分批、同一会话目录、finally 删）
 → 验内层签名              （Windows 自己判，主语 dist/Tavotto）

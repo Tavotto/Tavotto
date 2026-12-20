@@ -296,6 +296,8 @@ interface DataFigureStore {
   drawAnyway: () => void
   /** 依据行上的「改用线性刻度 / 改用对数刻度」（横轴按倍数取值时才有）：对数是后端的缺省，所以只有 `linear` 写进 `answers.x_scale`。不算动了列角色下拉 */
   setXScale: (scale: 'log' | 'linear') => void
+  /** 依据行上纵轴的「改用线性 / 对数刻度」：两个方向都显式写进 `answers.y_scale`（缺省是线性，对数来自 AI 的建议，用户的选择要压过它）。不算动了列角色下拉 */
+  setYScale: (scale: 'log' | 'linear') => void
   /** 依据行上的「分别绘制各列 / 合并重复测量」：合并是后端的缺省，所以只有「分别绘制」写进 `answers.replicates`。不算动了列角色下拉 */
   setReplicates: (merged: boolean) => void
   /** 右栏横轴下拉里的「每列是一组」/「每两列是一组 x / y」（`answers.wide`）：选了就清掉横轴 / 纵轴 / 分组与它们绑定的键，照这种排布重出；算动了列角色 */
@@ -1627,6 +1629,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         const { x_scale: _was, ...rest } = a
         return scale === 'linear' ? { ...rest, x_scale: 'linear' } : rest
       })
+    },
+
+    setYScale: (scale) => {
+      if (get().drawingId) return
+      reask((a) => ({ ...a, y_scale: scale }))
     },
 
     setRole: (key, value) => {

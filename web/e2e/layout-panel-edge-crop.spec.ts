@@ -117,3 +117,39 @@ test(
     await expect.poll(async () => Math.abs(((await first.boundingBox())?.width ?? 0) - b0.width), { timeout: 60_000 }).toBeLessThan(1.5)
   },
 )
+
+test(
+  '排版里图内编辑时点「单独编辑」：这张图落到自己的单图画布，⌥ 拖右边真的加留白（#3004）',
+  { tag: '@feature:canvas.layout-edit-figure-alone' },
+  async ({ app, page }) => {
+    const a = await app()
+    const first = await toLayout(page, a.baseURL)
+    // 排版里没有拖边改留白的手势：边柄是裁剪 / 改图幅，画纸与留白只在单图编辑里
+    await expect(page.locator('[data-fast-edit-paper]')).toHaveCount(0)
+    await first.dblclick()
+    const alone = page.locator('[data-edit-alone]')
+    await expect(alone).toBeVisible()
+    await expect(page.locator('[data-workspace-context-bar]')).toHaveAttribute('data-workspace-mode', 'layout')
+    await alone.click()
+    // 点击真的换了画布与模式：单图编辑的画纸与四条边柄出现，入口自己消失
+    await expect(page.locator('[data-workspace-context-bar]')).toHaveAttribute('data-workspace-mode', 'fast_edit', { timeout: 30_000 })
+    await expect(page.locator('[data-fast-edit-paper]')).toBeVisible()
+    await expect(page.locator('[data-figure-edge]')).toHaveCount(4, { timeout: 90_000 })
+    await expect(alone).toHaveCount(0)
+    await expect(page.locator('[data-view-tweening]')).toHaveCount(0)
+    // 用户原来想做的那件事现在做得成：⌥ + 拖右边，画纸变宽
+    const paper = page.locator('[data-fast-edit-paper]')
+    await expect.poll(async () => (await paper.boundingBox())?.width ?? 0).toBeGreaterThan(50)
+    const p0 = (await paper.boundingBox())!
+    const eb = (await page.locator('[data-figure-edge="r"]').boundingBox())!
+    const x = eb.x + eb.width / 2
+    const y = eb.y + eb.height / 2
+    await page.mouse.move(x, y)
+    await page.keyboard.down('Alt')
+    await page.mouse.down()
+    await page.mouse.move(x + 60, y, { steps: 6 })
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect.poll(async () => (await paper.boundingBox())?.width ?? 0).toBeGreaterThan(p0.width + 40)
+  },
+)

@@ -30,7 +30,7 @@ import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import {
   bindCanvasStyle,
   editBoundStyle,
@@ -40,6 +40,7 @@ import {
 } from '@/store/styleBinding'
 import { StylePanel } from './StylePanel'
 import { useStyleScopeStore } from './styleScope'
+import { oldProject } from '@/test/oldProject'
 
 // Radix 的 Select 打开时会 scrollIntoView / 查 pointer capture；jsdom 没有
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
@@ -121,7 +122,7 @@ const s = () => useDocumentStore.getState()
 const current = () => s().doc.objects.find((o) => o.id === 'p1') as PanelObject
 
 async function seed(p: PanelObject = panel, m: unknown = manifest()) {
-  await s().switchDocument(emptyProject(), 'd_style_panel')
+  await s().switchDocument(oldProject(), 'd_style_panel')
   s().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...p }]
@@ -320,6 +321,119 @@ it('画布样式同时调整 Matplotlib 与原生 ggplot2 的轴标题字号、�
   await act(async () => { s().undo() })
   expect(current().overrides).toHaveLength(1)
   expect(rCurrent().overrides).toHaveLength(1)
+})
+
+it('R 图里样式没能作用到的地方，用一句话说明（悬停给明细）；R 会话结束后改说要重新运行（#2902）', async () => {
+  await seed(panel, manifest())
+  const rPanel: PanelObject = {
+    ...panel, id: 'r', fileId: 'runtime:r', fileKind: 'runtime', script: 'fuel.R', w: 64, h: 48,
+    source: { script: 'fuel.R', entry: '__main__', stem: 'plot', captureSource: 'ggplot2', sizeMm: [80, 60], fingerprint: 'source' },
+  }
+  const priorSessions = useNativeSessionStore.getState().sessions
+  const session = { state: 'barrier', editable: true, descriptors: [{ asset_id: rPanel.fileId }] } as typeof priorSessions[string]
+  useNativeSessionStore.setState({ sessions: { r: session } })
+  onTestFinished(() => useNativeSessionStore.setState({ sessions: priorSessions }))
+  const rManifest = {
+    ...manifest(),
+    elements: [
+      { ...el('axis.x.bottom.title', 'axis_label', [{ prop: 'fontfamily', type: 'enum', value: 'sans-serif', installed_family: true }]), identity: 'r1:t' },
+      // 图例条目：适配器没有字体入口
+      el('legend.right.1.entry.1.2', 'legend_text', [{ prop: 'color', type: 'color', value: '#000000' }]),
+    ],
+  }
+  const record = { ...styleRecord, data: { element: { axis_label: { fontfamily: 'Times New Roman' }, legend_text: { fontfamily: 'Times New Roman' } }, pt_basis: 'page' } }
+  useProfileStore.setState({ styles: [record as never], save: async () => record as never })
+  resetStyleBindingSession()
+  s().commit(literal('混排'), (doc) => {
+    doc.objects.push(rPanel)
+    doc.style = { id: record.id, snapshot: record.data }
+  })
+  seedExactRender(rPanel, rManifest as never)
+  useSelectionStore.getState().clear()
+  await mount()
+  const note = () => container.querySelector('[data-style-native-gaps]')
+  expect(note()?.textContent).toBe('R 图形中有 1 处文字未能应用画布样式，悬停可查看详情。')
+  await act(async () => {
+    useNativeSessionStore.setState({ sessions: { r: { ...session, state: 'ended', editable: false } } })
+  })
+  expect(note()?.textContent).toBe('1 张 R 图已结束运行，请重新「用 R 运行」以应用样式。')
+})
+
+describe('R 图样式说明（#2902 Codex 两条 P2）', () => {
+  const rPanelOf = (id: string, x = 0): PanelObject => ({
+    ...panel, id, fileId: `runtime:${id}`, fileKind: 'runtime', script: `${id}.R`, w: 64, h: 48, x,
+    source: { script: `${id}.R`, entry: '__main__', stem: 'plot', captureSource: 'ggplot2', sizeMm: [80, 60], fingerprint: 'source' },
+  })
+  const legendOnlyColor = () => ({
+    ...manifest(),
+    elements: [el('legend.right.1.entry.1.2', 'legend_text', [{ prop: 'color', type: 'color', value: '#000000' }])],
+  })
+  const sessionFor = (ids: string[], extra: Record<string, unknown> = {}) =>
+    ({ state: 'barrier', editable: true, descriptors: ids.map((asset_id) => ({ asset_id })), ...extra }) as unknown as ReturnType<typeof useNativeSessionStore.getState>['sessions'][string]
+
+  async function setup(
+    panels: PanelObject[],
+    legendProps: Record<string, string | number>,
+    sessions: Record<string, unknown>,
+    renderFor: PanelObject[],
+  ) {
+    await seed(panel, manifest())
+    const prior = useNativeSessionStore.getState().sessions
+    useNativeSessionStore.setState({ sessions: sessions as never })
+    onTestFinished(() => {
+      useNativeSessionStore.setState({ sessions: prior })
+      useRenderStore.setState({ inconsistent: {} })
+    })
+    const record = { ...styleRecord, data: { element: { legend_text: legendProps }, pt_basis: 'page' } }
+    useProfileStore.setState({ styles: [record as never], save: async () => record as never })
+    resetStyleBindingSession()
+    s().commit(literal('混排'), (doc) => {
+      doc.objects.push(...panels)
+      doc.style = { id: record.id, snapshot: record.data }
+    })
+    for (const p of renderFor) seedExactRender(p, legendOnlyColor() as never)
+    useSelectionStore.getState().clear()
+    await mount()
+  }
+  const note = () => container.querySelector('[data-style-native-gaps]')
+
+  it('会话还在跑、等首次渲染、刚收到新覆盖：都不说「已结束运行」；会话真正结束才说', async () => {
+    const r = rPanelOf('r-wait')
+    // 活会话 + 还没有精确渲染（等首次渲染 / 刚收到新覆盖）
+    await setup([r], { fontfamily: 'Times New Roman' }, { r: sessionFor([r.fileId]) }, [])
+    expect(note()).toBeNull()
+    // 活会话暂不可编辑（running）：有精确渲染也用不上，但会话没结束
+    await act(async () => {
+      useNativeSessionStore.setState({ sessions: { r: sessionFor([r.fileId], { editable: false }) } })
+    })
+    expect(note()).toBeNull()
+    // 活会话 + 渲染与脚本不一致（inconsistent）
+    await act(async () => {
+      useNativeSessionStore.setState({ sessions: { r: sessionFor([r.fileId]) } })
+      useRenderStore.setState({ inconsistent: { [r.fileId]: true } })
+    })
+    expect(note()).toBeNull()
+    // 会话真正结束
+    await act(async () => {
+      useRenderStore.setState({ inconsistent: {} })
+      useNativeSessionStore.setState({ sessions: { r: sessionFor([r.fileId], { state: 'ended', editable: false }) } })
+    })
+    expect(note()?.textContent).toBe('1 张 R 图已结束运行，请重新「用 R 运行」以应用样式。')
+  })
+
+  it('两张 R 图的同名图例项缺同一字体属性：显示 2 处、悬停说明只列一行', async () => {
+    const a = rPanelOf('ra'), b = rPanelOf('rb', 70)
+    await setup([a, b], { fontfamily: 'Times New Roman' }, { s: sessionFor([a.fileId, b.fileId]) }, [a, b])
+    expect(note()?.textContent).toBe('R 图形中有 2 处文字未能应用画布样式，悬停可查看详情。')
+    expect(note()?.getAttribute('title')?.split('\n')).toHaveLength(1)
+  })
+
+  it('一个元素缺多个属性：只算 1 处，悬停说明列出每个属性', async () => {
+    const a = rPanelOf('ra')
+    await setup([a], { fontfamily: 'Times New Roman', fontsize: 9 }, { s: sessionFor([a.fileId]) }, [a])
+    expect(note()?.textContent).toBe('R 图形中有 1 处文字未能应用画布样式，悬停可查看详情。')
+    expect(note()?.getAttribute('title')?.split('\n')).toHaveLength(2)
+  })
 })
 
 describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定后改值 = 改样式本身', () => {

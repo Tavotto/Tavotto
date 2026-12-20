@@ -415,8 +415,17 @@ class XlsxBook:
         cur_no = 0
         last_no = 0
         next_col = 0
+        merges: list[tuple[int, int, int]] = []
         for ev, el in _iter_xml(data):
             tag = _local(el.tag)
+            if tag == "mergeCell" and ev == "end":
+                # 合并单元格（`B2:D2`）：只记同一行里横向的，`(工作表行号, 起列, 止列)`（列 0 起）；写错的、跨行的忽略。读表本身不用它
+                a, _sep, b = (el.get("ref") or "").partition(":")
+                r1, r2, c1, c2 = _row_index(a), _row_index(b), _col_index(a), _col_index(b)
+                if None not in (r1, c1, c2) and r1 == r2 and c1 < c2:
+                    merges.append((r1, c1, c2))
+                el.clear()
+                continue
             if ev == "start":
                 if tag == "row":
                     cur, next_col = {}, 0
@@ -447,6 +456,8 @@ class XlsxBook:
         width = max((max(r) + 1 for r in rows), default=0)
         #: 与返回的行逐项对应的工作表行号（人看到的行号：全空行被丢掉，所以不是下标 + 1）
         self.row_numbers = numbers
+        #: 这张表里同一行横向合并的单元格 `(工作表行号, 起列, 止列)`：只给「表头有两层」的判读用（`ai_data_figure.xlsx_layers`）
+        self.merges = merges
         return [[r.get(c, "") for c in range(width)] for r in rows]
 
     def _cell_text(

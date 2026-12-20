@@ -2,6 +2,7 @@ import { memo, useCallback, type ReactNode, useEffect, useLayoutEffect, useMemo,
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '@/i18n/react'
 import { useRenderProgress } from '@/hooks/useRenderProgress'
+import { BuildProgressList } from './BuildProgressList'
 import { t as translate } from '@/i18n'
 import {
   ChartLine,
@@ -264,6 +265,16 @@ function rowLabel(el: ManifestElement): string {
  * 如 playground 的侧栏：上面没有标题行，搜索行四周自己留边）。2026-10-07 设计审计 §10.3。
  */
 export function ElementTree({ chrome = 'drawer' }: { chrome?: 'drawer' | 'bare' } = {}) {
+  return (
+    <>
+      {/* 首次构建的进度只在抽屉里说一次（列表顶部）；别处借用（bare）不带 */}
+      {chrome === 'drawer' && <BuildProgressList />}
+      <ElementTreeBody chrome={chrome} />
+    </>
+  )
+}
+
+function ElementTreeBody({ chrome }: { chrome: 'drawer' | 'bare' }) {
   const elementPanelId = useUiStore((s) => s.elementPanelId)
   const selectedIds = useSelectionStore((s) => s.ids)
   const objects = useDocumentStore((s) => s.doc.objects)
@@ -295,8 +306,9 @@ export function ElementTree({ chrome = 'drawer' }: { chrome?: 'drawer' | 'bare' 
     const editable = objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
     if (editable.length === 0) {
       return (
-        // 画布上一张可编辑的图都没有：纯占位，不配动作（起步动作只有画布中央的「添加图」，审计 T03）
-        <EmptyLine title={et('noEditableHint')}>{et('noEditableTitle')}</EmptyLine>
+        // 画布上一张可编辑的图都没有：纯占位，不配动作（起步动作只有画布中央的「添加图」，审计 T03）。
+        // 整屏的空，与下面「选中一张」同一种形态（2026-12-17 用户：一行小灰字像草稿）
+        <EmptyState art="pencil" title={et('noEditableTitle')} data-element-tree-no-editable />
       )
     }
     return (
@@ -319,7 +331,7 @@ export function ElementTree({ chrome = 'drawer' }: { chrome?: 'drawer' | 'bare' 
     return <BackgroundChoice key={`${panel.id} ${renderKeyOf(panel)}`} panel={panel} />
   }
 
-  // 「需要渲染一次」也是一种空态：抽屉里的空态只有 `EmptyLine` 一种形态（列表顶部一行灰字 + 一个文字动作，UI 2.0 第二轮 09）。
+  // 「需要渲染一次」是列表顶部的状态，不是整屏的空：一行灰字 + 一个文字动作（`EmptyLine`，UI 2.0 第二轮 09）。
   // 渲染中把动作换成一句现状
   if (!manifest) {
     return <UnbuiltTree panel={panel} rendering={rendering} />
@@ -351,6 +363,8 @@ function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: bool
       </EmptyLine>
     )
   }
+  // 首次构建的进度由抽屉顶部的「正在准备图」说（`BuildProgressList`），这里不再重复长句
+  if (progress.active && progress.first) return null
   return (
     <EmptyLine
       data-render-progress={progress.active ? progress.phase : undefined}

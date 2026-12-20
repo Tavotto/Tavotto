@@ -1,0 +1,845 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "id": "PX-01",
+   "title": "eLife 64045 Figure 2：The utilization of DMSP by Psychrobacter sp. D2 and the putative DMSP-catabolizing gene cluster in ",
+   "source": {
+    "doi": "10.7554/eLife.64045",
+    "article": "A novel ATP dependent dimethylsulfoniopropionate lyase in bacteria that releases dimethyl sulfide and acryloyl-CoA",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/64045/elife-64045-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-64045-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-64045-fig2-data1-v2.xlsx",
+    "sheet": "Fig. 2A"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "replicate_columns"
+   ],
+   "author_chart": "growth curves, mean ± SD error bars, 4 carbon sources",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "line_points",
+     "line_err"
+    ],
+    "replicates": true
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:M15",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "Time(h)",
+    "groups": [
+     "DMSP",
+     "Sodium pyruvate",
+     "Acrylate",
+     "No carbon"
+    ],
+    "replicates_per_group": 3,
+    "not_y": [
+     "Time"
+    ]
+   }
+  },
+  {
+   "id": "PX-02",
+   "title": "eLife 64045 Figure 3—figure supplement 5：The effects of potential inhibitors on the enzymatic activity of DddX.",
+   "source": {
+    "doi": "10.7554/eLife.64045",
+    "article": "A novel ATP dependent dimethylsulfoniopropionate lyase in bacteria that releases dimethyl sulfide and acryloyl-CoA",
+    "figure": "Figure 3—figure supplement 5",
+    "file_url": "https://cdn.elifesciences.org/articles/64045/elife-64045-fig11-data11-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-64045-fig11-data11-v2.xlsx",
+   "pick": {
+    "table": "elife-64045-fig11-data11-v2.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "groups_in_rows",
+    "replicates_in_columns",
+    "sparse_header"
+   ],
+   "author_chart": "bars of relative activity (mean ± SD, n=3) per inhibitor condition",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:D8",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "groups": [
+     "Control (DddX)",
+     "1mM  SA",
+     "2mM  SA",
+     "5mM  SA",
+     "1mM SP",
+     "2mM SP",
+     "5mM SP"
+    ],
+    "replicates_per_group": 3
+   }
+  },
+  {
+   "id": "PX-03",
+   "title": "eLife 65091 Figure 5：Actinomycin X2 (ActX2), filipins (Fil), nactins (Nac), and STA-21 display both synergistic (A, B) a",
+   "source": {
+    "doi": "10.7554/eLife.65091",
+    "article": "Multiple lineages of Streptomyces produce antimicrobials within passalid beetle galleries across eastern North America",
+    "figure": "Figure 5",
+    "file_url": "https://cdn.elifesciences.org/articles/65091/elife-65091-fig5-data1-v1.xlsx",
+    "license": "CC0-1.0"
+   },
+   "file": "elife-65091-fig5-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-65091-fig5-data1-v1.xlsx",
+    "sheet": "Figure 5 - Source Data 1"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "many_groups"
+   ],
+   "author_chart": "bars mean + SD with points, 20 compounds, n=7",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A3:U11",
+    "header_rows": [
+     3,
+     4
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "2F-1",
+     "2F-2",
+     "4F",
+     "15S",
+     "20S",
+     "15A-1",
+     "15A-2",
+     "15N-1",
+     "15N-2",
+     "2F + 15S",
+     "2F + 15A",
+     "2F + 15N",
+     "15S + 15A",
+     "15S + 15N",
+     "15N + 15A",
+     "4F + 20S",
+     "4F + 15N",
+     "2F + 20S",
+     "20S + 15A",
+     "20S + 15N"
+    ],
+    "replicates_per_group": 7,
+    "replicate_index": "A:Replicates",
+    "not_y": [
+     "Replicates"
+    ]
+   }
+  },
+  {
+   "id": "PX-04",
+   "title": "eLife 63104 Figure 4：Analysis of mitochondrial proteome reveal disparate expression of ANT isoforms in leukemia.",
+   "source": {
+    "doi": "10.7554/eLife.63104",
+    "article": "Intrinsic OXPHOS limitations underlie cellular bioenergetics in leukemia",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/63104/elife-63104-fig4-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63104-fig4-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-63104-fig4-data1-v2.xlsx",
+    "sheet": "Figure 4A"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "values_split_by_category",
+    "two_row_header",
+    "long_table"
+   ],
+   "author_chart": "volcano plot (log2 FC vs −log10 P), points coloured by significance class",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:E893",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "Log2 FC",
+    "groups": [
+     "Non-Shared",
+     "q < 0.01",
+     "q > 0.01"
+    ],
+    "label": "A:Gene",
+    "not_y": [
+     "Gene",
+     "Log2 FC"
+    ]
+   }
+  },
+  {
+   "id": "PX-05",
+   "title": "eLife 63104 Figure 4：Analysis of mitochondrial proteome reveal disparate expression of ANT isoforms in leukemia.",
+   "source": {
+    "doi": "10.7554/eLife.63104",
+    "article": "Intrinsic OXPHOS limitations underlie cellular bioenergetics in leukemia",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/63104/elife-63104-fig4-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63104-fig4-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-63104-fig4-data1-v2.xlsx",
+    "sheet": "Figure 4C"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "names_in_first_column"
+   ],
+   "author_chart": "heatmap, proteins × samples (3 cell types × 5 replicates)",
+   "task": "pattern_in_matrix",
+   "expect": {
+    "acceptable_top": [
+     "heatmap"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:U27",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "matrix",
+    "x": null,
+    "row_label": "A",
+    "groups": [
+     "PBMC",
+     "HL-60",
+     "KG-1",
+     "MV-4-11"
+    ],
+    "replicates_per_group": 5,
+    "empty_cols": [
+     "P"
+    ]
+   }
+  },
+  {
+   "id": "PX-06",
+   "title": "eLife 64901 Figure 2：Intracellular density varies across the cell cycle.",
+   "source": {
+    "doi": "10.7554/eLife.64901",
+    "article": "Variations of intracellular density during the cell cycle arise from tip-growth regulation in fission yeast",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/64901/elife-64901-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-64901-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-64901-fig2-data1-v2.xlsx",
+    "sheet": "Fig2BCD_CellCycle"
+   },
+   "discipline": "biophysics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "blank_separator_columns",
+    "mean_sd_pairs",
+    "units_in_header"
+   ],
+   "author_chart": "three panels: volume, density, mass vs relative cell-cycle position, mean ± SD",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "trend_facets",
+     "line_err"
+    ],
+    "x": "Rel. cell cycle"
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:I21",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "Rel. cell cycle",
+    "separators": [
+     "D",
+     "G"
+    ],
+    "err": {
+     "B:Mean volume (µm3)": "C:STD",
+     "E:Mean density (mg/ml)": "F:STD",
+     "H: Mean mass (pg)": "I:STD"
+    },
+    "not_y": [
+     "STD"
+    ]
+   }
+  },
+  {
+   "id": "PX-07",
+   "title": "eLife 66582 Figure 2：The hypertrophic response of WT and Trpm4 cKO mice to TAC-induced LV pressure overload.",
+   "source": {
+    "doi": "10.7554/eLife.66582",
+    "article": "The Ca2+-activated cation channel TRPM4 is a positive regulator of pressure overload-induced cardiac hypertrophy",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/66582/elife-66582-fig2-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-66582-fig2-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-66582-fig2-data1-v1.xlsx",
+    "sheet": "A"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "groups_in_rows",
+    "two_row_header",
+    "blank_separator_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "bars + points, genotype × surgery (sham / TAC), n=6–7",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:O3",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "WT",
+     "Trpm4 cKO"
+    ],
+    "groups": [
+     "Sham",
+     "TAC"
+    ],
+    "separators": [
+     "H"
+    ]
+   }
+  },
+  {
+   "id": "PX-08",
+   "title": "eLife 66582 Figure 1：TRPM4 expression was downregulated in response to left ventricular (LV) pressure overload.",
+   "source": {
+    "doi": "10.7554/eLife.66582",
+    "article": "The Ca2+-activated cation channel TRPM4 is a positive regulator of pressure overload-induced cardiac hypertrophy",
+    "figure": "Figure 1",
+    "file_url": "https://cdn.elifesciences.org/articles/66582/elife-66582-fig1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-66582-fig1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-66582-fig1-data1-v1.xlsx",
+    "sheet": "A"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "groups_in_rows",
+    "two_row_header",
+    "blank_separator_columns",
+    "unequal_n",
+    "multi_sheet"
+   ],
+   "author_chart": "bars + points, sham vs TAC at 2 d and 14 d, unequal n",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:N3",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "WT-2d-LV",
+     "WT-14d-LV"
+    ],
+    "groups": [
+     "Sham",
+     "TAC"
+    ],
+    "separators": [
+     "H"
+    ]
+   }
+  },
+  {
+   "id": "PX-09",
+   "title": "eLife 66031 Figure 2：Ovule primordium morphogenesis involves domain-specific cell division and anisotropic cell growth.",
+   "source": {
+    "doi": "10.7554/eLife.66031",
+    "article": "Organ geometry channels reproductive cell fate in the Arabidopsis ovule primordium",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/66031/elife-66031-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-66031-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-66031-fig2-data1-v2.xlsx",
+    "sheet": "Figure 2A-B; Table 1_raw data"
+   },
+   "hint": "total number of cells per ovule across stages",
+   "discipline": "biology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "long_table",
+    "multi_sheet",
+    "ordered_categories"
+   ],
+   "author_chart": "mean cell number per ovule by developmental stage",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "line_band",
+     "line_points",
+     "violin_points"
+    ],
+    "y": [
+     "total number of cells"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:I93",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "ovule stage",
+    "label": "A:image ID",
+    "err": {
+     "E:mean cell volume": "F:sd cell volume"
+    },
+    "not_y": [
+     "image ID"
+    ]
+   }
+  },
+  {
+   "id": "PX-10",
+   "title": "eLife 66031 Figure 2：Ovule primordium morphogenesis involves domain-specific cell division and anisotropic cell growth.",
+   "source": {
+    "doi": "10.7554/eLife.66031",
+    "article": "Organ geometry channels reproductive cell fate in the Arabidopsis ovule primordium",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/66031/elife-66031-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-66031-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-66031-fig2-data1-v2.xlsx",
+    "sheet": "Figure 2C_Table_graphs"
+   },
+   "discipline": "biology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "mean_sd_pairs",
+    "summary_table",
+    "multi_sheet"
+   ],
+   "author_chart": "ovule width / height / ratio by stage, mean ± SD",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "line_err",
+     "trend_facets"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:H7",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "stage",
+    "err": {
+     "B:width · mean": "C:width · std",
+     "D:height · mean": "E:height · std",
+     "F:h:w ratio · mean": "G:h:w ratio · std"
+    },
+    "count": "H:n",
+    "not_y": [
+     "std",
+     "n"
+    ]
+   }
+  },
+  {
+   "id": "PX-11",
+   "title": "eLife 63021 Figure 4：The 5′-untranslated region (5′-UTR) point mutation impairs association of FGF13 mRNA with ribosomes",
+   "source": {
+    "doi": "10.7554/eLife.63021",
+    "article": "5'-UTR SNP of FGF13 causes translational defect and intellectual disability",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/63021/elife-63021-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63021-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-63021-fig4-data1-v1.xlsx",
+    "sheet": "Figure 4B"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "leading_blank_column"
+   ],
+   "author_chart": "line profiles across polysome fractions, WT vs Mut for two genes",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "B5:F21",
+    "header_rows": [
+     5
+    ],
+    "interpretation": "plain",
+    "x": "Fraction #",
+    "groups": [
+     "WT-FGF13",
+     "Mut-FGF13",
+     "WT-GAPDH",
+     "Mut-GAPDH"
+    ]
+   }
+  },
+  {
+   "id": "PX-12",
+   "title": "eLife 63021 Figure 4：The 5′-untranslated region (5′-UTR) point mutation impairs association of FGF13 mRNA with ribosomes",
+   "source": {
+    "doi": "10.7554/eLife.63021",
+    "article": "5'-UTR SNP of FGF13 causes translational defect and intellectual disability",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/63021/elife-63021-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63021-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-63021-fig4-data1-v1.xlsx",
+    "sheet": "Figure 4C"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "leading_blank_column",
+    "side_note_block"
+   ],
+   "author_chart": "bars + points per group (WT / Mut × FGF13 / GAPDH), one value per mouse",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "B5:F11",
+    "header_rows": [
+     5
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "WT-FGF13",
+     "Mut-FGF13",
+     "WT-GAPDH",
+     "Mut-GAPDH"
+    ],
+    "replicates_per_group": 6,
+    "replicate_index": "B:Mouse #",
+    "blocks": [
+     "I5:N13"
+    ],
+    "not_y": [
+     "Mouse",
+     "P value",
+     "Statistics"
+    ]
+   }
+  },
+  {
+   "id": "PX-13",
+   "title": "eLife 66031 Figure 6：SMC singleness is progressively resolved during primordium growth.",
+   "source": {
+    "doi": "10.7554/eLife.66031",
+    "article": "Organ geometry channels reproductive cell fate in the Arabidopsis ovule primordium",
+    "figure": "Figure 6",
+    "file_url": "https://cdn.elifesciences.org/articles/66031/elife-66031-fig6-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-66031-fig6-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-66031-fig6-data1-v2.xlsx",
+    "sheet": "Figure 6A-C and Fig6 Supp 1A"
+   },
+   "discipline": "biology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "two_row_header",
+    "stats_columns",
+    "summary_table"
+   ],
+   "author_chart": "percentage of class B ovules per stage and genotype with SE",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "line_err"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A7:AE13",
+    "header_rows": [
+     7,
+     8
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "Col",
+     "Ws.4",
+     "lue1 (Col-0)",
+     "mad5 (Col-0)",
+     "bot1.7 (Ws.4)"
+    ],
+    "groups": [
+     "0-II",
+     "0-III",
+     "1-I",
+     "1-II",
+     "2-I",
+     "2-II"
+    ],
+    "value": "Class B",
+    "err": {
+     "Class B": "SE"
+    },
+    "count": "n",
+    "blocks": [
+     "A16:F24"
+    ],
+    "not_y": [
+     "SE",
+     "p-value",
+     "Plants",
+     " · n"
+    ]
+   }
+  },
+  {
+   "id": "PX-14",
+   "title": "eLife 64901 Figure 6：An intracellular density gradient negatively correlates with tip growth in S. pombe.",
+   "source": {
+    "doi": "10.7554/eLife.64901",
+    "article": "Variations of intracellular density during the cell cycle arise from tip-growth regulation in fission yeast",
+    "figure": "Figure 6",
+    "file_url": "https://cdn.elifesciences.org/articles/64901/elife-64901-fig6-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-64901-fig6-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-64901-fig6-data1-v2.xlsx",
+    "sheet": "Fig6_PoleGrowthDensity"
+   },
+   "discipline": "biophysics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "multi_block_side_by_side",
+    "title_row",
+    "long_table"
+   ],
+   "author_chart": "6B: histogram of density difference between cell ends (first block)",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "hist",
+     "density",
+     "ecdf",
+     "box_points_single"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:A2215",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "blocks": [
+     "D2:H80",
+     "J2:K93",
+     "M2:N91"
+    ]
+   }
+  },
+  {
+   "id": "PX-15",
+   "title": "eLife 63104 Figure 4：Analysis of mitochondrial proteome reveal disparate expression of ANT isoforms in leukemia.",
+   "source": {
+    "doi": "10.7554/eLife.63104",
+    "article": "Intrinsic OXPHOS limitations underlie cellular bioenergetics in leukemia",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/63104/elife-63104-fig4-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63104-fig4-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-63104-fig4-data1-v2.xlsx",
+    "sheet": "Figure 4D"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "three_row_header",
+    "ragged_columns"
+   ],
+   "author_chart": "bars + points per protein, PBMC vs leukemia",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A2:F19",
+    "header_rows": [
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "ANT1",
+     "ANT2",
+     "ANT3"
+    ],
+    "subgroups": [
+     "PBMC",
+     "Leukemia"
+    ],
+    "ragged": true
+   }
+  }
+ ]
+}

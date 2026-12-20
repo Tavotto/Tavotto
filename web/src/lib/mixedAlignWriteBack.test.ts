@@ -15,7 +15,8 @@ import { collectPanelAnnotations, annotationsBlocked } from '@/lib/writeBackAnno
 import { applyMixedAlign } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
-import { emptyProject, type PanelObject, type TextObject } from '@/types/document'
+import { type PanelObject, type TextObject } from '@/types/document'
+import { oldProject } from '@/test/oldProject'
 
 const panel = (over: Partial<PanelObject> = {}): PanelObject => ({
   id: 'p1',
@@ -51,7 +52,7 @@ const note = (over: Partial<TextObject> = {}): TextObject => ({
 beforeEach(async () => {
   localStorage.clear()
   useRenderStore.setState({ render: async () => {} })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_mixed')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_mixed')
 })
 
 describe('annotationAlignEntries', () => {

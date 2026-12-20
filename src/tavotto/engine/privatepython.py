@@ -968,7 +968,7 @@ def _provision_attempt(source: PythonSource, job: _Inflight) -> str:
         if origin == ORIGIN_BUNDLED:
             extracted = _extract_bundle(archive, staging, source)
         else:
-            extracted = _extract(archive, staging, source)
+            extracted = _extract(archive, staging, source, job=job)
         _check_abort(job)
         python = extracted / source.python_rel
         _assert_under(python, root_dir())
@@ -1299,11 +1299,46 @@ def _extract_bundle(archive: Path, staging: Path, source: PythonSource) -> Path:
         raise _write_failed("snapshot", exc, "包内归档快照写入失败") from exc
 
 
-def _extract(archive: Path, staging: Path, source: PythonSource, *, fileobj=None) -> Path:
+def _open_archive(archive: Path, job: _Inflight | None):
+    """打开校验过的归档；共享冲突按 `SHARING_RETRY_DELAYS_S` 有界重试，等待可被取消打断。
+
+    Windows 上另一个进程把同一份归档 `os.replace` 到这个名字上、或杀软正在扫它时，打开会短暂地被拒。那不是归档坏了：
+    不等就报 `private_python_invalid_archive`，而对方还没解完、最终目录不在，`_provision_once` 的收敛也接不住（#2800）。"""
+    for delay in SHARING_RETRY_DELAYS_S:
+        try:
+            return archive.open("rb")
+        except OSError as exc:
+            if not _is_sharing_conflict(exc):
+                raise
+            LOG.warning(
+                "私有 Python 归档暂时打不开，稍后重试（%s，winerror=%s，errno=%s）",
+                logsafe.known(type(exc).__name__, _OS_ERROR_NAMES),
+                getattr(exc, "winerror", None),
+                getattr(exc, "errno", None),
+            )
+        if job is None:
+            time.sleep(delay)
+        else:
+            job.abort.wait(delay)
+            _check_abort(job)
+    return archive.open("rb")
+
+
+def _extract(
+    archive: Path,
+    staging: Path,
+    source: PythonSource,
+    *,
+    fileobj=None,
+    job: _Inflight | None = None,
+) -> Path:
     """解到 staging；**每个成员先过 `_validate_member`**，再交给 `tarfile`（有 `data` 过滤器就用）。"""
     root = source.archive_root
+    opened = None
     try:
-        with tarfile.open(None if fileobj is not None else archive, "r:gz", fileobj=fileobj) as tar:
+        if fileobj is None:
+            fileobj = opened = _open_archive(archive, job)
+        with tarfile.open(None, "r:gz", fileobj=fileobj) as tar:
             members = tar.getmembers()
             for m in members:
                 _validate_member(m, root)
@@ -1320,6 +1355,9 @@ def _extract(archive: Path, staging: Path, source: PythonSource, *, fileobj=None
         raise ProvisionError(ERROR_INVALID_ARCHIVE, f"归档解不开: {exc}") from exc
     except OSError as exc:
         raise ProvisionError(ERROR_INVALID_ARCHIVE, f"归档读不了: {exc}") from exc
+    finally:
+        if opened is not None:
+            opened.close()
     extracted = staging / root
     if not extracted.is_dir():
         raise ProvisionError(ERROR_INVALID_ARCHIVE, "归档里没有预期的顶层目录", root=root)

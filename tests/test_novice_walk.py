@@ -112,6 +112,22 @@ def test_run_to_figure_starts_at_the_last_action_before_the_figure():
     assert nw.metrics(0.0, net, [], [])["run_to_figure_s"] == 5.0
 
 
+def test_figures_from_add_selected_and_data_figure_paths_count():
+    # 「添加所选图」：准备会话跑完后取运行时图，不经过 /api/engine/render；数据出图：候选缩略图
+    net = [
+        _net(5, "/api/engine/preparation-sessions/:id/actions"),
+        _net(8, "/api/runtime/preview"),  # POST 是登记，不算出图
+        _net(9, "/api/figure-preview"),  # 整页快照，不算出图
+        _net(10, "/api/runtime/preview", method="GET"),
+        _net(20, "/api/ai/data-figure/thumbnail/:id", method="GET"),
+        _net(21, "/api/ai/data-figure/thumbnail/:id", status=422, method="GET"),
+    ]
+    m = nw.metrics(0.0, net, [], [])
+    assert m["first_figure_s"] == 10.0 and m["run_to_figure_s"] == 5.0
+    assert (m["render_ok"], m["render_failed"]) == (2, 1)
+    assert m["figure_via"] == ["data_figure", "runtime"]
+
+
 def test_metrics_without_any_figure_say_so():
     m = nw.metrics(0.0, [], [], [])
     assert m["first_figure_s"] is None and m["run_to_figure_s"] is None and m["executions"] == 0
@@ -169,3 +185,25 @@ def test_task_files_stay_out_of_the_shared_kit():
         for rel, text in files.items():
             if rel.endswith(".py"):
                 compile(text, rel, "exec")
+
+
+def test_exports_are_kept_out_of_the_isolated_directory(tmp_path):
+    """导出文件只写在随任务删掉的隔离环境里；留存只认任务期间新出现、路径带 export 的文件，不动判定。"""
+    project = tmp_path / "project"
+    (project / "tavottofile" / "export").mkdir(parents=True)
+    (project / "bars.py").write_text("x", encoding="utf-8")
+    old = project / "tavottofile" / "export" / "old.pdf"
+    old.write_bytes(b"old")
+    before = nw.snapshot_files(project)
+    (project / "tavottofile" / "export" / "bars.pdf").write_bytes(b"%PDF")
+    (project / "tavottofile" / "export" / "bars.png").write_bytes(b"png")
+    (project / "growth_curve.pdf").write_bytes(b"script output, not an export")
+    dest = tmp_path / "out" / "exports" / "edit-and-export"
+    kept = nw.keep_exports(project, before, dest)
+    assert sorted(a["name"] for a in kept) == ["bars.pdf", "bars.png"]
+    assert (dest / "bars.pdf").read_bytes() == b"%PDF"
+    assert (
+        next(a for a in kept if a["name"] == "bars.pdf")["path"]
+        == "exports/edit-and-export/bars.pdf"
+    )
+    assert nw.keep_exports(project, nw.snapshot_files(project), dest) == []

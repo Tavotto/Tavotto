@@ -48,7 +48,7 @@ ACL 之外 Rust 端再查一道（`rescue::decide`）：窗口 label 必须是 `
 **引擎没握手且安装文件缺 / 读不了时也重装（TVD-MHQJ 增补，2026-11-18）**：Windows Lab 实测（0.21.2）杀软隔离或锁住 `_internal` 里一个 `.pyd`，
 PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标记，三个布尔值的 `install_files` 照样全真；窗口化 bootloader 再弹英文
 「Unhandled exception in script」，不关就是握手超时，关掉是退出码 1 的 `sidecar_exited`。所以：① 构建时在 sidecar 目录写安装文件清单
-`install-files.txt`（`scripts/build_desktop.py::write_install_manifest`，只记相对路径不记大小——签名改字节；格式两侧读
+`install-files.txt`（`scripts/build_desktop.py::write_install_manifest`，每个文件一行相对路径；签名会改字节的 exe / dll 不记大小，数据文件另带摘要见下「内容核对」；格式两侧读
 `tests/golden/desktop_install_manifest.json`）；② `sidecar_exited` / `sidecar_timeout`（`rescue::install_check_applies`）后壳逐项核对
 （`sidecar/install_check.rs`，有缺 = `missing` 优先于打不开 = `unreadable`，清单不在 / 写坏 / 超过 10 秒 = `unknown`），结论进 `FailureInfo.install_check`
 与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 同 `sidecar_spawn_failed`
@@ -69,6 +69,13 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 `spawn_hint` 对占用、访问拒绝、安全软件标记和策略限制分别给出 `busy`、`denied`、`flagged`、`policy`，
 这四类不再允许同版本重装。仅文件缺失、损坏及未能归因的失败保留原有重装入口。更新通道不可用也显示对应原因。
 未经用户操作不下载、不发送诊断，不建议用户关闭安全软件或添加信任例外。
+
+**内容核对（TVD-T56B 增补，2026-12-19，维护者裁决）**：1.0.2 上有一份包是 `intact` + `other`：引擎在导入期以未处理异常退出，救援页只有「重新启动」。
+实测把导入期要读的包内 JSON 清零或截断，得到的正是这组事实（文件在、也读得了，只是内容坏了）；那位用户是不是这个原因没有证据。
+清单升到 v2：启动期引擎要读、且发行链签名不改字节的文件（`_internal/base_library.zip` 与 `_internal/tavotto/` 下的 `.json`，判据 `build_desktop.manifest_hashes_content`）
+在路径后带 TAB + sha256，`install_check` 在「缺」「读不了」都排除之后比内容，对不上 = `corrupted` → `reinstall_reason` 为 `damaged`（复用已有正文与按钮，不看出错类别）。
+不给全部文件记摘要：签名会改 exe / dll，而核对在启动失败后当场跑、有 10 秒上限。exe 里的字节码归档与原生库内容坏了仍核不出来。
+「导入期读了哪些数据文件」由 `tests/test_install_manifest.py` 用审计钩子实量，漏一个就红。
 
 ### 四、重新尝试 = 重启整个应用
 
@@ -100,6 +107,9 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
   Windows 冻结产物的运行时钩子在写堆栈之前往 fd 2 写独占一行的 `TAVOTTO_STARTUP_ERROR=<类别>`（`startupphase.mark_error`，只在 `--desktop-sidecar` 下；分类模块装载不了时写 `other`），
   壳与启动阶段同一读法取本次新增部分里最后一个合法标记。堆栈本身在入口改道之后进 app.log，不进包。钩子只装在 Windows，所以壳只在 Windows 上收集
   （`sidecar::startup_error::collected_here`），别的平台为 `null`——那里「没有标记」说明不了任何事。闭集两侧读 `tests/golden/desktop_startup_error.json`。
+  `failure.startup_error_detail`（TVD-T56B 增补，2026-12-19，维护者裁决）是同一次异常的细节，`null` 或四项：`exception`（内置异常类名，闭集；自定义类取最近的内置基类，
+  沿显式 cause 走到底）、`winerror`、`errno`（0–99999，别的为 `null`）、`module`（回溯里离出错点最近的 Tavotto 自家模块名，形状固定）。钩子在类别行之后另写一行
+  `TAVOTTO_STARTUP_ERROR_DETAIL=…`，壳逐项核形状，一项不合就整行不要；新的类别行使旧细节作废；类别为 `none` / `null` 时没有细节。异常原文、路径、别家模块名都不在。
   error.html 的 `msg` / `log` 只显示、不进任何 invoke 参数；
   不读项目目录、不依赖 Python；stderr、日志路径、nonce、token、环境变量、堆栈都不在。
 * **协议**：与引擎 `diagsend.py` 同一套外层协议——`init`（`client_request_id` = 每次新生成的 UUIDv4）→ multipart 上传（字段按服务端顺序、文件字段最后）→ `complete`

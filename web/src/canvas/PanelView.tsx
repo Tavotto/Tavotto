@@ -58,6 +58,7 @@ import {
   renderKeyOf,
   activeRenderKey,
   hasRenderVariant,
+  isFirstBuild,
   previewRenderForProject,
   rejectArtifactRenders,
   useExactPanelManifest,
@@ -1369,7 +1370,6 @@ const NATIVE_BADGE = {
 /** 角标的内容。`hint` 只有需要解释的那一档才有（tooltip） */
 type BadgeInfo = {
   tone: 'busy' | 'error' | 'stale' | 'info'
-  cold: boolean
   text: string
   hint?: string
   /** 角标上唯一的动作钮（目前只有「运行已结束」那档的「重新运行」） */
@@ -1413,7 +1413,7 @@ function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
   const chipRef = useRef<HTMLSpanElement>(null)
   const [compact, setCompact] = useState(false)
   const natural = useRef<{ key: string; w: number } | null>(null)
-  const key = shown ? `${shown.tone}|${shown.text}|${shown.redraw ? 1 : 0}|${shown.rerun ? 1 : 0}|${shown.hint ? 1 : 0}|${shown.cold ? 1 : 0}` : ''
+  const key = shown ? `${shown.tone}|${shown.text}|${shown.redraw ? 1 : 0}|${shown.rerun ? 1 : 0}|${shown.hint ? 1 : 0}` : ''
   useLayoutEffect(() => {
     const chip = chipRef.current
     const wrap = wrapRef.current
@@ -1511,33 +1511,28 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     // 选中这张图触发的那次渲染把 offline 角标顶成了「渲染失败」）。别的失败码照旧是失败
     const offlineRefusal = nativeState === 'offline' && render?.code === 'native_session_offline'
     const failure: BadgeInfo | null = render?.status === 'error' && !offlineRefusal
-      ? { tone: 'error', cold: false, text: badge('error'),
+      ? { tone: 'error', text: badge('error'),
           hint: render.code === 'artifact_source_unavailable' && render.error ? formatMessage(render.error) : undefined }
       : null
     if (framePending && failure) return failure
     // 图幅占位没有画面，不能像普通重绘一样等 700ms 才解释空白。
-    if (framePending) return { tone: 'busy', cold: false, text: badge('rendering') }
+    if (framePending) return { tone: 'busy', text: badge('rendering') }
     if (quietBusy && !slowBusy) return null
+    // 首次构建（冷启动 / 准备环境）不在图面上压标签：保留纸面预览，进度与「停止」在左栏「图内」的「正在准备图」里
+    if (isFirstBuild(building)) return null
     if (render?.status === 'rendering' || building) {
       return {
         tone: 'busy',
-        cold: !!building?.cold,
-        text: badge(
-          building?.cold
-            ? building.cost === 'heavy'
-              ? 'cold'
-              : 'firstBuild'
-            : 'rendering',
-        ),
+        text: badge('rendering'),
         stop: true,
       }
     }
     // 用户停掉了构建：说一声并给「重新运行」。排在渲染中之后（新的一次起跑就清掉 `stopped`，不会同时出现）、
     // 失败 / 过期之前（停止后变体条目回到停止前的样子，不会是 error，但上一版可能 stale）
-    if (stoppedBuild) return { tone: 'info', cold: false, text: badge('stopped'), resume: true }
+    if (stoppedBuild) return { tone: 'info', text: badge('stopped'), resume: true }
     // 原文件没了是渲染失败 / 近似预览的根因：先说它
     if (sourceMissing) {
-      return { tone: 'info', cold: false, text: badge('sourceMissing'), hint: badge('sourceMissingHint') }
+      return { tone: 'info', text: badge('sourceMissing'), hint: badge('sourceMissingHint') }
     }
     if (failure) return failure
     // **阻塞性的压过信息性的。** native 的两句说的是「现在不能编辑」，而
@@ -1554,7 +1549,6 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     if (nativeState) {
       return {
         tone: 'stale',
-        cold: false,
         // 运行已结束且能重跑：角标就是「重新运行」四个字（整枚是按钮，用户拍板），不再另写一句状态。
         // 参数配置变体（`runConfig`）不给按钮：「打开并运行」沿用的是上次成功的配置，不一定是这一张的那份——那时照旧说「运行已结束」
         ...(nativeState === 'offline' && rerunScript
@@ -1562,7 +1556,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
           : { text: badge(NATIVE_BADGE[nativeState]) }),
       }
     }
-    if (render?.stale) return { tone: 'stale', cold: false, text: badge('stale') }
+    if (render?.stale) return { tone: 'stale', text: badge('stale') }
     // 画布上挂的还是磁盘原图，而这个面板的图内修改要求引擎产物（引擎图没
     // 落地 / 取图失败）——与布局版本预览的「近似预览」同一等级的诚实表达：
     // 不吵、可忽略，但**必须说出来**，否则用户以为看到的就是自己的修改。
@@ -1570,7 +1564,6 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     if (approx) {
       return {
         tone: 'info',
-        cold: false,
         text: badge('approxPreview'),
         hint: retainedAfterFailure ? undefined : badge('approxPreviewHint'),
       }
@@ -1581,25 +1574,23 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     if (rasterEditing) {
       return {
         tone: 'info',
-        cold: false,
         text: badge('memoryEfficientPreview'),
         hint: badge('memoryEfficientPreviewHint'),
       }
     }
     // runtime 的 stale 语义（诚实文案：说「可能已变化」，不说「数据未变」）
     if (runtimeBadge) {
-      return { tone: runtimeBadge.tone, cold: false, text: badge(runtimeBadge.key) }
+      return { tone: runtimeBadge.tone, text: badge(runtimeBadge.key) }
     }
     if (frameLegacy) {
       return {
         tone: 'info',
-        cold: false,
         text: badge('frameLegacy'),
         hint: badge(frameBlocked ? 'frameLegacyBlockedHint' : 'frameLegacyHint'),
       }
     }
     if (offerRedraw) {
-      return { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
+      return { tone: 'info', text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
   }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
@@ -1757,14 +1748,6 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
           >
             <Info size={ICON_SIZE.xs} aria-hidden />
           </button>
-        )}
-        {/* 冷启动可能要几分钟：一个呼吸的圆点表达不出「还在动」，补一条来回扫的
-            不确定进度条。**不做百分比**——worker 那边根本没有进度可报，
-            假进度条比没有更坏。 */}
-        {shown.cold && (
-          <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5">
-            <span className="block h-full w-1/4 rounded-full bg-surface/75 animate-sweep motion-reduce:animate-none" />
-          </span>
         )}
       </span>
     </div>

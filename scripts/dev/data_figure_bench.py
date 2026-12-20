@@ -7,7 +7,7 @@
 
 * **默认（假回答，不联网、不花钱）**：`--fake good|trap|mixed` 用用例里录好的回答（`reference` / 踩坑的 `trap`）经假传输跑通整条链，用来自测评分与报告；
   `--wire` 选假回答走哪种协议的回复体。数据目录与配置目录指到临时目录，不碰用户的任何配置。
-* **`--real`（真模型，要花钱）**：用你当前连着的 API 连接（连接视图里第一个内置执行器能用的，与 AI 修复同一口径；订阅登录 Codex / Claude Code 不走这个脚本：它们的真跑入口是 `scripts/dev/structured_cli_smoke.py`）。
+* **`--real`（真模型，要花钱）**：用你当前连着的 API 连接（连接视图里第一个内置执行器能用的，与 AI 修复同一口径；应用里的订阅登录不自动选用——要走订阅登录用下面的 `--cli`）。
   必须同时给 `--max-calls N`（**实际 HTTP 请求数**上限，在传输层数——换协议 / 字段降级的恢复请求也算；每条用例至少 1 次、回复不是合法 JSON 时重试一次，
   所以开跑前要求 N ≥ 用例数 × 2 作为下限核）；运行中到上限就不再发，并在报告里记「没跑完」（`stopped_early`），最后一条可能因此被截成 `over_budget`。**读你本机的连接配置，可能刷新账号登录令牌；用例的表格摘要会发给该连接的服务商。**
   开跑前自己先和维护者报预算——真实跑分花的是你的额度。
@@ -15,6 +15,10 @@
 **`--real --key-file PATH --model NAME [--base-url URL] [--effort minimal|low|medium|high]`**：不用应用里配置的连接，从文件读一把单独的 API key（默认 OpenAI 官方、`openai-responses` 协议）
 组一个**临时**连接——不读、不写应用配置与 provider 存储（数据 / 配置目录指到临时目录），不落盘；key 文件权限必须是仅本人可读写（600，比这宽就拒绝），
 key 不出现在 stdout / stderr / 报告 / 错误文字里（输出流与报告统一做一遍替换）。`--key-file` 只能和 `--real` 同用，仍然强制 `--max-calls`。
+
+**`--real --cli codex|claude --model NAME`**（仅 `--suite roles` / `--suite layout`）：走产品自己的订阅登录路径（`sub:codex` = ChatGPT 账号、`sub:claude` = Claude 账号；
+`ai_structured` 起本机已登录的 CLI 做无工具单轮），花的是**订阅额度**、不按 token 计费（报告里花费记 0）。同 `--key-file` 一样把数据 / 配置目录指到临时目录、
+不读应用配置；用例的表格摘要照样发给该 CLI 背后的服务商。只在本机跑：Lab / CI 不跑 OpenAI / Anthropic 官方模型。仍然强制 `--max-calls`（每次 CLI 调用算一次请求）。
 
 **`--suite roles` 的统计口径**（`--repeats N` 每条用例跑 N 次；每次都用独立的空缓存目录并清负缓存，所以重复跑每次都真的再问一次模型，不读不写应用缓存）：
 * **完成** = 模型任务 `state == ready`，且并进建议后的默认横轴 / 纵轴 / 分组与标准答案（或用例的 `also_ok`）三项全部一致。没起任务 / 失败都不算。
@@ -38,6 +42,7 @@ import re
 import stat
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 # Windows 上被捕获 / 重定向时中文报告不能静默丢掉：两条流都钉成 UTF-8（tests/test_windows_regressions.py 看护）
@@ -57,11 +62,12 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument(
         "--suite",
-        choices=("recipes", "roles", "recommend", "layout"),
+        choices=("recipes", "roles", "recommend", "layout", "public"),
         default="recipes",
         help="recipes = 配方排序用例（第 0 步）；roles = 读懂数据用例（第 1 步，规则 / 规则+模型两臂）；"
         "recommend = 按科学意义推荐图型用例（第 2 步；只有规则臂，量天花板，不连模型）；"
-        "layout = 真实版式用例（宽表 / Excel 版式 / 一句话点名多列；什么都不答时的第一张图，只有规则臂）",
+        "layout = 真实版式用例（宽表 / Excel 版式 / 一句话点名多列；什么都不答时的第一张图，只有规则臂）；"
+        "public = 公开数据考卷（论文随图发布的原始文件；规则臂，--real --cli 另量「读懂数据」与读不成时的「让 AI 整理数据」）",
     )
     p.add_argument(
         "--arm",
@@ -78,7 +84,13 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--key-file", default="", help="仅 --real：从这个文件读 API key（600 权限，单行）组临时连接"
     )
-    p.add_argument("--model", default="", help="--key-file 的型号（必填）")
+    p.add_argument(
+        "--cli",
+        choices=("codex", "claude"),
+        default="",
+        help="仅 --real 且 --suite roles / layout：走本机已登录的订阅 CLI（codex = ChatGPT 账号，claude = Claude 账号），花订阅额度",
+    )
+    p.add_argument("--model", default="", help="--key-file / --cli 的型号（必填）")
     p.add_argument("--base-url", default=OPENAI_BASE, help="--key-file 的地址（默认 OpenAI 官方）")
     p.add_argument(
         "--effort",
@@ -115,7 +127,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--write-back",
         action="store_true",
-        help="仅 --suite layout：把这次的判定写回 layout_cases.json 的 status（改变了推荐结果的 PR 用它更新记录）",
+        help="仅 --suite layout / public（规则臂）：把这次的判定写回用例的 status（改变了推荐结果的 PR 用它更新记录）",
     )
     p.add_argument("--out", default="", help="把 JSON 报告写到这个文件")
     args = p.parse_args(argv)
@@ -127,8 +139,16 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         )
     if args.suite == "layout" and (args.cases != "main" or (args.repeats != 1 and not args.real)):
         p.error("--suite layout 不用 --cases；--repeats 只和 --real 同用")
-    if args.write_back and (args.suite != "layout" or args.only):
-        p.error("--write-back 只用于 --suite layout，且不和 --only 同用（要量全集）")
+    if args.write_back and (args.suite not in ("layout", "public") or args.only or args.real):
+        p.error(
+            "--write-back 只用于 --suite layout / public 的规则臂，且不和 --only 同用（要量全集）"
+        )
+    if args.suite == "public" and (args.cases != "main" or args.repeats != 1):
+        p.error("--suite public 不用 --cases / --repeats")
+    if args.suite == "public" and args.real and not args.cli:
+        p.error(
+            "--suite public --real 只走订阅 CLI（--cli codex|claude）：「让 AI 整理数据」那一路要起 CLI"
+        )
     if args.suite == "layout" and args.real and (args.write_back or args.only):
         p.error(
             "--suite layout --real 量全集（版式 + 推荐两套用例的表），不和 --write-back / --only 同用"
@@ -141,7 +161,18 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     if args.arm == "rules" and (args.real or args.key_file):
         # 在解析任何连接 / 读任何 key 文件之前就拒绝：`--arm rules` 的意思是「不连模型、不花钱」
         p.error("--arm rules 不连模型，不能和 --real / --key-file 同用")
-    if args.key_file:
+    if args.cli:
+        if not args.real:
+            p.error("--cli 只能和 --real 同用")
+        if args.key_file:
+            p.error("--cli 与 --key-file 二选一")
+        if args.suite not in ("roles", "layout", "public"):
+            p.error("--cli 只用于 --suite roles / layout / public")
+        if not args.model:
+            p.error("--cli 要同时给 --model")
+        if args.effort or args.auto_small or args.base_url != OPENAI_BASE:
+            p.error("--cli 不用 --effort / --auto-small / --base-url（型号之外由 CLI 自己定）")
+    elif args.key_file:
         if not args.real:
             p.error("--key-file 只能和 --real 同用")
         if not args.model:
@@ -212,7 +243,15 @@ def _real_connection(args, n_cases: int, label: str, repeats: int = 1):
             file=sys.stderr,
         )
         return None, 2
-    if args.key_file:
+    if args.cli:
+        # 产品订阅登录连接的形状（`ai_structured.find_cli_connection` 的结果），直接组好——不探测、不读应用配置
+        conn = {
+            "kind": "cli",
+            "agent": args.cli,
+            "model": args.model,
+            "conn_id": f"sub:{args.cli}",
+        }
+    elif args.key_file:
         key, why = read_key_file(args.key_file)
         if key is None:
             print(f"{why}。没有发出任何请求。", file=sys.stderr)
@@ -246,7 +285,7 @@ def _real_connection(args, n_cases: int, label: str, repeats: int = 1):
     print(
         f"真实模式（{label}）：{n_cases} 条用例"
         + (f" × {repeats} 次" if repeats > 1 else "")
-        + f"，请求数上限 {args.max_calls}，连接协议 {conn['wire']}、型号 {conn['model']}"
+        + f"，请求数上限 {args.max_calls}，连接 {conn.get('wire') or 'cli:' + conn['agent']}、型号 {conn['model']}"
         + (f"、思考强度 {conn['effort']}" if conn.get("effort") else ""),
         file=sys.stderr,
     )
@@ -258,6 +297,8 @@ def _connection_info(args, conn) -> dict | None:
         return None
     from urllib.parse import urlsplit
 
+    if args.cli:
+        return {"source": f"cli:{args.cli}", "model": conn["model"]}
     return {
         "source": "key-file" if args.key_file else "app",
         "wire": conn["wire"],
@@ -296,7 +337,7 @@ def _load_modules(real: bool, isolate: bool = False):
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
-    cases_mod, roles_mod, tmp_iso = _load_modules(args.real, bool(args.key_file))
+    cases_mod, roles_mod, tmp_iso = _load_modules(args.real, bool(args.key_file or args.cli))
     D = cases_mod
     if args.suite == "roles":
         return _main_roles(args, D, roles_mod, tmp_iso)
@@ -306,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.real:
             return _main_layout_model(args, D, roles_mod, tmp_iso)
         return _main_layout(args)
+    if args.suite == "public":
+        if args.real:
+            return _main_public_model(args, roles_mod, tmp_iso)
+        return _main_public(args)
     cases = D.load_cases()
     if args.only:
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
@@ -648,6 +693,131 @@ def _main_layout(args) -> int:
             ],
         },
     )
+    return 0
+
+
+def _pick_cases(cases: list[dict], only: str) -> list[dict] | None:
+    if not only:
+        return cases
+    wanted = {x.strip() for x in only.split(",") if x.strip()}
+    unknown = wanted - {c["id"] for c in cases}
+    if unknown:
+        print(f"未知用例：{sorted(unknown)}", file=sys.stderr)
+        return None
+    return [c for c in cases if c["id"] in wanted]
+
+
+def _main_public(args) -> int:
+    """公开数据考卷的规则臂：点了那张表、什么都不答时的第一张图（不联网、不调模型），第一张真画一次。`--write-back` 写回 `status` / `cause`。"""
+    import data_figure_public as PUB  # noqa: PLC0415
+
+    if args.write_back:
+        rows = PUB.write_back()
+    else:
+        cases = _pick_cases(PUB.load_public_cases(), args.only)
+        if cases is None:
+            return 2
+        with tempfile.TemporaryDirectory(prefix="data-figure-public-") as work:
+            rows = PUB.run_all(cases, Path(work))
+    print(PUB.format_report(rows))
+    _write_report(
+        args,
+        {
+            "suite": "public",
+            "tally": PUB.tally(rows),
+            "cases": [
+                {
+                    "id": c["id"],
+                    "split": c["split"],
+                    "verdict": m["verdict"],
+                    "cause": m["cause"],
+                    "misses": m["misses"],
+                }
+                for c, m in rows
+            ],
+        },
+    )
+    return 0
+
+
+def _main_public_model(args, DR, tmp_iso) -> int:
+    """`--suite public --real --cli …`：连了 AI 的用户最终看到的第一张图。先走「读懂数据」（建议被自动套用，`judge_model`）；
+    表读不成时走应用给的出路「让 AI 整理数据」（`judge_prepare`，真起订阅 CLI、真跑模型写的准备脚本）。订阅 CLI 的 MCP 回调要打回本进程，
+    所以在 127.0.0.1 上起一个挂同一个 app 的 werkzeug 服务。只走订阅登录（本机、花订阅额度）；Lab / CI 不跑。"""
+    import threading  # noqa: PLC0415
+
+    import data_figure_public as PUB  # noqa: PLC0415
+    from werkzeug.serving import make_server  # noqa: PLC0415
+
+    from tavotto import app as app_mod  # noqa: PLC0415
+    from tavotto.engine import (  # noqa: PLC0415
+        ai_data_prepare_session as S,
+        convertwrite,
+        fixsession,
+    )
+
+    cases = _pick_cases(PUB.load_public_cases(), args.only)
+    if cases is None:
+        return 2
+    conn, rc = _real_connection(args, len(cases), "public")
+    if rc:
+        return rc
+    # 整理用这一条订阅连接（应用里由「分析用的 AI」选）
+    S.resolve_connection = lambda *, refresh: conn
+    # 订阅 CLI 起的 MCP 服务（`tavotto fix-mcp`）要与本进程是同一份源码：`-m tavotto` 用的是解释器里装的那份（借别的工作树的 venv 时就不是这一份），
+    # 所以把本进程导入的 tavotto 所在目录放在 sys.path 最前再跑 `tavotto` 模块
+    src = str(Path(app_mod.__file__).resolve().parents[1])
+    boot = "import runpy, sys; sys.path.insert(0, %r); sys.argv[0] = 'tavotto'; runpy.run_module('tavotto', run_name='__main__')"
+    fixsession.mcp_launcher = lambda: [sys.executable, "-c", boot % src, "fix-mcp"]
+    srv = make_server("127.0.0.1", 0, app_mod.app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    convertwrite.note_port(srv.server_port)
+    budget = [args.max_calls]
+    rows = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="data-figure-public-model-") as work:
+            for c in cases:
+                with DR.isolated_cache():
+                    m = PUB.judge_model(c, Path(work) / c["id"], conn=conn, request_budget=budget)
+                path = "understand"
+                if m["cause"] == "unreadable":
+                    m = PUB.judge_prepare(c, Path(work) / f"{c['id']}-prepare")
+                    path = "prepare"
+                rows.append(
+                    {
+                        "id": c["id"],
+                        "split": c["split"],
+                        "path": path,
+                        **{k: v for k, v in m.items() if k != "got"},
+                        "got": {
+                            k: v
+                            for k, v in (m.get("got") or {}).items()
+                            if k not in ("session", "top_id")
+                        },
+                    }
+                )
+                r = rows[-1]
+                print(
+                    f"{c['id']:7s}{c['split']:8s}{path:11s}{r['verdict']:8s}{r['cause'] or '-':14s}"
+                    f"{(r['got'] or {}).get('top')!s:18s}{'；'.join(map(str, r['misses']))}",
+                    flush=True,
+                )
+    finally:
+        srv.shutdown()
+    summary = {
+        "cases": len(rows),
+        "ok": sum(r["verdict"] == "ok" for r in rows),
+        "asks": sum(r["verdict"] == "asks" for r in rows),
+        "via_prepare": sum(r["path"] == "prepare" for r in rows),
+        "via_prepare_ok": sum(r["path"] == "prepare" and r["verdict"] == "ok" for r in rows),
+        "causes": dict(Counter(r["cause"] for r in rows if r["cause"])),
+    }
+    print("\n" + json.dumps(summary, ensure_ascii=False))
+    _write_report(
+        args, {"suite": "public-model", "model": conn["model"], "summary": summary, "runs": rows}
+    )
+    if tmp_iso is not None:
+        tmp_iso.cleanup()
     return 0
 
 

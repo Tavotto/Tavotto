@@ -9,8 +9,9 @@ import { TreeChevron, treeIndent } from '@/components/ui/TreeRow'
 import { useRenameFocusReturn } from '@/components/ui/useRenameFocusReturn'
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from '@/store/canvasSession'
 import { ALT, cn, combo } from '@/lib/utils'
+import { formatMm } from '@/lib/units'
 import { useDocumentStore } from '@/store/documentStore'
-import { askConfirm, useUiStore } from '@/store/uiStore'
+import { useUiStore } from '@/store/uiStore'
 import type { CanvasData } from '@/types/document'
 import { IconButton } from '../ui/Button'
 import { MenuItem, MenuSeparator } from '../ui/Menu'
@@ -173,16 +174,8 @@ function CanvasRow({
       useUiStore.getState().setStatus(msg('canvasList.keepOne', undefined, 'workspace'), 'error')
       return
     }
-    const ok = await askConfirm({
-      title: msg('canvasList.deleteTitle', { name: canvas.name }, 'workspace'),
-      body: msg('canvasList.deleteBody', { count: canvas.objects.length }, 'workspace'),
-      confirmLabel: msg('canvasList.deleteConfirm', undefined, 'workspace'),
-      danger: true,
-    })
-    if (!ok) return
-    // 先存节点再删（见 `deleteCanvasWithSession`）；没删成（取消 / 换了项目）就不报「已删除」
-    if (!(await deleteCanvasWithSession(canvas.id))) return
-    useUiStore.getState().setStatus(msg('canvasList.deleted', { name: canvas.name }, 'workspace'), 'done')
+    // 先存节点再删（见 `deleteCanvasWithSession`）；成功后由它给「已删除 · 撤销」提示，没删成（取消 / 换了项目）就静默
+    await deleteCanvasWithSession(canvas.id)
   }
 
   return (
@@ -273,7 +266,8 @@ function CanvasRow({
             {canvas.name}
           </span>
           <span className="shrink-0 type-meta font-normal tabular-nums">
-            {canvas.page.w}×{canvas.page.h}
+            {/* 与属性栏「本排版」同一写法：数 × 数 mm（此前「150×100」无空格无单位，三处三种写法） */}
+            {translate('canvas.sizeMeta', { ns: 'inspector', w: Number(formatMm(canvas.page.w)), h: Number(formatMm(canvas.page.h)) })}
           </span>
         </>
       )}

@@ -60,6 +60,7 @@ order: 246
 ### D2b：「问与报」组 + 修复会话 + `POST /api/ai/fix`（`fixtools/ask.py`、`engine/fixsession.py`）
 
 - **五个工具都 `waits_for_user=True`**：`propose_fix`（`approve` 卡，详情列 `ctx.reads` 的 `~/…` 写法与「没读：敏感目录」）、`ask_user`（`choice` 卡，回选项 id；`other` / `skip` 是保留 id）、
+  R 修复会话里 `propose_fix(r_plan={packages, runtime, clear_locks})` 是「修复计划」卡（`template: r_plan`，ADR 0239 D4-2）：各项先过各工具弹卡前的校验、不为出卡启动未获批的 Rscript；批准范围逐项记在 `ctx.r_plan_grant`，装包 / 改运行时 / 删锁执行时各自核对并取走（`rtools._take_plan_*`），核不上走原单项卡。
   `pick_file`（`pick` 卡；回答是路径，**先过 `ReadScope.grant` 的敏感硬拦**才加进本会话可读根，只放这一个路径，文件系统根不放）、
   `prepare_diagnostics`（`outward` 档，`send` 卡；工具**只弹卡**，打包与上传全走现成的「发送问题反馈」对话框，用户不点「发送」就不发，永不附源码——`include_source` 只是卡片上的提示）、
   `finish`（非阻塞，把结局交给会话）。`ctx.ask is None` / 回答畸形 / 抛异常 = 「未获同意」（`needs_approval`），超时 / 取消 = `no_answer`，绝不默认通过。
@@ -70,6 +71,7 @@ order: 246
 - **应用验证（2026-10-25，ADR 0149 修订）**：生产 `try_run` 的 `script` 模式经 `fixverification` 消费同一准备会话的
   check → 单次运行批准卡 → 原 action id/config_revision → launch/finalize/report；不自批安装或运行意图，不切解释器。
   卡片披露真实 cwd/写入范围/执行方式，旧临时副本授权不代替这次批准；取消只管本次 action，过期/被替代即拒。
+  同一次修复里同一句卡面（运行方式 / 工作目录 / 写入模式都在句子里）批准过一次不再问（`FixContext.run_verification_approved`，ADR 0239 D4-1）；卡面变了、拒绝过的都再问。
   `switch_workdir` 经明确批准与快照走已有 `workdir.set_mode`，改动/回滚后退役旧 worker，守卫不变。
   `finish(fixed)` 须匹配本会话最后一次实际成功执行的 session/revision/plan/attempt；`execution_finished` 不能单独证明修好，
   还须是准备会话的 `completed/succeeded` 或 `partial/execution_finished_no_figure`。缺包待重跑、登记失败、部分图捕获失败

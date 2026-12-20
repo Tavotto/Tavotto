@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import stat
 import time
@@ -198,6 +199,40 @@ def test_sign_body_is_verifiable_and_op_is_closed(server):
         lic.sign_body({"op": "recover", "ts": 1})
 
 
+def test_license_name_taken_by_a_file_uses_pro_license_and_never_touches_the_file(server):
+    """TVM-VCKA 真因：Windows 默认安装时数据目录 = 安装目录，里面有许可证全文文件 `LICENSE`（不分大小写 = `license`），
+    `license/` 永远建不出来。现在改用 `pro-license/` 激活成功，那个文件一个字节都不动。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    taken = data / "license"  # 用小写名，大小写敏感的文件系统上也能复现同一占名
+    taken.write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    lic.activate(CODE)
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert len(lic._key_path().read_bytes()) == 32
+    assert lic._token_path().is_file() and lic._token_path().parent.name == lic.ALT_DIR_NAME
+    assert taken.is_file() and taken.read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
+    assert lic.status()["state"] == "active"
+
+
+def test_store_dir_is_sticky_so_the_device_key_never_changes(server):
+    """一旦用过 `pro-license/`，之后那个文件被删（升级清理）也不切回 `license/`；反之已有 `license/` 目录的老用户照旧用它。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "license").write_bytes(b"text")
+    first = bytes(lic._signing_key(create=True).verify_key)
+    (data / "license").unlink()
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert bytes(lic._signing_key(create=True).verify_key) == first
+
+
+def test_existing_license_dir_keeps_its_key(server):
+    lic.sign_body({"op": "refresh", "ts": 1})
+    before = lic._key_path().read_bytes()
+    assert lic._key_path().parent.name == "license"
+    lic.reset_for_tests()
+    assert lic._key_path().parent.name == "license" and lic._key_path().read_bytes() == before
+
+
 def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     lic.sign_body({"op": "refresh", "ts": 1})
     p = lic._key_path()
@@ -210,6 +245,165 @@ def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     first = p.read_bytes()
     lic.sign_body({"op": "refresh", "ts": 2})
     assert p.read_bytes() == first  # 第二次不换密钥
+
+
+@pytest.mark.parametrize("winerror", [None, 5])
+def test_device_key_write_failure_is_local_storage_and_logs_the_reason_without_path(
+    server, monkeypatch, caplog, winerror
+):
+    """TVM-VCKA：Windows 上设备密钥写不下去，以前回 client_error（界面「请稍后再试」，重试永远不会好）、日志也不说原因。
+    现在回 local_storage（界面提示安全软件拦截），日志带阶段码与 errno / winerror，不带路径；一个字节都没发出去。"""
+    cause = PermissionError(13, "Access is denied", str(lic._key_path()))
+    if winerror is not None:
+        cause.winerror = winerror
+
+    def deny(path, data, *, mode=None):
+        raise lic.atomicio.AtomicWriteError("replace_failed", "替换失败", path) from cause
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", deny)
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "activate", "ts": 1})
+    assert e.value.code == "local_storage"
+    assert server.calls == []
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "设备密钥写入失败 replace_failed EACCES" in text
+    assert ("winerror=5" in text) == (winerror is not None)
+    with pytest.raises(
+        lic.LicenseError
+    ) as e2:  # 用户点「激活」走的那条路：本机 500 + local_storage，不联网
+        lic.activate(CODE)
+    assert (e2.value.code, e2.value.status) == ("local_storage", 500)
+    assert server.calls == []
+    assert str(lic._key_path().parent) not in text and "Access is denied" not in text
+
+
+def _broken_siblings(directory):
+    return sorted(x.name for x in directory.iterdir() if ".broken-" in x.name)
+
+
+def test_license_name_taken_by_a_file_uses_pro_license_and_leaves_the_file_alone(server):
+    """`license` 被同名文件（安装目录里的 LICENSE）占着：改用 pro-license/，文件原样、不改名。"""
+    legacy = lic.config.data_path(lic.DIR_NAME)
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"not a dir")
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    assert key_path.parent.name == lic.ALT_DIR_NAME and len(key_path.read_bytes()) == 32
+    assert legacy.read_bytes() == b"not a dir" and _broken_siblings(legacy.parent) == []
+
+
+def test_device_key_heals_when_key_slot_is_a_directory(server):
+    key_path = lic._key_path()
+    key_path.mkdir(parents=True)
+    (key_path / "x").write_bytes(b"1")
+    lic.sign_body({"op": "activate", "ts": 1})
+    assert len(key_path.read_bytes()) == 32
+    assert len(_broken_siblings(key_path.parent)) == 1
+
+
+@pytest.mark.parametrize("junk", [b"", b"abc", b"x" * 64])
+def test_device_key_heals_a_bad_length_key_that_blocks_the_replace(server, monkeypatch, junk):
+    """长度不是 32 的残留（0 字节 / 损坏）挡住写入：改名 .broken-*（不删），重试一次后成功。"""
+    key_path = lic._key_path()
+    key_path.parent.mkdir(parents=True)
+    key_path.write_bytes(junk)
+    real = lic.atomicio.write_bytes
+    calls = []
+
+    def blocked_once(path, data, *, mode=None):
+        calls.append(path)
+        if len(calls) == 1:  # 模拟 Windows 上「目标带只读属性，replace 被拒」
+            raise lic.atomicio.AtomicWriteError("replace_failed", "x", path) from PermissionError(
+                13, "d"
+            )
+        return real(path, data, mode=mode)
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", blocked_once)
+    lic.sign_body({"op": "activate", "ts": 1})
+    assert len(calls) == 2 and len(key_path.read_bytes()) == 32
+    moved = _broken_siblings(key_path.parent)
+    assert len(moved) == 1 and (key_path.parent / moved[0]).read_bytes() == junk
+
+
+def test_device_key_heal_retries_at_most_once(server, monkeypatch):
+    key_path = lic._key_path()
+    key_path.parent.mkdir(parents=True)
+    key_path.write_bytes(b"abc")
+    calls = []
+
+    def always(path, data, *, mode=None):
+        calls.append(path)
+        raise lic.atomicio.AtomicWriteError("replace_failed", "x", path) from PermissionError(
+            13, "d"
+        )
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", always)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "activate", "ts": 1})
+    assert e.value.code == "local_storage" and len(calls) == 2
+
+
+def test_valid_device_key_is_never_moved_or_replaced_when_a_write_would_fail(server, monkeypatch):
+    """有效的 32 字节密钥读得出来就直接用，根本不写；换密钥 = 换设备。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    lic.sign_body({"op": "refresh", "ts": 2})
+    assert key_path.read_bytes() == before and _broken_siblings(key_path.parent) == []
+
+
+def test_unreadable_device_key_is_not_overwritten_nor_moved(server, monkeypatch, caplog):
+    """读不出来（多半被安全软件占着）的密钥可能是有效的：等一下再读一次，仍读不出就回 local_storage，不覆盖、不改名。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    reads = []
+    real_read = type(key_path).read_bytes
+
+    def locked(self):
+        if self == key_path:
+            reads.append(1)
+            raise PermissionError(13, "sharing violation")
+        return real_read(self)
+
+    monkeypatch.setattr(type(key_path), "read_bytes", locked)
+    monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "refresh", "ts": 2})
+    assert e.value.code == "local_storage" and len(reads) == 2
+    monkeypatch.undo()
+    assert key_path.read_bytes() == before and _broken_siblings(key_path.parent) == []
+
+
+def test_unreadable_then_readable_device_key_is_used(server, monkeypatch):
+    """第一次读被占着、第二次读得出：用原来的密钥（设备不变）。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    real_read = type(key_path).read_bytes
+    n = []
+
+    def flaky(self):
+        if self == key_path and not n:
+            n.append(1)
+            raise PermissionError(13, "sharing violation")
+        return real_read(self)
+
+    monkeypatch.setattr(type(key_path), "read_bytes", flaky)
+    monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    lic.sign_body({"op": "refresh", "ts": 2})
+    monkeypatch.undo()
+    assert key_path.read_bytes() == before
+
+
+def test_server_cannot_claim_local_storage():
+    assert lic.classify(500, "local_storage") == "server"
+    assert lic.classify(400, "local_storage") == "client_error"
 
 
 # ---------------------------------------------------------------------------
@@ -753,7 +947,7 @@ def test_checkout_url_with_stripe_fragment_is_accepted(server):
 def test_failure_codes_are_the_adr_closed_set():
     assert set(lic.FAILURES) == {
         "invalid_code", "device_limit", "device_cooldown", "revoked", "expired", "price_unavailable",
-        "rate_limited", "network", "server", "client_error",
+        "rate_limited", "network", "server", "local_storage", "client_error",
     }  # fmt: skip
     assert set(lic.HTTP_STATUS) == set(lic.FAILURES)
     assert lic.OPS == {
@@ -767,6 +961,7 @@ def test_failure_codes_are_the_adr_closed_set():
         "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
         "ai_task",  # 内置 AI 网关开任务（ADR 0200 §四之一 A1）
         "plate_name",  # 创始铭牌名字公开（ADR 0193 修订 2026-12-14）
+        "renewal_portal",  # 管理银行卡自动续费（ADR 0193 修订 2026-12-18）
     }
     assert (
         lic.FEATURES
@@ -848,6 +1043,7 @@ ROUTES = [
     ("POST", "/api/license/refresh"),
     ("POST", "/api/license/release"),
     ("POST", "/api/license/checkout"),
+    ("POST", "/api/license/renewal-portal"),
     ("POST", "/api/license/plate-public"),
 ]
 
@@ -1302,6 +1498,53 @@ def test_account_expired_license_still_reads(server, clock):
     clock["now"] = server.exp + 5
     server.script = [_me(state="expired")]
     assert lic.account()["ok"] is True
+
+
+def test_account_reports_auto_renew_only_when_well_formed(server, clock):
+    activated(server)
+    for raw, want in [
+        ({"next_at": 1_800_000_000}, {"next_at": 1_800_000_000}),
+        ({"next_at": None}, {"next_at": None}),  # 本期的钱还没到账
+        (None, None),
+        ({"next_at": "soon"}, None),
+        ([], None),
+    ]:
+        clock["now"] += lic.READ_TTL_S + 1
+        server.script = [_me(auto_renew=raw)]
+        out = lic.account()
+        assert out["ok"] and out.get("auto_renew") == want
+
+
+def test_renewal_portal_is_signed(server):
+    activated(server)
+    url = "https://billing.stripe.com/p/session/test_x"
+    server.script = [(200, {"url": url})]
+    assert lic.renewal_portal("en") == {"ok": True, "url": url}
+    path, body = server.calls[-1]
+    assert path == "/v1/renewal/portal" and body["license_id"] == LID and body["locale"] == "en"
+    server._check_sig(path, body, "renewal_portal")
+
+
+def test_account_is_not_cached_while_auto_renewing(server):
+    """打开管理页后先回来一次、再去取消：一分钟内第二次回来也要读到已取消，不是第一次回来存下的旧状态。"""
+    activated(server)
+    on = _me(auto_renew={"next_at": 1_800_000_000})
+    server.script = [on, (200, {"url": "https://billing.stripe.com/p/session/test_x"}), on, _me()]
+    assert "auto_renew" in lic.account()
+    lic.renewal_portal()
+    assert "auto_renew" in lic.account()  # 还没取消就切回来
+    assert "auto_renew" not in lic.account()  # 取消后再切回来，时钟没动
+
+
+def test_renewal_portal_without_a_token_is_offline_and_rejects_foreign_urls(server):
+    with pytest.raises(lic.LicenseError) as e:
+        lic.renewal_portal()
+    assert e.value.code == "client_error" and server.calls == []
+    activated(server)
+    server.script = [(200, {"url": "https://billing.stripe.com.evil.example/x"})]
+    with pytest.raises(lic.LicenseError) as e:
+        lic.renewal_portal()
+    assert e.value.code == "server"
 
 
 def test_read_endpoints_cache_for_a_minute(server, clock):

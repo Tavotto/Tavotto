@@ -17,6 +17,7 @@
  * 舞台、光标、拖拽来自 vendor/stageshow（MIT）；本文件整块按需加载（`HintCard` 里 `lazy`）。
  */
 import { useTranslation } from 'react-i18next'
+import { formatFixed } from '@/i18n/format'
 import { ALT, MOD } from '@/lib/utils'
 import type { CardHintKind } from '@/lib/onboarding/hints'
 import { Stage } from '@/vendor/stageshow/stage'
@@ -223,7 +224,7 @@ function EdgeScene({ theme, play, onLoop }: SceneProps) {
           ? ' '
           : s.label.kind === 'grow'
             ? t('contextBar.layoutGrowWidth', { from: String(EDGE_W * MM), to: String(Math.round(s.label.mm)) })
-            : t('contextBar.layoutCropContent', { side: t('contextBar.layoutSideR'), mm: s.label.mm.toFixed(1) })
+            : t('contextBar.layoutCropContent', { side: t('contextBar.layoutSideR'), mm: formatFixed(s.label.mm, 1) })
         return (
           <div className="hint-work">
             <div className="hint-page" style={{ left: 40, top: 22, width: 240, height: 116 }}>

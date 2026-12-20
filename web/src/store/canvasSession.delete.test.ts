@@ -97,6 +97,44 @@ describe('deleteCanvasWithSession', () => {
     expect(useDocumentStore.getState().canvases.map((c) => c.name)).toEqual(['第二张'])
   })
 
+  it('删除不弹确认，给带「撤销」的提示；撤销把画布连内容放回原位置', async () => {
+    const first = useDocumentStore.getState().activeCanvasId
+    const mid = createCanvasAndActivate('中间')
+    addText('t_mid')
+    createCanvasAndActivate('末尾')
+    expect(await deleteCanvasWithSession(mid)).toBe(true)
+    expect(useUiStore.getState().confirm).toBeNull()
+    const ui = useUiStore.getState()
+    expect(ui.status).toMatchObject({ key: 'canvasList.deleted', values: { name: '中间' } })
+    expect(ui.statusAction?.label).toMatchObject({ key: 'canvasList.undo' })
+    expect(useDocumentStore.getState().canvases.map((c) => c.name)).toEqual([expect.any(String), '末尾'])
+    ui.statusAction!.run()
+    const after = useDocumentStore.getState().canvases
+    expect(after.map((c) => c.id)[0]).toBe(first)
+    expect(after[1].id).toBe(mid)
+    expect(after[1].objects.map((o) => o.id)).toEqual(['t_mid'])
+  })
+
+  it('删的是激活画布：撤销放回的是删之前的最新内容', async () => {
+    const id = createCanvasAndActivate('当前')
+    addText('t_live')
+    expect(await deleteCanvasWithSession(id)).toBe(true)
+    useUiStore.getState().statusAction!.run()
+    const back = useDocumentStore.getState().canvases.find((c) => c.id === id)!
+    expect(back.objects.map((o) => o.id)).toEqual(['t_live'])
+  })
+
+  it('换了项目之后撤销失效：不把画布放进新项目', async () => {
+    const id = createCanvasAndActivate('旧项目画布')
+    expect(await deleteCanvasWithSession(id)).toBe(true)
+    const undo = useUiStore.getState().statusAction!
+    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other')
+    const before = useDocumentStore.getState().canvases.map((c) => c.id)
+    undo.run()
+    expect(useDocumentStore.getState().canvases.map((c) => c.id)).toEqual(before)
+    expect(before).not.toContain(id)
+  })
+
   it('节点没存下来：不静默删，再问一次；点「删除」才删，点取消保留', async () => {
     const id = createCanvasAndActivate('A')
     mode = 'fail'

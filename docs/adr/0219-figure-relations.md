@@ -175,3 +175,15 @@
 维护者 2026-12-07「数据含义给模型」（[0235](0235-multi-figure-layout-assistant.md) §九）：§九 的那份数据含义（变量名、单位、点数、是否经脚本缩放）可进**应用内的多图排版调用**，每张图一份 `meaning`，由**一个开关**控制、关着一字不发。出口清单的其余各项**不变**：不进插件宿主 Agent 的读图工具（含 `tavotto_layout_story`）、审阅分享、诊断包、问题面板。
 隐私说明已在 §九 原文之上补了一句（多图调用也带这份描述；维护者 2026-12-07 批准，见 0235「隐私」）。出口在代码里是**闭集白名单**：只有单图方案 `_change_plan_compute` 与多图排版 `_VectorFresh.meaning_for`（仅由 `_layout_arrange_digest` 调用）两处读 `read_data_meaning`，且都在同一个开关 `wants_data_meaning` 的分支里；`tests/test_data_meaning.py` 的看护用例按这个闭集断言，多一处读取就红。
 「不做跨图关系」仍成立：摘要里「与上一张是否一致」只是本机算的布尔事实（轴标题 / 范围 / 系列名是否相同），不进关系层、不进预检。
+
+## 修订（2026-12-14，#2890）：代理图例句柄与「图内改不全就改走脚本」
+
+v1.0.0 真机验收：助手把 treated 曲线改成灰色虚线，只改了线层；同一系列的点层、脚本自己画的 `plt.Line2D` 代理图例示意都还是旧样子，图例与曲线从此对不上。
+维护者 2026-12-14 裁决：选方案 B，并同意修订 §一「代理句柄不建关系、不出问题」。
+
+- **不扩关系词表，不建新关系类型。** 代理句柄仍不是 `certain`：来源没有确证，它的联动不进 §五 的联动行。
+- **新检查 `legend-handle-style-mismatch`（`warn`，界面「需留意」）。** 只在三件事同时成立时报：图例项没有确证来源（确证了的归 `legend-style-mismatch`）、示意是画了线的 `Line2D`、图例**文字**恰好对上同一子图里**一条**线系列（点层不算候选）；且颜色或线型与那条线不一致（线宽、标记常有意不同，不比）。对不上、或对上多条（含数据出图模板里 `line | 分组` 与 `points | 分组` 以外的重名线）一律不报。
+  事实由 worker 写在图例项元素上：`legend_proxy_source`（对上的线）与 `legend_proxy_mismatch`（`engine/legendmodel.proxy_series_match`，判据唯一出处）；预检两侧 `preflight.py::_check_legend_handle_style_mismatch` ↔ `preflight.ts::checkLegendHandleStyleMismatch` 只折叠，文案复用 `legend-style-mismatch` 那套，golden `legend-handle-*` 看护（唯一匹配且不一致 → 报；无来源 / 对上多条 → 不报；一致 → 不报）。同样不阻塞改动事务（`NON_BLOCKING_RULES`）。
+- **改系列颜色 / 线型而图内覆盖改不全时，整条意见改走脚本。** 「改不全」= 同一子图里还有同一逻辑系列的其它部件（`same_label_gids`：label 的「分组」段相同的线层 / 点层），或有代理示意按文字唯一对上这条线，而这份提议没有同时改它们。
+  `changeplan.route_partial_series` 在 `link_changes` 之后把这条意见的全部组拿掉，记 `unhandled {reason: needs_script, note: partial_series}`；沿用 `needs_script` 的既有通道转给脚本修改方案（改 PALETTE / LINESTYLES 这类源头），卡上那一行换成专门的一句话。同一份提议里模型已经把点层与示意线一并改了的，原样放行。
+- 不改用户脚本、不自动修；`same_label_gids` / `legend_proxy_*` 是只读事实，不进文档、不进 override。

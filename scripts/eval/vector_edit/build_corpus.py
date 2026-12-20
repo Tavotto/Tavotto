@@ -635,6 +635,242 @@ def build() -> list[dict]:
         )
     )
 
+    # ---- 难题（2026-12-16 hillclimb 加）：不给选区、按描述指认、带干扰对象、批量 / 条件 / 组合
+    hard = "hard"
+    sizes14 = [6, 7.5, 8, 9, 10, 12, 6.5, 11, 8.5, 9.5, 7, 10.5, 6, 12]
+    spots14 = [(12 + 18 * (k % 4), 3 + 7 * (k // 4)) for k in range(8)] + [
+        (100 + 30 * (k % 2), 25 + 15 * (k // 2)) for k in range(6)
+    ]
+    texts14 = [
+        text(f"tx{k:02d}", x, y, f"label {k + 1}", w=14, sizePt=sz)
+        for k, ((x, y), sz) in enumerate(zip(spots14, sizes14))
+    ]
+    ids14 = [o["id"] for o in texts14]
+    t.append(
+        task(
+            "hard-all-text-7pt",
+            "edit",
+            "全部改字号",
+            "把画布上所有文字都改成 7 pt。",
+            texts14,
+            [{"t": "field_all", "ids": ids14, "field": "sizePt", "eq": 7}],
+            ops(*[{"op": "set", "id": i, "set": {"sizePt": 7}} for i in ids14]),
+            may_change=ids14,
+            tier=hard,
+        )
+    )
+    red, blue = "#cc0000", "#1f77b4"
+    arrows_rb = [
+        arrow("ar1", 100, 10, color=red),
+        arrow("ab1", 130, 10, color=blue),
+        arrow("ar2", 100, 25, color=red),
+        arrow("ab2", 130, 25, color=blue),
+        arrow("ar3", 100, 40, color=red),
+        arrow("ab3", 130, 40, color=blue),
+        arrow("ar4", 100, 55, color=red),
+        rect("sr1", 130, 55, color=red),
+        rect("sr2", 150, 70, color=red),
+    ]
+    reds = ["ar1", "ar2", "ar3", "ar4"]
+    t.append(
+        task(
+            "hard-red-arrows-black",
+            "edit",
+            "按颜色筛选",
+            "把所有红色的箭头改成黑色，别的不要动。",
+            arrows_rb,
+            [{"t": "field_all", "ids": reds, "field": "color", "eq": "#000000"}],
+            ops(*[{"op": "set", "id": i, "set": {"color": "#000000"}} for i in reds]),
+            may_change=reds,
+            tier=hard,
+        )
+    )
+    sizes8 = [6, 9, 6.5, 12, 7, 8, 7.5, 10]
+    texts8 = [
+        text(f"ts{k}", 100 + 35 * (k % 2), 10 + 18 * (k // 2), f"item {k + 1}", w=14, sizePt=sz)
+        for k, sz in enumerate(sizes8)
+    ]
+    small = [o["id"] for o in texts8 if o["sizePt"] < 8]
+    t.append(
+        task(
+            "hard-min-8pt",
+            "edit",
+            "带条件改字号",
+            "把小于 8 pt 的文字都调到 8 pt，其余字号不变。",
+            texts8,
+            [{"t": "field_all", "ids": small, "field": "sizePt", "eq": 8}],
+            ops(*[{"op": "set", "id": i, "set": {"sizePt": 8}} for i in small]),
+            may_change=small,
+            tier=hard,
+        )
+    )
+    # id 顺序与左右顺序不一致：最右边的是 cb
+    circles4 = [
+        circle("ca", 108, 40, 5),
+        circle("cc", 124, 40, 5),
+        circle("cd", 140, 40, 5),
+        circle("cb", 156, 40, 5),
+    ]
+    t.append(
+        task(
+            "hard-delete-rightmost",
+            "edit",
+            "按序数删除",
+            "删掉最右边那个圆。",
+            circles4,
+            [{"t": "deleted", "ids": ["cb"]}, {"t": "present", "ids": ["ca", "cc", "cd"]}],
+            ops({"op": "delete", "id": "cb"}),
+            may_remove=["cb"],
+            tier=hard,
+        )
+    )
+    notes5 = [
+        text("tn1", 110, 30, "n = 12", w=14),
+        text("tp05", 140, 60, "p < 0.05", w=14),
+        text("tst", 110, 45, "*", w=6),
+        text("tns", 140, 30, "ns", w=8),
+        text("tp01", 110, 60, "p < 0.01", w=14),
+    ]
+    t.append(
+        task(
+            "hard-move-by-content",
+            "edit",
+            "按内容指认并移动",
+            "把写着「p < 0.05」的那条标注挪到子图 P1 右上角外侧：贴着子图右边框，顶边与子图顶边齐平。",
+            notes5,
+            [
+                {"t": "left_between", "id": "tp05", "between": [90.0, 93.0]},
+                {"t": "top_between", "id": "tp05", "between": [19.0, 21.5]},
+            ],
+            ops({"op": "set", "id": "tp05", "set": {"x": 91.0, "y": 20.0}}),
+            may_change=["tp05"],
+            tier=hard,
+        )
+    )
+    widths5 = [0.5, 0.75, 1.0, 1.5, 0.25]
+    arrows5 = [arrow(f"aw{k}", 100, 10 + 14 * k, strokePt=w) for k, w in enumerate(widths5)]
+    lines_d = [line("ld1", [(140, 20), (170, 30)], strokePt=2)]
+    t.append(
+        task(
+            "hard-double-arrow-width",
+            "edit",
+            "批量按倍数改",
+            "把所有箭头的线宽加粗一倍。",
+            [*arrows5, *lines_d],
+            [
+                {"t": "ratio", "id": f"aw{k}", "field": "strokePt", "ratio": 2, "tol": 0.01}
+                for k in range(5)
+            ],
+            ops(
+                *[
+                    {"op": "set", "id": f"aw{k}", "set": {"strokePt": w * 2}}
+                    for k, w in enumerate(widths5)
+                ]
+            ),
+            may_change=[f"aw{k}" for k in range(5)],
+            tier=hard,
+        )
+    )
+    xs5, ys5 = [112, 105, 118, 109, 115], [25, 32, 47, 51, 66]
+    labels5 = [
+        text(f"lb{k}", x, y, f"stage {k + 1}", w=16) for k, (x, y) in enumerate(zip(xs5, ys5))
+    ]
+    step = (66 - 25) / 4
+    t.append(
+        task(
+            "hard-align-then-distribute",
+            "edit",
+            "两步组合",
+            "把右边这五个标签左边对齐到最左那个，再沿竖直方向等间距排开，最上和最下两个不动。",
+            [*labels5, text("t_top", 12, 5, "Figure 2", w=20)],
+            [
+                {"t": "field_all", "ids": [f"lb{k}" for k in range(5)], "field": "x", "eq": 105},
+                {"t": "gaps_equal", "ids": [f"lb{k}" for k in range(5)], "axis": "v", "tol": 0.1},
+                {"t": "field", "id": "lb0", "field": "y", "eq": 25},
+                {"t": "field", "id": "lb4", "field": "y", "eq": 66},
+            ],
+            ops(
+                *[
+                    {"op": "set", "id": f"lb{k}", "set": {"x": 105, "y": 25 + step * k}}
+                    for k in range(5)
+                ]
+            ),
+            may_change=[f"lb{k}" for k in range(1, 4)] + ["lb0", "lb4"],
+            tier=hard,
+        )
+    )
+    spots6 = [(100, 30), (131, 12), (118, 62), (150, 45), (162, 20), (139, 74)]
+    rects6 = [rect(f"rq{k}", x, y, w=8, h=6) for k, (x, y) in enumerate(spots6)]
+    t.append(
+        task(
+            "hard-row-gap-4mm",
+            "edit",
+            "指定间距排列",
+            "把这六个方块横向排成一排，彼此间距 4 mm，最左边那个不动。",
+            rects6,
+            [
+                {"t": "gaps_equal", "ids": [f"rq{k}" for k in range(6)], "eq": 4, "tol": 0.1},
+                {"t": "same", "ids": [f"rq{k}" for k in range(6)], "field": "y", "tol": 0.1},
+                {"t": "field", "id": "rq0", "field": "x", "eq": 100},
+                {"t": "field", "id": "rq0", "field": "y", "eq": 30},
+            ],
+            ops(
+                *[
+                    {"op": "set", "id": f"rq{k}", "set": {"x": 100 + 12 * k, "y": 30}}
+                    for k in range(6)
+                ]
+            ),
+            may_change=[f"rq{k}" for k in range(1, 6)],
+            tier=hard,
+        )
+    )
+    t.append(
+        task(
+            "hard-caption-like-title",
+            "edit",
+            "跨对象取值",
+            "把子图下方那段说明文字的颜色改成和标题一样。",
+            [
+                text("t_head", 12, 5, "Results", w=24, sizePt=10, color="#1f4e79"),
+                text("t_cap", 12, 82, "Figure 1. Response over time.", w=60),
+                text("t_r1", 110, 30, "control", w=14, color="#555555"),
+                text("t_r2", 110, 45, "treated", w=14, color="#2ca02c"),
+                text("t_r3", 110, 82, "n = 3", w=12),
+            ],
+            [{"t": "field", "id": "t_cap", "field": "color", "eq": "#1f4e79"}],
+            ops({"op": "set", "id": "t_cap", "set": {"color": "#1f4e79"}}),
+            may_change=["t_cap"],
+            tier=hard,
+        )
+    )
+    t.append(
+        task(
+            "hard-copy-style",
+            "edit",
+            "复制样式",
+            "把「注释二」的颜色、字号、加粗改成和「注释一」一样。",
+            [
+                named(
+                    text("n1", 100, 20, "first", w=16, sizePt=9, bold=True, color="#8b0000"),
+                    "注释一",
+                ),
+                named(text("n2", 100, 40, "second", w=16, sizePt=7), "注释二"),
+                named(
+                    text("n3", 100, 60, "third", w=16, sizePt=11, color="#00008b"),
+                    "注释三",
+                ),
+            ],
+            [
+                {"t": "field", "id": "n2", "field": "color", "eq": "#8b0000"},
+                {"t": "field", "id": "n2", "field": "sizePt", "eq": 9},
+                {"t": "field", "id": "n2", "field": "bold", "eq": True},
+            ],
+            ops({"op": "set", "id": "n2", "set": {"color": "#8b0000", "sizePt": 9, "bold": True}}),
+            may_change=["n2"],
+            tier=hard,
+        )
+    )
+
     # ---- 对照题：不该动画布
     t.append(
         task(

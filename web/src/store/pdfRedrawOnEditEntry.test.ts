@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
 import type { PanelInfo } from '@/lib/api'
 
 const fetchFacts = vi.hoisted(() => vi.fn())
@@ -30,6 +31,7 @@ import { openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from './works
 import { enterElementEdit, setOverride } from './actions'
 import { setWindowHold } from './documentStore'
 import { useViewportStore } from './viewportStore'
+import { oldProject } from '@/test/oldProject'
 
 /**
  * 进单图编辑后，字体有问题的 PDF 原件后台换成脚本重画（体验报告 v3.1 2A）：
@@ -60,7 +62,7 @@ beforeEach(async () => {
   useSelectionStore.getState().clear()
   useWorkspaceStore.getState().clear()
   useAssetStore.setState({ panels: [info('a.pdf')], byId: { 'a.pdf': info('a.pdf') } })
-  await s().switchDocument(emptyProject(), 'd_redraw')
+  await s().switchDocument(oldProject(), 'd_redraw')
   stopSync = startWorkspaceModeSync()
 })
 afterEach(() => stopSync())
@@ -107,7 +109,7 @@ describe('进单图编辑后的后台重画', () => {
 
   it('打开项目 / 切换画布：不触发', async () => {
     await s().switchDocument(
-      { ...emptyProject(), canvases: undefined } as never,
+      { ...oldProject(), canvases: undefined } as never,
       'd_other',
     )
     await new Promise((r) => setTimeout(r, 50))
@@ -126,6 +128,18 @@ describe('撤销顺序（#2736）：新建面板时重画并进「加图」那�
     expect(panel()).toBeUndefined()
     s().redo()
     expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+
+  it('新建的项目（ADR 0241）：重画带上项目默认的文字居中标记；状态行「撤销」照样去掉重画（标记随之撤掉）', async () => {
+    await s().switchDocument(emptyProject(), 'd_redraw_glyph')
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(panel()?.overrides.some((o) => o.prop === REDRAW_FRAME_OVERRIDE.prop)).toBe(true))
+    expect(panel()!.overrides.some(isProjectCenteringOverride)).toBe(true)
+    // 试画的就是提交后的那一份（#3097）：否则提交补上标记后要再画一次，图在用户点选时被换掉
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(render).toHaveBeenCalledWith('a.pdf', panel()!.overrides, { signal: expect.any(AbortSignal) })
+    useUiStore.getState().statusAction?.run()
+    expect(panel()?.overrides).toEqual([])
   })
 
   it('图已在画布上、用户点「编辑」进入：重画仍单独一步，撤销回原件', async () => {
@@ -164,7 +178,7 @@ describe('状态行「撤销」的守卫', () => {
   it('切换文档后撤销栈深度相同：不撤别的文档的编辑', async () => {
     await entered()
     const run = useUiStore.getState().statusAction?.run
-    await s().switchDocument(emptyProject(), 'd_other2')
+    await s().switchDocument(oldProject(), 'd_other2')
     const same = depthAtEntry // 新文档里补到与来源文档同样的撤销栈深度
     for (let i = 0; s().past.length < same; i++) s().commit(msg('无关编辑'), (d) => { d.objects.push({ ...(panel() as PanelObject), id: `x${i}` }) })
     const depth = s().past.length
@@ -494,7 +508,7 @@ describe('静默转换的守则（2026-12-11）', () => {
   })
 
   it('打开项目 / 选中 / 缩放：不问字体事实、不试画、不写文档', async () => {
-    await s().switchDocument({ ...emptyProject(), canvases: undefined } as never, 'd_reopen')
+    await s().switchDocument({ ...oldProject(), canvases: undefined } as never, 'd_reopen')
     await seedLayoutPanel()
     useUiStore.setState({ status: null, statusAction: null } as never)
     useSelectionStore.getState().set(['lp'])
@@ -590,7 +604,7 @@ describe('切换项目时上一个项目的试画还没回来', () => {
     usePdfFontFacts.getState().clear()
     useWorkspaceStore.getState().clear()
     useSelectionStore.getState().clear()
-    await s().switchDocument(emptyProject(), 'd_copy')
+    await s().switchDocument(oldProject(), 'd_copy')
     openFastEdit('a.pdf')
     await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
     expect(render).toHaveBeenCalledTimes(2)

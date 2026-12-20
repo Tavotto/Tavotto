@@ -15,14 +15,14 @@
     "windowRestore": "Restore"
   },
   "colorField": {
-    "picker": "{{label}}: colour picker",
+    "picker": "{{label}}: color picker",
     "none": "None",
-    "open": "{{label}}: colours",
+    "open": "{{label}}: colors",
     "hex": "{{label}}: hex",
     "documentColors": "In this layout",
     "recent": "Recent",
-    "system": "System colour picker…",
-    "palette": "Colours",
+    "system": "System color picker…",
+    "palette": "Colors",
     "figureColors": "Figure colors",
     "recommended": "Suggested",
     "recommendedTip": "Okabe-Ito colorblind-safe palette, common in scientific figures",

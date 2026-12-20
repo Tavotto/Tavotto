@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import threading
@@ -112,6 +113,83 @@ def test_plan_only_session_is_audited_but_not_listed_in_history_or_changes(bridg
 def test_plan_only_without_a_change_has_no_bytes(bridge):
     _sid, out = _plan_run(bridge, "pass")
     assert out["new_bytes"] is None
+    assert out["partial_bytes"] is None, "与起跑时相同的字节不算半成品"
+
+
+# --------------------------------------------------------------------------- 半成品（ADR 0243 §四 13）
+def test_failed_run_keeps_the_bytes_the_agent_left_as_partial(bridge):
+    """额度 / 轮数用完、截断、非零退出：编排器丢弃候选目录，但 Agent 改了一半的字节留作接力起点；用户脚本一个字节不动。"""
+    sid, out = _plan_run(bridge, EDIT + "; sys.exit(3)")
+    assert out["status"] != "done" and out["new_bytes"] is None, out
+    assert out["partial_bytes"] is not None and out["partial_bytes"].decode() == NEW
+    assert _script(bridge) == SCRIPT
+    assert not Path(bridge["cwd"][0]).exists(), "候选目录照常清理"
+
+
+def test_successful_run_also_reports_the_last_partial(bridge):
+    _sid, out = _plan_run(bridge, EDIT)
+    assert out["status"] == "done" and out["partial_bytes"] == out["new_bytes"]
+
+
+def _cancel_midway(state, *, keep: bool):
+    """Agent 改了一半（候选里已是 NEW）还在跑时取消；`keep` = 先设「取消时仍收半成品」。→ `plan_outcome`。"""
+    state["code"] = EDIT + "; import time; time.sleep(60)"
+    sid = ai_bridge.run("codex", "fig1.py", "把标题改成 new", str(state["figs"]), plan_only=True)
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        if state["cwd"] and (Path(state["cwd"][0]) / "fig1.py").read_bytes().decode() == NEW:
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("假 Agent 没有改出半成品")
+    if keep:
+        assert ai_bridge.keep_partial_on_cancel(sid) is True
+    assert ai_bridge.cancel(sid, str(state["figs"]))
+    pump = next((t for t in threading.enumerate() if t.name == f"ai-{sid}"), None)
+    if pump is not None:
+        pump.join(30)
+        assert not pump.is_alive()
+    out = ai_bridge.plan_outcome(sid, str(state["figs"]))
+    assert out is not None
+    return out
+
+
+def test_cancel_with_keep_partial_still_collects_the_half_finished_bytes(bridge):
+    """被新一代替代的旧代次（`keep_partial_on_cancel` 先于 `cancel`）：取消了也收下半成品，交给新一代；用户脚本不动。"""
+    out = _cancel_midway(bridge, keep=True)
+    assert out["status"] == "cancelled" and out["new_bytes"] is None
+    assert out["partial_bytes"] is not None and out["partial_bytes"].decode() == NEW
+    assert _script(bridge) == SCRIPT
+
+
+def test_plain_cancel_does_not_collect_a_partial(bridge):
+    """用户点停止 / 放弃方案（没设标记）：取消照旧不收半成品。"""
+    out = _cancel_midway(bridge, keep=False)
+    assert out["status"] == "cancelled" and out["partial_bytes"] is None
+
+
+def test_keep_partial_on_cancel_only_applies_to_plan_only_sessions(bridge):
+    assert ai_bridge.keep_partial_on_cancel("no-such-session") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 链接")
+def test_partial_refuses_a_target_swapped_for_a_link(bridge, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(b"# secret elsewhere\n")
+    code = f"p = d / 'fig1.py'; p.unlink(); p.symlink_to({str(outside)!r}); sys.exit(3)"
+    _sid, out = _plan_run(bridge, code)
+    assert out["partial_bytes"] is None, "链接不跟随"
+    assert outside.read_bytes() == b"# secret elsewhere\n"
+
+
+def test_partial_refuses_an_oversized_target(bridge):
+    big = ai_bridge.PLAN_PARTIAL_MAX_BYTES + 1
+    _sid, out = _plan_run(bridge, f"(d / 'fig1.py').write_bytes(b'#' * {big}); sys.exit(3)")
+    assert out["partial_bytes"] is None
+
+
+def test_partial_cap_mirrors_the_plan_script_cap():
+    assert ai_bridge.PLAN_PARTIAL_MAX_BYTES == cp.SCRIPT_MAX_BYTES
 
 
 def test_target_changed_during_the_run_is_a_conflict_and_is_never_auto_restored(bridge):
@@ -180,10 +258,19 @@ def sc(plan_env, monkeypatch):  # noqa: F811
     )
 
     def fake_render(*a, **k):
-        state["render_entry"] = a[-1] if len(a) > 9 else k.get("entry", "main")
+        state["render_entry"] = a[9] if len(a) > 9 else k.get("entry", "main")
+        state.setdefault("render_calls", []).append(a[7])
+        if k.get("facts") is not None and state.get("facts_for"):
+            # 要求清单的本地核对输入（脚本自己的 manifest / 套了 override 的预览 manifest），按候选字节给
+            k["facts"].update(state["facts_for"](a[7]))
         if state.get("render_error"):
             raise cp.PlanFailure(state["render_error"])
-        return state["render"], state.get("data_confirm"), state.get("manifest")
+        return (
+            state["render"],
+            state.get("data_confirm"),
+            state.get("manifest"),
+            state.get("coverage"),
+        )
 
     state["real_render"] = m._change_plan_script_render
     monkeypatch.setattr(m, "_change_plan_script_render", fake_render)
@@ -241,6 +328,14 @@ def test_script_plan_carries_diff_and_images_and_never_touches_the_script(sc):
         (
             {"status": "timeout", "outcome": "failed", "error": "timeout"},
             "change_plan_script_agent_failed",
+        ),
+        (
+            {"status": "failed", "outcome": "failed", "error": "agent_budget"},
+            "change_plan_script_agent_budget",
+        ),
+        (
+            {"status": "failed", "outcome": "failed", "error": "agent_max_turns"},
+            "change_plan_script_agent_budget",
         ),
     ],
 )
@@ -773,9 +868,15 @@ def test_data_findings_are_structured_short_and_split_missing_figures_from_chang
     assert len(capped["items"]) == cp.MAX_DATA_CONFIRM_ITEMS and capped["total"] == 30
 
 
-def _real_render(m, state, monkeypatch, tmp_path, before, after):
-    """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。"""
+def _real_render(
+    m, state, monkeypatch, tmp_path, before, after, font_pt=None, snap_man=None, stems=None
+):
+    """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。
+    `stems = (改前, 改后)` 给了就让候选带静态输出名（输出名集合核对）。"""
     cand = type("C", (), {"dir": tmp_path, "new_bytes": None})()
+    if stems is not None:
+        cand.stems_before, cand.target = stems[0], tmp_path / "cand.py"
+        monkeypatch.setattr(ai_figure_edit, "_static_stems", lambda path, root: stems[1])
     monkeypatch.setattr(ai_figure_edit, "create_candidate", lambda *a, **k: cand)
     monkeypatch.setattr(ai_figure_edit, "remove_candidate", lambda d: None)
     monkeypatch.setattr(ai_figure_edit, "_with_original_names", lambda mans, c: mans)
@@ -785,7 +886,11 @@ def _real_render(m, state, monkeypatch, tmp_path, before, after):
         lambda c, r: {"status": "ok", "manifests": after, "snapshot": object()},
     )
     monkeypatch.setattr(m, "_convert_runner", lambda *a, **k: None)
-    monkeypatch.setattr(m, "_change_plan_snapshot", lambda snap: (PNG, {}))
+    monkeypatch.setattr(
+        m,
+        "_change_plan_snapshot",
+        lambda snap: (PNG, snap_man if snap_man is not None else after.get("fig", {})),
+    )
     task = type("T", (), {"id": "t"})()
     return state["real_render"](
         None,
@@ -798,19 +903,31 @@ def _real_render(m, state, monkeypatch, tmp_path, before, after):
         b"x",
         {"check_before": lambda: before},
         "main",
+        font_pt,
     )
+
+
+def test_render_refuses_a_candidate_whose_output_names_changed(sc, monkeypatch, tmp_path):
+    """接力留下的半成品没走提交前检查：出图前补核输出名集合（同 `candidate.stems`），多写一张图的不能成为可应用方案。"""
+    m, _client, _figs, state = sc
+    man = {"fig": _man(l0="a")}
+    with pytest.raises(cp.PlanFailure) as err:
+        _real_render(m, state, monkeypatch, tmp_path, man, man, stems=(["fig"], ["extra", "fig"]))
+    assert err.value.code == "change_plan_script_check_failed"
+    png, *_ = _real_render(m, state, monkeypatch, tmp_path, man, man, stems=(["fig"], ["fig"]))
+    assert png == PNG
 
 
 def test_changed_data_gives_a_confirm_instead_of_failing_but_a_missing_figure_still_fails(
     sc, monkeypatch, tmp_path
 ):
     m, client, figs, state = sc
-    png, confirm, _after = _real_render(
+    png, confirm, _after, _cov = _real_render(
         m, state, monkeypatch, tmp_path, {"fig": _man(l0="a")}, {"fig": _man(l0="converted")}
     )
     assert png == PNG and confirm["kind"] == "script_data_changed"
     assert confirm["items"] == [{"stem": "fig", "gid": "l0", "reason": "data_changed"}]
-    png, confirm, _after = _real_render(
+    png, confirm, _after, _cov = _real_render(
         m, state, monkeypatch, tmp_path, {"fig": _man(l0="a")}, {"fig": _man(l0="a")}
     )
     assert confirm is None
@@ -906,3 +1023,202 @@ def test_script_plan_with_no_change_carries_the_agent_reply(sc):
     assert again["code"] == "change_plan_script_no_change" and "agent_reply" not in (
         again.get("params") or {}
     )
+
+
+# --------------------------------------------------------------------------- 自动接力（ADR 0243 §三）
+def _relay(sc, monkeypatch, seq):
+    """`seq`：每轮 Agent 的结局补丁（叠在成功结局上）；第 n 次 `plan_outcome` 回第 n 个。"""
+    m, client, figs, state = sc
+    calls = {"n": 0}
+
+    def outcome(sid, project):
+        base = (figs / "fig.py").read_bytes()
+        out = {
+            "status": "done",
+            "error": None,
+            "outcome": "completed",
+            "unmet": [],
+            "new_bytes": NEW.encode(),
+            "partial_bytes": NEW.encode(),
+            "base_bytes": base,
+            "base_sha256": "",
+            "overreach": {},
+            "spent_micro": 0,
+            "spent_unknown": False,
+            "request_budget_micro": None,
+        }
+        out.update(seq[min(calls["n"], len(seq) - 1)])
+        calls["n"] += 1
+        return out
+
+    monkeypatch.setattr(m.engine_ai, "plan_outcome", outcome)
+    resp = _script_post(client)
+    assert resp.status_code == 202, resp.get_json()
+    return wait(client, resp.get_json()["plan_id"]), state["runs"]
+
+
+def _cut(i: int, **kw) -> dict:
+    """第 i 轮额度用完，留下第 i 份半成品。"""
+    return {
+        "status": "failed",
+        "outcome": "failed",
+        "error": "agent_budget",
+        "new_bytes": None,
+        "partial_bytes": f"# half {i}\n".encode() + SCRIPT.encode(),
+        "spent_micro": 100_000,
+        "request_budget_micro": 1_000_000,
+        **kw,
+    }
+
+
+def test_relay_continues_from_the_partial_until_done(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1), {"request_budget_micro": 1_000_000}])
+    assert out["state"] == "ready", out
+    assert len(runs) == 2
+    assert "plan_start" not in runs[0][3] or runs[0][3]["plan_start"] is None
+    assert runs[1][3]["plan_start"].startswith(b"# half 1\n"), "第二轮从半成品接着做"
+    assert runs[1][3]["task_hooks"]["spend_cap_micro"] == 900_000, "只给剩下的预算"
+    assert runs[1][2] == runs[0][2], "用户原话原样传，不加字"
+
+
+def test_relay_has_no_fixed_count_limit(sc, monkeypatch):
+    seq = [_cut(i, spent_micro=10_000) for i in range(1, 6)] + [{}]
+    out, runs = _relay(sc, monkeypatch, seq)
+    assert out["state"] == "ready" and len(runs) == 6, "不再限 3 次"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"request_budget_micro": 0},  # 服务器没打开
+        {"request_budget_micro": None},  # 旧网关 / 非内置 AI
+        {"error": "agent_exit_nonzero"},  # 不是额度类失败
+    ],
+)
+def test_relay_does_not_start(sc, monkeypatch, patch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1, **patch), {}])
+    assert len(runs) == 1, patch
+    assert out["state"] == "failed"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"spent_unknown": True},  # 结算不明，不按零元放行
+        {"spent_micro": 1_000_000},  # 预算到了
+    ],
+)
+def test_relay_stop_does_not_continue_but_keeps_the_partial_as_incomplete(sc, monkeypatch, patch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1, **patch), {}])
+    assert len(runs) == 1, patch
+    assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "agent_budget"}
+
+
+def test_relay_stops_when_the_partial_repeats(sc, monkeypatch):
+    # 半成品等于本轮起点 = 没进展：同一起点换一次方法（附续做说明），再没进展就停（不重复付费）
+    out, runs = _relay(sc, monkeypatch, [_cut(1), _cut(1), _cut(1), {}])
+    assert len(runs) == 3, "起点没变：原方法一次 + 续做说明一次，之后不再接"
+    assert _NUDGE in runs[2][2] and runs[2][3]["plan_start"] == runs[1][3]["plan_start"]
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+# --------------------------------------------------------------------------- 没留下半成品也接力（ADR 0243 §二 6 / §三 11，真模型验收发现）
+_NUDGE = "\n\n[续做说明]"
+
+
+def _nothing(**kw) -> dict:
+    """额度用完，但没留下任何半成品（只读完脚本 / 整份重写被截断）。"""
+    return _cut(0, partial_bytes=None, **kw)
+
+
+def test_relay_without_a_partial_retries_from_the_same_start_with_the_nudge(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), {"request_budget_micro": 1_000_000}])
+    assert out["state"] == "ready", out
+    assert len(runs) == 2
+    assert runs[0][2] == "把标题改成 new", "首轮只用原话"
+    assert runs[1][2].startswith("把标题改成 new" + _NUDGE), "续做轮：原话之后附固定说明"
+    assert runs[1][3].get("plan_start") == runs[0][3].get("plan_start"), "同一起点"
+    assert runs[1][3]["task_hooks"]["spend_cap_micro"] == 900_000
+
+
+def test_relay_without_a_partial_stops_after_one_nudge_round(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), _nothing(), {}])
+    assert len(runs) == 2, "同一起点 + 续做说明还是没进展就停"
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+@pytest.mark.parametrize("err", ["agent_output_truncated", "agent_max_turns"])
+def test_relay_without_a_partial_also_covers_truncation_and_turns(sc, monkeypatch, err):
+    out, runs = _relay(sc, monkeypatch, [_nothing(error=err), {}])
+    assert out["state"] == "ready" and len(runs) == 2
+    assert _NUDGE in runs[1][2]
+
+
+@pytest.mark.parametrize("rb", [0, None])
+def test_relay_without_a_partial_and_without_budget_runs_once(sc, monkeypatch, rb):
+    out, runs = _relay(sc, monkeypatch, [_nothing(request_budget_micro=rb), {}])
+    assert len(runs) == 1 and out["state"] == "failed"
+    assert out["code"] == "change_plan_script_agent_budget"
+
+
+def test_relay_after_the_nudge_round_leaves_a_partial_goes_on_from_it(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(), _cut(1), {}])
+    assert out["state"] == "ready" and len(runs) == 3
+    assert _NUDGE in runs[1][2]
+    assert runs[2][3]["plan_start"].startswith(b"# half 1\n"), "之后照常从半成品接力"
+    assert runs[2][2] == "把标题改成 new", "有半成品的接力仍只用原话"
+
+
+def test_relay_a_non_budget_failure_without_a_partial_does_not_nudge(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_nothing(error="agent_exit_nonzero"), {}])
+    assert len(runs) == 1 and out["state"] == "failed"
+
+
+def test_relay_budget_only_tightens(sc, monkeypatch):
+    out, runs = _relay(
+        sc, monkeypatch, [_cut(1), _cut(2, request_budget_micro=150_000), _cut(3), {}]
+    )
+    assert len(runs) == 2, "第二轮后预算收紧到 0.15 元，已花 0.2 元，停"
+
+
+# --------------------------------------------------------------------------- 接力停下的「未完成」方案（ADR 0243 §四 14）
+def test_relay_stop_with_partial_is_an_incomplete_plan_diffed_against_b0(sc, monkeypatch):
+    m, client, figs, state = sc
+    out, runs = _relay(sc, monkeypatch, [_cut(1), _cut(2, spent_micro=900_000)])
+    plan = out["plan"]
+    assert out["state"] == "ready" and plan["incomplete"] == {"reason": "agent_budget"}
+    assert "resume" not in plan, "原话只留在后端存档里，不随 GET 给前端"
+    info = plan["groups"][0]["script"]
+    assert info["base_sha256"] == hashlib.sha256(SCRIPT.encode()).hexdigest()
+    assert "+# half 2" in info["diff"], "diff 是半成品相对 B0"
+    assert (figs / "fig.py").read_text() == SCRIPT
+    # 落盘读回仍在，原话一并存着
+    stored = cp.load(m._review_project(), plan["id"])
+    assert stored["incomplete"] == {"reason": "agent_budget"}
+    assert cp.resume_comments_of(stored)[0]["text"] == "把标题改成 new"
+
+
+def test_incomplete_failures_after_the_partial_keep_the_original_code(sc, monkeypatch):
+    m, client, figs, state = sc
+    state["render_error"] = "change_plan_script_check_failed"
+    out, _runs = _relay(sc, monkeypatch, [_cut(1, spent_micro=1_000_000)])
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_check_failed"
+
+
+def test_no_partial_keeps_the_original_failure_code(sc, monkeypatch):
+    out, _runs = _relay(sc, monkeypatch, [_cut(1, partial_bytes=None, spent_micro=1_000_000)])
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+def test_successful_plan_has_no_incomplete(sc, monkeypatch):
+    out, _runs = _relay(sc, monkeypatch, [_cut(1), {}])
+    assert out["state"] == "ready" and "incomplete" not in out["plan"]
+
+
+@pytest.mark.parametrize(("spent", "rounds"), [(975_000, 1), (970_000, 2)])
+def test_relay_does_not_start_a_round_with_too_little_budget_left(sc, monkeypatch, spent, rounds):
+    # 真模型验收：剩 ¥0.014 时仍起一轮，单次调用花了 ¥0.084。剩余不足 ¥0.03 就停，半成品照常出未完成卡
+    out, runs = _relay(sc, monkeypatch, [_cut(1, spent_micro=spent), {}])
+    assert len(runs) == rounds
+    if rounds == 1:
+        assert out["state"] == "ready" and out["plan"]["incomplete"] == {"reason": "agent_budget"}

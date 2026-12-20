@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「诊断与排障」（2026-09-17 指导文档治理时按主题拆出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_write_back.py`、`test_worker_roundtrip.py` 末节、`web` 的 `WriteBackDialog.test.tsx`、`tests/test_export_otf_fonts.py` / `test_export_cjk_cff_fonts.py` 的写回用例（staging 换字体程序）
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_write_back.py`、`test_worker_roundtrip.py` 末节、`web` 的 `WriteBackDialog.test.tsx`、`tests/test_export_otf_fonts.py` / `test_export_cjk_cff_fonts.py` 的写回用例（staging 换字体程序）；故障注入矩阵 `tests/test_writeback_fault_injection.py`（夹具 `tests/support/faultkit.py`，每个事务阶段注入失败后统一断言原件完整 / 不报成功 / 可重做 / 重开一致 / 如实报告；新增写入入口照它加参数化）
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md

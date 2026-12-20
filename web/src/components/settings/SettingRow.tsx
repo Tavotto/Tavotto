@@ -191,7 +191,9 @@ export function SettingRow({
     >
       <div className="flex min-w-0 flex-col">
         {/* 标题行是一个与控件同高的 28px 盒：控件对齐它，不对齐整行中线 */}
-        <span className="flex min-h-7 items-center gap-1">
+        {/* auto 行（控件与标题块整体垂直居中）带说明 / 现状时：标题盒不再撑到 28px、下面一段不再负边距贴回，
+            整块上下对称，控件的中线才落在文字块的视觉中线上（此前多行时文字比按钮低约 3px） */}
+        <span className={cn('flex items-center gap-1', auto && (description != null || status != null || illustration != null) ? 'min-h-5' : 'min-h-7')}>
           {leading != null && (
             <IconSlot data-setting-leading className="mr-1.5">
               {leading}
@@ -212,7 +214,7 @@ export function SettingRow({
             带 `leading` 图标时整段缩进 26（图标 16 + 间距 10），与标题文字同一条左缘；段内各行之间是正的 gap。此前三段各自 `-mt-1`，说明一折成两行，现状那一段就被拽进
             说明的最后一行里——关于页「匿名用量统计」的两句话曾经重叠 4px（全面打磨 D02） */}
         {(description != null || status != null || illustration != null) && (
-          <span className={cn('-mt-1 flex min-w-0 flex-col gap-0.5', leading != null && 'pl-[26px]')}>
+          <span className={cn(!auto && '-mt-1', 'flex min-w-0 flex-col gap-0.5', leading != null && 'pl-[26px]')}>
             {description != null && <span className="type-caption break-words">{description}</span>}
             {/* 现状 12 / ink-2 / 等宽数字：比说明深一档——它说的是「此刻」，说明说的是「一向」 */}
             {status != null && (
@@ -470,6 +472,7 @@ export function DiagnosticDisclosure({
   children,
   defaultOpen = false,
   variant = 'inline',
+  onOpenChange,
   ...rest
 }: {
   title: string
@@ -480,15 +483,22 @@ export function DiagnosticDisclosure({
   children: ReactNode
   defaultOpen?: boolean
   variant?: 'inline' | 'row'
+  /** 展开状态变了通知一声（展开才挂的内容用它判断；不给就不管） */
+  onOpenChange?: (open: boolean) => void
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const [open, setOpen] = useState(defaultOpen)
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   const row = variant === 'row'
   return (
     <div {...rest} data-disclosure={variant} className={cn('flex min-w-0 flex-col', row ? 'gap-0' : 'gap-1.5')}>
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           aria-expanded={open}
           className={cn(
             'flex min-w-0 flex-1 items-center text-left outline-none focus-visible:focus-ring',
@@ -533,41 +543,42 @@ export function DiagnosticDisclosure({
 }
 
 /**
- * 一条诊断项：名字在左、值在右（等宽、可换行、长路径给 title）。
- * 值是**诊断数据**（路径 / 版本），刻意不翻译。
+ * 一条诊断项：两列对齐的「名字 | 值」（2026-12-17 用户：名字长短不一、值贴右、等宽与非等宽混排，零散不齐）。
+ * 名字列定宽、值从同一条竖线起排、可换行；字体同一种（数字等宽）。值是**诊断数据**（路径 / 版本），刻意不翻译。
+ * 多条连排时每条一行、行距一致；路径值用 `PathValue`（中间省略、可展开），与其它值同一条起始线。
  */
 export function DiagnosticItem({
   name,
   value,
   ok,
+  title,
   ...rest
 }: {
   name: ReactNode
   value: ReactNode
   /** 给了才画状态点；只是信息条目就不画 */
   ok?: boolean
+  /** 名字上的悬停说明（补充解释不常驻） */
+  title?: string
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const text = typeof value === 'string' ? value : undefined
   return (
-    <div {...rest} className="flex items-start gap-1.5">
-      {ok !== undefined && (
-        <span
-          aria-hidden
-          className={cn(
-            'mt-1 h-1.5 w-1.5 shrink-0 rounded-full',
-            // 正常是 ok 绿（锚点作圆点 ≥3:1），不是灰——灰点读不出「通过」（2026-10-07 设计审计 §9.1）
-            ok ? 'bg-ok' : 'bg-danger',
-          )}
-        />
-      )}
-      {ok !== undefined && (
-        <span className="sr-only">{st(ok ? 'about.checkOk' : 'about.checkFail')}</span>
-      )}
-      <span className="shrink-0 text-xs text-ink-2">{name}</span>
-      <span
-        title={text}
-        className="min-w-0 flex-1 break-all text-right font-mono text-xs text-ink-3"
-      >
+    <div {...rest} data-diagnostic-item className="grid min-h-7 grid-cols-[9rem_minmax(0,1fr)] items-center gap-x-4 text-sm">
+      <span className="flex min-w-0 items-center gap-1.5 text-ink-3" title={title}>
+        {ok !== undefined && (
+          <span
+            aria-hidden
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
+              // 正常是 ok 绿（锚点作圆点 ≥3:1），不是灰——灰点读不出「通过」（2026-10-07 设计审计 §9.1）
+              ok ? 'bg-ok' : 'bg-danger',
+            )}
+          />
+        )}
+        {ok !== undefined && <span className="sr-only">{st(ok ? 'about.checkOk' : 'about.checkFail')}</span>}
+        <span className="min-w-0">{name}</span>
+      </span>
+      <span title={text} className="min-w-0 break-words text-ink-2 tabular-nums [&_[data-path-value]]:-ml-1 [&_[data-path-value]_button]:text-sm">
         {value}
       </span>
     </div>

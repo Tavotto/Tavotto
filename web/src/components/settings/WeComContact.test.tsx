@@ -149,16 +149,20 @@ describe('帮助与诊断页', () => {
     await render(<DiagnosticsSettings />)
   }
 
-  it('zh-CN：发送功能开着时出现，在摘要之后、诊断包之前（发送第一行、诊断包最后一行）', async () => {
+  it('zh-CN：发送功能开着时出现，在诊断包之后（发送第一行、诊断包是报告组最后一行），点开才有链接与二维码', async () => {
     await settings(CAP)
     const row = q('[data-diagnostics-contact]')!
     expect(row).not.toBeNull()
-    expect(q<HTMLAnchorElement>('[data-diagnostics-contact] [data-wecom-link]')!.getAttribute('href')).toBe(WECOM_CONTACT_URL)
     expect(q('[data-diagnostics-contact] [data-wecom-qr-img]')).toBeNull()
     const rows = Array.from(q('[data-diagnostics-send]')!.parentElement!.children)
     expect(rows[0]).toBe(q('[data-diagnostics-send]'))
-    expect(rows[rows.length - 2]).toBe(row)
     expect(rows[rows.length - 1]).toBe(q('[data-diagnostics-bundle]'))
+    expect(q('[data-diagnostics-bundle]')!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await act(async () => {
+      row.querySelector('button')!.click()
+    })
+    expect(q<HTMLAnchorElement>('[data-diagnostics-contact] [data-wecom-link]')!.getAttribute('href')).toBe(WECOM_CONTACT_URL)
+    expect(q('[data-diagnostics-contact] [data-wecom-qr-img]')).not.toBeNull()
   })
 
   it('zh-CN：发送功能关闭（capability null）也出现', async () => {

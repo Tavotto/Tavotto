@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
@@ -34,6 +34,7 @@ import { previousTurnOf } from '@/lib/previousTurn'
 import { useAiStore, type AiSession } from './aiStore'
 import { useDocumentStore } from './documentStore'
 import { setChangePlanUndoRunner, todoLocked, useChangePlanStore, type PlanEntry, type ScriptFallback } from './changePlanStore'
+import { oldProject } from '@/test/oldProject'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -141,7 +142,7 @@ beforeEach(async () => {
   discardChangePlan.mockClear()
   setCurrentProjectId('pj_a')
   cps().clear()
-  await ds().switchDocument(emptyProject(), 'd_todos')
+  await ds().switchDocument(oldProject(), 'd_todos')
   seed()
   setChangePlanUndoRunner(() => ds().undo())
   scriptView = ready(scriptPlan())
@@ -411,9 +412,9 @@ describe('previousTurnOf', () => {
     expect(previousTurnOf('p1', [s], [])).toEqual({ user: '问', assistant: '建议一\n\n建议二' })
   })
 
-  it('会话与方案卡取更新的那个；方案卡 = 回答 + 待办标签一行一条', () => {
+  it('会话与方案卡取更新的那个；方案卡 = 回答 + 待办标签一行一条 + 核对数字一行', () => {
     const s = session({ startedAt: 10, entries: [{ kind: 'message', text: '旧回答' }] })
-    expect(previousTurnOf('p1', [s], [plan(20)])).toEqual({ user: '有什么可以改进的', assistant: '线偏细、标题偏小，还可以加误差线。\n线条加粗\n标题放大\n加误差线（SD）' })
+    expect(previousTurnOf('p1', [s], [plan(20)])).toEqual({ user: '有什么可以改进的', assistant: '线偏细、标题偏小，还可以加误差线。\n线条加粗\n标题放大\n加误差线（SD）\n核对（方案还没有应用，图还没有改；以下是方案预览中的结果）：共改了 2 处' })
     expect(previousTurnOf('p1', [{ ...s, startedAt: 30 }], [plan(20)])?.assistant).toBe('旧回答')
   })
 

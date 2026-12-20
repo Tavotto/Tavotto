@@ -17,6 +17,7 @@ name: Lab Qualification (reusable)
 #   release  发行档：**验的是调用方传进来的那一份产物**，不自己造包；
 #            CompatBench 走 `--gate release`（连基线里已知的 product_bug
 #            都不放过）；性能回归**不写基线**（候选版不该改基线）
+#            不跑「前端与 Rust」：同一批命令在合并组的 ci.yml 里已逐条跑过
 #
 # 这个 workflow 跑在 self-hosted 的实验室 runner 上，且**不需要任何写权限**：
 # 长期 runner 拿不到 id-token / contents:write，也就拿不到 PyPI 与 Release
@@ -419,8 +420,11 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: 前端与 Rust（仅 nightly 及以上）
-        if: env.LAB_MODE != 'main'
+      # 发行档不跑：这七条命令 ci.yml 的 frontend / frontend-test / workerd 三个 job 在
+      # 合并组里对同一棵树逐条跑过（维护者 2026-12-19 同意去掉）。那边哪条没了，
+      # tests/test_lab_release_skips_frontend.py 会红——届时要么补回 ci.yml，要么这里重新打开。
+      - name: 前端与 Rust（仅 nightly / weekly）
+        if: env.LAB_MODE == 'nightly' || env.LAB_MODE == 'weekly'
         run: |
           set -euo pipefail
           cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm i18n:check && pnpm test && pnpm build

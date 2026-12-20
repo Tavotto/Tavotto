@@ -68,7 +68,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   { id: 'project.current', section: 'project', label: () => st('project.current') },
   { id: 'project.scripts', section: 'project', label: () => st('project.scripts'), keywords: () => st('search.kw.scripts') },
   { id: 'project.python', section: 'project', label: () => st('project.python'), keywords: () => st('search.kw.python'), anchors: ['project.python', 'project.runtime'] },
-  { id: 'project.workdir', section: 'project', label: () => en('workdirLabel'), anchors: ['project.workdir', 'project.runtime'] },
+  { id: 'project.workdir', section: 'project', label: () => en('workdirLabel'), keywords: () => st('search.kw.workdir'), anchors: ['project.workdir', 'project.runtime'] },
   { id: 'project.exportDir', section: 'project', label: () => st('project.exportDir') },
   { id: 'project.backupDir', section: 'project', label: () => st('project.backupDir') },
   { id: 'project.writeBack', section: 'project', label: () => st('project.allowWriteBack'), keywords: () => st('search.kw.writeBack') },
@@ -90,14 +90,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // ---- Python 库 ----
   { id: 'packages.env', section: 'packages', label: () => st('packages.envTitle', { product: PRODUCT_NAME }), anchors: ['packages.env', 'packages.install'] },
   { id: 'packages.install', section: 'packages', label: () => st('packages.userTitle'), keywords: () => st('search.kw.packages') },
-  { id: 'packages.autoInstall', section: 'packages', label: () => st('packages.autoInstall.title') },
+  { id: 'packages.autoInstall', section: 'packages', label: () => st('packages.autoInstall.title'), anchors: ['packages.autoInstall', 'packages.install'] },
   { id: 'packages.builtin', section: 'packages', label: () => st('packages.builtinTitle') },
   // ---- 帮助与诊断 ----
-  { id: 'diagnostics.health', section: 'diagnostics', label: () => st('diagnostics.healthTitle') },
+  { id: 'diagnostics.health', section: 'diagnostics', label: () => st('diagnostics.verdictLabel'), keywords: () => st('search.kw.health') },
   { id: 'diagnostics.report', section: 'diagnostics', label: () => st('diagnostics.reportTitle'), keywords: () => st('search.kw.diagnostics') },
-  // 「联系维护者」只在中文界面显示（判据与 `useWeComContactVisible` 同一个：界面语言），搜索也只在中文界面登记
+  // 「联系维护者」只在中文界面显示（判据与 `useWeComContactVisible` 同一个：界面语言），搜索也只在中文界面登记；
+  // 刻意只认 zh-CN，二档语言（含繁体）不登记
   { id: 'diagnostics.contact', section: 'diagnostics', label: () => st('diagnostics.send.contact.row'), keywords: () => st('search.kw.contact'), when: () => currentLocale() === 'zh-CN' },
-  { id: 'diagnostics.perf', section: 'diagnostics', label: () => st('diagnostics.perfRow'), anchors: ['diagnostics.perf', 'diagnostics.dev'] },
+  { id: 'diagnostics.perf', section: 'diagnostics', label: () => st('diagnostics.perfRow'), keywords: () => st('search.kw.dev'), anchors: ['diagnostics.perf', 'diagnostics.dev'] },
   // ---- 关于与更新 ----
   { id: 'about.updates', section: 'about', label: () => st('update.check'), keywords: () => st('search.kw.updates') },
   { id: 'about.telemetry', section: 'about', label: () => st('about.telemetry.title'), keywords: () => st('search.kw.telemetry') },

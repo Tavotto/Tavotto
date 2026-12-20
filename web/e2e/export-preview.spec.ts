@@ -25,7 +25,7 @@ test('导出预览角标：只有尺寸、没有「示意」说明，勾透明�
   test.setTimeout(180_000)
   const a = await app()
   const dialog = await openExport(page, a.baseURL)
-  // 预览区下方的说明行只有尺寸，不带「示意」之类的说明（尺寸行在预览区外，不压在图上）
+  // 预览上方那一行左端只有尺寸，不带「示意」之类的说明（在预览区外，不压在图上）
   const stage = dialog.locator('[data-export-preview-stage]')
   const note = dialog.locator('[data-export-preview] [data-export-preview-size]')
   await expect(note).toBeVisible()

@@ -1,3 +1,0 @@
-## The Windows error page now explains why Tavotto could not start, when it can tell
-
-If Tavotto's engine stops while starting on Windows, the error page now tailors its advice to what happened. If some of Tavotto's files are damaged, "Reinstall Tavotto" becomes the main button. If a Windows application control policy blocked one of Tavotto's components, the page says so and suggests contacting your administrator or sending startup diagnostics. If the engine was ended from outside, most likely by antivirus software, the page suggests adding Tavotto to your antivirus trust list and then restarting.

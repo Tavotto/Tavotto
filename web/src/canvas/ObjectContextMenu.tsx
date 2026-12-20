@@ -20,6 +20,7 @@ import {
   Link2,
   Lock,
   LockOpen,
+  FigureSolo,
   Minimize2,
   Pencil,
   RefreshCw,
@@ -91,6 +92,8 @@ import { useArrangeStore } from '@/store/arrangeStore'
 import { useAssetStore } from '@/store/assetStore'
 import { openSyncOverrides } from '@/store/syncOverridesStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { figuresOf } from '@/lib/figuresOf'
+import { openFigureAlone } from '@/store/workspace'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -124,7 +127,7 @@ import { useCanEditPanel } from '@/lib/panelEditability'
  *   转为路径      convertToPath（形状 / 箭头 → 自由路径，ADR 0185；判据 `lib/convertToPath`）
  *   重新构建      rebuildPanel（作废热会话 + 按当前 overrides 重画；不进历史）
  *   PNG 原件      和画布角标共用 redrawWithScript（核对后采用，可撤销）
- *   恢复图内修改  resetOverridesConfirmed（同属性页「重置到脚本原始」；先问一句）
+ *   还原为脚本效果  resetOverridesConfirmed（同属性页「重置到脚本原始」；直接执行 + 撤销提示，写回过的才先问一句）
  *   同步修改      openSyncOverrides（打开 `SyncOverridesHost` 那扇窗；有修改且有同脚本兄弟图才摆）
  *   为什么不能编辑 / 连接源脚本   projectReadinessStore.focusPanel（接入中心才是动作面）
  *   锁定 / 隐藏   单个走既有 toggle；多选走批量 action（一条历史）
@@ -305,6 +308,7 @@ function EditablePanelItems({
       <MenuItem icon={Pencil} data-quick-item="edit-elements" onSelect={run(() => enterElementEdit(panel.id))}>
         {qe('editElements')}
       </MenuItem>
+      <EditAloneItem panelId={panel.id} run={run} />
       {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild"
         onSelect={runAsync(async () => redraw ? redrawWithScript(panel.id) : rebuildPanel(panel.id))}>
         {redraw ? translate('panelBadge.redraw', { ns: 'workspace' }) : qe('rebuild')}
@@ -317,7 +321,7 @@ function EditablePanelItems({
           data-quick-item="reset-overrides"
           onSelect={runAsync(() => resetOverridesConfirmed(panel.id))}
         >
-          {qe('resetOverridesCount', { count: edits })}
+          {qe('resetOverrides')}
         </MenuItem>
       )}
       {/* 同步修改（2026-10-01 设计稿 C5 / C11：原在属性栏「源文件与高级」里）：
@@ -368,9 +372,24 @@ function LayoutOnlyPanelItems({
           {qe('connectSource')}
         </MenuItem>
       )}
+      <EditAloneItem panelId={panel.id} run={run} />
       <CropItem panelId={panel.id} rotated={rotated} run={run} />
       <FitItem panelId={panel.id} run={run} />
     </>
+  )
+}
+
+/**
+ * 「单独编辑这张图」（#3004）：多图排版里把这张图拿到它自己的单图画布去改（`openFigureAlone`）。
+ * 只在画布上有两张以上的图时摆——单图编辑里它已经是单独的了（不做置灰）。
+ */
+function EditAloneItem({ panelId, run }: { panelId: string; run: (fn: () => void) => () => void }) {
+  const several = useDocumentStore((s) => figuresOf(s.doc.objects).length >= 2)
+  if (!several) return null
+  return (
+    <MenuItem icon={FigureSolo} data-quick-item="edit-alone" onSelect={run(() => void openFigureAlone(panelId))}>
+      {translate('stage.editAloneItem', { ns: 'workspace' })}
+    </MenuItem>
   )
 }
 

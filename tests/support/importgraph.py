@@ -368,6 +368,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "tavotto/engine/tickmodel.py",
         "tavotto/engine/colorbarmodel.py",
         "tavotto/engine/legendmodel.py",
+        "tavotto/engine/glyphbox.py",
         "tavotto/engine/figrelations.py",
         "tavotto/engine/seriesrole.py",
         "tavotto/engine/wireproto.py",

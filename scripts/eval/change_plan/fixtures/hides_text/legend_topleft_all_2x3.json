@@ -1,0 +1,31 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_3.legend",
+     "prop": "loc",
+     "value": "upper left"
+    },
+    {
+     "gid": "axes_4.legend",
+     "prop": "loc",
+     "value": "upper left"
+    },
+    {
+     "gid": "axes_5.legend",
+     "prop": "loc",
+     "value": "upper left"
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "visible",
+     "value": false
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

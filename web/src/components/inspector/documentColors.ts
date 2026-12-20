@@ -3,8 +3,8 @@ import type { Manifest } from '@/lib/api'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, structuralPanelManifest, useRenderStore } from '@/store/renderStore'
 import type { CanvasObject, PageSetup, PanelObject } from '@/types/document'
-import { normalizeHex } from '../ui/colorPalette'
-import { figureColorsOf } from '@/lib/swatches'
+import { normalizeHex, type ColorFieldHost } from '../ui/colorPalette'
+import { figureColorsOf, recommendedSwatches } from '@/lib/swatches'
 import { useShallow } from 'zustand/react/shallow'
 
 /** 一张画布里取色要看的两样：对象与页面 */
@@ -113,4 +113,15 @@ export function useFigureColors(): string[] {
     useShallow((s) => panels.map((p) => s.byKey[renderKeyOf(p)]?.manifest ?? s.byKey[s.latest[p.fileId] ?? '']?.manifest ?? null)),
   )
   return useMemo(() => figureColorsOf(manifests), [manifests])
+}
+
+/** `ColorField` 带色号框与取色面板时的颜色来源：属性栏与图内文字的快捷编辑弹层共用这一份 */
+export function useRichColorHost(): ColorFieldHost {
+  const documentColors = useDocumentColors()
+  const figureColors = useFigureColors()
+  const journalLabel = useDocumentStore((s) => s.doc.profile?.journalRef?.label ?? null)
+  return useMemo(
+    () => ({ rich: true, documentColors, figureColors, recommended: recommendedSwatches(journalLabel) }),
+    [documentColors, figureColors, journalLabel],
+  )
 }

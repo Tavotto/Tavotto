@@ -199,5 +199,8 @@ export function peakNumber(n: number | null | undefined, lng: string): string | 
   if (abs >= 10_000) return new Intl.NumberFormat(lng, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
   return new Intl.NumberFormat(lng, abs >= 100 ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 3 }).format(n)
 }
-/** 依据 / 「没有可画的」那句话后面接「指定的横轴未采用」说明的分隔：中文句号后直接接，其余语言空一格 */
-export const noteJoin = (lang: string): string => (lang.startsWith('zh') ? '' : ' ')
+/**
+ * 依据 / 「没有可画的」那句话后面接「指定的横轴未采用」说明的分隔：中文（简繁）与日文句号「。」后直接接，
+ * 其余语言（含韩文，按词留空格）空一格。
+ */
+export const noteJoin = (lang: string): string => (/^(zh|ja)/i.test(lang) ? '' : ' ')

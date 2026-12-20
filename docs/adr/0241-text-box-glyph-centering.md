@@ -1,6 +1,6 @@
 # ADR 0241：图内文字的背景框默认按字形上下居中
 
-日期：2026-12-14 · 状态：**Proposed**（维护者 2026-12-14 同意方向：「默认按字形居中」；「待维护者裁决」三条待定）
+日期：2026-12-14 · 状态：**Accepted**（维护者 2026-12-14 同意方向：「默认按字形居中」；2026-12-15「按推荐推进」——待裁决第 1、2 条已定，第 3 条开关文案在分期 4 给真页面）
 编号：0241，已用 `adr-reserve.py` 预留。
 相关：[0171](0171-export-edited-script.md)（修改后的 .py 块，`_bbox` 同源对）、[0238](0238-document-forward-compat.md)（文档前向兼容）、
 [0028](0028-original-output-spec.md)（画布 = 预览 = 导出）。来信 TVM-R4SA。
@@ -25,11 +25,14 @@ descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大�
 
 * 西文与数字：中线 = 基线 + ½ 大写高度（量本字体的 `H`）。
 * 中日韩文字：中线 = 表意字框（量本字体的 `中` 的墨迹框）的中点——大写高度对中文不成立，套用会让中文偏下。
-* 混排：按字符数多的一类取中线；两类各半按中文。
+* 混排：取 `H` 与 `中` 两个墨迹框的并（2026-12-15 实测改定：原稿「按字符数多的一类」在微软雅黑上让中西混排的框偏上 3.7 px——
+  汉字在基线下还有一截，只按 `H` 量就漏了它）。
 * 多行：上取首行的大写顶（或表意字顶），下取末行基线，中线取两者中点。
 * 框高 = 2 × max（中线到排版框上沿，中线到排版框下沿）+ 原 `pad`，即只会**向一侧补高**，不会裁掉任何墨迹。
 
-测量只用公开 API（`TextToPath.get_text_width_height_descent`），比值与字号无关；mathtext 走 `ismath`。
+测量只用公开 API：基线位置用探针 `Text`（转角 0、基线对齐）问 matplotlib 自己的排版框——3.11 起排版框改按字体 OS/2 表定行高，
+照旧口径（`"lp"` 的上下沿）自己重算在方正兰亭黑、獅尾宋上偏 4 px；参考字形的墨迹用 `TextToPath.get_text_width_height_descent`。
+每次画都现量（之后改文字 / 字号 / 字体的 override 落在哪一步都一样），量不了的（`usetex`、`wrap`、不认识的书写系统、任何异常）退回排版框。
 
 ### 二、谁默认打开
 
@@ -40,8 +43,28 @@ descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大�
 | 本版之前保存的项目 | **不变**（保持排版框），属性栏一键切换 |
 | 脚本用了自定义框样式（`BoxStyle` 子类、`larrow` / `sawtooth` 等形状） | **不动**——用户已经自己处理过，再补一次就是双重补偿 |
 
-新旧项目靠文档里一个项目级字段区分：`text_box_centering: "glyph" | "layout"`，新建项目写 `"glyph"`；字段缺失 = `"layout"`
+新旧项目靠文档里一个项目级字段区分：`textBoxCentering: "glyph" | "layout"`（项目正文顶层，与其它顶层键同为 camelCase），新建项目写 `"glyph"`；字段缺失或不认识的值 = `"layout"`
 （旧项目）。按 ADR 0238，旧版本读到这个未知字段原样保留、不报错。
+
+**到引擎的路**（分期 3 实测后定）：引擎看不见文档，它只认每张图的 override 列表——热态、全量重放、缓存身份、
+修改后的 .py 与它的自检都以这份列表为准。所以项目字段由前端展开成每张图一条图级 override
+`figure.text_box_centering = "glyph"`（与 ADR 0098 的 `figure.frame` 同一种做法），不另开请求字段：
+
+* 引擎每轮 apply 先撤回上一轮项目默认带上的居中，整轮落定（含图例重建）后再按此刻的图重新带上：图里脚本原样是
+  **普通** `round` / `square` 的框（确切类型；在 Tavotto 里现建的框也是），且这一轮没有单个框 `bbox_centering` 的。
+  单个框采原样时永远采到脚本原样，撤掉它就回到项目默认——热态 == 全量重放。
+* 修改后的 .py：块末尾一句 `_bbox_default(fig)`，同一个判据（块里另记「这个框自己写过居中」）。值是 `layout`、
+  或图上没有看得见的底框时这一条不写——新项目里一张没有底框的图，导出的脚本仍是原样。
+* **哪些图跟项目默认**（分期 3b，维护者 2026-12-16 选乙）：只有**本来就由引擎画**的图——脚本现画的 runtime 图、带真实修改的图、
+  用户点过「用脚本重画」的图。没改过、直接显示脚本自己存的 PDF / 位图原件的图不加（写回过的 PDF 带着与原件一致的基线放上来也算原件，`isJustBakedBaselineOf`）：这条从不成为重画的理由，原件照旧逐像素是
+  用户的文件；第一次改它、改由引擎画时一并带上（代价：那一下框里的字会跟着挪约 1 px）。计算图表不加。备选「新项目一律重画」
+  不取：每张图都要跑脚本，打开 / 导出变慢、画布不再是原件。
+  补 / 撤由 `web/src/lib/textBoxCentering.syncProjectCentering` 在文档每个写入口的收尾统一做（`documentStore` 的
+  commit / 事务 / `silent` / `applyDerivedUpdate`），撤销重做按同一条补丁走。它是记号不是修改：「N 项已修改」不数它
+  （`overrideCounts`），零编辑判据不把它当真实修改（`artifactValidation.hasRealEdits` ↔ `app._real_edits`）。
+  1.0.1 引擎不认识这个 prop：走 `future_props` 跳过、原样留在文件里。用更早版本往 glyph 项目里加的图，下一次提交时补上。
+* 零 override 时引擎不碰图：原生对比（Compatibility Guardian 的 `stage_fidelity`、夜跑像素基线）照旧逐像素比原生
+  matplotlib，**不需要豁免**（初稿 §五 的「按项目字段跳过背景框 patch」作废）。
 
 ### 三、单个框的开关
 
@@ -66,10 +89,14 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 
 ### 五、对比与看护
 
-* Compatibility Guardian 与「和 matplotlib 原样输出逐像素比」的夜跑：新项目的背景框本来就与原生 matplotlib 不同，比对时按
-  `text_box_centering` 跳过背景框 patch（只这一类，文字本身照比）。
-* 用例：西文 / 中文 / 混排 / mathtext 下标 / 多行各一，断言「中线到框上下沿等距（±0.5 px）」且「墨迹全在框内」；
-  旧项目（字段缺失）断言框与原生 matplotlib 逐像素一致；自定义样式断言类型不变。每条做撤修复必红的反证。
+* Compatibility Guardian 与「和 matplotlib 原样输出逐像素比」的夜跑：比的是**零 override** 的渲染
+  （`scripts/ci/compat_matrix.py::stage_fidelity`），项目默认是一条 override、不在其中，不需要豁免（见「二」）。
+* 用例（分期 2 落地的样子）：西文 / 多行 / 公式下标的几何——框中线与大写字母中线差 ≤ 1.1 px（含墨迹取整），墨迹全在框内，
+  框只长不缩；阿拉伯文退回原样；PNG（72 / 300 dpi）/ SVG / PDF 真存一次框的挪动量一致（±0.4 pt：3.8 / 3.10 的 SVG
+  按自己的量字排排版框，比 Agg 差 0.38 pt）；引擎 ↔ 块画出来的框逐像素对拍，含中文、自定义样式开关、三条任意先后、
+  「先画过再改文字」。matplotlib 3.8 / 3.10 / 3.11 各跑一遍。CI 机器上没有中文字体，中文几何不进用例，
+  在本机三种中文字体与真 worker 预览（含公式中文混排的分段排）上实测（见「待维护者裁决」第 2 条）。
+  旧项目逐像素不变、自定义样式类型不变由分期 3 的项目字段用例看护；每条做撤修复必红的反证。
 
 ### 六、要改到的消费点（分期 2–4 逐个核）
 
@@ -78,14 +105,15 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 * 修改后的 .py：`scriptadjust.WRITES` 表态（`test_every_override_key_has_taken_a_side`）、`_RUNTIME` 块与 `_bbox` 对拍。
 * 前端：`web/src/lib/textEffects.ts` 的 `bbox_visible` 组、`inspector/presentation/roleProfiles.ts` / `foldSummary.ts`、
   i18n 两份 `inspector.json`。
-* 比对：Compatibility Guardian、夜跑像素基线（只豁免背景框 patch）。
+* 比对：Compatibility Guardian、夜跑像素基线（零 override 比对，不需要豁免，见「二」）。
 
-## 待维护者裁决
+## 待维护者裁决（2026-12-15 已按推荐定）
 
-1. **「默认」按什么划**：本稿按**项目**划（新建项目居中、旧项目不变，旧项目里重新运行脚本也不变）。另一种是按**运行**划
-   （本版起任何一次运行都居中，旧项目重跑后也变）——更贴近「新运行的脚本默认居中」，但旧项目一升级就动版面。推荐按项目。
-2. 中文中线的实测：原型已在西文 / 下标 / 多行上对过（框按大写中线对称、墨迹不出框）；中文与混排要用内置的中文字体在分期 2
-   实测后再定口径，不先写死。
+1. **「默认」按项目划**（已定）：新建项目居中、旧项目不变，旧项目里重新运行脚本也不变。
+2. **中文中线**（已定，实测）：分期 2 在微软雅黑、方正兰亭黑、獅尾宋三种中文字体上量过（纯 matplotlib，加一遍真 worker
+   预览路径，含公式与中文混排的分段排）——
+   框中线与墨迹中线的差都在 1 px 以内（300 dpi），墨迹全在框内。排版框本来就居中的字体（方正兰亭黑、獅尾宋）框几乎不变，
+   微软雅黑与西文字体（Arial、DejaVu）各补高约一个 descent。混排口径按实测改成「两个参考字形的并」（见「一、居中口径」）。
 3. 开关文案与位置：分期 4 先过 agy，再给真页面。
 
 ## 代价与风险
@@ -99,7 +127,15 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 ## 分期
 
 1. 单独先修（与本 ADR 无关、不等它）：`_boxstyle_set` / 块 `_bbox` 改内边距保留原框样式类型。
-2. 引擎框样式类 + `bbox_centering` override + 块写回 + 同源对拍 + 用例。
-3. 项目字段 `text_box_centering` + 新建项目默认 + Guardian 比对豁免。
-4. 属性栏开关（agy 审 → 维护者看真页面）。
+2. 引擎框样式类 + `bbox_centering` override + 块写回 + 同源对拍 + 用例（`engine/glyphbox.py`；manifest 行与属性栏在分期 4，
+   此前没有入口写这个 override，用户看不到变化）。
+3. 项目默认：3a 引擎图级 override `figure.text_box_centering` + 块 `_bbox_default` + 用例（`tests/test_text_box_project_default.py`，
+   无入口、用户看不到）；3b 前端项目字段读写与按字段给每张图落 override（新建项目仍不写 `glyph`；范围按上文「哪些图跟项目默认」，看护 `web/src/store/textBoxCentering.test.ts`）。
+   **新建项目写 `glyph` 这一处翻转与分期 4 的开关同一个 PR 上**：默认居中要和「能关」一起到用户手里，那个 PR 带发版说明。
+   性能（本机 3.11，最小值）：每个居中的框每次绘制约多 0.1–0.6 ms（单行文字只量一次排版框），50 个框约多 4–25 ms。
+4. 属性栏开关（agy 审 → 维护者看真页面）：manifest 行 `bbox_centering`（enum `glyph` / `layout`，只给脚本原样确切是 round / square
+   的框，自定义样式不给；还没有框时报项目默认，`overrides.centering_row`），前端画成「背景细项」摘要行里的一个开关
+   （`presentation/registry` 的 `centering`）；新建项目写 `glyph`（`emptyProject`），读档整份换掉项目字段、旧项目不沿用；
+   写回入口只数用户改动（项目默认那条不是可写回的改动）。看护 `tests/test_text_box_project_default.py` 末两条、
+   `web/src/components/inspector/textEffects.test.tsx`、`web/src/store/textBoxCentering.test.ts`。
 5. 发版后回信 TVM-R4SA。

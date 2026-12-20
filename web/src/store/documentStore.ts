@@ -5,6 +5,8 @@ import { pendingFigureRenders, sameFigureInputs, validFigureSnapshot, type Figur
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
+import { centeringOf, syncProjectCentering, type BakedFactsOf, type TextBoxCentering } from '@/lib/textBoxCentering'
+import { useAssetStore } from '@/store/assetStore'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
@@ -46,7 +48,7 @@ import { boundedCount, captureTelemetry, classifyEditKind } from '@/lib/telemetr
 import { documentDigest, recordDiagnosticEvent } from '@/diagnostics'
 import { patchRefs } from '@/diagnostics/patches'
 import { remapGroupPath } from '@/lib/groupTree'
-import { defaultCanvasName, type CanvasData, type FigureDocument, type FigureExecutionOwner, type FigureSnapshot, type PanelObject, type ProjectDocument } from '@/types/document'
+import { defaultCanvasName, type CanvasData, type FigureDocument, type FigureExecutionOwner, type FigureSnapshot, type CanvasObject, type PanelObject, type PanelOverride, type ProjectDocument } from '@/types/document'
 import {
   SCHEMA_CURRENT,
   SCHEMA_PROJECT,
@@ -166,6 +168,25 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  */
 export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
+/** 素材的写回基线事实：项目默认居中判「这张图是不是显示原件」要看它（`lib/textBoxCentering.drawnByEngineWithout`） */
+const bakedFactsOf: BakedFactsOf = (fileId) => useAssetStore.getState().byId[fileId]
+
+/** 此刻项目的文字居中默认（字段缺失 = layout）。在调用时取，模块求值时 store 还没建好 */
+function currentCentering(): TextBoxCentering {
+  return centeringOf(useDocumentStore.getState().projectMeta.textBoxCentering)
+}
+
+/**
+ * 这张图若写下 `overrides`，提交收尾时项目默认居中会让它变成什么（ADR 0241 §二）——与 `produceStamped` 同一个
+ * `syncProjectCentering`，不另写一份判据。给「先试画、再提交」的路径用：试画的 patches 要与提交后渲染的一致，
+ * 否则提交后多出那一条标记会再画一次（进单图编辑时的自动重画，#3097）。
+ */
+export function withProjectCentering(panel: PanelObject, overrides: PanelOverride[]): PanelOverride[] {
+  const draft = { objects: [{ ...panel, overrides: [...overrides] }] as CanvasObject[] }
+  syncProjectCentering(draft, currentCentering(), bakedFactsOf)
+  return (draft.objects[0] as PanelObject).overrides
+}
+
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
   base: FigureDocument,
@@ -175,7 +196,10 @@ function produceStamped(
   const [next, patches, inverse] = produceWithPatches(base, recipe)
   if (!patches.length) return [next, patches, inverse]
   const stamp = opts?.overrides === 'restored' ? null : overrideStamper
+  const centering = currentCentering()
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
+    // 项目默认的文字居中（ADR 0241 §二）：先于身份抄写与来源清理，让它们看到的是落定后的 overrides
+    syncProjectCentering(d, centering, bakedFactsOf)
     stamp?.(d, base, next)
     clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
@@ -724,8 +748,13 @@ interface DocumentState {
   renameCanvas: (id: string, name: string) => void
   /** 复制画布（对象/成组/布局组的 id 全部换新）；返回新画布 id */
   duplicateCanvas: (id: string) => string | null
-  /** 删除画布（最后一张不可删；删除不可撤销，UI 层必须确认） */
+  /** 删除画布（最后一张不可删）；撤销由 `canvasSession` 的删除入口经 `restoreCanvas` 给 */
   deleteCanvas: (id: string) => boolean
+  /**
+   * 把被删的画布放回原位置（删除后的「撤销」）：同 id 已在、被占位 / 窗口持有挡写就不放；
+   * 不进撤销历史（删除本身也不进）。`session` = 它删之前的撤销 / 重做栈。
+   */
+  restoreCanvas: (canvas: CanvasData, index: number, session?: CanvasSession) => boolean
   reorderCanvases: (from: number, to: number) => void
   renameProject: (name: string) => void
   /** 打开画布标签（不存在则加入）并切换过去 */
@@ -769,6 +798,12 @@ export interface SwitchOptions {
   beforeInstall?: () => Promise<boolean>
   /** The project file already contains the document being installed. */
   fromProjectFile?: boolean
+  /**
+   * 新文档装进 store 的那一刻**同步**执行：清选区、退出图内编辑、重新取景这类界面收尾放这里，不要放在
+   * `await switchDocument()` 之后——返回前还要等服务端的项目文件绑定，用户这段时间里已经能操作新排版，
+   * 晚到的收尾会把他刚打开的图踢出编辑（#2934）。占位安装不执行。
+   */
+  onInstalled?: () => void
 }
 
 function pushHistory(state: DocumentState, entry: HistoryEntry): Partial<DocumentState> {
@@ -853,6 +888,7 @@ export function projectFromState(
       c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
     ),
     activeCanvasId: s.activeCanvasId,
+    ...(s.projectMeta.textBoxCentering !== undefined ? { textBoxCentering: s.projectMeta.textBoxCentering } : {}),
     createdAt: s.projectMeta.createdAt,
     updatedAt: Date.now(),
   }
@@ -867,6 +903,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     id: INITIAL.project.id,
     name: INITIAL.project.name,
     createdAt: INITIAL.createdAt,
+    textBoxCentering: INITIAL.textBoxCentering,
   },
   canvases: INITIAL.canvases,
   activeCanvasId: INITIAL.activeCanvasId,
@@ -1162,7 +1199,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
-    const [clean] = produceWithPatches(next, (d) => clearChangedDocumentSources(d, base))
+    const centering = currentCentering()
+    const [clean] = produceWithPatches(next, (d) => {
+      syncProjectCentering(d, centering, bakedFactsOf)
+      clearChangedDocumentSources(d, base)
+    })
     if (patches.length) set({ doc: clean })
     // 给请求回执的调用方这一笔实际产生的两个版本。订阅者若又有写入，
     // 新的 get().doc 不属于这一笔。空操作不发回执。
@@ -1335,6 +1376,19 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     return true
   },
 
+  restoreCanvas: (canvas, index, session) => {
+    if (writesBlocked()) return false
+    const s = get()
+    if (s.canvases.some((c) => c.id === canvas.id)) return false
+    const canvases = [...s.canvases]
+    canvases.splice(Math.max(0, Math.min(index, canvases.length)), 0, canvas)
+    set({
+      canvases,
+      canvasSessions: session ? { ...s.canvasSessions, [canvas.id]: session } : s.canvasSessions,
+    })
+    return true
+  },
+
   reorderCanvases: (from, to) => {
     if (writesBlocked()) return
     const s = get()
@@ -1441,6 +1495,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // Token installation is synchronous; network reads must not keep this global gate open.
       installingUnderToken = false
       const installedSeq = get().loadSeq
+      opts?.onInstalled?.()
       if (opts?.projectFileOpen) await bindOpenedProjectFile(opts.projectFileOpen)
       else await hydrateProjectFile().catch(() => {
         if (get().loadSeq === installedSeq) set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
@@ -3194,9 +3249,15 @@ export function applyDerivedUpdate(next: {
   // 派生同步也要看门：占位文档上落一次派生更新会排队写盘（照样把占位写成了「用户的文档」）
   if (writesBlocked(false)) return
   useDocumentStore.setState((s) => {
-    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => clearChangedDocumentSources(d, s.doc))
+    // 派生同步会改 fileKind（runtime ↔ 磁盘原件），项目默认的文字居中跟着重算（ADR 0241 §二）
+    const centering = centeringOf(s.projectMeta.textBoxCentering)
+    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => {
+      syncProjectCentering(d, centering, bakedFactsOf)
+      clearChangedDocumentSources(d, s.doc)
+    })
     const [canvases] = produceWithPatches(next.canvases ?? s.canvases, (cs) => {
       for (const canvas of cs) {
+        syncProjectCentering(canvas, centering, bakedFactsOf)
         const before = s.canvases.find((c) => c.id === canvas.id)
         if (before) clearChangedDocumentSources(canvasToDoc(canvas), canvasToDoc(before))
       }

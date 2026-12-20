@@ -56,7 +56,14 @@ METRIC_FOLD = {
     "align_bottom": "align",
 }
 #: 引擎里确有、但不在上面七类里的指标（图内排版的专有项）：只点亮 `unmet_other`，不单列
-METRIC_OTHER = ("width", "obstacle", "inset_edge", "inset_overlap", "label_offset")
+METRIC_OTHER = (
+    "width",
+    "obstacle",
+    "inset_edge",
+    "inset_overlap",
+    "label_offset",
+    "legend_overlap",
+)
 UNMET_PROPS = tuple(f"unmet_{c}" for c in (*METRIC_CLASSES, "other"))
 
 ELAPSED_BUCKETS = ("lt_1s", "1_5s", "5_30s", "30_120s", "gt_120s")

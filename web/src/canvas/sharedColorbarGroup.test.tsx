@@ -28,12 +28,13 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { alignSelectedPanelElements } from '@/store/alignAction'
 import { startGroupResize } from './interactions'
 import { OverlaySvg } from './OverlaySvg'
 import { PanelView } from './PanelView'
 import { useQuickEdit } from './quickEditStore'
+import { oldProject } from '@/test/oldProject'
 
 /* -------------------------------- 测试数据 -------------------------------- */
 
@@ -246,7 +247,7 @@ async function setup(m: Manifest = manifest()) {
   useInteractionStore.getState().end()
   useRenderStore.getState().clear()
   useRenderStore.setState({ render: async () => {} })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_shared_cbar_group')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_shared_cbar_group')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panel())
   })

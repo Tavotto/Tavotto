@@ -7,11 +7,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { setOverride, setOverrides } from './actions'
 import { useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { useUiStore } from './uiStore'
+import { oldProject } from '@/test/oldProject'
 
 // /2 显示框：源 viewport 100×100 pt，框 rect_pt [-8,-6,116,112]（F 比 S 大、含负边距）
 const FRAME = { version: 1 as const, renderProfile: 'native-manifest/2' as const, originPt: [-8, -6] as [number, number] }
@@ -49,7 +50,7 @@ const status = () => useUiStore.getState().status
 
 beforeEach(async () => {
   useRenderStore.getState().clear()
-  await doc().switchDocument(emptyProject(), 'frame-write-test')
+  await doc().switchDocument(oldProject(), 'frame-write-test')
   putPanel(panel())
 })
 

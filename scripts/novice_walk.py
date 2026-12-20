@@ -406,16 +406,31 @@ def run_task(
     }
 
 
+#: 「出了一张图」的三条路：脚本图重画（``/api/engine/render``）、准备会话跑完后取运行时图（``GET /api/runtime/preview``，
+#: 「添加所选图」那条路不经过 render）、数据出图的候选缩略图（``GET …/thumbnail/:id``，不含 ``/facts``）
+_FIGURE_PATHS = {
+    ("POST", "/api/engine/render"): "render",
+    ("GET", "/api/runtime/preview"): "runtime",
+    ("GET", "/api/ai/data-figure/thumbnail/:id"): "data_figure",
+}
+
+
+def _figure_source(n: dict) -> str | None:
+    return _FIGURE_PATHS.get((n.get("method"), n.get("path")))
+
+
 def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[dict]) -> dict:
     """机器记的数（ADR 0239 P0），报警只看这些：模型的点击数会被它自己点错放大，不作数。
 
+    * ``render_ok`` / ``render_failed`` / ``figure_via``：出图请求的成败与走的哪条路（见 ``_FIGURE_PATHS``）；
     * ``first_figure_s``：任务开始到第一次渲染成功（含模型思考时间，所以只和自己前几晚比）；
     * ``run_to_figure_s``：第一次渲染成功之前**最后一次**认领准备动作（点了运行 / 作答）到这次出图——中间被问、被拦时模型的思考与操作
       都在那次动作之前，所以不算进来，最接近用户点下最后一下之后的等待；
     * ``executions`` / ``native`` / ``fallbacks``：准备会话账本里的真实执行尝试、其中原样运行几次、执行语义换了几次；
     * ``dialogs``：先后出现过的对话框标题（同一个连着出现只算一次）。
     """
-    ok = [n["t"] / 1000 for n in net if n["path"] == "/api/engine/render" and n["status"] < 400]
+    shown = [n for n in net if _figure_source(n)]
+    ok = [n["t"] / 1000 for n in shown if n["status"] < 400]
     acts = [
         n["t"] / 1000
         for n in net
@@ -432,9 +447,8 @@ def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[di
         "first_figure_s": None if first is None else round(first - t0_epoch, 1),
         "run_to_figure_s": round(first - max(before), 1) if before else None,
         "render_ok": len(ok),
-        "render_failed": sum(
-            1 for n in net if n["path"] == "/api/engine/render" and n["status"] >= 400
-        ),
+        "render_failed": sum(1 for n in shown if n["status"] >= 400),
+        "figure_via": sorted({_figure_source(n) for n in shown if n["status"] < 400}),
         "prep_actions": len(acts),
         "executions": len(attempts),
         "native": sum(1 for a in attempts if a.get("profile") == "native"),
@@ -570,6 +584,40 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
     return total
 
 
+#: 导出留存单个文件的上限；超过的只记名字与大小，不复制
+EXPORT_KEEP_MAX = 20 * 1024 * 1024
+
+
+def snapshot_files(project: Path) -> set[str]:
+    """任务开始前项目里已有的文件（相对路径）；之后新出现的才算这个任务产出的。"""
+    return {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()}
+
+
+def keep_exports(project: Path, before: set[str], dest: Path) -> list[dict]:
+    """把任务期间新写进项目、路径里带 ``export`` 目录的文件（导出的 PDF / PNG / 报告）留到运行目录。
+
+    隔离环境随任务一起删，导出文件只在里面；不留的话「导出是否完整」之后没有任何东西可核。只留存，不参与判定。
+    返回写进 results.json 的 ``artifacts``：``path`` 相对运行目录，超限的没有 ``path``（旧报告没有这个键）。
+    """
+    kept: list[dict] = []
+    for p in sorted(project.rglob("*")):
+        rel = p.relative_to(project)
+        if not p.is_file() or rel.as_posix() in before or "export" not in rel.parts[:-1]:
+            continue
+        row: dict = {"name": p.name, "size": p.stat().st_size}
+        if row["size"] <= EXPORT_KEEP_MAX:
+            dest.mkdir(parents=True, exist_ok=True)
+            target = dest / p.name
+            n = 1
+            while target.exists():  # 同名（例如两次导出）不互相覆盖
+                n += 1
+                target = dest / f"{p.stem}-{n}{p.suffix}"
+            shutil.copyfile(p, target)
+            row["path"] = f"{dest.parent.name}/{dest.name}/{target.name}"
+        kept.append(row)
+    return kept
+
+
 def keep_worker_logs(work: Path, dest: Path) -> None:
     """渲染进程自己的日志在隔离目录里，随任务一起删；「没画出来」的原因只写在那里，所以先留一份。"""
     parts = [
@@ -609,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         # 每个任务一份全新的隔离环境：上一个任务留下的状态不能帮忙，也不能添乱
         work = Path(tempfile.mkdtemp(prefix="tavotto-novice-"))
         backend = None
+        before: set[str] = set()
         try:
             (work / "project").mkdir()
             gen.build_kit(work / "project")
@@ -618,12 +667,20 @@ def main(argv: list[str] | None = None) -> int:
             (work / "bin").mkdir()
             backend = bw.Backend(cmd, extra, work, work / "project", bw.free_port(), work / "bin")
             backend.wait_ready()
+            before = snapshot_files(work / "project")
             rows.append(
                 run_task(tid, model, backend.base, out, args.max_steps, args.effort, args.first_run)
             )
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             rows.append({"id": tid, "failure": str(e)[:500]})
         finally:
+            # 导出文件在隔离环境里，随它一起删之前先留一份（只留存、不参与判定）；失败的任务也留
+            if rows and rows[-1].get("id") == tid and (work / "project").is_dir():
+                with contextlib.suppress(OSError):
+                    # 空列表也写：有这个键 = 这一晚是带留存的格式，监督（scripts/qa/health.py）才能分清「没导出」与「旧格式」
+                    rows[-1]["artifacts"] = keep_exports(
+                        work / "project", before, out / "exports" / tid
+                    )
             if backend is not None:
                 backend.stop()
                 shutil.copyfile(backend.log_path, out / f"{tid}-backend.log")

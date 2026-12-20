@@ -2,7 +2,7 @@ import { formatMessage, literal } from '@/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { emptyProject } from '@/types/document'
 import type { ArrowObject, ShapeObject, TextObject } from '@/types/document'
-import { duplicateSelected } from './actions'
+import { duplicateSelected, saveLayoutForScriptWrite } from './actions'
 import { useWorkspaceStore } from './workspace'
 import { useDocumentStore } from './documentStore'
 import { useSelectionStore } from './selectionStore'
@@ -119,5 +119,14 @@ describe('duplicateSelected', () => {
     duplicateSelected()
     expect(s().doc.objects).toHaveLength(1)
     expect(s().past).toHaveLength(before)
+  })
+})
+
+describe('saveLayoutForScriptWrite（写入脚本前自动保存）', () => {
+  it('还没有项目文件的新排版：不静默起名保存，回 false', async () => {
+    await reset()
+    const before = s().saveState
+    expect(await saveLayoutForScriptWrite()).toBe(false)
+    expect(s().saveState).toBe(before)
   })
 })

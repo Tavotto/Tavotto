@@ -290,6 +290,8 @@ const QUOTA: Record<string, Quota> = {
   // 都拿不到换算值
   '/src/onboardingStage/seed.ts': { glob: 3 },
   '/src/onboardingStage/candidates.ts': { glob: 1 },
+  // 二档界面语言懒加载：按固定模式取 `src/i18n/locales/*/*.json`（排除一档两门），只取翻译 json，拿不到换算值
+  '/src/i18n/index.ts': { glob: 1 },
 }
 
 /** `.ts` 按 TS 解析、`.tsx` 按 TSX 解析（`.ts` 里的 `<T>(x) => …` 在 TSX 下会解析错） */

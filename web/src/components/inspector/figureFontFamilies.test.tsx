@@ -268,6 +268,11 @@ describe('字体的中文显示名（manifest 顶层 font_family_names）', () =
     expect(fontFamilyOptionLabel('serif', NAMES, opts)).toBe(optionLabelOfSerif())
     await applyLocale('en-US')
     expect(fontFamilyOptionLabel('Songti SC', NAMES, opts)).toBe('Songti SC')
+    // 只有简体中文界面显示中文名：繁体与其余二档语言显示族名
+    for (const l of ['zh-TW', 'ja-JP', 'de-DE'] as const) {
+      await applyLocale(l)
+      expect(fontFamilyOptionLabel('Songti SC', NAMES, opts)).toBe('Songti SC')
+    }
   })
 
   it('两个族中文名相同：只有它们补上族名，分得开', () => {

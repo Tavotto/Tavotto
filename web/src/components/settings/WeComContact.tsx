@@ -3,11 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { currentLocale, t as translate } from '@/i18n'
 import qrUrl from '@/assets/wecom-contact-qr.png'
 import { WECOM_CONTACT_URL } from '@/lib/contact'
-import { Details, Summary } from '../ui/Details'
+import { DiagnosticDisclosure } from './SettingRow'
 
 const wc = (key: string) => translate(`settings.diagnostics.send.contact.${key}`, { ns: 'dialogs' })
 
-/** 联系入口只在中文界面出现：判据是界面语言（`currentLocale()`），不看系统区域。 */
+/**
+ * 联系入口只在中文界面出现：判据是界面语言（`currentLocale()`），不看系统区域。
+ * **刻意只认 zh-CN**：企业微信面向中国大陆用户；繁体、日韩与欧洲各语（二档）界面不出现这个入口。
+ */
 export function useWeComContactVisible(): boolean {
   useTranslation('dialogs')
   return currentLocale() === 'zh-CN'
@@ -28,14 +31,26 @@ export function WeComLink() {
   )
 }
 
-/** 默认折叠的二维码：展开才挂 img。 */
-export function WeComQr() {
+/**
+ * 「联系维护者  企业微信 ›」一行：点开才展示文字链与二维码（img 展开才挂）。
+ * 行尾的「企业微信」是渠道名，收起时就看得见；坐在帮助与诊断页的同一组里，与「开发者选项」同一种折叠行。
+ */
+export function WeComContactRow() {
   const [open, setOpen] = useState(false)
   return (
-    <Details data-wecom-qr className="text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <Summary className="h-6 text-ink-2 hover:text-ink">{wc('showQr')}</Summary>
+    <DiagnosticDisclosure
+      variant="row"
+      title={wc('row')}
+      value={wc('channel')}
+      onOpenChange={setOpen}
+      data-diagnostics-contact
+      data-settings-anchor="diagnostics.contact"
+    >
+      <span className="text-sm">
+        <WeComLink />
+      </span>
       {open && <WeComQrImage />}
-    </Details>
+    </DiagnosticDisclosure>
   )
 }
 

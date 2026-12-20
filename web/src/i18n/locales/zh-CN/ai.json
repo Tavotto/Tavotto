@@ -322,7 +322,6 @@
       "toData": "想从数据出新图？"
     },
     "end": "结束",
-    "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
     "mentionLabel": "数据文件",
     "mentionLoading": "正在读取数据文件…",
     "mentionEmpty": "没有匹配的数据文件",
@@ -691,6 +690,18 @@
         "title": "平面分布图",
         "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
       },
+      "heatmap": {
+        "title": "热图",
+        "why": "每行表示一个对象，每列表示一个样本，以颜色表示数值大小。"
+      },
+      "heatmap_corr": {
+        "title": "热图",
+        "why": "行与列是同一组变量，每格以颜色表示两者的相关系数，红色为正、蓝色为负。"
+      },
+      "heatmap_square": {
+        "title": "热图",
+        "why": "行与列是同一组对象，每格以颜色表示两者之间的数值。"
+      },
       "hist": {
         "title": "直方图",
         "why": "看这个量集中在哪、散得多开。"
@@ -771,8 +782,8 @@
       "unknown": "图画好了，数据核对没能完成。"
     },
     "link": {
-      "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
-      "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+      "emptyLinked": "这个文件夹里没有数据文件",
+      "invalid": "找不到已连接的数据文件夹",
       "reconnect": "重新连接",
       "change": "更换数据文件夹",
       "disconnect": "断开数据文件夹",
@@ -786,7 +797,7 @@
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
-      "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+      "empty": "项目里还没有数据文件",
       "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
@@ -854,13 +865,11 @@
       "failedData": "这次没画出来。",
       "cancelled": "已取消，这个文件没读完。",
       "readAgain": "重新读取",
-      "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
       "expand": "展开",
       "collapse": "收起"
     },
     "panel": {
       "mixed_other": "{{count}} 格不是数字",
-      "note": "原文件不会改。",
       "x": "横轴",
       "y": "纵轴",
       "group": "分组",
@@ -922,6 +931,7 @@
       "listJoin": "、",
       "etc": "等",
       "line": "依据：{{text}}。",
+      "toggle": "依据",
       "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
       "replicates": "前缀相同、编号连续的列已按重复测量合并。",
       "replicatesSplit": "分别绘制各列",
@@ -934,6 +944,10 @@
       "xLog": "横轴取值按倍数递增，已采用对数刻度。",
       "xToLinear": "改用线性刻度",
       "xToLog": "改用对数刻度",
+      "yLog": "纵轴已采用对数刻度。",
+      "yNonPositive": "纵轴含 0 或负值，无法使用对数刻度，已按线性刻度绘制。",
+      "yToLinear": "纵轴改用线性刻度",
+      "yToLog": "纵轴改用对数刻度",
       "xBasis": {
         "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。",
         "grid": "横轴采用「{{column}}」：该列按固定间隔递增。",
@@ -1045,7 +1059,7 @@
         "checking": "正在检查结果…",
         "cancelling": "正在停止…"
       },
-      "cancelTip": "停止本次整理，原文件不会被修改。",
+      "cancelTip": "停止本次整理",
       "ready": "整理完成",
       "failed": "{{reason}}。",
       "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
@@ -1118,6 +1132,11 @@
     "fallbackQuotaSub": "额度已用尽，已切换为你的 {{name}} 订阅"
   },
   "changePlan": {
+    "answer": {
+      "recommended": "推荐",
+      "confirm": "确定",
+      "usePalette": "把配色换成 {{name}}（{{colors}}）"
+    },
     "sourceDiffers": { "title": "图文件与脚本当前的输出不一致", "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张", "file": "图文件", "script": "脚本输出", "useScript": "按脚本当前输出修改", "useScriptShare": "按脚本当前输出发送", "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示", "recheck": "我已运行脚本，重新检查", "recheckTitle": "再次运行脚本以更新图文件比对" },
     "batch": { "show": "看第 {{n}} 张图的方案", "prev": "上一张", "next": "下一张", "title_other": "{{count}} 张图的修改方案", "applyAll": "全部应用", "waiting": "所有图的方案生成完毕后才能一并应用" },
     "canvas": { "applyTodos_other": "按勾选的 {{count}} 项修改", "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。", "arrangeStale": "排版在生成期间有变动，请再发一次", "outcome": { "choices": "请从以下选项中选择一种排列方式，确认后将按所选方式完成排版。", "edit": "本次请求已作为图内容修改处理，排版保持不变。", "notLicensed": "排版功能需开通 {{pro}}，本次仅提供排版建议。", "busy": "当前已有排版任务正在进行，请稍候再试。", "failed": "排版未能完成，请稍后重试。", "unchanged": "排版已完成，各图的位置与大小均与原先一致。" }, "layoutGrid": "实际排版为 {{rows}} 行 {{cols}} 列。", "layoutMain": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列。", "layoutMainSide": { "left": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于左侧。", "top": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。", "right": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。", "bottom": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于下方。" } },
@@ -1182,6 +1201,11 @@
       "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条无法直接修改",
       "view": "查看",
       "applyNow": "直接应用",
+      "applyDone": "应用已完成部分",
+      "continue": "继续完成",
+      "continuing": "正在继续完成…",
+      "stop": "停止",
+      "stopping": "正在停止…",
       "undo": "撤销",
       "markRevise": "在改好的图上标几处，再改一版",
       "markReviseLabel": "批注",
@@ -1189,6 +1213,7 @@
       "reviseAgainTip": "在改好的图上标几处，再改一版",
       "discarded": "已放弃这一版",
       "stale": "原图改过了，这版对不上",
+      "superseded": "已应用后面的方案，这一版不再适用。",
       "regenerate": "重新生成",
       "thumbAlt": "修改后的图",
       "beforeAlt": "当前的图",
@@ -1218,6 +1243,12 @@
       "summaryAssistant": "改了 {{places}}",
       "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
       "summaryAssistantOther": "改了 {{places}}，其余无法直接修改",
+      "coverageNounText_other": "文字",
+      "coverageNounElement_other": "元素",
+      "coveragePartial_other": "已将 {{count}} 处{{noun}}改为 {{value}}，另有 {{rest}} 处未能改到。",
+      "coveragePartialGeneric_other": "已将 {{count}} 处{{noun}}改到位，另有 {{rest}} 处未能改到。",
+      "coverageAll_other": "{{count}} 处{{noun}}已全部改为 {{value}}。",
+      "coverageAllGeneric_other": "{{count}} 处{{noun}}已全部改到位。",
       "appliedAssistant": "已应用 · 改了 {{places}}",
       "emptyAssistant": "这条无法直接修改图，图未改动",
       "emptyVector": "未能生成可添加到画布的内容，画布保持不变，你可补充描述后重试。",
@@ -1241,7 +1272,8 @@
       "placesN_other": "{{count}} 处",
       "commentsN_other": "{{count}} 条意见",
       "notesN_other": "{{count}} 条批注",
-      "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
+      "summaryScript": "改了脚本：+{{added}} −{{removed}}",
+      "summaryScriptIncomplete": "已完成部分修改（+{{added}} −{{removed}}），应用前原脚本不变",
       "appliedScript": "已应用 · 脚本已修改",
       "applyFailedScript": "没能应用，脚本没有改动",
       "undoFailedScript": "脚本在应用之后又改过，没有替你撤销",
@@ -1375,6 +1407,7 @@
       "size_locked": "图幅受期刊栏宽约束，这次没动",
       "dense_curve": "这是连续曲线，逐点加标记会糊成一串，这次没动",
       "render_warning": "这样改会让图出问题，这处没动",
+      "partialSeries": "此项改动无法在图内完整应用，已改为修改脚本。",
       "unclearAssistant": "指令不够具体，这次没动",
       "log_limit_declined": "对数轴下限没改，这次没动",
       "vector": {

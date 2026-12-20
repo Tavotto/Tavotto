@@ -4,7 +4,7 @@
  * 主语：认 store 的结局字段——`desktopReady`（下好了）、`desktopError`（有没有吭声）、`desktopPhase`、
  * 以及 desktop 模块里哪个函数被调了几次；不认界面文案。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/desktop', async (importOriginal) => ({
   desktopStartupCheckDisabled: (await importOriginal<typeof import('@/lib/desktop')>()).desktopStartupCheckDisabled,
@@ -349,5 +349,34 @@ describe('fetchNewerDesktopBuild（「这份排版来自更新的版本」横幅
   it('查询失败：error', async () => {
     vi.mocked(checkDesktopUpdate).mockRejectedValue(new Error('offline'))
     expect(await fetchNewerDesktopBuild()).toBe('error')
+  })
+})
+
+describe('手动检查失败先自动重试一次', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  it('第一次失败、重试成功：不留 desktopError', async () => {
+    vi.mocked(checkDesktopUpdate).mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(null)
+    const p = fetchNewerDesktopBuild()
+    await vi.runAllTimersAsync()
+    expect(await p).toBe('none')
+    expect(checkDesktopUpdate).toHaveBeenCalledTimes(2)
+    expect(useUpdateStore.getState().desktopError).toBeNull()
+  })
+  it('两次都失败：才返回 error', async () => {
+    vi.mocked(checkDesktopUpdate).mockReset().mockRejectedValue(new Error('offline'))
+    const p = fetchNewerDesktopBuild()
+    await vi.runAllTimersAsync()
+    expect(await p).toBe('error')
+    expect(checkDesktopUpdate).toHaveBeenCalledTimes(2)
+  })
+  it('后台检查（不带 retry）失败：只查一次', async () => {
+    vi.mocked(checkDesktopUpdate).mockReset().mockRejectedValue(new Error('offline'))
+    await useUpdateStore.getState().checkDesktop()
+    expect(checkDesktopUpdate).toHaveBeenCalledTimes(1)
   })
 })

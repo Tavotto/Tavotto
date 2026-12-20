@@ -159,6 +159,32 @@ function field(el: ManifestElement, prop: string): unknown {
   return undefined
 }
 
+/** 元素 `data_fingerprint` 里唯一的那一份数据（曲线 `xy` / 散点 `offsets`）；状态不是 ok、缺席、多份都回 null（与 engine/preflight.py `_fp_part` 同一条判据） */
+function fpPart(el: ManifestElement): { sha256?: string; finite?: number } | null {
+  const fp = el.data_fingerprint
+  if (!fp || typeof fp !== 'object' || fp.status !== 'ok') return null
+  const parts = fp.parts
+  if (!parts || typeof parts !== 'object') return null
+  const all = Object.values(parts)
+  return all.length === 1 && all[0] && typeof all[0] === 'object' ? all[0] : null
+}
+
+/** 这个散点系列是不是这条曲线的 marker（与 engine/preflight.py `_scatter_marks_line` 同一条判据，注释见那边） */
+function scatterMarksLine(line: ManifestElement, scatter: ManifestElement): boolean {
+  if (field(scatter, 'visible') === false) return false
+  const alpha = num(field(scatter, 'alpha'))
+  if (alpha != null && alpha <= 0) return false
+  const lineColor = field(line, 'color')
+  const dotColor = field(scatter, 'facecolor')
+  if (typeof lineColor !== 'string' || typeof dotColor !== 'string' || !lineColor) return false
+  if (lineColor.trim().toLowerCase() !== dotColor.trim().toLowerCase()) return false
+  const a = fpPart(line)
+  const b = fpPart(scatter)
+  if (!a || !b) return false
+  if (a.sha256 && a.sha256 === b.sha256) return true
+  return Number.isInteger(a.finite) && (a.finite as number) > 0 && a.finite === b.finite
+}
+
 /** 元素 gid → 它所属的 axes 前缀（figure 级元素回空串） */
 const axesOf = (gid: string): string => (gid.startsWith('axes_') ? gid.split('.')[0] : '')
 
@@ -1057,6 +1083,9 @@ const LEGEND_STYLE_MESSAGE: Record<string, string> = {
   edgecolor: 'legendStyleMismatchFill',
 }
 
+/** 代理图例句柄只比这两项（与 `engine/preflight.py` / `engine/legendmodel.PROXY_MISMATCH_PROPS` 同值） */
+const PROXY_MISMATCH_PROPS: readonly string[] = ['color', 'linestyle']
+
 /** 图例项此刻显示的文字（一行、至多 30 字）。与 `engine/preflight.py::legend_entry_text` 同源。 */
 function legendEntryText(el: ManifestElement): string {
   const v = field(el, 'text')
@@ -1093,6 +1122,44 @@ function checkLegendStyleMismatch(
     const keys = new Set(props.map((p) => LEGEND_STYLE_MESSAGE[p]))
     const key = keys.size === 1 ? [...keys][0] : 'legendStyleMismatchMany'
     sink.add('legend-style-mismatch', pf(key, { label: legendEntryText(el) }), {
+      objectIds: [pid],
+      gids: [el.gid],
+      detail: { props, source_gid: source },
+      worse: props.length,
+    })
+  }
+}
+
+/**
+ * 代理图例句柄（脚本自己画的 `plt.Line2D`，没确证来源）的颜色 / 线型与它按文字唯一对上的那条线不一致（ADR 0219 修订 2026-12-14）。
+ * 事实读图例项元素的 `legend_proxy_source` 与 `legend_proxy_mismatch`（对不上 / 对上多条时 worker 不给，这里不报）；
+ * 已有 `legend_style_source`（来源确证）的项归 `legend-style-mismatch`。与 `engine/preflight.py` 的
+ * `_check_legend_handle_style_mismatch` 同源。
+ */
+function checkLegendHandleStyleMismatch(
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  for (const el of manifest.elements ?? []) {
+    if (el.role !== 'legend_text' || !isDrawn(el, hidden)) continue
+    const verified: unknown = el.legend_style_source
+    if (typeof verified === 'string' && verified) continue
+    const source: unknown = el.legend_proxy_source
+    const raw: unknown = el.legend_proxy_mismatch
+    if (typeof source !== 'string' || !source || !Array.isArray(raw)) continue
+    const props: string[] = []
+    for (const d of raw as unknown[]) {
+      if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+      const prop = (d as { prop?: unknown }).prop
+      if (typeof prop !== 'string' || !PROXY_MISMATCH_PROPS.includes(prop) || props.includes(prop)) continue
+      props.push(prop)
+    }
+    if (!props.length) continue
+    const keys = new Set(props.map((p) => LEGEND_STYLE_MESSAGE[p]))
+    const key = keys.size === 1 ? [...keys][0] : 'legendStyleMismatchMany'
+    sink.add('legend-handle-style-mismatch', pf(key, { label: legendEntryText(el) }), {
       objectIds: [pid],
       gids: [el.gid],
       detail: { props, source_gid: source },
@@ -1281,6 +1348,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
 
   const tickLabels = new Map<string, number>()
   const linesByAxes = new Map<string, ManifestElement[]>()
+  const scattersByAxes = new Map<string, ManifestElement[]>()
   const rolesByAxes = new Map<string, Set<string>>()
 
   for (const el of manifest.elements ?? []) {
@@ -1429,6 +1497,10 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
       if (!linesByAxes.has(ax)) linesByAxes.set(ax, [])
       linesByAxes.get(ax)!.push(el)
     }
+    if (role === 'scatter') {
+      if (!scattersByAxes.has(ax)) scattersByAxes.set(ax, [])
+      scattersByAxes.get(ax)!.push(el)
+    }
 
     if (role === 'image' || role === 'colorbar') {
       const cmap = field(el, 'cmap')
@@ -1468,6 +1540,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkBarBaselineTruncated(manifest, pid, hidden, sink)
   // 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修
   checkLegendStyleMismatch(manifest, pid, hidden, sink)
+  checkLegendHandleStyleMismatch(manifest, pid, hidden, sink)
   // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
   checkFigureRelations(panel, manifest, pid, hidden, sink)
   // V-018 画着数据、刻度是数字的坐标轴没有标题（G-032）：只给建议，不替用户起标题
@@ -1493,9 +1566,15 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
     }
     // 没有 marker 又共用同一种线型的曲线才分不开：实线 + 虚线本来就是这条建议
     // 给出的解法之一，线型各不相同时不响（与 engine/preflight.py 同一条判据）
+    // 点单独画成同色同数据的散点系列（数据出图的「点 + 折线」）也算这条线的 marker
+    const scatters = scattersByAxes.get(ax) ?? []
     const noMarkers =
       lines.length >= 2 &&
-      lines.every((l) => ['None', 'none', ''].includes(String(field(l, 'marker') ?? 'None')))
+      lines.every(
+        (l) =>
+          ['None', 'none', ''].includes(String(field(l, 'marker') ?? 'None')) &&
+          !scatters.some((sc) => scatterMarksLine(l, sc)),
+      )
     const styles = new Set(lines.map((l) => String(field(l, 'linestyle') ?? '-')))
     if (noMarkers && styles.size < lines.length) {
       sink.add(
@@ -1972,6 +2051,65 @@ function checkCanvasTextOverFigure(spec: PreflightSpec, sink: Sink): void {
   }
 }
 
+/**
+ * 各图字体不一致（ADR 0224 修订，#2902）：同一份排版里每张可判的面板有一个「正文字体」，两张以上不同就提示。
+ * 面板的正文字体 = 画出来的文字元素（`FONT_CONSISTENCY_ROLES`）里按元素数取多数的实际族；R 图取字体字段的
+ * `drawn_family`，matplotlib 取元素的 `face`（引擎解析出的实际族，`serif` 之类通用族名按真字体比），都没有才退回 `fontfamily`。严格同源对：`engine/preflight.py` 的 `_check_figure_font_consistency`。
+ */
+export const FONT_CONSISTENCY_ROLES = ['title', 'axis_label', 'ticks', 'ticklabel', 'legend_text', 'text']
+
+/** 族名折叠键：小写、只留字母数字、去掉 PostScript 的 `psmt` 后缀（TimesNewRomanPSMT == Times New Roman）。同源：`_family_key` */
+export function familyKey(name: string): string {
+  const key = Array.from(name.toLowerCase())
+    .filter((c) => /[\p{L}\p{N}]/u.test(c))
+    .join('')
+  return key.endsWith('psmt') && key.length > 4 ? key.slice(0, -4) : key
+}
+
+function panelBodyFont(panel: PreflightPanelSpec): { key: string; name: string } | null {
+  if (panel.hidden || panel.kind === 'raster' || panel.manifest_borrowed || !panel.manifest) return null
+  const hidden = hiddenLegends(panel.manifest)
+  const counts = new Map<string, number>()
+  const shown = new Map<string, string>()
+  for (const el of panel.manifest.elements ?? []) {
+    if (!FONT_CONSISTENCY_ROLES.includes(el.role) || !isDrawn(el, hidden)) continue
+    const f = (el.editable ?? []).find((x) => x.prop === 'fontfamily') as
+      | { value?: unknown; drawn_family?: unknown }
+      | undefined
+    if (!f) continue
+    // 实际族优先级：R 的 drawn_family > 引擎解析出的真脸 face（manifest.font_faces）> 请求的族名 value。同源：`_panel_body_font`
+    const face = (el as { face?: unknown }).face
+    const family =
+      typeof f.drawn_family === 'string' && f.drawn_family
+        ? f.drawn_family
+        : typeof face === 'string' && face
+          ? face
+          : f.value
+    if (typeof family !== 'string' || !family.trim()) continue
+    const key = familyKey(family)
+    if (!key) continue
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    if (!shown.has(key)) shown.set(key, family)
+  }
+  if (!counts.size) return null
+  const best = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || (a < b ? -1 : a > b ? 1 : 0))[0]!
+  return { key: best, name: shown.get(best)! }
+}
+
+function checkFigureFontConsistency(spec: PreflightSpec, sink: Sink): void {
+  const fonts: { id: string; key: string; name: string }[] = []
+  for (const panel of spec.panels) {
+    const body = panelBodyFont(panel)
+    if (body) fonts.push({ id: panel.id, ...body })
+  }
+  if (new Set(fonts.map((f) => f.key)).size < 2) return
+  const names = [...new Set(fonts.map((f) => f.name))].sort()
+  sink.add('figure-font-inconsistent', pf('figureFontInconsistent', { families: names.join('、') }), {
+    objectIds: fonts.map((f) => f.id),
+    detail: { families: names },
+  })
+}
+
 function checkMissingManifest(panel: PreflightPanelSpec, sink: Sink): void {
   sink.add(
     'panel-text-not-verifiable',
@@ -1999,6 +2137,7 @@ export function runSpec(spec: PreflightSpec, profile: PublicationProfile): Prefl
   checkTexts(spec, profile, sink)
   checkCanvasStrokes(spec, profile, sink)
   checkCanvasTextOverFigure(spec, sink)
+  checkFigureFontConsistency(spec, sink)
   checkGeometry(spec, sink)
   return sink.result()
 }

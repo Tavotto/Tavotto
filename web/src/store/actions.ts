@@ -1,13 +1,14 @@
 import type { RasterKind } from '@/lib/rasterKind'
 import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
 import { isRedrawFrameOverride, manifestLosesGlyphs, pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
+import { withoutProjectCentering } from '@/lib/projectCenteringMarker'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
-import { isJustBakedBaselineOf } from '@/lib/bakedBaseline'
+import { hasCurrentBakedBaseline, isJustBakedBaselineOf } from '@/lib/bakedBaseline'
 import { engineTransport } from '@/lib/engineTransport'
 import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
@@ -101,6 +102,7 @@ import {
   isProjectConflictActive,
   setProjectFile,
   useDocumentStore,
+  withProjectCentering,
   writesBlocked,
   type CommitOptions,
   type HistoryEntry,
@@ -185,7 +187,7 @@ const commit = (label: UiMessage, recipe: (d: FigureDocument) => void, opts?: Co
   useDocumentStore.getState().commit(label, recipe, opts)
 const select = (ids: string[]) => useSelectionStore.getState().set(ids)
 /** 语气必填（Codex #821 P1）：可选会让包装层把 undefined 透传下去，静默落回 info */
-const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction }) =>
+const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number }) =>
   useUiStore.getState().setStatus(message, tone, opts)
 
 /** 失败提示上「再试一次」的次数（按动作 + 对象记）：重放途中又失败时，下一条提示据此换成「发给我们看看」；重放一结束就忘 */
@@ -914,7 +916,7 @@ const confirmLoss = () =>
     danger: true,
   })
 
-/** 切换文档后视口重新适配，选中态清空——三个入口共用（切换成功后再调） */
+/** 切换文档后视口重新适配，选中态清空——各入口共用，只经 `switchDocument` 的 `onInstalled` 调（不要等它返回后再调） */
 function afterSwitch(): void {
   useSelectionStore.getState().clear()
   useUiStore.getState().setElementPanel(null)
@@ -939,7 +941,17 @@ export async function runManualSave(): Promise<void> {
   // 应急回退（后端把「自动保存写进项目」关了、却开着项目）：保持改造前的 ⌘S（写回绑定的项目文件 / 弹「存进项目」）。
   // 其余一切情形——开关开着、没开项目、playground、内嵌画布、只读文件夹——⌘S 都是「给这一版起名字」
   if (currentProjectId() !== null && !alwaysSavedEnabled()) return runLegacyManualSave()
-  return runNameVersion()
+  return runNameVersion(true)
+}
+
+/**
+ * 顶栏保存状态被点（「命名排版」（原「保留版本」）拆出去之后，状态只报告保存位置）：该写的先写完、没写成就把话说完
+ * （冲突 / 失败 / 写进项目撞上外部修改，与 ⌘S 同一套出口），**不**再弹命名框——命名框归「命名排版」按钮。
+ * 应急回退（后端关了「自动保存写进项目」）保持改造前的 ⌘S。
+ */
+export async function runStatusSave(): Promise<void> {
+  if (currentProjectId() !== null && !alwaysSavedEnabled()) return runLegacyManualSave()
+  return runNameVersion(false)
 }
 
 /**
@@ -950,8 +962,8 @@ export async function runManualSave(): Promise<void> {
  * 没写成就不开小框，把话说完：本机那份跟别的窗口撞了 → 先裁决；写失败 → 带重试；写进项目撞上外部修改 → 进 ⌘S 同一个
  * 冲突岔口（`writeBoundProjectFile`，用户按 ⌘S 就是在要这个裁决）。
  */
-async function runNameVersion(): Promise<void> {
-  if (deferWhileWindowHeld(() => void runManualSave())) return
+async function runNameVersion(openNaming: boolean): Promise<void> {
+  if (deferWhileWindowHeld(() => void (openNaming ? runManualSave() : runStatusSave()))) return
   finishFocusedRichText()
   finishActiveGesture()
   const ctx = captureSaveContext()
@@ -971,7 +983,27 @@ async function runNameVersion(): Promise<void> {
       return
     }
   }
-  startNamedNode()
+  if (openNaming) startNamedNode()
+}
+
+/**
+ * 写入脚本 / 恢复脚本样式之前，把还没落进项目文件的排版先存好（不弹命名框，不要用户先点一次保存）。
+ * 与 ⌘S 同一条路：先 `saveNowWithResult()` 冲刷，再在项目文件仍落后时 `writeBoundProjectFile`（老数据 / 开关关着的路）。
+ * 回 true = 此刻这份排版的项目文件已是最新；false = 没存成（冲突 / 失败 / 切走 / 只读窗口 / 还没有项目文件），
+ * 状态条上已经把话说完（冲突与重试与 ⌘S 同一套出口），调用方只需停手。没有项目文件的新排版**不静默起名**——回 false。
+ */
+export async function saveLayoutForScriptWrite(): Promise<boolean> {
+  if (getWindowHold()) return false
+  finishFocusedRichText()
+  finishActiveGesture()
+  const ctx = captureSaveContext()
+  if (!ctx.file) return false
+  const { state } = await saveNowWithResult()
+  if (!stillCurrent(ctx)) return false
+  if (reportSaveTrouble(state, ctx)) return false
+  if (activeProjectFile()?.dirty && !(await writeBoundProjectFile(ctx))) return false
+  const after = activeProjectFile()
+  return stillCurrent(ctx) && !!after && !after.dirty
 }
 
 /** 保存没成时按结果说一句话（⌘S 的两条路共用）；回 true = 有事，调用方不再往下做 */
@@ -1074,8 +1106,7 @@ export function startNamedNode(): void {
 
 export async function newBlankDocument(): Promise<void> {
   const next = emptyProject()
-  if (!(await useDocumentStore.getState().switchDocument(next, newId('d'), confirmLoss))) return
-  afterSwitch()
+  if (!(await useDocumentStore.getState().switchDocument(next, newId('d'), confirmLoss, { onInstalled: afterSwitch }))) return
   status(note('blankCreated'), 'done')
 }
 
@@ -1132,9 +1163,9 @@ export async function openLayoutDocument(
       beforeInstall,
       projectFileOpen: projectFile,
       fromProjectFile: !!projectFile,
+      onInstalled: afterSwitch,
     })
   if (!installed) return aborted ? skipped() : false
-  afterSwitch()
   const s = useDocumentStore.getState()
   status(note('documentLoaded', { name: s.projectMeta.name, count: s.canvases.length }), 'done')
   return true
@@ -1168,8 +1199,8 @@ export async function openDocumentAs(
   // 丢失确认与安装前归属复核都可能等待：调用方入口取的上下文要在等待之后再核，
   // 不再是同一个项目 / 排版就不装（Codex #936：A 的排版装进 B 并按 B 的名义自动保存）。
   const guardedConfirm = async () => (await confirmLoss()) && (opts.stillCurrent?.() ?? true)
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, { beforeInstall: opts.beforeInstall }))) return false
-  afterSwitch()
+  const install = { beforeInstall: opts.beforeInstall, onInstalled: afterSwitch }
+  if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, install))) return false
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
   return true
 }
@@ -1211,8 +1242,7 @@ export async function openRecentDocument(id: string, attempt = 0): Promise<void>
     }
     return
   }
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss))) return
-  afterSwitch()
+  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, { onInstalled: afterSwitch }))) return
   // 未决的恢复副本跟着这份文档走：switchDocument 刚把待裁决事项清空了
   if (notice) useDocumentStore.setState({ docNotice: notice })
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
@@ -2085,19 +2115,43 @@ export function resetOverrides(panelId: string) {
     o.overrides = []
     clearAdoption(o)
   })
+  const at = useDocumentStore.getState()
+  const entry = at.past.at(-1)
+  const sourceDoc = at.documentId
   if (isAdoptedPanel(panel)) {
     useUiStore.getState().setElementPanel(null)
-    status(note('overridesCleared'), 'done')
+    announceReset(panel, entry, sourceDoc)
     return
   }
   // 清空之后的那个面板才是要渲染的变体（overrides 已经是空表）
   const cleared = findObject(panelId)
   if (cleared?.type === 'panel') requestRender(cleared, true)
-  status(note('overridesCleared'), 'done')
+  announceReset(panel, entry, sourceDoc)
 }
 
 /**
- * 「恢复图内修改」（右键菜单，Prompt 18）：先问一句再清。
+ * 「已还原 Fig1 · 撤销」：撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里，由 `useKeyboard` 交进来），
+ * 只在同一份文档、栈顶仍是这一步时才撤——之后又改了别的，撤的就是别的了，这时点了只收起提示。
+ */
+function announceReset(panel: PanelObject, entry: HistoryEntry | undefined, sourceDoc: string | null | undefined) {
+  // 同时清掉了「用脚本重画」记号（PDF / 位图回到原件）：另说一句，不让用户以为只是还原了修改
+  const key = panel.overrides.some(isRedrawFrameOverride) ? 'overridesClearedRedraw' : 'overridesCleared'
+  status(note(key, { name: objectLabel(panel) }), 'done', {
+    dismissMs: 10_000,
+    action: {
+      label: msg('topbar.undo', undefined, 'workspace'),
+      run: () => {
+        const now = useDocumentStore.getState()
+        if (now.documentId !== sourceDoc || entry === undefined || now.past.at(-1) !== entry) return
+        redrawUndoRunner?.()
+      },
+    },
+  })
+}
+
+/**
+ * 「还原为脚本效果」（右键菜单，Prompt 18；界面精简提案 5971 第 7 条）：普通可撤销操作，**直接执行**，
+ * 状态行给「已还原 X · 撤销」；只有写回过的面板才先确认一句「仅还原画布？」。
  *
  * 语义与属性页那颗「重置到脚本原始」按钮**完全相同**（同一个 `resetOverrides`）：
  * 清掉**这个面板实例**的全部 override → 回到源脚本**当前**生成的状态。源脚本不动、
@@ -2106,22 +2160,21 @@ export function resetOverrides(panelId: string) {
  * 写回过的面板要分开说：那份 override 已经烙在磁盘文件上（`isJustBakedBaseline`），
  * 清掉之后画布上这个面板显示的是脚本原样，而文件仍是写回后的样子——两者从此不同，
  * 确认框必须把这一句说出来，否则用户会以为文件被改回去了。
+ * 数量不在界面上出现：菜单与属性页的数字统一取 `lib/overrideCounts`（用户修改数，不数重画记号）。
  */
 export async function resetOverridesConfirmed(panelId: string): Promise<boolean> {
   const panel = findObject(panelId)
   if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return false
-  const baked = isJustBakedBaseline(panel)
-  const ok = await askConfirm({
-    title: msg('confirm.resetOverridesTitle', undefined, 'workspace'),
-    body: msg(
-      baked ? 'confirm.resetOverridesBodyBaked' : 'confirm.resetOverridesBody',
-      { count: panel.overrides.length },
-      'workspace',
-    ),
-    confirmLabel: msg('confirm.resetOverridesConfirm', undefined, 'workspace'),
-    danger: true,
-  })
-  if (!ok) return false
+  // 文件里有写回的修改（写回后又改了几笔也算）就先确认：只看文件事实，不要求 overrides 与基线逐字相等
+  if (hasCurrentBakedBaseline(useAssetStore.getState().byId[panel.fileId])) {
+    const ok = await askConfirm({
+      title: msg('confirm.resetOverridesTitle', undefined, 'workspace'),
+      body: msg('confirm.resetOverridesBodyBaked', undefined, 'workspace'),
+      confirmLabel: msg('confirm.resetOverridesConfirm', undefined, 'workspace'),
+      danger: true,
+    })
+    if (!ok) return false
+  }
   // 等用户点头的这段时间里面板可能已经没了 / 已经空了：以那一刻为准
   resetOverrides(panelId)
   return true
@@ -3085,7 +3138,10 @@ export function redrawPdfOriginalsWithScript(
             // 只去掉面板上仍是「原样那一条重画记号」的，用户之后改过 override 的不动
             const still = ids.filter((id) => {
               const o = now.doc.objects.find((x) => x.id === id)
-              return o?.type === 'panel' && o.overrides.length === 1 && isRedrawFrameOverride(o.overrides[0])
+              if (o?.type !== 'panel') return false
+              // 项目默认的文字居中标记跟着重画一起来（ADR 0241），不算用户之后的改动；清掉重画记号后它自己撤
+              const own = withoutProjectCentering(o.overrides)
+              return own.length === 1 && isRedrawFrameOverride(own[0])
             })
             if (still.length === 0) return
             commit(msg('artifact.undoRedraw', undefined, 'errors'), (d) => {
@@ -3172,7 +3228,8 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        const patches = [{ ...REDRAW_FRAME_OVERRIDE }]
+        // 试画和提交后的渲染必须使用同一份项目居中标记（ADR 0241，#3097）。
+        const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
         const res = auto
           ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
           : await engineRender(p.fileId, patches)

@@ -19,7 +19,7 @@
  * 不发后端，于是 `lib/validation.ts` 判 `fixKind` 时可以直接调它。
  */
 import { FALLBACK_MIN_FONT_SIZE_PT, type PublicationProfile } from './profile'
-import { currentLocale } from '@/i18n'
+import { pickLabel } from './pageColumns'
 import { judgedPageColumns } from './preflight'
 import type { ValidationIssue } from './validation'
 import type { FigureDocument } from '@/types/document'
@@ -149,14 +149,14 @@ export function fixOptions(issue: ValidationIssue, profile: PublicationProfile):
       ? {
           choice: c.id,
           labelKey: 'columnMax',
-          params: { name: currentLocale() === 'en-US' ? c.label.en : c.label.zh, mm: c.width_mm },
+          params: { name: pickLabel(c.label), mm: c.width_mm },
         }
       : c.id === 'single' || c.id === 'double'
       ? { choice: c.id, labelKey: c.id, params: { mm: c.width_mm } }
       : {
           choice: c.id,
           labelKey: 'column',
-          params: { name: currentLocale() === 'en-US' ? c.label.en : c.label.zh, mm: c.width_mm },
+          params: { name: pickLabel(c.label), mm: c.width_mm },
         },
   )
 }

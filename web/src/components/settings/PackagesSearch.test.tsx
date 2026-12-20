@@ -229,11 +229,10 @@ describe('本地过滤', () => {
     expect(searchTerm('lmfit>=1.3')).toBe('lmfit')
   })
 
-  it('一个都匹配不上时说清是「没有匹配」，不是「一个包都没装」', async () => {
+  it('一个都匹配不上时说清是「没有匹配」，不是「一个包都没装」（空清单本身不画卡）', async () => {
     await mount()
     await type('zzz-nothing')
     expect(textOf()).toContain(pk('search.noMatch', { term: 'zzz-nothing' }))
-    expect(textOf()).not.toContain(pk('userEmpty'))
   })
 
   it('清空输入就恢复整份清单', async () => {

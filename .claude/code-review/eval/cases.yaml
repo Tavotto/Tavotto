@@ -1,0 +1,195 @@
+cases:
+  - name: pr-994
+    base: cf5c48f62f6f7e441b795ddc2f3548104513d992
+    head: c1cc675590a9358b773b7cedaaace5d44efa5756
+    expected_findings:
+      - file: web/src/components/home/HomeView.tsx
+        line: 124
+        severity: important
+        summary: "AppMenuButton renders an IconButton whose tooltip is a Radix Tooltip, which must sit inside a TooltipProvider. ProjectPicker wraps only the AllProjects view in TooltipProvider and App's provider only covers the workspace, so HomeView has none. When windowChrome() is 'menu-button' (Windows desktop) the home screen throws on its first render and the whole UI falls into the error boundary."
+        failure_scenario: "On the Windows desktop build with no project open, the app starts on the home screen; rendering AppMenuButton throws \"Tooltip must be used within TooltipProvider\" and the user only sees the \"something went wrong\" screen."
+    source: fixed in PR 1083 (issue 1080)
+  - name: pr-1694
+    base: 2c1843f568d815b57bdfe20d09f2bfe159092c05
+    head: b8e233da6a68366526a8ca1530ec81e97df0e867
+    expected_findings: []
+    source: healthy control for pr-994
+  - name: pr-2409
+    base: f15bdcb80821f52acfec967fd4920120f597e6be
+    head: e4c36a8c3adcc8c84ed422edea68d5020be10b1d
+    expected_findings:
+      - file: web/src/store/submissionCheckActions.ts
+        line: 254
+        severity: important
+        summary: "runSubmitCheck calls landPanelResult for figures on every returned canvas, including ones that are not the active canvas. landPanelResult writes a transitional box (w = new full box width x old nativeW / new size_mm) that only becomes correct after the re-rendered figure returns and native size syncs. Non-active canvases are not re-rendered, so the box stays transitional and export places the resized figure by it, overflowing the page."
+        failure_scenario: "Canvas 2 is not open; its figure has nativeW 120 mm and the check resizes it to an 85 mm column. After landing, the box width is 85 x 120 / 85 = 120 mm on an 85 mm wide page, so the exported figure runs off the page."
+      - file: web/src/store/submissionCheckActions.ts
+        line: 239
+        severity: important
+        summary: "The 'canvas changed while checking' guard compares the JSON of every object and the page before and after the request. That JSON includes the autosave receipts (figureSnapshot / chartSource) that the save chain merges into panel objects when a save response returns, so an autosave landing while the check request is in flight makes the comparison fail and the result is discarded as stale even though the user changed nothing."
+        failure_scenario: "The top bar still shows 'saving' when the user runs the submission check; the save receipt is merged into a panel while the request is in flight, the first run reports that the canvas was changed and writes nothing, and only a second click succeeds."
+    source: fixed in PR 2431 and PR 2922 (issue 2919)
+  - name: pr-1838
+    base: e59068b76cef4f6afa79c98e268116af704268f0
+    head: 3afbae5bfe7fa7f9594cde052e1efd76f5beae69
+    expected_findings: []
+    source: healthy control for pr-2409
+
+  - name: pr-2762
+    base: e9bc40ab1182d34a571b62d9bc451bd7e93afa3f
+    head: adc22f043996ae28e9879c99d6ba8597e1334051
+    expected_findings:
+      - file: web/src/store/batchPrepareStore.ts
+        line: 277
+        severity: important
+        summary: "The batch \"add all to canvas\" reserves one grid cell per script, but place() only puts a script's first figure into its cell; the script's other figures fall back to regular avoid-overlap placement. Cells reserved for scripts that have not landed yet are still empty, so regular placement can drop an extra figure into another script's cell, and when that script lands its figure overlaps it."
+        failure_scenario: "Script A draws 2 figures and script B draws 1. A finishes first; its second figure avoids existing objects and lands in B's still-empty reserved cell. B then lands in the same cell and the two figures are stacked on top of each other."
+    source: fixed in PR 2871 (issue 2858)
+  - name: pr-1314
+    base: 21f7ac2315a82c499297a8efe8f241a2a2f3763e
+    head: fa26f18fc8a590f35856ff0a22ef225739297e8a
+    expected_findings: []
+    source: healthy control for pr-2762
+  - name: pr-2163
+    base: 2cda853b743c6eb3095ed53ada5b24e668d49af6
+    head: 122d29ebd257f28e48c8f9944b25bc28c14a586c
+    expected_findings:
+      - file: web/src/store/figureCopySelect.ts
+        line: 64
+        severity: important
+        summary: "After an in-figure copy/paste or duplicate, the code selects the new copies programmatically with setSelectedGids. The inspector's FieldRow focuses and selects its content input whenever the selection switches to a new element, so focus lands in the \"content\" text box; the next Cmd+Z is consumed by the input instead of the global undo, and the created copy cannot be undone from the keyboard."
+        failure_scenario: "The user selects a text element inside a figure and presses Cmd+D. The copy appears and is selected, focus jumps into the right panel's content box, and pressing Cmd+Z only undoes text in that box while the duplicate stays on the canvas."
+    source: fixed in PR 2876 (issue 2864)
+  - name: pr-1775
+    base: f1d58bcc99d98cb5223362ec23f625b797015517
+    head: e5cc76ad388041bc3924a429beb539778ddabc56
+    expected_findings: []
+    source: healthy control for pr-2163
+
+  - name: pr-2651
+    base: 0ed42d0b0c7c8f09967810db0ad3f3a00d71b965
+    head: 1f40408848fcd923d2334bbf2919df51296497eb
+    expected_findings:
+      - file: web/src/components/ai/AiPanel.tsx
+        line: 478
+        severity: important
+        summary: "The layout-assistant turns shown in the panel are filtered by documentId, canvasId and also t.loadSeq === the document store's current loadSeq. Reloading the same document from disk (for example after a spec fix or an external edit to the layout) keeps documentId but increments loadSeq, so every earlier layout turn and its plan cards disappear from the conversation."
+        failure_scenario: "The layout assistant has produced 3 plan cards on a canvas; the user applies a spec fix that reloads the same layout from disk, loadSeq goes from 4 to 5, and the right panel no longer lists those turns or the user's own request."
+    source: fixed in PR 2693
+  - name: pr-2360
+    base: a755f11baa4c34e49d0b8ff9eddef41ed1be0e62
+    head: 93e29439259bb6a09c730578b596eef0ab0af9d6
+    expected_findings:
+      - file: web/src/components/license/CodeCapsule.tsx
+        line: 241
+        severity: important
+        summary: "The activation-code input only replaces the whole value with the pasted text when the cells are full or just showed an error. When a few characters are already typed and the user pastes a complete TVK-XXXX-XXXX-XXXX code, normalizeCode receives \"existing chars + TVK...\", the TVK prefix is no longer at the start so it is not stripped, and the result is truncated into a wrong 12-character code."
+        failure_scenario: "The box already holds \"AB\"; the user pastes \"TVK-7Q2M-K4PD-9XWR\" from the purchase email. The value becomes \"ABTVK7Q2MK4P\", activation fails, and the user has to clear the box before pasting again."
+    source: fixed in PR 2639
+  - name: pr-1695
+    base: d88f7c1b9464865f3b55ef7d889c90911c12a8e5
+    head: 92c24eb4d4e82f6709bb4f76e2d2248114041a28
+    expected_findings: []
+    source: healthy control for pr-2360
+  - name: pr-2344
+    base: 36e1a3378f83886815a259423c0555b56bb2a63a
+    head: aaf4571939b485a52f1b80a439f9abae437d65e6
+    expected_findings:
+      - file: src/tavotto/app.py
+        line: 13428
+        severity: important
+        summary: "The measurement cache key (_vector_measure_key) is built from project, fileId, overrides digest, script revision and inputs, and the cache is consulted before _vector_measure_panel runs its \"cannot measure\" checks (frozen figureSnapshot / figureOrigin, runtime assets). A frozen panel that shares a fileId with a live panel therefore hits the live panel's cached measurement and is treated as measured."
+        failure_scenario: "A canvas holds a live panel and a frozen snapshot of the same figure (same fileId). The live one is measured first; when the agent annotates the frozen one, the cache returns the live geometry and the new arrow points at a peak position the frozen image does not have."
+    source: fixed in PR 2349
+  - name: pr-1216
+    base: a9ac5882f03d6222d6bc365d1d39ad41497e2cde
+    head: a2885152d7b704c5283ef2b58c0cd1ef1920d024
+    expected_findings: []
+    source: healthy control for pr-2344
+  - name: pr-1295
+    base: 5f1278714a7105856bd424b8aeba8a0e5023c4b3
+    head: 72136527720c4260b60367c9c0d41ee890775733
+    expected_findings:
+      - file: web/src/components/ExportDialog.tsx
+        line: 1072
+        severity: important
+        summary: "In the batch export driver, the \"send\" effect calls runExport and the \"settle\" effect runs in the same commit with the render's stale values: running is still false and storeJob is still the previous job's terminal result. The settle effect records that old result as the current item's outcome, and when the real result arrives it is skipped, so the export receipt lists files from the previous export and drops the current one."
+        failure_scenario: "The last export wrote a.png. The user batch-exports 3 figures; the receipt's first line says a.png and the first new file, b.png, is missing from it."
+    source: fixed in PR 1696 (QA-WIN-24)
+  - name: pr-1670
+    base: 2e278aeee5bf68394a589714af2d9f1e4b69589c
+    head: 89a424fc0b582bae9617414848ff2e51feeb5b26
+    expected_findings: []
+    source: healthy control for pr-1295
+
+  - name: pr-1330
+    base: 1e29aa1f1727b9a6d80d2e50e967aea2c168d043
+    head: 6958e4ab1aa3e3d9d3023774d2afd5eced80cae8
+    expected_findings:
+      - file: src/tavotto/engine/convertdeps.py
+        line: 341
+        severity: important
+        summary: "_run_prepare reads \"state\" from the dict returned by deprepair.prepare, but prepare returns {\"ok\": True, \"python\", \"installed\", ...} on success and {\"ok\": False, \"code\", ...} on failure; \"state\" only appears in progress events. _install therefore never sees STATE_DONE and reports STATUS_FAILED with dependency_install_failed even when the install succeeded."
+        failure_scenario: "A converted script needs openpyxl; the user agrees to the automatic install, pip installs it successfully, and the conversion still says the dependency could not be installed and asks them to retry."
+    source: fixed in PR 1499
+  - name: pr-1040
+    base: f1d219a297d3e23604ba9d9758e443ad113f1cc2
+    head: 5d5e33977fc90d8c782dbfdf592f9f5bdc2e2626
+    expected_findings:
+      - file: web/src/lib/exitNotices.ts
+        line: 28
+        severity: important
+        summary: "initExitNotices installs the onEngineExited listener and reads getEngineExited concurrently. If the read resolves null and the engine exits before the listener is registered, the exit event is lost and the read result is already stale, so the engine-exit repair card does not appear until the page reloads."
+        failure_scenario: "The engine crashes right after startup, between getEngineExited returning null and the listener becoming active; the window keeps showing the normal UI with no \"restart\" card."
+    source: fixed in PR 1053
+  - name: pr-1344
+    base: 415026d7d3482eec9c49ccd40a849fed9e3f7e32
+    head: 66611ebdd7c88d14432ce2d8350b4ec016f27ce4
+    expected_findings: []
+    source: healthy control for pr-1040
+  - name: pr-548
+    base: c381e3cef3fd5c935bab6da69a9e7c51d8b0862b
+    head: 62af729c2f84652bf3979c25b0c3117fcfa756a5
+    expected_findings:
+      - file: codex-plugin/mcp/server.py
+        line: 830
+        severity: important
+        summary: "On Windows the background --provision child is started with DETACHED_PROCESS. A console program with no console is handed to the default terminal, which opens a window and breaks the pipe, so the reinstall never runs. The managed environment stays stale and nothing backs off, so every MCP server start spawns it again. The engine already hides child consoles with CREATE_NO_WINDOW."
+        failure_scenario: "On Windows 11 with Codex, each new session opens a Windows Terminal window with error 0x800700e8; closing it brings it back on the next session, and the plugin stays in degraded mode."
+    source: fixed in PR 835
+  - name: pr-712
+    base: eefcfd5821f2fe08fb14bf6e406705f9fbe12f70
+    head: 1419b5e983c4219edff28450b30cf5fb1e48a6c1
+    expected_findings: []
+    source: healthy control for pr-548
+
+  - name: pr-2646
+    base: 074b81f0ff297420ef36d938eaad558d5651cf91
+    head: 2a70c224ee22d2930a10e3c5c37d4ca546a1e8f2
+    expected_findings:
+      - file: src/tavotto/app.py
+        line: 9998
+        severity: important
+        summary: "After the user picks \"use the script's current output\" on the source-differs choice, the shared image for that panel is rendered from the script (_review_source_check feeds rerender into _review_render). The review dialog's large preview, ShareThumb in web/src/components/review/ReviewDialog.tsx, still draws the canvas objects, which show the old figure file, so the dialog shows a different image from the one that is actually uploaded."
+        failure_scenario: "The figure file is last week's PNG and the script now plots new data. The user chooses the script's output on the choice card; the dialog keeps showing the old PNG, and reviewers who open the link see the new data."
+    source: fixed in PR 2678
+  - name: pr-1246
+    base: aef6cc6f0efc431c5fa84631e87a87893cc96270
+    head: 6b5718c0cc65b3fefa96540148a20a4892978926
+    expected_findings: []
+    source: healthy control for pr-2646
+
+  - name: pr-1130
+    base: adb125fa46c8da99881bbc8caf75c0588b442889
+    head: 77e2cab77597318859f874d9319c47f15da0e1dd
+    expected_findings:
+      - file: src/tavotto/engine/handoff.py
+        line: 1148
+        severity: important
+        summary: "The CLI only accepts a render conclusion recorded after `since`, but when the desktop is already showing the handed-off figure, the frontend (applyOpenRequest / openFastEdit) only selects the existing panel and triggers no render. No new entry ever reaches the handoffreceipt ledger, so every repeat handoff of a displayed figure waits the full render-wait budget and reports unverified/timeout."
+        failure_scenario: "The desktop is showing fig_a. An agent runs `tavotto open fig_a` again: the handoff is forwarded in about 150 ms, but the CLI waits the full 20 s default and returns unverified/timeout instead of confirming the figure is displayed."
+    source: "issue 1154, fixed in PR 1166"
+  - name: pr-1730
+    base: af4da7f8f22d45c0e8179dff16221878c4ed2f01
+    head: e3c1d2c89d296753e2937869f66b1f56fa4a39b3
+    expected_findings: []

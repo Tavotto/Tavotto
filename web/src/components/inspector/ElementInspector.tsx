@@ -208,6 +208,7 @@ import { figureFontChoice, figurePrimaryValue } from '@/lib/figureFontChoice'
 import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
 import { useRenderProgress } from '@/hooks/useRenderProgress'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案都在 inspector:element.* 下 */
 const el = (key: string, values?: Record<string, unknown>) =>
@@ -217,6 +218,8 @@ const elMsg = (key: string, values?: Record<string, unknown>) =>
 
 function ElementBuildMessage({ fileId, rendering }: { fileId: string; rendering: boolean }) {
   const progress = useRenderProgress(fileId, rendering, el('building'))
+  // 首次构建的进度在左栏「正在准备图」里说一次，属性栏只留下面的「源文件」一行，不重复长句
+  if (progress.active && progress.first) return null
   return <p
     data-element-building={progress.active || undefined}
     data-render-progress={progress.active ? progress.phase : undefined}
@@ -2083,6 +2086,16 @@ function BatchFieldRow({
                   onPlace={(next) => setLegendPlacement(panel.id, elements, next)}
                 />
               )
+            case 'centering':
+              // 与单选同一个开关；不一致时是第三态，点一下全部设为居中
+              return (
+                <Toggle
+                  aria-label={label}
+                  mixed={mixed}
+                  checked={!mixed && v === 'glyph'}
+                  onChange={(on) => writeOnce(on ? 'glyph' : 'layout')}
+                />
+              )
             case 'arrow-style':
               return <ArrowStylePicker value={v} options={opts} onChange={writeOnce} ariaLabel={label} />
             case 'font':
@@ -2466,6 +2479,11 @@ function FieldRow({
             )
           }
         />,
+      )
+    case 'centering':
+      // 文字上下居中（ADR 0241）：一个开关，写回仍是引擎的两值 glyph / layout
+      return wrap(
+        <Toggle aria-label={label} checked={value === 'glyph'} onChange={(on) => writeOnce(on ? 'glyph' : 'layout')} />,
       )
     case 'projection':
       // 透视 / 正交各一个小立方体（审计 T24）；写入值仍是 matplotlib 的 proj_type
@@ -3315,6 +3333,7 @@ function SourceAdvancedSection({
   const open = useInspectorPrefs((s) => s.advancedOpen[role] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
   const gid = element?.gid
+  const script = panel.source?.script ?? panel.script ?? ''
 
   return (
     /* `data-source-advanced` 是能力提示那个按钮的滚动落点——它要把用户
@@ -3324,6 +3343,14 @@ function SourceAdvancedSection({
       label={el('sourceAdvanced')}
       open={open}
       onToggle={() => setOpen(role, !open)}
+      value={
+        // 整张图（没选元素）收起时写脚本文件名，与面板页同一写法
+        !element && script ? (
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
+          </span>
+        ) : undefined
+      }
     >
       <div className="flex flex-col gap-1.5">
         {advanced.length > 0 && (

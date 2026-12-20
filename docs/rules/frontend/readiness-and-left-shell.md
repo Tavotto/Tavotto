@@ -153,6 +153,10 @@ order: 240
   `clear()`（换项目）、关框、新载荷都丢；绑定回来时已换项目的响应整个丢弃（`projectEpoch` + `busy` 单飞，没有第二套判据）。
   看护 `lib/importOrigin.test.ts`、`lib/importOrigin.structure.test.ts`、`components/ImportOriginDialog.test.tsx`、`components/PreparationCard.test.tsx`（五态矩阵）、
   `components/DependencyPrepareDialog.test.tsx`（unknown 区读 `origins`、备选提示、核验失败）、`tests/test_import_origin_ui_facts.py`。
+- **首次构建的进度只在左栏「图内」抽屉说一次（界面精简提案 4）**：判据 `renderStore.isFirstBuild`（冷启动或还在准备环境），文件级 `building` 表是唯一来源；
+  `components/left/BuildProgressList`（每张图一行：转圈 + 图名 + 「停止」= `stopBuildOf`，下面一行「运行详情」按需展开阶段与用时，句子只来自 `useRenderProgress`）；
+  「图内」轨钮上一颗 accent 小点（`data-rail-building`，不挤页面）。画布角标、属性栏、顶栏胶囊对首次构建一律不说；热路径普通重画仍走原角标。
+  停止后图面角标「已停止 · 重新运行」是重试入口；失败只由右下角失败卡说并带重试。看护 `components/left/buildProgressList.test.tsx`。
 - **元素树的行只在自己显示的东西变了时重画（2026-09-24，松手卡顿剖析）**：
   `ElementTree` 的 `ElementRow` / `ClusterRow` 是 `React.memo`，props 全是这一行显示与
   交互实际用到的值（`gid` / `label` / `role` / 行名 `name` / `canHide` / `readonly` /
@@ -327,10 +331,10 @@ order: 240
 - **入口 = 明确的「打开并运行」**（V2 PR4，ADR 0124 / 0127）：卡上「打开并运行」（原「开始准备」）、素材库脚本行 ▶、接入中心逐行「试运行并连接 /
   重新试运行」（T09b：接入中心先让开）都是 `projectPreparationStore.open(scriptTarget(script, { reuse: true }), { run: true })`（同时把卡展开）：
   打开 = 后端只读检查；检查完**只有这条路径**代用户认领报告里后端生成的 `run_when_ready`（`armIfReady`：报告有这个动作、且 `prepView` 算出来卡片会说「可以运行了」
-  （`state === 'ready'`）、没有沿用到上次的参数；授权合同摘要由 `act` 回显）——此后准备、运行、（后端会话内的 safe→native 静默回退）、进入编辑一次点完。
+  （`state === 'ready'`；沿用了上次的参数也代认领，ADR 0239 D3 / 裁决 2）；授权合同摘要由 `act` 回显）——此后准备、运行、（后端会话内的 safe→native 静默回退）、进入编辑一次点完。
   目标已有**已结束**的会话（completed / partial / action_required / cancelled：后端复用它，报告只有 `run`、没有 `run_when_ready`）时，同一入口在同样的门槛下认领 `run`——门槛 = `prepView` 说卡片可以直接再跑（结果卡，或主按钮本身就是 `run`）；有要用户先答的事（参数 / 目录 / 依赖 / 数据 / 环境 / 弹窗提醒）仍停在卡上；动作成功后才武装，旧结果不触发自动进入，只认新一轮跑完。
-  有要用户先答的事（运行目录 / 环境 / 数据 / 必填参数）、要装的组件（该先看见装什么、装到哪）、弹窗 / 来源不明的提醒、重启后重建的会话，都**停在各自的卡上**，
-  由用户点那张卡的主按钮（有 `run_when_ready` 时它同样是「打开并运行」，认领即授权）。刷新 / 重连 / 重建会话 / `recheckIdle` / 普通 `open()` 都不认领；一个试运行请求都不发；**前端永远不发 `execution`**（回退是后端同一会话里的第二个 attempt，`scriptTarget` 不带它）；
+  有要用户先答的事（运行目录 / 环境 / 数据 / 必填参数）、要装进**用户自己环境**的组件（该先看见装什么、装到哪）、弹窗 / 来源不明的提醒、重启后重建的会话，都**停在各自的卡上**，
+  由用户点那张卡的主按钮（有 `run_when_ready` 时它同样是「打开并运行」，认领即授权）。**例外（ADR 0239 D4-3）**：用户点过「打开并运行」（`wantsRun`）、缺组件卡（`deps`）的主按钮是 `run_when_ready`（只进 Tavotto 受管环境、不改用户环境、非 `runtime_missing`）时 `armIfReady` 直接认领、装完自动续跑；`accept` 见到报告里的 `managed_install` 就记进 `envStore.managedInstallNotice`，`NotificationRail` 画成**常驻**一条（与「已改用你的环境」同档、无走表 timer；用户关闭 / 撤销 / 30 分钟窗口 `MANAGED_INSTALL_NOTICE_MS` 期满 / 换项目才收走，不被后续状态顶掉）：一句话 +「撤销」（`envStore.undoManagedInstall`，窗口已失效被后端拒绝时说「未能撤销…」并收走胶囊；→ `POST /api/engine/environment/undo-install`，成功后同「改回」重建在用的面板），同一个 `id` 只说一次。刷新 / 重连 / 重建会话 / 普通 `open()` 都不认领；`recheckIdle` 只在这个条目的运行意图还在（`wantsRun`、没退役、没被重启重建）时，重新检查完按同一道门槛 `armIfReady(key, false)` 续跑（ADR 0239 D3「运行意图跨过待答卡」：回答运行目录 / 环境 / 数据 / 依赖这类问题 = 继续同一次运行；只认领 `run_when_ready`、不在已跑完的会话上重跑；必填参数的「继续」本来就带着 `wantsRun` 重开）；一个试运行请求都不发；**前端永远不发 `execution`**（回退是后端同一会话里的第二个 attempt，`scriptTarget` 不带它）；
   参数草稿在这一刻取拷贝（`scriptTarget`），之后再改草稿不动这份会话——草稿与会话冻结的不同（`draftDiffers`）时卡片说「参数已填好」、
   主按钮「继续」（按新参数重新检查）。本地开关 `lib/preparationFlag.ts`（`localStorage['tavotto.preparationPanel']`，默认开，`'off'` 时
   「开始准备」/ ▶ / 接入中心回到**同一台**旧状态机 `scriptRunStore.run`；接入中心委派它、读它的状态显示那一行；参数草稿照样经
@@ -369,7 +373,7 @@ order: 240
 - **沿用上次成功的参数**（#982）：明确的打开动作带 `reuse_last_success`（`scriptTarget(script, { reuse: true })`，草稿有参数时用户给的赢；目标构造点仍只有
   `scriptTarget`，`recheckIdle` / 草稿变化不发请求，「继续 / 再试一次」重新打开沿用同一个标志，所以不翻转）。后端核验解释器 / 环境 / 脚本 / helper / 数据全部仍成立才沿用；
   沿用了几个只说个数（`report.target.argv_count`，值不回前端），在「可以运行」卡的参数行说「沿用上次成功的 N 个参数」并给一个文字钮「不沿用」（重新按无参数检查，不替用户运行，
-  不占主按钮）；沿用了参数时「打开并运行」不代认领，让用户先看见这个数。
+  不占主按钮）；「打开并运行」沿用了参数时同样代认领（ADR 0239 D3），个数留在详情的参数行里；「不沿用」只在停在「可以运行」卡上时出现。
 - **三种关停**：收起 / 角标 = `uiStore.guideCard`（订阅照旧）；切项目 = `clear()` 换代、停轮询、零请求（后端一样不取消），卡片收起；
   停止 = 会话的 `cancel` 动作（按 owner，当场）——运行 / 安装中它是文字按钮，主按钮是「放到后台」。
 - **连接不是执行**：取报告带看门狗（`REQUEST_TIMEOUT_MS`），超时 / 断网只把 `connection` 标 `lost`、退避补拉，phase 原样、不标失败、
@@ -390,7 +394,7 @@ order: 240
   无参数重跑的可恢复提示；开关关闭时委派旧状态机、零会话请求）、`RegistryDialog.test.tsx`。旧路径的 e2e（`asset-library` /
   `dependency-one-click` / `missing-input*` / `script-input`）在开关关闭下跑。
 
-- **浏览器模式被拦下的确认卡（ADR 0127 修订 2026-10-30，#1500）**：报告里有后端发的 `confirm_native_run` 动作时，`file_ops_blocked` 换成 `file_ops_confirm`：一句话「这个脚本要真的把文件写到磁盘上才能跑完」+ 唯一主按钮「允许并运行」（认领该动作，并把动作上的一次性 `confirm_token` 原样回显；token 只随页面 cookie 认证的报告来，前端不造不存）。remedy 是 `switch_native{silent:false}`，所以不摆 AI 次按钮；文案不出现 safe / native / 执行器 / 沙盒。没有该动作（只用安全运行 / 开关关）仍是原来的无按钮句子。看护 `PreparationCard.test.tsx`「浏览器模式：被拦下后给一次确认」。
+- **浏览器模式被拦下的确认卡（ADR 0127 修订 2026-10-30，#1500）**：报告里有后端发的 `confirm_native_run` 动作时，`file_ops_blocked` 换成 `file_ops_confirm`：一句话「这个脚本要真的把文件写到磁盘上才能跑完」+ 唯一主按钮「允许并运行」（认领该动作，并把动作上的一次性 `confirm_token` 原样回显；token 只随页面 cookie 认证的报告来，前端不造不存）。remedy 是 `switch_native{silent:false}`，所以不摆 AI 次按钮；文案不出现 safe / native / 执行器 / 沙盒。没有该动作（只用安全运行 / 开关关）仍是原来的无按钮句子。点过一次之后同一份脚本（字节不变）由后端按记录自己回退，不再出这张卡；前端不读也不发任何「已记住」字段（ADR 0127 修订 2026-12-18）。看护 `PreparationCard.test.tsx`「浏览器模式：被拦下后给一次确认」。
 - **准备卡的智能修复（ADR 0148 提议）**：`prepView` 只读报告的 `remedy`（`lib/fixRemedy.ts`，与后端 `fixrouter` 同源对）画主按钮；每张失败卡（`switch_native` 静默 / 运行中 / 教程层激活除外）都有显眼的次按钮「使用你的 AI 来修复」（Sparkles 图标 + 蓝色描边走语义 token，每次失败都出，不因 `ai_fix_available === false` 隐藏）。点它：没连 AI 开设置 AI 页、连好自动接着修（`store/aiFixStore.ts`）；已连调 `POST /api/ai/fix`，`ai_fix_unavailable` 落成「AI 暂时还不会修」+「发送」（反馈卡，0118 规矩不变）。界面只说「AI」，不出现「执行器」「CLI」「agent」。
 
 ## 速查表原要点（2026-09-25 迁入，#608）

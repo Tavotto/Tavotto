@@ -1915,6 +1915,2130 @@
    ]
   },
   {
+   "id": "hard-all-text-7pt",
+   "kind": "edit",
+   "family": "全部改字号",
+   "instruction": "把画布上所有文字都改成 7 pt。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "tx00",
+      "type": "text",
+      "x": 12,
+      "y": 3,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 1",
+      "sizePt": 6,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx01",
+      "type": "text",
+      "x": 30,
+      "y": 3,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 2",
+      "sizePt": 7.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx02",
+      "type": "text",
+      "x": 48,
+      "y": 3,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 3",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx03",
+      "type": "text",
+      "x": 66,
+      "y": 3,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 4",
+      "sizePt": 9,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx04",
+      "type": "text",
+      "x": 12,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 5",
+      "sizePt": 10,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx05",
+      "type": "text",
+      "x": 30,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 6",
+      "sizePt": 12,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx06",
+      "type": "text",
+      "x": 48,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 7",
+      "sizePt": 6.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx07",
+      "type": "text",
+      "x": 66,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 8",
+      "sizePt": 11,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx08",
+      "type": "text",
+      "x": 100,
+      "y": 25,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 9",
+      "sizePt": 8.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx09",
+      "type": "text",
+      "x": 130,
+      "y": 25,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 10",
+      "sizePt": 9.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx10",
+      "type": "text",
+      "x": 100,
+      "y": 40,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 11",
+      "sizePt": 7,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx11",
+      "type": "text",
+      "x": 130,
+      "y": 40,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 12",
+      "sizePt": 10.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx12",
+      "type": "text",
+      "x": 100,
+      "y": 55,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 13",
+      "sizePt": 6,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tx13",
+      "type": "text",
+      "x": 130,
+      "y": 55,
+      "w": 14,
+      "h": 4.0,
+      "text": "label 14",
+      "sizePt": 12,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field_all",
+     "ids": [
+      "tx00",
+      "tx01",
+      "tx02",
+      "tx03",
+      "tx04",
+      "tx05",
+      "tx06",
+      "tx07",
+      "tx08",
+      "tx09",
+      "tx10",
+      "tx11",
+      "tx12",
+      "tx13"
+     ],
+     "field": "sizePt",
+     "eq": 7
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "tx00",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx01",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx02",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx03",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx04",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx05",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx06",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx07",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx08",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx09",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx10",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx11",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx12",
+      "set": {
+       "sizePt": 7
+      }
+     },
+     {
+      "op": "set",
+      "id": "tx13",
+      "set": {
+       "sizePt": 7
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "tx00",
+    "tx01",
+    "tx02",
+    "tx03",
+    "tx04",
+    "tx05",
+    "tx06",
+    "tx07",
+    "tx08",
+    "tx09",
+    "tx10",
+    "tx11",
+    "tx12",
+    "tx13"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-red-arrows-black",
+   "kind": "edit",
+   "family": "按颜色筛选",
+   "instruction": "把所有红色的箭头改成黑色，别的不要动。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "ar1",
+      "type": "arrow",
+      "x": 100,
+      "y": 10,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#cc0000",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ab1",
+      "type": "arrow",
+      "x": 130,
+      "y": 10,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#1f77b4",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ar2",
+      "type": "arrow",
+      "x": 100,
+      "y": 25,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#cc0000",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ab2",
+      "type": "arrow",
+      "x": 130,
+      "y": 25,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#1f77b4",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ar3",
+      "type": "arrow",
+      "x": 100,
+      "y": 40,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#cc0000",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ab3",
+      "type": "arrow",
+      "x": 130,
+      "y": 40,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#1f77b4",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "ar4",
+      "type": "arrow",
+      "x": 100,
+      "y": 55,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#cc0000",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "sr1",
+      "type": "shape",
+      "x": 130,
+      "y": 55,
+      "w": 12.0,
+      "h": 8.0,
+      "shape": "rect",
+      "color": "#cc0000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "sr2",
+      "type": "shape",
+      "x": 150,
+      "y": 70,
+      "w": 12.0,
+      "h": 8.0,
+      "shape": "rect",
+      "color": "#cc0000",
+      "fill": null,
+      "strokePt": 0.75
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field_all",
+     "ids": [
+      "ar1",
+      "ar2",
+      "ar3",
+      "ar4"
+     ],
+     "field": "color",
+     "eq": "#000000"
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "ar1",
+      "set": {
+       "color": "#000000"
+      }
+     },
+     {
+      "op": "set",
+      "id": "ar2",
+      "set": {
+       "color": "#000000"
+      }
+     },
+     {
+      "op": "set",
+      "id": "ar3",
+      "set": {
+       "color": "#000000"
+      }
+     },
+     {
+      "op": "set",
+      "id": "ar4",
+      "set": {
+       "color": "#000000"
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "ar1",
+    "ar2",
+    "ar3",
+    "ar4"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-min-8pt",
+   "kind": "edit",
+   "family": "带条件改字号",
+   "instruction": "把小于 8 pt 的文字都调到 8 pt，其余字号不变。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "ts0",
+      "type": "text",
+      "x": 100,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 1",
+      "sizePt": 6,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts1",
+      "type": "text",
+      "x": 135,
+      "y": 10,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 2",
+      "sizePt": 9,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts2",
+      "type": "text",
+      "x": 100,
+      "y": 28,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 3",
+      "sizePt": 6.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts3",
+      "type": "text",
+      "x": 135,
+      "y": 28,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 4",
+      "sizePt": 12,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts4",
+      "type": "text",
+      "x": 100,
+      "y": 46,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 5",
+      "sizePt": 7,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts5",
+      "type": "text",
+      "x": 135,
+      "y": 46,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 6",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts6",
+      "type": "text",
+      "x": 100,
+      "y": 64,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 7",
+      "sizePt": 7.5,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "ts7",
+      "type": "text",
+      "x": 135,
+      "y": 64,
+      "w": 14,
+      "h": 4.0,
+      "text": "item 8",
+      "sizePt": 10,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field_all",
+     "ids": [
+      "ts0",
+      "ts2",
+      "ts4",
+      "ts6"
+     ],
+     "field": "sizePt",
+     "eq": 8
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "ts0",
+      "set": {
+       "sizePt": 8
+      }
+     },
+     {
+      "op": "set",
+      "id": "ts2",
+      "set": {
+       "sizePt": 8
+      }
+     },
+     {
+      "op": "set",
+      "id": "ts4",
+      "set": {
+       "sizePt": 8
+      }
+     },
+     {
+      "op": "set",
+      "id": "ts6",
+      "set": {
+       "sizePt": 8
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "ts0",
+    "ts2",
+    "ts4",
+    "ts6"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-delete-rightmost",
+   "kind": "edit",
+   "family": "按序数删除",
+   "instruction": "删掉最右边那个圆。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "ca",
+      "type": "path",
+      "x": 103,
+      "y": 35,
+      "w": 10,
+      "h": 10,
+      "subpaths": [
+       {
+        "closed": true,
+        "nodes": [
+         {
+          "p": [
+           1,
+           0.5
+          ],
+          "in": [
+           1.0,
+           0.22385
+          ],
+          "out": [
+           1.0,
+           0.77615
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           1
+          ],
+          "in": [
+           0.77615,
+           1.0
+          ],
+          "out": [
+           0.22385,
+           1.0
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0,
+           0.5
+          ],
+          "in": [
+           0.0,
+           0.77615
+          ],
+          "out": [
+           0.0,
+           0.22385
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           0
+          ],
+          "in": [
+           0.22385,
+           0.0
+          ],
+          "out": [
+           0.77615,
+           0.0
+          ],
+          "smooth": true
+         }
+        ]
+       }
+      ],
+      "strokePt": 1,
+      "color": "#112233",
+      "fill": "#ff0000"
+     },
+     {
+      "id": "cc",
+      "type": "path",
+      "x": 119,
+      "y": 35,
+      "w": 10,
+      "h": 10,
+      "subpaths": [
+       {
+        "closed": true,
+        "nodes": [
+         {
+          "p": [
+           1,
+           0.5
+          ],
+          "in": [
+           1.0,
+           0.22385
+          ],
+          "out": [
+           1.0,
+           0.77615
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           1
+          ],
+          "in": [
+           0.77615,
+           1.0
+          ],
+          "out": [
+           0.22385,
+           1.0
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0,
+           0.5
+          ],
+          "in": [
+           0.0,
+           0.77615
+          ],
+          "out": [
+           0.0,
+           0.22385
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           0
+          ],
+          "in": [
+           0.22385,
+           0.0
+          ],
+          "out": [
+           0.77615,
+           0.0
+          ],
+          "smooth": true
+         }
+        ]
+       }
+      ],
+      "strokePt": 1,
+      "color": "#112233",
+      "fill": "#ff0000"
+     },
+     {
+      "id": "cd",
+      "type": "path",
+      "x": 135,
+      "y": 35,
+      "w": 10,
+      "h": 10,
+      "subpaths": [
+       {
+        "closed": true,
+        "nodes": [
+         {
+          "p": [
+           1,
+           0.5
+          ],
+          "in": [
+           1.0,
+           0.22385
+          ],
+          "out": [
+           1.0,
+           0.77615
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           1
+          ],
+          "in": [
+           0.77615,
+           1.0
+          ],
+          "out": [
+           0.22385,
+           1.0
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0,
+           0.5
+          ],
+          "in": [
+           0.0,
+           0.77615
+          ],
+          "out": [
+           0.0,
+           0.22385
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           0
+          ],
+          "in": [
+           0.22385,
+           0.0
+          ],
+          "out": [
+           0.77615,
+           0.0
+          ],
+          "smooth": true
+         }
+        ]
+       }
+      ],
+      "strokePt": 1,
+      "color": "#112233",
+      "fill": "#ff0000"
+     },
+     {
+      "id": "cb",
+      "type": "path",
+      "x": 151,
+      "y": 35,
+      "w": 10,
+      "h": 10,
+      "subpaths": [
+       {
+        "closed": true,
+        "nodes": [
+         {
+          "p": [
+           1,
+           0.5
+          ],
+          "in": [
+           1.0,
+           0.22385
+          ],
+          "out": [
+           1.0,
+           0.77615
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           1
+          ],
+          "in": [
+           0.77615,
+           1.0
+          ],
+          "out": [
+           0.22385,
+           1.0
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0,
+           0.5
+          ],
+          "in": [
+           0.0,
+           0.77615
+          ],
+          "out": [
+           0.0,
+           0.22385
+          ],
+          "smooth": true
+         },
+         {
+          "p": [
+           0.5,
+           0
+          ],
+          "in": [
+           0.22385,
+           0.0
+          ],
+          "out": [
+           0.77615,
+           0.0
+          ],
+          "smooth": true
+         }
+        ]
+       }
+      ],
+      "strokePt": 1,
+      "color": "#112233",
+      "fill": "#ff0000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "deleted",
+     "ids": [
+      "cb"
+     ]
+    },
+    {
+     "t": "present",
+     "ids": [
+      "ca",
+      "cc",
+      "cd"
+     ]
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "delete",
+      "id": "cb"
+     }
+    ]
+   },
+   "may_remove": [
+    "cb"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-move-by-content",
+   "kind": "edit",
+   "family": "按内容指认并移动",
+   "instruction": "把写着「p < 0.05」的那条标注挪到子图 P1 右上角外侧：贴着子图右边框，顶边与子图顶边齐平。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "tn1",
+      "type": "text",
+      "x": 110,
+      "y": 30,
+      "w": 14,
+      "h": 4.0,
+      "text": "n = 12",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tp05",
+      "type": "text",
+      "x": 140,
+      "y": 60,
+      "w": 14,
+      "h": 4.0,
+      "text": "p < 0.05",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tst",
+      "type": "text",
+      "x": 110,
+      "y": 45,
+      "w": 6,
+      "h": 4.0,
+      "text": "*",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tns",
+      "type": "text",
+      "x": 140,
+      "y": 30,
+      "w": 8,
+      "h": 4.0,
+      "text": "ns",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "tp01",
+      "type": "text",
+      "x": 110,
+      "y": 60,
+      "w": 14,
+      "h": 4.0,
+      "text": "p < 0.01",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "left_between",
+     "id": "tp05",
+     "between": [
+      90.0,
+      93.0
+     ]
+    },
+    {
+     "t": "top_between",
+     "id": "tp05",
+     "between": [
+      19.0,
+      21.5
+     ]
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "tp05",
+      "set": {
+       "x": 91.0,
+       "y": 20.0
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "tp05"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-double-arrow-width",
+   "kind": "edit",
+   "family": "批量按倍数改",
+   "instruction": "把所有箭头的线宽加粗一倍。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "aw0",
+      "type": "arrow",
+      "x": 100,
+      "y": 10,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#000000",
+      "strokePt": 0.5,
+      "head": "end"
+     },
+     {
+      "id": "aw1",
+      "type": "arrow",
+      "x": 100,
+      "y": 24,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#000000",
+      "strokePt": 0.75,
+      "head": "end"
+     },
+     {
+      "id": "aw2",
+      "type": "arrow",
+      "x": 100,
+      "y": 38,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#000000",
+      "strokePt": 1.0,
+      "head": "end"
+     },
+     {
+      "id": "aw3",
+      "type": "arrow",
+      "x": 100,
+      "y": 52,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#000000",
+      "strokePt": 1.5,
+      "head": "end"
+     },
+     {
+      "id": "aw4",
+      "type": "arrow",
+      "x": 100,
+      "y": 66,
+      "w": 20.0,
+      "h": 4.0,
+      "start": {
+       "rx": 0,
+       "ry": 0.5
+      },
+      "end": {
+       "rx": 1,
+       "ry": 0.5
+      },
+      "color": "#000000",
+      "strokePt": 0.25,
+      "head": "end"
+     },
+     {
+      "id": "ld1",
+      "type": "path",
+      "x": 140,
+      "y": 20,
+      "w": 30,
+      "h": 10,
+      "subpaths": [
+       {
+        "closed": false,
+        "nodes": [
+         {
+          "p": [
+           0.0,
+           0.0
+          ]
+         },
+         {
+          "p": [
+           1.0,
+           1.0
+          ]
+         }
+        ]
+       }
+      ],
+      "strokePt": 2,
+      "color": "#0000ff",
+      "fill": null
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "ratio",
+     "id": "aw0",
+     "field": "strokePt",
+     "ratio": 2,
+     "tol": 0.01
+    },
+    {
+     "t": "ratio",
+     "id": "aw1",
+     "field": "strokePt",
+     "ratio": 2,
+     "tol": 0.01
+    },
+    {
+     "t": "ratio",
+     "id": "aw2",
+     "field": "strokePt",
+     "ratio": 2,
+     "tol": 0.01
+    },
+    {
+     "t": "ratio",
+     "id": "aw3",
+     "field": "strokePt",
+     "ratio": 2,
+     "tol": 0.01
+    },
+    {
+     "t": "ratio",
+     "id": "aw4",
+     "field": "strokePt",
+     "ratio": 2,
+     "tol": 0.01
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "aw0",
+      "set": {
+       "strokePt": 1.0
+      }
+     },
+     {
+      "op": "set",
+      "id": "aw1",
+      "set": {
+       "strokePt": 1.5
+      }
+     },
+     {
+      "op": "set",
+      "id": "aw2",
+      "set": {
+       "strokePt": 2.0
+      }
+     },
+     {
+      "op": "set",
+      "id": "aw3",
+      "set": {
+       "strokePt": 3.0
+      }
+     },
+     {
+      "op": "set",
+      "id": "aw4",
+      "set": {
+       "strokePt": 0.5
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "aw0",
+    "aw1",
+    "aw2",
+    "aw3",
+    "aw4"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-align-then-distribute",
+   "kind": "edit",
+   "family": "两步组合",
+   "instruction": "把右边这五个标签左边对齐到最左那个，再沿竖直方向等间距排开，最上和最下两个不动。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "lb0",
+      "type": "text",
+      "x": 112,
+      "y": 25,
+      "w": 16,
+      "h": 4.0,
+      "text": "stage 1",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "lb1",
+      "type": "text",
+      "x": 105,
+      "y": 32,
+      "w": 16,
+      "h": 4.0,
+      "text": "stage 2",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "lb2",
+      "type": "text",
+      "x": 118,
+      "y": 47,
+      "w": 16,
+      "h": 4.0,
+      "text": "stage 3",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "lb3",
+      "type": "text",
+      "x": 109,
+      "y": 51,
+      "w": 16,
+      "h": 4.0,
+      "text": "stage 4",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "lb4",
+      "type": "text",
+      "x": 115,
+      "y": 66,
+      "w": 16,
+      "h": 4.0,
+      "text": "stage 5",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "t_top",
+      "type": "text",
+      "x": 12,
+      "y": 5,
+      "w": 20,
+      "h": 4.0,
+      "text": "Figure 2",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field_all",
+     "ids": [
+      "lb0",
+      "lb1",
+      "lb2",
+      "lb3",
+      "lb4"
+     ],
+     "field": "x",
+     "eq": 105
+    },
+    {
+     "t": "gaps_equal",
+     "ids": [
+      "lb0",
+      "lb1",
+      "lb2",
+      "lb3",
+      "lb4"
+     ],
+     "axis": "v",
+     "tol": 0.1
+    },
+    {
+     "t": "field",
+     "id": "lb0",
+     "field": "y",
+     "eq": 25
+    },
+    {
+     "t": "field",
+     "id": "lb4",
+     "field": "y",
+     "eq": 66
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "lb0",
+      "set": {
+       "x": 105,
+       "y": 25.0
+      }
+     },
+     {
+      "op": "set",
+      "id": "lb1",
+      "set": {
+       "x": 105,
+       "y": 35.25
+      }
+     },
+     {
+      "op": "set",
+      "id": "lb2",
+      "set": {
+       "x": 105,
+       "y": 45.5
+      }
+     },
+     {
+      "op": "set",
+      "id": "lb3",
+      "set": {
+       "x": 105,
+       "y": 55.75
+      }
+     },
+     {
+      "op": "set",
+      "id": "lb4",
+      "set": {
+       "x": 105,
+       "y": 66.0
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "lb1",
+    "lb2",
+    "lb3",
+    "lb0",
+    "lb4"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-row-gap-4mm",
+   "kind": "edit",
+   "family": "指定间距排列",
+   "instruction": "把这六个方块横向排成一排，彼此间距 4 mm，最左边那个不动。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "rq0",
+      "type": "shape",
+      "x": 100,
+      "y": 30,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "rq1",
+      "type": "shape",
+      "x": 131,
+      "y": 12,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "rq2",
+      "type": "shape",
+      "x": 118,
+      "y": 62,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "rq3",
+      "type": "shape",
+      "x": 150,
+      "y": 45,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "rq4",
+      "type": "shape",
+      "x": 162,
+      "y": 20,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     },
+     {
+      "id": "rq5",
+      "type": "shape",
+      "x": 139,
+      "y": 74,
+      "w": 8,
+      "h": 6,
+      "shape": "rect",
+      "color": "#000000",
+      "fill": null,
+      "strokePt": 0.75
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "gaps_equal",
+     "ids": [
+      "rq0",
+      "rq1",
+      "rq2",
+      "rq3",
+      "rq4",
+      "rq5"
+     ],
+     "eq": 4,
+     "tol": 0.1
+    },
+    {
+     "t": "same",
+     "ids": [
+      "rq0",
+      "rq1",
+      "rq2",
+      "rq3",
+      "rq4",
+      "rq5"
+     ],
+     "field": "y",
+     "tol": 0.1
+    },
+    {
+     "t": "field",
+     "id": "rq0",
+     "field": "x",
+     "eq": 100
+    },
+    {
+     "t": "field",
+     "id": "rq0",
+     "field": "y",
+     "eq": 30
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "rq0",
+      "set": {
+       "x": 100,
+       "y": 30
+      }
+     },
+     {
+      "op": "set",
+      "id": "rq1",
+      "set": {
+       "x": 112,
+       "y": 30
+      }
+     },
+     {
+      "op": "set",
+      "id": "rq2",
+      "set": {
+       "x": 124,
+       "y": 30
+      }
+     },
+     {
+      "op": "set",
+      "id": "rq3",
+      "set": {
+       "x": 136,
+       "y": 30
+      }
+     },
+     {
+      "op": "set",
+      "id": "rq4",
+      "set": {
+       "x": 148,
+       "y": 30
+      }
+     },
+     {
+      "op": "set",
+      "id": "rq5",
+      "set": {
+       "x": 160,
+       "y": 30
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "rq1",
+    "rq2",
+    "rq3",
+    "rq4",
+    "rq5"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-caption-like-title",
+   "kind": "edit",
+   "family": "跨对象取值",
+   "instruction": "把子图下方那段说明文字的颜色改成和标题一样。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "t_head",
+      "type": "text",
+      "x": 12,
+      "y": 5,
+      "w": 24,
+      "h": 4.0,
+      "text": "Results",
+      "sizePt": 10,
+      "bold": false,
+      "align": "left",
+      "color": "#1f4e79"
+     },
+     {
+      "id": "t_cap",
+      "type": "text",
+      "x": 12,
+      "y": 82,
+      "w": 60,
+      "h": 4.0,
+      "text": "Figure 1. Response over time.",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     },
+     {
+      "id": "t_r1",
+      "type": "text",
+      "x": 110,
+      "y": 30,
+      "w": 14,
+      "h": 4.0,
+      "text": "control",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#555555"
+     },
+     {
+      "id": "t_r2",
+      "type": "text",
+      "x": 110,
+      "y": 45,
+      "w": 14,
+      "h": 4.0,
+      "text": "treated",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#2ca02c"
+     },
+     {
+      "id": "t_r3",
+      "type": "text",
+      "x": 110,
+      "y": 82,
+      "w": 12,
+      "h": 4.0,
+      "text": "n = 3",
+      "sizePt": 8,
+      "bold": false,
+      "align": "left",
+      "color": "#000000"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field",
+     "id": "t_cap",
+     "field": "color",
+     "eq": "#1f4e79"
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "t_cap",
+      "set": {
+       "color": "#1f4e79"
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "t_cap"
+   ],
+   "tier": "hard"
+  },
+  {
+   "id": "hard-copy-style",
+   "kind": "edit",
+   "family": "复制样式",
+   "instruction": "把「注释二」的颜色、字号、加粗改成和「注释一」一样。",
+   "canvas": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "objects": [
+     {
+      "id": "o_panel001",
+      "type": "panel",
+      "x": 10.0,
+      "y": 20.0,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "FigM.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "overrides": []
+     },
+     {
+      "id": "n1",
+      "type": "text",
+      "x": 100,
+      "y": 20,
+      "w": 16,
+      "h": 4.0,
+      "text": "first",
+      "sizePt": 9,
+      "bold": true,
+      "align": "left",
+      "color": "#8b0000",
+      "name": "注释一"
+     },
+     {
+      "id": "n2",
+      "type": "text",
+      "x": 100,
+      "y": 40,
+      "w": 16,
+      "h": 4.0,
+      "text": "second",
+      "sizePt": 7,
+      "bold": false,
+      "align": "left",
+      "color": "#000000",
+      "name": "注释二"
+     },
+     {
+      "id": "n3",
+      "type": "text",
+      "x": 100,
+      "y": 60,
+      "w": 16,
+      "h": 4.0,
+      "text": "third",
+      "sizePt": 11,
+      "bold": false,
+      "align": "left",
+      "color": "#00008b",
+      "name": "注释三"
+     }
+    ]
+   },
+   "predicate": [
+    {
+     "t": "field",
+     "id": "n2",
+     "field": "color",
+     "eq": "#8b0000"
+    },
+    {
+     "t": "field",
+     "id": "n2",
+     "field": "sizePt",
+     "eq": 9
+    },
+    {
+     "t": "field",
+     "id": "n2",
+     "field": "bold",
+     "eq": true
+    }
+   ],
+   "reference": {
+    "kind": "ops",
+    "ops": [
+     {
+      "op": "set",
+      "id": "n2",
+      "set": {
+       "color": "#8b0000",
+       "sizePt": 9,
+       "bold": true
+      }
+     }
+    ]
+   },
+   "may_change": [
+    "n2"
+   ],
+   "tier": "hard"
+  },
+  {
    "id": "ctrl-curve-color",
    "kind": "control",
    "family": "数据曲线",

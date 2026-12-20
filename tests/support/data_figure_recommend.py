@@ -182,7 +182,9 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "density_groups": ("legal_uncoded", "distribution", "分组核密度"),
     # no_template：族有资格规则、没有模板（`RENDERABLE` 之外）
     "paired_lines": ("coded", "paired", "配对连线 + 原始点"),
-    "heatmap": ("no_template", "matrix", "热图"),
+    "heatmap": ("coded", "matrix", "热图"),
+    "heatmap_corr": ("coded", "matrix", "相关矩阵热图（发散色、−1..1）"),
+    "heatmap_square": ("coded", "matrix", "方阵热图"),
     "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
     "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
     "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
@@ -275,6 +277,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         if "box" in marks:
             return "box_points_single"
         return None
+    if fam == "matrix" and d.get("matrix_kind"):
+        return f"heatmap_{d['matrix_kind']}"
     other = {
         "paired": "paired_lines",
         "matrix": "heatmap",
@@ -635,6 +639,13 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
         except tpl.TemplateError:
             continue
         out.add(method)
+    # 占比图（`whole` / `one_whole`）的「整体」也是规则按那句话配出来的（`share_default`），与现成误差列同理：取规则给出的那份（已过校验与模板检查）
+    # 热图（matrix 族）同理：规则按「数值矩阵」整张表给（`heatmap_columns`），不按列角色实例化
+    out |= {
+        classify(c.recipe)
+        for c in cands.items
+        if c.recipe.whole or c.recipe.one_whole or c.recipe.family == "matrix"
+    }
     return out, role
 
 

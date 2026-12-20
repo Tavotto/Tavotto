@@ -12,7 +12,7 @@ import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalPickerRequest } from '@/store/journalPickerRequest'
 import { useUiStore } from '@/store/uiStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 
 vi.mock('@/hooks/useVariantPng', () => ({ useVariantPng: () => ({ url: null, loading: false, approximate: false }), variantNeedsRender: () => false }))
 vi.mock('@/hooks/useRuntimePreview', () => ({ useRuntimePreview: () => ({ url: null, exact: false }) }))
@@ -22,7 +22,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { TooltipProvider } from '../ui/Tooltip'
-import { ChangePlanTranscript } from './ChangePlanTranscript'
+import { ChangePlanTranscript, ChangePlanTurn } from './ChangePlanTranscript'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -103,7 +104,7 @@ beforeEach(async () => {
   root = createRoot(host)
   apply.mockReset().mockResolvedValue('applied')
   useChangePlanStore.setState({ entries: {}, order: [], dialogKey: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_suggestion_card')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_suggestion_card')
   useDocumentStore.getState().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })
@@ -194,6 +195,21 @@ it('只有回答（answered）：只有助手正文，没有卡', async () => {
   await render()
   expect(q('[data-change-plan-reply]')?.textContent).toContain('线偏细')
   expect(q('[data-change-plan-card]')).toBeNull()
+})
+
+it('结构块（ADR 0245）：已回答的这一轮给了 onSay 就可点（与「最新可应用的卡」无关，Codex #3079）；不给只显示', async () => {
+  const answer = { lead: '两种改法。', main: { kind: 'options' as const, items: [{ title: '移到左上角', detail: '那里空白', say: '把图例移到左上角' }, { title: '移到图外', detail: '', say: '把图例移到图外' }] } }
+  const e = entry('a', { status: 'answered', plan: { ...PLAN, todos: undefined, groups: [], answer } })
+  put(e)
+  const say = vi.fn()
+  act(() => root.render(<TooltipProvider><ChangePlanTurn entry={e} latest={false} panelId="p1" onSay={say} /></TooltipProvider>))
+  const rows = qa('[data-answer-option]')
+  expect(rows.map((r) => r.tagName)).toEqual(['BUTTON', 'BUTTON'])
+  await act(async () => rows[1].click())
+  expect(say).toHaveBeenCalledWith('把图例移到图外')
+  act(() => root.render(<TooltipProvider><ChangePlanTurn entry={e} latest panelId="p1" /></TooltipProvider>))
+  expect(qa('[data-answer-option]').map((r) => r.tagName)).toEqual(['DIV', 'DIV'])
+  expect(q('[data-change-plan-reply]')?.textContent).toContain('移到图外')
 })
 
 it('脚本方案要问改数据：问句与两个按钮在建议卡脚底（不单画脚本方案卡），回答记在脚本方案上', async () => {

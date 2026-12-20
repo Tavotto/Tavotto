@@ -180,7 +180,8 @@ def _new_object_error(e: dict, to_check: list, i: int) -> "EditError":
 #: （`engine/vectorplan.py`）都从这里取，加 / 改操作只改这里与 `apply_ops`。
 OPS_DOC = (
     "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}："
-    "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden）；"
+    "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
+    "自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；"
     "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}；delete {id}；"
     'align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: "selection" | "page" | {key: id} | {panel: P1}}；'
     "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；"
@@ -476,6 +477,23 @@ def _spec_for(o: dict, field: str) -> dict | None:
     if field in GEOMETRY:
         return t["common"].get(field)
     return t["types"].get(o.get("type"), {}).get(field)
+
+
+#: 模型常写的另一种字段写法 → 字段表里的名字：`add` 条目 / 对象描述（`agentobjects` 的 `_appearance`）用下划线
+#: （`dash_pattern`、`line_cap`、`stroke_pt`），字段表是驼峰；线型在界面上叫「线型」，字段名是 `dash`（#2976）
+_FIELD_ALIASES = {"line_style": "dash", "linestyle": "dash", "lineStyle": "dash"}
+
+
+def _canonical_field(o: dict, field: str) -> str:
+    """`set` 里的字段名 → 字段表里的名字：字段表认得的原样；不认得的先看别名，再看下划线写法转驼峰
+    （`dash_pattern` → `dashPattern`），转出来仍不在这一类的字段表里就原样交还（照旧 `bad_field`）。"""
+    if _spec_for(o, field) is not None or not isinstance(field, str):
+        return field
+    alt = _FIELD_ALIASES.get(field)
+    if alt is None and "_" in field:
+        head, *rest = field.split("_")
+        alt = head + "".join(w[:1].upper() + w[1:] for w in rest)
+    return alt if alt is not None and _spec_for(o, alt) is not None else field
 
 
 def _point_of(o: dict, attach: str) -> tuple[float, float]:
@@ -2595,7 +2613,13 @@ def apply_ops(
             if set(op) - {"op", "id", "set"} or not isinstance(fields, dict) or not fields:
                 raise EditError("bad_op", i)
             said = []
+            canon: dict = {}
             for k, v in fields.items():
+                ck = _canonical_field(o, k)
+                if ck in canon:  # 同一项写了两遍（如 dash 与 line_style）：不猜取哪个
+                    raise EditError("bad_op", i, k)
+                canon[ck] = v
+            for k, v in canon.items():
                 spec = _spec_for(o, k)
                 if spec is None:
                     raise EditError("bad_field", i, k)
@@ -2852,8 +2876,9 @@ def _check_items(objs: list[dict], ops: object, panels: dict) -> list[dict]:
     return list(by.values())
 
 
-#: 改了这些字段才重新核「字体族与图一致」：字体族本身、文字内容（`vectorcheck` 的 style 核对只看字体族，文字内容是随手再确认一次）
-STYLE_FIELDS = frozenset({"fontFamily", "text"})
+#: 改了这些字段才重新核「字体族与图一致」：只有字体族本身。`vectorcheck` 的 style 核对只看字体族，改文字内容 / 颜色 / 字号
+#: 不会引入新的字体族差异——对象原有的差异是「用户早就接受的」（ADR 0212 §四），只改文字就判失败会拦住正确的编辑（2026-12-16 维护者定）
+STYLE_FIELDS = frozenset({"fontFamily"})
 
 
 def _plan(

@@ -24,8 +24,9 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useStyleScopeStore } from '@/components/left/styleScope'
 import { useUiStore } from '@/store/uiStore'
 import { flushPreviewFrame, resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { ElementInspector } from './ElementInspector'
+import { oldProject } from '@/test/oldProject'
 
 const engineRender = vi.fn()
 
@@ -284,7 +285,7 @@ beforeEach(async () => {
   document.body.innerHTML = ''
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_style_preview')
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_style_preview')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf())
   })

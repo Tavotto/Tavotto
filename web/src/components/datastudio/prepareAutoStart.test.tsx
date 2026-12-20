@@ -12,6 +12,7 @@ import { aiDataPrepareAvailable, aiDataPrepareContinue, aiDataPrepareGet, aiData
 import { candidatesFromResponse } from '@/lib/dataFigureAdapter'
 import { needsScriptByName } from '@/lib/prepareAuto'
 import { setCurrentProjectId } from '@/lib/session'
+import { controlledCall, drain, switchProject } from '@/test/asyncContext'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { prepareKey, resetAutoPrepareForTests, usePrepareStore } from '@/store/dataPrepareStore'
@@ -149,6 +150,30 @@ describe('自动启动整理', () => {
     expect(start).not.toHaveBeenCalled()
   })
 
+  it('夹具：A 的探测停在栅栏里，切到 B 并摆好同名文件、B 的探测结果已就绪，再放行 A 的探测——B 里没有悄悄起整理（#2647 P1）', async () => {
+    show('data/run.log')
+    const probing = controlledCall<[(string | null)?], boolean>()
+    avail.mockImplementation(probing.fn)
+    const p = usePrepareStore.getState().autoStart('data/run.log', 'pick')
+    await probing.reached(1)
+    expect(probing.calls[0]!.args[0]).toBe('pa') // 探测发出时属于 A
+    switchProject('pb')
+    useDataFigureStore.getState().clear()
+    show('data/run.log') // B 里同名文件，但用户没有在 B 里点它
+    usePrepareStore.setState({ probed: { pj: 'pb', ok: true } })
+    probing.resolve(1, true)
+    await p
+    await drain()
+    // 用户可观察的结果：没有向 AI 发出任何整理请求，两个项目里都没有整理会话
+    expect(start).not.toHaveBeenCalled()
+    expect(Object.keys(usePrepareStore.getState().sessions)).toEqual([])
+    // 「每个（项目, 文件）只自动起一次」的记号也没被白白占掉：B 里用户真点一下，照常自动起一次
+    probing.resolveAll(true)
+    await auto('data/run.log', 'pick')
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(Object.keys(usePrepareStore.getState().sessions)).toEqual([prepareKey('data/run.log', 'pb')])
+  })
+
   it('已有整理会话（整理好 / 在问 / 失败 / 取消）：不再起新一轮，也不替用户接着说', async () => {
     for (const state of ['ready', 'asking', 'failed', 'cancelled'] as const) {
       resetAutoPrepareForTests()
@@ -208,8 +233,7 @@ describe('界面', () => {
     show('data/t.lammpstrj', { phase: 'pickrow', bindingCaptured: true })
     await mount()
     await auto('data/t.lammpstrj', 'pick')
-    const d = document.querySelector<HTMLDetailsElement>('[data-prepare-privacy]')
-    expect(d?.open).toBe(true)
+    expect(document.querySelector('[data-prepare-privacy]')?.getAttribute('aria-expanded')).toBe('true')
     await act(async () => root.unmount())
     host.remove()
   })
@@ -220,7 +244,7 @@ describe('界面', () => {
     await mount()
     await act(async () => { await usePrepareStore.getState().submit('data/t.csv', '') })
     await settle()
-    expect(document.querySelector<HTMLDetailsElement>('[data-prepare-privacy]')?.open).toBe(false)
+    expect(document.querySelector('[data-prepare-privacy]')?.getAttribute('aria-expanded')).toBe('false')
     await act(async () => root.unmount())
     host.remove()
   })

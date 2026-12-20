@@ -1,0 +1,51 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.legend.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.legend.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.legend.texts_2",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

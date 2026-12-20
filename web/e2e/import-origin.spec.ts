@@ -249,12 +249,7 @@ test(
       expect(execs(w)).toEqual([])
 
       // —— 经正式入口跑：卡里选目录 → 可以运行 → 打开并运行（V2 PR4：画好一张图就自动进入编辑）
-      await startToWorkdir(page, a)
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 120_000 })
-      await expect(card(page)).toHaveAttribute('data-origin-view', 'ready')
-      expect(execs(w)).toEqual([]) // 准备阶段不执行用户脚本
-      await expect(primary(page)).toHaveText('打开并运行')
-      await primary(page).click()
+      await startToWorkdir(page, a) // 入口是「打开并运行」；答完目录就是这次运行的最后一次点击（ADR 0239 D3：重新检查后自动认领）
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       await expect(card(page)).toHaveCount(0)
 
@@ -299,36 +294,22 @@ test(
       a = await app({ offline: true, figures: w.project, env: installEnv(w) })
       const reports = collectReports(page)
 
+      // 入口是「打开并运行」，答完运行目录就是这次运行的最后一次点击（ADR 0239 D3 / D4-3）：缺的是 python-docx（curated 映射：import docx → python-docx），
+      // 装的只进 Tavotto 自己新建的受管环境、只装项目声明的——不再停在「安装并运行」卡上问一次，直接装、重新检查、执行恰好一次、进入编辑
       await startToWorkdir(page, a)
-      // 缺的是 python-docx（curated 映射：import docx → python-docx）：卡片是「可以自动修复」——一句话 + 一个主按钮
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'deps', { timeout: 120_000 })
-      await expect(card(page)).toHaveAttribute('data-origin-view', 'auto_fix')
-      await expect(primary(page)).toHaveCount(1)
-      // 标题点名「哪个脚本需要装什么」，下面一行说装到哪（UX 4：缺组件是一张卡，不再有三张）
-      await expect(card(page).locator('[data-prep-line]')).toContainText('python-docx')
-      await expect(card(page).locator('[data-prep-install]')).toContainText('管理的环境')
-      // 授权前什么都没发生：没有受管环境、没有执行、宿主没动
-      expect((await environment(page, a)).project.managed.exists).toBe(false)
-      expect(execs(w)).toEqual([])
-      expect(managedDistInfos(a)).toEqual([])
+      await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
+      await expect(card(page)).toHaveCount(0)
 
-      // 授权要绑定的「实际影响」（ADR 0115）：装什么、装到哪、新建环境、不改用户环境；`utils` 是本地模块，永远不在里面
+      // 授权合同（只进受管环境、只装项目声明的）仍由后端报告里的影响摘要说明：装什么、装到哪、新建环境、不改用户环境；`utils` 是本地模块，永远不在里面
       const action = reports()
-        .at(-1)!
-        .actions.find((x: { kind: string }) => x.kind === 'prepare_dependencies')
+        .flatMap((r) => (r.report ?? r).actions ?? [])
+        .find((x: { kind: string }) => x.kind === 'prepare_dependencies')
       expect(action, '报告里应当有后端给的 prepare_dependencies 动作').toBeTruthy()
       const impact = action.impact
       expect(impact.installs.some((r: string) => r.toLowerCase().startsWith('python-docx'))).toBe(true)
       expect(impact.installs.join(' ')).not.toMatch(/utils/i)
       expect(impact.creates_environment).toBe(true)
       expect(impact.modifies_user_environment).toBe(false)
-
-      // 一次授权：点「安装并运行」（V2 PR4：报告里有 run_when_ready、这次只装进 Tavotto 自己的环境，它取代「安装」）——
-      // 授权合同（只进受管环境、只装项目声明的）就是这一次点击的范围：装好 → 按新环境重新检查 → 执行恰好一次 → 画好一张图就自动进入编辑，没有逐包弹窗
-      await expect(primary(page)).toHaveText('安装并运行')
-      await primary(page).click()
-      await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
-      await expect(card(page)).toHaveCount(0)
 
       // 真值：恰好执行一次，跑在 Tavotto 新建的受管环境里；docx 是受管环境里装的；宿主解释器仍然 import 不到
       const runs = execs(w)
@@ -346,6 +327,17 @@ test(
       // 项目里没有被写进任何东西：没有新建 .venv，requirements.txt 还是用户写的那一份
       expect(existsSync(path.join(w.project, '.venv'))).toBe(false)
       expect(readFileSync(path.join(w.project, 'requirements.txt'), 'utf-8')).toBe('python-docx\n')
+
+      // 先装后告知：通知轨上常驻一条「已为本次运行安装 …」，带「撤销」
+      const capsule = page.locator('[data-managed-install]')
+      await expect(capsule).toBeVisible()
+      await expect(capsule).toContainText('python-docx')
+      // 撤销 = 切回安装之前的那一代；这是首次安装，之前没有受管环境 → 回到「没有受管环境」，胶囊随之收走
+      await capsule.getByRole('button', { name: '撤销' }).click()
+      await expect(capsule).toHaveCount(0, { timeout: 60_000 })
+      expect((await environment(page, a)).project.managed.exists).toBe(false)
+      expect(managedDistInfos(a)).toEqual([])
+      expect(hostCanImport('docx')).toBe(false)
     } finally {
       await cleanup(a, root)
     }
@@ -486,18 +478,12 @@ test(
       await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveValue('mystery-lib==0.3')
       await page.locator('[data-origin-primary="confirm"]').click()
       await expect(page.locator('[data-origin-step]')).toHaveCount(0, { timeout: LONG })
-      // 装好了、核验通过：受管环境里有这个包（磁盘上的 .dist-info），脚本仍没被执行
+      // 装好了、核验通过：受管环境里有这个包（磁盘上的 .dist-info）；此后是否已开跑取决于自动续跑的时机，这里不断言执行数
       await expect.poll(() => managedDistInfos(a!).some((n) => n.toLowerCase().startsWith('mystery_lib-0.3')), {
         timeout: LONG,
       }).toBe(true)
-      expect(execs(w)).toEqual([])
       // 装好、核验通过之后会话重新检查：表外名已被受管环境里装好的唯一 index 来源发行包满足（#938，
-      // `depplan._installed_index_satisfies`），联合计划不再给 origins——卡片回到「可以运行」，主按钮是「运行」
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: LONG })
-      await expect(primary(page)).not.toHaveText('仍然运行')
-      await expect(primary(page)).toHaveText('打开并运行')
-
-      await primary(page).click()
+      // `depplan._installed_index_satisfies`），联合计划不再给 origins。用户确认包名、装好核验通过 = 回答了这次「打开并运行」被拦住的问题：重新检查后自动接着跑（ADR 0239 D3），不再停在「可以运行了」
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       const runs = execs(w)
       expect(runs).toHaveLength(1)

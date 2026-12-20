@@ -915,6 +915,7 @@ def activate(
     *,
     python_version: str = "",
     ledger: list[dict] | None = None,
+    undo: dict | None = None,
 ) -> None:
     """**提交点**：把 `active` 指向这一代（manifest 原子写）。之前它一直是 `incomplete`。
     写不下去抛 `OSError`（磁盘上 `active` 仍指旧的一代，内存里也不能说切了）。
@@ -945,6 +946,12 @@ def activate(
         data["last_used"] = int(time.time())
         if ledger is not None:
             data["installed_by_tavotto"] = [dict(e) for e in ledger][-64:]
+        # 撤销登记与换代同一次 manifest 提交（ADR 0239 D4-3）：给了就登记被取代的那一代；没给就摘掉上一份
+        # （上一份保着的旧代从此不再受保护，随后的 `retire_unused` 回收它）
+        if undo is not None:
+            data["undo"] = dict(undo)
+        else:
+            data.pop("undo", None)
         # 提交点必须真的落盘：写失败照抛 `OSError`，调用方据此不宣称 committed（Codex #470 P1）
         write_manifest(project, data, strict=True)
 
@@ -1013,6 +1020,72 @@ def referenced_base_runtimes() -> set[str]:
     return out
 
 
+#: 撤销一次受管安装的保留时限（秒）：期间被取代的那一代留在磁盘上，过了就由 `retire_unused` 回收
+UNDO_TTL_S = 30 * 60
+
+
+def _held_generation(data: dict) -> str | None:
+    """manifest 里仍然有效的撤销登记所保着的那一代代号（只有旧代才有；首代撤销没有可保的）；无效 / 过期回 None。"""
+    undo = data.get("undo")
+    if not isinstance(undo, dict) or not _undo_valid(data, undo):
+        return None
+    return str(undo.get("generation") or "") or None
+
+
+def _undo_valid(data: dict, undo: dict) -> bool:
+    try:
+        fresh = time.time() - float(undo.get("at") or 0) < UNDO_TTL_S
+    except (TypeError, ValueError):
+        return False
+    # 登记只对「它登记的那次换代」成立：active 已经不是那一代（又换代 / 原地改包 / 已撤销）就作废
+    return fresh and bool(undo.get("to")) and data.get("active") == undo.get("to")
+
+
+def undo_record(project: str | Path) -> dict | None:
+    """这个项目此刻可撤销的那次受管安装（`{generation, to, at, names, ledger, ...}`）；没有 / 过期 / 已作废回 None。"""
+    data = read_manifest(project) or {}
+    undo = data.get("undo")
+    return dict(undo) if isinstance(undo, dict) and _undo_valid(data, undo) else None
+
+
+def clear_undo(project: str | Path) -> None:
+    """摘掉撤销登记（原地改包、撤销完成之后）；被保着的旧代由下一次 `retire_unused` 回收。"""
+    with _lock:
+        data = read_manifest(project) or {}
+        if "undo" in data:
+            data.pop("undo", None)
+            write_manifest(project, data)
+
+
+def revert_generation(project: str | Path, undo: dict, *, previous_ok: bool) -> None:
+    """**撤销的提交点**：`active` 退回登记的上一代、账恢复到安装之前，同一次 manifest 写。
+
+    首代（`undo["generation"] == ""`）= 回到「没有受管环境」：`active` 清空、状态记 incomplete，新一代随后由 `retire_unused` 回收。
+    `previous_ok`：调用方已核过上一代目录里的解释器还在。写不下去抛 `OSError`（磁盘上仍是撤销前的样子）。"""
+    prev = str(undo.get("generation") or "")
+    with _lock:
+        data = read_manifest(project) or {}
+        if not _undo_valid(data, undo):
+            raise ValueError("撤销登记已失效")
+        if prev:
+            gens = data.get("generations")
+            if not previous_ok or not isinstance(gens, dict) or prev not in gens:
+                raise ValueError("上一代已不在")
+            gens[prev]["state"] = GEN_STATE_READY
+            data["active"] = prev
+            data["state"] = STATE_READY
+            data["incomplete_reason"] = ""
+        else:
+            data["active"] = ""
+            data["state"] = STATE_INCOMPLETE
+            data["incomplete_reason"] = "安装已撤销"
+        data["installed_by_tavotto"] = [
+            dict(e) for e in (undo.get("ledger") or []) if isinstance(e, dict)
+        ][-64:]
+        data.pop("undo", None)
+        write_manifest(project, data, strict=True)
+
+
 def retire_unused(project: str | Path, *, in_use) -> list[str]:
     """删掉不再 active、且 `in_use(python)` 为假的各代目录；回删掉的代号。
 
@@ -1026,8 +1099,14 @@ def retire_unused(project: str | Path, *, in_use) -> list[str]:
         gens = data.get("generations")
         if not isinstance(gens, dict):
             return removed
+        held = _held_generation(data)
+        undo0 = data.get("undo")
+        if isinstance(undo0, dict) and not _undo_valid(data, undo0):
+            # 撤销登记过期 / 已不对应 active：摘掉，旧代随后按常规回收（保证不泄漏磁盘）
+            data.pop("undo", None)
+            write_manifest(project, data)
         for gen in list(gens):
-            if gen == active:
+            if gen == active or gen == held:
                 continue
             python = str(generation_python(project, gen))
             try:

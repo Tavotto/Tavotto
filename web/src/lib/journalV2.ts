@@ -10,6 +10,8 @@
  */
 import { V1_STAGES } from './checkCatalog'
 import {
+  ADVISORY_CHECK,
+  ADVISORY_PATHS,
   JOURNAL_BASE_PROFILE_ID,
   SCHEMA,
   SEVERITY_BUMP,
@@ -27,6 +29,8 @@ import {
   type JournalSummary,
 } from '@/lib/journals'
 import { cleanCredit } from '@/lib/journalCredit'
+import { nearestColumnWidth } from '@/lib/journalPick'
+import { derivePageColumns } from '@/lib/profile'
 import { bindingFor, builtinEntryById, type JournalPrev, type JournalRef, type SpecBinding } from '@/lib/specBinding'
 import { currentLocale, t as translate } from '@/i18n'
 import type { FigureDocument } from '@/types/document'
@@ -211,13 +215,15 @@ export function v2OnlySummaries(entries: readonly V2IndexEntry[] | null, v1Catal
 /**
  * 选一本只在 v2 里有的刊：中性底 `journal-base-v1` + v2 无条件事实折出的规则（`applyV2`，与 v1 刊同一条路径）。
  * v1 没有这本刊，所以没有任何 v1 项可沿用，也**不补默认**（「未规定不补」）；带条件的事实只在「需要你确认」。
- * 页宽不动（v2 不折栏宽）。绑定存规则与出处全文，离线重开照这份判。
+ * 页宽：v2 折出了栏宽（`widths_mm`，维护者 2026-12-16 起按栏折）就跟到离当前页宽最近的一栏（同 v1 `pickJournal`）；
+ * 没折出栏宽 = 页宽不动。只在**这次选刊**时跟；已绑定的旧项目打开时 `applyV2` 只叠规则、不动页宽。
+ * 绑定存规则与出处全文，离线重开照这份判。
  */
 export function pickV2OnlyJournal(
   entry: Pick<V2IndexEntry, 'id' | 'label'>,
   patch: V2Patch,
   ctx: { pageW: number; follow?: boolean; prev?: JournalPrev },
-): { binding: SpecBinding; pageW: null; label: string } {
+): { binding: SpecBinding; pageW: number | null; label: string } {
   const base = builtinEntryById(JOURNAL_BASE_PROFILE_ID)
   if (!base) throw new Error(`journal: ${entry.id}`)
   const retrieved =
@@ -227,7 +233,9 @@ export function pickV2OnlyJournal(
       .at(-1) ?? ''
   const ref: JournalRef = { id: entry.id, catalogRev: patch.catalog_rev, retrieved, label: entry.label }
   const bare = bindingFor(base, { journalRef: ref, journalSources: {}, journalPrev: ctx.prev, follow: ctx.follow })
-  return { binding: applyV2(bare, patch), pageW: null, label: entry.label }
+  const binding = applyV2(bare, patch)
+  const pageW = nearestColumnWidth(derivePageColumns((binding.journal ?? {}) as never), ctx.pageW)
+  return { binding, pageW, label: entry.label }
 }
 
 /** 本地端点：已验签的原文截图（只回该刊事实引用过的图） */
@@ -265,9 +273,31 @@ function unsetLeaf(path: string, into: Obj): void {
 }
 
 /** 去掉绑定里此前叠上去的 v2 项；那一项原来有 v1 值（记在 `overrides`）就退回 v1。 */
-function stripV2(journal: Obj, sources: Record<string, JournalFieldSource>): void {
+/** 建议性字号（`advisories`，不是 override 字段）：按角色删掉 / 换上一条。同一角色只留一条。 */
+function setAdvisory(journal: Obj, role: string, advisory: Obj | null, check: unknown = ADVISORY_CHECK): void {
+  const list = (Array.isArray(journal.advisories) ? (journal.advisories as Obj[]) : []).filter(
+    (a) => !(a.check === check && a.role === role),
+  )
+  if (advisory) list.push(advisory)
+  if (list.length) journal.advisories = list
+  else delete journal.advisories
+}
+
+function stripV2(journal: Obj, sources: Record<string, JournalFieldSource>, label: string): void {
   for (const [path, entry] of Object.entries(sources)) {
     if (!isV2Source(entry)) continue
+    // 建议性字号的效果在 advisories 里（不在 path 上）：撤 v2 时一并撤；之前有 v1 的同一项就换回 v1 那条
+    const role = ADVISORY_PATHS[path]
+    if (role) {
+      const prev = entry.overrides
+      setAdvisory(
+        journal,
+        role,
+        prev && typeof prev.value === 'number'
+          ? { check: ADVISORY_CHECK, role, value_pt: prev.value, qualifier: prev.qualifier ?? 'exact', journal: label, quote: prev.quote }
+          : null,
+      )
+    }
     // 这一项当初抬出来的严重级别（不是用户写的）一并撤掉
     const bumped = entry.v2Severity?.check
     if (bumped && isObj(journal.severity)) {
@@ -294,10 +324,15 @@ export function applyV2(binding: Binding, patch: V2Patch | null): Binding {
   if (!patch || !binding.journalRef) return binding
   const journal = structuredClone((binding.journal ?? {}) as Obj)
   const sources = structuredClone(binding.journalSources ?? {}) as Record<string, JournalFieldSource>
-  stripV2(journal, sources)
+  const label = binding.journalRef.label ?? ''
+  stripV2(journal, sources, label)
   if (Object.keys(patch.rules).length) {
     const mini = miniCatalog(patch)
     const fragment = journalOverride('v2', mini) as unknown as Obj
+    // 建议性字号：按角色换掉同一角色的旧条目（别的角色、字体建议保留），期刊名写所选期刊（不是合成目录的「v2」）
+    const v2Advisories = Array.isArray(fragment.advisories) ? (fragment.advisories as Obj[]) : []
+    delete fragment.advisories
+    for (const a of v2Advisories) setAdvisory(journal, String(a.role ?? ''), { ...a, journal: label }, a.check)
     const fresh = journalSources('v2', mini)
     // 绑定里已显式写的严重级别（含降级）优先：v2 只在用户没写过时才抬，与 `journals.overrideOf` 同一口径
     const sev = isObj(fragment.severity) ? (fragment.severity as Obj) : null

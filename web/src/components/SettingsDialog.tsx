@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { useProjectStore } from '@/store/projectStore'
 import { dialogCovered, useUiStore } from '@/store/uiStore'
 import { askDiscardDraft } from './askDiscardDraft'
 import { Dialog } from './ui/Dialog'
@@ -57,6 +58,17 @@ export const SECTIONS: SectionId[] = [
   'diagnostics',
   'about',
 ]
+
+/**
+ * 离不开已打开项目的分区：项目本身、样式 / 规范（写进当前排版）、Python 库（当前项目的受管环境）。
+ * 主页（还没打开项目）上设置照样能开，只是不摆这几页——导航、搜索、深链都按 `sectionsFor()` 这一张表走。
+ */
+export const PROJECT_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>(['project', 'style', 'spec', 'packages'])
+
+/** 此刻能摆出来的分区（顺序同 `SECTIONS`） */
+export function sectionsFor(hasProject: boolean): SectionId[] {
+  return hasProject ? SECTIONS : SECTIONS.filter((id) => !PROJECT_SECTIONS.has(id))
+}
 
 /**
  * 旧分区 id → 新分区。深链的调用方（导出面板 / 素材库 / AiPanel）与用户的
@@ -126,19 +138,6 @@ export const CONTENT_MODE: Record<SectionId, 'normal' | 'wide'> = {
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.${key}`, { ns: 'dialogs', ...(values ?? {}) })
 
-/** 页头那句说明：键写成字面量表（i18n 死键门禁按「源码里出现过这个串」判活） */
-const PAGE_DESC: Record<SectionId, () => string> = {
-  general: () => st('pageDesc.general'),
-  project: () => st('pageDesc.project'),
-  style: () => st('pageDesc.style'),
-  spec: () => st('pageDesc.spec'),
-  export: () => st('pageDesc.export'),
-  ai: () => st('pageDesc.ai'),
-  packages: () => st('pageDesc.packages'),
-  diagnostics: () => st('pageDesc.diagnostics'),
-  about: () => st('pageDesc.about'),
-}
-
 /** 点了搜索结果之后，那一行亮多久（ms）——只是「在这儿」的提示，不是状态 */
 const SEARCH_HIT_MS = 1600
 
@@ -169,6 +168,10 @@ export function SettingsDialog() {
   const requested = useUiStore((s) => s.settingsSection)
   // 上面还压着论文样式对话框时整层藏起来（状态不丢），它关掉就回来
   const covered = useUiStore((s) => dialogCovered(s.dialogStack, 'settings'))
+  const hasProject = useProjectStore((s) => s.phase === 'open')
+  const sections = sectionsFor(hasProject)
+  const sectionsRef = useRef(sections)
+  sectionsRef.current = sections
   const [section, setSection] = useState<SectionId>('general')
   const navRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -197,8 +200,10 @@ export function SettingsDialog() {
   // 设置已开着、当前页挂着没存的草稿时，外部请求同样先问（Codex #821 P1）——否则直接换页会卸掉那一页、静默丢草稿
   useEffect(() => {
     if (!open) return
-    const target = resolveSection(requested)
-    if (!target) return
+    const resolved = resolveSection(requested)
+    if (!resolved) return
+    // 主页上点进只在项目里才有的那一页：停在「通用」，不开一页空的
+    const target = sectionsRef.current.includes(resolved) ? resolved : 'general'
     // 已在目标页：无事可做，但请求同样要消费，否则下次同一分区的菜单命令 store 值不变、被吞（Codex #821 P2）
     if (target === sectionRef.current) {
       if (useUiStore.getState().settingsSection === requested) useUiStore.setState({ settingsSection: null })
@@ -253,12 +258,12 @@ export function SettingsDialog() {
 
   const label = (id: SectionId) => st(`section.${id}`)
   // 命中与否按当前语言的标签 / 关键词算：换了界面语言要重算，不能只看搜索词（Codex #828 P2）
-  const results = useMemo(() => searchSettings(query, SECTIONS, label), [query, i18n.language]) // eslint-disable-line react-hooks/exhaustive-deps
+  const results = useMemo(() => searchSettings(query, sections, label), [query, i18n.language, hasProject]) // eslint-disable-line react-hooks/exhaustive-deps
   // 搜索框只在 ≥640px 出现：窄下去时不再按搜索词过滤，否则用户看不见也清不掉它，
   // 无匹配时导航整个空掉（Codex #828 P2）。搜索词留着，宽回来原样接着搜
   const searching = searchShown && query.trim() !== ''
   /** 导航里此刻摆着的分区（搜索时只剩命中的）：方向键只在它们之间走 */
-  const visible: SectionId[] = searching ? results.map((r) => r.section) : SECTIONS
+  const visible: SectionId[] = searching ? results.map((r) => r.section) : sections
 
   if (!open) return null
   /** 当前页有没存的草稿时先问；「继续编辑」= false，什么都不动 */
@@ -398,7 +403,9 @@ export function SettingsDialog() {
               ))}
             </div>
           ) : (
-            NAV_GROUPS.map((g) => (
+            NAV_GROUPS.map((g) => ({ ...g, sections: g.sections.filter((id) => sections.includes(id)) }))
+              .filter((g) => g.sections.length > 0)
+              .map((g) => (
               <div key={g.id} data-nav-group={g.id} className="flex shrink-0 gap-0.5 sm:flex-col">
                 <span className="hidden px-2.5 pb-1 pt-0.5 text-sm font-medium text-ink-3 sm:block">
                   {st(`navGroup.${g.id}`)}
@@ -436,10 +443,7 @@ export function SettingsDialog() {
                     <span className="min-w-0 truncate">{crumb.current}</span>
                   </h2>
                 ) : (
-                  <>
-                    <h2 className="type-heading">{label(section)}</h2>
-                    <p className="type-caption">{PAGE_DESC[section]()}</p>
-                  </>
+                  <h2 className="type-heading">{label(section)}</h2>
                 )}
               </header>
               {section === 'general' && <GeneralSettings close={() => void close()} />}

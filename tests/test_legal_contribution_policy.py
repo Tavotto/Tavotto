@@ -24,7 +24,9 @@ import hashlib
 import importlib.util
 import json
 import re
+import socket
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -476,18 +478,18 @@ class TestAuditBaseline:
         )
 
     @staticmethod
-    def _git(*args: str) -> subprocess.CompletedProcess:
+    def _git(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess:
         # **`encoding="utf-8"` 不能省。** `text=True` 单独出现时按系统默认代码页
         # 解码，Windows 上是 ANSI——git 的中文输出（本仓库的提交信息、以及
         # git 自己的本地化错误）会静默丢掉 stdout/stderr，于是这里的失败信息
         # 在最需要它的那台机器上正好是空的。
         # 看护判据：tests/test_source_hygiene.py::test_windows_bound_subprocesses_pin_their_decoding
         return subprocess.run(
-            ["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8"
+            ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8"
         )
 
     @classmethod
-    def _is_ancestor(cls, sha: str) -> tuple[int, bool]:
+    def _is_ancestor(cls, sha: str, cwd: Path = ROOT) -> tuple[int, bool]:
         """`git merge-base --is-ancestor` 的三种退出码必须分开读。
 
         0   是祖先
@@ -506,24 +508,136 @@ class TestAuditBaseline:
         HEAD 自己也没有父提交，跨越 shallow 边界算不出可达性。那只是把 128
         换成 1，仓库照样锁死。
 
-        所以浅克隆下**补全历史再判**（实测 3.7s / +7MB，只在浅克隆里付一次）。
+        所以浅克隆下**取到完整历史再判**：在一个临时空仓库里、从浅克隆的边界提交起取，只取提交记录、不取目录树与
+        文件内容（`--filter=tree:0`，判可达性只要这些）。2026-12-19 实测约 2 秒 / 5MB；原来连内容一起取是
+        17.8 秒 / 98MB，合并组里两次拖满 300 秒没取完（run 50373588827 / 50418815840）。
+
+        **不许直接在当前检出里 `--unshallow --filter`**：合并组里后面叠着别的 PR 时，远端有以 HEAD 为父的提交，
+        git 2.56.1 会崩（`BUG: … should_include_obj …`，run 50433711670）；PR 上没有那种提交，测不出来。
+
+        每次最多 `FETCH_TIMEOUT_S`，试 3 次；**仍失败就如实报「下载失败」并判红**，不能当成「提交取不到」，也不放行。
         不把 128 判成 skip：一条在 CI 上从没执行过的判据，是用假绿换真红；
         也不给 `backend-fast` 加 `fetch-depth: 0`，那会把代价记在每个 job 上。
 
-        返回 (退出码, 是否补全过历史)。
+        返回 (退出码, 是否另取过历史)。
         """
-        rc = cls._git("merge-base", "--is-ancestor", sha, "HEAD").returncode
-        shallow = cls._git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+        rc = cls._git("merge-base", "--is-ancestor", sha, "HEAD", cwd=cwd).returncode
+        shallow = cls._git("rev-parse", "--is-shallow-repository", cwd=cwd).stdout.strip() == "true"
         if rc == 0 or not shallow:
             # 完整克隆里的 0/1 都是可信答案，一分钱不花。
             return rc, False
-        cls._git("fetch", "--quiet", "--unshallow")
-        return cls._git("merge-base", "--is-ancestor", sha, "HEAD").returncode, True
+        shallow_file = cwd / cls._git("rev-parse", "--git-path", "shallow", cwd=cwd).stdout.strip()
+        reachable = set(cls._git("rev-list", "HEAD", cwd=cwd).stdout.split())
+        edges = [c for c in shallow_file.read_text(encoding="utf-8").split() if c in reachable]
+        assert edges, "浅克隆里读不到 HEAD 的边界提交"
+        url = cls._git("remote", "get-url", "origin", cwd=cwd).stdout.strip()
+        why = ""
+        for _ in range(3):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                history = Path(tmp) / "history.git"
+                cls._git("init", "--quiet", "--bare", str(history), cwd=Path(tmp))
+                why = cls._fetch_commits(url, edges, history, Path(tmp) / "stderr.txt")
+                if why:
+                    continue
+                codes = {
+                    cls._git("merge-base", "--is-ancestor", sha, e, cwd=history).returncode
+                    for e in edges
+                }
+            if 0 in codes:
+                return 0, True
+            here = cls._git("cat-file", "-e", f"{sha}^{{commit}}", cwd=cwd).returncode == 0
+            return (1 if here or 1 in codes else 128), True
+        raise AssertionError(f"取历史时下载失败（试了 3 次），没法判断审计基线：{why}")
+
+    #: 正常约 2 秒；给足余量，但不许像 2026-12-19 那样一次拖满 300 秒
+    FETCH_TIMEOUT_S = 60
+
+    @classmethod
+    def _fetch_commits(cls, url: str, commits: list[str], into: Path, log: Path) -> str:
+        """成功回空串，否则回原因。输出写文件、不接管道：超时杀掉 git 后，它的网络子进程还握着管道会让读取一直等下去。"""
+        cmd = ["git", "fetch", "--quiet", "--no-tags", "--filter=tree:0", url, *commits]
+        with log.open("wb") as out:
+            try:
+                rc = subprocess.run(
+                    cmd, cwd=into, stdout=out, stderr=out, timeout=cls.FETCH_TIMEOUT_S
+                ).returncode
+            except subprocess.TimeoutExpired:
+                return f"{cls.FETCH_TIMEOUT_S} 秒没有完成"
+        if rc == 0:
+            return ""
+        return f"git fetch 退出码 {rc}：{log.read_text(encoding='utf-8', errors='replace').strip()[-500:]}"
+
+    @pytest.fixture
+    def shallow_clone(self, tmp_path):
+        """一个三次提交的本地仓库，和它的 `--depth=1` 克隆（CI checkout 的形状）。"""
+        origin, clone = tmp_path / "origin", tmp_path / "clone"
+        origin.mkdir()
+
+        def git(*args, cwd=origin):
+            got = self._git("-c", "user.name=t", "-c", "user.email=t@example.com", *args, cwd=cwd)
+            assert got.returncode == 0, got.stderr
+            return got.stdout.strip()
+
+        git("init", "--quiet")
+        git("config", "uploadpack.allowFilter", "true")
+        git("config", "uploadpack.allowAnySHA1InWant", "true")
+        shas = []
+        for i in range(3):
+            (origin / "f.txt").write_text(str(i), encoding="utf-8")
+            git("add", "f.txt")
+            git("commit", "--quiet", "-m", f"c{i}")
+            shas.append(git("rev-parse", "HEAD"))
+        git("clone", "--quiet", "--depth=1", origin.as_uri(), str(clone))
+        return origin, clone, shas
+
+    def test_a_shallow_clone_is_completed_before_judging(self, shallow_clone):
+        """三种答案在浅克隆里都要读对：是祖先 0、不是祖先 1、哪儿都没有 128。"""
+        origin, clone, shas = shallow_clone
+        assert self._git("rev-list", "--count", "HEAD", cwd=clone).stdout.strip() == "1"
+        assert self._is_ancestor("1" * 40, clone) == (128, True)
+        assert self._is_ancestor(shas[0], clone) == (0, True)
+        assert self._is_ancestor(shas[2], clone) == (0, False)  # HEAD 自己就在手上，不用取
+        # 只在临时仓库里取，当前检出原样不动
+        assert self._git("rev-list", "--count", "HEAD", cwd=clone).stdout.strip() == "1"
+        tree = self._git("rev-parse", "HEAD^{tree}", cwd=clone).stdout.strip()
+        side = self._git(
+            *("-c", "user.name=t", "-c", "user.email=t@example.com"),
+            *("commit-tree", tree, "-m", "side"),
+            cwd=clone,
+        ).stdout.strip()
+        assert self._is_ancestor(side, clone) == (1, True)
+
+    def test_a_merge_group_with_another_pr_stacked_behind_it(self, shallow_clone):
+        """合并组的形状：远端有一个以 HEAD 为父的提交（排在后面的 PR）。git 2.56.1 在当前检出里补历史会崩（#3128）。"""
+        origin, clone, shas = shallow_clone
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        assert (
+            self._git(*who, "commit", "--allow-empty", "-qm", "behind", cwd=origin).returncode == 0
+        )
+        assert self._is_ancestor(shas[0], clone) == (0, True)
+
+    def test_a_server_that_never_answers_is_given_up_on(self, shallow_clone, monkeypatch):
+        """连上了却一直不回话：到点放弃并说明，不拖满几分钟。"""
+        _origin, clone, shas = shallow_clone
+        monkeypatch.setattr(TestAuditBaseline, "FETCH_TIMEOUT_S", 1)
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            url = f"http://127.0.0.1:{silent.getsockname()[1]}/x.git"
+            assert self._git("remote", "set-url", "origin", url, cwd=clone).returncode == 0
+            with pytest.raises(AssertionError, match="试了 3 次.*1 秒没有完成"):
+                self._is_ancestor(shas[0], clone)
+
+    def test_a_failed_download_is_red_and_says_so(self, shallow_clone):
+        """下载失败不是「这个提交不存在」，更不是通过。"""
+        _origin, clone, shas = shallow_clone
+        gone = (clone.parent / "gone").as_uri()
+        assert self._git("remote", "set-url", "origin", gone, cwd=clone).returncode == 0
+        with pytest.raises(AssertionError, match="下载失败"):
+            self._is_ancestor(shas[0], clone)
 
     def test_current_baseline_is_a_real_commit_in_this_history(self):
         cur = self._sha("### Current audited baseline")
         rc, deepened = self._is_ancestor(cur)
-        where = "（补全历史之后仍然如此）" if deepened else ""
+        where = "（取到完整历史之后仍然如此）" if deepened else ""
         if rc == 128:
             # **不要在这里断言「这个 SHA 不存在」**——补全之后仍取不到，可能是
             # 它真的不存在，也可能是它在一条本次没有 fetch 的分支上（浅克隆

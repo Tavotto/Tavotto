@@ -110,3 +110,6 @@ docs/implementation/tavotto-foundation/evidence/u08/parity-junit.xml
 
 # 写 PR 正文时在仓库根留的临时草稿（#1305 误提交过一份 .tmp-pr1305-body.md）
 /.tmp-*
+
+# /code-review 评测的运行结果（只留本机，评测集本身 cases.yaml / config.yaml 入库）
+.claude/code-review/eval/results/

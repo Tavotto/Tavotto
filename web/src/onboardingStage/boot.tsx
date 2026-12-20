@@ -8,7 +8,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IconProvider } from '@/components/ui/Icon'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { initI18n } from '@/i18n'
+import { ensureLocaleLoaded, initI18n } from '@/i18n'
 import { EngineError } from '@/lib/api'
 import { setEngineTransport } from '@/lib/engineTransport'
 import { applyTheme, isThemePref } from '@/lib/theme'
@@ -41,7 +41,9 @@ setEngineTransport({
 
 applyMoment(IDLE_COMMAND.moment)
 
-createRoot(document.getElementById('root')!).render(
+// 二档语言的翻译分块到位再挂：舞台首帧就是外层的语言，不先闪一帧英文（失败也照常挂，回退 en-US）
+void ensureLocaleLoaded(initial.locale).then(() =>
+  createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TooltipProvider>
       <IconProvider>
@@ -49,4 +51,5 @@ createRoot(document.getElementById('root')!).render(
       </IconProvider>
     </TooltipProvider>
   </StrictMode>,
+  ),
 )

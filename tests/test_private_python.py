@@ -1099,6 +1099,98 @@ class TestConsumers:
         assert _runtime_dirs() == {src.id} and _parts() == []
         assert privatepython.archive_path(src).is_file()
 
+    def _archive_open_refused(self, monkeypatch, archive, times):
+        """解包前打开归档：前 `times` 次按共享冲突拒（None = 一直拒）；回调用记录。"""
+        monkeypatch.setattr(privatepython, "SHARING_RETRY_DELAYS_S", (0.01, 0.01, 0.01, 0.01))
+        real_extract, real_open = privatepython._extract, Path.open
+        calls: list = []
+        extracting = threading.Event()
+
+        def _extract(*a, **kw):
+            extracting.set()
+            return real_extract(*a, **kw)
+
+        def _open(self, *a, **kw):
+            if extracting.is_set() and self.name == archive.name:
+                calls.append(1)
+                if times is None or len(calls) <= times:
+                    raise PermissionError(13, "in use")
+            return real_open(self, *a, **kw)
+
+        monkeypatch.setattr(privatepython, "_extract", _extract)
+        monkeypatch.setattr(Path, "open", _open)
+        return calls
+
+    def test_archive_briefly_unopenable_is_waited_out(self, tmp_path, launches, monkeypatch):
+        """#2800 的另一半：对方刚把同一份归档放到位、还没解完（最终目录不在），这时打开被拒只是暂时的。"""
+        archive, sha, rel = _make(tmp_path, launches)
+        with LoopbackServer(tmp_path / "serve") as server:
+            src = _source(server, archive, sha, rel)
+            calls = self._archive_open_refused(monkeypatch, archive, 2)
+            assert privatepython.provision(src) == str(privatepython.runtime_python(src))
+        assert len(calls) == 3
+        assert _runtime_dirs() == {src.id} and _parts() == []
+
+    def test_archive_that_stays_unopenable_still_fails(self, tmp_path, launches, monkeypatch):
+        """反面：一直打不开就照实报，重试有上限。"""
+        archive, sha, rel = _make(tmp_path, launches)
+        with LoopbackServer(tmp_path / "serve") as server:
+            src = _source(server, archive, sha, rel)
+            calls = self._archive_open_refused(monkeypatch, archive, None)
+            with pytest.raises(privatepython.ProvisionError) as info:
+                privatepython.provision(src)
+        assert info.value.code == privatepython.ERROR_INVALID_ARCHIVE
+        assert len(calls) == 5
+        assert _runtime_dirs() == set()
+
+    def test_cancelling_while_waiting_for_the_archive_stops_the_wait(self, tmp_path, monkeypatch):
+        """等归档的时候取消：立即按取消退出，不等满重试。"""
+        monkeypatch.setattr(privatepython, "SHARING_RETRY_DELAYS_S", (60,))
+        (tmp_path / "a.tar.gz").write_bytes(b"bytes")
+        src = _source(None, tmp_path / "a.tar.gz", "0" * 64, "x")
+        job = privatepython._Inflight(src)
+
+        def _open(self, *a, **kw):
+            job.abort.set()
+            raise PermissionError(13, "in use")
+
+        monkeypatch.setattr(Path, "open", _open)
+        with pytest.raises(privatepython.ProvisionError) as info:
+            privatepython._open_archive(tmp_path / "a.tar.gz", job)
+        assert info.value.code == privatepython.ERROR_CANCELLED
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="独占打开只有 Windows 有")
+    def test_an_archive_held_exclusively_on_windows_is_waited_out(self, tmp_path):
+        """真 Windows 语义：别的句柄以「不共享」占着文件时打开被拒，放开之后重试成功。"""
+        import ctypes
+        from ctypes import wintypes
+
+        archive = tmp_path / "a.tar.gz"
+        archive.write_bytes(b"bytes")
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k32.CreateFileW(str(archive), 0x80000000, 0, None, 3, 0, None)
+        assert handle != wintypes.HANDLE(-1).value, ctypes.get_last_error()
+        with pytest.raises(PermissionError):  # 前提：此刻确实打不开
+            archive.open("rb")
+        timer = threading.Timer(0.5, k32.CloseHandle, [handle])
+        timer.start()
+        try:
+            with privatepython._open_archive(archive, None) as fh:
+                assert fh.read() == b"bytes"
+        finally:
+            timer.join()
+
     def test_archive_rename_refused_while_another_process_holds_it_reuses_that_copy(
         self, tmp_path, launches, monkeypatch
     ):

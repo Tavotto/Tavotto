@@ -29,7 +29,9 @@ from support import (
 # import 就位，否则测试会写到真实的用户数据目录。单个用例仍各自 monkeypatch
 # 具体常量，这里只是兜底护栏。
 _DATA_DIR = tempfile.mkdtemp(prefix="tavotto-data-")
-os.environ.setdefault("TAVOTTO_DATA_DIR", _DATA_DIR)
+# **无条件**覆盖，不用 setdefault：开发者 / 会话自己 export 过 TAVOTTO_DATA_DIR（指向日常数据）时，
+# setdefault 会让整个会话写进那份真实数据（#2869）。与下面的 TAVOTTO_CONFIG_DIR 同一道理。
+os.environ["TAVOTTO_DATA_DIR"] = _DATA_DIR
 
 # 用户配置同理，而且**必须在 collection 之前**：`_isolated_user_config` 是 fixture，
 # 管不到 collection 时求值的模块级常量——`WORKER_PY = pool.find_worker_python()`
@@ -386,6 +388,29 @@ def _stop_project_watchers_started_by_this_test():
 
 
 @pytest.fixture(autouse=True)
+def _stop_ai_owner_loop_started_by_this_test():
+    """用例里跑过 AI 会话就会留下属主心跳线程（`ai_bridge._owner_loop`，每 2 s 开一次历史库），用例结束时停掉。
+
+    不停的话它会跑进同进程后面的用例：历史库还不存在时，Windows 上开库前会先补迁旧历史，把
+    `state/msix-migration.lock` 建进**当时那条用例**的数据目录（#3126 合并组 run 50357019203：「参考图不落盘」
+    多出 data / state / 迁移锁；11-27 在 `test_msix_migrate.py` 也红过一次）。产品里数据目录不会中途换，不受影响。
+    只停这条用例起的；`run()` 会按需重起。"""
+
+    def alive():
+        bridge = sys.modules.get("tavotto.engine.ai_bridge")
+        t = bridge._OWNER_LOOP if bridge is not None else None
+        return t if t is not None and t.is_alive() else None
+
+    before = alive()
+    yield
+    mine = alive()
+    if mine is None or mine is before:
+        return
+    sys.modules["tavotto.engine.ai_bridge"].stop_owner_loop(10)
+    assert not mine.is_alive(), "本用例起的 AI 属主心跳线程停不下来"
+
+
+@pytest.fixture(autouse=True)
 def _render_children_reaped():
     """用例 teardown：**本用例自建**的 `RenderHost`（不是进程级共享实例）起的 render child 必须已经退出。
 
@@ -479,11 +504,38 @@ def _write_past_capture(config, text: str, *, resume: bool) -> None:
             capman.resume_global_capture()
 
 
+_PROGRESS = _hang.Progress()
+_SESSION_TIMER: list = []
+
+
+def pytest_sessionstart(session):
+    """整片会话上限（#3057）：只在设了 `TAVOTTO_TEST_SESSION_SECONDS` 时起计时线程；本机默认不设 = 关闭。"""
+    limit = _hang.session_seconds()
+    if limit is None or _SESSION_TIMER:
+        return
+    config = session.config
+    _PROGRESS.session_started = time.time()
+    _SESSION_TIMER.append(
+        _hang.start_session_timer(
+            _PROGRESS,
+            limit,
+            lambda progress, lim: _hang.session_report_and_exit(
+                progress, lim, write=lambda t: _write_past_capture(config, t, resume=False)
+            ),
+        )
+    )
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
+    if _hang.evidence_dir() is not None or _hang.session_seconds() is not None:
+        _PROGRESS.begin(item.nodeid)
     limit = _hang.hang_seconds()
     if limit is None:
-        return (yield)
+        try:
+            return (yield)
+        finally:
+            _PROGRESS.end()
     config = item.config
     dog = _hang.Watchdog(
         item.nodeid,
@@ -498,6 +550,7 @@ def pytest_runtest_protocol(item, nextitem):
         return (yield)
     finally:
         dog.cancel()
+        _PROGRESS.end()
         took = time.monotonic() - started
         note = _hang.slow_note_seconds()
         if note is not None and took >= note:

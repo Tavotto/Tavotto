@@ -1,3 +1,4 @@
+import { recordDiagnosticEvent } from '@/diagnostics'
 import { msg } from '@/i18n'
 import { isCanvasCovered } from '@/store/canvasCover'
 import type { MenuAction } from '@/lib/desktop'
@@ -78,12 +79,17 @@ const MENU_SCOPE: Record<MenuAction, DiscreteScope> = {
 
 /** Project Picker 上也认的几条（那里的输入框也要能 ⌘Z） */
 // 「报告问题…」（menu-contact-author）在主页上也要能用：以前它由壳直接开链接、不需要项目；
-// 主页那一层同样挂着「联系作者」与「发送问题反馈」两个对话框（App.tsx 的 phase === 'none' 分支）
+// 主页那一层同样挂着「联系作者」与「发送问题反馈」两个对话框（App.tsx 的 phase === 'none' 分支）。
+// 设置 / 检查更新 / 诊断三条开的是设置对话框，主页那一层也挂着它（只摆不依赖项目的分区，来信 TVM-3W7D）
 const PICKER_ACTIONS: ReadonlySet<MenuAction> = new Set([
   'menu-open-project',
   'menu-undo',
   'menu-redo',
   'menu-contact-author',
+  'menu-settings',
+  'menu-check-updates',
+  'menu-diagnostics',
+  'menu-shortcut-help',
 ])
 
 /**
@@ -100,7 +106,14 @@ const PICKER_ACTIONS: ReadonlySet<MenuAction> = new Set([
  * Project Picker 上只认 `PICKER_ACTIONS`。
  */
 export function runMenuAction(action: MenuAction) {
-  if (!PICKER_ACTIONS.has(action) && useProjectStore.getState().phase !== 'open') return
+  const phase = useProjectStore.getState().phase
+  if (!PICKER_ACTIONS.has(action) && phase !== 'open') {
+    // 点了必须有回应（来信 TVM-3W7D：主页上「设置…」点了毫无反应）：主页上说一句为什么不行；
+    // 启动探测那一瞬（loading）界面还没出来，不说。两种都在本机诊断轨迹里记一笔，用户发诊断包时看得见
+    recordDiagnosticEvent({ type: 'menu.ignored', operation: action, project_phase: phase })
+    if (phase === 'none') useUiStore.getState().setStatus(msg('menu.needProject', undefined, 'workspace'), 'info')
+    return
+  }
   // 对齐是「应用级」（焦点在输入框里也照做），但它改的是画布上选中的对象：画布被「数据」临时标签盖住时不许碰看不见的文档
   if (isCanvasCovered() && action.startsWith('menu-align-')) return
   if (action === 'menu-save' || action === 'menu-save-layout') finishFocusedRichText()
@@ -163,7 +176,7 @@ function performMenuAction(action: MenuAction) {
     case 'menu-check-updates':
       // 与设置页「检查更新」按钮同一个 action；它自己挡并发
       ui.setSettingsOpen(true, 'about')
-      void useUpdateStore.getState().checkDesktop()
+      void useUpdateStore.getState().checkDesktop({ retry: true })
       break
     case 'menu-diagnostics':
       ui.setSettingsOpen(true, 'diagnostics')
@@ -171,7 +184,7 @@ function performMenuAction(action: MenuAction) {
     case 'menu-contact-author': {
       // 帮助 →「报告问题…」（1.0 清单 S14）：开应用内「联系作者」，与顶栏那颗胶囊同一个入口——有未读回信先看来信。
       // 引擎关了联系作者（`TAVOTTO_NO_CONTACT=1`）时退到「发送问题反馈」：项目开着去设置页「诊断」；
-      // 还在主页（设置对话框只挂在工作区里）就直接开「发送问题反馈」的确认框
+      // 还在主页就直接开「发送问题反馈」的确认框（少点一层）
       const contact = useContactStore.getState()
       const diag = useDiagSendStore.getState()
       if (contact.capability !== null) contact.setOpen(true, contact.unread > 0 ? 'letters' : 'write')

@@ -1,10 +1,8 @@
 import { useEffect, useReducer, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Numbers } from '@sfinterface/numbers'
-import { useInteractionStore } from '@/store/interactionStore'
 import { ArrowLeftRight, ExternalLink, LayoutGrid, Trash2 } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
-import { formatMm, UNIT_GAP } from '@/lib/units'
+import { formatMm } from '@/lib/units'
 import { onExportDefaultsHydrated, readExportDefaults } from '@/lib/exportDefaults'
 import { hasRaster } from '@/lib/exportRequest'
 import { msg, t as translate, type UiMessage } from '@/i18n'
@@ -28,7 +26,7 @@ import { Tip } from '../ui/Tooltip'
 import { INSPECTOR_LABEL_COL, INSPECTOR_LABEL_W } from './layout'
 import { MmField } from './MmField'
 import { usePagePresetState } from './pagePreset'
-import { StyleTokensRows, styleTokensSummary } from './StyleTokensSection'
+import { StyleTokensRows, styleTokensInUse, styleTokensSummary } from './StyleTokensSection'
 
 /** 下拉里「自定义」那一项的取值：尺寸对不上任何预设时它就是当前值 */
 const CUSTOM = 'custom'
@@ -80,6 +78,7 @@ export function CanvasPage() {
   const name = useDocumentStore((s) => s.doc.name)
   const guides = useDocumentStore((s) => s.doc.guides)
   const styleTokens = useDocumentStore((s) => s.doc.styleTokens)
+  const tokensInUse = useDocumentStore((s) => styleTokensInUse(s.doc.objects, s.doc.styleTokens))
   // 单图编辑（画布上恰好一张图）按原图尺寸导出：页面尺寸这时不生效，这一页改讲「导出多大」（ADR 0028）
   const singleId = useWorkspaceStore(fastEditPanelOf)
   const singlePanel = useDocumentStore((s) => {
@@ -89,14 +88,7 @@ export function CanvasPage() {
   const single = !!singlePanel
   const exportSpec = useOriginalSpec(singlePanel?.fileId ?? null)
   const ui = useUiStore()
-  const { i18n } = useTranslation('inspector')
-  // 拖页面边时逐 mm 变化即时换（duration 0）；离散跳变（吸附 / ⌥）与属性栏的一步到位才滚
-  const dragging = useInteractionStore((s) => s.kind === 'pageedge' && !s.pageEdge?.rolls)
-  const numbersProps = {
-    duration: dragging ? 0 : undefined,
-    format: { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 },
-    locale: i18n.language,
-  } as const
+  useTranslation('inspector')
   // 预设宽度跟着当前画布绑定的规范走（`usePagePresets` 订阅绑定与规范清单，换规范 / 同步新版后立刻跟随）
   const { presets: PRESETS, active } = usePagePresetState()
   // 跟随全局清单的绑定（`follow` / 只有 id 的旧绑定）要先有那份清单：没打开过样式 / 规范 / 导出界面时
@@ -231,27 +223,22 @@ export function CanvasPage() {
   return (
     <>
       {/* 两行头：与属性页的身份头同一副骨架（路径 24 + 名字 32），右端是尺寸 meta */}
-      <header data-identity data-canvas-identity className="mx-3 mb-1 flex shrink-0 flex-col pt-2">
-        <p className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
-          <span className="min-w-0 flex-1 truncate">
-            {single ? cv('singleEdit') : translate('tab.canvas', { ns: 'inspector' })}
-          </span>
-          {single ? (
-            // 单图编辑：右端是导出尺寸（原图图幅），不是页面尺寸；规格还没解析出来就不写
-            exportSpec && (
+      <header data-identity data-canvas-identity className={cn('mx-3 mb-1 flex shrink-0 flex-col', single ? 'pt-2' : 'pt-3')}>
+        {single ? (
+          <p className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
+            <span className="min-w-0 flex-1 truncate">{cv('singleEdit')}</span>
+            {/* 单图编辑：右端是导出尺寸（原图图幅），不是页面尺寸；规格还没解析出来就不写 */}
+            {exportSpec && (
               <span data-single-export-size className="type-meta shrink-0">
                 {cv('sizeMeta', { w: formatMm(exportSpec.widthMm), h: formatMm(exportSpec.heightMm) })}
               </span>
-            )
-          ) : (
-            <span data-canvas-size-meta className="type-meta shrink-0" role="img" aria-label={cv('sizeMeta', { w: formatMm(page.w), h: formatMm(page.h) })}>
-              {/* 只读的页面尺寸读数是会滚的数字：± / 输入 / 预设一步到位地滚；拖页面边时逐 mm 即时换 */}
-              <Numbers value={page.w} {...numbersProps} />
-              {' × '}
-              <Numbers value={page.h} {...numbersProps} suffix={UNIT_GAP + 'mm'} />
-            </span>
-          )}
-        </p>
+            )}
+          </p>
+        ) : (
+          // 排版：上方页签已写着「画布」，名字上面再写一遍是空占一行（2026-12-17 维护者：浪费一行）；
+          // 页面尺寸在下面「尺寸」行里，这里只留给读屏
+          <span data-canvas-size-meta className="sr-only" role="img" aria-label={cv('sizeMeta', { w: formatMm(page.w), h: formatMm(page.h) })} />
+        )}
         {/* 无框 16px 图标，槽高 32、名字块上下各 4px：第一行永远在 16 处（同 IdentityHeader） */}
         <div className="flex min-h-8 items-start gap-2">
           <IconSlot data-identity-icon className="h-8 w-4 text-ink-3">
@@ -305,7 +292,10 @@ export function CanvasPage() {
 
       <div aria-hidden className="mx-3 my-1 h-px bg-border/70" />
 
-      {/* 样式变量（ADR 0223 §五）：按角色的填充 / 线色 / 线宽；改一个值，引用它的对象一起更新 */}
+      {/* 样式变量（ADR 0223 §五）：按角色的填充 / 线色 / 线宽；改一个值，引用它的对象一起更新。
+          只有文档里有对象引用它们（Agent 画的示意图）或改过值时才出现——一般的排版用不到（2026-12-17 维护者） */}
+      {tokensInUse && (
+      <>
       <SummaryRow
         label={cv('styleTokens.label')}
         open={open('tokens')}
@@ -317,6 +307,8 @@ export function CanvasPage() {
       </SummaryRow>
 
       <div aria-hidden className="mx-3 my-1 h-px bg-border/70" />
+      </>
+      )}
 
       <SummaryRow
         label={cv('viewAids')}
@@ -445,12 +437,18 @@ export function CanvasPage() {
               })}
             </ul>
           )}
-          {/* 「全部清除」对齐到控件列 */}
-          <Row labelWidth={LABEL_W}>
-            <Button variant="ghost" size="sm" className="-ml-2.5" disabled={!guides.length} onClick={clearGuides}>
-              {cv('clearAll')}
-            </Button>
-          </Row>
+          {/* 「全部清除」只在有参考线时出现，靠右收在清单末尾（没有参考线时一颗灰掉的按钮悬在中间，2026-12-17 维护者） */}
+          {guides.length > 0 && (
+            <div className={cn('grid items-center gap-x-2', ROW_GRID_COLS)}>
+              <span />
+              <span className="flex justify-end">
+                <Button variant="ghost" size="sm" className="-mr-2" onClick={clearGuides}>
+                  {cv('clearAll')}
+                </Button>
+              </span>
+              <span aria-hidden />
+            </div>
+          )}
         </div>
       </SummaryRow>
 
@@ -556,7 +554,8 @@ function ToggleRow({
       >
         {label}
       </span>
-      <span className="flex items-center">{children}</span>
+      {/* 开关靠控件列的右沿（与上面输入框、分段控件的右沿同一条竖线），不悬在列中间（2026-12-17 维护者：对齐难看） */}
+      <span className="flex items-center justify-end">{children}</span>
       <span aria-hidden />
     </label>
   )

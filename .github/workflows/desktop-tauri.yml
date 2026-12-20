@@ -206,7 +206,10 @@ jobs:
           - { os: macos-latest,   bundles: app,  artifact: dmg,       arch: arm64 }
           - { os: macos-26-intel, bundles: app,  artifact: dmg-intel, arch: x86_64 }
           - { os: windows-latest, bundles: nsis, artifact: nsis,      arch: x86_64 }
-    timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
+    # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」。
+    # 80 = 原 60 + 「sidecar 构建」步看门狗最坏多花的一次重试（Intel 20 分钟）：60 分钟里
+    # 正常链路最长约 35–40 分钟，重试一次后仍装得下；真挂死由步骤级看门狗先于 job 上限处理（issue #1911）。
+    timeout-minutes: 80
     runs-on: ${{ matrix.os }}
     # Windows 发行构建且 Certum 签名已使能时，这条腿挂在 `windows-signing` 环境下：
     # 开始前要维护者批准，种子（CERTUM_OTP）只在那个环境里（ADR 0202）。其余腿与
@@ -345,7 +348,7 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       # 桌面发行构建固定 Rust 版本，不跟 stable 漂：1.100.0（2026-11-09）起 cargo 改了
       # target/<profile> 下中间产物的目录布局，tauri-build 按 OUT_DIR 往上三层推算
-      # target_dir，把 bundle.resources（sidecar/Tavotto、LICENSE）拷错了地方，
+      # target_dir，把 bundle.resources（sidecar/Tavotto、LICENSE.txt）拷错了地方，
       # target/release/ 下没有 sidecar/，下面「Windows 桌面壳探针」直接跑
       # target/release/Tavotto.exe 时找不到 sidecar（0.21.2 演练 run 43552993069 连红三次；
       # 固定 1.99.1 的对照 run 43562896986 通过）。升级前先确认 tauri-build 已适配新布局。
@@ -405,7 +408,38 @@ jobs:
           # 按锁的 sha256 取到（macOS 两腿与上一步的 runtime 同一份归档，缓存命中；Windows 另下 pbs），
           # tavotto.spec 缺了 / 对不上就当场失败
           TAVOTTO_REQUIRE_PRIVATE_PYTHON: "1"
-        run: python scripts/build_desktop.py --skip-tauri
+        # 三个平台共用这一步，脚本是 bash 写法；Windows 的默认 shell 是 pwsh，不写明会当场 ParserError
+        # （1.0.3 演练 50474317734）。看护：tests/test_workflow_shells.py
+        shell: bash
+        run: |
+          # macOS 两条腿的看门狗（issue #1911）：这一步在 macos-26-intel 上偶发挂死到 job 超时
+          # （正常 6–10 分钟、挂时约 50 分钟，日志事后取不回来）。上限给正常耗时的两倍多：
+          # Intel 20 分钟、arm64 15 分钟（正常 4–5 分钟）。超时 → 取证（进程树 / df / sample）
+          # → 清掉 sidecar 半成品 → 原地重试一次；第二次仍超时 `::error::` 失败。
+          # 只对**超时**重试，编译 / 打包自己的失败原样透传。Windows 腿不设（0 = 直通）：
+          # 没出现过挂死，且看门狗依赖 POSIX 进程组与 ps / sample。
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            if [ "${{ matrix.arch }}" = "x86_64" ]; then LIMIT=20; else LIMIT=15; fi
+          else
+            LIMIT=0
+          fi
+          if [ "$LIMIT" = "0" ]; then
+            python scripts/build_desktop.py --skip-tauri
+          else
+            python scripts/ci/step_watchdog.py --timeout-min "$LIMIT" \
+              --label "sidecar 构建" --diag-dir "$RUNNER_TEMP/build-hang-diag" \
+              --clean dist/Tavotto --clean build \
+              -- python scripts/build_desktop.py --skip-tauri
+          fi
+
+      - name: 上传 sidecar 构建挂死诊断（仅看门狗触发过时才有文件）
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: build-hang-diag-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/build-hang-diag
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: 壳的单测（交接契约 --open/--stem）
         # **只在 Apple Silicon 这条腿跑一份**：解析的是纯字符串 argv，没有平台 /
@@ -801,9 +835,10 @@ jobs:
           SIDECAR="$DEST/Tavotto.app/Contents/Resources/sidecar/Tavotto/Tavotto"
           test -x "$SIDECAR" || { echo "::error::.app 里没有可执行的 sidecar: $SIDECAR"; exit 1; }
           # 项目许可证随 .app 走（issue #182）：tauri.conf.json 的 bundle.resources
-          # 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE；只查「文件在」不够，
+          # 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE.txt（不叫 LICENSE：Windows 安装根同时是数据目录，
+          # 不分大小写会占住授权目录 license/，TVM-VCKA）；只查「文件在」不够，
           # 空文件或映射错了源也算在，所以还要认 AGPL 全文的抬头。
-          LIC="$DEST/Tavotto.app/Contents/Resources/LICENSE"
+          LIC="$DEST/Tavotto.app/Contents/Resources/LICENSE.txt"
           grep -q "GNU AFFERO" "$LIC" || { echo "::error::.app 里没有项目 LICENSE（AGPL 全文）: $LIC"; exit 1; }
           # 拷完再验一次签名：ditto 保不住签名的话，用户从 dmg 拖进
           # /Applications 的那一份也一样坏
@@ -836,16 +871,16 @@ jobs:
           VER="$RELEASE_TAG"; VER="${VER#v}"
           DMG="out/Tavotto-$VER-macOS${MAC_SUFFIX}.dmg"
           codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"
-          CREDS="--apple-id $APPLE_ID --password $APPLE_APP_PASSWORD --team-id $APPLE_TEAM_ID"
-          # shellcheck disable=SC2086
-          ID=$(xcrun notarytool submit "$DMG" $CREDS --output-format json |
-               python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          # 提交对瞬时上传 / 网络错误（abortedUpload 等）退避重试 3 次；说明见 scripts/ci/notarize_submit.py
+          ID=$(python3 scripts/ci/notarize_submit.py submit "$DMG" -- \
+                 --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID")
           echo "提交 ID: $ID"
+          CREDS="--apple-id $APPLE_ID --password $APPLE_APP_PASSWORD --team-id $APPLE_TEAM_ID"
           # shellcheck disable=SC2086
           xcrun notarytool wait "$ID" $CREDS || true
           # shellcheck disable=SC2086
-          STATUS=$(xcrun notarytool info "$ID" $CREDS --output-format json |
-                   python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
+          INFO=$(xcrun notarytool info "$ID" $CREDS --output-format json || true)
+          STATUS=$(printf '%s' "$INFO" | python3 scripts/ci/notarize_submit.py field status)
           echo "公证结果: $STATUS"
           if [ "$STATUS" != "Accepted" ]; then
             echo "::group::公证详细日志"

@@ -18,6 +18,18 @@ describe('basisOf：主句', () => {
     expect(basisOf({ title_code: 'grouped_bar', values, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsBars', values: { n: 5, k: 3 } }])
   })
 
+  it('热图：不给依据行', () => {
+    expect(basisOf({ title_code: 'heatmap', values: { y: ['s1', 's2', 's3', 's4'] }, facts: facts({ rows: 7, drawn: 7 }) })).toBeNull()
+    for (const code of ['heatmap_corr', 'heatmap_square']) expect(basisOf({ title_code: code, values: { y: ['a', 'b', 'c'] }, facts: facts({ rows: 3, drawn: 3 }) })).toBeNull()
+  })
+
+  it('占比图：一根 100% 的柱按数值个数写；部分 + 整体仍是每行一根柱', () => {
+    const one = { y: ['count'], one_whole: true }
+    expect(basisOf({ title_code: 'stacked_bar', values: one, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'plain', values: { drawn: 5 } }])
+    const whole = { y: ['positive'], whole: 'total' }
+    expect(basisOf({ title_code: 'stacked_bar', values: whole, facts: facts({ rows: 4, drawn: 4 }) })!.main).toEqual([{ key: 'rowsBar', values: { drawn: 4 } }])
+  })
+
   it('有分组：每组一样多 / 不一样多', () => {
     expect(basisOf({ title_code: 'points_mean', facts: facts({ groups: 3, n_min: 8, n_max: 8 }) })!.main).toEqual([{ key: 'groupsEqual', values: { groups: 3, n: 8 } }])
     expect(basisOf({ title_code: 'box_points', facts: facts({ groups: 3, n_min: 8, n_max: 15 }) })!.main).toEqual([{ key: 'groupsRange', values: { groups: 3, min: 8, max: 15 } }])

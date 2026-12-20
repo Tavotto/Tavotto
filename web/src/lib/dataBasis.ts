@@ -57,6 +57,8 @@ export function basisOf(c: {
   error_columns?: { column: string }[]
   error_missing_for?: string[]
 }): Basis | null {
+  // 热图：格子数不是「行数」，现成的句子都说不准——不给依据行（不加新文案）
+  if (c.title_code.startsWith('heatmap')) return null
   const sf = c.series_facts
   // 多个 y 的趋势图：有 `series_facts`、或趋势画法配方的 y 不止一列、或各配各的误差列（不能只看 `error_columns`：普通折线也可以多个 y）。
   // 别的族的多列纵轴（区间 / 构成 / 把列当分组……）不在此列，照旧按 `facts` 写；旧响应的多 y 趋势图有 `facts`（第一条线的数）而没有 `series_facts`
@@ -76,7 +78,9 @@ export function basisOf(c: {
     const trend = TREND.includes(c.title_code)
     if (COMPOSITION.includes(c.title_code)) {
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
-      main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
+      // 占比图「一根 100% 的柱」：每行是这根柱里的一段，不是「每行一根柱」
+      if (c.values?.one_whole === true) main.push({ key: 'plain', values: { drawn: f.drawn } })
+      else main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
     } else if (viaColumn || RANKED.includes(c.title_code)) {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
@@ -156,12 +160,13 @@ function missingOf(labels: string[], band: boolean): BasisSentence | null {
 }
 
 /**
- * 依据行末尾可以接多句各自成句的话（水平很多时「共 N 个，显示峰值最高的 8 个。」等）：每句自带句末标点，中文句号后直接连、英文空一格。
+ * 依据行末尾可以接多句各自成句的话（水平很多时「共 N 个，显示峰值最高的 8 个。」等）：每句自带句末标点，中文（简繁）与日文
+ * 句号后直接连，其余语言（含韩文）空一格。
  * 空串 / null 的句子跳过；一句都没有 = null。接句的人只往 `parts` 里加，不自己拼连接符。
  */
 export function joinBasisSentences(parts: (string | null | undefined)[], lng: string): string | null {
   const ok = parts.filter((p): p is string => typeof p === 'string' && p !== '')
-  return ok.length ? ok.join(lng.toLowerCase().startsWith('zh') ? '' : ' ') : null
+  return ok.length ? ok.join(/^(zh|ja)/i.test(lng) ? '' : ' ') : null
 }
 
 /** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */
@@ -192,6 +197,16 @@ export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined
  */
 export function xScaleOf(roles: { xScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
   return roles?.xScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.xScale : null
+}
+
+/** 这张是不是趋势一族（刻度类说明与切换只跟着它们） */
+export function isTrendCode(titleCode: string): boolean {
+  return TREND.includes(titleCode) || titleCode === 'line_err'
+}
+
+/** 纵轴刻度同理（`roles.yScale`）：只有趋势一族跟着换；不适用 = null。 */
+export function yScaleOf(roles: { yScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
+  return roles?.yScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.yScale : null
 }
 
 /** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */

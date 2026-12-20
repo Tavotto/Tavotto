@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   setProjectEnvironment: vi.fn(),
+  undoManagedInstall: vi.fn(),
   prepareDiagSend: vi.fn(),
   startDiagSend: vi.fn(),
 }))
@@ -25,12 +26,12 @@ import { NotificationRail } from '@/components/StatusBar'
 import { restartEngine } from '@/lib/desktop'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { literal, t } from '@/i18n'
-import { prepareDiagSend, setProjectEnvironment, startDiagSend } from '@/lib/api'
+import { ApiError, prepareDiagSend, setProjectEnvironment, startDiagSend, undoManagedInstall } from '@/lib/api'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUnexpectedErrorStore } from '@/store/unexpectedErrorStore'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useWorkspaceStore } from '@/store/workspace'
-import { ADOPTED_NOTICE_MS, useEnvStore } from '@/store/envStore'
+import { ADOPTED_NOTICE_MS, MANAGED_INSTALL_NOTICE_MS, useEnvStore } from '@/store/envStore'
 import { useRenderStore } from '@/store/renderStore'
 import { HINT_AUTO_DISMISS_MS, showHint, useHintStore } from '@/lib/onboarding/hints'
 import { useOnboardingStore } from '@/store/onboardingStore'
@@ -64,6 +65,8 @@ beforeEach(() => {
   useHintStore.setState({ current: null, token: 0 })
   useUiStore.setState({ status: null, statusTone: 'info' })
   useEnvStore.getState().dismissAdoptedEnvironment()
+  useEnvStore.getState().dismissManagedInstallNotice()
+  vi.mocked(undoManagedInstall).mockReset()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -504,5 +507,98 @@ describe('引擎退出修复卡（ADR 0129）', () => {
     expect(useExitNoticeStore.getState().restarting).toBe(false)
     expect(prepareDiagSend).not.toHaveBeenCalled()
     expect(startDiagSend).not.toHaveBeenCalled()
+  })
+})
+
+// ------------------------------------------------------------------ 受管环境装好依赖（ADR 0239 D4-3）
+
+const managedToast = () => container.querySelector<HTMLElement>('[data-managed-install]')
+const noteInstall = () => act(() => useEnvStore.getState().noteManagedInstall({ id: 'g1:1', names: ['lmfit'] }))
+const undoButton = () =>
+  [...managedToast()!.querySelectorAll('button')].find((b) => b.textContent === t('engine.managedInstallUndo', { ns: 'errors' }))!
+
+describe('「已为本次运行安装 …」+「撤销」（常驻）', () => {
+  it('说出装了什么；后续状态来了也不被顶掉，用户不关就一直在', () => {
+    noteInstall()
+    expect(managedToast()!.textContent).toContain(t('engine.managedInstallDone', { ns: 'errors', names: 'lmfit' }))
+    say('渲染完成')
+    tick(STATUS_AUTO_DISMISS_MS * 3)
+    expect(managedToast()).not.toBeNull()
+    expect(useEnvStore.getState().managedInstallNotice).not.toBeNull()
+  })
+
+  it('后端撤销窗口（30 分钟）过了，胶囊自己收走', () => {
+    noteInstall()
+    tick(MANAGED_INSTALL_NOTICE_MS - 1)
+    expect(useEnvStore.getState().managedInstallNotice).not.toBeNull()
+    tick(2)
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+  })
+
+  it('关闭 = 收走（不撤销）', async () => {
+    noteInstall()
+    const close = managedToast()!.querySelector<HTMLElement>('button[aria-label]:last-of-type')!
+    await act(async () => close.click())
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+    expect(undoManagedInstall).not.toHaveBeenCalled()
+  })
+
+  it('点「撤销」：成功 → 说一句已撤销、胶囊收走、在用的面板重建', async () => {
+    vi.mocked(undoManagedInstall).mockResolvedValue({ undone: true, names: ['lmfit'] })
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => {})
+    expect(undoManagedInstall).toHaveBeenCalledTimes(1)
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+    expect(status()?.key).toBe('engine.managedInstallUndone')
+    expect(useUiStore.getState().statusTone).toBe('done')
+  })
+
+  it('后端还在等的时候连点两次：只发一次请求，成功后不报「未能撤销」；之后新的安装照常能撤销', async () => {
+    let finish = () => {}
+    vi.mocked(undoManagedInstall)
+      .mockImplementationOnce(() => new Promise((ok) => (finish = () => ok({ undone: true, names: ['lmfit'] }))))
+      .mockRejectedValueOnce(new Error('managed_install_undo_unavailable'))
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => undoButton().click())
+    await act(async () => finish())
+    await act(async () => {})
+    expect(undoManagedInstall).toHaveBeenCalledTimes(1)
+    expect(status()?.key).toBe('engine.managedInstallUndone')
+    expect(useUiStore.getState().statusTone).toBe('done')
+    vi.mocked(undoManagedInstall).mockReset().mockResolvedValue({ undone: true, names: ['lmfit'] })
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => {})
+    expect(undoManagedInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['dependency_install_busy', 'environment_in_use_by_native_session'])(
+    '有脚本正在运行（%s）：说「请在运行结束后再撤销」，胶囊留着、之后还能再点',
+    async (code) => {
+      vi.mocked(undoManagedInstall).mockRejectedValueOnce(new ApiError('busy', 400, { code }))
+      noteInstall()
+      await act(async () => undoButton().click())
+      await act(async () => {})
+      expect(useEnvStore.getState().managedInstallNotice).not.toBeNull()
+      expect(useUiStore.getState().statusTone).toBe('error')
+      expect(status()).toEqual(literal(t('engine.managedInstallUndoBusy', { ns: 'errors' })))
+      vi.mocked(undoManagedInstall).mockResolvedValueOnce({ undone: true, names: ['lmfit'] })
+      await act(async () => undoButton().click())
+      await act(async () => {})
+      expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+      expect(status()?.key).toBe('engine.managedInstallUndone')
+    },
+  )
+
+  it('窗口已失效（后端拒绝）后点「撤销」：说「未能撤销本次安装…」、胶囊收走', async () => {
+    vi.mocked(undoManagedInstall).mockRejectedValue(new Error('managed_install_undo_unavailable'))
+    noteInstall()
+    await act(async () => undoButton().click())
+    await act(async () => {})
+    expect(useEnvStore.getState().managedInstallNotice).toBeNull()
+    expect(useUiStore.getState().statusTone).toBe('error')
+    expect(status()).toEqual(literal(t('engine.managedInstallUndoFailed', { ns: 'errors' })))
   })
 })

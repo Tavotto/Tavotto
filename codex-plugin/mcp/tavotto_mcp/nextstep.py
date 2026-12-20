@@ -174,6 +174,24 @@ def _workspace_changed(ctx: Ctx) -> dict:
     )
 
 
+def _fix_start(ctx: Ctx, why: str) -> dict | None:
+    """可修的打开失败（缺包、数据找不到）：指向 `tavotto_fix` 开修复会话（ADR 0248 第 2 期）。
+
+    项目与脚本只取桥解析过的 `fix_target`（项目相对的 .py；桥只在引擎带宿主修复时才给）；拿不到就回 None，由调用方走原来的出路。"""
+    target = ctx.extra("fix_target")
+    if not (
+        isinstance(target, dict)
+        and isinstance(target.get("project_path"), str)
+        and isinstance(target.get("script"), str)
+    ):
+        return None
+    return tool_step(
+        "tavotto_fix",
+        {"mode": "start", "project_path": target["project_path"], "script": target["script"]},
+        why,
+    )
+
+
 def _open_with_user_choice(ctx: Ctx) -> dict | None:
     """首开的「需要输入」：把 worker 给的选项原样交给用户，不替用户猜（first-open-questions 细则）。"""
     confirmation = ctx.payload.get("confirmation")
@@ -201,6 +219,13 @@ def _open_with_user_choice(ctx: Ctx) -> dict | None:
             [k for k in kinds if isinstance(k, str)] + ["skip"],
         )
     if isinstance(ctx.payload.get("missing_input"), dict):
+        fix = _fix_start(
+            ctx,
+            "脚本要读的数据找不到：用 tavotto_fix 开修复会话，先 read_run_report；找得到数据时由它预览、用户同意后指认位置"
+            "（不改用户的脚本）；之后再 tavotto_open_figure。",
+        )
+        if fix is not None:
+            return fix
         return ask_user(
             "脚本要读的数据找不到：请用户在 Tavotto 窗口里指认数据位置，或把数据放回脚本写的位置；"
             "好了之后再调 tavotto_open_figure。不要改用户的脚本。",
@@ -389,6 +414,60 @@ def _repropose(ctx: Ctx) -> dict:
     )
 
 
+# ----------------------------- 整页排版导出（tavotto_layout_export） -----------------------------
+
+#: 桌面才画得对的对象类别（`drawingreview.unfaithful_reason` 的闭集短码）→ 给人看的词
+LAYOUT_REFUSAL_WORDS = {
+    "clip_mask": "剪切蒙版",
+    "path_text": "路径文字",
+    "text_source_font": "文字用了原图字体",
+    "text_writing_mode": "竖排文字",
+    "unknown_type": "本版本不认识的对象类型",
+    "unconvertible_object": "有对象缺必填字段",
+}
+LAYOUT_DESKTOP_OPTION = "在 Tavotto 里打开这份排版导出"
+
+
+def layout_object_label(r: dict) -> str:
+    """「路径文字 o_abc」：念给用户的只有中文类别名与对象 id；内部类型码（pathText…）留在回包的 `refusals` 里。"""
+    reason = str(r.get("reason") or "")
+    return f"{LAYOUT_REFUSAL_WORDS.get(reason, reason)} {r.get('object')}"
+
+
+def layout_refusal_text(r: dict) -> str:
+    if r.get("code") == "panel":
+        return f"子图「{r.get('name')}」{r.get('object')}（{r.get('reason')}）"
+    return f"{layout_object_label(r)}（桌面导出会处理，插件入口还画不出）"
+
+
+def layout_unfaithful_next(refusals: list) -> dict:
+    """整页拒绝：问用户，不替他选，也不静默裁掉不支持的对象再导。选项只给走得通的：去桌面里导出这份排版。"""
+    rows = [r for r in refusals if isinstance(r, dict)]
+    names = "、".join(layout_refusal_text(r).split("（桌面")[0] for r in rows[:4])
+    more = f" 等 {len(rows)} 处" if len(rows) > 4 else ""
+    return ask_user(
+        f"这页含插件暂不能导出的对象：{names}{more}。要在 Tavotto 里打开这份排版导出吗？",
+        [LAYOUT_DESKTOP_OPTION, "先不导出，我自己处理"],
+    )
+
+
+def layout_partial_next(files: list) -> dict:
+    """部分格式没出成：问用户怎么处理。EPS 画布范围没有（与桌面一致）：建议改选 PDF，或在单图会话里用 tavotto_export 出 EPS。"""
+    failed = [f for f in files if f.get("status") != "done"]
+    done = [f["format"] for f in files if f.get("status") == "done"]
+    names = "、".join(
+        f"{f['format']}（{(f.get('error') or {}).get('code') or 'export_failed'}）" for f in failed
+    )
+    options = []
+    if any((f.get("error") or {}).get("code") == "eps_not_for_canvas" for f in failed):
+        options.append("改选 PDF（整页排版没有 EPS）")
+        options.append("在单图会话里用 tavotto_export 出某一张图的 EPS")
+    if done:
+        options.append("只要已经出成的格式：" + "、".join(done))
+    options.append(LAYOUT_DESKTOP_OPTION)
+    return ask_user(f"这些格式没出成：{names}。怎么处理？", options)
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
     "propose_session_expired": _repropose,
@@ -404,6 +483,9 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "no_project": _reopen,
     "reference_not_attached": _reference_attach_step,
     "scene_needs_edit_plan": _scene_to_edit_plan,
+    "layout_export_unfaithful": lambda ctx: layout_unfaithful_next(
+        ctx.payload.get("refusals") or []
+    ),
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,
     "stem_required": _stem_choice,
@@ -462,7 +544,13 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "不要写替身脚本：Tavotto 判的是原脚本。",
     ),
     "script_needs_input": _script_needs_input,
-    "missing_dependency": _ask("脚本缺依赖：请用户确认要不要安装，或在 Tavotto 窗口里准备环境。"),
+    "missing_dependency": lambda ctx: (
+        _fix_start(
+            ctx,
+            "脚本缺依赖：用 tavotto_fix 开修复会话（先 read_run_report）；装包要先预览、用户同意后才执行，不要自己 pip install。",
+        )
+        or ask_user("脚本缺依赖：请用户确认要不要安装，或在 Tavotto 窗口里准备环境。")
+    ),
     "write_outside_roots": _script(
         "脚本想写已授权工作区之外的位置：改成写到项目内，不要换写法绕过。"
     ),
@@ -502,6 +590,15 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "这个路径在已授权的工作区之外：请用户把它所在目录加入授权，或换一个工作区内的路径。"
     ),
     "path_denied": _ask("这个路径被安全策略拒绝：请用户换一个路径，不要尝试绕过。"),
+    # 宿主给了空文件夹、改用桌面版里打开的项目（ADR 0009 §1c；roots.WORKSPACE_FAILURES）
+    "workspace_empty_desktop_off": _ask(
+        "该项目未在 Tavotto 桌面版中打开：请用户选择，在桌面版中打开它，还是将其文件夹选为宿主工作区。",
+        ["我在桌面版中打开该项目", "我将项目文件夹选为工作区"],
+    ),
+    "workspace_empty_desktop_other": _ask(
+        "该项目未在 Tavotto 桌面版中打开：请用户先在桌面版中打开它，或改用已打开的项目。",
+        ["我在桌面版中打开该项目", "改用已打开的项目"],
+    ),
     # 外部审阅分享（ADR 0205）：发送要用户同意（explicit_confirm），重试照旧带着它
     "review_quota_new_exhausted": _review_quota,
     "review_share_gone": _review_gone,
@@ -517,6 +614,7 @@ NO_NEXT: dict[str, str] = {
     # 从数据到图（ADR 0236）
     "data_figure_unavailable": "这个 Tavotto 关着「从数据到图」或版本太旧：请用户在设置里打开或升级，不要自己写 matplotlib 代替。",
     # 插件会话绑定排版子图（ADR 0217）
+    "layout_export_unavailable": "装着的 Tavotto 还没有整页排版导出能力，要用户升级后新开会话；单张图仍可用 tavotto_export。",
     "layout_binding_mismatch": "layout / panel 对不上这张图（reason 说了为什么）；不带它们让 Tavotto 自动找。",
     # 建议待办（ADR 0214 第 3 期）
     "bad_todos": "todos 写法不对（要 1..12 条 {label, why?, kind, changes?}），照工具说明改了再出方案。",
@@ -595,6 +693,12 @@ NO_NEXT: dict[str, str] = {
     "review_client_error": "客户端或签名出错，重试也不会变，请用户在桌面里试。",
     "review_signing_unavailable": "引擎的 Python 缺 PyNaCl，重试也不会变：把 error 里的办法转告用户。",
     "workdir_mode_invalid": "workdir 取值不对，error 列出了可选值，按需改即可。",
+    # AI 修复开放给宿主（ADR 0248 第 2 期）
+    "fix_unavailable": "装着的 Tavotto 还没有宿主里的 AI 修复，要用户升级后新开会话。",
+    "fix_busy": "这个进程里已有一次修复在进行：接着用它，或用它的 fix_id 结束。",
+    "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
+    "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
+    "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
 }
 
 #: 以下是 fix_to_journal 的「结局码」（回包 `exit`，不是 BridgeError.code）：见 `fix_next`。

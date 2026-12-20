@@ -753,12 +753,19 @@ def _objective_layout(
     y_pick: list | None = None,
     roles: dict[str, str] | None = None,
 ) -> bool:
-    """规则此刻按**取值**认出了一种结构（每行合计 100 的构成 `composition_default`；两列是同一个量的两次测量 `same_quantity`）：
+    """规则此刻按**取值**认出了一种结构（每行合计 100 的构成 `composition_default`；话里明说看占比时的计数 / 部分与整体 `share_default`；
+    两列是同一个量的两次测量 `same_quantity`）：
     模型「几列都是测量值、没有横轴」的笼统说法不推翻它——按列比较会丢掉这层关系（真机评测 LC-15 / LC-13 被改成 points_mean，
     2026-12-15）。模型明确否决某一列的照旧走下面的逐项判断。"""
     if values is None:
         return False
     roles = roles or {}
+    share = recipe_mod.share_default(values, hint, loop)
+    if share is not None:
+        # 话里明说看占比、规则按取值认出了「一列计数」/「部分 ≤ 整体」（ADR 0178 修订 2026-12-15）：模型把部分与整体都点成纵轴（真机评测 RC-H04，
+        # 6 次里 2 次）不推翻它；模型明确否决了计数 / 部分 / 整体列（判成误差 / 备注……）= 照旧走逐项否决
+        _mode, _name, part, whole = share
+        return not any(_vetoed("y", roles.get(c)) for c in (part, whole) if c)
     comp = recipe_mod.composition_default(values, hint, loop)
     if comp is not None:
         # 模型明确否决了某个组成部分（判成误差 / 备注……）= 它看出了别的结构，交给下面逐项的否决判断（Codex #2947 P1）

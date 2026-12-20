@@ -46,6 +46,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke }))
 
 import { ExportDialog, diskSizeDiffSignificant } from '@/components/ExportDialog'
 import { pixelPreview } from '@/lib/exportRequest'
+import { __resetAutoRunMemoForTests } from '@/lib/exportAutoRun'
 import { hydrateExportDefaults, readExportDefaults, writeExportDefaults } from '@/lib/exportDefaults'
 import { createPreparationSession, enginePreviewPng, enginePreviewPngSnapshot, engineRender, fetchLayoutPreviewPng, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
@@ -410,7 +411,8 @@ beforeEach(() => {
   routeDelayMs = 0
   routeGate = null
   jobOutputs = null
-  jobWarnings = []
+  // 默认带一条警告：全部成功且无警告时对话框会自己收起（第 11 条），其余用例要在对话框里看结果 / 点脚部按钮
+  jobWarnings = ['预览与画布略有出入']
   fontFacts = null
   usePdfFontFacts.getState().clear()
   vi.mocked(engineRender).mockClear()
@@ -518,9 +520,9 @@ describe('输出范围', () => {
     expect(radios[1].getAttribute('aria-checked')).toBe('true')
   })
 
-  it('单图编辑固定按原图，没有「输出范围」；画布上的缩放不另起一行说明', async () => {
+  it('单图编辑固定按原图，没有「输出范围」；画布上的缩放只在尺寸灰字行里补一句小字（#2904）', async () => {
     await setup(9)
-    // 面板在画布上被缩小过 → 原图导出不套用这个缩放；用户不要这句说明（beta 0.19.0b4 反馈）
+    // 面板在画布上被缩小过 → 原图导出不套用这个缩放。0.19.0b4 反馈不要另起一行说明；#2904 改为并进尺寸灰字行的一句小字
     useDocumentStore.getState().commit(literal('缩小'), (d) => {
       const p0 = d.objects[0] as PanelObject
       p0.w = 40
@@ -538,6 +540,52 @@ describe('输出范围', () => {
     expect(scopeRadios()).toHaveLength(0)
     expect(text()).toContain('80 × 60 mm')
     expect(text()).not.toContain('不会带进导出')
+    // 40 / 80 = 50%：一句小字，写在已有的尺寸行里，不另起一行
+    const sizeLine = document.body.querySelector('[data-export-preview-size]')!
+    expect(sizeLine.textContent).toContain('画布上已缩放至 50%，导出仍保持原始尺寸')
+    expect(sizeLine.querySelector('[data-export-canvas-scale-note]')).not.toBeNull()
+  })
+
+  it('画布缩放小字只认真缩放：只旋转 / 只裁剪不提示，裁剪 + 缩放按完整尺寸算比例', async () => {
+    await setup(9)
+    const reopen = async (mut: (p0: PanelObject) => void) => {
+      useDocumentStore.getState().commit(literal('变换'), (d) => {
+        const p0 = d.objects[0] as PanelObject
+        p0.w = 80
+        p0.h = 60
+        p0.crop = undefined
+        p0.rotation = 0
+        mut(p0)
+      })
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+      await act(async () => {
+        useUiStore.getState().setExportOpen(false)
+      })
+      await act(async () => {
+        useUiStore.getState().setExportOpen(true)
+      })
+      return document.body.querySelector('[data-export-preview-size]')!
+    }
+    // 只旋转 90°：w/h 对调成 60 × 80，完整内容仍是 80 × 60 → 不提示
+    let line = await reopen((p0) => {
+      p0.rotation = 90
+      p0.w = 60
+      p0.h = 80
+    })
+    expect(line.querySelector('[data-export-canvas-scale-note]')).toBeNull()
+    // 只裁掉一半宽：w = 40，完整宽仍 80 → 不提示
+    line = await reopen((p0) => {
+      p0.crop = { x: 0, y: 0, w: 0.5, h: 1 }
+      p0.w = 40
+    })
+    expect(line.querySelector('[data-export-canvas-scale-note]')).toBeNull()
+    // 裁掉一半宽又缩到 50%：完整宽 40 / 80 = 50%
+    line = await reopen((p0) => {
+      p0.crop = { x: 0, y: 0, w: 0.5, h: 1 }
+      p0.w = 20
+      p0.h = 30
+    })
+    expect(line.textContent).toContain('画布上已缩放至 50%')
   })
 
   it('渲染回来之后尺寸跟着变：对话框开着时 manifest 到位，说的必须是渲染回来的图幅', async () => {
@@ -865,6 +913,7 @@ describe('阻断不拦导出：无警告句 + 自动记录未处理的项', () =
 
 describe('未处理的项随每次导出自动记录', () => {
   it('问题集合变了，下一次导出的报告记的是现在这一批（没有确认状态可以过期）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(7.5) // 7.5pt 刻度 → 一条阻断项
     await keepInLayout()
     await click(button('开始导出')!)
@@ -908,6 +957,7 @@ describe('未处理的项随每次导出自动记录', () => {
   })
 
   it('导出之后下一次仍然带着未处理的项（不靠任何点头状态）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(7.5)
     await click(button('开始导出')!)
     expect(exportBodies).toHaveLength(1)
@@ -1669,33 +1719,129 @@ describe('来源读后端 route（#1209）', () => {
     expect(validates, '输入没变的重开也重取（脚本登记可能变了）').toBeGreaterThan(again)
   })
 
-  it('勾了 SVG 而图有脚本、SVG 要先运行脚本：点导出之前就列出这几张图（只提示，不自动运行）', async () => {
-    routeOf = (req) => ({
-      scope: req.scope,
-      formats: req.formats,
-      panels: {
-        'Fig1.pdf': panelRoute({
-          source: 'disk',
-          embeds_disk_bitmap: false,
-          formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } },
-        }),
-      },
+  describe('导出 SVG 时替用户运行脚本（不再提示「请先运行」）', () => {
+    const svgRoute = () => {
+      routeOf = (req) => ({
+        scope: req.scope,
+        formats: req.formats,
+        panels: {
+          'Fig1.pdf': panelRoute({
+            source: 'disk',
+            embeds_disk_bitmap: false,
+            formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } },
+          }),
+        },
+      })
+    }
+    /** 把「运行这个脚本」换成可观测的假动作：成功 = 捕获到一张图，失败 = 脚本报错 */
+    const stubRun = (outcome: 'ok' | 'fail') => {
+      const run = vi.fn(async (script: string) => {
+        useScriptRunStore.setState((s) => ({
+          byScript: {
+            ...s.byScript,
+            [script]: {
+              ...(s.byScript[script] ?? ({} as never)),
+              phase: outcome === 'ok' ? 'captured_one' : 'failed',
+              descriptors: [],
+              error: null,
+            } as never,
+          },
+        }))
+      })
+      useScriptRunStore.setState({ run } as never)
+      return run
+    }
+    const withScript = async () => {
+      await setup(9)
+      await act(async () => {
+        useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      })
+      await click(formatBox('SVG'))
+      await settle()
+    }
+    beforeEach(() => {
+      useScriptRunStore.getState().clear()
+      __resetAutoRunMemoForTests()
     })
-    await setup(9)
-    await act(async () => {
-      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+
+    it('不再有「请确认已运行脚本」那一行；点导出后先运行一次脚本，再带着 SVG 发出', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await withScript()
+      expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
+      expect(text()).not.toContain('请确认已运行')
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run.mock.calls[0][0]).toBe('fig1.py')
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).toContain('svg')
+      expect(document.body.querySelector('[data-export-autorun-failed]')).toBeNull()
     })
-    await click(formatBox('SVG'))
-    await settle()
-    const note = document.body.querySelector('[data-export-svg-needs-run]')
-    expect(note?.textContent).toContain('Fig1.pdf')
-    expect(note?.textContent).toContain('脚本')
-    // 没脚本的图：运行脚本没用，不提示
-    await act(async () => {
-      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 } } } as never)
+
+    it('只勾 EPS（有脚本）：不替用户运行脚本，直接发出（导出前多跑一次会让后端认不出原文件，#3087 合并组红）', async () => {
+      routeOf = (req) => ({
+        scope: req.scope,
+        formats: req.formats,
+        panels: { 'Fig1.pdf': panelRoute({ source: 'disk', embeds_disk_bitmap: false, offers: { eps: { how: 'redraw' } } }) },
+      })
+      const run = stubRun('ok')
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+      await setup(9)
+      await act(async () => {
+        useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      })
+      await click(formatBox('EPS'))
+      await settle()
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).toContain('eps')
     })
-    await settle()
-    expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
+
+    it('本会话已经运行成功过的脚本不再重跑', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await withScript()
+      await click(button('开始导出')!)
+      await settle()
+      await act(async () => {
+        resetExportState()
+      })
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(exportBodies).toHaveLength(2)
+    })
+
+    it('运行失败：对话框说一句话，SVG 不发，其余格式照常导出', async () => {
+      svgRoute()
+      const run = stubRun('fail')
+      await withScript()
+      expect(formatBox('PDF').checked).toBe(true)
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(document.body.querySelector('[data-export-autorun-failed]')?.textContent).toBe(
+        '未能运行 Fig1.pdf 的脚本，请检查脚本后重试。',
+      )
+      expect(exportBodies).toHaveLength(1)
+      expect(exportBodies[0].formats).not.toContain('svg')
+      expect(exportBodies[0].formats).toContain('pdf')
+    })
+
+    it('没有脚本的图：不运行、不提示', async () => {
+      svgRoute()
+      const run = stubRun('ok')
+      await setup(9)
+      await click(formatBox('SVG'))
+      await settle()
+      await click(button('开始导出')!)
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(document.body.querySelector('[data-export-autorun-failed]')).toBeNull()
+    })
   })
 
   it('卡片高度固定：对话框给固定高度，预览舞台按尺寸容器等比放大，不再按正文高度算 maxHeight', async () => {
@@ -2439,8 +2585,10 @@ describe('T33 · 默认文件名跟着导出对象走', () => {
   })
 })
 
-describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次', () => {
-  const header = () => document.body.querySelector('[data-export-target]')?.textContent ?? ''
+describe('T33 · 导出尺寸只出现在预览上方那一行（标题下不再有对象头，2026-12-17 维护者）', () => {
+  /** 预览上方的尺寸 + 尺寸旁 ⓘ 的说明（磁盘原件与图幅不一致时） */
+  const sizeText = () => document.body.querySelector('[data-export-preview-size]')?.textContent ?? ''
+  const originInfo = () => document.body.querySelector<HTMLElement>('[data-export-preview-toolbar] [data-export-origin-note-info]')
 
   const vectorOnDisk = (w: number, h: number) => ({
     source_kind: 'vector',
@@ -2463,12 +2611,10 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('Fig1')
-    expect(header(), '范围词不在一行头部里复述').not.toContain('原图尺寸')
-    expect(header()).toContain('80 × 60 mm')
+    expect(document.body.querySelector('[data-export-target]'), '标题下没有对象头').toBeNull()
+    expect(sizeText()).toContain('80 × 60 mm')
     expect(text()).not.toContain('磁盘上的原件')
-    // 缩略图只在左栏大预览里（对象头不再重复一份小的）
-    expect(document.body.querySelector('[data-export-target] img')).toBeNull()
+    expect(originInfo()).toBeNull()
     expect(document.body.querySelector('[data-export-preview-stage] img')).toBeTruthy()
   })
 
@@ -2482,11 +2628,11 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
-    expect(header()).toContain('磁盘上的原文件为 75.3 × 58.7 mm')
-    expect(header()).toContain('将按图幅 80 × 57.6 mm 导出')
-    // 同一份 spec 只在三处出现：对象头、左栏预览、磁盘原件那句「将按图幅 … 导出」
-    expect(text().split('80 × 57.6 mm').length - 1).toBe(3)
+    expect(sizeText()).toContain('80 × 57.6 mm')
+    // 差得多：说明在尺寸旁的 ⓘ 里，ⓘ 用提醒色
+    expect(originInfo()?.getAttribute('aria-label')).toContain('磁盘上的原文件为 75.3 × 58.7 mm')
+    expect(originInfo()?.getAttribute('aria-label')).toContain('将按图幅 80 × 57.6 mm 导出')
+    expect(originInfo()?.dataset.loud).toBe('true')
   })
 
   it('磁盘原件与图幅只差零点几毫米：标题下只有「图名 · 尺寸」，说明收进尺寸旁的 ⓘ；差得多才在主视图写出来', async () => {
@@ -2498,11 +2644,11 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
-    expect(header()).not.toContain('磁盘上的原文件')
+    expect(sizeText()).toContain('80 × 57.6 mm')
+    expect(sizeText()).not.toContain('磁盘上的原文件')
     expect(document.body.querySelector('[data-export-origin-note]')).toBeNull()
-    const info = document.body.querySelector('[data-export-target] [data-export-origin-note-info]')
-    expect(info?.getAttribute('aria-label')).toContain('磁盘上的原文件为 79.7')
+    expect(originInfo()?.getAttribute('aria-label')).toContain('磁盘上的原文件为 79.7')
+    expect(originInfo()?.dataset.loud).toBeUndefined()
   })
 
   it('diskSizeDiffSignificant：>1 mm 或 >2% 才算有意义', () => {
@@ -2524,22 +2670,21 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain('80 × 57.6 mm')
+    expect(sizeText()).toContain('80 × 57.6 mm')
     expect(text()).not.toContain('磁盘上的原件')
+    expect(originInfo()).toBeNull()
   })
 
   it('画布：画布名 + 页面尺寸，缩略图是画布列表同一张（真实内容，不发渲染）', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 9) }, page: { w: 180, h: 120 } })
     await mountDialogs()
     await openDialog()
-    expect(header()).toContain(useDocumentStore.getState().doc.name)
-    expect(header()).toContain('180 × 120 mm')
-    expect(header(), '精简成一行：名字 · 尺寸').not.toContain('1 个对象')
+    expect(document.body.querySelector('[data-export-target]')).toBeNull()
+    expect(sizeText()).toContain('180 × 120 mm')
     // 与画布列表 / 版本列表同一个组件（在左栏大预览里）：面板落位处挂的是素材预览图，不是灰方块
     const thumb = document.body.querySelector('[data-export-preview-stage] [data-canvas-thumb]')
     expect(thumb).toBeTruthy()
     expect(thumb!.querySelector('[data-thumb-panel="Fig1.pdf"]')).toBeTruthy()
-    expect(document.body.querySelector('[data-export-target] [data-canvas-thumb]')).toBeNull()
   })
 
   it('整版预览画的是改过的那张：有图内修改的面板按 overrides 出图，不挂磁盘原图', async () => {
@@ -2824,7 +2969,7 @@ describe('P02 · 检查的是哪份产物（对象头不再复述文件名清单
   it('对象头没有文件名清单（右栏文件名输入框 + 格式勾选已经说了）', async () => {
     await openFast()
     expect(document.body.querySelector('[data-export-target-files]')).toBeNull()
-    expect(document.body.querySelector('[data-export-target]')?.textContent).not.toContain('.png')
+    expect(document.body.querySelector('[data-export-target]'), '标题下不再有对象头').toBeNull()
   })
 
   it('仅 PDF：没有 DPI 一行；加上位图才出现', async () => {
@@ -2860,7 +3005,7 @@ describe('P02 · 检查的是哪份产物（对象头不再复述文件名清单
     expect(radios(), '单图编辑没有范围可选').toHaveLength(0)
     // 原图口径不可用：静默改按画布导；头部仍点名将写出的文件（默认名是这张图的名字，如「spectrum」，不是画布名），
     // 范围句如实说的是画布（不再是「没有可导出的文件名」）
-    expect(document.body.querySelector('[data-export-target]')?.textContent).toContain(useDocumentStore.getState().doc.name)
+    expect(document.body.querySelector('[data-export-preview-size]')?.textContent).toMatch(/mm/)
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
   })
 })
@@ -3005,7 +3150,6 @@ describe('#1228 评审 P2 · 不在画布上的原图不借画布的检查结论
     await setupOff()
     const canvasErrors = useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
     expect(canvasErrors, '前提：当前画布上有阻断项').toBeGreaterThan(0)
-    expect(document.body.querySelector('[data-export-target]')!.textContent).toContain('Fig9')
     expect(checkScope()).toBe('「Fig9」不在画布上，这次导出不做投稿前检查')
     expect(document.body.querySelector('[data-export-check-ok]')).toBeNull()
     expect(text()).not.toMatch(/\d+ 项要改/)
@@ -3484,11 +3628,9 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
     // 不在画布上 = 这次导出没有投稿前检查（#1228 P2）：灰色提示，不拦导出
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
     expect(figureOptions(), '单图编辑没有缩略图条').toHaveLength(0)
-    const header = document.body.querySelector('[data-export-target]')
-    expect(header, '选中了图就该有对象头').toBeTruthy()
-    expect(header!.textContent).toContain('Fig9')
-    expect(header!.textContent).toContain('70 × 50 mm')
-    expect(header!.textContent).not.toContain('没有当前图')
+    // 尺寸在预览上方那一行（标题下不再有对象头，2026-12-17 维护者）
+    expect(document.body.querySelector('[data-export-preview-size]')!.textContent).toContain('70 × 50 mm')
+    expect(text()).not.toContain('没有当前图')
     const img = document.body.querySelector('[data-export-preview-stage] img') as HTMLImageElement | null
     expect(img?.getAttribute('src'), '左栏大预览走素材同一条地址').toContain('/api/render?id=Fig9.pdf')
     await click(button('开始导出')!)
@@ -3618,6 +3760,7 @@ describe('EPS 与 TIFF（ADR 0046）', () => {
   })
 
   it('勾着 EPS 切回画布：请求里自动不带它，界面把原因摆出来；只勾 EPS 时按钮变灰', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
     await act(async () => {
@@ -3653,6 +3796,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   const bodiesFigureIds = () => exportBodies.map((b) => (b.original as { figure_id: string }).figure_id)
 
   it('一次点击，每张图各发一个作业；进度说第几张；全部成功是一份汇总，脚部换成「再次导出 · 完成」', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     jobStatusSeq = ['running', 'done']
     await setupTwo({ select: [] })
     await click(originalRadio())
@@ -3683,6 +3827,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('QA-WIN-24：store 里留着上一回（整版）的终局，逐张导出的汇总只含本批实际写出的文件，且每张都发出去', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     const oldDone = { format: 'pdf', name: 'old.pdf', url: '/exports/old.pdf', bytes: 1, dimensions: { px: null, mm: null }, vector: true, status: 'done', replaced: false, error: null }
     useExportStore.setState({
       job: { job_id: 'old', status: 'done', outputs: [oldDone], warnings: [], conflicts: [], export_dir: '/old', error: null } as never,
@@ -3700,6 +3845,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('QA-WIN-24：批收尾后再单张导出，结果块不再读上一批的汇总', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setupTwo({ select: [] })
     await click(originalRadio())
     await start()
@@ -3894,6 +4040,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('画布上裁过、转过的图：每张图单独导出也按画布那样出（与单张导出同一组字段），缩略图同样（所见即所得）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setupTwo({ select: [] })
     useDocumentStore.getState().commit(literal('裁剪'), (d) => {
       const p1 = d.objects.find((o) => o.id === 'p1') as PanelObject
@@ -3907,7 +4054,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     const w = (single0: { w_mm: number; h_mm: number }) => `${Math.round(single0.h_mm * 10) / 10} × ${Math.round(single0.w_mm * 0.5 * 10) / 10} mm`
     await click(button('开始导出')!)
     const single = exportBodies[0].original as { figure_id: string; crop?: object; rotation?: number; w_mm: number; h_mm: number }
-    expect(document.body.querySelector('[data-export-target]')!.textContent!.replace(/\s/g, ' ')).toContain(w(single))
+    expect(document.body.querySelector('[data-export-preview-size]')!.textContent!.replace(/\s/g, ' ')).toContain(w(single))
     expect(single.figure_id).toBe('Fig1.pdf')
     expect(single.crop).toEqual({ x: 0.25, y: 0, w: 0.5, h: 1 })
     expect(single.rotation).toBe(90)
@@ -4170,6 +4317,7 @@ describe('导出终局通知：关窗期间的结果不能无声', () => {
   })
 
   it('对照：关着对话框时成功 / 取消仍有一句话（不带动作、自己消失）', async () => {
+    jobWarnings = []
     await startThenClose()
     await finish({ status: 'done', outputs: [doneOut] })
     expect(JSON.stringify(status().status)).toContain('export.exported')
@@ -4244,6 +4392,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('导完：脚部换成「再次导出 · 完成」，没有第二颗「开始导出」', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-start]')).toBeNull()
@@ -4259,6 +4408,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('键盘在「开始导出」上按下去：那颗按钮卸掉后焦点接到「完成」，不摔到 body', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     const start = q('[data-export-start]')!
     start.focus()
@@ -4268,6 +4418,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('「完成」关掉对话框，不发第二次导出', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     await click(q('[data-export-finish]')!)
@@ -4276,6 +4427,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('「再次导出」是显式的新一次导出（同名照样先问）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     jobStatus = 'conflict'
@@ -4286,6 +4438,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('重新打开对话框：上一回的完成态不留在脚部', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-finish]')).toBeTruthy()
@@ -4300,6 +4453,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('桌面里有「在文件夹中显示」，定位的是刚写出的那个文件；失败时说出完整路径', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     w.__TAURI_INTERNALS__ = {}
     await setup(9)
     await click(q('[data-export-start]')!)
@@ -4317,6 +4471,7 @@ describe('状态区与完成态脚部', () => {
     )
   })
   it('连点两次「在文件夹中显示」：先发的那次迟到失败，不覆盖后一次的成功（Codex #821 P2）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     w.__TAURI_INTERNALS__ = {}
     await setup(9)
     await click(q('[data-export-start]')!)
@@ -4334,20 +4489,19 @@ describe('状态区与完成态脚部', () => {
 
 describe('预览信息完善（PR3）：缩略图说真话', () => {
   const q = (sel: string) => document.body.querySelector<HTMLElement>(sel)
-  const target = () => q('[data-export-target]')!
   const stage = () => q('[data-export-preview-stage]')!
 
   it('预览角上只有尺寸，不带「示意 · 非最终文件」之类的说明（两种范围都没有）', async () => {
     await setup(9)
     expect(document.body.textContent).not.toContain('仅为示意')
-    // 尺寸标在预览框外（不叠在图上），仍在预览列里
+    // 尺寸标在预览框外（不叠在图上）：预览上方模式切换那一行的左端
     expect(stage().querySelector('[data-export-preview-size]')).toBeNull()
-    expect(document.body.querySelector('[data-export-preview] > div > [data-export-preview-size]')).toBeTruthy()
+    expect(document.body.querySelector('[data-export-preview] [data-export-preview-toolbar] [data-export-preview-size]')).toBeTruthy()
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await act(async () => useUiStore.getState().setExportOpen(false))
     await act(async () => useUiStore.getState().setExportOpen(true))
     expect(document.body.textContent).not.toContain('仅为示意')
-    expect(target()).toBeTruthy()
+    expect(q('[data-export-target]')).toBeNull()
   })
 
   it('勾了透明背景（PNG 画布范围）：左栏大预览的页面画成棋盘格；不勾就是纸白', async () => {
@@ -4549,7 +4703,6 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(big, '大预览读的是编辑后的引擎 SVG，不是磁盘原图').toBeTruthy()
     expect(big!.innerHTML).toContain('data-marker="edited"')
     expect(q('[data-export-preview-stage] [data-export-thumb="file"]')).toBeNull()
-    expect(target().querySelector('[data-export-thumb]')).toBeNull()
   })
 
   it('原图缩略图的盒按真实图幅比例（不是固定 60×40）：竖图贴高、宽图贴宽，外框尺寸不变', async () => {
@@ -4608,22 +4761,30 @@ describe('预览信息完善（PR3）：结果块', () => {
     expect(q('[data-export-partial-summary]')).toBeNull()
   })
 
-  it('干净地全部成功（桌面壳）：结果块不插进对话框（状态区不出现），脚部是「再次导出 · 完成」，胶囊说「已导出」', async () => {
+  it('干净地全部成功（桌面壳）：对话框自己收起，画布底部回执「已导出 N 个文件 · 查看文件 · 再次导出」；再次导出重开对话框并带出上次结果', async () => {
+    jobWarnings = []
     reveal.can = true
     try {
       await setup(9)
       await click(q('[data-export-start]')!)
-      expect(q('[data-export-result]')).toBeNull()
-      expect(q('[data-dialog-status]')).toBeNull()
-      expect(q('[data-export-again]')).toBeTruthy()
-      expect(q('[data-export-finish]')).toBeTruthy()
-      expect(JSON.stringify(useUiStore.getState().status)).toContain('export.exported')
+      const ui = useUiStore.getState()
+      expect(ui.exportOpen).toBe(false)
+      expect(JSON.stringify(ui.status)).toContain('exportedCount')
+      expect(JSON.stringify(ui.statusAction)).toContain('viewFiles')
+      expect(JSON.stringify(ui.statusSecondaryAction)).toContain('exportAgain')
+      await act(async () => {
+        ui.statusSecondaryAction!.run()
+      })
+      expect(useUiStore.getState().exportOpen).toBe(true)
+      expect(q('[data-export-start]'), '重开后回到「开始导出」').toBeTruthy()
+      expect(q('[data-export-result]'), '上次的结果仍可查').toBeTruthy()
     } finally {
       reveal.can = null
     }
   })
 
   it('修改后的 .py 有修改没写进去（桌面壳）：还是胶囊，不开结果块，胶囊说条数', async () => {
+    jobWarnings = []
     reveal.can = true
     jobOutputs = [
       {
@@ -4651,11 +4812,13 @@ describe('预览信息完善（PR3）：结果块', () => {
     }
   })
 
-  it('浏览器里干净地全部成功：结果块照旧在对话框里——产物的打开 / 下载链接只在那里（Codex #1466 P1）', async () => {
+  it('浏览器里干净地全部成功：对话框不自动收起，结果块照旧在里面——产物的打开 / 下载链接只在那里（Codex #1466 P1）', async () => {
+    jobWarnings = []
     reveal.can = false
     try {
       await setup(9)
       await click(q('[data-export-start]')!)
+      expect(useUiStore.getState().exportOpen).toBe(true)
       expect(q('[data-export-result]')).toBeTruthy()
     } finally {
       reveal.can = null
@@ -4822,18 +4985,19 @@ describe('导出页改版（beta 0.19.0b3 反馈）', () => {
     expect(q('[data-export-preview] > div')!.className).not.toMatch(/\brounded/)
   })
 
-  it('全部成功：对话框里没有结果块；「在文件夹中显示」落在脚部，胶囊带同一个动作并 6 秒后自己走', async () => {
+  it('全部成功：对话框收起；回执的「查看文件」在文件夹中显示，并带「再次导出」，6 秒后自己走', async () => {
+    jobWarnings = []
     const w = window as unknown as Record<string, unknown>
     w.__TAURI_INTERNALS__ = { invoke: vi.fn() }
     try {
       jobOutputs = [out('pdf', 'a.pdf', 'done'), out('png', 'a.png', 'done')]
       await setup(9)
       await click(q('[data-export-start]')!)
-      expect(q('[data-export-result]'), '干净成功不插结果块').toBeNull()
-      expect(q('[data-dialog-footer] [data-export-reveal]'), '动作落在脚部').toBeTruthy()
       const ui = useUiStore.getState()
-      expect(JSON.stringify(ui.status)).toContain('export.exported')
+      expect(ui.exportOpen).toBe(false)
+      expect(JSON.stringify(ui.status)).toContain('exportedCount')
       expect(ui.statusAction).not.toBeNull()
+      expect(ui.statusSecondaryAction).not.toBeNull()
       expect(statusDismissTimer.running).toBe(true)
     } finally {
       delete w.__TAURI_INTERNALS__
@@ -5128,6 +5292,28 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     })
   }
 
+  it('在导出窗口里从期刊换成别的规范：不先问，同一次修改可撤销回期刊', async () => {
+    await setup(9)
+    await bindActa()
+    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+    if (!Element.prototype.scrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
+    }
+    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    expect(trigger, '找不到规范下拉').toBeTruthy()
+    await click(trigger)
+    const opts = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+    const other = opts.find((o) => !(o.textContent ?? '').includes('Acta Materialia'))
+    expect(other, '下拉里没有别的规范').toBeTruthy()
+    await click(other!)
+    expect(useUiStore.getState().confirm, '不该再弹确认').toBeNull()
+    expect(useDocumentStore.getState().doc.profile?.journalRef).toBeUndefined()
+    await act(async () => {
+      useDocumentStore.getState().undo()
+    })
+    expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+  })
+
   it('PDF + PNG → PDF + TIFF，分辨率取期刊最高档 1000；PNG 仍能勾，名字后有标记、气泡说期刊没列出', async () => {
     await setup(9)
     await bindActa()
@@ -5139,7 +5325,8 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(png.querySelector('[data-export-format-journal-unlisted]')).not.toBeNull()
     expect(png.getAttribute('data-export-format-hint')).toContain('Acta Materialia 未列出 PNG')
     expect(document.body.querySelector('[data-export-format="pdf"] [data-export-format-journal-unlisted]')).toBeNull()
-    expect(document.body.querySelector('[data-export-journal-dpi]')?.getAttribute('aria-label')).toContain('line art 1000')
+    expect(document.body.querySelector('[data-export-journal-dpi]')?.getAttribute('aria-label')).toContain('线条图 1000')
+    expect(document.body.querySelector('[data-export-journal-dpi]')?.getAttribute('aria-label')).toContain('halftone 300')
     await click(button('开始导出')!)
     expect(exportBodies.at(-1)!.ppi).toBe(1000)
   })
@@ -5172,13 +5359,12 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
   })
 
   it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带格式标签与体积且不带日志复制钮', async () => {
+    jobWarnings = []
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
     await click(button('开始导出')!)
-    const signoff = document.body.querySelector('[data-export-signoff]')
-    expect(signoff).not.toBeNull()
-    expect(signoff!.textContent).toContain('已导出 ·')
-    expect(signoff!.className).not.toContain('text-ok')
+    // 浏览器版不自动收起：印记照旧在，结果与详情在对话框里
+    expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
     expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')

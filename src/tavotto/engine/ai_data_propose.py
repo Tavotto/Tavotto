@@ -133,6 +133,7 @@ _ANSWER_KEYS = (
     "color",
     "axes",
     "x_scale",
+    "y_scale",
     "replicates",
     "wide",
 )
@@ -147,6 +148,9 @@ FEW_POINTS_ANSWERS = ("draw",)
 #: `answers.x_scale`：横轴按倍数取值、默认画成对数刻度时，用户点了「改用线性刻度」（闭集，只认 `linear`，别的值当没给；点回对数 = 去掉这个键）。
 #: **不算**接管列角色（不进 `_user_took_over`），进幂等键；判据在 `ai_data_recipe._geometric_x`，它不成立的表带了也没有作用
 X_SCALE_ANSWERS = ("linear",)
+#: `answers.y_scale`：纵轴刻度（闭集 `log` / `linear`，别的值当没给）。`log` 来自模型 `finish(plot.y_scale)` 的建议（`merge_suggested`），`linear` 是用户在依据行上点了「改用线性刻度」；
+#: 只对趋势类生效、且画出来的纵轴值全部 > 0 才真画对数（`ai_data_recipe._ys_positive`，否则线性并报 `roles.y_scale_note`）。**不算**接管列角色，进幂等键
+Y_SCALE_ANSWERS = ("log", "linear")
 #: `answers.replicates`：几列被认成重复测量（`roles.replicates`）时用户点了「分别绘制各列」（闭集，只认 `off`，别的值当没给；点回来 = 去掉这个键）。
 #: **不算**接管列角色（不进 `_user_took_over`），进幂等键
 REPLICATES_ANSWERS = ("off",)
@@ -992,6 +996,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "x_scale" and val not in X_SCALE_ANSWERS:
                 continue
+            if key == "y_scale" and val not in Y_SCALE_ANSWERS:
+                continue
             if key == "replicates" and val not in REPLICATES_ANSWERS:
                 continue
             if key == "wide" and val not in recipe_mod.WIDE_ANSWERS:
@@ -1022,6 +1028,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["few_points"] = answers["few_points"]
     if answers.get("x_scale") in X_SCALE_ANSWERS:
         picks["x_scale"] = answers["x_scale"]
+    if answers.get("y_scale") in Y_SCALE_ANSWERS:
+        picks["y_scale"] = answers["y_scale"]
     if answers.get("replicates") in REPLICATES_ANSWERS:
         picks["replicates"] = answers["replicates"]
     if answers.get("wide") in recipe_mod.WIDE_ANSWERS:
@@ -1710,6 +1718,10 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
             **({"panels": list(r.panels)} if r.panels else {}),
+            # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
+            **({"whole": r.whole} if r.whole is not None else {}),
+            **({"one_whole": True} if r.one_whole else {}),
+            **({"matrix_kind": r.matrix_kind} if r.matrix_kind is not None else {}),
         },
         "recommended": recommended,
         "coverage": item.coverage,
@@ -2335,6 +2347,12 @@ def _propose(
     purpose = purpose_mod.resolve(res.items, asked_purpose) if res.items else None
     if purpose is not None:
         res = replace(res, items=purpose.items)
+    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
+    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
+    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
+        heat = [c for c in res.items if c.code == "heatmap"]
+        if heat:
+            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
 
     gl = _group_levels_of(
         res,
@@ -2664,6 +2682,9 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
             out["x"] = x
     if group is not None:
         out["group"] = group
+    # 纵轴刻度：模型只能建议对数（缺省线性不用说）；真不真画由配方层按取值判（`ai_data_recipe._ys_positive`）
+    if roles.get("y_scale") == "log":
+        out["y_scale"] = "log"
     # 平面分布图：`color` 是第三个角色——x 是数值横坐标、纵轴只有一列（另一个坐标）、颜色列是另一个数值列才收；否则丢掉颜色（`x` / `y` 照旧）
     color = roles.get("color")
     if (
@@ -2711,6 +2732,10 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
         if have_xy and suggested["color"] not in taken:
             out["color"] = suggested["color"]
             taken.add(suggested["color"])
+    if suggested.get("y_scale") in Y_SCALE_ANSWERS and "y_scale" not in explicit:
+        out["y_scale"] = suggested[
+            "y_scale"
+        ]  # 用户点过「改用线性刻度」（`explicit.y_scale`）就以用户的为准
     # `x_measure` 不是独立的角色：它绑在建议的 x 上，只在那个 x 真的被采用（用户没给 x、也没因撞列被丢）时才带上；
     # 用户自己给了 `x_measure` 就以用户的为准。用户另选横轴 = 建议的 x 没进 `out` = 这里也不设，不会落到用户选的那一列上
     if (

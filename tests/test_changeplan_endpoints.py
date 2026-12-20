@@ -1544,3 +1544,27 @@ def test_layout_review_batch_payloads_for_two_figures_run_side_by_side(env):
     assert joined.count("整体字号偏小") == 2 and "这里太挤" in joined and "线太细了" in joined
     # 审阅者称呼不发给模型（隐私说明里的那一句）
     assert '"A"' not in joined and '"B"' not in joined
+
+
+def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
+    """ADR 0245 设置里的开关：默认关；PUT 存显式布尔值，能力与 /api/experiments 都读得回来。"""
+    m, client, *_ = env
+    monkeypatch.setattr(m.engine_ai, "capabilities", lambda refresh=False: {})
+    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is False
+    resp = client.put("/api/ai/answer-blocks", json={"enabled": True})
+    assert resp.status_code == 200 and resp.get_json() == {"answer_blocks_enabled": True}
+    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
+    assert client.get("/api/experiments").get_json()["answer_blocks"] is True
+    assert client.put("/api/ai/answer-blocks", json={"enabled": False}).get_json() == {
+        "answer_blocks_enabled": False
+    }
+    assert cp.config.load()["ai"]["answer_blocks"] == {"enabled": False}
+    assert client.get("/api/experiments").get_json()["answer_blocks"] is False
+
+
+@pytest.mark.parametrize(
+    "body", [None, {}, {"enabled": "yes"}, {"enabled": 1}, [True], {"enabled": True, "x": 1}]
+)
+def test_the_answer_blocks_switch_refuses_anything_but_a_boolean(env, body):
+    _m, client, *_ = env
+    assert client.put("/api/ai/answer-blocks", json=body).status_code == 400

@@ -40,7 +40,7 @@ export function PathValue({
   const [open, setOpen] = useState(false)
   if (!path) return <span className="text-xs text-ink-3">—</span>
   return (
-    <span className={cn('flex min-w-0 flex-col gap-0.5', className)}>
+    <span data-path-value className={cn('flex min-w-0 flex-col gap-0.5', className)}>
       <span className="group flex min-w-0 items-center gap-1">
         <button
           type="button"

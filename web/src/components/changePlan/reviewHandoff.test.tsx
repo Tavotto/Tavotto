@@ -57,9 +57,10 @@ import { useReviewStore } from '@/store/reviewStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
 import { groupViews } from './changePlanModel'
 import { elementLabelOf, useReviewResolveSync } from './reviewSync'
+import { oldProject } from '@/test/oldProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -234,7 +235,7 @@ beforeEach(async () => {
   useUiStore.setState({ rightTab: 'review', rightOpen: true, status: null })
   // 连着 AI（这个文件的多数用例不关心）
   useAiStore.setState({ caps: { vendors: [], connections: [{ id: 'c', state: 'ready' }], agents: [] } as unknown as AiCapabilities })
-  await ds().switchDocument(emptyProject(), 'd_handoff')
+  await ds().switchDocument(oldProject(), 'd_handoff')
   ds().commit(literal('放入'), (d) => {
     d.objects.push({ id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 60, fileId: 'f_p1', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig.py', overrides: BASE } as PanelObject)
   })
@@ -521,6 +522,10 @@ it('草稿：同一说法的多处合并成一句、中英文之间补空格、�
   expect(three).toBe('已把 Y 轴 “Conversion (mM)”的字号从 5 pt 改到 9 pt；已隐藏图例（另有 2 处）')
   // 中文与英文 / 数字相邻处有空格
   expect(spaceCjk('已把Y轴改到9')).toBe('已把 Y 轴改到 9')
+  // 假名也算：日文模板里「を9」「Yの」同样补空格；韩文本来按词留空格，不动
+  expect(spaceCjk('フォントを9ptに')).toBe('フォントを 9pt に')
+  expect(spaceCjk('Yのラベル')).toBe('Y のラベル')
+  expect(spaceCjk('글꼴9')).toBe('글꼴9')
 })
 
 it('回复草稿框：前置小字「回复草稿」、点发送才回复的说明（placeholder / title）、收拢时没有发送钮', async () => {

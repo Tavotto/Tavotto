@@ -6,6 +6,8 @@ import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from './ui/Button'
 import { Tip } from './ui/Tooltip'
+import { SQUEEZE, useTopBarSqueeze } from './topBarSqueeze'
+import { cn } from '@/lib/utils'
 
 /**
  * 顶栏左上角的项目名：点一下开 / 关左栏的「工作区」抽屉（`left/WorkspaceList.tsx`）。
@@ -19,23 +21,33 @@ export function ProjectSwitcher() {
   const { t } = useTranslation('project')
   const project = useProjectStore((s) => s.project)
   const expanded = useUiStore((s) => s.leftOpen && s.leftTab === 'workspace')
+  // 顶栏放不下时（`topBarSqueeze` 第 5 级）只留文件夹图标，项目名进气泡与读屏；文档名比项目名要紧，留到最后
+  const iconOnly = useTopBarSqueeze() >= SQUEEZE.projectIcon
 
   if (!project?.open) return null
 
-  return (
+  const button = (
     /* 面包屑的两颗钮是同一件事，只能有一副壳（2026-09-15 打磨 T1）：与旁边的文档钮
        同为 `Button size="md"` */
     <Button
       size="md"
-      className="min-w-0 max-w-56 shrink text-ink-2"
+      className={cn('max-w-56 shrink-0 text-ink-2', !iconOnly && 'max-[899px]:min-w-0 max-[899px]:shrink')}
       aria-label={t('switcher.trigger', { name: project.name })}
       aria-expanded={expanded}
       data-project-switcher
+      data-icon-only={iconOnly || undefined}
       onClick={() => useUiStore.getState().railClick('workspace')}
     >
       <Folder size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
-      <span className="truncate">{project.name}</span>
+      <span className={iconOnly ? 'sr-only' : 'truncate'}>{project.name}</span>
     </Button>
+  )
+  return iconOnly ? (
+    <Tip label={project.name} side="bottom" tone="light">
+      {button}
+    </Tip>
+  ) : (
+    button
   )
 }
 

@@ -45,6 +45,7 @@ UNREGISTERED_SEVERITY = {
     "axis-label-missing": "suggestion",
     "font-family-serif": "suggestion",
     "canvas-text-not-verifiable": "not_verifiable",
+    "figure-font-inconsistent": "suggestion",
 }
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且

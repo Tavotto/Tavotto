@@ -35,14 +35,14 @@ for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => inflig
 // 尝试账本（`attempt_history`）只有闭集码与摘要，没有路径；这里只留 run / seq / profile / outcome / code / declined / changed
 const net = []
 const attempts = new Map()
-const WATCH = /^\/api\/(engine\/render|runtime\/preview|figure-preview|engine\/preparation-sessions)/
+const WATCH = /^\/api\/(engine\/render|runtime\/preview|figure-preview|engine\/preparation-sessions|ai\/data-figure\/thumbnail\/[^/]+\/[^/]+$)/
 const findHistory = (j) => j?.attempt_history ?? j?.report?.attempt_history ?? null
 page.on('response', async (r) => {
   let p
   try { p = new URL(r.url()).pathname } catch { return }
   if (!WATCH.test(p)) return
   const req = r.request()
-  const path = p.replace(/\/preparation-sessions\/[^/]+/, '/preparation-sessions/:id')
+  const path = p.replace(/\/preparation-sessions\/[^/]+/, '/preparation-sessions/:id').replace(/\/thumbnail\/[^/]+\/[^/]+$/, '/thumbnail/:id')
   net.push({ t: Date.now(), method: req.method(), path, status: r.status() })
   if (!p.startsWith('/api/engine/preparation-sessions') || r.status() >= 400) return
   try {

@@ -1104,6 +1104,64 @@ def cases() -> list[dict]:
         )
     )
 
+    # 9m'. 代理图例句柄与它按文字唯一对上的线不一致（`legend-handle-style-mismatch`，ADR 0219 修订 2026-12-14）：事实只读图例项元素的
+    #      `legend_proxy_source`（worker 按文字唯一对上的线；对不上 / 对上多条时缺席）与 `legend_proxy_mismatch`（颜色 / 线型）。
+    #      有 `legend_style_source`（来源确证）的项归 `legend-style-mismatch`、不在这里报；线宽等不在闭集的 prop 略过；文案复用 `legendStyle*`
+    def _proxy_el(
+        gid: str = "axes_0.legend.texts_1", *, source="axes_0.lines_1", diffs=None, verified=None
+    ) -> dict:
+        el = _entry_el(gid, source=None, guessed=None)
+        if source is not None:
+            el["legend_proxy_source"] = source
+        if diffs is not None:
+            el["legend_proxy_mismatch"] = diffs
+        if verified is not None:
+            el["legend_style_source"] = verified
+        return el
+
+    out.append(
+        _legend_case(
+            "legend-handle-unique-match-color-mismatch",
+            [_proxy_el(diffs=[_d("color", "#d62728", "#1f77b4")])],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-unique-match-many",
+            [_proxy_el(diffs=[_d("color", "#d62728", "#1f77b4"), _d("linestyle", "--", "-")])],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-no-report",
+            [
+                _proxy_el("axes_0.legend.texts_1", diffs=[]),  # 唯一对上、样式一致
+                _proxy_el(
+                    "axes_0.legend.texts_2", source=None, diffs=[_d("color")]
+                ),  # 对不上 / 对上多条：没有来源
+                _proxy_el("axes_0.legend.texts_3", diffs=[_d("linewidth", 1.0, 2.5)]),  # 不在闭集
+                _proxy_el(
+                    "axes_0.legend.texts_4", diffs=[_d("color")], verified="axes_0.lines_1"
+                ),  # 来源已确证
+                _proxy_el("axes_0.legend.texts_5", diffs={"prop": "color"}),  # 形状不对
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-hidden-legend-no-report",
+            [_proxy_el(diffs=[_d("color")])],
+            hide=True,
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-free-form",
+            [_proxy_el(diffs=[_d("color")])],
+            profile_id="free-form-v1",
+        )
+    )
+
     # 9n. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
     #     `status == "ok"`、`check` 在 RELATION_CHECKS 里、`confidence == "certain"`、主语在这张 manifest 里画出来的；
     #     面板过期 / override 没画进这份 manifest（ADR 0017）整段不判。props 只收闭集里、带 `[这一方, 另一方]` 两个字符串的。
@@ -1606,6 +1664,103 @@ def cases() -> list[dict]:
             "spec": _spec([_panel("p1", manifest=m)]),
         }
     )
+
+    # 12c. 点单独画成散点系列（数据出图的「点 + 折线」）：同色同数据的散点就是这条线的 marker（#2862）。
+    #      每个「不抵消」的边界都配了一个会抵消的对照，去掉对应守卫它就会误报 / 漏报
+    def _fp(sha: str, finite: int, part: str) -> dict:
+        return {
+            "status": "ok",
+            "parts": {part: {"sha256": sha, "shape": [finite // 2, 2], "finite": finite}},
+        }
+
+    def _pair(name: str, scatters: list[dict], lines: list[dict] | None = None) -> dict:
+        m = _clean_manifest()
+        if lines is None:
+            lines = [
+                _el(
+                    "axes_0.lines_0",
+                    "line",
+                    linewidth=1.0,
+                    marker="None",
+                    linestyle="-",
+                    color="#0072b2",
+                    label="a",
+                ),
+                _el(
+                    "axes_0.lines_1",
+                    "line",
+                    linewidth=1.0,
+                    marker="None",
+                    linestyle="-",
+                    color="#d55e00",
+                    label="b",
+                ),
+            ]
+            lines[0]["data_fingerprint"] = _fp("aa", 26, "xy")
+            lines[1]["data_fingerprint"] = _fp("bb", 26, "xy")
+        m["elements"] = [m["elements"][0], m["elements"][1], m["elements"][2], *lines, *scatters]
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m)]),
+        }
+
+    def _dots(i: int, color: str, sha: str, finite: int = 26, **props) -> dict:
+        el = _el(
+            f"axes_0.scatter_{i}",
+            "scatter",
+            **{"facecolor": color, "visible": True, "alpha": 1.0, **props},
+        )
+        el["data_fingerprint"] = _fp(sha, finite, "offsets")
+        return el
+
+    out.append(
+        _pair(
+            "line-markers-companion-scatter-silences",
+            [_dots(0, "#0072b2", "aa"), _dots(1, "#D55E00", "bb")],
+        )
+    )
+    out.append(
+        _pair("line-markers-companion-on-one-line-only-silences", [_dots(0, "#0072b2", "aa")])
+    )
+    out.append(
+        _pair(
+            "line-markers-scatter-other-color-reports",
+            [_dots(0, "#009e73", "aa"), _dots(1, "#cc79a7", "bb")],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-scatter-other-data-reports",
+            [_dots(0, "#0072b2", "xx", 20), _dots(1, "#d55e00", "yy", 20)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-hidden-scatter-reports",
+            [_dots(0, "#0072b2", "aa", visible=False), _dots(1, "#d55e00", "bb", visible=False)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-transparent-scatter-reports",
+            [_dots(0, "#0072b2", "aa", alpha=0.0), _dots(1, "#d55e00", "bb", alpha=0.0)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-broken-line-finite-count-silences",
+            [_dots(0, "#0072b2", "zz"), _dots(1, "#d55e00", "ww")],
+        )
+    )
+    nofp = [_dots(0, "#0072b2", "aa"), _dots(1, "#d55e00", "bb")]
+    for el in nofp:
+        del el["data_fingerprint"]
+    out.append(_pair("line-markers-scatter-without-fingerprint-reports", nofp))
+    other_axes = [_dots(0, "#0072b2", "aa"), _dots(1, "#d55e00", "bb")]
+    for i, el in enumerate(other_axes):
+        el["gid"] = f"axes_1.scatter_{i}"
+    out.append(_pair("line-markers-scatter-on-another-axes-reports", other_axes))
 
     # 12d. V-018 坐标轴缺标题（#2861）：主语是某个 axes 的某个方向；每个「不报」的边界都配了一个会报的对照
     def _ticks(ax: str, dim: str, texts: list[str]) -> list[dict]:
@@ -2648,6 +2803,169 @@ def cases() -> list[dict]:
                 texts=[_text("t1", 9.0, "(a)", rect_mm=[120.0, 29.0, 10.0, 5.0])],
             ),
         }
+    )
+
+    # 各图字体不一致（ADR 0224 修订，#2902）：每张面板取画出来的文字里多数的族（R 图取 drawn_family），折叠后不同才报
+    def _font_manifest(families: list[tuple]) -> dict:
+        m = _clean_manifest()
+        els = []
+        for i, (family, drawn, *rest) in enumerate(families):
+            el = _el(f"axes_0.t{i}", "axis_label", fontsize=9.0)
+            if rest:  # 第三项 = 引擎解析出的真脸 `face`（manifest.font_faces）
+                el["face"] = rest[0]
+            field = {"prop": "fontfamily", "type": "enum", "value": family}
+            if drawn is not None:
+                field["drawn_family"] = drawn
+            el["editable"].append(field)
+            els.append(el)
+        m["elements"] = [m["elements"][0], *els]
+        return m
+
+    def _font_case(name: str, panels: list[dict]) -> dict:
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec(panels, page=(200.0, 60.0)),
+        }
+
+    tnr = _font_manifest([("Times New Roman", None)] * 2)
+    out.append(
+        _font_case(
+            "figure-font-same-family-no-claim",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("times new roman", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-postscript-name-folds",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("TimesNewRomanPSMT", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-differs",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("sans-serif", "Helvetica")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-drawn-family-wins",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("sans-serif", "Times New Roman")]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    # 通用族名 `serif` 在两张图里解析成不同字体：只看请求的族名会漏报
+    out.append(
+        _font_case(
+            "figure-font-generic-family-resolves-differently",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("serif", None, "DejaVu Serif")] * 2),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("serif", None, "Times New Roman")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    # `serif` 解析成 Times New Roman、另一张明写 Times New Roman：同一个字体，不报
+    out.append(
+        _font_case(
+            "figure-font-generic-family-resolves-to-same-font",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("serif", None, "Times New Roman")] * 2),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("Times New Roman", None, "Times New Roman")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-majority-decides-panel-font",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("Times New Roman", None)] * 3 + [("Arial", None)]),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel("p2", manifest=tnr, rect_mm=[100, 0, 80.0, 60.0]),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-three-panels-one-claim",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 60.0, 60.0]),
+                _panel(
+                    "p2", manifest=_font_manifest([("Arial", None)]), rect_mm=[70, 0, 60.0, 60.0]
+                ),
+                _panel(
+                    "p3",
+                    manifest=_font_manifest([("DejaVu Sans", None)]),
+                    rect_mm=[140, 0, 55.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-unjudgeable-panels-excluded",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel("p2", kind="raster", px_w=2400, manifest=None, rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p3",
+                    manifest=_font_manifest([("Arial", None)]),
+                    manifest_borrowed=True,
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p4",
+                    manifest=_font_manifest([("Arial", None)]),
+                    hidden=True,
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
     )
     return out
 

@@ -83,6 +83,11 @@
    "text_weight_policy": "text-weight-policy",
    "page_columns": "page-width"
   },
+  "severity_bump_companions": {
+   "font-family-substituted": [
+    "figure-font-inconsistent"
+   ]
+  },
   "bumped_severity": "warn",
   "kind_overrides": {
    "widths_mm.single": "number",
@@ -1093,7 +1098,8 @@
     "severity": {
      "page-width": "error",
      "line-width-off-preset": "warn",
-     "font-family-substituted": "warn"
+     "font-family-substituted": "warn",
+     "figure-font-inconsistent": "warn"
     },
     "min_effective_font_size_pt": 7,
     "preferred_formats": {
@@ -1427,6 +1433,7 @@
     "severity.page-width": "error",
     "severity.line-width-off-preset": "warn",
     "severity.font-family-substituted": "warn",
+    "severity.figure-font-inconsistent": "warn",
     "min_effective_font_size_pt": 7,
     "preferred_formats.export_default": [
      "tiff"
@@ -2296,7 +2303,8 @@
      ]
     },
     "severity": {
-     "font-family-substituted": "warn"
+     "font-family-substituted": "warn",
+     "figure-font-inconsistent": "warn"
     }
    },
    "sources": {
@@ -2355,7 +2363,8 @@
     "font_family.latin_accepted": [
      "Arial"
     ],
-    "severity.font-family-substituted": "warn"
+    "severity.font-family-substituted": "warn",
+    "severity.figure-font-inconsistent": "warn"
    },
    "page_columns": []
   },

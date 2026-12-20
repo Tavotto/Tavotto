@@ -216,6 +216,8 @@ def test_tools_list_shape():
         "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
         "tavotto_layout_edit_apply",
         "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
+        "tavotto_layout_preflight",  # 整页排版的预检 / 导出（ADR 0248 第 1 期）
+        "tavotto_layout_export",
         "tavotto_reference_attach",  # 参考图复刻（ADR 0223 §四）
         "tavotto_reference_outline",
         "tavotto_reference_finish",
@@ -229,6 +231,7 @@ def test_tools_list_shape():
         "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
         "tavotto_data_propose",
         "tavotto_data_commit",
+        "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现
     ]
     for t in tools:
         assert t["description"] and t["inputSchema"]["type"] == "object"

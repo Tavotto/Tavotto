@@ -440,8 +440,19 @@ describe('Codex #2310', () => {
   })
 })
 
-describe('问题页底部的「反馈期刊规范问题」入口', () => {
+describe('问题页 ⋯ 菜单里的「反馈期刊规范问题」入口', () => {
   const jt = (k: string) => t(`journalTip.${k}`, { ns: 'dialogs' })
+  /** 入口在标题行的 ⋯ 菜单里（2026-12-17 起；原来是面板底部一行带下划线的小字）：先开菜单 */
+  const openMenu = async () => {
+    const trigger = q('[data-problem-menu]')!
+    // 同一个 root 重渲染时菜单可能还开着：再按一次会把它关上
+    if (!q('[data-problem-recheck]')) await act(async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      trigger.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(q('[data-problem-recheck]')).not.toBeNull() // 菜单确实开着：下面的「没有入口」不是因为菜单没开
+  }
   const openPanel = async () => {
     selectJournal('fx-alpha')
     await mount(
@@ -451,15 +462,14 @@ describe('问题页底部的「反馈期刊规范问题」入口', () => {
     )
   }
 
-  it('常驻在面板最底部（没有「需要你确认」组时也在），文案照界面原文；点开是编辑部形态的窗', async () => {
+  it('在 ⋯ 菜单里（没有「需要你确认」组时也在），文案照界面原文；点开是编辑部形态的窗', async () => {
     await openPanel()
     expect(q('[data-confirm-group]')).toBeNull()
+    expect(q('[data-editor-tip]')).toBeNull() // 面板里不再常驻
+    await openMenu()
     const link = q('[data-editor-tip]')!
     expect(link.textContent).toBe('反馈期刊规范问题')
-    expect(link.tagName).toBe('BUTTON')
-    // 在整棵树之后、面板的最后一个子节点里
-    const panel = link.closest('[data-editor-tip]')!.parentElement!.parentElement!
-    expect(panel.lastElementChild).toBe(link.parentElement)
+    expect(link.getAttribute('role')).toBe('menuitem')
     await click(link)
     await waitTip()
     const d = q('[data-dialog="journal-tip"]')!
@@ -497,20 +507,24 @@ describe('问题页底部的「反馈期刊规范问题」入口', () => {
 
   it('门槛不满足就不出现：没绑期刊 / 联系作者没开 / 引擎关了期刊联网 / 期刊入口常量关', async () => {
     await mount(<ProblemPanel />) // 没绑期刊
+    await openMenu()
     expect(q('[data-editor-tip]')).toBeNull()
     for (const cap of [null, { ...CAP, journal_tips: false }, { ...CAP, journal_tips: undefined }]) {
       setCap(cap)
       await openPanel()
+      await openMenu()
       expect(q('[data-editor-tip]')).toBeNull()
     }
     setCap(CAP)
     uiOn.value = false
     await openPanel()
+    await openMenu()
     expect(q('[data-editor-tip]')).toBeNull()
   })
 
   it('发出去的 journal 头只有 type / journal_id / journal_label / catalog，没有 issue / 链接 / 规则键；正文可空', async () => {
     await openPanel()
+    await openMenu()
     await click(q('[data-editor-tip]'))
     await waitTip()
     await typeInto(q('[data-contact-text]') as HTMLTextAreaElement, 'Please redraw.')
@@ -524,6 +538,7 @@ describe('问题页底部的「反馈期刊规范问题」入口', () => {
 
   it('原话和附件都空时「提交反馈」禁用，store 的 send 也不发；写了原话或加了附件就可发', async () => {
     await openPanel()
+    await openMenu()
     await click(q('[data-editor-tip]'))
     await waitTip()
     const send = () => q('[data-contact-send]') as HTMLButtonElement
@@ -542,6 +557,7 @@ describe('问题页底部的「反馈期刊规范问题」入口', () => {
 
   it('填了原话随正文发出；复制内容有刊名与原话，不为空', async () => {
     await openPanel()
+    await openMenu()
     await click(q('[data-editor-tip]'))
     await waitTip()
     await typeInto(q('[data-contact-text]') as HTMLTextAreaElement, 'Please redraw at 600 dpi.')

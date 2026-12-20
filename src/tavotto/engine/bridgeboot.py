@@ -113,6 +113,7 @@ ENGINE_SIBLINGS = (
     "colorscale",
     "legendmodel",
     "manifest_fields",
+    "glyphbox",
     "overrides",
     "manifest",
 )

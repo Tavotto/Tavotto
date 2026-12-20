@@ -443,7 +443,7 @@ describe('空态与搜索框（UI 2.0 第二轮 09）', () => {
     expect(search()).not.toBeNull()
   })
 
-  it('画布上没有可编辑的图：列表顶部一行灰字，没有大图标与标题，也没有任何按钮 / 链接', async () => {
+  it('画布上没有可编辑的图：与其余抽屉同一种空态（线稿 + 标题，2026-12-17 用户：一行小灰字像草稿），没有任何按钮 / 链接', async () => {
     await act(async () => {
       useDocumentStore.getState().commit(literal('去掉脚本'), (d) => {
         d.objects = [{ ...panel, script: undefined } as unknown as CanvasObject]
@@ -452,11 +452,11 @@ describe('空态与搜索框（UI 2.0 第二轮 09）', () => {
     useUiStore.getState().setElementPanel(null)
     useSelectionStore.getState().set([])
     await mount()
-    const line = emptyLine()!
-    expect(line.textContent).toBe(t('elementTree.noEditableTitle', { ns: 'workspace' }))
-    expect(host.querySelector('[data-empty-state]')).toBeNull()
-    expect(line.querySelector('svg')).toBeNull()
-    expect(line.querySelector('button, a, [role="button"], [role="link"]')).toBeNull()
+    expect(emptyLine()).toBeNull()
+    const es = host.querySelector<HTMLElement>('[data-element-tree-no-editable]')!
+    expect(es.hasAttribute('data-empty-state')).toBe(true)
+    expect(es.textContent).toBe(t('elementTree.noEditableTitle', { ns: 'workspace' }))
+    expect(es.querySelector('button, a, [role="button"], [role="link"]')).toBeNull()
   })
 
   it('有可编辑的图但没选中：与改图面板同一幅「选图」线稿 + 「选中一张可编辑的图」', async () => {
