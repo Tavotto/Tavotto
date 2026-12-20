@@ -787,8 +787,8 @@ interface DocumentState {
   /**
    * 整体替换文档的**唯一入口**（新建 / 载入布局文件 / 切回最近文档都经过它）。
    * 接受 schema 2（自动迁移为单画布项目）或 schema 3。
-   * 换文档前先把当前文档冲刷成本机快照，所以切走的文档总能从「最近文档」取回；
-   * 只有快照确实失败、且当前文档有内容时才回调 confirmLoss 征求同意。
+   * 换文档前先把当前文档冲刷成本机快照，供「最近文档」取回。
+   * 快照失败要确认，删除最后一个对象也算编辑。无确认入口时，必须等这一份确实保存。
    * 返回 false = 用户取消或载荷无法识别，文档未切换。
    */
   switchDocument: (
@@ -1437,7 +1437,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   },
 
   switchDocument: async (next, nextId, confirmLoss, opts) => {
-    const loadSeq = get().loadSeq
+    const { loadSeq, documentId } = get()
+    const leaving = captureOutgoingContent()
     const opening = opts?.autosaveOpen
     if (opening && (opening.probe.id !== nextId || opening.probe.doc !== next || !opening.stillCurrent())) return false
     const editBlocked = () => opts?.editCurrent && (writesBlocked() || get().documentId !== nextId || get().loadSeq !== loadSeq)
@@ -1445,15 +1446,25 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const placeholder = opts?.placeholder === true
     const token = opts?.restoreToken
     if (!placeholder) {
-      const hadContent = hasContent(get().buildProject())
-      if (flushAutosave() === 'error' && hadContent && confirmLoss && !(await confirmLoss())) {
-        return false
+      const before = disk.writeVersion(documentId).scheduled
+      if (flushAutosave() === 'error') {
+        // 冲突中磁盘通道关闭，本机写满后不能把沉默当成同意离开。
+        // 未冲突时同一份仍可能通过磁盘通道写成。只有本次请求的回执能代替确认。
+        if (!leaving()) return false
+        if (confirmLoss) {
+          if (!(await confirmLoss()) || !leaving()) return false
+        } else {
+          const target = disk.writeVersion(documentId).scheduled
+          if (target === before) return false
+          await disk.whenIdle()
+          if (!leaving() || disk.writeVersion(documentId).written !== target) return false
+        }
       }
       // Reopening the same named file must finish its outgoing write before confirming
       // the read revision. Other installations supersede old captures without waiting.
       if (nextId === get().documentId && opts?.projectFileOpen) {
         await disk.whenIdle()
-        if (get().loadSeq !== loadSeq) return false
+        if (!leaving()) return false
       }
     }
     const pd = migrateToProject(next)
@@ -1464,11 +1475,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!isRestoreTokenCurrent(token)) return false
     } else if (!placeholder) {
       if (opts?.beforeInstall && !(await opts.beforeInstall())) return false
-      if (editBlocked() || (opening && !opening.stillCurrent())) return false
+      if (!leaving() || editBlocked() || (opening && !opening.stillCurrent())) return false
       // 显式意图取代未落定的恢复（门本来就开着时什么都不动）
       supersedeRestore(nextId, opts?.reason ?? 'explicit')
     }
-    if (editBlocked()) return false
+    if (!leaving() || editBlocked()) return false
     // 先冲刷旧文档，再同步接收新基线和恢复副本。不能在读盘回来时提前挪键，或等绑定网络请求后再挂提示。
     const notice = opening ? acceptProbe(opening.probe, opening.pj) : null
     // 换文档 = 挂起结束（上面那次 flush 已经按挂起跳过了，旧文档的编辑随它一起放弃）
@@ -1571,6 +1582,15 @@ const MAX_SLOTS = 12
 const DEBOUNCE_MS = 1000
 
 export type FlushResult = 'saved' | 'empty' | 'error' | 'skipped'
+
+/** 本机兜底失败时只认这一次快照的写盘回执。被合并或失败的快照随队列一起释放。 */
+const diskOnlyWrites = new WeakMap<ProjectDocument, () => boolean>()
+
+function captureOutgoingContent(state = useDocumentStore.getState()) {
+  const project = captureProjectEpoch()
+  const identity = persistedIdentity(state)
+  return () => project.still() && persistedIdentity(useDocumentStore.getState()).every((part, i) => part === identity[i])
+}
 
 /**
  * **这份文档**属于哪个项目（审计 T04）——在它被换进来那一刻定下，不是落盘
@@ -1881,7 +1901,8 @@ function afterWriteOk(
       useDocumentStore.setState({ restoreMetaIssue: null })
     }
   }
-  useDocumentStore.setState({ lastPersisted: savedAt })
+  const exact = meta?.snapshotContext && diskOnlyWrites.get(meta.snapshotContext.document)
+  useDocumentStore.setState({ lastPersisted: savedAt, ...(exact?.() ? { dirty: false } : {}) })
   setSaveState(useDocumentStore.getState().dirty ? 'dirty' : 'saved')
   emitActivity({ kind: 'document.saved' })
 }
@@ -2398,10 +2419,9 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
     else recoverySources.set(pd, source)
   }
   // 冲突未决时**只写本机副本**：再往磁盘上撞只会继续 409，而每撞一次就把
-  // 用户的编辑又晾在一次失败上。内容一个字节都没丢——它在本机副本里
-  // 等着用户裁决。
+  // 用户的编辑又晾在一次失败上。本机也写不进时，保留未保存标记和冲突。
   if (blocksDiskWrite(state.saveState)) {
-    useDocumentStore.setState({ dirty: false })
+    if (localOk) useDocumentStore.setState({ dirty: false })
     return localOk ? 'saved' : 'error'
   }
   // 写盘记在**这份排版所属的项目**名下（后端按它记槽位归属）：切项目时离开那一下的冲刷发生在认领
@@ -2412,6 +2432,7 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
   if (project) markProjectWriteScheduled()
   // 编辑代次随**这一笔的快照**一起排队（回包按它自己的代次判断项目里那份是否落后）：共用一个 Map 的话，A 在写时排进 B，
   // B 的代次会顶掉 A 的，A 成功后拿 B 的代次比，错把还落后的绑定判成最新
+  if (!localOk) diskOnlyWrites.set(pd, captureOutgoingContent(state))
   disk.schedule(state.documentId, pd, owner, captureFigureSnapshotSave(pd, owner), project, editGenerationOf(state.documentId))
   if (!localOk) return 'error'
   const pj = projectOfDoc()

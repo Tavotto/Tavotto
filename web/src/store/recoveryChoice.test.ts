@@ -375,3 +375,157 @@ it('a confirmed missing primary does not create a false recovery for the very co
   expect(restarted.useDocumentStore.getState().docNotice).toBeNull()
   expect(localStorage.getItem(recovery)).toBeNull()
 })
+
+// A disk conflict blocks a second PUT. A failed crash snapshot then leaves only the live document.
+function failLocalWrites() {
+  const set = Storage.prototype.setItem
+  return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === local || key === recovery || key.startsWith('tavotto.recoveryExtra.' + id.length + '.' + id + '.')) {
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+    set.call(this, key, value)
+  })
+}
+
+it.each(['no confirmation', 'clear last object', 'cancel', 'new edit', 'new project', 'confirmed'] as const)(
+  'a full local store during conflict cannot silently drop pending work (%s)',
+  async scenario => {
+    const { doc, state, now, edit, session } = await opened()
+    const stop = doc.startAutosave()
+    try {
+      const original = be.slotBytes(id)
+      if (scenario === 'clear last object') {
+        const pd = disk()
+        pd.canvases.length = 1
+        await state().switchDocument(pd, id)
+        await doc.saveNow()
+      }
+      const baseline = be.slotBytes(id)
+      const puts = () => be.count(r => r.method === 'PUT' && r.docId === id)
+      const count = puts()
+      doc.useDocumentStore.setState({ saveState: 'conflict', saveIssue: { kind: 'external', docId: id } })
+      if (scenario === 'clear last object') {
+        state().commit(literal('clear'), d => { d.objects = []; d.guides = [] })
+        expect(state().buildProject().canvases[0].objects).toEqual([])
+      } else edit()
+      expect(state().dirty).toBe(true)
+      const quota = failLocalWrites()
+      let current = now()
+      const choice = vi.fn(async () => {
+        if (scenario === 'new edit') {
+          edit()
+          current = now()
+        }
+        if (scenario === 'new project') {
+          session.setCurrentProjectId('elsewhere')
+          session.setCurrentProjectId('p_a')
+        }
+        return scenario !== 'cancel' && scenario !== 'clear last object'
+      })
+      const changed = await state().switchDocument(disk(), 'd_other', scenario === 'no confirmation' ? undefined : choice)
+      expect(changed).toBe(scenario === 'confirmed')
+      expect(choice).toHaveBeenCalledTimes(scenario === 'no confirmation' ? 0 : 1)
+      expect(puts()).toBe(count)
+      expect(be.slotBytes(id)).toBe(baseline)
+      if (scenario === 'confirmed') return
+      expect(state().documentId).toBe(id)
+      expect(now()).toEqual(current)
+      expect(state().saveState).toBe('conflict')
+      expect(state().dirty).toBe(true)
+      quota.mockRestore()
+      expect(doc.flushAutosave()).toBe('saved')
+      expect(state().dirty).toBe(false)
+      expect(shapeOf(JSON.parse(localStorage.getItem(local)!))).toEqual(current)
+      expect(puts()).toBe(count)
+      if (scenario !== 'clear last object') expect(be.slotBytes(id)).toBe(original)
+    } finally {
+      stop()
+    }
+  },
+)
+
+it.each(['late edit', 'switched', 'same id', 'project return'] as const)(
+  'an installation that waits for an ownership check cannot discard changes during the wait (%s)',
+  async scenario => {
+    const { doc, state, edit, session, now } = await opened()
+    const stop = doc.startAutosave()
+    try {
+      let ready!: () => void
+      const gate = new Promise<void>(resolve => { ready = resolve })
+      let arrived!: () => void
+      const checking = new Promise<void>(resolve => { arrived = resolve })
+      const installing = state().switchDocument(disk(), 'd_target', undefined, {
+        beforeInstall: async () => { arrived(); await gate; return true },
+      })
+      await checking
+      if (scenario === 'switched' || scenario === 'same id') {
+        await state().switchDocument(disk(), scenario === 'switched' ? 'd_new' : id)
+      } else if (scenario === 'project return') {
+        session.setCurrentProjectId('p_b')
+        session.setCurrentProjectId('p_a')
+      } else edit()
+      const expected = now()
+      const origin = state().documentId
+      ready()
+      expect(await installing).toBe(false)
+      expect(state().documentId).toBe(origin)
+      expect(now()).toEqual(expected)
+      expect(be.slotBytes('d_target')).toBeUndefined()
+    } finally {
+      stop()
+    }
+  },
+)
+
+it.each(['ok', 'failed', 'edit'] as const)('when only disk is writable, only that exact save can authorize a switch (%s)', async scenario => {
+  const { doc, state, now, edit } = await opened()
+  const stop = doc.startAutosave()
+  try {
+    const initial = now()
+    failLocalWrites()
+    edit()
+    const source = now()
+    const put = (r: Req) => r.method === 'PUT' && r.docId === id
+    const gate = be.hold(put)
+    if (scenario === 'failed') be.fail(put, 500)
+    const switching = state().switchDocument(disk(), 'd_other')
+    await gate.reached
+    expect(state().documentId).toBe(id)
+    if (scenario === 'edit') edit()
+    const latest = now()
+    gate.release()
+    expect(await switching).toBe(scenario === 'ok')
+    expect(shapeOf(disk())).toEqual(scenario === 'failed' ? initial : source)
+    if (scenario === 'ok') {
+      expect(state().documentId).toBe('d_other')
+    } else {
+      expect(state().documentId).toBe(id)
+      expect(now()).toEqual(latest)
+      expect(state().dirty).toBe(true)
+    }
+  } finally {
+    stop()
+  }
+})
+
+it.each(['same', 'edit'] as const)('with local quota exhausted, an exact disk receipt alone settles dirty (%s)', async scenario => {
+  const { doc, state, now, edit } = await opened()
+  const stop = doc.startAutosave()
+  try {
+    failLocalWrites()
+    edit()
+    const source = now()
+    const gate = be.hold(r => r.method === 'PUT' && r.docId === id)
+    const saving = doc.saveNowWithResult()
+    await gate.reached
+    expect(state().dirty).toBe(true)
+    if (scenario === 'edit') edit()
+    gate.release()
+    expect((await saving).wrote).toBe(true)
+    expect(shapeOf(disk())).toEqual(source)
+    expect(state().dirty).toBe(scenario === 'edit')
+    expect(state().saveState).toBe(scenario === 'edit' ? 'dirty' : 'saved')
+  } finally {
+    stop()
+  }
+})

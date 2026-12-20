@@ -511,3 +511,60 @@ test('两个标签页交接时切走又重开，旧窗口的保存操作不能�
   expect(await current()).toBe(first)
   expect((await (await page.request.get(url.href)).json()).canvases).toEqual(project.canvases)
 })
+
+test('删除最后一个对象遇到磁盘冲突和存储已满，取消切换后仍能撤销', async ({ app, page }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const id = await newBlank(page)
+  const slot = '/api/autosave/' + encodeURIComponent(id)
+  const saved = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === slot && r.ok())
+  const stage = page.locator('[data-canvas-stage]')
+  const item = stage.getByText('Keep this label', { exact: true })
+  await page.locator('[data-tool="text"]').click()
+  await stage.click({ position: { x: 420, y: 240 } })
+  await page.keyboard.type('Keep this label')
+  await page.keyboard.press('Escape')
+  await expect(item).toBeVisible()
+  const url = new URL((await saved).url())
+  const read = () => page.request.get(baseURL + slot + '?pj=' + encodeURIComponent(url.searchParams.get('pj')!))
+  const original = await read()
+  expect(original.ok()).toBe(true)
+  const bytes = await original.body()
+  const object = (await original.json()).canvases[0].objects[0]
+  expect(object.text).toBe('Keep this label')
+  // 只让这份文档的本机兜底失败，浏览器其它存储和前面的真实 PUT 不受影响。
+  await page.evaluate(id => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'tavotto.autosave.' + id || key === 'tavotto.recovery.' + id
+          || key.startsWith('tavotto.recoveryExtra.' + id.length + '.' + id + '.')) {
+        throw new DOMException('full', 'QuotaExceededError')
+      }
+      return set.call(this, key, value)
+    }
+  }, id)
+  let writes = 0
+  await page.route(u => u.pathname === slot, async route => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    writes++
+    await route.fulfill({ status: 409, json: { code: 'external_change', error: 'controlled' } })
+  })
+  await item.click()
+  await page.keyboard.press('Delete')
+  await expect(stage.locator('[data-object-id]')).toHaveCount(0)
+  const conflict = page.locator('[data-doc-status-pill="conflict"]')
+  await expect(conflict).toBeVisible()
+  await page.locator('[data-document-menu]').click()
+  await page.locator('[data-new-document]').click()
+  await expect(page.locator('[data-confirm-ok]')).toBeVisible()
+  await page.locator('[data-confirm-cancel]').click()
+  await expect(conflict).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))).toBe(id)
+  await expect(stage.locator('[data-object-id]')).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(item).toBeVisible()
+  await expect(stage.locator(`[data-object-id="${object.id}"]`)).toHaveCount(1)
+  expect(writes).toBe(1)
+  expect(await (await read()).body()).toEqual(bytes)
+})
