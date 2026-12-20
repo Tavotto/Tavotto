@@ -869,10 +869,55 @@ mod tests {
         assert_eq!((attempts, total), (6, Duration::from_secs(2)));
     }
 
+    // Windows may still hold a read handle after the previous child exited.
+    // Prepare a real exclusive lock before starting any measured CreateProcess
+    // attempt. Only ERROR_SHARING_VIOLATION is transient in this test setup.
+    #[cfg(windows)]
+    fn lock_test_copy(
+        exe: &Path,
+        mut wait: impl FnMut(Duration),
+    ) -> std::io::Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let open = || OpenOptions::new().read(true).share_mode(0).open(exe);
+        for _ in 0..80 {
+            match open() {
+                Err(e) if e.raw_os_error() == Some(32) => wait(Duration::from_millis(25)),
+                result => return result,
+            }
+        }
+        open()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn spawn_fixture_waits_only_for_sharing_and_stops_on_persistent_contention() {
+        let temp = scratch("lock-setup");
+        let exe = temp.join("fixture");
+        let mut waits = 0;
+        let absent = lock_test_copy(&exe, |_| waits += 1).unwrap_err();
+        assert_eq!((absent.raw_os_error(), waits), (Some(2), 0));
+        std::fs::write(&exe, b"fixture").unwrap();
+        let mut reader = Some(std::fs::File::open(&exe).unwrap());
+        let exclusive = lock_test_copy(&exe, |delay| {
+            waits += 1;
+            if reader.take().is_none() {
+                std::thread::sleep(delay);
+            }
+        })
+        .unwrap();
+        assert!((1..=80).contains(&waits));
+        let mut elapsed = Duration::ZERO;
+        let last = lock_test_copy(&exe, |delay| elapsed += delay).unwrap_err();
+        assert_eq!(last.raw_os_error(), Some(32));
+        assert_eq!(elapsed, Duration::from_secs(2));
+        drop(exclusive);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn spawn_survives_a_real_windows_sharing_violation() {
-        use std::os::windows::fs::OpenOptionsExt;
         let temp = scratch("locked-exe");
         let exe = temp.join("locked.exe");
         std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
@@ -883,6 +928,7 @@ mod tests {
         let delays = [50_u128, 150, 300, 500, 1000];
         let cases = if soak { 300 } else { delays.len() };
         let mut recovered = 0;
+        let mut setup_wait = Duration::ZERO;
         for trial in 0..=cases {
             let release_at = if trial == cases {
                 delays.len() + 1
@@ -890,11 +936,11 @@ mod tests {
                 trial % delays.len() + 1
             };
             let mut lock = Some(
-                OpenOptions::new()
-                    .read(true)
-                    .share_mode(0)
-                    .open(&exe)
-                    .unwrap(),
+                lock_test_copy(&exe, |delay| {
+                    setup_wait += delay;
+                    std::thread::sleep(delay);
+                })
+                .unwrap_or_else(|e| panic!("lock setup for trial {trial}: {e}")),
             );
             let mut cmd = Command::new(&exe);
             cmd.arg("--list")
@@ -940,6 +986,7 @@ mod tests {
         }
         std::fs::remove_dir_all(temp).unwrap();
         assert_eq!(recovered, cases);
+        println!("TAVOTTO_TEST_LOCK_SETUP_WAIT_MS={}", setup_wait.as_millis());
         println!("TAVOTTO_TEST_BUSY_RECOVERED={recovered}/{cases}");
     }
 

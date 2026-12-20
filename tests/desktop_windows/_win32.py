@@ -172,9 +172,16 @@ def exclusive_service_file(shell, *, installing=False):
         assert path.resolve().is_relative_to(shell.parent.resolve())
         # GENERIC_READ / OPEN_EXISTING. Do not edit, rename or replace the executable.
         access, create, flags = 0x80000000, 3, 0
-    handle = kernel32.CreateFileW(str(path), access, 0, None, create, flags, None)
-    if handle in (None, INVALID_HANDLE_VALUE):
-        raise ctypes.WinError(ctypes.get_last_error())
+    # Acquire the fixture before launching the shell. A previous reader may
+    # still be closing. Never retry CREATE_NEW or a policy / permission error.
+    for attempt in range(81):
+        handle = kernel32.CreateFileW(str(path), access, 0, None, create, flags, None)
+        if handle not in (None, INVALID_HANDLE_VALUE):
+            break
+        code = ctypes.get_last_error()
+        if installing or code != 32 or attempt == 80:
+            raise ctypes.WinError(code)
+        time.sleep(0.025)
     try:
         yield
     finally:
