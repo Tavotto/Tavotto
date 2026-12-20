@@ -344,6 +344,48 @@ def _run_node(node: str, script: str, *flags: str) -> object:
     return json.loads(out.stdout)
 
 
+@pytest.mark.parametrize("lang", ["en-US", "zh-CN", "fr-FR"])
+def test_splash_reports_a_stalled_navigation_without_restarting_or_reloading(node, lang):
+    page = (TAURI / "shell" / "splash.html").read_text(encoding="utf-8")
+    (body,) = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+    # The old splash is still alive until the main HTML commits. No login,
+    # navigation, reload or process-control primitive is present in this harness.
+    result = _run_node(
+        node,
+        """
+const window = {};
+const label = {dataset:{}};
+const document = {documentElement: {}, getElementById(id) {
+  if (id !== 'booting') throw new Error(id);
+  return label;
+}};
+const timers = new Map();
+function setTimeout(fn, delay) { timers.set(fn, delay); return fn; }
+function clearTimeout(fn) { timers.delete(fn); }
+const location = {search: '?lang=' + """
+        + json.dumps(lang)
+        + "};\n"
+        + body
+        + """
+const start = label.textContent;
+window.setInstallWait(true);
+const before = timers.size;
+window.showOpening();
+const opening = label.textContent;
+const delays = [...timers.values()];
+for (const fn of [...timers.keys()]) { timers.delete(fn); fn(); }
+console.log(JSON.stringify({start, before, opening, delays,
+  stalled: label.textContent, locale: document.documentElement.lang,
+  marked: 'navigationStalled' in label.dataset, pending: timers.size}));
+""",
+    )
+    assert result["before"] == 0
+    assert result["delays"] == [20_000] and result["pending"] == 0
+    assert result["locale"] == ("zh-CN" if lang == "zh-CN" else "en-US")
+    assert len({result["start"], result["opening"], result["stalled"]}) == 3
+    assert result["marked"] and result["stalled"]
+
+
 @pytest.mark.parametrize("page", SHELL_PAGES)
 def test_shell_page_pick_agrees_with_the_vectors(node: str, page: str):
     """真跑页面里的 pick()，逐条与向量表比（判的是行为，不是源码里有没有某个子串）。"""

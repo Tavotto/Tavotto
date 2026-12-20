@@ -2034,8 +2034,13 @@ fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bo
             // 导航**之前**置位：主窗口一旦被指向应用页就可能进入编辑态，救援能力从此永久关闭（rescue.rs，
             // 置位后不复位）。先置位再导航，不留「页面已在加载、旗标还没立」的窗口
             app.state::<rescue::RescueState>().mark_entered();
+            // 只通知首次打开的 splash。引擎重启时旧页面可能仍有编辑，不在那里装计时器。
+            let opening = if first { "window.showOpening?.();" } else { "" };
             if win
-                .eval(format!("window.location.replace({})", js_string(&url)))
+                .eval(format!(
+                    "{opening}window.location.replace({})",
+                    js_string(&url)
+                ))
                 .is_err()
             {
                 show_error(
