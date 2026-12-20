@@ -15,10 +15,10 @@
 2. 写入并 `flush`；
 3. `os.fsync` 文件——`os.replace` 只保证「要么旧要么新」，不保证新内容已经
    离开页缓存；掉电时没有这一步会 replace 出一个**空文件**；
-4. `os.replace` 原子替换；
+4. `os.replace` 原子替换；带版本的已有文档用保留原件的同卷交换，复核被换下的正文；
 5. 目录 fsync（POSIX 上让「这个名字现在指向新 inode」本身落盘；Windows 上
    打不开目录，忽略）；
-6. 任何一步失败都清掉临时文件，抛结构化错误。
+6. 失败清掉本次暂存并抛结构化错误。无法确认归属的原件留在同目录的恢复文件中。
 
 **非有限数在序列化那一步就被挡下。** `json.dumps` 默认 `allow_nan=True`，
 会写出 `NaN` / `Infinity` 这三个**不是 JSON 的**字面量：Python 自己读得回来，
@@ -405,21 +405,28 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
 
 def _rename_exclusive(src: Path, dest: Path) -> None:
     """POSIX 卷不支持硬链接时，使用系统自己的 exclusive rename，绝不退成 replace。"""
+    _posix_rename(src, dest, exchange=False)
+
+
+def _posix_rename(src: Path, dest: Path, *, exchange: bool) -> None:
+    """新建须排他，交换须保留目标。两者都不能退回无条件替换。"""
     import ctypes
 
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin":
         rename = getattr(libc, "renamex_np", None)
-        arguments = (os.fsencode(src), os.fsencode(dest), 0x00000004)  # RENAME_EXCL
+        flag = 2 if exchange else 4  # RENAME_SWAP / RENAME_EXCL
+        arguments = (os.fsencode(src), os.fsencode(dest), flag)
         types = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
     elif sys.platform.startswith("linux"):
         rename = getattr(libc, "renameat2", None)
-        arguments = (-100, os.fsencode(src), -100, os.fsencode(dest), 1)  # AT_FDCWD/NOREPLACE
+        flag = 2 if exchange else 1  # RENAME_EXCHANGE / RENAME_NOREPLACE
+        arguments = (-100, os.fsencode(src), -100, os.fsencode(dest), flag)  # AT_FDCWD
         types = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
     else:
         rename = None
     if rename is None:
-        raise OSError(errno.ENOTSUP, "exclusive file publication is unavailable", dest)
+        raise OSError(errno.ENOTSUP, "requested atomic rename is unavailable", dest)
     rename.argtypes = types
     rename.restype = ctypes.c_int
     if rename(*arguments) != 0:
@@ -649,6 +656,145 @@ class ExpectedRevision:
             raise RevisionChanged(path, observed)
 
 
+class DocumentRecoveryRequired(Exception):
+    """已发布或系统可能已移动原件，不能报「原文件完好」或自动重试。"""
+
+
+def _reserve_recovery_file(parent: Path) -> Path:
+    """排他占名，崩溃后即使原文在这里，也不匹配可回收的 PID 临时文件。"""
+    import tempfile
+
+    fd, name = tempfile.mkstemp(prefix="recover-", suffix=".bak", dir=parent)
+    os.close(fd)
+    return Path(name)
+
+
+def _replace_with_backup(src: Path, dest: Path, retained: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+    replace.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+    )
+    replace.restype = wintypes.BOOL
+    if not replace(str(dest), str(src), str(retained), 0, None, None):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _exchange_document(src: Path, dest: Path) -> Path:
+    """返回刚才被换下来的那份。只在文档锁内用于已有文件的受保护更新。"""
+    if sys.platform != "win32":
+        _posix_rename(src, dest, exchange=True)
+        return src
+
+    try:
+        retained = _reserve_recovery_file(dest.parent)
+    except OSError as exc:
+        raise AtomicWriteError("write_failed", f"准备暂存失败：{_why(exc)}", dest) from exc
+    try:
+        _replace_with_backup(src, dest, retained)
+    except OSError as exc:
+        # ReplaceFileW 的 1177 (ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) 表示原件
+        # 已被移到备份名。既不能当成占用重试，也不能把备份当成空占位清理。
+        if getattr(exc, "winerror", None) == 1177:
+            raise DocumentRecoveryRequired() from exc
+        _discard(retained)
+        raise
+    return retained
+
+
+def _regular_document(path: Path) -> bool:
+    info = path.lstat()
+    return stat.S_ISREG(info.st_mode) and not (
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    )
+
+
+def _settle_document(retained: Path, path: Path, original: str, data: bytes) -> None:
+    """只丢弃确认为原基线或本次写入的副本。恢复最多一次，不能覆盖后来的第三方版本。"""
+    try:
+        regular = _regular_document(retained)
+        displaced = existing_revision(retained) if regular else None
+        if displaced == original:
+            retained.unlink()
+            return
+        # 另一程序比本次更新抢先了。若又有人写入，保留被换下的版本，不能再抢回文件名。
+        if not _regular_document(path) or path.read_bytes() != data:
+            raise DocumentRecoveryRequired()
+        if not regular and sys.platform == "win32":
+            raise DocumentRecoveryRequired()
+        later = _exchange_document(retained, path)
+        if not _regular_document(later) or later.read_bytes() != data:
+            raise DocumentRecoveryRequired()
+        later.unlink()
+    except OSError as exc:
+        raise DocumentRecoveryRequired() from exc
+    if not regular:
+        raise RevisionUnreadable()
+    raise RevisionChanged(path, displaced)
+
+
+def _update_document(tmp: Path, path: Path, expected: ExpectedRevision, data: bytes) -> None:
+    """换下来的内容才是发布当刻的事实。发布后出错不得进入占用重试。"""
+    assert expected.value is not None
+    if sys.platform != "win32":
+        # 交换成功后原件会出现在 src 处。先把我们自己的临时文件改成安全保留的名字。
+        try:
+            src = _reserve_recovery_file(path.parent)
+            try:
+                os.replace(tmp, src)
+            except OSError:
+                _discard(src)
+                raise
+        except OSError as exc:
+            _discard(tmp)
+            raise AtomicWriteError("write_failed", f"准备暂存失败：{_why(exc)}", path) from exc
+        tmp = src
+    try:
+        try:
+            if not _regular_document(path):
+                raise RevisionUnreadable()
+        except FileNotFoundError:
+            raise RevisionChanged(path, None) from None
+        except OSError as exc:
+            raise RevisionUnreadable() from exc
+        expected.check(path)
+    except (RevisionUnreadable, RevisionChanged):
+        _discard(tmp)
+        raise
+    try:
+        retained = _exchange_document(tmp, path)
+    except (AtomicWriteError, DocumentRecoveryRequired):
+        _discard(tmp)
+        raise
+    except FileNotFoundError as exc:
+        _discard(tmp)
+        raise RevisionChanged(path, expected.observe(path)) from exc
+    except OSError as exc:
+        _discard(tmp)
+        raise AtomicWriteError("replace_failed", f"替换失败：{_why(exc)}", path) from exc
+    # 目录同步失败同样不能授权重放。尤其不能盖掉「另有外部版本待恢复」的提示。
+    problem = None
+    try:
+        _settle_document(retained, path, expected.value, data)
+    except (RevisionUnreadable, RevisionChanged, DocumentRecoveryRequired) as exc:
+        problem = exc
+    try:
+        _fsync_dir(path.parent)
+    except AtomicWriteError as exc:
+        if isinstance(problem, DocumentRecoveryRequired):
+            raise problem from exc
+        raise
+    if problem is not None:
+        raise problem
+
+
 def write_document_bytes(path: Path, data: bytes, expected: ExpectedRevision | None) -> None:
     """调用方持文档锁。新建排他发布，更新紧挨替换前重核基线。"""
     if expected is None:
@@ -661,12 +807,7 @@ def write_document_bytes(path: Path, data: bytes, expected: ExpectedRevision | N
             raise RevisionChanged(path, expected.observe(path)) from exc
         return
     tmp = _stage_bytes(path, data, None)
-    try:
-        expected.check(path)
-    except BaseException:
-        _discard(tmp)
-        raise
-    _publish_staged(tmp, path)
+    _update_document(tmp, path, expected, data)
 
 
 def write_json(

@@ -53,8 +53,9 @@ export interface SaveIssue {
    * - `io`：写盘本身失败（磁盘满、权限、后端不可达）
    * - `stale`：另一个标签页存了更新的版本（后端 `stale_write`）
    * - `external`：磁盘上那份不是我上次读到/写出的那份（后端 `external_change`）
+   * - `recovery`：恢复时还有并发改写，需先另存，再确认保留下来的版本
    */
-  kind: 'io' | 'stale' | 'external'
+  kind: 'io' | 'stale' | 'external' | 'recovery'
   docId: string
   /** 磁盘上那份的摘要（`external` / `stale`）；拿不到时为 null */
   disk?: DiskDocumentSummary | null
@@ -79,6 +80,8 @@ export const isStaleWrite = (err: unknown) =>
   err instanceof ApiError && err.status === 409 && err.body.code === 'stale_write'
 export const isExternalChange = (err: unknown) =>
   err instanceof ApiError && err.status === 409 && err.body.code === 'external_change'
+export const isRecoveryRequired = (err: unknown) =>
+  err instanceof ApiError && err.status === 409 && err.body.code === 'document_recovery_required'
 
 export type SaveTrigger = 'manual' | 'autosave'
 export type SaveOutcome = 'ok' | 'conflict' | 'failed'
@@ -172,7 +175,7 @@ export function conflictIssue(id: string, err: unknown): SaveIssue {
   // 覆盖前如果又被改了一次，那次仍然会 409。
   const revision = typeof body.revision === 'string' ? body.revision : null
   return {
-    kind: isExternalChange(err) ? 'external' : 'stale',
+    kind: isRecoveryRequired(err) ? 'recovery' : isExternalChange(err) ? 'external' : 'stale',
     docId: id,
     disk: disk ?? (revision ? ({ revision } as DiskDocumentSummary) : null),
   }
@@ -396,7 +399,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
         const conflict =
           err instanceof PendingConflict
             ? err.issue
-            : isStaleWrite(err) || isExternalChange(err)
+            : isStaleWrite(err) || isExternalChange(err) || isRecoveryRequired(err)
               ? conflictIssue(id, err)
               : null
         // 旧文档在请求期间可能已切走，此时前台不再显示它的冲突。

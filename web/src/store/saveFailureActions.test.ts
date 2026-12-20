@@ -23,8 +23,8 @@ const revisionOf = (body: string) => `r${body.length}-${[...body].reduce((a, c) 
 
 const autosave = new Map<string, string>()
 const projectFiles = new Map<string, string>()
-let autosavePut: 200 | 409 | 500 | 'external' = 200
-let layoutPost: 200 | 500 = 200
+let autosavePut: 200 | 409 | 500 | 'external' | 'recovery' = 200
+let layoutPost: 200 | 500 | 'recovery' = 200
 let layoutPosts = 0
 /** 每次自动保存 PUT 的尝试（不论成败） */
 const putAttempts: string[] = []
@@ -39,6 +39,7 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     attempts.push((init?.method ?? 'GET') + ' ' + id)
     if (init?.method === 'PUT') {
       putAttempts.push(id)
+      if (autosavePut === 'recovery') return new Response(JSON.stringify({ code: 'document_recovery_required', error: 'x' }), { status: 409 })
       if (autosavePut === 'external') return new Response(JSON.stringify({ code: 'external_change', error: 'x', revision: 'r-disk' }), { status: 409 })
       if (autosavePut === 409) return new Response(JSON.stringify({ code: 'stale_write', error: 'x' }), { status: 409 })
       if (autosavePut === 500) return new Response('{"error":"disk full"}', { status: 500 })
@@ -53,6 +54,7 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const lay = u.pathname.match(/^\/api\/layouts\/([^/]+)$/)
   if (lay && init?.method === 'POST') {
     layoutPosts += 1
+    if (layoutPost === 'recovery') return new Response(JSON.stringify({ code: 'document_recovery_required', error: 'x' }), { status: 409 })
     if (layoutPost === 500) return new Response('{"error":"permission denied"}', { status: 500 })
     const name = decodeURIComponent(lay[1])
     projectFiles.set(name, String(init.body))
@@ -186,6 +188,31 @@ describe('「重试保存」绑定失败的那份排版', () => {
     expect(autosave.size).toBe(0)
     expect(statusText()).toContain('切换了排版')
   })
+})
+
+it('恢复过程中再次有人写入，自动保存和手动保存都保留冲突并提供另存出口', async () => {
+  edit('theirs')
+  await saveNow()
+  const original = autosave.get('d_fail')
+  autosavePut = 'recovery'
+  edit('mine')
+  await saveNow()
+  expect(s().saveState).toBe('conflict')
+  expect(s().saveIssue?.kind).toBe('recovery')
+  expect(statusText()).toContain('recover-*.bak')
+  expect(actionLabel()).toBe('存成副本')
+  const before = putAttempts.length
+  await runManualSave()
+  expect(putAttempts).toHaveLength(before)
+  expect(statusText()).toContain('recover-*.bak')
+  expect(actionLabel()).toBe('存成副本')
+  autosavePut = 200
+  ui().statusAction!.run()
+  await vi.waitFor(() => {
+    expect(s().documentId).not.toBe('d_fail')
+    expect(ids(autosave.get(s().documentId))).toContain('mine')
+  })
+  expect(autosave.get('d_fail')).toBe(original)
 })
 
 describe('自动保存被另一个窗口的新版挡下（stale）→「存成副本」', () => {
@@ -341,6 +368,25 @@ describe('⌘S 保存', () => {
 })
 
 describe('写进项目文件失败 →「重试保存」', () => {
+  it.each([true, false])('项目恢复失败不重试，只允许原来的排版另存为，仍在原排版 %s', async (current) => {
+    setCurrentProjectId('pjA')
+    setProjectFile({ projectId: 'pjA', name: '排版一', file: 'tavottofile/排版一.json', revision: 'original', dirty: true })
+    layoutPost = 'recovery'
+    edit('mine')
+    await runManualSave()
+    expect(statusText()).toContain('recover-*.bak')
+    expect(actionLabel()).toContain('另存为')
+    expect(layoutPosts).toBe(1)
+    await runManualSave()
+    expect(layoutPosts).toBe(1)
+    const action = ui().statusAction!
+    if (!current) setCurrentProjectId('pjB')
+    action.run()
+    expect(ui().layoutOpen).toBe(current)
+    expect(layoutPosts).toBe(1)
+    useDocumentStore.setState({ projectConflict: null })
+  })
+
   it('提示带按钮；点下去用同一个保存上下文再写一次项目文件', async () => {
     setCurrentProjectId('pjA')
     setProjectFile({ projectId: 'pjA', name: '排版一', file: 'tavottofile/排版一.json', revision: null, dirty: true })

@@ -11,6 +11,7 @@ import type { CanvasData, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import {
   flushAutosave,
+  isProjectConflictActive,
   setProjectFile,
   startAutosave,
   useDocumentStore,
@@ -69,6 +70,7 @@ function seed(): void {
     dirty: false,
     saveState: 'clean',
     saveIssue: null,
+    projectConflict: null,
     projectFile: null,
     projectReadOnlyDoc: null,
     projectFolderMissingFor: null,
@@ -252,7 +254,7 @@ describe('开关开着：节奏', () => {
     flushAutosave()
     await settle()
     // 只记在 store 里让顶栏胶囊亮起，不弹任何对话框打断编辑（见 topBarSaveLabel 用例）
-    expect(s().projectConflict).toEqual({ docId: DOC_ID, base: 'old' })
+    expect(s().projectConflict).toEqual({ docId: DOC_ID, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'old' })
     edit(3)
     flushAutosave()
     await settle()
@@ -265,6 +267,50 @@ describe('开关开着：节奏', () => {
     await settle()
     expect(puts.at(-1)?.spec).toEqual({ name: '排版一', base: 'theirs' })
     expect(s().projectConflict).toBeNull()
+  })
+
+  it('项目文件还需确认恢复副本时，后续编辑只写本机，不自动重放项目写入', async () => {
+    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'original', dirty: false })
+    reply = { project_layout: { state: 'recovery_required', name: '排版一', base: 'original' } }
+    edit()
+    flushAutosave()
+    await settle()
+    expect(s().projectConflict).toEqual({ docId: DOC_ID, projectId: 'pj1', file: 'tavottofile/排版一.json', base: 'original', recovery: true })
+    edit(3)
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toBeNull()
+    expect(s().saveState).toBe('saved')
+    writeProjectFile(DOC_ID, { projectId: 'pj1', name: '副本', file: 'tavottofile/副本.json', revision: 'original', dirty: false })
+    edit(4)
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: '副本', base: 'original' })
+    expect(s().projectConflict).toBeNull()
+  })
+
+  it('切走后才收到项目恢复冲突，只在原文档和原文件恢复保存时重新显示', async () => {
+    const binding = { projectId: 'pj1', name: '旧稿', file: 'tavottofile/旧稿.json', revision: 'late', dirty: false }
+    setProjectFile(binding)
+    let release!: () => void
+    gateNext = new Promise<void>((resolve) => { release = resolve })
+    replyQueue = [{ project_layout: { state: 'recovery_required', name: binding.name, base: binding.revision } }]
+    edit()
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toEqual({ name: binding.name, base: binding.revision })
+    useDocumentStore.setState({ documentId: 'other', projectFile: null, loadSeq: s().loadSeq + 1 })
+    release()
+    await settle()
+    expect(isProjectConflictActive(s())).toBe(false)
+    seed()
+    setProjectFile(binding)
+    edit(4)
+    flushAutosave()
+    await settle()
+    expect(puts.at(-1)?.spec).toBeNull()
+    expect(isProjectConflictActive(s())).toBe(true)
+    expect(s().projectConflict?.recovery).toBe(true)
   })
 
   it('只读：记下这份、顶栏说一句灰字；下一次写成就清', async () => {

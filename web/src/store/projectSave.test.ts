@@ -362,7 +362,7 @@ describe('始终保存（后端开着「自动保存写进项目」）：⌘S �
   it('写进项目撞上外部修改还悬着：⌘S 进冲突岔口（写回绑定文件拿 409），不开命名小框', async () => {
     projectFiles.set('排版一', '{"theirs":1}')
     bind({ revision: 'stale' })
-    useDocumentStore.setState({ projectConflict: { docId: 'd_save', base: 'stale' } })
+    useDocumentStore.setState({ projectConflict: { docId: 'd_save', projectId: 'pjA', file: 'tavottofile/排版一.json', base: 'stale' } })
     edit('t1')
     await runManualSave()
     expect(useUiStore.getState().layoutOpen).toBe(true)

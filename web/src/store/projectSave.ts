@@ -14,6 +14,7 @@
 import { msg } from '@/i18n'
 import { mergeAgentAdditions, mergeableAgentAdditions } from '@/lib/agentMerge'
 import { ApiError, REVISION_ABSENT, backendErrorText, saveLayout, type DiskDocumentSummary } from '@/lib/api'
+import { isRecoveryRequired } from '@/lib/autosave/diskWriter'
 import { rememberLayoutRevision } from '@/lib/layoutRevision'
 import { readProjectFile } from '@/lib/projectFile'
 import {
@@ -21,6 +22,8 @@ import {
   prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave,
   captureFigureSnapshotSave,
   getWindowHold,
+  isProjectConflictActive,
+  markProjectConflict,
   markProjectFolderMissing,
   mergeSavedDocumentSources,
   projectFileSnapshot,
@@ -28,7 +31,7 @@ import {
   useDocumentStore,
 } from './documentStore'
 import { reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
-import { AUTOSAVE_FAILURE_OWNER, retrySaveAction } from './saveFailureActions'
+import { AUTOSAVE_FAILURE_OWNER, reportProjectRecovery, retrySaveAction } from './saveFailureActions'
 import { useUiStore } from './uiStore'
 import { emitLayoutSaved } from '@/lib/layoutSaved'
 import { captureMoment } from '@/lib/timelineCheckpoint'
@@ -120,6 +123,11 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     reportSaveSkipped(ctx)
     return false
   }
+  const state = useDocumentStore.getState()
+  if (state.projectConflict?.recovery && isProjectConflictActive(state)) {
+    reportProjectRecovery(ctx)
+    return false
+  }
   const ui = useUiStore.getState()
   const edited = projectFileSnapshot()
   let intent: Awaited<ReturnType<typeof prepareProjectFileSave>> = null
@@ -161,6 +169,11 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     return true
   } catch (e) {
     await cancelProjectFileSave(intent)
+    if (isRecoveryRequired(e)) {
+      if (stillCurrent(ctx)) markProjectConflict(ctx.documentId, binding.projectId, binding, true)
+      reportProjectRecovery(ctx)
+      return false
+    }
     // 项目文件夹被改名 / 挪走（B4）：不是冲突、也不是可重试的失败。编辑还在本机槽位；顶栏给「重新选择文件夹」
     // （自动展开一次），这里不再另弹一条提示——同一件事只留一处
     if (e instanceof ApiError && e.status === 409 && e.body.code === 'project_folder_missing') {

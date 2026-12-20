@@ -609,6 +609,9 @@ def classify_write_failure(exc: BaseException, *, platform: str | None = None) -
     """一次写盘失败是 `read_only`（换位置 / 改权限，重试不会变好）、`transient`（杀毒软件 / 另一个进程占着，稍后会好）
     还是 `other`。**Windows 上 EACCES / 共享冲突是瞬时的**：杀毒软件扫描、同步盘、另一个进程短暂占着文件，
     都会让 `os.replace` 报「拒绝访问」，把它判成只读会让用户的项目被无故降级成本机存储。"""
+    if isinstance(exc, atomicio.AtomicWriteError) and exc.code == "dir_fsync_failed":
+        # 目录项已可见。重放整笔保存可能再写一次正文，还可能误认上次写入是外部冲突。
+        return "other"
     plat = platform or sys.platform
     cause = exc.__cause__ if exc.__cause__ is not None else exc
     code = getattr(cause, "errno", None)
@@ -635,13 +638,14 @@ def write_retrying(
     stem: str,
     data: bytes | dict,
     *,
+    expected: atomicio.ExpectedRevision,
     doc_id: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
-    """`write()`，瞬时失败退避重试；确实只读 / 其它失败原样抛出（调用方用 `classify_write_failure` 分档）。"""
+    """瞬时失败后仍以最初看过的正文为准。重新定位到的内容不能成为授权覆盖的新基线。"""
     for delay in (*RETRY_DELAYS, None):
         try:
-            return write(store, stem, data, doc_id=doc_id)
+            return write(store, stem, data, doc_id=doc_id, expected=expected)
         except (
             OSError
         ) as exc:  # 含 `AtomicWriteError`，也含暂存目录 `mkdir` 直接抛的 PermissionError

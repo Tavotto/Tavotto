@@ -372,6 +372,7 @@ export function SaveStateLabel() {
   const bound = useActiveProjectFile()
   // 自动保存写进项目时撞上外部修改、还没裁决：胶囊说「别处有改动」，点它 = ⌘S（进冲突岔口），不弹窗打断编辑
   const projectConflict = useDocumentStore(isProjectConflictActive)
+  const projectRecovery = useDocumentStore((s) => s.projectConflict?.recovery)
   const projectOpen = useProjectStore((s) => !!s.project?.open) && currentProjectId() !== null
   // 「始终保存」（ADR 0211 第二期 PR 3）：开着项目、后端开着「自动保存写进项目」时，保存状态里不再有「未存进项目」，⌘S 是起名字。
   // 只有后端把开关关了（应急回退）才保留改造前的几句
@@ -442,6 +443,7 @@ export function SaveStateLabel() {
   )
 
   if (!issue && projectConflict) {
+    const explanation = projectRecovery ? t('backend.document_recovery_required', { ns: 'errors' }) : title
     return (
       <span data-save-state data-save-destination="project" data-save-shown="conflict" className="flex min-w-0 shrink items-center">
         <button
@@ -449,7 +451,7 @@ export function SaveStateLabel() {
           data-doc-status-pill="project_conflict"
           data-tone="warn"
           aria-label={t('topbar.issueAria', { status: t('topbar.saveConflict') })}
-          title={`${t('topbar.saveConflict')} · ${title}`}
+          title={`${t('topbar.saveConflict')} · ${explanation}`}
           onClick={() => void runStatusSave()}
           className={cn(
             'inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
@@ -720,7 +722,9 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
     return (
       <>
         {head(
-          t(saveIssue?.kind === 'stale' ? 'docBanner.conflictStale' : 'docBanner.conflictExternal'),
+          saveIssue?.kind === 'recovery'
+            ? t('backend.document_recovery_required', { ns: 'errors' })
+            : t(saveIssue?.kind === 'stale' ? 'docBanner.conflictStale' : 'docBanner.conflictExternal'),
           hasDiskSummary(saveIssue?.disk) ? <ConflictDetail disk={saveIssue?.disk} /> : undefined,
         )}
         {row(<ConflictActions onAction={close} />)}

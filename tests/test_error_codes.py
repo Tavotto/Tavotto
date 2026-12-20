@@ -638,6 +638,7 @@ USER_VISIBLE_CODES = {
     "external_change": set(),
     "layout_outside_project": set(),
     "layout_read_only": set(),
+    "document_recovery_required": set(),
     "revision_unreadable": set(),
     "registry_reload_failed": {"reason"},
     "project_closed": set(),

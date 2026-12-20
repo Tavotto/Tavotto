@@ -102,7 +102,7 @@ describe('顶栏保存状态', () => {
     setCurrentProjectId('pj1')
     act(() => {
       setProjectFile(binding, id)
-      useDocumentStore.setState({ projectConflict: { docId: id, base: 'old' } })
+      useDocumentStore.setState({ projectConflict: { docId: id, projectId: 'pj1', file: binding.file, base: 'old' } })
     })
     const pill = () => host.querySelector<HTMLButtonElement>('[data-doc-status-pill="project_conflict"]')
     expect(pill()?.textContent).toBe('别处有改动')

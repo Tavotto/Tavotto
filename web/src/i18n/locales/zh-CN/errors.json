@@ -296,6 +296,7 @@
     "report_failed": "投稿前检查报告无法生成。图文件不受影响。",
     "report_missing_payload": "请求生成投稿前检查报告，但没有可写的内容。图文件不受影响。",
     "report_write_failed": "投稿前检查报告无法写入。图文件不受影响。",
+    "document_recovery_required": "保存时文件又有变化。请先把当前编辑存成副本，再检查原文件夹中的 recover-*.bak 备份。",
     "revision_unreadable": "磁盘上的这份文件读不出来（没有读取权限，或被其他程序占用），无法确认它的内容，这次没有写入。改动仍在本机；恢复读取权限后再保存。",
     "runtime_asset_has_no_original_artifact": "运行时素材没有原始图文件，无法写回。磁盘上有同名文件时，请从素材库写回。",
     "runtime_asset_unknown": "运行时素材没有记录：{{id}}。重新运行该脚本即可重新建立关联；若它来自带参数的运行，请用原参数重新运行。",

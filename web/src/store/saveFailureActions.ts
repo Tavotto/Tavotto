@@ -13,6 +13,7 @@ import { msg } from '@/i18n'
 import { saveCopyHere } from './docWindow'
 import { captureConflictTarget, captureDocumentLoad, reloadFromDisk, saveNow, useDocumentStore } from './documentStore'
 import { feedbackStatusAction } from './failureExit'
+import { stillCurrent, type SaveContext } from './saveContext'
 import { useUiStore, type StatusAction } from './uiStore'
 
 /** 这类 toast 的主人：换项目时不清，但按钮点下去能认出「是不是自己那一条」 */
@@ -105,6 +106,13 @@ export function retryAutosaveAction(docId: string = useDocumentStore.getState().
 export function reportAutosaveFailure(detail: { id?: string; reason?: string } | undefined): void {
   const reason = detail?.reason
   const docId = detail?.id ?? useDocumentStore.getState().documentId
+  if (reason === 'recovery') {
+    useUiStore.getState().setStatus(msg('backend.document_recovery_required', undefined, 'errors'), 'error', {
+      owner: AUTOSAVE_FAILURE_OWNER,
+      action: saveCopyAction(docId),
+    })
+    return
+  }
   const conflict = reason === 'stale' || reason === 'external'
   useUiStore.getState().setStatus(
     msg(
@@ -127,4 +135,18 @@ export function reportAutosaveFailure(detail: { id?: string; reason?: string } |
             : retryAutosaveAction(docId),
     },
   )
+}
+
+/** 项目文件的恢复冲突不应再提交同一笔。切换项目或改绑后，此按钮只能收掉自己的提示。 */
+export function reportProjectRecovery(ctx: SaveContext): void {
+  const action: StatusAction = {
+    label: msg('docBanner.saveAs', undefined, 'workspace'),
+    run: () => {
+      clearOwn(AUTOSAVE_FAILURE_OWNER, action)
+      if (stillCurrent(ctx)) useUiStore.getState().setLayoutOpen(true, 'save')
+    },
+  }
+  useUiStore.getState().setStatus(msg('backend.document_recovery_required', undefined, 'errors'), 'error', {
+    owner: AUTOSAVE_FAILURE_OWNER, action,
+  })
 }

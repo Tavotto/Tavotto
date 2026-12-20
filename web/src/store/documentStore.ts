@@ -585,6 +585,14 @@ export function onDocumentPersisted(fn: PersistedListener): () => void {
   }
 }
 
+interface ProjectConflict {
+  docId: string
+  projectId: string
+  file: string | null
+  base: string
+  recovery?: true
+}
+
 interface DocumentState {
   /** 当前激活画布的活跃编辑态（schema 2 形状；画布编辑代码只认它） */
   doc: FigureDocument
@@ -637,7 +645,7 @@ interface DocumentState {
    * **只走顶栏胶囊**（「别处有改动」），不弹对话框打断编辑；用户点胶囊或按 ⌘S 才进 ⌘S 同一个冲突岔口。
    * 绑定的修订号变了（裁决完）它就不再成立，顶栏据此自己熄灭。与 `saveState` 正交：本机槽位照常写。
    */
-  projectConflict: { docId: string; base: string } | null
+  projectConflict: ProjectConflict | null
   /**
    * 写进项目连着失败（后端判 `busy` / `failed` / `refused`，两次以上）的文档（PR 3）：本机槽位存着，但项目里那份没写成——
    * 不能再说「已保存」。顶栏落到现有的「保存失败」档（带重试 = 再存一次）；下一次写成就清。单次瞬时失败（Windows 杀毒软件占着
@@ -2127,7 +2135,22 @@ const disk = createDiskWriter({
 /* -------------------------------------------------------------------------- */
 
 /** 冲突裁决悬而未决的文档 → 当时的基线（绑定的修订号，没有 = ''）：基线没变就不再带着它去撞 */
-const projectConflictBase = new Map<string, string>()
+const projectConflictBase = new Map<string, ProjectConflict>()
+const projectConflictKey = (id: string, pj: string) => JSON.stringify([pj, id])
+
+function showProjectConflict(conflict: ProjectConflict): void {
+  const state = useDocumentStore.getState()
+  if (state.documentId === conflict.docId && currentProjectId() === conflict.projectId && state.projectConflict !== conflict) {
+    useDocumentStore.setState({ projectConflict: conflict })
+  }
+}
+
+function clearProjectConflict(id: string, pj: string): void {
+  projectConflictBase.delete(projectConflictKey(id, pj))
+  const shown = useDocumentStore.getState().projectConflict
+  if (shown?.docId === id && shown.projectId === pj) useDocumentStore.setState({ projectConflict: null })
+}
+
 /** 每份文档写进项目连着失败了几次（成功 / 只读 / 冲突清零；`skipped` 不算） */
 const projectWriteFailures = new Map<string, number>()
 const PROJECT_FAILURES_BEFORE_ERROR = 2
@@ -2169,21 +2192,33 @@ function cancelProjectTimers(): void {
 function projectWriteSpecFor(id: string, pj: string | null): ProjectWriteSpec | null {
   if (!projectWriteEnabled() || pj === null || getWindowHold()) return null
   const binding = bindingForProject(readProjectFile(id), pj)
-  const stuck = projectConflictBase.get(id)
+  const stuck = projectConflictBase.get(projectConflictKey(id, pj))
   // 冲突岔口还没裁决（绑定的基线没动）：不再带着旧基线去撞，编辑照常进本机槽位
-  if (stuck !== undefined && stuck === (binding?.revision ?? '')) return null
-  if (stuck !== undefined) {
-    projectConflictBase.delete(id)
-    if (useDocumentStore.getState().projectConflict?.docId === id) useDocumentStore.setState({ projectConflict: null })
+  if (stuck && sameProjectVersion(stuck, pj, binding)) {
+    // 回执可能在文档切走后才到达。重新打开时，拦写和提示必须一起恢复。
+    showProjectConflict(stuck)
+    return null
   }
+  if (stuck) clearProjectConflict(id, pj)
   return binding ? { name: binding.name, ...(binding.revision ? { base: binding.revision } : {}) } : {}
 }
 
-/** 写进项目撞上的外部修改此刻还悬着吗（顶栏胶囊与 ⌘S 共用这一个判据）：绑定的基线没动 = 还没裁决 */
-export function isProjectConflictActive(
-  s: { projectConflict: { docId: string; base: string } | null; documentId: string; projectFile: ProjectFileBinding | null },
-): boolean {
-  return s.projectConflict?.docId === s.documentId && (s.projectFile?.revision ?? '') === s.projectConflict.base
+/** 内容相同的两个文件可以有同一修订号。冲突只属于原项目、原文件和原基线。 */
+function sameProjectVersion(conflict: ProjectConflict, pj: string | null, binding: ProjectFileBinding | null): boolean {
+  return conflict.projectId === pj && conflict.file === (binding?.file ?? null) && conflict.base === (binding?.revision ?? '')
+}
+
+export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict' | 'documentId' | 'projectFile'>): boolean {
+  const pj = currentProjectId()
+  return s.projectConflict?.docId === s.documentId && sameProjectVersion(s.projectConflict, pj, bindingForProject(s.projectFile, pj))
+}
+
+export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
+  const conflict: ProjectConflict = {
+    docId: id, projectId: pj, file: binding?.file ?? null, base: binding?.revision ?? '', ...(recovery ? { recovery: true } : {}),
+  }
+  projectConflictBase.set(projectConflictKey(id, pj), conflict)
+  showProjectConflict(conflict)
 }
 
 /** 记下「这个项目的文件夹不在原位了」（保存 / 自动保存撞上 `project_folder_missing`）：顶栏据此给出口 */
@@ -2241,8 +2276,7 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
       { projectId: pj, name: result.name, file: result.file, revision: result.revision, dirty: behind },
       id,
     )
-    projectConflictBase.delete(id)
-    if (useDocumentStore.getState().projectConflict?.docId === id) useDocumentStore.setState({ projectConflict: null })
+    clearProjectConflict(id, pj)
     if (useDocumentStore.getState().projectReadOnlyDoc === id) useDocumentStore.setState({ projectReadOnlyDoc: null })
     return
   }
@@ -2250,11 +2284,15 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     useDocumentStore.setState({ projectReadOnlyDoc: id })
     return
   }
-  if (result.state === 'external_change' && typeof result.revision === 'string') {
-    const base = bindingForProject(readProjectFile(id), pj)?.revision ?? ''
-    projectConflictBase.set(id, base)
+  const recovery = result.state === 'recovery_required'
+  if (recovery || result.state === 'external_change') {
+    if (pj === null) return
+    const binding = bindingForProject(readProjectFile(id), pj)
+    // 从判冲突到收回执之间可能已经另存或改绑。旧回执不能把新文件的保存堵住。
+    if (binding && binding.name !== result.name) return
+    if (result.base !== undefined && result.base !== (binding?.revision ?? null)) return
     // 只亮顶栏胶囊，不弹对话框（用户可能正在编辑）；裁决在用户点胶囊 / ⌘S 时进 `writeOnce` 的冲突岔口
-    useDocumentStore.setState({ projectConflict: { docId: id, base } })
+    markProjectConflict(id, pj, binding, recovery)
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
 }

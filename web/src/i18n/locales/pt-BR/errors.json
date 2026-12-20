@@ -295,6 +295,7 @@
     "report_failed": "Não foi possível gerar o relatório da verificação pré-submissão. Seus arquivos de imagem não foram afetados.",
     "report_missing_payload": "Um relatório da verificação pré-submissão foi solicitado, mas não havia conteúdo para incluir nele. Seus arquivos de imagem não foram afetados.",
     "report_write_failed": "Não foi possível gravar o relatório da verificação pré-submissão. Seus arquivos de imagem não foram afetados.",
+    "document_recovery_required": "O arquivo mudou durante o salvamento. Salve uma cópia das alterações e confira os backups recover-*.bak na pasta original.",
     "revision_unreadable": "Não é possível ler o arquivo no disco (sem permissão de leitura ou em uso por outro programa), por isso o conteúdo dele não pôde ser verificado e nada foi gravado. Suas alterações continuam preservadas neste computador — salve novamente quando o arquivo puder ser lido.",
     "runtime_asset_has_no_original_artifact": "Esta figura gerada em execução não tem um arquivo original para gravar as alterações. Se houver um arquivo com o mesmo nome no disco, grave a partir desse material da biblioteca.",
     "runtime_asset_unknown": "Esta figura gerada em execução não está registrada: {{id}} — execute o script novamente para restabelecer o vínculo (com os mesmos argumentos, se ela veio de uma execução com argumentos)",

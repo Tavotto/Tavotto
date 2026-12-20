@@ -397,3 +397,55 @@ test('A 保存等待项目确认期间切到 B 的恢复稿，旧确认不能让
     release()
   }
 })
+
+test('恢复时再次改写，保留磁盘原稿并把画布编辑存成独立副本', async ({ app, page }) => {
+  const { baseURL } = await app()
+  await page.goto(baseURL)
+  await waitForDocumentReady(page)
+  const first = await newBlank(page)
+  const path = '/api/autosave/' + encodeURIComponent(first)
+  const { default: pj } = await (await page.request.get(baseURL + '/api/projects')).json() as { default: string }
+  expect(pj).toBeTruthy()
+  const url = baseURL + path + '?pj=' + encodeURIComponent(pj)
+  const external = {
+    schema: 3, project: { id: first, name: 'Outside save' },
+    canvases: [{ id: 'c1', name: 'Original', page: { w: 225, h: 110 }, objects: [], guides: [] }],
+    activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
+  }
+  // 只注入保存的 409。原稿写入、改名保存、新文件读取和画布移交都走真实服务。
+  let puts = 0
+  let original: Buffer | undefined
+  await page.route((u) => u.pathname === path, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    if (++puts === 1) {
+      const seeded = await page.request.put(url + '&base_revision=absent', { data: external })
+      expect(seeded.ok()).toBe(true)
+      original = await (await page.request.get(url)).body()
+    }
+    await route.fulfill({ status: 409, json: { code: 'document_recovery_required', error: 'controlled' } })
+  })
+  await addOne(page, 'Fig2_correlation.pdf')
+  await expect.poll(() => puts).toBe(1)
+  await expect(page.locator('[data-doc-status-pill="conflict"]')).toBeVisible()
+  const notice = page.locator('[data-toast-layout][data-state="open"]').filter({ hasText: 'recover-*.bak' })
+  const save = notice.locator('[data-toast-action]')
+  await expect(save).toHaveText(/存成副本|Save a copy/)
+  // 空白排版还没有项目文件绑定，分叉应进入独立的本机槽位。
+  const saved = page.waitForResponse((r) => {
+    const name = new URL(r.url()).pathname
+    return r.request().method() === 'PUT' && /^\/api\/autosave\/[^/]+$/.test(name) && name !== path && r.ok()
+  }, { timeout: 30_000 })
+  await save.click()
+  const stored = new URL((await saved).url())
+  const copyId = decodeURIComponent(stored.pathname.split('/').pop()!)
+  expect(copyId).not.toBe(first)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))).toBe(copyId)
+  const copy = await page.request.get(baseURL + stored.pathname + '?pj=' + encodeURIComponent(pj))
+  expect(copy.ok()).toBe(true)
+  expect((await copy.json()).canvases[0].objects[0].fileId).toBe('Fig2_correlation.pdf')
+  await waitForDocumentReady(page)
+  await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1)
+  expect(puts).toBe(1)
+  expect(original).toBeDefined()
+  expect(await (await page.request.get(url)).body()).toEqual(original)
+})

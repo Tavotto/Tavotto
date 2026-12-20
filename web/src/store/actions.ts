@@ -114,7 +114,7 @@ import { writeBoundProjectFile } from './projectSave'
 import { deferWhileWindowHeld } from './documentRestore'
 import { alwaysSavedEnabled } from '@/lib/autosaveProject'
 import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
-import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './saveFailureActions'
+import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, reportAutosaveFailure, reportProjectRecovery, retrySaveAction } from './saveFailureActions'
 import { useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
@@ -977,6 +977,10 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   }
   if (reportSaveTrouble(state, ctx)) return
   if (ctx.pj !== null && isProjectConflictActive(cur)) {
+    if (cur.projectConflict?.recovery) {
+      reportProjectRecovery(captureSaveContext())
+      return
+    }
     // 写进项目撞上的外部修改还悬着：用户按 ⌘S 就是在要这个裁决（用冲刷之后的绑定，不是按下那一刻的）
     const now = captureSaveContext()
     if (now.file) {
@@ -1011,6 +1015,10 @@ export async function saveLayoutForScriptWrite(): Promise<boolean> {
 function reportSaveTrouble(state: SaveState, ctx: SaveContext): boolean {
   const ui = useUiStore.getState()
   if (state === 'conflict') {
+    if (useDocumentStore.getState().saveIssue?.kind === 'recovery') {
+      reportAutosaveFailure({ id: ctx.documentId, reason: 'recovery' })
+      return true
+    }
     // 先裁决哪一版是对的：「重新加载」取回磁盘那版（本窗口的编辑进恢复槽位，不丢）
     ui.setStatus(msg('save.conflict', undefined, 'workspace'), 'error', {
       owner: AUTOSAVE_FAILURE_OWNER,

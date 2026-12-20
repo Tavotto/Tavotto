@@ -296,6 +296,7 @@
     "report_failed": "The pre-submission check report couldn’t be generated. Your image files are unaffected.",
     "report_missing_payload": "A pre-submission check report was requested but there was nothing to write into it. Your image files are unaffected.",
     "report_write_failed": "The pre-submission check report couldn’t be written. Your image files are unaffected.",
+    "document_recovery_required": "The file changed during saving. Save a copy of your edits, then check the original folder for recover-*.bak backups.",
     "revision_unreadable": "The file on disk can’t be read (no read permission, or another program is using it), so its contents couldn’t be checked and nothing was written. Your changes are still kept on this computer — save again once the file is readable.",
     "runtime_asset_has_no_original_artifact": "This runtime figure has no original file to write back to. If a same-named file is on disk, write back from that library asset.",
     "runtime_asset_unknown": "This runtime figure isn’t on record: {{id}} — run that script again to re-establish the link (with the same arguments, if it came from a run with arguments)",

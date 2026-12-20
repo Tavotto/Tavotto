@@ -453,7 +453,10 @@ def test_windows_transient_denial_is_retried_and_never_judged_read_only(monkeypa
     calls = []
     sleeps = []
 
-    def flaky(store, stem, data, *, doc_id=None):
+    baseline = atomicio.ExpectedRevision("initial")
+
+    def flaky(store, stem, data, *, doc_id=None, expected):
+        assert expected is baseline
         calls.append(1)
         if len(calls) < 3:
             raise atomicio.AtomicWriteError(
@@ -462,7 +465,9 @@ def test_windows_transient_denial_is_retried_and_never_judged_read_only(monkeypa
         return "rev"
 
     monkeypatch.setattr(layoutdir, "write", flaky)
-    assert layoutdir.write_retrying(tmp_path, "a", {}, sleep=sleeps.append) == "rev"
+    assert (
+        layoutdir.write_retrying(tmp_path, "a", {}, expected=baseline, sleep=sleeps.append) == "rev"
+    )
     assert sleeps == list(layoutdir.RETRY_DELAYS)
     exc = atomicio.AtomicWriteError("replace_failed", "d", Path("x"))
     exc.__cause__ = PermissionError(errno.EACCES, "d")
@@ -537,3 +542,146 @@ def test_real_read_only_store_directory_is_read_only_and_slot_survives(env, writ
     assert r.get_json()["project_layout"] == {"state": "read_only"}
     assert _slot("d1").is_file()
     assert not list(store.glob("*.tavotto"))
+
+
+@pytest.mark.parametrize("phase", ["before_write", "retry", "fsync"])
+def test_project_autosave_rechecks_the_original_version_on_publication(
+    phase, env, writer_on, monkeypatch
+):
+    client, project, headers = env
+    first = _put(client, headers, "d1", spec={}).get_json()["project_layout"]
+    path = layoutdir.locate(project / "tavottofile", first["name"]).read_path
+    assert path and atomicio.existing_revision(path) == first["revision"]
+    theirs = atomicio.dumps_json(_doc(name="外部", updated=88))
+    injected, calls = [], []
+    write, sync = layoutdir.write, atomicio.os.fsync
+
+    def other_editor():
+        assert m.engine_doclock.holds_lock()
+        path.write_bytes(theirs)
+        injected.append(path.read_bytes())
+
+    def compete(*args, **kwargs):
+        calls.append(True)
+        if not injected and phase != "fsync":
+            other_editor()
+            if phase == "retry":
+                raise OSError(errno.EBUSY, "brief")
+        return write(*args, **kwargs)
+
+    def during_sync(fd):
+        sync(fd)
+        if phase == "fsync" and not injected and list(path.parent.glob("layout.json.*.tmp")):
+            other_editor()
+
+    monkeypatch.setattr(layoutdir, "RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(layoutdir, "write", compete)
+    monkeypatch.setattr(atomicio.os, "fsync", during_sync)
+    reply = _put(
+        client,
+        headers,
+        "d1",
+        doc=_doc(objects=(OBJ, {**OBJ, "id": "mine"}), updated=2),
+        spec={"name": first["name"], "base": first["revision"]},
+        base_revision=atomicio.existing_revision(_slot("d1")),
+    )
+    assert injected == [theirs]
+    assert len(calls) == (2 if phase == "retry" else 1)
+    assert reply.status_code == 200
+    assert json.loads(_slot("d1").read_bytes())["updatedAt"] == 2
+    assert atomicio.existing_revision(_slot("d1")) == reply.get_json()["revision"]
+    out = reply.get_json()["project_layout"]
+    assert (out["state"], path.read_bytes() == theirs) == ("external_change", True)
+    assert out["revision"] == out["summary"]["revision"] == atomicio.revision_of(theirs)
+    assert out["summary"]["name"] == "外部"
+
+
+def test_project_autosave_does_not_replay_a_published_body(env, writer_on, monkeypatch):
+    client, project, headers = env
+    first = _put(client, headers, "d1", spec={}).get_json()["project_layout"]
+    path = layoutdir.locate(project / "tavottofile", first["name"]).read_path
+    assert path
+    calls = []
+    sync = atomicio._fsync_dir
+
+    def fail_once(directory):
+        if directory == path.parent:
+            calls.append(json.loads(path.read_bytes())["updatedAt"])
+            if len(calls) == 1:
+                raise atomicio.AtomicWriteError(
+                    "dir_fsync_failed", "controlled", path
+                ) from OSError(errno.EBUSY, "controlled")
+        return sync(directory)
+
+    monkeypatch.setattr(atomicio, "_fsync_dir", fail_once)
+    monkeypatch.setattr(layoutdir, "RETRY_DELAYS", (0, 0))
+    reply = _put(
+        client,
+        headers,
+        "d1",
+        doc=_doc(objects=(OBJ, {**OBJ, "id": "mine"}), updated=2),
+        spec={"name": first["name"], "base": first["revision"]},
+        base_revision=atomicio.existing_revision(_slot("d1")),
+    )
+    assert calls and calls[0] == 2
+    assert json.loads(_slot("d1").read_bytes())["updatedAt"] == 2
+    assert (len(calls), reply.status_code, reply.get_json()["project_layout"]["state"]) == (
+        1,
+        200,
+        "failed",
+    )
+
+
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_project_ambiguous_exchange_does_not_lose_the_recovery_notice(
+    sync_fails, env, writer_on, monkeypatch
+):
+    client, project, headers = env
+    first = _put(client, headers, "d1", spec={}).get_json()["project_layout"]
+    path = layoutdir.locate(project / "tavottofile", first["name"]).read_path
+    assert path and path.is_file()
+    early = atomicio.dumps_json(_doc(name="before", updated=88))
+    late = atomicio.dumps_json(_doc(name="after", updated=99))
+    exchange, sync = atomicio._exchange_document, atomicio._fsync_dir
+    publications, syncs = [], []
+
+    def compete(src, dest):
+        if dest != path:
+            return exchange(src, dest)
+        publications.append(True)
+        path.write_bytes(early)
+        retained = exchange(src, dest)
+        path.write_bytes(late)
+        return retained
+
+    def fail(directory):
+        if directory == path.parent:
+            syncs.append(True)
+            if sync_fails:
+                raise atomicio.AtomicWriteError(
+                    "dir_fsync_failed", "controlled", directory
+                ) from OSError(errno.EBUSY, "controlled")
+        sync(directory)
+
+    monkeypatch.setattr(atomicio, "_exchange_document", compete)
+    monkeypatch.setattr(atomicio, "_fsync_dir", fail)
+    reply = _put(
+        client,
+        headers,
+        "d1",
+        doc=_doc(name="my copy", updated=2),
+        spec={"name": first["name"], "base": first["revision"]},
+        base_revision=atomicio.existing_revision(_slot("d1")),
+    )
+    assert publications == [True] and syncs == [True]
+    assert reply.status_code == 200
+    assert reply.get_json()["revision"] == atomicio.existing_revision(_slot("d1"))
+    assert json.loads(_slot("d1").read_bytes())["updatedAt"] == 2
+    assert path.read_bytes() == late
+    (retained,) = path.parent.glob("recover-*.bak")
+    assert retained.read_bytes() == early
+    assert reply.get_json()["project_layout"] == {
+        "state": "recovery_required",
+        "name": first["name"],
+        "base": first["revision"],
+    }

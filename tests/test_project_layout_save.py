@@ -79,7 +79,7 @@ def test_bound_save_writes_into_the_project_and_reports_where(env):
 
 
 @pytest.mark.parametrize("directory", [False, True])
-@pytest.mark.parametrize("phase", ["freeze", "fsync", "before_receipt"])
+@pytest.mark.parametrize("phase", ["freeze", "fsync", "before_exchange", "before_receipt"])
 def test_project_save_competes_with_an_external_writer(directory, phase, env, monkeypatch):
     from tavotto.engine import layoutdir
 
@@ -92,7 +92,7 @@ def test_project_save_competes_with_an_external_writer(directory, phase, env, mo
     target = loc.read_path
     assert target is not None and atomicio.existing_revision(target) == base
     theirs = atomicio.dumps_json({**PD, "updatedAt": 99})
-    freeze, fsync, replace = m._freeze_document_sources, os.fsync, os.replace
+    freeze, fsync, exchange = m._freeze_document_sources, os.fsync, atomicio._exchange_document
     injected = []
 
     def interfere(at):
@@ -110,14 +110,17 @@ def test_project_save_competes_with_an_external_writer(directory, phase, env, mo
         if list(target.parent.glob(target.name + ".*.tmp")):
             interfere("fsync")
 
-    def after_replace(src, dst):
-        replace(src, dst)
+    def compete(src, dst):
+        if Path(dst) == target:
+            interfere("before_exchange")
+        retained = exchange(src, dst)
         if Path(dst) == target:
             interfere("before_receipt")
+        return retained
 
     monkeypatch.setattr(m, "_freeze_document_sources", after_freeze)
     monkeypatch.setattr(os, "fsync", during_sync)
-    monkeypatch.setattr(os, "replace", after_replace)
+    monkeypatch.setattr(atomicio, "_exchange_document", compete)
     reply = _save(client, "active", pj, doc={**PD, "updatedAt": 2}, base_revision=base)
     assert injected
     if phase == "before_receipt":

@@ -28584,9 +28584,25 @@ def document_summary(path: Path) -> dict | None:
     }
 
 
+@app.errorhandler(engine_atomicio.DocumentRecoveryRequired)
+def _document_recovery_required(_exc):
+    return jsonify(
+        {
+            "error": "保存时原文件又发生变化。请先另存当前编辑，再检查原目录的 recover-*.bak 文件。",
+            "code": "document_recovery_required",
+        }
+    ), 409
+
+
 @app.errorhandler(engine_atomicio.RevisionChanged)
 def _revision_changed(exc: engine_atomicio.RevisionChanged):
     return _external_change(exc.observed, exc.path)
+
+
+def _conflict_evidence(current: str | None, path: Path | None) -> dict:
+    """用户看到的摘要和随后可用于确认覆盖的修订号必须来自同一份内容。"""
+    summary = document_summary(path) if path is not None else None
+    return {"revision": summary["revision"] if summary is not None else current, "summary": summary}
 
 
 def _external_change(current: str | None, path: Path | None):
@@ -28597,13 +28613,11 @@ def _external_change(current: str | None, path: Path | None):
     （ADR 0024 §3c：**不是清空基线**——清空等于用户按一次覆盖就把这份文档的
     外部修改检测永久关掉了）。
     """
-    summary = document_summary(path) if path is not None else None
     return jsonify(
         {
             "error": "磁盘上的这份排版已被 Tavotto 之外的改动覆盖过",
             "code": "external_change",
-            "revision": summary["revision"] if summary is not None else current,
-            "summary": summary,
+            **_conflict_evidence(current, path),
         }
     ), 409
 
@@ -28645,7 +28659,8 @@ def _write_checked_document(
     """来源冻结、临时文件同步、退避期间外部程序仍可写，逐次复核原先看到的修订号。
 
     ADR 0140：只有带基线的单文件保存可在文档锁内重试未发布的占用失败。已有文件的
-    最后一次检查与系统替换之间仍有窗口。回执只认本次写入的字节，绝不读回路径。
+    最后一次检查与系统替换之间仍可写，原子交换后还要核对被换下来的文件。
+    回执只认本次写入的字节，绝不读回路径。
     """
     expected = engine_atomicio.ExpectedRevision(current)
     for attempt in range(5):
@@ -28901,6 +28916,14 @@ def _autosave_into_project(
     if target is None:
         return {"state": "refused"}
 
+    def conflict(current: str | None, path: Path | None) -> dict:
+        return {
+            "state": "external_change",
+            "name": stem,
+            "base": base,
+            **_conflict_evidence(current, path),
+        }
+
     def saved(revision: str) -> dict:
         result = {
             "state": "saved",
@@ -28936,17 +28959,16 @@ def _autosave_into_project(
                     # 对得上才算「这份还是我上次写的」
                     known = located.manifest.get("layout_revision")
                 if known is None or _revision_conflict(known, current):
-                    return {
-                        "state": "external_change",
-                        "name": stem,
-                        "revision": current,
-                        "summary": document_summary(located.read_path),
-                    }
+                    return conflict(current, located.read_path)
             if current is not None and located.read_path is not None:
                 # 内容没变（只有编辑时刻 `updatedAt` 在动：手动保存 / 离开页面 / 切文档的冲刷都会重发同一份）：不重写——
                 # 同步盘与 git 不该为没有变化的排版看到文件在动；修订号也就不被无谓地推进（否则刚读到修订号的另一处会撞上假冲突）
                 try:
-                    on_disk = engine_documents.loads_document(located.read_path.read_bytes())
+                    data = located.read_path.read_bytes()
+                    observed = engine_atomicio.revision_of(data)
+                    if observed != current:
+                        return conflict(observed, located.read_path)
+                    on_disk = engine_documents.loads_document(data)
                 except (OSError, ValueError):
                     on_disk = None
                 if engine_documents.requires_unsupported(on_disk):
@@ -28954,8 +28976,17 @@ def _autosave_into_project(
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)
-            revision = engine_layoutdir.write_retrying(store, stem, body, doc_id=doc_id)
+            revision = engine_layoutdir.write_retrying(
+                store, stem, body, doc_id=doc_id, expected=engine_atomicio.ExpectedRevision(current)
+            )
             return saved(revision)
+    except engine_atomicio.RevisionChanged as exc:
+        return conflict(exc.observed, exc.path)
+    except engine_atomicio.RevisionUnreadable:
+        return {"state": "failed"}
+    except engine_atomicio.DocumentRecoveryRequired:
+        # 本机槽位已成功，这条回执只属于项目里的副本。
+        return {"state": "recovery_required", "name": stem, "base": base}
     except engine_layoutsession.SessionStateUnavailable:
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:

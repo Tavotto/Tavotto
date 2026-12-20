@@ -586,17 +586,18 @@ def test_write_receipt_does_not_authorize_an_unseen_external_version(
     slot = kind == "autosave"
     target = m._autosave_path("own") if slot else tmp_path / "own.json"
     other = atomicio.dumps_json({**PD, "project": {"id": "p", "name": "another edit"}})
-    original = os.replace
+    original = atomicio._exchange_document
     written = []
 
     def interfere(src, dst):
-        original(src, dst)
+        retained = original(src, dst)
         if Path(dst) == target:
             written.append(target.read_bytes())
             if len(written) == 1:
                 replacement = tmp_path / "external.tmp"
                 replacement.write_bytes(other)
-                original(replacement, dst)
+                os.replace(replacement, dst)
+        return retained
 
     def save(revision, tick):
         doc = {**PD, "updatedAt": tick}
@@ -605,7 +606,7 @@ def test_write_receipt_does_not_authorize_an_unseen_external_version(
         return _save_as(client, "own", doc=doc, base_revision=revision)
 
     baseline = save(m.REVISION_ABSENT, 1).get_json()["revision"]
-    monkeypatch.setattr(os, "replace", interfere)
+    monkeypatch.setattr(atomicio, "_exchange_document", interfere)
     first = save(baseline, 2)
     assert first.status_code == 200 and len(written) == 1
     assert target.read_bytes() == other != written[0]
@@ -626,7 +627,7 @@ def test_verified_autosave_retries_only_a_busy_unchanged_slot(
     target = m._autosave_path("busy")
     old = target.read_bytes()
     theirs = atomicio.dumps_json({**PD, "updatedAt": 7})
-    original = os.replace
+    original = atomicio._exchange_document
     revision = atomicio.existing_revision
     attempts, waits = [], []
     lock = m._document_lock(target)
@@ -639,7 +640,7 @@ def test_verified_autosave_retries_only_a_busy_unchanged_slot(
                 error = PermissionError("controlled")
                 error.winerror = winerror
                 raise error
-        original(src, dst)
+        return original(src, dst)
 
     def backoff(seconds):
         assert lock.locked() and not attempts[-1].exists()
@@ -652,7 +653,7 @@ def test_verified_autosave_retries_only_a_busy_unchanged_slot(
             raise PermissionError("baseline no longer readable")
         return revision(path)
 
-    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(atomicio, "_exchange_document", replace)
     monkeypatch.setattr(atomicio.time, "sleep", backoff)
     monkeypatch.setattr(atomicio, "existing_revision", check)
     response = client.put(
@@ -790,18 +791,19 @@ def test_windows_autosave_recovers_when_reader_closes(client, monkeypatch):
     target = m._autosave_path("openhandle")
     held = target.open("rb")
     attempts = []
-    replace = os.replace
+    replace = atomicio._exchange_document
     wait = m.time.sleep
 
     def observe(src, dst):
         if Path(dst) != target:
             return replace(src, dst)
         try:
-            replace(src, dst)
+            retained = replace(src, dst)
         except PermissionError as exc:
             attempts.append(exc.winerror)
             raise
         attempts.append("ok")
+        return retained
 
     def release(seconds):
         if attempts and not held.closed:
@@ -810,7 +812,7 @@ def test_windows_autosave_recovers_when_reader_closes(client, monkeypatch):
         wait(seconds)
 
     with held:
-        monkeypatch.setattr(os, "replace", observe)
+        monkeypatch.setattr(atomicio, "_exchange_document", observe)
         monkeypatch.setattr(m.time, "sleep", release)
         response = client.put(
             f"/api/autosave/openhandle?base_revision={initial}", json={**PD, "updatedAt": 2}
@@ -1581,3 +1583,153 @@ def test_layout_listing_skips_entries_that_cannot_be_stat_ed(client, tmp_path, m
     body = resp.get_json()
     assert body["layouts"] == ["好的"]
     assert set(body["modified"]) == {"好的"}
+
+
+@pytest.mark.parametrize("kind", ["autosave", "save_as"])
+@pytest.mark.parametrize("change", ["replace", "in_place", "delete"])
+def test_external_change_after_final_check_survives(kind, change, client, tmp_path, monkeypatch):
+    """外部程序不持文档锁，在最后一次内容检查后、系统发布前动手。"""
+    slot = kind == "autosave"
+    target = m._autosave_path("late") if slot else tmp_path / "late.json"
+
+    def save(revision, tick):
+        doc = {**PD, "updatedAt": tick}
+        if slot:
+            return client.put(f"/api/autosave/late?base_revision={revision}", json=doc)
+        return _save_as(client, "late", doc=doc, base_revision=revision)
+
+    initial = save(m.REVISION_ABSENT, 1).get_json()["revision"]
+    external = atomicio.dumps_json({**PD, "updatedAt": 77})
+    expected = atomicio.revision_of(external) if change != "delete" else None
+    original = atomicio.ExpectedRevision.check
+    changed = []
+
+    def intervene(self, path):
+        original(self, path)
+        if path == target and not changed:
+            assert self.value == initial and m.engine_doclock.holds_lock()
+            if change == "replace":
+                src = tmp_path / "another-editor"
+                src.write_bytes(external)
+                os.replace(src, target)
+            elif change == "in_place":
+                target.write_bytes(external)
+            else:
+                target.unlink()
+            changed.append(atomicio.existing_revision(target))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(atomicio.ExpectedRevision, "check", intervene)
+        reply = save(initial, 2)
+    assert changed == [expected]
+    assert (reply.status_code, atomicio.existing_revision(target)) == (409, expected)
+    assert reply.get_json()["code"] == "external_change"
+    assert reply.get_json()["revision"] == expected
+    if expected is not None:
+        assert target.read_bytes() == external
+        assert reply.get_json()["summary"]["revision"] == expected
+    assert not list(target.parent.glob("*.bak"))
+    assert not list(target.parent.glob("*.tmp"))
+    accepted = save(expected or m.REVISION_ABSENT, 3)
+    assert accepted.status_code == 200
+    assert atomicio.existing_revision(target) == accepted.get_json()["revision"]
+    assert json.loads(target.read_bytes())["updatedAt"] == 3
+
+
+@pytest.mark.parametrize("phase", ["after_publish", "before_restore", "restore_busy", "read_error"])
+def test_second_conflict_retains_displaced_bytes_without_replay(phase, client, monkeypatch):
+    first = client.put("/api/autosave/three", json=PD).get_json()["revision"]
+    target = m._autosave_path("three")
+    before, later = [atomicio.dumps_json({**PD, "updatedAt": i}) for i in (77, 88)]
+    staged = []
+    exchange, existing = atomicio._exchange_document, atomicio.existing_revision
+    calls, waits = [], []
+
+    def intervene(src, path):
+        assert path == target and m.engine_doclock.holds_lock()
+        calls.append(True)
+        if len(calls) == 1:
+            staged.append(src.read_bytes())
+            assert json.loads(staged[0])["updatedAt"] == 2
+            target.write_bytes(before)
+            retained = exchange(src, path)
+            assert retained.read_bytes() == before
+            if phase == "after_publish":
+                target.write_bytes(later)
+            return retained
+        if phase == "restore_busy":
+            error = PermissionError("controlled")
+            error.winerror = 32
+            raise error
+        assert phase == "before_restore"
+        target.write_bytes(later)
+        return exchange(src, path)
+
+    def read(path):
+        if phase == "read_error" and path != target and calls:
+            raise PermissionError("controlled")
+        return existing(path)
+
+    monkeypatch.setattr(atomicio, "existing_revision", read)
+    monkeypatch.setattr(atomicio, "_exchange_document", intervene)
+    monkeypatch.setattr(atomicio.time, "sleep", waits.append)
+    response = client.put(f"/api/autosave/three?base_revision={first}", json={**PD, "updatedAt": 2})
+    assert (response.status_code, response.get_json()["code"]) == (
+        409,
+        "document_recovery_required",
+    )
+    assert str(target.parent) not in response.get_data(as_text=True)
+    assert len(calls) == (2 if phase in {"before_restore", "restore_busy"} else 1)
+    assert waits == []
+    files = list(target.parent.glob("recover-*.bak"))
+    assert len(files) == 1 and not list(target.parent.glob("*.tmp"))
+    assert atomicio.tmp_target(files[0].name) is None
+    assert not atomicio.reap_orphan_tmps(target.parent, now=10**11)
+    if phase == "after_publish":
+        assert (target.read_bytes(), files[0].read_bytes()) == (later, before)
+    elif phase == "before_restore":
+        assert (target.read_bytes(), files[0].read_bytes()) == (before, later)
+    else:
+        assert target.read_bytes() == staged[0]
+        assert files[0].read_bytes() == before
+
+
+def test_checked_document_without_exchange_does_not_overwrite_the_baseline(tmp_path, monkeypatch):
+    import errno
+
+    target = tmp_path / "文档.json"
+    target.write_bytes(b"first")
+    expected = atomicio.ExpectedRevision(atomicio.revision_of(b"first"))
+
+    def unavailable(_src, _dest):
+        raise OSError(errno.ENOTSUP, "controlled")
+
+    monkeypatch.setattr(atomicio, "_exchange_document", unavailable)
+    with pytest.raises(atomicio.AtomicWriteError) as exc:
+        atomicio.write_document_bytes(target, b"second", expected)
+    assert exc.value.code == "replace_failed"
+    assert target.read_bytes() == b"first"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_document_stat_failure_is_not_a_retryable_sharing_violation(client, monkeypatch):
+    initial = client.put("/api/autosave/recheck", json=PD).get_json()["revision"]
+    target = m._autosave_path("recheck")
+    old = target.read_bytes()
+    attempts, waits = [], []
+
+    def unknown(path):
+        attempts.append(path)
+        error = PermissionError("controlled")
+        error.winerror = 5
+        raise error
+
+    monkeypatch.setattr(atomicio, "_regular_document", unknown)
+    monkeypatch.setattr(atomicio.time, "sleep", waits.append)
+    reply = client.put(
+        f"/api/autosave/recheck?base_revision={initial}", json={**PD, "updatedAt": 2}
+    )
+    assert (attempts, waits) == ([target], [])
+    assert (reply.status_code, reply.get_json()["code"]) == (409, "revision_unreadable")
+    assert target.read_bytes() == old
+    assert not list(target.parent.glob("*.bak")) and not list(target.parent.glob("*.tmp"))
