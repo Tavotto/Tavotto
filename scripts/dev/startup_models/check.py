@@ -145,6 +145,34 @@ def cases():
     ]:
         yield "EditAttempt", tag, base | change, inv, "Settled", result
     base = dict(
+        Reserve=True,
+        ProtectChoice=True,
+        SettleFailure=True,
+        ObserverOnly=True,
+        GuardPost=True,
+        GuardProcess=True,
+        GuardRead=True,
+        RefreshReceipt=True,
+        KeepProgress=True,
+    )
+    inv = (
+        "OneTask UserChoice CommitStable StillPending ProgressSurvives "
+        "CurrentProcess CurrentRead OneRefresh"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("queue-twice", dict(Reserve=False), "OneTask"),
+        ("auto-overwrite", dict(ProtectChoice=False), "UserChoice"),
+        ("lost-event-undo", dict(ObserverOnly=False), "CommitStable"),
+        ("late-post", dict(GuardPost=False), "StillPending"),
+        ("retired-boot", dict(GuardProcess=False), "CurrentProcess"),
+        ("late-get", dict(GuardRead=False), "CurrentRead"),
+        ("receipt-no-refresh", dict(RefreshReceipt=False), "OneRefresh"),
+        ("lost-response", dict(KeepProgress=False), "ProgressSurvives"),
+        ("launch-stuck", dict(SettleFailure=False), "Settled"),
+    ]:
+        yield "BootstrapInstall", tag, base | change, inv, "Settled", result
+    base = dict(
         CheckAdmission=True,
         SeparateFlights=True,
         CheckCompletion=True,
