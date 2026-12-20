@@ -204,7 +204,7 @@ interface EnvState {
    */
   resetProject: () => void
   /** SSE 推进度时调用 */
-  onProgress: (p: { state: string; log: string; error: string | null }) => void
+  onProgress: (p: { state: string; log: string; error: string | null; boot?: string; attempt?: number }) => void
 }
 
 /** 「已改用你的环境」那条提示多久自己走（指针 / 焦点停在上面不走表，见 `NotificationRail`） */
@@ -267,6 +267,15 @@ type BootstrapState = keyof typeof BOOTSTRAP_RANK
 let bootstrapKnown: { boot?: string; attempt: number; state: BootstrapState } = { attempt: 0, state: 'idle' }
 /** 待定：点击那一刻已知的 attempt；null = 不在待定 */
 let pendingFloor: number | null = null
+// boot 是随机身份，不能比较大小。记住本页已经换下的进程，避免迟到的消息让它重新成为当前进程。
+const retiredBoots = new Set<string>()
+let installRequest = 0
+
+// 同一个页面首次得知进程身份时，已有的 GET / POST 可能仍属于另一个进程。
+function bootChangedInFlight(sent: string | undefined, reply: string | undefined): boolean {
+  return reply !== undefined && sent !== bootstrapKnown.boot && reply !== bootstrapKnown.boot
+}
+
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearPending(): void {
@@ -278,19 +287,22 @@ function clearPending(): void {
 /** 只给测试用：把模块级的 bootstrap 账本清零 */
 export function resetBootstrapForTests(): void {
   bootstrapKnown = { attempt: 0, state: 'idle' }
+  retiredBoots.clear()
+  installRequest++
   clearPending()
 }
 
 /**
- * bootstrap 快照的唯一入口。回 `adopted`（采用了新信息）与 `terminal`（这次采用让状态进入了终态）。
+ * bootstrap 快照的唯一入口。回 `stale`（不能采用这份环境）与 `terminal`（这次采用让状态进入了终态）。
  * `installing` = 已知状态是 running，或仍在待定。
  */
 function applyBootstrap(
   snap: { boot?: string; attempt?: number; state?: string; log?: string; error?: string | null },
   set: (p: Partial<EnvState>) => void,
-): { adopted: boolean; terminal: boolean } {
+): { stale: boolean; terminal: boolean } {
+  if (snap.boot !== undefined && retiredBoots.has(snap.boot)) return { stale: true, terminal: false }
   const state = snap.state as BootstrapState | undefined
-  if (!state || !(state in BOOTSTRAP_RANK)) return { adopted: false, terminal: false }
+  if (!state || !Object.hasOwn(BOOTSTRAP_RANK, state)) return { stale: false, terminal: false }
   const legacy = typeof snap.attempt !== 'number'
   const attempt = legacy ? bootstrapKnown.attempt : (snap.attempt as number)
   const known = bootstrapKnown
@@ -299,6 +311,7 @@ function applyBootstrap(
   // （点击发出去的那个进程已经没了）。第一次见到 boot 只是「学会它」，不算换了
   const newBoot = snap.boot !== undefined && known.boot !== undefined && snap.boot !== known.boot
   if (newBoot) {
+    retiredBoots.add(known.boot!)
     adopted = true
     clearPending()
   } else if (attempt > known.attempt) adopted = true
@@ -307,7 +320,12 @@ function applyBootstrap(
     const k = BOOTSTRAP_RANK[known.state]
     adopted = r > k || (r === k && state === 'running') // 终态锁定；running 的重复只收日志
   }
-  if (!adopted) return { adopted: false, terminal: false }
+  if (!adopted) {
+    // 第一次见到 idle 也要记住进程。相同终态可以带回更新的环境内容，倒退的快照连同环境一起丢弃。
+    const stale = !legacy && (attempt < known.attempt || state !== known.state)
+    if (!stale && known.boot === undefined && snap.boot !== undefined) bootstrapKnown = { ...known, boot: snap.boot }
+    return { stale, terminal: false }
+  }
   const wasTerminal = !newBoot && BOOTSTRAP_RANK[known.state] === 2 && attempt === known.attempt
   bootstrapKnown = { boot: snap.boot ?? known.boot, attempt, state }
   if (pendingFloor !== null) {
@@ -320,7 +338,7 @@ function applyBootstrap(
     ...(snap.log !== undefined ? { log: snap.log } : {}),
     ...(state === 'failed' && snap.error ? { log: snap.error } : {}),
   })
-  return { adopted: true, terminal }
+  return { stale: false, terminal }
 }
 
 /**
@@ -639,17 +657,20 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     // 再读的那份在路上又被写过就不落地——store 里已经是更晚到的事实
     for (let attempt = 0; attempt < 2; attempt++) {
       const seen = get().env
+      const boot = bootstrapKnown.boot
       try {
         const env = await fetchEngineEnvironment()
+        if (bootChangedInFlight(boot, env.boot)) return
         if (epoch !== projectEpoch) return // 响应里的 project 是发请求那个项目的
         if (get().env !== seen) {
           if (attempt === 0) continue
           return
         }
-        set({ env })
-        // 安装进度主要靠 SSE：断线期间丢了终态事件，`installing` 会永久为真——环境状态里的 `{ attempt, state }`
-        // 与 SSE 同一个入口、同一套规则（旧 / 同序的快照自动丢弃，不用在这里猜先后）
-        applyBootstrap(env, (p) => set(p))
+        // 进度和环境来自同一快照。先判时序，一起发布，防止进度没倒退但解释器被旧 GET 换回去。
+        let progress: Partial<EnvState> = {}
+        if (applyBootstrap(env, (p) => { progress = p }).stale) return
+        set({ env, ...progress })
+        if (epoch !== projectEpoch) return
         // 改指表的代次（ADR 0106 §五）：重连 / 页面恢复的补拉就是这一次刷新
         const g = env.project?.input_remap?.generation
         if (typeof g === 'number') get().noteInputRemapGeneration(g)
@@ -663,13 +684,27 @@ export const useEnvStore = create<EnvState>((set, get) => ({
 
   install: async () => {
     if (get().installing) return
+    const request = ++installRequest
+    const boot = bootstrapKnown.boot
     pendingFloor = bootstrapKnown.attempt
     set({ installing: true, log: '' })
     try {
       const res = await installEngineEnvironment()
-      // 响应本身就是一份快照（带新 attempt；终态响应立即应用）。老后端没有 attempt：待定留到观察到 running / 终态
-      // 或 30 s 兜底
-      applyBootstrap(res, (p) => set(p))
+      if (request !== installRequest) return
+      const { stale, terminal } = bootChangedInFlight(boot, res.boot)
+        ? { stale: true, terminal: false }
+        : applyBootstrap(res, (p) => set(p))
+      if (stale) {
+        // 这次点击只收到旧快照。若没有更新的事件接手，结束待定并核对当前状态。
+        if (pendingFloor !== null) {
+          clearPending()
+          set({ installing: bootstrapKnown.state === 'running' })
+          void get().refresh()
+        }
+        return
+      }
+      // POST 先于事件报终态，或安装前已经可用。与事件共用同一个终态判定，只补一次完整项目状态。
+      if (terminal || ('ok' in res && res.ok === true)) void get().refresh()
       if (pendingFloor !== null && typeof res.attempt === 'number') {
         // 响应带着 (boot, attempt)：它就是这次点击的结算。attempt 比点击时更大 = 开出了新的一次（上面已采用并解除）；
         // 没变 = 这次点击没开出新尝试（已经在跑 / 装不了）——按响应里的状态说话，待定到此为止，不再等一个永远不来的新 attempt
@@ -687,6 +722,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
         }, INSTALL_PENDING_TIMEOUT_MS)
       }
     } catch (e) {
+      // 另一轮点击，或事件 / GET 已经确认这轮的进度。传输失败不能把正在进行的安装改成失败。
+      if (request !== installRequest || pendingFloor === null) return
       clearPending()
       set({
         installing: false,
