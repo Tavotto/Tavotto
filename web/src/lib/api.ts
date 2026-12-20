@@ -3924,7 +3924,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         const label = (fields as Partial<ChartAxes>)[k]
         return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
       }
-      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'spatial_titles', 'band_end_labels', 'spatial_major_grid', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'spatial_titles', 'band_end_labels', 'spatial_major_grid', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
     })) return null
     axes[index] = { ...axes[index], ...fields }
   }

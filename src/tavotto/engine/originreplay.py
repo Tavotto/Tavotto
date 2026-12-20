@@ -708,6 +708,7 @@ class ArchivedPage:
             "line_frame",
             "inner_angular_axis",
             "tick_label_pad",
+            "date_tick_unit_pt",
             "named_ticks",
         ):
             if key in axis and key not in old_ax and key not in live_ax:

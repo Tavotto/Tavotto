@@ -182,6 +182,7 @@ export interface ChartAxes {
   bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
   line_frame?: ChartAxes['bar_frame']
   tick_label_pad?: { x?: number | (TickClearance & { anchor?: 'auto' }); y?: number | TickClearance }
+  date_tick_unit_pt?: number
   x_axis_at_y_min?: Record<'lower' | 'upper', { visible: boolean; linewidth: number; color: string; labels?: boolean }>
   y_axis_at_x_min?: ChartAxes['x_axis_at_y_min']
   rotation?: number
@@ -1220,6 +1221,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !ax.tick_marks || !Object.keys(ax.tick_marks).length
         || !['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric')) || 'depth_projection' in ax) return invalid()
     }
+    if ('date_tick_unit_pt' in ax && (
+      !isFiniteNumber(ax.date_tick_unit_pt) || ax.date_tick_unit_pt < 0.001 || ax.date_tick_unit_pt > 72
+      || (ax.calendar_ticks as ChartAxes['calendar_ticks'])?.x?.interval !== 'days'
+      || !ax.tick_geometry || !(ax.tick_marks as ChartAxes['tick_marks'])?.x_major || !ax.x_axis_at_y_min
+    )) return invalid()
     for (const key of ['minor_tick_length_ratio', 'secondary_minor_tick_length_ratio'] as const) {
       if (!(key in ax)) continue
       const ratios = ax[key]

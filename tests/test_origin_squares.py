@@ -14,14 +14,15 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
-from test_chart_native_api import NS, NUMBER, _render, project as native_project
+from tavotto.rendercore.svgfonts import REAL_FIRST_FAMILY, css_family
+from test_chart_native_api import NS, NUMBER, _element, _render, _values, project as native_project
 from test_origin_network import FIXTURES, UNIT, _style
 
 project = native_project
 
 
-def _compare_page(svg, expected):
-    root = ET.fromstring(svg)
+def _compare_page(rendered, expected):
+    root = ET.fromstring(rendered["svg"])
     assert list(map(float, root.get("viewBox").split())) == pytest.approx(
         [0, 0, 4016 * UNIT, 2216 * UNIT]
     )
@@ -59,13 +60,24 @@ def _compare_page(svg, expected):
             max(coords[::2]),
             max(coords[1::2]),
         ] == pytest.approx([v * UNIT for v in (*lo, *hi)], abs=UNIT)
+    # The Viewer names the requested face. Only the scale ticks use the worker's
+    # metric fallback. Check both the saved family and the complete SVG declaration.
+    ticks = _element(rendered, "axes_1.xticks")
+    tick_labels = set(root.find(".//*[@id='axes_1.xaxis']").iter(NS + "text"))
+    assert tick_labels
     for node, (value, x, y, advance, ink, height, face) in zip(
         root.iter(NS + "text"), expected["text"], strict=True
     ):
         style = _style(node)
         assert node.text == value
         assert style.get("fill", "#000000").lower() == "#" + ink
-        assert style["font-family"].strip("'") == face
+        family = css_family(face)
+        if node in tick_labels:
+            assert _values(ticks)["fontfamily"] == face
+            if ticks["face"] != face:
+                assert REAL_FIRST_FAMILY[ticks["face"]] == face
+                family += ", " + css_family(ticks["face"])
+        assert style["font-family"] == family
         assert float(style["font-size"].removesuffix("px")) == pytest.approx(
             -height * UNIT, abs=UNIT
         )
@@ -112,7 +124,7 @@ def test_periodic_table_shared_edit_save_and_reopen(project, case):
     assert all((s["x"], s["y"]) == ("Book1_A", "Book1_B") for s in layers)
     patches = list(page["overrides"])
     if case == "edited":
-        _compare_page(_render(client, chart, patches, file=fid)["svg"], reference["source"])
+        _compare_page(_render(client, chart, patches, file=fid), reference["source"])
         columns["Book1_A"][0] = 3
         columns["Book1_E"][0] = 2000
     elif case == "labels":
@@ -130,12 +142,10 @@ def test_periodic_table_shared_edit_save_and_reopen(project, case):
     if case in ("edited", "labels"):
         chart = bind(fid, chart, columns)
     hot = _render(client, chart, patches, file=fid)
-    _compare_page(hot["svg"], reference[case])
+    _compare_page(hot, reference[case])
     cid, cold = save_and_open(fid, page, chart, patches, hot)
     assert cold["chart"]["model"]["dataset"]["columns"] == columns
-    _compare_page(
-        _render(client, cold["chart"], cold["overrides"], file=cid)["svg"], reference[case]
-    )
+    _compare_page(_render(client, cold["chart"], cold["overrides"], file=cid), reference[case])
     if case == "labels":
         # The second save reuses old strings after the native pool has grown.
         restored = deepcopy(columns)
@@ -146,6 +156,6 @@ def test_periodic_table_shared_edit_save_and_reopen(project, case):
         final_id, final = save_and_open(cid, cold, chart, patches, hot)
         assert final["chart"]["model"]["dataset"]["columns"] == restored
         _compare_page(
-            _render(client, final["chart"], final["overrides"], file=final_id)["svg"],
+            _render(client, final["chart"], final["overrides"], file=final_id),
             reference["source"],
         )

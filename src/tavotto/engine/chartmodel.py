@@ -2835,6 +2835,15 @@ def _validate_tick_appearance(ax):
             or "depth_projection" in ax
         ):
             raise ChartModelError("chart_model_invalid", "invalid planar tick geometry")
+    if "date_tick_unit_pt" in ax and (
+        not 0.001 <= _finite(ax["date_tick_unit_pt"], "date tick unit") <= 72
+        or ax.get("calendar_ticks", {}).get("x", {}).get("interval") != "days"
+        or "tick_geometry" not in ax
+        or not isinstance(ax.get("tick_marks"), dict)
+        or "x_major" not in ax["tick_marks"]
+        or "x_axis_at_y_min" not in ax
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid date tick grid")
     for key in ("minor_tick_length_ratio", "secondary_minor_tick_length_ratio"):
         if key not in ax:
             continue

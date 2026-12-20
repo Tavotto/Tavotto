@@ -65,6 +65,10 @@ class DayTicks(ticker.Locator):
     def __call__(self):
         lo, hi = sorted(self.axis.get_view_interval())
         epoch, step = self.policy["unix_day"], self.step
+        # Editing the major interval replaces only the major locator. A
+        # midpoint remains relative to that live interval, also after undo.
+        if self.minor and isinstance(major := self.axis.get_major_locator(), DayTicks):
+            step = major.step
         day = calendar_day(lo, epoch)
         if day is None or calendar_day(hi, epoch) is None:
             raise ValueError("Date axis is outside the supported Gregorian calendar")

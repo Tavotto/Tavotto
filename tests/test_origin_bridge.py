@@ -297,6 +297,16 @@ def test_panel_strip_replays_shared_typography_and_fill_without_changing_categor
     )
     assert spec["colors"][2] == "#7345AC"
 
+    # A requested family must also survive on hosts that draw its metric substitute.
+    patches.append(dict(gid="axes_0.texts_0", prop="fontfamily", value="Times New Roman"))
+    changed = _render(client, panel["chart"], patches, file=asset)
+    for i in range(3):
+        assert _properties(changed, f"axes_0.texts_{i}")["fontfamily"] == "Times New Roman"
+    assert _properties(changed, "axes_0.xticks")["fontfamily"] == "Arial"
+    _, reopened = _save_reopen(client, asset, panel, patches, changed)
+    header = reopened["chart"]["model"]["series"][0]["bridge"]["panel_header"]
+    assert header["fontfamily"] == "Times New Roman"
+
 
 def _segments(rendered, index):
     root = ET.fromstring(rendered["svg"])
@@ -342,10 +352,13 @@ def test_boundary_pens_repeat_by_group_and_survive_regrouping_and_copy(project):
     hot = _render(client, panel["chart"], patches, file=asset)
     assert not _segments(hot, 0)
     assert _segments(hot, 1) == [[x, 195.96, x, 45] for x in (153.54, 256.44, 359.34, 462.24)]
-    assert _properties(hot, "axes_0.texts_3")["text"] == "G4"
+    added = _properties(hot, "axes_0.texts_3")
+    assert added["text"] == "G4"
+    assert added["fontfamily"] == "Arial"
     _, reopened = _save_reopen(client, asset, panel, patches, hot)
     strip = reopened["chart"]["model"]["series"][0]["bridge"]["panel_header"]
     assert strip["color"] == "#515785" and strip["fontsize"] == 11
+    assert strip["fontfamily"] == added["fontfamily"]
     bounds = reopened["chart"]["model"]["axes"][0]["bound_guides"]
     assert not bounds["x_start"]["visible"]
     assert bounds["x_end"] == dict(color="#154C65", linewidth=1.75, linestyle="--", visible=True)

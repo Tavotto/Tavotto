@@ -1724,6 +1724,24 @@ def _worksheet_cases(binding):
     del caption["number_format"]
     caption["end_label_column"] = "y1"
     yield case("grouped-horizontal-intervals", intervals, "ok", labeled)
+    dates = copy.deepcopy(intervals)
+    dates["axes"][0].update(
+        calendar_ticks=dict(
+            x=dict(unix_day=0, interval="days", label="mdy", midpoint=True, step_days=21)
+        ),
+        tick_marks=dict(x_major=dict(near=False, far=False, direction="out", width=1)),
+        tick_geometry=dict(length_scale=72 / 70),
+        date_tick_unit_pt=0.12,
+    )
+    yield case("grouped-date-grid", dates, "ok", labeled)
+    for key in ("calendar_ticks", "tick_geometry", "x_axis_at_y_min"):
+        invalid = copy.deepcopy(dates)
+        del invalid["axes"][0][key]
+        yield case("date-grid-missing-" + key, invalid, "chart_model_invalid", labeled)
+    for name, unit in (("zero", 0), ("boolean", True), ("large", 73)):
+        invalid = copy.deepcopy(dates)
+        invalid["axes"][0]["date_tick_unit_pt"] = unit
+        yield case("date-grid-" + name, invalid, "chart_model_invalid", labeled)
     for field, val in (
         ("gap_fraction", 1),
         ("colors", []),

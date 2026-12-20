@@ -2895,6 +2895,7 @@ def _plan_origin_page(body, project):
                             "line_frame",
                             "inner_angular_axis",
                             "tick_label_pad",
+                            "date_tick_unit_pt",
                             "named_ticks",
                         )
                         if prop not in ax and prop not in old_axes[key] and prop in native_axes[key]

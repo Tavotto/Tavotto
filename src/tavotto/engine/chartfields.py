@@ -97,6 +97,7 @@ AXES_KEYS = (
     "tick_divisors",
     "decimal_digits",
     "calendar_ticks",
+    "date_tick_unit_pt",
     "log_ticks",
     "minor_tick_length_ratio",
     "tick_geometry",

@@ -47,6 +47,22 @@ it('only previews a shared whole-point font on an existing group header', () => 
   expect(upgrade({ unknown: guides.x_start })).toBeNull()
 })
 
+it('only restores a missing date grid on an eligible schedule axis', () => {
+  const v = chartVectors.vectors.find(v => v.name === 'grouped-date-grid')!
+  const before = structuredClone({ model: v.model, binding: v.binding }) as unknown as PanelChartState
+  const axis = before.model.axes[0]
+  const preview = (unit: number) => originAxesLayoutEdit(new ApiError('preview', 409, {
+    code: 'origin_copy_axis_layout', params: { axes: { [axis.id]: { date_tick_unit_pt: unit } } },
+  }), before)
+  expect(preview(1)).toBeNull()
+  delete axis.date_tick_unit_pt
+  expect(preview(0.12)?.model.axes[0].date_tick_unit_pt).toBe(0.12)
+  expect(axis.date_tick_unit_pt).toBeUndefined()
+  expect(preview(0)).toBeNull()
+  delete axis.calendar_ticks
+  expect(preview(0.12)).toBeNull()
+})
+
 it('preserves existing tick owners when restoring the category row beneath a group header', () => {
   const vector = chartVectors.vectors.find(v => v.name === 'faceted-cumulative-bars')!
   const before = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState

@@ -667,6 +667,41 @@ def _anchor_bottom_ticks(axis, clearance):
         label.set_transform(spine + shift)
 
 
+def _anchor_date_ticks(axis, unit, scale):
+    """Place dates on the current lower bound, including after a Y reversal."""
+    from matplotlib.transforms import ScaledTranslation
+
+    from .chartmodel import device_font_em, tick_mark_arms
+
+    axis.get_majorticklabels()
+    ax = axis.axes
+    top = ax.yaxis.get_inverted()
+    spine = ax.get_xaxis_transform(which="tick2" if top else "tick1")
+    for tick in axis.get_major_ticks():
+        label = tick.label2 if top else tick.label1
+        if not label.get_visible() or not label.get_text() or label.get_rotation():
+            continue
+        # Viewer reserves 110% of one nominal arm even when the marks are
+        # hidden. Its device grid rounds the arm and the font cell separately.
+        length = tick.tick1line.get_markersize() / tick_mark_arms(tick.get_tickdir())
+        arm = round(1.1 * length * scale / unit)
+        size = label.get_fontsize()
+        ascent, descent = font_box(label)
+        if top:
+            # In Viewer 10.4 the top baseline also clears the internal
+            # leading and a measured 7.5% of the em beyond the fixed pad.
+            em = device_font_em(size, unit, scale)
+            leading = round(em * (ascent + descent - size) / size)
+            gap = round(tick.get_pad() / unit + 0.075 * em)
+            offset = arm + leading + gap
+        else:
+            offset = -(arm + math.floor((size - descent) / unit))
+        label.set_verticalalignment("baseline")
+        label.set_transform(
+            spine + ScaledTranslation(0, offset * unit / 72, ax.figure.dpi_scale_trans)
+        )
+
+
 def _place_top_xlabel(ax, axis, title, clearance, renderer):
     # The far-side labels have their own formatter but share the host locator.
     lo, hi = sorted(ax.xaxis.get_view_interval())
@@ -1235,6 +1270,7 @@ def render_scaffold(
     scale_title_gaps: dict | None = None,
     xlabel_clearances: dict | None = None,
     tick_clearances=(),
+    date_tick_units=(),
     ylabels: dict | None = None,
     top_xlabels=(),
     font_cells=None,
@@ -1799,6 +1835,8 @@ def render_scaffold(
         )
     for axis, positions, step in unlabelled_ticks:
         _extend_unlabelled_ticks(axis, positions, step)
+    for axis, unit in date_tick_units:
+        _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)

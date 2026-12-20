@@ -3677,7 +3677,7 @@ def _read_layer(
                 if factors:
                     ax.setdefault("tick_divisors", {}).update(factors)
             # Bottom numeric labels follow the physical tick arm on exchanged
-            # axes. The grouped interval date axis supplies its own fixed pad.
+            # axes. A grouped interval date axis has its own font and tick grid.
             if ax.get("rotation") or (
                 reader.native_title_alignment
                 and exchange_axes
@@ -4620,6 +4620,12 @@ def _read_layer(
                 raise OriginFormatError("Unsupported grouped interval label source")
             ax["y_category_column"] = x
             ax["tick_label_pad"] = {"x": 1.0}
+            if (
+                ax.get("calendar_ticks", {}).get("x", {}).get("interval") == "days"
+                and "x_axis_at_y_min" in ax
+                and "x_major" in ax.get("tick_marks", {})
+            ):
+                ax["date_tick_unit_pt"] = unit
             ax["bar_frame"] = _data_frame(layer)
             originfloating.add_grouped_intervals(
                 floating_plot.packet,

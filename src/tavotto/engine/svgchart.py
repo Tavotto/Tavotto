@@ -509,7 +509,7 @@ def _column_ticks(values, include_min):
     return ColumnTicks(values)
 
 
-def _layout_family(default):
+def _archived_layout_family(default):
     from matplotlib.font_manager import FontProperties
 
     from tavotto.rendercore.svgfonts import REAL_FIRST_FAMILY
@@ -925,6 +925,15 @@ def _scaffold_fragment(
     import matplotlib.figure
 
     from . import chartconnections, chartspatial
+
+    # A new group or tick starts with the layout defaults, before any edits.
+    # Use the edit path's full chain so writeback keeps the requested family
+    # and reopening a changed heading preserves glyph fallback as well.
+    layout_family = _archived_layout_family
+    if native and model.get("metric_compatible_fonts") is True:
+        from .bridgeboot import load_render_modules
+
+        layout_family = load_render_modules().overrides._family_chain
 
     figure_w, figure_h = (w_pt, h_pt) if native else (vb_w, vb_h)
     fig = matplotlib.figure.Figure(figsize=(figure_w / 72.0, figure_h / 72.0), dpi=72)
@@ -1707,7 +1716,7 @@ def _scaffold_fragment(
                 if header:
                     header = {
                         **header,
-                        "fontfamily": _layout_family(header["fontfamily"]),
+                        "fontfamily": layout_family(header["fontfamily"]),
                         "fontsize": header["fontsize"] / render_scale,
                     }
                 panel_groups[sr["axes"]] = (levels, header)
@@ -2121,7 +2130,7 @@ def _scaffold_fragment(
             if mark_geometry:
                 tick_geometries[getattr(edge, dim + "axis")] = mark_geometry
             if native and dim == "x" and (policy := ax_cfg.get("top_xlabel_layout")):
-                family = _layout_family(policy["fontfamily"])
+                family = layout_family(policy["fontfamily"])
                 title = ownership["text:" + policy["text"]]
                 title.set_fontfamily(family)
                 edge.tick_params(axis="x", which="major", labelfontfamily=family)
@@ -2259,13 +2268,13 @@ def _scaffold_fragment(
                 if name == "left_ylabel_layout" or anchor:
                     if "fontfamily" in policy:
                         getattr(ax, dim + "axis").label.set_fontfamily(
-                            _layout_family(policy["fontfamily"])
+                            layout_family(policy["fontfamily"])
                         )
                     if "tick_fontfamily" in policy:
                         ax.tick_params(
                             axis=dim,
                             which="major",
-                            labelfontfamily=_layout_family(policy["tick_fontfamily"]),
+                            labelfontfamily=layout_family(policy["tick_fontfamily"]),
                         )
     tick_length_ratios = {
         axes[key]: cfg["minor_tick_length_ratio"]
@@ -2460,6 +2469,11 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 for dim, pad in cfg.get("tick_label_pad", {}).items()
                 if isinstance(pad, dict)
+            ],
+            date_tick_units=[
+                (axes[key].xaxis, cfg["date_tick_unit_pt"])
+                for key, cfg in configs.items()
+                if "date_tick_unit_pt" in cfg
             ],
             xlabel_clearances={
                 axes[key]: cfg["xlabel_tick_clearance"]

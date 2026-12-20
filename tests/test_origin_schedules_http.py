@@ -341,6 +341,22 @@ def test_native_arrow_file_retains_clipping_at_a_cut_endpoint(project, clip):
     assert rgb.getpixel((1430, 1005)) == ((255, 255, 255) if clip else (26, 111, 223))
 
 
+def test_date_midpoints_follow_the_edited_interval_and_undo():
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcalendar, tickmodel
+
+    ax = Figure().subplots()
+    ax.set_xlim(0, 42)
+    policy = dict(unix_day=0, interval="days", label="mdy", step_days=21, midpoint=True)
+    chartcalendar.install(ax.xaxis, policy)
+    cfg = tickmodel.tick_cfg(ax, "x")
+    for step, expected in ((14, [7, 21, 35]), (None, [10.5, 31.5])):
+        cfg.update(major_mode="step" if step else None, major_step=step)
+        tickmodel.apply_tick_model(ax, "x")
+        assert list(ax.xaxis.get_minorticklocs()) == expected
+
+
 def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(project):
     client, _ = project
     source = Path(__file__).parent / "fixtures/origin/originlab/Gantt.opju"
@@ -354,7 +370,7 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
         result = response.get_json()
         return upload(read_origin_copy(result))
 
-    def inspect(hot, boxes, groups, dates, task, color):
+    def inspect(hot, boxes, groups, dates, task, color, baseline):
         root = ET.fromstring(hot["svg"])
         assert list(map(float, root.get("viewBox").split())) == pytest.approx([0, 0, 460.8, 345.6])
 
@@ -370,7 +386,7 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
         assert labels("axes_0.xticklabels_") == dates
         for i in range(len(dates)):
             label = root.find(f".//*[@id='axes_0.xticklabels_{i}']/{{*}}text")
-            assert float(label.get("y")) == pytest.approx(377 * 0.12, abs=0.16)
+            assert float(label.get("y")) == pytest.approx(baseline * 0.12, abs=0.16)
 
         assert labels("fig.texts_") == [task, *(f"item{i}" for i in range(2, 9))]
         for i, box in enumerate(boxes):
@@ -425,7 +441,21 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
         ["1/2/2017", "1/23/2017", "2/13/2017", "3/6/2017", "3/27/2017", "4/17/2017"],
         "item1",
         "#ef0000",
+        377,
     )
+    # The same baseline in Windows Viewer with a different date order.
+    serif = _render(
+        client,
+        chart,
+        [
+            *panel["overrides"],
+            dict(gid="axes_0.xticks", prop="fontfamily", value="Times New Roman"),
+            dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        ],
+        file=file,
+    )
+    date = ET.fromstring(serif["svg"]).find(".//*[@id='axes_0.xticklabels_0']/{*}text")
+    assert float(date.get("y")) == pytest.approx(363 * 0.12, abs=0.16)
     columns = copy.deepcopy(model["dataset"]["columns"])
     columns[group][4] = columns[group][0]
     columns[group] = ["First team" if s == "group1" else s for s in columns[group]]
@@ -440,6 +470,7 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
     patches = [
         *panel["overrides"],
         dict(gid="axes_0", prop="xlim", value=[2457759, 2457862]),
+        dict(gid="axes_0.xticks", prop="length", value=16),
         dict(gid=bars, prop="bar_thickness", value=0.45),
         dict(gid=bars, prop="edgecolor", value="#176BB1"),
         dict(gid=bars + ".bar_4", prop="facecolor", value="#813569"),
@@ -451,6 +482,7 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
         ["1/9/2017", "1/30/2017", "2/20/2017", "3/13/2017", "4/3/2017"],
         "Edited item",
         "#813569",
+        254,
     )
     inspect(hot, *changed)
     file, panel = save(file, panel, chart, patches, hot)
@@ -467,10 +499,13 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
     root = ET.fromstring(reversed_page["svg"])
     assert "stroke: #5b1279" in root.find(".//*[@id='axes_0.spine_bottom']/{*}path").get("style")
     first = root.find(".//*[@id='axes_0.xticklabels_0']/{*}text")
-    assert first.text == "1/9/2017" and float(first.get("y")) > 300
+    assert first.text == "1/9/2017"
+    assert float(first.get("y")) == pytest.approx(2759 * 0.12, abs=0.16)
     assert root.find(".//*[@id='axes_0.xticklabels_1']/{*}text").text == "1/23/2017"
-    _, cold = save(file, panel, chart, patches, reversed_page)
+    cold_id, cold = save(file, panel, chart, patches, reversed_page)
     assert cold["chart"]["model"]["axes"][0]["invert_y"] is False
+    replay = _render(client, cold["chart"], cold["overrides"], file=cold_id)
+    assert replay["svg"] == reversed_page["svg"]
     assert cold["chart"]["model"]["dataset"]["columns"] == columns
     assert cold["chart"]["model"]["axes"][0]["calendar_ticks"]["x"]["step_days"] == 14
 
@@ -577,6 +612,7 @@ def _check_archived_row_chart_layout(project, monkeypatch, *, schedule):
         result = reader(*args, **kwargs)
         result[1]["model"]["axes"][0].pop(field)
         if schedule:
+            result[1]["model"]["axes"][0].pop("date_tick_unit_pt")
             result[1]["model"]["series"][0]["grouped_intervals"].pop("labels_visible")
         return result
 
@@ -604,11 +640,12 @@ def _check_archived_row_chart_layout(project, monkeypatch, *, schedule):
     axis = chart["model"]["axes"][0]
     changes = error["params"]["axes"][axis["id"]]
     expected = (
-        {"clip_to_frame": False, "above_axes": True}
+        {"bar_frame": {"clip_to_frame": False, "above_axes": True}, "date_tick_unit_pt": 0.12}
         if schedule
-        else {dim: {"outward": 1.75, "inward": 1.125} for dim in ("x", "y")}
+        else {"tick_label_pad": {dim: {"outward": 1.75, "inward": 1.125} for dim in ("x", "y")}}
     )
-    assert changes == {field: expected}
+    assert changes == expected
+    assert (root / asset["id"]).read_bytes() == original_asset
     axis.update(changes)
     saved = save()
     assert saved.status_code == 201, saved.get_json()
@@ -617,6 +654,7 @@ def _check_archived_row_chart_layout(project, monkeypatch, *, schedule):
     cold = client.post("/api/assets/import?name=reopened.opju", data=raw).get_json()[
         "imported_chart"
     ]
-    assert cold["chart"]["model"]["axes"][0][field] == expected
+    for key, value in expected.items():
+        assert cold["chart"]["model"]["axes"][0][key] == value
     assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
     assert (root / asset["id"]).read_bytes() == original_asset
