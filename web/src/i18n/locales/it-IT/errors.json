@@ -295,7 +295,7 @@
     "report_failed": "Impossibile generare il rapporto di verifica pre-invio. I file delle immagini non sono interessati.",
     "report_missing_payload": "È stato richiesto un rapporto di verifica pre-invio, ma non c’era nulla da scrivere. I file delle immagini non sono interessati.",
     "report_write_failed": "Impossibile scrivere il rapporto di verifica pre-invio. I file delle immagini non sono interessati.",
-    "document_recovery_required": "Il file è cambiato durante il salvataggio. Salva una copia delle modifiche, poi controlla i backup recover-*.bak nella cartella originale.",
+    "document_recovery_required": "Non è stato possibile confermare il salvataggio del file. Salva una copia delle modifiche, poi controlla i backup recover-*.bak nella cartella originale.",
     "revision_unreadable": "Impossibile leggere il file su disco (permesso di lettura mancante o file in uso da un altro programma), quindi non è stato possibile verificarne il contenuto e non è stato scritto nulla. Le modifiche sono ancora conservate su questo computer: salva di nuovo quando il file sarà leggibile.",
     "runtime_asset_has_no_original_artifact": "Questa figura generata in esecuzione non ha un file originale in cui riportare le modifiche. Se su disco esiste un file con lo stesso nome, riporta le modifiche da quella risorsa della libreria.",
     "runtime_asset_unknown": "Questa figura generata in esecuzione non è registrata: {{id}}. Esegui di nuovo lo script per ristabilire il collegamento (con gli stessi argomenti, se proveniva da un’esecuzione con argomenti)",

@@ -295,7 +295,7 @@
     "report_failed": "無法產生投稿前檢查報告。您的影像檔案不受影響。",
     "report_missing_payload": "已要求產生投稿前檢查報告，但沒有可寫入的內容。您的影像檔案不受影響。",
     "report_write_failed": "無法寫入投稿前檢查報告。您的影像檔案不受影響。",
-    "document_recovery_required": "儲存時檔案又有變更。請先將目前的編輯存成副本，再檢查原資料夾中的 recover-*.bak 備份。",
+    "document_recovery_required": "無法確認檔案是否已儲存成功。請先將目前的編輯存成副本，再檢查原資料夾中的 recover-*.bak 備份。",
     "revision_unreadable": "無法讀取磁碟上的檔案（沒有讀取權限，或其他程式正在使用），因此無法確認其內容，也未寫入任何內容。您的變更仍保留在這部電腦上；待檔案可讀取後，請再儲存一次。",
     "runtime_asset_has_no_original_artifact": "此執行階段的圖沒有可寫回的原始檔案。如果磁碟上有同名檔案，請從素材庫中的該素材寫回。",
     "runtime_asset_unknown": "沒有此執行階段之圖的記錄：{{id}}。請重新執行該指令碼以重新建立連結（如果它來自帶有引數的執行，請使用相同的引數）",

@@ -295,7 +295,7 @@
     "report_failed": "No se pudo generar el informe de revisión previa al envío. Los archivos de imagen no se ven afectados.",
     "report_missing_payload": "Se solicitó un informe de revisión previa al envío, pero no había contenido que escribir en él. Los archivos de imagen no se ven afectados.",
     "report_write_failed": "No se pudo escribir el informe de revisión previa al envío. Los archivos de imagen no se ven afectados.",
-    "document_recovery_required": "El archivo cambió al guardarlo. Guarda una copia de los cambios y luego comprueba las copias de seguridad recover-*.bak en la carpeta original.",
+    "document_recovery_required": "No se pudo confirmar si se guardó el archivo. Guarda una copia de los cambios y luego comprueba las copias de seguridad recover-*.bak en la carpeta original.",
     "revision_unreadable": "No se puede leer el archivo del disco (no hay permiso de lectura u otro programa lo está usando), por lo que no se pudo comprobar su contenido y no se escribió nada. Los cambios se siguen conservando en este equipo; vuelva a guardar cuando el archivo pueda leerse.",
     "runtime_asset_has_no_original_artifact": "Esta figura generada en ejecución no tiene un archivo original en el que volcar los cambios. Si hay un archivo con el mismo nombre en el disco, vuelque los cambios desde ese recurso de la biblioteca.",
     "runtime_asset_unknown": "No hay ningún registro de esta figura generada en ejecución: {{id}}. Vuelva a ejecutar el script para restablecer el vínculo (con los mismos argumentos, si procedía de una ejecución con argumentos)",

@@ -28588,7 +28588,7 @@ def document_summary(path: Path) -> dict | None:
 def _document_recovery_required(_exc):
     return jsonify(
         {
-            "error": "保存时原文件又发生变化。请先另存当前编辑，再检查原目录的 recover-*.bak 文件。",
+            "error": "未能确认文件是否保存成功。请先另存当前编辑，再检查原目录的 recover-*.bak 文件。",
             "code": "document_recovery_required",
         }
     ), 409

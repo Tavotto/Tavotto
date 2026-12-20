@@ -295,7 +295,7 @@
     "report_failed": "Impossible de générer le rapport de contrôle avant soumission. Vos fichiers image ne sont pas concernés.",
     "report_missing_payload": "Un rapport de contrôle avant soumission a été demandé, mais il n’y avait rien à y écrire. Vos fichiers image ne sont pas concernés.",
     "report_write_failed": "Impossible d’écrire le rapport de contrôle avant soumission. Vos fichiers image ne sont pas concernés.",
-    "document_recovery_required": "Le fichier a changé pendant l’enregistrement. Enregistrez une copie de vos modifications, puis vérifiez les sauvegardes recover-*.bak dans le dossier d’origine.",
+    "document_recovery_required": "Impossible de confirmer l’enregistrement du fichier. Enregistrez une copie de vos modifications, puis vérifiez les sauvegardes recover-*.bak dans le dossier d’origine.",
     "revision_unreadable": "Impossible de lire le fichier sur le disque (autorisation de lecture manquante, ou fichier utilisé par un autre programme) ; son contenu n’a pas pu être vérifié et rien n’a été écrit. Vos modifications sont toujours conservées sur cet ordinateur — enregistrez de nouveau dès que le fichier sera lisible.",
     "runtime_asset_has_no_original_artifact": "Cette figure générée par le script n’a pas de fichier d’origine dans lequel reporter les modifications. Si un fichier du même nom se trouve sur le disque, effectuez le report depuis cette ressource de la bibliothèque.",
     "runtime_asset_unknown": "Cette figure générée par le script n’est pas enregistrée : {{id}} — exécutez de nouveau ce script pour rétablir le lien (avec les mêmes arguments, si elle provient d’une exécution avec arguments)",

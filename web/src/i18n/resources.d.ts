@@ -5308,7 +5308,7 @@ export default interface Resources {
       "dir_fsync_failed": "内容已写入，但系统暂时无法确认已落盘。关闭前请再保存一次。",
       "dir_missing": "目录不存在：{{path}}",
       "disk_full": "磁盘空间不足，本次未保存。请释放部分空间后重试。",
-      "document_recovery_required": "保存时文件又有变化。请先把当前编辑存成副本，再检查原文件夹中的 recover-*.bak 备份。",
+      "document_recovery_required": "未能确认文件是否保存成功。请先把当前编辑存成副本，再检查原文件夹中的 recover-*.bak 备份。",
       "document_requires_newer": "磁盘上的这份排版用到了更新版本的功能，这次没有覆盖它。升级后再继续编辑。",
       "dose_nonpositive": "剂量必须大于 0，0 或负数的行画不了。",
       "dual_axis_unsupported": "不支持左右两个纵轴，单位不同的量请分开成几个小图。",

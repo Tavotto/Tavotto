@@ -295,7 +295,7 @@
     "report_failed": "Der Bericht der Einreichungsprüfung konnte nicht erstellt werden. Ihre Bilddateien sind nicht betroffen.",
     "report_missing_payload": "Ein Bericht der Einreichungsprüfung wurde angefordert, es gab aber keine Inhalte dafür. Ihre Bilddateien sind nicht betroffen.",
     "report_write_failed": "Der Bericht der Einreichungsprüfung konnte nicht geschrieben werden. Ihre Bilddateien sind nicht betroffen.",
-    "document_recovery_required": "Die Datei hat sich beim Speichern geändert. Speichern Sie Ihre Änderungen als Kopie und prüfen Sie dann die Sicherungen mit dem Namen recover-*.bak im ursprünglichen Ordner.",
+    "document_recovery_required": "Es ist unklar, ob die Datei gespeichert wurde. Speichern Sie Ihre Änderungen als Kopie und prüfen Sie dann die Sicherungen mit dem Namen recover-*.bak im ursprünglichen Ordner.",
     "revision_unreadable": "Die Datei auf dem Datenträger kann nicht gelesen werden (keine Leseberechtigung oder von einem anderen Programm verwendet), daher konnte ihr Inhalt nicht geprüft werden und es wurde nichts geschrieben. Ihre Änderungen bleiben auf diesem Computer erhalten – speichern Sie erneut, sobald die Datei lesbar ist.",
     "runtime_asset_has_no_original_artifact": "Diese Laufzeitabbildung hat keine Originaldatei, in die zurückgeschrieben werden kann. Liegt eine gleichnamige Datei auf dem Datenträger, schreiben Sie über dieses Material in der Materialbibliothek zurück.",
     "runtime_asset_unknown": "Diese Laufzeitabbildung ist nicht erfasst: {{id}} – führen Sie das Skript erneut aus, um die Verknüpfung wiederherzustellen (mit denselben Argumenten, falls es mit Argumenten ausgeführt wurde)",
