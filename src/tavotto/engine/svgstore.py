@@ -205,7 +205,9 @@ def _read_file(path: Path, limit: int) -> bytes:
         opened = os.fstat(handle.fileno())
         if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
             raise ValueError("Figure snapshot file changed during open")
-        data = handle.read(limit + 1)
+        # BufferedReader may reserve the entire request up front. Keep the
+        # extra byte to detect growth even if the file shrinks before fstat.
+        data = handle.read(before.st_size + 1)
         after = os.fstat(handle.fileno())
     if len(data) != before.st_size or len(data) > limit or after.st_size != before.st_size:
         raise ValueError("Figure snapshot file changed during read")
