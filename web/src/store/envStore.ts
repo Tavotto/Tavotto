@@ -22,6 +22,7 @@ import {
   setProjectEnvironment,
   setProjectWorkdir,
   type EngineEnvironment,
+  type ProjectEnvironment,
   type EnvCandidate,
   type UserEnvironmentSource,
   type WorkdirConfirmation,
@@ -383,6 +384,72 @@ async function restaleProjectRenders(
   return true
 }
 
+type EnvironmentSetting = 'global' | 'project' | 'workdir'
+const writing = new Map<EnvironmentSetting, { reconcile: boolean }>()
+
+// 同一设置的被动刷新也会新建对象。它不能吞掉这次针对特定脚本的检查结果。
+function sameInterpreter(a: EngineEnvironment | null, b: EngineEnvironment | null): boolean {
+  return a?.python === b?.python && a?.source === b?.source &&
+    a?.project?.python === b?.project?.python && a?.project?.source === b?.project?.source &&
+    a?.project?.consent === b?.project?.consent &&
+    a?.project?.recommendation?.decision?.current_id === b?.project?.recommendation?.decision?.current_id
+}
+
+/** 全局解释器、项目解释器和运行目录各自按用户操作排序，但回包都包含整份项目快照。
+ * 另一项已经写过 / 引擎已换代时只补读，不用晚回的旧快照覆盖新选择。
+ * 写入不能撤回：早一次保存成功、后一次失败时也要读回实际设置，重新按它画图。 */
+async function writeEnvironment(
+  setting: EnvironmentSetting,
+  save: () => Promise<{ global: EngineEnvironment } | { project: ProjectEnvironment }>,
+  redraw = true,
+): Promise<boolean> {
+  const epoch = projectEpoch
+  const seen = useEnvStore.getState().env
+  const progress = bootstrapKnown
+  const mine = { reconcile: writing.get(setting)?.reconcile ?? false }
+  writing.set(setting, mine)
+  const reconcile = async () => {
+    if (await restaleProjectRenders(epoch, { retryEntry: true })) await useEnvStore.getState().refresh()
+  }
+  try {
+    const result = await save()
+    if (epoch !== projectEpoch) {
+      // 全局设置也影响新项目。只取当前项目的快照，不能采用响应里的旧项目。
+      if (setting === 'global') await useEnvStore.getState().refresh()
+      return false
+    }
+    const latest = writing.get(setting)
+    if (latest !== mine) {
+      if (latest) latest.reconcile = true
+      else await reconcile()
+      return false
+    }
+    let patch: Partial<EnvState> = {}
+    if (seen === useEnvStore.getState().env) {
+      if ('global' in result) {
+        const env = result.global
+        if (!bootChangedInFlight(progress.boot, env.boot) && !applyBootstrap(env, (p) => { patch = p }).stale)
+          patch.env = env
+      } else if (seen && progress === bootstrapKnown) {
+        patch.env = { ...seen, project: result.project }
+      }
+    }
+    if (patch.env) useEnvStore.setState(patch)
+    // 切换已提交：先撤掉旧画面的权威性，不让慢速补读给旧渲染留下回写窗口。
+    if ((redraw || mine.reconcile) && !(await restaleProjectRenders(epoch, { retryEntry: true }))) return false
+    if (!patch.env?.project && writing.get(setting) === mine) await useEnvStore.getState().refresh()
+    return epoch === projectEpoch && writing.get(setting) === mine
+  } catch (error) {
+    if (epoch !== projectEpoch || writing.get(setting) !== mine) return false
+    const code = error instanceof ApiError ? error.body?.code : undefined
+    if (mine.reconcile || code === 'environment_selection_changed' || code === 'environment_locked') await reconcile()
+    if (epoch !== projectEpoch || writing.get(setting) !== mine) return false
+    throw error
+  } finally {
+    if (writing.get(setting) === mine) writing.delete(setting)
+  }
+}
+
 export const useEnvStore = create<EnvState>((set, get) => ({
   env: null,
   checkingEnvironment: false,
@@ -609,13 +676,12 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   },
   revertAdoptedEnvironment: async () => {
     const epoch = projectEpoch
+    const notice = get().adoptedEnvironment
     const error = await get().setProjectPython(null)
     // 「改回」记在 A 上；切到 B 之后才回来的话，B 的提示与面板一个都不动
     if (epoch !== projectEpoch) return null
     if (error) return error
-    get().dismissAdoptedEnvironment()
-    // 后端已关掉本项目的会话；每个在用的面板都要按原来的环境重建（不只是失败的那些）
-    await restaleProjectRenders(epoch)
+    if (get().adoptedEnvironment === notice) get().dismissAdoptedEnvironment()
     return null
   },
 
@@ -735,18 +801,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   setPython: async (path) => {
     const epoch = projectEpoch
     try {
-      const env = await setEngineEnvironment(path)
-      // 全局解释器已经改了（它不属于哪个项目），但响应里带着发请求那个项目的 `project`，切过就不写它。
-      // 也不能就此丢掉（#606 第 4 条）：切项目时那次 refresh 可能比这次 PATCH 先回，B 显示的还是旧的全局
-      // 解释器——这里按**此刻的**项目重新问一次（refresh 自己按代际判，属于 B）
-      if (epoch !== projectEpoch) {
-        await get().refresh()
-        return null
-      }
-      set({ env })
-      // PATCH 的响应现在与 GET 同形（带 `project`）；老服务端没带的话整体替换会把
-      // 受管环境 / 工作目录那几行藏到下一次无关刷新——补一次 GET（Codex 评审 P2）
-      if (!env.project) await get().refresh()
+      await writeEnvironment('global', async () => ({ global: await setEngineEnvironment(path) }))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
@@ -758,35 +813,34 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   setProjectPython: async (path, module) => {
     const epoch = projectEpoch
     try {
-      const res = await setProjectEnvironment(path, module)
-      // A 的项目环境不写进 B 的 env（#605 评审 P1）；A 的错误也不在 B 上说
-      if (epoch !== projectEpoch) return null
-      // 项目那半边变了，全局状态里的 project 换成后端刚算出来的那份
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
+      await writeEnvironment('project', () => setProjectEnvironment(path, module))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
-      return e instanceof Error ? e.message : t('engine.setPythonFailed', { ns: 'errors' })
+      return e instanceof Error ? backendErrorText(e) : t('engine.setPythonFailed', { ns: 'errors' })
     }
   },
 
   checkEnvironment: async (opts) => {
     if (get().checkingEnvironment) return null
     const epoch = projectEpoch
+    const seen = get().env
+    const boot = bootstrapKnown.boot
+    const generation = get().probeResultsGeneration
+    const current = () =>
+      epoch === projectEpoch && boot === bootstrapKnown.boot &&
+      generation === get().probeResultsGeneration && sameInterpreter(seen, get().env)
     set({ checkingEnvironment: true })
     try {
       const res = await checkProjectEnvironment(opts)
-      // 检查结论属于发请求那个项目：A 的建议不摆到 B 上
-      if (epoch !== projectEpoch) return null
+      // 结论只属于原来的项目和解释器，不能把旧建议装到用户刚选好的环境上。
+      if (!current()) return null
       const env = get().env
       if (env?.project) set({ env: { ...env, project: { ...env.project, recommendation: res.recommendation } } })
       else await get().refresh()
       return null
     } catch (e) {
-      if (epoch !== projectEpoch) return null
-      return backendErrorText(e)
+      return current() ? backendErrorText(e) : null
     } finally {
       // 换了项目时清空已由 `resetProject` 做过；这里只收自己这一次
       if (epoch === projectEpoch) set({ checkingEnvironment: false })
@@ -804,14 +858,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   adoptCandidate: async (candidate, script, module) => {
     const epoch = projectEpoch
     try {
-      const res = await adoptEnvironmentCandidate(candidate, script, module)
-      // 采用记在 A 上；B 的环境状态、面板与建议一个都不动
-      if (epoch !== projectEpoch) return null
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
-      // 后端已关掉本项目的会话；每个在用的面板按新环境重建（成功画过的也可能是按旧环境画的）
-      await restaleProjectRenders(epoch)
+      await writeEnvironment('project', () => adoptEnvironmentCandidate(candidate, script, module))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
@@ -823,6 +870,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   },
 
   setWorkdirMode: async (mode, opts) => {
+    const epoch = projectEpoch
     const current = get().env?.project?.workdir?.mode ?? 'sandbox'
     // 「决定过」与「模式相同」是两件事：首开确认框里选「继续沙盒」时模式没变，但要把
     // 这个决定记下来（否则下一张图又问一遍）——那时 `confirmed` 为真，照样发 PATCH
@@ -843,21 +891,12 @@ export const useEnvStore = create<EnvState>((set, get) => ({
               confirmLabel: msg('engine.workdirConfirmOk', undefined, 'errors'),
             },
       )
-      if (!ok) return null
+      if (!ok || epoch !== projectEpoch) return null
     }
-    const epoch = projectEpoch
     try {
-      const res = await setProjectWorkdir(mode)
-      // 模式记在 A 上；B 的环境行、确认框、渲染重排、状态栏一个都不动
-      if (epoch !== projectEpoch) return null
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
-      if (epoch !== projectEpoch) return null
+      if (!(await writeEnvironment('workdir', () => setProjectWorkdir(mode), mode !== current))) return null
       set({ workdirConfirmation: null })
-      // cwd 改变会影响所有图：成功但缺数据的图也要重建，旧在途响应与捕获结果不能继续当权威。
-      // 只记下「继续当前目录」的决定时不作废成功图，仍由下面的门禁恢复接着跑。
-      if (mode !== current && !(await restaleProjectRenders(epoch, { retryEntry: true }))) return null
+      // 只确认当前目录也要恢复被门禁挡住的渲染。
       const { useRenderStore } = await import('@/store/renderStore')
       if (epoch !== projectEpoch) return null
       useRenderStore.getState().retryEnvironmentFailures()
@@ -878,6 +917,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   resetProject: () => {
     // 换代**排在清空与重取之前**：之前发出的请求作废，下面这次 refresh 属于新项目
     projectEpoch += 1
+    writing.clear()
     startupRead = null
     const env = get().env
     // 首开确认框属于旧项目：A 项目问的问题不能由 B 项目回答；已见的改指表代次也是旧项目的——
