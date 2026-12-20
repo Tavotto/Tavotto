@@ -4,6 +4,7 @@
 """
 
 import copy
+import os
 import re
 import subprocess
 import sys
@@ -221,3 +222,129 @@ def test_required_artifacts_are_exactly_what_the_second_stage_downloads():
     for listing in re.findall(r"for name in (.+); do", job):
         named |= set(listing.split())
     assert named == set(rr.REQUIRED_ARTIFACTS)
+
+
+TAG = "v1.0.3"
+
+
+def _tag_answers(message: str, *, kind: str = "tag", target: str = SHA) -> dict:
+    base = "repos/Tavotto/Tavotto/git"
+    return {
+        f"{base}/ref/tags/{TAG}": {"object": {"type": kind, "sha": "c" * 40}},
+        f"{base}/tags/{'c' * 40}": {"object": {"sha": target}, "message": message},
+    }
+
+
+def test_the_rehearsal_is_read_from_the_tag_annotation(monkeypatch):
+    answers = _tag_answers(f"v1.0.3\n\nrehearsal-run: {RUN_ID}\n")
+    monkeypatch.setattr(rr, "_gh", answers.__getitem__)
+    assert rr.rehearsal_in_tag(TAG, SHA) == str(RUN_ID)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        _tag_answers("v1.0.3\n"),
+        _tag_answers("rehearsal-run: 1\nrehearsal-run: 2\n"),
+        _tag_answers("见 rehearsal-run: 1\n"),
+        _tag_answers("rehearsal-run: 1\n", kind="commit"),
+        _tag_answers("rehearsal-run: 1\n", target="b" * 40),
+        {},
+        dict.fromkeys(_tag_answers(""), None),
+        dict.fromkeys(_tag_answers(""), []),
+    ],
+)
+def test_a_tag_without_a_clear_rehearsal_means_no(monkeypatch, tmp_path, answers):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", answers.__getitem__)
+    monkeypatch.setattr(rr, "decide", lambda *a: pytest.fail("没读到 run id 就不该往下判"))
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert out.read_text(encoding="utf-8") == "reuse=false\nlab_run_id=\n"
+
+
+def test_a_hanging_tag_lookup_means_no(monkeypatch, capsys):
+    def hang(path):
+        raise subprocess.TimeoutExpired("gh", 60)
+
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", hang)
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert "不能复用" in capsys.readouterr().out
+
+
+def test_an_odd_tag_name_never_reaches_github(monkeypatch):
+    monkeypatch.setattr(rr, "_gh", lambda path: pytest.fail(f"不该请求 {path}"))
+    with pytest.raises(ValueError):
+        rr.rehearsal_in_tag("v1/../../x", SHA)
+
+
+def test_the_tag_path_judges_the_run_it_names(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", _tag_answers(f"rehearsal-run: {RUN_ID}").__getitem__)
+    seen = []
+
+    def decide(sha, run_id, now):
+        seen.append((sha, run_id))
+        return {"reuse": True, "lab_run_id": "5", "problems": []}
+
+    monkeypatch.setattr(rr, "decide", decide)
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert seen == [(SHA, str(RUN_ID))]
+    assert "可以复用" in capsys.readouterr().out
+
+
+def _release_jobs() -> dict:
+    yaml = pytest.importorskip("yaml")
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["jobs"]
+
+
+def _report_step(jobs: dict) -> dict:
+    (step,) = [s for s in jobs["trust"]["steps"] if "release_reuse.py" in s.get("run", "")]
+    return step
+
+
+def test_the_answer_is_only_reported():
+    """只报告这一期：答案不许流进任何 job，报告失败也不许拦住发布。"""
+    jobs = _release_jobs()
+    step = _report_step(jobs)
+    assert step["continue-on-error"] is True
+    assert step["if"] == "github.event_name == 'push' || inputs.reuse_run != ''"
+    assert "id" not in step  # 没有 id，别处就引用不到它的输出
+    assert "reuse" not in str(jobs["trust"]["outputs"])
+    assert jobs["trust"]["steps"][-1] is step
+    others = {name: job for name, job in jobs.items() if name != "trust"}
+    assert "reuse_run" not in str(others)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="这一步只在 ubuntu 上跑，测试要真的执行它的 bash")
+@pytest.mark.parametrize(
+    ("event", "reuse_run", "expected"),
+    [
+        ("push", "", ["--sha", SHA, "--tag", TAG]),
+        ("workflow_dispatch", "7; id", ["--sha", SHA, "--run-id", "7; id"]),
+    ],
+)
+def test_each_trigger_names_the_rehearsal_its_own_way(tmp_path, event, reuse_run, expected):
+    step = _report_step(_release_jobs())
+    values = {
+        "${{ github.token }}": "t",
+        "${{ steps.resolve.outputs.sha }}": SHA,
+        "${{ steps.resolve.outputs.tag }}": TAG,
+        "${{ github.event_name }}": event,
+        "${{ inputs.reuse_run }}": reuse_run,
+    }
+    fake = tmp_path / "python3"
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    env = {**os.environ, **{k: values[v] for k, v in step["env"].items()}}
+    env["PATH"] = f"{tmp_path}{os.pathsep}{env['PATH']}"
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["scripts/ci/release_reuse.py", *expected]

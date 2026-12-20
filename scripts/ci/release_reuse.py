@@ -10,6 +10,9 @@
 3. 该 SHA 最新的 `lab/release` 是 success；
 4. 那条 status 写明 Lab 验的就是这次 run（描述末尾的 `source_run=<id>`，由 ci-infra 写）。
 
+哪次演练由 `--run-id` 给，或写在正式 tag 的附注里（单独一行 `rehearsal-run: <id>`，`--tag` 去读）。
+目前 `release.yml::trust` **只报告**这个答案，不据此改变发布方式。
+
 纯标准库。取数走 `gh api`，判断是纯函数 `evaluate`，用例见 tests/test_release_reuse.py。
 """
 
@@ -49,6 +52,7 @@ REQUIRED_ARTIFACTS = (
 
 _LAB_RUN_URL = re.compile(r"https://github\.com/Tavotto/ci-infra/actions/runs/([0-9]+)")
 _SOURCE_RUN = re.compile(r" source_run=([0-9]+)")
+_REHEARSAL = re.compile(r"rehearsal-run:(.*)")
 
 
 def _time(value: object) -> datetime:
@@ -153,6 +157,25 @@ def _gh(path: str) -> object:
     return json.loads(done.stdout)
 
 
+def rehearsal_in_tag(tag: str, sha: str) -> str:
+    """正式 tag 附注里写的演练 run id；没写、写重了或读不到都抛 ValueError / RuntimeError。
+
+    走 API 而不读本地仓库：`actions/checkout` 在 tag 触发时可能把附注 tag 换成裸提交。
+    """
+    if not re.fullmatch(r"v[0-9A-Za-z.+-]+", tag):
+        raise ValueError(f"tag 名形状不对：{tag!r}")
+    ref = _gh(f"repos/{REPOSITORY}/git/ref/tags/{tag}")["object"]
+    if ref["type"] != "tag":
+        raise ValueError(f"{tag} 没有附注，读不到 rehearsal-run")
+    annotation = _gh(f"repos/{REPOSITORY}/git/tags/{ref['sha']}")
+    if annotation["object"]["sha"] != sha:
+        raise ValueError(f"{tag} 指向 {annotation['object']['sha']}，不是要发布的 {sha}")
+    lines = [m for m in map(_REHEARSAL.fullmatch, annotation["message"].splitlines()) if m]
+    if len(lines) != 1:
+        raise ValueError(f"{tag} 的附注里 rehearsal-run 有 {len(lines)} 行，应恰好 1 行")
+    return lines[0].group(1).strip()
+
+
 def decide(sha: str, run_id: str, now: datetime) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not re.fullmatch(r"[1-9][0-9]*", run_id):
         problem = f"参数形状不对：sha={sha!r} run_id={run_id!r}"
@@ -172,12 +195,26 @@ def decide(sha: str, run_id: str, now: datetime) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="判断正式发布能不能直接用某次演练的产物")
     parser.add_argument("--sha", required=True, help="要发布的完整 40 位提交")
-    parser.add_argument("--run-id", required=True, help="那次演练（release.yml）的 run id")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--run-id", help="那次演练（release.yml）的 run id")
+    source.add_argument("--tag", help="正式 tag；从它的附注里读演练的 run id")
     args = parser.parse_args(argv)
 
-    result = decide(args.sha, args.run_id, datetime.now(timezone.utc))
+    run_id, result = args.run_id, None
+    if args.tag is not None:
+        try:
+            run_id = rehearsal_in_tag(args.tag, args.sha)
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            problems = [f"读不到演练的 run id：{exc}"]
+            result = {"reuse": False, "lab_run_id": "", "problems": problems}
+        except subprocess.SubprocessError as exc:
+            problems = [f"读 GitHub 失败：{exc}"]
+            result = {"reuse": False, "lab_run_id": "", "problems": problems}
+    if result is None:
+        result = decide(args.sha, run_id, datetime.now(timezone.utc))
     lines = [
-        f"演练 run {args.run_id} 的产物{'可以复用' if result['reuse'] else '不能复用，走完整路径'}",
+        f"演练 run {run_id or '（未知）'} 的产物"
+        f"{'可以复用' if result['reuse'] else '不能复用，走完整路径'}",
         *(f"- {p}" for p in result["problems"]),
     ]
     print("\n".join(lines))

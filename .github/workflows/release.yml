@@ -83,6 +83,12 @@ on:
           会写的条目时才填；两侧一致时必须留空。见 scripts/ci/diag_contract.py。
         required: false
         default: ""
+      reuse_run:
+        description: >-
+          前一次演练的 run id：在摘要里报告它的产物能不能直接用来发布。
+          目前只报告，不改变本次怎么跑。
+        required: false
+        default: ""
 
 # 默认只读。真正要写的两个 job（github_release 建 Release、pypi 走 OIDC）
 # 已各自在 job 级声明了自己那份权限——build 只是造产物，不该继承仓库默认的
@@ -114,6 +120,8 @@ jobs:
     permissions:
       contents: read
       issues: read
+      actions: read  # 「能否复用演练产物」读那次 run 与产物清单
+      statuses: read  # 同上，读 lab/release
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
       version: ${{ steps.resolve.outputs.version }}
@@ -273,6 +281,26 @@ jobs:
             || : > "$RUNNER_TEMP/diag-contract.json"
           python3 scripts/ci/diag_contract.py --client "$RUNNER_TEMP/diagsend.py" \
             --contract "$RUNNER_TEMP/diag-contract.json" --ack "${ACK:-}" --event "$EVENT"
+
+      # ── 能否复用演练产物：**只报告** ──
+      # 答案写进摘要，没有任何 job 读它；本步红了也不影响发布。正式 tag 从附注的 `rehearsal-run:`
+      # 取 run id，手动派发从 reuse_run 取，没给就不报。判定在 scripts/ci/release_reuse.py。
+      - name: 能否复用演练产物（只报告）
+        if: github.event_name == 'push' || inputs.reuse_run != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+          REL_TAG: ${{ steps.resolve.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+          REUSE_RUN: ${{ inputs.reuse_run }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            python3 scripts/ci/release_reuse.py --sha "$SHA" --tag "$REL_TAG"
+          else
+            python3 scripts/ci/release_reuse.py --sha "$SHA" --run-id "$REUSE_RUN"
+          fi
 
   build:
     needs: trust
