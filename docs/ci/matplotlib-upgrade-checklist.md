@@ -129,5 +129,6 @@ browser 目标是 CPython 版本对照。真实 Pyodide 还要运行 `web/e2e/pl
 ```bash
 TAVOTTO_WORKER_PYTHON="$(python -c 'import sys; print(sys.executable)')" \
   python -m pytest -q tests/test_preview_layout_geometry.py tests/test_mixed_math_cjk_runs.py \
-    tests/bridge/test_bridge_svg_pair.py -k 'pdf_math or late_pdf'
+    tests/bridge/test_bridge_svg_pair.py tests/test_axes_layout_collections_drag.py \
+    tests/test_worker_svg_pair.py -k 'pdf_math or late_pdf or layout_image'
 ```

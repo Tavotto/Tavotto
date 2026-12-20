@@ -266,6 +266,28 @@ def cases():
     ]:
         yield "VectorMetrics", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        CheckOriginal=True,
+        InspectDraw=True,
+        InspectComposite=True,
+        OwnLayer=True,
+        Separate=True,
+        RestoreNormal=True,
+        RestoreError=True,
+    )
+    inv = "Honest Useful Grouped Independent NoResidue"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("inspect-group", dict(CheckOriginal=False), "Useful"),
+        ("unverified-draw", dict(InspectDraw=False), "Honest"),
+        ("unverified-composite", dict(InspectComposite=False), "Honest"),
+        ("missing-target", dict(OwnLayer=False), "Grouped"),
+        ("merge-layers", dict(Separate=False), "Independent"),
+        ("leaked-layer", dict(RestoreNormal=False), "NoResidue"),
+        ("partial-save", dict(RestoreError=False), "NoResidue"),
+    ]:
+        yield "LayerPairing", tag, base | change, inv, "Settles", result
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""

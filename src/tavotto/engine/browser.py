@@ -636,7 +636,7 @@ class BrowserSession:
             return buf.tell()
 
         with (
-            manifest_mod.svg_text_metrics(state),
+            manifest_mod.output_layers(state, "svg"),
             manifest_mod.capture_preview_manifest(state, stem) as measured,
         ):
             plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save)

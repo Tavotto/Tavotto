@@ -494,7 +494,7 @@ def _relabel(registered: str, text: str) -> str:
     return f"{head}“{_snippet(text)}”{tail}"
 
 
-def _svg_group(art, *, image: bool = False) -> None:
+def _svg_group(art, *, image_scope: ExitStack | None = None) -> None:
     """让一个自己不开 SVG 组的 artist 按 gid 开一个（幂等）。
 
     `AnchoredOffsetbox.draw` 直接画外框与孩子、不 `open_group`，于是预览 SVG 里没有
@@ -505,6 +505,7 @@ def _svg_group(art, *, image: bool = False) -> None:
     if art.__dict__.get("_mm_svg_group"):
         return
     native = art.draw
+    image = image_scope is not None
 
     def draw(renderer, *args, **kwargs):
         gid = art.get_gid()
@@ -524,21 +525,35 @@ def _svg_group(art, *, image: bool = False) -> None:
         finally:
             renderer.close_group(type(art).__name__)
 
-    art.draw = draw
-    art._mm_svg_group = True  # noqa: SLF001
+    if image_scope is not None:
+        # Keep a draggable picture separate from neighboring images. The
+        # composite path would bypass its draw and lose the drag group.
+        image_scope.enter_context(
+            mcbook._setattr_cm(  # noqa: SLF001
+                art, draw=draw, can_composite=lambda: False, _mm_svg_group=True
+            )
+        )
+    else:
+        art.draw = draw
+        art._mm_svg_group = True  # noqa: SLF001
 
 
-def _own_svg_image(im) -> None:
-    """可拖的位图（贴在子图框里的图片）在预览 SVG 里要有自己的 `<g id=gid>`：拖动时前端平移的是它。
+@contextmanager
+def output_layers(state: FigState, fmt: str):
+    """Apply temporary display methods only after export eligibility is known.
 
-    两件事：`_svg_group` 包一层 draw（内层 `<image>` 可能已有 id，平移要连同裁剪一起移）；
-    不参与合成——矢量后端把同一子图里相邻的位图合成一张、根本不调各自的 draw（底图也是位图时，
-    比如地图上贴照片，就是这样），组包了也开不出来。不合成时每张照原样各画各的，画面相同；
-    矢量文件里是两张图而不是合成的一张。Agg（PNG）本来就不合成。"""
-    _svg_group(im, image=True)
-    if not im.__dict__.get("_mm_no_composite"):
-        im.can_composite = lambda: False
-        im._mm_no_composite = True  # noqa: SLF001
+    The PDF/SVG pairing check must see the original draw and can_composite
+    on every image (ADR 0150). A permanent override both hid user callbacks
+    and made a stock layout image look like a custom artist. Never carry
+    these methods into the next native barrier or an interrupted save.
+    """
+    with ExitStack() as changes:
+        if str(fmt).lower() == "svg":
+            changes.enter_context(svg_text_metrics(state))
+        for el in state.elements:
+            if el["role"] == "image" and el["draggable"]:
+                _svg_group(el["artist"], image_scope=changes)
+        yield
 
 
 def _register(
@@ -1140,8 +1155,6 @@ def instrument(state: FigState) -> None:
         if not is3d:
             for j, im in enumerate(ax.images):
                 im_drag = ax not in cbar_of_ax and _layout_anchored_artist(im, ax)
-                if im_drag:
-                    _own_svg_image(im)
                 _register(
                     state, f"axes_{i}.images_{j}", im, "image", f"图像 {j + 1}", draggable=im_drag
                 )
@@ -5684,7 +5697,6 @@ def svg_text_metrics(state: FigState):
             yield
             return
 
-        from matplotlib import cbook
         from matplotlib.backends.backend_svg import RendererSVG
         from matplotlib.layout_engine import PlaceHolderLayoutEngine
 
@@ -5708,12 +5720,12 @@ def svg_text_metrics(state: FigState):
                     measure = _with_pdf_text(vector.get_text_width_height_descent)
                     restore.callback(_clear_text_metrics_cache, renderer)
                     restore.enter_context(
-                        cbook._setattr_cm(vector, get_text_width_height_descent=measure)
+                        mcbook._setattr_cm(vector, get_text_width_height_descent=measure)
                     )  # noqa: SLF001
             return original(renderer, *args, **kwargs)
 
         # Only this Figure. Other saves keep their original renderer factory.
-        restore.enter_context(cbook._setattr_cm(fig, draw=draw))  # noqa: SLF001
+        restore.enter_context(mcbook._setattr_cm(fig, draw=draw))  # noqa: SLF001
         try:
             yield
         finally:

@@ -141,6 +141,35 @@ def _axes_frac(ax_bbox, fx, fy):
     return [x + fx * w, y + (1 - fy) * h]
 
 
+def test_layout_image_has_its_drag_group_in_the_pdf_draw(hot, tmp_path):
+    """A draggable picture stays separate from the data image underneath it."""
+    import xml.etree.ElementTree as ET
+
+    gid = "axes_1.images_0"
+    initial = _man(hot, "Plain")[gid]
+    moved = [{"gid": gid, "prop": "pos_frac", "value": _moved(initial)}]
+    boxes = []
+    for i, patches in enumerate(([], moved, [])):
+        controls = _man(hot, "Plain", patches)
+        svg = tmp_path / f"layer-{i}.svg"
+        pdf = tmp_path / f"layer-{i}.pdf"
+        response = hot.export("Plain", patches, str(pdf), svg_path=str(svg))
+        assert response.get("svg_pairing") == "single_draw", response.get("svg_error")
+        assert "svg_strict_blocker" not in response
+        assert pdf.read_bytes().startswith(b"%PDF-")
+        root = ET.parse(svg).getroot()
+        ids = [node.get("id") for node in root.iter() if node.get("id")]
+        assert len(ids) == len(set(ids))
+        (layer,) = [el for el in root.iter() if el.get("id") == gid]
+        assert layer.tag.endswith("}g")
+        (image,) = [el for el in layer.iter() if el.tag.endswith("}image")]
+        positions = [image.get(k) for k in ("x", "y", "transform")]
+        boxes.append(positions)
+        assert controls[gid]["draggable"]
+        assert len([el for el in root.iter() if el.tag.endswith("}image")]) == 2
+    assert boxes[0] == boxes[2] and boxes[0] != boxes[1]
+
+
 def test_layout_image_has_one_svg_drag_target_across_replays(hot):
     import xml.etree.ElementTree as ET
 

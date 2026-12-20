@@ -197,7 +197,7 @@ jobs:
 
       # 同一个解释器跑驱动与渲染。用 Matplotlib 随附的两种字体检验混排，
       # 即使没有系统中文字体，段间的落笔位置也必须与真实 PDF 一致。
-      - name: PDF 原稿的文字位置、命中框与布局保护
+      - name: PDF 原稿的文字、命中框、贴图与布局保护
         shell: bash
         run: |
           set -euo pipefail
@@ -209,7 +209,10 @@ jobs:
             tests/test_preview_layout_geometry.py::test_pdf_math_renderer_scope_restored_after_failed_save \
             tests/test_preview_layout_geometry.py::test_pdf_math_keeps_layout_probe_and_following_exports_native \
             tests/test_mixed_math_cjk_runs.py::test_pdf_math_segments_use_actual_pdf_pen_positions \
-            tests/bridge/test_bridge_svg_pair.py::test_late_pdf_save_changes_the_live_legend_at_the_next_barrier
+            tests/bridge/test_bridge_svg_pair.py::test_late_pdf_save_changes_the_live_legend_at_the_next_barrier \
+            tests/test_axes_layout_collections_drag.py::test_layout_image_has_its_drag_group_in_the_pdf_draw \
+            tests/test_axes_layout_collections_drag.py::test_layout_image_has_one_svg_drag_target_across_replays \
+            tests/test_worker_svg_pair.py::test_layout_image_preserves_user_methods_and_pairing_guards
 
       - name: CompatBench
         run: |

@@ -2051,7 +2051,7 @@ class LiveFigureSession:
         # 只有它知道那两段各自从哪到哪（升档时 savefig 跑两遍）。
         try:
             with (
-                manifest_mod.svg_text_metrics(state),
+                manifest_mod.output_layers(state, "svg"),
                 manifest_mod.capture_preview_manifest(state, stem) as measured,
             ):
                 plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
@@ -2463,9 +2463,7 @@ class LiveFigureSession:
                     _NULL_CTX
                     if snapshot_only
                     else export_font_context(fmt, svg_fonttype or "path"),
-                    manifest_mod.svg_text_metrics(state)
-                    if str(fmt).lower() == "svg"
-                    else _NULL_CTX,
+                    manifest_mod.output_layers(state, fmt),
                 ):
                     # Matplotlib opens SVG paths in text mode with platform newline
                     # translation. Own the UTF-8 stream so Windows writes the same bytes.
@@ -2532,7 +2530,7 @@ class LiveFigureSession:
                         with (
                             self.real_output(),
                             export_font_context("svg"),
-                            manifest_mod.svg_text_metrics(state),
+                            manifest_mod.output_layers(state, "svg"),
                             layout_context(),
                             companion.open("w", encoding="utf-8", newline="") as fh,
                         ):
@@ -2567,7 +2565,7 @@ class LiveFigureSession:
                                 with (
                                     self.real_output(),
                                     export_font_context("svg", "none"),
-                                    manifest_mod.svg_text_metrics(state),
+                                    manifest_mod.output_layers(state, "svg"),
                                     layout_context(),
                                     text_out.open("w", encoding="utf-8", newline="") as fh,
                                 ):
