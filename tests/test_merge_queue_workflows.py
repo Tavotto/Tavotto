@@ -1293,12 +1293,9 @@ class TestGates:
         }, f"backend 覆盖漂了：{sorted(tiers)}"
         assert "python -m pytest" in _code(fast) and "python -m pytest" in _code(platforms)
 
-    #: 各 job 现在定的片数——两个 job **不必相同**；backend-fast 2026-10-12 起 4 片（#896）、2026-10-24 起 6 片、2026-11-24 起 12 片、
-    #: backend-platforms 2026-10-21 起 4 片、2026-10-24 起 8 片、2026-11-24 起按系统分（docs/rules/ci/pytest-shards.md）。改一个 job
-    #: 的片数要同时改这里与文档里的实测。
-    #: 2026-11-24 起 backend-platforms 片数按系统分：Windows 16、macOS 8。
+    #: 每档独立定片数。改片数同步这里与 docs/rules/ci/pytest-shards.md 的实测。
     _EXPECTED_SHARD_COUNTS = {
-        "backend-fast": 12,
+        "backend-fast": 15,
         "backend-platforms": {"macos-latest": 8, "windows-latest": 16},
     }
 
@@ -4103,7 +4100,8 @@ class TestCLAServiceContracts:
         assert "backend-fast" in _required_of(_job(CI, "ci-fast-gate"))
         assert "github.event_name == 'pull_request' || github.event_name == 'merge_group'" in job
         assert 'python: ["3.10", "3.13", "3.14"]' in job
-        assert "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]" in job
+        count = TestGates._EXPECTED_SHARD_COUNTS["backend-fast"]
+        assert _matrix_axes(job)["shard"] == [str(i) for i in range(1, count + 1)]
         marker = "      - name: CLA service contract tests (isolated)\n"
         assert job.count(marker) == 1
         step = job.split(marker, 1)[1].split("      - ", 1)[0]
