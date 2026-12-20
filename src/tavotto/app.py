@@ -24343,8 +24343,8 @@ def api_engine_environment_install():
                 "code": "python_missing",
             }
         ), 400
-    engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
-    return jsonify({"started": True, **engine_bootstrap.progress()})
+    started = engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
+    return jsonify({"started": started, **engine_bootstrap.progress()})
 
 
 @app.post("/api/engine/environment/check")

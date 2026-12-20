@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
@@ -57,11 +58,13 @@ _URL_RE = re.compile(
 _PATH_QUERY_RE = re.compile(r"((?<!\S)[^\s?#]*/[^\s?#]*)\?[^\s#]+")
 _ATTACHED_QUERY_RE = re.compile(r"(?<=[^\s?])\?[^\s#=]*=[^\s#]*")
 
-_lock = threading.Lock()
+LOG = logging.getLogger(__name__)
+
+
 #: `attempt`：尝试身份，单调递增、进程内从 1 起（0 = 从没装过）。每开始一次**新**安装加一；`engine.bootstrap` 事件、
 #: 环境状态 GET、install POST 响应都带它——前端凭它判「这条快照说的是哪一次」，不靠推断。
 _progress: dict = {"state": "idle", "log": "", "error": None, "attempt": 0}
-#: 保护「判有没有在跑 + 置 running + attempt 加一」这一小段（install_async 与直接调 install 都经过）
+#: running 就是本次安装的占用标记。领用、日志和终态快照共用这把锁，耗时工作和通知都在锁外。
 _attempt_lock = threading.Lock()
 #: 进程级身份（启动时随机生成）：`attempt` 是进程内计数，后端重启会从 0 重来；前端凭 `(boot, attempt)` 判身份，
 #: boot 变了就是另一个进程——它的 attempt 与上一个进程的不可比，直接采用而不是当成「更旧的」丢掉
@@ -194,6 +197,18 @@ def status() -> dict:
 
 def status_with_resolution() -> tuple[dict, tuple[str, str] | pool.WorkerError]:
     """公开状态和本次全局选择（或失败）。后者只供同一报告的项目部分使用，不进 JSON 或跨请求缓存。"""
+    before = _snapshot()
+    report, selected = _status_once()
+    # 安装恰在慢探测期间成功时，旧 Python / 缺环境的答案不能配着新一轮 done 交出去。
+    # 仅在跨过成功提交时补读一次。持续变化由下一次事件或刷新接手。
+    if report["state"] == "done" and (
+        before["state"] != "done" or before["attempt"] != report["attempt"]
+    ):
+        return _status_once()
+    return report, selected
+
+
+def _status_once() -> tuple[dict, tuple[str, str] | pool.WorkerError]:
     from . import pool
 
     rt = _runtime_block()
@@ -335,7 +350,17 @@ def _append(line: str) -> None:
 
 def _append_safe(line: str) -> None:
     """只收已经脱敏的正文，或本模块生成、不含子进程文字的分类行。"""
-    _progress["log"] = (_progress["log"] + line)[-8000:]
+    with _attempt_lock:
+        _progress["log"] = (_progress["log"] + line)[-8000:]
+
+
+def _claim_install() -> bool:
+    """同步安装、异步排队都先领用。已在运行时连线程都不排，避免它晚到又开一轮。"""
+    with _attempt_lock:
+        if _progress["state"] == "running":
+            return False
+        _progress.update(attempt=_progress["attempt"] + 1, state="running", log="", error=None)
+        return True
 
 
 def install(on_event=None) -> dict:
@@ -343,14 +368,13 @@ def install(on_event=None) -> dict:
 
     on_event(dict) 会在状态变化时被调用（app.py 拿它转成 SSE）。
     """
-    if not _lock.acquire(blocking=False):
+    if not _claim_install():
         return {"ok": False, "error": "安装已在进行中"}
+    return _run_install(on_event)
+
+
+def _run_install(on_event) -> dict:
     try:
-        with _attempt_lock:
-            # 经 `install_async` 来的已经在调用线程里同步置过 running 并加过 attempt；直接调用的（脚本 / 测试）在这里开始新一次
-            # attempt 与 state 一次写进去（同一把锁内、一次 update），读方经 `_snapshot` 取同一把锁
-            nxt = _progress["attempt"] + (1 if _progress["state"] != "running" else 0)
-            _progress.update(attempt=nxt, state="running", log="", error=None)
         _probe_failure.text = ""
         _emit(on_event)
 
@@ -411,18 +435,27 @@ def install(on_event=None) -> dict:
             _mark("import", "import_failed")
             return _fail("装完仍然 import 不到 matplotlib。", on_event)
 
-        # 记到用户配置里：下次启动直接用，不必重新探测
-        config.set_worker_python(str(target))
+        # 安装耗时可能很长。自动选择只能填空，不能改掉用户刚选的解释器（ADR 0018）。
+        try:
+            recorded = config.set_worker_python(str(target), only_if_unset=True)
+        except OSError:
+            _mark("settings", "save_failed")
+            return _fail(
+                "已装好渲染环境，但无法保存选择。请检查配置目录的写入权限和可用空间。", on_event
+            )
         from . import pool
 
         pool.reset_worker_python()
 
-        _progress.update(state="done", error=None)
         _append(f"\n✓ 完成，matplotlib {ver}\n")
-        _emit(on_event)
+        if not recorded:
+            _append("保留已指定的解释器。\n")
+        _finish("done", None, on_event)
         return {"ok": True, "python": str(target), "matplotlib": ver}
-    finally:
-        _lock.release()
+    except Exception:
+        # 线程里的异常不会回到请求方。保证 GET 和事件都能拿到终态，异常原文可能含路径或凭据。
+        _mark("install", "unexpected_error")
+        return _fail("安装渲染环境时发生错误，请查看安装日志后重试。", on_event)
 
 
 def _run(cmd: list[str]) -> tuple[int, str]:
@@ -449,20 +482,36 @@ def _run(cmd: list[str]) -> tuple[int, str]:
 
 
 def _fail(msg: str, on_event) -> dict:
-    _progress.update(state="failed", error=msg)
-    _emit(on_event)
+    _finish("failed", msg, on_event)
     return {"ok": False, "error": msg}
 
 
-def _emit(on_event) -> None:
-    if on_event is not None:
-        on_event(progress())
-
-
-def install_async(on_event=None) -> None:
-    # 同步把状态置为 running 再返回：调用方（POST 接口）拿到的响应与随后的任何读取都已经看得见这次尝试，
-    # 而不是等线程调度起来才变。已有安装在跑时不动（别把它的日志清掉）
+def _finish(state: str, error: str | None, on_event) -> None:
     with _attempt_lock:
-        if not _lock.locked() and _progress["state"] != "running":
-            _progress.update(attempt=_progress["attempt"] + 1, state="running", log="", error=None)
-    threading.Thread(target=lambda: install(on_event), daemon=True, name="mm-bootstrap").start()
+        _progress.update(state=state, error=error)
+        # 释放锁后新一轮可以立刻开始。终态通知只能发这一次的快照。
+        snapshot = {**_progress, "boot": _BOOT_ID}
+    _emit(on_event, snapshot)
+
+
+def _emit(on_event, snapshot=None) -> None:
+    if on_event is not None:
+        try:
+            on_event(snapshot if snapshot is not None else progress())
+        except Exception:
+            # 通知通道断了，重连还能用 GET 对账。已经提交的安装不能被通知失败改成失败。
+            LOG.warning("渲染环境安装进度通知失败，可重新读取状态")
+
+
+def install_async(on_event=None) -> bool:
+    if not _claim_install():
+        return False
+    try:
+        threading.Thread(
+            target=lambda: _run_install(on_event), daemon=True, name="mm-bootstrap"
+        ).start()
+    except (OSError, RuntimeError):
+        _mark("thread", "start_failed")
+        _fail("无法启动渲染环境安装任务，请稍后重试。", on_event)
+        return False
+    return True
