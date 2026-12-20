@@ -179,7 +179,9 @@ it('更换进程后拒收旧进程的项目解释器 PATCH', async () => {
   expect(reads).toBeLessThanOrEqual(1)
 })
 
-it.each(['global', 'project'] as const)('%s 切换期间返回的旧图不能复活，新环境用同一份编辑重画', async (scope) => {
+it.each([
+  ['global', false], ['project', false], ['global', true], ['project', true],
+] as const)('%s 切换期间返回的旧图不能复活，新环境用同一份编辑重画（第二次选择待定 %s）', async (scope, pending) => {
   const render = useRenderStore.getState
   const edits = [{ gid: 'title', prop: 'fontsize', value: 18 }]
   const file = 'chart.pdf'
@@ -201,14 +203,24 @@ it.each(['global', 'project'] as const)('%s 切换期间返回的旧图不能复
   const old = render().render(file, edits)
   await Promise.resolve()
   expect(signal?.aborted).toBe(false)
-  const change = (scope === 'global' ? state().setPython : state().setProjectPython)('new')
+  const save = scope === 'global' ? state().setPython : state().setProjectPython
+  const change = save('new')
+  const other = pending ? save('other') : null
   live = snapshot(scope === 'global' ? 'new' : 'initial', 'new')
   replies[0](respond(live))
   expect(await change).toBeNull()
-  expect(signal?.aborted).toBe(true)
+  const aborted = signal?.aborted
   finish(reply(2))
   await old
-  expect(render().get(key)).toMatchObject({ stale: true, lastPatches: null, svg: fallback })
+  const whileWaiting = render().get(key)
+  if (other) {
+    expect(state().env?.project?.python).toBe('initial')
+    replies[1](respond({ error: 'missing' }, 400))
+    expect(await other).toBeTruthy()
+    expect(state().env?.project?.python).toBe('new')
+  }
+  expect(whileWaiting).toMatchObject({ stale: true, lastPatches: null, svg: fallback })
+  expect(aborted).toBe(true)
   engineRender.mockResolvedValueOnce(reply(3))
   await render().render(file, edits)
   expect(render().get(key)).toMatchObject({ stale: false, svg: expect.stringContaining('>3</svg>') })

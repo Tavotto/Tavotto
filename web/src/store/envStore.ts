@@ -420,8 +420,11 @@ async function writeEnvironment(
     }
     const latest = writing.get(setting)
     if (latest !== mine) {
-      if (latest) latest.reconcile = true
-      else await reconcile()
+      if (latest) {
+        // A 已写入、B 仍在体检。不能展示 A 的回包，也不能让切换前的图在等待时重新生效。
+        latest.reconcile = true
+        if (redraw) await restaleProjectRenders(epoch, { retryEntry: true })
+      } else await reconcile()
       return false
     }
     let patch: Partial<EnvState> = {}

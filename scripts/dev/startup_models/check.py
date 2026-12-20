@@ -145,6 +145,42 @@ def cases():
     ]:
         yield "EditAttempt", tag, base | change, inv, "Settled", result
     base = dict(
+        OrderWrites=True,
+        SeparateScopes=True,
+        CountOnlySaved=True,
+        CheckIdentity=True,
+        StoreChecked=True,
+        CheckPin=True,
+        GuardReply=True,
+        GuardEpoch=True,
+        Reconcile=True,
+        Invalidate=True,
+        InvalidatePending=True,
+        BindPrompt=True,
+        FinishRead=True,
+    )
+    inv = (
+        "Ordered Independent EarlierValid SameInterpreter CheckedGrant GlobalPin "
+        "Latest CurrentProject PromptOwner RetiredFrame Restored"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("old-write", dict(OrderWrites=False), "Ordered"),
+        ("shared-sequence", dict(SeparateScopes=False), "Independent"),
+        ("failed-supersedes", dict(CountOnlySaved=False), "EarlierValid"),
+        ("probe-replaced", dict(CheckIdentity=False), "SameInterpreter"),
+        ("trust-replacement", dict(StoreChecked=False), "CheckedGrant"),
+        ("late-pin", dict(CheckPin=False), "GlobalPin"),
+        ("late-reply", dict(GuardReply=False), "Latest"),
+        ("wrong-project", dict(GuardEpoch=False), "CurrentProject"),
+        ("no-fallback", dict(Reconcile=False), "Restored"),
+        ("late-paint", dict(Invalidate=False), "RetiredFrame"),
+        ("waiting-for-second", dict(InvalidatePending=False), "RetiredFrame"),
+        ("prompt-moved", dict(BindPrompt=False), "PromptOwner"),
+        ("abandoned-read", dict(FinishRead=False), "Drained"),
+    ]:
+        yield "EnvironmentSelection", tag, base | change, inv, "Drained", result
+    base = dict(
         Reserve=True,
         ProtectChoice=True,
         SettleFailure=True,

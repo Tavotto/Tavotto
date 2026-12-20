@@ -12,12 +12,13 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 284 组，其中 33 组应通过，224 组应违反指定不变量，27 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 298 组，其中 34 组应通过，236 组应违反指定不变量，28 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
 | [DesktopHandshake](DesktopHandshake.tla) | 478 / 342 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。失败时区分发出终止请求、退出、回收状态和清理文件。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
 | [PublishHandshake](PublishHandshake.tla) | 65 / 53 | 一次启动，调试变量、不可用的临时目录、创建失败、已有临时文件、策略拒绝、连续占用 1 至 5 次。检查监听、通知发布和退出清理。 | [桌面服务](../../../src/tavotto/desktop.py)、[真进程与 Windows 读句柄](../../../tests/test_desktop_sidecar.py)、[安装版](../../../tests/desktop_windows/test_render_edit.py) |
+| [EnvironmentSelection](EnvironmentSelection.tla) | 372 / 122 | 两次明确选择在同一范围或不同项目中交错。检查最新成功写入、探测对象与授权身份、项目切换、旧回包及旧图。 | [选择与提交](../../../src/tavotto/engine/envadvice.py)、[状态合并](../../../web/src/store/envStore.ts)、[并发保存](../../../tests/test_environment_order.py)、[旧图回写](../../../web/src/store/envMutationOrdering.test.ts) |
 | [BootstrapInstall](BootstrapInstall.tla) | 206 / 97 | 重复提交、安装任务启动失败、安装期间换解释器、事件与请求先后次序、第二次点击及进程重启。 | [安装](../../../src/tavotto/engine/bootstrap.py)、[状态合并](../../../web/src/store/envStore.ts)、[线程测试](../../../tests/test_bootstrap.py)、[迟到回包](../../../web/src/store/envBootstrapOrdering.test.ts) |
 | [EnvironmentProbe](EnvironmentProbe.tla) | 159 / 100 | 一个解释器路径、两次选择变更和一次只读重试。检查启动、合并、作废、状态显示与保存失败。 | [解释器选择](../../../src/tavotto/engine/pool.py)、[项目决定](../../../src/tavotto/engine/projectenv.py)、[首开](../../../tests/test_first_open_environment.py)、[并发体检](../../../tests/test_engine_prewarm.py)、[环境状态](../../../tests/test_environment_adoption.py)、[版本](../../../tests/test_bootstrap.py) |
 | [EditAttempt](EditAttempt.tla) | 75 / 48 | 一次改图与至多一轮修正。可在进度通知、准备环境、启动中或退出后接受取消。检查进程归属、脚本占用、候选释放、管道及提交。 | [进程与回调](../../../src/tavotto/engine/ai_bridge.py)、[切换项目](../../../tests/test_ai_figure_edit.py)、[真实改图子进程](../../../tests/test_ai_connections.py) |
@@ -45,6 +46,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 ## 读反例
 
 - `PublishHandshake/swallow-error` 在通知文件写入失败后仍进入服务循环，窗口拿不到端口。`first-error` 会在下一次改名原本能成功时提前退出，`repeat-policy` 则把重试扩大到了策略拒绝。`await-serve` 在监听成功但无法通知时一直等。模型把释放端口、删除自己的临时文件和撤销自己的状态凭据视为能完成的操作，未模拟持续拒绝删除、进程被强杀或多进程复用端口。
+- `EnvironmentSelection/old-write` 允许慢探测在较新选择保存后覆盖它。反过来，`failed-supersedes` 把保存失败算成成功，导致仍有效的上一次选择也被丢弃。`waiting-for-second` 把作废旧图推迟到第二次选择返回，第一项已生效时旧帧仍能落到画布。`abandoned-read` 检查补读没有收尾的情形，允许用户一直留在当前项目。服务端按同一进程受理的顺序建模，界面假定需要的补读能成功，分别核对同一设置的两次操作。模型不覆盖跨进程写盘、请求在到达前乱序或网络永久中断。
 - `BootstrapInstall/queue-twice` 让两个请求在第一条线程开始前都拿到执行机会，第二条线程可能在第一轮结束后才开始。`late-post` 让上一轮响应结束第二次点击的等待。`retired-boot` 让旧进程回放的进度覆盖新进程。`launch-stuck` 检查后台线程未能启动时能否离开运行态。模型分开检查服务端和界面，覆盖一轮后台安装、一次重复提交、两次点击与一次重启。它假定进程身份唯一、底层操作最终返回，不证明网络一定可达或实际磁盘可写。
 - `EnvironmentProbe/old-candidate` 把用户换环境放在读取候选与准许体检之间。`join-before-reset` 让同路径的新请求等到旧探测，`delete-after-check` 在判定失效后换掉项目选择，`split-status` 把两条不同记录的解释器路径和授权拼在一起。模型用不同编号代表同一进程可观察的不同选择，假设探测最终返回。它不判断磁盘上两次相同字节的写入、跨进程配置竞争或环境能否真正导入包。实现另测原地安装后重置、重建、磁盘写满，以及用实际绘图进程核对项目环境。
 - `EditAttempt/callback-leak` 中，进度投递报错后，任务已准备丢弃候选，运行进程还在。`skip-admission` 在准备环境时收到取消仍起新进程，`miss-inflight` 漏掉已经启动但尚未登记的子进程。假定系统最终完成进程启动和退出，取消由任务层接受。模型不证明进程号永不复用或退出需要多久。真实测试扣住登记前的窗口，并在删除候选时检查子进程已收回。
