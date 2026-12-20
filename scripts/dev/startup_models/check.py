@@ -293,6 +293,36 @@ def cases():
         yield "DocumentPublish", tag, base | change, inv, "Settles", result
 
     base = dict(
+        KeepOld=True,
+        VerifyOld=True,
+        SafeName=True,
+        GuardCurrent=True,
+        KeepLater=True,
+        CheckLater=True,
+        PreserveMoved=True,
+        ReportRecovery=True,
+        CleanKnown=True,
+        FinishRestore=True,
+        CheckReceipt=True,
+    )
+    inv = "Preserved AuthorizedRestore Honest Clean Warn Normal"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("destructive-publish", dict(KeepOld=False), "Preserved"),
+        ("discard-without-check", dict(VerifyOld=False), "Preserved"),
+        ("reap-after-crash", dict(SafeName=False), "Preserved"),
+        ("restore-over-known-edit", dict(GuardCurrent=False), "AuthorizedRestore"),
+        ("destructive-rollback", dict(KeepLater=False), "Preserved"),
+        ("assume-rollback-won", dict(CheckLater=False), "Preserved"),
+        ("discard-after-partial-rename", dict(PreserveMoved=False), "Preserved"),
+        ("hide-retained-file", dict(ReportRecovery=False), "Warn"),
+        ("leak-baseline", dict(CleanKnown=False), "Clean"),
+        ("ack-after-rollback", dict(CheckReceipt=False), "Honest"),
+        ("stalled-restore", dict(FinishRestore=False), "Settles"),
+    ]:
+        yield "DocumentExchange", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,
