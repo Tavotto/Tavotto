@@ -64,8 +64,8 @@ impl StartError {
         self
     }
 
-    fn with_install_check(mut self, verdict: &'static str) -> Self {
-        *self.info = self.info.with_install_check(verdict);
+    fn with_install_check(mut self, result: install_check::Inspection) -> Self {
+        *self.info = self.info.with_install_check(result);
         self
     }
 
@@ -111,6 +111,12 @@ pub fn probe_install_files(resource_dir: Option<&Path>) -> Option<crate::rescue:
     })
 }
 
+struct ServiceCommand {
+    exe: PathBuf,
+    args: Vec<String>,
+    bundled_internal: Option<PathBuf>,
+}
+
 /// 解析 sidecar 可执行文件。优先级：
 /// 1. `TAVOTTO_SIDECAR_EXE`（开发/排障覆盖，可配 `TAVOTTO_SIDECAR_ARGS`）
 /// 2. 打包资源 `resources/sidecar/Tavotto/Tavotto(.exe)`（PyInstaller onedir）
@@ -118,7 +124,7 @@ pub fn probe_install_files(resource_dir: Option<&Path>) -> Option<crate::rescue:
 fn resolve_command(
     resource_dir: Option<&Path>,
     locale: crate::i18n::Locale,
-) -> Result<(PathBuf, Vec<String>), String> {
+) -> Result<ServiceCommand, String> {
     let m = crate::i18n::text(locale);
     if let Ok(exe) = std::env::var("TAVOTTO_SIDECAR_EXE") {
         let args = std::env::var("TAVOTTO_SIDECAR_ARGS")
@@ -130,19 +136,31 @@ fn resolve_command(
                 .sidecar_exe_missing
                 .replace("{path}", &p.display().to_string()));
         }
-        return Ok((p, args));
+        return Ok(ServiceCommand {
+            exe: p,
+            args,
+            bundled_internal: None,
+        });
     }
 
     let exe_name = bundled_exe_name();
     if let Some(res) = resource_dir {
         let bundled = res.join("sidecar").join("Tavotto").join(exe_name);
         if bundled.is_file() {
-            return Ok((bundled, Vec::new()));
+            return Ok(ServiceCommand {
+                bundled_internal: bundled.parent().map(|dir| dir.join("_internal")),
+                exe: bundled,
+                args: Vec::new(),
+            });
         }
     }
 
     if let Some(cli) = source_tree_venv_bin() {
-        return Ok((cli, Vec::new()));
+        return Ok(ServiceCommand {
+            exe: cli,
+            args: Vec::new(),
+            bundled_internal: None,
+        });
     }
     Err(m.sidecar_not_found.into())
 }
@@ -319,15 +337,43 @@ fn append_open_args(cmd: &mut Command, open: Option<&crate::OpenRequest>, safe: 
     }
 }
 
+// Windows PyInstaller onedir, relative to the service's _internal directory.
+// Holding each top-level .pyd separately at launch (ADR 0130) blocked the
+// handshake for these seven. Do not scan the worker runtime or optional modules.
+const STARTUP_MODULES: [&str; 7] = [
+    "_ctypes.pyd",
+    "_lzma.pyd",
+    "_socket.pyd",
+    "_sqlite3.pyd",
+    "_ssl.pyd",
+    "select.pyd",
+    "unicodedata.pyd",
+];
+
+fn startup_module_busy(dir: &Path) -> bool {
+    STARTUP_MODULES.iter().any(|name| {
+        std::fs::File::open(dir.join(name)).is_err_and(|e| {
+            crate::rescue::spawn_error_kind(e.raw_os_error(), e.kind(), true) == "file_in_use"
+        })
+    })
+}
+
 /// 只在系统明确返回「文件占用」、尚未创建 sidecar 时重试同一个命令。
 /// 正常启动不等待。等待预算 2 s，最后一次失败照常交给启动救援。
 /// 凭据、握手和脚本都在创建成功之后，绝不因握手慢或进程退出而重复执行。
 fn spawn_when_available<T>(
     mut spawn: impl FnMut() -> std::io::Result<T>,
     windows: bool,
+    mut module_busy: impl FnMut() -> bool,
     mut wait: impl FnMut(Duration),
 ) -> std::io::Result<T> {
     for delay in [50, 150, 300, 500, 1000] {
+        // One budget for the service and all imports. A file check can only defer
+        // creation. Never deny the last attempt, or retry an existing child.
+        if windows && module_busy() {
+            wait(Duration::from_millis(delay));
+            continue;
+        }
         match spawn() {
             Err(e)
                 if crate::rescue::spawn_error_kind(e.raw_os_error(), e.kind(), windows)
@@ -425,10 +471,12 @@ impl Sidecar {
         )
         .map_err(|e| {
             if crate::rescue::install_check_applies(e.info.code) {
-                let verdict = dir.as_deref().map_or(install_check::UNKNOWN, |d| {
-                    install_check::check(d, install_check::BUDGET)
-                });
-                e.with_install_check(verdict)
+                let result = dir
+                    .as_deref()
+                    .map_or(install_check::Inspection::NOT_CHECKED, |d| {
+                        install_check::check(d, install_check::BUDGET)
+                    });
+                e.with_install_check(result)
             } else {
                 e
             }
@@ -448,7 +496,11 @@ impl Sidecar {
     ) -> Result<(Sidecar, u16), StartError> {
         use crate::rescue::{code, stage};
         let m = crate::i18n::text(locale);
-        let (exe, extra_args) = resolve_command(resource_dir.as_deref(), locale).map_err(|e| {
+        let ServiceCommand {
+            exe,
+            args: extra_args,
+            bundled_internal,
+        } = resolve_command(resource_dir.as_deref(), locale).map_err(|e| {
             StartError::new(stage::LOCATE, code::SIDECAR_NOT_FOUND, e)
                 .with_install_files(probe_install_files(resource_dir.as_deref()))
         })?;
@@ -523,8 +575,13 @@ impl Sidecar {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let mut child = spawn_when_available(|| cmd.spawn(), cfg!(windows), std::thread::sleep)
-            .map_err(|e| launch_error(&exe, e, locale))?;
+        let mut child = spawn_when_available(
+            || cmd.spawn(),
+            cfg!(windows),
+            || bundled_internal.as_deref().is_some_and(startup_module_busy),
+            std::thread::sleep,
+        )
+        .map_err(|e| launch_error(&exe, e, locale))?;
 
         // 凭据走 stdin 首行；这条管道随后保持打开作为「父进程还活着」的信号。
         // 同一行带上建议端口：sidecar 占得到就用它，占不到自己退回系统分配（desktop.py）
@@ -799,6 +856,7 @@ mod tests {
                         }
                     },
                     windows,
+                    || false,
                     |d| sleeps.push(d.as_millis()),
                 );
                 assert_eq!(child.unwrap(), 42);
@@ -838,6 +896,7 @@ mod tests {
                         Err::<(), _>(Error::from_raw_os_error(code))
                     },
                     windows,
+                    || false,
                     |_| waits += 1,
                 )
                 .unwrap_err();
@@ -845,6 +904,58 @@ mod tests {
                 assert_eq!(err.raw_os_error(), Some(hard));
             }
         }
+    }
+
+    #[test]
+    fn spawn_module_locks_share_the_executable_budget_and_can_never_veto_launch() {
+        // The module check is advisory. After all five delays, the OS still decides
+        // whether this build can launch even if an import has become optional.
+        use std::cell::Cell;
+        for windows in [false, true] {
+            for held in 0..=6 {
+                let probes = Cell::new(0);
+                let mut attempts = 0;
+                let mut waits = Vec::new();
+                let child = spawn_when_available(
+                    || {
+                        attempts += 1;
+                        Ok(42)
+                    },
+                    windows,
+                    || {
+                        probes.set(probes.get() + 1);
+                        probes.get() <= held
+                    },
+                    |d| waits.push(d.as_millis()),
+                )
+                .unwrap();
+                assert_eq!((child, attempts), (42, 1));
+                let stop = if windows { held.min(5) } else { 0 };
+                assert_eq!(waits, [50, 150, 300, 500, 1000][..stop]);
+                assert_eq!(probes.get(), if windows { (held + 1).min(5) } else { 0 });
+            }
+        }
+        let mut attempts = 0;
+        let mut elapsed = Duration::ZERO;
+        let mut pending = 3;
+        let err = spawn_when_available(
+            || {
+                attempts += 1;
+                Err::<(), _>(std::io::Error::from_raw_os_error(32))
+            },
+            true,
+            || {
+                if pending == 0 {
+                    return false;
+                }
+                pending -= 1;
+                true
+            },
+            |d| elapsed += d,
+        )
+        .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(32));
+        assert_eq!((attempts, elapsed), (3, Duration::from_secs(2)));
     }
 
     #[test]
@@ -862,6 +973,7 @@ mod tests {
                 }))
             },
             true,
+            || false,
             |wait| total += wait,
         )
         .unwrap_err();
@@ -873,7 +985,7 @@ mod tests {
     // Prepare a real exclusive lock before starting any measured CreateProcess
     // attempt. Only ERROR_SHARING_VIOLATION is transient in this test setup.
     #[cfg(windows)]
-    fn lock_test_copy(
+    pub(super) fn lock_test_copy(
         exe: &Path,
         mut wait: impl FnMut(Duration),
     ) -> std::io::Result<std::fs::File> {
@@ -917,6 +1029,50 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn spawn_waits_for_locked_desktop_imports_but_skips_optional_libraries() {
+        let dir = scratch("locked-imports");
+        let mut released = 0;
+        let mut paths = std::collections::HashSet::new();
+        assert!(!startup_module_busy(&dir));
+        for name in STARTUP_MODULES {
+            let path = dir.join(name);
+            assert!(paths.insert(path.clone()));
+            std::fs::write(&path, b"native module").unwrap();
+            let mut handle = Some(lock_test_copy(&path, std::thread::sleep).unwrap());
+            let mut attempts = 0;
+            let mut waits = vec![];
+            spawn_when_available(
+                || {
+                    attempts += 1;
+                    std::fs::File::open(&path).map(|_| ())
+                },
+                true,
+                || startup_module_busy(&dir),
+                |d| {
+                    waits.push(d.as_millis());
+                    drop(handle.take());
+                },
+            )
+            .unwrap();
+            assert_eq!(attempts, 1, "{name}");
+            assert_eq!(waits, [50], "{name}");
+            released += 1;
+        }
+        assert_eq!(released, 7);
+        for name in ["_decimal.pyd", "optional.dll", "runtime/_socket.pyd"] {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"optional").unwrap();
+            let handle = lock_test_copy(&path, std::thread::sleep).unwrap();
+            assert!(!startup_module_busy(&dir), "{name}");
+            drop(handle);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("TAVOTTO_TEST_BUSY_IMPORTS={released}");
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn spawn_survives_a_real_windows_sharing_violation() {
         let temp = scratch("locked-exe");
         let exe = temp.join("locked.exe");
@@ -955,6 +1111,7 @@ mod tests {
                     cmd.spawn()
                 },
                 true,
+                || false,
                 |d| {
                     waits.push(d.as_millis());
                     if soak && trial < delays.len() {

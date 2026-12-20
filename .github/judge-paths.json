@@ -35,6 +35,8 @@
     {"path": "tests/test_browser_soak.py", "why": "浏览器耐久资格的时间、资源、恢复与无退化检查"},
     {"path": "tests/test_ci_qualification.py", "why": "实验室门禁、耐久、基线和泄漏的看护"},
     {"path": "tests/desktop_windows/_app.py", "why": "安装版进程启动时间和窗口观测边界"},
+    {"path": "tests/desktop_windows/_win32.py", "why": "Windows 安装与渲染组件占用的真实文件锁和释放边界"},
+    {"path": "tests/test_desktop_rescue.py", "why": "桌面救援页的权限、诊断和启动故障分类"},
     {"path": "tests/support/installed_render.py", "why": "真窗口计时、回放和逐帧统计判据"},
     {"path": "tests/desktop_windows/test_drag_undo.py", "why": "安装版真窗口选中、拖动与撤销验收"},
     {"path": "tests/desktop_windows/test_render_edit.py", "why": "安装版真窗口渲染验收"},

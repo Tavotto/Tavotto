@@ -129,6 +129,9 @@ pub struct FailureInfo {
     /// 只在 [`install_check_applies`] 的失败码上有值：安装文件核对的结论（[`crate::sidecar::install_check::CHECKS`]）；
     /// 其余为 `None`。
     pub install_check: Option<&'static str>,
+    /// 占用细节只给本机救援页，诊断包的 install_check 仍为 unreadable。
+    #[serde(skip)]
+    install_file_in_use: bool,
     /// 只在 [`startup_error_applies`] 的失败码上、且本平台收集它时（[`crate::sidecar::startup_error::collected_here`]）有值：
     /// 未处理异常的类别（[`crate::sidecar::startup_error::KINDS`]，或 `none` = 没有 Python 层面的未处理异常）；其余为 `None`。
     pub startup_error: Option<&'static str>,
@@ -146,6 +149,7 @@ impl FailureInfo {
             spawn_error: None,
             startup_phase: None,
             install_check: None,
+            install_file_in_use: false,
             startup_error: None,
             startup_error_detail: None,
         }
@@ -166,8 +170,9 @@ impl FailureInfo {
         self
     }
 
-    pub fn with_install_check(mut self, verdict: &'static str) -> Self {
-        self.install_check = Some(verdict);
+    pub fn with_install_check(mut self, result: crate::sidecar::install_check::Inspection) -> Self {
+        self.install_check = Some(result.verdict);
+        self.install_file_in_use = result.in_use;
         self
     }
 
@@ -310,7 +315,9 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
         },
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
-            Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
+            Some(v) if v == install_check::UNREADABLE => {
+                (!info.install_file_in_use).then_some(REASON_BLOCKED)
+            }
             // 内容和构建时不一样（TVD-T56B）：不看出错类别，损坏已经直接核出来了
             Some(v) if v == install_check::CORRUPTED => Some(REASON_DAMAGED),
             // 文件齐全却缺模块 / 装载失败：只有握手前退出才有出错类别（TVD-3HE6）
@@ -338,11 +345,19 @@ pub fn startup_hint(info: &FailureInfo) -> Option<&'static str> {
     if let Some(hint) = spawn_hint(info) {
         return Some(hint);
     }
-    if !startup_error_applies(info.code) || reinstall_reason(info).is_some() {
+    if reinstall_reason(info).is_some() {
+        return None;
+    }
+    if startup_error_applies(info.code) && info.startup_error == Some(startup_error::OS_POLICY) {
+        return Some(HINT_POLICY);
+    }
+    if install_check_applies(info.code) && info.install_file_in_use {
+        return Some(HINT_BUSY);
+    }
+    if !startup_error_applies(info.code) {
         return None;
     }
     match info.startup_error {
-        Some(k) if k == startup_error::OS_POLICY => Some(HINT_POLICY),
         Some(k)
             if k == startup_error::NONE
                 && info.exit_code == Some(1)
@@ -847,6 +862,46 @@ mod tests {
             let mut f = exited(Some(INTACT), Some(OS_POLICY), Some(1));
             f.code = c;
             assert_eq!(startup_hint(&f), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn spawn_install_sharing_violation_preserves_the_report_and_offers_restart() {
+        use crate::sidecar::install_check::{Inspection, UNREADABLE};
+        use crate::sidecar::startup_error::{DLL_LOAD, OS_POLICY};
+        let page = u("tauri://localhost/error.html");
+        for (windows, raw, busy) in [
+            (true, 32, true),
+            (true, 33, true),
+            (true, 5, false),
+            (false, 32, false),
+        ] {
+            let result =
+                Inspection::from_result(Err(std::io::Error::from_raw_os_error(raw)), windows);
+            for c in [code::SIDECAR_EXITED, code::SIDECAR_TIMEOUT] {
+                let mut f = failed(c, None).with_install_check(result);
+                if c == code::SIDECAR_EXITED {
+                    f = f.with_startup_error(DLL_LOAD, None);
+                }
+                assert_eq!(f.install_check, Some(UNREADABLE));
+                let mut ordinary = f.clone();
+                ordinary.install_file_in_use = false;
+                assert_eq!(
+                    serde_json::to_value(&f).unwrap(),
+                    serde_json::to_value(ordinary).unwrap()
+                );
+                assert_eq!(reinstall_reason(&f), (!busy).then_some(REASON_BLOCKED));
+                assert_eq!(startup_hint(&f), busy.then_some(HINT_BUSY));
+                assert_eq!(
+                    decide_reinstall("main", Some(&page), false, Some(&f)).is_ok(),
+                    !busy
+                );
+                if busy && c == code::SIDECAR_EXITED {
+                    let policy = f.with_startup_error(OS_POLICY, None);
+                    assert_eq!(startup_hint(&policy), Some(HINT_POLICY));
+                    assert_eq!(reinstall_reason(&policy), None);
+                }
+            }
         }
     }
 

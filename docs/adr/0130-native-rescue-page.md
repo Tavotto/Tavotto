@@ -51,7 +51,7 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 `install-files.txt`（`scripts/build_desktop.py::write_install_manifest`，每个文件一行相对路径；签名会改字节的 exe / dll 不记大小，数据文件另带摘要见下「内容核对」；格式两侧读
 `tests/golden/desktop_install_manifest.json`）；② `sidecar_exited` / `sidecar_timeout`（`rescue::install_check_applies`）后壳逐项核对
 （`sidecar/install_check.rs`，有缺 = `missing` 优先于打不开 = `unreadable`，清单不在 / 写坏 / 超过 10 秒 = `unknown`），结论进 `FailureInfo.install_check`
-与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 同 `sidecar_spawn_failed`
+与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 仅在核对未报告共享冲突时同 `sidecar_spawn_failed`
 （正文只说无法启动或读取文件），`intact` / `unknown` 不放行；`rescue_status.reinstall_reason` 告诉页面挑哪一句，页面不按码自己猜；④ `packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py`
 排在 `runtime_hooks` 第一个，Windows 冻结产物里未处理的异常写日志后 `os._exit(1)`，不再弹框白等 60 秒。
 清单比当前旧或拿不到：`reinstall_unavailable` / `all_sources_failed`，不降级；清单比当前新则装新版（同样修好）。无论成败，结束时清掉候选句柄，
@@ -75,6 +75,19 @@ Windows 创建进程时按 [SDK 的错误定义](https://github.com/microsoft/wi
 [错误 577](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--500-999-) 单独给出 `signature`，
 先提醒核对安装来源。只有用户选择重新安装才走原有验签通道，不改系统策略，不自动重装。
 未经用户操作不下载、不发送诊断，不建议用户关闭安全软件或添加信任例外。
+
+**Windows 启动组件的短暂占用（2026-12-20）**
+
+用户只打开一次项目，壳最多创建一个服务进程。1.0.1 的独立副本中，逐一独占 `_internal` 顶层 19 个扩展，
+7 个会让服务以 `dll_load` 退出，其余 12 个仍能握手。等创建成功再判断占用就已过了能安全重试的边界。
+因此仅对壳选中的 Windows 内置服务，在创建前按 `sidecar::STARTUP_MODULES` 只读打开这 7 个文件并立即释放。
+不枚举安装目录，不触碰工作进程的 Python 或外部指定的服务。缺失、权限与策略错误仍由正常启动链路处理。
+
+Windows 明确报告 32 或 33 时暂缓创建。组件和主程序共用前述五次等待，总计最多 2 秒的计划等待时间。
+最后一次仍交给系统创建，避免某个组件以后变为可选却挡住启动。检查与加载之间若又发生争用，已有进程不重跑。
+未握手的服务在安装核对阶段读到共享冲突时，报告仍记 `unreadable`，本机提示等待并重新启动，不提供同版本重装。
+缺文件仍优先，明确的系统策略提示优先于占用提示。核对不把路径、错误原文或新增字段发给诊断服务。
+更换内置 Python、打包器或启动导入时，用隔离副本逐个锁住和释放顶层扩展，复核阻断握手的集合与正常启动开销。
 
 **内容核对（TVD-T56B 增补，2026-12-19，维护者裁决）**：1.0.2 上有一份包是 `intact` + `other`：引擎在导入期以未处理异常退出，救援页只有「重新启动」。
 实测把导入期要读的包内 JSON 清零或截断，得到的正是这组事实（文件在、也读得了，只是内容坏了）；那位用户是不是这个原因没有证据。

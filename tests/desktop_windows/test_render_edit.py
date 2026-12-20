@@ -324,11 +324,10 @@ def _copy_scripts(project_dir):
         shutil.copy2(source / name, project_dir / name)
 
 
-def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
-    """Distinguish a persistent sharing violation from a slow fresh installation."""
+def _check_locked_service(desktop_app, project_dir, win32, *, socket_module):
     # The only fault is a read handle with sharing denied. It outlasts all retries.
     # Keep the original rescue window intact until the exclusive handle is gone.
-    with win32.exclusive_service_file(desktop_app.exe):
+    with win32.exclusive_service_file(desktop_app.exe, socket_module=socket_module):
         driver = desktop_app.launch_to_window("--open", str(project_dir))
         driver.wait_js(
             """
@@ -344,10 +343,12 @@ def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
             const call = name => window.__TAURI_INTERNALS__.invoke(name);
             Promise.all([call('rescue_status'), call('rescue_diag_preview')])
               .then(([status, preview]) => {
-                const {stage, code, spawn_error} = JSON.parse(preview.report).failure;
+                const {stage, code, spawn_error, install_check, startup_error} =
+                  JSON.parse(preview.report).failure;
                 const retry = document.getElementById('retry');
                 const body = document.getElementById('body');
-                done({stage, code, spawn_error, eligible:status.eligible, hint:status.hint,
+                done({stage, code, spawn_error, install_check, startup_error,
+                  eligible:status.eligible, hint:status.hint,
                   reinstall:status.reinstall, reason:status.reinstall_reason,
                   restart: retry.checkVisibility() && !retry.disabled
                     && retry.classList.contains('primary'),
@@ -355,8 +356,16 @@ def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
                   busy: body.checkVisibility() && /占用|still in use/.test(body.textContent)});
               }).catch(() => done({unavailable:true}));
         """)
-        assert observed["stage"] == "launch" and observed["code"] == "sidecar_spawn_failed"
-        assert observed["spawn_error"] == "file_in_use"
+        if socket_module:
+            # The executable started. The component stayed locked during import and
+            # the subsequent read-only install check.
+            assert observed["stage"] == "handshake" and observed["code"] == "sidecar_exited"
+            assert observed.get("spawn_error") is None
+            assert observed["install_check"] == "unreadable"
+            assert observed["startup_error"] == "dll_load"
+        else:
+            assert observed["stage"] == "launch" and observed["code"] == "sidecar_spawn_failed"
+            assert observed["spawn_error"] == "file_in_use"
         assert observed["eligible"]
         # The independent lab can run older, unmodified distributions.
         if _CI_BUILD:
@@ -369,6 +378,13 @@ def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
         # The lab may run an older distribution with a different recovery action.
         assert desktop_app.close_window() == 0
         assert not desktop_app.leftovers()
+
+
+def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
+    """Distinguish a persistent sharing violation from a slow fresh installation."""
+    _check_locked_service(desktop_app, project_dir, win32, socket_module=False)
+    if _CI_BUILD:
+        _check_locked_service(desktop_app, project_dir, win32, socket_module=True)
 
     # Reopen the same project with the same profile after releasing the file.
     # Isolate web storage on a PDF-only launch, then request the actual scientific figure.
