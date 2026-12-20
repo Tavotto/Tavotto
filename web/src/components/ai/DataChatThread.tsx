@@ -139,9 +139,19 @@ export function DataChatThread({ after }: { after?: ReactNode } = {}) {
         {/* 去处由 AI 判到这里时，紧跟在这一轮结果后面的那一句（`AiPanel` 给） */}
         {after}
       </div>
-      <p data-ai-data-chat-privacy className="text-sm text-ink-3">
-        {ai(connection === 'cli' ? 'dataChat.privacyCli' : connection === 'hosted' ? 'dataChat.privacyHosted' : 'dataChat.privacy')}
-      </p>
+      <div
+        data-ai-data-chat-privacy
+        className="flex flex-col divide-y divide-border/60 rounded-md bg-surface-hover px-3 py-1 text-xs leading-relaxed text-ink-3"
+      >
+        {ai(connection === 'cli' ? 'dataChat.privacyCli' : connection === 'hosted' ? 'dataChat.privacyHosted' : 'dataChat.privacy')
+          .split(/(?<=[。；])|(?<=[.;]\s)/)
+          .filter(Boolean)
+          .map((line, i) => (
+            <span key={i} className="py-1">
+              {line}
+            </span>
+          ))}
+      </div>
     </section>
   )
 }

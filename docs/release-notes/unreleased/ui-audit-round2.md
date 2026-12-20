@@ -1,0 +1,3 @@
+## Diagnostics, data privacy, telemetry and Python environment notices are clearer and tighter
+
+The Send Diagnostics and Contact dialogs pin the exclusion note above a clean hairline-separated list instead of bullet walls, and tighten verbose copy while preserving the script-output disclosure. Data-figure and data-chat privacy notices add clear sentence spacing without changing approved wording. The telemetry re-consent dialog tightens the delta summary and pairs a structured card with aligned sends/never rows. The Python environment setup notice drops the nested gray background box for a flat row with shorter copy, and narrow Assistant sidebars stack the "no AI configured" notice action below the message so text no longer wraps vertically.
