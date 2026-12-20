@@ -40,10 +40,9 @@ def measure(prop, *args):
     return count, paths
 
 
-def legend_layout():
+def legend_layout(source_format):
     """Observe actual scratch draws without intercepting the SVG or figure canvas."""
     from contextlib import nullcontext
-    from types import SimpleNamespace
     from unittest.mock import patch
 
     from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
@@ -56,7 +55,9 @@ def legend_layout():
     legend = ax.legend()
     fig.canvas.draw()
     legend.set_visible(False)
-    state = SimpleNamespace(elements=[{"role": "legend", "artist": legend}])
+    state = manifest.FigState(fig)
+    state.source_format = source_format
+    state.elements.append({"role": "legend", "artist": legend})
     label = legend.get_texts()[0]
     calls = []
     original = RendererAgg.draw_text
@@ -337,7 +338,7 @@ def main():
         facts["next_hit"], _ = measure(prop)
     facts["retained"] = retained(prop) == original(manager, prop)
     facts["initial_scores"] = initial_scores()
-    facts["legend"] = legend_layout()
+    facts["legend"] = {fmt: legend_layout(fmt) for fmt in ("svg", "pdf")}
     facts["resolution"] = size_resolution()
     facts["primary_only"] = primary_only()
     facts["fallback"] = fallback_order()

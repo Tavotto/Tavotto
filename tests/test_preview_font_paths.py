@@ -74,8 +74,9 @@ def test_callback_does_not_lose_its_change_or_leak_the_lookup_lock(counts):
     assert counts["callback_kept"] and counts["hit_after_callback"] == 0
 
 
-def test_hidden_legend_still_repositions_without_painting_scratch_pixels(counts):
-    facts = counts["legend"]
+@pytest.mark.parametrize("source_format", ["svg", "pdf"])
+def test_hidden_legend_still_repositions_without_painting_scratch_pixels(counts, source_format):
+    facts = counts["legend"][source_format]
     assert facts["control"] > 0 and facts["moved"]
     assert facts["painted"] == 0 and facts["same"]
 
