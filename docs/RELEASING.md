@@ -12,6 +12,7 @@
 | `build` | 构建前端 → 打 wheel + sdist → 核对版本 → `twine check` → 干净环境装一遍冒烟 → Codex 插件 → **产出这条腿的产物清单** |
 | `desktop` | `workflow_call` 调 `desktop-tauri.yml`：Windows NSIS + macOS 签名公证 dmg，各自**产出自己那条腿的产物清单** |
 | `dispatch_lab` | `gh workflow run lab-qualification.yml -R Tavotto/ci-infra`（`mode=release`、`use_prebuilt_dist=true`、`source_run_id=<本 run>`、`publish`、`ack_open_blockers`）：实验室 runner 上的 exact-artifact 发行资格验证由 ci-infra 执行，结论以 commit status `lab/release` 回到 SHA 上——**这一关不过，第二段不会开始** |
+| `promote` | 只在「直接用演练产物」时跑：`build`、`desktop`、`dispatch_lab` 都跳过，用演练的 run id 派发第二段。默认不走，见下面「直接发布演练产物」 |
 
 **第二段 `release-publish.yml`**（只有 `workflow_dispatch`，ci-infra 在 lab 绿后派发；
 `trust2` **不信任载荷**，重验全部判断）：
@@ -72,6 +73,31 @@ git tag -a v1.0.0 <那个 SHA> -m "v1.0.0" -m "rehearsal-run: <演练的 run id>
 而 tag ruleset 是 immutable——它们至今改不动也删不掉，仓库里躺着两个没有
 Release 的 tag。完整经过见
 `docs/audit/2026-08-22-v1-release-process-audit.md` §5–6。
+
+### 直接发布演练产物（开关默认关）
+
+演练和打 tag 针对同一个 SHA 时，正式发布可以直接用演练验过的产物，不再构建、签名、过第二遍 Lab。
+**第二段的重验一条不少。** 仓库变量 `RELEASE_REUSE_ENABLED` 不是 `true` 时，正式发布照走完整路径。
+
+`trust` 用 `scripts/ci/release_reuse.py` 核对，**有一条不满足或读不到就走完整路径**，原因写在摘要里：
+
+- tag 附注里恰好一行 `rehearsal-run: <id>`（手动派发填 `reuse_run`）；
+- 那次 run 是 main 上手动派发的 `release.yml`，第一次执行就成功，`head_sha` 就是要发布的 SHA，不超过 14 天；
+- 第二段要的产物都在，离过期至少还有 2 天；
+- 该 SHA 最新的 `lab/release` 是 success，且写明验的就是那次 run。
+
+`head_sha` 是派发时 main 的最新提交：演练要在 main 正好停在待发布 SHA 时派发，否则核不上。
+
+**打开开关之前先真跑一遍**（不发布，开关没开也能走）：
+
+```bash
+gh workflow run release.yml --ref main -f ref=<SHA> -f publish=false -f reuse_run=<演练的 run id>
+```
+
+预期：第一段只有 `trust` 和 `promote`，第二段跑完 `validate_artifacts` 与 `plugin_stable` 演练。
+
+**回退**：清空 `RELEASE_REUSE_ENABLED`，之后的 tag 就走完整路径。tag 已推而 `promote` 失败时，什么都还没发布，
+tag 也不作废；用 `release.yml` 手动派发同一个 SHA、`publish=true`、不填 `reuse_run`，即走完整路径。
 
 ## 产物清单是下游唯一的文件名出处
 
@@ -297,6 +323,8 @@ tag 与 `__version__` 对不上时 `build` job 直接失败，不会发出错版
 - **不在 `desktop-tauri-*` / `artifact-manifest-*` 里**：`release-publish.yml` 的 pattern 下载、
   `artifact_manifest.py`、`latest.json` 都读不到它，不会挂上 Release、不进更新清单。
   要长期留存（超过 90 天）由维护者从对应 run 手动取。
+- 直接发布演练产物的版本，符号在**演练那次 run** 里，不在 tag 触发的 run 里；90 天也从演练那天算起。
+  run id 在 tag 附注的 `rehearsal-run:`。
 - 缺任一符号文件、或 dSYM 里没有 DWARF 函数，构建腿**失败**——没有符号的发行构建事后补不回来。
 - Cargo 配置：`[profile.release]` 写 `debug = "line-tables-only"` + `split-debuginfo = "packed"` +
   `strip = true`（macOS 上二进制照旧剥光）；**MSVC 上 strip 会连 PDB 一起不产出**，所以 Windows 腿经
