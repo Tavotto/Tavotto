@@ -123,7 +123,7 @@ pub struct FailureInfo {
     pub install_files: Option<InstallFiles>,
     /// 只在 launch 阶段 spawn 失败时有值（[`SPAWN_ERRORS`] 之一）；其余为 `None`。
     pub spawn_error: Option<&'static str>,
-    /// 只在握手超时（`sidecar_timeout`）时有值：sidecar 卡在启动的哪一步（[`crate::sidecar::startup_phase`] 的
+    /// 只在握手超时或提前退出时有值：sidecar 最后到达哪一步（[`crate::sidecar::startup_phase`] 的
     /// 闭集阶段名，或 `none` = 本次启动没留下任何标记）；其余为 `None`。
     pub startup_phase: Option<&'static str>,
     /// 只在 [`install_check_applies`] 的失败码上有值：安装文件核对的结论（[`crate::sidecar::install_check::CHECKS`]）；
@@ -280,6 +280,7 @@ pub const HINT_KILLED: &str = "killed";
 pub const HINT_BUSY: &str = "busy";
 pub const HINT_FLAGGED: &str = "flagged";
 pub const HINT_DENIED: &str = "denied";
+pub const HINT_HANDSHAKE_FILE: &str = "handshake_file";
 
 /// 已经明确知道重装无助的创建失败。只读创建进程时的错误，不从报错原文推断。
 fn spawn_hint(info: &FailureInfo) -> Option<&'static str> {
@@ -356,6 +357,13 @@ pub fn startup_hint(info: &FailureInfo) -> Option<&'static str> {
     }
     if !startup_error_applies(info.code) {
         return None;
+    }
+    if info.stage == stage::HANDSHAKE
+        && info.exit_code == Some(crate::sidecar::startup_phase::HANDSHAKE_WRITE_FAILED_EXIT)
+        && info.startup_phase == Some("serving")
+        && matches!(info.startup_error, None | Some(startup_error::NONE))
+    {
+        return Some(HINT_HANDSHAKE_FILE);
     }
     match info.startup_error {
         Some(k)
@@ -810,6 +818,27 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn handshake_write_hint_requires_the_serving_exit_and_respects_install_evidence() {
+        use crate::sidecar::install_check::{INTACT, MISSING};
+        use crate::sidecar::startup_error::{NONE, OS_POLICY};
+        let ready = |check, kind| exited(Some(check), kind, Some(73)).with_startup_phase("serving");
+        for kind in [None, Some(NONE)] {
+            let mut f = ready(INTACT, kind);
+            assert_eq!(startup_hint(&f), Some(HINT_HANDSHAKE_FILE));
+            assert_eq!(reinstall_reason(&f), None);
+            assert!(!safe_start_applies(f.code));
+            f.code = code::SIDECAR_TIMEOUT;
+            assert_eq!(startup_hint(&f), None);
+        }
+        assert_eq!(
+            startup_hint(&ready(INTACT, Some(OS_POLICY))),
+            Some(HINT_POLICY)
+        );
+        assert_eq!(startup_hint(&ready(INTACT, Some("permission"))), None);
+        assert_eq!(startup_hint(&ready(MISSING, Some(NONE))), None);
     }
 
     #[test]

@@ -398,6 +398,29 @@ def _check_locked_service(desktop_app, project_dir, win32, *, component=None):
         assert not desktop_app.leftovers()
 
 
+def test_installed_shell_ignores_inherited_debug_credentials(desktop_app, project_dir, monkeypatch):
+    """Only the new shell's stdin may authenticate the installed editor."""
+    base_env = desktop_app.env
+
+    def stale_env():
+        return {
+            **base_env(),
+            "TAVOTTO_DESKTOP_NONCE": "stale-debug-value",
+            "TAVOTTO_DESKTOP_PARENT_PID": "1",
+        }
+
+    monkeypatch.setattr(desktop_app, "env", stale_env)
+    driver = desktop_app.launch("--open", str(project_dir))
+    driver.wait_js(
+        """return !!document.querySelector('[data-card="Fig1_kinetics.pdf"]')""",
+        timeout=60,
+        what="project loaded after authenticating with the new shell",
+    )
+    _prove_install(desktop_app, driver, {})
+    assert desktop_app.close_window() == 0
+    assert not desktop_app.leftovers()
+
+
 def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
     """Distinguish a persistent sharing violation from a slow fresh installation."""
     _check_locked_service(desktop_app, project_dir, win32)

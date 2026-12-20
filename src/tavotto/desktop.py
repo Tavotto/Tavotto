@@ -48,6 +48,7 @@ from pathlib import Path
 from . import localserver, security
 from .engine import (
     ai_bridge as engine_ai,
+    atomicio,
     loginpath,
     nativesession as engine_nativesession,
     pool as engine_pool,
@@ -76,6 +77,8 @@ PREFERRED_PORT_RETRY_INTERVAL = 0.1
 #: stdin 首行 JSON 里壳的「安全启动」字段（TVD-DT76）：只有字面 `true` 生效，别的取值一律当没有。
 #: 与生产方 `src-tauri/src/sidecar/safe_start.rs` 严格同源：两侧各读 `tests/golden/desktop_safe_start.json`。
 SAFE_START_FIELD = "safe_start"
+#: 监听就绪但无法原子发布握手。壳只在本次启动的 serving 阶段识别，见 desktop_startup_phase.json。
+HANDSHAKE_WRITE_FAILED_EXIT = 73
 
 
 # ---------------------------------------------------------------------------
@@ -83,22 +86,33 @@ SAFE_START_FIELD = "safe_start"
 # ---------------------------------------------------------------------------
 def write_handshake(
     path: Path | None, *, ready: bool, port: int | None = None, error: str | None = None
-) -> None:
-    """原子写握手数据（tmp + replace）。只有状态，绝无认证材料。"""
+) -> bool:
+    """原子发布一次握手，只有状态。直接调试不指定握手文件时无需通知。"""
     if path is None:
-        return
+        return True
     payload: dict = {"ready": ready, "pid": os.getpid()}
     if port is not None:
         payload["port"] = port
     if error:
         payload["error"] = error
+    owned = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-    except OSError as exc:
+        with tmp.open("x", encoding="utf-8") as stream:
+            owned = tmp
+            json.dump(payload, stream, ensure_ascii=False)
+        # 只重试同一份已关闭的文件改名。凭据、启动流程和项目都不重放。
+        atomicio.retry_windows_replace(lambda: tmp.replace(path))
+        return True
+    except (OSError, ValueError) as exc:
         LOG.error("握手文件写入失败 %s: %s", path, exc)
+        if owned is not None:
+            try:
+                owned.unlink(missing_ok=True)
+            except OSError:
+                pass  # 壳在子进程退出后还会清理本次握手
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -308,9 +322,19 @@ class SidecarServer:
     def port(self) -> int:
         return self._srv.server_port
 
-    def announce_ready(self) -> None:
+    def announce_ready(self) -> bool:
         self._publish_status_token()
-        write_handshake(self._handshake, ready=True, port=self.port)
+        if write_handshake(self._handshake, ready=True, port=self.port):
+            return True
+        # 未进入 serve_forever，调用 socketserver.shutdown 会一直等。先释放端口。
+        self._handshake = None  # 没有成功发布，不能删除原有目标
+        self._shutting_down.set()
+        try:
+            self._srv.server_close()
+        finally:
+            self._cleanup()
+            self._stopped.set()
+        return False
 
     def _publish_status_token(self) -> None:
         """发布**只读交接状态**凭据（scoped，只对 render-status 一个端点有效；ADR 0008 修订 2026-10-16）。
@@ -413,6 +437,10 @@ def run(flask_app, hello: dict | None = None) -> int:
         LOG.error("sidecar 绑定失败: %s", exc)
         return 1
 
+    # 失败时不会进入服务循环，不能留下等它退出的监视线程。
+    if not srv.announce_ready():
+        return HANDSHAKE_WRITE_FAILED_EXIT
+
     if stdin_stream is not None and not stdin_stream.isatty():
         watch_stdin_eof(stdin_stream, srv.shutdown)
     if parent_pid is not None:
@@ -424,7 +452,6 @@ def run(flask_app, hello: dict | None = None) -> int:
         except (ValueError, OSError):  # 非主线程 / 平台不支持
             pass
 
-    srv.announce_ready()
     LOG.info(
         "desktop sidecar 就绪: 127.0.0.1:%d (pid %d，建议端口 %s)",
         srv.port,

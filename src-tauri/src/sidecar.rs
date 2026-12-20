@@ -603,12 +603,12 @@ impl Sidecar {
             )
         })?;
 
-        let handshake = std::env::temp_dir().join(format!(
+        // 已在这里打开本轮日志。握手同用应用的目录，不再要求系统临时目录也可用。
+        let handshake = log_dir.join(format!(
             "tavotto-handshake-{}-{:016x}.json",
             std::process::id(),
             rand::random::<u64>()
         ));
-        let _ = std::fs::remove_file(&handshake);
         let _cleanup = HandshakeFiles(&handshake);
 
         let mut cmd = Command::new(&exe);
@@ -625,6 +625,9 @@ impl Sidecar {
             cmd.env("TAVOTTO_SHELL_EXE", shell);
         }
         cmd.arg("--desktop-sidecar")
+            // 壳只经 stdin 交付本次凭据和父 PID。遗留的独立调试值会让服务跳过首行。
+            .env_remove("TAVOTTO_DESKTOP_NONCE")
+            .env_remove("TAVOTTO_DESKTOP_PARENT_PID")
             .env("TAVOTTO_DESKTOP_HANDSHAKE", &handshake)
             .env("TAVOTTO_NETWORK_REGION", region)
             .stdin(Stdio::piped())
@@ -1657,6 +1660,84 @@ mod tests {
             Ok(_) => panic!("must not start"),
             Err(e) => e,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_launch_ignores_inherited_debug_credentials_and_broken_system_temp() {
+        // 只给单独的子进程注入旧值，其他并发测试的环境不变。
+        const CHILD: &str = "TAVOTTO_TEST_HANDSHAKE_DIR";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let base = PathBuf::from(dir);
+            let logs = base.join("données logs");
+            let res = base.join("res");
+            let error = start_hanging(
+                &res,
+                &logs,
+                true,
+                r#"set -e
+if [ "${TAVOTTO_DESKTOP_NONCE+set}" = set ]; then echo stale-nonce >&2; fi
+if [ "${TAVOTTO_DESKTOP_PARENT_PID+set}" = set ]; then echo stale-parent >&2; fi
+printf 'PATH:%s\n' "$TAVOTTO_DESKTOP_HANDSHAKE" >&2
+printf '{}' > "$TAVOTTO_DESKTOP_HANDSHAKE.tmp"
+exit 41"#,
+            );
+            let output = std::fs::read_to_string(logs.join("sidecar.log")).unwrap();
+            assert!(!output.contains("stale-"), "{output}");
+            let path = output
+                .lines()
+                .find_map(|s| s.strip_prefix("PATH:"))
+                .unwrap();
+            assert_eq!(Path::new(path).parent(), Some(logs.as_path()));
+            assert_eq!(error.info.exit_code, Some(41));
+            assert!(!Path::new(&format!("{path}.tmp")).try_exists().unwrap());
+            std::fs::write(base.join("checked"), b"ok").unwrap();
+            return;
+        }
+        let base = scratch("isolated-launch");
+        let invalid = base.join("not-a-directory");
+        std::fs::write(&invalid, b"keep").unwrap();
+        let result = spawn_gate(|| {
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "sidecar::tests::shell_launch_ignores_inherited_debug_credentials_and_broken_system_temp"])
+                .env(CHILD, &base)
+                .env("TMPDIR", &invalid)
+                .env("TAVOTTO_DESKTOP_NONCE", "stale")
+                .env("TAVOTTO_DESKTOP_PARENT_PID", "1")
+                .env_remove("TAVOTTO_SIDECAR_EXE")
+                .output()
+                .unwrap()
+        });
+        assert_eq!(std::fs::read(&invalid).unwrap(), b"keep");
+        let checked = base.join("checked").is_file();
+        std::fs::remove_dir_all(&base).unwrap();
+        assert!(
+            result.status.success() && checked,
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_this_launch_can_report_a_handshake_write_failure() {
+        let res = scratch("res");
+        let logs = scratch("logs");
+        for (script, hint) in [
+            (
+                "echo TAVOTTO_STARTUP_PHASE=serving >&2; exit 73",
+                Some("handshake_file"),
+            ),
+            ("exit 73", None),
+            ("echo TAVOTTO_STARTUP_PHASE=project_open >&2; exit 73", None),
+            ("echo TAVOTTO_STARTUP_PHASE=serving >&2; exit 1", None),
+        ] {
+            let error = start_hanging(&res, &logs, false, script);
+            assert_eq!(error.info.code, crate::rescue::code::SIDECAR_EXITED);
+            assert_eq!(crate::rescue::startup_hint(&error.info), hint);
+        }
+        std::fs::remove_dir_all(res).unwrap();
+        std::fs::remove_dir_all(logs).unwrap();
     }
 
     #[cfg(unix)]

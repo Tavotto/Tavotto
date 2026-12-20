@@ -68,6 +68,7 @@ afterEach(() => {
 
 describe('启动故障按壳给出的原因提示', () => {
   it.each([
+    ['handshake_file', '启动通知文件', 'startup notification file'],
     ['busy', '仍被占用', 'still in use'],
     ['denied', '运行权限', 'execute permissions'],
     ['flagged', '安全软件报告了威胁', 'reported a threat'],

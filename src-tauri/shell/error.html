@@ -137,6 +137,7 @@
         bodyPolicy: 'Windows 安全策略阻止了渲染服务启动。请在“其他选项”中保存启动诊断，联系电脑管理员核查策略。',
         bodyKilled: '渲染服务在启动时意外退出。请重新启动。如果再次出现，请在“其他选项”中保存启动诊断。',
         bodyFlagged: '安全软件报告了威胁。请先查看系统的安全记录，核对安装包来源。请勿关闭防护或直接恢复被隔离的文件。',
+        bodyHandshakeFile: '渲染服务无法写入启动通知文件。请检查剩余磁盘空间，确认当前账户可以在下方日志所在的文件夹中新建文件，再点“重新启动”。',
         bodyBusy: '渲染服务文件仍被占用。请等待安装或更新完成，再点“重新启动”。',
         bodySignature: 'Windows 无法验证渲染服务的数字签名。请核对安装包来源。若用官方安装包重装后仍遇到此问题，请保存启动诊断并联系管理员。',
         bodyDenied: '系统拒绝访问渲染服务。请检查安装目录的读取和运行权限。若电脑由单位管理，请联系管理员。',
@@ -185,6 +186,7 @@
         bodyFlagged: 'Security software reported a threat. Check your security history and where you got the installer. Keep protection on and leave quarantined files in place.',
         bodyBusy: 'The render service file is still in use. Wait for installation or updates to finish, then choose Restart.',
         bodySignature: 'Windows could not verify the digital signature of the render service. Check where you got the installer. If the official installer does not resolve this, save startup diagnostics and contact your administrator.',
+        bodyHandshakeFile: 'The render service could not write its startup notification file. Check free disk space and make sure your account can create files in the log folder shown below. Then restart the app.',
         bodyDenied: 'Access to the render service was denied. Check read and execute permissions for the installation folder. On a managed computer, contact your administrator.',
         reinstall: 'Reinstall Tavotto',
         retry: 'Restart Tavotto',
@@ -339,6 +341,7 @@
         $('moreRow').prepend($('retry'))
       }
       // 只显示壳给出的具体原因，不把所有创建失败都归因于系统策略。
+      if (!status.reinstall && status.hint === 'handshake_file') say('body', s.bodyHandshakeFile)
       if (!status.reinstall && status.hint === 'busy') say('body', s.bodyBusy)
       if (!status.reinstall && status.hint === 'flagged') say('body', s.bodyFlagged)
       if (!status.reinstall && status.hint === 'denied') say('body', s.bodyDenied)
