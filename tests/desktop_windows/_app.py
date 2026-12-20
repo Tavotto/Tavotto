@@ -25,7 +25,7 @@ POLICY_KEY = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArgume
 
 #: 页面「起来了」：在 sidecar 的 http 源上（不是 tauri:// 的启动页），React 根上有东西
 PAGE_READY = """
-return location.protocol === 'http:' && document.readyState === 'complete'
+return !window.__dwBeforeReload && location.protocol === 'http:' && document.readyState === 'complete'
   && !!document.querySelector('#root') && document.querySelector('#root').children.length > 0
 """
 #: 两种落点：项目编辑器 / 主页
@@ -159,10 +159,11 @@ class DesktopApp:
             )
             assert left == 0, f"清不掉这个 origin 的本机存储（还剩 {left} 条）：用例之间没有隔离"
             # 重载时应用自己的 beforeunload（documentStore 的兜底冲刷）会把内存里带过来的状态写回去：
-            # 在 pagehide 上再清一次——它晚于 beforeunload、且排在应用已挂的监听者之后
+            # 在 pagehide 上再清一次——它晚于 beforeunload、且排在应用已挂的监听者之后。
+            # reload 返回时旧页可能仍是 complete，沿用重开对照用例的标记，不能在旧页开始点脚本。
             self.driver.js(
                 "addEventListener('pagehide', () => { localStorage.clear(); sessionStorage.clear() },"
-                " { once: true }); location.reload()"
+                " { once: true }); window.__dwBeforeReload = 1; location.reload()"
             )
             self.ready(expect, timeout=max(5.0, deadline - time.monotonic()))
         # sidecar 等子进程：关掉 / 杀掉之后要逐个确认它们跟着没了
