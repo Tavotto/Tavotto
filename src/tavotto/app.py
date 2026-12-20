@@ -24427,6 +24427,7 @@ def api_engine_environment_set():
             candidate=str(body.get("candidate") or "").strip(),
             expected_generation=str(body.get("expected_generation") or "").strip(),
         )
+    selection = engine_envadvice.ExplicitSelection()
     if raw:
         # 绝对化但**不 resolve**：`.venv/bin/python` 是指向基解释器的软链接，落到真身
         # 就丢了 venv；相对路径不绝对化则 `is_file()` 按 Flask 的 cwd 判得过、体检在空的
@@ -24503,7 +24504,18 @@ def api_engine_environment_set():
     # 被钉上」，这里的改动必须要么发生在租约之前（复查看得见）、要么被拒——
     # 否则 pip 照样不可逆地写进一个渲染不会再用的环境。
     try:
-        engine_envlease.unless_mutating(lambda: engine_config.set_worker_python(target))
+        engine_envlease.unless_mutating(
+            lambda: selection.commit(lambda: engine_config.set_worker_python(target))
+        )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
+    except OSError:
+        return jsonify(
+            {
+                "error": "没能保存全局 Python 设置，请检查设置文件是否可写和磁盘空间。",
+                "code": "interpreter_save_failed",
+            }
+        ), 500
     except engine_envlease.EnvironmentBusy as exc:
         return jsonify({"error": str(exc), "code": exc.code}), 409
     engine_pool.reset_worker_python()
@@ -24564,17 +24576,11 @@ def _set_project_environment(
         except engine_envadvice.AdoptionRefused as exc:
             return _adoption_refused(exc)
         return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
-    if raw or user_environment:
-        pinned = engine_pool.explicit_worker_python()
-        if pinned:
-            # 全局显式选择压过一切项目级决定（`resolve_worker_python` 第 1、2 档）：这里写下去的记录永远不会被用到，
-            # 让用户以为采用了。说清楚是谁锁的——解开它才是出路（环境变量 / 设置）
-            return jsonify(
-                {
-                    "error": "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
-                    "code": "environment_locked",
-                }
-            ), 409
+    selection = engine_envadvice.ExplicitSelection(root, default=not (raw or user_environment))
+    try:
+        selection.check_pin()
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     health: dict | None = None
     if user_environment:
         # 依赖弹窗里点的「改用这个环境」（ADR 0079）：界面只拿得到 id，路径由后端自己的发现结果换回。
@@ -24594,8 +24600,10 @@ def _set_project_environment(
         # 忘了的话下一次首开又会把项目 venv 发现出来、盖掉这次的选择。
         try:
             saved = engine_deprepair.unless_installing(
-                root, lambda: engine_projectenv.remember_default(root)
+                root, lambda: selection.commit(lambda: engine_projectenv.remember_default(root))
             )
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         except engine_envlease.EnvironmentBusy as exc:
             return _environment_busy(exc)
         if not saved:
@@ -24674,21 +24682,25 @@ def _set_project_environment(
                 ), 400
             saved = engine_deprepair.unless_installing(
                 root,
-                lambda: engine_projectenv.remember(
-                    root,
-                    str(candidate),
-                    automatic=False,
-                    trigger=(
-                        engine_deprepair.TRIGGER_USER_ENVIRONMENT
-                        if user_environment
-                        else "missing_dependency"
-                        if module
-                        else "user_selected"
-                    ),
-                    module=module,
-                    health=health,
+                lambda: selection.commit(
+                    lambda: engine_projectenv.remember(
+                        root,
+                        str(candidate),
+                        automatic=False,
+                        trigger=(
+                            engine_deprepair.TRIGGER_USER_ENVIRONMENT
+                            if user_environment
+                            else "missing_dependency"
+                            if module
+                            else "user_selected"
+                        ),
+                        module=module,
+                        health=health,
+                    )
                 ),
             )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     except engine_envlease.EnvironmentBusy as exc:
         return _environment_busy(exc)
     if not saved:

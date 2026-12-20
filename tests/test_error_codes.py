@@ -321,6 +321,7 @@ USER_VISIBLE_CODES = {
     "perf_report_write_failed": set(),
     "user_environment_gone": set(),
     "environment_changed": set(),
+    "environment_selection_changed": set(),
     "environment_generation_required": set(),
     "environment_candidate_gone": set(),
     "environment_save_failed": set(),
@@ -356,6 +357,7 @@ USER_VISIBLE_CODES = {
     "tex_compile_failed": {"line"},
     "tex_failed": {"error"},
     "script_not_found": {"script"},
+    "script_entry_missing": set(),
     # 脚本文件在 worker 跑之前就不在了（被移动 / 删除）：文件名来自 `pool.recovery_params`
     "script_source_missing": {"script"},
     "script_path_outside_project": {"script"},
@@ -418,6 +420,7 @@ USER_VISIBLE_CODES = {
     "sync_different_scripts": set(),
     "python_missing": set(),
     "interpreter_not_found": {"path"},
+    "interpreter_save_failed": set(),
     "workdir_mode_invalid": {"mode"},
     "input_remap_chosen_invalid": {"path"},
     "input_remap_not_found_in_dir": {"name", "path"},
@@ -1197,6 +1200,14 @@ def test_every_error_response_carries_a_stable_code():
     assert not missing, "以下错误响应没有稳定 code（英文界面会在这里冒中文）：\n" + "\n".join(
         f"  {k}  {frag}" for k, frag in missing
     )
+
+
+def test_every_worker_and_environment_selection_error_has_a_ui_message():
+    """页面直接消费这两份稳定码，漏登记的常量不会被下面的字面量检查发现。"""
+    from tavotto.engine import envadvice, pool
+
+    for module in (pool, envadvice):
+        assert set(module.ERROR_CODES) <= set(USER_VISIBLE_CODES), module.__name__
 
 
 def test_visible_codes_table_covers_every_literal_code():

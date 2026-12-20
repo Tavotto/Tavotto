@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -647,6 +648,7 @@ def _python_requirement(rows: list[dict]) -> dict:
 ERROR_LOCKED = "environment_locked"
 ERROR_CANDIDATE_GONE = "environment_candidate_gone"
 ERROR_CHANGED = "environment_changed"
+ERROR_SELECTION_CHANGED = "environment_selection_changed"
 ERROR_GENERATION_REQUIRED = "environment_generation_required"
 ERROR_INTERPRETER_NOT_FOUND = "interpreter_not_found"
 #: 项目设置写不进去（只读 / 数据卷满）：`projectenv.remember()` 回 False，决定没落盘、解析器不变
@@ -655,6 +657,7 @@ ERROR_CODES = (
     ERROR_LOCKED,
     ERROR_CANDIDATE_GONE,
     ERROR_CHANGED,
+    ERROR_SELECTION_CHANGED,
     ERROR_GENERATION_REQUIRED,
     ERROR_INTERPRETER_NOT_FOUND,
     ERROR_SAVE_FAILED,
@@ -681,6 +684,58 @@ class AdoptionRefused(Exception):
         self.python = python
 
 
+class _SelectionOrder:
+    def __init__(self):
+        self.started = 0
+        self.saved = 0
+
+
+# 只为尚有请求在途的选择保留顺序。慢探测不持锁，也不阻塞另一项目的体检。
+_selection_lock = threading.Lock()
+_selection_orders: weakref.WeakValueDictionary[str | None, _SelectionOrder] = (
+    weakref.WeakValueDictionary()
+)
+
+
+class ExplicitSelection:
+    """在枚举或体检之前取得本次选择的顺序，提交时在安装互斥内核对。
+
+    每个项目和全局分别计数。较晚请求只有真正保存成功才让较早的作废；
+    探测失败、忙或设置文件写不进去，都不能让本可保存的选择也丢失。
+    """
+
+    def __init__(self, root: str | Path | None = None, *, default: bool = False):
+        key = projectenv._key(root) if root is not None else None
+        self._check_pin = root is not None and not default
+        with _selection_lock:
+            self._order = _selection_orders.setdefault(key, _SelectionOrder())
+            self._order.started += 1
+            self._position = self._order.started
+
+    def check_pin(self) -> None:
+        if self._check_pin and pool.explicit_worker_python():
+            raise AdoptionRefused(
+                "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
+                code=ERROR_LOCKED,
+                status=409,
+            )
+
+    def commit(self, save: Callable[[], bool | None]) -> bool | None:
+        """仅包装短暂的最终核对与写盘。不能在这里取安装租约或启动解释器。"""
+        with _selection_lock:
+            if self._position <= self._order.saved:
+                raise AdoptionRefused(
+                    "已保存较新的解释器选择，请查看当前设置。",
+                    code=ERROR_SELECTION_CHANGED,
+                    status=409,
+                )
+            self.check_pin()
+            saved = save()
+            if saved:
+                self._order.saved = self._position
+            return saved
+
+
 def adopt_candidate(
     root: str | Path,
     script: str | None,
@@ -701,12 +756,8 @@ def adopt_candidate(
     from . import deprepair, envlease  # noqa: PLC0415
 
     root = str(root)
-    if pool.explicit_worker_python():
-        raise AdoptionRefused(
-            "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
-            code=ERROR_LOCKED,
-            status=409,
-        )
+    selection = ExplicitSelection(root)
+    selection.check_pin()
     found = candidate_python(root, script or None, candidate_id)
     if found is None:
         raise AdoptionRefused("这个候选环境已经找不到了，请重新检查", code=ERROR_CANDIDATE_GONE)
@@ -756,7 +807,7 @@ def adopt_candidate(
                 health=health,
             )
 
-        saved = deprepair.unless_installing(root, _commit)
+        saved = deprepair.unless_installing(root, lambda: selection.commit(_commit))
     if stale:
         raise AdoptionRefused(
             "这个环境在你确认之前被重建过，请重新查看再确认",
