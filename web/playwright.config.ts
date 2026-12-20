@@ -74,6 +74,8 @@ export default defineConfig({
         'golden-paths.spec.ts',
         // 开机看门狗：动态 import 失败的拒绝、整页重载与 sessionStorage 计次在 WKWebView 里要亲自量（macOS 桌面壳）
         'boot-recovery.spec.ts',
+        // 首次保存遇到外部版本，快速切走时两端的本机恢复副本都必须保住。
+        'autosave-conflict.spec.ts',
         'dark-draft-arrow.spec.ts',
         'a11y.spec.ts',
         // 1.0 新界面的无障碍门禁（S16）：助手 / 数据 / Pro / 提示卡 / 引导 / 救援页；axe 与键盘走得进在 WKWebView 里要亲自量一遍

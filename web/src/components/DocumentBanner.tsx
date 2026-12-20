@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Ellipsis, TriangleAlert } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { formatTime } from '@/i18n/format'
-import { overwriteDisk, reloadFromDisk, useDocumentStore } from '@/store/documentStore'
+import { captureOverwriteTarget, overwriteDisk, reloadFromDisk } from '@/store/documentStore'
 import { msg } from '@/i18n'
 import { askConfirm, useUiStore } from '@/store/uiStore'
 import { Button } from './ui/Button'
@@ -43,7 +43,6 @@ export function ConflictDetail({ disk }: { disk: DiskDocumentSummary | null | un
  */
 export function ConflictActions({ onAction }: { onAction?: () => void }) {
   const { t } = useTranslation('workspace')
-  const stale = useDocumentStore((s) => s.saveIssue?.kind === 'stale')
   const then = (fn: () => unknown) => () => {
     onAction?.()
     void fn()
@@ -81,7 +80,7 @@ export function ConflictActions({ onAction }: { onAction?: () => void }) {
           danger
           icon={TriangleAlert}
           data-doc-conflict-action="overwrite"
-          onSelect={then(() => confirmOverwriteDisk(stale))}
+          onSelect={then(confirmOverwriteDisk)}
         >
           {t('docBanner.overwrite')}
         </MenuItem>
@@ -94,11 +93,12 @@ export function ConflictActions({ onAction }: { onAction?: () => void }) {
  * 「用这个窗口的覆盖」之前先问一句：它会让磁盘上那份（另一个窗口存的较新版本 / 外部改过的文件）
  * 被这个窗口的内容替换掉，而且不像「重新加载」那样先留恢复副本。危险档确认框。
  *
- * 等用户回答的那段时间里冲突可能已经被别处裁决了（另一颗按钮、换了文档）：回答之后**冲突还在、
- * 还是同一份文档**才覆盖，否则什么都不做。
+ * 等用户回答的那段时间里冲突可能已经被别处裁决了（另一颗按钮、换了文档）：回答之后仍是用户刚确认的那次冲突才覆盖，否则什么都不做。
  */
-async function confirmOverwriteDisk(stale: boolean): Promise<boolean> {
-  const before = useDocumentStore.getState().documentId
+async function confirmOverwriteDisk(): Promise<boolean> {
+  const target = captureOverwriteTarget()
+  if (!target) return false
+  const stale = target.saveIssue.kind === 'stale'
   const ok = await askConfirm({
     title: msg('docBanner.overwriteConfirmTitle', undefined, 'workspace'),
     body: msg(
@@ -109,9 +109,7 @@ async function confirmOverwriteDisk(stale: boolean): Promise<boolean> {
     confirmLabel: msg('docBanner.overwrite', undefined, 'workspace'),
     danger: true,
   })
-  if (!ok) return false
-  const now = useDocumentStore.getState()
-  if (now.saveState !== 'conflict' || now.documentId !== before) return false
+  if (!ok || !target.current()) return false
   await overwriteDisk()
   return true
 }

@@ -1799,7 +1799,10 @@ function setDocNotice(notice: DocNotice | null): void {
  * 里（它不认识 store），这里只把 store 的读写包成回调递进去。 */
 
 /** 迟到的写入结果不该去改**别的文档**的状态（切文档、恢复都会换 id） */
-const isCurrentDoc = (id: string) => useDocumentStore.getState().documentId === id
+function isCurrentDoc(id: string, loadSeq?: number): boolean {
+  const state = useDocumentStore.getState()
+  return state.documentId === id && (loadSeq === undefined || state.loadSeq === loadSeq)
+}
 
 /**
  * 写盘成功后：期间又编辑过就还是 dirty，没编辑过才是"存好了"。
@@ -1844,7 +1847,7 @@ function afterWriteOk(
       /* 监听方的失败不能让保存的收尾半途而废 */
     }
   }
-  if (!isCurrentDoc(id)) return
+  if (!isCurrentDoc(id, meta?.snapshotContext?.loadSeq)) return
   if (meta?.bindingWrite && (!bindingCoordinator.current(meta.bindingWrite.session)
     || useDocumentStore.getState().loadSeq !== meta.bindingWrite.session.loadSeq)) return
   // 元数据没落成 ≠ 正文没存下：另开一根轴，不碰 saveState；下次这份保存成功时清掉
@@ -2076,14 +2079,14 @@ const disk = createDiskWriter({
     fetchSummary: (id, pj) => fetchAutosaveSummary(id, pj),
   },
   isCurrent: isCurrentDoc,
-  onSaving: (id) => {
-    if (isCurrentDoc(id)) setSaveState('saving')
+  onSaving: (id, loadSeq) => {
+    if (isCurrentDoc(id, loadSeq)) setSaveState('saving')
   },
   onWritten: afterWriteOk,
-  onFailed: (id, conflict, bindingWrite) => {
+  onFailed: (id, conflict, bindingWrite, loadSeq) => {
     if (bindingWrite && (!bindingCoordinator.current(bindingWrite.session)
       || useDocumentStore.getState().loadSeq !== bindingWrite.session.loadSeq)) return
-    if (isCurrentDoc(id)) {
+    if (isCurrentDoc(id, loadSeq)) {
       setSaveState(conflict ? 'conflict' : 'save_error', conflict ?? { kind: 'io', docId: id })
     }
     // 事件保留：老的监听方（App.tsx 的状态条）与用例都还在用它。
@@ -2602,6 +2605,19 @@ export async function reloadFromDisk(opts: {
   return true
 }
 
+/** 覆盖只授权给用户看到的那一次冲突。回答确认框与补读摘要都可能跨越另一次载入。 */
+export function captureOverwriteTarget() {
+  const { documentId, loadSeq, saveIssue, saveState } = useDocumentStore.getState()
+  if (saveState !== 'conflict' || !saveIssue || saveIssue.docId !== documentId) return null
+  const pj = currentProjectId()
+  const current = () => {
+    const now = useDocumentStore.getState()
+    return now.saveState === 'conflict' && now.saveIssue === saveIssue &&
+      now.documentId === documentId && now.loadSeq === loadSeq && currentProjectId() === pj
+  }
+  return { documentId, pj, saveIssue, current }
+}
+
 /**
  * 明确覆盖磁盘上那份。
  *
@@ -2617,12 +2633,15 @@ export async function reloadFromDisk(opts: {
  * 一个猜出来的基线去盖。
  */
 export async function overwriteDisk(): Promise<SaveState> {
-  const { documentId, saveIssue } = useDocumentStore.getState()
-  let revision = saveIssue?.disk?.revision
+  const target = captureOverwriteTarget()
+  if (!target) return useDocumentStore.getState().saveState
+  const { documentId, pj, saveIssue } = target
+  let revision = saveIssue.disk?.revision
   if (!revision) {
     // `fetchAutosaveSummary` 自己把失败吞成 null（摘要读不出来 = 磁盘上没有
     // 可比较的东西），所以这里不用再包一层 catch。
-    revision = (await fetchAutosaveSummary(documentId, currentProjectId()))?.revision ?? undefined
+    revision = (await fetchAutosaveSummary(documentId, pj))?.revision ?? undefined
+    if (!target.current()) return useDocumentStore.getState().saveState
   }
   if (revision) disk.setRevision(documentId, revision)
   else disk.forgetRevision(documentId)

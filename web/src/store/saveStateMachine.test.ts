@@ -400,6 +400,39 @@ describe('外部修改冲突（R-08）', () => {
     await saveNow()
   }
 
+  it('首次探测发现别人的版本时，切走前排队的同一文档也不能覆盖它', async () => {
+    const id = 'd_probe_away'
+    const other = JSON.stringify(seeded(999, '磁盘未确认的版本', 7))
+    disk.set(id, other)
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    let signal!: () => void
+    const seeingSummary = new Promise<void>((resolve) => { signal = resolve })
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/' + id + '/summary')) {
+        signal()
+        await hold
+      }
+      return fakeFetch(url, init)
+    }
+    try {
+      await s().switchDocument(seeded(1, '我的版本'), id)
+      await seeingSummary
+      s().commit(literal('探测期间继续编辑'), (d) => {
+        d.objects.push(text('unsaved', '最后一笔'))
+      })
+      await s().switchDocument(seeded(2, '另一份排版'), 'd_probe_next')
+      expect(localStorage.getItem(slotKey(id))).toContain('最后一笔')
+    } finally {
+      release()
+    }
+    expect(await saveNow()).toBe('saved')
+    expect.soft(puts.filter((p) => p.id === id)).toEqual([])
+    expect.soft(disk.get(id) === other).toBe(true)
+    expect(localStorage.getItem(slotKey(id))).toContain('最后一笔')
+    expect(JSON.parse(disk.get('d_probe_next')!).project.name).toBe('另一份排版')
+  })
+
   it('409 external_change → conflict，磁盘不被覆盖，摘要带上"那边是什么"', async () => {
     await enterConflict()
     expect(s().saveState).toBe('conflict')
@@ -451,6 +484,89 @@ describe('外部修改冲突（R-08）', () => {
     expect(s().projectMeta.name).toBe('committed')
     expect(puts).toHaveLength(0)
     expect(disk.get('d_source_style')).toBe(updated)
+  })
+
+  it('A 切到 B 再重开 A，旧请求迟到的 409 不能阻止新一轮保存', async () => {
+    const id = 'd_return_to_same_id'
+    await s().switchDocument(seeded(1, '第一次载入'), id)
+    await saveNow()
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    let signal!: () => void
+    const sending = new Promise<void>((resolve) => { signal = resolve })
+    const stale = disk.get(id)!
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === 'PUT' && String(url).includes('/' + id + '?')) {
+        globalThis.fetch = fakeFetch
+        signal()
+        await hold
+        return new Response(JSON.stringify({ code: 'external_change', revision: revOf(disk.get(id)!) }), { status: 409 })
+      }
+      return fakeFetch(url, init)
+    }
+    s().commit(literal('离开前'), (d) => { d.objects.push(text('before', 'A1')) })
+    const old = saveNow()
+    try {
+      await sending
+      await s().switchDocument(emptyProject(), 'd_between')
+      const external = JSON.stringify(seeded(200, '已明确重开的新版本', 4))
+      expect(revOf(external)).not.toBe(revOf(stale))
+      disk.set(id, external)
+      const { doc } = await readAutosaveDoc(id)
+      await s().switchDocument(doc!, id)
+      s().commit(literal('重开后'), (d) => { d.objects.push(text('after', 'A2')) })
+      flushAutosave()
+      puts.length = 0
+    } finally {
+      release()
+    }
+    await old
+    expect(puts.map((p) => p.id)).toEqual([id])
+    expect(s().saveState).toBe('saved')
+    expect(s().saveIssue).toBeNull()
+    const restored = JSON.parse(disk.get(id)!) as ProjectDocument
+    const ids = restored.canvases[0].objects.map((o) => o.id)
+    expect(ids).toContain('after')
+    expect(ids).not.toContain('before')
+  })
+
+  it('补读覆盖基线期间切走，不能替新文档解除冲突并发起保存', async () => {
+    const id = 'd_while_confirming'
+    await s().switchDocument(seeded(1), id)
+    await saveNow()
+    putMode = 'stale'
+    s().commit(literal('我的改动'), (d) => { d.objects.push(text('mine', 'M')) })
+    expect(await saveNow()).toBe('conflict')
+    expect(s().saveIssue?.disk?.revision).toBeFalsy()
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    let asked = false
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/' + id + '/summary')) {
+        asked = true
+        await hold
+      }
+      return fakeFetch(url, init)
+    }
+    const old = overwriteDisk()
+    const next = 'd_after_confirming'
+    try {
+      expect(asked).toBe(true)
+      disk.set(next, JSON.stringify(seeded(200, 'B 的原稿')))
+      await s().switchDocument(seeded(2, 'B 的本机稿'), next)
+      expect(await saveNow()).toBe('conflict')
+      expect(s().saveIssue?.docId).toBe(next)
+      putMode = 'ok'
+      puts.length = 0
+    } finally {
+      release()
+    }
+    await old
+    expect(puts).toEqual([])
+    expect(s().saveState).toBe('conflict')
+    expect(s().saveIssue?.docId).toBe(next)
+    expect(JSON.parse(disk.get(next)!).project.name).toBe('B 的原稿')
+    expect(localStorage.getItem(slotKey(next))).toContain('B 的本机稿')
   })
 
   it('明确覆盖：拿 409 里回的 hash 当基线写过去，**不是关掉校验**', async () => {
