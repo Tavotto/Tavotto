@@ -21,6 +21,7 @@ from _webdriver import KEY_ENTER
 from support.installed_render import (
     installed_build_proof,
     installed_cold_summary,
+    installed_edit_stages,
     installed_panel_edits,
     installed_render_stages,
     timing_distribution,
@@ -196,9 +197,25 @@ function startupTimings(first) {
   };
   const startup = {navigationEnd:nav?.responseEnd, interactive:nav?.domInteractive,
     contentLoaded:nav?.domContentLoadedEventEnd, requests:[], responses:[]};
-  for (const r of performance.getEntriesByType('resource')) {
-    const key = phases[new URL(r.name).pathname];
-    if (!key || r.startTime > first) continue;
+  const resources = performance.getEntriesByType('resource')
+    .map(r => [r, new URL(r.name)])
+    .filter(([r,u]) => u.origin === location.origin && r.startTime <= first);
+  // The one-shot session exchange starts after the entry module graph has
+  // loaded. Count only local bundles completed before that boundary.
+  const bootstrap = resources.filter(([,u]) => u.pathname === '/api/session/bootstrap');
+  if (bootstrap.length === 1) {
+    const until = bootstrap[0][0].startTime;
+    const assets = resources.filter(([r,u]) => r.responseEnd > 0 && r.responseEnd <= until &&
+      /^\/assets\/[^/]+\.(?:js|css)$/.test(u.pathname));
+    startup.entryAssets = {
+      count: assets.length, until,
+      bytes: assets.reduce((n,[r]) => n+r.encodedBodySize, 0),
+      last: assets.reduce((t,[r]) => Math.max(t,r.responseEnd), 0),
+    };
+  }
+  for (const [r,u] of resources) {
+    const key = phases[u.pathname];
+    if (!key) continue;
     startup.responses.push([key, r.responseStatus ?? null]);
     if (r.responseEnd > 0 && r.responseEnd <= first)
       startup.requests.push([key, r.startTime, r.responseEnd]);
@@ -672,6 +689,14 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
     summary = {}
     replay = {}
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
+    # Read twice, outside the measured loop. Never export the log itself.
+    before = None
+    stages = {"status": "interrupted"}
+    if target:
+        try:
+            before = (desktop_app.data_dir / "cache" / "app.log").read_bytes()
+        except OSError:
+            pass
     try:
         for i in range(60):
             size = (81 + 30 * (i % 2) + i // 2) / 10
@@ -689,6 +714,8 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             k: timing_distribution(row[k] for row in rows)
             for k in ("delivery", "first", "exact", "afterFrames")
         }
+        if target:
+            stages = installed_edit_stages(desktop_app.data_dir, "Fig1_kinetics", before, len(rows))
         _check_title_replay(desktop_app, project_dir, d, rows[-1]["size"], replay)
     finally:
         if target:
@@ -702,6 +729,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 "rows": rows,
                 "summary": summary,
                 "replay": replay,
+                "engine": stages,
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
     # A transform attribute alone can leave geometry unchanged for several

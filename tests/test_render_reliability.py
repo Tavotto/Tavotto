@@ -772,6 +772,58 @@ def test_installed_cold_summary_uses_each_launch_and_keeps_failures():
     assert all_failed["complete"] == 0 and all_failed["failed"] == list(range(4))
 
 
+def test_installed_edit_stages_reject_other_windows_and_cold_samples(tmp_path):
+    from support.installed_render import installed_edit_stages
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    log = cache / "app.log"
+
+    def line(stem, stages, suffix=""):
+        return f"INFO app: 引擎渲染: {stem} 80ms{suffix} timings={json.dumps(stages)}\n".encode()
+
+    keys = dict(
+        server_ms=79,
+        worker_get_ms=3,
+        patch_apply_ms=16,
+        manifest_layout_ms=12,
+        manifest_measure_ms=5,
+        manifest_final_geometry_ms=25,
+        canvas_draw_ms=10,
+    )
+    baseline = line("line", {"script_exec_ms": 12})
+    one = line("line", dict(keys, extra="excluded", invisible_ms=123))
+    two = line("line", dict(keys, server_ms=82, queue_wait_ms=0))
+    other = line("line2", {"private": True})
+    log.write_bytes(baseline + other + one + two)
+
+    def snapshot(before=baseline):
+        return installed_edit_stages(tmp_path, "line", before, 2)
+
+    assert snapshot() == {
+        "status": "complete",
+        "samples": [keys, dict(keys, server_ms=82, queue_wait_ms=0)],
+    }
+    assert snapshot(b"different") == {"status": "log_changed"}
+    assert snapshot(None) == {"status": "no_log"}
+    for tail, status in [
+        (other, "count_mismatch"),
+        (two + one, "count_mismatch"),
+        (line("line", keys, "（冷启动）"), "cold_render"),
+        (line("line", dict(keys, script_exec_ms=1)), "cold_render"),
+        (line("line", {}), "incomplete"),
+        (line("line", dict(keys, canvas_draw_ms=True)), "invalid"),
+        (line("line", dict(keys, manifest_layout_ms=float("nan"))), "invalid"),
+        (line("line", dict(keys, server_ms=-1)), "invalid"),
+        (line("line", []), "invalid"),
+        (b"INFO app: " + "引擎渲染: line 80ms timings={".encode(), "invalid"),
+    ]:
+        log.write_bytes(baseline + one + tail)
+        assert snapshot() == {"status": status}
+    log.unlink()
+    assert snapshot() == {"status": "no_log"}
+
+
 def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path):
     from support.installed_render import installed_render_stages
 

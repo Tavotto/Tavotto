@@ -1,4 +1,4 @@
-"""Extract numeric cold timings from the test's own, single-figure desktop session."""
+"""Extract numeric render timings from the test's own, single-figure desktop session."""
 
 from __future__ import annotations
 
@@ -93,6 +93,18 @@ def prepare_desktop_profile(config: Path) -> None:
         json.dump({"updates": {"auto_download": False}}, f)
 
 
+def _numeric_stages(record: dict, fields: tuple[str, ...]) -> dict[str, float]:
+    stages = {}
+    for key in fields:
+        if key not in record:
+            continue
+        value = record[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid {key}")
+        stages[key] = value
+    return stages
+
+
 def installed_render_stages(
     data_dir: Path, stem: str, observed_ms: float, *, require_phases: bool = False
 ) -> dict[str, float]:
@@ -105,14 +117,7 @@ def installed_render_stages(
         record = json.loads(payload)
         if not isinstance(record, dict):
             raise ValueError("Missing render timings")
-        stages = {}
-        for key in _STAGES:
-            if key not in record:
-                continue
-            value = record[key]
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ValueError(f"Invalid {key}")
-            stages[key] = value
+        stages = _numeric_stages(record, _STAGES)
         if stages.get("preloaded_handshake_ms", -1) > stages.get("handshake_ms", -1):
             raise ValueError("Invalid preloaded handshake timing")
         if (
@@ -132,6 +137,54 @@ def installed_render_stages(
                 raise ValueError("Inconsistent build timings")
         return stages
     raise ValueError("Missing measured render")
+
+
+_EDIT_PHASES = (
+    "server_ms",
+    "worker_get_ms",
+    "patch_apply_ms",
+    "manifest_layout_ms",
+    "manifest_measure_ms",
+    "manifest_final_geometry_ms",
+    "canvas_draw_ms",
+)
+_EDIT_OPTIONAL = ("queue_wait_ms", "pool_wait_ms", "preview_plan_ms", "total_ms")
+
+
+def installed_edit_stages(data_dir: Path, stem: str, before: bytes | None, count: int) -> dict:
+    """Report the batch separately from browser clocks. No joining by nearest timestamp.
+
+    Measure only the log appended between title selection and the final edit.
+    Rotation, extra renders, a worker restart or missing instrumentation invalidate
+    the breakdown. Keep the user-visible times even if the breakdown is unavailable.
+    """
+    if before is None:
+        return {"status": "no_log"}
+    try:
+        after = (data_dir / "cache" / "app.log").read_bytes()
+    except OSError:
+        return {"status": "no_log"}
+    if not before or not after.startswith(before):
+        return {"status": "log_changed"}
+    samples = []
+    try:
+        for line in after[len(before) :].decode("utf-8").splitlines():
+            prefix, sep, payload = line.partition(" timings=")
+            if not sep or f" 引擎渲染: {stem} " not in prefix:
+                continue
+            fields = json.loads(payload)
+            if not isinstance(fields, dict):
+                return {"status": "invalid"}
+            if "（冷启动）" in prefix or "script_exec_ms" in fields or "script_build_ms" in fields:
+                return {"status": "cold_render"}
+            if not all(k in fields for k in _EDIT_PHASES):
+                return {"status": "incomplete"}
+            samples.append(_numeric_stages(fields, _EDIT_PHASES + _EDIT_OPTIONAL))
+    except (ValueError, OverflowError):
+        return {"status": "invalid"}
+    if len(samples) != count or not samples:
+        return {"status": "count_mismatch"}
+    return {"status": "complete", "samples": samples}
 
 
 def installed_panel_edits(
