@@ -89,6 +89,8 @@ ERROR_NO_MATPLOTLIB = "project_env_no_matplotlib"
 ERROR_UNSUPPORTED_PYTHON = "project_env_unsupported_python"
 ERROR_MULTIPLE = "multiple_project_environments"
 ERROR_UNUSABLE = "project_env_unusable"
+#: 项目设置只读或数据卷已满，用户的选择未能落盘。
+ERROR_SAVE_FAILED = "environment_save_failed"
 #: matplotlib 导入得到，但 worker 自己的启动导入链（`worker.py` 平铺 import 的
 #: 那一整条闭包：matplotlib.figure → PIL、figsession → manifest / overrides…）在这个
 #: 解释器里断了。与「没有 matplotlib」是两件事、两条出路：前者装包，这条多半是

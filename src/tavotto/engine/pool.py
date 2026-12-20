@@ -3157,10 +3157,9 @@ _REBUILD_REASONS = (
 def _decision_not_saved(figures_dir: str | Path, expected: dict | None) -> WorkerError:
     if projectenv.remembered_record(figures_dir) != expected:
         return _environment_changed()
-    from . import envadvice
-
     return WorkerError(
-        "项目环境设置未能保存，请检查设置文件是否可写和磁盘空间。", code=envadvice.ERROR_SAVE_FAILED
+        "项目环境设置未能保存，请检查设置文件是否可写和磁盘空间。",
+        code=projectenv.ERROR_SAVE_FAILED,
     )
 
 

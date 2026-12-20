@@ -650,7 +650,7 @@ ERROR_CHANGED = "environment_changed"
 ERROR_GENERATION_REQUIRED = "environment_generation_required"
 ERROR_INTERPRETER_NOT_FOUND = "interpreter_not_found"
 #: 项目设置写不进去（只读 / 数据卷满）：`projectenv.remember()` 回 False，决定没落盘、解析器不变
-ERROR_SAVE_FAILED = "environment_save_failed"
+ERROR_SAVE_FAILED = projectenv.ERROR_SAVE_FAILED
 ERROR_CODES = (
     ERROR_LOCKED,
     ERROR_CANDIDATE_GONE,
