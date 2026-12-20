@@ -368,6 +368,42 @@ def cases():
         yield "ProjectWriteQueue", tag, base | change, inv, "Settles", result
 
     base = dict(
+        CheckAck=True,
+        CheckProject=True,
+        CheckLoad=True,
+        CheckHold=True,
+        CheckReturn=True,
+        CheckRetry=True,
+        CheckYield=True,
+        CheckTarget=True,
+        CheckHead=True,
+        CheckTail=True,
+        KeepTail=True,
+        CheckQueue=True,
+        CheckRename=True,
+        Timeout=True,
+    )
+    inv = "OwnDecision OwnEntry OwnTarget KeepActions"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("late-ack", dict(CheckAck=False), "OwnDecision"),
+        ("project-return", dict(CheckProject=False), "OwnDecision"),
+        ("same-id-reloaded", dict(CheckLoad=False), "OwnDecision"),
+        ("new-choice", dict(CheckHold=False), "OwnDecision"),
+        ("wrong-queue", dict(CheckReturn=False), "OwnDecision"),
+        ("retry-another", dict(CheckRetry=False), "OwnDecision"),
+        ("late-yield", dict(CheckYield=False), "OwnDecision"),
+        ("late-unlock", dict(CheckTarget=False), "OwnDecision"),
+        ("run-after-switch", dict(CheckHead=False), "OwnTarget"),
+        ("run-after-first", dict(CheckTail=False), "OwnTarget"),
+        ("drop-queued", dict(KeepTail=False), "KeepActions"),
+        ("old-action", dict(CheckQueue=False), "OwnEntry"),
+        ("next-name", dict(CheckRename=False), "OwnDecision"),
+        ("silent-peer", dict(Timeout=False), "Settles"),
+    ]:
+        yield "WindowHandoff", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,
