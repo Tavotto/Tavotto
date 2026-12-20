@@ -260,6 +260,39 @@ def cases():
         yield "SaveAdmission", tag, base | change, inv, "Settles", result
 
     base = dict(
+        BindSummary=True,
+        RecheckStage=True,
+        RecheckBusy=True,
+        ExclusiveCreate=True,
+        FailClosed=True,
+        ReceiptFromBuffer=True,
+        Limit=5,
+        CleanTemp=True,
+        NoReplay=True,
+        Retry=True,
+        SplitReplace=False,
+    )
+    inv = (
+        "SummaryMatches OnlyObserved UnreadableSafe OwnReceipt Bound Clean OnceVisible NormalWorks"
+    )
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("summary-path-reread", dict(BindSummary=False), "SummaryMatches"),
+        ("skip-before-publish", dict(RecheckStage=False), "OnlyObserved"),
+        ("trust-before-sleep", dict(RecheckBusy=False), "OnlyObserved"),
+        ("replace-new-file", dict(ExclusiveCreate=False), "OnlyObserved"),
+        ("allow-unreadable", dict(FailClosed=False), "UnreadableSafe"),
+        ("adopt-external-reply", dict(ReceiptFromBuffer=False), "OwnReceipt"),
+        ("retry-once-too-often", dict(Limit=6), "Bound"),
+        ("leak-temporary", dict(CleanTemp=False), "Clean"),
+        ("replay-after-sync-error", dict(NoReplay=False), "OnceVisible"),
+        ("wedged-backoff", dict(Retry=False), "Settles"),
+        # A model boundary with a real counterexample, not an implementation fault injection.
+        ("external-between-check-and-replace", dict(SplitReplace=True), "OnlyObserved"),
+    ]:
+        yield "DocumentPublish", tag, base | change, inv, "Settles", result
+
+    base = dict(
         BindFigure=True,
         RequireLive=True,
         RestoreFailure=True,
