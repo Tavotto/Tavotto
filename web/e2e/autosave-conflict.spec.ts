@@ -514,9 +514,10 @@ test('两个标签页交接时切走又重开，旧窗口的保存操作不能�
   expect((await (await page.request.get(url.href)).json()).canvases).toEqual(project.canvases)
 })
 
-for (const [viaHome, title] of [
-  [false, '删除最后一个对象遇到磁盘冲突和存储已满，取消切换后仍能撤销'],
-  [true, '从主页取消切换项目后，原稿最后一次删除仍可撤销'],
+for (const [viaHome, failure, title] of [
+  [false, 'quota', '删除最后一个对象遇到磁盘冲突和存储已满，取消切换后仍能撤销'],
+  [true, 'quota', '从主页取消切换项目后，原稿最后一次删除仍可撤销'],
+  [false, 'missing', '本机写后读不到，取消切换后仍能撤销最后一次删除'],
 ] as const)
 test(title, async ({ app, page }, info) => {
   const { baseURL } = await app()
@@ -539,7 +540,7 @@ test(title, async ({ app, page }, info) => {
   const bytes = await original.body()
   const object = (await original.json()).canvases[0].objects[0]
   expect(object.text).toBe('Keep this label')
-  await failLocalSave(page, id)
+  await failLocalSave(page, id, failure)
   let writes = 0
   await page.route(u => u.pathname === slot, async route => {
     if (route.request().method() !== 'PUT') return route.continue()
@@ -599,18 +600,23 @@ test(title, async ({ app, page }, info) => {
   expect(await (await read()).body()).toEqual(bytes)
 })
 
-async function failLocalSave(page: Page, id: string) {
+async function failLocalSave(page: Page, id: string, failure: 'quota' | 'missing' = 'quota') {
   // 只让这份文档的本机兜底失败，浏览器其它存储和之前的真实 PUT 不受影响。
-  await page.evaluate(id => {
+  await page.evaluate(({ id, failure }) => {
     const set = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
       if (key === 'tavotto.autosave.' + id || key === 'tavotto.recovery.' + id
           || key.startsWith('tavotto.recoveryExtra.' + id.length + '.' + id + '.')) {
+        if (failure === 'missing') {
+          set.call(this, key, value)
+          this.removeItem(key)
+          return
+        }
         throw new DOMException('full', 'QuotaExceededError')
       }
       return set.call(this, key, value)
     }
-  }, id)
+  }, { id, failure })
 }
 
 test('等待离开确认时另一窗口换掉本机稿，不能打开或写回已过期的稿件', async ({ app, page, context }) => {

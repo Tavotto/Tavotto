@@ -12,7 +12,7 @@ import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelN
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
 import { DOC_INDEX_KEY, extraDraftKeys, hasLocalBody, isForeignDocument, recordedProjectOf, recoveryKey, slotKey } from '@/lib/docOwnership'
 import {
-  isCurrentLocalDraft, keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
+  captureLocalBackup, isCurrentLocalDraft, keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
   type LocalSnapshot, type RecoverySource,
 } from '@/lib/autosave/localDrafts'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
@@ -1450,8 +1450,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (editBlocked()) return false
     const placeholder = opts?.placeholder === true
     const token = opts?.restoreToken
-    const { current: leaving, diskOnly } = placeholder
-      ? { current: captureOutgoingContent(), diskOnly: null }
+    const { current: leaving, diskOnly, verifyBackup } = placeholder
+      ? { current: captureOutgoingContent(), diskOnly: null, verifyBackup: null }
       : flushForReplacement()
     if (!placeholder) {
       if (diskOnly && (!leaving() || !(await (confirmLoss ?? diskOnly)()) || !leaving())) return false
@@ -1472,6 +1472,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (opts?.beforeInstall && !(await opts.beforeInstall())) return false
     }
     if (!leaving() || editBlocked() || (opening && !opening.stillCurrent())) return false
+    // 先核对离开的那份。接收同文档的打开可能会消费兜底键，不能把检查挪到接收之后。
+    if (verifyBackup && !verifyBackup()) return false
     // 先冲刷旧文档，再同步接收新基线和恢复副本。只有被接受的打开才能取代未落定的恢复。
     const notice = opening ? acceptProbe(opening.probe, opening.pj, token, opening.confirmOwner) : null
     if (notice === undefined) {
@@ -2400,21 +2402,32 @@ export function flushAutosave(allowEmpty = false, withProject = true): FlushResu
 /**
  * 离开画布前只冲刷一次。写入本机副本时不等后端；写不进时，已排队的
  * **这一笔**落盘才算有兜底。磁盘冲突可能一笔都没有排，旧的回执不算。
- * 调用方须在最后一次等待之后、实际替换之前同步重验 current()。
+ * 调用方在最后一次等待之后、接收新文档之前同步核对 current() 和本机写入的 verifyBackup()。
  */
 export function flushForReplacement() {
   const state = useDocumentStore.getState()
   const current = captureOutgoingContent(state)
   const id = state.documentId
   const before = disk.writeVersion(id).scheduled
-  if (flushAutosave() !== 'error') return { current, diskOnly: null }
+  const result = flushAutosave()
   const target = disk.writeVersion(id).scheduled
+  if (result === 'saved') {
+    const local = captureLocalBackup(id, state.loadSeq)
+    const verifyBackup = () => {
+      if ((target !== before && disk.writeVersion(id).written === target) || local()) return true
+      // 冲刷时清掉了 dirty，核验期间唯一副本却被替换。让原稿仍可编辑、重试和撤销。
+      if (current()) useDocumentStore.setState({ dirty: true })
+      return false
+    }
+    return { current, diskOnly: null, verifyBackup }
+  }
+  if (result !== 'error') return { current, diskOnly: null, verifyBackup: null }
   const diskOnly = async () => {
     if (target === before) return false
     await disk.whenIdle()
     return disk.writeVersion(id).written === target
   }
-  return { current, diskOnly }
+  return { current, diskOnly, verifyBackup: null }
 }
 
 function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResult {

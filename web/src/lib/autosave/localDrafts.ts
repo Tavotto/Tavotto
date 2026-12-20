@@ -4,6 +4,7 @@
  */
 import { extraDraftKeys, extraDraftPrefix, recoveryKey, slotKey } from '@/lib/docOwnership'
 import { newId } from '@/lib/id'
+import { sameRules } from '@/lib/specBinding'
 import { migrateToProject, type ProjectDocument } from '@/types/document'
 
 export interface RecoverySource { id: string; key: string; raw: string }
@@ -115,6 +116,26 @@ export function resetLocalWriter() {
   lastLocal = undefined
 }
 
+/** 等待另一个文档核验时，别的窗口可能已移动、清理或替换兜底键。只读，不移动另一份稿。 */
+export function captureLocalBackup(id: string, loadSeq: number): () => boolean {
+  const written = lastLocal
+  return () => {
+    if (!written || written.id !== id || written.loadSeq !== loadSeq) return false
+    try {
+      const matches = (key: string) => {
+        const raw = localStorage.getItem(key)
+        if (raw === written.raw) return true
+        // 同次载入又冲刷过，只有保存时间不同。正常快路径不解析、不遍历文档。
+        if (!raw || lastLocal?.id !== id || lastLocal.loadSeq !== loadSeq || lastLocal.raw !== raw) return false
+        return sameRules({ ...JSON.parse(written.raw), updatedAt: 0 }, { ...JSON.parse(raw), updatedAt: 0 })
+      }
+      return matches(slotKey(id)) || matches(recoveryKey(id)) || extraDraftKeys(id).some(matches)
+    } catch {
+      return false
+    }
+  }
+}
+
 export function writeLocalDraft(id: string, loadSeq: number, pd: ProjectDocument, restored?: RecoverySource): boolean {
   try {
     const key = slotKey(id)
@@ -127,6 +148,7 @@ export function writeLocalDraft(id: string, loadSeq: number, pd: ProjectDocument
       if (!other || !keepRecovery(id, other.doc) || localStorage.getItem(key) !== prior) return false
     }
     localStorage.setItem(key, raw)
+    if (localStorage.getItem(key) !== raw) return false
     lastLocal = { id, loadSeq, raw }
     return true
   } catch {

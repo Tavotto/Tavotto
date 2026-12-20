@@ -462,8 +462,13 @@ def cases():
         GuardHidden=True,
         SettleDisplaced=True,
         SeparateConsent=True,
+        ReadBack=True,
+        RequireBackup=True,
+        CheckOutgoingBytes=True,
+        AcceptMoved=True,
+        AcceptReceipt=True,
     )
-    inv = "SafeExit NoLaterEdit SelectedSource NoEarlyEffects CanOpen"
+    inv = "LocalVerified SafeExit NoLaterEdit SelectedSource NoEarlyEffects CanOpen"
     for tag, change, result in [
         ("candidate", {}, "pass"),
         ("project-ignores-flush", dict(GuardProject=False), "SafeExit"),
@@ -484,6 +489,11 @@ def cases():
         ("invisible-question", dict(GuardHidden=False), "Settles"),
         ("replaced-question", dict(SettleDisplaced=False), "Settles"),
         ("borrow-answer", dict(SeparateConsent=False), "SafeExit"),
+        ("silent-store", dict(ReadBack=False), "LocalVerified"),
+        ("vanished", dict(RequireBackup=False), "SafeExit"),
+        ("other-body", dict(CheckOutgoingBytes=False), "SafeExit"),
+        ("primary-only", dict(AcceptMoved=False), "CanOpen"),
+        ("ignore-receipt", dict(AcceptReceipt=False), "CanOpen"),
     ]:
         yield "LeaveDocument", tag, base | change, inv, "Settles", result
 

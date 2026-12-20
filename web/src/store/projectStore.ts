@@ -452,14 +452,14 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const takeClues = prepareRestoreClues(status.id ?? null)
     // 换项目会用占位文档替换整个工作区。只有本机副本写不进时才等磁盘，
     // 仍没有落盘证据才问。取消或有了新的编辑，项目身份和文档都留在原处。
-    const { current, diskOnly } = flushForReplacement()
+    const { current, diskOnly, verifyBackup } = flushForReplacement()
     const unsaved = () => new Error(t('confirm.docLossTitle', { ns: 'workspace' }))
     if (diskOnly && !(await diskOnly())) {
       // 启动探测页没有确认框。返回选择器后可以重试，不能把切换队列留在无人回答的等待中。
       if (!current() || get().phase === 'loading') throw unsaved()
       if (!(await confirmLoss())) throw new ProjectSwitchCancelled()
     }
-    if (!current()) throw unsaved()
+    if (!current() || (verifyBackup && !verifyBackup())) throw unsaved()
     const clues = takeClues()
     if (status.id) setCurrentProjectId(status.id)
     // 「最近文档」要在条目上标出所属项目（审计 T04）；名字的权威在这里，

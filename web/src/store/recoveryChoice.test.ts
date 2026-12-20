@@ -604,6 +604,132 @@ it.each(['no confirmation', 'clear last object', 'cancel', 'new edit', 'new proj
   },
 )
 
+it.each(['removed', 'replaced', 'promoted', 'extra', 'same content', 'silent', 'write race'] as const)(
+  'leaving a conflict depends on a recoverable copy at installation (%s)',
+  async cause => {
+    const { doc, state, edit, now } = await opened()
+    const stop = doc.startAutosave()
+    try {
+      const before = be.slotBytes(id)
+      const other = moved(8)
+      doc.useDocumentStore.setState({ saveState: 'conflict', saveIssue: { kind: 'external', docId: id } })
+      edit()
+      const mine = now()
+      const set = Storage.prototype.setItem
+      if (cause === 'silent' || cause === 'write race') {
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+          if (key !== local) return set.call(this, key, value)
+          if (cause === 'write race') set.call(this, key, other)
+        })
+      }
+      const changed = await state().switchDocument(disk(), 'd_target', undefined, {
+        beforeInstall: async () => {
+          if (cause === 'silent' || cause === 'write race') return true
+          const raw = localStorage.getItem(local)!
+          expect(shapeOf(JSON.parse(raw))).toEqual(mine)
+          if (cause === 'promoted') {
+            const { keepRecovery, readLocalSnapshot } = await import('@/lib/autosave/localDrafts')
+            expect(keepRecovery(id, readLocalSnapshot(id)!.doc, raw)).not.toBeNull()
+            expect(localStorage.getItem(local)).toBeNull()
+            expect(shapeOf(JSON.parse(localStorage.getItem(recovery)!))).toEqual(mine)
+            return true
+          }
+          if (cause === 'extra') {
+            localStorage.setItem(recovery, other)
+            localStorage.setItem('tavotto.recoveryExtra.' + id.length + '.' + id + '.sibling', raw)
+          }
+          if (cause === 'same content') {
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(JSON.parse(raw).updatedAt + 1000)
+            try {
+              expect(doc.flushAutosave()).toBe('saved')
+              expect(localStorage.getItem(local)).not.toBe(raw)
+            } finally {
+              clock.mockRestore()
+            }
+          } else if (cause === 'replaced') localStorage.setItem(local, other)
+          else localStorage.removeItem(local)
+          return true
+        },
+      })
+      expect(be.slotBytes(id)).toBe(before)
+      if (cause === 'promoted' || cause === 'extra' || cause === 'same content') {
+        expect(changed).toBe(true)
+      } else {
+        expect(changed).toBe(false)
+        expect(state().documentId).toBe(id)
+        expect(now()).toEqual(mine)
+        expect(state().saveState).toBe('conflict')
+        expect(state().dirty).toBe(true)
+      }
+      if (cause === 'write race' || cause === 'replaced') expect(localStorage.getItem(local)).toBe(other)
+    } finally {
+      stop()
+    }
+  },
+)
+
+it('project adoption rechecks the outgoing draft before changing the project id', async () => {
+  const { doc, state, edit, now, proj, session } = await opened()
+  const stop = doc.startAutosave()
+  const project = proj.useProjectStore.getState
+  const from = session.currentProjectId()
+  const other = moved(9)
+  const unsubscribe = doc.useDocumentStore.subscribe((next, before) => {
+    if (before.dirty && !next.dirty && next.documentId === id && localStorage.getItem(local)) {
+      localStorage.setItem(local, other)
+    }
+  })
+  try {
+    doc.useDocumentStore.setState({ saveState: 'conflict', saveIssue: { kind: 'external', docId: id } })
+    edit()
+    const mine = now()
+    const original = be.slotBytes(id)
+    const adopted = await project().adoptOpenedProject(STATUS_B).then(() => true, () => false)
+    expect(localStorage.getItem(local)).toBe(other)
+    expect(adopted).toBe(false)
+    expect(session.currentProjectId()).toBe(from)
+    expect(state().documentId).toBe(id)
+    expect(now()).toEqual(mine)
+    expect(state().dirty).toBe(true)
+    expect(be.slotBytes(id)).toBe(original)
+  } finally {
+    unsubscribe()
+    stop()
+  }
+})
+
+it.each([true, false])('only the matching disk write can replace a vanished local copy (saved=%s)', async saved => {
+  const { doc, state, edit, now } = await opened()
+  const stop = doc.startAutosave()
+  try {
+    const original = now()
+    edit()
+    const mine = now()
+    const put = (r: Req) => r.method === 'PUT' && r.docId === id
+    const gate = be.hold(put)
+    if (!saved) be.fail(put, 500)
+    const changed = await state().switchDocument(disk(), 'd_target', undefined, {
+      beforeInstall: async () => {
+        await gate.reached
+        expect(shapeOf(JSON.parse(localStorage.getItem(local)!))).toEqual(mine)
+        localStorage.removeItem(local)
+        gate.release()
+        await settle()
+        return true
+      },
+    })
+    expect(changed).toBe(saved)
+    expect(shapeOf(disk())).toEqual(saved ? mine : original)
+    if (!saved) {
+      expect(state().documentId).toBe(id)
+      expect(now()).toEqual(mine)
+      expect(state().dirty).toBe(true)
+    }
+  } finally {
+    stop()
+  }
+})
+
 it.each(['late edit', 'switched', 'same id', 'project return'] as const)(
   'an installation that waits for an ownership check cannot discard changes during the wait (%s)',
   async scenario => {
