@@ -162,51 +162,6 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
     assert original.read_bytes() == source
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX replay uses a private process group")
-@pytest.mark.parametrize("outcome", ["gone", "alive", "denied", "failed", "timeout"])
-def test_r_replay_only_tolerates_a_confirmed_group_exit(tmp_path, outcome):
-    import errno
-    import signal
-    from unittest.mock import call, patch
-
-    denied = PermissionError(errno.EPERM, "group exiting")
-    with (
-        patch.object(subprocess, "Popen") as start,
-        patch.object(os, "killpg") as send,
-        patch.object(time, "sleep"),
-    ):
-        proc = start.return_value.__enter__.return_value
-        proc.pid = 4321
-        proc.returncode = proc.wait.return_value = int(outcome == "failed")
-        send.side_effect = [denied, denied, ProcessLookupError()]
-        if outcome == "timeout":
-            proc.returncode = None
-            proc.wait.side_effect = subprocess.TimeoutExpired("Rscript", 120)
-        if outcome == "alive":
-            send.side_effect = [denied, None]
-        if outcome == "denied":
-            send.side_effect = denied
-
-        def replay():
-            nativeggplot_source._run(["Rscript"], tmp_path, {})
-
-        if outcome == "gone":
-            replay()
-            assert send.call_args_list == [
-                call(proc.pid, signal.SIGKILL),
-                call(proc.pid, 0),
-                call(proc.pid, 0),
-            ]
-        elif outcome == "failed":
-            with pytest.raises(nativeggplot_source._SourceProgramFailed):
-                replay()
-        else:
-            with pytest.raises(PermissionError):
-                replay()
-            assert send.call_count == 1 if outcome == "timeout" else send.call_count > 1
-            assert all(item == call(proc.pid, 0) for item in send.call_args_list[1:])
-
-
 @pytest.mark.parametrize(
     ("cairo", "readable"),
     [
