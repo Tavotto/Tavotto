@@ -24583,11 +24583,13 @@ def _set_project_environment(
         # 清掉 = 用户明确选回默认链条（U03，FO-013）：记成一条决定，而不是「忘了」——
         # 忘了的话下一次首开又会把项目 venv 发现出来、盖掉这次的选择。
         try:
-            engine_deprepair.unless_installing(
+            saved = engine_deprepair.unless_installing(
                 root, lambda: engine_projectenv.remember_default(root)
             )
         except engine_envlease.EnvironmentBusy as exc:
             return _environment_busy(exc)
+        if not saved:
+            return _environment_save_failed()
         engine_pool.reset_unreadable_installs(root)
         engine_pool.reset_worker_python()
         engine_pool.shutdown_all(root)
@@ -24681,15 +24683,19 @@ def _set_project_environment(
         return _environment_busy(exc)
     if not saved:
         # 项目设置写不进去（只读 / 满）：解析器没变，不重置池、不报成功（Codex #818 r4220889695）
-        return jsonify(
-            {
-                "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
-                "code": engine_envadvice.ERROR_SAVE_FAILED,
-            }
-        ), 500
+        return _environment_save_failed()
     engine_pool.reset_worker_python()
     engine_pool.shutdown_all(root)
     return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
+
+
+def _environment_save_failed():
+    return jsonify(
+        {
+            "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
+            "code": engine_envadvice.ERROR_SAVE_FAILED,
+        }
+    ), 500
 
 
 def _environment_busy(exc: "engine_envlease.EnvironmentBusy"):

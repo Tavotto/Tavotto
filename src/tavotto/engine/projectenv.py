@@ -1464,9 +1464,6 @@ def support_status(version: tuple, mpl_version: str | None) -> str:
 SETTINGS_KEY = "environment"
 
 _lock = threading.Lock()
-#: 进程内解析缓存：项目路径 → 解释器路径（`""` = 这个项目找过了，没有）。
-#: 每次 override / export 都重新起一个 Python 去体检是不可接受的开销。
-_resolved: dict[str, str] = {}
 #: 本次进程里已经为哪些 (项目, 脚本) 自动切换过。**一次 build 最多自动切一次**
 #: ——没有这条，「内置缺包 → 切 venv → venv 也缺 → 切回内置」会来回打转。
 _attempted: set[tuple[str, str]] = set()
@@ -1510,29 +1507,9 @@ def _as_record(figures_dir: str | Path, stored, *, no_follow: bool = False) -> d
 
 
 def remembered(figures_dir: str | Path) -> str | None:
-    """这个项目上次定下来的解释器（先看进程缓存，再看项目设置）。
-
-    持久化的是**项目相对路径**（`.venv/bin/python`）而不是绝对路径：项目
-    整个目录被挪走、换台机器同步过去、从 `~/paper` 变成 `/Volumes/T7/paper`
-    时，绝对路径当场失效而相对路径照样成立。用户显式挑的项目外解释器
-    （conda 环境）才存绝对路径——那本来就不跟着项目走。
-    """
-    key = _key(figures_dir)
-    with _lock:
-        cached = _resolved.get(key)
-    if cached is not None:
-        return cached or None
-    stored = (config.project_settings(str(Path(figures_dir))) or {}).get(SETTINGS_KEY)
-    if not isinstance(stored, dict):
-        return None
-    rel = stored.get("python_relative")
-    absolute = stored.get("python")
-    path = str(Path(figures_dir) / rel) if rel else (absolute or "")
-    if not path or not Path(path).is_file():
-        return None
-    with _lock:
-        _resolved[key] = path
-    return path
+    """已保存且解释器仍在的项目选择。与解析器同读一份记录，不回填可能已经过期的路径。"""
+    record = remembered_record(figures_dir)
+    return record["path"] if record and record["exists"] else None
 
 
 def remembered_overlay(figures_dir: str | Path, python: str | None = None) -> dict | None:
@@ -1604,7 +1581,7 @@ def remember(
     only_if=None,
     env_overlay: dict | None = None,
 ) -> bool:
-    """记住这个项目该用哪个解释器（进程缓存 + 项目设置持久化）；回写了没有。
+    """把这个项目的解释器选择写入项目设置，返回是否保存成功。
 
     `env_overlay`（`rootenv.overlay_spec`）：解释器要带着叠加环境才跑得了这个脚本（ROOT）——一并持久化，
     `pool.worker_env` 起 worker 时叠上；不给 = 清掉先前记着的叠加层（换了解释器就不该再带旧的）。
@@ -1650,10 +1627,6 @@ def _remember(figures_dir, python, automatic, trigger, module, health, env_overl
     except OSError as exc:  # 配置目录只读/满：记不住不该让渲染失败
         LOG.warning("项目环境决策未能持久化: %s", exc)
         return False
-    # 写进去之后才进进程缓存：`resolve_worker_python()` 读持久化的记录，`remembered()`（环境状态 API 经
-    # `state()` 读它）若先于持久化更新，写失败时两边就说的不是同一个解释器（Codex #713）
-    with _lock:
-        _resolved[_key(figures_dir)] = python
     return True
 
 
@@ -1663,14 +1636,11 @@ def _remember(figures_dir, python, automatic, trigger, module, health, env_overl
 MODE_DEFAULT_CHAIN = "default"
 
 
-def remember_default(figures_dir: str | Path) -> None:
+def remember_default(figures_dir: str | Path) -> bool:
     """记住「这个项目明确用默认链条」（用户在设置里清掉项目环境时）——不是 `forget()`：
     忘了等于没决定过，下一次首开又会把 venv 找出来。"""
     key = _key(figures_dir)
     with _decision_lock:
-        with _lock:
-            _resolved[key] = ""
-            _first_open.pop(key, None)
         try:
             config.set_project_settings(
                 str(Path(figures_dir)),
@@ -1684,6 +1654,10 @@ def remember_default(figures_dir: str | Path) -> None:
             )
         except OSError as exc:
             LOG.warning("项目环境决策未能持久化: %s", exc)
+            return False
+        with _lock:
+            _first_open.pop(key, None)
+        return True
 
 
 def uses_default_chain(figures_dir: str | Path) -> bool:
@@ -1715,7 +1689,6 @@ def forget(figures_dir: str | Path, *, expected: dict | None = None) -> bool:
             LOG.warning("项目环境决策未能清除: %s", exc)
             return False
         with _lock:
-            _resolved.pop(key, None)
             _first_open.pop(key, None)
             for k in [k for k in _attempted if k[0] == key]:
                 _attempted.discard(k)
@@ -1739,11 +1712,9 @@ def reset_cache(figures_dir: str | Path | None = None) -> None:
         hook()
     with _lock:
         if key is None:
-            _resolved.clear()
             _attempted.clear()
             _first_open.clear()
         else:
-            _resolved.pop(key, None)
             _first_open.pop(key, None)
             for k in [k for k in _attempted if k[0] == key]:
                 _attempted.discard(k)
@@ -1935,9 +1906,9 @@ def state(figures_dir: str | Path) -> dict:
     只读已记住的东西，**不做任何体检**（那要起子进程）：界面刷新不该为了
     贴个版本号卡住。
     """
-    stored = (config.project_settings(str(Path(figures_dir))) or {}).get(SETTINGS_KEY)
-    stored = stored if isinstance(stored, dict) else {}
-    python = remembered(figures_dir)
+    record = remembered_record(figures_dir)
+    stored = record or {}
+    python = stored.get("path") if stored.get("exists") else None
     out = {
         "python": python or "",
         "automatic": bool(stored.get("automatic")),
@@ -1946,13 +1917,13 @@ def state(figures_dir: str | Path) -> dict:
         "python_version": stored.get("python_version") or "",
         "matplotlib_version": stored.get("matplotlib_version") or "",
         "support": stored.get("support") or "",
-        "consent": consent_of(remembered_record(figures_dir)),
+        "consent": consent_of(record),
     }
     if python:
         out["python_relative"] = project_relative(figures_dir, python)
         # 解释器带着的叠加环境（ROOT，ADR 0079 修订）：只读事实，**只给种类 / 版本 / 标签，不带安装路径**（ADR 0053 §二：
         # 公开投影不带机器路径）。没有叠加 = 不出现这个键
-        overlay = remembered_overlay(figures_dir, python)
+        overlay = rootenv.valid_spec(stored.get("env_overlay"))
         if overlay is not None:
             out["env_overlay"] = {
                 "kind": overlay.get("kind", ""),

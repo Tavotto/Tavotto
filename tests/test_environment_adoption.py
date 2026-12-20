@@ -17,6 +17,7 @@ import pytest
 from support import envworld
 from support.envworld import World, real_venv, rebuild_venv
 from tavotto.engine import (
+    config,
     deprepair,
     envadvice,
     envlease,
@@ -1120,6 +1121,82 @@ def _save_failure_world(client, tmp_path, monkeypatch):
     monkeypatch.setattr(engine_pool, "reset_worker_python", lambda: resets.append("reset"))
     monkeypatch.setattr(engine_pool, "shutdown_all", lambda *a, **k: resets.append("shutdown"))
     return root, pj, row, resets
+
+
+def test_default_choice_that_cannot_be_saved_keeps_the_project_session(
+    client, tmp_path, monkeypatch
+):
+    root = tmp_path / "proj"
+    root.mkdir()
+    python = root / "selected"
+    python.touch()
+    pj = _open(client, root)
+    assert projectenv.remember(root, str(python), automatic=False, trigger="user_selected")
+    before = projectenv.remembered_record(root)
+    resets = []
+
+    def fail_save(_data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config, "save", fail_save)
+    monkeypatch.setattr(engine_pool, "reset_worker_python", lambda: resets.append("reset"))
+    monkeypatch.setattr(engine_pool, "shutdown_all", lambda *a, **k: resets.append("shutdown"))
+    response = client.patch(
+        "/api/engine/environment", json={"scope": "project", "python": ""}, query_string={"pj": pj}
+    )
+
+    assert response.status_code == 500
+    assert response.get_json()["code"] == "environment_save_failed"
+    assert not resets
+    assert projectenv.remembered_record(root) == before
+    assert projectenv.remembered(root) == str(python)
+
+
+def test_environment_state_uses_one_record_when_the_choice_changes(tmp_path, monkeypatch):
+    old, new = tmp_path / "old-python", tmp_path / "new-python"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(
+        tmp_path, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+    )
+    read = config.project_settings
+    reads = []
+
+    def change_after_read(path):
+        settings = read(path)
+        reads.append(path)
+        if len(reads) == 1:
+            assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return settings
+
+    monkeypatch.setattr(config, "project_settings", change_after_read)
+    first = projectenv.state(tmp_path)
+    assert first["python"] == str(old)
+    assert first["automatic"] and first["consent"] == projectenv.CONSENT_AUTO_DETECTED
+    second = projectenv.state(tmp_path)
+    assert second["python"] == str(new)
+    assert not second["automatic"] and second["consent"] == projectenv.CONSENT_CONFIRMED
+    assert reads == [str(tmp_path), str(tmp_path)]
+
+
+def test_late_settings_read_cannot_put_a_replaced_interpreter_back(tmp_path, monkeypatch):
+    old, new = tmp_path / "last", tmp_path / "selected"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(tmp_path, str(old), automatic=True)
+    projectenv.reset_cache(tmp_path)
+    read = config.project_settings
+
+    def delayed(path):
+        settings = read(path)
+        monkeypatch.setattr(config, "project_settings", read)
+        assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return settings
+
+    monkeypatch.setattr(config, "project_settings", delayed)
+    projectenv.remembered(tmp_path)
+    assert projectenv.remembered_record(tmp_path)["path"] == str(new)
+    assert projectenv.remembered(tmp_path) == str(new)
 
 
 @needs_worker
