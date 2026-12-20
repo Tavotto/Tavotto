@@ -1483,6 +1483,10 @@ def remembered_record(figures_dir: str | Path, *, no_follow: bool = False) -> di
     不是事实层。回的结构多一个 `path`（按记录算出的绝对路径）与 `exists`。
     """
     stored = (config.project_settings(str(Path(figures_dir))) or {}).get(SETTINGS_KEY)
+    return _as_record(figures_dir, stored, no_follow=no_follow)
+
+
+def _as_record(figures_dir: str | Path, stored, *, no_follow: bool = False) -> dict | None:
     if not isinstance(stored, dict):
         return None
     if stored.get("mode") == MODE_DEFAULT_CHAIN:
@@ -1688,19 +1692,34 @@ def uses_default_chain(figures_dir: str | Path) -> bool:
     return isinstance(stored, dict) and stored.get("mode") == MODE_DEFAULT_CHAIN
 
 
-def forget(figures_dir: str | Path) -> None:
-    """清掉这个项目的环境决策——回到**没决定过**（测试、作废失效的自动决策）。用户明确
-    选回默认链条走 `remember_default()`。"""
+class _DecisionChanged(Exception):
+    """体检期间有新的项目选择。中止这次设置事务，连原样写回也不做。"""
+
+
+def forget(figures_dir: str | Path, *, expected: dict | None = None) -> bool:
+    """清掉项目环境决策。作废只认当初检查的记录，用户选回默认走 remember_default。"""
     key = _key(figures_dir)
-    with _lock:
-        _resolved.pop(key, None)
-        _first_open.pop(key, None)
-        for k in [k for k in _attempted if k[0] == key]:
-            _attempted.discard(k)
-    try:
-        config.set_project_settings(str(Path(figures_dir)), {SETTINGS_KEY: None})
-    except OSError:
-        pass
+    root = str(Path(figures_dir))
+
+    def clear(settings: dict) -> dict:
+        if expected is not None and _as_record(figures_dir, settings.get(SETTINGS_KEY)) != expected:
+            raise _DecisionChanged
+        return {SETTINGS_KEY: None}
+
+    with _decision_lock:
+        try:
+            config.update_project_settings(root, clear)
+        except _DecisionChanged:
+            return False
+        except OSError as exc:
+            LOG.warning("项目环境决策未能清除: %s", exc)
+            return False
+        with _lock:
+            _resolved.pop(key, None)
+            _first_open.pop(key, None)
+            for k in [k for k in _attempted if k[0] == key]:
+                _attempted.discard(k)
+        return True
 
 
 #: `reset_cache()` 顺带调用的清理函数（别的模块的、与「重新判断环境」同生共死的缓存）

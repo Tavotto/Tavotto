@@ -2887,6 +2887,7 @@ def resolve_worker_python(
                 # 轻量复检：venv 被删掉 / 被重建成另一个 Python 是常事，
                 # 记住过不等于现在还成立。每个进程每条解释器（每个指纹）只做一次。
                 fingerprint = projectenv.interpreter_fingerprint(remembered)
+                ctx = launcher_mod.context_key(remembered)
                 try:
                     # 记着的是内置 runtime（带叠加环境的组合）时按内置的那套量；其余调用形状不变
                     if same_python(remembered, runtime.bundled_python()):
@@ -2896,6 +2897,14 @@ def resolve_worker_python(
                 except launcher_mod.LauncherUnavailable as exc:
                     # 项目已选定 / 记住的环境：稳定码直接交给用户。不记体检结论、不作废记住的解释器、不静默换别的
                     raise _launcher_error(exc) from exc
+                # 体检期间用户可以重新选择，甚至在原路径重建环境。旧成功不能给新环境背书，
+                # 旧失败也不能删除用户刚保存的决定。作废时还会在写入事务内复查。
+                if (
+                    record != projectenv.remembered_record(figures_dir)
+                    or ctx != launcher_mod.context_key(remembered)
+                    or fingerprint != projectenv.interpreter_fingerprint(remembered)
+                ):
+                    raise _environment_changed()
                 _record_verdict(remembered, ok, fingerprint)
             if ok:
                 return remembered, remembered_source(figures_dir, remembered)
@@ -2908,13 +2917,15 @@ def resolve_worker_python(
         outcome = projectenv.first_open_candidate(figures_dir, script)
         if outcome.get("ok"):
             python = outcome["python"]
-            projectenv.remember(
+            if not projectenv.remember(
                 figures_dir,
                 python,
                 automatic=True,
                 trigger=projectenv.TRIGGER_FIRST_OPEN,
                 health=outcome.get("health"),
-            )
+                only_if=lambda current: current is None,
+            ):
+                raise _decision_not_saved(figures_dir, None)
             note_project_python_ok(python)
             LOG.info("首开采用项目自带的环境: %s（%s）", python, figures_dir)
             return python, remembered_source(figures_dir, python)
@@ -3060,8 +3071,20 @@ _REBUILD_REASONS = (
 )
 
 
+def _decision_not_saved(figures_dir: str | Path, expected: dict | None) -> WorkerError:
+    if projectenv.remembered_record(figures_dir) != expected:
+        return _environment_changed()
+    from . import envadvice
+
+    return WorkerError(
+        "项目环境设置未能保存，请检查设置文件是否可写和磁盘空间。", code=envadvice.ERROR_SAVE_FAILED
+    )
+
+
 def _invalidate_remembered(figures_dir: str | Path, python: str, reason: str, record: dict) -> None:
     """自动记住的项目解释器已失效：作废记录（回到「没记住」），把事实留下。"""
+    if not projectenv.forget(figures_dir, expected=record):
+        raise _decision_not_saved(figures_dir, record)
     LOG.warning("项目自动记住的解释器已不可用（%s），作废并重新发现: %s", reason, python)
     with _project_python_lock:
         _invalidated[projectenv._key(figures_dir)] = {
@@ -3069,7 +3092,6 @@ def _invalidate_remembered(figures_dir: str | Path, python: str, reason: str, re
             "reason": reason,
             "trigger": record.get("trigger", ""),
         }
-    projectenv.forget(figures_dir)
 
 
 def invalidate_remembered(
