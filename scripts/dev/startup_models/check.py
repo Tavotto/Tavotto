@@ -452,6 +452,30 @@ def cases():
         yield "CloseRedraw", tag, base | change, inv, "Settles", result
 
     base = dict(
+        Carry=True,
+        Chain=True,
+        FromCurrent=True,
+        OnlyReceipts=True,
+        ComparingBoth=True,
+        CheckOwner=True,
+        NeedWrite=True,
+        Decide=True,
+    )
+    inv = "NoOtherInput SameSession Proof CanLeave"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("raw-reference", dict(Carry=False), "CanLeave"),
+        ("one-receipt-only", dict(Chain=False), "CanLeave"),
+        ("adopt-current", dict(FromCurrent=False), "NoOtherInput"),
+        ("derived-as-receipt", dict(OnlyReceipts=False), "NoOtherInput"),
+        ("skip-inactive", dict(ComparingBoth=False), "NoOtherInput"),
+        ("same-id", dict(CheckOwner=False), "SameSession"),
+        ("no-disk-confirmation", dict(NeedWrite=False), "Proof"),
+        ("no-answer", dict(Decide=False), "Settles"),
+    ]:
+        yield "SavedInputs", tag, base | change, inv, "Settles", result
+
+    base = dict(
         GuardProject=True,
         CheckConflict=True,
         CheckReceipt=True,

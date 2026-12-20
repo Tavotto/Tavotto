@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 220 组，其中 27 组应通过，172 组应违反指定不变量，21 组应违反指定时序性质。
+以下数字来自 2026-12-20，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 229 组，其中 28 组应通过，179 组应违反指定不变量，22 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [DocumentExchange](DocumentExchange.tla) | 415 / 237 | 从最后一次成功核对开始，允许两次外部改写或删除。逐步区分首次交换、核对、恢复前的观察、恢复、再次核对以及中途退出。 | [真实退出与部分失败](../../../tests/test_document_exchange.py)、[自动保存到项目](../../../tests/test_autosave_into_project.py)、[另存副本](../../../web/src/store/saveFailureActions.test.ts) |
 | [WindowHandoff](WindowHandoff.tla) | 412 / 268 | 接管、让出、分叉或启动恢复。一次上下文变化，至多两个排队动作、一次重名及一次重试。 | [编辑权与恢复](../../../web/src/store/docWindow.test.ts)、[双标签页](../../../web/e2e/autosave-conflict.spec.ts) |
 | [CloseRedraw](CloseRedraw.tla) | 552 / 290 | 字段最后一次输入、一次自动重画、原稿保存和最多一次补存。试画可在回执前或后返回，也可能一直没返回。 | [关窗](../../../web/src/lib/closeGuard.test.ts)、[重开曲线](../../../web/e2e/render-swap-continuity.spec.ts) |
+| [SavedInputs](SavedInputs.tla) | 4609 / 1848 | 离开文档时分别追踪当前画布和画布列表。最多两次合入已保存的来源，一次输入变化，一次所有者变化。 | [关窗答复](../../../web/src/lib/closeGuard.test.ts)、[切换判定](../../../web/src/store/figureSnapshot.test.ts)、[修改标题后重开](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [LeaveDocument](LeaveDocument.tla) | 3188 / 1423 | 离开旧文档时本机空间已满、磁盘冲突、写后读不到、等待时稿件变化、挂起一次写盘或等待丢失确认。目标可以是新项目、普通本机稿、恢复稿或示例。 | [稿件身份与离开](../../../web/src/store/recoveryChoice.test.ts)、[示例](../../../web/src/lib/onboarding/tutorial.test.ts)、[两种切换入口](../../../web/e2e/autosave-conflict.spec.ts) |
 | [ProjectWriteQueue](ProjectWriteQueue.tla) | 256 / 184 | 一笔在途，一笔排队。回执和发出下一笔之间允许切项目、改绑、并入外部编辑、重新载入。区分绑定确认、老后端、元信息失效和失败。 | [队列与项目归属](../../../web/src/store/autosaveIntoProject.test.ts)、[元信息对账](../../../web/src/store/documentUnconfirmedOpen.test.ts)、[手动保存](../../../web/src/store/projectSave.test.ts) |
 | [VectorMetrics](VectorMetrics.tla) | 65 / 36 | 两张以 PDF 定义的图。自动布局、矢量绘字、栅格化、命中框、混排段间的偏移、保存失败和退出后再调用。 | [预览与命中](../../../tests/test_preview_layout_geometry.py)、[混排落笔](../../../tests/test_mixed_math_cjk_runs.py)、[原生会话再次显示](../../../tests/bridge/test_bridge_svg_pair.py) |
@@ -54,6 +55,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `DocumentExchange` 跟踪由应用换下、应在磁盘或恢复文件里找到的外部版本。`destructive-publish` 和 `destructive-rollback` 分别丢失第一次和第二次竞争时的字节。`reap-after-crash` 让临时文件清理误删恢复文件。`ack-after-rollback` 把已经恢复外部版本的保存报成了成功。`stalled-restore` 检查最终能否结束。这里的进程退出保留系统已经完成的文件操作。模型假定外部编辑只写正文路径，并把文件内容抽象为不同的值。它不覆盖断电、其他程序改写恢复文件、一直持有旧文件句柄的编辑器或文件系统内部的执行顺序。
 - `WindowHandoff` 区分原窗口、同一文档重新打开、同一项目切走再切回和新的只读选择。`wrong-queue` 把旧动作退回给新窗口，`run-after-first` 让前一项切换后的文档收到后一项，`drop-queued` 误丢正常交接的动作。`silent-peer` 去掉超时就不能保证等待结束。模型假定磁盘调用会结束，未模拟多个写者同时争用存储，也不保证浏览器崩溃后的持久性。
 - `CloseRedraw/early-close` 在首笔保存完成、试画尚未返回时答复壳可以关闭。`earlier-saved` 借用旧回执，`late-failure` 忽略补存失败，`no-deadline` 卡在试画，`always-stay` 让正常保存也关不掉。模型假定每次磁盘调用都有结果。浏览器测试仅替换壳的事件通道，并不验证操作系统实际关窗。
+- `SavedInputs/raw-reference` 在成功写盘后把回填的快照误判为新编辑，导致关窗失败。`one-receipt-only` 只能识别第一次合入。`adopt-current` 将稍后编辑的内容也当作用户点保存时的内容。`derived-as-receipt` 把仍需写入的派生更新也当成已保存。模型从来源通过校验时开始，不判断图形内容。
 - `LeaveDocument/project-ignores-flush` 在本机写满且磁盘冲突时换掉旧项目。`other-write` 借用另一份快照的回执，`new-primary` 在另一窗口已存进度时仍接收旧稿，`late-progress` 用模板覆盖等待期间到达的进度。`replaced-question` 和 `invisible-question` 检查无法回答确认框时队列能否继续，`borrow-answer` 让后一项的同意被前一项取走。`vanished` 和 `other-body` 在离开时仍信任已经消失或替换的副本。`primary-only` 忽略了移到恢复槽的原文。最后一次来源比较和安装在模型中是一步，不涵盖两个进程同时修改同一个本机键，也不证明持久存储不会损坏。
 - `ProjectWriteQueue` 单独检查工作副本的发送目标和回执归属。移除项目、文件、修订或载入检查，会把旧回执交给后来打开的排版。`retarget-at-dispatch` 和 `inherit-foreign-revision` 会让旧快照带着用户刚采纳的新修订写回。`lose-own-revision` 会把同一队列里合法的下一笔也挡住。模型允许一次外部改绑，假设槽位可写，未覆盖多次改绑绕回相同内容、跨标签页锁或服务器内部故障。
 - `VectorMetrics/layout-probe` 在自动布局时提前换用 PDF 度量，影响下一次导出的轴位置。`split-label` 中首段原点相同，后面的公式因量法不同而偏移。`copied-context` 检查回调同时保留绘制函数和上下文的情形。模型区分各阶段的度量来源。实际点坐标要用真实渲染器检查。它不预言 Matplotlib 多次重跑布局会收敛到哪一个位置。

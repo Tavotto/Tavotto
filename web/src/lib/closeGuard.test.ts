@@ -24,7 +24,7 @@ import { useRenderStore } from '@/store/renderStore'
 import { useAssetStore } from '@/store/assetStore'
 import { registerGesture } from '@/store/gestureCoordinator'
 import { ENSURE_TIMEOUT_MS, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
-import { resumeAutosave, saveNow, startAutosave, suspendAutosaveFor, useDocumentStore } from '@/store/documentStore'
+import { applyDerivedUpdate, resumeAutosave, saveNow, startAutosave, suspendAutosaveFor, useDocumentStore } from '@/store/documentStore'
 import { answerCloseRequest, beginCloseRedraw, beginCloseRequest } from './closeGuard'
 
 /** 前端答给壳的每一句都记在这里 */
@@ -241,6 +241,93 @@ describe('三选一的答复', () => {
     expect(await answerCloseRequest('discard')).toBe('closing')
     expect(said).toEqual(['close'])
     expect(puts).toEqual([])
+  })
+
+  it.each(['receipt', 'changed-again', 'derived', 'second-canvas'] as const)(
+    '关窗等待期间合并已落盘的图形快照（%s）',
+    async mode => {
+      const panel: PanelObject = {
+        id: 'source', type: 'panel', fileId: 'one.pdf', fileKind: 'pdf', figureFrame: 1,
+        nativeW: 80, nativeH: 60, x: 0, y: 0, w: 80, h: 60,
+        overrides: [{ gid: 'axes_0.title', prop: 'fontsize', value: 14 }, PROJECT_CENTERING_OVERRIDE],
+      }
+      const snapshot = {
+        version: 1, sourceId: panel.fileId, patchHash: 'hash', receiptId: 'receipt', snapshotId: 'saved',
+      }
+      const stop = startAutosave()
+      let calls = 0
+      let anotherSave: ReturnType<typeof saveNow> | undefined
+      s().commit(literal('title'), d => { d.objects.push(panel) })
+      const original = s()
+      globalThis.fetch = (async (url, init) => {
+        if (init?.method !== 'PUT') return fakeFetch(url, init)
+        calls++
+        if (calls === 1 && mode !== 'receipt') {
+          if (mode === 'changed-again') s().commit(literal('later input'), d => { d.name = 'changed' })
+          if (mode === 'derived') applyDerivedUpdate({ doc: { ...s().doc, name: 'derived' } })
+          if (mode === 'second-canvas') s().addCanvas()
+          // 即使后来的普通写入也报 saved，先前那次选择仍不能替新编辑关窗。
+          anotherSave = saveNow()
+        }
+        return new Response(JSON.stringify({
+          ok: true, saved_at: calls, revision: 'r' + calls, figure_snapshots: { source: snapshot },
+        }))
+      }) as typeof fetch
+      try {
+        const outcome = await answerCloseRequest('save')
+        await anotherSave
+        expect(s().saveState).toBe('saved')
+        expect(calls).toBe(mode === 'receipt' ? 1 : 2)
+        expect(s().snapshotSeq).toBeGreaterThan(original.snapshotSeq)
+        const saved = s().buildProject().canvases[0].objects.find(o => o.id === panel.id) as PanelObject
+        expect(saved.figureSnapshot).toEqual(snapshot)
+        expect(saved.overrides).toEqual(panel.overrides)
+        expect(outcome).toBe(mode === 'receipt' ? 'closing' : 'stay')
+        expect(said).toEqual(mode === 'receipt' ? ['close'] : ['cancel'])
+      } finally {
+        stop()
+        globalThis.fetch = fakeFetch
+      }
+    },
+  )
+
+  it('一笔保存依次补入 PDF 快照和图表来源，两个回执都不算新编辑', async () => {
+    const source = {
+      schema: 1, sourceId: 'plot.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 20, sceneDigest: 'b'.repeat(64),
+    }
+    const pdf: PanelObject = {
+      id: 'p', type: 'panel', fileId: 'one.pdf', fileKind: 'pdf', figureFrame: 1,
+      nativeW: 20, nativeH: 10, x: 0, y: 0, w: 20, h: 10, overrides: [],
+    }
+    const chart: PanelObject = {
+      ...pdf, id: 'chart', fileId: source.sourceId, fileKind: 'svg', x: 30,
+      chart: { model: { scene_digest: source.sceneDigest }, binding: {} } as PanelObject['chart'],
+    }
+    const stop = startAutosave()
+    s().commit(literal('panels'), d => { d.objects.push(pdf, chart) })
+    const original = s()
+    const snapshot = { version: 1, sourceId: pdf.fileId, patchHash: 'hash', receiptId: 'receipt', snapshotId: 'saved' }
+    globalThis.fetch = (async (url, init) => {
+      if (init?.method !== 'PUT') return fakeFetch(url, init)
+      return new Response(JSON.stringify({
+        ok: true, saved_at: 2, revision: 'r2', figure_snapshots: { p: snapshot },
+        chart_sources: [{
+          canvas_index: 0, object_index: 2, canvas_id: original.activeCanvasId, panel_id: chart.id, chart_source: source,
+        }],
+      }))
+    }) as typeof fetch
+    try {
+      const outcome = await answerCloseRequest('save')
+      expect(s().snapshotSeq).toBe(original.snapshotSeq + 2)
+      expect((s().doc.objects[1] as PanelObject).figureSnapshot).toEqual(snapshot)
+      expect((s().doc.objects[2] as PanelObject).chartSource).toEqual(source)
+      expect(s().past).toBe(original.past)
+      expect(outcome).toBe('closing')
+      expect(said).toEqual(['close'])
+    } finally {
+      stop()
+      globalThis.fetch = fakeFetch
+    }
   })
 
   it('保存：真写进磁盘之后才关', async () => {

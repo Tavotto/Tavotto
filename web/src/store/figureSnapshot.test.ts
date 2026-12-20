@@ -6,7 +6,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type FigureSnapshot, type PanelObject, type ProjectDocument } from '@/types/document'
 import {
   applyDerivedUpdate, captureFigureSnapshotSave, invalidateFigureSnapshots,
-  flushAutosave, mergeSavedFigureSnapshots, readAutosaveDoc, saveNow, startAutosave, useDocumentStore,
+  flushAutosave, flushForReplacement, mergeSavedFigureSnapshots, readAutosaveDoc, saveNow, startAutosave, useDocumentStore,
 } from './documentStore'
 
 const s = () => useDocumentStore.getState()
@@ -289,6 +289,42 @@ describe('immutable Figure snapshot association', () => {
     await new Promise((resolve) => setTimeout(resolve, 1100))
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
   })
+
+  it.each(['local', 'disk-only', 'derived', 'same-input-new-edit'] as const)(
+    'leaving after a saved snapshot arrives (%s)',
+    async mode => {
+      const disk = autosaveDisk()
+      const id = s().documentId
+      stopAutosave = startAutosave()
+      s().commit(literal('title'), d => { d.name = 'before' })
+      const storage = vi.spyOn(Storage.prototype, 'setItem')
+      if (mode === 'disk-only') storage.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+      const release = disk.holdNext()
+      try {
+        const leaving = flushForReplacement()
+        expect(leaving.current()).toBe(true)
+        await vi.waitFor(() => expect(disk.puts).toHaveLength(1))
+        if (mode === 'derived') applyDerivedUpdate({ doc: { ...s().doc, name: 'derived' } })
+        if (mode === 'same-input-new-edit') s().commit(literal('later'), d => { d.name = 'after' })
+        release()
+        await vi.waitFor(() => expect(currentPanel().figureSnapshot).toEqual(ref()))
+        expect(disk.slots.get(id)?.canvases[0].name).toBe('before')
+        expect(leaving.current()).toBe(mode === 'local' || mode === 'disk-only')
+        if (mode === 'disk-only') {
+          expect(await leaving.diskOnly?.()).toBe(true)
+          expect(s().dirty).toBe(false)
+          expect(s().saveState).toBe('saved')
+        } else if (mode === 'local') {
+          expect(leaving.verifyBackup?.()).toBe(true)
+        } else {
+          expect(s().dirty).toBe(true)
+        }
+      } finally {
+        release()
+        storage.mockRestore()
+      }
+    },
+  )
 
   it('forwards backend snapshots through the actual autosave writer', async () => {
     fetchMock.mockImplementation(async (_url: unknown, init?: RequestInit) => new Response(

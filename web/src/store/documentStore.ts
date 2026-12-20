@@ -1586,16 +1586,39 @@ export type FlushResult = 'saved' | 'empty' | 'error' | 'skipped'
 /** 本机兜底失败时只认这一次快照的写盘回执。被合并或失败的快照随队列一起释放。 */
 const diskOnlyWrites = new WeakMap<ProjectDocument, () => boolean>()
 
+// Only a save receipt can attach already-persisted sources to the exact
+// references it replaces. Two receipts may arrive in a row. Keep a token,
+// never a chain of documents or a property in the undo/export data.
+const savedInputs = new WeakMap<object, symbol>()
+
+function applySavedSources(state: DocumentState, doc: FigureDocument, canvases: CanvasData[]) {
+  const carry = (before: object, after: object) => {
+    if (before === after) return
+    const token = savedInputs.get(before) ?? Symbol()
+    savedInputs.set(before, token)
+    savedInputs.set(after, token)
+  }
+  carry(state.doc, doc)
+  carry(state.canvases, canvases)
+  useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
+}
+
+// Compare both sides at decision time. A captured reference may not have
+// received its first snapshot yet. All other changes keep strict identity.
+function matchesSavedInputs(start: ReturnType<typeof persistedIdentity>, now: DocumentState) {
+  const input = (part: unknown) => part && typeof part === 'object' ? savedInputs.get(part) ?? part : part
+  return persistedIdentity(now).every((part, i) => input(part) === input(start[i]))
+}
+
 /** 与自动保存判断回执时比较同一组字段，包含非激活画布及项目元信息。 */
 export function samePersistedContent(start: DocumentState, now: DocumentState): boolean {
-  const identity = persistedIdentity(start)
-  return persistedIdentity(now).every((part, i) => part === identity[i])
+  return matchesSavedInputs(persistedIdentity(start), now)
 }
 
 function captureOutgoingContent(state = useDocumentStore.getState()) {
   const project = captureProjectEpoch()
   const identity = persistedIdentity(state)
-  return () => project.still() && persistedIdentity(useDocumentStore.getState()).every((part, i) => part === identity[i])
+  return () => project.still() && matchesSavedInputs(identity, useDocumentStore.getState())
 }
 
 /**
@@ -3305,7 +3328,7 @@ export function mergeSavedFigureSnapshots(
     for (const canvas of cs) merge(canvas.objects)
   })
   if (docPatches.length || canvasPatches.length) {
-    useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
+    applySavedSources(state, doc, canvases)
   }
   if (corrective.size) {
     // This reply just persisted an execution that was retired while the write was in flight.
@@ -3347,7 +3370,7 @@ export function mergeSavedDocumentSources(
       if (panel.type === 'panel') panel.chartSource = source
     }
   })
-  useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
+  applySavedSources(state, doc, canvases)
 }
 
 /** Witnessed execution changes the live document; separately saved disk documents retain their references. */

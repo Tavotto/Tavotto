@@ -273,10 +273,8 @@ test('首图先于字体结果，自动重画必须落盘并在重开后保持�
   expect(await curves()).toEqual(before)
 })
 
-test('保存并关闭等到正在重画的那一张也落盘，再答复壳', async ({ app, page }) => {
-  test.setTimeout(180_000)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  // 只代替壳的事件通道。两个渲染、写盘与重开均走真实后端。
+// 只替代壳的事件通道。渲染、保存回执与重开都经过真实后端。
+async function installCloseChannel(page: Page) {
   type Shell = Window & { closeWindow: () => void; decisions: string[] }
   await page.addInitScript(() => {
     const callbacks = new Map<number, () => void>()
@@ -302,6 +300,13 @@ test('保存并关闭等到正在重画的那一张也落盘，再答复壳', as
     })
   })
   const answers = () => page.evaluate(() => (window as unknown as Shell).decisions)
+  return { answers, close: () => page.evaluate(() => (window as unknown as Shell).closeWindow()) }
+}
+
+test('保存并关闭等到正在重画的那一张也落盘，再答复壳', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { answers, close } = await installCloseChannel(page)
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   let trials = 0
@@ -316,7 +321,7 @@ test('保存并关闭等到正在重画的那一张也落盘，再答复壳', as
   try {
     const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL, async () => {
       await expect.poll(() => trials, { timeout: 60_000 }).toBe(1)
-      await page.evaluate(() => (window as unknown as Shell).closeWindow())
+      await close()
       const save = page.locator('[data-close-guard="save"]')
       await expect(save).toBeVisible()
       const first = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
@@ -337,6 +342,60 @@ test('保存并关闭等到正在重画的那一张也落盘，再答复壳', as
     await expect(panel).toHaveCount(1, { timeout: 60_000 })
     if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
     expect(await curves()).toEqual(before)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
+})
+
+test('保存并关闭接受刚改过标题的图形快照回执，重开恢复字号和两条曲线', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { close, answers } = await installCloseChannel(page)
+  const { panel, curves } = await redrawnCurves(page, (await app()).baseURL)
+  const clickTitle = async () => {
+    const box = await liveElementBox(page, 'axes_0.title')
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  await clickTitle()
+  const field = page.locator('[data-inspector-gid="axes_0.title"] [data-inspector-prop="fontsize"]')
+  const edited = Number(await field.inputValue()) + 3
+  const changed = (p: { gid: string; prop: string; value: number }) =>
+    p.gid === 'axes_0.title' && p.prop === 'fontsize' && p.value === edited
+  const updated = page.waitForResponse(r => r.url().includes('/api/engine/render') && r.ok() &&
+    r.request().postDataJSON().patches.some(changed))
+  let release!: () => void
+  const save = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/autosave/**', async route => {
+    if (route.request().method() === 'PUT') await save
+    await route.continue()
+  })
+  try {
+    await field.fill(String(edited))
+    await field.press('Enter')
+    expect(await (await updated).finished()).toBeNull()
+    const before = await curves()
+    await close()
+    const button = page.locator('[data-close-guard="save"]')
+    await expect(button).toBeVisible()
+    const written = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
+      r.request().method() === 'PUT' && r.ok())
+    await button.click()
+    release()
+    const put = await written
+    const proposal = put.request().postDataJSON().canvases[0].objects
+      .find((p: { fileId: string }) => p.fileId === 'Fig1_kinetics.pdf')
+    expect(proposal.overrides.some(changed)).toBe(true)
+    const ref = (await put.json()).figure_snapshots[proposal.id]
+    expect(ref?.sourceId).toBe(proposal.fileId)
+    expect(ref).not.toEqual(proposal.figureSnapshot)
+    await expect.poll(answers).toEqual(['hold', 'close'])
+    await page.reload()
+    await expect(panel).toHaveCount(1, { timeout: 60_000 })
+    if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
+    expect(await curves()).toEqual(before)
+    await clickTitle()
+    await expect(field).toHaveValue(String(edited))
   } finally {
     release()
     await page.unrouteAll({ behavior: 'ignoreErrors' })

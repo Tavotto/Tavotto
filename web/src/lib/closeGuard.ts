@@ -78,7 +78,9 @@ function unchanged(start: State, now: State): boolean {
 
 // 写盘中的补存仍按实际提交前后身份认领。回执之后只接续按下保存时已登记的那一次。
 export function noteAutomaticPdfRedraw(before: State, after: State, job?: Redraw): void {
-  if (before.doc === after.doc) return
+  // Check these at the synchronous redraw boundary. An intervening save
+  // response may attach an archive on another canvas without a new edit.
+  if (before.doc === after.doc || before.canvases !== after.canvases || before.projectMeta !== after.projectMeta) return
   for (const save of closeSaves) {
     if (before.saveState !== 'saving' && (!job || !save.pending.includes(job))) continue
     if (unchanged(save.before, before)) save.redrawn = after
@@ -128,8 +130,7 @@ async function saveForClose(): Promise<boolean> {
       return unchanged(save.redrawn ?? save.before, now)
     }
     // 第一笔写成时只有刚落定的自动重画未写。最多再冲刷一次，失败与冲突都交还用户。
-    if (now.saveState !== 'dirty' || !save.redrawn || !unchanged(save.redrawn, now) ||
-      now.canvases !== save.before.canvases || now.projectMeta !== save.before.projectMeta) return false
+    if (now.saveState !== 'dirty' || !save.redrawn || !unchanged(save.redrawn, now)) return false
     const final = await saveNowWithResult(false, { requireConfirmation: true })
     const current = useDocumentStore.getState()
     return final.wrote && owner.still() && unchanged(now, current) &&
