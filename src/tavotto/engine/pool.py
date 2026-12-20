@@ -3042,7 +3042,9 @@ def peek_worker_python(figures_dir: str | Path) -> tuple[str, str] | None:
     return path, remembered_source(figures_dir, path)
 
 
-def peek_project_resolution(figures_dir: str | Path) -> tuple[str, str] | None:
+def peek_project_resolution(
+    figures_dir: str | Path, *, snapshot: projectenv.DecisionSnapshot | None = None
+) -> tuple[str, str] | None:
     """项目级决定此刻给出的 (路径, 来源)，与 `resolve_worker_python` 第 3 档同判据，但**只 stat、不体检**
     （T05：环境状态 API 打开项目就调，它回答的是线索，不是「能不能用」——能不能用是明确的核验）。
 
@@ -3056,7 +3058,7 @@ def peek_project_resolution(figures_dir: str | Path) -> tuple[str, str] | None:
     configured = config.worker_python()
     if configured and _configured_source(configured) != SOURCE_MANAGED:
         return None
-    record = projectenv.remembered_record(figures_dir)
+    record = projectenv.remembered_record(figures_dir, snapshot=snapshot)
     if record is None or record.get("mode") == projectenv.MODE_DEFAULT_CHAIN:
         return None
     remembered = record["path"]

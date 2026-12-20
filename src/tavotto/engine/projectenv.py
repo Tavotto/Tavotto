@@ -1473,14 +1473,43 @@ def _key(figures_dir: str | Path) -> str:
     return os.path.normcase(str(Path(figures_dir).resolve(strict=False)))
 
 
-def remembered_record(figures_dir: str | Path, *, no_follow: bool = False) -> dict | None:
+def _stored_decision(figures_dir: str | Path):
+    return (config.project_settings(str(Path(figures_dir))) or {}).get(SETTINGS_KEY)
+
+
+class DecisionSnapshot:
+    """同一份只读报告里的项目选择，含「尚未选择」。不传给执行、写入或失效判定。
+
+    保留配置中的原始值。项目扫描必须按自己的 no_follow 规则判路径，即使状态页已读过普通视图。
+    """
+
+    def __init__(self, figures_dir: str | Path):
+        self.root = Path(figures_dir)
+        self._stored = _stored_decision(self.root)
+
+    @functools.cached_property
+    def _record(self) -> dict | None:
+        return _as_record(self.root, self._stored)
+
+    def read(self, figures_dir: str | Path, *, no_follow: bool = False) -> dict | None:
+        if str(Path(figures_dir)) != str(self.root):
+            raise ValueError("environment decision belongs to another project")
+        if no_follow:
+            return _as_record(self.root, self._stored, no_follow=True)
+        return self._record
+
+
+def remembered_record(
+    figures_dir: str | Path, *, no_follow: bool = False, snapshot: DecisionSnapshot | None = None
+) -> dict | None:
     """项目设置里记着的那条环境决策**原样**（含 `automatic` / `trigger` / 路径），文件在不在
     都回——「记住过但已经不在了」与「没记住过」是两个答案（U03：显式选的失效要说出原因，
     自动选的失效要作废并重新发现），`remembered()` 把前者压成 None 是给渲染主路径的便利，
     不是事实层。回的结构多一个 `path`（按记录算出的绝对路径）与 `exists`。
     """
-    stored = (config.project_settings(str(Path(figures_dir))) or {}).get(SETTINGS_KEY)
-    return _as_record(figures_dir, stored, no_follow=no_follow)
+    if snapshot is None:
+        return _as_record(figures_dir, _stored_decision(figures_dir), no_follow=no_follow)
+    return snapshot.read(figures_dir, no_follow=no_follow)
 
 
 def _as_record(figures_dir: str | Path, stored, *, no_follow: bool = False) -> dict | None:
@@ -1900,13 +1929,13 @@ def first_open_candidate(figures_dir: str | Path, script: str | None = None) -> 
     return outcome
 
 
-def state(figures_dir: str | Path) -> dict:
+def state(figures_dir: str | Path, *, snapshot: DecisionSnapshot | None = None) -> dict:
     """这个项目当前的环境决策（给环境状态 API 与诊断包）。
 
     只读已记住的东西，**不做任何体检**（那要起子进程）：界面刷新不该为了
     贴个版本号卡住。
     """
-    record = remembered_record(figures_dir)
+    record = remembered_record(figures_dir, snapshot=snapshot)
     stored = record or {}
     python = stored.get("path") if stored.get("exists") else None
     out = {

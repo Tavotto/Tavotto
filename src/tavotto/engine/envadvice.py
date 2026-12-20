@@ -284,10 +284,14 @@ def _coverage_for(
 # ---------------------------------------------------------------- 候选（私有行 → 公开行）
 
 
-def _rows(root: Path, script: str | None) -> list[dict]:
+def _rows(
+    root: Path, script: str | None, *, snapshot: projectenv.DecisionSnapshot | None = None
+) -> list[dict]:
     """候选行（含私有 `_python`）。线索来自 `projscan.environment_evidence`——**同一个候选证据入口**，不另写
     onboarding resolver；登录 shell 的答案只在被明确问过时才有。"""
-    return projscan.environment_evidence(root, script, private=True)["candidates"]
+    return projscan.environment_evidence(root, script, private=True, snapshot=snapshot)[
+        "candidates"
+    ]
 
 
 def candidate_python(root: str | Path, script: str | None, candidate_id: str) -> str | None:
@@ -346,14 +350,6 @@ def _builtin_coverage(mods: tuple[str, ...], *, is_current: bool, pinned: str | 
     return _coverage_for(python, mods, role=role, bundled=True)
 
 
-def _locked_by() -> dict | None:
-    """全局显式解释器（环境变量 / 设置里指定的）压过一切项目级决定：采用不会生效，说清楚是谁锁的。"""
-    pinned = pool.explicit_worker_python()
-    if not pinned:
-        return None
-    return {"source": pinned[1]}
-
-
 def _role_of(python: str, *, is_current: bool, pinned: str | None) -> str:
     """覆盖度里这个候选的角色（#908）：`target` = worker 真正会用的那个环境。
 
@@ -366,7 +362,11 @@ def _role_of(python: str, *, is_current: bool, pinned: str | None) -> str:
 
 
 def recommend(
-    root: str | Path, script: str | None = None, *, modules: Iterable[str] | None = None
+    root: str | Path,
+    script: str | None = None,
+    *,
+    modules: Iterable[str] | None = None,
+    snapshot: projectenv.DecisionSnapshot | None = None,
 ) -> dict:
     """此刻的环境建议（公开投影）。**纯读：不起任何解释器、不问登录 shell、不写任何东西**。
 
@@ -376,14 +376,16 @@ def recommend(
     候选 = 线索（项目 venv / 编辑器 / `.python-version` / Conda / pyenv 的落盘记录）+ 项目记住的决定 + 用户
     明确检查过留下的结论。没检查过的候选如实写 `unchecked`，不冒充 verified。"""
     root = Path(root)
-    record = projectenv.remembered_record(root)
+    if snapshot is None:
+        snapshot = projectenv.DecisionSnapshot(root)
+    record = projectenv.remembered_record(root, snapshot=snapshot)
     consent = projectenv.consent_of(record)
     default_chain = bool(record and record.get("mode") == projectenv.MODE_DEFAULT_CHAIN)
-    locked = _locked_by()
     pin = pool.explicit_worker_python()
+    locked = {"source": pin[1]} if pin else None
     pinned_python = pin[0] if pin else None
     remembered_python = record["path"] if record and record.get("path") else ""
-    rows = _rows(root, script)
+    rows = _rows(root, script, snapshot=snapshot)
     mods, _dropped = normalize_modules(modules) if modules is not None else ((), 0)
     candidates: list[dict] = []
     current_id: str | None = None

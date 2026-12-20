@@ -658,7 +658,9 @@ def test_a_deleted_confirmed_environment_is_reported_without_falling_back_or_sta
     assert world.fired() == []
     err = project["resolution_error"]
     assert err["code"] == "project_python_unusable" and err["explicit"]["reason"] == "missing"
-    assert project["recommendation"]["decision"]["current_id"] is not None or True
+    rec = project["recommendation"]
+    assert rec["decision"]["current_id"] == userenvs.env_id(str(world.venv_python))
+    assert [c["status"] for c in rec["candidates"] if c["current"]] == [envadvice.STATUS_MISSING]
     with pytest.raises(engine_pool.WorkerError) as raised:
         engine_pool.resolve_worker_python(str(world.root), script="plot.py")
     assert raised.value.code == "project_python_unusable"  # 解析时同一个答案：不降级、不换别的
@@ -1150,6 +1152,87 @@ def test_default_choice_that_cannot_be_saved_keeps_the_project_session(
     assert not resets
     assert projectenv.remembered_record(root) == before
     assert projectenv.remembered(root) == str(python)
+
+
+@pytest.mark.parametrize("has_choice", [False, True])
+def test_environment_report_keeps_the_same_choice_throughout_one_response(
+    client, tmp_path, monkeypatch, has_choice
+):
+    """状态读完、路径和候选还没读时另一页选了新环境。一次响应不能混用两条选择。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    old, new = root / "first", root / "second"
+    old.touch()
+    new.touch()
+    pj = _open(client, root)
+    if has_choice:
+        assert projectenv.remember(
+            root, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+        )
+    read = projectenv.state
+
+    def switch_after_state(*args, **kwargs):
+        result = read(*args, **kwargs)
+        monkeypatch.setattr(projectenv, "state", read)
+        assert projectenv.remember(root, str(new), automatic=False, trigger="user_selected")
+        return result
+
+    monkeypatch.setattr(projectenv, "state", switch_after_state)
+
+    def report():
+        response = client.get("/api/engine/environment", query_string={"pj": pj})
+        assert response.status_code == 200
+        return response.get_json()["project"]
+
+    first, second = report(), report()
+    for project, selected, consent in (
+        (
+            first,
+            old if has_choice else None,
+            projectenv.CONSENT_AUTO_DETECTED if has_choice else projectenv.CONSENT_NONE,
+        ),
+        (second, new, projectenv.CONSENT_CONFIRMED),
+    ):
+        rec = project["recommendation"]
+        assert project["consent"] == rec["decision"]["consent"] == consent
+        assert project["automatic"] == (selected == old)
+        assert rec["decision"]["current_id"] == (
+            userenvs.env_id(str(selected)) if selected else None
+        )
+        assert [c["python_relative"] for c in rec["candidates"] if c["current"]] == (
+            [selected.name] if selected else []
+        )
+        if selected is None:
+            assert project["python"] != new.name
+        else:
+            assert project["python"] == selected.name
+
+
+def test_recommendation_advises_on_the_choice_it_read(tmp_path, monkeypatch):
+    """读授权后、枚举候选前选择改变。两份建议各自的当前项都能从候选里找到。"""
+    old, new = tmp_path / "first", tmp_path / "second"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(
+        tmp_path, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+    )
+    read = projectenv.consent_of
+
+    def switch_after_consent(record):
+        consent = read(record)
+        monkeypatch.setattr(projectenv, "consent_of", read)
+        assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return consent
+
+    monkeypatch.setattr(projectenv, "consent_of", switch_after_consent)
+    for chosen, consent in (
+        (old, projectenv.CONSENT_AUTO_DETECTED),
+        (new, projectenv.CONSENT_CONFIRMED),
+    ):
+        rec = envadvice.recommend(tmp_path)
+        assert rec["decision"]["consent"] == consent
+        assert rec["decision"]["current_id"] == userenvs.env_id(str(chosen))
+        assert [c["python_relative"] for c in rec["candidates"] if c["current"]] == [chosen.name]
 
 
 def test_environment_state_uses_one_record_when_the_choice_changes(tmp_path, monkeypatch):

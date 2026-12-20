@@ -22132,12 +22132,13 @@ def _project_environment_state() -> dict:
         root = str(require_project())
     except NoProjectError:
         return {"open": False}
-    state = engine_projectenv.state(root)
+    snapshot = engine_projectenv.DecisionSnapshot(root)
+    state = engine_projectenv.state(root, snapshot=snapshot)
     try:
         # **只读线索，不起解释器**（T05，ADR 0114 §三）：项目记住的解释器只 stat（路径在不在、环境代变没变），
         # 不 `import matplotlib` 复检——打开项目就调的状态读取不该为它背一次子进程。能不能用是真正解析 / 明确
         # 核验（`?probe=1` / 检查动作）的事。用户挑的那条不在 / 被重建 → 如实带出 code，不降级。
-        got = engine_pool.peek_project_resolution(root)
+        got = engine_pool.peek_project_resolution(root, snapshot=snapshot)
         python, source = got if got is not None else engine_pool.select_worker_python()
         resolution_error = None
     except engine_pool.WorkerError as exc:
@@ -22159,7 +22160,7 @@ def _project_environment_state() -> dict:
         "module": state.get("module", ""),
         # 授权来源（confirmed / legacy_auto / none）与环境建议（纯读线索，每个候选 `unchecked` 直到被明确检查）
         "consent": state.get("consent", "none"),
-        "recommendation": engine_envadvice.recommend(root),
+        "recommendation": engine_envadvice.recommend(root, snapshot=snapshot),
         "can_use_project_venv": [_project_relative(v) for v in engine_projectenv.discover(root)],
         # Tavotto 替这个项目建过的隔离环境（ADR 0019）。**不做任何体检**，
         # 只把 `environment.json` 里记的事实交出去：界面据此显示「Tavotto
