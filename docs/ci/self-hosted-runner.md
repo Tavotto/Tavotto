@@ -22,12 +22,10 @@ Tavotto 是**公开仓库**。self-hosted runner 是一台长期存在、有磁�
 「fork 的 PR 默认拿不到 secrets」**不构成安全依据**：攻击者要的是这台机器本身
 （它的磁盘、它的内网位置、它上面缓存的一切），不是仓库的 secret。
 
-因此 `lab-ci.yml` 的触发只有三种，全部只有维护者能造成：
+因此 `lab-ci.yml` 的触发只有一种，只有维护者能造成（2026-12-20 起没有定时派发）：
 
 | 触发 | 为什么可信 |
 |---|---|
-| `push` 到 `main` | 代码已经过 review 并合入 |
-| `schedule` | 跑的是 `main` 的当前状态 |
 | `workflow_dispatch` | 需要仓库写权限；且任意 ref **必须**先经 trust-check |
 
 ### 手动触发时的 SHA 校验

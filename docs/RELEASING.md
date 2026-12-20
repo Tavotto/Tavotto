@@ -137,7 +137,7 @@ Release 资产里还有一个**不在清单里**的文件：项目 `LICENSE`（#
 
 ## 发行资格验证只有一份定义
 
-`_lab-qualification.yml` 是唯一定义，`lab-ci.yml`（push/schedule）与
+`_lab-qualification.yml` 是唯一定义，`lab-ci.yml`（手动派发）与
 `release.yml`（发布链）都 `uses:` 它，`mode` 只决定阈值、基线和跑哪几档。
 
 从前它在两个文件里各有一份手抄的 shell，两处的差别实测只有

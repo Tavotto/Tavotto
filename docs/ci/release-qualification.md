@@ -74,10 +74,13 @@
 
 | 档位 | 触发 | 内容 | 目标墙钟 |
 |---|---|---|---|
-| `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
-| `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
+| `main` | 手动派发 | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
+| `nightly` | 手动派发 | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
 | `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`**；不跑前端/Rust（合并组已逐条跑过，`tests/test_lab_release_skips_frontend.py` 看护） | — |
-| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
+| `weekly` | 手动派发 | 上面全部 + mutation | — |
+
+**2026-12-20 起只有 `release` 档自动触发。** 常驻 Lab 机器已停用；普通 CI 没有的六项（slow、操作序列、打包与
+升级、golden、CompatBench 全量、500 轮 soak）改由 `nightly.yml::lab-checks` 每晚在托管机上跑。
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
 2~4 分钟）——nightly 那份 150 case × 多运行时的东西绝不塞进每个 PR。

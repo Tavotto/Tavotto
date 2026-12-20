@@ -1262,3 +1262,124 @@ jobs:
           path: ${{ runner.temp }}/foundation-observing/junit.xml
           retention-days: 14
           if-no-files-found: warn
+
+  # ────────────────────────────────────────────────────────────────
+  # Lab 独有的检查（2026-12-20 起在托管机上跑）
+  #
+  # 常驻 Lab 机器停用后，main / nightly / weekly 三档没有机器接。这里只跑普通 CI 没有的六项；常规套件、
+  # 前端与 Rust 不重复。命令与 `_lab-qualification.yml` 的 nightly 档同一批脚本、同一组阈值；发行档仍走
+  # Lab，不变。没有搬的：性能回归（要固定机器，另有 performance-agent）与 weekly 的 mutation。
+  # ────────────────────────────────────────────────────────────────
+  lab-checks:
+    name: lab-checks (${{ matrix.check }})
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [slow, sequences, package-upgrade, golden, compat, soak]
+    env:
+      CHECK: ${{ matrix.check }}
+      # 只读 token：升级验收用它查 N-1 的 Release，匿名请求在共享出口上会被限流
+      GITHUB_TOKEN: ${{ github.token }}
+      TZ: UTC
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      PYTHONHASHSEED: "0"
+      MPLBACKEND: Agg
+      PYTHONUNBUFFERED: "1"
+      PIP_DEFAULT_TIMEOUT: "30"
+      PIP_RETRIES: "5"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@v6
+        if: matrix.check == 'package-upgrade' || matrix.check == 'compat'
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@v6
+        if: matrix.check == 'package-upgrade' || matrix.check == 'compat'
+        with:
+          node-version: 22
+      - name: 环境
+        run: |
+          set -euo pipefail
+          echo "TAVOTTO_CI_STATE_ROOT=$RUNNER_TEMP/lab-state" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/lab-state/reports" "$RUNNER_TEMP/lab-state/tmp"
+          python -m pip install -q -e ".[dev,ci]"
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+          PINS="$(python scripts/ci/runtime_pins.py --include-corpus)"
+          read -ra PIN_ARGS <<< "$(tr '\n' ' ' <<< "$PINS")"
+          python -m pip install -q "${PIN_ARGS[@]}"
+      - name: 检查
+        env:
+          TAVOTTO_SEQ_SEEDS: "32"
+        run: |
+          set -euo pipefail
+          PY="$(command -v python)"
+          case "$CHECK" in
+            # 一条都没选中时 pytest 退 5，照样红
+            slow) python -m pytest -m slow -q ;;
+            sequences)
+              pids=()
+              for k in 1 2 3 4; do
+                TAVOTTO_SEQ_SHARD="$k/4" python -m pytest tests/test_override_sequences.py -rs \
+                  -p no:cacheprovider > "$RUNNER_TEMP/seq-$k.log" 2>&1 &
+                pids+=("$!")
+              done
+              rc=0
+              for p in "${pids[@]}"; do wait "$p" || rc=1; done
+              tail -n 80 "$RUNNER_TEMP"/seq-*.log
+              exit "$rc" ;;
+            package-upgrade)
+              rm -rf dist
+              python scripts/build_frontend.py
+              python -m pip install -q build
+              python -m build --wheel
+              python scripts/ci/lab_acceptance.py --dist dist
+              shopt -s nullglob
+              WHEELS=(dist/*.whl)
+              [ "${#WHEELS[@]}" -eq 1 ] || { echo "::error::dist/ 里应有且仅有一个 wheel"; exit 1; }
+              python scripts/ci/upgrade_acceptance.py --candidate "${WHEELS[0]}" ;;
+            golden) python scripts/ci/visual_regression.py --python "$PY" --out "$RUNNER_TEMP/lab-out" ;;
+            compat)
+              python scripts/build_frontend.py
+              python scripts/ci/compat_matrix.py --all --fidelity --browser --gate nightly \
+                --python "$PY" --out "$RUNNER_TEMP/lab-out" \
+                --json "$TAVOTTO_CI_STATE_ROOT/reports/compat.json" ;;
+            soak)
+              python scripts/ci/soak.py --python "$PY" --iterations 500 \
+                --json "$TAVOTTO_CI_STATE_ROOT/reports/soak.json" ;;
+            *) echo "::error::不认识的检查：$CHECK"; exit 1 ;;
+          esac
+      - name: 失败诊断
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lab-checks-${{ matrix.check }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/lab-out/**
+            ${{ runner.temp }}/lab-state/reports/**
+            ${{ runner.temp }}/seq-*.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # 六项都成功才成功。`lab-freshness.yml` 按这个 job 的名字认「main 上最近一次成功」，改名要两边一起改。
+  lab-checks-result:
+    name: Lab checks
+    needs: lab-checks
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 六项是否全部成功
+        env:
+          RESULT: ${{ needs.lab-checks.result }}
+        run: |
+          echo "lab-checks: $RESULT"
+          [ "$RESULT" = "success" ]
