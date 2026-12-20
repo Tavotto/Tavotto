@@ -134,10 +134,11 @@
         bodyMissing: '安装文件不完整。请重新安装。如果再次缺少文件，请在“其他选项”中保存启动诊断。',
         bodyBlocked: '无法启动渲染服务或读取安装文件。请先确认安装已完成。如果问题持续，请在“其他选项”中保存启动诊断。',
         bodyDamaged: '部分组件可能损坏或与这台电脑不兼容。请确认安装包适用于当前系统，再重新安装。',
-        bodyPolicy: 'Windows 的应用程序控制策略阻止了渲染服务启动。请在“其他选项”中保存启动诊断，联系电脑管理员核查策略。',
+        bodyPolicy: 'Windows 安全策略阻止了渲染服务启动。请在“其他选项”中保存启动诊断，联系电脑管理员核查策略。',
         bodyKilled: '渲染服务在启动时意外退出。请重新启动。如果再次出现，请在“其他选项”中保存启动诊断。',
         bodyFlagged: '安全软件报告了威胁。请先查看系统的安全记录，核对安装包来源。请勿关闭防护或直接恢复被隔离的文件。',
         bodyBusy: '渲染服务文件仍被占用。请等待安装或更新完成，再点“重新启动”。',
+        bodySignature: 'Windows 无法验证渲染服务的数字签名。请核对安装包来源。若用官方安装包重装后仍遇到此问题，请保存启动诊断并联系管理员。',
         bodyDenied: '系统拒绝访问渲染服务。请检查安装目录的读取和运行权限。若电脑由单位管理，请联系管理员。',
         reinstall: '重新安装 Tavotto',
         retry: '重新启动 Tavotto',
@@ -179,10 +180,11 @@
         bodyMissing: 'Some installation files are missing. Reinstall the app. If files go missing again, save startup diagnostics under More options.',
         bodyBlocked: 'The render service could not start or some installation files could not be read. Check that installation has finished. If the problem continues, save startup diagnostics under More options.',
         bodyDamaged: 'Some components may be damaged or incompatible. Check that the installer matches your system before reinstalling.',
-        bodyPolicy: 'A Windows application control policy blocked startup. Save startup diagnostics under More options and ask your administrator to review the policy.',
+        bodyPolicy: 'A Windows security policy blocked startup. Save startup diagnostics under More options and ask your administrator to review the policy.',
         bodyKilled: 'The render service exited unexpectedly during startup. Restart the app. If this happens again, save startup diagnostics under More options.',
         bodyFlagged: 'Security software reported a threat. Check your security history and where you got the installer. Keep protection on and leave quarantined files in place.',
         bodyBusy: 'The render service file is still in use. Wait for installation or updates to finish, then choose Restart.',
+        bodySignature: 'Windows could not verify the digital signature of the render service. Check where you got the installer. If the official installer does not resolve this, save startup diagnostics and contact your administrator.',
         bodyDenied: 'Access to the render service was denied. Check read and execute permissions for the installation folder. On a managed computer, contact your administrator.',
         reinstall: 'Reinstall Tavotto',
         retry: 'Restart Tavotto',
@@ -328,7 +330,7 @@
       $('more').hidden = false
       // 故障说明不依赖更新通道。是否可以重装、说哪一种都由壳回答，页面不按错误码猜。
       if (status.reinstall_reason) {
-        say('body', { blocked: s.bodyBlocked, damaged: s.bodyDamaged }[status.reinstall_reason] || s.bodyMissing)
+        say('body', { blocked: s.bodyBlocked, damaged: s.bodyDamaged, signature: s.bodySignature }[status.reinstall_reason] || s.bodyMissing)
       }
       if (status.reinstall) {
         $('reinstall').hidden = false

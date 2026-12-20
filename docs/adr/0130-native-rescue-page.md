@@ -38,7 +38,7 @@ ACL 之外 Rust 端再查一道（`rescue::decide`）：窗口 label 必须是 `
 
 ### 三之二、文件丢失时的「重新安装」（TVD-QMDV 增补）
 
-失败码是 `sidecar_not_found`，或 `sidecar_spawn_failed` 且文件缺失、格式不对或错误暂时无法归因时，页面主按钮换成
+失败码是 `sidecar_not_found`，或 `sidecar_spawn_failed` 且文件缺失、格式不对、签名无法验证或错误暂时无法归因时，页面主按钮换成
 「重新安装 Tavotto」（`rescue_status.reinstall`，判据只有 `rescue::reinstall_reason`），「重新启动」退到「其他选项」。
 `rescue_reinstall` 走同一个协调器（同一把锁、内置公钥、`run_install_expecting`），区别只有一处：**允许同版本**——`app_update::reinstall_builder`
 在 `UpdaterBuilder` 上设 `version_comparator(remote >= current)`，仅 `run_reinstall` 使用（回退来源重新 check 用的也是这个放宽过的工厂，仍须报同一版本）；
@@ -67,7 +67,13 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 `file_in_use`，在同一条命令上等待 50、150、300、500、1000 ms 后重试，一旦创建成功就不再尝试。
 不重复握手、写入凭据、打开项目或运行脚本。其他错误立即停止，保留最后一次失败的分类。
 `spawn_hint` 对占用、访问拒绝、安全软件标记和策略限制分别给出 `busy`、`denied`、`flagged`、`policy`，
-这四类不再允许同版本重装。仅文件缺失、损坏及未能归因的失败保留原有重装入口。更新通道不可用也显示对应原因。
+这四类不再允许同版本重装。文件缺失、损坏、签名无法验证及未能归因的失败保留原有重装入口。更新通道不可用也显示对应原因。
+
+Windows 创建进程时按 [SDK 的错误定义](https://github.com/microsoft/win32metadata/blob/main/generation/WinSDK/RecompiledIdlHeaders/shared/winerror.h#L13803-L14044)
+识别明确阻止文件的应用控制错误，与组策略错误一起给出核查安全策略的提示。与启动期及 worker 加载扩展使用相同的错误号集合，
+由 `tests/golden/windows_policy_blocks.json` 校验。无效策略、保留号或一般访问拒绝均不能据此归为策略阻止。
+[错误 577](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--500-999-) 单独给出 `signature`，
+先提醒核对安装来源。只有用户选择重新安装才走原有验签通道，不改系统策略，不自动重装。
 未经用户操作不下载、不发送诊断，不建议用户关闭安全软件或添加信任例外。
 
 **内容核对（TVD-T56B 增补，2026-12-19，维护者裁决）**：1.0.2 上有一份包是 `intact` + `other`：引擎在导入期以未处理异常退出，救援页只有「重新启动」。
@@ -97,7 +103,7 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
   （版本 / build 档、平台 / 架构 / `distribution=desktop`、失败阶段、稳定错误码、退出码）。阶段与错误码是闭集（`rescue::STAGES` / `CODES`），
   不在闭集里的值写 `unknown`——**自由文本没有任何路径进包**。locate 阶段失败时 `failure.install_files` 记 `sidecar_dir` / `internal_dir` / `exe` 三个布尔值
   （资源目录拿不到整体为 `null`），区分「exe 被隔离」与「安装不完整」；非 locate 失败为 `null`。launch 阶段 spawn 失败时 `failure.spawn_error`
-  记系统错误的类别（闭集 `rescue::SPAWN_ERRORS`：`access_denied` / `virus_detected` / `blocked_by_policy` / `bad_executable` / `file_in_use` / `not_found` / `other`，
+  记系统错误的类别（闭集 `rescue::SPAWN_ERRORS`：`access_denied` / `virus_detected` / `blocked_by_policy` / `signature_unverified` / `bad_executable` / `file_in_use` / `not_found` / `other`，
   由 `rescue::spawn_error_kind` 按平台错误号归类；不记错误号以外的任何原文），其余为 `null`。同样两种失败（`rescue::install_check_applies`）另有 `failure.install_check`（见「三之二」增补）。握手超时与握手前提前退出（`sidecar_exited`，TVD-MHQJ 2026-11-18；判据 `rescue::startup_phase_applies`）时 `failure.startup_phase` 记 sidecar 卡在 / 崩在启动的哪一步（闭集 `sidecar::startup_phase::PHASES`：
   `interpreter` / `imports_done` / `housekeeping` / `pdf_backend` / `project_open` / `serving`，加 `none` = 本次启动没留下任何标记，多半是解释器根本没跑起来、杀软在扫 / 拦）：
   sidecar 往 fd 2（= `sidecar.log`）写独占一行的 `TAVOTTO_STARTUP_PHASE=<阶段>`，壳 spawn 前记下日志长度，超时或发现退出后只读**本次新增**的末尾至多 64 KiB、取最后一个合法标记；

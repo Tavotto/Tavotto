@@ -77,6 +77,7 @@ pub struct InstallFiles {
 pub const SPAWN_ERRORS: &[&str] = &[
     "access_denied",
     "virus_detected",
+    "signature_unverified",
     "blocked_by_policy",
     "bad_executable",
     "file_in_use",
@@ -90,8 +91,11 @@ pub fn spawn_error_kind(raw: Option<i32>, kind: std::io::ErrorKind, windows: boo
     let by_raw = match (windows, raw) {
         // ERROR_VIRUS_INFECTED / ERROR_VIRUS_DELETED：Defender 等杀软在 CreateProcess 时拦下
         (true, Some(225 | 226)) => Some("virus_detected"),
-        // ERROR_ACCESS_DISABLED_BY_POLICY（SRP / AppLocker）/ ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION（WDAC）
-        (true, Some(1260 | 4551)) => Some("blocked_by_policy"),
+        // ERROR_INVALID_IMAGE_HASH。签名无法核实，不能据此推断恶意软件或组策略。
+        (true, Some(577)) => Some("signature_unverified"),
+        // winerror.h 明确报告组策略或应用控制阻止文件。与 bridgeboot.OS_POLICY_WINERRORS
+        // 共同读取 tests/golden/windows_policy_blocks.json 做验证，不包含配置错误或保留号。
+        (true, Some(1260 | 4551 | 4556..=4559 | 4580..=4583)) => Some("blocked_by_policy"),
         // ERROR_BAD_FORMAT / ERROR_BAD_EXE_FORMAT / ERROR_EXE_MACHINE_TYPE_MISMATCH：文件损坏或下载不完整
         (true, Some(11 | 193 | 216)) => Some("bad_executable"),
         // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION：杀软正在扫描或另一个进程占着
@@ -261,6 +265,7 @@ pub const REINSTALL_DENY_NOT_APPLICABLE: &str = "reinstall_not_applicable";
 /// 重装理由。blocked 也包括无法归因的创建失败，不能据此断言系统策略拦截。
 pub const REASON_MISSING: &str = "missing";
 pub const REASON_BLOCKED: &str = "blocked";
+pub const REASON_SIGNATURE: &str = "signature";
 /// 文件都在、可读，但引擎导入时缺模块 / 原生组件装载失败（TVD-3HE6）：内容坏了，重装同一个版本最可能修好。
 pub const REASON_DAMAGED: &str = "damaged";
 
@@ -299,6 +304,7 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
         c if c == code::SIDECAR_SPAWN_FAILED => match info.spawn_error {
             Some("not_found") => Some(REASON_MISSING),
             Some("bad_executable") => Some(REASON_DAMAGED),
+            Some("signature_unverified") => Some(REASON_SIGNATURE),
             _ if spawn_hint(info).is_some() => None,
             _ => Some(REASON_BLOCKED),
         },
@@ -850,6 +856,7 @@ mod tests {
         for (kind, reason, hint) in [
             ("not_found", Some("missing"), None),
             ("bad_executable", Some("damaged"), None),
+            ("signature_unverified", Some("signature"), None),
             ("blocked_by_policy", None, Some("policy")),
             ("virus_detected", None, Some("flagged")),
             ("file_in_use", None, Some("busy")),
@@ -954,10 +961,35 @@ mod tests {
     }
 
     #[test]
+    fn windows_policy_codes_match_the_loader_and_never_suggest_reinstall() {
+        use std::io::ErrorKind::Other;
+        let cases: std::collections::BTreeMap<String, Vec<i32>> = serde_json::from_str(
+            include_str!("../../tests/golden/windows_policy_blocks.json"),
+        )
+        .unwrap();
+        for &raw in cases["app_control"].iter().chain(&cases["group_policy"]) {
+            let kind = spawn_error_kind(Some(raw), Other, true);
+            assert_eq!(kind, "blocked_by_policy", "{raw}");
+            let info = failed(code::SIDECAR_SPAWN_FAILED, None).with_spawn_error(kind);
+            assert_eq!(startup_hint(&info), Some("policy"));
+            assert_eq!(reinstall_reason(&info), None);
+            assert_ne!(spawn_error_kind(Some(raw), Other, false), kind);
+        }
+        for &raw in &cases["not_policy"] {
+            assert_ne!(
+                spawn_error_kind(Some(raw), Other, true),
+                "blocked_by_policy"
+            );
+        }
+    }
+
+    #[test]
     fn spawn_errors_fall_into_the_closed_set_by_platform_error_number() {
         use std::io::ErrorKind::{NotFound, Other, PermissionDenied};
         for (raw, kind, windows, want) in [
             (Some(5), PermissionDenied, true, "access_denied"),
+            (Some(577), PermissionDenied, true, "signature_unverified"),
+            (Some(577), Other, false, "other"),
             (Some(225), Other, true, "virus_detected"),
             (Some(226), Other, true, "virus_detected"),
             (Some(1260), Other, true, "blocked_by_policy"),
