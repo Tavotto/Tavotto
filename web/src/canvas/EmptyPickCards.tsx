@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { pendingCount, welcomeItemKey, type WelcomeItem } from '@/lib/welcomeItems'
 import { addFigureToLayout } from '@/store/workspace'
 import { addWelcomeItems, openWelcomeSingle } from '@/store/welcomeActions'
+import type { BatchItem } from '@/store/batchPrepareStore'
 
 /** 一张卡的宽（px）：要完整放下「PDF · 7.3 × 5.8 cm」 */
 export const CARD_W = 136
@@ -121,7 +122,7 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
 }
 
 /** 尚未生成的图：脚本图标 + 脚本名 + 「待生成」；只是清单里的一项，点它不运行任何东西（要运行用「全部添加到画布」或「选择要添加的图…」） */
-function PendingCard({ script, index }: { script: string; index: number }) {
+function PendingCard({ script, index, meta }: { script: string; index: number; meta?: string }) {
   const name = script.split('/').pop() ?? script
   return (
     <div
@@ -135,9 +136,37 @@ function PendingCard({ script, index }: { script: string; index: number }) {
           <CardPreview empty>
             <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
           </CardPreview>
-          <CardMeta name={name} selected={false} parts={[pk('pendingFigure')]} used={0} />
+          {/* 批量生成里的卡：状态直接落在名字右侧（卡片尺寸不变；元数据平时只进 title） */}
+          <CardMeta
+            name={name}
+            selected={false}
+            parts={[meta ?? pk('pendingFigure')]}
+            used={0}
+            marker={meta ? <span className="shrink-0 text-xs text-ink-3" data-pending-status>{meta}</span> : undefined}
+          />
         </div>
       </Card>
+    </div>
+  )
+}
+
+/**
+ * 「全部添加到画布」之后、第一张图落地之前的空画布：把还没落地的脚本逐个摆出来，每张卡说自己这一刻的状态（排队中 / 生成中 / 需要处理 / 未能生成）。
+ * 生成好的图一落地就在画布上出现、这块随第一个对象消失（与欢迎状态同一条规则）；状态来自批量生成队列（`batchPrepareStore`），这里只翻译不判断。
+ */
+export function BatchProgressCards({ items, paperW }: { items: readonly BatchItem[]; paperW: number }) {
+  useTranslation('workspace')
+  const shown = items.filter((it) => it.state !== 'placed')
+  const cols = pickColumns(paperW, shown.length)
+  return (
+    <div data-batch-progress className="grid justify-items-center" style={{ padding: PAD }}>
+      <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
+        {shown.map((it, i) => (
+          <div key={it.key} data-batch-progress-item={it.script} data-batch-state={it.state}>
+            <PendingCard script={it.script} index={i} meta={pk(`batchItem.${it.state}`)} />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

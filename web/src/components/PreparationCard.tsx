@@ -2418,6 +2418,13 @@ const HISTORY_DECLINED = [
   'attempt_cap',
 ]
 
+/**
+ * 「没换」的理由里，纯属内部来源区分、对用户没有可做之事的不进界面：`not_desktop_initiated` 只是说这次不是桌面窗口发起的
+ * （浏览器里恒如此），用户能做的在失败卡的主按钮里，不在这一行（新手夜跑 12-20/21：「看不懂这句话，也不知道怎样才算从桌面窗口发起」）。
+ */
+const QUIET_DECLINED = new Set(['not_desktop_initiated'])
+const shownDeclined = (a: PreparationAttempt): string | null => (a.declined && !QUIET_DECLINED.has(a.declined) ? a.declined : null)
+
 /** 闭集码翻成人话；后端以后新增的码（旧前端不认识）原样显示，不丢也不猜 */
 const closedText = (set: string[], group: string, code: string): string =>
   set.includes(code) ? pt(`detail.history.${group}.${code}`) : code
@@ -2428,7 +2435,7 @@ const closedText = (set: string[], group: string, code: string): string =>
  */
 function RunHistory({ history }: { history: PreparationAttempt[] }) {
   useTranslation('workspace')
-  if (history.length < 2 && !history.some((a) => a.declined)) return null
+  if (history.length < 2 && !history.some((a) => shownDeclined(a))) return null
   return (
     <div className="flex flex-col gap-1" data-prep-history>
       <span className="text-ink-3">{pt('detail.history.title')}</span>
@@ -2436,7 +2443,7 @@ function RunHistory({ history }: { history: PreparationAttempt[] }) {
         <Row
           key={a.attempt_id}
           k={`${pt('detail.history.attempt', { n: i + 1 })} · ${closedText(HISTORY_PROFILES, 'profile', a.profile)}`}
-          v={a.declined ? closedText(HISTORY_DECLINED, 'declined', a.declined) : closedText(HISTORY_OUTCOMES, 'outcome', a.outcome)}
+          v={shownDeclined(a) ? closedText(HISTORY_DECLINED, 'declined', a.declined ?? '') : closedText(HISTORY_OUTCOMES, 'outcome', a.outcome)}
           attr="history"
         />
       ))}
@@ -2629,7 +2636,8 @@ function SessionDetails({ entry, view, draftRef }: {
           </Button>
         </div>
       )}
-      {mode && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
+      {/* 默认的临时目录（沙盒）不单列一行：是内部落点，不是用户的选择；用户自己选过的目录才显示 */}
+      {mode && mode !== 'sandbox' && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
       {report?.target.kind === 'script' && (
         <Row
           k={pt('detail.args')}

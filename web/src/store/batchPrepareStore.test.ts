@@ -28,6 +28,12 @@ import { addWelcomeItems } from './welcomeActions'
 import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 vi.mock('./figureSnapshotInvalidation', () => ({}))
+// 「需要处理」的原因读准备卡的状态（`prepView().state`）：用例里可强制一个状态，不强制时走真实实现
+const forced = vi.hoisted(() => ({ state: null as string | null }))
+vi.mock('@/lib/preparationText', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/preparationText')>()
+  return { ...orig, prepView: (e: never, c: never) => (forced.state ? ({ state: forced.state } as never) : orig.prepView(e, c)) }
+})
 // 删除画布会先存「删除画布前」节点（canvasSession.deleteCanvasWithSession），存下才删：那一条回一个节点，其余照旧
 globalThis.fetch = (async (url: unknown, init?: RequestInit) =>
   String(url).includes('/api/versions/') && init?.method === 'POST'
@@ -91,6 +97,7 @@ const finish = (script: string, mode: Mode) => setEntry(script, entryOf(script, 
 
 let opened: string[] = []
 beforeEach(() => {
+  forced.state = null
   figuresOf = {}
 })
 /** 脚本 → 一次 open 之后条目落在什么状态（默认：运行中，等测试用 finish 收尾） */
@@ -188,6 +195,19 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(useBatchPrepareStore.getState().active).toBe(false)
   })
 
+  it('需要处理的原因一致且认得出：状态行带上原因；原因不一或认不出：只给数目（n5）', async () => {
+    forced.state = 'deps'
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    onOpen['c.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    start(['a.py', 'b.py', 'c.py'])
+    await ready()
+    finish('b.py', 'done')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchAttentionWhy', values: { done: 1, count: 2, reason: 'install' } })
+    forced.state = 'something_new'
+    useBatchPrepareStore.getState().clear()
+  })
+
   it('只有需要处理的（没有出错）：状态行说「需要处理」，不说「未能生成」；「查看」打开它的卡', async () => {
     onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
     start(['a.py', 'b.py'])
@@ -213,7 +233,8 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 3 } })
     finish('a.py', 'done')
     await ready()
-    expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 2 } })
+    // 已有图落地之后换一句「已放入 N 张，还有 M 张正在生成…」：看得出在往前走
+    expect(status().status).toMatchObject({ key: 'stage.batchProgressDone', values: { count: 2, done: 1 } })
     finish('b.py', 'done')
     finish('c.py', 'done')
     await ready()

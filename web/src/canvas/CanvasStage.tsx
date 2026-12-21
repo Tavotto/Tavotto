@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { EmptyPickCards } from './EmptyPickCards'
+import { BatchProgressCards, EmptyPickCards } from './EmptyPickCards'
 import { RestoreIssueBody } from '@/components/RestoreIssueBody'
 import { Card } from '@/components/ui/Card'
 import { useHasDataFiles } from '@/components/datastudio/useHasDataFiles'
@@ -670,6 +670,7 @@ function EmptyHint() {
   const { held: scanHeld } = useWelcomeState()
   // 「全部添加到画布」之后脚本在后台生成：这段时间画布空着也不再摆欢迎状态（状态行在说「正在生成 N 张图…」）
   const batching = useBatchPrepareStore((s) => s.active)
+  const batchItems = useBatchPrepareStore((s) => s.run?.items)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
@@ -678,7 +679,10 @@ function EmptyHint() {
   const drawing = useUiStore((s) => s.tool !== 'select')
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
-  if ((batching || scanHeld) && !restoreIssue) return null
+  if (scanHeld && !restoreIssue) return null
+  // 「全部添加到画布」之后：脚本在后台生成，第一张图落地之前画布中央逐个说明每张图的状态（不再空着只靠状态行）
+  const showBatch = batching && !!batchItems && batchItems.some((it) => it.state !== 'placed')
+  if (batching && !showBatch && !restoreIssue) return null
   const showCards = assetsLoaded && hasAssets
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
@@ -723,12 +727,14 @@ function EmptyHint() {
         {...(onLightPaper ? { 'data-on-paper': '' } : {})}
         className={cn(
           drawing ? 'pointer-events-none' : 'pointer-events-auto',
-          !showCards && 'p-4',
+          !showCards && !showBatch && 'p-4',
           !onLightPaper && 'rounded-lg bg-surface',
         )}
       >
         {/* 项目里有图：直接在纸面上陈列选图卡（B5），单张卡用 raised 纸卡承载，外层不再套盒子 */}
-        {showCards ? (
+        {showBatch && batchItems ? (
+          <BatchProgressCards items={batchItems} paperW={mmToWorld(page.w) * zoom} />
+        ) : showCards ? (
           <EmptyPickCards items={welcome} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
         ) : (
         <EmptyState

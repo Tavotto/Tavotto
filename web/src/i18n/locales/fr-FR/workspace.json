@@ -50,6 +50,7 @@
     "runtimeCardTitle": "{{stem}}\ngénérée par {{script}}",
     "runtimeFromScript": "générée par le script {{script}}",
     "runtimeNeedsRun": "Exécutez le script pour afficher un aperçu.",
+    "runtimeZoomNeedsRun": "Exécutez le script pour afficher un aperçu.",
     "runtimeNoFile": "Cette figure est produite par l’exécution d’un script et n’a pas encore de fichier d’origine ; l’exportation créera un nouveau fichier.",
     "runtimeRunAria": "Exécuter {{script}} et détecter ses figures",
     "runtimeSiblingOf": "Même source que {{name}}",

@@ -3726,6 +3726,14 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
     })
 
+    it('详情里不外露内部来源：没有「不是桌面窗口发起的，没有换」，默认的临时目录也不单列一行（n4）', async () => {
+      await mount()
+      await openWith(confirmReport())
+      await toggleDetails()
+      expect(details()?.querySelector('[data-prep-history]')).toBeNull()
+      expect(details()?.textContent ?? '').not.toMatch(/桌面窗口|沙盒/)
+    })
+
     it('点一次：认领报告里的 confirm_native_run，并原样回显它带的一次性 token', async () => {
       await mount()
       await openWith(confirmReport())

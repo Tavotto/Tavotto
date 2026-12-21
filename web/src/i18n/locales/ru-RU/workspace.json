@@ -52,6 +52,7 @@
     "runtimeCardTitle": "{{stem}}\nиз скрипта {{script}}",
     "runtimeFromScript": "из скрипта {{script}}",
     "runtimeNeedsRun": "Для предварительного просмотра запустите скрипт.",
+    "runtimeZoomNeedsRun": "Для предварительного просмотра запустите скрипт.",
     "runtimeNoFile": "Этот рисунок создаётся при запуске скрипта, и исходного файла у него пока нет. При экспорте будет создан новый файл.",
     "runtimeRunAria": "Запустить {{script}} и найти рисунки",
     "runtimeSiblingOf": "Общий источник: {{name}}",

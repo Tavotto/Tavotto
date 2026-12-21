@@ -45,6 +45,7 @@ import {
 } from '@/store/projectPreparationStore'
 import { useUiStore } from '@/store/uiStore'
 import { addRuntimePanelToCanvas, useWorkspaceStore } from '@/store/workspace'
+import { prepView } from '@/lib/preparationText'
 import type { CapturedFigureDescriptor, PreparationReport } from '@/lib/api'
 import type { HistoryEntry } from '@/store/documentStore'
 
@@ -184,6 +185,49 @@ export const addedCount = (run: BatchRun): number => run.added + run.items.reduc
 
 /* ---------------------------------------------------------------- 状态行 */
 
+/**
+ * 「需要处理」的原因（一句话，进状态行）：只读准备卡自己的状态（`prepView().state`，那里是唯一判据），不另判。
+ * 归得进下面几类的才说；认不出的状态返回 null——状态行照旧只给数目。
+ */
+const ATTENTION_REASON: Record<string, string> = {
+  deps: 'install',
+  deps_runtime: 'install',
+  env_blocked: 'install',
+  deps_pinned: 'environment',
+  deps_scope: 'environment',
+  deps_stdlib: 'environment',
+  deps_unknown: 'environment',
+  env_choice: 'environment',
+  env_locked: 'environment',
+  needs_args: 'args',
+  args: 'args',
+  args_changed: 'args',
+  input: 'input',
+  input_unanswered: 'input',
+  gui_dialog: 'input',
+  file_ops_confirm: 'confirm',
+  workdir: 'data',
+  missing_data: 'data',
+}
+
+function attentionReason(it: BatchItem): string | null {
+  const e = useProjectPreparationStore.getState().entries[it.key]
+  if (!e) return null
+  try {
+    const state = prepView(e, { argsChanged: false, editReady: false, missingArgs: null }).state
+    return ATTENTION_REASON[state] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** 需要处理的脚本都是同一个原因才在状态行里说；原因不一或认不出就不说（点「查看」看各自的卡） */
+function sharedAttentionReason(items: BatchItem[]): string | null {
+  const reasons = items.map(attentionReason)
+  const first = reasons[0]
+  return first && reasons.every((r) => r === first) ? first : null
+}
+
 function report(run: BatchRun): void {
   const ui = useUiStore.getState()
   // 跑完但还在等用户回到目标画布的条目状态仍是 running，已含在内
@@ -193,7 +237,9 @@ function report(run: BatchRun): void {
   const attention = run.items.filter((it) => it.state === 'attention').length
   const missed = run.items.find((it) => it.state === 'failed' || it.state === 'attention')
   if (todo > 0) {
-    ui.setStatus(msg('stage.batchProgress', { count: todo }, 'workspace'), 'info', {
+    // 已有图落进画布之后再说「已放入 N 张」：让人看出是在往前走，而不是卡住
+    const key = added > 0 ? 'stage.batchProgressDone' : 'stage.batchProgress'
+    ui.setStatus(msg(key, { count: todo, done: added }, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
       dismissMs: 60 * 60_000,
     })
@@ -201,9 +247,13 @@ function report(run: BatchRun): void {
   }
   if (missed) {
     // 「未能生成」（运行出错）与「需要处理」（要用户先回答 / 装组件 / 补参数，本批不代办）分开计，不混成一个数
-    const key =
+    const reason = attention > 0 ? sharedAttentionReason(run.items.filter((it) => it.state === 'attention')) : null
+    const base =
       failed > 0 && attention > 0 ? 'stage.batchPartialAttention' : attention > 0 ? 'stage.batchAttention' : 'stage.batchPartial'
-    ui.setStatus(msg(key, { done: added, failed, count: attention }, 'workspace'), 'info', {
+    // 有原因的版本是另一句话（「……，另有 N 张需要先安装组件」），不是在原句后面拼：各语言语序不同
+    const key = reason ? `${base}Why` : base
+    const values = reason ? { done: added, failed, count: attention, reason } : { done: added, failed, count: attention }
+    ui.setStatus(msg(key, values, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
       action: {
         label: msg('stage.batchView', undefined, 'workspace'),
