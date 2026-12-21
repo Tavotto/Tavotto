@@ -1258,7 +1258,6 @@ export default interface Resources {
       "effortDefault": "默认",
       "effortPill": "推理 {{effort}}",
       "effortRaw": "强度原始值：{{value}}",
-      "emptyHint": "助手会直接修改脚本，改动可回滚。",
       "emptyTitle": "想怎么改这张图？",
       "finishing": "正在结束上一次修改…",
       "inputAria": "描述要怎么改这张图",
@@ -1272,7 +1271,7 @@ export default interface Resources {
       "notReceivedBody": "可以重新发送，不会重复执行。",
       "notReceivedTitle": "这条指令未能送达",
       "openAiSettings": "打开改图助手设置",
-      "placeholder": "例如：把图例移到左上角",
+      "placeholder": "描述要做的修改…",
       "placeholderNoPanel": "先选中一张可编辑的图",
       "probing": "正在查找本机 CLI…",
       "processSteps_other": "{{count}} 步",
@@ -4066,7 +4065,7 @@ export default interface Resources {
           "done": "完成",
           "doneAfterCancel": "取消时报告已经送达，这次发送算成功",
           "doneTitle": "已发送",
-          "errorSummaryNote": "若已同意匿名统计，另附一条不含内容的错误摘要。",
+          "errorSummaryNote": "已同意统计时另附无内容错误摘要。",
           "extra": {
             "corrupt_sessions": "会话损坏副本的内容",
             "crash_reports": "系统崩溃报告",
@@ -4143,7 +4142,7 @@ export default interface Resources {
             "ui_trace": "最近的界面操作轨迹（只有操作类型）"
           },
           "listSeparator": "、",
-          "notIncluded": "默认不含脚本文件、数据文件和匿名统计标识；报错与日志里可能出现文件夹名、文件名和脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段。",
+          "notIncluded": "默认不含脚本、数据与统计标识。日志可能含文件夹名、文件名和脚本打印出的内容；用过 AI 修复时，还含它读过的脚本片段。",
           "noteCount": "{{count}} / {{max}}",
           "noteLabel": "补充说明（可选）",
           "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
@@ -4489,7 +4488,6 @@ export default interface Resources {
         "dirPlaceholder": "留空使用默认位置",
         "exportDir": "导出位置",
         "hideFullPath": "收起完整路径",
-        "noScriptsSuffix": "（此项目的图暂不支持图内编辑）",
         "pathActions": "{{name}}的更多操作",
         "python": "Python 解释器",
         "registry": "管理来源…",
@@ -4502,8 +4500,7 @@ export default interface Resources {
         "showFullPath": "显示 {{name}} 的完整路径",
         "switch": "切换项目…",
         "useDefault": "恢复默认",
-        "writeBackDesc": "写回会覆盖原始 PDF / PNG；执行前先将原文件备份到上面的位置。",
-        "writeBackOffHint": "写回已关闭。"
+        "writeBackDesc": "覆盖原图前自动备份到上方目录"
       },
       "search": {
         "clear": "清除搜索",
@@ -4910,7 +4907,7 @@ export default interface Resources {
       "neverScripts": "脚本与源码",
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
-      "reconsentDelta": "比上次多了四项：AI 修复的过程与结果（涉及常见公开软件包时，会带上包名和版本号）、数据出图的结果、{{pro}} 功能的运行结果、运行脚本的结果；均只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
+      "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
       "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
@@ -5341,7 +5338,7 @@ export default interface Resources {
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超过上限（{{max_pixels}} 像素），未能导出。请降低导出分辨率或缩小图幅后重试。",
+      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超出这台电脑能处理的大小，未能导出。请降低导出分辨率或缩小图幅后重试。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
@@ -5806,7 +5803,7 @@ export default interface Resources {
       "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
       "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
       "managedInstallUndone": "已撤销 {{names}} 的安装。",
-      "missingBody": "编辑图内元素需要一个装了 matplotlib 的 Python。摆放、标注和导出不受影响。",
+      "missingBody": "图内编辑需 matplotlib，不影响排版与导出。",
       "missingInputDetails": "详情",
       "missingInputLater": "稍后",
       "missingInputNative": "这次读取无法自动改指到别处。",
@@ -8097,23 +8094,20 @@ export default interface Resources {
       },
       "newcomer": {
         "import": "导入我的脚本",
-        "subtitle": "支持 .py、.ipynb 与 R / MATLAB 脚本；直接微调字号、图例与排版，源脚本默认只读不改。",
         "title": "把画好的图，打磨成投稿终稿",
         "tryResume": "继续示例教程",
-        "tryStart": "用示例学一遍（带引导）"
+        "tryStart": "用示例体验"
       },
       "openedAgo": "打开于 {{when}}",
       "otherWays": "新建项目或按路径打开",
       "recentMenu": "{{name}} 的更多操作",
       "returning": {
-        "dropChoose": "点击选择文件",
-        "dropHint": "拖入 .py 文件或项目文件夹",
-        "dropHintPicker": "拖入 .py 文件后，还要在弹出的窗口里选一次它所在的文件夹",
-        "dropOr": "或",
+        "dropChoose": "点击选择",
+        "dropHint": ".py · .ipynb · .R · .m",
+        "dropHintPicker": "拖入 .py 后选择所在文件夹",
         "dropRelease": "松开即可导入",
-        "dropTitle": "把 Python 脚本拖到这里",
-        "sample": "使用示例脚本试试看",
-        "sampleHint": "{{product}} 会读取脚本画出的图，并直接进入工作台。"
+        "dropTitle": "拖入脚本或项目文件夹",
+        "sample": "使用示例脚本试试看"
       }
     },
     "picker": {

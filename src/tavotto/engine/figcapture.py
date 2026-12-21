@@ -1431,18 +1431,89 @@ def preview_invalid(out_dir, stem: str) -> bool:
 #: worker 直出位图（`figsession.do_export` → `Figure.savefig`）的像素预算——**唯一出处**。
 #:
 #: 判据的主语是「即将分配的那块 Agg 栅格」的像素数（宽×高，bbox_inches 生效后的真实尺寸），
-#: 不是 figsize×dpi 的名义值。Agg 整幅 RGBA（4 B/px）一次分配，PNG / TIFF / JPEG 的编码器再各拷一份，
-#: 峰值约 3 倍：1 亿像素 ≈ 400 MB 栅格、峰值约 1.2 GB——worker 在这个量级仍能正常收尾，再往上
-#: 被系统 OOM 杀掉的风险就由「说不清的 session_dead」变成真实概率。
-#: 这与 RenderCore 最终导出的预算（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` /
-#: `DEFAULT_MAX_TOTAL_PIXELS`）是**两条路径、两种内存模型**：那边 PDFium 条带栅格、整页不落内存，
-#: 所以上限更高；这边没有条带，互不替代。超预算一律报错，**不降 dpi、不缩尺寸、不写文件**。
+#: 不是 figsize×dpi 的名义值。预算**不是一个写死的像素数**（2026-12-21 维护者：不能规定一亿像素上限），
+#: 而是两条真实约束取小：
+#:
+#: * **本机内存**：栅格峰值 = 像素 × 每像素峰值字节（`_PEAK_BYTES_PER_PIXEL`，matplotlib 3.11 实测：
+#:   png / tiff 由 Agg 缓冲直接编码，约 4 B/px——1.04 亿像素峰值 0.46 GiB、2 亿 0.82 GiB、4 亿 1.55 GiB；
+#:   jpeg 经 Pillow 转 RGB 再编码，约 8 B/px），不超过物理内存总量的 `_MEMORY_SHARE`。
+#:   用总量不用可用量：同一台电脑、同一张图，导不导得出不随此刻开了几个别的程序而变。读不到总量按
+#:   `_FALLBACK_TOTAL_MEMORY` 算。
+#: * **格式本身的边长上限**（编码器硬限制，`_FORMAT_MAX_SIDE`）：WebP 16383、JPEG 65500。按边长折成
+#:   等效像素数，界面「改用 N dpi 导出」按像素平方缩放仍能落在限内。
+#:
+#: 与 RenderCore 最终导出的预算（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` /
+#: `DEFAULT_MAX_TOTAL_PIXELS`）是**两条路径、两种内存模型**：那边 PDFium 条带栅格、整页不落内存；
+#: 这边没有条带，互不替代。超预算一律报错，**不降 dpi、不缩尺寸、不写文件**。
 EXPORT_RASTER_TOO_LARGE_CODE = "export_raster_too_large"
-MAX_EXPORT_RASTER_PIXELS = 100_000_000
+#: 测试用的覆盖口：设成整数就用它当预算（所有位图格式同一值）；None = 按本机内存与格式上限算。
+#: 产品没有对外的调参入口。
+MAX_EXPORT_RASTER_PIXELS: int | None = None
 #: 走 Agg 整幅栅格的格式（`savefig` 的 `format`，小写）；pdf / svg / eps / ps / pgf 是矢量，不在此列。
 RASTER_EXPORT_FORMATS = frozenset(
     {"png", "tif", "tiff", "jpg", "jpeg", "webp", "bmp", "gif", "raw", "rgba"}
 )
+#: 每像素峰值字节：Agg 直接编码的 4，其余（经 Pillow 转换再编码）按 8 算。
+_PEAK_BYTES_PER_PIXEL = {"png": 4, "tif": 4, "tiff": 4, "raw": 4, "rgba": 4}
+_DEFAULT_PEAK_BYTES_PER_PIXEL = 8
+#: 一块栅格最多占物理内存总量的比例。
+_MEMORY_SHARE = 0.5
+_FALLBACK_TOTAL_MEMORY = 8 * 1024**3
+#: 编码器的边长硬上限（像素）。
+_FORMAT_MAX_SIDE = {"webp": 16383, "jpg": 65500, "jpeg": 65500}
+
+
+def _total_memory_bytes() -> int | None:
+    """物理内存总量；读不到回 None。纯标准库、不起子进程，就地写在这里：本模块在 worker / bridge /
+    浏览器里都当顶层模块平铺 import，多依赖一个引擎模块就要同步打包清单（可用量那份在 `sysmem`，给 pool 用）。
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                return None
+            got = int(status.ullTotalPhys)
+        else:
+            got = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+    except Exception:  # noqa: BLE001 - 读不到内存绝不能影响出图，调用方回落到默认值
+        return None
+    return got if got > 0 else None
+
+
+def _memory_pixel_budget(fmt: str) -> int:
+    total = _total_memory_bytes() or _FALLBACK_TOTAL_MEMORY
+    per_px = _PEAK_BYTES_PER_PIXEL.get(fmt, _DEFAULT_PEAK_BYTES_PER_PIXEL)
+    return int(total * _MEMORY_SHARE) // per_px
+
+
+def export_raster_budget(fmt: str, width_px: int, height_px: int) -> int:
+    """`fmt` 下宽×高这块栅格的像素预算（等效像素数）。矢量格式不调用它。"""
+    if MAX_EXPORT_RASTER_PIXELS is not None:
+        return int(MAX_EXPORT_RASTER_PIXELS)
+    fmt = str(fmt).lower()
+    budget = _memory_pixel_budget(fmt)
+    side = _FORMAT_MAX_SIDE.get(fmt)
+    longest = max(int(width_px), int(height_px))
+    if side is not None and longest > side:
+        # 边长超了：折成「按比例缩到最长边恰好等于上限」时的像素数，界面按像素平方缩 dpi 就能落进限内
+        budget = min(budget, (int(width_px) * int(height_px) * side * side) // (longest * longest))
+    return budget
 
 
 class EpsBackgroundUnsupported(ValueError):
@@ -1458,7 +1529,7 @@ class ExportRasterTooLarge(ValueError):
 
     def __init__(self, width: int, height: int, max_pixels: int):
         super().__init__(
-            f"位图导出 {width}×{height} 像素（{width * height} 个），超过上限 {max_pixels} 个像素；"
+            f"位图导出 {width}×{height} 像素（{width * height} 个），超过本机可导出的 {max_pixels} 个像素；"
             "请降低导出分辨率或缩小图幅"
         )
         self.params = {"width": width, "height": height, "max_pixels": max_pixels}
@@ -1467,12 +1538,14 @@ class ExportRasterTooLarge(ValueError):
 def check_export_raster(fmt: str, width_px: int, height_px: int) -> None:
     """位图格式且宽×高超预算 → `ExportRasterTooLarge`；其余原样放行。必须在分配栅格**之前**调用。
 
-    预算在调用时读模块常量（测试可调小；产品没有对外的调参入口）。
+    预算在调用时算（`export_raster_budget`；测试可设 `MAX_EXPORT_RASTER_PIXELS` 覆盖）。
     """
     if str(fmt).lower() not in RASTER_EXPORT_FORMATS:
         return
-    if int(width_px) * int(height_px) > MAX_EXPORT_RASTER_PIXELS:
-        raise ExportRasterTooLarge(int(width_px), int(height_px), MAX_EXPORT_RASTER_PIXELS)
+    width_px, height_px = int(width_px), int(height_px)
+    budget = export_raster_budget(fmt, width_px, height_px)
+    if width_px * height_px > budget:
+        raise ExportRasterTooLarge(width_px, height_px, budget)
 
 
 #: 失效标记都写不下去时的最后一道（`PREVIEW_POISONED_CODE`，规则 worker-protocol-and-lifecycle §预览失效四级）：

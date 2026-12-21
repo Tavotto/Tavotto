@@ -417,7 +417,7 @@
     "project_copy_failed": "La copie n’a pas abouti : {{reason}}",
     "output_folder_read_only": "Certains fichiers de sortie n’ont pas été créés, car {{product}} n’a pas l’autorisation d’écrire dans ce dossier.",
     "interpreter_cache_denied": "Cet environnement Python ne peut pas créer de dossiers dans le cache de {{product}} ; {{product}} ne peut donc pas l’utiliser. Utilisez plutôt le Python intégré à {{product}}.",
-    "export_raster_too_large": "Avec les réglages actuels, cette figure nécessiterait une image matricielle de {{width}} × {{height}} pixels, ce qui dépasse la limite de {{max_pixels}} pixels ; elle n’a donc pas été exportée. Réduisez la résolution d’exportation ou la taille de la figure, puis réessayez.",
+    "export_raster_too_large": "Avec les réglages actuels, cette figure nécessiterait une image matricielle de {{width}} × {{height}} pixels, ce qui dépasse ce que cet ordinateur peut traiter ; elle n’a donc pas été exportée. Réduisez la résolution d’exportation ou la taille de la figure, puis réessayez.",
     "script_input_stream_gone": "Le flux d’événements a été interrompu. Reconnexion…",
     "script_input_transcript_failed": "Impossible de lire ou d’écrire l’historique des saisies du script ; cette action n’a donc pas abouti (rien n’a été modifié ni exécuté). Réessayez.",
     "missing_input": "Le fichier de données du script est introuvable : {{error}}",

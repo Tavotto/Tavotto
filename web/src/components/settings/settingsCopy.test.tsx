@@ -370,7 +370,7 @@ describe('T40 项目：写回权限与真实保护同步', () => {
     await open('project')
     const toggle = document.getElementById('setting-allow-write-back')!
     expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(bodyText()).toContain(st('project.writeBackOffHint'))
+    expect(document.querySelector('[data-write-back-off]')).toBeNull()
   })
 
   it('打开开关发出的是 allow_write_back: true，不是被取反的旧字段', async () => {

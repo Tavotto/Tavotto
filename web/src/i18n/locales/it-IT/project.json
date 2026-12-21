@@ -111,7 +111,6 @@
     },
     "newcomer": {
       "import": "Importa il mio script",
-      "subtitle": "Funziona con .py, .ipynb e script R / MATLAB: perfeziona caratteri, legende e impaginazione senza modificare lo script di origine.",
       "title": "Prepara la tua figura per la pubblicazione",
       "tryResume": "Riprendi il tutorial con l’esempio",
       "tryStart": "Impara con un esempio (guidato)"
@@ -120,14 +119,12 @@
     "otherWays": "Nuovo progetto o apri da percorso",
     "recentMenu": "Altre azioni per {{name}}",
     "returning": {
-      "dropChoose": "fai clic per scegliere un file",
-      "dropHint": "Trascina qui un file .py o una cartella di progetto",
-      "dropHintPicker": "Dopo aver trascinato un file .py, scegli una volta la sua cartella nella finestra che si apre",
-      "dropOr": "oppure ",
+      "dropChoose": "Fai clic per scegliere",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": "dopo aver trascinato un file .py, scegli la sua cartella",
       "dropRelease": "Rilascia per importare",
-      "dropTitle": "Trascina qui uno script Python",
-      "sample": "Prova uno script di esempio",
-      "sampleHint": "{{product}} apre direttamente sulla tela le figure disegnate dallo script."
+      "dropTitle": "Trascina qui uno script o una cartella di progetto",
+      "sample": "Prova uno script di esempio"
     },
     "entry": {
       "dataTitle": "Ho dei dati, ma ancora nessuna figura",

@@ -41,6 +41,15 @@ order: 140
   `_DISPATCHERS` 两个、发布判据主语扩到第二段、七条两段链专属用例，变异 49 + 15 条打红）、
   `test_merge_queue_workflows.py::TestRunnerTrustZones`（`uses` reusable 的 workflow 集合 == ∅、
   派发的 == {lab-ci, release}）、`test_update_chain_gates.py`（pattern 点名的 universe 学会跨 run）。
+- **`trust2` 核产物来源（2026-12-20）**：`scripts/ci/release_source.py` 按 GitHub 上的事实核
+  `source_run_id`——本仓库 `release.yml` 的一次成功 run（tag push 且 SHA 一致，或 main 上的派发），
+  且 `lab/release` 描述末尾的 `source_run=<id>`（ci-infra 写）就是它。描述里没写时暂时只警告，
+  等带着它的第一次演练跑通后改成必须有。看护 `tests/test_release_source.py`。
+- **直接用演练产物发布（2026-12-20，开关默认关）**：`trust` 用 `scripts/ci/release_reuse.py` 核对演练
+  （run id：正式 tag 写在附注 `rehearsal-run: <id>`，手动派发填 `reuse_run`）。核对通过且仓库变量
+  `RELEASE_REUSE_ENABLED=true` 时跳过构建与 Lab，由 `promote` 派发第二段；其余一律走完整路径。开关没开时，
+  只有 `publish=false` 的手动派发能走这条路，用来先真跑一遍。第二段的重验一条不少。看护
+  `tests/test_release_reuse.py`。
 - **发版期间 main 不冻结（维护者 2026-12-16）**：`trust` / `trust2` 只要求发布 SHA 可达 origin/main、
   待发片段闸只读该 SHA 的树，所以截止点 = 发版 PR 的合并提交，演练、资格验证、正式 tag 都用它；
   发版 PR 合入后 main 立即照常合并，之后的片段归下一版。只挑修复的发版分支要改 main 可达性判据，
@@ -79,9 +88,8 @@ order: 140
   （外部服务最终一致性、有上限；`test_no_sleep_polling_loops…` 只豁免这一个 job）。**手工兜底**：自动 job 起不来时，
   维护者仍可在 PyPI 发布成功后本人 `mcp-publisher login github --token <read:org 的 PAT>` → `publish`。
   看护：`tests/test_mcp_registry.py`。
-- **`lab/main` 定时派发 + 72 小时新鲜度（issue #287，2026-12-12）**：`lab-ci.yml` 的 main 档不再随 push
-  派发（12-02 至 12-11 的 200 个 main 提交里 198 个被更新的派发挤掉、0 个成功），改成每 6 小时一条 cron；
-  未知的 cron 在 `trust-check` 里直接红，不兜底成 nightly。`lab-freshness.yml`（cron + push main）跑
-  `scripts/check_lab_freshness.py`：main 最近 30 个提交上、按 status 的 `created_at` 算，72 小时内没有一次
-  `lab/main` == success 就红（NO_DATA 与 NO_SUCCESS 也红）。判据只数 `lab/main`，nightly / release 的绿不算。
-  看护：`tests/test_lab_freshness.py`。红了先到 `Tavotto/ci-infra` 的 Actions 看 main 档为什么没绿。
+- **Lab 独有的检查每晚在托管机上跑 + 72 小时新鲜度（issue #287，2026-12-20 改）**：常驻 Lab 机器停用，
+  `lab-ci.yml` 只剩手动派发。`nightly.yml::lab-checks` 每晚跑普通 CI 没有的六项（slow / 操作序列 / 打包与
+  N-1 升级 / golden / CompatBench 全量 / soak），六项全成功汇总 job `Lab checks` 才成功。`lab-freshness.yml`
+  （cron + push main）跑 `scripts/check_lab_freshness.py`：main 上 72 小时内没有一次 `Lab checks` 成功就红
+  （一次夜跑都没有也红），别的 job 不算。发行档不变。看护：`tests/test_lab_freshness.py`。

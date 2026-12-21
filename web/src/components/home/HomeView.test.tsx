@@ -178,17 +178,18 @@ describe('两版切换判据', () => {
 })
 
 describe('新手版', () => {
-  it('一句大问题 + 拖放区 + 黑色主按钮导入；没有三步说明卡；示例教程是次按钮，暂停过的人看到「继续」', async () => {
+  it('一句大问题 + 拖放区（即主导入入口）；没有三步说明卡与重复主按钮；示例教程是次按钮，暂停过的人看到「继续」', async () => {
     await mount()
     expect(host.querySelector('ol')).toBeNull()
-    expect(host.querySelector('[data-home-dropzone]')).not.toBeNull()
+    const dropzone = host.querySelector<HTMLButtonElement>('[data-home-dropzone]')!
+    expect(dropzone).not.toBeNull()
     expect(host.querySelector('h1')!.textContent).toContain('把画好的图，打磨成投稿终稿')
-    expect(host.querySelector('[data-home-newcomer-subtitle]')!.textContent).toContain('源脚本默认只读不改')
+    expect(host.querySelector('[data-home-newcomer-subtitle]')).toBeNull()
     const importBtn = host.querySelector<HTMLButtonElement>('button[data-home-import]')!
-    expect(importBtn.className).toContain('bg-ink')
+    expect(importBtn).toBe(dropzone)
     const primary = host.querySelector<HTMLButtonElement>('[data-onboarding-anchor="tutorial-entry"]')!
     expect(primary.className).not.toContain('bg-ink')
-    expect(primary.textContent).toContain('用示例学一遍（带引导）')
+    expect(primary.textContent).toContain('用示例体验')
     await click(primary)
     expect(tutorial.runTutorialEntry).toHaveBeenCalledWith('picker')
     await act(async () => setOnboarding('paused'))
@@ -765,8 +766,8 @@ describe('系统拖放（桌面壳交来真实路径，ADR 0092）', () => {
         }),
     )
     await mount()
-    // 订阅没装好：说明仍是「还要再选一次」，不提前宣称拖进来就开
-    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('还要在弹出的窗口里选一次')
+    // 订阅没装好：说明仍是「选择所在文件夹」，不提前宣称拖进来就开
+    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('拖入 .py 后选择所在文件夹')
     const ev = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(ev, 'dataTransfer', {
       value: { types: ['Files'], getData: () => '', files: [{ name: 'figure.py' }], dropEffect: 'none' },
@@ -780,13 +781,13 @@ describe('系统拖放（桌面壳交来真实路径，ADR 0092）', () => {
     })
     expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
     await act(async () => listen(() => {}))
-    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('拖入 .py 文件或项目文件夹')
+    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('.py · .ipynb · .R · .m')
   })
 
   it('探测回 true 但订阅失败：算「不能」，页面 drop 立即降级、不白等', async () => {
     desktop.onNativeFileDrop.mockImplementationOnce(() => Promise.reject(new Error('event not allowed')))
     await mount()
-    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('还要在弹出的窗口里选一次')
+    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('拖入 .py 后选择所在文件夹')
     const ev = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(ev, 'dataTransfer', {
       value: { types: ['Files'], getData: () => '', files: [{ name: 'figure.py' }], dropEffect: 'none' },
@@ -799,12 +800,12 @@ describe('系统拖放（桌面壳交来真实路径，ADR 0092）', () => {
 
   it('拖放区的说明跟着能力走：拿得到路径说「拖进来」，拿不到如实说还要选一次', async () => {
     await mount()
-    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('拖入 .py 文件或项目文件夹')
+    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('.py · .ipynb · .R · .m')
     act(() => root.unmount())
     host.remove()
     desktop.nativeFileDropAvailable.mockResolvedValue(false)
     await mount()
-    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('还要在弹出的窗口里选一次')
+    expect(host.querySelector('[data-home-dropzone]')!.textContent).toContain('拖入 .py 后选择所在文件夹')
   })
 
   it('只有主页订阅：离开主页（进编辑器 / 全部项目）就退订，壳的事件落空', async () => {

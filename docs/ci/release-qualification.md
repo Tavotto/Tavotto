@@ -84,10 +84,13 @@
 
 | 档位 | 触发 | 内容 | 目标墙钟 |
 |---|---|---|---|
-| `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
-| `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
+| `main` | 手动派发 | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
+| `nightly` | 手动派发 | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
 | `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`**；不跑前端/Rust（合并组已逐条跑过，`tests/test_lab_release_skips_frontend.py` 看护） | — |
-| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
+| `weekly` | 手动派发 | 上面全部 + mutation | — |
+
+**2026-12-20 起只有 `release` 档自动触发。** 常驻 Lab 机器已停用；普通 CI 没有的六项（slow、操作序列、打包与
+升级、golden、CompatBench 全量、500 轮 soak）改由 `nightly.yml::lab-checks` 每晚在托管机上跑。
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
 2~4 分钟）——nightly 那份 150 case × 多运行时的东西绝不塞进每个 PR。
@@ -428,6 +431,9 @@ release.yml（第一段：tag push / workflow_dispatch）
               -f pypi_target=<trust 折算的 none / testpypi / pypi>
     ── 第一段到此结束，**不等结果**。run 的 success 只表示「产物造出来了、lab 派出去了」。
 
+    直接发布演练产物时（开关默认关）：build / desktop / dispatch_lab 都跳过，由 promote 派发第二段，
+    source_run_id 与 lab_run_id 指向演练和验过它的那次 lab。条件与回退见 docs/RELEASING.md。
+
 ci-infra lab-qualification.yml
     trust-check（同一段 ancestry 判断，重新验）
     qualify（self-hosted：uses 本仓库的 _lab-qualification.yml@main，按 source_run_id 取第一段的 dist）
@@ -459,7 +465,8 @@ release-publish.yml（第二段：只有 workflow_dispatch）
 第一段的 run 早已 success 结束，`lab/release` status 是 failure，而第二段**从未开始**
 ——「没有发布」靠的是第二段不存在。判一次发版的结论：
 
-1. 第一段 run（`release.yml`）success，summary「第一段结束」里有本 run 的 id；
+1. 第一段 run（`release.yml`）success，summary「第一段结束」里有本 run 的 id（直接发布演练产物时没有这一段，
+   看 summary 的「走哪条路」，里面是演练的 run id）；
 2. 该 SHA 的 commit status `lab/release`（`gh api repos/Tavotto/Tavotto/commits/<sha>/status
    --jq '.statuses[] | select(.context == "lab/release")'`）：success 才会有第 3 步；
 3. `release-publish.yml` 有该 SHA 的 run 且 success；publish=false 时 summary 有

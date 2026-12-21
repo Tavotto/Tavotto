@@ -4,6 +4,7 @@
 """
 
 import copy
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,10 @@ import release_reuse as rr  # noqa: E402
 SHA = "ec6bf68094c14c8acb2051e85e30eff5e27c87c3"
 RUN_ID = 50487091106
 NOW = datetime(2026, 12, 19, 15, 0, tzinfo=timezone.utc)
+
+needs_posix_shell = pytest.mark.skipif(
+    os.name == "nt", reason="这些步骤只在 ubuntu 上跑，测试要真的执行它们的 bash"
+)
 
 
 def _facts() -> dict:
@@ -202,9 +207,9 @@ def test_the_answer_is_written_for_the_workflow(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(rr, "decide", lambda *a: next(answers))
     assert rr.main(args) == 0
-    assert out.read_text(encoding="utf-8") == "reuse=true\nlab_run_id=5\n"
+    assert out.read_text(encoding="utf-8") == f"reuse=true\nsource_run_id={RUN_ID}\nlab_run_id=5\n"
     assert rr.main(args) == 0
-    assert out.read_text(encoding="utf-8").endswith("reuse=false\nlab_run_id=\n")
+    assert out.read_text(encoding="utf-8").endswith("reuse=false\nsource_run_id=\nlab_run_id=\n")
     assert "原因甲" in summary.read_text(encoding="utf-8")
 
 
@@ -221,3 +226,220 @@ def test_required_artifacts_are_exactly_what_the_second_stage_downloads():
     for listing in re.findall(r"for name in (.+); do", job):
         named |= set(listing.split())
     assert named == set(rr.REQUIRED_ARTIFACTS)
+
+
+TAG = "v1.0.3"
+
+
+def _tag_answers(message: str, *, kind: str = "tag", target: str = SHA) -> dict:
+    base = "repos/Tavotto/Tavotto/git"
+    return {
+        f"{base}/ref/tags/{TAG}": {"object": {"type": kind, "sha": "c" * 40}},
+        f"{base}/tags/{'c' * 40}": {"object": {"sha": target}, "message": message},
+    }
+
+
+def test_the_rehearsal_is_read_from_the_tag_annotation(monkeypatch):
+    answers = _tag_answers(f"v1.0.3\n\nrehearsal-run: {RUN_ID}\n")
+    monkeypatch.setattr(rr, "_gh", answers.__getitem__)
+    assert rr.rehearsal_in_tag(TAG, SHA) == str(RUN_ID)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        _tag_answers("v1.0.3\n"),
+        _tag_answers("rehearsal-run: 1\nrehearsal-run: 2\n"),
+        _tag_answers("见 rehearsal-run: 1\n"),
+        _tag_answers("rehearsal-run: 1\n", kind="commit"),
+        _tag_answers("rehearsal-run: 1\n", target="b" * 40),
+        {},
+        dict.fromkeys(_tag_answers(""), None),
+        dict.fromkeys(_tag_answers(""), []),
+    ],
+)
+def test_a_tag_without_a_clear_rehearsal_means_no(monkeypatch, tmp_path, answers):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", answers.__getitem__)
+    monkeypatch.setattr(rr, "decide", lambda *a: pytest.fail("没读到 run id 就不该往下判"))
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert out.read_text(encoding="utf-8") == "reuse=false\nsource_run_id=\nlab_run_id=\n"
+
+
+def test_a_hanging_tag_lookup_means_no(monkeypatch, capsys):
+    def hang(path):
+        raise subprocess.TimeoutExpired("gh", 60)
+
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", hang)
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert "不能复用" in capsys.readouterr().out
+
+
+def test_an_odd_tag_name_never_reaches_github(monkeypatch):
+    monkeypatch.setattr(rr, "_gh", lambda path: pytest.fail(f"不该请求 {path}"))
+    with pytest.raises(ValueError):
+        rr.rehearsal_in_tag("v1/../../x", SHA)
+
+
+def test_the_tag_path_judges_the_run_it_names(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(rr, "_gh", _tag_answers(f"rehearsal-run: {RUN_ID}").__getitem__)
+    seen = []
+
+    def decide(sha, run_id, now):
+        seen.append((sha, run_id))
+        return {"reuse": True, "lab_run_id": "5", "problems": []}
+
+    monkeypatch.setattr(rr, "decide", decide)
+    assert rr.main(["--sha", SHA, "--tag", TAG]) == 0
+    assert seen == [(SHA, str(RUN_ID))]
+    assert "可以复用" in capsys.readouterr().out
+
+
+def _release_jobs() -> dict:
+    yaml = pytest.importorskip("yaml")
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["jobs"]
+
+
+def _report_step(jobs: dict) -> dict:
+    (step,) = [s for s in jobs["trust"]["steps"] if "release_reuse.py" in s.get("run", "")]
+    return step
+
+
+def _execute(step: dict, values: dict, tmp_path: Path, command: str):
+    """真的执行这一步的 shell；`command` 换成逐行打印参数的假命令。"""
+    fake = tmp_path / command
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    env = {**os.environ, **{key: values[value] for key, value in step["env"].items()}}
+    env["PATH"] = f"{tmp_path}{os.pathsep}{env['PATH']}"
+    env["GITHUB_OUTPUT"] = str(tmp_path / "output")
+    env["GITHUB_STEP_SUMMARY"] = str(tmp_path / "summary")
+    env["GITHUB_REPOSITORY"] = "Tavotto/Tavotto"
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return done
+
+
+def test_a_failed_check_never_blocks_the_full_path():
+    """核对这一步红了也不拦发布：没有输出，「走哪条路」就选完整路径。"""
+    step = _report_step(_release_jobs())
+    assert step["continue-on-error"] is True
+    assert step["if"] == "github.event_name == 'push' || inputs.reuse_run != ''"
+    assert step["id"] == "reuse"
+
+
+def test_exactly_one_of_the_two_paths_runs():
+    jobs = _release_jobs()
+    for name in ("build", "desktop"):
+        assert jobs[name]["if"] == "needs.trust.outputs.reuse != 'true'"
+        assert jobs[name]["needs"] == "trust"
+    assert jobs["promote"]["if"] == "needs.trust.outputs.reuse == 'true'"
+    # 没有条件：靠 needs 里的 build / desktop 被跳过而跳过
+    assert "if" not in jobs["dispatch_lab"]
+    assert {"build", "desktop"} <= set(jobs["dispatch_lab"]["needs"])
+    assert jobs["promote"]["permissions"] == {"actions": "write"}
+    assert jobs["trust"]["outputs"]["reuse"] == "${{ steps.route.outputs.reuse }}"
+
+
+@needs_posix_shell
+@pytest.mark.parametrize(
+    ("event", "reuse_run", "expected"),
+    [
+        ("push", "", ["--sha", SHA, "--tag", TAG]),
+        ("workflow_dispatch", "7; id", ["--sha", SHA, "--run-id", "7; id"]),
+    ],
+)
+def test_each_trigger_names_the_rehearsal_its_own_way(tmp_path, event, reuse_run, expected):
+    step = _report_step(_release_jobs())
+    values = {
+        "${{ github.token }}": "t",
+        "${{ steps.resolve.outputs.sha }}": SHA,
+        "${{ steps.resolve.outputs.tag }}": TAG,
+        "${{ github.event_name }}": event,
+        "${{ inputs.reuse_run }}": reuse_run,
+    }
+    done = _execute(step, values, tmp_path, "python3")
+    assert done.stdout.splitlines() == ["scripts/ci/release_reuse.py", *expected]
+
+
+@needs_posix_shell
+@pytest.mark.parametrize(
+    ("enabled", "event", "publish", "reuse", "source", "lab", "expected"),
+    [
+        ("true", "push", "true", "true", "7", "5", True),
+        ("true", "workflow_dispatch", "true", "true", "7", "5", True),
+        # 开关没开：只有不发布的手动演练能走
+        ("", "workflow_dispatch", "false", "true", "7", "5", True),
+        ("", "push", "true", "true", "7", "5", False),
+        ("", "workflow_dispatch", "true", "true", "7", "5", False),
+        ("false", "push", "true", "true", "7", "5", False),
+        # 核不上、核对那一步没跑完、id 不像话：一律完整路径
+        ("true", "push", "true", "false", "", "", False),
+        ("true", "push", "true", "false", "7", "5", False),
+        ("true", "push", "true", "", "", "", False),
+        ("true", "push", "true", "true", "", "5", False),
+        ("true", "push", "true", "true", "7", "", False),
+    ],
+)
+def test_which_path_is_taken(tmp_path, enabled, event, publish, reuse, source, lab, expected):
+    (step,) = [s for s in _release_jobs()["trust"]["steps"] if s.get("id") == "route"]
+    assert "if" not in step and "continue-on-error" not in step
+    values = {
+        "${{ vars.RELEASE_REUSE_ENABLED }}": enabled,
+        "${{ github.event_name }}": event,
+        "${{ steps.resolve.outputs.publish }}": publish,
+        "${{ steps.reuse.outputs.reuse }}": reuse,
+        "${{ steps.reuse.outputs.source_run_id }}": source,
+        "${{ steps.reuse.outputs.lab_run_id }}": lab,
+    }
+    _execute(step, values, tmp_path, "unused")
+    lines = (tmp_path / "output").read_text(encoding="utf-8").splitlines()
+    full = ["reuse=true", f"source_run_id={source}", f"lab_run_id={lab}"]
+    assert lines == (full if expected else ["reuse=false"])
+
+
+@needs_posix_shell
+@pytest.mark.parametrize("publish_value", ["true", "false"])
+def test_promote_dispatches_the_second_stage_with_the_rehearsal(tmp_path, publish_value):
+    yaml = pytest.importorskip("yaml")
+    (step,) = _release_jobs()["promote"]["steps"]
+    values = {
+        "${{ github.token }}": "t",
+        "${{ needs.trust.outputs.sha }}": SHA,
+        "${{ needs.trust.outputs.reuse_source_run_id }}": "7",
+        "${{ needs.trust.outputs.reuse_lab_run_id }}": "5",
+        "${{ needs.trust.outputs.publish }}": publish_value,
+        "${{ needs.trust.outputs.pypi_target }}": "pypi",
+        "${{ inputs.ack_open_blockers }}": "35,83",
+    }
+    argv = _execute(step, values, tmp_path, "gh").stdout.splitlines()
+    head = ["workflow", "run", "release-publish.yml", "-R", "Tavotto/Tavotto", "-r", "main"]
+    assert argv[: len(head)] == head
+    fields = dict(a.split("=", 1) for a in argv if "=" in a and not a.startswith("已派发"))
+    assert fields == {
+        "sha": SHA,
+        "source_run_id": "7",
+        "lab_run_id": "5",
+        "publish": publish_value,
+        "pypi_target": "pypi",
+        "ack_open_blockers": "35,83",
+    }
+    publish = (ROOT / ".github/workflows/release-publish.yml").read_text(encoding="utf-8")
+    trigger = yaml.safe_load(publish)
+    # YAML 1.1 把裸的 on 读成 True
+    inputs = trigger.get("on", trigger.get(True))["workflow_dispatch"]["inputs"]
+    assert set(fields) == set(inputs)

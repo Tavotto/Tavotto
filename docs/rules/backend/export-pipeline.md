@@ -226,8 +226,12 @@ order: 210
 ## 位图像素预算：两条路径各一份，互不替代
 
 - **worker 直出位图**（`figsession.do_export` → `Figure.savefig`，写回事务的 600 dpi PNG 目标走这条）：
-  Agg **整幅 RGBA 一次分配**，PNG / TIFF / JPEG 编码再各拷一份。预算 `figcapture.MAX_EXPORT_RASTER_PIXELS`
-  = 1 亿像素（≈ 400 MB 栅格，峰值约 3 倍），格式闭集 `RASTER_EXPORT_FORMATS`（pdf / svg / eps 等矢量格式不检查）。
+  Agg **整幅 RGBA 一次分配**。预算**没有写死的像素数**（2026-12-21 维护者：不能规定一亿像素上限，TVM-PVPD 的
+  12934×8050 写回被它拒了）：`figcapture.export_raster_budget` = 本机物理内存总量的一半 ÷ 每像素峰值字节
+  （实测 png / tiff ≈ 4 B/px，Agg 缓冲直接编码，1.04 亿像素峰值 0.46 GiB；jpeg 等经 Pillow 转换按 8 B/px；
+  读不到总量按 8 GB 算），再与格式边长硬上限（WebP 16383、JPEG 65500，折成等效像素数）取小。用总量不用
+  可用量：同一台电脑同一张图导不导得出不随此刻的内存占用变。格式闭集 `RASTER_EXPORT_FORMATS`
+  （pdf / svg / eps 等矢量格式不检查）；`MAX_EXPORT_RASTER_PIXELS` 只是测试覆盖口（默认 None）。
   **判据的主语是 savefig 即将分配的每一块栅格**：最终栅格取 `bbox_inches` 生效后的真实尺寸
   （frame、脚本设的 `savefig.bbox="tight"` 都按 `print_figure` 同一做法量，tight 先在导出 dpi 下走一遍不出图的
   draw 再取 `get_tightbbox` + `pad_inches`，看护用例与 `savefig` 真写出的像素逐一相等）；名义画布（figsize×dpi）
@@ -235,7 +239,7 @@ order: 210
   （`figsession._check_export_raster_budget`），超了抛 `ExportRasterTooLarge` → 协议错误
   `export_raster_too_large`（extra：`width` / `height` / `max_pixels`，非 retryable）→ `pool.WorkerError`
   → `pool.recovery_params` → `app._worker_error_payload` 的 `params`；写回事务沿用既有 409 + `stage: "verify"`、原件零改动。
-  **不降 dpi、不缩尺寸、不放行「差一点」**；预算常量没有对外调参入口（测试改模块常量）。
+  **不降 dpi、不缩尺寸、不放行「差一点」**；预算没有对外调参入口（测试设 `MAX_EXPORT_RASTER_PIXELS`）。
 - **RenderCore 最终导出**（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` / `DEFAULT_MAX_TOTAL_PIXELS`，
   条带栅格）：PDFium 按带渲染、整页不落内存，上限更高、模型不同。**它不能证明 worker 直出安全，反之亦然**；
   改任一份预算不连带另一份。

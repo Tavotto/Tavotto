@@ -95,12 +95,7 @@ export function ProjectSettings() {
             label={st('project.scripts')}
             control="auto"
             data-settings-anchor="project.scripts"
-            status={
-              <>
-                {st('project.scriptCount', { count: project?.scripts ?? 0 })}
-                {(project?.scripts ?? 0) === 0 && st('project.noScriptsSuffix')}
-              </>
-            }
+            status={st('project.scriptCount', { count: project?.scripts ?? 0 })}
           >
             <Button
               variant="secondary"
@@ -162,12 +157,6 @@ export function ProjectSettings() {
               onChange={(v) => void save({ allow_write_back: v })}
             />
           </SettingRow>
-          {/* 关着时那句副作用常驻——它决定「写回原始文件」这条会碰磁盘的能力在不在 */}
-          {!allowWriteBack && (
-            <GroupNotice tone="warn" data-write-back-off>
-              {st('project.writeBackOffHint')}
-            </GroupNotice>
-          )}
           {error && <GroupNotice tone="danger">{error}</GroupNotice>}
         </FieldGroup>
       </FormSection>

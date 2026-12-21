@@ -1022,6 +1022,8 @@ DATA_ONLY_PARAMS = {
     "siwc_login_failed": {"reason"},  # 闭集原因码（siwc_login.REASONS），前端按它挑具体文案
     # 闭集策略类别挑句子、错误号给诊断与 AI，都不进文案
     "module_blocked_by_os_policy": {"policy", "winerror"},
+    # 上限按本机内存算、每台电脑不同，文案不报数字；`max_pixels` 只给「改用 N dpi 导出」算档位（#3165）
+    "export_raster_too_large": {"max_pixels"},
     # S12：后端异常原文（OSError / str(exc)）只留在 params 里给有「详情」位的界面用，不再插进那一句话
     "export_failed": {"error"},
     "format_failed": {"error"},

@@ -110,46 +110,72 @@ export function TelemetryConsentDialog() {
     >
       <div className="flex min-h-0 flex-col" data-telemetry-variant={variant}>
         <ConsentArt id={variant} />
-        <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto px-7 pb-2 pt-6">
-          <h2 className="type-title">{tt('title')}</h2>
-          <p data-telemetry-lead className="text-ink-2">{tt(CONSENT_VARIANTS[variant].lead)}</p>
-          <p data-telemetry-fact className="text-ink-2">{tt('fact')}</p>
-          <p className="type-meta text-ink-3">
-            {tt('later')}
-            {' · '}
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-7 pb-3 pt-5">
+          <div className="flex flex-col gap-1.5">
+            <h2 className="type-heading">{tt('title')}</h2>
+            <p data-telemetry-lead className="text-sm leading-relaxed text-ink-2">
+              {tt(CONSENT_VARIANTS[variant].lead)}
+            </p>
+            <p data-telemetry-fact className="text-sm leading-relaxed text-ink-2">
+              {tt('fact')}
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 type-meta">
+            <span className="text-ink-3">{tt('later')}</span>
             <button
               type="button"
               data-telemetry-details-toggle
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((v) => !v)}
-              className="text-ink-3 underline underline-offset-2 hover:text-ink-2"
+              className="shrink-0 font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
             >
               {tt(reconsent ? 'detailsReconsent' : 'details')}
             </button>
-          </p>
+          </div>
           {detailsOpen && (
-            <div data-telemetry-details className="flex flex-col gap-2.5 pb-1">
-              {/* 重新同意（升版后）：「比上次多了什么」放在展开区最上面；首启不显示 */}
-              {reconsent && <p data-telemetry-reconsent-delta className="text-ink-2">{onlyOneNew ? tt('reconsentDeltaOne') : tt('reconsentDelta', { pro: PRO_NAME })}</p>}
-              {/* 发什么 / 绝不发什么：两行「标签 + 一句话」，细线隔开，不再用卡片和圆点清单（11-04 用户：简洁） */}
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-border pt-3 type-meta">
-                <dt className="text-ink-3">{tt('sendsTitle')}</dt>
-                <dd data-telemetry-sends className="text-ink-2">
-                  {listJoin([tt('sendsVersion'), tt('sendsPlatform'), tt('sendsFeatures'), tt('sendsOutcome'), tt('sendsErrorSummary')])}
-                </dd>
-                <dt className="text-ink-3">{tt('neverTitle')}</dt>
-                <dd data-telemetry-never className="text-ink-2">
-                  {listJoin([tt('neverFigures'), tt('neverScripts'), tt('neverPaths'), tt('neverData'), tt('neverPrompts')])}
-                  {' · '}
-                  <a
-                    href={PRIVACY_DOC_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-ink-3 underline underline-offset-2 hover:text-ink-2"
-                  >
-                    {tt('policy')}
-                  </a>
-                </dd>
+            <div data-telemetry-details className="flex flex-col gap-3 pb-1">
+              {/* 重新同意（升版后）：「比上次多了什么」放成清晰的层次卡片，按句分行 */}
+              {reconsent && (
+                <div
+                  data-telemetry-reconsent-delta
+                  className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs leading-relaxed text-ink-2"
+                >
+                  {(onlyOneNew ? tt('reconsentDeltaOne') : tt('reconsentDelta', { pro: PRO_NAME }))
+                    .split(/(?<=[：；])|(?<=[;:]\s)/)
+                    .filter(Boolean)
+                    .map((line, i) => (
+                      <span
+                        key={i}
+                        className={i === 0 ? 'py-1 font-medium text-ink' : 'py-1.5 text-ink-2'}
+                      >
+                        {line}
+                      </span>
+                    ))}
+                </div>
+              )}
+              {/* 发什么 / 绝不发什么：双列 hairline 表格；标签列随文字宽（subgrid 对齐两行），西文标签比中文长得多 */}
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 divide-y divide-border/70 rounded-md bg-surface-hover px-3.5 py-1 type-meta">
+                <div className="col-span-2 grid grid-cols-subgrid py-2">
+                  <dt className="font-medium text-ink-2">{tt('sendsTitle')}</dt>
+                  <dd data-telemetry-sends className="leading-relaxed text-ink-3">
+                    {listJoin([tt('sendsVersion'), tt('sendsPlatform'), tt('sendsFeatures'), tt('sendsOutcome'), tt('sendsErrorSummary')])}
+                  </dd>
+                </div>
+                <div className="col-span-2 grid grid-cols-subgrid py-2">
+                  <dt className="font-medium text-ink-2">{tt('neverTitle')}</dt>
+                  <dd data-telemetry-never className="leading-relaxed text-ink-2">
+                    {listJoin([tt('neverFigures'), tt('neverScripts'), tt('neverPaths'), tt('neverData'), tt('neverPrompts')])}
+                    {' · '}
+                    <a
+                      href={PRIVACY_DOC_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-ink-3 underline underline-offset-2 hover:text-ink"
+                    >
+                      {tt('policy')}
+                    </a>
+                  </dd>
+                </div>
               </dl>
             </div>
           )}

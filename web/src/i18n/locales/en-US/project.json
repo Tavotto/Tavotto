@@ -110,7 +110,6 @@
     },
     "newcomer": {
       "import": "Import my script",
-      "subtitle": "Works with .py, .ipynb, and R / MATLAB scripts — refine typography, legends, and layout while keeping your source script untouched.",
       "title": "Finish your figure for publication",
       "tryResume": "Resume the sample tutorial",
       "tryStart": "Learn with a sample (guided)"
@@ -119,14 +118,12 @@
     "otherWays": "New project or open by path",
     "recentMenu": "More actions for {{name}}",
     "returning": {
-      "dropChoose": "click to choose a file",
-      "dropHint": "Drop a .py file or a project folder",
-      "dropHintPicker": "After dropping a .py file you’ll pick its folder once in the window that opens",
-      "dropOr": "or ",
+      "dropChoose": "Click to choose",
+      "dropHint": ".py · .ipynb · .R · .m",
+      "dropHintPicker": "after dropping a .py file, choose its folder",
       "dropRelease": "Release to import",
-      "dropTitle": "Drag a Python script here",
-      "sample": "Try a sample script",
-      "sampleHint": "{{product}} opens the figures drawn by the script right on the canvas."
+      "dropTitle": "Drag a script or project folder here",
+      "sample": "Try a sample script"
     },
     "entry": {
       "dataTitle": "I have data, no figure yet",

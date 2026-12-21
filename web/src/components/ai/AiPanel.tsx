@@ -1267,7 +1267,6 @@ function AssistantPanelBody() {
                   art="pencil"
                   figure={<ThinkingOrb form="searching" size="hero" tone="settled" />}
                   title={ai('panel.emptyTitle')}
-                  hint={ai('panel.emptyHint')}
                 />
               </div>
               <div className="-mt-4 flex w-full max-w-[17rem] flex-col gap-1.5">
@@ -1427,6 +1426,7 @@ function AssistantPanelBody() {
             // 「没装 CLI」不是错误，用中性语气 + 一个可执行的下一步
             <Notice
               tone="neutral"
+              stacked
               data-ai-no-agent
               className="mb-2"
               action={

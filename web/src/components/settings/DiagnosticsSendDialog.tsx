@@ -668,12 +668,18 @@ export function DiagnosticsSendDialog({
               </span>
             </Summary>
             <div className="flex flex-col gap-3 pb-2 pl-5 pt-1">
-              <section aria-label={ds('includedTitle')} className="flex flex-col gap-1">
+              <section aria-label={ds('includedTitle')} className="flex flex-col gap-2">
                 <h3 className="type-section">{ds('includedTitle')}</h3>
+                <p className="type-caption rounded-md bg-surface-hover px-3 py-2 leading-relaxed text-ink-2">
+                  {ds('notIncluded')}
+                </p>
                 {prepared ? (
-                  <ul className="flex list-disc flex-col gap-0.5 pl-4 text-xs leading-5 text-ink-2" data-diag-send-kinds>
+                  <ul
+                    className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3 text-xs leading-5 text-ink-2"
+                    data-diag-send-kinds
+                  >
                     {kinds.map((k) => (
-                      <li key={k} data-diag-kind={k}>
+                      <li key={k} data-diag-kind={k} className="py-1.5">
                         {translate(`settings.diagnostics.send.kind.${k}`, {
                           ns: 'dialogs',
                           defaultValue: translate('settings.diagnostics.send.kind.other', { ns: 'dialogs' }),
@@ -684,8 +690,7 @@ export function DiagnosticsSendDialog({
                 ) : (
                   <p className="type-caption">{ds('preparing')}</p>
                 )}
-                <p className="type-caption">{ds('notIncluded')}</p>
-                <p className="type-caption" data-diag-send-error-summary-note>
+                <p className="type-caption leading-relaxed" data-diag-send-error-summary-note>
                   {ds('errorSummaryNote')}
                 </p>
               </section>

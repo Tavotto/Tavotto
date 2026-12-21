@@ -19,6 +19,15 @@ import { defineConfig, inCI } from './e2e/playwrightConfig'
  */
 const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts', 'layout-arrange.spec.ts', 'assistant-data-chat.spec.ts', 'a11y-change-plan.spec.ts'] : []
 
+/**
+ * WebKit 这条腿本地默认不跑，CI（`CI=true`）照常跑；本地要量 WKWebView 时设 `TAVOTTO_E2E_WEBKIT=1`。
+ * 原因：2026-12-21 维护者的 Mac 上 WindowServer 两次 abort（崩在 captureWindowList → IOSurface 创建失败，
+ * 第二次崩时持有 12,597 个 IOSurface / 50 GB），整个登录会话随之被注销、所有 App 被杀；两次崩溃前
+ * 都是多个 worktree / agent 并行跑 WebKit e2e 的高峰（崩前 10 分钟 389 个 Playwright WebKit 进程退出）。
+ * 用 testIgnore 而不是删 project：project 集合要与 ci.yml 的分片 matrix 对拍（TestPlaywrightShards）。
+ */
+const RUN_WEBKIT = Boolean(process.env.CI) || process.env.TAVOTTO_E2E_WEBKIT === '1'
+
 export default defineConfig({
   testDir: './e2e',
   // Agent 专用长时间性能基准由 playwright.perf.config.ts 启动，常规黄金路径不运行它。
@@ -61,6 +70,8 @@ export default defineConfig({
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
+      // 本地默认整条跳过（见文件顶部 RUN_WEBKIT）
+      testIgnore: RUN_WEBKIT ? [] : ['**/*'],
       // twin-axes-pick 进这条腿的理由与上面同源：⌥ 点击轮换（issue #216）唯一
       // 没被量到的维度就是「另一个引擎里 altKey 到不到得了命中层」，那只有
       // 换引擎跑才回答得了。这一腿在 merge_group / full-ci 上真会执行

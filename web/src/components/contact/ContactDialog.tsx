@@ -255,11 +255,14 @@ export function ContactDialog() {
                   <span className="ml-auto text-xs text-ink-3">{cs('diagContents')}</span>
                 </span>
               </Summary>
-              <div className="flex flex-col gap-1 pb-2">
+              <div className="flex flex-col gap-1.5 pb-2 pt-1">
                 <h3 className="type-section">{cs('diagKindsTitle')}</h3>
-                <ul className="flex list-disc flex-col gap-0.5 pl-4 text-xs leading-5 text-ink-2" data-contact-diag-kinds>
+                <ul
+                  className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3 text-xs leading-5 text-ink-2"
+                  data-contact-diag-kinds
+                >
                   {kinds.map((k) => (
-                    <li key={k} data-diag-kind={k}>
+                    <li key={k} data-diag-kind={k} className="py-1.5">
                       {translate(`settings.diagnostics.send.kind.${k}`, {
                         ns: 'dialogs',
                         defaultValue: translate('settings.diagnostics.send.kind.other', { ns: 'dialogs' }),
