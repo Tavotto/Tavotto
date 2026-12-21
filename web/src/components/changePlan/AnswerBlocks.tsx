@@ -8,17 +8,21 @@
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
+import { NumberField } from '@/components/ui/Input'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
-import { Check as CheckIcon, ChevronRight, TriangleAlert, X } from '@/components/ui/icons'
+import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField } from '@/lib/api'
+import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerTune } from '@/lib/api'
+import { useInteractionStore } from '@/store/interactionStore'
+import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
+import { AnswerSketch } from './answerSketches'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -29,7 +33,7 @@ const STATUS = {
 } as const
 
 // 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
-function OptionRow({ title, detail, recommended, colors, gradient, onPick }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void }) {
+function OptionRow({ title, detail, recommended, colors, gradient, onPick, point }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps }) {
   const body = (
     <>
       <span className="flex items-center gap-2">
@@ -57,12 +61,12 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick }: { t
   const cls = '-mx-1 flex w-[calc(100%+8px)] flex-col items-stretch gap-1 px-1 text-left'
   if (!onPick)
     return (
-      <div className={cn(cls, 'py-1.5')} data-answer-option>
+      <div className={cn(cls, 'py-1.5')} data-answer-option {...point}>
         {body}
       </div>
     )
   return (
-    <button type="button" onClick={onPick} className={cn(listRowClass({ size: 'md' }), cls)} data-answer-option>
+    <button type="button" onClick={onPick} className={cn(listRowClass({ size: 'md' }), cls)} data-answer-option {...point}>
       {body}
     </button>
   )
@@ -113,11 +117,98 @@ function Ask({ fields, say, onSay }: { fields: ChangePlanAnswerField[]; say: str
   )
 }
 
-export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePlanAnswer; onSay?: (text: string) => void; interactive: boolean }) {
+type PointProps = { onMouseEnter: () => void; onMouseLeave: () => void; onFocus: () => void; onBlur: () => void; 'data-answer-point': string }
+
+/**
+ * 指向图中元素（第二期）：行上带 gid（后端只放当前元素表里的）时，鼠标停上 / 键盘聚焦 = 画布上那个元素的悬停框（同画布自己的 hover）。
+ * 只在回答所属的那张图正处于图内编辑时才指；离开、卸载时收回自己设的那一个，不动别人的。
+ */
+function usePoint(panelId: string | undefined) {
+  const mine = useRef<string | null>(null)
+  useEffect(
+    () => () => {
+      if (mine.current && useInteractionStore.getState().hoverGid === mine.current) useInteractionStore.getState().setHoverGid(null)
+    },
+    [],
+  )
+  return (gid: string | undefined): PointProps | undefined => {
+    if (!gid || !panelId) return undefined
+    const on = () => {
+      if (useUiStore.getState().elementPanelId !== panelId) return
+      mine.current = gid
+      useInteractionStore.getState().setHoverGid(gid)
+    }
+    const off = () => {
+      if (mine.current && useInteractionStore.getState().hoverGid === mine.current) useInteractionStore.getState().setHoverGid(null)
+      mine.current = null
+    }
+    return { onMouseEnter: on, onMouseLeave: off, onFocus: on, onBlur: off, 'data-answer-point': gid }
+  }
+}
+
+const fmt = (v: number) => String(Math.round(v * 100) / 100)
+const stepOf = (t: ChangePlanAnswerTune) => (t.unit === 'mm' ? 1 : 0.5)
+
+// 可调数值（第二期）：建议值进步进框，可再调；右边是真实大小的样字 / 线；「确定」把调好的值接在那句话后面发回助手
+function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: string; onSay?: (t: string) => void }) {
+  const [values, setValues] = useState<number[]>(() => items.map((t) => t.to))
+  const submit = () => {
+    const picked = items.map((t, i) => `${t.label}：${fmt(values[i])}${t.unit ? ` ${t.unit}` : ''}`).join('；')
+    onSay?.(say ? `${say}（${picked}）` : picked)
+  }
+  return (
+    <div className="flex flex-col gap-1.5 py-1" role="group" data-answer-tune>
+      {items.map((t, i) => (
+        <div key={i} className="flex min-h-7 items-center gap-2" data-answer-tune-row>
+          <span className="type-body w-16 shrink-0 break-words text-ink-2">{t.label}</span>
+          <span className="type-meta w-14 shrink-0 text-right">{t.from !== undefined ? `${fmt(t.from)}${t.unit ? ` ${t.unit}` : ''} →` : ''}</span>
+          {onSay ? (
+            <span className="flex items-center gap-0.5">
+              <IconButton label={cp('answer.tuneDown')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? Math.max(0, x - stepOf(t)) : x)))} data-answer-tune-down>
+                <Minus size={ICON_SIZE.sm} />
+              </IconButton>
+              <NumberField
+                value={values[i]}
+                onChange={(v) => setValues((old) => old.map((x, j) => (j === i ? v : x)))}
+                step={stepOf(t)}
+                min={0}
+                max={t.unit === 'mm' ? 500 : 100}
+                precision={2}
+                unit={t.unit || undefined}
+                ariaLabel={t.label}
+                className="w-20"
+              />
+              <IconButton label={cp('answer.tuneUp')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? x + stepOf(t) : x)))} data-answer-tune-up>
+                <Plus size={ICON_SIZE.sm} />
+              </IconButton>
+            </span>
+          ) : (
+            <span className="type-number text-ink">{fmt(t.to)}{t.unit ? ` ${t.unit}` : ''}</span>
+          )}
+          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后） */}
+          <span className="ml-3 flex h-7 min-w-10 shrink-0 items-center" aria-hidden>
+            {t.sample === 'text' && t.unit === 'pt' && <span className="leading-none text-ink" style={{ fontSize: `${values[i]}pt` }}>{cp('answer.tuneSample')}</span>}
+            {t.sample === 'line' && t.unit === 'pt' && <span className="w-10 rounded-full bg-ink" style={{ height: `${values[i]}pt` }} />}
+          </span>
+        </div>
+      ))}
+      {onSay && (
+        <div className="pt-1">
+          <Button variant="primary" onClick={submit} data-answer-submit>
+            {cp('answer.confirm')}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: ChangePlanAnswer; onSay?: (text: string) => void; interactive: boolean; panelId?: string }) {
+  const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
   const off = !interactive || !onSay
   const main = answer.main
-  const hasPrimary = main?.kind === 'ask'
+  const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
       {answer.lead && <p className="type-reading font-medium text-ink">{answer.lead}</p>}
@@ -126,7 +217,7 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
           {main.items.map((c, i) => {
             const st = c.status ? STATUS[c.status] : undefined
             return (
-              <div key={i} className="flex items-start gap-2 py-1.5" data-answer-check={c.status ?? 'none'}>
+              <div key={i} className="flex items-start gap-2 py-1.5" data-answer-check={c.status ?? 'none'} {...point(c.gid)}>
                 {st ? <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} /> : <span className="size-4 shrink-0" />}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
@@ -143,7 +234,7 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
       {main?.kind === 'options' && (
         <div className="flex flex-col">
           {main.items.map((o, i) => (
-            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} />
+            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} point={point(o.gid)} />
           ))}
         </div>
       )}
@@ -164,11 +255,13 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
         </div>
       )}
       {main?.kind === 'ask' && <Ask fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
+      {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">
           <Markdown text={main.text} />
         </div>
       )}
+      {answer.sketch && (!main || main.kind === 'text') && <AnswerSketch id={answer.sketch} />}
       {/* 下一步按钮只在最新一轮出现：旧回答里的下一步已经过时，不留置灰按钮 */}
       {!off && answer.next && answer.next.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-2" data-answer-next>

@@ -5023,15 +5023,27 @@ export interface ChangePlanAnswerField {
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
+    /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
+    | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
   next?: { label: string; say: string }[]
   note?: string
+  /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
+  sketch?: 'sd-sem' | 'linear-log'
+}
+
+export interface ChangePlanAnswerTune {
+  label: string
+  to: number
+  from?: number
+  unit: 'pt' | 'mm' | ''
+  sample?: 'text' | 'line'
 }
 
 export interface ChangePlan {
