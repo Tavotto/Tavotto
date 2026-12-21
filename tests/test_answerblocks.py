@@ -239,7 +239,13 @@ def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
     }
 
 
-def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names():
+def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypatch):
+    # 其余第二期各件 12-21 起默认开：这里都关掉，才能比「与第一期逐字节相同」
+    monkeypatch.setattr(
+        ab.config,
+        "load",
+        lambda: {"ai": {"answer_blocks": {"point": False, "tune": False, "sketch": False}}},
+    )
     """第二期色带（ADR 0245）：单独开关；只认可推荐的白名单色图，编的 / 不推荐的（jet）整项去掉计入 dropped；关着时不出主体、提示逐字节同第一期。"""
     raw = {
         "lead": "数据以 0 为中心，用发散色带。",
@@ -389,14 +395,25 @@ def test_sketch_only_known_ids_only_with_text():
     assert "sketch" not in ab.clean(checks, sketch=True)[0]
 
 
-def test_phase2_rules_appear_only_with_their_switches(monkeypatch):
-    base = ab.prompt_rules(colormaps=True)
-    for name, needle in (("point", "指向元素"), ("tune", "`tune`"), ("sketch", "示意图")):
-        assert needle not in base
+def test_phase2_rules_appear_unless_their_switch_is_explicitly_off(monkeypatch):
+    """12-21 起第二期各件默认开（c-d63a2b2477）：提示里都有；某件显式 false 时只去掉那一条。"""
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {}})
+    on = ab.prompt_rules()
+    for needle in ("指向元素", "`tune`", "示意图", "`colormaps`"):
+        assert needle in on
+    for name, needle in (
+        ("point", "指向元素"),
+        ("tune", "`tune`"),
+        ("sketch", "示意图"),
+        ("colormaps", "`colormaps`"),
+    ):
         monkeypatch.setattr(
-            ab.config, "load", lambda name=name: {"ai": {"answer_blocks": {name: True}}}
+            ab.config, "load", lambda name=name: {"ai": {"answer_blocks": {name: False}}}
         )
-        assert needle in ab.prompt_rules(colormaps=True)
+        r = ab.prompt_rules()
+        assert needle not in r and all(
+            n in r for n in ("指向元素", "`tune`", "示意图", "`colormaps`") if n != needle
+        )
 
 
 def test_sketch_written_inside_main_is_still_used():

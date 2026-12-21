@@ -32,8 +32,8 @@ COLORMAPS = {
 }
 assert set(COLORMAPS) <= set(colorscale.CMAPS)
 MAX_COLORMAPS = 3
-#: 第二期其余三件（ADR 0245 第五节，Desk c-d86db9cb3c）：各自单独开关，评测达标前默认关
-SUB_DEFAULTS = {"colormaps": True, "point": False, "tune": False, "sketch": False}
+#: 第二期各件（ADR 0245 第五节）：各自单独开关；12-21 评测全过后都默认开（Desk c-d63a2b2477），只有显式 `False` 才关
+SUB_DEFAULTS = {"colormaps": True, "point": True, "tune": True, "sketch": True}
 TUNE_KIND = "tune"
 TUNE_UNITS = ("pt", "mm", "")
 TUNE_SAMPLES = ("text", "line")
