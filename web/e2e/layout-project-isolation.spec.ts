@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from './fixtures'
@@ -105,3 +105,95 @@ test(`同一个 origin 先后打开两个项目：B 不显示 A 的排版，B �
   }
 })
 }
+
+test('B 中查看 A 的最近排版，同名素材始终显示 A 的像素，首次编辑后才转给 B', async ({ app, page }, info) => {
+  const f = info.outputPath('figures-a')
+  const g = info.outputPath('figures-b')
+  const file = 'same.png'
+  for (const [dir, color] of [[f, '#ff0000'], [g, '#0000ff']]) {
+    mkdirSync(dir, { recursive: true })
+    const png = await page.evaluate(fill => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 480
+      canvas.height = 320
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = fill
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL()
+    }, color)
+    writeFileSync(path.join(dir, file), Buffer.from(png.split(',')[1], 'base64'))
+  }
+  const a = await app({ figures: f })
+  const card = (p: typeof page) => p.locator('[data-card="same.png"]')
+  const project = (p: typeof page) => p.evaluate(() => sessionStorage.getItem('tavotto:project'))
+  const current = (p: typeof page) => p.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
+  const image = (p: typeof page) => p.locator('[data-canvas-stage] [data-object-id] img').filter({ visible: true })
+  const frame = async (p: typeof page, target = image(p)) => {
+    await expect(target).toHaveCount(1)
+    return target.evaluate(async node => {
+      if (!(node instanceof HTMLImageElement)) throw new Error('Expected an image')
+      await node.decode()
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.drawImage(node, 0, 0, 1, 1)
+      return { pj: new URL(node.currentSrc).searchParams.get('pj'), rgba: [...ctx.getImageData(0, 0, 1, 1).data] }
+    })
+  }
+  await page.goto(a.baseURL)
+  await expect(card(page)).toBeVisible({ timeout: 30_000 })
+  const first = await project(page)
+  expect(first).toBeTruthy()
+  const stored = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().includes('/api/autosave/') && r.ok())
+  await card(page).dblclick()
+  await stored
+  const doc = await current(page)
+  expect(doc).toBeTruthy()
+  const red = { pj: first, rgba: [255, 0, 0, 255] }
+  expect(await frame(page)).toEqual(red)
+
+  const opened = await fetch(`${a.baseURL}/api/projects/open`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: g, default: true }),
+  })
+  expect(opened.ok).toBe(true)
+  const second = ((await opened.json()) as { id: string }).id
+  expect(second).not.toBe(first)
+  const other = await page.context().newPage()
+  await page.close()
+  await other.goto(a.baseURL)
+  await expect(card(other)).toBeVisible({ timeout: 30_000 })
+  expect(await project(other)).toBe(second)
+  const savedSecond = other.waitForResponse(r => r.request().method() === 'PUT' && r.url().includes('/api/autosave/') && r.ok())
+  await card(other).dblclick()
+  await savedSecond
+  const blue = { pj: second, rgba: [0, 0, 255, 255] }
+  expect(await frame(other)).toEqual(blue)
+  expect(await current(other)).not.toBe(doc)
+  await other.locator('[data-document-menu]').click()
+  await other.locator(`[data-recent-document="${doc}"]`).click()
+  await other.locator('[data-confirm-ok]').click()
+  await expect.poll(() => current(other)).toBe(doc)
+  expect(await project(other)).toBe(second)
+  expect(await frame(other)).toEqual(red)
+  const recorded = () => other.evaluate(id => {
+    const docs = JSON.parse(localStorage.getItem('tavotto.docIndex') ?? '[]') as { id: string; projectId: string }[]
+    return docs.find(entry => entry.id === id)?.projectId
+  }, doc)
+  expect(await recorded()).toBe(first)
+  await other.keyboard.press('ControlOrMeta+e')
+  const dialog = other.locator('[data-dialog="export"]')
+  await expect(dialog).toBeVisible()
+  const stage = dialog.locator('[data-export-preview-stage]')
+  await expect(stage).toBeVisible()
+  const preview = stage.locator('img').filter({ visible: true })
+  expect(await frame(other, preview)).toEqual(red)
+  await other.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await recorded()).toBe(first)
+  const selected = other.locator('[data-canvas-stage] [data-object-id]')
+  await selected.click()
+  expect(await recorded()).toBe(first)
+  await other.keyboard.press('ArrowRight')
+  await expect.poll(recorded).toBe(second)
+  await expect.poll(() => frame(other)).toEqual(blue)
+  await other.close()
+})

@@ -80,7 +80,7 @@ describe('runtimeAssetStore', () => {
     expect(mockFetch).toHaveBeenCalledWith('runtime:fig.py#fig', {
       script: 'fig.py',
       stem: 'fig',
-    }, expect.any(AbortSignal))
+    }, expect.any(AbortSignal), undefined)
     expect(useRuntimeAssetStore.getState().byId['runtime:fig.py#fig']).toEqual({
       status: 'fresh', cached: true, registered: true, checked: true, profile: 'safe',
     })

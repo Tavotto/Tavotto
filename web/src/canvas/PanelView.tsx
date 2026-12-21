@@ -70,7 +70,8 @@ import {
 } from '@/store/renderStore'
 import { stopBuildOf } from '@/store/renderScheduler'
 import { frameSwitchAvailable, frameSwitchPatch } from '@/lib/figureFrame'
-import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { readRuntimeAssetState, useRuntimeAssetStore, type RuntimeAssetState } from '@/store/runtimeAssetStore'
+import { currentProjectId } from '@/lib/session'
 import { useRuntimePreview } from '@/hooks/useRuntimePreview'
 import { useFigureSnapshotPreview } from '@/hooks/useFigureSnapshotPreview'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
@@ -140,7 +141,8 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   useLocale()
   const zoom = useViewportStore((s) => s.zoom)
   // 「写回原始文件」后 mtime 变化 → URL 变化 → 画布上已放置的同源面板自动重取
-  const mtime = useAssetStore((s) => s.byId[obj.fileId]?.mtime)
+  const local = owner.pj === currentProjectId()
+  const mtime = useAssetStore((s) => local ? s.byId[obj.fileId]?.mtime : undefined)
   // 基线有效性在会话中翻转也要能唤醒本组件：下面 `needsEngine` 读的
   // `isJustBakedBaseline` 走 getState（不是订阅），而 `/api/panels` 的 mtime
   // 是**整数秒**——外部重写落在同一秒（或保留 mtime 的同步工具）时上面那条
@@ -230,7 +232,7 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   // runtime 面板（ADR 0013）没有磁盘文件：本会话跑过（rev>0）就走引擎产物。
   const kind = panelKind(obj)
   const runtime = kind === 'runtime'
-  const tracked = useRenderStore((s) => !!s.tracked[obj.fileId])
+  const tracked = useRenderStore((s) => local && !!s.tracked[obj.fileId])
   // 来源驱动采用 + 零编辑（只有结构性 FRAME）且**不在图内编辑**：显示磁盘原像素，不出引擎图（ADR 0139 §五.1）。
   // 进入图内编辑的那一刻起显示可编辑基础（重画的 SVG + 命中层），拖动预览才看得见；退出编辑且仍是零编辑就回原像素。
   // 超大图（raster / evicted 档）同理：只有编辑态才用引擎位图，编辑外一律原像素。
@@ -271,22 +273,34 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
       ? renderKeyOf(obj)
       : null
   // runtime 面板的 stale / cache 状态（只查询，绝不触发脚本执行）
-  const runtimeState = useRuntimeAssetStore((s) => (runtime ? s.byId[obj.fileId] : undefined))
-  const previewNonce = useRuntimeAssetStore((s) => (runtime ? (s.previewNonce[obj.fileId] ?? 0) : 0))
+  const activeRuntime = runtime && owner.still()
+  const localRuntime = activeRuntime && local
+  const known = useRuntimeAssetStore(s => localRuntime ? s.byId[obj.fileId] : undefined)
+  const previewNonce = useRuntimeAssetStore(s => localRuntime ? (s.previewNonce[obj.fileId] ?? 0) : 0)
+  // 跨项目查看时，同名素材的缓存和注册状态彼此独立。查询结果只随这一代 PanelContent 存活。
+  const [foreign, setForeign] = useState<RuntimeAssetState>()
+  const runtimeState = local ? known : foreign
   useEffect(() => {
-    if (runtime) useRuntimeAssetStore.getState().ensure(obj)
-    // ensure 幂等且只认 fileId/source；obj 每次 commit 都是新引用，不能进依赖
+    if (!activeRuntime) return
+    if (local) {
+      useRuntimeAssetStore.getState().ensure(obj)
+      return
+    }
+    const controller = new AbortController()
+    void readRuntimeAssetState(obj, controller.signal, owner.pj).then(state => {
+      if (!controller.signal.aborted && owner.still()) setForeign(state)
+    })
+    return () => controller.abort()
+    // PanelContent 按正文归属、文档代次、面板和文件重挂载。编辑值变化不需要重查素材。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, obj.fileId])
-  // 权威渲染的结果反哺 stale 判定：画成功 = 此刻它就是当前脚本的样子；
-  // 失败（本会话跑过又失败）= rerun_failed（该状态的唯一 producer）
+  }, [activeRuntime, local, obj.fileId, owner.key])
+  // 权威渲染只更新自己项目的状态。
   useEffect(() => {
-    if (!runtime) return
+    if (!localRuntime) return
     const st = useRuntimeAssetStore.getState()
     if (renderStatus === 'ready') st.markFresh(obj.fileId)
     else if (renderStatus === 'error') st.markRerunFailed(obj.fileId)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, renderStatus, obj.fileId])
+  }, [localRuntime, renderStatus, obj.fileId])
   // 替代传输给不出可寻址地址时（Codex 内嵌画布里没有 HTTP 服务）退回空串，
   // 此时显示走 SVG——绝不留一个连不上的 URL 让画布挂一个碎图标。
   // runtime 面板只有 cache 里确有预览才给 URL（404 的碎图标比占位符糟）；
@@ -299,16 +313,17 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   const editingArchive = editing && hasArchive && !svgHtml && !(useEnginePng && enginePng && pngIsCurrent)
   const archived = archiveDisplay || editingArchive
   const archivePreview = useFigureSnapshotPreview(obj, archived, owner)
-  const runtimePreview = useRuntimePreview(obj.fileId, obj.overrides, !archived && obj.figureOrigin === undefined && runtime && !transport && !!runtimeState?.cached, previewNonce)
+  const runtimePreview = useRuntimePreview(obj.fileId, obj.overrides, !archived && obj.figureOrigin === undefined && runtime && !transport && !!runtimeState?.cached, previewNonce, undefined, owner)
   const fileSrc =
+    !owner.still() ? null :
     archived ? archivePreview.url :
     obj.figureOrigin !== undefined || obj.chart || obj.chartSource !== undefined || kind === 'unknown' || (runtime && !runtimeState?.cached)
       ? null
       : transport
         ? transport.panelSrc(obj.fileId, kind, bucket, mtime)
         : runtime
-          ? (runtimePreview.url ?? (runtimePreview.failed ? panelSrc(obj.fileId, kind, bucket, mtime) : null))
-          : panelSrc(obj.fileId, kind, bucket, mtime)
+          ? (runtimePreview.url ?? (runtimePreview.failed ? panelSrc(obj.fileId, kind, bucket, previewNonce, owner.pj) : null))
+          : panelSrc(obj.fileId, kind, bucket, mtime, owner.pj)
   // 保存回执把当前位图换成归档 SVG。请求发出到 blob URL 就绪之间不能卸掉
   // 已经解码的 <img>。只续接本次打开、同一面板同一输入真正上屏的图，
   // 不用磁盘原图或别的副本填空。归档开始接管时仍立即撤销位图几何。
@@ -529,7 +544,7 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
         {editing && <ElementHitLayer obj={obj} layout={layout} rot={rot} contentStyle={contentStyle} />}
       </div>
 
-      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archived} />
+      <RenderStatusBadge obj={obj} owner={owner} runtimeState={runtimeState} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archived} />
     </div>
   )
 }
@@ -1407,15 +1422,13 @@ const RUNTIME_BADGE: Record<string, { key: string; tone: 'error' | 'stale' }> = 
  * `native_session_offline`），而那两句话描述的是正常状态、不是故障——用错误
  * 弹窗讲正常状态最劝退。
  */
-function useNativePanelState(obj: PanelObject): NativePanelState {
-  const profile = useRuntimeAssetStore((s) =>
-    panelKind(obj) === 'runtime'
-      ? obj.source?.captureSource === 'ggplot2' ? 'native' : s.byId[obj.fileId]?.profile
-      : undefined,
-  )
+function useNativePanelState(obj: PanelObject, local: boolean, state?: RuntimeAssetState): NativePanelState {
+  const profile = panelKind(obj) === 'runtime'
+    ? obj.source?.captureSource === 'ggplot2' ? 'native' : state?.profile
+    : undefined
   const sessions = useNativeSessionStore((s) => s.sessions)
   const inconsistent = useRenderStore((s) => !!s.inconsistent[obj.fileId])
-  return nativePanelState(sessions, obj.fileId, profile, inconsistent)
+  return nativePanelState(local ? sessions : {}, obj.fileId, profile, local && inconsistent)
 }
 
 const NATIVE_BADGE = {
@@ -1491,24 +1504,23 @@ function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
   return { wrapRef, chipRef, compact }
 }
 
-function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
+function RenderStatusBadge({ obj, owner, runtimeState, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; owner: PreviewOwner; runtimeState?: RuntimeAssetState; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
   // 角标文字在 useMemo 里成文：语言必须进依赖，否则切语言后停在旧语言（#2920）
   const locale = useLocale()
-  const render = usePanelRender(obj)
+  const local = owner.pj === currentProjectId()
+  const render = previewRenderForProject(usePanelRender(obj), owner.pj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
   // 「这一份变体正在渲染」才是变体级的
-  const building = useRenderStore((s) => s.building[obj.fileId])
+  const building = useRenderStore((s) => local ? s.building[obj.fileId] : undefined)
   const editing = useUiStore((s) => s.elementPanelId === obj.id)
-  const runtimeStatus = useRuntimeAssetStore((s) =>
-    panelKind(obj) === 'runtime' ? s.byId[obj.fileId]?.status : undefined,
-  )
-  const nativeState = useNativePanelState(obj)
+  const runtimeStatus = runtimeState?.status
+  const nativeState = useNativePanelState(obj, local, runtimeState)
   // 用户在这个文件上点过「停止」、此后没人再叫它动过（文件级，与 `building` 同一粒度）
-  const stoppedBuild = useRenderStore((s) => !!s.stopped[obj.fileId])
+  const stoppedBuild = useRenderStore((s) => local && !!s.stopped[obj.fileId])
   // 原文件已不在素材清单里（清单加载过、预检的「素材缺失」同一判据）：近似预览的真正原因，要直说
   const sourceMissing = useAssetStore(
     (s) =>
-      s.loaded &&
+      local && s.loaded &&
       !engineTransport() &&
       obj.fileKind !== 'runtime' &&
       !obj.chart &&

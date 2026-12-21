@@ -96,6 +96,28 @@ function reconcileStatus(
   return next
 }
 
+/** 只读查询。查看另一项目的排版时复用解析逻辑，结果留在该面板，不进入当前项目的素材表。 */
+export async function readRuntimeAssetState(
+  panel: PanelObject, signal: AbortSignal, pj?: string | null,
+): Promise<RuntimeAssetState> {
+  const source = panel.source ? {
+    script: panel.source.script,
+    stem: panel.source.stem,
+    ...(panel.source.runConfig ? { run_config: panel.source.runConfig } : {}),
+  } : undefined
+  try {
+    const st = await fetchRuntimeStatus(panel.fileId, source, signal, pj)
+    return {
+      status: st.status, cached: st.cached, registered: st.registered,
+      profile: st.execution_profile === 'native' ? 'native' : 'safe', checked: true,
+    }
+  } catch {
+    // 只有后端成功响应且明确 registered:false 才是「不认」。传输失败记为未知，
+    // 否则单图导出会被静默降级到画布。失败不能猜成新鲜或有缓存。
+    return { status: 'needs_rerun', cached: false, registered: null, profile: 'safe', checked: true }
+  }
+}
+
 export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   byId: {},
   assets: null,
@@ -163,46 +185,10 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
     inflight.set(id, controller)
     const started = epoch
     const gen = genOf(id)
-    const source = panel.source
-      ? {
-          script: panel.source.script,
-          stem: panel.source.stem,
-          ...(panel.source.runConfig ? { run_config: panel.source.runConfig } : {}),
-        }
-      : undefined
-    void fetchRuntimeStatus(id, source, controller.signal)
-      .then((st) => {
-        if (epoch !== started || genOf(id) !== gen) return // 切过项目 / 期间失效或刷新过：旧答案作废
-        set((s) => ({
-          byId: {
-            ...s.byId,
-            [id]: {
-              status: st.status,
-              cached: st.cached,
-              registered: st.registered,
-              profile: st.execution_profile === 'native' ? 'native' : 'safe',
-              checked: true,
-            },
-          },
-        }))
-      })
-      .catch(() => {
+    void readRuntimeAssetState(panel, controller.signal)
+      .then(state => {
         if (epoch !== started || genOf(id) !== gen) return
-        // 查询失败（网络 / 5xx / 非 2xx）：按「需要重跑、没有缓存」处理——面板显示占位与提示，绝不猜成新鲜；
-        // 但**注册状态是未知（null），不是「不认」**：只有后端成功响应且明确 registered:false 才是 false。
-        // 把传输失败存成 false，单图导出会被静默降级到画布（低保真）——前端预测失败不得静默换口径。
-        set((s) => ({
-          byId: {
-            ...s.byId,
-            [id]: {
-              status: 'needs_rerun',
-              cached: false,
-              registered: null,
-              profile: 'safe',
-              checked: true,
-            },
-          },
-        }))
+        set(s => ({ byId: { ...s.byId, [id]: state } }))
       })
       .finally(() => {
         if (inflight.get(id) === controller) inflight.delete(id)
