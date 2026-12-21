@@ -174,6 +174,8 @@ export function PreparationCard() {
   const slow = useProjectScanStore((s) => s.slow)
   const forced = useProjectScanStore((s) => s.forced)
   const { hidden } = usePrepSurface()
+  // 「确认包名」框开着时，底下的准备卡先藏起来（保留状态，框关了就回来），不露半截
+  const originOpen = useEnvStore((st) => st.originConfirmation !== null)
   const { visible: welcomeVisible, decided: welcomeDecided } = useWelcomeState()
   const lost = useProjectScanStore((s) => s.pollLost)
   const foreign = useForeignScriptStore((s) => s.offer !== null)
@@ -248,6 +250,7 @@ export function PreparationCard() {
       className={cn(
         'pointer-events-none absolute right-3 z-drawer flex max-h-[calc(100%-1.5rem)] w-[400px] max-w-[calc(100%-1.5rem)] flex-col items-end',
         toolbarUp ? 'bottom-16' : 'bottom-3',
+        originOpen && 'invisible',
       )}
     >
       {entry && view ? (
@@ -2644,7 +2647,8 @@ function SessionDetails({ entry, view, draftRef }: {
         </div>
       )}
       {mode && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
-      {report?.target.kind === 'script' && (
+      {/* 参数已经在上面折叠的「运行参数」里改与看，这一行不再重复（沿用上次的个数是额外信息，照旧说） */}
+      {report?.target.kind === 'script' && (!ARGS_FOLDED.has(view.state) || reusedArgCount(entry) > 0) && (
         <Row
           k={pt('detail.args')}
           v={reusedArgCount(entry) > 0 ? pt('detail.argsReused', { count: reusedArgCount(entry) }) : argc ? pt('detail.argsCount', { count: argc }) : pt('detail.argsNone')}

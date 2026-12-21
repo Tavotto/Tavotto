@@ -637,6 +637,7 @@ export function ColorField({
             onOpenChange={setOpen}
             align={popoverAlign}
             width={208}
+            offset={4}
             ariaLabel={ariaLabel}
             trigger={
               <button
@@ -818,6 +819,7 @@ function ColorPanel({
       >
         <span
           aria-hidden
+          data-color-chip-edge
           className="absolute inset-0"
           style={c === NO_COLOR ? { backgroundImage: NONE_STROKE } : { background: c }}
         />
@@ -834,7 +836,7 @@ function ColorPanel({
       </div>
     )
   return (
-    <div className="flex flex-col gap-2" data-color-panel>
+    <div className="flex flex-col gap-3" data-color-panel>
       {/* 整套换配色的入口放在面板最上面、与下面「只改这一个颜色」的色块用分隔线隔开：两件事不同尺度，不再并排混在一起（新手夜跑 12-14 至 12-21） */}
       {onPalette && (
         <>

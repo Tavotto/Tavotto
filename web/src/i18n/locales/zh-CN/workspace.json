@@ -934,7 +934,7 @@
     "rulerUnitTitle": "标尺单位：毫米",
     "textPlaceholder": "输入文字",
     "emptyDataTitle": "从左侧选择一份数据，开始画图",
-    "emptyDataFigures_other": "查看此文件夹中的 {{count}} 张图",
+    "emptyDataFigures_other": "也可查看此文件夹中的 {{count}} 张图 ›",
     "emptyFromData": "用数据画一张",
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
     "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
@@ -1470,7 +1470,7 @@
       "sendUs": "发送问题报告",
       "revertAiEdit": "回滚 AI 的修改",
       "cancelScan": "取消检查",
-      "confirmOrigins": "确认包名",
+      "confirmOrigins": "去确认",
       "copyRun": "复制过去再运行",
       "otherData": "换一份数据",
       "grantCopy": "授权后复制",
@@ -1677,7 +1677,8 @@
         "alternatives": "有几个包都能提供它，先按 {{distribution}} 装；想换别的，请改用你自己的 Python 环境。"
       },
       "dialog": {
-        "heading": "确认包名",
+        "heading": "确认安装包名",
+        "headingConfirm": "确认安装来源",
         "names": "请确认要安装的包名，可以修改；下一步确认后才开始安装。",
         "nothing": "现在没有需要你确认的包名。",
         "confirmUnverified_other": "这 {{count}} 个包是你指定的，未经可信来源核实；确认后才会安装。",
