@@ -305,6 +305,33 @@ def cases():
     ]:
         yield "SavedFrame", tag, base | change, inv, "Drained", result
     base = dict(
+        KeepShown=True,
+        NeedMount=True,
+        SameKey=True,
+        SameBytes=True,
+        ClearOnOpen=True,
+        WaitForPaint=True,
+        RequireCurrent=True,
+        RememberPaint=True,
+        FinishPaint=True,
+        EnableHit=True,
+    )
+    inv = "Origin NoBorrow Continuity Geometry Useful"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("drop-on-edit", dict(KeepShown=False), "Continuity"),
+        ("borrow-on-open", dict(NeedMount=False), "NoBorrow"),
+        ("check-image-only", dict(SameKey=False), "NoBorrow"),
+        ("check-key-only", dict(SameBytes=False), "NoBorrow"),
+        ("reuse-mount", dict(ClearOnOpen=False), "Origin"),
+        ("use-before-painted", dict(WaitForPaint=False), "Geometry"),
+        ("use-previous-geometry", dict(RequireCurrent=False), "Geometry"),
+        ("never-record-paint", dict(RememberPaint=False), "Continuity"),
+        ("reject-ready", dict(EnableHit=False), "Useful"),
+        ("decoder-stalled", dict(FinishPaint=False), "Settled"),
+    ]:
+        yield "MountedEdit", tag, base | change, inv, "Settled", result
+    base = dict(
         HeaderDeadline=True,
         BodyDeadline=True,
         StopAtTwo=True,
@@ -364,6 +391,31 @@ def cases():
         ("silent-peer", dict(Bounded=False), "Drained"),
     ]:
         yield "ExportReview", tag, base | change, inv, "Drained", result
+    base = dict(
+        WaitForFrame=True,
+        SharedOpen=True,
+        SharedEdit=True,
+        ReadLatest=True,
+        StopTimer=True,
+        StayOffline=True,
+        NoticeLoss=True,
+        AcceptFrame=True,
+        TimersRun=True,
+    )
+    inv = "OnTime NoTimer Kept Retired LostOnce Usable"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("ready-without-first-render", dict(WaitForFrame=False), "Settled"),
+        ("extra-copy-budget", dict(SharedOpen=False), "OnTime"),
+        ("typing-extends-budget", dict(SharedEdit=False), "OnTime"),
+        ("old-title", dict(ReadLatest=False), "Kept"),
+        ("timer-while-interactive", dict(StopTimer=False), "NoTimer"),
+        ("late-frame", dict(StayOffline=False), "Retired"),
+        ("ignored-409", dict(NoticeLoss=False), "LostOnce"),
+        ("reject-good-frame", dict(AcceptFrame=False), "Usable"),
+        ("no-timer-progress", dict(TimersRun=False), "Settled"),
+    ]:
+        yield "RefineDeadline", tag, base | change, inv, "Settled", result
     base = dict(
         MaxSends=3,
         MaxSwitches=2,

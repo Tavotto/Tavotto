@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-21，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 336 组，其中 37 组应通过，267 组应违反指定不变量，32 组应违反指定时序性质。
+以下数字来自 2026-12-21，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 357 组，其中 39 组应通过，283 组应违反指定不变量，35 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -25,8 +25,10 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [SessionPublication](SessionPublication.tla) | 1524 / 776 | 同一端口的两次会话，桌面和浏览器两个文件名。旧进程清理与新会话发布、发现和清旧交错，覆盖同 PID 和发布失败。 | [凭据文件](../../../src/tavotto/engine/session_client.py)、[进程交错](../../../tests/test_desktop_sidecar.py)、[交接查询](../../../tests/test_handoff_render_receipt.py) |
 | [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
 | [SavedFrame](SavedFrame.tla) | 898 / 264 | B 中两次查看 A 的同名图，编辑后移交 B。区分磁盘、运行时、有效与损坏的归档，允许取消后回调。 | [画布](../../../web/src/canvas/panelProjectPreview.test.tsx)、[归档](../../../web/src/hooks/useFigureSnapshotPreview.test.tsx)、[双项目像素](../../../web/e2e/layout-project-isolation.spec.ts) |
+| [MountedEdit](MountedEdit.tla) | 136 / 82 | 带存档的同一面板，最多连续编辑两次、重开一次，覆盖同键换图、同图换键和解码延迟。 | [画布](../../../web/src/canvas/PanelView.tsx)、[实际挂载](../../../web/src/canvas/panelCrossfade.test.tsx)、[浏览器试验](../../../web/e2e/fake-realtime.spec.ts) |
 | [PreviewRead](PreviewRead.tla) | 1,333 / 285 | 一份只读预览，至多替换一次。响应头或响应体可以永远没有进展，失败响应也能卡在读错误体。 | [存档读取](../../../web/src/lib/figureSnapshotPreviewApi.test.ts)、[素材核对](../../../web/src/store/validationSourceFacts.test.ts) |
 | [ExportReview](ExportReview.tla) | 529 / 156 | 在 B 查看 A 的排版，两次打开导出窗口，一次正文或会话换代。用户可以取消，旧答复可在新选择后返回。 | [切换与取消](../../../web/src/store/exportProject.test.ts)、[两项目和成品像素](../../../web/e2e/layout-project-isolation.spec.ts) |
+| [RefineDeadline](RefineDeadline.tla) | 111 / 66 | 单次进入精修，开副本和首图共 3 拍，重画 2 拍，允许在重画时继续输入标题。 | [引导](../../../web/src/components/onboarding/story/StoryOnboarding.tsx)、[模拟时钟](../../../web/src/components/onboarding/story/storyOnboarding.test.tsx)、[浏览器故障注入](../../../web/e2e/story-onboarding.spec.ts) |
 | [VisualConsistency](VisualConsistency.tla) | 4246 / 1038 | 同源两个变体，三次请求，两次切换。允许旧请求取消后迟到。响应身份独立于可重复的版本号。 | [几何归属](../../../web/src/store/geometryAuthority.test.ts)、[渲染清理](../../../web/src/store/renderLifecycle.test.ts)、[真实画布](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [FirstFigureRepair](FirstFigureRepair.tla) | 2359 / 1034 | 进入单图编辑一次。首图已排在试画前，至多一次原生图幅校正与一次按下。字体结果可晚到，允许一次用户编辑、停止、源失效、移除或项目切换。 | [进编辑](../../../web/src/store/pdfRedrawOnEditEntry.test.ts)、[导出前](../../../web/src/store/pdfRedrawPrep.test.ts)、[重开](../../../web/e2e/render-swap-continuity.spec.ts) |
 | [AssetHandoff](AssetHandoff.tla) | 290 / 141 | 一次点击运行、最多两次项目切换和一次清单换连接。磁盘已有同名 PDF，脚本可能失败、只生成 PNG、产生运行时图或生成其它图。旧清单可以晚到。 | [交接](../../../web/src/lib/openRequest.test.ts)、[素材刷新](../../../web/src/store/assetStore.test.ts)、[超时](../../../web/src/lib/api.restoreTimeout.test.ts)、[真实脚本](../../../web/e2e/boot-recovery.spec.ts) |
@@ -57,8 +59,10 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `DesktopHandshake/kill-without-wait` 模拟启动管道中断。只发终止请求就返回，父进程仍欠一次回收。`tmp-left-behind` 和 `parsed-only` 分别遗留临时文件和坏文件，`unlink-before-exit` 让子进程在清理后又写出临时文件。模型假定操作系统允许终止进程和删除文件。Unix 的产品测试用 `ps` 在测试自身执行 `wait` 前观察父子进程，并检查本次的两个文件和相邻的对照文件。
 - `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
 - `SavedFrame/reused-key` 在重开时复用已撤销地址。`late-reply` 则让旧请求在重开后分配新地址。用户可停留在查看或编辑态，已存图像只能显示，命中和写几何仍需当前编辑帧。模型假定每次读取最终得到成功或失败的答复，像素、解码与编辑后实际移交由浏览器用例检查。
+- `MountedEdit/drop-on-edit` 让画布在连续编辑时丢掉上一次已显示的画面，`check-key-only` 会借用同键的另一张图，`use-before-painted` 在新图可见前允许命中。模型只覆盖跨变体候选，假设响应会到达、解码有机会执行。存档像素、挂载时刻和实际命中由组件及浏览器测试核对。
 - `PreviewRead/silent-body` 可在收到响应头后一直等待。模型只要求本地计时与收尾有机会运行，允许底层网络永远不再回调。`retry-rejected` 在收到 HTTP 错误后因读错误体超时又发请求，`retired-409` 则让旧回复退出当前项目。这里假定首次连接失败后仍有剩余时间，最多补读一次。实际的 15 秒首次限额、30 秒总预算，以及脚本与写入不在补读路径上，由实现测试检查。
-- `ExportReview/stale-approval` 让第一次的确认代替稍后的取消。`late-after-stop` 在用户中途取消后恢复导出请求。`switch-after-edit` 漏掉排队后对正文和会话的复核。`auto-start` 则把同意切项目当成了同意写文件。两次并行读取合成一份结果，真实请求的取消由测试逐一检查。模型到重新打开表单为止，未模拟后端导出、磁盘写入或图像内容。
+- `ExportReview/stale-approval` 让第一次的确认代替稍后的取消。`late-after-stop` 在用户中途取消后恢复导出请求。`switch-after-edit` 漏掉排队后对正文和会话的复核。`auto-start` 则把同意切项目当成了同意写文件。两次并行读取合成一份结果，真实请求的取消由测试逐一检查。模型到重新打开表单为止，未模拟后端导出、磁盘写入或图像内容。失败后手动重试一次仍须重新确认，次数限制和过时按钮由组件外的[状态测试](../../../web/src/store/exportProject.test.ts)检查。
+- `RefineDeadline/ready-without-first-render` 在副本已就绪而渲染无回应时撤掉计时器，舞台可能一直不能操作。`extra-copy-budget` 和 `typing-extends-budget` 让副本回包和第二次输入各自续期。`old-title` 在退回快照时丢掉新输入。模型只假设计时器会推进，不要求服务器答复。每拍代表两秒，边界以组件测试的毫秒时钟复核。离开再重进、脚本路图例、真实浏览器的帧和网络均在该模型之外。
 - `VisualConsistency/retain-old-image` 让第二个响应缺 SVG，旧画面和新几何被当成同一版。这里单独检查版本配对。另一个对照 `missing-first` 专查第一张图就没有画面的情形。位图的后续解码需要真实浏览器验证。
 - `VisualConsistency/release-new-task` 中，旧任务收尾时释放了后来者的等待。相同错误也发生在同名 PDF 的字体请求上。导出用例检查实际文档写入。
 - `FirstFigureRepair/late-facts` 中，先来的图幅校正让晚到的字体结果无法继续。`late-cancel` 则在等待期间停止，迟到的结果仍能写入。只允许接续同一面板的那次尺寸同步，旧项目和用户编辑都不允许被替换。
