@@ -47,7 +47,10 @@ def run(args: argparse.Namespace) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="answer-blocks-eval-"))
     os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "cfg")
     os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
-    from tavotto.engine import ai_connections, changeplan, pool
+    from tavotto.engine import ai_connections, changeplan, config, pool
+
+    if getattr(args, "colormaps", False):  # 第二期色带（单独开关，Desk c-1c88a0466e）
+        config.set_ai_settings({"answer_blocks": {"enabled": True, "colormaps": True}})
 
     key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
     cid, err, _ = ai_connections.add_connection(
@@ -193,7 +196,7 @@ def report(args: argparse.Namespace) -> None:
         pal_items = sum(
             len(((r.get("raw") or {}).get("answer") or {}).get("main", {}).get("items") or [])
             for r in rs
-            if _kind(r) == "palettes" or (r.get("dropped"))
+            if _kind(r) in ("palettes", "colormaps") or (r.get("dropped"))
         )
         dropped = sum(len(r.get("dropped") or []) for r in rs)
         fallback = [r for r in rs if _kind(r) is None]
@@ -207,6 +210,10 @@ def report(args: argparse.Namespace) -> None:
         ask_only = [r for r in rs if tasks[r["id"]]["expect"] == ["ask"]]
         ask_hit = [r for r in ask_only if _kind(r) == "ask"]
         control = [r for r in rs if tasks[r["id"]]["cat"] == "control"]
+        cmap_q = [r for r in rs if tasks[r["id"]]["cat"] == "colormaps"]
+        cmap_hit = [r for r in cmap_q if _kind(r) in tasks[r["id"]]["expect"]]
+        pal_q = [r for r in rs if tasks[r["id"]]["cat"] == "palettes"]
+        pal_misroute = [r for r in pal_q if _kind(r) == "colormaps"]
         misask = [r for r in control if _kind(r) not in ("edit", None)]
         per_cat = {
             c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
@@ -223,6 +230,8 @@ def report(args: argparse.Namespace) -> None:
             "per_category_hit": per_cat,
             "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
             "control_misask": f"{len(misask)}/{len(control)}",
+            "colormap_hit": f"{len(cmap_hit)}/{len(cmap_q)}",
+            "palettes_to_colormaps": f"{len(pal_misroute)}/{len(pal_q)}",
             "p50_sec": statistics.median(r["sec"] for r in rs),
             "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
         }
@@ -237,6 +246,9 @@ def report(args: argparse.Namespace) -> None:
             ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
         if control:
             ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
+        if cmap_q:
+            ok["9 色带题命中 ≥ 80%"] = len(cmap_hit) >= 0.80 * len(cmap_q)
+            ok["10 分类配色题拐到色带 ≤ 10%"] = len(pal_misroute) <= 0.10 * max(len(pal_q), 1)
         if plain:
             ids = {r["id"] for r in rs}
             ps = [r["sec"] for r in plain if r["id"] in ids and r.get("ok")]
@@ -261,6 +273,11 @@ def main() -> None:
     r.add_argument("--reps", type=int, default=5)
     r.add_argument("--split", choices=("dev", "holdout"))
     r.add_argument("--ids")
+    r.add_argument(
+        "--colormaps",
+        action="store_true",
+        help="打开色带这一种结构块（ai.answer_blocks.colormaps）",
+    )
     r.set_defaults(fn=run)
     p = sub.add_parser("report")
     p.add_argument("file")

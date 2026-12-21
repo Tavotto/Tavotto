@@ -1,5 +1,5 @@
 {
- "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。",
+ "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。 colormaps = 第二期色带题（Desk c-1c88a0466e），只在 --colormaps 时有意义。",
  "tasks": [
   {
    "id": "j1",
@@ -280,6 +280,47 @@
    "q": "坐标轴标签字号改成 8 pt",
    "expect": [
     "edit"
+   ]
+  },
+  {
+   "id": "hm1",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "这张热图用什么色带比较好？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "hm2",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "热图的颜色看不出正负，换个色带？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "hm3",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "色条用彩虹色可以吗，有没有更好的？",
+   "expect": [
+    "colormaps",
+    "text"
+   ]
+  },
+  {
+   "id": "hm4",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "黑白打印时热图还能看清吗，换什么色带？",
+   "expect": [
+    "colormaps"
    ]
   }
  ]
