@@ -1529,11 +1529,15 @@ def with_explicit_table(
     """用户**显式选中**的表（含指定工作表）不受发现预算（`MAX_PROFILE_TABLES`）限制：不在截断后的 profile 里就单独读一份摘要并补进去。
     只认发现遍历实际列得出的文件（所选数据文件夹内、链接不跟随、隐藏项与剪枝目录不读、表格后缀）、只读。
     不满足就原样返回（随后 `pick_table` 报 `table_not_found`）；文件本身读不了抛 `DataSourceError`（稳定码）。
-    `region`（ADR 0249 第 3 期）：只读点名的那一块，**换掉** profile 里这份文件（这张工作表）原来的摘要（整表读法读出来的不是这一块）。"""
+    `region`（ADR 0249 第 3 期）：只读点名的那一块，**换掉** profile 里这份文件（这张工作表）原来的摘要（整表读法读出来的不是这一块）；
+    `header_rows` 点名了这张表的表头行同理：profile 里缓存的摘要（XLSX 读法不带表头行）不算数，按点名的行重读并替换。"""
     if not table:
         return profile
-    if region is None and any(
-        t.path == table and (sheet is None or t.sheet == sheet) for t in profile.tables
+    explicit_header = (header_rows or {}).get(table) is not None
+    if (
+        region is None
+        and not explicit_header
+        and any(t.path == table and (sheet is None or t.sheet == sheet) for t in profile.tables)
     ):
         return profile
     # 不拿请求里的字符串拼路径：用发现时的同一次遍历（`discover.walk_files`：隐藏 / `PRUNE_DIRS` 剪枝、不进链接目录、
@@ -1561,7 +1565,7 @@ def with_explicit_table(
     )
     entry = adf.TableEntry(rel, values.sheet, False, summary)
     kept = profile.tables
-    if region is not None:
+    if region is not None or explicit_header:
         kept = tuple(t for t in kept if not (t.path == rel and t.sheet == values.sheet))
     return adf.FolderProfile(
         (*kept, entry), profile.skipped, profile.truncated, profile.truncated_reason
@@ -2214,6 +2218,8 @@ def _propose(
             # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
             # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
             if bad.path in hrows and (table is None or bad.path == table):
+                if region is not None and bad.path == table:
+                    continue  # 点名了一块：整张工作表读不成不算数，由下面按这一块读来判（读不成照样抛稳定码）
                 raise adf.DataSourceError(bad.code)
         profile = with_explicit_table(folder_profile, folder_path, table, sheet, hrows, region)
     rules: dict[str, recipe_mod.CellRule] = dict(ans.get("cells") or {})

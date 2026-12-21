@@ -207,3 +207,41 @@ def test_a_malformed_reading_is_a_call_error(tmp_path, extra):
         _srv(), "tavotto_data_propose", {"project_path": str(proj), "folder": "data", **extra}
     )
     assert res["isError"]
+
+
+# --------------------------------------------------------------------------- 评审：点名的表头行 / 块与整表读法不一致
+def test_an_explicit_header_row_replaces_the_cached_profile_summary(tmp_path):
+    """XLSX 的整表摘要读法不带表头行：点名了表头行就要按它重读并换掉缓存的摘要，不能悄悄沿用第 1 行。"""
+    from tavotto.engine import ai_data_propose as prop
+
+    folder = tmp_path / "d"
+    folder.mkdir()
+    rows = [["Group", "value"], ["a", 1], ["b", 2], ["Sample", "signal"], ["s1", 3.5], ["s2", 4.5]]
+    make_xlsx(folder / "t.xlsx", {"Raw": rows})
+    profile = adf.profile_folder(folder, {})
+    assert any(t.path == "t.xlsx" for t in profile.tables)
+    got = prop.with_explicit_table(profile, folder, "t.xlsx", "Raw", {"t.xlsx": 4})
+    mine = [t for t in got.tables if t.path == "t.xlsx" and t.sheet == "Raw"]
+    assert len(mine) == 1 and list(mine[0].summary.columns) == ["Sample", "signal"]
+
+
+def test_a_valid_region_with_header_row_is_not_rejected_by_the_whole_sheet_profile(tmp_path):
+    """两块并排、长短不一，整张工作表读不成一张表：点名其中一块并给表头行，照样按这一块读，不被整表失败拦下。"""
+    from tavotto.engine import ai_data_propose as prop
+
+    folder = tmp_path / "d"
+    folder.mkdir()
+    rows = [
+        ["x", "y", None, "g", "v"],
+        [1, 2, None, "a", 5],
+        [2, 3, None, "b", 6],
+        [3, 4, None, "c", 7],
+        [4, 5],
+        [5, 6],
+    ]
+    make_xlsx(folder / "t.xlsx", {"Raw": rows})
+    hrows = {"t.xlsx": 1}
+    folder_profile = adf.profile_folder(folder, hrows)
+    got = prop.with_explicit_table(folder_profile, folder, "t.xlsx", "Raw", hrows, "D1:E4")
+    mine = [t for t in got.tables if t.path == "t.xlsx"]
+    assert len(mine) == 1 and list(mine[0].summary.columns) == ["g", "v"]
