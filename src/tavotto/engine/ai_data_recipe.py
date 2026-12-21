@@ -4057,6 +4057,7 @@ def _resolve_roles_raw(
     ]
     # ADR 0247 P1b：已汇总的「一行一个名字 × 几个量」表（`stage, width·mean, width·std, height·mean, height·std, n`）——每个数值测量列都配着自己的误差列、
     # 表里另有一列文字名字——测量列是被测的量，默认不拿它当有序横轴（点名的照旧）。没有文字名字列的表（物理里「温度 ± sd 对速率 ± sd」）不受影响
+    xs_selectable = xs  # 选择器里仍可点：这条只改默认横轴，不收窄下拉
     owned = {o for o in error_owners(s).values() if o is not None}
     if (
         owned
@@ -4125,7 +4126,7 @@ def _resolve_roles_raw(
         ],
         # 数值 / 日期列在前（原有顺序与取值不变），文字列排在它们之后（用户可自己点它当类别横轴）
         "x": [
-            *(c for c in cols if c in xs or (c in errs_and_sizes and c not in ys)),
+            *(c for c in cols if c in xs_selectable or (c in errs_and_sizes and c not in ys)),
             *text_x_options(s),
         ],
     }
