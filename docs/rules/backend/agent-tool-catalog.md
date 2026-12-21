@@ -28,9 +28,10 @@ order: 345
 每个没有 `pair` 的工具必须落在且只落在一个桶里：
 
 - `VIA_MERGED`：合并成组的对应。多个内置工具对应宿主一个合并工具（形状是多对一，所以不用一对一的 `pair`）。
+  第 3 期：`convert_script` ↔ `host:tavotto_convert`（`CONVERT_HOST`，修复会话里的转换入口由「转成可编辑」工具覆盖）。
   第 2 期：内置 `fix` 任务的 33 个工具 ↔ `host:tavotto_fix` 的 `mode=tool`（同一个 `fixtools.REGISTRY`、同一套档位与两步确认）。
   不算覆盖的：`pick_file`（EXCLUDED）、`propose_fix` / `ask_user` / `finish`（宿主走 `next: ask_user` / `mode=finish`）、
-  扣下的 `prepare_diagnostics`（缺口，第 11 期）与 `convert_script`（缺口，第 3 期）、R 专属的 5 个（宿主只起 Python 修复会话，缺口留第 8 期，与「原生 R / ggplot2 在插件里」一起做）。
+  扣下的 `prepare_diagnostics`（缺口，第 11 期）、R 专属的 5 个（宿主只起 Python 修复会话，缺口留第 8 期，与「原生 R / ggplot2 在插件里」一起做）。
   `tests/test_agent_tool_parity.py` 真起一个宿主会话，核「已覆盖的真调得到、没覆盖的真调不到」。
 
 - `EXCLUDED`：工具对齐方案 §五明确不对齐的项（内置不给 health / guide / refresh_project；宿主不给 pick_file、propose_fix 改 `next: ask_user`），每项带原因。

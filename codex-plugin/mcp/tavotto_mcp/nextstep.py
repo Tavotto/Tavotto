@@ -699,6 +699,8 @@ NO_NEXT: dict[str, str] = {
     "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
     "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
+    # 转成可编辑开放给宿主（ADR 0248 第 3 期）
+    "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
 }
 
 #: 以下是 fix_to_journal 的「结局码」（回包 `exit`，不是 BridgeError.code）：见 `fix_next`。

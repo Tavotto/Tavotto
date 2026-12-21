@@ -190,49 +190,53 @@ def test_tools_list_shape():
         "tools/list", {}
     )["tools"]
     names = [t["name"] for t in tools]
-    assert names == [
-        "tavotto_health",
-        "tavotto_open_figure",
-        "tavotto_apply_overrides",
-        "tavotto_normalize_figure",
-        "tavotto_preflight",
-        "tavotto_export",
-        "tavotto_verify_replay",
-        "tavotto_refresh_project",
-        "tavotto_session_state",
-        "tavotto_close_session",
-        "tavotto_guide",
-        "tavotto_fix_to_journal",  # 同受期刊库总开关管（ADR 0180）
-        "tavotto_make_journal_ready",  # 同上（ADR 0192 §1）
-        "tavotto_list_journals",  # 期刊库开关已打开（ADR 0155 §11）
-        "tavotto_get_journal_facts",
-        "tavotto_layout_scene",  # 排版标注（ADR 0208 第 2 期），缺省开
-        "tavotto_layout_annotate_plan",
-        "tavotto_layout_annotate_apply",
-        "tavotto_layout_annotate_undo",
-        "tavotto_layout_story",
-        "tavotto_layout_arrange_plan",
-        "tavotto_layout_arrange_apply",
-        "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
-        "tavotto_layout_edit_apply",
-        "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
-        "tavotto_layout_preflight",  # 整页排版的预检 / 导出（ADR 0248 第 1 期）
-        "tavotto_layout_export",
-        "tavotto_reference_attach",  # 参考图复刻（ADR 0223 §四）
-        "tavotto_reference_outline",
-        "tavotto_reference_finish",
-        "tavotto_suggest_plan",  # 建议待办（ADR 0214 第 3 期）
-        "tavotto_suggest_apply",
-        "tavotto_mechanism_catalog",  # 机理图图元清单（ADR 0220 6.D）
-        "tavotto_suggest_status",
-        "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
-        "tavotto_run_settings_apply",
-        "tavotto_run_settings_undo",
-        "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
-        "tavotto_data_propose",
-        "tavotto_data_commit",
-        "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现
-    ]
+    assert (
+        names
+        == [
+            "tavotto_health",
+            "tavotto_open_figure",
+            "tavotto_apply_overrides",
+            "tavotto_normalize_figure",
+            "tavotto_preflight",
+            "tavotto_export",
+            "tavotto_verify_replay",
+            "tavotto_refresh_project",
+            "tavotto_session_state",
+            "tavotto_close_session",
+            "tavotto_guide",
+            "tavotto_fix_to_journal",  # 同受期刊库总开关管（ADR 0180）
+            "tavotto_make_journal_ready",  # 同上（ADR 0192 §1）
+            "tavotto_list_journals",  # 期刊库开关已打开（ADR 0155 §11）
+            "tavotto_get_journal_facts",
+            "tavotto_layout_scene",  # 排版标注（ADR 0208 第 2 期），缺省开
+            "tavotto_layout_annotate_plan",
+            "tavotto_layout_annotate_apply",
+            "tavotto_layout_annotate_undo",
+            "tavotto_layout_story",
+            "tavotto_layout_arrange_plan",
+            "tavotto_layout_arrange_apply",
+            "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
+            "tavotto_layout_edit_apply",
+            "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
+            "tavotto_layout_preflight",  # 整页排版的预检 / 导出（ADR 0248 第 1 期）
+            "tavotto_layout_export",
+            "tavotto_reference_attach",  # 参考图复刻（ADR 0223 §四）
+            "tavotto_reference_outline",
+            "tavotto_reference_finish",
+            "tavotto_suggest_plan",  # 建议待办（ADR 0214 第 3 期）
+            "tavotto_suggest_apply",
+            "tavotto_mechanism_catalog",  # 机理图图元清单（ADR 0220 6.D）
+            "tavotto_suggest_status",
+            "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
+            "tavotto_run_settings_apply",
+            "tavotto_run_settings_undo",
+            "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
+            "tavotto_data_propose",
+            "tavotto_data_commit",
+            "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现
+            "tavotto_convert",  # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎带 converthost 且开关开着就出现
+        ]
+    )
     for t in tools:
         assert t["description"] and t["inputSchema"]["type"] == "object"
 
