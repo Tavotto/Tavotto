@@ -36,6 +36,7 @@ from pathlib import Path
 
 from . import (
     ai_convert,
+    ai_figure_edit,
     ai_prompt_pack,
     ai_tasks,
     convertrun,
@@ -133,11 +134,14 @@ def reset_for_tests() -> None:
 #: 上一个进程没收尾留下的、还没留存（没有 meta）的候选目录，超过这个年龄才清：
 #: 新开的候选（可能是桌面应用或另一个宿主进程正在用的）不碰
 ORPHAN_S = 3600.0
+#: 宿主候选目录里的空标记文件：`CONVERT_DIR` 桌面与宿主共用，孤儿清扫只认带它的目录，不动桌面自己的候选
+HOST_MARK = ".tavotto-host"
 _ATEXIT = {"registered": False}
 
 
 def sweep_orphans(now: float | None = None) -> int:
-    """清掉没有留存记录（没有 meta）、不在本进程候选表里、且超过 `ORPHAN_S` 没动过的候选目录。
+    """清掉带宿主标记（`HOST_MARK`）、没有留存记录（没有 meta）、不在本进程候选表里、且超过 `ORPHAN_S` 没动过的候选目录。
+    没有标记的（桌面应用自己的候选）一律不碰。
 
     宿主断开时 `shutdown` 来不及跑（被杀 / 崩溃）的候选会留下拷贝的源脚本、参考图和项目上下文；
     已留存（ready / adopted / failed_kept）的目录语义不同，仍由 `ai_convert.prune_expired` 按期清。"""
@@ -153,7 +157,7 @@ def sweep_orphans(now: float | None = None) -> int:
         try:
             if not d.is_dir() or d.is_symlink() or d.name in live:
                 continue
-            if (d / ai_convert.META_NAME).exists():
+            if not (d / HOST_MARK).is_file() or (d / ai_convert.META_NAME).exists():
                 continue
             if now - d.stat().st_mtime > ORPHAN_S:
                 ai_convert.remove_dir(d)
@@ -269,6 +273,12 @@ def start(
             raise ai_convert.ConvertError("convert_not_found", 404)
         if content is None:
             raise ConvertHostError(CODE_BAD_ARGS)
+        if not o.cand.dir.is_dir():
+            # 目录没了（别的进程的孤儿清扫、或被人手动清掉）：忘掉这条，回「找不到」，让宿主重新 start
+            with _LOCK:
+                _OPEN.pop(str(convert_id), None)
+                _PREVIEWED.pop(str(convert_id), None)
+            raise ai_convert.ConvertError("convert_not_found", 404)
         return _submit(o, content)
     real, rel, lib, language = _validated_request(root, script, library, source_language)
     original_rel = _original_in_project(root, original)
@@ -297,6 +307,9 @@ def start(
         original_rel=original_rel,
     )
     hooks = hooks or {}
+    # 宿主标记在起跑基线之后写，要并进基线，否则候选树检查会把它当成「改了别的文件」
+    (cand.dir / HOST_MARK).write_bytes(b"")
+    cand.tree_before = ai_figure_edit._tree(cand.dir) or cand.tree_before
     cand.extras["runner"] = hooks.get("runner") or convertrun.make_runner(root, rel)
     cand.extras["cancel"] = threading.Event()
     o = _Open(cand=cand, project=project)

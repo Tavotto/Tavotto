@@ -414,6 +414,18 @@ def _repropose(ctx: Ctx) -> dict:
     )
 
 
+def _restart_convert(ctx: Ctx) -> dict:
+    """候选没了（别的进程清扫 / 已采用或丢弃 / 过期）：重新 start；脚本信息用当次调用带的，没有就写占位（不编造）。"""
+    args = {"mode": "start"}
+    for k in ("project_path", "script", "library", "source_language", "original"):
+        args[k] = ctx.args.get(k) or f"<{k}>"
+    return tool_step(
+        "tavotto_convert",
+        args,
+        "这个转换候选已不在（别的进程清理了、已采用或丢弃、或已过期）：重新 mode=start，再交一次整份新脚本。",
+    )
+
+
 # ----------------------------- 整页排版导出（tavotto_layout_export） -----------------------------
 
 #: 桌面才画得对的对象类别（`drawingreview.unfaithful_reason` 的闭集短码）→ 给人看的词
@@ -470,6 +482,7 @@ def layout_partial_next(files: list) -> dict:
 
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
+    "convert_not_found": _restart_convert,
     "propose_session_expired": _repropose,
     "propose_candidate_unknown": _repropose,
     # 会话没了 / 没法用

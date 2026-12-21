@@ -456,19 +456,23 @@ def test_orphans_from_a_dead_process_are_swept_but_staged_fresh_and_live_ones_ar
     root = ai_convert.CONVERT_DIR
     old = time.time() - converthost.ORPHAN_S - 60
 
-    def orphan(name, age):
+    def orphan(name, age, mark=True):
         d = root / name
         d.mkdir()
         (d / "fig.py").write_bytes(ORIGINAL)
+        if mark:
+            (d / converthost.HOST_MARK).write_bytes(b"")
         os.utime(d, (age, age))
         return d
 
     stale = orphan("aaaaaaaaaaaa", old)
     fresh = orphan("bbbbbbbbbbbb", time.time())
+    desktop = orphan("dddddddddddd", old, mark=False)  # 桌面自己的候选：无标记、无 meta、很旧
     for sid in (live, staged):  # 本进程的、已留存的，哪怕目录很旧也不动
         os.utime(root / sid, (old, old))
     assert converthost.sweep_orphans() == 1
     assert not stale.exists() and fresh.exists()
+    assert desktop.exists()  # 不是宿主开的，不归这里清
     assert (root / live).exists() and (root / staged).exists()
 
 
@@ -479,7 +483,18 @@ def test_a_new_start_sweeps_orphans_left_by_a_killed_process(box):
     ai_convert.CONVERT_DIR.mkdir(parents=True, exist_ok=True)
     stale = ai_convert.CONVERT_DIR / "cccccccccccc"
     stale.mkdir()
+    (stale / converthost.HOST_MARK).write_bytes(b"")
     old = time.time() - converthost.ORPHAN_S - 60
     os.utime(stale, (old, old))
     _start(box)
     assert not stale.exists()
+
+
+def test_a_host_candidate_carries_the_mark_and_the_mark_is_not_a_changed_file(box):
+    sid = _start(box)["convert_id"]
+    assert (ai_convert.CONVERT_DIR / sid / converthost.HOST_MARK).is_file()
+    out = _submit(box, sid, GOOD)
+    assert (
+        out["status"] == converthost.STATUS_READY
+    )  # 标记并进了起跑基线，候选树检查不当它是别的文件
+    assert not any(c["id"] == "candidate.tree" and c.get("reason") for c in out.get("checks", []))

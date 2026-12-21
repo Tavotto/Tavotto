@@ -277,3 +277,27 @@ def test_after_adopt_status_next_opens_the_new_script_not_the_original(figs):
     assert body["status"] == "adopted" and body["script"] == "fig_matplotlib.py"
     assert body["next"]["tool"] == "tavotto_open_figure"
     assert body["next"]["args"]["script_path"].endswith("fig_matplotlib.py")
+
+
+def test_a_candidate_swept_by_another_process_gives_a_clear_error_with_a_next_not_an_exception(
+    figs,
+):
+    """同时开两个编辑器：另一个进程清扫掉了这里还在等 content 的候选，再提交时回包是明确的错误 + next。"""
+    import os
+    import time
+
+    sid = _body(_start(figs))["convert_id"]
+    old = time.time() - converthost.ORPHAN_S - 60
+    os.utime(ai_convert.CONVERT_DIR / sid, (old, old))
+    with converthost._LOCK:  # noqa: SLF001 - 模拟「清扫的是另一个进程」：对它而言本候选不在它的表里
+        saved = dict(converthost._OPEN)  # noqa: SLF001
+        converthost._OPEN.clear()  # noqa: SLF001
+    assert converthost.sweep_orphans() == 1
+    with converthost._LOCK:  # noqa: SLF001
+        converthost._OPEN.update(saved)  # noqa: SLF001
+    assert not (ai_convert.CONVERT_DIR / sid).exists()
+    res = _call("tavotto_convert", {"mode": "start", "convert_id": sid, "content": GOOD})
+    body = _body(res)
+    assert res["isError"] is True and body["code"] == "convert_not_found"
+    assert body["next"]["tool"] == "tavotto_convert" and body["next"]["args"]["mode"] == "start"
+    assert _files(figs) == {"fig.py": ORIGINAL, "out.png": PNG}

@@ -9960,10 +9960,12 @@ CONVERT_MODES = ("start", "status", "adopt", "discard")
 #: convert_id -> 项目目录：status / adopt / discard 可以不再带 project_path；每次调用前按**当前**授权根重新核
 _CONVERT_PROJECTS: dict[str, str] = {}
 MAX_CONVERT_PROJECTS = 32
+#: 候选已不在（引擎抛出，本模块只转述）；`nextstep` 给它「重新 start」的下一步，错误码守卫靠这个常量认得它
+CONVERT_NOT_FOUND = "convert_not_found"
 #: 引擎稳定码 -> 给宿主看的一句话（码本身进结构化字段；没列的码只回码）
 _CONVERT_TEXT = {
     "convert_disabled": "「转成可编辑」被用户或安装关掉了，不是 Agent 能改的。",
-    "convert_not_found": "没有这个转换候选（id 不对、不是这个项目的、已采用或丢弃、已过期）；重新 mode=start。",
+    CONVERT_NOT_FOUND: "没有这个转换候选（id 不对、不是这个项目的、已采用或丢弃、已过期）；重新 mode=start。",
     "convert_not_ready": "这个候选还没通过校验，没有可采用的；带 convert_id 与 content 再交一次。",
     "convert_attempts_exhausted": "这个候选的提交次数用完了，已丢弃；要继续就重新 mode=start。",
     "convert_source_changed": "原脚本在转换期间被改过，候选已经对不上；重新 mode=start。",
@@ -10001,8 +10003,10 @@ def _require_convert_host():
     return _optional_engine("converthost")
 
 
-def _convert_error(exc: Exception) -> BridgeError:
+def _convert_error(exc: Exception, convert_id: object = None) -> BridgeError:
     code = str(getattr(exc, "code", "") or "convert_failed")
+    if code == CONVERT_NOT_FOUND and isinstance(convert_id, str):
+        _CONVERT_PROJECTS.pop(convert_id, None)  # 候选已不在：别再替它记着项目目录
     text = _CONVERT_TEXT.get(code) or {
         "bad_arguments": "参数不对：python 脚本要 .py 加 library，R / MATLAB 不给 library；content 必须是字符串。",
     }.get(code, "转成可编辑没有成功。")
@@ -10080,7 +10084,7 @@ def convert_session(
             else:
                 out = ch.discard(project_root=project, convert_id=convert_id)
     except (ch.ConvertHostError, ch.ai_convert.ConvertError) as exc:
-        raise _convert_error(exc) from exc
+        raise _convert_error(exc, convert_id) from exc
     sid = out.get("convert_id")
     if isinstance(sid, str):
         if out.get("status") in ("adopted", "discarded"):
