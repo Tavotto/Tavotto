@@ -35,6 +35,13 @@ function launchCommand(offline = false, planModel?: string, dataChatModel = fals
   }
 }
 
+/** 像素对照要和实际重画共用解释器。源码启动时 PATH 上的 python3 可能是另一版 Matplotlib。
+ * 测打包产物时保留外部夹具的解释器选择，绝不把应用可执行文件当成 Python。 */
+export function figurePython(): string {
+  return process.env.TAVOTTO_WORKER_PYTHON || process.env.TAVOTTO_PYTHON ||
+    (process.env.TAVOTTO_EXE ? (process.platform === 'win32' ? 'python' : 'python3') : launchCommand().cmd)
+}
+
 export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer()
