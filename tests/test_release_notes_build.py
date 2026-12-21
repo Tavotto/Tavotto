@@ -258,6 +258,11 @@ def test_real_pending_fragments_parse(tmp_path):
     """真实片段走一遍 collect + build（在副本上），生成物要能产出。"""
     d = tmp_path / "rn"
     shutil.copytree(B.NOTES_DIR / "unreleased", d / "unreleased")
+    # 过渡期树上容着的旧片段 collect 不收（发版人改成 v2 才收），这里同样跳过，
+    # 否则一个带旧片段的 PR 进合并队列就会让这条用例红。
+    for f in (d / "unreleased").glob("*.md"):
+        if f.name not in B.FRAGMENT_IGNORED and B.is_legacy_fragment(f.read_text(encoding="utf-8")):
+            f.unlink()
     if len(list((d / "unreleased").glob("*.md"))) <= 1:
         pytest.skip("当前没有待发片段")
     B.cmd_collect("v9.9.9", d)
@@ -265,3 +270,27 @@ def test_real_pending_fragments_parse(tmp_path):
     intro.write_text(INTRO.format(hl=""), encoding="utf-8")
     out = B.generate("v9.9.9", d)
     assert all(text.strip() for text in out.values())
+
+
+def test_real_pending_fragments_parse_tolerates_legacy(tmp_path, monkeypatch):
+    """树上容着的旧片段不让真实片段用例红（合并队列过渡期）。"""
+    src = tmp_path / "src"
+    shutil.copytree(B.NOTES_DIR / "unreleased", src / "unreleased")
+    (src / "unreleased" / "zz-legacy.md").write_text(
+        "## Old style\n\nEnglish only.\n", encoding="utf-8"
+    )
+    (src / "unreleased" / "zz-new.md").write_text(frag(), encoding="utf-8")
+    monkeypatch.setattr(B, "NOTES_DIR", src)
+    test_real_pending_fragments_parse(tmp_path / "work")
+
+
+def test_release_dir_without_intro_is_reported(notes):
+    """intro.yml 被删的版本仍要被检查：报缺来源，不悄悄跳过。"""
+    (notes / "unreleased" / "a.md").write_text(frag(), encoding="utf-8")
+    B.cmd_collect("v9.9.9", notes)
+    (notes / "v9.9.9" / "intro.yml").write_text(INTRO.format(hl=""), encoding="utf-8")
+    B.cmd_build("v9.9.9", notes)
+    assert B.check(notes) == []
+    (notes / "v9.9.9" / "intro.yml").unlink()
+    problems = B.check(notes)
+    assert any("intro.yml" in p for p in problems), problems

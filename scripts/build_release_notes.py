@@ -356,11 +356,9 @@ def cmd_build(tag: str, notes_dir: Path = NOTES_DIR) -> int:
 
 
 def release_dirs(notes_dir: Path = NOTES_DIR) -> list[str]:
-    return sorted(
-        d.name
-        for d in notes_dir.iterdir()
-        if d.is_dir() and TAG_RE.match(d.name) and (d / "intro.yml").exists()
-    )
+    # 不按 intro.yml 是否存在筛：intro.yml 被误删时这一版必须报「缺来源」，
+    # 而不是悄悄退出一致性检查（生成物随后被手改也没人发现，M-24）。
+    return sorted(d.name for d in notes_dir.iterdir() if d.is_dir() and TAG_RE.match(d.name))
 
 
 def is_legacy_fragment(text: str) -> bool:
