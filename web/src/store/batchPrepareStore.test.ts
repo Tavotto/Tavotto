@@ -260,6 +260,43 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     expect(useWorkspaceStore.getState().mode).toBe('layout')
   })
 
+  it('批量期间不切模式：第一张落地时不闪进单图编辑；批量结束按最终图数定（m2）', async () => {
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+    // 一张图落地、另一张还在生成：不进单图编辑
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    finish('b.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(2)
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+  })
+
+  it('批量结束时只落了一张：此时才按图数进单图编辑（m2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+  })
+
+  it('脚本要运行参数：算「需要处理」，不算「未能生成」；一张都没成功时说「暂未添加图」（n5）', async () => {
+    forced.state = 'needs_args'
+    onOpen['a.py'] = (sc) =>
+      setEntry(sc, { ...entryOf(sc, 'failed'), report: { ...report(sc, 'failed'), outcome: { kind: 'failed', code: 'script_needs_arguments' } } } as unknown as PrepEntry)
+    start(['a.py'])
+    await ready()
+    expect(itemState('a.py')).toBe('attention')
+    expect(status().status).toMatchObject({ key: 'stage.batchNoneWhy', values: { done: 0, count: 1, reason: 'args' } })
+    // 只有一张卡住：动作写「去处理」
+    expect(status().statusAction).toMatchObject({ label: expect.objectContaining({ key: "stage.batchHandle" }) })
+  })
+
   it('同一次尝试只落一次；发起前就已经跑完的旧结果不算这次的', async () => {
     // 旧结果：条目里已有 completed + 有图的报告（上次的运行），这次点击发起后还没出新结果
     setEntry('a.py', entryOf('a.py', 'done'))
@@ -349,7 +386,8 @@ describe('服务端活动意图上限（409 preparation_run_intent_limit）', ()
     expect(items.every((i) => i.state === 'attention')).toBe(true)
     expect(useBatchPrepareStore.getState().active).toBe(false)
     // 状态行说的数与项数对得上：已添加 0 张、40 个需要处理（它们没有运行失败，不算「未能生成」）
-    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 0, failed: 0, count: 40 } })
+    // 一张都没成功：说「暂未添加图」（原因各异或认不出，不带原因）
+    expect(status().status).toMatchObject({ key: 'stage.batchNone', values: { done: 0, failed: 0, count: 40 } })
     serverLimit = Infinity
   })
 })

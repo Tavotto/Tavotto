@@ -10192,8 +10192,9 @@ export default interface Resources {
       "addFigure": "添加图",
       "backToCanvas": "返回画布",
       "batchAttentionWhy_other": "已添加 {{done}} 张图，另有 {{count}} 张$t(stage.batchWhy.{{reason}})",
-      "batchAttention_other": "已添加 {{done}} 张图，{{count}} 张需要处理",
+      "batchAttention_other": "已添加 {{done}} 张图，另有 {{count}} 张需要处理",
       "batchDone_other": "已添加 {{count}} 张图",
+      "batchHandle": "去处理",
       "batchHistory_other": "添加 {{count}} 张图",
       "batchItem": {
         "attention": "需要处理",
@@ -10201,11 +10202,13 @@ export default interface Resources {
         "queued": "排队中",
         "running": "生成中…"
       },
+      "batchNoneWhy_other": "暂未添加图，有 {{count}} 张$t(stage.batchWhy.{{reason}})",
+      "batchNone_other": "暂未添加图，有 {{count}} 张需要处理",
       "batchPartial": "已添加 {{done}} 张图，{{failed}} 张未能生成",
       "batchPartialAttentionWhy_other": "已添加 {{done}} 张图，{{failed}} 张未能生成，另有 {{count}} 张$t(stage.batchWhy.{{reason}})",
       "batchPartialAttention_other": "已添加 {{done}} 张图，{{failed}} 张未能生成，{{count}} 张需要处理",
-      "batchProgressDone_other": "已放入 {{done}} 张，还有 {{count}} 张正在生成…",
-      "batchProgress_other": "正在生成 {{count}} 张图…",
+      "batchProgressDone_other": "已放入 {{done}} 张图，其余 {{count}} 张正在生成…",
+      "batchProgress_other": "正在生成 {{count}} 张图，请稍候…",
       "batchView": "查看",
       "batchWhy": {
         "args": "需要先填写运行参数",
@@ -10241,6 +10244,7 @@ export default interface Resources {
       "welcomeMore_other": "以及另外 {{count}} 张",
       "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
+      "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"
     },
     "status": {

@@ -38,13 +38,15 @@ import {
   endedWithoutEdit,
   finishedWithFigures,
   isLivePhase,
+  missingArgsFor,
   scriptTarget,
   setPrepOwnerCheck,
   useProjectPreparationStore,
   type PrepEntry,
 } from '@/store/projectPreparationStore'
 import { useUiStore } from '@/store/uiStore'
-import { addRuntimePanelToCanvas, useWorkspaceStore } from '@/store/workspace'
+import { addRuntimePanelToCanvas, settleMode, useWorkspaceStore } from '@/store/workspace'
+import { setModeSettleHold } from '@/store/workspaceStore'
 import { prepView } from '@/lib/preparationText'
 import type { CapturedFigureDescriptor, PreparationReport } from '@/lib/api'
 import type { HistoryEntry } from '@/store/documentStore'
@@ -152,6 +154,8 @@ export function verdictOf(e: PrepEntry | undefined, baseKey: string | null): Bat
   if (e.rejection?.code === 'preparation_run_intent_limit') return 'limited'
   if (!r) return e.pending || e.connection === 'lost' ? 'running' : 'attention'
   // 先看有没有走到头：脚本出错收场后意图的状态仍是 `launched`（真机：`action_required` + `failed/script_error`），不能被当成还在跑
+  // 脚本要运行参数：不是跑坏了，是要用户先填——归「需要处理」，不算「未能生成」
+  if (r.outcome.kind === 'failed' && r.outcome.code === 'script_needs_arguments') return 'attention'
   if (!e.pending && endedWithoutEdit(r)) return 'failed'
   const intent = r.intent?.status
   if (intent === 'active' || intent === 'launched') return r.intent?.waiting_on ? 'attention' : 'running'
@@ -214,7 +218,14 @@ function attentionReason(it: BatchItem): string | null {
   const e = useProjectPreparationStore.getState().entries[it.key]
   if (!e) return null
   try {
-    const state = prepView(e, { argsChanged: false, editReady: false, missingArgs: null }).state
+    // 与 `armIfReady` 同一口径：还差几个必填参数由前端按参数表单判（报告里没有这一项），所以卡上是「要填参数」、报告看起来却是「可以运行」
+    let missingArgs: number | null = null
+    try {
+      missingArgs = 'id' in e.target ? null : missingArgsFor(e, e.target.argv ?? [])
+    } catch {
+      /* 读不出参数表单就当没有：状态行只给数目 */
+    }
+    const state = prepView(e, { argsChanged: false, editReady: false, missingArgs }).state
     return ATTENTION_REASON[state] ?? null
   } catch {
     return null
@@ -236,6 +247,7 @@ function report(run: BatchRun): void {
   const failed = run.items.filter((it) => it.state === 'failed').length
   const attention = run.items.filter((it) => it.state === 'attention').length
   const missed = run.items.find((it) => it.state === 'failed' || it.state === 'attention')
+  const missedCount = failed + attention
   if (todo > 0) {
     // 已有图落进画布之后再说「已放入 N 张」：让人看出是在往前走，而不是卡住
     const key = added > 0 ? 'stage.batchProgressDone' : 'stage.batchProgress'
@@ -250,13 +262,15 @@ function report(run: BatchRun): void {
     const reason = attention > 0 ? sharedAttentionReason(run.items.filter((it) => it.state === 'attention')) : null
     const base =
       failed > 0 && attention > 0 ? 'stage.batchPartialAttention' : attention > 0 ? 'stage.batchAttention' : 'stage.batchPartial'
-    // 有原因的版本是另一句话（「……，另有 N 张需要先安装组件」），不是在原句后面拼：各语言语序不同
-    const key = reason ? `${base}Why` : base
+    // 一张都没成功（也没有出错的）：说「暂未添加图」，不说「已添加 0 张图」。有原因的版本是另一句话，不是在原句后面拼：各语言语序不同
+    const none = added === 0 && failed === 0 && attention > 0
+    const key = none ? (reason ? 'stage.batchNoneWhy' : 'stage.batchNone') : reason ? `${base}Why` : base
     const values = reason ? { done: added, failed, count: attention, reason } : { done: added, failed, count: attention }
     ui.setStatus(msg(key, values, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
       action: {
-        label: msg('stage.batchView', undefined, 'workspace'),
+        // 只有一张卡住（需要处理或出错）：「去处理」；不止一张：「查看」
+        label: msg(missedCount === 1 ? 'stage.batchHandle' : 'stage.batchView', undefined, 'workspace'),
         // 「查看」= 打开第一个需要处理或出错的脚本的准备卡（只读检查，不运行）
         run: () => {
           if (!guard?.still()) return
@@ -608,6 +622,9 @@ function begin(run: BatchRun, item: BatchItem): void {
     })
 }
 
+// 批量生成期间不按图数切模式（第一张落地时会闪进单图编辑）；结束时按最终图数对一次
+setModeSettleHold(() => useBatchPrepareStore.getState().active)
+
 export const useBatchPrepareStore = create<BatchState>((set, get) => ({
   run: null,
   active: false,
@@ -663,3 +680,7 @@ export const useBatchPrepareStore = create<BatchState>((set, get) => ({
     guard = null
   },
 }))
+
+useBatchPrepareStore.subscribe((s, prev) => {
+  if (prev.active && !s.active) settleMode()
+})

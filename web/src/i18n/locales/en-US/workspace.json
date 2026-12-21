@@ -983,8 +983,9 @@
     "welcomeMore_one": "and {{count}} more",
     "welcomeMore_other": "and {{count}} more",
     "pendingFigure": "Generated when added",
-    "batchProgress_one": "Generating {{count}} figure…",
-    "batchProgress_other": "Generating {{count}} figures…",
+    "welcomePendingNote": "Selected figures are generated and placed on the canvas when added.",
+    "batchProgress_one": "Generating {{count}} figure, please wait…",
+    "batchProgress_other": "Generating {{count}} figures, please wait…",
     "batchProgressDone_one": "{{done}} placed; {{count}} more generating…",
     "batchProgressDone_other": "{{done}} placed; {{count}} more generating…",
     "batchItem": {
@@ -1011,6 +1012,11 @@
       "data": "confirm the data location",
       "confirm": "confirm how to run the script"
     },
+    "batchNone_one": "None added yet; {{count}} needs attention",
+    "batchNone_other": "None added yet; {{count}} need attention",
+    "batchNoneWhy_one": "None added yet; {{count}} needs attention: $t(stage.batchWhy.{{reason}})",
+    "batchNoneWhy_other": "None added yet; {{count}} need attention: $t(stage.batchWhy.{{reason}})",
+    "batchHandle": "Resolve",
     "batchPartialAttention_other": "{{done}} added; {{failed}} could not be generated; {{count}} need attention",
     "batchView": "View",
     "batchHistory_one": "Add {{count}} figure",
