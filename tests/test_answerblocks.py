@@ -315,3 +315,85 @@ def test_colormaps_switch_is_on_unless_explicitly_false(monkeypatch):
         cfg = {"ai": {} if blocks is None else {"answer_blocks": blocks}}
         monkeypatch.setattr(ab.config, "load", lambda cfg=cfg: cfg)
         assert ab.colormaps_enabled() is want
+
+
+def test_point_keeps_only_gids_in_the_element_table():
+    """指向元素（第二期）：gid 只认当前元素表里的；编的去掉 gid、计入 dropped，那一行照常留着；开关关着一律不带 gid。"""
+    raw = {
+        "lead": "两处要改。",
+        "main": {
+            "kind": "checks",
+            "items": [
+                {"label": "图例", "value": "压住数据", "status": "warn", "gid": "legend0"},
+                {"label": "刻度", "value": "6 pt", "status": "warn", "gid": "made_up"},
+            ],
+        },
+    }
+    out, _md, dropped = ab.clean(raw, point=True, gids={"legend0", "ax0"})
+    assert [c.get("gid") for c in out["main"]["items"]] == ["legend0", None]
+    assert dropped == ["gid:made_up"]
+    off, _, dropped_off = ab.clean(raw, point=False, gids={"legend0"})
+    assert all("gid" not in c for c in off["main"]["items"]) and dropped_off == []
+    opts = {
+        "lead": "移走图例。",
+        "main": {
+            "kind": "options",
+            "items": [{"title": "移到左上", "detail": "", "gid": "legend0"}],
+        },
+    }
+    o, _, _ = ab.clean(opts, point=True, gids={"legend0"})
+    assert o["main"]["items"][0]["gid"] == "legend0"
+
+
+def test_tune_keeps_numbers_and_says_them_in_markdown():
+    raw = {
+        "lead": "刻度字号偏小。",
+        "main": {
+            "kind": "tune",
+            "items": [
+                {"label": "刻度字号", "unit": "pt", "from": 6, "to": 7, "sample": "text"},
+                {"label": "线宽", "unit": "furlong", "to": 1.25, "sample": "dots"},
+                {"label": "坏的", "to": "七"},
+            ],
+            "say": "按这些数值改",
+        },
+    }
+    out, md, _ = ab.clean(raw, tune=True)
+    assert out["main"] == {
+        "kind": "tune",
+        "items": [
+            {"label": "刻度字号", "to": 7.0, "unit": "pt", "from": 6.0, "sample": "text"},
+            {"label": "线宽", "to": 1.25, "unit": ""},
+        ],
+        "say": "按这些数值改",
+    }
+    assert "**刻度字号**：6 pt → 7 pt" in md and "**线宽**：1.25" in md
+    off, _, _ = ab.clean(raw, tune=False)
+    assert "main" not in off
+
+
+def test_sketch_only_known_ids_only_with_text():
+    text = {
+        "lead": "SD 看个体、SEM 看均值。",
+        "main": {"kind": "text", "text": "SEM = SD/√n。"},
+        "sketch": "sd-sem",
+    }
+    assert ab.clean(text, sketch=True)[0]["sketch"] == "sd-sem"
+    assert "sketch" not in ab.clean(text, sketch=False)[0]
+    assert "sketch" not in ab.clean({**text, "sketch": "made-up"}, sketch=True)[0]
+    checks = {
+        "lead": "x",
+        "main": {"kind": "checks", "items": [{"label": "a", "value": "b"}]},
+        "sketch": "sd-sem",
+    }
+    assert "sketch" not in ab.clean(checks, sketch=True)[0]
+
+
+def test_phase2_rules_appear_only_with_their_switches(monkeypatch):
+    base = ab.prompt_rules(colormaps=True)
+    for name, needle in (("point", "指向元素"), ("tune", "`tune`"), ("sketch", "示意图")):
+        assert needle not in base
+        monkeypatch.setattr(
+            ab.config, "load", lambda name=name: {"ai": {"answer_blocks": {name: True}}}
+        )
+        assert needle in ab.prompt_rules(colormaps=True)

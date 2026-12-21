@@ -32,6 +32,14 @@ COLORMAPS = {
 }
 assert set(COLORMAPS) <= set(colorscale.CMAPS)
 MAX_COLORMAPS = 3
+#: 第二期其余三件（ADR 0245 第五节，Desk c-d86db9cb3c）：各自单独开关，评测达标前默认关
+SUB_DEFAULTS = {"colormaps": True, "point": False, "tune": False, "sketch": False}
+TUNE_KIND = "tune"
+TUNE_UNITS = ("pt", "mm", "")
+TUNE_SAMPLES = ("text", "line")
+MAX_TUNE = 4
+#: 预画好的示意图（前端 `answerSketches.tsx`）：模型只挑 id
+SKETCHES = ("sd-sem", "linear-log")
 STATUSES = ("ok", "warn", "fail")
 # 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
 # 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
@@ -71,11 +79,65 @@ def _why(it: dict) -> str:
     return "；".join(p for p in parts if p)
 
 
-def colormaps_enabled() -> bool:
-    """色带这一种结构块的开关（`ai.answer_blocks.colormaps`）：12-21 起**默认开**（维护者「都可以开始做」），只有显式 `False` 才关；每次现读配置。"""
+def sub_enabled(name: str) -> bool:
+    """第二期各件的开关 `ai.answer_blocks.<name>`：默认开的只有显式 `False` 才关，默认关的只认布尔 `True`；每次现读配置。"""
     ai = config.load().get("ai")
     blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
-    return not (isinstance(blocks, dict) and blocks.get("colormaps") is False)
+    v = blocks.get(name) if isinstance(blocks, dict) else None
+    return v is not False if SUB_DEFAULTS[name] else v is True
+
+
+def colormaps_enabled() -> bool:
+    """色带（`ai.answer_blocks.colormaps`）：12-21 起**默认开**（维护者「都可以开始做」），只有显式 `False` 才关。"""
+    return sub_enabled("colormaps")
+
+
+def _num(v: object) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return round(f, 3) if f == f and abs(f) < 1e6 else None
+
+
+def _tune(raw: object) -> dict | None:
+    """可调数值：每项一个数（`to`，建议值）+ 可选现值 `from`；单位 / 样字只认已知的，不认识的去掉不丢行。"""
+    if not isinstance(raw, dict):
+        return None
+    items = []
+    for it in _list(raw.get("items")):
+        if len(items) >= MAX_TUNE:
+            break
+        if not isinstance(it, dict):
+            continue
+        label = _s(it.get("label"), MAX_LABEL)
+        to = _num(it.get("to"))
+        if not label or to is None:
+            continue
+        row: dict = {
+            "label": label,
+            "to": to,
+            "unit": it.get("unit") if it.get("unit") in TUNE_UNITS else "",
+        }
+        frm = _num(it.get("from"))
+        if frm is not None:
+            row["from"] = frm
+        if it.get("sample") in TUNE_SAMPLES:
+            row["sample"] = it["sample"]
+        items.append(row)
+    if not items:
+        return None
+    return {"items": items, "say": _s(raw.get("say"), MAX_SAY)}
+
+
+def _point(row: dict, it: dict, gids: frozenset[str] | None, dropped: list[str]) -> None:
+    """指向元素：模型给的 gid 只认当前元素表里的；编的去掉 gid（计入 dropped），这一行照常留着。"""
+    gid = it.get("gid")
+    if not isinstance(gid, str) or not gid:
+        return
+    if gids is not None and gid in gids:
+        row["gid"] = gid
+    else:
+        dropped.append(_s("gid:" + gid, 64))
 
 
 def _colormaps(raw: object, dropped: list[str]) -> list[dict]:
@@ -124,7 +186,9 @@ def _first_true(items: list[dict]) -> None:
             seen = True
 
 
-def _checks(raw: object) -> list[dict]:
+def _checks(
+    raw: object, gids: frozenset[str] | None = None, dropped: list[str] | None = None
+) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_CHECKS]:
         if not isinstance(it, dict):
@@ -139,11 +203,15 @@ def _checks(raw: object) -> list[dict]:
         hint = _s(it.get("hint"), MAX_HINT)
         if hint:
             row["hint"] = hint
+        if dropped is not None:
+            _point(row, it, gids, dropped)
         out.append(row)
     return out
 
 
-def _options(raw: object) -> list[dict]:
+def _options(
+    raw: object, gids: frozenset[str] | None = None, dropped: list[str] | None = None
+) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
         if not isinstance(it, dict):
@@ -155,6 +223,8 @@ def _options(raw: object) -> list[dict]:
         row: dict = {"title": title, "detail": detail, "say": _s(it.get("say"), MAX_SAY) or title}
         if it.get("recommended") is True:
             row["recommended"] = True
+        if dropped is not None:
+            _point(row, it, gids, dropped)
         out.append(row)
     _first_true(out)
     return out
@@ -229,8 +299,17 @@ def _next(raw: object) -> list[dict]:
     return out
 
 
-def clean(raw: object, colormaps: bool | None = None) -> tuple[dict | None, str, list[str]]:
-    """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id)`。`colormaps` 缺省 = 现读开关。
+def clean(
+    raw: object,
+    colormaps: bool | None = None,
+    *,
+    gids: frozenset[str] | set[str] | None = None,
+    point: bool | None = None,
+    tune: bool | None = None,
+    sketch: bool | None = None,
+) -> tuple[dict | None, str, list[str]]:
+    """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
+    `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
 
     结构块至少要有一句结论或一块主体，否则 None（调用方退回模型的 `reply`）。结论缺了、主体在：用主体的第一句顶上，不编字。"""
     dropped: list[str] = []
@@ -243,18 +322,27 @@ def clean(raw: object, colormaps: bool | None = None) -> tuple[dict | None, str,
     main = raw.get("main")
     if colormaps is None:
         colormaps = colormaps_enabled()
-    if colormaps and isinstance(main, dict) and main.get("kind") == COLORMAPS_KIND:
+    point = sub_enabled("point") if point is None else point
+    tune = sub_enabled("tune") if tune is None else tune
+    sketch = sub_enabled("sketch") if sketch is None else sketch
+    pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
+    gset = frozenset(gids) if gids is not None else None
+    if tune and isinstance(main, dict) and main.get("kind") == TUNE_KIND:
+        t = _tune(main)
+        if t:
+            out["main"] = {"kind": TUNE_KIND, **t}
+    elif colormaps and isinstance(main, dict) and main.get("kind") == COLORMAPS_KIND:
         items = _colormaps(main.get("items"), dropped)
         if items:
             out["main"] = {"kind": COLORMAPS_KIND, "items": items}
     elif isinstance(main, dict) and main.get("kind") in KINDS:
         kind = main["kind"]
         if kind == "checks":
-            items = _checks(main.get("items"))
+            items = _checks(main.get("items"), gset, pd)
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "options":
-            items = _options(main.get("items"))
+            items = _options(main.get("items"), gset, pd)
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "palettes":
@@ -285,7 +373,14 @@ def clean(raw: object, colormaps: bool | None = None) -> tuple[dict | None, str,
     note = _s(raw.get("note"), MAX_NOTE)
     if note:
         out["note"] = note
+    sk = raw.get("sketch")
+    if sketch and sk in SKETCHES and out.get("main", {}).get("kind", "text") == "text":
+        out["sketch"] = sk  # 只是插图：解释文字照常在 text 里，Markdown 不另写
     return out, to_markdown(out), dropped
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
 _SENTENCE_END = re.compile(r"[。！？!?](?=\s|$)|[。！？]")
@@ -329,6 +424,11 @@ def to_markdown(a: dict) -> str:
         for i, p in enumerate(main["items"], 1):
             rec = "（推荐）" if p.get("recommended") else ""
             lines.append(f"{i}. **{p['name']}**{rec}：{p['why']}".rstrip("："))
+    elif kind == TUNE_KIND:
+        for t in main["items"]:
+            u = f" {t['unit']}" if t["unit"] else ""
+            fr = f"{_fmt(t['from'])}{u} → " if "from" in t else ""
+            lines.append(f"- **{t['label']}**：{fr}{_fmt(t['to'])}{u}")
     elif kind == COLORMAPS_KIND:
         for i, c in enumerate(main["items"], 1):
             rec = "（推荐）" if c.get("recommended") else ""
@@ -378,6 +478,23 @@ COLORMAPS_RULE = (
 )
 
 
+POINT_RULE = (
+    "- "
+    + '指向元素：`checks` 的每一项、`options` 的每一个方案，说的是图里某一个元素时，加 `"gid"`（只能取 `<elements>` 表里的 gid），用户把鼠标停在这一行上，画布会把它框出来；说的是整张图、多个元素或拿不准时不写。'
+    + "\n"
+)
+TUNE_RULE = (
+    "- "
+    + '`tune`——建议把一两个数值改成多少、用户可能想自己再调时（字号、线宽、点的大小）：`{"kind": "tune", "items": [{"label": 名称（≤ 10 字）, "unit": "pt" | "mm" | "", "from": 图里的现值, "to": 建议值, "sample": "text"（字号）| "line"（线宽）| 省略}], "say": 用户点「确定」时替用户说的话（调好的值会接在后面）}`，至多 4 项。只有一个确定改法、不需要再调时仍用 `options`。'
+    + "\n"
+)
+SKETCH_RULE = (
+    "- "
+    + '示意图：`main` 为 `text` 的概念题，讲的正是下面之一时，加 `"sketch": 示意图 id`，界面在解释下面画一张预画好的示意图：`sd-sem`（SD 与 SEM 的区别）、`linear-log`（线性轴与对数轴的区别）。其余不写。'
+    + "\n"
+)
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -387,4 +504,9 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         seq = "、".join(k for k, v in COLORMAPS.items() if v == "sequential")
         div = "、".join(k for k, v in COLORMAPS.items() if v == "diverging")
         extra = COLORMAPS_RULE.replace("<SEQ>", seq).replace("<DIV>", div)
+    # 第二期其余三件：各自开关开着才加（关着时与之前逐字节相同）
+    extra += (TUNE_RULE if sub_enabled("tune") else "") + (
+        POINT_RULE if sub_enabled("point") else ""
+    )
+    extra += SKETCH_RULE if sub_enabled("sketch") else ""
     return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
