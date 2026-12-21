@@ -621,7 +621,11 @@ def commit(
 def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
     回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。"""
-    return write_document(project, name, lay, lambda doc: mutate(_canvas(doc, canvas_id)))
+
+    def build(doc: dict) -> None:
+        mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
+
+    return write_document(project, name, lay, build)
 
 
 def write_document(
