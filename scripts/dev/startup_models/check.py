@@ -332,6 +332,36 @@ def cases():
     ]:
         yield "MountedEdit", tag, base | change, inv, "Settled", result
     base = dict(
+        Exclusive=True,
+        HoldForRollback=True,
+        RemoveFailed=True,
+        NeedPair=True,
+        CheckSequence=True,
+        KeepPublished=True,
+        Rescan=True,
+        Limit=2,
+        Complete=True,
+        OnlyCleanStart=False,
+    )
+    inv = "CompletePair KeepPrior ReaderSafe RefuseInconsistent Bound Final"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        (
+            "unlocked-cleanup-after-name-reuse",
+            dict(Exclusive=False, HoldForRollback=False, OnlyCleanStart=True),
+            "CompletePair",
+        ),
+        ("reuse-occupied", dict(Exclusive=False), "ReaderSafe"),
+        ("publish-svg-only", dict(NeedPair=False), "CompletePair"),
+        ("trust-backward-sequence", dict(CheckSequence=False), "RefuseInconsistent"),
+        ("drop-old-on-failure", dict(KeepPublished=False), "KeepPrior"),
+        ("never-rescan", dict(Rescan=False), "Final"),
+        ("retry-without-bound", dict(Limit=3), "Bound"),
+        ("stalled-rollback", dict(RemoveFailed=False), "Settled"),
+        ("stalled-commit", dict(Complete=False), "Settled"),
+    ]:
+        yield "PreviewPublication", tag, base | change, inv, "Settled", result
+    base = dict(
         HeaderDeadline=True,
         BodyDeadline=True,
         StopAtTwo=True,

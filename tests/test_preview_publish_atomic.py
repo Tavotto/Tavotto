@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -832,6 +833,108 @@ def test_a_concurrent_reader_never_sees_a_half_generation(tmp_path):
     assert not t.is_alive()
     assert reads[0] > 0
     assert torn == [], f"读到了半套结果: {torn[:3]}"
+
+
+def test_ledger_replaced_before_interruption_keeps_the_committed_files(tmp_path, monkeypatch):
+    _publish(tmp_path, "fig", svg=b"first")
+    write = figcapture._write_preview_ledger
+
+    def interrupted(out, data):
+        write(out, data)
+        raise InterruptedError("after replace")
+
+    monkeypatch.setattr(figcapture, "_write_preview_ledger", interrupted)
+    with pytest.raises(InterruptedError, match="after replace"):
+        _publish(tmp_path, "fig", svg=b"next", manifest={"gen": 2})
+    # The failure is reported but readers already saw the new pointer.
+    seq, svg, man = figcapture.usable_preview_generation(tmp_path, "fig")
+    assert seq == 2 and Path(svg).read_bytes() == b"next"
+    assert json.loads(Path(man).read_bytes()) == {"gen": 2}
+
+
+def test_failed_publish_cannot_remove_the_next_owners_generation(tmp_path, monkeypatch):
+    """Run the next publisher immediately after the failed one releases its lock."""
+    first = _publish(tmp_path, "fig", svg=b"original")
+    lock, write = figcapture._ledger_lock, figcapture._write_preview_ledger
+    published = []
+
+    def fail_once(out, ledger):
+        monkeypatch.setattr(figcapture, "_write_preview_ledger", write)
+        raise OSError("interrupted ledger commit")
+
+    @contextmanager
+    def interleave(out):
+        try:
+            with lock(out):
+                yield
+        except OSError:
+            monkeypatch.setattr(figcapture, "_ledger_lock", lock)
+            assert figcapture.usable_preview_generation(out, "fig")[0] == first
+            seq = _publish(out, "fig", svg=b"latest", manifest={"version": 3})
+            published.append(seq)
+            assert figcapture.published_preview_stems(out) == ["fig"]
+            raise
+
+    monkeypatch.setattr(figcapture, "_ledger_lock", interleave)
+    monkeypatch.setattr(figcapture, "_write_preview_ledger", fail_once)
+    with pytest.raises(OSError, match="interrupted ledger commit"):
+        _publish(tmp_path, "fig", svg=b"failed")
+    seq, svg, man = figcapture.usable_preview_generation(tmp_path, "fig")
+    assert published == [seq] and seq > first
+    assert Path(svg).read_bytes() == b"latest"
+    assert json.loads(Path(man).read_bytes()) == {"version": 3}
+
+
+@pytest.mark.parametrize("missing", [True, False], ids=["lost-ledger", "interrupted-before-commit"])
+def test_occupied_generation_survives_a_new_publish(tmp_path, missing):
+    first = _publish(tmp_path, "fig", svg=b"initial")
+    old = figcapture.usable_preview_generation(tmp_path, "fig")
+    if missing:
+        (tmp_path / figcapture.PREVIEW_LEDGER).unlink()
+    # On recovery there can be more than one generation still on disk.
+    reserved = Path(figcapture.preview_generation_dir(tmp_path, first + 1))
+    reserved.mkdir()
+    keep = reserved / "earlier.svg"
+    keep.write_bytes(b"earlier")
+    new = _publish(tmp_path, "fig", svg=b"latest")
+    assert new > first + 1
+    assert Path(old[1]).read_bytes() == b"initial"
+    assert keep.read_bytes() == b"earlier"
+    assert Path(figcapture.usable_preview_generation(tmp_path, "fig")[1]).read_bytes() == b"latest"
+
+
+def test_inconsistent_preview_sequence_is_not_a_license_to_replace_another_stem(tmp_path):
+    _publish(tmp_path, "a", svg=b"initial")
+    seq = _publish(tmp_path, "b", svg=b"retain")
+    _, prior_svg, prior_man = figcapture.usable_preview_generation(tmp_path, "b")
+    ledger = tmp_path / figcapture.PREVIEW_LEDGER
+    corrupt = json.loads(ledger.read_bytes())
+    corrupt["seq"] = seq - 1
+    ledger.write_text(json.dumps(corrupt), encoding="utf-8")
+    before = [p.read_bytes() for p in (ledger, Path(prior_svg), Path(prior_man))]
+    with pytest.raises(figcapture.PreviewLedgerUnreadable):
+        _publish(tmp_path, "a", svg=b"replacement")
+    assert [p.read_bytes() for p in (ledger, Path(prior_svg), Path(prior_man))] == before
+
+
+def test_persistent_generation_collision_is_bounded_and_keeps_the_last_pair(tmp_path, monkeypatch):
+    _publish(tmp_path, "a", svg=b"initial")
+    before = figcapture.usable_preview_generation(tmp_path, "a")
+    mkdir = os.mkdir
+    attempts = []
+
+    def busy(name, *args, **kwargs):
+        if Path(name).name.startswith(figcapture.GENERATION_DIR_PREFIX):
+            attempts.append(name)
+            assert len(attempts) <= 2
+            raise FileExistsError
+        return mkdir(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "mkdir", busy)
+    with pytest.raises(FileExistsError):
+        _publish(tmp_path, "a", svg=b"other")
+    assert attempts and figcapture.usable_preview_generation(tmp_path, "a") == before
+    assert Path(before[1]).read_bytes() == b"initial"
 
 
 def test_old_generations_are_pruned_but_the_current_one_never(tmp_path, monkeypatch):

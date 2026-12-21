@@ -1040,8 +1040,12 @@ def _load_preview_ledger(out_dir) -> dict | None:
         raise PreviewLedgerUnreadable(f"preview ledger cannot be read: {exc}") from exc
     stems = data.get("stems") if isinstance(data, dict) else None
     seq = data.get("seq") if isinstance(data, dict) else None
-    if not isinstance(stems, dict) or type(seq) is not int:
+    if not isinstance(stems, dict) or type(seq) is not int or seq < 0:
         raise PreviewLedgerUnreadable("preview ledger is malformed")
+    for rec in stems.values():
+        current = rec.get("seq") if isinstance(rec, dict) else None
+        if type(current) is not int or not 0 < current <= seq:
+            raise PreviewLedgerUnreadable("preview generation is outside the ledger sequence")
     return {"seq": seq, "stems": stems}
 
 
@@ -1105,6 +1109,49 @@ def _write_preview_ledger(out_dir: str, ledger: dict) -> None:
         raise
 
 
+def _generation_number(name: str) -> int | None:
+    """Only names produced by preview_generation_dir belong to this cache."""
+    if not name.startswith(GENERATION_DIR_PREFIX):
+        return None
+    digits = name[len(GENERATION_DIR_PREFIX) :]
+    if digits.isascii() and digits.isdecimal() and not digits.startswith("0"):
+        return int(digits)
+    return None
+
+
+def _reserve_generation(out_dir: str, previous: int) -> tuple[int, str]:
+    """Hold the ledger lock. Never clear a name before claiming it."""
+    if previous:
+        gen = preview_generation_dir(out_dir, previous + 1)
+        try:
+            os.mkdir(gen)
+        except FileExistsError:
+            pass
+        else:
+            return previous + 1, gen
+    # Missing ledger or interrupted writer. Skip old directories even when
+    # they're still open on Windows. One scan, one exclusive creation attempt.
+    for name in os.listdir(out_dir):
+        n = _generation_number(name)
+        if n is not None and n > previous:
+            previous = n
+    gen = preview_generation_dir(out_dir, previous + 1)
+    os.mkdir(gen)
+    return previous + 1, gen
+
+
+def _rollback_generation(out_dir: str, seq: int, gen: str) -> None:
+    # An interrupt can arrive after the ledger replace but before the caller
+    # sees it return. Keep ambiguous files for normal pruning. A successor
+    # can reuse this sequence as soon as we release the ledger lock.
+    try:
+        current = _load_preview_ledger(out_dir)
+    except PreviewLedgerUnreadable:
+        return
+    if current is None or current["seq"] < seq:
+        shutil.rmtree(gen, ignore_errors=True)
+
+
 def publish_preview(
     out_dir, stem: str, svg_part, man_part, svg_bytes: int, capabilities=(), extra_parts=None
 ) -> int:
@@ -1119,15 +1166,10 @@ def publish_preview(
     `DATA_MEANING_SUFFIX`，ADR 0219 §九）——它们不进 manifest，随代际轮换与清理。
     """
     out_dir = os.fspath(out_dir)
-    committed = False
-    gen = None
-    try:
-        with _ledger_lock(out_dir):  # 与摘指针 / 审计的读-改-写串行：谁也不会把对方刚写的记录盖掉
-            ledger = _load_preview_ledger(out_dir) or {"seq": 0, "stems": {}}
-            seq = ledger["seq"] + 1
-            gen = preview_generation_dir(out_dir, seq)
-            shutil.rmtree(gen, ignore_errors=True)  # 账本丢过时留下的同序号孤儿
-            os.makedirs(gen)
+    with _ledger_lock(out_dir):
+        ledger = _load_preview_ledger(out_dir) or {"seq": 0, "stems": {}}
+        seq, gen = _reserve_generation(out_dir, ledger["seq"])
+        try:
             _replace_with_retry(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
             _replace_with_retry(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
             for suffix, part in (extra_parts or {}).items():
@@ -1142,18 +1184,17 @@ def publish_preview(
                 "at": time.time(),
             }
             _write_preview_ledger(out_dir, {"seq": seq, "stems": stems})
-            committed = True
-    finally:
-        if not committed and gen is not None:
-            shutil.rmtree(gen, ignore_errors=True)
-    # 旧的失效标记必须撤掉：撤不掉时读方仍判这个 stem 无预览，此时报发布成功就是谎话（画布 404、CLI 少计一张）。
-    # 新一代已提交但对读方不可见，如实抛出让调用方走失败 / 重试（重试会再发布并再撤标记）（Codex #978）
-    try:
-        clear_preview_invalid(out_dir, stem)
-    except OSError as exc:
-        raise OSError(
-            f"preview of {stem!r} was published but the stale invalid marker could not be removed: {exc}"
-        ) from exc
+        except BaseException:
+            _rollback_generation(out_dir, seq, gen)
+            raise
+        # 旧的失效标记必须撤掉：撤不掉时读方仍判这个 stem 无预览，此时报发布成功就是谎话（画布 404、CLI 少计一张）。
+        # 新一代已提交但对读方不可见，如实抛出让调用方走失败 / 重试（重试会再发布并再撤标记）（Codex #978）
+        try:
+            clear_preview_invalid(out_dir, stem)
+        except OSError as exc:
+            raise OSError(
+                f"preview of {stem!r} was published but the stale invalid marker could not be removed: {exc}"
+            ) from exc
     _prune_generations(out_dir, {"seq": seq, "stems": stems})
     return seq
 
@@ -1169,11 +1210,8 @@ def _prune_generations(out_dir: str, ledger: dict) -> None:
     except OSError:
         return
     for name in names:
-        if not name.startswith(GENERATION_DIR_PREFIX):
-            continue
-        try:
-            n = int(name[len(GENERATION_DIR_PREFIX) :])
-        except ValueError:
+        n = _generation_number(name)
+        if n is None:
             continue
         if n in referenced or n > ledger["seq"] - GENERATION_GRACE:
             continue
