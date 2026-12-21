@@ -311,6 +311,10 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 
 ## 预览发布：同代指针 + 逐图隔离（P01b #958 → P08a）
 
+脚本 worker 的磁盘目录和池键一样，必须区分同项目下的完整脚本名。保留项目摘要前缀供诊断筛日志，
+再按项目和完整脚本名取摘要。替换标点、去掉子目录分隔符或截短脚本名都会使不同脚本共用预览、沙盒和导出目录。
+原有缓存仍由正常回收机制管理。看护 `tests/test_engine_cache_prune.py`。
+
 写预览的是 worker / native 子进程，读的是 app 进程（`/api/engine/svg`、manifest 读取、
 runtimeasset 物化，全经 `figcapture.usable_preview_path` / 各 worker 的 `svg_path`）——
 **进程内内存标记对读方无效**，每一条保证都必须是读方能观测到的东西。
