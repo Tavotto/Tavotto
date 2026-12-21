@@ -5026,6 +5026,8 @@ export interface ChangePlanAnswer {
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
     | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
+    | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
     | { kind: 'text'; text: string }
   next?: { label: string; say: string }[]

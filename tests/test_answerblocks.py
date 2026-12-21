@@ -237,3 +237,44 @@ def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
         "status": "warn",
         "hint": long_hint,
     }
+
+
+def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names():
+    """第二期色带（ADR 0245）：单独开关；只认可推荐的白名单色图，编的 / 不推荐的（jet）整项去掉计入 dropped；关着时不出主体、提示逐字节同第一期。"""
+    raw = {
+        "lead": "数据以 0 为中心，用发散色带。",
+        "main": {
+            "kind": "colormaps",
+            "items": [
+                {"id": "RdBu_r", "why": "正负对称", "recommended": True},
+                {"id": "jet", "why": "彩虹"},
+                {"id": "made_up", "why": "?"},
+                {"id": "coolwarm", "why": "柔和"},
+            ],
+        },
+    }
+    out, md, dropped = ab.clean(raw, colormaps=True)
+    assert [c["id"] for c in out["main"]["items"]] == ["RdBu_r", "coolwarm"]
+    assert out["main"]["items"][0] == {
+        "id": "RdBu_r",
+        "family": "diverging",
+        "why": "正负对称",
+        "recommended": True,
+    }
+    assert dropped == ["jet", "made_up"]
+    assert "RdBu_r" in md and "coolwarm" in md and "正负对称" in md
+    off, md_off, _ = ab.clean(raw, colormaps=False)
+    assert "main" not in off and md_off == raw["lead"]
+    assert (
+        ab.prompt_rules(colormaps=False)
+        == ab.PROMPT_RULES_HEAD + "- 配色目录 id：" + "、".join(ab.palette_ids()) + "\n"
+    )
+    on = ab.prompt_rules(colormaps=True)
+    assert "`colormaps`" in on and "RdBu_r" in on and "jet" not in on
+
+
+def test_colormap_whitelist_is_a_subset_of_the_shipped_cmaps():
+    from tavotto.engine import colorscale
+
+    assert set(ab.COLORMAPS) <= set(colorscale.CMAPS)
+    assert not {"jet", "turbo", "hot"} & set(ab.COLORMAPS)

@@ -1134,7 +1134,8 @@
     "answer": {
       "recommended": "推奨",
       "confirm": "確定",
-      "usePalette": "配色を {{name}}（{{colors}}）に変更"
+      "usePalette": "配色を {{name}}（{{colors}}）に変更",
+      "useColormap": "カラーバーのカラーマップを {{name}} に変更"
     },
     "sourceDiffers": {
       "title": "図のファイルがスクリプトの出力と異なります",
