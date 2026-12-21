@@ -27,13 +27,16 @@ import io
 import re
 from pathlib import Path
 
+from ..rendercore import raster
 from . import brand, locales
 
 MAX_BYTES = 10 * 1024 * 1024  # 参考图体积上限（ADR 0223 §4.1 缺省）
 REF_LONG_EDGE = 1000  # 参考图在会话里留的长边像素（与截图缺省同一量级）
 REF_FALLBACK_EDGE = 800
 REF_MAX_PNG_BYTES = 1_500_000  # 留存 PNG 超过它就降到 `REF_FALLBACK_EDGE`
-MAX_PIXELS = 64_000_000  # 位图解码前的像素预算（与 `rendercore.raster.SOURCE_MAX_PIXELS` 同值，免得为一个常量 import 渲染栈）
+# 位图解码前的像素预算：与 `rendercore.raster.SOURCE_MAX_PIXELS` 同一个值（按本机内存算，不再写死 6400 万）。
+# `raster` 是纯标准库的叶子模块，import 它不会拉起渲染栈。
+MAX_PIXELS = raster.SOURCE_MAX_PIXELS
 SHEET_CELL = 800  # 对照图每一格的最大边
 SHEET_GAP = 10
 SHEET_MAX_BYTES = 1_500_000

@@ -172,7 +172,9 @@ def test_over_the_byte_limit_is_refused_with_a_human_sentence_before_decoding(tm
         ri.intake(ok, max_bytes=n - 1)
 
 
-def test_too_many_pixels_is_refused(tmp_path):
+def test_too_many_pixels_is_refused(tmp_path, monkeypatch):
+    # 预算按本机内存算、随机器变（`hostmemory`）：本用例只看「超预算就拒」，把它钉回 6400 万
+    monkeypatch.setattr(ri, "MAX_PIXELS", 64_000_000)
     p = tmp_path / "px.png"
     p.write_bytes(_png_bytes((9000, 9000), color=(255, 255, 255)))  # 压缩后很小，像素 8100 万
     assert p.stat().st_size < ri.MAX_BYTES

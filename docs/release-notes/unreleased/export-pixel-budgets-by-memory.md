@@ -1,0 +1,3 @@
+## Very large pictures and pages export on computers that can hold them
+
+Tavotto used to refuse an exported page above 512 million pixels (for example an A1 sheet at 1200 ppi) and any placed picture above 64 million pixels, however much memory the computer had. Pages are now written in strips with a ceiling that only guards against runaway sizes (an A0 sheet at 1200 ppi fits), and the limit for placed pictures follows the computer's physical memory, never lower than before. The strip-based export of a large page needs about the same memory whatever the page size. A page that exports in one pass (up to 64 million pixels) is unchanged pixel for pixel.
