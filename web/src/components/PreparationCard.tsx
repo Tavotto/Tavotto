@@ -24,7 +24,7 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { WorkdirChooseButton } from '@/components/WorkdirRow'
-import { displayTraceback } from '@/lib/tracebackText'
+import { displayTraceback, userScriptFrame } from '@/lib/tracebackText'
 import { InputDeclarationControls, type InputDeclarationDraftCheckpoint } from '@/components/InputDeclarationControls'
 import {
   backendCodeMsg,
@@ -2516,7 +2516,9 @@ function SessionDetails({ entry, view, draftRef }: {
   const traceback = error?.traceback ?? ''
   const tbLines = traceback.split('\n').map((l) => l.trim()).filter(Boolean)
   const original = error ? String(tbLines[tbLines.length - 1] ?? error.message ?? '') : ''
-  const frame = tbLines.filter((l) => l.startsWith('File ')).pop()
+  // 位置只给用户脚本里的那一帧（按路径判）；Tavotto 内部帧不露出。脚本错误卡已有「位置」行时不重复
+  const scriptRel = 'script' in target ? target.script : ''
+  const userFrame = scriptRel ? userScriptFrame(traceback, scriptRel) : null
   const errParams = error?.params
   const parseKind = failed && error?.code === 'script_needs_arguments' ? errParams?.parse_kind : undefined
   const prompt = failed && (error?.code === 'script_needs_input' || error?.code === 'script_input_timeout') ? errParams?.prompt : undefined
@@ -2529,12 +2531,11 @@ function SessionDetails({ entry, view, draftRef }: {
         <ScriptSite entry={entry} card={view.scriptError} excerpt={errParams?.excerpt} />
       )}
       {failed && original && (
-        <pre
-          data-prep-error={error?.code ?? ''}
-          className="whitespace-pre-wrap break-words rounded-md bg-danger-subtle px-2.5 py-2 font-mono text-sm text-danger"
-        >
+        <pre data-prep-error={error?.code ?? ''} className="whitespace-pre-wrap break-words font-mono text-xs text-ink-2">
           {original}
-          {frame ? `\n  ${frame}` : ''}
+          {userFrame && !view.scriptError
+            ? `\n${pt('scriptError.locationValue', { script: userFrame.file.split('/').pop() ?? '', line: userFrame.line })}`
+            : ''}
         </pre>
       )}
       {failed && traceback && tbLines.length > 1 && (

@@ -2621,7 +2621,8 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     const first = details()!.firstElementChild as HTMLElement
     expect(first.dataset.prepError).toBe('script_error')
     expect(first.textContent).toContain('ZeroDivisionError: division by zero')
-    expect(first.textContent).toContain('File "/work/proj/fig.py", line 7')
+    expect(first.textContent).not.toContain('File "')
+    expect(first.className).not.toMatch(/bg-|text-danger/)
     // 完整 traceback 默认折叠、展开可见、能复制
     const fold = details()!.querySelector('[data-prep-traceback]') as HTMLDetailsElement
     expect(fold).not.toBeNull()
@@ -2631,6 +2632,47 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     expect(fold.querySelector('button')).not.toBeNull()
     expect(details()!.textContent).not.toContain('{{')
     expect(details()!.querySelector('[data-task-diagnostic], button')).not.toBeNull()
+  })
+
+  describe('详情里的错误原文：不露 Tavotto 内部源码路径、不用红底（12-21 新手路径评审）', () => {
+    const TB =
+      'Traceback (most recent call last):\n' +
+      '  File "/home/u/proj/plot.py", line 12, in <module>\n    pd.read_json(p)\n' +
+      '  File "/opt/tavotto/src/tavotto/engine/figcapture.py", line 7460, in redirected\n    return f(*a)\n' +
+      "FileNotFoundError: [Errno 2] No such file or directory: 'cache.json'"
+    const open = async (tb: string, script = 'plot.py') => {
+      await mount()
+      mockCreate.mockResolvedValueOnce(
+        report({ ...STATES.failed, result: { status: 'error', error: { code: 'plain', message: 'x', traceback: tb } } } as never),
+      )
+      await act(async () => {
+        await useProjectPreparationStore.getState().open({ script })
+      })
+      await toggleDetails()
+    }
+    it('错误行是灰色等宽小字、无底色；位置只给用户脚本那一帧；内部帧不出现在界面', async () => {
+      await open(TB)
+      const err = details()!.querySelector('[data-prep-error]') as HTMLElement
+      expect(err.className).not.toMatch(/bg-|danger/)
+      expect(err.textContent).toContain('FileNotFoundError')
+      expect(err.textContent).toContain('plot.py 第 12 行')
+      expect(details()!.textContent).not.toMatch(/figcapture|tavotto\/engine|redirected|7460/)
+    })
+    it('折叠区默认关着、展开也没有内部帧；「复制」给的仍是完整原文', async () => {
+      await open(TB)
+      const fold = details()!.querySelector('[data-prep-traceback]') as HTMLDetailsElement
+      expect(fold.open).toBe(false)
+      expect(fold.querySelector('pre')!.textContent).toContain('plot.py')
+      expect(fold.querySelector('pre')!.textContent).not.toContain('figcapture')
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.assign(navigator, { clipboard: { writeText } })
+      await act(async () => fold.querySelector('button')!.click())
+      expect(writeText).toHaveBeenCalledWith(TB)
+    })
+    it('脚本路径对不上（traceback 里没有这份脚本）：不给位置行，不拿内部帧冒充', async () => {
+      await open(TB, 'other.py')
+      expect(details()!.querySelector('[data-prep-error]')!.textContent).not.toMatch(/第 \d+ 行|figcapture/)
+    })
   })
 
   it('敏感运行 / 老后端没有 traceback：只露后端主文案，没有"完整错误"折叠', async () => {
