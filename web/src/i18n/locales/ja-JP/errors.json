@@ -536,7 +536,7 @@
     "data_header_row_invalid": "指定した行は列名として使用できません。別の行をお試しください。",
     "data_excel_unsupported": "古い形式の Excel ファイル（.xls / .xlsb）はサポートされていません。Excel で .xlsx または CSV として保存してください。",
     "data_xlsx_invalid": "この Excel ファイルは破損しているか、有効な .xlsx ではないため、読み込めません。",
-    "data_xlsx_too_large": "この Excel ファイルは展開後のサイズが大きすぎるか、内容が多すぎるため、読み込みませんでした。",
+    "data_xlsx_too_large": "この Excel ファイルは、このコンピューターで読み込めるサイズを超えています。CSV として保存してから、もう一度選択してください。",
     "data_xlsx_unsafe": "この Excel ファイルには安全でない内容（外部エンティティなど）が含まれているため、読み込みませんでした。",
     "data_sheet_not_found": "選択したワークシートがこの Excel ファイルに見つかりません。",
     "data_missing": "{{row}} 行目、{{col}} 列目が空です。値を入力するか、その行を削除してください。",

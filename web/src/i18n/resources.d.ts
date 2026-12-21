@@ -5299,7 +5299,7 @@ export default interface Resources {
       "data_too_wide": "数据列数太多（超过 64 列），没有读取。",
       "data_unreadable": "读不了这份数据文件。",
       "data_xlsx_invalid": "这个 Excel 文件已损坏或不是有效的 .xlsx，无法读取。",
-      "data_xlsx_too_large": "这个 Excel 文件解压后太大或内容过多，没有读取。",
+      "data_xlsx_too_large": "这个 Excel 文件超出了本机可读取的大小，请另存为 CSV 后再选择。",
       "data_xlsx_unsafe": "这个 Excel 文件含有不安全的内容（外部实体等），没有读取。",
       "dependency_preparation_required": "脚本开跑就需要的包渲染环境里没有，要先准备依赖",
       "desktop_updater_disabled": "桌面版不支持 pip 自升级，请更新桌面应用。",

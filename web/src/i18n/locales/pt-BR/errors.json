@@ -536,7 +536,7 @@
     "data_header_row_invalid": "Essa linha não pode ser usada como nomes de coluna. Experimente outra linha.",
     "data_excel_unsupported": "Arquivos do Excel mais antigos (.xls / .xlsb) não são compatíveis. Salve o arquivo como .xlsx ou CSV no Excel.",
     "data_xlsx_invalid": "Este arquivo do Excel está danificado ou não é um .xlsx válido, por isso não pode ser lido.",
-    "data_xlsx_too_large": "Este arquivo do Excel fica grande demais quando descompactado, ou tem conteúdo demais, e não foi lido.",
+    "data_xlsx_too_large": "Este arquivo do Excel excede o tamanho que este computador consegue ler. Salve-o como CSV e selecione-o novamente.",
     "data_xlsx_unsafe": "Este arquivo do Excel contém conteúdo não seguro (como entidades externas) e não foi lido.",
     "data_sheet_not_found": "A planilha escolhida não foi encontrada neste arquivo do Excel.",
     "data_missing": "A linha {{row}}, coluna {{col}}, está vazia. Preencha-a ou remova a linha.",

@@ -29,8 +29,10 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import math
+import os
 import posixpath
 import re
+import sys
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -38,13 +40,66 @@ from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from pathlib import Path
 
-#: 与 `ai_data_figure` 的上限同一口径（那边 import 这里，所以数在两处各写一份并由测试对拍相等）
-MAX_BYTES = 5 * 1024 * 1024
-MAX_ROWS = 100_000
+#: 列数上限：与 `ai_data_figure.MAX_COLUMNS` 同一个数（那边 import 这里，所以两处各写一份并由测试对拍相等）
 MAX_COLUMNS = 64
-#: 声明的解压后总大小 / 单个成员解压上限。成员数不设上限（维护者 2026-12-21 Desk c-65cd71fba6）：检查时压缩包目录已经读完，
-#: 成员数由 `MAX_BYTES` 间接限住（实测 5 MB 文件约 5 万个成员、打开约 0.1 s），原来的 1000 只会把带很多图表的工作簿整本拒掉。
-MAX_UNZIPPED = 100 * 1024 * 1024
+#: 读表预算按本机内存算，不写死文件大小 / 行数（维护者 2026-12-21 Desk c-2848683918；原来是 5 MB / 10 万行，一张 10 万行×10 列的
+#: 普通 xlsx 有 8.3 MB 就被挡掉）。XLSX 只能整本读进内存：实测 100 万行×10 列峰值 2.1 GB，每格约 210 字节，取 220。
+#: 预算 = 物理内存的 `1 / MEMORY_SHARE`：格子数 ÷ `PEAK_BYTES_PER_CELL`；文件字节数与解压后总大小（防压缩炸弹）各占同一份内存。
+#: 成员数不设上限（维护者 2026-12-21 Desk c-65cd71fba6）：检查时压缩包目录已经读完，成员数由文件大小间接限住。
+MEMORY_SHARE = 4
+PEAK_BYTES_PER_CELL = 220
+#: 读不到物理内存时按 8 GB 算
+FALLBACK_TOTAL_MEMORY = 8 * 1024**3
+#: 测试可设成具体的数覆盖按内存算的预算；`None` = 按内存算
+MAX_CELLS: int | None = None
+MAX_UNZIPPED: int | None = None
+
+
+def total_memory() -> int:
+    """物理内存总量（字节）；读不到回 `FALLBACK_TOTAL_MEMORY`。纯标准库、不起子进程（本模块原文内嵌进生成的脚本）。"""
+    got = 0
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                got = int(status.ullTotalPhys)
+        else:
+            got = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+    except Exception:  # noqa: BLE001 - 读不到内存绝不能影响读表，回落到默认值
+        got = 0
+    return got if got > 0 else FALLBACK_TOTAL_MEMORY
+
+
+def max_cells() -> int:
+    """一张表最多读多少个格子（行数 × 补齐后的列数）。"""
+    if MAX_CELLS is not None:
+        return int(MAX_CELLS)
+    return total_memory() // MEMORY_SHARE // PEAK_BYTES_PER_CELL
+
+
+def max_unzipped() -> int:
+    """文件字节数与解压后总大小的上限（字节）。"""
+    if MAX_UNZIPPED is not None:
+        return int(MAX_UNZIPPED)
+    return total_memory() // MEMORY_SHARE
+
+
 #: Excel 的列上限（XFD）；超了不是合法引用
 _MAX_COL = 16384
 
@@ -239,8 +294,8 @@ class XlsxBook:
         p = Path(path)
         try:
             size = p.stat().st_size
-            if size > MAX_BYTES:
-                raise XlsxError("data_too_large", str(size))
+            if size > max_unzipped():
+                raise XlsxError("data_xlsx_too_large", f"size={size}")
             self.raw_sha256, self.size = _sha256_file(p), size
         except OSError as exc:
             raise XlsxError("data_unreadable", type(exc).__name__) from None
@@ -273,7 +328,7 @@ class XlsxBook:
         names = [i.filename for i in infos]
         if len(set(names)) != len(names):
             raise XlsxError("data_xlsx_invalid", "duplicate-member")
-        if sum(i.file_size for i in infos) > MAX_UNZIPPED:
+        if sum(i.file_size for i in infos) > max_unzipped():
             raise XlsxError("data_xlsx_too_large", "unzipped")
         if any(i.flag_bits & 0x1 for i in infos):
             raise XlsxError("data_xlsx_invalid", "encrypted")
@@ -286,7 +341,7 @@ class XlsxBook:
             if required:
                 raise XlsxError("data_xlsx_invalid", f"missing:{member}") from None
             return None
-        cap = min(info.file_size, MAX_UNZIPPED)
+        cap = min(info.file_size, max_unzipped())
         try:
             with self._zf.open(info) as fh:
                 data = fh.read(cap + 1)
@@ -400,8 +455,8 @@ class XlsxBook:
 
     # ---- 取值
     def read(self, sheet: str | int | None = None, *, percent_cell=None) -> list[list[str]]:
-        """一张表的格子 → 行列表（全空行丢掉；每行补齐到「最右一个非空格」的宽度）。行数超 `MAX_ROWS + 1`（含表头）
-        → `data_too_long`；非空格子落在第 `MAX_COLUMNS` 列之后 → `data_too_wide`（**在补齐之前**判：稀疏表里一个远在
+        """一张表的格子 → 行列表（全空行丢掉；每行补齐到「最右一个非空格」的宽度）。格子数（行数 × 已见到的最宽一行）超
+        `max_cells()` → `data_xlsx_too_large`；非空格子落在第 `MAX_COLUMNS` 列之后 → `data_too_wide`（**在补齐之前**判：稀疏表里一个远在
         XFD 列的格子会把每一行撑到 16384 列，几十 KB 的文件就能吃光内存）。"""
         info = self.resolve(sheet)
         data = self._read(self._sheet_member[info.index])
@@ -414,6 +469,8 @@ class XlsxBook:
         last_no = 0
         next_col = 0
         merges: list[tuple[int, int, int]] = []
+        budget = max_cells()
+        width = 0
         for ev, el in _iter_xml(data):
             tag = _local(el.tag)
             if tag == "mergeCell" and ev == "end":
@@ -447,8 +504,9 @@ class XlsxBook:
                 if cur:
                     rows.append(cur)
                     numbers.append(cur_no)
-                    if len(rows) > MAX_ROWS + 1:
-                        raise XlsxError("data_too_long", str(len(rows)))
+                    width = max(width, max(cur) + 1)
+                    if len(rows) * width > budget:
+                        raise XlsxError("data_xlsx_too_large", f"cells>{budget}")
                 cur = None
                 el.clear()
         width = max((max(r) + 1 for r in rows), default=0)

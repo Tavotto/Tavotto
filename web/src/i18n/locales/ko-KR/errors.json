@@ -536,7 +536,7 @@
     "data_header_row_invalid": "해당 줄은 열 이름으로 사용할 수 없습니다. 다른 줄을 선택하세요.",
     "data_excel_unsupported": "이전 Excel 파일(.xls / .xlsb)은 지원되지 않습니다. Excel에서 .xlsx 또는 CSV로 저장하세요.",
     "data_xlsx_invalid": "이 Excel 파일은 손상되었거나 올바른 .xlsx 파일이 아니어서 읽을 수 없습니다.",
-    "data_xlsx_too_large": "이 Excel 파일은 압축을 풀면 너무 크거나 내용이 너무 많아 읽지 않았습니다.",
+    "data_xlsx_too_large": "이 Excel 파일은 이 컴퓨터에서 읽을 수 있는 크기를 초과합니다. CSV로 저장한 후 다시 선택하세요.",
     "data_xlsx_unsafe": "이 Excel 파일에 안전하지 않은 내용(외부 엔터티 등)이 있어 읽지 않았습니다.",
     "data_sheet_not_found": "선택한 워크시트를 이 Excel 파일에서 찾을 수 없습니다.",
     "data_missing": "{{row}}행 {{col}}열이 비어 있습니다. 값을 입력하거나 해당 행을 삭제하세요.",
