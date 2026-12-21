@@ -1,0 +1,148 @@
+"""看一张表的结构（ADR 0249 第 1 期）：`ai_data_layout.table_layout` 与整理 agent 的 `look_table`。
+
+判据的主语：
+
+* **窗口有界**：一次最多 `LAYOUT_ROWS` × `LAYOUT_COLS`、每格最多 `LAYOUT_CELL_CHARS` 字（维护者 2026-12-21 Desk c-67018f696d 定 40 × 26 × 40），`next` 能翻到其余部分；
+* **结构如实**：几块数据（范围 + 是不是数据 + 第一行）、窗口内的合并单元格、规则读法（读得成给表头行与层数，读不成给稳定码）；
+* **整理 agent**：`look_table` 只认 `source/<标签>`，返回的字节计进原文累计上限（与 `read_file` 同一份），文件变了就拒。
+夹具全是合成的小表。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+from tavotto.engine import ai_data_layout as L
+from tavotto.engine.agent_runner import prepare_tools
+from tests.test_ai_data_prepare import NOTE, RAW, Proj, dp, toolmap
+from tests.test_ai_data_xlsx_layers import N, book
+
+
+def two_blocks():
+    """标题一行；主表 A3:C9（两层表头，B3:C3 合并）；空两行；统计结论 A12:C14。"""
+    rows = [["Figure 2"], [], [N, "Dose", N], ["Group", "low", "high"]]
+    rows += [[f"g{k}", 1.5 + k, 2.5 + k] for k in range(5)]
+    rows += [[], [], ["p-values", N, N], [N, "low vs high", N], ["g0", 0.03, N]]
+    return rows, ["B3:C3"]
+
+
+def test_blocks_merges_and_reading_are_reported(tmp_path):
+    rows, merges = two_blocks()
+    out = L.table_layout(book(tmp_path, rows, merges=merges), "Raw")
+    assert out["ok"] and out["kind"] == "xlsx" and out["sheet"] == "Raw"
+    assert out["sheets"] == [{"name": "Raw", "hidden": False}]
+    assert out["used"] == "A1:C14" and out["window"] == "A1:C14"
+    assert (
+        out["cells"]["B3"] == "Dose" and out["cells"]["A4"] == "Group" and "B2" not in out["cells"]
+    )
+    assert out["merges"] == ["B3:C3"]
+    ranges = {b["range"]: b["data"] for b in out["blocks"]}
+    assert ranges["A3:C9"] is True and ranges["A1:A1"] is False
+    assert any(r.startswith("A12") for r in ranges)
+    assert out["next"] is None
+    assert out["reading"]["ok"] in (True, False)
+    if not out["reading"]["ok"]:
+        assert out["reading"]["code"].startswith("data_")
+
+
+def test_the_window_is_bounded_and_pages_with_next(tmp_path):
+    rows = [[f"c{j}" for j in range(30)]] + [[i * 30 + j for j in range(30)] for i in range(60)]
+    path = book(tmp_path, rows)
+    first = L.table_layout(path, "Raw")
+    assert first["window"] == "A1:Z40"
+    assert len({k for k in first["cells"]}) == 40 * 26
+    assert first["next"] == {"down": "A41", "right": "AA1"}
+    right = L.table_layout(path, "Raw", first["next"]["right"])
+    assert right["window"] == "AA1:AD40" and right["cells"]["AA1"] == "c26"
+    down = L.table_layout(path, "Raw", "A41:B999")
+    assert down["window"] == "A41:B61" and down["next"] == {"right": "C41"}
+
+
+def test_long_cells_are_cut(tmp_path):
+    long = "x" * 100
+    out = L.table_layout(book(tmp_path, [["name", "v"], [long, 1], ["b", 2]]), "Raw")
+    assert out["cells"]["A2"] == "x" * (L.LAYOUT_CELL_CHARS - 1) + "…"
+
+
+def test_bad_window_and_sheet_are_refused(tmp_path):
+    path = book(tmp_path, [["a", "b"], [1, 2]])
+    for w in ("Z", "B7:A1", "1A"):
+        with pytest.raises(L.LayoutError) as e:
+            L.table_layout(path, "Raw", w)
+        assert e.value.code == "layout_window_invalid"
+    with pytest.raises(L.LayoutError) as e:
+        L.table_layout(path, "Nope")
+    assert e.value.code == "layout_sheet_not_found"
+
+
+def test_text_tables_get_the_same_view(tmp_path):
+    p = tmp_path / "t.csv"
+    p.write_text("time,signal\n0,1.5\n1,2.5\n2,3.5\n", encoding="utf-8")
+    out = L.table_layout(p)
+    assert out["ok"] and out["kind"] == "text" and out["sheets"] == []
+    assert out["cells"]["A1"] == "time" and out["cells"]["B4"] == "3.5"
+    assert out["reading"] == {
+        "ok": True,
+        "header_row": 1,
+        "header_layers": 1,
+        "region": None,
+        "layout": out["reading"]["layout"],
+        "rows": 3,
+        "columns": ["time", "signal"],
+    }
+
+
+def test_the_tool_description_states_the_agreed_window():
+    assert (L.LAYOUT_ROWS, L.LAYOUT_COLS, L.LAYOUT_CELL_CHARS) == (40, 26, 40)
+
+
+# =========================================================================== 整理 agent 的 look_table
+@pytest.fixture
+def proj(tmp_path, monkeypatch) -> Proj:
+    """与 `test_ai_data_prepare.proj` 同形（那边是夹具，不能直接 import 来用）。"""
+    monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
+    monkeypatch.setitem(dp._PROBE_CACHE, sys.executable, NOTE)
+    root = tmp_path / "project"
+    (root / "data").mkdir(parents=True)
+    raw = root / "data" / "run1.log"
+    raw.write_text(RAW, encoding="utf-8", newline="")
+    return Proj(root, raw, dp.create_candidate(root, "data/run1.log", sys.executable))
+
+
+def _xlsx_proj(proj, tmp_path):
+    rows, merges = two_blocks()
+    path = book(tmp_path, rows, merges=merges)
+    target = proj.root / "data" / "fig2.xlsx"
+    target.write_bytes(path.read_bytes())
+    cand = dp.create_candidate(proj.root, "data/fig2.xlsx", sys.executable, sid="bbbbbbbbbbbb")
+    return Proj(proj.root, target, cand)
+
+
+def test_look_table_reads_the_source_and_counts_toward_the_budget(proj, tmp_path, monkeypatch):
+    p = _xlsx_proj(proj, tmp_path)
+    t = toolmap(p)
+    assert "look_table" in t
+    res = t["look_table"].handler({"path": "source/data/fig2.xlsx"})
+    assert not res.is_error, res.content
+    out = json.loads(res.content)
+    assert out["merges"] == ["B3:C3"] and out["cells"]["B3"] == "Dose"
+    # 只认 source/…；窗口写错给 bad_arguments
+    assert t["look_table"].handler({"path": "prepare.py"}).is_error
+    assert (
+        t["look_table"].handler({"path": "source/data/fig2.xlsx", "window": "??"}).code
+        == "bad_arguments"
+    )
+    # 计进原文累计上限：上限比一次结果小就拒
+    monkeypatch.setattr(prepare_tools, "SOURCE_TOTAL_MAX", 50)
+    t2 = toolmap(p)
+    assert t2["look_table"].handler({"path": "source/data/fig2.xlsx"}).code == "read_budget"
+
+
+def test_look_table_refuses_a_changed_source(proj, tmp_path):
+    p = _xlsx_proj(proj, tmp_path)
+    t = toolmap(p)
+    p.raw.write_bytes(p.raw.read_bytes() + b"\0")
+    assert t["look_table"].handler({"path": "source/data/fig2.xlsx"}).code == "source_changed"
