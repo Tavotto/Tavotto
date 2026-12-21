@@ -14,6 +14,7 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { DataDrawer } from './DataDrawer'
+import { queryAllOf, queryAtMostOne } from '@/test/requireOne'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -39,8 +40,13 @@ const commit = vi.mocked(aiDataFigureCommit)
 
 let root: Root
 let host: HTMLDivElement
-const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)
-const qa = <T extends Element = HTMLElement>(s: string) => [...document.querySelectorAll<T>(s)]
+// 单例一律经 requireOne / queryAtMostOne 取：多渲染出一份要当场失败，不悄悄取第一个（M-10，web/AGENTS.md）
+const q = <T extends Element = HTMLElement>(s: string) => queryAtMostOne<T>(document, s)
+const qa = <T extends Element = HTMLElement>(s: string) => queryAllOf<T>(document, s)
+const only = (els: HTMLElement[], what: string) => {
+  if (els.length !== 1) throw new Error(`期望恰好一个${what}，实际 ${els.length} 个`)
+  return els[0]
+}
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
 const okT = (rows: number) => ({ status: 'ok' as const, code: null, delimiter: 'comma' as const, header_row: 1, columns: 2, rows })
@@ -59,8 +65,8 @@ const mount = async () => {
   await flush()
   await flush()
 }
-const row = (name: string) => qa('[data-studio-nav]').find((r) => r.textContent!.includes(name))!
-const folder = (name: string) => qa('[data-studio-folder]').find((r) => r.textContent!.includes(name))!
+const row = (name: string) => only(qa('[data-studio-nav]').filter((r) => r.textContent!.includes(name)), `数据行「${name}」`)
+const folder = (name: string) => only(qa('[data-studio-folder]').filter((r) => r.textContent!.includes(name)), `文件夹行「${name}」`)
 const click = (el: Element, init: MouseEventInit = {}) => act(async () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })))
 const cands = (): AiDataProposeResponse => ({ kind: 'candidates', session: 's1', dropped: [], render: 'lazy', header_row: 1, defaults: [], mixed_cells: [], items: [{ id: 'c1', title_code: 'line', why_code: 'w', thumbnail_url: '/t.png', values: {} }], roles: null } as unknown as AiDataProposeResponse)
 
