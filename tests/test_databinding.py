@@ -880,6 +880,30 @@ def test_one_identical_glob_among_several_keeps_the_ambiguity(tmp_path):
     assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
 
 
+def test_a_probe_found_only_in_the_project_root_keeps_the_ambiguity(tmp_path):
+    """#3175 评审：`x-*.csv` 两处命中不同文件，但 `cal-*.csv` 只在项目根——默认脚本目录会让校准文件落空，维持歧义。"""
+    src = "import glob\nglob.glob('x-*.csv')\nglob.glob('cal-*.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "cal-1.csv": "c"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
+
+
+def test_a_probe_found_only_beside_the_script_still_prefers_it(tmp_path):
+    """反过来：额外的目标只在脚本目录——脚本目录两样都找得到，仍默认脚本目录。"""
+    src = "import glob\nglob.glob('x-*.csv')\nglob.glob('cal-*.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "s/cal-1.csv": "c"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_SCRIPT_PARENT_PREFERRED
+
+
 def test_a_non_glob_probe_found_in_both_places_stays_ambiguous(tmp_path):
     src = "import glob, os\nglob.glob('x-*.csv')\nos.listdir('data')\n"
     root = _project(

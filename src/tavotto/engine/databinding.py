@@ -1063,6 +1063,10 @@ def _probe_sets_differ(
     """
     in_parent = set(candidates[CANDIDATE_SCRIPT_PARENT]["probes"]["found"])
     in_root = set(candidates[CANDIDATE_PROJECT_ROOT]["probes"]["found"])
+    # 有目标**只在项目根**找得到（例如 `x-*.csv` 两处都有、`cal-*.csv` 只在项目根）：选脚本目录会让那个目标落空，
+    # 不能替用户挑——维持歧义（#3175 评审）
+    if in_root - in_parent:
+        return False
     both = [
         p for p in probes if p != _LIST_CWD and p["target"] in in_parent and p["target"] in in_root
     ]
