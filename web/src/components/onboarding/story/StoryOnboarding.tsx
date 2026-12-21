@@ -1,5 +1,5 @@
 import './story.css'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LayeredConnect, LayeredSubscriptionProbe, layeredRootRows, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
@@ -360,32 +360,30 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
     const id = window.setTimeout(() => setLaterFallback(true), LIVE_RENDER_MS)
     return () => window.clearTimeout(id)
   }, [liveLater, render?.error, step, exportPhase, liveState])
-  // 精修的退路：副本开不出来、渲染出错、等太久。退回时把这一刻的快照重新放回去（做了一半的改动、挂着的「渲染中」一并清掉）
-  useEffect(() => {
-    if (!liveOn) return
-    const fallBack = () => {
-      // 用户已经亲手改了（写了纵轴标题 / 挪了图例），只是重画没回来：按已做完算，右边换成与写法最接近的快照，不让人从头再做别的步骤
-      const edited = script ? (progress?.legendMoved ?? false) : ylabel != null
-      firstText.current = {}
-      setProgress(null)
-      setLiveResult(edited ? (script ? 'legend' : ylabel) : null)
-      setLiveKept(edited)
-      setLiveFallback(true)
-      setReset((n) => n + 1)
-    }
-    if (liveState === 'failed' || render?.error) {
+  // ready 只说明副本已打开。第一次能操作还需要首图，打开副本和等首图共用一次预算。
+  // 仅修改等待中的文字不会续期，超时则按最新输入保留进度。
+  const refineWait = !liveOn ? null
+    : liveState === 'failed' || render?.error ? 'failed'
+    : liveState !== 'ready' || livePhase === 'opening' ? 'opening'
+    : livePhase === 'render' ? 'render' : null
+  const fallBack = useEffectEvent(() => {
+    const edited = script ? (progress?.legendMoved ?? false) : ylabel != null
+    firstText.current = {}
+    setProgress(null)
+    setLiveResult(edited ? (script ? 'legend' : ylabel) : null)
+    setLiveKept(edited)
+    setLiveFallback(true)
+    setReset((n) => n + 1)
+  })
+  useLayoutEffect(() => {
+    if (!refineWait) return
+    if (refineWait === 'failed') {
       fallBack()
       return
     }
-    if (liveState !== 'ready') {
-      const id = window.setTimeout(fallBack, LIVE_OPEN_MS)
-      return () => window.clearTimeout(id)
-    }
-    if (livePhase === 'render') {
-      const id = window.setTimeout(fallBack, LIVE_RENDER_MS)
-      return () => window.clearTimeout(id)
-    }
-  }, [liveOn, liveState, render?.error, livePhase]) // eslint-disable-line react-hooks/exhaustive-deps -- 退回时读的进展与写法取那一刻的值
+    const id = window.setTimeout(() => fallBack(), refineWait === 'opening' ? LIVE_OPEN_MS : LIVE_RENDER_MS)
+    return () => window.clearTimeout(id)
+  }, [refineWait, template, reset])
 
   // 用户此刻真的 AI 连接状态：进助手站时重读一次、在助手站期间轮询（在别处连好了也跟上）；舞台里的助手栏据此刷新
   const caps = useAiStore((st) => st.caps)
