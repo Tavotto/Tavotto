@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
 import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
-import { VISIONS, type Vision } from '@/lib/palette/cvd'
+import { contrastRatio, VISIONS, type Vision } from '@/lib/palette/cvd'
 import { colorForSlot, evaluate, rankPalettes, type RankedPalette } from '@/lib/palette/rank'
 import { cn } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
@@ -80,8 +80,24 @@ function GroupDot({ color, copied, onCopy, label }: { color: string | null; copi
   return (
     <Tip label={pp('copyColorHint', { color })} tone="light">
       <button type="button" aria-label={label} className="group/dot relative inline-flex size-5 shrink-0 items-center justify-center rounded-full" onClick={onCopy}>
-        <span aria-hidden data-palette-dot className={cn('size-2.5 rounded-full transition-transform group-hover/dot:scale-125 group-focus-visible/dot:scale-125', copied && 'scale-125')} style={{ background: color, boxShadow: copied ? `0 0 0 2px ${color}` : undefined }} />
-        {copied && <Check aria-hidden className="absolute text-surface" size={ICON_SIZE.sm} />}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute size-2.5 rounded-full opacity-0 transition-opacity group-hover/dot:opacity-100 group-focus-visible/dot:opacity-100"
+          style={{ boxShadow: `0 0 0 3px color-mix(in srgb, ${color} 30%, transparent)` }}
+        />
+        <span
+          aria-hidden
+          data-palette-dot
+          className={cn('size-2.5 rounded-full transition-transform', copied && 'scale-125')}
+          style={{ background: color }}
+        />
+        {copied && (
+          <Check
+            aria-hidden
+            className={cn('pointer-events-none absolute', contrastRatio(color) < 4.5 ? 'text-paper-ink' : 'text-paper')}
+            size={ICON_SIZE.xs}
+          />
+        )}
       </button>
     </Tip>
   )
@@ -131,17 +147,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/**
- * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：方案下拉 + 这张画布的组。
- *
- * - 下拉打开是带搜索的弹层：「适合这张画布」（过了硬约束、按最小色差排）在前，其余与期刊风格在「更多」；
- *   ↑↓ / 悬停只在画布上预览（不写文档），回车选用，Esc 关上什么都不变。
- * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
- * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
- *
- * 入口由 `lib/paletteUi.ts` 的总开关控制（1.0 起打开），挂在 `CanvasStyleLayer` 里。
- */
-
 function copyPaletteValue(value: string): Promise<boolean> {
   return Promise.resolve().then(() => navigator.clipboard.writeText(value)).then(() => true, () => false)
 }
@@ -152,17 +157,18 @@ function PaletteCopyPopover({ colors, copied, onCopy }: { colors: readonly strin
     <Popover
       width={136}
       ariaLabel={pp('copyPalette')}
-      trigger={<IconButton iconSize="sm" label={pp('copyPalette')}><Copy size={ICON_SIZE.sm} /></IconButton>}
+      trigger={<IconButton data-palette-copy-trigger iconSize="sm" label={pp('copyPalette')}><Copy size={ICON_SIZE.sm} /></IconButton>}
     >
-      <div className="flex flex-col gap-0.5">
+      <div data-palette-copy-popover className="flex flex-col gap-0.5">
         {colors.map((color, index) => (
-          <Button key={`${color}-${index}`} size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 font-mono text-xs" aria-label={pp('copyColor', { color })} onClick={() => onCopy(color)}>
+          <Button data-palette-copy-color={color} key={`${color}-${index}`} size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 font-mono text-xs" aria-label={pp('copyColor', { color })} onClick={() => onCopy(color)}>
             <span aria-hidden className="size-3 shrink-0 rounded-full inset-ring inset-ring-border" style={{ background: color }} />
-            <span className="min-w-0 flex-1 text-left">{copied === color ? <Check size={ICON_SIZE.sm} aria-hidden /> : color}</span>
+            <span className="min-w-0 flex-1 text-left">{color}</span>
+            {copied === color && <Check className="shrink-0" size={ICON_SIZE.sm} aria-hidden />}
           </Button>
         ))}
         <div className="my-1 border-t border-border" />
-        <Button size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 text-xs" aria-label={pp('copyAll')} onClick={() => onCopy(all)}>
+        <Button data-palette-copy-all size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 text-xs" aria-label={pp('copyAll')} onClick={() => onCopy(all)}>
           {copied === all ? <Check size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
           <span>{pp('copyAll')}</span>
         </Button>
@@ -171,7 +177,16 @@ function PaletteCopyPopover({ colors, copied, onCopy }: { colors: readonly strin
   )
 }
 
-
+/**
+ * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：方案下拉 + 这张画布的组。
+ *
+ * - 下拉打开是带搜索的弹层：「适合这张画布」（过了硬约束、按最小色差排）在前，其余与期刊风格在「更多」；
+ *   ↑↓ / 悬停只在画布上预览（不写文档），回车选用，Esc 关上什么都不变。
+ * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
+ * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
+ *
+ * 入口由 `lib/paletteUi.ts` 的总开关控制（1.0 起打开），挂在 `CanvasStyleLayer` 里。
+ */
 export function CanvasPaletteSection() {
   useTranslation('workspace')
   const doc = useDocumentStore((s) => s.doc)
@@ -183,7 +198,9 @@ export function CanvasPaletteSection() {
   const ranked = useMemo(() => rankPalettes(slots), [slots])
   const [active, setActive] = useState<string | null>(null)
   const [last, setLast] = useState<PaletteApplyResult | null>(null)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<{ value: string } | null>(null)
+  const copyScope = useRef(0)
+  const copied = copyFeedback?.value ?? null
   const vision = useCvdPreviewStore((s) => s.vision)
   // 色觉预览只是「看一眼」：这一节不在了（关面板、换到单图档）就回到正常色觉，不留一张悄悄变了色的画布
   useEffect(() => () => useCvdPreviewStore.getState().setVision('normal'), [])
@@ -194,7 +211,20 @@ export function CanvasPaletteSection() {
   }, [active])
   useEffect(() => () => clearPalettePreview(), [])
   // Copy feedback belongs to the selected palette; do not carry it into another palette.
-  useEffect(() => setCopied(null), [state.table.scheme])
+  useEffect(() => {
+    setCopyFeedback(null)
+    return () => { copyScope.current += 1 }
+  }, [state.table.scheme])
+  useEffect(() => {
+    if (!copyFeedback) return
+    const timer = window.setTimeout(() => setCopyFeedback(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copyFeedback])
+
+  const copy = async (value: string) => {
+    const scope = copyScope.current
+    if (await copyPaletteValue(value) && scope === copyScope.current) setCopyFeedback({ value })
+  }
 
   if (!state.groups.length && !state.unlabeled.length) return null
 
@@ -233,7 +263,7 @@ export function CanvasPaletteSection() {
   const figures = new Set(state.groups.flatMap((g) => g.series.map((x) => x.panelId))).size
 
   return (
-    <Section title={pp('title')} action={state.stored && scheme ? <PaletteCopyPopover colors={scheme.colors} copied={copied} onCopy={async (value) => { if (await copyPaletteValue(value)) setCopied(value) }} /> : undefined} data-palette-section>
+    <Section title={pp('title')} action={state.stored && scheme ? <PaletteCopyPopover colors={scheme.colors} copied={copied} onCopy={copy} /> : undefined} data-palette-section>
       <Row label={pp('scheme')}>
         {/* `data-palette-scheme`：方案下拉的稳定锚点（e2e 认它，不认可达名 / 译文） */}
         <div data-palette-scheme className="flex min-w-0 flex-1">
@@ -277,7 +307,7 @@ export function CanvasPaletteSection() {
                 mergeInto={state.merges.find((m) => m.from === g.key)}
                 editable={state.stored}
                 copied={copied}
-                onCopy={async (color) => { if (await copyPaletteValue(color)) setCopied(color) }}
+                onCopy={copy}
               />
             ))}
           </ul>

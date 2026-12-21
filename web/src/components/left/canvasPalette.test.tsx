@@ -829,23 +829,52 @@ describe('调色板颜色复制控件', () => {
     applyPaletteScheme('okabe-ito')
     await mount(<CanvasPaletteSection />)
 
-    const trigger = q<HTMLButtonElement>('button[aria-label="复制配色"]')
+    const trigger = q<HTMLButtonElement>('[data-palette-copy-trigger]')
     expect(trigger).not.toBeNull()
     await act(async () => trigger!.click())
-    const colorButton = qa<HTMLButtonElement>('[data-palette-group] button[aria-label]')[0]
-    expect(colorButton).toBeDefined()
+    const popover = q('[data-palette-copy-popover]')
+    expect(popover).not.toBeNull()
+    const colorButton = popover!.querySelector<HTMLButtonElement>('[data-palette-copy-color="#F0E442"]')
+    expect(colorButton).not.toBeNull()
     await act(async () => {
-      colorButton.click()
+      colorButton!.click()
       await Promise.resolve()
     })
-    expect(writeText).toHaveBeenCalledWith(colorButton.getAttribute('aria-label')!.replace('复制 ', ''))
+    expect(writeText).toHaveBeenCalledWith('#F0E442')
+    expect(colorButton!.textContent).toBe('#F0E442')
+    expect(colorButton!.lastElementChild?.tagName).toBe('svg')
 
-    const all = q<HTMLButtonElement>('button[aria-label="复制全部"]')
+    const all = popover!.querySelector<HTMLButtonElement>('[data-palette-copy-all]')
     expect(all).not.toBeNull()
     await act(async () => {
       all!.click()
       await Promise.resolve()
     })
     expect(writeText).toHaveBeenLastCalledWith('#E69F00, #56B4E9, #009E73, #F0E442, #0072B2, #D55E00, #CC79A7, #000000')
+  })
+
+  it('复制失败不改变勾号，成功提示会自动清除', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+    const trigger = q<HTMLButtonElement>('[data-palette-copy-trigger]')!
+    await act(async () => trigger.click())
+    const selected = q<HTMLButtonElement>('[data-palette-copy-color="#F0E442"]')!
+    const denied = q<HTMLButtonElement>('[data-palette-copy-color="#000000"]')!
+    vi.useFakeTimers()
+    try {
+      await act(async () => selected.click())
+      expect(selected.querySelector('svg')).not.toBeNull()
+      await act(async () => denied.click())
+      expect(denied.querySelector('svg')).toBeNull()
+      expect(selected.querySelector('svg')).not.toBeNull()
+      await act(async () => vi.advanceTimersByTime(1500))
+      expect(selected.querySelector('svg')).toBeNull()
+      expect(selected.textContent).toBe('#F0E442')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
