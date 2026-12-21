@@ -10,6 +10,7 @@ import { useRetryingSrc } from '@/lib/imgRetry'
 import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/Badge'
 import { ruleDomain, type ValidationIssue } from '@/lib/validation'
 import { issueAriaLabel, issueDetailText, issueTitle, issueValues, sharedTarget, subjectName } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
@@ -264,17 +265,17 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
     <>
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
       <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
-        <span className="truncate text-base leading-[18px]">{title}</span>
-        <span className={cn(rowMetaClass(selected), 'flex min-w-0 leading-[15px]')}>
-          <span data-problem-item-meta className="min-w-0 truncate">
-            {meta}
-          </span>
-          {/* 建议档：行尾灰字标明是「科学表达」还是「图片规范」；不收缩，前面的 meta 先被省略 */}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-base leading-[18px]">{title}</span>
+          {/* 建议档：标题右侧一枚中性徽章，标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
           {domainText && (
-            <span data-problem-domain={domain} className={cn('shrink-0 whitespace-nowrap', meta && 'ml-1')}>
-              {meta ? `· ${domainText}` : domainText}
-            </span>
+            <Badge data-problem-domain={domain} tone="neutral">
+              {domainText}
+            </Badge>
           )}
+        </span>
+        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
+          {meta}
         </span>
       </span>
     </>
