@@ -28,40 +28,50 @@ export function ReleaseNotes({
 }
 
 function StructuredNotes({ view }: { view: ReleaseNotesView }) {
+  // 两条竖向参考线：外线对齐总述与折叠箭头，内线（18px = 箭头 12px + 间距 6px）对齐亮点文字、组名与条目
+  const hasLead = !!view.intro || view.highlights.length > 0
   return (
-    <div data-release-notes lang={view.lang} className="flex flex-col gap-2 text-sm">
-      {view.intro && <p className="text-ink-2">{view.intro}</p>}
-      {view.highlights.length > 0 && (
-        <ul data-release-highlights className="flex list-disc flex-col gap-0.5 pl-5 text-ink">
-          {view.highlights.map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-        </ul>
+    <div data-release-notes lang={view.lang} className="flex flex-col gap-3 text-sm">
+      {hasLead && (
+        <div className="flex flex-col gap-1.5">
+          {view.intro && <p className="leading-relaxed text-ink-2">{view.intro}</p>}
+          {view.highlights.length > 0 && (
+            <ul data-release-highlights className="flex list-disc flex-col gap-1 pl-[18px] text-ink marker:text-ink-3">
+              {view.highlights.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
-      {view.groups.map((g) => (
-        <Details key={g.level} open={g.level === 'breaking'} data-release-group={g.level}>
-          <Summary className="cursor-pointer gap-1.5 py-1 font-medium text-ink">
-            <span>{g.label}</span>
-            <span className="tabular-nums text-ink-3">{g.items.length}</span>
-          </Summary>
-          <ul className="flex flex-col gap-2.5 pb-1 pl-5 pt-1">
-            {g.items.map((it) => (
-              <li key={it.id} data-release-item>
-                <p className="font-medium text-ink">
-                  {it.security && <span className="text-ink-3">{view.securityLabel} · </span>}
-                  {it.title}
-                  {it.version && <span className="ml-1.5 font-mono text-xs font-normal text-ink-3">{it.version}</span>}
-                </p>
-                {it.body && (
-                  <div className="mt-0.5 text-ink-2">
-                    <Markdown text={it.body} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Details>
-      ))}
+      <div className={hasLead ? 'border-t border-border pt-1.5' : undefined}>
+        {view.groups.map((g) => (
+          <Details key={g.level} open={g.level === 'breaking'} data-release-group={g.level}>
+            <Summary className="min-h-7 cursor-pointer gap-1.5 font-medium text-ink-2 hover:text-ink">
+              <span>{g.label}</span>
+              <span className="text-xs font-normal tabular-nums text-ink-3">{g.items.length}</span>
+            </Summary>
+            <ul className="flex flex-col gap-2.5 pb-2.5 pl-[18px] pt-0.5">
+              {g.items.map((it) => (
+                <li key={it.id} data-release-item>
+                  <p className="font-medium text-ink">
+                    {it.security && <span className="font-normal text-ink-3">{view.securityLabel} · </span>}
+                    {it.title}
+                    {it.version && (
+                      <span className="ml-2 font-mono text-[11px] font-normal text-ink-3">{it.version}</span>
+                    )}
+                  </p>
+                  {it.body && (
+                    <div className="mt-0.5 [&_li]:text-ink-2 [&_p]:text-ink-2">
+                      <Markdown text={it.body} />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Details>
+        ))}
+      </div>
     </div>
   )
 }
