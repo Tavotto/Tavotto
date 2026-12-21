@@ -1,0 +1,459 @@
+"""结构块第三期（ADR 0245 第七节）：改图助手回答里**由程序算**的三种主体——色觉对照、印刷尺寸、期刊对照。
+
+模型只决定「用哪种卡片」，数字一律在这里算：同一份结果既写进 `<figure_facts>` 让模型的结论有据可依（`fact_lines`），
+又由 `answerblocks.clean` 原样画成卡片（`AnswerContext`）。算不出来（没有两种以上的系列颜色 / 没有图宽或栏宽 /
+话里没有两本库里的期刊）就没有那一项：模型写了那种主体也只留结论，不出空卡。
+
+全是纯函数，不联网、不读用户数据文件：输入是本图 manifest、请求里的出版规范块（`changeplan.clean_standard`）
+和用户这一句话；期刊参数取本机期刊库（`journals`，远程目录里本机没有的期刊不算）。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from . import journals as journals_mod
+
+# --------------------------------------------------------------------------- 系列颜色
+#: 与前端 `stylePresets.PALETTE_PROP` 同一份：系列承接颜色的属性
+PALETTE_PROP = {"line": "color", "scatter": "facecolor", "bar_series": "facecolor"}
+MAX_SERIES = 8
+_HEX = re.compile(r"^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
+_HEX3 = re.compile(r"^#([0-9a-fA-F]{3})$")
+
+
+def _elements(manifest: object) -> list[dict]:
+    els = manifest.get("elements") if isinstance(manifest, dict) else None
+    return (
+        [e for e in els if isinstance(e, dict) and isinstance(e.get("gid"), str)]
+        if isinstance(els, list)
+        else []
+    )
+
+
+def _fields(el: dict) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for f in el.get("editable") or []:
+        if isinstance(f, dict) and isinstance(f.get("prop"), str):
+            out[f["prop"]] = f
+    return out
+
+
+def _hidden(el: dict) -> bool:
+    v = _fields(el).get("visible", {}).get("value")
+    return v is False
+
+
+def _hex(v: object) -> str | None:
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    m = _HEX.match(s)
+    if m:
+        return "#" + m.group(1).lower()
+    m = _HEX3.match(s)
+    if m:
+        return "#" + "".join(c * 2 for c in m.group(1)).lower()
+    return None
+
+
+def _name(el: dict) -> str:
+    lab = _fields(el).get("label", {}).get("value")
+    if isinstance(lab, str) and lab.strip() and not lab.startswith("_"):
+        return lab.strip()[:40]
+    return str(el.get("label") or "")[:40]
+
+
+def series_colors(manifest: object) -> list[dict]:
+    """图里参与配色的系列颜色 `[{name, color}]`（去重、按出现顺序、至多 `MAX_SERIES` 种）。取法同前端 `canvasPaletteColors`：
+    折线 / 散点 / 柱组的承接属性，装饰线（`palette_series: false`）不算，逐柱分了颜色的柱组每种颜色算一种，`none` 不算。"""
+    els = [e for e in _elements(manifest) if not _hidden(e)]
+    by_gid = {e["gid"]: e for e in els}
+    out: list[dict] = []
+    seen: set[str] = set()
+    for el in els:
+        prop = PALETTE_PROP.get(str(el.get("role")))
+        if not prop or el.get("palette_series") is False:
+            continue
+        groups = el.get("palette_groups") if el.get("role") == "bar_series" else None
+        sources = (
+            [
+                by_gid.get(g[0])
+                for g in groups
+                if isinstance(g, list) and g and isinstance(g[0], str)
+            ]
+            if isinstance(groups, list) and groups
+            else [el]
+        )
+        for src in sources:
+            if src is None:
+                continue
+            c = _hex(_fields(src).get(prop, {}).get("value"))
+            if c is None or c in seen:
+                continue
+            seen.add(c)
+            out.append({"name": _name(el) or f"{len(out) + 1}", "color": c})
+    return out[:MAX_SERIES]
+
+
+# --------------------------------------------------------------------------- 色觉模拟
+#: Machado, Oliveira & Fernandes 2009，严重度 1.0（线性 RGB 上的 3×3 矩阵）
+_MACHADO = {
+    "deutan": (
+        (0.367322, 0.860646, -0.227968),
+        (0.280085, 0.672501, 0.047413),
+        (-0.01182, 0.04294, 0.968881),
+    ),
+    "protan": (
+        (0.152286, 1.052583, -0.204868),
+        (0.114503, 0.786281, 0.099216),
+        (-0.003882, -0.048116, 1.051998),
+    ),
+}
+VISION_MODES = ("normal", "deutan", "protan", "gray")
+#: 两色在 CIELAB 里的距离（ΔE76）小于它算「几乎同色」；黑白打印只比明度 L*
+DELTA_E_CLOSE = 12.0
+DELTA_L_CLOSE = 10.0
+
+
+def _lin(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _srgb(c: float) -> float:
+    c = min(1.0, max(0.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def _rgb_lin(h: str) -> tuple[float, float, float]:
+    return tuple(_lin(int(h[i : i + 2], 16) / 255) for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+def _to_hex(lin: tuple[float, float, float]) -> str:
+    return "#" + "".join(f"{round(_srgb(c) * 255):02x}" for c in lin)
+
+
+def _simulate(lin: tuple[float, float, float], mode: str) -> tuple[float, float, float]:
+    if mode == "normal":
+        return lin
+    if mode == "gray":
+        y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+        return (y, y, y)
+    m = _MACHADO[mode]
+    return tuple(min(1.0, max(0.0, r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2])) for r in m)  # type: ignore[return-value]
+
+
+def _lab(lin: tuple[float, float, float]) -> tuple[float, float, float]:
+    r, g, b = lin
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t: float) -> float:
+        return t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
+
+    fx, fy, fz = f(x), f(y), f(z)
+    return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+
+
+def vision(manifest: object) -> dict | None:
+    """各系列颜色在正常视觉、绿色弱、红色弱、黑白打印下的样子与「几乎分不开」的两两组合。系列颜色不到两种 = None。
+
+    → `{"series": [{name, color}], "rows": [{"mode", "colors": [模拟后的色值], "pairs": [[i, j], …]}]}`；`pairs` 空 = 都分得开。"""
+    series = series_colors(manifest)
+    if len(series) < 2:
+        return None
+    lins = [_rgb_lin(s["color"]) for s in series]
+    rows = []
+    for mode in VISION_MODES:
+        sim = [_simulate(c, mode) for c in lins]
+        labs = [_lab(c) for c in sim]
+        pairs = []
+        for i in range(len(labs)):
+            for j in range(i + 1, len(labs)):
+                if mode == "gray":
+                    close = abs(labs[i][0] - labs[j][0]) < DELTA_L_CLOSE
+                else:
+                    close = math.dist(labs[i], labs[j]) < DELTA_E_CLOSE
+                if close:
+                    pairs.append([i, j])
+        rows.append({"mode": mode, "colors": [_to_hex(c) for c in sim], "pairs": pairs})
+    return {"series": series, "rows": rows}
+
+
+_MODE_WORD = {"normal": "正常视觉", "deutan": "绿色弱", "protan": "红色弱", "gray": "黑白打印"}
+
+
+def vision_fact(v: dict) -> str:
+    names = [s["name"] for s in v["series"]]
+    parts = []
+    for r in v["rows"]:
+        if r["pairs"]:
+            bad = "、".join(f"「{names[i]}」与「{names[j]}」" for i, j in r["pairs"][:4])
+            parts.append(f"{_MODE_WORD[r['mode']]}下{bad}几乎分不开")
+        else:
+            parts.append(f"{_MODE_WORD[r['mode']]}下都分得开")
+    return (
+        f"色觉模拟（Tavotto 按 Machado 2009 在本机算的，{len(names)} 种系列颜色）："
+        + "；".join(parts)
+        + "。"
+    )
+
+
+# --------------------------------------------------------------------------- 印刷尺寸
+_FONT_PROPS = ("fontsize", "tick_fontsize", "title_fontsize")
+
+
+def _num(v: object) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return f if math.isfinite(f) and f > 0 else None
+
+
+def figure_width_mm(manifest: object) -> float | None:
+    for el in _elements(manifest):
+        v = _fields(el).get("size_mm", {}).get("value")
+        if isinstance(v, list) and len(v) == 2:
+            w = _num(v[0])
+            if w is not None:
+                return w
+    return None
+
+
+def min_font_pt(manifest: object) -> float | None:
+    vals = []
+    for el in _elements(manifest):
+        if _hidden(el):
+            continue
+        fs = _fields(el)
+        for p in _FONT_PROPS:
+            n = _num(fs.get(p, {}).get("value"))
+            if n is not None:
+                vals.append(n)
+    return min(vals) if vals else None
+
+
+def _r(v: float, nd: int = 1) -> float:
+    return round(v, nd)
+
+
+def fit(manifest: object, standard: dict | None) -> dict | None:
+    """图宽与当前出版规范栏宽的对照；缩放到各栏后图里最小的字变成多大。图宽或栏宽缺一 = None。
+
+    → `{"width_mm", "columns": [{"id": "single" | "double", "mm", "scale", "font_pt"?}], "font_pt"?, "limit_pt"?, "journal"?}`。"""
+    w = figure_width_mm(manifest)
+    rules = (standard or {}).get("rules") or {}
+    cols = []
+    font = min_font_pt(manifest)
+    for cid, key in (("single", "single_column_width_mm"), ("double", "double_column_width_mm")):
+        mm = _num(rules.get(key))
+        if mm is None or w is None:
+            continue
+        col: dict = {"id": cid, "mm": _r(mm), "scale": _r(mm / w, 2)}
+        if font is not None:
+            col["font_pt"] = _r(font * mm / w)
+        cols.append(col)
+    if w is None or not cols:
+        return None
+    out: dict = {"width_mm": _r(w), "columns": cols}
+    if font is not None:
+        out["font_pt"] = _r(font)
+    limit = _num(rules.get("min_font_size_pt")) or _num(rules.get("absolute_min_font_size_pt"))
+    if limit is not None:
+        out["limit_pt"] = _r(limit)
+    name = (standard or {}).get("name")
+    if isinstance(name, str) and name:
+        out["journal"] = name[:80]
+    return out
+
+
+def fit_fact(f: dict) -> str:
+    cols = []
+    for c in f["columns"]:
+        word = "单栏" if c["id"] == "single" else "双栏"
+        verb = "缩到" if c["scale"] < 1 else "放大到"
+        tail = (
+            f"，图里最小的字 {_fmt(f['font_pt'])} pt → {_fmt(c['font_pt'])} pt"
+            if "font_pt" in c
+            else ""
+        )
+        cols.append(f"{word} {_fmt(c['mm'])} mm（{verb} {round(c['scale'] * 100)}%{tail}）")
+    lim = f"；规范最小字号 {_fmt(f['limit_pt'])} pt" if "limit_pt" in f else ""
+    return (
+        f"印刷尺寸（Tavotto 算的）：图宽 {_fmt(f['width_mm'])} mm；" + "、".join(cols) + lim + "。"
+    )
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:g}"
+
+
+# --------------------------------------------------------------------------- 期刊对照
+MAX_JOURNALS = 3
+JOURNAL_ROWS = ("single_mm", "double_mm", "min_font_pt", "fonts", "min_dpi")
+
+
+def _key(s: str) -> str:
+    return unicodedata.normalize("NFKC", s).casefold()
+
+
+def journals_in(text: str | None) -> list[str]:
+    """用户这句话里提到的、本机期刊库里有的期刊 id（按在话里出现的先后，至多 `MAX_JOURNALS` 本）。
+    名字 / 别名按最长优先匹配，「Nature Communications」不会再算一本「Nature」；英文名要整词。"""
+    if not isinstance(text, str) or not text.strip():
+        return []
+    try:
+        items = journals_mod.list_journals()
+    except Exception:  # noqa: BLE001 — 期刊库读不了就当没有，不影响回答
+        return []
+    hay = _key(text)
+    names: list[tuple[str, str]] = []
+    for it in items:
+        for n in (it["label"], *it.get("aliases", [])):
+            if isinstance(n, str) and len(n.strip()) >= 2:
+                names.append((_key(n.strip()), it["journal_id"]))
+    names.sort(key=lambda x: -len(x[0]))
+    taken = [False] * len(hay)
+    found: list[tuple[int, str]] = []
+    for n, jid in names:
+        start = 0
+        while (i := hay.find(n, start)) >= 0:
+            start = i + 1
+            end = i + len(n)
+            if any(taken[i:end]):
+                continue
+            if (
+                n[0].isascii()
+                and n[0].isalnum()
+                and i > 0
+                and hay[i - 1].isascii()
+                and hay[i - 1].isalnum()
+            ):
+                continue
+            if (
+                n[-1].isascii()
+                and n[-1].isalnum()
+                and end < len(hay)
+                and hay[end].isascii()
+                and hay[end].isalnum()
+            ):
+                continue
+            for k in range(i, end):
+                taken[k] = True
+            found.append((i, jid))
+    out: list[str] = []
+    for _, jid in sorted(found):
+        if jid not in out:
+            out.append(jid)
+    return out[:MAX_JOURNALS]
+
+
+def journal_table(ids: list[str]) -> dict | None:
+    """几本期刊的出图要求对照（两本以上才有）。值取期刊规范库；没规定的项是 `None`（界面写「未规定」）。
+
+    → `{"journals": [{id, label}], "rows": [{"id": 行, "values": [...], "differs": bool}], "rev": 规范库版本}`。"""
+    cols, rows_by = [], {r: [] for r in JOURNAL_ROWS}
+    try:
+        listed = {it["journal_id"]: it["label"] for it in journals_mod.list_journals()}
+        rev = journals_mod.catalog_rev()
+    except Exception:  # noqa: BLE001
+        return None
+    for jid in ids[:MAX_JOURNALS]:
+        if jid not in listed:
+            continue
+        try:
+            p = journals_mod.journal_profile(jid)
+        except Exception:  # noqa: BLE001
+            continue
+        widths = p.get("widths_mm") or {}
+        ff = p.get("font_family") or {}
+        fonts = [
+            f
+            for f in [ff.get("latin"), *(ff.get("latin_accepted") or [])]
+            if isinstance(f, str) and f
+        ]
+        cols.append({"id": jid, "label": listed[jid]})
+        rows_by["single_mm"].append(_num(widths.get("single")))
+        rows_by["double_mm"].append(_num(widths.get("double")))
+        rows_by["min_font_pt"].append(
+            _num(p.get("min_effective_font_size_pt")) or _num(p.get("absolute_min_font_size_pt"))
+        )
+        rows_by["fonts"].append(" / ".join(dict.fromkeys(fonts))[:60] or None)
+        rows_by["min_dpi"].append(_num(p.get("min_raster_dpi")))
+    if len(cols) < 2:
+        return None
+    rows = []
+    for rid in JOURNAL_ROWS:
+        vals = rows_by[rid]
+        if all(v is None for v in vals):
+            continue
+        rows.append({"id": rid, "values": vals, "differs": len({repr(v) for v in vals}) > 1})
+    return {"journals": cols, "rows": rows, "rev": int(rev)}
+
+
+_ROW_WORD = {
+    "single_mm": ("单栏宽", "mm"),
+    "double_mm": ("双栏宽", "mm"),
+    "min_font_pt": ("最小字号", "pt"),
+    "fonts": ("字体", ""),
+    "min_dpi": ("位图分辨率下限", "dpi"),
+}
+
+
+def cell(rid: str, v: object) -> str:
+    if v is None:
+        return "未规定"
+    unit = _ROW_WORD[rid][1]
+    if isinstance(v, float):
+        return f"{_fmt(v)} {unit}".strip()
+    return str(v)
+
+
+def journal_fact(t: dict) -> str:
+    names = [j["label"] for j in t["journals"]]
+    parts = []
+    for r in t["rows"]:
+        word = _ROW_WORD[r["id"]][0]
+        parts.append(word + " " + " / ".join(cell(r["id"], v) for v in r["values"]))
+    return f"期刊要求（Tavotto 期刊规范库，依次为 {' / '.join(names)}）：" + "；".join(parts) + "。"
+
+
+# --------------------------------------------------------------------------- 汇总
+@dataclass
+class AnswerContext:
+    """`answerblocks.clean` 画卡片用的、本轮已经算好的三份数据；没有的项是 None。"""
+
+    vision: dict | None = None
+    fit: dict | None = None
+    journals: dict | None = None
+    facts: list[str] = field(default_factory=list)
+
+
+def build(
+    manifest: object,
+    standard: dict | None,
+    instruction: str | None,
+    *,
+    vision_on: bool = True,
+    fit_on: bool = True,
+    journals_on: bool = True,
+) -> AnswerContext:
+    """按开关算出本轮能用的几份数据，并给出写进 `<figure_facts>` 的事实句。"""
+    ctx = AnswerContext()
+    if vision_on:
+        ctx.vision = vision(manifest)
+        if ctx.vision:
+            ctx.facts.append(vision_fact(ctx.vision))
+    if fit_on:
+        ctx.fit = fit(manifest, standard)
+        if ctx.fit:
+            ctx.facts.append(fit_fact(ctx.fit))
+    if journals_on:
+        ctx.journals = journal_table(journals_in(instruction))
+        if ctx.journals:
+            ctx.facts.append(journal_fact(ctx.journals))
+    return ctx
