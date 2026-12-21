@@ -373,7 +373,9 @@ def plan_restore(
         "version": {**vt.index_meta(node), "schema": node["doc"].get("schema")},
         "change": _summary(lay.doc, after, scope),
         "base_revision": lay.revision,
-        "echo_digest": _digest(version_id, after, lay.revision, target_canvas),
+        "echo_digest": _digest(
+            version_id, after, lay.revision, target_canvas if scope["scope"] == "canvas" else None
+        ),
         "canvas_id": target_canvas if scope["scope"] == "canvas" else None,
         # 当前内容怎么办：恢复前先存成「恢复前」关键时刻节点（存不下来就不恢复）；恢复之后还能 undo_token 一步退回
         "before_restore": "saved_first",
@@ -443,7 +445,9 @@ def restore(
     node = _read_node(ref, version_id)
     target_canvas = canvas_id or node.get("canvasId")
     after, scope = _after_doc(lay.doc, node["doc"], target_canvas)
-    if _digest(version_id, after, lay.revision, target_canvas) != echo_digest:
+    # 整份排版恢复与画布参数无关：摘要不含它，预览回的 confirm_with 才能原样重放（M-17）
+    digest_canvas = target_canvas if scope["scope"] == "canvas" else None
+    if _digest(version_id, after, lay.revision, digest_canvas) != echo_digest:
         raise la.LayoutError("echo_mismatch")
     try:
         documents.validate_document(copy.deepcopy(after))

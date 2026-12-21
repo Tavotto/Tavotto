@@ -199,6 +199,23 @@ def test_restore_preview_writes_nothing_and_says_what_changes(project):
     assert vh.list_versions(str(project), "组图")["total"] == nodes_before, "预览不许写节点"
 
 
+def test_project_wide_restore_digest_ignores_a_stray_canvas_argument(project):
+    """整份排版恢复：预览回的 confirm_with 不含画布，带不带 canvas_id 摘要都一致（M-17）。"""
+    a = _two_versions(project)
+    p1 = vh.plan_restore(str(project), "组图", a)
+    p2 = vh.plan_restore(str(project), "组图", a, canvas_id="c_other")
+    assert p1["canvas_id"] is None and p1["echo_digest"] == p2["echo_digest"]
+    out = vh.restore(
+        str(project),
+        "组图",
+        a,
+        base_revision=p1["base_revision"],
+        echo_digest=p1["echo_digest"],
+        canvas_id="c_other",
+    )
+    assert out["undo_token"]
+
+
 def test_restore_swaps_in_the_version_after_saving_a_before_restore_node(project):
     a = _two_versions(project)
     plan = vh.plan_restore(str(project), "组图", a)
