@@ -90,6 +90,7 @@ beforeEach(() => {
     desktopUpdate: null,
     desktopProgress: null,
     desktopError: null,
+    releaseNotes: null,
   })
   useTelemetryStore.setState({ askOpen: false })
   useNativeSessionStore.setState({ pendingQueue: [] })
@@ -266,5 +267,70 @@ describe('桌面通道', () => {
     expect(dialog()?.querySelector('[data-notice="danger"]')).not.toBeNull()
     expect(dialog()?.querySelector('[data-update-log]')).not.toBeNull()
     expect(footerLabels()).toEqual(['稍后', '再试一次'])
+  })
+})
+
+describe('结构化更新日志（ADR 0232）', () => {
+  const notesDoc = (version: string, items: unknown[]) => ({
+    schema: 1,
+    version,
+    intro: { en: 'Intro', 'zh-CN': '这一版的总述' },
+    highlights: ['new'],
+    items,
+    labels: {
+      levels: {
+        breaking: { en: 'Before you upgrade', 'zh-CN': '升级前须知' },
+        feature: { en: 'New', 'zh-CN': '新功能' },
+        improvement: { en: 'Improved', 'zh-CN': '改进' },
+        fix: { en: 'Fixed', 'zh-CN': '修复' },
+        security: { en: 'Security', 'zh-CN': '安全' },
+      },
+    },
+    links: { en: 'https://x/en.md', 'zh-CN': 'https://x/zh.md' },
+  })
+  const items = [
+    { id: 'brk', level: 'breaking', title: { en: 'Renamed', 'zh-CN': '改名了' }, body: { en: 'b', 'zh-CN': '须知正文' } },
+    { id: 'new', level: 'feature', title: { en: 'Shiny', 'zh-CN': '新东西' }, body: { en: 'b', 'zh-CN': '新功能正文' } },
+    { id: 'f1', level: 'fix', title: { en: 'Fix', 'zh-CN': '修好了' }, body: { en: 'b', 'zh-CN': '修复正文' } },
+  ]
+  const groups = () => [...(dialog()?.querySelectorAll('[data-release-group]') ?? [])] as HTMLDetailsElement[]
+
+  it('这一版有结构化日志：按组画，升级前须知展开、其余收起并带条数；完整日志链接按语言', async () => {
+    useUpdateStore.setState({
+      desktopUpdate: { version: '0.15.0', notes: '双语摘要原文', hasNotes: true },
+      releaseNotes: { version: '0.15.0', docs: [notesDoc('0.15.0', items)], truncated: false },
+    })
+    await mount()
+    const text = dialog()?.textContent ?? ''
+    expect(text).toContain('这一版的总述')
+    expect(text).not.toContain('双语摘要原文')
+    expect(groups().map((g) => [g.dataset.releaseGroup, g.open])).toEqual([
+      ['breaking', true],
+      ['feature', false],
+      ['fix', false],
+    ])
+    expect(groups()[1].querySelector('summary')?.textContent).toBe('新功能1')
+    expect(dialog()?.querySelector('[data-release-highlights]')?.textContent).toBe('新东西')
+    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.href.startsWith('https://x/'))
+    expect(link?.getAttribute('href')).toBe('https://x/zh.md')
+  })
+
+  it('日志属于别的版本（候选已换）：不用它，照旧显示摘要', async () => {
+    useUpdateStore.setState({
+      desktopUpdate: { version: '0.16.0', notes: '双语摘要原文', hasNotes: true },
+      releaseNotes: { version: '0.15.0', docs: [notesDoc('0.15.0', items)], truncated: false },
+    })
+    await mount()
+    expect(dialog()?.textContent).toContain('双语摘要原文')
+    expect(groups()).toEqual([])
+  })
+
+  it('日志形状不对：静默退回摘要', async () => {
+    useUpdateStore.setState({
+      desktopUpdate: { version: '0.15.0', notes: '双语摘要原文', hasNotes: true },
+      releaseNotes: { version: '0.15.0', docs: [{ schema: 9 }], truncated: false },
+    })
+    await mount()
+    expect(dialog()?.textContent).toContain('双语摘要原文')
   })
 })

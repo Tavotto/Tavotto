@@ -12,6 +12,7 @@ import {
 import {
   checkDesktopUpdate,
   downloadDesktopUpdate,
+  fetchDesktopUpdateNotes,
   installDesktopUpdate,
   isDesktop,
   relaunchDesktop,
@@ -109,6 +110,12 @@ interface UpdateState {
   desktopCheckedAtMs: number | null
   /** 后台已下好、验过签、等着装的那一版（壳里留着包）；null = 没有 */
   desktopReady: { version: string; source: UpdateSource } | null
+  /**
+   * 查到的那一版的结构化更新日志（ADR 0232 §四）：几版 notes.json 原文，新的在前；`version` 是它对应的目标版本。
+   * 取不到就一直是 null——弹窗与设置页退回显示 `desktopUpdate.notes` 双语摘要。按界面语言选哪种文字在渲染时做
+   * （`lib/releaseNotes.ts`），切换语言不用重新取。
+   */
+  releaseNotes: { version: string; docs: unknown[]; truncated: boolean } | null
   /** `retry`：用户手动点的检查，失败先静默重查一次（短延迟）再报；后台检查不传，失败不重试 */
   checkDesktop: (opts?: { retry?: boolean }) => Promise<void>
   /** 后台下载 `desktopUpdate`（不安装）；失败静默：不写 desktopError，用户仍可手动下载 */
@@ -152,6 +159,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   autoDownloadSaving: false,
   autoDownloadFailure: null,
   desktopReady: null,
+  releaseNotes: null,
   desktopPhase: 'idle',
   desktopUpdate: null,
   desktopProgress: null,
@@ -276,7 +284,17 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         desktopSource: info?.source ?? null,
         desktopChecked: true,
         desktopCheckedAtMs: Date.now(),
+        // 换了版本（或没有新版）就丢掉旧的日志；同一版本已取到的留着，不重复取
+        releaseNotes: info && get().releaseNotes?.version === info.version ? get().releaseNotes : null,
       })
+      if (info?.hasNotes && get().releaseNotes?.version !== info.version) {
+        // 不等它：日志只是显示用的文字，取不到照旧显示摘要；回来时候选可能已经换了，核对版本再放
+        void fetchDesktopUpdateNotes(info.version).then((r) => {
+          if (r && get().desktopUpdate?.version === info.version) {
+            set({ releaseNotes: { version: info.version, docs: r.docs, truncated: r.truncated } })
+          }
+        })
+      }
     } catch (e) {
       // 离线是常态，但用户按下的按钮必须有下文——无声无息的按钮和坏掉没区别
       // 重查失败时壳里的旧句柄已经作废（desktop.ts / run_check 都先清它），界面就不能还挂着

@@ -5,7 +5,8 @@ import { pendingUpdateNotice, type UpdateNotice } from '@/lib/updateNotice'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { autoDownloadOn, useUpdateStore } from '@/store/updateStore'
-import { Markdown } from './ai/Markdown'
+import { releaseNotesUrl } from '@/lib/releaseNotes'
+import { ReleaseNotes } from './ReleaseNotes'
 import { LogDetails } from './UpdateLogDetails'
 import { UpdateRestartError } from './UpdateRestartError'
 import { Button } from './ui/Button'
@@ -35,7 +36,7 @@ const tt = (key: string, values?: Record<string, unknown>) =>
  *      进行中页脚不撤：主按钮原位置灰、字换成进度（「正在下载 42%」）。
  */
 export function UpdateNoticeDialog() {
-  useTranslation('dialogs')
+  const { i18n } = useTranslation('dialogs')
   const store = useUpdateStore()
   const consentPending = useTelemetryStore((s) => s.askOpen)
   const nativeConfirmPending = useNativeSessionStore((s) => s.pendingQueue.length > 0)
@@ -49,6 +50,9 @@ export function UpdateNoticeDialog() {
   if (!notice) return null
 
   const { version, kind } = notice
+  // 结构化日志只属于桌面通道、且必须是这一版的（候选换了，旧的那份不算）
+  const structured = kind === 'desktop' && store.releaseNotes?.version === version ? store.releaseNotes : null
+  const structuredUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language)
   const later = () => store.dismiss(version)
   const downloading = kind === 'desktop' && store.desktopPhase === 'downloading'
   const applying = kind === 'self' && store.applying
@@ -114,13 +118,13 @@ export function UpdateNoticeDialog() {
           <ProgressBar pct={pct} label={tt('downloadProgressAria')} />
         )}
         {applying && <ProgressBar pct={null} label={tt('upgrading')} />}
-        {notice.notes ? (
+        {notice.notes || structured ? (
           <section className="flex flex-col gap-1.5">
             <h3 className="type-section">{tt('notesTitle')}</h3>
-            {/* Release 正文是 markdown（后端已截到 4000 字）：与助手回答同一份渲染器（不开裸 HTML），
-                此前原样塞进 <pre>，「## 新功能」「- 导出」这些记号全露在外面 */}
+            {/* 有结构化日志（ADR 0232）就按界面语言分组画，否则照旧画 Release 正文 / 双语摘要（markdown，
+                与助手回答同一份渲染器、不开裸 HTML）。高度固定在这个框里，展开再多也只在框内滚动 */}
             <div data-update-notes className="max-h-56 overflow-y-auto rounded-md bg-surface-2 px-3 py-2">
-              <Markdown text={notice.notes} />
+              <ReleaseNotes docs={structured?.docs ?? null} truncated={structured?.truncated} text={notice.notes} />
             </div>
           </section>
         ) : null}
@@ -132,9 +136,9 @@ export function UpdateNoticeDialog() {
             </code>
           </p>
         )}
-        {notice.notesUrl && (
+        {(structuredUrl ?? notice.notesUrl) && (
           <a
-            href={notice.notesUrl}
+            href={structuredUrl ?? notice.notesUrl ?? undefined}
             target="_blank"
             rel="noreferrer"
             className="self-start text-ink-2 underline underline-offset-2 hover:text-ink"

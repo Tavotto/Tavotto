@@ -1241,6 +1241,8 @@ where
 pub struct CheckedUpdate {
     pub version: String,
     pub notes: Option<String>,
+    /// 清单顶层带 `notes_url`（ADR 0232）：这一版有结构化日志，前端可以调 `desktop_update_notes` 取
+    pub has_notes: bool,
     pub date: Option<String>,
     pub source: Source,
 }
@@ -1365,6 +1367,12 @@ where
     let out = found.as_ref().map(|p| CheckedUpdate {
         version: p.update.version.clone(),
         notes: p.update.body.clone(),
+        has_notes: p
+            .update
+            .raw_json
+            .get("notes_url")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty()),
         date: p.update.date.and_then(|d| {
             d.format(&time::format_description::well_known::Rfc3339)
                 .ok()

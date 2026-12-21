@@ -59,6 +59,7 @@ fn main() {
             "desktop_update_check",
             "desktop_update_install",
             "desktop_update_download",
+            "desktop_update_notes",
             "show_app_menu",
             "take_previous_exit",
             "take_pending_activate",
