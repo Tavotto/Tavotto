@@ -970,6 +970,8 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     const tags = [...container.querySelectorAll<HTMLElement>('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-domain]')]
     expect(tags.map((e) => e.textContent)).toEqual(['· 图片规范', '· 图片规范'])
     expect(tags[0].className).toContain('shrink-0')
+    // 读屏：行按钮的 aria-label 里也带标注
+    expect(tags[0].closest('button')?.getAttribute('aria-label')).toContain('图片规范')
     expect(metas[0]).not.toContain('图片规范')
     // 需要处理档不带
     expect(container.querySelector('[data-problem-card-key="tier:needs"] [data-problem-domain]')).toBeNull()

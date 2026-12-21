@@ -242,6 +242,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const meta = [subject, detail].filter(Boolean).join(' · ')
   const domain = level === 'suggest' ? ruleDomain(item.ruleCode) : null
   const domainText = domain ? pr(domain === 'science' ? 'domainScience' : 'domainSpec') : null
+  // 读屏也要听到行尾的类型标注（aria-label 会盖住按钮里的可见文字）
+  const withDomain = (label: string) => (domainText ? `${label} · ${domainText}` : label)
   const title = issueTitle(issue)
   const acts = single || fixable.length > 0
   const showActs = hot || selected || techOpen
@@ -296,7 +298,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
           data-issue-rule={issue.ruleCode}
           data-issue-object={item.objectId ?? undefined}
           aria-current={selected ? 'true' : undefined}
-          aria-label={issueAriaLabel(issue)}
+          aria-label={withDomain(issueAriaLabel(issue))}
           title={issueDetailText(issue)}
           onClick={() => tree.onLocate(issue)}
           className={rowClass}
@@ -309,7 +311,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
           {...rowBind}
           onClick={() => tree.toggle(drill, false)}
           aria-expanded={open}
-          aria-label={pr('itemAria', { title, subject, count: item.issues.length })}
+          aria-label={withDomain(pr('itemAria', { title, subject, count: item.issues.length }))}
           title={meta}
           className={rowClass}
         >
