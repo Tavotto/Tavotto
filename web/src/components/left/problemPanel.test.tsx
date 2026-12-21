@@ -4,6 +4,7 @@
  * 三条硬规矩逐条量：普通界面**不出现内部标识**、「查不了」与「没问题」
  * **是两个答案**、修复**可撤销**。外加筛选、空态、键盘与轨道角标。
  */
+import { requireOne } from '@/test/requireOne'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -970,6 +971,10 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     const tags = [...container.querySelectorAll<HTMLElement>('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-domain]')]
     expect(tags.map((e) => e.textContent)).toEqual(['图片规范', '图片规范'])
     expect(tags[0].className).toContain('shrink-0')
+    // 悬停按钮在第二行右侧（不压徽章），渐隐只给第二行
+    const li = tags[0].closest('li')!
+    expect(requireOne(li, '[data-problem-trail]').className).toContain('bottom-0')
+    expect(requireOne(li, '[data-problem-item-meta]').parentElement!.style.maskImage).toBe('')
     // 读屏：行按钮的 aria-label 里也带标注
     expect(tags[0].closest('button')?.getAttribute('aria-label')).toContain('图片规范')
     expect(metas[0]).not.toContain('图片规范')

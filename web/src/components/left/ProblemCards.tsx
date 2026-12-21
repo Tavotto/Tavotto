@@ -264,7 +264,9 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const body = (
     <>
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
-      <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
+      {/* 带类型徽章的行：悬停按钮下移到第二行右侧（维护者 Desk 定），渐隐只作用于第二行，标题与徽章始终完整；
+          文字块贴上沿（pt-1）给第二行右侧的按钮让出高度 */}
+      <span className={cn('flex min-w-0 flex-1 flex-col', domainText ? 'justify-start pt-1' : 'justify-center')} style={domainText ? undefined : fade}>
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-base leading-[18px]">{title}</span>
           {/* 建议档：第一行右端一枚中性圆角矩形徽章（各行右对齐），标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
@@ -274,7 +276,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
             </Badge>
           )}
         </span>
-        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
+        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')} style={domainText ? fade : undefined}>
           {meta}
         </span>
       </span>
@@ -324,7 +326,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
           {...rowBind}
           data-problem-trail
           className={cn(
-            'absolute right-2 top-0 flex h-12 items-center justify-end gap-0.5 transition-opacity duration-fast',
+            'absolute right-2 flex items-center justify-end gap-0.5 transition-opacity duration-fast',
+            domainText ? 'bottom-0 h-6 [&_button]:h-6' : 'top-0 h-12',
             showActs ? 'opacity-100' : 'opacity-0',
           )}
         >
