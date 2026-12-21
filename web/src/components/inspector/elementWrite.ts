@@ -83,6 +83,10 @@ export function useFieldGesture(panel: PanelObject, defaultLabel: UiMessage | st
   const touch = useCallback(() => {
     if (!open.current) return
     window.clearTimeout(timer.current)
+    // 数字框「停笔自动生效」的一轮编辑由它自己在 Enter / 失焦时收尾（`NumberField.commitOnIdle`），
+    // 否则停 0.6 s 的两次生效之间安静计时（450 ms）会把它切成两步历史
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.dataset.idleSession === 'open') return
     timer.current = window.setTimeout(end, GESTURE_QUIET_MS)
   }, [end])
 

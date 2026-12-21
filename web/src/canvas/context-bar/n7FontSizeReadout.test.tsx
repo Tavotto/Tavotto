@@ -264,34 +264,124 @@ function Side() {
   return el ? <TextStyleBar panel={panel} element={el} /> : null
 }
 
-describe('n7 字号读数', () => {
-  it('属性页敲入新字号后，浮动栏的字号框与属性页同值', async () => {
-    await mount({ rightOpen: true, rightTab: 'properties' })
-    await selectGid('axes_0.title')
-    const side = document.createElement('div')
-    document.body.appendChild(side)
-    const root2 = createRoot(side)
-    await act(async () => {
-      root2.render(<TooltipProvider><Side /></TooltipProvider>)
-    })
-    const a = sizeInput(side)!
-    
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    await act(async () => {
-      a.focus()
-      set.call(a, '18')
-      a.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    // 敲了字还没回车 / 失焦：属性页框里是草稿「18」，生效值仍是 9——浮动栏读的是生效值（夜跑 12-14～12-21 的「14.06 vs 18」就是这一刻的截图）
-    expect(a.value).toBe('18')
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const IDLE = 700 // > IDLE_COMMIT_MS（600）
+
+async function typeInto(input: HTMLInputElement, text: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    set.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const sizeOverride = () => livePanel().overrides.find((o) => o.gid === 'axes_0.title' && o.prop === 'fontsize')?.value
+
+async function mountBoth() {
+  await mount({ rightOpen: true, rightTab: 'properties' })
+  await selectGid('axes_0.title')
+  const side = document.createElement('div')
+  document.body.appendChild(side)
+  const root2 = createRoot(side)
+  await act(async () => {
+    root2.render(
+      <TooltipProvider>
+        <Side />
+      </TooltipProvider>,
+    )
+  })
+  const a = sizeInput(side)!
+  await act(async () => a.focus())
+  return { a, root2 }
+}
+
+describe('n7 字号框停笔自动生效', () => {
+  it('停笔 0.6 秒后生效：浮动栏与属性页读到同一个已生效的值；回车 / 失焦仍立即提交', async () => {
+    const { a, root2 } = await mountBoth()
     expect(sizeInput(bar()!)!.value).toBe('9')
+    await typeInto(a, '18')
+    // 还没停够：草稿 18，生效值仍是 9
+    expect(sizeOverride()).toBeUndefined()
+    expect(sizeInput(bar()!)!.value).toBe('9')
+    await act(async () => sleep(IDLE))
+    expect(sizeOverride()).toBe(18)
+    expect(sizeInput(bar()!)!.value).toBe('18')
+    expect(a.value).toBe('18')
+    await typeInto(a, '20')
     await act(async () => {
       a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-      a.blur()
     })
-    
-    expect(sizeInput(bar()!)!.value).toBe(sizeInput(side)!.value)
-    expect(sizeInput(bar()!)!.value).toBe('18')
+    expect(sizeOverride()).toBe(20)
+    expect(sizeInput(bar()!)!.value).toBe('20')
     await act(async () => root2.unmount())
+  })
+
+  it('敲到一半的中间值不生效：低于下限的 1 不触发，接着敲成 18 才生效', async () => {
+    const { a, root2 } = await mountBoth()
+    await typeInto(a, '1') // 字号下限 3
+    await act(async () => sleep(IDLE))
+    expect(sizeOverride()).toBeUndefined()
+    expect(sizeInput(bar()!)!.value).toBe('9')
+    await typeInto(a, '18')
+    await act(async () => sleep(IDLE))
+    expect(sizeOverride()).toBe(18)
+    await typeInto(a, '') // 清空 / 非数字也不生效
+    await act(async () => sleep(IDLE))
+    expect(sizeOverride()).toBe(18)
+    await act(async () => root2.unmount())
+  })
+
+  it('同一次编辑里连续几次自动生效，撤销只算一步', async () => {
+    const { a, root2 } = await mountBoth()
+    const before = useDocumentStore.getState().past.length
+    await typeInto(a, '12')
+    await act(async () => sleep(IDLE))
+    await typeInto(a, '18')
+    await act(async () => sleep(IDLE))
+    await typeInto(a, '24')
+    await act(async () => sleep(IDLE))
+    expect(sizeOverride()).toBe(24)
+    await act(async () => a.blur()) // 失焦收尾这一轮
+    expect(useDocumentStore.getState().past.length).toBe(before + 1)
+    await act(async () => {
+      useDocumentStore.getState().undo()
+    })
+    expect(sizeOverride()).toBeUndefined()
+    await act(async () => root2.unmount())
+  })
+
+  it('NumberField 自己守界：commitOnIdle 下越界 / 空 / 非数字的草稿不提交，合法值只提交一次', async () => {
+    const { NumberField } = await import('@/components/ui/Input')
+    const onChange = vi.fn()
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const r = createRoot(el)
+    await act(async () => r.render(<NumberField value={9} min={3} max={36} commitOnIdle onChange={onChange} />))
+    const input = el.querySelector('input')!
+    await act(async () => input.focus())
+    for (const bad of ['1', '', 'abc', '99']) {
+      await typeInto(input, bad)
+      await act(async () => sleep(IDLE))
+    }
+    expect(onChange).not.toHaveBeenCalled()
+    await typeInto(input, '18')
+    await act(async () => sleep(IDLE))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(18)
+    await act(async () => r.unmount())
+  })
+
+  it('不开 commitOnIdle 的数字框不受影响（几何字段照旧只在回车 / 失焦提交）', async () => {
+    const { NumberField } = await import('@/components/ui/Input')
+    const onChange = vi.fn()
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const r = createRoot(el)
+    await act(async () => r.render(<NumberField value={9} onChange={onChange} />))
+    const input = el.querySelector('input')!
+    await act(async () => input.focus())
+    await typeInto(input, '18')
+    await act(async () => sleep(IDLE))
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => r.unmount())
   })
 })
