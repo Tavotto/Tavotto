@@ -1,5 +1,5 @@
 import { useWelcomeItems, useWelcomeState } from '@/hooks/useWelcome'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { perfCount } from '@/perf/core'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
@@ -59,6 +59,9 @@ import { groundInkFor } from '@/lib/canvasSelection'
 import { cn } from '@/lib/utils'
 import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { CvdPreviewFilter } from './CvdPreviewFilter'
+
+// 舞台拖动逐帧更新，绑定窗口只需跟随自己的 store 和语言变化。
+const StageChartBindDialog = memo(ChartBindDialog)
 
 /** 鼠标滚轮一格的像素量级（触控板一帧只有几个像素） */
 const WHEEL_NOTCH_PX = 40
@@ -290,6 +293,9 @@ export function CanvasStage() {
         // 端到端测试的落点：画布是纯图形区域，没有可靠的语义角色可以选中，
         // 与其套一个会误导读屏器的 role，不如留一个明确的测试钩子
         data-canvas-stage=""
+        // 点到图形时，让浏览器把焦点留在画布。浮层退场后就不会抢回 Enter。
+        // 不增加 Tab 停靠点，画布内的输入控件仍由浏览器正常聚焦。
+        tabIndex={-1}
         data-document-state={documentState}
         aria-busy={documentState === 'restoring'}
         className="absolute overflow-hidden bg-canvas"
@@ -428,7 +434,7 @@ export function CanvasStage() {
       {/* 「把这些修改用到同脚本的其他图…」的窗口：入口在上面那个右键菜单里 */}
       <SyncOverridesHost />
       {/* 「绑定图表」对话框：入口在对象右键菜单（openFor 自门，与 SyncOverridesHost 同款） */}
-      <ChartBindDialog />
+      <StageChartBindDialog />
 
       {/* 单选时贴着选择框的上下文工具条（Quick Edit 的可发现入口） */}
       <ContextBar />

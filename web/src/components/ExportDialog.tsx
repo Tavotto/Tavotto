@@ -186,6 +186,7 @@ import {
 } from "@/store/exportStore";
 import { useProfileStore } from "@/store/profileStore";
 import { useProjectStore } from "@/store/projectStore";
+import { reviewExportProject } from "@/store/exportProject";
 import { captureDocumentPreviewOwner, useDocumentStore } from "@/store/documentStore";
 import { PRO_NAME } from "@/lib/brand";
 import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
@@ -331,7 +332,7 @@ function currentFigurePanel(): PanelObject | null {
 export function ExportDialog() {
   // 订阅语言变化：文案是模块级 ex() 拼出来的，没有这一句切语言后停在旧语言上
   useTranslation(["dialogs", "common"]);
-  const open = useUiStore((s) => s.exportOpen);
+  const requested = useUiStore((s) => s.exportOpen);
   // 设置 / 论文样式压在上面时整层藏起来（状态不丢），它们关掉就回来（审计 T35）
   const covered = useUiStore((s) => dialogCovered(s.dialogStack, "export"));
   const setOpen = useUiStore((s) => s.setExportOpen);
@@ -423,6 +424,12 @@ export function ExportDialog() {
   );
   // 勾选可能启动脚本去底色。只在勾选时所在的项目和文档有效，不能等换图后的 effect 再清空。
   const documentOwner = useDocumentPreviewOwner(doc);
+  // 在表单挂载前决定项目。预检、导出目录和脚本的素材表都必须是同一份。
+  const foreign = !!documentOwner.pj && documentOwner.pj !== currentProjectId();
+  const open = requested && !foreign;
+  useEffect(() => {
+    if (requested && foreign) void reviewExportProject(documentOwner);
+  }, [requested, foreign, documentOwner]);
   const [transparentFor, setTransparentFor] = useState<string | null>(null);
   const transparent = transparentFor === documentOwner.key && documentOwner.still();
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值

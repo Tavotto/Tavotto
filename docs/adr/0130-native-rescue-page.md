@@ -38,8 +38,7 @@ ACL 之外 Rust 端再查一道（`rescue::decide`）：窗口 label 必须是 `
 
 ### 三之二、文件丢失时的「重新安装」（TVD-QMDV 增补）
 
-失败码是 `sidecar_not_found`（`resource_dir/sidecar/Tavotto/Tavotto(.exe)` 不在：杀软隔离或安装不完整）或 `sidecar_spawn_failed`
-（文件在、系统拒绝运行：杀软拦截、文件损坏、权限不对；TVD-JNZE 增补，正文换成「被系统阻止运行」那一句）时，重启修不好，页面主按钮换成
+失败码是 `sidecar_not_found`，或 `sidecar_spawn_failed` 且文件缺失、格式不对、签名无法验证或错误暂时无法归因时，页面主按钮换成
 「重新安装 Tavotto」（`rescue_status.reinstall`，判据只有 `rescue::reinstall_reason`），「重新启动」退到「其他选项」。
 `rescue_reinstall` 走同一个协调器（同一把锁、内置公钥、`run_install_expecting`），区别只有一处：**允许同版本**——`app_update::reinstall_builder`
 在 `UpdaterBuilder` 上设 `version_comparator(remote >= current)`，仅 `run_reinstall` 使用（回退来源重新 check 用的也是这个放宽过的工厂，仍须报同一版本）；
@@ -52,18 +51,59 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 `install-files.txt`（`scripts/build_desktop.py::write_install_manifest`，每个文件一行相对路径；签名会改字节的 exe / dll 不记大小，数据文件另带摘要见下「内容核对」；格式两侧读
 `tests/golden/desktop_install_manifest.json`）；② `sidecar_exited` / `sidecar_timeout`（`rescue::install_check_applies`）后壳逐项核对
 （`sidecar/install_check.rs`，有缺 = `missing` 优先于打不开 = `unreadable`，清单不在 / 写坏 / 超过 10 秒 = `unknown`），结论进 `FailureInfo.install_check`
-与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 同 `sidecar_spawn_failed`
-（正文「被系统阻止」），`intact` / `unknown` 不放行；`rescue_status.reinstall_reason` 告诉页面挑哪一句，页面不按码自己猜；④ `packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py`
-排在 `runtime_hooks` 第一个，Windows 冻结产物里未处理的异常写日志后 `os._exit(1)`，不再弹框白等 60 秒。文案与按钮不变（复用两句已有正文）。
+与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 仅在核对未报告共享冲突时同 `sidecar_spawn_failed`
+（正文只说无法启动或读取文件），`intact` / `unknown` 不放行；`rescue_status.reinstall_reason` 告诉页面挑哪一句，页面不按码自己猜；④ `packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py`
+排在 `runtime_hooks` 第一个，Windows 冻结产物里未处理的异常写日志后 `os._exit(1)`，不再弹框白等 60 秒。
 清单比当前旧或拿不到：`reinstall_unavailable` / `all_sources_failed`，不降级；清单比当前新则装新版（同样修好）。无论成败，结束时清掉候选句柄，
-同版本候选不会留给 `rescue_update_install`。正文一句话：「Tavotto 的部分文件丢失，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」
+同版本候选不会留给 `rescue_update_install`。
 
 **按出错类别给出路（TVD-3HE6 增补，2026-12-14）**：握手前提前退出时壳在 Windows 上收集未处理异常的类别（`failure.startup_error`，见下「报告」）。
 ① 文件完好（`intact`）却以 `module_missing` / `dll_load` 退出 → `reinstall_reason` 为 `damaged`（内容坏了：核对只看在不在、读不读得了），主按钮「重新安装」，
-正文「Tavotto 的部分文件损坏，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」；② 不重装时 `rescue::startup_hint` 给 `rescue_status.hint`，
-页面只按它挑正文：`os_policy` → `policy`（「Windows 的应用程序控制策略阻止了 Tavotto 组件的加载，因此无法启动。如电脑由单位统一管理，请联系管理员；否则请在「其他选项」中发送启动诊断。」——
-重启、重装都修不好，不引导用户改系统安全设置：智能应用控制关掉后无法再开）；`none` + 退出码 1 + `intact` → `killed`（「Tavotto 的渲染服务在启动时被终止，可能是杀毒软件所致。请把 Tavotto 加入杀毒软件的信任列表，然后重新启动。」，
-主按钮仍是「重新启动」）；别的类别（`permission` / `other`）与不收集的平台用默认正文。按钮与布局不变。
+正文提示检查系统兼容性。② 不重装时 `rescue::startup_hint` 给 `rescue_status.hint`，页面只按它挑正文。
+`os_policy` → `policy`（请管理员核查策略），`none` + 退出码 1 + `intact` → `killed`（只能确认提前退出，不能归因于杀毒软件）。
+其他类别（`permission` / `other`）与不收集的平台用默认正文。
+
+**服务已监听但就绪通知未写入（2026-12-20）**。只有本次日志中最后一个阶段是 `serving`，进程在握手前
+以 `desktop_startup_phase.json` 约定的 73 退出，且没有未处理异常的证据时，才提示检查剩余空间与日志目录写权限
+（`handshake_file`）。已有安装核对、系统策略或文件占用的证据仍然优先。这个本机提示不增加诊断字段，
+不自动重启或重装。即使启动标记写入失败，也不能只凭退出码推断文件权限。
+
+**创建进程时的文件占用（2026-12-16）**：安装版关窗重开实测 `os error 32`。仅当操作系统明确拒绝创建进程并报告
+`file_in_use`，在同一条命令上等待 50、150、300、500、1000 ms 后重试，一旦创建成功就不再尝试。
+不重复握手、写入凭据、打开项目或运行脚本。其他错误立即停止，保留最后一次失败的分类。
+`spawn_hint` 对占用、访问拒绝、安全软件标记和策略限制分别给出 `busy`、`denied`、`flagged`、`policy`，
+这四类不再允许同版本重装。文件缺失、损坏、签名无法验证及未能归因的失败保留原有重装入口。更新通道不可用也显示对应原因。
+
+Windows 创建进程时按 [SDK 的错误定义](https://github.com/microsoft/win32metadata/blob/main/generation/WinSDK/RecompiledIdlHeaders/shared/winerror.h#L13803-L14044)
+识别明确阻止文件的应用控制错误，与组策略错误一起给出核查安全策略的提示。与启动期及 worker 加载扩展使用相同的错误号集合，
+由 `tests/golden/windows_policy_blocks.json` 校验。无效策略、保留号或一般访问拒绝均不能据此归为策略阻止。
+[错误 577](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--500-999-) 单独给出 `signature`，
+先提醒核对安装来源。只有用户选择重新安装才走原有验签通道，不改系统策略，不自动重装。
+未经用户操作不下载、不发送诊断，不建议用户关闭安全软件或添加信任例外。
+
+**Windows 启动组件的短暂占用（2026-12-20）**
+
+用户只打开一次项目，壳最多创建一个服务进程。Windows 下用 1.0.1 和 1.0.3 的独立副本逐个独占
+`_internal` 顶层 19 个 Python 扩展、9 个非 API 集 DLL 和基础库压缩包，另测无锁对照。
+
+- 7 个扩展和 4 个 DLL 会让已创建的进程以 `dll_load` 退出。
+- 占用 `base_library.zip`、带版本号的 Python DLL 或 `VCRUNTIME140.dll`，窗口化加载器
+  在 Python 入口前就卡住，23 秒内没有握手。1.0.3 上三次都观察到该进程自己的对话框。
+- 另 15 个即使被占用也能握手。不能对整个安装目录作一刀切的判断。
+
+等到握手失败才看占用，已过了安全重试的边界。壳只对 Windows 内置服务在创建前
+只读打开上述 14 个文件并立即释放。版本化 DLL 由 `build.rs` 在打包时从服务本身的
+`_internal` 顶层确定，缺失或有歧义就不猜。启动时不枚举安装目录，不碰独立的 worker runtime、
+外部指定的服务或用户脚本。缺失、权限与策略错误仍交给正常启动链路。
+
+只有明确的 32 或 33 才暂缓创建。所有组件和主程序共用五次等待，合计最多 2 秒的计划等待时间。
+最后一次不因 Python 扩展或其依赖推迟，避免某个导入以后变成可选却挡住启动。
+加载器本身的三个输入还会再查一次，已经释放就立刻创建，仍报占用则以这次读文件的系统错误进入
+`launch` 阶段的 `file_in_use` 救援，避免创建一个卡在对话框上的进程。正常的 60 秒握手预算不变。
+检查与加载之间若又发生争用，已有进程不重跑。
+未握手的服务在安装核对阶段读到共享冲突时，报告仍记 `unreadable`，本机提示等待并重新启动，不提供同版本重装。
+缺文件仍优先，明确的系统策略提示优先于占用提示。核对不把路径、错误原文或新增字段发给诊断服务。
+更换内置 Python、打包器或启动导入时，用隔离副本逐个锁住和释放顶层组件，复核阻断握手的集合与正常启动开销。
 
 **内容核对（TVD-T56B 增补，2026-12-19，维护者裁决）**：1.0.2 上有一份包是 `intact` + `other`：引擎在导入期以未处理异常退出，救援页只有「重新启动」。
 实测把导入期要读的包内 JSON 清零或截断，得到的正是这组事实（文件在、也读得了，只是内容坏了）；那位用户是不是这个原因没有证据。
@@ -100,7 +140,7 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
   （版本 / build 档、平台 / 架构 / `distribution=desktop`、失败阶段、稳定错误码、退出码）。阶段与错误码是闭集（`rescue::STAGES` / `CODES`），
   不在闭集里的值写 `unknown`——**自由文本没有任何路径进包**。locate 阶段失败时 `failure.install_files` 记 `sidecar_dir` / `internal_dir` / `exe` 三个布尔值
   （资源目录拿不到整体为 `null`），区分「exe 被隔离」与「安装不完整」；非 locate 失败为 `null`。launch 阶段 spawn 失败时 `failure.spawn_error`
-  记系统错误的类别（闭集 `rescue::SPAWN_ERRORS`：`access_denied` / `virus_detected` / `blocked_by_policy` / `bad_executable` / `file_in_use` / `not_found` / `other`，
+  记系统错误的类别（闭集 `rescue::SPAWN_ERRORS`：`access_denied` / `virus_detected` / `blocked_by_policy` / `signature_unverified` / `bad_executable` / `file_in_use` / `not_found` / `other`，
   由 `rescue::spawn_error_kind` 按平台错误号归类；不记错误号以外的任何原文），其余为 `null`。同样两种失败（`rescue::install_check_applies`）另有 `failure.install_check`（见「三之二」增补）。握手超时与握手前提前退出（`sidecar_exited`，TVD-MHQJ 2026-11-18；判据 `rescue::startup_phase_applies`）时 `failure.startup_phase` 记 sidecar 卡在 / 崩在启动的哪一步（闭集 `sidecar::startup_phase::PHASES`：
   `interpreter` / `imports_done` / `housekeeping` / `pdf_backend` / `project_open` / `serving`，加 `none` = 本次启动没留下任何标记，多半是解释器根本没跑起来、杀软在扫 / 拦）：
   sidecar 往 fd 2（= `sidecar.log`）写独占一行的 `TAVOTTO_STARTUP_PHASE=<阶段>`，壳 spawn 前记下日志长度，超时或发现退出后只读**本次新增**的末尾至多 64 KiB、取最后一个合法标记；

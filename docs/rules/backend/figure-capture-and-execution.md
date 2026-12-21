@@ -314,7 +314,7 @@ order: 50
     脚本这几处都回到原来那一行，逐字节不变。算不出来的原因挂在 Figure 上、manifest 报
     `frame_unavailable`（与「本来就不裁」分得开）。native 里屏障之后才第一次存盘的图，在下一个
     屏障 `rebase()` 重放之前补上图幅。看护 `tests/test_savefig_frame.py`。
-  * **单次被拦截的持久 tight 布局**：`pathgeom.stabilize_captured_tight_layouts`
+  * **单次被拦截的持久 tight 布局**：`pathgeom.stabilize_captured_layouts`
     在 safe worker / browser 的脚本结束后、图幅与缩略图的第一次绘制前，记下
     subplot 参数。标准 `TightLayoutEngine` 的每次执行都从这份种子开始，再委派给
     **原引擎实例**；不删除 manifest 准备绘制，也不关闭后续自动布局。第一次布局
@@ -326,6 +326,17 @@ order: 50
     布局引擎都保持旧行为。排不下时还原临时种子，不覆盖原引擎本会保留的落位。它消除的是多余
     布局轮次，不承诺旧磁盘图与当前脚本、字体环境或 PDF/PNG/SVG 渲染器逐像素相同。
     看护 `tests/test_initial_tight_layout.py`。
+  * **同一次被拦截的保存，自动色条参与 constrained 排版**：上面同一入口只处理
+    标准 `ConstrainedLayoutEngine`（包括 compressed）和普通子图。子图与色条的
+    原始位置都参与边距求解。只重置其中一侧，改色再撤销仍可能移轴。
+    每次求解从脚本成图时的原始轴框开始，原引擎仍用当下的文字、图幅、渲染器与
+    长宽比。子图位置 pin 仍在求解后落回。引擎拒绝排版或抛错时撤销临时轴框。
+    同一引擎上的不同 Figure 不共享轴框。手工放置、增删或替换轴、嵌套子图、
+    自定义色条定位器或布局引擎等不满足条件时沿用原生行为。此处只认引擎会自动
+    移位的色条，不改变色条结构归属（ADR 0102）。测试按输出格式分别新建 Figure，
+    核对首次保存时 640 px 位图、300 dpi PNG、PDF 渲染像素和独立 SVG 的裁切矩形。
+    独立 SVG 与同次绘制结果的边界仍按 ADR 0098、0150。
+    看护 `tests/test_constrained_layout_exports.py`。
   * **`paper_style.save` 捷径执行用户那份 `save`（ADR 0098 §四；也是 #667「写回原脚本」设计里点名的前置修正）**：
     以前整个换成只登记 stem 的 lambda，里面的 savefig 从没执行。现在先按 `stem` 认领，再调用
     原来的 `save`，其间每一次 savefig 被拦截、不落盘、记到这个 `stem` 名下（worker 的
@@ -370,6 +381,9 @@ Text 里存的是通用族名（`serif`），matplotlib 到画的时候才按**�
   解析到的族名——matplotlib 一个通用族只解析成**一个**字体，整张列表展开反而多出终端没有的回退。解析不出来 / `usetex` /
   `fname` 锁字体文件的 Text 不动；`findobj` 够不着的刻度模板（`Axis.majorTicks[0]` / `minorTicks[0]`，新刻度从它拷字体）也钉，
   必要时在快照的字体 rcParams 下造出来。钉过的 `get_fontfamily()[0]` 是具体名：预检的 `font-family-substituted` 按它判，这是真话。
+* 从 `findfont` 的结果查登记族名时，文件和字体集的面都要相同。路径可能经过虚拟环境的目录别名，
+  字符串不相等时核对文件身份。面索引分别经 `facemetadata.font_face_index` 和 `facemetadata.entry_face_index`
+  读取。没有匹配项就保留原设置，不能拿集合里别的面代替。
 * 已知没管：`mathtext.*` / 字号名（`medium`）等同样画的时候才读 rcParams 的东西；`tick_params(labelfontfamily=<通用名>)` 存进轴的 kw。
 
 ## 同一路径多个写入者（Compatibility Guardian G2）

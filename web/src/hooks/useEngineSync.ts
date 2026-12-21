@@ -17,7 +17,8 @@ import {
   type TxnAnchor,
 } from '@/store/documentStore'
 import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
-import { requestRender } from '@/store/renderScheduler'
+import { notePreviewSize } from '@/store/previewQueue'
+import { hasScheduledRender, renderCanvases, requestRender } from '@/store/renderScheduler'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
@@ -205,15 +206,16 @@ export function foregroundRenderKeys(
 }
 
 /** 文档里现存（含其它画布）的全部面板变体键——prune 的保留名单 */
-function liveRenderKeys(objects: readonly CanvasObject[]): Set<string> {
+function pruneRenderKeys(objects: readonly CanvasObject[]) {
   const keys = new Set<string>()
-  const add = (objs: readonly CanvasObject[]) => {
-    for (const o of objs) if (o.type === 'panel') keys.add(renderKeyOf(o))
+  const files = new Set<string>()
+  for (const canvas of renderCanvases(objects)) {
+    for (const o of canvas) if (o.type === 'panel') {
+      keys.add(renderKeyOf(o))
+      files.add(o.fileId)
+    }
   }
-  add(objects)
-  // 非激活画布的面板也在渲染（常驻图层），它们的条目同样不能被清掉
-  for (const c of useDocumentStore.getState().canvases) add(c.objects)
-  return keys
+  useRenderStore.getState().prune(keys, files)
 }
 
 /**
@@ -256,7 +258,8 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     liveNativeAssets,
   )) {
     const want = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, figureOriginFor(panel), panel.chartFrame?.renderProfile)
-    const state = store.byKey[renderKeyOf(panel)]
+    const key = renderKeyOf(panel)
+    const state = store.byKey[key]
     // `svgEvicted` 打断这条跳过：这一版确实画出来过（lastPatches 对得上、
     // manifest 与几何权威都在），但它的 SVG payload 被内存预算清掉了。撤销
     // 回到这一档时**不重画就没有矢量图可挂**——桌面 / playground 还能走引擎
@@ -264,8 +267,11 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     // 档有缓存位图），画面会直接空掉。ADR 0022 §8 允许「重新请求」，这就是它。
     // 重画成功后 `svgEvicted` 归 false，而那一版此刻已经 live，被 pin 住不会
     // 再被驱逐——不会来回拉锯。
-    if (state && !state.svgEvicted && (state.lastPatches === want || state.wantPatches === want))
-      continue
+    if (state && (state.lastPatches === want || state.wantPatches === want)) {
+      // 被驱逐的 payload 只补一次。传输失败后留给显式重试，不让同步 effect 自我触发。
+      if (!state.svgEvicted || state.status === 'rendering' || state.status === 'error' || hasScheduledRender(panel.id, key))
+        continue
+    }
     // 进入编辑态的首次渲染立即发出，其余（打字等）走防抖
     const purpose = renderPurposeOf(
       panel,
@@ -283,7 +289,7 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     else requestRender(panel, !state)
   }
   // 编辑期每改一个值就多一条变体（各带一份 SVG）：没人再引用的当场清掉
-  useRenderStore.getState().prune(liveRenderKeys(objects))
+  pruneRenderKeys(objects)
   // 诊断：三个变体身份的采样点就挂在这里——同步这一轮**本来就只在真状态
   // 变化时跑**，而 sampleDisplayState 载荷没变就不记，于是稳态下它一条都不写。
   // 不挂在 React render 里：那会在每一帧算一遍 JSON（ADR 0016 §15）
@@ -367,7 +373,9 @@ function useEngineRenderSync() {
     const store = useDocumentStore.getState()
     // 尺寸 / 原点这类纯派生同步保持不进历史（撤销靠 sizeBasis 换基）。
     const plain = fixes.filter((f) => f.renderFrame === undefined)
-    if (plain.length) store.silent((d) => applyNativeSizeFixes(d, plain))
+    if (plain.length) store.silent((d) => applyNativeSizeFixes(d, plain), (before, after) => {
+      if (plain.length === 1) notePreviewSize(plain[0].id, before, after)
+    })
     // /2 帧同步例外：显示框变小时 crop 会被裁到与新 F 的交集，静默写会让撤销
     // 只退回标签、留下裁窄后的 crop（丢掉的条带再也回不来）。能补进上一条历史
     // 就补进去——撤销时 crop 与那次编辑一起退；补不进去（用户已接着编辑）才静默。

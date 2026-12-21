@@ -25,6 +25,7 @@ import { startFigureCornerResize, startFigureEdge } from './frameDrag'
 import { seedExactRender } from '@/test/renderFixtures'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import type { Manifest } from '@/lib/api'
+import * as api from '@/lib/api'
 
 /** 会滚的数字换成探针：只关心传下去的 duration（0 = 即时换，undefined = 默认时长会滚） */
 vi.mock('@sfinterface/numbers', () => ({
@@ -107,6 +108,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   cancelActivePointerGesture()
   act(() => root.unmount())
   container.remove()
@@ -379,6 +381,9 @@ describe('松手后新图回来之前：只留虚线占位', () => {
   it('松手后旧图与背纸收起、虚线框占位在目标框；新图回来且几何校正后撤掉', async () => {
     await mount()
     act(() => useViewportStore.setState({ viewW: 4000, viewH: 3000 }))
+    let deliver!: (reply: api.EngineRenderResponse) => void
+    const rendering = vi.spyOn(api, 'engineRender').mockImplementationOnce(() =>
+      new Promise<api.EngineRenderResponse>((resolve) => { deliver = resolve }))
     expect(container.querySelector('[data-fast-edit-paper]')).not.toBeNull()
     act(() => startFigureCornerResize(down(0, 0), 'br', 'a'))
     fire('pointermove', dx(16), 0)
@@ -387,7 +392,8 @@ describe('松手后新图回来之前：只留虚线占位', () => {
     expect(useInteractionStore.getState().figureFramePending).toMatchObject({ id: 'a', box: { w: 96 } })
     expect(container.querySelector('[data-fast-edit-paper]')).toBeNull()
     expect(container.querySelector('[data-figure-pending]')).not.toBeNull()
-    act(() => seedExactRender(fig() as PanelObject, manifestOf(96, 66)))
+    expect(rendering).toHaveBeenCalledTimes(1)
+    await act(async () => deliver({ rev: 2, manifest: manifestOf(96, 66), svg: '<svg/>' }))
     act(() => {
       useDocumentStore.getState().silent((d) => {
         const o = d.objects[0] as PanelObject

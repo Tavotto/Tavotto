@@ -8,6 +8,8 @@ import type { ProjectLayoutResult, ProjectWriteSpec } from './autosaveProject'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, readStartup, STARTUP_PROBE_TIMEOUT } from '@/lib/startupProbe'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import { currentReviewLine } from '@/lib/reviewLine'
@@ -403,16 +405,22 @@ export function backendCodeMsg(
  * import projectStore：那边 import 了本模块，反向再引一次就成了循环依赖。
  */
 let noProjectHandler: (() => void) | null = null
-/** 节流：一屏十几个请求会同时 409，恢复动作只能跑一次 */
-let noProjectFired = false
+/** 一次认领只恢复一次。A → B → A 时，同一个项目 id 也已是另一次认领。 */
+let recovery: { fired: boolean; startup?: { until: number; started: Set<string> } } = { fired: false }
+
+/** 必须在发送前捕获。等到读取完错误体再问当前项目，会把旧请求的 409 算给新项目。 */
+function projectClaim(pj: string | null = currentProjectId(), signal?: AbortSignal | null) {
+  return { pj, session: captureProjectEpoch(() => recovery), signal }
+}
 
 export function setNoProjectHandler(fn: (() => void) | null): void {
   noProjectHandler = fn
 }
 
 /** 重新认领到项目后调用：下一次项目失效时还要能把用户送回选择器 */
-export function armNoProjectRecovery(): void {
-  noProjectFired = false
+export function armNoProjectRecovery(opts?: { startup: true }): void {
+  recovery = { fired: false }
+  if (opts?.startup) recovery.startup = { until: performance.now() + BOOT_REQUEST_TIMEOUT_MS, started: new Set() }
 }
 
 /**
@@ -423,15 +431,14 @@ export function armNoProjectRecovery(): void {
 function noteProjectGone(
   status: number,
   body: Record<string, unknown>,
-  /** 发出请求时的项目；缺省 = 当前项目。 */
-  pj: string | null = currentProjectId(),
+  claim: ReturnType<typeof projectClaim>,
 ): void {
   if (status !== 409 || body?.code !== 'no_project') return
   // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
   // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
-  if (pj !== currentProjectId()) return
-  if (noProjectFired || !noProjectHandler) return
-  noProjectFired = true
+  if (claim.signal?.aborted || !claim.session.still() || claim.pj !== currentProjectId()) return
+  if (recovery.fired || !noProjectHandler) return
+  recovery.fired = true
   try {
     noProjectHandler()
   } catch {
@@ -468,11 +475,12 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * `pj` 显式给出时用它，不用全局当前项目：见 `session.apiUrlFor` 的说明——
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
-async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
+async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true, send: typeof fetch = fetch): Promise<T> {
+  const claim = projectClaim(pj, init?.signal)
   const res =
     pj === undefined
-      ? await fetch(apiUrl(url), withProject(init))
-      : await fetch(apiUrlFor(url, pj), withProjectFor(init, pj))
+      ? await send(apiUrl(url), withProject(init))
+      : await send(apiUrlFor(url, pj), withProjectFor(init, pj))
   if (!res.ok) {
     let detail = `HTTP ${res.status}`
     let body: Record<string, unknown> = {}
@@ -482,14 +490,14 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null,
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    if (recoverProject) noteProjectGone(res.status, body, pj)
-    noteEngine500(res.status, body, init?.method, url)
+    if (recoverProject) noteProjectGone(res.status, body, claim)
+    if (!claim.signal?.aborted) noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
   return res.json() as Promise<T>
 }
 
-export const fetchPanels = () => jsonFetch<PanelsResponse>('/api/panels')
+export const fetchPanels = () => projectMetadata<PanelsResponse>('/api/panels')
 
 /** 磁盘素材文件 id → 注册表认的 stem（后端 `Registry.artifact_stem`，#1251）：权威值，清单里没有这个文件也答得出。 */
 export const fetchPanelStem = (id: string) =>
@@ -519,8 +527,10 @@ export interface PanelSourceFacts {
   original_spec: AssetOriginalSpec
 }
 
-export const fetchPanelSourceFacts = (id: string, pj?: string | null) =>
-  jsonFetch<PanelSourceFacts>(`/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, undefined, pj)
+export const fetchPanelSourceFacts = (id: string, pj: string | null = currentProjectId(), owner?: AbortSignal) =>
+  readPreview((signal, send) => jsonFetch<PanelSourceFacts>(
+    `/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, { signal }, pj, true, send,
+  ), owner)
 
 /**
  * 项目接入就绪度。**只读诊断**：后端不跑用户脚本、不 probe、不写盘、不发事件。
@@ -742,11 +752,15 @@ export const RECENT_THUMB_MAX_PANELS = 6
 export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
   `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
 
-export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
+export const fetchProject = (signal?: AbortSignal) => jsonFetch<ProjectStatus>('/api/project', { signal })
+
+/** 切回排版原项目之前，按明确归属核对已打开的项目，沿用项目读取的时限。 */
+export const fetchLayoutProject = (pj: string, owner: AbortSignal) =>
+  projectFileRequest(signal => jsonFetch<ProjectStatus>('/api/project', { signal }, pj), { owner })
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
-export const fetchOpenProjects = () =>
-  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects').then(
+export const fetchOpenProjects = (signal?: AbortSignal) =>
+  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects', { signal }).then(
     (r) => r.projects,
   )
 
@@ -781,8 +795,8 @@ export const addViewScopeScript = (script: string) =>
  * 最近与收藏两份列表（同一个端点、同一种条目）。收藏是左栏「工作区」抽屉的；
  * 老后端没有这个字段——当成「没有收藏」，而不是整份请求失败。
  */
-export const fetchProjectLists = () =>
-  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent').then(
+export const fetchProjectLists = (signal?: AbortSignal) =>
+  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent', { signal }).then(
     (r) => ({ recent: r.recent, pinned: r.pinned ?? [] }),
   )
 
@@ -999,15 +1013,18 @@ export async function fetchRuntimePreviewForState(
   signal?: AbortSignal,
   pj: string | null = currentProjectId(),
 ): Promise<{ blob: Blob; exact: boolean } | null> {
-  const res = await fetch(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches }),
-    signal,
-  }, pj))
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`runtime preview ${res.status}`)
-  return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  const payload = JSON.stringify({ id, patches })
+  return readPreview(async (requestSignal, send) => {
+    const res = await send(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: requestSignal,
+    }, pj))
+    if (res.status === 404) return null
+    if (!res.ok) throw new Error(`runtime preview ${res.status}`)
+    return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  }, signal)
 }
 
 /**
@@ -1082,6 +1099,7 @@ export interface FetchedLayout {
 
 export async function fetchLayout(name: string, pj?: string | null): Promise<FetchedLayout> {
   const path = `/api/layouts/${encodeURIComponent(name)}`
+  const claim = projectClaim(pj)
   const res = pj === undefined ? await fetch(apiUrl(path), withProject())
     : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (!res.ok) {
@@ -1091,7 +1109,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1220,6 +1238,8 @@ export const REVISION_ABSENT = 'absent'
  * `owner_unknown` = 这次请求的项目身份已失效，归属没记。旧后端不发 = `undefined`（不知道，不当 `ok`）。
  */
 export interface PutAutosaveResult {
+  /** Source IDs whose edited document was saved without a verified export pair. */
+  svg_snapshot_warnings?: string[]
   /** 带了 `project_write` 且后端开着开关时：这次写进项目的结局 */
   project_layout?: ProjectLayoutResult
   project_file?: ProjectFileResult
@@ -1296,17 +1316,81 @@ function validProjectFileResult(value: unknown): ProjectFileResult {
  */
 const PROJECT_FILE_TIMEOUT_MS = 30_000
 
-/** 元信息等待有界；宿主忽略 abort 时也释放保存链，正文 API 的行为不变。 */
-async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** 包括读取响应体在内。宿主忽略 abort 时也要释放等待者，正文写入 API 不走这里。 */
+async function projectFileRequest<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  { owner, ms = PROJECT_FILE_TIMEOUT_MS, timeout }: { owner?: AbortSignal; ms?: number; timeout?: Error } = {},
+): Promise<T> {
+  if (owner?.aborted) throw owner.reason ?? new DOMException('Aborted', 'AbortError')
+  if (ms <= 0) throw timeout ?? new Error('project_file_timeout')
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, PROJECT_FILE_TIMEOUT_MS)
+  let cancel!: () => void
+  const stopped = new Promise<never>((_resolve, reject) => {
+    const stop = (reason: unknown) => {
+      reject(reason)
+      controller.abort()
+    }
+    cancel = () => stop(owner?.reason ?? new DOMException('Aborted', 'AbortError'))
+    owner?.addEventListener('abort', cancel, { once: true })
+    timer = setTimeout(() => stop(timeout ?? new Error('project_file_timeout')), ms)
   })
   try {
-    return await Promise.race([request(controller.signal), timeout])
+    return await Promise.race([request(controller.signal), stopped])
   } finally {
     clearTimeout(timer)
+    owner?.removeEventListener('abort', cancel)
+  }
+}
+
+const PREVIEW_READ_TIMEOUT = new Error('preview_read_timeout')
+
+// 限定于读已有图源和缓存。两次尝试共用项目读取的 30 s，不能在此重跑脚本或重发写入。
+// HTTP 失败从收到响应头就终止补读资格，即使随后错误正文卡住。
+async function readPreview<T>(
+  read: (signal: AbortSignal, send: typeof fetch) => Promise<T>,
+  owner?: AbortSignal,
+): Promise<T> {
+  const session = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  let retryable = false
+  const send: typeof fetch = async (url, init) => {
+    // 等能力协商等异步前提时，项目可能已换代。过期读取连第一次请求也不发。
+    if (init?.signal?.aborted || !session.still()) throw new DOMException('Aborted', 'AbortError')
+    retryable = true
+    const response = await fetch(url, init)
+    retryable = response.ok
+    return response
+  }
+  const attempt = (ms: number) => projectFileRequest(signal => read(signal, send), { owner, ms, timeout: PREVIEW_READ_TIMEOUT })
+  try {
+    return await attempt(PROJECT_FILE_TIMEOUT_MS / 2)
+  } catch (err) {
+    if (!retryable || owner?.aborted || !session.still() || recovery.fired
+      || (err !== PREVIEW_READ_TIMEOUT && !isConnectFailure(err))) throw err
+    return attempt(deadline - performance.now())
+  }
+}
+
+// 清单和恢复证据同样可能卡在连接池或响应体。只限定这一批只读请求；
+// 请求与 JSON 读取共用同一时限，过期回复不能触发 no_project。
+async function projectMetadata<T>(url: string, pj = currentProjectId()): Promise<T> {
+  const read = (signal: AbortSignal) => jsonFetch<T>(url, { signal }, pj)
+  const startup = recovery.startup
+  const path = url.split('?')[0]
+  if (!startup || !pj || pj !== currentProjectId() || startup.started.has(path) || performance.now() >= startup.until) {
+    return projectFileRequest(read)
+  }
+  // 只在冷启动对每类清单的第一次请求留一次换连接的机会。总时限仍为 30 s。
+  // 后续分页、刷新、连接池拥挤时的补问均按正常时限，不能反复退回队尾。
+  startup.started.add(path)
+  const owner = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  try {
+    return await readStartup(read, 2_000)
+  } catch (e) {
+    if (e !== STARTUP_PROBE_TIMEOUT || !owner.still() || recovery.fired) throw e
+    return readStartup(read, deadline - performance.now())
   }
 }
 
@@ -1390,13 +1474,14 @@ export async function fetchAutosave(
   pj?: string | null,
 ): Promise<FetchedAutosave | null> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
+  const claim = projectClaim(pj)
   const res =
     pj === undefined
       ? await fetch(apiUrl(path), withProject())
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res), pj)
+    noteProjectGone(res.status, await errorBody(res), claim)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1419,32 +1504,32 @@ export type AutosaveProbe =
  * 纯读：问后端这个槽位里有什么，**不抛、不记 revision、不碰任何本机状态**。恢复流程遍历候选时
  * 用它（`fetchAutosave` 把 5xx 与「没有」都折成抛 / null，且 400 的原因丢了）。`pj` 见 putAutosave。
  */
-export async function probeAutosave(docId: string, pj?: string | null): Promise<AutosaveProbe> {
+export async function probeAutosave(docId: string, pj?: string | null, owner?: AbortSignal): Promise<AutosaveProbe> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
-  let res: Response
   try {
-    res =
-      pj === undefined
-        ? await fetch(apiUrl(path), withProject())
-        : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
+    return await projectFileRequest<AutosaveProbe>(async signal => {
+      const claim = projectClaim(pj, signal)
+      const res = pj === undefined
+        ? await fetch(apiUrl(path), withProject({ signal }))
+        : await fetch(apiUrlFor(path, pj), withProjectFor({ signal }, pj))
+      if (res.status === 404) return { kind: 'missing' }
+      if (!res.ok) {
+        const body = await errorBody(res)
+        noteProjectGone(res.status, body, claim)
+        if (res.status === 400 || res.status === 422) {
+          return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
+        }
+        return { kind: 'unavailable', status: res.status }
+      }
+      try {
+        return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
+      } catch {
+        // 响应体中途断开也不代表磁盘文件已损坏。真坏的文件由后端返回 400。
+        return { kind: 'unavailable', status: res.status }
+      }
+    }, { owner })
   } catch {
     return { kind: 'unavailable', status: null }
-  }
-  if (res.status === 404) return { kind: 'missing' }
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
-    if (res.status === 400 || res.status === 422) {
-      return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
-    }
-    return { kind: 'unavailable', status: res.status }
-  }
-  try {
-    return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
-  } catch {
-    // 200 但读不出 JSON：多半是连接中途断了，重读一次就会好。按「坏文件」算会把好文件说成坏的，
-    // 所以归「不可用」（真坏的文件后端会回 400）
-    return { kind: 'unavailable', status: res.status }
   }
 }
 
@@ -1544,7 +1629,7 @@ const INDEX_STATUSES: readonly SessionIndexStatus[] = ['ok', 'missing', 'degrade
 
 export async function fetchLayoutSessionResult(pj?: string | null, opts?: { includeOpenIntent: true }): Promise<SessionFetch> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, pj)
     const index = INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok'
     return {
       kind: 'ok',
@@ -1621,9 +1706,8 @@ export async function fetchLayoutOwnerEvidence(
   pj?: string | null,
 ): Promise<OwnerEvidence | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
+    const body = await projectMetadata<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
       `/api/layout-session/owner?doc_id=${encodeURIComponent(docId)}`,
-      undefined,
       pj,
     )
     const owner = body?.owner === 'this' || body?.owner === 'other' ? body.owner : 'unknown'
@@ -1742,9 +1826,8 @@ export async function fetchRecoveryCandidates(
   const q = new URLSearchParams({ scope, limit: String(limit) })
   if (cursor) q.set('cursor', cursor)
   try {
-    const body = await jsonFetch<Record<string, unknown>>(
+    const body = await projectMetadata<Record<string, unknown>>(
       `/api/layout-session/candidates?${q.toString()}`,
-      undefined,
       pj,
     )
     const items = Array.isArray(body?.items)
@@ -1834,7 +1917,7 @@ export async function fetchProjectHistory(
   pj: string | null,
 ): Promise<{ items: ProjectHistoryItem[]; index: SessionIndexStatus; truncated: boolean } | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>('/api/layout-session/project-history', undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>('/api/layout-session/project-history', pj)
     const items = Array.isArray(body?.items)
       ? body.items.map(parseHistoryItem).filter((x): x is ProjectHistoryItem => x !== null)
       : []
@@ -4230,6 +4313,7 @@ export async function engineRender(
   opts: EngineRenderOptions = {},
 ): Promise<EngineRenderResponse> {
   const origin = checkedFigureOrigin(id, opts.figure_origin, opts)
+  const claim = projectClaim(undefined, opts.signal)
   const res = await fetch(apiUrl('/api/engine/render'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4253,7 +4337,7 @@ export async function engineRender(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4398,6 +4482,7 @@ export async function engineSpecfix(
   pj: string | null = currentProjectId(),
 ): Promise<SpecFixResponse> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const claim = projectClaim(pj)
   const res = await fetch(apiUrlFor('/api/engine/specfix', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4405,7 +4490,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4644,6 +4729,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
  * 失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLayoutResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/quick-layout/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4651,7 +4737,7 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -4807,6 +4893,7 @@ function isSubmissionCheckResponse(body: Record<string, unknown>): boolean {
  * 由前端逐块画布 commit。失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise<SubmissionCheckResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/submission-check/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4814,7 +4901,7 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5152,10 +5239,11 @@ export interface ChangePlanStandard {
 }
 
 async function changePlanFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const claim = projectClaim(undefined, init?.signal)
   const res = await fetch(apiUrl(path), withProject(init ?? {}))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5217,6 +5305,7 @@ export async function fetchLayoutPreviewPng(
   options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
   const pj = options ? options.pj : currentProjectId()
+  const claim = projectClaim(pj, signal)
   const res = await fetch(
     apiUrlFor('/api/change-plans/layout-preview', pj),
     withProjectFor({
@@ -5226,7 +5315,7 @@ export async function fetchLayoutPreviewPng(
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out, pj)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()
@@ -5593,6 +5682,7 @@ export async function discardChangePlan(planId: string): Promise<{ discarded: bo
  * 或没有会话可杀）——调用方的「已停止」仍成立：本地在途请求已经丢弃。
  */
 export async function engineStop(id: string): Promise<{ stopped: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/stop'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5600,7 +5690,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5617,6 +5707,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
 export async function engineInvalidate(
   id: string,
 ): Promise<{ invalidated: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/invalidate'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5624,7 +5715,7 @@ export async function engineInvalidate(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5654,8 +5745,18 @@ export async function enginePreviewPng(
     const png = snapshot.url.slice(snapshot.url.indexOf(',') + 1)
     return new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' })
   }
+  if (archived) {
+    // 既有快照由服务端直接读取。正在执行用户脚本的预览仍只请求一次。
+    const input = structuredClone({ patches, source })
+    return readPreview(async (requestSignal, send) => {
+      const res = await previewPngResponse(id, input.patches, bucket, requestSignal, false, input.source, pj, send)
+      const blob = await res.blob()
+      if (!blob.size) throw invalidFigureSnapshotPreview()
+      return blob
+    }, signal)
+  }
   const blob = await (await previewPngResponse(id, patches, bucket, signal, false, source, pj)).blob()
-  if ((archived || source.figure_origin !== undefined) && !blob.size) throw invalidFigureSnapshotPreview()
+  if (source.figure_origin !== undefined && !blob.size) throw invalidFigureSnapshotPreview()
   return blob
 }
 
@@ -5684,24 +5785,31 @@ export async function fetchFigureSnapshotPreview(
 ): Promise<FigureSnapshotPreview> {
   if (!validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null) throw invalidFigureSnapshotPreview()
   const frozen = structuredClone(reference)
-  const res = await fetch(apiUrlFor('/api/figure-preview', pj), withProjectFor({
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches, figure_snapshot: frozen }), signal,
-  }, pj))
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
-    throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
-      (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
-      body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
-      { params: body.params as Record<string, unknown> | undefined })
-  }
-  const value = await res.json().catch(() => null) as FigureSnapshotPreview | null
-  if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
-    || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
-    || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
-    || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
-  return value
+  const payload = JSON.stringify({ id, patches, figure_snapshot: frozen })
+  return readPreview(async (requestSignal, send) => {
+    const claim = projectClaim(pj, requestSignal)
+    const res = await send(apiUrlFor('/api/figure-preview', pj), withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: payload, signal: requestSignal,
+    }, pj))
+    if (!res.ok) {
+      const body = await errorBody(res)
+      noteProjectGone(res.status, body, claim)
+      throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
+        (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
+        body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
+        { params: body.params as Record<string, unknown> | undefined })
+    }
+    const value = await res.json().catch((err: unknown) => {
+      if (isConnectFailure(err)) throw err
+      return null
+    }) as FigureSnapshotPreview | null
+    if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
+      || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
+      || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
+      || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
+    return value
+  }, signal)
 }
 
 export async function enginePreviewPngSnapshot(
@@ -5729,14 +5837,15 @@ export async function enginePreviewPngSnapshot(
 
 async function previewPngResponse(
   id: string, patches: unknown[], bucket: number, signal?: AbortSignal, withManifest = false, source: EnginePngOptions = {},
-  pj: string | null = currentProjectId(),
+  pj: string | null = currentProjectId(), send: typeof fetch = fetch,
 ): Promise<Response> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
   const archived = source.figure_snapshot !== undefined
   const reference = archived ? structuredClone(source.figure_snapshot) : undefined
   if (archived && (withManifest || source.chart !== undefined || source.chart_source !== undefined
     || !validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null)) throw invalidFigureSnapshotPreview()
-  const res = await fetch(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
+  const claim = projectClaim(pj, signal)
+  const res = await send(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, patches, w: bucket, ...source, ...(origin === undefined ? {} : { figure_origin: origin }), ...(withManifest ? { with_manifest: true } : {}) }),
@@ -5744,7 +5853,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -6622,8 +6731,25 @@ export const deleteFixMemory = (id?: string) =>
     method: 'DELETE',
   })
 
-export const fetchAiCapabilities = (refresh = false) =>
-  jsonFetch<AiCapabilities>(`/api/ai/capabilities${refresh ? '?refresh=1' : ''}`)
+// 画布和数据出图开关在同一次挂载里都会读能力。WebKit 会把两次 GET 一起送到
+// 后端，冷启动时两边都起一轮 CLI。只合并这段同步代码里的普通读取，第一次
+// 让出执行权就忘掉请求。设置变更后的读取和「重新检测」必须亲自问后端。
+let capsRead: { still: () => boolean; request: Promise<AiCapabilities> } | undefined
+
+export function fetchAiCapabilities(refresh = false): Promise<AiCapabilities> {
+  if (refresh) {
+    capsRead = undefined
+    return jsonFetch<AiCapabilities>('/api/ai/capabilities?refresh=1')
+  }
+  if (capsRead?.still()) return capsRead.request
+  const { still } = captureProjectEpoch()
+  const request = jsonFetch<AiCapabilities>('/api/ai/capabilities')
+  capsRead = { still, request }
+  queueMicrotask(() => {
+    if (capsRead?.request === request) capsRead = undefined
+  })
+  return request
+}
 
 /**
  * 通用 Agent 设置。两个字段都可选：
@@ -10451,32 +10577,35 @@ export const ENGINE_FEATURE_SCRIPT_ARGV = 'script-argv'
 /** 引擎没宣告所需能力时的稳定码（与后端 / MCP 桥同一个） */
 export const ENGINE_CAPABILITY_MISSING = 'engine_capability_missing'
 
-let engineFeaturesPromise: Promise<ReadonlySet<string>> | null = null
+let engineFeatures: { controller: AbortController; promise: Promise<ReadonlySet<string>> } | null = null
 
 /**
  * 引擎宣告的能力（`/api/version` 的 `features`；公开端点、不带项目）。一个标签页问一次：引擎升级后旧标签页
  * 由同一端点的 `build` 发现过期并刷新。网络失败与非 2xx 都不缓存（下次再问）；端点在、却没有 `features` = 旧引擎，一个都没有。
  */
 export function fetchEngineFeatures(): Promise<ReadonlySet<string>> {
-  engineFeaturesPromise ??= fetch(apiUrl('/api/version'), { cache: 'no-store' })
-    .then(async (res) => {
-      // 404 = 更早的引擎根本没有这个端点（旧引擎，一个特性都没有）；其余非 2xx（启动期代理 502/503 等）是
-      // 暂时失败、不是「没有特性」：reject 走下面的 catch 清掉缓存，允许重试
-      if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
-      const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
-      const list = Array.isArray(body?.features) ? body.features : []
-      return new Set(list.filter((f): f is string => typeof f === 'string'))
-    })
-    .catch((err: unknown) => {
-      engineFeaturesPromise = null
-      throw err
-    })
-  return engineFeaturesPromise
+  if (engineFeatures) return engineFeatures.promise
+  const controller = new AbortController()
+  const promise = projectFileRequest(async signal => {
+    const res = await fetch(apiUrl('/api/version'), { cache: 'no-store', signal })
+    // 404 表示旧引擎不提供能力清单，临时故障则清掉本次缓存，允许重新查询。
+    if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
+    const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
+    const list = Array.isArray(body?.features) ? body.features : []
+    return new Set(list.filter((f): f is string => typeof f === 'string'))
+  }, { owner: controller.signal, ms: BOOT_REQUEST_TIMEOUT_MS, timeout: STARTUP_PROBE_TIMEOUT }).catch((err: unknown) => {
+    if (engineFeatures?.controller === controller) engineFeatures = null
+    throw err
+  })
+  engineFeatures = { controller, promise }
+  return promise
 }
 
-/** 测试与重连用：忘掉问过的能力。 */
+/** 测试与重连用。断开旧连接下的等待者，旧回包不能再授权执行。 */
 export function resetEngineFeatures(): void {
-  engineFeaturesPromise = null
+  const previous = engineFeatures
+  engineFeatures = null
+  previous?.controller.abort()
 }
 
 /**
@@ -10485,7 +10614,10 @@ export function resetEngineFeatures(): void {
  * 一次请求都不发（绝不先「试一次无参数」）。
  */
 async function requireEngineFeature(feature: string): Promise<void> {
-  if ((await fetchEngineFeatures()).has(feature)) return
+  const request = fetchEngineFeatures()
+  const features = await request
+  if (request !== engineFeatures?.promise) throw new DOMException('Aborted', 'AbortError')
+  if (features.has(feature)) return
   throw new ApiError('本机 Tavotto 引擎不支持这项功能，请升级后再试', 409, {
     code: ENGINE_CAPABILITY_MISSING,
     params: { feature },
@@ -11234,14 +11366,21 @@ export interface RuntimeStatus {
 export const fetchRuntimeStatus = async (
   id: string,
   source?: { script: string; stem: string; run_config?: string },
+  owner?: AbortSignal,
+  pj: string | null = currentProjectId(),
 ) => {
-  // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
-  if (source?.run_config) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
-  return jsonFetch<RuntimeStatus>('/api/runtime/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, source }),
-  })
+  const body = JSON.stringify({ id, source })
+  const needsConfig = !!source?.run_config
+  return readPreview(async (signal, send) => {
+    // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
+    if (needsConfig) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
+    return jsonFetch<RuntimeStatus>('/api/runtime/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal,
+    }, pj, true, send)
+  }, owner)
 }
 
 /**
@@ -11281,8 +11420,17 @@ export const descriptorName = (d: Pick<CapturedFigureDescriptor, 'capture_source
 }
 
 /** runtime 素材清单。**只读**：后端绝不因此执行脚本。 */
-export const fetchRuntimeAssets = () =>
-  jsonFetch<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+export async function fetchRuntimeAssets(): Promise<{ assets: RuntimeAssetInfo[] }> {
+  try {
+    const data = await projectMetadata<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+    if (!Array.isArray(data?.assets)) throw new Error('invalid_runtime_assets')
+    return data
+  } catch (e) {
+    // 旧后端没有运行时清单；网络失败或 5xx 不能据此选中同名磁盘旧样本。
+    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return { assets: [] }
+    throw e
+  }
+}
 
 /**
  * 「从素材中移除」：脚本已不在磁盘上的 runtime 素材，摘掉它的登记与物化 cache（绝不动用户文件）。

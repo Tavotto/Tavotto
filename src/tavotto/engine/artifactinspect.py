@@ -40,10 +40,7 @@ def normalize_worker_svg(path: Path, expected: dict | None = None) -> None:
     from ..rendercore import svgcheck
 
     budget = svgcheck.SVGBudget()
-    with Path(path).open("rb") as stream:
-        data = stream.read(budget.max_bytes + 1)
-    if len(data) > budget.max_bytes:
-        raise svgcheck.SVGError("svg_resource_limit")
+    data = svgcheck.read_svg_bytes(path, budget)
     if expected is not None:
         import hashlib
 
@@ -90,10 +87,9 @@ def svg_vector(path: Path) -> bool:
     from ..rendercore import svgcheck
 
     budget = svgcheck.SVGBudget()
-    with Path(path).open("rb") as stream:
-        root = svgcheck.parse_svg(
-            stream.read(budget.max_bytes + 1), budget=budget, unicode_ids=True
-        )  # 我们自己写出的产物：id 可以是中文名（ADR 0208 §七之三）
+    root = svgcheck.parse_svg(
+        svgcheck.read_svg_bytes(path, budget), budget=budget, unicode_ids=True
+    )  # 我们自己写出的产物：id 可以是中文名（ADR 0208 §七之三）
     ids = {node.get("id"): node for node in root.iter() if node.get("id")}
     stack = [root]
     has_image = False

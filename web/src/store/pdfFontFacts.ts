@@ -78,7 +78,6 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
     if (Object.hasOwn(get().byKey, key)) return Promise.resolve()
     const born = get().epoch
     const pj = currentProjectId()
-    set((s) => ({ byKey: { ...s.byKey, [key]: 'pending' } }))
     const land = (entry: Entry) => {
       if (get().epoch !== born || pj !== currentProjectId()) return
       set((s) => ({ byKey: { ...s.byKey, [key]: entry } }))
@@ -86,8 +85,12 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
     const settled = fetchPanelFontFacts(fileId, pj).then(
       (facts) => land(facts.id === fileId ? facts : 'failed'),
       () => land('failed'),
-    ).finally(() => inflight.delete(key))
+    ).finally(() => {
+      // 换项目后同名、同 mtime 可以再次占用这个键。旧请求只能释放自己。
+      if (inflight.get(key) === settled) inflight.delete(key)
+    })
     inflight.set(key, settled)
+    set((s) => ({ byKey: { ...s.byKey, [key]: 'pending' } }))
     return settled
   },
   clear: () => {
