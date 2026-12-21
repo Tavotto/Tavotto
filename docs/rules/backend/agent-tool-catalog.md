@@ -1,6 +1,6 @@
 # Agent 工具目录（agenttools）
 
-> 出处：新建（2026-12-17），登记在 `src/tavotto/AGENTS.md` 路由表；依据「Agent 工具对齐」方案第 0 期（编号 0248，ADR 随该方案另行合入）。
+> 出处：新建（2026-12-17），登记在 `src/tavotto/AGENTS.md` 路由表；依据 ADR 0248（`docs/adr/0248-agent-tool-parity.md`）第 0 期。
 > 看护用例：`tests/test_agent_tool_parity.py`
 
 <!-- agents-route
