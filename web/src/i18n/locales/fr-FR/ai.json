@@ -1181,7 +1181,7 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",
-      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes" },
+      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes", "errBar": "Barres d’erreur", "errBand": "Bande d’erreur", "errPoints": "Points de données brutes", "sigBracket": "Crochet avec étoiles", "sigStars": "Étoiles seules", "sigP": "Valeur p exacte" },
       "vision": {
         "normal": "Vision typique",
         "deutan": "Deutéranomalie",

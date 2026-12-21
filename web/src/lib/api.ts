@@ -5041,7 +5041,7 @@ export interface ChangePlanAnswer {
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
-  sketch?: 'sd-sem' | 'linear-log'
+  sketch?: 'sd-sem' | 'linear-log' | 'err-styles' | 'sig-styles'
 }
 
 export type ChangePlanAnswerLook =
@@ -5049,6 +5049,10 @@ export type ChangePlanAnswerLook =
   | 'sig-stars'
   | 'sig-p'
   | 'legend-inside'
+  | 'legend-inside-tl'
+  | 'legend-inside-tr'
+  | 'legend-inside-bl'
+  | 'legend-inside-br'
   | 'legend-outside'
   | 'legend-top'
   | 'err-bar'
