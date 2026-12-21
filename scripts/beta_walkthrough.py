@@ -200,9 +200,19 @@ class Backend:
         project: Path,
         port: int,
         fake_bin: Path,
+        real_auth: bool = False,
     ):
+        """`real_auth=True`：不设 `TAVOTTO_INSECURE_NO_AUTH`，走真实启动的会话认证。
+
+        默认（False）与 e2e 同一口径，别的走查不受影响。打开后：`launch_url`（wait_ready 之后可用）是后端打印的带
+        一次性 `#dnonce=` 的登录地址，**只能被浏览器第一次 goto 用**，之后靠 cookie；Python 侧的 API 调用靠
+        `SA.adopt_session_credentials` 装进 `SA._AUTH` 的 `X-Tavotto-Auth`。
+        """
         self.port = port
         self.base = f"http://{LOOPBACK}:{port}"
+        self.real_auth = real_auth
+        self.data_dir = work / "data"
+        self.launch_url: str | None = None
         home = work / "home"
         env = {
             k: v
@@ -237,7 +247,6 @@ class Backend:
             TAVOTTO_DATA_DIR=str(work / "data"),
             TAVOTTO_ALLOW_SHUTDOWN="1",
             # 与 e2e 同一口径：走查测的是界面行为，不是会话认证（认证有自己的套件与 smoke_app 的强制断言）
-            TAVOTTO_INSECURE_NO_AUTH="1",
             NO_PROXY=f"{LOOPBACK},localhost",
             PYTHONIOENCODING="utf-8",
             PATH=build_clean_path(work / "clean-bin", fake_bin, env.get("PATH", "")),
@@ -245,6 +254,8 @@ class Backend:
             SHELL=str(work / "no-such-shell"),
             **HARD_OFF,
         )
+        if not real_auth:
+            env["TAVOTTO_INSECURE_NO_AUTH"] = "1"
         for k, v in extra_env.items():
             env[k] = (
                 os.pathsep.join([v, env["PYTHONPATH"]])
@@ -277,9 +288,25 @@ class Backend:
                     f"后端在就绪前退出（exit={self.proc.returncode}）\n{self.tail()}"
                 )
             if self._get("/api/version") == 200:
+                if self.real_auth:
+                    self._adopt_real_auth()
                 return
             time.sleep(0.5)
         raise RuntimeError(f"后端 {timeout:.0f}s 内没起来\n{self.tail()}")
+
+    def _adopt_real_auth(self) -> None:
+        """取后端打印的登录地址（带一次性 nonce）并装好 Python 侧凭据。"""
+        m = None
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            text = self.log_path.read_bytes().decode("utf-8", errors="replace")
+            m = re.search(r"https?://\S+#dnonce=\S+", text)
+            if m and SA.adopt_session_credentials(self.data_dir, self.port):
+                break
+            time.sleep(0.3)
+        else:
+            raise RuntimeError(f"真实认证模式没拿到登录地址或凭据文件\n{self.tail()}")
+        self.launch_url = m.group(0)
 
     def tail(self, n: int = 3000) -> str:
         with contextlib.suppress(OSError):
