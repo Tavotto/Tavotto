@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 
@@ -12,22 +12,25 @@ import { useUiStore } from '@/store/uiStore'
  * - 教程项目不动（教程有自己的流程）。
  * 用户之后切回「素材」不会再被拉回去。
  */
+// 「每个项目只帮切一次」的记录放模块级：画布一有对象 EmptyHint 就卸载，组件内的 ref 会跟着丢，
+// 撤销 / 删光后重新挂上会把同一个项目当成第一次打开。
+const decided = new Set<string>()
+const touchedProjects = new Set<string>()
+
 export function useDataFirstTab(hasData: boolean): void {
   const pj = useProjectStore((s) => s.project?.id ?? null)
   const tutorial = useProjectStore((s) => s.project?.tutorial === true)
-  const done = useRef<string | null>(null)
-  const touched = useRef<string | null>(null)
   // 挂上之后（以及换项目之后）用户自己动过页签，就当他表过态
   useEffect(() => {
     const first = useUiStore.getState().leftTab
     return useUiStore.subscribe((s) => {
-      if (s.leftTab !== first) touched.current = pj
+      if (s.leftTab !== first && pj) touchedProjects.add(pj)
     })
   }, [pj])
   useEffect(() => {
-    if (!pj || tutorial || !hasData || done.current === pj || touched.current === pj) return
+    if (!pj || tutorial || !hasData || decided.has(pj) || touchedProjects.has(pj)) return
     const ui = useUiStore.getState()
-    done.current = pj
+    decided.add(pj)
     if (!ui.leftOpen || ui.leftTab !== 'assets') return
     useUiStore.setState({ leftTab: 'data' })
   }, [pj, tutorial, hasData])

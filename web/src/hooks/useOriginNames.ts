@@ -8,12 +8,14 @@ import { captureProjectEpoch } from '@/lib/projectEpoch'
  * 要点「详情」才知道是 humanize）。会话报告里只有计数与原因码、不带名字，所以卡片显示这一态时向本机后端取一份依赖载荷、
  * 读它的 `origins[]`（与点主按钮打开「确认包名」框是同一个端点、同一个 `draftFromOffer`）。
  *
- * 取不到 / 还没回来就返回空数组，调用方退回只带计数的那句；一份（脚本 + 配置修订）只取一次。
+ * 取不到 / 还没回来就返回空数组，调用方退回只带计数的那句；一份（项目代际 + 脚本 + 配置修订）只取一次。
  */
 const cache = new Map<string, string[]>()
 
 export function useOriginNames(script: string | null, revision: number | string | null, enabled: boolean): string[] {
-  const key = script ? `${script}\n${revision ?? ''}` : null
+  // 缓存键带上项目代际：config_revision 每个后端会话都从 1 起，不同项目里同名脚本（plot.py）不能互相命中
+  const epoch = captureProjectEpoch()
+  const key = script ? `${epoch.pj ?? ''}\n${epoch.generation}\n${script}\n${revision ?? ''}` : null
   const [names, setNames] = useState<string[]>(() => (key ? (cache.get(key) ?? []) : []))
   useEffect(() => {
     if (!enabled || !key || !script) {
