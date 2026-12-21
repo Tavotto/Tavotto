@@ -161,7 +161,7 @@ def _all_on(**kw):
 
 
 def test_computed_kinds_take_data_from_context_not_from_the_model():
-    ctx = af.build(RED_GREEN, NATURE, "Nature 和 Science")
+    ctx = af.build(RED_GREEN, NATURE, "Nature 和 Science，颜色色盲分得清吗")
     a, md, _ = ab.clean(
         {"lead": "红绿两组分不开。", "main": {"kind": "vision", "rows": "模型编的"}},
         ctx=ctx,
@@ -193,7 +193,7 @@ def test_computed_kinds_without_data_or_switch_keep_only_the_lead():
         {"lead": "分得清。", "main": {"kind": "vision"}}, ctx=af.AnswerContext(), **_all_on()
     )
     assert a == {"lead": "分得清。"} and md == "分得清。"
-    ctx = af.build(RED_GREEN, NATURE, None)
+    ctx = af.build(RED_GREEN, NATURE, "配色分得清吗")
     on = _all_on()
     on["vision"] = False
     a, _, _ = ab.clean({"lead": "分得清。", "main": {"kind": "vision"}}, ctx=ctx, **on)
@@ -235,7 +235,8 @@ def test_steps_and_looks():
 
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
-    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {}}})
+    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks")}
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
     assert "vision" not in base and "`steps`" not in base and "look" not in base
     monkeypatch.setattr(
@@ -257,3 +258,47 @@ def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
         "sig-bracket",
     ):
         assert word in on
+
+
+def test_duplicate_looks_are_dropped():
+    opts = {
+        "kind": "options",
+        "items": [
+            {"title": "左上角", "look": "legend-inside"},
+            {"title": "右下角", "look": "legend-inside"},
+            {"title": "图外右侧", "look": "legend-outside"},
+        ],
+    }
+    a, _, _ = ab.clean({"lead": "x", "main": opts}, **_all_on())
+    assert all("look" not in o for o in a["main"]["items"])
+
+
+def test_phase3_defaults_after_eval(monkeypatch):
+    """12-22 评测后（Desk c-bc2ebb28b3）：四种默认开，带示意的方案仍默认关。"""
+    monkeypatch.setattr(ab.config, "load", lambda: {})
+    assert [ab.sub_enabled(k) for k in ("vision", "fit", "journals", "steps", "looks")] == [
+        True,
+        True,
+        True,
+        True,
+        False,
+    ]
+    monkeypatch.setattr(
+        ab.config, "load", lambda: {"ai": {"answer_blocks": {"vision": False, "looks": True}}}
+    )
+    assert ab.sub_enabled("vision") is False and ab.sub_enabled("looks") is True
+
+
+def test_vision_facts_only_when_the_question_is_about_color_print_or_a_check():
+    """Desk c-0fbb29fd4f：问字号、线宽、图例位置时不带色觉事实，免得回答里顺带一句。"""
+    for q in (
+        "红绿两条线色盲分得清吗？",
+        "黑白打印还能看清吗",
+        "帮我看看这张图有什么问题",
+        "这张图能直接投 Nature 吗？",
+        "Is this colorblind safe?",
+    ):
+        assert af.build(RED_GREEN, None, q).vision is not None, q
+    for q in ("线宽多少比较合适？", "图例放在哪里比较好？", "刻度字号调到多大合适？", None):
+        ctx = af.build(RED_GREEN, None, q)
+        assert ctx.vision is None and not any(f.startswith("色觉") for f in ctx.facts), q
