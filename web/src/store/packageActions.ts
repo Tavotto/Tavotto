@@ -1,11 +1,14 @@
 import { CHART_PACKAGE_FORMAT, createPackage } from '@/lib/api'
-import { msg, t } from '@/i18n'
+import { literal, msg, t } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { canRevealInFileManager, revealExportedFile } from '@/lib/desktop'
+import { exportLocationDisplay } from '@/lib/exportLocation'
 import { isPackageTooNew, openPackageFile } from '@/lib/packageImport'
 import { currentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { retryOrFeedback, tooNewAction } from './failureExit'
-import { useUiStore } from './uiStore'
+import { useProjectStore } from './projectStore'
+import { EXPORT_DONE_DISMISS_MS, useUiStore } from './uiStore'
 
 /**
  * 导出可复现项目包（.tavotto）：布局 + 引用素材 + 源脚本 + 清单。
@@ -53,7 +56,26 @@ export async function exportPackage(scope: PackageScope = 'project', attempt = 0
       : executionIncomplete
         ? msg('status.packagedExecutionIncomplete', { name: res.name }, 'workspace')
         : msg('status.packaged', { name: res.name, count: res.assets }, 'workspace')
-    ui.setStatus(message, 'done')
+    // 项目包落在项目的导出文件夹里（与图片同一处）：告诉用户在哪，桌面版再给一个「在文件夹中显示」
+    const proj = useProjectStore.getState().project
+    const dir = proj?.export_dir
+    const where = dir
+      ? {
+          subline: msg('export.savedTo', undefined, 'dialogs'),
+          sublinePath: exportLocationDisplay(dir, proj),
+        }
+      : {}
+    const reveal = dir && canRevealInFileManager()
+      ? {
+          label: msg('export.showInFolder', undefined, 'dialogs'),
+          run: () => {
+            void revealExportedFile(dir, res.name).then((ok) => {
+              if (!ok) ui.setStatus(literal(t('export.revealFailed', { ns: 'dialogs', path: `${dir}/${res.name}` })), 'error')
+            })
+          },
+        }
+      : undefined
+    ui.setStatus(message, 'done', { ...where, action: reveal, dismissMs: reveal ? EXPORT_DONE_DISMISS_MS : undefined })
   } catch (e) {
     if (!stillHere()) return
     ui.setStatus(
