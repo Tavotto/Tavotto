@@ -205,9 +205,13 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   // 编辑态用 SVG（要 gid 命中）；退出后有 override 的用引擎 PNG（imshow 面板不发糊）。
   // 命中层不受影响，见下面的 ElementHitLayer：位图只是画法，几何权威仍是
   // exact manifest（不变量 4）。
-  // 已保存的图有本版快照。不借另一组 overrides 的 SVG 作为重开时的第一帧。
+  // 重开时不借另一份副本的图。连续编辑期间，允许保留本面板刚刚真正挂载过的那一版，
+  // 直到新结果可显示。只保留像素，命中和写操作仍须当前版本的精确几何。
+  const paintedEdit = useRef<{ key: string; svg: string } | null>(null)
   const differentVersion = displayView?.kind === 'fallback' && displayView.sourceKey !== displayView.currentKey
-  const svgHtml = editing && !bitmapOnly && !(hasArchive && differentVersion) ? (displayRender?.svg ?? null) : null
+  const continuing = differentVersion && owner.still() && paintedEdit.current?.key === displayView.sourceKey &&
+    paintedEdit.current.svg === displayView.svg && displayView.svg === displayRender?.svg
+  const svgHtml = editing && !bitmapOnly && (!hasArchive || !differentVersion || continuing) ? (displayRender?.svg ?? null) : null
   const panelId = obj.id
 
   // 文档变了（撤销 / 重置 / 历史跳转）：已提交、还在等图的预览，它代表的正式值若已不在
@@ -412,6 +416,12 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   const mountedSvg = useDecodedSvg(inlineSvg)
   const svgMarkup = useHtmlMarkup(mountedSvg)
   const mountedEditSvg = svgHtml != null ? mountedSvg : null
+  useLayoutEffect(() => {
+    if (mountedEditSvg === null) paintedEdit.current = null
+    else if (displayView?.kind === 'exact' && mountedEditSvg === displayView.svg) {
+      paintedEdit.current = { key: displayView.sourceKey, svg: mountedEditSvg }
+    }
+  }, [mountedEditSvg, displayView])
   // 预览平面与权威 SVG 的接合点：内联 SVG 每换一次就来认领一次。
   // 换上来的正是等的那一版 → 预览功成身退（DOM 已经整个换掉）；还是原来那一版
   // （React 把同一份 SVG 重新插了一遍：面板重挂、标签页切回来）→ 把挂起的预览

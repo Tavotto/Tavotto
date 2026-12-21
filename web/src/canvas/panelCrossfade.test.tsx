@@ -135,6 +135,77 @@ describe('BufferedImage', () => {
     expect(exactPanelManifest(useRenderStore.getState(), p)).toBeNull()
   })
 
+  it('连续编辑时只续接本面板刚挂过的 SVG，几何要等新图，重新打开不能续接', async () => {
+    const p = saved(panel())
+    seed(p, 3)
+    const key = renderKeyOf(p)
+    useRenderStore.getState().patch(key, { svg: '<svg id="shown"/>' })
+    useRenderStore.setState({ latest: { [p.fileId]: key } })
+    useUiStore.setState({ elementPanelId: p.id })
+    await act(async () => root.render(<PanelView obj={p} />))
+    const node = container.querySelector('[data-element-svg] #shown')
+    expect(node).toBeTruthy()
+    let changed = p
+    for (const value of ['B', 'C']) {
+      changed = saved({ ...p, overrides: [{ gid: 'title', prop: 'text', value }] })
+      await act(async () => root.render(<PanelView obj={changed} />))
+      expect(container.querySelector('#shown')).toBe(node)
+      expect(exactPanelManifest(useRenderStore.getState(), changed)).toBeNull()
+      expect(archive).not.toHaveBeenCalled()
+    }
+    await act(async () => {
+      seed(changed, 4)
+      useRenderStore.getState().patch(renderKeyOf(changed), { svg: '<svg id="latest"/>' })
+    })
+    expect(container.querySelector('#shown')).toBeNull()
+    expect(container.querySelector('[data-element-svg] #latest')).toBeTruthy()
+    expect(exactPanelManifest(useRenderStore.getState(), changed)).toBe(manifest)
+
+    const next = saved({ ...p, overrides: [] })
+    await act(async () => useRenderStore.setState({ latest: { [p.fileId]: renderKeyOf(changed) } }))
+    await act(async () => root.render(<PanelView obj={next} />))
+    expect(container.querySelector('#latest')).toBeTruthy()
+    const seq = useDocumentStore.getState().loadSeq
+    try {
+      await act(async () => {
+        useDocumentStore.setState({ loadSeq: seq + 1 })
+        root.render(<PanelView obj={structuredClone(next)} />)
+      })
+      expect(container.querySelector('#latest')).toBeNull()
+      expect(archive).toHaveBeenCalledOnce()
+    } finally {
+      await act(async () => useDocumentStore.setState({ loadSeq: seq }))
+    }
+  })
+
+  it.each(['同键换图', '同图换键'])('%s 时不能在编辑中假冒曾经上屏的图', async (mode) => {
+    const p = saved(panel())
+    seed(p, 5)
+    const key = renderKeyOf(p)
+    useRenderStore.getState().patch(key, { svg: '<svg id="shown"/>' })
+    useRenderStore.setState({ latest: { [p.fileId]: key } })
+    useUiStore.setState({ elementPanelId: p.id })
+    await act(async () => root.render(<PanelView obj={p} />))
+    const next = saved({ ...p, overrides: [] })
+    await act(async () => root.render(<PanelView obj={next} />))
+    expect(container.querySelector('#shown')).toBeTruthy()
+    await act(async () => {
+      if (mode === '同键换图') {
+        useRenderStore.getState().patch(key, { rev: 6, svg: '<svg id="other"/>' })
+      } else {
+        const other = saved({ ...p, overrides: [{ gid: 'title', prop: 'text', value: 'B' }] })
+        const otherKey = renderKeyOf(other)
+        expect(otherKey).not.toBe(key)
+        seed(other, 6)
+        useRenderStore.getState().patch(otherKey, { svg: '<svg id="shown"/>' })
+        useRenderStore.setState({ latest: { [p.fileId]: otherKey } })
+      }
+    })
+    expect(container.querySelector('[data-element-svg]')).toBeNull()
+    expect(archive).toHaveBeenCalledOnce()
+    expect(exactPanelManifest(useRenderStore.getState(), next)).toBeNull()
+  })
+
   it('归档仍在路上时给出准备状态，编辑结果先到后迟到的归档不能取代它', async () => {
     const p = saved(panel())
     let deliver!: () => void
