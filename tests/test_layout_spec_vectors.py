@@ -85,6 +85,8 @@ def test_plugin_static_plan_classifies_the_delivered_disk_file(tmp_path):
     from tavotto.engine import layoutexport
 
     (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    canvas = {"objects": [{"type": "panel", "id": "p", "fileId": "a.png", "figureOrigin": {"version": 1}}]}
+    canvas = {
+        "objects": [{"type": "panel", "id": "p", "fileId": "a.png", "figureOrigin": {"version": 1}}]
+    }
     plan = layoutexport.classify_panels(canvas, tmp_path, {}, {"p": "no_script"})
     assert [(x.how, x.kind) for x in plan] == [("static", "raster")]
