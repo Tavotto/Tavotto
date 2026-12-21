@@ -213,7 +213,12 @@ def report(args: argparse.Namespace) -> None:
         cmap_q = [r for r in rs if tasks[r["id"]]["cat"] == "colormaps"]
         cmap_hit = [r for r in cmap_q if _kind(r) in tasks[r["id"]]["expect"]]
         pal_q = [r for r in rs if tasks[r["id"]]["cat"] == "palettes"]
-        pal_misroute = [r for r in pal_q if _kind(r) == "colormaps"]
+        # 只算真正的分类配色题（期望里没有色带的）；p2「热图用什么色带」本来就是色带题（Desk c-e658f80d69）
+        pal_misroute = [
+            r
+            for r in pal_q
+            if _kind(r) == "colormaps" and "colormaps" not in tasks[r["id"]]["expect"]
+        ]
         misask = [r for r in control if _kind(r) not in ("edit", None)]
         per_cat = {
             c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
