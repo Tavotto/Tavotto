@@ -1675,6 +1675,7 @@
       "failedFigures": "Figures that failed: {{names}}. The others can be edited as usual.",
       "failedFiguresWhy": "Figures that failed: {{names}}. {{why}} The others can be edited as usual.",
       "unlinked": "{{names}}, made earlier with other arguments, is no longer linked. Run again with those arguments to restore it.",
+      "probeTiebreak": "Reading data from the script's folder. You can change the run folder in the render environment settings.",
       "history": {
         "title": "Run history",
         "attempt": "Run {{n}}",

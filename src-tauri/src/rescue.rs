@@ -280,6 +280,9 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
     match info.code {
         c if c == code::SIDECAR_NOT_FOUND => Some(REASON_MISSING),
         c if c == code::SIDECAR_SPAWN_FAILED => Some(REASON_BLOCKED),
+        // 系统策略拦截（os_policy，winerror 4551 / 1260：文件在、被拒绝装载）先于安装核对：重装同一个版本解除不了策略，
+        // 清单丢失 / 有文件缺都不能把「联系管理员」那句换成「重新安装」（#3163 评审）
+        c if install_check_applies(c) && blocked_by_policy(info) => None,
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
             Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
@@ -287,10 +290,29 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
             Some(v) if v == install_check::CORRUPTED => Some(REASON_DAMAGED),
             // 文件齐全却缺模块 / 装载失败：只有握手前退出才有出错类别（TVD-3HE6）
             Some(v) if v == install_check::INTACT && damaged_files(info) => Some(REASON_DAMAGED),
+            // 核对不出（清单也丢了 / 超时），但引擎在导入期就因包内文件找不到退出（TVD-EDXB）
+            Some(v) if v == install_check::UNKNOWN && own_file_lost(info) => Some(REASON_MISSING),
             _ => None,
         },
         _ => None,
     }
+}
+
+fn blocked_by_policy(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_error::OS_POLICY;
+    startup_error_applies(info.code) && info.startup_error == Some(OS_POLICY)
+}
+
+/// 握手前退出、还在最早的 `interpreter` 阶段（只读包内文件），且是 Tavotto 自家模块抛的 `FileNotFoundError`：
+/// 安装里少了引擎要读的文件。阶段过了之后可能读的是用户的文件，不算。
+fn own_file_lost(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_phase::INTERPRETER;
+    startup_error_applies(info.code)
+        && info.startup_phase == Some(INTERPRETER)
+        && info
+            .startup_error_detail
+            .as_ref()
+            .is_some_and(|d| d.own_file_not_found())
 }
 
 /// 引擎以「缺模块」或「原生组件装载失败」退出（且不是系统策略拦截——那一类由 `os_policy` 先认走）。
@@ -766,6 +788,68 @@ mod tests {
     }
 
     #[test]
+    fn an_own_file_not_found_at_import_with_an_unknown_check_is_reinstalled_as_missing() {
+        // TVD-EDXB：安装不完整，清单自己也不在（或核对超时）→ unknown；引擎在导入期因 Tavotto 自家模块找不到文件退出。
+        use crate::sidecar::install_check::{INTACT, UNKNOWN};
+        use crate::sidecar::startup_error::parse_detail;
+        let page = u("tauri://localhost/error.html");
+        let lost = |check, phase, detail: &str| {
+            let mut f = exited(Some(check), Some("other"), Some(1));
+            f.startup_phase = Some(phase);
+            f.startup_error_detail = parse_detail(detail);
+            f
+        };
+        let f = lost(
+            UNKNOWN,
+            "interpreter",
+            "FileNotFoundError,-,2,tavotto.engine.styletokens",
+        );
+        assert_eq!(reinstall_reason(&f), Some(REASON_MISSING));
+        assert_eq!(
+            decide_reinstall("main", Some(&page), false, Some(&f)),
+            Ok(())
+        );
+        assert_eq!(startup_hint(&f), None, "重装时不另换正文");
+        // 反面：阶段过了导入期（可能读的是用户文件）、不是 Tavotto 自家模块、别的异常、文件核对完好、握手超时
+        for (check, phase, detail) in [
+            (
+                UNKNOWN,
+                "imports_done",
+                "FileNotFoundError,-,2,tavotto.engine.styletokens",
+            ),
+            (UNKNOWN, "interpreter", "FileNotFoundError,-,2,-"),
+            (
+                UNKNOWN,
+                "interpreter",
+                "PermissionError,5,13,tavotto.engine.styletokens",
+            ),
+            (
+                INTACT,
+                "interpreter",
+                "FileNotFoundError,-,2,tavotto.engine.styletokens",
+            ),
+        ] {
+            assert_eq!(
+                reinstall_reason(&lost(check, phase, detail)),
+                None,
+                "{check} {phase} {detail}"
+            );
+        }
+        assert_eq!(
+            reinstall_reason(&exited(Some(UNKNOWN), Some("other"), Some(1))),
+            None,
+            "没有细节"
+        );
+        let mut t = lost(
+            UNKNOWN,
+            "interpreter",
+            "FileNotFoundError,-,2,tavotto.engine.styletokens",
+        );
+        t.code = code::SIDECAR_TIMEOUT;
+        assert_eq!(reinstall_reason(&t), None);
+    }
+
+    #[test]
     fn the_hint_is_policy_for_an_os_policy_block_and_killed_only_for_a_silent_exit_1_with_intact_files(
     ) {
         use crate::sidecar::install_check::{INTACT, MISSING, UNKNOWN};
@@ -778,6 +862,12 @@ mod tests {
             startup_hint(&exited(Some(UNKNOWN), Some(OS_POLICY), Some(1))),
             Some(HINT_POLICY)
         );
+        // 策略拦截先于安装核对：清单丢失（判 missing）或别的核对结论都不换成「重新安装」（#3163 评审）
+        for check in [MISSING, UNKNOWN, INTACT] {
+            let f = exited(Some(check), Some(OS_POLICY), Some(1));
+            assert_eq!(reinstall_reason(&f), None, "{check}");
+            assert_eq!(startup_hint(&f), Some(HINT_POLICY), "{check}");
+        }
         assert_eq!(
             startup_hint(&exited(Some(INTACT), Some(NONE), Some(1))),
             Some(HINT_KILLED)

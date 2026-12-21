@@ -1585,6 +1585,7 @@
       "failedFigures": "没画出来的图：{{names}}。其余的图可以照常编辑。",
       "failedFiguresWhy": "没画出来的图：{{names}}。{{why}}其余的图可以照常编辑。",
       "unlinked": "此前带其他参数生成的 {{names}} 已不再关联，用原参数再运行一次即可恢复。",
+      "probeTiebreak": "数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。",
       "history": {
         "title": "运行记录",
         "attempt": "第 {{n}} 次",

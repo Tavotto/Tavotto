@@ -272,6 +272,11 @@ _TEXT_ONLY_PREFIXES = (
     "glm-4.7",
 )
 _VISION_WORDS = ("vl", "vision", "omni", "image", "multimodal")
+#: 实测能看图、但会被上面的前缀误判成「只吃文字」的型号（精确名，小写）。
+#: `deepseek-flash`：2026-12-21 真调 DeepSeek 官方 OpenAI 与 Anthropic 兼容接口（指纹 73542ed2…），用户消息里的图与
+#: `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色（ADR 0248 第 2 期，维护者 Desk 卡 c-e04a60a5f2 批准实测）。
+#: 同一家的其他型号名（`deepseek-chat` / `deepseek-v4-pro` 等）没测过，仍按只吃文字。
+_VISION_EXACT = ("deepseek-flash",)
 
 
 def known_text_only(model: str | None) -> bool:
@@ -279,7 +284,11 @@ def known_text_only(model: str | None) -> bool:
     name = str(model or "").strip().lower().rsplit("/", 1)[-1]
     if not name:
         return False
-    if any(w in name for w in _VISION_WORDS) or re.search(r"glm-[0-9.]+v", name):
+    if (
+        name in _VISION_EXACT
+        or any(w in name for w in _VISION_WORDS)
+        or re.search(r"glm-[0-9.]+v", name)
+    ):
         return False
     return name == "kimi-k2" or name.startswith(_TEXT_ONLY_PREFIXES)
 
