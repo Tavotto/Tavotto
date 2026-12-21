@@ -1279,7 +1279,15 @@ class PreviewStage:
         except PreviewSuperseded:
             return False
         except OSError:
-            pass  # No second wait on a busy lock. The next writer retires the claim.
+            # No second wait on a busy lock. The next writer retires the claim.
+            # Ownership is still decided from the claim itself: a newer begin() that
+            # replaced our token means this attempt is superseded, lock or no lock.
+            try:
+                self.check_owner()
+            except PreviewSuperseded:
+                return False
+            except OSError:
+                pass
         return True
 
 

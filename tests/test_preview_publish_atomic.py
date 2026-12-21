@@ -1712,6 +1712,17 @@ def test_stems_in_the_ledger_do_not_share_claims_on_case_insensitive_volumes(tmp
     assert not list(tmp_path.glob(".pv-*"))
 
 
+def test_a_superseded_writer_is_not_reported_as_owner_while_the_ledger_is_busy(tmp_path):
+    """锁被别的发布者占着时，`discard()` 不等锁，但归属仍按认领文件判：被取代的一方回 False，
+    `_stage_preview` 才会抛 `PreviewSuperseded`，而不是把原始文件错误当成整批失败。"""
+    old = figcapture.PreviewStage.begin(tmp_path, "fig")
+    current = figcapture.PreviewStage.begin(tmp_path, "fig")
+    with figcapture._ledger_lock(tmp_path):
+        assert not old.discard()
+        assert current.discard()
+    assert figcapture.PreviewStage.begin(tmp_path, "fig").discard()
+
+
 def test_a_cancelled_writer_cannot_consume_the_new_claim_or_sidecar(tmp_path):
     old = figcapture.PreviewStage.begin(tmp_path, "fig")
     for part in old.parts:
