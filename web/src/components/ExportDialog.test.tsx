@@ -3889,6 +3889,20 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     expect(useExportStore.getState().batch!.aggregate!.outputs).toHaveLength(2)
   })
 
+  it('文字转轮廓：合并 PDF 的纯 PDF 作业不拖累整批汇总的轮廓判断', () => {
+    const svgOut = { format: 'svg', name: 'a.svg' }
+    const agg = aggregateBatch({
+      results: [
+        { job_id: 'a', status: 'done', outputs: [svgOut], warnings: [], conflicts: [], request: { svg_outline_text: true } } as never,
+        { job_id: 'm', status: 'done', outputs: [{ format: 'pdf', name: 'all.pdf' }], warnings: [], conflicts: [], request: {} } as never,
+      ],
+      resultNames: ['Fig1', 'all'],
+      failedStarts: [],
+      cancelRequested: false,
+    })
+    expect(agg.request?.svg_outline_text).toBe(true)
+  })
+
   it('QA-WIN-24：没有任何错误详情的失败行不露出 {{error}} 占位符', () => {
     const agg = aggregateBatch({
       results: [{ job_id: 'x', status: 'failed', outputs: [], warnings: [], conflicts: [], error: null } as never],
