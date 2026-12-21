@@ -1176,7 +1176,8 @@
     "answer": {
       "recommended": "Recomendada",
       "confirm": "Confirmar",
-      "usePalette": "Cambiar los colores a {{name}} ({{colors}})"
+      "usePalette": "Cambiar los colores a {{name}} ({{colors}})",
+      "useColormap": "Cambiar el mapa de color de la barra de color a {{name}}"
     },
     "sourceDiffers": {
       "title": "El archivo de la figura no coincide con la salida del script",

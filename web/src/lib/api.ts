@@ -5026,6 +5026,8 @@ export interface ChangePlanAnswer {
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
     | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
+    | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
     | { kind: 'text'; text: string }
   next?: { label: string; say: string }[]
@@ -5116,6 +5118,10 @@ export interface CreateChangePlanBody {
   standard?: ChangePlanStandard
   /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
   accept_source_differs?: { file: string; script: string }
+  /** `source: 'assistant'` + `mode: 'script'`：输入框附的参考图的暂存 id（与 `/api/ai/run` 同一套；首轮移进这份方案的私有目录，之后各轮从那里取） */
+  attachments?: string[]
+  /** 同上：沿用同一项目里上一份方案私有目录里的那几张（「重新生成」/ 失败卡转脚本方案；暂存的原件首轮已经移走）。与 `attachments` 不同时给 */
+  attachments_from?: string
   client_request_id?: string
   /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
   answer_blocks?: boolean
@@ -5531,7 +5537,7 @@ export async function restoreChangePlanScript(body: { backup: string; script: st
  */
 export async function supersedeChangePlan(
   planId: string,
-  body: { instruction: string; id?: string; connection?: string; model?: string; effort?: string; client_request_id?: string },
+  body: { instruction: string; id?: string; connection?: string; model?: string; effort?: string; attachments?: string[]; client_request_id?: string },
 ): Promise<ChangePlanTask> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/supersede`, {
     method: 'POST',
@@ -5550,6 +5556,13 @@ export async function supersedeChangePlan(
  */
 export async function stopChangePlan(planId: string): Promise<void> {
   await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/stop`, { method: 'POST' })
+}
+
+/** 把方案私有目录里的参考图复制回暂存区（原件不动）：带图的方案落回直接改脚本时用；回的 id 可交给 `/api/ai/run`。没有附件 = 空数组。 */
+export async function restageChangePlanAttachments(planId: string): Promise<{ id: string; kind: 'image' | 'file'; name: string }[]> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/restage-attachments`, { method: 'POST' })
+  const list = Array.isArray(out.attachments) ? out.attachments : []
+  return list.filter((x): x is { id: string; kind: 'image' | 'file'; name: string } => !!x && isStr((x as { id?: unknown }).id) && isStr((x as { name?: unknown }).name))
 }
 
 /** 放弃一份方案（幂等）。 */

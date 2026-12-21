@@ -237,3 +237,68 @@ def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
         "status": "warn",
         "hint": long_hint,
     }
+
+
+def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names():
+    """第二期色带（ADR 0245）：单独开关；只认可推荐的白名单色图，编的 / 不推荐的（jet）整项去掉计入 dropped；关着时不出主体、提示逐字节同第一期。"""
+    raw = {
+        "lead": "数据以 0 为中心，用发散色带。",
+        "main": {
+            "kind": "colormaps",
+            "items": [
+                {"id": "RdBu_r", "why": "正负对称", "recommended": True},
+                {"id": "jet", "why": "彩虹"},
+                {"id": "made_up", "why": "?"},
+                {"id": "coolwarm", "why": "柔和"},
+            ],
+        },
+    }
+    out, md, dropped = ab.clean(raw, colormaps=True)
+    assert [c["id"] for c in out["main"]["items"]] == ["RdBu_r", "coolwarm"]
+    assert out["main"]["items"][0] == {
+        "id": "RdBu_r",
+        "family": "diverging",
+        "why": "正负对称",
+        "recommended": True,
+    }
+    assert dropped == ["jet", "made_up"]
+    assert "RdBu_r" in md and "coolwarm" in md and "正负对称" in md
+    off, md_off, _ = ab.clean(raw, colormaps=False)
+    assert "main" not in off and md_off == raw["lead"]
+    assert (
+        ab.prompt_rules(colormaps=False)
+        == ab.PROMPT_RULES_HEAD + "- 配色目录 id：" + "、".join(ab.palette_ids()) + "\n"
+    )
+    on = ab.prompt_rules(colormaps=True)
+    assert "`colormaps`" in on and "RdBu_r" in on and "jet" not in on
+
+
+def test_colormap_whitelist_is_a_subset_of_the_shipped_cmaps():
+    from tavotto.engine import colorscale
+
+    assert set(ab.COLORMAPS) <= set(colorscale.CMAPS)
+    assert not {"jet", "turbo", "hot"} & set(ab.COLORMAPS)
+
+
+def test_a_bare_main_as_the_answer_is_wrapped_not_dropped():
+    """12-21 评测：模型把 `{"kind": "text", ...}` 直接当 answer（少一层 main）——曾经整段回答消失，现在包回去、解释照常出现。"""
+    text = "**SD** 表示个体数据的离散程度，**SEM** = SD/√n。想说明分布用 SD，想比较组间均值用 SEM。"
+    out, md, _ = ab.clean({"kind": "text", "text": text})
+    assert out is not None and out["lead"] and text.split("。")[0] in md
+    assert "SEM" in md and "比较组间均值" in md
+
+
+def test_palette_item_detail_is_merged_into_why():
+    """12-21 评测 hp1：配色项多写了 `detail`，曾经丢字；现在并进说明。"""
+    out, md, _ = ab.clean(
+        {
+            "lead": "推荐这套。",
+            "main": {
+                "kind": "palettes",
+                "series": 3,
+                "items": [{"id": "okabe-ito", "why": "色盲友好", "detail": "蓝橙绿分明"}],
+            },
+        }
+    )
+    assert out["main"]["items"][0]["why"] == "色盲友好；蓝橙绿分明"
+    assert "蓝橙绿分明" in md

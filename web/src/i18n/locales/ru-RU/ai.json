@@ -1197,7 +1197,8 @@
     "answer": {
       "recommended": "Рекомендуется",
       "confirm": "Подтвердить",
-      "usePalette": "Сменить палитру на {{name}} ({{colors}})"
+      "usePalette": "Сменить палитру на {{name}} ({{colors}})",
+      "useColormap": "Сменить цветовую карту шкалы на {{name}}"
     },
     "sourceDiffers": {
       "title": "Файл рисунка отличается от результата скрипта",

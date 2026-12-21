@@ -840,6 +840,2347 @@
     ],
     "ragged": true
    }
+  },
+  {
+   "id": "PX-16",
+   "title": "A molecularly defined subpopulation of oligodendrocyte precu：Figure 1C",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002655",
+    "article": "A molecularly defined subpopulation of oligodendrocyte precursor cells controls the generation of myelinating oligodendrocytes during postnatal development",
+    "figure": "Figure 1C",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002655.s010&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3002655.s010.xlsx",
+   "pick": {
+    "table": "journal.pbio.3002655.s010.xlsx",
+    "sheet": "Figure 1C"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "replicate_columns",
+    "side_note_block"
+   ],
+   "author_chart": "bar chart, mean ± SEM with individual points, 3 brain regions",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "replicates": true
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "B2:D6",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Crtx",
+     "Cb",
+     "BS"
+    ],
+    "replicates_per_group": 4,
+    "blocks": [
+     "A9:D11"
+    ],
+    "not_y": [
+     "Mean",
+     "Std. Deviation",
+     "Std. Error"
+    ]
+   }
+  },
+  {
+   "id": "PX-17",
+   "title": "A molecularly defined subpopulation of oligodendrocyte precu：Figure 2C",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002655",
+    "article": "A molecularly defined subpopulation of oligodendrocyte precursor cells controls the generation of myelinating oligodendrocytes during postnatal development",
+    "figure": "Figure 2C",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002655.s010&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3002655.s010.xlsx",
+   "pick": {
+    "table": "journal.pbio.3002655.s010.xlsx",
+    "sheet": "Figure 2C"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "title_rows",
+    "unequal_n",
+    "side_note_block",
+    "leading_blank_column"
+   ],
+   "author_chart": "bar chart, mean ± SEM with individual points, WT/DTA vs Cre/DTA in several regions",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "C2:D9",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "WT/DTA",
+     "Cre/DTA"
+    ],
+    "blocks": [
+     "I2:J9",
+     "C18:D25",
+     "I18:J25",
+     "C34:D41",
+     "I34:J41"
+    ],
+    "not_y": [
+     "Mean",
+     "Std. Deviation",
+     "Std. Error"
+    ]
+   }
+  },
+  {
+   "id": "PX-18",
+   "title": "Structural myelin defects are associated with low axonal ATP：Figure 1D",
+   "source": {
+    "doi": "10.1371/journal.pbio.3000943",
+    "article": "Structural myelin defects are associated with low axonal ATP levels but rapid recovery from energy deprivation in a mouse model of spastic paraplegia",
+    "figure": "Figure 1D",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3000943.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3000943.s001.xlsx",
+   "pick": {
+    "table": "journal.pbio.3000943.s001.xlsx",
+    "sheet": "Fig1D"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "three_row_header",
+    "mean_sd_pairs",
+    "replicate_columns",
+    "long_table"
+   ],
+   "author_chart": "mean CAP waveform traces with SEM, WT vs null",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band"
+    ],
+    "x": "msec",
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A3:W710",
+    "header_rows": [
+     3,
+     4,
+     5
+    ],
+    "interpretation": "plain",
+    "x": "A:msec",
+    "groups": [
+     "Plpwt/y",
+     "Plpnull/y"
+    ],
+    "err": {
+     "B:mean": "C:SEM",
+     "D:mean": "E:SEM"
+    },
+    "not_y": [
+     "SEM"
+    ]
+   }
+  },
+  {
+   "id": "PX-19",
+   "title": "Structural myelin defects are associated with low axonal ATP：Figure 1E",
+   "source": {
+    "doi": "10.1371/journal.pbio.3000943",
+    "article": "Structural myelin defects are associated with low axonal ATP levels but rapid recovery from energy deprivation in a mouse model of spastic paraplegia",
+    "figure": "Figure 1E",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3000943.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3000943.s001.xlsx",
+   "pick": {
+    "table": "journal.pbio.3000943.s001.xlsx",
+    "sheet": "Fig_1E"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "three_row_header",
+    "mean_sd_pairs",
+    "replicate_columns"
+   ],
+   "author_chart": "CAP amplitude vs stimulation current, mean ± SEM, WT vs null",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "line_err",
+     "line_points"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A3:W16",
+    "header_rows": [
+     3,
+     4,
+     5
+    ],
+    "interpretation": "plain",
+    "x": "A:(mA)",
+    "groups": [
+     "Plpwt/y",
+     "Plpnull/y"
+    ],
+    "err": {
+     "B:mean": "C:SEM",
+     "D:mean": "E:SEM"
+    },
+    "not_y": [
+     "SEM"
+    ]
+   }
+  },
+  {
+   "id": "PX-20",
+   "title": "Nitric oxide controls shoot meristem activity via regulation：Figure 1m–n",
+   "source": {
+    "doi": "10.1038/s41467-023-43705-1",
+    "article": "Nitric oxide controls shoot meristem activity via regulation of DNA methylation",
+    "figure": "Figure 1m–n",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-023-43705-1/MediaObjects/41467_2023_43705_MOESM6_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2023_43705_MOESM6_ESM.xlsx",
+   "pick": {
+    "table": "41467_2023_43705_MOESM6_ESM.xlsx",
+    "sheet": "Fig 1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "three_row_header",
+    "title_rows",
+    "blank_separator_columns",
+    "unequal_n",
+    "leading_blank_column"
+   ],
+   "author_chart": "box plot with jittered points, WT vs nia1/nia2/noa1 at two stages",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "replicates": true
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "B2:E17",
+    "header_rows": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "WT",
+     "nia1/nia2/noa1"
+    ],
+    "subgroups": [
+     "Vegetative stage",
+     "Reproductive stage"
+    ],
+    "blocks": [
+     "G2:J17"
+    ],
+    "separators": [
+     "F"
+    ]
+   }
+  },
+  {
+   "id": "PX-21",
+   "title": "Nitric oxide controls shoot meristem activity via regulation：Figure 2m",
+   "source": {
+    "doi": "10.1038/s41467-023-43705-1",
+    "article": "Nitric oxide controls shoot meristem activity via regulation of DNA methylation",
+    "figure": "Figure 2m",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-023-43705-1/MediaObjects/41467_2023_43705_MOESM6_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2023_43705_MOESM6_ESM.xlsx",
+   "pick": {
+    "table": "41467_2023_43705_MOESM6_ESM.xlsx",
+    "sheet": "Fig 2"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "leading_blank_column",
+    "replicate_columns"
+   ],
+   "author_chart": "box plot with jittered points, three treatments",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "B4:D18",
+    "header_rows": [
+     4
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Mock 3h",
+     "SNP",
+     "CPTIO"
+    ]
+   }
+  },
+  {
+   "id": "PX-22",
+   "title": "Differentiation of mouse fetal lung alveolar progenitors in ：Figure 1E",
+   "source": {
+    "doi": "10.7554/eLife.65811",
+    "article": "Differentiation of mouse fetal lung alveolar progenitors in serum-free organotypic cultures",
+    "figure": "Figure 1E",
+    "file_url": "https://cdn.elifesciences.org/articles/65811/elife-65811-fig1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-65811-fig1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-65811-fig1-data1-v1.xlsx",
+    "sheet": "Fig. 1E"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "groups_in_rows",
+    "replicate_columns",
+    "ordered_categories"
+   ],
+   "author_chart": "relative expression of marker genes across differentiation days (bar chart, triplicates)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "line_points",
+     "points_mean",
+     "bar_points",
+     "heatmap"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A2:M7",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "Sox9",
+     "Sox2",
+     "Bmp4",
+     "Id2",
+     "Etv5"
+    ],
+    "groups": [
+     "E13.5",
+     "Day 0",
+     "Day 2",
+     "Day 6"
+    ],
+    "replicates_per_group": 3,
+    "row_label": "A:Genes"
+   }
+  },
+  {
+   "id": "PX-23",
+   "title": "Molecular basis of the PIP2-dependent regulation of CaV2.2 c：Figure 1B–C",
+   "source": {
+    "doi": "10.7554/eLife.69500",
+    "article": "Molecular basis of the PIP2-dependent regulation of CaV2.2 channel and its modulation by CaV beta subunits",
+    "figure": "Figure 1B–C",
+    "file_url": "https://cdn.elifesciences.org/articles/69500/elife-69500-fig1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-69500-fig1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-69500-fig1-data1-v1.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "groups_in_rows",
+    "replicates_in_columns",
+    "stats_columns",
+    "ragged_columns"
+   ],
+   "author_chart": "dot plots of per-cell values with mean ± SE, five constructs",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A6:N11",
+    "header_rows": [
+     6
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "β2a",
+     "β2a (C3,4S)",
+     "β2c",
+     "Lyn-β2c",
+     "Lyn-48aa-β2c"
+    ],
+    "row_label": "A:Pearson’s coefficient",
+    "not_y": [
+     "Average",
+     "SE"
+    ],
+    "err": {
+     "M:Average": "N:SE"
+    },
+    "blocks": [
+     "A16:N21"
+    ]
+   }
+  },
+  {
+   "id": "PX-24",
+   "title": "A cellular and molecular atlas reveals the basis of chytrid ：Figure 2",
+   "source": {
+    "doi": "10.7554/eLife.73933",
+    "article": "A cellular and molecular atlas reveals the basis of chytrid development",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/73933/elife-73933-fig2-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-73933-fig2-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-73933-fig2-data1-v1.xlsx",
+    "sheet": "All SBFSEM Data (Fig 2)"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "long_table",
+    "summary_table",
+    "units_in_header",
+    "many_groups"
+   ],
+   "author_chart": "stacked proportional bars of organelle volume per life stage",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "stacked_bar"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "x": "Life Stage"
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A2:W38",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": "B:Life Stage",
+    "label": "A:Replicate Name",
+    "blocks": [
+     "A40:W75",
+     "A77:W112"
+    ],
+    "not_y": [
+     "Replicate Name"
+    ]
+   }
+  },
+  {
+   "id": "PX-25",
+   "title": "Synaptotagmin 7 docks synaptic vesicles to support facilitat：Figure 1C–D",
+   "source": {
+    "doi": "10.7554/eLife.90632",
+    "article": "Synaptotagmin 7 docks synaptic vesicles to support facilitation and Doc2alpha-triggered asynchronous release",
+    "figure": "Figure 1C–D",
+    "file_url": "https://cdn.elifesciences.org/articles/90632/elife-90632-fig1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-90632-fig1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-90632-fig1-data1-v1.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "title_row",
+    "units_in_header",
+    "ordered_categories",
+    "side_note_block"
+   ],
+   "author_chart": "latency histograms in 10 ms bins per genotype; side panel of per-bouton values",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "step_line",
+     "grouped_bar"
+    ],
+    "x": "Binning time"
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "B2:F10",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": "B:Binning time",
+    "groups": [
+     "WT",
+     "Doc2αKO",
+     "Syt7KO",
+     "EGTA-AM"
+    ],
+    "blocks": [
+     "J1:M28"
+    ]
+   }
+  },
+  {
+   "id": "PX-26",
+   "title": "Cellular arrangement impacts metabolic activity and antibiot：Figure 2B",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002205",
+    "article": "Cellular arrangement impacts metabolic activity and antibiotic tolerance in Pseudomonas aeruginosa biofilms",
+    "figure": "Figure 2B",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002205.s016&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3002205.s016.xlsx",
+   "pick": {
+    "table": "journal.pbio.3002205.s016.xlsx",
+    "sheet": "Figure 2B"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "replicate_columns",
+    "ragged_columns",
+    "long_table"
+   ],
+   "author_chart": "metabolic activity vs depth, mean line with SD band, three tryptone levels",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "line_points"
+    ],
+    "x": "Depth",
+    "replicates": true
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:J266",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:Depth",
+    "groups": [
+     "0.25% Tryptone",
+     "0.5% Tryptone",
+     "1% Tryptone"
+    ],
+    "replicates_per_group": 3,
+    "ragged": true
+   }
+  },
+  {
+   "id": "PX-27",
+   "title": "Bacterial microbiome diversity analysis of individual sample：alpha diversity table",
+   "source": {
+    "doi": "10.6084/m9.figshare.30529985",
+    "article": "Bacterial microbiome diversity analysis of individual samples",
+    "figure": "alpha diversity table",
+    "file_url": "https://ndownloader.figshare.com/files/59289509",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-30529985-alpha.csv",
+   "pick": {
+    "table": "figshare-30529985-alpha.csv"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "names_in_first_column",
+    "values_split_by_category"
+   ],
+   "author_chart": "alpha-diversity indices per sample (sample prefix encodes site group)",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "box_points_single",
+     "hist",
+     "ecdf",
+     "density",
+     "ranking_dots",
+     "ranking_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:G62",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:Sample/Estimators"
+   }
+  },
+  {
+   "id": "PX-28",
+   "title": "实验室胁迫实验植物生长参数数据集：plant growth under lab stress",
+   "source": {
+    "doi": "10.5281/zenodo.20810028",
+    "article": "实验室胁迫实验植物生长参数数据集",
+    "figure": "plant growth under lab stress",
+    "file_url": "https://zenodo.org/records/20810028/files/data.csv",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-20810028.csv",
+   "pick": {
+    "table": "zenodo-20810028.csv"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header",
+    "sparse_header"
+   ],
+   "author_chart": "diurnal course of photosynthesis and microclimate (2 h steps)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets"
+    ],
+    "x": "time"
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:K118",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:time"
+   }
+  },
+  {
+   "id": "PX-29",
+   "title": "Dataset and source data for: AI-guided design of 100 °C oper：Figure 3B",
+   "source": {
+    "doi": "10.5281/zenodo.18739088",
+    "article": "Dataset and source data for: AI-guided design of 100 °C operationally stable and efficient perovskite solar cells",
+    "figure": "Figure 3B",
+    "file_url": "https://zenodo.org/records/18739088/files/Fig3.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-18739088.xlsx",
+   "pick": {
+    "table": "zenodo-18739088.xlsx",
+    "sheet": "Fig. 3B"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "long_table",
+    "units_in_header"
+   ],
+   "author_chart": "1H NMR spectra of two samples, stacked lines",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:B3273",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:Chemical shift (ppm)",
+    "blocks": [
+     "C1:D3273"
+    ],
+    "not_y": [
+     "C:Chemical shift (ppm)"
+    ]
+   }
+  },
+  {
+   "id": "PX-30",
+   "title": "Dataset and source data for: AI-guided design of 100 °C oper：Figure 3C",
+   "source": {
+    "doi": "10.5281/zenodo.18739088",
+    "article": "Dataset and source data for: AI-guided design of 100 °C operationally stable and efficient perovskite solar cells",
+    "figure": "Figure 3C",
+    "file_url": "https://zenodo.org/records/18739088/files/Fig3.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-18739088.xlsx",
+   "pick": {
+    "table": "zenodo-18739088.xlsx",
+    "sheet": "Fig. 3C"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header"
+   ],
+   "author_chart": "XPS spectra of two samples vs binding energy",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:C752",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:Binding Energy (eV)"
+   }
+  },
+  {
+   "id": "PX-31",
+   "title": "Heteroepitaxial Interface of Pt//CeO2 Nanoparticles for Enha：Figure 5",
+   "source": {
+    "doi": "10.5281/zenodo.13888952",
+    "article": "Heteroepitaxial Interface of Pt//CeO2 Nanoparticles for Enhanced Catalysis in Oxygen Reduction",
+    "figure": "Figure 5",
+    "file_url": "https://zenodo.org/records/13888952/files/Source 4 Figure 5.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-13888952.xlsx",
+   "pick": {
+    "table": "zenodo-13888952.xlsx",
+    "sheet": "100rpm"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "multi_block_side_by_side",
+    "long_table",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "LSV polarization curves, three catalysts",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:B1001",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:Potential vs Ag/AgCl",
+    "groups": [
+     "Pt//CeO2 nanoparticles",
+     "Pt//CeO2 bulk",
+     "Pt/C"
+    ],
+    "blocks": [
+     "C1:D1001",
+     "E1:F1001"
+    ],
+    "not_y": [
+     "C:Potential vs Ag/AgCl",
+     "E:Potential vs Ag/AgCl"
+    ]
+   }
+  },
+  {
+   "id": "PX-32",
+   "title": "XRD Data (PLA/biochar bio-composites)：Figure 6",
+   "source": {
+    "doi": "10.5281/zenodo.15968282",
+    "article": "XRD Data (PLA/biochar bio-composites)",
+    "figure": "Figure 6",
+    "file_url": "https://zenodo.org/records/15968282/files/XRD.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-15968282.xlsx",
+   "pick": {
+    "table": "zenodo-15968282.xlsx",
+    "sheet": "PLA-SWP550"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "title_row",
+    "blank_separator_columns",
+    "side_note_block",
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "stacked XRD patterns, intensity vs 2θ, four compositions",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:B804",
+    "header_rows": [
+     1,
+     3
+    ],
+    "interpretation": "plain",
+    "x": "A:2θ",
+    "groups": [
+     "PLA neat",
+     "PLA/SWP550 1%",
+     "PLA/SWP550 2.5%",
+     "PLA/SWP550 5%"
+    ],
+    "blocks": [
+     "D1:E804",
+     "G1:H804",
+     "J1:K804"
+    ],
+    "separators": [
+     "C",
+     "F",
+     "I"
+    ],
+    "empty_cols": [
+     "C",
+     "F",
+     "I"
+    ],
+    "not_y": [
+     "D:2θ",
+     "G:2θ",
+     "J:2θ"
+    ]
+   }
+  },
+  {
+   "id": "PX-33",
+   "title": "实验记录（UV/PMS 降解 BPA）",
+   "source": {
+    "doi": "10.6084/m9.figshare.30729194",
+    "article": "实验数据-NPX",
+    "figure": "实验记录（UV/PMS 降解 BPA）",
+    "file_url": "https://ndownloader.figshare.com/files/59881808",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-30729194.xlsx",
+   "pick": {
+    "table": "figshare-30729194.xlsx",
+    "sheet": "熟悉实验"
+   },
+   "discipline": "chemistry",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "side_note_block",
+    "multi_sheet",
+    "units_in_header"
+   ],
+   "author_chart": "lab notebook: Ct/C0 vs time and ln(Ct/C0) linear fit",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ],
+    "x": "时间（min)"
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A7:D23",
+    "header_rows": [
+     7
+    ],
+    "interpretation": "plain",
+    "x": "A:时间（min)",
+    "not_y": [
+     "峰面积"
+    ],
+    "blocks": [
+     "A24:D45",
+     "A46:D63"
+    ]
+   }
+  },
+  {
+   "id": "PX-34",
+   "title": "实验记录（氯离子对 UV 降解 NPX 的影响）",
+   "source": {
+    "doi": "10.6084/m9.figshare.30729194",
+    "article": "实验数据-NPX",
+    "figure": "实验记录（氯离子对 UV 降解 NPX 的影响）",
+    "file_url": "https://ndownloader.figshare.com/files/59881808",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-30729194.xlsx",
+   "pick": {
+    "table": "figshare-30729194.xlsx",
+    "sheet": "NO3-（氯离子） (新)"
+   },
+   "discipline": "chemistry",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "side_note_block",
+    "multi_sheet",
+    "multi_block_side_by_side"
+   ],
+   "author_chart": "lab notebook: Ct/C0 vs time at several Cl- concentrations",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ],
+    "x": "时间（min)"
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A6:D17",
+    "header_rows": [
+     6
+    ],
+    "interpretation": "plain",
+    "x": "A:时间（min)",
+    "not_y": [
+     "峰面积"
+    ],
+    "blocks": [
+     "A18:D34",
+     "A35:D51",
+     "A52:D68",
+     "A69:D83"
+    ]
+   }
+  },
+  {
+   "id": "PX-35",
+   "title": "实验记录（自由基抑制剂，pH=5）",
+   "source": {
+    "doi": "10.6084/m9.figshare.30729194",
+    "article": "实验数据-NPX",
+    "figure": "实验记录（自由基抑制剂，pH=5）",
+    "file_url": "https://ndownloader.figshare.com/files/59881808",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-30729194.xlsx",
+   "pick": {
+    "table": "figshare-30729194.xlsx",
+    "sheet": "抑制剂(TBA,FFA）pH=5"
+   },
+   "discipline": "chemistry",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "side_note_block",
+    "multi_sheet",
+    "ragged_columns"
+   ],
+   "author_chart": "lab notebook: Ct/C0 vs time with and without scavengers",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ],
+    "x": "时间（min)"
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A6:D17",
+    "header_rows": [
+     6
+    ],
+    "interpretation": "plain",
+    "x": "A:时间（min)",
+    "not_y": [
+     "峰面积"
+    ],
+    "blocks": [
+     "A18:D34",
+     "A35:D51",
+     "A52:D96"
+    ]
+   }
+  },
+  {
+   "id": "PX-36",
+   "title": "兵马俑一号坑青铜器 XRF 元素含量",
+   "source": {
+    "doi": "10.6084/m9.figshare.31879294",
+    "article": "兵马俑一号坑（G8、G10区）出土青铜器XRF元素含量数据集",
+    "figure": "兵马俑一号坑青铜器 XRF 元素含量",
+    "file_url": "https://ndownloader.figshare.com/files/63217717",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-31879294.xlsx",
+   "pick": {
+    "table": "figshare-31879294.xlsx"
+   },
+   "discipline": "chemistry",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "names_in_first_column",
+    "many_groups",
+    "ragged_columns"
+   ],
+   "author_chart": "XRF element contents per bronze object (no figure; dataset)",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter",
+     "points_mean",
+     "box_points"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:G149",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:器物编号",
+    "not_y": [
+     "器物编号",
+     "锈蚀情况",
+     "器物种类"
+    ]
+   }
+  },
+  {
+   "id": "PX-37",
+   "title": "Plant secondary metabolite-dependent plant-soil feedbacks ca：Figure 1A",
+   "source": {
+    "doi": "10.7554/eLife.84988",
+    "article": "Plant secondary metabolite-dependent plant-soil feedbacks can improve crop yield in the field",
+    "figure": "Figure 1A",
+    "file_url": "https://cdn.elifesciences.org/articles/84988/elife-84988-fig1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-84988-fig1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-84988-fig1-data1-v1.xlsx",
+    "sheet": "Figure_1A"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "values_split_by_category",
+    "multi_sheet"
+   ],
+   "author_chart": "box plots with points, compound concentration WT vs bx1, per compound",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ],
+    "x": "genotype"
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:E121",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "C:genotype",
+    "label": "B:sample_id",
+    "value": "E:ng_mL",
+    "not_y": [
+     "pos_y"
+    ]
+   }
+  },
+  {
+   "id": "PX-38",
+   "title": "Tropical land use alters functional diversity of soil food w：Figure 1",
+   "source": {
+    "doi": "10.7554/eLife.75428",
+    "article": "Tropical land use alters functional diversity of soil food webs and leads to monopolization of the detrital energy channel",
+    "figure": "Figure 1",
+    "file_url": "https://cdn.elifesciences.org/articles/75428/elife-75428-fig1-data1-v3.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-75428-fig1-data1-v3.xlsx",
+   "pick": {
+    "table": "elife-75428-fig1-data1-v3.xlsx"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "long_table",
+    "values_split_by_category",
+    "many_groups"
+   ],
+   "author_chart": "community metabolism by taxon and land-use system",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "stacked_bar"
+    ],
+    "forbidden": [
+     "bar_error"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A3:E999",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "plain",
+    "x": "A:System",
+    "label": "C:ID",
+    "value": "E:Sum of Metabolism"
+   }
+  },
+  {
+   "id": "PX-39",
+   "title": "Effects of stand variables on stemflow and surface runoff in：Figure 4",
+   "source": {
+    "doi": "10.1371/journal.pone.0235320",
+    "article": "Effects of stand variables on stemflow and surface runoff in pine-oak forests in northern Mexico",
+    "figure": "Figure 4",
+    "file_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0235320.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pone.0235320.s001.xlsx",
+   "pick": {
+    "table": "journal.pone.0235320.s001.xlsx",
+    "sheet": "Pine_SF"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header",
+    "side_note_block",
+    "multi_sheet"
+   ],
+   "author_chart": "stemflow vs throughfall / DBH (regression)",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter",
+     "scatter_fit"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:K99",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:ID",
+    "blocks": [
+     "M2:N13"
+    ],
+    "not_y": [
+     "ID",
+     "PLOT",
+     "RECIPIENT"
+    ]
+   }
+  },
+  {
+   "id": "PX-40",
+   "title": "土壤含水量随深度的时间稳定性",
+   "source": {
+    "doi": "10.6084/m9.figshare.29890673",
+    "article": "降雨决定了干旱区深根植被向浅根植被转化后土壤含水量的时间稳定性",
+    "figure": "土壤含水量随深度的时间稳定性",
+    "file_url": "https://ndownloader.figshare.com/files/57126620",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-29890673.xlsx",
+   "pick": {
+    "table": "figshare-29890673.xlsx",
+    "sheet": "AO"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "mean_sd_pairs",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "soil water content mean ± SD vs depth, per land use",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "points_err",
+     "trend_facets"
+    ],
+    "x": "土层深度/m"
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:E56",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:土层深度/m",
+    "err": {
+     "C:均值": "B:标准差"
+    },
+    "not_y": [
+     "标准差"
+    ]
+   }
+  },
+  {
+   "id": "PX-41",
+   "title": "全国地表水水质周数据",
+   "source": {
+    "doi": "10.6084/m9.figshare.27281253",
+    "article": "chinaweek0.csv（全国地表水水质周数据）",
+    "figure": "全国地表水水质周数据",
+    "file_url": "https://ndownloader.figshare.com/files/49933146",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-27281253-chinaweek0.csv",
+   "pick": {
+    "table": "figshare-27281253-chinaweek0.csv"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header"
+   ],
+   "author_chart": "weekly water-quality indicators (pH, DO, NH3-N, CODMn)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets",
+     "line_band"
+    ],
+    "x": "周数"
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:F7845",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:周数"
+   }
+  },
+  {
+   "id": "PX-42",
+   "title": "广东省蜻蜓目物种分布记录",
+   "source": {
+    "doi": "10.57760/sciencedb.j00152.00045",
+    "article": "广东省蜻蜓目物种名录和地理分布数据集",
+    "figure": "广东省蜻蜓目物种分布记录",
+    "file_url": "https://www.biodiversity-science.net/fileup/1005-0094/DATA/2025348.zip",
+    "license": "CC-BY-4.0"
+   },
+   "file": "sciencedb-j00152.00045.xlsx",
+   "pick": {
+    "table": "sciencedb-j00152.00045.xlsx",
+    "sheet": "记录 Records"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "multi_sheet",
+    "names_in_first_column",
+    "sparse_header"
+   ],
+   "author_chart": "species occurrence records with coordinates (distribution map)",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "field_map",
+     "scatter"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:J5905",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "D:经度 Longitude",
+    "label": "A:记录编号 Records"
+   }
+  },
+  {
+   "id": "PX-43",
+   "title": "THz data：Figure 2b",
+   "source": {
+    "doi": "10.5281/zenodo.17071973",
+    "article": "THz data",
+    "figure": "Figure 2b",
+    "file_url": "https://zenodo.org/records/17071973/files/Fig2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-17071973.xlsx",
+   "pick": {
+    "table": "zenodo-17071973.xlsx",
+    "sheet": "Fig2b"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "sparse_header",
+    "multi_block_side_by_side",
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "terahertz response curves vs frequency (no header row in sheet)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:E1402",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:x1",
+    "blocks": [
+     "F1:G1402"
+    ],
+    "not_y": [
+     "F:x2"
+    ]
+   }
+  },
+  {
+   "id": "PX-44",
+   "title": "Acoustic Fabrics dataset：Figure 3a",
+   "source": {
+    "doi": "10.5281/zenodo.5753073",
+    "article": "Acoustic Fabrics dataset",
+    "figure": "Figure 3a",
+    "file_url": "https://zenodo.org/records/5753073/files/Figure3_c.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-5753073.xlsx",
+   "pick": {
+    "table": "zenodo-5753073.xlsx",
+    "sheet": "membrane mode 300Hz"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "membrane displacement map (x, y, z)",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "field_map"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:C1024",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:X cooridinate (m)"
+   }
+  },
+  {
+   "id": "PX-45",
+   "title": "Data for \"A multinode quantum network over a metropolitan ar：Figure 2B",
+   "source": {
+    "doi": "10.5281/zenodo.8149009",
+    "article": "Data for \"A multinode quantum network over a metropolitan area\"",
+    "figure": "Figure 2B",
+    "file_url": "https://zenodo.org/records/8149009/files/Fig2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-8149009.xlsx",
+   "pick": {
+    "table": "zenodo-8149009.xlsx",
+    "sheet": "Fig2.B"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "three_row_header",
+    "mean_sd_pairs",
+    "units_in_header",
+    "multi_block_side_by_side",
+    "multi_sheet"
+   ],
+   "author_chart": "visibility vs phase with error bars, plus phase distributions",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "points_err"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:D28",
+    "header_rows": [
+     1,
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": "B:Phase",
+    "err": {
+     "C:Visibility": "D:Visibility_err"
+    },
+    "not_y": [
+     "Visibility_err",
+     "E:Phase"
+    ],
+    "blocks": [
+     "E1:G28"
+    ]
+   }
+  },
+  {
+   "id": "PX-46",
+   "title": "Research data supporting \"Observation of nonlinear response ：Figure 2a",
+   "source": {
+    "doi": "10.5281/zenodo.10926250",
+    "article": "Research data supporting \"Observation of nonlinear response and Onsager regression in a photon Bose-Einstein condensate\"",
+    "figure": "Figure 2a",
+    "file_url": "https://zenodo.org/records/10926250/files/fig2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-10926250.xlsx",
+   "pick": {
+    "table": "zenodo-10926250.xlsx",
+    "sheet": "Fig. 2(a)"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "title_row",
+    "mean_sd_pairs",
+    "blank_separator_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "g2(t) vs delay with error bars, two panels",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "points_err"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:C64",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:t (ns)",
+    "err": {
+     "B:g2(t)": "C:dg2(t)"
+    },
+    "not_y": [
+     "dg2(t)",
+     "E:t (ns)"
+    ],
+    "blocks": [
+     "E2:G64"
+    ],
+    "separators": [
+     "D"
+    ]
+   }
+  },
+  {
+   "id": "PX-47",
+   "title": "Alcids 'fly' at efficient Strouhal numbers in both air and w：Figure 3",
+   "source": {
+    "doi": "10.7554/eLife.55774",
+    "article": "Alcids 'fly' at efficient Strouhal numbers in both air and water but vary stroke velocity and angle",
+    "figure": "Figure 3",
+    "file_url": "https://cdn.elifesciences.org/articles/55774/elife-55774-fig3-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-55774-fig3-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-55774-fig3-data1-v2.xlsx",
+    "sheet": "data"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "values_split_by_category",
+    "multi_sheet"
+   ],
+   "author_chart": "dot plot of stroke velocity by species and medium (air vs water)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:S81",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "not_y": [
+     "# of Wingbeats"
+    ]
+   }
+  },
+  {
+   "id": "PX-48",
+   "title": "The importance of intermediate filaments in the shape mainte：Figure 2",
+   "source": {
+    "doi": "10.7554/eLife.76409",
+    "article": "The importance of intermediate filaments in the shape maintenance of myoblast model tissues",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/76409/elife-76409-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-76409-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-76409-fig2-data1-v2.xlsx",
+    "sheet": "Young's modulus"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "sparse_header",
+    "stats_columns",
+    "summary_table",
+    "units_in_header",
+    "leading_blank_column",
+    "multi_sheet"
+   ],
+   "author_chart": "Young's modulus per condition, points with mean ± SD",
+   "task": "dose_response",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "line_band",
+     "line_points"
+    ],
+    "x": "[EGTA] (mM)"
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "B3:M43",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "plain",
+    "x": "B:[EGTA] (mM)",
+    "value": "J:E (Pa)",
+    "err": {
+     "K:E avg": "L:E std"
+    },
+    "not_y": [
+     "E avg",
+     "E std",
+     "N",
+     "Date",
+     "Aggregate"
+    ],
+    "count": "M:N"
+   }
+  },
+  {
+   "id": "PX-49",
+   "title": "Experimental and numerical simulation studies on the mechani：Figure 4",
+   "source": {
+    "doi": "10.1371/journal.pone.0327047",
+    "article": "Experimental and numerical simulation studies on the mechanical properties and failure characteristics of rock masses with weak interlayers",
+    "figure": "Figure 4",
+    "file_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0327047.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pone.0327047.s001.xlsx",
+   "pick": {
+    "table": "journal.pone.0327047.s001.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "multi_block_side_by_side",
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "stress–strain curves, soft vs hard rock",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "scatter"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:B4629",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:strain",
+    "groups": [
+     "soft rock",
+     "hard rock"
+    ],
+    "blocks": [
+     "C1:D4629"
+    ],
+    "not_y": [
+     "C:strain"
+    ]
+   }
+  },
+  {
+   "id": "PX-50",
+   "title": "Application of acoustic agglomeration to enhance air filtrat：Figure 8",
+   "source": {
+    "doi": "10.1371/journal.pone.0178851",
+    "article": "Application of acoustic agglomeration to enhance air filtration efficiency in air-conditioning and mechanical ventilation (ACMV) systems",
+    "figure": "Figure 8",
+    "file_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0178851.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pone.0178851.s001.xlsx",
+   "pick": {
+    "table": "journal.pone.0178851.s001.xlsx",
+    "sheet": "Raw data Fig 8"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "groups_in_rows",
+    "ordered_categories",
+    "multi_sheet"
+   ],
+   "author_chart": "particle concentration by size bin before/after filter",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "line_points",
+     "points_mean"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A3:L31",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "MERV 11 before",
+     "MERV 11 after"
+    ]
+   }
+  },
+  {
+   "id": "PX-51",
+   "title": "Population clustering of structural brain aging and its asso：Figure 4",
+   "source": {
+    "doi": "10.7554/eLife.94970",
+    "article": "Population clustering of structural brain aging and its association with brain development",
+    "figure": "Figure 4",
+    "file_url": "https://cdn.elifesciences.org/articles/94970/elife-94970-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-94970-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-94970-fig4-data1-v1.xlsx"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "summary_table",
+    "stats_columns"
+   ],
+   "author_chart": "forest plot of Cohen's d with 95% CI per cognitive test",
+   "task": "intervals",
+   "expect": {
+    "acceptable_top": [
+     "interval_errorbar",
+     "ranking_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A3:D14",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:Cognitive functions",
+    "not_y": [
+     "P",
+     "P.FDR"
+    ]
+   }
+  },
+  {
+   "id": "PX-52",
+   "title": "High infectiousness immediately before COVID-19 symptom onse：Figure 2",
+   "source": {
+    "doi": "10.7554/eLife.65534",
+    "article": "High infectiousness immediately before COVID-19 symptom onset highlights the importance of continued contact tracing",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/65534/elife-65534-fig2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-65534-fig2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-65534-fig2-data1-v2.xlsx",
+    "sheet": "Data"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "sparse_header",
+    "multi_sheet"
+   ],
+   "author_chart": "fitted generation-time distributions from transmission-pair intervals",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "hist",
+     "density",
+     "ecdf",
+     "box_points_single"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:G192",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:dataset"
+   }
+  },
+  {
+   "id": "PX-53",
+   "title": "A mechanistic insight into sources of error of visual workin：Figure 2",
+   "source": {
+    "doi": "10.7554/eLife.87442",
+    "article": "A mechanistic insight into sources of error of visual working memory in multiple sclerosis",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/87442/elife-87442-fig2-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-87442-fig2-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-87442-fig2-data1-v1.xlsx"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "multi_block_side_by_side",
+    "summary_table",
+    "stats_columns"
+   ],
+   "author_chart": "recall error by group (statistical reports only: n, mean ± SD as text)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "bar_err"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A7:B10",
+    "header_rows": [
+     7
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_label": "A:Column1",
+    "blocks": [
+     "D7:E10",
+     "G7:I10"
+    ]
+   }
+  },
+  {
+   "id": "PX-54",
+   "title": "A selective effect of dopamine on information-seeking：Figure 2",
+   "source": {
+    "doi": "10.7554/eLife.59152",
+    "article": "A selective effect of dopamine on information-seeking",
+    "figure": "Figure 2",
+    "file_url": "https://cdn.elifesciences.org/articles/59152/elife-59152-fig2-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-59152-fig2-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-59152-fig2-data1-v1.xlsx"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "values_split_by_category"
+   ],
+   "author_chart": "information-seeking choices, placebo vs L-DOPA (bars with dots)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:F234",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "B:Group (0:placebo 1:L-Dopa)",
+    "label": "A:Subject"
+   }
+  },
+  {
+   "id": "PX-55",
+   "title": "Beta-band neural variability reveals age-related dissociatio：Figure 2A",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002784",
+    "article": "Beta-band neural variability reveals age-related dissociations in human working memory maintenance and deletion",
+    "figure": "Figure 2A",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002784.s007&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3002784.s007.xlsx",
+   "pick": {
+    "table": "journal.pbio.3002784.s007.xlsx",
+    "sheet": "Fig.2A_maintenance"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "values_split_by_category",
+    "ordered_categories",
+    "multi_sheet"
+   ],
+   "author_chart": "beta variability across memory loads, younger vs older (point-range)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_band",
+     "points_mean",
+     "line_units"
+    ],
+    "replicates": true
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:E42",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:name",
+    "groups": [
+     "Old",
+     "Young"
+    ]
+   }
+  },
+  {
+   "id": "PX-56",
+   "title": "Beta-band neural variability reveals age-related dissociatio：Figure 2A (slope)",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002784",
+    "article": "Beta-band neural variability reveals age-related dissociations in human working memory maintenance and deletion",
+    "figure": "Figure 2A (slope)",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3002784.s007&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pbio.3002784.s007.xlsx",
+   "pick": {
+    "table": "journal.pbio.3002784.s007.xlsx",
+    "sheet": "Fig.2A_maintenance_slope"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "values_split_by_category",
+    "multi_sheet"
+   ],
+   "author_chart": "slope across loads, younger vs older",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "violin_points",
+     "bar_points"
+    ],
+    "forbidden": [
+     "bar_error"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:D42",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "C:groupStr",
+    "label": "A:name",
+    "value": "D:slope_delay",
+    "not_y": [
+     "group"
+    ]
+   }
+  },
+  {
+   "id": "PX-57",
+   "title": "Prevalence and severity of anxiety, depression, and stress a：Figure 2",
+   "source": {
+    "doi": "10.1371/journal.pone.0336195",
+    "article": "Prevalence and severity of anxiety, depression, and stress among optometry students in Nigeria: A cross-sectional study",
+    "figure": "Figure 2",
+    "file_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0336195.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pone.0336195.s001.xlsx",
+   "pick": {
+    "table": "journal.pone.0336195.s001.xlsx"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "sparse_header",
+    "many_groups"
+   ],
+   "author_chart": "stacked bars of DASS-21 severity categories",
+   "task": "part_whole",
+   "expect": {
+    "acceptable_top": [
+     "stacked_bar",
+     "grouped_bar",
+     "hist"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:BP475",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null
+   }
+  },
+  {
+   "id": "PX-58",
+   "title": "县级方言分布数据集",
+   "source": {
+    "doi": "10.5281/zenodo.15897647",
+    "article": "《中国语言地图集(第2版)汉语方言卷》县级行政单位方言数据集",
+    "figure": "县级方言分布数据集",
+    "file_url": "https://zenodo.org/records/15897647/files/《中国语言地图集（第2版）汉语方言卷》县级方言分布数据集.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-15897647.xlsx",
+   "pick": {
+    "table": "zenodo-15897647.xlsx",
+    "sheet": "方言区"
+   },
+   "discipline": "psychology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "multi_sheet",
+    "sparse_header"
+   ],
+   "author_chart": "dialect classification per county (categorical; map in source)",
+   "task": "part_whole",
+   "expect": {
+    "acceptable_top": [
+     "stacked_bar",
+     "ranking_bar"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:J3282",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "not_y": [
+     "省编码",
+     "市编码",
+     "县编码"
+    ]
+   }
+  },
+  {
+   "id": "PX-59",
+   "title": "实验记录（不同废水基质的影响）",
+   "source": {
+    "doi": "10.6084/m9.figshare.30729194",
+    "article": "实验数据-NPX",
+    "figure": "实验记录（不同废水基质的影响）",
+    "file_url": "https://ndownloader.figshare.com/files/59881808",
+    "license": "CC-BY-4.0"
+   },
+   "file": "figshare-30729194.xlsx",
+   "pick": {
+    "table": "figshare-30729194.xlsx",
+    "sheet": "不同废水影响（单独UV）"
+   },
+   "discipline": "chemistry",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "side_note_block",
+    "multi_sheet",
+    "summary_table"
+   ],
+   "author_chart": "lab notebook: Ct/C0 vs time in different water matrices; rate-constant table at bottom",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points"
+    ],
+    "x": "时间（min)"
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A6:D17",
+    "header_rows": [
+     6
+    ],
+    "interpretation": "plain",
+    "x": "A:时间（min)",
+    "not_y": [
+     "峰面积"
+    ],
+    "blocks": [
+     "A18:D34",
+     "A35:D51",
+     "A52:D68",
+     "A69:D98"
+    ]
+   }
+  },
+  {
+   "id": "PX-60",
+   "title": "Calculating forest species diversity with information-theory：Figure (tree allometry vs NDVI)",
+   "source": {
+    "doi": "10.1371/journal.pone.0268018",
+    "article": "Calculating forest species diversity with information-theory based indices using sentinel-2A sensor's of Mahavir Swami Wildlife Sanctuary",
+    "figure": "Figure (tree allometry vs NDVI)",
+    "file_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0268018.s001&type=supplementary",
+    "license": "CC-BY-4.0"
+   },
+   "file": "journal.pone.0268018.s001.xlsx",
+   "pick": {
+    "table": "journal.pone.0268018.s001.xlsx",
+    "sheet": "Sheet3"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "units_in_header",
+    "multi_block_side_by_side",
+    "blank_separator_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "tree volume / height vs NDVI regression",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter",
+     "scatter_fit"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:F32",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:Tree No.",
+    "blocks": [
+     "H1:L32"
+    ],
+    "separators": [
+     "G"
+    ],
+    "not_y": [
+     "Tree No."
+    ]
+   }
   }
  ]
 }

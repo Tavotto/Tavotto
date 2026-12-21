@@ -1134,7 +1134,8 @@
     "answer": {
       "recommended": "建議",
       "confirm": "確認",
-      "usePalette": "將配色改為 {{name}}（{{colors}}）"
+      "usePalette": "將配色改為 {{name}}（{{colors}}）",
+      "useColormap": "把色條的色帶換成 {{name}}"
     },
     "sourceDiffers": {
       "title": "圖檔與指令碼輸出不一致",

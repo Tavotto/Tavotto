@@ -1775,25 +1775,34 @@ def _endpoint_backed(agent_id: str, endpoint_id: str | None) -> bool:
     return bool(args or env)
 
 
-def _attach_attachments(sid: str, cand, ids) -> tuple[str, tuple[str, ...], int]:
+def _attach_attachments(sid: str, cand, ids, files=None) -> tuple[str, tuple[str, ...], int]:
     """把用户附的文件放进这次任务的工作目录 → (提示词里追加的一段, CLI 需要额外放行读取的目录, 文件数)。
 
     有候选工作区（TAF / 内置执行器）：文件在 `<候选>/_attachments/`，提示词给相对路径（Agent 的 cwd 就是候选）；
     没有（外部 CLI 原地改）：文件在数据目录的会话目录里，提示词给绝对路径、Claude 另加 `--add-dir`。**两条都不写用户项目目录。**
-    暂存里找不到的文件静默跳过，一个都没有就等于没附。"""
-    if not ids:
+    暂存里找不到的文件静默跳过，一个都没有就等于没附。
+    `files`（修改方案，`plan_only`）：已经留在方案私有目录里的文件——**复制**进候选的 `_attachments/`（原件不动、下一轮还能再取），不走暂存。"""
+    if not ids and not files:
         return "", (), 0
     from . import ai_prompt_pack
 
     if cand is not None:
         dest = Path(cand.dir) / ai_attachments.ATTACHMENTS_DIRNAME
-        placed = ai_attachments.materialize(ids, dest)
+        placed = (
+            ai_attachments.place(list(files), dest)
+            if files
+            else ai_attachments.materialize(ids, dest)
+        )
         shown = [f"{ai_attachments.ATTACHMENTS_DIRNAME}/{x['name']}" for x in placed]
         dirs: tuple[str, ...] = ()
     else:
         ai_attachments.prune_sessions()
         dest = ai_attachments.session_dir(sid)
-        placed = ai_attachments.materialize(ids, dest)
+        placed = (
+            ai_attachments.place(list(files), dest)
+            if files
+            else ai_attachments.materialize(ids, dest)
+        )
         shown = [str(dest / x["name"]) for x in placed]
         dirs = (str(dest),) if placed else ()
     if not placed:
@@ -1849,6 +1858,7 @@ def run(
     attachments: list[str] | None = None,
     plan_only: bool = False,
     plan_start: bytes | None = None,
+    attachment_files: list[Path] | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id（编排见 `_run`）。
 
@@ -1884,6 +1894,7 @@ def run(
             attachments=attachments,
             plan_only=plan_only,
             plan_start=plan_start,
+            attachment_files=attachment_files,
             hosted=lease,
         )
     except BaseException:
@@ -1909,6 +1920,7 @@ def _run(
     attachments: list[str] | None = None,
     plan_only: bool = False,
     plan_start: bytes | None = None,
+    attachment_files: list[Path] | None = None,
     hosted: hosted_ai.Lease | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id。
@@ -1941,6 +1953,8 @@ def _run(
     `attachments`（ADR 0175）：用户在输入框里附的文件的暂存 id（`ai_attachments.stage` 给的）。给了就把文件移进这次任务的工作目录
     （候选里的 `_attachments/`，旧路径是数据目录里的会话目录——绝不进用户项目），提示词末尾追加一段说明；不给时一切逐字节不变。
     只对改图任务有效，转换任务忽略。
+    `attachment_files`（ADR 0243 §七 28，只配 `plan_only`）：修改方案私有目录里留着的参考图原件；每一轮都**复制**一份进这次候选的 `_attachments/`，
+    原件不动——接力各轮、追加、重改拿到的是同一组文件。与 `attachments` 不同时给。
 
     `client_request_id`：前端点发送时生成的 UUID。同 (项目, id) 已登记过就抛 `DuplicateRequest`、
     **不 spawn**——「任何操作都不得让同一条 AI 修改被无意执行两次」。去重先于忙检查：
@@ -2197,7 +2211,7 @@ def _run(
             prompt += "\n\n" + ai_prompt_pack.sciviz_note()
         # 用户附的参考图（ADR 0175）：不附图时这一段一行都不执行
         ref_note, ref_dirs, attachment_count = _attach_attachments(
-            sid, cand if convert is None else None, attachments
+            sid, cand if convert is None else None, attachments, attachment_files
         )
         if ref_note:
             prompt += "\n\n" + ref_note

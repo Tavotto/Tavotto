@@ -5,6 +5,7 @@ export default interface Resources {
       "answer": {
         "confirm": "确定",
         "recommended": "推荐",
+        "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）"
       },
       "batch": {

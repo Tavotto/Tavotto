@@ -99,6 +99,7 @@ from .engine import (
     contactinbox as engine_contactinbox,
     contactsend as engine_contactsend,
     convertdeps as engine_convertdeps,
+    convertrun as engine_convertrun,
     convertwrite as engine_convertwrite,
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
@@ -1358,7 +1359,7 @@ def api_experiments():
     resp = jsonify(
         {
             engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled(),
-            # 提问回答用结构块（ADR 0245）：默认关，`ai.answer_blocks.enabled` 显式 true 才开
+            # 提问回答用结构块（ADR 0245）：默认开（12-21），`ai.answer_blocks.enabled` 显式 false 才关
             "answer_blocks": engine_changeplan.answer_blocks_enabled(),
         }
     )
@@ -16564,6 +16565,22 @@ def api_change_plans_create():
     if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
         return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
     script_mode = body.get("mode") == "script"
+    # 脚本方案带的参考图（ADR 0243 §七 28）：只给助手来源的脚本方案；`attachments` = 输入框暂存的 id（与 `/api/ai/run` 同一套校验），
+    # `attachments_from` = 同一个项目里上一份方案的 id（「重新生成」/ 失败卡转脚本方案时沿用它目录里的那几张，暂存的原件首轮已经移走）
+    attach_ids: list[str] = []
+    attach_from = None
+    if "attachments" in body or "attachments_from" in body:
+        if not (script_mode and source == "assistant"):
+            return _change_plan_error("invalid_change_plan")
+        attach_ids = engine_ai_attachments.valid_ids(body.get("attachments"))
+        if "attachments_from" in body:
+            attach_from = body.get("attachments_from")
+            if (
+                "attachments" in body
+                or not isinstance(attach_from, str)
+                or engine_changeplan.PLAN_ID.match(attach_from) is None
+            ):
+                return _change_plan_error("invalid_change_plan")
     # 「按脚本当前输出修改」：用户在基线核对的选择卡上看过两张图后选的；只认 `{file, script}` 两个短摘要拼成的一对
     accept_drift = None
     if "accept_source_differs" in body:
@@ -16710,6 +16727,10 @@ def api_change_plans_create():
             "origin": source,
             "prev": None,
         }
+        if attach_from:
+            engine_changeplan.attach_inherit(ctx.id, attach_from, task.id)
+        elif attach_ids:
+            engine_changeplan.attach_adopt(ctx.id, task.id, attach_ids)
     if created:
         threading.Thread(
             target=_change_plan_script_thread if script_mode else _change_plan_thread,
@@ -16842,6 +16863,8 @@ def api_change_plans_revise(plan_id: str):
             "prev": prev,
             "resume": resume,
         }
+        # 参考图跟着方案走：上一版目录里的复制一份给这一版（旧方案没有目录 = 没附图，照旧）
+        engine_changeplan.attach_inherit(ctx.id, prev["id"], task.id)
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -16958,6 +16981,10 @@ def api_change_plans_supersede(plan_id: str):
         return _change_plan_error(exc.code)
     if created:
         task.run = {**run, "comments": comments}
+        # 新一代沿用旧一代的参考图（已在 `begin` 的锁内复制，见那里）；追加消息里新附的（同一套校验、总数不超上限）一并带上
+        engine_changeplan.attach_adopt(
+            ctx.id, task.id, engine_ai_attachments.valid_ids(body.get("attachments"))
+        )
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -17273,6 +17300,7 @@ def _change_plan_script_compute(
     except engine_pool.WorkerError:
         raise ec.PlanFailure("change_plan_render_failed", "before") from None
     task.phase = "agent"
+    plan_refs = ec.attach_files(ctx.id, task.id)
     # 图的真实入口：与改脚本路线（`/api/ai/run`）同一套解析（`render()` 入口 / 没有 `main()` 的 `__main__` 脚本不能写死 main）
     entry = "main"
     try:
@@ -17343,6 +17371,8 @@ def _change_plan_script_compute(
                 task_hooks=run_hooks,
                 plan_only=True,
                 **({"plan_start": run_start} if run_start is not None else {}),
+                # 方案私有目录里的参考图（每一轮同一组；没附 = 不传，与改动前逐字节一致）
+                **({"attachment_files": plan_refs} if plan_refs else {}),
             )
         except engine_ai.AgentError as exc:
             LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
@@ -18467,6 +18497,29 @@ def api_change_plans_discard(plan_id: str):
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
         return _change_plan_error("change_plan_unknown")
     return jsonify({"discarded": engine_changeplan.discard(current_ctx().id, plan_id)})
+
+
+@app.post("/api/change-plans/<plan_id>/restage-attachments")
+def api_change_plans_restage_attachments(plan_id: str):
+    """把这份方案私有目录里的参考图**复制**回暂存区（原件不动）→ `{attachments: [暂存元数据…]}`，与 `POST /api/ai/attachments` 回的同一形状，
+    id 可直接交给 `/api/ai/run`。带图的方案落回直接改脚本时用（直写要的是暂存里的文件）。没有附件 = 空列表；不认识的方案 → `change_plan_unknown`。"""
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("change_plan_unknown")
+    pj = current_ctx().id
+    files = engine_changeplan.attach_files(pj, plan_id)
+    if (
+        not files
+        and engine_changeplan.task_of(pj, plan_id) is None
+        and engine_changeplan.load(pj, plan_id) is None
+    ):
+        return _change_plan_error("change_plan_unknown")
+    out = []
+    for f in files:
+        try:
+            out.append(engine_ai_attachments.stage(f.read_bytes(), f.name))
+        except (OSError, engine_ai_attachments.AttachmentError):
+            continue
+    return jsonify({"attachments": out})
 
 
 @app.get("/api/change-plans")
@@ -21241,7 +21294,7 @@ def api_ai_capabilities():
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
-            # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认关）：设置里那一行的开关状态
+            # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认开）：设置里那一行的开关状态
             "answer_blocks_enabled": engine_changeplan.answer_blocks_enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
             # 或有可用的 Codex / Claude Code（经 MCP 修复模式，D3）时为 true；都没有则按钮照常出现，点击走「这个问题 AI 暂时还不会修」降级
@@ -21336,7 +21389,7 @@ def api_ai_convert_unsandboxed():
 
 @app.put("/api/ai/answer-blocks")
 def api_ai_answer_blocks_switch():
-    """设置里的开关：提问的回答用结构块呈现（`ai.answer_blocks.enabled`，默认关；ADR 0245）。只认 `{enabled: bool}`。"""
+    """设置里的开关：提问的回答用结构块呈现（`ai.answer_blocks.enabled`，默认开；ADR 0245）。只认 `{enabled: bool}`。"""
     body = request.get_json(silent=True)
     if (
         not isinstance(body, dict)
@@ -26090,202 +26143,15 @@ def _convert_runner(
     selection=None,
     snapshot: tuple[list, int, str] | None = None,
 ):
-    """校验运行（注入 `ai_convert`）：走现有 probe 路径，**用户同一解释器 / 同一路由**；返回前退役它起的 worker。
-
-    `selection` 同 `_ai_task_hooks`：给了就用它（runtime 面板当初那份运行配置），不给按项目默认配置。"""
-
-    def current_run():
-        if selection is not None:
-            return selection()
-        try:
-            return engine_runconfig.default_selection(ctx.path, source_script)
-        except Exception:  # noqa: BLE001 —— 配置读不出来就按不带参数跑
-            return None
-
-    def runner(
-        figures_dir: str,
-        rel: str,
-        write_roots: tuple[str, ...] | None = None,
-        *,
-        with_images: bool = False,
-    ) -> dict:
-        # `write_roots`：写入根绊线（ADR 0141 / 0143）——候选只许写候选目录（与 worker 基础设施目录），写项目文件在事件发生时失败
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        # Validate the primary entry used by discovery/reopening. Generic probing
-        # may try a helper after main fails; a helper's figure cannot certify the
-        # complete converted script or hide its original execution error.
-        entries = (
-            [entry]
-            if entry
-            else engine_probe.entry_candidates(
-                figures_dir,
-                rel,
-                # 影子脚本（ADR 0143 修订）：候选字节在候选目录、项目里没有这个文件
-                source=engine_shadowscript.lookup(
-                    figures_dir, rel, engine_execspec.write_roots_key(write_roots)
-                )
-                if write_roots
-                else None,
-            )[:1]
-        )
-        result = engine_probe.probe(figures_dir, rel, entries=entries, **run_kw, **roots_kw)
-        try:
-            if result.get("error"):
-                err = result["error"]
-                cause = (err.get("params") or {}).get("worker_code")
-                module = (err.get("params") or {}).get("module")
-                return {
-                    "error": {
-                        "code": err.get("code"),
-                        "message": err.get("message"),
-                        **({"cause": cause} if cause else {}),
-                        # 缺依赖点名的模块（结构化字段）：转换的依赖决定据此并入计划，不解析文案
-                        **({"module": module} if isinstance(module, str) and module else {}),
-                        **(
-                            {"write_violation": err["params"]["write_violation"]}
-                            if isinstance((err.get("params") or {}).get("write_violation"), dict)
-                            else {}
-                        ),
-                    }
-                }
-            stems = list(result.get("stems") or [])
-            # An edit retains its source-owned outputs; a conversion owns new ones.
-            owner = source_script if with_manifests else rel
-            conflicts = engine_probe._live_stem_conflicts(figures_dir, owner, stems)
-            if conflicts:
-                return {
-                    "error": {
-                        "code": engine_probe.ERROR_STEM_CONFLICT,
-                        "message": "Converted outputs still belong to another script; choose independent output names.",
-                    }
-                }
-            descs = result.get("descriptors") or []
-            size = descs[0].get("size_mm") if descs and isinstance(descs[0], dict) else None
-            svg = None
-            images = []
-            worker = engine_pool.peek(rel, figures_dir, **run_kw, **roots_kw) if stems else None
-            if worker is not None:
-                try:
-                    p = Path(
-                        engine_figcapture.usable_preview_path(worker.out_dir, stems[0], ".svg")
-                    )
-                    if p.is_file() and p.stat().st_size <= engine_ai_convert.PREVIEW_MAX_BYTES:
-                        svg = p.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    svg = None
-            if worker is not None and with_images:
-                from .engine.agent_runner import media
-
-                total = 0
-                for index, stem in enumerate(stems[: media.MAX_CHECK_IMAGES]):
-                    try:
-                        p = Path(worker.render_png(stem, 1000))
-                        if (
-                            not p.is_file()
-                            or p.is_symlink()
-                            or p.stat().st_size > media.MAX_IMAGE_BYTES
-                        ):
-                            continue
-                        with p.open("rb") as handle:
-                            raw = handle.read(media.MAX_IMAGE_BYTES + 1)
-                        if total + len(raw) > media.MAX_CHECK_BYTES:
-                            break
-                        img = media.from_bytes(raw, f"Captured figure {index + 1}: {stem}")
-                        if img is not None:
-                            images.append(img.as_dict())
-                            total += len(raw)
-                    except Exception:  # noqa: BLE001 - failed live rendering cannot pass a visual check
-                        return {
-                            "error": {
-                                "code": "preview_render_failed",
-                                "message": f"Captured figure {index + 1} could not be rendered as an image.",
-                            }
-                        }
-            out = {
-                "stems": stems,
-                "size_mm": size,
-                "svg": svg,
-                "images": images,
-                "partial": result.get("partial", False),
-                "failed_figures": result.get("failed_figures") or [],
-                "dropped_figures": result.get("dropped_figures", 0),
-                # Only the conversion runner consumes these project-relative
-                # attempts; an older worker or absent ledger stays unknown.
-                "redirected_write_attempts": getattr(
-                    worker, "last_build_redirected_write_attempts", None
-                ),
-                "sandbox_files": getattr(worker, "last_build_sandbox_files", None),
-                "inputs_read": getattr(worker, "last_build_inputs_read", None),
-            }
-            if with_manifests and worker is not None:
-                out["source_sha256"] = getattr(worker, "last_build_source_sha256", None)
-                mans = {}
-                for stem in stems:
-                    try:
-                        mans[stem] = json.loads(
-                            Path(
-                                engine_figcapture.usable_preview_path(worker.out_dir, stem, ".json")
-                            ).read_text(encoding="utf-8")
-                        )
-                    except (OSError, ValueError):
-                        continue
-                out["manifests"] = mans
-            if snapshot is not None and worker is not None and stems:
-                # 修改方案（ADR 0206 PR 6）：在这个候选的 worker 上先套用户的 override（B0）再出图，与「改前」同口径同宽度；
-                # 出不来就整条校验算失败（卡上不能缺「改后」的图）
-                patches, width, want = snapshot
-                try:
-                    out["snapshot"] = worker.preview_png_snapshot(
-                        want if want in stems else stems[0], patches, width
-                    )
-                except Exception:  # noqa: BLE001
-                    return {
-                        "error": {
-                            "code": "preview_render_failed",
-                            "message": "The candidate could not be rendered with the current overrides.",
-                        }
-                    }
-            return out
-        finally:
-            try:
-                engine_pool.invalidate(
-                    rel, figures_dir, run or None, only_run=True, force=True, **roots_kw
-                )
-            except Exception:  # noqa: BLE001 —— 退役失败不改变校验结论；池会按 LRU 淘汰
-                LOG.warning("转换校验后的 worker 退役失败", exc_info=True)
-
-    def force_cancel(
-        figures_dir: str, rel: str, write_roots: tuple[str, ...] | None = None
-    ) -> bool:
-        """运行中取消：同键（同一份 run / write_roots）硬杀在跑的探测 worker，`runner` 里阻塞的 probe 随即读到 EOF 返回。"""
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        return engine_pool.force_cancel(rel, figures_dir, **run_kw, **roots_kw)
-
-    runner.force_cancel = force_cancel  # type: ignore[attr-defined]
-    runner.requires_source_identity = with_manifests  # type: ignore[attr-defined]
-
-    def with_images(figures_dir, rel, write_roots):
-        return runner(figures_dir, rel, write_roots, with_images=True)
-
-    with_images.force_cancel = force_cancel
-    runner.with_images = with_images
-
-    def runtime_hint():
-        # Planning evidence only: do not launch Python, adopt an environment or
-        # confuse the CLI's ambient `python` with the project's validation worker.
-        selected = engine_pool.peek_worker_python(ctx.path)
-        return (
-            {"python": selected[0], "source": selected[1], "verified": False}
-            if selected is not None
-            else {"status": "not_selected", "verified": False}
-        )
-
-    runner.runtime_hint = runtime_hint
-    return runner
+    """校验运行（注入 `ai_convert`）：实现搬到了 `engine/convertrun.make_runner`（宿主插件的 `tavotto_convert` 共用同一份）。"""
+    return engine_convertrun.make_runner(
+        ctx.path,
+        source_script,
+        with_manifests=with_manifests,
+        entry=entry,
+        selection=selection,
+        snapshot=snapshot,
+    )
 
 
 @app.post("/api/ai/convert")
