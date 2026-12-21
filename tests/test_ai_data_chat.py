@@ -179,7 +179,9 @@ def test_a_form_question_is_replayed_to_the_model_with_options_and_preselection(
         {"label": "文件", "options": ["a.csv", "b.csv"]},
         {"label": "误差", "options": ["SD", "SEM"], "initial": "SEM"},
     ]
-    ask = {"tool_calls": [{"name": "ask_user", "args": {"question": "先定两件事", "fields": fields}}]}
+    ask = {
+        "tool_calls": [{"name": "ask_user", "args": {"question": "先定两件事", "fields": fields}}]
+    }
     job = start(proj, Recording([ask]), text="画一下")
     model = Recording([PROPOSE_B])
     chat.SESSIONS.reply(job.sid, SCOPE, "按默认", model=model)
