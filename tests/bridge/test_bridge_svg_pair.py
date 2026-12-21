@@ -102,3 +102,52 @@ plt.show()
         session.wait_event("barrier")
         session.resume()
         session.wait_event("exit")
+
+
+def test_table_inputs_restored_across_show_and_replaced_by_script(tmp_path, bridge_session):
+    script = write(
+        tmp_path / "small.py",
+        r"""
+import json
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(2.25, 3.6))
+table = ax.table(cellText=[["oxygen 13.42", "22.86"]], bbox=[0.05, 0.6, 0.77, 0.25])
+cell = table[0, 0]
+
+def inputs():
+    return [cell.get_width(), cell.get_height(), cell.get_fontsize(), cell.get_text().get_text()]
+
+values = [inputs()]
+plt.show()
+values.append(inputs())
+table.auto_set_font_size(False)
+table.set_fontsize(13)
+cell.set_width(0.32)
+cell.get_text().set_text("updated")
+values.append(inputs())
+plt.show()
+values.append(inputs())
+with open("inputs.json", "w") as stream:
+    json.dump(values, stream)
+""",
+    )
+    with bridge_session(script, cwd=str(tmp_path)) as session:
+        session.wait_event("barrier")
+        stem = next(iter(session.ensure_built()["stems"]))
+        for i in (1, 2):
+            size = [{"gid": "figure", "prop": "size_mm", "value": [152.4, 91.44]}]
+            response = session.override(stem, size)
+            assert not response["warnings"] and not response.get("unrestored")
+            svg = tmp_path / f"table-{i}.svg"
+            session.export(stem, size, str(svg), fmt="svg")
+            assert ET.parse(svg).find(".//*[@id='axes_0.tables_0']") is not None
+            session.resume()
+            session.wait_event("barrier")
+        before, first, updated, second = json.loads((tmp_path / "inputs.json").read_bytes())
+        assert before[2:] == [10, "oxygen 13.42"] and updated[2:] == [13, "updated"]
+        assert first == before and second == updated
+        session.resume()
+        session.wait_event("exit")

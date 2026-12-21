@@ -868,6 +868,7 @@ def instrument(state: FigState) -> None:
     state.elements.clear()
     state.index.clear()
     state.identity.clear()
+    state.table_inputs.clear()
     # 重新 instrument = 脚本可能已经改了自己的值（rebase）：旧的「脚本原样」读数作废，
     # 下一次原样的 manifest 再记；记上之前 `overrides.apply` 照旧当场读。
     state.pristine_fields = None
@@ -1281,6 +1282,9 @@ def instrument(state: FigState) -> None:
             )
             _register_offsetbox_texts(state, f"axes_{i}.artists_{j}", art)
         for j, tbl in enumerate(getattr(ax, "tables", []) or []):
+            # Measuring drag bounds calls get_window_extent(), which already
+            # fits the cells. Snapshot the script inputs before that first fit.
+            state.remember_table(tbl)
             # 表格画在子图框坐标里（`loc` / `bbox`），位置是排版：与位图同一条判据，可拖
             _register(
                 state,
@@ -1316,6 +1320,10 @@ def instrument(state: FigState) -> None:
     _bind_legends(state)
 
     state.unregistered = census(fig, state)
+    # The first preview and all later replays must start from the same
+    # dimensions, independent of the registration-time bounds measurement.
+    if state.table_inputs:
+        state.restore_table_inputs()
 
 
 def _register_legend(state: FigState, gid: str, leg) -> None:

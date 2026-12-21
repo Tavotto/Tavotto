@@ -574,9 +574,9 @@ class BrowserSession:
             return _err("bad_request", f"没有这个 figure: {stem}")
         except Exception:  # noqa: BLE001 - 首次 instrument 也可能栽
             return _err("render_error", "渲染失败", traceback=self._trim_tb())
-        prev = overrides_mod.snapshot(state)
+        prev = overrides_mod.PreviewSnapshot(state)
         try:
-            overrides_mod.apply(state, patches)
+            prev.apply(patches)
             w_in = pathgeom.frame_size_inches(state.fig)[0] or 1.0
             buf = io.BytesIO()
             capture = (
@@ -597,7 +597,7 @@ class BrowserSession:
             return _err("render_error", "位图预览失败", traceback=self._trim_tb())
         finally:
             with contextlib.suppress(Exception):
-                overrides_mod.apply(state, prev)
+                prev.restore()
         result = {"ok": True, "png": base64.b64encode(buf.getvalue()).decode("ascii")}
         if with_manifest:
             result["manifest"] = man

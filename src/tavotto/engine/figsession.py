@@ -2297,12 +2297,12 @@ class LiveFigureSession:
         if not isinstance(with_manifest, bool):
             raise ValueError("with_manifest must be a boolean")
         state = self.states[stem]
-        prev = self.snapshot(stem)
+        prev = overrides_mod.PreviewSnapshot(state)
         # `try` 必须从 apply 之前起：apply 自己会抛（属性不认、值越界），
         # 起晚了的话异常路径上还原就不执行，这次预览专用的 patches 留在常驻
         # figure 上，此后前端手里的 lastPatches 与会话真实状态错位。
         try:
-            overrides_mod.apply(state, patches)
+            prev.apply(patches)
             w_in = pathgeom.frame_size_inches(state.fig)[0]
             path = self.out_dir / f"{stem}__{tag}.png"
             self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -2327,7 +2327,7 @@ class LiveFigureSession:
                         "manifest": measured(),
                     }
         finally:
-            overrides_mod.apply(state, prev)
+            prev.restore()
         return result if with_manifest else {"path": str(path)}
 
     def do_export(
@@ -2387,7 +2387,7 @@ class LiveFigureSession:
                 raise ValueError("PDF and SVG export paths must be different")
         self._require_background_choice(stem, patches)
         state = self.states[stem]
-        prev = self.snapshot(stem)
+        prev = overrides_mod.PreviewSnapshot(state)
         out = Path(path)
         companion = Path(svg_path) if svg_path is not None else None
         result = {"path": str(out)}
@@ -2410,7 +2410,7 @@ class LiveFigureSession:
         # 就把这一个面板的 overrides 留在了下一个面板的渲染上。
         try:
             t0 = time.perf_counter()
-            warnings = overrides_mod.apply(state, patches)
+            warnings = prev.apply(patches)
             if saved_background_from is not None and fmt == "eps":
                 _check_eps_background(state.fig, background)
             # 下面 finally 里还原那一次 apply 会把它清掉：现在取（写回据此拒绝，见 app.WriteBackFutureError）
@@ -2610,7 +2610,7 @@ class LiveFigureSession:
         finally:
             # 还原那次的 warnings 丢弃：报给调用方的必须是「这组 patches
             # 有没有写不进去的」，混进还原噪音会让写回自检误判。
-            overrides_mod.apply(state, prev)
+            prev.restore()
         out = {**result, "warnings": warnings}
         if future_props:  # 有才带，响应形状与从前相同（同 override）
             out["future_props"] = future_props

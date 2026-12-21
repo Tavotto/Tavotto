@@ -45,7 +45,7 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox
 from matplotlib.patches import BoxStyle, FancyArrowPatch, FancyBboxPatch, Patch, Rectangle
-from matplotlib.table import Table
+from matplotlib.table import Cell, Table
 from matplotlib.text import Annotation, Text
 from matplotlib.transforms import ScaledTranslation
 from mpl_toolkits.mplot3d import art3d, proj3d
@@ -128,6 +128,42 @@ def image_pixels_skipped(fig):
             vars(im).pop("make_image", None)
 
 
+class _TableLayout:
+    """Table._update_positions rescales cells and can only shrink their type."""
+
+    def __init__(self, table: Table):
+        self.table = table
+        self.cells = [
+            (
+                key,
+                cell,
+                cell.get_xy(),
+                cell.get_width(),
+                cell.get_height(),
+                cell.get_fontsize(),
+                cell.get_text().get_position(),
+            )
+            for key, cell in table.get_celld().items()
+            if type(cell) is Cell
+        ]
+
+    def restore(self) -> None:
+        cells = self.table.get_celld()
+        for key, cell, xy, width, height, size, pos in self.cells:
+            if cells.get(key) is not cell:
+                continue
+            if cell.get_xy() != xy:
+                cell.set_xy(xy)
+            if cell.get_width() != width:
+                cell.set_width(width)
+            if cell.get_height() != height:
+                cell.set_height(height)
+            if cell.get_fontsize() != size:
+                cell.set_fontsize(size)
+            if cell.get_text().get_position() != pos:
+                cell.get_text().set_position(pos)
+
+
 class FigState:
     """一张常驻内存 Figure 的可变状态。"""
 
@@ -187,6 +223,18 @@ class FigState:
         self.applied_identity: dict[tuple, str] = {}
         self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
         self.title_metrics: tuple[tuple, dict[int, tuple[float, float]]] | None = None
+        self.table_inputs: list[_TableLayout] = []
+
+    def remember_table(self, table: Table) -> None:
+        if type(table) is Table and all(type(c) is Cell for c in table.get_celld().values()):
+            self.table_inputs.append(_TableLayout(table))
+
+    def restore_table_inputs(self) -> None:
+        for layout in self.table_inputs:
+            layout.restore()
+
+    def fitted_tables(self) -> list[_TableLayout]:
+        return [_TableLayout(layout.table) for layout in self.table_inputs]
 
     @property
     def pdf_text_metrics(self) -> bool:
@@ -7089,6 +7137,42 @@ def snapshot(state: FigState) -> list[dict]:
     return out
 
 
+class PreviewSnapshot:
+    """Restore the displayed fit as well as the patches after a temporary draw.
+
+    Replaying patches resets the cells to their original inputs. The next PNG
+    draw would otherwise start from that unfitted table and can differ from
+    the SVG already on screen, even with the very same size override.
+    """
+
+    def __init__(self, state: FigState):
+        self.state = state
+        self.patches = snapshot(state)
+        self.tables = state.fitted_tables()
+
+    def apply(self, patches: list[dict]) -> list[str]:
+        warnings = apply(self.state, patches)
+        if self.tables:
+            # Like the live SVG's initial Agg layout, size the columns before
+            # output. Table fits the type *before* scaling cells to its bbox.
+            # Only text metrics are needed, never allocate a full image here.
+            from matplotlib.backends.backend_agg import RendererAgg  # noqa: PLC0415
+
+            renderer = RendererAgg(1, 1, self.state.fig.dpi)
+            for layout in self.tables:
+                ax = layout.table.axes
+                if ax is not None and ax.get_visible() and layout.table.get_visible():
+                    layout.table.get_window_extent(renderer)
+        return warnings
+
+    def restore(self) -> None:
+        try:
+            apply(self.state, self.patches)
+        finally:
+            for layout in self.tables:
+                layout.restore()
+
+
 _KNOWN_PROPS: frozenset[str] | None = None
 
 
@@ -7105,6 +7189,8 @@ def known_props() -> frozenset[str]:
 
 def apply(state: FigState, patches: list[dict]) -> list[str]:
     """`_apply` 加收尾：盖上 ≤3.10 花纹色的「写完的样子」（#951）。"""
+    if state.table_inputs:
+        state.restore_table_inputs()
     _adopt_external_hatch_colors(state)
     try:
         return _apply(state, patches)
