@@ -495,12 +495,14 @@ def test_zip_bomb_by_declared_size(tmp_path):
     assert _code(p) == "data_xlsx_too_large"
 
 
-def test_too_many_members(tmp_path):
-    p = make_xlsx(tmp_path / "many.xlsx", {"S": [["a"], [1]]})
+def test_many_members_are_still_read(tmp_path):
+    """带很多图表的工作簿成员很多（实例 1241 个）：成员数不设上限（维护者 2026-12-21 Desk c-65cd71fba6），表照常读出。"""
+    p = make_xlsx(tmp_path / "many.xlsx", {"S": [["a", "b"], [1, 2], [3, 4]]})
     with zipfile.ZipFile(p, "a") as z:
-        for i in range(xlsxread.MAX_MEMBERS + 1):
+        for i in range(3000):
             z.writestr(f"xl/m/{i}.txt", "")
-    assert _code(p) == "data_xlsx_too_large"
+    s = adf.inspect_data_source(p, "S", v2=True)
+    assert s.columns == ["a", "b"] and len(s.rows) == 2
 
 
 def test_duplicate_members_are_refused(tmp_path):

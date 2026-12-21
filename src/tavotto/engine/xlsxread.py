@@ -42,8 +42,8 @@ from pathlib import Path
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 100_000
 MAX_COLUMNS = 64
-#: 压缩包成员数 / 声明的解压后总大小 / 单个成员解压上限
-MAX_MEMBERS = 1000
+#: 声明的解压后总大小 / 单个成员解压上限。成员数不设上限（维护者 2026-12-21 Desk c-65cd71fba6）：检查时压缩包目录已经读完，
+#: 成员数由 `MAX_BYTES` 间接限住（实测 5 MB 文件约 5 万个成员、打开约 0.1 s），原来的 1000 只会把带很多图表的工作簿整本拒掉。
 MAX_UNZIPPED = 100 * 1024 * 1024
 #: Excel 的列上限（XFD）；超了不是合法引用
 _MAX_COL = 16384
@@ -270,8 +270,6 @@ class XlsxBook:
     # ---- 压缩包
     def _audit_zip(self) -> None:
         infos = self._zf.infolist()
-        if len(infos) > MAX_MEMBERS:
-            raise XlsxError("data_xlsx_too_large", f"members={len(infos)}")
         names = [i.filename for i in infos]
         if len(set(names)) != len(names):
             raise XlsxError("data_xlsx_invalid", "duplicate-member")
