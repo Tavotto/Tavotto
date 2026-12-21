@@ -1380,6 +1380,13 @@
     "packageCanvasDescription": "Elija los lienzos que desea incluir. El paquete contendrá solo esos lienzos y los recursos a los que hacen referencia.",
     "exportTip": "Exportar PNG / PDF",
     "fitCanvas": "Ajustar al lienzo",
+    "foreignExport": {
+      "body": "Este diseño pertenece a otro proyecto. Vuelve al proyecto original para revisar las figuras y la carpeta de destino antes de exportar.",
+      "checking": "Comprobando el proyecto original y el diseño…",
+      "confirm": "Volver y revisar",
+      "failed": "No se ha podido verificar el diseño. Ábrelo en su proyecto original e inténtalo de nuevo.",
+      "title": "¿Cambiar de proyecto para exportar?"
+    },
     "foreignOpen": {
       "body": "Esta composición pertenece al proyecto “{{name}}”. Si la abre aquí, no se encontrarán las figuras de script que utiliza.",
       "bodyUnnamed": "Esta composición pertenece a otro proyecto. Si la abre aquí, no se encontrarán las figuras de script que utiliza.",

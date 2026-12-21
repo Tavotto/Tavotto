@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from './fixtures'
@@ -106,7 +106,8 @@ test(`同一个 origin 先后打开两个项目：B 不显示 A 的排版，B �
 })
 }
 
-test('B 中查看 A 的最近排版，同名素材始终显示 A 的像素，首次编辑后才转给 B', async ({ app, page }, info) => {
+for (const action of ['编辑', '导出'] as const) {
+test(`B 中查看 A 的最近排版，同名素材始终显示 A 的像素，取消后再${action}`, async ({ app, page }, info) => {
   const f = info.outputPath('figures-a')
   const g = info.outputPath('figures-b')
   const file = 'same.png'
@@ -124,6 +125,9 @@ test('B 中查看 A 的最近排版，同名素材始终显示 A 的像素，首
     writeFileSync(path.join(dir, file), Buffer.from(png.split(',')[1], 'base64'))
   }
   const a = await app({ figures: f })
+  expect((await page.request.put(a.baseURL + '/api/preferences/export-defaults', {
+    data: { formats: ['png'], dpi: '127', withProof: false, strictInspection: false },
+  })).ok()).toBe(true)
   const card = (p: typeof page) => p.locator('[data-card="same.png"]')
   const project = (p: typeof page) => p.evaluate(() => sessionStorage.getItem('tavotto:project'))
   const current = (p: typeof page) => p.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
@@ -179,21 +183,117 @@ test('B 中查看 A 的最近排版，同名素材始终显示 A 的像素，首
     return docs.find(entry => entry.id === id)?.projectId
   }, doc)
   expect(await recorded()).toBe(first)
+  const posts: { path: string; pj: string | null }[] = []
+  other.on('request', req => {
+    const url = new URL(req.url())
+    if (req.method() === 'POST' && url.pathname.startsWith('/api/export/')) {
+      posts.push({ path: url.pathname, pj: url.searchParams.get('pj') })
+    }
+  })
   await other.keyboard.press('ControlOrMeta+e')
   const dialog = other.locator('[data-dialog="export"]')
-  await expect(dialog).toBeVisible()
+  const confirm = other.locator('[data-confirm-ok]')
+  await expect(confirm).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await other.locator('[data-confirm-cancel]').click()
+  await expect(confirm).toHaveCount(0)
+  expect(await project(other)).toBe(second)
+  expect(await current(other)).toBe(doc)
+  expect(await recorded()).toBe(first)
+  expect(await frame(other)).toEqual(red)
+  expect(posts).toEqual([])
+  if (action === '编辑') {
+    const selected = other.locator('[data-canvas-stage] [data-object-id]')
+    await selected.click()
+    expect(await recorded()).toBe(first)
+    await other.keyboard.press('ArrowRight')
+    await expect.poll(recorded).toBe(second)
+    await expect.poll(() => frame(other)).toEqual(blue)
+    await other.close()
+    return
+  }
+  // 原项目不在时，留在当前页。恢复访问后可以再次尝试，不能改用 B 的同名图。
+  const statusOfA = (url: URL) => url.pathname === '/api/project' && url.searchParams.get('pj') === first
+  // 另一份读请求可以无回应。等候期间能直接取消，不能触发导出或关闭仍可用的项目。
+  let resume!: () => void
+  const paused = new Promise<void>(resolve => { resume = resolve })
+  await other.route(statusOfA, async route => {
+    await paused
+    await route.abort('aborted').catch(() => {})
+  }, { times: 1 })
+  const lookup = other.waitForRequest(req => statusOfA(new URL(req.url())))
+  await other.keyboard.press('ControlOrMeta+e')
+  await confirm.click({ timeout: 15_000 })
+  await lookup
+  const progress = other.locator('[data-status-tone="progress"]')
+  try {
+    await progress.locator('[data-toast-action]').click({ timeout: 5_000 })
+    await expect(progress).toHaveCount(0)
+    await expect(confirm).toHaveCount(0)
+  } finally {
+    resume()
+  }
+  expect(await project(other)).toBe(second)
+  expect(await current(other)).toBe(doc)
+  expect(posts).toEqual([])
+  await other.route(statusOfA, route => route.fulfill({ json: { open: false } }), { times: 1 })
+  await other.keyboard.press('ControlOrMeta+e')
+  await confirm.click({ timeout: 15_000 })
+  const failed = other.locator('[data-toast-layout][data-toast-tone="error"]')
+  await expect(failed).toBeVisible()
+  await expect(confirm).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  expect(await project(other)).toBe(second)
+  expect(await current(other)).toBe(doc)
+  expect(await recorded()).toBe(first)
+  expect(await frame(other)).toEqual(red)
+  expect(posts).toEqual([])
+  await other.keyboard.press('ControlOrMeta+e')
+  await confirm.click({ timeout: 15_000 })
+  await expect(dialog).toBeVisible({ timeout: 30_000 })
+  expect(await project(other)).toBe(first)
+  expect(await current(other)).toBe(doc)
+  expect(await recorded()).toBe(first)
+  expect(await frame(other)).toEqual(red)
   const stage = dialog.locator('[data-export-preview-stage]')
   await expect(stage).toBeVisible()
   const preview = stage.locator('img').filter({ visible: true })
   expect(await frame(other, preview)).toEqual(red)
-  await other.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
+  await expect(dialog.locator('[data-export-start]')).toBeEnabled()
+  expect(posts.filter(p => p.path === '/api/export/start')).toEqual([])
+  const sent = other.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST', { timeout: 15_000 })
+  await dialog.locator('[data-export-start]').click()
+  const start = await sent
+  const pj = new URL(start.url()).searchParams.get('pj')
+  const job = await start.json()
+  expect(start.ok()).toBe(true)
+  expect(pj).toBe(first)
+  expect(posts.every(p => p.pj === first)).toBe(true)
+  expect(posts.filter(p => p.path === '/api/export/start')).toHaveLength(1)
+  const query = new URLSearchParams({ pj: first!, job_id: job.job_id })
+  let outputs: { name: string; status: string; format: string }[] = []
+  await expect.poll(async () => {
+    const response = await other.request.get(`${a.baseURL}/api/export/state?${query}`)
+    expect(response.ok()).toBe(true)
+    const result = await response.json()
+    outputs = result.outputs
+    return result.status
+  }, { timeout: 60_000 }).toBe('done')
+  const png = outputs.filter(item => item.format === 'png')
+  expect(png).toHaveLength(1)
+  const [output] = png
+  expect(output.status).toBe('done')
+  const bytes = readFileSync(path.join(job.export_dir, output.name))
+  const rgba = await other.evaluate(async base64 => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + base64
+    await img.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(img, img.naturalWidth >> 1, img.naturalHeight >> 1, 1, 1, 0, 0, 1, 1)
+    return [...ctx.getImageData(0, 0, 1, 1).data]
+  }, bytes.toString('base64'))
+  expect({ pj, rgba }).toEqual(red)
   expect(await recorded()).toBe(first)
-  const selected = other.locator('[data-canvas-stage] [data-object-id]')
-  await selected.click()
-  expect(await recorded()).toBe(first)
-  await other.keyboard.press('ArrowRight')
-  await expect.poll(recorded).toBe(second)
-  await expect.poll(() => frame(other)).toEqual(blue)
   await other.close()
 })
+}

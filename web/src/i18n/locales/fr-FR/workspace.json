@@ -1380,6 +1380,13 @@
     "packageCanvasDescription": "Choisissez les canevas à inclure ; l’archive contiendra aussi les ressources qu’ils utilisent.",
     "exportTip": "Exporter en PNG / PDF",
     "fitCanvas": "Ajuster à la fenêtre",
+    "foreignExport": {
+      "body": "Cette mise en page appartient à un autre projet. Revenez à ce projet pour vérifier les figures et le dossier de destination avant l’exportation.",
+      "checking": "Vérification du projet d’origine et de la mise en page…",
+      "confirm": "Revenir et vérifier",
+      "failed": "Impossible de vérifier cette mise en page. Ouvrez-la dans son projet d’origine et réessayez.",
+      "title": "Changer de projet pour exporter ?"
+    },
     "foreignOpen": {
       "body": "Cette mise en page appartient au projet « {{name}} ». Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",
       "bodyUnnamed": "Cette mise en page appartient à un autre projet. Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",

@@ -1380,6 +1380,13 @@
     "packageCanvasDescription": "Scegli le tele da includere: il pacchetto conterrà anche le risorse a cui fanno riferimento.",
     "exportTip": "Esporta PNG / PDF",
     "fitCanvas": "Adatta alla finestra",
+    "foreignExport": {
+      "body": "Questa impaginazione appartiene a un altro progetto. Torna al progetto originale per controllare le figure e la cartella di destinazione prima di esportare.",
+      "checking": "Verifica del progetto originale e dell’impaginazione…",
+      "confirm": "Torna e verifica",
+      "failed": "Impossibile verificare questa impaginazione. Aprila nel progetto originale e riprova.",
+      "title": "Cambiare progetto per esportare?"
+    },
     "foreignOpen": {
       "body": "Questo layout appartiene al progetto “{{name}}”. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",
       "bodyUnnamed": "Questo layout appartiene a un altro progetto. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",

@@ -1232,6 +1232,13 @@
     "packageCanvasDescription": "選擇要分享的畫布。封裝檔只會包含所選畫布及其引用的資源。",
     "exportTip": "匯出 PNG / PDF",
     "fitCanvas": "符合畫布大小",
+    "foreignExport": {
+      "body": "這份排版屬於另一個專案。切回後，請先核對素材與匯出位置，再開始匯出。",
+      "checking": "正在核對原專案與排版…",
+      "confirm": "切回並核對",
+      "failed": "無法核對這份排版。請在原專案中開啟它，再試一次。",
+      "title": "切回原專案再匯出？"
+    },
     "foreignOpen": {
       "body": "此版面屬於專案「{{name}}」。若在這裡開啟，將找不到其中用到的指令碼圖。",
       "bodyUnnamed": "此版面屬於其他專案。若在這裡開啟，將找不到其中用到的指令碼圖。",

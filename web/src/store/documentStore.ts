@@ -2894,8 +2894,10 @@ export interface ProbeResult {
  *
  * 探测不碰任何东西，所以恢复协调可以逐个候选地探：没被选中的候选不会产生写入、不会迁移恢复副本。
  */
-export async function probeDocument(id: string, pj: string | null): Promise<ProbeResult> {
-  const disk = await probeAutosave(id, pj)
+export async function probeDocument(id: string, pj: string | null, signal?: AbortSignal): Promise<ProbeResult> {
+  const disk = await probeAutosave(id, pj, signal)
+  // 调用方撤销的是整次打开。不能把取消误当成磁盘不可用又去解析本机兜底副本。
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
   const localSnapshot = readLocalSnapshot(id)
   const local = localSnapshot?.doc ?? null
   const pending = readRecovery(id)
@@ -3004,8 +3006,8 @@ export async function adoptSlotBaseline(id: string): Promise<void> {
 }
 
 /** 显式打开允许读不到磁盘时使用本机副本。探测本身不改动任一份文档。 */
-export async function probeExplicitOpen(id: string, pj: string | null): Promise<ProbeResult> {
-  const probe = await probeDocument(id, pj)
+export async function probeExplicitOpen(id: string, pj: string | null, signal?: AbortSignal): Promise<ProbeResult> {
+  const probe = await probeDocument(id, pj, signal)
   // 显式打开最近文档：读盘失败时本机副本就是能给用户的那份（老行为）；恢复协调不走这里
   if (!probe.doc && probe.local && (probe.kind === 'unavailable' || probe.kind === 'invalid')) {
     return { ...probe, kind: 'found', doc: probe.local, from: 'local' }

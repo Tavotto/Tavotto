@@ -1232,6 +1232,13 @@
     "packageCanvasDescription": "选择要分享的画布。项目包只包含所选画布及其引用的资源。",
     "exportTip": "导出 PNG / PDF",
     "fitCanvas": "适应画布",
+    "foreignExport": {
+      "body": "这份排版属于另一个项目。切回后，请核对素材和导出位置，再开始导出。",
+      "checking": "正在核对原项目和排版…",
+      "confirm": "切回并核对",
+      "failed": "无法核对这份排版。请在原项目中打开它，再试一次。",
+      "title": "切回原项目再导出？"
+    },
     "foreignOpen": {
       "body": "这份排版属于项目「{{name}}」，在这里打开，里面用到的脚本图会找不到。",
       "bodyUnnamed": "这份排版属于另一个项目，在这里打开，里面用到的脚本图会找不到。",

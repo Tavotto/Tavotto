@@ -1306,6 +1306,13 @@
     "packageCanvasDescription": "Choose the canvases to include with the resources they reference.",
     "exportTip": "Export PNG / PDF",
     "fitCanvas": "Fit canvas",
+    "foreignExport": {
+      "body": "This layout belongs to another project. Switch back to check the artwork and export folder before exporting.",
+      "checking": "Checking the original project and layout…",
+      "confirm": "Switch and review",
+      "failed": "Couldn’t verify this layout. Open it in its original project and try again.",
+      "title": "Switch projects to export?"
+    },
     "foreignOpen": {
       "body": "This layout belongs to the project \"{{name}}\". Opened here, the script figures it uses can't be found.",
       "bodyUnnamed": "This layout belongs to another project. Opened here, the script figures it uses can't be found.",

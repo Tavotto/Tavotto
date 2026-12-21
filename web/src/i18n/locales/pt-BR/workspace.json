@@ -1380,6 +1380,13 @@
     "packageCanvasDescription": "Escolha as pranchetas que deseja compartilhar. O pacote incluirá somente essas pranchetas e os recursos que elas utilizam.",
     "exportTip": "Exportar PNG / PDF",
     "fitCanvas": "Ajustar à prancheta",
+    "foreignExport": {
+      "body": "Este layout pertence a outro projeto. Volte ao projeto original e confira as figuras e a pasta de destino antes de exportar.",
+      "checking": "Verificando o projeto original e o layout…",
+      "confirm": "Voltar e conferir",
+      "failed": "Não foi possível verificar este layout. Abra-o no projeto original e tente novamente.",
+      "title": "Mudar de projeto para exportar?"
+    },
     "foreignOpen": {
       "body": "Este layout pertence ao projeto “{{name}}”. Se for aberto aqui, as figuras de script que ele usa não serão encontradas.",
       "bodyUnnamed": "Este layout pertence a outro projeto. Se for aberto aqui, as figuras de script que ele usa não serão encontradas.",

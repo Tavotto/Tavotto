@@ -754,6 +754,10 @@ export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
 
 export const fetchProject = (signal?: AbortSignal) => jsonFetch<ProjectStatus>('/api/project', { signal })
 
+/** 切回排版原项目之前，按明确归属核对已打开的项目，沿用项目读取的时限。 */
+export const fetchLayoutProject = (pj: string, owner: AbortSignal) =>
+  projectFileRequest(signal => jsonFetch<ProjectStatus>('/api/project', { signal }, pj), { owner })
+
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
 export const fetchOpenProjects = (signal?: AbortSignal) =>
   jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects', { signal }).then(
@@ -1500,7 +1504,7 @@ export type AutosaveProbe =
  * 纯读：问后端这个槽位里有什么，**不抛、不记 revision、不碰任何本机状态**。恢复流程遍历候选时
  * 用它（`fetchAutosave` 把 5xx 与「没有」都折成抛 / null，且 400 的原因丢了）。`pj` 见 putAutosave。
  */
-export async function probeAutosave(docId: string, pj?: string | null): Promise<AutosaveProbe> {
+export async function probeAutosave(docId: string, pj?: string | null, owner?: AbortSignal): Promise<AutosaveProbe> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
   try {
     return await projectFileRequest<AutosaveProbe>(async signal => {
@@ -1523,7 +1527,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
         // 响应体中途断开也不代表磁盘文件已损坏。真坏的文件由后端返回 400。
         return { kind: 'unavailable', status: res.status }
       }
-    })
+    }, { owner })
   } catch {
     return { kind: 'unavailable', status: null }
   }

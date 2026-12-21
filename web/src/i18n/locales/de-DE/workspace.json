@@ -1306,6 +1306,13 @@
     "packageCanvasDescription": "Wählen Sie die Zeichenflächen aus, die das Paket enthalten soll. Die von ihnen verwendeten Ressourcen werden mit aufgenommen.",
     "exportTip": "PNG / PDF exportieren",
     "fitCanvas": "An Fenster anpassen",
+    "foreignExport": {
+      "body": "Dieses Layout gehört zu einem anderen Projekt. Wechsle zurück und prüfe vor dem Export die Abbildungen und den Exportordner.",
+      "checking": "Das ursprüngliche Projekt und das Layout werden geprüft…",
+      "confirm": "Wechseln und prüfen",
+      "failed": "Das Layout konnte nicht geprüft werden. Öffne es im ursprünglichen Projekt und versuche es erneut.",
+      "title": "Zum Exportieren das Projekt wechseln?"
+    },
     "foreignOpen": {
       "body": "Dieses Layout gehört zum Projekt „{{name}}“. Wird es hier geöffnet, können die darin verwendeten Abbildungen aus Skripten nicht gefunden werden.",
       "bodyUnnamed": "Dieses Layout gehört zu einem anderen Projekt. Wird es hier geöffnet, können die darin verwendeten Abbildungen aus Skripten nicht gefunden werden.",
