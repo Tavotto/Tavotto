@@ -274,6 +274,64 @@ def cases():
     for tag, change, result in opt:
         yield "ProjectStartup", tag, base | change, inv, "NoBlank Settled", result
     base = dict(
+        BindDocument=True,
+        CheckActivation=True,
+        CheckReply=True,
+        DropHidden=True,
+        ReleaseURL=True,
+        ValidateReference=True,
+        KeepSaved=True,
+        AllowSibling=False,
+        AllowOriginal=False,
+        RequireLive=True,
+        FinishRead=True,
+        KeepURL=True,
+    )
+    inv = "OwnProject Activation CurrentOnly NeverRevoked ValidSource NoBorrow Continuity Geometry"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("same-filename", dict(BindDocument=False), "OwnProject"),
+        ("reused-key", dict(CheckActivation=False), "Activation"),
+        ("late-reply", dict(CheckReply=False), "CurrentOnly"),
+        ("reply-after-hide", dict(DropHidden=False), "CurrentOnly"),
+        ("revoked-early", dict(KeepURL=False), "NeverRevoked"),
+        ("leaked-url", dict(ReleaseURL=False), "CurrentOnly"),
+        ("broken-snapshot", dict(ValidateReference=False), "ValidSource"),
+        ("drop-on-edit", dict(KeepSaved=False), "Continuity"),
+        ("other-copy", dict(AllowSibling=True), "NoBorrow"),
+        ("flash-original", dict(AllowOriginal=True), "NoBorrow"),
+        ("edit-archive", dict(RequireLive=False), "Geometry"),
+        ("stranded", dict(FinishRead=False), "Drained"),
+    ]:
+        yield "SavedFrame", tag, base | change, inv, "Drained", result
+    base = dict(
+        HeaderDeadline=True,
+        BodyDeadline=True,
+        StopAtTwo=True,
+        RetryTransient=True,
+        RespectStatus=True,
+        CheckSession=True,
+        CheckAbort=True,
+        GuardResult=True,
+        GuardTimer=True,
+        ClearTimer=True,
+    )
+    inv = "Budget StopOnHTTP CanRetry CurrentSession CurrentFrame Recovery Timers"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("silent-headers", dict(HeaderDeadline=False), "Settled"),
+        ("silent-body", dict(BodyDeadline=False), "Settled"),
+        ("third-request", dict(StopAtTwo=False), "Budget"),
+        ("no-retry", dict(RetryTransient=False), "CanRetry"),
+        ("retry-rejected", dict(RespectStatus=False), "StopOnHTTP"),
+        ("reclaimed", dict(CheckSession=False), "CurrentSession"),
+        ("retired-409", dict(CheckAbort=False), "Recovery"),
+        ("late-success", dict(GuardResult=False), "CurrentFrame"),
+        ("late-release", dict(GuardTimer=False), "Timers"),
+        ("leaked-timer", dict(ClearTimer=False), "Timers"),
+    ]:
+        yield "PreviewRead", tag, base | change, inv, "Settled", result
+    base = dict(
         MaxSends=3,
         MaxSwitches=2,
         RejectIncomplete=True,
