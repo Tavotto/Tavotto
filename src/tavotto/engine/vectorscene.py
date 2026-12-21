@@ -356,40 +356,26 @@ _SERIES_ROLES = ("line", "scatter")
 def element_endpoint(p: dict, gid: object, which: str, item: str) -> tuple[float, float]:
     """线 / 散点序列的首个 / 末个数据点的**页面毫米**坐标（与 `panel_point_to_page` 同一条换算）。
 
-    取绘制顺序（= 数据顺序）而不是按 x 排序：折线 / 轨迹的「首 / 末」说的是数据顺序，按 x 排序会把回头的轨迹
-    （李萨如、相图）的末点放到别处；常见的 x 递增曲线两者同一个点。点取 manifest 的真实轮廓（`geometry.paths`，
-    抽稀保端点——RDP 与按段取极值都留首尾）：
-    * 画着连线的曲线：第一条子路径的第一个点 / 最后一条子路径的最后一个点（NaN 断开的曲线是多条子路径）；
-    * 只有标记的曲线 / 散点：geometry 是**每颗标记的轮廓**（按数据顺序），取第一颗 / 最后一颗轮廓外框的中心。
-    没有数据点序列的元素（文字、图例、矩形、柱……）与没有轮廓的元素一律报错，不退回外框。"""
+    点取 manifest 元素的 `endpoints`（`pathgeom.series_endpoints`：序列的原始数据经 artist 变换、跳过 NaN / inf，
+    按**数据顺序**取头尾；而不是按 x 排序——折线 / 轨迹的「首 / 末」说的是数据顺序，回头的轨迹按 x 排序会放错，
+    常见的 x 递增曲线两者同一个点）。不从 `geometry` 反推：它抽稀过、NaN 隔开的孤立点被丢、`fillstyle`
+    会把一颗标记拆成两个半片。没有 `endpoints`（没有数据点序列的元素：文字、图例、矩形、柱……，或这个序列
+    给不出端点）一律报错，不退回外框、不凭轮廓猜。"""
     el = next(
         (e for e in (p.get("draw_manifest") or {}).get("elements", []) if e.get("gid") == gid),
         None,
     )
     if el is None:
         raise SceneError("unknown_ref", item, "element")
-    if el.get("role") not in _SERIES_ROLES:
+    ends = el.get("endpoints") if el.get("role") in _SERIES_ROLES else None
+    if not (
+        isinstance(ends, list)
+        and len(ends) == 2
+        and all(isinstance(q, (list, tuple)) and len(q) == 2 for q in ends)
+    ):
         raise SceneError("anchor_unresolvable", item, "no_data_points")
-    paths = [
-        [q for q in (path.get("points") or []) if isinstance(q, (list, tuple)) and len(q) == 2]
-        for path in ((el.get("geometry") or {}).get("paths") or [])
-        if isinstance(path, dict)
-    ]
-    paths = [pts for pts in paths if pts]
-    if not paths:
-        raise SceneError("anchor_unresolvable", item, "no_ink_geometry")
-    ls = _field(el, "linestyle")  # 没给（旧 manifest）按画着连线算
-    markers_only = el.get("role") == "scatter" or (
-        isinstance(ls, str) and ls.strip().lower() in ("none", "")
-    )
-    if markers_only:
-        pts = paths[0 if which == "first" else -1]
-        xs, ys = [float(q[0]) for q in pts], [float(q[1]) for q in pts]
-        fx, fy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    else:
-        q = paths[0][0] if which == "first" else paths[-1][-1]
-        fx, fy = float(q[0]), float(q[1])
-    return panel_point_to_page(p["panel"], fx, fy)
+    q = ends[0 if which == "first" else 1]
+    return panel_point_to_page(p["panel"], float(q[0]), float(q[1]))
 
 
 def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:

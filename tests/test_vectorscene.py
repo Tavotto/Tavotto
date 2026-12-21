@@ -326,99 +326,38 @@ def test_multiline_text_gets_the_height_of_all_its_lines():
     assert two["w"] == pytest.approx(one["w"])
 
 
-# ---- element 锚点的 first / last（首个 / 末个数据点）----
-def _endpoint_panels():
+def test_endpoints_come_from_the_manifest_endpoints_field():
     manifest = {
         "size_mm": [80, 40],
         "elements": [
-            {"gid": "axes_0", "role": "axes", "bbox": [0.1, 0.1, 0.8, 0.7]},
-            # 上升曲线：外框 e 点 = (0.75, 0.5)，末点 (0.75, 0.25) 在外框右上角
             {
                 "gid": "axes_0.lines_0",
                 "role": "line",
                 "bbox": [0.25, 0.25, 0.5, 0.5],
-                "geometry": {"paths": [{"points": [[0.25, 0.75], [0.5, 0.5], [0.75, 0.25]]}]},
-            },
-            # NaN 断开：两条子路径，首 / 末取第一条的头与最后一条的尾
-            {
-                "gid": "axes_0.lines_1",
-                "role": "line",
-                "bbox": [0.1, 0.1, 0.8, 0.8],
-                "geometry": {
-                    "paths": [
-                        {"points": [[0.1, 0.9], [0.2, 0.8]]},
-                        {"points": [[0.6, 0.3], [0.9, 0.1]]},
-                    ]
-                },
-            },
-            # 只有标记的曲线：每颗标记一条闭合轮廓，取外框中心
-            {
-                "gid": "axes_0.lines_2",
-                "role": "line",
-                "bbox": [0, 0, 1, 1],
-                "editable": [{"prop": "linestyle", "value": "None"}],
-                "geometry": {
-                    "paths": [
-                        {"points": [[0.2, 0.4], [0.3, 0.4], [0.3, 0.6], [0.2, 0.6]]},
-                        {"points": [[0.6, 0.0], [0.8, 0.0], [0.8, 0.2], [0.6, 0.2]]},
-                    ]
-                },
+                "geometry": {"paths": [{"points": [[0.25, 0.75], [0.75, 0.25]]}]},
+                "endpoints": [[0.1, 0.9], [0.8, 0.2]],
             },
             {"gid": "axes_0.legend_0", "role": "legend", "bbox": [0.6, 0.1, 0.2, 0.2]},
         ],
     }
-    return {"P1": {"panel": PANEL, "draw_manifest": manifest, "requests": [], "data_points": []}}
+    panels = {"P1": {"panel": PANEL, "draw_manifest": manifest, "requests": [], "data_points": []}}
 
+    def run(gid, point, anchor=None):
+        a = anchor or {"element": {"panel": "P1", "gid": gid, "point": point}}
+        return vectorscene.solve(
+            [{"kind": "shape", "name": "s", "at": {"anchor": a}, "size_mm": [1, 1]}],
+            panels,
+            measure=_measure,
+        )
 
-def _endpoint_at(gid, point):
-    at = {"anchor": {"element": {"panel": "P1", "gid": gid, "point": point}}}
-    r = vectorscene.solve(
-        [{"kind": "shape", "name": "s", "at": at, "size_mm": [1, 1]}],
-        _endpoint_panels(),
-        measure=_measure,
-    )
-    return r
-
-
-def _center(r):
-    s = r["objects"][0]
-    return (s["x"] + s["w"] / 2, s["y"] + s["h"] / 2)
-
-
-def test_last_point_of_a_rising_line_is_not_the_box_east_point():
-    # PANEL = (10, 20, 80, 40)；末点 (0.75, 0.25) → (70, 30)；外框 e = (0.75, 0.5) → (70, 40)
-    assert _center(_endpoint_at("axes_0.lines_0", "last")) == pytest.approx((70.0, 30.0))
-    assert _center(_endpoint_at("axes_0.lines_0", "e")) == pytest.approx((70.0, 40.0))
-    assert _center(_endpoint_at("axes_0.lines_0", "first")) == pytest.approx((30.0, 50.0))
-
-
-def test_endpoints_use_drawing_order_across_nan_gaps():
-    assert _center(_endpoint_at("axes_0.lines_1", "first")) == pytest.approx((18.0, 56.0))
-    assert _center(_endpoint_at("axes_0.lines_1", "last")) == pytest.approx((82.0, 24.0))
-
-
-def test_endpoints_of_marker_only_line_are_marker_centers():
-    assert _center(_endpoint_at("axes_0.lines_2", "first")) == pytest.approx((30.0, 40.0))
-    assert _center(_endpoint_at("axes_0.lines_2", "last")) == pytest.approx((66.0, 24.0))
-
-
-@pytest.mark.parametrize("point", ["first", "last"])
-def test_endpoints_of_non_series_elements_are_errors_not_box_center(point):
-    r = _endpoint_at("axes_0.legend_0", point)
-    assert not r["ok"] and r["errors"][0] == {
+    for point, want in (("first", (18.0, 56.0)), ("last", (74.0, 28.0))):
+        s = run("axes_0.lines_0", point)["objects"][0]
+        assert (s["x"] + s["w"] / 2, s["y"] + s["h"] / 2) == pytest.approx(want)
+    r = run("axes_0.legend_0", "last")
+    assert r["errors"][0] == {
         "code": "anchor_unresolvable",
         "item": "s",
         "detail": "no_data_points",
     }
-    r = _endpoint_at("axes_0", point)
-    assert r["errors"][0]["detail"] == "no_data_points"
-
-
-def test_endpoints_are_only_for_element_anchors():
-    at = {"anchor": {"panel": {"id": "P1", "point": "last"}}}
-    r = vectorscene.solve(
-        [{"kind": "shape", "name": "s", "at": at, "size_mm": [1, 1]}],
-        _endpoint_panels(),
-        measure=_measure,
-    )
+    r = run(None, None, {"panel": {"id": "P1", "point": "last"}})
     assert r["errors"][0]["code"] == "bad_point"

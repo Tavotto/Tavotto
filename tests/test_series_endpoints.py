@@ -1,0 +1,163 @@
+"""Agent 锚点 `first` / `last`（element 锚点，ADR 0208）的数据源：`pathgeom.series_endpoints` → manifest 元素的
+`endpoints` → `vectorscene.element_endpoint`。用**真实 matplotlib 图**造 manifest（不用合成几何）：端点必须落在
+序列原始数据的首个 / 末个有限点上，不被抽稀、NaN 拆段、`fillstyle` 半片标记带偏。"""
+
+import numpy as np
+import pytest
+
+pytest.importorskip("matplotlib")
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+import sys  # noqa: E402
+from pathlib import Path as FsPath  # noqa: E402
+
+import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
+from matplotlib.path import Path  # noqa: E402
+
+from tavotto.engine import vectorscene  # noqa: E402
+
+# manifest / overrides 是 worker 侧模块（按顶层名互相 import），要把 engine 目录放进 sys.path 才进得来
+sys.path.insert(0, str(FsPath(__file__).resolve().parent.parent / "src" / "tavotto" / "engine"))
+import manifest  # noqa: E402
+import overrides  # noqa: E402
+
+MM = 100.0  # 页面毫米 = 图幅分数 × 100（子图放在 (0,0)、100×100）
+PANEL = {"x": 0.0, "y": 0.0, "w": MM, "h": MM}
+
+
+def _build(draw):
+    fig, ax = plt.subplots(figsize=(4, 4))
+    ax.set_xlim(-1, 6)
+    ax.set_ylim(-1, 6)
+    draw(ax)
+    st = overrides.FigState(fig)
+    manifest.instrument(st)
+    m = manifest.build_manifest(st, "T")
+    fig.canvas.draw()
+    return fig, ax, m
+
+
+def _page(fig, ax, xy):
+    px, py = ax.transData.transform(xy)
+    return (px / fig.bbox.width * MM, (1 - py / fig.bbox.height) * MM)
+
+
+def _resolve(m, gid, point):
+    panels = {"P1": {"panel": PANEL, "draw_manifest": m, "requests": [], "data_points": []}}
+    at = {"anchor": {"element": {"panel": "P1", "gid": gid, "point": point}}}
+    r = vectorscene.solve(
+        [{"kind": "shape", "name": "s", "at": at, "size_mm": [1, 1]}],
+        panels,
+        measure=lambda *a: 10.0,
+    )
+    return r
+
+
+def _center(r):
+    assert r["ok"], r
+    s = r["objects"][0]
+    return (s["x"] + s["w"] / 2, s["y"] + s["h"] / 2)
+
+
+def _check(m, fig, ax, gid, first, last):
+    for point, xy in (("first", first), ("last", last)):
+        assert _center(_resolve(m, gid, point)) == pytest.approx(_page(fig, ax, xy), abs=0.05)
+
+
+def _line_gid(m):
+    return next(e["gid"] for e in m["elements"] if e["role"] == "line")
+
+
+@pytest.mark.parametrize("fillstyle", ["left", "full", "bottom"])
+def test_marker_only_line_endpoints_are_the_data_points_even_with_half_markers(fillstyle):
+    xs, ys = [0.5, 2.0, 3.5, 5.0], [0.5, 4.0, 1.0, 5.0]
+    fig, ax, m = _build(
+        lambda a: a.plot(xs, ys, linestyle="none", marker="o", ms=14, fillstyle=fillstyle)
+    )
+    _check(m, fig, ax, _line_gid(m), (0.5, 0.5), (5.0, 5.0))
+    plt.close(fig)
+
+
+def test_single_point_marker_series_has_the_same_first_and_last():
+    fig, ax, m = _build(
+        lambda a: a.plot([2.0], [3.0], linestyle="none", marker="o", ms=14, fillstyle="left")
+    )
+    gid = _line_gid(m)
+    a, b = _center(_resolve(m, gid, "first")), _center(_resolve(m, gid, "last"))
+    assert a == pytest.approx(b)
+    assert a == pytest.approx(_page(fig, ax, (2.0, 3.0)), abs=0.05)
+    plt.close(fig)
+
+
+def test_nan_separated_isolated_endpoints_are_still_the_endpoints():
+    nan = float("nan")
+    fig, ax, m = _build(lambda a: a.plot([0, 1, nan, 3], [0, 1, nan, 5], "-o"))
+    _check(m, fig, ax, _line_gid(m), (0.0, 0.0), (3.0, 5.0))
+    plt.close(fig)
+    fig, ax, m = _build(lambda a: a.plot([nan, 1, 2, 3], [nan, 1, 3, 2], "-o"))
+    _check(m, fig, ax, _line_gid(m), (1.0, 1.0), (3.0, 2.0))
+    plt.close(fig)
+    # 孤立的首点：NaN 把第 0 个点隔成一条单点子路径
+    fig, ax, m = _build(lambda a: a.plot([0, nan, 2, 3], [4, nan, 1, 2], "-"))
+    _check(m, fig, ax, _line_gid(m), (0.0, 4.0), (3.0, 2.0))
+    plt.close(fig)
+
+
+def test_plain_rising_line_last_is_not_the_box_east_point():
+    fig, ax, m = _build(lambda a: a.plot(np.linspace(0, 5, 50), np.linspace(0, 5, 50)))
+    gid = _line_gid(m)
+    _check(m, fig, ax, gid, (0.0, 0.0), (5.0, 5.0))
+    east = _center(_resolve(m, gid, "e"))
+    assert abs(east[1] - _page(fig, ax, (5.0, 5.0))[1]) > 5  # 外框 e 点在右边中点，差得远
+    plt.close(fig)
+
+
+def test_composite_scatter_markers_and_unordered_scatter():
+    def draw(a):
+        # 复合标记：两个分离的子路径（环 + 中心方块），一颗标记 = 多条轮廓
+        ring = Path.unit_circle()
+        sq = Path.unit_rectangle()
+        comp = Path.make_compound_path(ring, Path(sq.vertices * 0.4 - 0.2, sq.codes))
+        a.scatter([0.5, 3.0, 5.0], [0.5, 4.0, 5.0], s=200, marker=comp)
+        a.scatter([2.0], [2.0], s=300, marker="P")
+
+    fig, ax, m = _build(draw)
+    sc = [e["gid"] for e in m["elements"] if e["role"] == "scatter"]
+    _check(m, fig, ax, sc[0], (0.5, 0.5), (5.0, 5.0))
+    _check(m, fig, ax, sc[1], (2.0, 2.0), (2.0, 2.0))
+    plt.close(fig)
+
+
+def test_log_axis_line_endpoints():
+    def draw(a):
+        a.set_xscale("log")
+        a.set_xlim(0.1, 100)
+        a.xaxis.set_major_formatter(matplotlib.ticker.NullFormatter())
+        a.plot([0.5, 5, 50], [1, 3, 5])
+
+    fig, ax, m = _build(draw)
+    _check(m, fig, ax, _line_gid(m), (0.5, 1.0), (50.0, 5.0))
+    plt.close(fig)
+
+
+def test_non_series_elements_have_no_endpoints_and_error():
+    fig, ax, m = _build(lambda a: (a.plot([0, 1], [0, 1], label="x"), a.legend(), a.bar([2], [2])))
+    for e in m["elements"]:
+        if e["role"] not in ("line", "scatter"):
+            assert "endpoints" not in e
+    for e in m["elements"]:
+        if e["role"] in ("legend", "axes", "bar_series"):
+            r = _resolve(m, e["gid"], "last")
+            assert not r["ok"] and r["errors"][0]["detail"] == "no_data_points"
+    plt.close(fig)
+
+
+def test_manifest_without_endpoints_is_refused_not_guessed():
+    fig, ax, m = _build(lambda a: a.plot([0, 1, 2], [0, 1, 2], "-o"))
+    for e in m["elements"]:
+        e.pop("endpoints", None)
+    r = _resolve(m, _line_gid(m), "last")
+    assert not r["ok"] and r["errors"][0]["detail"] == "no_data_points"
+    plt.close(fig)

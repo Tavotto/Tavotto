@@ -6732,6 +6732,11 @@ def _measure_manifest(
             geom = pathgeom.element_geometry(artist, W, H, budget)
             if geom is not None:
                 entry["geometry"] = geom
+            # 线 / 散点序列的首个 / 末个数据点（Agent 锚点 first / last 用；不从抽稀后的 geometry 反推）
+            if el["role"] in ("line", "scatter"):
+                ends = pathgeom.series_endpoints(artist, W, H)
+                if ends is not None:
+                    entry["endpoints"] = ends
         elif el["role"] == "bar_series":
             # 柱形系列是伪元素（SVG 里没有它的节点），并集 bbox 会把柱与柱之间的
             # 空白一起罩住——选中一组柱画出来的是一个大矩形，认不出选中的是
