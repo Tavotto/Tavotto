@@ -2672,6 +2672,8 @@ export interface ExportRequest {
   include_edited_script?: boolean
   /** 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%，其余格式照旧；不选时不带这个键（ADR 0046 / 0174） */
   eps_opaque?: boolean
+  /** 「文字转为轮廓」：这次的 SVG 不写 `<text>`，文字画成字形轮廓；不选时不带这个键（ADR 0144 修订） */
+  svg_outline_text?: boolean
   pdf_panel_bookmarks?: boolean
   pdf_panel_layers?: boolean
   pdf_annotation_layer?: boolean
@@ -5023,15 +5025,27 @@ export interface ChangePlanAnswerField {
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean }[] }
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
+    /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
+    | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
   next?: { label: string; say: string }[]
   note?: string
+  /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
+  sketch?: 'sd-sem' | 'linear-log'
+}
+
+export interface ChangePlanAnswerTune {
+  label: string
+  to: number
+  from?: number
+  unit: 'pt' | 'mm' | ''
+  sample?: 'text' | 'line'
 }
 
 export interface ChangePlan {
@@ -8399,14 +8413,14 @@ export interface WorkdirGrant {
   /** 这个项目决定过没有（选沙盒也算决定过，只是没有授权） */
   decided: boolean
   /** 没决定过而默认不是沙盒时的理由：用户自己的 Python（ADR 0107 §二）或运行时证据说数据在脚本目录里（ADR 0047 修订）→ 默认脚本目录 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
 }
 export interface WorkdirState {
   mode: WorkdirMode
   modes: string[]
   decided?: boolean
   /** 同 `WorkdirGrant.implied_by`：界面据此说「跟随你自己的 Python」 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
   grant?: WorkdirGrant
 }
 
@@ -10782,6 +10796,8 @@ export interface PreparationReport {
     run_config?: string
     argv_count?: number
   }
+  /** 计划里界面用到的一小段（后端 `plan.to_payload()` 一直带着它）：授权记录的派生理由 `implied_by`（准备卡「数据按脚本所在目录读取」那一行据此出） */
+  plan?: { grant?: WorkdirGrant }
   /** 语义修订：目标 / 参数 / 环境 / 授权 / 数据变了才 +1；认领动作时原样交回 */
   config_revision: number
   /** 观察序号：进度变化只动它（同一修订内只许前进，倒退的是迟到的旧响应） */

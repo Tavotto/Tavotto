@@ -7,7 +7,8 @@
 //! - 都在但有打不开读的 → [`UNREADABLE`]（被锁 / 被拒绝访问）；
 //! - 都在都能读，但带摘要的数据文件内容对不上 → [`CORRUPTED`]（TVD-T56B：坏了的 JSON 让引擎在导入期崩溃，在不在、能不能读都看不出来）；
 //! - 都在都能读、摘要都对得上 → [`INTACT`]；
-//! - 清单不在、写坏了、核对超时 → [`UNKNOWN`]。
+//! - 清单本身不在、引擎（exe + `_internal`）却在 → [`MISSING`]（TVD-EDXB：正式安装包都带清单，安装没展开完整时它和别的文件一起丢）；
+//! - 清单不在且旁边也没有引擎、清单读不了、写坏了、核对超时 → [`UNKNOWN`]。
 //!
 //! exe / dll 只核在不在、能不能打开读一个字节：签名会改它们的字节。构建时签名不改的那几类（启动期引擎要读的）在路径后带 TAB + sha256。
 //! 只回闭集值，不带路径。
@@ -59,11 +60,21 @@ fn parse_line(line: &str) -> Option<(&str, Option<&str>)> {
     (plain_relative(rel) && digest_ok).then_some((rel, digest))
 }
 
+/// `dir` 像一份装好的引擎：可执行文件与 `_internal` 都在。清单不在时只有这样才算「安装缺了清单」；
+/// 开发构建、路径不对的目录里本来就没有清单，说明不了什么。
+fn engine_present(dir: &Path) -> bool {
+    dir.join(super::bundled_exe_name()).is_file() && dir.join("_internal").is_dir()
+}
+
 /// 核对 `dir`（sidecar 目录）。`budget` 是总时间上限。
 pub fn check(dir: &Path, budget: Duration) -> &'static str {
     let started = Instant::now();
-    let Ok(text) = std::fs::read_to_string(dir.join(MANIFEST_NAME)) else {
-        return UNKNOWN;
+    let text = match std::fs::read_to_string(dir.join(MANIFEST_NAME)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && engine_present(dir) => {
+            return MISSING
+        }
+        Err(_) => return UNKNOWN,
     };
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some(HEADER) {
@@ -268,6 +279,27 @@ mod tests {
         assert_eq!(check(&d, BUDGET), UNKNOWN, "wrong header");
         std::fs::write(d.join(MANIFEST_NAME), format!("{HEADER}\n")).unwrap();
         assert_eq!(check(&d, BUDGET), UNKNOWN, "empty list");
+    }
+
+    #[test]
+    fn a_lost_manifest_next_to_the_engine_is_missing() {
+        // TVD-EDXB：安装没展开完整，清单和后面的数据文件一起不在，引擎本身却在。正式安装包都带清单，
+        // 它不在就是安装不完整；没有引擎的目录（开发构建、路径不对）仍说明不了什么。
+        let d = scratch("lostmani");
+        std::fs::write(d.join(super::super::bundled_exe_name()), b"x").unwrap();
+        assert_eq!(check(&d, BUDGET), MISSING);
+        // 清单在但读不了（这里是同名目录）不是「丢了」
+        std::fs::create_dir(d.join(MANIFEST_NAME)).unwrap();
+        assert_eq!(check(&d, BUDGET), UNKNOWN);
+        // 有 exe 没有 _internal：不像一份安装，不下结论
+        let e = std::env::temp_dir().join(format!(
+            "tavotto-instcheck-noint-{}-{:08x}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        std::fs::create_dir_all(&e).unwrap();
+        std::fs::write(e.join(super::super::bundled_exe_name()), b"x").unwrap();
+        assert_eq!(check(&e, BUDGET), UNKNOWN);
     }
 
     #[test]
