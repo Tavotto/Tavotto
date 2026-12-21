@@ -8401,14 +8401,14 @@ export interface WorkdirGrant {
   /** 这个项目决定过没有（选沙盒也算决定过，只是没有授权） */
   decided: boolean
   /** 没决定过而默认不是沙盒时的理由：用户自己的 Python（ADR 0107 §二）或运行时证据说数据在脚本目录里（ADR 0047 修订）→ 默认脚本目录 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
 }
 export interface WorkdirState {
   mode: WorkdirMode
   modes: string[]
   decided?: boolean
   /** 同 `WorkdirGrant.implied_by`：界面据此说「跟随你自己的 Python」 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
   grant?: WorkdirGrant
 }
 
@@ -10784,6 +10784,8 @@ export interface PreparationReport {
     run_config?: string
     argv_count?: number
   }
+  /** 计划里界面用到的一小段（后端 `plan.to_payload()` 一直带着它）：授权记录的派生理由 `implied_by`（准备卡「数据按脚本所在目录读取」那一行据此出） */
+  plan?: { grant?: WorkdirGrant }
   /** 语义修订：目标 / 参数 / 环境 / 授权 / 数据变了才 +1；认领动作时原样交回 */
   config_revision: number
   /** 观察序号：进度变化只动它（同一修订内只许前进，倒退的是迟到的旧响应） */

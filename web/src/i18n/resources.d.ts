@@ -9523,6 +9523,7 @@ export default interface Resources {
           "missing_required": "缺少必填参数",
           "unknown": "脚本的参数解析器不接受这些参数"
         },
+        "probeTiebreak": "数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。",
         "prompt": "脚本的提问",
         "pythonChanged": "换成了",
         "pythonChangedTo": "Python {{version}}",
