@@ -49,8 +49,15 @@ def run(args: argparse.Namespace) -> None:
     os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
     from tavotto.engine import ai_connections, changeplan, config, pool
 
+    feats = {"enabled": True}
     if getattr(args, "colormaps", False):  # 第二期色带（单独开关，Desk c-1c88a0466e）
-        config.set_ai_settings({"answer_blocks": {"enabled": True, "colormaps": True}})
+        feats["colormaps"] = True
+    for f in (getattr(args, "features", "") or "").split(
+        ","
+    ):  # 第二期其余三件（Desk c-d86db9cb3c）
+        if f:
+            feats[f] = True
+    config.set_ai_settings({"answer_blocks": feats})
 
     key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
     cid, err, _ = ai_connections.add_connection(
@@ -198,7 +205,26 @@ def report(args: argparse.Namespace) -> None:
             for r in rs
             if _kind(r) in ("palettes", "colormaps") or (r.get("dropped"))
         )
-        dropped = sum(len(r.get("dropped") or []) for r in rs)
+        dropped = sum(
+            len([d for d in (r.get("dropped") or []) if not d.startswith("gid:")]) for r in rs
+        )
+        # 第二期：指向元素 / 可调数值 / 示意图
+        gid_bad = sum(
+            len([d for d in (r.get("dropped") or []) if d.startswith("gid:")]) for r in rs
+        )
+        listy = [r for r in rs if _kind(r) in ("checks", "options")]
+        gid_ok = sum(1 for r in listy for it in r["answer"]["main"]["items"] if it.get("gid"))
+        pointed = [r for r in listy if any(it.get("gid") for it in r["answer"]["main"]["items"])]
+        tune_q = [r for r in rs if tasks[r["id"]]["cat"] == "tune"]
+        tune_hit = [r for r in tune_q if _kind(r) in tasks[r["id"]]["expect"]]
+        sk_q = [r for r in rs if tasks[r["id"]].get("sketch")]
+        sk_hit = [
+            r for r in sk_q if (r.get("answer") or {}).get("sketch") == tasks[r["id"]]["sketch"]
+        ]
+        sk_other = [
+            r for r in rs if tasks[r["id"]]["cat"] == "concept" and not tasks[r["id"]].get("sketch")
+        ]
+        sk_misuse = [r for r in sk_other if (r.get("answer") or {}).get("sketch")]
         fallback = [r for r in rs if _kind(r) is None]
         concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
         misuse = [
@@ -236,6 +262,11 @@ def report(args: argparse.Namespace) -> None:
             "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
             "control_misask": f"{len(misask)}/{len(control)}",
             "colormap_hit": f"{len(cmap_hit)}/{len(cmap_q)}",
+            "gid_invented": f"{gid_bad}/{gid_bad + gid_ok}",
+            "pointed_answers": f"{len(pointed)}/{len(listy)}",
+            "tune_hit": f"{len(tune_hit)}/{len(tune_q)}",
+            "sketch_hit": f"{len(sk_hit)}/{len(sk_q)}",
+            "sketch_misuse": f"{len(sk_misuse)}/{len(sk_other)}",
             "palettes_to_colormaps": f"{len(pal_misroute)}/{len(pal_q)}",
             "p50_sec": statistics.median(r["sec"] for r in rs),
             "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
@@ -251,6 +282,14 @@ def report(args: argparse.Namespace) -> None:
             ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
         if control:
             ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
+        if args.features and "point" in args.features:
+            ok["11 编造 gid ≤ 2%"] = gid_bad <= 0.02 * max(gid_bad + gid_ok, 1)
+            ok["12 清单 / 方案回答指向元素 ≥ 30%"] = len(pointed) >= 0.30 * max(len(listy), 1)
+        if args.features and "tune" in args.features and tune_q:
+            ok["13 可调数值题命中 ≥ 80%"] = len(tune_hit) >= 0.80 * len(tune_q)
+        if args.features and "sketch" in args.features and sk_q:
+            ok["14 示意图题命中 ≥ 80%"] = len(sk_hit) >= 0.80 * len(sk_q)
+            ok["15 别的概念题误用示意图 ≤ 10%"] = len(sk_misuse) <= 0.10 * max(len(sk_other), 1)
         if cmap_q:
             ok["9 色带题命中 ≥ 80%"] = len(cmap_hit) >= 0.80 * len(cmap_q)
             ok["10 分类配色题拐到色带 ≤ 10%"] = len(pal_misroute) <= 0.10 * max(len(pal_q), 1)
@@ -296,6 +335,7 @@ def main() -> None:
     r.add_argument("--reps", type=int, default=5)
     r.add_argument("--split", choices=("dev", "holdout"))
     r.add_argument("--ids")
+    r.add_argument("--features", help="打开第二期的几件：point,tune,sketch")
     r.add_argument(
         "--colormaps",
         action="store_true",
@@ -310,6 +350,7 @@ def main() -> None:
     rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
+    p.add_argument("--features", help="按哪几件的判据报告：point,tune,sketch")
     p.add_argument("--out")
     p.set_defaults(fn=report)
     a = ap.parse_args()
