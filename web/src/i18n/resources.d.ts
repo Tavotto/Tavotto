@@ -5,6 +5,14 @@ export default interface Resources {
       "answer": {
         "confirm": "确定",
         "recommended": "推荐",
+        "sketch": {
+          "data": "原始数据",
+          "linear": "线性",
+          "log": "对数"
+        },
+        "tuneDown": "减小",
+        "tuneSample": "字",
+        "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）"
       },
