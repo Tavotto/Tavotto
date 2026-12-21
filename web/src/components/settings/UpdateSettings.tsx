@@ -328,7 +328,7 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
   } = useUpdateStore()
   // 更新内容：与启动弹窗同一份数据、同样分组（ADR 0232 §四）；只认这一版的结构化日志
   const structured = desktopUpdate && releaseNotes?.version === desktopUpdate.version ? releaseNotes : null
-  const notesUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language) ?? status.releases_url
+  const notesUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language, structured?.truncated) ?? status.releases_url
   useEffect(() => {
     if (!desktopChecked) void checkDesktop({ retry: true })
   }, [desktopChecked, checkDesktop])

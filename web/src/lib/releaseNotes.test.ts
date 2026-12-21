@@ -107,6 +107,8 @@ describe('buildReleaseNotesView', () => {
     )!
     expect(v.versions).toEqual(['1.0.6', '1.0.5'])
     expect(v.truncated).toBe(true)
+    // 不全时链官网版本目录（英文界面 → 英文目录），不链目标版那一份
+    expect(v.fullUrl).toBe('https://www.tavotto.com/changelog/')
     expect(v.intro).toBe('Intro 1.0.6')
     expect(v.groups[0]).toMatchObject({ level: 'breaking', items: [{ title: 'Changed', version: '1.0.5' }] })
     expect(v.groups[1].items.map((i) => [i.title, i.version])).toEqual([

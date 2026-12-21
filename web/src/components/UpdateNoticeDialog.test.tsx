@@ -23,6 +23,7 @@ vi.mock('@/lib/desktop', () => ({
 vi.mock('@/lib/telemetry', () => ({ captureTelemetry: vi.fn() }))
 
 import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
+import { requireOne } from '@/test/requireOne'
 import { installDesktopUpdate, relaunchDesktop } from '@/lib/desktop'
 import { readDismissedUpdate } from '@/lib/updateNotice'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
@@ -309,10 +310,20 @@ describe('结构化更新日志（ADR 0232）', () => {
       ['feature', false],
       ['fix', false],
     ])
-    expect(groups()[1].querySelector('summary')?.textContent).toBe('新功能1')
-    expect(dialog()?.querySelector('[data-release-highlights]')?.textContent).toBe('新东西')
-    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.href.startsWith('https://x/'))
-    expect(link?.getAttribute('href')).toBe('https://x/zh.md')
+    expect(requireOne(groups()[1], 'summary').textContent).toBe('新功能1')
+    expect(requireOne(dialog()!, '[data-release-highlights]').textContent).toBe('新东西')
+    expect(requireOne(dialog()!, '[data-update-notes-link]').getAttribute('href')).toBe('https://x/zh.md')
+  })
+
+  it('跨版本取不全：更新日志链接改去官网的版本目录，能看到漏掉的那几版', async () => {
+    useUpdateStore.setState({
+      desktopUpdate: { version: '0.15.0', notes: '双语摘要原文', hasNotes: true },
+      releaseNotes: { version: '0.15.0', docs: [notesDoc('0.15.0', items)], truncated: true },
+    })
+    await mount()
+    expect(requireOne(dialog()!, '[data-update-notes-link]').getAttribute('href')).toBe(
+      'https://www.tavotto.com/zh/changelog/',
+    )
   })
 
   it('日志属于别的版本（候选已换）：不用它，照旧显示摘要', async () => {

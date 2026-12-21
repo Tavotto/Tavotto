@@ -10,6 +10,7 @@
  *
  * 判据全在这里、纯函数；取不到 / 形状不对一律回 null，调用方静默退回显示 `latest.json` 的双语摘要。
  */
+import { changelogIndexUrl } from './brand'
 
 export type NotesLang = 'en' | 'zh-CN'
 export type NotesLevel = 'breaking' | 'feature' | 'improvement' | 'fix'
@@ -175,13 +176,18 @@ export function buildReleaseNotesView(
     highlights: target.highlights.map((h) => titleOf.get(h)).filter((t): t is string => !!t),
     groups: nonEmpty,
     securityLabel: label('security'),
-    fullUrl: pick(target.links, lang) || null,
+    // 不全（中间某版取不到，或跨了五版以上）时，目标版的日志看不到漏掉的那几版：改链官网目录
+    fullUrl: truncated ? changelogIndexUrl(lang === 'zh-CN' ? 'zh-CN' : 'en-US') : pick(target.links, lang) || null,
     versions: docs.map((d) => d.version),
     truncated,
   }
 }
 
 /** 结构化日志的完整日志链接（所选语言）；没有结构化日志时 null，调用方用自己原来的链接 */
-export function releaseNotesUrl(docs: unknown[] | null, uiLang: string | null | undefined): string | null {
-  return docs ? (buildReleaseNotesView(docs, uiLang)?.fullUrl ?? null) : null
+export function releaseNotesUrl(
+  docs: unknown[] | null,
+  uiLang: string | null | undefined,
+  truncated = false,
+): string | null {
+  return docs ? (buildReleaseNotesView(docs, uiLang, truncated)?.fullUrl ?? null) : null
 }

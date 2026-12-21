@@ -52,7 +52,7 @@ export function UpdateNoticeDialog() {
   const { version, kind } = notice
   // 结构化日志只属于桌面通道、且必须是这一版的（候选换了，旧的那份不算）
   const structured = kind === 'desktop' && store.releaseNotes?.version === version ? store.releaseNotes : null
-  const structuredUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language)
+  const structuredUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language, structured?.truncated)
   const later = () => store.dismiss(version)
   const downloading = kind === 'desktop' && store.desktopPhase === 'downloading'
   const applying = kind === 'self' && store.applying
@@ -138,6 +138,7 @@ export function UpdateNoticeDialog() {
         )}
         {(structuredUrl ?? notice.notesUrl) && (
           <a
+            data-update-notes-link
             href={structuredUrl ?? notice.notesUrl ?? undefined}
             target="_blank"
             rel="noreferrer"
