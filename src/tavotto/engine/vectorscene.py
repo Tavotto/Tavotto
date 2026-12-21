@@ -407,12 +407,28 @@ def _data_ink_segments(p: dict) -> list[tuple[tuple[float, float], tuple[float, 
 
 
 def _seg_touches_box(a, b, box, pad: float) -> bool:
+    """线段与（外扩 `pad` 的）矩形相交——Liang–Barsky 解析裁剪，不取样：耗时与线段长度无关（远处离群点的长线段不会拖慢）。"""
     x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[0] + box[2] + pad, box[1] + box[3] + pad
-    n = max(2, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25))
-    return any(
-        x0 <= a[0] + (b[0] - a[0]) * i / n <= x1 and y0 <= a[1] + (b[1] - a[1]) * i / n <= y1
-        for i in range(n + 1)
-    )
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for p_, q_ in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
+        if p_ == 0:
+            if q_ < 0:
+                return False
+            continue
+        t = q_ / p_
+        if p_ < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+#: 一次放置最多看多少条数据轮廓线段（候选 × 线段 的量级上限）：轮廓已抽稀到每条 ≤ 600 点，超过它说明图异常复杂，
+#: 不再逐个候选比对，按「放不下」回第一候选，交给核对如实报告。
+_MAX_INK_SEGMENTS = 20000
 
 
 def _auto_place_at_endpoint(it: dict, ctx: _Ctx, name: str, faces) -> dict:
@@ -451,6 +467,19 @@ def _auto_place_at_endpoint(it: dict, ctx: _Ctx, name: str, faces) -> dict:
     if ctx.page and ctx.page.get("w"):
         inside.append((0.0, 0.0, float(ctx.page["w"]), float(ctx.page["h"])))
     ink = _data_ink_segments(panel)
+    # 只看离点不远的线段（候选框都在点周围几十毫米内）：粗筛后的数量再设上限
+    near = (px - 60.0, py - 60.0, px + 60.0, py + 60.0)
+    ink = [
+        sg
+        for sg in ink
+        if not (
+            max(sg[0][0], sg[1][0]) < near[0]
+            or min(sg[0][0], sg[1][0]) > near[2]
+            or max(sg[0][1], sg[1][1]) < near[1]
+            or min(sg[0][1], sg[1][1]) > near[3]
+        )
+    ]
+    too_many = len(ink) > _MAX_INK_SEGMENTS
     first_choice = None
     for bound in (*inside, None):
         for attach, dx, dy in _ENDPOINT_ORDER[spec["point"]]:
@@ -466,6 +495,8 @@ def _auto_place_at_endpoint(it: dict, ctx: _Ctx, name: str, faces) -> dict:
                     and box[1] + h <= bound[1] + bound[3]
                 ):
                     continue
+                if too_many:
+                    continue  # 放不下：落到下面的第一候选
                 if any(_seg_touches_box(a, b, box, 0.4) for a, b in ink):
                     continue
                 return {**it, "attach": attach, "at": {**at, "offset_mm": [ox, oy]}}

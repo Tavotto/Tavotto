@@ -222,3 +222,91 @@ def test_explicit_attach_or_offset_is_left_alone():
     _, data = _text_at(m, gid, "last", place="fixed")
     assert data == ["fail"]
     plt.close(fig)
+
+
+# ---- 遮罩点 ----
+def test_masked_scatter_points_are_skipped_for_first_and_last():
+    import numpy as np
+
+    def draw(a):
+        sc = a.scatter([0, 1, 2, 3, 4], [0, 1, 2, 3, 4], s=100)
+        sc.set_offsets(np.ma.masked_array([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4]], dtype=float))
+        off = np.ma.masked_array(
+            [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4]], mask=[[1, 1], [0, 0], [0, 0], [0, 0], [1, 1]]
+        )
+        sc.set_offsets(off)
+
+    fig, ax, m = _build(draw)
+    sc = next(e["gid"] for e in m["elements"] if e["role"] == "scatter")
+    _check(m, fig, ax, sc, (1.0, 1.0), (3.0, 3.0))
+    plt.close(fig)
+
+
+def test_scatter_with_nan_colour_first_and_last_follow_the_drawn_points():
+    import numpy as np
+
+    nan = float("nan")
+
+    def draw(a):
+        a.scatter([0, 1, 2, 3], [0, 1, 2, 3], c=[nan, 1, 2, nan], s=100)
+
+    fig, ax, m = _build(draw)
+    sc = next(e["gid"] for e in m["elements"] if e["role"] == "scatter")
+    ends = next(e for e in m["elements"] if e["gid"] == sc)["endpoints"]
+    # 被画出来的是哪些点，端点就是哪两个：与 matplotlib 此刻的 offsets（含遮罩）一致
+    offs = np.ma.filled(np.ma.asarray(ax.collections[0].get_offsets(), dtype=float), np.nan)
+    good = offs[np.isfinite(offs).all(axis=1)]
+    for pt, xy in zip(ends, (good[0], good[-1])):
+        assert (pt[0] * fig.bbox.width, (1 - pt[1]) * fig.bbox.height) == pytest.approx(
+            tuple(ax.transData.transform(xy)), abs=0.6
+        )
+    plt.close(fig)
+
+
+def test_masked_line_data_is_skipped():
+    import numpy as np
+
+    y = np.ma.masked_array([0.0, 1.0, 2.0, 3.0, 4.0], mask=[1, 0, 0, 0, 1])
+    fig, ax, m = _build(lambda a: a.plot([0, 1, 2, 3, 4], y, "-o"))
+    _check(m, fig, ax, _line_gid(m), (1.0, 1.0), (3.0, 3.0))
+    plt.close(fig)
+
+
+# ---- 让位的耗时有界：线段与框解析相交，不取样 ----
+def test_far_outlier_segment_is_clipped_analytically(monkeypatch):
+    fig, ax, m = _build(_rising)
+    gid = _line_gid(m)
+    el = next(e for e in m["elements"] if e["gid"] == gid)
+    # 轴范围裁掉的远处离群点：manifest 路径里仍是没裁剪的坐标（分数 1e6 → 页面 1e8 mm）
+    el["geometry"]["paths"].append({"points": [el["endpoints"][1], [1e6, -1e6]], "closed": False})
+    calls = []
+    real = vectorscene._seg_touches_box
+    monkeypatch.setattr(
+        vectorscene, "_seg_touches_box", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    centre, data = _text_at(m, gid, "last")
+    assert data == ["pass"]
+    nseg = sum(max(0, len(p["points"]) - 1) for p in el["geometry"]["paths"])
+    assert 0 < len(calls) <= 6 * 3 * nseg  # 次数只与线段数有关，与线段长度无关
+    plt.close(fig)
+
+
+def test_segment_box_intersection_is_exact_for_huge_segments():
+    t = vectorscene._seg_touches_box
+    box = (0.0, 0.0, 10.0, 10.0)
+    assert t((-1e9, 5.0), (1e9, 5.0), box, 0.0)  # 穿过
+    assert not t((-1e9, 20.0), (1e9, 20.0), box, 0.0)  # 平行、在外
+    assert t((-1e9, 10.2), (1e9, 10.2), box, 0.4)  # 外扩后碰到
+    assert not t((11.0, 11.0), (1e9, 1e9), box, 0.4)
+    assert t((5.0, 5.0), (5.0, 5.0), box, 0.0)  # 退化成点、在内
+
+
+def test_too_many_segments_fall_back_to_the_first_candidate(monkeypatch):
+    fig, ax, m = _build(_rising)
+    gid = _line_gid(m)
+    monkeypatch.setattr(vectorscene, "_MAX_INK_SEGMENTS", 0)
+    calls = []
+    monkeypatch.setattr(vectorscene, "_seg_touches_box", lambda *a, **k: calls.append(1) or False)
+    _, data = _text_at(m, gid, "last")
+    assert calls == []  # 不再逐个比对，直接第一候选；核对如实报告
+    plt.close(fig)

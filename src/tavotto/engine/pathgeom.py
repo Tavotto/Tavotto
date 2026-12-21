@@ -1412,7 +1412,10 @@ def series_endpoints(artist, W: float, H: float) -> list | None:
                 artist, "_offsets3d"
             ):
                 return None
-            offs = np.asarray(artist.get_offsets(), dtype=float).reshape(-1, 2)
+            # 被遮罩的 offset 不画：`np.asarray` 会丢掉遮罩，先把遮罩点填成 NaN 再往下跳过
+            offs = np.ma.filled(np.ma.asarray(artist.get_offsets(), dtype=float), np.nan).reshape(
+                -1, 2
+            )
             if not len(offs):
                 return None
             disp = artist.get_offset_transform().transform(offs)
