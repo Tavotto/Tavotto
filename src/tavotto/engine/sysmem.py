@@ -1,4 +1,5 @@
-"""本机可用物理内存（字节）——给 worker 池按内存定会话上限用（`pool.max_alive()`）。
+"""本机物理内存（字节）：可用量给 worker 池按内存定会话上限用（`pool.max_alive()`）；
+总量给 worker 直出位图定像素预算用（`figcapture.export_raster_budget`）。
 
 Flask 父进程的 engine 模块**纯标准库**（`docs/rules/backend/process-boundaries.md`），所以这里不用 psutil：
 Windows 走 ctypes `GlobalMemoryStatusEx`，macOS 读 `vm_stat`，Linux 读 `/proc/meminfo` 的 `MemAvailable`。
@@ -10,8 +11,6 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-
-from .runtime import CREATE_NO_WINDOW
 
 
 def parse_meminfo(text: str) -> int | None:
@@ -35,7 +34,7 @@ def parse_vm_stat(text: str) -> int | None:
     return pages * int(size.group(1)) if seen else None
 
 
-def _windows() -> int | None:
+def _windows_status():
     import ctypes
 
     class _Status(ctypes.Structure):
@@ -55,10 +54,18 @@ def _windows() -> int | None:
     status.dwLength = ctypes.sizeof(_Status)
     if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
         return None
-    return int(status.ullAvailPhys)
+    return status
+
+
+def _windows() -> int | None:
+    status = _windows_status()
+    return None if status is None else int(status.ullAvailPhys)
 
 
 def _macos() -> int | None:
+    # 延后 import：worker 把本模块当顶层模块 import（只用总量那条，不走这里）
+    from .runtime import CREATE_NO_WINDOW
+
     # 绝对路径：桌面版 sidecar 的 PATH 可能很精简
     done = subprocess.run(
         ["/usr/bin/vm_stat"],
@@ -89,6 +96,24 @@ def available_memory_bytes() -> int | None:
             got = _linux()
         else:
             return None
+    except Exception:  # noqa: BLE001 - 读不到内存绝不能影响出图，调用方回落到下限
+        return None
+    return got if isinstance(got, int) and got > 0 else None
+
+
+def total_memory_bytes() -> int | None:
+    """物理内存总量；读取失败 / 平台不认识 / 结果不是正数 → None。不起子进程（worker 里也能调）。
+
+    用总量而不是可用量：同一台电脑上同一张图的导出结果不该随此刻开了几个别的程序而变。
+    """
+    try:
+        if sys.platform == "win32":
+            status = _windows_status()
+            got = None if status is None else int(status.ullTotalPhys)
+        else:
+            import os
+
+            got = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
     except Exception:  # noqa: BLE001 - 读不到内存绝不能影响出图，调用方回落到下限
         return None
     return got if isinstance(got, int) and got > 0 else None
