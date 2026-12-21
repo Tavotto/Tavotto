@@ -4055,6 +4055,18 @@ def _resolve_roles_raw(
         and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
         and not single_valued(s, c)
     ]
+    # ADR 0247 P1b：已汇总的「一行一个名字 × 几个量」表（`stage, width·mean, width·std, height·mean, height·std, n`）——每个数值测量列都配着自己的误差列、
+    # 表里另有一列文字名字——测量列是被测的量，默认不拿它当有序横轴（点名的照旧）。没有文字名字列的表（物理里「温度 ± sd 对速率 ± sd」）不受影响
+    owned = {o for o in error_owners(s).values() if o is not None}
+    if (
+        owned
+        and set(nums) <= owned
+        and any(
+            s.per_column[c].kind == "text" and c not in s.groups and s.per_column[c].text_count >= 2
+            for c in cols
+        )
+    ):
+        xs = [c for c in xs if c not in owned or c == picks.get("x") or c in named]
     x_rejected: list[tuple[str, str]] = []
     px0 = picks.get("x")
     if isinstance(px0, str) and px0 not in ys and (r0 := x_rejection(s, px0, s.constant)):

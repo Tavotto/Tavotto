@@ -3217,7 +3217,10 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     word_kind: str | None = None
     for t in tokens:
         if t in _ERROR_WORDS:
+            # 误差列名里也可能带着均值词：分层表头拼出的「Mean volume (µm3) · STD」「…; average · Plpwt/y · SEM」（ADR 0246 / 0247 P1b）。
+            # 两边都去掉均值词再比，不然搭档列去掉了 mean、误差列没去，永远对不上。去掉后什么都不剩（`mean_sd`）时照旧：那可能是「SD 的均值」这个量
             rest = [x for x in tokens if x != t]
+            rest = [x for x in rest if x not in _MEAN_WORDS] or rest
             for other in others:
                 ot = _name_tokens(other)
                 core = [x for x in ot if x not in _MEAN_WORDS]
