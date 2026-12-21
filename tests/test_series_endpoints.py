@@ -161,3 +161,64 @@ def test_manifest_without_endpoints_is_refused_not_guessed():
     r = _resolve(m, _line_gid(m), "last")
     assert not r["ok"] and r["errors"][0]["detail"] == "no_data_points"
     plt.close(fig)
+
+
+# ---- 端点文字的自动让位：缺省不压数据 ----
+from tavotto.engine import agentobjects, vectorcheck  # noqa: E402
+
+PAGE = {"w": 120.0, "h": 120.0}
+
+
+def _text_at(m, gid, point, **extra):
+    panels = {"P1": {"panel": PANEL, "draw_manifest": m, "requests": [], "data_points": []}}
+    item = {
+        "kind": "text",
+        "name": "t",
+        "text": "plateau",
+        "at": {"anchor": {"element": {"panel": "P1", "gid": gid, "point": point}}},
+        **extra,
+    }
+    solved = vectorscene.solve([item], panels, measure=lambda *a: 14.0, page=PAGE)
+    assert solved["ok"], solved
+    checked = agentobjects.validate_new_objects(solved["objects"])
+    v = vectorcheck.check(solved, checked["objects"], panels, [item], page=PAGE)
+    o = solved["objects"][0]
+    data = [f["status"] for f in v["facts"] if f["check"] == "data" and f.get("item") == "t"]
+    return (o["x"] + o["w"] / 2, o["y"] + o["h"] / 2), data
+
+
+def _rising(a):
+    a.plot([0, 1, 2, 3, 4, 5], [0, 0.8, 2, 3, 4.2, 5], "-o")
+
+
+@pytest.mark.parametrize("point,xy", [("last", (5.0, 5.0)), ("first", (0.0, 0.0))])
+def test_endpoint_text_defaults_to_a_spot_that_does_not_cover_the_data(point, xy):
+    fig, ax, m = _build(_rising)
+    gid = _line_gid(m)
+    centre, data = _text_at(m, gid, point)
+    assert data == ["pass"]
+    tx, ty = _page(fig, ax, xy)
+    assert abs(centre[0] - tx) <= 12 and abs(centre[1] - ty) <= 12
+    plt.close(fig)
+
+
+def test_explicit_attach_or_offset_is_left_alone():
+    fig, ax, m = _build(_rising)
+    gid = _line_gid(m)
+    tx, ty = _page(fig, ax, (5.0, 5.0))
+    # 显式 attach：原样（缺省偏移 0，文字左边中点对在点上）→ 压住数据，核对如实报 fail
+    centre, data = _text_at(m, gid, "last", attach="w")
+    assert data == ["fail"] and centre[1] == pytest.approx(ty, abs=0.01)
+    assert centre[0] > tx
+    # 显式 offset_mm：位置照写的算（缺省 attach w）
+    panels = {"P1": {"panel": PANEL, "draw_manifest": m, "requests": [], "data_points": []}}
+    at = {"anchor": {"element": {"panel": "P1", "gid": gid, "point": "last"}}, "offset_mm": [0, 0]}
+    r = vectorscene.solve(
+        [{"kind": "text", "name": "t", "text": "x", "at": at}], panels, measure=lambda *a: 14.0
+    )
+    o = r["objects"][0]
+    assert (o["x"], o["y"] + o["h"] / 2) == pytest.approx((tx, ty), abs=0.01)
+    # place: fixed 关掉
+    _, data = _text_at(m, gid, "last", place="fixed")
+    assert data == ["fail"]
+    plt.close(fig)
