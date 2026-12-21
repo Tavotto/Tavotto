@@ -16,7 +16,7 @@ import re
 from . import colorscale, config, palettes as palettes_mod
 
 KINDS = ("checks", "options", "palettes", "ask", "text")
-#: 第二期（ADR 0245 第五节）：问热图 / 色条用什么色带时给 2–3 条色图。**单独开关** `ai.answer_blocks.colormaps`（默认关）：
+#: 第二期（ADR 0245 第五节）：问热图 / 色条用什么色带时给 2–3 条色图。**单独开关** `ai.answer_blocks.colormaps`（12-21 起默认开）：
 #: 关着时提示里没有这一种、模型写了也当不认识的主体丢掉（不出主体，lead 照常）
 COLORMAPS_KIND = "colormaps"
 #: 可推荐的色图：只取 cmap 白名单（`colorscale.CMAPS`，前端离线表同一份）里感知均匀或常用发散的；jet / turbo / hot 这类不推荐的不在内
@@ -72,10 +72,10 @@ def _why(it: dict) -> str:
 
 
 def colormaps_enabled() -> bool:
-    """色带这一种结构块的开关（`ai.answer_blocks.colormaps`，默认关、只认布尔 True；每次现读配置）。"""
+    """色带这一种结构块的开关（`ai.answer_blocks.colormaps`）：12-21 起**默认开**（维护者「都可以开始做」），只有显式 `False` 才关；每次现读配置。"""
     ai = config.load().get("ai")
     blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
-    return isinstance(blocks, dict) and blocks.get("colormaps") is True
+    return not (isinstance(blocks, dict) and blocks.get("colormaps") is False)
 
 
 def _colormaps(raw: object, dropped: list[str]) -> list[dict]:

@@ -302,3 +302,16 @@ def test_palette_item_detail_is_merged_into_why():
     )
     assert out["main"]["items"][0]["why"] == "色盲友好；蓝橙绿分明"
     assert "蓝橙绿分明" in md
+
+
+def test_colormaps_switch_is_on_unless_explicitly_false(monkeypatch):
+    """12-21 起色带默认开：只有 `ai.answer_blocks.colormaps = false` 才关。"""
+    for blocks, want in (
+        (None, True),
+        ({}, True),
+        ({"colormaps": "false"}, True),
+        ({"colormaps": False}, False),
+    ):
+        cfg = {"ai": {} if blocks is None else {"answer_blocks": blocks}}
+        monkeypatch.setattr(ab.config, "load", lambda cfg=cfg: cfg)
+        assert ab.colormaps_enabled() is want
