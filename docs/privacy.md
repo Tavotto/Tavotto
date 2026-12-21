@@ -850,15 +850,15 @@ the plan step has said so.
 * **Drawing.** While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.
 * **Reference replication.** “Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else.
 
-## Licence activation and Pro account
+## License activation and Pro account
 
-When you activate Pro, Tavotto sends your activation code or licence number to `license.tavotto.cn`, together with a public key generated on this device and a signed timestamp. The device's private key never leaves your computer. The server returns a signed licence that Tavotto checks locally.
+When you activate Pro, Tavotto sends your activation code or license number to `license.tavotto.cn`, together with a public key generated on this device and a signed timestamp. The device's private key never leaves your computer. The server returns a signed license that Tavotto checks locally.
 
-While a licence is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the licence expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the licence has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
+While a license is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the license expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the license has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
 
-When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. When you choose to manage automatic renewal, it sends your licence number and interface language to open the payment provider's management page. Payment itself is handled by the payment provider, not by Tavotto.
+When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. When you choose to manage automatic renewal, it sends your license number and interface language to open the payment provider's management page. Payment itself is handled by the payment provider, not by Tavotto.
 
-After a licence is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
+After a license is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
 
 Founding member plate name: only after you tick "Show this name on the website's support page" does the app send the name on your plate to the license service, to be shown publicly on the website's support page; unticking it deletes the name from the server.
 
