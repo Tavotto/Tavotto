@@ -276,6 +276,7 @@ export function PrepareThread() {
         {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.fields?.length ? (
           <div data-prepare-ask className="px-3.5 pb-1 pt-1">
             <AskForm
+              key={`${sess.sid}:${r.n}`}
               fields={r.ai.filter((m) => m.role === 'question').at(-1)!.fields!}
               say=""
               onSay={choosing || !available || drawing || budgetOut ? undefined : (t) => void choose(t)}

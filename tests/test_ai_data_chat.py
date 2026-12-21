@@ -173,6 +173,21 @@ def test_a_form_question_carries_its_fields(proj):
     }
 
 
+def test_a_form_question_is_replayed_to_the_model_with_options_and_preselection(proj):
+    """用户用普通输入框答表单（「按默认」「都选第二个」）：下一轮首条消息要带着当时的表单。"""
+    fields = [
+        {"label": "文件", "options": ["a.csv", "b.csv"]},
+        {"label": "误差", "options": ["SD", "SEM"], "initial": "SEM"},
+    ]
+    ask = {"tool_calls": [{"name": "ask_user", "args": {"question": "先定两件事", "fields": fields}}]}
+    job = start(proj, Recording([ask]), text="画一下")
+    model = Recording([PROPOSE_B])
+    chat.SESSIONS.reply(job.sid, SCOPE, "按默认", model=model)
+    first = model.first[0]
+    assert "文件: a.csv | b.csv" in first and "误差: SD | SEM [preselected: SEM]" in first
+    assert "按默认" in first
+
+
 def test_text_only_is_an_answer_the_user_can_reply_to(proj):
     job = start(proj, Recording([{"text": "这里没有时间列，没法画随时间的变化。"}]))
     view = chat.SESSIONS.public(job)
