@@ -1024,7 +1024,9 @@ def evidence(script_path: str | os.PathLike, project_root: str | os.PathLike) ->
     }
 
 
-def _glob_matches(base: Path, probe: dict, root: Path, budget: list[int]) -> dict[str, tuple] | None:
+def _glob_matches(
+    base: Path, probe: dict, root: Path, budget: list[int]
+) -> dict[str, tuple] | None:
     """一个 glob 探路目标在 `base` 下命中的全部项目内条目 `{相对路径: (大小, sha1) | None}`；判不出 / 太多回 None。"""
     found: list[str] = []
     verdict = _glob_hit(
@@ -1061,7 +1063,9 @@ def _probe_sets_differ(
     """
     in_parent = set(candidates[CANDIDATE_SCRIPT_PARENT]["probes"]["found"])
     in_root = set(candidates[CANDIDATE_PROJECT_ROOT]["probes"]["found"])
-    both = [p for p in probes if p != _LIST_CWD and p["target"] in in_parent and p["target"] in in_root]
+    both = [
+        p for p in probes if p != _LIST_CWD and p["target"] in in_parent and p["target"] in in_root
+    ]
     if not both or any(p["kind"] != "glob" for p in both):
         return False
     for probe in both:

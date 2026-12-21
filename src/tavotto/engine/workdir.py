@@ -166,7 +166,13 @@ def adopt_probe_tiebreak(figures_dir: str | Path) -> bool:
         return False
     config.set_project_settings(
         str(Path(figures_dir)),
-        {EVIDENCE_KEY: {"mode": MODE_PROJECT, "at": time.time(), "reason": IMPLIED_BY_PROBE_TIEBREAK}},
+        {
+            EVIDENCE_KEY: {
+                "mode": MODE_PROJECT,
+                "at": time.time(),
+                "reason": IMPLIED_BY_PROBE_TIEBREAK,
+            }
+        },
     )
     return True
 

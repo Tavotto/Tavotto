@@ -464,7 +464,9 @@ GROWTH = "import glob\nfor n in glob.glob('*.csv'):\n    open(n).read()\n"
 def _data_elsewhere(tmp_path: Path) -> Path:
     """夜跑 data-elsewhere 的形状：脚本旁边是它的数据，项目根另有一份无关的 csv。"""
     return _project(
-        tmp_path, GROWTH, {"s/growth_od600.csv": "hour,od600\n0,0.05\n", "原始数据.csv": "t,v\n0,1\n"}
+        tmp_path,
+        GROWTH,
+        {"s/growth_od600.csv": "hour,od600\n0,0.05\n", "原始数据.csv": "t,v\n0,1\n"},
     )
 
 
@@ -516,7 +518,11 @@ def test_the_tie_break_grant_is_absorbable_by_the_preparation_plan(tmp_path):
     from tavotto.engine import preparation
 
     root = _data_elsewhere(tmp_path)
-    zero = {"cwd_write": {"granted": False, "granted_at": None, "mode": None}, "decided": False, "implied_by": None}
+    zero = {
+        "cwd_write": {"granted": False, "granted_at": None, "mode": None},
+        "decided": False,
+        "implied_by": None,
+    }
     workdir.resolve_mode(root, "s/fig.py")
     derived = workdir.grant_for(root)
     assert preparation.implied_grant_absorbable(str(root), zero, derived)
