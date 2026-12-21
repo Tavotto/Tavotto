@@ -172,11 +172,10 @@ import unicodedata
 import weakref
 
 if __package__:
-    from . import axestraversal, patchspec, sysmem
+    from . import axestraversal, patchspec
 else:
     import axestraversal
     import patchspec
-    import sysmem
 
 __all__ = [
     "savefig_stem",
@@ -1223,8 +1222,41 @@ _FALLBACK_TOTAL_MEMORY = 8 * 1024**3
 _FORMAT_MAX_SIDE = {"webp": 16383, "jpg": 65500, "jpeg": 65500}
 
 
+def _total_memory_bytes() -> int | None:
+    """物理内存总量；读不到回 None。纯标准库、不起子进程，就地写在这里：本模块在 worker / bridge /
+    浏览器里都当顶层模块平铺 import，多依赖一个引擎模块就要同步打包清单（可用量那份在 `sysmem`，给 pool 用）。
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                return None
+            got = int(status.ullTotalPhys)
+        else:
+            got = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+    except Exception:  # noqa: BLE001 - 读不到内存绝不能影响出图，调用方回落到默认值
+        return None
+    return got if got > 0 else None
+
+
 def _memory_pixel_budget(fmt: str) -> int:
-    total = sysmem.total_memory_bytes() or _FALLBACK_TOTAL_MEMORY
+    total = _total_memory_bytes() or _FALLBACK_TOTAL_MEMORY
     per_px = _PEAK_BYTES_PER_PIXEL.get(fmt, _DEFAULT_PEAK_BYTES_PER_PIXEL)
     return int(total * _MEMORY_SHARE) // per_px
 

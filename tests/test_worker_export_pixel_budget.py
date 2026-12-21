@@ -150,25 +150,21 @@ def test_budget_follows_machine_memory_not_a_fixed_pixel_count(monkeypatch):
 
     预算 = 物理内存总量的一半 ÷ 每像素峰值字节：8 GB 的电脑 PNG 也有 10 亿像素以上。
     """
-    from tavotto.engine import sysmem
-
-    monkeypatch.setattr(sysmem, "total_memory_bytes", lambda: 8 * GIB)
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 8 * GIB)
     figcapture.check_export_raster("png", 12934, 8050)
     assert figcapture.export_raster_budget("png", 12934, 8050) == 4 * GIB // 4
     # 经 Pillow 转换的格式每像素按 8 字节算
     assert figcapture.export_raster_budget("jpg", 100, 100) == 4 * GIB // 8
-    monkeypatch.setattr(sysmem, "total_memory_bytes", lambda: 32 * GIB)
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 32 * GIB)
     assert figcapture.export_raster_budget("png", 100, 100) == 16 * GIB // 4
     # 读不到总量按 8 GB 算，不是放开也不是拒绝
-    monkeypatch.setattr(sysmem, "total_memory_bytes", lambda: None)
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: None)
     assert figcapture.export_raster_budget("png", 100, 100) == 4 * GIB // 4
 
 
 def test_format_side_limits_fold_into_an_equivalent_pixel_budget(monkeypatch):
     """WebP 边长上限 16383：超了就报，等效预算让界面按像素平方缩 dpi 后最长边落进限内。"""
-    from tavotto.engine import sysmem
-
-    monkeypatch.setattr(sysmem, "total_memory_bytes", lambda: 64 * GIB)
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 64 * GIB)
     figcapture.check_export_raster("webp", 16383, 9000)
     with pytest.raises(figcapture.ExportRasterTooLarge) as err:
         figcapture.check_export_raster("webp", 20000, 10000)
