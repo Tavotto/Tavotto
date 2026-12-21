@@ -1,4 +1,5 @@
-import { defineConfig, devices } from '@playwright/test'
+import { devices } from '@playwright/test'
+import { defineConfig, inCI } from './e2e/playwrightConfig'
 
 /**
  * 「黄金路径」端到端：用真实浏览器操作真实界面，打的是**打包后的应用**。
@@ -28,9 +29,9 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false, // 端口与临时目录都是真实资源，串行更好排查
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  retries: inCI ? 1 : 0,
   reporter: [
-    ...(process.env.CI
+    ...(inCI
       ? ([['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]] as const)
       : ([['list']] as const)),
     // 功能登记表（ADR 0097）：posix-e2e 设了它就多写一份 JSON 报告，下一步
@@ -63,9 +64,8 @@ export default defineConfig({
       // twin-axes-pick 进这条腿的理由与上面同源：⌥ 点击轮换（issue #216）唯一
       // 没被量到的维度就是「另一个引擎里 altKey 到不到得了命中层」，那只有
       // 换引擎跑才回答得了。这一腿在 merge_group / full-ci 上真会执行
-      // （ci.yml 的 windows-exe-smoke 第 2 片：`playwright install chromium webkit` +
-      // `pnpm e2e --project=webkit --project=chromium-en`；第 1 片只跑 chromium。CI03c 起
-      // 按 project 分两台机器，project 集合与 ci.yml 的 matrix 由
+      // （ci.yml 的 windows-exe-smoke 单独一片执行 `pnpm e2e --project=webkit`）。
+      // 本机只选 chromium，CI 的完整 project 集合与 ci.yml 的 matrix 由
       // tests/test_merge_queue_workflows.py::TestPlaywrightShards 对拍，加 / 删 / 改名
       // 一个 project 就要回去改那张 matrix）。
       testMatch: [
