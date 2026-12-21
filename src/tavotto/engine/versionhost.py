@@ -407,8 +407,8 @@ def preview_reply(plan: dict, layout: str) -> dict:
     question = (
         f"要把「{layout}」恢复到版本「{v['name']}」（{_when(v['ts'])}）吗？{scope}"
         f"（对象 {objs['now']} → {objs['after']}{figs}）。"
-        "换之前会先把现在的内容存成「恢复前」版本，恢复后也能一步撤销。"
-        f"{brand.PRODUCT_NAME} 窗口里还没自动保存的改动不在其中，窗口保存时会提示文件被改动，由你选保留哪边。"
+        "恢复前会自动保存当前内容为「恢复前」版本，恢复后可一步撤销。"
+        f"{brand.PRODUCT_NAME} 窗口中尚未保存的改动不包含在内，窗口保存时会提示你选择保留哪一份。"
     )
     return {
         "status": STATUS_CONFIRM,
@@ -418,7 +418,7 @@ def preview_reply(plan: dict, layout: str) -> dict:
         "next": {
             "action": "ask_user",
             "question": question,
-            "options": ["同意，恢复到这一版", "不恢复"],
+            "options": ["恢复到这一版", "暂不恢复"],
         },
         "how": "用户同意后，用同一个 version_id 带 base_revision、echo_digest 与 explicit_confirm=true 再调一次才会执行；"
         "排版在这期间被改过会被拒绝并要求重新预览。用户不同意就不要恢复，也不要替用户点头。",
