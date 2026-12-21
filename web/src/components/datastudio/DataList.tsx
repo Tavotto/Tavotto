@@ -166,11 +166,17 @@ export function DataList({
   }
   /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
   const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
+  /** 文件夹行的右键菜单（只有「全部加入选择」一项，m5） */
+  const [dirCtx, setDirCtx] = useState<{ node: Extract<Node, { kind: 'dir' }>; at: { x: number; y: number } } | null>(null)
   // 右栏正显示「已选 N 个文件」：浮动小清单不再重复那一组按钮（作图中 / 有失败时照旧由它报进度、给重试）
   const selectionPanel = useSelectionPanelShown()
   const openCtx = (e: MouseEvent, r: DataRow) => {
     e.preventDefault()
     setCtx({ row: r, at: { x: e.clientX, y: e.clientY } })
+  }
+  const openDirCtx = (e: MouseEvent, node: Extract<Node, { kind: 'dir' }>) => {
+    e.preventDefault()
+    setDirCtx({ node, at: { x: e.clientX, y: e.clientY } })
   }
   /** 键盘开菜单：贴着这一行的左下角 */
   const ctxKey = (e: KeyboardEvent<HTMLElement>, r: DataRow): boolean => {
@@ -391,6 +397,30 @@ export function DataList({
     )
   }
 
+  /** 一个文件夹（含子文件夹，不论展开与否）里还能加进选择的行：能出图（`canPick`，与点选同一条）、不是这一批自己的行、还没在选择里 */
+  const addableIn = (n: Node): DataRow[] => {
+    if (n.kind === 'dir') return n.children.flatMap(addableIn)
+    return n.file.rows.filter((r) => isTable(r) && !locked(r) && !multi?.selected.has(tableKey(r.ref)))
+  }
+  /** 全部加入选择：与逐行「加入选择」同一套多选；选择还是空的、又开着文件夹外一份可选的数据时，开着的那份一起带上 */
+  const addAllIn = (node: Extract<Node, { kind: 'dir' }>) => {
+    if (!multi) return
+    const rowsToAdd = addableIn(node)
+    if (!rowsToAdd.length) return
+    if (multi.selected.size === 0 && selected && !rowsToAdd.some((r) => sameTable(r.ref, selected))) {
+      const open = rows.flatMap((f) => f.rows).find((x) => sameTable(x.ref, selected))
+      if (open && isTable(open) && !locked(open)) multi.onToggle(open.ref)
+    }
+    for (const r of rowsToAdd) multi.onToggle(r.ref)
+  }
+  const dirMenu = (node: Extract<Node, { kind: 'dir' }>, at: { x: number; y: number }) => (
+    <PointMenu open onOpenChange={(o) => !o && setDirCtx(null)} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={144} data-studio-dir-menu>
+      <MenuItem data-studio-dir-menu-add-all disabled={addableIn(node).length === 0} onSelect={() => addAllIn(node)}>
+        {t('dataFigureV2.list.menu.addAll')}
+      </MenuItem>
+    </PointMenu>
+  )
+
   const renderNode = (n: Node, parentKey: string, i: number): React.ReactNode => {
     const st = stagger(parentKey, i)
     if (n.kind === 'dir') {
@@ -411,6 +441,7 @@ export function DataList({
               data-studio-expanded={open}
               title={label}
               onClick={() => toggle(key, open)}
+              onContextMenu={multi ? (e) => openDirCtx(e, n) : undefined}
               onKeyDown={(e) => onKeyDown(e, () => toggle(key, open), (o) => toggle(key, o))}
               className={cn(rowShell(false), st.className)}
               style={{ paddingLeft: 8 + n.depth * 12, ...st.style }}
@@ -573,6 +604,7 @@ export function DataList({
     </ul>
     {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} hidden={!!ctx || selectionPanel} />}
     {ctx && rowMenu(ctx.row, ctx.at)}
+    {dirCtx && dirMenu(dirCtx.node, dirCtx.at)}
     </div>
   )
 }
