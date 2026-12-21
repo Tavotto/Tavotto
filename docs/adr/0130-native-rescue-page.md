@@ -78,6 +78,7 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 ① 清单本身不在、但同目录可执行文件与 `_internal` 都在 → `install_check` 判 `missing`（正式安装包都带清单；没有引擎的目录如开发构建仍是 `unknown`；清单在却读不了仍是 `unknown`）；
 ② 核对为 `unknown`、握手前退出、阶段仍是 `interpreter`（入口刚开始，只读包内文件）、细节是 Tavotto 自家模块抛的 `FileNotFoundError` → `reinstall_reason` 为 `missing`
 （`rescue::own_file_lost`）。阶段过了导入期、模块不是 Tavotto 的、或核对为 `intact` 时都不放行：读的可能是用户文件，或重装修不好。
+系统策略拦截（`startup_error = os_policy`）先于安装核对：无论核对结论是什么都不放行重装、仍给 `policy` 正文（#3163 评审：清单丢失不能把「联系管理员」换成「重新安装」）。
 
 ### 四、重新尝试 = 重启整个应用
 

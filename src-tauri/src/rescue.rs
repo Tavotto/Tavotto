@@ -280,6 +280,9 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
     match info.code {
         c if c == code::SIDECAR_NOT_FOUND => Some(REASON_MISSING),
         c if c == code::SIDECAR_SPAWN_FAILED => Some(REASON_BLOCKED),
+        // 系统策略拦截（os_policy，winerror 4551 / 1260：文件在、被拒绝装载）先于安装核对：重装同一个版本解除不了策略，
+        // 清单丢失 / 有文件缺都不能把「联系管理员」那句换成「重新安装」（#3163 评审）
+        c if install_check_applies(c) && blocked_by_policy(info) => None,
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
             Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
@@ -293,6 +296,11 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
         },
         _ => None,
     }
+}
+
+fn blocked_by_policy(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_error::OS_POLICY;
+    startup_error_applies(info.code) && info.startup_error == Some(OS_POLICY)
 }
 
 /// 握手前退出、还在最早的 `interpreter` 阶段（只读包内文件），且是 Tavotto 自家模块抛的 `FileNotFoundError`：
@@ -854,6 +862,12 @@ mod tests {
             startup_hint(&exited(Some(UNKNOWN), Some(OS_POLICY), Some(1))),
             Some(HINT_POLICY)
         );
+        // 策略拦截先于安装核对：清单丢失（判 missing）或别的核对结论都不换成「重新安装」（#3163 评审）
+        for check in [MISSING, UNKNOWN, INTACT] {
+            let f = exited(Some(check), Some(OS_POLICY), Some(1));
+            assert_eq!(reinstall_reason(&f), None, "{check}");
+            assert_eq!(startup_hint(&f), Some(HINT_POLICY), "{check}");
+        }
         assert_eq!(
             startup_hint(&exited(Some(INTACT), Some(NONE), Some(1))),
             Some(HINT_KILLED)
