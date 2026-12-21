@@ -381,6 +381,9 @@ Text 里存的是通用族名（`serif`），matplotlib 到画的时候才按**�
   解析到的族名——matplotlib 一个通用族只解析成**一个**字体，整张列表展开反而多出终端没有的回退。解析不出来 / `usetex` /
   `fname` 锁字体文件的 Text 不动；`findobj` 够不着的刻度模板（`Axis.majorTicks[0]` / `minorTicks[0]`，新刻度从它拷字体）也钉，
   必要时在快照的字体 rcParams 下造出来。钉过的 `get_fontfamily()[0]` 是具体名：预检的 `font-family-substituted` 按它判，这是真话。
+* 从 `findfont` 的结果查登记族名时，文件和字体集的面都要相同。路径可能经过虚拟环境的目录别名，
+  字符串不相等时核对文件身份。面索引分别经 `facemetadata.font_face_index` 和 `facemetadata.entry_face_index`
+  读取。没有匹配项就保留原设置，不能拿集合里别的面代替。
 * 已知没管：`mathtext.*` / 字号名（`medium`）等同样画的时候才读 rcParams 的东西；`tick_params(labelfontfamily=<通用名>)` 存进轴的 kw。
 
 ## 同一路径多个写入者（Compatibility Guardian G2）

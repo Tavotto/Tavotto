@@ -172,9 +172,10 @@ import unicodedata
 import weakref
 
 if __package__:
-    from . import axestraversal, patchspec
+    from . import axestraversal, facemetadata, patchspec
 else:
     import axestraversal
+    import facemetadata
     import patchspec
 
 __all__ = [
@@ -2943,14 +2944,30 @@ def _font_entry_name(path) -> str | None:
     """`findfont` 给的字体文件对应的 matplotlib 族名（`fontManager` 里登记的那个，不是 FreeType 读的）。"""
     from matplotlib import font_manager
 
-    index = getattr(path, "face_index", 0) or 0
-    hit = None
-    for entry in font_manager.fontManager.ttflist:
-        if entry.fname == path:
-            hit = entry.name
-            if (getattr(entry.fname, "face_index", 0) or 0) == index:
-                break
-    return str(hit) if hit else None
+    index = facemetadata.font_face_index(path)
+    entries = font_manager.fontManager.ttflist
+    for entry in entries:
+        if entry.fname == path and facemetadata.entry_face_index(entry) == index:
+            return str(entry.name) if entry.name else None
+
+    # findfont 返回 realpath，注册表可能保留 venv 目录别名。先查同名，再查改了名的链接。
+    # 同名不能证明文件相同，同一文件也不能代替集合中另一张脸。
+    try:
+        target = os.stat(path)
+    except OSError:
+        return None
+    basename = os.path.normcase(os.path.basename(path))
+    for entry in sorted(
+        entries, key=lambda e: os.path.normcase(os.path.basename(e.fname)) != basename
+    ):
+        if facemetadata.entry_face_index(entry) != index:
+            continue
+        try:
+            if os.path.samestat(target, os.stat(entry.fname)):
+                return str(entry.name) if entry.name else None
+        except OSError:
+            continue
+    return None
 
 
 def pin_generic_font_families(fig) -> int:
