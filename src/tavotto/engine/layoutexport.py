@@ -44,7 +44,27 @@ _UNSUPPORTED_PANEL_KEYS = tuple(
     if k != "figureSnapshot"
 )
 
-_RASTER_SUFFIX = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+
+def static_kind(panel: dict) -> str:
+    """没有脚本、没有 override 的磁盘子图在预检里的 kind（`raster` / `pdf`）。
+
+    严格同源对：前端 `web/src/lib/exportRoute.ts legacyEmbedsDiskBitmap`——文件种类走 `exportroute.panel_file_kind`
+    （不再自己数后缀），引用了历史快照的面板由归档出图、不嵌磁盘位图。向量 `tests/golden/layout_spec_vectors.json`。"""
+    from . import exportroute, svgstore
+
+    if panel.get("figureOrigin") is not None:
+        return "pdf"
+    if panel.get("figureSnapshot") is not None:
+        try:
+            svgstore.validate_reference(panel.get("figureSnapshot"))
+            return "pdf"
+        except ValueError:
+            pass
+    return (
+        "raster"
+        if exportroute.panel_file_kind(str(panel.get("fileId") or "")) == exportroute.KIND_RASTER
+        else "pdf"
+    )
 
 
 class LayoutExportError(Exception):
@@ -107,7 +127,7 @@ def classify_panels(
                 except rc_sources.SourceError as exc:
                     out.append(PanelPlan(pid, fid, name, "refused", why=exc.code))
                     continue
-                kind = "raster" if fid.lower().endswith(_RASTER_SUFFIX) else "pdf"
+                kind = static_kind(o)
                 out.append(PanelPlan(pid, fid, name, "static", kind=kind))
             else:
                 out.append(PanelPlan(pid, fid, name, "refused", why=why))
