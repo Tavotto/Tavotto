@@ -79,8 +79,9 @@ function sourceProject(root: string, tightLayout: boolean, legend = false, editA
   writeFileSync(path.join(figures, 'tavotto_registry.json'), JSON.stringify({
     scripts: { 'figure.py': { entry: 'main', cost: 'light', stems: ['same'] } },
   }, null, 1))
-  // Generate both originals with the scientific worker, never the Flask-only interpreter.
-  execFileSync(workerPython(), ['-c', 'import figure; figure.main()'], {
+  // The bundled Windows interpreter isolates sys.path from cwd. Run the fixture by
+  // its actual path so both originals still use the same interpreter as the worker.
+  execFileSync(workerPython(), ['-c', 'import runpy, sys; runpy.run_path(sys.argv[1])["main"]()', path.join(figures, 'figure.py')], {
     cwd: figures, timeout: 120_000,
     env: {
       ...process.env, MPLCONFIGDIR: path.join(root, 'mplconfig'), XDG_CACHE_HOME: cache,
