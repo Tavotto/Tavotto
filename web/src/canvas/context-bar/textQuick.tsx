@@ -73,6 +73,7 @@ export function TextQuickControls({
           unit={size.unit}
           title={translate('textControls.size', { ns: 'inspector' })}
           dataProp="sizePt"
+          commitOnIdle
           onChange={(v) => a.write('sizePt', v)}
           onScrubStart={a.beginGesture}
           onScrubEnd={a.endGesture}
