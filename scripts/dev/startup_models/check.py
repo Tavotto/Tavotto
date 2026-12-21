@@ -332,6 +332,39 @@ def cases():
     ]:
         yield "PreviewRead", tag, base | change, inv, "Settled", result
     base = dict(
+        Consent=True,
+        CheckIntent=True,
+        CheckCancel=True,
+        CheckView=True,
+        CheckProject=True,
+        CheckContent=True,
+        CheckIndex=True,
+        CheckQueue=True,
+        CheckInstall=True,
+        ReviewAgain=True,
+        ClearRetired=True,
+        KeepCurrent=True,
+        Bounded=True,
+    )
+    inv = "Authorized Selected Withdrawn Checked CheckAfterRead CheckAfterQueue ResourceOwner OnScreen NeedsClick"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("ignored-cancel", dict(Consent=False), "Authorized"),
+        ("late-after-stop", dict(CheckCancel=False), "Withdrawn"),
+        ("stale-approval", dict(CheckIntent=False), "Selected"),
+        ("reused-project", dict(CheckView=False), "CheckAfterRead"),
+        ("same-name", dict(CheckProject=False), "Checked"),
+        ("changed-layout", dict(CheckContent=False), "Checked"),
+        ("reassigned", dict(CheckIndex=False), "Checked"),
+        ("switch-after-edit", dict(CheckQueue=False), "CheckAfterQueue"),
+        ("missing-layout", dict(CheckInstall=False), "OnScreen"),
+        ("auto-start", dict(ReviewAgain=False), "NeedsClick"),
+        ("stranded-read", dict(ClearRetired=False), "ResourceOwner"),
+        ("late-cleanup", dict(KeepCurrent=False), "ResourceOwner"),
+        ("silent-peer", dict(Bounded=False), "Drained"),
+    ]:
+        yield "ExportReview", tag, base | change, inv, "Drained", result
+    base = dict(
         MaxSends=3,
         MaxSwitches=2,
         RejectIncomplete=True,
