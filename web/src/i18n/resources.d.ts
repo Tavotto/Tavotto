@@ -7577,6 +7577,7 @@ export default interface Resources {
       "xscale": "X 轴缩放",
       "ylim": "Y 范围",
       "yscale": "Y 轴缩放",
+      "zlim": "Z 范围",
       "zorder": "堆叠层级"
     },
     "propByRole": {

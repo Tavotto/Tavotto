@@ -174,7 +174,7 @@ _RESHAPES_AXES = ("size_mm", "frame", "position", "orientation", "extend")
 #: 几何键留作重放时它们也留给重放（`_translate` 的 `places_by_geometry`），否则重放再改几何，点就离开用户放的位置
 _PLACED_BY_FRACTION = ("pos_frac", "loc_frac", "endpoints_frac")
 #: 引擎里和 `_PLACED_BY_FRACTION` 同在 `_RANK_REST` 档、会改变数据坐标 ↔ 屏幕换算的键（`_apply_rank` 里没有单列的）
-_MOVES_COORDS = ("xlim", "ylim", "invert_x", "invert_y")
+_MOVES_COORDS = ("xlim", "ylim", "zlim", "invert_x", "invert_y")
 _TICK_MODEL = (
     "major_mode",
     "major_step",
@@ -242,6 +242,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("artist", "zorder"): "{o}.set_zorder({v})",
     ("axes", "xlim"): "{o}.set_xlim({x})",
     ("axes", "ylim"): "{o}.set_ylim({x})",
+    ("axes", "zlim"): "{o}.set_zlim({x})",  # 只有 3D 轴的 manifest 发这条
     ("axes", "xscale"): "{o}.set_xscale({v})",
     ("axes", "yscale"): "{o}.set_yscale({v})",
     ("axes", "invert_x"): "{o}.xaxis.set_inverted({v})",

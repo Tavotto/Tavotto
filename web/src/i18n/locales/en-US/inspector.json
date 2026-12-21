@@ -992,6 +992,7 @@
     "xscale": "X scale",
     "ylim": "Y range",
     "yscale": "Y scale",
+    "zlim": "Z range",
     "zorder": "Stacking order",
     "loc_anchor": "Anchor",
     "title": "Title"
