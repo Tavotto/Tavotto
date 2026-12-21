@@ -265,11 +265,11 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
     <>
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
       <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-base leading-[18px]">{title}</span>
-          {/* 建议档：标题右侧一枚中性徽章，标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-base leading-[18px]">{title}</span>
+          {/* 建议档：第一行右端一枚中性圆角矩形徽章（各行右对齐），标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
           {domainText && (
-            <Badge data-problem-domain={domain} tone="neutral">
+            <Badge data-problem-domain={domain} tone="neutral" className="rounded-md">
               {domainText}
             </Badge>
           )}
