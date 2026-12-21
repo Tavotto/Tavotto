@@ -10,11 +10,14 @@ WebView2 的远程调试端口由 HKLM 策略 `AdditionalBrowserArguments`（值
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import subprocess
 import time
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 import _win32 as w
@@ -55,6 +58,37 @@ def cdp_version(port: int, timeout: float = 2.0) -> dict | None:
         return None
 
 
+def _page_phase(port: int, timeout: float) -> str:
+    """The browser endpoint can be live while the window still has no renderer.
+
+    /json/list describes the pages. Retain only a closed phase name. Titles,
+    URLs, and the debugger address may contain private startup data.
+    """
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=timeout) as r:
+            targets = json.loads(r.read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return "unavailable"
+    if not isinstance(targets, list):
+        return "invalid"
+    pages = [t for t in targets if isinstance(t, dict) and t.get("type") == "page"]
+    if len(pages) != 1:
+        return "multiple" if pages else "empty"
+    page = pages[0]
+    debugger = page.get("webSocketDebuggerUrl")
+    if not isinstance(debugger, str) or not debugger.strip():
+        return "not-debuggable"
+    try:
+        url = urllib.parse.urlsplit(str(page.get("url", "")))
+        if url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and url.path == "/":
+            return "app"
+        if url.scheme in ("http", "https") and url.hostname == "tauri.localhost":
+            return {"/error.html": "rescue", "/splash.html": "splash"}.get(url.path, "other")
+    except ValueError:
+        return "invalid"
+    return "other"
+
+
 class DesktopApp:
     """一个被测实例。用例之间不共用：每条用例自己起、自己关，失败时 `stop()` 兜底强杀。"""
 
@@ -69,6 +103,7 @@ class DesktopApp:
         #: 本实例的子进程（sidecar / WebView2），按**句柄**持有：PID 会被复用，陈旧 PID 绝不拿来杀
         self.tree: list[w.ProcHandle] = []
         self.driver: Driver | None = None
+        self.attachments: list[dict] = []
         #: 反证用（conftest 的 TAVOTTO_DW_INJECT_JS）：每次界面就绪后注进页面
         self.inject_js: str | None = None
         #: 这条用例还没起过应用：第一次起来时先清掉 WebView2 里这个 origin 的本机存储（见 `launch`）
@@ -103,7 +138,9 @@ class DesktopApp:
 
     # ---------------------------------------------------------------- 起
 
-    def launch_to_window(self, *args: str, timeout: float = 120.0) -> Driver:
+    def launch_to_window(
+        self, *args: str, timeout: float = 120.0, allow_splash: bool = True
+    ) -> Driver:
         """Attach to our new shell even if it has not reached the editor yet."""
         assert self.proc is None or self.proc.poll() is not None, "上一个实例还活着"
         others = self.foreign_shells()
@@ -120,7 +157,7 @@ class DesktopApp:
         deadline = time.monotonic() + timeout
 
         # ① 壳的主窗口（按 pid 过滤：只认这次起的这个进程）
-        while self.window() is None:
+        while (window := self.window()) is None:
             if self.proc.poll() is not None:
                 raise AssertionError(f"壳自己退了（退出码 {self.proc.returncode}），连窗口都没建")
             if time.monotonic() > deadline:
@@ -129,21 +166,65 @@ class DesktopApp:
 
         self.window_seen_ns = time.perf_counter_ns()
 
-        # ② WebView2 的调试端点（策略打开的那个端口）
-        while cdp_version(self.port) is None:
-            if self.proc.poll() is not None:
-                raise AssertionError(f"壳在 WebView2 起来之前退了（退出码 {self.proc.returncode}）")
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"{self.port} 上一直没有 WebView2 调试端点（HKLM 策略没生效？）")
-            time.sleep(0.25)
+        proc = self.proc
+        return self._attach(window, deadline, lambda: proc.poll() is None, allow_splash)
 
-        # ③ 只附着。安装或救援页没有 sidecar 源，不要清它的存储或刷新它。
-        self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
-        return self.driver
+    def _attach(
+        self,
+        window: w.Window,
+        deadline: float,
+        active: Callable[[], bool],
+        allow_splash: bool = False,
+    ) -> Driver:
+        """Observe navigation before the one and only session creation attempt."""
+        pid, hwnd = window.pid, window.hwnd
+        trace = {"early": allow_splash, "status": "discovery", "phase": "unseen", "probes": 0}
+        self.attachments.append(trace)
+
+        def same_window() -> bool:
+            return active() and any(
+                win.hwnd == hwnd and win.cls == SHELL_WINDOW_CLASS and win.visible
+                for win in w.top_windows({pid})
+            )
+
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                trace["status"] = "timeout"
+                raise TimeoutError(f"WebView2 没有可附着的页面（{trace}）")
+            if not active():
+                trace["status"] = "exited"
+                raise AssertionError("附着前壳进程已退出")
+            phase = _page_phase(self.port, min(2.0, remaining))
+            trace["probes"] += 1
+            if phase != trace["phase"]:
+                print(f"WebView2 discovery: {phase} (probe {trace['probes']})")
+                trace["phase"] = phase
+            # Recheck ownership after the blocking read, including on restarts.
+            if not same_window():
+                trace["status"] = "window_lost"
+                raise AssertionError("附着前原窗口已退出或替换")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                continue
+            if phase in ("app", "rescue") or (allow_splash and phase == "splash"):
+                # Do not replay a failed POST. In particular, a real renderer
+                # crash must still fail the run, even if another page appears.
+                trace["status"] = "attaching"
+                self.driver = Driver(
+                    self.driver_url, f"127.0.0.1:{self.port}", attach_timeout=remaining
+                )
+                if not same_window():
+                    trace["status"] = "window_lost"
+                    self._detach()
+                    raise AssertionError("建立会话时原窗口已退出或替换")
+                trace["status"] = "attached"
+                return self.driver
+            time.sleep(min(0.05, remaining))
 
     def launch(self, *args: str, expect: str = "project", timeout: float = 120.0) -> Driver:
         deadline = time.monotonic() + timeout
-        self.launch_to_window(*args, timeout=timeout)
+        self.launch_to_window(*args, timeout=timeout, allow_splash=False)
         self.ready(expect, timeout=max(5.0, deadline - time.monotonic()))
         # ④ 用例之间的隔离：壳把端口记在 Tauri 的 app_config_dir（#718，ADR 0108——这正是 #715 要的
         # 「origin 跨启动不变」），WebView2 的用户数据目录也是全机一份。于是本 job 里所有启动（前面装机
@@ -202,14 +283,14 @@ class DesktopApp:
                     for win in w.top_windows(children)
                     if win.visible and win.cls == SHELL_WINDOW_CLASS
                 ]
-                if len(windows) == 1 and cdp_version(self.port):
+                if len(windows) == 1:
                     break
                 if time.monotonic() >= deadline or job.active_count() == 0:
                     raise AssertionError("点击重新启动后未出现替代窗口")
                 time.sleep(0.25)
             window = windows[0]
             assert job.active_count()
-            self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
+            self._attach(window, deadline, lambda: job.active_count() > 0)
             self.ready()
             self.driver.wait_js(
                 "return document.querySelector('[data-project-switcher]')?.innerText.trim() === arguments[0]",

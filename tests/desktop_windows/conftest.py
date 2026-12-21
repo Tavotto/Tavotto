@@ -193,11 +193,15 @@ def desktop_app(request, msedgedriver):
 
 def _dump_evidence(app, name: str) -> None:
     out = os.environ.get("TAVOTTO_DW_ARTIFACTS")
-    if not out or app.driver is None:
+    if not out:
         return
     d = Path(out) / name
-    d.mkdir(parents=True, exist_ok=True)
     try:
+        d.mkdir(parents=True, exist_ok=True)
+        if app.driver is None:
+            # There is no driver to take a screenshot before session creation.
+            (d / "attach.json").write_text(json.dumps(app.attachments), encoding="utf-8")
+            return
         import base64
 
         # A rescue URL includes the native error text and paths. Keep the same
