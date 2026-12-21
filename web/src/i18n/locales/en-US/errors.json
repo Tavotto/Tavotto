@@ -414,7 +414,7 @@
     "project_copy_failed": "The copy didn’t finish: {{reason}}",
     "output_folder_read_only": "Some output files weren’t created because {{product}} doesn’t have write permission for that folder.",
     "interpreter_cache_denied": "This Python environment can’t create folders in {{product}}’s cache, so {{product}} can’t use it. Use {{product}}’s built-in Python instead.",
-    "export_raster_too_large": "At the current settings this figure would need a {{width}} × {{height}}-pixel bitmap, over the {{max_pixels}}-pixel limit, so it was not exported. Lower the export resolution or reduce the figure size and try again.",
+    "export_raster_too_large": "At the current settings this figure would need a {{width}} × {{height}}-pixel bitmap, which is more than this computer can handle, so it was not exported. Lower the export resolution or reduce the figure size and try again.",
     "script_input_stream_gone": "The event stream disconnected; reconnecting.",
     "script_input_transcript_failed": "The script-input run record could not be read or written, so this action did not complete (nothing was changed or run). Please try again.",
     "missing_input": "The script's data file can't be found: {{error}}",

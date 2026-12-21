@@ -111,6 +111,11 @@ def test_csv_samples_go_through_the_data_scan_entry_without_exception(tmp_path):
     ):
         t = adf.read_text_table(tmp_path / "data" / name, keep_rows=False).to_dict()
         assert t["status"] in {"ok", "unsure"}, (name, t)
+    # 列名行 + 裸单位行（`s,K,kPa`）认得准：新手不该看到「没认准」
+    units = adf.read_text_table(
+        tmp_path / "data" / "units_second_row.csv", keep_rows=False
+    ).to_dict()
+    assert units["status"] == "ok" and units["columns"] == 3, units
     empty = adf.read_text_table(tmp_path / "data" / "empty.csv", keep_rows=False).to_dict()
     assert empty["status"] == "unreadable", empty
 
