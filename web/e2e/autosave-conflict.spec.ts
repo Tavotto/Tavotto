@@ -525,7 +525,11 @@ test(title, async ({ app, page }, info) => {
   await waitForDocumentReady(page)
   const id = await newBlank(page)
   const slot = '/api/autosave/' + encodeURIComponent(id)
-  const saved = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === slot && r.ok())
+  // 进入文字工具时默认文案就可能写过一版。注入冲突之前要等用户实际输入的那一版落盘。
+  const saved = page.waitForResponse(r => {
+    if (r.request().method() !== 'PUT' || new URL(r.url()).pathname !== slot || !r.ok()) return false
+    return r.request().postDataJSON().canvases?.[0]?.objects?.[0]?.text === 'Keep this label'
+  })
   const stage = page.locator('[data-canvas-stage]')
   const item = stage.locator('[data-object-id] [data-text-body]').filter({ hasText: /^Keep this label$/ })
   await page.locator('[data-tool="text"]').click()
