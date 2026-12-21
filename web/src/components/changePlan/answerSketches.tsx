@@ -12,8 +12,11 @@ const ACCENT = 'var(--color-accent)'
 const DOTS = [0.62, 0.35, 0.8, 0.48, 0.55, 0.7, 0.28, 0.66, 0.42, 0.58, 0.51, 0.74]
 
 function SdSem() {
-  const mean = 60
+  // 均值、SD、SEM 都由上面这组固定点算出，画出来的误差线与散点自洽
   const ys = DOTS.map((d) => 20 + d * 80)
+  const mean = ys.reduce((a, b) => a + b, 0) / ys.length
+  const sd = Math.sqrt(ys.reduce((a, y) => a + (y - mean) ** 2, 0) / (ys.length - 1))
+  const sem = sd / Math.sqrt(ys.length)
   return (
     <svg viewBox="0 0 300 120" className="h-auto w-full" role="img" aria-label="SD / SEM" data-answer-sketch="sd-sem">
       {ys.map((y, i) => (
@@ -22,15 +25,15 @@ function SdSem() {
       <line x1={36} x2={84} y1={mean} y2={mean} stroke={INK} strokeWidth={2} />
       <text x={60} y={114} textAnchor="middle" className="type-caption" fill={INK}>{cp('answer.sketch.data')}</text>
       {/* SD：宽的一条，描述个体 */}
-      <line x1={140} x2={140} y1={mean - 32} y2={mean + 32} stroke={ACCENT} strokeWidth={2} />
-      <line x1={134} x2={146} y1={mean - 32} y2={mean - 32} stroke={ACCENT} strokeWidth={2} />
-      <line x1={134} x2={146} y1={mean + 32} y2={mean + 32} stroke={ACCENT} strokeWidth={2} />
+      <line x1={140} x2={140} y1={mean - sd} y2={mean + sd} stroke={ACCENT} strokeWidth={2} />
+      <line x1={134} x2={146} y1={mean - sd} y2={mean - sd} stroke={ACCENT} strokeWidth={2} />
+      <line x1={134} x2={146} y1={mean + sd} y2={mean + sd} stroke={ACCENT} strokeWidth={2} />
       <circle cx={140} cy={mean} r={4} fill={INK} />
       <text x={140} y={114} textAnchor="middle" className="type-caption" fill={INK}>SD</text>
       {/* SEM = SD/√n：窄的一条，描述均值 */}
-      <line x1={220} x2={220} y1={mean - 9} y2={mean + 9} stroke={ACCENT} strokeWidth={2} />
-      <line x1={214} x2={226} y1={mean - 9} y2={mean - 9} stroke={ACCENT} strokeWidth={2} />
-      <line x1={214} x2={226} y1={mean + 9} y2={mean + 9} stroke={ACCENT} strokeWidth={2} />
+      <line x1={220} x2={220} y1={mean - sem} y2={mean + sem} stroke={ACCENT} strokeWidth={2} />
+      <line x1={214} x2={226} y1={mean - sem} y2={mean - sem} stroke={ACCENT} strokeWidth={2} />
+      <line x1={214} x2={226} y1={mean + sem} y2={mean + sem} stroke={ACCENT} strokeWidth={2} />
       <circle cx={220} cy={mean} r={4} fill={INK} />
       <text x={220} y={114} textAnchor="middle" className="type-caption" fill={INK}>SEM</text>
     </svg>

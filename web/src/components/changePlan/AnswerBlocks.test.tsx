@@ -110,6 +110,9 @@ it('point (phase 2): hovering a row with a gid draws the canvas hover box only w
   act(() => rows[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
   expect(useInteractionStore.getState().hoverGid).toBeNull()
   expect(rows[1].hasAttribute('data-answer-point')).toBe(false)
+  // 键盘用户也能指：有 gid 的行可 Tab 聚焦，没有的不占 Tab 位
+  expect(rows[0].tabIndex).toBe(0)
+  expect(rows[1].hasAttribute('tabindex')).toBe(false)
   // 回答所属的图不在图内编辑：不指（别的图里同名的 gid 不该被框出来）
   useUiStore.setState({ elementPanelId: 'p2' })
   act(() => rows[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
