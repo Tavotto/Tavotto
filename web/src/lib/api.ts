@@ -1351,6 +1351,8 @@ async function readPreview<T>(
   const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
   let retryable = false
   const send: typeof fetch = async (url, init) => {
+    // 等能力协商等异步前提时，项目可能已换代。过期读取连第一次请求也不发。
+    if (init?.signal?.aborted || !session.still()) throw new DOMException('Aborted', 'AbortError')
     retryable = true
     const response = await fetch(url, init)
     retryable = response.ok
@@ -10544,32 +10546,35 @@ export const ENGINE_FEATURE_SCRIPT_ARGV = 'script-argv'
 /** 引擎没宣告所需能力时的稳定码（与后端 / MCP 桥同一个） */
 export const ENGINE_CAPABILITY_MISSING = 'engine_capability_missing'
 
-let engineFeaturesPromise: Promise<ReadonlySet<string>> | null = null
+let engineFeatures: { controller: AbortController; promise: Promise<ReadonlySet<string>> } | null = null
 
 /**
  * 引擎宣告的能力（`/api/version` 的 `features`；公开端点、不带项目）。一个标签页问一次：引擎升级后旧标签页
  * 由同一端点的 `build` 发现过期并刷新。网络失败与非 2xx 都不缓存（下次再问）；端点在、却没有 `features` = 旧引擎，一个都没有。
  */
 export function fetchEngineFeatures(): Promise<ReadonlySet<string>> {
-  engineFeaturesPromise ??= fetch(apiUrl('/api/version'), { cache: 'no-store' })
-    .then(async (res) => {
-      // 404 = 更早的引擎根本没有这个端点（旧引擎，一个特性都没有）；其余非 2xx（启动期代理 502/503 等）是
-      // 暂时失败、不是「没有特性」：reject 走下面的 catch 清掉缓存，允许重试
-      if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
-      const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
-      const list = Array.isArray(body?.features) ? body.features : []
-      return new Set(list.filter((f): f is string => typeof f === 'string'))
-    })
-    .catch((err: unknown) => {
-      engineFeaturesPromise = null
-      throw err
-    })
-  return engineFeaturesPromise
+  if (engineFeatures) return engineFeatures.promise
+  const controller = new AbortController()
+  const promise = projectFileRequest(async signal => {
+    const res = await fetch(apiUrl('/api/version'), { cache: 'no-store', signal })
+    // 404 表示旧引擎不提供能力清单，临时故障则清掉本次缓存，允许重新查询。
+    if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
+    const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
+    const list = Array.isArray(body?.features) ? body.features : []
+    return new Set(list.filter((f): f is string => typeof f === 'string'))
+  }, { owner: controller.signal, ms: BOOT_REQUEST_TIMEOUT_MS, timeout: STARTUP_PROBE_TIMEOUT }).catch((err: unknown) => {
+    if (engineFeatures?.controller === controller) engineFeatures = null
+    throw err
+  })
+  engineFeatures = { controller, promise }
+  return promise
 }
 
-/** 测试与重连用：忘掉问过的能力。 */
+/** 测试与重连用。断开旧连接下的等待者，旧回包不能再授权执行。 */
 export function resetEngineFeatures(): void {
-  engineFeaturesPromise = null
+  const previous = engineFeatures
+  engineFeatures = null
+  previous?.controller.abort()
 }
 
 /**
@@ -10578,7 +10583,10 @@ export function resetEngineFeatures(): void {
  * 一次请求都不发（绝不先「试一次无参数」）。
  */
 async function requireEngineFeature(feature: string): Promise<void> {
-  if ((await fetchEngineFeatures()).has(feature)) return
+  const request = fetchEngineFeatures()
+  const features = await request
+  if (request !== engineFeatures?.promise) throw new DOMException('Aborted', 'AbortError')
+  if (features.has(feature)) return
   throw new ApiError('本机 Tavotto 引擎不支持这项功能，请升级后再试', 409, {
     code: ENGINE_CAPABILITY_MISSING,
     params: { feature },
@@ -11325,14 +11333,21 @@ export interface RuntimeStatus {
 export const fetchRuntimeStatus = async (
   id: string,
   source?: { script: string; stem: string; run_config?: string },
+  owner?: AbortSignal,
+  pj: string | null = currentProjectId(),
 ) => {
-  // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
-  if (source?.run_config) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
-  return jsonFetch<RuntimeStatus>('/api/runtime/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, source }),
-  })
+  const body = JSON.stringify({ id, source })
+  const needsConfig = !!source?.run_config
+  return readPreview(async (signal, send) => {
+    // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
+    if (needsConfig) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
+    return jsonFetch<RuntimeStatus>('/api/runtime/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal,
+    }, pj, true, send)
+  }, owner)
 }
 
 /**

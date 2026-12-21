@@ -57,7 +57,7 @@ interface RuntimeAssetStore {
   clear: () => void
 }
 
-const inflight = new Set<string>()
+const inflight = new Map<string, AbortController>()
 let assetsInflight: Promise<void> | null = null
 let assetsInvalidated = false
 /** 项目代际：`clear()`（切项目）加一。模块级的 in-flight 请求活得比一次
@@ -69,6 +69,7 @@ const generation = new Map<string, number>()
 const genOf = (id: string) => generation.get(id) ?? 0
 const bump = (id: string) => {
   generation.set(id, genOf(id) + 1)
+  inflight.get(id)?.abort()
   inflight.delete(id) // 下一次 ensure() 要能重新发请求
 }
 
@@ -158,7 +159,8 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
     if (!isRuntimePanel(panel)) return
     const id = panel.fileId
     if (get().byId[id]?.checked || inflight.has(id)) return
-    inflight.add(id)
+    const controller = new AbortController()
+    inflight.set(id, controller)
     const started = epoch
     const gen = genOf(id)
     const source = panel.source
@@ -168,7 +170,7 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
           ...(panel.source.runConfig ? { run_config: panel.source.runConfig } : {}),
         }
       : undefined
-    void fetchRuntimeStatus(id, source)
+    void fetchRuntimeStatus(id, source, controller.signal)
       .then((st) => {
         if (epoch !== started || genOf(id) !== gen) return // 切过项目 / 期间失效或刷新过：旧答案作废
         set((s) => ({
@@ -203,7 +205,7 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
         }))
       })
       .finally(() => {
-        if (genOf(id) === gen) inflight.delete(id) // 代次变了：marker 已被 bump 清掉，别误删新请求的
+        if (inflight.get(id) === controller) inflight.delete(id)
       })
   },
 
@@ -251,6 +253,7 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
     epoch += 1
     assetsInvalidated = false
     assetsInflight = null
+    for (const controller of inflight.values()) controller.abort()
     inflight.clear()
     generation.clear()
     set({ byId: {}, assets: null, assetsLoading: false, assetsError: null, previewNonce: {} })
