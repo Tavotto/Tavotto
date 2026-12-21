@@ -53,6 +53,7 @@ from . import (
 )
 from .agent_runner import loop as agent_loop
 from .agent_runner.tools import TOOL_NAMES as _RUNNER_TOOLS
+from .agenttools import catalog as agenttools_catalog, ondemand as agenttools_ondemand
 from .ai_agents import spawn_env as _spawn_env  # noqa: F401 — run() 与旧调用方仍认这个名字
 from .runtime import (  # noqa: F401 — 重导出，历史调用方仍认这个名字
     CREATE_NEW_CONSOLE,
@@ -169,6 +170,11 @@ exectrace.register_vocabulary(
     "agent", [a.id for a in ai_agents.AGENT_REGISTRY] + [ai_agents.BUILTIN_ID]
 )
 exectrace.register_vocabulary("tool", _RUNNER_TOOLS)
+# 按需取的工具名与组名也是静态注册表（目录里登记的）：追踪里只出现这些，不出现模型或用户给的字符串
+exectrace.register_vocabulary(
+    "tool", [s.wire_name for s in agenttools_catalog.CATALOG if s.on_demand]
+)
+exectrace.register_vocabulary("tool_group", sorted(agenttools_catalog.GROUPS))
 exectrace.register_vocabulary("refresh", ("pending", "ok", "failed", "skipped", "not_wired"))
 exectrace.register_vocabulary("cli_event", ai_agents.CLI_EVENT_TYPES)
 exectrace.register_vocabulary("cli_item", ai_agents.CLI_ITEM_TYPES)
@@ -252,6 +258,15 @@ def _note_spend(sess: dict, line: str, endpoint: dict | None) -> None:
             spend["unknown"] = True
     except Exception:  # noqa: BLE001 —— 观察失败不影响会话
         pass
+
+
+def _parse_tool_request(line: str) -> dict | None:
+    """runner stdout 的一行是不是 `tool_request`（严格 JSON 解析：模型文字里恰好含这几个字不算）。"""
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg if isinstance(msg, dict) and msg.get("type") == "tool_request" else None
 
 
 def _trace_runner_event(trace, parent, line: str, model, endpoint) -> None:
@@ -2233,10 +2248,21 @@ def _run(
         if spend_cap is not None:
             cmd_kw["max_spend_micro"] = spend_cap
 
+        od_task = "convert_to_editable" if builtin_convert else "figure_edit"
+        #: 按需取工具（ADR 0248 §三）：每个 runner 进程一份状态（修正轮重起 runner = 重新开始，runner 那边也是新的）
+        od_state: dict = {"session": agenttools_ondemand.Session(od_task)}
+
         def stdin_for(text: str) -> str | None:
             if not builtin:
                 return None
-            return json.dumps({"prompt": text}) + "\n" if builtin_ipc else text
+            if not builtin_ipc:
+                return text
+            od_state["session"] = agenttools_ondemand.Session(od_task)
+            first: dict = {"prompt": text}
+            groups = agenttools_ondemand.blurbs_for(od_task)
+            if groups:  # 没有可取的组就不带这个字段：runner 不装 more_tools，默认工具说明不变
+                first["more_tools"] = groups
+            return json.dumps(first) + "\n"
 
         stdin_text = stdin_for(prompt)
         # 转换会话：目标文件由 Tavotto 经 MCP 工具代写（Codex，所有平台；`convertwrite.py`）。令牌只进子进程环境
@@ -2456,6 +2482,29 @@ def _run(
         except (OSError, ValueError, AttributeError):
             pass  # 子进程已经退出
 
+    def _answer_tool_request(msg: dict, run_span) -> None:
+        """内置执行器的 `tool_request`（ADR 0248 §四）：按目录与档位判断能不能给，写回一行 `tool_reply`。
+        对外 / 写用户环境档的动作要确认卡；确认卡随第 13 期的助手面板接上，今天 `confirm=None` = 一律不执行。"""
+        reply, facts = agenttools_ondemand.handle(od_state["session"], msg, confirm=None)
+        trace_attrs = {
+            k: v for k, v in (("tool", facts["tool"]), ("tool_group", facts["group"])) if v
+        }
+        try:
+            trace.event("tool_requested", span_id=run_span, attributes=trace_attrs)
+            trace.event(
+                "tool_returned",
+                span_id=run_span,
+                attributes={**trace_attrs, "exit_ok": bool(reply.get("ok"))},
+            )
+        except Exception:  # noqa: BLE001 —— 观察失败不影响会话
+            pass
+        try:
+            pipe = sess["proc"].stdin
+            pipe.write(json.dumps(reply, ensure_ascii=True) + "\n")
+            pipe.flush()
+        except (OSError, ValueError, AttributeError):
+            pass  # 子进程已经退出
+
     # 改图助手的任务清单（只给改图：转换有自己的三步、修改方案卡的脚本修改有自己的阶段）
     edit_stage: _EditStage | None = None
     if (
@@ -2525,6 +2574,11 @@ def _run(
                 if builtin_ipc and '"check_request"' in line:
                     _answer_check()
                     continue
+                if builtin_ipc and '"tool_request"' in line:
+                    request = _parse_tool_request(line)
+                    if request is not None:
+                        _answer_tool_request(request, run_span)
+                        continue
                 if agent == ai_agents.BUILTIN_ID:
                     _trace_runner_event(trace, run_span, line, model, endpoint)
                     _note_spend(sess, line, endpoint)

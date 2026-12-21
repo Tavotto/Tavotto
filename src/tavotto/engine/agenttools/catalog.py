@@ -103,6 +103,9 @@ class ToolSpec:
     impl: str  # 现有实现位置（说明，不复制 description / schema）
     pair: str = ""  # 另一条路线上同一能力的 key
     note: str = ""
+    #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
+    #: 目前没有条目：第 13 期补齐其余组时才有（隐私句定稿后）。
+    on_demand: bool = False
 
 
 # --------------------------------------------------------------------------- 宿主 MCP（46：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1）
@@ -429,6 +432,11 @@ _BUILTIN_FIX: tuple[ToolSpec, ...] = tuple(
 # --------------------------------------------------------------------------- 汇总
 CATALOG: tuple[ToolSpec, ...] = (*_HOST, *_BUILTIN_RUNNER, *_BUILTIN_FIX)
 BY_KEY: dict[str, ToolSpec] = {s.key: s for s in CATALOG}
+
+
+def on_demand_specs(task: str) -> list[ToolSpec]:
+    """内置路线里这个任务「按需取」的工具（`more_tools` 能加载的那些）；不在任务的默认工具组里。"""
+    return [s for s in CATALOG if s.route == BUILTIN and s.task == task and s.on_demand]
 
 
 def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:

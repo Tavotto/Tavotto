@@ -132,7 +132,10 @@
 
 第 1、2 期互不依赖，可并行；第 12 期在 1–11 都合入后做一次，避免每期都改两遍名字。
 
-进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期还剩内置子进程 runner 的 `tool_request` 通道与 `more_tools`、Tavotto Agent 看图实测，未开工。
+进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期的内置部分（子进程 runner 的 `tool_request` 通道与 `more_tools`）已实现：
+通道与元工具搭好，**目录里今天没有 `on_demand` 条目**（`catalog.ToolSpec.on_demand`，第 13 期随隐私句定稿逐组登记），所以没有可取的组时 runner 不装 `more_tools`，
+默认工具说明逐字节不变；对外 / 写用户环境档（`listed` / `user_env` / `outward`）每次调用仍要确认回调点头（今天没接确认卡 = 一律不执行），没有「本会话不再问」。
+协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。Tavotto Agent 看图实测仍未做。
 
 ## 不做的事
 
