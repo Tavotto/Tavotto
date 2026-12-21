@@ -98,12 +98,13 @@ let inflight: {
 } | null = null
 
 let sourceGeneration = 0
-const sourceRequests = new Map<string, Promise<PanelSourceFacts | null>>()
+const sourceRequests = new Map<string, { promise: Promise<PanelSourceFacts | null>; controller: AbortController }>()
 const archiveRequests = new Map<string, { promise: Promise<boolean>; controller: AbortController }>()
 // 归档读取核完整附件，但只保留可用性；串行检查避免同时常驻多份大 SVG。
 let archiveTail: Promise<unknown> = Promise.resolve()
 function clearSourceRequests(): void {
   sourceGeneration += 1
+  for (const request of sourceRequests.values()) request.controller.abort()
   sourceRequests.clear()
   for (const request of archiveRequests.values()) request.controller.abort()
   archiveRequests.clear()
@@ -173,12 +174,13 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     if (get().byId[id] || id.startsWith('runtime:') || engineTransport()) return Promise.resolve(null)
     if (Object.hasOwn(get().originalSources, id)) return Promise.resolve(get().originalSources[id])
     const pending = sourceRequests.get(id)
-    if (pending) return pending
+    if (pending) return pending.promise
     const born = epoch
     const generation = sourceGeneration
     const pj = currentProjectId()
-    const current = () => born === epoch && generation === sourceGeneration && pj === currentProjectId()
-    const promise = fetchPanelSourceFacts(id, pj)
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && born === epoch && generation === sourceGeneration && pj === currentProjectId()
+    const promise = fetchPanelSourceFacts(id, pj, controller.signal)
       .then((data) => {
         if (!current()) return null
         if (data.id !== id || !data.original_spec ||
@@ -193,8 +195,8 @@ export const useAssetStore = create<AssetState>((set, get) => ({
         if (current()) set((state) => ({ originalSources: { ...state.originalSources, [id]: null } }))
         return null
       })
-      .finally(() => { if (sourceRequests.get(id) === promise) sourceRequests.delete(id) })
-    sourceRequests.set(id, promise)
+      .finally(() => { if (sourceRequests.get(id)?.promise === promise) sourceRequests.delete(id) })
+    sourceRequests.set(id, { promise, controller })
     return promise
   },
 

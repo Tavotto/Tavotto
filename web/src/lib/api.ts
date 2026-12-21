@@ -9,7 +9,7 @@ import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
-import { BOOT_REQUEST_TIMEOUT_MS, readStartup, STARTUP_PROBE_TIMEOUT } from '@/lib/startupProbe'
+import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, readStartup, STARTUP_PROBE_TIMEOUT } from '@/lib/startupProbe'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import { currentReviewLine } from '@/lib/reviewLine'
@@ -410,7 +410,7 @@ let recovery: { fired: boolean; startup?: { until: number; started: Set<string> 
 
 /** 必须在发送前捕获。等到读取完错误体再问当前项目，会把旧请求的 409 算给新项目。 */
 function projectClaim(pj: string | null = currentProjectId(), signal?: AbortSignal | null) {
-  return { pj, recovery, signal }
+  return { pj, session: captureProjectEpoch(() => recovery), signal }
 }
 
 export function setNoProjectHandler(fn: (() => void) | null): void {
@@ -436,7 +436,7 @@ function noteProjectGone(
   if (status !== 409 || body?.code !== 'no_project') return
   // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
   // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
-  if (claim.signal?.aborted || claim.recovery !== recovery || claim.pj !== currentProjectId()) return
+  if (claim.signal?.aborted || !claim.session.still() || claim.pj !== currentProjectId()) return
   if (recovery.fired || !noProjectHandler) return
   recovery.fired = true
   try {
@@ -475,12 +475,12 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * `pj` 显式给出时用它，不用全局当前项目：见 `session.apiUrlFor` 的说明——
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
-async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
+async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true, send: typeof fetch = fetch): Promise<T> {
   const claim = projectClaim(pj, init?.signal)
   const res =
     pj === undefined
-      ? await fetch(apiUrl(url), withProject(init))
-      : await fetch(apiUrlFor(url, pj), withProjectFor(init, pj))
+      ? await send(apiUrl(url), withProject(init))
+      : await send(apiUrlFor(url, pj), withProjectFor(init, pj))
   if (!res.ok) {
     let detail = `HTTP ${res.status}`
     let body: Record<string, unknown> = {}
@@ -491,7 +491,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null,
       /* 非 JSON 错误体，保留状态码 */
     }
     if (recoverProject) noteProjectGone(res.status, body, claim)
-    noteEngine500(res.status, body, init?.method, url)
+    if (!claim.signal?.aborted) noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
   return res.json() as Promise<T>
@@ -527,8 +527,10 @@ export interface PanelSourceFacts {
   original_spec: AssetOriginalSpec
 }
 
-export const fetchPanelSourceFacts = (id: string, pj?: string | null) =>
-  jsonFetch<PanelSourceFacts>(`/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, undefined, pj)
+export const fetchPanelSourceFacts = (id: string, pj: string | null = currentProjectId(), owner?: AbortSignal) =>
+  readPreview((signal, send) => jsonFetch<PanelSourceFacts>(
+    `/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, { signal }, pj, true, send,
+  ), owner)
 
 /**
  * 项目接入就绪度。**只读诊断**：后端不跑用户脚本、不 probe、不写盘、不发事件。
@@ -1007,15 +1009,18 @@ export async function fetchRuntimePreviewForState(
   signal?: AbortSignal,
   pj: string | null = currentProjectId(),
 ): Promise<{ blob: Blob; exact: boolean } | null> {
-  const res = await fetch(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches }),
-    signal,
-  }, pj))
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`runtime preview ${res.status}`)
-  return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  const payload = JSON.stringify({ id, patches })
+  return readPreview(async (requestSignal, send) => {
+    const res = await send(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: requestSignal,
+    }, pj))
+    if (res.status === 404) return null
+    if (!res.ok) throw new Error(`runtime preview ${res.status}`)
+    return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  }, signal)
 }
 
 /**
@@ -1307,17 +1312,57 @@ function validProjectFileResult(value: unknown): ProjectFileResult {
  */
 const PROJECT_FILE_TIMEOUT_MS = 30_000
 
-/** 元信息等待有界；宿主忽略 abort 时也释放等待者，正文写入 API 的行为不变。 */
-async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** 包括读取响应体在内。宿主忽略 abort 时也要释放等待者，正文写入 API 不走这里。 */
+async function projectFileRequest<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  { owner, ms = PROJECT_FILE_TIMEOUT_MS, timeout }: { owner?: AbortSignal; ms?: number; timeout?: Error } = {},
+): Promise<T> {
+  if (owner?.aborted) throw owner.reason ?? new DOMException('Aborted', 'AbortError')
+  if (ms <= 0) throw timeout ?? new Error('project_file_timeout')
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, PROJECT_FILE_TIMEOUT_MS)
+  let cancel!: () => void
+  const stopped = new Promise<never>((_resolve, reject) => {
+    const stop = (reason: unknown) => {
+      reject(reason)
+      controller.abort()
+    }
+    cancel = () => stop(owner?.reason ?? new DOMException('Aborted', 'AbortError'))
+    owner?.addEventListener('abort', cancel, { once: true })
+    timer = setTimeout(() => stop(timeout ?? new Error('project_file_timeout')), ms)
   })
   try {
-    return await Promise.race([request(controller.signal), timeout])
+    return await Promise.race([request(controller.signal), stopped])
   } finally {
     clearTimeout(timer)
+    owner?.removeEventListener('abort', cancel)
+  }
+}
+
+const PREVIEW_READ_TIMEOUT = new Error('preview_read_timeout')
+
+// 限定于读已有图源和缓存。两次尝试共用项目读取的 30 s，不能在此重跑脚本或重发写入。
+// HTTP 失败从收到响应头就终止补读资格，即使随后错误正文卡住。
+async function readPreview<T>(
+  read: (signal: AbortSignal, send: typeof fetch) => Promise<T>,
+  owner?: AbortSignal,
+): Promise<T> {
+  const session = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  let retryable = false
+  const send: typeof fetch = async (url, init) => {
+    retryable = true
+    const response = await fetch(url, init)
+    retryable = response.ok
+    return response
+  }
+  const attempt = (ms: number) => projectFileRequest(signal => read(signal, send), { owner, ms, timeout: PREVIEW_READ_TIMEOUT })
+  try {
+    return await attempt(PROJECT_FILE_TIMEOUT_MS / 2)
+  } catch (err) {
+    if (!retryable || owner?.aborted || !session.still() || recovery.fired
+      || (err !== PREVIEW_READ_TIMEOUT && !isConnectFailure(err))) throw err
+    return attempt(deadline - performance.now())
   }
 }
 
@@ -5667,8 +5712,18 @@ export async function enginePreviewPng(
     const png = snapshot.url.slice(snapshot.url.indexOf(',') + 1)
     return new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' })
   }
+  if (archived) {
+    // 既有快照由服务端直接读取。正在执行用户脚本的预览仍只请求一次。
+    const input = structuredClone({ patches, source })
+    return readPreview(async (requestSignal, send) => {
+      const res = await previewPngResponse(id, input.patches, bucket, requestSignal, false, input.source, pj, send)
+      const blob = await res.blob()
+      if (!blob.size) throw invalidFigureSnapshotPreview()
+      return blob
+    }, signal)
+  }
   const blob = await (await previewPngResponse(id, patches, bucket, signal, false, source, pj)).blob()
-  if ((archived || source.figure_origin !== undefined) && !blob.size) throw invalidFigureSnapshotPreview()
+  if (source.figure_origin !== undefined && !blob.size) throw invalidFigureSnapshotPreview()
   return blob
 }
 
@@ -5697,25 +5752,31 @@ export async function fetchFigureSnapshotPreview(
 ): Promise<FigureSnapshotPreview> {
   if (!validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null) throw invalidFigureSnapshotPreview()
   const frozen = structuredClone(reference)
-  const claim = projectClaim(pj, signal)
-  const res = await fetch(apiUrlFor('/api/figure-preview', pj), withProjectFor({
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches, figure_snapshot: frozen }), signal,
-  }, pj))
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, claim)
-    throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
-      (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
-      body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
-      { params: body.params as Record<string, unknown> | undefined })
-  }
-  const value = await res.json().catch(() => null) as FigureSnapshotPreview | null
-  if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
-    || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
-    || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
-    || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
-  return value
+  const payload = JSON.stringify({ id, patches, figure_snapshot: frozen })
+  return readPreview(async (requestSignal, send) => {
+    const claim = projectClaim(pj, requestSignal)
+    const res = await send(apiUrlFor('/api/figure-preview', pj), withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: payload, signal: requestSignal,
+    }, pj))
+    if (!res.ok) {
+      const body = await errorBody(res)
+      noteProjectGone(res.status, body, claim)
+      throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
+        (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
+        body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
+        { params: body.params as Record<string, unknown> | undefined })
+    }
+    const value = await res.json().catch((err: unknown) => {
+      if (isConnectFailure(err)) throw err
+      return null
+    }) as FigureSnapshotPreview | null
+    if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
+      || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
+      || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
+      || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
+    return value
+  }, signal)
 }
 
 export async function enginePreviewPngSnapshot(
@@ -5743,7 +5804,7 @@ export async function enginePreviewPngSnapshot(
 
 async function previewPngResponse(
   id: string, patches: unknown[], bucket: number, signal?: AbortSignal, withManifest = false, source: EnginePngOptions = {},
-  pj: string | null = currentProjectId(),
+  pj: string | null = currentProjectId(), send: typeof fetch = fetch,
 ): Promise<Response> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
   const archived = source.figure_snapshot !== undefined
@@ -5751,7 +5812,7 @@ async function previewPngResponse(
   if (archived && (withManifest || source.chart !== undefined || source.chart_source !== undefined
     || !validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null)) throw invalidFigureSnapshotPreview()
   const claim = projectClaim(pj, signal)
-  const res = await fetch(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
+  const res = await send(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, patches, w: bucket, ...source, ...(origin === undefined ? {} : { figure_origin: origin }), ...(withManifest ? { with_manifest: true } : {}) }),
