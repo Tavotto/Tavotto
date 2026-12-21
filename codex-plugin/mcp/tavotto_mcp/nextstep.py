@@ -415,10 +415,19 @@ def _repropose(ctx: Ctx) -> dict:
 
 
 def _restart_convert(ctx: Ctx) -> dict:
-    """候选没了（别的进程清扫 / 已采用或丢弃 / 过期）：重新 start；脚本信息用当次调用带的，没有就写占位（不编造）。"""
-    args = {"mode": "start"}
-    for k in ("project_path", "script", "library", "source_language", "original"):
+    """候选没了（别的进程清扫 / 已采用或丢弃 / 过期）：重新 start；脚本信息用当次调用带的。
+
+    只给**必填**的缺项写占位（不编造）；可选参数没带就继续省略——`source_language` 缺省即 Python，
+    R / MATLAB 必须省略 `library`，补上占位反而会被 `_validated_request` 拒成 `bad_arguments`。"""
+    args: dict = {"mode": "start"}
+    for k in ("project_path", "script"):
         args[k] = ctx.args.get(k) or f"<{k}>"
+    for k in ("source_language", "library", "original"):
+        if ctx.args.get(k):
+            args[k] = ctx.args[k]
+    # Python 来源（没写 source_language 或写了 python）时 library 是必填
+    if "library" not in args and ctx.args.get("source_language") in (None, "", "python"):
+        args["library"] = "<library>"
     return tool_step(
         "tavotto_convert",
         args,

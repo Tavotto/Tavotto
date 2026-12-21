@@ -301,3 +301,47 @@ def test_a_candidate_swept_by_another_process_gives_a_clear_error_with_a_next_no
     assert res["isError"] is True and body["code"] == "convert_not_found"
     assert body["next"]["tool"] == "tavotto_convert" and body["next"]["args"]["mode"] == "start"
     assert _files(figs) == {"fig.py": ORIGINAL, "out.png": PNG}
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        # R / MATLAB：library 必须省略，不能补占位
+        (
+            {"project_path": "/p", "script": "fig.R", "source_language": "r"},
+            {"mode": "start", "project_path": "/p", "script": "fig.R", "source_language": "r"},
+        ),
+        # Python 缺省 source_language：不补它；library 是必填，缺了才写占位
+        (
+            {"project_path": "/p", "script": "fig.py"},
+            {"mode": "start", "project_path": "/p", "script": "fig.py", "library": "<library>"},
+        ),
+        # 带了就原样带上；original 可选
+        (
+            {"project_path": "/p", "script": "fig.py", "library": "pillow", "original": "out.png"},
+            {
+                "mode": "start",
+                "project_path": "/p",
+                "script": "fig.py",
+                "library": "pillow",
+                "original": "out.png",
+            },
+        ),
+        # 什么都没带：只给必填项占位
+        (
+            {},
+            {
+                "mode": "start",
+                "project_path": "<project_path>",
+                "script": "<script>",
+                "library": "<library>",
+            },
+        ),
+    ],
+)
+def test_restart_next_only_placeholders_required_args(given, want):
+    """候选被清后的「重新 start」：可选参数没带就继续省略，照着调用不会被拒成 bad_arguments（Codex #3172）。"""
+    from tavotto_mcp import nextstep
+
+    step = nextstep._restart_convert(nextstep.Ctx("tavotto_convert", given, {}))  # noqa: SLF001
+    assert step["tool"] == "tavotto_convert" and step["args"] == want
