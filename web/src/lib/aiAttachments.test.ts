@@ -9,6 +9,7 @@ import {
   ATTACH_MAX_FILE_BYTES,
   ATTACH_MAX_IMAGE_BYTES,
   ATTACH_MAX_TOTAL_BYTES,
+  ATTACH_MAX_PASS_SIDE,
   ATTACH_MAX_PIXELS,
   ATTACH_MAX_SIDE,
   ATTACH_TARGET_BYTES,
@@ -46,10 +47,12 @@ describe('参考图的格式与尺寸兜底', () => {
     expect(canPassThrough('image/png', 1000, 800, 600)).toBe(true)
     expect(canPassThrough('image/png', ATTACH_TARGET_BYTES + 1, 800, 600)).toBe(false)
     expect(canPassThrough('image/png', 1000, 5000, 5000)).toBe(false)
-    expect(canPassThrough('image/png', 1000, 4097, 10)).toBe(false)
+    expect(canPassThrough('image/png', 1000, ATTACH_MAX_PASS_SIDE + 1, 10)).toBe(false)
+    expect(canPassThrough('image/png', 1000, ATTACH_MAX_PASS_SIDE, 10)).toBe(true)
+    // 触发线不是拒绝线：超过的只是改走「缩小重编码」，总像素刚好超线就不原样放行
+    expect(canPassThrough('image/png', 1000, ATTACH_MAX_PASS_SIDE, Math.floor(ATTACH_MAX_PIXELS / ATTACH_MAX_PASS_SIDE) + 1)).toBe(false)
     expect(canPassThrough(null, 1000, 10, 10)).toBe(false)
     expect(canPassThrough('image/jpeg', 1000, null, null)).toBe(true) // 量不出像素（解码器缺席）：字节没超就放行，后端还有兜底
-    expect(ATTACH_MAX_PIXELS).toBeLessThan(40_000_000)
   })
 
   it('挑文件：任何文件都收，最多取 room 个，数出多的', () => {

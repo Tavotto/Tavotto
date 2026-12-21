@@ -2584,6 +2584,22 @@
         "tests/test_mcp_layout_export.py"
       ],
       "allowed_diff": "向量只比几何与事实类字段；manifest / 素材状态来自运行时，不在内"
+    },
+    {
+      "id": "ai_attachment_shrink",
+      "doc_row": "改图助手附件「图太大就缩小」的触发线与目标（2026-12-21）：`engine/ai_attachments.py` 的 `SHRINK_ABOVE_PIXELS` / `SHRINK_ABOVE_SIDE` / `SHRINK_TO_SIDE` / `SHRINK_TARGET_BYTES` ↔ `web/src/lib/aiAttachments.ts` 的 `ATTACH_MAX_PIXELS` / `ATTACH_MAX_PASS_SIDE` / `ATTACH_MAX_SIDE` / `ATTACH_TARGET_BYTES`",
+      "authoritative": [
+        "src/tavotto/engine/ai_attachments.py"
+      ],
+      "consumers": [
+        "web/src/lib/aiAttachments.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_attachments.py",
+        "web/src/lib/aiAttachments.test.ts"
+      ],
+      "allowed_diff": null
     }
   ]
 }
