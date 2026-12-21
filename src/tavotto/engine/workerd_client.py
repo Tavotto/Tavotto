@@ -182,6 +182,7 @@ class WorkerdClient:
         self._seq = 0
         self._restarts = 0
         self._started_at = 0.0
+        self._preload_cancelled = False
         self.disabled = False  # 连续崩溃后本进程放弃 workerd
         # **握过手才算「起来了」**：只看「进程对象还在」会把一个正在退出的
         # 进程当成就绪的 workerd（见 ensure_started 里的注释）
@@ -190,6 +191,28 @@ class WorkerdClient:
         self._log = None
 
     # ---------------------------------------------------------------- 生命周期
+    def preload(self, argv: list[str], env: dict[str, str], *, ttl_ms: int) -> None:
+        """A hint for this supervisor only. Never restart it for a stale hint."""
+        self.ensure_started(_preload=True)
+        with self._lock:
+            proc = self._proc
+            if (
+                self._preload_cancelled
+                or proc is None
+                or not self._ready
+                or "preload_once" not in self.hello.get("capabilities", [])
+            ):
+                return
+        self._call_on(
+            proc,
+            "preload",
+            None,
+            None,
+            {"argv": argv, "env": env, "log_path": self._log_path(), "ttl_ms": ttl_ms},
+            timeout=2.0,
+            slack=0,
+        )
+
     def _log_path(self) -> str:
         base = config.data_dir() / "cache"
         base.mkdir(parents=True, exist_ok=True)
@@ -200,6 +223,8 @@ class WorkerdClient:
         max_sessions: int | None = None,
         max_queue: int = 32,
         acquire_lease_ms: int = ACQUIRE_LEASE_MS,
+        *,
+        _preload: bool = False,
     ) -> None:
         """确保有一条活着的 workerd；崩过的自动重启（有上限）。
 
@@ -214,6 +239,8 @@ class WorkerdClient:
             max_sessions = self.session_cap
         with self._start_lock:
             with self._lock:
+                if _preload and (self._preload_cancelled or self._started_at):
+                    return
                 proc = self._proc
             # 就绪 = **hello 握过手**，不是「进程对象还在」。差别在 Windows 上
             # 是致命的：那儿关一个进程比 POSIX 慢得多，hello 已经失败（写管道
@@ -268,7 +295,17 @@ class WorkerdClient:
             )
             self._started_at = time.time()
             with self._lock:
-                self._proc = proc
+                retired = _preload and self._preload_cancelled
+                if not retired:
+                    self._proc = proc
+            if retired:
+                # close() raced a speculative Popen. No other caller saw this
+                # child, so its pipes and log still belong to this thread.
+                _kill_and_reap(proc)
+                if self._log is not None:
+                    self._log.close()
+                    self._log = None
+                return
             threading.Thread(
                 target=self._read_loop, args=(proc,), daemon=True, name="mm-workerd-read"
             ).start()
@@ -297,6 +334,7 @@ class WorkerdClient:
 
     def close(self) -> None:
         with self._lock:
+            self._preload_cancelled = True
             proc, self._proc = self._proc, None
         self._ready = False
         if proc is None:

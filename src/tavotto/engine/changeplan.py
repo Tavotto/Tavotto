@@ -1614,7 +1614,7 @@ def validate_proposal(
             if blocks:
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
-                answer, md, dropped = answerblocks.clean(obj.get("answer"))
+                answer, md, dropped = answerblocks.clean(obj.get("answer"), gids=frozenset(by_gid))
                 if answer:
                     out["answer"] = answer
                     reply = md

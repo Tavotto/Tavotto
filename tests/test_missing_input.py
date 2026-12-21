@@ -2339,8 +2339,12 @@ def test_all_three_spawn_paths_take_the_rules_from_one_place(monkeypatch, tmp_pa
             box.setdefault("argv", []).append(argv)
             self.pid = 1
 
+        # 只记录启动参数，模拟已退出的进程。收尾仍需 wait 并关日志。
         def poll(self):
-            return None
+            return 0
+
+        def wait(self, timeout):
+            return 0
 
     monkeypatch.setattr(engine_pool.subprocess, "Popen", _Rec)
     monkeypatch.setattr(
@@ -2350,6 +2354,7 @@ def test_all_three_spawn_paths_take_the_rules_from_one_place(monkeypatch, tmp_pa
     inputremap.add_rule(tmp_path, rule)
     try:
         w = engine_pool.EngineWorker("fig.py", str(tmp_path), "draw")
+        assert w.shutdown() and w._log.closed
         assert w.spec.input_remap == (rule,)
         assert "--input-remap" in box["argv"][-1]
         spec = engine_pool._spawn_spec(
@@ -2368,6 +2373,7 @@ def test_all_three_spawn_paths_take_the_rules_from_one_place(monkeypatch, tmp_pa
             assert shot.spec.input_remap == (rule,)
         finally:
             engine_pool.discard(shot)
+        assert not shot.base.exists()
     finally:
         inputremap.remove_rule(tmp_path, P, "")
 

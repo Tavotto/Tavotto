@@ -156,8 +156,9 @@ def produce(
                 svg_source_error = error
                 imported_svgs.clear()
                 break
-    if svg_source_error is None and svg_sources:
+    if svg_source_error is None and svg_sources and not req.svg_outline_text:
         # 「保留文字」成品（ADR 0144）：尽力而为，读不到 / 超预算就留在 path 基准，不牵连任何格式。
+        # 用户选了「文字转为轮廓」就只用 path 基准，文字版一个字节也不读。
         spent = total_bytes
         for key, fs in rp.sources.items():
             text = fs.svg_text_representation() if key in svg_sources else None
@@ -384,6 +385,11 @@ def produce(
                     files,
                     imported_svgs=imported_svgs,
                     imported_text_svgs=imported_text_svgs,
+                    text_policy=(
+                        svgwriter.TEXT_POLICY_OUTLINES
+                        if req.svg_outline_text
+                        else svgwriter.TEXT_POLICY_TEXT
+                    ),
                 )
                 svg_vector = artifactinspect.svg_vector(tmp)
             except (svgwriter.WriterError, OSError, ValueError) as exc:
@@ -403,6 +409,11 @@ def produce(
                             "px": None,
                             "text_policy": svg_facts.text_policy,
                             "text_fallback_runs": svg_facts.text_fallback_runs,
+                            **(
+                                {"text_kept_elements": svg_facts.imported_text_elements}
+                                if req.svg_outline_text and svg_facts.imported_text_elements
+                                else {}
+                            ),
                             "render_identity": vector_render_identity,
                             "sha256": svg_facts.sha256,
                         }

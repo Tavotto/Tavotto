@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""发行说明闸：用户可见的 PR 必须在 `docs/release-notes/UNRELEASED.md` 里新增待发条目。
+"""发行说明闸：用户可见的 PR 必须在 `docs/release-notes/unreleased/` 新增一个待发片段（格式 v2）。
 
     python3 scripts/ci/release_note_gate.py \
         --event pull_request \
@@ -29,13 +29,14 @@ PR 里往 UNRELEASED.md 加一个 `## ` 段落（见 docs/RELEASING.md）——�
   3. 没改任何「用户可见路径」→ 通过（不需要条目）。
   4. 新增了 `docs/release-notes/vX.Y.Z.md` → 通过（这是发版 PR 本身：它把待发条目
      搬进正式说明，同时会改 `__version__`，不能要求它再新增一条待发条目）。
-  5. 否则必须满足下面**任一种**写法（双轨，2026-11-03 起）：
-     a. **推荐**：在 `docs/release-notes/unreleased/` 下新增一个片段文件
-        `<主题>.md`，内容含至少一行 `## ` 标题（每个 PR 一个文件，永不互相冲突）；
-     b. 旧写法：UNRELEASED.md 的 diff 里**新增至少一行 `## `**（二级标题）。
-     只改了顶部注释、只删段落、只改错别字，都不算——约定是「加一个段落」。
-     已知边界：不解析 HTML 注释，把 `## ` 写进注释里也会被数到；这是人审该
-     挡的事，不值得为它在脚本里写一个 Markdown 解析器。
+  5. 否则必须在 `docs/release-notes/unreleased/` 下**新增**一个片段文件 `<主题>.md`，
+     且它是**片段格式 v2**（ADR 0232 §一，2026-12-21 起只认 v2）：frontmatter 里
+     `level` / `area` 在闭集内，`## [en] 标题` 与 `## [zh] 标题` 两段都在、各有正文。
+     格式判据只有一份：`parse_fragment()`（生成器 `scripts/build_release_notes.py`
+     与树上全量校验都 import 它）。新增的片段只要有一个写坏了就红，报错点名缺哪一项。
+     改已有片段（status 不是 added）不算新增条目：PR 的 diff 拼不出整份文件；
+     树上全部片段的格式由 `tests/test_release_notes_build.py` 逐个校验。
+     旧写法（往 `UNRELEASED.md` 加 `## ` 段落）不再接受。
 * 其他事件：配置错误 → 失败。没设计过的上下文不许静默变绿。
 
 用户可见路径（`USER_VISIBLE_PREFIXES`）与理由：
@@ -90,7 +91,6 @@ EXEMPT_LABEL = "no-release-note"
 #: 精确登录名，不做「像机器人就放行」。
 EXEMPT_AUTHORS = ("dependabot[bot]",)
 
-UNRELEASED_PATH = "docs/release-notes/UNRELEASED.md"
 #: 片段目录：每个 PR 一个 `<主题>.md`，避免并行 PR 在 UNRELEASED.md 同一处互相冲突。
 FRAGMENT_DIR = "docs/release-notes/unreleased"
 #: 目录里的说明文件，不算片段。
@@ -119,11 +119,170 @@ TEST_FILE_GLOBS = (
 INTERNAL_DOC_NAMES = frozenset({"AGENTS.md"})
 
 FAIL_MESSAGE = (
-    "这个 PR 改了用户可见的代码（{examples}），却没往 {unreleased} 新增 `## ` 待发条目。"
-    "新增一个片段文件 {fragments}/<主题>.md（以 `## ` 标题开头；旧写法：往 UNRELEASED.md 加 `## ` 段落也行），"
-    "按症状和触发条件写，见 docs/RELEASING.md；"
+    "这个 PR 改了用户可见的代码（{examples}），却没有新增待发片段。"
+    "新增一个片段文件 {fragments}/<主题>.md（格式 v2：frontmatter 写 level 与 area，"
+    "正文是 `## [en] 标题` 与 `## [zh] 标题` 两段，见 {fragments}/README.md），"
+    "按症状和触发条件写；"
     "如果这是纯内部改动，给 PR 打 `{label}` 标签。"
 )
+
+# ───────────────────────────────────────────── 片段格式 v2（ADR 0232 §一）
+#
+# 闭集与显示名只在这里定义一次：生成器（scripts/build_release_notes.py）把它们写进
+# notes.json 的 `labels`，官网与应用都只读 notes.json，不各自再抄一份。
+# 本文件经 `python3 -I` 单独运行（CI 只取默认分支上的这一个文件），所以只用标准库、
+# 不 import 仓库里的其它模块。
+
+#: 片段里的语言标记 → notes.json 里的语言键
+LANGS = {"en": "en", "zh": "zh-CN"}
+
+#: level 闭集，按显示顺序；值 = 对用户显示的组名（security 并进 fix 组、置顶并标「安全」）
+LEVELS: dict[str, dict[str, str]] = {
+    "breaking": {"en": "Before you upgrade", "zh-CN": "升级前须知"},
+    "feature": {"en": "New", "zh-CN": "新功能"},
+    "improvement": {"en": "Improved", "zh-CN": "改进"},
+    "fix": {"en": "Fixed", "zh-CN": "修复"},
+    "security": {"en": "Security", "zh-CN": "安全"},
+}
+
+#: area 闭集，按默认显示顺序（ADR 0232 §一；interface / account 2026-12-21 按 1.0.x 实际分节补入）
+AREAS: dict[str, dict[str, str]] = {
+    "getting-started": {"en": "Getting started", "zh-CN": "入门"},
+    "assistant": {"en": "The assistant", "zh-CN": "改图助手"},
+    "agents": {"en": "AI editors", "zh-CN": "AI 编辑器"},
+    "canvas": {"en": "Canvas and drawing", "zh-CN": "画布与绘图"},
+    "r": {"en": "R and ggplot2", "zh-CN": "R 与 ggplot2"},
+    "data-figure": {"en": "Data to figure", "zh-CN": "数据出图"},
+    "fix-ai": {"en": "Fix it with your AI", "zh-CN": "使用你的 AI 来修复"},
+    "journals": {"en": "Checks and journals", "zh-CN": "检查与期刊"},
+    "export": {"en": "Export, sharing and projects", "zh-CN": "导出、分享审阅与项目"},
+    "interface": {"en": "Interface and languages", "zh-CN": "界面与语言"},
+    "account": {"en": "Account and updates", "zh-CN": "账户与更新"},
+    "platform": {"en": "Platform", "zh-CN": "平台"},
+    "pro": {"en": "Pro", "zh-CN": "Pro"},
+    "other": {"en": "Other", "zh-CN": "其他"},
+}
+
+_FM_KEYS = frozenset({"level", "area", "highlight"})
+_SECTION_RE = re.compile(r"^## \[(?P<tag>[^\]]*)\][ \t]*(?P<title>.*)$")
+_HEADING_RE = re.compile(r"^#{1,6}[ \t]")
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+
+
+def parse_fragment(text: str) -> tuple[dict | None, list[str]]:
+    """解析一个 v2 片段。返回 (结果, 问题清单)；有问题时结果是 None。
+
+    结果：``{"level", "area", "highlight", "title": {语言: str}, "body": {语言: str}}``，
+    语言键是 notes.json 的（``en`` / ``zh-CN``）。问题清单里每条点名缺哪一项，
+    原样当报错给写片段的人看。
+    """
+    problems: list[str] = []
+    lines = text.lstrip("\ufeff").replace("\r\n", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        if lines and lines[0].startswith("## "):
+            return None, [
+                "这是旧格式片段（只有英文）：改成 v2——开头加 frontmatter（`---` / `level: …` / "
+                "`area: …` / `---`），标题改成 `## [en] …`，再加一段 `## [zh] …` 中文"
+            ]
+        return None, ["第一行必须是 `---`（frontmatter 开头，写 level 与 area）"]
+    try:
+        end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    except StopIteration:
+        return None, ["frontmatter 没有收尾的 `---`"]
+
+    meta: dict[str, str] = {}
+    for raw in lines[1:end]:
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        key, sep, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if not sep or not key:
+            problems.append(f"frontmatter 这一行看不懂：{raw.strip()!r}（应为 `键: 值`）")
+        elif key not in _FM_KEYS:
+            problems.append(
+                f"frontmatter 里有未知的键 `{key}`（只认 {', '.join(sorted(_FM_KEYS))}）"
+            )
+        elif key in meta:
+            problems.append(f"frontmatter 里 `{key}` 写了两次")
+        else:
+            meta[key] = value
+    level, area = meta.get("level"), meta.get("area")
+    if not level:
+        problems.append(f"缺 `level`（取值：{', '.join(LEVELS)}）")
+    elif level not in LEVELS:
+        problems.append(f"`level: {level}` 不在闭集内（取值：{', '.join(LEVELS)}）")
+    if not area:
+        problems.append(f"缺 `area`（取值：{', '.join(AREAS)}）")
+    elif area not in AREAS:
+        problems.append(f"`area: {area}` 不在闭集内（取值：{', '.join(AREAS)}）")
+    highlight = meta.get("highlight", "false").lower()
+    if highlight not in ("true", "false"):
+        problems.append(f"`highlight` 只能是 true 或 false，读到 {highlight!r}")
+
+    titles: dict[str, str] = {}
+    bodies: dict[str, list[str]] = {}
+    current: str | None = None
+    in_fence = False
+    for raw in lines[end + 1 :]:
+        if raw.lstrip().startswith("```"):
+            in_fence = not in_fence
+        m = None if in_fence else _SECTION_RE.match(raw)
+        if m:
+            tag, title = m.group("tag").strip(), m.group("title").strip()
+            if tag not in LANGS:
+                problems.append(f"`## [{tag}]` 不认识（只认 {', '.join(f'[{t}]' for t in LANGS)}）")
+                current = None
+                continue
+            lang = LANGS[tag]
+            if lang in titles:
+                problems.append(f"`## [{tag}]` 写了两段")
+            if not title:
+                problems.append(f"`## [{tag}]` 后面缺标题")
+            titles[lang] = title
+            bodies[lang] = []
+            current = lang
+            continue
+        if not in_fence and _HEADING_RE.match(raw):
+            problems.append(
+                f"正文里不能有其它标题行：{raw.strip()!r}（分组与小节由生成器排，"
+                "片段只写 `## [en]` / `## [zh]` 两段）"
+            )
+            continue
+        if current is None:
+            if raw.strip():
+                problems.append(f"`## [en]` 之前不该有正文：{raw.strip()!r}")
+            continue
+        bodies[current].append(raw)
+
+    for tag, lang in LANGS.items():
+        if lang not in titles:
+            problems.append(f"缺 `## [{tag}] 标题` 这一段（中英两种语言都必填）")
+        elif not "\n".join(bodies[lang]).strip():
+            problems.append(f"`## [{tag}]` 这一段没有正文")
+    zh = LANGS["zh"]
+    if zh in titles and not _CJK_RE.search(titles[zh] + "\n".join(bodies.get(zh, []))):
+        problems.append("`## [zh]` 这一段里没有中文——两段要各用各的语言写")
+    if problems:
+        return None, problems
+    return {
+        "level": level,
+        "area": area,
+        "highlight": highlight == "true",
+        "title": dict(titles),
+        "body": {lang: "\n".join(b).strip() for lang, b in bodies.items()},
+    }, []
+
+
+def content_from_added_patch(patch: str) -> str:
+    """新增文件的 diff（GitHub `pulls/{n}/files` 的 `patch`）还原成文件全文。"""
+    out = []
+    for line in patch.split("\n"):
+        if line.startswith("@@") or line.startswith("\\"):
+            continue
+        if line.startswith("+"):
+            out.append(line[1:])
+    return "\n".join(out)
 
 
 class ConfigError(Exception):
@@ -160,18 +319,6 @@ def is_fragment_path(path: str) -> bool:
     return str(p.parent) == FRAGMENT_DIR and p.suffix == ".md" and p.name not in FRAGMENT_IGNORED
 
 
-def adds_section_heading(patch: str) -> bool:
-    """diff 是否**净增**了 `## ` 二级标题（`###` 不算）：新增行数 > 删除行数。
-
-    只数 `+## ` 不够——改正一个已有标题（`-## Fix plot lables` / `+## Fix plot labels`）
-    也会出现一行 `+## `，但没有新条目。
-    """
-    lines = patch.splitlines()
-    added = sum(1 for line in lines if line.startswith("+## "))
-    removed = sum(1 for line in lines if line.startswith("-## "))
-    return added > removed
-
-
 def decide(
     event: str,
     files: list[dict],
@@ -202,23 +349,31 @@ def decide(
     if any(f.get("status") == "added" and RELEASE_NOTE_RE.match(f["filename"]) for f in files):
         return {"status": "success", "message": "新增了正式发行说明（发版 PR），不再要求待发条目。"}
 
-    for f in files:
-        if f["filename"] != UNRELEASED_PATH and not (
-            is_fragment_path(f["filename"]) and f.get("status") != "removed"
-        ):
-            continue
+    added = [f for f in files if f.get("status") == "added" and is_fragment_path(f["filename"])]
+    broken: list[str] = []
+    for f in added:
         patch = f.get("patch")
         if patch is None:
             raise ConfigError(f"{f['filename']} 有改动但 API 没给 diff（太大被省略？）——无法核对。")
-        if adds_section_heading(patch):
-            return {"status": "success", "message": f"{f['filename']} 新增了 `## ` 条目。"}
+        _, problems = parse_fragment(content_from_added_patch(patch))
+        if problems:
+            broken.append(f"{f['filename']}：" + "；".join(problems))
+    if broken:
+        return {
+            "status": "failure",
+            "message": "待发片段不是格式 v2（见 "
+            + f"{FRAGMENT_DIR}/README.md）——"
+            + " / ".join(broken),
+        }
+    if added:
+        names = "、".join(f["filename"] for f in added)
+        return {"status": "success", "message": f"新增了待发片段：{names}。"}
 
     examples = "、".join(visible[:3]) + (" 等" if len(visible) > 3 else "")
     return {
         "status": "failure",
         "message": FAIL_MESSAGE.format(
             examples=examples,
-            unreleased=UNRELEASED_PATH,
             fragments=FRAGMENT_DIR,
             label=EXEMPT_LABEL,
         ),

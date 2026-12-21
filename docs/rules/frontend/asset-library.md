@@ -27,7 +27,11 @@ order: 220
   同批通知合并、在途期间来的刷新共用一次补问；`loadedAt` 记录这份已落地快照的**请求发出时刻**，
   不把响应晚到当成比准备结局更新，#902）、`runtimeAssetStore.assets`（`GET /api/runtime/assets`，只读
   清单 + `previewNonce` 预览换代）、`scriptRunStore`（运行状态机）。
-  三者都在 `registry.changed` SSE 时重取**已经取过的**，项目切换全清。
+  侧栏初次挂载共用在途读取（脚本区用 `ensureLoaded()`）。`registry.changed` SSE
+  到来时，已读或正在读的清单都要刷新（脚本区用 `load()`，运行时清单用 `loadAssets('refresh')`）。
+  同一请求期间的一批通知只补问一次，已知过期的响应不得发布，首读者也等补问完成。项目切换全清。
+  URL 交接可并行取面板和运行时清单。放图前等文档恢复和已排队的更新，核对项目代际，
+  A → B → A 也不能把旧交接落到新文档。后续桌面交接各自取新清单。
 - **SSE 断线对账**：依赖安装 / 引擎 bootstrap 的进度只走 SSE（`/api/events` 无重放，队列满会丢），丢了终态事件卡片会永停「正在安装」。
   SSE 重连与页面恢复（`visibilitychange`）时 `reconcileInstalls()`：`depRepairStore.reconcile()` 对本标签页起过、还没见到终态的作业
   （当前卡片 + 切走项目收着的）按 `plan_id` 问一次 `fetchDependencyState`，结果走 `onProgress` 同一条规则（所属项目分格、终态副作用只在所属项目开着时派发）；

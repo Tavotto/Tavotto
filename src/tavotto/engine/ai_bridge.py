@@ -1058,7 +1058,9 @@ def _terminate(sess: dict) -> None:
     """杀掉会话的整个进程组（POSIX `killpg`；Windows `taskkill /T`，要趁组长还活着）。只是发出终止——
     「已经退出」由 `_await_exit` 观察到才算（`script_busy` 看的是它）。"""
     proc = sess.get("proc")
-    if proc is None:
+    if proc is None or getattr(proc, "returncode", None) is not None:
+        # A cancellation may arrive between two attempts. A reaped child's
+        # numeric PID can already belong to an unrelated process.
         return
     pid = getattr(proc, "pid", None)
     try:
@@ -2487,7 +2489,34 @@ def _run(
 
     agent_runs = [0]
 
+    def _reap_attempt(*, abort: bool) -> None:
+        if sess["exited"].is_set():
+            return
+        current = sess["proc"]
+        if abort:
+            _terminate(sess)
+        _await_exit(sess)
+        # The session stays available for undo. Do not keep the prompt/check
+        # pipe and stdout alive with it. Other users of _await_exit still have
+        # separate reader threads at that point and own their own streams.
+        for stream in (getattr(current, "stdin", None), getattr(current, "stdout", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError, AttributeError):
+                    pass  # broken pipe after cancellation or a non-file test double
+
     def _consume():
+        if sess["exited"].is_set():
+            return  # cancelled before _respawn started another attempt
+        try:
+            _consume_attempt()
+        finally:
+            # Task Core may catch a delivery/decoding error and discard the
+            # candidate without propagating it to _pump. Reap before it can.
+            _reap_attempt(abort=True)
+
+    def _consume_attempt():
         # `endpoint_backed`：这次是不是真的走第三方接口（判据问注入方自己，与 `_agent_caps` 同一条）——适配器据此决定
         # 某些失败码算不算数（Codex 的 404：官方登录下是「CLI 太旧不认识型号」，第三方接口下多半是地址错）
         st: dict = {
@@ -2550,7 +2579,7 @@ def _run(
                     if kind != "delta":  # delta only streams; transcript keeps final text
                         sess["transcript"].append({"kind": kind, "text": text})
                     emit("ai.delta", {"session": sid, "kind": kind, "text": text})
-            _await_exit(sess)
+            _reap_attempt(abort=False)
             if edit_stage is not None:
                 edit_stage.exited()
             if (
@@ -2617,7 +2646,7 @@ def _run(
         取消与换进程的竞争：`cancel` 先在任务上置取消、再 `_terminate(sess["proc"])`。新进程登记进会话之后再复查一次取消，
         两边总有一边看到对方：要么 `cancel` 杀的就是新进程，要么这里看到取消标记自己杀掉。"""
         if task_run.cancelled():
-            return  # 已取消：不起新进程；随后的 wait 读空输出、编排器按取消收尾
+            return  # 已取消，wait 跳过已收尾的上一轮，由编排器按取消收尾
         # 界面的「正在自动修正」：会话详情（刷新后接回）读 `task.phase`，在线的标签页收 `ai.task`
         sess["task"] = {**sess["task"], "phase": "correcting"}
         if edit_stage is not None:
@@ -2626,6 +2655,8 @@ def _run(
             "ai.task",
             {"session": sid, "task_type": sess["task"]["task_type"], "phase": "correcting"},
         )
+        if task_run.cancelled():
+            return  # the progress callback may itself switch projects or cancel
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
         if correction_kw.get("max_spend_micro") is not None:
@@ -2648,6 +2679,13 @@ def _run(
         LOG.info(
             "AI 任务修正命令: %s", " ".join("<prompt>" if part == again else part for part in cmd2)
         )
+        env2 = {
+            **_spawn_env(cmd2[0], extra2),
+            **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
+        }
+        stdin2 = stdin_for(again)
+        if task_run.cancelled():
+            return  # discovery and environment preparation can outlast a cancellation
         log_state["log"] = open(SNAP_DIR / f"{sid}.stderr.log", "ab", buffering=0)
         log_state["start"] = log_state["log"].tell()
         sess["exited"].clear()
@@ -2655,12 +2693,9 @@ def _run(
             sess["proc"] = _popen(
                 cmd2,
                 agent_cwd,
-                {
-                    **_spawn_env(cmd2[0], extra2),
-                    **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
-                },
+                env2,
                 log_state["log"],
-                stdin_for(again),
+                stdin2,
                 builtin_ipc,
             )
         except BaseException:
@@ -2764,8 +2799,7 @@ def _run(
                 },
             )
         except Exception as exc:  # noqa: BLE001
-            _terminate(sess)
-            _await_exit(sess)
+            _reap_attempt(abort=True)
             sess["status"] = "failed"
             sess["changed"] = False
             sess["diff"] = ""

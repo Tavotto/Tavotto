@@ -378,6 +378,7 @@ describe('OverlaySvg：路径式选中描示', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    useInteractionStore.getState().setHoverGid(null)
     useInteractionStore.getState().end()
   })
 

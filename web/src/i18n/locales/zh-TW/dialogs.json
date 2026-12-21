@@ -333,6 +333,7 @@
     "transparent": "透明背景（僅限 PNG / TIFF）",
     "transparentNotForRaster": "這張圖會依原樣匯出，因此保留其本身的背景。",
     "transparentPageOnly": "沒有指令碼的圖只會移除畫布背景，圖本身的填色會保留。",
+    "svgOutlineText": "SVG 文字建立外框",
     "transparentFigureUnavailable": "{{figure}}：無法透過指令碼移除圖本身的填色，僅移除了畫布背景。",
     "warningsIntro": "以下修改無法套用至重新繪製的圖，因此輸出結果可能與畫布不同：",
     "advancedLabel": "進階",

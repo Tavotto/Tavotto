@@ -59,6 +59,7 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/canvas/ShapeView.tsx': 1, // 画布形状本体
   '/src/components/changePlan/PlotSketch.tsx': 2, // 修改方案生成中的坐标纸与「正在作图」小画（坐标轴 + 测量点 + 衰减振荡曲线，演的是「一张科研图正在被画」）
   '/src/components/datastudio/DataSelectionPanel.tsx': 1, // 多选数据右栏的合并示意小图（几组各一色叠进同一副坐标轴，演的是「合并 = 画进同一张图」，不是图标）
+  '/src/components/changePlan/answerSketches.tsx': 2, // 改图助手回答里的概念示意图（ADR 0245 第二期）：SD 与 SEM 的误差棒对照、线性轴与对数轴的曲线对照；预画模板，不是图标
   '/src/components/hints/scenes.tsx': 2, // 提示动画里的迷你样本图（坐标轴 + 曲线，演的是「一张 matplotlib 图」被拖 / 被裁；另一张两条曲线的，演图内多选，ADR 0177）
   '/src/vendor/stageshow/cursor.tsx': 1, // 提示动画里的光标（圆点 / 箭头样式；vendored，ADR 0177）
   '/src/vendor/stageshow/cursors.tsx': 8, // 提示动画里的 macOS 光标图形（箭头 / 手 / 抓 / 四向缩放等 8 种；演的是鼠标本身，vendored）

@@ -164,6 +164,26 @@ describe('合并', () => {
 })
 
 describe('旧响应不覆盖新响应', () => {
+  it('手动刷新失败后，先前请求的成功不能替换已显示清单或抹掉失败', async () => {
+    mockFetch.mockResolvedValueOnce(resp(['displayed.pdf']))
+    await s().load()
+    const slow = gate(resp(['outdated.pdf']))
+    mockFetch.mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error('unable to refresh'))
+    const background = s().load()
+    expect(await s().load({ force: true })).toBeNull()
+    const before = s()
+    expect(before.error).toBe('unable to refresh')
+    slow.settle()
+    expect(await background).toBeNull()
+    expect(s().panels).toBe(before.panels)
+    expect(s().byId).toBe(before.byId)
+    expect(s().error).toBe(before.error)
+    mockFetch.mockResolvedValueOnce(resp(['fresh.pdf']))
+    await s().load()
+    expect(s().error).toBeNull()
+    expect(s().panels.map(p => p.id)).toEqual(['fresh.pdf'])
+  })
+
   it('先发的请求后返回时被丢弃', async () => {
     const slow = gate(resp(['old.pdf']))
     const fast = gate(resp(['new.pdf']))
