@@ -1946,3 +1946,32 @@ def test_unrun_scripted_pdf_original_svg_says_run_the_script_not_use_pdf(project
     codes.add(body.get("code"))
     assert "svg_snapshot_missing" in codes, body
     assert "svg_source_unsupported" not in codes, body
+
+
+def _outline_spec(source, **kw):
+    return {**spec(source, **kw), "svg_outline_text": True}
+
+
+@pytest.mark.parametrize(
+    ("scope", "formats"),
+    [("original", ("svg",)), ("original", ("pdf", "svg")), ("canvas", ("svg",))],
+)
+def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats):
+    """反馈：SVG 插进 Word 再转 PDF 字距会变。用户勾「文字转为轮廓」时，图内文字与画布文字都画成路径。"""
+    client, _ = project
+    source = run_script(client)
+    body, outputs = output(client, spec(source, scope=scope, formats=formats))
+    assert body["status"] == "done", body
+    # 不勾：照旧保留 <text>（ADR 0144 默认值不变）
+    assert "Source title" in _canvas_panel_texts(body, outputs)
+    body, outputs = output(client, _outline_spec(source, scope=scope, formats=formats))
+    assert body["status"] == "done", body
+    assert body["request"]["svg_outline_text"] is True
+    path = Path(body["export_dir"]) / outputs["svg"]["name"]
+    root = ET.fromstring(path.read_bytes())
+    assert not list(root.iter("{http://www.w3.org/2000/svg}text"))
+    assert list(root.iter("{http://www.w3.org/2000/svg}path"))
+    if scope == "original":
+        assert outputs["svg"]["manifest"]["text_outlined"] is True
+    if "pdf" in formats:
+        assert outputs["pdf"]["status"] == "done"
