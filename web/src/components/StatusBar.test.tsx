@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CanvasHud, HUD_NOTICE_GAP, hudLift, NotificationRail } from '@/components/StatusBar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { literal, msg, setLocale } from '@/i18n'
+import { requireOne } from '@/test/requireOne'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -202,9 +203,9 @@ describe('回执胶囊第二行带路径（导出落在哪个文件夹）', () =
         sublinePath: 'C:\\Users\\王小明\\Desktop\\图',
       }),
     )
-    const sub = container.ownerDocument.querySelector('[data-toast-subline]')!
+    const sub = requireOne(container.ownerDocument.body, '[data-toast-subline]')
     expect(sub.textContent).toContain('已保存到')
-    expect(sub.querySelector('[data-middle-ellipsis="path"]')).not.toBeNull()
+    requireOne(sub, '[data-middle-ellipsis="path"]')
     expect(sub.textContent).toContain('C:\\Users\\王小明\\Desktop\\图')
     act(() => useUiStore.setState({ status: null }))
   })

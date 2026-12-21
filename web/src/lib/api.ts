@@ -3048,6 +3048,8 @@ export const CHART_PACKAGE_FORMAT = 'v4'
 
 export interface PackageResult {
   name: string
+  /** 包实际写入的文件夹（后端选定的导出文件夹）；旧后端没有这一项 */
+  dir?: string
   url: string
   assets: number
   missing: string[]

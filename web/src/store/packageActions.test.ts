@@ -62,6 +62,16 @@ describe('导出项目包成功：告诉用户存在哪', () => {
     expect(formatMessage({ ...ui().statusSubline!, values: { dir: ui().statusSublinePath } })).toBe('已保存到 论文 / exports')
     expect(label()).toBe('在文件夹中显示')
   })
+  it('打包途中设置里的导出位置被改：回执以后端实际写入的文件夹为准', async () => {
+    desktop = true
+    setProject('C:\\Users\\me\\论文\\exports')
+    createPackage.mockImplementationOnce(async () => {
+      setProject('C:\\Users\\me\\论文\\新位置')
+      return { name: 'x.tavotto', dir: 'C:\\Users\\me\\论文\\exports', assets: 2, missing: [] }
+    })
+    await exportPackage()
+    expect(ui().statusSublinePath).toBe('论文 / exports')
+  })
   it('浏览器版：只写文件夹，不摆「在文件夹中显示」；项目外的路径缩 ~', async () => {
     desktop = false
     setProject('C:\\Users\\me\\Desktop\\图')

@@ -45,6 +45,7 @@ export async function exportPackage(scope: PackageScope = 'project', attempt = 0
     const selection = scope === 'project'
       ? { canvasIds: project.canvases.map(canvas => canvas.id) }
       : scope === 'canvas' ? { canvasId } : scope
+    const requestedDir = useProjectStore.getState().project?.export_dir
     const res = await createPackage(stem, project, {}, { pj: projectId, ...selection })
     if (!stillHere()) return
     if (res.missing_chart_sources?.length) {
@@ -57,8 +58,9 @@ export async function exportPackage(scope: PackageScope = 'project', attempt = 0
         ? msg('status.packagedExecutionIncomplete', { name: res.name }, 'workspace')
         : msg('status.packaged', { name: res.name, count: res.assets }, 'workspace')
     // 项目包落在项目的导出文件夹里（与图片同一处）：告诉用户在哪，桌面版再给一个「在文件夹中显示」
+    // 以后端实际写入的文件夹为准：打包途中设置里的导出位置可能已被改掉
     const proj = useProjectStore.getState().project
-    const dir = proj?.export_dir
+    const dir = res.dir ?? requestedDir
     const where = dir
       ? {
           subline: msg('export.savedTo', undefined, 'dialogs'),
