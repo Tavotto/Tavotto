@@ -211,6 +211,64 @@ with tempfile.TemporaryDirectory() as tmp:
         out["generation"] = figcapture.usable_preview_generation(tmp, "fig")
         out["published"] = sorted(figcapture.published_preview_stems(tmp))
         out["keep_wellformed"] = wellformed(usable(tmp, "keep", ".svg"))
+    elif scenario.startswith("competing_failure_"):
+        # Delay a failed capture at each boundary where a replacement can land.
+        from contextlib import contextmanager
+        previous = LiveFigureSession(tmp, preview_dpi=72)
+        previous.add_figure("fig", good("previous"), figcapture.SOURCE_SAVEFIG)
+        previous.instrument_all()
+        original_lock, write = figcapture._ledger_lock, figcapture._write_preview_ledger
+
+        def publish_newer():
+            figcapture._ledger_lock = original_lock
+            figcapture._write_preview_ledger = write
+            newer = LiveFigureSession(tmp, preview_dpi=72)
+            newer.add_figure("fig", good("newer"), figcapture.SOURCE_SAVEFIG)
+            newer.instrument_all()
+            out["winner"] = list(figcapture.usable_preview_generation(tmp, "fig"))
+            out["published_before"] = figcapture.published_preview_stems(tmp)
+
+        def occupied(out_dir, data):
+            out["blocked"] = "fig" not in data["stems"]
+            raise PermissionError("ledger temporarily busy")
+
+        @contextmanager
+        def handoff(out_dir):
+            if scenario.endswith("before_lock"):
+                publish_newer()
+            try:
+                with original_lock(out_dir):
+                    yield
+            finally:
+                if scenario.endswith("before_marker"):
+                    publish_newer()
+
+        if scenario.endswith("late_live"):
+            publish_newer()
+            previous.isolate_live_failure("fig", RuntimeError("failed old rebase"))
+            out["failed"] = sorted(previous.failures)
+        else:
+            sess.add_figure("fig", bad(), figcapture.SOURCE_SAVEFIG)
+            stage = sess._stage_preview
+
+            def interrupted(*args, **kwargs):
+                try:
+                    return stage(*args, **kwargs)
+                except AttributeError:
+                    if scenario.endswith("after_draw"):
+                        publish_newer()
+                    else:
+                        figcapture._ledger_lock = handoff
+                        if scenario.endswith("before_marker"):
+                            figcapture._write_preview_ledger = occupied
+                    raise
+
+            sess._stage_preview = interrupted
+            sess.instrument_all()
+            out["failed"] = sorted(sess.failures)
+        out["visible"] = figcapture.usable_preview_generation(tmp, "fig")
+        out["published"] = figcapture.published_preview_stems(tmp)
+        out["invalid"] = os.path.exists(figcapture._invalid_marker(tmp, "fig"))
     elif scenario == "failure_with_unreadable_ledger_still_hides_the_preview":
         prev = LiveFigureSession(tmp, preview_dpi=72)
         prev.add_figure("fig", good("last-run"), figcapture.SOURCE_SAVEFIG)
@@ -539,6 +597,18 @@ def test_a_figure_that_fails_this_run_does_not_show_last_runs_preview():
 
 
 @needs_mpl
+@pytest.mark.parametrize("phase", ["after_draw", "late_live", "before_lock", "before_marker"])
+def test_old_capture_failure_never_hides_a_successful_replacement(phase):
+    r = _drive("competing_failure_" + phase)
+    assert r["failed"] == ["fig"] and r["published_before"] == ["fig"]
+    assert r["winner"][0] == 2
+    if phase == "before_marker":
+        assert r["blocked"]
+    assert r["visible"] == r["winner"]
+    assert r["published"] == ["fig"] and not r["invalid"]
+
+
+@needs_mpl
 def test_hiding_the_previous_preview_fails_closed_when_the_ledger_is_unreadable():
     """Codex #978 P1：隔离时账本读不出来 ≠ 没有指针。必须落失效标记（或抛 PreviewPoisoned），
     账本恢复可读后这张图仍然不可见、不被计数；其它 stem 不受影响。"""
@@ -833,6 +903,42 @@ def test_a_concurrent_reader_never_sees_a_half_generation(tmp_path):
     assert not t.is_alive()
     assert reads[0] > 0
     assert torn == [], f"读到了半套结果: {torn[:3]}"
+
+
+@pytest.mark.parametrize("initial_read_ok", [False, True])
+def test_a_transient_ledger_denial_cannot_leave_a_marker_on_a_newer_preview(
+    tmp_path, monkeypatch, initial_read_ok
+):
+    old = _publish(tmp_path, "fig", svg=b"first")
+    latest = _publish(tmp_path, "fig", svg=b"replacement")
+
+    def denied(_out):
+        raise figcapture.PreviewLedgerUnreadable("temporary denial") from PermissionError(
+            13, "busy"
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(figcapture, "_load_preview_ledger", denied)
+        hidden = figcapture.hide_failed_preview(tmp_path, "fig", old if initial_read_ok else None)
+    # Unknown ownership requires the caller to poison its own session.
+    assert not hidden
+    assert figcapture.usable_preview_generation(tmp_path, "fig")[0] == latest
+    assert figcapture.published_preview_stems(tmp_path) == ["fig"]
+
+
+def test_failed_write_hides_its_own_preview_until_the_next_commit(tmp_path, monkeypatch):
+    old = _publish(tmp_path, "fig", svg=b"first")
+
+    def occupied(_out, _data):
+        raise PermissionError("busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(figcapture, "_write_preview_ledger", occupied)
+        assert figcapture.hide_failed_preview(tmp_path, "fig", old)
+    assert figcapture.usable_preview_generation(tmp_path, "fig") is None
+    assert not figcapture.published_preview_stems(tmp_path)
+    new = _publish(tmp_path, "fig", svg=b"second")
+    assert figcapture.usable_preview_generation(tmp_path, "fig")[0] == new
 
 
 def test_ledger_replaced_before_interruption_keeps_the_committed_files(tmp_path, monkeypatch):

@@ -348,6 +348,12 @@ native 另带 `figure_facts`（逐图 `state` / `generation` / `capabilities` / 
 对象**本次运行成功 save 的原产物，`SavefigObservations.saved_originals` 按 Figure 身份认领并对账字节数 / mtime，
 绝不按 basename 或目录扫描找替身）是独立的事实——Saved Stage 的磁盘原件与之后 Unsaved Final 的活对象不必相同。
 
+逐图失败时只隐藏本次开始时看到的上一代。新批次在准备第一张图之前一次性记录各 stem 的序号，
+活图重建沿用本会话实际发布的序号。没有上一代就不删，后继者已经发布也不删。
+`hide_failed_preview` 在账本锁内比较并摘除指针，写回失败就在同一把锁内落失效标记。
+读盘权限不足而无法确认归属时，或必须写标记却写不下时，用 `PreviewPoisoned` 终止失败的会话，
+禁止给后继者盖失效标记。初次及复核均读到坏格式的账本仍按原规则隔离，发布方不能用空账本替换它。
+
 ### 保留的兜底层级（P01b）
 
 原子指针之后，发布路径不再产生「新旧错配」，下面几级只在遗留路径上可达，代码保留（`mark_preview_invalid` /

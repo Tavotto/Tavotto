@@ -1298,6 +1298,7 @@ class LiveFigureSession:
         #: stem -> FigState（`instrument()` 之后才有）
         self.states: dict[str, overrides_mod.FigState] = {}
         self._manifest_cache: dict[str, dict] = {}
+        self._preview_sequences: dict[str, int | None] = {}
         #: stem -> 这张图**没能进入可编辑会话**的事实（P08a 逐图隔离）。只记这张图自己的失败；
         #: 其它图照常 instrument / 发布。键不在 `states` 里：它不是活图，没有预览。
         self.failures: dict[str, dict] = {}
@@ -1653,6 +1654,18 @@ class LiveFigureSession:
             for stem, fig in self.capture.items()
             if stem not in self.states and (retry or stem not in self.failures)
         ]
+        # Take one snapshot per fresh batch, before any figure can fail.
+        # Live rebases keep the generation actually committed by this session.
+        if fresh:
+            try:
+                ledger = figcapture._load_preview_ledger(self.out_dir)
+            except figcapture.PreviewLedgerUnreadable:
+                for stem, _fig in fresh:
+                    self._preview_sequences[stem] = None
+            else:
+                prior = ledger["stems"] if ledger else {}
+                for stem, _fig in fresh:
+                    self._preview_sequences[stem] = prior.get(stem, {}).get("seq", 0)
         first_error: BaseException | None = None
         # 通用族名先钉成存盘那一刻的具体字体（#2396），早于一切要真渲染的步骤（tight 稳定、图幅、预览）：
         # 量出来的框必须是脚本存盘时那套字体画的；回退尾巴之后再接在钉好的名字后面。永不抛
@@ -1723,6 +1736,7 @@ class LiveFigureSession:
             for stem, _fig in fresh:
                 self.states.pop(stem, None)
                 self._manifest_cache.pop(stem, None)
+                self._preview_sequences.pop(stem, None)
                 self.capture.pop(stem, None)
                 self.capture_source.pop(stem, None)
                 self.savefig_calls.pop(stem, None)
@@ -1769,6 +1783,7 @@ class LiveFigureSession:
         for table in (
             self.states,
             self._manifest_cache,
+            self._preview_sequences,
             self.capture,
             self.capture_source,
             self.savefig_calls,
@@ -1811,15 +1826,8 @@ class LiveFigureSession:
         「失败 + 无预览」，与 `usable_preview_path` 的语义一致。摘掉账本指针；摘不掉退到失效标记
         （下一次成功发布会撤掉它）；两者都落空读方失去保证，升级为致命。
         """
-        try:
-            ledger = figcapture._load_preview_ledger(self.out_dir)
-        except figcapture.PreviewLedgerUnreadable:
-            ledger = False  # 读不出来 ≠ 没有指针：不知道有没有，按有处理（失败即关闭）
-        if ledger is None or (ledger and stem not in ledger["stems"]):
-            return
-        if ledger and figcapture._drop_ledger_stem(self.out_dir, stem):
-            return
-        if not figcapture.mark_preview_invalid(self.out_dir, stem):
+        observed = self._preview_sequences.pop(stem, None)
+        if not figcapture.hide_failed_preview(self.out_dir, stem, observed):
             raise PreviewPoisoned(
                 f"preview of {stem!r} failed this run and its previous preview could not be hidden"
             )
@@ -2133,7 +2141,7 @@ class LiveFigureSession:
         extra = {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
         try:
             with self.real_output():
-                figcapture.publish_preview(
+                seq = figcapture.publish_preview(
                     self.out_dir,
                     stem,
                     svg_part,
@@ -2145,6 +2153,7 @@ class LiveFigureSession:
         except BaseException:
             self._discard_parts(svg_part, man_part, meaning_part)
             raise
+        self._preview_sequences[stem] = seq
         self._manifest_cache[stem] = man
         return man
 

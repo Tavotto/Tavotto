@@ -1433,42 +1433,76 @@ def usable_preview_path(out_dir, stem: str, suffix: str) -> str:
     )
 
 
-def mark_preview_invalid(out_dir, stem: str) -> bool:
-    """尽力把 `stem` 从账本里摘掉并落失效标记；返回**标记是否写成**（账本那步失败不抛）。
-
-    标记写不下去（缓存卷满 / 权限变了）不是可以吞掉的小事：它可能是读方唯一的防线，
-    调用方必须据返回值升级成 `PreviewPoisoned`（见 `PREVIEW_POISONED_CODE`）。
-    """
-    out_dir = os.fspath(out_dir)
-    marked = True
+def _write_invalid_marker(out_dir, stem: str) -> bool:
     try:
         with open(_invalid_marker(out_dir, stem), "w", encoding="utf-8") as fh:
             fh.write("invalid\n")
     except OSError:
-        marked = False
-    # 摘指针是尽力而为（标记才是读方的防线），但读-改-写仍走账本锁与 compare 语义：不盖掉别人刚发布的记录
-    _drop_ledger_stem(out_dir, stem)
-    return marked
+        return False
+    return True
+
+
+def mark_preview_invalid(out_dir, stem: str) -> bool:
+    """Explicit invalidation. The marker is mandatory, removing the pointer is best effort."""
+    try:
+        with _ledger_lock(out_dir):
+            marked = _write_invalid_marker(out_dir, stem)
+            try:
+                _remove_preview_pointer(out_dir, stem)
+            except OSError:
+                pass  # The mandatory marker is checked by every reader.
+            return marked
+    except OSError:
+        return False
+
+
+def _remove_preview_pointer(out_dir, stem: str, *, expected_seq=None, check=False) -> None:
+    """Must hold the ledger lock. Compare and remove only the observed generation."""
+    ledger = _load_preview_ledger(out_dir)
+    if ledger is None or stem not in ledger["stems"]:
+        return
+    if (check or expected_seq is not None) and ledger["stems"][stem]["seq"] != expected_seq:
+        return
+    del ledger["stems"][stem]
+    _write_preview_ledger(out_dir, ledger)
 
 
 def _drop_ledger_stem(out_dir, stem: str, expected_seq=None, *, check: bool = False) -> bool:
-    """把 `stem` 的指针从账本摘掉（读方从此看不到它）；返回是否成功。
-
-    `check=True`（或给了 `expected_seq`）时是 compare-and-delete：账本里该 stem 当前记录的 `seq` 不等于
-    `expected_seq` 就不删（别人已经为它发布了新一代），返回 True。读-改-写在账本锁里完成，与发布串行。
-    """
-    out_dir = os.fspath(out_dir)
+    """Remove a matching pointer during audit. Any storage failure leaves the audit pending."""
     try:
         with _ledger_lock(out_dir):
-            ledger = _load_preview_ledger(out_dir)
-            if ledger is None or stem not in ledger["stems"]:
-                return True
-            if check or expected_seq is not None:
-                rec = ledger["stems"][stem]
-                if (rec.get("seq") if isinstance(rec, dict) else None) != expected_seq:
-                    return True
-            del ledger["stems"][stem]
-            _write_preview_ledger(out_dir, ledger)
+            _remove_preview_pointer(out_dir, stem, expected_seq=expected_seq, check=check)
+    except OSError:
+        return False
+    return True
+
+
+def hide_failed_preview(out_dir, stem: str, expected_seq: int | None) -> bool:
+    """A late failure may hide its predecessor but must not hide a replacement.
+
+    Zero means there was no predecessor. None means the initial ledger was
+    unreadable. If a pointer has become readable in the meantime we cannot
+    prove ownership: poison the failed session instead of deleting that pointer.
+    """
+    if expected_seq == 0:
+        return True
+    try:
+        with _ledger_lock(out_dir):
+            try:
+                if expected_seq is None:
+                    ledger = _load_preview_ledger(out_dir)
+                    return ledger is None or stem not in ledger["stems"]
+                _remove_preview_pointer(out_dir, stem, expected_seq=expected_seq)
+            except PreviewLedgerUnreadable as exc:
+                # A transient I/O denial can mask a valid replacement, even if
+                # both reads failed. Only malformed ledgers forbid publication.
+                if expected_seq is not None or isinstance(exc.__cause__, OSError):
+                    return False
+                return _write_invalid_marker(out_dir, stem)
+            except OSError:
+                # Do not release the lock between the failed ledger write
+                # and its fallback. The next publisher removes this marker.
+                return _write_invalid_marker(out_dir, stem)
     except OSError:
         return False
     return True

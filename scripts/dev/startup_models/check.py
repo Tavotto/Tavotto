@@ -362,6 +362,25 @@ def cases():
     ]:
         yield "PreviewPublication", tag, base | change, inv, "Settled", result
     base = dict(
+        Freeze=True,
+        Compare=True,
+        Hold=True,
+        RequireRead=True,
+        RequireMarker=True,
+        Finish=True,
+    )
+    inv = "KeepNew RejectOld KeepAvailable"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("observe-after-draw", dict(Freeze=False), "KeepNew"),
+        ("drop-without-comparison", dict(Compare=False), "KeepNew"),
+        ("unlocked-fallback", dict(Hold=False), "KeepNew"),
+        ("stamp-blindly", dict(RequireRead=False), "KeepNew"),
+        ("ignore-failed-marker", dict(RequireMarker=False), "RejectOld"),
+        ("fallback-stuck", dict(Finish=False), "Settled"),
+    ]:
+        yield "PreviewIsolation", tag, base | change, inv, "Settled", result
+    base = dict(
         HeaderDeadline=True,
         BodyDeadline=True,
         StopAtTwo=True,
