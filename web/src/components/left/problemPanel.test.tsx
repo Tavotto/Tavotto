@@ -966,6 +966,13 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     expect(metas.length).toBe(2)
     expect(metas[0]).toContain('整张画布 · Figure 1')
     expect(metas[1]).toContain('整张画布 · 第二页')
+    // 建议档的行尾带性质灰字（page-aspect 属图片规范），且是不收缩的独立尾段、不进 meta 文本、不加芯片
+    const tags = [...container.querySelectorAll<HTMLElement>('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-domain]')]
+    expect(tags.map((e) => e.textContent)).toEqual(['· 图片规范', '· 图片规范'])
+    expect(tags[0].className).toContain('shrink-0')
+    expect(metas[0]).not.toContain('图片规范')
+    // 需要处理档不带
+    expect(container.querySelector('[data-problem-card-key="tier:needs"] [data-problem-domain]')).toBeNull()
   })
 
   it('快速编辑中的那张图也算「当前图」（没有进图内编辑也一样）', async () => {

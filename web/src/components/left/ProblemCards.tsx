@@ -10,7 +10,7 @@ import { useRetryingSrc } from '@/lib/imgRetry'
 import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
-import type { ValidationIssue } from '@/lib/validation'
+import { ruleDomain, type ValidationIssue } from '@/lib/validation'
 import { issueAriaLabel, issueDetailText, issueTitle, issueValues, sharedTarget, subjectName } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -240,6 +240,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       .join(' · ')
   }
   const meta = [subject, detail].filter(Boolean).join(' · ')
+  const domain = level === 'suggest' ? ruleDomain(item.ruleCode) : null
+  const domainText = domain ? pr(domain === 'science' ? 'domainScience' : 'domainSpec') : null
   const title = issueTitle(issue)
   const acts = single || fixable.length > 0
   const showActs = hot || selected || techOpen
@@ -261,8 +263,16 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
       <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
         <span className="truncate text-base leading-[18px]">{title}</span>
-        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
-          {meta}
+        <span className={cn(rowMetaClass(selected), 'flex min-w-0 leading-[15px]')}>
+          <span data-problem-item-meta className="min-w-0 truncate">
+            {meta}
+          </span>
+          {/* 建议档：行尾灰字标明是「科学表达」还是「图片规范」；不收缩，前面的 meta 先被省略 */}
+          {domainText && (
+            <span data-problem-domain={domain} className={cn('shrink-0 whitespace-nowrap', meta && 'ml-1')}>
+              {meta ? `· ${domainText}` : domainText}
+            </span>
+          )}
         </span>
       </span>
     </>

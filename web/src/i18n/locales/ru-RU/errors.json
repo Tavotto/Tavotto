@@ -1369,6 +1369,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Научное представление",
+    "domainSpec": "Требования к рисунку",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "Нельзя проверить автоматически",
     "basisLabel": "Проверено по",

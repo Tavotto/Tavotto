@@ -1359,6 +1359,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Expresión científica",
+    "domainSpec": "Normas de figura",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "No se puede comprobar automáticamente",
     "basisLabel": "Comprobado según",

@@ -1349,6 +1349,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Wissenschaftliche Darstellung",
+    "domainSpec": "Abbildungsvorgaben",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "Nicht automatisch prüfbar",
     "basisLabel": "Geprüft anhand",
