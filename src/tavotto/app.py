@@ -8032,14 +8032,7 @@ def _export_route_field(req, *, script_offer: dict | None = None) -> dict:
 
 
 def _panel_file_kind(rel_id: str) -> str:
-    if engine_runtimeasset.is_runtime_id(rel_id):
-        return engine_exportroute.KIND_RUNTIME
-    suffix = Path(rel_id).suffix.lower()
-    if suffix == ".pdf":
-        return engine_exportroute.KIND_PDF
-    if suffix in SVG_EXT:
-        return engine_exportroute.KIND_SVG
-    return engine_exportroute.KIND_RASTER
+    return engine_exportroute.panel_file_kind(rel_id)
 
 
 def _export_route(req) -> dict:
