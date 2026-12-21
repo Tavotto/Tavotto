@@ -79,7 +79,7 @@ def test_wide_zero_edit_runtime_figure_exports_original_three_times(project):
     resp = client.post("/api/registry/probe", json={"script": "宽幅.py"})
     assert resp.status_code == 200 and resp.get_json().get("registered"), resp.get_json()
     source = figcapture.runtime_asset_id("宽幅.py", "宽幅")
-    rendered = client.post("/api/render", json={"id": source, "overrides": []})
+    rendered = client.post("/api/engine/render", json={"id": source, "patches": []})
     assert rendered.status_code == 200, rendered.get_json()
     spec = {
         "scope": "original",
