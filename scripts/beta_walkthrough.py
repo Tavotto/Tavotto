@@ -255,7 +255,8 @@ class Backend:
             **HARD_OFF,
         )
         if not real_auth:
-            env["TAVOTTO_INSECURE_NO_AUTH"] = "1"
+            # 关键字实参写法：`tests/test_ci_qualification.py::test_every_app_launcher_adopts_credentials` 按它认「显式旁路」
+            env.update(TAVOTTO_INSECURE_NO_AUTH="1")
         for k, v in extra_env.items():
             env[k] = (
                 os.pathsep.join([v, env["PYTHONPATH"]])
