@@ -424,3 +424,62 @@ def test_shutdown_removes_unstaged_candidates_but_keeps_staged_ones(box):
     converthost.shutdown()
     assert (ai_convert.CONVERT_DIR / kept).exists()
     assert not (ai_convert.CONVERT_DIR / dropped).exists()
+
+
+# ------------------------------- 采用后的状态 / 退出清理 -------------------------------------
+def test_status_after_adopt_points_script_at_the_new_file_not_the_original(box):
+    sid = _ready(box)
+    converthost.adopt(project_root=box.proj, convert_id=sid, explicit_confirm=False)
+    converthost.adopt(project_root=box.proj, convert_id=sid, explicit_confirm=True)
+    for _ in range(2):  # 本进程内存里有 / 没有，都一样
+        got = converthost.status(project_root=box.proj, convert_id=sid)
+        assert got["status"] == "adopted"
+        assert got["script"] == "fig_matplotlib.py" and got["source_script"] == "fig.py"
+        converthost._OPEN.clear()  # noqa: SLF001
+
+
+def test_starting_a_candidate_registers_the_exit_cleanup_once(box, monkeypatch):
+    calls = []
+    monkeypatch.setattr(converthost.atexit, "register", lambda fn: calls.append(fn))
+    monkeypatch.setitem(converthost._ATEXIT, "registered", False)  # noqa: SLF001
+    _start(box)
+    _start(box)
+    assert calls == [converthost.shutdown]
+
+
+def test_orphans_from_a_dead_process_are_swept_but_staged_fresh_and_live_ones_are_kept(box):
+    import os
+    import time
+
+    live = _start(box)["convert_id"]
+    staged = _ready(box)
+    root = ai_convert.CONVERT_DIR
+    old = time.time() - converthost.ORPHAN_S - 60
+
+    def orphan(name, age):
+        d = root / name
+        d.mkdir()
+        (d / "fig.py").write_bytes(ORIGINAL)
+        os.utime(d, (age, age))
+        return d
+
+    stale = orphan("aaaaaaaaaaaa", old)
+    fresh = orphan("bbbbbbbbbbbb", time.time())
+    for sid in (live, staged):  # 本进程的、已留存的，哪怕目录很旧也不动
+        os.utime(root / sid, (old, old))
+    assert converthost.sweep_orphans() == 1
+    assert not stale.exists() and fresh.exists()
+    assert (root / live).exists() and (root / staged).exists()
+
+
+def test_a_new_start_sweeps_orphans_left_by_a_killed_process(box):
+    import os
+    import time
+
+    ai_convert.CONVERT_DIR.mkdir(parents=True, exist_ok=True)
+    stale = ai_convert.CONVERT_DIR / "cccccccccccc"
+    stale.mkdir()
+    old = time.time() - converthost.ORPHAN_S - 60
+    os.utime(stale, (old, old))
+    _start(box)
+    assert not stale.exists()

@@ -265,3 +265,15 @@ def test_unknown_convert_id_and_unsafe_script_get_stable_codes(figs):
     assert _code(res) == "convert_not_found"
     # 越界的脚本路径：引擎的稳定码（不是「就近找一个」）
     assert _code(_start(figs, script="../fig.py")) == "script_not_found"
+
+
+def test_after_adopt_status_next_opens_the_new_script_not_the_original(figs):
+    sid, _ = _ready(figs)
+    _call("tavotto_convert", {"mode": "adopt", "convert_id": sid})
+    _call("tavotto_convert", {"mode": "adopt", "convert_id": sid, "explicit_confirm": True})
+    # 采用后不再记着 convert_id 对应的项目，查状态要带 project_path
+    res = _call("tavotto_convert", {"mode": "status", "convert_id": sid, "project_path": str(figs)})
+    body = _body(res)
+    assert body["status"] == "adopted" and body["script"] == "fig_matplotlib.py"
+    assert body["next"]["tool"] == "tavotto_open_figure"
+    assert body["next"]["args"]["script_path"].endswith("fig_matplotlib.py")

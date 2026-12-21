@@ -25,8 +25,10 @@
 
 from __future__ import annotations
 
+import atexit
 import os
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -126,6 +128,39 @@ def reset_for_tests() -> None:
             ai_convert.remove_dir(o.cand.dir)
         _OPEN.clear()
         _PREVIEWED.clear()
+
+
+#: 上一个进程没收尾留下的、还没留存（没有 meta）的候选目录，超过这个年龄才清：
+#: 新开的候选（可能是桌面应用或另一个宿主进程正在用的）不碰
+ORPHAN_S = 3600.0
+_ATEXIT = {"registered": False}
+
+
+def sweep_orphans(now: float | None = None) -> int:
+    """清掉没有留存记录（没有 meta）、不在本进程候选表里、且超过 `ORPHAN_S` 没动过的候选目录。
+
+    宿主断开时 `shutdown` 来不及跑（被杀 / 崩溃）的候选会留下拷贝的源脚本、参考图和项目上下文；
+    已留存（ready / adopted / failed_kept）的目录语义不同，仍由 `ai_convert.prune_expired` 按期清。"""
+    now = time.time() if now is None else now
+    with _LOCK:
+        live = set(_OPEN)
+    removed = 0
+    try:
+        entries = list(ai_convert.CONVERT_DIR.iterdir())
+    except OSError:
+        return 0
+    for d in entries:
+        try:
+            if not d.is_dir() or d.is_symlink() or d.name in live:
+                continue
+            if (d / ai_convert.META_NAME).exists():
+                continue
+            if now - d.stat().st_mtime > ORPHAN_S:
+                ai_convert.remove_dir(d)
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def shutdown() -> None:
@@ -246,6 +281,10 @@ def start(
         Path(projectenv.contained_path(root, original_rel) or "") if original_rel else None
     )
     ai_convert.ensure_registered()
+    sweep_orphans()
+    if not _ATEXIT["registered"]:
+        _ATEXIT["registered"] = True
+        atexit.register(shutdown)
     sid = uuid.uuid4().hex[:12]
     cand = ai_convert.create_candidate(
         sid,
@@ -443,7 +482,12 @@ def status(*, project_root: str | os.PathLike, convert_id: object) -> dict:
             "submissions_left": MAX_SUBMISSIONS - o.submissions,
         }
     got = ai_convert.status(str(convert_id), project)
-    return {"ok": True, "status": _public_state(got["state"]), "convert_id": convert_id, **got}
+    out = {"ok": True, "status": _public_state(got["state"]), "convert_id": convert_id, **got}
+    if got["state"] == "adopted" and got.get("adopted_script"):
+        # 采用后 `script` 是新建的那份（宿主接着用它打开），原脚本另放 `source_script`
+        out["source_script"] = got.get("script")
+        out["script"] = got["adopted_script"]
+    return out
 
 
 def _public_state(state: object) -> str:
