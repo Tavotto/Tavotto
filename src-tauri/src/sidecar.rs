@@ -1789,7 +1789,7 @@ while IFS= read -r line; do :; done
             Sidecar::start_with(
                 Some(res.clone()),
                 &logs,
-                "nonce-only-on-stdin",
+                &crate::random_nonce(),
                 None,
                 None,
                 crate::i18n::DEFAULT_LOCALE,
