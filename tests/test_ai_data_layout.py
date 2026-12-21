@@ -95,6 +95,24 @@ def test_text_tables_get_the_same_view(tmp_path):
     }
 
 
+def test_text_tables_keep_quoted_delimiters_and_multiline_fields(tmp_path):
+    p = tmp_path / "q.csv"
+    p.write_text('dose,n\n"dose, low",1\n"a\nb",2\nz,3\n', encoding="utf-8", newline="")
+    out = L.table_layout(p)
+    assert out["cells"]["A2"] == "dose, low" and out["cells"]["B2"] == "1"
+    assert "C2" not in out["cells"]
+    # 跨行字段只占一条记录，行号 = 起始物理行号
+    assert out["cells"]["B3"] == "2" and out["cells"]["A5"] == "z"
+
+
+def test_text_tables_are_not_materialized_for_a_small_window(tmp_path):
+    p = tmp_path / "big.csv"
+    p.write_text("a,b\n" + "1,2\n" * 50000, encoding="utf-8")
+    out = L.table_layout(p, window="A49999:B50001")
+    assert out["window"] == "A49999:B50001" and out["cells"]["B50001"] == "2"
+    assert out["used"] == "A1:B50001"
+
+
 def test_the_tool_description_states_the_agreed_window():
     assert (L.LAYOUT_ROWS, L.LAYOUT_COLS, L.LAYOUT_CELL_CHARS) == (40, 26, 40)
 

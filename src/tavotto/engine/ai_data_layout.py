@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 from pathlib import Path
 
@@ -18,6 +20,8 @@ LAYOUT_COLS = 26
 LAYOUT_CELL_CHARS = 40
 #: 每块给出第一行的几个名字
 BLOCK_NAMES = 6
+#: 文本表分块分析只看开头这么多条记录（整份读会随文件大小涨内存）
+TEXT_BLOCK_ROWS = 2000
 #: 规则读法里列名最多列几个
 READING_COLUMNS = 40
 
@@ -84,13 +88,25 @@ def _reading(path: Path, sheet: str | None) -> dict:
     return out
 
 
-def _grid(rows: list[list[str]], numbers: list[int], merges, sheet_info, window, path, sheet):
+def _grid(
+    rows: list[list[str]],
+    numbers: list[int],
+    merges,
+    sheet_info,
+    window,
+    path,
+    sheet,
+    used=None,
+    fetch=None,
+):
+    """`used` / `fetch` 只给文本表用：已用范围由流式扫描得出，`fetch(r0, r1)` 再流式取窗口行；`rows` 只是供分块分析的开头样本。"""
     width = max((len(r) for r in rows), default=0)
     if not rows or width == 0:
         return {"used": None, "window": None, "cells": {}, "merges": [], "blocks": [], "next": None}
-    used = (numbers[0], 0, numbers[-1], width - 1)
+    if used is None:
+        used = (numbers[0], 0, numbers[-1], width - 1)
     r0, c0, r1, c1 = parse_window(window, used)
-    by_row = dict(zip(numbers, rows))
+    by_row = dict(zip(numbers, rows)) if fetch is None else fetch(r0, r1)
     cells: dict[str, str] = {}
     for n in range(r0, r1 + 1):
         row = by_row.get(n)
@@ -154,22 +170,41 @@ def table_layout(path: str | Path, sheet: str | None = None, window: str | None 
     info = adf.read_text_table(p)
     if info.encoding is None:
         return {"ok": False, "code": info.code or "data_unreadable"}
-    try:
-        raw = p.read_bytes()
-    except OSError:
-        return {"ok": False, "code": "data_unreadable"}
-    decoded = adf.decode_text(raw)
-    if decoded is None:
-        return {"ok": False, "code": "data_decode_error"}
-    lines = decoded[0].splitlines()
     delim = info.delimiter or ","
+    codec = adf.large_codec(info.encoding)
+
+    def records():
+        # 同一份读法解析（引号 / 跨行字段按一条记录，行号 = 起始物理行号）；流式，不把整份文件留在内存里
+        with io.TextIOWrapper(p.open("rb"), encoding=codec, newline="") as fh:
+            for n, cells, _raw in adf.iter_records(fh, delim):
+                yield n, cells
+
     rows, numbers = [], []
-    for i, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        rows.append(line.split() if delim == "ws" else line.split(delim))
-        numbers.append(i)
+    first = last = None
+    width = 0
+    try:
+        for n, cells in records():
+            if first is None:
+                first = n
+            last = n
+            width = max(width, len(cells))
+            if len(rows) < TEXT_BLOCK_ROWS:
+                rows.append(cells)
+                numbers.append(n)
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return {"ok": False, "code": "data_unreadable"}
+
+    def fetch(r0: int, r1: int) -> dict[int, list[str]]:
+        got: dict[int, list[str]] = {}
+        for n, cells in records():
+            if n > r1:
+                break
+            if n >= r0:
+                got[n] = cells
+        return got
+
+    used = None if first is None else (first, 0, last, max(width, 1) - 1)
     out = {"ok": True, "kind": "text", "sheets": [], "sheet": None}
-    out.update(_grid(rows, numbers, (), None, window, p, None))
+    out.update(_grid(rows, numbers, (), None, window, p, None, used, fetch))
     out["reading"] = _reading(p, None)
     return out
