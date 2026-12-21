@@ -616,35 +616,35 @@ def test_experiments_endpoint_exposes_only_the_boolean_projection(sb_env):
     client = m.app.test_client()
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
-        "answer_blocks": False,
+        "answer_blocks": True,
     }
     config.save({**config._defaults()})  # 没写：默认开
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
-        "answer_blocks": False,
+        "answer_blocks": True,
     }
     for value in ("false", 0):
         config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: value}})
         assert client.get("/api/experiments").get_json() == {
             ac.EXPERIMENT: True,
-            "answer_blocks": False,
+            "answer_blocks": True,
         }
     config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: False}})
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: False,
-        "answer_blocks": False,
+        "answer_blocks": True,
     }
 
 
-def test_experiments_endpoint_projects_answer_blocks_only_on_explicit_true(sb_env):
-    """提问回答用结构块（ADR 0245）：默认关，`ai.answer_blocks.enabled` 只认布尔 true。"""
+def test_experiments_endpoint_projects_answer_blocks_on_unless_explicitly_false(sb_env):
+    """提问回答用结构块（ADR 0245）：12-21 起默认开，`ai.answer_blocks.enabled` 只有布尔 false 才关。"""
     m.app.config["TESTING"] = True
     client = m.app.test_client()
-    for value in ("true", 1, None):
+    for value in ("false", 0, None, True):
         config.save({**config._defaults(), "ai": {"answer_blocks": {"enabled": value}}})
-        assert client.get("/api/experiments").get_json()["answer_blocks"] is False
-    config.save({**config._defaults(), "ai": {"answer_blocks": {"enabled": True}}})
-    assert client.get("/api/experiments").get_json()["answer_blocks"] is True
+        assert client.get("/api/experiments").get_json()["answer_blocks"] is True
+    config.save({**config._defaults(), "ai": {"answer_blocks": {"enabled": False}}})
+    assert client.get("/api/experiments").get_json()["answer_blocks"] is False
 
 
 @needs_worker

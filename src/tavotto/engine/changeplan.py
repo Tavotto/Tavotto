@@ -3616,15 +3616,21 @@ def wants_data_meaning(source: object, prev: object = None) -> bool:
 
 
 def answer_blocks_enabled() -> bool:
-    """提问回答用结构块的开关（ADR 0245）：`ai.answer_blocks.enabled`，**默认关**、只认布尔 `True`；每次现读配置，改了不必重启。"""
+    """提问回答用结构块的开关（ADR 0245）：`ai.answer_blocks.enabled`，**默认开**（12-21 维护者定，Desk c-7b98dfe48c），
+    只有显式的 `False` 才关（与 `ai.change_plan.enabled` 同向）；每次现读配置，改了不必重启。"""
     ai = config.load().get("ai")
     blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
-    return isinstance(blocks, dict) and blocks.get("enabled") is True
+    return not (isinstance(blocks, dict) and blocks.get("enabled") is False)
 
 
 def set_answer_blocks_enabled(value: bool) -> bool:
-    """设置里的开关（`PUT /api/ai/answer-blocks`，ADR 0245）：显式存布尔值（关 = `false`，不删键），回存下的值。"""
-    config.set_ai_settings({"answer_blocks": {"enabled": bool(value)}})
+    """设置里的开关（`PUT /api/ai/answer-blocks`，ADR 0245）：显式存布尔值（关 = `false`，不删键），回存下的值。
+    与同一项里的其它键（第二期色带 `colormaps`）合并，不整项覆盖。"""
+    ai = config.load().get("ai")
+    cur = ai.get("answer_blocks") if isinstance(ai, dict) else None
+    config.set_ai_settings(
+        {"answer_blocks": {**(cur if isinstance(cur, dict) else {}), "enabled": bool(value)}}
+    )
     return bool(value)
 
 

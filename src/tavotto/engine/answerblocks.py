@@ -1,6 +1,6 @@
 """改图助手「提问」回答里的结构块（ADR 0245）：模型写的 `answer` 对象 → 规整后的结构块 + 等价的 Markdown 文字。
 
-结构块是**可选的附加呈现**：开关（`ai.answer_blocks.enabled`，默认关）开着、且请求带了 `answer_blocks` 时，系统提示才多一节
+结构块是**可选的附加呈现**：开关（`ai.answer_blocks.enabled`，12-21 起默认开）开着、且请求带了 `answer_blocks` 时，系统提示才多一节
 `PROMPT_RULES`；关着时提示逐字节不变。规整后的 `reply` 永远是完整的 Markdown（插件、上一轮对话、退回显示都读它），
 `answer` 只给桌面端画结构块。
 
