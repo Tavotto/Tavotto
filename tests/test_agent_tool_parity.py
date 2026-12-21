@@ -48,6 +48,7 @@ _HOST_GATE_FUNCS = {
     "run_settings": "run_settings_available",
     "data_figure": "data_figure_available",
     "fix_host": "fix_host_available",
+    "convert_host": "convert_host_available",
 }
 
 
@@ -149,8 +150,8 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 
 
 def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 46（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
-    assert len(C.specs(C.HOST)) == 46
+    """ADR 0248 §问题 的清点：宿主 47（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
+    assert len(C.specs(C.HOST)) == 47
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
         "figure_edit": 6,
@@ -192,7 +193,7 @@ def test_pairs_are_symmetric_and_cross_routes():
 
 # --------------------------------------------------------------------------- (b) 每个工具要么两条路线都有，要么有说法
 def test_every_tool_is_paired_or_accounted_for():
-    accounted = _all_accounted() | {C.FIX_MERGED_HOST}
+    accounted = _all_accounted() | {C.FIX_MERGED_HOST, C.CONVERT_HOST}
     loose = sorted(s.key for s in C.CATALOG if not s.pair and s.key not in accounted)
     assert not loose, (
         "这些工具只在一条路线有，却不在 EXCLUDED / LOOP_NATIVE / KNOWN_GAPS 里（要么补另一条路线并填 pair，要么登记原因）: "
@@ -291,7 +292,7 @@ def _host_session_tool_names(tmp_path, monkeypatch) -> set[str]:
 def test_merged_fix_tool_mode_really_reaches_the_catalogued_tools(tmp_path, monkeypatch):
     """目录说「由 tavotto_fix 覆盖」的内置 fix 工具，宿主会话里必须真调得到；没覆盖的（扣下的、R 专属）必须真调不到。"""
     reachable = _host_session_tool_names(tmp_path, monkeypatch)
-    covered = {C.BY_KEY[k].name for k in C.VIA_MERGED}
+    covered = {C.BY_KEY[k].name for k in C.VIA_MERGED if C.VIA_MERGED[k] == C.FIX_MERGED_HOST}
     assert covered <= reachable, (
         f"目录登记为已覆盖、宿主会话却调不到: {sorted(covered - reachable)}"
     )
@@ -301,21 +302,25 @@ def test_merged_fix_tool_mode_really_reaches_the_catalogued_tools(tmp_path, monk
         f"目录说是缺口、宿主会话却调得到: {sorted(not_covered & reachable)}"
     )
     # 其余（EXCLUDED / LOOP_NATIVE）里能调到的只能是 propose_fix / ask_user / finish 这类走 next: ask_user / finish 模式的原语
+    # `convert_script` 在宿主里由 `tavotto_convert` 覆盖（第 3 期）：修复会话里仍不给它本身（指向 tavotto_convert）
     rest = fix_names - covered - not_covered
-    assert rest == {"pick_file", "propose_fix", "ask_user", "finish"}
-    assert "pick_file" not in reachable
+    assert rest == {"pick_file", "propose_fix", "ask_user", "finish", "convert_script"}
+    assert "pick_file" not in reachable and "convert_script" not in reachable
 
 
-def test_merged_fix_mapping_points_at_the_one_host_tool():
-    assert set(C.VIA_MERGED.values()) == {C.FIX_MERGED_HOST}
-    assert C.FIX_MERGED_HOST in C.BY_KEY
+def test_merged_fix_mapping_points_at_the_host_tools():
+    # 33 个走 tavotto_fix 的 tool 模式；convert_script（第 3 期）由 tavotto_convert 覆盖
+    assert set(C.VIA_MERGED.values()) == {C.FIX_MERGED_HOST, C.CONVERT_HOST}
+    assert C.FIX_MERGED_HOST in C.BY_KEY and C.CONVERT_HOST in C.BY_KEY
     assert all(C.BY_KEY[k].task == "fix" for k in C.VIA_MERGED)
+    assert {C.BY_KEY[k].name for k, v in C.VIA_MERGED.items() if v == C.CONVERT_HOST} == {
+        "convert_script"
+    }
     # 补齐的数：44 个 fix 工具 = 已覆盖 + EXCLUDED 的 pick_file / propose_fix + LOOP_NATIVE 的 ask_user / finish + 缺口
     gaps = {k for k in C.KNOWN_GAPS if C.BY_KEY[k].task == "fix"}
-    assert len(C.VIA_MERGED) == 33
+    assert len(C.VIA_MERGED) == 34
     assert {C.BY_KEY[k].name: C.KNOWN_GAPS[k] for k in gaps} == {
         "prepare_diagnostics": "11",
-        "convert_script": "3",
         **{n: "8" for n in sorted(fixtools.base.R_ONLY_TOOLS)},
     }
 
@@ -326,3 +331,10 @@ def test_the_merged_host_tool_has_a_real_gate_and_the_top_tier():
     # 档位 = 本工具能调到的需要两步确认的最高档：被它覆盖的工具里确有 user_env 档
     assert spec.tier == "user_env"
     assert any(C.BY_KEY[k].tier == "user_env" for k in C.VIA_MERGED)
+
+
+def test_the_convert_host_tool_has_a_real_gate():
+    spec = C.BY_KEY[C.CONVERT_HOST]
+    assert spec.gate == "convert_host" and spec.group == "convert" and spec.tier == "tavotto"
+    # 第 3 期的新工具名已从 PLANNED_TOOLS 移走（落地一个删一行）
+    assert "3" not in C.PLANNED_TOOLS

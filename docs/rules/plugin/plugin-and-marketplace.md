@@ -4,7 +4,7 @@
 > 正文一字未改。速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里；这里是这一主题的**唯一全文**，
 > 改规则改这里，并同步那一行。
 > 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_codex_plugin.py`、`tests/test_install_locate.py`、`tests/test_plugin_update_check.py`
-> `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：插件版本 == `tavotto.__version__`；路径规则镜像 `engine/locate.py`、一个 pathlib 都不用；更新检查四条底线；脚本与产物同目录、死图退出码 4；跑脚本的 `MPLCONFIGDIR` 是引擎判据的镜像
+> `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：插件版本 == `tavotto.__version__`；路径规则镜像 `engine/locate.py`、不用 pathlib；更新检查四条底线；脚本与产物同目录、死图退出码 4；跑脚本的 `MPLCONFIGDIR` 是引擎判据的镜像
 
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
