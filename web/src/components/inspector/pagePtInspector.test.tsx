@@ -213,7 +213,7 @@ async function mount(gids: string[]) {
   })
   // 条目行（一条规则在一张图上的问题组）默认收着：把它们点开，才有对象行与行尾的当前值可读
   await act(async () => {
-    for (const b of host.querySelectorAll<HTMLElement>('[data-test="problems"] li[data-problem-card] > button[aria-expanded="false"]'))
+    for (const b of host.querySelectorAll<HTMLElement>('[data-test="problems"] li[data-problem-card] > button[aria-expanded="false"]:not([data-issue-row])'))
       b.click()
   })
 }
