@@ -22,6 +22,11 @@ import json
 import sys
 from pathlib import Path
 
+# Windows 上流被捕获/重定向时退回系统编码，中文输出会丢（tests/test_windows_regressions.py 的门禁）。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 TOOLS_JSON = HERE / "mocks" / "tavotto" / "_tools.json"
@@ -47,13 +52,6 @@ GATE_FUNCS = (
     "data_figure_available",
     "fix_host_available",
 )
-
-
-def _pin_utf8() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is not None:
-            reconfigure(encoding="utf-8", errors="replace")
 
 
 def _import_server():
@@ -83,7 +81,6 @@ def render() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _pin_utf8()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="只核对，不写；不一致退出 1")
     args = ap.parse_args(argv)
