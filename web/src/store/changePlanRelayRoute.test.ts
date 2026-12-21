@@ -11,12 +11,14 @@ import { type PanelObject } from '@/types/document'
 const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
 const getChangePlanRelayOpen = vi.fn()
+const supersedeChangePlan = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   createChangePlan: (...a: unknown[]) => createChangePlan(...a),
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
   getChangePlanRelayOpen: (...a: unknown[]) => getChangePlanRelayOpen(...a),
+  supersedeChangePlan: (...a: unknown[]) => supersedeChangePlan(...a),
   discardChangePlan: vi.fn(async () => ({ discarded: true })),
 }))
 vi.mock('@/store/renderScheduler', async (importOriginal) => ({
@@ -121,6 +123,90 @@ describe('额度失败卡的「改脚本来做」', () => {
     expect(getChangePlanRelayOpen).not.toHaveBeenCalled()
     expect(createChangePlan).not.toHaveBeenCalled()
     expect(start).toHaveBeenCalledOnce()
+  })
+})
+
+const REFS = [{ kind: 'image' as const, name: 'a.png', ext: 'png', thumb: 'data:image/png;base64,AA' }]
+/** 一张带参考图的脚本方案卡（暂存 id 已交给后端、卡上只记「带图」）：额度失败 */
+async function budgetFailedCardWithRefs() {
+  createChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running' })
+  getChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'failed', code: 'change_plan_script_agent_budget' })
+  const key = (await cps().requestFromAssistant('p1', { instruction: FALLBACK.prompt, attachments: ['srv1'], refViews: REFS }, { ...FALLBACK, canvas: ds().activeCanvasId, generation: useAiStore.getState().generation })) as string
+  await tick()
+  createChangePlan.mockClear()
+  return key
+}
+
+describe('带参考图的脚本方案（ADR 0243 §七 28）', () => {
+  it('带图的请求直接出脚本方案：只发 attachments（暂存 id），不先发图内方案；受理后卡上清掉暂存 id、只记「带图」', async () => {
+    createChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running' })
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'agent' })
+    const key = (await cps().requestFromAssistant('p1', { instruction: '照这张图', attachments: ['srv1'], refViews: REFS }, { ...FALLBACK, canvas: ds().activeCanvasId, generation: useAiStore.getState().generation })) as string
+    expect(createChangePlan).toHaveBeenCalledOnce()
+    expect(createChangePlan.mock.calls[0][0]).toMatchObject({ mode: 'script', attachments: ['srv1'] })
+    expect(cps().entries[key].request).toMatchObject({ refs: true, attachments: undefined })
+    expect(cps().entries[key].request.refViews).toEqual(REFS)
+  })
+
+  it('不带图：请求里没有 attachments / attachments_from（与改动前一致）', async () => {
+    const key = await budgetFailedCard()
+    expect(cps().entries[key].request.refs).toBeUndefined()
+    createChangePlan.mockResolvedValue({ plan_id: 'p3', state: 'running' })
+    getChangePlanRelayOpen.mockResolvedValue(true)
+    await cps().runScript(key, { legacyOnly: true, unlessRelay: true })
+    expect(createChangePlan.mock.calls[0][0]).not.toHaveProperty('attachments')
+    expect(createChangePlan.mock.calls[0][0]).not.toHaveProperty('attachments_from')
+  })
+
+  it('失败卡转脚本方案：沿用旧方案私有目录里的图（attachments_from = 旧方案 id）', async () => {
+    const key = await budgetFailedCardWithRefs()
+    getChangePlanRelayOpen.mockResolvedValue(true)
+    createChangePlan.mockResolvedValue({ plan_id: 'p2', state: 'running' })
+    await cps().runScript(key, { legacyOnly: true, unlessRelay: true })
+    expect(createChangePlan).toHaveBeenCalledOnce()
+    expect(createChangePlan.mock.calls[0][0]).toMatchObject({ mode: 'script', attachments_from: 'p1' })
+    expect(createChangePlan.mock.calls[0][0]).not.toHaveProperty('attachments')
+  })
+
+  it('带图的卡不落回直接改脚本（原件已在方案目录里）：留失败卡，不起直写、不丢图静默重发', async () => {
+    const key = await budgetFailedCardWithRefs()
+    getChangePlanRelayOpen.mockResolvedValue(false)
+    expect(await cps().runScript(key, { legacyOnly: true, unlessRelay: true })).toBe(false)
+    expect(start).not.toHaveBeenCalled()
+    expect(cps().entries[key].status).toBe('failed')
+  })
+
+  it('重新生成：先发新方案（attachments_from = 旧方案 id），再放弃旧的', async () => {
+    const key = await budgetFailedCardWithRefs()
+    const order: string[] = []
+    createChangePlan.mockImplementation(async () => {
+      order.push('create')
+      return { plan_id: 'p9', state: 'running' }
+    })
+    const { discardChangePlan } = await import('@/lib/api')
+    vi.mocked(discardChangePlan).mockImplementation(async () => {
+      order.push('discard')
+      return { discarded: true }
+    })
+    await cps().regenerate(key)
+    expect(createChangePlan.mock.calls[0][0]).toMatchObject({ mode: 'script', attachments_from: 'p1' })
+    expect(order.slice(0, 2)).toEqual(['create', 'discard'])
+  })
+})
+
+describe('生成中追加消息时新附的图', () => {
+  it('追加（supersede）带上新附的暂存 id；不附图时请求里没有 attachments', async () => {
+    createChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running' })
+    getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'agent' })
+    supersedeChangePlan.mockResolvedValue({ plan_id: 'p5', state: 'running' })
+    const fb = { ...FALLBACK, canvas: ds().activeCanvasId, generation: useAiStore.getState().generation }
+    const key = (await cps().requestFromAssistant('p1', { instruction: '先这样', attachments: ['srv1'], refViews: REFS }, fb)) as string
+    await cps().requestFromAssistant('p1', { instruction: '再照这张', attachments: ['srv2'], refViews: REFS }, fb)
+    expect(supersedeChangePlan.mock.calls[0][1]).toMatchObject({ instruction: '再照这张', attachments: ['srv2'] })
+    expect(cps().entries[key].request.refViews).toHaveLength(2)
+    await cps().requestFromAssistant('p1', { instruction: '纯文字补一句' }, fb)
+    // 追加后卡换成新一代；第二次追加（不带图）请求里没有 attachments
+    expect(supersedeChangePlan.mock.calls[1][1]).not.toHaveProperty('attachments')
   })
 })
 

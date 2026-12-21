@@ -36,7 +36,7 @@ import { useInteractionStore } from './interactionStore'
 import { apiUrlFor, onCurrentProjectChange } from '@/lib/session'
 import { releaseOwned } from '@/lib/styleOwned'
 import type { PanelObject, PanelOverride } from '@/types/document'
-import { currentRunSelection, newRequestId, useAiStore, type AiScope } from './aiStore'
+import { currentRunSelection, newRequestId, useAiStore, type AiScope, type AttachmentView } from './aiStore'
 import { scriptHandoffPrompt } from '@/lib/assistantScriptContext'
 import { MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
 import type { PreviousTurn } from '@/lib/previousTurn'
@@ -98,6 +98,13 @@ export interface PlanRequest {
   display?: string
   /** 用户在「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」的那一对（后端回的 `file` / `script` 摘要）；只随重新生成发一次 */
   acceptSourceDiffers?: { file: string; script: string }
+  /** 输入框附的参考图的暂存 id（只随第一次请求发；方案受理后后端已把文件移进方案私有目录，这里清掉，见 `refs`） */
+  attachments?: string[]
+  /** 沿用这份方案私有目录里的参考图（「重新生成」/ 失败卡转脚本方案时带，后端按它复制一份） */
+  attachmentsFrom?: string
+  /** 这张卡带着参考图（之后的重新生成 / 转脚本方案按 `attachmentsFrom` 沿用）；`refViews` 是对话里显示的缩略图（只在页面内存里） */
+  refs?: boolean
+  refViews?: AttachmentView[]
 }
 
 /** 高级版：在某一版「修改后」的图上写的一条批注（只存本机，不上传审阅服务）；`label` 是元素名 / 「框选」/ 「整体」的显示名 */
@@ -490,7 +497,7 @@ interface ChangePlanState {
    */
   requestFromAssistant: (
     panelId: string,
-    req: { instruction: string; target?: string; previousTurn?: PreviousTurn },
+    req: { instruction: string; target?: string; previousTurn?: PreviousTurn; attachments?: string[]; refViews?: AttachmentView[] },
     fallback: ScriptFallback,
   ) => Promise<string | null | Fallthrough>
   /**
@@ -804,7 +811,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         if (!revising && !adding && view.code === 'change_plan_superseded' && e?.superseding) continue
         // 助手来源：这条路不适用（线程里才解析出连接不支持结构化调用 / 没连上……）与同步被拒同一处理——不留失败卡，
         // 接着走现有的改脚本路径，用户的指令照旧交给 Agent（出的是改脚本那一轮自己的结果 / 错误卡）
-        if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
+        // （带参考图的不落回直接改脚本：直写那条路要的是暂存里的原件，已经在方案目录里了——留失败卡，用户重新附图再发）
+        if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && !e.request.refs && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
           if ((view as { replay_required?: boolean }).replay_required) replay(e)
           // 脚本方案自己被拒（别再试脚本方案，免得循环）/ 连接用不了（脚本方案同样走不通）：直接落回旧路径
           void get().runScript(key, { legacyOnly: e.request.mode === 'script' || CONNECTION_UNUSABLE_CODES.has(view.code) })
@@ -1013,6 +1021,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
               ...(req.intent === 'todos' ? { intent: 'todos' as const } : { instruction: req.instruction }),
               ...(req.target ? { target: req.target } : {}),
               ...(req.mode === 'script' ? { mode: 'script' as const } : req.previousTurn ? { previous_turn: req.previousTurn } : {}),
+              // 参考图只给脚本方案（图内方案的结构化调用读不到图）：首轮带暂存 id，之后沿用来源方案的私有目录
+              ...(req.mode === 'script' && req.attachments?.length ? { attachments: req.attachments } : {}),
+              ...(req.mode === 'script' && !req.attachments?.length && req.attachmentsFrom ? { attachments_from: req.attachmentsFrom } : {}),
               // 出版标准只给方案模型；脚本方案（mode: script）后端不收这一项
               ...(req.mode === 'script' ? {} : { standard: currentStandard(panelId) }),
               ...(blocks ? { answer_blocks: true } : {}),
@@ -1026,7 +1037,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         client_request_id: key,
       })
       if (!guard.still() || !get().entries[key]) return key
-      patch(key, { planId: task.plan_id })
+      // 参考图已被后端移进这份方案的私有目录：暂存 id 作废，之后的重新生成 / 转脚本方案按 `attachmentsFrom` 沿用
+      const cur = get().entries[key]
+      patch(key, { planId: task.plan_id, ...(cur && (req.attachments?.length || req.attachmentsFrom) ? { request: { ...cur.request, attachments: undefined, attachmentsFrom: undefined, refs: true } } : {}) })
       void poll(key, task.plan_id, guard)
     } catch (err) {
       if (!guard.still() || !get().entries[key]) return key
@@ -1081,13 +1094,14 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
    * 生成中的脚本方案卡上再说一句（ADR 0243 §六 24）：调 supersede，**同一张卡**换上新一代的 `planId` 继续轮询；
    * 卡上的原话换成「原话；补充」。→ 卡的键；没发出去（项目换了 / 后端不收：已经收尾、别的会话占着脚本……）→ null，输入框里的话原样留着。
    */
-  const supplementScript = async (e: PlanEntry, text: string): Promise<string | null> => {
+  const supplementScript = async (e: PlanEntry, text: string, refs?: { attachments: string[]; views: AttachmentView[] }): Promise<string | null> => {
+    const attachments = refs?.attachments
     const key = e.key
     const guard = captureProjectEpoch()
     if (!e.planId || guard.pj !== e.pj) return null
     patch(key, { superseding: true })
     try {
-      const task = await supersedeChangePlan(e.planId, { instruction: text, id: e.fileId, ...currentRunSelection(), client_request_id: newRequestId() })
+      const task = await supersedeChangePlan(e.planId, { instruction: text, id: e.fileId, ...currentRunSelection(), ...(attachments?.length ? { attachments } : {}), client_request_id: newRequestId() })
       const cur = get().entries[key]
       if (!guard.still() || !cur) return key
       const shown = `${cur.instruction ?? cur.request.instruction ?? ''}；${text}`
@@ -1097,7 +1111,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         supplements: [...(cur.supplements ?? []), text],
         instruction: shown,
         // 「重新生成」按合并后的话再来（超出后端上限就不动，仍是原话）
-        request: { ...cur.request, ...(asked.length <= MAX_SUPPLEMENTED ? { instruction: asked } : {}) },
+        // 追加里新附的图：后端已并进新一代的私有目录；卡上的缩略图跟着加
+        request: { ...cur.request, ...(asked.length <= MAX_SUPPLEMENTED ? { instruction: asked } : {}), ...(attachments?.length ? { refs: true, refViews: [...(cur.request.refViews ?? []), ...(refs?.views ?? [])] } : {}) },
         ...(cur.fallback && asked.length <= MAX_SUPPLEMENTED ? { fallback: { ...cur.fallback, prompt: asked } } : {}),
         phase: undefined,
         superseding: undefined,
@@ -1139,23 +1154,25 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     },
 
     requestFromAssistant: async (panelId, req, fallback) => {
+      const refIds = req.attachments?.length ? req.attachments : undefined
       // 这张图上有一份生成中的脚本方案：这句话并入它（ADR 0243 §六 24）——同一张卡接着转，不出第二张；
       // 不满足补充条件的在途方案（图内方案、审阅来源的脚本方案、停止 / 追加途中）照旧不再起第二份
       const running = get().order.map((k) => get().entries[k]).find((x) => x?.panelId === panelId && x.status === 'generating')
-      if (running && canSupplement(running) && !pending.has(panelId)) return supplementScript(running, req.instruction)
+      if (running && canSupplement(running) && !pending.has(panelId)) return supplementScript(running, req.instruction, refIds ? { attachments: refIds, views: req.refViews ?? [] } : undefined)
       // 同一时刻只发一份（与审阅来源共用这把门）；同一张图已有在途方案时不再起第二份
       const busy = get().order.some((k) => get().entries[k]?.panelId === panelId && get().entries[k]?.status === 'generating')
       if (busy || pending.has(panelId)) return null
       pending.add(panelId)
       try {
         // 超过图内方案上限的长请求（只在自动接力打开时才会走到这里）：直接出脚本方案，不先发一次注定被拒的图内方案请求
-        const long = typeof req.instruction === 'string' && req.instruction.length > MAX_ASSISTANT_INSTRUCTION
+        // 带参考图的请求同理：图内方案的结构化调用读不到图，直接出脚本方案（图随请求发）
+        const long = (typeof req.instruction === 'string' && req.instruction.length > MAX_ASSISTANT_INSTRUCTION) || !!refIds
         const out: string | null | Fallthrough = long ? { kind: 'fallthrough', code: 'invalid_change_plan' } : await start(panelId, req, fallback, false)
         if (!isFallthrough(out)) return out
         // 连接本身用不了：脚本方案同样要模型，走不通——直接落回旧路径，不发注定失败的脚本方案请求
         if (CONNECTION_UNUSABLE_CODES.has(out.code)) return out
         // 图内方案这条路不适用：先试脚本方案（Agent 在副本里改、看过再应用）；它也不适用才落回现有的直接改脚本（调用方发）
-        return await start(panelId, { instruction: req.instruction, ...(req.target ? { target: req.target } : {}), mode: 'script' }, fallback, false)
+        return await start(panelId, { instruction: req.instruction, ...(req.target ? { target: req.target } : {}), mode: 'script', ...(refIds ? { attachments: refIds, refViews: req.refViews } : {}) }, fallback, false)
       } finally {
         pending.delete(panelId)
       }
@@ -1248,11 +1265,21 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         labelOf: (gid) => labels.get(gid) || undefined,
       })
       // 脚本修改也先出方案卡（ADR 0206 PR 6）：Agent 在副本里改、渲染出对比，看过再应用；这条路不适用（没连上模型 / native…）就落回现有的直接改脚本
-      const out: string | null | Fallthrough = opts?.legacyOnly ? { kind: 'fallthrough', code: 'legacy_only' } : await start(e.panelId, { instruction: prompt.length <= MAX_ASSISTANT_INSTRUCTION ? prompt : fb.prompt, display: fb.prompt, ...(e.request.target ? { target: e.request.target } : {}), mode: 'script' }, fb)
+      // 带参考图的卡：转脚本方案沿用这份方案私有目录里的图；直接改脚本要的是暂存里的原件（已经移走了），不能走——留失败卡、用户重新附图再发
+      const refsFrom = e.request.refs && e.planId ? { attachmentsFrom: e.planId, refs: true, refViews: e.request.refViews } : {}
+      if (e.request.refs && opts?.legacyOnly) {
+        patch(key, { status: 'failed', failure: { code: 'change_plan_script_failed' } })
+        return false
+      }
+      const out: string | null | Fallthrough = opts?.legacyOnly ? { kind: 'fallthrough', code: 'legacy_only' } : await start(e.panelId, { instruction: prompt.length <= MAX_ASSISTANT_INSTRUCTION ? prompt : fb.prompt, display: fb.prompt, ...(e.request.target ? { target: e.request.target } : {}), mode: 'script', ...refsFrom }, fb)
       if (!isFallthrough(out)) {
         if (out) patch(out, { followsKey: key })
         patch(key, e.plan && e.plan.groups.length > 0 ? { scriptStarted: true } : { status: 'handoff', scriptStarted: true, failure: undefined })
         return out !== null
+      }
+      if (e.request.refs) {
+        patch(key, { status: 'failed', failure: { code: 'change_plan_script_failed' } })
+        return false
       }
       try {
         await ai.start({
@@ -1289,10 +1316,17 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       }
       const ids = allPlanIds(e)
       drop(key)
-      for (const id of ids) void discardChangePlan(id).catch(() => undefined)
+      const withRefs = !!e.request.refs && !!e.planId
+      // 带参考图的卡先发新的（后端从旧方案的私有目录复制一份），再放弃旧的——先放弃就把图一起删了
+      if (!withRefs) for (const id of ids) void discardChangePlan(id).catch(() => undefined)
       // 助手来源：「重新生成」不再悄悄绕去旧路径——这条路不适用时留一张带「改脚本做」的失败卡
-      const request = opts?.acceptSourceDiffers ? { ...e.request, acceptSourceDiffers: opts.acceptSourceDiffers } : e.request
+      const request = {
+        ...e.request,
+        ...(opts?.acceptSourceDiffers ? { acceptSourceDiffers: opts.acceptSourceDiffers } : {}),
+        ...(withRefs ? { attachmentsFrom: e.planId } : {}),
+      }
       const out = await start(e.panelId, request, e.fallback, e.from === 'assistant')
+      if (withRefs) for (const id of ids) void discardChangePlan(id).catch(() => undefined)
       return isFallthrough(out) ? null : out
     },
 

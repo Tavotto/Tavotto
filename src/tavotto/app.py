@@ -16564,6 +16564,22 @@ def api_change_plans_create():
     if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
         return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
     script_mode = body.get("mode") == "script"
+    # 脚本方案带的参考图（ADR 0243 §七 28）：只给助手来源的脚本方案；`attachments` = 输入框暂存的 id（与 `/api/ai/run` 同一套校验），
+    # `attachments_from` = 同一个项目里上一份方案的 id（「重新生成」/ 失败卡转脚本方案时沿用它目录里的那几张，暂存的原件首轮已经移走）
+    attach_ids: list[str] = []
+    attach_from = None
+    if "attachments" in body or "attachments_from" in body:
+        if not (script_mode and source == "assistant"):
+            return _change_plan_error("invalid_change_plan")
+        attach_ids = engine_ai_attachments.valid_ids(body.get("attachments"))
+        if "attachments_from" in body:
+            attach_from = body.get("attachments_from")
+            if (
+                "attachments" in body
+                or not isinstance(attach_from, str)
+                or engine_changeplan.PLAN_ID.match(attach_from) is None
+            ):
+                return _change_plan_error("invalid_change_plan")
     # 「按脚本当前输出修改」：用户在基线核对的选择卡上看过两张图后选的；只认 `{file, script}` 两个短摘要拼成的一对
     accept_drift = None
     if "accept_source_differs" in body:
@@ -16710,6 +16726,10 @@ def api_change_plans_create():
             "origin": source,
             "prev": None,
         }
+        if attach_from:
+            engine_changeplan.attach_inherit(ctx.id, attach_from, task.id)
+        elif attach_ids:
+            engine_changeplan.attach_adopt(ctx.id, task.id, attach_ids)
     if created:
         threading.Thread(
             target=_change_plan_script_thread if script_mode else _change_plan_thread,
@@ -16842,6 +16862,8 @@ def api_change_plans_revise(plan_id: str):
             "prev": prev,
             "resume": resume,
         }
+        # 参考图跟着方案走：上一版目录里的复制一份给这一版（旧方案没有目录 = 没附图，照旧）
+        engine_changeplan.attach_inherit(ctx.id, prev["id"], task.id)
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -16958,6 +16980,11 @@ def api_change_plans_supersede(plan_id: str):
         return _change_plan_error(exc.code)
     if created:
         task.run = {**run, "comments": comments}
+        # 新一代沿用旧一代的参考图；追加消息里新附的（同一套校验、总数不超上限）一并带上
+        engine_changeplan.attach_inherit(ctx.id, old.id, task.id)
+        engine_changeplan.attach_adopt(
+            ctx.id, task.id, engine_ai_attachments.valid_ids(body.get("attachments"))
+        )
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -17273,6 +17300,7 @@ def _change_plan_script_compute(
     except engine_pool.WorkerError:
         raise ec.PlanFailure("change_plan_render_failed", "before") from None
     task.phase = "agent"
+    plan_refs = ec.attach_files(ctx.id, task.id)
     # 图的真实入口：与改脚本路线（`/api/ai/run`）同一套解析（`render()` 入口 / 没有 `main()` 的 `__main__` 脚本不能写死 main）
     entry = "main"
     try:
@@ -17343,6 +17371,8 @@ def _change_plan_script_compute(
                 task_hooks=run_hooks,
                 plan_only=True,
                 **({"plan_start": run_start} if run_start is not None else {}),
+                # 方案私有目录里的参考图（每一轮同一组；没附 = 不传，与改动前逐字节一致）
+                **({"attachment_files": plan_refs} if plan_refs else {}),
             )
         except engine_ai.AgentError as exc:
             LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
