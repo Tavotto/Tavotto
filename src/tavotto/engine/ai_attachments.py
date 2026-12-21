@@ -140,6 +140,8 @@ def _shrink(raw: bytes, dims: tuple[int, int] | None) -> tuple[bytes, str] | Non
             im.draft(
                 "RGB", (SHRINK_TO_SIDE, SHRINK_TO_SIDE)
             )  # 解码时就缩（1/2 / 1/4 / 1/8），不先解出整幅
+        # 16 位灰度 / 低位深带透明键的 PNG：先按位深合同归一（直接 convert 会把超过 255 的值截成白色，M-03）
+        im = rasterio._normalize_depth(im, raw)
         has_alpha = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
         im = ImageOps.exif_transpose(im)
         im = im.convert("RGBA" if has_alpha else "RGB")
@@ -177,6 +179,7 @@ def stage(raw: bytes, name: str = "") -> dict:
         raise AttachmentError("attachment_empty")
     clean = safe_name(name, "attachment")
     mime = _sniff(raw) if len(raw) <= MAX_IMAGE_BYTES else None
+    plain = False
     looks_image = mime is not None or raw.startswith(
         (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
     )
@@ -187,7 +190,7 @@ def stage(raw: bytes, name: str = "") -> dict:
         if shrunk is None:
             if too_big_bytes:
                 raise AttachmentError("attachment_too_large")
-            mime, dims = None, None  # 只是像素多、缩不了：当普通文件附上
+            mime, dims, plain = None, None, True  # 只是像素多、缩不了：当普通文件附上
         else:
             raw, ext = shrunk
             mime = _sniff(raw)
@@ -209,6 +212,10 @@ def stage(raw: bytes, name: str = "") -> dict:
     if target is None:
         raise AttachmentError("attachment_invalid")
     target.write_bytes(raw)
+    if (
+        plain
+    ):  # 「缩不了、当普通文件附上」的判定要跟到提交时：materialize 不能再按魔数把它改回图片（M-02）
+        (root / f"{rid}.plain").touch()
     return {
         "id": rid,
         "kind": kind,
@@ -231,6 +238,7 @@ def discard(rid: str) -> bool:
             gone = True
         except OSError:
             pass
+    (staged_dir() / f"{rid}.plain").unlink(missing_ok=True)
     return gone
 
 
@@ -273,7 +281,12 @@ def materialize(ids: list[str], dest: Path) -> list[dict]:
             if total + size > MAX_TOTAL_BYTES:
                 continue
             raw = src.read_bytes()
-            kind = "image" if (len(raw) <= MAX_IMAGE_BYTES and _sniff(raw)) else "file"
+            marker = src.with_name(f"{rid}.plain")
+            kind = (
+                "image"
+                if (len(raw) <= MAX_IMAGE_BYTES and _sniff(raw) and not marker.exists())
+                else "file"
+            )
             name = src.name.split("__", 1)[1] if "__" in src.name else src.name
             dest.mkdir(parents=True, exist_ok=True)
             target = _contained(dest, name)
@@ -286,6 +299,7 @@ def materialize(ids: list[str], dest: Path) -> list[dict]:
                 continue
             target.write_bytes(raw)
             src.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
             total += size
             out.append({"name": target.name, "kind": kind})
         except OSError:

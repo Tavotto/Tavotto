@@ -240,7 +240,9 @@ def test_the_extension_follows_the_format_the_shrinking_ended_up_with(env):
     assert info["kind"] == "image" and info["mime"] == "image/jpeg" and info["name"] == "shot.jpg"
 
 
-def test_a_picture_too_big_to_decode_is_attached_as_a_plain_file_not_refused(env, monkeypatch):
+def test_a_picture_too_big_to_decode_is_attached_as_a_plain_file_not_refused(
+    env, monkeypatch, tmp_path
+):
     from tavotto.rendercore import raster
 
     raw = _image_bytes((5000, 4000), "PNG")
@@ -248,6 +250,9 @@ def test_a_picture_too_big_to_decode_is_attached_as_a_plain_file_not_refused(env
     info = ai_attachments.stage(raw, "big.png")
     assert info["kind"] == "file" and info["mime"] is None and info["bytes"] == len(raw)
     assert info["width"] is None and info["height"] is None
+    # 提交时也仍是普通文件，不被魔数改回图片（M-02）
+    out = ai_attachments.materialize([info["id"]], tmp_path / "dest")
+    assert out and out[0]["kind"] == "file"
     # 字节也超图片上限、又缩不了：仍按从前拒绝（不把一张解不开的大图当文件塞给模型）
     junk = b"\x89PNG\r\n\x1a\n" + b"0" * (ai_attachments.MAX_IMAGE_BYTES + 1)
     with pytest.raises(ai_attachments.AttachmentError) as exc:
@@ -621,3 +626,21 @@ def test_contained_rejects_names_escaping_the_base(tmp_path):
     assert a._contained(tmp_path, "ok.csv") == Path(os.path.realpath(tmp_path)) / "ok.csv"
     for bad in ("../x.csv", "/etc/passwd", "sub/x.csv", "..", ""):
         assert a._contained(tmp_path, bad) is None, bad
+
+
+def test_16bit_grayscale_png_is_normalized_not_clipped_to_white(env):
+    from PIL import Image
+
+    import struct
+
+    row = struct.pack("<2500H", *([1000] * 2500)) + struct.pack("<2500H", *([32000] * 2500))
+    im = Image.frombytes("I;16", (5000, 20), row * 20)
+    buf = BytesIO()
+    im.save(buf, "PNG")
+    info = ai_attachments.stage(buf.getvalue(), "g16.png")
+    shrunk, _ = _staged_image(info)
+    left, right = (
+        shrunk.convert("L").getpixel((10, 5)),
+        shrunk.convert("L").getpixel((shrunk.width - 10, 5)),
+    )
+    assert left < 20 and 110 < right < 140
