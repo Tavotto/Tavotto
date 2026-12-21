@@ -794,7 +794,7 @@ function ColorPanel({
   recommended: { colors: readonly string[]; journal: string | null } | null
   onPick: (c: string) => void
   onSystem: () => void
-  /** 有 = 面板顶部多一行「更换整套配色方案 ›」，跳到整张画布的配色方案（只给数据系列的颜色字段） */
+  /** 有 = 面板顶部多一行「选择配色方案 ›」，跳到整张画布的配色方案（只给数据系列的颜色字段） */
   onPalette?: () => void
 }) {
   const recentColors = useRecentColors()

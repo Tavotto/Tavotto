@@ -3100,7 +3100,7 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     expect(panel().dataset.prepState).toBe('origin_confirm')
     expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 1 个库要你确认包名')
     expect(primary()?.dataset.prepPrimary).toBe('confirm_origins')
-    expect(primary()?.textContent).toBe('去确认')
+    expect(primary()?.textContent).toBe('确认包名')
     expect(panel().querySelector('[data-prep-primary="run"]')).toBeNull()
   })
 
