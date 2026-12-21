@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { expect, liveElementBox, openElementsTab, test } from './fixtures'
 
 /**
@@ -201,10 +201,20 @@ test('重新构建丢失矢量画面：保留上一帧，拒收新几何，重�
   }
 })
 
-async function redrawnCurves(page: Page, baseURL: string, afterFirst?: () => Promise<void>) {
+async function redrawnCurves(
+  page: Page,
+  baseURL: string,
+  afterFirst?: () => Promise<void>,
+  interceptRender?: (route: Route) => Promise<void>,
+) {
   // 只控制先后次序。等待真引擎时停住页面时钟，避免慢机器先走到读字体超时。
   const now = Date.now()
   await page.clock.install({ time: now })
+  // 导航只加载空项目。等素材卡就绪再拦下双击触发的请求，避免拦截首页导航。
+  await page.goto(baseURL)
+  const card = page.locator('[data-card="Fig1_kinetics.pdf"]')
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  if (interceptRender) await page.route('**/api/engine/render**', interceptRender)
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   let type3 = false
@@ -224,9 +234,6 @@ async function redrawnCurves(page: Page, baseURL: string, afterFirst?: () => Pro
       .find((o: { fileId: string }) => o.fileId === 'Fig1_kinetics.pdf')
     if (panel?.overrides?.length) slot = path
   })
-  await page.goto(baseURL)
-  const card = page.locator('[data-card="Fig1_kinetics.pdf"]')
-  await expect(card).toHaveCount(1, { timeout: 30_000 })
   await page.clock.pauseAt(now + 120_000)
   const ready = page.locator('[data-authority="ready"]')
   try {
@@ -310,14 +317,14 @@ test('保存并关闭等到正在重画的那一张也落盘，再答复壳', as
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   let trials = 0
-  await page.route('**/api/engine/render**', async route => {
+  const intercept = async (route: Route) => {
     const patches = route.request().postDataJSON().patches
     if (!patches.some((p: { prop: string }) => p.prop === 'frame')) return route.continue()
     trials++
     const response = await route.fetch({ timeout: 90_000 })
     await gate
     await route.fulfill({ response })
-  })
+  }
   try {
     const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL, async () => {
       await expect.poll(() => trials, { timeout: 60_000 }).toBe(1)
@@ -335,7 +342,7 @@ test('保存并关闭等到正在重画的那一张也落盘，再答复壳', as
       await expect(page.locator('[data-save-shown="settled"]')).toHaveCount(1)
       expect(await answers()).toEqual(['hold'])
       release()
-    })
+    }, intercept)
     await expect.poll(answers).toEqual(['hold', 'close'])
     expect(trials).toBe(1)
     await page.reload()
@@ -472,14 +479,14 @@ test('按下标题后收到自动重画，松开没拖动时仍保存同一张�
   let trials = 0
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/engine/render**', async route => {
+  const intercept = async (route: Route) => {
     const patches = route.request().postDataJSON().patches
     if (!patches.some((p: { prop: string }) => p.prop === 'frame')) return route.continue()
     const response = await route.fetch({ timeout: 90_000 })
     trials++
     await gate
     await route.fulfill({ response })
-  })
+  }
   const field = page.locator('[data-inspector-gid="axes_0.title"] [data-inspector-prop="fontsize"]')
   try {
     const { panel, before, curves } = await redrawnCurves(page, (await app()).baseURL, async () => {
@@ -499,7 +506,7 @@ test('按下标题后收到自动重画，松开没拖动时仍保存同一张�
       } finally {
         await page.mouse.up()
       }
-    })
+    }, intercept)
     expect(trials).toBe(1)
     await expect(field).toBeVisible()
     await page.reload()
