@@ -203,6 +203,21 @@ def read_svg_bytes(path: Path, budget: SVGBudget) -> bytes:
     return data
 
 
+def _declared_encoding(text: str) -> str | None:
+    """XML 声明里的 encoding 值；没有声明或没写 encoding 回 None。
+
+    先用字符串操作切出声明（到第一个 `?` 为止），再只在声明里找 encoding：
+    整份文档不进任何带相邻重叠量词的正则（CodeQL py/polynomial-redos）。
+    """
+    head = text.lstrip()
+    if head[:5].lower() != "<?xml" or (len(head) > 5 and (head[5].isalnum() or head[5] == "_")):
+        return None
+    end = head.find("?", 5)
+    decl = head[5:] if end < 0 else head[5:end]
+    found = re.search(r"\bencoding\s*=\s*(['\"])([^'\"]*)\1", decl, re.I)
+    return found.group(2) if found else None
+
+
 def _check_deadline(deadline: float) -> None:
     """墙钟过了 `deadline`（`time.monotonic()` 刻度，缺省 inf = 不限）就抛 `svg_timeout`。"""
     if time.monotonic() > deadline:
@@ -712,8 +727,8 @@ def parse_svg(
         text = _PUBLIC_SVG_DOCTYPE.sub("", text, count=1)
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.I):
         raise SVGError("svg_dtd_forbidden")
-    encoding = re.match(r"\s*<\?xml\b[^?]*\bencoding\s*=\s*(['\"])(.*?)\1", text, re.I)
-    if encoding and encoding.group(2).lower().replace("-", "") != "utf8":
+    encoding = _declared_encoding(text)
+    if encoding is not None and encoding.lower().replace("-", "") != "utf8":
         raise SVGError("svg_encoding_unsupported")
     try:
         root = ET.fromstring(
