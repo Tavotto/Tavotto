@@ -51,6 +51,7 @@ GATE_FUNCS = (
     "run_settings_available",
     "data_figure_available",
     "fix_host_available",
+    "convert_host_available",
 )
 
 
