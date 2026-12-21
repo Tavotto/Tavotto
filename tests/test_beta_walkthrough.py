@@ -106,6 +106,56 @@ def test_backend_environment_is_isolated(tmp_path, monkeypatch):
     b._log.close()
 
 
+def test_backend_auth_bypass_is_default_and_real_auth_is_opt_in(tmp_path, monkeypatch):
+    """默认与 e2e 同口径（旁路开）；real_auth=True 才走真实会话认证（夜跑要看到「允许并运行」）。"""
+    monkeypatch.setenv("TAVOTTO_INSECURE_NO_AUTH", "1")  # 外面误设的也不许泄进 real_auth
+    envs = []
+
+    class FakePopen:
+        def __init__(self, cmd, env=None, **kw):
+            envs.append(env)
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(bw.subprocess, "Popen", FakePopen)
+    backends = []
+    for i, real in enumerate((False, True)):
+        work = tmp_path / f"w{i}"
+        work.mkdir()
+        backends.append(
+            bw.Backend(["tavotto"], {}, work, work / "p", 1234, work / "bin", real_auth=real)
+        )
+    assert envs[0]["TAVOTTO_INSECURE_NO_AUTH"] == "1"
+    assert "TAVOTTO_INSECURE_NO_AUTH" not in envs[1]
+    for b in backends:
+        b._log.close()
+
+
+def test_real_auth_picks_up_launch_url_and_credentials(tmp_path, monkeypatch):
+    class FakePopen:
+        def __init__(self, cmd, env=None, **kw):
+            pass
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(bw.subprocess, "Popen", FakePopen)
+    work = tmp_path / "w"
+    work.mkdir()
+    b = bw.Backend(["tavotto"], {}, work, work / "p", 1234, work / "bin", real_auth=True)
+    b.log_path.write_text("* x\n* 打开 http://127.0.0.1:1234/#dnonce=abc123\n", encoding="utf-8")
+    cred = bw.SA.session_credential_path(work / "data", 1234)
+    cred.parent.mkdir(parents=True)
+    cred.write_text('{"secret": "s3"}', encoding="utf-8")
+    monkeypatch.setattr(b, "_get", lambda path: 200)
+    b.wait_ready(timeout=5)
+    assert b.launch_url == "http://127.0.0.1:1234/#dnonce=abc123"
+    assert bw.SA._AUTH == {"X-Tavotto-Auth": "s3"}
+    bw.SA._AUTH.clear()
+    b._log.close()
+
+
 def test_clean_path_hides_python_but_keeps_other_tools(tmp_path):
     src = tmp_path / "src"
     src.mkdir()

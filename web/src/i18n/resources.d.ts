@@ -5,6 +5,15 @@ export default interface Resources {
       "answer": {
         "confirm": "确定",
         "recommended": "推荐",
+        "sketch": {
+          "data": "原始数据",
+          "linear": "线性",
+          "log": "对数"
+        },
+        "tuneDown": "减小",
+        "tuneSample": "字",
+        "tuneUp": "增大",
+        "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）"
       },
       "batch": {
@@ -882,6 +891,7 @@ export default interface Resources {
         "loadFailed": "没能看清这个文件夹里有什么。",
         "menu": {
           "add": "加入选择",
+          "addAll": "全部加入选择",
           "label": "数据文件操作",
           "open": "打开",
           "remove": "移出选择"
@@ -2053,6 +2063,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
+      "svgOutlineText": "SVG 文字转为轮廓",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "tiffHint": "位图 · 无损压缩",
       "title": "导出",
@@ -5336,7 +5347,7 @@ export default interface Resources {
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超过上限（{{max_pixels}} 像素），未能导出。请降低导出分辨率或缩小图幅后重试。",
+      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超出这台电脑能处理的大小，未能导出。请降低导出分辨率或缩小图幅后重试。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
@@ -9521,6 +9532,7 @@ export default interface Resources {
           "missing_required": "缺少必填参数",
           "unknown": "脚本的参数解析器不接受这些参数"
         },
+        "probeTiebreak": "数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。",
         "prompt": "脚本的提问",
         "pythonChanged": "换成了",
         "pythonChangedTo": "Python {{version}}",

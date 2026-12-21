@@ -348,13 +348,8 @@ def dumps_json(obj: Any, *, indent: int | None = None) -> bytes:
     return text.encode("utf-8")
 
 
-def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
-    """原子写字节。见模块文档的六步序列。
-
-    `mode`：替换前把临时文件的权限位设成它（替换用户的脚本要保留原来的可执行位——临时文件按
-    umask 建出来，直接 replace 会把 0755 变成 0644；ADR 0110 §五）。设不上就整次失败、原件未动。
-    """
-    path = Path(path)
+def _stage_bytes(path: Path, data: bytes, mode: int | None) -> Path:
+    """替换和排他新建共用一份已同步的同目录临时文件，避免嵌套后缀撑破 Windows 路径上限。"""
     # 项目根永远不由保存动作创建（B4）：根不在 / 不是同一个目录时抛 `ProjectFolderMissing`，一个字节都没写
     projectroot.check(path)
     try:
@@ -362,9 +357,18 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
     except OSError as exc:
         raise AtomicWriteError("mkdir_failed", f"无法创建目录：{_why(exc)}", path) from exc
 
-    tmp = _next_tmp(path)
+    # PID 可能复用。只清理本次排他创建的文件，遇到已占用的名字就取下一个序号。
+    while True:
+        tmp = _next_tmp(path)
+        try:
+            f = open(tmp, "xb")
+            break
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise AtomicWriteError("write_failed", f"写入失败：{_why(exc)}", path) from exc
     try:
-        with open(tmp, "wb") as f:
+        with f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
@@ -378,7 +382,17 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
         except OSError as exc:
             _discard(tmp)
             raise AtomicWriteError("write_failed", f"权限位设不上：{_why(exc)}", path) from exc
+    return tmp
 
+
+def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
+    """原子写字节。见模块文档的六步序列。
+
+    `mode`：替换前把临时文件的权限位设成它（替换用户的脚本要保留原来的可执行位——临时文件按
+    umask 建出来，直接 replace 会把 0755 变成 0644；ADR 0110 §五）。设不上就整次失败、原件未动。
+    """
+    path = Path(path)
+    tmp = _stage_bytes(path, data, mode)
     try:
         os.replace(tmp, path)
     except OSError as exc:
@@ -431,35 +445,37 @@ def _publish_if_absent(src: Path, dest: Path, *, directory: bool = False) -> Non
         _rename_exclusive(src, dest)
 
 
+def _commit_new_file(tmp: Path, dest: Path) -> None:
+    """同步后的文件只发布一次。即使同名写者已经胜出，也要同步目录。"""
+    collision = None
+    try:
+        _publish_if_absent(tmp, dest)
+    except FileExistsError as exc:
+        collision = exc
+    except OSError as exc:
+        raise AtomicWriteError("replace_failed", f"原子新建失败：{_why(exc)}", dest) from exc
+    try:
+        fsync_dir(dest.parent)
+    except AtomicWriteError:
+        raise
+    except OSError as exc:
+        raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", dest) from exc
+    if collision is not None:
+        raise collision
+
+
 def write_bytes_if_absent(path: Path, data: bytes, *, mode: int | None = None) -> None:
     """完整字节落盘后原子新建目标；已存在则原样抛 ``FileExistsError``。
 
-    复用同目录临时文件及 ``write_bytes`` 的内容落盘；发布使用 no-clobber
+    与 ``write_bytes`` 共用同目录临时文件的准备步骤。发布使用 no-clobber
     rename/link。无此文件系统能力时失败，绝不 exists→replace 或暴露半文件。
     已存在也同步目录：同名并发写者可能才发布，还没有完成自己的目录 fsync。
     调用方必须校验已存在文件，不能把 FileExistsError 当成内容相同。
     """
     path = Path(path)
-    tmp = _next_tmp(path)
+    tmp = _stage_bytes(path, data, mode)
     try:
-        write_bytes(tmp, data, mode=mode)
-        collision = None
-        try:
-            _publish_if_absent(tmp, path)
-        except FileExistsError as exc:
-            collision = exc
-        except OSError as exc:
-            raise AtomicWriteError("replace_failed", f"原子新建失败：{_why(exc)}", path) from exc
-        try:
-            fsync_dir(path.parent)
-        except AtomicWriteError:
-            raise
-        except OSError as exc:
-            raise AtomicWriteError(
-                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", path
-            ) from exc
-        if collision is not None:
-            raise collision
+        _commit_new_file(tmp, path)
     finally:
         _discard(tmp)
 
@@ -535,23 +551,7 @@ def publish_file_if_absent(tmp: Path, dest: Path) -> None:
             fsync_file(tmp)
         except OSError as exc:
             raise AtomicWriteError("write_failed", f"临时文件落盘失败：{_why(exc)}", dest) from exc
-        collision = None
-        try:
-            _publish_if_absent(tmp, dest)
-        except FileExistsError as exc:
-            collision = exc
-        except OSError as exc:
-            raise AtomicWriteError("replace_failed", f"原子新建失败：{_why(exc)}", dest) from exc
-        try:
-            fsync_dir(dest.parent)
-        except AtomicWriteError:
-            raise
-        except OSError as exc:
-            raise AtomicWriteError(
-                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", dest
-            ) from exc
-        if collision is not None:
-            raise collision
+        _commit_new_file(tmp, dest)
     finally:
         _discard(tmp)
 

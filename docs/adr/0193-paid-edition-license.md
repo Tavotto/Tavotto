@@ -206,7 +206,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - **请求**：`POST /v1/founding/name`，设备签名（同 `/v1/me`），`op` 闭集加 `plate_name`（客户端 `license.OPS`、服务端 `devicesig.ts` 同步），负载 `{license_id, name}`，`name` 是字符串（公开 / 更新）或 `null`（撤下）。应答：200 `{state:"ok", shown}`、200 `{state:"revoked"}`、409「不是创始会员」、400 / 401。服务端清洗名字（≤ 24 字符）；取消勾选后官网约 10 分钟内撤下。
 - **本机状态**：`plate.json` 保持 `"v": 1`，新增 `public`（期望状态）与 `synced`（服务端是否已反映）；`synced` 不暴露给界面，`status().founding` 只多一个 `public`。
 - **同步时机**：勾选 / 取消（`POST /api/license/plate-public`，`{public: bool}`）时立刻一次；公开中改名同步新名字；公开中清空名字 = 撤下并取消勾选。失败（断网、`revoked`、服务端错误）不报错，只留 `synced = false`，由既有后台刷新线程每轮最多重试一次，不新增定时器 / 线程。409 = 不是创始会员：把「公开」关掉、记为已同步。
-- **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「Licence activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。
+- **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「License activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。
 
 ## 修订（2026-12-18）：冲刺月可选银行卡自动续费
 

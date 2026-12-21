@@ -72,6 +72,14 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 不给全部文件记摘要：签名会改 exe / dll，而核对在启动失败后当场跑、有 10 秒上限。exe 里的字节码归档与原生库内容坏了仍核不出来。
 「导入期读了哪些数据文件」由 `tests/test_install_manifest.py` 用审计钩子实量，漏一个就红。
 
+**安装不完整时核对不出（TVD-EDXB 增补，2026-12-21，维护者裁决甲）**：1.0.3 上有一份包是 `unknown` + `other`，细节为导入期 `tavotto.engine.styletokens`
+抛 `FileNotFoundError`：用户机器上缺了 `profiles/style_tokens.json`（正式安装包里有）。清单格式合法，清单还在的话这会是 `missing`，所以清单大概率一起丢了
+（升级先卸旧版再展开新文件，展开没完成）。`unknown` 不放行，用户只有「重新启动」。两条都归「文件丢失」（`REASON_MISSING`，复用已有正文与按钮）：
+① 清单本身不在、但同目录可执行文件与 `_internal` 都在 → `install_check` 判 `missing`（正式安装包都带清单；没有引擎的目录如开发构建仍是 `unknown`；清单在却读不了仍是 `unknown`）；
+② 核对为 `unknown`、握手前退出、阶段仍是 `interpreter`（入口刚开始，只读包内文件）、细节是 Tavotto 自家模块抛的 `FileNotFoundError` → `reinstall_reason` 为 `missing`
+（`rescue::own_file_lost`）。阶段过了导入期、模块不是 Tavotto 的、或核对为 `intact` 时都不放行：读的可能是用户文件，或重装修不好。
+系统策略拦截（`startup_error = os_policy`）先于安装核对：无论核对结论是什么都不放行重装、仍给 `policy` 正文（#3163 评审：清单丢失不能把「联系管理员」换成「重新安装」）。
+
 ### 四、重新尝试 = 重启整个应用
 
 不做同进程重试：收 sidecar（`shutdown_sidecar`，幂等）→ 写 `clean`（`restart()` 不走 `RunEvent::Exit`）→ `restart()`。
