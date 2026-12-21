@@ -9,8 +9,8 @@
 
 用法（仓库根）::
 
-    python codex-plugin/evals/regen_tools.py           # 写回 _tools.json
-    python codex-plugin/evals/regen_tools.py --check   # 不写，不一致就退出 1（tests/ 里有同一份看护）
+    python scripts/eval/plugin_tools/regen_tools.py           # 写回 _tools.json
+    python scripts/eval/plugin_tools/regen_tools.py --check   # 不写，不一致就退出 1（tests/ 里有同一份看护）
 
 需要能 import `tavotto`（仓库 venv，或 PYTHONPATH=src）。
 """
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent.parent
+REPO = HERE.parent.parent.parent
 TOOLS_JSON = HERE / "mocks" / "tavotto" / "_tools.json"
 
 #: 条件开关函数名（`bridge` 里决定某组工具出不出现）。**新增一组条件工具时在这里补**；
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(
             f"{TOOLS_JSON.relative_to(REPO)} 与真实工具清单不一致：\n"
-            "  运行 python codex-plugin/evals/regen_tools.py 重生成，并检查新增 / 改名的工具有没有对应的 mock",
+            "  运行 python scripts/eval/plugin_tools/regen_tools.py 重生成，并检查新增 / 改名的工具有没有对应的 mock",
             file=sys.stderr,
         )
         return 1

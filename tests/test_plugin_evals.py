@@ -1,4 +1,4 @@
-"""插件工具评测集（`codex-plugin/evals/`，`claude plugin eval` 的套件）的形状与同源看护。
+"""插件工具评测集（`scripts/eval/plugin_tools/`，`claude plugin eval` 的套件）的形状与同源看护。
 
 评测本身会花 Claude 额度、要维护者批准才跑；这里只守**不花钱就能抓住的漂移**：
 
@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-EVALS = ROOT / "codex-plugin" / "evals"
+EVALS = ROOT / "scripts" / "eval" / "plugin_tools"
 MOCKS = EVALS / "mocks" / "tavotto"
 SERVER_PY = ROOT / "codex-plugin" / "mcp" / "tavotto_mcp" / "server.py"
 #: Claude Code 在 grader 里给本插件 MCP 工具起的全名前缀（插件名 tavotto、服务器名 tavotto）
@@ -76,12 +76,12 @@ def _case_dirs() -> list[Path]:
 
 # --------------------------------------------------------------------------- 工具清单同源
 def test_tools_json_matches_the_real_host_tool_list():
-    """改了工具说明 / schema / 新增工具而没跑 `python codex-plugin/evals/regen_tools.py`：这里变红。"""
+    """改了工具说明 / schema / 新增工具而没跑 `python scripts/eval/plugin_tools/regen_tools.py`：这里变红。"""
     regen = _load_regen()
     current = (MOCKS / "_tools.json").read_text(encoding="utf-8")
     assert regen.render() == current, (
-        "codex-plugin/evals/mocks/tavotto/_tools.json 与真实工具清单不一致："
-        "运行 python codex-plugin/evals/regen_tools.py 重生成，并给新增 / 改名的工具补 mock"
+        "scripts/eval/plugin_tools/mocks/tavotto/_tools.json 与真实工具清单不一致："
+        "运行 python scripts/eval/plugin_tools/regen_tools.py 重生成，并给新增 / 改名的工具补 mock"
     )
 
 
@@ -196,7 +196,7 @@ def test_project_cases_tell_the_model_the_sandbox_has_no_project_files():
 # --------------------------------------------------------------------------- 入库卫生
 def test_no_results_or_local_paths_are_committed():
     ignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert "codex-plugin/evals/results/" in ignore, (
+    assert "scripts/eval/plugin_tools/results/" in ignore, (
         "评测运行结果只留本机：.gitignore 要忽略 results/"
     )
     for p in EVALS.rglob("*"):
