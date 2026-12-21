@@ -1397,8 +1397,8 @@ HEATMAP_MIN_COLS = 4
 def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
     """「每行一个对象、每列一个样本、格子里是同一种量」的数值矩阵（基因 × 样本）→ `(名字列, (数值列…))`；认不准 = None。
     **全部满足才认**（只看取值与列名后缀里的单位）：带行数据的小宽表；恰好一列文字、每行一个不同的名字；其余 `HEATMAP_MIN_COLS`–`MAX_MATRIX_COLS` 列全是数值、
-    每一格都有限；`HEATMAP_MIN_ROWS`–`MAX_MATRIX_ROWS` 行；不是每行合计 100 的构成（`composition_columns`）；没有误差列；列名后缀里的单位至多一种
-    （共用一条色阶才有意义）。"""
+    写着的数都有限；`HEATMAP_MIN_ROWS`–`MAX_MATRIX_ROWS` 行；不是每行合计 100 的构成（`composition_columns`）；没有误差列；列名后缀里的单位至多一种
+    （共用一条色阶才有意义）。空格子留白（维护者 2026-12-21 Desk c-36d7fbfabc）：允许缺格，但每行、每列至少一个数，不许 ±inf。"""
     s = values
     if s is None or s.large is not None or not s.rows or s.layout != "wide":
         return None
@@ -1414,7 +1414,11 @@ def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...
     names = [c.strip() for c in v.cells(text[0])]
     if any(not n for n in names) or len(set(names)) != len(names):
         return None
-    if any(x is None or x != x or x in (math.inf, -math.inf) for c in nums for x in v.nums(c)):
+    grid = [v.nums(c) for c in nums]
+    if any(x in (math.inf, -math.inf) for col in grid for x in col):
+        return None
+    ok = [[x is not None and x == x for x in col] for col in grid]
+    if not all(any(col) for col in ok) or not all(any(row) for row in zip(*ok)):
         return None
     if composition_columns(s) is not None or any(c in error_columns(s) for c in nums):
         return None
@@ -1676,6 +1680,131 @@ def _replicate_candidates(
     )
 
 
+#: 每行一组（ADR 0247 P2）：最多几行（几组）；多于这个数的「名字 × 编号重复列」表是矩阵（热图），不是分组比较
+ROW_GROUPS_MAX = MAX_GROUP_LEVELS
+#: 读表按横向合并的组名给铺开的几列编的号（`adf.xlsx_layers`：`Sham · 1`、`Sham · 2`…）
+_LAYER_NUMBERED = re.compile(rf"^(?P<name>.+){re.escape(adf.LAYER_SEP)}(?P<n>\d{{1,2}})$")
+
+
+def numbered_replicates(s: adf.DataSummary, cols) -> tuple[tuple[str, str], ...] | None:
+    """`cols` 是不是读表按合并组名编号的几组重复（`组名 · 1`、`组名 · 2`…；同一组连着、序号从 1 起连续）→ `((列, 组名), …)`；不是 = None。
+    这是「横排的几个数是同一组的几次重复」的语义证据（ADR 0247 P2：行数、基因名这类单一信号不能单独定读法）。"""
+    out: list[tuple[str, str]] = []
+    seen: dict[str, int] = {}
+    prev = None
+    for c in cols:
+        m = _LAYER_NUMBERED.match(c)
+        if m is None:
+            return None
+        name, n = m["name"], int(m["n"])
+        if name != prev:
+            if name in seen:
+                return None
+            seen[name], prev = 0, name
+        seen[name] += 1
+        if n != seen[name]:
+            return None
+        out.append((c, name))
+    return tuple(out) if out else None
+
+
+def row_groups_columns(s: adf.DataSummary | None) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """每行一组、几次重复横排（ADR 0247 P2「行组」：`(空) | Sham（合并 B:G）| TAC（合并 I:N）`，每行一个基因型）→ `(行名列, ((列, 组名), …))`；认不准 = None。
+    **全部满足才认**：带行数据的小宽表；第一列是文字、每行一个不同的名字，2–`ROW_GROUPS_MAX` 行；其余列全是数值列（可以有空格），且是
+    `numbered_replicates`（语义证据）；每行至少 2 个数（组内至少两个数）；列名后缀里的单位至多一种；没有误差列。"""
+    if s is None or s.large is not None or not s.rows or s.layout != "wide":
+        return None
+    cols = list(s.columns)
+    label, rest = cols[0], cols[1:]
+    if s.per_column[label].kind != "text" or not 2 <= len(rest) <= REPLICATE_MAX_COLUMNS:
+        return None
+    if not 2 <= len(s.rows) <= ROW_GROUPS_MAX:
+        return None
+    if any(s.per_column[c].kind != "numeric" for c in rest) or error_columns(s):
+        return None
+    members = numbered_replicates(s, rest)
+    if members is None:
+        return None
+    v = _Values(s)
+    names = [n.strip() for n in v.cells(label)]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    grid = [v.nums(c) for c in rest]
+    if any(sum(1 for x in row if x is not None and x == x) < 2 for row in zip(*grid)):
+        return None
+    if len({u for u in (_unit_of(c, s) for c in rest) if u}) > 1:
+        return None
+    return label, members
+
+
+def row_groups_default(
+    values: adf.DataSummary | None, picks: dict
+) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """此刻该不该按「每行一组」画：`row_groups_columns` 认得出，且用户 / 模型没点名任何列角色（点名了就照点名走原来的规则）。"""
+    if values is None or picks.get("replicates") == "off":
+        return None
+    if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
+        return None
+    return row_groups_columns(values)
+
+
+def _row_group_candidates(
+    profile: adf.FolderProfile, entry: adf.TableEntry, found, confirmed, values, picks: dict
+) -> Candidates | None:
+    """按「每行一组」画（与 `_replicate_candidates` 同一个做法）：每行的数转成长表（行名带在每行最前面，`adf.apply_stack` 的 `x`），
+    行名是分组、合并组名（不止一个时）是另一个分组，用**同一个** `default_candidates` 出比较 / 分布类备选，再写回「从哪几列转来」、对着原表重新校验。
+    没有一个画得了 = None（调用方照原样走）。"""
+    label, members = found
+    cols, labels = tuple(c for c, _l in members), tuple(lab for _c, lab in members)
+    long_values = stack_view(values, cols, label, labels)
+    vname, cname = stack_names(cols)
+    split = cname in long_values.columns
+    long_entry = replace(
+        entry, summary=replace(long_values, rows=[], row_count=len(long_values.rows))
+    )
+    inner = default_candidates(
+        replace(profile, tables=[long_entry]),
+        table=entry.path,
+        sheet=entry.sheet,
+        confirmed=confirmed,
+        values=long_values,
+        picks={
+            **{k: v for k, v in picks.items() if k not in ("x", "y", "group", "design")},
+            "y": vname,
+            "x": "none",
+            "group": label,
+            "replicates": "off",
+        },
+    )
+    if not isinstance(inner, Candidates) or not inner.items:
+        return None
+    kept = []
+    for item in inner.items:
+        rec = replace(item.recipe, stack=cols, stack_labels=labels, stack_x=label)
+        if label not in (rec.x, rec.group, rec.facet):
+            continue  # 这一种没把各行分开（不该有）：不给
+        if split and cname not in (rec.x, rec.group, rec.facet):
+            continue
+        if not validate_recipe(profile, rec, confirmed=inner.confirmed, values=values):
+            kept.append(replace(item, recipe=rec))
+    if not kept:
+        return None
+    s = entry.summary
+    nums = [c for c in s.columns if numeric_like(s.per_column[c])]
+    return replace(
+        inner,
+        items=tuple(kept),
+        roles={
+            **{k: v for k, v in (inner.roles or {}).items() if k != "x_basis"},
+            "x": None,
+            "y": list(cols),
+            "group": label,
+            "facet": None,
+            "options": {"y": nums, "group": [label], "x": list(nums)},
+        },
+    )
+
+
 #: `answers.wide`（右栏「数据排布」，ADR 0178 修订 2026-12-13）：用户点选「每列是一组」/「每两列是一组 x / y」。闭集，别的值当没给；不自动生效
 WIDE_ANSWERS = ("groups", "xy_pairs")
 #: 每两列是一组 x / y 最多几对
@@ -1801,8 +1930,20 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=(), xs=())
         xcol = replace(
             s.per_column[xs[0]], name=x, numeric=sum(s.per_column[c].numeric for c in xs)
         )
+    # 每行一组（ADR 0247 P2）：带过去的是文字的行名列——它在长表里是分组列（每个名字重复出现），不是横轴
+    # （不带行数据的摘要——校验用的——没有行可数：行名各不相同由 `row_groups_columns` 保证，组数就是这一列的文字格数）
+    names: list[str] = []
+    row_groups = x is not None and not xs and s.per_column[x].kind == "text"
+    if row_groups:
+        names = (
+            list(dict.fromkeys(t.strip() for t in _Values(s).cells(x) if t.strip()))
+            if s.rows
+            else list(s.per_column[x].text)
+        )
+        n_names = len(names) if s.rows else s.per_column[x].text_count
+        xcol = adf.ColumnSummary(x, text_count=n, text=names[: adf.TEXT_SAMPLES])
     per = {
-        **({x: (xcol if xs else s.per_column[x])} if x is not None else {}),
+        **({x: (xcol if xs or row_groups else s.per_column[x])} if x is not None else {}),
         vname: adf.ColumnSummary(vname, numeric=n),
         **(
             {cname: adf.ColumnSummary(cname, text_count=n, text=cats[: adf.TEXT_SAMPLES])}
@@ -1826,7 +1967,7 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=(), xs=())
         rows=rows,
         per_column=per,
         layout="long",
-        groups={cname: len(cats)} if split else {},
+        groups={**({x: n_names} if row_groups else {}), **({cname: len(cats)} if split else {})},
         numcat={},
         design={},
         grid=[],
@@ -1884,11 +2025,23 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
             P.append(Problem("column_not_found", "stack_x"))
         elif recipe.family in ("trend", "relationship") and recipe.x != recipe.stack_x:
             P.append(Problem("roles_invalid", "x", "stack"))
+        elif s.per_column[recipe.stack_x].kind == "text" and recipe.stack_x not in (
+            recipe.x,
+            recipe.group,
+            recipe.facet,
+        ):  # 每行一组（ADR 0247 P2）：行名列是分组，得真的参与作图
+            P.append(Problem("roles_invalid", "stack_x", "group"))
     if s.large is not None:  # 大表没有行数据：转换没有流式实现
         P.append(Problem("mark_not_allowed", "stack", "large"))
         return P
     if recipe.cells or recipe.numcat or recipe.unit is not None or recipe.paired:
         P.append(Problem("roles_invalid", "stack", "exclusive"))
+    # 每行一组（ADR 0247 P2）：一列是各组的「第几次重复」，只要有数；每组至少两个数由 `row_groups_columns` 管
+    row_groups = (
+        recipe.stack_x is not None
+        and recipe.stack_x in s.per_column
+        and s.per_column[recipe.stack_x].kind == "text"
+    )
     for i, c in enumerate(recipe.stack):
         if c not in s.per_column:
             P.append(Problem("column_not_found", f"stack[{i}]"))
@@ -1896,7 +2049,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
             c in recipe.stack[:i]
             or c in s.id_like
             or s.per_column[c].kind != "numeric"
-            or s.per_column[c].numeric < STACK_MIN_N
+            or s.per_column[c].numeric < (1 if row_groups else STACK_MIN_N)
         ):
             P.append(Problem("column_type_mismatch", f"stack[{i}]", "num"))
     if len(recipe.stack) < 2:
@@ -4945,6 +5098,16 @@ def _square_heatmap(
     return replace(cands, items=(Candidate(code, rec),), reasons=())
 
 
+def _matrix_first(values: adf.DataSummary | None, cols: tuple[str, ...]) -> bool:
+    """矩阵读法成立、热图排第一（ADR 0247 P2；维护者 2026-12-21 Desk c-36d7fbfabc 改 2026-12-15「只作备选」）：数值列是读表按合并组名编号的几组重复
+    （`numbered_replicates`，语义证据）、行数多于 `ROW_GROUPS_MAX`（当不了「每行一组」）。没有这份证据的名字 × 数值表照旧只把热图当备选。"""
+    return (
+        values is not None
+        and len(values.rows) > ROW_GROUPS_MAX
+        and numbered_replicates(values, cols) is not None
+    )
+
+
 def _with_heatmap(
     profile: adf.FolderProfile,
     cands: Candidates,
@@ -4954,7 +5117,7 @@ def _with_heatmap(
     picks: dict,
 ) -> Candidates:
     """热图只作备选（ADR 0178 修订 2026-12-15，维护者裁决）：表是数值矩阵、右栏的选择不冲突、还没给过热图时，追加在常规备选之后
-    （已满 `MAX_CANDIDATES` 张就顶替最后一张）；话里明说热图 / 矩阵（`said_heatmap`）才排第一。热图过不了校验 = 原样返回。"""
+    （已满 `MAX_CANDIDATES` 张就顶替最后一张）；话里明说热图 / 矩阵（`said_heatmap`），或矩阵读法有证据地成立（`_matrix_first`，2026-12-21）才排第一。热图过不了校验 = 原样返回。"""
     found = heatmap_columns(values)
     if (
         found is None
@@ -4982,7 +5145,7 @@ def _with_heatmap(
         return cands
     heat = Candidate("heatmap", rec)
     rest = list(cands.items)
-    if said_mod.said_heatmap(hint):
+    if said_mod.said_heatmap(hint) or _matrix_first(values, cols):
         items = [heat, *rest][:MAX_CANDIDATES]
     else:
         items = [*rest[: MAX_CANDIDATES - 1], heat]
@@ -5057,6 +5220,12 @@ def _default_candidates_core(
         )
         if as_replicates:
             return as_replicates
+        rows_found = row_groups_default(values, picks)
+        as_rows = rows_found and _row_group_candidates(
+            profile, entry, rows_found, confirmed, values, picks
+        )
+        if as_rows:
+            return as_rows
         share = share_default(values, hint, picks)
         as_share = share and _share_candidates(
             profile, entry, share, confirmed=confirmed, values=values
