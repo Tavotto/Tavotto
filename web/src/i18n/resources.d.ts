@@ -883,6 +883,7 @@ export default interface Resources {
         "loadFailed": "没能看清这个文件夹里有什么。",
         "menu": {
           "add": "加入选择",
+          "addAll": "全部加入选择",
           "label": "数据文件操作",
           "open": "打开",
           "remove": "移出选择"
