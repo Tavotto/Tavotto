@@ -431,8 +431,12 @@ def main(argv: list[str] | None = None) -> int:
 
     baseline = None if hosted else load_baseline(root)
     ok, findings = compare(metrics, baseline)
+    # 托管机（PR 快检）上的毫秒数只记录、不判红：负载波动下 P95 实测 152–261 ms，离 300 ms
+    # 只有一成余量，会偶发假红。正确性核对（样本数、字号、预览配对、导出）照样判红；
+    # 固定实验机（main / nightly）照旧按预算判。
+    budget_exceeded = any(b["p95"] > b["limit_ms"] for b in budgets.values())
     budget_failed = (
-        any(b["p95"] > b["limit_ms"] for b in budgets.values())
+        (budget_exceeded and not hosted)
         or (cold is not None and not hosted and cold["p95"] > cold["limit_ms"])
         or any(f["metric"] in required_metrics and f["verdict"] == "regression" for f in findings)
     )
@@ -460,7 +464,8 @@ def main(argv: list[str] | None = None) -> int:
     payload = {
         "ok": ok,
         "gate_enforced": gate,
-        "render_budget_enforced": args.check_render_budget,
+        "render_budget_enforced": args.check_render_budget and not hosted,
+        "render_budget_exceeded": budget_exceeded,
         "render_budget": budget,
         "matrix_budgets": matrix,
         "cold_budget": cold,
@@ -489,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         summary(f"\n### {line}\n")
         print(line)
+        if hosted and checked["p95"] > checked["limit_ms"]:
+            print(
+                f"::warning::{panel} 托管机热编辑 P95 {checked['p95']} ms "
+                f"超过 {checked['limit_ms']} ms（只记录）"
+            )
         previous = (
             payload["baseline_render_budget"]
             if panel == SIMPLE_PANEL

@@ -1669,9 +1669,10 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
-      # 同一份锁文件与字体，另起服务，仅对固定示例检查正确性与 60 次热请求的 HTTP P95。
+      # 同一份锁文件与字体，另起服务，对固定示例检查正确性（判红）并记录 60 次热请求的 HTTP P95
+      # （托管机负载波动大，超 300 ms 只出 warning；预算在固定实验机上判）。
       # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
-      - name: 断言双曲线热渲染与导出预算
+      - name: 核对双曲线热渲染与导出（P95 只记录）
         timeout-minutes: 6
         env:
           TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render

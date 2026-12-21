@@ -512,11 +512,13 @@ def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, 
     assert payload["render_budget"]["p95"] == 55
     assert payload["render_budget"]["p99"] == 700
     assert len(payload["render_budget"]["wall_ms"]) == 60
-    assert payload["render_budget_enforced"] and not payload["baseline_updated"]
+    assert not payload["render_budget_enforced"] and not payload["baseline_updated"]
+    assert not payload["render_budget_exceeded"]
     for sample in row["hot_samples"][1:4]:
         sample["wall_ms"] = 300.1
-    assert bm.main(args) == 1
-    assert not json.loads(report.read_text(encoding="utf-8"))["ok"]
+    assert bm.main(args) == 0  # 托管机上超预算只记录
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["ok"] and payload["render_budget_exceeded"]
     row["hot_samples"][1]["wall_ms"] = 300
     row["paired_previews"] -= 1
     row["hot_samples"][9].update(manifest_layout_ms=4.5, path="sensitive", title="secret")
