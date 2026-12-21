@@ -1661,7 +1661,7 @@ class LiveFigureSession:
         if suppressed_savefig:
             # 公式与中文混排的分段排（`mixedtext`）不参与：这里重放的是脚本 savefig 那一刻的布局
             with mixedtext.suspended():
-                pathgeom.stabilize_captured_tight_layouts(
+                pathgeom.stabilize_captured_layouts(
                     dict(fresh),
                     self.savefig_calls,
                     self.passthrough_figures,

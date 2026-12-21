@@ -365,7 +365,7 @@ class BrowserSession:
         # 通用族名先钉成存盘那一刻的具体字体（#2396）：下面的 tight 稳定、图幅与缩略图都要真渲染
         for fig in self.capture.values():
             figcapture.pin_generic_font_families(fig)
-        pathgeom.stabilize_captured_tight_layouts(
+        pathgeom.stabilize_captured_layouts(
             self.capture, self.savefig_calls, self.passthrough_figures, ordered_axes=ordered_axes
         )
         # 图幅（ADR 0098）：与桌面同一段逻辑（`pathgeom.establish_frame`）；虚拟 FS 里没有
