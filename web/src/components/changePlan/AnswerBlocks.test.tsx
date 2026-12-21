@@ -10,6 +10,7 @@ import type { ChangePlanAnswer } from '@/lib/api'
 import { requireOne } from '@/test/requireOne'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { AnswerBlocks } from './AnswerBlocks'
 
 let host: HTMLDivElement
@@ -25,7 +26,7 @@ afterEach(() => {
 })
 
 const render = (answer: ChangePlanAnswer, onSay = vi.fn(), interactive = true, panelId?: string) => {
-  act(() => root.render(<AnswerBlocks answer={answer} onSay={onSay} interactive={interactive} panelId={panelId} />))
+  act(() => root.render(<TooltipProvider><AnswerBlocks answer={answer} onSay={onSay} interactive={interactive} panelId={panelId} /></TooltipProvider>))
   return onSay
 }
 const click = (el: Element) => act(() => (el as HTMLElement).click())
