@@ -2079,12 +2079,7 @@ function panelSource(o: PanelObject, pj: string | null): PanelSource {
     const input = structuredClone({ id: o.fileId, patches: o.overrides, reference: o.figureSnapshot })
     const png = engineTransport() ? Promise.resolve(null)
       : enginePreviewPng(input.id, input.patches, TIMELINE_THUMB_PX, undefined,
-        { figure_snapshot: input.reference }, pj).then(blob => new Promise<string | null>(resolve => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
-        reader.onerror = () => resolve(null)
-        reader.readAsDataURL(blob)
-      })).catch(() => null)
+        { figure_snapshot: input.reference }, pj).catch(() => null)
     return { png }
   }
   if (o.figureOrigin !== undefined) {

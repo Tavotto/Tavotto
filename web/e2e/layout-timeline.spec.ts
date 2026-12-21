@@ -592,17 +592,53 @@ test('带 overrides 的面板：归档前直接画编辑后的 SVG，归档后�
   // 两条位图路径（归档 PNG / 素材 URL）都会记成 url:ok。只核 HTTP 200 不能排除
   // 收到了正确的归档，却画了未编辑的素材图。保留实际传给缩略图画布的图源以核对字节。
   const drawn = await page.evaluateHandle(() => {
-    const images = new Set<string>()
+    // 记录画布真正收到的位图，把它与解码器输入的 Blob 配对。空跑一次解码不能算通过。
+    const input = new WeakMap<ImageBitmap, Blob>()
+    const drawn: { image: ImageBitmap; blob: Blob; pixels: ImageData }[] = []
+    window.createImageBitmap = new Proxy(window.createImageBitmap, {
+      async apply(decode, receiver, args) {
+        const image: ImageBitmap = await Reflect.apply(decode, receiver, args)
+        if (args[0] instanceof Blob) input.set(image, args[0])
+        return image
+      },
+    })
     const proto = CanvasRenderingContext2D.prototype
-    proto.drawImage = new Proxy(proto.drawImage, {
+    const original = proto.drawImage
+    const pixels = (img: HTMLImageElement | ImageBitmap) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')!
+      Reflect.apply(original, ctx, [img, 0, 0])
+      return ctx.getImageData(0, 0, canvas.width, canvas.height)
+    }
+    proto.drawImage = new Proxy(original, {
       apply(draw, ctx, args) {
         const result = Reflect.apply(draw, ctx, args)
         const image = args[0]
-        if (image instanceof HTMLImageElement && image.src.startsWith('data:image/png;base64,')) images.add(image.src)
+        const blob = input.get(image)
+        if (blob) drawn.push({ image, blob, pixels: pixels(image) })
         return result
       },
     })
-    return images
+    return async (url: string) => {
+      const ref = new Image()
+      ref.src = url
+      await ref.decode()
+      const expected = pixels(ref)
+      const bytes = atob(url.slice(url.indexOf(',') + 1))
+      for (const { blob, image, pixels: actual } of drawn) {
+        if (blob.size !== bytes.length) continue
+        const data = new Uint8Array(await blob.arrayBuffer())
+        if (!data.every((b, i) => b === bytes.charCodeAt(i))) continue
+        // close() 后宽高为零。还要和旧版 <img> 解出的完整 RGBA 逐像素相同。
+        if (image.width !== 0 || image.height !== 0) return 'not released'
+        if (actual.width !== expected.width || actual.height !== expected.height) return 'size changed'
+        if (!actual.data.every((b, i) => b === expected.data[i])) return 'pixels changed'
+        return 'matched'
+      }
+      return 'missing archive bytes'
+    }
   })
   // 同一次请求的有序覆盖、归档引用及响应字节都要和落盘的版本匹配。
   // Chromium 事后读取图片的 Response.body() 可能为空，转发真实回包前保留原始字节。
@@ -631,7 +667,7 @@ test('带 overrides 的面板：归档前直接画编辑后的 SVG，归档后�
     expect(input.figure_snapshot).toEqual(saved.ref)
     expect(bytes.length).toBeGreaterThan(0)
     const src = 'data:image/png;base64,' + bytes.toString('base64')
-    expect(await drawn.evaluate((images, url) => images.has(url), src)).toBe(true)
+    expect(await drawn.evaluate((check, url) => check(url), src)).toBe('matched')
   }
 })
 
