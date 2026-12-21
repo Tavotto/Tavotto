@@ -33,6 +33,8 @@ import json
 import time
 from pathlib import Path
 
+from tavotto.engine import brand
+
 from . import (
     atomicio,
     config,
@@ -406,7 +408,7 @@ def preview_reply(plan: dict, layout: str) -> dict:
         f"要把「{layout}」恢复到版本「{v['name']}」（{_when(v['ts'])}）吗？{scope}"
         f"（对象 {objs['now']} → {objs['after']}{figs}）。"
         "换之前会先把现在的内容存成「恢复前」版本，恢复后也能一步撤销。"
-        "Tavotto 窗口里还没自动保存的改动不在其中，窗口保存时会提示文件被改动，由你选保留哪边。"
+        f"{brand.PRODUCT_NAME} 窗口里还没自动保存的改动不在其中，窗口保存时会提示文件被改动，由你选保留哪边。"
     )
     return {
         "status": STATUS_CONFIRM,
