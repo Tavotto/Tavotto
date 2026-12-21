@@ -391,3 +391,38 @@ def test_bridge_copies_into_the_candidate_each_round_and_originals_stay_intact(
         assert orig.read_bytes() == PNG_A, "原件不被 Agent 改动（它只拿到复制品）"
     assert (bridge["figs"] / "fig1.py").read_text() == SCRIPT
     assert os.listdir(store) == ["ref.png"]
+
+
+# --------------------------------------------------------------------------- 复制回暂存区（落回直写时用）
+def test_restage_copies_back_to_staging_and_the_ids_work_for_the_direct_route(sc):
+    _m, client, _figs, _state = sc
+    v1 = wait(client, _ok(_post(client, [_stage("a.png", PNG_A), _stage("b.png", PNG_B)])))["plan"]
+    d = _dir_of(v1["id"])
+    assert not list(ai_attachments.staged_dir().glob("*")), "首轮已移走"
+    resp = client.post(f"/api/change-plans/{v1['id']}/restage-attachments")
+    assert resp.status_code == 200
+    got = resp.get_json()["attachments"]
+    assert [x["name"] for x in got] == ["a.png", "b.png"] and all(x["kind"] == "image" for x in got)
+    assert [p.read_bytes() for p in sorted(d.iterdir())] == [PNG_A, PNG_B], "方案目录里的原件不动"
+    # id 就是 `/api/ai/run` 吃的暂存 id：能被 materialize 取走
+    dest = d.parent / "probe"
+    placed = ai_attachments.materialize([x["id"] for x in got], dest)
+    assert [x["name"] for x in placed] == ["a.png", "b.png"]
+    assert (dest / "a.png").read_bytes() == PNG_A
+    assert sorted(p.name for p in d.iterdir()) == ["a.png", "b.png"]
+    # 再调一次仍有（原件还在）
+    again = client.post(f"/api/change-plans/{v1['id']}/restage-attachments").get_json()[
+        "attachments"
+    ]
+    assert len(again) == 2
+
+
+def test_restage_empty_dir_and_unknown_plan(sc):
+    _m, client, _figs, _state = sc
+    v1 = wait(client, _ok(_script_post(client)))["plan"]  # 没附图
+    resp = client.post(f"/api/change-plans/{v1['id']}/restage-attachments")
+    assert resp.status_code == 200 and resp.get_json() == {"attachments": []}
+    resp = client.post(f"/api/change-plans/{'c' * 24}/restage-attachments")
+    assert resp.status_code in (404, 409) and resp.get_json()["code"] == "change_plan_unknown"
+    resp = client.post("/api/change-plans/not-an-id/restage-attachments")
+    assert resp.get_json()["code"] == "change_plan_unknown"

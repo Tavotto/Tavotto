@@ -5556,6 +5556,13 @@ export async function stopChangePlan(planId: string): Promise<void> {
   await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/stop`, { method: 'POST' })
 }
 
+/** 把方案私有目录里的参考图复制回暂存区（原件不动）：带图的方案落回直接改脚本时用；回的 id 可交给 `/api/ai/run`。没有附件 = 空数组。 */
+export async function restageChangePlanAttachments(planId: string): Promise<{ id: string; kind: 'image' | 'file'; name: string }[]> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/restage-attachments`, { method: 'POST' })
+  const list = Array.isArray(out.attachments) ? out.attachments : []
+  return list.filter((x): x is { id: string; kind: 'image' | 'file'; name: string } => !!x && isStr((x as { id?: unknown }).id) && isStr((x as { name?: unknown }).name))
+}
+
 /** 放弃一份方案（幂等）。 */
 export async function discardChangePlan(planId: string): Promise<{ discarded: boolean }> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/discard`, {

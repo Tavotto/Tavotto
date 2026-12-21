@@ -12,6 +12,7 @@ const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
 const getChangePlanRelayOpen = vi.fn()
 const supersedeChangePlan = vi.fn()
+const restage = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -19,6 +20,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
   getChangePlanRelayOpen: (...a: unknown[]) => getChangePlanRelayOpen(...a),
   supersedeChangePlan: (...a: unknown[]) => supersedeChangePlan(...a),
+  restageChangePlanAttachments: (...a: unknown[]) => restage(...a),
   discardChangePlan: vi.fn(async () => ({ discarded: true })),
 }))
 vi.mock('@/store/renderScheduler', async (importOriginal) => ({
@@ -66,6 +68,7 @@ async function budgetFailedCard() {
 beforeEach(async () => {
   vi.useFakeTimers()
   createChangePlan.mockReset()
+  restage.mockReset()
   getChangePlan.mockReset()
   getChangePlanRelayOpen.mockReset().mockResolvedValue(false)
   start.mockReset().mockResolvedValue('accepted')
@@ -168,12 +171,44 @@ describe('带参考图的脚本方案（ADR 0243 §七 28）', () => {
     expect(createChangePlan.mock.calls[0][0]).not.toHaveProperty('attachments')
   })
 
-  it('带图的卡不落回直接改脚本（原件已在方案目录里）：留失败卡，不起直写、不丢图静默重发', async () => {
+  it('接力关、失败卡「改脚本来做」的直写退路：先把图从方案目录复制回暂存区，再照常直写，图一张不少', async () => {
     const key = await budgetFailedCardWithRefs()
     getChangePlanRelayOpen.mockResolvedValue(false)
+    restage.mockResolvedValue([{ id: 'new1', kind: 'image', name: 'a.png' }])
+    await cps().runScript(key, { legacyOnly: true, unlessRelay: true })
+    await tick()
+    expect(restage).toHaveBeenCalledWith('p1')
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(start).toHaveBeenCalledOnce()
+    expect(start.mock.calls[0][0].attachments).toEqual([{ id: 'new1', kind: 'image', name: 'a.png', ext: 'png', thumb: REFS[0].thumb }])
+  })
+
+  it('受理后被判「这条路不适用」（ASSISTANT_FALLTHROUGH）：同样先复制回暂存区再直写', async () => {
+    createChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running' })
+    getChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'failed', code: 'change_plan_script_unsupported' })
+    restage.mockResolvedValue([{ id: 'new2', kind: 'image', name: 'a.png' }])
+    await cps().requestFromAssistant('p1', { instruction: FALLBACK.prompt, attachments: ['srv1'], refViews: REFS }, { ...FALLBACK, canvas: ds().activeCanvasId, generation: useAiStore.getState().generation })
+    await tick()
+    expect(restage).toHaveBeenCalledWith('p1')
+    expect(start).toHaveBeenCalledOnce()
+    expect(start.mock.calls[0][0].attachments).toMatchObject([{ id: 'new2' }])
+  })
+
+  it('复制回暂存区失败：才退回失败卡，不起直写', async () => {
+    const key = await budgetFailedCardWithRefs()
+    getChangePlanRelayOpen.mockResolvedValue(false)
+    restage.mockRejectedValue(new Error('down'))
     expect(await cps().runScript(key, { legacyOnly: true, unlessRelay: true })).toBe(false)
     expect(start).not.toHaveBeenCalled()
     expect(cps().entries[key].status).toBe('failed')
+  })
+
+  it('不带图的直写不碰 restage', async () => {
+    const key = await budgetFailedCard()
+    getChangePlanRelayOpen.mockResolvedValue(false)
+    await cps().runScript(key, { legacyOnly: true, unlessRelay: true })
+    expect(restage).not.toHaveBeenCalled()
+    expect(start.mock.calls[0][0]).not.toHaveProperty('attachments')
   })
 
   it('重新生成：先发新方案（attachments_from = 旧方案 id），再放弃旧的', async () => {

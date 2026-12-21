@@ -133,5 +133,5 @@ order: 239
   每个方案 / 每一版 / 每一代各一份：批注重改与「继续完成」从上一版目录**复制**、追加从旧一代目录复制（旧一代以 `change_plan_superseded` 收尾时删自己的）、`attachments_from` 复制来源方案的；旧方案没有目录 = 没附图，读回 / 重改都不报错。
   **取用**：`_agent_once` 每一轮把该目录里的文件列表以 `attachment_files` 交给 `ai_bridge.run`（不附 = 不传这个参数，与改动前逐字节相同），桥用 `ai_attachments.place` **复制**进这一次候选的 `_attachments/`（提交前检查本来就排除它；Agent 改的是复制品，原件不动）——所以接力各轮、追加、重改拿到的恒是同一组文件，外发范围 = 用户这次附的那几张。
   **清理**：`discard`、`sweep`（与方案同寿命 `PLAN_TTL_S`，每项目至多 `2 × MAX_PLANS_PER_PROJECT` 份）、`cancel_project` 都删它；失败的任务目录留到放弃 / 过期（「重新生成」要按 `attachments_from` 复制，前端先发新的、再放弃旧的）。
-  前端：卡上只记 `request.refs`，暂存 id 受理后清掉；「重新生成」/ 失败卡转脚本方案带 `attachmentsFrom`；**带图的卡不落回直接改脚本**（直写要的暂存原件已移走）——留失败卡，用户重新附图再发。缩略图用对话里同一个 `AttachmentBubble`，画在方案卡**外面**用户气泡下方（只在本页发起的那一轮有）。
+  前端：卡上只记 `request.refs`，暂存 id 受理后清掉；「重新生成」/ 失败卡转脚本方案带 `attachmentsFrom`；带图的卡落回直接改脚本时（受理后被判不适用 / 接力关时失败卡的直写退路）`runScript` 先调 `POST /api/change-plans/<id>/restage-attachments`（把方案目录里的图**复制**回暂存区、回暂存元数据，原件不动；没有附件回空列表、不认识的方案 `change_plan_unknown`），拿新暂存 id 再照常直写；这一步失败才留失败卡。缩略图用对话里同一个 `AttachmentBubble`，画在方案卡**外面**用户气泡下方（只在本页发起的那一轮有）。
   看护：`tests/test_changeplan_script_attachments.py`、`web/src/store/changePlanRelayRoute.test.ts`（带参考图段）、`web/src/components/ai/assistantPlanSend.test.tsx`（接力段）、`web/src/lib/assistantPlanRoute.test.ts`。

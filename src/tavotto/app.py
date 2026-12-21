@@ -18499,6 +18499,29 @@ def api_change_plans_discard(plan_id: str):
     return jsonify({"discarded": engine_changeplan.discard(current_ctx().id, plan_id)})
 
 
+@app.post("/api/change-plans/<plan_id>/restage-attachments")
+def api_change_plans_restage_attachments(plan_id: str):
+    """把这份方案私有目录里的参考图**复制**回暂存区（原件不动）→ `{attachments: [暂存元数据…]}`，与 `POST /api/ai/attachments` 回的同一形状，
+    id 可直接交给 `/api/ai/run`。带图的方案落回直接改脚本时用（直写要的是暂存里的文件）。没有附件 = 空列表；不认识的方案 → `change_plan_unknown`。"""
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("change_plan_unknown")
+    pj = current_ctx().id
+    files = engine_changeplan.attach_files(pj, plan_id)
+    if (
+        not files
+        and engine_changeplan.task_of(pj, plan_id) is None
+        and engine_changeplan.load(pj, plan_id) is None
+    ):
+        return _change_plan_error("change_plan_unknown")
+    out = []
+    for f in files:
+        try:
+            out.append(engine_ai_attachments.stage(f.read_bytes(), f.name))
+        except (OSError, engine_ai_attachments.AttachmentError):
+            continue
+    return jsonify({"attachments": out})
+
+
 @app.get("/api/change-plans")
 def api_change_plans_list():
     """窗口里的待办卡（ADR 0217 §五）：这个项目里绑定会话的 Agent 出的、没过期、没落定的建议方案（最小字段，卡片内容再按 id 读）。

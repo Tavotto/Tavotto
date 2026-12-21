@@ -6,6 +6,7 @@ import {
   fetchAnswerBlocksEnabled,
   applyChangePlanScript,
   discardChangePlan,
+  restageChangePlanAttachments,
   supersedeChangePlan,
   stopChangePlan,
   reportAgentPlanApplied,
@@ -36,7 +37,7 @@ import { useInteractionStore } from './interactionStore'
 import { apiUrlFor, onCurrentProjectChange } from '@/lib/session'
 import { releaseOwned } from '@/lib/styleOwned'
 import type { PanelObject, PanelOverride } from '@/types/document'
-import { currentRunSelection, newRequestId, useAiStore, type AiScope, type AttachmentView } from './aiStore'
+import { currentRunSelection, newRequestId, useAiStore, type AiScope, type AttachmentView, type SentAttachment } from './aiStore'
 import { scriptHandoffPrompt } from '@/lib/assistantScriptContext'
 import { MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
 import type { PreviousTurn } from '@/lib/previousTurn'
@@ -811,8 +812,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         if (!revising && !adding && view.code === 'change_plan_superseded' && e?.superseding) continue
         // 助手来源：这条路不适用（线程里才解析出连接不支持结构化调用 / 没连上……）与同步被拒同一处理——不留失败卡，
         // 接着走现有的改脚本路径，用户的指令照旧交给 Agent（出的是改脚本那一轮自己的结果 / 错误卡）
-        // （带参考图的不落回直接改脚本：直写那条路要的是暂存里的原件，已经在方案目录里了——留失败卡，用户重新附图再发）
-        if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && !e.request.refs && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
+        // （带参考图的同样落回：`runScript` 先把图从方案目录复制回暂存区再直写）
+        if (!revising && !adding && e?.from === 'assistant' && e.request.intent !== 'todos' && ASSISTANT_FALLTHROUGH_CODES.has(view.code)) {
           if ((view as { replay_required?: boolean }).replay_required) replay(e)
           // 脚本方案自己被拒（别再试脚本方案，免得循环）/ 连接用不了（脚本方案同样走不通）：直接落回旧路径
           void get().runScript(key, { legacyOnly: e.request.mode === 'script' || CONNECTION_UNUSABLE_CODES.has(view.code) })
@@ -1265,21 +1266,25 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         labelOf: (gid) => labels.get(gid) || undefined,
       })
       // 脚本修改也先出方案卡（ADR 0206 PR 6）：Agent 在副本里改、渲染出对比，看过再应用；这条路不适用（没连上模型 / native…）就落回现有的直接改脚本
-      // 带参考图的卡：转脚本方案沿用这份方案私有目录里的图；直接改脚本要的是暂存里的原件（已经移走了），不能走——留失败卡、用户重新附图再发
+      // 带参考图的卡：转脚本方案沿用这份方案私有目录里的图；落回直接改脚本时先把图复制回暂存区（见下）
       const refsFrom = e.request.refs && e.planId ? { attachmentsFrom: e.planId, refs: true, refViews: e.request.refViews } : {}
-      if (e.request.refs && opts?.legacyOnly) {
-        patch(key, { status: 'failed', failure: { code: 'change_plan_script_failed' } })
-        return false
-      }
       const out: string | null | Fallthrough = opts?.legacyOnly ? { kind: 'fallthrough', code: 'legacy_only' } : await start(e.panelId, { instruction: prompt.length <= MAX_ASSISTANT_INSTRUCTION ? prompt : fb.prompt, display: fb.prompt, ...(e.request.target ? { target: e.request.target } : {}), mode: 'script', ...refsFrom }, fb)
       if (!isFallthrough(out)) {
         if (out) patch(out, { followsKey: key })
         patch(key, e.plan && e.plan.groups.length > 0 ? { scriptStarted: true } : { status: 'handoff', scriptStarted: true, failure: undefined })
         return out !== null
       }
+      // 直写要的是暂存里的文件（方案受理时已移进方案目录）：先从方案目录复制一份回暂存区，图一张不少；这一步失败才退回失败卡
+      let restaged: SentAttachment[] | undefined
       if (e.request.refs) {
-        patch(key, { status: 'failed', failure: { code: 'change_plan_script_failed' } })
-        return false
+        try {
+          const back = e.planId ? await restageChangePlanAttachments(e.planId) : []
+          const views = e.request.refViews ?? []
+          restaged = back.map((x, i) => ({ id: x.id, kind: x.kind, name: x.name, ext: (x.name.split('.').pop() ?? '').toLowerCase(), thumb: views.length === back.length ? views[i].thumb : '' }))
+        } catch {
+          patch(key, { status: 'failed', failure: { code: 'change_plan_script_failed' } })
+          return false
+        }
       }
       try {
         await ai.start({
@@ -1295,6 +1300,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           overrides: panel.overrides,
           canvas: fb.canvas,
           script: fb.script,
+          ...(restaged?.length ? { attachments: restaged } : {}),
         })
       } catch {
         // 没发出去（没有可用的 Agent / 还有没落定的提交 / 账本写不进…）：卡上一句话 + 重试，指令不丢
