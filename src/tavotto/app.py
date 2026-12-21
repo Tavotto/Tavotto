@@ -16980,8 +16980,7 @@ def api_change_plans_supersede(plan_id: str):
         return _change_plan_error(exc.code)
     if created:
         task.run = {**run, "comments": comments}
-        # 新一代沿用旧一代的参考图；追加消息里新附的（同一套校验、总数不超上限）一并带上
-        engine_changeplan.attach_inherit(ctx.id, old.id, task.id)
+        # 新一代沿用旧一代的参考图（已在 `begin` 的锁内复制，见那里）；追加消息里新附的（同一套校验、总数不超上限）一并带上
         engine_changeplan.attach_adopt(
             ctx.id, task.id, engine_ai_attachments.valid_ids(body.get("attachments"))
         )

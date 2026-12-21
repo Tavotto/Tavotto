@@ -426,3 +426,31 @@ def test_restage_empty_dir_and_unknown_plan(sc):
     assert resp.status_code in (404, 409) and resp.get_json()["code"] == "change_plan_unknown"
     resp = client.post("/api/change-plans/not-an-id/restage-attachments")
     assert resp.get_json()["code"] == "change_plan_unknown"
+
+
+# --------------------------------------------------------------------------- 追加消息的竞态（Codex P1）：继承与标记被替代同锁，旧 worker 抢先 finish 也不丢图
+def test_supersede_inherits_refs_before_old_worker_can_finish_and_clean_up(sc):
+    project, figure = "proj-race", "fig-1"
+    old, _ = cp.begin(project, figure, "rid-old-1", kind="script")
+    d = cp.attach_dir(project, old.id)
+    ai_attachments.place([_write(d / "src", "a.png", PNG_A)], d)
+    new, created = cp.begin(project, figure, "rid-new-1", supersede=old, kind="script")
+    assert created
+    # Codex 描述的顺序：begin → 旧 finish（删自己的目录）→ 之后才用新一代
+    cp.finish(old, code="change_plan_superseded")
+    assert not cp.attach_files(project, old.id)
+    kept = cp.attach_files(project, new.id)
+    assert [p.name for p in kept] == ["a.png"] and kept[0].read_bytes() == PNG_A
+    # 反证：若继承被推迟到旧 finish 之后（修复前的顺序），拿不到图
+    other, _ = cp.begin(project, "fig-2", "rid-old-2", kind="script")
+    d2 = cp.attach_dir(project, other.id)
+    ai_attachments.place([_write(d2 / "src", "b.png", PNG_A)], d2)
+    cp.finish(other, code="change_plan_superseded")
+    assert cp.attach_inherit(project, other.id, "n" * 24) == 0
+
+
+def _write(dirp: Path, name: str, raw: bytes) -> Path:
+    dirp.mkdir(parents=True, exist_ok=True)
+    f = dirp / name
+    f.write_bytes(raw)
+    return f

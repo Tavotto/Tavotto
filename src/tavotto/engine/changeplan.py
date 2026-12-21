@@ -3902,8 +3902,17 @@ def begin(
                 or running.stopped
             ):
                 raise PlanFailure("change_plan_busy")
+            # 参考图的继承与「标记被替代」在同一把锁里完成：旧一代的 worker 晚到的 `finish(change_plan_superseded)`
+            # 也要拿这把锁，等它删旧目录时新一代已经复制走了自己的一份（先标记、锁外再复制会被它抢先删掉）
+            new_id = new_plan_id()
+            try:
+                attach_inherit(project, running.id, new_id)
+            except OSError:
+                pass  # 复制不成：新一代当没附（与来源没目录同一结果），不挡追加消息
             running.superseded = True
-        task = Task(new_plan_id(), project, figure, rid, kind=kind)
+            task = Task(new_id, project, figure, rid, kind=kind)
+        else:
+            task = Task(new_plan_id(), project, figure, rid, kind=kind)
         _TASKS[task.id] = task
         _BY_FIGURE[(project, figure)] = task.id
         if rid is not None:

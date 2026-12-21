@@ -466,6 +466,9 @@ export const declinedGroups = (e: Pick<PlanEntry, 'plan' | 'answers'>): ChangePl
 export const DATA_DECLINED = 'change_plan_script_data_declined'
 
 /** 这张卡上所有版本（含在途的那一版）的后端方案 id：放弃时一并收掉 */
+/** 这张卡的参考图所在的方案：自己的 planId；被同步拒绝的重新生成卡没有 planId，沿用它记下的来源方案（`attachmentsFrom`） */
+const refsSourceOf = (e: PlanEntry): string | undefined => e.planId ?? (e.request.refs ? e.request.attachmentsFrom : undefined)
+
 const allPlanIds = (e: PlanEntry): string[] => [...new Set([...versionsOf(e).map((v) => v.planId), ...(e.planId ? [e.planId] : []), ...(e.revising ? [e.revising] : [])])]
 
 /**
@@ -1267,7 +1270,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       })
       // 脚本修改也先出方案卡（ADR 0206 PR 6）：Agent 在副本里改、渲染出对比，看过再应用；这条路不适用（没连上模型 / native…）就落回现有的直接改脚本
       // 带参考图的卡：转脚本方案沿用这份方案私有目录里的图；落回直接改脚本时先把图复制回暂存区（见下）
-      const refsFrom = e.request.refs && e.planId ? { attachmentsFrom: e.planId, refs: true, refViews: e.request.refViews } : {}
+      const refsSrc = refsSourceOf(e)
+      const refsFrom = e.request.refs && refsSrc ? { attachmentsFrom: refsSrc, refs: true, refViews: e.request.refViews } : {}
       const out: string | null | Fallthrough = opts?.legacyOnly ? { kind: 'fallthrough', code: 'legacy_only' } : await start(e.panelId, { instruction: prompt.length <= MAX_ASSISTANT_INSTRUCTION ? prompt : fb.prompt, display: fb.prompt, ...(e.request.target ? { target: e.request.target } : {}), mode: 'script', ...refsFrom }, fb)
       if (!isFallthrough(out)) {
         if (out) patch(out, { followsKey: key })
@@ -1278,7 +1282,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       let restaged: SentAttachment[] | undefined
       if (e.request.refs) {
         try {
-          const back = e.planId ? await restageChangePlanAttachments(e.planId) : []
+          const back = refsSrc ? await restageChangePlanAttachments(refsSrc) : []
           const views = e.request.refViews ?? []
           restaged = back.map((x, i) => ({ id: x.id, kind: x.kind, name: x.name, ext: (x.name.split('.').pop() ?? '').toLowerCase(), thumb: views.length === back.length ? views[i].thumb : '' }))
         } catch {
@@ -1322,17 +1326,20 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       }
       const ids = allPlanIds(e)
       drop(key)
-      const withRefs = !!e.request.refs && !!e.planId
-      // 带参考图的卡先发新的（后端从旧方案的私有目录复制一份），再放弃旧的——先放弃就把图一起删了
+      const refsSrc = refsSourceOf(e)
+      const withRefs = !!e.request.refs && !!refsSrc
+      // 带参考图的卡先发新的（后端从旧方案的私有目录复制一份），新方案**受理**（拿到 planId）才放弃旧的——先放弃 / 被拒也放弃都会把唯一一份图删了
       if (!withRefs) for (const id of ids) void discardChangePlan(id).catch(() => undefined)
       // 助手来源：「重新生成」不再悄悄绕去旧路径——这条路不适用时留一张带「改脚本做」的失败卡
       const request = {
         ...e.request,
         ...(opts?.acceptSourceDiffers ? { acceptSourceDiffers: opts.acceptSourceDiffers } : {}),
-        ...(withRefs ? { attachmentsFrom: e.planId } : {}),
+        ...(withRefs ? { attachmentsFrom: refsSrc } : {}),
       }
       const out = await start(e.panelId, request, e.fallback, e.from === 'assistant')
-      if (withRefs) for (const id of ids) void discardChangePlan(id).catch(() => undefined)
+      // 被同步拒绝（没连接 / 预算…）时新卡没有 planId：旧方案和它的图留着，失败卡的重试 / 直写退路靠 `attachmentsFrom` 找回
+      const accepted = typeof out === 'string' && !!get().entries[out]?.planId
+      if (withRefs && accepted) for (const id of new Set([...ids, refsSrc!])) void discardChangePlan(id).catch(() => undefined)
       return isFallthrough(out) ? null : out
     },
 

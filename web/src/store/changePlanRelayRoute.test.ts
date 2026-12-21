@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
-import { type ChangePlan, type ChangePlanView } from '@/lib/api'
+import { EngineError, type ChangePlan, type ChangePlanView } from '@/lib/api'
 import { type PanelObject } from '@/types/document'
 
 const createChangePlan = vi.fn()
@@ -226,6 +226,34 @@ describe('带参考图的脚本方案（ADR 0243 §七 28）', () => {
     await cps().regenerate(key)
     expect(createChangePlan.mock.calls[0][0]).toMatchObject({ mode: 'script', attachments_from: 'p1' })
     expect(order.slice(0, 2)).toEqual(['create', 'discard'])
+  })
+
+  it('重新生成被同步拒绝（没有新 planId）：不放弃旧方案；失败卡的重试沿用旧方案的图，受理后才放弃旧方案', async () => {
+    const key = await budgetFailedCardWithRefs()
+    const { discardChangePlan } = await import('@/lib/api')
+    vi.mocked(discardChangePlan).mockClear()
+    createChangePlan.mockRejectedValueOnce(new EngineError('x', '', 'change_plan_no_connection', ''))
+    const failedKey = await cps().regenerate(key)
+    expect(discardChangePlan).not.toHaveBeenCalled()
+    expect(cps().entries[failedKey as string].status).toBe('failed')
+    expect(cps().entries[failedKey as string].planId).toBeUndefined()
+    // 重试：仍从旧方案 p1 取图；这次受理 → 照常放弃旧方案
+    createChangePlan.mockResolvedValueOnce({ plan_id: 'p9', state: 'running' })
+    await cps().regenerate(failedKey as string)
+    expect(createChangePlan.mock.calls.at(-1)?.[0]).toMatchObject({ mode: 'script', attachments_from: 'p1' })
+    expect(vi.mocked(discardChangePlan).mock.calls.map((c) => c[0])).toContain('p1')
+  })
+
+  it('重新生成被同步拒绝后走直写退路：从保留下来的旧方案把图复制回暂存区', async () => {
+    const key = await budgetFailedCardWithRefs()
+    createChangePlan.mockRejectedValueOnce(new EngineError('x', '', 'change_plan_no_connection', ''))
+    const failedKey = (await cps().regenerate(key)) as string
+    getChangePlanRelayOpen.mockResolvedValue(false)
+    restage.mockResolvedValue([{ id: 'new3', kind: 'image', name: 'a.png' }])
+    await cps().runScript(failedKey, { legacyOnly: true, unlessRelay: true })
+    await tick()
+    expect(restage).toHaveBeenCalledWith('p1')
+    expect(start.mock.calls[0][0].attachments).toMatchObject([{ id: 'new3' }])
   })
 })
 
