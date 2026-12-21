@@ -360,7 +360,8 @@ test('保存并关闭接受刚改过标题的图形快照回执，重开恢复�
   await clickTitle()
   const field = page.locator('[data-inspector-gid="axes_0.title"] [data-inspector-prop="fontsize"]')
   const edited = Number(await field.inputValue()) + 3
-  const changed = (p: { gid: string; prop: string; value: number }) =>
+  type Edit = { gid: string; prop: string; value: number }
+  const changed = (p: Edit) =>
     p.gid === 'axes_0.title' && p.prop === 'fontsize' && p.value === edited
   const updated = page.waitForResponse(r => r.url().includes('/api/engine/render') && r.ok() &&
     r.request().postDataJSON().patches.some(changed))
@@ -371,22 +372,40 @@ test('保存并关闭接受刚改过标题的图形快照回执，重开恢复�
     await route.continue()
   })
   try {
+    // 先让本机自动保存进入队列，再按保存并关闭。两个请求可以包含完全相同的编辑，
+    // project_write 对应的项目回执才是重开的依据。
+    const local = page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return url.pathname.startsWith('/api/autosave/') && request.method() === 'PUT' &&
+        !url.searchParams.has('project_write') && request.postDataJSON().canvases[0].objects
+          .some((p: { fileId: string; overrides?: Edit[] }) =>
+            p.fileId === 'Fig1_kinetics.pdf' && p.overrides?.some(changed))
+    })
     await field.fill(String(edited))
     await field.press('Enter')
     expect(await (await updated).finished()).toBeNull()
     const before = await curves()
+    const queued = await local
+    const slot = new URL(queued.url())
+    const sameSlot = (url: URL) =>
+      url.pathname === slot.pathname && url.searchParams.get('pj') === slot.searchParams.get('pj')
     await close()
     const button = page.locator('[data-close-guard="save"]')
     await expect(button).toBeVisible()
-    const written = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
-      r.request().method() === 'PUT' && r.ok())
+    const written = page.waitForResponse(r => {
+      const url = new URL(r.url())
+      return sameSlot(url) && r.request().method() === 'PUT' && url.searchParams.has('project_write')
+    })
     await button.click()
     release()
     const put = await written
+    expect(put.ok()).toBe(true)
+    const saved = await put.json()
+    expect(saved.project_layout?.state).toBe('saved')
     const proposal = put.request().postDataJSON().canvases[0].objects
       .find((p: { fileId: string }) => p.fileId === 'Fig1_kinetics.pdf')
     expect(proposal.overrides.some(changed)).toBe(true)
-    const ref = (await put.json()).figure_snapshots[proposal.id]
+    const ref = saved.figure_snapshots[proposal.id]
     expect(ref?.sourceId).toBe(proposal.fileId)
     expect(ref).not.toEqual(proposal.figureSnapshot)
     await expect.poll(answers).toEqual(['hold', 'close'])
@@ -414,7 +433,13 @@ test('保存并关闭接受刚改过标题的图形快照回执，重开恢复�
       await route.continue()
     })
     try {
+      const reading = page.waitForResponse(r => r.request().method() === 'GET' && sameSlot(new URL(r.url())))
       await page.reload()
+      const read = await reading
+      expect(read.ok()).toBe(true)
+      const restored = (await read.json()).canvases[0].objects.find((p: { id: string }) => p.id === proposal.id)
+      expect(restored.overrides).toEqual(proposal.overrides)
+      expect(restored.figureSnapshot).toEqual(ref)
       await expect(panel).toHaveCount(1, { timeout: 60_000 })
       if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
       await expect.poll(() => pending, { timeout: 30_000 }).toBe(true)
