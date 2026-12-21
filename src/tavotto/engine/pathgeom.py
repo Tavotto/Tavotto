@@ -1495,6 +1495,40 @@ def _stamp_markers(
     return [sub for i in sorted(slot) for sub in slot[i]]
 
 
+def series_endpoints(artist, W: float, H: float) -> list | None:
+    """线 / 散点序列的**首个与末个有限数据点**（figure 分数、top-origin，与 `geometry` 同一套）：`[[x, y], [x, y]]`。
+
+    取序列的**原始数据**（`Line2D.get_xydata()` / 散点的 offsets），经 artist 自己的变换（对数轴等非仿射一并算）
+    落到 display，再跳过 NaN / inf，按数据顺序取头尾。不从 `geometry` 反推：geometry 为了画选中轮廓而抽稀、
+    按 NaN 拆段（少于两顶点的孤立点被丢）、`fillstyle` 把一颗标记拆成两个半片——端点会错。只有一个有限点时
+    首尾是同一个点。给不出（3D、没有有限点、变换失败）返回 None，调用方按「没有」处理。加字段协议，画布不读。"""
+    try:
+        if isinstance(artist, Line2D):
+            xy = np.ma.filled(np.ma.asarray(artist.get_xydata(), dtype=float), np.nan)
+            disp = artist.get_transform().transform(xy.reshape(-1, 2))
+        elif isinstance(artist, PathCollection):
+            if getattr(artist, "_offset_zordered", None) is not None or hasattr(
+                artist, "_offsets3d"
+            ):
+                return None
+            # 被遮罩的 offset 不画：`np.asarray` 会丢掉遮罩，先把遮罩点填成 NaN 再往下跳过
+            offs = np.ma.filled(np.ma.asarray(artist.get_offsets(), dtype=float), np.nan).reshape(
+                -1, 2
+            )
+            if not len(offs):
+                return None
+            disp = artist.get_offset_transform().transform(offs)
+        else:
+            return None
+    except Exception:  # noqa: BLE001 — 端点是增量事实，算不出就不给
+        return None
+    ok = np.isfinite(disp).all(axis=1)
+    if not ok.any():
+        return None
+    good = disp[ok]
+    return _to_frac(np.vstack([good[0], good[-1]]), W, H)
+
+
 def element_geometry(
     artist, W: float, H: float, budget: Budget, *, arrow_path: bool = False
 ) -> dict | None:

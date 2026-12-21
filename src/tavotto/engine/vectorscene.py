@@ -11,7 +11,7 @@
 
 这一版支持的描述（闭集，随第 1 期的真实任务夹具扩）：
 - 锚点 `anchor`：`{"data": {"panel", "axes", "x", "y"}}`（数据点）、`{"element": {"panel", "gid", "point"}}`
-  （元素框的 9 个方位点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素；本批里没有这个名字时，找画布上已有对象的显示名 / 组名——用场景 `annotations[].name` / `groups[].name` 给的名字，`referable: false` 的重名回 `ambiguous_ref`）；
+  （元素框的 9 个方位点，或曲线 / 散点序列的 `first` / `last` 数据点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素；本批里没有这个名字时，找画布上已有对象的显示名 / 组名——用场景 `annotations[].name` / `groups[].name` 给的名字，`referable: false` 的重名回 `ambiguous_ref`）；
 - 元素：`{"kind": "arrow", "name", "from": 位置, "to": 位置, ...样式}`、`{"kind": "text", "name", "text", "at": 位置,
   "attach": 方位, ...样式}`、`{"kind": "shape", "name", "shape", "at": 位置, "size_mm": [w, h], "attach": 方位, ...样式}`
   （圈出一个点、框一块区域）、`{"kind": "bracket", "name", "between": [位置, 位置], "side": "above"|"below", "gap_mm",
@@ -87,7 +87,7 @@ ITEMS_DOC = (
     "位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、"
     "item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；"
     "data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、"
-    "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
+    "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
     "标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），"
     '放不下整批回 label_no_room 并点名「标签>被压的对象」；place: "fixed" 关掉让位（位置原样），place: ["e","n","s","w","in"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: ["e","n"] 之类；写了 offset_mm / attach 的位置不动。'
     "shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；"
@@ -271,6 +271,8 @@ class _Ctx:
         self.resolved: dict[str, list[tuple[str, str]]] = {}
         #: 本批里全部条目的名字（含还没解到的）：`unknown_ref` 时分辨「写在后面」与「根本没有」
         self.batch_names: set[str] = set()
+        #: 页面毫米尺寸 `{"w", "h"}`（没给就不查页界）：端点文字的自动让位用
+        self.page: dict | None = None
 
 
 def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, float]:
@@ -347,6 +349,161 @@ def element_ink_box(p: dict, gid: object, item: str) -> list[float]:
     raise SceneError("anchor_unresolvable", item, "no_ink_geometry")
 
 
+#: element 锚点的两个「数据点」取值（不是外框方位点）：曲线 / 散点序列的首个 / 末个数据点。
+ENDPOINT_POINTS = ("first", "last")
+#: 有「数据点序列」的元素角色（`geometry.paths` 里点的顺序就是数据顺序）。其余（文字、图例、柱、填充……）没有，要求 first / last 就报错。
+_SERIES_ROLES = ("line", "scatter")
+
+
+def element_endpoint(p: dict, gid: object, which: str, item: str) -> tuple[float, float]:
+    """线 / 散点序列的首个 / 末个数据点的**页面毫米**坐标（与 `panel_point_to_page` 同一条换算）。
+
+    点取 manifest 元素的 `endpoints`（`pathgeom.series_endpoints`：序列的原始数据经 artist 变换、跳过 NaN / inf，
+    按**数据顺序**取头尾；而不是按 x 排序——折线 / 轨迹的「首 / 末」说的是数据顺序，回头的轨迹按 x 排序会放错，
+    常见的 x 递增曲线两者同一个点）。不从 `geometry` 反推：它抽稀过、NaN 隔开的孤立点被丢、`fillstyle`
+    会把一颗标记拆成两个半片。没有 `endpoints`（没有数据点序列的元素：文字、图例、矩形、柱……，或这个序列
+    给不出端点）一律报错，不退回外框、不凭轮廓猜。"""
+    el = next(
+        (e for e in (p.get("draw_manifest") or {}).get("elements", []) if e.get("gid") == gid),
+        None,
+    )
+    if el is None:
+        raise SceneError("unknown_ref", item, "element")
+    ends = el.get("endpoints") if el.get("role") in _SERIES_ROLES else None
+    if not (
+        isinstance(ends, list)
+        and len(ends) == 2
+        and all(isinstance(q, (list, tuple)) and len(q) == 2 for q in ends)
+    ):
+        raise SceneError("anchor_unresolvable", item, "no_data_points")
+    q = ends[0 if which == "first" else 1]
+    return panel_point_to_page(p["panel"], float(q[0]), float(q[1]))
+
+
+#: 端点文字的候选方位（先后顺序 = 优先序）。`(文字框上贴着点的方位, 点指向文字的方向 dx, dy)`，y 向下。
+#: 末个数据点：曲线是从左边来的（常见的 x 递增），文字放在曲线「去」的那一侧——右上、右、上，再右下、下、左；
+#: 首个数据点对称：左上、左、上，再左下、下、右。先斜上方（`ne` / `nw`）是因为曲线几乎总在点的下方 / 来向一侧，上方最空；
+#: 顺序与 `labelavoid.DEFAULT_ORDER`（右、上、下、左）同一个思路：先试「远离来路」的那边，再试上下，最后才回到来路那边。
+_ENDPOINT_ORDER = {
+    "last": (("sw", 1, -1), ("w", 1, 0), ("s", 0, -1), ("nw", 1, 1), ("n", 0, 1), ("e", -1, 0)),
+    "first": (("se", -1, -1), ("e", -1, 0), ("s", 0, -1), ("ne", -1, 1), ("n", 0, 1), ("w", 1, 0)),
+}
+_ENDPOINT_GAPS = (1.5, 3.0, 5.0)
+
+
+def _data_ink_segments(p: dict) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """这张子图上图内数据元素的真实轮廓线段（页面毫米）：manifest 里有 `geometry.paths` 的曲线 / 散点 / 填充 / 柱等
+    （坐标轴、图例、文字没有 geometry，不算）。"""
+    segs = []
+    for el in (p.get("draw_manifest") or {}).get("elements", []):
+        for path in (el.get("geometry") or {}).get("paths") or []:
+            pts = [
+                panel_point_to_page(p["panel"], float(q[0]), float(q[1]))
+                for q in (path.get("points") or [])
+                if isinstance(q, (list, tuple)) and len(q) == 2
+            ]
+            segs += list(zip(pts, pts[1:]))
+    return segs
+
+
+def _seg_touches_box(a, b, box, pad: float) -> bool:
+    """线段与（外扩 `pad` 的）矩形相交——Liang–Barsky 解析裁剪，不取样：耗时与线段长度无关（远处离群点的长线段不会拖慢）。"""
+    x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[0] + box[2] + pad, box[1] + box[3] + pad
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for p_, q_ in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
+        if p_ == 0:
+            if q_ < 0:
+                return False
+            continue
+        t = q_ / p_
+        if p_ < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+#: 一次放置最多看多少条数据轮廓线段（候选 × 线段 的量级上限）：轮廓已抽稀到每条 ≤ 600 点，超过它说明图异常复杂，
+#: 不再逐个候选比对，按「放不下」回第一候选，交给核对如实报告。
+_MAX_INK_SEGMENTS = 20000
+
+
+def _auto_place_at_endpoint(it: dict, ctx: _Ctx, name: str, faces) -> dict:
+    """文字锚在 element 的 `first` / `last` 上、没写 `attach` / `offset_mm`（`place: fixed` 也关掉）：默认 `attach: w` 会把文字
+    直接盖在数据点和曲线上。这里在点的周围按 `_ENDPOINT_ORDER` 挑第一个**不压数据轮廓**、且在子图（再退一步：页面）内的位置，
+    间距 1.5 / 3 / 5 mm；都不行取第一候选（核对会如实报压数据）。显式写了位置的原样不动。返回补好 `attach` 与 `at.offset_mm` 的条目副本。"""
+    at = it.get("at")
+    anchor = at.get("anchor") if isinstance(at, dict) else None
+    spec = anchor.get("element") if isinstance(anchor, dict) else None
+    if (
+        not isinstance(spec, dict)
+        or spec.get("point") not in ENDPOINT_POINTS
+        or "attach" in it
+        or "offset_mm" in at
+        or it.get("place") == "fixed"
+        or it.get("place") not in (None, "auto")
+        or not isinstance(it.get("text"), str)
+        or not it["text"]
+    ):
+        return it
+    try:
+        panel = _panel_of(ctx, spec.get("panel"), name)
+        _require_untransformed(panel, name)
+        px, py = element_endpoint(panel, spec.get("gid"), spec["point"], name)
+    except SceneError:
+        return it  # 解不出的错照常由后面的 `_text` 报
+    size = float(it.get("sizePt", 8))
+    lines = it["text"].split("\n")
+    family = it.get("fontFamily", ctx.family)
+    bold, italic = bool(it.get("bold", False)), bool(it.get("italic", False))
+    em = size * PT_TO_MM
+    w = max(faces(ln, size, bold, italic, family) for ln in lines) * PT_TO_MM * 1.04 + 0.5 * em
+    h = len(lines) * size * 1.25 * PT_TO_MM
+    pn = panel["panel"]
+    inside = [(pn["x"], pn["y"], pn["w"], pn["h"])]
+    if ctx.page and ctx.page.get("w"):
+        inside.append((0.0, 0.0, float(ctx.page["w"]), float(ctx.page["h"])))
+    ink = _data_ink_segments(panel)
+    # 只看离点不远的线段（候选框都在点周围几十毫米内）：粗筛后的数量再设上限
+    near = (px - 60.0, py - 60.0, px + 60.0, py + 60.0)
+    ink = [
+        sg
+        for sg in ink
+        if not (
+            max(sg[0][0], sg[1][0]) < near[0]
+            or min(sg[0][0], sg[1][0]) > near[2]
+            or max(sg[0][1], sg[1][1]) < near[1]
+            or min(sg[0][1], sg[1][1]) > near[3]
+        )
+    ]
+    too_many = len(ink) > _MAX_INK_SEGMENTS
+    first_choice = None
+    for bound in (*inside, None):
+        for attach, dx, dy in _ENDPOINT_ORDER[spec["point"]]:
+            for gap in _ENDPOINT_GAPS:
+                ox, oy = dx * gap, dy * gap
+                ax_, ay_ = POINTS[attach]
+                box = (px + ox - ax_ * w, py + oy - ay_ * h, w, h)
+                first_choice = first_choice or (attach, ox, oy)
+                if bound is not None and not (
+                    bound[0] <= box[0]
+                    and bound[1] <= box[1]
+                    and box[0] + w <= bound[0] + bound[2]
+                    and box[1] + h <= bound[1] + bound[3]
+                ):
+                    continue
+                if too_many:
+                    continue  # 放不下：落到下面的第一候选
+                if any(_seg_touches_box(a, b, box, 0.4) for a, b in ink):
+                    continue
+                return {**it, "attach": attach, "at": {**at, "offset_mm": [ox, oy]}}
+    attach, ox, oy = first_choice
+    return {**it, "attach": attach, "at": {**at, "offset_mm": [ox, oy]}}
+
+
 def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:
     """锚点 → 画布毫米。数据点只认 worker 在导出绘制上换算的结果，不在这里重算。"""
     if not isinstance(anchor, dict) or len(anchor) != 1:
@@ -368,6 +525,8 @@ def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:
     if kind == "element":
         p = _panel_of(ctx, spec.get("panel"), item)
         _require_untransformed(p, item)
+        if spec.get("point") in ENDPOINT_POINTS:
+            return element_endpoint(p, spec.get("gid"), spec["point"], item)
         box = element_ink_box(p, spec.get("gid"), item)
         return _box_point(panel_rect_to_page(p["panel"], box), spec.get("point", "center"), item)
     if kind == "panel":
@@ -775,6 +934,7 @@ def solve(
         }
     ctx.items.update({k: tuple(v) for k, v in (known_items or {}).items()})
     ctx.canvas_items = dict(canvas_items or {})
+    ctx.page = page
     ctx.batch_names = {
         n for it in items if isinstance(it, dict) and isinstance(n := it.get("name"), str)
     }
@@ -800,6 +960,7 @@ def solve(
             if kind == "arrow":
                 obj = _arrow(it, ctx, name)
             elif kind == "text":
+                it = _auto_place_at_endpoint(it, ctx, name, measure)
                 obj = _text(it, ctx, name, measure)
             elif kind == "shape":
                 obj = _shape(it, ctx, name)

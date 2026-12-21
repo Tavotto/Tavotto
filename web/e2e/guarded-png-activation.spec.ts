@@ -1004,7 +1004,7 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   await paintedOriginal(page, 'a', source.png)
   expect(traffic.requests).toEqual([])
   // 整份相等（不用 toMatchObject）：多出 / 少了任何一项都该红；结构块开关（ADR 0245）在没写配置时是关的
-  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true, answer_blocks: false })
+  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true, answer_blocks: true })
 
   // 1. Entering edit: the strict policy refuses (legend), the source-backed one finds a visible difference → the compare dialog.
   await (await only(object(page, 'a'))).click({ button: 'right' })

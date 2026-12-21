@@ -1,6 +1,6 @@
 """改图助手「提问」回答里的结构块（ADR 0245）：模型写的 `answer` 对象 → 规整后的结构块 + 等价的 Markdown 文字。
 
-结构块是**可选的附加呈现**：开关（`ai.answer_blocks.enabled`，默认关）开着、且请求带了 `answer_blocks` 时，系统提示才多一节
+结构块是**可选的附加呈现**：开关（`ai.answer_blocks.enabled`，12-21 起默认开）开着、且请求带了 `answer_blocks` 时，系统提示才多一节
 `PROMPT_RULES`；关着时提示逐字节不变。规整后的 `reply` 永远是完整的 Markdown（插件、上一轮对话、退回显示都读它），
 `answer` 只给桌面端画结构块。
 
@@ -13,9 +13,25 @@ from __future__ import annotations
 
 import re
 
-from . import palettes as palettes_mod
+from . import colorscale, config, palettes as palettes_mod
 
 KINDS = ("checks", "options", "palettes", "ask", "text")
+#: 第二期（ADR 0245 第五节）：问热图 / 色条用什么色带时给 2–3 条色图。**单独开关** `ai.answer_blocks.colormaps`（默认关）：
+#: 关着时提示里没有这一种、模型写了也当不认识的主体丢掉（不出主体，lead 照常）
+COLORMAPS_KIND = "colormaps"
+#: 可推荐的色图：只取 cmap 白名单（`colorscale.CMAPS`，前端离线表同一份）里感知均匀或常用发散的；jet / turbo / hot 这类不推荐的不在内
+COLORMAPS = {
+    "viridis": "sequential",
+    "cividis": "sequential",
+    "magma": "sequential",
+    "inferno": "sequential",
+    "plasma": "sequential",
+    "Greys": "sequential",
+    "coolwarm": "diverging",
+    "RdBu_r": "diverging",
+}
+assert set(COLORMAPS) <= set(colorscale.CMAPS)
+MAX_COLORMAPS = 3
 STATUSES = ("ok", "warn", "fail")
 # 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
 # 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
@@ -47,6 +63,43 @@ def _text(v: object, limit: int) -> str:
 
 def _list(v: object) -> list:
     return v if isinstance(v, list) else []
+
+
+def _why(it: dict) -> str:
+    """配色 / 色图一项的说明。模型偶尔照方案行的样子多写一个 `detail`：并进来，不丢字（12-21 评测 hp1）。"""
+    parts = [_s(it.get(k), MAX_HINT) for k in ("why", "detail")]
+    return "；".join(p for p in parts if p)
+
+
+def colormaps_enabled() -> bool:
+    """色带这一种结构块的开关（`ai.answer_blocks.colormaps`，默认关、只认布尔 True；每次现读配置）。"""
+    ai = config.load().get("ai")
+    blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
+    return isinstance(blocks, dict) and blocks.get("colormaps") is True
+
+
+def _colormaps(raw: object, dropped: list[str]) -> list[dict]:
+    out: list[dict] = []
+    seen: set[str] = set()
+    for it in _list(raw):  # 先过滤再取前几条：编的名字不该把后面合法的挤掉
+        if len(out) >= MAX_COLORMAPS:
+            break
+        if not isinstance(it, dict):
+            continue
+        cid = it.get("id")
+        if not isinstance(cid, str) or cid not in COLORMAPS:
+            if isinstance(cid, str) and cid:
+                dropped.append(_s(cid, 64))
+            continue
+        if cid in seen:
+            continue
+        seen.add(cid)
+        row: dict = {"id": cid, "family": COLORMAPS[cid], "why": _why(it)}
+        if it.get("recommended") is True:
+            row["recommended"] = True
+        out.append(row)
+    _first_true(out)
+    return out
 
 
 def palette_ids() -> list[str]:
@@ -130,7 +183,7 @@ def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dic
             "id": pal["id"],
             "name": pal["name"],
             "colors": colors,
-            "why": _s(it.get("why"), MAX_HINT),
+            "why": _why(it),
         }
         if it.get("recommended") is True:
             row["recommended"] = True
@@ -176,16 +229,25 @@ def _next(raw: object) -> list[dict]:
     return out
 
 
-def clean(raw: object) -> tuple[dict | None, str, list[str]]:
-    """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 id)`。
+def clean(raw: object, colormaps: bool | None = None) -> tuple[dict | None, str, list[str]]:
+    """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id)`。`colormaps` 缺省 = 现读开关。
 
     结构块至少要有一句结论或一块主体，否则 None（调用方退回模型的 `reply`）。结论缺了、主体在：用主体的第一句顶上，不编字。"""
     dropped: list[str] = []
     if not isinstance(raw, dict):
         return None, "", dropped
+    if "main" not in raw and "lead" not in raw and isinstance(raw.get("kind"), str):
+        # 模型把主体直接当成了 answer（少了一层 main，12-21 评测 c1/c3/hc2）：包回去，不让整段回答消失
+        raw = {"main": raw}
     out: dict = {}
     main = raw.get("main")
-    if isinstance(main, dict) and main.get("kind") in KINDS:
+    if colormaps is None:
+        colormaps = colormaps_enabled()
+    if colormaps and isinstance(main, dict) and main.get("kind") == COLORMAPS_KIND:
+        items = _colormaps(main.get("items"), dropped)
+        if items:
+            out["main"] = {"kind": COLORMAPS_KIND, "items": items}
+    elif isinstance(main, dict) and main.get("kind") in KINDS:
         kind = main["kind"]
         if kind == "checks":
             items = _checks(main.get("items"))
@@ -267,6 +329,11 @@ def to_markdown(a: dict) -> str:
         for i, p in enumerate(main["items"], 1):
             rec = "（推荐）" if p.get("recommended") else ""
             lines.append(f"{i}. **{p['name']}**{rec}：{p['why']}".rstrip("："))
+    elif kind == COLORMAPS_KIND:
+        for i, c in enumerate(main["items"], 1):
+            rec = "（推荐）" if c.get("recommended") else ""
+            fam = "发散" if c["family"] == "diverging" else "连续"
+            lines.append(f"{i}. **{c['id']}**（{fam}）{rec}：{c['why']}".rstrip("："))
     elif kind == "ask":
         for f in main["fields"]:
             lines.append(f"- **{f['label']}**：{' / '.join(f['options'])}（先选 {f['initial']}）")
@@ -288,22 +355,36 @@ PROMPT_RULES_HEAD = (
     "- `lead`：先给结论（≤ 50 字），能一句话答完就只写 `lead`。\n"
     "- `main` 至多一块，按问题选一种（`kind`）：\n"
     '  - `checks`——对照规范 / 期刊逐项检查：`{"kind": "checks", "items": [{"label": 项目（≤ 10 字）, "value": 图里的现值, "status": "ok" | "warn" | "fail", "hint": 要求或怎么改（可省，≤ 24 字）}]}`，'
-    "只列要改的项（不符合在前、需注意在后），符合的至多再列 2 行作对照，合计不超过 6 行；可改可不改的个人偏好不放进清单；"
+    "只列要改的项（不符合在前、需注意在后），符合的至多再列 2 行作对照，合计不超过 8 行；可改可不改的个人偏好不放进清单；"
     "全部符合就不用清单，`lead` 直说。`lead` 里说了几处，清单里要改的就是几处。\n"
     '  - `options`——2–3 个互斥的改法：`{"kind": "options", "items": [{"title": 名称（≤ 10 字）, "detail": 一句说明（≤ 24 字）, "say": 用户点了它就替用户说的那句修改指令, "recommended": true（至多一个）}]}`。\n'
     '  - `palettes`——问配色 / 色带时 2–3 套配色：`{"kind": "palettes", "series": 图里的系列数, "items": [{"id": 配色目录 id, "why": 为什么（≤ 24 字）, "recommended": true（至多一个）}]}`；'
     "`id` **只能**取下面目录里的，色块由界面画，不要写色值。\n"
     '  - `ask`——要用户先定 2 个以上的参数才能往下做时：`{"kind": "ask", "fields": [{"label": 参数名, "options": [2–4 个短选项], "initial": 默认选项}], "say": 用户点「确定」时替用户说的话（选的值会接在后面）}`。\n'
     "    修改指令缺了**图里推不出、又必须由用户定**的数值（项目没选期刊时的目标尺寸、「我们组的标准」这类没给出的数值）时，不要猜着改，也不要在文字里反问：`intent` 用 `question`，不出修改，用 `ask` 列出要定的参数（每个给 2–4 个常见取值，`initial` 选最常用的），`say` 写成补全后的那句修改指令。能从图或常规推出合理值的（如「统一字号」就统一成图里最常见的字号）照常直接改。\n"
-    '  - `text`——**概念 / 原理 / 为什么**这类解释性的问题：`{"kind": "text", "text": 一段连贯的解释（≤ 120 字，可用 **粗体**；先说规律、再说这张图，不复述图上已有的文字）}`。不要把解释拆成清单或方案。\n'
+    '  - `text`——**概念 / 原理 / 为什么**这类解释性的问题：`{"kind": "text", "text": 一段连贯的解释（≤ 120 字，可用 **粗体**；先说规律、再说这张图，不复述图上已有的文字）}`。不要把解释拆成清单或方案。用户要自己拿主意的概念问题（如误差棒用 SD 还是 SEM），也先用 `text` 讲清区别和各自的适用情形，不用 `ask`。\n'
     '- `next`：1–2 个下一步，`[{"label": 按钮上的字（≤ 8 字）, "say": 点了替用户说的修改指令}]`；主体已经是 `options` / `palettes` / `ask` 时不写。'
     "第一个按钮对准最要紧的那一处（清单里第一条不符合的）；结论是「不用改」「保持即可」时不写 `next`。\n"
     "- `say` 写成用户自己会说的修改指令（「把图例移到左上角」），点了就当作用户的下一句话发给你。\n"
-    "- `note` 只放出处或一句提醒（≤ 40 字），不在这里加新建议。\n"
+    "- `note`：一句出处或提醒；清单或方案之外还有值得一提的次要发现（如叠加原始数据点、补统计标注）时，写成「另外，……」放在这里（≤ 60 字），不要丢掉。\n"
     "- 文字仍用读图的人看得懂的话，不写参数名、属性名、gid；`answer` 里的每句话都会显示给用户，不要重复同一句。\n"
 )
 
 
-def prompt_rules() -> str:
-    """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。"""
-    return PROMPT_RULES_HEAD + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
+COLORMAPS_RULE = (
+    '- 色带：问热图、色条、连续数值用什么色带时，`main` 改用 `colormaps`——2–3 条色图：`{"kind": "colormaps", "items": [{"id": 色图名, "why": 为什么（≤ 24 字）, "recommended": true（至多一个）}]}`；'
+    "`id` **只能**取：<SEQ>（连续，数值从低到高）；<DIV>（发散，数据有中心值如 0、对照时用）。色块由界面画。"
+    "`palettes` 只用于分类配色（几组线、柱、点）。\n"
+)
+
+
+def prompt_rules(colormaps: bool | None = None) -> str:
+    """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
+    if colormaps is None:
+        colormaps = colormaps_enabled()
+    extra = ""
+    if colormaps:
+        seq = "、".join(k for k, v in COLORMAPS.items() if v == "sequential")
+        div = "、".join(k for k, v in COLORMAPS.items() if v == "diverging")
+        extra = COLORMAPS_RULE.replace("<SEQ>", seq).replace("<DIV>", div)
+    return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

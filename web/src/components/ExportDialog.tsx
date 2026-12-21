@@ -434,6 +434,8 @@ export function ExportDialog() {
   const transparent = transparentFor === documentOwner.key && documentOwner.still();
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
+  /** SVG「文字转为轮廓」（ADR 0144 修订 2026-12-21）：默认不勾；本次运行期间记住，不进导出默认值 */
+  const [svgOutlineText, setSvgOutlineText] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
   const [strict, setStrict] = useState(
     () => readExportDefaults().strictInspection,
@@ -1118,6 +1120,7 @@ export function ExportDialog() {
       includeReport: reportOn,
       includeScript: withScript && script.ok,
       scriptSuffix: script.suffix,
+      svgOutlineText,
       strictInspection: strict,
       profileId: checkProfileId,
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
@@ -1287,6 +1290,7 @@ export function ExportDialog() {
       strict,
       withReport,
       withScript,
+      svgOutlineText,
       profileId,
       catalog,
     };
@@ -1637,6 +1641,7 @@ export function ExportDialog() {
       script.suffix,
       scope,
       transparent,
+      svgOutlineText,
       strict,
       figureId,
       panel,
@@ -2097,7 +2102,7 @@ export function ExportDialog() {
     !editedDuringExport &&
     doneOutputs.length === job.outputs.length &&
     (job.warnings?.length ?? 0) === 0 &&
-    !doneOutputs.some(svgTextOutlined) &&
+    !doneOutputs.some((o) => svgTextOutlined(o, job)) &&
     !doneOutputs.some((o) => inspectionState(o.manifest).tone === "failed");
   const signoffFormats = signoffClean
     ? [...new Set(doneOutputs.map((o) => (o.format === "script" ? ".py" : o.format.toUpperCase())).filter(Boolean))].join(" · ")
@@ -2579,6 +2584,13 @@ export function ExportDialog() {
               )}
               {transparentPageOnly && (
                 <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
+              )}
+              {/* SVG 文字转为轮廓：只在勾着 SVG 时出现，与透明背景同一种开关行（ADR 0144 修订 2026-12-21） */}
+              {formats.includes("svg") && (
+                <label data-export-svg-outline-text className="flex min-h-7 items-center justify-between gap-4 text-ink">
+                  <span>{ex("svgOutlineText")}</span>
+                  <Toggle aria-label={ex("svgOutlineText")} checked={svgOutlineText} onChange={setSvgOutlineText} />
+                </label>
               )}
               {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
                   与透明背景同一种开关行、同一组里紧跟其后，不另起分隔线（2026-12-17 维护者：放到透明背景下面，做成切换开关；
@@ -3912,7 +3924,7 @@ export function ResultBlock({
     advisoryCount > 0 ? ex("resultAdvisories", { count: advisoryCount }) : null,
     warningCount > 0 ? ex("resultWarnings", { count: warningCount }) : null,
     scriptSkippedCount > 0 ? ex("resultScriptSkipped", { count: scriptSkippedCount }) : null,
-    job.outputs.some((o) => outputSaved(o) && svgTextOutlined(o)) ? ex("svgTextOutlined") : null,
+    job.outputs.some((o) => outputSaved(o) && svgTextOutlined(o, job)) ? ex("svgTextOutlined") : null,
     edited ? ex("editedDuringExport") : null,
   ].filter((x): x is string => x !== null);
   const note = noteParts.length ? noteParts.join("；") : undefined;
@@ -4008,9 +4020,12 @@ const outputFailureReason = (o: ExportOutput) =>
 /** 这一件产物已被后端确认写出（`OutputRow` 画成功行的同一条判据） */
 const outputSaved = (o: ExportOutput) => o.status !== "failed" && !!o.name;
 
-/** 这一件 SVG 里的文字确实被画成了轮廓（QA-WIN-08）：后端明确报了才算，没报 = 文字还是文字 */
-const svgTextOutlined = (o: ExportOutput) =>
-  o.format === "svg" && o.manifest?.text_outlined === true;
+/**
+ * 这一件 SVG 里的文字**意外地**被画成了轮廓（QA-WIN-08）：后端明确报了才算，没报 = 文字还是文字。
+ * 用户自己选了「文字转为轮廓」时这是预期结果，不再另说一句（也不因此把结果算成不干净）。
+ */
+const svgTextOutlined = (o: ExportOutput, job: ExportJob) =>
+  o.format === "svg" && o.manifest?.text_outlined === true && job.request?.svg_outline_text !== true;
 
 /**
  * 这次导出是不是**干净地全部成功**（没有失败的产物、没有核验未通过 / 警告 / 导出期间被编辑过）。
@@ -4026,7 +4041,7 @@ export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   if (saved.length === 0 || saved.length !== job.outputs.length) return false;
   if ((job.warnings?.length ?? 0) > 0) return false;
   // 文字转成了轮廓要在回执里说一句（`ResultBlock` 摘要行），所以这种结果不能只剩一个胶囊
-  if (saved.some(svgTextOutlined)) return false;
+  if (saved.some((o) => svgTextOutlined(o, job))) return false;
   // 有「留意」的产物也要留在对话框里说（胶囊装不下那句话）
   if (saved.some((o) => knownAdvisories(o.manifest).length > 0)) return false;
   return !saved.some((o) => inspectionState(o.manifest).tone === "failed");

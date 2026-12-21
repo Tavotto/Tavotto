@@ -562,6 +562,7 @@ export function FontSizeRow({
       <NumberField
         half={labelWidth === 'grid'}
         dataProp="fontsize"
+        commitOnIdle
         ariaLabel={label}
         value={value}
         mixed={mixed}

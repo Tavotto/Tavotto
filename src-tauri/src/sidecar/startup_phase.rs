@@ -15,13 +15,15 @@ use std::path::Path;
 pub const MARKER_PREFIX: &str = "TAVOTTO_STARTUP_PHASE=";
 /// 按启动先后排列（Python 侧 `startupphase.PHASES`）。
 pub const PHASES: &[&str] = &[
-    "interpreter",
+    INTERPRETER,
     "imports_done",
     "housekeeping",
     "pdf_backend",
     "project_open",
     "serving",
 ];
+/// 最早的阶段：打包入口刚开始、`tavotto.app` 还没 import 完。此时引擎只读包内文件（TVD-T56B 审计）。
+pub const INTERPRETER: &str = "interpreter";
 /// 本次新增部分里没有任何合法标记。
 pub const NONE: &str = "none";
 /// 只读新增部分的末尾这么多字节。
