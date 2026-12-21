@@ -349,6 +349,46 @@ describe('n7 字号框停笔自动生效', () => {
     await act(async () => root2.unmount())
   })
 
+  it('敲了数字立刻按方向键：框里显示的值就是文档里的值，挂着的旧草稿不再写进去', async () => {
+    const { a, root2 } = await mountBoth()
+    await typeInto(a, '18')
+    await act(async () => {
+      a.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    const shown = a.value
+    await act(async () => sleep(IDLE))
+    expect(String(sizeOverride())).toBe(shown)
+    expect(sizeInput(bar()!)!.value).toBe(shown)
+    await act(async () => root2.unmount())
+  })
+
+  it('画布文字：连续两次自动生效后撤销一次回到原值（不被 450 ms 的安静计时拆开）', async () => {
+    useDocumentStore.getState().commit(literal('加文字'), (d) => {
+      d.objects.push({ id: 't1', type: 'text', x: 10, y: 10, w: 40, h: 5, text: 'UI', sizePt: 10 } as never)
+    })
+    await mount({ elementPanelId: null, rightOpen: true, rightTab: 'properties' })
+    const node = document.createElement('div')
+    node.setAttribute('data-object-id', 't1')
+    document.body.appendChild(node)
+    await act(async () => {
+      useSelectionStore.getState().set(['t1'])
+    })
+    const input = sizeInput(bar()!)!
+    await act(async () => input.focus())
+    const sizeOf = () => (useDocumentStore.getState().doc.objects.find((o) => o.id === 't1') as { sizePt?: number }).sizePt
+    await typeInto(input, '12')
+    await act(async () => sleep(IDLE))
+    expect(sizeOf()).toBe(12)
+    await typeInto(input, '18')
+    await act(async () => sleep(IDLE))
+    expect(sizeOf()).toBe(18)
+    await act(async () => input.blur())
+    await act(async () => {
+      useDocumentStore.getState().undo()
+    })
+    expect(sizeOf()).toBe(10)
+  })
+
   it('NumberField 自己守界：commitOnIdle 下越界 / 空 / 非数字的草稿不提交，合法值只提交一次', async () => {
     const { NumberField } = await import('@/components/ui/Input')
     const onChange = vi.fn()

@@ -35,6 +35,12 @@ export const GESTURE_QUIET_MS = 450
  * `start(label)` 允许每次带自己的历史标题：工具条一个手势里可能先点加粗
  * 再改颜色，标题跟着第一个动作走比钉死一个泛称诚实。
  */
+/** 焦点在一个「停笔自动生效」的数字框、且这一轮编辑还开着（`NumberField.commitOnIdle`）：手势由输入框自己收尾 */
+export function idleSessionOpen(): boolean {
+  const active = document.activeElement
+  return active instanceof HTMLElement && active.dataset.idleSession === 'open'
+}
+
 export function useFieldGesture(panel: PanelObject, defaultLabel: UiMessage | string) {
   const open = useRef(false)
   const timer = useRef<number | undefined>(undefined)
@@ -85,8 +91,7 @@ export function useFieldGesture(panel: PanelObject, defaultLabel: UiMessage | st
     window.clearTimeout(timer.current)
     // 数字框「停笔自动生效」的一轮编辑由它自己在 Enter / 失焦时收尾（`NumberField.commitOnIdle`），
     // 否则停 0.6 s 的两次生效之间安静计时（450 ms）会把它切成两步历史
-    const active = document.activeElement
-    if (active instanceof HTMLElement && active.dataset.idleSession === 'open') return
+    if (idleSessionOpen()) return
     timer.current = window.setTimeout(end, GESTURE_QUIET_MS)
   }, [end])
 

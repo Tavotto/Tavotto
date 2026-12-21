@@ -345,10 +345,13 @@ export function NumberField({
     return next
   }
 
-  const scheduleIdleCommit = (raw: string) => {
+  const scheduleIdleCommit = (typed: string) => {
     window.clearTimeout(idleTimer.current)
     if (!commitOnIdle) return
     idleTimer.current = window.setTimeout(() => {
+      // 读到点时框里**此刻**的字；和敲下时不一样（别的路径改过它）就作废，不把旧草稿写进文档
+      const raw = inputRef.current?.value ?? typed
+      if (raw !== typed) return
       const parsed = Number(raw)
       if (raw.trim() === '' || !Number.isFinite(parsed) || parsed < min || parsed > max) return
       if (String(Number(parsed.toFixed(precision))) === display) return
@@ -379,6 +382,7 @@ export function NumberField({
   const startScrub = (e: React.PointerEvent) => {
     if (disabled) return
     e.preventDefault()
+    window.clearTimeout(idleTimer.current) // 拖动改数接手：挂着的自动提交不再生效
     cancelScrub.current?.()
     const startX = e.clientX
     const startVal = value
@@ -521,6 +525,7 @@ export function NumberField({
               onEscape?.()
             } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault()
+              window.clearTimeout(idleTimer.current) // 步进接手：挂着的旧草稿不再生效（框与文档必须同值）
               // 修饰键与拖动改数同一张表：Shift ×10、Alt ×0.1（2026-09-14 审计 S13：此前键盘缺 Alt）
               const mult = e.shiftKey ? shiftMult : e.altKey ? 0.1 : 1
               const next = commit(value + (e.key === 'ArrowUp' ? step : -step) * mult)
