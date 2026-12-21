@@ -34,6 +34,15 @@ LOG = logging.getLogger(__name__)
 #: 字节一直撑大（Codex #679）；上限之内的增长由 `named_budget_refusal` 管。
 VERSION_NAME_MAX = 100
 
+#: `TimelineError.code` 的闭集（桌面端点原样转成 JSON 的 `code`，宿主桥折成同名 `BridgeError`）。
+#: 码是构造调用的位置参数，源码扫描器看不见，所以在这里列出、由 `tests/test_error_codes.py` 的登记表读取。
+ERROR_CODES = (
+    "bad_doc_id",
+    "version_moment_invalid",
+    "version_name_too_long",
+    "named_budget_exceeded",
+)
+
 #: 缩略图（`<versions>/thumbs/<sid>/<vid>.<ext>`）的扩展名：清理时只认 `VERSION_ID_RE` 形的名字，别的文件不碰
 THUMBS_DIRNAME = "thumbs"
 

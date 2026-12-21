@@ -482,11 +482,13 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     # 它们如实不出现——同一个 venv、同一套环境变量里问它一次，别的工具一个不多一个不少
     # `tavotto_fix` 同理跟着 `bridge.fix_host_available()` 走（ADR 0248 第 2 期）：修复工具集导入 `packaging`，
     # 不带依赖装的 wheel 里没有它，工具如实不出现
-    data_on, fix_on = subprocess.run(
+    # `tavotto_versions` 跟着 `bridge.versions_available()` 走（第 4 期）：它要 `versionhost` + 排版读写能力，
+    # 缺任一个（wheel 里排版模块导入不了）就如实不出现
+    data_on, fix_on, versions_on = subprocess.run(
         [
             str(py),
             "-c",
-            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available())",
+            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.versions_available())",
         ],
         capture_output=True,
         text=True,
@@ -496,12 +498,18 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         check=True,
         timeout=120,
     ).stdout.split()
-    assert data_on in ("True", "False") and fix_on in ("True", "False"), (data_on, fix_on)
+    assert all(v in ("True", "False") for v in (data_on, fix_on, versions_on)), (
+        data_on,
+        fix_on,
+        versions_on,
+    )
     expected = set(mcp_server.HANDLERS) - (
         set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
     )
     if fix_on != "True":
         expected.discard("tavotto_fix")
+    if versions_on != "True":
+        expected.discard("tavotto_versions")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected
     # wheel 里没有画布产物：工具不挂 `_meta.ui`（如实降级，不让宿主对着白框等）
     assert not any("_meta" in t for t in by_id[2]["result"]["tools"])
