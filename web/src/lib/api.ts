@@ -2672,6 +2672,8 @@ export interface ExportRequest {
   include_edited_script?: boolean
   /** 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%，其余格式照旧；不选时不带这个键（ADR 0046 / 0174） */
   eps_opaque?: boolean
+  /** 「文字转为轮廓」：这次的 SVG 不写 `<text>`，文字画成字形轮廓；不选时不带这个键（ADR 0144 修订） */
+  svg_outline_text?: boolean
   pdf_panel_bookmarks?: boolean
   pdf_panel_layers?: boolean
   pdf_annotation_layer?: boolean

@@ -59,3 +59,13 @@
 ## 退路
 
 `write_svg(..., text_policy="outlines")` 与旧行为逐字节等价（旧用例原样钉着它）。若 Office 兼容性或字体替换投诉集中，把默认值改回 `outlines` 是一行改动，不需要迁移。
+
+## 修订 2026-12-21：导出对话框加「SVG 文字转为轮廓」开关（维护者 Desk 卡 c-6c6dc62bb4 选 A）
+
+一份用户反馈：SVG 插进 Word 再由 Word 出 PDF，英文字距变了（字体替换 / Word 重排，正是上面「代价」第一条）。决策 1 的「不加界面开关」改为：
+
+1. **默认值不变**：仍保留 `<text>`。导出对话框只在勾着 SVG 时多出一行开关「SVG 文字转为轮廓」（与「透明背景」同一种开关行），默认关；本次运行期间记住，不进导出默认值。
+2. **请求字段** `svg_outline_text`（`ExportRequest.svg_outline_text`，`exportreq` ↔ `lib/exportRequest.ts` 同源）：只认严格的 `true`，只在格式里有 SVG 时生效；没选时请求、计划身份与产物逐字节不变，选了进 `plan_identity`。批量（每张图单独导出）各张同一个选择。
+3. **各路产物**：画布 / 带标注或留白的原图（RenderCore）用 `text_policy="outlines"`，且不读 live Figure 面板的文字版；原图 matplotlib 单格式 SVG 不要文字版（worker 默认 `svg.fonttype=path`）；PDF + SVG 配对交 path 基准而不是文字版。
+4. **画不出的文字照原样留**：用户自己放上来的 SVG 文件（原生 SVG：`static` / `declarative`）里的 `<text>` 我们没有它的字形——outlines 策略下不再整份拒收，照原样保留并计数（`imported_text_elements`；画布回执 `plan.text_kept_elements`）。matplotlib 伴随件里出现 `<text>` 仍以 `svg_source_text_not_outlined` 拒收。同理，按原图导出的静态 SVG 素材与计算图表 SVG 原样交付，本开关不改它们。
+5. 结果摘要那句「SVG 里的文字已转成路径…」只在**没要**轮廓却得到轮廓时说；用户选了开关就不说，也不因此把结果算成不干净。

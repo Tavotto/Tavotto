@@ -440,3 +440,21 @@ def test_real_original_job_pdf_png_tiff_from_one_raw_static_source(tmp_path, pro
         assert png.size == tiff.size == (283, 198)
         assert png.convert("RGB").tobytes() == tiff.convert("RGB").tobytes()
     _read_pdf(paths["pdf"], [(22, 22, (0, 119, 153)), (12, 12, (255, 232, 160))], page_mm=(100, 70))
+
+
+def test_outline_policy_keeps_a_user_svg_files_own_text_and_counts_it(tmp_path, provider):
+    """「文字转为轮廓」（ADR 0144 修订 2026-12-21）：用户自己放上来的 SVG 文件里的 `<text>` 画不出字形，
+    照原样保留并计数；不再因此让整份 SVG 失败（matplotlib 伴随件里出现 `<text>` 仍拒收，见 svgwriter 用例）。"""
+    compiled, files, svgs = compile_raw(tmp_path, provider, ORDINARY, w=48, h=24)
+    facts = svgwriter.write_svg(
+        compiled.page,
+        tmp_path / "outlined.svg",
+        provider,
+        files,
+        imported_svgs=svgs,
+        text_policy=svgwriter.TEXT_POLICY_OUTLINES,
+    )
+    assert facts.imported_text_elements == 1
+    assert [
+        el.text for el in ET.parse(tmp_path / "outlined.svg").iter() if el.tag.endswith("}text")
+    ] == ["ordinary SVG"]
