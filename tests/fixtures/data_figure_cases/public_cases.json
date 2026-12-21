@@ -1612,8 +1612,8 @@
      "line_points"
     ]
    },
-   "status": "ok",
-   "cause": null,
+   "status": "wrong",
+   "cause": "wrong_layout",
    "structure": {
     "region": "A1:B3273",
     "header_rows": [
@@ -1623,6 +1623,9 @@
     "x": "A:Chemical shift (ppm)",
     "blocks": [
      "C1:D3273"
+    ],
+    "not_y": [
+     "C:Chemical shift (ppm)"
     ]
    }
   },
@@ -1698,8 +1701,8 @@
      "line_points"
     ]
    },
-   "status": "ok",
-   "cause": null,
+   "status": "wrong",
+   "cause": "wrong_layout",
    "structure": {
     "region": "A1:B1001",
     "header_rows": [
@@ -1716,6 +1719,10 @@
     "blocks": [
      "C1:D1001",
      "E1:F1001"
+    ],
+    "not_y": [
+     "C:Potential vs Ag/AgCl",
+     "E:Potential vs Ag/AgCl"
     ]
    }
   },
@@ -1783,6 +1790,11 @@
      "C",
      "F",
      "I"
+    ],
+    "not_y": [
+     "D:2θ",
+     "G:2θ",
+     "J:2θ"
     ]
    }
   },
@@ -2320,6 +2332,9 @@
     "x": "A:x1",
     "blocks": [
      "F1:G1402"
+    ],
+    "not_y": [
+     "F:x2"
     ]
    }
   },
@@ -2411,7 +2426,8 @@
      "C:Visibility": "D:Visibility_err"
     },
     "not_y": [
-     "Visibility_err"
+     "Visibility_err",
+     "E:Phase"
     ],
     "blocks": [
      "E1:G28"
@@ -2464,7 +2480,8 @@
      "B:g2(t)": "C:dg2(t)"
     },
     "not_y": [
-     "dg2(t)"
+     "dg2(t)",
+     "E:t (ns)"
     ],
     "blocks": [
      "E2:G64"
@@ -2632,6 +2649,9 @@
     ],
     "blocks": [
      "C1:D4629"
+    ],
+    "not_y": [
+     "C:strain"
     ]
    }
   },
