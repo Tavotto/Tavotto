@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { fetchFigureSnapshotPreview } from '@/lib/api'
 import { figureSnapshotPreviewIdentity, hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
@@ -19,32 +19,33 @@ export function useFigureSnapshotPreview(panel: PanelObject | undefined, enabled
   // 请求项目判定（`noteProjectGone` 只认当前项目），不会把 B 甩回选择器；hook 落
   // `failed`，画布给「近似预览」角标。
   const key = JSON.stringify([owner.key, panel?.fileId, panel?.overrides, reference])
-  const [state, setState] = useState<Preview & { key: string | null }>({ ...IDLE, key: null })
+  // key 相同也可能是第二次启用。上次撤销的 blob URL 连第一帧也不能复用。
+  const request = useMemo(() => wanted && active && reference !== null ? { key } : null, [wanted, active, reference, key])
+  const [state, setState] = useState<Preview & { request: typeof request }>({ ...IDLE, request: null })
 
   useEffect(() => {
-    if (!panel || !wanted || !active || reference === null) return
+    if (!panel || !request) return
     const input = structuredClone({ id: panel.fileId, patches: panel.overrides, reference: panel.figureSnapshot as FigureSnapshot })
     const controller = new AbortController()
     let url: string | null = null
-    setState({ key, url: null, loading: true, failed: false })
     void fetchFigureSnapshotPreview(input.id, input.patches, input.reference, controller.signal, owner.pj)
       .then(preview => {
         if (controller.signal.aborted || !owner.still()) return
         url = URL.createObjectURL(new Blob([preview.svg], { type: 'image/svg+xml' }))
-        setState({ key, url, loading: false, failed: false })
+        setState({ request, url, loading: false, failed: false })
       })
       .catch(() => {
-        if (!controller.signal.aborted && owner.still()) setState({ key, url: null, loading: false, failed: true })
+        if (!controller.signal.aborted && owner.still()) setState({ request, url: null, loading: false, failed: true })
       })
     return () => {
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
-    // The immutable request and document owner are represented by key/active.
+    // The ticket captures the frozen request, owner and activation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, wanted, active, reference])
+  }, [request])
 
   if (!wanted || !active) return IDLE
   if (reference === null) return { ...IDLE, failed: true }
-  return state.key === key ? state : { url: null, loading: true, failed: false }
+  return state.request === request ? state : { url: null, loading: true, failed: false }
 }

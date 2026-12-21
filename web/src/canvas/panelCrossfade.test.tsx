@@ -15,6 +15,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelView } from './PanelView'
+import { DURATION } from '@/lib/motion'
 import { useDocumentStore } from '@/store/documentStore'
 import { useMountedPngStore } from '@/store/mountedPngStore'
 import { exactPanelManifest, renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -53,6 +54,7 @@ let root: Root
 let urls = 0
 
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   archive.mockReset().mockImplementation(() => new Promise(() => {}))
   urls = 0
   URL.createObjectURL = vi.fn(() => `blob:mock/${++urls}`)
@@ -65,8 +67,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  vi.unstubAllGlobals()
   act(() => root.unmount())
+  vi.unstubAllGlobals()
   container.remove()
   vi.useRealTimers()
 })
@@ -94,6 +96,88 @@ describe('BufferedImage', () => {
     ...p,
     figureSnapshot: { version: 1, sourceId: p.fileId, patchHash: 'sha256:p', receiptId: 'sha256:r', snapshotId: 's1' },
   })
+  it('从归档预览进入编辑，无需重新取图；第一份可编辑结果到来才放开几何', async () => {
+    const p = saved(panel())
+    archive.mockResolvedValueOnce({ svg: '<svg/>' })
+    await act(async () => root.render(<PanelView obj={p} />))
+    await load('blob:mock/1')
+    const frame = live()
+    await act(async () => { useUiStore.setState({ elementPanelId: p.id }) })
+    expect(live()).toBe(frame)
+    expect(live().getAttribute('src')).toBe('blob:mock/1')
+    expect(imgs()).toHaveLength(1)
+    expect(archive).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    await act(async () => seed(p, 1))
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBeNull()
+    expect(container.querySelector('[data-authority="ready"]')).toBeNull()
+    await act(async () => {
+      useRenderStore.getState().patch(renderKeyOf(p), { svg: '<svg id="editable"/>' })
+    })
+    expect(container.querySelector('[data-element-svg] #editable')).toBeTruthy()
+    expect(imgs()).toHaveLength(0)
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:mock/1')
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBe(manifest)
+  })
+
+  it('重开已有快照的图时，另一个副本先完成也不能占据画布', async () => {
+    const p = saved(panel())
+    const sibling = { ...panel(), id: 'p2', overrides: [{ gid: 'title', prop: 'text', value: 'B' }] }
+    seed(sibling, 1)
+    useRenderStore.getState().patch(renderKeyOf(sibling), { svg: '<svg id="sibling"/>' })
+    useRenderStore.setState({ latest: { [p.fileId]: renderKeyOf(sibling) } })
+    useUiStore.setState({ elementPanelId: p.id })
+    archive.mockResolvedValueOnce({ svg: '<svg/>' })
+    await act(async () => root.render(<PanelView obj={p} />))
+    expect(container.querySelector('#sibling')).toBeNull()
+    expect(live().getAttribute('src')).toBe('blob:mock/1')
+    expect(archive.mock.calls[0].slice(0, 3)).toEqual([p.fileId, p.overrides, p.figureSnapshot])
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBeNull()
+  })
+
+  it('归档仍在路上时给出准备状态，编辑结果先到后迟到的归档不能取代它', async () => {
+    const p = saved(panel())
+    let deliver!: () => void
+    archive.mockImplementationOnce(() => new Promise(resolve => {
+      deliver = () => resolve({ svg: '<svg id="late"/>' })
+    }))
+    useUiStore.setState({ elementPanelId: p.id })
+    await act(async () => root.render(<PanelView obj={p} />))
+    expect(container.querySelector('[data-runtime-placeholder]')).toBeNull()
+    expect(container.textContent).toContain('正在准备图')
+    expect(imgs()).toHaveLength(0)
+    await act(async () => {
+      seed(p, 1)
+      useRenderStore.getState().patch(renderKeyOf(p), { svg: '<svg id="editable"/>' })
+    })
+    expect(archive.mock.calls[0][3].aborted).toBe(true)
+    await act(async () => deliver())
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-element-svg] #editable')).toBeTruthy()
+    expect(exactPanelManifest(useRenderStore.getState(), p)).toBe(manifest)
+    expect(imgs()).toHaveLength(0)
+  })
+
+  it('归档拒绝时不拿同名磁盘原图补位，后到的编辑帧仍能接手', async () => {
+    vi.useFakeTimers()
+    const p = saved(panel())
+    useUiStore.setState({ elementPanelId: p.id })
+    archive.mockRejectedValueOnce(new Error('gone'))
+    await act(async () => root.render(<PanelView obj={p} />))
+    expect(archive).toHaveBeenCalledOnce()
+    expect(imgs()).toHaveLength(0)
+    expect(container.textContent).toContain('近似预览')
+    expect(container.textContent).toContain('暂无预览')
+    expect(container.querySelector('[data-runtime-placeholder]')).toBeNull()
+    await act(async () => {
+      seed(p, 1)
+      useRenderStore.getState().patch(renderKeyOf(p), { svg: '<svg id="editable"/>' })
+    })
+    expect(container.querySelector('[data-element-svg] #editable')).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(DURATION.exit + 1) })
+    expect(container.textContent).not.toContain('近似预览')
+  })
+
   async function beforeReceipt() {
     const p = panel()
     seed(p, 1)

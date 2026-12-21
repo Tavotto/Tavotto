@@ -390,9 +390,48 @@ test('保存并关闭接受刚改过标题的图形快照回执，重开恢复�
     expect(ref?.sourceId).toBe(proposal.fileId)
     expect(ref).not.toEqual(proposal.figureSnapshot)
     await expect.poll(answers).toEqual(['hold', 'close'])
-    await page.reload()
-    await expect(panel).toHaveCount(1, { timeout: 60_000 })
-    if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
+    // 重开时只挡住编辑渲染。此时磁盘上的原图不含用户改过的字号，
+    // 可见的必须是服务端为已保存的这一版返回的图，且不能借它开启几何操作。
+    let resume!: () => void
+    const held = new Promise<void>(resolve => { resume = resolve })
+    const archived = new Set<string>()
+    let pending = false
+    await page.route('**/api/figure-preview**', async route => {
+      const input = route.request().postDataJSON()
+      if (input?.figure_snapshot?.snapshotId !== ref.snapshotId) return route.continue()
+      const response = await route.fetch()
+      const data = await response.json()
+      if (response.ok() && input.patches.some(changed) && data.figure_snapshot?.snapshotId === ref.snapshotId) {
+        archived.add(data.svg)
+      }
+      await route.fulfill({ response })
+    })
+    await page.route('**/api/engine/render**', async route => {
+      if (route.request().postDataJSON()?.patches?.some(changed)) {
+        pending = true
+        await held
+      }
+      await route.continue()
+    })
+    try {
+      await page.reload()
+      await expect(panel).toHaveCount(1, { timeout: 60_000 })
+      if (await panel.locator('[data-authority]').count() === 0) await panel.dblclick()
+      await expect.poll(() => pending, { timeout: 30_000 }).toBe(true)
+      await expect(panel.locator('[data-authority="syncing"]')).toHaveCount(1)
+      const visible = panel.locator('[data-display] img:not([aria-hidden])')
+      await expect(visible).toBeVisible({ timeout: 15_000 })
+      const svg = await visible.evaluate(async (el: HTMLImageElement) => {
+        await el.decode()
+        if (!el.currentSrc.startsWith('blob:')) return null
+        return (await fetch(el.currentSrc)).text()
+      })
+      expect(svg).toBeTruthy()
+      expect(archived.has(svg!)).toBe(true)
+      await expect(panel.locator('[data-element-svg]')).toHaveCount(0)
+    } finally {
+      resume()
+    }
     expect(await curves()).toEqual(before)
     await clickTitle()
     await expect(field).toHaveValue(String(edited))

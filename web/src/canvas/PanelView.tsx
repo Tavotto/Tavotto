@@ -150,8 +150,9 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   const bakedCurrent = useAssetStore((s) => s.byId[obj.fileId]?.baked_current)
   void bakedCurrent
   const editing = useUiStore((s) => s.elementPanelId === obj.id)
-  const archiveDisplay = !editing && !engineTransport() && hasFigureSnapshotPreview(obj)
-  const archivePreview = useFigureSnapshotPreview(obj, archiveDisplay, owner)
+  const transport = engineTransport()
+  const hasArchive = !transport && hasFigureSnapshotPreview(obj)
+  const archiveDisplay = !editing && hasArchive
   // 正文归属：A 的排版在 B 里打开时，渲染 store 里同 fileId / 同 overrides 的
   // B 渲染与 A 共用一个键。显示只能收**正文所属项目**发出的那份——否则 A 的画布
   // 会静默显示 B 的同名图（位图链路早已按 owner.pj 拒收，SVG 这条也得同口径）。
@@ -202,7 +203,9 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   // 编辑态用 SVG（要 gid 命中）；退出后有 override 的用引擎 PNG（imshow 面板不发糊）。
   // 命中层不受影响，见下面的 ElementHitLayer：位图只是画法，几何权威仍是
   // exact manifest（不变量 4）。
-  const svgHtml = editing && !bitmapOnly ? (displayRender?.svg ?? null) : null
+  // 已保存的图有本版快照。不借另一组 overrides 的 SVG 作为重开时的第一帧。
+  const differentVersion = displayView?.kind === 'fallback' && displayView.sourceKey !== displayView.currentKey
+  const svgHtml = editing && !bitmapOnly && !(hasArchive && differentVersion) ? (displayRender?.svg ?? null) : null
   const panelId = obj.id
 
   // 文档变了（撤销 / 重置 / 历史跳转）：已提交、还在等图的预览，它代表的正式值若已不在
@@ -288,13 +291,17 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   // 此时显示走 SVG——绝不留一个连不上的 URL 让画布挂一个碎图标。
   // runtime 面板只有 cache 里确有预览才给 URL（404 的碎图标比占位符糟）；
   // 未知形态（更新版本文档里的新 fileKind）fail closed：不发任何请求。
-  const transport = engineTransport()
   // runtime 面板的 cache 预览**按此刻的 overrides 取**（QA-WIN-21）：后端 GET 版给的是「最近一次渲染」，
   // 撤销回一个前端已画过的变体时它停在撤销前，冷画布就会显示撤销前的图。内嵌画布（transport）没有
   // 这条 HTTP 路，照旧。取到之前 / 没命中这个状态时见 `approxPreview`。
-  const runtimePreview = useRuntimePreview(obj.fileId, obj.overrides, !archiveDisplay && obj.figureOrigin === undefined && runtime && !transport && !!runtimeState?.cached, previewNonce)
+  // 刚进入图内编辑且本版画面尚未到达，继续挂这份归档，避免把未编辑的磁盘原图
+  // 闪给用户。编辑渲染照发，归档 SVG 只进图片上下文，不能授权命中或写几何。
+  const editingArchive = editing && hasArchive && !svgHtml && !(useEnginePng && enginePng && pngIsCurrent)
+  const archived = archiveDisplay || editingArchive
+  const archivePreview = useFigureSnapshotPreview(obj, archived, owner)
+  const runtimePreview = useRuntimePreview(obj.fileId, obj.overrides, !archived && obj.figureOrigin === undefined && runtime && !transport && !!runtimeState?.cached, previewNonce)
   const fileSrc =
-    archiveDisplay ? archivePreview.url :
+    archived ? archivePreview.url :
     obj.figureOrigin !== undefined || obj.chart || obj.chartSource !== undefined || kind === 'unknown' || (runtime && !runtimeState?.cached)
       ? null
       : transport
@@ -311,7 +318,7 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
     prior !== null && prior.variant === docKey && validFigureSnapshot(obj.figureSnapshot, obj.fileId) &&
     sameFigureInputs(prior.panel, obj)
   const handoff = waitingForArchive && archivePreview.loading ? prior.url : null
-  const src = (useEnginePng && enginePng) || fileSrc || handoff || ''
+  const src = (!archived && useEnginePng && enginePng) || fileSrc || handoff || ''
   // `/api/render` 在候选后端下会以 503 表达背压（child 队列满）；<img> 只看得到「失败」，
   // 有界重试同一地址（`lib/imgRetry`），blob / 磁盘原件失败不在此列
   const retry = useRetryingSrc(src)
@@ -348,7 +355,7 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
         ? displayView.svg
         : null
       : null
-  const inlineSvg = archiveDisplay ? null :
+  const inlineSvg = archived ? null :
     svgHtml ??
     paletteSvg ??
     engineSvgStandby ??
@@ -363,18 +370,18 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   const currentPngUrl = pngIsCurrent ? pngBlob.url : null
   useLayoutEffect(() => {
     const store = useMountedPngStore.getState()
-    if (showSvg || !useEnginePng) {
+    if (showSvg || !useEnginePng || editingArchive) {
       // 等待中若回执被撤销，原节点和 data URL 都没变，浏览器不会再触发 load。
       if (!waitingForArchive) loadedPngUrl.current = null
       // clear 会让几何读取回退到矢量清单。仍显示 PNG 时两套度量可能不同，
       // 等到保存的 SVG 真正切入 DOM 才允许这条回退。
-      if (waitingForArchive) store.show(panelId, docKey, renderRev, pngSource, null)
+      if (waitingForArchive || editingArchive) store.show(panelId, docKey, renderRev, pngSource, null)
       else store.clear(panelId)
     } else {
       store.show(panelId, docKey, renderRev, pngSource, currentPngUrl)
     }
     return () => store.clear(panelId)
-  }, [showSvg, useEnginePng, waitingForArchive, panelId, docKey, renderRev, pngSource, currentPngUrl])
+  }, [showSvg, useEnginePng, waitingForArchive, editingArchive, panelId, docKey, renderRev, pngSource, currentPngUrl])
   const pngManifest = pngIsCurrent ? pngBlob.manifest : null
   useLayoutEffect(() => {
     // A cached data URL can stay identical across revisions: it is already decoded.
@@ -441,13 +448,13 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
   // runtime 面板另有自己的 stale 语义角标，不在此重复。
   // runtime 例外：挂的若是 cache 里**别的状态**的预览（变体被淘汰 / 旧 cache 配有 overrides / 取预览失败退回
   // 「最近一次」），同样要说出来——否则就是 QA-WIN-21 的无提示旧图。
-  // 挂着已保存的 Figure 快照（`archiveDisplay`）时不问 cache 这条路：那张图是按这组 overrides 冻结的，
+  // 挂着已保存的 Figure 快照（`archived`）时不问 cache 这条路：那张图是按这组 overrides 冻结的，
   // 取不到才算近似（第一项）；`runtimePreview` 此时没启用、`exact` 恒为 null，不能拿它判。
   const approxPreview =
-    (archiveDisplay && archivePreview.failed) ||
+    (archived && archivePreview.failed) ||
     (!showSvg && imageLoadFailed) ||
-    (!runtime && needsEngine && !showSvg && !(useEnginePng && enginePng) && !!fileSrc) ||
-    (runtime && !archiveDisplay && !transport && !showSvg && !(useEnginePng && enginePng) && !!fileSrc &&
+    (!runtime && !archived && needsEngine && !showSvg && !(useEnginePng && enginePng) && !!fileSrc) ||
+    (runtime && !archived && !transport && !showSvg && !(useEnginePng && enginePng) && !!fileSrc &&
       runtimePreview.exact !== true)
 
   const figureFramePending = useInteractionStore((s) => s.figureFramePending?.id === panelId)
@@ -516,13 +523,13 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
         ) : (
           // runtime 面板还没有可显示的产物（cache 未物化 / 已清理），或
           // 未知素材形态：诚实的占位，而不是碎图标或另一个面板的图
-          <RuntimePlaceholder obj={obj} layout={layout} />
+          <PanelPlaceholder obj={obj} layout={layout} archive={archived ? (archivePreview.failed ? 'failed' : 'loading') : undefined} />
         )}
 
         {editing && <ElementHitLayer obj={obj} layout={layout} rot={rot} contentStyle={contentStyle} />}
       </div>
 
-      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archiveDisplay} />
+      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archived} />
     </div>
   )
 }
@@ -787,11 +794,16 @@ function BufferedImage({
 type Layout = { width: number; height: number; left: number; top: number }
 
 /**
+ * 归档加载期间不引导用户再次双击运行脚本。其余沿用
  * runtime 面板还没有任何可显示产物时的占位（重开后 cache 被清 / 从未物化 /
  * 未知素材形态）。一块中性的虚线框 + 脚本名——诚实说明「这张图由脚本生成、
  * 还没在本机跑」，双击进入编辑即触发 lazy build（现有交互，不另设按钮）。
  */
-function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout }) {
+function PanelPlaceholder({ obj, layout, archive }: {
+  obj: PanelObject
+  layout: Layout
+  archive?: 'loading' | 'failed'
+}) {
   useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
   const rp = (key: string, values?: Record<string, unknown>) =>
@@ -800,17 +812,28 @@ function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout 
     <div
       // 自己就是一张小纸片：底是**不透明**的纸色（`bg-paper-tint` = paper-ink 3% 混进纸），墨是 paper-ink 一族——
       // 占位框被拖到页面外、落在暗色画布上时也不是深字压深底（半透明的 `bg-paper-ink/N` 会透出画布；宪法第二十八节）
-      data-runtime-placeholder=""
+      data-runtime-placeholder={archive ? undefined : ''}
+      data-archive-placeholder={archive}
       className="absolute flex flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-paper-ink/25 bg-paper-tint p-2 text-center"
       style={{ ...layout, maxWidth: 'none' }}
     >
-      <span className="text-xs text-paper-ink-2">{rp('placeholder')}</span>
-      {script && (
-        <span className="w-full min-w-0 font-mono text-xs text-paper-ink-3" title={script}>
-          <MiddleEllipsis text={script} kind="path" title={false} className="text-center" />
+      {archive ? (
+        <span className="text-xs text-paper-ink-2">
+          {archive === 'loading'
+            ? translate('renderProgress.preparing', { ns: 'workspace' })
+            : translate('prep.convert.noPreview', { ns: 'workspace' })}
         </span>
+      ) : (
+        <>
+          <span className="text-xs text-paper-ink-2">{rp('placeholder')}</span>
+          {script && (
+            <span className="w-full min-w-0 font-mono text-xs text-paper-ink-3" title={script}>
+              <MiddleEllipsis text={script} kind="path" title={false} className="text-center" />
+            </span>
+          )}
+          <span className="text-xs text-paper-ink-3">{rp('placeholderHint', { script })}</span>
+        </>
       )}
-      <span className="text-xs text-paper-ink-3">{rp('placeholderHint', { script })}</span>
     </div>
   )
 }
@@ -1599,7 +1622,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return {
         tone: 'info',
         text: badge('approxPreview'),
-        hint: retainedAfterFailure ? undefined : badge('approxPreviewHint'),
+        hint: retainedAfterFailure || !showsDiskOriginal ? undefined : badge('approxPreviewHint'),
       }
     }
     // **不弹对话框、不责怪用户**：这是我们主动做出的一个显示决定，用户什么
@@ -1627,7 +1650,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return { tone: 'info', text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
+  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, showsDiskOriginal, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)
