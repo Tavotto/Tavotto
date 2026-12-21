@@ -801,7 +801,7 @@ def _worker_base(
     slug = (
         ("task-chart-" + cache_digest(figures_dir))
         if task
-        else _cache_slug(_norm_dir(figures_dir), script_name)
+        else _cache_slug(figures_dir, script_name)
     )
     identity = figcapture.selected_artifact_key(artifact_source)
     slug = f"{slug}-artifact-{identity}" if identity else slug
@@ -1233,15 +1233,17 @@ def cache_digest(figures_dir: str | Path) -> str:
 
 
 def _cache_slug(figures_dir: str, script_name: str) -> str:
-    """(项目, 脚本) → 缓存子目录名。
+    """Keep different script keys separate even in the same project.
 
-    以前是 `Path(script_name).stem`：不同项目 / 不同子目录下的同名脚本会共用
-    同一个 out/sandbox 目录，互相覆盖 SVG 与 manifest。`figures_dir` 是已经
-    `_norm_dir` 过的项目串（调用方都这么传），`cache_digest` 再规范化一次是幂等的。
+    Replacing punctuation or truncating a path can give two workers the same
+    directory. The second writer can then change the first worker's SVG,
+    manifest, sandbox, and exports even when the pool keys are different.
     """
-    digest = cache_digest(figures_dir)
-    safe = re.sub(r"[^\w.-]+", "_", script_name.replace("\\", "/").rstrip("/"))
-    return f"{digest}-{safe[:60]}"
+    # Retain the project prefix used for log discovery. Use the same full
+    # script identity as the pool before filesystem case or separator folding.
+    project = _norm_dir(figures_dir)
+    identity = (project + "\0" + script_name).encode("utf-8", "surrogatepass")
+    return f"{cache_digest(project)}-{hashlib.sha256(identity).hexdigest()[:24]}"
 
 
 def script_sha1(figures_dir: str, script_name: str) -> str:
@@ -1444,7 +1446,7 @@ def _contained_log(path: Path, root: Path | None) -> str | None:
     """worker.log 的路径钉在 `root`（默认 `ENGINE_CACHE`）之内，回 realpath；越界回 None。
 
     路径由 (项目, 脚本) 经 `_cache_slug` 拼出来，脚本名来自 HTTP 请求：
-    `_cache_slug` 的正则已经把分隔符洗掉了，但「洗过了」与「用的是洗过的那一个」
+    `_cache_slug` 已用摘要代替脚本路径，但「算出了摘要」与「用的是摘要」
     是两件事——读之前按真身判一次包含（CodeQL py/path-injection 认的正是
     realpath + 前缀这一对，与 `ai_agents.validate_executable` 同一套闸）。
     池里的会话与 `one_shot()` 的重放目录都在 `ENGINE_CACHE` 下；单测的临时
@@ -3678,7 +3680,7 @@ class EngineWorker:
         self.artifact_admission_lock = threading.Lock()
         # `base_dir` 只给一次性 worker（`one_shot()`）用：与热会话共用 out/
         # 会让重放的 manifest/SVG 盖掉用户正在看的那份。池里的会话永远走
-        # `_cache_slug`，落点一个字节都没变。
+        # `_cache_slug`，同一项目里的不同脚本也必须各用各的目录。
         base = base_dir or _worker_base(
             figures_dir,
             script_name,
@@ -6101,7 +6103,7 @@ def one_shot(
     from . import workerd_client
 
     nonce = uuid.uuid4().hex
-    slug = _cache_slug(_norm_dir(figures_dir), script_name)
+    slug = _cache_slug(figures_dir, script_name)
     base = ENGINE_CACHE / f"_replay-{nonce[:8]}-{slug}"
     with _lock:
         _oneshot_bases.add(str(base))
