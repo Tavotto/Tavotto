@@ -103,6 +103,11 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
   const a = await app({ noProject: true })
   let styles = 0
   let entries = 0
+  // 同第一条：重载次数数主框架文档请求，分块在一次加载里被请求几次由浏览器决定
+  let loads = 0
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads += 1
+  })
   await page.route(entryCSS, (route) => {
     styles++
     return styles === 1 ? route.fulfill({ contentType: 'text/css', body: '' }) : route.continue()
@@ -115,7 +120,11 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
 
   const failure = page.locator('[data-boot-failure="load"]')
   await expect(failure).toBeVisible()
-  expect([styles, entries]).toEqual([2, 1])
+  // 样式那次已用掉恢复机会：分块再失败就停在提示上（两次文档请求），不再重载
+  expect([loads, styles]).toEqual([2, 2])
+  expect(entries).toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(1500)
+  expect(loads).toBe(2)
   await page.unroute(appMain)
   await failure.locator('[data-boot-reload]').click()
   await expect(page.locator('main[data-home-variant]')).toBeVisible()
