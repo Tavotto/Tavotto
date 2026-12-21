@@ -1,8 +1,6 @@
-import { useState, type FocusEvent, type ReactNode } from 'react'
+import { useState, type FocusEvent, type ReactElement, type ReactNode } from 'react'
 import { ROW_DIVIDER } from './ProblemGroups'
 import { TRAIL_PAD, TRAIL_W, useHot, useIssueHover } from './problemTree'
-import { Info } from '@/components/ui/icons'
-import { ICON_SIZE } from '@/components/ui/Icon'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import { TreeChevron, treeIndent } from '@/components/ui/TreeRow'
 import { TruncateMiddle } from '@/components/ui/TruncateMiddle'
@@ -20,7 +18,7 @@ import {
 import { setPanelRasterKind } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { Button, IconButton } from '../ui/Button'
+import { Button } from '../ui/Button'
 import { Popover } from '../ui/Popover'
 import { FixButton, runBatchFix } from './IssueFixButton'
 import { SourceButton, SourceCardBody } from '../journal/SourceButton'
@@ -182,41 +180,48 @@ export function IssueRow({
   return (
     // 条目行下的子问题行：分隔线从文字起点起（需要处理 82、建议 106，附录 C §3）
     <li className={cn('relative', inset != null && [ROW_DIVIDER, inset === 74 ? 'before:left-[4.625rem]' : 'before:left-[6.125rem]'])}>
-      <button
-        type="button"
-        {...rowBind}
-        data-issue-row
-        // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
-        data-issue-rule={issue.ruleCode}
-        data-issue-object={objectId ?? undefined}
-        aria-current={current ? 'true' : undefined}
-        onClick={onLocate}
-        aria-label={`${issueAriaLabel(issue)}${attribution ? `；${attribution}` : ''}`}
-        title={`${issueDetailText(issue)}${attribution ? `；${attribution}` : ''}`}
-        style={inset != null ? { paddingLeft: inset } : treeIndent(depth)}
-        className={cn(listRowClass({ size: 'sm', selected: current }), TRAIL_PAD, 'w-[calc(100%-0.5rem)] text-left')}
-      >
-        {inset == null && <TreeChevron />}
-        <TruncateMiddle text={subjectName(issue)} className="min-w-0 shrink" />
-        {dpiSourceUnknown && <span data-journal-dpi-source-unverified className="min-w-0 flex-1 truncate text-xs text-ink-2">{attribution}</span>}
-        {/* 没有「当前 → 要求」的规则（出界、缺字体……）：说明跟在名字后面，一行截断，全文在 title 与 ⓘ 里 */}
-        {/* 悬停露出修复按钮时把这句藏起来（同 TrailCell 藏 rest）：不然截断的半句会和按钮文字贴成一句 */}
-        {!valueText && (
-          <span
-            data-issue-inline-detail
-            className={cn(
-              rowMetaClass(current),
-              'min-w-0 flex-1 truncate transition-opacity duration-fast',
-              hot && issue.fixKind !== 'none' ? 'opacity-0' : 'opacity-100',
-            )}
+      <TechPopover
+        issue={issue}
+        open={techOpen}
+        onOpenChange={setTechOpen}
+        trigger={
+          <button
+            type="button"
+            {...rowBind}
+            data-issue-row
+            // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
+            data-issue-rule={issue.ruleCode}
+            data-issue-object={objectId ?? undefined}
+            aria-current={current ? 'true' : undefined}
+            onClick={onLocate}
+            aria-label={`${issueAriaLabel(issue)}${attribution ? `；${attribution}` : ''}`}
+            title={`${issueDetailText(issue)}${attribution ? `；${attribution}` : ''}`}
+            style={inset != null ? { paddingLeft: inset } : treeIndent(depth)}
+            className={cn(listRowClass({ size: 'sm', selected: current }), TRAIL_PAD, 'w-[calc(100%-0.5rem)] text-left')}
           >
-            {issueDetailText(issue)}
-          </span>
-        )}
-        {elsewhere && (
-          <span className={cn(rowMetaClass(current), 'min-w-0 shrink-[2] truncate')}>{pr('onCanvas', { name: canvasName })}</span>
-        )}
-      </button>
+            {inset == null && <TreeChevron />}
+            <TruncateMiddle text={subjectName(issue)} className="min-w-0 shrink" />
+            {dpiSourceUnknown && <span data-journal-dpi-source-unverified className="min-w-0 flex-1 truncate text-xs text-ink-2">{attribution}</span>}
+            {/* 没有「当前 → 要求」的规则（出界、缺字体……）：说明跟在名字后面，一行截断，全文在 title 与 ⓘ 里 */}
+            {/* 悬停露出修复按钮时把这句藏起来（同 TrailCell 藏 rest）：不然截断的半句会和按钮文字贴成一句 */}
+            {!valueText && (
+              <span
+                data-issue-inline-detail
+                className={cn(
+                  rowMetaClass(current),
+                  'min-w-0 flex-1 truncate transition-opacity duration-fast',
+                  hot && issue.fixKind !== 'none' ? 'opacity-0' : 'opacity-100',
+                )}
+              >
+                {issueDetailText(issue)}
+              </span>
+            )}
+            {elsewhere && (
+              <span className={cn(rowMetaClass(current), 'min-w-0 shrink-[2] truncate')}>{pr('onCanvas', { name: canvasName })}</span>
+            )}
+          </button>
+        }
+      />
       <TrailCell
         hot={hot || current || techOpen}
         bind={rowBind}
@@ -245,7 +250,6 @@ export function IssueRow({
             <IssueJournalSource issue={issue} />
             <RasterKindConfirm issue={issue} activeCanvasId={activeCanvasId} />
             <FixButton issue={issue} variant="ghost" />
-            <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
           </>
         }
       />
@@ -295,29 +299,32 @@ export function IssueJournalSource({ issue }: { issue: ValidationIssue }) {
 }
 
 /**
- * 技术详情（gid、属性、检查项码）：普通用户一辈子不用打开它，排障的人一定找得到——尾随格里的 ⓘ，
- * 一个 popover（2026-10-07 设计审计 §9.4：此前在行下展开，逐行扫视时每行涨约 20px）。
+ * 技术详情（gid、属性、检查项码）：普通用户一辈子不用打开它，排障的人一定找得到——点一行，
+ * 画布照旧定位选中，同时在这一行旁弹出一个 popover（2026-12-21 Desk 定，取代行尾的 ⓘ 按钮）。
+ * `trigger` 就是那一行的主按钮：Radix 的 `asChild` 把开合合进它的 onClick，定位那一半照跑。
+ * 不把焦点搬进浮层（定位本来就会把焦点交给画布，搬了反而互相抢）；点别处 / Esc 收起，点另一行就换成那一行的。
  */
 export function TechPopover({
   issue,
   open,
   onOpenChange,
+  trigger,
 }: {
   issue: ValidationIssue
   open: boolean
   onOpenChange: (open: boolean) => void
+  trigger: ReactElement
 }) {
   return (
     <Popover
       open={open}
       onOpenChange={onOpenChange}
+      side="right"
+      align="start"
       width={260}
+      keepFocus
       ariaLabel={pr('techTitle')}
-      trigger={
-        <IconButton iconSize="xs" label={pr('techTitle')} data-issue-tech-toggle className="text-ink-3 hover:text-ink-2">
-          <Info size={ICON_SIZE.sm} />
-        </IconButton>
-      }
+      trigger={trigger}
     >
       <p className="type-caption mb-1 px-1">{issueDetailText(issue)}</p>
       <ul data-issue-tech aria-label={pr('techTitle')} className="flex flex-col gap-0.5 px-1 pb-0.5">

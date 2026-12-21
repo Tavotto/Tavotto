@@ -281,18 +281,28 @@ describe('普通界面不出现内部标识', () => {
     }
   })
 
-  it('技术详情（ⓘ）里有 gid：默认不在页面上，点开尾随格里的 ⓘ 才出现', async () => {
+  it('技术详情里有 gid：默认不在页面上，点一行才出现——同时那一行照旧被定位', async () => {
     await seed()
     await mount(<ProblemPanel />)
     await openCard()
     expect(document.querySelector('[data-issue-tech]')).toBeNull()
-    const toggle = container.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
-    expect(toggle.closest('[data-problem-trail]'), 'ⓘ 在行尾的尾随格里').toBeTruthy()
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    await click(toggle)
+    expect(container.querySelector('[data-issue-tech-toggle]'), '行尾不再有 ⓘ 按钮').toBeNull()
+    const allRows = () => [...container.querySelectorAll<HTMLElement>('[data-issue-row]')]
+    const row = allRows()[0]
+    expect(row.getAttribute('aria-current')).toBeNull()
+    await click(row)
     const details = document.querySelector<HTMLElement>('[data-issue-tech]')!
     expect(details.textContent).toContain('axes_0.xticks')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(row.getAttribute('aria-current'), '定位照旧').toBe('true')
+    // 点另一行：详情换成那一行的，不叠两个
+    // 真实鼠标先按下（落在浮层外 → 旧的收起）再抬起（新行的 click 开新的）
+    await act(async () => {
+      allRows()[1].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    })
+    await click(allRows()[1])
+    expect(document.querySelectorAll('[data-issue-tech]').length).toBe(1)
+    expect(allRows()[1].getAttribute('aria-current')).toBe('true')
   })
 
   it('悬停不改行高：尾随格只换透明度——静止是值，指到 / 聚焦时同一格换成「修复」与 ⓘ', async () => {
@@ -300,12 +310,11 @@ describe('普通界面不出现内部标识', () => {
     await mount(<ProblemPanel />)
     await openCard()
     const rowEls = [...container.querySelectorAll<HTMLElement>('[data-issue-row]')]
-    const toggles = [...container.querySelectorAll<HTMLElement>('[data-issue-tech-toggle]')]
-    expect(toggles.length).toBe(rowEls.length)
-    for (const t of toggles) {
-      // 与「定位」按钮同一个 li（兄弟），不是行下面另起的一行
-      const li = t.closest('[data-problem-trail]')!.parentElement!
-      expect(li.querySelector(':scope > [data-issue-row]')).toBeTruthy()
+    for (const r of rowEls) {
+      // 尾随格与「定位」按钮同一个 li（兄弟），不是行下面另起的一行
+      const li = r.closest('li')!
+      expect(li.querySelector('[data-problem-trail]')).toBeTruthy()
+      expect(li.querySelector('[data-issue-tech-toggle]')).toBeNull()
     }
     // 任何会随悬停 / 聚焦改 display 的类都不许出现（那正是每指一行清单跳 20px 的来源）
     const classes = rowEls
@@ -1142,7 +1151,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
     const last = rows().at(-1)!
     // 那一行不是第一个漫游落点（前面至少还有组头 / 别的行）
     expect(roamTargets().indexOf(last)).toBeGreaterThan(0)
-    const trail = last.closest('li')!.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
+    const trail = last.closest('li')!.querySelector<HTMLElement>('[data-problem-trail] button')!
     expect(trail).not.toBeNull()
     for (const k of ['ArrowDown', 'ArrowUp']) {
       await act(async () => {

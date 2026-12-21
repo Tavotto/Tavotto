@@ -293,21 +293,28 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       className={cn('relative', ROW_DIVIDER, DIVIDER_FROM[level])}
     >
       {single ? (
-        <button
-          type="button"
-          {...rowBind}
-          data-issue-row
-          // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
-          data-issue-rule={issue.ruleCode}
-          data-issue-object={item.objectId ?? undefined}
-          aria-current={selected ? 'true' : undefined}
-          aria-label={withDomain(issueAriaLabel(issue))}
-          title={issueDetailText(issue)}
-          onClick={() => tree.onLocate(issue)}
-          className={rowClass}
-        >
-          {body}
-        </button>
+        <TechPopover
+          issue={issue}
+          open={techOpen}
+          onOpenChange={setTechOpen}
+          trigger={
+            <button
+              type="button"
+              {...rowBind}
+              data-issue-row
+              // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
+              data-issue-rule={issue.ruleCode}
+              data-issue-object={item.objectId ?? undefined}
+              aria-current={selected ? 'true' : undefined}
+              aria-label={withDomain(issueAriaLabel(issue))}
+              title={issueDetailText(issue)}
+              onClick={() => tree.onLocate(issue)}
+              className={rowClass}
+            >
+              {body}
+            </button>
+          }
+        />
       ) : (
         <button
           type="button"
@@ -336,7 +343,6 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
               <IssueJournalSource issue={issue} />
               <RasterKindConfirm issue={issue} activeCanvasId={tree.activeCanvasId} />
               <FixButton issue={issue} variant="secondary" />
-              <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
             </>
           ) : (
             <FixCountButton issues={fixable} variant="secondary" />
