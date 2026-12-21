@@ -41,6 +41,8 @@ const sg = (key: string, v?: Record<string, unknown>) => t(`stage.${key}`, { ns:
 const asset = (id: string): PanelInfo => ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1 })
 
 let root: Root
+/** 「每个项目只帮切一次」的记录在模块级：每条用例用自己的项目 id，互不沾染 */
+let seq = 0
 async function mount(node: React.ReactNode) {
   const el = document.createElement('div')
   document.body.appendChild(el)
@@ -55,7 +57,7 @@ beforeEach(async () => {
   hasData = true
   useAssetStore.setState({ panels: [asset('a.pdf'), asset('b.pdf')], byId: {}, loaded: true })
   useProjectScanStore.setState({ scan: { scan_id: 's', state: 'complete', targets: [] } as never, error: null })
-  useProjectStore.setState({ project: { open: true, id: 'p1', figures_dir: '/figs' } })
+  useProjectStore.setState({ project: { open: true, id: `p-data-first-${++seq}`, figures_dir: '/figs' } })
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_data_first')
   useSelectionStore.getState().clear()
   useUiStore.setState({ leftTab: 'assets', leftOpen: true, tool: 'select', cropTargetId: null })
