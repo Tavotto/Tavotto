@@ -50,7 +50,7 @@ def static_kind(panel: dict) -> str:
 
     严格同源对：前端 `web/src/lib/exportRoute.ts legacyEmbedsDiskBitmap`——文件种类走 `exportroute.panel_file_kind`
     （不再自己数后缀），引用了历史快照的面板由归档出图、不嵌磁盘位图。向量 `tests/golden/layout_spec_vectors.json`。"""
-    from . import exportroute, svgstore
+    from . import svgstore
 
     if panel.get("figureOrigin") is not None:
         return "pdf"
