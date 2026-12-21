@@ -126,6 +126,58 @@ it.each(['新编辑', '项目来回切换', '归属变化', '再次请求后取�
   expect(be.count(started)).toBe(0)
 })
 
+it('核对失败可以重试一次，必须重新确认，不能自动导出', async () => {
+  const app = await setup()
+  app.status.mockRejectedValueOnce(new TypeError('network'))
+  const run = app.request()
+  app.decide(true)
+  await run
+  const retry = app.ui().statusAction
+  expect(retry).not.toBeNull()
+  retry!.run()
+  expect(app.status).toHaveBeenCalledTimes(1)
+  app.decide(true)
+  await vi.waitFor(() => expect(app.ui().exportOpen).toBe(true))
+  expect(app.status).toHaveBeenCalledTimes(2)
+  expect(app.session.currentProjectId()).toBe('p_a')
+  expect(be.count(started)).toBe(0)
+})
+
+it('重试核对仍失败，不再提供循环重试', async () => {
+  const app = await setup()
+  app.status.mockRejectedValue(new TypeError('network'))
+  const run = app.request()
+  app.decide(true)
+  await run
+  const retry = app.ui().statusAction
+  expect(retry).not.toBeNull()
+  retry!.run()
+  app.decide(true)
+  await vi.waitFor(() => expect(app.ui().statusTone).toBe('error'))
+  expect(app.ui().statusAction?.label).not.toEqual(retry!.label)
+  // 原按钮的迟到点击也不能启动第三次核对。
+  retry!.run()
+  expect(app.ui().confirm).toBeNull()
+  expect(app.status).toHaveBeenCalledTimes(2)
+  expect(app.session.currentProjectId()).toBe('p_b')
+  expect(be.count(started)).toBe(0)
+})
+
+it('失败后用户已换排版，旧提示的重试不带走新排版', async () => {
+  const app = await setup()
+  app.status.mockRejectedValueOnce(new TypeError('network'))
+  const run = app.request()
+  app.decide(true)
+  await run
+  const retry = app.ui().statusAction
+  expect(retry).not.toBeNull()
+  await app.state().switchDocument(app.source, id)
+  retry!.run()
+  expect(app.ui().confirm).toBeNull()
+  expect(app.status).toHaveBeenCalledTimes(1)
+  expect(be.count(started)).toBe(0)
+})
+
 it('读取已完成，等待切换时归属发生变化，给出失败提示并留在 B', async () => {
   const app = await setup()
   const before = currentShape(app)

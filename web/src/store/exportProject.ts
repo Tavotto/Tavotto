@@ -14,6 +14,7 @@ import {
   samePersistedContent,
   useDocumentStore,
 } from './documentStore'
+import { retryOrFeedback } from './failureExit'
 import { useProjectStore } from './projectStore'
 import { askConfirm, useUiStore } from './uiStore'
 
@@ -53,13 +54,31 @@ export async function reviewExportProject(owner: PreviewOwner): Promise<void> {
   const ui = useUiStore.getState()
   const pj = owner.pj
   if (!ui.exportOpen || !pj || pj === currentProjectId() || !owner.still()) return
+  ui.setExportOpen(false)
+  await confirmExportProject(owner, pj, 0)
+}
+
+async function confirmExportProject(owner: PreviewOwner, pj: string, attempt: number): Promise<void> {
   const seq = ++intent
   const before = useDocumentStore.getState()
   const id = before.documentId
   const latest = () => seq === intent && !useUiStore.getState().exportOpen
   const current = () => latest() && owner.still() && samePersistedContent(before, useDocumentStore.getState())
-  const failed = () => useUiStore.getState().setStatus(msg('topbar.foreignExport.failed', undefined, 'workspace'), 'error')
-  ui.setExportOpen(false)
+  const failed = () => {
+    const statusOwner = `export.review.failure.${seq}`
+    useUiStore.getState().setStatus(msg('topbar.foreignExport.failed', undefined, 'workspace'), 'error', {
+      owner: statusOwner,
+      action: retryOrFeedback({
+        owner: statusOwner,
+        attempt,
+        run: next => {
+          if (current() && !useUiStore.getState().confirm && !useProjectStore.getState().switching) {
+            return confirmExportProject(owner, pj, next)
+          }
+        },
+      }),
+    })
+  }
   const ok = await askConfirm({
     title: msg('topbar.foreignExport.title', undefined, 'workspace'),
     body: msg('topbar.foreignExport.body', undefined, 'workspace'),

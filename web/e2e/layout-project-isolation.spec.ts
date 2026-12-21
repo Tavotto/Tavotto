@@ -248,7 +248,7 @@ test(`B 中查看 A 的最近排版，同名素材始终显示 A 的像素，取
   expect(await recorded()).toBe(first)
   expect(await frame(other)).toEqual(red)
   expect(posts).toEqual([])
-  await other.keyboard.press('ControlOrMeta+e')
+  await failed.locator('[data-toast-action]').click()
   await confirm.click({ timeout: 15_000 })
   await expect(dialog).toBeVisible({ timeout: 30_000 })
   expect(await project(other)).toBe(first)
