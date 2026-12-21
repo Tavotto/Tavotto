@@ -2531,12 +2531,13 @@ function SessionDetails({ entry, view, draftRef }: {
         <ScriptSite entry={entry} card={view.scriptError} excerpt={errParams?.excerpt} />
       )}
       {failed && original && (
-        <pre data-prep-error={error?.code ?? ''} className="whitespace-pre-wrap break-words font-mono text-xs text-ink-2">
-          {original}
-          {userFrame && !view.scriptError
-            ? `\n${pt('scriptError.locationValue', { script: userFrame.file.split('/').pop() ?? '', line: userFrame.line })}`
-            : ''}
-        </pre>
+        <div data-prep-error={error?.code ?? ''} className="flex flex-col font-mono text-xs text-ink-2">
+          {/* 异常句单行显示：太长时保头保尾、中间省略（含句中的长路径），完整原文在 title / 读屏里 */}
+          <MiddleEllipsis text={original} tail={24} />
+          {userFrame && !view.scriptError && (
+            <span>{pt('scriptError.locationValue', { script: userFrame.file.split('/').pop() ?? '', line: userFrame.line })}</span>
+          )}
+        </div>
       )}
       {failed && traceback && tbLines.length > 1 && (
         <Details data-prep-traceback>

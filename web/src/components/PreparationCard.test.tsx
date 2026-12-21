@@ -2655,6 +2655,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       const err = details()!.querySelector('[data-prep-error]') as HTMLElement
       expect(err.className).not.toMatch(/bg-|danger/)
       expect(err.textContent).toContain('FileNotFoundError')
+      expect(err.querySelector('[data-middle-ellipsis]')).not.toBeNull() // 异常句走中间省略（单行），完整原文在 title / 读屏里
       expect(err.textContent).toContain('plot.py 第 12 行')
       expect(details()!.textContent).not.toMatch(/figcapture|tavotto\/engine|redirected|7460/)
     })
