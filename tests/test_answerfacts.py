@@ -297,6 +297,10 @@ def test_vision_facts_only_when_the_question_is_about_color_print_or_a_check():
         "帮我看看这张图有什么问题",
         "这张图能直接投 Nature 吗？",
         "Is this colorblind safe?",
+        "红绿两条线分得清吗？",
+        "转成黑白还能区分吗？",
+        "Is this safe for deuteranopia?",
+        "Can readers tell the lines apart in grayscale?",
     ):
         assert af.build(RED_GREEN, None, q).vision is not None, q
     for q in ("线宽多少比较合适？", "图例放在哪里比较好？", "刻度字号调到多大合适？", None):

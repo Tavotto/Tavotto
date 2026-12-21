@@ -426,8 +426,10 @@ def journal_fact(t: dict) -> str:
 #: 色觉事实只在这句话问到颜色、打印，或要整体检查 / 改进时才交给模型（Desk c-0fbb29fd4f）：
 #: 一直带着时，问字号、线宽、图例位置的回答也会顺带一句「另外，……几乎分不开」（12-22 评测：顺带提及 32% → 49%）
 VISION_TOPIC = re.compile(
-    r"色|打印|灰度|检查|核对|问题|投|期刊|审稿|改进|优化|好看|建议|合规|要改"
-    r"|colou?r|palette|print|gr[ae]y|blind|check|review|problem|issue|submi|journal|improve",
+    r"色|红绿|黑白|灰|打印|检查|核对|问题|投|期刊|审稿|改进|优化|好看|建议|合规|要改"
+    r"|分得清|分不清|分辨|区分|辨认|看得清|看不清"
+    r"|colou?r|palette|print|gr[ae]y|blind|deuter|protan|tritan|monochrom|black.{0,3}white"
+    r"|distinguish|differentiat|tell apart|check|review|problem|issue|submi|journal|improve",
     re.IGNORECASE,
 )
 
