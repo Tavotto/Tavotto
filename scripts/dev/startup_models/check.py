@@ -386,6 +386,7 @@ def cases():
         OwnClear=True,
         CheckRead=True,
         Reap=True,
+        RetryLocked=True,
         Fence=True,
         Finish=True,
     )
@@ -397,6 +398,7 @@ def cases():
         ("cancel-next-owner", dict(OwnClear=False), "KeepClaim"),
         ("read-latest-by-name", dict(CheckRead=False), "InlineMatches"),
         ("forget-dead-writer", dict(Reap=False), "Clean"),
+        ("forget-busy-writer", dict(RetryLocked=False), "Clean"),
         ("late-file-after-takeover", dict(Fence=False), "Clean"),
         ("response-never-finishes", dict(Finish=False), "Settled"),
     ]:

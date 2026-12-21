@@ -1651,6 +1651,67 @@ def test_a_partial_claim_write_fails_closed_without_leaving_parts(tmp_path, monk
     assert not list(tmp_path.glob("*.part"))
 
 
+@pytest.mark.parametrize("cancel", [False, True], ids=["interrupted", "cancelled"])
+def test_unlocked_parts_are_reclaimed_after_a_windows_sharing_violation(
+    tmp_path, monkeypatch, cancel
+):
+    stage = figcapture.PreviewStage.begin(tmp_path, "fig")
+    held = stage.parts[0]
+    held.write_bytes(b"still drawing")
+    sibling = figcapture.PreviewStage.begin(tmp_path, "other")
+    sibling.parts[0].write_bytes(b"sibling")
+    real_unlink = Path.unlink
+
+    def sharing_violation(path, *args, **kwargs):
+        if path == held:
+            raise PermissionError(13, "file in use", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    with held.open("rb") as handle, monkeypatch.context() as patch:
+        if os.name != "nt":  # Windows 自身的文件句柄阻止删除，其他平台注入同样的失败。
+            patch.setattr(Path, "unlink", sharing_violation)
+        if cancel:
+            assert stage.discard()
+        # 旧进程即使直接退出，锁住的临时文件也不能阻止新版本发布。
+        assert _publish(tmp_path, "fig", svg=b"new") == 1
+        assert held.is_file() and handle.read() == b"still drawing"
+        with pytest.raises(figcapture.PreviewSuperseded):
+            stage.check_owner()
+
+    assert _publish(tmp_path, "fig", svg=b"latest") == 2
+    assert not stage.directory.exists()
+    assert sibling.parts[0].read_bytes() == b"sibling"
+    sibling.discard()
+    assert not list(tmp_path.glob(".pv-*"))
+    assert Path(figcapture.usable_preview_path(tmp_path, "fig", ".svg")).read_bytes() == b"latest"
+
+
+def test_a_late_sweep_never_consumes_a_live_or_unrelated_stage(tmp_path):
+    # Simulate an old cleanup record surviving alongside the current claim.
+    live = figcapture.PreviewStage.begin(tmp_path, "fig")
+    live.parts[0].write_bytes(b"new")
+    live.retired.write_bytes(live.token)
+    figcapture._reap_retired_preview(live.retired, "fig")
+    assert live.parts[0].read_bytes() == b"new"
+    unrelated = bytes(b ^ 1 for b in live.token)
+    live.retired.write_bytes(unrelated)
+    figcapture._reap_retired_preview(live.retired, "fig")
+    assert live.parts[0].read_bytes() == b"new"
+    assert live.retired.read_bytes() == unrelated
+    assert live.discard()
+
+
+def test_stems_in_the_ledger_do_not_share_claims_on_case_insensitive_volumes(tmp_path):
+    first = figcapture.PreviewStage.begin(tmp_path, "Panel")
+    first.parts[0].write_bytes(b"first")
+    second = figcapture.PreviewStage.begin(tmp_path, "panel")
+    second.parts[0].write_bytes(b"second")
+    assert first.discard()
+    assert second.parts[0].read_bytes() == b"second"
+    assert second.discard()
+    assert not list(tmp_path.glob(".pv-*"))
+
+
 def test_a_cancelled_writer_cannot_consume_the_new_claim_or_sidecar(tmp_path):
     old = figcapture.PreviewStage.begin(tmp_path, "fig")
     for part in old.parts:

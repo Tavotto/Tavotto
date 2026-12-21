@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-21，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 382 组，其中 42 组应通过，301 组应违反指定不变量，39 组应违反指定时序性质。
+以下数字来自 2026-12-21，macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 383 组，其中 42 组应通过，302 组应违反指定不变量，39 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [SessionPublication](SessionPublication.tla) | 1524 / 776 | 同一端口的两次会话，桌面和浏览器两个文件名。旧进程清理与新会话发布、发现和清旧交错，覆盖同 PID 和发布失败。 | [凭据文件](../../../src/tavotto/engine/session_client.py)、[进程交错](../../../tests/test_desktop_sidecar.py)、[交接查询](../../../tests/test_handoff_render_receipt.py) |
 | [ProjectStartup](ProjectStartup.tla) | 850 / 442 | A、B 和未认领的标签页，最多两次切换。初次读取加至多六次重试。列表分别模拟最慢的一项。 | [启动读取](../../../web/src/lib/startupProbe.ts)、[项目状态](../../../web/src/store/projectStore.ts)、[浏览器验证](../../../web/e2e/boot-recovery.spec.ts) |
 | [SavedFrame](SavedFrame.tla) | 898 / 264 | B 中两次查看 A 的同名图，编辑后移交 B。区分磁盘、运行时、有效与损坏的归档，允许取消后回调。 | [画布](../../../web/src/canvas/panelProjectPreview.test.tsx)、[归档](../../../web/src/hooks/useFigureSnapshotPreview.test.tsx)、[双项目像素](../../../web/e2e/layout-project-isolation.spec.ts) |
-| [PreviewStaging](PreviewStaging.tla) | 98 / 47 | 两个进程为同一张图预览。第一方可以迟到、取消、意外退出或在发布后等待内联读取。第二方完成发布。 | [临时文件](../../../src/tavotto/engine/figcapture.py)、[两种完成顺序与中断](../../../tests/test_preview_publish_atomic.py) |
+| [PreviewStaging](PreviewStaging.tla) | 114 / 58 | 两个进程为同一张图预览。第一方可以迟到、取消、意外退出或在发布后等待内联读取。第二方完成发布，文件解锁后再清理。 | [临时文件](../../../src/tavotto/engine/figcapture.py)、[两种完成顺序与中断](../../../tests/test_preview_publish_atomic.py) |
 | [PreviewIsolation](PreviewIsolation.tla) | 66 / 45 | 一次捕获失败与一次成功替换交错，覆盖未发布、读取被拒、恢复可读、写入失败及标记失败。 | [捕获与重建](../../../src/tavotto/engine/figsession.py)、[失败隔离](../../../tests/test_preview_publish_atomic.py) |
 | [PreviewPublication](PreviewPublication.tla) | 102 / 88 | 同一键先后两次发布，第一轮任一步可失败。旧读者仍持有第一代文件，覆盖代号占用、账本缺失、序号倒退与回滚交错。 | [发布](../../../src/tavotto/engine/figcapture.py)、[强制切换持锁者](../../../tests/test_preview_publish_atomic.py) |
 | [MountedEdit](MountedEdit.tla) | 136 / 82 | 带存档的同一面板，最多连续编辑两次、重开一次，覆盖同键换图、同图换键和解码延迟。 | [画布](../../../web/src/canvas/PanelView.tsx)、[实际挂载](../../../web/src/canvas/panelCrossfade.test.tsx)、[浏览器试验](../../../web/e2e/fake-realtime.spec.ts) |
@@ -62,7 +62,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `DesktopHandshake/kill-without-wait` 模拟启动管道中断。只发终止请求就返回，父进程仍欠一次回收。`tmp-left-behind` 和 `parsed-only` 分别遗留临时文件和坏文件，`unlink-before-exit` 让子进程在清理后又写出临时文件。模型假定操作系统允许终止进程和删除文件。Unix 的产品测试用 `ps` 在测试自身执行 `wait` 前观察父子进程，并检查本次的两个文件和相邻的对照文件。
 - `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
 - `SavedFrame/reused-key` 在重开时复用已撤销地址。`late-reply` 则让旧请求在重开后分配新地址。用户可停留在查看或编辑态，已存图像只能显示，命中和写几何仍需当前编辑帧。模型假定每次读取最终得到成功或失败的答复，像素、解码与编辑后实际移交由浏览器用例检查。
-- `PreviewStaging/shared-parts` 让两个进程共用临时文件，先提交的一方会拿走另一方的图。`read-latest-by-name` 允许提交后重新取同名结果，旧的编辑信息就可能配上新图。模型按开始准备预览的先后排序。假设文件可正常删除，暂时占用文件的进程最终会完成或取消，不覆盖持续锁定时又断电。
+- `PreviewStaging/shared-parts` 让两个进程共用临时文件，先提交的一方会拿走另一方的图。`read-latest-by-name` 允许提交后重新取同名结果，旧的编辑信息就可能配上新图。`forget-busy-writer` 在旧进程退出且句柄暂时占用时丢掉清理记录。模型按开始准备预览的先后排序。清理的前提是句柄最终释放，且同一张图随后有一次成功发布。永久占用和不再打开的项目不在此范围内。
 - `PreviewIsolation/observe-after-draw` 等到捕获失败才取序号，会把新一代当成自己的旧图。`unlocked-fallback` 和 `stamp-blindly` 会把失效标记留给成功的发布者。模型只处理账本与标记的竞争，假设新一代已备好完整的文件。
 - `PreviewPublication/unlocked-cleanup-after-name-reuse` 允许失败者放锁后删除后继者刚提交的目录，`publish-svg-only` 允许先切换指针再交付清单，`retry-without-bound` 在同名目录始终被占用时重试过多。模型假设单文件移动和账本替换原子完成，不覆盖超出保留期的旧读者、磁盘损坏或外部进程删文件。
 - `MountedEdit/drop-on-edit` 让画布在连续编辑时丢掉上一次已显示的画面，`check-key-only` 会借用同键的另一张图，`use-before-painted` 在新图可见前允许命中。模型只覆盖跨变体候选，假设响应会到达、解码有机会执行。存档像素、挂载时刻和实际命中由组件及浏览器测试核对。

@@ -1016,7 +1016,7 @@ DESCRIPTOR_VERSION = 2
 #: `runcli`；两边都 import 这一个模块，不各写一份格式。
 #:
 #: **文件名不能撞用户 stem**：stem 来自 `savefig("published.png")` 这类脚本自己起的名字
-#: （可以以点开头）。临时目录用 `.pv-<摘要>`，准备凭据用 `.<stem>.claim.part`。
+#: （可以以点开头）。临时目录用 `.pv-<摘要>`，准备凭据用 `.pv-<stem 摘要>.claim.part`。
 #: SVG、清单和数据说明在私有目录中写好，再移入代目录。账本取一个
 #: **不带任何扩展名**的点名——它不以 `.svg` / `.json` / `.part` 结尾，上面任何一个
 #: 形态都不可能等于它（`published.json` 就曾被 stem=`published` 的 manifest 撞上）。
@@ -1168,7 +1168,9 @@ _STAGE_TOKEN_BYTES = 12
 
 
 def _preview_claim(out_dir, stem: str) -> pathlib.Path:
-    return pathlib.Path(out_dir) / f".{stem}.claim.part"
+    # The ledger keys are exact strings even on a case-insensitive volume.
+    key = hashlib.sha256(os.fsencode(stem)).hexdigest()[:24]
+    return pathlib.Path(out_dir) / f".pv-{key}.claim.part"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1222,32 +1224,58 @@ class PreviewStage:
         except FileNotFoundError as exc:
             raise PreviewSuperseded() from exc
 
-    def _discard_parts(self) -> None:
+    def _remove_directory(self) -> bool:
+        try:
+            self.directory.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        return True
+
+    def _discard_parts(self) -> bool:
         # A stored claim is not authority to follow a link or recursively
         # remove an unknown directory. Only our three filenames are ours.
         root = self.directory
         try:
             info = root.lstat()
+        except FileNotFoundError:
+            return True
         except OSError:
-            return
+            return False
         if (
             not stat.S_ISDIR(info.st_mode)
             or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
         ):
-            return
+            return True  # Leave a replacement alone.
         for part in self.parts:
             with contextlib.suppress(OSError):
                 part.unlink()
-        with contextlib.suppress(OSError):
-            root.rmdir()
+        return self._remove_directory()
+
+    @property
+    def retired(self) -> pathlib.Path:
+        return self.directory.with_suffix(".retired")
+
+    def _release_claim(self, removed: bool) -> None:
+        """Caller holds the ledger lock and has verified this claim."""
+        claim = _preview_claim(self.folder, self.stem)
+        if removed:
+            claim.unlink()
+        else:
+            # Windows may still have an open handle. Retain the token for the
+            # next sweep, without giving the old process permission to publish.
+            if os.path.lexists(self.retired):
+                raise FileExistsError("retired preview claim already exists")
+            claim.rename(self.retired)
 
     def discard(self) -> bool:
         """Release only this attempt. Return False if another writer took over."""
-        self._discard_parts()
+        removed = self._discard_parts()
         try:
             with _ledger_lock(self.folder, timeout=0):
                 self.check_owner()
-                _preview_claim(self.folder, self.stem).unlink()
+                self._release_claim(removed)
         except PreviewSuperseded:
             return False
         except OSError:
@@ -1255,19 +1283,41 @@ class PreviewStage:
         return True
 
 
+def _read_stage_token(claim: pathlib.Path) -> bytes:
+    if not stat.S_ISREG(claim.lstat().st_mode):
+        raise OSError("unexpected preview claim")
+    with claim.open("rb") as fh:
+        return fh.read(_STAGE_TOKEN_BYTES + 1)
+
+
 def _retire_preview_stage(out_dir, stem: str) -> None:
     """Called under the ledger lock. Recover abandoned parts even after process death."""
     claim = _preview_claim(out_dir, stem)
     try:
-        if not stat.S_ISREG(claim.lstat().st_mode):
-            raise OSError("unexpected preview claim")
-        with claim.open("rb") as fh:
-            token = fh.read(_STAGE_TOKEN_BYTES + 1)
+        token = _read_stage_token(claim)
     except FileNotFoundError:
         return
-    if len(token) == _STAGE_TOKEN_BYTES:
-        PreviewStage(pathlib.Path(out_dir), stem, token)._discard_parts()
-    claim.unlink()
+    if len(token) != _STAGE_TOKEN_BYTES:
+        claim.unlink()
+        return
+    stage = PreviewStage(pathlib.Path(out_dir), stem, token)
+    stage._release_claim(stage._discard_parts())
+
+
+def _reap_retired_preview(path: pathlib.Path, stem: str) -> None:
+    # A filename alone is insufficient. Recompute ownership before touching a directory.
+    with contextlib.suppress(OSError):
+        token = _read_stage_token(path)
+        if len(token) != _STAGE_TOKEN_BYTES:
+            return
+        stage = PreviewStage(path.parent, stem, token)
+        if stage.retired.name != path.name:
+            return
+        try:
+            stage.check_owner()
+        except PreviewSuperseded:
+            if stage._discard_parts():
+                path.unlink()
 
 
 def publish_preview(
@@ -1314,9 +1364,7 @@ def publish_preview(
                 _replace_with_retry(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
             if stage is not None:
                 # Until the last part has moved, a crash must leave the claim for cleanup.
-                with contextlib.suppress(OSError):
-                    stage.directory.rmdir()
-                _preview_claim(out_dir, stem).unlink()
+                stage._release_claim(stage._remove_directory())
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）
@@ -1338,11 +1386,11 @@ def publish_preview(
             raise OSError(
                 f"preview of {stem!r} was published but the stale invalid marker could not be removed: {exc}"
             ) from exc
-    _prune_generations(out_dir, {"seq": seq, "stems": stems})
+    _prune_generations(out_dir, {"seq": seq, "stems": stems}, stem)
     return seq
 
 
-def _prune_generations(out_dir: str, ledger: dict) -> None:
+def _prune_generations(out_dir: str, ledger: dict, stem: str) -> None:
     referenced = {
         int(rec["seq"])
         for rec in ledger["stems"].values()
@@ -1353,6 +1401,9 @@ def _prune_generations(out_dir: str, ledger: dict) -> None:
     except OSError:
         return
     for name in names:
+        if name.startswith(".pv-") and name.endswith(".retired"):
+            _reap_retired_preview(pathlib.Path(out_dir) / name, stem)
+            continue
         n = _generation_number(name)
         if n is None:
             continue
