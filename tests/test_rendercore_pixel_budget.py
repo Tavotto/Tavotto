@@ -44,7 +44,7 @@ def _with_memory(total_bytes: int, code: str) -> str:
         f"os.sysconf = lambda name: {{'SC_PHYS_PAGES': {total_bytes} // 4096, 'SC_PAGE_SIZE': 4096}}.get(name) or _real(name)\n"
         + textwrap.dedent(code)
     )
-    out = subprocess.run([sys.executable, "-c", prog], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([sys.executable, "-c", prog], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 
