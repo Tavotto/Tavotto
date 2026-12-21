@@ -980,7 +980,7 @@ def interpret(
     dropped += d2
     if getattr(entry, "merge", None) is None and (
         recipe_mod.replicate_default(values, hint, fixed or {}) is not None
-        or recipe_mod.row_groups_default(values, fixed or {}) is not None
+        or recipe_mod.row_groups_default(values, hint, fixed or {}) is not None
     ):
         picks = {}  # 几列已按重复测量合并：模型逐列说「都是测量值」不该把它拆回一列一条线
     # 处理规则：只给最终会用到的、夹着文字的数值列；逐条判，一条不合格只丢这一条

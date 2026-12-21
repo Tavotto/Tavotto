@@ -1732,18 +1732,21 @@ def row_groups_columns(s: adf.DataSummary | None) -> tuple[str, tuple[tuple[str,
     grid = [v.nums(c) for c in rest]
     if any(sum(1 for x in row if x is not None and x == x) < 2 for row in zip(*grid)):
         return None
-    if len({u for u in (_unit_of(c, s) for c in rest) if u}) > 1:
+    # 单位看去掉序号之后的组名（`mass_mg · 1` 的单位写在序号前面），与 `replicate_columns` 同一个口径
+    if len({u for u in (_unit_of(c, s) or _unit_of(name) for c, name in members) if u}) > 1:
         return None
     return label, members
 
 
 def row_groups_default(
-    values: adf.DataSummary | None, picks: dict
+    values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> tuple[str, tuple[tuple[str, str], ...]] | None:
-    """此刻该不该按「每行一组」画：`row_groups_columns` 认得出，且用户 / 模型没点名任何列角色（点名了就照点名走原来的规则）。"""
+    """此刻该不该按「每行一组」画：`row_groups_columns` 认得出，且用户 / 模型没点名任何列角色——`picks` 里的、话里点名的（`_hint_picks` 落成横轴 / 纵轴）都算，点名了就照点名走原来的规则。"""
     if values is None or picks.get("replicates") == "off":
         return None
     if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
+        return None
+    if {"x", "y"} & set(_hint_picks(values, hint, {})):
         return None
     return row_groups_columns(values)
 
@@ -5220,7 +5223,7 @@ def _default_candidates_core(
         )
         if as_replicates:
             return as_replicates
-        rows_found = row_groups_default(values, picks)
+        rows_found = row_groups_default(values, hint, picks)
         as_rows = rows_found and _row_group_candidates(
             profile, entry, rows_found, confirmed, values, picks
         )

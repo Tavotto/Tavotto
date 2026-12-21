@@ -103,8 +103,22 @@ def test_a_row_with_fewer_than_two_numbers_is_not_a_group(tmp_path):
 def test_named_roles_keep_the_old_rules(tmp_path):
     rows, merges = sham_tac()
     s = read(book(tmp_path, rows, merges=merges))
-    assert R.row_groups_default(s, {"y": "Sham · 1"}) is None
-    assert R.row_groups_default(s, {}) is not None
+    assert R.row_groups_default(s, None, {"y": "Sham · 1"}) is None
+    assert R.row_groups_default(s, None, {}) is not None
+
+
+def test_a_hint_naming_two_columns_keeps_the_old_rules(tmp_path):
+    rows, merges = sham_tac()
+    s = read(book(tmp_path, rows, merges=merges))
+    assert R.row_groups_default(s, "Sham · 1 vs TAC · 1", {}) is None
+    assert R.row_groups_default(s, "随便画一下", {}) is not None
+
+
+def test_different_units_in_the_group_names_are_not_one_quantity(tmp_path):
+    head = [N, "mass_mg", N, "length_mm", N]
+    rows = [head, ["WT", 1.0, 1.2, 10.0, 11.0], ["KO", 2.0, 2.2, 20.0, 21.0]]
+    s = read(book(tmp_path, rows, merges=["B1:C1", "D1:E1"]))
+    assert R.row_groups_columns(s) is None
 
 
 # =========================================================================== 矩阵
