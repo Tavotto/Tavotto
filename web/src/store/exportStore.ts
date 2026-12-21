@@ -216,6 +216,10 @@ export function aggregateBatch(
     conflicts: [],
     export_dir: [...b.results].reverse().find((j) => j.export_dir)?.export_dir,
     error: b.results.find((j) => j.error)?.error ?? null,
+    // 「文字转为轮廓」是整批同一个选择：每一份都这么要的，汇总也带上，结果块才不把预期的轮廓当意外说一句
+    ...(b.results.length > 0 && b.results.every((j) => j.request?.svg_outline_text === true)
+      ? { request: { svg_outline_text: true } }
+      : {}),
   }
 }
 

@@ -2053,6 +2053,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
+      "svgOutlineText": "SVG 文字转为轮廓",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "tiffHint": "位图 · 无损压缩",
       "title": "导出",

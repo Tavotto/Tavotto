@@ -5775,7 +5775,8 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 existing_only=True,
-                svg_text=True,
+                # 「文字转为轮廓」（ADR 0144 修订）：不要文字版，交 worker 默认的 path 版
+                svg_text=not req.svg_outline_text,
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
                 **({"figure_origin": src.figure_origin} if src.figure_origin is not None else {}),
             )
@@ -5838,7 +5839,7 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 include_svg=wants_svg,
-                with_text_svg=wants_svg,
+                with_text_svg=wants_svg and not req.svg_outline_text,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
                 existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
@@ -6022,7 +6023,10 @@ def _export_produce_original(
 
                     # 同一次命令的「保留文字」成品优先（ADR 0144）；没有（已存快照 / 旧 worker / 它写失败）
                     # 就交 path 基准那份，text_policy 由文件里有没有 <text> 如实记。
-                    delivered = svg_text_source or svg_source
+                    # 用户选了「文字转为轮廓」就只交 path 基准。
+                    delivered = (
+                        svg_source if req.svg_outline_text else (svg_text_source or svg_source)
+                    )
                     tmp.write_bytes(read_frozen(delivered))
                     produced.append(
                         _original_svg_result(tmp, delivered.artifact, delivered.receipt)
@@ -6739,7 +6743,8 @@ def _export_produce_rendercore(
             tmp_dir,
             include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
-            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
+            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats
+            and not job.request.svg_outline_text,
             existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
             or (
                 not _TRANSPARENT_FIGURE.get()

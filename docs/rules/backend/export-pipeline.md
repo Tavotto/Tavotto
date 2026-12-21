@@ -142,7 +142,7 @@ order: 210
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；
     `original` 与 `canvas` 都走既有作业，不另开发布通道。SVG 是矢量格式，PPI 规则不变，文字**默认保留为 `<text>`**（ADR 0144，取代 X03 起的「一律转轮廓」；
-    `scope=original` 的 matplotlib 图走 worker 独立的 `svg.fonttype=none` 一路：export 的 `svg_fonttype` / `svg_text_path` 两个可选字段，
+    请求带 `svg_outline_text: true`（导出开关「SVG 文字转为轮廓」，只认严格 true、只在有 SVG 时生效、进计划身份）时一律交轮廓：RenderCore 用 outlines 策略、不读文字版，原图单格式不要文字版、配对交 path 基准；用户原生 SVG 文件里的 `<text>` 原样保留（ADR 0144 修订 2026-12-21）。`scope=original` 的 matplotlib 图走 worker 独立的 `svg.fonttype=none` 一路：export 的 `svg_fonttype` / `svg_text_path` 两个可选字段，
     path 基准字节与等价证人不动）；
     画布写入与有限产物验证见 `rendercore.md`，不承诺已通过真实 Office 验证。
     Figure 的 PDF/SVG 必须在一个 owner-thread 命令里、一次 overrides 应用下生成，沿用同一页面框、
