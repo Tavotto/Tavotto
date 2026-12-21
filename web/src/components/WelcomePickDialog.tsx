@@ -96,7 +96,8 @@ function Thumb({ item }: { item: WelcomeItem }) {
   const box = 'aspect-[4/3] w-10 shrink-0 rounded-xs ring-1 ring-inset ring-border'
   if (item.kind === 'script')
     return (
-      <span className={cn(box, 'flex items-center justify-center bg-surface-2 text-ink-3')} aria-hidden>
+      // 待生成的脚本：只留一个小的脚本图标，不加圆角矩形底框（宽度与有缩略图的行对齐）
+      <span className="flex aspect-[4/3] w-10 shrink-0 items-center justify-center text-ink-3" aria-hidden>
         <FileCodeCorner size={ICON_SIZE.sm} />
       </span>
     )

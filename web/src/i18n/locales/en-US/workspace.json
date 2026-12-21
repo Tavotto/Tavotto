@@ -984,12 +984,12 @@
     "welcomeMore_other": "and {{count}} more",
     "pendingFigure": "Generated when added",
     "welcomePendingNote": "Selected figures are generated and placed on the canvas when added.",
-    "batchProgress_one": "Generating {{count}} figure, please wait…",
-    "batchProgress_other": "Generating {{count}} figures, please wait…",
+    "batchProgress_one": "Generating {{count}} figure…",
+    "batchProgress_other": "Generating {{count}} figures…",
     "batchProgressDone_one": "{{done}} placed; {{count}} more generating…",
     "batchProgressDone_other": "{{done}} placed; {{count}} more generating…",
     "batchItem": {
-      "queued": "Queued",
+      "queued": "Waiting to generate",
       "running": "Generating…",
       "attention": "Needs attention",
       "failed": "Not generated"
@@ -1496,6 +1496,7 @@
       "installMany": "{{name}} needs {{count}} components to be installed, including {{package}}",
       "needsArgs": "The script needs arguments",
       "fileOpsConfirm": "This script needs to really write files to disk to finish",
+      "fileOpsConfirmNamed": "{{name}} needs to save files in the current project folder to continue generating",
       "folderUnreadable": "The script uses a folder, “{{folder}}”, that this account can’t read; its permissions need repairing",
       "folderAbi": "The script’s own “{{folder}}” folder was installed for Python {{abi}}, which doesn’t match this environment (Python {{current}})",
       "cacheDenied": "This Python environment can’t create folders in {{product}}’s cache, so the script couldn’t run",
