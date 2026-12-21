@@ -373,6 +373,7 @@
     "workerd_unavailable": "El acelerador de renderizado fallaba repetidamente y se desactivó; ahora se usa el renderizado estándar.",
     "non_finite_response": "Esta figura contiene valores que no se pueden calcular (vacíos o infinitos por divisiones entre cero), por lo que no se puede mostrar. Revise los datos.",
     "preview_poisoned": "La vista previa de esta figura no es fiable y se descartó. Vuelva a abrir la figura para dibujarla de nuevo.",
+    "preview_superseded": "Esta vista previa está desactualizada. Se descartó el resultado.",
     "preview_capture_failed": "El script falló al dibujar estas figuras, por lo que no se pudieron capturar.",
     "write_back_disabled": "Este proyecto es de solo lectura, por lo que no se pueden volcar cambios en los archivos originales. Vuelva a activar el volcado en la configuración del proyecto.",
     "write_back_future_props": "Esta figura tiene cambios hechos con una versión más reciente que esta versión no puede volcar. El archivo original no se modificó.",

@@ -373,6 +373,7 @@
     "workerd_unavailable": "L’accelerazione del rendering continuava a non funzionare ed è stata disattivata; ora il rendering avviene in modalità standard.",
     "non_finite_response": "Questa figura contiene valori che non è possibile calcolare (valori vuoti o infiniti dovuti a una divisione per zero), quindi non può essere visualizzata. Controlla i dati.",
     "preview_poisoned": "L’anteprima di questa figura non è affidabile ed è stata scartata. Riapri la figura per ridisegnarla.",
+    "preview_superseded": "Questa anteprima non è più aggiornata. Il risultato è stato ignorato.",
     "preview_capture_failed": "Lo script ha generato un errore durante il disegno di queste figure, quindi non è stato possibile acquisirle.",
     "write_back_disabled": "Questo progetto è di sola lettura, quindi non è possibile riportare le modifiche nei file originali. Riattiva la scrittura nelle impostazioni del progetto.",
     "write_back_future_props": "Questa figura contiene modifiche fatte con una versione più recente, che questa versione non può riportare nel file originale. Il file originale è invariato.",

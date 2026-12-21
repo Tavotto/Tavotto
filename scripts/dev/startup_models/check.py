@@ -381,6 +381,27 @@ def cases():
     ]:
         yield "PreviewIsolation", tag, base | change, inv, "Settled", result
     base = dict(
+        PrivateFiles=True,
+        CompareClaim=True,
+        OwnClear=True,
+        CheckRead=True,
+        Reap=True,
+        Fence=True,
+        Finish=True,
+    )
+    inv = "StillPrivate KeepClaim OnlyCurrent InlineMatches Clean Winner"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("shared-parts", dict(PrivateFiles=False), "StillPrivate"),
+        ("publish-after-replacement", dict(CompareClaim=False), "OnlyCurrent"),
+        ("cancel-next-owner", dict(OwnClear=False), "KeepClaim"),
+        ("read-latest-by-name", dict(CheckRead=False), "InlineMatches"),
+        ("forget-dead-writer", dict(Reap=False), "Clean"),
+        ("late-file-after-takeover", dict(Fence=False), "Clean"),
+        ("response-never-finishes", dict(Finish=False), "Settled"),
+    ]:
+        yield "PreviewStaging", tag, base | change, inv, "Settled", result
+    base = dict(
         HeaderDeadline=True,
         BodyDeadline=True,
         StopAtTwo=True,

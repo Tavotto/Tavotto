@@ -322,6 +322,16 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 runtimeasset 物化，全经 `figcapture.usable_preview_path` / 各 worker 的 `svg_path`）——
 **进程内内存标记对读方无效**，每一条保证都必须是读方能观测到的东西。
 
+**同名预览的并发准备**（`PreviewStage`）。同一输出目录、同一 stem 的顺序以取得准备资格为准，
+不比较墙钟、文件时间或不同会话的帧号。画图前在账本锁内换掉上一轮资格，为本次的 SVG、清单和数据说明
+创建独占目录。绘制期间不持锁，也不重新创建目录。新请求可以收回上一轮未完成的目录，取消时只清理本次的
+三个文件，删除资格前必须再次核对归属。下次准备会回收中断进程留下的临时件。已发布的整套预览在下一次
+成功提交前仍可读取。入口已备齐独立产物时（例如原生 R），提交时在同一把锁内取得资格。
+
+发布前核对资格与三个文件的归属。返回内联 SVG 前核对当前指针的序号及本次清单，防止另一个会话或重入
+绘制抢先更新后回传错配内容。`preview_superseded` 表示本请求已失效，v1 保留请求标识且禁止重试，
+它不作废后继者的预览，也不属于 `preview_poisoned` 那类致命会话错误。
+
 **同代发布**（`figcapture.publish_preview`）：每次发布写一个**不可变**的 `.gen-<序号>/<stem>.svg|json`，
 账本 `.preview-ledger` 里该 stem 的记录（`seq` / `svg_bytes` / `capabilities`）就是**指针**，也是完成描述符；
 切换它（一次 `os.replace`）是唯一提交点。要 SVG + manifest 成对的读方用 `usable_preview_generation`
@@ -356,10 +366,10 @@ native 另带 `figure_facts`（逐图 `state` / `generation` / `capabilities` / 
 
 ### 保留的兜底层级（P01b）
 
-原子指针之后，发布路径不再产生「新旧错配」，下面几级只在遗留路径上可达，代码保留（`mark_preview_invalid` /
-`poison_preview_dir` / `PreviewPoisoned` 仍被父进程三条控制面识别）：
+发布前失败保留上一版。逐图捕获失败必须隐藏归属于本次的旧预览。若无法安全摘除指针，
+按下列层级处理。被新请求取代的绘制不进入这些兜底路径。
 
-1. **磁盘失效标记**（`.<stem>.preview-invalid`，`mark_preview_invalid` 返回是否写成，**不许吞**）：读方回「无预览」。
+1. **磁盘失效标记**（`.<stem>.preview-invalid`，`hide_failed_preview` 或显式 `mark_preview_invalid` 必须检查返回值）：读方回「无预览」。
 2. **会话作废**：`PreviewPoisoned`（`protocol_code = preview_poisoned`，非 retryable，build 里也不归 `script_error`）。
    父进程在**三条控制面**上同样处理：Python 池 `_error_of` 与 workerd `_to_worker_error`
    （`preview_poisoned ∈ _FATAL_CODES`）判死会话、下一次 `get()` 重建；native `_request` 把传输标 `poison`

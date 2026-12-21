@@ -1769,7 +1769,7 @@ class LiveFigureSession:
 
         否则账本读不出来、磁盘满这类错误会把每一张健康的图都逐张标成失败。
         """
-        if isinstance(exc, figcapture.PreviewLedgerUnreadable):
+        if isinstance(exc, (figcapture.PreviewLedgerUnreadable, figcapture.PreviewSuperseded)):
             raise exc
         if isinstance(exc, OSError) and getattr(exc, "filename", None) is not None:
             try:
@@ -2005,14 +2005,27 @@ class LiveFigureSession:
 
     @manifest_mod.preview_font_paths()
     def _stage_preview(self, stem, timings=None, preview_dpi=None, preview=None):
-        """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, svg_part, man_part, svg_bytes)`。
+        """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, stage, svg_bytes)`。
 
         与发布（`_publish_staged`）分成两段是 P08a 逐图隔离的边界：这一段抛出的是「这张图画不出来」
         （Agg-only 的 Artist、不支持的后端……），属于**这张图**的事实，`instrument_all` 把它隔离在这张图上；
         发布段抛出的是产物目录 / 账本的问题，不属于任何一张图，照旧整批失败。
         """
-        state = self.states[stem]
         self.out_dir.mkdir(parents=True, exist_ok=True)
+        with self.real_output():
+            stage = figcapture.PreviewStage.begin(self.out_dir, stem)
+        try:
+            return self._draw_preview(stage, timings, preview_dpi, preview)
+        except BaseException as exc:
+            with self.real_output():
+                owned = stage.discard()
+            if not owned and isinstance(exc, Exception):
+                raise figcapture.PreviewSuperseded() from exc
+            raise
+
+    def _draw_preview(self, stage, timings, preview_dpi, preview):
+        stem = stage.stem
+        state = self.states[stem]
         t0 = time.perf_counter()
         paint = _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext()
         with paint as frame_paint:
@@ -2045,9 +2058,7 @@ class LiveFigureSession:
         # **先写临时文件，成功了才发布**（P01b，EX12）：直接开正式 `<stem>.svg` 写，
         # 画到一半抛了就留下半份 XML——既被当成「这张图完成了」，也覆盖了上一版
         # 有效预览。临时名不以 `.svg` 结尾，任何按后缀找预览的人都看不到它。
-        svg_part = self.out_dir / f".{stem}.svg.part"
-        man_part = self.out_dir / f".{stem}.json.part"
-        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
+        svg_part, man_part, meaning_part = stage.parts
         dpi = preview_dpi or self.preview_dpi
 
         def _save(_plan) -> int:
@@ -2063,18 +2074,14 @@ class LiveFigureSession:
 
         # `preview_plan_ms` / `canvas_draw_ms` 由 `save_preview_svg` 自己填——
         # 只有它知道那两段各自从哪到哪（升档时 savefig 跑两遍）。
-        try:
-            with (
-                manifest_mod.output_layers(state, "svg"),
-                manifest_mod.capture_preview_manifest(state, stem) as measured,
-            ):
-                plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
-                # Rasterization has been restored before reading semantic fields.
-                t2 = time.perf_counter()
-                man = measured()
-        except BaseException:
-            self._discard_parts(svg_part, man_part)
-            raise
+        with (
+            manifest_mod.output_layers(state, "svg"),
+            manifest_mod.capture_preview_manifest(state, stem) as measured,
+        ):
+            plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
+            # Rasterization has been restored before reading semantic fields.
+            t2 = time.perf_counter()
+            man = measured()
         self._stage_data_meaning(state, man, meaning_part)
         if timings is not None:
             # 保留 manifest_ms 的既有语义（准备 + 最终 SVG 几何，包括作用域退出）；
@@ -2101,14 +2108,10 @@ class LiveFigureSession:
                     estimated_nodes=plan.estimated_nodes,
                 )
             )
-        try:
-            man_part.write_text(
-                json.dumps(man, ensure_ascii=False, default=_json_default), encoding="utf-8"
-            )
-            return man, svg_part, man_part, svg_part.stat().st_size
-        except BaseException:
-            self._discard_parts(svg_part, man_part, meaning_part)
-            raise
+        man_part.write_text(
+            json.dumps(man, ensure_ascii=False, default=_json_default), encoding="utf-8"
+        )
+        return man, stage, svg_part.stat().st_size
 
     @staticmethod
     def _stage_data_meaning(state, man, part: Path) -> None:
@@ -2136,10 +2139,12 @@ class LiveFigureSession:
         账本里的指针一次切换就是提交点；任何一步失败（含账本存在但读不出来）上一版预览与它的完成记录
         原封不动，这里只清掉自己的临时件。
         """
-        man, svg_part, man_part, svg_bytes = staged
-        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
-        extra = {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
+        man, stage, svg_bytes = staged
+        svg_part, man_part, meaning_part = stage.parts
         try:
+            extra = (
+                {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
+            )
             with self.real_output():
                 seq = figcapture.publish_preview(
                     self.out_dir,
@@ -2149,21 +2154,15 @@ class LiveFigureSession:
                     svg_bytes,
                     capabilities=PREVIEW_CAPABILITIES,
                     extra_parts=extra,
+                    stage=stage,
                 )
         except BaseException:
-            self._discard_parts(svg_part, man_part, meaning_part)
+            with self.real_output():
+                stage.discard()
             raise
         self._preview_sequences[stem] = seq
         self._manifest_cache[stem] = man
         return man
-
-    @staticmethod
-    def _discard_parts(*parts: Path) -> None:
-        for part in parts:
-            try:
-                part.unlink()
-            except OSError:
-                pass
 
     def manifest(self, stem: str) -> dict:
         return self._manifest_cache[stem]
@@ -2228,8 +2227,8 @@ class LiveFigureSession:
         `inline_svg=True` 时响应里**多带一份 SVG 文本**。为什么要它：SVG 与
         manifest 必须成对——另一个标签页（或同一文件的另一个变体）的渲染插进来
         之后，第二跳 GET 拿到的磁盘 SVG 已经是别人的了，而 manifest 是这次的，
-        画布上就出现「框选命中的元素和看到的图对不上」。会话串行执行，在这里
-        把刚写完的那份读回来天然原子。
+        画布上就出现「框选命中的元素和看到的图对不上」。同一会话串行执行，另一会话仍可能
+        抢先发布。只接受本次提交的序号，再按这一代的不可变路径读 SVG。
 
         **超过硬闸时不读**（ADR 0022 不变量 3）。判据吃的是 `stat().st_size`，
         因为「先 read 126 MB 再说太大」根本不算保护：实测那一读加上两次
@@ -2276,9 +2275,16 @@ class LiveFigureSession:
         if inline_svg and verdict["mode"] != previewbudget.MODE_RASTER:
             # 读回磁盘那一份而不是另存一个内存缓冲：调用方拿到的与刚发布的那一代
             # `<stem>.svg` 逐字节相同，排障时不必怀疑「是不是两份」
-            result["svg"] = Path(
-                figcapture.usable_preview_path(self.out_dir, stem, ".svg")
-            ).read_text(encoding="utf-8")
+            generation = figcapture.usable_preview_generation(self.out_dir, stem)
+            if generation is None:
+                raise FileNotFoundError("published preview is unavailable")
+            # A reentrant draw may also have replaced this session's own cache.
+            if (
+                generation[0] != self._preview_sequences.get(stem)
+                or self._manifest_cache.get(stem) is not result["manifest"]
+            ):
+                raise figcapture.PreviewSuperseded()
+            result["svg"] = Path(generation[1]).read_text(encoding="utf-8")
         return result
 
     def do_render_png(self, stem: str, width: int) -> dict:

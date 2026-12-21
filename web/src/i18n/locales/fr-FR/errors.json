@@ -373,6 +373,7 @@
     "workerd_unavailable": "L’accélération du rendu échouait de façon répétée et a été désactivée ; le rendu utilise désormais la méthode standard.",
     "non_finite_response": "Cette figure contient des valeurs impossibles à calculer (valeurs vides, ou infini dû à une division par zéro) ; elle ne peut donc pas être affichée. Vérifiez les données.",
     "preview_poisoned": "L’aperçu de cette figure n’est pas fiable et a été abandonné. Rouvrez la figure pour la redessiner.",
+    "preview_superseded": "Cet aperçu est obsolète. Le résultat a été ignoré.",
     "preview_capture_failed": "Le script a échoué lors du tracé de ces figures ; elles n’ont donc pas pu être capturées.",
     "write_back_disabled": "Ce projet est en lecture seule ; les modifications ne peuvent donc pas être reportées dans les fichiers d’origine. Réactivez le report dans les réglages du projet.",
     "write_back_future_props": "Cette figure comporte des modifications effectuées avec une version plus récente, que cette version ne peut pas reporter. Le fichier d’origine n’a pas été modifié.",

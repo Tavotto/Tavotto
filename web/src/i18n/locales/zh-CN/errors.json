@@ -374,6 +374,7 @@
     "workerd_unavailable": "加速渲染反复出问题，已经改用普通方式渲染。",
     "non_finite_response": "这张图里有无法计算的数值（空值或除以零得到的无穷大），无法显示。请检查数据。",
     "preview_poisoned": "这张图的预览不可靠，已经作废。重新打开这张图就会重画。",
+    "preview_superseded": "这次预览已失效，结果未应用。",
     "preview_capture_failed": "绘制这些图时脚本发生错误，未能捕获。",
     "write_back_disabled": "项目是只读的：无法写回原始文件。可在项目设置里恢复可写。",
     "write_back_future_props": "这张图里有用更新版本做的修改，这一版写不回去，原文件没动。",

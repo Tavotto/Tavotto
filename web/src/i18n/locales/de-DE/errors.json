@@ -373,6 +373,7 @@
     "workerd_unavailable": "Die Rendering-Beschleunigung ist wiederholt ausgefallen und wurde deaktiviert; es wird jetzt auf die übliche Weise gerendert.",
     "non_finite_response": "Diese Abbildung enthält Werte, die sich nicht berechnen lassen (leere Werte oder durch Division durch null entstandene Unendlichkeit), daher kann sie nicht angezeigt werden. Prüfen Sie die Daten.",
     "preview_poisoned": "Die Vorschau dieser Abbildung ist nicht zuverlässig und wurde verworfen. Öffnen Sie die Abbildung erneut, um sie neu zu zeichnen.",
+    "preview_superseded": "Diese Vorschau ist veraltet. Das Ergebnis wurde verworfen.",
     "preview_capture_failed": "Beim Zeichnen dieser Abbildungen ist im Skript ein Fehler aufgetreten, daher konnten sie nicht erfasst werden.",
     "write_back_disabled": "Dieses Projekt ist schreibgeschützt, daher kann nicht in Originaldateien zurückgeschrieben werden. Aktivieren Sie das Zurückschreiben in den Projekteinstellungen wieder.",
     "write_back_future_props": "Diese Abbildung enthält Änderungen aus einer neueren Version, die diese Version nicht zurückschreiben kann. Die Originaldatei bleibt unverändert.",

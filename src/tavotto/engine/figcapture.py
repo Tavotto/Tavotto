@@ -236,6 +236,8 @@ __all__ = [
     "DATA_MEANING_SUFFIX",
     "open_preview_pair",
     "PreviewLedgerUnreadable",
+    "PreviewStage",
+    "PreviewSuperseded",
     "published_preview_stems",
     "CapturedFigureDescriptor",
     "build_descriptor",
@@ -1013,8 +1015,8 @@ DESCRIPTOR_VERSION = 2
 #: `runcli`；两边都 import 这一个模块，不各写一份格式。
 #:
 #: **文件名不能撞用户 stem**：stem 来自 `savefig("published.png")` 这类脚本自己起的名字
-#: （可以以点开头），引擎写进同一目录的名字只有 `<stem>.svg` / `<stem>.json` /
-#: `.<stem>.svg.part` / `.<stem>.json.part` / `.<stem>.<ext>.prev.part`。账本取一个
+#: （可以以点开头）。临时目录用 `.pv-<摘要>`，准备凭据用 `.<stem>.claim.part`。
+#: SVG、清单和数据说明在私有目录中写好，再移入代目录。账本取一个
 #: **不带任何扩展名**的点名——它不以 `.svg` / `.json` / `.part` 结尾，上面任何一个
 #: 形态都不可能等于它（`published.json` 就曾被 stem=`published` 的 manifest 撞上）。
 #: 它也不是图：任何按 `.svg` / `.json` 后缀枚举目录的人都看不见它。
@@ -1152,8 +1154,131 @@ def _rollback_generation(out_dir: str, seq: int, gen: str) -> None:
         shutil.rmtree(gen, ignore_errors=True)
 
 
+class PreviewSuperseded(RuntimeError):
+    """Another request owns this preview. Never retry by publishing its files."""
+
+    protocol_code = "preview_superseded"
+
+    def __init__(self):
+        super().__init__("这次预览已失效，结果未应用。")
+
+
+_STAGE_TOKEN_BYTES = 12
+
+
+def _preview_claim(out_dir, stem: str) -> pathlib.Path:
+    return pathlib.Path(out_dir) / f".{stem}.claim.part"
+
+
+@dataclasses.dataclass(frozen=True)
+class PreviewStage:
+    """Private files for one draw. The short-lived claim orders writers across processes."""
+
+    folder: pathlib.Path
+    stem: str
+    token: bytes
+
+    @property
+    def directory(self) -> pathlib.Path:
+        # Never recreate this directory during drawing. A superseded process
+        # that resumes after cleanup can no longer leave new orphan files.
+        key = hashlib.sha256(os.fsencode(self.stem) + self.token).hexdigest()[:24]
+        return self.folder / f".pv-{key}"
+
+    @property
+    def parts(self) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+        root = self.directory
+        return root / "f.svg.part", root / "f.json.part", root / f"f{DATA_MEANING_SUFFIX}.part"
+
+    @classmethod
+    def begin(cls, out_dir, stem: str):
+        stage = cls(pathlib.Path(out_dir), stem, os.urandom(_STAGE_TOKEN_BYTES))
+        claim = _preview_claim(out_dir, stem)
+        try:
+            with _ledger_lock(out_dir):
+                _retire_preview_stage(out_dir, stem)
+                handle = claim.open("xb")
+                try:
+                    with handle as fh:
+                        if fh.write(stage.token) != len(stage.token):
+                            raise OSError("incomplete preview claim")
+                    stage.directory.mkdir(mode=0o700)
+                except BaseException:
+                    with contextlib.suppress(OSError):
+                        claim.unlink()
+                    raise
+        except OSError as exc:
+            # Even a lock timeout without a filename is a session storage error.
+            raise OSError(exc.errno, "cannot reserve preview", os.fspath(claim)) from exc
+        return stage
+
+    def check_owner(self) -> None:
+        """Must hold the ledger lock through the subsequent publication."""
+        try:
+            with _preview_claim(self.folder, self.stem).open("rb") as fh:
+                if fh.read(_STAGE_TOKEN_BYTES + 1) != self.token:
+                    raise PreviewSuperseded()
+        except FileNotFoundError as exc:
+            raise PreviewSuperseded() from exc
+
+    def _discard_parts(self) -> None:
+        # A stored claim is not authority to follow a link or recursively
+        # remove an unknown directory. Only our three filenames are ours.
+        root = self.directory
+        try:
+            info = root.lstat()
+        except OSError:
+            return
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return
+        for part in self.parts:
+            with contextlib.suppress(OSError):
+                part.unlink()
+        with contextlib.suppress(OSError):
+            root.rmdir()
+
+    def discard(self) -> bool:
+        """Release only this attempt. Return False if another writer took over."""
+        self._discard_parts()
+        try:
+            with _ledger_lock(self.folder, timeout=0):
+                self.check_owner()
+                _preview_claim(self.folder, self.stem).unlink()
+        except PreviewSuperseded:
+            return False
+        except OSError:
+            pass  # No second wait on a busy lock. The next writer retires the claim.
+        return True
+
+
+def _retire_preview_stage(out_dir, stem: str) -> None:
+    """Called under the ledger lock. Recover abandoned parts even after process death."""
+    claim = _preview_claim(out_dir, stem)
+    try:
+        if not stat.S_ISREG(claim.lstat().st_mode):
+            raise OSError("unexpected preview claim")
+        with claim.open("rb") as fh:
+            token = fh.read(_STAGE_TOKEN_BYTES + 1)
+    except FileNotFoundError:
+        return
+    if len(token) == _STAGE_TOKEN_BYTES:
+        PreviewStage(pathlib.Path(out_dir), stem, token)._discard_parts()
+    claim.unlink()
+
+
 def publish_preview(
-    out_dir, stem: str, svg_part, man_part, svg_bytes: int, capabilities=(), extra_parts=None
+    out_dir,
+    stem: str,
+    svg_part,
+    man_part,
+    svg_bytes: int,
+    capabilities=(),
+    extra_parts=None,
+    *,
+    stage: PreviewStage | None = None,
 ) -> int:
     """把已写完的临时 SVG / manifest 发布成 `stem` 的新一代，返回发布序号（单调递增）。
 
@@ -1167,6 +1292,18 @@ def publish_preview(
     """
     out_dir = os.fspath(out_dir)
     with _ledger_lock(out_dir):
+        if stage is not None:
+            if (
+                stage.folder != pathlib.Path(out_dir)
+                or stage.stem != stem
+                or stage.parts[:2] != (svg_part, man_part)
+                or (extra_parts and extra_parts != {DATA_MEANING_SUFFIX: stage.parts[2]})
+            ):
+                raise ValueError("mismatched preview stage")
+            stage.check_owner()
+        else:
+            # Immediate publishers (e.g. a prepared R result) take their turn here.
+            _retire_preview_stage(out_dir, stem)
         ledger = _load_preview_ledger(out_dir) or {"seq": 0, "stems": {}}
         seq, gen = _reserve_generation(out_dir, ledger["seq"])
         try:
@@ -1174,6 +1311,11 @@ def publish_preview(
             _replace_with_retry(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
             for suffix, part in (extra_parts or {}).items():
                 _replace_with_retry(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
+            if stage is not None:
+                # Until the last part has moved, a crash must leave the claim for cleanup.
+                with contextlib.suppress(OSError):
+                    stage.directory.rmdir()
+                _preview_claim(out_dir, stem).unlink()
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）

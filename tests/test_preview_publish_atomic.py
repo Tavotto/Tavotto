@@ -211,6 +211,83 @@ with tempfile.TemporaryDirectory() as tmp:
         out["generation"] = figcapture.usable_preview_generation(tmp, "fig")
         out["published"] = sorted(figcapture.published_preview_stems(tmp))
         out["keep_wellformed"] = wellformed(usable(tmp, "keep", ".svg"))
+    elif scenario.startswith("superseded_between_publish_and_inline_read"):
+        sess.add_figure("fig", good("initial"), figcapture.SOURCE_SAVEFIG)
+        sess.instrument_all()
+        other = LiveFigureSession(tmp, preview_dpi=72)
+        other.add_figure("fig", good("NEW-late"), figcapture.SOURCE_SAVEFIG)
+        render = sess.render
+        def swap(*args, **kwargs):
+            old = render(*args, **kwargs)
+            if scenario.endswith("_reentrant"):
+                sess.states["fig"].fig.axes[0].set_title("NEW-late")
+                render("fig")
+            else:
+                other.instrument_all()
+            return old
+
+        sess.render = swap
+        sess.states["fig"].fig.axes[0].set_title("OLD-inline")
+        if scenario.endswith("_wire"):
+            import wireproto
+            req = {"protocol_version": 1, "request_id": "old", "cmd": "render",
+                   "stem": "fig", "worker_generation": 4, "render_revision": 11,
+                   "payload": {"inline_svg": True}}
+            reply = wireproto.respond(wireproto.V1Handler(sess), req)
+            err = reply.get("error", {})
+            out["response"] = [reply["ok"], err.get("code"), err.get("retryable"),
+                               reply["request_id"], reply["worker_generation"], reply["render_revision"]]
+        else:
+            try:
+                result = sess.do_render("fig", [], inline_svg=True)
+                out["response"] = [
+                    next(f["value"] for e in result["manifest"]["elements"] if e["role"] == "title"
+                         for f in e["editable"] if f["prop"] == "text"),
+                    "NEW-late" in result["svg"],
+                ]
+            except Exception as exc:
+                out["response"] = type(exc).__name__
+        seq, svg, js = figcapture.usable_preview_generation(tmp, "fig")
+        out["committed"] = [seq, "NEW-late" in Path(svg).read_text(encoding="utf-8"),
+                            "NEW-late" in Path(js).read_text(encoding="utf-8")]
+        out["parts"] = facts(tmp)["parts"]
+    elif scenario.startswith("staged_competitors_"):
+        # Two requests for the same output directory and stem. Both renders
+        # finish successfully; force both possible publication orders.
+        sess.add_figure("fig", good("baseline"), figcapture.SOURCE_SAVEFIG)
+        sess.instrument_all()
+        other = LiveFigureSession(tmp, preview_dpi=72)
+        other.add_figure("fig", good("last-good"), figcapture.SOURCE_SAVEFIG)
+        other.instrument_all()
+        figcapture.data_meaning_payload = lambda state, man: {
+            "title": state.fig.axes[0].get_title()
+        }
+        def observe():
+            seq, svg, js = figcapture.usable_preview_generation(tmp, "fig")
+            content = Path(svg).read_text(encoding="utf-8")
+            data = json.loads(Path(js).read_bytes())
+            text = next(f["value"] for e in data["elements"] if e["role"] == "title"
+                        for f in e["editable"] if f["prop"] == "text")
+            side = Path(svg).with_name("fig" + figcapture.DATA_MEANING_SUFFIX)
+            return [seq, text, text in content,
+                    json.loads(side.read_bytes())["title"] if side.exists() else None]
+
+        out["prior"] = observe()
+        sess.states["fig"].fig.axes[0].set_title("OLD-result")
+        other.states["fig"].fig.axes[0].set_title("NEW-winner-longer")
+        tasks = [("old", sess, sess._stage_preview("fig")),
+                 ("new", other, other._stage_preview("fig"))]
+        if scenario.endswith("new_first"):
+            tasks.reverse()
+        for who, owner, pending in tasks:
+            try:
+                owner._publish_staged("fig", pending)
+                out[who] = "ok"
+            except Exception as exc:
+                out[who] = type(exc).__name__
+            out["after_" + who] = observe()
+        out["parts"] = facts(tmp)["parts"]
+
     elif scenario.startswith("competing_failure_"):
         # Delay a failed capture at each boundary where a replacement can land.
         from contextlib import contextmanager
@@ -594,6 +671,31 @@ def test_a_figure_that_fails_this_run_does_not_show_last_runs_preview():
     assert r["generation"] is None
     assert r["published"] == ["keep", "keep2"], r
     assert r["keep_wellformed"] is True
+
+
+@needs_mpl
+@pytest.mark.parametrize("variant", ["", "_reentrant", "_wire"])
+def test_a_new_publish_between_commit_and_inline_read_cannot_mix_responses(variant):
+    r = _drive("superseded_between_publish_and_inline_read" + variant)
+    assert r["committed"] == [3, True, True]
+    if variant == "_wire":
+        assert r["response"] == [False, "preview_superseded", False, "old", 4, 11], r
+    else:
+        assert r["response"] == "PreviewSuperseded", r
+    assert r["parts"] == []
+
+
+@needs_mpl
+@pytest.mark.parametrize("order", ["old_first", "new_first"])
+def test_last_staged_request_owns_the_svg_manifest_and_sidecar(order):
+    r = _drive("staged_competitors_" + order)
+    assert r["prior"][:3] == [2, "last-good", True]
+    assert r["new"] == "ok", r
+    assert r["old"] == "PreviewSuperseded", r
+    expected = [3, "NEW-winner-longer", True, "NEW-winner-longer"]
+    assert r["after_new"] == expected
+    assert r["after_old"] == (r["prior"] if order == "old_first" else expected)
+    assert r["parts"] == []
 
 
 @needs_mpl
@@ -1525,6 +1627,127 @@ def _spawn_holder(out_dir):
     )
     assert proc.stdout.readline().strip() == "locked", "持锁子进程没拿到锁"
     return proc
+
+
+def test_a_partial_claim_write_fails_closed_without_leaving_parts(tmp_path, monkeypatch):
+    original = _publish(tmp_path, "fig", svg=b"fresh")
+    target = figcapture._preview_claim(tmp_path, "fig")
+    real_open = Path.open
+
+    @contextmanager
+    def short_write(path, *args, **kwargs):
+        with real_open(path, *args, **kwargs) as fh:
+            if path == target and args == ("xb",):
+                fh.write(b"x")
+                raise OSError(28, "disk full", str(path))
+            yield fh
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", short_write)
+        with pytest.raises(OSError, match="cannot reserve preview") as error:
+            figcapture.PreviewStage.begin(tmp_path, "fig")
+        assert error.value.filename == str(target)
+    assert figcapture.usable_preview_generation(tmp_path, "fig")[0] == original
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_a_cancelled_writer_cannot_consume_the_new_claim_or_sidecar(tmp_path):
+    old = figcapture.PreviewStage.begin(tmp_path, "fig")
+    for part in old.parts:
+        part.write_bytes(b"old")
+    current = figcapture.PreviewStage.begin(tmp_path, "fig")
+    for part in current.parts:
+        part.write_bytes(b"next")
+    assert not old.discard()
+    assert not any(part.exists() for part in old.parts)
+    svg, man, data = current.parts
+    assert all(p.read_bytes() == b"next" for p in current.parts)
+    stolen = tmp_path / "different.data"
+    stolen.write_bytes(b"unrelated")
+    suffix = figcapture.DATA_MEANING_SUFFIX
+    with pytest.raises(ValueError, match="mismatched preview stage"):
+        figcapture.publish_preview(
+            tmp_path, "fig", svg, man, 4, extra_parts={suffix: stolen}, stage=current
+        )
+    assert stolen.read_bytes() == b"unrelated"
+    assert (
+        figcapture.publish_preview(
+            tmp_path, "fig", svg, man, 4, extra_parts={suffix: data}, stage=current
+        )
+        == 1
+    )
+    assert not list(tmp_path.rglob("*.part"))
+    assert not list(tmp_path.glob(".pv-*"))
+    assert Path(figcapture.usable_preview_path(tmp_path, "fig", suffix)).read_bytes() == b"next"
+
+
+def test_interrupted_draw_retires_only_its_own_parts_on_next_request(tmp_path):
+    import sys  # noqa: PLC0415
+
+    original = _publish(tmp_path, "fig", svg=b"previous")
+    sibling = figcapture.PreviewStage.begin(tmp_path, "sibling")
+    for part in sibling.parts:
+        part.write_bytes(b"other")
+    unknown = tmp_path / "unrelated.svg.part"
+    unknown.write_bytes(b"leave this alone")
+    child = """
+import os, sys
+from tavotto.engine import figcapture
+stage = figcapture.PreviewStage.begin(sys.argv[1], "fig")
+for part in stage.parts:
+    part.write_bytes(b"interrupted")
+os._exit(41)
+"""
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", child, str(tmp_path)],
+        env={**os.environ, "PYTHONPATH": str(Path(ENGINE_DIR).parents[1])},
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 41
+    leftovers = [p for p in tmp_path.rglob("*.part") if p.read_bytes() == b"interrupted"]
+    assert len(leftovers) == 3
+    fresh = figcapture.PreviewStage.begin(tmp_path, "fig")
+    try:
+        assert figcapture.usable_preview_generation(tmp_path, "fig")[0] == original
+        assert not any(p.exists() for p in leftovers)
+        assert all(p.read_bytes() == b"other" for p in sibling.parts)
+        assert unknown.read_bytes() == b"leave this alone"
+    finally:
+        fresh.discard()
+        sibling.discard()
+    assert set(tmp_path.rglob("*.part")) == {unknown}
+    assert not list(tmp_path.glob(".pv-*"))
+
+
+def test_cancelled_process_cannot_leave_new_parts_after_the_next_owner_started(tmp_path):
+    import sys  # noqa: PLC0415
+
+    original = _publish(tmp_path, "fig", svg=b"previous")
+    child = """
+import os, sys
+from tavotto.engine import figcapture
+stage = figcapture.PreviewStage.begin(sys.argv[1], "fig")
+next_stage = figcapture.PreviewStage.begin(sys.argv[1], "fig")
+# An old draw that was still computing now attempts its first output.
+try:
+    stage.parts[0].write_bytes(b"late")
+except FileNotFoundError:
+    pass
+os._exit(42)
+"""
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", child, str(tmp_path)],
+        env={**os.environ, "PYTHONPATH": str(Path(ENGINE_DIR).parents[1])},
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 42
+    fresh = figcapture.PreviewStage.begin(tmp_path, "fig")
+    fresh.discard()
+    assert figcapture.usable_preview_generation(tmp_path, "fig")[0] == original
+    assert not list(tmp_path.rglob("*.part"))
+    assert not list(tmp_path.glob(".pv-*"))
 
 
 def test_the_ledger_lock_excludes_another_process(tmp_path):

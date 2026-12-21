@@ -5496,6 +5496,7 @@ export default interface Resources {
       "prepare_target_exists": "项目中已存在同名的整理结果，请先重命名或删除旧文件。",
       "preview_capture_failed": "绘制这些图时脚本发生错误，未能捕获。",
       "preview_poisoned": "这张图的预览不可靠，已经作废。重新打开这张图就会重画。",
+      "preview_superseded": "这次预览已失效，结果未应用。",
       "probe_in_progress": "该脚本的一次运行正在进行：{{script}}",
       "profile_bad_data": "配置内容应为对象。",
       "profile_bad_format": "这不是 Tavotto 导出的配置文件",
