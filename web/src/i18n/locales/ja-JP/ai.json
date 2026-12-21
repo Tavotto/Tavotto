@@ -1135,7 +1135,11 @@
       "recommended": "推奨",
       "confirm": "確定",
       "usePalette": "配色を {{name}}（{{colors}}）に変更",
-      "useColormap": "カラーバーのカラーマップを {{name}} に変更"
+      "useColormap": "カラーバーのカラーマップを {{name}} に変更",
+      "tuneSample": "字",
+      "tuneDown": "小さく",
+      "tuneUp": "大きく",
+      "sketch": { "linear": "線形", "log": "対数", "data": "生データ" }
     },
     "sourceDiffers": {
       "title": "図のファイルがスクリプトの出力と異なります",

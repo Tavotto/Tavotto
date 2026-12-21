@@ -75,20 +75,62 @@ function svgImageSource(svg: string, w: number, h: number): string | null {
  * 在 CI 上量到过：同一个素材图，前一个节点画上了、下一个节点只剩文字）。`decode()` 等到
  * 真的能画；不支持或解码失败就照旧交出去，由画完之后的「白画了」判据兜底。
  */
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+function loadImage(src: string, timeout = IMAGE_TIMEOUT_MS): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image()
-    const timer = window.setTimeout(() => resolve(null), IMAGE_TIMEOUT_MS)
+    const finish = (result: HTMLImageElement | null) => {
+      window.clearTimeout(timer)
+      img.onload = img.onerror = null
+      resolve(result)
+    }
+    // onload 以后 decode 也可能悬挂，整个过程共用同一个上限。
+    const timer = window.setTimeout(() => finish(null), timeout)
     img.onload = () => {
-      window.clearTimeout(timer)
-      void (img.decode ? img.decode() : Promise.resolve()).catch(() => undefined).then(() => resolve(img))
+      void (img.decode ? img.decode() : Promise.resolve()).catch(() => undefined).then(() => finish(img))
     }
-    img.onerror = () => {
-      window.clearTimeout(timer)
-      resolve(null)
-    }
+    img.onerror = () => finish(null)
     img.src = src
   })
+}
+
+type LayerImage = { img: HTMLImageElement | ImageBitmap; release?: () => void }
+
+async function loadObjectImage(url: string, timeout = IMAGE_TIMEOUT_MS): Promise<LayerImage | null> {
+  let img: HTMLImageElement | null = null
+  const release = () => URL.revokeObjectURL(url)
+  try {
+    img = await loadImage(url, timeout)
+    return img ? { img, release } : null
+  } finally {
+    if (!img) release()
+  }
+}
+
+// 时间线每次切换都可能有新的一版。直接解码冻结的 PNG，画完即可释放，
+// 不把每一版都变成浏览器需要缓存的 data URL。解码失败仍只取同一份字节。
+async function loadSnapshot(blob: Blob, retry: boolean): Promise<LayerImage | null> {
+  const deadline = performance.now() + IMAGE_TIMEOUT_MS
+  if (!retry && blob.type === 'image/png' && typeof createImageBitmap === 'function') {
+    let expired = false
+    const bitmap = await new Promise<ImageBitmap | null>((resolve) => {
+      const timer = window.setTimeout(() => {
+        expired = true
+        resolve(null)
+      }, IMAGE_TIMEOUT_MS)
+      void Promise.resolve().then(() => createImageBitmap(blob)).then((image) => {
+        window.clearTimeout(timer)
+        if (expired) image.close()
+        else resolve(image)
+      }, () => {
+        window.clearTimeout(timer)
+        resolve(null)
+      })
+    })
+    if (bitmap) return { img: bitmap, release: () => bitmap.close() }
+    if (expired) return null
+  }
+  const remaining = deadline - performance.now()
+  return remaining > 0 ? loadObjectImage(URL.createObjectURL(blob), remaining) : null
 }
 
 /**
@@ -114,20 +156,18 @@ async function loadFrom(
   wPx: number,
   hPx: number,
   retry = false,
-): Promise<{ img: HTMLImageElement; revoke?: string } | null> {
+): Promise<LayerImage | null> {
   if (kind === 'svg') {
     if (!source.svg) return null
     const url = svgImageSource(source.svg, wPx, hPx)
     if (!url) return null
-    const img = await loadImage(url)
-    if (img) return { img, revoke: url }
-    URL.revokeObjectURL(url)
-    return null
+    return loadObjectImage(url)
   }
   // 算好才回来的位图（历史 Figure / 归档快照）优先：它就是那一版该有的样子。
   // 重试参数只对可寻址的 url 有意义——`png` 是一次性 Promise，重发不出去
   const url = source.png ? await source.png : source.url
   if (!url) return null
+  if (typeof url !== 'string') return loadSnapshot(url, retry)
   const img = await loadImage(retry && !source.png ? `${url}${url.includes('?') ? '&' : '?'}thumbRetry=1` : url)
   return img ? { img } : null
 }
@@ -196,34 +236,39 @@ async function renderPanelLayer(
     if (retry && !steps.some((st) => st === 'url:blank' || st === 'url:load-failed')) break
     const got = await loadFrom(kind, source, fullW * 2, fullH * 2, retry)
     if (!got) {
+      // 冻结位图已尝试了所有可用解码器，不能再拿素材网址或重开一轮超时。
+      if (kind === 'url' && source.png) {
+        steps.push('url:load-failed')
+        break
+      }
       if (source[kind]) steps.push(`${kind}${retry ? '-retry' : ''}:load-failed`)
       continue
     }
-    const { img, revoke } = got
-    const nw = img.naturalWidth || fullW
-    const nh = img.naturalHeight || fullH
+    const { img } = got
     const layer = document.createElement('canvas')
-    layer.width = canvas.width
-    layer.height = canvas.height
-    const lctx = layer.getContext('2d')
-    if (!lctx) {
-      if (revoke) URL.revokeObjectURL(revoke)
-      break
+    try {
+      const nw = ('naturalWidth' in img ? img.naturalWidth : img.width) || fullW
+      const nh = ('naturalHeight' in img ? img.naturalHeight : img.height) || fullH
+      layer.width = canvas.width
+      layer.height = canvas.height
+      const lctx = layer.getContext('2d')
+      if (!lctx) break
+      lctx.translate(x + w / 2, y + h / 2)
+      applyPanelTransform(lctx, transform)
+      lctx.drawImage(
+        img,
+        (crop?.x ?? 0) * nw,
+        (crop?.y ?? 0) * nh,
+        (crop?.w ?? 1) * nw,
+        (crop?.h ?? 1) * nh,
+        -cw / 2,
+        -ch / 2,
+        cw,
+        ch,
+      )
+    } finally {
+      got.release?.()
     }
-    lctx.translate(x + w / 2, y + h / 2)
-    applyPanelTransform(lctx, transform)
-    lctx.drawImage(
-      img,
-      (crop?.x ?? 0) * nw,
-      (crop?.y ?? 0) * nh,
-      (crop?.w ?? 1) * nw,
-      (crop?.h ?? 1) * nh,
-      -cw / 2,
-      -ch / 2,
-      cw,
-      ch,
-    )
-    if (revoke) URL.revokeObjectURL(revoke)
     // 这一层一个不透明像素都没有 = 这一路白画了（解码出了一张空图）：换下一路
     if (layerIsBlank(layer)) {
       steps.push(`${kind}${retry ? '-retry' : ''}:blank`)

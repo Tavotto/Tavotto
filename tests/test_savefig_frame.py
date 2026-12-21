@@ -360,6 +360,48 @@ def test_writing_back_the_reported_axes_position_moves_nothing(tmp_path, session
     assert _el(man, "axes_0")["bbox"] == pytest.approx(_el(base, "axes_0")["bbox"], abs=1e-4)
 
 
+def test_undo_size_restores_native_inches_exactly_with_or_without_a_frame():
+    """六英寸经过毫米往返会少一个浮点单位。manifest 舍入前，画布必须回到原尺寸。"""
+    code = (
+        HEAD
+        + """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import manifest, overrides, pathgeom
+from matplotlib.transforms import Bbox
+cases = []
+for frame in (None, Bbox.from_extents(-0.125, 0.125, 6.25, 3.5)):
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot([0, 1], [0, 1])
+    pathgeom.set_frame(fig, frame)
+    state = overrides.FigState(fig)
+    manifest.instrument(state)
+    def size():
+        return [list(fig.get_size_inches()), list(pathgeom.frame_size_inches(fig))]
+    before = size()
+    warnings = overrides.apply(state, [{"gid": "figure", "prop": "size_mm", "value": [127, 76.2]}])
+    changed = size()
+    warnings.extend(overrides.apply(state, []))
+    cases.append([before, changed, size(), warnings])
+    plt.close(fig)
+print(json.dumps(cases))
+"""
+    )
+    result = subprocess.run(
+        [WORKER_PY, "-c", code, str(ENGINE)],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    cases = json.loads(result.stdout.strip().splitlines()[-1])
+    assert [before[1] for before, *_ in cases] == [[6, 4], [6.375, 3.375]]
+    for before, changed, restored, warnings in cases:
+        assert not warnings
+        assert changed[1] == pytest.approx([5, 3])
+        assert restored == before
+
+
 def test_size_mm_is_the_frame_size(tmp_path, session):
     figs = _project(tmp_path, "labels", SHAPES["labels"])
     s = session(figs, "labels.py")

@@ -15,6 +15,7 @@ import {
   setDesktopMenuLocale,
   windowChrome,
 } from './lib/desktop'
+import { waitForStartupExtras } from './lib/startupProbe'
 import { currentLocale, ensureLocaleLoaded, i18n, initI18n, t } from './i18n'
 import { installInputModality } from './lib/inputModality'
 import { applyTheme } from './lib/theme'
@@ -69,9 +70,12 @@ window.__tavottoBoot?.done()
 
 // 桌面模式先换会话（fragment nonce → HttpOnly cookie）再挂载：store 一挂载就会
 // 发 API，会话没建立时全是 401。浏览器模式下 bootstrap 立即返回 skipped。
-// 二档界面语言（ja-JP 等）的翻译分块与会话交换并行加载：挂载前到位，第一帧就是用户的语言；
-// 加载失败不挡启动（回退链显示 en-US）。
-void Promise.all([bootstrapDesktopSession(), ensureLocaleLoaded(currentLocale())]).then(([r]) => {
+// 二档翻译与会话交换并行。分块如果一直没有回音，先用已经随包加载的回退文案，
+// 到达后 bindI18nStore: 'added' 会刷新界面。只限制翻译的等待，不提前结束会话交换。
+void Promise.all([
+  bootstrapDesktopSession(),
+  waitForStartupExtras(ensureLocaleLoaded(currentLocale()), 1_000),
+]).then(([r]) => {
   if (r === 'failed' || r === 'unauthenticated') {
     // 极少数情况（nonce 被吃掉/重复使用，或没有会话的手敲地址）：
     // 给出可操作的提示而不是白屏 + 一串 401

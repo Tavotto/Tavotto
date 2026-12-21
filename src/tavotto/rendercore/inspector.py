@@ -47,7 +47,7 @@ import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .svgcheck import SVG_NS, SVGBudget, SVGError, parse_svg
+from .svgcheck import SVG_NS, SVGBudget, SVGError, parse_svg, read_svg_bytes
 
 MANIFEST_VERSION = 1
 
@@ -1009,8 +1009,7 @@ def observe_svg(path: Path, *, budget: SVGBudget | None = None) -> dict:
         out["problems"].append("svg_resource_limit")
         return out
     try:
-        with path.open("rb") as stream:
-            data = stream.read(budget.max_bytes + 1)
+        data = read_svg_bytes(path, budget)
         # 封口产物是我们自己写出的：SVG 导出把对象 / 组的名字原样写进 id（ADR 0208 §七之三），中文名也认
         root = parse_svg(data, budget=budget, unicode_ids=True)
     except SVGError as exc:

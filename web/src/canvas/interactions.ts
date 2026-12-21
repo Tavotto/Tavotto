@@ -105,9 +105,9 @@ import { resolveCheckSpec } from '@/lib/specBinding'
 import { FONT_FLOOR_TOL_PT } from '@/lib/profile'
 import { clamp } from '@/lib/units'
 import { svgPreviewTargets } from '@/lib/svgPreviewTargets'
-import { setTxnAnchor, useDocumentStore } from '@/store/documentStore'
+import { captureDocumentLoad, setTxnAnchor, useDocumentStore } from '@/store/documentStore'
 import { hasActiveGesture, hasActivePointerGesture, registerPointerCancel, subscribeGestureCoordinator } from '@/store/gestureCoordinator'
-import { useInteractionStore, type SnapFeedback } from '@/store/interactionStore'
+import { beginElementPress, useInteractionStore, type SnapFeedback } from '@/store/interactionStore'
 import { feedbackFor } from '@/lib/snapFeedback'
 import { displayedExactManifest } from '@/store/mountedSvgStore'
 import { exactPanelManifest, renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -1516,7 +1516,7 @@ export function cycleElementAt(
  * 属性页那一份（`engineLabel`，「子图 2（右轴）」），不另造第二套；toast 自带
  * `aria-live`，读屏器也听得到。
  *
- * 几何权威按 ADR 0017：命中测试只认 `exactPanelManifest`，权威没就位就什么都
+ * 几何权威按 ADR 0017：命中测试只认 `displayedExactManifest`，权威没就位就什么都
  * 不动（调用方去说「正在同步」）。
  */
 export function cycleOverlapAt(
@@ -1525,7 +1525,7 @@ export function cycleOverlapAt(
   fy: number,
   anchor?: ManifestElement | null,
 ): boolean {
-  const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+  const manifest = displayedExactManifest(panel)
   if (!manifest) return false
   const ui = useUiStore.getState()
   const current = ui.selectedGids.length === 1 ? ui.selectedGids[0] : null
@@ -1552,18 +1552,18 @@ export function cycleOverlapAt(
  * 出得去回不来（U 形曲线走到子图之后再也回不到曲线上）。
  *
  * 所以一轮连续轮换里探针只取一次，anchor 也只认起手那个元素。**自失效**：
- * 钥匙是「上一次是我选中的那个 gid」，用户中途点了别的、选了别的元素，钥匙
- * 对不上，下一次自然重新取点——不需要订阅任何东西，也没有第二份状态要维护。
+ * 同一轮必须仍在同一次打开、同一份已显示的几何上，选区还是上次轮换写下的那一份。
+ * 选到别处又回来时 gid 可以相同。以清单作弱键，探针不延长图形的寿命。
  */
-let cycleProbe: {
+const cycleProbe = new WeakMap<Manifest, {
   panelId: string
-  /** 上一次**是我**选中的那个 gid：钥匙，对不上就是新的一轮 */
-  gid: string
+  selection: readonly string[]
+  still: () => boolean
   /** 起手那个元素：整轮的 anchor 都是它，否则第二下就把它挤出候选表了 */
   anchorGid: string
   fx: number
   fy: number
-} | null = null
+}>()
 
 /** ⌥ 轮换在键盘上可不可用：图内编辑态 + 恰好选中一个非 figure 的元素。 */
 export function canCycleOverlapSelection(): boolean {
@@ -1585,19 +1585,24 @@ export function cycleOverlapSelection(): boolean {
   const panel = doc().objects.find((o) => o.id === ui.elementPanelId)
   if (panel?.type !== 'panel') return false
   const gid = ui.selectedGids[0]
-  const manifest = exactPanelManifest(useRenderStore.getState(), panel)
-  const el = manifest?.elements.find((e) => e.gid === gid)
+  const manifest = displayedExactManifest(panel)
+  if (!manifest) return false
+  const el = manifest.elements.find((e) => e.gid === gid)
   if (!el) return false
   const [x, y, w, h] = el.bbox
   // 同一轮里探针不动（见 cycleProbe）；新的一轮才从 bbox 中心取点
-  const same = cycleProbe?.panelId === panel.id && cycleProbe.gid === gid
-  const run = same ? cycleProbe! : { anchorGid: gid, fx: x + w / 2, fy: y + h / 2 }
+  const prior = cycleProbe.get(manifest)
+  const run = prior?.panelId === panel.id && prior.selection === ui.selectedGids && prior.still()
+    ? prior : { anchorGid: gid, fx: x + w / 2, fy: y + h / 2 }
   // anchor 认**起手那个元素**，不是此刻选中的那个：认后者的话第二下就把起手的
   // 元素挤出候选表，环从 3 缩成 2，还是回不去
-  const anchor = manifest!.elements.find((e) => e.gid === run.anchorGid) ?? el
+  const anchor = manifest.elements.find((e) => e.gid === run.anchorGid) ?? el
   if (!cycleOverlapAt(panel, run.fx, run.fy, anchor)) return false
   const now = useUiStore.getState().selectedGids
-  cycleProbe = { panelId: panel.id, gid: now[0], anchorGid: run.anchorGid, fx: run.fx, fy: run.fy }
+  cycleProbe.set(manifest, {
+    panelId: panel.id, selection: now, still: captureDocumentLoad().still,
+    anchorGid: run.anchorGid, fx: run.fx, fy: run.fy,
+  })
   return true
 }
 
@@ -1934,7 +1939,7 @@ function trackInFigureMove(
   onTap?: () => void,
 ) {
   e.stopPropagation()
-  interaction().begin('element')
+  const finishPress = beginElementPress(panel.id)
   const toContent = contentDelta(panel, layout)
   // raw = 未吸附的原始位移（含 ⇧ 锁向）；last = 按当前修饰键算出的最终位移（松手提交它）。
   // 吸上后手不动、只按下 / 松开 ⌘ / Ctrl 没有新的 pointermove，预览与提交都得按此刻的修饰键重算
@@ -1972,14 +1977,20 @@ function trackInFigureMove(
       if (ev.shiftKey) [dfx, dfy] = contentAxisLock(layout, dfx, dfy)
       raw = [dfx, dfy]
       rawShift = ev.shiftKey
+      const first = !started
+      if (first) finishPress(false)
       started = true
       frame(ev)
+      // 首次越过起拖阈值时，整组目标都已按吸附后的同一位移排好。先画这一帧，
+      // 后续高频输入仍由原来的 rAF 合帧。松手、取消和撤销共用原来的预览账本。
+      if (first) flushPreviewFrame()
     },
     onEnd: (moved, ev, end) => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKey)
       // 吸附与跟随集合都按松手那一下的修饰键定（见 carriesContents）；先重算再 end（end 收掉吸附线 / 反馈）
       if (moved && !end.cancelled) frame(ev)
+      finishPress(!moved && !end.cancelled)
       interaction().end()
       if (!moved || end.cancelled) {
         mv.cancel(end.cancelled)

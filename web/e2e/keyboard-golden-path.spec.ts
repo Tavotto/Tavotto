@@ -18,6 +18,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { gotoHome } from './home-settle'
+import { tabKey } from './keyboardNavigation'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 
@@ -81,18 +82,13 @@ async function focusInfo(page: Page, needle: string): Promise<FocusInfo> {
   }, needle)
 }
 
-/** WebKit 默认 Tab 跳过按钮（Safari 的「按 Tab 高亮每一项」关着），
- *  Option+Tab 才遍历全部控件——这是 Safari 用户的真实键盘习惯。 */
-const tabKey = () => (test.info().project.name.includes('webkit') ? 'Alt+Tab' : 'Tab')
-
 /**
  * 等到文档里出现**普通 Tab 进得去的元素**（input / textarea / select / 链接）。
  *
  * webkit 上这不是可有可无的一步（#138）。macOS/Safari 的普通 Tab 只走表单控件
  * 和链接、**不走 button**（Safari 的「按 Tab 高亮每一项」默认关着，本 spec 的
- * `tabKey()` 因此用 Option+Tab）——但焦点停在 body 上时 Option+Tab 不动，只有
- * 普通 Tab 才重新进得了文档。首次构建完成前页面上全是 button、一个 input 都没有，
- * 于是每一次 Tab 都留在 body。
+ * `tabKey()` 因此用 Option+Tab）。只有按钮的主页可以直接用 Option+Tab 进入。
+ * 图形页还要等首次构建完毕，保证属性栏和元素树已经挂载。
  *
  * 少了这个同步点，`tabTo(page, '图内元素', 120)` 的实际语义就变成「赌 120 次
  * 按键的时间内首次构建能完成」——**判据的主语不是它自称的那个**（同族：#133、
@@ -133,10 +129,14 @@ async function tabTo(
   // 已经站在目标上就不必再走：焦点救援之后确实可能一上来就在那儿，
   // 先按一下反而会走开，然后绕一整圈才回来
   if ((await focusInfo(page, needle)).hit) return
+  let bodySteps = 0
   for (let i = 0; i < max; i++) {
-    // WebKit：焦点在 body 上时 Option+Tab 不动，普通 Tab 才重新进入文档
+    // WebKit 在只含按钮的页面需要 Option+Tab，从文档边界回绕时也可能需要普通 Tab。
+    // 连续停在 body 才交替尝试，所有按键仍计入同一上限，不用脚本移动焦点。
     const atBody = await page.evaluate(() => document.activeElement === document.body)
-    await page.keyboard.press(atBody ? `${shift}Tab` : `${shift}${tabKey()}`)
+    bodySteps = atBody ? bodySteps + 1 : 0
+    const key = bodySteps > 0 && bodySteps % 2 === 0 ? 'Tab' : tabKey()
+    await page.keyboard.press(`${shift}${key}`)
     const f = await focusInfo(page, needle)
     expect(
       f.lost,

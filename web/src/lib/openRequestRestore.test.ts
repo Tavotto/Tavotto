@@ -227,6 +227,105 @@ describe('A22 / A33：终局与 native', () => {
     expect(app.doc.getRestoreGate()).toMatchObject({ state: 'ready', reason: 'continued_new' })
   })
 
+  for (const failFirst of [false, true]) {
+    it(`首开并发读取两份素材，运行时清单仅在失败时补问（首次失败 ${failFirst}）`, async () => {
+      seedSaved()
+      const app = await boot()
+      await app.doc.restoreSession()
+      const disk = gate()
+      const started = gate()
+      let reads = 0
+      const runtime = (await import('@/store/runtimeAssetStore')).useRuntimeAssetStore
+      vi.stubGlobal('fetch', (async (url, init) => {
+        const path = new URL(String(url), 'http://127.0.0.1').pathname
+        if (path === '/api/panels') {
+          started.release()
+          await disk.promise
+        }
+        if (path === '/api/runtime/assets') {
+          reads++
+          if (failFirst && reads === 1) return new Response('unavailable', { status: 503 })
+        }
+        return fetchImpl(url, init)
+      }) as typeof fetch)
+      window.history.replaceState(null, '', '/?open=Fig1')
+      const panels = app.handoff.loadWorkspacePanels()
+      try {
+        await started.promise
+        // 侧栏随后挂载，也应该只需同一份请求。
+        const parallel = reads
+        await runtime.getState().loadAssets()
+        expect(panelsOf(app)).toEqual([expect.objectContaining({ id: oldPanel.id })])
+        expect(parallel).toBe(1)
+      } finally {
+        disk.release()
+      }
+      await panels
+      await vi.waitFor(() => expect(statusKey(app)).toBe('handoff.located'))
+      expect(reads).toBe(failFirst ? 2 : 1)
+      expect(runtime.getState().assetsError).toBeNull()
+      expect(panelsOf(app)[0].overrides).toEqual(oldPanel.overrides)
+    })
+  }
+
+  it('首扫在途时收到变更，等已经排队的补扫后再决定是否落图', async () => {
+    const app = await boot()
+    const store = (await import('@/store/assetStore')).useAssetStore
+    const first = gate()
+    const second = gate()
+    const started = gate()
+    const rescanning = gate()
+    let reads = 0
+    vi.stubGlobal('fetch', (async (url, init) => {
+      if (new URL(String(url), 'http://127.0.0.1').pathname === '/api/panels') {
+        if (++reads === 1) {
+          started.release()
+          await first.promise
+        } else {
+          rescanning.release()
+          await second.promise
+          return new Response(JSON.stringify({ panels: [], figures_dir: '/figs/a' }))
+        }
+      }
+      return fetchImpl(url, init)
+    }) as typeof fetch)
+    window.history.replaceState(null, '', '/?open=Fig1')
+    const scan = app.handoff.loadWorkspacePanels()
+    await started.promise
+    const refresh = store.getState().load()
+    first.release()
+    await scan
+    await rescanning.promise
+    second.release()
+    await refresh
+    await vi.waitFor(() => expect(statusKey(app)).toBeDefined())
+    expect(reads).toBe(2)
+    expect(panelsOf(app)).toEqual([])
+    expect(statusKey(app)).toBe('handoff.panelMissing')
+  })
+
+  it('交接在素材请求中经历 A → B → A，同名项目也不能接收旧交接', async () => {
+    const app = await boot()
+    const session = await import('@/lib/session')
+    const hold = gate()
+    const started = gate()
+    vi.stubGlobal('fetch', (async (url, init) => {
+      if (new URL(String(url), 'http://127.0.0.1').pathname === '/api/runtime/assets') {
+        started.release()
+        await hold.promise
+      }
+      return fetchImpl(url, init)
+    }) as typeof fetch)
+    const applying = app.handoff.applyOpenRequest({ stem: 'Fig1' })
+    await started.promise
+    session.setCurrentProjectId('p_b')
+    session.setCurrentProjectId('p_a')
+    hold.release()
+    expect(await applying).toBe('deferred')
+    expect(statusKey(app)).toBe('handoff.superseded')
+    expect(panelsOf(app)).toEqual([])
+  })
+
   it('URL 交接整个页面生命周期只认一次：StrictMode 双挂载不重放，也不丢', async () => {
     const app = await boot()
     window.history.replaceState(null, '', '/?open=Fig1&native=n_9')
@@ -564,5 +663,74 @@ describe('恢复期间落在画布上的素材：落点按占位页面算的，�
     expect(p.y + p.h).toBeLessThanOrEqual(100.001)
     // 没有沿用旧落点：按旧坐标会被夹到页面右下角，常规摆放不会
     expect(p.x + p.w > 99.9 && p.y + p.h > 99.9).toBe(false)
+  })
+})
+
+describe('交接的素材清单不能用旧值代替失败', () => {
+  for (const endpoint of ['/api/panels', '/api/runtime/assets']) {
+    it(`${endpoint} 失败，不打开同名磁盘旧图，手动重试只读当前项目`, async () => {
+      const app = await boot()
+      await app.doc.restoreSession()
+      const store = (await import('@/store/assetStore')).useAssetStore
+      await store.getState().load()
+      expect(store.getState().panels).toHaveLength(1)
+      let reads = 0
+      vi.stubGlobal('fetch', (async (url, init) => {
+        if (new URL(String(url), 'http://127.0.0.1').pathname === endpoint) {
+          reads++
+          return new Response('unavailable', { status: 503 })
+        }
+        return fetchImpl(url, init)
+      }) as typeof fetch)
+      window.history.replaceState(null, '', '/?open=Fig1')
+      await app.handoff.loadWorkspacePanels()
+      await vi.waitFor(() => expect(statusKey(app)).toBeDefined())
+      expect(panelsOf(app)).toEqual([])
+      expect(reads).toBe(2)
+      expect(statusKey(app)).toBe('assets.loadFailed')
+      const action = app.ui.useUiStore.getState().statusAction
+      expect(action).toBeTruthy()
+      vi.stubGlobal('fetch', fetchImpl)
+      action!.run()
+      await vi.waitFor(() => expect(panelsOf(app)).toHaveLength(1))
+      expect(panelsOf(app)[0].fileId).toBe('Fig1.pdf')
+    })
+  }
+
+  it('失败提示的重试不重放 native、不换回上一个项目，A → B → A 也一样', async () => {
+    const app = await boot()
+    await app.doc.restoreSession()
+    const receive = vi.spyOn(app.native.useNativeSessionStore.getState(), 'receive').mockResolvedValue(undefined)
+    const session = await import('@/lib/session')
+    vi.stubGlobal('fetch', (async (url, init) => {
+      if (new URL(String(url), 'http://127.0.0.1').pathname === '/api/runtime/assets') return new Response('{}', { status: 503 })
+      return fetchImpl(url, init)
+    }) as typeof fetch)
+    const native = 'a'.repeat(32)
+    const res = await app.handoff.applyOpenRequest({ stem: 'Fig1', native })
+    expect(res).toBe('failed')
+    expect(receive).toHaveBeenCalledExactlyOnceWith(native)
+    const action = app.ui.useUiStore.getState().statusAction
+    expect(action).toBeTruthy()
+    session.setCurrentProjectId('p_b')
+    session.setCurrentProjectId('p_a')
+    const later = vi.fn(fetchImpl)
+    vi.stubGlobal('fetch', later)
+    action!.run()
+    await Promise.resolve()
+    expect(later).not.toHaveBeenCalled()
+    expect(receive).toHaveBeenCalledTimes(1)
+    expect(panelsOf(app)).toEqual([])
+  })
+
+  it('旧后端明确不支持运行时清单时，保留磁盘交接', async () => {
+    const app = await boot()
+    await app.doc.restoreSession()
+    vi.stubGlobal('fetch', (async (url, init) => {
+      if (new URL(String(url), 'http://127.0.0.1').pathname === '/api/runtime/assets') return new Response('', { status: 404 })
+      return fetchImpl(url, init)
+    }) as typeof fetch)
+    expect(await app.handoff.applyOpenRequest({ stem: 'Fig1' })).toBe('placed')
+    expect(panelsOf(app)[0].fileId).toBe('Fig1.pdf')
   })
 })

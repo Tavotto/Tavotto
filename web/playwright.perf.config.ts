@@ -1,4 +1,5 @@
-import { defineConfig, devices } from '@playwright/test'
+import { devices } from '@playwright/test'
+import { defineConfig } from './e2e/playwrightConfig'
 
 /**
  * Agent 的独立性能 runner。与标准 e2e 的必需 project 名单隔离，

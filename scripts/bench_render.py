@@ -16,7 +16,7 @@
   取中位不取均值：偶发的一次 GC / 磁盘抖动会把均值拉走，而我们要的是
   「常态下有多快」。
 * **导出**：带 override 的单面板 `/api/export`（走 worker 的全质量出图 +
-  PyMuPDF 合成）。
+  RenderCore 合成）。
 
 两条控制面各跑一遍（Python 池 `TAVOTTO_WORKERD=0` / Rust supervisor），
 数据目录每次都是全新的临时目录——引擎缓存留在上一轮里的话，「冷启动」量到的
@@ -36,6 +36,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import socket
 import statistics
@@ -46,7 +47,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -165,7 +169,9 @@ def _patch(url: str, payload: dict, timeout: float = 30) -> dict:
     return _req(url, payload, "PATCH", timeout)
 
 
-def _wait_ready(base: str, proc: subprocess.Popen, timeout: float) -> dict:
+def _wait_ready(
+    base: str, proc: subprocess.Popen, timeout: float, *, interval: float = 0.5
+) -> dict:
     deadline = time.time() + timeout
     last: Exception | None = None
     while time.time() < deadline:
@@ -175,7 +181,7 @@ def _wait_ready(base: str, proc: subprocess.Popen, timeout: float) -> dict:
             return _get(f"{base}/api/version", timeout=5)
         except (urllib.error.URLError, OSError, TimeoutError) as exc:
             last = exc
-            time.sleep(0.5)
+            time.sleep(interval)
     raise BenchError(f"{timeout:.0f}s 内 /api/version 仍不可访问: {last}")
 
 
@@ -200,12 +206,106 @@ def _pick_patch(manifest: dict) -> dict | None:
     return None
 
 
-def _variant(patch: dict | None, i: int) -> list:
+def _variant(patch: dict | None, i: int, *, sweep: bool = False) -> list:
     """第 i 次热渲染要发的全量 patch 列表（值每次都不同）。"""
     if patch is None:
         return []
-    # ±0.5pt 之间来回，永远落在 manifest 给的 min/max 里
-    return [{**patch, "value": round(patch["value"] + (0.5 if i % 2 else -0.5), 2)}]
+    # 原基线和耐久测量仍在 ±0.5pt 之间来回。内联预览逐对改变幅度，
+    # 在同一区间覆盖 100 个值，防止隔一版的旧图碰巧与请求的字号相同。
+    delta = (50 - i // 2 % 50) / 100 if sweep and patch["prop"] == "fontsize" else 0.5
+    return [{**patch, "value": round(patch["value"] + (delta if i % 2 else -delta), 2)}]
+
+
+def confirmed_edit(response: dict, patches: list[dict]) -> bool:
+    """Only count the requested numeric edit returned by the named element."""
+    if len(patches) != 1:
+        return False
+    patch = patches[0]
+    fields = [
+        field
+        for element in (response.get("manifest") or {}).get("elements", [])
+        if element.get("gid") == patch["gid"]
+        for field in element.get("editable", [])
+        if field.get("prop") == patch["prop"]
+    ]
+    return (
+        len(fields) == 1
+        and fields[0].get("type") == "number"
+        and type(fields[0].get("value")) in (int, float)
+        and fields[0]["value"] == patch["value"]
+    )
+
+
+def paired_preview(response: dict, patch: dict, paths: tuple[str, ...], panel: str = "") -> bool:
+    """Check the actual path-font glyphs and all fixture curves in this reply."""
+    svg = response.get("svg")
+    if not paths or not isinstance(svg, str):
+        return False
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError:
+        return False
+    return curve_paths(root, panel) == paths and matching_glyphs(root, patch)
+
+
+def matching_glyphs(root: ET.Element, patch: dict) -> bool:
+    """Check the edited text group's scale and every referenced glyph in this SVG."""
+    if root.tag != "{http://www.w3.org/2000/svg}svg" or patch.get("prop") != "fontsize":
+        return False
+    titles = [g for g in root.findall(".//{*}g") if g.get("id") == patch.get("gid")]
+    if len(titles) != 1:
+        return False
+    groups = titles[0].findall("{*}g")
+    if len(groups) != 1 or groups[0].find("{*}use") is None:
+        return False
+    definitions = {p.get("id") for p in root.findall(".//{*}path[@id]")}
+    for glyph in groups[0].findall("{*}use"):
+        href = glyph.get("{http://www.w3.org/1999/xlink}href", glyph.get("href", ""))
+        if not href.startswith("#") or href[1:] not in definitions:
+            return False
+    match = re.fullmatch(
+        r"translate\([^)]+\)\s*scale\((\d*\.?\d+)\s+(-\d*\.?\d+)\)",
+        groups[0].get("transform", ""),
+    )
+    if not match:
+        return False
+    x, y = map(float, match.groups())
+    return x == -y and math.isclose(x * 100, patch["value"], rel_tol=1e-15)
+
+
+class RenderCase(NamedTuple):
+    script: Path
+    curves_per_axis: tuple[int, ...]
+    limit_ms: int
+
+
+# The title edit must leave every series on its original axes. Ignore random clip IDs.
+EDIT_MATRIX = {
+    "decay_series.pdf": RenderCase(REPO / "tests/support/decay_series.py", (6,), 800),
+    "multi_panel.pdf": RenderCase(
+        REPO / "tests/fixtures/figurebench/multi_panel/figure.py", (1, 1, 1, 1), 1500
+    ),
+}
+
+
+def curve_paths(root: ET.Element, panel: str = "") -> tuple[str, ...]:
+    counts = EDIT_MATRIX[panel].curves_per_axis if panel in EDIT_MATRIX else (2,)
+    groups = [g for g in root.iter() if re.fullmatch(r"axes_\d+\.lines_\d+", g.get("id", ""))]
+    if len(groups) != sum(counts):
+        return ()
+    by_id = {g.get("id"): g for g in groups if g.tag == "{http://www.w3.org/2000/svg}g"}
+    paths = []
+    for axis, count in enumerate(counts):
+        for index in range(count):
+            gid = f"axes_{axis}.lines_{index}"
+            group = by_id.get(gid)
+            if group is None:
+                return ()
+            match = group.findall("{*}path")
+            if len(match) != 1 or "L" not in match[0].get("d", ""):
+                return ()
+            paths.append(match[0].get("d"))
+    return tuple(paths)
 
 
 def _median(samples: list[dict], key: str) -> float | None:
@@ -214,7 +314,12 @@ def _median(samples: list[dict], key: str) -> float | None:
 
 
 def bench_panel(
-    base: str, panel: dict, repeat: int, export_stem: str, preview_dpi: int | None = None
+    base: str,
+    panel: dict,
+    repeat: int,
+    export_stem: str,
+    preview_dpi: int | None = None,
+    inline_svg: bool = False,
 ) -> dict:
     """单个面板：冷启动 → 热 override×repeat（取中位）→ 导出。
 
@@ -223,6 +328,8 @@ def bench_panel(
     """
     pid = panel["id"]
     extra = {"preview_dpi": preview_dpi} if preview_dpi else {}
+    if inline_svg:
+        extra["inline_svg"] = True
     rec: dict = {"id": pid, "cost": panel.get("cost", ""), "preview_dpi": preview_dpi or "(默认)"}
 
     t0 = time.perf_counter()
@@ -239,19 +346,38 @@ def bench_panel(
     rec["patch"] = f"{patch['gid']}.{patch['prop']}" if patch else "(空列表)"
     rev = res["rev"]  # --repeat 0 时下面的循环一次都不跑
     samples: list[dict] = []
+    paths = ()
+    if inline_svg and res.get("svg"):
+        try:
+            paths = curve_paths(ET.fromstring(res["svg"]), pid)
+        except ET.ParseError as exc:
+            raise BenchError("无效的首绘 SVG") from exc
+    confirmed = paired = 0
+    distinct = set()
     for i in range(repeat):
+        patches = _variant(patch, i, sweep=inline_svg)
         t = time.perf_counter()
         r = _post(
             f"{base}/api/engine/render",
-            {"id": pid, "patches": _variant(patch, i), **extra},
+            {"id": pid, "patches": patches, **extra},
             timeout=RENDER_TIMEOUT_S,
         )
         s = dict(r.get("timings") or {})
         s["wall_ms"] = round((time.perf_counter() - t) * 1000, 1)
         samples.append(s)
+        if "script_build_ms" not in s and confirmed_edit(r, patches):
+            confirmed += 1
+            distinct.add(patches[0]["value"])
+            if inline_svg and paired_preview(r, patches[0], paths, pid):
+                paired += 1
         rev = r["rev"]  # 取 SVG 要带上（服务端拿它做缓存穿透）
     rec["hot"] = {k: _median(samples, k) for k in [*TIMING_KEYS, "wall_ms"]}
     rec["hot_n"] = repeat
+    rec["confirmed_hot_edits"] = confirmed
+    if inline_svg:
+        # The paired curve check is defined only for the two-line fixture.
+        rec["paired_previews"] = paired if paths else None
+        rec["distinct_hot_edits"] = len(distinct)
     # 过去只保存中位数，Agent 无法识别偶发 P95 卡顿，也无法证明样本足够。
     # 仅保留固定数字键，不包含用户脚本、路径、文字、异常细节。
     rec["hot_samples"] = [numeric_hot_sample(s) for s in samples]
@@ -288,24 +414,18 @@ def bench_panel(
     return rec
 
 
-def run_plane(
+@contextmanager
+def running_backend(
     launch: list[str],
     figures: Path,
     workdir: Path,
     plane: str,
     workerd: str | None,
-    repeat: int,
     fresh_home: bool = False,
-    preview_dpi: int | None = None,
-) -> list[dict]:
-    """起一次服务，测完整个图库，干净退出。`plane` 只用于命名与报告。
-
-    **默认沿用真实的 HOME**（与 `smoke_app.py` 刻意不同）：matplotlib 的字体
-    缓存放在用户目录里，重置 HOME 就等于每次冷启动都要重建一次字体缓存——
-    实测在这台机器上是 **9 秒**，它会盖过所有别的数字，而真实用户一台机器
-    只付一次。要量「新机器上的第一次」用 `--fresh-home`，那是另一个问题
-    （首次体验），不该混进稳态基线里。
-    """
+    *,
+    poll_interval: float = 0.5,
+):
+    """One process per trial, including failure during the readiness check."""
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
     data_dir = workdir / "data"
@@ -336,7 +456,6 @@ def run_plane(
 
     cmd = [*launch, "--port", str(port), "--no-browser", "--figures", str(figures)]
     print(f"\n=== 控制面 {plane} ===\n$ {' '.join(cmd)}", flush=True)
-    _child_log = (workdir / "server-stdout.log").open("w", encoding="utf-8")
     # **绝不用 PIPE**：这四个脚本一次都不读子进程的 stdout（诊断走
     # 数据目录里的 app.log）。开了不读的管道，64 KiB 缓冲写满之后
     # 应用**下一次写日志就永久阻塞**——而它握着 logging 的全局 handler
@@ -345,29 +464,12 @@ def run_plane(
     # （日志量正好填满缓冲），py-spy 的栈是 emit→pipe_write +
     # 八个线程 acquire。改成落文件：既没有这个失败模式，又比 DEVNULL
     # 多留一份启动期 traceback（那些进不了 app.log）。
-    proc = subprocess.Popen(cmd, env=env, stdout=_child_log, stderr=subprocess.STDOUT)
+    with (workdir / "server-stdout.log").open("w", encoding="utf-8") as log:
+        started = time.perf_counter()
+        proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
-        _wait_ready(base, proc, BOOT_TIMEOUT_S)
-        # 导出落到临时目录：默认是项目内的 tavottofile/export/，
-        # 跑一次基线就往用户（或仓库的 examples/）图库里塞一堆成图
-        _patch(f"{base}/api/project/settings", {"export_dir": str(export_dir)})
-
-        panels = [p for p in _get(f"{base}/api/panels")["panels"] if p.get("script")]
-        if not panels:
-            raise BenchError(f"{figures} 里没有可参数化面板（注册表为空？）")
-        rows = []
-        for i, panel in enumerate(panels):
-            print(f"  · {panel['id']} …", end="", flush=True)
-            rec = bench_panel(base, panel, repeat, f"bench{i}", preview_dpi)
-            rec["plane"] = plane
-            rows.append(rec)
-            print(
-                f" 冷 {rec['cold']['wall_ms']:.0f}ms / "
-                f"热中位 {rec['hot']['wall_ms']:.0f}ms / "
-                f"导出 {rec['export_wall_ms']:.0f}ms",
-                flush=True,
-            )
-        return rows
+        _wait_ready(base, proc, BOOT_TIMEOUT_S, interval=poll_interval)
+        yield base, started, time.perf_counter()
     finally:
         if proc.poll() is None:
             try:
@@ -381,6 +483,50 @@ def run_plane(
                 proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait()
+
+
+def run_plane(
+    launch: list[str],
+    figures: Path,
+    workdir: Path,
+    plane: str,
+    workerd: str | None,
+    repeat: int,
+    fresh_home: bool = False,
+    preview_dpi: int | None = None,
+    inline_svg: bool = False,
+) -> list[dict]:
+    """起一次服务，测完整个图库，干净退出。`plane` 只用于命名与报告。
+
+    **默认沿用真实的 HOME**（与 `smoke_app.py` 刻意不同）：matplotlib 的字体
+    缓存放在用户目录里，重置 HOME 就等于每次冷启动都要重建一次字体缓存——
+    实测在这台机器上是 **9 秒**，它会盖过所有别的数字，而真实用户一台机器
+    只付一次。要量「新机器上的第一次」用 `--fresh-home`，那是另一个问题
+    （首次体验），不该混进稳态基线里。
+    """
+    with running_backend(launch, figures, workdir, plane, workerd, fresh_home) as (base, _, _):
+        export_dir = workdir / "exports"
+        # 导出落到临时目录：默认是项目内的 tavottofile/export/，
+        # 跑一次基线就往用户（或仓库的 examples/）图库里塞一堆成图
+        _patch(f"{base}/api/project/settings", {"export_dir": str(export_dir)})
+
+        panels = [p for p in _get(f"{base}/api/panels")["panels"] if p.get("script")]
+        if not panels:
+            raise BenchError(f"{figures} 里没有可参数化面板（注册表为空？）")
+        rows = []
+        for i, panel in enumerate(panels):
+            print(f"  · {panel['id']} …", end="", flush=True)
+            rec = bench_panel(base, panel, repeat, f"bench{i}", preview_dpi, inline_svg)
+            rec["plane"] = plane
+            rows.append(rec)
+            print(
+                f" 冷 {rec['cold']['wall_ms']:.0f}ms / "
+                f"热中位 {rec['hot']['wall_ms']:.0f}ms / "
+                f"导出 {rec['export_wall_ms']:.0f}ms",
+                flush=True,
+            )
+        return rows
 
 
 # ------------------------------- 报告 ---------------------------------------
@@ -450,6 +596,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--exe", default=None, help="打包产物（与 --python 二选一）")
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES))
+    ap.add_argument(
+        "--inline-svg",
+        action="store_true",
+        help="与桌面相同，在每个渲染响应中带回 SVG，并核对双曲线样图",
+    )
     ap.add_argument("--repeat", type=int, default=7, help="热 override 采样次数")
     ap.add_argument("--plane", choices=["both", "python", "workerd"], default="both")
     ap.add_argument(
@@ -503,7 +654,15 @@ def main(argv: list[str] | None = None) -> int:
         workdir = Path(tempfile.mkdtemp(prefix="tavotto-bench-"))
         try:
             rows += run_plane(
-                launch, figures, workdir, label, exe, args.repeat, args.fresh_home, args.preview_dpi
+                launch,
+                figures,
+                workdir,
+                label,
+                exe,
+                args.repeat,
+                args.fresh_home,
+                args.preview_dpi,
+                args.inline_svg,
             )
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
@@ -513,6 +672,7 @@ def main(argv: list[str] | None = None) -> int:
         "figures": str(figures),
         "python": launch[0],
         "repeat": args.repeat,
+        "inline_svg": args.inline_svg,
         "fresh_home": args.fresh_home,
         "preview_dpi": args.preview_dpi,
     }

@@ -48,15 +48,15 @@ from __future__ import annotations
 
 import sys
 import weakref
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 import numpy as np
-from matplotlib import cbook
+from matplotlib import cbook, colorbar
 from matplotlib.axes import Axes
 from matplotlib.collections import Collection, PathCollection, PolyCollection, QuadMesh
 from matplotlib.colors import to_rgba
 from matplotlib.figure import FigureBase, SubFigure
-from matplotlib.layout_engine import TightLayoutEngine
+from matplotlib.layout_engine import ConstrainedLayoutEngine, TightLayoutEngine
 from matplotlib.lines import Line2D, _mark_every_path
 from matplotlib.markers import MarkerStyle
 from matplotlib.patches import FancyArrowPatch, Patch
@@ -91,10 +91,10 @@ MAX_MARKERS = 500
 _ND = 5
 
 
-def stabilize_captured_tight_layouts(
+def stabilize_captured_layouts(
     capture, savefig_calls, passthrough_figures=(), *, ordered_axes
 ) -> None:
-    """Replay a supported, suppressed save's tight layout from its script seed.
+    """Solve supported layouts from their script inputs for one suppressed save.
 
     A first save can change tick density. Feeding its resulting subplot parameters
     into the next layout pass then changes margins, even with no edits. Manifest
@@ -102,8 +102,9 @@ def stabilize_captured_tight_layouts(
 
     This is deliberately narrower than disk-artifact equivalence: exactly one
     observed, suppressed save for this Figure, and Matplotlib's standard persistent
-    tight engine. Multiple outputs, passthrough saves, native sessions, custom layout
-    engines and figures without an observed save retain their existing semantics.
+    tight engine or constrained engine with automatic colorbars. Multiple outputs,
+    passthrough saves, native sessions, custom layout engines and figures without
+    an observed save retain their existing semantics.
     PDF/PNG/SVG renderer metrics are not made identical by this policy.
 
     The session supplies the shared axes traversal authority. Keeping it injected
@@ -118,7 +119,110 @@ def stabilize_captured_tight_layouts(
             continue
         if calls[0] is None or len(calls[0]) != 1:
             continue
-        _stabilize_tight_layout(fig, ordered_axes)
+        # A subclass may carry extra state or supply its own layout algorithm.
+        engine = fig.get_layout_engine()
+        if type(engine) is TightLayoutEngine:
+            _stabilize_tight_layout(fig, engine, ordered_axes)
+        elif type(engine) is ConstrainedLayoutEngine:
+            _stabilize_constrained_layout(fig, engine, ordered_axes)
+
+
+@contextmanager
+def _constrained_origin(ax, seed):
+    """Give one native pass its input, rolling it back on refusal or failure."""
+    original = ax.get_position(original=True)
+    active = ax._position.frozen()  # noqa: SLF001
+    native = ax._set_position  # noqa: SLF001
+    applied = complete = False
+
+    def positioned(pos, which="both"):
+        nonlocal applied
+        native(pos, which=which)
+        if which != "active":
+            applied = True
+
+    try:
+        ax._originalPosition.set(seed)  # noqa: SLF001
+        with cbook._setattr_cm(ax, _set_position=positioned):
+            yield
+        complete = True
+    finally:
+        if not applied or not complete:
+            ax._originalPosition.set(original)  # noqa: SLF001
+            ax._position.set(active)  # noqa: SLF001
+
+
+def _constrained_axes(fig, ordered_axes):
+    """Ordinary subplots with automatically positioned colorbars only."""
+    axes, children, parasites = ordered_axes(fig)
+    if children or parasites or not axes or getattr(fig, "subfigs", ()):
+        return ()
+    if any(type(a) is not Axes or not a.get_in_layout() or a.get_figure() is not fig for a in axes):
+        return ()
+    # Matplotlib's own auto-reposition list, not ownership for selection or export.
+    bars = {id(child) for a in axes for child in getattr(a, "_colorbars", ())}
+    if not bars or not bars.issubset(map(id, axes)):
+        return ()
+    for a in axes:
+        locator = a.get_axes_locator()
+        if id(a) in bars:
+            if (
+                type(locator) is not getattr(colorbar, "_ColorbarAxesLocator", None)
+                or getattr(locator, "_orig_locator", None) is not None
+            ):
+                return ()
+        elif a.get_subplotspec() is None or locator is not None:
+            return ()
+        if getattr(a._set_position, "__func__", None) is not Axes._set_position:  # noqa: SLF001
+            return ()
+    return axes
+
+
+def _stabilize_constrained_layout(fig, engine, ordered_axes) -> None:
+    """Restart native margin solving from the script's original axes slots.
+
+    The main axes and colorbars feed one another's margins. Reusing the result
+    of a previous layout moves a subplot even on a pure colormap edit. Reset
+    both inputs. Leave aspect, current labels, figure size and the active
+    renderer to the real engine. User pins are still reapplied after it runs.
+    """
+    axes = _constrained_axes(fig, ordered_axes)
+    if not axes:
+        return
+    try:
+        hash(fig)
+    except TypeError:
+        return
+    seeds = engine.__dict__.get("_tavotto_constrained_layout_seeds")
+    if seeds is None:
+        if getattr(engine.execute, "__func__", None) is not ConstrainedLayoutEngine.execute:
+            return
+        seeds = weakref.WeakKeyDictionary()
+        engine._tavotto_constrained_layout_seeds = seeds  # noqa: SLF001
+        native = engine.execute
+
+        def execute(f):
+            try:
+                recipe = seeds.get(f)
+            except TypeError:
+                return native(f)
+            if recipe is None:
+                return native(f)
+            current = _constrained_axes(f, ordered_axes)
+            if len(current) != len(recipe) or any(
+                a is not ref() for a, (ref, _) in zip(current, recipe)
+            ):
+                return native(f)
+            with ExitStack() as originals:
+                for a, (_, seed) in zip(current, recipe):
+                    originals.enter_context(_constrained_origin(a, seed))
+                return native(f)
+
+        engine.execute = execute
+    if fig not in seeds:
+        # The engine can be shared. An Axes would keep the WeakKeyDictionary's
+        # Figure alive through its parent, so store references and frozen boxes.
+        seeds[fig] = [(weakref.ref(a), a.get_position(original=True)) for a in axes]
 
 
 def _subplot_parameters(fig):
@@ -128,12 +232,7 @@ def _subplot_parameters(fig):
     }
 
 
-def _stabilize_tight_layout(fig, ordered_axes) -> None:
-    engine = fig.get_layout_engine()
-    # A subclass can carry state or override execute. Replaying subplot parameters
-    # cannot reproduce that arbitrary state; leave the original engine untouched.
-    if type(engine) is not TightLayoutEngine:
-        return
+def _stabilize_tight_layout(fig, engine, ordered_axes) -> None:
     axes, _, _ = ordered_axes(fig)
     for ax in axes:
         ss = getattr(ax, "get_subplotspec", lambda: None)()

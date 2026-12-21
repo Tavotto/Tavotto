@@ -59,6 +59,7 @@ ENGINE_FILES = [
     "browser_imports.py",
     "colorbarmodel.py",
     "colorscale.py",
+    "facemetadata.py",
     "figcapture.py",
     "figrelations.py",
     "glyphbox.py",

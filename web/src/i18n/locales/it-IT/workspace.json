@@ -87,6 +87,11 @@
     "staleOtherWindow": "Un’altra finestra ha salvato una versione più recente."
   },
   "boot": {
+    "checkingProject": "Caricamento del progetto corrente…",
+    "projectUnavailable": "Impossibile caricare il progetto corrente. Riprova o scegli un progetto.",
+    "projectTimeout": "Tempo scaduto durante il caricamento del progetto corrente.",
+    "chooseProject": "Scegli un progetto",
+    "retryProject": "Riprova",
     "desktopSessionFailed": "Impossibile avviare una sessione desktop di Tavotto. Chiudi questa finestra e riapri l’app.",
     "browserLinkSpent": "Questo link è già stato usato e non può essere riaperto. Esegui di nuovo {{product}} nel terminale per aprire un nuovo link nel browser.",
     "sessionUnauthenticated": "Questa pagina non ha una sessione di Tavotto. Avvia di nuovo Tavotto dal terminale o dall’app, poi apri il link autenticato che ti viene fornito.",
@@ -270,6 +275,8 @@
     "overwriteConfirmTitle": "Vuoi sovrascrivere la copia su disco con la versione di questa finestra?",
     "recover": "Recupera",
     "recoveryBody": "{{name}} · {{canvases}} tele · {{objects}} oggetti · salvato {{time}}",
+    "recoveryChanged": "La copia locale è cambiata. L’area di disegno è rimasta invariata. Verifica la nuova copia e scegli di nuovo.",
+    "recoveryUnavailable": "Impossibile usare questa copia. Salva il layout attuale con un altro nome e riprova.",
     "recoveryTitle": "Modifiche non recuperate",
     "reload": "Ricarica",
     "retry": "Riprova a salvare",
@@ -1373,6 +1380,13 @@
     "packageCanvasDescription": "Scegli le tele da includere: il pacchetto conterrà anche le risorse a cui fanno riferimento.",
     "exportTip": "Esporta PNG / PDF",
     "fitCanvas": "Adatta alla finestra",
+    "foreignExport": {
+      "body": "Questa impaginazione appartiene a un altro progetto. Torna al progetto originale per controllare le figure e la cartella di destinazione prima di esportare.",
+      "checking": "Verifica del progetto originale e dell’impaginazione…",
+      "confirm": "Torna e verifica",
+      "failed": "Impossibile verificare questa impaginazione. Aprila nel progetto originale e riprova.",
+      "title": "Cambiare progetto per esportare?"
+    },
     "foreignOpen": {
       "body": "Questo layout appartiene al progetto “{{name}}”. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",
       "bodyUnnamed": "Questo layout appartiene a un altro progetto. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",
