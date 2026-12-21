@@ -414,7 +414,7 @@
     "project_copy_failed": "無法完成複製：{{reason}}",
     "output_folder_read_only": "{{product}} 沒有該資料夾的寫入權限，因此部分輸出檔案未建立。",
     "interpreter_cache_denied": "此 Python 環境無法在 {{product}} 的快取中建立資料夾，因此 {{product}} 無法使用它。請改用 {{product}} 內建的 Python。",
-    "export_raster_too_large": "依目前設定，此圖需要 {{width}} × {{height}} 像素的點陣圖，超過 {{max_pixels}} 像素的上限，因此未匯出。請降低匯出解析度或縮小圖的尺寸，然後再試一次。",
+    "export_raster_too_large": "依目前設定，此圖需要 {{width}} × {{height}} 像素的點陣圖，超出這台電腦能處理的大小，因此未匯出。請降低匯出解析度或縮小圖的尺寸，然後再試一次。",
     "script_input_stream_gone": "事件串流已中斷，正在重新連線。",
     "script_input_transcript_failed": "無法讀取或寫入指令碼輸入的執行記錄，因此此操作未完成（未變更或執行任何內容）。請再試一次。",
     "missing_input": "找不到指令碼的資料檔案：{{error}}",

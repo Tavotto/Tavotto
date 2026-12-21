@@ -414,7 +414,7 @@
     "project_copy_failed": "No se completó la copia: {{reason}}",
     "output_folder_read_only": "Algunos archivos de salida no se crearon porque {{product}} no tiene permiso de escritura en esa carpeta.",
     "interpreter_cache_denied": "Este entorno de Python no puede crear carpetas en la caché de {{product}}, por lo que {{product}} no puede usarlo. Use el Python integrado de {{product}}.",
-    "export_raster_too_large": "Con la configuración actual, esta figura necesitaría un mapa de bits de {{width}} × {{height}} píxeles, por encima del límite de {{max_pixels}} píxeles, por lo que no se exportó. Reduzca la resolución de exportación o el tamaño de la figura y vuelva a intentarlo.",
+    "export_raster_too_large": "Con la configuración actual, esta figura necesitaría un mapa de bits de {{width}} × {{height}} píxeles, más de lo que este equipo puede procesar, por lo que no se exportó. Reduzca la resolución de exportación o el tamaño de la figura y vuelva a intentarlo.",
     "script_input_stream_gone": "Se desconectó el flujo de eventos; volviendo a conectar.",
     "script_input_transcript_failed": "No se pudo leer ni escribir el registro de ejecución de las entradas del script, por lo que esta acción no se completó (no se modificó ni se ejecutó nada). Vuelva a intentarlo.",
     "missing_input": "No se encuentra el archivo de datos del script: {{error}}",
