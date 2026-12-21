@@ -2452,8 +2452,13 @@ ggplot_axis_style_edits <- function(state, edits) {
 }
 
 # Family and size are one theme operation per legend; weight and style stay on
-# the addressed text grob so one entry can differ from the others.
+# the addressed text grob so one entry can differ from the others. The title is a
+# single grob per legend, so its face goes through the theme with the rest.
 ggplot_legend_font_props <- c("fontsize", "fontfamily")
+ggplot_legend_is_title <- function(gid, target) !isTRUE(target$legend_entry) && endsWith(gid, ".title")
+ggplot_legend_theme_props <- function(gid, target) {
+  if (ggplot_legend_is_title(gid, target)) c(ggplot_legend_font_props, "weight", "style") else ggplot_legend_font_props
+}
 
 # The legend whose guide can be laid out again for this text; NULL when the
 # legend has no layout recipe (then its typography stays unavailable).
@@ -2482,7 +2487,7 @@ ggplot_legend_font_edits <- function(state, edits) {
   for (gid in intersect(names(edits), names(state$text_targets))) {
     target <- state$text_targets[[gid]]
     edit <- edits[[gid]]
-    props <- intersect(ggplot_legend_font_props, names(edit))
+    props <- intersect(ggplot_legend_theme_props(gid, target), names(edit))
     if (!isTRUE(target$legend_font) || !length(props)) next
     host <- ggplot_legend_host(state, target)
     size <- edit$fontsize
@@ -2490,10 +2495,11 @@ ggplot_legend_font_edits <- function(state, edits) {
       stop("The native R legend font size must be between 3 and 200 points.")
     }
     styled <- ggplot_text_paint(target, edit[setdiff(props, "fontsize")])
+    face <- if (!is.null(edit$weight) || !is.null(edit$style)) ggplot_element_faces[[styled$paint$font]]
     font <- Filter(Negate(is.null), list(
-      size = size, family = if (!is.null(edit$fontfamily)) styled$paint$fontfamily
+      size = size, face = face, family = if (!is.null(edit$fontfamily)) styled$paint$fontfamily
     ))
-    part <- if (isTRUE(target$legend_entry) || !endsWith(gid, ".title")) "text" else "title"
+    part <- if (ggplot_legend_is_title(gid, target)) "title" else "text"
     result[[host]][[part]] <- utils::modifyList(result[[host]][[part]] %||% list(), font)
   }
   result
@@ -2764,7 +2770,7 @@ ggplot_table_for <- function(state, edits) {
     target <- text_targets[[gid]]
     if (is.null(target)) stop("The requested native R text is unavailable.")
     patch <- ggplot_text_edit(edits[[gid]], state$tick_targets[[gid]])
-    if (isTRUE(target$legend_font)) patch <- patch[setdiff(names(patch), ggplot_legend_font_props)]
+    if (isTRUE(target$legend_font)) patch <- patch[setdiff(names(patch), ggplot_legend_theme_props(gid, target))]
     if (!length(patch)) next
     paint <- ggplot_text_paint(target, patch)$paint
     # The relaid-out legend already carries the shared family and size; only the
