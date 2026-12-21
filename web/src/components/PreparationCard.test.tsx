@@ -131,6 +131,7 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { adoptConvert, aiCancel, realignConvert, discardConvert, fetchAiSession, fetchConvert, replanConvertDependencies, resolveConvertDependencies, setConvertUnsandboxedWindows, startConvert } from '@/lib/api'
 import type { DependencyPreparationOffer } from '@/lib/api'
+import { requireOne } from '@/test/requireOne'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -2652,7 +2653,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     }
     it('错误行是灰色等宽小字、无底色；位置只给用户脚本那一帧；内部帧不出现在界面', async () => {
       await open(TB)
-      const err = details()!.querySelector('[data-prep-error]') as HTMLElement
+      const err = requireOne(details()!, '[data-prep-error]')
       expect(err.className).not.toMatch(/bg-|danger/)
       expect(err.textContent).toContain('FileNotFoundError')
       expect(err.querySelector('[data-middle-ellipsis]')).not.toBeNull() // 异常句走中间省略（单行），完整原文在 title / 读屏里
@@ -2661,13 +2662,14 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     })
     it('折叠区默认关着、展开也没有内部帧；「复制」给的仍是完整原文', async () => {
       await open(TB)
-      const fold = details()!.querySelector('[data-prep-traceback]') as HTMLDetailsElement
+      const fold = requireOne<HTMLDetailsElement>(details()!, '[data-prep-traceback]')
       expect(fold.open).toBe(false)
-      expect(fold.querySelector('pre')!.textContent).toContain('plot.py')
-      expect(fold.querySelector('pre')!.textContent).not.toContain('figcapture')
+      expect(requireOne(fold, 'pre').textContent).toContain('plot.py')
+      expect(requireOne(fold, 'pre').textContent).not.toContain('figcapture')
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
-      await act(async () => fold.querySelector('button')!.click())
+      const copyBtn = requireOne<HTMLButtonElement>(fold, 'pre + div button') // 「复制」在原文 <pre> 之后的那一格；折叠里另有诊断按钮
+      await act(async () => copyBtn.click())
       expect(writeText).toHaveBeenCalledWith(TB)
     })
     it('失败态详情不显示运行记录 / 脚本 / 环境 / 参数 / 执行事实这些给开发者看的行；其他状态原样', async () => {
@@ -2693,7 +2695,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     })
     it('脚本路径对不上（traceback 里没有这份脚本）：不给位置行，不拿内部帧冒充', async () => {
       await open(TB, 'other.py')
-      expect(details()!.querySelector('[data-prep-error]')!.textContent).not.toMatch(/第 \d+ 行|figcapture/)
+      expect(requireOne(details()!, '[data-prep-error]').textContent).not.toMatch(/第 \d+ 行|figcapture/)
     })
   })
 
