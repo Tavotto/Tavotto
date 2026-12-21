@@ -482,13 +482,16 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     # 它们如实不出现——同一个 venv、同一套环境变量里问它一次，别的工具一个不多一个不少
     # `tavotto_fix` 同理跟着 `bridge.fix_host_available()` 走（ADR 0248 第 2 期）：修复工具集导入 `packaging`，
     # 不带依赖装的 wheel 里没有它，工具如实不出现
+    # `tavotto_convert` 同理跟着 `bridge.convert_host_available()` 走（ADR 0248 第 3 期）：转换服务 `engine/converthost`
+    # 导入也落在 `packaging` 上（裸 venv 里实测 `import tavotto.engine.converthost` 报 No module named 'packaging'），
+    # 不带依赖装的 wheel 里导入不了，工具如实不出现
     # `tavotto_versions` 跟着 `bridge.versions_available()` 走（第 4 期）：它要 `versionhost` + 排版读写能力，
     # 缺任一个（wheel 里排版模块导入不了）就如实不出现
-    data_on, fix_on, versions_on = subprocess.run(
+    data_on, fix_on, convert_on, versions_on = subprocess.run(
         [
             str(py),
             "-c",
-            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.versions_available())",
+            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available())",
         ],
         capture_output=True,
         text=True,
@@ -498,9 +501,10 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         check=True,
         timeout=120,
     ).stdout.split()
-    assert all(v in ("True", "False") for v in (data_on, fix_on, versions_on)), (
+    assert all(v in ("True", "False") for v in (data_on, fix_on, convert_on, versions_on)), (
         data_on,
         fix_on,
+        convert_on,
         versions_on,
     )
     expected = set(mcp_server.HANDLERS) - (
@@ -508,6 +512,8 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     )
     if fix_on != "True":
         expected.discard("tavotto_fix")
+    if convert_on != "True":
+        expected.discard("tavotto_convert")
     if versions_on != "True":
         expected.discard("tavotto_versions")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected

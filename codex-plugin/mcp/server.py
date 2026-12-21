@@ -1412,6 +1412,7 @@ NORMAL_TOOLS = (
     "tavotto_data_commit",
     "tavotto_fix",
     "tavotto_versions",
+    "tavotto_convert",
 )
 
 

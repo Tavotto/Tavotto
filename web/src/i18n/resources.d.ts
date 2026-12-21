@@ -5,6 +5,7 @@ export default interface Resources {
       "answer": {
         "confirm": "确定",
         "recommended": "推荐",
+        "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）"
       },
       "batch": {
@@ -5336,7 +5337,7 @@ export default interface Resources {
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超过上限（{{max_pixels}} 像素），未能导出。请降低导出分辨率或缩小图幅后重试。",
+      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超出这台电脑能处理的大小，未能导出。请降低导出分辨率或缩小图幅后重试。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",

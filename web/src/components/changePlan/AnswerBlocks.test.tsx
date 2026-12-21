@@ -2,6 +2,7 @@
  * 提问回答的结构块（ADR 0245）：每种主体都把后端给的每一段文字画出来；可点的东西只把一句话交给 `onSay`；
  * 不是最新一轮（`interactive` 为假）照样显示、点了不发；整段至多一颗实心主按钮。
  */
+import { t } from '@/i18n'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -73,6 +74,19 @@ it('options and palettes: a row click says its sentence; palette colors come fro
   })
   click(host.querySelectorAll('[data-answer-option]')[1])
   expect(onSay2).toHaveBeenCalledWith('把图例移到图外右侧')
+})
+
+it('colormaps (phase 2): each row draws the gradient from the shipped cmap table and says the colormap name', () => {
+  const onSay = render({
+    lead: '数据以 0 为中心，用发散色带。',
+    main: { kind: 'colormaps', items: [{ id: 'RdBu_r', family: 'diverging', why: '正负对称', recommended: true }, { id: 'viridis', family: 'sequential', why: '连续数值' }] },
+  })
+  const rows = host.querySelectorAll<HTMLElement>('[data-answer-option]')
+  expect(rows).toHaveLength(2)
+  expect(host.textContent).toContain('正负对称')
+  expect(rows[0].querySelector<HTMLElement>('[style*="linear-gradient"]')).not.toBeNull()
+  click(rows[1])
+  expect(onSay).toHaveBeenCalledWith(t('changePlan.answer.useColormap', { ns: 'ai', name: 'viridis' }))
 })
 
 it('ask: confirm sends the sentence with the picked values; the only primary is the confirm', () => {

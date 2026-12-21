@@ -6,8 +6,8 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 56
-改到: `tavotto_fix`
-主题: 宿主修复 → fix-for-hosts.md
+改到: `tavotto_(fix|convert)`
+主题: 宿主修复、转换 → fix-for-hosts.md convert-for-hosts.md
 必守要点: 两步确认
 -->
 
@@ -20,7 +20,7 @@ order: 56
   所以用同一个 `fixsession.FixSessions` 类与 `fixtools.run_tool` 在进程内起会话（`host=True`：无工作线程，宿主就是驱动者），桌面关着也能用；
   代价：桌面界面看不到这个会话，`SESSIONS.active()` 的单槽只在本进程内有效；新 `start` 会先结束这个进程里没收尾的旧宿主会话。
   空闲期限 `HOST_IDLE`（30 分钟，宿主在等用户回话），不是 CLI 的 `STALL_IDLE`。
-- **宿主不给**：`pick_file`（文件选择框）、`prepare_diagnostics`（它的 `send` 卡会谎称已上传）、`convert_script`（交接单没有消费者，第 3 期）——
+- **宿主不给**：`pick_file`（文件选择框）、`prepare_diagnostics`（它的 `send` 卡会谎称已上传）、`convert_script`（交接单没有消费者；出路是第 3 期的 `tavotto_convert`，见 `convert-for-hosts.md`）——
   `base.HOST_WITHHELD`，`offered()` 返回 False，调用回 `tool_unavailable`。
 - **两步确认**（Agent 工具对齐 ADR §五）：档位为 `user_env` / `listed` 的工具，与会弹批准卡的工具（含 `propose_fix`），宿主里**第一次调用只回预览**
   （`status: needs_confirmation`、`executed: false`、`next: {action: ask_user, question}`、`confirm_with`），工具函数一次都不进；用户同意后用
@@ -32,8 +32,7 @@ order: 56
   **只保留凭据硬拦**（`DENY_*` 名单与 Tavotto 自己的密钥位置）。桌面 / CLI 会话不传该参数，范围不变。动手类工具（`user_env` / `listed`）仍两步确认；
   项目路径本身仍要过 `check_scope`（那是打开哪张图的授权，不是读取范围）。
 - **隐私一句**（维护者定稿原文，逐字）：「修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。」——工具说明与 `first-run-and-recovery.md` 都有，开始前由模型转告用户。
-- **不给的三个工具各有出路**（`fixhost.WITHHELD_ROUTES`，回 `tool_unavailable` + `next: ask_user`）：`convert_script` →「在 Tavotto 里点『重建为可编辑图』」
-  （第 3 期补齐）；`prepare_diagnostics` →「在 Tavotto 里点『联系作者』并附诊断」（第 11 期补齐）；`pick_file` → 请用户直接说出路径。
+- **不给的三个工具各有出路**（`fixhost.WITHHELD_ROUTES`，回 `tool_unavailable` + `next: ask_user`）：`convert_script` → 改用 `tavotto_convert`；`prepare_diagnostics` →「在 Tavotto 里点『联系作者』并附诊断」（第 11 期补齐）；`pick_file` → 请用户直接说出路径。
 - **跨进程环境锁**：`envlease` 只在进程内有效，桌面修复与宿主修复互相看不见；`pool.mutating_environment` 现在同时取 `envfilelock.hold`
   （数据目录 `env-locks/` 下按环境路径的 flock / msvcrt 非阻塞文件锁，进程退出由系统释放；锁文件建不出来时放行）。所有往环境写包的路径
   （修复工具装 / 卸包、依赖准备）共用它。拿不到锁时（`lock=wait`，同卡）：**桌面排队等**——每 2 s 重试、界面显示「正在等另一处装完」

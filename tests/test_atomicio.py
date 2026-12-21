@@ -4,6 +4,7 @@ import ctypes
 import errno
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -246,24 +247,42 @@ except FileExistsError:
 
 
 def test_write_if_absent_syncs_complete_staging_bytes_before_publication(tmp_path, monkeypatch):
-    target = tmp_path / "immutable.bin"
+    target = tmp_path / ("a" * 64 + ".svg")
     real_publish = atomicio._publish_if_absent
     real_fsync = atomicio.os.fsync
-    synced = []
+    synced = {}
 
     def fsync(fd):
-        synced.append(os.fstat(fd).st_size)
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode):
+            # A nested temporary suffix can push packaged chart sources past MAX_PATH.
+            (staged,) = tmp_path.iterdir()
+            assert os.path.samestat(staged.stat(), info)
+            synced[staged] = info.st_size
         return real_fsync(fd)
 
     def publish(src, dest):
         assert src.read_bytes() == b"complete bytes"
-        assert len(b"complete bytes") in synced
+        assert synced == {src: len(b"complete bytes")}
+        assert atomicio.tmp_target(src.name) == dest.name
         assert not target.exists()
         return real_publish(src, dest)
 
     monkeypatch.setattr(atomicio.os, "fsync", fsync)
     monkeypatch.setattr(atomicio, "_publish_if_absent", publish)
     atomicio.write_bytes_if_absent(target, b"complete bytes")
+
+
+@pytest.mark.parametrize("write", [atomicio.write_bytes, atomicio.write_bytes_if_absent])
+def test_staging_does_not_overwrite_a_reused_temporary_name(tmp_path, monkeypatch, write):
+    target = tmp_path / "chart.opju"
+    monkeypatch.setattr(atomicio, "_seq", 998)
+    existing = tmp_path / f"chart.opju.{os.getpid()}.999.tmp"
+    existing.write_bytes(b"other data")
+    write(target, b"new bytes")
+    assert existing.read_bytes() == b"other data"
+    assert target.read_bytes() == b"new bytes"
+    assert set(tmp_path.iterdir()) == {existing, target}
 
 
 @pytest.mark.parametrize("failure", ["file_fsync", "publish", "dir_fsync"])

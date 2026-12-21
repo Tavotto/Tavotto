@@ -7,6 +7,7 @@
  *
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
+import { colormapGradient } from '@/components/inspector/controls/colormapStops'
 import { useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Badge } from '@/components/ui/Badge'
@@ -28,7 +29,7 @@ const STATUS = {
 } as const
 
 // 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
-function OptionRow({ title, detail, recommended, colors, onPick }: { title: string; detail: string; recommended?: boolean; colors?: string[]; onPick?: () => void }) {
+function OptionRow({ title, detail, recommended, colors, gradient, onPick }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void }) {
   const body = (
     <>
       <span className="flex items-center gap-2">
@@ -39,6 +40,7 @@ function OptionRow({ title, detail, recommended, colors, onPick }: { title: stri
           </Badge>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {gradient && <span className="h-3 w-16 rounded-xs inset-ring inset-ring-border" style={{ background: gradient }} aria-hidden />}
           {colors && colors.length > 0 && (
             <span className="flex gap-0.5" aria-hidden>
               {colors.map((c, i) => (
@@ -150,6 +152,14 @@ export function AnswerBlocks({ answer, onSay, interactive }: { answer: ChangePla
           {main.items.map((p) => (
             // 点一套 = 用户说「换成这套」，色值写进话里：助手按这几个颜色出方案卡
             <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => say(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }))} />
+          ))}
+        </div>
+      )}
+      {main?.kind === 'colormaps' && (
+        <div className="flex flex-col">
+          {main.items.map((c) => (
+            // 点一条 = 用户说「把色条的色带换成 X」：助手按名字改色图（色图名就是 matplotlib 的名字，原样写进话里）
+            <OptionRow key={c.id} title={c.id} detail={c.why} recommended={c.recommended} gradient={colormapGradient(c.id)} onPick={off ? undefined : () => say(cp('answer.useColormap', { name: c.id }))} />
           ))}
         </div>
       )}

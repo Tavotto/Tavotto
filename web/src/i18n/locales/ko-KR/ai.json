@@ -1134,7 +1134,8 @@
     "answer": {
       "recommended": "권장",
       "confirm": "확인",
-      "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경"
+      "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경",
+      "useColormap": "컬러바의 컬러맵을 {{name}}(으)로 변경"
     },
     "sourceDiffers": {
       "title": "그림 파일이 스크립트 출력과 다름",

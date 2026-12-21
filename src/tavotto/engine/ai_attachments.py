@@ -182,22 +182,17 @@ def valid_ids(ids: object) -> list[str]:
     return out
 
 
-def materialize(ids: list[str], dest: Path) -> list[dict]:
-    """把暂存的文件移进 `dest`（重名自动加序号）；→ `[{name, kind}]`，按给定顺序，`name` 相对 `dest`。
-    暂存里找不到的 id（过期 / 已被删）、超过合计上限之后的，静默跳过：用户的任务照常发，只是少几个文件。"""
+def _deliver(srcs: list[tuple[Path, str]], dest: Path, *, move: bool) -> list[dict]:
+    """把 `(源文件, 显示名)` 放进 `dest`（重名自动加序号；超过合计上限之后的跳过）→ `[{name, kind}]`。`move` = 放好后删掉源文件。"""
     out: list[dict] = []
     total = 0
-    for rid in valid_ids(ids):
-        src = _find(rid)
-        if src is None:
-            continue
+    for src, name in srcs:
         try:
             size = src.stat().st_size
             if total + size > MAX_TOTAL_BYTES:
                 continue
             raw = src.read_bytes()
             kind = "image" if (len(raw) <= MAX_IMAGE_BYTES and _sniff(raw)) else "file"
-            name = src.name.split("__", 1)[1] if "__" in src.name else src.name
             dest.mkdir(parents=True, exist_ok=True)
             target = _contained(dest, name)
             n = 1
@@ -208,12 +203,31 @@ def materialize(ids: list[str], dest: Path) -> list[dict]:
             if target is None:
                 continue
             target.write_bytes(raw)
-            src.unlink(missing_ok=True)
+            if move:
+                src.unlink(missing_ok=True)
             total += size
             out.append({"name": target.name, "kind": kind})
         except OSError:
             continue
     return out
+
+
+def materialize(ids: list[str], dest: Path) -> list[dict]:
+    """把暂存的文件移进 `dest`（重名自动加序号）；→ `[{name, kind}]`，按给定顺序，`name` 相对 `dest`。
+    暂存里找不到的 id（过期 / 已被删）、超过合计上限之后的，静默跳过：用户的任务照常发，只是少几个文件。"""
+    srcs: list[tuple[Path, str]] = []
+    for rid in valid_ids(ids):
+        src = _find(rid)
+        if src is not None:
+            srcs.append((src, src.name.split("__", 1)[1] if "__" in src.name else src.name))
+    return _deliver(srcs, dest, move=True)
+
+
+def place(files: list[Path], dest: Path) -> list[dict]:
+    """把**已经落在某处**的文件（修改方案私有目录里的参考图）**复制**进 `dest`，源文件不动；其余同 `materialize`。
+    每一轮 Agent 都从方案目录再取一份，方案目录里的原件 Agent 碰不到。"""
+    srcs = [(f, f.name) for f in files if f.is_file() and not f.is_symlink()]
+    return _deliver(srcs, dest, move=False)
 
 
 def session_dir(sid: str) -> Path:

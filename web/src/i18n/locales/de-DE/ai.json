@@ -1155,7 +1155,8 @@
     "answer": {
       "recommended": "Empfohlen",
       "confirm": "Bestätigen",
-      "usePalette": "Farben auf {{name}} umstellen ({{colors}})"
+      "usePalette": "Farben auf {{name}} umstellen ({{colors}})",
+      "useColormap": "Farbskala der Farbleiste auf {{name}} umstellen"
     },
     "sourceDiffers": {
       "title": "Abbildungsdatei weicht von der Skriptausgabe ab",

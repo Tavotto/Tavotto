@@ -1176,7 +1176,8 @@
     "answer": {
       "recommended": "Recommandé",
       "confirm": "Confirmer",
-      "usePalette": "Passer à la palette {{name}} ({{colors}})"
+      "usePalette": "Passer à la palette {{name}} ({{colors}})",
+      "useColormap": "Passer la palette de la barre de couleurs à {{name}}"
     },
     "sourceDiffers": {
       "title": "Le fichier de la figure diffère de la sortie du script",

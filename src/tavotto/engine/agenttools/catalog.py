@@ -64,6 +64,7 @@ GATES = frozenset(
         "data_figure",
         "fix_host",
         "versions",
+        "convert_host",
         "r_session",
     }
 )
@@ -106,7 +107,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（47：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -230,6 +231,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_versions_tool",
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
+    ),
+    # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
+    _h(
+        "convert",
+        "convert",
+        "tavotto",
+        "_convert_tool",
+        "convert_host",
+        note="adopt 先预览、用户同意后带 explicit_confirm 才新建进项目；不接依赖钩子（缺包交 tavotto_fix）；对应内置 convert_script / 转换循环见 VIA_MERGED、LOOP_NATIVE",
     ),
 )
 
@@ -480,8 +490,12 @@ _P13 = "13"  # 内置 Agent 补齐其余组
 #: 调到（同一个 `fixtools.REGISTRY`、同一套档位与两步确认）。形状是「多个内置 key → 一个宿主 key」，所以不用 `pair`
 #: （`pair` 要求一对一且对称）。键 = 内置 key，值 = 宿主 key。
 FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
-#: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里。
-_FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11", "convert_script": "3"}
+#: 第 3 期：转成可编辑的宿主工具。内置 fix 任务的 `convert_script`（修复会话里的「重建为可编辑图」入口）在宿主里由它覆盖
+#: （宿主修复会话仍不给 `convert_script` 本身——`fixhost.WITHHELD_ROUTES` 指向这个工具）；内置转换任务本身是它在内置路线上的对应，不是缺口。
+CONVERT_HOST = f"{HOST}:{HOST_PREFIX}convert"
+#: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里；
+#: `convert_script` 已由 `tavotto_convert` 覆盖（`VIA_MERGED`），不在这里。
+_FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11"}
 #: R 修复会话专属工具：宿主会话只起 Python 修复会话（`fixhost.start` 不带 `r_runtime`），tool 模式调不到
 _P_FIX_R = "8"  # 与第 8 期「原生 R / ggplot2 在插件里」一起：宿主开 R 修复会话
 
@@ -493,7 +507,7 @@ def _via_merged() -> dict[str, str]:
             continue
         if s.name in _FIX_HOST_WITHHELD or s.gate == "r_session":
             continue
-        out[s.key] = FIX_MERGED_HOST
+        out[s.key] = CONVERT_HOST if s.name == "convert_script" else FIX_MERGED_HOST
     return out
 
 
@@ -508,7 +522,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
             continue
         out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED or s.key == FIX_MERGED_HOST:
+        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST):
             continue
         out[s.key] = (_P13, BUILTIN)
     return out
@@ -521,7 +535,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "3": ("tavotto_convert",),
     "5": ("tavotto_palette",),
     "6": ("tavotto_project_journal",),
     "7": ("tavotto_data_prepare",),
