@@ -103,7 +103,14 @@ IMPLIED_BY_USER_INTERPRETER = "user_interpreter"
 #: 第二个理由（ADR 0047 修订，2026-11-11 用户拍板）：沙盒里跑过一次，运行时证据说脚本要的数据只在脚本目录里
 #: （`probe_hint` 至少一条找得到）——`pool._build_with` 记下它、静默改在脚本目录重跑一次。
 IMPLIED_BY_RUNTIME_EVIDENCE = "runtime_evidence"
-IMPLIED_BY = (IMPLIED_BY_USER_INTERPRETER, IMPLIED_BY_RUNTIME_EVIDENCE)
+#: 第三个理由（ADR 0084 修订，2026-12-21 维护者拍板）：脚本的 `glob` 在脚本目录与项目根下都有命中、但命中的文件集合不同
+#: （`databinding.VERDICT_SCRIPT_PARENT_PREFERRED`）——不问，默认脚本目录，与上两条同一档风险与同一种派生记账。
+IMPLIED_BY_PROBE_TIEBREAK = "probe_tiebreak"
+IMPLIED_BY = (
+    IMPLIED_BY_USER_INTERPRETER,
+    IMPLIED_BY_RUNTIME_EVIDENCE,
+    IMPLIED_BY_PROBE_TIEBREAK,
+)
 #: 运行时证据的记录（项目设置，与 `workdir` 键分开）：它是**观察到的事实**，不是用户的决定——用户在渲染环境里
 #: 选过任何一档（含沙盒），`decided()` 为真，这条就不再起作用
 EVIDENCE_KEY = "workdir_runtime_evidence"
@@ -136,12 +143,32 @@ def implied_by(figures_dir: str | Path) -> str | None:
     probe = _user_interpreter_probe
     if probe is not None and probe(figures_dir):
         return IMPLIED_BY_USER_INTERPRETER
-    return IMPLIED_BY_RUNTIME_EVIDENCE if _runtime_evidence(figures_dir) else None
+    reason = _runtime_evidence(figures_dir)
+    return reason or None
 
 
-def _runtime_evidence(figures_dir: str | Path) -> bool:
+def _runtime_evidence(figures_dir: str | Path) -> str | None:
+    """记下的「观察到的事实」是哪一种：旧记录没有 `reason` 键 = 运行时证据；认不得的值当没有。"""
     stored = (config.project_settings(str(Path(figures_dir))) or {}).get(EVIDENCE_KEY)
-    return isinstance(stored, dict) and stored.get("mode") == MODE_PROJECT
+    if not (isinstance(stored, dict) and stored.get("mode") == MODE_PROJECT):
+        return None
+    reason = stored.get("reason", IMPLIED_BY_RUNTIME_EVIDENCE)
+    return reason if reason in (IMPLIED_BY_RUNTIME_EVIDENCE, IMPLIED_BY_PROBE_TIEBREAK) else None
+
+
+def adopt_probe_tiebreak(figures_dir: str | Path) -> bool:
+    """首开的证据门判出「两处 glob 命中的文件集合不同」（`VERDICT_SCRIPT_PARENT_PREFERRED`）→ 记下这条派生默认
+    （脚本目录），回 True。护栏与 `adopt_runtime_evidence` 同：用户决定过（含沙盒）不动、默认已经有理由了不动、
+    默认不是沙盒不动。**不是用户的决定**（`decided` 仍为假）：渲染环境里选沙盒 = 一次决定，从此不再自动。"""
+    if decided(figures_dir) or implied_by(figures_dir) is not None:
+        return False
+    if mode_for(figures_dir) != MODE_SANDBOX:
+        return False
+    config.set_project_settings(
+        str(Path(figures_dir)),
+        {EVIDENCE_KEY: {"mode": MODE_PROJECT, "at": time.time(), "reason": IMPLIED_BY_PROBE_TIEBREAK}},
+    )
+    return True
 
 
 def adopt_runtime_evidence(figures_dir: str | Path, hint) -> bool:
@@ -364,13 +391,16 @@ def decision_for(figures_dir: str | Path, script: str) -> dict:
     ev = databinding.evidence(script_path, root)
     default = default_mode(root)
     needs = ev["verdict"] in _REASON_OF_VERDICT
+    preferred = ev["verdict"] == databinding.VERDICT_SCRIPT_PARENT_PREFERRED
     if default == MODE_PROJECT and ev["verdict"] == databinding.VERDICT_SCRIPT_PARENT:
         # 证据指向的正是默认档（用户自己的 Python 默认就在脚本目录里跑，ADR 0107 §二）：问了也只有一个
         # 推荐答案，而那个答案已经生效——不问。项目根 / 歧义两种照问：脚本目录一样不够用 / 机器不裁决
         needs = False
     return {
-        # 没问到之前的默认（用户自己的 Python → 脚本目录，否则沙盒；ADR 0107 §二）——**不是**决定
-        "mode": default,
+        # 没问到之前的默认（用户自己的 Python → 脚本目录，否则沙盒；ADR 0107 §二）——**不是**决定。
+        # 两处 glob 命中不同文件（ADR 0084 修订）：不问，用脚本目录（`resolve_mode` 在起会话前把它记成派生默认）
+        "mode": MODE_PROJECT if preferred else default,
+        "auto_choice": IMPLIED_BY_PROBE_TIEBREAK if preferred else None,
         "decided": False,
         "needs_confirmation": needs,
         "evidence": ev,
@@ -460,4 +490,7 @@ def resolve_mode(figures_dir: str | Path, script: str) -> str:
     decision = decision_for(figures_dir, script)
     if decision["needs_confirmation"]:
         raise ConfirmationRequired(decision["confirmation"])
+    if decision.get("auto_choice") == IMPLIED_BY_PROBE_TIEBREAK:
+        # 记成项目级派生默认（与运行时证据同一种记账）：之后 `mode_for` / `grant_for` / 准备计划都读得到
+        adopt_probe_tiebreak(figures_dir)
     return decision["mode"]

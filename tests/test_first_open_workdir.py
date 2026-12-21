@@ -455,3 +455,68 @@ def test_speculative_environment_prefetch_waits_for_the_workdir_gate(tmp_path, m
         engine_pool.get("s/fig.py", str(root), "__main__")
     assert err.value.code == workdir.ERROR_CONFIRMATION_REQUIRED
     assert started == []
+
+
+# ---------------------------------------------------------------- ADR 0084 修订（2026-12-21）：两处 glob 命中不同文件
+GROWTH = "import glob\nfor n in glob.glob('*.csv'):\n    open(n).read()\n"
+
+
+def _data_elsewhere(tmp_path: Path) -> Path:
+    """夜跑 data-elsewhere 的形状：脚本旁边是它的数据，项目根另有一份无关的 csv。"""
+    return _project(
+        tmp_path, GROWTH, {"s/growth_od600.csv": "hour,od600\n0,0.05\n", "原始数据.csv": "t,v\n0,1\n"}
+    )
+
+
+def test_glob_hits_different_files_in_both_places_does_not_ask_and_uses_the_script_dir(tmp_path):
+    root = _data_elsewhere(tmp_path)
+    d = workdir.decision_for(root, "s/fig.py")
+    assert d["needs_confirmation"] is False and d["confirmation"] is None
+    assert d["decided"] is False  # 不是用户的决定
+    assert d["mode"] == workdir.MODE_PROJECT
+    assert d["auto_choice"] == workdir.IMPLIED_BY_PROBE_TIEBREAK
+    # decision_for 只读：什么都没记
+    assert workdir.implied_by(root) is None and workdir.mode_for(root) == workdir.MODE_SANDBOX
+
+
+def test_resolve_mode_records_the_derived_default_like_runtime_evidence(tmp_path):
+    root = _data_elsewhere(tmp_path)
+    assert workdir.resolve_mode(root, "s/fig.py") == workdir.MODE_PROJECT  # 不抛
+    assert workdir.implied_by(root) == workdir.IMPLIED_BY_PROBE_TIEBREAK
+    assert workdir.mode_for(root) == workdir.MODE_PROJECT
+    assert workdir.decided(root) is False
+    g = workdir.grant_for(root)
+    assert g["decided"] is False and g["implied_by"] == "probe_tiebreak"
+    assert g["cwd_write"] == {"granted": True, "granted_at": None, "mode": "project"}
+
+
+def test_a_decision_of_sandbox_beats_the_tie_break(tmp_path):
+    root = _data_elsewhere(tmp_path)
+    workdir.set_mode(root, workdir.MODE_SANDBOX)
+    d = workdir.decision_for(root, "s/fig.py")
+    assert d["decided"] is True and d["mode"] == workdir.MODE_SANDBOX
+    assert workdir.resolve_mode(root, "s/fig.py") == workdir.MODE_SANDBOX
+    assert workdir.implied_by(root) is None
+
+
+def test_glob_hitting_the_same_file_in_both_places_still_asks(tmp_path):
+    root = _project(tmp_path, GROWTH, {"s/a.csv": "same", "a.csv": "same"})
+    d = workdir.decision_for(root, "s/fig.py")
+    assert d["needs_confirmation"] is True
+    assert d["confirmation"]["reason"] == workdir.REASON_AMBIGUOUS_DATA
+
+
+def test_glob_only_matching_in_the_project_root_still_asks_with_that_recommendation(tmp_path):
+    root = _project(tmp_path, GROWTH, {"a.csv": "x"})
+    c = workdir.decision_for(root, "s/fig.py")["confirmation"]
+    assert c["recommended"] == workdir.MODE_PROJECT_ROOT
+
+
+def test_the_tie_break_grant_is_absorbable_by_the_preparation_plan(tmp_path):
+    from tavotto.engine import preparation
+
+    root = _data_elsewhere(tmp_path)
+    zero = {"cwd_write": {"granted": False, "granted_at": None, "mode": None}, "decided": False, "implied_by": None}
+    workdir.resolve_mode(root, "s/fig.py")
+    derived = workdir.grant_for(root)
+    assert preparation.implied_grant_absorbable(str(root), zero, derived)

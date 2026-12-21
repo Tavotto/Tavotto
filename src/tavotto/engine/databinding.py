@@ -125,6 +125,9 @@ VERDICT_DEFAULT_OK = "default_ok"
 VERDICT_SCRIPT_PARENT = "script_parent"
 VERDICT_PROJECT_ROOT = "project_root"
 VERDICT_AMBIGUOUS = "ambiguous"
+#: 探路目标（`glob`）在脚本目录与项目根下**都**找得到、但两处命中的文件集合不同（名字或内容不同）：
+#: 默认用脚本目录、不问（ADR 0084 修订 2026-12-21，与 ADR 0107 §二同口径）。不在 `workdir._REASON_OF_VERDICT` 里 = 不问。
+VERDICT_SCRIPT_PARENT_PREFERRED = "script_parent_preferred"
 VERDICT_UNKNOWN = "unknown"
 VERDICT_NONE = "none"
 VERDICTS = (
@@ -132,6 +135,7 @@ VERDICTS = (
     VERDICT_SCRIPT_PARENT,
     VERDICT_PROJECT_ROOT,
     VERDICT_AMBIGUOUS,
+    VERDICT_SCRIPT_PARENT_PREFERRED,
     VERDICT_UNKNOWN,
     VERDICT_NONE,
 )
@@ -714,8 +718,19 @@ def _is_magic(segment: str) -> bool:
     return any(ch in segment for ch in _GLOB_CHARS)
 
 
+#: 比较两处 glob 命中的文件集合（ADR 0084 修订 2026-12-21）时最多收这么多条；超过就不比、维持歧义
+MAX_TIE_FILES = 64
+
+
 def _glob_hit(
-    base: Path, target: str, root: Path, *, recursive: bool, hidden: bool, budget: list[int]
+    base: Path,
+    target: str,
+    root: Path,
+    *,
+    recursive: bool,
+    hidden: bool,
+    budget: list[int],
+    collect: list[str] | None = None,
 ) -> str:
     """有没有至少一个**项目内**的条目匹配 `target`（相对 `base`）——按 glob 模块的匹配语义
     （`fnmatch`；非递归时 `**` 等同 `*`；不以 `.` 开头的段不匹配隐藏名，除非 `hidden`），
@@ -726,6 +741,9 @@ def _glob_hit(
     * 按**看过的目录条目**扣预算（`budget`，调用方整次 `evidence()` 共用一份），不按匹配数：
       没有匹配的 `**` 也走不远；
     * 同一个真实目录只进一次（`**` 碰到软链接环不会打转）。
+
+    `collect` 给了列表：不在第一个命中处停，把**全部**命中的项目内条目（相对 `base`、正斜杠）收进去，
+    超过 `MAX_TIE_FILES` 条记 `unjudged`——只给「两处各命中什么」的比较用（ADR 0084 修订）。
     """
     directory_only = target.endswith("/")
     parts = [p for p in target.split("/") if p not in ("", ".")]
@@ -784,6 +802,18 @@ def _glob_hit(
     def visible(name: str, segment: str) -> bool:
         return hidden or not name.startswith(".") or segment.startswith(".")
 
+    def hit(path: Path) -> bool:
+        """一个命中：平时就是「找到了」，收集模式记下来继续找"""
+        if collect is None:
+            return True
+        try:
+            collect.append(path.relative_to(base).as_posix())
+        except ValueError:
+            collect.append(path.as_posix())
+        if len(collect) > MAX_TIE_FILES:
+            raise _ScanBudgetExhausted
+        return False
+
     def walk(directory: Path, i: int) -> bool:
         segment = rest[i]
         last = i == len(rest) - 1
@@ -793,14 +823,14 @@ def _glob_hit(
                 return False
             try:
                 if last:
-                    return nxt.is_dir() if directory_only else nxt.exists()
+                    return hit(nxt) if (nxt.is_dir() if directory_only else nxt.exists()) else False
                 return nxt.is_dir() and walk(nxt, i + 1)
             except OSError:
                 return False
         if segment == "**" and recursive:
             # 零层：`**` 什么都不吃，直接看下一段；末尾的 `**` 也匹配当前目录（即使为空）。
             if last:
-                return projectenv.within(root, directory) and directory.is_dir()
+                return projectenv.within(root, directory) and directory.is_dir() and hit(directory)
             # 同一个真实目录在同一段上只展开一次：软链接环不会打转
             key = (os.path.realpath(directory), i)
             if key in expanded:
@@ -820,7 +850,7 @@ def _glob_hit(
             if not projectenv.within(root, path):
                 continue  # 匹配到的软链接指向项目外：不算，也不进去列
             if last:
-                if not directory_only or is_dir(entry):
+                if (not directory_only or is_dir(entry)) and hit(path):
                     return True
                 continue
             if is_dir(entry) and walk(path, i + 1):
@@ -828,7 +858,8 @@ def _glob_hit(
         return False
 
     try:
-        return "found" if walk(start, 0) else "missing"
+        found = walk(start, 0)
+        return "found" if found or collect else "missing"
     except _ScanBudgetExhausted:
         return "unjudged"
     finally:
@@ -967,12 +998,21 @@ def evidence(script_path: str | os.PathLike, project_root: str | os.PathLike) ->
         verdict = VERDICT_PROJECT_ROOT
     else:
         verdict = VERDICT_UNKNOWN
+    pre_probe = verdict
     verdict = _with_probes(
         verdict,
         same_dir=same_dir,
         in_parent=bool(candidates[CANDIDATE_SCRIPT_PARENT]["probes"]["found"]),
         in_root=bool(candidates[CANDIDATE_PROJECT_ROOT]["probes"]["found"]),
     )
+    if (
+        verdict == VERDICT_AMBIGUOUS
+        and not same_dir
+        and not conflicts
+        and pre_probe in (VERDICT_NONE, VERDICT_UNKNOWN, VERDICT_DEFAULT_OK)
+        and _probe_sets_differ(probes, candidates, parent, root, scan_budget)
+    ):
+        verdict = VERDICT_SCRIPT_PARENT_PREFERRED
     return {
         "reads": list(lits["reads"]),
         "outputs": list(lits["outputs"]),
@@ -982,6 +1022,54 @@ def evidence(script_path: str | os.PathLike, project_root: str | os.PathLike) ->
         "verdict": verdict,
         "conflicts": conflicts,
     }
+
+
+def _glob_matches(base: Path, probe: dict, root: Path, budget: list[int]) -> dict[str, tuple] | None:
+    """一个 glob 探路目标在 `base` 下命中的全部项目内条目 `{相对路径: (大小, sha1) | None}`；判不出 / 太多回 None。"""
+    found: list[str] = []
+    verdict = _glob_hit(
+        base,
+        probe["target"].replace("\\", "/"),
+        root,
+        recursive=bool(probe.get("recursive", True)),
+        hidden=bool(probe.get("hidden", False)),
+        budget=budget,
+        collect=found,
+    )
+    if verdict != "found":
+        return None
+    out: dict[str, tuple | None] = {}
+    for rel in found:
+        path = base / rel
+        try:
+            if path.is_file():
+                out[rel] = (int(path.stat().st_size), _sha1_of(path))
+            else:
+                out[rel] = None  # 目录：只比名字
+        except OSError:
+            return None
+    return out
+
+
+def _probe_sets_differ(
+    probes: list[dict], candidates: dict, parent: Path, root: Path, budget: list[int]
+) -> bool:
+    """两处**都**找得到的探路目标：是不是全是 glob、且每个 glob 在两处命中的文件集合（名字 + 内容）都不同。
+
+    只有这样「两处各是各的数据」才说得清、默认脚本目录才站得住（ADR 0084 修订）。有一个目标两处命中同一份文件、
+    或是 `exists` / `listdir` 这类不是 glob 的目标、或集合判不出（预算 / 过多）——都回 False，维持歧义（机器不挑）。
+    """
+    in_parent = set(candidates[CANDIDATE_SCRIPT_PARENT]["probes"]["found"])
+    in_root = set(candidates[CANDIDATE_PROJECT_ROOT]["probes"]["found"])
+    both = [p for p in probes if p != _LIST_CWD and p["target"] in in_parent and p["target"] in in_root]
+    if not both or any(p["kind"] != "glob" for p in both):
+        return False
+    for probe in both:
+        a = _glob_matches(parent, probe, root, budget)
+        b = _glob_matches(root, probe, root, budget)
+        if a is None or b is None or a == b:
+            return False
+    return True
 
 
 def _with_probes(verdict: str, *, same_dir: bool, in_parent: bool, in_root: bool) -> str:
