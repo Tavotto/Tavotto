@@ -414,7 +414,7 @@
     "project_copy_failed": "A cópia não foi concluída: {{reason}}",
     "output_folder_read_only": "Alguns arquivos de saída não foram criados porque o {{product}} não tem permissão de gravação nessa pasta.",
     "interpreter_cache_denied": "Este ambiente Python não consegue criar pastas no cache do {{product}}, por isso o {{product}} não pode usá-lo. Use o Python integrado do {{product}}.",
-    "export_raster_too_large": "Com as configurações atuais, esta figura exigiria um bitmap de {{width}} × {{height}} pixels, acima do limite de {{max_pixels}} pixels, por isso não foi exportada. Reduza a resolução de exportação ou o tamanho da figura e tente novamente.",
+    "export_raster_too_large": "Com as configurações atuais, esta figura exigiria um bitmap de {{width}} × {{height}} pixels, mais do que este computador consegue processar, por isso não foi exportada. Reduza a resolução de exportação ou o tamanho da figura e tente novamente.",
     "script_input_stream_gone": "O fluxo de eventos foi desconectado. Reconectando…",
     "script_input_transcript_failed": "Não foi possível ler ou gravar o registro de execução das entradas do script, por isso esta ação não foi concluída (nada foi alterado nem executado). Tente novamente.",
     "missing_input": "O arquivo de dados do script não foi encontrado: {{error}}",
