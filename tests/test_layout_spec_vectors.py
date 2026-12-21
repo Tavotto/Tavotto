@@ -78,3 +78,13 @@ def test_python_kind_agrees_with_the_desktop_file_kind():
         raster = app._panel_file_kind(fid) == "raster"
         assert layoutexport.static_kind({"fileId": fid}) == ("raster" if raster else "pdf"), fid
     assert layoutexport.static_kind({"fileId": "a.png", "figureOrigin": {"version": 1}}) == "pdf"
+
+
+def test_plugin_static_plan_classifies_the_delivered_disk_file(tmp_path):
+    """插件侧静态源只交付磁盘文件：带有效快照 / 历史出处的磁盘 PNG 仍按位图进预检（不绕过 DPI 判据）。"""
+    from tavotto.engine import layoutexport
+
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    canvas = {"objects": [{"type": "panel", "id": "p", "fileId": "a.png", "figureOrigin": {"version": 1}}]}
+    plan = layoutexport.classify_panels(canvas, tmp_path, {}, {"p": "no_script"})
+    assert [(x.how, x.kind) for x in plan] == [("static", "raster")]

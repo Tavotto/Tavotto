@@ -60,6 +60,16 @@ def static_kind(panel: dict) -> str:
             return "pdf"
         except ValueError:
             pass
+    return disk_kind(panel)
+
+
+def disk_kind(panel: dict) -> str:
+    """磁盘原件本身的 kind（`raster` / `pdf`），只看文件种类（`exportroute.panel_file_kind`）。
+
+    插件侧 `StaticSourceResolver` 永远交付磁盘文件、不加载快照 / 历史出处，所以 `classify_panels` 按**实际交付的来源**分类：
+    带快照的磁盘 PNG 在这里仍是位图，预检的 DPI 判据不能绕过。"""
+    from . import exportroute
+
     return (
         "raster"
         if exportroute.panel_file_kind(str(panel.get("fileId") or "")) == exportroute.KIND_RASTER
@@ -127,7 +137,7 @@ def classify_panels(
                 except rc_sources.SourceError as exc:
                     out.append(PanelPlan(pid, fid, name, "refused", why=exc.code))
                     continue
-                kind = static_kind(o)
+                kind = disk_kind(o)  # 实际交付的是磁盘文件，不是 static_kind 的「快照由归档出图」
                 out.append(PanelPlan(pid, fid, name, "static", kind=kind))
             else:
                 out.append(PanelPlan(pid, fid, name, "refused", why=why))
