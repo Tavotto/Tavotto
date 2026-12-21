@@ -793,7 +793,7 @@ function ColorPanel({
   recommended: { colors: readonly string[]; journal: string | null } | null
   onPick: (c: string) => void
   onSystem: () => void
-  /** 有 = 面板底部多一行「配色 ›」，跳到整张画布的配色方案（只给数据系列的颜色字段） */
+  /** 有 = 面板顶部多一行「更换整套配色方案 ›」，跳到整张画布的配色方案（只给数据系列的颜色字段） */
   onPalette?: () => void
 }) {
   const recentColors = useRecentColors()
@@ -835,6 +835,21 @@ function ColorPanel({
     )
   return (
     <div className="flex flex-col gap-2" data-color-panel>
+      {/* 整套换配色的入口放在面板最上面、与下面「只改这一个颜色」的色块用分隔线隔开：两件事不同尺度，不再并排混在一起（新手夜跑 12-14 至 12-21） */}
+      {onPalette && (
+        <>
+          <button
+            type="button"
+            data-color-palette-link
+            onClick={onPalette}
+            className="-mx-1 flex h-7 items-center justify-between rounded-md px-1 text-left text-sm text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring"
+          >
+            {t('colorField.palette')}
+            <ChevronRight size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
+          </button>
+          <div aria-hidden className="-mx-1 border-t border-border" />
+        </>
+      )}
       {group(t('colorField.documentColors'), documentColors.slice(0, 16), 'document')}
       {group(t('colorField.recent'), recentColors, 'recent')}
       {group(t('colorField.figureColors'), figureColors, 'figure')}
@@ -855,20 +870,6 @@ function ColorPanel({
       >
         {t('colorField.system')}
       </button>
-      {onPalette && (
-        <>
-          <div aria-hidden className="-mx-1 border-t border-border" />
-          <button
-            type="button"
-            data-color-palette-link
-            onClick={onPalette}
-            className="-mx-1 flex h-7 items-center justify-between rounded-md px-1 text-left text-sm text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring"
-          >
-            {t('colorField.palette')}
-            <ChevronRight size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
-          </button>
-        </>
-      )}
     </div>
   )
 }

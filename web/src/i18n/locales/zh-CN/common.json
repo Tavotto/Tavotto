@@ -22,9 +22,9 @@
     "documentColors": "排版里的颜色",
     "recent": "最近使用",
     "system": "系统取色器…",
-    "palette": "配色",
-    "figureColors": "图内配色",
-    "recommended": "推荐配色",
+    "palette": "更换整套配色方案",
+    "figureColors": "图内颜色",
+    "recommended": "推荐颜色",
     "recommendedTip": "Okabe-Ito 色盲友好配色，科研图常用",
     "recommendedTipJournal": "{{journal}} 没有规定配色；这是 Okabe-Ito 色盲友好配色"
   },

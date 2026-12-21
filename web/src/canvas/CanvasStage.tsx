@@ -6,6 +6,7 @@ import { t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { EmptyPickCards } from './EmptyPickCards'
+import { useDataFirstTab } from '@/hooks/useDataFirstTab'
 import { RestoreIssueBody } from '@/components/RestoreIssueBody'
 import { Card } from '@/components/ui/Card'
 import { useHasDataFiles } from '@/components/datastudio/useHasDataFiles'
@@ -672,6 +673,10 @@ function EmptyHint() {
   const batching = useBatchPrepareStore((s) => s.active)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
+  useDataFirstTab(fromData)
+  // 左栏停在「数据」时，画布中央说的就是数据，不再陈列文件夹里由脚本生成的图（它们与用户正在看的数据文件无关，会被误当成数据画出的结果）
+  const dataTabOpen = useUiStore((s) => s.leftOpen && s.leftTab === 'data')
+  const onData = fromData && dataTabOpen
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
   const held = useSyncExternalStore(subscribeHeldEntries, heldEntryCount) > 0
   // 拿着画图工具（钢笔、形状、文字…）时，点空画布就是要画：选图卡与提示让开，不接点击（否则第一下就把一张图放上去了）
@@ -679,7 +684,7 @@ function EmptyHint() {
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
   if ((batching || scanHeld) && !restoreIssue) return null
-  const showCards = assetsLoaded && hasAssets
+  const showCards = assetsLoaded && hasAssets && !onData
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
   // 而不是飘在灰色工作区中央；纸面比视野大时（放大 / 首次适配还没算对）落在
@@ -731,6 +736,15 @@ function EmptyHint() {
         {showCards ? (
           <EmptyPickCards items={welcome} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
         ) : (
+        onData ? (
+          // 数据页签下的空画布：一句话指向左边的数据文件，不放按钮（数据列表就在左边）；文件夹里有图时留一条文字链接回「素材」
+          <EmptyState
+            art="sheet"
+            data-canvas-empty-data
+            title={sg('emptyDataTitle')}
+            secondary={hasAssets ? { label: sg('emptyDataFigures', { count: welcome.length }), onClick: () => setLeftTab('assets') } : undefined}
+          />
+        ) : (
         <EmptyState
           art="canvas"
           title={sg('emptyTitle')}
@@ -744,6 +758,7 @@ function EmptyHint() {
               : { label: sg('tryTutorial'), onClick: () => void runTutorialEntry('canvas') }
           }
         />
+        )
         )}
       </div>
     </div>

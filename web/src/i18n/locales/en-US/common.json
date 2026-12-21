@@ -22,9 +22,9 @@
     "documentColors": "In this layout",
     "recent": "Recent",
     "system": "System color picker…",
-    "palette": "Colors",
-    "figureColors": "Figure colors",
-    "recommended": "Suggested",
+    "palette": "Change the whole color scheme",
+    "figureColors": "Colors in this figure",
+    "recommended": "Suggested colors",
     "recommendedTip": "Okabe-Ito colorblind-safe palette, common in scientific figures",
     "recommendedTipJournal": "{{journal}} does not specify colors; this is the Okabe-Ito colorblind-safe palette"
   },
