@@ -3959,6 +3959,33 @@ def test_legend_font_size_lays_the_legend_out_again(tmp_path):
         assert _render(app, figure, [])["svg"] == base["svg"]
 
 
+def test_legend_entry_weight_and_style_stay_on_the_addressed_entry(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        manifest = _render(app, figure, [])["manifest"]
+        entry_one, entry_two = "legend.right.1.entry.1.2", "legend.right.1.entry.3.2"
+        edits = [
+            {"gid": el["gid"], "identity": el.get("identity"), "prop": prop, "value": value}
+            for el in manifest["elements"]
+            for gid, prop, value in (
+                (entry_one, "weight", "bold"),
+                (entry_two, "style", "italic"),
+            )
+            if el["gid"] == gid
+        ]
+        assert len(edits) == 2
+        styled = _render(app, figure, edits)
+        fields = _legend_layout(styled)[0]
+        assert _by_prop(fields[entry_one])["weight"]["value"] == "bold"
+        assert _by_prop(fields[entry_one])["style"]["value"] == "normal"
+        assert _by_prop(fields[entry_two])["style"]["value"] == "italic"
+        assert _by_prop(fields[entry_two])["weight"]["value"] == "normal"
+        assert _by_prop(fields["legend.right.1.title"])["weight"]["value"] == "normal"
+
+
 def _mixed_legend_pdf(app, figure, mpl_asset, edits, name):
     result = _render(app, figure, edits)
     w, h = result["manifest"]["size_mm"]

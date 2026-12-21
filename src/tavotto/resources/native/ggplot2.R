@@ -2451,7 +2451,9 @@ ggplot_axis_style_edits <- function(state, edits) {
   result
 }
 
-ggplot_legend_font_props <- c("fontsize", "fontfamily", "weight", "style")
+# Family and size are one theme operation per legend; weight and style stay on
+# the addressed text grob so one entry can differ from the others.
+ggplot_legend_font_props <- c("fontsize", "fontfamily")
 
 # The legend whose guide can be laid out again for this text; NULL when the
 # legend has no layout recipe (then its typography stays unavailable).
@@ -2488,9 +2490,8 @@ ggplot_legend_font_edits <- function(state, edits) {
       stop("The native R legend font size must be between 3 and 200 points.")
     }
     styled <- ggplot_text_paint(target, edit[setdiff(props, "fontsize")])
-    face <- if (!is.null(edit$weight) || !is.null(edit$style)) ggplot_element_faces[[styled$paint$font]]
     font <- Filter(Negate(is.null), list(
-      size = size, face = face, family = if (!is.null(edit$fontfamily)) styled$paint$fontfamily
+      size = size, family = if (!is.null(edit$fontfamily)) styled$paint$fontfamily
     ))
     part <- if (isTRUE(target$legend_entry) || !endsWith(gid, ".title")) "text" else "title"
     result[[host]][[part]] <- utils::modifyList(result[[host]][[part]] %||% list(), font)
@@ -2766,6 +2767,9 @@ ggplot_table_for <- function(state, edits) {
     if (isTRUE(target$legend_font)) patch <- patch[setdiff(names(patch), ggplot_legend_font_props)]
     if (!length(patch)) next
     paint <- ggplot_text_paint(target, patch)$paint
+    # The relaid-out legend already carries the shared family and size; only the
+    # per-entry face may be written back over it.
+    if (isTRUE(target$legend_font) && all(names(patch) %in% c("weight", "style"))) paint <- paint["font"]
     if (isTRUE(target$hidden) && !isTRUE(target$data_label)) next
     label <- if (isTRUE(target$data_label)) patch$text
     if (is.null(target$boxed)) {
