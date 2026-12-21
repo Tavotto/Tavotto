@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import math
@@ -15,7 +16,7 @@ import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -2176,6 +2177,28 @@ def build(
     )
 
 
+def _stop_replay_group(process: subprocess.Popen) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError as exc:
+        if process.returncode is None or exc.errno != errno.EPERM:
+            raise
+        # On macOS the leader can be reaped while a descendant is exiting.
+        # Probe without sending another signal. Only ESRCH proves the group is gone.
+        for _ in range(50):
+            time.sleep(0.02)
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                continue
+            break
+        raise
+
+
 def _run(command: list[str], cwd: Path, environment: dict[str, str]) -> None:
     with subprocess.Popen(  # noqa: S603 - the interpreter belongs to the selected native session
         command,
@@ -2194,8 +2217,7 @@ def _run(command: list[str], cwd: Path, environment: dict[str, str]) -> None:
                 "script_export_run_failed", "The isolated R replay timed out."
             ) from exc
         finally:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
+            _stop_replay_group(process)
         if status:
             raise _SourceProgramFailed(
                 "script_export_run_failed", "The selected plot could not be replayed from R source."
