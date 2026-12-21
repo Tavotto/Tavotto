@@ -374,6 +374,8 @@ def clean(
     if note:
         out["note"] = note
     sk = raw.get("sketch")
+    if sk is None and isinstance(main, dict):
+        sk = main.get("sketch")  # 模型常把 sketch 写进 main 里（12-21 评测 19/20 次）：一样认
     if sketch and sk in SKETCHES and out.get("main", {}).get("kind", "text") == "text":
         out["sketch"] = sk  # 只是插图：解释文字照常在 text 里，Markdown 不另写
     return out, to_markdown(out), dropped

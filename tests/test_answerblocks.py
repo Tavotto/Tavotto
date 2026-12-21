@@ -397,3 +397,12 @@ def test_phase2_rules_appear_only_with_their_switches(monkeypatch):
             ab.config, "load", lambda name=name: {"ai": {"answer_blocks": {name: True}}}
         )
         assert needle in ab.prompt_rules(colormaps=True)
+
+
+def test_sketch_written_inside_main_is_still_used():
+    """12-21 评测：模型几乎总把 sketch 写进 main 里——照样认。"""
+    out, _md, _ = ab.clean(
+        {"lead": "x", "main": {"kind": "text", "text": "SEM = SD/√n。", "sketch": "sd-sem"}},
+        sketch=True,
+    )
+    assert out["sketch"] == "sd-sem" and "sketch" not in out["main"]

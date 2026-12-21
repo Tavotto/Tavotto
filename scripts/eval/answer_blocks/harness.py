@@ -315,7 +315,23 @@ def rescore(args: argparse.Namespace) -> None:
     for r in rows:
         raw = (r.get("raw") or {}).get("answer")
         if r.get("ok") and isinstance(raw, dict):
-            answer, md, dropped = ab.clean(raw, colormaps=args.colormaps)
+            feats = set((args.features or "").split(","))
+            # 元素表没存：原结果里留下的 gid 都是当时校验过的，就拿它们当合法集合（编造的当时已去掉、记在 dropped 里）
+            old = (r.get("answer") or {}).get("main") or {}
+            gids = {
+                it["gid"] for it in old.get("items") or [] if isinstance(it, dict) and it.get("gid")
+            }
+            answer, md, dropped = ab.clean(
+                raw,
+                colormaps=args.colormaps or None,
+                gids=gids,
+                point="point" in feats,
+                tune="tune" in feats,
+                sketch="sketch" in feats,
+            )
+            dropped = dropped + [
+                d for d in (r.get("dropped") or []) if d.startswith("gid:") and d not in dropped
+            ]
             r["answer"] = answer
             r["dropped"] = dropped or None
             if answer:
@@ -347,6 +363,7 @@ def main() -> None:
     rs.add_argument("file")
     rs.add_argument("--out")
     rs.add_argument("--colormaps", action="store_true")
+    rs.add_argument("--features", help="第二期开着的几件：point,tune,sketch")
     rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
