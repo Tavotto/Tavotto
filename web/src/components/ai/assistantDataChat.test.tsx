@@ -277,6 +277,20 @@ describe('没选图时说的话：进从数据出图', () => {
     expect(q('[data-ai-data-chat-item="handoff"]')).not.toBeNull()
   })
 
+  it('AI 一次问几件事（ADR 0245 第三期）：画「先问清」表单，点「确定」把选好的值拼成一句回答', async () => {
+    const fields = [{ label: '文件', options: ['a.csv', 'b.csv'], initial: 'b.csv' }, { label: '误差', options: ['SD', 'SEM'], initial: 'SD' }]
+    start.mockResolvedValue(session({ state: 'asking', items: [{ kind: 'user', text: '画一下' }, { kind: 'ai', text: '先定两件事', options: [], fields }] }))
+    reply.mockResolvedValue(HANDOFF)
+    await mount(true)
+    await type('画一下')
+    await send()
+    expect(host.querySelectorAll('[data-ai-data-chat-form] [data-answer-field]').length).toBe(2)
+    expect(q('[data-ai-data-chat-option]')).toBeNull()
+    await act(async () => q<HTMLButtonElement>('[data-ai-data-chat-form] [data-answer-submit]')!.click())
+    await flush()
+    expect(reply).toHaveBeenCalledWith('abcdef123456', expect.objectContaining({ text: '文件：b.csv；误差：SD' }), 'pa')
+  })
+
   it('失败按闭集码出一句话；订阅登录时隐私说明换成订阅那一句', async () => {
     start.mockResolvedValue(session({ state: 'failed', reason: 'quota', connection: 'cli' }))
     await mount(true)

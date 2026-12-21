@@ -440,8 +440,12 @@ class ChatSessions:
             if ended == "asked_user":
                 question = str(hooks.extras.get("asked") or "")
                 options = [o for o in hooks.extras.get("asked_options") or [] if isinstance(o, str)]
+                fields = [f for f in hooks.extras.get("asked_fields") or [] if isinstance(f, dict)]
                 job.state = STATE_ASKING
-                job.items.append({"kind": "ai", "text": question[:AI_TEXT_MAX], "options": options})
+                item = {"kind": "ai", "text": question[:AI_TEXT_MAX], "options": options}
+                if fields:
+                    item["fields"] = fields  # 一次问几件事：「先问清」表单（ADR 0245 第三期）
+                job.items.append(item)
                 return
             if reason and reason != "completed":
                 job.state = STATE_FAILED

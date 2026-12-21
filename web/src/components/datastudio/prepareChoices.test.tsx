@@ -161,3 +161,38 @@ describe('选择题', () => {
     expect(cont).not.toHaveBeenCalled()
   })
 })
+
+const formQ = (): Item[] => [
+  user(1, '问一下'),
+  { kind: 'ai', round: 1, role: 'question', text: '先定两件事', fields: [{ label: '用哪组', options: ['第一组', '第二组'], initial: '第一组' }, { label: '误差', options: ['SD', 'SEM'], initial: 'SEM' }] },
+  end(1, false, 'asked'),
+]
+
+describe('一次问几件事（ADR 0245 第三期：「先问清」表单）', () => {
+  it('有 fields：画改图助手同一张表单，不画选项气泡；点「确定」把选好的值拼成一句走 continue', async () => {
+    seedSess({ state: 'asking', question: true, items: formQ() })
+    cont.mockResolvedValue(server({ round: 2, transcript_rev: 2 }))
+    await mount()
+    expect(q('[data-prepare-ask] [data-answer-ask]')).not.toBeNull()
+    expect(qa('[data-prepare-ask] [data-answer-field]').length).toBe(2)
+    expect(q('[data-prepare-choices]')).toBeNull()
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.disabled).toBe(false) // 仍可自己打字
+    await act(async () => {
+      q<HTMLButtonElement>('[data-prepare-ask] [data-answer-submit]')!.click()
+    })
+    await flush()
+    expect(cont).toHaveBeenCalledTimes(1)
+    expect(cont.mock.calls[0]![1]).toMatchObject({ instruction: '用哪组：第一组；误差：SEM' })
+  })
+  it('出图中：表单只读，没有「确定」', async () => {
+    seedSess({ state: 'asking', question: true, items: formQ() })
+    await mount()
+    await act(async () => useDataFigureStore.setState({ drawingId: 'x' }))
+    expect(q('[data-prepare-ask] [data-answer-submit]')).toBeNull()
+  })
+  it('已经回复过的旧提问不再画表单', async () => {
+    seedSess({ state: 'running', round: 2, phase: 'reading', question: false, items: [...formQ(), user(2, '用哪组：第一组；误差：SEM')] })
+    await mount()
+    expect(q('[data-prepare-ask]')).toBeNull()
+  })
+})

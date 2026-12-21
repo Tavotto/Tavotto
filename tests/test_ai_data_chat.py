@@ -150,6 +150,29 @@ def test_a_question_waits_for_the_user_and_the_answer_goes_into_the_next_round(p
     assert "用哪个文件？" in model.first[0] and "b.csv" in model.first[0]
 
 
+def test_a_form_question_carries_its_fields(proj):
+    """一次问几件事（ADR 0245 第三期）：表单项进对话记录；与 `options` 同给是工具错误，模型可改了再问。"""
+    fields = [
+        {"label": "文件", "options": ["a.csv", "b.csv"]},
+        {"label": "误差", "options": ["SD", "SEM"], "initial": "SEM"},
+    ]
+    ask = {
+        "tool_calls": [{"name": "ask_user", "args": {"question": "先定两件事", "fields": fields}}]
+    }
+    job = start(proj, Recording([ask]), text="画一下")
+    view = chat.SESSIONS.public(job)
+    assert view["state"] == "asking"
+    assert view["items"][-1] == {
+        "kind": "ai",
+        "text": "先定两件事",
+        "options": [],
+        "fields": [
+            {"label": "文件", "options": ["a.csv", "b.csv"], "initial": "a.csv"},
+            {"label": "误差", "options": ["SD", "SEM"], "initial": "SEM"},
+        ],
+    }
+
+
 def test_text_only_is_an_answer_the_user_can_reply_to(proj):
     job = start(proj, Recording([{"text": "这里没有时间列，没法画随时间的变化。"}]))
     view = chat.SESSIONS.public(job)

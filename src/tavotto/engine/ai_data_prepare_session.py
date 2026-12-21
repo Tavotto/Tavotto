@@ -400,6 +400,8 @@ class PrepareJob:
     #: 本轮 AI 经 `ask_user` 问的那一句（没问 = ""）与它给的选项（开放题 = 空）
     round_asked: str = ""
     round_options: list = field(default_factory=list)
+    #: 一次问几件事时的表单（ADR 0245 第三期，`[{label, options, initial}]`；没有 = 空）
+    round_fields: list = field(default_factory=list)
     #: 对话记录（见 `TRANSCRIPT_MAX`）：`{kind: user|step|ai|end, round, …}`；`transcript_rev` 每改一次加一（轮询只带这个整数）
     transcript: list = field(default_factory=list)
     transcript_rev: int = 0
@@ -549,6 +551,10 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
                 [redactor.redact(o) for o in opts if isinstance(o, str)]
                 if isinstance(opts, list)
                 else []
+            )
+            flds = hooks.extras.get("asked_fields")
+            job.round_fields = (
+                [dict(f) for f in flds if isinstance(f, dict)] if isinstance(flds, list) else []
             )
             if job.round_asked:
                 # 问了用户 = 这一轮在等回复，不交结果：之前 `check` 通过过也不算（否则执行器会把那份候选收成 ready，问题被当成总结）
@@ -888,6 +894,7 @@ class PrepareSessions:
             job.work = None
             asked_text, job.round_asked = job.round_asked, ""
             asked_options, job.round_options = job.round_options, []
+            asked_fields, job.round_fields = job.round_fields, []
             if ok and job.cancel_requested:
                 # 取消先到、提交后到（`ai_tasks.cancel` 的门已关）：用户要的是取消，这一轮的结果不留
                 ok, reason = False, "cancelled"
@@ -907,7 +914,7 @@ class PrepareSessions:
                 # 只说了一段话就停下（没调 `ask_user`）仍按没做成算（`check_not_passed`）：那段话在对话记录里，用户可以接着说
                 asking = reason == "check_not_passed" and bool(asked_text)
                 if asking:
-                    self._mark_last_ai(job, "question", asked_options)
+                    self._mark_last_ai(job, "question", asked_options, asked_fields)
                     job.question = True
                     reason = "asked"
                 if first and asking:
@@ -991,7 +998,9 @@ class PrepareSessions:
                 return item
         return None
 
-    def _mark_last_ai(self, job: PrepareJob, role: str, options: list | None = None) -> None:
+    def _mark_last_ai(
+        self, job: PrepareJob, role: str, options: list | None = None, fields: list | None = None
+    ) -> None:
         with job.lock:
             item = self._last_ai(job)
             if item is not None:
@@ -1000,6 +1009,9 @@ class PrepareSessions:
                     item["options"] = list(
                         options
                     )  # 选择题：界面画成可点的选项；点了 = 把那句话当回复发出去
+                if fields:
+                    # 一次问几件事：界面画成「先问清」表单（ADR 0245 第三期），点「确定」= 把选好的值拼成一句当回复发出去
+                    item["fields"] = [dict(f) for f in fields]
                 job.transcript_rev += 1
 
     @staticmethod
@@ -1020,7 +1032,7 @@ class PrepareSessions:
     def transcript(self, sid: object, scope: str) -> dict:
         """对话记录（**只读**，只在内存里）：`{rev, items}`。`items` 每条 `{kind, round, …}`：
         `user`（`text` 用户的话；`default` 真 = 没写、用的默认要求）/ `step`（`code` ∈ `STEP_CODES`、`n` 次、`ok`）/
-        `ai`（`text` AI 的话，已过密钥过滤；`role` ∈ note | question | summary；选择题的 question 另带 `options`：2–4 个短语）/ `end`（`ok`、`reason` 闭集码，`asked` = 在等回复）。
+        `ai`（`text` AI 的话，已过密钥过滤；`role` ∈ note | question | summary；选择题的 question 另带 `options`：2–4 个短语；一次问几件事另带 `fields`：`[{label, options, initial}]`，ADR 0245 第三期）/ `end`（`ok`、`reason` 闭集码，`asked` = 在等回复）。
         与 `public()` 分开：轮询、日志、任务历史、遥测都不带这些文字；这里只回给带会话鉴权、同一个项目的界面。"""
         job = self._find(sid, scope)
         with job.lock:
@@ -1297,6 +1309,8 @@ def _dialogue_of(job: PrepareJob) -> list[dict]:
                 said = {"who": "you", "text": item["text"]}
                 if item.get("options"):
                     said["options"] = list(item["options"])
+                if item.get("fields"):
+                    said["fields"] = [dict(f) for f in item["fields"]]
                 out.append(said)
     return out[-prepare_tools.DIALOGUE_KEEP :]
 
