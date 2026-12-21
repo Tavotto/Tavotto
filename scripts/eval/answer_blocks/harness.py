@@ -263,6 +263,24 @@ def report(args: argparse.Namespace) -> None:
         Path(args.out).write_text(text + "\n")
 
 
+def rescore(args: argparse.Namespace) -> None:
+    """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
+    from tavotto.engine import answerblocks as ab
+
+    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    for r in rows:
+        raw = (r.get("raw") or {}).get("answer")
+        if r.get("ok") and isinstance(raw, dict):
+            answer, md, dropped = ab.clean(raw, colormaps=args.colormaps)
+            r["answer"] = answer
+            r["dropped"] = dropped or None
+            if answer:
+                r["reply"] = md
+    out = Path(args.out or str(args.file).replace(".jsonl", "-rescored.jsonl"))
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    print(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -280,6 +298,11 @@ def main() -> None:
     )
     r.set_defaults(fn=run)
     p = sub.add_parser("report")
+    rs = sub.add_parser("rescore", help="规整改了之后离线重算（不调模型）")
+    rs.add_argument("file")
+    rs.add_argument("--out")
+    rs.add_argument("--colormaps", action="store_true")
+    rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
     p.add_argument("--out")

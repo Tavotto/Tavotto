@@ -65,6 +65,12 @@ def _list(v: object) -> list:
     return v if isinstance(v, list) else []
 
 
+def _why(it: dict) -> str:
+    """配色 / 色图一项的说明。模型偶尔照方案行的样子多写一个 `detail`：并进来，不丢字（12-21 评测 hp1）。"""
+    parts = [_s(it.get(k), MAX_HINT) for k in ("why", "detail")]
+    return "；".join(p for p in parts if p)
+
+
 def colormaps_enabled() -> bool:
     """色带这一种结构块的开关（`ai.answer_blocks.colormaps`，默认关、只认布尔 True；每次现读配置）。"""
     ai = config.load().get("ai")
@@ -88,7 +94,7 @@ def _colormaps(raw: object, dropped: list[str]) -> list[dict]:
         if cid in seen:
             continue
         seen.add(cid)
-        row: dict = {"id": cid, "family": COLORMAPS[cid], "why": _s(it.get("why"), MAX_HINT)}
+        row: dict = {"id": cid, "family": COLORMAPS[cid], "why": _why(it)}
         if it.get("recommended") is True:
             row["recommended"] = True
         out.append(row)
@@ -177,7 +183,7 @@ def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dic
             "id": pal["id"],
             "name": pal["name"],
             "colors": colors,
-            "why": _s(it.get("why"), MAX_HINT),
+            "why": _why(it),
         }
         if it.get("recommended") is True:
             row["recommended"] = True
@@ -230,6 +236,9 @@ def clean(raw: object, colormaps: bool | None = None) -> tuple[dict | None, str,
     dropped: list[str] = []
     if not isinstance(raw, dict):
         return None, "", dropped
+    if "main" not in raw and "lead" not in raw and isinstance(raw.get("kind"), str):
+        # 模型把主体直接当成了 answer（少了一层 main，12-21 评测 c1/c3/hc2）：包回去，不让整段回答消失
+        raw = {"main": raw}
     out: dict = {}
     main = raw.get("main")
     if colormaps is None:
