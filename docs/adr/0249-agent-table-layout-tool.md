@@ -1,6 +1,6 @@
 # ADR 0249：Agent 读表格工具——看结构（`look_table` / `tavotto_data_layout`）+ 照结构读
 
-日期：2026-12-21 · 状态：**Proposed**（维护者 2026-12-21 Desk c-048ec56e03 定范围「三步都做」；本文的取舍待他过目）
+日期：2026-12-21 · 状态：**Accepted**（维护者 2026-12-21 Desk c-048ec56e03 定范围「三步都做」，c-67018f696d 定下文两处取舍）
 编号：0249，已在 `refs/adr-reservations/0249` 预留。
 相关：[0215](0215-data-figure-model-written-scripts.md)（让 AI 整理数据）、[0246](0246-data-figure-real-headers.md) / [0247](0247-data-figure-table-layout.md)（规则读表：多层表头、几块数据、每行一组）、
 [0248](0248-agent-tool-parity.md)（工具目录与两条路线对齐）、[0236](0236-data-figure-agent-tools.md)（数据出图的宿主工具）。
@@ -73,7 +73,7 @@ agent 看完结构后，**整理脚本 `prepare.py` 直接 import 它**按范围
 * 不让模型写的代码在本进程里跑（ADR 0215 的边界不变）；`look_table` 是 Tavotto 自己的只读函数。
 * 不放宽 64 列上限（另议）。
 
-## 待维护者定
+## 维护者的裁决（2026-12-21，Desk c-67018f696d）
 
-1. 单次窗口 40 行 × 26 列、每格 40 字符合不合适（太小要多翻几页，太大一次发得多）。
-2. 第 3 期 `tavotto_data_propose` 的 `reading` 参数：外部 agent 指定的块，Tavotto 核过就照读、不再问用户——可以吗？
+1. 单次窗口：**40 行 × 26 列、每格 40 字符**（推荐项）。
+2. 外部 agent 经 `reading` 指定的块：**Tavotto 核过范围就照读，不再问用户**（推荐项）。
