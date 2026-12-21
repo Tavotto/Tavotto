@@ -685,3 +685,43 @@ def test_project_ambiguous_exchange_does_not_lose_the_recovery_notice(
         "name": first["name"],
         "base": first["revision"],
     }
+
+
+def _transient():
+    return atomicio.AtomicWriteError("replace_failed", "denied", Path("x"))
+
+
+def test_first_save_retry_resumes_its_own_partial_publication(monkeypatch, tmp_path):
+    """首次保存发布了目录、占位建失败（瞬时）：重试补占位，不能把自己写的 layout.json 当外部改动。"""
+    monkeypatch.setattr(layoutdir, "classify_write_failure", lambda *_a, **_k: "transient")
+    fired = []
+
+    def hook(point):
+        if point == "dir_published" and not fired:
+            fired.append(1)
+            raise _transient() from PermissionError(errno.EACCES, "denied")
+
+    monkeypatch.setattr(layoutdir, "FAULT_HOOK", hook)
+    doc = {"a": 1}
+    rev = layoutdir.write_retrying(
+        tmp_path, "n", doc, expected=atomicio.ExpectedRevision(None), sleep=lambda _d: None
+    )
+    assert fired and rev == atomicio.revision_of(atomicio.dumps_json(doc, indent=1))
+    assert layoutdir.locate(tmp_path, "n").state == layoutdir.DIR
+    assert (tmp_path / "n.json").is_file()
+
+
+def test_first_save_retry_does_not_adopt_a_newer_external_revision(monkeypatch, tmp_path):
+    monkeypatch.setattr(layoutdir, "classify_write_failure", lambda *_a, **_k: "transient")
+
+    def hook(point):
+        if point == "dir_published":
+            (tmp_path / "n.tavotto" / "layout.json").write_bytes(b'{"other": true}')
+            raise _transient() from PermissionError(errno.EACCES, "denied")
+
+    monkeypatch.setattr(layoutdir, "FAULT_HOOK", hook)
+    with pytest.raises(atomicio.RevisionChanged):
+        layoutdir.write_retrying(
+            tmp_path, "n", {"a": 1}, expected=atomicio.ExpectedRevision(None), sleep=lambda _d: None
+        )
+    assert (tmp_path / "n.tavotto" / "layout.json").read_bytes() == b'{"other": true}'

@@ -642,14 +642,33 @@ def write_retrying(
     doc_id: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
-    """瞬时失败后仍以最初看过的正文为准。重新定位到的内容不能成为授权覆盖的新基线。"""
+    """瞬时失败后仍以最初看过的正文为准。重新定位到的内容不能成为授权覆盖的新基线。
+
+    例外只有一个：首次保存（基线 = 无）已把目录发布出去、占位没建成就瞬时失败时，目录里的 `layout.json`
+    是**本次尝试自己写的**——它的字节恰好等于 `data`，重试时才把基线接到它上面，继续补占位；
+    别的修订号（外部写入的更新内容）一律不采纳，仍按 `RevisionChanged` 处理。"""
+    attempt = expected
+    own = atomicio.revision_of(
+        atomicio.dumps_json(data, indent=1) if isinstance(data, dict) else data
+    )
     for delay in (*RETRY_DELAYS, None):
         try:
-            return write(store, stem, data, doc_id=doc_id, expected=expected)
+            return write(store, stem, data, doc_id=doc_id, expected=attempt)
         except (
             OSError
         ) as exc:  # 含 `AtomicWriteError`，也含暂存目录 `mkdir` 直接抛的 PermissionError
             if delay is None or classify_write_failure(exc) != "transient":
                 raise
+            if expected.value is None:
+                try:
+                    loc = locate(Path(store), stem)
+                    published = (
+                        loc.state == DIR
+                        and loc.read_path is not None
+                        and atomicio.existing_revision(loc.read_path) == own
+                    )
+                except (OSError, LayoutDirError):
+                    published = False
+                attempt = atomicio.ExpectedRevision(own) if published else expected
             sleep(delay)
     raise AssertionError("unreachable")
