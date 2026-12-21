@@ -449,6 +449,19 @@ def test_supersede_inherits_refs_before_old_worker_can_finish_and_clean_up(sc):
     assert cp.attach_inherit(project, other.id, "n" * 24) == 0
 
 
+def test_supersede_after_the_old_task_already_finished_still_inherits_refs(sc):
+    # Codex P1（#3166 第二轮）：旧一代在端点检查之后、进 begin 之前正常结束，新一代仍拿到同一组参考图
+    project, figure = "proj-race2", "fig-1"
+    old, _ = cp.begin(project, figure, "rid-old-3", kind="script")
+    d = cp.attach_dir(project, old.id)
+    ai_attachments.place([_write(d / "src", "a.png", PNG_A)], d)
+    cp.finish(old)  # 正常结束：不是被替代，目录还在
+    new, created = cp.begin(project, figure, "rid-new-3", supersede=old, kind="script")
+    assert created
+    kept = cp.attach_files(project, new.id)
+    assert [p.name for p in kept] == ["a.png"] and kept[0].read_bytes() == PNG_A
+
+
 def _write(dirp: Path, name: str, raw: bytes) -> Path:
     dirp.mkdir(parents=True, exist_ok=True)
     f = dirp / name

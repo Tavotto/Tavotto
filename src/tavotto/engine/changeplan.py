@@ -3913,6 +3913,13 @@ def begin(
             task = Task(new_id, project, figure, rid, kind=kind)
         else:
             task = Task(new_plan_id(), project, figure, rid, kind=kind)
+            if supersede is not None and supersede.project == project:
+                # 旧一代在端点检查之后、进 begin 之前已经正常结束（不是被替代，目录还在）：照样继承它的参考图，
+                # 新一代不能静默无图运行
+                try:
+                    attach_inherit(project, supersede.id, task.id)
+                except OSError:
+                    pass
         _TASKS[task.id] = task
         _BY_FIGURE[(project, figure)] = task.id
         if rid is not None:
