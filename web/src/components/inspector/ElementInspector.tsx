@@ -1577,7 +1577,7 @@ function TickPage({
     () => locateFold && setFoldOpen(`ticks:${locateFold.spec.id}`, true),
   )
   const minorFields = foldFields('minor')
-  const hasMajorMarks = self && ['direction', 'length', 'width'].some(self.has)
+  const hasMajorMarks = self && ['direction', 'length', 'width', 'mark_color'].some(self.has)
   // 小刻度：开关 + 长 / 宽在卡里（`TickMinorBlock`），方式 / 间距 / 格式是认领来的字段。
   // 引擎一条次刻度能力都没发（Z 轴）时整行不出现——计数为 0 的节不显示
   const hasMinor = (!!self && self.has('minor_visible')) || minorFields.length > 0

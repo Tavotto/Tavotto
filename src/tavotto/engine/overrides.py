@@ -6686,7 +6686,7 @@ def _must_replay(prop: str, artist, state=None) -> bool:
     重放的代价是每次渲染多几次 locator 赋值，与 draw 相比可以忽略。
     """
     if isinstance(artist, TickSet):
-        return prop in tickmodel._TICK_MODEL_PROPS
+        return prop in tickmodel._TICK_MODEL_PROPS or prop in ("weight", "style")
     # 注释箭头的端点：它生不生效取决于注释**这一轮**的文字（见 `_set_arrow_endpoints`）。
     # 文字 override 撤掉 / 加上而端点值没变时，跳过它热态就停在上一次的裁决上——所以
     # **裁决变了**就重放。裁决没变不重放：布局会在锚点落下后重排，每轮重算会追着布局走
