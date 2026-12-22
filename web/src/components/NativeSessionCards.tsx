@@ -20,8 +20,9 @@ import { aiFixFlow } from './AiFixFlow'
 import { R_ENV_FAILURES, type RFailure, RFixBody } from './RFix'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
-import { InlineWarning } from './settings/SettingRow'
 import { Button } from './ui/Button'
+import { CardClose } from './ui/CardClose'
+import { Notice } from './ui/Notice'
 import { ProgressBar } from './ui/ProgressBar'
 import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
@@ -213,7 +214,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       // 收成一行的那种是单行浮动条 = 胶囊
       className={cn(
         'pointer-events-auto bg-surface shadow-pop',
-        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3 py-2',
+        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3.5 py-2',
       )}
     >
       {rFix ? (
@@ -221,7 +222,8 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       ) : missing.length > 0 ? (
         <SetupBody session={session} missing={missing} setup={setup} rFailure={rFailure} onClose={() => store.dismiss(session.session_id)} />
       ) : (
-      <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
+      // 展开态的文字列 = 16 图标 + 8 间距，与下面的冲突提示、错误行同一条左缘
+      <header className={cn('flex', collapsed ? 'items-center gap-1.5' : 'items-start gap-2')}>
         <StateIcon state={session.state} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
@@ -244,16 +246,20 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
             {translate('prep.btn.stop', { ns: 'workspace' })}
           </Button>
         )}
-        {terminal && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={translate('actions.close')}
-            onClick={() => store.dismiss(session.session_id)}
-          >
-            <X size={ICON_SIZE.sm} />
-          </Button>
-        )}
+        {/* 收成一行的胶囊是单行居中排版，用常规图标钮；整张卡上与标题首行对齐 */}
+        {terminal &&
+          (collapsed ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={translate('actions.close')}
+              onClick={() => store.dismiss(session.session_id)}
+            >
+              <X size={ICON_SIZE.sm} />
+            </Button>
+          ) : (
+            <CardClose onClick={() => store.dismiss(session.session_id)} />
+          ))}
       </header>
       )}
 
@@ -261,20 +267,18 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
           终端跑了同一个脚本）。静默抢过来的表现是他看到的图突然换成了另一次
           运行的，而界面什么都没说（ADR 0021 §9.2）。 */}
       {conflicts.length > 0 && (
-        /* 警示只有一副（全面打磨 D30）：`InlineWarning` 的 surface-hover 底，不是黄块 */
-        <div className="mt-1">
-          <InlineWarning>
-            {ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}
-          </InlineWarning>
-        </div>
+        /* 说明条向外让出自己的 10px 内边距：图标与文字落在卡片的图标列 / 文字列上 */
+        <Notice tone="warn" className="-mx-2.5 mt-1">
+          {ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}
+        </Notice>
       )}
 
       {error && (
         <p
           role="alert"
-          className="mt-1 flex items-start gap-1 text-xs leading-relaxed text-danger"
+          className="mt-1 flex items-start gap-2 text-xs leading-relaxed text-danger"
         >
-          <IconSlot><TriangleAlert size={ICON_SIZE.xs} className="shrink-0" /></IconSlot>
+          <IconSlot><TriangleAlert size={ICON_SIZE.sm} aria-hidden /></IconSlot>
           <span className="min-w-0 flex-1">
             {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
           </span>

@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleAlert, X } from '@/components/ui/icons'
+import { CircleAlert } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
+import { CardClose } from '@/components/ui/CardClose'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { DURATION, usePresence } from '@/lib/motion'
 import { cornerLiftBottom, mergeCornerStyle } from '@/lib/cornerLift'
@@ -236,7 +237,7 @@ export function FeedbackCorner() {
           {...(shown.slot === 'unexpected'
             ? { 'data-unexpected-error-card': '' }
             : { 'data-previous-exit-card': shown.kind })}
-          className="pointer-events-auto relative flex w-full gap-3 rounded-lg bg-surface p-3.5 pr-10 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
+          className="pointer-events-auto flex w-full gap-3 rounded-lg bg-surface p-3.5 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
         >
           {/* 不画彩盘：语义色只留在图形上；实心孪生 + 与标题首行同高的图标槽（text-sm = 标题的行高） */}
           <IconSlot aria-hidden className="text-sm text-danger">
@@ -251,15 +252,7 @@ export function FeedbackCorner() {
               </Button>
             </div>
           </div>
-          <Button
-            size="icon-xs"
-            onClick={() => dismiss(shown)}
-            aria-label={t('actions.close', { ns: 'common' })}
-            data-feedback-corner-close
-            className="absolute right-2 top-2 text-ink-3 hover:text-ink"
-          >
-            <X size={ICON_SIZE.sm} />
-          </Button>
+          <CardClose onClick={() => dismiss(shown)} data-feedback-corner-close className="-ml-0.5" />
         </section>
       )}
     </div>
