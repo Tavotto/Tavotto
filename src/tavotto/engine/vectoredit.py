@@ -41,6 +41,7 @@ from pathlib import Path
 
 from . import (
     agentobjects,
+    anchorfollow,
     doclock,
     labelavoid,
     layoutannotate as la,
@@ -184,7 +185,7 @@ OPS_DOC = (
     "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}："
     "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
     "自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；"
-    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}；delete {id}；"
+    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；"
     'align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: "selection" | "page" | {key: id} | {panel: P1}}；'
     "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；"
     "ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/"
@@ -2522,6 +2523,59 @@ _OPS = (
 )
 
 
+#: 改到对象几何的字段：`set` 写了它们 = 调用方自己把这个对象放好了
+_PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
+
+
+def _placed_ids(ops: list) -> set[str]:
+    """这一批里点名放好 / 改过形状的对象：引线跟随不碰它们（同一批里把目标和箭头各挪一次的写法，不会挪两次）。"""
+    out: set[str] = set()
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        kind, fields = op.get("op"), op.get("set")
+        if (
+            kind in ("move", "rotate")
+            or kind in _ANCHOR_OPS
+            or (kind == "set" and isinstance(fields, dict) and _PLACING_FIELDS & set(fields))
+        ):
+            ids = op.get("ids")
+            out |= {
+                v
+                for v in [op.get("id"), *(ids if isinstance(ids, list) else [])]
+                if isinstance(v, str)
+            }
+    return out
+
+
+def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
+    """锚在被动过的对象上的引线 / 标签重新对准（`anchorfollow`）；改动记在挪了目标的那一步名下，桌面按步取消时一起取消。"""
+    live = s.live()
+    was = {o["id"]: o for o in before if isinstance(o, dict) and o.get("id")}
+    own = {
+        o["id"]
+        for o in live
+        if o.get("id") in was
+        and any(o.get(k) != was[o["id"]].get(k) for k in anchorfollow.GEOMETRY)
+    }
+    if not own:
+        return
+    step = {c["id"]: c["op"] for c in s.changes if "op" in c and c.get("field") in _PLACING_FIELDS}
+    last = max(step.values(), default=0)
+    for oid, fields in anchorfollow.follow(before, live, own=own, fixed=placed).items():
+        o, n = s.out[s.index[oid]], len(s.changes)
+        for k, v in fields.items():
+            s.set_field(o, k, v)
+        if len(s.changes) == n:
+            continue
+        targets = {t for e in anchorfollow.entries_of(o) for t in anchorfollow.target_ids(e, live)}
+        moved_by = max((step[t] for t in targets if t in step), default=last)
+        step[oid] = moved_by
+        for c in s.changes[n:]:
+            c["op"] = moved_by
+        s.echo.append(f"{_label(o)}：随所指的对象重新对准")
+
+
 def apply_ops(
     objects: list[dict],
     ops: object,
@@ -2550,6 +2604,9 @@ def apply_ops(
             c["op"] = op_index
         tagged = len(changes)
 
+    placed = _placed_ids(ops)
+    since = [dict(o) for o in s.out if isinstance(o, dict)]
+
     for i, op in enumerate(ops):
         if i:
             tag(i - 1)
@@ -2561,7 +2618,11 @@ def apply_ops(
             _ANCHOR_OPS[op["op"]](s, i, op)
             continue
         if op["op"] == "add":
+            # 新加的引线按目标此刻的位置画，之后再动目标也要跟：以 `add` 为界分段算
+            _follow_anchors(s, since, placed)
+            tagged = len(changes)
             _op_add(s, i, op)
+            since = [dict(o) for o in s.live()]
             continue
         if op["op"] == "set_tokens":
             _op_set_tokens(s, i, op)
@@ -2693,6 +2754,7 @@ def apply_ops(
         touched.add(oid)
         echo.append(f"{label}：{how}")
     tag(len(ops) - 1)
+    _follow_anchors(s, since, placed)
     kept = [o for o in s.out if not (isinstance(o, dict) and o.get("id") in deleted)]
     changed = [o for o in kept if isinstance(o, dict) and o.get("id") in touched]
     first = [o.get("id") for o in objects if isinstance(o, dict) and o.get("id") not in deleted]

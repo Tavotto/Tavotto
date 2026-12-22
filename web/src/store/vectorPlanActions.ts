@@ -476,7 +476,7 @@ function applyVector(snap: VectorSnapshot, result: VectorEditResult, ctx: Ctx, c
     d.objects = structuredClone(merged.objects)
     if (merged.layoutGroups) d.layoutGroups = structuredClone(merged.layoutGroups)
     else delete d.layoutGroups
-  })
+  }, { anchors: 'asWritten' })
   // 真的进了文档才算应用（只读 / 被接管的窗口里 commit 什么都不做）
   const now = useDocumentStore.getState().doc
   if (!sameJson(now.objects, merged.objects)) return 'failed'

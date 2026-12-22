@@ -67,6 +67,7 @@ import {
   unknownCanvasKeys,
   type ProjectMeta,
 } from '@/types/document'
+import { anchorFollow, applyFollow, remapAnchors, selfMoved } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import { pruneLiveCorners } from '@/lib/liveCornerRecord'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
@@ -171,8 +172,11 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  *   （#602 评审 P1：同一 (gid, prop) 在当前文档与要恢复的版本里记着同一个身份、只是值不同
  *   ——最常见的恢复——看起来和「原地改值」一模一样，推断不出来）。整次提交不抄，
  *   存的是什么就是什么，没带身份的也照旧不带（按位置，与引入身份之前一致）。
+ *
+ * `anchors`：引线跟随（`lib/anchorFollow`）。缺省 = 目标动了就跟；`'asWritten'` = 这份内容里引线已经放好了
+ * （后端算好的方案），原样写。`overrides: 'restored'` 是存储里的一整份，同样原样写。
  */
-export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
+export type CommitOptions = { overrides?: 'edit' | 'restored'; anchors?: 'follow' | 'asWritten'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
 /** 素材的写回基线事实：项目默认居中判「这张图是不是显示原件」要看它（`lib/textBoxCentering.drawnByEngineWithout`） */
 const bakedFactsOf: BakedFactsOf = (fileId) => useAssetStore.getState().byId[fileId]
@@ -193,11 +197,39 @@ export function withProjectCentering(panel: PanelObject, overrides: PanelOverrid
   return (draft.objects[0] as PanelObject).overrides
 }
 
+interface FollowGesture {
+  /** 手势开始时的对象 */
+  start: readonly CanvasObject[]
+  /** 手势里自己几何被改过的 / 已经跟随过的引线 */
+  own: Set<string>
+  followed: Set<string>
+}
+
+/**
+ * 进行中事务的引线跟随状态。拖动的写法是「每一帧按起手快照写绝对位置」，所以跟随也必须每一帧从手势起点算：
+ * 按上一帧累加的话，选区里的引线会被下一帧的绝对写入与上一帧的跟随结果各改一半。
+ */
+let followGesture: FollowGesture | null = null
+
+function followAnchors(d: FigureDocument, base: FigureDocument, next: FigureDocument, gesture?: FollowGesture | null): void {
+  if (base.objects === next.objects || !next.objects.some((o) => o.anchor)) return
+  const moved = selfMoved(base.objects, next.objects)
+  for (const id of moved) gesture?.own.add(id)
+  const patches = anchorFollow(gesture?.start ?? base.objects, next.objects, {
+    own: gesture?.own ?? new Set(moved),
+    restore: gesture?.followed,
+  })
+  for (const id of patches.keys()) gesture?.followed.add(id)
+  applyFollow(d.objects, patches)
+}
+
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
   base: FigureDocument,
   recipe: Recipe,
   opts?: CommitOptions,
+  /** 进行中的手势（只有激活画布的提交传）：引线按手势起点算，不逐帧累加 */
+  gesture?: FollowGesture | null,
 ): [FigureDocument, Patch[], Patch[]] {
   const [next, patches, inverse] = produceWithPatches(base, recipe)
   if (!patches.length) return [next, patches, inverse]
@@ -206,6 +238,7 @@ function produceStamped(
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
     // 项目默认的文字居中（ADR 0241 §二）：先于身份抄写与来源清理，让它们看到的是落定后的 overrides
     syncProjectCentering(d, centering, bakedFactsOf)
+    if (opts?.overrides !== 'restored' && opts?.anchors !== 'asWritten') followAnchors(d, base, next, gesture)
     stamp?.(d, base, next)
     clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
@@ -962,7 +995,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (writesBlocked()) return
     if (opts?.undoAlso && get().txn) get().endTxn()
     const state = get()
-    const [next, patches, inverse] = produceStamped(state.doc, recipe, opts)
+    const [next, patches, inverse] = produceStamped(state.doc, recipe, opts, state.txn ? followGesture : null)
     if (!patches.length) return
     if (opts?.undoAlso) {
       // 撤销落在「操作之前 + undoAlso」上：inverse 之后接 extra；重做先 extraInverse 回到操作之前
@@ -1086,6 +1119,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const replaced = get().txn != null
     if (replaced) get().endTxn()
     txnAnchors.clear()
+    followGesture = { start: get().doc.objects, own: new Set(), followed: new Set() }
     set({ txn: { label, patches: [], inverse: [] } })
     recordDiagnosticEvent({
       type: 'transaction.begin',
@@ -1109,7 +1143,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const txn = state.txn
     // 性能探针（ADR 0075）：拖动中每个 pointermove 一次，是热路径上最可疑的一段
     perfSpan('doc.txn_update', () => {
-      const [next, patches, inverse] = produceStamped(state.doc, recipe)
+      const [next, patches, inverse] = produceStamped(state.doc, recipe, undefined, followGesture)
       if (!patches.length) return
       set({ doc: next, txn: history.accumulate(txn, patches, inverse) })
     })
@@ -1133,6 +1167,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       }
     }
     txnAnchors.clear()
+    followGesture = null
     if (opts?.discard || !txn.patches.length) {
       // 丢弃：把反向补丁打回去，恢复到事务开始前
       const rolledBack = history.rollback(doc, txn)
@@ -1357,6 +1392,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       return copy
     })
     remapLineIds(objects, idMap)
+    remapAnchors(objects, idMap, groupMap)
     const layoutGroups = synced.layoutGroups
       ?.filter((g) => groupMap.has(g.id))
       .map((g) => ({

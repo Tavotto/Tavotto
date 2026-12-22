@@ -1,0 +1,3479 @@
+{
+ "cases": [
+  {
+   "name": "移动目标：只有那一端跟",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 55,
+     "y": 20,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 20.0,
+     "y": 15.0,
+     "w": 35.0,
+     "h": 10.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "目标改尺寸：端点到新的边上",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 16,
+     "h": 16,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 26.0,
+     "y": 15.0,
+     "w": 24.0,
+     "h": 3.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "只拖引线自己：不动它",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 22,
+     "y": 30,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "L"
+   ],
+   "expect": {}
+  },
+  {
+   "name": "手动挪过的偏移保留",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 21,
+     "y": 15,
+     "w": 27,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 21,
+     "y": 15,
+     "w": 27,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 21.0,
+     "y": 15.0,
+     "w": 37.0,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "整组一起平移：不挪第二次",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 15,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 55,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 25,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "L"
+   ],
+   "expect": {
+    "L": {
+     "x": 25.0,
+     "y": 15.0,
+     "w": 30.0,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "引线和一端一起拖：另一端仍连着",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 20,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 25,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "L"
+   ],
+   "expect": {
+    "L": {
+     "x": 20.0,
+     "y": 15.0,
+     "w": 30.0,
+     "h": 10.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "点名放好的不碰",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 55,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 21,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "L"
+   ],
+   "fixed": [
+    "L"
+   ],
+   "expect": {}
+  },
+  {
+   "name": "锁定的引线不动",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     },
+     "locked": true
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 55,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     },
+     "locked": true
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "目标被删：那一端留在原处",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 12,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 22.0,
+     "y": 15.0,
+     "w": 28.0,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "手势里回到原位：引线也回原位",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 12,
+     "w": 35,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "L"
+   ],
+   "restore": [
+    "L"
+   ],
+   "expect": {
+    "L": {
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "rotationDeg": null,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "subpaths": null
+    }
+   }
+  },
+  {
+   "name": "标签跟着目标",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 22,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        },
+        "offset_mm": [
+         2,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 13,
+     "y": 6,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 22,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        },
+        "offset_mm": [
+         2,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 25.0,
+     "y": 9.0
+    }
+   }
+  },
+  {
+   "name": "标签自己也被移动过：以那次为准",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 22,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        },
+        "offset_mm": [
+         2,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 13,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 40,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        },
+        "offset_mm": [
+         2,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "own": [
+    "T"
+   ],
+   "expect": {}
+  },
+  {
+   "name": "链：箭头锚在标签上、标签锚在物体上",
+   "before": [
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 32,
+     "y": 15,
+     "w": 8,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "T",
+         "point": "e",
+         "local_id": "T"
+        }
+       },
+       {
+        "role": "to",
+        "panel": {
+         "id": "P",
+         "point": "center"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 22,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    }
+   ],
+   "after": [
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 32,
+     "y": 15,
+     "w": 8,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "T",
+         "point": "e",
+         "local_id": "T"
+        }
+       },
+       {
+        "role": "to",
+        "panel": {
+         "id": "P",
+         "point": "center"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 22,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 20,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 22.0,
+     "y": 23.0
+    },
+    "L": {
+     "x": 32.0,
+     "y": 15.0,
+     "w": 8.0,
+     "h": 10.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "锚在组上：组的外接框不算标签自己",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "groupId": "g"
+    },
+    {
+     "id": "C",
+     "type": "shape",
+     "shape": "rect",
+     "x": 30,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "groupId": "g"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 12,
+     "y": 2,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "组",
+         "point": "n",
+         "group": "g"
+        }
+       }
+      ]
+     },
+     "groupId": "g"
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "groupId": "g"
+    },
+    {
+     "id": "C",
+     "type": "shape",
+     "shape": "rect",
+     "x": 40,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "groupId": "g"
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 12,
+     "y": 2,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "组",
+         "point": "n",
+         "group": "g"
+        }
+       }
+      ]
+     },
+     "groupId": "g"
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 17.0,
+     "y": 2.0
+    }
+   }
+  },
+  {
+   "name": "转过的目标按看得见的外接框",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 20,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "rotationDeg": 90
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 26,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 30,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "rotationDeg": 90
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 26,
+     "y": 13,
+     "w": 10,
+     "h": 4,
+     "text": "T",
+     "sizePt": 7,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 31.0,
+     "y": 13.0
+    }
+   }
+  },
+  {
+   "name": "转过的箭头：按看得见的端点算，写回不转的",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     },
+     "rotationDeg": 180
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 52,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     },
+     "rotationDeg": 180
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 22.0,
+     "y": 15.0,
+     "w": 28.0,
+     "h": 0.0,
+     "start": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "折线：仍是直角",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "path",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 25,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "strokePt": 0.75,
+     "color": "#000000",
+     "fill": null,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "s",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 5,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "path",
+     "x": 20,
+     "y": 15,
+     "w": 30,
+     "h": 25,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "strokePt": 0.75,
+     "color": "#000000",
+     "fill": null,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "s",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 20.0,
+     "y": 10.0,
+     "w": 40.0,
+     "h": 30.0,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "括号：横线仍平，贴着更靠外的一端",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "path",
+     "x": 15,
+     "y": 8,
+     "w": 40,
+     "h": 1,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          1.0
+         ]
+        },
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "strokePt": 0.75,
+     "color": "#000000",
+     "fill": null,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "n",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "n",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 4,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "L",
+     "type": "path",
+     "x": 15,
+     "y": 8,
+     "w": 40,
+     "h": 1,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          1.0
+         ]
+        },
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "strokePt": 0.75,
+     "color": "#000000",
+     "fill": null,
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "n",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "n",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 15.0,
+     "y": 2.0,
+     "w": 40.0,
+     "h": 1.0,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          1.0
+         ]
+        },
+        {
+         "p": [
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          0.0
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ]
+        }
+       ]
+      }
+     ],
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "图里的元素：子图移动加缩放",
+   "before": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "after": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 10,
+     "y": 10,
+     "w": 50,
+     "h": 40,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "expect": {
+    "L": {
+     "x": 35.0,
+     "y": 30.0,
+     "w": 75.0,
+     "h": 10.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "图里的元素：裁剪不挪内容",
+   "before": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "after": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 10,
+     "y": 0,
+     "w": 90,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": [],
+     "crop": {
+      "x": 0.1,
+      "y": 0,
+      "w": 0.9,
+      "h": 1
+     }
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "图里的元素：转向变了不猜",
+   "before": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "after": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 80,
+     "h": 100,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": [],
+     "rotation": 90
+    },
+    {
+     "id": "L",
+     "type": "arrow",
+     "x": 50,
+     "y": 40,
+     "w": 60,
+     "h": 0,
+     "start": {
+      "rx": 0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "element": {
+         "panel": "P",
+         "gid": "g1",
+         "point": "center"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "A",
+         "point": "w",
+         "local_id": "A"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 110,
+     "y": 35,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "弯过的连接线：框按曲线收，弯度留着",
+   "before": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 30,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 50,
+     "y": 30,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "C",
+     "type": "path",
+     "x": 20,
+     "y": 27.5,
+     "w": 30,
+     "h": 7.5,
+     "strokePt": 0.75,
+     "color": "#000000",
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0,
+          1
+         ],
+         "out": [
+          0.2,
+          -0.3333333333
+         ]
+        },
+        {
+         "p": [
+          1,
+          1
+         ],
+         "in": [
+          0.8,
+          -0.3333333333
+         ]
+        }
+       ]
+      }
+     ],
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "A",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 30,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "B",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 30,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "C",
+     "type": "path",
+     "x": 20,
+     "y": 27.5,
+     "w": 30,
+     "h": 7.5,
+     "strokePt": 0.75,
+     "color": "#000000",
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0,
+          1
+         ],
+         "out": [
+          0.2,
+          -0.3333333333
+         ]
+        },
+        {
+         "p": [
+          1,
+          1
+         ],
+         "in": [
+          0.8,
+          -0.3333333333
+         ]
+        }
+       ]
+      }
+     ],
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "node",
+        "item": {
+         "name": "A",
+         "point": "e",
+         "local_id": "A"
+        }
+       },
+       {
+        "role": "node",
+        "item": {
+         "name": "B",
+         "point": "w",
+         "local_id": "B"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "C": {
+     "x": 20.0,
+     "y": 27.5,
+     "w": 40.0,
+     "h": 7.5,
+     "subpaths": [
+      {
+       "closed": false,
+       "nodes": [
+        {
+         "p": [
+          0.0,
+          1.0
+         ],
+         "out": [
+          0.15,
+          -0.333333
+         ]
+        },
+        {
+         "p": [
+          1.0,
+          1.0
+         ],
+         "in": [
+          0.85,
+          -0.333333
+         ]
+        }
+       ]
+      }
+     ],
+     "rotationDeg": null
+    }
+   }
+  },
+  {
+   "name": "图外标签：子图缩放按贴锚点的方位点算",
+   "before": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 110,
+     "y": 37.5,
+     "w": 10,
+     "h": 5,
+     "text": "t",
+     "sizePt": 8,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "data": {
+         "panel": "P",
+         "x": 1,
+         "y": 1
+        },
+        "offset_mm": [
+         20,
+         0
+        ],
+        "attach": "w"
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 200,
+     "h": 160,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 110,
+     "y": 37.5,
+     "w": 10,
+     "h": 5,
+     "text": "t",
+     "sizePt": 8,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "data": {
+         "panel": "P",
+         "x": 1,
+         "y": 1
+        },
+        "offset_mm": [
+         20,
+         0
+        ],
+        "attach": "w"
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 200.0,
+     "y": 77.5
+    }
+   }
+  },
+  {
+   "name": "旧锚点没记方位点：按文字对齐认",
+   "before": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 80,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 100,
+     "y": 37.5,
+     "w": 10,
+     "h": 5,
+     "text": "t",
+     "sizePt": 8,
+     "bold": false,
+     "color": "#000000",
+     "align": "right",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "data": {
+         "panel": "P",
+         "x": 1,
+         "y": 1
+        },
+        "offset_mm": [
+         20,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "P",
+     "type": "panel",
+     "fileId": "a.pdf",
+     "fileKind": "pdf",
+     "name": "a",
+     "x": 0,
+     "y": 0,
+     "w": 200,
+     "h": 160,
+     "nativeW": 100,
+     "nativeH": 80,
+     "overrides": []
+    },
+    {
+     "id": "T",
+     "type": "text",
+     "x": 100,
+     "y": 37.5,
+     "w": 10,
+     "h": 5,
+     "text": "t",
+     "sizePt": 8,
+     "bold": false,
+     "color": "#000000",
+     "align": "right",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "data": {
+         "panel": "P",
+         "x": 1,
+         "y": 1
+        },
+        "offset_mm": [
+         20,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "T": {
+     "x": 190.0,
+     "y": 77.5
+    }
+   }
+  }
+ ]
+}
