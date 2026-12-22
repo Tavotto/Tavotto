@@ -47,7 +47,7 @@ function StructuredNotes({ view }: { view: ReleaseNotesView }) {
       <div className={hasLead ? 'border-t border-border pt-1.5' : undefined}>
         {view.groups.map((g) => (
           <Details key={g.level} open={g.level === 'breaking'} data-release-group={g.level}>
-            <Summary className="min-h-7 cursor-pointer gap-1.5 font-medium text-ink-2 hover:text-ink">
+            <Summary className="min-h-7 gap-1.5 font-medium text-ink-2 hover:text-ink">
               <span>{g.label}</span>
               <span className="text-xs font-normal tabular-nums text-ink-3">{g.items.length}</span>
             </Summary>
@@ -58,7 +58,7 @@ function StructuredNotes({ view }: { view: ReleaseNotesView }) {
                     {it.security && <span className="font-normal text-ink-3">{view.securityLabel} · </span>}
                     {it.title}
                     {it.version && (
-                      <span className="ml-2 font-mono text-[11px] font-normal text-ink-3">{it.version}</span>
+                      <span className="ml-2 font-mono text-xs font-normal text-ink-3">{it.version}</span>
                     )}
                   </p>
                   {it.body && (

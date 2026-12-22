@@ -302,9 +302,10 @@ mod tests {
         let e = Endpoints {
             mirror: Url::parse("https://dl.tavotto.cn/updater/latest.json").unwrap(),
             mirror_root: "https://dl.tavotto.cn".into(),
-            github: Url::parse(
-                "https://github.com/Tavotto/Tavotto/releases/latest/download/latest.json",
-            )
+            github: Url::parse(concat!(
+                env!("TAVOTTO_REPO_URL"),
+                "/releases/latest/download/latest.json"
+            ))
             .unwrap(),
             edge: Url::parse("https://up.tavotto.cn/updater/latest.json").unwrap(),
             edge_root: "https://up.tavotto.cn".into(),
@@ -315,7 +316,10 @@ mod tests {
         );
         assert_eq!(
             url_for(Source::Github, &e, "1.0.5", "notes-index.json").unwrap(),
-            "https://github.com/Tavotto/Tavotto/releases/download/v1.0.5/notes-index.json"
+            concat!(
+                env!("TAVOTTO_REPO_URL"),
+                "/releases/download/v1.0.5/notes-index.json"
+            )
         );
         assert_eq!(url_for(Source::Edge, &e, "1.0.5", "notes.json"), None);
     }
