@@ -199,7 +199,11 @@ def _tune(
         if it.get("sample") in TUNE_SAMPLES:
             row["sample"] = it["sample"]
         if live:
-            targets = _tune_targets(it.get("targets"), gids, dropped if dropped is not None else [])
+            got = it.get("targets")
+            # 只有一个数值时模型常把 targets 写到外面一层（评测 10/31），归属没有歧义，照样认；两个以上不猜
+            if got is None and len(_list(raw.get("items"))) == 1:
+                got = raw.get("targets")
+            targets = _tune_targets(got, gids, dropped if dropped is not None else [])
             if targets:
                 row["targets"] = targets
         items.append(row)

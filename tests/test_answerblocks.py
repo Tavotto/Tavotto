@@ -458,3 +458,13 @@ def test_tune_targets_are_all_or_nothing_and_need_their_switch(monkeypatch):
     assert one(good * 9)[0] is None and one("a")[0] is None and one([{"gid": "a"}])[0] is None
     monkeypatch.setattr(ab.config, "load", lambda: {})
     assert ab.TUNE_LIVE_RULE not in ab.prompt_rules(), "评测达标前默认关"
+
+
+def test_tune_targets_one_level_up_count_only_for_a_single_value():
+    row, tg = {"label": "字号", "to": 8}, [{"gid": "a", "prop": "fontsize"}]
+    for n, want in ((1, tg), (2, None)):
+        main = {"kind": "tune", "items": [dict(row) for _ in range(n)], "targets": tg}
+        out, _, _ = ab.clean(
+            {"lead": "x", "main": main}, gids=frozenset("a"), tune=True, tune_live=True
+        )
+        assert [it.get("targets") for it in out["main"]["items"]] == [want] * n
