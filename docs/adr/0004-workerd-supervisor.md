@@ -226,6 +226,11 @@ worker 那五个（`bad_request` / `unknown_cmd` / `unknown_stem` / `script_erro
 `unknown_session` 是唯一被**透明重试**的一条：workerd 重启后 session_id 作废，
 `WorkerdWorker._call()` 重开一次会话再发一遍，对上层只表现为一次稍慢的渲染。
 
+**session_id 跨 workerd 进程不重复（2026-12-22 修订）**：形如 `s-<pid>-<启动时刻>-<序号>`，对调用方是
+不透明字符串，协议不升版。以前只有序号，每次启动都从 `s-1` 数起：workerd 重启后先重开的会话会拿到
+另一条会话还握着的旧号，上面这条透明重试于是不触发，旧句柄静默画进（同名图）或关掉别人的会话。
+同理，客户端的等待表按进程结清：旧进程的 reader 收尾只让**发给它的**请求失败，不碰新进程的。
+
 ### 9. patch 规范化在 Rust 侧的复刻
 
 `workerd/src/patchspec.rs` 必须**逐字节复现** `engine/patchspec.py`，硬验收是
