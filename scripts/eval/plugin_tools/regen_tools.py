@@ -54,6 +54,7 @@ GATE_FUNCS = (
     "convert_host_available",
     "versions_available",
     "project_journal_available",
+    "data_prepare_available",
 )
 
 

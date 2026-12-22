@@ -491,6 +491,7 @@ export function TimelinePanel() {
               data-timeline-name-input
               maxLength={VERSION_NAME_MAX}
               aria-label={vd('versionName')}
+              title={vd('nameHint')}
               onChange={(e) => setSaveName(e.target.value)}
               onKeyDown={(e) => {
                 e.stopPropagation()
@@ -547,8 +548,7 @@ export function TimelinePanel() {
           </>
         )}
       </div>
-      {naming && <p className="type-caption shrink-0 px-3 pb-2">{vd('nameHint')}</p>}
-      {(scopeKind || naming) && (
+      {scopeKind && (
         <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1">
           {scopeKind && (
             <Menu

@@ -149,17 +149,31 @@ def real_venv(root: Path, *, name: str = ".venv") -> Path:
 site_packages = venvfixture.site_packages
 
 
+def _wound_down(plan_id: str, state: str) -> bool:
+    """这个作业的事务是否已经收尾、锁与认领都放了。
+
+    `done` / `cancelled` 是在**环境租约之内**发出的：只看状态就返回的话，紧接着的下一次换代 / 采用 / 渲染
+    可能撞上 `dependency_install_busy`（#3340；#1559 是同一件事的另一面）。认领（`is_running`，单包与联合
+    准备）与取消句柄（重建、包作业）都在放掉租约之后才清。`failed` 在租约外才发；单包修复在计划过期那条
+    路上会把取消句柄留在表里，所以失败只看认领。"""
+    if state not in deprepair.TERMINAL_STATES:
+        return True  # 调用方在等中间状态
+    if deprepair.is_running(plan_id):
+        return False
+    return state == deprepair.STATE_FAILED or plan_id not in deprepair._cancels
+
+
 def wait_for(
     plan_id: str,
     states=(deprepair.STATE_DONE, deprepair.STATE_FAILED, deprepair.STATE_CANCELLED),
     timeout: float = 600.0,
 ) -> dict:
-    """等一个异步安装到终态。**轮询有上限**，超时就把最后状态摆出来。"""
+    """等一个异步安装到终态**并收尾完**。**轮询有上限**，超时就把最后状态摆出来。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
         rec = deprepair.progress(plan_id)
-        if rec.get("state") in states:
-            return rec
+        if rec.get("state") in states and _wound_down(plan_id, rec["state"]):
+            return deprepair.progress(plan_id)
         time.sleep(0.2)
     raise AssertionError(
         f"安装没有在 {timeout}s 内到终态: {json.dumps(deprepair.progress(plan_id), ensure_ascii=False)}"

@@ -216,6 +216,10 @@ Reading a table (when the first message names a table reader module):
   table; `delimiter` is ",", "\t", ";" or "ws" (runs of whitespace).
 - If a call raises, read the message, look at the structure again and call it with another range or header row.
   A sheet with several blocks is read one block at a time (one call per region).
+- When one block (or one sheet) already is the table the request needs and nothing has to be computed, reshaped or
+  dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
+  look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
+  script yourself when the table needs anything more.
 - sample_bytes cannot be used with .xlsx (the first part of a zip file cannot be opened): run_python without it.
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
@@ -354,6 +358,8 @@ class PrepareHooks:
     no_request: bool = False
     #: Tavotto 读表模块的模块名（`tavotto_plot_<8 位>`，ADR 0249 第 2 期）：试跑时放在 `prepare.py` 旁边，首条消息里写明。空 = 不提（没有这一行）
     runtime_module: str = ""
+    #: `finish(reading=…)`：读法 → Tavotto 写的脚本全文（`text`），读不成 = `ok=False` + 稳定码（ADR 0249 第 3 期）。没有 = 不收 `reading`
+    script_from_reading: Callable[[dict], HookReply] | None = None
 
 
 #: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）。
@@ -909,6 +915,38 @@ class PrepareSession(ConvertSession):
         self.hooks.extras["asked_fields"] = fields
         return result
 
+    def _write_from_reading(self, reading: object, call_id: str) -> ToolResult | None:
+        """`finish(reading=…)`：按读法由父进程写出 `prepare.py`（替换已有的，与 `create_file` 同一条写入路）。成了回 None；
+        读法不成立就回错误：脚本不动、不占检查次数。"""
+        if self.hooks.script_from_reading is None:
+            return _err("finish", call_id, "bad_arguments", "`reading` is not available here.")
+        if self.checks_run >= MAX_CHECKS:
+            return None  # 次数用完：由 `_checked` 照常拒，脚本不动
+        for src in self.hooks.sources.values():  # 只核「文件没变」，不读内容
+            same = self._read_raw("finish", call_id, src, 0, 0)
+            if isinstance(same, ToolResult):
+                return same
+        try:
+            reply = self.hooks.script_from_reading(reading)
+        except Exception as exc:  # noqa: BLE001 - 回调是调用方的；只报类型名
+            return _err(
+                "finish", call_id, "reading_failed", f"The reading failed ({type(exc).__name__})."
+            )
+        if not reply.ok:
+            return _err(
+                "finish",
+                call_id,
+                reply.code,
+                f"{reply.code}: Tavotto cannot read a table there. `reading` takes `sheet`, `region` (like 'A7:F40') "
+                "and `header_row` (sheet row number inside the region) of an .xlsx file. Look at the structure again "
+                f"with look_table, or write {SCRIPT_NAME} yourself. Nothing was changed.",
+            )
+        written = self.create_file({"content": reply.text}, call_id)
+        if written.is_error:
+            written.name = "finish"
+            return written
+        return None
+
     def finish(self, args: dict, call_id: str = "") -> ToolResult:
         summary = args.get("summary", "")
         if not isinstance(summary, str):
@@ -916,7 +954,19 @@ class PrepareSession(ConvertSession):
         plot = args.get("plot")
         if plot is not None and not isinstance(plot, dict):
             return _err("finish", call_id, "bad_arguments", "`plot` must be an object.")
+        reading = args.get("reading")
+        if reading is not None:
+            refused = self._write_from_reading(reading, call_id)
+            if refused is not None:
+                return refused
         result = self._checked("finish", call_id, True, summary)
+        if reading is not None and result.code != "check_budget":  # 次数用完时脚本没动
+            result.mutated = True
+            if not result.completed:
+                result.content += (
+                    f"\n{SCRIPT_NAME} now holds the script Tavotto wrote for this reading: call finish with another "
+                    "`reading`, or change the script."
+                )
         if result.completed and plot and self.hooks.suggest is not None:
             # 建议只是给之后出图用的默认值：收不收、合不合法都不改变这次任务已经通过的事实
             with contextlib.suppress(Exception):
@@ -1171,6 +1221,20 @@ class DataPrepareToolset:
                 _obj(
                     {
                         "summary": {"type": "string"},
+                        "reading": {
+                            "type": "object",
+                            "description": "Optional, .xlsx only. Use it instead of writing a script when one block already "
+                            "is the table: Tavotto writes prepare.py (replacing any existing one) so that it copies exactly "
+                            "that block, then runs the verification. `sheet` = sheet name, `region` = its range as shown in "
+                            "the blocks of look_table, `header_row` = sheet row number of the header row when it is not the "
+                            "first row of the region.",
+                            "properties": {
+                                "sheet": {"type": "string"},
+                                "region": {"type": "string"},
+                                "header_row": {"type": "integer", "minimum": 1},
+                            },
+                            "additionalProperties": False,
+                        },
                         "plot": {
                             "type": "object",
                             "description": "Optional. Which columns of YOUR OUTPUT TABLE to draw by default, using the "

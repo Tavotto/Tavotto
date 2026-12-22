@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ChartLine,
@@ -1164,14 +1164,15 @@ function ConvertCompare({ entry, files }: { entry: NonNullable<ReturnType<typeof
   const cmp = st?.comparison
   const orig = cmp?.original?.path
   const outputEvidence = cmp?.output_evidence
+  const outputFiles = outputEvidence?.files?.length ? outputEvidence.files : null
   return (
-    <div data-convert-compare className="flex flex-col gap-2">
+    <div data-convert-compare className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2">
         <figure className="m-0 flex min-w-0 flex-col gap-1">
           <div className="flex h-32 items-center justify-center overflow-hidden rounded-md bg-canvas p-2">
             {orig ? <img data-convert-original src={convertOriginalUrl(orig)} alt={pt('convert.original')} className="max-h-full max-w-full bg-paper object-contain shadow-page" /> : null}
           </div>
-          <figcaption className="text-sm text-ink-3">{pt('convert.original')}</figcaption>
+          <figcaption className="text-center text-sm text-ink-3">{pt('convert.original')}</figcaption>
         </figure>
         <figure className="m-0 flex min-w-0 flex-col gap-1">
           <div className="flex h-32 items-center justify-center overflow-hidden rounded-md bg-canvas p-2">
@@ -1181,7 +1182,7 @@ function ConvertCompare({ entry, files }: { entry: NonNullable<ReturnType<typeof
               <span className="px-2 text-center text-sm text-ink-3">{pt('convert.noPreview')}</span>
             )}
           </div>
-          <figcaption className="text-sm text-ink-3">{pt('convert.redrawn')}</figcaption>
+          <figcaption className="text-center text-sm text-ink-3">{pt('convert.redrawn')}</figcaption>
         </figure>
       </div>
       {cmp?.aspect_delta != null && cmp.aspect_delta > 0.02 ? (
@@ -1189,48 +1190,51 @@ function ConvertCompare({ entry, files }: { entry: NonNullable<ReturnType<typeof
           {pt('convert.aspectDiffers', { pct: Math.round(cmp.aspect_delta * 100) })}
         </p>
       ) : null}
-      {/* R / MATLAB 来源从不被运行：没有原图可对照就如实说“未对照验证”，让用户并排看一眼再采用 */}
+      {/* 图下只留一句：R / MATLAB 来源从不被运行，就如实说「未运行」；其余情况请用户核对别的输出。
+          线索、会新增什么、装了什么都在「详情」里（`ConvertDetails`） */}
       {st?.source_language && st.source_language !== 'python' && cmp?.verification === 'unknown' ? (
         <p data-convert-unverified className="text-sm text-ink-2">
-          {pt('convert.unverified', { product: PRODUCT_NAME })}
+          {pt('convert.unverified')}
         </p>
-      ) : null}
-      {outputEvidence?.files && outputEvidence.files.length > 0 ? (
-        <div data-convert-output-evidence title={pt('convert.outputEvidence')}>
-          <ConvertFiles files={outputEvidence.files} ui={files} />
-        </div>
-      ) : outputEvidence ? (
-        <div data-convert-output-evidence className="flex flex-col gap-1 text-sm text-ink-2">
-          <p>{pt('convert.outputEvidence')}</p>
-          {outputEvidence.source_references.length > 0 ? (
-            <p>{pt('convert.outputSourceReferences', { files: listJoin(outputEvidence.source_references) })}</p>
-          ) : null}
-          {outputEvidence.write_attempts === null ? (
-            <p>{pt('convert.outputAttemptsUnavailable')}</p>
-          ) : outputEvidence.write_attempts.length > 0 ? (
-            <p>{pt('convert.outputWriteAttempts', { files: listJoin(outputEvidence.write_attempts) })}</p>
-          ) : (
-            <p>{pt('convert.outputNoAttempts')}</p>
-          )}
-          {outputEvidence.source_truncated || outputEvidence.attempts_truncated ? (
-            <p>{pt('convert.outputEvidenceTruncated')}</p>
-          ) : null}
-          <p>{pt('convert.outputEvidenceLimits')}</p>
-        </div>
-      ) : st?.source_language && st.source_language !== 'python' ? (
+      ) : (outputEvidence || (st?.source_language && st.source_language !== 'python')) && !outputFiles ? (
         <p data-convert-output-evidence className="text-sm text-ink-2">{pt('convert.outputEvidence')}</p>
       ) : null}
-      {st?.adopt_adds && st.adopt_adds.length > 0 ? (
-        <p data-convert-adopt-adds className="text-sm text-ink-3">
-          {pt('convert.adoptAdds', { files: listJoin(st.adopt_adds) })}
-        </p>
-      ) : null}
-      {st?.installed && st.installed.length > 0 ? (
-        <p data-convert-installed className="text-sm text-ink-3">
-          {pt('convert.installed', { names: listJoin(st.installed) })}
-        </p>
+      {outputFiles ? (
+        <div data-convert-output-files title={pt('convert.outputEvidence')}>
+          <ConvertFiles files={outputFiles} ui={files} />
+        </div>
       ) : null}
     </div>
+  )
+}
+
+/** 对照卡的「详情」：标签 + 值各一行；一条也没有就不给「详情」这颗钮 */
+function convertDetails(st: ReturnType<typeof useConvertStore.getState>['entries'][string]['status']): ReactNode {
+  const ev = st?.comparison?.output_evidence
+  // 有清单时文件逐个列在卡上，不再重复线索
+  const clues = ev && !ev.files?.length ? ev : null
+  const rows: [string, readonly string[] | null | undefined][] = [
+    ['adds', st?.adopt_adds],
+    ['installed', st?.installed],
+    ['mentioned', clues?.source_references],
+    ['written', clues?.write_attempts],
+  ]
+  const shown = rows.filter((r): r is [string, readonly string[]] => !!r[1]?.length)
+  if (!shown.length) return undefined
+  return (
+    <>
+      <dl data-convert-details className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+        {shown.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt className="text-ink-3">{pt(`convert.info.${k}`)}</dt>
+            <dd data-convert-info={k} className="m-0 break-words text-ink">{listJoin([...v])}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {clues && (clues.source_references.length > 0 || !!clues.write_attempts?.length) ? (
+        <p className="text-ink-3">{pt('convert.info.partial')}</p>
+      ) : null}
+    </>
   )
 }
 
@@ -1331,7 +1335,7 @@ function convertFlow(
   /** 失败码 agent_write_denied + Windows 能力键在且为 false + 这次助手是 Codex：主按钮换成「允许不受沙盒限制并重试」 */
   offerUnsandboxed = false,
   files?: FileChoices,
-): { title: string; slot?: ReactNode; primary?: ReactNode; ghost?: ReactNode } {
+): { title: string; slot?: ReactNode; details?: ReactNode; primary?: ReactNode; ghost?: ReactNode } {
   const store = useConvertStore.getState()
   const retry = () => void store.start(p.script, p.library, p.path, p.language)
   switch (c.phase) {
@@ -1416,6 +1420,7 @@ function convertFlow(
       return {
         title: asking ? pt('convert.files.askAdopt', { count: undecided }) : pt(c.stoppedLate ? 'convert.stoppedLate' : 'convert.ready'),
         slot: <ConvertCompare entry={c} files={files} />,
+        details: convertDetails(c.status),
         primary: (
           <Button
             variant="primary"
@@ -1610,6 +1615,7 @@ export function ForeignScriptCard() {
         title={title}
         attrs={{ 'data-foreign-card': language, 'data-convert-phase': convert?.phase ?? 'offer' }}
         slot={flow?.slot}
+        details={flow?.details}
         ghost={flow?.ghost}
         primary={
           flow?.primary ?? (
@@ -1876,7 +1882,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         title={convertUi.title}
         attrs={{ ...attrs, 'data-convert-phase': convert!.phase }}
         slot={convertUi.slot}
-        details={details}
+        details={convertUi.details ? <>{convertUi.details}{details}</> : details}
         ghost={convertUi.ghost}
         primary={convertUi.primary}
       />

@@ -172,7 +172,7 @@
     "rulers": "定規",
     "safeArea": "セーフマージン",
     "safeAreaOff": "オフ",
-    "safeAreaTip": "キャンバス上に表示する目安の枠です。トリミングされることはなく、エクスポートにも影響しません。",
+    "safeAreaTip": "参考用の枠で、エクスポートには影響しません",
     "show": "表示",
     "snap": "自動整列",
     "snapEnable": "スナップを有効にする",
@@ -266,12 +266,10 @@
     }
   },
   "element": {
-    "absentAppearance": "この要素はスクリプトで生成されています。このバージョンでは、ここでは編集できません。",
+    "absentAppearance": "この要素の外観は、ここではまだ編集できません。",
     "advanced": "詳細設定",
     "alignBaseline": "基準",
-    "alignBaselineSize": "サイズの基準",
     "alignHdist": "水平方向に分布（3 個以上が必要）",
-    "alignHint": "図内のレイアウトのみを調整します。キャンバス上の図のサイズは変わりません。",
     "alignHintAnnotations": "選択したキャンバス上の注釈を同じ基準線に揃えます。キャンバス上での位置が変わります。",
     "alignInvalid": "選択項目内の要素の形状が正しくないため、整列をキャンセルしました。",
     "alignNoop": "これらの要素はすでに整列しています。",
@@ -281,8 +279,6 @@
     "alignSameW": "幅を揃える（最後に選択した要素に合わせる）",
     "alignSyncing": "図内のレイアウトを同期しています。まもなく整列できるようになります。",
     "alignSyncingTip": "{{tip}} · 図内のレイアウトを同期中",
-    "alignTitleElements_other": "{{count}} 個の要素を選択中",
-    "alignTitleObjects_other": "{{count}} 個のオブジェクトを選択中",
     "alignVdist": "垂直方向に分布（3 個以上が必要）",
     "axesOnlySuffix": "{{tip}} · サブプロットのみ",
     "axis": {
@@ -333,7 +329,7 @@
     "hatchFollowEdge": "輪郭線に合わせる",
     "hiddenElements_other": "非表示の要素（{{count}}）",
     "hint": {
-      "scatterSize": "pt² は直径ではなく面積です。値を 2 倍にすると、点の直径は約 1.4 倍になります。"
+      "scatterSize": "値は面積（pt²）です。2 倍にすると点の直径は約 1.4 倍になります。"
     },
     "invert": "反転",
     "invertAria": "座標軸を反転",
@@ -382,8 +378,6 @@
     "setAxesWidth": "サブプロットの幅を変更",
     "sourceAdvanced": "元ファイル",
     "techDetails": "技術的な詳細",
-    "textBatchHintMixed_other": "要素の種類が異なるため、共通のテキストスタイルのみを表示しています。",
-    "textBatchTitle_other": "{{count}} 個のテキスト要素の共通スタイル",
     "traceback": "エラーの詳細",
     "useAssistant": "アシスタントで実行",
     "waiting": "エンジンの描画を待っています…",
@@ -721,18 +715,17 @@
   "lock": "ロック",
   "locked": "ロック中",
   "modelGroup": {
-    "colorSourceFrom": "{{colorbar}}のカラーマップと値の範囲は“{{source}}”から取得されています。このグループが管理するのは構成とレイアウトのみです。色を変更するには、カラーバーまたは画像で操作してください。",
+    "colorSourceFrom": "カラーマップと値の範囲は“{{source}}”から取得されています。",
     "colorSourceTitle": "色の取得元",
     "colorSourceUnknown": "{{colorbar}}の色の取得元は、図内の要素として登録されていません。このグループが管理するのは構成とレイアウトのみです。",
-    "layoutHint": "いずれかのメンバーをドラッグするとグループ全体を移動でき、グループ枠のハンドルをドラッグすると全体を拡大・縮小できます。サブプロットとカラーバーの相対位置は維持されます。",
     "layoutLocked": "一部のメンバーの位置は matplotlib によって自動的に決まるため、グループ全体の移動や拡大・縮小はできません。",
     "layoutSyncing": "図内のレイアウトを同期しています。まもなくグループ全体を拡大・縮小できるようになります。",
     "memberSeparator": "、",
-    "membersTitle_other": "メンバー（{{count}}）",
     "selectColorSource": "“{{label}}”を選択",
     "sharedColorbar": "共有カラーバーのグループ（{{members}}）",
     "layoutMemberLocked": "ロックされたメンバーがあるため、グループの移動や拡大・縮小はできません。先に要素ツリーでロックを解除してください。",
-    "layoutIncomplete": "今回の描画で位置を取得できなかったメンバーがあるため、現在はグループの移動や拡大・縮小はできません。"
+    "layoutIncomplete": "今回の描画で位置を取得できなかったメンバーがあるため、現在はグループの移動や拡大・縮小はできません。",
+    "membersTitle": "メンバー"
   },
   "objectActions": "オブジェクトの操作",
   "overlay": "オーバーレイ",
