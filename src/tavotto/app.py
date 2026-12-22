@@ -9660,6 +9660,11 @@ def _ai_task_hooks(ctx: "ProjectCtx", script: str, entry: str, selection=None) -
         # 所以正确性不靠它，靠 after 核会话执行的 source_sha256。
         engine_pool.invalidate(script, str(ctx.path), force=True)
 
+    def settings_changed():
+        # 运行设置在项目之外、脚本字节没变：不经 `_after_ai_change`（它按脚本签名去重，会一条事件都不发），直接发
+        if PROJECTS.get(ctx.id) is ctx:
+            _script_change_handler(ctx, reason="ai")([script])
+
     verified_run: dict = {}
 
     def after(expected_sha256):
@@ -9700,6 +9705,8 @@ def _ai_task_hooks(ctx: "ProjectCtx", script: str, entry: str, selection=None) -
     return {
         "before": before,
         "retire": retire,
+        # 助手改了运行参数（终态调一次）：画布把这个脚本的面板转入重建
+        "settings_changed": settings_changed,
         "after": after,
         # 提交后验证实际用的那一份运行配置引用（`rc_…` 或 None=无参数）：改名要报给前端，只让同配置的运行时面板跟着换身份
         "run_config": lambda: verified_run.get("config_id"),

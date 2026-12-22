@@ -82,6 +82,8 @@ class Context:
     #: 本任务对运行设置的净改动（撤销记录的 token）：写了没撤、或撤掉了更早指令写的；终态据此说「修改了运行参数」
     run_writes: set = field(default_factory=set)
     retire: Callable[[], object] | None = None
+    #: 终态时告诉画布这个脚本的运行设置变了（`run_settings_dirty` 时调一次）
+    settings_changed: Callable[[], object] | None = None
     #: 记下、等脚本改动落定后再做的事（建议卡）
     suggestions: list = field(default_factory=list)
     on_finish: list = field(default_factory=list)

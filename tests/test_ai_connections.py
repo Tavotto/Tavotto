@@ -2605,10 +2605,13 @@ def test_a_run_settings_only_task_is_not_reported_as_no_change(edit_check_chain,
     if undone:
         turns.append(_tool_turn("u1", "run_settings_undo", {}))
     box["serve"]([*turns, END_TURN])
+    notified = []
+    box["hooks"]["settings_changed"] = lambda: notified.append(True)
     try:
         sid, _ = _edit_check_run(box)
         sess = _wait(sid)
         assert sess["status"] == "done" and not sess["changed"], sess
+        assert notified == [True]  # 写过又撤掉也要重建：任务中途画布可能按新参数渲染过
         assert bool((sess.get("task") or {}).get("run_settings_written")) is not undone
         assert bool(ai_history.get(sid)["run_settings_written"]) is not undone
         assert bool(runconfig.default_config(project, "fig1.py")) is not undone
