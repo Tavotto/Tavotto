@@ -193,3 +193,23 @@ describe('Notice：同一槽位换成另一条，详情状态不沿用', () => {
     expect(q('[data-reveal]')?.getAttribute('data-state') ?? 'closed').toBe('closed')
   })
 })
+
+describe('Notice：带按钮时的留白与左缘（类名只证明走了哪条规则，像素在真浏览器里量）', () => {
+  it('右侧动作挂 data-notice-action，主按钮时行内边距加大', async () => {
+    await render(<Notice action={<Button variant="primary">{NEXT}</Button>}>{T}</Notice>)
+    const action = q('[data-notice-action]')!
+    expect(action.querySelector('[data-variant="primary"]')).not.toBeNull()
+    expect(action.parentElement!.className).toContain('has-[[data-notice-action]_[data-variant=primary]]:py-2')
+    expect(action.parentElement!.className).toContain('has-[[data-notice-action]_[data-variant=primary]]:pr-1')
+  })
+
+  it('另起一行时打头的幽灵钮收掉内边距，字与正文同一条左缘', async () => {
+    await render(
+      <Notice stacked action={<Button>{NEXT}</Button>}>
+        {T}
+      </Notice>,
+    )
+    expect(q('[data-notice-actions]')!.className).toContain('[&>[data-variant=ghost]:first-child]:-ml-2.5')
+    expect(q('[data-notice-action]')).toBeNull()
+  })
+})

@@ -100,7 +100,8 @@ export function Notice({
       data-notice={tone}
       className={cn('flex flex-col rounded-md bg-surface-hover text-sm leading-5 text-ink', className)}
     >
-      <div className="flex min-h-[30px] items-start gap-2 py-[5px] pl-2.5 pr-1.5">
+      {/* 右侧是主按钮时行内边距加大：28px 的实心钮上下、右侧各露 4px，不顶着说明条的边 */}
+      <div className="flex min-h-[30px] items-start gap-2 py-[5px] pl-2.5 pr-1.5 has-[[data-notice-action]_[data-variant=primary]]:py-2 has-[[data-notice-action]_[data-variant=primary]]:pr-1">
         {Icon && (
           <IconSlot>
             <Icon
@@ -132,10 +133,18 @@ export function Notice({
         </div>
         {!stacked && toggleEl}
         {/* 图标对齐第一行（items-start），动作按整条说明条竖直居中：正文两行（主句 + 诊断折叠）时按钮不贴顶 */}
-        {!stacked && action != null && <div className="-my-1 flex shrink-0 items-center gap-1 self-center">{action}</div>}
+        {!stacked && action != null && (
+          <div className="-my-1 flex shrink-0 items-center gap-1 self-center" data-notice-action>
+            {action}
+          </div>
+        )}
       </div>
+      {/* 打头的幽灵钮没有底色，看得见的是字：收掉它的内边距，字与正文同一条左缘；实心钮按钮形对齐正文、下方多留一点 */}
       {stacked && (action != null || hasDetail) && (
-        <div className="flex flex-wrap items-center gap-1 pb-[5px] pl-[34px] pr-1.5" data-notice-actions>
+        <div
+          className="flex flex-wrap items-center gap-1 pb-[5px] pl-[34px] pr-1.5 has-[[data-variant=primary]]:pb-2 has-[[data-variant=secondary]]:pb-2 [&>[data-variant=ghost]:first-child]:-ml-2.5"
+          data-notice-actions
+        >
           {action}
           {toggleEl}
         </div>

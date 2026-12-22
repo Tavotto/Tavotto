@@ -162,8 +162,13 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 - **说明条 `Notice`**（2026-10-07 恢复为原语，第二十六节；2026-09-15 那次删除作废；**2026-10-16 改版为「一行中性提示」**）：`tone` neutral / info / ok /
   warn / danger，8 圆角、`surface-hover` 底、**无边框**、最小高 30，**文字永远 ink 一族**（`title` 之下的 `children` 是次要灰字 ink-2），图标 14px 单色 ink-3、
   **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、右侧**一颗 ghost** `action`、折叠的 `detail`
-  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。设置页的 `InlineWarning` 逐页迁到它。
+  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。`InlineWarning` 已删除，全产品只用它。右侧动作是**主按钮**时行内边距加大（28px 实心钮上下、右侧各露 4px）；
+  动作另起一行（`stacked`）时，打头的幽灵钮字与正文同一条左缘。正文长、宽度窄的一律 `stacked`，不让动作把正文挤成细柱。
   细则与门禁见 `docs/rules/frontend/ui-visual-discipline.md`「说明条与不推挤」。
+- **记号与图标对首行**：复选框 / 单选 / 待办记号 / 批注编号与图标一样，行容器 `items-start`，记号包进 `IconSlot`（槽高 = 首行行高，
+  行内文字带自己的字号档时给槽同一档，如 `className="text-sm"`）；不许写 `mt-*` 凑（门禁 `iconography.test.tsx`）。
+- **CardClose**（浮动卡片右上角的关闭钮，唯一一份）：与标题同一个 flex 行的末尾，20px 圆钮居中于标题首行；不许 `absolute top/right` 或 `-mt-*` 摆关闭钮。
+  对话框标题栏的关闭钮仍归 `Dialog`。
 - **StatusPill**：20px 胶囊、11 / 500、锚点派生的底与字，可选锚点色圆点。**状态**（就绪 / 需要登录 / 失败）用它，计数与版本号仍是 `Badge`。
 - **Card**：`appearance` raised（白 + shadow-card）/ subtle（surface-2 填充）/ plain；`padding` none / sm 8 / md 12；
   `interactive`（hover 画 1px outline，offset -1，几何不变；`lift` 是登记豁免，见下条）/ `selected`（border-strong outline + selected 底）；可交互的卡
@@ -356,7 +361,7 @@ Tailwind 自带的 150ms——`foundation.test` 抓 `duration-150` 字面量，�
   换页时新的一列淡入一次（只有进场，减弱动效时不播）。不给每一页自己随意布局。
 - **分组是 `ui/FormSection` + `ui/FieldGroup`**（2026-10-07 修订；此前的 `SettingSection` 已删）：分区标题 13 / 600 +
   可选一句说明，下面一个或几个 12 圆角、ink 3% 底的字段组，行内边距 12 / 16、行间一条左右各内缩 16 的 hairline。
-  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 设置页不再用）。原地展开的低频内容是组里的
+  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 已删除）。原地展开的低频内容是组里的
   一行（`DiagnosticDisclosure variant="row"`：13px 名字 + 行尾当前值 + ›）。**不是卡片**——组底只是分组，不画边框、不投影。
 - **SettingRow**：`标题 [?] / 说明 / 现状 ‖ 控件` 的两列网格——标题列弹性，**控件列定宽
   `SETTING_CONTROL_WIDTH` = 240**，开关 / 下拉 / 按钮 / 数字框在列内**贴右缘对齐**（2026-09-15 打磨批次 A，

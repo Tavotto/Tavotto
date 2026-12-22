@@ -3519,9 +3519,9 @@ function ScopeNote({
               {ex("scopeUnavailable.no_figure")}
             </span>
           ) : (
-            <span className="flex items-start gap-1.5 text-danger-content">
+            <span className="flex items-start gap-2 text-danger-content">
               <IconSlot>
-                <TriangleAlert size={ICON_SIZE.xs} aria-hidden />
+                <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
               </IconSlot>
               {/* 三个原因各说各的话——折成两句的话「源文件不见了」会被说成
                 「先选中一张图」，用户照做之后按钮还是灰的 */}
@@ -3624,9 +3624,11 @@ function CheckRow({
       <div className="flex items-center justify-between gap-3">
         <span
           data-export-check-scope
-          className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink-2"
+          className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink-2"
         >
-          <TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+          <IconSlot>
+            <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
+          </IconSlot>
           {scopeHint}
         </span>
       </div>
@@ -3636,8 +3638,10 @@ function CheckRow({
   if (summary.failed || !summary.ready) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-danger">
-          <TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+        <span className="flex min-w-0 flex-1 items-start gap-2 text-sm text-danger">
+          <IconSlot>
+            <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
+          </IconSlot>
           {ex(summary.total ? "preflightFailedKept" : "preflightFailed")}
         </span>
         <OpenProblems onOpen={() => onOpenPanel()} />
@@ -3649,12 +3653,10 @@ function CheckRow({
     // 说出按哪套规范、查的是哪个范围，再用一行小字说清检查覆盖到哪（识别不出的内容不在其中）
     return (
       <div data-export-check-ok className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
-          <Check
-            size={ICON_SIZE.sm}
-            className="shrink-0 text-ink-2"
-            aria-hidden
-          />
+        <span className="flex min-w-0 items-start gap-2 text-sm text-ink">
+          <IconSlot>
+            <Check size={ICON_SIZE.sm} className="text-ink-2" aria-hidden />
+          </IconSlot>
           <span className="min-w-0">
             {ex("preflightOk", { spec: specName })}
             <span data-export-check-scope className="text-xs text-ink-3">{` · ${scopeHint}`}</span>
@@ -4068,9 +4070,9 @@ function OutputRow({
   const [revealError, setRevealError] = useState<string | null>(null);
   if (out.status === "failed" || !out.name) {
     return (
-      <p className="flex items-start gap-1.5 text-sm text-danger-content">
+      <p className="flex items-start gap-2 text-sm text-danger-content">
         <IconSlot>
-          <TriangleAlert size={ICON_SIZE.xs} aria-hidden />
+          <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
         </IconSlot>
         {ex("outputFailed", {
           // 一批里根本没起来的那张没有格式，点名用图名
@@ -4200,7 +4202,7 @@ function InspectionLine({
       {state.tone === "failed" && (
         <p
           data-inspection="failed"
-          className="flex items-start gap-1 text-sm text-danger-content"
+          className="flex items-start gap-2 text-sm text-danger-content"
         >
           {/* 形状也分等级（`lib/validationText` 的 SEVERITY_ICON：要改 = 八角、需留意 = 三角），不只靠颜色 */}
           <IconSlot>
@@ -4214,7 +4216,7 @@ function InspectionLine({
         <Fragment key={a.code}>
           <p
             data-inspection-advisory={a.code}
-            className="flex items-start gap-1 text-sm text-warn-content"
+            className="flex items-start gap-2 text-sm text-warn-content"
           >
             <IconSlot>
               <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
@@ -4226,7 +4228,7 @@ function InspectionLine({
           </p>
           {/* 用了 Type 3：有脚本的 PDF 原件能就地换成脚本重画再导一次——与画布角标同一步，不用回画布找 */}
           {a.code === "type3_fonts" && onRedrawFonts && (
-            <div className="pl-5">
+            <div className="pl-3.5">
               <Button size="sm" data-export-redraw-fonts onClick={onRedrawFonts}>
                 {ex("redrawFontsExport")}
               </Button>
