@@ -509,6 +509,14 @@ def project_store_dir(project: str | Path) -> Path:
     return Path(project) / PROJECT_STORE_DIRNAME
 
 
+def project_export_location(project: str | Path) -> Path:
+    """项目导出目录**应该**在哪（项目设置优先）。只算路径、不建目录：给「先预览、什么都不写」的入口用。"""
+    configured = project_settings(str(project)).get("export_dir")
+    if configured:
+        return Path(configured).expanduser()
+    return project_store_dir(project) / "export"
+
+
 def project_export_dir(project: str | Path | None, fallback: Path | None = None) -> Path:
     """项目的导出目录（项目设置可覆盖）。**规则的唯一出处**。
 
@@ -524,10 +532,9 @@ def project_export_dir(project: str | Path | None, fallback: Path | None = None)
     fallback = fallback if fallback is not None else data_path("exports")
     if project is None:
         return fallback
-    configured = project_settings(str(project)).get("export_dir")
-    if configured:
-        return Path(configured).expanduser()
-    store = project_store_dir(project) / "export"
+    store = project_export_location(project)
+    if project_settings(str(project)).get("export_dir"):
+        return store
     try:
         # 项目文件夹被改名 / 挪走时不能把它（连同 `tavottofile/export`）重建出来：守卫抛的是 OSError，退回兜底目录
         projectroot.mkdirs(store)

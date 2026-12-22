@@ -518,6 +518,12 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     if project_on != "True":
         expected.discard("tavotto_project")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected
+    # 项目包（第 10 期）是同一个工具的第二个 mode：`engine/projectpackage` 导入得了就在（它只依赖概览已经要的东西）
+    if project_on == "True":
+        project_tool = next(
+            t for t in by_id[2]["result"]["tools"] if t["name"] == "tavotto_project"
+        )
+        assert project_tool["inputSchema"]["properties"]["mode"]["enum"] == ["overview", "package"]
     # wheel 里没有画布产物：工具不挂 `_meta.ui`（如实降级，不让宿主对着白框等）
     assert not any("_meta" in t for t in by_id[2]["result"]["tools"])
 

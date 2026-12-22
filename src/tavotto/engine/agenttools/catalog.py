@@ -241,14 +241,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
     ),
-    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    # 项目概览（第 9 期）与项目包（第 10 期）：mode = overview | package
     _h(
         "project",
         "project",
-        "observe",
+        "tavotto",
         "_project_tool",
         "project_overview",
-        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
+        note="overview 只读（engine/readiness + layoutannotate）；package 与桌面「导出项目包」同一条链（engine/projectpackage），只写本地文件",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
