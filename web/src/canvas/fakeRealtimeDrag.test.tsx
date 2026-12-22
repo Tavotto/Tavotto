@@ -304,6 +304,25 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     expect(pos[2]).toBeGreaterThan(0.8) // 往右拖 → 变宽
     expect(engineRender).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['e', 's'] as const)('窄色条向内拖动 %s 边时预览和提交都不会变粗', (edge) => {
+    const vertical = edge === 'e'
+    const rect = vertical ? [0.12, 0.11, 0.04, 0.77] : [0.12, 0.11, 0.8, 0.04]
+    const scale: ManifestElement = {
+      ...axesEl, is_colorbar: true,
+      editable: [{ prop: 'position', type: 'rect', value: rect }],
+    }
+    const dx = vertical ? -6 : 0, dy = vertical ? 0 : -6
+    startAxesDrag(down(0, 0), livePanel(), scale, layout, edge)
+    dragTo(dx, dy, 20)
+    const preview = useInteractionStore.getState().elementPreview!.boxes['axes_0']
+    fire('pointerup', dx, dy)
+    const index = vertical ? 2 : 3
+    const pos = overrideOf('axes_0', 'position') as number[]
+    expect(pos[index]).toBeGreaterThan(0)
+    expect(pos[index]).toBeLessThan(rect[index])
+    expect(pos[index]).toBeCloseTo(preview[index])
+  })
 })
 
 /* ============================== 3. 取消语义 =============================== */

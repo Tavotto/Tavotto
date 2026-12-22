@@ -1784,6 +1784,12 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "major_mode", "value": "step"},
             {"gid": _XT, "prop": "major_step", "value": 0.5},
         ],
+        [
+            {"gid": _XT, "prop": "weight", "value": "bold"},
+            {"gid": _XT, "prop": "style", "value": "italic"},
+            {"gid": _XT, "prop": "major_mode", "value": "fixed"},
+            {"gid": _XT, "prop": "major_values", "value": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+        ],
         # 切到固定间隔而没给步长：取脚本原样的刻度在**落下之后的视区**里的间距（xlim 放宽到 40，间距是 5 而不是 1），
         # 步长相同的写法验不出先后，这一条才验得出
         [
@@ -1827,10 +1833,13 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "minor_step", "value": 0.25},
             {"gid": _XT, "prop": "minor_length", "value": 5.0},
             {"gid": _XT, "prop": "minor_width", "value": 1.2},
+            {"gid": _XT, "prop": "mark_color", "value": "#c43628"},
+            {"gid": _XT, "prop": "minor_mark_color", "value": "#0033e4"},
         ],
     ],
     ids=[
         "step-and-xlim",
+        "tick-face-and-new-ticks",
         "step-without-a-step-after-xlim",
         "fixed-without-values-after-xlim",
         "text-after-xlim",

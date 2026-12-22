@@ -1370,7 +1370,9 @@ def _line_marker_subpaths(line: Line2D, budget: Budget) -> list[tuple] | None:
     trans = line.get_transform()
     tpath = Path(xy)
     if not trans.is_affine:
-        tpath = trans.transform_path_non_affine(tpath)
+        # Matplotlib draws markers from transformed observations. The path
+        # transform may insert vertices for the connecting stroke.
+        tpath = Path(trans.transform_non_affine(xy))
         trans = trans.get_affine()
     markevery = line.get_markevery()
     if markevery is not None:
