@@ -1017,15 +1017,17 @@ def cases():
         CheckCancel=True,
         AskAgain=True,
         RecheckFigure=True,
+        WaitRelease=True,
         Deadline=True,
     )
-    inv = "OwnDocument NoWriteAfterCancel ExactBasis OncePerClick FailsOnlyForCause"
+    inv = "OwnDocument NoWriteAfterCancel ExactBasis OwnTransaction OncePerClick FailsOnlyForCause"
     for tag, change, result in [
         ("candidate", {}, "pass"),
         ("any-document", dict(CheckDocument=False), "OwnDocument"),
         ("write-after-esc", dict(CheckCancel=False), "NoWriteAfterCancel"),
         ("ask-once", dict(AskAgain=False), "FailsOnlyForCause"),
         ("old-figure", dict(RecheckFigure=False), "ExactBasis"),
+        ("write-in-drag", dict(WaitRelease=False), "OwnTransaction"),
         ("no-deadline", dict(Deadline=False), "Settles"),
     ]:
         yield "StyleBrush", tag, base | change, inv, "Settles", result

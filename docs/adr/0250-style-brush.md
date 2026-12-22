@@ -50,7 +50,7 @@
 | 层 | 证什么 | 在哪里 |
 | --- | --- | --- |
 | Rust 内核 + Kani | 一项配色之内不合并颜色、只写列出的项、不凭空造值、重复套用不变、任何输入不崩溃 | `styleops/src/proofs.rs` |
-| TLA+ | 渲染、撤销、切换文档、取消交错时，不写错图、不写旧图、不无限等待 | `scripts/dev/startup_models/StyleBrush.tla` |
+| TLA+ | 渲染、撤销、拖动、切换文档、取消交错时，不写错图、不写旧图、不并进用户的拖动、不无限等待 | `scripts/dev/startup_models/StyleBrush.tla` |
 | 真实引擎逐对套用 | 每一项确实画成目标值、颜色数不减少、新增的裁切已收回或如实提示、撤销后与原图一致 | 见「验证记录」 |
 
 Kani 的规模是有限的（最多 4 处、2 色、2 项），更大的规模由 `styleops/tests/rules.rs` 穷举与真实图比对补足。前端的编码与
