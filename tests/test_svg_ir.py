@@ -307,6 +307,19 @@ def test_linear_gradient_templates_require_a_resolvable_local_gradient(ref, erro
         svg_to_ir(source, 100, 100, None)
 
 
+@pytest.mark.parametrize("target", ["#alias", "#shade", ".from-group #alias"])
+def test_gradient_interpolation_is_read_off_the_painted_gradient_and_its_template(target):
+    source = svg(
+        f"<style>{target} {{ color-interpolation: linearRGB }}</style>"
+        '<defs><linearGradient id="shade"><stop offset="0" stop-color="#000000"/>'
+        '<stop offset="1" stop-color="#ffffff"/></linearGradient>'
+        '<g class="from-group"><linearGradient id="alias" href="#shade"/></g></defs>'
+        '<rect width="20" height="10" fill="url(#alias)"/>'
+    )
+    with pytest.raises(SVGIRError, match="svgir_gradient"):
+        svg_to_ir(source, 100, 100, None)
+
+
 @pytest.mark.parametrize("compact_path_instances", [False, True], ids=["grouped", "compact"])
 def test_written_pdf_pixels_prove_use_ctm_relative_path_and_group_opacity(
     tmp_path, provider, compact_path_instances

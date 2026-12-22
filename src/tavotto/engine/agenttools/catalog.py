@@ -333,10 +333,13 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         _DF,
         note="结束这一轮并把问题交给界面；与 fix 的 ask_user 不是一回事",
     ),
-    # data_prepare（10）
+    # data_prepare（11）
     _b("data_prepare", "list_dir", "prepare", "observe", _PR),
     _b("data_prepare", "read_file", "prepare", "observe", _PR),
     _b("data_prepare", "sample_file", "prepare", "observe", _PR),
+    _b(
+        "data_prepare", "look_table", "prepare", "observe", _PR
+    ),  # ADR 0249 第 1 期；宿主 tavotto_data_layout 第 3 期
     _b("data_prepare", "create_file", "prepare", "tavotto", _PR),
     _b("data_prepare", "append_file", "prepare", "tavotto", _PR),
     _b("data_prepare", "edit_file", "prepare", "tavotto", _PR),
