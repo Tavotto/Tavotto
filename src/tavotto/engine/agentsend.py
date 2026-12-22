@@ -46,6 +46,19 @@ _INVISIBLE = re.compile(
 )
 
 
+#: 框里的问题类别名：与应用「发送问题反馈」对话框同一套（`web/…/zh-CN/dialogs.json`，用例对拍）
+CATEGORY_LABELS = {
+    "render_failure": "渲染失败",
+    "export_failure": "导出失败",
+    "environment": "环境或依赖",
+    "editing": "编辑出错",
+    "install_update": "安装或更新",
+    "performance": "卡顿或太慢",
+    "crash": "闪退",
+    "other": "其他",
+}
+
+
 class SendRefused(Exception):
     def __init__(self, code: str):
         super().__init__(code)
@@ -176,7 +189,7 @@ def _bundle_confirmation_text(out: Outbound) -> str:
         f"保存多久：{diagsend.RETENTION_DAYS} 天后删除",
         "脱敏：严格脱敏（与「导出诊断包」相同）。不含图、脚本源码、数据文件、脚本打印的内容，也没有附件",
         f"随包发送：版本 {diagsend._version()}、系统 {telemetry._platform()}、架构 {telemetry._arch()}、"
-        f"安装方式 {telemetry._distribution()}、类别 {out.category}；作者无法从这里回复你",
+        f"安装方式 {telemetry._distribution()}、类别 {CATEGORY_LABELS[out.category]}；作者无法从这里回复你",
         f"本机副本：{out.path}",
         f"大小：{out.size} 字节；sha256 {out.sha256}",
         "包内条目：",

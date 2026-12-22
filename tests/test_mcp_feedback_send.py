@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import queue
 import zipfile
 from pathlib import Path
@@ -324,6 +325,30 @@ def test_bundle_is_not_sent_without_the_users_yes(
     assert bundle_send == [] and sent == []
     assert out["reason"] == reason and Path(out["path"]).is_file()
     assert out["path"] in reply["content"][0]["text"]
+
+
+def test_category_names_are_the_apps_own():
+    dialogs = Path(__file__).parents[1] / "web/src/i18n/locales/zh-CN/dialogs.json"
+    app = json.loads(dialogs.read_text(encoding="utf-8"))["settings"]["diagnostics"]["send"]
+    assert agentsend.CATEGORY_LABELS == app["category"]
+    assert tuple(agentsend.CATEGORY_LABELS) == diagsend.CATEGORIES
+
+
+@pytest.mark.parametrize("kind", ["message", "diagnostics"])
+def test_recipient_retention_and_attachments_come_first(bundle_send, tmp_path, kind):
+    """宿主可能截掉长框的后半段：收件方、保存多久、附件情况必须在任何长内容之前。"""
+    shown: list[str] = []
+    args = {"kind": kind, "body": "正文" * 100, "category": "export_failure"}
+    _call(_host(lambda p: shown.append(p["message"]) or {"action": "decline"}), NAME, args)
+    lines = shown[0].split("\n")
+    at = [
+        next(i for i, line in enumerate(lines) if key in line)
+        for key in ("收件方", "保存多久", "附件")
+    ]
+    assert at == sorted(at) and at[-1] <= 5, lines[:7]
+    assert at[-1] < next(i for i, line in enumerate(lines) if "正文正文" in line)
+    if kind == "diagnostics":
+        assert "类别 导出失败" in shown[0] and "export_failure" not in shown[0]
 
 
 def test_an_entry_outside_the_strict_list_is_never_sent(bundle_send, person, tmp_path, monkeypatch):
