@@ -1882,6 +1882,12 @@
   --btn-key-edge: color-mix(in srgb, var(--color-paper-ink) 7%, transparent);
   --btn-key-ring: color-mix(in srgb, var(--color-paper-ink) 9%, transparent);
   --btn-under: rgb(255 255 255 / 0.9);
+  /* 危险按钮同理：派生色在 :root 上按界面值算好才继承下来，纸上要按浅色锚点重算一遍 */
+  --color-danger: #c4442a;
+  --color-danger-surface: color-mix(in oklab, var(--color-danger) 10%, var(--color-surface));
+  --color-danger-surface-hover: color-mix(in oklab, var(--color-danger) 16%, var(--color-surface));
+  --color-danger-border: color-mix(in oklab, var(--color-danger) 30%, var(--color-surface));
+  --color-danger-content: color-mix(in oklab, var(--color-danger) 70%, black);
   --color-shadow: var(--color-paper-ink);
   --color-shadow-edge: var(--color-paper-ink);
 }

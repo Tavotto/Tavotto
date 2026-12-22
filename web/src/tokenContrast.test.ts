@@ -663,8 +663,6 @@ describe('按钮材质：字对底色的最坏处 ≥4.5:1（渐变两端 × 三
   const themes = { light: VARS.light, dark: VARS.dark, 纸上: paperVars() }
   for (const [theme, vars] of Object.entries(themes)) {
     for (const c of cases) {
-      // 危险胶囊只出现在对话框页脚，不会坐在纸上；它的派生色也在 :root 上按界面值算好
-      if (theme === '纸上' && c.name === 'danger-tinted') continue
       it(`${theme} · ${c.name}`, () => {
         const text = hex(colorIn(vars, c.text).slice(0, 3))
         for (const [i, s] of c.states.entries()) {
@@ -683,6 +681,13 @@ describe('按钮材质：字对底色的最坏处 ≥4.5:1（渐变两端 × 三
     const paper = cssVars(ON_PAPER_BLOCK)
     for (const n of names) {
       expect(paper[n], `--${n}`).toBe(LIGHT_VARS[n]?.replace('var(--color-ink)', 'var(--color-paper-ink)'))
+    }
+  })
+
+  it('纸上的危险色重新声明成浅色那一份：派生色在 :root 上按界面值算好才继承，不重写就会在白纸上出深色胶囊', () => {
+    const paper = cssVars(ON_PAPER_BLOCK)
+    for (const n of ['danger', 'danger-surface', 'danger-surface-hover', 'danger-border', 'danger-content']) {
+      expect(paper[`color-${n}`], n).toBe(LIGHT_VARS[`color-${n}`])
     }
   })
 
