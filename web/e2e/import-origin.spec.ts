@@ -334,6 +334,8 @@ test(
       await expect(capsule).toBeVisible()
       await expect(capsule).toContainText('python-docx')
       // 撤销 = 切回安装之前的那一代；这是首次安装，之前没有受管环境 → 回到「没有受管环境」，胶囊随之收走
+      // 这时通知轨上可能同时有别的提示，它们叠成一叠、最前面那条盖住后面的按钮：先像用户那样把指针移上去展开
+      await page.locator('[data-toast-layout][data-stack="front"]').first().hover()
       await capsule.getByRole('button', { name: '撤销' }).click()
       await expect(capsule).toHaveCount(0, { timeout: 60_000 })
       expect((await environment(page, a)).project.managed.exists).toBe(false)
