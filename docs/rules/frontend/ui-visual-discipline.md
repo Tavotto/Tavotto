@@ -61,6 +61,9 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**助手与历史的操作（2026-12-22 用户批准）**：回车发送、Shift+回车换行，输入法组字中的回车不发送；输入框有未发送内容时点画布元素不跳「属性」。历史行删除在原行确认：只把右侧图标换成「取消　删除」（`data-ai-history-confirm`），
+状态与时间不动、行高不变，焦点落「取消」；不许换掉整行、不许放比行高大的按钮。看护：`assistantDraft.test.tsx`、`historyDeleteConfirm.test.tsx`、`uiStore.test.ts`。
+
 **长路径 / 长文件名只有一种省略：中间省略（2026-12-10）**——放得下完整显示，放不下保开头与结尾、中间「…」（像手机号遮中间），不许尾部截断（`truncate`）或 `dir="rtl"` 左截断来显示路径与文件名。唯一出处 `ui/MiddleEllipsis`（`kind="path"` 按分隔符断开、最后一段完整；`kind="name"` 尾部带扩展名）+ 算法 `lib/middleEllipsis`；句中嵌路径用 `PathSentence`；全文放 title。看护：`lib/middleEllipsis.test.ts`、`ui/middleEllipsis.test.tsx`。
 
 白色 surface；层级靠留白 / 字号 / 轻微背景差，
