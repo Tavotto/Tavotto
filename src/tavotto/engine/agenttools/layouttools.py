@@ -351,12 +351,6 @@ def _preflight(args: dict, ctx: od.Context):
     return out, []
 
 
-def _mechanism(args: dict, ctx: od.Context):
-    from .. import mechanism
-
-    return mechanism.catalog_view(args.get("family"), search=args.get("search")), []
-
-
 # --------------------------------------------------------------------------- 登记
 _S = {"type": "string"}
 _TARGET = {
@@ -378,7 +372,7 @@ _INTENT = {
 _SCOPE = {"type": "array", "items": _S, "description": "Only these panel refs; default all."}
 
 
-#: 默认给模型的补丁说明：只列常用操作。完整词汇（分组、路径、样式变量、机理图条目…）每轮带着约 5 千字，
+#: 默认给模型的补丁说明：只列常用操作。完整词汇（分组、路径、样式变量、示意图框条目…）每轮带着约 5 千字，
 #: 改由 `layout_edit_reference` 用到时取回一次。
 _OPS_SHORT = (
     "Operations, applied in order; the server recomputes geometry. Each is {op, ...}: "
@@ -388,7 +382,7 @@ _OPS_SHORT = (
     'align {ids, mode: left|hcenter|right|top|vcenter|bottom, to?: "selection"|"page"|{key: id}|{panel: "P1"}}; '
     "distribute {ids, axis: h|v, gap_mm?}; order {id, to: front|back|forward|backward}; "
     "add {items: [...]} (items as in layout_annotate_plan). ids come from layout_scene vector_objects. "
-    "For anything else (grouping, rotate, boolean or path-anchor ops, style tokens, mechanism frames and glyphs), "
+    "For anything else (grouping, rotate, boolean or path-anchor ops, style tokens, mechanism frames), "
     "or if an op is refused, call layout_edit_reference first."
 )
 
@@ -397,8 +391,7 @@ def _reference(args: dict, ctx: od.Context):
     from .. import vectoredit as ve
 
     full = ve.OPS_DOC + ve.OPS_DOC_TOKENS + "id 取 layout_scene 的 vector_objects。"
-    # 引擎里的说明按宿主工具名写清单入口；内置这条路线上叫 mechanism_catalog
-    return {"reference": full.replace("tavotto_mechanism_catalog", "mechanism_catalog")}, []
+    return {"reference": full}, []
 
 
 def _items() -> dict:
@@ -558,12 +551,6 @@ def register_all() -> None:
         "or specification, as the app's problem list does.",
         lambda: _schema([]),
         _preflight,
-    )
-    _register(
-        "mechanism_catalog",
-        "Read-only catalog of mechanism-diagram glyphs for layout_edit add ops.",
-        {"type": "object", "properties": {"family": _S, "search": _S}},
-        _mechanism,
     )
 
 

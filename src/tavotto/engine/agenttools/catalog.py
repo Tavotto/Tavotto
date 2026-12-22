@@ -390,7 +390,6 @@ _LAYOUT_ROWS = (
     ("layout_edit_apply", "tavotto"),
     ("layout_render", "observe"),
     ("layout_preflight", "observe"),
-    ("mechanism_catalog", "observe"),
 )
 
 _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
