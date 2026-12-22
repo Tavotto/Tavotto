@@ -90,6 +90,7 @@ def _publish(ctx: od.Context) -> None:
     from .. import changeplan as cp
 
     host = ctx.open_layout_host()
+    ctx.on_abandon.append(host.close)
     try:
         fig = host.figure(ctx.figure)
         base = list(ctx.figure.get("overrides") or [])
@@ -154,7 +155,9 @@ def _publish(ctx: od.Context) -> None:
             todos=raw,
         )
         plan["agent"] = {"host": HOST, "panel": ctx.figure["id"], "at": time.time()}
-        cp.save(fig.project_id, plan, before_png, after_png)
+        with ctx.commit_lock:
+            if not ctx.abandoned:
+                cp.save(fig.project_id, plan, before_png, after_png)
     finally:
         host.close()
 

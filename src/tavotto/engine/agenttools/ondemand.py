@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -35,6 +36,8 @@ CONFIRM_TIERS = frozenset({"listed", "user_env", "outward"})
 
 #: 一个会话里最多处理的请求数（防模型空转刷 IPC）；`more_tools` 的 list / load 也算
 MAX_REQUESTS = 200
+#: 任务收尾时做记下的事（渲染建议卡）最多等这么久；到点放弃那件事，任务照常结束
+FINISH_TIMEOUT_S = 30.0
 #: 回给 runner 的内容上限（字符）；超出截断并带 `truncated`
 MAX_CONTENT_CHARS = 60_000
 MAX_ARGS_BYTES = 64 * 1024
@@ -73,12 +76,18 @@ class Context:
     script: str = ""
     project_id: str = ""
     figure: dict = field(default_factory=dict)
-    #: 任务里改过运行设置（终态要刷新一次）
+    #: 任务里动过运行设置（写或撤销；终态要刷新一次）
     run_settings_dirty: bool = False
+    #: 本任务写过、且没撤掉的运行设置（撤销记录的 token）：终态据此说「修改了运行参数」
+    run_writes: set = field(default_factory=set)
     retire: Callable[[], object] | None = None
     #: 记下、等脚本改动落定后再做的事（建议卡）
     suggestions: list = field(default_factory=list)
     on_finish: list = field(default_factory=list)
+    #: 收尾的事被放弃了（超时 / 用户点了停止）：它不许再落任何东西。落盘前在 `commit_lock` 里核
+    abandoned: bool = False
+    commit_lock: threading.Lock = field(default_factory=threading.Lock)
+    on_abandon: list = field(default_factory=list)
     _host: object = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -90,8 +99,16 @@ class Context:
                 self._host = self.open_layout_host()
             return self._host
 
-    def run_settings_written(self) -> None:
-        """运行设置写过：退役这个脚本的热会话，下一次渲染按新设置跑。"""
+    def run_settings_written(self, token: str) -> None:
+        self.run_writes.add(token)
+        self._retire()
+
+    def run_settings_undone(self, token: str) -> None:
+        self.run_writes.discard(token)
+        self._retire()
+
+    def _retire(self) -> None:
+        """运行设置动过：退役这个脚本的热会话，下一次渲染按新设置跑。"""
         self.run_settings_dirty = True
         if self.retire is not None:
             try:
@@ -99,14 +116,37 @@ class Context:
             except Exception:  # noqa: BLE001 —— 退役不了不回滚写入：会话按运行配置分键，下次仍按新设置
                 LOG.warning("运行设置写入后退役会话失败", exc_info=True)
 
-    def finish(self) -> None:
-        """任务成功收尾时做记下的事；哪一件失败都不影响任务结局。"""
+    def finish(self, stopped: threading.Event | None = None) -> None:
+        """任务成功收尾时做记下的事。哪一件失败都不影响任务结局；超过 `FINISH_TIMEOUT_S` 或 `stopped` 置位就放弃、立即返回。"""
         pending, self.on_finish = self.on_finish, []
-        for action in pending:
-            try:
-                action()
-            except Exception:  # noqa: BLE001
-                LOG.warning("按需取工具的收尾动作失败", exc_info=True)
+        if not pending:
+            return
+
+        def work() -> None:
+            for action in pending:
+                if self.abandoned:
+                    return
+                try:
+                    action()
+                except Exception:  # noqa: BLE001
+                    LOG.warning("按需取工具的收尾动作失败", exc_info=True)
+
+        worker = threading.Thread(target=work, daemon=True, name="ai-on-demand-finish")
+        deadline = time.monotonic() + FINISH_TIMEOUT_S
+        worker.start()
+        while worker.is_alive():
+            if (stopped is not None and stopped.is_set()) or time.monotonic() >= deadline:
+                self._abandon()
+                return
+            worker.join(0.05)
+
+    def _abandon(self) -> None:
+        with self.commit_lock:
+            self.abandoned = True
+        LOG.warning("放弃按需取工具的收尾动作（超时或用户停止）")
+        # 收掉它占着的 worker。放在另一条线程：关停本身卡住也不许拖住任务终态
+        for release in self.on_abandon:
+            threading.Thread(target=release, daemon=True, name="ai-on-demand-release").start()
 
     def close(self) -> None:
         with self._lock:

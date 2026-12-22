@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811 —— 夹具从别的测试模块导入后在形参里同名使用
 import json
+import threading
+import time
 
 import pytest
 
@@ -176,3 +178,25 @@ def test_a_read_only_task_does_not_get_the_group():
     assert suggesttools and "run_settings" not in od.groups_for(
         "figure_edit", od.Context(project="p", script="a.py", writable=False)
     )
+
+
+def test_a_hung_card_render_is_given_up_after_the_limit_and_saves_nothing(monkeypatch):
+    monkeypatch.setattr(od, "FINISH_TIMEOUT_S", 0.3)
+    release, released, saved = threading.Event(), threading.Event(), []
+    ctx = od.Context()
+
+    def hung():
+        release.wait(30)
+        with ctx.commit_lock:
+            if not ctx.abandoned:
+                saved.append(1)
+
+    ctx.on_finish.append(hung)
+    ctx.on_abandon.append(released.set)
+    start = time.monotonic()
+    ctx.finish()
+    assert time.monotonic() - start < 5 and ctx.abandoned
+    assert released.wait(5), "占着的 worker 要收掉"
+    release.set()
+    time.sleep(0.1)
+    assert saved == []

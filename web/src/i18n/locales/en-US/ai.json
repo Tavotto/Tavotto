@@ -100,7 +100,8 @@
     "state": {
       "changed": "Changed",
       "unchanged": "No change",
-      "layoutChanged": "Layout changed"
+      "layoutChanged": "Layout changed",
+      "runSettingsChanged": "Run arguments changed"
     },
     "title": "Task history",
     "unpin": "Unpin",
@@ -268,6 +269,7 @@
     "doneChanged": "Changes written to the script.",
     "doneNoChange": "Finished; the script is unchanged",
     "doneLayout": "Finished; the layout was changed",
+    "doneRunSettings": "Finished; run arguments changed",
     "restoredNote": "Reconnected to a task that is still running. Earlier output isn’t shown; the result appears when it finishes.",
     "reverted": "Reverted. The script is back to its previous state.",
     "revertedStatus": "Reverted the assistant’s change. Rebuilding the figure…",
@@ -301,6 +303,7 @@
     "aiFailed": "The assistant failed",
     "aiNoChange": "The assistant finished; the script is unchanged",
     "aiLayoutChanged": "The assistant finished; the layout was changed",
+    "aiRunSettingsChanged": "Finished; run arguments changed",
     "aiSuperseded": "This instruction was replaced by the rewritten one and will not run.",
     "aiTaskFailedChanged": "The assistant edited the script, but the checks didn’t pass. You can revert it.",
     "aiTaskPartial": "The assistant edited the script; some checks couldn’t be completed",

@@ -126,7 +126,7 @@ def _apply(args: dict, ctx: od.Context):
     _PLANS.pop(args["echo_digest"], None)
     token = "rs_" + uuid.uuid4().hex[:16]
     _keep(_UNDO, token, record)
-    ctx.run_settings_written()
+    ctx.run_settings_written(token)
     return {
         "applied": [k for k in ("argv", "stdin") if k in record],
         "undo_token": token,
@@ -146,7 +146,7 @@ def _undo(args: dict, ctx: od.Context):
     _writable(ctx)
     restored = runsettings.undo(_UNDO[token])
     _UNDO.pop(token, None)
-    ctx.run_settings_written()
+    ctx.run_settings_undone(token)
     return {"restored": restored}
 
 

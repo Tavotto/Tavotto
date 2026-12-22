@@ -387,6 +387,11 @@ function announceAiDone(ev: DonePayload) {
     setStatus(msg('status.aiLayoutChanged', undefined, 'ai'), 'done')
     return
   }
+  // 只改了运行参数：同上，不能说成「没有改动」
+  if (!ev.changed && ev.task?.run_settings_written && ev.status === 'done' && outcome !== 'partial') {
+    setStatus(msg('status.aiRunSettingsChanged', undefined, 'ai'), 'done')
+    return
+  }
   const taskKey =
     ev.status === 'done' && ev.changed && outcome === 'completed'
       ? 'status.aiTaskVerified'
@@ -394,7 +399,7 @@ function announceAiDone(ev: DonePayload) {
         ? 'status.aiTaskPartial'
         : ev.status === 'done' && ev.changed && outcome === 'failed'
           ? 'status.aiTaskFailedChanged'
-          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written
+          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.run_settings_written
             ? 'status.aiTaskRejected'
             : null
   if (taskKey) {

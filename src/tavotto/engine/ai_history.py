@@ -402,6 +402,8 @@ _ADDED_COLUMNS = {
     "plan_only": "INTEGER",
     # 内置改图助手这一轮写过排版文件（脚本可以一行没动）：任务历史据此不说「没有改动」。老行 NULL = 否
     "layout_written": "INTEGER",
+    # 同上：这一轮改了脚本的运行参数且没撤掉。老行 NULL = 否
+    "run_settings_written": "INTEGER",
 }
 
 
@@ -592,6 +594,7 @@ def record_end(
     refresh: dict | None = None,
     task_result: dict | None = None,
     layout_written: bool = False,
+    run_settings_written: bool = False,
 ) -> int | None:
     """会话终态落库，回这一行的新版本号 `rev`（行不存在 = None）。`task_result`（TAF 任务）：`{outcome, verification, budget_used}` 与终态字段**同一条 UPDATE**
     写入、`phase` 同时清空——崩溃不会留下「status 已终态、outcome 还空着」的半条记录。"""
@@ -602,7 +605,7 @@ def record_end(
                transcript=?, ended_ms=?, refresh=?,
                outcome=COALESCE(?, outcome), verification=COALESCE(?, verification),
                budget_used=COALESCE(?, budget_used), phase=CASE WHEN ? THEN NULL ELSE phase END,
-               layout_written=?
+               layout_written=?, run_settings_written=?
                WHERE id=?""",
             (
                 status,
@@ -621,6 +624,7 @@ def record_end(
                 else json.dumps(task["budget_used"], ensure_ascii=False),
                 int(task_result is not None),
                 int(layout_written),
+                int(run_settings_written),
                 sid,
             ),
         )
@@ -1098,8 +1102,9 @@ def purge(keep_days: int, db_path: Path | None = None) -> int:
 def _row_to_dict(row: sqlite3.Row) -> dict:
     d = dict(row)
     d["changed"] = bool(d["changed"])
-    if "layout_written" in d:
-        d["layout_written"] = bool(d["layout_written"])
+    for flag in ("layout_written", "run_settings_written"):
+        if flag in d:
+            d[flag] = bool(d[flag])
     d["pinned"] = bool(d["pinned"])
     try:
         d["transcript"] = json.loads(d["transcript"])
@@ -1244,7 +1249,7 @@ CHANGES_PAGE = 200
 _CHANGE_COLUMNS = (
     "id, rev, status, phase, outcome, changed, error, started_ms, ended_ms, client_request_id, "
     "provider, scope, target, script, prompt, cancel_requested_ms, owner_pid, owner_token, owner_beat_ms, "
-    "layout_written"
+    "layout_written, run_settings_written"
 )
 
 

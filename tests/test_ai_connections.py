@@ -2587,3 +2587,64 @@ def test_builtin_edit_task_offers_the_layout_group_only_with_an_app_layout_host(
     assert "layout_scene" not in _tool_names(server.bodies[0])
     assert {"layout_scene", "layout_edit_apply"} <= _tool_names(server.bodies[1])
     assert "od_context" not in ai_bridge.SESSIONS[sid], "终态要把上下文收掉"
+
+
+# --- 按需取工具的收尾（ADR 0248 第 13 期 C）：只改运行参数的终态事实；收尾时的停止与超时 ---
+@pytest.mark.parametrize("undone", [False, True])
+def test_a_run_settings_only_task_is_not_reported_as_no_change(edit_check_chain, undone):
+    from tavotto.engine import runconfig, runsettings
+
+    box = edit_check_chain
+    project = str(box["figs"])
+    view, _ = runsettings.plan(project, "fig1.py", argv=["--n", "2"])
+    turns = [
+        _tool_turn("l1", "more_tools", {"mode": "load", "group": "run_settings"}),
+        _tool_turn("p1", "run_settings_plan", {"argv": ["--n", "2"]}),
+        _tool_turn("a1", "run_settings_apply", {"echo_digest": view["echo_digest"]}),
+    ]
+    if undone:
+        turns.append(_tool_turn("u1", "run_settings_undo", {}))
+    box["serve"]([*turns, END_TURN])
+    try:
+        sid, _ = _edit_check_run(box)
+        sess = _wait(sid)
+        assert sess["status"] == "done" and not sess["changed"], sess
+        assert bool((sess.get("task") or {}).get("run_settings_written")) is not undone
+        assert bool(ai_history.get(sid)["run_settings_written"]) is not undone
+        assert bool(runconfig.default_config(project, "fig1.py")) is not undone
+    finally:
+        runconfig.set_default(project, "fig1.py", None)
+
+
+def test_stop_while_the_card_is_rendering_ends_the_task_at_once(edit_check_chain, monkeypatch):
+    from tavotto.engine.agenttools import ondemand
+
+    started, release, saved = threading.Event(), threading.Event(), []
+    original = ondemand.Context.__init__
+
+    def with_slow_finish(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+
+        def slow():
+            started.set()
+            release.wait(30)
+            with self.commit_lock:
+                if not self.abandoned:
+                    saved.append(1)
+
+        self.on_finish.append(slow)
+
+    monkeypatch.setattr(ondemand.Context, "__init__", with_slow_finish)
+    box = edit_check_chain
+    box["serve"]([END_TURN])
+    try:
+        sid, _ = _edit_check_run(box)
+        assert started.wait(30)
+        assert ai_bridge.cancel(sid) is True
+        sess = _wait(sid)
+        assert sess["status"] == "done", "停止只放弃收尾的事，不改已经定了的结局"
+        assert sess["final"]
+    finally:
+        release.set()
+    time.sleep(0.2)
+    assert saved == []
