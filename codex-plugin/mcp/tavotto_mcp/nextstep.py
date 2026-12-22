@@ -640,11 +640,9 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         {**ctx.session_args(), "mode": "list"},
         "配色 id 不对：先列出可用的配色，用回来的 id。",
     ),
-    "palette_no_series": _ask(
-        "这张图没有能自动上色的数据系列。要改哪些元素、改成什么颜色？说清楚后用 tavotto_apply_overrides 逐个改。"
-    ),
+    "palette_no_series": _ask("无法为这张图自动配色。请告诉我要修改的元素和颜色。"),
     "palette_too_few_colors": lambda ctx: ask_user(
-        "这套配色的颜色不够给这张图的每个系列一个颜色，要换哪一套？",
+        "这套配色的颜色数量不够这张图使用，请选择另一套。",
         [str(a) for a in (ctx.payload.get("alternatives") or [])] or ["先不换配色"],
     ),
     "version_not_found": lambda ctx: _versions_list(
