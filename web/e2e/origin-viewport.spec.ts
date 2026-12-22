@@ -381,7 +381,7 @@ test('preview solid text on white before saving a translucent axis label to an O
     expect(review.status()).toBe(409)
     expect((await review.json()).code).toBe('origin_copy_text_opacity')
     const accepted = render(1)
-    await page.getByRole('button', { name: /预览白底实色文字|Preview solid text on white/ }).click()
+    await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
     expect((await accepted).status()).toBe(200)
     const saved = await save(page)
     expect(saved.status()).toBe(201)
