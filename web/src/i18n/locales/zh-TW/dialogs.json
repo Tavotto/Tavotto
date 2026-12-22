@@ -3203,6 +3203,12 @@
       "expired": "續訂後即可恢復",
       "unknown": "目前無法取得用量",
       "nearEnd": "即將用完。用完後會改用您自己的連接",
+      "front": "一次發放前 {{days}} 天額度，{{date}}起逐日補充",
+      "refill": "{{date}}起補充額度",
+      "daily": "每日補充 · 可累積",
+      "until": "可用至{{date}}",
+      "dayFull": "已達今日上限 · {{time}} 恢復",
+      "nearEndWhen": "即將用完 · {{when}}",
       "agentBar": "{{name}} 本期已使用",
       "used": "已使用 {{pct}}%"
     },

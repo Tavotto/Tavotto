@@ -3279,6 +3279,12 @@
       "expired": "Se restablecerá al renovar",
       "unknown": "El uso no está disponible por ahora",
       "nearEnd": "Casi agotado. Cuando se agote, se pasará a su propia conexión",
+      "front": "Primeros {{days}} días de una vez; a diario desde el {{date}}",
+      "refill": "Se repone a partir del {{date}}",
+      "daily": "Se repone a diario · lo no usado se conserva",
+      "until": "Disponible hasta el {{date}}",
+      "dayFull": "Límite diario alcanzado · se restablece a las {{time}}",
+      "nearEndWhen": "Casi agotado · {{when}}",
       "agentBar": "Uso de {{name}} en este período",
       "used": "{{pct}} % usado"
     },

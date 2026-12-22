@@ -3279,6 +3279,12 @@
       "expired": "Torna disponibile dopo il rinnovo",
       "unknown": "Utilizzo non disponibile al momento",
       "nearEnd": "Quasi esaurito. Al termine verrà usato il tuo collegamento IA",
+      "front": "Primi {{days}} giorni subito, poi ogni giorno dal {{date}}",
+      "refill": "Ricarica dal {{date}}",
+      "daily": "Ricarica giornaliera · il residuo si conserva",
+      "until": "Disponibile fino al {{date}}",
+      "dayFull": "Limite giornaliero raggiunto · riprende alle {{time}}",
+      "nearEndWhen": "Quasi esaurito · {{when}}",
       "agentBar": "{{name}}: utilizzo in questo periodo",
       "used": "{{pct}}% utilizzato"
     },

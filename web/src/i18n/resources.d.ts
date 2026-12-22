@@ -3101,10 +3101,16 @@ export default interface Resources {
       "title": "{{pro}}",
       "usage": {
         "agentBar": "{{name}} 本期已用",
+        "daily": "每日补充 · 可累积",
+        "dayFull": "已达今日上限 · {{time}} 恢复",
         "expired": "续费后恢复",
+        "front": "一次性发放前 {{days}} 天额度，{{date}}起逐日补充",
         "nearEnd": "快用完了，用完后会改用你自己的连接",
+        "nearEndWhen": "即将用完 · {{when}}",
+        "refill": "{{date}}起补充额度",
         "title": "用量",
         "unknown": "用量暂不可用",
+        "until": "可用至{{date}}",
         "used": "已用 {{pct}}%"
       }
     },

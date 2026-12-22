@@ -3191,6 +3191,12 @@
       "expired": "续费后恢复",
       "unknown": "用量暂不可用",
       "nearEnd": "快用完了，用完后会改用你自己的连接",
+      "front": "一次性发放前 {{days}} 天额度，{{date}}起逐日补充",
+      "refill": "{{date}}起补充额度",
+      "daily": "每日补充 · 可累积",
+      "until": "可用至{{date}}",
+      "dayFull": "已达今日上限 · {{time}} 恢复",
+      "nearEndWhen": "即将用完 · {{when}}",
       "agentBar": "{{name}} 本期已用",
       "used": "已用 {{pct}}%"
     },

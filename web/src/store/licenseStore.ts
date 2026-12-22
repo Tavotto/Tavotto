@@ -14,6 +14,7 @@ import {
   setLicensePlatePublic,
   type LicenseFailureCode,
   type LicenseAccount,
+  type LicenseUsage,
   type LicenseStatus,
 } from '@/lib/api'
 import { currentLocale } from '@/i18n'
@@ -83,7 +84,7 @@ interface LicenseState {
   /** 账户详情（类型 / 设备名额）：null = 还没取 / 取不到（那几行不画） */
   account: Extract<LicenseAccount, { ok: true }> | null
   /** 用量：`null` = 还没取；字段 `null` = 暂时算不准（界面写「用量暂不可用」） */
-  usage: { agent_used: number | null; review_new_left: number | null } | null
+  usage: { agent_used: number | null; review_new_left: number | null; period?: LicenseUsage['period']; day_reset_at?: number } | null
   loadAccount: () => Promise<void>
   loadUsage: () => Promise<void>
   load: () => Promise<void>
@@ -204,6 +205,7 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
         usage: {
           agent_used: typeof used === 'number' && Number.isFinite(used) ? Math.min(1, Math.max(0, used)) : null,
           review_new_left: typeof left === 'number' ? left : null,
+          ...(agent.status === 'fulfilled' ? { period: agent.value.period, day_reset_at: agent.value.day_reset_at } : {}),
         },
       })
     },
