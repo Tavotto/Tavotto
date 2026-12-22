@@ -164,6 +164,7 @@ import { hasPendingStyleWork } from './styleWork'
 import { canConvertToPath, toPathObject } from '@/lib/convertToPath'
 import { styleFamilyOf } from '@/lib/markStyle'
 import { fitStageNow } from '@/store/zoomToSelection'
+import { remapAnchors } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import {
   carriedStyleOverrides,
@@ -701,6 +702,7 @@ export function duplicateSelected() {
     })
   if (!clones.length) return
   remapLineIds(clones, renamed)
+  remapAnchors(clones, renamed, regroup)
   commit(hist('duplicateObjects'), (d) => {
     d.objects.push(...clones)
   })

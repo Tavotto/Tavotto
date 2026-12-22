@@ -47,6 +47,9 @@ FONT_FAMILIES = {bytes.fromhex("e96c2022"): "Arial", bytes.fromhex("696eb345"): 
 
 # The nine native values attach a horizontal/vertical point on the unrotated
 # text cell. The page rotates that entire cell for an ordinate title.
+_TITLE_HA = {"left": 0, "right": 2, "center": 6}
+_TITLE_VA = {"top": 0, "bottom": 8, "center": 32}
+_TITLE_ALIGNMENT = {x + y: (ha, va) for ha, x in _TITLE_HA.items() for va, y in _TITLE_VA.items()}
 
 
 def worksheet_columns(records):
@@ -82,6 +85,11 @@ def worksheet_column(addresses, owner, selector):
 def is_button(header):
     """Button Up objects are controls, even if their action is empty."""
     return header[57] == 1
+
+
+def title_alignment(style):
+    pair = _TITLE_ALIGNMENT.get(style[8]) if len(style) > 8 else None
+    return dict(zip(("ha", "va"), pair, strict=True)) if pair else None
 
 
 # Origin's Greek run uses the Adobe Symbol keyboard layout.
