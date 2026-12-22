@@ -347,6 +347,7 @@ async function setupRaster(
   })
 }
 
+const openProblemsLink = () => document.body.querySelector<HTMLButtonElement>('[data-export-open-problems]')
 const button = (label: string) =>
   [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
 
@@ -2317,7 +2318,7 @@ describe('检查摘要只给数量，完整清单在问题面板', () => {
     await setup(9, { w: 80, h: 40 }, 40)
     expect(text()).toContain('1 项需留意')
     expect(text()).not.toContain('页面比例')   // 明细归问题面板
-    const open = button('在问题面板中查看')!
+    const open = openProblemsLink()!
     await click(open)
     expect(useUiStore.getState().leftTab).toBe('problems')
     expect(useUiStore.getState().exportOpen).toBe(false)
@@ -3079,11 +3080,13 @@ describe('T33 · 检查摘要按导出目标取范围', () => {
     const record = useProfileStore.getState().specs.find((r) => r.id === DEFAULT_PROFILE_ID)
     expect(record, '夹具里有默认规范').toBeTruthy()
     const specName = profileName(record!)
-    expect(ok!.textContent).toContain(`按「${specName}」未发现问题`)
-    expect(ok!.textContent).toContain('仅查原图「Fig1」')
+    expect(ok!.textContent).toContain('未发现问题')
+    // 规范与范围在悬停里（读屏照读），看得见的只有一句
+    expect(ok!.getAttribute('title')).toContain(specName)
+    expect(ok!.getAttribute('title')).toContain('仅查原图「Fig1」')
     expect(ok!.textContent).not.toContain('检查通过')
-    // 覆盖范围说在明处：识别不出的内容不在检查之内
-    expect(ok!.querySelector('[data-export-check-coverage]')?.textContent).toContain('不在检查之内')
+    // 覆盖范围同样在悬停里：识别不出的内容不在检查之内
+    expect(ok!.getAttribute('title')).toContain('不在检查之内')
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
 
     await click(radios()[1])
@@ -3185,7 +3188,7 @@ describe('#1228 评审 P2 · 不在画布上的原图不借画布的检查结论
     await setupOff()
     const canvasErrors = useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
     expect(canvasErrors, '前提：当前画布上有阻断项').toBeGreaterThan(0)
-    expect(checkScope()).toBe('「Fig9」不在画布上，这次导出不做投稿前检查')
+    expect(checkScope()).toBe('这张图不在画布上，未检查')
     expect(document.body.querySelector('[data-export-check-ok]')).toBeNull()
     expect(text()).not.toMatch(/\d+ 项要改/)
     // 没查成：不拦导出、也没有警告句，仍记进报告的 checkFailed 档
@@ -3219,7 +3222,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
   const list = () => document.body.querySelector('[aria-label="阻断性问题"]')
   const locateButtons = () => [...document.body.querySelectorAll('button')].filter((b) => b.textContent === '定位')
 
-  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「在问题面板中查看」', async () => {
+  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「查看」', async () => {
     await stage({
       panels: [panel],
       renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) },
@@ -3232,7 +3235,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(document.body.querySelector('[data-blocking-issue]')).toBeNull()
     expect(locateButtons()).toHaveLength(0)
     expect(text()).not.toContain('投稿可能被退回')
-    expect(button('在问题面板中查看'), '问题面板入口仍在').toBeTruthy()
+    expect(openProblemsLink(), '问题面板入口仍在').toBeTruthy()
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
   })
 
@@ -3279,19 +3282,19 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
     expect(useUiStore.getState().exportOpen).toBe(false)
   })
-  it('「在问题面板中查看」同样让开而不丢状态；换了文档才重置', async () => {
+  it('「查看」同样让开而不丢状态；换了文档才重置', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) } })
     await mountDialogs()
     await openDialog()
     await typeFilename('kept')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     expect(useUiStore.getState().leftTab).toBe('problems')
     await openDialog()
     expect(filenameInput().value).toBe('kept')
 
     await typeFilename('x')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => {
       await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
@@ -3355,7 +3358,7 @@ const originalRadio = () => scopeRadios()[0]
 const figureOptions = () =>
   [...document.body.querySelectorAll('[data-export-preview-tab]:not([data-export-preview-tab="page"])')] as HTMLElement[]
 
-describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#1106 P2）', () => {
+describe('检查芯片 / 「查看」带着导出目标去（#1106 P2）', () => {
   /** 面板此刻会当作「当前图」的那张（与 `useCurrentFigure` 同一个判据） */
   const panelCurrentFigure = () =>
     currentFigureOf(
@@ -3418,14 +3421,14 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(all.length, '前提：整份排版里确实比 A 多').toBeGreaterThan(listed.length)
   })
 
-  it('校验失败、保留上一轮结果的分支：「在问题面板中查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
+  it('校验失败、保留上一轮结果的分支：「查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
     await twoWithErrorOnP2()
     await act(async () => {
       useValidationStore.setState({ failed: true })
     })
-    expect(text()).toContain('以下为上一次的结果')
+    expect(text()).toContain('检查未完成，沿用上次结果')
     useUiStore.getState().setProblemFilter(['warn'])
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().leftTab).toBe('problems')
     // 筛选必须是 null 或等级数组——click event 被当成 severities 存进去，面板一打开 `.includes` 就崩
     const f = useUiStore.getState().problemFilter
@@ -3433,9 +3436,9 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(f).toBeNull()
   })
 
-  it('「在问题面板中查看」同样带目标', async () => {
+  it('「查看」同样带目标', async () => {
     await twoWithErrorOnP2()
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(panelCurrentFigure()).toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
   })

@@ -2691,9 +2691,7 @@ export function ExportDialog() {
                   unchecked={uncheckedOffCanvas}
                   scopeHint={
                     uncheckedOffCanvas
-                      ? ex("checkScopeOffCanvas", {
-                          name: figure?.name ?? defaultExportName(scope, panel, doc),
-                        })
+                      ? ex("checkScopeOffCanvas")
                       : scope === "original" && panel
                       ? ex("checkScopeFigureNamed", {
                           name: figure?.name ?? defaultExportName(scope, panel, doc),
@@ -3647,23 +3645,17 @@ function CheckRow({
     );
   }
   if (summary.total === 0) {
-    // 通过态用中性图标，不做绿色横幅：这只是「按这套规范没查出问题」，不是「合规」——
-    // 说出按哪套规范、查的是哪个范围，再用一行小字说清检查覆盖到哪（识别不出的内容不在其中）
+    // 通过态用中性图标，不做绿色横幅：这只是「按这套规范没查出问题」，不是「合规」。界面只留一句（2026-12-22 用户）；
+    // 规范、范围与检查覆盖到哪（识别不出的内容不在其中）放进悬停，读屏照读
+    const detail = `${specName} · ${scopeHint}\n${ex("preflightCoverage")}`;
     return (
-      <div data-export-check-ok className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-start gap-2 text-sm text-ink">
-          <IconSlot>
-            <Check size={ICON_SIZE.sm} className="text-ink-2" aria-hidden />
-          </IconSlot>
-          <span className="min-w-0">
-            {ex("preflightOk", { spec: specName })}
-            <span data-export-check-scope className="text-xs text-ink-3">{` · ${scopeHint}`}</span>
-          </span>
-        </span>
-        <span data-export-check-coverage className="pl-6 text-xs text-ink-3">
-          {ex("preflightCoverage")}
-        </span>
-      </div>
+      <span data-export-check-ok title={detail} className="flex min-w-0 items-start gap-2 text-sm text-ink">
+        <IconSlot>
+          <Check size={ICON_SIZE.sm} className="text-ink-2" aria-hidden />
+        </IconSlot>
+        {ex("preflightOk")}
+        <span data-export-check-scope className="sr-only">{detail}</span>
+      </span>
     );
   }
   // 有问题：三个（至多四个）计数芯片 + 这份摘要算的是哪个范围 + 问题面板入口。
@@ -3701,6 +3693,7 @@ function OpenProblems({ onOpen }: { onOpen: () => void }) {
   return (
     <button
       type="button"
+      data-export-open-problems
       onClick={() => onOpen()}
       className="shrink-0 rounded-md text-sm text-ink-2 outline-none hover:underline focus-visible:focus-ring"
     >
