@@ -152,6 +152,23 @@ describe('草稿存后端：落盘与恢复', () => {
     expect(q('[data-ai-draft-note]')).toBeNull() // 一动手就收
   })
 
+  it('切页签时写入还在途：切回也说「已恢复」（不靠写入恰好赶在切回之前落地；e2e ai-draft 合并组偶发红）', async () => {
+    await mount()
+    const release = be.holdDraftPuts() // 卸载时的 keepalive 冲刷在途，后端还没收到
+    await typeText('把图例移到左上角')
+    await unmount()
+    await settle()
+    expect(be.draft('pa', 'Fig1.pdf')).toBeUndefined()
+    await mount() // 切回时发件箱里还留着这一版
+    expect(input().value).toBe('把图例移到左上角')
+    expect(q('[data-ai-draft-note="restored"]')).toBeTruthy()
+    release()
+    await settle()
+    expect(be.draft('pa', 'Fig1.pdf')).toBe('把图例移到左上角')
+    expect(input().value).toBe('把图例移到左上角')
+    expect(q('[data-ai-draft-note="restored"]')).toBeTruthy() // 写入落地不改变用户看到的
+  })
+
   it('换端口（换 origin）也不丢：浏览器存储清空后重挂，草稿仍从后端读回', async () => {
     await mount()
     await typeText('写了一半的指令')

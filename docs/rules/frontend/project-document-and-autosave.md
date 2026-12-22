@@ -408,6 +408,7 @@ order: 200
   点开展开输入；⌥⌘S / 命令面板在工作面板顶部就地弹 `NamedNodeQuickBox`、不开抽屉，顶栏没有书签钮）。自动间隔 15 s 停顿 / 2 分钟，e2e 只经
   `window.__TAVOTTO_TIMELINE_TIMING__` 注入，产品默认值不动。
   **入口形态（ADR 0101 2026-10-21 修订）**：时间线是右栏第四个页签（`RightTab 'timeline'`），不再有盖在画布上的浮板；
+  页签里有「版本 | 修改」两个视图（`TimelineTab`，ADR 0101 2026-12-22 修订）：「修改」列当前图的 `overrides`、逐处撤回只走 `clearOverrides`，不是第二份历史；
   打开只有 `actions.openTimeline()`、「亮着」只有 `uiStore.isTimelineOpen`，`TimelinePanel` 挂载即打开；页签是会话态不持久化。
   预览里的位图取档 / 文字字号按显示宽 × DPR（`snapshotBucket`），不许写死档位（看护 `components/layoutSnapshotSharpness.test.tsx`）。
   时间线的范围：多画布时「这张画布 / 全部画布」（按节点的 `canvasId`）；当前是单图编辑（或图内编辑某张图）且有别的图的版本时「这张图 / 全部」
