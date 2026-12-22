@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/components/ai/Markdown'
 import { Button } from '@/components/ui/Button'
+import { AskForm } from '@/components/changePlan/AnswerBlocks'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { ArrowUp, CircleAlert, CircleQuestionMark, CircleX, Square } from '@/components/ui/icons'
 import { fitTextAreaHeight } from '@/components/ui/Input'
@@ -272,6 +273,16 @@ export function PrepareThread() {
             {m.role === 'note' ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
+        {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.fields?.length ? (
+          <div data-prepare-ask className="px-3.5 pb-1 pt-1">
+            <AskForm
+              key={`${sess.sid}:${r.n}`}
+              fields={r.ai.filter((m) => m.role === 'question').at(-1)!.fields!}
+              say=""
+              onSay={choosing || !available || drawing || budgetOut ? undefined : (t) => void choose(t)}
+            />
+          </div>
+        ) : null}
         {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.options?.length ? (
           <div data-prepare-choices role="group" aria-label={t('dataFigureV2.prepare.choicesLabel')} className="flex flex-wrap gap-2 px-3.5">
             {r.ai.filter((m) => m.role === 'question').at(-1)!.options!.map((o) => (

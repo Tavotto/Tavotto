@@ -226,6 +226,14 @@ def loads_model(text: str | bytes) -> Any:
 DEFAULT_LOG_MINOR_COUNT = 8
 
 
+def row_group_levels(series, columns):
+    group = series["row_groups"]
+    if "column" in group:
+        return columns.get(_str(group["column"], "group column"))
+    # An ungrouped profile has one independent path per worksheet row.
+    return range(1, len(columns[series["y"]]) + 1)
+
+
 def supports_numeric_labels(axis, dim, *, divided=False):
     def has(key):
         return isinstance(axis.get(key), dict) and dim in axis[key]
@@ -516,6 +524,10 @@ def _validate_number_format(spec):
         raise ChartModelError("chart_model_invalid", "invalid worksheet number precision")
 
 
+def category_positions(values):
+    return {value: i for i, value in enumerate(dict.fromkeys(values), 1)}
+
+
 def tick_positions(binding, columns):
     if "ordinal_count" in binding:
         return range(1, binding["ordinal_count"] + 1)
@@ -614,6 +626,10 @@ def series_coordinates(series, columns, axes=None):
     if series.get("skip_missing") or "missing_rows" in series:
         points = [(x, y) for x, y in zip(xs, ys, strict=True) if x != "" and y != ""]
         return [x for x, _ in points], [y for _, y in points]
+    if names := series.get("row_groups", {}).get("profile_columns"):
+        return xs * len(ys), [
+            v for row in zip(*(columns[k] for k in names), strict=True) for v in row
+        ]
     return xs, ys
 
 
@@ -863,6 +879,11 @@ def _validate_axes(model):
         _keys(ax, chartfields.AXES_KEYS, f"axes[{i}]")
         if "data_visible" in ax and type(ax["data_visible"]) is not bool:
             raise ChartModelError("chart_model_invalid", "invalid axes data visibility")
+        if "rotation" in ax and (
+            not -180 <= _finite(ax["rotation"], "axes rotation") <= 180
+            or ax.get("kind", "numeric") != "numeric"
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid Cartesian axes rotation")
         ax_id = _str(ax.get("id"), f"axes[{i}].id")
         if not _ID_RE.fullmatch(ax_id):
             raise ChartModelError("chart_model_invalid", f"axes[{i}].id malformed")
@@ -918,6 +939,27 @@ def _validate_tick_spacing(ax):
                 value, "tick divisor"
             ):
                 raise ChartModelError("chart_model_invalid", "invalid tick divisor")
+    if "hidden_bound_labels" in ax:
+        _keys(ax["hidden_bound_labels"], chartfields.XY_KEYS, "hidden axis bound labels")
+        for dim, bounds in ax["hidden_bound_labels"].items():
+            if not supports_numeric_labels(ax, dim) or bounds not in (
+                ["lower"],
+                ["upper"],
+                ["lower", "upper"],
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid hidden axis bound labels")
+    if "named_ticks" in ax:
+        _keys(ax["named_ticks"], chartfields.XY_KEYS, "named ticks")
+        for dim, ticks in ax["named_ticks"].items():
+            if not supports_numeric_labels(ax, dim) or not isinstance(ticks, list) or not ticks:
+                raise ChartModelError("chart_model_invalid", "invalid named tick axis")
+            locations = set()
+            for tick in ticks:
+                _keys(tick, chartfields.NAMED_TICK_KEYS, "named tick")
+                value = _finite(tick.get("value"), "named tick position")
+                if value in locations or not isinstance(tick.get("label"), str):
+                    raise ChartModelError("chart_model_invalid", "invalid named tick")
+                locations.add(value)
     if "linear_ticks" in ax:
         policies = ax["linear_ticks"]
         _keys(
@@ -1263,7 +1305,16 @@ def _validate_axis_kind(ax, i):
     kind = ax.get("kind", "numeric")
     if kind not in AXIS_KINDS:
         raise ChartModelError("chart_model_invalid", f"axes[{i}].kind must be one of {AXIS_KINDS}")
-    if kind == "categorical":
+    if "category_column" in ax:
+        if (
+            kind != "categorical"
+            or ax["xscale"] != "linear"
+            or "categories" in ax
+            or not isinstance(ax["category_column"], str)
+            or not ax["category_column"]
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid categorical column binding")
+    elif kind == "categorical":
         cats = ax.get("categories")
         if (
             not isinstance(cats, list)
@@ -1479,6 +1530,12 @@ def _validate_columns(columns, series):
 
 def _validate_axis_columns(axes, columns, sources):
     for ax in axes:
+        if "category_column" in ax:
+            labels = columns.get(ax["category_column"])
+            if not labels or any(not isinstance(v, str) for v in labels):
+                raise ChartModelError(
+                    "chart_data_invalid", "categorical axis requires a text column"
+                )
         if "row_tick_labels" in ax:
             _keys(ax["row_tick_labels"], chartfields.XY_KEYS, "worksheet tick labels")
             for dim, key in ax["row_tick_labels"].items():
@@ -1627,9 +1684,11 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
                 raise ChartModelError("chart_model_invalid", "Y displacement requires a line")
             _finite(sr["y_offset"], f"series[{i}].y_offset")
         _validate_series_coordinates(sr, axis, columns, columns_with_gaps)
+        if "row_groups" in sr:
+            _validate_row_groups(sr, axis, axes_by_id, columns, style)
         styles.validate(sr, style)
         if "dash_stroke" in sr:
-            if sr["kind"] != "line":
+            if sr["kind"] != "line" or "row_groups" in sr:
                 raise ChartModelError("chart_model_invalid", "invalid dash stroke owner")
             _validate_dash_stroke(sr["dash_stroke"], page_units=True)
         if (
@@ -1780,6 +1839,172 @@ def _validate_series_coordinates(sr, axis, columns, columns_with_gaps):
             raise ChartModelError(
                 "chart_data_invalid", "missing values require stacked column heights"
             )
+    category = axis.get("category_column")
+    if category is not None and (
+        sr["x"] != category
+        or len(columns[category]) != len(columns[sr["y"]])
+        or any(isinstance(v, str) for v in columns[sr["y"]])
+    ):
+        raise ChartModelError("chart_data_invalid", "series must follow the category column")
+
+
+def _validate_row_groups(sr, axis, axes_by_id, columns, style):
+    group = sr["row_groups"]
+    _keys(group, chartfields.ROW_GROUPS_KEYS, "row groups")
+    if "zorder" in group and not -5 <= _finite(group["zorder"], "group zorder") <= 50:
+        raise ChartModelError("chart_model_invalid", "invalid group zorder")
+    if "spokes" in group:
+        spokes = group["spokes"]
+        _keys(spokes, chartfields.GROUP_SPOKES_KEYS, "group spokes")
+        if (
+            sr["kind"] != "scatter"
+            or spokes.get("center") != "mean"
+            or not 0 < _finite(spokes.get("linewidth"), "spoke width") <= 100
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid centroid spokes")
+    scatter = sr["kind"] == "scatter"
+    profiles = "profile_columns" in group
+    if profiles and scatter:
+        raise ChartModelError("chart_model_invalid", "profiles require a line series")
+    if "marker_gap" in group:
+        if (
+            not profiles
+            or "symbols" in group
+            or not 0 < _finite(group["marker_gap"], "marker clearance") <= 10
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid profile marker clearance")
+    if scatter and ("dashes" in group or "symbols" not in group):
+        raise ChartModelError("chart_model_invalid", "scatter groups require point symbols")
+    if "symbols" in group:
+        symbols = group["symbols"]
+        _keys(
+            symbols,
+            chartfields.PROFILE_SYMBOLS_KEYS
+            if profiles
+            else chartfields.SCATTER_SYMBOLS_KEYS
+            if scatter
+            else chartfields.LINE_SYMBOLS_KEYS,
+            "group symbols",
+        )
+        markers = symbols.get("markers")
+        _validate_markers(markers)
+        shapes = {m["shape"] for m in markers}
+        if "fixed_shape" in symbols and (
+            not isinstance(symbols["fixed_shape"], str) or symbols["fixed_shape"] not in shapes
+        ):
+            raise ChartModelError("chart_model_invalid", "unresolved fixed group marker")
+        if "fixed_shape" in symbols or (
+            isinstance(sr.get("style_sources"), dict) and "marker" in sr["style_sources"]
+        ):
+            if len(shapes) != len(markers):
+                raise ChartModelError("chart_model_invalid", "ambiguous group marker shape")
+        if "legend_marker_only" in symbols and type(symbols["legend_marker_only"]) is not bool:
+            raise ChartModelError("chart_model_invalid", "invalid legend sample")
+        if not (scatter or profiles) and any(
+            not 0 <= _finite(symbols.get(key), "marker clearance") <= 10
+            for key in ("gap", "legend_gap")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid marker clearance")
+    group_style = (
+        chartfields.SCATTER_GROUP_STYLE_KEYS
+        if scatter
+        else chartfields.LINE_GROUP_STYLE_KEYS
+        if "symbols" in group or "marker_gap" in group
+        else chartfields.LINE_ALPHA_STYLE_KEYS
+    )
+    colors, dashes = group.get("colors"), group.get("dashes", [[]] if scatter else None)
+    if (
+        sr["kind"] not in ("line", "scatter")
+        or axis.get("kind", "numeric") != "numeric"
+        or sr.keys() - chartfields.ROW_GROUP_SERIES_KEYS
+        or (
+            "style_sources" in sr
+            and (
+                not profiles
+                or "symbols" not in group
+                or not isinstance(sr["style_sources"], dict)
+                or not sr["style_sources"]
+                or sr["style_sources"].keys() - chartfields.SYMBOL_SOURCES_KEYS
+                or ("marker" in sr["style_sources"] and "fixed_shape" in group["symbols"])
+            )
+        )
+        or style.keys() - group_style
+        or (
+            ("symbols" in group or "marker_gap" in group)
+            and "markersize" not in sr.get("style_sources", {})
+            and _finite(style.get("markersize"), "marker size") <= 0
+        )
+        or not isinstance(colors, list)
+        or not 1 <= len(colors) <= 1024
+        or not all(_is_rgb(c) for c in colors)
+        or not isinstance(dashes, list)
+        or not 1 <= len(dashes) <= 1024
+        or any(
+            not isinstance(d, list)
+            or len(d) % 2
+            or len(d) > 32
+            or any(_finite(v, "dash length") <= 0 for v in d)
+            for d in dashes
+        )
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid grouped line appearance")
+    if not profiles and ("column" not in group or "profile_axes" in group):
+        raise ChartModelError("chart_model_invalid", "unresolved profile or group column")
+    levels = row_group_levels(sr, columns)
+    xs, ys = columns[sr["x"]], columns[sr["y"]]
+    if (
+        not levels
+        or "column" not in group
+        and len(levels) > 1024
+        or not (
+            all(isinstance(v, str) and v for v in levels)
+            or (scatter or "column" not in group)
+            and all(type(v) in (int, float) for v in levels)
+        )
+        or len(levels) != len(ys)
+        or not profiles
+        and len(xs) != len(ys)
+        or any(isinstance(v, str) for col in (xs, ys) for v in col)
+        or len(set(levels)) > 1024
+        or (
+            not (scatter or profiles)
+            and "symbols" in group
+            and len(set(levels)) > len(group["symbols"]["markers"])
+        )
+    ):
+        raise ChartModelError("chart_data_invalid", "expected aligned grouped observations")
+    if "profile_axes" in group:
+        owners = group["profile_axes"]
+        if (
+            not isinstance(owners, list)
+            or len(owners) != len(xs)
+            or len(set(xs)) != len(xs)
+            or any(
+                not isinstance(owner, str) or owner not in axes_by_id or owner != sr["axes"]
+                for owner in owners
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "unresolved profile ordinate")
+    if profiles:
+        names = group["profile_columns"]
+        if (
+            not isinstance(names, list)
+            or len(names) != len(xs)
+            or not names
+            or names[0] != sr["y"]
+            or sr["x"] in names
+            or any(
+                not isinstance(k, str)
+                or k not in columns
+                or len(columns[k]) != len(levels)
+                or any(type(v) not in (int, float) for v in columns[k])
+                for k in names
+            )
+            or len(set(names)) != len(names)
+        ):
+            raise ChartModelError(
+                "chart_data_invalid", "expected one profile per named worksheet row"
+            )
 
 
 class _StyleSources:
@@ -1789,6 +2014,7 @@ class _StyleSources:
         self.line_styles = {}
         self.symbol_parents = {}
         self.band_styles = {}
+        self.fixed_group_shapes = {}
 
     def validate(self, sr, style):
         s_id = sr["id"]
@@ -1833,6 +2059,17 @@ class _StyleSources:
                     or prop == "edgecolor"
                     or (prop == "linestyle" and sr["kind"] != "line")
                     or prop not in source_style
+                    or (
+                        "row_groups" in sr
+                        and prop == "markersize"
+                        and _finite(source_style.get(prop), "marker size") <= 0
+                    )
+                    or (
+                        "row_groups" in sr
+                        and prop == "marker"
+                        and self.fixed_group_shapes.get(source)
+                        != {m["shape"] for m in sr["row_groups"]["symbols"]["markers"]}
+                    )
                     or prop in style
                 ):
                     raise ChartModelError("chart_model_invalid", "unresolved linked plot style")
@@ -1842,6 +2079,10 @@ class _StyleSources:
             self.line_styles[s_id] = {
                 k: v for k, v in style.items() if k != "linestyle" or sr["kind"] == "line"
             }
+        symbols = sr.get("row_groups", {}).get("symbols", {})
+        if "fixed_shape" in symbols:
+            self.line_styles.setdefault(s_id, {})["marker"] = symbols["fixed_shape"]
+            self.fixed_group_shapes[s_id] = {m["shape"] for m in symbols["markers"]}
 
 
 def _validate_band(sr, axis, columns, i):
@@ -1960,6 +2201,7 @@ def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
                 if (
                     not source
                     or source["kind"] != "line"
+                    or "row_groups" in source
                     or source["axes"] != ax["id"]
                     or not _is_rgb(source.get("style", {}).get("color"))
                 ):
@@ -2002,7 +2244,13 @@ def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
                 or any(
                     sr["kind"] != "line"
                     or ("event_span" in sr and "baseline" not in sr["event_span"])
-                    or any(k in sr for k in ("y_offset",))
+                    or any(
+                        k in sr
+                        for k in (
+                            "y_offset",
+                            "row_groups",
+                        )
+                    )
                     for sr in traces
                 )
             ):
@@ -2091,7 +2339,9 @@ def _validate_series_order(axes, members_by_axis):
                 or not all(isinstance(s, str) for s in group)
                 for group in order
             )
-            or any(s["kind"] not in ("line", "scatter", "band") for s in members)
+            or any(
+                s["kind"] not in ("line", "scatter", "band") or "row_groups" in s for s in members
+            )
             or sum(map(len, order)) != len(members)
             or {s for group in order for s in group} != {s["id"] for s in members}
         ):
@@ -2227,6 +2477,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 not label and "series" not in entry and "sample" not in entry
             ):
                 raise ChartModelError("chart_model_invalid", f"Invalid label in legend entry {k}")
+            source = None
             if "series" in entry:
                 where = f"binding.legend[{i}].entries[{k}]"
                 sid = _str(entry["series"], f"{where}.series")
@@ -2240,6 +2491,17 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     raise ChartModelError(
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
+                    )
+            grouped = source is not None and ("row_groups" in source)
+            if grouped or "member" in entry or "group_label" in entry:
+                if (
+                    not grouped
+                    or type(entry.get("member")) is not int
+                    or not 0 <= entry["member"] < 1024
+                    or ("group_label" in entry and entry["group_label"] is not True)
+                ):
+                    raise ChartModelError(
+                        "chart_model_invalid", "invalid grouped line legend entry"
                     )
             if "worksheet_label" in entry:
                 link = entry["worksheet_label"]
@@ -2258,6 +2520,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                             or link["prefer_comment"]
                         )
                     )
+                    or "member" in entry
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid worksheet legend caption")
     return legend

@@ -131,6 +131,7 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { adoptConvert, aiCancel, realignConvert, discardConvert, fetchAiSession, fetchConvert, replanConvertDependencies, resolveConvertDependencies, setConvertUnsandboxedWindows, startConvert } from '@/lib/api'
 import type { DependencyPreparationOffer } from '@/lib/api'
+import { requireOne } from '@/test/requireOne'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -2621,7 +2622,8 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     const first = details()!.firstElementChild as HTMLElement
     expect(first.dataset.prepError).toBe('script_error')
     expect(first.textContent).toContain('ZeroDivisionError: division by zero')
-    expect(first.textContent).toContain('File "/work/proj/fig.py", line 7')
+    expect(first.textContent).not.toContain('File "')
+    expect(first.className).not.toMatch(/bg-|text-danger/)
     // 完整 traceback 默认折叠、展开可见、能复制
     const fold = details()!.querySelector('[data-prep-traceback]') as HTMLDetailsElement
     expect(fold).not.toBeNull()
@@ -2633,6 +2635,70 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     expect(details()!.querySelector('[data-task-diagnostic], button')).not.toBeNull()
   })
 
+  describe('详情里的错误原文：不露 Tavotto 内部源码路径、不用红底（12-21 新手路径评审）', () => {
+    const TB =
+      'Traceback (most recent call last):\n' +
+      '  File "/home/u/proj/plot.py", line 12, in <module>\n    pd.read_json(p)\n' +
+      '  File "/opt/tavotto/src/tavotto/engine/figcapture.py", line 7460, in redirected\n    return f(*a)\n' +
+      "FileNotFoundError: [Errno 2] No such file or directory: 'cache.json'"
+    const open = async (tb: string, script = 'plot.py') => {
+      await mount()
+      mockCreate.mockResolvedValueOnce(
+        report({ ...STATES.failed, result: { status: 'error', error: { code: 'plain', message: 'x', traceback: tb } } } as never),
+      )
+      await act(async () => {
+        await useProjectPreparationStore.getState().open({ script })
+      })
+      await toggleDetails()
+    }
+    it('错误行是灰色等宽小字、无底色；位置只给用户脚本那一帧；内部帧不出现在界面', async () => {
+      await open(TB)
+      const err = requireOne(details()!, '[data-prep-error]')
+      expect(err.className).not.toMatch(/bg-|danger/)
+      expect(err.textContent).toContain('FileNotFoundError')
+      expect(err.querySelector('[data-middle-ellipsis]')).not.toBeNull() // 异常句走中间省略（单行），完整原文在 title / 读屏里
+      expect(err.textContent).toContain('plot.py 第 12 行')
+      expect(details()!.textContent).not.toMatch(/figcapture|tavotto\/engine|redirected|7460/)
+    })
+    it('折叠区默认关着、展开也没有内部帧；「复制」给的仍是完整原文', async () => {
+      await open(TB)
+      const fold = requireOne<HTMLDetailsElement>(details()!, '[data-prep-traceback]')
+      expect(fold.open).toBe(false)
+      expect(requireOne(fold, 'pre').textContent).toContain('plot.py')
+      expect(requireOne(fold, 'pre').textContent).not.toContain('figcapture')
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.assign(navigator, { clipboard: { writeText } })
+      const copyBtn = requireOne<HTMLButtonElement>(fold, 'pre + div button') // 「复制」在原文 <pre> 之后的那一格；折叠里另有诊断按钮
+      await act(async () => copyBtn.click())
+      expect(writeText).toHaveBeenCalledWith(TB)
+    })
+    it('失败态详情不显示运行记录 / 脚本 / 环境 / 参数 / 执行事实这些给开发者看的行；其他状态原样', async () => {
+      await open(TB)
+      const d = details()!
+      for (const attr of ['script', 'environment', 'args', 'workdir', 'history']) {
+        expect(d.querySelector(`[data-prep-row="${attr}"]`)).toBeNull()
+      }
+      expect(d.querySelector('[data-prep-facts]')).toBeNull()
+      expect(d.querySelector('[data-prep-history]')).toBeNull()
+    })
+    it('非失败状态（已完成）的详情仍显示脚本与运行记录', async () => {
+      await mount()
+      await openWith(
+        report({
+          ...STATES.completed,
+          attempt_history: [HIST_BLOCKED({ outcome: 'failed', code: 'x' }), HIST_BLOCKED({ seq: 2, attempt_id: 'p2', outcome: 'succeeded', code: '' })],
+        }),
+      )
+      await toggleDetails()
+      expect(details()!.querySelector('[data-prep-row="script"]')).not.toBeNull()
+      expect(details()!.querySelectorAll('[data-prep-row="history"]').length).toBe(2)
+    })
+    it('脚本路径对不上（traceback 里没有这份脚本）：不给位置行，不拿内部帧冒充', async () => {
+      await open(TB, 'other.py')
+      expect(requireOne(details()!, '[data-prep-error]').textContent).not.toMatch(/第 \d+ 行|figcapture/)
+    })
+  })
+
   it('敏感运行 / 老后端没有 traceback：只露后端主文案，没有"完整错误"折叠', async () => {
     await mount()
     const g = fromBackend('plain_exception')
@@ -2641,7 +2707,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     )
     await toggleDetails()
     expect((details()!.firstElementChild as HTMLElement).textContent).toBe('boom')
-    expect(details()!.querySelector('[data-prep-traceback]')).toBeNull()
+    expect(details()!.querySelector('[data-prep-traceback] pre')).toBeNull() // 没有原文可展开（折叠里只剩诊断）
   })
 
   it('发送问题反馈（ADR 0118）：开关关着不出现；有「再试一次」主按钮的失败卡把它放进折叠详情；没有任何修复动作的失败卡它就是主按钮', async () => {
@@ -3710,15 +3776,13 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(primary()).toBeNull()
     })
 
-    it('运行记录在默认折叠的详情里：理由是闭集码翻成的人话', async () => {
+    it('失败态的详情不再显示运行记录（只给排查用的诊断 / 反馈，不给用户看）', async () => {
       await mount()
       await openWith(report(STATES.fileOpsBlockedSafeOnly))
       expect(panel().querySelector('[data-prep-history]')).toBeNull()
       await toggleDetails()
-      const rows = [...(details()?.querySelectorAll('[data-prep-row="history"]') ?? [])]
-      expect(rows).toHaveLength(1)
-      expect(rows[0].textContent).toContain('安全运行')
-      expect(rows[0].textContent).toContain('项目设为只用安全运行，没有换')
+      expect(details()?.querySelector('[data-prep-history]')).toBeNull()
+      expect(details()?.querySelector('[data-prep-row="history"]')).toBeNull()
     })
 
     it('英文界面同样是一句话、没有泄漏中文', async () => {
@@ -4339,13 +4403,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(primary()?.textContent).toBe('再试一次')
       expect(panel().textContent).not.toContain('safe_file_operation_blocked')
       await toggleDetails()
-      const rows = [...(details()?.querySelectorAll('[data-prep-row="history"]') ?? [])].map((r) => r.textContent)
-      expect(rows).toHaveLength(2)
-      expect(rows[0]).toContain('第 1 次')
-      expect(rows[0]).toContain('被拦下')
-      expect(rows[1]).toContain('第 2 次')
-      expect(rows[1]).toContain('原样运行')
-      expect(rows[1]).toContain('出错')
+      expect(details()?.querySelector('[data-prep-row="history"]')).toBeNull() // 运行记录不在失败态详情里
     })
 
     it('只看本次运行：历史里更早一次运行回退过，这次是普通 safe 失败 → 不说「换过」（Codex #1044 r4271063109）', async () => {
@@ -4372,13 +4430,13 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(details()?.querySelector('[data-prep-history]')).toBeNull()
     })
 
-    it('后端以后新增的原因码（旧前端不认识）原样显示，不丢也不猜', async () => {
+    it('后端新增的原因码不会进失败态详情的可见区', async () => {
       await mount()
       await openWith(
         report({ ...STATES.fileOpsBlockedSafeOnly, attempt_history: [HIST_BLOCKED({ declined: 'brand_new_reason' })] }),
       )
       await toggleDetails()
-      expect(details()?.querySelector('[data-prep-row="history"]')?.textContent).toContain('brand_new_reason')
+      expect(panel().textContent).not.toContain('brand_new_reason')
     })
   })
 
@@ -5018,24 +5076,24 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     expect(panel().querySelector('[data-prep-details-toggle]')!.textContent).toBe('技术详情')
   })
 
-  it('点开「技术详情」：出错代码（出错行加重、无底色）、错误类型、位置、红色错误原文与完整 traceback 都在折叠区内', async () => {
+  it('点开「技术详情」：只有窄窄几行——一行异常、一行位置、一个「技术信息」折叠；诊断与反馈收在折叠末尾', async () => {
     await mount()
     await openWith(report(STATES.scriptAi))
     expect(panel().querySelector('[data-prep-error]')).toBeNull() // 默认不渲染
     await act(async () => panel().querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
     const folded = panel().querySelector('[data-prep-details]')!
-    expect(folded).not.toBeNull()
     expect(folded.querySelector('[data-prep-error]')).not.toBeNull()
-    expect(folded.querySelector('[data-prep-traceback]')).not.toBeNull()
-    const lines = [...folded.querySelectorAll('[data-prep-excerpt] > span')].map((n) => n.textContent)
-    expect(lines).toEqual(['4 | import matplotlib.pyplot as plt', '5 | fig, ax = plt.subplots()', '6 | ax.plot(x, y)', '7 | plt.savefig("fig8.pdf")'])
-    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.textContent).toBe('6 | ax.plot(x, y)')
-    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.className).not.toMatch(/bg-/)
+    const fold = folded.querySelector('[data-prep-traceback]') as HTMLDetailsElement
+    expect(fold.querySelector('summary')!.textContent).toBe('技术信息')
+    expect(fold.open).toBe(false)
+    expect(folded.querySelector('[data-prep-excerpt]')).toBeNull()
+    expect(folded.querySelector('[data-prep-row="exception"]')).toBeNull()
     expect(folded.textContent).toContain('NameError')
     expect(folded.textContent).toContain('plot.py 第 6 行')
-    // 「下载这一次的诊断」与发送问题反馈入口仍在折叠区内的原位（TaskDiagnostic）
-    expect(folded.querySelector('[data-task-diagnostic-body]')).not.toBeNull()
-    expect(folded.querySelector('[data-send-report]')).not.toBeNull()
+    // 「下载这一次的诊断」与发送问题反馈入口挪到「技术信息」折叠末尾，不再在详情正文里
+    expect(fold.querySelector('[data-task-diagnostic-body]')).not.toBeNull()
+    expect(fold.querySelector('[data-send-report]')).not.toBeNull()
+    expect(folded.querySelectorAll('[data-task-diagnostic-body]').length).toBe(1)
   })
 
   it('已连接 AI：主按钮「交给 AI 修复」，点击进入现有 AI 修复流程；次按钮「复制修复说明」，没有第三项', async () => {

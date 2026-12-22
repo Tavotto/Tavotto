@@ -158,7 +158,22 @@ def _first_message(job: ChatJob, listing: str) -> str:
         lines.append("Earlier in this conversation:")
         for it in earlier:
             who = "User" if it["kind"] == "user" else "You"
-            lines.append(f"- {who}: {it.get('text') or it.get('summary') or ''}")
+            line = f"- {who}: {it.get('text') or it.get('summary') or ''}"
+            flds = it.get("fields")
+            if isinstance(flds, list) and flds:
+                # 一次问几件事的表单：选项与预选也带上，用户回「按默认」「都选第二个」才解得开
+                line += (
+                    " (form you offered: "
+                    + "; ".join(
+                        f"{f.get('label')}: "
+                        + " | ".join(str(o) for o in f.get("options") or ())
+                        + (f" [preselected: {f['initial']}]" if f.get("initial") else "")
+                        for f in flds
+                        if isinstance(f, dict)
+                    )
+                    + ")"
+                )
+            lines.append(line)
         lines.append("")
     lines.append("The user says:")
     lines.append(job.items[-1]["text"])
@@ -440,8 +455,12 @@ class ChatSessions:
             if ended == "asked_user":
                 question = str(hooks.extras.get("asked") or "")
                 options = [o for o in hooks.extras.get("asked_options") or [] if isinstance(o, str)]
+                fields = [f for f in hooks.extras.get("asked_fields") or [] if isinstance(f, dict)]
                 job.state = STATE_ASKING
-                job.items.append({"kind": "ai", "text": question[:AI_TEXT_MAX], "options": options})
+                item = {"kind": "ai", "text": question[:AI_TEXT_MAX], "options": options}
+                if fields:
+                    item["fields"] = fields  # 一次问几件事：「先问清」表单（ADR 0245 第三期）
+                job.items.append(item)
                 return
             if reason and reason != "completed":
                 job.state = STATE_FAILED

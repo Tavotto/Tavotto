@@ -65,3 +65,9 @@ export function untruncatedLabel(label: string, text: string | undefined): strin
 }
 
 export { displayLabel } from './roles/mathtext'
+
+/** 名字里被引擎截到 18 字的那段用户文字的全文：文字元素的 `text`、系列的 `label`（与右栏头部、修改清单同一判据） */
+export function fullTextOf(el: { editable: { prop: string; value: unknown }[] }): string | undefined {
+  const v = el.editable.find((f) => f.prop === 'text' || f.prop === 'label')?.value
+  return typeof v === 'string' ? v : undefined
+}

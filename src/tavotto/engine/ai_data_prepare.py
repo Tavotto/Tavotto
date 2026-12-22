@@ -54,6 +54,7 @@ from pathlib import Path
 from . import (
     ai_data_figure,
     ai_data_task,
+    ai_data_template,
     ai_tasks,
     atomicio,
     config,
@@ -77,6 +78,36 @@ RETAIN_S = 24 * 3600
 META_NAME = "meta.json"
 SCRIPT_NAME = prepare_tools.SCRIPT_NAME
 OUT_NAME = "out.csv"
+
+
+def runtime_module() -> tuple[str, bytes]:
+    """（ADR 0249 第 2 期）整理脚本可以 import 的 Tavotto 读表模块：就是生成的画图脚本用的那份公共运行时模块（`tavotto_plot_<8 位>.py`，
+    `ai_data_template.runtime_module`，只用标准库、不含数据）。试跑时放在 `prepare.py` 旁边，采用时与脚本一起落进 `tavotto_figures/`（不存在就建、字节相同就复用）。"""
+    return ai_data_template.runtime_module()
+
+
+def runtime_imports(script: bytes) -> set[str]:
+    """脚本里 import 的 `tavotto_plot_*` 模块名（顶层名，按 AST 找，含函数里的 import）。解析不了 = 空集（这样的脚本本来就过不了检查）。"""
+    try:
+        tree = ast.parse(script)
+    except (SyntaxError, ValueError):
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            mods = [node.module]
+        else:
+            continue
+        names.update(
+            top
+            for m in mods
+            if (top := m.split(".")[0]).startswith(ai_data_template.RUNTIME_PREFIX)
+        )
+    return names
+
+
 _SID = re.compile(r"[0-9a-f]{12}")
 
 #: 准备脚本输出表的上限（整理好的表应当小；要整份读进内存采用，所以不放大）
@@ -516,10 +547,11 @@ def _make_sample(src: Source, dest_dir: Path, nbytes: int) -> Path:
 
 
 def _stray_files(trial_dir: Path, sample_name: str | None) -> list[str]:
-    """试跑目录里「不该有」的产物：`work/`、`in/`、`out/` 里除脚本、指定输出、输入样本、守卫握手文件外的一切（含子目录与链接），
+    """试跑目录里「不该有」的产物：`work/`、`in/`、`out/` 里除脚本、读表模块、指定输出、输入样本、守卫握手文件外的一切（含子目录与链接），
     以及试跑目录顶层的陌生名字。`tmp/`、`mpl/` 是草稿区，不计。"""
     allowed = {
         ("work", SCRIPT_NAME),
+        ("work", runtime_module()[0]),
         ("work", OUT_NAME),
         ("out", "result.json"),
         *([("in", sample_name)] if sample_name else []),
@@ -597,6 +629,10 @@ def _run_in(
     work = trial_dir / "work"
     copy_to = work / "prepare.py"  # 试跑目录里的副本（Tavotto 自己的缓存，不是用户脚本）
     copy_to.write_bytes(script_bytes)
+    module_name, module_bytes = (
+        runtime_module()
+    )  # 读表模块放在脚本旁边：`import tavotto_plot_xxxxxxxx` 与采用后在 `tavotto_figures/` 里一样
+    (work / module_name).write_bytes(module_bytes)
     input_path, sample_name = cand.source.path, None
     if sample_bytes is not None and sample_bytes < cand.source.size:
         made = _make_sample(cand.source, trial_dir / "in", sample_bytes)
@@ -1066,6 +1102,7 @@ def make_hooks(
         check=checker.check,
         suggest=checker.suggest,
         environment_note=probe_environment(cand.python, cand.project_root),
+        runtime_module=runtime_module()[0].removesuffix(".py"),
         extras={"checker": checker},
         resume=resume,
     )
@@ -1453,6 +1490,8 @@ class AdoptPlan:
     script_bytes: bytes
     table_bytes: bytes  # 已带来源 `#` 行（≥ 2 列时）
     src_path: Path
+    #: 脚本 import 了读表模块时 = `(文件名, 字节)`：与脚本一起落进 `figures_dir`（不存在就建、字节相同就复用）；没 import = None
+    runtime: tuple[str, bytes] | None = None
 
     @property
     def script_path(self) -> Path:
@@ -1524,6 +1563,13 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
             raise PrepareError("prepare_candidate_changed", 409)
     except OSError:
         raise PrepareError("prepare_candidate_changed", 409) from None
+    runtime = None
+    if imported := runtime_imports(script_bytes):
+        # 试跑放的是当前这一版读表模块；脚本 import 的是别的版本（检查之后 Tavotto 升级过）就采用不了，重新整理即可
+        module_name, module_bytes = runtime_module()
+        if imported != {module_name.removesuffix(".py")}:
+            raise PrepareError("prepare_candidate_changed", 409)
+        runtime = (module_name, module_bytes)
     src = meta["source"]
     real_src = datalink.resolve(root, src["label"])
     try:
@@ -1547,14 +1593,37 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
         head = "\n".join(provenance_lines(meta, script_name, table_name, src_path.name)) + "\n"
         table_bytes = head.encode("utf-8") + table_bytes
     return AdoptPlan(
-        cdir, meta, root, figures_dir, script_name, table_name, script_bytes, table_bytes, src_path
+        cdir,
+        meta,
+        root,
+        figures_dir,
+        script_name,
+        table_name,
+        script_bytes,
+        table_bytes,
+        src_path,
+        runtime,
     )
+
+
+def _place_runtime(path: Path, data: bytes, created: list[tuple[Path, bytes]]) -> None:
+    """读表模块落进 `tavotto_figures/`：不存在就新建（记进 `created`，失败时一起撤回）、字节相同就复用；被改过 / 是链接 = 不覆盖，采用失败。"""
+    with scriptlock.script_guard(path):
+        state = ai_data_task.common_module_state(path, data)
+        if state == "conflict":
+            raise PrepareError("prepare_target_exists", 409)
+        if state == "absent":
+            try:
+                scriptlock.create_script(path, data)
+            except FileExistsError:
+                raise PrepareError("prepare_target_exists", 409) from None
+            created.append((path, data))
 
 
 def adopt(
     sid: str, project: str | Path, *, info: dict | None = None, expected: dict | None = None
 ) -> dict:
-    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
+    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`（脚本 import 了读表模块时连同模块，见 `_place_runtime`）。只新建、永不覆盖；
     任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
     `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
     plan = plan_adopt(sid, project, expected=expected)
@@ -1589,6 +1658,8 @@ def adopt(
                             except FileExistsError:
                                 raise PrepareError("prepare_target_exists", 409) from None
                             created.append((path, data))
+                        if plan.runtime is not None:
+                            _place_runtime(figures_dir / plan.runtime[0], plan.runtime[1], created)
             except BaseException as exc:
                 for path, data in reversed(created):
                     with contextlib.suppress(OSError):

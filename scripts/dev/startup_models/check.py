@@ -1020,6 +1020,27 @@ def cases():
     ]:
         yield "SoakQualification", tag, base | change, inv, "Settles", result
 
+    base = dict(
+        CheckDocument=True,
+        CheckCancel=True,
+        AskAgain=True,
+        RecheckFigure=True,
+        WaitRelease=True,
+        Deadline=True,
+    )
+    inv = "OwnDocument NoWriteAfterCancel ExactBasis OwnTransaction OncePerClick FailsOnlyForCause"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("any-document", dict(CheckDocument=False), "OwnDocument"),
+        ("write-after-esc", dict(CheckCancel=False), "NoWriteAfterCancel"),
+        ("ask-once", dict(AskAgain=False), "FailsOnlyForCause"),
+        ("old-figure", dict(RecheckFigure=False), "ExactBasis"),
+        ("write-in-drag", dict(WaitRelease=False), "OwnTransaction"),
+        ("no-deadline", dict(Deadline=False), "Settles"),
+    ]:
+        yield "StyleBrush", tag, base | change, inv, "Settles", result
+    yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
+
 
 def validate_plan(plan):
     """A valid subset of the models cannot stand in for the full protocol check."""

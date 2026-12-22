@@ -48,6 +48,21 @@ pub enum JobKind {
     },
 }
 
+/// 排在队里的一条活 + 它自己进队的时刻。
+struct Queued {
+    job: Job,
+    at: Instant,
+}
+
+impl Queued {
+    fn now(job: Job) -> Self {
+        Self {
+            job,
+            at: Instant::now(),
+        }
+    }
+}
+
 struct CloseRequest {
     /// 淘汰（LRU）时没有对应的客户请求，所以是 Option。
     client_request_id: Option<String>,
@@ -56,7 +71,7 @@ struct CloseRequest {
 }
 
 struct State {
-    queue: VecDeque<Job>,
+    queue: VecDeque<Queued>,
     in_flight: Option<String>,
     /// 在飞的那条被 cancel 了：kill 之后读到 EOF 要回 `cancelled` 而不是 `session_dead`。
     cancel_in_flight: bool,
@@ -147,14 +162,19 @@ impl Session {
             revision: AtomicU64::new(0),
             proc: Mutex::new(initial),
         });
-        inner.state.lock().unwrap().queue.push_back(Job {
-            client_request_id: open_request_id,
-            kind: JobKind::Open,
-            stem: None,
-            payload: json!({}),
-            timeout: inner.spec.handshake_timeout(),
-            idle: None,
-        });
+        inner
+            .state
+            .lock()
+            .unwrap()
+            .queue
+            .push_back(Queued::now(Job {
+                client_request_id: open_request_id,
+                kind: JobKind::Open,
+                stem: None,
+                payload: json!({}),
+                timeout: inner.spec.handshake_timeout(),
+                idle: None,
+            }));
 
         let worker_inner = Arc::clone(&inner);
         std::thread::Builder::new()
@@ -225,16 +245,19 @@ impl Session {
             ..
         } = &job.kind
         {
-            let hit = state.queue.iter().position(|queued| match &queued.kind {
-                JobKind::Worker {
-                    merge_key: Some(other),
-                    ..
-                } => other == key,
-                _ => false,
-            });
+            let hit = state
+                .queue
+                .iter()
+                .position(|queued| match &queued.job.kind {
+                    JobKind::Worker {
+                        merge_key: Some(other),
+                        ..
+                    } => other == key,
+                    _ => false,
+                });
             if let Some(index) = hit {
                 // 原位替换：新的顶掉旧的，但不插队到已经排在前面的 export 之前。
-                let superseded = std::mem::replace(&mut state.queue[index], job);
+                let superseded = std::mem::replace(&mut state.queue[index], Queued::now(job)).job;
                 let out = self.inner.out.clone();
                 let sid = self.id.clone();
                 let gen = self.generation();
@@ -264,7 +287,7 @@ impl Session {
                 ),
             ));
         }
-        state.queue.push_back(job);
+        state.queue.push_back(Queued::now(job));
         self.inner.cv.notify_all();
         Ok(())
     }
@@ -276,9 +299,9 @@ impl Session {
         if let Some(index) = state
             .queue
             .iter()
-            .position(|job| job.client_request_id == target)
+            .position(|queued| queued.job.client_request_id == target)
         {
-            let job = state.queue.remove(index).expect("position 刚给的下标");
+            let job = state.queue.remove(index).expect("position 刚给的下标").job;
             let out = self.inner.out.clone();
             let sid = self.id.clone();
             let gen = self.generation();
@@ -345,23 +368,23 @@ impl Session {
 
 fn run(inner: Arc<Inner>, events_tx: Sender<WorkerEvent>, events_rx: Receiver<WorkerEvent>) {
     loop {
-        let job = {
+        let next = {
             let mut state = inner.state.lock().unwrap();
             loop {
                 if state.close.is_some() {
                     break None;
                 }
                 match state.queue.pop_front() {
-                    Some(job) => {
+                    Some(Queued { job, at }) => {
                         state.in_flight = Some(job.client_request_id.clone());
                         state.cancel_in_flight = false;
-                        break Some(job);
+                        break Some((job, at.elapsed()));
                     }
                     None => state = inner.cv.wait(state).unwrap(),
                 }
             }
         };
-        let Some(job) = job else { break };
+        let Some((job, waited)) = next else { break };
 
         let request_id = job.client_request_id.clone();
         let opened = matches!(job.kind, JobKind::Open);
@@ -377,7 +400,14 @@ fn run(inner: Arc<Inner>, events_tx: Sender<WorkerEvent>, events_rx: Receiver<Wo
             }
         }
         let response = match outcome {
-            Ok(result) => Response::ok(&request_id, result),
+            Ok(mut result) => {
+                // 只有这里量得到真正的排队：调用方只看得见「发出去到回来」（ADR 0004 §6）
+                if let Some(fields) = result.as_object_mut() {
+                    let ms = (waited.as_secs_f64() * 1e6).round() / 1e3;
+                    fields.insert("queue_wait_ms".into(), json!(ms));
+                }
+                Response::ok(&request_id, result)
+            }
             Err(error) => Response::err(Some(request_id), error),
         }
         .with_session(&inner.id, inner.generation.load(Ordering::SeqCst));
@@ -392,7 +422,7 @@ fn finish(inner: &Arc<Inner>) {
     let close = {
         let mut state = inner.state.lock().unwrap();
         state.accepting = false;
-        let leftovers: Vec<Job> = state.queue.drain(..).collect();
+        let leftovers: Vec<Job> = state.queue.drain(..).map(|queued| queued.job).collect();
         let close = state.close.take();
         drop(state);
         for job in leftovers {
