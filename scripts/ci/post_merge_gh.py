@@ -143,7 +143,22 @@ def is_ancestor_or_same(api, older: str, sha: str) -> bool:
 def companion_runs(api, workflow: str, sha: str) -> list[dict]:
     data = api.get(f"actions/workflows/{workflow}/runs", branch="main", per_page=30)
     mine = [r for r in data["workflow_runs"] if r.get("event") != "pull_request"]
-    return [r for r in mine[:COMPANION_WINDOW] if is_ancestor_or_same(api, r["head_sha"], sha)]
+    out = [r for r in mine[:COMPANION_WINDOW] if is_ancestor_or_same(api, r["head_sha"], sha)]
+    for i, run in enumerate(out):
+        if run.get("status") == "completed" and run.get("conclusion") == "cancelled":
+            jobs, complete = pages(api, f"actions/runs/{run['id']}/jobs", "jobs", filter="all")
+            evidence = V.cancelled_evidence(
+                jobs, run.get("run_attempt", 1), listing_complete=complete
+            )
+            out[i] = {**run, "evidence": evidence}
+    return out
+
+
+def companion_states(api, sha: str, now: datetime) -> list[tuple[str, str, dict | None]]:
+    return [
+        (name, *V.companion_verdict(companion_runs(api, name, sha), sha, now))
+        for name in V.COMPANIONS
+    ]
 
 
 def open_issues(api, label: str) -> list[dict]:
@@ -270,7 +285,11 @@ def _record_flaky(api, run: dict, verdict: V.Verdict) -> None:
             )
         ]
     lines = [f"`{run['head_sha'][:10]}` {run.get('html_url')}", *[f"- {n}" for n in verdict.flaky]]
-    api.post(f"issues/{found[0]['number']}/comments", {"body": "\n".join(lines)})
+    path = f"issues/{found[0]['number']}/comments"
+    body = "\n".join(lines)
+    # 同伴有了新结论会再判同一轮：同样的内容只记一次
+    if all(c.get("body") != body for c in pages(api, path)[0]):
+        api.post(path, {"body": body})
 
 
 def _record_red(api, run: dict, verdict: V.Verdict, older: list[dict], now: datetime) -> dict:
@@ -328,7 +347,8 @@ def _record_red(api, run: dict, verdict: V.Verdict, older: list[dict], now: date
 def _record_green(api, run: dict) -> None:
     for issue in open_issues(api, V.LABEL_RED):
         state = V.decode_state(issue.get("body"))
-        if state and run["id"] <= max(state.get("run_ids") or [0]):
+        # 等于最新那轮红 = 同伴重跑后这一轮改判绿了，照样关
+        if state and run["id"] < max(state.get("run_ids") or [0]):
             continue
         api.post(
             f"issues/{issue['number']}/comments",
@@ -367,15 +387,13 @@ def judge_run(
             _rerun(api, run["id"])
         _set_status(api, run, verdict)
         return verdict, {}
-    states = []
-    for workflow in V.COMPANIONS:
-        state, found = V.companion_verdict(
-            companion_runs(api, workflow, run["head_sha"]), run["head_sha"], now
-        )
-        if state == "rerun" and verdict.kind in ("green", "flaky"):
-            _rerun(api, found["id"])
-        states.append((workflow, state))
-    verdict = V.combine(verdict, states)
+    if verdict.kind in ("green", "flaky"):
+        states = companion_states(api, run["head_sha"], now)
+        for _, state, found in states:
+            if state == "rerun":
+                _rerun(api, found["id"])
+        verdict = V.combine(verdict, [(name, state) for name, state, _ in states])
+        verdict.basis = [V.companion_ref(found) for _, _, found in states]
     newer = [r for r in others if r["id"] > run["id"]]
     older = [r for r in others if r["id"] < run["id"]]
     bisect: dict = {}
@@ -399,7 +417,12 @@ def judge(api, manifest: dict, now: datetime) -> dict:
             continue
         tag, _ = latest_status(api, run["head_sha"])
         if not V.needs_judging(run, tag):
-            continue
+            # 本套没变，但裁决用过的同伴结论有了更新的运行 / 尝试：再判一次
+            if not (tag and tag.basis and tag.run_id == run["id"]):
+                continue
+            states = companion_states(api, run["head_sha"], now)
+            if not V.companion_moved(tag.basis, [V.companion_ref(r) for _, _, r in states]):
+                continue
         verdict, tasks = judge_run(api, manifest, run, runs, now)
         bisect = tasks or bisect
         if verdict:

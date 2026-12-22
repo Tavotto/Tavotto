@@ -308,3 +308,34 @@ def test_junit_artifact_names_match_ci_yml():
 
 def test_verdict_is_json_serialisable():
     json.dumps(judge(jobs(j2="failure")).to_json())
+
+
+def test_companion_cancelled_runs_and_ancestor_reruns():
+    def state(*runs):
+        return V.companion_verdict(list(runs), "s", NOW)[0]
+
+    def cancelled(evidence, attempt=1):
+        return {**native("cancelled", attempt=attempt), "evidence": evidence}
+
+    assert state(cancelled("latest"), native()) == "rerun"
+    assert state(cancelled("latest", 2), native()) == "red"
+    assert state(cancelled("earlier", 2), native()) == "unknown"
+    assert state(cancelled("unknown"), native()) == "unknown"
+    assert state(cancelled(""), native()) == "green"
+    rerunning = native(status="in_progress", conclusion=None, sha="old", attempt=2)
+    assert state(rerunning, native()) == "pending"
+
+    failed = {"conclusion": "cancelled", "run_attempt": 1, "steps": [{"conclusion": "failure"}]}
+    assert V.cancelled_evidence([failed], 1, listing_complete=True) == "latest"
+    assert V.cancelled_evidence([failed], 2, listing_complete=True) == "earlier"
+    assert V.cancelled_evidence([], 1, listing_complete=False) == "unknown"
+
+
+def test_status_tag_carries_the_companion_basis():
+    verdict = V.Verdict("green", 1, basis=[(900, 2)])
+    tag = V.parse_tag(V.status_description(verdict, 7))
+    assert tag == V.StatusTag("green", 7, 1, ((900, 2),))
+    assert V.companion_moved(tag.basis, [(900, 3)])
+    assert V.companion_moved(tag.basis, [(901, 1)])
+    assert not V.companion_moved(tag.basis, [(900, 2)])
+    assert not V.companion_moved(tag.basis, [(0, 0)])

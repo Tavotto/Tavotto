@@ -74,6 +74,9 @@ class FakeApi:
             return {"workflow_runs": self.native}
         if path.startswith("actions/runs/"):
             parts = path.split("/")
+            if parts[-1] == "jobs" and len(parts) == 4:  # 全部尝试
+                got = self.jobs[(int(parts[2]), 0)]
+                return {"total_count": len(got), "jobs": got}
             if parts[-1] == "jobs":
                 got = self.jobs[(int(parts[2]), int(parts[4]))]
                 return {"total_count": len(got), "jobs": got}
@@ -90,6 +93,8 @@ class FakeApi:
                 "status": "ahead",
                 "commits": [{"sha": "r", "commit": {"message": "fix: x (#12)"}}],
             }
+        if path.endswith("/comments"):
+            return []
         if path == "issues":
             label = query["labels"]
             return [i for i in self.issues if label in i["labels"] and i["state"] == "open"]
@@ -212,3 +217,44 @@ def test_plan_runs_when_queries_fail():
             raise KeyError(path)
 
     assert GH.plan(Down(), "x", force=False, now=NOW) == (True, "new-commit")
+
+
+def test_later_native_attempt_rejudges_without_rerunning_the_suite():
+    api = FakeApi()
+    api.native[0].update(conclusion="failure", run_attempt=2)
+    api.add(1, "g", "success")
+    GH.judge(api, MANIFEST, NOW)
+    assert api.kind("g") == "red" and api.issues[0]["state"] == "open"
+    written = len(api.statuses["g"])
+    GH.judge(api, MANIFEST, NOW)
+    assert len(api.statuses["g"]) == written, "依据没变就不重判"
+
+    api.native[0].update(conclusion="success", run_attempt=3)
+    GH.judge(api, MANIFEST, NOW)
+    assert api.kind("g") == "green" and api.issues[0]["state"] == "closed"
+
+    api.native[0].update(conclusion="failure", run_attempt=4)
+    GH.judge(api, MANIFEST, NOW)
+    assert api.kind("g") == "red" and api.issues[-1]["state"] == "open"
+    assert api.reruns == []
+
+
+def test_native_leaving_the_window_keeps_the_verdict():
+    api = FakeApi()
+    api.add(1, "g", "success")
+    GH.judge(api, MANIFEST, NOW)
+    api.native = []
+    GH.judge(api, MANIFEST, NOW)
+    assert api.kind("g") == "green" and len(api.statuses["g"]) == 1
+
+
+def test_cancelled_native_run_with_a_failed_step_is_not_green():
+    api = FakeApi()
+    older = dict(api.native[0])
+    api.native = [{**older, "id": 901, "conclusion": "cancelled"}, older]
+    api.jobs[(901, 0)] = [
+        {"conclusion": "cancelled", "run_attempt": 1, "steps": [{"conclusion": "failure"}]}
+    ]
+    api.add(1, "g", "success")
+    GH.judge(api, MANIFEST, NOW)
+    assert api.kind("g") == "retry" and api.reruns == [901]

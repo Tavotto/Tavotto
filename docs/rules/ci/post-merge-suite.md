@@ -48,6 +48,10 @@ workflow 与 `.github/post-merge-suite.expected.json` 由 `scripts/ci/post_merge
 
 `native-ggplot.yml`：取 main 上非 PR 触发、head 是被测提交或其祖先、36 小时内的最近一次有结论运行。
 祖先上的绿会算数——它合入后按每个提交跑之后覆盖更紧。
+正在重跑（attempt ≥2）的那轮无论在哪个提交都要等。被取消的运行要看各次尝试的步骤：最后一次尝试里有 failure 按
+失败算；只在更早尝试里红过（重跑没推翻它）或 job 没列全 = uncertain；确实没红过才往前找。
+依据的同伴运行记在 status 描述的 `with=<run>.<attempt>`；之后出现更新的运行 / 尝试就只重判这一条结论（不重跑本套），
+改判绿时关掉它开的红 issue。
 
 ## 红了之后
 

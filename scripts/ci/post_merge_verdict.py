@@ -33,6 +33,16 @@ STATE_MARKER = "post-merge-suite:state"
 
 FAIL_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
 
+
+def job_failed(job: dict) -> bool:
+    """这个 job 有没有明确失败的证据。超时的 job 结论是 cancelled，真正的红藏在步骤里。"""
+    conclusion = job.get("conclusion") or ""
+    return conclusion in FAIL_CONCLUSIONS or (
+        conclusion == "cancelled"
+        and any(st.get("conclusion") == "failure" for st in job.get("steps") or [])
+    )
+
+
 # ── 一次尝试（attempt）的分类 ───────────────────────────────────────────
 
 
@@ -110,11 +120,7 @@ def classify(manifest: dict, jobs: list[dict], *, listing_complete: bool) -> Att
         conclusion = job.get("conclusion") or ""
         if conclusion == "success":
             continue
-        # 超时的 job 结论是 cancelled，真正的红藏在步骤里
-        if conclusion in FAIL_CONCLUSIONS or (
-            conclusion == "cancelled"
-            and any(st.get("conclusion") == "failure" for st in job.get("steps") or [])
-        ):
+        if job_failed(job):
             failed.append(job["name"])
         else:
             not_green.append((job["name"], conclusion))
@@ -151,6 +157,8 @@ class Verdict:
     flaky: list[str] = field(default_factory=list)  # 第一次不绿、重跑后过了的（偶发）
     not_green: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    #: 裁决依据的同伴运行 [(run id, attempt)]，按 COMPANIONS 顺序；与同伴无关的裁决为空。
+    basis: list[tuple[int, int]] = field(default_factory=list)
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -242,9 +250,12 @@ class StatusTag:
     kind: str
     run_id: int
     attempt: int
+    basis: tuple[tuple[int, int], ...] = ()
 
 
-_TAG = re.compile(r"^(green|flaky|red|uncertain|retry) run=(\d+) attempt=(\d+)\b")
+_TAG = re.compile(
+    r"^(green|flaky|red|uncertain|retry) run=(\d+) attempt=(\d+)\b(?: with=(\d+\.\d+(?:,\d+\.\d+)*))?"
+)
 
 
 def status_state(kind: str) -> str:
@@ -260,13 +271,21 @@ def status_state(kind: str) -> str:
 
 def status_description(verdict: Verdict, run_id: int, detail: str = "") -> str:
     head = f"{verdict.kind} run={run_id} attempt={verdict.attempt}"
+    if verdict.basis:
+        head += " with=" + ",".join(f"{i}.{a}" for i, a in verdict.basis)
     tail = f" {detail}".rstrip() if detail else ""
     return (head + tail)[:140]
 
 
 def parse_tag(description: str | None) -> StatusTag | None:
     m = _TAG.match(description or "")
-    return StatusTag(m.group(1), int(m.group(2)), int(m.group(3))) if m else None
+    if not m:
+        return None
+    basis = tuple(
+        (int(i), int(a))
+        for i, a in (pair.split(".") for pair in (m.group(4) or "").split(",") if pair)
+    )
+    return StatusTag(m.group(1), int(m.group(2)), int(m.group(3)), basis)
 
 
 def needs_judging(run: dict, tag: StatusTag | None) -> bool:
@@ -291,17 +310,42 @@ COMPANIONS = ("native-ggplot.yml",)
 COMPANION_MAX_AGE = timedelta(hours=36)
 
 
+def companion_ref(run: dict | None) -> tuple[int, int]:
+    """裁决依据记成 (run id, attempt)；没有依据记 (0, 0)。"""
+    return (run["id"], run.get("run_attempt", 1)) if run else (0, 0)
+
+
+def companion_moved(recorded: tuple, current: list[tuple[int, int]]) -> bool:
+    """同伴有没有比当时依据**更新**的运行 / 尝试（更旧或查不到不算：只是滑出了回看窗口）。"""
+    return any(now > then for then, now in zip(recorded, current))
+
+
+def cancelled_evidence(jobs: list[dict], attempt: int, *, listing_complete: bool) -> str:
+    """被取消的同伴运行里有没有红过：latest = 最后一次尝试里有；earlier = 只在更早的尝试里有
+    （重跑没能推翻它）；unknown = 没列全、看不出；"" = 确实没有。``jobs`` 含全部尝试。"""
+    failed = [j.get("run_attempt", attempt) for j in jobs if job_failed(j)]
+    if failed:
+        return "latest" if max(failed) >= attempt else "earlier"
+    return "" if listing_complete else "unknown"
+
+
 def companion_verdict(runs: list[dict], sha: str, now: datetime) -> tuple[str, dict | None]:
     """runs：main 上的同伴运行，新到旧，**只含 head_sha 是 sha 或其祖先的**。
+    被取消的那些带 ``evidence``（见 cancelled_evidence）。
     返回 (green | red | rerun | pending | unknown, 依据的那一轮)。"""
     for run in runs:
         if run.get("status") != "completed":
-            if run.get("head_sha") == sha:
+            # 祖先上正在重跑的那轮也要等：跳过它就会拿更旧的绿盖掉刚见过的红
+            if run.get("head_sha") == sha or run.get("run_attempt", 1) >= 2:
                 return "pending", run
             continue
         conclusion = run.get("conclusion")
+        if conclusion == "cancelled" and run.get("evidence"):
+            if run["evidence"] != "latest":
+                return "unknown", run
+            conclusion = "failure"
         if conclusion not in FAIL_CONCLUSIONS and conclusion != "success":
-            continue  # cancelled / skipped：没有结论，往前找
+            continue  # cancelled / skipped 且没红过：没有结论，往前找
         finished = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
         if now - finished > COMPANION_MAX_AGE:
             return "unknown", run
