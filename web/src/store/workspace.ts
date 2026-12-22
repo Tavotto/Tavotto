@@ -180,12 +180,14 @@ type FigureSource = { kind: 'file'; info: PanelInfo } | { kind: 'runtime'; desc:
 type FigureSourceOptions = {
   /** 刚捕获的图可能还没进素材清单。 */
   descriptor?: CapturedFigureDescriptor
+  /** 一个 Origin 文件可以打开多页，本次选择优先于素材清单里缓存的图页。 */
+  importedChart?: PanelInfo['imported_chart']
 }
 
 function figureSource(figureId: string, options?: FigureSourceOptions): FigureSource | null {
-  const { descriptor: fallback } = options ?? {}
+  const { descriptor: fallback, importedChart } = options ?? {}
   const info = useAssetStore.getState().byId[figureId]
-  if (info) return { kind: 'file', info }
+  if (info) return { kind: 'file', info: importedChart ? { ...info, imported_chart: importedChart } : info }
   // 显式传入的描述符（`enterEdit` 带着这次捕获的）**优先于**资产缓存：缓存里可能是最新一次运行完成前
   // 发出的清单请求合并进来的、上一轮的非空描述符（尺寸 / 来源已变，Codex #1389）
   if (fallback?.asset_id === figureId) return { kind: 'runtime', desc: fallback }
@@ -202,9 +204,9 @@ function placeFigureOnCanvas(src: FigureSource, opts?: AddPanelOpts): PanelObjec
   return src.kind === 'file' ? placePanelToCanvas(src.info, undefined, undefined, opts) : placeRuntimePanelToCanvas(src.desc, undefined, undefined, opts)
 }
 
-/** 打开已有面板时切回它所在的画布。 */
+/** 打开已有面板时切回它所在的画布。Origin 按图页和图层区分同文件的面板。 */
 function ensurePanel(figureId: string, options?: FigureSourceOptions): { panel: PanelObject; created: boolean } | null {
-  const found = findFigurePanel(figureId)
+  const found = findFigurePanel(figureId, undefined, options?.importedChart?.origin_source)
   if (found) {
     if (found.canvasId !== useDocumentStore.getState().activeCanvasId) {
       activateCanvas(found.canvasId)

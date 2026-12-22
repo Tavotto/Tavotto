@@ -64,6 +64,13 @@ describe('导出项目包失败', () => {
     expect(useDocumentStore.getState().buildProject().schema).toBe(3)
   })
 
+  it('按含原工程的导出选项打包时显式提交来源', async () => {
+    createPackage.mockResolvedValueOnce({ name: 'source.tavotto', assets: 1, document_format: 'v4', missing: [] })
+    await exportPackage('origin-project')
+    expect(createPackage).toHaveBeenCalledWith(expect.any(String), expect.anything(), {},
+      expect.objectContaining({ includeOriginProjects: true, canvasIds: expect.any(Array) }))
+  })
+
   it('有缺失图表附件的包不能报导出成功', async () => {
     createPackage.mockResolvedValueOnce({ name: 'x.tavotto', assets: 1, missing_chart_sources: ['bad'] })
     await exportPackage()

@@ -935,6 +935,22 @@ def _show_series_ranks(manifest, ranks, stacks, state):
                 _shared_control(by_gid, head, peer, "zorder")
 
 
+def _script_spans(text):
+    """Older SVG backends packed multiple math glyphs into one positioned tspan."""
+    for span in text:
+        xs = span.get("x", "").split()
+        if len(xs) < 2:
+            yield span
+            continue
+        ys = span.get("y", "").split()
+        if len(ys) == 1:
+            ys *= len(xs)
+        for char, x, y in zip(span.text, xs, ys, strict=True):
+            glyph = span.makeelement(span.tag, {**span.attrib, "x": x, "y": y})
+            glyph.text = char
+            yield glyph
+
+
 def render_scaffold(
     fig,
     ownership: dict,
@@ -1159,6 +1175,23 @@ def render_scaffold(
                 if runtime.overrides.legendmodel.source_visible(plot):
                     label.set_text(caption)
                     break
+    # Figure notes are literal by default. Parse only the bounded script
+    # runs of a native caption or an edit that round-trips through its reader.
+    scripted_notes = set()
+    for (gid, prop), value in state.applied.items():
+        if (
+            prop == "text"
+            and gid.startswith("fig.texts_")
+            and isinstance(value, str)
+            and "$" in value
+        ):
+            from . import origintext
+
+            original = state.originals.get((gid, prop))
+            if isinstance(original, str) and (label := origintext.scripted_caption(original)):
+                if value == label.text or origintext.native_script_edit(value):
+                    state.resolve(gid).set_parse_math(True)
+                    scripted_notes.add(gid)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.
@@ -1275,6 +1308,14 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
+    if scripted_notes:
+        from xml.etree import ElementTree as ET
+
+        for group in svg.iter():
+            if group.get("id") in scripted_notes:
+                for text in group.findall(".//{*}text"):
+                    text[:] = list(_script_spans(text))
+        fragment = ET.tostring(svg, encoding="utf-8")
     svg_ids = {el.attrib["id"] for el in svg.iter() if "id" in el.attrib}
     fragment_vb = [float(v) for v in svg.attrib["viewBox"].split()]
     fx, fy, fw, fh = fragment_vb

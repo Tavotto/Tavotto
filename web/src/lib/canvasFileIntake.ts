@@ -18,11 +18,13 @@ import { isNotebookName, isScriptName } from '@/lib/scriptImport'
 import { useAssetStore } from '@/store/assetStore'
 import { finishActiveGesture, runDiscreteAction } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
+import { chooseOriginPage, originPreviewSlice } from '@/store/originPagePicker'
+import { showOriginPageReference } from '@/store/originPageReference'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { deferUserEntry, takeDeferredEntryOutcome } from '@/store/documentRestore'
 import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 import { useUiStore, type StatusAction } from '@/store/uiStore'
-import { addPanelToCanvas } from '@/store/workspace'
+import { addPanelToCanvas, openFastEdit } from '@/store/workspace'
 
 /** 一个文件在画布上该怎么接 */
 export type IntakeKind =
@@ -52,6 +54,7 @@ const extOf = (name: string) => {
 
 export function intakeKindOf(file: { name: string; type?: string }): IntakeKind {
   const ext = extOf(file.name)
+  if (ext === '.opju') return 'asset'
   if ((ASSET_EXTENSIONS as readonly string[]).includes(ext)) return 'asset'
   if (isScriptName(file.name)) return 'script'
   if (isNotebookName(file.name)) return 'notebook'
@@ -166,7 +169,30 @@ export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMe
 
 /* ------------------------------ 图片上传并放置 ------------------------------ */
 
-export interface PlaceResult {
+// In display order.
+const originNotices = [
+  ['axis_break', 'axisBreaks', 'originAxisBreaks'],
+  ['calendar_ticks', 'numericDateAxes', 'originNumericDateAxes'],
+  ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
+  ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
+  ['stack_labels', 'stackLabels', 'originStackLabels'],
+  ['unresolved_caption', 'unresolvedCaptions', 'originUnresolvedCaptions'],
+  ['text_appearance', 'approximateTextStyles', 'originTextAppearance'],
+  ['unresolved_table', 'unresolvedTables', 'originUnresolvedTables'],
+  ['table_appearance', 'approximateTableStyles', 'originTableAppearance'],
+  ['caption_defaults', 'captionDefaults', 'originCaptionDefaults'],
+  ['box_layout', 'approximateBoxLayouts', 'originBoxLayout'],
+  ['bar_width', 'estimatedBarWidths', 'originEstimatedBarWidth'],
+  ['bar_map_appearance', 'approximateBarMaps', 'originBarMapAppearance'],
+  ['axis_format', 'axisFormatDefaults', 'originAxisFormatDefaults'],
+  ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
+  ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
+  ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
+] as const
+
+type OriginNotices = Partial<Record<(typeof originNotices)[number][1], string[]>>
+
+export interface PlaceResult extends OriginNotices {
   /** 放上画布（或排进恢复门队列）的素材名 */
   placed: string[]
   problems: IntakeProblem[]
@@ -177,7 +203,80 @@ export interface PlaceResult {
 export const reasonOf = (e: unknown): UiMessage =>
   e instanceof ApiError || (e instanceof Error && e.message) ? backendErrorMsg(e) : literal(String(e))
 
-type IntakeAsset = { name: string; asset: ImportedAsset }
+type IntakeAsset = { name: string; asset: ImportedAsset; separateCanvas?: boolean }
+
+async function importWithOriginSelection(file: File, name: string, project: string, moved: () => boolean, problems: IntakeProblem[]) {
+  let digest: string | undefined
+  const epoch = captureProjectEpoch()
+  function recordFailure(error: unknown, displayName: string, selectedPage?: string) {
+    const params = error instanceof ApiError && error.body.code === 'origin_import_unsupported' ? error.body.params : undefined
+    const { page, preview } = (params ?? {}) as Record<string, unknown>
+    const png = typeof page === 'string' && (!selectedPage || page === selectedPage) ? originPreviewSlice(file, preview) : null
+    const action = png ? {
+      label: msg('topbar.viewOriginThumbnail', undefined, 'workspace'),
+      run: () => {
+        if (epoch.still() && !moved()) showOriginPageReference({ kind: 'thumbnail', name: `${name} · ${page}`, png })
+      },
+    } : undefined
+    problems.push({ name: displayName, reason: reasonOf(error), ...(action && { action }) })
+  }
+  async function open(page?: string, layer?: number) {
+    if (digest) {
+      try {
+        return await importAsset({ originSha256: digest }, name, project, page, layer)
+      } catch (error) {
+        if (moved() || !(error instanceof ApiError) || error.body.code !== 'origin_import_source_unavailable') throw error
+        digest = undefined
+      }
+    }
+    return importAsset(file, name, project, page, layer)
+  }
+
+  async function openPage(pageName?: string) {
+    try {
+      return await open(pageName)
+    } catch (error) {
+      if (moved() || !(error instanceof ApiError) || error.body.code !== 'origin_layer_required') throw error
+      const { page, layers, total } = (error.body.params ?? {}) as Record<string, unknown>
+      if (typeof page !== 'string' || (pageName && page !== pageName) ||
+        typeof total !== 'number' || !Number.isSafeInteger(total) || total < 2 ||
+        !Array.isArray(layers) || !layers.length || !layers.every(n => Number.isSafeInteger(n) && n >= 1 && n <= total)) throw error
+      const [layer] = await chooseOriginPage(page, layers.map(String), file, undefined, total)
+      if (moved() || !layer) return null
+      return open(page, Number(layer))
+    }
+  }
+
+  let selected: string[]
+  try {
+    const asset = await openPage()
+    return asset ? [{ name: file.name, asset }] : []
+  } catch (error) {
+    if (moved()) throw error
+    if (!(error instanceof ApiError) || error.body.code !== 'origin_page_required') {
+      recordFailure(error, file.name)
+      return []
+    }
+    const { pages, previews } = (error.body.params ?? {}) as Record<string, unknown>
+    if (!Array.isArray(pages) || !pages.every((p): p is string => typeof p === 'string')) throw error
+    selected = await chooseOriginPage(name, pages, file, previews)
+  }
+  const imported: IntakeAsset[] = []
+  for (const page of selected) {
+    if (moved()) break
+    const displayName = selected.length === 1 ? file.name : `${file.name} · ${page}`
+    try {
+      const asset = await openPage(page)
+      if (asset) {
+        imported.push({ name: displayName, asset, separateCanvas: selected.length > 1 })
+        digest = asset.imported_chart?.origin_source?.sha256
+      }
+    } catch (error) {
+      recordFailure(error, displayName, page)
+    }
+  }
+  return imported
+}
 
 /**
  * 逐个上传 → 重扫一次素材清单 → 依次放上画布。
@@ -202,7 +301,7 @@ export async function importAndPlace(
   for (const [i, file] of files.entries()) {
     const name = opts.nameOf?.(file, i) ?? file.name
     try {
-      imported.push({ name: file.name, asset: await importAsset(file, name, pj) })
+      imported.push(...await importWithOriginSelection(file, name, pj, moved, problems))
     } catch (e) {
       if (moved()) return { placed: [], problems: [], aborted: true }
       problems.push({ name: file.name, reason: reasonOf(e) })
@@ -246,6 +345,7 @@ export async function importAndPlace(
   const sameCanvas = !queued && opts.place && useDocumentStore.getState().activeCanvasId === opts.place.canvasId
   const at = sameCanvas ? opts.place?.at : undefined
   const placed: string[] = []
+  const notices: OriginNotices = {}
   // 上传 / 重扫是异步的，回来时用户可能正在别的手势里：放置是离散动作，先收手势再放（`runDiscreteAction`，
   // 不看焦点的 `app` 档），否则 `commit` 会并进那次事务——取消拖动连图一起回滚、一次撤销撤掉两件事
   let late = false
@@ -255,8 +355,9 @@ export async function importAndPlace(
       late = true
       return
     }
+    const pages: ImportedAsset[] = []
     let drop = at
-    for (const { name, asset } of imported) {
+    for (const { name, asset, separateCanvas } of imported) {
       if (asset.imported_chart && backupError) {
         problems.push({ name, reason: backupError })
         continue
@@ -267,14 +368,35 @@ export async function importAndPlace(
         problems.push({ name, reason: backendCodeMsg('asset_import_not_visible', {}, '') })
         continue
       }
-      const panel = asset.imported_chart ? { ...info, imported_chart: asset.imported_chart } : info
-      addPanelToCanvas(panel, drop?.x, drop?.y)
-      drop = undefined
+      if (separateCanvas) {
+        pages.push(asset)
+      } else {
+        const panel = asset.imported_chart ? { ...info, imported_chart: asset.imported_chart } : info
+        addPanelToCanvas(panel, drop?.x, drop?.y)
+        drop = undefined
+      }
       placed.push(asset.name)
+      const chart = asset.imported_chart
+      if (chart) {
+        for (const [omission, field] of originNotices) {
+          if (chart.omissions.includes(omission)) (notices[field] ??= []).push(name)
+        }
+      }
+    }
+    if (pages.length) {
+      // Keep the entire page selection in one restore entry. Other dropped files stay on the drop canvas.
+      const openTabs = () => {
+        if (moved()) return
+        for (const page of pages) openFastEdit(page.id, { importedChart: page.imported_chart })
+      }
+      if (deferUserEntry(openTabs) === 'run') openTabs()
     }
   })
   if (late) return { placed: [], problems: [], aborted: true }
-  return { placed, problems, aborted: false }
+  return {
+    placed, problems, aborted: false,
+    ...notices,
+  }
 }
 
 /** 放成了的那一句（只在没有问题时说；问题带主按钮，说问题） */
@@ -286,7 +408,18 @@ export function reportPlaced(placed: readonly string[]): void {
 /** 一批图的结局统一说一次：有问题说问题（带按钮），否则说放进了几张 */
 export function reportImageResult(res: PlaceResult, extra: readonly IntakeProblem[] = []): void {
   if (res.aborted) return
-  if (reportProblems([...res.problems, ...extra])) return
+  let notice: UiMessage | undefined
+  for (const [, field, key] of originNotices) {
+    const files = res[field]
+    if (!files?.length) continue
+    const next = msg(`canvasDrop.${key}`, { names: files.join(', ') }, 'workspace')
+    notice = notice ? combined(notice, next) : next
+  }
+  if (reportProblems([...res.problems, ...extra], notice)) return
+  if (notice) {
+    useUiStore.getState().setStatus(notice, 'done')
+    return
+  }
   reportPlaced(res.placed)
 }
 
