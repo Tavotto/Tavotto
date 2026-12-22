@@ -14,6 +14,7 @@ from . import (
     chartmodel,
     chartstacks,
     opju,
+    originarrows,
     originaxisstyle,
     originbarmap,
     originbridge,
@@ -25,7 +26,9 @@ from . import (
     originlegend,
     originmarks,
     originplotlabel,
+    originpolygon,
     originreference,
+    originregions,
     originreplay,
     originrowgroups,
     originstrings,
@@ -178,6 +181,7 @@ def _texts(
     diagnostics=None,
     legacy_text=False,
     layer_box=None,
+    x_spans=None,
     retain_right_title=False,
     prefixes=opju.framed_prefixes,
 ):
@@ -186,8 +190,9 @@ def _texts(
         if length >= end or b[length] != 0:
             continue
         raw_name = bytes(hdr[70:]).split(b"\0", 1)[0]
-        if hdr[:3] == b"\0\0\x31" and raw_name:
-            raise OriginFormatError("Unsupported Origin range object geometry or brush")
+        if x_spans is not None and hdr[:3] == b"\0\0\x31" and raw_name:
+            x_spans.append(originregions.layer_span(b, header_start, length, end))
+            continue
         if hdr[:3] == b"\0\0\x06":
             factor = divisors is not None and raw_name in (b"OB", b"OL", b"OT", b"OR")
             column = tick_columns is not None and raw_name in (b"_XBUserTicks", b"_YLUserTicks")
@@ -1207,6 +1212,14 @@ def _read_layer(
     prefixes = opju.layer_prefixes(raw, start, stop)
     headers = partial(prefixes, raw, start, stop)
     read_texts = partial(_texts, raw, start, stop, prefixes=prefixes)
+    read_drawings = partial(
+        originpolygon.read,
+        raw,
+        start,
+        layer=caption_layer,
+        reserved=records,
+        prefixes=prefixes,
+    )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
         "svg",
@@ -1231,7 +1244,8 @@ def _read_layer(
     )
     grouped_bars = exchange_axes and plot_type == 203
     horizontal_bars = exchange_axes and plot_type in (203, 215)
-    if exchange_axes and not horizontal_bars:
+    arrow_rows = exchange_axes and plot is not None and originarrows.drops_to_next(plot[0])
+    if exchange_axes and not (horizontal_bars or arrow_rows):
         raise OriginFormatError("Unsupported exchanged axes")
     node("axis_frame")
     ax = {"id": "axis", "rect": frame_rect}
@@ -1251,9 +1265,9 @@ def _read_layer(
 
     # Exchanged axes can attach each primary edge to the perpendicular data minimum.
     anchored = {}
-    if grouped_bars:
+    if grouped_bars or arrow_rows:
         anchored["x"] = ("x_axis_at_y_min", "bottom", "top", opju.axis_reversed(layer, 15))
-    if grouped_bars:
+    if grouped_bars or arrow_rows:
         anchored["y"] = ("y_axis_at_x_min", "left", "right", opju.axis_reversed(layer, 58))
 
     # Exchanged axes own their two data-bound pens even if the archived
@@ -1280,6 +1294,25 @@ def _read_layer(
 
     curve_locations = []
     text_locations = {}
+    drawings = []
+    if empty_cartesian:
+        drawings, incomplete_drawings = read_drawings(stop)
+        available = []
+        for drawing in drawings:
+            enabled = (
+                reader.native_drawing_outlines
+                if drawing[0].multipart
+                else reader.native_drawing_polygons
+            )
+            if enabled:
+                available.append(drawing)
+            else:
+                if layout is not None:
+                    layout["archived_drawing_polygons"] = True
+                incomplete_drawings |= drawing[-1]
+        drawings = available
+        if incomplete_drawings:
+            diagnostics.append("drawing_overlay")
     tick_strings = {}
     tick_columns = {}
     divisors = {}
@@ -1287,6 +1320,7 @@ def _read_layer(
     color_fields = {}
     font_families = {}
     rotations = {}
+    x_spans = []
     linked_xy = (
         linked_pair
         and caption_layer == 2
@@ -1305,6 +1339,7 @@ def _read_layer(
         diagnostics=diagnostics,
         legacy_text=reader.legacy_text,
         layer_box=layer_box,
+        x_spans=x_spans,
         retain_right_title=horizontal_bars or plot_type == 213 or linked_xy,
     )
     top_title_key = "YR" if horizontal_bars else "XT"
@@ -1364,6 +1399,24 @@ def _read_layer(
         ax["background"] = {"color": opju.color(layer, 261), "alpha": layer[361] / 255}
     if len(layer) > 361 and layer[167] in (1, 2):
         remember("axes:axis", "facecolor", (start, layer_end), 261, "layer_brush")
+    if x_spans:
+        ax["x_spans"] = [span for span, _, _ in x_spans]
+        for index, (_, span_header, style) in enumerate(x_spans):
+            for prop, holder, offset, encoding in (
+                ("facecolor", style, 66, "color"),
+                ("edgecolor", span_header, 107, "color"),
+                ("visible", span_header, 40, "object_visible"),
+                ("linewidth", style, 5, "points"),
+            ):
+                remember("axes:axis", f"x_span_{index}_{prop}", holder, offset, encoding)
+            for prop in ("pos_frac", "size_frac"):
+                remember(
+                    "axes:axis",
+                    f"x_span_{index}_{prop}",
+                    style,
+                    (span_header, round(w / unit), round(h / unit), layer_box),
+                    "span_bounds",
+                )
 
     def remember_guide(slot, guide, *, series_id=None):
         cartesian.sample_guides[slot] = guide
@@ -1561,7 +1614,9 @@ def _read_layer(
     bridge_axis = None
     panel_column = None
     if plot_type == 203 and layer[186] == 16:
-        bridge_axis = originaxisstyle.read(raw, start, stop, breaks=axis_breaks)
+        bridge_axis = originaxisstyle.read(
+            raw, start, stop, linestyles=LINESTYLES, breaks=axis_breaks
+        )
         if originbridge.panel_column(raw, bridge_axis, "y", records) is not None:
             raise OriginFormatError("Unsupported vertical bridge panels")
         panel_column = originbridge.panel_column(raw, bridge_axis, "x", records)
@@ -1619,7 +1674,7 @@ def _read_layer(
         ax["y_axis_side"] = "right"
     if (
         exchange_axes
-        and not horizontal_bars
+        and not (horizontal_bars or arrow_rows)
         and (
             tick_strings
             or tick_columns
@@ -1637,6 +1692,14 @@ def _read_layer(
         label = opju.sparse(memoryview(raw)[begin:end], 0, 38)
         row_tick_source = opju.uint16(label, 35)
         row_label_key = ids.get(row_tick_source)
+    if arrow_rows:
+        if label_type != 0 or formats.get("y", (None,))[-1] != 1 or tick_columns or tick_strings:
+            raise OriginFormatError("Unresolved next-plot worksheet row axis")
+        _, begin, end = axis_frames[8]
+        row_tick_source = opju.uint16(opju.sparse(raw, begin, 37), 35)
+        row_label_key = ids.get(row_tick_source)
+        if row_label_key not in records:
+            raise OriginFormatError("Unresolved next-plot row labels")
     if label_type == 10:
         category_key = row_label_key
         if category_key is None or (layer[56]) or tick_columns.get("x") in records:
@@ -1727,6 +1790,7 @@ def _read_layer(
         ):
             raise OriginFormatError("Unsupported double Y stacked column layout")
     cartesian = None
+    has_native_means = False
     independent_edges = {}
     bound_spines = set()
     curve_side = (
@@ -1843,9 +1907,20 @@ def _read_layer(
                     patch("axes_0", prop + "_" + name, value)
                 elif layout is not None:
                     layout.setdefault("source_spine_styles", {})[prop + "_" + name] = value
-        cartesian = bridge_axis or originaxisstyle.read(raw, start, stop, breaks=axis_breaks)
+        cartesian = bridge_axis or originaxisstyle.read(
+            raw, start, stop, linestyles=LINESTYLES, breaks=axis_breaks
+        )
+        has_native_means = bool(cartesian and cartesian.mean_lines)
+        if has_native_means and not reader.native_mean_lines:
+            # Reproduce the archived inspector while retaining the actual
+            # worksheet dependencies when deciding which cells can be cleared.
+            cartesian.mean_lines = {}
+            if not cartesian.edges:
+                cartesian = None
         if exchange_axes and cartesian is not None:
-            if any(edge.independent_scale for edge in cartesian.edges.values()):
+            if cartesian.mean_lines or any(
+                edge.independent_scale for edge in cartesian.edges.values()
+            ):
                 raise OriginFormatError("Unsupported exchanged reference or independent scale")
             cartesian = cartesian.exchange_axes()
         zero_offsets = (("y", 45), ("x", 88)) if exchange_axes else (("x", 45), ("y", 88))
@@ -2594,6 +2669,26 @@ def _read_layer(
         series.append(dict(id=sid, kind=kind, axes=axes, node=sid, x=x, y=y, style=style, **extra))
         entries.append(dict(object="series:" + sid, node=sid))
 
+    drawing_count = {"outline": 0, "drawing": 0}
+    for drawing, xs, ys, style, visible in drawings:
+        family = "outline" if drawing.multipart else "drawing"
+        index = drawing_count[family]
+        drawing_count[family] += 1
+        sid = f"{family}{index + 1}"
+        x, y = drawing.columns
+        data[x], data[y] = xs, ys
+        if drawing.multipart:
+            add(sid, "line", x, y, style, missing_rows="close")
+        else:
+            add(sid, "region", x, y, style, region={"shape": "polygon"})
+        if not visible:
+            kind = "lines" if drawing.multipart else "fill"
+            patch(f"axes_0.{kind}_{index}", "visible", False)
+        remember("series:" + sid, "visible", drawing.header, 40, "object_visible")
+        for prop in style:
+            remember("series:" + sid, prop, drawing.frame, drawing, "drawing_style")
+        if layout is not None:
+            layout.setdefault("drawing_columns", set()).update(drawing.columns)
     if row_plots:
         bind_row_ticks()
     stacks, column_paints = [], {}
@@ -2789,7 +2884,14 @@ def _read_layer(
             if layout is not None:
                 layout["plot_order"] = plot_order
     individual_plots = enumerate(curves, 1)
-    if floating:
+    if arrow_rows:
+        ax["row_tick_labels"] = {"y": row_label_key}
+        ax["line_frame"] = _data_frame(layer)
+        # Row labels clear the live tick arm, including on the opposite edge.
+        ax.setdefault("tick_label_pad", {})["y"] = dict(_TICK_LABEL_ARMS)
+        originarrows.add_series(raw, curves, curve_locations, row_label_key, use, add, remember)
+        individual_plots = ()
+    elif floating:
         individual_plots = ()
     xy_ranges, max_range = {}, {}
     gap_policy = "connect" if header[56] & 64 else "break"
@@ -2804,6 +2906,7 @@ def _read_layer(
             or category_key
             or y_category_key
             or exchange_axes
+            or has_native_means
         )
     ):
         xy_ranges, max_range = origincolumns.curve_row_ranges(curves, columns, band_groups)
@@ -2932,6 +3035,27 @@ def _read_layer(
             continue
         if typ == 201 and r[28] == 1:
             raise OriginFormatError("Unresolved native drop-line baseline")
+        if typ == 112:
+            if ax["xscale"] != "linear" or ax["yscale"] != "linear":
+                raise OriginFormatError("Unsupported coordinate system for native regions")
+            end = curve_locations[i][0] if i < len(curves) else stop
+            originregions.add_region(
+                raw,
+                record,
+                end,
+                ids,
+                r,
+                sid,
+                x,
+                y,
+                first,
+                last,
+                use_bound_column,
+                add,
+                remember,
+                LINESTYLES,
+            )
+            continue
         if horizontal_bars:
             raise OriginFormatError("Unsupported horizontal bar grouping or brush")
         if typ in (203, 213):
@@ -3271,14 +3395,27 @@ def _read_layer(
             continue
         if typ == 201 and r[302:306] == bytes.fromhex("65004000"):
             limit = curve_locations[i][0] if i < len(curves) else stop
-            spec, frame, slot = originrowgroups.scatter(raw, record[1], limit, ids, r)
-            remember(owner, "marker", record, 23, "shared_marker")
-            diagnostics.append("centroid_symbol")
+            spec, frame, slot, ellipse = originrowgroups.scatter(raw, record[1], limit, ids, r)
+            if ellipse is None:
+                remember(owner, "marker", record, 23, "shared_marker")
+                diagnostics.append("centroid_symbol")
             spec["column"] = use_bound_column(spec["column"], first, last)
             group_columns[i] = spec["column"]
             remember(owner, "color", frame, (slot, len(spec["colors"]), 0), "member_color")
             remember(owner, "markersize", record, 25, "shared_points")
             add(sid, "scatter", x, y, {"markersize": opju.uint16(r, 25) / 500}, row_groups=spec)
+            if ellipse is not None:
+                add(
+                    sid + "_ellipses",
+                    "region",
+                    x,
+                    y,
+                    dict(linewidth=ellipse["linewidth"], fill_opacity=0.5),
+                    behind=sid,
+                    region=dict(
+                        shape="prediction_ellipses", source=sid, level=ellipse["level"], tint=65
+                    ),
+                )
             continue
         if typ in (200, 202) and r[18] == 0x65:
             limit = curve_locations[i][0] if i < len(curves) else stop
@@ -3627,6 +3764,44 @@ def _read_layer(
     if hidden_plots - visibility_plots:
         raise OriginFormatError("Unsupported hidden plot")
     if (
+        not (exchange_axes or secondary)
+        and ax.get("kind", "numeric") == "numeric"
+        and series
+        and all(s["kind"] in ("line", "scatter") for s in series)
+    ):
+        lines, incomplete_drawing = originarrows.segments(
+            raw, headers, stop, ax, len(series), remember, unit=unit, scale=axis_scale
+        )
+        count = originreplay.layer_control(reader.saved_segments, ax["id"], caption_layer)
+        shown = lines[:count]
+        if shown:
+            ax["direction_arrows"] = shown
+        if len(shown) != len(lines) and layout is not None:
+            layout["archived_segments"] = True
+        if any(bytes(h[70:]).split(b"\0", 1)[0].startswith(b"SPECTRUM") for h, _, _ in headers(85)):
+            incomplete_drawing = True
+        if incomplete_drawing:
+            diagnostics.append("drawing_overlay")
+    if (
+        cartesian
+        and cartesian.mean_lines
+        and all(s["kind"] in ("line", "scatter") for s in series)
+        and series
+        and ax.get("kind", "numeric") == "numeric"
+    ):
+        ax["mean_lines"] = {}
+        for dim, line in cartesian.mean_lines.items():
+            ax["mean_lines"][dim] = dict(columns=[s[dim] for s in series], **line.style)
+            for prop in line.pen:
+                remember(
+                    "axes:axis",
+                    "mean_" + dim + "_" + prop,
+                    (cartesian.length_at, cartesian.end),
+                    dim,
+                    "mean_pen",
+                )
+    guide_captions = {}
+    if (
         reader.native_panel_layout
         and cartesian
         and len(series) == 1
@@ -3637,6 +3812,29 @@ def _read_layer(
             for name, line in bounds.items():
                 known_references[name[0]] = line.record_count
                 remember_guide("bound_" + name, line)
+    if (
+        (reader.native_identity_line or reader.native_power_guides)
+        and cartesian
+        and not exchange_axes
+        and ax.get("kind", "numeric") == "numeric"
+    ):
+        guide, known_references = (
+            originreference.identity_collections(cartesian, LINESTYLES)
+            if reader.native_identity_line
+            else (None, {})
+        )
+        if guide:
+            ax["identity_line"] = guide.style
+            remember_guide("identity", guide)
+        elif reader.native_power_guides and ax["xscale"] == ax["yscale"] == "log":
+            guides, known_references = originreference.power_collections(cartesian, LINESTYLES)
+            if guides:
+                ax["power_guides"] = []
+                for i, (key, (relation, line)) in enumerate(guides.items()):
+                    item = {**relation, "pen": line.style}
+                    ax["power_guides"].append(item)
+                    guide_captions[key] = item
+                    remember_guide(f"power_{i}", line)
     end_labels = []
     stack_traces = [s for s in series if s["kind"] == "line"] if stacked_bands else series
     if curves and _stack_lines(
@@ -3917,7 +4115,12 @@ def _read_layer(
             and border == 128
         )
         paired_sample = bool(scale_owners and anchor is not None and single_space and border == 128)
-        placement = {"anchor": "upper left"} if bar_sample or paired_sample or text_sample else {}
+        arrow_sample = arrow_rows and anchor is not None and single_space and border == 128
+        placement = (
+            {"anchor": "upper left"}
+            if bar_sample or paired_sample or arrow_sample or text_sample
+            else {}
+        )
         if anchor is not None:
             corner, (fx, fy), _ = anchor
             x, y, width, height = frame_rect
@@ -3967,7 +4170,7 @@ def _read_layer(
                 legrect[1] / h,
                 placement.get("anchor"),
                 font_scaled,
-                component_keys or bar_sample or paired_sample or text_sample,
+                component_keys or bar_sample or paired_sample or arrow_sample or text_sample,
                 bottom_left_drag,
                 tuple(rect(box))
                 if (text_sample or boxed_keys) and native_anchor[0] in (8, 128)
@@ -4080,8 +4283,8 @@ def _read_layer(
                 borderpad=0.125,
                 labelspacing=0.243,
             )
-        elif component_keys:
-            spacing.update(originrowgroups.legend_style(border))
+        elif component_keys or arrow_sample:
+            spacing.update(originrowgroups.legend_style(border, marker_only=arrow_sample))
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         elif font_scaled or text_sample:
             # Ordinary samples span two native text line heights. Arial's Windows
@@ -4155,6 +4358,7 @@ def _read_layer(
     for key, (text, box, size, _, color) in texts.items():
         far_title = top_title and key == top_title_key and key not in primary_titles
         if key != legend_name and (far_title or key not in ("XB", "YL", "XT", "YR")):
+            guide_caption = key in guide_captions and "$(" not in text and "%(" not in text
             if match := re.fullmatch(r"RL([XYZ])([0-9]+)", key):
                 dim, index = match.groups()
                 dim = dim.lower()
@@ -4163,9 +4367,11 @@ def _read_layer(
                 # labels can still require Origin-specific formatting.
                 hidden = opju.sparse(raw, text_locations[key][1][0], 41)[40] & 16
                 known = known_references.get(dim, 0)
+                if dim in ax.get("mean_lines", {}):
+                    known = cartesian.mean_lines[dim].record_count
                 if not 1 <= int(index) <= known:
-                    raise OriginFormatError("Unsupported exchanged reference or independent scale")
-                elif not hidden:
+                    diagnostics.append("reference_lines")
+                elif not hidden and not guide_caption:
                     diagnostics.append("caption_defaults")
             left, top, width, height = rect(box)
             sid = "axis_title_x_top" if far_title else "note" + str(len(annotations) + 1)
@@ -4191,7 +4397,16 @@ def _read_layer(
                 begin, end = text_locations[key][1]
                 color = opju.color(opju.sparse(raw[begin:end], 0, 55), 51)
                 diagnostics.append("text_appearance")
-            if rotations[key]:
+            if guide_caption:
+                guide_captions[key]["caption"] = sid
+                # Read the attachment in data units, never the rectangle saved
+                # at the last zoom. Empty off-screen slots have no usable anchor.
+                hdr = opju.sparse(raw, text_locations[key][1][0], 41)
+                if hdr[40] & ~16 == 0x22:
+                    fx, fy = struct.unpack_from("<dd", hdr, 19)
+                    if 0 < fx < math.inf and 0 < fy < math.inf:
+                        guide_captions[key]["caption_x"] = fx
+            elif rotations[key]:
                 patch(gid, "rotation", rotations[key])
             text_fields("text:" + sid, key, style)
             owner = "text:" + sid

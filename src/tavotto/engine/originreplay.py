@@ -51,6 +51,9 @@ class ReadOptions(_Standalone):
     native_worksheet_titles: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
+    native_mean_lines: bool = True
+    native_identity_line: bool = True
+    native_power_guides: bool = True
     native_panel_layout: bool = True
     native_group_pens: bool = True
     archived_scatter_defaults: bool = False
@@ -61,6 +64,9 @@ class ReadOptions(_Standalone):
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
     native_curve_gaps: bool = True
+    native_drawing_polygons: bool = True
+    native_drawing_outlines: bool = True
+    saved_segments: dict[str, int] | None = None
     saved_sample_notes: Collection[str] = ()
     legacy_caption_mode: str | None = None
 

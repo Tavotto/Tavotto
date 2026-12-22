@@ -73,13 +73,15 @@ def gap_strokes(bars):
     return _StrokeTransform(connect)
 
 
-def event_strokes(axis, length=None, *, baseline=None):
+def event_strokes(axis, length=None, *, baseline=None, endpoints=None):
     """Draw one independent data-space stroke per observation, retaining its source XY."""
 
     def segments(path):
         vertices = np.repeat(path.vertices, 2, axis=0)
         dimension = 0 if axis == "x" else 1
-        if baseline is None:
+        if endpoints is not None:
+            vertices[1::2, dimension] = endpoints
+        elif baseline is None:
             vertices[::2, dimension] -= length / 2
             vertices[1::2, dimension] += length / 2
         else:
@@ -92,14 +94,16 @@ def event_strokes(axis, length=None, *, baseline=None):
     return _StrokeTransform(segments)
 
 
-def draw_endpoint_heads(line, axis, width, length, *, at_start=False, filled_head=None):
+def draw_endpoint_heads(
+    line, axis, width, length, *, at_start=False, filled_head=None, scale_above=None
+):
     """Draw a physical-size triangle at each endpoint, optionally using the shaft pen."""
 
     if filled_head is not None:
         line.set_solid_capstyle("round")
         line.set_solid_joinstyle("round")
     draw_line = line.draw
-    projected = at_start
+    projected = at_start or axis is None
 
     def head_paths(points, renderer):
         tip = points[:, 0 if at_start else 1]
@@ -116,8 +120,10 @@ def draw_endpoint_heads(line, axis, width, length, *, at_start=False, filled_hea
             unit[:, dim] = np.where(delta[:, dim] < 0, -1, 1)
             normal = np.zeros_like(tip)
             normal[:, 1 - dim] = 1
-        back = tip - unit * renderer.points_to_pixels(length)
-        side = normal * (renderer.points_to_pixels(width) / 2)
+        # Read the current pen for both drawing and hit testing after an edit.
+        scale = 1 if scale_above is None else max(1, line.get_linewidth() / scale_above)
+        back = tip - unit * renderer.points_to_pixels(length * scale)
+        side = normal * (renderer.points_to_pixels(width * scale) / 2)
         return Path.make_compound_path_from_polys(np.stack((tip, back + side, back - side), axis=1))
 
     if projected:
@@ -333,11 +339,11 @@ def apply_grid_strokes(grids):
                 apply_dash_stroke(line, stroke, unit=unit)
 
 
-def _page_dashes(pattern, cells):
-    # Viewer truncates each run before accounting for its caps. Round curve
-    # pens trim the ink above eight units.
+def _page_dashes(pattern, cells, *, drawing):
+    # Viewer truncates each run before accounting for its caps. Flat
+    # drawing pens extend the ink, round curve pens trim it above eight units.
     half = (cells + 1) // 2
-    trim = half if cells > 8 else 0
+    trim = -half if drawing else half if cells > 8 else 0
     lengths = []
     for ink, gap in zip(pattern[::2], pattern[1::2], strict=True):
         dash = 1 if trim > 0 and ink < 1 else max(1, int(ink * cells) - trim)
@@ -346,7 +352,7 @@ def _page_dashes(pattern, cells):
     return lengths
 
 
-def apply_dash_stroke(artist, stroke, *, unit=None, curve=False):
+def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
     """Keep named, editable linestyles while drawing their supplied pen-relative dash lengths."""
     from itertools import accumulate, pairwise
     from math import floor
@@ -374,8 +380,8 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False):
                         float(np.float32(width) * np.float32(1 / unit)) if rounded else width / unit
                     )
                     cells = max(1, floor(units + 0.5))
-                    if rounded:
-                        segments = _page_dashes(pattern, cells)
+                    if rounded or drawing:
+                        segments = _page_dashes(pattern, cells, drawing=drawing)
                     else:
                         ends = list(accumulate(v * cells for v in pattern))
                         edges = [0, *(floor(v + 0.5) for v in ends[:-1]), floor(ends[-1]) + 1]

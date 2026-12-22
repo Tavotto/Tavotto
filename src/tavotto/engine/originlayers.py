@@ -305,6 +305,10 @@ def read_page(
                 }
             if title := cfg.get("top_xlabel_layout"):
                 axis["top_xlabel_layout"] = {**title, "text": prefix + title["text"]}
+            if guides := cfg.get("power_guides"):
+                axis["power_guides"] = [
+                    {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
+                ]
             axes.append(axis)
         for sr in model["series"]:
             item = {
@@ -317,6 +321,11 @@ def read_page(
                 item["row_groups"] = {
                     **sr["row_groups"],
                     "profile_axes": [prefix + k for k in owners_by_column],
+                }
+            if "center_series" in sr.get("region", {}):
+                item["region"] = {
+                    **sr["region"],
+                    "center_series": prefix + sr["region"]["center_series"],
                 }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
