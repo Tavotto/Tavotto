@@ -93,7 +93,8 @@ def _runner_names(tmp_path: Path) -> dict[str, list[str]]:
 
 
 def _catalog_names(route: str, task: str | None = None) -> list[str]:
-    return [s.wire_name for s in C.specs(route, task)]
+    # 默认工具组：「按需取」的条目不在任务一开始发给模型的清单里（`tests/test_agent_ondemand.py` 盯它们）
+    return [s.wire_name for s in C.specs(route, task) if not s.on_demand]
 
 
 def _assert_same(label: str, catalog: list[str], actual: list[str]) -> None:
