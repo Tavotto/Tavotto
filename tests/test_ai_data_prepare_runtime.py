@@ -18,7 +18,7 @@ import sys
 
 import pytest
 
-from tavotto.engine import ai_data_template as tpl
+from tavotto.engine import ai_data_template as tpl, ai_tasks
 from tavotto.engine.agent_runner import prepare_tools, tools
 from tests.test_ai_data_prepare import (
     NOTE,
@@ -54,6 +54,14 @@ with open(sys.argv[2], "w", encoding="utf-8", newline="") as fh:
     w.writerows(out)
 print(json.dumps({{"rows_in": len(rows), "rows_out": len(out), "dropped": []}}))
 """
+
+
+@pytest.fixture(autouse=True)
+def _registered_adapter_is_cleaned():
+    """`run_task` 会把 data_prepare 登记进全局注册表：跑完收回去。autouse fixture 不随 `from … import run_task` 过来，每个用它的文件都要自己写
+    （漏了它，`test_production_adapter_registry_is_empty_in_phase_1` 就看分片顺序变红：#3211 合并组 windows 片 15）。"""
+    yield
+    ai_tasks.unregister(dp.TASK_TYPE)
 
 
 def two_blocks():

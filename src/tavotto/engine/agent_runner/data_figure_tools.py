@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import tools as _tools
+from .prepare_tools import ASK_FIELDS_HELP, ASK_FIELDS_SCHEMA, parse_ask_fields
 from .tools import BadEnvelope, Limits, RunEnvelope, Tool, _err, _obj
 from .wires import ToolResult
 
@@ -196,8 +197,16 @@ class DataFigureSession:
                 "bad_arguments",
                 f"`options` must hold {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} different short answers.",
             )
+        fields, why = parse_ask_fields(args.get("fields"), self.redactor.redact)
+        if fields is None:
+            return _err("ask_user", call_id, "bad_arguments", why)
+        if fields and options:
+            return _err(
+                "ask_user", call_id, "bad_arguments", "Give either `options` or `fields`, not both."
+            )
         self.hooks.extras["asked"] = question
         self.hooks.extras["asked_options"] = options
+        self.hooks.extras["asked_fields"] = fields
         return self._done("ask_user", call_id, question, "asked_user")
 
 
@@ -271,11 +280,13 @@ class DataFigureToolset:
             Tool(
                 "ask_user",
                 "Ask the user one short question about their request and stop until they reply. Not for study design "
-                f"or sample ids (the user sets those in the app). Optional `options`: {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} short answers.",
+                f"or sample ids (the user sets those in the app). Optional `options`: {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} short answers. "
+                + ASK_FIELDS_HELP,
                 _obj(
                     {
                         "question": {"type": "string"},
                         "options": {"type": "array", "items": {"type": "string"}},
+                        "fields": ASK_FIELDS_SCHEMA,
                     },
                     ["question"],
                 ),

@@ -29,6 +29,7 @@ import {
 } from '@/lib/autosave/diskWriter'
 import { emitActivity } from '@/lib/activity'
 import {
+  LOCAL_MAX_MS,
   PROJECT_MAX_MS,
   PROJECT_QUIET_MS,
   projectWriteEnabled,
@@ -418,10 +419,7 @@ export function armRestoreToken(token: RestoreToken): void {
 /** 令牌有提交权，且占位文档没有被绕过门改过 */
 export function canCommitRestore(token: RestoreToken): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  if (tokenIdentity?.gen === token.gen) {
-    const now = persistedIdentity(useDocumentStore.getState())
-    if (now.some((v, i) => v !== tokenIdentity!.identity[i])) return false
-  }
+  if (tokenIdentity?.gen === token.gen && !matchesPersistedIdentity(tokenIdentity.identity)) return false
   return true
 }
 
@@ -2418,6 +2416,7 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
  * 离开页面、切文档的冲刷都是用户在乎的时刻；只有 1 s 防抖那一笔传 `false`（本机槽位快写、项目里那份走它自己的 5 s / 30 s 节奏）。
  */
 export function flushAutosave(allowEmpty = false, withProject = true): FlushResult {
+  cancelLocalMaxWait()
   // 性能探针（ADR 0075）：同步那一段在主线程上，落在拖动途中就是一次卡顿
   return perfSpan('autosave.flush', () => flushAutosaveNow(allowEmpty, withProject))
 }
@@ -2643,6 +2642,7 @@ function carryReview<T extends Partial<DocumentState>>(state: DocumentState, cha
 function beginDocumentLoad(pd: ProjectDocument, loadSeq: number): void {
   // 旧编辑安排的写盘不能把新打开的恢复稿当成用户已确认保存的版本。
   cancelPendingAutosave()
+  cancelLocalMaxWait()
   cancelProjectTimers()
   resetLocalWriter()
   const source = recoverySources.get(pd)
@@ -3032,6 +3032,17 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+function matchesPersistedIdentity(identity: readonly unknown[]): boolean {
+  return persistedIdentity(useDocumentStore.getState()).every((v, i) => v === identity[i])
+}
+
+/** 跨过整份项目备份后，只有同一次载入、同一份正文才可以继续升级。 */
+export function captureDocumentRevision() {
+  const owner = captureProjectEpoch(() => gate.gen)
+  const identity = persistedIdentity(useDocumentStore.getState())
+  return () => owner.still() && !writesBlocked(false) && matchesPersistedIdentity(identity)
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */
@@ -3585,6 +3596,33 @@ function backfillIndexOwner(docId: string, pd: ProjectDocument, pj: string): voi
 /** 防抖中的那次自动保存（手动保存要先把它取消，否则会多写一遍） */
 let autosaveTimer: number | undefined
 
+/**
+ * 本机稿的最长等待（`LOCAL_MAX_MS`）：从最早一笔还没写进本机的编辑起算，**不随新编辑顺延**。
+ * 任何一次冲刷、载入文档都把它清掉。
+ * `localOverdue` = 到点时手势事务还开着：中途坐标不是稿件，等事务结束再写。
+ */
+let localMaxTimer: number | undefined
+let localOverdue = false
+
+function cancelLocalMaxWait(): void {
+  window.clearTimeout(localMaxTimer)
+  localMaxTimer = undefined
+  localOverdue = false
+}
+
+function armLocalMaxWait(ms: number): void {
+  localMaxTimer = window.setTimeout(() => {
+    localMaxTimer = undefined
+    const state = useDocumentStore.getState()
+    if (state.txn) {
+      localOverdue = true
+      return
+    }
+    cancelPendingAutosave()
+    flushAutosave(false, false)
+  }, ms)
+}
+
 function cancelPendingAutosave(): void {
   window.clearTimeout(autosaveTimer)
   autosaveTimer = undefined
@@ -3656,6 +3694,11 @@ export function startAutosave(): () => void {
     }
   }
   const unsubscribe = useDocumentStore.subscribe((state, prev) => {
+    // 到点时在等的手势结束了（文档引用可能没变，所以放在下面的早退之前）：下一拍补写，不压在松手的同步路径上
+    if (localOverdue && !state.txn) {
+      cancelLocalMaxWait()
+      armLocalMaxWait(0)
+    }
     // `doc` 只是**激活画布**的编辑态。画布列表本身的结构性改动——重命名
     // 非激活画布、删除非激活画布、复制画布、调整画布顺序——只动 `canvases`，
     // 一个字节都不碰 `doc`。只盯 doc 的话这几类改动既不置 dirty 也不排队
@@ -3689,12 +3732,14 @@ export function startAutosave(): () => void {
       autosaveTimer = undefined
       flushAutosave(false, false)
     }, DEBOUNCE_MS)
+    if (localMaxTimer === undefined && !localOverdue) armLocalMaxWait(LOCAL_MAX_MS)
     noteProjectEdit()
   })
   // 防抖窗口内刷新/关页也不丢最后一次改动
   window.addEventListener('beforeunload', onLeave)
   return () => {
     cancelPendingAutosave()
+    cancelLocalMaxWait()
     cancelProjectTimers()
     window.removeEventListener('beforeunload', onLeave)
     unsubscribe()

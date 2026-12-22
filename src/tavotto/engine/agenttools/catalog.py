@@ -63,6 +63,7 @@ GATES = frozenset(
         "run_settings",
         "data_figure",
         "fix_host",
+        "versions",
         "convert_host",
         "r_session",
     }
@@ -104,9 +105,12 @@ class ToolSpec:
     impl: str  # 现有实现位置（说明，不复制 description / schema）
     pair: str = ""  # 另一条路线上同一能力的 key
     note: str = ""
+    #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
+    #: 目前没有条目：第 13 期补齐其余组时才有（隐私句定稿后）。
+    on_demand: bool = False
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（47：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1）
+# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -230,6 +234,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "fix_host",
         note="档位 = 本工具能调到的最高档（user_env / listed 两档先预览、再带 confirm 重发才执行）；对应内置 fix 任务的工具见 VIA_MERGED",
     ),
+    # 版本时间线（第 4 期）：合并成组的一个工具，mode = save | list | restore；restore 改项目，先预览（echo_digest）、再带 explicit_confirm 才写
+    _h(
+        "versions",
+        "versions",
+        "tavotto",
+        "_versions_tool",
+        "versions",
+        note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
+    ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
         "convert",
@@ -243,7 +256,7 @@ _HOST: tuple[ToolSpec, ...] = (
 
 
 # --------------------------------------------------------------------------- 内置路线
-# 注意：本节（含上面宿主 46 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 注意：本节（含上面宿主 47 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
 # 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
@@ -457,6 +470,11 @@ CATALOG: tuple[ToolSpec, ...] = (*_HOST, *_BUILTIN_RUNNER, *_BUILTIN_FIX)
 BY_KEY: dict[str, ToolSpec] = {s.key: s for s in CATALOG}
 
 
+def on_demand_specs(task: str) -> list[ToolSpec]:
+    """内置路线里这个任务「按需取」的工具（`more_tools` 能加载的那些）；不在任务的默认工具组里。"""
+    return [s for s in CATALOG if s.route == BUILTIN and s.task == task and s.on_demand]
+
+
 def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
     return [
         s
@@ -541,7 +559,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "4": ("tavotto_versions",),
     "5": ("tavotto_palette",),
     "6": ("tavotto_project_journal",),
     "7": ("tavotto_data_prepare",),

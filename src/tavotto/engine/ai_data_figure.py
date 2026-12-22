@@ -2534,9 +2534,7 @@ def _sniff_uncached(path: Path, size: int) -> str | None:
     with os.fdopen(fd, "rb") as fh:
         head = fh.read(SNIFF_HEAD_BYTES)
     if head.startswith(b"PK\x03\x04"):
-        if size > xlsxread.MAX_BYTES:
-            return None
-        try:
+        try:  # 文件大小也由 XlsxBook 按本机内存的预算卡，不在这里另判一次
             with xlsxread.XlsxBook(
                 path
             ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
@@ -3001,7 +2999,8 @@ def _summarize(
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
-    if len(rows) > SMALL_ROWS:
+    # XLSX（带 `sheet`）的行数不在这里卡：`xlsxread` 读的时候已按本机内存的格子预算卡过（维护者 2026-12-21 Desk c-2848683918）
+    if sheet is None and len(rows) > SMALL_ROWS:
         raise DataSourceError("data_too_long", str(len(rows)))
     if not rows:
         raise DataSourceError("data_empty")

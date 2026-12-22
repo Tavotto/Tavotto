@@ -174,6 +174,8 @@ class TaskGrant:
     model: str = MODEL
     #: 网关给这次调用的请求预算（人民币微元；ADR 0243 §五）。缺省 / 旧网关没有 = 0（调用方据此不设上限）
     request_budget_micro: int = 0
+    #: 网关让客户端暂停提问回答的结构块（ADR 0245「看护」：每周评测连续两周超线、维护者批准后下发 `"answer_blocks": "off"`）。缺省 / 旧网关 = False
+    answer_blocks_off: bool = False
 
 
 class Lease:
@@ -283,6 +285,7 @@ def open_task(kind: str) -> TaskGrant:
     grant = _impl.open_task(kind)
     if kind == "figure_edit":
         note_request_budget(grant.request_budget_micro)
+        note_answer_blocks_off(grant.answer_blocks_off)
     return grant
 
 
@@ -304,6 +307,24 @@ def relay_open() -> bool:
     """网关最近一次给改图任务的请求预算 > 0（接力打开）。只看服务器给的值，不联网。"""
     with _request_budget_lock:
         return _last_request_budget > 0
+
+
+# 结构块暂停（ADR 0245「看护」）：同上，只记最近一次成功开的改图任务网关下发的值；没记到过 = 不暂停（与今天一致）。
+# 只影响用内置 AI 的人：自己填 API 的连接不开网关任务，永远收不到这个值
+_answer_blocks_lock = threading.Lock()
+_answer_blocks_off = False
+
+
+def note_answer_blocks_off(off: object) -> None:
+    global _answer_blocks_off
+    with _answer_blocks_lock:
+        _answer_blocks_off = off is True
+
+
+def answer_blocks_paused() -> bool:
+    """网关最近一次给改图任务的回包说暂停结构块。只看服务器给的值，不联网。"""
+    with _answer_blocks_lock:
+        return _answer_blocks_off
 
 
 def close_task(grant: TaskGrant) -> None:

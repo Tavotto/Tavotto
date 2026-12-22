@@ -28,10 +28,14 @@ native 适配层：**Pillow 只在这里 import，且在函数里按需 import**
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import struct
+import threading
+import warnings
 
+from . import raster
 from .raster import PNG_SIGNATURE, RasterBuffer
 
 RASTER_DECODE_CODES = (
@@ -103,14 +107,38 @@ def require() -> None:
     _require("PIL")
 
 
+_PIL_GATE_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def pillow_bomb_gate_at_budget(image_module):
+    """打开期间把 Pillow 的炸弹闸抬到不低于 `raster.SOURCE_MAX_PIXELS`。
+
+    Pillow 默认 `MAX_IMAGE_PIXELS` = 89 M：超过它告警、超过两倍直接报 `DecompressionBombError`，也就是说
+    不管本包的预算算出多大，约 1.79 亿像素以上的图永远先被 Pillow 拒掉。预算现在按本机内存算（`raster`），
+    Pillow 的闸只该是它的后盾：这里临时抬到预算（两倍处才报错），记账仍在 `decode` / 写入器里，一个像素不多解。
+    闸是 Pillow 的进程级全局：持锁改、`finally` 还原，用户已经关掉（None）或设得更高的不动。"""
+    with _PIL_GATE_LOCK:
+        before = image_module.MAX_IMAGE_PIXELS
+        if before is not None and before < raster.SOURCE_MAX_PIXELS:
+            image_module.MAX_IMAGE_PIXELS = raster.SOURCE_MAX_PIXELS
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", image_module.DecompressionBombWarning)
+                yield
+        finally:
+            image_module.MAX_IMAGE_PIXELS = before
+
+
 def _open(data: bytes, kind: str):
     require()
     from PIL import Image, UnidentifiedImageError
 
     try:
-        im = Image.open(io.BytesIO(data))
+        with pillow_bomb_gate_at_budget(Image):
+            im = Image.open(io.BytesIO(data))
     except Image.DecompressionBombError as exc:
-        # Pillow 自己的炸弹闸（默认 2 × 89M 像素）先响：同样是「太大」，不是「读不出」
+        # Pillow 自己的炸弹闸（两倍预算处）先响：同样是「太大」，不是「读不出」
         raise RasterDecodeError("raster_too_large", f"{kind}: {exc}") from exc
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise RasterDecodeError("raster_unreadable", f"{kind}: {exc}") from exc
@@ -396,7 +424,8 @@ def verified_jpeg(data: bytes, header: dict, *, device_color: bool = False) -> b
     from PIL import Image, UnidentifiedImageError
 
     try:
-        im = Image.open(io.BytesIO(data))
+        with pillow_bomb_gate_at_budget(Image):
+            im = Image.open(io.BytesIO(data))
         if im.format != "JPEG":
             return False
         im.load()

@@ -718,6 +718,8 @@ def _tools() -> list[dict]:
         tools.append(_fix_tool())
     if bridge.convert_host_available():
         tools.append(_convert_tool())
+    if bridge.versions_available():
+        tools.append(_versions_tool())
     return tools
 
 
@@ -1185,6 +1187,69 @@ def _fix_tool() -> dict:
                 },
             },
             "required": ["mode"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _versions_tool() -> dict:
+    """版本时间线开放给宿主（ADR 0248 第 4 期）：`mode = save | list | restore`，与桌面 ⌘S 命名版本、版本时间线同一份存储。"""
+    return {
+        "name": "tavotto_versions",
+        "title": "排版版本（存 / 列 / 恢复）",
+        "description": (
+            "排版的版本时间线（与桌面同一份）：save 存命名版本，list 列版本，restore 恢复到某版。"
+            "restore 会改项目：先只回预览，把 next.question 原样问用户，同意后带 explicit_confirm、echo_digest 再调；恢复前自动存一份「恢复前」。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                (
+                    "mode",
+                    {
+                        "type": "string",
+                        "enum": ["save", "list", "restore"],
+                        "description": "save 存命名版本；list 列版本；restore 恢复（两步确认）。",
+                    },
+                ),
+                ("name", {"type": "string", "description": "save 用：版本名（必填）。"}),
+                ("description", {"type": "string", "description": "save 用：一句备注（可选）。"}),
+                (
+                    "version_id",
+                    {"type": "string", "description": "restore 用：mode=list 回的版本 id。"},
+                ),
+                (
+                    "limit",
+                    {
+                        "type": "integer",
+                        "description": "list 用：最多回几条（缺省 20，最多 100）。",
+                    },
+                ),
+                (
+                    "kind",
+                    {
+                        "type": "string",
+                        "enum": ["named", "moment", "auto", "manual"],
+                        "description": "list 用：只看这一类。",
+                    },
+                ),
+                (
+                    "base_revision",
+                    {"type": "string", "description": "restore 确认用：预览回的 base_revision。"},
+                ),
+                (
+                    "echo_digest",
+                    {"type": "string", "description": "restore 确认用：预览回的 echo_digest。"},
+                ),
+                (
+                    "explicit_confirm",
+                    {
+                        "type": "boolean",
+                        "description": "restore 用：只在用户看过预览并同意之后带 true。",
+                    },
+                ),
+            ),
+            "required": ["mode", "project_path", "layout"],
             "additionalProperties": False,
         },
     }
@@ -4001,6 +4066,48 @@ def _call_fix(args: dict) -> dict:
     return result
 
 
+def _call_versions(args: dict) -> dict:
+    out = bridge.versions(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        layout=args.get("layout"),
+        name=args.get("name"),
+        description=args.get("description"),
+        version_id=args.get("version_id"),
+        canvas_id=args.get("canvas_id"),
+        limit=args.get("limit"),
+        kind=args.get("kind"),
+        base_revision=args.get("base_revision"),
+        echo_digest=args.get("echo_digest"),
+        explicit_confirm=args.get("explicit_confirm", False),
+    )
+    layout = args.get("layout")
+    mode = args.get("mode")
+    if out.get("status") == "needs_confirmation":
+        lines = [
+            "这一步还没有执行（恢复会改排版），要先问用户：",
+            out["next"]["question"],
+            "用户同意后，用 structuredContent.confirm_with 的参数再调一次；用户不同意就不恢复，不要替用户点头。",
+        ]
+    elif mode == "save":
+        v = out["version"]
+        lines = [f"已把「{layout}」此刻的内容存成版本「{v['name']}」（id {v['id']}）。"]
+    elif mode == "list":
+        if out.get("timeline") == "none":
+            lines = [f"「{layout}」还没有版本时间线（Tavotto 桌面从没保存过它）。"]
+        else:
+            lines = [
+                f"「{layout}」共 {out['total']} 个版本，列了最新的 {out['returned']} 个（新到旧）。"
+            ]
+    else:
+        back = out.get("before_restore") or {}
+        lines = [
+            f"已把「{layout}」恢复到版本「{out['version']['name']}」；恢复前的内容存成了「{back.get('name', '')}」。"
+            "要退回去：用 undo_token 经 tavotto_layout_annotate_undo 一步撤销，或再恢复「恢复前」那个版本。"
+        ]
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _convert_next(out: dict, args: dict) -> dict | None:
     """`tavotto_convert` 各状态的下一步（只在引擎给的事实上拼，不编）。"""
     status = out.get("status")
@@ -4994,6 +5101,9 @@ HANDLERS = {
     # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎没有 `fixhost` 时不出现、调用回 `fix_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_fix": _call_fix,
+    # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎没有 `versionhost` 时不出现、调用回 `versions_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_versions": _call_versions,
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,

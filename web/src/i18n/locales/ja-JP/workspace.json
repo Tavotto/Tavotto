@@ -46,6 +46,7 @@
     "runtimeCardTitle": "{{stem}}\n{{script}} から生成",
     "runtimeFromScript": "スクリプト {{script}} から生成",
     "runtimeNeedsRun": "スクリプトを実行するとプレビューが表示されます。",
+    "runtimeZoomNeedsRun": "スクリプトを実行するとプレビューが表示されます。",
     "runtimeNoFile": "この図はスクリプトの実行で生成されたもので、元ファイルはまだありません。エクスポートすると新しいファイルが作成されます。",
     "runtimeRunAria": "{{script}} を実行して図を検出",
     "runtimeSiblingOf": "{{name}} と同じ生成元",
@@ -1041,6 +1042,7 @@
   "status": {
     "dragSyncCancelled": "図を同期できなかったため、その後のドラッグは適用されませんでした。もう一度お試しください。",
     "chartFrameStale": "このグラフに対応する描画がまだ準備できていないため、直前の編集は適用されませんでした。描画が完了してから、もう一度お試しください。",
+    "chartPositionInvalid": "この位置をデータ座標に変換できないため、変更は適用されませんでした。別の位置を選んでください。",
     "alignAllLocked": "選択したオブジェクトはすべてロックされています。整列するには、ロックを解除してください",
     "alignLockedSkipped_other": "ロックされている {{count}} 個のオブジェクトをスキップしました",
     "assetReplaced": "“{{name}}”に置き換えました。位置とサイズは変わりません",

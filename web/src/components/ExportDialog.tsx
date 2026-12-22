@@ -63,8 +63,8 @@ import { ExportZoomStage } from "./ExportZoomStage";
 import { ScriptStyleAction } from "./ScriptStyleAction";
 import { computeManuscriptLayout, type ManuscriptLayout } from "@/lib/manuscriptPreview";
 import { columnName } from "@/lib/pageColumns";
-import { ExportLocationRow, projectRelativeLocation, useExportLocationPicker } from "./ExportLocationRow";
-import { abbreviateHome } from "@/lib/pathDisplay";
+import { exportLocationDisplay } from "@/lib/exportLocation";
+import { ExportLocationRow, useExportLocationPicker } from "./ExportLocationRow";
 import { RASTER_TOO_LARGE, isLocationFailure, largestDpiWithinLimit, missingSourceFigure } from "@/lib/exportRecovery";
 import { requestRelinkSource, useClipboardStore } from "@/lib/clipboard";
 import { useProjectSettingsPending } from "@/lib/projectSettingsPatch";
@@ -1952,6 +1952,9 @@ export function ExportDialog() {
         },
       };
       ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
+        // 第二行：文件落在哪个文件夹（与「位置」行、结果块同一种缩写，中间省略）
+        subline: msg("export.savedTo", undefined, "dialogs"),
+        sublinePath: exportLocationDisplay(dir, useProjectStore.getState().project),
         owner: EXPORT_STATUS_OWNER,
         action: viewFiles,
         secondaryAction: { label: msg("export.exportAgain", undefined, "dialogs"), run: view.run },
@@ -3931,9 +3934,7 @@ export function ResultBlock({
   const clean = failedCount === 0 && !note;
   const project = useProjectStore.getState().project;
   const rawDir = job.export_dir ?? project?.export_dir ?? "exports/";
-  const displayDir =
-    projectRelativeLocation(rawDir, project?.figures_dir, project?.name) ??
-    abbreviateHome(rawDir, project?.home_dir);
+  const displayDir = exportLocationDisplay(rawDir, project);
   // 摘要一句话 + 至多一个动作；逐个文件、核验、警告、诊断都在默认折叠的「详情」里（detailPlain：不套内层日志灰框、不画无意义的「复制」钮）
   return (
     <>
