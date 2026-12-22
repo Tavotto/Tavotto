@@ -47,7 +47,7 @@ class BrowserApp:
         self._srv.shutdown()
         self.thread.join(timeout=5)
         appmod.app.config.pop(security.STATE_KEY, None)
-        session_client.remove_secret(self.port)
+        session_client.remove_secret(self.port, expected=self.state.api_secret)
 
 
 @pytest.fixture

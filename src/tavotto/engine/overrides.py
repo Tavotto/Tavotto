@@ -45,7 +45,7 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox
 from matplotlib.patches import BoxStyle, FancyArrowPatch, FancyBboxPatch, Patch, Rectangle
-from matplotlib.table import Table
+from matplotlib.table import Cell, Table
 from matplotlib.text import Annotation, Text
 from matplotlib.transforms import ScaledTranslation
 from mpl_toolkits.mplot3d import art3d, proj3d
@@ -58,6 +58,16 @@ import spinemodel
 import tickmodel
 from axestraversal import ordered_axes
 from colorbarmodel import ColorbarProxy
+from facemetadata import (
+    _decode_sfnt_name as _decode_sfnt_name,
+    _family_records,
+    _freetype_ascii as _freetype_ascii,
+    _true_name,
+    entry_face_index,
+    font_display_labels as font_display_labels,
+    font_face_index,
+    font_file_key,
+)
 from tickmodel import TickLabel, TickSet
 
 
@@ -118,6 +128,42 @@ def image_pixels_skipped(fig):
             vars(im).pop("make_image", None)
 
 
+class _TableLayout:
+    """Table._update_positions rescales cells and can only shrink their type."""
+
+    def __init__(self, table: Table):
+        self.table = table
+        self.cells = [
+            (
+                key,
+                cell,
+                cell.get_xy(),
+                cell.get_width(),
+                cell.get_height(),
+                cell.get_fontsize(),
+                cell.get_text().get_position(),
+            )
+            for key, cell in table.get_celld().items()
+            if type(cell) is Cell
+        ]
+
+    def restore(self) -> None:
+        cells = self.table.get_celld()
+        for key, cell, xy, width, height, size, pos in self.cells:
+            if cells.get(key) is not cell:
+                continue
+            if cell.get_xy() != xy:
+                cell.set_xy(xy)
+            if cell.get_width() != width:
+                cell.set_width(width)
+            if cell.get_height() != height:
+                cell.set_height(height)
+            if cell.get_fontsize() != size:
+                cell.set_fontsize(size)
+            if cell.get_text().get_position() != pos:
+                cell.get_text().set_position(pos)
+
+
 class FigState:
     """一张常驻内存 Figure 的可变状态。"""
 
@@ -175,6 +221,25 @@ class FigState:
         # 会话快照（`FigSession.snapshot`）要把身份一起交出去——native 屏障离开时存的就是
         # 那份快照，下一个屏障 rebase 重放它，丢了身份就又按位置落到别的对象上。
         self.applied_identity: dict[tuple, str] = {}
+        self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
+        self.title_metrics: tuple[tuple, dict[int, tuple[float, float]]] | None = None
+        self.table_inputs: list[_TableLayout] = []
+
+    def remember_table(self, table: Table) -> None:
+        if type(table) is Table and all(type(c) is Cell for c in table.get_celld().values()):
+            self.table_inputs.append(_TableLayout(table))
+
+    def restore_table_inputs(self) -> None:
+        for layout in self.table_inputs:
+            layout.restore()
+
+    def fitted_tables(self) -> list[_TableLayout]:
+        return [_TableLayout(layout.table) for layout in self.table_inputs]
+
+    @property
+    def pdf_text_metrics(self) -> bool:
+        """Use the source PDF's text dimensions for SVG painting and picking."""
+        return self.source_format == "pdf"
 
     def index_ids(self) -> set[int]:
         """已登记 artist 的 `id()` 集合（伪元素也在，它们不是真 artist 但不碍事）。"""
@@ -732,110 +797,10 @@ def cjk_fallback_candidates() -> tuple[str, ...]:
 # 出的真名给同一批脸补登记一个别名，按真名就选得中、画得出。
 # ---------------------------------------------------------------------------
 
-#: name 表里「族名」的两个 nameID：16 = typographic family（FreeType 优先），1 = family。
-_FAMILY_NAME_IDS = (16, 1)
-#: 中文记录的偏好顺序：Windows 平台的语言 ID（简体大陆 / 新加坡 → 繁体台湾 / 香港 / 澳门），
-#: 再到 Mac 平台（33 = 简体、19 = 繁体）。
-_ZH_WIN_LANGS = (0x0804, 0x1004, 0x0404, 0x0C04, 0x1404)
-_ZH_MAC_LANGS = (33, 19)
-#: Mac 平台记录的编码 → Python 编解码器（其它编码的 Mac 记录跳过）
-_MAC_CODECS = {0: "mac_roman", 25: "gb2312", 2: "big5"}
-
-
-def _decode_sfnt_name(plat: int, enc: int, raw: bytes) -> str | None:
-    try:
-        if plat in (0, 3):
-            s = raw.decode("utf-16-be")
-        elif plat == 1 and enc == 0 and any(b >= 0x80 for b in raw):
-            # Mac Roman 记录里的高位字节多半是被标错编码的 GBK / Big5（实测
-            # 「【肆柒】忍冬藤」解成 `Áèç`）：猜不准就不解
-            return None
-        elif plat == 1 and enc in _MAC_CODECS:
-            s = raw.decode(_MAC_CODECS[enc])
-        else:
-            return None
-    except UnicodeDecodeError:
-        return None
-    s = s.strip("\x00").strip()
-    return s or None
-
-
-def _freetype_ascii(plat: int, raw: bytes) -> str:
-    """FreeType 把一条 name 记录变成 `family_name` 的方式：Unicode 平台按 UTF-16
-    码元、其它平台按字节，可打印 ASCII 原样、其余一律 `?`。matplotlib 登记的名字
-    就是这个——用它反推 FreeType 当初读的是哪一条记录。"""
-    if plat in (0, 3):
-        units = [int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw) - 1, 2)]
-    else:
-        units = list(raw)
-    return "".join(chr(u) if 32 <= u < 127 else "?" for u in units).strip()
-
-
-def _family_records(font) -> list[tuple[int, int, int, str, str]]:
-    """一张脸 name 表里的族名记录 → (nameID, 平台, 语言, 解码后的名字, FreeType 会读成的样子)。"""
-    out = []
-    try:
-        sfnt = font.get_sfnt()
-    except (RuntimeError, ValueError):
-        return out
-    for (plat, enc, lang, nid), raw in sfnt.items():
-        if nid not in _FAMILY_NAME_IDS:
-            continue
-        text = _decode_sfnt_name(plat, enc, raw)
-        if text:
-            out.append((nid, plat, lang, text, _freetype_ascii(plat, raw)))
-    return out
-
-
-def _zh_rank(plat: int, lang: int) -> int | None:
-    if plat == 3 and lang in _ZH_WIN_LANGS:
-        return _ZH_WIN_LANGS.index(lang)
-    if plat == 1 and lang in _ZH_MAC_LANGS:
-        return len(_ZH_WIN_LANGS) + _ZH_MAC_LANGS.index(lang)
-    return None
-
-
-def entry_face_index(entry) -> int:
-    """注册表一条登记（`FontEntry`）指的是字体集里第几张脸——读登记的**唯一**出处。
-
-    matplotlib 3.11+ 的 `FontEntry` 有 `index` 字段（`ttfFontProperty` 从
-    `FT2Font.face_index` 抄进来，`addfont` 给字体集的每张脸各登记一条）；登记的
-    `fname` 若是 `FontPath`，索引也可能挂在它身上（`font_face_index`）。两处都认，
-    先认字段。3.10 及以前两处都没有，恒为 0。漏掉它，同一个 `.ttc` 的每张脸都会
-    被当成第 0 张：名字张冠李戴、别名互相覆盖。
-    """
-    return int(getattr(entry, "index", 0) or 0) or font_face_index(entry.fname)
-
 
 def _font_face(entry):
     """注册表里这一条登记对应的那张脸（打开字体只经 `open_font_face` 一处）。"""
     return open_font_face(str(entry.fname), entry_face_index(entry))
-
-
-def _true_name(registered: str, records) -> str | None:
-    """登记名里有 `?` 时，FreeType 当初读的那条记录的真名（正确解码）。
-
-    按「那条记录经 FreeType 的 ASCII 化等于登记名」认，nameID 16 优先于 1、
-    中文记录优先；认不出就 None（宁可不列，也不给一张脸安错名字）。
-    """
-    hits = [r for r in records if r[4] == registered and r[3] != registered]
-    if not hits:
-        return None
-    hits.sort(key=lambda r: (_FAMILY_NAME_IDS.index(r[0]), _zh_rank(r[1], r[2]) is None))
-    return hits[0][3]
-
-
-def _zh_display_name(name: str, records) -> str | None:
-    """`name`（matplotlib 认的名字）在同一 nameID 下的中文名；没有或相同就 None。"""
-    nids = [r[0] for r in records if r[3] == name]
-    for nid in sorted(set(nids), key=_FAMILY_NAME_IDS.index):
-        zh = sorted(
-            (r for r in records if r[0] == nid and _zh_rank(r[1], r[2]) is not None),
-            key=lambda r: _zh_rank(r[1], r[2]),
-        )
-        if zh and zh[0][3] != name:
-            return zh[0][3]
-    return None
 
 
 #: (哪一个 `fontManager`, 它的 `ttflist` 里已经看过的条数)。`addfont` 只往尾部追加，
@@ -911,7 +876,7 @@ def register_font_name_aliases() -> int:
     return len(added)
 
 
-def font_display_names(families) -> dict[str, str]:
+def font_display_names(families, *, read_labels=None) -> dict[str, str]:
     """{matplotlib 认的族名: 中文显示名}——只收有中文名且与原名不同的。
 
     只用于**显示**：写进 override、交给 `set_fontfamily` 的仍是原名（英文名才是
@@ -920,16 +885,37 @@ def font_display_names(families) -> dict[str, str]:
     """
     from matplotlib import font_manager
 
+    # ttflist 来自无序的系统文件集合。同一个族的多个字重可能有不同的中文
+    # name 记录。只为下拉取一张直立、接近常规字重的代表脸，平局按文件与
+    # 集合索引稳定选取。绝不重排真实注册表或改变绘制时的 Matplotlib 匹配。
+    def display_order(entry):
+        try:
+            weight = font_manager.fontManager.score_weight("normal", entry.weight)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            weight = 1.0
+        return (
+            getattr(entry, "style", None) != "normal",
+            weight,
+            str(entry.fname),
+            entry_face_index(entry),
+        )
+
     wanted = set(families)
+    entries = (e for e in font_manager.fontManager.ttflist if str(e.name) in wanted)
     out: dict[str, str] = {}
     done: set[str] = set()
-    for entry in font_manager.fontManager.ttflist:
+    for entry in sorted(entries, key=display_order):
         name = str(entry.name)
-        if name not in wanted or name in done:
+        if name in done:
             continue
         done.add(name)
         try:
-            zh = _zh_display_name(name, _family_records(_font_face(entry)))
+            labels = (
+                read_labels(entry)
+                if read_labels is not None
+                else font_display_labels(_font_face(entry))
+            )
+            zh = labels.get(name)
         except (OSError, RuntimeError, ValueError):
             continue
         if zh:
@@ -993,6 +979,13 @@ def font_installed(name: str) -> bool:
     sync_font_caches()
     hit = _FONT_PRESENT.get(name)
     if hit is None:
+        # 下拉首选项也会包含本机没有的具体字体。用与 CJK 候选相同的判据
+        # 避免逐个穷举所有字重；仍按原来的注册表代次失效，绝不把“在表里”
+        # 当作“画得出来”。通用族、用户自定的解析器照常实际查询。
+        registered = _registered_font_names()
+        if registered is not None and type(name) is str and name.lower() not in registered:
+            _FONT_PRESENT[name] = False
+            return False
         from matplotlib import font_manager
 
         try:
@@ -1076,7 +1069,7 @@ def _bundled_faces() -> dict[str, list[str]]:
 
 def _gbk_chars() -> frozenset[int]:
     """GBK 双字节编码里的全部字符：GB 2312 的 6763 个汉字、日常的全角标点与符号、GBK 扩展的汉字。
-    用 Python 自带的编码表，不另存名单。「一台机器的中文字体够不够用」按它量（`_system_lacks_bundled_chars`）。"""
+    用 Python 自带的编码表，不另存名单。「一台机器的中文字体够不够用」按它量（`_needed_bundled_faces`）。"""
     out: set[int] = set()
     for hi in range(0x81, 0xFF):
         for lo in range(0x40, 0xFF):
@@ -1095,39 +1088,40 @@ def _charmap_of(path, index: int = 0) -> set[int]:
     return set(open_font_face(str(path), index).get_charmap())
 
 
-def _system_lacks_bundled_chars(system: tuple[str, ...], faces: dict[str, list[str]]) -> bool:
-    """已装的系统中文字体**合起来**，有没有 GBK 范围内、随包字体画得出而它们画不出的字。
-
-    量的对象是字形覆盖（cmap），不是「装没装」：只装了日文 / 韩文那一张（Yu Gothic、Malgun Gothic）、或装了一张
-    不全的（Droid Sans Fallback）的机器，简体字会掉成方框，而「装了任意一张」的判据看不见。读不出的字体按「什么也画不出」算。
-    """
-    try:
-        bundled: set[int] = set()
-        for paths in faces.values():
-            bundled |= _charmap_of(paths[0])
-    except (OSError, RuntimeError, ValueError, IndexError):
-        return True  # 随包字体读不了：后面注册同样会失败，不影响结论
-    need = bundled & _gbk_chars()
-    have: set[int] = set()
+def _needed_bundled_faces(system: tuple[str, ...]) -> dict[str, list[str]]:
+    """仅在系统字体缺少 GBK 字符时检查随包字体能否补足其中的字形。"""
+    if not system:
+        return _bundled_faces()
     from matplotlib import font_manager
 
+    # 原判据是 (随包覆盖 ∩ GBK) − 系统覆盖。先求 GBK − 系统覆盖，
+    # 已为空时就无需读取四个大字体。集合按实际解析到的文件和面逐张扣。
+    missing = set(_gbk_chars())
     for name in system:
         try:
             path = font_manager.findfont(
                 font_manager.FontProperties(family=[name]), fallback_to_default=False
             )
-            have |= _charmap_of(path, font_face_index(path))
+            missing.difference_update(_charmap_of(path, font_face_index(path)))
         except (OSError, RuntimeError, ValueError):
             continue
-        if not (need - have):
-            return False
-    return bool(need - have)
+        if not missing:
+            return {}
+
+    # 有缺口仍先核对两种字重的 SHA-256，只有经过核验的脸才参与判定及注册。
+    faces = _bundled_faces()
+    try:
+        if any(not missing.isdisjoint(_charmap_of(paths[0])) for paths in faces.values()):
+            return faces
+    except (OSError, RuntimeError, ValueError, IndexError):
+        return faces  # 与原来一样，读不出随包字形表时交给注册步骤处理
+    return {}
 
 
 def _decide_bundled(system: tuple[str, ...]) -> tuple[str, ...]:
     """随包中文字体注册不注册——**每进程只定一次**，之后的回退尾巴与注册表都按这一次的结论。
 
-    系统中文字体画得全（`_system_lacks_bundled_chars` 为假）就什么都不注册：这台机器的行为与没有随包字体时逐字相同。
+    系统中文字体画得全（`_needed_bundled_faces` 返回空表）就什么都不注册：这台机器的行为与没有随包字体时逐字相同。
     一张系统字体都没有、或有但缺字，就注册随包的 Noto Sans / Serif SC；它们排在系统字体**后面**（`cjk_fallback_tail`），
     系统字体画得出的字照旧由它画，只有它缺的字才由 Noto 接手（matplotlib 逐字形回退）。
     """
@@ -1136,8 +1130,8 @@ def _decide_bundled(system: tuple[str, ...]) -> tuple[str, ...]:
         return _BUNDLED_CJK
     _SYSTEM_AT_DECISION = frozenset(system)
     found: list[str] = []
-    faces = _bundled_faces()
-    if faces and not (system and not _system_lacks_bundled_chars(system, faces)):
+    faces = _needed_bundled_faces(system)
+    if faces:
         try:
             from matplotlib import font_manager
 
@@ -1176,6 +1170,67 @@ def ensure_bundled_cjk() -> None:
     cjk_fallback_tail()
 
 
+def _registered_font_names() -> set[str] | None:
+    """原版解析器的实际注册名和通用族。只用于排除不可能命中的名字。"""
+    from matplotlib import font_manager as fm
+
+    manager = fm.fontManager
+    aliases = getattr(fm, "font_family_aliases", None)
+
+    # 自定义解析器或没有公开族名清单的旧版本仍逐个问。具体名字来自
+    # FontProperties(family=[name])，通用族还要查 rcParams，不能排除。
+    def stock(owner, method: str) -> bool:
+        fn = getattr(owner, method, None)
+        cls = "FontManager" if owner is manager else "FontProperties"
+        return (
+            (owner is not manager or getattr(fn, "__self__", None) is manager)
+            and getattr(fn, "__module__", None) == fm.__name__
+            and getattr(fn, "__qualname__", None) == f"{cls}.{method}"
+        )
+
+    if not (
+        type(manager) is fm.FontManager
+        and fm.findfont == manager.findfont
+        and aliases is not None
+        and getattr(fm.FontProperties, "__module__", None) == fm.__name__
+        and all(
+            stock(fm.FontProperties, method) for method in ("__init__", "set_family", "get_family")
+        )
+        and all(
+            stock(manager, method)
+            for method in ("findfont", "_findfont_cached", "score_family", "get_font_names")
+        )
+    ):
+        return None
+    names = {name.lower() for name in manager.get_font_names()}
+    names.update(aliases)
+    return names
+
+
+def _installed_cjk_candidates() -> tuple[str, ...]:
+    """先排除注册表中不存在的具体族名，剩下的逐一经 findfont 最终确认。"""
+    from matplotlib import font_manager as fm
+
+    register_font_name_aliases()
+    candidates = cjk_fallback_candidates()
+    manager = fm.fontManager
+    registry = manager.ttflist
+    generation = font_generation()
+    names = _registered_font_names()
+    if names is None:
+        return tuple(n for n in candidates if font_installed(n))
+    # findfont 遇到已移走的字体文件时可能原地重建管理器、替换整个
+    # ttflist。此后不再用这份名单，也不跨调用缓存任何未命中。
+    return tuple(
+        n
+        for n in candidates
+        if (
+            n.lower() in names or registry is not manager.ttflist or generation != font_generation()
+        )
+        and font_installed(n)
+    )
+
+
 def cjk_fallback_tail() -> tuple[str, ...]:
     """这台机器上**画得出**的中日韩候选，按偏好顺序：系统候选在前，随包的 Noto Sans / Serif SC（若注册了）在最后。
 
@@ -1193,14 +1248,14 @@ def cjk_fallback_tail() -> tuple[str, ...]:
         else:
             if _BUNDLED_CJK is None:
                 # 先看**真正的**系统字体：随包的族名也在候选表里（用户自己装了 Noto SC 的情形），注册之后再问就分不出来了
-                _decide_bundled(tuple(n for n in cjk_fallback_candidates() if font_installed(n)))
+                _decide_bundled(_installed_cjk_candidates())
             bundled = _BUNDLED_CJK or ()
             # 注册进来的随包族名不按候选表的位置排（Linux 组在候选表最前，会跳到别的系统字体前面）：
             # 本来就是系统字体的照旧按候选顺序，随包的一律在最后
             system = tuple(
                 n
-                for n in cjk_fallback_candidates()
-                if font_installed(n) and (n not in bundled or n in _SYSTEM_AT_DECISION)
+                for n in _installed_cjk_candidates()
+                if n not in bundled or n in _SYSTEM_AT_DECISION
             )
             _CJK_TAIL = (*system, *(n for n in bundled if n not in system))
     return _CJK_TAIL
@@ -1278,31 +1333,6 @@ def _same_file(a, b) -> bool:
         return os.path.samefile(os.fspath(a), os.fspath(b))
     except (OSError, TypeError):
         return False
-
-
-def font_face_index(path) -> int:
-    """字体路径带的面索引：matplotlib 3.11 起 `findfont` 给的是 `FontPath`（`str` 子类，
-    带 `.face_index`），`fname=` 接过去原样存着、渲染也按它读字体集里那一张脸。3.10 及以前
-    是普通 `str`，恒为 0。**任何把字体路径变成普通字符串的地方都会丢掉它**
-    （`os.path.abspath`、`str()`），所以先取出来再转。"""
-    return int(getattr(path, "face_index", 0) or 0)
-
-
-def font_file_key(path, face_index: int | None = None) -> tuple:
-    """按字体（文件, 面）缓存的**唯一**键：文件本身，不是脚本写的那串路径。native 会话里
-    两次 `plt.show()` 之间脚本可以换 cwd，同一个相对 fname（`fonts/main.ttf`）指的就是另一个
-    文件；同一个文件被原地换掉（字节变了）也要重新读。字体集（`.ttc` / `.otc`）里不同的脸
-    是不同的键——`face_index` 不给就取路径自带的（`font_face_index`）。
-
-    第 0 项是绝对路径、最后一项是面索引，打开字体用这两项。以字体路径作键的缓存都走这里：
-    本模块的 `_FILE_FACE`、`manifest._FT_FONTS`。"""
-    index = font_face_index(path) if face_index is None else int(face_index)
-    path = os.path.abspath(os.fspath(path))
-    try:
-        st = os.stat(path)
-    except OSError:
-        return (path, index)
-    return (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size, index)
 
 
 def open_font_face(path: str, index: int):
@@ -5910,9 +5940,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("ticks", "fontfamily"): (_get_ticks_fontfamily, _set_ticks_fontfamily),
     # 值是**这张图对外的尺寸**：脚本按 `bbox_inches` 存盘的图是图幅（frame）的尺寸，改它 = G
     # 按同样的差值变、四边外伸不变（ADR 0098 §二）；没有 frame 时与 `set_size_inches` 逐位相同。
-    # getter 记的原样仍是 figsize 本身（`_RESTORE` 按它原样写回，与图幅开没开无关）
+    # 撤销按原生英寸恢复 figsize。即使没有裁切框，英寸转毫米再转回来也可能改变末位，
+    # 进而影响后续自动布局。对外编辑值仍用毫米，原值由 manifest 独立采集。
     ("figure", "size_mm"): (
-        lambda f: [x * 25.4 for x in f.get_size_inches()],
+        lambda f: tuple(f.get_size_inches()),
         lambda f, v: pathgeom.set_frame_size_inches(f, float(v[0]) / 25.4, float(v[1]) / 25.4),
     ),
     # 图幅用哪一个（ADR 0098 §三）：`"savefig"` = 脚本存盘时的裁切框（有的话），`"figsize"` =
@@ -6236,7 +6267,7 @@ _RESTORE: dict[tuple[str, str], object] = {
     ("axes", "position"): _restore_axes_position,
     ("axes", "xscale"): _RESTORE_X_SCALE,
     ("axes", "yscale"): _RESTORE_Y_SCALE,
-    ("figure", "size_mm"): lambda f, v: f.set_size_inches(v[0] / 25.4, v[1] / 25.4, forward=False),
+    ("figure", "size_mm"): lambda f, v: f.set_size_inches(v, forward=False),
 }
 _RESTORE.update(tickmodel.RESTORE)
 _RESTORE.update(colorbarmodel.RESTORE)
@@ -6655,7 +6686,7 @@ def _must_replay(prop: str, artist, state=None) -> bool:
     重放的代价是每次渲染多几次 locator 赋值，与 draw 相比可以忽略。
     """
     if isinstance(artist, TickSet):
-        return prop in tickmodel._TICK_MODEL_PROPS
+        return prop in tickmodel._TICK_MODEL_PROPS or prop in ("weight", "style")
     # 注释箭头的端点：它生不生效取决于注释**这一轮**的文字（见 `_set_arrow_endpoints`）。
     # 文字 override 撤掉 / 加上而端点值没变时，跳过它热态就停在上一次的裁决上——所以
     # **裁决变了**就重放。裁决没变不重放：布局会在锚点落下后重排，每轮重算会追着布局走
@@ -7106,6 +7137,42 @@ def snapshot(state: FigState) -> list[dict]:
     return out
 
 
+class PreviewSnapshot:
+    """Restore the displayed fit as well as the patches after a temporary draw.
+
+    Replaying patches resets the cells to their original inputs. The next PNG
+    draw would otherwise start from that unfitted table and can differ from
+    the SVG already on screen, even with the very same size override.
+    """
+
+    def __init__(self, state: FigState):
+        self.state = state
+        self.patches = snapshot(state)
+        self.tables = state.fitted_tables()
+
+    def apply(self, patches: list[dict]) -> list[str]:
+        warnings = apply(self.state, patches)
+        if self.tables:
+            # Like the live SVG's initial Agg layout, size the columns before
+            # output. Table fits the type *before* scaling cells to its bbox.
+            # Only text metrics are needed, never allocate a full image here.
+            from matplotlib.backends.backend_agg import RendererAgg  # noqa: PLC0415
+
+            renderer = RendererAgg(1, 1, self.state.fig.dpi)
+            for layout in self.tables:
+                ax = layout.table.axes
+                if ax is not None and ax.get_visible() and layout.table.get_visible():
+                    layout.table.get_window_extent(renderer)
+        return warnings
+
+    def restore(self) -> None:
+        try:
+            apply(self.state, self.patches)
+        finally:
+            for layout in self.tables:
+                layout.restore()
+
+
 _KNOWN_PROPS: frozenset[str] | None = None
 
 
@@ -7122,6 +7189,8 @@ def known_props() -> frozenset[str]:
 
 def apply(state: FigState, patches: list[dict]) -> list[str]:
     """`_apply` 加收尾：盖上 ≤3.10 花纹色的「写完的样子」（#951）。"""
+    if state.table_inputs:
+        state.restore_table_inputs()
     _adopt_external_hatch_colors(state)
     try:
         return _apply(state, patches)

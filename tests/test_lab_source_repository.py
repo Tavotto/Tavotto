@@ -62,6 +62,7 @@ EXPECTED_SCRIPTS = {
     "scripts/ci/upgrade_acceptance.py",
     "scripts/ci/visual_regression.py",
     "scripts/ci/compat_matrix.py",
+    "scripts/ci/render_reliability.py",
     "scripts/ci/soak.py",
     "scripts/ci/benchmark.py",
     "scripts/ci/mutation.py",

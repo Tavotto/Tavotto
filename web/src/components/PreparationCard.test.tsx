@@ -2749,6 +2749,26 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     )
   })
 
+  it('默认脚本目录是「两处 glob 命中不同文件」派生的（grant.implied_by = probe_tiebreak）：详情里一行灰字说清数据从哪读、怎么换；别的情形不出（ADR 0084 修订）', async () => {
+    const grant = (implied_by: string | null) => ({
+      plan: { grant: { cwd_write: { granted: true, granted_at: null, mode: 'project' }, decided: false, implied_by } },
+    })
+    const note = () => details()?.querySelector('[data-prep-probe-tiebreak]')
+    await mount()
+    await openWith(report({ ...STATES.completedUnlinked, ...grant('probe_tiebreak') } as never))
+    await toggleDetails()
+    expect(note()?.textContent).toBe('数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。')
+    expect(note()?.className ?? '').not.toMatch(/\bbg-/) // 灰字一行，不加底色块
+    for (const other of ['user_interpreter', 'runtime_evidence', null]) {
+      await openWith(report({ ...STATES.completedUnlinked, ...grant(other) } as never))
+      expect(details()).not.toBeNull() // 详情仍开着：这一行是真没出，不是没展开
+      expect(details()?.querySelector('[data-prep-unlinked]')).not.toBeNull()
+      expect(note()).toBeNull()
+    }
+    await openWith(report(STATES.completedUnlinked))
+    expect(note()).toBeNull()
+  })
+
   it('部分捕获同时替换掉了带参数产出的图名：详情里照样说清哪些已不再关联（#1134 Codex r4310249719）', async () => {
     await mount()
     await openWith(report({ ...STATES.completedPartial, unlinked_stems: ['a_scaled'] }))

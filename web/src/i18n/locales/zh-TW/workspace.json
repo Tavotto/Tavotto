@@ -81,6 +81,11 @@
     "staleOtherWindow": "另一個視窗已儲存較新的版本。"
   },
   "boot": {
+    "checkingProject": "正在讀取目前的專案…",
+    "projectUnavailable": "無法讀取目前的專案。請重試或選擇專案。",
+    "projectTimeout": "讀取目前的專案逾時",
+    "chooseProject": "選擇專案",
+    "retryProject": "重試",
     "desktopSessionFailed": "無法啟動 Tavotto 桌面工作階段。請關閉此視窗，然後重新開啟應用程式。",
     "browserLinkSpent": "此連結已使用過，無法再次開啟。請在終端機中再次執行 {{product}}，以在瀏覽器中開啟新的連結。",
     "sessionUnauthenticated": "此頁面沒有 Tavotto 工作階段。請從終端機或應用程式重新啟動 Tavotto，再透過它提供的授權連結開啟。",
@@ -248,6 +253,8 @@
     "overwriteConfirmTitle": "要以這個視窗的版本覆寫磁碟上的檔案嗎？",
     "recover": "復原",
     "recoveryBody": "{{name}} · {{canvases}} 張畫布 · {{objects}} 個物件 · 儲存於 {{time}}",
+    "recoveryChanged": "本機副本已更換，畫布未變更。請核對新副本後再選一次。",
+    "recoveryUnavailable": "暫時無法處理這份副本。請先另存目前的排版，再試一次。",
     "recoveryTitle": "有尚未復原的編輯",
     "reload": "重新載入",
     "retry": "重試儲存",
@@ -1225,6 +1232,13 @@
     "packageCanvasDescription": "選擇要分享的畫布。封裝檔只會包含所選畫布及其引用的資源。",
     "exportTip": "匯出 PNG / PDF",
     "fitCanvas": "符合畫布大小",
+    "foreignExport": {
+      "body": "這份排版屬於另一個專案。切回後，請先核對素材與匯出位置，再開始匯出。",
+      "checking": "正在核對原專案與排版…",
+      "confirm": "切回並核對",
+      "failed": "無法核對這份排版。請在原專案中開啟它，再試一次。",
+      "title": "切回原專案再匯出？"
+    },
     "foreignOpen": {
       "body": "此版面屬於專案「{{name}}」。若在這裡開啟，將找不到其中用到的指令碼圖。",
       "bodyUnnamed": "此版面屬於其他專案。若在這裡開啟，將找不到其中用到的指令碼圖。",

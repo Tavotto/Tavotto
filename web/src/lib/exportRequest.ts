@@ -266,6 +266,11 @@ export interface ExportRequestInput {
    * （`eps_opaque: true`），否则请求与从前逐字节相同。
    */
   epsOpaque?: boolean
+  /**
+   * 「文字转为轮廓」（ADR 0144 修订 2026-12-21）：这次的 SVG 把文字画成字形轮廓。只在格式里有 SVG 时进请求
+   * （`svg_outline_text: true`），否则请求与从前逐字节相同。
+   */
+  svgOutlineText?: boolean
   acknowledged?: readonly string[]
   documentId: string | null
   doc: FigureDocument
@@ -441,6 +446,10 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
   // 「EPS 按不透明导出」：这次真会发 EPS 且单图带标注才带；不带时请求与从前逐字节相同
   if (input.epsOpaque && formats.includes('eps') && (request.original?.objects?.length || (request.original?.opacity ?? 1) < 1)) {
     request.eps_opaque = true
+  }
+  // 「文字转为轮廓」：这次真会发 SVG 才带；不带时请求与从前逐字节相同
+  if (input.svgOutlineText && formats.includes('svg')) {
+    request.svg_outline_text = true
   }
   if (input.report) request.style_check_report = input.report
   // 只在勾了严格时才带 `inspection`：不勾时载荷与从前逐字节相同（老服务端不认这个键也无妨）

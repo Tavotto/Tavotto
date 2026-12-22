@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, openElementsTab, test, type AppOptions, type RunningApp } from './fixtures'
+import { expect, figurePython as workerPython, openElementsTab, test, type AppOptions, type RunningApp } from './fixtures'
 
 /** Real saved PNGs, real UI admission, and real disk identity. No injected stores or mocked routes. */
 const FILE = 'same.png'
@@ -43,7 +43,6 @@ type RenderBody = {
 }
 type RenderRecord = { endpoint: string; request: RenderRequest; body: RenderBody; status: number }
 
-const workerPython = () => process.env.TAVOTTO_WORKER_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 function sourceProject(root: string, tightLayout: boolean, legend = false, editAfterSave = false) {
@@ -80,8 +79,9 @@ function sourceProject(root: string, tightLayout: boolean, legend = false, editA
   writeFileSync(path.join(figures, 'tavotto_registry.json'), JSON.stringify({
     scripts: { 'figure.py': { entry: 'main', cost: 'light', stems: ['same'] } },
   }, null, 1))
-  // Generate both originals with the scientific worker, never the Flask-only interpreter.
-  execFileSync(workerPython(), ['-c', 'import figure; figure.main()'], {
+  // The bundled Windows interpreter isolates sys.path from cwd. Run the fixture by
+  // its actual path so both originals still use the same interpreter as the worker.
+  execFileSync(workerPython(), ['-c', 'import runpy, sys; runpy.run_path(sys.argv[1])["main"]()', path.join(figures, 'figure.py')], {
     cwd: figures, timeout: 120_000,
     env: {
       ...process.env, MPLCONFIGDIR: path.join(root, 'mplconfig'), XDG_CACHE_HOME: cache,
@@ -1004,7 +1004,7 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   await paintedOriginal(page, 'a', source.png)
   expect(traffic.requests).toEqual([])
   // 整份相等（不用 toMatchObject）：多出 / 少了任何一项都该红；结构块开关（ADR 0245）在没写配置时是关的
-  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true, answer_blocks: false })
+  expect(await (await page.request.get(`${a.baseURL}/api/experiments${data.query}`)).json()).toEqual({ script_backed_figure: true, answer_blocks: true })
 
   // 1. Entering edit: the strict policy refuses (legend), the source-backed one finds a visible difference → the compare dialog.
   await (await only(object(page, 'a'))).click({ button: 'right' })
@@ -1129,7 +1129,7 @@ test('source-backed PNG: saved-moment snapshot → edits the figure as it was sa
   test.setTimeout(300_000)
   // 同一份「存后改图」夹具（保存后标题被改成 "Edited after save"），快照开启（默认，ADR 0139 §九）。
   // 要钉死的是快照本身的事实：可编辑基础的标题是保存时的 "Guarded source"、界面说「按存盘时的样子编辑」、原件与脚本字节不变。
-  // 「有没有对照弹窗」则取决于运行环境：夹具用 TAVOTTO_WORKER_PYTHON 生成原图，引擎用自己的解释器重画；两者是同一个解释器
+  // 「有没有对照弹窗」则取决于运行环境：夹具用 figurePython() 生成原图，引擎用自己的解释器重画；两者是同一个解释器
   // （同一份 matplotlib / 字体）时重画与原件逐像素相同、不出弹窗；打包产物（Windows smoke）的内置 runtime 与夹具解释器不同，
   // 像素会有环境差异、弹窗照常出现——那种情况点确认继续，不当作失败。
   const source = sourceProject(testInfo.outputPath('source'), false, true, true)

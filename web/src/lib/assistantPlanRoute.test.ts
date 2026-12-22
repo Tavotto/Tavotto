@@ -50,8 +50,10 @@ describe('助手走方案路径的判据', () => {
 
 describe('自动接力打开时再问一次（relay: true，ADR 0243 §七 28）', () => {
   const relay = { relay: true }
-  it('只放开「失败后的重试」与「2000 字以上、8000 字以内」两道门', () => {
+  it('只放开「失败后的重试」「2000 字以上、8000 字以内」「带参考图」三道门', () => {
     expect(assistantUsesPlan(base({ pinned: true }), relay)).toBe(true)
+    expect(assistantUsesPlan(base({ hasRefs: true }), relay)).toBe(true)
+    expect(assistantUsesPlan(base({ hasRefs: true }))).toBe(false) // 接力没打开：带图照旧不走方案
     expect(assistantUsesPlan(base({ length: MAX_ASSISTANT_INSTRUCTION + 1 }), relay)).toBe(true)
     expect(assistantUsesPlan(base({ length: MAX_RELAY_INSTRUCTION }), relay)).toBe(true)
     expect(assistantUsesPlan(base({ length: MAX_RELAY_INSTRUCTION + 1 }), relay)).toBe(false)
@@ -59,7 +61,6 @@ describe('自动接力打开时再问一次（relay: true，ADR 0243 §七 28）
 
   it.each([
     ['开关关着（关闭方案卡的用户行为不变）', { enabled: false }],
-    ['附了参考图（脚本方案没有附件通道）', { hasRefs: true }],
     ['没有指令', { length: 0 }],
     ['没有这张图', { panel: undefined }],
     ['位图', { panel: panel({ fileKind: 'raster' }) }],

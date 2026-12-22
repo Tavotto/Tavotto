@@ -15,7 +15,9 @@ export function ConfirmDialog() {
   const fmt = useFormatMessage()
   const req = useUiStore((s) => s.confirm)
   const answer = (ok: boolean) => {
-    useUiStore.getState().setConfirm(null)
+    const ui = useUiStore.getState()
+    if (ui.confirm !== req) return
+    ui.setConfirm(null)
     req?.resolve(ok)
   }
 

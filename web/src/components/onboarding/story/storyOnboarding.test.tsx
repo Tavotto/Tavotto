@@ -601,6 +601,77 @@ describe('窄窗（< 960）只留左栏', () => {
   })
 })
 
+describe('精修站等的是一张能操作的图', () => {
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
+  const rendering = { status: 'rendering', error: false, rev: 1 }
+  const start = async () => {
+    await mount()
+    await click('[data-story-option="data"]')
+    await next()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await next()
+    expect(step()).toBe('refine')
+    expect(last().live).toBe('line_band')
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each([null, rendering])('副本已打开，首图还在等 %o，整个开局只用一次 6 秒', async (render) => {
+    await start()
+    await tick(2000)
+    await report({ live: 'opening', render: null })
+    await tick(3000)
+    await report({ render })
+    await tick(999)
+    expect(last().live).toBe('line_band')
+    await tick(1)
+    expect(last().live).toBeNull()
+    // 迟到的成功不能重新接通已放弃的引擎。
+    await report({})
+    expect(last().live).toBeNull()
+  })
+
+  it('首图已可操作就停表，等用户输入多久都不退回', async () => {
+    await start()
+    await tick(5999)
+    await report({})
+    await tick(60_000)
+    expect(last().live).toBe('line_band')
+  })
+
+  it('收到副本失效立即退回，不等计时器，已输入的标题仍能完成这一步', async () => {
+    await start()
+    await report({ live: 'failed', ylabel: 'Time (min)', render: rendering })
+    expect(last().live).toBeNull()
+    expect((q('[data-story-next]') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('重画只等 4 秒，后来的标题不能被计时器里的旧标题覆盖', async () => {
+    await start()
+    await report({})
+    await report({ ylabel: 'Seconds', render: rendering })
+    await tick(3999)
+    await report({ ylabel: 'Time (min)', render: rendering })
+    expect(last().live).toBe('line_band')
+    await tick(1)
+    expect(last().live).toBeNull()
+    expect(host.textContent).toContain('Time (min)')
+    expect(host.textContent).not.toContain('Seconds')
+  })
+
+  it('离开并重进精修，第一次的计时器不能提前退回', async () => {
+    await start()
+    await tick(5500)
+    await click('[data-story-back]')
+    await report({ live: 'off', render: null })
+    await next()
+    await tick(5999)
+    expect(last().live).toBe('line_band')
+    await report({})
+    await tick(10_000)
+    expect(last().live).toBe('line_band')
+  })
+})
+
 describe('不接引擎的一站收到 off：上一条路的进度不再算数', () => {
   it('精修退回出图后舞台报 off，再进精修时按新的进展判', async () => {
     await mount()

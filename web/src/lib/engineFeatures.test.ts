@@ -18,6 +18,7 @@ import {
   updateScriptAnswer,
 } from '@/lib/api'
 import { formatMessage } from '@/i18n'
+import { setCurrentProjectId } from '@/lib/session'
 
 type Version = Record<string, unknown> | 'down' | 404
 
@@ -42,6 +43,78 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('重连、失联和项目换代', () => {
+  afterEach(() => { vi.useRealTimers(); setCurrentProjectId(null) })
+
+  it('能力响应体一直挂起时一并释放等待者，恢复连接后只重查能力，不补跑用户脚本', async () => {
+    vi.useFakeTimers()
+    const res = Response.json({})
+    res.json = () => new Promise(() => {})
+    fetchMock.mockResolvedValueOnce(res)
+    const failed = vi.fn()
+    void probeScript('plot.py', undefined, { argv: ['x'] }).catch(failed)
+    void fetchEngineFeatures().catch(failed)
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(failed).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
+    engine({ features: [ENGINE_FEATURE_SCRIPT_ARGV] })
+    expect((await fetchEngineFeatures()).has(ENGINE_FEATURE_SCRIPT_ARGV)).toBe(true)
+    expect(runCalls()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('重连后旧能力成功不能授权旧请求，旧失败或清理也不能抹掉新一轮的能力', async () => {
+    let release!: () => void
+    engine({ features: [] })
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => {
+      release = () => resolve(Response.json({ features: [ENGINE_FEATURE_SCRIPT_ARGV] }))
+    }))
+    const old = probeScript('plot.py', undefined, { argv: ['x'] })
+    const rejected = expect(old).rejects.toMatchObject({ name: 'AbortError' })
+    resetEngineFeatures()
+    const fresh = fetchEngineFeatures()
+    release()
+    await rejected
+    expect(await fetchEngineFeatures()).toBe(await fresh)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(runCalls()).toBe(0)
+  })
+
+  it('等待能力期间 A → B → A 不再发旧素材状态查询，能力仍能供新请求使用', async () => {
+    setCurrentProjectId('A')
+    engine({ features: [ENGINE_FEATURE_SCRIPT_ARGV] })
+    const source = { script: 's.py', stem: 'F', run_config: 'rc_1' }
+    const pending = fetchRuntimeStatus('runtime:s.py#F', source)
+    setCurrentProjectId('B')
+    setCurrentProjectId('A')
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(runCalls()).toBe(0)
+    await fetchRuntimeStatus('runtime:s.py#F', source)
+    expect(runCalls()).toBe(1)
+  })
+
+  it('状态只读查询挂起后补读一次，保持素材来源和项目，迟到响应无法再发布', async () => {
+    vi.useFakeTimers()
+    setCurrentProjectId('active')
+    const source = { script: 's.py', stem: 'F' }
+    const id = 'runtime:s.py#F'
+    const result = vi.fn()
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(Response.json({ id, cached: true }))
+    void fetchRuntimeStatus(id, source).then(result, () => {})
+    source.stem = 'wrong'
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(result).toHaveBeenCalledExactlyOnceWith({ id, cached: true })
+    expect(runCalls()).toBe(2)
+    const first = fetchMock.mock.calls[0][1]
+    expect(first.signal.aborted).toBe(true)
+    expect(JSON.parse(first.body).source.stem).toBe('F')
+    expect(fetchMock.mock.calls[1][1].body).toBe(first.body)
+    expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0])
+  })
+})
 
 const OLD_ENGINES: [string, Version][] = [
   ['0.18 之前：没有 features', { build: 'index-a', version: '0.17.0' }],

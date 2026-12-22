@@ -1547,10 +1547,11 @@ def test_layout_review_batch_payloads_for_two_figures_run_side_by_side(env):
 
 
 def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
-    """ADR 0245 设置里的开关：默认关；PUT 存显式布尔值，能力与 /api/experiments 都读得回来。"""
+    """ADR 0245 设置里的开关：12-21 起默认开；PUT 存显式布尔值，能力与 /api/experiments 都读得回来；不冲掉同一项里的色带子开关。"""
     m, client, *_ = env
     monkeypatch.setattr(m.engine_ai, "capabilities", lambda refresh=False: {})
-    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is False
+    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
+    cp.config.set_ai_settings({"answer_blocks": {"colormaps": True}})
     resp = client.put("/api/ai/answer-blocks", json={"enabled": True})
     assert resp.status_code == 200 and resp.get_json() == {"answer_blocks_enabled": True}
     assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
@@ -1558,7 +1559,7 @@ def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
     assert client.put("/api/ai/answer-blocks", json={"enabled": False}).get_json() == {
         "answer_blocks_enabled": False
     }
-    assert cp.config.load()["ai"]["answer_blocks"] == {"enabled": False}
+    assert cp.config.load()["ai"]["answer_blocks"] == {"colormaps": True, "enabled": False}
     assert client.get("/api/experiments").get_json()["answer_blocks"] is False
 
 

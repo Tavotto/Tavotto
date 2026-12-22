@@ -314,6 +314,7 @@ describe('锚定框（role artist、引擎宣称可拖）', () => {
     const locked: PanelObject = { ...livePanel(), lockedGids: [anchoredEl.gid] }
     expect(inFigureMoveOf(locked, withInner, inner)).toBeNull()
     expect(startInFigureDrag(down(0, 0), locked, withInner, inner, layout)).toBe(false)
+    fire('pointerup', 0, 0)
     expect(inFigureMoveOf(livePanel(), withInner, inner)).not.toBeNull()
   })
 })
