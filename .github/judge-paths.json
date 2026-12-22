@@ -3,6 +3,9 @@
   "mode": "observe",
   "entries": [
     {"path": ".github/judge-paths.json", "why": "名单自己"},
+    {"path": "docs/rules/ci/post-merge-suite.md", "why": "合入后全套检查的规则"},
+    {"path": ".github/post-merge-suite.expected.json", "why": "合入后检查的应有格数清单：改小它缺格就认不出"},
+    {"path": "tests/test_post_merge_*", "why": "合入后检查的覆盖面、裁决与二分看护"},
     {"path": "scripts/ci/", "why": "两个 Gate 的判定器、docs-scope / release-note / CLA 判定、Guardian 与各门禁脚本"},
     {"path": ".github/workflows/", "why": "Gate 的 needs / --required、「取默认分支判定器」那一步本身都在 workflow 里"},
     {"path": ".github/actionlint.yaml", "why": "runner 标签闭集"},

@@ -141,6 +141,10 @@ def _e2e_invocations() -> list[tuple[str, int]]:
     """全仓 workflow 里会被执行的 `pnpm e2e` 调用点（文件名, 行号）。"""
     hits: list[tuple[str, int]] = []
     for wf in _workflows():
+        # 合入后全套检查是 ci.yml 那两条腿的生成镜像（同一 runner、同一命令，
+        # tests/test_post_merge_suite.py 逐步对拍），不是新的腿。
+        if wf.name == "post-merge-suite.yml":
+            continue
         for i, ln in enumerate(_code(wf.read_text(encoding="utf-8")).splitlines(), 1):
             if re.match(r"^\s*pnpm e2e\b", ln):
                 hits.append((wf.name, i))
