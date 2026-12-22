@@ -969,6 +969,7 @@
     "xscale": "X 軸尺度",
     "ylim": "Y 範圍",
     "yscale": "Y 軸尺度",
+    "zlim": "Z 範圍",
     "zorder": "堆疊順序",
     "loc_anchor": "錨點",
     "title": "標題"
