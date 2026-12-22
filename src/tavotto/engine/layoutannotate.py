@@ -645,6 +645,24 @@ def write_canvas(
 
     `before_write` 在锁里、落任何盘之前调一次，抛异常就什么都不写：`commit` 要重量子图（可能很久），期间用户停了任务的
     调用方在这里再查一次。"""
+
+    def build(doc: dict) -> None:
+        mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
+
+    return write_document(project, name, lay, build, before_write)
+
+
+def write_document(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    build: Callable[[dict], dict | None],
+    before_write: Callable[[], None] | None = None,
+) -> tuple[str, str]:
+    """`write_canvas` 的整份文档版本（版本时间线「恢复」要换整份项目 / 盖一张画布，ADR 0248 第 4 期）：
+
+    文档锁 → 再核修订号 → 读正文 → `build(doc)`（原地改，或回一份新文档替换）→ 校验 → **先**存撤销副本 → 原子替换排版。
+    回 `(新修订号, undo_token)`；撤销与标注 / 矢量编辑共用 `undo`。锁 / 撤销 / 冲突判据只有这一份。"""
     with doclock.document_lock(lay.path):
         source = _current_file(lay.path)
         try:
@@ -656,7 +674,9 @@ def write_canvas(
         if atomicio.revision_of(before) != lay.revision:
             raise LayoutError("layout_changed", revision=atomicio.revision_of(before))
         doc = documents.loads_document(before)
-        mutate(_canvas(doc, canvas_id))
+        replaced = build(doc)
+        if replaced is not None:
+            doc = replaced
         documents.validate_document(doc)
         data = atomicio.dumps_json(doc, indent=1)
         after = atomicio.revision_of(data)

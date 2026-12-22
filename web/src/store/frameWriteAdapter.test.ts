@@ -50,6 +50,7 @@ const status = () => useUiStore.getState().status
 
 beforeEach(async () => {
   useRenderStore.getState().clear()
+  useUiStore.getState().setStatus(null)
   await doc().switchDocument(oldProject(), 'frame-write-test')
   putPanel(panel())
 })
@@ -85,6 +86,41 @@ describe('/2 写入侧 F→S 适配', () => {
     expect(loc?.value).toEqual(toS(0.6, 0.4))
     const text = overridesOf().find((o) => o.gid === 'axes_0.title' && o.prop === 'text')
     expect(text?.value).toBe('A')
+  })
+
+  it('有精确帧但位置超出数据坐标定义域：单笔和整批都拒绝，不提示等待渲染', () => {
+    const p = panel()
+    putPanel(p)
+    seedExactRender(p, {
+      stem: 'chart', size_mm: [40, 30],
+      elements: [{
+        gid: 'note', role: 'text', label: 'note', bbox: [0.1, 0.2, 0.2, 0.1], editable: [], draggable: true,
+        drag_prop: 'pos_data', data_coordinates: {
+          x: [0, 1, 0, 1], y: [0.1, 1, 0.8, 0.2], xscale: 'linear',
+          yscale: { linthresh: 1, logstep: 1, positive_only: true },
+        },
+      }],
+    })
+    const before = overridesOf()
+    const outside = { gid: 'note', prop: 'pos_data', value: [0.5, 0.95] }
+    expect(setOverride('p1', outside.gid, outside.prop, outside.value)).toBe(false)
+    expect(overridesOf()).toBe(before)
+    expect(status()?.key).toBe('status.chartPositionInvalid')
+    useUiStore.getState().setStatus(null)
+    expect(setOverrides('p1', literal('批'), [
+      { gid: 'note', prop: 'fontsize', value: 12 }, outside,
+    ])).toBe(false)
+    expect(overridesOf()).toBe(before)
+    expect(status()?.key).toBe('status.chartPositionInvalid')
+    expect(setOverride('p1', 'note', 'pos_data', [0.5, 0.8])).toBe(true)
+    expect(overridesOf()[0].value).toEqual([0.5, 0.1])
+  })
+
+  it('没有精确帧时仍提示等待渲染，不能推断数据位置无效', () => {
+    const before = overridesOf()
+    expect(setOverride('p1', 'note', 'pos_data', [0.5, 0.8])).toBe(false)
+    expect(overridesOf()).toBe(before)
+    expect(status()?.key).toBe('status.chartFrameStale')
   })
 
   it('缺精确配对帧：整批拒绝、零写入、可见提示', () => {

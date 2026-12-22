@@ -884,7 +884,7 @@ describe('3D 图的 Z 刻度', () => {
     editable: z3dFields(),
   } as unknown as ManifestElement
 
-  const mount3d = async () => {
+  const mount3d = async (depth = zTicksEl) => {
     manifest = {
       rev: 1,
       size_mm: [101.6, 76.2],
@@ -892,7 +892,7 @@ describe('3D 图的 Z 刻度', () => {
         { ...axesEl, role: 'axes3d' },
         { ...xTicksEl, editable: z3dFields() },
         { ...yTicksEl, editable: z3dFields() },
-        zTicksEl,
+        depth,
       ],
     } as unknown as Manifest
     useRenderStore.getState().patch(renderKeyOf(panelOf()), {
@@ -930,6 +930,18 @@ describe('3D 图的 Z 刻度', () => {
     expect(
       Array.from(host.querySelectorAll('[data-tick-section]')).map((s) => s.getAttribute('data-tick-section')),
     ).toEqual(['marks', 'labels'])
+  })
+
+  it('保留固定细分的 Z 轴次刻度长度，不补一个不存在的开关', async () => {
+    await mount3d({ ...zTicksEl, editable: [
+      f('fontsize', 'number', 18), f('length', 'number', 8),
+      f('minor_length', 'number', 4, { min: 0, max: 12, step: 0.5, unit: 'pt' }),
+    ] })
+    await openFold('minor')
+    expect(host.querySelector('[data-prop="minor_visible"]')).toBeNull()
+    const inputs = host.querySelectorAll<HTMLInputElement>('input[data-inspector-prop="minor_length"]')
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0].value).toBe('4')
   })
 
   it('改 Z 的长度写到 zticks，不碰 xticks / yticks', async () => {

@@ -205,6 +205,7 @@ OPTIONAL_ENGINE_MODULES = (
     "specfix",
     "vecops",
     "vectoredit",
+    "versionhost",
 )
 
 
@@ -7988,15 +7989,7 @@ def layout_undo(target: str, layout: str, undo_token: str) -> dict:
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     # 撤销是 Agent / 用户自己要的，不是「桌面赢了」：这份排版上绑定会话记的「上次写了哪几条」作废，下一次读到的变化只当桌面改动
-    for sess in _SESSIONS.values():
-        b = getattr(sess, "binding", None)
-        if (
-            b
-            and b.get("layout") == layout
-            and b.get("written")
-            and Path(sess.project).resolve() == Path(project).resolve()
-        ):
-            sess.binding = {k: v for k, v in b.items() if k != "written"}
+    _forget_written_bindings(project, layout)
     return out
 
 
@@ -9977,6 +9970,225 @@ def fix_session(
         return fh.end(fix_id)
     except fh.FixError as exc:
         raise _fix_error(exc) from exc
+
+
+# ------------------------------- 版本时间线（ADR 0248 第 4 期） ---------------------------------
+# 只翻译：存 / 列 / 恢复的编排、两步确认的摘要与预览全在 `engine/versionhost`；存储与写入是桌面时间线同一份
+# （`engine/versiontimeline` + `engine/versionstore`），撤销副本与标注 / 矢量编辑同一套（`layoutannotate.write_document` / `undo`）。
+VERSION_MODES = ("save", "list", "restore")
+
+
+def versions_available() -> bool:
+    """`tavotto_versions` 出现在 tools/list 的条件：引擎带 `versionhost`、且排版读写能力齐全（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("versionhost")
+    return (
+        layout_annotate_available()
+        and mod is not None
+        and all(
+            hasattr(mod, n)
+            for n in (
+                "save",
+                "list_versions",
+                "plan_restore",
+                "restore",
+                "preview_reply",
+                "VersionHostError",
+            )
+        )
+    )
+
+
+def _require_versions():
+    if not versions_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里管理排版版本；升级 Tavotto 后新开会话再试。",
+            code="versions_unavailable",
+        )
+    return _optional_engine("versionhost")
+
+
+def _versions_error(exc, project_path: str, layout: str, version_id: object) -> BridgeError:
+    """`VersionHostError` / `TimelineError` 的码 → 桥错误（每个码在这里字面出现，`next` 登记在 `nextstep`）。"""
+    code = str(getattr(exc, "code", "") or "")
+    detail = dict(getattr(exc, "detail", {}) or {})
+    if code == "version_timeline_missing":
+        return BridgeError(
+            "这份排版还没有版本时间线（Tavotto 桌面从没保存过它）；请用户先在 Tavotto 里打开并保存一次这份排版。",
+            code="version_timeline_missing",
+        )
+    if code == "version_not_found":
+        return BridgeError(
+            "没有这个版本（id 不对或已被清理）；先用 mode=list 看现有的版本。",
+            code="version_not_found",
+        )
+    if code == "version_damaged":
+        return BridgeError(
+            "这个版本的内容读不出来（文件损坏），恢复不了；换一个版本。",
+            code="version_damaged",
+        )
+    if code == "version_unsupported":
+        return BridgeError(
+            "这个版本是这个 Tavotto 不认识的格式，恢复不了。", code="version_unsupported"
+        )
+    if code == "versions_unreadable":
+        return BridgeError(
+            "这份排版的版本历史现在读不出来（磁盘上的原件一个字节没动）；请用户在 Tavotto 里看一下版本时间线。",
+            code="versions_unreadable",
+        )
+    if code == "name_required":
+        return BridgeError("save 需要 name（给这一版起个名字）。", code="name_required")
+    if code == "restore_canvas_missing":
+        return BridgeError(
+            "这个版本记的画布已经不在了；要盖到哪一张画布由用户决定（detail.canvases 列着现有的）。",
+            code="restore_canvas_missing",
+            **detail,
+        )
+    if code == "restore_unrestorable":
+        return BridgeError(
+            "这个版本换不进当前的排版（内容通不过校验）；换一个版本。",
+            code="restore_unrestorable",
+            **detail,
+        )
+    if code == "bad_arguments":
+        return BridgeError("参数不对。", code="bad_arguments", **detail)
+    if code == "version_name_too_long":
+        return BridgeError(
+            str(detail.pop("message", "版本名字太长。")), code="version_name_too_long", **detail
+        )
+    if code == "named_budget_exceeded":
+        return BridgeError(
+            str(detail.pop("message", "命名版本占满了这份排版的时间线空间。")),
+            code="named_budget_exceeded",
+            **detail,
+        )
+    return BridgeError(f"版本工具出错: {code or 'unknown'}", code="bridge_error")
+
+
+def _forget_written_bindings(project: str, layout: str) -> None:
+    """排版被整份换掉（恢复 / 撤销）：这份排版上绑定会话记的「上次写了哪几条」作废，下一次读到的变化只当桌面改动（与 `layout_undo` 同一处理）。"""
+    for sess in _SESSIONS.values():
+        b = getattr(sess, "binding", None)
+        if (
+            b
+            and b.get("layout") == layout
+            and b.get("written")
+            and Path(sess.project).resolve() == Path(project).resolve()
+        ):
+            sess.binding = {k: v for k, v in b.items() if k != "written"}
+
+
+def versions(
+    *,
+    mode: object,
+    project_path: object,
+    layout: object,
+    name: object = None,
+    description: object = None,
+    version_id: object = None,
+    canvas_id: object = None,
+    limit: object = None,
+    kind: object = None,
+    base_revision: object = None,
+    echo_digest: object = None,
+    explicit_confirm: object = False,
+) -> dict:
+    """`tavotto_versions`：`mode = save | list | restore`（桌面 ⌘S 命名版本、版本时间线同一份存储）。
+
+    * `save`：把排版文件此刻的内容存成命名版本（`name` 必填）；
+    * `list`：版本清单（新到旧，`limit` / `kind` 可选）；
+    * `restore`：**两步确认**。不带 `explicit_confirm` 只回预览（`status=needs_confirmation`，没写）；用户同意后带
+      `version_id` + `base_revision` + `echo_digest` + `explicit_confirm=true` 再调才执行：先存「恢复前」，再换进那一版，回 `undo_token`。"""
+    vh = _require_versions()
+    la = require_layout_annotate()
+    if mode not in VERSION_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(VERSION_MODES)}。", code="bad_arguments")
+    if not isinstance(project_path, str) or not project_path.strip():
+        raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
+    if not isinstance(layout, str) or not layout.strip():
+        raise BridgeError("需要 layout（排版名）。", code="bad_arguments")
+    for key, val in (
+        ("name", name),
+        ("description", description),
+        ("version_id", version_id),
+        ("canvas_id", canvas_id),
+        ("kind", kind),
+        ("base_revision", base_revision),
+        ("echo_digest", echo_digest),
+    ):
+        if val is not None and not isinstance(val, str):
+            raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
+        raise BridgeError("limit 必须是正整数。", code="bad_arguments")
+    if not isinstance(explicit_confirm, bool):
+        raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+    project, _registry = _layout_project(project_path)
+    try:
+        if mode == "save":
+            return vh.save(
+                project, layout, name=name or "", description=description or "", canvas_id=canvas_id
+            )
+        if mode == "list":
+            return vh.list_versions(project, layout, limit=limit, kind=kind)
+        if not version_id:
+            raise BridgeError(
+                "restore 需要 version_id（mode=list 回的 id）。", code="bad_arguments"
+            )
+        if not explicit_confirm:
+            plan = vh.plan_restore(project, layout, version_id, canvas_id=canvas_id)
+            reply = vh.preview_reply(plan, layout)
+            reply["confirm_with"] = {
+                "mode": "restore",
+                "project_path": project_path,
+                "layout": layout,
+                "version_id": version_id,
+                "base_revision": plan["base_revision"],
+                "echo_digest": plan["echo_digest"],
+                **({"canvas_id": plan["canvas_id"]} if plan.get("canvas_id") else {}),
+                "explicit_confirm": True,
+            }
+            return reply
+        if not base_revision or not echo_digest:
+            raise BridgeError(
+                "确认恢复要带预览回的 base_revision 与 echo_digest（先不带 explicit_confirm 调一次看预览）。",
+                code="bad_arguments",
+            )
+        out = vh.restore(
+            project,
+            layout,
+            version_id,
+            base_revision=base_revision,
+            echo_digest=echo_digest,
+            canvas_id=canvas_id,
+        )
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+        return out
+    except la.LayoutError as exc:
+        extra: dict = {}
+        if mode == "restore" and exc.code in ("layout_changed", "echo_mismatch"):
+            # 预览之后排版或要恢复的内容变了：重新出预览，让用户看过新的再确认
+            from . import nextstep
+
+            extra["next"] = nextstep.tool_step(
+                "tavotto_versions",
+                {
+                    "mode": "restore",
+                    "project_path": project_path,
+                    "layout": layout,
+                    "version_id": version_id,
+                },
+                "排版或预览已变化：重新出预览，让用户看过新的再确认。",
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except vh.VersionHostError as exc:
+        raise _versions_error(exc, project_path, layout, version_id) from exc
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------

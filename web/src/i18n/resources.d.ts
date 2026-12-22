@@ -1630,14 +1630,14 @@ export default interface Resources {
     },
     "colorField": {
       "documentColors": "排版里的颜色",
-      "figureColors": "图内配色",
+      "figureColors": "图内颜色",
       "hex": "{{label}}：色号",
       "none": "无",
       "open": "{{label}}：选色",
-      "palette": "配色",
+      "palette": "选择配色方案",
       "picker": "{{label}}：取色盘",
       "recent": "最近使用",
-      "recommended": "推荐配色",
+      "recommended": "推荐颜色",
       "recommendedTip": "Okabe-Ito 色盲友好配色，科研图常用",
       "recommendedTipJournal": "{{journal}} 没有规定配色；这是 Okabe-Ito 色盲友好配色",
       "system": "系统取色器…"
@@ -6931,6 +6931,7 @@ export default interface Resources {
       "selectScalePartnerShort": "选中",
       "setAxesHeight": "修改子图高度",
       "setAxesWidth": "修改子图宽度",
+      "sharedDepthStyle": "编辑两根 Z 轴共用的刻度样式",
       "sizeHead": "子图尺寸",
       "sourceAdvanced": "源文件",
       "techDetails": "技术详情",
@@ -6957,6 +6958,7 @@ export default interface Resources {
       "colorbarAxes": "色条轴",
       "colourbarTickLabels": "色条刻度 “{{value}}”",
       "copyOf": "{{name}} 的副本",
+      "errorBand": "误差带 {{value}}",
       "errorbar": "误差棒 {{value}}",
       "figure": "整张图",
       "fillArea": "填充区域 {{value}}",
@@ -6999,6 +7001,14 @@ export default interface Resources {
       "aspect": {
         "auto": "自动",
         "equal": "等比"
+      },
+      "bar_shape": {
+        "box": "长方柱",
+        "cone": "圆锥",
+        "cylinder": "圆柱",
+        "partial_cone": "截圆锥",
+        "partial_pyramid": "截棱锥",
+        "pyramid": "棱锥"
       },
       "bbox_centering": {
         "glyph": "按字形居中",
@@ -7465,6 +7475,7 @@ export default interface Resources {
       "axline_color": "轴线颜色",
       "axline_width": "轴线线宽",
       "azim": "方位角",
+      "bar_shape": "柱体形状",
       "bar_thickness": "横向柱厚度",
       "bar_width": "柱宽",
       "bbox_alpha": "背景不透明度",
@@ -8391,6 +8402,7 @@ export default interface Resources {
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
       "cannotRun": "「{{name}}」的文件名首尾有空格，暂时不能直接运行。",
+      "combinedNotices": "{{first}} {{next}}",
       "importFailed": "「{{name}}」没能放进画布。{{reason}}",
       "importFailedMany_other": "有 {{count}} 个文件没能放进画布。",
       "noPath": "请在接下来的窗口里再选一次「{{name}}」。",
@@ -8465,6 +8477,7 @@ export default interface Resources {
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
       "colorbarNode": "色条区域节点",
+      "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
       "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
@@ -8472,13 +8485,19 @@ export default interface Resources {
       "data": "数据（CSV / TSV）",
       "dataFallback": "数据或校准信息有误，请检查后重试。",
       "dataPlaceholder": "直接从 Excel 或 CSV 粘贴，第一行是列名",
+      "depthFromComment": "{{column}} · 注释",
+      "depthFromLabel": "{{column}} · 长名称",
+      "depthFromParameter": "{{column}} · 用户参数",
+      "depthFromUnit": "{{column}} · 单位",
       "errorColumn": "误差列",
       "fileLabel": "来源文件",
+      "fillVectorHead": "填充第 {{index}} 个数据系列的箭头",
       "firstPosition": "参考位置 1（轴比例）",
       "firstValue": "参考数值 1",
       "generating": "正在计算…",
       "gridData": "网格数据（每行一行数值）",
       "kind": {
+        "band": "区间带",
         "bar": "柱图",
         "errorbar": "误差棒",
         "image": "热图 / 网格",
@@ -8508,7 +8527,11 @@ export default interface Resources {
       "nodesLabel": "节点数",
       "numeric": "数值轴",
       "original": "原图",
+      "otherBoundary": "另一条 Y 边界",
       "otherMarks": "其他图元",
+      "panelBindings": "各面板使用的数据列",
+      "panelColumns": "面板 {{panel}} · {{columns}}",
+      "panelInspector": "在画布上选中坐标轴、曲线或图例即可编辑。",
       "pasteFirst": "先粘贴数据",
       "pickColumn": "选一列",
       "preview": "预览效果",
@@ -8545,6 +8568,9 @@ export default interface Resources {
       },
       "title": "用数据重算这张图",
       "to": "到",
+      "worksheetColumns": "工作表列名与单位",
+      "worksheetDepth": "曲线深度（Z）",
+      "worksheetHeaders": "工作表列信息",
       "xColumn": "X 列",
       "xKind": "X 轴类型",
       "yColumn": "Y 列"
@@ -9730,6 +9756,7 @@ export default interface Resources {
         "noFigureCopied": "这个脚本只输出了图片文件、没有画图，可以直接打开输出的图片",
         "notRegistered": "图没能登记",
         "offline": "连接断了，正在重连…",
+        "originConfirmNamed_other": "运行前请确认 {{names}} 的安装包名",
         "originConfirm_other": "有 {{count}} 个库要你确认包名",
         "originUnknown_other": "有 {{count}} 个库的来源暂时无法确定",
         "preparing": "正在安装…",
@@ -9752,7 +9779,7 @@ export default interface Resources {
         "btn": {
           "back": "返回修改",
           "confirmInstall": "确认并安装",
-          "review": "核对包名"
+          "review": "下一步"
         },
         "coverage": {
           "environment_not_checked": "这套 Python 还没检查过。",
@@ -9774,8 +9801,9 @@ export default interface Resources {
         },
         "dialog": {
           "confirmUnverified_other": "这 {{count}} 个包是你指定的，未经可信来源核实；确认后才会安装。",
-          "heading": "确认包名",
-          "names": "请确认下面的库该装哪个包，也可以改成你要的。",
+          "heading": "确认安装包名",
+          "headingConfirm": "确认安装来源",
+          "names": "请确认要安装的包名，可以修改；下一步确认后才开始安装。",
           "noDisclosure": "没能读到这些包的来源说明，所以先不安装。",
           "nothing": "现在没有需要你确认的包名。",
           "placeholder": "包名，可加版本，如 name>=1.0"
@@ -9804,6 +9832,7 @@ export default interface Resources {
         },
         "unavailable": "暂时读不到包名信息，请稍后再试。"
       },
+      "originNamesSep": "、",
       "pill": {
         "pending": "待准备",
         "pendingMany_other": "{{count}} 个绘图脚本待准备"
@@ -10254,6 +10283,8 @@ export default interface Resources {
       "editAlone": "单独编辑",
       "editAloneItem": "单独编辑这张图",
       "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
+      "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
+      "emptyDataTitle": "从左侧选择一份数据，开始绘图",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
       "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
@@ -10288,6 +10319,7 @@ export default interface Resources {
       "blockedGroupsAll": "组内有锁定对象，先解锁才能移动整组",
       "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
       "chartFrameStale": "这张计算图表的配对渲染还没就绪，刚才的修改没有写入；等渲染完成后重试。",
+      "chartPositionInvalid": "这个位置无法换算成数据坐标。本次修改未应用，请换个位置。",
       "clipMade": "已建立剪切蒙版",
       "clipNeedPathOnTop": "最上面的对象要是路径或封闭形状，才能当剪切蒙版",
       "clipNeedTwo": "至少选中 2 个对象才能建立剪切蒙版",
