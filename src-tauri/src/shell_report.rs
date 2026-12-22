@@ -572,7 +572,7 @@ struct Resp {
 
 /// reqwest 走 `rustls-no-provider`：没有人装过加密提供者时 `Client::build` 会 panic。updater 插件只在它自己建 client 时才装，
 /// 用户可能还没点过「检查修复版本」就点「发送」，所以这里自己确保一次（已装则不动）。
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }

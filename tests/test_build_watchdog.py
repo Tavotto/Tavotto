@@ -252,6 +252,30 @@ def test_workerd_gets_the_same_predicate(monkeypatch, tmp_path):
     assert render["idle_timeout"] is None
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [({"queue_wait_ms": 1234.5}, 1234.5), ({}, None), ({"queue_wait_ms": True}, None)],
+    ids=["workerd 自报", "旧 workerd 没报", "不是数"],
+)
+def test_the_queue_time_workerd_reports_reaches_the_timings(monkeypatch, tmp_path, reply, expected):
+    """排队发生在 Rust 侧，它报了就用它的；没报才退回 Python 侧那段（本进程不排队，接近 0）。"""
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
+
+    class _Client(_FakeClient):
+        def call(self, op, **kw):
+            return {**super().call(op, **kw), **reply}
+
+    w = pool.WorkerdWorker("fig.py", str(tmp_path), "main", client=_Client())
+    w.ensure_built()
+    got = w.override("Fig1", [])["timings"]["queue_wait_ms"]
+    if expected is None:
+        assert isinstance(got, float) and got < 1000
+    else:
+        assert got == expected
+
+
 def test_the_supervisor_request_carries_the_idle_field(monkeypatch):
     """`idle_timeout_ms` 要真的进到发给 workerd 的那条请求里。"""
     from tavotto.engine import workerd_client

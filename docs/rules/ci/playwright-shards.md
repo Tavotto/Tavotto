@@ -28,7 +28,7 @@ order: 60
   **为什么 chromium 用原生 `--shard` 而不是文件清单**：新增 spec 不需要人工维护清单；`workers: 1` + `fullyParallel: false` 下分组 == 文件，
   原生按文件顺序、按条数等分（2026-10-19 实测 151 条 / 32 文件 与 141 条 / 43 文件；用 run 39235718807 的逐条耗时累加约 23.4 / 20.0 分钟）。
   代价是按条数等分不看时长，随 spec 增减两半会慢慢偏；偏到某半 e2e 逼近 30 分钟再重估。
-  两条 Playwright 步都有 **step 级** `timeout-minutes`（45 / 35，job 级 60 / 45 不动；posix-e2e 单 worker 约 19.7 分钟、209 条，20 分钟上限在 run 36734896556 上误杀过，所以放到 35；
+  两条 Playwright 步都有 **step 级** `timeout-minutes`（45 / 35，job 级 60 / 65；**装依赖不算在里面**，另有自己的时限，见 `build-reuse-and-caches.md` 末条；posix-e2e 的 job 级 2026-12-22 由 45 放到 65 只为装得下各步最坏和；posix-e2e 单 worker 约 19.7 分钟、209 条，20 分钟上限在 run 36734896556 上误杀过，所以放到 35；
   windows chromium 一个 project 单片曾 27.4–49 分钟，30 分钟上限在 PR #828 / #833 上误杀过，所以放到 45——拆成两半后各约 20–23 分钟，上限刻意不动）：job 级硬杀时 step
   停在 in_progress、`if: failure()` 的收集步骤不跑、日志 blob 与 artifact 都没有（PR #373 attempt 1 实测），step 级超时把挂起变成带日志的失败。
   回退：删 matrix 里的片 3、把片 1 的 `projects` 改回 `--project=chromium`、`others` 各改回整 project 形状（自验与合同测试都认）；撤掉前先别让别处依赖 `(3)` 这个 check 名。

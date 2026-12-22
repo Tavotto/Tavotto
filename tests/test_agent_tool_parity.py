@@ -49,9 +49,67 @@ _HOST_GATE_FUNCS = {
     "data_figure": "data_figure_available",
     "fix_host": "fix_host_available",
     "versions": "versions_available",
+    "project_journal": "project_journal_available",
     "convert_host": "convert_host_available",
     "data_prepare": "data_prepare_available",
 }
+
+
+#: 全部宿主工具，一行一个、按字母序；行尾是引入它的 ADR 0248 期号（没写的是第 0 期清点时已有）。
+#: 不写总数：总数是所有新工具 PR 都要改的同一行，合入一个其余全冲突，而且一增一减查不出来。
+HOST_TOOLS = (
+    "tavotto_apply_overrides",
+    "tavotto_close_session",
+    "tavotto_convert",  # 第 3 期
+    "tavotto_data_commit",
+    "tavotto_data_inspect",
+    "tavotto_data_layout",  # ADR 0249 第 3 期
+    "tavotto_data_prepare",  # 第 7 期
+    "tavotto_data_propose",
+    "tavotto_export",
+    "tavotto_fix",  # 第 2 期
+    "tavotto_fix_to_journal",
+    "tavotto_get_journal_facts",
+    "tavotto_guide",
+    "tavotto_health",
+    "tavotto_layout_annotate_apply",
+    "tavotto_layout_annotate_plan",
+    "tavotto_layout_annotate_undo",
+    "tavotto_layout_arrange_apply",
+    "tavotto_layout_arrange_plan",
+    "tavotto_layout_edit_apply",
+    "tavotto_layout_edit_plan",
+    "tavotto_layout_export",  # 第 1 期
+    "tavotto_layout_preflight",  # 第 1 期
+    "tavotto_layout_render",
+    "tavotto_layout_scene",
+    "tavotto_layout_story",
+    "tavotto_list_journals",
+    "tavotto_make_journal_ready",
+    "tavotto_mechanism_catalog",
+    "tavotto_normalize_figure",
+    "tavotto_open_figure",
+    "tavotto_preflight",
+    "tavotto_project_journal",  # 第 6 期
+    "tavotto_reference_attach",
+    "tavotto_reference_finish",
+    "tavotto_reference_outline",
+    "tavotto_refresh_project",
+    "tavotto_reply_review",
+    "tavotto_report_journal_issue",
+    "tavotto_resolve_review",
+    "tavotto_review_feedback",
+    "tavotto_run_settings_apply",
+    "tavotto_run_settings_plan",
+    "tavotto_run_settings_undo",
+    "tavotto_session_state",
+    "tavotto_share_review",
+    "tavotto_suggest_apply",
+    "tavotto_suggest_plan",
+    "tavotto_suggest_status",
+    "tavotto_verify_replay",
+    "tavotto_versions",  # 第 4 期
+)
 
 
 def _set_gates(monkeypatch, on: bool, only: str | None = None) -> None:
@@ -152,12 +210,13 @@ def test_fix_convert_mode_tool_matches_the_catalog():
     )
 
 
-def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 50（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1 + ADR 0249 第 3 期 tavotto_data_layout 1 + ADR 0248 第 7 期 tavotto_data_prepare 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
-    assert len(C.specs(C.HOST)) == 50
+def test_catalog_inventory_is_the_documented_one():
+    """宿主工具逐名写死；内置各任务只记个数（逐名对拍见上面的 `_assert_same`）。加工具 = 按字母序插一行。"""
+    assert list(HOST_TOOLS) == sorted(set(HOST_TOOLS)), "HOST_TOOLS 要按字母序、不重名"
+    _assert_same("宿主清单", list(HOST_TOOLS), [s.wire_name for s in C.specs(C.HOST)])
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
-        "figure_edit": 6,
+        "figure_edit": 21,
         "convert_to_editable": 8,
         "data_figure_chat": 3,
         "data_prepare": 11,

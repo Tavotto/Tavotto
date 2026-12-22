@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,7 +69,8 @@ def _directory(path: Path, *, create: bool) -> None:
         _invalid("unsafe chart source directory")
 
 
-def _root(storage_root: Path, *, create: bool) -> Path:
+def source_directory(storage_root: Path, *, create: bool) -> Path:
+    """Guard the shared directory for immutable inputs of panels in this project."""
     requested = Path(storage_root).expanduser().absolute()
     if ".." in requested.parts:
         _invalid("unsafe chart source storage root")
@@ -83,11 +85,17 @@ def _root(storage_root: Path, *, create: bool) -> Path:
     return sources
 
 
+def origin_source_path(storage_root: Path, digest: str, *, create: bool = False) -> Path:
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        _invalid("invalid Origin project digest")
+    return source_directory(storage_root, create=create) / (digest + ".opju")
+
+
 def source_path(storage_root: Path, reference: dict) -> Path:
     """派生唯一摘要路径；不创建目录，也不以 sourceId 当文件路径。"""
     ref = _reference(reference)
     try:
-        return _root(storage_root, create=False) / (ref["bytesSha256"] + ".svg")
+        return source_directory(storage_root, create=False) / (ref["bytesSha256"] + ".svg")
     except OSError as exc:
         raise DocumentAssetError(
             "chart_source_mismatch", "chart source storage unavailable"
@@ -178,7 +186,7 @@ def freeze_source(
         scene_digest=scene_digest,
     )
     try:
-        path = _root(storage_root, create=True) / (ref["bytesSha256"] + ".svg")
+        path = source_directory(storage_root, create=True) / (ref["bytesSha256"] + ".svg")
         atomicio.write_bytes_if_absent(path, input_svg)
     except FileExistsError:
         # An identical writer may have won; an already corrupt blob is never repaired
