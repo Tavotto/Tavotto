@@ -886,8 +886,8 @@
       "useSub": "使用 {{name}} 分析"
     },
     "ai": {
-      "thinking": "AI 正在分析資料，稍後會建議更合適的圖表",
-      "scripting": "AI 正在撰寫並執行分析指令碼；完成後，圖表會顯示在這裡",
+      "thinking": "AI 正在分析資料…",
+      "scripting": "AI 正在撰寫並執行分析指令碼…",
       "applied": "已根據 AI 的分析調整圖表",
       "confirmed": "AI 已核對資料，目前的圖表適用"
     },

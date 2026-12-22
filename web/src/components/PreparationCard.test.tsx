@@ -1680,7 +1680,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(evidence?.textContent).toContain('report-b.xlsx')
       expect(evidence?.textContent).toContain('report-a.xlsx')
       expect(evidence?.textContent).toContain('可能包含输入')
-      expect(evidence?.textContent).toContain('不能证明')
+      expect(evidence?.textContent).toContain('不代表')
       expect(evidence?.textContent).toContain('仅显示部分')
     })
 
@@ -1706,7 +1706,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       const primary = () => foreignCard()?.querySelector('[data-convert-adopt]') as HTMLButtonElement
       const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click())
 
-      it('每个状态一个词；无法比较的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
+      it('每个状态一个词；无法比较的原因放 title；那句“不代表都已保留”放清单的 title，不占一行', async () => {
         await ready([
           { name: 'a.csv', line: 1, state: 'match' },
           { name: 'b.csv', line: 2, state: 'differs', diff_count: 1, diffs: [{ row: 2, col: 1 }] },
@@ -1726,8 +1726,8 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         expect(state('f.rds').title).toBe('这种格式无法比较')
         expect(state('g.csv').title).toBe('文件太大没比')
         const block = foreignCard()?.querySelector('[data-convert-output-evidence]') as HTMLElement
-        expect(block.title).toContain('不能证明')
-        expect(block.textContent).not.toContain('不能证明')
+        expect(block.title).toContain('不代表')
+        expect(block.textContent).not.toContain('不代表')
         expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toContain('没有运行 R / MATLAB')
       })
 
@@ -1793,7 +1793,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       it('没有 files（动态路径 / 老后端）：退回旧的几行说明，不出清单', async () => {
         await ready([])
         expect(foreignCard()?.querySelector('[data-convert-files]')).toBeNull()
-        expect(foreignCard()?.querySelector('[data-convert-output-evidence]')?.textContent).toContain('不能证明')
+        expect(foreignCard()?.querySelector('[data-convert-output-evidence]')?.textContent).toContain('不代表')
         expect(primary().textContent).toBe('采用新版本')
       })
     })

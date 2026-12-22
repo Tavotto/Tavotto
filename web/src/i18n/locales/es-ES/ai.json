@@ -916,8 +916,8 @@
       "useSub": "Analizar con {{name}}"
     },
     "ai": {
-      "thinking": "La IA está analizando los datos y en breve sugerirá un gráfico más adecuado",
-      "scripting": "La IA está escribiendo y ejecutando un script de análisis; el gráfico aparecerá aquí cuando termine",
+      "thinking": "La IA está analizando los datos…",
+      "scripting": "La IA está escribiendo y ejecutando un script de análisis…",
       "applied": "Se ajustó el gráfico según el análisis de la IA",
       "confirmed": "La IA comprobó los datos; este gráfico es adecuado"
     },

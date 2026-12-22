@@ -115,10 +115,7 @@ export function GroupPage({
         <Section plainTitle title={gt('colorSourceTitle')}>
           <p className="text-xs leading-relaxed text-ink-3">
             {mappable
-              ? gt('colorSourceFrom', {
-                  colorbar: engineLabel(colorbar.label),
-                  source: engineLabel(mappable.label),
-                })
+              ? gt('colorSourceFrom', { source: engineLabel(mappable.label) })
               : gt('colorSourceUnknown', { colorbar: engineLabel(colorbar.label) })}
           </p>
           {mappable && (
@@ -144,10 +141,7 @@ export function GroupPage({
         ) : !layout ? (
           <p className="text-xs leading-relaxed text-ink-3">{gt('layoutSyncing')}</p>
         ) : (
-          <>
-            <ScaleField panel={panel} group={layout} />
-            <p className="mt-2 text-xs leading-relaxed text-ink-3">{gt('layoutHint')}</p>
-          </>
+          <ScaleField panel={panel} group={layout} />
         )}
       </Section>
     </div>

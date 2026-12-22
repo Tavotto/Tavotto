@@ -920,9 +920,8 @@ export function SourceSection({
 }
 
 /**
- * runtime 面板（ADR 0013）的「源文件」区：**不是隐藏写回按钮就完事**——
- * 用户来这里就是找写回的，必须解释为什么没有（没有原始图文件），并给出
- * 它真正支持的动作（重新运行）。写回的硬拒绝在后端
+ * runtime 面板（ADR 0013）的「源文件」区：没有原始图文件，所以不给写回，
+ * 只给它真正支持的动作（重新运行）。写回的硬拒绝在后端
  * （runtime_asset_has_no_original_artifact），这里的缺席只是礼貌；
  * 「写回成功」在这条路径上结构性不可能出现。
  */
@@ -933,7 +932,6 @@ function RuntimeSourceArea({ panel }: { panel: PanelObject }) {
   const busy = !!run && isBusyPhase(run.phase)
   return (
     <div className="flex flex-col gap-1.5">
-      <Notice>{translate('assets.runtimeNoFile', { ns: 'workspace' })}</Notice>
       <div className="flex items-center gap-1.5">
         <MiddleEllipsis text={script} kind="path" className="flex-1 font-mono text-xs text-ink-3" />
         <Button

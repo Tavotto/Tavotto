@@ -1212,7 +1212,10 @@ function ConvertCompare({ entry, files }: { entry: NonNullable<ReturnType<typeof
           {outputEvidence.source_truncated || outputEvidence.attempts_truncated ? (
             <p>{pt('convert.outputEvidenceTruncated')}</p>
           ) : null}
-          <p>{pt('convert.outputEvidenceLimits')}</p>
+          <Details>
+            <Summary className="w-fit text-ink-3 hover:text-ink-2">{pt('card.details')}</Summary>
+            <p className="mt-1 text-ink-3">{pt('convert.outputEvidenceLimits')}</p>
+          </Details>
         </div>
       ) : st?.source_language && st.source_language !== 'python' ? (
         <p data-convert-output-evidence className="text-sm text-ink-2">{pt('convert.outputEvidence')}</p>

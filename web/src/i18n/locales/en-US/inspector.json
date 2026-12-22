@@ -177,7 +177,7 @@
     "rulers": "Rulers",
     "safeArea": "Safe margin",
     "safeAreaOff": "Off",
-    "safeAreaTip": "A reference frame on the canvas. It never crops or affects the export.",
+    "safeAreaTip": "For reference only; doesn’t affect the export",
     "show": "Show",
     "snap": "Auto-align",
     "snapEnable": "Enable snapping",
@@ -272,12 +272,11 @@
     }
   },
   "element": {
-    "absentAppearance": "This element comes from the script; editing it here isn’t supported in this version.",
+    "absentAppearance": "Editing this element’s appearance here isn’t supported yet.",
     "advanced": "Advanced",
     "alignBaseline": "Reference",
     "alignBaselineSize": "Size reference",
     "alignHdist": "Distribute horizontally (needs 3+)",
-    "alignHint": "Only changes the layout inside the figure; the figure keeps its size on the canvas.",
     "alignHintAnnotations": "Selected canvas annotations move onto the same baseline; their position changes on the canvas.",
     "alignInvalid": "An element in the selection has invalid geometry. Alignment canceled.",
     "alignNoop": "These elements are already aligned.",
@@ -344,7 +343,7 @@
     "hatchFollowEdge": "Follow the edge",
     "hiddenElements_one": "Hidden elements ({{count}})",
     "hint": {
-      "scatterSize": "pt² is an area, not a diameter; doubling the value makes each dot about 1.4× wider."
+      "scatterSize": "The value is an area (pt²); doubling it makes dots about 1.4× wider."
     },
     "hiddenElements_other": "Hidden elements ({{count}})",
     "invert": "Invert",
@@ -398,8 +397,8 @@
     "setAxesWidth": "Change axes width",
     "sourceAdvanced": "Source file",
     "techDetails": "Technical details",
-    "textBatchHintMixed_one": "Different element kinds: only shared text styles are listed.",
-    "textBatchHintMixed_other": "Different element kinds: only shared text styles are listed.",
+    "textBatchHintMixed_one": "Only shared styles are listed.",
+    "textBatchHintMixed_other": "Only shared styles are listed.",
     "textBatchTitle_one": "Shared style of {{count}} text element",
     "textBatchTitle_other": "Shared style of {{count}} text elements",
     "traceback": "Error details",
@@ -751,10 +750,9 @@
   "lock": "Lock",
   "locked": "Locked",
   "modelGroup": {
-    "colorSourceFrom": "The {{colorbar}}'s colormap and range come from “{{source}}”. The group only holds structure and layout — change colors on the colorbar or the image.",
+    "colorSourceFrom": "Colormap and range come from “{{source}}”.",
     "colorSourceTitle": "Color source",
     "colorSourceUnknown": "The {{colorbar}}'s color source isn't an element in the figure. The group only holds structure and layout.",
-    "layoutHint": "Drag any member to move the whole group; drag the group frame's handles to scale it. Subplots and colorbar keep their relative positions.",
     "layoutLocked": "Some members are positioned automatically by matplotlib, so the group can't be moved or scaled as a whole.",
     "layoutSyncing": "Syncing the figure layout — group scaling will be available in a moment.",
     "memberSeparator": ", ",

@@ -459,7 +459,7 @@ describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定�
     expect(combo().textContent).toBe('这张画布跟随投稿用')
   })
 
-  it('已脱离（撤销过样式修改）：选择器写「已脱离「X」」、提示换成脱离那一句；选回那套样式恢复跟随', async () => {
+  it('已脱离（撤销过样式修改）：选择器写「已脱离「X」」、title 换成脱离那一句；选回那套样式恢复跟随', async () => {
     await seed()
     useSelectionStore.getState().clear()
     await mount()
@@ -469,7 +469,8 @@ describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定�
     })
     const combo = () => container.querySelector('[data-style-apply] [role="combobox"]')!
     expect(combo().textContent).toBe('已脱离「投稿用」')
-    expect(container.querySelector('[data-style-bind-hint]')?.textContent).toBe('这张画布不再跟随样式；重新选中它即恢复。')
+    // 脱离那一句只在选择器的 title 里，不另占一行
+    expect(combo().getAttribute('title')).toBe('这张画布不再跟随样式；重新选中它即恢复。')
     await act(async () => bindCanvasStyle('s1'))
     expect(s().doc.style?.detached).toBeUndefined()
     expect(combo().textContent).toBe('这张画布跟随投稿用')

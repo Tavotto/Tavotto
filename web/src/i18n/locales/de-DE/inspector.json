@@ -177,7 +177,7 @@
     "rulers": "Lineale",
     "safeArea": "Sicherheitsabstand",
     "safeAreaOff": "Aus",
-    "safeAreaTip": "Ein Hilfsrahmen auf der Zeichenfläche. Er beschneidet nichts und wirkt sich nicht auf den Export aus.",
+    "safeAreaTip": "Nur zur Orientierung; ohne Einfluss auf den Export",
     "show": "Einblenden",
     "snap": "Automatisch ausrichten",
     "snapEnable": "Einrasten aktivieren",
@@ -272,12 +272,11 @@
     }
   },
   "element": {
-    "absentAppearance": "Dieses Element stammt aus dem Skript und kann in dieser Version hier nicht bearbeitet werden.",
+    "absentAppearance": "Das Aussehen dieses Elements kann hier noch nicht bearbeitet werden.",
     "advanced": "Erweitert",
     "alignBaseline": "Bezug",
     "alignBaselineSize": "Größenbezug",
     "alignHdist": "Horizontal verteilen (mind. 3)",
-    "alignHint": "Ändert nur die Anordnung innerhalb der Abbildung; ihre Größe auf der Zeichenfläche bleibt unverändert.",
     "alignHintAnnotations": "Ausgewählte Beschriftungen der Zeichenfläche werden auf dieselbe Grundlinie gesetzt; ihre Position auf der Zeichenfläche ändert sich.",
     "alignInvalid": "Ein Element in der Auswahl hat eine ungültige Geometrie. Das Ausrichten wurde abgebrochen.",
     "alignNoop": "Diese Elemente sind bereits ausgerichtet.",
@@ -345,7 +344,7 @@
     "hiddenElements_one": "Ausgeblendete Elemente ({{count}})",
     "hiddenElements_other": "Ausgeblendete Elemente ({{count}})",
     "hint": {
-      "scatterSize": "pt² ist eine Fläche, kein Durchmesser: Bei doppeltem Wert wird jeder Punkt etwa 1,4-mal so breit."
+      "scatterSize": "Der Wert ist eine Fläche (pt²); bei Verdopplung werden die Punkte etwa 1,4-mal so breit."
     },
     "invert": "Umkehren",
     "invertAria": "Achsen umkehren",
@@ -398,8 +397,8 @@
     "setAxesWidth": "Breite des Teildiagramms ändern",
     "sourceAdvanced": "Quelldatei",
     "techDetails": "Technische Details",
-    "textBatchHintMixed_one": "Unterschiedliche Elementarten: Nur gemeinsame Textstile werden angezeigt.",
-    "textBatchHintMixed_other": "Unterschiedliche Elementarten: Nur gemeinsame Textstile werden angezeigt.",
+    "textBatchHintMixed_one": "Nur gemeinsame Stile werden angezeigt.",
+    "textBatchHintMixed_other": "Nur gemeinsame Stile werden angezeigt.",
     "textBatchTitle_one": "Gemeinsamer Stil von {{count}} Textelement",
     "textBatchTitle_other": "Gemeinsamer Stil von {{count}} Textelementen",
     "traceback": "Fehlerdetails",
@@ -741,10 +740,9 @@
   "lock": "Sperren",
   "locked": "Gesperrt",
   "modelGroup": {
-    "colorSourceFrom": "Colormap und Wertebereich von {{colorbar}} stammen aus „{{source}}“. Die Gruppe legt nur Zugehörigkeit und Anordnung fest – Farben ändern Sie am Farbbalken oder am Bild.",
+    "colorSourceFrom": "Colormap und Wertebereich stammen aus „{{source}}“.",
     "colorSourceTitle": "Farbquelle",
     "colorSourceUnknown": "Die Farbquelle von {{colorbar}} ist kein Element der Abbildung. Die Gruppe legt nur Zugehörigkeit und Anordnung fest.",
-    "layoutHint": "Ziehen Sie ein beliebiges Mitglied, um die ganze Gruppe zu verschieben, oder die Griffe des Gruppenrahmens, um sie zu skalieren. Teildiagramme und Farbbalken behalten ihre relative Lage.",
     "layoutLocked": "Einige Mitglieder werden von matplotlib automatisch positioniert, daher kann die Gruppe nicht als Ganzes verschoben oder skaliert werden.",
     "layoutSyncing": "Die Anordnung in der Abbildung wird synchronisiert – das Skalieren der Gruppe ist gleich verfügbar.",
     "memberSeparator": ", ",

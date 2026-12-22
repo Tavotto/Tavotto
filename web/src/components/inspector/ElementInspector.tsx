@@ -3197,9 +3197,11 @@ function AlignSection({
         })}
       </div>
       {group && <ScaleField panel={panel} group={group} />}
-      <p className="mt-2 text-xs leading-relaxed text-ink-3">
-        {syncing ? el('alignSyncing') : el(hasAnnotations ? 'alignHintAnnotations' : 'alignHint')}
-      </p>
+      {(syncing || hasAnnotations) && (
+        <p className="mt-2 text-xs leading-relaxed text-ink-3">
+          {syncing ? el('alignSyncing') : el('alignHintAnnotations')}
+        </p>
+      )}
       <ul className="mt-2 flex flex-col gap-0.5">
         {items.map((it, i) => (
           <li key={it.key} className="flex items-center gap-1.5 text-xs text-ink-2">

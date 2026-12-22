@@ -902,8 +902,8 @@
       "useSub": "Analyze with {{name}}"
     },
     "ai": {
-      "thinking": "The AI is analyzing the data and will suggest a better chart shortly",
-      "scripting": "The AI is writing and running an analysis script; the chart will appear here when it finishes",
+      "thinking": "The AI is analyzing the data…",
+      "scripting": "The AI is writing and running an analysis script…",
       "applied": "Chart adjusted based on the AI’s analysis",
       "confirmed": "The AI checked the data; this chart fits"
     },

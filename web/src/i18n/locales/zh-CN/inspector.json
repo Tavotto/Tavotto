@@ -172,7 +172,7 @@
     "rulers": "标尺",
     "safeArea": "安全边距",
     "safeAreaOff": "关闭",
-    "safeAreaTip": "只是画布上的参考框，不裁剪也不影响导出",
+    "safeAreaTip": "仅作参考，不影响导出",
     "show": "显示",
     "snap": "自动对齐",
     "snapEnable": "启用吸附",
@@ -266,12 +266,11 @@
     }
   },
   "element": {
-    "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
+    "absentAppearance": "此元素的外观暂不支持在此编辑。",
     "advanced": "高级",
     "alignBaseline": "基准",
     "alignBaselineSize": "等宽/等高基准",
     "alignHdist": "水平等距（≥3）",
-    "alignHint": "只调整图内布局，不改变这张图在画布上的尺寸。",
     "alignHintAnnotations": "选中的画布标注会移到同一条基线，位置改在画布上。",
     "alignInvalid": "选区里的元素几何异常，对齐已取消。",
     "alignNoop": "这些元素已对齐。",
@@ -333,7 +332,7 @@
     "hatchFollowEdge": "跟随边框",
     "hiddenElements_other": "已隐藏元素（{{count}}）",
     "hint": {
-      "scatterSize": "pt² 为面积而非直径。数值翻倍时，点径约为原来的 1.4 倍。"
+      "scatterSize": "数值为面积（pt²），翻倍时点径约增至 1.4 倍。"
     },
     "invert": "反转",
     "invertAria": "反转坐标轴",
@@ -382,7 +381,7 @@
     "setAxesWidth": "修改子图宽度",
     "sourceAdvanced": "源文件",
     "techDetails": "技术详情",
-    "textBatchHintMixed_other": "元素类型不同，只列出共同支持的文字样式。",
+    "textBatchHintMixed_other": "仅列出共同支持的样式。",
     "textBatchTitle_other": "{{count}} 个文字元素的公共样式",
     "traceback": "错误详情",
     "useAssistant": "用改图助手完成",
@@ -731,10 +730,9 @@
   "lock": "锁定",
   "locked": "已锁定",
   "modelGroup": {
-    "colorSourceFrom": "{{colorbar}}的色图与数值范围来自「{{source}}」。组只管归属与布局，换色图请在色条或图像上改。",
+    "colorSourceFrom": "色图与范围来自「{{source}}」。",
     "colorSourceTitle": "颜色来源",
     "colorSourceUnknown": "{{colorbar}}的颜色来源没有登记成图内对象；组只管归属与布局。",
-    "layoutHint": "拖组里任一成员可整组移动；拖组框的手柄可整组缩放。子图、色条保持相对位置。",
     "layoutLocked": "组里有成员的位置由 matplotlib 自动决定，不能整组移动或缩放。",
     "layoutSyncing": "正在同步图内布局，稍候即可整组缩放。",
     "memberSeparator": "、",
