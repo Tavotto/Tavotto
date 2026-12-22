@@ -175,7 +175,7 @@ def new_id(prefix: str, taken: set[str]) -> str:
 CANVAS_TEXT_DEFAULT_FAMILY = "serif"
 
 
-def _spec_of_binding(binding: object) -> dict:
+def _spec_of_binding(binding: object, fallback_id: str | None = None) -> dict:
     """画布上的出版规范绑定 → 实际生效的规范（前端 `specBinding.resolveDocumentSpec` 的同序实现，预检同一份）。
 
     快照（没选「跟着全局走」）> 全局现值（内置 + 用户自建，`profilestore.resolve_spec`）> 选了跟随但全局没了时的快照 >
@@ -198,9 +198,22 @@ def _spec_of_binding(binding: object) -> dict:
     if snapshot is not None:
         return from_snapshot()
     try:
-        return profiles_mod.load(pid if pid in _builtin_ids() else None, journal)
+        return profiles_mod.load(pid if pid in _builtin_ids() else fallback_id, journal)
     except profiles_mod.ProfileError:
         return profiles_mod.load()
+
+
+def check_spec_of_binding(binding: object) -> dict:
+    """画布的**检查依据**（前端 `specBinding.resolveCheckSpec` 同序）：同一套绑定解析，只有回退是通用可读性。"""
+    b = binding if isinstance(binding, dict) else {}
+    check = profiles_mod.check_profile_id()
+    if not b.get("id") and not isinstance(b.get("snapshot"), dict):
+        journal = b.get("journal") if isinstance(b.get("journal"), dict) else None
+        try:
+            return profiles_mod.load(check, journal)
+        except profiles_mod.ProfileError:
+            return profiles_mod.load(check)
+    return _spec_of_binding(b, check)
 
 
 def _builtin_ids() -> list[str]:

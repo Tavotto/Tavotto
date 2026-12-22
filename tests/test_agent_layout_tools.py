@@ -208,6 +208,38 @@ def test_preflight_and_story_read_without_writing(project, agent):
     assert _file(project) == before
 
 
+@pytest.mark.parametrize(
+    "binding, expected",
+    [
+        (None, "readability-v1"),
+        ({"id": "lab-publication-v1"}, "lab-publication-v1"),
+        ({"id": "gone-from-this-machine"}, "readability-v1"),
+    ],
+)
+def test_preflight_follows_the_canvas_binding_like_the_app(project, agent, binding, expected):
+    """依据是画布上的绑定（前端 `resolveCheckSpec` 同序），不是固定的默认规则。"""
+    doc = _doc()
+    if binding:
+        doc["canvases"][0]["profile"] = binding
+    atomicio.write_json(project / "tavottofile" / f"{LAYOUT}.json", doc, indent=1)
+    assert agent.call("layout_preflight")["json"]["profile"]["profile_id"] == expected
+
+
+def test_preflight_uses_the_journal_the_canvas_is_bound_to(project, agent):
+    """期刊绑定（快照 + 覆盖 + journalRef）：阈值取期刊的，回包点得出期刊名。"""
+    plain = agent.call("layout_preflight")["json"]
+    doc = _doc()
+    doc["canvases"][0]["profile"] = {
+        "id": "journal-base-v1",
+        "journal": {"page_widths_mm": {"single": 33, "double": 66}},
+        "journalRef": {"id": "demo", "label": "Demo Journal"},
+    }
+    atomicio.write_json(project / "tavottofile" / f"{LAYOUT}.json", doc, indent=1)
+    bound = agent.call("layout_preflight")["json"]
+    assert bound["journal_ref"]["label"] == "Demo Journal"
+    assert bound["report"] != plain["report"]
+
+
 def test_closing_the_context_closes_the_host_once_and_stays_closed(project, agent):
     agent.call("layout_scene")
     agent.ctx.close()

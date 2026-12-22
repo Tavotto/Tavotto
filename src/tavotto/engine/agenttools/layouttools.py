@@ -301,7 +301,12 @@ def _render(args: dict, ctx: od.Context):
 
 
 def _preflight(args: dict, ctx: od.Context):
-    from .. import layoutannotate as la, layoutexport as lx, profiles, profilestore
+    from .. import (
+        layoutannotate as la,
+        layoutarrangeapply,
+        layoutexport as lx,
+        profiles,
+    )
 
     name = _name(args, ctx)
     host = ctx.host()
@@ -318,7 +323,12 @@ def _preflight(args: dict, ctx: od.Context):
         manifests={refs[k]: e.get("draw_manifest") for k, e in panels.items()},
         opened=[],
     )
-    profile = profilestore.resolve_spec(None, None)
+    # 依据同桌面问题面板：这张画布绑定的期刊 / 规范，没绑才是通用可读性
+    binding = canvas.get("profile")
+    profile = layoutarrangeapply.check_spec_of_binding(binding)
+    journal = binding.get("journalRef") if isinstance(binding, dict) else None
+    if isinstance(journal, dict) and journal.get("label"):
+        profile = {**profile, "journal_ref": {k: journal.get(k) for k in ("id", "label")}}
     out = lx.preflight_report(
         state,
         profile,
@@ -507,8 +517,8 @@ def register_all() -> None:
     )
     _register(
         "layout_preflight",
-        "Read-only whole-page check (each panel plus canvas-level rules) against the default readability rules, "
-        "not the project's journal.",
+        "Read-only whole-page check (each panel plus canvas-level rules) against this canvas's target journal "
+        "or specification, as the app's problem list does.",
         lambda: _schema([]),
         _preflight,
     )
