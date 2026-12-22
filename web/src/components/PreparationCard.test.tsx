@@ -3325,6 +3325,16 @@ describe('Import Origin：「确认包名」打开框', () => {
     expect(panel().querySelector('[data-origin-input], input[type="text"]')).toBeNull()
   })
 
+  it('标题直接写出库名（名字向本机后端取一次）；取不到时仍是只带计数的那句；等确认包名时详情里不摆「没被采用的环境」', async () => {
+    vi.mocked(fetchDependencyOffer).mockResolvedValue({ offer: planOffer(), groups: [], rounds_remaining: 3 })
+    await mount()
+    await openWith(report(STATES.originConfirm))
+    await act(async () => {})
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行前请确认 lab_tools 的安装包名')
+    expect(panel().querySelector('[data-prep-env-not-used]')).toBeNull()
+    vi.mocked(fetchDependencyOffer).mockReset()
+  })
+
   it('取不到载荷：卡片上说一句人话，不开框', async () => {
     await mount()
     await openWith(report(STATES.originConfirm))

@@ -540,7 +540,7 @@
     "data_header_row_invalid": "Cette ligne ne peut pas servir de noms de colonnes. Essayez-en une autre.",
     "data_excel_unsupported": "Les anciens fichiers Excel (.xls / .xlsb) ne sont pas pris en charge. Dans Excel, enregistrez le fichier au format .xlsx ou CSV.",
     "data_xlsx_invalid": "Ce fichier Excel est endommagé ou n’est pas un fichier .xlsx valide ; il ne peut pas être lu.",
-    "data_xlsx_too_large": "Ce fichier Excel est trop volumineux une fois décompressé, ou son contenu est trop important ; il n’a pas été lu.",
+    "data_xlsx_too_large": "Ce fichier Excel dépasse la taille que cet ordinateur peut lire. Enregistrez-le au format CSV, puis sélectionnez-le à nouveau.",
     "data_xlsx_unsafe": "Ce fichier Excel contient des éléments non sécurisés (des entités externes, par exemple) ; il n’a pas été lu.",
     "data_sheet_not_found": "La feuille de calcul choisie est introuvable dans ce fichier Excel.",
     "data_missing": "La cellule ligne {{row}}, colonne {{col}} est vide. Complétez-la ou supprimez la ligne.",
