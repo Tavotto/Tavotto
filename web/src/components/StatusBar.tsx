@@ -32,6 +32,7 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useRailClearance } from './railClearance'
+import { stackOrder, useToastStack } from './toastStack'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { restartEngineFromCard } from '@/lib/exitNotices'
 import { useContactStore } from '@/store/contactStore'
@@ -144,6 +145,7 @@ function Toast({
   state,
   timer,
   order,
+  passing,
   plain,
   note,
   subline,
@@ -162,8 +164,10 @@ function Toast({
   state: 'open' | 'closed'
   /** 自动收起的计时器；不自己走的那种（错误、加入说明）不传 */
   timer?: DismissTimer
-  /** 出现的先后（越新越大）：轨里按它排，最新的那条最靠近底边 */
+  /** 出现的先后（越新越大）；与 `passing` / 语气一起定谁在最前面（`stackOrder`） */
   order: number
+  /** 到时自己走、没有动作钮的提示（普通状态、操作提示）：可以短暂排在错误前面 */
+  passing?: boolean
   /** error 语气但正文是一句固定的话（没有「这一步没有完成：原因」，没有复制详情）——引擎修复卡用 */
   plain?: boolean
   /** 折叠的补充一句：默认不占位，悬停（title）与读屏可得——卡片默认只露一句话 + 一个主按钮 */
@@ -205,13 +209,16 @@ function Toast({
       onBlur={(e: FocusEvent<HTMLDivElement>) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drop('focus')
       }}
-      style={{ order }}
+      style={{ order: stackOrder(order, { passing, urgent: error && plain, error }) }}
       // 胶囊里的动作钮跟着取全圆（buttonClass 的 in-data-capsule），内外同心
       data-capsule
       className={cn(
         // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
         // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）
-        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 pr-1.5 text-sm text-ink shadow-pop',
+        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 text-sm text-ink shadow-pop',
+        // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
+        onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
+        'toast-stack',
         // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
         error ? 'bg-surface' : 'glass-chrome',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
@@ -371,6 +378,7 @@ export function NotificationRail({
     )
     useNoticeRailStore.getState().setTop(tops.length ? Math.min(...tops) : null)
   }
+  const { stackProps } = useToastStack(railRef)
   useEffect(measureRailTop)
   // 顶边是窗口坐标：窗口变高 / 变矮时通知跟着 CSS 底边锚走，渲染却不一定重来——只在渲染后量会留下旧值，
   // 读它的浮动胶囊（工具提示、上下文栏、拖动读数、提示卡）就按旧位置避让、又叠上去。尺寸一变就重量
@@ -611,6 +619,7 @@ export function NotificationRail({
     <Toast
       key={`status-${slot}`}
       order={order}
+      passing={slot === 'main' && entry.tone !== 'error' && !entry.action && !entry.sticky}
       tone={entry.tone === 'error' ? 'error' : 'info'}
       state={state}
       // 旁边那条是常驻的，不走表
@@ -787,6 +796,7 @@ export function NotificationRail({
         <Toast
           key={hintToken}
           order={hintOrder}
+          passing
           tone="hint"
           state={hintPresence.state}
           data-onboarding-hint={hint}
@@ -805,9 +815,12 @@ export function NotificationRail({
     <div
       ref={overModal ? undefined : railRef}
       data-notification-rail
+      {...stackProps}
+      // 展开 / 收拢停稳后再量一次顶边（途中量到的是起点）
+      onTransitionEnd={measureRailTop}
       // 画布底部有浮动工具条时整列抬到它上面去（toast 居中、工具条也居中，不抬就叠在一起）
       className={cn(
-        'pointer-events-none absolute inset-x-0 z-canvas-chrome flex flex-col items-center gap-1.5 px-4',
+        'pointer-events-none absolute inset-x-0 z-canvas-chrome grid grid-cols-1 items-end justify-items-center px-4',
         // 刚用「数据」画出图时工具条上方多一枚「换个画法」胶囊：通知再往上让一格，不压在它上面
         toolbarUp ? (fromData ? 'bottom-24' : 'bottom-16') : 'bottom-3',
       )}
@@ -852,7 +865,7 @@ export function NotificationRail({
               ref={railRef}
               data-notification-rail
               className={cn(
-                'pointer-events-none fixed inset-x-0 z-toast flex flex-col items-center gap-1.5 px-4',
+                'pointer-events-none fixed inset-x-0 z-toast grid grid-cols-1 items-end justify-items-center px-4',
                 // 画布底部的浮动工具栏在模态后面也在：胶囊停在它上方，不压住它
                 toolbarUp ? 'bottom-16' : 'bottom-6',
               )}

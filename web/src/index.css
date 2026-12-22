@@ -1109,6 +1109,27 @@
    backdrop-filter 只取得到「背景根」以下的画面：祖先有 opacity < 1 / transform / filter 时取不到画布，
    所以淡入淡出只能做在带 glass-chrome 的元素自己身上。暗色底 90%（纸在暗色里仍是白，透得多了压在纸上会变成发浑的灰褐）；饱和度 1.15 不放大图的颜色。
    不支持背景模糊、或系统开了「减少透明度」：回到 surface 实底。 */
+/* 通知叠放（components/toastStack）：位置由 translate / scale 给，进退场动画用的是 transform，两者不冲突。
+   收在后面的那几条只露一道边：内容淡掉，越往后越模糊、越暗一点（几条都是白的，不压暗就分不出层）。 */
+@utility toast-stack {
+  grid-area: 1 / 1;
+  transform-origin: 50% 100%;
+  transition:
+    translate var(--duration-slow) var(--ease-snap),
+    scale var(--duration-slow) var(--ease-snap),
+    filter var(--duration-slow) var(--ease-standard);
+
+  & > * {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+  &[data-stack='back'] {
+    filter: blur(calc(var(--stack-depth) * 0.4px)) brightness(calc(1 - var(--stack-depth) * 0.035));
+  }
+  &[data-stack='back'] > * {
+    opacity: 0;
+  }
+}
+
 @utility glass-chrome {
   background-color: var(--color-glass-chrome);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
