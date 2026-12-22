@@ -2,10 +2,10 @@
 level: fix
 area: assistant
 ---
-## [en] A change plan is no longer marked "outdated" when you have not changed the figure
+## [en] Suggested changes no longer expire when the figure has not changed
 
-When you opened a PDF figure that has its own script and asked the assistant for a change, Tavotto could finish switching the figure to its script-drawn version just as the plan came back. The plan card then said the figure had been changed and the plan no longer matched, even though you had not touched anything, and you had to generate it again. This happened most often on slower computers. That automatic switch is now ignored when checking whether a plan still fits, and applying the plan keeps it. Plans still become outdated when you change a setting, the data file or the script.
+On slower computers, when you asked the assistant to change a PDF figure, the plan could be marked as out of date as soon as it was ready, and you had to generate it again. A plan now expires only when the figure, its data file or its script has actually changed.
 
-## [zh] 没改过图，修改方案不再被误判为「已过期」
+## [zh] 图未改动时，修改方案不再误报失效
 
-打开带脚本的 PDF 图并让助手改图时，方案刚回来，Tavotto 恰好把这张图换成了脚本重画的版本。方案卡随即提示「原图改过了，这版对不上」，其实你什么都没动，只能重新生成。电脑较慢时更容易遇到。现在核对方案是否仍然适用时不再计入这一步自动切换，应用方案时也会保留它；你改了设置、换了数据文件或改了脚本，方案仍会提示已过期。
+在较慢的电脑上，请助手修改 PDF 图时，方案可能刚生成就提示「原图改过了，这版对不上」，需要重新生成。现在只有图、数据文件或脚本确实改动后，方案才会失效。
