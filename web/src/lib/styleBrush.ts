@@ -5,6 +5,8 @@
 import type { EditableField, Manifest, ManifestElement } from '@/lib/api'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { barColorGroups, editableLookup, pagePtLens, PALETTE_PROP, STYLE_ROLE_PROPS } from '@/lib/stylePresets'
+import { paletteById, PALETTES } from '@/lib/palette/catalog'
+import type { ColorKeyTable } from '@/lib/palette/colorKeys'
 import type { StyleopsKernel } from '@/lib/styleops/kernel'
 import type { PanelObject } from '@/types/document'
 
@@ -18,6 +20,8 @@ export interface BrushItem {
   on: boolean
   /** 只对某一个元素：先按名称，再按同类里的次序；缺席 = 同类全部 */
   only?: { name: string; index: number }
+  /** 颜色来自哪个内置色系（目录里的 id）：目标图颜色更多时从这里接着取 */
+  scheme?: string
 }
 
 export interface BrushPlan {
@@ -102,14 +106,28 @@ function colorSlots(panel: PanelObject, m: Manifest, els: ManifestElement[], pro
   })
 }
 
+/**
+ * 这一类元素的颜色来自哪个内置色系。配色写过这张图的，以记下的色系为准，有一种对得上即可；
+ * 否则（如脚本里直接用了某个色系）要有至少两种、且过半对得上，对上最多的那个，一样多时取目录里靠前的。
+ */
+function schemeOf(colors: readonly string[], recorded: string | undefined): string | undefined {
+  const used = [...new Set(colors.map(text))]
+  const hits = (list: readonly string[]) => { const own = new Set(list.map(text)); return used.filter((c) => own.has(c)).length }
+  const known = paletteById(recorded)
+  if (known && hits(known.colors)) return known.id
+  const best = PALETTES.map((p) => ({ id: p.id, n: hits(p.colors) })).reduce((a, b) => (b.n > a.n ? b : a), { id: '', n: 0 })
+  return best.n >= 2 && best.n * 2 > used.length ? best.id : undefined
+}
+
 let seq = 0
 export const newBrushItemId = (): string => `${Date.now().toString(36)}${(seq++).toString(36)}`
 
-/** 从一张图吸取：有修改取修改；一处都没有就取整张图的当前外观 */
-export function extractBrush(panel: PanelObject, m: Manifest): { items: BrushItem[]; from: 'edits' | 'look' } {
+/** 从一张图吸取：有修改取修改；一处都没有就取整张图的当前外观。`table` = 这份文档的配色记录 */
+export function extractBrush(panel: PanelObject, m: Manifest, table?: ColorKeyTable): { items: BrushItem[]; from: 'edits' | 'look' } {
   const lens = pagePtLens(panel)
   const items: BrushItem[] = []
   const seen = new Set<string>()
+  const recorded = table?.owned.some((o) => o.panel === panel.id) ? table.scheme : undefined
   const collect = (role: string, prop: string, touched: (gid: string) => boolean) => {
     const key = `${role}\0${prop}`
     if (seen.has(key)) return
@@ -117,13 +135,16 @@ export function extractBrush(panel: PanelObject, m: Manifest): { items: BrushIte
     const els = having(m, role, prop)
     if (!els.length) return
     const vals = els.map((e) => fieldOf(e, prop)!.value)
+    let scheme: string | undefined
     const push = (value: unknown, only?: BrushItem['only']) => {
       if (value === null || value === undefined || (typeof value === 'object' && !Array.isArray(value))) return
-      items.push({ id: newBrushItemId(), role, prop, value: lens.toPage(prop, value), on: true, ...(only ? { only } : {}) })
+      items.push({ id: newBrushItemId(), role, prop, value: lens.toPage(prop, value), on: true, ...(only ? { only } : {}), ...(scheme ? { scheme } : {}) })
     }
     if (isPaletteProp(role, prop)) {
       const slots = colorSlots(panel, m, els, prop)
       if (!slots.length) return
+      // 只改了其中几条颜色的，只带走那几条，不替其余的补
+      if (slots.length > els.length || els.every((e) => touched(e.gid))) scheme = schemeOf(slots.map((x) => x.value), recorded)
       // 只有一格、几格同色、或柱组内逐柱分色：记成一串；各系列不同色按名称逐个记。
       // 来源图恰好同色不等于要统一：「统一颜色」只能由用户在卡片里明确选
       const one = slots.every((x) => eq(x.value, slots[0].value))
@@ -182,6 +203,49 @@ class Values {
   }
 }
 
+/**
+ * 目标图的颜色比样式刷多时，从来源的内置色系里接着取还没用过的（`avoid` = 与图上别处撞了的，也不取）。
+ * 一串配色直接接长；逐条指定的，补一项「其余的」，已有着落的格只占位。用户在卡片里移除的那一条不去碰。
+ * 谁对应哪一格仍由内核答：拿标记当颜色问一遍，不在这里重写对应规则。色系也不够 = 剩下的保持原样。
+ */
+function fillFromScheme(kernel: StyleopsKernel, all: readonly BrushItem[], items: BrushItem[], panel: PanelObject, m: Manifest, avoid: ReadonlySet<string>): BrushItem[] {
+  const colored = items.filter((i) => isPaletteProp(i.role, i.prop))
+  const used = new Set([...colored.flatMap((i) => [i.value].flat().map(text)), ...avoid])
+  let out = items
+  for (const src of colored) {
+    const { role, prop, scheme } = src
+    if (!scheme || colored.find((i) => i.role === role && i.scheme) !== src) continue
+    const mine = colored.filter((i) => i.role === role)
+    // 统一颜色：用户要的就是一种
+    if (mine.some((i) => !i.only && !isPalette(i))) continue
+    const slots = colorSlots(panel, m, having(m, role, prop), prop)
+    const spare = (paletteById(scheme)?.colors ?? []).filter((c) => !used.has(text(c)))
+    const list = mine.find((i) => !i.only && isPalette(i))
+    if (list) {
+      // 目标图只有一种颜色时整体换，不拆成几种
+      if (new Set(slots.map((s) => text(s.value))).size < 2) continue
+      out = out.map((i) => (i === list ? { ...i, value: [...(list.value as string[]), ...spare] } : i))
+      continue
+    }
+    const ask = all.filter((i) => i.role === role && i.prop === prop && i.only).map((i, k) => ({ ...i, on: true, value: `?${k}`, back: i }))
+    const said = new Map(planOnce(kernel, ask, panel, m)?.patches.map((p) => [p.gid, ask.find((i) => i.value === p.value)!.back]))
+    const owner = new Map(slots.flatMap((s) => { const hit = s.gids.map((g) => said.get(g)).find(Boolean); return hit ? [[s.elem, hit] as const] : [] }))
+    const next = [...spare]
+    const value: string[] = []
+    let open = 0
+    for (const s of slots) {
+      const by = owner.get(s.elem)
+      const c = by ? (items.includes(by) ? String(by.value) : s.value) : next.shift()
+      if (!c) break
+      if (!by) open++
+      value.push(c)
+    }
+    if (open) out = [...out, { id: `${FILL}${role}`, role, prop, value, on: true }]
+  }
+  return out
+}
+const FILL = 'fill:'
+
 /** 图上每个系列此刻的颜色（曲线、散点、柱……），键是「元素 + 属性」 */
 function seriesColors(panel: PanelObject, m: Manifest): Map<string, { role: string; now: string }> {
   const byGid = new Map(m.elements.map((e) => [e.gid, e]))
@@ -205,8 +269,9 @@ export function planBrush(kernel: StyleopsKernel, all: readonly BrushItem[], pan
   const series = [...seriesColors(panel, m)]
   const colored = (i: BrushItem) => isPaletteProp(i.role, i.prop)
   const uniform = new Set(items.filter((i) => colored(i) && !isPalette(i) && !i.only).map((i) => i.role))
+  const avoid = new Set<string>()
   for (;;) {
-    const plan = planOnce(kernel, items, panel, m)
+    const plan = planOnce(kernel, fillFromScheme(kernel, all, items, panel, m, avoid), panel, m)
     if (!plan) return null
     const next = new Map(plan.patches.map((p) => [`${p.gid}|${p.prop}`, text(p.value)]))
     const cells = series.map(([key, c]) => ({ ...c, wrote: next.has(key), then: next.get(key) ?? c.now }))
@@ -216,6 +281,11 @@ export function planBrush(kernel: StyleopsKernel, all: readonly BrushItem[], pan
     if (!hit) return { ...plan, clash: [...clash, ...plan.clash] }
 
     const mine = items.filter((i) => i.role === hit.role && colored(i))
+    // 撞上的是补进来的颜色：换色系里的下一种
+    if (!avoid.has(hit.then) && !mine.some((i) => [i.value].flat().some((v) => text(v) === hit.then)) && mine.some((i) => i.scheme)) {
+      avoid.add(hit.then)
+      continue
+    }
     const holds = mine.filter((i) => [i.value].flat().some((v) => text(v) === hit.then))
     const lists = holds.filter(isPalette)
     const repeats = lists.find((i) => new Set(i.value.map(text)).size < i.value.length)
@@ -270,12 +340,14 @@ function planOnce(kernel: StyleopsKernel, items: readonly BrushItem[], panel: Pa
   const out = kernel([items.length, colors.length, at.length, deny.length / 2, ...head, ...colors, ...cells, ...deny])
   if (!out || out.length !== at.length + items.length * 2) return null
   const report = items.map((it, i) => ({ it, status: out[at.length + i * 2], extra: out[at.length + i * 2 + 1] }))
+  // 补色的那一项不是用户的设置，没用上不必说
+  const own = report.filter((r) => !r.it.id.startsWith(FILL))
   return {
     patches: at.flatMap(({ gid, prop }, i) => (out[i] === NONE ? [] : [{ gid, prop, value: values.list[out[i]] }])),
-    missed: report.filter((r) => r.status === 0).map((r) => r.it),
-    byOrder: report.filter((r) => r.status === 2).length,
+    missed: own.filter((r) => r.status === 0).map((r) => r.it),
+    byOrder: own.filter((r) => r.status === 2).length,
     extra: report.reduce((n, r) => n + r.extra, 0),
-    clash: report.filter((r) => r.status === 3).map((r) => r.it),
+    clash: own.filter((r) => r.status === 3).map((r) => r.it),
   }
 }
 

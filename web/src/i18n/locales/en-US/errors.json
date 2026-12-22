@@ -270,7 +270,7 @@
     "profile_bad_spec": "This spec is missing required fields, or a value is invalid.",
     "profile_bad_style": "This style has an invalid structure.",
     "profile_bad_brush": "This style brush is incomplete. Nothing was changed.",
-    "brush_not_licensed": "Style Brush is a Pro feature. You can still view, export and delete saved brushes.",
+    "brush_not_licensed": "Style Brush is a {{pro}} feature. You can still view, export and delete saved brushes.",
     "profile_limit_reached": "You’ve reached the limit for custom profiles.",
     "profile_no_origin": "This profile wasn’t copied from a built-in one, so there are no defaults to restore.",
     "profile_not_found": "That profile no longer exists — it may have been deleted.",

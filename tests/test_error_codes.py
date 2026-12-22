@@ -670,7 +670,7 @@ USER_VISIBLE_CODES = {
     "profile_bad_spec": set(),
     "profile_bad_style": set(),
     "profile_bad_brush": set(),
-    "brush_not_licensed": set(),
+    "brush_not_licensed": {"pro"},
     "profile_bad_json": set(),
     "profile_bad_format": set(),
     "profile_bad_schema": set(),

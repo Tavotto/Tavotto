@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { Manifest } from '@/lib/api'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { loadStyleops, setStyleopsSource, type StyleopsKernel } from './styleops/kernel'
+import { PALETTES } from './palette/catalog'
 import { extractBrush, planBrush, type BrushItem, type BrushPlan } from './styleBrush'
 
 let kernel: StyleopsKernel
@@ -162,6 +163,92 @@ describe('逐根改过颜色的柱组', () => {
     const next = applied(m, r)
     expect(colors(next)).toEqual(['#111111', '#222222', '#111111'])
     expect(plan([item('bar_series', 'facecolor', ['#111111', '#222222'])], next, by(colors(next) as string[])).patches).toEqual([])
+  })
+})
+
+describe('内置色系补色', () => {
+  const okabe = PALETTES.find((p) => p.id === 'okabe-ito')!.colors
+  const greys = (n: number) => Array.from({ length: n }, (_, k) => `#a0a0${(k + 16).toString(16)}`)
+  const bars = (cs: string[]) => fig(
+    el('s', 'bar_series', '柱形系列 1', [f('facecolor', 'color', cs[0])], { palette_groups: cs.map((_, k) => k) }),
+    ...cs.map((c, k) => el(`s.bar_${k}`, 'bar', `柱 ${k + 1}`, [f('facecolor', 'color', c)])),
+  )
+  const barsOf = (m: Manifest) => m.elements.slice(1).map((e) => e.editable[0].value)
+  const color = (m: Manifest, table?: Parameters<typeof extractBrush>[2]) => extractBrush(panel(), m, table).items.filter((i) => i.prop === 'color' || i.prop === 'facecolor')
+
+  it('3 根柱的配色刷到 6 根柱：全部来自同一色系，再套一次不变', () => {
+    const items = color(bars(okabe.slice(0, 3)))
+    expect(items).toMatchObject([{ value: okabe.slice(0, 3), scheme: 'okabe-ito' }])
+    const m = bars(greys(6))
+    const next = applied(m, plan(items, m))
+    expect(barsOf(next)).toEqual(okabe.slice(0, 6))
+    expect(plan(items, m).extra).toBe(0)
+    expect(plan(items, next).patches).toEqual([])
+  })
+
+  it('3 条曲线刷到 6 条也一样；目标图同名的曲线换了次序，颜色仍不重复', () => {
+    const items = color(lines([...okabe.slice(0, 3)]))
+    expect(items).toHaveLength(3)
+    const m = lines(greys(6))
+    expect(colorsOf(applied(m, plan(items, m)))).toEqual(okabe.slice(0, 6))
+    expect(plan(items, m).missed).toEqual([])
+    const turned = { ...m, elements: m.elements.map((e, k) => ({ ...e, label: `曲线 ${5 - k}` })) } as Manifest
+    const got = colorsOf(applied(turned, plan(items, turned)))
+    expect(got.slice(3)).toEqual([okabe[2], okabe[1], okabe[0]])
+    expect(new Set(got).size).toBe(6)
+    expect(got.every((c) => okabe.includes(c as string))).toBe(true)
+  })
+
+  it('改过的那一种照用，其余的从色系里补，不重复', () => {
+    const mine = [okabe[0], '#123456', okabe[2]]
+    const m = bars(greys(6))
+    const got = barsOf(applied(m, plan(color(bars(mine)), m)))
+    expect(got).toEqual([...mine, okabe[1], okabe[3], okabe[4]])
+  })
+
+  it('色系也不够：剩下的保持原样并计数，不循环', () => {
+    const m = bars(greys(10))
+    const r = plan(color(bars(okabe.slice(0, 3))), m)
+    expect(barsOf(applied(m, r))).toEqual([...okabe, ...greys(10).slice(okabe.length)])
+    expect(r.extra).toBe(10 - okabe.length)
+  })
+
+  it('不是内置色系的不补；统一颜色不补；只改过一条的不替其余的补；移除的那一条不碰', () => {
+    const m = lines(greys(4))
+    expect(color(bars(['#111111', '#222222', '#333333']))[0].scheme).toBeUndefined()
+    expect(plan([{ ...item('line', 'color', okabe[0]), scheme: 'okabe-ito' }], m).patches).toHaveLength(4)
+    const one = extractBrush(panel([{ gid: 'l1', prop: 'color', value: okabe[1] }]), lines([...okabe.slice(0, 3)])).items
+    expect(one).toHaveLength(1)
+    expect(one[0].scheme).toBeUndefined()
+    const items = color(lines([...okabe.slice(0, 3)])).map((i, k) => ({ ...i, on: k !== 1 }))
+    const got = colorsOf(applied(m, plan(items, m)))
+    expect([got[0], got[1], got[2]]).toEqual([okabe[0], greys(4)[1], okabe[2]])
+  })
+
+  it('配色记录里写着的色系优先，只有一种颜色也认', () => {
+    const table = { version: 1, scheme: 'okabe-ito', keys: [], owned: [{ panel: 'p', gid: 'l0', prop: 'color', value: okabe[0] }] } as unknown as Parameters<typeof extractBrush>[2]
+    const items = color(lines([okabe[0]]), table)
+    expect(items[0].scheme).toBe('okabe-ito')
+    const m = lines(greys(3))
+    expect(colorsOf(applied(m, plan(items, m)))).toEqual(okabe.slice(0, 3))
+    const same = lines(['#a0a0a0', '#a0a0a0'])
+    expect(new Set(colorsOf(applied(same, plan(items, same)))).size).toBe(1)
+  })
+
+  it('任意目标与散点：补色不合并颜色，再套一次不变', () => {
+    const c = fc.constantFrom(...okabe, '#111111', '#222222')
+    fc.assert(
+      fc.property(fc.integer({ min: 2, max: 4 }), fc.array(c, { minLength: 1, maxLength: 7 }), fc.array(c, { maxLength: 3 }), fc.boolean(), (n, dst, dots, asBars) => {
+        const items = asBars ? [{ ...item('line', 'color', okabe.slice(0, n)), scheme: 'okabe-ito' }] : color(lines([...okabe.slice(0, n)]))
+        const m = fig(...lines(dst).elements, ...dots.map((v, k) => el(`s${k}`, 'scatter', `点 ${k}`, [f('facecolor', 'color', v)])))
+        const r = plan(items, m)
+        const next = applied(m, r)
+        const [a, b] = [m, next].map((x) => x.elements.map((e) => String(e.editable[0].value)))
+        a.forEach((x, i) => a.forEach((y, j) => { if (x !== y) expect(b[i]).not.toBe(b[j]) }))
+        if (!r.clash.length) expect(plan(items, next).patches).toEqual([])
+      }),
+      { numRuns: 1500 },
+    )
   })
 })
 

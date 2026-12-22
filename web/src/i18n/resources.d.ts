@@ -5200,7 +5200,7 @@ export default interface Resources {
       "bind_node_not_graphic": "所选元素不是可用于计算的图形，请重新选择。",
       "bind_series_count": "系列数与所选图形数不一致，请逐一对应后重试。",
       "box_violin_n_small": "有的组数据太少（不到 5 个），不画箱线和小提琴。",
-      "brush_not_licensed": "样式刷是 Pro 功能。已保存的样式刷仍可查看、导出与删除",
+      "brush_not_licensed": "样式刷是 {{pro}} 功能。已保存的样式刷仍可查看、导出与删除",
       "cell_map_key_unknown": "映射里写的原文在这一列里找不到。",
       "cell_map_too_large": "映射规则写得太多了，最多 50 项。",
       "cell_map_value_invalid": "映射到的值要是一个数，或者写成缺失。",
@@ -6654,6 +6654,7 @@ export default interface Resources {
       "reading": "正在读取该图…",
       "remove": "移除{{name}}",
       "unchanged": "「{{name}}」已是此样式",
+      "unreadable": "无法读取这张图的样式",
       "use": "套用到图",
       "useTip": "单击套用一次，双击连续套用"
     },

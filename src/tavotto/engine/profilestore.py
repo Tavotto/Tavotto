@@ -562,6 +562,11 @@ def _validate_brush(data: dict) -> dict:
             ):
                 raise bad("only")
             row["only"] = {"name": only["name"], "index": index}
+        scheme = it.get("scheme")
+        if scheme is not None:
+            if not isinstance(scheme, str) or not 0 < len(scheme) <= 120:
+                raise bad("scheme")
+            row["scheme"] = scheme
         out.append(row)
     return {"items": out}
 

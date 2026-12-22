@@ -1,7 +1,7 @@
 //! Kani 证明（`cargo kani`）。输入在给定规模内**任意取值**，不是抽样：
 //! 每条的规模写在函数里（几项、几处、几种颜色），规模之外由 `tests/rules.rs` 与前端的随机对拍补。
 
-use crate::plan::{Cell, Item, NONE, Report, Status, plan};
+use crate::plan::{Cell, Item, NONE, Report, Status, one, plan, valid};
 
 struct Run<const I: usize, const N: usize> {
     ok: bool,
@@ -114,7 +114,23 @@ fn small_item(it: &Item) {
 fn never_panics() {
     let colors: [u32; 2] = kani::any();
     let deny = [(kani::any(), kani::any())];
-    run(&[any_item(), any_item()], &colors, &any_cells(), &deny);
+    run(&[any_item()], &colors, &any_cells(), &deny);
+}
+
+/// 前面的项把工作区留成**任何**样子，下一项都不崩溃：连同上一条，对任意多项成立
+#[kani::proof]
+#[kani::solver(kissat)]
+#[kani::unwind(5)]
+fn next_item_never_panics() {
+    let items = [any_item()];
+    let colors: [u32; 2] = kani::any();
+    let cells = any_cells();
+    kani::assume(valid(&items, &colors, &cells));
+    let deny = [(kani::any(), kani::any())];
+    let (mut out, mut owned, mut scope): ([u32; 3], [bool; 3], [bool; 3]) = kani::any();
+    one(
+        0, &items, &colors, &cells, &deny, &mut out, &mut owned, &mut scope,
+    );
 }
 
 /// 不同的颜色绝不合并成一种：配色里的颜色互不相同时，原来不同的两格，套用后仍然不同。

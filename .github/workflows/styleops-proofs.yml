@@ -37,6 +37,7 @@ jobs:
           - only_listed_items_are_written
           - values_are_never_invented
           - never_panics
+          - next_item_never_panics
     steps:
       - uses: actions/checkout@v5
       - name: 安装 Kani 0.68.0

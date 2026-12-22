@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { PRO_NAME } from '@/lib/brand'
 import type { Manifest } from '@/lib/api'
 import { brushCatalogue, extractBrush, newBrushItemId, type BrushItem } from '@/lib/styleBrush'
+import { readColorKeys } from '@/lib/palette/colorKeys'
 import { cn } from '@/lib/utils'
 import { enterElementEdit } from '@/store/actions'
 import { brushesOf, changeBrush, createBrush, figureName, flushBrush, outcomeText, removeBrush, STYLE_BRUSH_FEATURE, useBrushStore, type Brush } from '@/store/brushStore'
@@ -53,7 +54,7 @@ export function BrushPanel() {
                 data-brush={b.id}
                 aria-pressed={on}
                 disabled={!unlocked}
-                title={unlocked ? br('useTip') : undefined}
+                title={unlocked ? br('useTip') : br('lockTip', { pro: PRO_NAME })}
                 onClick={() => (on && !armed?.keep ? cancel() : arm(b.id))}
                 onDoubleClick={() => arm(b.id, true)}
                 className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-3 pr-1 text-left text-sm text-ink outline-none focus-visible:focus-ring disabled:text-ink-3"
@@ -97,7 +98,7 @@ function PickButton() {
   const pick = async (p: PanelObject, m: Manifest) => {
     setWant(null)
     setBusy(true)
-    const made = await createBrush(br('defaultName', { name: figureName(p) }), extractBrush(p, m).items)
+    const made = await createBrush(br('defaultName', { name: figureName(p) }), extractBrush(p, m, readColorKeys(useDocumentStore.getState().doc.colorKeys) ?? undefined).items)
     setBusy(false)
     if (made) edit(made.id)
   }
@@ -111,6 +112,7 @@ function PickButton() {
         variant="secondary"
         className="w-full"
         disabled={!panel || (!manifest && !panel.script)}
+        disabledReason={!panel ? br('pickFirst') : !manifest && !panel.script ? br('unreadable') : undefined}
         loading={waiting || busy}
         data-brush-pick
         onClick={() => {

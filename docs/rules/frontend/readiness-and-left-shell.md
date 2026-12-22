@@ -271,6 +271,7 @@ order: 240
   - 套用只在用户点图后渲染那一张。从读到元素表到写入之间不许有 `await`；等待中的图在按 Esc、切换文档后作废。
   - 收回边距时只比真正送去计算的输入（`fitInput`），不比面板对象本身：系统会写回出图快照等派生字段。
   - 卡片里有什么就套用什么：不加开关，不加「已选几项」。
+  - 来源用的是内置色系时，目标图多出的颜色从同一色系接着取（`fillFromScheme`）；移除的那一条、用户自选的颜色都不补。
   - 看护：`lib/styleBrush.test.ts`、`store/brushStore.test.ts`、`e2e/style-brush.spec.ts`、
     `scripts/dev/startup_models/StyleBrush.tla`、`styleops/src/proofs.rs`。
 - **画布档的「配色」一节（ADR 0210 方向 A，入口 2026-11-30 起随 1.0 打开）**：`components/left/CanvasPaletteSection.tsx`，挂在

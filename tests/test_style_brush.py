@@ -5,7 +5,14 @@ import pytest
 from tavotto import app as m
 from tavotto.engine import profilestore as store, stylebrush
 
-ITEM = {"id": "a", "role": "line", "prop": "color", "value": ["#111111", "#222222"], "on": True}
+ITEM = {
+    "id": "a",
+    "role": "line",
+    "prop": "color",
+    "value": ["#111111", "#222222"],
+    "on": True,
+    "scheme": "okabe-ito",
+}
 ONE = {
     "id": "b",
     "role": "line",
@@ -85,6 +92,8 @@ def test_without_pro_nothing_is_written_but_saved_ones_stay_usable(client, pro):
         {**ITEM, "role": ""},
         {**ONE, "only": {"name": "x", "index": -1}},
         {**ONE, "only": {"name": "x", "index": True}},
+        {**ITEM, "scheme": ""},
+        {**ITEM, "scheme": 3},
     ],
 )
 def test_a_broken_item_rejects_the_whole_brush(pro, bad):

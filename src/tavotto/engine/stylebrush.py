@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from . import license as engine_license, profilestore
+from . import brand, license as engine_license, profilestore
 
 #: 功能键（`license.FEATURES` 的成员；`test_license_callsites` 登记）
 FEATURE = "style-brush"
@@ -21,6 +21,6 @@ def require_write(kind: str) -> None:
     if kind == profilestore.KIND_BRUSH and not licensed():
         raise profilestore.ProfileStoreError(
             "brush_not_licensed",
-            "样式刷是 Pro 功能，已保存的样式刷仍可查看、导出与删除",
+            f"样式刷是 {brand.PRO_NAME} 功能，已保存的样式刷仍可查看、导出与删除",
             status=403,
         )

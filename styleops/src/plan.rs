@@ -289,7 +289,7 @@ pub fn plan(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn one(
+pub(crate) fn one(
     k: usize,
     items: &[Item],
     colors: &[u32],

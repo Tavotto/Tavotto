@@ -9,7 +9,8 @@
 import { create } from 'zustand'
 import { msg, t } from '@/i18n'
 import { backendErrorText, engineSpecfix, type Manifest, type ProfileRecord } from '@/lib/api'
-import { elementOverflow, panelScale } from '@/lib/preflight'
+import { pagePtLens } from '@/lib/stylePresets'
+import { elementOverflow } from '@/lib/preflight'
 import { planBrush, type BrushItem, type BrushPlan } from '@/lib/styleBrush'
 import { loadStyleops } from '@/lib/styleops/kernel'
 import type { FigureDocument, PanelObject } from '@/types/document'
@@ -146,7 +147,7 @@ const cutOf = (m: Manifest) => new Map(m.elements.flatMap((e) => { const o = ele
 /** 多探出这么多才算加重（毫米）：重画本身就有零点几毫米的出入 */
 const WORSE_MM = 0.3
 
-const fitInput = (p: PanelObject) => JSON.stringify([p.fileId, p.script, p.overrides, panelScale(p)])
+const fitInput = (p: PanelObject) => JSON.stringify([p.fileId, p.script, p.overrides, pagePtLens(p).scale])
 
 /**
  * 字号变大会把轴标题挤出图幅、导出时被裁掉。只在**这次新增或加重**时动手（原来就
@@ -165,7 +166,7 @@ async function fitAfter(panelId: string, before: Manifest, alive: () => boolean)
   const cut = [...out.keys()]
   if (!sent.script || isNativePanel(sent)) return { moved: false, cut: cut.length }
   const spec = currentSpec()
-  const res = await engineSpecfix(sent.fileId, sent.overrides, panelScale(sent), spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
+  const res = await engineSpecfix(sent.fileId, sent.overrides, pagePtLens(sent).scale, spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
   const now = panelOf(panelId)
   // 只比送去算的那几样：等结果时系统会写回出图快照等派生字段，那不是用户改了图
   const same = alive() && !!now && fitInput(now) === fitInput(sent)

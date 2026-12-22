@@ -274,6 +274,7 @@
   "brush": {
     "pick": "Pick up from “{{name}}”",
     "pickFirst": "Select a figure first",
+    "unreadable": "This figure’s style can’t be read",
     "defaultName": "{{name}} style",
     "useTip": "Click to apply once, double-click to keep applying",
     "lockTip": "Style Brush is a {{pro}} feature.\nPick up one figure’s style and apply it to others with a click.",
