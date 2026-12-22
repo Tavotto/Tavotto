@@ -994,7 +994,21 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
         )
     texts = {o.get("id"): o for o in _objects(canvas, "text")}
     cannot = [{**figure(u["panel_id"]), "reason": u["reason"]} for u in unmeasured]
-    cannot += [{**figure(m["panel_id"]), **m} for m in [*plan["unmappable"], *plan["kept"]]]
+    # 标题本身是一个可改字体的图例文字元素（`<图例>.title`）时，这次已经写到它了：不再报「图例标题改不了」
+    written = {
+        (item["panel_id"], p["gid"])
+        for item in plan["panels"]
+        for p in item["patches"]
+        if p["prop"] == "fontfamily"
+    }
+    missed = [
+        m
+        for m in plan["unmappable"]
+        if not (
+            m["reason"] == "legend_title_font" and (m["panel_id"], f"{m['gid']}.title") in written
+        )
+    ]
+    cannot += [{**figure(m["panel_id"]), **m} for m in [*missed, *plan["kept"]]]
     name = _style_name(result["journal"])
     out.update(
         {
