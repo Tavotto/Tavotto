@@ -29,6 +29,8 @@ except pool.WorkerError:
 
 @pytest.mark.skipif(WORKER_PY is None, reason="not_run：找不到装有 matplotlib 的解释器")
 def test_replay_runs_the_real_chain_and_negatives_are_caught(tmp_path):
+    from tavotto.engine import ai_prompt_pack
+
     dev = {s["id"]: s for s in bench.load_scenarios("dev") if bench.benchable(s)}
     picked = [dev["FB-S02"], dev["FB-S03"]]
     report = bench.run(picked, tmp_path / "projects", negatives=True)
@@ -45,7 +47,9 @@ def test_replay_runs_the_real_chain_and_negatives_are_caught(tmp_path):
     assert m["first_attempt_verified_rate"] == 1.0 and m["negatives_caught_rate"] == 1.0
     assert m["unintended_modification_rate"] == 0.0
     env = report["environment"]
-    assert env["pack"] == {"id": "figure_edit", "version": 1} and env["executor"] == "replay"
+    default = ai_prompt_pack.DEFAULT
+    assert env["pack"] == {"id": "figure_edit", "version": default.version}
+    assert env["executor"] == "replay"
     json.dumps(report)  # 报告可序列化
 
 
@@ -220,18 +224,17 @@ def test_a_candidate_pack_changes_the_prompt_and_the_default_is_restored(tmp_pat
 
     dev = {s["id"]: s for s in bench.load_scenarios("dev") if bench.benchable(s)}
     before = ai_prompt_pack.DEFAULT
+    candidate = json.loads(CANDIDATE.read_text(encoding="utf-8"))
     base = bench.run([dev["FB-S02"]], tmp_path / "a")
-    cand = bench.run(
-        [dev["FB-S02"]], tmp_path / "b", pack=json.loads(CANDIDATE.read_text(encoding="utf-8"))
-    )
+    cand = bench.run([dev["FB-S02"]], tmp_path / "b", pack=candidate)
     assert ai_prompt_pack.DEFAULT is before, "工具只在本进程里临时换 Pack，跑完恢复"
     (ra,), (rb,) = base["rows"], cand["rows"]
     assert (
         ra["prompt_sha256"] and rb["prompt_sha256"] and ra["prompt_sha256"] != rb["prompt_sha256"]
     )
-    assert (
-        cand["environment"]["pack"]["version"] == 2 and base["environment"]["pack"]["version"] == 1
-    )
+    # 候选文件是对 v1 做的实验，版本号与现在的默认（V2）同为 2：认候选靠 source，不靠版本号
+    assert cand["environment"]["pack"]["source"] == candidate["source"]
+    assert base["environment"]["pack"] == {"id": before.pack_id, "version": before.version}
 
 
 def test_compare_reports_metric_deltas_and_changed_scenarios():

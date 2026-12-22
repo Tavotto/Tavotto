@@ -29,6 +29,7 @@ import { useProjectScanStore } from '@/store/projectScanStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject } from '@/types/document'
 
 declare global {
@@ -134,6 +135,39 @@ describe('空画布的起步提示', () => {
     await mount(<CanvasStage />)
     expect(document.body.textContent).toContain(sg('emptyHintNoAssets'))
     expect(document.body.textContent).not.toContain(sg('emptyHint'))
+  })
+
+  it('确认一张图都没有：同一颗按钮改为选文件，选中的图走导入链路；没确认之前还是「添加图」', async () => {
+    setCurrentProjectId('p1')
+    const posted: string[] = []
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async (url: unknown) => {
+      posted.push(String(url))
+      return new Response('{}', { status: 500 })
+    }) as typeof fetch
+    try {
+      await mount(<CanvasStage />)
+      expect(byText(sg('addFigure'))).toHaveLength(1)
+      expect(document.querySelector('[data-empty-file-input]')).toBeNull()
+
+      await act(async () => useAssetStore.setState({ panels: [], byId: {}, loaded: true }))
+      const label = t('prep.inputs.chooseFile', { ns: 'workspace' })
+      expect(byText(sg('addFigure'))).toHaveLength(0)
+      expect(chromedButtons().map((b) => b.textContent?.trim())).toEqual([label])
+
+      const input = document.querySelector<HTMLInputElement>('[data-empty-file-input]')!
+      const opened = vi.spyOn(input, 'click').mockImplementation(() => {})
+      await act(async () => byText(label)[0].click())
+      expect(opened).toHaveBeenCalledTimes(1)
+      Object.defineProperty(input, 'files', { value: [new File(['x'], 'fig.png', { type: 'image/png' })] })
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      expect(posted.some((u) => u.includes('/api/assets/import?name=fig.png'))).toBe(true)
+    } finally {
+      globalThis.fetch = realFetch
+      setCurrentProjectId(null)
+    }
   })
 
   it('素材清单还没回来时先按「有图」说，不许先吓唬用户', async () => {

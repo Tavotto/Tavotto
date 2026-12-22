@@ -31,7 +31,7 @@ function NoteThumb({ entry }: { entry: PlanEntry }) {
     }),
   )
   return (
-    <FigureThumb src={entry.beforeSrc ?? src} alt={cp('card.beforeAlt')} aspect={aspect}>
+    <FigureThumb nested src={entry.beforeSrc ?? src} alt={cp('card.beforeAlt')} aspect={aspect}>
       {marks.map((m) => (
         <ReviewMark
           key={m.id}
@@ -82,7 +82,7 @@ export function ReviewNoteCard({ entry }: { entry: PlanEntry }) {
   const who = listJoin([...new Set(entry.comments.map((c) => c.author))])
   return (
     <div data-change-plan-note-card className="flex justify-end">
-      <div className="w-[min(78%,15.5rem)] rounded-lg bg-surface-hover p-1.5">
+      <div className="w-[min(78%,15.5rem)] rounded-lg bg-surface-hover p-1">
         <NoteThumb entry={entry} />
         <NoteFooter count={count} who={who} />
       </div>
@@ -112,7 +112,7 @@ export function BatchNoteCard({
   const who = listJoin([...new Set(entries.flatMap((e) => e.comments.map((c) => c.author)))])
   return (
     <div data-change-plan-note-card data-change-plan-batch-note className="flex justify-end">
-      <div className="w-[min(78%,15.5rem)] rounded-lg bg-surface-hover p-1.5">
+      <div className="w-[min(78%,15.5rem)] rounded-lg bg-surface-hover p-1">
         <div className={entries.length > 2 ? 'grid grid-cols-3 items-center gap-1' : 'grid grid-cols-2 items-center gap-1'}>
           {entries.map((e) => (
             onPick ? (

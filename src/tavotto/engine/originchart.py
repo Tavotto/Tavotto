@@ -15,6 +15,9 @@ from . import (
     chartstacks,
     opju,
     originaxisstyle,
+    originbarmap,
+    originbridge,
+    origincategories,
     origincolumns,
     originembedded,
     origingroupstyle,
@@ -22,6 +25,7 @@ from . import (
     originlegend,
     originmarks,
     originplotlabel,
+    originreference,
     originreplay,
     originrowgroups,
     originstrings,
@@ -31,6 +35,7 @@ from .opju import OriginFormatError
 from .origingroupstyle import (
     FILL_ABOVE_CURVE,
     FILL_BELOW_CURVE,
+    FILL_FLAGS,
     FILL_TRANSPARENCY,
     LINE_TRANSPARENCY,
     OPACITY_STEPS,
@@ -119,12 +124,18 @@ def _automatic_title(raw, style, span):
     return style[102:103] == b"\x80" and header[40] & ~16 == 34 and not any(header[11:19])
 
 
-def _title_offsets(raw, style, span, box, unit, *, right=False, bottom=False, ordinal=False):
+def _title_offsets(
+    raw, style, span, box, unit, *, right=False, exchanged=False, bottom=False, ordinal=False
+):
     header = opju.sparse(memoryview(raw)[slice(*span)], 0, 114, minimum=41)
     if (
         len(header) < 114
         or header[40] & ~16 not in (2, 34)
-        or (header[113] != (40 if right else 8) and not (ordinal and header[113] == 41))
+        or (
+            not exchanged
+            and header[113] != (40 if right else 8)
+            and not (ordinal and header[113] == 41)
+        )
         or (bottom and any(header[11:17]))
         or style[102:103] != b"\x80"
     ):
@@ -420,7 +431,7 @@ def _worksheet_label(column, short, option):
 
 
 def _ordinary_caption_plots(curves):
-    return bool(curves) and all(curve[0][76] in (200, 201, 202, 231) for curve in curves)
+    return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
 
 
 def _caption(
@@ -437,6 +448,7 @@ def _caption(
     caption_layer=1,
     caption_plots=None,
     worksheet_link=None,
+    first_plot_title=False,
     projected_title=False,
 ):
     """Resolve native references against their own plot, independently of the legend swatch."""
@@ -500,7 +512,12 @@ def _caption(
                     or (index != "?" and option.upper() == "LM")
                     or (projected_title and option.upper() in {"LN", "LM"})
                 )
-                and (index != "?" or named_ordinate or _ordinary_caption_plots(plots))
+                and (
+                    index != "?"
+                    or named_ordinate
+                    or first_plot_title
+                    or _ordinary_caption_plots(plots)
+                )
             )
             if linkable:
                 worksheet_link.update(_worksheet_label(key, values[0], option.upper()))
@@ -713,8 +730,11 @@ def _axis_format(
     axis_frames,
     diagnostics,
     *,
+    exchange=False,
     right_y=False,
     mirrored=None,
+    far_label_axes=(),
+    panel_x=False,
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
@@ -722,6 +742,8 @@ def _axis_format(
     blocks = opju.axis_format_frames(b, start, end, stored_frames)
     if not blocks:
         return {}
+    if exchange:
+        blocks = blocks[6:] + blocks[:6]
     axis_frames.extend(blocks)
     result = {}
     for axis, i in (("x", 0), ("y", 6)):
@@ -741,6 +763,10 @@ def _axis_format(
         )
         gid = "axes_0." + axis + "ticks"
         far_record = group[4][1:]
+        if panel_x and axis == "x":
+            # The opposite label cell belongs to the group strip. Its own
+            # typography and visibility are read separately by panel_header.
+            far_label[38] &= ~64
         both = (
             mirrored is not None
             and label[38] & far_label[38] & 64
@@ -759,7 +785,13 @@ def _axis_format(
             # label also needs the project's calendar epoch and tick schedule.
             diagnostics.append("calendar_ticks_" + axis)
         length_style = near
-        if right_y and axis == "y" and label_sides == (False, True):
+        if (
+            right_y
+            and axis == "y"
+            and label_sides == (False, True)
+            or axis in far_label_axes
+            and not label_sides[0]
+        ):
             # Font, rotation and mark length belong to the far label edge.
             label, label_record = far_label, far_record
             length_style, length_record = far, group[5][1:]
@@ -781,21 +813,25 @@ def _axis_format(
             length_record,
             *originaxisstyle.point_field(74, layer_scale, "tenth_points"),
         )
-        if not far_label[38] & 64 or right_y and axis == "y" and label_record == far_record:
+        if (
+            not far_label[38] & 64
+            or (axis in far_label_axes or right_y and axis == "y")
+            and label_record == far_record
+        ):
             remember(gid, "visible", label_record, 38, "tick_labels")
         ink = None
         family = origintext.native_family(label, 17)
         if family is not None and (
             both
             or not far_label[38] & 64
-            or (right_y and axis == "y")
+            or (axis in far_label_axes or (right_y and axis == "y"))
             and label_record == far_record
         ):
             label_field("fontfamily", 17, "tick_family")
         if len(label) >= 366 and (
             both
             or not far_label[38] & 64
-            or (right_y and axis == "y")
+            or (axis in far_label_axes or (right_y and axis == "y"))
             and label_record == far_record
         ):
             try:
@@ -886,9 +922,13 @@ def _split_tick_edges(
     if rotation := originaxisstyle.tick_rotation(label):
         patch(edge_gid, "rotation", rotation)
     marks, major_length = originmarks.read(bytes(76), far)
+    independent = cartesian.edges.get((dim, "far")) if cartesian is not None else None
+    separate_scale = getattr(independent, "independent_scale", None) is not None
     widths, minor_length, conflicts = ({}, None, set())
     if cartesian is not None and cartesian.edges:
-        widths, minor_length, conflicts = cartesian.group_styles(dim, marks, near, far)
+        widths, minor_length, conflicts = cartesian.group_styles(
+            dim, marks, near, far, fallback_side="far" if separate_scale else "near"
+        )
     if conflicts:
         diagnostics.append("axis_format")
     minor_ratio = (
@@ -896,7 +936,17 @@ def _split_tick_edges(
         if linked_lengths and minor_length is None and "minor_length" not in conflicts
         else None
     )
-    if minor_ratio is not None:
+    if separate_scale and cartesian.writable_pen(dim, "far", "minor_length"):
+        major_arms = chartmodel.tick_mark_arms(marks["major"]["direction"])
+        minor_arms = chartmodel.tick_mark_arms(marks["minor"]["direction"])
+        remember(
+            edge_gid,
+            "minor_length",
+            (cartesian.start, cartesian.end),
+            (dim, "far", major_arms, minor_arms),
+            "edge_minor_length",
+        )
+    elif minor_ratio is not None:
         # An older panel may carry this effective minor length as an explicit patch.
         factor = (
             minor_ratio
@@ -921,7 +971,17 @@ def _split_tick_edges(
             prefix + "width",
             origintext.page_points(widths.get(level, opju.uint16(far, 21) / 500), scale),
         )
-    if marks["major"]["direction"] != "inout":
+    major, minor = marks["major"], marks["minor"]
+    if (
+        separate_scale
+        and major["far"]
+        and minor["far"]
+        and major["direction"] == minor["direction"]
+    ):
+        span = frames[5][1:]
+        remember(edge_gid, "direction", span, 37, "edge_tick_direction")
+        remember(edge_gid, "length", span, 74, "edge_major_length")
+    elif major["direction"] != "inout":
         remember(
             edge_gid,
             "length",
@@ -1145,6 +1205,7 @@ def _read_layer(
     layer_box = opju.layer_bounds(layer)
     frame_rect = rect(layer_box)
     prefixes = opju.layer_prefixes(raw, start, stop)
+    headers = partial(prefixes, raw, start, stop)
     read_texts = partial(_texts, raw, start, stop, prefixes=prefixes)
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
@@ -1168,7 +1229,9 @@ def _read_layer(
     empty_cartesian = (
         plot is None and not coordinate_system and opju.empty_cartesian_plots(raw, start, stop)
     )
-    if exchange_axes:
+    grouped_bars = exchange_axes and plot_type == 203
+    horizontal_bars = exchange_axes and plot_type in (203, 215)
+    if exchange_axes and not horizontal_bars:
         raise OriginFormatError("Unsupported exchanged axes")
     node("axis_frame")
     ax = {"id": "axis", "rect": frame_rect}
@@ -1179,14 +1242,41 @@ def _read_layer(
         if not math.isfinite(rotation):
             raise OriginFormatError("Invalid Cartesian layer rotation")
         if rotation:
-            raise OriginFormatError("Unsupported Origin layer coordinate system")
+            ax["rotation"] = math.remainder(rotation, 360)
+    known_references = {}
     entries = [{"object": "axes:axis", "node": "axis_frame"}]
     series = []
     patches = []
     diagnostics = []
 
+    # Exchanged axes can attach each primary edge to the perpendicular data minimum.
+    anchored = {}
+    if grouped_bars:
+        anchored["x"] = ("x_axis_at_y_min", "bottom", "top", opju.axis_reversed(layer, 15))
+    if grouped_bars:
+        anchored["y"] = ("y_axis_at_x_min", "left", "right", opju.axis_reversed(layer, 58))
+
+    # Exchanged axes own their two data-bound pens even if the archived
+    # model predates the separate, optional layer frame.
+    bound_sides = {}
+    for key, near, far, _ in anchored.values():
+        ax[key] = {"lower": {}, "upper": {}}
+        bound_sides[near] = ax[key]["lower"]
+        bound_sides[far] = ax[key]["upper"]
+
+    def physical_property(prop):
+        for dim, (_, _, _, reversed_axis) in anchored.items():
+            if reversed_axis:
+                prop = originmarks.opposite_edge(prop, dim)
+        return prop
+
     def patch(gid, prop, value):
-        patches.append(make_patch(gid, prop, value))
+        if gid == "axes_0" and prop.startswith("spine_"):
+            _, side, *attr = prop.split("_")
+            if side in bound_sides:
+                bound_sides[side][attr[0] if attr else "visible"] = value
+                return
+        patches.append(make_patch(gid, physical_property(prop), value))
 
     curve_locations = []
     text_locations = {}
@@ -1215,16 +1305,18 @@ def _read_layer(
         diagnostics=diagnostics,
         legacy_text=reader.legacy_text,
         layer_box=layer_box,
-        retain_right_title=linked_xy,
+        retain_right_title=horizontal_bars or plot_type == 213 or linked_xy,
     )
+    top_title_key = "YR" if horizontal_bars else "XT"
     top_title = (
         reader.native_far_axes
-        and "XT" in texts
-        and rotations["XT"] == 0
-        and texts["XT"][1][3] <= layer_box[1]
+        and top_title_key in texts
+        and rotations[top_title_key] == 0
+        and texts[top_title_key][1][3] <= layer_box[1]
     )
     auto_top = (
         reader.native_top_title_spacing
+        and not horizontal_bars
         and top_title
         and _automatic_title(
             raw, _title_style(raw, text_locations["XT"][0]), text_locations["XT"][1]
@@ -1262,7 +1354,7 @@ def _read_layer(
 
     def remember(owner, prop, record, offset, encoding):
         if fields is not None:
-            fields[(owner, prop)] = (record, offset, encoding)
+            fields[(owner, physical_property(prop))] = (record, offset, encoding)
 
     # The inner plotting rectangle and the outer layer (including labels)
     # have independent brushes. A disabled inner brush can retain a cached RGB.
@@ -1272,6 +1364,13 @@ def _read_layer(
         ax["background"] = {"color": opju.color(layer, 261), "alpha": layer[361] / 255}
     if len(layer) > 361 and layer[167] in (1, 2):
         remember("axes:axis", "facecolor", (start, layer_end), 261, "layer_brush")
+
+    def remember_guide(slot, guide, *, series_id=None):
+        cartesian.sample_guides[slot] = guide
+        owner = "axes:axis" if series_id is None else "series:" + series_id
+        for prop in guide.pen:
+            name = slot + "_" + prop if series_id is None else prop
+            remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
     def text_fields(owner, name, style):
         payload, header_span = text_locations[name]
@@ -1324,7 +1423,8 @@ def _read_layer(
         # These page modes use the inherited page font for labels and ticks.
         return (
             origintext.INHERITED_FAMILY
-            if (centered_layer_title or bottom_axis) and family == ""
+            if (y_category_key or scale_owners or centered_layer_title or bottom_axis)
+            and family == ""
             else family
         )
 
@@ -1387,6 +1487,7 @@ def _read_layer(
                 caption_layer=caption_layer,
                 caption_plots=caption_plots,
                 worksheet_link=axis_link if axis_link is not None else legend_link,
+                first_plot_title=axis_link is not None and worksheet_titles and stack_titles,
                 **options,
             )
             if axis_link:
@@ -1457,25 +1558,39 @@ def _read_layer(
     gridlines, grid_frames = {}, {}
     axis_frames = []
     axis_breaks = {}
+    bridge_axis = None
+    panel_column = None
+    if plot_type == 203 and layer[186] == 16:
+        bridge_axis = originaxisstyle.read(raw, start, stop, breaks=axis_breaks)
+        if originbridge.panel_column(raw, bridge_axis, "y", records) is not None:
+            raise OriginFormatError("Unsupported vertical bridge panels")
+        panel_column = originbridge.panel_column(raw, bridge_axis, "x", records)
     mirrored = set()
     secondary = {}
     right_y = (
-        reader.native_far_axes and layer[103] == 6 and opju.uint16(layer, 171) == 1 and linked_xy
+        reader.native_far_axes
+        and layer[103] == 6
+        and opju.uint16(layer, 171) == 1
+        and (linked_xy or plot_type == 213 and bool(plot[0][425] & 0x60))
     )
-    # Flat XY lines and symbols share nominal axis pens and type.
+    # Flat XY lines, symbols, columns and boxes share nominal axis pens and type.
     # Page coordinates are already physical. Other projections can carry a
     # cached scale (e.g. a triangulation) unrelated to the displayed axes.
+    column_text_scale = 1
     curve_scale = 1
     axis_scale = 1
-    if plot_type in (200, 201, 202) and not coordinate_system:
+    if plot_type in (200, 201, 202, 203) and not (coordinate_system or exchange_axes):
         if not math.isfinite(native_scale) or not 0 < native_scale <= 100:
             raise OriginFormatError("Invalid Cartesian layer scale")
-        curve_scale = native_scale
+        if plot_type == 203:
+            column_text_scale = native_scale
+        if plot_type in (200, 201, 202):
+            curve_scale = native_scale
         if reader.native_cartesian_scale:
             axis_scale = native_scale
         if layout is not None and native_scale != 1:
             layout["cartesian_scale"] = native_scale
-    axis_text_scale = axis_scale
+    axis_text_scale = column_text_scale if column_text_scale != 1 else axis_scale
     formats = _axis_format(
         raw,
         start,
@@ -1485,6 +1600,9 @@ def _read_layer(
         grid_frames,
         axis_frames,
         diagnostics,
+        exchange=exchange_axes,
+        far_label_axes=("x",) if grouped_bars else (),
+        panel_x=reader.native_panel_layout and panel_column is not None,
         right_y=right_y,
         mirrored=mirrored if reader.native_far_axes else None,
         layer_scale=axis_scale,
@@ -1499,9 +1617,20 @@ def _read_layer(
         right_y = False
     if right_y:
         ax["y_axis_side"] = "right"
+    if (
+        exchange_axes
+        and not horizontal_bars
+        and (
+            tick_strings
+            or tick_columns
+            or formats.get("y", (None,))[-1] != 6
+            or formats.get("x", (None,))[-1] != 0
+        )
+    ):
+        raise OriginFormatError("Unsupported horizontal box tick sources")
     row_tick_source = None
     row_plots = set()
-    row_label_key = None
+    category_key = row_label_key = y_category_key = None
     label_type = formats.get("x", (None,))[-1]
     if label_type in (1, 10):
         _, begin, end = axis_frames[2]
@@ -1509,9 +1638,23 @@ def _read_layer(
         row_tick_source = opju.uint16(label, 35)
         row_label_key = ids.get(row_tick_source)
     if label_type == 10:
-        raise OriginFormatError("Unresolved categorical X axis")
+        category_key = row_label_key
+        if category_key is None or (layer[56]) or tick_columns.get("x") in records:
+            raise OriginFormatError("Unresolved categorical X axis")
+        # The category axis may retain a deleted custom-tick source from its template.
+        tick_columns.pop("x", None)
     if formats.get("y", (None,))[-1] == 10:
-        raise OriginFormatError("Unresolved categorical Y axis")
+        _, begin, end = axis_frames[8]
+        y_category_key = ids.get(opju.uint16(opju.sparse(memoryview(raw)[begin:end], 0, 38), 35))
+        if (
+            not y_category_key
+            or not horizontal_bars
+            and (not category_key or (layer[98]) or tick_columns.get("y") in records)
+        ):
+            raise OriginFormatError("Unresolved categorical Y axis")
+        tick_columns.pop("y", None)
+    if horizontal_bars and (not y_category_key or formats.get("x", (None,))[-1] != 0):
+        raise OriginFormatError("Unresolved horizontal bar category or scale")
     if empty_cartesian:
         curves, columns = [], {}
     else:
@@ -1521,12 +1664,15 @@ def _read_layer(
             ids,
             records,
             locations=curve_locations,
+            category_key=category_key,
             row_label_key=row_label_key,
+            y_category_key=y_category_key,
+            grouped_bars=grouped_bars,
         )
     if (
         label_type == 1
-        and not layer[56]
-        and all(r[76] in (200, 201, 202) and not r[6] & 48 for r, *_ in curves)
+        and not (exchange_axes or layer[56])
+        and all(r[76] in (200, 201, 202, 203) and not r[6] & 48 for r, *_ in curves)
     ):
         row_plots = {
             i
@@ -1542,7 +1688,14 @@ def _read_layer(
     ):
         if not all(isinstance(v, str) and v for v in columns[row_label_key]):
             raise OriginFormatError("Unresolved mixed numeric and text plot labels")
-        if label_type == 1 and not row_plots and curves:
+        if (
+            label_type == 1
+            and not row_plots
+            and not all(
+                r[76] in (203, 213) and x == row_label_key and y != x and r[6] & 48
+                for r, x, y, *_ in curves
+            )
+        ):
             raise OriginFormatError("Unresolved row-indexed column placement")
     else:
         row_label_key = None
@@ -1552,6 +1705,27 @@ def _read_layer(
         layout["grid_frames"] = grid_frames
         layout["grid_scale"] = axis_scale
         layout["axis_frames"] = axis_frames
+    scale_owners = []
+    # Ordinal samples use the first physical Y column even when its title
+    # runs horizontally or a later scatter overlay has a separate X source.
+    worksheet_titles = reader.native_worksheet_titles and not (
+        reader.legacy_captions or reader.legacy_caption_mode
+    )
+    stack_titles = bool(curves) and all(curve[0][76] == 213 for curve in curves)
+    if any(r[76] == 213 for r, *_ in curves):
+        if not stack_titles:
+            raise OriginFormatError("Unsupported mixed stacked column layout")
+        scale_owners = origingroupstyle.column_scale_owners(raw, curve_locations, stop)
+        if scale_owners and (
+            not category_key
+            or not reader.native_far_axes
+            or exchange_axes
+            or len(layer) <= 254
+            or layer[251] != 0x42
+            or not layer[104] & 32
+            or not layer[254] & 64
+        ):
+            raise OriginFormatError("Unsupported double Y stacked column layout")
     cartesian = None
     independent_edges = {}
     bound_spines = set()
@@ -1644,6 +1818,19 @@ def _read_layer(
                 ax.setdefault("curve_inks", {})[side] = "plot1"
                 bound_spines.add(side)
                 remember("axes_0", prop + "_color", (begin, end), 362, "series_axis_ink")
+            elif (
+                reader.native_frame
+                and stack_titles
+                and scale_owners
+                and ink == originaxisstyle.INHERITED_INK
+            ):
+                # Each ordinate follows its first column. The two horizontal
+                # edges share the primary ordinate's source, even when hidden.
+                owner = "right" if side == "right" else ax["id"]
+                source = scale_owners.index(owner) + 1
+                ax.setdefault("spine_fill_links", {})[side] = dict(series=f"plot{source}", shade=30)
+                bound_spines.add(side)
+                remember("axes_0", prop + "_color", (begin, end), 362, "series_axis_ink")
             else:
                 try:
                     styles["color"] = opju.color(ink, 0)
@@ -1652,32 +1839,48 @@ def _read_layer(
                 except OriginFormatError:
                     diagnostics.append("axis_format")
             for name, value in styles.items():
-                if reader.native_frame:
+                if reader.native_frame or side in bound_sides:
                     patch("axes_0", prop + "_" + name, value)
                 elif layout is not None:
                     layout.setdefault("source_spine_styles", {})[prop + "_" + name] = value
-        cartesian = originaxisstyle.read(raw, start, stop, breaks=axis_breaks)
-        zero_lines = [dim for dim, offset in (("x", 45), ("y", 88)) if layer[offset] & 0x80]
+        cartesian = bridge_axis or originaxisstyle.read(raw, start, stop, breaks=axis_breaks)
+        if exchange_axes and cartesian is not None:
+            if any(edge.independent_scale for edge in cartesian.edges.values()):
+                raise OriginFormatError("Unsupported exchanged reference or independent scale")
+            cartesian = cartesian.exchange_axes()
+        zero_offsets = (("y", 45), ("x", 88)) if exchange_axes else (("x", 45), ("y", 88))
+        zero_lines = [dim for dim, offset in zero_offsets if layer[offset] & 0x80]
         independent_edges = cartesian.stroke_fields if cartesian is not None else {}
-        if reader.native_axis_lines and (zero_lines or independent_edges):
+        if (
+            reader.native_axis_lines
+            and (not exchange_axes or cartesian is not None)
+            and (zero_lines or independent_edges)
+        ):
             ax["zero_lines"] = zero_lines
         if layout is not None:
             layout["cartesian"] = cartesian
         for dimension, index in (("x", 0), ("y", 6)):
             frames = (axis_frames[index + 3], axis_frames[index + 5])
             near, far = (originmarks.read_frame(raw, frame) for frame in frames)
+            if reader.native_panel_layout and dimension == "x" and panel_column:
+                far = bytes(76)
             placement = originmarks.read(near, far)
-            if reader.native_far_axes and not layer[56 if dimension == "x" else 99]:
+            if (
+                reader.native_far_axes
+                and not exchange_axes
+                and not layer[56 if dimension == "x" else 99]
+            ):
                 # Keep an existing far tick row when its labels are hidden. A bare
                 # spine (neither marks nor text) does not own a second tick group.
                 keep_hidden = auto_top and dimension == "x" and bool(far[38] and far[37] >> 4)
+                independent_y = bool(scale_owners) and dimension == "y"
                 pair = [
                     originaxisstyle.numeric_edge(
-                        raw, axis_frames[index + n], include_hidden=keep_hidden
+                        raw, axis_frames[index + n], include_hidden=keep_hidden or independent_y
                     )
                     for n in (2, 4)
                 ]
-                if all(pair) and (placement is None or dimension not in mirrored):
+                if all(pair) and (independent_y or placement is None or dimension not in mirrored):
                     edge_gid = f"axes_{len(secondary) + 1}.{dimension}ticks"
                     groups, minor_ratio = _split_tick_edges(
                         dimension,
@@ -1718,8 +1921,16 @@ def _read_layer(
             if cartesian is not None:
                 for side in ("near", "far"):
                     edge = cartesian.edges.get((dimension, side))
-                    if getattr(edge, "named_ticks", ()):
-                        raise OriginFormatError("Unsupported worksheet tick configuration")
+                    if ticks := getattr(edge, "named_ticks", ()):
+                        if (
+                            side == "near"
+                            and not layer[56 if (dimension == "x") != exchange_axes else 99]
+                        ):
+                            ax.setdefault("named_ticks", {})[dimension] = [
+                                {"value": tick.value, "label": tick.label} for tick in ticks
+                            ]
+                        else:
+                            diagnostics.append("axis_format")
             widths, fixed_minor, conflicts = (
                 ({}, None, set())
                 if cartesian is None or not cartesian.edges
@@ -1751,12 +1962,19 @@ def _read_layer(
                     {dimension + "_" + level: group for level, group in marks.items()}
                 )
     cartesian_axes = (("x", 15, 55, "bottom", "top", "XB"), ("y", 58, 98, "left", "right", "YL"))
+    if exchange_axes:
+        cartesian_axes = (
+            ("x", 58, 98, "bottom", "top", "YL"),
+            ("y", 15, 55, "left", "right", "XB"),
+        )
+    if cartesian and any(getattr(edge, "label_row", None) for edge in cartesian.edges.values()):
+        diagnostics.append("axis_format")
     primary_titles = set()
     for axis, off, minor, near, far, label in cartesian_axes:
         lo, hi, step = struct.unpack_from("<3d", layer, off)
         remember("axes:axis", "invert_" + axis, layer_record, (off, False), "axis_reverse")
         code = layer[minor + 1]
-        if code != 0 or not all(map(math.isfinite, (lo, hi, step))) or lo == hi:
+        if code not in (0, 1) or not all(map(math.isfinite, (lo, hi, step))) or lo == hi:
             raise OriginFormatError("Unsupported axis scale")
         descending_log = bool(code) and lo > hi
         remember(
@@ -1794,7 +2012,7 @@ def _read_layer(
                 )
             )
             and cartesian
-            and not (secondary or tick_columns)
+            and not (secondary or exchange_axes or tick_columns)
             and curves
             and all(curve[0][76] in (200, 201, 202) for curve in curves)
             and axis in formats
@@ -1901,7 +2119,7 @@ def _read_layer(
                 style = _title_style(raw, payload)
                 abscissa = (
                     _title_offsets(raw, style, span, box, unit, bottom=True)
-                    if label == "XB"
+                    if label == "XB" and not exchange_axes
                     else None
                 )
                 if abscissa:
@@ -1910,9 +2128,17 @@ def _read_layer(
                         _XTITLE_ARMS, offset_pt=[s * n for s, n in zip(steps, counts, strict=True)]
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
-                elif _automatic_title(raw, style, span):
+                elif _automatic_title(raw, style, span) or (
+                    scale_owners
+                    and (offset := _title_offsets(raw, style, span, box, unit))
+                    and not any(offset[1])
+                ):
                     ax.setdefault("xlabel_tick_clearance", dict(_XTITLE_ARMS))
-            if reader.native_ylabel_layout and (label == "YL" or (right_y and label == "YR")):
+            if (
+                reader.native_ylabel_layout
+                and (label == "YL" or (right_y and label == "YR"))
+                and not exchange_axes
+            ):
                 position = _title_offsets(
                     raw,
                     _title_style(raw, payload),
@@ -1928,8 +2154,53 @@ def _read_layer(
                         **_XTITLE_ARMS,
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+            # After exchanging X and Y, the physical bottom title is named YL
+            # and the physical left title XB. Both have independent text anchors.
+            exchanged_title = exchange_axes and (axis, label) in (("x", "YL"), ("y", "XB"))
+            if axis_frames and (exchanged_title):
+                style = _title_style(raw, payload)
+                aligned = origintext.title_alignment(style)
+                position = _title_offsets(raw, style, span, box, unit, exchanged=exchanged_title)
+                if (
+                    reader.native_title_alignment
+                    and aligned
+                    and position
+                    and rotations[label] == (0 if axis == "x" else 90)
+                ):
+                    steps, counts = position
+                    policy = dict(
+                        alignment=aligned,
+                        offset_pt=[s * n for s, n in zip(steps, counts, strict=True)],
+                        **_XTITLE_ARMS,
+                    )
+                    if font_families.get(label) == "":
+                        policy["fontfamily"] = origintext.INHERITED_FAMILY
+                    ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
+                    remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+                    for attr in ("ha", "va"):
+                        remember(gid, attr, payload, None, "text_format")
+                elif not hidden and reader.native_title_alignment:
+                    diagnostics.append("axis_format")
             family = font_families.get(label)
             y_layout = "right_ylabel_layout" if right_y else "left_ylabel_layout"
+            # An unpainted edge retains its own native tick direction and arm length.
+            # The visible opposite edge can have an entirely different pen.
+            policy = ax.get("xlabel_tick_clearance" if axis == "x" else y_layout)
+            if (
+                axis_frames
+                and policy
+                and (axis == "y" or "alignment" in policy)
+                and ((grouped_bars and axis == "x") or (worksheet_titles and stack_titles))
+            ):
+                edge_index = 3 if axis == "x" else (11 if right_y else 9)
+                edge_record = originmarks.read_frame(raw, axis_frames[edge_index])
+                if not edge_record[38]:
+                    direction = originmarks.directions(edge_record)["major"]
+                    policy["arm_gap_pt"] = (
+                        opju.uint16(edge_record, 74)
+                        / 10
+                        * policy["outward" if direction in ("out", "inout") else "inward"]
+                    )
             if axis == "y" and y_layout in ax and family == "":
                 ax[y_layout]["fontfamily"] = origintext.INHERITED_FAMILY
             family = display_family(family, bottom_axis=abscissa is not None)
@@ -1953,6 +2224,9 @@ def _read_layer(
                 title.text,
                 text_locations[label][0],
                 title.span,
+                automatic_y_plot=scale_owners.index("axis") + 1
+                if scale_owners and axis == "y"
+                else None,
                 multiline=abscissa is not None,
             )
             patch(
@@ -2001,7 +2275,9 @@ def _read_layer(
             diagnostics.remove(date_diagnostic)
             diagnostics.append("calendar_ticks")
         if step > 0 and not code:
-            major = not indexed and axis not in tick_columns
+            major = (
+                not indexed and axis not in tick_columns and not (horizontal_bars and axis == "y")
+            )
             if major:
                 remember(gid, "major_step", layer_record, off + 16, "step")
             for prop in ("minor_step", "minor_mode", "minor_visible"):
@@ -2028,6 +2304,12 @@ def _read_layer(
                 )
                 if factors:
                     ax.setdefault("tick_divisors", {}).update(factors)
+            # Bottom numeric labels follow the physical tick arm on exchanged
+            # axes.
+            if ax.get("rotation") or (
+                reader.native_title_alignment and exchange_axes and axis == "x"
+            ):
+                ax.setdefault("tick_label_pad", {})[axis] = dict(_TICK_LABEL_ARMS)
             for prop, value in face.items():
                 patch(gid, prop, value)
             if number_format:
@@ -2048,10 +2330,18 @@ def _read_layer(
             y_layout = "right_ylabel_layout" if right_y else "left_ylabel_layout"
             if axis == "y" and y_layout in ax and family == "":
                 ax[y_layout]["tick_fontfamily"] = origintext.INHERITED_FAMILY
+            elif (
+                axis == "x" and "alignment" in ax.get("xlabel_tick_clearance", {}) and family == ""
+            ):
+                ax["xlabel_tick_clearance"]["tick_fontfamily"] = origintext.INHERITED_FAMILY
             clearance = ax.get("xlabel_tick_clearance", {})
+            if family == "" and column_text_scale != 1:
+                family = origintext.INHERITED_FAMILY
             family = display_family(
                 family,
-                bottom_axis=axis == "x" and "offset_pt" in clearance,
+                bottom_axis=axis == "x"
+                and "offset_pt" in clearance
+                and "alignment" not in clearance,
             )
             if family:
                 patch(gid, "fontfamily", family)
@@ -2069,9 +2359,18 @@ def _read_layer(
                 origintext.page_points(mark_lengths.get(axis, length), axis_scale)
                 * chartmodel.tick_mark_arms(major_marks.get("direction")),
             )
+            far_only = grouped_bars and axis == "x" and not label_sides[0]
+            if far_only:
+                bound_sides[near]["labels"] = False
+                bound_sides[far]["labels"] = True
             if not any(label_sides):
                 patch(gid, "visible", False)
-            elif label_sides[1] and axis not in secondary and not (right_y and axis == "y"):
+            elif (
+                label_sides[1]
+                and not far_only
+                and axis not in secondary
+                and not (right_y and axis == "y")
+            ):
                 mirror = axis in mirrored
                 if mirror:
                     ax.setdefault("mirrored_tick_labels", []).append(axis)
@@ -2104,12 +2403,12 @@ def _read_layer(
                     }
                     remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
                 patch("axes_0", "spine_" + side, enabled)
-            if not reader.native_frame:
+            if not reader.native_frame and axis not in anchored:
                 patch("axes_0", "spine_" + near + "_linewidth", thick)
             if ax.get("kind", "numeric") in ("numeric", "categorical") and axis not in secondary:
                 # The mark pens follow the physical edge even where a
                 # separate frame controls the position of the tick text.
-                if axis in ax.get("mirrored_axis_pens", {}):
+                if exchange_axes or axis in ax.get("mirrored_axis_pens", {}) or axis in anchored:
                     bind_tick_inks(ax, axis, gid)
                     continue
                 label_slot = None
@@ -2117,12 +2416,12 @@ def _read_layer(
                 # Show and its pen. Keep its spine link across a cold import.
                 if not label_sides[1]:
                     label_slot = "near", frames[2]
-                elif label_sides == (False, True) and right_y and axis == "y":
+                elif label_sides == (False, True) and (far_only or right_y and axis == "y"):
                     label_slot = "far", frames[4]
                 bind_tick_inks(ax, axis, gid, label_slot)
                 # Keep the physical bottom anchor even if the user hides
                 # the labels and shows them again.
-                if axis == "x" and not label_sides[1]:
+                if axis == "x" and not label_sides[1] and not ax.get("rotation"):
                     ax.setdefault("tick_label_pad", {})["x"] = dict(_TICK_LABEL_ARMS, anchor="auto")
         else:
             diagnostics.append("axis_format")
@@ -2132,7 +2431,7 @@ def _read_layer(
     slices = {}
     column_metadata = {}
     differences = {}
-    text_groups = set()
+    text_groups = {y_category_key} if y_category_key else set()
 
     remaining = opju.MAX_JSON_NODES
 
@@ -2192,6 +2491,11 @@ def _read_layer(
             layout.setdefault("worksheet_views", {})[alias] = (records[key], rows)
         return alias
 
+    if category_key is not None:
+        ax.update(kind="categorical", category_column=use(category_key, 0, 0))
+    if y_category_key:
+        ax["y_category_column"] = use(y_category_key, 0, 0)
+
     column_budget = opju.MAX_JSON_NODES - sum(records[key].rows for key in columns)
 
     def worksheet_cells(key):
@@ -2225,6 +2529,21 @@ def _read_layer(
         else:
             raise OriginFormatError("Unresolved mixed worksheet tick labels")
         ax["row_tick_labels"] = {"x": source}
+
+    def use_text_group(key, first, last):
+        nonlocal column_budget
+        if key not in records or key in columns and key not in text_groups:
+            raise OriginFormatError("Unresolved text group column")
+        if key not in columns:
+            rec = records[key]
+            columns[key] = origincategories.read(raw, rec, column_budget, worksheet_order=True)[0][
+                : rec.used
+            ]
+            column_budget -= rec.rows
+            text_groups.add(key)
+        if first or last and last < len(columns[key]):
+            raise OriginFormatError("Unresolved partial worksheet group order")
+        return use(key, first, last)
 
     def use_bound_column(key, first=0, last=0, *, nullable=False):
         nonlocal column_budget
@@ -2277,8 +2596,74 @@ def _read_layer(
 
     if row_plots:
         bind_row_ticks()
+    stacks, column_paints = [], {}
+    column_group = [curve for curve in curves if curve[0][76] in (203, 213)]
+    top_series = {}
+    connector_pen = None
+    bars = {}
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
+    column_style_owners = {}
+    if (
+        layer[251:252] == b"\x42"
+        and curves
+        and curves[0][0][6] & 48 == 32
+        and column_group == curves[: len(column_group)]
+        and all(r[76] == 231 for r, *_ in curves[len(column_group) :])
+        and formats.get("x", (None,))[-1] in (0, 1, 10)
+    ):
+        stacks, column_paints = origingroupstyle.indexed_columns(
+            raw,
+            column_group,
+            labels,
+            ids.get(row_tick_source),
+            layer,
+            scale_owners=scale_owners,
+        )
+        if formats["x"][-1] == 1:
+            bind_row_ticks()
+        elif formats["x"][-1] == 0:
+            # An ordinary numeric axis formats its own tick values. A plot
+            # can still occupy worksheet row slots on that scale.
+            for stack in stacks:
+                stack.setdefault("x_mode", "row")
+    if any(r[76] == 213 for r, *_ in curves) and not stacks:
+        raise OriginFormatError("Unsupported stacked column placement")
+    if category_key and not stacks and any(curve[0][6] & 48 for curve in column_group):
+        raise OriginFormatError("Unresolved grouped categorical columns")
+    stack_count = len({item["group"] for item in stacks})
+    centres = set()
+    width_fractions = {}
+    for i, (record, xcol, _, first, last) in enumerate(curves, 1):
+        if stacks or grouped_bars or record[76] != 203:
+            continue
+        positions = data[use(xcol, first, last)]
+        if i in row_plots:
+            positions = range(first + 1, first + len(positions) + 1)
+        independent = record[6] & 48 == 0 and ax["xscale"] == "linear"
+        # Repeated X values in one independent plot are painted in worksheet order.
+        # Coincident series may instead share a grouping or overpaint another pen.
+        if (not independent and len(set(positions)) != len(positions)) or not centres.isdisjoint(
+            positions
+        ):
+            raise OriginFormatError("Overlapping columns require native group placement")
+        if independent:
+            if first or (
+                last
+                and any(
+                    category_key == xcol or not opju.is_missing(v) for v in columns[xcol][last:]
+                )
+            ):
+                # Editing only these cached endpoints leaves the full series visible
+                # in Origin Viewer. A partial selection needs the active native range.
+                raise OriginFormatError("Unresolved native column plot row selection")
+            width_fractions[i] = (
+                opju.uint16(record, opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS
+            )
+        centres.update(positions)
+    # Legacy panels and unverified placement modes used the smallest gap on the layer.
+    ordered = sorted(centres) if row_label_key is None else []
+    nominal_width = min((b - a for a, b in zip(ordered, ordered[1:])), default=None)
     # A group can keep its common legend while the plots own their pens.
     independent_scatter = origingroupstyle.independent_scatter_group(curves)
     local_pens = origingroupstyle.independent_pens(curves, curve_locations)
@@ -2322,6 +2707,51 @@ def _read_layer(
         ax["line_frame"] = _data_frame(layer)
     group_styles.update(group_paints)
 
+    group_columns = {}
+    indexed_symbols = set()
+    floating = any(row[0][76] == 207 for row in curves)
+    floating_labels = []
+    if floating:
+        from . import originfloating
+
+        if (
+            exchange_axes
+            or ax.get("kind", "numeric") != "numeric"
+            or ax["xscale"] != "linear"
+            or ax["yscale"] != "linear"
+        ):
+            raise OriginFormatError("Unsupported floating column axes")
+        floating_plot = originfloating.bound_columns(raw, curves, curve_locations, stop, ids)
+        bindings = floating_plot.columns
+
+        def use_text(key, first, last):
+            worksheet_cells(key)
+            text_groups.add(key)
+            alias = use(key, first, last)
+            if not all(isinstance(v, str) for v in data[alias]):
+                raise OriginFormatError("Unresolved worksheet text column")
+            return alias
+
+        r, xcol, lower, first, last = curves[0]
+        baseline, y = (use(k, first, last) for k in (lower, curves[1][2]))
+        x = use(xcol, first, last)
+        label_key = use_text(bindings[32], first, last)
+        if (
+            len({len(data[k]) for k in (x, baseline, y, label_key)}) != 1
+            or len(data[x]) > opju.MAX_JSON_NODES // 16
+        ):
+            raise OriginFormatError("Unaligned or oversized floating column worksheet range")
+        if formats.get("x", (None,))[-1] == 1:
+            bind_row_ticks()
+
+        originfloating.add_series(r, curve_locations[0], x, baseline, y, LINESTYLES, add, remember)
+        remember("series:connectors", "visible", layer_record, 187, "floating_connections_visible")
+        if not layer[187] & 2:
+            patch("axes_0.lines_0", "visible", False)
+        label_family = origintext.native_family(r, 118)
+        if label_family is None:
+            raise OriginFormatError("Unresolved floating column label typeface")
+        floating_labels = originfloating.captions(r, x, y, label_key, len(data[x]))
     plot_order = None
     if (
         reader.native_plot_order
@@ -2331,8 +2761,11 @@ def _read_layer(
             or band_groups
             or automatic_stack
             or automatic_titles
+            or exchange_axes
             or secondary
             or caption_plots
+            or group_columns
+            or indexed_symbols
             or axis_label_links
         )
     ):
@@ -2356,12 +2789,22 @@ def _read_layer(
             if layout is not None:
                 layout["plot_order"] = plot_order
     individual_plots = enumerate(curves, 1)
+    if floating:
+        individual_plots = ()
     xy_ranges, max_range = {}, {}
     gap_policy = "connect" if header[56] & 64 else "break"
     if (
         reader.native_curve_gaps
         and not row_plots
-        and not (auto_y or layer[251:252] == b"\x22" or stacked_bands or stem_styles)
+        and not (
+            auto_y
+            or layer[251:252] == b"\x22"
+            or stacked_bands
+            or stem_styles
+            or category_key
+            or y_category_key
+            or exchange_axes
+        )
     ):
         xy_ranges, max_range = origincolumns.curve_row_ranges(curves, columns, band_groups)
     if layout is not None and xy_ranges:
@@ -2380,6 +2823,7 @@ def _read_layer(
         layout["xy_row_ranges"] = {
             key: spans for key, spans in owners.items() if key not in partial_columns
         }
+    map_members = {}
     visibility_plots = set()
     hidden_plots = set()
 
@@ -2395,7 +2839,7 @@ def _read_layer(
 
     for i, (r, xcol, ycol, first, last) in individual_plots:
         typ = r[76]
-        if typ in (124, 203, 206, 207, 213, 219):
+        if typ in (206, 219):
             raise OriginFormatError(f"Unsupported Origin plot type {typ}")
         if i in xy_ranges:
             end = xy_ranges[i]
@@ -2411,7 +2855,7 @@ def _read_layer(
             )
         else:
             x = use(xcol, first, last)
-            y = use(ycol, first, last)
+            y = use(ycol, first, last, nullable=bool(stacks) and typ in (203, 213))
         if len(data[x]) != len(data[y]):
             if typ not in (200, 201, 202) or r[28] == 2:
                 raise OriginFormatError("Unaligned plotted columns")
@@ -2428,6 +2872,28 @@ def _read_layer(
         owner = "series:" + sid
         if has_display_flag(r) and not r[38] & 0x40:
             hidden_plots.add(sid)
+        if typ == 124:
+            if len(curves) != 1 or exchange_axes or ax.get("kind", "numeric") != "numeric":
+                raise OriginFormatError("Unsupported bar map axes")
+            keys, spec, brushes, pen = originbarmap.read(raw, r, record[1], stop, ids, records)
+            members = [use_bound_column(key, first, last) for key in keys]
+            stack = dict(anchor_y=y, members=members, **spec)
+            for number, (column, (ink, span, offset), key) in enumerate(
+                zip(members, brushes, keys, strict=True), 1
+            ):
+                member_id = f"{sid}_segment{number}"
+                add(
+                    member_id,
+                    "bar",
+                    x,
+                    column,
+                    dict(facecolor=ink, **pen),
+                    anchored_stack=stack,
+                )
+                remember("series:" + member_id, "facecolor", span, offset, "point_color")
+                map_members[i, number] = member_id, key, column
+            diagnostics.append("bar_map_appearance")
+            continue
         if stem_styles:
             # The grouped dropline pen belongs to the first plot. Automatic ink
             # uses each member's symbol palette slot; explicit ink is shared.
@@ -2466,26 +2932,249 @@ def _read_layer(
             continue
         if typ == 201 and r[28] == 1:
             raise OriginFormatError("Unresolved native drop-line baseline")
+        if horizontal_bars:
+            raise OriginFormatError("Unsupported horizontal bar grouping or brush")
+        if typ in (203, 213):
+            symbol_palette = (i, "markeredgecolor") in column_paints
+            column_top = symbol_palette or (i, "linecolor") in column_paints
+            if r[425] & 0x60 and not column_top:
+                raise OriginFormatError(
+                    "Column-top symbols or connecting lines require their native sources"
+                )
+            limit = curve_locations[i][0] if i < len(curves) else stop
+            if layer[186] & 16:
+                if (
+                    bridge_axis is None
+                    or typ != 203
+                    or len(curves) != 1
+                    or stacks
+                    or xcol != category_key
+                    or r[17] != 96
+                    or r[194:198] != bytes.fromhex("64010008")
+                    or layer[186] != 16
+                    or r[206]
+                    or r[207]
+                    or r[156]
+                    or r[FILL_TRANSPARENCY]
+                    or column_top
+                    or exchange_axes
+                ):
+                    raise OriginFormatError("Unsupported bridge column style or grouping")
+                key = panel_column
+                group = (x if key == xcol else use_text_group(key, first, last)) if key else None
+                rows = originbridge.subtotal_rows(raw, layer_end, record[0])
+                palette, frame, slot = originbridge.fill(raw, record[1], limit, ids, ycol)
+                spec = dict(subtotal_rows=rows, colors=palette)
+                if group:
+                    spec["group_column"] = group
+                    spec["panel_header"] = originbridge.panel_header(
+                        raw, layer_end, record[0], cartesian, axis_frames[4], prefixes=prefixes
+                    )
+                    strip_span = axis_frames[4][1:]
+                    remember("panel_strip", "fontsize", strip_span, 21, "integer_points")
+                    remember("panel_strip", "fontfamily", strip_span, 17, "tick_family")
+                    remember("panel_strip", "color", strip_span, 362, "text_color")
+                    for prop in originaxisstyle.TICK_FACE:
+                        remember(
+                            "panel_strip",
+                            prop,
+                            strip_span,
+                            originaxisstyle.TICK_FACE_OFFSET,
+                            "tick_" + prop,
+                        )
+                    remember(
+                        "panel_strip",
+                        "facecolor",
+                        (cartesian.length_at, cartesian.end),
+                        ("x", "far"),
+                        "panel_fill",
+                    )
+                follows = r[210:214] == bytes.fromhex("fcffffff")
+                style = dict(
+                    bar_width=opju.uint16(r, opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS,
+                    edgecolor="face" if follows else opju.color(r, 210),
+                    linewidth=opju.uint16(r, 208) / 500,
+                )
+                add(sid, "bar", x, y, style, bridge=spec)
+                remember(
+                    owner, "facecolor", frame, (y, group, tuple(rows), slot), "bridge_bar_fill"
+                )
+                remember(owner, "bar_width", record, opju.COLUMN_HALF_WIDTH, "category_width")
+                remember(owner, "linewidth", record, 208, "points")
+                remember(owner, "edgecolor", record, 210, "color")
+                continue
+            width_key, width_settings = opju.bound_bar_width(raw, record[1], limit, ids, ycol)
+            # A connecting line supplies its pen to the whole set of
+            # bars, symbols and error strokes. Otherwise the body controls
+            # the opacity and a plain column owns its own Y interval.
+            native_alpha, shared_outline = originreplay.column_controls(
+                reader.saved_column_pens, sid, caption_layer
+            )
+            head = curves[0][0] if stacks else r
+            common_line = column_top and bool(head[425] & 64)
+            pen = None
+            if (
+                native_alpha
+                and head[76] == 203
+                and head[FILL_FLAGS] == 12
+                and width_key is None
+                and (i, "hatch") not in column_paints
+                and ((i, "color") not in column_paints or common_line)
+            ):
+                span = curve_locations[0] if stacks else record
+                pen = (
+                    "plot1" if stacks else sid,
+                    head,
+                    span,
+                    LINE_TRANSPARENCY if common_line else FILL_TRANSPARENCY,
+                )
+            if (
+                (r[206] and (i, "hatch") not in column_paints)
+                or r[207]
+                or (r[LINE_TRANSPARENCY] and not (common_line and pen))
+                or (r[FILL_TRANSPARENCY] and not stacks and width_key is None and not pen)
+            ):
+                raise OriginFormatError("Unsupported patterned or transparent column style")
+            parent_key = (xcol, ycol, first, last)
+            if parent_key in bars:
+                raise OriginFormatError("Ambiguous native column error parent")
+            bars[parent_key] = (sid if stacks else None, pen)
+            if stacks:
+                if width_key is not None:
+                    raise OriginFormatError("Unsupported worksheet-bound column style")
+                style, links = origingroupstyle.column_body(
+                    i,
+                    sid,
+                    head,
+                    record,
+                    curve_locations[0],
+                    column_paints,
+                    column_style_owners,
+                    remember,
+                    shared_outline=shared_outline,
+                    controls_visibility=reader.native_column_bodies and column_top,
+                )
+                x_source = x if stacks[0].get("x_mode") == "data" else None
+                remember(
+                    owner,
+                    "bar_width",
+                    curve_locations[0],
+                    (opju.COLUMN_HALF_WIDTH, stack_count, x_source),
+                    "cluster_width",
+                )
+                if not column_top and not scale_owners:
+                    bind_plot_display(sid, r, record, style)
+                    if not layer[104] & 32:
+                        ax["collapse_hidden_columns"] = True
+                add(
+                    sid,
+                    "bar",
+                    x,
+                    y,
+                    style,
+                    indexed_stack=stacks[i - 1],
+                    axes=scale_owners[i - 1] if scale_owners else "axis",
+                    **({"style_sources": links} if links else {}),
+                )
+                origingroupstyle.bind_column_opacity(series[-1], pen, remember)
+                if i == 1:
+                    connector_pen = pen if common_line else None
+                if r[425] & 0x60:
+                    line_id = f"top{i}"
+                    top_style = origingroupstyle.column_top(
+                        i,
+                        r,
+                        head,
+                        record,
+                        curve_locations[0],
+                        column_paints,
+                        "series:" + line_id,
+                        remember,
+                        LINESTYLES,
+                    )
+                    top_series[sid] = (line_id, x, y, top_style)
+                if i == len(column_group):
+                    first_top = len(series)
+                    origingroupstyle.add_column_tops(
+                        top_series, add, marker_profiles=symbol_palette
+                    )
+                    for member in series[first_top:]:
+                        origingroupstyle.bind_column_opacity(member, connector_pen, remember)
+                continue
+            follows_fill = category_key is not None and r[210:214] == b"\xfc\xff\xff\xff"
+            style = dict(
+                edgecolor="face" if follows_fill else opju.color(r, 210),
+                linewidth=opju.uint16(r, 208) / 500,
+            )
+            bar_bindings = {}
+            if width_key is not None:
+                if i not in width_fractions or r[FILL_FLAGS] != 12:
+                    raise OriginFormatError("Unsupported worksheet-bound column style")
+                bar_bindings["width_column"] = use_bound_column(width_key, first, last)
+                style.update(
+                    alpha=(OPACITY_STEPS - r[FILL_TRANSPARENCY]) / OPACITY_STEPS,
+                    alpha_steps=OPACITY_STEPS,
+                )
+                remember(owner, "alpha", record, FILL_TRANSPARENCY, "bar_opacity")
+            if width_key is not None and r[194:198] == bytes.fromhex("64004000"):
+                raise OriginFormatError("Unsupported worksheet-bound column style")
+            elif r[194:198] == bytes.fromhex("64040008"):
+                from .originbarcolors import signed_fill
+
+                inks, packet, slot = signed_fill(raw, record[1], limit)
+                bar_bindings["signed_fill"] = inks
+                remember(owner, "facecolor", packet, (y, slot), "signed_bar_fill")
+            else:
+                style["facecolor"] = opju.color(r, 194)
+            if width_key is None:
+                if i in row_plots:
+                    bar_bindings["row_x_start"] = first + 1
+                if category_key is not None or i in row_plots:
+                    remember(owner, "bar_width", record, opju.COLUMN_HALF_WIDTH, "category_width")
+                    style["bar_width"] = width_fractions[i]
+                elif i in width_fractions and reader.native_column_widths:
+                    remember(owner, "bar_width", record, x, "relative_column_width")
+                    style["bar_width_fraction"] = width_fractions[i]
+                else:
+                    if i in width_fractions:
+                        remember(owner, "bar_width", record, x, "relative_column_width")
+                    if nominal_width is not None:
+                        style["bar_width"] = nominal_width
+                    diagnostics.append("bar_width")
+            for prop, off in (("facecolor", 194), ("edgecolor", 210), ("linewidth", 208)):
+                if prop != "facecolor" or "signed_fill" not in bar_bindings:
+                    remember(owner, prop, record, off, "points" if prop == "linewidth" else "color")
+            bind_plot_display(sid, r, record, style)
+            add(sid, "bar", x, y, style, **bar_bindings)
+            if len(curves) == 1 and "facecolor" in style and width_key is None:
+                from . import originbarcolors
+
+                originbarcolors.bind_points(
+                    raw, headers, stop, range(first, first + len(data[y])), patch, remember
+                )
+            origingroupstyle.bind_column_opacity(series[-1], pen, remember)
+            continue
         if typ == 231:
             # Y error DataPlots store their parent's Y in the usual X slot,
             # and the original X column ID next to the plot type.
             source_x = ids.get(opju.uint16(r, 77))
             parent_key = (source_x, xcol, first, last)
+            parent, pen = bars.get(parent_key, (None, None))
             symbols = xy_parents.get(parent_key, ())
-            if symbols and len(symbols) != 1:
+            if symbols and (len(symbols) != 1 or parent_key in bars):
                 raise OriginFormatError("Ambiguous native error bar parent")
             symbol = symbols[0][0]["id"] if symbols else None
-            attached = symbol is not None and r[37] == 48
+            attached = (parent is not None or symbol is not None) and r[37] == 48
             cap = opju.uint16(r, 25)
             band = origingroupstyle.error_band(r)
             if (
                 r[17] not in (0, 1)
                 or (band and (not symbol or r[18] or r[28] not in (0, 2)))
                 or (symbol and not band and symbols[0][0]["kind"] != "scatter")
-                or not (symbol and attached)
+                or (parent_key not in bars and not (symbol and attached))
                 or r[23] not in ERROR_DIRECTIONS
                 or r[27] != 1
-                or (not attached and (r[37] != 16 or cap))
+                or (not attached and (r[37] != 16 or cap or parent is not None))
                 or any(v < 0 for v in data[y])
             ):
                 raise OriginFormatError("Unsupported native error bar geometry or parent")
@@ -2493,7 +3182,7 @@ def _read_layer(
             if not band:
                 style["capsize"] = cap / 1000
             bindings = {}
-            attachment = {"symbol": symbol}
+            attachment = {"symbol": symbol} if symbol else {"series": parent}
             if symbol and symbols[0][0]["kind"] == "scatter":
                 scatter, scatter_record, scatter_header = symbols[0]
                 if scatter_header[24] or any(scatter_header[314:316]):
@@ -2532,6 +3221,8 @@ def _read_layer(
                     remember(owner, "alpha", record, FILL_TRANSPARENCY, "bar_opacity")
                 else:
                     attachment["band_fill"] = "none"
+            if parent in top_series and "marker" in top_series[parent][3]:
+                attachment["marker_edge"] = top_series[parent][0]
             if attached and r[362:366] == opju.AUTO_COLOR:
                 attachment["color"] = "edge"
             else:
@@ -2560,15 +3251,52 @@ def _read_layer(
                 yerr=y,
                 behind=symbol if band else None,
                 **bindings,
-                **({"error_anchor": attachment} if attached else {}),
+                **({"error_anchor" if symbol else "bar_anchor": attachment} if attached else {}),
             )
+            origingroupstyle.bind_column_opacity(series[-1], pen, remember)
             continue
         if typ == 201 and r[306] >= 100 and r[307:310] == bytes(3):
-            raise OriginFormatError("Unresolved indexed scatter marker or worksheet column")
+            limit = curve_locations[i][0] if i < len(curves) else stop
+            spec, frame, slot = originrowgroups.indexed_scatter(raw, record[1], limit, ids, r)
+            spec["column"] = use_text_group(spec["column"], first, last)
+            group_columns[i] = spec["column"]
+            indexed_symbols.add(i)
+            remember(owner, "marker", record, 23, "shared_marker")
+            remember(owner, "markersize", record, 25, "shared_points")
+            remember(owner, "color", frame, (slot, len(spec["colors"]), 0), "member_color")
+            style = {"markersize": opju.uint16(r, 25) / 500}
+            if r[LINE_TRANSPARENCY]:
+                style["alpha"] = 1 - r[LINE_TRANSPARENCY] / 255
+            add(sid, "scatter", x, y, style, row_groups=spec)
+            continue
         if typ == 201 and r[302:306] == bytes.fromhex("65004000"):
-            raise OriginFormatError("Unresolved scatter colour or symbol binding")
+            limit = curve_locations[i][0] if i < len(curves) else stop
+            spec, frame, slot = originrowgroups.scatter(raw, record[1], limit, ids, r)
+            remember(owner, "marker", record, 23, "shared_marker")
+            diagnostics.append("centroid_symbol")
+            spec["column"] = use_bound_column(spec["column"], first, last)
+            group_columns[i] = spec["column"]
+            remember(owner, "color", frame, (slot, len(spec["colors"]), 0), "member_color")
+            remember(owner, "markersize", record, 25, "shared_points")
+            add(sid, "scatter", x, y, {"markersize": opju.uint16(r, 25) / 500}, row_groups=spec)
+            continue
         if typ in (200, 202) and r[18] == 0x65:
-            raise OriginFormatError("Unresolved grouped line or connected fill")
+            limit = curve_locations[i][0] if i < len(curves) else stop
+            spec, frame, color_slot = originrowgroups.read(
+                raw, record[1], limit, ids, r, symbols=typ == 202
+            )
+            spec["column"] = use_text_group(spec["column"], first, last)
+            if len(data[spec["column"]]) != len(data[x]):
+                raise OriginFormatError("Grouped line data and category rows differ")
+            group_columns[i] = spec["column"]
+            remember(owner, "color", frame, (color_slot, len(spec["colors"]), 0), "member_color")
+            remember(owner, "linewidth", record, 21, "shared_points")
+            style = {"linewidth": opju.uint16(r, 21) / 500, "alpha": 1 - r[LINE_TRANSPARENCY] / 255}
+            if "symbols" in spec:
+                style["markersize"] = opju.uint16(r, 25) / 500
+                remember(owner, "markersize", record, 25, "shared_points")
+            add(sid, "line", x, y, style, row_groups=spec)
+            continue
         if typ == 200 and r[363:366] == bytes.fromhex("004000"):
             raise OriginFormatError("Unsupported mapped stroke configuration")
         has_line = typ in (200, 202)
@@ -2898,6 +3626,17 @@ def _read_layer(
         header = next(reversed(xy_parents.values()))[-1][2]
     if hidden_plots - visibility_plots:
         raise OriginFormatError("Unsupported hidden plot")
+    if (
+        reader.native_panel_layout
+        and cartesian
+        and len(series) == 1
+        and "panel_header" in series[0].get("bridge", {})
+    ):
+        if bounds := originreference.panel_bounds(cartesian, LINESTYLES):
+            ax["bound_guides"] = {name: line.style for name, line in bounds.items()}
+            for name, line in bounds.items():
+                known_references[name[0]] = line.record_count
+                remember_guide("bound_" + name, line)
     end_labels = []
     stack_traces = [s for s in series if s["kind"] == "line"] if stacked_bands else series
     if curves and _stack_lines(
@@ -2961,7 +3700,9 @@ def _read_layer(
         if not inline and (heading or any(line.count("\\l(") > 1 for line in lines)):
             table = originlegend.read(text)
             lines = [row for _, row in table.entries]
-        linked_legend = cartesian_captions and _ordinary_caption_plots(curves)
+        linked_legend = (cartesian_captions and _ordinary_caption_plots(curves)) and not (
+            stacks and origingroupstyle.column_groups_from_comments(layer, scale_owners)
+        )
         comment_columns = (
             _legend_comment_columns(header, curves, series, data, slices, labels, column_metadata)
             if reader.native_worksheet_legends
@@ -2973,63 +3714,117 @@ def _read_layer(
             if table:
                 pos = table.entries[line_index][0]
             row = line.rstrip("\r\n")
-            match = originlegend.ITEM.fullmatch(row)
-            plot_count = len(curves)
-            owner, _, number = match[1].rpartition(".") if match else ("", "", "0")
-            if owner:
-                if not linked_pair or sample_count != 1 or layout is None:
-                    raise OriginFormatError("Unresolved layer legend sample")
-                layout.setdefault("sample_layers", {})[len(items)] = int(owner)
-            number = int(number)
-            if not number or (not empty_cartesian and number > plot_count):
-                raise OriginFormatError("Unresolved Origin legend entry")
-            if plot_order:
-                number = plot_order.numbers[number - 1]
-            single_space = single_space and match["gap"] == " "
-            begin = pos + len(row[: match.start("caption")].encode())
-            gid = f"axes_0.legend.texts_{len(items)}"
-            record = legend_payload
-            native = match["caption"]
-            span = (begin, begin + len(native.encode()))
-            if run := origintext.legend_caption_run(native):
-                inner = tuple(begin + offset for offset in run.span)
-                for prop in ("color", "weight", "style"):
-                    remember(gid, prop, record, (span, inner), "legend_entry_style")
-                    if prop in run.style:
-                        patch(gid, prop, run.style[prop])
-                native, span = run.text, inner
-            if empty_cartesian:
-                # The unattached swatch reserves its normal width. Viewer prints
-                # an unbound numeric placeholder literally, with a space after %.
-                if re.fullmatch(r"%\([1-9][0-9]*\)", native):
-                    label = "% " + native[1:]
-                    remember(gid, "text", record, (span, label), "linked_text")
+            grouped_entry = originrowgroups.legend_entry(
+                row,
+                group_columns,
+                indexed_symbols=indexed_symbols,
+            )
+            map_entry = re.fullmatch(r"\\l\((\d+),P(\d+)\)(\s*)(.*)", row) if map_members else None
+            if map_entry:
+                plot, member = int(map_entry[1]), int(map_entry[2])
+                if (plot, member) not in map_members:
+                    raise OriginFormatError("Unresolved bar map legend component")
+                member_id, key, column = map_members[plot, member]
+                native = map_entry[4]
+                span = (pos + len(row[: map_entry.start(4)].encode()), pos + len(row.encode()))
+                gid = f"axes_0.legend.texts_{len(items)}"
+                item = dict(index=len(items), series=member_id, label=native)
+                if native.upper() == f"%({plot}P{member},@LN)":
+                    _, (short, long_name, _, _) = labels(key)
+                    item.update(
+                        label=short,
+                        worksheet_label=dict(
+                            column=column, include_unit=False, prefer_comment=False
+                        ),
+                    )
+                    remember(
+                        gid,
+                        "text",
+                        legend_payload,
+                        (span, long_name or short),
+                        "linked_text",
+                    )
+                elif "%(" in native or "\\" in native:
+                    raise OriginFormatError("Unsupported bar map legend expression")
                 else:
-                    label = caption(gid, native, record, span)
-                item = dict(index=len(items), label=label, sample="none")
+                    remember(gid, "text", legend_payload, span, "text")
+            elif grouped_entry:
+                plot, member, linked, native, prefix = grouped_entry
+                begin = pos + len(prefix.encode())
+                span = (begin, begin + len(native.encode()))
+                gid = f"axes_0.legend.texts_{len(items)}"
+                item = dict(index=len(items), series=f"plot{plot}", member=member, label=native)
+                if linked:
+                    item.update(label="@@@", group_label=True)
+                    levels = list(dict.fromkeys(data[group_columns[plot]]))
+                    displayed = levels[member] if member < len(levels) else item["label"]
+                    remember(gid, "text", legend_payload, (span, displayed), "linked_text")
+                else:
+                    remember(gid, "text", legend_payload, span, "text")
             else:
-                link = {} if linked_legend else None
-                label = caption(gid, native, record, span, legend_link=link)
-                item = dict(index=len(items), label=label, series=f"plot{number}")
-                if link and (resolved := caption_column(link)) and label != native:
-                    fallback = resolved.pop("fallback")
-                    include_caption_comment(resolved)
-                    if chartmodel.worksheet_caption(resolved, fallback, column_metadata) == label:
-                        item.update(label=fallback, worksheet_label=resolved)
-                        if layout is not None:
-                            layout["cartesian_captions"] = True
-            token = re.fullmatch(r"%\(([1-9][0-9]{0,4})(?:,\s*@LM)?\)", native, re.I)
-            if token and int(token[1]) in comment_columns and label != native:
-                key, short = comment_columns[int(token[1])]
-                item.update(
-                    label=short,
-                    worksheet_label=dict(column=key, include_unit=False, prefer_comment=True),
-                )
+                match = originlegend.ITEM.fullmatch(row)
+                plot_count = len(curves)
+                owner, _, number = match[1].rpartition(".") if match else ("", "", "0")
+                if owner:
+                    if not linked_pair or sample_count != 1 or layout is None:
+                        raise OriginFormatError("Unresolved layer legend sample")
+                    layout.setdefault("sample_layers", {})[len(items)] = int(owner)
+                number = int(number)
+                if not number or (not empty_cartesian and number > plot_count):
+                    raise OriginFormatError("Unresolved Origin legend entry")
+                if plot_order:
+                    number = plot_order.numbers[number - 1]
+                single_space = single_space and match["gap"] == " "
+                begin = pos + len(row[: match.start("caption")].encode())
+                gid = f"axes_0.legend.texts_{len(items)}"
+                record = legend_payload
+                native = match["caption"]
+                span = (begin, begin + len(native.encode()))
+                if run := origintext.legend_caption_run(native):
+                    inner = tuple(begin + offset for offset in run.span)
+                    for prop in ("color", "weight", "style"):
+                        remember(gid, prop, record, (span, inner), "legend_entry_style")
+                        if prop in run.style:
+                            patch(gid, prop, run.style[prop])
+                    native, span = run.text, inner
+                if empty_cartesian:
+                    # The unattached swatch reserves its normal width. Viewer prints
+                    # an unbound numeric placeholder literally, with a space after %.
+                    if re.fullmatch(r"%\([1-9][0-9]*\)", native):
+                        label = "% " + native[1:]
+                        remember(gid, "text", record, (span, label), "linked_text")
+                    else:
+                        label = caption(gid, native, record, span)
+                    item = dict(index=len(items), label=label, sample="none")
+                else:
+                    link = {} if linked_legend else None
+                    label = caption(gid, native, record, span, legend_link=link)
+                    item = dict(index=len(items), label=label, series=f"plot{number}")
+                    if link and (resolved := caption_column(link)) and label != native:
+                        fallback = resolved.pop("fallback")
+                        include_caption_comment(resolved)
+                        if (
+                            chartmodel.worksheet_caption(resolved, fallback, column_metadata)
+                            == label
+                        ):
+                            item.update(label=fallback, worksheet_label=resolved)
+                            if layout is not None:
+                                layout["cartesian_captions"] = True
+                token = re.fullmatch(r"%\(([1-9][0-9]{0,4})(?:,\s*@LM)?\)", native, re.I)
+                if token and int(token[1]) in comment_columns and label != native:
+                    key, short = comment_columns[int(token[1])]
+                    item.update(
+                        label=short,
+                        worksheet_label=dict(column=key, include_unit=False, prefer_comment=True),
+                    )
             if "worksheet_label" not in item and "\\" in item["label"]:
                 preview_caption(item["label"], gid)
             if layout is not None and "worksheet_label" in item:
                 layout.setdefault("worksheet_captions", {})[gid] = item
             pos += len(line.encode())
+            source = item.get("series")
+            if source in top_series and (int(source[4:]), "markeredgecolor") in column_paints:
+                item["when_hidden"] = top_series[source][0]
             items.append(item)
         node("legend")
         legrect = rect(box)
@@ -3051,12 +3846,17 @@ def _read_layer(
             and axis_scale != 1
             and plot_types <= {200, 201, 202, 231}
         )
+        indexed_series = {f"plot{i}" for i in indexed_symbols}
+        indexed_key = bool(indexed_series) and all(
+            item["series"] in indexed_series and "member" in item for item in items
+        )
         layer_samples = bool(layout and layout.get("sample_layers"))
         text_sample = bool(
             not reader.legacy_captions
             and (
                 empty_cartesian
                 or layer_samples
+                or indexed_key
                 or scaled_xy
                 or (line_symbol and (not scaled_symbols or axis_scale != 1))
                 or ((common_pens or independent_scatter) and plot_types == {201})
@@ -3066,12 +3866,31 @@ def _read_layer(
             and native_anchor[0] in (0, 2, 8, 128)
             and not rotations.get(legend_name)
             and single_space
+            and (indexed_key or not any("member" in item for item in items))
         )
         if scaled_symbols and not text_sample:
             diagnostics.append("text_appearance")
+        # A one-space column sample has the same line box on flat and
+        # projected layers. Flat layers attach at the painted frame itself.
+        column_keys = bool(
+            not reader.legacy_captions
+            and stacks
+            and not scale_owners
+            and plot_types == {203}
+            and native_anchor
+            and native_anchor[0] in (0, 8)
+        )
+        boxed_keys = bool(
+            (column_keys)
+            and single_space
+            and border == 128
+            and native_anchor
+            and native_anchor[0] in (0, 2, 8, 128)
+            and not rotations.get(legend_name)
+        )
         if legend_name in font_families:
             family = display_family(font_families[legend_name])
-            if text_sample and family == "":
+            if (text_sample or boxed_keys) and family == "":
                 family = origintext.INHERITED_FAMILY
             for item in items:
                 gid = f"axes_0.legend.texts_{item['index']}"
@@ -3083,13 +3902,22 @@ def _read_layer(
             # These automatic text attachments resolve to the upper left.
             # Moving its fractional anchor in Viewer moves the entire legend;
             # moving only its cached rectangle leaves the printed page unchanged.
-            anchor = (0, *anchor[1:]) if text_sample else None
+            anchor = (0, *anchor[1:]) if text_sample or boxed_keys else None
         # Rectangular samples can be freely positioned by attaching the native
         # lower-left corner to the same page point as the shared legend editor.
-        bottom_left_drag = text_sample
+        bottom_left_drag = bool(text_sample or boxed_keys)
         if anchor and anchor[0] == 8 and not bottom_left_drag:
             anchor = None
-        placement = {"anchor": "upper left"} if text_sample else {}
+        upright_keys = bool(stacks and not scale_owners and anchor and anchor[0] == 2)
+        column_symbol_key = any("when_hidden" in item for item in items)
+        bar_sample = (
+            (horizontal_bars or upright_keys or column_symbol_key or (boxed_keys))
+            and anchor is not None
+            and single_space
+            and border == 128
+        )
+        paired_sample = bool(scale_owners and anchor is not None and single_space and border == 128)
+        placement = {"anchor": "upper left"} if bar_sample or paired_sample or text_sample else {}
         if anchor is not None:
             corner, (fx, fy), _ = anchor
             x, y, width, height = frame_rect
@@ -3122,7 +3950,7 @@ def _read_layer(
             and anchors_by_name[legend_name][0] in (0, 2)
             and border == 0
             and not text_sample
-            and all(item.get("series") in simple_series for item in items)
+            and all(item.get("series") in simple_series and "member" not in item for item in items)
             and single_space
             and not rotations.get(legend_name)
         )
@@ -3139,9 +3967,11 @@ def _read_layer(
                 legrect[1] / h,
                 placement.get("anchor"),
                 font_scaled,
-                component_keys or text_sample,
+                component_keys or bar_sample or paired_sample or text_sample,
                 bottom_left_drag,
-                tuple(rect(box)) if text_sample and native_anchor[0] in (8, 128) else None,
+                tuple(rect(box))
+                if (text_sample or boxed_keys) and native_anchor[0] in (8, 128)
+                else None,
                 tuple(frame_rect) if bottom_left_drag else None,
             )
         if any(item.get("series") in visibility_plots for item in items):
@@ -3150,6 +3980,9 @@ def _read_layer(
             placement["column_layout"] = "tabs"
         if font_scaled or text_sample:
             placement["label_metrics"] = "typographic"
+        if bottom_left_drag and anchor is not None and not (text_sample or boxed_keys):
+            # Viewer places the scene swatches below the text object's fill.
+            placement["frame_over_keys"] = True
         if text_sample or font_scaled:
             # Toggling bit 6 in Viewer moves the painted frame inside the attachment.
             # A transparent pen and brush leave the text at the unpadded corner.
@@ -3162,6 +3995,18 @@ def _read_layer(
             placement["row_padding"] = dict(
                 clear=clear, painted=[v + 0.125 for v in clear] if inset else clear
             )
+        elif bar_sample or inline:
+            # Matplotlib removes a font-relative descent from handleheight. Native
+            # rectangular samples are one Windows text line high, less the outline.
+            placement["handle_height"] = (1.09 - 0.35 * 0.7) / 0.65
+            if boxed_keys:
+                placement["frame_outset"] = 0.0
+        elif paired_sample:
+            placement["handle_height"] = (0.87 - 0.35 * 0.7) / 0.65
+            # The frame on connected columns expands outside the anchor.
+            # Adding ink does not shift the keys or their captions.
+            painted = [0.25, 0.125, 0, 0]
+            placement["row_padding"] = dict(clear=[0.125, 0, 0.125, 0], painted=painted)
         if empty_cartesian:
             # Viewer preserves the empty key's anchor and label, but its font-sized
             # frame can differ from the box in the author's saved page preview.
@@ -3210,9 +4055,31 @@ def _read_layer(
             for prop in ("frameon", "facecolor", "edgecolor", "frame_linewidth"):
                 remember("axes_0.legend", prop, payload, None, "legend_frame")
         patch("axes_0.legend", "frameon", frame_on)
-        if inline:
+        if bar_sample:
+            spacing.update(
+                handlelength=2.21,
+                handletextpad=0.296,
+                borderpad=0.145,
+                frame_rounded=False,
+                frame_linewidth=0.5,
+                edgecolor="#000000",
+                framealpha=1.0,
+            )
+            if upright_keys or boxed_keys:
+                spacing["labelspacing"] = 0.145
+            remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+        elif inline:
             spacing.update(handlelength=2.21, handletextpad=0.28, columnspacing=0)
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+        elif paired_sample:
+            # The paired-column legend keeps its upper corner as the font changes.
+            # Its keys, row separation and padding scale with the effective font.
+            spacing.update(
+                handlelength=1.76,
+                handletextpad=0.52,
+                borderpad=0.125,
+                labelspacing=0.243,
+            )
         elif component_keys:
             spacing.update(originrowgroups.legend_style(border))
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
@@ -3226,7 +4093,21 @@ def _read_layer(
                 labelspacing=0.285,
             )
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
-        native_frame_paints = inline and border == 128
+        elif placement and all("member" in item for item in items):
+            # The ordinal legend tokens lay out their live swatches and labels
+            # in units of the text size. The cached bounding rectangle can
+            # predate changes to both the font and the worksheet categories.
+            remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+            spacing.update(originrowgroups.legend_style(border))
+        native_frame_paints = (
+            scale_owners
+            or paired_sample
+            or upright_keys
+            or column_symbol_key
+            or bool(map_members)
+            or inline
+            or boxed_keys
+        ) and border == 128
         if text_sample or native_frame_paints or layer_samples:
             payload = legend_payload
             brush = _title_style(raw, payload)
@@ -3242,6 +4123,8 @@ def _read_layer(
             if half_points and brush[origintext.HALF_POINT_BYTE] & origintext.HALF_POINT_MASK:
                 size += 0.5
             layer_scale = axis_scale if text_sample and (line_symbol or scaled_xy) else 1
+            if boxed_keys and column_keys:
+                layer_scale = column_text_scale
             if layer_scale != 1:
                 # The native record stores nominal points. All distances in
                 # the shared legend are in page points after layer scaling.
@@ -3270,10 +4153,20 @@ def _read_layer(
             patch("axes_0.legend", "loc_frac", [legrect[0] / w, (legrect[1] + legrect[3]) / h])
     annotations = []
     for key, (text, box, size, _, color) in texts.items():
-        far_title = top_title and key == "XT" and key not in primary_titles
+        far_title = top_title and key == top_title_key and key not in primary_titles
         if key != legend_name and (far_title or key not in ("XB", "YL", "XT", "YR")):
-            if re.fullmatch(r"RL([XYZ])([0-9]+)", key):
-                raise OriginFormatError("Unsupported exchanged reference or independent scale")
+            if match := re.fullmatch(r"RL([XYZ])([0-9]+)", key):
+                dim, index = match.groups()
+                dim = dim.lower()
+                # Keep cached labels selectable, including dormant labels from older panels.
+                # A resolved collection covers its line records, but visible native formula
+                # labels can still require Origin-specific formatting.
+                hidden = opju.sparse(raw, text_locations[key][1][0], 41)[40] & 16
+                known = known_references.get(dim, 0)
+                if not 1 <= int(index) <= known:
+                    raise OriginFormatError("Unsupported exchanged reference or independent scale")
+                elif not hidden:
+                    diagnostics.append("caption_defaults")
             left, top, width, height = rect(box)
             sid = "axis_title_x_top" if far_title else "note" + str(len(annotations) + 1)
             gid = f"fig.texts_{len(annotations)}"
@@ -3320,7 +4213,10 @@ def _read_layer(
             # A Button Up object has a caption and position but no printed
             # label, even with an empty script. The trigger is independent of
             # the ordinary hide bit. Preserve it when editing the figure.
-            suppressed = origintext.is_button(note_header)
+            # Exchanged far-axis titles have a separate suppression flag.
+            suppressed = origintext.is_button(note_header) or (
+                far_title and horizontal_bars and note_header[57] & 16
+            )
             if not suppressed:
                 remember("text:" + sid, "visible", header_span, 40, "object_visible")
             if suppressed or note_header[40] & 16:
@@ -3387,6 +4283,15 @@ def _read_layer(
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid
             entries.append(dict(object="text:" + sid, node=sid))
+    for item in floating_labels:
+        gid = f"fig.texts_{len(annotations)}"
+        node(item["id"])
+        entries.append(dict(object="text:" + item["id"], node=item["node"]))
+        annotations.append(item)
+        patch(gid, "ha", "center")
+        patch(gid, "fontfamily", label_family or origintext.INHERITED_FAMILY)
+        if not curves[0][0][372] & 16:
+            patch(gid, "visible", False)
     for i, (item, target, span, visible) in enumerate(end_labels):
         node(item["node"])
         owner = "text:" + item["id"]
@@ -3409,6 +4314,113 @@ def _read_layer(
         if curves[0][0][131] & 8:
             patch(f"axes_0.texts_{i}", "weight", "bold")
     axes = [ax]
+    if scale_owners:
+        edge = cartesian.edges.get(("y", "far")) if cartesian else None
+        scale = edge.independent_scale
+        if scale is None or set(ax.get("secondary_ticks", {})) != {"y"}:
+            raise OriginFormatError("Missing independent right Y axis")
+        marks = ax.pop("secondary_ticks")["y"]
+        right = {
+            k: ax[k]
+            for k in ("rect", "xlim", "xscale", "invert_x", "kind", "category_column")
+            if k in ax
+        }
+        right.update(
+            id="right",
+            right_y_of=ax["id"],
+            ylim=[scale.minimum, scale.maximum],
+            yscale="linear",
+            invert_y=False,
+        )
+        # The right edge now owns a separate axis and formatter.
+        units = ax.get("tick_divisors", {})
+        if "right" in units:
+            right["tick_divisors"] = {"y": units.pop("right")}
+            if not units:
+                del ax["tick_divisors"]
+        right["linear_ticks"] = {"y": {"max_intervals": 20, "minor_count": scale.minor_count}}
+        right["tick_marks"] = {
+            "y_" + level: {
+                "near": False,
+                "far": direction is not None,
+                "direction": direction or "out",
+            }
+            for level, direction in marks.items()
+        }
+        for ordinate, model_axis, side, row_index in (
+            (0, ax, "near", 8),
+            (1, right, "far", 10),
+        ):
+            bind_tick_inks(
+                model_axis,
+                "y",
+                f"axes_{ordinate}.yticks",
+                (side, axis_frames[row_index]),
+                default_side=side,
+            )
+        if ratios := ax.pop("secondary_minor_tick_length_ratio", None):
+            right["minor_tick_length_ratio"] = ratios
+        axes.append(right)
+        node("right_axis")
+        entries.append(dict(object="axes:right", node="right_axis"))
+        tick_id = "axes_1.yticks"
+        patch(tick_id, "major_mode", "step")
+        patch(tick_id, "major_step", scale.increment)
+        patch(tick_id, "minor_visible", bool(scale.minor_count))
+        remember(
+            "axes:right", "ylim", (cartesian.start, cartesian.end), ("y", "far"), "opposite_limits"
+        )
+        remember(
+            tick_id, "major_step", (cartesian.start, cartesian.end), ("y", "far"), "opposite_step"
+        )
+        for prop in ("minor_visible", "minor_mode", "minor_step"):
+            remember(
+                tick_id,
+                prop,
+                (cartesian.start, cartesian.end),
+                ("y", "far"),
+                "opposite_subdivisions",
+            )
+        far_label = originaxisstyle.numeric_edge(raw, axis_frames[10], include_hidden=True)
+        if origintext.native_family(far_label[0], 17) == "":
+            patch(tick_id, "fontfamily", origintext.INHERITED_FAMILY)
+        if "YR" in texts:
+            native, _, size, _, ink = texts["YR"]
+            gid = "axes_1.ylabel"
+            title = read_label(native, gid)
+            payload, span = text_locations["YR"]
+            right["ylabel"] = caption(
+                gid,
+                title.text,
+                payload,
+                title.span,
+                automatic_y_plot=scale_owners.index("right") + 1,
+            )
+            position = _title_offsets(
+                raw, _title_style(raw, payload), span, texts["YR"][1], unit, right=True
+            )
+            if position:
+                steps, counts = position
+                right["right_ylabel_layout"] = dict(
+                    offset_pt=[step * n for step, n in zip(steps, counts, strict=True)],
+                    **_XTITLE_ARMS,
+                )
+                remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+            if rotations["YR"] == 270:
+                patch(gid, "va", "bottom")
+            text_fields(gid, "YR", title.style)
+            patch(gid, "fontsize", title.fontsize(point_size(size)))
+            patch(gid, "rotation", rotations["YR"])
+            if ink is not None:
+                patch(gid, "color", ink)
+            if family := display_family(font_families.get("YR")):
+                patch(gid, "fontfamily", family)
+            for prop, val in title.style.items():
+                patch(gid, prop, val)
+            remember(gid, "visible", span, 40, "object_visible")
+            if opju.sparse(raw, span[0], 41)[40] & 16:
+                patch(gid, "visible", False)
+
     for axis in axes:
         if axis.get("tick_marks") and axis.get("kind", "numeric") in ("numeric", "categorical"):
             axis["tick_geometry"] = {"length_scale": originmarks.LENGTH_SCALE}
@@ -3417,6 +4429,13 @@ def _read_layer(
             axis["tick_geometry"]["minor_arm_step"] = origintext.page_points(
                 originmarks.ARM_STEP, axis_scale
             )
+        if "named_ticks" in axis:
+            for dim in tuple(axis["named_ticks"]):
+                if not chartmodel.supports_numeric_labels(axis, dim):
+                    del axis["named_ticks"][dim]
+                    diagnostics.append("axis_format")
+            if not axis["named_ticks"]:
+                del axis["named_ticks"]
     dataset = {"columns": data}
     if layout is not None and slices:
         layout["column_views"] = slices
@@ -3454,7 +4473,9 @@ def _read_layer(
             layout["cartesian_captions"] = True
             layout.setdefault("page_caption_parts", {})[gid] = [link]
     if display & 0x1F != 0x1F:
-        masked = originlayers.apply_display(display, axes, annotations, legends, patches)
+        masked = originlayers.apply_display(
+            display, exchange_axes, axes, annotations, legends, patches
+        )
         if layout is not None and masked:
             layout["masked_objects"] = (layer_record, masked)
     return originlayers.bound_page(
@@ -3496,7 +4517,11 @@ def _data_frame(layer):
 
 def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     """Place the shared legend using its native anchor, spacing and rendered text metrics."""
-    if legend.get("anchor") and ("handle_height" in legend or "frame_outset" in legend):
+    if legend.get("anchor") and (
+        "handle_height" in legend
+        or "frame_outset" in legend
+        or all("member" in entry for entry in legend["entries"])
+    ):
         return edits
     element = measure_legends()[gid]
     measured = element["bbox"]

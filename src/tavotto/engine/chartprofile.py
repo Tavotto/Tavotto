@@ -177,7 +177,26 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
         except chartmodel.ChartModelError as exc:
             raise ChartProfileError(exc.code, exc.detail) from exc
         series = []
+        axes = {ax["id"]: (i, ax) for i, ax in enumerate(model["axes"])}
+        last_series = {s["axes"]: s["id"] for s in model["series"]}
         for item in model["series"]:
+            # A grouped line assigns a native artist to each palette slot. A
+            # later artist on that axis can change positional GID as slots grow.
+            group = item.get("row_groups", {})
+            axis_index, axis = axes[item["axes"]]
+            has_later_artist = last_series[item["axes"]] != item["id"] or axis.get("bound_guides")
+            group_count = None
+            if (
+                group
+                and has_later_artist
+                and any(
+                    str(edit.get("gid", "")).startswith(f"axes_{axis_index}.lines_")
+                    for edit in overrides
+                )
+            ):
+                group_count = len(
+                    set(chartmodel.row_group_levels(item, model["dataset"]["columns"]))
+                )
             bar_rows = None
             if item["kind"] == "bar":
                 columns = model["dataset"]["columns"]
@@ -185,6 +204,8 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
             topology = (
                 bool(item.get("yerr")),
                 bar_rows,
+                group.get("column"),
+                group_count,
             )
             series.append(
                 (
@@ -207,7 +228,7 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
                 (
                     item["id"],
                     item["node"],
-                    tuple((e["index"], e.get("series")) for e in item["entries"]),
+                    tuple((e["index"], e.get("series"), e.get("member")) for e in item["entries"]),
                 )
                 for item in binding.get("legend", [])
             ),

@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import opju
+from . import opju, origintext
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -190,6 +190,28 @@ def tick_format_fields(raw, frames, logarithmic):
     return None
 
 
+@dataclass
+class OppositeScale:
+    minimum: float
+    maximum: float
+    increment: float
+    minor_count: int
+
+
+@dataclass
+class TickLabelRow:
+    spec: dict
+    font_scale: float
+    category_size: float
+    format_frame: int
+    format_body: int
+    format_end: int
+    child_frame: int
+    child_body: int
+    font_start: int
+    font_end: int
+
+
 @dataclass(frozen=True)
 class NamedTick:
     value: float
@@ -206,6 +228,8 @@ class Edge:
     scalars: dict
     first_opaque: int
     suffix: bytes
+    independent_scale: OppositeScale | None = None
+    label_row: TickLabelRow | None = None
     named_ticks: tuple[NamedTick, ...] = ()
     ink_offsets: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     version: bytes = b"\x0d\x04"
@@ -233,6 +257,20 @@ class Edge:
             return None
         return opju.varint(self.scalars[bit], 0)[0]
 
+    def hidden_bound_labels(self):
+        # The tick display starts with a counted list. 0x10 and 0x11 suppress
+        # the label at the scale start/end; literal named ticks use 0x23.
+        display = self.data_from(91)
+        if not display or display[0] not in (1, 2):
+            return ()
+        count = display[0]
+        selectors = display[1 : 1 + count]
+        if selectors not in (b"\x10", b"\x11", b"\x10\x11") or display[
+            1 + count : 5 + count
+        ] != bytes.fromhex("00 c0 01 00"):
+            return ()
+        return tuple("lower" if item == 16 else "upper" for item in selectors)
+
     def data_from(self, bit):
         """Original encoded properties starting at a decoded boundary or the opaque tail."""
         if bit == self.first_opaque:
@@ -240,6 +278,23 @@ class Edge:
         if bit not in self.scalars:
             return None
         return b"".join(raw for key, raw in self.scalars.items() if key >= bit) + self.suffix
+
+    def panel_fill(self):
+        """Bound the strip fill within the opaque suffix, leaving unrelated pens intact."""
+        if self.first_opaque != 141:
+            raise opju.OriginFormatError("Unresolved panel strip style")
+        fields = [bit for bit in opju.property_bits(self.membership) if 141 <= bit <= 158]
+        if fields != [141, 142, 154, 158]:
+            raise opju.OriginFormatError("Unsupported panel strip fields")
+        start = 0
+        for expected in (0, 1, 779):
+            value, start = opju.varint(self.suffix, start)
+            if value != expected:
+                raise opju.OriginFormatError("Unsupported panel strip rules")
+        fill, stop = opju.varint(self.suffix, start)
+        if fill > 0xFFFFFFFF:
+            raise opju.OriginFormatError("Unsupported panel strip fill")
+        return start, stop, struct.pack("<I", fill)
 
 
 @dataclass
@@ -297,6 +352,7 @@ class Cartesian:
     edges: dict
     stroke_fields: dict = field(default_factory=dict)
     scale_spans: dict = field(default_factory=dict)
+    sample_guides: dict = field(default_factory=dict)
 
     def scale_record(self, dimension):
         span = self.scale_spans.get(dimension)
@@ -324,6 +380,22 @@ class Cartesian:
             raise opju.OriginFormatError("Invalid linear region")
         return values if all(values) else None
 
+    def exchange_axes(self):
+        """Address native X/Y records by their displayed dimension on an exchanged layer."""
+        from dataclasses import replace
+
+        def other(dim):
+            return "y" if dim == "x" else "x"
+
+        return replace(
+            self,
+            edges={(other(dim), side): edge for (dim, side), edge in self.edges.items()},
+            stroke_fields={
+                (other(dim), side): field for (dim, side), field in self.stroke_fields.items()
+            },
+            scale_spans={other(dim): record for dim, record in self.scale_spans.items()},
+        )
+
     def width(self, dim, side, level, spine):
         edge = self.edges.get((dim, side))
         if edge is None:
@@ -339,12 +411,12 @@ class Cartesian:
             isinstance(edge, Edge) and _FIELDS[level] < edge.first_opaque
         )
 
-    def group_styles(self, dim, groups, near, far):
+    def group_styles(self, dim, groups, near, far, *, fallback_side="near"):
         widths = {}
         conflicts = set()
         scales = {}
         for level, group in groups.items():
-            sides = [side for side in ("near", "far") if group[side]] or ["near"]
+            sides = [side for side in ("near", "far") if group[side]] or [fallback_side]
             strokes = {
                 self.width(dim, side, level, opju.uint16(near if side == "near" else far, 21) / 500)
                 for side in sides
@@ -368,17 +440,55 @@ class Cartesian:
         return widths, fixed, conflicts
 
 
+def _sample_row(text):
+    """Translate a literal or a single nonmissing-count expression. Leave other formulas opaque."""
+    token = '%(?, @F"count(this,3)")'
+    label = origintext.parse(bytes(text).decode("utf-8"))
+    if label.style or len(label.percentages) > 1:
+        return None
+    before, match, after = label.text.partition(token)
+    if any(c in before + after for c in ("%", "\\", "$(", "\n", "\r", "\0")):
+        return None
+    scale = label.fontsize(1)
+    if not 0 < scale <= 10:
+        return None
+    return (dict(prefix=before, suffix=after) if match else dict(text=before)), scale
+
+
+def _category_row(packet):
+    """The worksheet grouping row nested inside the bottom tick table."""
+    if len(packet) < 3 or packet[:2] != b"\x0d\x04":
+        return None
+    end = 3 + packet[2]
+    mask = bytes.fromhex("000c00003c00000000001860000c86000020004404000000000002000000004000000204")
+    if end >= len(packet):
+        return None
+    if opju.property_mask(packet) != mask or packet[end : end + 6] != bytes.fromhex(
+        "00 f7ffffff0f"
+    ):
+        return None
+    at = end + 6
+    size, after = opju.varint(packet, at)
+    if not 0 < size <= 65535 or packet[after:] != bytes.fromhex(
+        "00000000 060a 00000000 0149 fcffffff0f 00000001"
+    ):
+        return None
+    return at, after, size / 20
+
+
 def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
     """Locate the pen fields after a saved tick-label display block.
 
-    A format string follows the option word.
+    A format string follows the option word. A grouped table also owns a
+    counted child with independent category-label typography.
     """
     required = (91, 120, 137, 141, 142, 144, 154, 158, 162, 163, 165)
     legacy = version == b"\x0a\x04"
     if legacy:
         required = required[:-1]
-    if 126 in bits:
-        return None
+        if 126 in bits:
+            return None
+    table = 126 in bits
     if tuple(bit for bit in bits if 91 <= bit <= 165 and bit not in (114, 126, 152)) != required:
         return None
     begin = pos
@@ -403,10 +513,19 @@ def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
         named.append(NamedTick(value, label, frame - begin, pos - begin))
         locations.add(value)
     mode, pos = opju.varint(data, pos)
+    row = None
     if 114 in bits:
+        format_frame = pos
         length, pos = opju.varint(data, pos)
         if length > len(data) - pos:
             return None
+        if table:
+            if mode != 4198400 or not 0 < length <= 8192:
+                return None
+            spec = _sample_row(data[pos : pos + length])
+            if spec is None:
+                return None
+            row = (*spec, format_frame - begin, pos - begin, pos + length - begin)
         pos += length
     # The optional numeric display setting precedes the same two font
     # selectors. Keep it verbatim when rewriting the pen that follows.
@@ -425,10 +544,134 @@ def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
         _, pos = opju.varint(data, pos)
     for _ in range(2):
         _, pos = opju.varint(data, pos)
+    if table:
+        if row is None or data[pos : pos + 2] != b"\0\1":
+            return None
+        size, child = opju.varint(data, pos + 2)
+        end = child + size
+        category = _category_row(data[child:end])
+        if end >= len(data) or data[end] or not category:
+            return None
+        a, z, size = category
+        return (
+            end + 1,
+            tuple(named),
+            TickLabelRow(
+                *row[:2],
+                size,
+                *row[2:],
+                pos + 2 - begin,
+                child - begin,
+                child + a - begin,
+                child + z - begin,
+            ),
+        )
     size = 1 if legacy else 2
     if data[pos : pos + size] != bytes(size):
         return None
-    return pos + size, tuple(named)
+    return pos + size, tuple(named), None
+
+
+# The independent v13 scale stores its nominal axis settings and label
+# options as packed groups. Keep those bytes together when editing a pen.
+_OPPOSITE_PACKED_FIELDS = frozenset(
+    (
+        25,
+        26,
+        27,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        89,
+        90,
+        91,
+        111,
+        112,
+        120,
+        123,
+        127,
+        132,
+        135,
+        136,
+        137,
+        141,
+        142,
+        144,
+        154,
+        158,
+        162,
+        163,
+        165,
+        167,
+        169,
+        170,
+        171,
+        172,
+    )
+)
+
+
+def _opposite_pens(bits, data, start):
+    """Resolve the length and two pens after a validated independent scale."""
+    fields = set(bit for bit in bits if bit < 175)
+    packed = fields.difference(_FIELDS.values())
+    variant = packed - _OPPOSITE_PACKED_FIELDS
+    if not _OPPOSITE_PACKED_FIELDS <= packed or variant not in (
+        {152},
+        {129, 130, 131, 143},
+    ):
+        return None
+
+    flags, pos = opju.varint(data, start)
+    if flags not in (7, 8):
+        return None
+    properties = {25: bytes(data[start:pos])}
+    if 28 in fields:
+        value, end = opju.varint(data, pos)
+        if value > AUTO:
+            return None
+        properties[28], pos = bytes(data[pos:end]), end
+
+    begin = pos
+    for _ in range(7):
+        _, pos = opju.varint(data, pos)
+    if pos >= len(data):
+        return None
+    _, pos = opju.decode_number(data, pos + 1, data[pos])
+    # Two layouts for the display group share the same number mask.
+    display = bytes.fromhex("00 80 81 80 02 00 00 00 00")
+    display += (
+        bytes.fromhex("01 01 01 14") if 152 in variant else bytes.fromhex("65 65 00 01 01 01 00 14")
+    )
+    if data[pos : pos + len(display)] != display:
+        return None
+    pos += len(display)
+    for _ in range(3 if 152 in variant else 2):
+        _, pos = opju.varint(data, pos)
+    if data[pos : pos + 3] != bytes(3):
+        return None
+    pos += 3
+    inks = {}
+    for level in ("major", "minor"):
+        ink, end = opju.varint(data, pos)
+        if ink > 0xFFFFFFFF:
+            return None
+        inks[level] = 38, pos - begin, end - begin
+        pos = end
+    properties[38] = bytes(data[begin:pos])
+
+    for bit in (173, 174):
+        if bit in fields:
+            width, end = opju.varint(data, pos)
+            if width > AUTO:
+                return None
+            properties[bit], pos = bytes(data[pos:end]), end
+    if 175 not in bits or data[pos : pos + 1] != b"\0":
+        return None
+    return properties, pos, inks
 
 
 def _compact_edge(version, mask, bits, values, start, end):
@@ -528,12 +771,45 @@ def _properties(body):
             pos = 0
             scalars = {}
             opaque = len(mask) * 8
+            scale = None
             if side == "far" and bits[:7] == [2, 5, 19, 20, 21, 23, 24] and values[:1] == b"\0":
                 # The native far-axis record can own a separate linear scale.
-                raise opju.OriginFormatError("Unsupported exchanged reference or independent scale")
+                # Its endpoints and increment use the variable-length double codec.
+                scalars[2] = b"\0"
+                pos = 1
+                numbers = []
+                for bit in (19, 20, 21):
+                    if pos >= len(values):
+                        raise opju.OriginFormatError("Truncated opposite axis scale")
+                    first = pos
+                    number, pos = opju.decode_number(values, pos + 1, values[pos])
+                    scalars[bit] = bytes(values[first:pos])
+                    numbers.append(number)
+                if (
+                    not all(map(math.isfinite, numbers))
+                    or numbers[0] >= numbers[1]
+                    or numbers[2] <= 0
+                ):
+                    raise opju.OriginFormatError("Invalid independent linear scale")
+                mode, next_pos = opju.varint(values, pos)
+                scalars[23] = bytes(values[pos:next_pos])
+                count, pos = opju.varint(values, next_pos)
+                scalars[24] = bytes(values[next_pos:pos])
+                if mode == 0 and count <= 255:
+                    scale = OppositeScale(*numbers, count)
+                bits = bits[7:]
+            inks = {}
+            if scale is not None:
+                try:
+                    pens = _opposite_pens(bits, values, pos)
+                except opju.OriginFormatError:
+                    pens = None
+                if pens is not None:
+                    parsed, pos, inks = pens
+                    scalars.update(parsed)
+                    bits = [bit for bit in bits if bit >= 175]
             display_stop = 0
-            if 126 in bits:
-                raise opju.OriginFormatError("Unresolved categorical X axis")
+            label_row = None
             named = ()
             for bit in bits:
                 if bit < display_stop:
@@ -544,7 +820,7 @@ def _properties(body):
                     except (opju.OriginFormatError, UnicodeDecodeError):
                         display_end = None
                     if display_end is not None:
-                        display_end, named = display_end
+                        display_end, named, label_row = display_end
                         scalars[bit] = bytes(values[pos:display_end])
                         pos, display_stop = display_end, 166
                         continue
@@ -563,14 +839,15 @@ def _properties(body):
                 scalars[bit] = bytes(values[first:pos])
             if version == b"\x0a\x04" and 91 not in scalars:
                 continue
-            # The two ordinary pen fields may be omitted when the marks
-            # inherit the spine. They can be added ahead of an opaque tail.
-            inks = {
-                level: (bit, 0, len(scalars.get(bit, b"")))
-                for level, bit in (("major", 171), ("minor", 172))
-                if bit < opaque
-                and (bit not in scalars or opju.varint(scalars[bit], 0)[0] <= 0xFFFFFFFF)
-            }
+            if scale is None:
+                # The two ordinary pen fields may be omitted when the marks
+                # inherit the spine. They can be added ahead of an opaque tail.
+                inks = {
+                    level: (bit, 0, len(scalars.get(bit, b"")))
+                    for level, bit in (("major", 171), ("minor", 172))
+                    if bit < opaque
+                    and (bit not in scalars or opju.varint(scalars[bit], 0)[0] <= 0xFFFFFFFF)
+                }
             if pos == len(values) or opaque < len(mask) * 8:
                 edges[dim, side] = Edge(
                     length_at,
@@ -579,6 +856,8 @@ def _properties(body):
                     scalars,
                     opaque,
                     bytes(values[pos:]),
+                    scale,
+                    label_row,
                     named,
                     inks,
                     version,
