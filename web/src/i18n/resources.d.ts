@@ -4,6 +4,29 @@ export default interface Resources {
     "changePlan": {
       "answer": {
         "confirm": "确定",
+        "fit": {
+          "double": "双栏",
+          "grown": "放大到{{col}} {{pt}} pt",
+          "limit": "规范最小 {{pt}} pt",
+          "now": "现在",
+          "nowPt": "现在 {{pt}} pt",
+          "sample": "Aa 0.5 1.0",
+          "shrunk": "缩到{{col}} {{pt}} pt",
+          "single": "单栏",
+          "source": "样字按屏幕近似大小显示；栏宽取自当前出版规范。",
+          "sourceJournal": "样字按屏幕近似大小显示；栏宽取自 {{name}}。"
+        },
+        "journals": {
+          "rows": {
+            "double_mm": "双栏宽",
+            "fonts": "字体",
+            "min_dpi": "位图分辨率",
+            "min_font_pt": "最小字号",
+            "single_mm": "单栏宽"
+          },
+          "source": "取自 Tavotto 期刊规范库。",
+          "unset": "未规定"
+        },
         "recommended": "推荐",
         "sketch": {
           "data": "原始数据",
@@ -14,7 +37,16 @@ export default interface Resources {
         "tuneSample": "字",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
-        "usePalette": "把配色换成 {{name}}（{{colors}}）"
+        "usePalette": "把配色换成 {{name}}（{{colors}}）",
+        "vision": {
+          "deutan": "绿色弱",
+          "gray": "黑白打印",
+          "hint": "{{pairs}}几乎分不开",
+          "normal": "正常视觉",
+          "pair": "「{{a}}」与「{{b}}」",
+          "protan": "红色弱",
+          "sep": "、"
+        }
       },
       "batch": {
         "applyAll": "全部应用",
