@@ -62,7 +62,7 @@
    "q": "图例挡住曲线了，怎么办？",
    "expect": [
     "options"
-   ]
+   ], "previewable": true
   },
   {
    "id": "o1",
@@ -231,7 +231,7 @@
    "q": "图例和数据点挤在一起，有什么办法？",
    "expect": [
     "options"
-   ]
+   ], "previewable": true
   },
   {
    "id": "hc1",
@@ -525,7 +525,7 @@
    "q": "图例放在哪里比较好？",
    "expect": [
     "options"
-   ]
+   ], "previewable": true
   },
   {
    "id": "hl3",
@@ -536,6 +536,9 @@
    "expect": [
     "options"
    ]
-  }
- ]
+  },
+  {"id": "hq1", "split": "holdout", "cat": "previews", "fig": "Growth", "q": "图例放在图内还是图外好？", "expect": ["options"], "previewable": true},
+  {"id": "hq2", "split": "holdout", "cat": "previews", "fig": "Bars", "q": "标题字号用多大比较好，给我几个选择", "expect": ["options"], "previewable": true},
+  {"id": "hq3", "split": "holdout", "cat": "previews", "fig": "Scatter", "q": "散点用什么形状的标记好？", "expect": ["options"], "previewable": true}
+]
 }

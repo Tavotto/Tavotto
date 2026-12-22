@@ -1608,3 +1608,123 @@ def test_a_gateway_pause_sends_the_question_without_answer_blocks(env, monkeypat
     hosted_ai.note_answer_blocks_off(False)
     run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
     assert head in seen[-1]
+
+
+# --------------------------------------------------------------------------- 方案缩略图（ADR 0245，Desk c-9ae105af32）
+def _options_answer(*changes_per_option):
+    return {
+        "intent": "question",
+        "groups": [],
+        "unhandled": [],
+        "answer": {
+            "lead": "1.5 到 2 pt 都合适。",
+            "main": {
+                "kind": "options",
+                "items": [
+                    {
+                        "title": f"方案 {i + 1}",
+                        "detail": "",
+                        "say": f"线宽改为 {i + 2} pt",
+                        "changes": c,
+                    }
+                    for i, c in enumerate(changes_per_option)
+                ],
+            },
+        },
+    }
+
+
+def _previews_on(monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(answerblocks, "sub_enabled", lambda k: True if k == "previews" else real(k))
+
+
+def test_options_with_changes_get_thumbnails_and_clicking_one_applies_it_without_the_model(
+    env, monkeypatch
+):
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    out = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    plan = out["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert [it["preview"] for it in items] == [
+        f"/api/change-plans/{plan['id']}/option-1.png",
+        f"/api/change-plans/{plan['id']}/option-2.png",
+    ]
+    for it in items:
+        img = client.get(it["preview"])
+        assert img.status_code == 200 and img.data == PNG
+    # 缩略图是状态中立的快照：B0 + 这个方案的改动，不碰热态
+    snaps = [p for k, p in worker.calls if k == "snap"]
+    assert snaps[-1] == B0 + [
+        {"gid": "ax0.line0", "prop": "linewidth", "value": 3, "identity": "id-line0"}
+    ]
+    assert "override" not in [k for k, _ in worker.calls]
+    calls = model.calls
+    # 点第二个方案：不问模型，按此刻的元素表再核一遍，出一张修改方案卡
+    out2 = run_assistant(
+        client, instruction="线宽改为 3 pt", from_option={"plan_id": plan["id"], "index": 1}
+    )
+    assert model.calls == calls
+    (group,) = out2["plan"]["groups"]
+    assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3)]
+
+
+def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkeypatch):
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.nope", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert "preview" not in items[0] and "preview" not in items[1]
+    assert "changes" in items[0] and "changes" not in items[1], "编造的元素整组不要"
+    assert client.get(f"/api/change-plans/{plan['id']}/option-1.png").status_code != 200
+    # 没有改动的方案点了照常问模型
+    calls = model.calls
+    model.result = {
+        "groups": [{"comment_id": "a1", "changes": [ch("ax0.line0", "linewidth", 3)]}],
+        "unhandled": [],
+    }
+    run_assistant(
+        client, instruction="线宽改为 3 pt", from_option={"plan_id": plan["id"], "index": 1}
+    )
+    assert model.calls == calls + 1
+
+
+def test_previews_off_keeps_options_without_changes(env):
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert all(
+        "changes" not in it and "preview" not in it for it in plan["answer"]["main"]["items"]
+    )
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        {"plan_id": "x"},
+        {"plan_id": "../x", "index": 0},
+        "p",
+        {"plan_id": "a" * 32, "index": 0, "x": 1},
+    ],
+)
+def test_from_option_shape_is_checked(env, ref):
+    _m, client, *_ = env
+    resp = post_assistant(client, from_option=ref)
+    assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
+
+
+def test_from_option_is_refused_for_review_plans(env):
+    _m, client, *_ = env
+    resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
+    assert resp.status_code == 400

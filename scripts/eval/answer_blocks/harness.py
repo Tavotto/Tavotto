@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
 import json
 import os
@@ -152,6 +153,7 @@ def run(args: argparse.Namespace) -> None:
                         answer=p.get("answer"),
                         dropped=p.get("answer_dropped"),
                     )
+                    _thumbs(w, t, rep, p.get("answer"), path)
                 except changeplan.PlanFailure as e:
                     row.update(ok=False, code=e.args[0] if e.args else str(e))
                 row.update(sec=round(time.time() - t0, 1), **last)
@@ -167,6 +169,26 @@ def run(args: argparse.Namespace) -> None:
                 )
     pool.discard(w)
     print(path)
+
+
+def _thumbs(w, task: dict, rep: int, answer: dict | None, path: Path) -> None:
+    """方案缩略图（`--features previews`）：每个方案附的改动照桌面端同样渲染一张，存到结果旁边，供人工核「图与文字一致」。"""
+    main = (answer or {}).get("main") or {}
+    items = main.get("items") if main.get("kind") == "options" else None
+    if not items or not all(it.get("changes") for it in items):
+        return
+    from tavotto.engine import changeplan
+
+    d = path.with_suffix("")
+    d.mkdir(exist_ok=True)
+    for i, it in enumerate(items):
+        patches = [{"gid": c["gid"], "prop": c["prop"], "value": c["value"]} for c in it["changes"]]
+        try:
+            snap = w.preview_png_snapshot(task["fig"], patches, changeplan.OPTION_THUMB_WIDTH)
+        except Exception as e:  # noqa: BLE001  只是给人看的旁证
+            print("thumb failed", task["id"], e, flush=True)
+            return
+        (d / f"{task['id']}-{rep}-{i + 1}.png").write_bytes(base64.b64decode(snap["png"]))
 
 
 def _visible(raw: object) -> list[str]:
@@ -209,6 +231,17 @@ def _kind(row: dict) -> str | None:
 
 def _norm(s: str) -> str:
     return "".join(s.split())
+
+
+def _option_pairs(r: dict) -> list[tuple[dict, dict]]:
+    """规整后的方案行与模型原样的方案行按标题配对（规整会丢掉没标题的行，不能按下标配）。"""
+    if _kind(r) != "options":
+        return []
+    raw = ((r.get("raw") or {}).get("answer") or {}).get("main") or {}
+    by_title = {
+        it.get("title"): it for it in raw.get("items") or [] if isinstance(it, dict)
+    }
+    return [(it, by_title.get(it["title"]) or {}) for it in r["answer"]["main"]["items"]]
 
 
 def report(args: argparse.Namespace) -> None:
@@ -374,6 +407,28 @@ def report(args: argparse.Namespace) -> None:
             s["fit_lead_cites"] = f"{len(cited)}/{len(fq)}"
             if fq:
                 ok["18 尺寸结论引用算出的数 ≥ 80%"] = len(cited) >= 0.80 * len(fq)
+        if "previews" in (args.features or "").split(","):
+            # 方案缩略图（Desk c-9ae105af32）：模型附的改动有多少过了校验；能落成改动的题有多少每个方案都带了
+            raw_rows = [
+                it
+                for r in rs
+                for it, raw in _option_pairs(r)
+                if isinstance(raw.get("changes"), list) and raw["changes"]
+            ]
+            kept = [it for it in raw_rows if it.get("changes")]
+            s["preview_changes_valid"] = f"{len(kept)}/{len(raw_rows)}"
+            if raw_rows:
+                ok["19 方案附的改动通过校验 ≥ 80%"] = len(kept) >= 0.80 * len(raw_rows)
+            pq = [r for r in rs if tasks[r["id"]].get("previewable")]
+            full = [
+                r
+                for r in pq
+                if _kind(r) == "options"
+                and all(it.get("changes") for it in r["answer"]["main"]["items"])
+            ]
+            s["preview_coverage"] = f"{len(full)}/{len(pq)}"
+            if pq:
+                ok["20 能落成改动的方案题每个方案都带改动 ≥ 70%"] = len(full) >= 0.70 * len(pq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)
@@ -488,13 +543,13 @@ def main() -> None:
     rs.add_argument("--out")
     rs.add_argument("--colormaps", action="store_true")
     rs.add_argument(
-        "--features", help="开着的几件：point,tune,sketch,vision,fit,journals,steps,looks"
+        "--features", help="开着的几件：point,tune,sketch,vision,fit,journals,steps,looks,previews"
     )
     rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
     p.add_argument(
-        "--features", help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks"
+        "--features", help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks,previews"
     )
     p.add_argument("--out")
     p.set_defaults(fn=report)
