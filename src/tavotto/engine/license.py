@@ -1241,6 +1241,12 @@ def _usage_when(got: dict) -> dict:
     return out
 
 
+def _usage_outdated(out: dict) -> bool:
+    """缓存的那份说的时刻（今日上限恢复、下次补充 / 可用期末）已经过了：不能再当现状回。"""
+    ends = (out.get("day_reset_at"), out.get("period", {}).get("at"))
+    return any(at is not None and at <= _now() for at in ends)
+
+
 def ai_usage() -> dict:
     """`GET /api/license/usage`：包一层 infra `POST /v1/ai/usage`（设备签名 `op = "ai_usage"`）。
     成功 `{agent_used: 0..1}`（= round(1 − remaining, 2)）；额度算不准（`remaining: null`）、没有 `hosted-ai`、没有令牌、
@@ -1253,7 +1259,12 @@ def ai_usage() -> dict:
         if payload is None or state != "ok" or "hosted-ai" not in payload["features"]:
             return none
         hit = _READ_CACHE.get("usage")
-        if hit and hit[0] == payload["lid"] and _now() - hit[1] < READ_TTL_S:
+        if (
+            hit
+            and hit[0] == payload["lid"]
+            and _now() - hit[1] < READ_TTL_S
+            and not _usage_outdated(hit[2])
+        ):
             return hit[2]
         try:
             got = _call(target, "/v1/ai/usage", _signed("ai_usage", {"license_id": payload["lid"]}))

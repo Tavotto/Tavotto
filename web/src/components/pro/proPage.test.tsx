@@ -199,6 +199,38 @@ describe('Pro 页', () => {
     expect(notes).toEqual(key ? [want[key]()] : [])
   })
 
+  it.each([
+    ['页面一直开着：到点自己重取', async () => void (await vi.advanceTimersByTimeAsync(62_000))],
+    [
+      '睡过了恢复时刻（定时器没走）：回到窗口时重取',
+      async () => {
+        vi.setSystemTime(Date.now() + 3_600_000)
+        window.dispatchEvent(new Event('focus'))
+      },
+    ],
+  ])('今日上限到恢复时刻后撤掉那句（%s）', async (_name, pass) => {
+    vi.useFakeTimers()
+    let calls = 0
+    const reset = Math.floor(Date.now() / 1000) + 60
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/usage')) return json(++calls === 1 ? { agent_used: 0.3, day_reset_at: reset } : { agent_used: 0.3 })
+        if (path.endsWith('/review/quota')) return json({ new_left: 1, update_left: null })
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        return json(ACTIVE)
+      }),
+    )
+    await render()
+    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull()
+    await act(async () => void window.dispatchEvent(new Event('focus'))) // 没到点：不重取
+    expect(calls).toBe(1)
+    await act(pass)
+    expect(calls).toBe(2)
+    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).toBeNull()
+  })
+
   it('用量请求还没回来：画占位短横、不写「暂不可用」；请求结束仍没有值才写', async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => {
