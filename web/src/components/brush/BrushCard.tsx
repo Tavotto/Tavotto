@@ -80,7 +80,7 @@ export function BrushCard({ card, all, fields, open, onOpen, onChange }: {
           {!open && <span className="block truncate text-xs text-ink-3">{summary(live, role)}</span>}
         </span>
         <IconButton label={br('remove', { name })} iconSize="xs" className={cn('relative shrink-0 text-ink-3 hover:text-ink', QUIET)} onClick={() => onChange(items.map((i) => ({ ...i, on: false })))}>
-          <Trash2 size={ICON_SIZE.xs} />
+          <Trash2 size={ICON_SIZE.sm} />
         </IconButton>
         <ChevronDown size={ICON_SIZE.xs} className={cn('pointer-events-none relative shrink-0 text-ink-3 transition-transform duration-fast', open && 'rotate-180')} />
       </div>
@@ -168,7 +168,7 @@ function Value({ item, label, field, onChange }: { item: BrushItem; label: strin
             {colors.length > 1 && (
               <button type="button" aria-label={br('dropColor', { n: k + 1 })} onClick={() => onChange(colors.filter((_, j) => j !== k))}
                 className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full border border-border bg-surface text-ink-2 opacity-0 outline-none transition-opacity duration-fast hover:text-ink focus-visible:opacity-100 focus-visible:focus-ring group-hover/color:opacity-100 [@media(hover:none)]:opacity-100">
-                <X size={10} />
+                <X size={ICON_SIZE.xs} />
               </button>
             )}
           </span>
