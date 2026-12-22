@@ -99,6 +99,16 @@ _MAX_PENDING = 8  # 未兑换的一次性 nonce 上限
 _RELAUNCH_NONCE_TTL = 300.0
 
 
+def cookie_name(state: "SessionState") -> str:
+    """cookie 按主机隔离、不按端口：名字里带端口，两个实例（两个端口）的登录才不互相顶掉。"""
+    return COOKIE_NAME if state.port is None else f"{COOKIE_NAME}_{state.port}"
+
+
+def session_cookie(state: "SessionState", req) -> str | None:
+    """这个请求带来的、本实例的会话 cookie。"""
+    return req.cookies.get(cookie_name(state))
+
+
 class SessionState:
     """一次性 nonce 与进程内会话 token。全部只存内存，进程退出即失效。
 
@@ -207,15 +217,13 @@ def install(flask_app) -> None:
         if state is None:
             return jsonify({"error": "会话认证未启用", "code": "no_session_mode"}), 404
         body = request.get_json(force=True, silent=True) or {}
-        token = state.redeem(
-            str(body.get("nonce") or ""), previous=request.cookies.get(COOKIE_NAME)
-        )
+        token = state.redeem(str(body.get("nonce") or ""), previous=session_cookie(state, request))
         if token is None:
             return jsonify({"error": "启动凭据无效或已使用", "code": "bad_nonce"}), 403
         resp = jsonify({"ok": True})
         max_age = BROWSER_COOKIE_MAX_AGE if state.persistent_cookie else None
         resp.set_cookie(
-            COOKIE_NAME,
+            cookie_name(state),
             token,
             httponly=True,
             samesite="Strict",
@@ -260,7 +268,7 @@ def install(flask_app) -> None:
         p = request.path
         if p in _PUBLIC_PATHS or p.startswith(_PUBLIC_PREFIXES):
             return None
-        if state.valid_cookie(request.cookies.get(COOKIE_NAME)):
+        if state.valid_cookie(session_cookie(state, request)):
             return None
         if state.valid_api_secret(request.headers.get(session_client.AUTH_HEADER)):
             return None

@@ -49,5 +49,5 @@ smoke_app 的「未认证必须 401」硬断言——**别再让任何新端点�
 ## 确认卡的回答（2026-12-22，ADR 0008 同日修订）
 
 要用户点头的卡片，批准只认**发起任务的那个浏览器登录**：会话 cookie、不带 `X-Tavotto-Auth`、登录标识相同（同一浏览器续签沿用标识）。
-拒绝 / 跳过任何页面登录都可以。用 `app._card_login()`（发起时记下）与 `app._card_answer_allowed()`（回答时比），新卡片接同一处。
+拒绝 / 跳过任何页面登录都可以。会话 cookie 的名字带端口（cookie 不分端口，同名会让两个实例互相顶掉登录），读写都经 `security.cookie_name` / `session_cookie`。用 `app._card_login()`（发起时记下）与 `app._card_answer_allowed()`（回答时比），新卡片接同一处。
 边界：防模型直接调用工具，不防被运行的代码。看护 `tests/test_browser_auth.py::test_confirm_card_needs_the_browser_login_that_started_it`。

@@ -499,3 +499,14 @@ def test_confirm_card_needs_the_browser_login_that_started_it(served, monkeypatc
     assert answer("yes", {"Cookie": cookie}) == 200
     assert answer("yes", {"Cookie": _relaunch_cookie(served, previous=cookie)}) == 200
     assert answered == ["no", "yes", "yes"]
+
+
+def test_two_instances_do_not_share_the_cookie_name(served):
+    """cookie 不分端口：名字带端口，浏览器里两个实例的登录各存各的。"""
+    cookie = bootstrap_cookie(served)
+    name, token = cookie.split("=", 1)
+    assert name == f"{security.COOKIE_NAME}_{served.port}"
+    # 同一枚 token 挂在别的实例的名字下不被认
+    for wrong in (security.COOKIE_NAME, f"{security.COOKIE_NAME}_{served.port + 1}"):
+        status, _, _ = http_get(served.url("/api/panels"), headers={"Cookie": f"{wrong}={token}"})
+        assert status == 401
