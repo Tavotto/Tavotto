@@ -340,6 +340,14 @@ def plan(
     return view, proposed
 
 
+def _use_config(project: str, script: str, config_id: str | None, launch: dict | None) -> None:
+    """换默认运行配置，同一次写入里把「上次成功的启动记录」换成 `launch`（换参数时是 None = 清掉）：旧记录留着，
+    重新打开会沿用旧参数（`launchctx.reusable_run_config`）。"""
+    runconfig.commit_success(
+        project, script, launch, default_config_id=config_id, update_default=True
+    )
+
+
 def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source: str) -> dict:
     """照方案写入（整体成或整体不动）。回撤销记录；出方案之后设置被改过就什么都不写。"""
     cur = state(project, script)
@@ -352,10 +360,12 @@ def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source
         raise sensitive_refusal()
     undo_record: dict = {"project": project, "script": script}
     try:
+        launch = None
         if "argv" in proposed:
+            launch = runconfig.launch_record(project, script)
             cfg = runconfig.put(project, script, proposed["argv"], source=source)
             new_id = cfg.id if cfg else None
-            runconfig.set_default(project, script, new_id)
+            _use_config(project, script, new_id, None)
             undo_record["argv"] = {"before": cur["config_id"], "after": new_id}
         try:
             if "env_set" in proposed:
@@ -373,7 +383,7 @@ def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source
             if "env" in undo_record:
                 runenv.write(project, undo_record["env"]["before"])
             if "argv" in undo_record:
-                runconfig.set_default(project, script, cur["config_id"])
+                _use_config(project, script, cur["config_id"], launch)
             raise
     except runconfig.RunConfigError:
         raise
@@ -414,7 +424,7 @@ def undo(record: dict) -> list[str]:
             runenv.write(project, record["env"]["before"])
             done.append("env")
         if "argv" in record:
-            runconfig.set_default(project, script, record["argv"]["before"])
+            _use_config(project, script, record["argv"]["before"], None)
     except runconfig.RunConfigError:
         _redo(project, script, record, done)
         raise
