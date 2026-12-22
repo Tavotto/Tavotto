@@ -767,9 +767,9 @@ def undo(project: str | Path, name: str, token: str) -> dict:
     out = {"revision": restored, "restored_to": meta.get("before")}
     if meta.get("created_style"):
         # 那次写入还新建了一套样式（按期刊调整）：同一次撤销里删掉它（改过 / 别处在用则保留）
-        from . import journaladjust
+        from . import stylerelease
 
-        out["style"] = journaladjust.release_style(project, meta["created_style"])
+        out["style"] = stylerelease.release_style(project, meta["created_style"])
     return out
 
 

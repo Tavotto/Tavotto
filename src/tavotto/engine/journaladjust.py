@@ -12,7 +12,7 @@
 这里**总是新建一套专用样式**再绑定，不改任何已有样式。新样式的内容 = 桌面原地改出来的那一份。
 
 先出方案（`preview`，只读），用户同意后 `apply`：同一份计算、核 `base_revision` 与 `echo_digest`，建样式 → 写排版；
-写排版失败就删掉刚建的样式。撤销走 `layoutannotate.undo`：还原排版后由 `release_style` 删掉那套样式（改过 / 别处在用则保留）。
+写排版失败就删掉刚建的样式。撤销走 `layoutannotate.undo`：还原排版后由 `stylerelease.release_style` 删掉那套样式（改过 / 别处在用则保留）。
 
 纯标准库 + 引擎；不碰 Flask、不起 worker、不联网（manifest 由调用方渲好给进来）。
 """
@@ -27,9 +27,9 @@ from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import config, doclock, layoutannotate as la, layoutdir, layoutexport, profiles, profilestore
+from . import doclock, layoutannotate as la, layoutexport, profiles, profilestore
 
-__all__ = ["AdjustError", "apply", "preview", "release_style"]
+__all__ = ["AdjustError", "apply", "preview"]
 
 #: 字号类 / 线宽类 / 带字体的角色（`journalStyle.ts` 的 FONT_SIZE_SLOTS / LINE_WIDTH_SLOTS / FONT_FAMILY_ROLES）
 FONT_SIZE_SLOTS = (
@@ -796,10 +796,12 @@ def _upsert(panel: dict, patches: list, manifest: dict | None) -> None:
         value = p["value"]
         if p["prop"] == "fontfamily" and isinstance(value, str) and _font_choice(prior):
             value = _change_primary(prior, value)
+        # 写回排版的补丁记录（不是交给界面的字段）
+        record = {"gid": p["gid"], "prop": p["prop"], "value": value}
         if i >= 0:
-            overrides[i] = {**overrides[i], **p, "value": value}
+            overrides[i] = {**overrides[i], **record}
         else:
-            overrides.append({**p, "value": value})
+            overrides.append(record)
     panel["overrides"] = overrides
 
 
@@ -1091,43 +1093,3 @@ def apply(
     out.pop("echo_digest")
     out.pop("base_revision")
     return out
-
-
-def _style_in_use(project: Path, style_id: str) -> bool:
-    """这套样式还被哪份排版引用着吗：当前项目 + 最近项目的全部排版（含每一页）。读不了的排版按「在用」算。"""
-    needle = json.dumps(style_id).encode("utf-8")
-    roots = [Path(project), *(Path(e["path"]) for e in config.recent_projects())]
-    seen: set = set()
-    for root in roots:
-        if root in seen:
-            continue
-        seen.add(root)
-        base = config.project_store_dir(root)
-        if not base.is_dir() or base.is_symlink():
-            continue
-        for loc in layoutdir.list_layouts(base):
-            if loc.read_path is None:
-                continue
-            try:
-                if needle in loc.read_path.read_bytes():
-                    return True
-            except OSError:
-                return True
-    return False
-
-
-def release_style(project: str | Path, created: dict) -> dict:
-    """撤销一次调整之后处理它新建的样式：没人改过、没别处在用 = 删；否则保留并说原因。"""
-    record = profilestore.get_profile("style", str(created.get("id")))
-    if record is None:
-        return {"removed": False, "kept_because": "already_deleted"}
-    out = {"id": record["id"], "name": record["display_name"], "removed": False}
-    if record["revision"] != created.get("revision"):
-        return {**out, "kept_because": "modified"}
-    if _style_in_use(Path(project), record["id"]):
-        return {**out, "kept_because": "in_use"}
-    try:
-        profilestore.delete_profile("style", record["id"])
-    except (OSError, profilestore.ProfileStoreError):
-        return {**out, "kept_because": "delete_failed"}
-    return {**out, "removed": True}
