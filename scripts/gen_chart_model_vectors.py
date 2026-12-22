@@ -375,6 +375,34 @@ def _layout_cases(good, binding):
             "entries": [*binding["entries"], dict(object="text:note", node="note")],
         }
         yield case("worksheet-value-" + name, linked, expected, linked_binding)
+    for style, verdict in (("--", "ok"), ("formula", "chart_model_invalid")):
+        reference = base_model()
+        reference["axes"][0]["identity_line"] = dict(color="#404040", linewidth=2, linestyle=style)
+        yield case("identity-line-" + verdict, reference, verdict, binding)
+    for name, change, verdict in (
+        ("proportional", {}, "ok"),
+        ("reciprocal", {"exponent": -1}, "ok"),
+        ("zero", {"factor": 0}, "chart_model_invalid"),
+        ("text", {"factor": "1"}, "chart_model_invalid"),
+        ("bool", {"exponent": True}, "chart_model_invalid"),
+        ("unsupported", {"exponent": 2}, "chart_model_invalid"),
+        ("missing-caption", {"caption": "absent"}, "chart_model_invalid"),
+        ("orphan-anchor", {"caption_x": 1}, "chart_model_invalid"),
+        ("untrusted", {"expression": "x"}, "chart_model_invalid"),
+        (
+            "invalid-pen",
+            {"pen": dict(color="#000000", linewidth=2, linestyle="-", visible=1)},
+            "chart_model_invalid",
+        ),
+    ):
+        reference = base_model()
+        line = dict(
+            factor=2.5,
+            exponent=1,
+            pen=dict(visible=True, color="#123456", linewidth=0.5, linestyle="-"),
+        )
+        reference["axes"][0]["power_guides"] = [{**line, **change}]
+        yield case("power-guide-" + name, reference, verdict, binding)
     for name, sizes, members, expected in (
         ("anchored-stack", [0, 2, 3], ["y1", "y2"], "ok"),
         ("anchored-stack-short-member", [1, 2], ["y1", "y2"], "chart_data_invalid"),
@@ -403,6 +431,25 @@ def _layout_cases(good, binding):
         hidden = base_model()
         hidden["axes"][0]["hidden_scales"] = dims
         yield case("hidden-scales-" + verdict, hidden, verdict, binding)
+
+
+def _region_model(**fields):
+    model = base_model()
+    model["dataset"]["columns"].update(
+        rx=[1, 0, 2], ry=[-1, 2, 0], short=[0], labels=["a", "b", "c"]
+    )
+    model["data_digest"] = cm.digest_of(model["dataset"])
+    model["series"][0].update(
+        kind="region",
+        style={"fill_opacity": fields.pop("fill_opacity", 0.5)},
+        region={
+            "shape": "ellipse",
+            "radius_x": "rx",
+            "radius_y": "ry",
+            **fields,
+        },
+    )
+    return model
 
 
 def _xy_cases(binding):
@@ -535,10 +582,29 @@ def _xy_cases(binding):
         model = base_model()
         model["axes"][0]["tick_label_pad"] = {dim: dict(outward=1.75, inward=1.125, anchor=anchor)}
         yield case(f"tick-anchor-{dim}-{anchor}", model, verdict, binding)
-    padded = base_model()
-    padded["axes"][0]["tick_label_pad"] = {"y": {"outward": 1.75, "inward": 1.125}}
+    endpoint = base_model()
+    endpoint["axes"][0]["tick_label_pad"] = {"y": {"outward": 1.75, "inward": 1.125}}
+    endpoint["axes"][0]["line_frame"] = dict(clip_to_frame=True, above_axes=False)
+    endpoint["axes"][0]["row_tick_labels"] = {"y": "rows"}
+    endpoint["dataset"]["columns"]["rows"] = ["A", "B", "A"]
+    endpoint["data_digest"] = cm.digest_of(endpoint["dataset"])
+    endpoint["series"][0].update(
+        x="x", y="rows", event_span=dict(axis="x", end_column="y1", head_pt=[7, 10])
+    )
+    yield case("row-arrows-between-data-columns", endpoint, "ok", binding)
+    for name, change, verdict in (
+        ("missing-column", {"end_column": "absent"}, "chart_data_invalid"),
+        ("bad-head", {"head_pt": [4, -1]}, "chart_model_invalid"),
+        ("double-target", {"baseline": 0}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(endpoint)
+        invalid["series"][0]["event_span"].update(change)
+        yield case("row-arrows-" + name, invalid, verdict, binding)
+    invalid = copy.deepcopy(endpoint)
+    invalid["dataset"]["columns"]["y1"].pop()
+    yield case("unaligned-row-arrows", invalid, "chart_data_invalid", binding)
     for name, relative in (("negative", {"outward": -1, "inward": 0}), ("missing", {"outward": 0})):
-        invalid = copy.deepcopy(padded)
+        invalid = copy.deepcopy(endpoint)
         invalid["axes"][0]["tick_label_pad"] = {"y": relative}
         yield case("relative-tick-padding-" + name, invalid, "chart_model_invalid", binding)
 
@@ -552,9 +618,101 @@ def _xy_cases(binding):
         model = base_model()
         model["series"][0].update(kind=kind, event_span={"axis": axis, "length": length})
         yield case("event-span-" + name, model, verdict, binding)
+    guide = dict(columns=["x", "x", "y1"], color="#D73027", linewidth=1.5, linestyle="--")
+    for name, changes, expected in (
+        ("all-plotted-observations", {}, "ok"),
+        ("unbound-data", {"columns": ["unknown"]}, "chart_data_invalid"),
+        ("label-column", {"columns": ["labels"]}, "chart_data_invalid"),
+        ("no-bindings", {"columns": []}, "chart_model_invalid"),
+        ("unknown-statistic", {"formula": "mean(x)"}, "chart_model_invalid"),
+        ("negative-width", {"linewidth": -1}, "chart_model_invalid"),
+        ("invalid-ink", {"color": "auto"}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"]["labels"] = ["a", "b", "c"]
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["axes"][0]["mean_lines"] = {"x": {**guide, **changes}}
+        yield case("mean-line-" + name, model, expected, binding)
+    for name, fields, code in (
+        ("ellipse", {"shape": "ellipse"}, "ok"),
+        ("rectangle", {"shape": "rectangle"}, "ok"),
+        ("unknown-shape", {"shape": "unknown"}, "chart_model_invalid"),
+        ("missing-radius", {"radius_x": "missing"}, "chart_data_invalid"),
+        ("unequal-length", {"radius_y": "short"}, "chart_data_invalid"),
+        ("bad-opacity", {"fill_opacity": 2}, "chart_model_invalid"),
+        ("non-numeric", {"radius_x": "labels"}, "chart_data_invalid"),
+    ):
+        model = _region_model(**fields)
+        yield case("region-" + name, model, code, binding)
+    centered = _region_model(shape="rectangle")
+    center = dict(id="center1", node="center1", axes="ax1", kind="scatter", x="x", y="y1")
+    centered["series"].append(center)
+    centered["series"][0]["region"]["center_series"] = center["id"]
+    two_entries = copy.deepcopy(binding)
+    two_entries["entries"].append({"object": "series:center1", "node": "center1"})
+    yield case("region-bound-center-marker", centered, "ok", two_entries)
+    for kind, verdict in (("region", "ok"), ("line", "chart_model_invalid")):
+        linked_fills = copy.deepcopy(centered)
+        owner, follower = linked_fills["series"]
+        del owner["region"]["center_series"]
+        owner["style"]["facecolor"] = "#aabbcc"
+        follower.update(kind=kind, style={}, style_sources={"facecolor": owner["id"]})
+        if kind == "region":
+            follower["region"] = copy.deepcopy(owner["region"])
+        yield case("shared-region-fill-" + kind, linked_fills, verdict, two_entries)
+
+    for name, change in (("different-column", {"x": "y1"}), ("different-kind", {"kind": "line"})):
+        invalid = copy.deepcopy(centered)
+        invalid["series"][1].update(change)
+        yield case("region-center-" + name, invalid, "chart_model_invalid", two_entries)
 
 
 def _arrow_and_metadata_cases(binding):
+    directed = base_model()
+    directed["axes"][0]["direction_arrows"] = [
+        dict(
+            start=[0, -0.1],
+            end=[1, -0.1],
+            head_pt=[5, 10],
+            pen=dict(visible=True, color="#223344", linestyle="-", linewidth=0.5),
+        )
+    ]
+    yield case("direction-arrow", directed, "ok", binding)
+    for name, space, end, expected in (
+        ("data", "data", [2, 225], "ok"),
+        ("limit", "data", [2, 10000], "ok"),
+        ("excess", "data", [2, 10001], "chart_model_invalid"),
+        ("page", "figure", [0.4, 0.8], "ok"),
+        ("layer", "axes", [0.75, 0.8], "ok"),
+        ("layer-arrow", "axes", [0.75, 0.8], "ok"),
+        ("layer-bad-dash", "axes", [0.3, 0.8], "chart_model_invalid"),
+        ("page-excess", "figure", [0.4, 225], "chart_model_invalid"),
+        ("unknown", "screen", [0.4, 0.8], "chart_model_invalid"),
+    ):
+        segment = base_model()
+        segment["axes"][0]["direction_arrows"] = [
+            dict(directed["axes"][0]["direction_arrows"][0], space=space, end=end, head_pt=[0, 0])
+        ]
+        if space == "axes":
+            line = segment["axes"][0]["direction_arrows"][0]
+            if name == "layer-arrow":
+                line["head_pt"] = [5, 10]
+            line["pen"] = dict(line["pen"], linestyle="--")
+            line["dash_stroke"] = dict(
+                capstyle="butt",
+                unit_pt=0.12,
+                patterns={"--": [5, 5.5] if expected == "ok" else [5]},
+            )
+        yield _bind_on_success("segment-" + name, segment, expected, binding)
+    for name, fields in (
+        ("empty", dict(end=[0, -0.1])),
+        ("unbound-axis", dict(tick_axis="x")),
+        ("head", dict(head_pt=[5, -1])),
+        ("pen", dict(pen=None)),
+    ):
+        invalid = copy.deepcopy(directed)
+        invalid["axes"][0]["direction_arrows"][0].update(fields)
+        yield case("invalid-direction-arrow-" + name, invalid, "chart_model_invalid")
     for name, metadata, verdict in (
         ("named", {"y1": {"label": "Fit", "unit": "cm"}, "x": {"unit": "s"}}, "ok"),
         ("duplicate-label", {"x": {"label": "A"}, "y1": {"label": "A"}}, "ok"),
@@ -970,6 +1128,30 @@ def _grouped_series_cases(binding):
     dots["dataset"]["columns"]["class"] = [17, 2, 17]
     dots["data_digest"] = cm.digest_of(dots["dataset"])
     yield case("numeric-scatter-groups-share-one-marker", dots, "ok", binding)
+    prediction = copy.deepcopy(dots)
+    scatter = prediction["series"][0]
+    prediction["series"].append(
+        dict(
+            id="prediction",
+            kind="region",
+            axes=scatter["axes"],
+            node="contours",
+            x=scatter["x"],
+            y=scatter["y"],
+            region=dict(shape="prediction_ellipses", source=scatter["id"], level=0.95, tint=65),
+            style=dict(linewidth=0.5, fill_opacity=0.5),
+        )
+    )
+    linked = copy.deepcopy(binding)
+    linked["entries"].append(dict(object="series:prediction", node="contours"))
+    yield case("prediction-region-of-grouped-observations", prediction, "ok", linked)
+    for key, value in (("source", "missing"), ("level", 1), ("tint", 100.5)):
+        invalid = copy.deepcopy(prediction)
+        invalid["series"][1]["region"][key] = value
+        yield case("invalid-prediction-" + key, invalid, "chart_model_invalid")
+    incomplete = copy.deepcopy(dots)
+    incomplete["series"][0]["row_groups"]["symbols"]["sequence_length"] = 24
+    yield case("missing-next-group-symbol", incomplete, "chart_data_invalid")
     fixed = copy.deepcopy(dots)
     symbols = fixed["series"][0]["row_groups"]["symbols"]
     symbols["fixed_shape"] = "v"
@@ -1623,6 +1805,33 @@ def _grids_and_styles_cases(binding):
             lambda m: m["series"][0]["style"].update(markeredgewidth=-1),
             "chart_model_invalid",
         ),
+        *[
+            mutated(
+                "axis-highlight-" + name,
+                lambda m, change=change: m["axes"][0].update(
+                    x_spans=[
+                        {
+                            "left": 0.2,
+                            "right": 0.4,
+                            "facecolor": "#FFFFA2",
+                            "edgecolor": "#000000",
+                            "linewidth": 0.5,
+                            "fill_alpha": 0.7,
+                            "visible": True,
+                            **change,
+                        }
+                    ]
+                ),
+                expected,
+                binding,
+            )
+            for name, change, expected in (
+                ("valid", {}, "ok"),
+                ("inverted", {"left": 0.6}, "chart_model_invalid"),
+                ("opacity", {"fill_alpha": 1.1}, "chart_model_invalid"),
+                ("ink", {"facecolor": "red"}, "chart_model_invalid"),
+            )
+        ],
         mutated(
             "translucent-layer-background",
             lambda m: m["axes"][0].update(background=dict(color="#D2D2D2", alpha=178 / 255)),

@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import opju, origintext
+from . import opju, originreference, origintext
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -350,6 +350,7 @@ class Cartesian:
     value: int
     body: bytes
     edges: dict
+    mean_lines: dict = field(default_factory=dict)
     stroke_fields: dict = field(default_factory=dict)
     scale_spans: dict = field(default_factory=dict)
     sample_guides: dict = field(default_factory=dict)
@@ -390,6 +391,7 @@ class Cartesian:
         return replace(
             self,
             edges={(other(dim), side): edge for (dim, side), edge in self.edges.items()},
+            mean_lines={other(dim): line for dim, line in self.mean_lines.items()},
             stroke_fields={
                 (other(dim), side): field for (dim, side), field in self.stroke_fields.items()
             },
@@ -721,35 +723,42 @@ def _compact_edge(version, mask, bits, values, start, end):
     )
 
 
-def _properties(body):
+def _properties(body, linestyles):
     # The root contains its own optional properties followed by its X and Y groups.
     length, p = opju.varint(body, 0)
     p += length
     if body[p : p + 2] != b"\0\x02":
-        return {}, {}, {}
+        return {}, {}, {}, {}
     p += 2
-    edges, strokes, scales = {}, {}, {}
+    edges, means, strokes, scales = {}, {}, {}, {}
     for dim in ("x", "y"):
         group_at = p
         length, start = opju.varint(body, p)
         p = start + length
         if body[p : p + 2] != b"\0\x02":
-            return {}, {}, {}
+            return {}, {}, {}, {}
         scales[dim] = (group_at, start, p)
+        if linestyles:
+            try:
+                line = originreference.read(body, (group_at, start, p), dim, linestyles)
+            except opju.OriginFormatError:
+                line = None
+            if line:
+                means[dim] = line
         p += 2
         for side in ("near", "far"):
             length_at = p
             length, start = opju.varint(body, p)
             end = start + length
             if end >= len(body) or body[end] or length < 3:
-                return {}, {}, {}
+                return {}, {}, {}, {}
             p = end + 1
             version = body[start : start + 2]
             if version not in (b"\x0d\x04", b"\x0a\x04", b"\x0b\x04"):
                 continue
             mask_end = start + 3 + body[start + 2]
             if mask_end > end:
-                return {}, {}, {}
+                return {}, {}, {}, {}
             mask = opju.property_mask(memoryview(body)[start:end])
             if mask is None or len(mask) < 16:
                 continue
@@ -863,9 +872,9 @@ def _properties(body):
                     version,
                 )
         if body[p : p + 1] != b"\0":
-            return {}, {}, {}
+            return {}, {}, {}, {}
         p += 1
-    return (edges, strokes, scales) if body[p:] == b"\0" else ({}, {}, {})
+    return (edges, means, strokes, scales) if body[p:] == b"\0" else ({}, {}, {}, {})
 
 
 def empty_break_table(packet):
@@ -942,18 +951,20 @@ def _scale_breaks(packet):
     return tuple(rows)
 
 
-def read(raw, layer, stop, *, breaks=None):
+def read(raw, layer, stop, *, linestyles=(), breaks=None):
     obj = opju.layer_axis_object(raw, layer, stop, opju.CARTESIAN_AXIS_OBJECT)
     if obj is not None:
         at, start, end, value, body = obj
         try:
-            edges, strokes, scales = _properties(body)
+            edges, means, strokes, scales = _properties(body, linestyles)
             if breaks is not None:
                 for dim, (_, a, b) in scales.items():
                     if entries := _scale_breaks(body[a:b]):
                         breaks[dim] = entries[0] if len(entries) == 1 else None
         except opju.OriginFormatError:
             return None
-        if edges or strokes:
-            return Cartesian(at, start, end, value, body, {**edges, **strokes}, strokes, scales)
+        if edges or means or strokes:
+            return Cartesian(
+                at, start, end, value, body, {**edges, **strokes}, means, strokes, scales
+            )
     return None
