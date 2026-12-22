@@ -1,7 +1,7 @@
 import type { TaskStep } from '../ui/TaskChecklist'
 import { formatMessage, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
-import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason } from '@/lib/api'
+import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason, type Manifest } from '@/lib/api'
 import { useChangePlanStore, DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
 import { failedChecks, touchedCount } from '@/lib/vectorEdit'
 import type { ChangeLine, ChangeValue } from '@/lib/vectorChanges'
@@ -61,6 +61,11 @@ export const cp = (key: string, values?: Record<string, unknown>) => translate(`
 
 /** 画面比例坐标 [x, y, w, h]，0–1，原点在图的左上角 */
 export type PlanBox = [number, number, number, number]
+
+const TEXT_ROLES = new Set(['text', 'title', 'axis_label', 'legend_text', 'ticklabel'])
+/** 元素表里看得见的文字各占哪里（对比舞台开窗时避开）；取不到的那张跳过 */
+export const textBoxes = (...manifests: (Manifest | null | undefined)[]): PlanBox[] =>
+  manifests.flatMap((m) => (m?.elements ?? []).filter((e) => TEXT_ROLES.has(e.role) && e.bbox[2] > 0 && e.bbox[3] > 0).map((e) => e.bbox))
 
 /** 一个改动组在界面上的样子（清单一行 + 舞台上的细框） */
 export interface GroupView {
