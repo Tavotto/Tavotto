@@ -70,6 +70,7 @@ import { effectiveScope, issuesInScope } from '@/lib/problemList'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { requireOne } from '@/test/requireOne'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
 import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
@@ -354,6 +355,9 @@ const button = (label: string) =>
 const formatBox = (title: string) =>
   document.body.querySelector<HTMLInputElement>(`[data-export-formats] [data-export-format="${title.toLowerCase()}"] input[type="checkbox"]`)!
 /** 位图分辨率下拉：只在选了位图格式时出现（工作台批次起它坐在文件名那一行右侧，没有「分辨率」文字标签） */
+/** 导出窗口里「规范」下拉的触发器 */
+const profileTrigger = () => requireOne(document.body, '[data-export-profile-select] [data-select-trigger]')
+
 const ppiSelect = () => document.body.querySelector('[role="combobox"][aria-label="位图分辨率"]')
 /** 知情确认框：格式那五颗复选框排在它前面，**不能拿页面里的第一颗**——认产品给的锚点 */
 const confirmBox = () =>
@@ -5345,7 +5349,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     if (!Element.prototype.scrollIntoView) {
       Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
     }
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    const trigger = profileTrigger()
     expect(trigger, '找不到规范下拉').toBeTruthy()
     await click(trigger)
     const opts = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -5368,16 +5372,15 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     const png = () => formatBox('PNG')
     const before = png().checked
     await click(png())
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    const trigger = profileTrigger()
     await click(trigger)
-    const entry = document.body.querySelector<HTMLElement>('[data-select-option="__choose-journal__"]')!
-    expect(entry, '下拉里没有「选择期刊」').toBeTruthy()
+    const entry = requireOne(document.body, '[data-select-option="__choose-journal__"]')
     const profile = useDocumentStore.getState().doc.profile
     await click(entry)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10))
     })
-    expect(document.body.querySelector('[data-journal-list]')).not.toBeNull()
+    requireOne(document.body, '[data-journal-list]')
     expect(useUiStore.getState().exportOpen).toBe(true)
     // 那一项不是规范：文档的绑定不动
     expect(useDocumentStore.getState().doc.profile).toBe(profile)
@@ -5417,7 +5420,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
   it('「规范」下拉显示期刊名（期刊底不在清单里，此前是空白）', async () => {
     await setup(9)
     await bindActa()
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]')
+    const trigger = profileTrigger()
     expect(trigger?.textContent).toContain('Acta Materialia')
   })
 

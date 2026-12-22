@@ -2659,7 +2659,7 @@ export function ExportDialog() {
           <FieldGroup>
             <section className="flex flex-col gap-1.5">
               <FormRow label={ex("profileLabel")}>
-                <div ref={profileRowRef} className="relative w-56">
+                <div ref={profileRowRef} data-export-profile-select className="relative w-56">
                   <Select
                     value={checkProfileId}
                     onChange={applyProfile}
@@ -2692,7 +2692,7 @@ export function ExportDialog() {
                       anchor="data-export-journal-picker"
                       open={journalPickOpen}
                       onOpenChange={setJournalPickOpen}
-                      returnFocusTo={() => profileRowRef.current?.querySelector<HTMLElement>('[role="combobox"]') ?? null}
+                      returnFocusTo={() => profileRowRef.current?.querySelector<HTMLElement>("[data-select-trigger]") ?? null}
                       renderTrigger={({ journal, pending, anchorProps }) => (
                         // 只给浮层摆位（叠在下拉上、不占位、不拿焦点）；下载期刊要求的那会儿盖住下拉，写着正在选的刊名
                         <button
