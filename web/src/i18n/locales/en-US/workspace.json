@@ -977,6 +977,9 @@
     "rulerUnit": "mm",
     "rulerUnitTitle": "Ruler unit: millimeters",
     "textPlaceholder": "Type text",
+    "emptyDataTitle": "Choose a data file on the left to start a figure",
+    "emptyDataFigures_one": "The {{count}} figure in this folder ›",
+    "emptyDataFigures_other": "The {{count}} figures in this folder ›",
     "emptyFromData": "Draw from data",
     "welcomeTitle_one": "This folder contains {{count}} figure",
     "welcomeTitle_other": "This folder contains {{count}} figures",
@@ -1459,6 +1462,7 @@
     "viewDetails": "View details"
   },
   "prep": {
+    "originNamesSep": ", ",
     "aria": "Prepare {{script}}",
     "line": {
       "checking": "Checking…",
@@ -1537,6 +1541,8 @@
       "attention": "One more thing to handle",
       "originConfirm_one": "{{count}} library needs a package name from you",
       "originConfirm_other": "{{count}} libraries need a package name from you",
+      "originConfirmNamed_one": "Confirm the package name for {{names}} before running",
+      "originConfirmNamed_other": "Confirm the package names for {{names}} before running",
       "originUnknown_one": "Can't tell where {{count}} library comes from",
       "originUnknown_other": "Can't tell where {{count}} libraries come from",
       "pythonChange": "Switching to Python {{version}}…",
@@ -1593,7 +1599,7 @@
       "sendUs": "Send problem report",
       "revertAiEdit": "Revert the AI's change",
       "cancelScan": "Cancel check",
-      "confirmOrigins": "Confirm packages",
+      "confirmOrigins": "Confirm names",
       "copyRun": "Copy it there and run",
       "otherData": "Use other data",
       "grantCopy": "Allow, then copy",
@@ -1808,8 +1814,9 @@
         "alternatives": "Several packages can provide it; {{distribution}} is installed first, and to use another, switch to your own Python environment."
       },
       "dialog": {
-        "heading": "Confirm packages",
-        "names": "Check which package each library below should install, or change it.",
+        "heading": "Confirm package names",
+        "headingConfirm": "Confirm package source",
+        "names": "Confirm or edit the package names to install; installation starts after the next step.",
         "nothing": "There are no package names to confirm right now.",
         "confirmUnverified_one": "This package was named by you and isn't verified by a trusted source; it's installed only after you confirm.",
         "confirmUnverified_other": "These {{count}} packages were named by you and aren't verified by a trusted source; they're installed only after you confirm.",
@@ -1817,7 +1824,7 @@
         "placeholder": "package, optionally a version, e.g. name>=1.0"
       },
       "btn": {
-        "review": "Review packages",
+        "review": "Next",
         "confirmInstall": "Confirm and install",
         "back": "Back to edit"
       },

@@ -16,7 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Locator, Page, Request } from '@playwright/test'
 import { expect, openElementsTab, startApp, test } from './fixtures'
-import { card, expectPageNotShifted, openScanResultsFromPalette, pill, primary, workPanelRect } from './prepCard'
+import { backToFiguresFromData, card, expectPageNotShifted, openScanResultsFromPalette, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 真实首跑资格（T11：C23 / C24 / C27）——真后端、真 worker、真浏览器，经产品的正式入口。
@@ -318,6 +318,7 @@ test(
     await page.goto(a.baseURL)
   t11Log('页面已打开，等待扫描找到脚本')
     await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 30_000 })
+    await backToFiguresFromData(page) // 项目里有 data/values.csv：先停在「数据」，从画布回到脚本
     const layoutBefore = await workPanelRect(page)
     // 欢迎状态已经列出这个脚本、卡不自动弹出；从命令面板「显示项目检查结果」打开（此前没有任何准备会话请求）
     await openScanResultsFromPalette(page)
