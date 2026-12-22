@@ -719,6 +719,8 @@ def _tools() -> list[dict]:
         tools.append(_convert_tool())
     if bridge.versions_available():
         tools.append(_versions_tool())
+    if bridge.project_journal_available():
+        tools.append(_project_journal_tool())
     return tools
 
 
@@ -1195,6 +1197,41 @@ def _versions_tool() -> dict:
                     {
                         "type": "boolean",
                         "description": "restore 用：只在用户看过预览并同意之后带 true。",
+                    },
+                ),
+            ),
+            "required": ["mode", "project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _project_journal_tool() -> dict:
+    """项目目标期刊（ADR 0248 第 6 期）：`mode = status | set`，与桌面「选期刊」同一份绑定。"""
+    return {
+        "name": "tavotto_project_journal",
+        "title": "项目目标期刊（查 / 设）",
+        "description": (
+            "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。"
+            "不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                (
+                    "mode",
+                    {
+                        "type": "string",
+                        "enum": ["status", "set"],
+                        "description": "status 看现在按哪本刊；set 设目标期刊。",
+                    },
+                ),
+                ("journal_id", _journal_id_prop()),
+                (
+                    "base_revision",
+                    {
+                        "type": "string",
+                        "description": "set 用（可选）：status 回的值；排版变了就不写。",
                     },
                 ),
             ),
@@ -3930,6 +3967,40 @@ def _call_fix(args: dict) -> dict:
     return result
 
 
+def _call_project_journal(args: dict) -> dict:
+    out = bridge.project_journal(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        layout=args.get("layout"),
+        journal_id=args.get("journal_id"),
+        canvas_id=args.get("canvas_id"),
+        base_revision=args.get("base_revision"),
+    )
+    layout = args.get("layout")
+    if args.get("mode") == "status":
+        canvas = out["canvas"]
+        journal = canvas["journal"]
+        now = f"按「{journal['label']}」" if journal else "没有设目标期刊"
+        lines = [
+            f"「{layout}」的画布 {canvas['name'] or canvas['id']}：{now}，页宽 {canvas['page_mm']['w']} mm。"
+        ]
+    elif not out["written"]:
+        lines = [f"「{layout}」已经按「{out['journal']['label']}」，没有改动。"]
+    else:
+        before, after = out["page_before_mm"]["w"], out["page_after_mm"]["w"]
+        width = f"页宽 {before} → {after} mm" if before != after else f"页宽保持 {after} mm"
+        lines = [
+            f"「{layout}」的目标期刊已设为「{out['journal']['label']}」，{width}。要退回：照 structuredContent.undo 调一次。",
+            "图里的字号、线宽、字体没有改；检查用 tavotto_layout_preflight 带 journal_id。"
+            "桌面打开这份排版时会再叠上期刊库里较新的要求。",
+        ]
+        if out["objects_outside_page"]:
+            lines.append(
+                f"有 {out['objects_outside_page']} 个对象超出了新页宽，需要重新排一下（tavotto_layout_arrange_plan）。"
+            )
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _call_versions(args: dict) -> dict:
     out = bridge.versions(
         mode=args.get("mode"),
@@ -4967,6 +5038,7 @@ HANDLERS = {
     # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎没有 `versionhost` 时不出现、调用回 `versions_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_versions": _call_versions,
+    "tavotto_project_journal": _call_project_journal,
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,
@@ -5099,7 +5171,12 @@ def _fit_error_budget(result: dict, budget: int = ERROR_RESULT_BUDGET_BYTES) -> 
 
 
 #: 接受 `journal_id` 的工具（宽松解析在分派前做一次，处理器与桥里一律只见精确 id）
-JOURNAL_RESOLVE_TOOLS = (*JOURNAL_ID_TOOLS, "tavotto_fix_to_journal", "tavotto_make_journal_ready")
+JOURNAL_RESOLVE_TOOLS = (
+    *JOURNAL_ID_TOOLS,
+    "tavotto_fix_to_journal",
+    "tavotto_make_journal_ready",
+    "tavotto_project_journal",
+)
 
 
 def _resolve_journal_arg(args: dict) -> tuple[dict, dict | None]:

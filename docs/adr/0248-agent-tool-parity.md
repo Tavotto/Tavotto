@@ -134,6 +134,8 @@
 
 进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期还剩内置子进程 runner 的 `tool_request` 通道与 `more_tools`。Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 批准，共 5 次调用）：上游 `deepseek-flash` 在 DeepSeek 的 OpenAI 与 Anthropic 兼容接口（网关 `UPSTREAM_BASE` 即后者）上，用户消息里的图与 `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色，按「看得了图」处理；`ai_attachments` 据此不再把 `deepseek-flash` 判成只吃文字。
 
+第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
+
 ## 不做的事
 
 - 不按宿主裁剪工具（`clientInfo.name` 只进统计）。
