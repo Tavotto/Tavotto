@@ -288,6 +288,8 @@
     "extra_other": "其余 {{count}} 种颜色保持原样",
     "clash_other": "{{count}} 项会使不同的颜色变成同一种，未套用",
     "missed_other": "{{count}} 项无对应元素",
+    "fitted": "已调整边距以容纳文字",
+    "cut_other": "{{count}} 处文字超出图幅，请在「问题」中查看",
     "join": "；",
     "palette": "配色",
     "oneColor": "统一颜色",

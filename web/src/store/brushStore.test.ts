@@ -19,10 +19,12 @@ import { useRenderStore } from './renderStore'
 type Reply = { rev: number; manifest: Manifest; svg: string }
 const calls: { file: string; overrides: PanelOverride[]; ok: (r: Reply) => void; no: (e: Error) => void }[] = []
 const patch = vi.fn()
+const specfix = vi.fn()
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   engineRender: (file: string, overrides: PanelOverride[], _o?: EngineRenderOptions) =>
     new Promise<Reply>((ok, no) => calls.push({ file, overrides: structuredClone(overrides), ok, no })),
+  engineSpecfix: (...a: unknown[]) => specfix(...a),
   updateProfile: (...a: unknown[]) => patch(...a),
   deleteProfile: async () => ({ ok: true }),
 }))
@@ -34,10 +36,10 @@ const record = (items: BrushItem[], revision = 1): ProfileRecord =>
   ({ id: 'b1', kind: 'brush', revision, display_name: '投稿', data: { items } }) as unknown as ProfileRecord
 
 /** 引擎按这次的 override 画完 */
-async function reply(n = 0) {
+async function reply(n = 0, x = 0) {
   const c = calls.splice(n, 1)[0]
   const value = (c.overrides.find((o) => o.prop === 'linewidth')?.value ?? 1) as number
-  c.ok({ rev: 1, svg: '<svg/>', manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [0, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
+  c.ok({ rev: 1, svg: '<svg/>', manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [x, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
   await settle()
 }
 const settle = async () => {
@@ -53,6 +55,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   calls.length = 0
   patch.mockReset()
+  specfix.mockReset()
   useRenderStore.getState().clear()
   useDocumentStore.setState((d) => ({ documentId: 'doc1', past: [], future: [], doc: { ...d.doc, objects: [fig('a'), fig('b')] } }))
   useLicenseStore.setState({ status: { enabled: true, licensed: true, state: 'active', features: ['style-brush'] } as unknown as LicenseStatus })
@@ -79,6 +82,7 @@ describe('点图套用', () => {
     await reply()
     expect(overrides('a')).toMatchObject([{ gid: 'l', prop: 'linewidth', value: 2 }])
     expect(past()).toBe(1)
+    await reply()
     expect(s().waiting).toEqual([])
     expect(outcomeText(s().outcome!)).toBe('已应用于「a」，共 1 处')
   })
@@ -174,6 +178,51 @@ describe('点图套用', () => {
     await click('a')
     expect(s().outcome?.kind).toBe('failed')
     setStyleopsSource(async () => new Uint8Array(readFileSync(path.resolve(process.cwd(), 'src/lib/styleops/styleops.wasm'))))
+  })
+})
+
+describe('套用后文字被挤出图幅', () => {
+  const MARGIN = { gid: 'axes_0', prop: 'position', value: [0.2, 0.2, 0.7, 0.7] }
+  /** 套用、等新图回来、发现出界、发出事务 */
+  const cut = async (res: () => unknown) => {
+    specfix.mockImplementationOnce((_f, patches: PanelOverride[]) => Promise.resolve(res()).then((r) => (r ? { ok: true, skipped: [], ...(r as object), patches: [...patches, MARGIN] } : Promise.reject(new Error('x')))))
+    await click('a')
+    await reply()
+    await reply(0, -0.1)
+    await settle()
+  }
+
+  it('调整边距收回来，与套用是同一步撤销', async () => {
+    await cut(() => ({}))
+    expect(specfix.mock.calls[0][4]).toEqual([{ rule: 'element-outside-figure', gid: 'l' }])
+    expect(overrides('a').map((o) => o.gid)).toEqual(['l', 'axes_0'])
+    expect(past()).toBe(1)
+    expect(outcomeText(s().outcome!)).toBe('已应用于「a」，共 1 处；已调整边距以容纳文字')
+    useDocumentStore.getState().undo()
+    expect(overrides('a')).toEqual([])
+  })
+
+  it('放不下、出错：不改边距，如实说明', async () => {
+    await cut(() => ({ skipped: [{ rule: 'element-outside-figure', gid: 'l', reason: 'no_fit' }] }))
+    expect(overrides('a').map((o) => o.gid)).toEqual(['l'])
+    expect(outcomeText(s().outcome!)).toContain('1 处文字超出图幅')
+  })
+
+  it('等结果时用户又改了图：不写旧结果', async () => {
+    let go!: () => void
+    await cut(() => new Promise((ok) => { go = () => ok({}) }))
+    setOverride('a', 'l', 'alpha', 0.5, { key: 'history.pasteStyle', ns: 'workspace' } as never)
+    go()
+    await settle()
+    expect(overrides('a').map((o) => o.prop)).toEqual(['linewidth', 'alpha'])
+  })
+
+  it('套用前就在外面的不算这次的，不动边距', async () => {
+    await click('a')
+    await reply(0, -0.1)
+    await reply(0, -0.1)
+    expect(specfix).not.toHaveBeenCalled()
+    expect(s().outcome).toMatchObject({ kind: 'done', fit: { moved: false, cut: 0 } })
   })
 })
 

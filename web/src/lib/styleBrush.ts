@@ -61,17 +61,40 @@ interface Slot {
   value: string
 }
 
+/** `<系列>.bar_<k>` → 所属系列；不是单根柱 = null */
+const seriesOf = (gid: string): string | null => /^(.+)\.bar_\d+$/.exec(gid)?.[1] ?? null
+
 /**
- * 一条曲线一格；脚本逐柱分色的柱组一种颜色一格。按结构数、不按此刻的颜色数，所以重复套用不会错位。
+ * 柱组里各用一种颜色的柱子：脚本逐柱分色的（`palette_groups`），或用户逐根改过颜色的。
+ * 同一组里又被改成不同颜色的再分开——一种颜色都不能丢。整组一色 = null。
+ */
+function barSlots(panel: PanelObject, byGid: ReadonlyMap<string, ManifestElement>, m: Manifest, e: ManifestElement): string[][] | null {
+  if (e.role !== 'bar_series') return null
+  const bars = m.elements.filter((x) => x.role === 'bar' && seriesOf(x.gid) === e.gid && fieldOf(x, 'facecolor'))
+  const recolored = bars.some((x) => effectiveOverride(panel.overrides, x.gid, 'facecolor'))
+  if (!recolored && effectiveOverride(panel.overrides, e.gid, 'facecolor')) return null
+  const groups = barColorGroups(e, editableLookup(m)) ?? (recolored ? [bars.map((x) => x.gid)] : null)
+  return (
+    groups?.flatMap((gids) => {
+      const by = new Map<string, string[]>()
+      for (const gid of gids) {
+        const key = text(fieldOf(byGid.get(gid)!, 'facecolor')?.value)
+        by.set(key, [...(by.get(key) ?? []), gid])
+      }
+      return [...by.values()]
+    }) ?? null
+  )
+}
+
+/**
+ * 一条曲线一格；多色柱组一种颜色一格。不同的格套用后仍是不同的颜色（内核保证），所以重复套用不会错位。
  * 装饰线（`palette_series === false`）与没有实色的不算。
  */
 function colorSlots(panel: PanelObject, m: Manifest, els: ManifestElement[], prop: string): Slot[] {
-  const has = editableLookup(m)
   const byGid = new Map(m.elements.map((e) => [e.gid, e]))
   return els.flatMap((e, elem) => {
     if (e.palette_series === false) return []
-    const groups = (effectiveOverride(panel.overrides, e.gid, prop) ? null : barColorGroups(e, has)) ?? [[e.gid]]
-    return groups.flatMap((gids) => {
+    return (barSlots(panel, byGid, m, e) ?? [[e.gid]]).flatMap((gids) => {
       const host = byGid.get(gids[0])
       const value = host && fieldOf(host, prop)?.value
       return typeof value === 'string' && value !== 'none' ? [{ elem, gids, value }] : []
@@ -115,6 +138,12 @@ export function extractBrush(panel: PanelObject, m: Manifest): { items: BrushIte
     const el = byGid.get(o.gid)
     const f = el && fieldOf(el, o.prop)
     if (!el || !f || !isStyleField(f)) continue
+    // 单根柱改了颜色 = 这个系列的配色变了：记在系列上，不拆成一根柱一张卡
+    const series = el.role === 'bar' && o.prop === 'facecolor' ? byGid.get(seriesOf(el.gid) ?? '') : undefined
+    if (series && fieldOf(series, 'facecolor')) {
+      collect(series.role, 'facecolor', (gid) => gid === series.gid)
+      continue
+    }
     collect(el.role, o.prop, (gid) => !!effectiveOverride(panel.overrides, gid, o.prop))
   }
   if (items.length) return { items, from: 'edits' }

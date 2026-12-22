@@ -1029,6 +1029,7 @@ def cases():
         ("no-deadline", dict(Deadline=False), "Settles"),
     ]:
         yield "StyleBrush", tag, base | change, inv, "Settles", result
+    yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
 
 
 def validate_plan(plan):

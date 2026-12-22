@@ -93,6 +93,28 @@ describe('planBrush', () => {
   })
 })
 
+describe('逐根改过颜色的柱组', () => {
+  const bars = (cs: string[], extra = {}) => fig(el('s', 'bar_series', '柱形系列 1', [f('facecolor', 'color', '#000000')], extra), ...cs.map((c, k) => el(`s.bar_${k}`, 'bar', `柱 ${k + 1}`, [f('facecolor', 'color', c)])))
+  const by = (cs: string[]) => panel(cs.map((value, k) => ({ gid: `s.bar_${k}`, prop: 'facecolor', value })))
+  const colors = (m: Manifest) => m.elements.slice(1).map((e) => e.editable[0].value)
+
+  it('吸取成一张「柱形系列」卡，颜色一种不少，不拆成一根柱一张', () => {
+    const cs = ['#111111', '#222222', '#333333']
+    expect(extractBrush(by(cs), bars(cs)).items).toMatchObject([{ role: 'bar_series', prop: 'facecolor', value: cs }])
+    // 脚本分了两组、其中一组又被改成两种：三种都在
+    expect(extractBrush(by(cs), bars(cs, { palette_groups: [0, 0, 1] })).items[0].value).toEqual(cs)
+  })
+
+  it('套到逐根改过的柱组上：写在每根柱上，两种颜色仍是两种', () => {
+    const cs = ['#a00000', '#b00000', '#a00000']
+    const m = bars(cs)
+    const r = plan([item('bar_series', 'facecolor', ['#111111', '#222222'])], m, by(cs))
+    const next = applied(m, r)
+    expect(colors(next)).toEqual(['#111111', '#222222', '#111111'])
+    expect(plan([item('bar_series', 'facecolor', ['#111111', '#222222'])], next, by(colors(next) as string[])).patches).toEqual([])
+  })
+})
+
 describe('extractBrush', () => {
   it('有修改只取改过的，没有修改取当前外观；不带走文字与位置', () => {
     const m = fig(el('t', 'title', '标题', [f('fontsize', 'number', 10), f('weight', 'enum', 'bold'), f('text', 'text', 'x')]))

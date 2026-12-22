@@ -8,13 +8,14 @@
  */
 import { create } from 'zustand'
 import { msg, t } from '@/i18n'
-import type { ProfileRecord } from '@/lib/api'
-import { backendErrorText } from '@/lib/api'
+import { backendErrorText, engineSpecfix, type Manifest, type ProfileRecord } from '@/lib/api'
+import { elementOverflow, panelScale } from '@/lib/preflight'
 import { planBrush, type BrushItem, type BrushPlan } from '@/lib/styleBrush'
 import { loadStyleops } from '@/lib/styleops/kernel'
-import type { PanelObject } from '@/types/document'
+import type { FigureDocument, PanelObject } from '@/types/document'
 import { setOverrides } from './actions'
 import { useDocumentStore } from './documentStore'
+import { currentSpec, isNativePanel } from './issueFixActions'
 import { licenseHas, useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
 import { requestRender } from './renderScheduler'
@@ -28,9 +29,12 @@ export interface Brush {
   items: BrushItem[]
 }
 
+/** 套用后有没有文字被挤出图幅：没有 / 已调整边距收回来 / 还有 `cut` 处在外面 */
+export type BrushFit = { moved: boolean; cut: number }
+
 /** 一次套用的结果：界面据此写一句话 */
 export type BrushOutcome =
-  | { kind: 'done'; name: string; count: number; plan: BrushPlan }
+  | { kind: 'done'; name: string; count: number; plan: BrushPlan; fit: BrushFit }
   | { kind: 'failed'; name: string }
 
 interface BrushState {
@@ -122,6 +126,48 @@ function untilReadable(id: string, alive: () => boolean): Promise<boolean> {
 
 const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
+const CUT_RULE = 'element-outside-figure'
+const cutOf = (m: Manifest): string[] => m.elements.filter((e) => elementOverflow(e, m)).map((e) => e.gid)
+
+/**
+ * 字号变大会把轴标题挤出图幅、导出时被裁掉。只管**这次新增**的：用「问题」面板同一个后端事务重排外边距，
+ * 核验通过才写，并进套用那一条历史（一次撤销全部还原）。放不下就如实说。
+ */
+async function fitAfter(panelId: string, before: Manifest, alive: () => boolean): Promise<BrushFit> {
+  const label = useDocumentStore.getState().past.at(-1)?.label
+  const none = { moved: false, cut: 0 }
+  if (!(await untilReadable(panelId, alive))) return none
+  const sent = panelOf(panelId)
+  const m = sent && exactPanelManifest(useRenderStore.getState(), sent)
+  if (!sent || !m) return none
+  const old = new Set(cutOf(before))
+  const cut = cutOf(m).filter((gid) => !old.has(gid))
+  if (!cut.length) return none
+  const left = { moved: false, cut: cut.length }
+  if (!sent.script || isNativePanel(sent)) return left
+  const spec = currentSpec()
+  const res = await engineSpecfix(sent.fileId, sent.overrides, panelScale(sent), spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
+  const now = panelOf(panelId)
+  const same = alive() && now === sent
+  const fixed = res?.ok ? cut.length - res.skipped.length : 0
+  if (!res || !same || fixed <= 0) {
+    // 后端的热态可能停在候选上：按此刻的样子重放
+    if (now && alive()) requestRender(now, true)
+    return left
+  }
+  const write = (d: FigureDocument) => {
+    const o = d.objects.find((x) => x.id === panelId)
+    if (o?.type === 'panel') o.overrides = res.patches.map((x) => ({ ...x }))
+  }
+  const doc = useDocumentStore.getState()
+  const last = doc.past.at(-1)
+  // 期间又刷了另一张图：单独记一条，不并进别的历史
+  if (!last || !label || last.label !== label || !doc.amendLast(last, write)) doc.commit(label ?? msg('history.styleBrush', { name: '' }, 'workspace'), write)
+  const after = panelOf(panelId)
+  if (after) requestRender(after, true)
+  return { moved: true, cut: cut.length - fixed }
+}
+
 /** 点了一张图：等到能读，算好，写成一条历史 */
 export async function applyBrushTo(panelId: string): Promise<void> {
   const { armed, arm, waiting } = useBrushStore.getState()
@@ -151,8 +197,10 @@ export async function applyBrushTo(panelId: string): Promise<void> {
       if (!now || !m || now !== before) continue
       // 从这里到写完没有 await：算的依据就是写的那一版
       const plan = planBrush(kernel, brush.items, now, m)
-      if (plan && setOverrides(panelId, msg('history.styleBrush', { name: brush.name }, 'workspace'), plan.patches))
-        outcome = { kind: 'done', name, count: plan.patches.length, plan }
+      if (plan && setOverrides(panelId, msg('history.styleBrush', { name: brush.name }, 'workspace'), plan.patches)) {
+        const count = plan.patches.length
+        outcome = { kind: 'done', name, count, plan, fit: count ? await fitAfter(panelId, m, alive) : { moved: false, cut: 0 } }
+      }
       break
     }
   } finally {
@@ -234,5 +282,7 @@ export function outcomeText(o: BrushOutcome): string {
     extra ? w('extra', { count: extra }) : '',
     clash.length ? w('clash', { count: clash.length }) : '',
     missed.length ? w('missed', { count: missed.length }) : '',
+    o.fit.moved ? w('fitted') : '',
+    o.fit.cut ? w('cut', { count: o.fit.cut }) : '',
   ].filter(Boolean).join(w('join'))
 }

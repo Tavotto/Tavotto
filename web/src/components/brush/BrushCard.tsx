@@ -142,7 +142,7 @@ function summary(items: BrushItem[], role: string): string {
     if (typeof v === 'boolean') return [br(v ? 'on' : 'off', { name: propLabel(i.prop, role) })]
     if (i.prop === 'weight') return isBold(v) ? [optionLabel('weight', 'bold')] : []
     if (i.prop === 'style') return v === 'normal' ? [] : [optionLabel('style', 'italic')]
-    if (i.prop === 'marker' && /^none$/i.test(first(v))) return []
+    if (/^(none|)$/i.test(first(v))) return []
     return [i.prop === 'fontfamily' ? fontFamilyOptionLabel(first(v), undefined, [first(v)]) : optionLabel(i.prop, first(v))]
   })
   if (pal && pal.value.length > 1) text.unshift(br('colors', { count: pal.value.length }))
