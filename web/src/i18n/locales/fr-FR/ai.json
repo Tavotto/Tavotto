@@ -1230,6 +1230,7 @@
       "confirm": "Confirmer",
       "usePalette": "Passer à la palette {{name}} ({{colors}})",
       "useColormap": "Passer la palette de la barre de couleurs à {{name}}",
+      "tuneStop": "Arrêter l’aperçu",
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",

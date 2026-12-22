@@ -107,6 +107,8 @@ import {
   trackPointer,
 } from './interactions'
 import { openQuickEdit } from './quickEditStore'
+import { useTunePreviewImage } from './useTunePreviewImage'
+import { useTunePreviewStore } from '@/store/tunePreviewStore'
 import { canvasPanelCrop, pageToContentVec, panelContentLayout, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
 import { Info, RefreshCw, Square } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
@@ -125,6 +127,11 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
  */
 /** 面板角标的文案（workspace:panelBadge.*） */
 const badge = (key: string) => translate(`panelBadge.${key}`, { ns: 'workspace' })
+
+const stopTunePreview = () => {
+  const { active, stop } = useTunePreviewStore.getState()
+  if (active) stop(active.owner)
+}
 
 export function PanelView({ obj }: { obj: PanelObject }) {
   perfCount('render.PanelView')
@@ -241,6 +248,8 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const pngRender = previewRenderForProject(useExactPanelRender(obj), owner.pj)
   const pngSource = pngRender?.manifest ?? null
   const renderRev = pngRender?.rev ?? 0
+  // 回答卡里正在调的数值（ADR 0245）：盖一张按新数值画的图，底下的图照旧挂着、只是不显示
+  const tuneUrl = useTunePreviewImage(obj, bucket, owner)
   const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng && !siblingFallback, renderRev, pngSource)
   // 位图与配对 SVG 渲染必须在同一项目里（document owner ≠ 活动项目时，PNG 按文档归属
   // 项目取、渲染按活动项目落账——不一致就不收，退 SVG / 近似角标）
@@ -436,6 +445,8 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   return (
     <div
       className="absolute inset-0 overflow-hidden"
+      // 预览盖着时在图上动手：先收掉预览，拖动才看得见（拖的是文档里的图）
+      onPointerDownCapture={tuneUrl ? stopTunePreview : undefined}
       // 此刻画布挂的是哪一版、是不是这一版自己的精确图。
       // exact = 图与文档同源；fallback = 暂时挂着上一张（几何交互已停摆）。
       // key 过短 hash：变体键里带文件名与 overrides 原文，不落进 DOM。
@@ -451,7 +462,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
           <div
             data-element-svg={obj.id}
             className="absolute"
-            style={{ ...layout, maxWidth: 'none' }}
+            style={{ ...layout, maxWidth: 'none', ...(tuneUrl ? { opacity: 0 } : {}) }}
             dangerouslySetInnerHTML={svgMarkup}
           />
         ) : src ? (
@@ -477,7 +488,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
             }}
             alt={obj.name ?? obj.fileId}
             className="absolute select-none"
-            style={{ ...layout, maxWidth: 'none' }}
+            style={{ ...layout, maxWidth: 'none', ...(tuneUrl ? { opacity: 0 } : {}) }}
           />
         ) : (
           // runtime 面板还没有可显示的产物（cache 未物化 / 已清理），或
@@ -485,10 +496,13 @@ export function PanelView({ obj }: { obj: PanelObject }) {
           <RuntimePlaceholder obj={obj} layout={layout} />
         )}
 
+        {tuneUrl && (
+          <img src={tuneUrl} alt="" draggable={false} className="pointer-events-none absolute select-none" style={{ ...layout, maxWidth: 'none' }} data-tune-preview />
+        )}
         {editing && <ElementHitLayer obj={obj} layout={layout} rot={rot} contentStyle={contentStyle} />}
       </div>
 
-      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archiveDisplay} />
+      <RenderStatusBadge obj={obj} tunePreview={!!tuneUrl} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archiveDisplay} />
     </div>
   )
 }
@@ -1434,7 +1448,7 @@ function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
   return { wrapRef, chipRef, compact }
 }
 
-function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
+function RenderStatusBadge({ obj, tunePreview = false, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; tunePreview?: boolean; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
   // 角标文字在 useMemo 里成文：语言必须进依赖，否则切语言后停在旧语言（#2920）
   const locale = useLocale()
   const render = usePanelRender(obj)
@@ -1484,6 +1498,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   // `building` 是文件级事实：文件在构建（用户可能已退出编辑、这张图也没动过）就要让「停止」够得着；
   // 非冷启动的普通渲染仍由下面的 `quietBusy` / `slowBusy` 压住，不闪角标
   const relevant =
+    tunePreview ||
     editing ||
     !!building ||
     stoppedBuild ||
@@ -1506,6 +1521,8 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   const slowBusy = useElapsed(quietBusy, BUSY_BADGE_DELAY_MS)
   const info = useMemo((): BadgeInfo | null => {
     if (!relevant) return null
+    // 画布此刻显示的不是文档里的样子：先说它
+    if (tunePreview) return { tone: 'info', text: badge('tunePreview') }
     // 出自原样运行、那次运行已经结束（软件重开过 / 脚本跑完了）：渲染被 409 `native_session_offline` 拒绝是**正常状态**，
     // 不是故障——不显示「渲染失败」，交给下面 native 那档说「运行已结束」并给「重新运行」（一份用户反馈：
     // 选中这张图触发的那次渲染把 offline 角标顶成了「渲染失败」）。别的失败码照旧是失败
@@ -1593,7 +1610,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return { tone: 'info', text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
+  }, [render, relevant, tunePreview, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

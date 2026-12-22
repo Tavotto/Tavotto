@@ -1716,6 +1716,73 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
     )
 
 
+def _tune(*items):
+    main = {"kind": "tune", "items": list(items), "say": "按这些数值改"}
+    return {"intent": "question", "answer": {"lead": "可以粗一点。", "main": main}}
+
+
+def _tune_on(monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(answerblocks, "sub_enabled", lambda k: k == "tune_live" or real(k))
+
+
+def _width(target="ax0.line0", prop="linewidth", **kw):
+    row = {"label": "线宽", "unit": "pt", "to": 2, "targets": [{"gid": target, "prop": prop}]}
+    return {**row, **kw}
+
+
+def test_tuned_values_are_applied_to_the_stored_targets_without_the_model(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width())
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert plan["answer"]["main"]["items"][0]["targets"] == [
+        {"gid": "ax0.line0", "prop": "linewidth"}
+    ]
+    calls = model.calls
+    ref = {"plan_id": plan["id"], "values": [3.5]}
+    out = run_assistant(client, instruction="按这些数值改（线宽：3.5 pt）", from_option=ref)
+    assert model.calls == calls, "看到什么就改成什么，不再问模型"
+    (group,) = out["plan"]["groups"]
+    assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3.5)]
+
+
+def test_two_tuned_values_never_share_one_target(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width(), _width(label="粗细"))
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert ["targets" in it for it in plan["answer"]["main"]["items"]] == [True, False]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _width("ax0.nope"),
+        _width(prop="nope"),
+        _width(prop="color"),
+        _width(**{"from": 77}),  # 说的现值不是这个属性此刻的值：多半对错了属性
+    ],
+)
+def test_tune_targets_that_do_not_fit_the_figure_are_dropped(env, monkeypatch, row):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(row)
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert "targets" not in plan["answer"]["main"]["items"][0]
+    # 没有目标：点「确定」照旧交给模型
+    calls = model.calls
+    model.result = {
+        "groups": [{"comment_id": "a1", "changes": [ch("ax0.line0", "linewidth", 3)]}],
+        "unhandled": [],
+    }
+    ref = {"plan_id": plan["id"], "values": [3]}
+    run_assistant(client, instruction="线宽改为 3 pt", from_option=ref)
+    assert model.calls == calls + 1
+
+
 @pytest.mark.parametrize(
     "ref",
     [
@@ -1723,6 +1790,11 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
         {"plan_id": "../x", "index": 0},
         "p",
         {"plan_id": "a" * 32, "index": 0, "x": 1},
+        {"plan_id": "a" * 32, "index": 0, "values": [1]},
+        {"plan_id": "a" * 32, "values": []},
+        {"plan_id": "a" * 32, "values": [True]},
+        {"plan_id": "a" * 32, "values": ["1"]},
+        {"plan_id": "a" * 32, "values": [1, 2, 3, 4, 5]},
     ],
 )
 def test_from_option_shape_is_checked(env, ref):

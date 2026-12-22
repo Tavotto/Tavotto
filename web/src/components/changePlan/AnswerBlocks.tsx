@@ -8,7 +8,7 @@
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
 import { colormapGradient } from "@/components/inspector/controls/colormapStops";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Markdown } from "@/components/ai/Markdown";
 import { Badge } from "@/components/ui/Badge";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -40,6 +40,9 @@ import { useInteractionStore } from "@/store/interactionStore";
 import { useUiStore } from "@/store/uiStore";
 import { cn } from "@/lib/utils";
 import { AnswerLook, AnswerSketch } from "./answerSketches";
+import { renderKeyOf } from "@/store/renderStore";
+import { useDocumentStore } from "@/store/documentStore";
+import { canTunePreview, useTunePreviewStore } from "@/store/tunePreviewStore";
 import { AnswerRelations } from "./AnswerRelations";
 import type { AnswerChanged } from "./useLiveAnswer";
 import { cp } from "./changePlanModel";
@@ -312,19 +315,55 @@ function Tune({
   items,
   say,
   onSay,
+  panelId,
+  planId,
 }: {
   items: ChangePlanAnswerTune[];
   say: string;
-  onSay?: (t: string) => void;
+  onSay?: (t: string, fromOption?: ChangePlanOptionRef) => void;
+  panelId?: string;
+  planId?: string;
 }) {
   const [values, setValues] = useState<number[]>(() => items.map((t) => t.to));
+  // 每一项都对得上图里的元素：调数时画布照着重画，点「确定」按这些数直接出方案、不问模型。有一项对不上就都照旧（只画一半会骗人）
+  const direct = !!planId && items.every((t) => t.targets?.length);
+  const owner = useId();
+  const previewing = useTunePreviewStore((s) => s.active?.owner === owner);
+  const canPreview = direct && !!panelId && !!onSay;
+  const tune = (i: number, next: (x: number) => number) => {
+    const clamp = (v: number) =>
+      Math.min(items[i].max ?? Infinity, Math.max(items[i].min ?? 0, v));
+    const now = values.map((x, j) => (j === i ? clamp(next(x)) : x));
+    setValues(now);
+    if (!canPreview) return;
+    const panel = useDocumentStore
+      .getState()
+      .doc.objects.find((o) => o.id === panelId);
+    if (panel?.type !== "panel" || !canTunePreview(panel)) return;
+    useTunePreviewStore.getState().show({
+      owner,
+      panelId,
+      docKey: renderKeyOf(panel),
+      changes: items.flatMap((t, j) =>
+        (t.targets ?? []).map((x) => ({ ...x, value: now[j] })),
+      ),
+    });
+  };
+  // 离开这条回答（发了下一句、换图、收起助手）：画布恢复原样
+  useEffect(
+    () => () => useTunePreviewStore.getState().stop(owner),
+    [owner, canPreview, panelId],
+  );
   const submit = () => {
     const picked = items
       .map(
         (t, i) => `${t.label}：${fmt(values[i])}${t.unit ? ` ${t.unit}` : ""}`,
       )
       .join("；");
-    onSay?.(say ? `${say}（${picked}）` : picked);
+    onSay?.(
+      say ? `${say}（${picked}）` : picked,
+      direct ? { plan_id: planId, values } : undefined,
+    );
   };
   return (
     <div className="flex flex-col gap-1.5 py-1" role="group" data-answer-tune>
@@ -348,25 +387,17 @@ function Tune({
                 label={cp("answer.tuneDown")}
                 iconSize="sm"
                 variant="ghost"
-                onClick={() =>
-                  setValues((old) =>
-                    old.map((x, j) =>
-                      j === i ? Math.max(0, x - stepOf(t)) : x,
-                    ),
-                  )
-                }
+                onClick={() => tune(i, (x) => x - stepOf(t))}
                 data-answer-tune-down
               >
                 <Minus size={ICON_SIZE.sm} />
               </IconButton>
               <NumberField
                 value={values[i]}
-                onChange={(v) =>
-                  setValues((old) => old.map((x, j) => (j === i ? v : x)))
-                }
+                onChange={(v) => tune(i, () => v)}
                 step={stepOf(t)}
-                min={0}
-                max={t.unit === "mm" ? 500 : 100}
+                min={t.min ?? 0}
+                max={t.max ?? (t.unit === "mm" ? 500 : 100)}
                 precision={2}
                 unit={t.unit || undefined}
                 ariaLabel={t.label}
@@ -376,11 +407,7 @@ function Tune({
                 label={cp("answer.tuneUp")}
                 iconSize="sm"
                 variant="ghost"
-                onClick={() =>
-                  setValues((old) =>
-                    old.map((x, j) => (j === i ? x + stepOf(t) : x)),
-                  )
-                }
+                onClick={() => tune(i, (x) => x + stepOf(t))}
                 data-answer-tune-up
               >
                 <Plus size={ICON_SIZE.sm} />
@@ -392,12 +419,12 @@ function Tune({
               {t.unit ? ` ${t.unit}` : ""}
             </span>
           )}
-          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后） */}
+          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后）；画布能照着重画时不再画 */}
           <span
             className="ml-3 flex h-7 min-w-10 shrink-0 items-center"
             aria-hidden
           >
-            {t.sample === "text" && t.unit === "pt" && (
+            {!canPreview && t.sample === "text" && t.unit === "pt" && (
               <span
                 className="leading-none text-ink"
                 style={{ fontSize: `${values[i]}pt` }}
@@ -405,7 +432,7 @@ function Tune({
                 {cp("answer.tuneSample")}
               </span>
             )}
-            {t.sample === "line" && t.unit === "pt" && (
+            {!canPreview && t.sample === "line" && t.unit === "pt" && (
               <span
                 className="w-10 rounded-full bg-ink"
                 style={{ height: `${values[i]}pt` }}
@@ -415,10 +442,22 @@ function Tune({
         </div>
       ))}
       {onSay && (
-        <div className="pt-1">
+        <div className="flex items-center gap-1 pt-1">
           <Button variant="primary" onClick={submit} data-answer-submit>
             {cp("answer.confirm")}
           </Button>
+          {previewing && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setValues(items.map((t) => t.to));
+                useTunePreviewStore.getState().stop(owner);
+              }}
+              data-answer-tune-stop
+            >
+              {cp("answer.tuneStop")}
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -875,7 +914,13 @@ export function AnswerBlocks({
         />
       )}
       {main?.kind === "tune" && (
-        <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />
+        <Tune
+          items={main.items}
+          say={main.say}
+          onSay={off ? undefined : onSay}
+          panelId={panelId}
+          planId={planId}
+        />
       )}
       {main?.kind === "vision" && <Vision data={main} />}
       {main?.kind === "fit" && <Fit data={main} target={main.target} />}

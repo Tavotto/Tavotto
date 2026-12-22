@@ -1209,6 +1209,7 @@
       "confirm": "Bestätigen",
       "usePalette": "Farben auf {{name}} umstellen ({{colors}})",
       "useColormap": "Farbskala der Farbleiste auf {{name}} umstellen",
+      "tuneStop": "Vorschau beenden",
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
