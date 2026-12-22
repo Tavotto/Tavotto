@@ -540,7 +540,7 @@
     "data_header_row_invalid": "Non è possibile usare quella riga come nomi delle colonne. Prova con un’altra riga.",
     "data_excel_unsupported": "I file Excel delle versioni precedenti (.xls / .xlsb) non sono supportati. In Excel, salva il file come .xlsx o CSV.",
     "data_xlsx_invalid": "Questo file Excel è danneggiato o non è un file .xlsx valido, quindi non può essere letto.",
-    "data_xlsx_too_large": "Questo file Excel è troppo grande una volta decompresso, o ha troppo contenuto, e non è stato letto.",
+    "data_xlsx_too_large": "Questo file Excel supera le dimensioni che questo computer può leggere. Salvalo come CSV, quindi selezionalo di nuovo.",
     "data_xlsx_unsafe": "Questo file Excel contiene elementi non sicuri (ad esempio entità esterne) e non è stato letto.",
     "data_sheet_not_found": "Impossibile trovare il foglio di lavoro scelto in questo file Excel.",
     "data_missing": "La cella alla riga {{row}}, colonna {{col}} è vuota. Compilala o rimuovi la riga.",
