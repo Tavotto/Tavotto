@@ -1,7 +1,7 @@
 name: Post-merge suite
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 合入后全套检查（ADR 草稿 post-merge-suite；规则全文 docs/rules/ci/post-merge-suite.md）。
+# 合入后全套检查（ADR 0251；规则全文 docs/rules/ci/post-merge-suite.md）。
 #
 # **本文件是生成的**：头部（这一段与 `plan`）来自 scripts/ci/post_merge_suite_head.yml，
 # 其余 15 个 job 是 ci.yml 里同名 job 的块原文，由 `python scripts/ci/post_merge_suite.py --write`

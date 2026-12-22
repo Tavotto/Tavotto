@@ -1,7 +1,7 @@
 # 合入后全套检查：合并组减量的保险
 
 > 这里是这一主题规则的**唯一全文**；`.github/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 决策背景：`docs/adr/draft-post-merge-suite.md`。看护：`tests/test_post_merge_suite.py`、
+> 决策背景：`docs/adr/0251-post-merge-suite.md`。看护：`tests/test_post_merge_suite.py`、
 > `tests/test_post_merge_verdict.py`、`tests/test_post_merge_gh.py`、`tests/test_post_merge_bisect.py`。
 
 <!-- agents-route
