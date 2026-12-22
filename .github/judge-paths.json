@@ -49,6 +49,7 @@
     {"path": "tests/test_third_party_notices.py", "why": "第三方许可证 / copyleft 门禁的看护"},
     {"path": "packaging/third_party_overrides.json", "why": "copyleft 待审清单与原生库清单（门禁的豁免表）"},
     {"path": "tests/test_package_rescue.py", "why": "Intel 打包补跑的看护：只有失联或超时才补、真失败不补、补跑通过才替换那一格的结论"},
+    {"path": "tests/test_cancel_wasted_runs.py", "why": "白跑 run 取消的看护：只取消确认作废的合并组与被前一轮完整覆盖、从没起过 job 的排队 run；ci.yml 读标签与 cache-seed 的写法被钉住"},
     {"path": "tests/test_rerun_lost_runners.py", "why": "失联自动重跑的看护：只有失联才重跑、只一次、写权限只给 main 上的代码"},
     {"path": "tests/test_windows_pe_signing.py", "why": "Windows 逐个 PE 签名与复验（ADR 0228）的看护：上游闭集、豁免表、下限、会话不外泄"},
     {"path": "tests/test_lab_release_skips_frontend.py", "why": "发行档 Lab 去掉「前端与 Rust」的前提（合并组逐条跑过同一批命令）的看护"},

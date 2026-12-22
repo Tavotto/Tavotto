@@ -1,0 +1,69 @@
+name: Cancel wasted CI runs
+
+# 取消两种纯粹白跑的 CI run（维护者 2026-12-22 同意）。规则全文与实证：docs/rules/ci/ci-lanes.md「白跑的 run」。
+#   * merge_group / 定时：队列踢掉一个 PR 后后面的组被销毁重建，旧组的 run 不会被 GitHub 取消、
+#     白占 macOS runner。只取消「临时分支已确认不存在」的那些。
+#   * pull_request labeled：`gh pr create --label a --label b` 的 opened + labeled 在同一 head SHA 上
+#     排队，前一轮跑完再完整跑一遍。只取消「排队中、一个 job 都没起过」且被前一轮完整覆盖的那一轮。
+# 它不是必需检查、不在任何 Gate 的 needs 里、不改 ci.yml 的触发 / DAG：失败或被跳过只是白跑的 run 多跑一会儿。
+#
+# 信任：只有 `actions: write` + `contents: read`；不 checkout PR 的代码（脚本取默认分支）；不用
+# pull_request_target；fork PR 的 token 本就只读，job 条件直接跳过；事件里的 PR 号 / SHA 经环境变量交给
+# 脚本、脚本再校验形状，不拼进 shell。
+on:
+  pull_request:
+    branches: [main]
+    # labeled 是用途；synchronize 是仓库的统一纪律（`TestPullRequestBaseFilter`：每个监听 pull_request 的
+    # workflow 都要认 synchronize，retarget 之后的 push 才产生结论）——这里它只是一次几秒的空转，
+    # 没有排队中的 run 就什么都不做。不监听 edited（改标题 / 正文不该起 run）。
+    types: [labeled, synchronize]
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    # 兜底：合并组事件没赶上时每半小时扫一遍；没有未结束的合并组 run 就是一次空转。
+    - cron: "13,43 * * * *"
+
+permissions:
+  contents: read
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+  PYTHONUTF8: "1"
+
+# 同一个 SHA / 合并组的事件排队、绝不互相取消（与 ci.yml 同一原则）。
+concurrency:
+  group: cancel-wasted-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel wasted runs
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # 脚本与判断一律取默认分支，不跑 PR 带来的任何内容。
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci/cancel_wasted_runs.py
+          sparse-checkout-cone-mode: false
+      - name: 取消作废的合并组 run
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 -I scripts/ci/cancel_wasted_runs.py stale-groups
+      - name: 取消同 SHA 上多余的排队 run
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I scripts/ci/cancel_wasted_runs.py duplicate-pr --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
