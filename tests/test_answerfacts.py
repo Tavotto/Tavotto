@@ -451,5 +451,69 @@ def test_relations_card_needs_the_switch_and_a_mismatch(monkeypatch):
     assert not af.build(WORKER["RelLegend"], None, "有什么问题").facts[1:]
     monkeypatch.setattr(ab.config, "load", lambda: {})
     assert ab.RELATIONS_RULE not in ab.prompt_rules(), "评测达标前默认关"
+    assert ab.PROMPT_RULES_HEAD in ab.prompt_rules(), "关着时逐字节不变"
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"relations": True}}})
     assert ab.RELATIONS_RULE in ab.prompt_rules()
+    assert "`ask` / `relations` 时不写" in ab.prompt_rules()
+
+
+def test_misplaced_fields_still_reach_the_user():
+    """12-22 评测里模型放错字段的两种原样输出：解释文字与结论都不能丢。"""
+    out, md, _ = ab.clean(
+        {
+            "lead": "由你定。",
+            "main": {"kind": "sketch", "sketch": "sd-sem", "text": "SD 是离散程度。"},
+        },
+        sketch=True,
+    )
+    assert out["main"] == {"kind": "text", "text": "SD 是离散程度。"} and out["sketch"] == "sd-sem"
+    assert "SD 是离散程度。" in md
+    flat = {"intent": "question", "lead": "有两处。", "main": {"kind": "relations"}, "note": "另外"}
+    assert ab.answer_of(flat) == {k: flat[k] for k in ("lead", "main", "note")}
+    assert ab.answer_of({"answer": {"lead": "a"}, "lead": "b"}) == {"lead": "a"}
+    assert ab.answer_of({"intent": "question", "reply": "原话", "lead": "b"}) is None
+
+
+def _scatter(gid, shape):
+    f = {"prop": "marker", "value": "original", "marker_current": shape}
+    return {"gid": gid, "role": "scatter", "label": "散点 “WT”", "editable": [f]}
+
+
+def test_relation_samples_draw_the_marker_on_the_figure_not_the_selected_value():
+    """散点没换过标记时 `value` 是 `original`；两端要画图上真实的形状（Codex #3236）。"""
+    path = {"kind": "path", "vertices": [[0, 0], [0.5, 0.5]], "codes": None}
+    f = {
+        "check": "condition-style-mismatch",
+        "subject": "axes_1.s",
+        "other": "axes_0.s",
+        "axes": "axes_1",
+        "props": ["marker"],
+        "detail": {"label": "WT"},
+    }
+    axes = [{"gid": f"axes_{i}", "role": "axes", "label": f"子图 {i + 1}"} for i in (0, 1)]
+
+    def ends(a, b):
+        els = [*axes, _scatter("axes_1.s", a), _scatter("axes_0.s", b)]
+        (r,) = af.relations({"elements": els, "relations": {"status": "ok", "findings": [f]}})[
+            "rows"
+        ]
+        return r["a"], r["b"]
+
+    named = {"kind": "named", "name": "^"}
+    assert ends(named, {"kind": "named", "name": "s"}) == (
+        {"shape": "mark", "marker": "^"},
+        {"shape": "mark", "marker": "s"},
+    )
+    a, b = ends(path, {"kind": "multiple"})
+    assert a == {"shape": "mark", "marker": "custom", "path": path}
+    assert b == {"shape": "bar"}, "说不出形状就只给色块"
+
+
+def test_errorbars_are_not_called_consistent_when_one_group_was_never_compared():
+    link = {"type": "errorbar->series", "confidence": "certain", "check": "consistent"}
+    ents = [{"gid": f"axes_0.errorbar_{i}", "kind": "errorbar"} for i in (0, 1)]
+    rel = {"status": "ok", "relations": [link], "entities": ents[:1]}
+    assert af.relations({"elements": [], "relations": rel})["ok"] == [
+        {"type": "errorbar", "count": 1}
+    ]
+    assert af.relations({"elements": [], "relations": {**rel, "entities": ents}})["ok"] == []

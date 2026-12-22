@@ -5096,6 +5096,8 @@ export interface ChangePlanRelationSample {
   color?: string | null
   ls?: '--' | ':' | '-.'
   marker?: string
+  /** 名字画不出的标记：引擎量好的几何（`marker_current`） */
+  path?: MarkerShape
 }
 export interface ChangePlanRelationRow {
   type: 'legend' | 'errorbar' | 'condition' | 'axis'

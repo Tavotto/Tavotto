@@ -15,18 +15,11 @@ import {
   ChevronRight,
   TriangleAlert,
 } from "@/components/ui/icons";
+import { MarkerGlyph } from "@/components/inspector/controls/MarkerPicker";
 import { listRowClass } from "@/components/ui/listRow";
 import { cp } from "./changePlanModel";
 
 const DASH = { "--": "5 3", ":": "1.5 3", "-.": "6 3 1.5 3" } as const;
-const POLY: Record<string, string> = {
-  "^": "20,6.6 24.4,14.4 15.6,14.4",
-  v: "20,15.4 24.4,7.6 15.6,7.6",
-  "<": "15.6,11 23.4,6.6 23.4,15.4",
-  ">": "24.4,11 16.6,6.6 16.6,15.4",
-  D: "20,6.4 24.6,11 20,15.6 15.4,11",
-  d: "20,6.4 23.2,11 20,15.6 16.8,11",
-};
 
 /** 各形状在画布上占的横向范围 [起点, 宽]：窄的（误差棒、轴）不留空边，左缘与标题对齐 */
 const SPAN: Record<ChangePlanRelationSample["shape"], [number, number]> = {
@@ -75,16 +68,20 @@ function Sample({ s }: { s: ChangePlanRelationSample }) {
           strokeWidth={extra}
         />
       )}
-      {(s.shape === "mark" || (s.shape === "line" && s.marker)) && (
-        <g fill={stroke} strokeWidth={extra}>
-          {s.marker && POLY[s.marker] ? (
-            <polygon points={POLY[s.marker]} />
-          ) : s.marker === "s" ? (
-            <rect x="16.4" y="7.4" width="7.2" height="7.2" />
-          ) : (
-            <circle cx="20" cy="11" r="3.8" />
-          )}
-        </g>
+      {(s.shape === "mark" || s.shape === "line") && s.marker && (
+        // 与属性页同一份标记图形（12×12），颜色走 currentColor
+        <svg
+          x={14 - extra / 2}
+          y={5 - extra / 2}
+          width={12 + extra}
+          height={12 + extra}
+          viewBox="0 0 12 12"
+          strokeWidth={1}
+          style={{ color: stroke === "currentColor" ? undefined : stroke }}
+          data-answer-relation-marker={s.marker}
+        >
+          <MarkerGlyph code={s.marker} fact={s.path} />
+        </svg>
       )}
     </g>
   );

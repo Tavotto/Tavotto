@@ -88,7 +88,11 @@
      },
      {
       "prop": "marker",
-      "value": "o"
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
      }
     ]
    },
@@ -115,7 +119,11 @@
      },
      {
       "prop": "marker",
-      "value": "^"
+      "value": "^",
+      "marker_current": {
+       "kind": "named",
+       "name": "^"
+      }
      }
     ]
    },
@@ -163,6 +171,14 @@
       "value": "#000000"
      },
      {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     },
+     {
       "prop": "visible",
       "value": true
      }
@@ -180,6 +196,14 @@
      {
       "prop": "color",
       "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "^",
+      "marker_current": {
+       "kind": "named",
+       "name": "^"
+      }
      },
      {
       "prop": "visible",
@@ -373,7 +397,11 @@
      },
      {
       "prop": "marker",
-      "value": "s"
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
      }
     ]
    },
@@ -400,7 +428,11 @@
      },
      {
       "prop": "marker",
-      "value": "o"
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
      }
     ]
    },
@@ -416,6 +448,14 @@
      {
       "prop": "color",
       "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
      },
      {
       "prop": "visible",
@@ -435,6 +475,14 @@
      {
       "prop": "color",
       "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
      },
      {
       "prop": "visible",
@@ -514,7 +562,11 @@
      },
      {
       "prop": "marker",
-      "value": "s"
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
      }
     ]
    },
@@ -541,7 +593,11 @@
      },
      {
       "prop": "marker",
-      "value": "o"
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
      }
     ]
    },
@@ -557,6 +613,14 @@
      {
       "prop": "color",
       "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
      },
      {
       "prop": "visible",
@@ -576,6 +640,14 @@
      {
       "prop": "color",
       "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
      },
      {
       "prop": "visible",
@@ -784,7 +856,10 @@
      },
      {
       "prop": "marker",
-      "value": "None"
+      "value": "None",
+      "marker_current": {
+       "kind": "none"
+      }
      }
     ]
    },
@@ -841,7 +916,10 @@
      },
      {
       "prop": "marker",
-      "value": "None"
+      "value": "None",
+      "marker_current": {
+       "kind": "none"
+      }
      }
     ]
    }

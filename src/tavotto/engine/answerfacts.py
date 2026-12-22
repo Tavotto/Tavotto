@@ -440,6 +440,16 @@ _PANEL_NO = re.compile(r"子图 (\d+)")
 _QUOTED = re.compile(r"“(.+?)”")
 
 
+def _put_marker(out: dict, field: dict) -> None:
+    """标记形状只认图上此刻画的那个（`marker_current`）：`value` 是用户选中的取值，散点没换过时是 `original`，说不出形状。"""
+    fact = field.get("marker_current")
+    kind = fact.get("kind") if isinstance(fact, dict) else None
+    if kind == "named" and isinstance(fact.get("name"), str):
+        out["marker"] = fact["name"][:4]
+    elif kind == "path":  # 名字画不出的（元组 / 自定义路径）：带上引擎量好的几何，前端照它画
+        out["marker"], out["path"] = "custom", fact
+
+
 def _sample(el: dict | None, color: str | None = None, shape: str | None = None) -> dict:
     """一端的示意 `{shape, color?, ls?, marker?}`：取元素自己的当前样式，`color` / `shape` 给了就用给的。"""
     fs = _fields(el) if el else {}
@@ -449,11 +459,12 @@ def _sample(el: dict | None, color: str | None = None, shape: str | None = None)
     if c:
         out["color"] = c
     if out["shape"] in ("line", "mark"):
-        ls, mk = fs.get("linestyle", {}).get("value"), fs.get("marker", {}).get("value")
+        ls = fs.get("linestyle", {}).get("value")
         if isinstance(ls, str) and ls in ("--", ":", "-."):
             out["ls"] = ls
-        if isinstance(mk, str) and mk.strip() and mk.lower() != "none":
-            out["marker"] = mk[:4]
+        _put_marker(out, fs.get("marker", {}))
+        if out["shape"] == "mark" and "marker" not in out:
+            out["shape"] = "bar"  # 一组散点有好几种形状 / 形状未知：只给色块，不画一个假的圆
     return out
 
 
@@ -516,10 +527,10 @@ def relations(manifest: object) -> dict | None:
                 a.pop("ls", None)
                 if v in ("--", ":", "-."):
                     a["ls"] = v
-            elif p == "marker" and isinstance(v, str):
+            elif p == "marker":
                 a.pop("marker", None)
-                if v.strip() and v.lower() != "none":
-                    a["marker"] = v[:4]
+                a.pop("path", None)
+                _put_marker(a, _fields(el).get("handle_marker", {}))
         if props:
             text = str(_fields(el).get("text", {}).get("value") or "") or nm(gid)
             rows.append(
@@ -589,7 +600,7 @@ def relations(manifest: object) -> dict | None:
     kinds = [e.get("kind") for e in rel.get("entities") or [] if isinstance(e, dict)]
     for typ, link, kind in (
         ("legend", "legend_entry->series", "legend_entry"),
-        ("errorbar", "errorbar->series", None),
+        ("errorbar", "errorbar->series", "errorbar"),
         ("colorbar", "colorbar->mappable", "colorbar"),
     ):
         got = [r for r in links if r.get("type") == link]
@@ -598,7 +609,7 @@ def relations(manifest: object) -> dict | None:
             and all(
                 r.get("confidence") == "certain" and r.get("check") == "consistent" for r in got
             )
-            and (kind is None or kinds.count(kind) <= len(got))
+            and kinds.count(kind) <= len(got)  # 没认出来源的那些没比过，不能算进「都一致」
         ):
             out["ok"].append({"type": typ, "count": len(got)})
     return out

@@ -439,6 +439,9 @@ def clean(
     relations = sub_enabled("relations") if relations is None else relations
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
+    if mk == "sketch" and _s(main.get("text"), 1):
+        # 模型偶尔把示意图当成主体种类（12-22 评测）：解释文字在，按概念解释画
+        mk, main = "text", {**main, "kind": "text"}
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
     gset = frozenset(gids) if gids is not None else None
     if mk == VISION_KIND:
@@ -720,6 +723,19 @@ RELATIONS_RULE = (
 )
 
 
+def answer_of(obj: dict) -> object:
+    """模型输出里的回答对象。偶尔漏写外层 `answer`、把 `lead` / `main` 直接放在最外层（12-22 评测 1/40）：一样认。"""
+    if isinstance(obj.get("answer"), dict):
+        return obj["answer"]
+    if isinstance(obj.get("lead"), str) and not obj.get("reply"):
+        return {k: obj[k] for k in ("lead", "main", "next", "note", "sketch") if k in obj}
+    return obj.get("answer")
+
+
+_NO_NEXT = "主体已经是 `options` / `palettes` / `ask` 时不写"
+assert _NO_NEXT in PROMPT_RULES_HEAD
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -745,4 +761,8 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("relations", RELATIONS_RULE),
     ):
         extra += rule if sub_enabled(name) else ""
-    return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
+    head = PROMPT_RULES_HEAD
+    # 对应关系的每一行本身就是可点的修正，不再另给按钮（12-22 Desk c-34186a8ba8）
+    if sub_enabled("relations"):
+        head = head.replace(_NO_NEXT, _NO_NEXT.replace("`ask`", "`ask` / `relations`"))
+    return head + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

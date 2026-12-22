@@ -384,3 +384,12 @@ it('relations: nothing left after a recompute draws no empty frame', () => {
   expect(host.querySelector('[data-answer-relations]')).toBeNull()
   expect(host.textContent).toContain('有 1 处对不上。')
 })
+
+it('relations: markers are drawn from the shape on the figure, including unnamed ones', () => {
+  const path = { kind: 'path', vertices: [[-0.5, -0.5], [0.5, 0.5]], codes: null }
+  const row = { ...REL_ROWS.condition, props: ['marker'], a: { shape: 'mark', marker: 'custom', path }, b: { shape: 'mark', marker: 'x' } }
+  render({ lead: 'x', main: { kind: 'relations', rows: [row], ok: [] } } as unknown as ChangePlanAnswer)
+  const marks = [...host.querySelectorAll('[data-answer-relation-marker]')]
+  expect(marks.map((m) => m.getAttribute('data-answer-relation-marker'))).toEqual(['x', 'custom'])
+  expect(marks.every((m) => m.childElementCount > 0 && !m.querySelector('circle'))).toBe(true)
+})
