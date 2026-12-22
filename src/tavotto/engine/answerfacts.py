@@ -422,6 +422,220 @@ def journal_fact(t: dict) -> str:
     return f"期刊要求（Tavotto 期刊规范库，依次为 {' / '.join(names)}）：" + "；".join(parts) + "。"
 
 
+# --------------------------------------------------------------------------- 对应关系核对
+#: 一张卡至多列几处（其余只报数，不静默截掉）
+MAX_REL_ROWS = 6
+#: 图例样式差异（`legend_style_mismatch` 的 prop）归成三类说法；别的（线宽）叫「样式」
+_REL_PROP = {
+    "color": "color",
+    "markerfacecolor": "color",
+    "markeredgecolor": "color",
+    "facecolor": "color",
+    "edgecolor": "color",
+    "linestyle": "linestyle",
+    "marker": "marker",
+}
+_REL_SHAPE = {"line": "line", "scatter": "mark", "bar_series": "bar", "patch": "bar", "fill": "bar"}
+_PANEL_NO = re.compile(r"子图 (\d+)")
+_QUOTED = re.compile(r"“(.+?)”")
+
+
+def _sample(el: dict | None, color: str | None = None, shape: str | None = None) -> dict:
+    """一端的示意 `{shape, color?, ls?, marker?}`：取元素自己的当前样式，`color` / `shape` 给了就用给的。"""
+    fs = _fields(el) if el else {}
+    role = str((el or {}).get("role"))
+    out: dict = {"shape": shape or _REL_SHAPE.get(role, "line")}
+    c = color or _hex((fs.get("color") or fs.get("facecolor") or {}).get("value"))
+    if c:
+        out["color"] = c
+    if out["shape"] in ("line", "mark"):
+        ls, mk = fs.get("linestyle", {}).get("value"), fs.get("marker", {}).get("value")
+        if isinstance(ls, str) and ls in ("--", ":", "-."):
+            out["ls"] = ls
+        if isinstance(mk, str) and mk.strip() and mk.lower() != "none":
+            out["marker"] = mk[:4]
+    return out
+
+
+def relations(manifest: object) -> dict | None:
+    """图例 / 误差棒 / 同名系列 / 双轴颜色与它们代表的数据对不对得上（ADR 0219 的核对结果，这里不重新判断）。
+
+    → `{"rows": [{"type": "legend" | "errorbar" | "condition" | "axis", "name", "props", "gid", "a", "b", …}], "ok": [{"type", "count"}], "more"?}`；
+    `a` = 对不上的那一方、`b` = 它该对上的那一方。关系没认成（`status` 不是 `ok`）= None；都对得上时 `rows` 为空。
+    `ok` 只收**全部比过且一致**的（截断过就一项都不说）。"""
+    rel = manifest.get("relations") if isinstance(manifest, dict) else None
+    if not isinstance(rel, dict) or rel.get("status") != "ok":
+        return None
+    by = {e["gid"]: e for e in _elements(manifest)}
+    links = [r for r in rel.get("relations") or [] if isinstance(r, dict)]
+    legend = [r for r in links if r.get("type") == "legend_entry->series"]
+    # 误差棒这类元素自己没有系列名：用确证来源的那一项图例文字
+    named = {
+        r.get("to"): str(_fields(by[r["from"]]).get("text", {}).get("value") or "")
+        for r in legend
+        if r.get("from") in by
+    }
+
+    def nm(gid: object) -> str:
+        el = by.get(str(gid))
+        if el is None:
+            return ""
+        s = str(named.get(gid) or "").strip() or _name(el)
+        m = _QUOTED.search(s)
+        return (m.group(1) if m else s)[:40]
+
+    def panel(gid: object) -> int | None:
+        m = _PANEL_NO.search(str((by.get(str(gid)) or {}).get("label") or ""))
+        return int(m.group(1)) if m else None
+
+    rows: list[dict] = []
+    for gid, el in by.items():
+        diffs, src = el.get("legend_style_mismatch"), by.get(str(el.get("legend_style_source")))
+        if not isinstance(diffs, list) or not diffs or src is None or _hidden(el):
+            continue
+        diffs = [d for d in diffs if isinstance(d, dict) and isinstance(d.get("prop"), str)]
+        b = _sample(src)
+        a = dict(b)
+        props: list[str] = []
+        for d in diffs:
+            p = _REL_PROP.get(d["prop"], "style")
+            if p not in props:
+                props.append(p)
+            v = d.get("legend")
+            if (
+                p == "color"
+                and _hex(v)
+                and (
+                    d["prop"] in ("color", "facecolor")
+                    or "color" not in a
+                    or a["color"] == b.get("color")
+                )
+            ):
+                a["color"] = _hex(v)
+            elif p == "linestyle" and isinstance(v, str):
+                a.pop("ls", None)
+                if v in ("--", ":", "-."):
+                    a["ls"] = v
+            elif p == "marker" and isinstance(v, str):
+                a.pop("marker", None)
+                if v.strip() and v.lower() != "none":
+                    a["marker"] = v[:4]
+        if props:
+            text = str(_fields(el).get("text", {}).get("value") or "") or nm(gid)
+            rows.append(
+                {"type": "legend", "name": text[:40], "props": props, "gid": gid, "a": a, "b": b}
+            )
+    for f in rel.get("findings") or []:
+        if not isinstance(f, dict) or f.get("subject") not in by:
+            continue
+        gid, other = f["subject"], by.get(str(f.get("other")))
+        detail = f.get("detail") if isinstance(f.get("detail"), dict) else {}
+        vals = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+        check = f.get("check")
+        if check == "errorbar-color-mismatch":
+            rows.append(
+                {
+                    "type": "errorbar",
+                    "name": nm(detail.get("series") or gid),
+                    "with": nm(f.get("other")),
+                    "props": ["color"],
+                    "gid": gid,
+                    "a": {"shape": "err", "color": _hex(vals.get("errorbar"))},
+                    "b": _sample(by.get(str(detail.get("series"))), _hex(vals.get("series"))),
+                }
+            )
+        elif check == "condition-style-mismatch" and other is not None:
+            pa, pb = panel(f.get("axes")), panel(str(f.get("other")).split(".")[0])
+            if pa is None or pb is None:
+                continue
+            rows.append(
+                {
+                    "type": "condition",
+                    "name": str(detail.get("label") or nm(gid))[:40],
+                    "panels": [pa, pb],
+                    "props": [p for p in f.get("props") or [] if p in ("color", "marker")],
+                    "gid": gid,
+                    "a": _sample(by[gid]),
+                    "b": _sample(other),
+                }
+            )
+        elif check == "twin-axis-color-mismatch":
+            own = next(
+                (
+                    r.get("from")
+                    for r in links
+                    if r.get("type") == "series->axis" and r.get("to") == f.get("axes")
+                ),
+                None,
+            )
+            side = detail.get("side")
+            rows.append(
+                {
+                    "type": "axis",
+                    "side": side if side in ("left", "right", "top", "bottom") else "right",
+                    "name": nm(own),
+                    "with": nm(f.get("other")),
+                    "props": ["color"],
+                    "gid": gid,
+                    "a": {"shape": "axis", "color": _hex(vals.get("axis"))},
+                    "b": _sample(by.get(str(own)), _hex(vals.get("series"))),
+                }
+            )
+    out: dict = {"rows": rows[:MAX_REL_ROWS], "ok": []}
+    if len(rows) > MAX_REL_ROWS:
+        out["more"] = len(rows) - MAX_REL_ROWS
+    if rel.get("truncated"):
+        return out
+    kinds = [e.get("kind") for e in rel.get("entities") or [] if isinstance(e, dict)]
+    for typ, link, kind in (
+        ("legend", "legend_entry->series", "legend_entry"),
+        ("errorbar", "errorbar->series", None),
+        ("colorbar", "colorbar->mappable", "colorbar"),
+    ):
+        got = [r for r in links if r.get("type") == link]
+        if (
+            got
+            and all(
+                r.get("confidence") == "certain" and r.get("check") == "consistent" for r in got
+            )
+            and (kind is None or kinds.count(kind) <= len(got))
+        ):
+            out["ok"].append({"type": typ, "count": len(got)})
+    return out
+
+
+_REL_PROP_WORD = {"color": "颜色", "linestyle": "线型", "marker": "标记", "style": "样式"}
+_SIDE_WORD = {"left": "左轴", "right": "右轴", "top": "上轴", "bottom": "下轴"}
+_REL_OK_WORD = {
+    "legend": "图例都与数据一致",
+    "errorbar": "误差棒都与所属数据同色",
+    "colorbar": "色条范围覆盖全部数据",
+}
+
+
+def relation_text(r: dict) -> str:
+    """一处不一致的一句话（事实行与等价 Markdown 共用）。"""
+    props = "、".join(_REL_PROP_WORD[p] for p in r["props"]) or "样式"
+    if r["type"] == "legend":
+        return f"图例「{r['name']}」与数据的{props}不同"
+    if r["type"] == "errorbar":
+        return f"「{r['name']}」的误差棒用了「{r['with']}」的颜色"
+    if r["type"] == "condition":
+        return f"「{r['name']}」在子图 {r['panels'][1]} 与子图 {r['panels'][0]} 里{props}不同"
+    return f"{_SIDE_WORD[r['side']]}用了「{r['with']}」的颜色，它的数据是「{r['name']}」"
+
+
+def relations_fact(d: dict) -> str:
+    n = len(d["rows"]) + d.get("more", 0)
+    tail = f"；另有 {d['more']} 处" if d.get("more") else ""
+    return (
+        f"对应关系核对（Tavotto 核对的，共 {n} 处对不上）："
+        + "；".join(relation_text(r) for r in d["rows"])
+        + tail
+        + "。"
+    )
+
+
 # --------------------------------------------------------------------------- 色觉事实什么时候带
 #: 色觉事实只在这句话问到颜色、打印，或要整体检查 / 改进时才交给模型（Desk c-0fbb29fd4f）：
 #: 一直带着时，问字号、线宽、图例位置的回答也会顺带一句「另外，……几乎分不开」（12-22 评测：顺带提及 32% → 49%）
@@ -439,11 +653,12 @@ def vision_topic(text: str | None) -> bool:
 # --------------------------------------------------------------------------- 汇总
 @dataclass
 class AnswerContext:
-    """`answerblocks.clean` 画卡片用的、本轮已经算好的三份数据；没有的项是 None。"""
+    """`answerblocks.clean` 画卡片用的、本轮已经算好的几份数据；没有的项是 None。"""
 
     vision: dict | None = None
     fit: dict | None = None
     journals: dict | None = None
+    relations: dict | None = None
     facts: list[str] = field(default_factory=list)
 
 
@@ -455,6 +670,7 @@ def build(
     vision_on: bool = True,
     fit_on: bool = True,
     journals_on: bool = True,
+    relations_on: bool = False,
 ) -> AnswerContext:
     """按开关算出本轮能用的几份数据，并给出写进 `<figure_facts>` 的事实句。色觉只在这句话沾边时才算（`vision_topic`）。"""
     ctx = AnswerContext()
@@ -470,12 +686,17 @@ def build(
         ctx.journals = journal_table(journals_in(instruction))
         if ctx.journals:
             ctx.facts.append(journal_fact(ctx.journals))
+    if relations_on:
+        found = relations(manifest)
+        if found and found["rows"]:  # 都对得上就没有这张卡：结论一句话就够
+            ctx.relations = found
+            ctx.facts.append(relations_fact(found))
     return ctx
 
 
 # --------------------------------------------------------------------------- 图改过之后重算
 #: 能只凭元素表 + 出版规范重算的主体（期刊对照只取决于用户那句话与规范库，图怎么改都不变）
-LIVE_KINDS = ("vision", "fit")
+LIVE_KINDS = ("vision", "fit", "relations")
 
 
 def refresh(kind: str, manifest: object, standard: dict | None) -> dict | None:
@@ -486,4 +707,6 @@ def refresh(kind: str, manifest: object, standard: dict | None) -> dict | None:
         return vision(manifest)
     if kind == "fit":
         return fit(manifest, standard)
+    if kind == "relations":
+        return relations(manifest)
     return None

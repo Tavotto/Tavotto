@@ -3808,6 +3808,7 @@ def ask_model(
                 vision_on=answerblocks.sub_enabled("vision"),
                 fit_on=answerblocks.sub_enabled("fit"),
                 journals_on=answerblocks.sub_enabled("journals"),
+                relations_on=answerblocks.sub_enabled("relations"),
             )
         except Exception:  # noqa: BLE001  只是辅助，算不出就不带
             LOG.warning("answerfacts failed", exc_info=True)

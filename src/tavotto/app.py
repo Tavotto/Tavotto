@@ -18541,13 +18541,13 @@ def api_change_plans_relay():
 
 @app.post("/api/change-plans/answer-facts")
 def api_change_plans_answer_facts():
-    """回答卡跟着图走（ADR 0245）：`{kind: "vision" | "fit", elements, standard?}` → `{data}`（形状同回答里那种主体；算不出来 = null）。
+    """回答卡跟着图走（ADR 0245）：`{kind: "vision" | "fit" | "relations", elements, relations?, standard?}` → `{data}`（形状同回答里那种主体；算不出来 = null）。
 
     纯计算：`elements` 是画布上此刻那一版自己的元素表，不碰 worker、不问模型、不落盘。"""
     body = request.get_json(force=True, silent=True)
     if (
         not isinstance(body, dict)
-        or set(body) - {"kind", "elements", "standard"}
+        or set(body) - {"kind", "elements", "relations", "standard"}
         or body.get("kind") not in engine_answerfacts.LIVE_KINDS
         or not isinstance(body.get("elements"), list)
     ):
@@ -18557,7 +18557,8 @@ def api_change_plans_answer_facts():
     except ValueError:
         return _change_plan_error("invalid_change_plan")
     try:
-        data = engine_answerfacts.refresh(body["kind"], {"elements": body["elements"]}, standard)
+        man = {"elements": body["elements"], "relations": body.get("relations")}
+        data = engine_answerfacts.refresh(body["kind"], man, standard)
     except (TypeError, ValueError, KeyError, AttributeError):
         LOG.warning("answer facts refresh failed", exc_info=True)
         data = None

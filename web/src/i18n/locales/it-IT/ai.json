@@ -1180,6 +1180,51 @@
         "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
         "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."
       },
+      "relations": {
+        "axis": {
+          "fix": "usare il colore di «{{name}}»",
+          "say": "{{side}}: cambia etichetta e tacche nel colore di «{{name}}»",
+          "title": "{{side}}: usa il colore di «{{with}}», ma i suoi dati sono «{{name}}»"
+        },
+        "condition": {
+          "fix": "allineare al pannello {{from}}",
+          "say": "Nel pannello {{to}}, allinea «{{name}}» al pannello {{from}} ({{props}})",
+          "title": "«{{name}}» è diverso tra i pannelli {{from}} e {{to}}: {{props}}"
+        },
+        "dataSide": "Dati",
+        "errorbar": {
+          "fix": "usare il colore di «{{name}}»",
+          "say": "Cambia le barre di errore di «{{name}}» nel colore di «{{name}}»",
+          "title": "Le barre di errore di «{{name}}» usano il colore di «{{with}}»"
+        },
+        "errorbarSide": "Barra di errore",
+        "legend": {
+          "fix": "allineare ai dati",
+          "say": "Allinea la voce di legenda «{{name}}» ai suoi dati",
+          "title": "La legenda «{{name}}» non corrisponde ai dati: {{props}}"
+        },
+        "legendSide": "Legenda",
+        "more": "Altri {{n}}",
+        "ok": {
+          "colorbar": "La barra dei colori copre tutti i dati",
+          "errorbar": "Le barre di errore hanno il colore dei loro dati",
+          "legend": "La legenda corrisponde ai dati"
+        },
+        "panel": "Pannello {{n}}",
+        "props": {
+          "color": "colore",
+          "linestyle": "stile di linea",
+          "marker": "marcatore",
+          "style": "stile"
+        },
+        "seePlan": "Vedi la proposta: {{fix}}",
+        "side": {
+          "bottom": "Asse inferiore",
+          "left": "Asse sinistro",
+          "right": "Asse destro",
+          "top": "Asse superiore"
+        }
+      },
       "recommended": "Consigliata",
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",

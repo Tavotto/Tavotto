@@ -1138,6 +1138,51 @@
         "figureData": "図が変更されました。下のデータは更新済みですが、結論は変更前の図に基づいています。",
         "standardData": "出版規格が変更されました。下のデータは更新済みですが、結論は以前の規格に基づいています。"
       },
+      "relations": {
+        "axis": {
+          "fix": "「{{name}}」の色にする",
+          "say": "{{side}}のラベルと目盛りを「{{name}}」の色に変更してください",
+          "title": "{{side}}に「{{with}}」の色が使われていますが、データは「{{name}}」です"
+        },
+        "condition": {
+          "fix": "パネル {{from}} に合わせる",
+          "say": "パネル {{to}} の「{{name}}」の{{props}}をパネル {{from}} に合わせてください",
+          "title": "「{{name}}」はパネル {{from}} とパネル {{to}} で{{props}}が異なります"
+        },
+        "dataSide": "データ",
+        "errorbar": {
+          "fix": "「{{name}}」の色にする",
+          "say": "「{{name}}」のエラーバーを「{{name}}」の色に変更してください",
+          "title": "「{{name}}」のエラーバーに「{{with}}」の色が使われています"
+        },
+        "errorbarSide": "エラーバー",
+        "legend": {
+          "fix": "データに合わせる",
+          "say": "凡例「{{name}}」のスタイルをデータに合わせてください",
+          "title": "凡例「{{name}}」はデータと{{props}}が異なります"
+        },
+        "legendSide": "凡例",
+        "more": "ほか {{n}} か所",
+        "ok": {
+          "colorbar": "カラーバーは全データの範囲を含んでいます",
+          "errorbar": "エラーバーは対応するデータと同じ色です",
+          "legend": "凡例はデータと一致しています"
+        },
+        "panel": "パネル {{n}}",
+        "props": {
+          "color": "色",
+          "linestyle": "線種",
+          "marker": "マーカー",
+          "style": "スタイル"
+        },
+        "seePlan": "修正案を見る：{{fix}}",
+        "side": {
+          "bottom": "下軸",
+          "left": "左軸",
+          "right": "右軸",
+          "top": "上軸"
+        }
+      },
       "recommended": "推奨",
       "confirm": "確定",
       "usePalette": "配色を {{name}}（{{colors}}）に変更",

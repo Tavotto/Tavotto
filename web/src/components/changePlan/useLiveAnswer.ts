@@ -13,12 +13,12 @@ import { usePlanPanel, usePlanSource } from './usePlanFigure'
  * 回答卡跟着图走（ADR 0245「回答跟着图走」）。
  *
  * 「图改过没有」与方案卡是**同一把尺**（`effectiveStatus`：此刻的 override 与 `base_patches`、图源身份），不另立一套；撤销回原样 = 没改过。
- * 改过之后：色觉 / 印刷尺寸的数据由后端 `answerfacts` 按画布上**此刻那一版自己的**元素表重算（`exactPanelRender`；还没画好就先不算，
+ * 改过之后：色觉 / 印刷尺寸 / 对应关系的数据由后端 `answerfacts` 按画布上**此刻那一版自己的**元素表重算（`exactPanelRender`；还没画好就先不算，
  * 绝不拿显示退路那份）；模型写的结论改不了，由界面注明它说的是改之前的图。不问模型、不碰 worker。
  */
 
 /** 说的是「这张图此刻怎样」的主体：图一改就可能不对。期刊对照、概念解释、配色候选、表单与图此刻的状态无关 */
-const FIGURE_KINDS = new Set(['checks', 'options', 'tune', 'vision', 'fit', 'steps'])
+const FIGURE_KINDS = new Set(['checks', 'options', 'tune', 'vision', 'fit', 'steps', 'relations'])
 
 /** `figure` 图改过 · `figureData` 图改过、数据已重算 · `standardData` 换了出版规范、数据已重算 */
 export type AnswerChanged = 'figure' | 'figureData' | 'standardData'
@@ -32,7 +32,7 @@ export function useLiveAnswer(entry: PlanEntry, answer: ChangePlanAnswer | undef
   const source = usePlanSource(panel)
   const profile = useDocumentStore((s) => s.doc.profile)
   const specs = useProfileStore((s) => s.specs)
-  const calc = on && (kind === 'vision' || kind === 'fit') ? kind : undefined
+  const calc = on && (kind === 'vision' || kind === 'fit' || kind === 'relations') ? kind : undefined
 
   // 回答没有「应用」这一步：按「待确认」问同一个判据，对不上就是图改过
   const figure = on && !!panel && effectiveStatus({ ...entry, status: 'ready' }, panel.overrides, source) === 'stale'
@@ -48,7 +48,7 @@ export function useLiveAnswer(entry: PlanEntry, answer: ChangePlanAnswer | undef
     let gone = false
     // 拖动 / 连续输入时每一步都会来一版新的元素表：停下来再算
     const timer = setTimeout(() => {
-      refreshAnswerFacts({ kind: calc, elements: manifest.elements, ...(calc === 'fit' ? { standard: currentStandard(entry.panelId) } : {}) })
+      refreshAnswerFacts({ kind: calc, elements: manifest.elements, ...(calc === 'relations' && manifest.relations ? { relations: manifest.relations } : {}), ...(calc === 'fit' ? { standard: currentStandard(entry.panelId) } : {}) })
         .then((data) => {
           if (!gone && guard.still() && data) setFresh({ manifest, standardKey, data })
         })

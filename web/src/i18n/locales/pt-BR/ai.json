@@ -1180,6 +1180,51 @@
         "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
         "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."
       },
+      "relations": {
+        "axis": {
+          "fix": "usar a cor de “{{name}}”",
+          "say": "{{side}}: mude o rótulo e as marcações para a cor de “{{name}}”",
+          "title": "{{side}}: usa a cor de “{{with}}”, mas seus dados são “{{name}}”"
+        },
+        "condition": {
+          "fix": "igualar ao painel {{from}}",
+          "say": "No painel {{to}}, iguale “{{name}}” ao painel {{from}} ({{props}})",
+          "title": "“{{name}}” difere entre os painéis {{from}} e {{to}}: {{props}}"
+        },
+        "dataSide": "Dados",
+        "errorbar": {
+          "fix": "usar a cor de “{{name}}”",
+          "say": "Mude as barras de erro de “{{name}}” para a cor de “{{name}}”",
+          "title": "As barras de erro de “{{name}}” usam a cor de “{{with}}”"
+        },
+        "errorbarSide": "Barra de erro",
+        "legend": {
+          "fix": "igualar aos dados",
+          "say": "Faça a entrada de legenda “{{name}}” corresponder aos seus dados",
+          "title": "A legenda “{{name}}” difere dos seus dados: {{props}}"
+        },
+        "legendSide": "Legenda",
+        "more": "Mais {{n}}",
+        "ok": {
+          "colorbar": "A barra de cores cobre todos os dados",
+          "errorbar": "As barras de erro têm a cor dos seus dados",
+          "legend": "A legenda corresponde aos dados"
+        },
+        "panel": "Painel {{n}}",
+        "props": {
+          "color": "cor",
+          "linestyle": "estilo de linha",
+          "marker": "marcador",
+          "style": "estilo"
+        },
+        "seePlan": "Ver a proposta: {{fix}}",
+        "side": {
+          "bottom": "Eixo inferior",
+          "left": "Eixo esquerdo",
+          "right": "Eixo direito",
+          "top": "Eixo superior"
+        }
+      },
       "recommended": "Recomendado",
       "confirm": "Confirmar",
       "usePalette": "Trocar as cores para {{name}} ({{colors}})",

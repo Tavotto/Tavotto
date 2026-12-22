@@ -1138,6 +1138,51 @@
         "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
         "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
       },
+      "relations": {
+        "axis": {
+          "fix": "改成「{{name}}」的颜色",
+          "say": "把{{side}}的标签和刻度改成「{{name}}」的颜色",
+          "title": "{{side}}用了「{{with}}」的颜色，它的数据是「{{name}}」"
+        },
+        "condition": {
+          "fix": "统一成子图 {{from}} 的样式",
+          "say": "把子图 {{to}} 里「{{name}}」的{{props}}改成与子图 {{from}} 一致",
+          "title": "「{{name}}」在子图 {{from}} 与子图 {{to}} 里{{props}}不同"
+        },
+        "dataSide": "数据",
+        "errorbar": {
+          "fix": "改成「{{name}}」的颜色",
+          "say": "把「{{name}}」的误差棒改成「{{name}}」自己的颜色",
+          "title": "「{{name}}」的误差棒用了「{{with}}」的颜色"
+        },
+        "errorbarSide": "误差棒",
+        "legend": {
+          "fix": "改成与数据一致",
+          "say": "把图例「{{name}}」的样式改成与数据一致",
+          "title": "图例「{{name}}」与数据的{{props}}不同"
+        },
+        "legendSide": "图例",
+        "more": "另有 {{n}} 处",
+        "ok": {
+          "colorbar": "色条范围覆盖全部数据",
+          "errorbar": "误差棒都与所属数据同色",
+          "legend": "图例都与数据一致"
+        },
+        "panel": "子图 {{n}}",
+        "props": {
+          "color": "颜色",
+          "linestyle": "线型",
+          "marker": "标记",
+          "style": "样式"
+        },
+        "seePlan": "查看方案：{{fix}}",
+        "side": {
+          "bottom": "下轴",
+          "left": "左轴",
+          "right": "右轴",
+          "top": "上轴"
+        }
+      },
       "recommended": "推荐",
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",
