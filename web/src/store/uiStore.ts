@@ -138,6 +138,86 @@ export const isRightOverlay = (s: Pick<Persisted, 'rightPinned'> & { layout: Wor
 /** 窗口窄于此值，左轨只留图标（标签文字进气泡 / 可达名） */
 export const RAIL_ICON_ONLY = 1180
 
+/**
+ * 通知轨上「一条状态」的全部字段。store 里平铺着的那一份是**最新**的一条；`statusBeside` 是被它挤开、
+ * 但还得留在屏上的那一条（见 `besideAfter`）。
+ */
+export interface StatusEntry {
+  status: UiMessage
+  statusTone: StatusTone
+  statusSticky: boolean
+  statusPassive: boolean
+  statusOwner: string | null
+  statusAction: StatusAction | null
+  statusSecondaryAction: StatusAction | null
+  statusModalEpoch: number
+  statusCopyDetail: string | null
+  statusSubline: UiMessage | null
+  statusSublinePath: string | null
+}
+
+const NO_STATUS = {
+  status: null,
+  statusTone: 'info' as StatusTone,
+  statusSticky: false,
+  statusPassive: false,
+  statusOwner: null,
+  statusAction: null,
+  statusSecondaryAction: null,
+  statusModalEpoch: 0,
+  statusCopyDetail: null,
+  statusSubline: null,
+  statusSublinePath: null,
+}
+
+/** 常驻：错误，或声明了 `sticky` 的提醒——只有用户关掉或它的主人撤掉才走 */
+const isHeld = (e: StatusEntry) => e.statusTone === 'error' || e.statusSticky
+
+const entryOf = (s: StatusEntry | (Omit<StatusEntry, 'status'> & { status: null })): StatusEntry | null =>
+  s.status
+    ? {
+        status: s.status,
+        statusTone: s.statusTone,
+        statusSticky: s.statusSticky,
+        statusPassive: s.statusPassive,
+        statusOwner: s.statusOwner,
+        statusAction: s.statusAction,
+        statusSecondaryAction: s.statusSecondaryAction,
+        statusModalEpoch: s.statusModalEpoch,
+        statusCopyDetail: s.statusCopyDetail,
+        statusSubline: s.statusSubline,
+        statusSublinePath: s.statusSublinePath,
+      }
+    : null
+
+/**
+ * 新的一条 `next` 到了，旁边该留谁（至多一条）：
+ *  - 同一个主人的旧话一律作废（进度 → 结果能换掉自己那条错误）；
+ *  - 常驻的（错误 / `sticky`）不被普通提示顶掉，挪到旁边；
+ *  - 错误到来时，带按钮（撤销、重试）或 `sticky` 的提示挪到旁边，入口不丢；
+ *  - 错误只留最新的一条。
+ */
+function besideAfter(
+  current: StatusEntry | null,
+  beside: StatusEntry | null,
+  next: StatusEntry,
+): StatusEntry | null {
+  const sameOwner = (e: StatusEntry) => e.statusOwner !== null && e.statusOwner === next.statusOwner
+  const isError = next.statusTone === 'error'
+  if (current && !sameOwner(current)) {
+    if (!isError && isHeld(current)) return current
+    if (isError && current.statusTone !== 'error' && (current.statusSticky || current.statusAction)) return current
+  }
+  if (!beside || sameOwner(beside)) return null
+  return isError && beside.statusTone === 'error' ? null : beside
+}
+
+/** 这个动作按钮此刻还在通知轨上（最新那条或旁边留着那条） */
+export const statusActionShown = (action: StatusAction): boolean => {
+  const s = useUiStore.getState()
+  return s.statusAction === action || s.statusBeside?.statusAction === action
+}
+
 interface Persisted {
   /**
    * 偏好版本号。默认值改动过一次（右栏由「等选中再弹」改成常驻），老用户
@@ -360,6 +440,10 @@ interface UiState extends Persisted {
   statusSubline: UiMessage | null
   /** 第二行里的路径（`setStatus` 的 `sublinePath`）：显示串，嵌进 `subline` 句子的 `{{dir}}` 位置并做中间省略；null = 没有 */
   statusSublinePath: string | null
+  /** 这条是常驻提醒（`setStatus` 的 `sticky`）：不是错误也不自己走 */
+  statusSticky: boolean
+  /** 被最新一条挤开、仍留在轨上的那一条（见 `besideAfter`）；null = 没有 */
+  statusBeside: StatusEntry | null
   /** 正在双击编辑的文字对象 */
   editingTextId: string | null
   /** 进入裁剪模式的面板 */
@@ -553,8 +637,15 @@ interface UiState extends Persisted {
        * 指针停在上面 / 焦点在它的按钮上照样不走表（`statusDismissTimer`）。错误语气不受它影响，仍常驻。
        */
       dismissMs?: number
+      /**
+       * 常驻提醒（语气不是错误）：「本次未写入」「没能确认已写入磁盘」这类，不能几秒后自己消失。
+       * 用户点 × 或它的主人撤掉（`clearStatusOwnedBy`）才走。
+       */
+      sticky?: boolean
     },
   ) => void
+  /** 通知上的 ×：只收掉点的那一条（`setStatus(null)` 是两条一起清，只在复位时用）（`main` = 最新那条，`beside` = 挤开留着的那条） */
+  dismissStatus: (slot: 'main' | 'beside') => void
   /**
    * 撤掉**这个主人**挂上的 toast；此刻挂着的不是它的（换成了别的图 / 别的类别的提示、或已被关掉）
    * 就什么都不做。主人是 `setStatus` 的 `owner`，由挂提示的那一处自己定（如 `renderFailureOwner`）。
@@ -672,6 +763,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   ...readPersisted(),
   status: null,
   statusTone: 'info',
+  statusSticky: false,
+  statusBeside: null,
   statusPassive: false,
   statusOwner: null,
   statusAction: null,
@@ -868,50 +961,57 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setStatus: (status, statusTone = 'info', opts) => {
+    const s = get()
     const passive = !!opts?.passive
-    if (passive && get().status && !get().statusPassive) return
-    set({
+    if (passive && s.status && !s.statusPassive) return
+    statusDismissTimer.cancel()
+    if (!status) {
+      set({ ...NO_STATUS, statusBeside: null })
+      return
+    }
+    const next: StatusEntry = {
       status,
       statusTone,
+      statusSticky: !!opts?.sticky,
       statusPassive: passive,
-      statusOwner: status ? (opts?.owner ?? null) : null,
-      statusAction: status ? (opts?.action ?? null) : null,
-      statusSecondaryAction: status ? (opts?.secondaryAction ?? null) : null,
-      statusModalEpoch: status ? useDialogLayerStore.getState().epoch : 0,
-      statusCopyDetail: status ? (opts?.copyDetail ?? null) : null,
-      statusSubline: status ? (opts?.subline ?? null) : null,
-      statusSublinePath: status ? (opts?.sublinePath ?? null) : null,
-    })
-    statusDismissTimer.cancel()
-    // 普通状态短暂即逝；错误与带动作的保留到用户处理（toast 上有关闭键）——带动作但声明了 `dismissMs` 的例外
-    if (status && statusTone !== 'error' && (!opts?.action || opts.dismissMs)) {
-      statusDismissTimer.start(opts?.dismissMs ?? STATUS_AUTO_DISMISS_MS, () =>
-        set({
-          status: null,
-          statusTone: 'info',
-          statusPassive: false,
-          statusOwner: null,
-          statusAction: null, statusSecondaryAction: null,
-          statusModalEpoch: 0,
-          statusCopyDetail: null,
-          statusSubline: null,
-          statusSublinePath: null,
-        }),
-      )
+      statusOwner: opts?.owner ?? null,
+      statusAction: opts?.action ?? null,
+      statusSecondaryAction: opts?.secondaryAction ?? null,
+      statusModalEpoch: useDialogLayerStore.getState().epoch,
+      statusCopyDetail: opts?.copyDetail ?? null,
+      statusSubline: opts?.subline ?? null,
+      statusSublinePath: opts?.sublinePath ?? null,
+    }
+    set({ ...next, statusBeside: besideAfter(entryOf(s), s.statusBeside, next) })
+    // 普通状态短暂即逝；错误、`sticky` 与带动作的保留到用户处理（toast 上有关闭键）——带动作但声明了 `dismissMs` 的例外
+    if (!isHeld(next) && (!opts?.action || opts.dismissMs)) {
+      statusDismissTimer.start(opts?.dismissMs ?? STATUS_AUTO_DISMISS_MS, () => set(NO_STATUS))
     }
   },
 
-  clearStatusOwnedBy: (owner) => {
-    if (!get().status || get().statusOwner !== owner) return
+  dismissStatus: (slot) => {
+    if (slot === 'beside') {
+      set({ statusBeside: null })
+      return
+    }
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
+    set(NO_STATUS)
+  },
+
+  clearStatusOwnedBy: (owner) => {
+    const s = get()
+    if (s.statusBeside?.statusOwner === owner) set({ statusBeside: null })
+    if (!s.status || s.statusOwner !== owner) return
+    statusDismissTimer.cancel()
+    set(NO_STATUS)
   },
 
   clearStatusOwnedByPrefix: (prefix) => {
-    const owner = get().statusOwner
-    if (!get().status || owner === null || !owner.startsWith(prefix)) return
+    const s = get()
+    if (s.statusBeside?.statusOwner?.startsWith(prefix)) set({ statusBeside: null })
+    if (!s.status || !s.statusOwner?.startsWith(prefix)) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
+    set(NO_STATUS)
   },
 
   // 不按值短路：值相同的新对象也要换上，否则后来者拿不到主人身份，`releaseIssueHover` 会认错人
