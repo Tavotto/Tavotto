@@ -36,6 +36,7 @@ import copy
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 from . import (
@@ -48,6 +49,7 @@ from . import (
     mechcheck,
     mechgroup,
     pathedit as pedit,
+    prousage,
     styletokens,
     vecops,
     vectorcheck,
@@ -2515,8 +2517,14 @@ _OPS = (
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
 
 
-def _placed_ids(ops: list) -> set[str]:
+def _one_spot(o: dict) -> bool:
+    """只有一个落点的对象（文字、形状）：只改它的宽高不算「放好」，目标动了照样跟。"""
+    return o.get("type") in ("text", "shape")
+
+
+def _placed_ids(ops: list, objects: list) -> set[str]:
     """这一批里点名放好 / 改过形状的对象：引线跟随不碰它们（同一批里把目标和箭头各挪一次的写法，不会挪两次）。"""
+    spots = {o.get("id") for o in objects if isinstance(o, dict) and _one_spot(o)}
     out: set[str] = set()
     for op in ops:
         if not isinstance(op, dict):
@@ -2528,11 +2536,13 @@ def _placed_ids(ops: list) -> set[str]:
             or (kind == "set" and isinstance(fields, dict) and _PLACING_FIELDS & set(fields))
         ):
             ids = op.get("ids")
-            out |= {
+            named = {
                 v
                 for v in [op.get("id"), *(ids if isinstance(ids, list) else [])]
                 if isinstance(v, str)
             }
+            sized = kind == "set" and not (_PLACING_FIELDS & set(fields)) - {"w", "h"}
+            out |= named - spots if sized else named
     return out
 
 
@@ -2548,6 +2558,14 @@ def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
     }
     if not own:
         return
+    # 只改了宽高的标签 / 形状：位置还没人定，照样跟目标
+    own -= {
+        oid
+        for oid in own
+        if oid not in placed
+        and _one_spot(o := s.out[s.index[oid]])
+        and all(o.get(k) == was[oid].get(k) for k in anchorfollow.GEOMETRY if k not in ("w", "h"))
+    }
     step = {c["id"]: c["op"] for c in s.changes if "op" in c and c.get("field") in _PLACING_FIELDS}
     last = max(step.values(), default=0)
     for oid, fields in anchorfollow.follow(before, live, own=own, fixed=placed).items():
@@ -2592,7 +2610,7 @@ def apply_ops(
             c["op"] = op_index
         tagged = len(changes)
 
-    placed = _placed_ids(ops)
+    placed = _placed_ids(ops, objects)
     since = [dict(o) for o in s.out if isinstance(o, dict)]
 
     for i, op in enumerate(ops):
@@ -3135,6 +3153,7 @@ def commit(
     profile: dict | None = None,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
+    t0 = time.monotonic()
     lay = la.open_layout(project, name)
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
@@ -3181,6 +3200,8 @@ def commit(
                 target.pop("layoutGroups", None)
 
     after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch)
+    if prousage.has_paid_mechanism(ops, mechanism.RETIRED_KINDS):
+        prousage.note("mechanism_diagram", ok=True, seconds=time.monotonic() - t0, project=project)
     return {
         "written": True,
         "revision": after,

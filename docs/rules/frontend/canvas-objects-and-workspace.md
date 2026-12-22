@@ -437,6 +437,7 @@ order: 210
   **拖 / 粘贴文件进画布（ADR 0176）**：舞台 `onDrop` 的系统文件由 `useCanvasScriptDrop` 分派（图片 → `importAndPlace` → `addPanelToCanvas`，不绕过加图分层链；`.py` 的「打开并运行、图放进这张画布」不变）。
   单图编辑里拖进来的图与素材卡拖入一样：不带点、按常规规则摆放并切到多图排版。细则见 `asset-library.md` 末条。
 - **引线跟随**（ADR 0208 §六，2026-12-22）：带 `anchor` 的箭头 / 连接线 / 标签跟着目标走，规则在 `lib/anchorFollow`（与 `engine/anchorfollow.py` 严格同源）。
+  画在目标里面的形状改尺寸时跟中心、不跟边；箭头、文字和顶在边上的形状跟边。
   只挂在 `documentStore.produceStamped` 一处，拖动、缩放、方向键、属性栏、对齐都经过它，动作里不要另写。手势里每一帧都**从手势起点**算
   （`followGesture`），不按上一帧累加：拖动是按起手快照写绝对位置的，累加会把选区里的引线改歪。
   `overrides: 'restored'` 与 `anchors: 'asWritten'` 的提交原样写（存储里的一整份 / 后端算好的方案）。`annotationsInside` 不带走锚在图外对象上的标注。

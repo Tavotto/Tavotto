@@ -477,6 +477,9 @@ def _persisted_anchor(name: str, solved: dict, refs: dict) -> dict | None:
         entry = {"role": rec.get("role"), kind: spec}
         if rec.get("offset_mm") not in (None, [0.0, 0.0], [0, 0]):
             entry["offset_mm"] = rec["offset_mm"]
+        # 单落点的要记贴锚点的是哪个方位点：引线跟随缩放子图时按它反推原来指着哪
+        if rec.get("role") == "at" and isinstance(rec.get("attach"), str):
+            entry["attach"] = rec["attach"]
         if isinstance(rec.get("identity"), str):
             entry["identity"] = rec["identity"]
         roles.append(entry)
