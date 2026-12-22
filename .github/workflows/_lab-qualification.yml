@@ -94,9 +94,9 @@ jobs:
   qualify:
     # 发行档（mode=release）跑在 ci-infra 按需开的竞价机上（标签 tavotto-lab-spot，
     # JIT runner、跑完一个 job 即注销；见 docs/ci/self-hosted-runner.md「release 档的按需竞价机」）；
-    # 其余档位仍是常驻 VM（tavotto-lab）。两个数组都必须是字面量——合同测试按字面量展开。
-    runs-on: ${{ fromJSON(inputs.mode == 'release' && '["self-hosted","linux","x64","tavotto-lab-spot"]' || '["self-hosted","linux","x64","tavotto-lab"]') }}
-    timeout-minutes: 180
+    # 发行只匹配本次运行和尝试号。日常档不占用发行机器。
+    runs-on: ${{ fromJSON(inputs.mode == 'release' && format('["self-hosted","linux","x64","tavotto-lab-spot","tavotto-lab-spot-{0}-{1}"]', github.run_id, github.run_attempt) || '["self-hosted","linux","x64","tavotto-lab"]') }}
+    timeout-minutes: ${{ (inputs.mode == 'weekly' || inputs.mode == 'release') && 750 || 180 }}
     concurrency:
       # **每条调用链一个槽，两条链绝不共用。**
       # `github.workflow` 在可复用 workflow 里取的是**调用方**的名字，
@@ -121,6 +121,7 @@ jobs:
       cancel-in-progress: false
     env:
       LAB_MODE: ${{ inputs.mode }}
+      TARGET_SHA: ${{ inputs.sha }}
       # **被验的代码来自哪个仓库**——脚本里一切「我在哪个仓库」的判断都读它
       # （`scripts/ci/_common.source_repository`，顺序：显式源仓库 > 运行仓库 > 默认）。
       # 被 ci-infra 跨仓库调用时 `GITHUB_REPOSITORY` / `GITHUB_SHA` / `GITHUB_REF` 说的是
@@ -144,7 +145,11 @@ jobs:
       # 上一轮的 junit 会被当成这一轮的。放在 checkout 之前：它不需要源码树，而 checkout 是
       # 第一个可失败步骤。
       - name: 清掉上一轮的分片产物
-        run: rm -f "$RUNNER_TEMP"/pytest-shard-* "$RUNNER_TEMP"/seq-shard-*
+        id: begin
+        run: |
+          set -euo pipefail
+          python3 -c 'import time; print("monotonic=", time.clock_gettime(time.CLOCK_MONOTONIC), sep="")' >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP"/pytest-shard-* "$RUNNER_TEMP"/seq-shard-*
 
       - uses: actions/checkout@v5
         with:
@@ -152,6 +157,7 @@ jobs:
           repository: Tavotto/Tavotto
           # 只认 trust-check 验过的那个 SHA。**不要**改回分支名。
           ref: ${{ inputs.sha }}
+          persist-credentials: false
           clean: true
 
       - name: 开跑前体检
@@ -540,30 +546,68 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      # 每种故障独立取样。测试仅启动自己的固定图表进程，不会重跑用户脚本。
+      - name: 固定图表的首绘、绘制中断与进程启动恢复
+        id: render-reliability
+        run: |
+          set -euo pipefail
+          variants=(python-draw python-spawn)
+          case "$LAB_MODE" in
+            main) N=4 ;;
+            nightly|weekly|release)
+              N=300
+              cargo build --release --locked --manifest-path workerd/Cargo.toml
+              variants+=(workerd-draw)
+              ;;
+            *) echo "::error::Unknown qualification mode"; exit 1 ;;
+          esac
+          d="$RUNNER_TEMP/render-reliability"
+          mkdir -p "$d"
+          failed=0
+          for variant in "${variants[@]}"; do
+            echo "::group::$variant ($N)"
+            ${{ steps.venv.outputs.python }} scripts/ci/render_reliability.py \
+              --plane "${variant%-*}" --fault "${variant#*-}" --trials "$N" \
+              --json "$d/$variant.json" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
       # ── soak / 泄漏 ───────────────────────────────────────────
       - name: Soak 与泄漏检测
         run: |
           set -euo pipefail
+          checks=()
           case "$LAB_MODE" in
             main)    N=100 ;;
             nightly) N=500 ;;
-            release) N=800 ;;
-            weekly)  N=800 ;;
+            # 三张图各有首尾两个 100 次窗口。这里只测后端，桌面 8 小时另验。
+            release|weekly) N=1000; checks=(--warmup 50 --check-stability) ;;
+            *) echo "::error::Unknown qualification mode"; exit 1 ;;
           esac
           ${{ steps.venv.outputs.python }} scripts/ci/soak.py \
             --python ${{ steps.venv.outputs.python }} \
-            --iterations "$N" --json "$RUNNER_TEMP/soak-metrics.json"
+            --iterations "$N" "${checks[@]}" --json "$RUNNER_TEMP/soak-metrics.json"
 
       # ── 性能 ─────────────────────────────────────────────────
       - name: 性能回归
-        if: env.LAB_MODE != 'main' || github.event_name == 'push'
         run: |
-          # **发行档不写基线**：候选版把基线覆盖掉的话，「和基线比」就变成了
-          # 「和自己比」，永远不会红。
+          set -euo pipefail
+          # main 已改为定时派发，ci-infra 的事件名无从判别被验的源码。每档都测。
+          # 只有当前主线可滚动基线。release、手动回放历史版本及过时的排队任务只比不写。
+          flags=(--mode "$LAB_MODE" --no-update)
+          if [[ "$LAB_MODE" == main ]]; then
+            ref=$(git ls-remote --exit-code --refs origin refs/heads/main)
+            if [[ "${ref%%[[:space:]]*}" == "$(git rev-parse HEAD)" ]]; then
+              flags=(--mode "$LAB_MODE")
+            else
+              echo "::notice::被验的提交并非当前主线，仅比较性能，不更新基线。"
+            fi
+          fi
           ${{ steps.venv.outputs.python }} scripts/ci/benchmark.py \
+            --check-render-budget --check-render-matrix --check-cold-start --repeat 60 \
             --python ${{ steps.venv.outputs.python }} \
-            --mode "$LAB_MODE" \
-            ${{ inputs.mode == 'release' && '--no-update' || '' }}
+            "${flags[@]}"
 
       # ── mutation（只在 weekly）──────────────────────────────────
       - name: Mutation testing
@@ -619,6 +663,8 @@ jobs:
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/benchmark.json
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/soak.json
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/compat.json
+            ${{ runner.temp }}/render-reliability/*.json
+            ${{ runner.temp }}/render-reliability/*.jsonl
           retention-days: 30
           if-no-files-found: ignore
 
@@ -626,3 +672,91 @@ jobs:
         if: always()
         run: rm -rf "$TAVOTTO_CI_STATE_ROOT/tmp/venv-run-${GITHUB_RUN_ID}"
 
+      # 发行用 JIT runner 只接一个任务。长测必须在同一作业中继续，不占第二台机器。
+      # 源码、浏览器、环境和报告独立，沿用本轮已验证的字体。任一阶段失败都不授予资格。
+      - name: 核查受测版本并分配独立目录
+        id: scratch
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        env:
+          STARTED: ${{ steps.begin.outputs.monotonic }}
+          GITHUB_TOKEN: ""
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, time
+          elapsed = time.clock_gettime(time.CLOCK_MONOTONIC) - float(os.environ["STARTED"])
+          if not 0 <= elapsed <= 180 * 60:
+              raise SystemExit("Main qualification exceeded its 180 minute budget")
+          PY
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          root=$(mktemp -d "$RUNNER_TEMP/tavotto-browser-XXXXXXXX")
+          git clone -q --no-checkout --no-hardlinks . "$root/source"
+          git -C "$root/source" checkout -q --detach "$TARGET_SHA"
+          test "$(git -C "$root/source" rev-parse HEAD)" = "$TARGET_SHA"
+          cp -R src/tavotto/resources/fonts "$root/source/src/tavotto/resources/"
+          echo "dir=$root" >> "$GITHUB_OUTPUT"
+          echo "SOAK_ROOT=$root" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$root/browsers" >> "$GITHUB_ENV"
+
+      - name: 构建专用测试页面和常规渲染进程
+        id: browser-build
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        env:
+          GITHUB_TOKEN: ""
+        run: |
+          set -euo pipefail
+          python3 -m venv "$SOAK_ROOT/venv"
+          py="$SOAK_ROOT/venv/bin/python"
+          "$py" -m pip install -q --disable-pip-version-check --upgrade pip
+          "$py" -m pip install -q -e ".[dev,ci]"
+          "$py" scripts/fetch_fonts.py --check
+          python3 scripts/ci/runtime_pins.py --include-corpus > "$SOAK_ROOT/versions"
+          xargs "$py" -m pip install -q < "$SOAK_ROOT/versions"
+          cargo build --release --locked --manifest-path workerd/Cargo.toml
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium
+          node scripts/build-browser-soak.mjs "$SOAK_ROOT/web"
+          browser=$(node -p "require('@playwright/test').chromium.executablePath()")
+          test -x "$browser"
+          echo "BROWSER_BIN=$browser" >> "$GITHUB_ENV"
+
+      # 一个 step 最长 360 分钟。跨 step 延续同一进程，后半段必须读到
+      # 真实退出码和本 SHA 的完整报告，任何中断都不能凭前半段判通过。
+      - name: 启动并观察前四小时
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        timeout-minutes: 265
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          GITHUB_TOKEN: ""
+        run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" first "$BROWSER_BIN"
+
+      - name: 继续同一会话直至完成八小时并核对报告
+        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        timeout-minutes: 300
+        env:
+          GITHUB_TOKEN: ""
+        run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" finish
+
+      - name: 中断时通知本轮测试正常退出
+        if: always() && steps.scratch.outputs.dir != ''
+        working-directory: ${{ steps.scratch.outputs.dir }}/source
+        env:
+          GITHUB_TOKEN: ""
+        run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" stop
+
+      - name: 保存计时、资源采样与验收结论
+        if: always() && steps.scratch.outputs.dir != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-soak-${{ inputs.mode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.scratch.outputs.dir }}/evidence/report.json
+            ${{ steps.scratch.outputs.dir }}/evidence/events.jsonl
+            ${{ steps.scratch.outputs.dir }}/evidence/resources.jsonl
+          if-no-files-found: error
+          retention-days: 30

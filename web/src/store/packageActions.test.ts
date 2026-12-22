@@ -19,6 +19,8 @@ let desktop = false
 vi.mock('@/lib/desktop', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/desktop')>()),
   isDesktop: () => desktop,
+  canRevealInFileManager: () => desktop,
+  revealExportedFile: async () => true,
 }))
 
 import { formatMessage } from '@/i18n'
@@ -26,6 +28,7 @@ import { ApiError } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject } from '@/types/document'
 import { exportPackage, openPackageWithRetry } from '@/store/packageActions'
@@ -42,6 +45,41 @@ beforeEach(async () => {
   useUiStore.setState({ status: null, statusAction: null, statusOwner: null })
   useDiagSendStore.setState({ capability: { enabled: true } as never, open: false })
   await useDocumentStore.getState().switchDocument(emptyProject(), 'pkg-doc')
+})
+
+describe('导出项目包成功：告诉用户存在哪', () => {
+  const setProject = (export_dir: string) =>
+    useProjectStore.setState({
+      project: { id: 'A', name: '论文', figures_dir: 'C:\\Users\\me\\论文', export_dir, home_dir: 'C:\\Users\\me' } as never,
+    })
+  it('桌面版：第二行写文件夹（与位置行同一种缩写）+「在文件夹中显示」', async () => {
+    desktop = true
+    setProject('C:\\Users\\me\\论文\\exports')
+    createPackage.mockResolvedValueOnce({ name: 'x.tavotto', assets: 2, missing: [] })
+    await exportPackage()
+    expect(statusKey()).toBe('status.packaged')
+    expect(ui().statusSublinePath).toBe('论文 / exports')
+    expect(formatMessage({ ...ui().statusSubline!, values: { dir: ui().statusSublinePath } })).toBe('已保存到 论文 / exports')
+    expect(label()).toBe('在文件夹中显示')
+  })
+  it('打包途中设置里的导出位置被改：回执以后端实际写入的文件夹为准', async () => {
+    desktop = true
+    setProject('C:\\Users\\me\\论文\\exports')
+    createPackage.mockImplementationOnce(async () => {
+      setProject('C:\\Users\\me\\论文\\新位置')
+      return { name: 'x.tavotto', dir: 'C:\\Users\\me\\论文\\exports', assets: 2, missing: [] }
+    })
+    await exportPackage()
+    expect(ui().statusSublinePath).toBe('论文 / exports')
+  })
+  it('浏览器版：只写文件夹，不摆「在文件夹中显示」；项目外的路径缩 ~', async () => {
+    desktop = false
+    setProject('C:\\Users\\me\\Desktop\\图')
+    createPackage.mockResolvedValueOnce({ name: 'x.tavotto', assets: 2, missing: [] })
+    await exportPackage()
+    expect(ui().statusSublinePath).toBe('~\\Desktop\\图')
+    expect(ui().statusAction).toBeNull()
+  })
 })
 
 describe('导出项目包失败', () => {

@@ -143,7 +143,19 @@ order: 200
   「清除失效修改」把身份对不上的也算进去（`isStaleIdentityOverride`，与引擎同一条判据）。
 - **自动保存**：磁盘为主（`PUT /api/autosave/<docId>` 原子写
   `layouts/_autosave/`），localStorage 只留索引 + 崩溃兜底副本
-  （成功仅清同一快照，#646；内容不同的副本保留待裁决，忽略更新时间与键序，旧格式比较迁移前原稿）。桌面兜底恢复取决于
+  （成功仅清同一快照，#646；内容不同的副本保留待裁决，忽略更新时间与键序，旧格式比较迁移前原稿）。选择恢复后，在同次载入的新本机副本
+  写成或对应快照落盘前保留原恢复槽，晚到的回执不能删其他副本（ADR 0024 §4）。
+  审阅绑定展示时的提示对象、槽位和原文字节。不同的稿子分别存放，空间不足时保留原键。
+  冲突时若本机写满，保留未保存标记。切换排版时，删除最后一个对象也属于编辑。快照失败要确认，未提供确认入口时
+  只有这次保存的磁盘回执能放行。写本机稿后立即读回，核验归属等等待结束后再查一次。
+  本机稿已移入恢复槽或这一笔已落盘可以离开。唯一副本消失或已被替换时保留原画布和未保存标记。
+  等确认、读修订或核验归属期间，项目、载入或正文变化会撤销原来的切换。
+  切换项目也用 `flushForReplacement`。在更改项目身份前冲刷原稿，本机副本写不进才等这次磁盘回执，仍未保存才询问。
+  退到主页只换界面，保留内存文档。从主页打开下个项目同样要经过上述检查，取消时可以回到原稿。
+  重新加载核对项目代次、整份文档身份和冲突，再保护当前编辑。未获确认的恢复稿可正常打字和拖动，
+  用户主动编辑或保存后才恢复写盘。旧计时器、自动测高、派生数据通知和离开窗口都不能代替确认。
+  `lib/docOwnership.ts` 统一定义键，`lib/autosave/localDrafts.ts` 读写正文，`store/recoveryChoice.test.ts`
+  与 `e2e/autosave-conflict.spec.ts` 检查实际内容。桌面兜底恢复取决于
   origin 稳定（ADR 0108：壳记端口；端口被占的那次仍读不到）。失败发
   `tavotto:autosave-error` 事件 → 常驻错误 toast。**怎样安全地落到磁盘上**——按文档
   排队、串行 PUT、乐观并发基线（updatedAt）与外部修改基线（内容 hash 三档 + 缺席）、
@@ -152,6 +164,9 @@ order: 200
   localStorage / 遥测），`documentStore` 只装配端口；用例 `lib/autosave/diskWriter.test.ts`
   用假端口 + 手动 gate 直接量时序。首次写前探测失败时不发 PUT、不记基线，
   保留本机兜底副本供重试；只有读到明确缺席后才用 absent，不能把 422 附件错误当成无基线写入。
+  **探测到已有版本不构成覆盖许可**。排队写和回执绑定该次打开的基线，同文档重开也要区分。
+  冲突只停这一轮，保留后续编辑的本机副本，别的文档继续写。等待确认或摘要后，重新核对原冲突身份。
+  [协议反例与产品用例](../../../scripts/dev/startup_models/README.md)。
 - **⌘S 保存到项目（ADR 0096，2026-09-26）**：排版可以**绑定**项目里的一个文件
   （`lib/projectFile.ts`，按 documentId 存 `tavotto.projectFile.<id>`，不进文档）——从「项目里的
   排版」打开的、存进项目的（「存进项目」与开着项目时的另存为）都绑定。`runManualSave` 三条路：
@@ -173,6 +188,8 @@ order: 200
   （`rememberLayoutName`，前端不复刻净化规则）；**保存上下文**（`store/saveContext.ts`，ADR 0096 §四之四）：
   ⌘S / 另存为 / 打开在入口 `captureSaveContext()` 一次，链上每个 await 之后作用于此刻界面的事先过
   `stillCurrent(ctx)`，否则报「没写成 / 没打开」；新增 await 点要登记进那张清单并进参数化用例；
+  工作副本保存与显式保存共用 `captureDocumentLoad()`，等绑定确认之后、动当前副本之前复核项目代次与载入代次。
+  同项目切走再返回时，新保存不得并入旧队列项。失败重试绑定到原载入，冲突裁决还须匹配原 `saveIssue`。
   写成之后判「途中改没改过」（`projectFileSnapshot()`）比的是**被提交那份排版自己的编辑代次**，
   不拿此刻开着的文档去比；代次与上面的 `dirty` 同源（只在 `markProjectFileDirty()` 里前进，
   派生同步 / 载入 / 换文档不算），不另写判据；对话框 await 之后的界面变更一律
@@ -182,12 +199,19 @@ order: 200
   **发请求那一刻**的 pj 名下（`rememberLayoutRevision(name, rev, pj)`），切走之后不开冲突岔口。
   **重开同一个项目文件沿用 documentId**（QA-WIN-46，ADR 0096 修订 2026-11-04）：`openLayoutDocument` 带项目文件绑定时，`findDocumentsForProjectFile` 按最近绑定排序，取第一个没在别的窗口开着（`isDocHeldElsewhere`）、且不 `dirty` 的 documentId 沿用（版本时间线按 documentId 分存，新建身份会让命名节点看不到），并 `adoptSlotBaseline` 记下旧槽位的磁盘基线免得首次自动保存误报外部修改；`dirty` 的旧绑定不沿用（槽位里有项目文件没有的编辑）；另存为是**真分叉**（ADR 0181）：写好命名文件后换成一份新排版（新 documentId，`store/documentFork.ts` 的 `installFork`），绑定记在新排版名下，原排版与它的绑定、自动保存槽位一个字节不动，历史不继承。看护 `store/openProjectFileIdentity.test.ts`、`store/documentFork.test.ts`。
   **同一份排版在两个窗口开着**（ADR 0181，`store/docWindow.ts` + `lib/docPresence.ts`）：后开的窗口只读（`documentStore.windowHold`：写入口的门 + `suspendAutosaveFor`，换文档即清），画布中间的 `DocWindowCard` 选「在这里编辑」（接管：持有方存好并让出，这边 `reloadFromDisk({ keepMine })` 载入最新版）或「存成副本」；用户动了手的入口经 `deferUserEntry` 记在 `heldWindow`，选完执行，选择方必须在放开编辑权**之前** `takeWindowEntries()`（放开时没被取走的会被丢掉）。presence 协议加消息兼容旧标签页（不认识就不回、请求方按超时接管）。看护 `store/docWindow.test.ts`。
+  等接管确认、读盘、分叉或重试时，项目代次、载入代次和只读对象必须仍属于同一次选择。失败后只把操作放回原队列。
+  成功后每项操作执行前都要再核对实际安装的那一份。启动恢复门打开后普通切换不推进恢复代次，排队操作还要核对落定时的 `settledLoadSeq`。
+  交接顺序的反例见 `scripts/dev/startup_models/WindowHandoff.tla`，双标签页回归见 `web/e2e/autosave-conflict.spec.ts`。
 - **显式运行完成与恢复门（SVG 快照）**：`figureSnapshotInvalidation` 只接收入口已按项目代际接受的成功执行事实；
   尚未接纳的旧回包仍由原入口拒绝。恢复中 / 待用户处理、以及尚未真正初始化的 `initial-ready` 窗口内，
   只保留匹配来源所需的最小字段，按稳定项目 id + source / runtime asset id 覆盖去重，不保留报告或参数。
   同 runtime asset 的新捕获只覆盖 descriptor；每次明确观察到的 original artifact 另按精确 source 累计，复用 `capturedFigureSources` 的路径规范化，不扩大配置图的 stem 匹配。
   已接受但未消费的 A 项目事实跨 A → B → A 暂留，B 文档不得消费；恢复重试 / 等待超过 readiness 超时也不丢。
   真正 ready 且正文安装完成后，才用恢复文档的全部画布与历史重算静态同 stem / 不同格式的来源，退役旧引用并走正常 dirty / 自动保存。
+  如果自动保存排队时同一变体正在渲染，正文照常先存。只有保存回执带该来源的 `svg_snapshot_warnings` 且对应面板缺引用，
+  才等原请求有执行证据并成功落定。队列排空后核对项目、文档安装代、来源代和面板输入，仍然缺引用才补写一次。
+  本机槽位的警告不能带出项目写入。项目文件也缺引用时只补原文件、原修订，另存为或换版后不跟写。
+  不触发新渲染，不加撤销记录。看护见 `figureSnapshot.test.ts`、`autosaveIntoProject.test.ts`。
   `supersedeRestore` 先宣布 ready 后安装正文，因此在稳定微任务点核对 gate 的 docId；`installingUnderToken` 不算恢复完成。
   首次真实恢复消费后即删除，不永久重放到用户之后主动打开的历史文档。临时登记随应用生命周期释放；不以静默容量淘汰丢失执行事实。
   native 图放置的旧回调仍守其原项目代际，不能因保留执行事实而在另一个项目插图；执行事实只登记一次。
@@ -247,9 +271,14 @@ order: 200
   连后端都不问）；问后端 / 读盘在路上时
   `persistedIdentity()`（`buildProject` 读的每一片 + `documentId` / `loadSeq`，**它多读一片这里就多加一片**）
   任一变了就让位——身份在**第一个 await 之前**取。启动时的 `documentId` 是随机新 id，刷新后恢复不受影响。
-  **读盘带回来的待裁决事项（恢复副本 / schema 太新）每条路径恰好说一次**：`readAutosaveDoc` 的调用方只有
-  `loadAutosavedDocument`（教程装文档、切项目接回上次文档，切换之后挂 `docNotice`——`switchDocument` 会清掉它）、
-  `restoreSession`、`openRecentDocument` 三个，都把 `notice` 挂上。看护 `store/documentStore.test.ts`、
+  **读盘带回来的待裁决事项（恢复副本 / schema 太新）每条路径恰好说一次**。`loadAutosavedDocument`、
+  `restoreSession`、`openRecentEntry` 都把提示挂在接收这份文档的那一次载入上。打开最近排版从点击开始计次。
+  后一次即使取消或读取失败，也取代前一次。跨项目确认、读盘和丢失确认后要复核项目代次、载入代次和选择序号。
+  探测阶段不动本机稿。只有仍能安装这份文档时才接收版本和恢复副本。绑定回来不再替别的选择清除或覆盖提示。
+  以本机稿为正文时，安装前复核优先级、来源键和原文。等待期间被换掉、丢弃或让位给新在途稿的副本，
+  不改归属、不推回磁盘，保留重试入口。示例项目只在确认槽位缺席后打开初始模板，模板取回后再核对。
+  文件太新、损坏或暂时读不到要分别提示，不能把读取失败当作没有进度。
+  看护 `store/recentOpenOwnership.test.ts`、`store/documentStore.test.ts`、
   `store/projectStore.lastDocument.test.ts`、`lib/onboarding/tutorial.test.ts`（原旧教程 e2e 用例「教程刚打开就拖」
   已随新手引导换代删除，ADR 0229）。
 - **`doc` / `canvases` 的变化有三种性质**，`startAutosave` 的订阅按两个代次
@@ -338,8 +367,9 @@ order: 200
     本机有旧记录）推之前同样先标待确认。已知未覆盖：同 origin 多标签页并发写时后端按到达顺序落地（#738）。
     导出默认值同理（`tavotto.export.defaults.pending` 存唯一标识，有它就本机为准重推）。换了 origin 时本机缓存本来
     就是空的，这条只护同一个 origin。
-  - **磁盘槽位的清理只由后端做**：`flushAutosave` 不再按本机 12 条 `docIndex` 发 DELETE——那只是本机「最近文档」
-    放不下了，不是用户不要了；换了 origin 的索引是空的，按它删会删错。`docIndex` 仍只管本机列表与本机兜底副本。
+  - **磁盘槽位的清理只由后端做**。`docIndex` 只决定菜单可见性。保留前 12 项，另保留仍带本机稿或待确认恢复稿的条目。
+    不能按索引淘汰情况删除任何正文，另一标签页也可能刚把唯一一份写进本机。清理依据是匹配的落盘回执、
+    读回时的内容核对或用户明确的处置。
   - **导出默认值**同理：`GET/PUT /api/preferences/export-defaults`（按用户一份），字段语义只在
     `lib/exportDefaults.ts`；`readExportDefaults()` 仍同步读本机缓存，`App` 挂载时 `hydrateExportDefaults()` 用后端那份
     覆盖它，写入两边都写。导出对话框在 `App` 里常驻挂载、初值只在挂载时读一次缓存：取回之后经
@@ -443,6 +473,14 @@ order: 200
 - **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；项目里的
   `layout.json` 停手 5 s、一直在改时最长 30 s（`documentStore.noteProjectEdit`）；手动保存 / 离开页面 / 切文档的冲刷顺带写。
   同一 id 排队合并时「要写项目」标记取并集（`diskWriter.schedule`），不被后来的 1 s 本机那笔吞掉。
+- **桌面关窗的「保存并关闭」**（`lib/closeGuard.ts`）先收下当前富文本和连续编辑，再按 `hasUnsavedWork` 决定是否询问。
+  保存须有这一次的写盘回执，沿用上次的 saved 不算。关窗与切换排版都通过 `matchesSavedInputs` 核对输入。
+  合入已经持久化的图形快照和图表来源时，只有 `applySavedSources` 可以为它实际替换的对象延续身份。
+  派生同步、失效清理、非激活画布修改等仍需保存。不能只看最后的 saved 或 `snapshotSeq` 有变化就放行。
+  进图内编辑已开始的同一张 PDF 自动试画可能在回执前后落定。
+  只在项目、载入代次、画布、历史和文档仍属于这次操作时，给自动重画的变更补存至多一次。其余编辑、事务、冲突和写入失败均留窗。
+  等试画不占引擎队列，等待预算从点击保存算起，沿用 `ENSURE_TIMEOUT_MS`，到期仍无结果就留窗。它不改变写盘本身的超时。
+  明确取消、不保存和下述应用退出各走原有路径。用 `closeGuard.test.ts` 检查两次写入之间的输入和回执，用 `render-swap-continuity.spec.ts` 检查保存重开后的曲线。
 - **桌面退出前冲刷**（2026-12-04，ADR 0002「已知限制」修订）：⌘Q / 「文件 → 退出」时壳发 `tavotto:quit-requested`，`lib/quitGuard.ts` 调 `flushAutosaveBeforeQuit()`——只在有待写的（防抖或项目写入计时器在走、dirty、`hasUnsavedWork`）时取消防抖并冲刷，干净文档退出一个字节不写（不改写项目、不留本机副本）；不弹框、写不成也答 `done`。
 - **写给谁、基线是什么在发请求那一刻才问**（`projectWriteSpecFor`）：绑定的 `name` + 修订号；没有绑定 = 后端按清单 docId 找、找不到按画布名起名（`suggest_name`）。
   写成后由 `project_file` 回执建立 / 推进绑定，并保留排队后发生的编辑；旧后端才由 `afterProjectLayout` 兼容落账。**本机槽位是崩溃缓冲，不因写项目成功而删**（「标为已落盘」= 绑定的 `dirty:false` + 修订号）。
@@ -452,6 +490,8 @@ order: 200
   服务端**从没记过**这个槽位（`edit.autosave_revision === null`）不等于基线不符：那时按恢复 CAS 补元数据，不能把写入挡在门外。
   超时、未知协议与读取失败不当成无绑定；localStorage 保留兼容缓存。正文成功、元信息失败单独亮恢复信息提示，重试确认不重写命名正文。
   看护 `lib/projectFileCoordinator.test.ts`、`e2e/save-to-project.spec.ts`（真实 HTTP 回执与开启 / 关闭自动写入两条生产路径）。
+- 项目自动保存随快照排队时记住目标。只有同一次载入、同一基线的前一笔成功回执，且确已采纳，才能推进队列里下一笔的修订号。切项目、另存或采纳外部改动后，旧快照不能借用新版修订号写项目。本机槽位仍按自己的基线保存。
+  项目回执与失败提示按项目、文档、文件和修订号核对。交换后无法确认哪份应保留时，`document_recovery_required` 让用户先保存副本，保留目录中的恢复文件。见 [有限状态检查](../../../scripts/dev/startup_models/README.md)。
 - 打开项目中已有的排版时（`SwitchOptions.fromProjectFile`），装入文档的第一笔快照只写本机槽位。预览 R 源码写回和在设置里恢复原脚本以前，也只冲刷本机槽位，
   沿用项目内已保存的修订号。
 - **外部修改不覆盖**：后端回 `external_change`，**只亮顶栏胶囊「别处有改动」（`projectConflict`），不弹对话框**（维护者 2026-11-27：用户正在编辑不能被打断）；点胶囊或按 ⌘S 才进 ⌘S 同一个冲突岔口；岔口没裁决（绑定基线没动）前不再带着旧基线去撞，基线一变胶囊自己熄灭。

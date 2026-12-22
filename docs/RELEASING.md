@@ -293,17 +293,21 @@ pip install --index-url https://test.pypi.org/simple/ \
    git push origin main v0.2.0
    ```
 
-5. 发布链绿了之后同步网站 `/try`（在 `Tavotto_website` 仓库）：
+5. 官网**自动同步，不用动手**。网站仓库的 `release-sync.yml` 每 30 分钟查看
+   本仓库最新正式版。发现官网不是这一版，就在发版 tag 上构建 playground，同步
+   `/try`、下载区与更新日志（notes.json），跑完网站 CI 的全部检查后提交到网站
+   main（Vercel 部署；中国站由 infra `cn-site-build` 在下一小时重建），最后在线
+   核对 tavotto.com 已换成新版。任何一步失败都不提交、工作流变红，下一轮重试。
+
+   发版收尾只需确认那次运行是绿的（发版后约半小时到一小时内）：
 
    ```sh
-   # web/dist-playground/ 不进版本库（.gitignore），发布树必须先自己建一份
-   (cd <发布 SHA 所在的那棵树> && python scripts/build_browser_playground.py)
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm sync-playground -- --dry-run
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm sync-playground
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm check-playground
+   gh run list -R erwanjun/Tavotto_website --workflow release-sync.yml -L 3
    ```
 
-   **这两条命令必须显式带 `TAVOTTO_REPO`**，理由见下面一节。
+   要立刻同步就手动触发一次：
+   `gh workflow run release-sync.yml -R erwanjun/Tavotto_website`。
+   运行红了才需要人看；手动同步的配方与注意事项见下文「网站 `/try`」一节。
 
 tag 与 `__version__` 对不上时 `build` job 直接失败，不会发出错版本。
 
@@ -343,6 +347,10 @@ tag 与 `__version__` 对不上时 `build` job 直接失败，不会发出错版
   符号化时按发行 tag 取对应的 `debug-symbols-nsis`。真崩一次的验证在 `nightly.yml` 的 windows-install。
 
 ## 网站 `/try`：同步与复核必须指名读的是哪棵树
+
+> 发版后的同步已由网站仓库 `release-sync.yml` 自动完成（上文第 5 步），它在 CI 里
+> 检出发版 tag、显式带 `TAVOTTO_REPO`。本节说明手动同步时为什么必须这样做，
+> 以及自动同步红了、需要人接手时怎么做。
 
 浏览器 playground 的产物由本仓库构建（`scripts/build_browser_playground.py`），
 由网站仓库 `Tavotto_website` 分发（`public/try/`，见 ADR 0007）。两个脚本

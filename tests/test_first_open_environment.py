@@ -22,6 +22,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -56,6 +58,9 @@ def _legacy_silent_adoption(monkeypatch):
     """本文件测的是 ADR 0057 / 0079 / 0107 的**静默采用**机制——ADR 0114 把它收进兼容开关保留一版
     （`TAVOTTO_ENV_ADOPTION=auto`）。默认的确认模式（建议 → 检查 → 采用）见 `test_environment_adoption.py`。"""
     monkeypatch.setenv("TAVOTTO_ENV_ADOPTION", "auto")
+    # WORKER_PY 在收集时已选好，供造 venv 使用。用例运行时只有明确测试全局覆盖
+    # 的场景才设置它，否则整个项目解释器选择分支都会被跳过。
+    monkeypatch.delenv(engine_pool.WORKER_PYTHON_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -281,6 +286,246 @@ def test_fo16_a_user_chosen_project_interpreter_that_broke_stops_with_the_reason
     with pytest.raises(engine_pool.WorkerError) as err:
         engine_pool.resolve_worker_python(str(root), script="figure.py")
     assert err.value.explicit["reason"] == "missing"
+
+
+@pytest.mark.parametrize("choice", ["other", "same", "default"])
+@pytest.mark.parametrize("phase", ["probe_failed", "probe_ok", "detect_failed", "first_open"])
+def test_late_environment_check_cannot_replace_a_newer_choice(tmp_path, monkeypatch, choice, phase):
+    """项目首开的体检返回时，用户已经为项目明确选了另一条、确认原路径或选回默认。"""
+    root = _project(tmp_path)
+    old, new = root / "old-python", root / "new-python"
+    old.touch()
+    new.touch()
+    selected = str(old if choice == "same" else new)
+    if phase != "first_open":
+        monkeypatch.setenv("TAVOTTO_ENV_ADOPTION", "detect")
+        assert projectenv.remember(
+            root, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+        )
+
+    def choose():
+        if choice == "default":
+            projectenv.remember_default(root)
+        else:
+            assert projectenv.remember(root, selected, automatic=False, trigger="user_selected")
+        engine_pool.reset_worker_python()
+
+    def probe(python, **_kw):
+        assert python == str(old)
+        choose()
+        return phase == "probe_ok"
+
+    def first_open(*args):
+        choose()
+        return {"ok": True, "python": str(old)}
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    monkeypatch.setattr(projectenv, "first_open_candidate", first_open)
+    fallback = (str(tmp_path / "fallback"), engine_pool.SOURCE_SYSTEM)
+    monkeypatch.setattr(engine_pool, "select_worker_python", lambda: fallback)
+    result = None
+    try:
+        if phase == "detect_failed":
+            old_record = projectenv.remembered_record(root)
+            choose()
+            engine_pool.invalidate_remembered(root, old_record)
+        else:
+            result = engine_pool.resolve_worker_python(root, script="figure.py")
+    except engine_pool.WorkerError as exc:
+        assert exc.code == engine_pool.ENVIRONMENT_CHANGED
+    current = projectenv.remembered_record(root)
+    assert current is not None and not current["automatic"]
+    if choice == "default":
+        assert current["mode"] == projectenv.MODE_DEFAULT_CHAIN
+        assert projectenv.remembered(root) is None
+    else:
+        assert current["path"] == projectenv.remembered(root) == selected
+    assert engine_pool.invalidated_decision(root) is None
+    assert engine_pool._cached_verdict(str(old)) is None
+    assert result is None, "旧检查不能继续为这次渲染选择解释器"
+
+
+@pytest.mark.parametrize("failure", ["clear", "adopt"])
+def test_failed_environment_write_cannot_commit_or_claim_success(tmp_path, monkeypatch, failure):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+    if failure == "clear":
+        assert projectenv.remember(root, str(candidate), automatic=True)
+        monkeypatch.setattr(engine_pool, "_has_matplotlib", lambda *_a, **_kw: False)
+    else:
+        monkeypatch.setattr(
+            projectenv, "first_open_candidate", lambda *_a: {"ok": True, "python": str(candidate)}
+        )
+    before = projectenv.remembered_record(root)
+
+    def full(_cfg):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(engine_config, "save", full)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == "environment_save_failed"
+    assert projectenv.remembered_record(root) == before
+    assert projectenv.remembered(root) == (str(candidate) if before else None)
+    assert engine_pool.invalidated_decision(root) is None
+
+
+@pytest.mark.parametrize("ok", [False, True])
+def test_rebuild_during_a_probe_never_inherits_the_old_result(tmp_path, monkeypatch, ok):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+    assert projectenv.remember(root, str(candidate), automatic=True)
+    before = projectenv.remembered_record(root)
+
+    def probe(python, **_kw):
+        assert python == str(candidate)
+        replacement = root / "new"
+        replacement.write_bytes(b"rebuilt")
+        replacement.replace(candidate)
+        return ok
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.generation_changed(before)
+    assert projectenv.remembered_record(root) == before
+    assert engine_pool._cached_verdict(str(candidate)) is None
+    assert engine_pool.invalidated_decision(root) is None
+
+
+@pytest.mark.parametrize("ok", [False, True])
+def test_reset_during_project_probe_drops_old_results_at_the_same_path(monkeypatch, tmp_path, ok):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+    assert projectenv.remember(root, str(candidate), automatic=True)
+    before = projectenv.remembered_record(root)
+
+    def probe(*args, **kwargs):
+        # 原地装包、修复 DLL 不一定改变解释器文件和项目记录。
+        engine_pool.reset_worker_python()
+        return ok
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py", discover=False)
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered_record(root) == before
+    assert engine_pool._cached_verdict(str(candidate)) is None
+    assert engine_pool.invalidated_decision(root) is None
+
+
+@pytest.mark.parametrize("previous", ["project", "default", "undecided"])
+def test_reset_while_reading_a_project_never_starts_the_previous_candidate(
+    tmp_path, monkeypatch, previous
+):
+    root = _project(tmp_path)
+    old, new = root / "first", root / "second"
+    old.touch()
+    new.touch()
+    if previous == "project":
+        assert projectenv.remember(root, str(old), automatic=True)
+    elif previous == "default":
+        assert projectenv.remember_default(root)
+    read = projectenv.remembered_record
+
+    def late_read(path):
+        record = read(path)
+        monkeypatch.setattr(projectenv, "remembered_record", read)
+        assert projectenv.remember(path, str(new), automatic=False, trigger="user_selected")
+        engine_pool.reset_worker_python()
+        return record
+
+    def wrong_interpreter(*args, **kwargs):
+        pytest.fail("the old choice was admitted after a reset")
+
+    monkeypatch.setattr(projectenv, "remembered_record", late_read)
+    monkeypatch.setattr(projectenv, "first_open_candidate", wrong_interpreter)
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", wrong_interpreter)
+    monkeypatch.setattr(engine_pool, "select_worker_python", wrong_interpreter)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered(root) == str(new)
+
+
+def test_reset_during_discovery_cannot_override_a_global_setting(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    candidate, explicit = root / "auto", tmp_path / "configured"
+    candidate.touch()
+    explicit.touch()
+
+    def changed(*args):
+        engine_config.set_worker_python(str(explicit))
+        engine_pool.reset_worker_python()
+        return {"ok": True, "python": str(candidate)}
+
+    monkeypatch.setattr(projectenv, "first_open_candidate", changed)
+    with pytest.raises(engine_pool.WorkerError) as error:
+        engine_pool.resolve_worker_python(root, script="figure.py")
+    assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    assert projectenv.remembered_record(root) is None
+    assert engine_pool._cached_verdict(str(candidate)) is None
+    assert engine_config.worker_python() == str(explicit)
+
+
+def test_two_first_opens_can_accept_the_same_completed_automatic_choice(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    candidate = root / "python"
+    candidate.touch()
+
+    def another_open(*args):
+        assert projectenv.remember(
+            root, str(candidate), automatic=True, trigger=projectenv.TRIGGER_FIRST_OPEN
+        )
+        engine_pool.note_project_python_ok(str(candidate))
+        return {"ok": True, "python": str(candidate)}
+
+    monkeypatch.setattr(projectenv, "first_open_candidate", another_open)
+    assert engine_pool.resolve_worker_python(root, script="figure.py") == (
+        str(candidate),
+        engine_pool.SOURCE_PROJECT_VENV,
+    )
+    assert projectenv.remembered(root) == str(candidate)
+
+
+@needs_worker
+def test_first_render_after_a_late_probe_runs_in_the_new_project_venv(tmp_path, monkeypatch):
+    """等旧解释器真正导入 matplotlib 后换环境，再让体检返回。由实际执行脚本的进程报告 prefix。"""
+    root = _project(tmp_path)
+    new = projectenv.interpreter_of(venvfixture.make_project_venv(root, ".venv", python=WORKER_PY))
+    assert new and projectenv.remember(root, WORKER_PY, automatic=True)
+    monkeypatch.setenv("TAVOTTO_ENV_ADOPTION", "detect")
+    checked, release = threading.Event(), threading.Event()
+    real_probe = engine_pool._has_matplotlib
+
+    def pause_old(python, **kwargs):
+        ok = real_probe(python, **kwargs)
+        if python == WORKER_PY:
+            assert ok
+            checked.set()
+            assert release.wait(30)
+        return ok
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", pause_old)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(engine_pool.resolve_worker_python, root, script="figure.py")
+        try:
+            assert checked.wait(60)
+            assert projectenv.remember(root, new, automatic=False, trigger="user_selected")
+            engine_pool.reset_worker_python()
+        finally:
+            release.set()
+        with pytest.raises(engine_pool.WorkerError) as error:
+            pending.result(timeout=30)
+        assert error.value.code == engine_pool.ENVIRONMENT_CHANGED
+    worker, reply = engine_pool.build("figure.py", str(root), "__main__")
+    assert engine_pool.same_python(worker.python, new)
+    assert Path(reply["runtime"]["prefix"]).resolve() == Path(_identity(new)["prefix"]).resolve()
+    assert projectenv.remembered_record(root)["automatic"] is False
 
 
 @needs_worker

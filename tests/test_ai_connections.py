@@ -1101,11 +1101,14 @@ def chain(world, monkeypatch, tmp_path):
     figs.mkdir()
     (figs / "fig1.py").write_text(SCRIPT, encoding="utf-8")
     spawned: list[tuple[list[str], dict]] = []
+    processes = []
     real_popen = ai_bridge._popen
 
     def spy(cmd, cwd, env, stderr_log, *rest):
         spawned.append((list(cmd), dict(env)))
-        return real_popen(cmd, cwd, env, stderr_log, *rest)
+        proc = real_popen(cmd, cwd, env, stderr_log, *rest)
+        processes.append(proc)
+        return proc
 
     monkeypatch.setattr(ai_bridge, "_popen", spy)
     servers: list[FakeModel] = []
@@ -1116,7 +1119,7 @@ def chain(world, monkeypatch, tmp_path):
         _save("k", base=s.url, key=KEY, default_model="m1")
         return s
 
-    box = {"figs": figs, "spawned": spawned, "serve": serve}
+    box = {"figs": figs, "spawned": spawned, "processes": processes, "serve": serve}
     yield box
     for s in servers:
         s.close()
@@ -1144,6 +1147,16 @@ def _wait(sid, timeout=60.0):
         pump.join(timeout)
         assert not pump.is_alive(), "pump 线程没有收尾"
     return ai_bridge.SESSIONS[sid]
+
+
+def _assert_builtin_reaped(box):
+    # Keep strong references, including previous correction attempts. A collected
+    # Popen or just its return code cannot prove the parent's pipes were closed.
+    assert box["processes"]
+    for proc in box["processes"]:
+        assert proc.returncode is not None
+        assert proc.stdin is not None and proc.stdin.closed
+        assert proc.stdout is not None and proc.stdout.closed
 
 
 def test_builtin_edits_a_candidate_through_the_normal_session_lifecycle(chain, caplog):
@@ -1180,6 +1193,7 @@ def test_builtin_edits_a_candidate_through_the_normal_session_lifecycle(chain, c
     blob += (ai_bridge.SNAP_DIR / f"{sid}.stderr.log").read_text(encoding="utf-8", errors="replace")
     blob += json.dumps([d for _, d in events], default=str)
     assert KEY not in blob
+    _assert_builtin_reaped(chain)
 
 
 def test_builtin_bad_key_fails_cleanly_and_leaves_the_project_alone(chain):
@@ -1198,6 +1212,7 @@ def test_builtin_bad_key_fails_cleanly_and_leaves_the_project_alone(chain):
     assert run["attributes"]["runner_detail"] == "http_401"
     assert snap["first_failure"]["name"] == "agent_run"
     assert KEY not in json.dumps(exectrace_diag.document(snap))
+    _assert_builtin_reaped(chain)
 
 
 def test_builtin_cancel_stops_the_subprocess_and_frees_the_script(chain):
@@ -1217,6 +1232,46 @@ def test_builtin_cancel_stops_the_subprocess_and_frees_the_script(chain):
     assert (chain["figs"] / "fig1.py").read_text(encoding="utf-8") == SCRIPT
     assert ai_history.get(sid)["outcome"] == "cancelled"
     assert not ai_bridge.script_busy(chain["figs"] / "fig1.py")
+    _assert_builtin_reaped(chain)
+
+
+def test_builtin_delivery_error_reaps_runner_before_discarding_candidate(chain, monkeypatch):
+    blocked = threading.Event()
+    reported = threading.Event()
+    removals = []
+    remove = ai_figure_edit.remove_candidate
+
+    def observed_remove(path):
+        procs = chain["processes"]
+        removals.append(bool(procs) and all(p.returncode is not None for p in procs))
+        remove(path)
+
+    monkeypatch.setattr(ai_figure_edit, "remove_candidate", observed_remove)
+    chain["serve"]([READ_TURN, lambda: blocked.wait(30)])
+
+    def notify(name, _event):
+        if name == "ai.delta":
+            reported.set()
+            raise RuntimeError("event consumer disconnected")
+
+    sid = ai_bridge.run(
+        "builtin", "fig1.py", "把标题改成 new", str(chain["figs"]), on_event=notify, endpoint_id="k"
+    )
+    sess = ai_bridge.SESSIONS[sid]
+    try:
+        assert reported.wait(15)
+        _wait(sid, timeout=15)
+        assert sess["status"] == "failed"
+        assert sess["exited"].is_set()
+        assert removals and all(removals)
+        _assert_builtin_reaped(chain)
+        assert not ai_bridge.script_busy(chain["figs"] / "fig1.py")
+        assert (chain["figs"] / "fig1.py").read_text(encoding="utf-8") == SCRIPT
+    finally:
+        blocked.set()
+        if sess["proc"].poll() is None:
+            ai_bridge._terminate(sess)
+            ai_bridge._await_exit(sess)
 
 
 def test_builtin_requires_an_explicit_usable_connection(chain):
@@ -1788,6 +1843,8 @@ def test_builtin_convert_check_reports_failures_back_to_the_agent(convert_chain)
     sid, _ = _convert(box)
     _wait(sid)
     assert "check failed" in server.bodies[2]
+    assert len(box["processes"]) == 2  # initial attempt and one correction
+    _assert_builtin_reaped(box)
 
 
 def test_builtin_convert_cannot_touch_the_original_or_project_files(convert_chain):
@@ -2022,6 +2079,7 @@ def test_cancelling_during_a_builtin_check_aborts_the_validation(convert_chain):
         released.set()
     sess = _wait(sid)
     assert sess["status"] == "cancelled"
+    _assert_builtin_reaped(box)
     assert not (box["figs"] / "fig_matplotlib.py").exists()
 
 
@@ -2411,3 +2469,98 @@ def test_edit_dependency_planning_does_not_attribute_external_edit(edit_check_ch
         ai_bridge.revert(sid)
     assert exc.value.code == "ai_revert_conflict"
     assert (box["figs"] / "fig1.py").read_bytes().decode("utf-8") == later
+
+
+# ---- ADR 0248 第 2 期：内置 runner 的 tool_request 通道与 more_tools（真 runner 子进程 + 假网关）
+@pytest.fixture
+def on_demand_catalog(monkeypatch):
+    from tavotto.engine.agenttools import catalog as agent_catalog, ondemand as agent_ondemand
+
+    def spec(name, group, tier):
+        return agent_catalog.ToolSpec(
+            key=f"builtin:figure_edit:{name}",
+            name=name,
+            wire_name=name,
+            route="builtin",
+            task="figure_edit",
+            group=group,
+            tier=tier,
+            gate="",
+            impl="tests",
+            on_demand=True,
+        )
+
+    extra = (spec("peek_journal", "journal", "observe"), spec("send_note", "review", "outward"))
+    monkeypatch.setattr(agent_catalog, "CATALOG", (*agent_catalog.CATALOG, *extra))
+    monkeypatch.setattr(
+        agent_catalog, "BY_KEY", {**agent_catalog.BY_KEY, **{s.key: s for s in extra}}
+    )
+    monkeypatch.setattr(agent_ondemand, "_REGISTRY", {})
+    monkeypatch.setattr(
+        agent_ondemand, "GROUP_BLURBS", {"journal": "Journal facts.", "review": "Review notes."}
+    )
+    ran: list[str] = []
+    schema = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
+    for s in extra:
+        agent_ondemand.register(
+            agent_ondemand.OnDemandTool(
+                s.key,
+                f"Tool {s.name}.",
+                schema,
+                (lambda n: lambda args: ran.append(n) or (True, f"ran {n}", ""))(s.name),
+            )
+        )
+    return ran
+
+
+def _tool_names(body: str) -> set[str]:
+    return {t["name"] for t in json.loads(body).get("tools", [])}
+
+
+def test_builtin_more_tools_loads_a_group_and_the_tool_runs_in_the_parent(
+    edit_check_chain, on_demand_catalog
+):
+    box = edit_check_chain
+    server = box["serve"](
+        [
+            _tool_turn("m1", "more_tools", {"mode": "load", "group": "journal"}),
+            _tool_turn("p1", "peek_journal", {"q": "x"}),
+            END_TURN,
+        ]
+    )
+    sid, _ = _edit_check_run(box)
+    sess = _wait(sid)
+    assert sess["status"] == "done", sess.get("transcript")
+    assert on_demand_catalog == ["peek_journal"], "工具在父进程里跑了一次"
+    first, second, third = (_tool_names(b) for b in server.bodies[:3])
+    assert "more_tools" in first and "peek_journal" not in first and "send_note" not in first
+    assert "peek_journal" in second and "send_note" not in second, "只多加载的那一组，下一轮起可用"
+    assert first <= second == third
+    done = json.loads(server.bodies[2])["messages"][-1]["content"][0]
+    assert "ran peek_journal" in json.dumps(done)
+
+
+def test_builtin_outward_tool_is_not_run_without_a_confirmation_even_when_loaded(
+    edit_check_chain, on_demand_catalog
+):
+    box = edit_check_chain
+    server = box["serve"](
+        [
+            _tool_turn("m1", "more_tools", {"mode": "load", "group": "review"}),
+            _tool_turn("p1", "send_note", {"q": "hi"}),
+            END_TURN,
+        ]
+    )
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert on_demand_catalog == [], "对外档加载后也不执行：没有确认卡就一律拒绝"
+    last = json.dumps(json.loads(server.bodies[2])["messages"][-1]["content"])
+    assert "confirmation_required" in last or "needs the user's confirmation" in last
+
+
+def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain):
+    box = edit_check_chain
+    server = box["serve"]([READ_TURN, END_TURN])
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert "more_tools" not in _tool_names(server.bodies[0])

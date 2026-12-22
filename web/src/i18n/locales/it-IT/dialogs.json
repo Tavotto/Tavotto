@@ -361,6 +361,7 @@
     "transparent": "Sfondo trasparente (solo PNG / TIFF)",
     "transparentNotForRaster": "Questa figura viene esportata così com’è, quindi conserva il proprio sfondo.",
     "transparentPageOnly": "Per le figure senza script viene rimosso solo lo sfondo della tela; il loro riempimento resta invariato.",
+    "svgOutlineText": "Converti il testo SVG in tracciati",
     "transparentFigureUnavailable": "{{figure}}: impossibile rimuovere lo sfondo della figura tramite lo script; è stato rimosso solo lo sfondo della tela.",
     "warningsIntro": "Non è stato possibile applicare queste modifiche alle figure ridisegnate, quindi il risultato potrebbe differire dalla tela:",
     "advancedLabel": "Avanzate",

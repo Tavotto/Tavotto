@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import pytest
 
 from support import bridgekit
-from tavotto.engine import bridgeboot, handoff, pool as engine_pool
+from tavotto.engine import bridgeboot, handoff, pool as engine_pool, startupphase
 
 #: 假系统文案：结尾带句点与 CRLF（FormatMessageW 的原样），比较前两边都应去掉
 _TEXTS = {
@@ -81,6 +81,48 @@ def test_group_policy_block_is_recognised(on_windows):
         "winerror": 1260,
         "policy": "group_policy",
     }
+
+
+def test_windows_policy_codes_match_the_shell_in_both_loader_shapes(monkeypatch, on_windows):
+    path = pathlib.Path(__file__).parent / "golden" / "windows_policy_blocks.json"
+    cases = json.loads(path.read_bytes())
+    expected = {
+        code: policy for policy in ("group_policy", "app_control") for code in cases[policy]
+    }
+    for code, policy in expected.items():
+        monkeypatch.setitem(_TEXTS, code, f"系统消息 {code}。\r\n")
+        for exc in (
+            _loader_error(code),
+            ImportError(f"DLL load failed with error code {code} while importing parsing"),
+        ):
+            fact = bridgeboot.os_policy_block_facts(exc)
+            assert fact == {"winerror": code, "policy": policy}
+            assert startupphase.classify(exc) == "os_policy"
+            err = engine_pool.os_policy_block_error("m", "", {"os_policy_block": fact})
+            assert err.code == engine_pool.OS_POLICY_BLOCKED_CODE
+            assert engine_pool.recovery_params(err)["winerror"] == str(code)
+    assert bridgeboot.OS_POLICY_WINERRORS == expected
+    for code in cases["not_policy"]:
+        miss = ImportError(f"DLL load failed with error code {code} while importing parsing")
+        assert bridgeboot.os_policy_block_facts(miss) == {}
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "4556",
+        "4556 extra",
+        "4556 while importing ",
+        "04556 while importing x",
+        "4556 while importing a path",
+        "9" * 5000 + " while importing x",
+    ],
+    ids=["bare", "wrong-tail", "no-name", "padded", "bad-name", "huge"],
+)
+def test_loader_code_must_have_cpython_shape(on_windows, suffix):
+    exc = ImportError("DLL load failed with error code " + suffix)
+    assert bridgeboot.os_policy_block_facts(exc) == {}
+    assert startupphase.classify(exc) == "dll_load"
 
 
 def test_trailing_period_and_whitespace_do_not_matter(on_windows):

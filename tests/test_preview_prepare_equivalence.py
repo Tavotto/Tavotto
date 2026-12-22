@@ -90,3 +90,121 @@ for kind in ('normal', 'tight', 'constrained', 'frame', '3d', 'images'):
         text=True,
         encoding="utf-8",
     )
+
+
+def test_disposable_layout_never_suppresses_a_real_paint_or_callback(tmp_path):
+    script = r"""
+import os
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+os.environ['SOURCE_DATE_EPOCH'] = '1650000000'
+import worker
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import RendererAgg
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+plt.rcParams['svg.hashsalt'] = 'fixed-layout-equivalence'
+live = worker.figsession.LiveFigureSession
+
+def run(kind, session_type):
+    folder = Path(kind + session_type.__name__)
+    session = session_type(folder)
+    fig = Figure(figsize=(5, 3), layout='constrained' if kind=='constrained' else None)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    ax.plot([0.5,1,1.5],[0,1,0], label=r'$x^2$')
+    ax.plot([0.5,1,1.5],[1,0,1], label=r'$10^{-3}$')
+    ax.legend(loc='lower right')
+    ax.set_title('An editable title')
+    events = []
+    if kind in ('callback','frame-callback'):
+        def observe(evt):
+            if type(evt.renderer) is RendererAgg:
+                pixels = memoryview(evt.renderer.buffer_rgba()).cast('B')
+                events.append(min(pixels[::4]))
+        fig.canvas.mpl_connect('draw_event', observe)
+    if kind in ('custom', 'frame-custom'):
+        line = ax.lines[0]
+        original = line.draw
+        line.draw = lambda renderer: original(renderer)
+    session.add_figure('f', fig, worker.figsession.figcapture.SOURCE_SAVEFIG)
+    session.instrument_all()
+    if kind.startswith('frame'):
+        from matplotlib.transforms import Bbox
+        width, height = (5., 3.) if kind=='frame-same' else (5.25, 3.125)
+        worker.figsession.pathgeom.set_frame(fig, Bbox.from_bounds(-.1, -.05, width, height))
+    events.clear()
+    paints = []
+    draw = RendererAgg.draw_text
+    def record(renderer, *args, **kw):
+        if renderer is fig.canvas.get_renderer():
+            paints.append(1)
+        return draw(renderer, *args, **kw)
+    with patch.object(RendererAgg, 'draw_text', record):
+        res = session.do_render('f', [{'gid':'axes_0.title','prop':'fontsize','value':14}],inline_svg=True)
+        preview = len(paints)
+        fig.canvas.draw()
+        assert len(paints) > preview, 'Agg drawing remained disabled after the preview'
+    if kind in ('callback','frame-callback'):
+        assert len(events) >= 2 and all(p<255 for p in events)
+    assert res['svg'] and res['manifest'] and not res.get('warnings')
+    return preview, (res['svg'], res['manifest'])
+
+for kind in ['normal','callback','custom','constrained','frame-callback','frame-custom','frame-same','frame']:
+    count, expected = run(kind, live)
+    observed, actual = run(kind, worker.SafeSession)
+    assert count > 0, (kind, 'live surface')
+    assert actual == expected, (kind, 'SVG or manifest changed')
+    assert (observed == 0) == (kind in ('normal','frame-same','frame')), (kind, observed)
+
+# Distinct artists share the same composite and clip transforms. A layout
+# check may visit one identity once, but never trust it on the next call.
+from matplotlib.transforms import Affine2D, CompositeGenericTransform
+
+fs = worker.figsession
+fig = Figure(figsize=(4, 3))
+FigureCanvasAgg(fig)
+ax = fig.subplots()
+leaf = Affine2D()
+shared = CompositeGenericTransform(leaf, ax.transData)
+for i in range(12):
+    ax.plot([0, 1], [i, 1], transform=shared)
+renderer = fig.canvas.get_renderer()
+original = fs._standard_methods
+seen = []
+def check(item, known, methods):
+    if item is leaf:
+        seen.append(item)
+    return original(item, known, methods)
+
+with patch.object(fs, '_standard_methods', check):
+    with fs._layout_paint(fig):
+        assert 'draw_text' in vars(renderer)
+    assert seen == [leaf], len(seen)
+    leaf.get_affine = lambda: leaf
+    try:
+        with fs._layout_paint(fig):
+            assert 'draw_text' not in vars(renderer), 'changed transform was reused'
+        for prove in (fs._require_editable_artifact_figure, fs._require_static_artifact_figure):
+            try:
+                prove(fig)
+            except fs.ArtifactSourceUnavailable as exc:
+                assert exc.reason == 'unsupported_render_state'
+            else:
+                raise AssertionError('accepted a user transform')
+    finally:
+        del leaf.get_affine
+    with fs._layout_paint(fig):
+        assert 'draw_text' in vars(renderer)
+"""
+    engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
+    subprocess.run(
+        [WORKER_PY, "-c", script, str(engine)],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )

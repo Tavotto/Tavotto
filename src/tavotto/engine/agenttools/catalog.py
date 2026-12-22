@@ -10,7 +10,7 @@
 
 **目录的条目 = 一个「路线 × 任务」里的一个工具**。同名不同义的（内置 `read_file` 在 `figure_edit` 与 `fix` 里不是一回事，
 `ask_user` / `finish` 各任务各一份）按任务拆成不同条目，**不要合并**。对外名：宿主 = `tavotto_<name>`，内置 = `<name>`；
-宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（目前只有数据出图的两个）。
+宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（数据出图的两个，与看表结构 `tavotto_data_layout` ↔ `look_table`）。
 
 `description` / `input_schema` 这一期不复制：真正的定义仍在 `impl` 指的地方，目录只记「它在哪、归哪组、什么档、谁开关」。
 `tier` 对 fix 工具与 `fixtools.REGISTRY` 对拍；对别的工具是登记值（运行时尚无档位字段，第 2 期起由目录强制）。
@@ -63,6 +63,7 @@ GATES = frozenset(
         "run_settings",
         "data_figure",
         "fix_host",
+        "convert_host",
         "r_session",
     }
 )
@@ -103,9 +104,12 @@ class ToolSpec:
     impl: str  # 现有实现位置（说明，不复制 description / schema）
     pair: str = ""  # 另一条路线上同一能力的 key
     note: str = ""
+    #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
+    #: 目前没有条目：第 13 期补齐其余组时才有（隐私句定稿后）。
+    on_demand: bool = False
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（46：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1）
+# --------------------------------------------------------------------------- 宿主 MCP（47：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -211,6 +215,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "data_figure",
         pair=f"{BUILTIN}:data_figure_chat:propose_figures",
     ),
+    _h(
+        "data_layout",
+        "data",
+        "observe",
+        "_data_figure_tools",
+        "data_figure",
+        pair=f"{BUILTIN}:data_prepare:look_table",
+    ),  # ADR 0249 第 3 期
     _h("data_commit", "data", "tavotto", "_data_figure_tools", "data_figure"),
     # 修复（第 2 期）：合并成组的一个工具，mode = start | tool | status | finish；tool 模式调到内置 fix 任务的工具（见 VIA_MERGED）
     _h(
@@ -220,6 +232,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_fix_tool",
         "fix_host",
         note="档位 = 本工具能调到的最高档（user_env / listed 两档先预览、再带 confirm 重发才执行）；对应内置 fix 任务的工具见 VIA_MERGED",
+    ),
+    # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
+    _h(
+        "convert",
+        "convert",
+        "tavotto",
+        "_convert_tool",
+        "convert_host",
+        note="adopt 先预览、用户同意后带 explicit_confirm 才新建进项目；不接依赖钩子（缺包交 tavotto_fix）；对应内置 convert_script / 转换循环见 VIA_MERGED、LOOP_NATIVE",
     ),
 )
 
@@ -323,10 +344,18 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         _DF,
         note="结束这一轮并把问题交给界面；与 fix 的 ask_user 不是一回事",
     ),
-    # data_prepare（10）
+    # data_prepare（11）
     _b("data_prepare", "list_dir", "prepare", "observe", _PR),
     _b("data_prepare", "read_file", "prepare", "observe", _PR),
     _b("data_prepare", "sample_file", "prepare", "observe", _PR),
+    _b(
+        "data_prepare",
+        "look_table",
+        "data",  # 与宿主 tavotto_data_layout 成对：同一组
+        "observe",
+        _PR,
+        pair=f"{HOST}:{HOST_PREFIX}data_layout",
+    ),  # ADR 0249 第 1 期；宿主 tavotto_data_layout 第 3 期
     _b("data_prepare", "create_file", "prepare", "tavotto", _PR),
     _b("data_prepare", "append_file", "prepare", "tavotto", _PR),
     _b("data_prepare", "edit_file", "prepare", "tavotto", _PR),
@@ -431,6 +460,11 @@ CATALOG: tuple[ToolSpec, ...] = (*_HOST, *_BUILTIN_RUNNER, *_BUILTIN_FIX)
 BY_KEY: dict[str, ToolSpec] = {s.key: s for s in CATALOG}
 
 
+def on_demand_specs(task: str) -> list[ToolSpec]:
+    """内置路线里这个任务「按需取」的工具（`more_tools` 能加载的那些）；不在任务的默认工具组里。"""
+    return [s for s in CATALOG if s.route == BUILTIN and s.task == task and s.on_demand]
+
+
 def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
     return [
         s
@@ -457,7 +491,7 @@ _NATIVE_PREPARE = "整理数据循环的原语：宿主 Agent 自带读写文件
 LOOP_NATIVE: dict[str, str] = {
     **{s.key: _NATIVE_FIGURE_EDIT for s in _BUILTIN_RUNNER if s.task == "figure_edit"},
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
-    **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare"},
+    **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
     "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",
     "builtin:fix:finish": "结束修复会话：宿主走第 2 期 tavotto_fix 的 finish 模式，不是独立缺口。",
@@ -470,8 +504,12 @@ _P13 = "13"  # 内置 Agent 补齐其余组
 #: 调到（同一个 `fixtools.REGISTRY`、同一套档位与两步确认）。形状是「多个内置 key → 一个宿主 key」，所以不用 `pair`
 #: （`pair` 要求一对一且对称）。键 = 内置 key，值 = 宿主 key。
 FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
-#: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里。
-_FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11", "convert_script": "3"}
+#: 第 3 期：转成可编辑的宿主工具。内置 fix 任务的 `convert_script`（修复会话里的「重建为可编辑图」入口）在宿主里由它覆盖
+#: （宿主修复会话仍不给 `convert_script` 本身——`fixhost.WITHHELD_ROUTES` 指向这个工具）；内置转换任务本身是它在内置路线上的对应，不是缺口。
+CONVERT_HOST = f"{HOST}:{HOST_PREFIX}convert"
+#: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里；
+#: `convert_script` 已由 `tavotto_convert` 覆盖（`VIA_MERGED`），不在这里。
+_FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11"}
 #: R 修复会话专属工具：宿主会话只起 Python 修复会话（`fixhost.start` 不带 `r_runtime`），tool 模式调不到
 _P_FIX_R = "8"  # 与第 8 期「原生 R / ggplot2 在插件里」一起：宿主开 R 修复会话
 
@@ -483,7 +521,7 @@ def _via_merged() -> dict[str, str]:
             continue
         if s.name in _FIX_HOST_WITHHELD or s.gate == "r_session":
             continue
-        out[s.key] = FIX_MERGED_HOST
+        out[s.key] = CONVERT_HOST if s.name == "convert_script" else FIX_MERGED_HOST
     return out
 
 
@@ -498,7 +536,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
             continue
         out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED or s.key == FIX_MERGED_HOST:
+        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST):
             continue
         out[s.key] = (_P13, BUILTIN)
     return out
@@ -511,7 +549,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "3": ("tavotto_convert",),
     "4": ("tavotto_versions",),
     "5": ("tavotto_palette",),
     "6": ("tavotto_project_journal",),

@@ -11,6 +11,7 @@ import {
 } from '@/lib/api'
 import {
   checkDesktopUpdate,
+  desktopStartupCheckDisabled,
   downloadDesktopUpdate,
   fetchDesktopUpdateNotes,
   installDesktopUpdate,
@@ -431,7 +432,9 @@ export function checkUpdateOnStartup(): void {
     // 先取偏好（桌面下 /api/update/check 不联网，只回停用响应 + auto_download）；取不到按关（旧行为）
     await s.check(false)
     // 状态到位了：顺手同步已接入编辑器的技能（ADR 0170）；后台自动下载开着才连 Codex 插件一起更新。不等它
-    startHostSync(autoDownloadOn(useUpdateStore.getState().status))
+    const disabled = desktopStartupCheckDisabled()
+    startHostSync(!disabled && autoDownloadOn(useUpdateStore.getState().status))
+    if (disabled) return
     await s.checkDesktop()
     const now = useUpdateStore.getState()
     if (autoDownloadOn(now.status) && now.desktopUpdate) await now.downloadDesktopInBackground()

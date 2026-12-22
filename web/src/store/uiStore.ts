@@ -358,6 +358,8 @@ interface UiState extends Persisted {
   statusCopyDetail: string | null
   /** 胶囊里主句下面的一行灰字（`setStatus` 的 `subline`，如一键排版的补充说明）；null = 没有 */
   statusSubline: UiMessage | null
+  /** 第二行里的路径（`setStatus` 的 `sublinePath`）：显示串，嵌进 `subline` 句子的 `{{dir}}` 位置并做中间省略；null = 没有 */
+  statusSublinePath: string | null
   /** 正在双击编辑的文字对象 */
   editingTextId: string | null
   /** 进入裁剪模式的面板 */
@@ -544,6 +546,8 @@ interface UiState extends Persisted {
       copyDetail?: string
       /** 主句下面一行灰字（描述符，显示时才翻）；错误语气不画 */
       subline?: UiMessage
+      /** 给了它，`subline` 句子里的 `{{dir}}` 由这条路径占位，宽度不够时中间省略（头尾都在） */
+      sublinePath?: string
       /**
        * 带动作却仍自己走的那种（导出成功的「已导出 … · 在文件夹中显示」）：给了它就按这个毫秒数收起，
        * 指针停在上面 / 焦点在它的按钮上照样不走表（`statusDismissTimer`）。错误语气不受它影响，仍常驻。
@@ -674,6 +678,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   statusModalEpoch: 0,
   statusCopyDetail: null,
   statusSubline: null,
+  statusSublinePath: null,
   statusSecondaryAction: null,
   editingTextId: null,
   cropTargetId: null,
@@ -872,6 +877,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       statusModalEpoch: status ? useDialogLayerStore.getState().epoch : 0,
       statusCopyDetail: status ? (opts?.copyDetail ?? null) : null,
       statusSubline: status ? (opts?.subline ?? null) : null,
+      statusSublinePath: status ? (opts?.sublinePath ?? null) : null,
     })
     statusDismissTimer.cancel()
     // 普通状态短暂即逝；错误与带动作的保留到用户处理（toast 上有关闭键）——带动作但声明了 `dismissMs` 的例外
@@ -886,6 +892,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           statusModalEpoch: 0,
           statusCopyDetail: null,
           statusSubline: null,
+          statusSublinePath: null,
         }),
       )
     }
@@ -894,14 +901,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearStatusOwnedBy: (owner) => {
     if (!get().status || get().statusOwner !== owner) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
   },
 
   clearStatusOwnedByPrefix: (prefix) => {
     const owner = get().statusOwner
     if (!get().status || owner === null || !owner.startsWith(prefix)) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
   },
 
   // 不按值短路：值相同的新对象也要换上，否则后来者拿不到主人身份，`releaseIssueHover` 会认错人
@@ -1036,7 +1043,11 @@ export function askConfirm(
   req: Omit<ConfirmRequest, 'resolve'>,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    useUiStore.getState().setConfirm({ ...req, resolve })
+    // 界面同时只能呈现一个选择。被取代的请求按取消收尾，不能留下
+    // 永远等不到答复的切换队列，也不能借用后一个确认框的同意。
+    const ui = useUiStore.getState()
+    ui.setConfirm({ ...req, resolve })
+    ui.confirm?.resolve(false)
   })
 }
 

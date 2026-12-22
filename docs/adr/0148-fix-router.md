@@ -152,8 +152,8 @@ AI 环境修复任务本身（PR D）；`change_python` 的执行（PR B）；AI
 （新环境里 pip 装出来的 `.pyd` 同样没签名、同样被拦），提示词 3k 还把 `DLL load failed` 当缺 VC++ 运行库的信号——全是必败的修法。
 
 1. **事实**：识别只有一处 `bridgeboot.os_policy_block_facts`（safe worker 与 native bridge 共用，纯标准库）。异常链里的 `ImportError` 消息是
-   CPython 加载器的形状，且系统文案等于**本进程** `ctypes.FormatError(号)` 对闭集 `{4551 应用程序控制, 1260 组策略}` 的结果（两边都用
-   FormatMessageW 的默认语言，与界面语言无关，不匹配任何字面量）；另认 `DLL load failed with error code <号>` 的回退形状。公开事实
+   CPython 加载器的形状，且系统文案等于**本进程** `ctypes.FormatError(号)` 对闭集 `OS_POLICY_WINERRORS`（与壳共用 `tests/golden/windows_policy_blocks.json` 验证，ADR 0130） 的结果（两边都用
+   FormatMessageW 的默认语言，与界面语言无关，不匹配任何字面量）；另认 `DLL load failed with error code <号> while importing <模块名>` 的回退形状。公开事实
    `os_policy_block = {winerror, policy, module?}`，不带路径与系统文案；`module` 取被拦文件相对所在 `sys.path` 目录的顶层段，敏感运行与
    缺依赖模块名同一条带出纪律。父进程 `pool.os_policy_block_error` → 稳定码 **`module_blocked_by_os_policy`**（先于缺依赖判）。
 2. **路由**：与 `interpreter_cache_denied` 同一条出口——`change_python`（`to: null, env: null`），排在 AI 之前；失败的是 Tavotto 自己的解释器时

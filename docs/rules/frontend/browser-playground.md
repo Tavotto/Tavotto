@@ -99,7 +99,7 @@ order: 290
   代码着色只用 `syntax-*` token。每屏一颗填色主按钮（首屏 = 主推案例的「开始体验」）。
 - 产物：`python scripts/build_browser_playground.py` → `web/dist-playground/`
   （确定性 engine.zip + 指纹 manifest，指纹算法复用 build_mcp_widget.digest）。
-  网站仓库 `pnpm sync-playground` 收走并提交、`pnpm check-playground` 防漂移
+  网站仓库 `pnpm sync-playground` 收走并提交（发版后由网站 `release-sync.yml` 自动完成）、`pnpm check-playground` 防漂移
   ——改了 web/src 或引擎四模块，**playground 与 MCP 画布两个产物都要重建**。
 - 验证：`tests/test_browser_session.py`（CPython 上跑同一份 browser.py）+
   `web/src/playground/*.test.ts` + `web/e2e/playground.spec.ts`

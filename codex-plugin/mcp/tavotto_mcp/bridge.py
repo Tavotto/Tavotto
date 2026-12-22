@@ -174,6 +174,7 @@ OPTIONAL_ENGINE_MODULES = (
     "capabilities",
     "changeplan",
     "contactsend",
+    "converthost",
     "drawingsession",
     "envadvice",
     "envlease",
@@ -9952,6 +9953,155 @@ def fix_session(
         raise _fix_error(exc) from exc
 
 
+# ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------
+# 只翻译：候选、写入、校验、并排对照、留存与采用全在 `engine/converthost`（桌面转换任务同一份 `ai_convert` /
+# `convertwrite` / `convertrun`）。改写由宿主自己的模型做，宿主把整份新脚本作为 `content` 交来；本进程不替用户装包。
+CONVERT_MODES = ("start", "status", "adopt", "discard")
+#: convert_id -> 项目目录：status / adopt / discard 可以不再带 project_path；每次调用前按**当前**授权根重新核
+_CONVERT_PROJECTS: dict[str, str] = {}
+MAX_CONVERT_PROJECTS = 32
+#: 候选已不在（引擎抛出，本模块只转述）；`nextstep` 给它「重新 start」的下一步，错误码守卫靠这个常量认得它
+CONVERT_NOT_FOUND = "convert_not_found"
+#: 引擎稳定码 -> 给宿主看的一句话（码本身进结构化字段；没列的码只回码）
+_CONVERT_TEXT = {
+    "convert_disabled": "「转成可编辑」被用户或安装关掉了，不是 Agent 能改的。",
+    CONVERT_NOT_FOUND: "没有这个转换候选（id 不对、不是这个项目的、已采用或丢弃、已过期）；重新 mode=start。",
+    "convert_not_ready": "这个候选还没通过校验，没有可采用的；带 convert_id 与 content 再交一次。",
+    "convert_attempts_exhausted": "这个候选的提交次数用完了，已丢弃；要继续就重新 mode=start。",
+    "convert_source_changed": "原脚本在转换期间被改过，候选已经对不上；重新 mode=start。",
+    "convert_candidate_changed": "候选在留存之后被改动，不能采用；重新交一次 content。",
+    "convert_context_changed": "转换依赖的项目文件在校验之后变了；重新交一次 content。",
+    "convert_name_exhausted": "原脚本旁的 <名>_matplotlib.py 编号用满了，请用户清理旧的转换产物。",
+    "convert_outside_project": "新脚本的位置落在项目之外，已拒绝。",
+    "convert_write_failed": "新脚本没能写进项目（磁盘或权限问题）；如实告诉用户。",
+    "convert_source_language_mismatch": "脚本内容与 source_language 对不上（R 脚本要 .R / .r，MATLAB 要 .m）。",
+    "workspace_path_too_long": "项目路径太深，候选工作区建不出来（Windows 路径过长）；如实告诉用户。",
+    "convert_stage_failed": "候选通过了校验却没能留存；重试一次，仍不行就如实告诉用户。",
+    "script_not_found": "项目里没有 script 指的脚本（要写相对项目目录的路径）。",
+}
+
+
+def convert_host_available() -> bool:
+    """`tavotto_convert` 出现在 tools/list 的条件：引擎带 `converthost`（旧引擎没有 = 不出现）且「转成可编辑」没被关。"""
+    mod = _optional_engine("converthost")
+    try:
+        return (
+            mod is not None
+            and all(hasattr(mod, n) for n in ("start", "status", "adopt", "discard", "available"))
+            and bool(mod.available())
+        )
+    except Exception:  # noqa: BLE001 — 读不了开关 = 关
+        return False
+
+
+def _require_convert_host():
+    if not convert_host_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里做「转成可编辑」（或设置里关掉了）；升级 Tavotto 后新开会话再试。",
+            code="convert_unavailable",
+        )
+    return _optional_engine("converthost")
+
+
+def _convert_error(exc: Exception, convert_id: object = None) -> BridgeError:
+    code = str(getattr(exc, "code", "") or "convert_failed")
+    if code == CONVERT_NOT_FOUND and isinstance(convert_id, str):
+        _CONVERT_PROJECTS.pop(convert_id, None)  # 候选已不在：别再替它记着项目目录
+    text = _CONVERT_TEXT.get(code) or {
+        "bad_arguments": "参数不对：python 脚本要 .py 加 library，R / MATLAB 不给 library；content 必须是字符串。",
+    }.get(code, "转成可编辑没有成功。")
+    return BridgeError(text, code=code)
+
+
+def _convert_hooks(project: str) -> dict:
+    """起转换候选时塞给引擎的可替换部件；生产里没有（引擎自己建校验 runner），测试从这里注入假 runner。"""
+    return {}
+
+
+def _convert_project(project_path: object, convert_id: object) -> str:
+    path = project_path if isinstance(project_path, str) and project_path.strip() else None
+    if path is None and isinstance(convert_id, str):
+        path = _CONVERT_PROJECTS.get(convert_id)
+    if path is None:
+        raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
+    project = check_scope(path)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    return project
+
+
+def convert_session(
+    *,
+    mode: object,
+    project_path: object = None,
+    script: object = None,
+    library: object = None,
+    source_language: object = None,
+    original: object = None,
+    content: object = None,
+    convert_id: object = None,
+    explicit_confirm: object = False,
+) -> dict:
+    """`tavotto_convert`：`mode = start | status | adopt | discard`。
+
+    * `start`：项目目录 + 项目内脚本 → 开候选并回做法说明；带 `content` 就写入并校验（过了 = `ready`，不过 = `needs_fix`）；
+      带 `convert_id` + `content` = 给同一候选再交一次；
+    * `status`：候选此刻的状态与并排对照；
+    * `adopt`：第一次只回预览（会新建哪个文件）；用户同意后带 `explicit_confirm=true` 才写进项目（新建、不覆盖）；
+    * `discard`：丢弃候选。"""
+    ch = _require_convert_host()
+    if mode not in CONVERT_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(CONVERT_MODES)}。", code="bad_arguments")
+    if not isinstance(explicit_confirm, bool):
+        raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+    try:
+        if mode == "start":
+            if not isinstance(project_path, str) and convert_id is None:
+                raise BridgeError("start 需要 project_path（项目目录）。", code="bad_arguments")
+            project = _convert_project(project_path, convert_id)
+            out = ch.start(
+                project_root=project,
+                script=script,
+                library=library,
+                source_language=source_language,
+                original=original,
+                convert_id=convert_id,
+                content=content,
+                hooks=_convert_hooks(project),
+            )
+        else:
+            if not isinstance(convert_id, str) or not convert_id:
+                raise BridgeError(
+                    f"{mode} 需要 convert_id（mode=start 回的）。", code="bad_arguments"
+                )
+            project = _convert_project(project_path, convert_id)
+            if mode == "status":
+                out = ch.status(project_root=project, convert_id=convert_id)
+            elif mode == "adopt":
+                out = ch.adopt(
+                    project_root=project, convert_id=convert_id, explicit_confirm=explicit_confirm
+                )
+            else:
+                out = ch.discard(project_root=project, convert_id=convert_id)
+    except (ch.ConvertHostError, ch.ai_convert.ConvertError) as exc:
+        raise _convert_error(exc, convert_id) from exc
+    sid = out.get("convert_id")
+    if isinstance(sid, str):
+        if out.get("status") in ("adopted", "discarded"):
+            _CONVERT_PROJECTS.pop(sid, None)
+        else:
+            _CONVERT_PROJECTS[sid] = project
+            while len(_CONVERT_PROJECTS) > MAX_CONVERT_PROJECTS:
+                _CONVERT_PROJECTS.pop(next(iter(_CONVERT_PROJECTS)))
+    if out.get("status") == "adopted" and mode == "adopt":
+        try:
+            _local_refresh(project)  # 新脚本进注册表：之后 tavotto_open_figure 直接认得
+        except BridgeError:
+            pass
+    # `_project`：只给 server 拼 `next`（项目就是调用方自己授权的那个目录），不进回包
+    return {**out, "_project": project}
+
+
 # ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------
 # 只翻译：编排的唯一出处是 `engine/ai_data_service.py`（数据页、内置改图助手同一份）。项目只来自授权（`check_scope`），
 # 结果里没有绝对路径；读不了 / 不合法的请求一律带引擎的稳定码。
@@ -10056,6 +10206,77 @@ def data_inspect(target: object, folder: object = None) -> dict:
     return {"ok": True, "project_id": project_id(project), **out}
 
 
+def _strip_folder_prefix(project: str, folder, table):
+    """`tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
+    引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）"""
+    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
+        prefix = folder.strip("/") + "/"
+        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
+            return None
+    return folder
+
+
+def data_layout(
+    target: object,
+    *,
+    folder: object = None,
+    table: object = None,
+    sheet: object = None,
+    window: object = None,
+) -> dict:
+    """看一份表的结构（ADR 0249 第 3 期，`ai_data_service.layout`；与内置整理 agent 的 `look_table` 同一个函数）。只读。"""
+    svc = _data_service()
+    if not hasattr(svc, "layout"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能查看表格结构，请升级 Tavotto。", code="data_figure_unavailable"
+        )
+    project, folder = _data_project(target, folder)
+    for name, value in (("table", table), ("sheet", sheet), ("window", window)):
+        if value is not None and not isinstance(value, str):
+            raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
+    if not table:
+        raise BridgeError(
+            "table 是要看的那份数据（取自 tavotto_data_inspect）。", code="bad_arguments"
+        )
+    folder = _strip_folder_prefix(project, folder, table)
+    try:
+        out = svc.layout(Path(project), folder, table, sheet, window)
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    return {"project_id": project_id(project), **out}
+
+
+#: `tavotto_data_propose` 的 `reading`（ADR 0249 第 3 期）：看过结构之后点名读哪一块
+_READING_KEYS = frozenset({"sheet", "region", "header_row"})
+
+
+def _reading_args(reading: object, table: object, sheet: object) -> tuple[str | None, dict]:
+    """`reading` → `(工作表, propose 的额外参数)`。形状不对 = `bad_arguments`（这是调用写错了，不是「核不过」）。"""
+    if not isinstance(reading, dict) or not reading or set(reading) - _READING_KEYS:
+        raise BridgeError(
+            "reading 是对象，只认 sheet / region / header_row。", code="bad_arguments"
+        )
+    if not isinstance(table, str) or not table:
+        raise BridgeError("reading 要和 table 一起给（读哪份数据的哪一块）。", code="bad_arguments")
+    r_sheet, region, row = reading.get("sheet"), reading.get("region"), reading.get("header_row")
+    if (r_sheet is not None and not isinstance(r_sheet, str)) or (
+        region is not None and not isinstance(region, str)
+    ):
+        raise BridgeError("reading.sheet / reading.region 必须是字符串。", code="bad_arguments")
+    if row is not None and (isinstance(row, bool) or not isinstance(row, int)):
+        raise BridgeError(
+            "reading.header_row 是工作表里的行号（整数，1 起）。", code="bad_arguments"
+        )
+    if r_sheet is not None and sheet is not None and r_sheet != sheet:
+        raise BridgeError("reading.sheet 与 sheet 不一致。", code="bad_arguments")
+    extra: dict = {}
+    if region is not None:
+        extra["region"] = region
+    if row is not None:
+        extra["header_rows"] = {table: row}
+    return (r_sheet if r_sheet is not None else sheet), extra
+
+
 def data_propose(
     target: object,
     *,
@@ -10066,6 +10287,7 @@ def data_propose(
     answers: object = None,
     client_request_id: object = None,
     include_thumbnails: bool = True,
+    reading: object = None,
 ) -> dict:
     """出备选（`ai_data_service.propose` → `agent_view`）。不起「读懂数据」（`understand=False`）：那条路只在懒渲染里起、靠轮询取，
     且读出的列角色要用户在数据页上确认；MCP 入口另行接线（ADR 0236 后续）。"""
@@ -10079,26 +10301,38 @@ def data_propose(
         raise BridgeError(
             "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
         )
-    # `tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
-    # 引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）
-    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
-        prefix = folder.strip("/") + "/"
-        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
-            folder = None
-    try:
-        out = svc.propose(
-            Path(project),
-            folder=folder,
-            table=table,
-            sheet=sheet,
-            hint=hint,
-            answers=answers,
-            understand=False,
-            client_request_id=client_request_id,
-        )
-    except _data_engine_errors(svc) as exc:
-        raise _data_error(exc) from exc
+    extra: dict = {}
+    if reading is not None:
+        sheet, extra = _reading_args(reading, table, sheet)
+    folder = _strip_folder_prefix(project, folder, table)
+    base = {
+        "folder": folder,
+        "table": table,
+        "sheet": sheet,
+        "hint": hint,
+        "answers": answers,
+        "understand": False,
+        "client_request_id": client_request_id,
+    }
+    applied: dict | None = None
+    out = None
+    if extra and hasattr(svc, "layout"):  # 有 `layout` 的引擎才认 `region`（同一期）
+        try:
+            out = svc.propose(Path(project), **base, **extra)
+            applied = {"applied": True}
+        except _data_engine_errors(svc) as exc:
+            # 点名的块核不过（范围不对 / 块里读不出表 / 表头行不在块里）：当没给，照常出备选（ADR 0249 维护者裁决：核过才照读）
+            applied = {"applied": False, "code": getattr(exc, "code", type(exc).__name__)}
+    elif reading is not None:
+        applied = {"applied": False, "code": "engine_too_old"} if extra else {"applied": True}
+    if out is None:
+        try:
+            out = svc.propose(Path(project), **base)
+        except _data_engine_errors(svc) as exc:
+            raise _data_error(exc) from exc
     view = svc.agent_view(out)
+    if applied is not None:
+        view["reading"] = applied
     view["project_id"] = project_id(project)
     thumbs: list[dict] = []
     if include_thumbnails and view.get("kind") == "candidates":

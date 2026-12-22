@@ -4,7 +4,7 @@
  * 走方案路径 = **全部**成立：
  * 1. 开关开着（`ai.change_plan.enabled`，后端经 capabilities 给；缺省 / 老后端 = 开）；
  * 2. 这一发是输入框里发的，或历史气泡「重新发送」；**不是**失败后的「重试」（带 `pinned` 目标的）——重试要原样重做那一次；
- * 3. 没附参考图（结构化调用只有文字；带图的指令只有改脚本那条路读得到）；
+ * 3. 没附参考图（结构化调用只有文字；带图的指令只有改脚本那条路读得到）——**自动接力打开时例外**：带图的请求直接出脚本方案，图随请求发、留在方案私有目录里（见 `relay`）；
  * 4. 指令不长于 `MAX_ASSISTANT_INSTRUCTION`（与后端 `changeplan.MAX_INSTRUCTION_CHARS` 同值）；
  * 5. 有这张图、不是位图、有脚本（有图内编辑入口）、不是 artifact 来源驱动的图；
  * 6. 不在内嵌画布 / playground（没有后端事务）；
@@ -39,12 +39,12 @@ export interface AssistantRouteInput {
 }
 
 /**
- * `relay: true`（自动接力已打开时再问一次）= 把「失败后的重试」与「超过 2000 字」两道门放开，**其余不变**：开关关着、内嵌画布、
- * 有别的方案在生成、带参考图、没脚本 / 位图 / artifact 来源图照旧不走方案（带参考图的脚本方案目前没有附件通道，见 ADR 0243 §七 28）。
+ * `relay: true`（自动接力已打开时再问一次）= 把「失败后的重试」「超过 2000 字」「带参考图」三道门放开，**其余不变**：开关关着、内嵌画布、
+ * 有别的方案在生成、没脚本 / 位图 / artifact 来源图照旧不走方案。带参考图的请求不先发图内方案（它读不到图），由 `changePlanStore.requestFromAssistant` 直接出脚本方案。
  */
 export function assistantUsesPlan(i: AssistantRouteInput, opts?: { relay?: boolean }): boolean {
   const relay = opts?.relay === true
-  if (i.enabled === false || i.embedded || i.planBusy || i.hasRefs || (i.pinned && !relay)) return false
+  if (i.enabled === false || i.embedded || i.planBusy || (i.hasRefs && !relay) || (i.pinned && !relay)) return false
   if (i.length === 0 || i.length > (relay ? MAX_RELAY_INSTRUCTION : MAX_ASSISTANT_INSTRUCTION)) return false
   const p = i.panel
   if (!p || p.fileKind === 'raster' || !p.script) return false

@@ -1099,12 +1099,10 @@ describe('遥测 document_saved / recovery_action（ADR 0041）', () => {
 
   it('恢复横幅：恢复 → restore；保留主版本 → keep_main', async () => {
     const pd = { ...emptyProject(), updatedAt: 5 }
-    const notice = {
-      kind: 'recovery' as const,
-      docId: 'd_tel',
-      summary: { savedAt: 5, objects: 0, canvases: 1, name: 'x' },
-    }
+    diskSlots.set('d_tel', JSON.stringify(emptyProject()))
     localStorage.setItem('tavotto.recovery.d_tel', JSON.stringify(pd))
+    const { notice } = await readAutosaveDoc('d_tel')
+    expect(notice?.kind).toBe('recovery')
     useDocumentStore.setState({ docNotice: notice })
     expect(recoverLocalCopy()).toBe(true)
     localStorage.setItem('tavotto.recovery.d_tel', JSON.stringify(pd))

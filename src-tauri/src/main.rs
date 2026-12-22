@@ -39,7 +39,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
@@ -1917,18 +1917,52 @@ const ENGINE_EXITED_EVENT: &str = "tavotto:engine-exited";
 /// 引擎监视线程的轮询间隔。
 const ENGINE_POLL: Duration = Duration::from_secs(1);
 
-fn spawn_sidecar_and_navigate(app: tauri::AppHandle) {
+/// 进程握手和主窗口创建可以并行。setup 线程只发一次信号，绝不在 UI 线程等握手。
+fn spawn_sidecar_and_navigate(app: tauri::AppHandle) -> mpsc::Sender<()> {
+    let (ready, window) = mpsc::channel();
     std::thread::spawn(move || {
-        boot_engine(&app, true);
+        boot_engine(&app, Some(window));
     });
+    ready
+}
+
+/// 首开必须等窗口初始化完毕才能导航或报错。setup 提前返回时发送端随之释放，
+/// 走与用户在握手期间关窗相同的收尾路径。重启时没有要等的 setup。
+fn main_after_setup<T>(
+    window: Option<mpsc::Receiver<()>>,
+    lookup: impl FnOnce() -> Option<T>,
+    started: Option<&sidecar::Sidecar>,
+) -> Option<T> {
+    let ready = window.is_none_or(|signal| signal.recv().is_ok());
+    let win = if ready { lookup() } else { None };
+    if win.is_none() {
+        if let Some(sc) = started {
+            sc.shutdown();
+        }
+    }
+    win
+}
+
+/// Progress may precede setup. Consume only a positive signal and let
+/// main_after_setup observe any outstanding setup failure or closed window.
+#[cfg(any(windows, test))]
+fn splash_ready(window: &mut Option<mpsc::Receiver<()>>) -> bool {
+    if let Some(signal) = window {
+        if signal.try_recv().is_err() {
+            return false;
+        }
+        *window = None;
+    }
+    true
 }
 
 /// 启动（或重启）本机引擎并把主窗口导向它；成功后挂上监视线程。**同步阻塞**（握手最长 60 s），
 /// 只在后台线程里调。返回是否成功。启动与重启走这同一份，没有第二份导航。
 ///
-/// `first`：只有进程首次启动才带交接请求（`--open` 的项目与落地 `?open=`）；重启引擎时页面
+/// `window`：只有进程首次启动才等建窗、带交接请求（`--open` 的项目与落地 `?open=`）；重启引擎时页面
 /// 回到主页，不把一次性的交接再放一遍。每次都换新的 nonce。
-fn boot_engine(app: &tauri::AppHandle, first: bool) -> bool {
+fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bool {
+    let first = window.is_some();
     let state = app.state::<AppState>();
     let nonce = random_nonce();
     *state.nonce.lock().unwrap() = nonce.clone();
@@ -1947,7 +1981,6 @@ fn boot_engine(app: &tauri::AppHandle, first: bool) -> bool {
         .app_log_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("tavotto-logs"));
 
-    let project = open.as_ref().map(|o| o.project.as_str());
     let config_dir = app.path().app_config_dir().ok();
     // 握手超时后救援页「重新启动」留下的一次性标记：读到即删，这一次启动不恢复上次项目（sidecar/safe_start.rs）。
     // 只有进程首次启动读（`first`）；引擎崩溃后的 `restart_engine` 不是那条路径
@@ -1956,19 +1989,27 @@ fn boot_engine(app: &tauri::AppHandle, first: bool) -> bool {
             sidecar::safe_start::path(config_dir.as_deref()).as_deref(),
             sidecar::safe_start::now_secs(),
         );
+    #[cfg(windows)]
+    let mut window = window;
     let result = sidecar::Sidecar::start(
         resource_dir,
         &log_dir,
         &nonce,
-        project,
+        open.as_ref(),
         config_dir.as_deref(),
         menu_locale,
         safe,
+        #[cfg(windows)]
+        |waiting| {
+            if first && splash_ready(&mut window) {
+                if let Some(win) = app.get_webview_window(MAIN_WINDOW) {
+                    let _ = win.eval(format!("window.setInstallWait?.({waiting})"));
+                }
+            }
+        },
     );
-    let Some(win) = app.get_webview_window("main") else {
-        if let Ok((sc, _)) = result {
-            sc.shutdown();
-        }
+    let started = result.as_ref().ok().map(|(sc, _)| sc);
+    let Some(win) = main_after_setup(window, || app.get_webview_window("main"), started) else {
         return false;
     };
     match result {
@@ -1994,8 +2035,13 @@ fn boot_engine(app: &tauri::AppHandle, first: bool) -> bool {
             // 导航**之前**置位：主窗口一旦被指向应用页就可能进入编辑态，救援能力从此永久关闭（rescue.rs，
             // 置位后不复位）。先置位再导航，不留「页面已在加载、旗标还没立」的窗口
             app.state::<rescue::RescueState>().mark_entered();
+            // 只通知首次打开的 splash。引擎重启时旧页面可能仍有编辑，不在那里装计时器。
+            let opening = if first { "window.showOpening?.();" } else { "" };
             if win
-                .eval(format!("window.location.replace({})", js_string(&url)))
+                .eval(format!(
+                    "{opening}window.location.replace({})",
+                    js_string(&url)
+                ))
                 .is_err()
             {
                 show_error(
@@ -2252,7 +2298,7 @@ fn restart_engine_blocking(app: &tauri::AppHandle) -> bool {
     // 内存里的退出状态属于刚收掉的旧引擎：在新引擎（与它的监视线程）起来**之前**清。成功后再清会把
     // boot_engine 返回前新引擎就报上来的退出一并抹掉，新页面读 current_engine_exit 拿到 None、没有修复卡
     let previous = state.engine_exit.lock().unwrap().take();
-    let ok = boot_engine(app, false);
+    let ok = boot_engine(app, None);
     if !ok {
         // 重启失败：旧页面还在、修复卡要能再点（restart_engine 以 engine_exit 非空为前提）——写回旧状态；
         // 这期间新引擎若已报了自己的退出，以新的为准
@@ -2744,6 +2790,8 @@ fn main() {
                 marker.mark_running();
                 let _ = state.marker.set(marker);
             }
+            // 单实例、语言和退出标记已经就绪。先启动引擎，建窗完成之后才交出导航权。
+            let window_ready = spawn_sidecar_and_navigate(handle.clone());
             // 小屏 / 高缩放下窗口不得大于工作区（window_fit.rs）
             let (main_size, main_min) =
                 window_fit::fit_to_primary(&handle, (1280.0, 860.0), MAIN_MIN_SIZE);
@@ -2821,7 +2869,7 @@ fn main() {
             }
             let _ = win.set_focus();
             spawn_e2e_update_if_requested(handle.clone());
-            spawn_sidecar_and_navigate(handle);
+            let _ = window_ready.send(());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -2865,6 +2913,45 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_progress_never_skips_window_setup() {
+        let (sender, receiver) = mpsc::channel();
+        let mut window = Some(receiver);
+        assert!(!splash_ready(&mut window));
+        sender.send(()).unwrap();
+        assert!(splash_ready(&mut window));
+        assert!(splash_ready(&mut window));
+        assert_eq!(main_after_setup(window, || Some(1), None), Some(1));
+
+        let (sender, receiver) = mpsc::channel();
+        let mut window = Some(receiver);
+        drop(sender);
+        assert!(!splash_ready(&mut window));
+        assert_eq!(
+            main_after_setup::<usize>(window, || panic!("setup failed"), None),
+            None
+        );
+    }
+
+    #[test]
+    fn first_boot_requires_setup_success_and_a_still_open_window() {
+        let (ready, window) = mpsc::channel();
+        drop(ready);
+        assert_eq!(
+            main_after_setup::<usize>(Some(window), || panic!("setup failed"), None),
+            None
+        );
+
+        let (ready, window) = mpsc::channel();
+        ready.send(()).unwrap();
+        assert_eq!(main_after_setup::<usize>(Some(window), || None, None), None);
+
+        let (ready, window) = mpsc::channel();
+        ready.send(()).unwrap();
+        assert_eq!(main_after_setup(Some(window), || Some(1), None), Some(1));
+        assert_eq!(main_after_setup(None, || Some(2), None), Some(2));
+    }
 
     /// 退出标记的看护（ADR 0129）：**绕过 `RunEvent::Exit` 的退出路径必须先写 `clean`**。
     /// 「全部生产模块里只有允许名单上的出口」由 `exit_guard_tests.rs` 用 AST 扫描钉住；

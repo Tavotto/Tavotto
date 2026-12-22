@@ -52,7 +52,7 @@ _STDERR_REASON = {"auth": "auth", "network": "network"}
 CLI_ADDENDUM = """\
 
 You are running inside a command-line AI agent, but you have NO shell, no file access and no web of your own in this task: \
-the only tools you can use are the ones Tavotto lists to you (list_dir, read_file, sample_file, create_file, append_file, \
+the only tools you can use are the ones Tavotto lists to you (list_dir, read_file, sample_file, look_table, create_file, append_file, \
 edit_file, run_python, check, ask_user, finish; your client may show them with a prefix such as mcp__tavotto_prepare__). \
 Use only these. Do not try to read, write or run anything any other way. A round ends only when you call finish (or ask_user); \
 text alone does not finish it.

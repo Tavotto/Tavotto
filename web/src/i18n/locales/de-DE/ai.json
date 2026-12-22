@@ -1155,7 +1155,12 @@
     "answer": {
       "recommended": "Empfohlen",
       "confirm": "Bestätigen",
-      "usePalette": "Farben auf {{name}} umstellen ({{colors}})"
+      "usePalette": "Farben auf {{name}} umstellen ({{colors}})",
+      "useColormap": "Farbskala der Farbleiste auf {{name}} umstellen",
+      "tuneSample": "Aa",
+      "tuneDown": "Verringern",
+      "tuneUp": "Erhöhen",
+      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" }
     },
     "sourceDiffers": {
       "title": "Abbildungsdatei weicht von der Skriptausgabe ab",

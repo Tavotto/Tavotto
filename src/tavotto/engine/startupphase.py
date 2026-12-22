@@ -57,7 +57,7 @@ def mark(phase: str, *, fd: int = 2) -> None:
 ERROR_MARKER_PREFIX = "TAVOTTO_STARTUP_ERROR="
 #: 未处理异常的类别（[`classify`]）。判定先后：系统策略 → 缺模块 → DLL 装载失败 → 没有权限 → 其他。
 ERROR_KINDS = (
-    "os_policy",  # Windows 应用程序控制策略 / 组策略拒绝装载（winerror 4551 / 1260，与 TVD-4H2M 同一判据）
+    "os_policy",  # Windows 应用程序控制策略 / 组策略拒绝装载（与 TVD-4H2M 共用 bridgeboot.OS_POLICY_WINERRORS）
     "module_missing",  # ModuleNotFoundError
     "dll_load",  # 其余「DLL load failed …」的 ImportError（文件损坏、依赖缺失、被拒绝装载）
     "permission",  # PermissionError

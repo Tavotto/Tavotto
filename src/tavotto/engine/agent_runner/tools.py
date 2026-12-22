@@ -76,6 +76,9 @@ class RunEnvelope:
     checks_used: int = 0
     #: `data_prepare`（ADR 0215）：父进程回调与来源登记（`prepare_tools.PrepareHooks`）；其余任务忽略。没有 = 该任务启动即 `no_hooks`（零次模型请求）
     hooks: object | None = None
+    #: 按需取工具（ADR 0248 §三，`ondemand.OnDemandClient`）：父进程声明了可取的组才有；循环据此多装 `more_tools`，
+    #: 并在每轮开头把刚加载的工具并进清单。None = 不装（默认工具说明一个字节都不增加）
+    on_demand: object | None = None
 
 
 class BadEnvelope(ValueError):
@@ -706,6 +709,8 @@ TOOL_NAMES = (
     "finish",
     "inspect_data",
     "list_dir",
+    "look_table",
+    "more_tools",
     "propose_figures",
     "read_file",
     "read_image",

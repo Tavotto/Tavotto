@@ -15,6 +15,8 @@
   4. 概念题误用结构块 ≤ 10%（主体不是 `text` / 只写结论）；
   5. 四类题（清单 / 配色 / 先问清 / 方案）用上对应结构块 ≥ 80%；
   6. P50 耗时 ≤ Markdown 的 1.5 倍（同一批题，给了 `--plain` 才判）。
+`guard` 是每周看护（ADR 0245「看护」）：本周 `report --out` 的结果 + 上周 `guard --out` 的结果 → 连续两周没过的判据；
+非空时由每周评测循环发卡请维护者批准，批准后内置 AI 网关下发 `"answer_blocks": "off"`。不调模型。
 盲评（agy / 维护者）不在这里，看 `gallery` 子命令导出的页面。
 """
 
@@ -36,6 +38,10 @@ for _stream in (sys.stdout, sys.stderr):
 
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
+#: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
+INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
+#: 一周里这类失败超过这个比例 = 没跑完整，不判超线
+MAX_INFRA_SHARE = 0.10
 
 
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
@@ -47,7 +53,17 @@ def run(args: argparse.Namespace) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="answer-blocks-eval-"))
     os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "cfg")
     os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
-    from tavotto.engine import ai_connections, changeplan, pool
+    from tavotto.engine import ai_connections, changeplan, config, pool
+
+    feats = {"enabled": True}
+    if getattr(args, "colormaps", False):  # 第二期色带（单独开关，Desk c-1c88a0466e）
+        feats["colormaps"] = True
+    for f in (getattr(args, "features", "") or "").split(
+        ","
+    ):  # 第二期其余三件（Desk c-d86db9cb3c）
+        if f:
+            feats[f] = True
+    config.set_ai_settings({"answer_blocks": feats})
 
     key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
     cid, err, _ = ai_connections.add_connection(
@@ -193,10 +209,32 @@ def report(args: argparse.Namespace) -> None:
         pal_items = sum(
             len(((r.get("raw") or {}).get("answer") or {}).get("main", {}).get("items") or [])
             for r in rs
-            if _kind(r) == "palettes" or (r.get("dropped"))
+            if _kind(r) in ("palettes", "colormaps") or (r.get("dropped"))
         )
-        dropped = sum(len(r.get("dropped") or []) for r in rs)
+        dropped = sum(
+            len([d for d in (r.get("dropped") or []) if not d.startswith("gid:")]) for r in rs
+        )
+        # 第二期：指向元素 / 可调数值 / 示意图
+        gid_bad = sum(
+            len([d for d in (r.get("dropped") or []) if d.startswith("gid:")]) for r in rs
+        )
+        listy = [r for r in rs if _kind(r) in ("checks", "options")]
+        gid_ok = sum(1 for r in listy for it in r["answer"]["main"]["items"] if it.get("gid"))
+        pointed = [r for r in listy if any(it.get("gid") for it in r["answer"]["main"]["items"])]
+        tune_q = [r for r in rs if tasks[r["id"]]["cat"] == "tune"]
+        tune_hit = [r for r in tune_q if _kind(r) in tasks[r["id"]]["expect"]]
+        sk_q = [r for r in rs if tasks[r["id"]].get("sketch")]
+        sk_hit = [
+            r for r in sk_q if (r.get("answer") or {}).get("sketch") == tasks[r["id"]]["sketch"]
+        ]
+        sk_other = [
+            r for r in rs if tasks[r["id"]]["cat"] == "concept" and not tasks[r["id"]].get("sketch")
+        ]
+        sk_misuse = [r for r in sk_other if (r.get("answer") or {}).get("sketch")]
         fallback = [r for r in rs if _kind(r) is None]
+        # 网络 / 额度 / 超时这类失败不是结构块的问题：每周看护据此判「这周没跑完整」，不当超线（`guard`）
+        infra = [r for r in rs if not r.get("ok") and r.get("reason") in INFRA_REASONS]
+        used = [r for r in rs if _kind(r) not in (None, "none", "edit", "text")]
         concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
         misuse = [
             r for r in concept if _kind(r) not in ("text", "none", None)
@@ -207,6 +245,15 @@ def report(args: argparse.Namespace) -> None:
         ask_only = [r for r in rs if tasks[r["id"]]["expect"] == ["ask"]]
         ask_hit = [r for r in ask_only if _kind(r) == "ask"]
         control = [r for r in rs if tasks[r["id"]]["cat"] == "control"]
+        cmap_q = [r for r in rs if tasks[r["id"]]["cat"] == "colormaps"]
+        cmap_hit = [r for r in cmap_q if _kind(r) in tasks[r["id"]]["expect"]]
+        pal_q = [r for r in rs if tasks[r["id"]]["cat"] == "palettes"]
+        # 只算真正的分类配色题（期望里没有色带的）；p2「热图用什么色带」本来就是色带题（Desk c-e658f80d69）
+        pal_misroute = [
+            r
+            for r in pal_q
+            if _kind(r) == "colormaps" and "colormaps" not in tasks[r["id"]]["expect"]
+        ]
         misask = [r for r in control if _kind(r) not in ("edit", None)]
         per_cat = {
             c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
@@ -218,11 +265,20 @@ def report(args: argparse.Namespace) -> None:
             "missing_examples": missing[:5],
             "dropped_ids": f"{dropped}/{pal_items}",
             "fallback": f"{len(fallback)}/{len(rs)}",
+            "infra_errors": len(infra),
+            "blocks_used": f"{len(used)}/{len(rs)}",
             "concept_misuse": f"{len(misuse)}/{len(concept)}",
             "four_kind_hit": f"{len(hit)}/{len(four)}",
             "per_category_hit": per_cat,
             "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
             "control_misask": f"{len(misask)}/{len(control)}",
+            "colormap_hit": f"{len(cmap_hit)}/{len(cmap_q)}",
+            "gid_invented": f"{gid_bad}/{gid_bad + gid_ok}",
+            "pointed_answers": f"{len(pointed)}/{len(listy)}",
+            "tune_hit": f"{len(tune_hit)}/{len(tune_q)}",
+            "sketch_hit": f"{len(sk_hit)}/{len(sk_q)}",
+            "sketch_misuse": f"{len(sk_misuse)}/{len(sk_other)}",
+            "palettes_to_colormaps": f"{len(pal_misroute)}/{len(pal_q)}",
             "p50_sec": statistics.median(r["sec"] for r in rs),
             "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
         }
@@ -237,6 +293,17 @@ def report(args: argparse.Namespace) -> None:
             ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
         if control:
             ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
+        if args.features and "point" in args.features:
+            ok["11 编造 gid ≤ 2%"] = gid_bad <= 0.02 * max(gid_bad + gid_ok, 1)
+            ok["12 清单 / 方案回答指向元素 ≥ 30%"] = len(pointed) >= 0.30 * max(len(listy), 1)
+        if args.features and "tune" in args.features and tune_q:
+            ok["13 可调数值题命中 ≥ 80%"] = len(tune_hit) >= 0.80 * len(tune_q)
+        if args.features and "sketch" in args.features and sk_q:
+            ok["14 示意图题命中 ≥ 80%"] = len(sk_hit) >= 0.80 * len(sk_q)
+            ok["15 别的概念题误用示意图 ≤ 10%"] = len(sk_misuse) <= 0.10 * max(len(sk_other), 1)
+        if cmap_q:
+            ok["9 色带题命中 ≥ 80%"] = len(cmap_hit) >= 0.80 * len(cmap_q)
+            ok["10 分类配色题拐到色带 ≤ 10%"] = len(pal_misroute) <= 0.10 * max(len(pal_q), 1)
         if plain:
             ids = {r["id"] for r in rs}
             ps = [r["sec"] for r in plain if r["id"] in ids and r.get("ok")]
@@ -251,6 +318,74 @@ def report(args: argparse.Namespace) -> None:
         Path(args.out).write_text(text + "\n")
 
 
+def guard_verdict(cur: dict, prev: dict | None) -> dict:
+    """每周看护（ADR 0245「看护」）：本周 `report` 的全量（`splits.all`）+ 上周 `guard` 的结果 → 本周结论。
+
+    * `incomplete`：网络 / 额度类失败超过 `MAX_INFRA_SHARE`，不判超线，也不打断连续计数（沿用上周的 `over`）；
+    * `over`：本周没过的判据（编号 + 名字）；
+    * `two_weeks`：本周与上一次完整的一周都没过的判据——非空就该发卡请维护者批准暂停（`pause`）。"""
+    s = cur["splits"]["all"]
+    incomplete = s.get("infra_errors", 0) > MAX_INFRA_SHARE * s["n"]
+    over = [] if incomplete else sorted(k for k, ok in s["pass"].items() if not ok)
+    last = (prev or {}).get("over") or []
+    two = [] if incomplete else [k for k in over if k in last]
+    return {
+        "file": cur.get("file"),
+        "n": s["n"],
+        "incomplete": incomplete,
+        "over": last if incomplete else over,
+        "two_weeks": two,
+        "pause": bool(two),
+        "numbers": {
+            k: s.get(k)
+            for k in ("blocks_used", "fallback", "missing_text", "dropped_ids", "infra_errors")
+        },
+    }
+
+
+def guard(args: argparse.Namespace) -> None:
+    cur = json.loads(Path(args.report).read_text())
+    prev = json.loads(Path(args.prev).read_text()) if args.prev else None
+    text = json.dumps(guard_verdict(cur, prev), ensure_ascii=False, indent=1)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+
+
+def rescore(args: argparse.Namespace) -> None:
+    """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
+    from tavotto.engine import answerblocks as ab
+
+    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    for r in rows:
+        raw = (r.get("raw") or {}).get("answer")
+        if r.get("ok") and isinstance(raw, dict):
+            feats = set((args.features or "").split(","))
+            # 元素表没存：原结果里留下的 gid 都是当时校验过的，就拿它们当合法集合（编造的当时已去掉、记在 dropped 里）
+            old = (r.get("answer") or {}).get("main") or {}
+            gids = {
+                it["gid"] for it in old.get("items") or [] if isinstance(it, dict) and it.get("gid")
+            }
+            answer, md, dropped = ab.clean(
+                raw,
+                colormaps=args.colormaps or None,
+                gids=gids,
+                point="point" in feats,
+                tune="tune" in feats,
+                sketch="sketch" in feats,
+            )
+            dropped = dropped + [
+                d for d in (r.get("dropped") or []) if d.startswith("gid:") and d not in dropped
+            ]
+            r["answer"] = answer
+            r["dropped"] = dropped or None
+            if answer:
+                r["reply"] = md
+    out = Path(args.out or str(args.file).replace(".jsonl", "-rescored.jsonl"))
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    print(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -261,12 +396,32 @@ def main() -> None:
     r.add_argument("--reps", type=int, default=5)
     r.add_argument("--split", choices=("dev", "holdout"))
     r.add_argument("--ids")
+    r.add_argument("--features", help="打开第二期的几件：point,tune,sketch")
+    r.add_argument(
+        "--colormaps",
+        action="store_true",
+        help="打开色带这一种结构块（ai.answer_blocks.colormaps）",
+    )
     r.set_defaults(fn=run)
     p = sub.add_parser("report")
+    rs = sub.add_parser("rescore", help="规整改了之后离线重算（不调模型）")
+    rs.add_argument("file")
+    rs.add_argument("--out")
+    rs.add_argument("--colormaps", action="store_true")
+    rs.add_argument("--features", help="第二期开着的几件：point,tune,sketch")
+    rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
+    p.add_argument("--features", help="按哪几件的判据报告：point,tune,sketch")
     p.add_argument("--out")
     p.set_defaults(fn=report)
+    g = sub.add_parser(
+        "guard", help="每周看护：本周 report + 上周 guard → 连续两周超线的判据（不调模型）"
+    )
+    g.add_argument("report")
+    g.add_argument("--prev", help="上周 guard 的输出")
+    g.add_argument("--out")
+    g.set_defaults(fn=guard)
     a = ap.parse_args()
     a.fn(a)
 

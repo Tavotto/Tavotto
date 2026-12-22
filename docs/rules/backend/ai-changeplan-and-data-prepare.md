@@ -92,7 +92,7 @@ order: 239
 
 - **文件**：`engine/ai_data_prepare.py`（候选、`PrepareAdapter` / `PrepareExecutor`、契约核对 `Checker`、`candidate_table`、`adopt`）、`engine/agent_runner/prepare_tools.py`（工具集，导入即登记进 `TOOLSETS`）。
   `trial.run_python` 多两个参数：`read_allow`（进程内读白名单）与 `tamper`（闭集 `full` 默认 = 实验现状 / `stdlib` 数据准备用：只收窄 `namedtuple` 的 `__defaults__` 赋值与试跑目录内的文件夹打开，gc 与 `__code__` 照拦；没有全关，见模块说明「防篡改的收窄」）；`trial.scratch_dir` 是公开的专用试跑目录。
-- **工具**：`list_dir` / `read_file` / `sample_file`（`source/<标签>` 只读窗口，单次 ≤32 KiB、累计 ≤384 KiB）、`create_file` / `append_file` / `edit_file`（只写 `prepare.py`，复用 `ConvertSession`）、
+- **工具**：`list_dir` / `read_file` / `sample_file`（`source/<标签>` 只读窗口，单次 ≤32 KiB、累计 ≤384 KiB）、`look_table`（ADR 0249：表的结构与 ≤40 行×26 列的格子窗口，`engine/ai_data_layout.py`，按返回字节计进同一个累计上限）、`create_file` / `append_file` / `edit_file`（只写 `prepare.py`，复用 `ConvertSession`）、
   `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。循环在 Flask 进程的工作线程里直接 `loop.run`（同修复会话，ADR 0149；理由是两个回调要在父进程里用 `trial.run_python` 与候选目录的账），没有 IPC、没有 `agent_runner` 子进程这一条跑法；模型写的代码仍只经 `trial.run_python` 的子进程执行。
 - **写入面**：任务契约 `allowed_writes=[]`、`writes_user_files=False`，`run_task` 的放行条件不动；失败 / 取消 / 超限候选与试跑目录都删；`adopt` 之前项目文件夹逐字节不变。
 - **发给模型的内容**：见 `prepare_tools` 模块说明的逐项清单（改它要同步 ADR 0215 与隐私文字）。
@@ -122,8 +122,19 @@ order: 239
   留在 `meta.json` 的 `suggested`，只读入口 `candidate_roles(sid)`。**不进 `cand.checked`、不进任务历史**；收不收都不改变任务结论；重新 `check` 后作废。只是出图的默认值，用户的选择优先。
 - **界面语言（ADR 0215 修订 2026-12-11）**：`start` / `continue` 的 body 可带 `locale`（`normalize_language` 取语言部分、闭集 `zh` / `en`，认不出 = 没有），存在 `PrepareJob.language`，经 `PrepareHooks.language` / `no_request` 进首条消息的一行 `Interface language: …`（三种首条消息都带；CLI 路径复用 `first_message`）。外发内容只多这个语言代码，`prepare_tools` 模块文档的「发给模型的内容」列表同步写明；隐私界面文字不改。看护 `tests/test_ai_data_prepare_language.py`。
 - **要求清单与自报（ADR 0243 §二 3–7，第一期 PR 7，`engine/planchecklist.py`）**：助手来源、没选中元素的脚本方案，首次执行时本地从用户原话识别清单（`fontuniform.requirement_parts`：统一字号 / 统一字体 / 其余整句一项 `other`，不另起模型调用），五种状态 `verified / reported_done / pending / blocked / unknown`，随方案存 `requirements`（随 `GET` 给前端，本期不显示）。字号 / 字体以本地为准：在**脚本自己的 manifest**（不套用户 override）上核，齐 = verified、不齐 = pending，自报只记 `claim`；脚本齐而 override 预览不齐记 `masked`、不催。自报只在**清单驱动的接力轮**请求（固定文字 `LEFTOVER_HEADER` / `REPORT_HEADER`）、只在请求过的轮次解析；缺失 / 损坏 / 截断 / 少报 / 前后矛盾 → `unknown`，清单项只由本地建、自报不能删项。正常结束但仍有 `pending`（本地不达标，或自报「未做」）才在预算内接力；`unknown` 不接力；核对没有比上一轮接力改善就停。额度 / 轮数 / 截断类接力的提示词与行为不变。看护 `tests/test_changeplan_checklist.py`。
+- **结构块暂停（ADR 0245「看护」，12-21）**：每周看护同一条判据连续两周没过、维护者在 Desk 批准后，内置 AI 网关在改图任务（`figure_edit`）回包里下发 `"answer_blocks": "off"`（只认字面 `"off"`），
+  `hosted_ai.answer_blocks_paused()` 记最近一次成功开的改图任务给的值（别的任务类型、开任务失败都不改它；进程刚启动 = 不暂停）。`_change_plan_compute` 在这次提问走内置 AI（`changeplan.uses_hosted`，不联网）时不带结构块规则；
+  自填 Key / 订阅连接不受影响，用户的 `ai.answer_blocks.enabled` 不动。看护：`tests/test_changeplan_endpoints.py`（`gateway_pause`）、`tests/test_changeplan_relay_route.py`、`tests/test_request_spend_cap.py`、`tests/test_answer_blocks_guard.py`。
 - **「改脚本来做」也先出方案卡（ADR 0243 §七 28–29，第一期第 11 项）**：自动接力是否打开 = `hosted_ai.relay_open()`（网关最近一次给改图任务 `figure_edit` 的 `request_budget_micro` > 0；别的任务类型、开任务失败都不改它；进程刚启动还没开过任务 = 关），
   `GET /api/change-plans/relay?connection=<id>` 再核该连接是内置 AI（自填 Key / 订阅连接、解析不了、没带连接一律 `open: false`；只读本进程记录、不联网）。前端在**发送 / 点击那一刻**问它（`changePlanStore.relayOpenNow`，方案卡开关关着时根本不问）：
   打开时，额度失败卡的「改脚本来做」（`runScript(key, {legacyOnly, unlessRelay})`）、失败后的「重试」（`pinned`）、超过 2000 字的指令（脚本方案收到 `MAX_SCRIPT_INSTRUCTION_CHARS` = 8000 字，与追加消息合并时旧话的截断长度一致）改走 `mode: "script"` 脚本方案，点「应用」才写；
-  没打开 = 与改动前逐字节一致（直写）。**不收口**：带参考图（脚本方案没有附件通道，`materialize` 还会把暂存文件移走，接力第二轮就没了）、脚本方案被后端拒绝后的自动落回（`legacyOnly` 不带 `unlessRelay`，防循环）、native / 不可编辑 / 连接用不了（没有方案路线）、超过 8000 字、自填连接。
+  没打开 = 与改动前逐字节一致（直写）。**不收口**：脚本方案被后端拒绝后的自动落回（`legacyOnly` 不带 `unlessRelay`，防循环）、native / 不可编辑 / 连接用不了（没有方案路线）、超过 8000 字、自填连接。
   看护：`tests/test_changeplan_relay_route.py`、`web/src/store/changePlanRelayRoute.test.ts`、`web/src/components/ai/assistantPlanSend.test.tsx`（接力段）、`web/src/lib/assistantPlanRoute.test.ts`。
+  **带参考图（ADR 0243 §七 28，第一期 PR11 遗留，已收口）**：接力打开时带图请求直接出脚本方案（`assistantUsesPlan(route, {relay: true})` 放开 `hasRefs`；不先发图内方案——它读不到图），接力关 / 开关关 / 自填连接 = 直写不变。
+  `POST /api/change-plans`（只认助手来源 + `mode: "script"`，其余 400 `invalid_change_plan`）收 `attachments`（与 `/api/ai/run` 同一套：`valid_ids` 去重、至多 `MAX_FILES`，暂存里找不到的静默跳过）或 `attachments_from`（同项目上一份方案 id，两者不同时给）；
+  `/supersede` 也收 `attachments`（追加里新附的，总数仍不超上限）。**存放**：方案受理后首轮把暂存文件**移**进 `cache/change_plan_attachments/<项目>/<方案 id>/`（`changeplan.attach_*`；不在 `plan_dir` 里——它整体改名落盘；不在候选目录、不在用户项目里），
+  每个方案 / 每一版 / 每一代各一份：批注重改与「继续完成」从上一版目录**复制**、追加从旧一代目录复制（旧一代以 `change_plan_superseded` 收尾时删自己的）、`attachments_from` 复制来源方案的；旧方案没有目录 = 没附图，读回 / 重改都不报错。
+  **取用**：`_agent_once` 每一轮把该目录里的文件列表以 `attachment_files` 交给 `ai_bridge.run`（不附 = 不传这个参数，与改动前逐字节相同），桥用 `ai_attachments.place` **复制**进这一次候选的 `_attachments/`（提交前检查本来就排除它；Agent 改的是复制品，原件不动）——所以接力各轮、追加、重改拿到的恒是同一组文件，外发范围 = 用户这次附的那几张。
+  **清理**：`discard`、`sweep`（与方案同寿命 `PLAN_TTL_S`，每项目至多 `2 × MAX_PLANS_PER_PROJECT` 份）、`cancel_project` 都删它；失败的任务目录留到放弃 / 过期（「重新生成」要按 `attachments_from` 复制，前端先发新的、再放弃旧的）。
+  前端：卡上只记 `request.refs`，暂存 id 受理后清掉；「重新生成」/ 失败卡转脚本方案带 `attachmentsFrom`；带图的卡落回直接改脚本时（受理后被判不适用 / 接力关时失败卡的直写退路）`runScript` 先调 `POST /api/change-plans/<id>/restage-attachments`（把方案目录里的图**复制**回暂存区、回暂存元数据，原件不动；没有附件回空列表、不认识的方案 `change_plan_unknown`），拿新暂存 id 再照常直写；这一步失败才留失败卡。缩略图用对话里同一个 `AttachmentBubble`，画在方案卡**外面**用户气泡下方（只在本页发起的那一轮有）。
+  看护：`tests/test_changeplan_script_attachments.py`、`web/src/store/changePlanRelayRoute.test.ts`（带参考图段）、`web/src/components/ai/assistantPlanSend.test.tsx`（接力段）、`web/src/lib/assistantPlanRoute.test.ts`。
