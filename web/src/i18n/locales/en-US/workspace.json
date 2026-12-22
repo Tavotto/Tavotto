@@ -2161,7 +2161,8 @@
         "network": "Can't reach the AI service; try again later",
         "refused": "The AI service refused this request",
         "other": "The AI couldn't fix it this time"
-      }
+      },
+      "otherPage": "This repair was started in another browser. Confirm it there, or stop it and start again."
     },
     "inputs": {
       "title": "Captured inputs",

@@ -2217,7 +2217,8 @@
         "network": "Não é possível acessar o serviço de IA. Tente novamente mais tarde",
         "refused": "O serviço de IA recusou esta solicitação",
         "other": "A IA não conseguiu corrigir desta vez"
-      }
+      },
+      "otherPage": "Este reparo foi iniciado em outro navegador. Confirme lá ou pare e comece de novo."
     },
     "inputs": {
       "title": "Entradas capturadas",

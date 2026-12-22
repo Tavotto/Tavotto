@@ -38,6 +38,12 @@
       "reason": "导出本身已成功，只是「在文件夹中显示」没打开；句子把完整路径写出来了，用户自己去找即可。导出完成回执的「查看文件」失败时同理（2026-12-15）。"
     },
     {
+      "file": "store/aiFixStore.ts",
+      "key": "prep.aiFix.otherPage",
+      "count": 1,
+      "reason": "确认卡属于另一个浏览器里发起的修复，本页没有能代做的事：句子给了两条路（回那边确认 / 停止后重新发起），停止按钮就在卡上。"
+    },
+    {
       "file": "store/packageActions.ts",
       "key": "export.revealFailed",
       "count": 1,

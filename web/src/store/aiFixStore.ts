@@ -32,6 +32,7 @@ import {
   type AiFixCard,
   type AiFixState,
 } from '@/lib/api'
+import { msg } from '@/i18n'
 import { hostedFailureOfFix, hostedFallbackOfFix, type HostedFallback } from '@/lib/hostedAi'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { onCurrentProjectChange } from '@/lib/session'
@@ -340,7 +341,11 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       put(key, (x) => ({ ...x, answering: true }))
       try {
         await answerAiFix(fixId, { card_id: card.id, answer, ...(text ? { text } : {}) }, e.pj)
-      } catch {
+      } catch (err) {
+        // 别的浏览器登录发起的修复：卡片不会变，不说一句就成了点了没反应
+        if (err instanceof ApiError && err.body.code === 'fix_confirm_other_page') {
+          useUiStore.getState().setStatus(msg('prep.aiFix.otherPage', undefined, 'workspace'), 'error')
+        }
         /* 卡片已过期 / 回答被拒：下面的重读会把真实状态摆出来 */
       }
       put(key, (x) => ({ ...x, answering: false }))

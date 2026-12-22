@@ -113,6 +113,9 @@ class SessionState:
         # nonce → 过期时刻（None = 启动 nonce 不过期：窗口/浏览器可能起得慢）
         self._pending: dict[str, float | None] = {nonce: None}
         self._tokens: list[str] = []
+        #: 会话 token → 登录标识。同一浏览器续签（兑换时还带着有效的旧 cookie）沿用旧标识；凭空换来的是新标识。
+        #: 确认卡按它认「是不是发起任务的那个浏览器」（`app._card_login`）
+        self._logins: dict[str, str] = {}
         self._lock = threading.Lock()
         self.port: int | None = None
         # 只读交接状态 token：与 nonce / api_secret 无关的独立随机值，只对 HANDOFF_STATUS_PATH 有效。
@@ -122,10 +125,12 @@ class SessionState:
         self.api_secret = api_secret
         self.persistent_cookie = persistent_cookie
 
-    def redeem(self, submitted: str) -> str | None:
+    def redeem(self, submitted: str, previous: str | None = None) -> str | None:
         """核对并作废 nonce，签发会话 token；错误的猜测不作废任何 nonce
         （否则任何本地进程都能抢在真页面前面用错误 nonce 把应用 DoS 掉；
-        256 位随机值也没有可行的爆破空间）。"""
+        256 位随机值也没有可行的爆破空间）。
+
+        `previous` 是兑换请求自带的旧 cookie：仍有效时新 token 续用它的登录标识。"""
         with self._lock:
             self._prune_locked()
             if not submitted:
@@ -139,7 +144,11 @@ class SessionState:
                 return None
             del self._pending[matched]
             token = _secrets.token_urlsafe(32)
+            login = self._login_locked(previous) or _secrets.token_urlsafe(16)
             self._tokens.append(token)
+            self._logins[token] = login
+            for evicted in self._tokens[:-_MAX_TOKENS]:
+                del self._logins[evicted]
             del self._tokens[:-_MAX_TOKENS]
             return token
 
@@ -158,6 +167,16 @@ class SessionState:
             return False
         with self._lock:
             return any(hmac.compare_digest(t, token) for t in self._tokens)
+
+    def login_of(self, token: str | None) -> str | None:
+        """这枚会话 cookie 属于哪个浏览器登录；无效 → None。"""
+        with self._lock:
+            return self._login_locked(token)
+
+    def _login_locked(self, token: str | None) -> str | None:
+        if not token:
+            return None
+        return next((v for t, v in self._logins.items() if hmac.compare_digest(t, token)), None)
 
     def valid_api_secret(self, submitted: str | None) -> bool:
         return (
@@ -188,7 +207,9 @@ def install(flask_app) -> None:
         if state is None:
             return jsonify({"error": "会话认证未启用", "code": "no_session_mode"}), 404
         body = request.get_json(force=True, silent=True) or {}
-        token = state.redeem(str(body.get("nonce") or ""))
+        token = state.redeem(
+            str(body.get("nonce") or ""), previous=request.cookies.get(COOKIE_NAME)
+        )
         if token is None:
             return jsonify({"error": "启动凭据无效或已使用", "code": "bad_nonce"}), 403
         resp = jsonify({"ok": True})

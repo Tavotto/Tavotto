@@ -21945,6 +21945,7 @@ def api_ai_fix():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=body["session_id"],
             script=script,
@@ -22082,6 +22083,7 @@ def api_ai_fix_r():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=f"r:{script}",
             script=script,
@@ -22134,6 +22136,9 @@ def api_ai_fix_answer(fix_id):
     if not isinstance(body, dict):
         abort(400)
     try:
+        owner = engine_fixsession.SESSIONS.owner_of(fix_id, current_ctx().id)
+        if not _card_answer_allowed(owner, refusal=body.get("answer") in ("no", "skip")):
+            raise engine_fixsession.FixError("fix_confirm_other_page", 403)
         out = engine_fixsession.SESSIONS.answer(
             fix_id, current_ctx().id, body.get("card_id"), body.get("answer"), body.get("text")
         )
@@ -23887,6 +23892,24 @@ def _page_authenticated() -> bool:
     if request.headers.get(engine_session_client.AUTH_HEADER):
         return False
     return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+
+
+def _card_login() -> str | None:
+    """这个请求能代表哪个浏览器登录去回答确认卡；不能代表任何一个 → None（本机凭据头、没有有效 cookie）。
+    没有会话认证（测试 / `--insecure-no-auth`）时一律是 ""：那里本来就没有可区分的身份。发起任务时记下它，回答时比。"""
+    state = app.config.get(security.STATE_KEY)
+    if state is None:
+        return ""
+    if not _page_authenticated():
+        return None
+    return state.login_of(request.cookies.get(security.COOKIE_NAME))
+
+
+def _card_answer_allowed(owner: str | None, *, refusal: bool) -> bool:
+    """确认卡能不能由这个请求回答（ADR 0008 修订 2026-12-22）。拒绝 / 跳过任何页面登录都行（换了浏览器的人有出路）；
+    其余回答只认发起任务的那个登录。"""
+    login = _card_login()
+    return login is not None and (refusal or login == owner)
 
 
 def _launch_session_attempt(ctx: "ProjectCtx", plan, on_done=None) -> None:
