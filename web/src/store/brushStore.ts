@@ -124,7 +124,21 @@ function untilReadable(id: string, alive: () => boolean): Promise<boolean> {
   })
 }
 
-const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/**
+ * 这张图此刻的样子与它的精确元素表；读不到、换了文档、按了 Esc = null。
+ * 出图后同步器会在下一轮写回原生图幅（pt 换算随之变），所以要隔一轮没再变才算数。
+ */
+async function readFigure(id: string, alive: () => boolean): Promise<{ panel: PanelObject; manifest: Manifest } | null> {
+  while (await untilReadable(id, alive)) {
+    const before = panelOf(id)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    if (!alive()) return null
+    const panel = panelOf(id)
+    const manifest = panel && exactPanelManifest(useRenderStore.getState(), panel)
+    if (panel && manifest && panel === before) return { panel, manifest }
+  }
+  return null
+}
 
 const CUT_RULE = 'element-outside-figure'
 const cutOf = (m: Manifest): string[] => m.elements.filter((e) => elementOverflow(e, m)).map((e) => e.gid)
@@ -136,24 +150,25 @@ const cutOf = (m: Manifest): string[] => m.elements.filter((e) => elementOverflo
 async function fitAfter(panelId: string, before: Manifest, alive: () => boolean): Promise<BrushFit> {
   const label = useDocumentStore.getState().past.at(-1)?.label
   const none = { moved: false, cut: 0 }
-  if (!(await untilReadable(panelId, alive))) return none
-  const sent = panelOf(panelId)
-  const m = sent && exactPanelManifest(useRenderStore.getState(), sent)
-  if (!sent || !m) return none
+  const read = await readFigure(panelId, alive)
+  if (!read) return none
+  const sent = read.panel
   const old = new Set(cutOf(before))
-  const cut = cutOf(m).filter((gid) => !old.has(gid))
+  const cut = cutOf(read.manifest).filter((gid) => !old.has(gid))
   if (!cut.length) return none
-  const left = { moved: false, cut: cut.length }
-  if (!sent.script || isNativePanel(sent)) return left
+  if (!sent.script || isNativePanel(sent)) return { moved: false, cut: cut.length }
   const spec = currentSpec()
   const res = await engineSpecfix(sent.fileId, sent.overrides, panelScale(sent), spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
   const now = panelOf(panelId)
   const same = alive() && now === sent
-  const fixed = res?.ok ? cut.length - res.skipped.length : 0
+  // 后端重画后量出来在容差内（两边的文字框差零点几毫米）：没有真的裁掉，不算
+  const real = cut.length - (res?.skipped.filter((x) => x.reason === 'not_found').length ?? 0)
+  const stuck = res?.skipped.filter((x) => x.reason !== 'not_found').length ?? 0
+  const fixed = res?.ok ? real - stuck : 0
   if (!res || !same || fixed <= 0) {
     // 后端的热态可能停在候选上：按此刻的样子重放
     if (now && alive()) requestRender(now, true)
-    return left
+    return { moved: false, cut: real }
   }
   const write = (d: FigureDocument) => {
     const o = d.objects.find((x) => x.id === panelId)
@@ -165,7 +180,7 @@ async function fitAfter(panelId: string, before: Manifest, alive: () => boolean)
   if (!last || !label || last.label !== label || !doc.amendLast(last, write)) doc.commit(label ?? msg('history.styleBrush', { name: '' }, 'workspace'), write)
   const after = panelOf(panelId)
   if (after) requestRender(after, true)
-  return { moved: true, cut: cut.length - fixed }
+  return { moved: true, cut: stuck }
 }
 
 /** 点了一张图：等到能读，算好，写成一条历史 */
@@ -187,21 +202,15 @@ export async function applyBrushTo(panelId: string): Promise<void> {
   let outcome: BrushOutcome = { kind: 'failed', name }
   try {
     const kernel = await loadStyleops()
-    // 第一次出图后同步器会在下一轮写回原生图幅，页面 pt 的换算随之变：等一轮再读一次
-    while (kernel && (await untilReadable(panelId, alive))) {
-      const before = panelOf(panelId)
-      await turn()
-      if (!alive()) break
-      const now = panelOf(panelId)
-      const m = now && exactPanelManifest(useRenderStore.getState(), now)
-      if (!now || !m || now !== before) continue
+    const read = kernel && (await readFigure(panelId, alive))
+    if (kernel && read) {
       // 从这里到写完没有 await：算的依据就是写的那一版
-      const plan = planBrush(kernel, brush.items, now, m)
+      const plan = planBrush(kernel, brush.items, read.panel, read.manifest)
       if (plan && setOverrides(panelId, msg('history.styleBrush', { name: brush.name }, 'workspace'), plan.patches)) {
         const count = plan.patches.length
-        outcome = { kind: 'done', name, count, plan, fit: count ? await fitAfter(panelId, m, alive) : { moved: false, cut: 0 } }
+        const fit = count ? await fitAfter(panelId, read.manifest, alive) : { moved: false, cut: 0 }
+        outcome = { kind: 'done', name, count, plan, fit }
       }
-      break
     }
   } finally {
     // 取消时已经清过 `waiting`，里面若有同一张图是后来新点的；换了文档就不在新文档里报旧文档的结果

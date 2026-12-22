@@ -208,6 +208,11 @@ describe('套用后文字被挤出图幅', () => {
     expect(outcomeText(s().outcome!)).toContain('1 处文字超出图幅')
   })
 
+  it('后端重画后量出来在容差内：没有真的裁掉，不提示', async () => {
+    await cut(() => ({ ok: false, skipped: [{ rule: 'element-outside-figure', gid: 'l', reason: 'not_found' }] }))
+    expect(s().outcome).toMatchObject({ fit: { moved: false, cut: 0 } })
+  })
+
   it('等结果时用户又改了图：不写旧结果', async () => {
     let go!: () => void
     await cut(() => new Promise((ok) => { go = () => ok({}) }))
@@ -215,6 +220,21 @@ describe('套用后文字被挤出图幅', () => {
     go()
     await settle()
     expect(overrides('a').map((o) => o.prop)).toEqual(['linewidth', 'alpha'])
+  })
+
+  it('新图回来的同一刻派生写回又改了图：等稳定了再量，不当成没有裁切', async () => {
+    specfix.mockImplementationOnce(async (_f, patches: PanelOverride[]) => ({ ok: true, skipped: [], patches: [...patches, MARGIN] }))
+    await click('a')
+    await reply()
+    const stop = useRenderStore.subscribe(() => {
+      stop()
+      queueMicrotask(() => useDocumentStore.getState().silent((d) => { (d.objects.find((o) => o.id === 'a') as PanelObject).overrides.push({ gid: 'l', prop: 'alpha', value: 0.9 }) }))
+    })
+    await reply(0, -0.1)
+    await vi.advanceTimersByTimeAsync(1000)
+    while (calls.length) await reply(0, -0.1)
+    expect(specfix).toHaveBeenCalledTimes(1)
+    expect(s().outcome).toMatchObject({ fit: { moved: true, cut: 0 } })
   })
 
   it('套用前就在外面的不算这次的，不动边距', async () => {

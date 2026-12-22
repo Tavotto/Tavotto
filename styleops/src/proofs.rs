@@ -90,6 +90,23 @@ fn after<const N: usize>(cells: &[Cell; N], out: &[u32; N]) -> [Cell; N] {
     next
 }
 
+/// 内核对值与名字只比相等、对次序只比先后，从不做算术（色位例外：同一项里相减，8 个够覆盖 3 处）。
+/// 3 处 + 2 色 + 2 项里最多 7 个不同的号，取 8 个就含全部相等关系；公式小一个数量级。
+/// 「任何输入都不崩溃」与两条「不合并」仍是全值域
+fn small(v: u32) -> bool {
+    v < 8 || v == NONE
+}
+
+fn small_cells(cells: &[Cell; 3]) {
+    for c in cells {
+        kani::assume(small(c.key) && small(c.elem) && small(c.name) && small(c.slot) && c.now < 8);
+    }
+}
+
+fn small_item(it: &Item) {
+    kani::assume(small(it.key) && small(it.name) && small(it.index) && it.start < 4 && it.len < 4);
+}
+
 /// 不崩溃、不越界、不溢出：**任何**输入都行，合不合约定都一样
 #[kani::proof]
 #[kani::solver(kissat)]
@@ -145,6 +162,9 @@ fn only_listed_items_are_written() {
     let colors: [u32; 2] = kani::any();
     let deny = [(0u32, kani::any())];
     let cells = any_cells();
+    small_cells(&cells);
+    small_item(&item);
+    kani::assume(colors[0] < 8 && colors[1] < 8 && deny[0].1 < 4);
     let r = run(&[item], &colors, &cells, &deny);
     if r.ok {
         let i: usize = kani::any();
@@ -169,6 +189,9 @@ fn values_are_never_invented() {
     let item = any_item();
     let colors: [u32; 2] = kani::any();
     let cells = any_cells();
+    small_cells(&cells);
+    small_item(&item);
+    kani::assume(colors[0] < 8 && colors[1] < 8);
     let r = run(&[item], &colors, &cells, &[]);
     if r.ok {
         let i: usize = kani::any();
@@ -215,6 +238,10 @@ fn any_two_items_twice_change_nothing_more() {
     let deny = [(kani::any(), kani::any())];
     let c = one_kind();
     let cells = [c[0], c[1], c[2]];
+    small_cells(&cells);
+    small_item(&items[0]);
+    small_item(&items[1]);
+    kani::assume(colors[0] < 8 && colors[1] < 8 && deny[0].0 < 3 && deny[0].1 < 4);
     let r = run(&items, &colors, &cells, &deny);
     if r.ok {
         let next = after(&cells, &r.out);
