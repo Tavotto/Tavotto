@@ -240,7 +240,17 @@ def test_steps_and_looks():
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
     off = {
-        k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews", "relations")
+        k: False
+        for k in (
+            "vision",
+            "fit",
+            "journals",
+            "steps",
+            "looks",
+            "previews",
+            "relations",
+            "tune_live",
+        )
     }
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
@@ -252,6 +262,7 @@ def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
             "ai": {
                 "answer_blocks": {
                     **{k: True for k in ("vision", "fit", "journals", "steps", "looks")},
+                    "tune_live": False,
                     "relations": False,  # 它按批准的写法改前文一处（不另给按钮），另有自己的测试
                 }
             }
