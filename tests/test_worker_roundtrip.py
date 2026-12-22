@@ -11,6 +11,7 @@
 import json
 import math
 import os
+import re
 import subprocess
 import threading
 import time
@@ -2880,6 +2881,68 @@ def test_workerd_timeout_kills_and_rebuilds(tmp_path, monkeypatch):
     finally:
         pool.shutdown_all(figures_dir=str(figs), wait=True)
         workerd_client.reset_client()
+
+
+@needs_workerd
+@pytest.mark.parametrize("stale_op", ["draw", "close"])
+def test_workerd_restart_never_routes_an_old_handle_into_another_project(
+    workerd_figs, tmp_path, stale_op
+):
+    """workerd 崩溃重启后，**先恢复的是另一个项目**：旧句柄绝不能落进它的会话。
+
+    两个项目有同名的图时，会话号一旦被新进程重用，A 的渲染与导出就静默变成 B 的图、
+    A 的强关会杀掉 B 的会话，全程没有任何报错。
+    """
+    from tavotto.engine import workerd_client
+
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "paper_style.py").write_text(PAPER_STYLE_STUB, encoding="utf-8")
+    assert "Original Title" in FIG_SCRIPT
+    (other / "fig_test.py").write_text(
+        FIG_SCRIPT.replace("Original Title", "Other Project"), encoding="utf-8"
+    )
+
+    def titles(resp):
+        text = json.dumps(resp["manifest"], ensure_ascii=False)
+        return {t for t in ("Original Title", "Other Project") if t in text}
+
+    try:
+        a = pool.get("fig_test.py", str(workerd_figs), "main")
+        a.ensure_built()
+        b = pool.get("fig_test.py", str(other), "main")
+        b.ensure_built()
+        assert isinstance(a, pool.WorkerdWorker) and isinstance(b, pool.WorkerdWorker)
+        assert titles(a.override("TestFig_a", [])) == {"Original Title"}
+        before = tmp_path / "before.svg"
+        a.export("TestFig_a", [], str(before), fmt="svg", dpi=100)
+
+        proc = workerd_client.client()._proc
+        proc.kill()
+        proc.wait(timeout=10)
+
+        assert titles(b.override("TestFig_a", [])) == {"Other Project"}
+        b_sid, b_pid = b._session_id, b.child_pid
+        if stale_op == "draw":
+            after = tmp_path / "after.svg"
+            a.export("TestFig_a", [], str(after), fmt="svg", dpi=100)
+            foreign = tmp_path / "foreign.svg"
+            b.export("TestFig_a", [], str(foreign), fmt="svg", dpi=100)
+            assert _svg_ink(after) == _svg_ink(before)
+            assert _svg_ink(after) != _svg_ink(foreign)
+            assert titles(a.override("TestFig_a", [])) == {"Original Title"}
+        else:
+            a.force_kill()
+        # B 没被 A 的旧句柄碰过：仍是同一条会话、同一个子进程
+        assert titles(b.override("TestFig_a", [])) == {"Other Project"}
+        assert (b._session_id, b.child_pid) == (b_sid, b_pid)
+    finally:
+        pool.shutdown_all(figures_dir=str(other), wait=True)
+
+
+def _svg_ink(path: Path) -> list[str]:
+    """SVG 里全部路径数据与变换：不含日期、随机 id 这类每次都变的东西。"""
+    return re.findall(r'\s(?:d|transform)="([^"]+)"', path.read_text(encoding="utf-8"))
 
 
 # ================== 写回事务全链路（真 matplotlib + Flask） ==================

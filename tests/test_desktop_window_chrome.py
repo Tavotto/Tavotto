@@ -48,7 +48,9 @@ WINDOW_CONTROL_PERMISSIONS = {
     "core:window:allow-close",
 }
 CHROME_COMMANDS = {"allow-show-app-menu"}
-SHELL_PAGES = (TAURI / "shell" / "splash.html", TAURI / "shell" / "error.html")
+SHELL_PAGES = tuple(
+    TAURI / "shell" / name for name in ("splash.html", "error.html", "page-failed.html")
+)
 
 
 def _rust_const(src: str, name: str) -> str:

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -453,3 +454,118 @@ def canvas_spec(
         "texts": texts,
         "objects": objects,
     }
+
+
+# ---------------------------------------------------------------- 整页预检回包（插件与内置助手同一份）
+
+#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
+RENDER_FAILURES = ("open_failed", "export_failed")
+
+
+def skipped_checks(canvas: dict) -> list[str]:
+    """整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据"""
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
+    texts = [o for o in objs if o.get("type") == "text"]
+    skipped = []
+    if any(o.get("textFormat") == "latex" for o in texts):
+        skipped.append("math_typeset")  # 公式能不能排出来
+    if any(o.get("sourceFont") for o in texts):
+        skipped.append("source_font")  # 原图字体在本机是否可用
+    return skipped
+
+
+def preflight_report(
+    state: Any,
+    profile: dict,
+    *,
+    stamp: dict,
+    amend: Callable[[list[dict]], None],
+    object_label: Callable[[dict], str],
+    blocking_note: str,
+) -> dict:
+    """整页预检回包：画布 spec → `preflight.run`（问题面板同一份判据）+ 调用方补的检查项（`amend`，如这次导出的 dpi）。
+
+    `state` 带 `layout / canvas / revision / plans / manifests / opened`。`object_label` / `blocking_note` 是调用方给模型看的措辞。"""
+    render_errors = {
+        p.id: p.why for p in state.plans if p.how == "refused" and p.why in RENDER_FAILURES
+    }
+    spec = canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
+    issues = run_canvas_preflight(spec, profile)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
+    amend(issues)
+    summary = preflight.summarize(issues)
+    out = {
+        "ok": True,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "profile": stamp,
+        "page_mm": spec["page"],
+        "panels": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "source": p.how,
+                **({"why": p.why} if p.why else {}),
+                "verified": state.manifests.get(p.id) is not None
+                or (p.how == "static" and p.kind == "raster"),
+            }
+            for p in state.plans
+        ],
+        "errors": summary["errors"],
+        "warnings": summary["warnings"],
+        "not_verifiable": summary["not_verifiable"],
+        "suggestions": summary["suggestions"],
+        "counts": summary["counts"],
+        "blocking": summary["blocking"],
+        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
+        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
+        "skipped_checks": skipped_checks(state.canvas),
+        "opened_sessions": state.opened,
+    }
+    if profile.get("journal_ref"):
+        out["journal_ref"] = profile["journal_ref"]
+    out["report"] = format_preflight(out, issues, blocking_note)
+    return out
+
+
+def format_preflight(out: dict, issues: list[dict], blocking_note: str) -> str:
+    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
+    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
+    if not issues:
+        lines.append("✓ 全部通过")
+    label = {
+        "error": "✗ 阻断",
+        "warn": "! 警告",
+        "not_verifiable": "? 无法核验",
+        "suggestion": "· 建议",
+    }
+    for level in ("error", "warn", "not_verifiable", "suggestion"):
+        group = [i for i in issues if i["severity"] == level]
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"{label[level]}（{len(group)}）")
+        for issue in group:
+            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
+            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
+    if out["skipped_checks"]:
+        lines.append("")
+        lines.append(
+            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
+        )
+    if out["blocking"]:
+        lines.append("")
+        lines.append(blocking_note)
+    return "\n".join(lines)

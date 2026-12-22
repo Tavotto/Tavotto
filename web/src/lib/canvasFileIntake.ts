@@ -11,15 +11,20 @@
 import { literal, msg, type UiMessage } from '@/i18n'
 import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, type ImportedAsset } from '@/lib/api'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
-import { currentProjectId } from '@/lib/session'
+import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
+import { SCHEMA_PROJECT } from '@/types/document'
 import { foreignLanguageOf } from '@/lib/foreignScript'
 import { isNotebookName, isScriptName } from '@/lib/scriptImport'
 import { useAssetStore } from '@/store/assetStore'
-import { runDiscreteAction } from '@/store/gestureCoordinator'
+import { finishActiveGesture, runDiscreteAction } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { chooseOriginPage, originPreviewSlice } from '@/store/originPagePicker'
+import { showOriginPageReference } from '@/store/originPageReference'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { deferUserEntry, takeDeferredEntryOutcome } from '@/store/documentRestore'
+import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 import { useUiStore, type StatusAction } from '@/store/uiStore'
-import { addPanelToCanvas } from '@/store/workspace'
+import { addPanelToCanvas, openFastEdit } from '@/store/workspace'
 
 /** 一个文件在画布上该怎么接 */
 export type IntakeKind =
@@ -49,6 +54,7 @@ const extOf = (name: string) => {
 
 export function intakeKindOf(file: { name: string; type?: string }): IntakeKind {
   const ext = extOf(file.name)
+  if (ext === '.opju') return 'asset'
   if ((ASSET_EXTENSIONS as readonly string[]).includes(ext)) return 'asset'
   if (isScriptName(file.name)) return 'script'
   if (isNotebookName(file.name)) return 'notebook'
@@ -140,25 +146,53 @@ export interface IntakeProblem {
   /** 后端 / 网络说的原因（已是描述符）；没有 = 类型本身接不住 */
   reason?: UiMessage
   image?: boolean
+  action?: StatusAction
 }
 
-/** 把本批所有「没成」的汇成**一句**说出去（带主按钮）；没有问题什么都不做，返回 false */
-export function reportProblems(problems: readonly IntakeProblem[]): boolean {
+const combined = (first: UiMessage, next: UiMessage) =>
+  msg('canvasDrop.combinedNotices', { first, next }, 'workspace')
+
+/** 保留失败操作的主按钮，也别漏掉同批已放上画布的图页警告。 */
+export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMessage): boolean {
   if (!problems.length) return false
-  const action = feedbackAction()
-  if (problems.length > 1) {
-    sayDrop('importFailedMany', { count: problems.length }, 'error', action)
-    return true
-  }
   const [p] = problems
-  if (p.reason) sayDrop('importFailed', { name: p.name, reason: p.reason }, 'error', action)
-  else sayDrop(p.image ? 'unsupportedImage' : 'unsupportedType', { name: p.name }, 'error', action)
+  const many = problems.length > 1
+  const error = many
+    ? msg('canvasDrop.importFailedMany', { count: problems.length }, 'workspace')
+    : p.reason
+      ? msg('canvasDrop.importFailed', { name: p.name, reason: p.reason }, 'workspace')
+      : msg(p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType', { name: p.name }, 'workspace')
+  const action = (!many && p.reason && p.action) || feedbackAction()
+  useUiStore.getState().setStatus(notice ? combined(error, notice) : error, 'error', action ? { action } : undefined)
   return true
 }
 
 /* ------------------------------ 图片上传并放置 ------------------------------ */
 
-export interface PlaceResult {
+// In display order.
+const originNotices = [
+  ['axis_break', 'axisBreaks', 'originAxisBreaks'],
+  ['calendar_ticks', 'numericDateAxes', 'originNumericDateAxes'],
+  ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
+  ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
+  ['stack_labels', 'stackLabels', 'originStackLabels'],
+  ['unresolved_caption', 'unresolvedCaptions', 'originUnresolvedCaptions'],
+  ['text_appearance', 'approximateTextStyles', 'originTextAppearance'],
+  ['unresolved_table', 'unresolvedTables', 'originUnresolvedTables'],
+  ['table_appearance', 'approximateTableStyles', 'originTableAppearance'],
+  ['caption_defaults', 'captionDefaults', 'originCaptionDefaults'],
+  ['box_layout', 'approximateBoxLayouts', 'originBoxLayout'],
+  ['bar_width', 'estimatedBarWidths', 'originEstimatedBarWidth'],
+  ['bar_map_appearance', 'approximateBarMaps', 'originBarMapAppearance'],
+  ['axis_format', 'axisFormatDefaults', 'originAxisFormatDefaults'],
+  ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
+  ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
+  ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
+] as const
+
+type OriginNotices = Partial<Record<(typeof originNotices)[number][1], string[]>>
+
+export interface PlaceResult extends OriginNotices {
   /** 放上画布（或排进恢复门队列）的素材名 */
   placed: string[]
   problems: IntakeProblem[]
@@ -168,6 +202,81 @@ export interface PlaceResult {
 
 export const reasonOf = (e: unknown): UiMessage =>
   e instanceof ApiError || (e instanceof Error && e.message) ? backendErrorMsg(e) : literal(String(e))
+
+type IntakeAsset = { name: string; asset: ImportedAsset; separateCanvas?: boolean }
+
+async function importWithOriginSelection(file: File, name: string, project: string, moved: () => boolean, problems: IntakeProblem[]) {
+  let digest: string | undefined
+  const epoch = captureProjectEpoch()
+  function recordFailure(error: unknown, displayName: string, selectedPage?: string) {
+    const params = error instanceof ApiError && error.body.code === 'origin_import_unsupported' ? error.body.params : undefined
+    const { page, preview } = (params ?? {}) as Record<string, unknown>
+    const png = typeof page === 'string' && (!selectedPage || page === selectedPage) ? originPreviewSlice(file, preview) : null
+    const action = png ? {
+      label: msg('topbar.viewOriginThumbnail', undefined, 'workspace'),
+      run: () => {
+        if (epoch.still() && !moved()) showOriginPageReference({ kind: 'thumbnail', name: `${name} · ${page}`, png })
+      },
+    } : undefined
+    problems.push({ name: displayName, reason: reasonOf(error), ...(action && { action }) })
+  }
+  async function open(page?: string, layer?: number) {
+    if (digest) {
+      try {
+        return await importAsset({ originSha256: digest }, name, project, page, layer)
+      } catch (error) {
+        if (moved() || !(error instanceof ApiError) || error.body.code !== 'origin_import_source_unavailable') throw error
+        digest = undefined
+      }
+    }
+    return importAsset(file, name, project, page, layer)
+  }
+
+  async function openPage(pageName?: string) {
+    try {
+      return await open(pageName)
+    } catch (error) {
+      if (moved() || !(error instanceof ApiError) || error.body.code !== 'origin_layer_required') throw error
+      const { page, layers, total } = (error.body.params ?? {}) as Record<string, unknown>
+      if (typeof page !== 'string' || (pageName && page !== pageName) ||
+        typeof total !== 'number' || !Number.isSafeInteger(total) || total < 2 ||
+        !Array.isArray(layers) || !layers.length || !layers.every(n => Number.isSafeInteger(n) && n >= 1 && n <= total)) throw error
+      const [layer] = await chooseOriginPage(page, layers.map(String), file, undefined, total)
+      if (moved() || !layer) return null
+      return open(page, Number(layer))
+    }
+  }
+
+  let selected: string[]
+  try {
+    const asset = await openPage()
+    return asset ? [{ name: file.name, asset }] : []
+  } catch (error) {
+    if (moved()) throw error
+    if (!(error instanceof ApiError) || error.body.code !== 'origin_page_required') {
+      recordFailure(error, file.name)
+      return []
+    }
+    const { pages, previews } = (error.body.params ?? {}) as Record<string, unknown>
+    if (!Array.isArray(pages) || !pages.every((p): p is string => typeof p === 'string')) throw error
+    selected = await chooseOriginPage(name, pages, file, previews)
+  }
+  const imported: IntakeAsset[] = []
+  for (const page of selected) {
+    if (moved()) break
+    const displayName = selected.length === 1 ? file.name : `${file.name} · ${page}`
+    try {
+      const asset = await openPage(page)
+      if (asset) {
+        imported.push({ name: displayName, asset, separateCanvas: selected.length > 1 })
+        digest = asset.imported_chart?.origin_source?.sha256
+      }
+    } catch (error) {
+      recordFailure(error, displayName, page)
+    }
+  }
+  return imported
+}
 
 /**
  * 逐个上传 → 重扫一次素材清单 → 依次放上画布。
@@ -180,18 +289,19 @@ export async function importAndPlace(
   files: readonly File[],
   opts: { place?: CanvasDropPlace | null; nameOf?: (f: File, i: number) => string; canvasId?: string } = {},
 ): Promise<PlaceResult> {
-  const pj = currentProjectId()
+  const epoch = captureProjectEpoch()
+  const pj = epoch.pj
   /** 项目换了，或（指定了画布时）画布换了：这一批作废 */
-  const moved = () => currentProjectId() !== pj || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
+  const moved = () => !epoch.still() || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
   const problems: IntakeProblem[] = []
   // 没有项目就没有项目文件夹可放（浏览器 playground / MCP 画布里没有这个后端）：每个文件各说一句原因，不白发请求
   if (pj === null)
     return { placed: [], problems: files.map((f) => ({ name: f.name, reason: msg('canvasDrop.noProjectFolder', undefined, 'workspace') })), aborted: false }
-  const imported: { file: File; asset: ImportedAsset }[] = []
+  const imported: IntakeAsset[] = []
   for (const [i, file] of files.entries()) {
     const name = opts.nameOf?.(file, i) ?? file.name
     try {
-      imported.push({ file, asset: await importAsset(file, name, pj) })
+      imported.push(...await importWithOriginSelection(file, name, pj, moved, problems))
     } catch (e) {
       if (moved()) return { placed: [], problems: [], aborted: true }
       problems.push({ name: file.name, reason: reasonOf(e) })
@@ -204,31 +314,89 @@ export async function importAndPlace(
   await useAssetStore.getState().load({ force: true })
   if (moved()) return { placed: [], problems: [], aborted: true }
 
-  const sameCanvas = opts.place ? useDocumentStore.getState().activeCanvasId === opts.place.canvasId : false
+  // 备份的是恢复后的整份排版。整批共用一个升级节点，先于任何面板或新画布。
+  let currentRevision = () => true
+  let backupError: UiMessage | undefined
+  let queued = false
+  if (imported.some(({ asset }) => asset.imported_chart)) {
+    const enter = () => {
+      if (moved()) return
+      finishActiveGesture()
+      currentRevision = captureDocumentRevision()
+    }
+    const entry = deferUserEntry(enter)
+    if (entry === 'run') enter()
+    else {
+      queued = true
+      if (entry !== 'deferred' || await takeDeferredEntryOutcome() !== 'ran')
+        return { placed: [], problems: [], aborted: true }
+    }
+    if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    const project = useDocumentStore.getState().buildProject()
+    if (project.schema === SCHEMA_PROJECT) {
+      try {
+        await checkpointChartUpgrade(project)
+      } catch (e) {
+        backupError = reasonOf(e)
+      }
+      if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    }
+  }
+  const sameCanvas = !queued && opts.place && useDocumentStore.getState().activeCanvasId === opts.place.canvasId
   const at = sameCanvas ? opts.place?.at : undefined
   const placed: string[] = []
+  const notices: OriginNotices = {}
   // 上传 / 重扫是异步的，回来时用户可能正在别的手势里：放置是离散动作，先收手势再放（`runDiscreteAction`，
   // 不看焦点的 `app` 档），否则 `commit` 会并进那次事务——取消拖动连图一起回滚、一次撤销撤掉两件事
   let late = false
   runDiscreteAction('app', null, () => {
     // 真正提交前再核一次（收手势 / 恢复门可能让这一刻晚于上面的检查）
-    if (moved()) {
+    if (moved() || !currentRevision()) {
       late = true
       return
     }
-    for (const [i, { file, asset }] of imported.entries()) {
+    const pages: ImportedAsset[] = []
+    let drop = at
+    for (const { name, asset, separateCanvas } of imported) {
+      if (asset.imported_chart && backupError) {
+        problems.push({ name, reason: backupError })
+        continue
+      }
       const info = useAssetStore.getState().byId[asset.id]
       if (!info) {
         // 后端落盘后核过它在素材清单里；这里仍对不上（清单取失败 / 被别处删了）：如实算没成，别静默
-        problems.push({ name: file.name, reason: backendCodeMsg('asset_import_not_visible', {}, '') })
+        problems.push({ name, reason: backendCodeMsg('asset_import_not_visible', {}, '') })
         continue
       }
-      addPanelToCanvas(info, i === 0 ? at?.x : undefined, i === 0 ? at?.y : undefined)
+      if (separateCanvas) {
+        pages.push(asset)
+      } else {
+        const panel = asset.imported_chart ? { ...info, imported_chart: asset.imported_chart } : info
+        addPanelToCanvas(panel, drop?.x, drop?.y)
+        drop = undefined
+      }
       placed.push(asset.name)
+      const chart = asset.imported_chart
+      if (chart) {
+        for (const [omission, field] of originNotices) {
+          if (chart.omissions.includes(omission)) (notices[field] ??= []).push(name)
+        }
+      }
+    }
+    if (pages.length) {
+      // Keep the entire page selection in one restore entry. Other dropped files stay on the drop canvas.
+      const openTabs = () => {
+        if (moved()) return
+        for (const page of pages) openFastEdit(page.id, { importedChart: page.imported_chart })
+      }
+      if (deferUserEntry(openTabs) === 'run') openTabs()
     }
   })
   if (late) return { placed: [], problems: [], aborted: true }
-  return { placed, problems, aborted: false }
+  return {
+    placed, problems, aborted: false,
+    ...notices,
+  }
 }
 
 /** 放成了的那一句（只在没有问题时说；问题带主按钮，说问题） */
@@ -240,7 +408,18 @@ export function reportPlaced(placed: readonly string[]): void {
 /** 一批图的结局统一说一次：有问题说问题（带按钮），否则说放进了几张 */
 export function reportImageResult(res: PlaceResult, extra: readonly IntakeProblem[] = []): void {
   if (res.aborted) return
-  if (reportProblems([...res.problems, ...extra])) return
+  let notice: UiMessage | undefined
+  for (const [, field, key] of originNotices) {
+    const files = res[field]
+    if (!files?.length) continue
+    const next = msg(`canvasDrop.${key}`, { names: files.join(', ') }, 'workspace')
+    notice = notice ? combined(notice, next) : next
+  }
+  if (reportProblems([...res.problems, ...extra], notice)) return
+  if (notice) {
+    useUiStore.getState().setStatus(notice, 'done')
+    return
+  }
   reportPlaced(res.placed)
 }
 

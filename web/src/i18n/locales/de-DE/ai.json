@@ -1160,7 +1160,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" }
+      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" },
+      "vision": {
+        "normal": "Normalsichtigkeit",
+        "deutan": "Grünschwäche",
+        "protan": "Rotschwäche",
+        "gray": "Graustufendruck",
+        "pair": "{{a}} und {{b}}",
+        "sep": "; ",
+        "hint": "Kaum zu unterscheiden: {{pairs}}"
+      },
+      "fit": {
+        "now": "Jetzt",
+        "single": "Einspaltig",
+        "double": "Zweispaltig",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Jetzt {{pt}} pt",
+        "shrunk": "{{col}}: {{pt}} pt",
+        "grown": "{{col}}: {{pt}} pt",
+        "limit": "Minimum {{pt}} pt",
+        "source": "Mustertext in ungefährer Bildschirmgröße; Spaltenbreiten aus dem aktuellen Publikationsstandard.",
+        "sourceJournal": "Mustertext in ungefährer Bildschirmgröße; Spaltenbreiten aus {{name}}."
+      },
+      "journals": {
+        "unset": "Nicht festgelegt",
+        "source": "Aus der Tavotto-Bibliothek für Zeitschriftenstandards.",
+        "rows": {
+          "single_mm": "Einspaltig",
+          "double_mm": "Zweispaltig",
+          "min_font_pt": "Mindestschriftgröße",
+          "fonts": "Schriften",
+          "min_dpi": "Rasterauflösung"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "Abbildungsdatei weicht von der Skriptausgabe ab",

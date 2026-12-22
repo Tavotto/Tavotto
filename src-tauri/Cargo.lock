@@ -4182,10 +4182,13 @@ name = "tavotto-desktop"
 version = "1.0.3"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "iana-time-zone",
  "minisign",
+ "minisign-verify",
  "objc2",
  "percent-encoding",
+ "plist",
  "proc-macro2",
  "rand",
  "reqwest",
@@ -4195,6 +4198,7 @@ dependencies = [
  "sha2",
  "syn 2.0.119",
  "sys-locale",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

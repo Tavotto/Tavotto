@@ -1,0 +1,94 @@
+"""Read a line's label expression and its native point selector from its DataPlot."""
+
+import struct
+from dataclasses import dataclass
+
+from . import opju
+from .opju import OriginFormatError
+
+
+@dataclass(frozen=True)
+class Expression:
+    span: tuple[int, int]
+    expanded_size: int
+    start: int
+    length_fields: tuple[int, ...]
+    text: str
+    x_at_right: bool
+    line_height_em: float
+
+
+def end_expression(raw, at, stop):
+    return parse_end_expression(opju.plot_settings(raw, at, stop))
+
+
+def parse_end_expression(packet):
+    span, body = packet
+
+    def word(pos):
+        if not 0 <= pos <= len(body) - 4:
+            raise OriginFormatError("Truncated DataPlot label settings")
+        return struct.unpack_from("<I", body, pos)[0]
+
+    root = word(0)
+    versions = {
+        0x54: (25, 280),
+        0x70: (36, 600),
+    }
+    container = opju.settings_child(body, len(body), tuple(versions))
+    if container is None or body[root : root + 8] != bytes.fromhex("3d111111 01000200"):
+        raise OriginFormatError("Unknown DataPlot label container")
+    child, lengths = container
+    size = word(child + 8)
+    start = child + 12
+    style = start + size
+    if not 1 <= size <= 8192 or body[style - 1 : style] != b"\0" or 0 in body[start : style - 1]:
+        raise OriginFormatError("Invalid DataPlot label expression")
+    version = versions[opju.plot_style_version(body, child)]
+    if (word(style), word(style + 4)) != version or body[style + 46 : style + 47] != b"\x09":
+        raise OriginFormatError("Unsupported DataPlot point labelling mode")
+    # The specified-points list follows the style, frame, label source and
+    # formatting records. "0" means End; row numbers can use the same flag.
+    pos = style + 8 + word(style + 4)
+
+    def take(length):
+        nonlocal pos
+        if word(pos) != length:
+            raise OriginFormatError("Unknown DataPlot point selection layout")
+        pos += 4 + length
+        if pos > len(body):
+            raise OriginFormatError("Truncated DataPlot label record")
+        return body[pos - length : pos]
+
+    take(16)
+    take(12)
+    if version == (36, 600):
+        palette = take(word(pos))
+        if (
+            len(palette) < 16
+            or palette[:8] != opju.POINT_VALUES
+            or len(palette) != 16 + 4 * int.from_bytes(palette[8:12], "little")
+        ):
+            raise OriginFormatError("Unsupported DataPlot label palette")
+    else:
+        take(16)
+    take(4)
+    take(4)
+    x_position = take(word(pos))
+    if x_position not in (b"\0", b"X2\0"):
+        raise OriginFormatError("Unsupported DataPlot label X coordinate")
+    take(4)
+    if word(pos) != 2 or body[pos + 4 : pos + 6] != b"0\0":
+        raise OriginFormatError("DataPlot labels select different worksheet rows")
+    expr = body[start : style - 1].decode("utf-8")
+    # Font-height percentage offsets measured against the native label baseline
+    # for these two settings layouts. The actual glyph widths depend on the font.
+    return Expression(
+        span,
+        len(body),
+        start,
+        (*lengths, child + 8),
+        expr,
+        x_position == b"X2\0",
+        1.32 if version == (36, 600) else 1.39,
+    )

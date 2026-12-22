@@ -29,6 +29,7 @@ import {
 } from '@/lib/autosave/diskWriter'
 import { emitActivity } from '@/lib/activity'
 import {
+  LOCAL_MAX_MS,
   PROJECT_MAX_MS,
   PROJECT_QUIET_MS,
   projectWriteEnabled,
@@ -66,6 +67,7 @@ import {
   unknownCanvasKeys,
   type ProjectMeta,
 } from '@/types/document'
+import { anchorFollow, applyFollow, remapAnchors, selfMoved } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import { pruneLiveCorners } from '@/lib/liveCornerRecord'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
@@ -170,8 +172,11 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  *   （#602 评审 P1：同一 (gid, prop) 在当前文档与要恢复的版本里记着同一个身份、只是值不同
  *   ——最常见的恢复——看起来和「原地改值」一模一样，推断不出来）。整次提交不抄，
  *   存的是什么就是什么，没带身份的也照旧不带（按位置，与引入身份之前一致）。
+ *
+ * `anchors`：引线跟随（`lib/anchorFollow`）。缺省 = 目标动了就跟；`'asWritten'` = 这份内容里引线已经放好了
+ * （后端算好的方案），原样写。`overrides: 'restored'` 是存储里的一整份，同样原样写。
  */
-export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
+export type CommitOptions = { overrides?: 'edit' | 'restored'; anchors?: 'follow' | 'asWritten'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
 /** 素材的写回基线事实：项目默认居中判「这张图是不是显示原件」要看它（`lib/textBoxCentering.drawnByEngineWithout`） */
 const bakedFactsOf: BakedFactsOf = (fileId) => useAssetStore.getState().byId[fileId]
@@ -192,11 +197,39 @@ export function withProjectCentering(panel: PanelObject, overrides: PanelOverrid
   return (draft.objects[0] as PanelObject).overrides
 }
 
+interface FollowGesture {
+  /** 手势开始时的对象 */
+  start: readonly CanvasObject[]
+  /** 手势里自己几何被改过的 / 已经跟随过的引线 */
+  own: Set<string>
+  followed: Set<string>
+}
+
+/**
+ * 进行中事务的引线跟随状态。拖动的写法是「每一帧按起手快照写绝对位置」，所以跟随也必须每一帧从手势起点算：
+ * 按上一帧累加的话，选区里的引线会被下一帧的绝对写入与上一帧的跟随结果各改一半。
+ */
+let followGesture: FollowGesture | null = null
+
+function followAnchors(d: FigureDocument, base: FigureDocument, next: FigureDocument, gesture?: FollowGesture | null): void {
+  if (base.objects === next.objects || !next.objects.some((o) => o.anchor)) return
+  const moved = selfMoved(base.objects, next.objects)
+  for (const id of moved) gesture?.own.add(id)
+  const patches = anchorFollow(gesture?.start ?? base.objects, next.objects, {
+    own: gesture?.own ?? new Set(moved),
+    restore: gesture?.followed,
+  })
+  for (const id of patches.keys()) gesture?.followed.add(id)
+  applyFollow(d.objects, patches)
+}
+
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
   base: FigureDocument,
   recipe: Recipe,
   opts?: CommitOptions,
+  /** 进行中的手势（只有激活画布的提交传）：引线按手势起点算，不逐帧累加 */
+  gesture?: FollowGesture | null,
 ): [FigureDocument, Patch[], Patch[]] {
   const [next, patches, inverse] = produceWithPatches(base, recipe)
   if (!patches.length) return [next, patches, inverse]
@@ -205,6 +238,7 @@ function produceStamped(
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
     // 项目默认的文字居中（ADR 0241 §二）：先于身份抄写与来源清理，让它们看到的是落定后的 overrides
     syncProjectCentering(d, centering, bakedFactsOf)
+    if (opts?.overrides !== 'restored' && opts?.anchors !== 'asWritten') followAnchors(d, base, next, gesture)
     stamp?.(d, base, next)
     clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
@@ -418,10 +452,7 @@ export function armRestoreToken(token: RestoreToken): void {
 /** 令牌有提交权，且占位文档没有被绕过门改过 */
 export function canCommitRestore(token: RestoreToken): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  if (tokenIdentity?.gen === token.gen) {
-    const now = persistedIdentity(useDocumentStore.getState())
-    if (now.some((v, i) => v !== tokenIdentity!.identity[i])) return false
-  }
+  if (tokenIdentity?.gen === token.gen && !matchesPersistedIdentity(tokenIdentity.identity)) return false
   return true
 }
 
@@ -964,7 +995,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (writesBlocked()) return
     if (opts?.undoAlso && get().txn) get().endTxn()
     const state = get()
-    const [next, patches, inverse] = produceStamped(state.doc, recipe, opts)
+    const [next, patches, inverse] = produceStamped(state.doc, recipe, opts, state.txn ? followGesture : null)
     if (!patches.length) return
     if (opts?.undoAlso) {
       // 撤销落在「操作之前 + undoAlso」上：inverse 之后接 extra；重做先 extraInverse 回到操作之前
@@ -1088,6 +1119,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const replaced = get().txn != null
     if (replaced) get().endTxn()
     txnAnchors.clear()
+    followGesture = { start: get().doc.objects, own: new Set(), followed: new Set() }
     set({ txn: { label, patches: [], inverse: [] } })
     recordDiagnosticEvent({
       type: 'transaction.begin',
@@ -1111,7 +1143,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const txn = state.txn
     // 性能探针（ADR 0075）：拖动中每个 pointermove 一次，是热路径上最可疑的一段
     perfSpan('doc.txn_update', () => {
-      const [next, patches, inverse] = produceStamped(state.doc, recipe)
+      const [next, patches, inverse] = produceStamped(state.doc, recipe, undefined, followGesture)
       if (!patches.length) return
       set({ doc: next, txn: history.accumulate(txn, patches, inverse) })
     })
@@ -1135,6 +1167,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       }
     }
     txnAnchors.clear()
+    followGesture = null
     if (opts?.discard || !txn.patches.length) {
       // 丢弃：把反向补丁打回去，恢复到事务开始前
       const rolledBack = history.rollback(doc, txn)
@@ -1359,6 +1392,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       return copy
     })
     remapLineIds(objects, idMap)
+    remapAnchors(objects, idMap, groupMap)
     const layoutGroups = synced.layoutGroups
       ?.filter((g) => groupMap.has(g.id))
       .map((g) => ({
@@ -2324,6 +2358,29 @@ export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict'
   return isProjectNoticeActive(s, s.projectConflict)
 }
 
+let externalChangeResolver: (() => Promise<boolean>) | null = null
+/** 自动写进项目撞上外部改动时，亮胶囊之前先让它试着自动并入（`lib/agentMerge`；本模块 import 不了它，由它交进来） */
+export function setProjectExternalChangeResolver(resolve: (() => Promise<boolean>) | null): void {
+  externalChangeResolver = resolve
+}
+
+/** 最近一次「先试着并入」：序号 + 结果（true = 并进来了）。那一步是异步的，用户主动保存要等它有结论 */
+let externalChange: { seq: number; settled: boolean; handled: Promise<boolean> } = {
+  seq: 0,
+  settled: true,
+  handled: Promise.resolve(false),
+}
+
+/** 保存之前记一笔：此后（含此刻还在路上的）发生的「先试着并入」才算这次保存撞上的 */
+export function externalChangeMark(): number {
+  return externalChange.settled ? externalChange.seq : externalChange.seq - 1
+}
+
+/** `mark` 之后有没有撞上外部改动并被自动并进来（并不进的，回来时胶囊已经亮了） */
+export function externalChangeMergedSince(mark: number): Promise<boolean> {
+  return externalChange.seq > mark ? externalChange.handled : Promise.resolve(false)
+}
+
 export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
   const conflict: ProjectConflict = {
     ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
@@ -2406,7 +2463,19 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     if (binding && binding.name !== result.name) return
     if (result.base !== undefined && result.base !== (binding?.revision ?? null)) return
     // 只亮顶栏胶囊，不弹对话框（用户可能正在编辑）；裁决在用户点胶囊 / ⌘S 时进 `writeOnce` 的冲突岔口
-    markProjectConflict(id, pj, binding, recovery)
+    if (recovery || !externalChangeResolver) {
+      markProjectConflict(id, pj, binding, recovery)
+      return
+    }
+    const entry = { seq: externalChange.seq + 1, settled: false, handled: Promise.resolve(false) }
+    externalChange = entry
+    entry.handled = externalChangeResolver().then((handled) => {
+      entry.settled = true
+      // 问的途中绑定变了（并进来了 / 另存了）：这份冲突已经不作数
+      const now = bindingForProject(readProjectFile(id), pj)
+      if (!handled && (now?.revision ?? null) === (binding?.revision ?? null)) markProjectConflict(id, pj, binding, false)
+      return handled
+    })
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
 }
@@ -2418,6 +2487,7 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
  * 离开页面、切文档的冲刷都是用户在乎的时刻；只有 1 s 防抖那一笔传 `false`（本机槽位快写、项目里那份走它自己的 5 s / 30 s 节奏）。
  */
 export function flushAutosave(allowEmpty = false, withProject = true): FlushResult {
+  cancelLocalMaxWait()
   // 性能探针（ADR 0075）：同步那一段在主线程上，落在拖动途中就是一次卡顿
   return perfSpan('autosave.flush', () => flushAutosaveNow(allowEmpty, withProject))
 }
@@ -2643,6 +2713,7 @@ function carryReview<T extends Partial<DocumentState>>(state: DocumentState, cha
 function beginDocumentLoad(pd: ProjectDocument, loadSeq: number): void {
   // 旧编辑安排的写盘不能把新打开的恢复稿当成用户已确认保存的版本。
   cancelPendingAutosave()
+  cancelLocalMaxWait()
   cancelProjectTimers()
   resetLocalWriter()
   const source = recoverySources.get(pd)
@@ -3032,6 +3103,17 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+function matchesPersistedIdentity(identity: readonly unknown[]): boolean {
+  return persistedIdentity(useDocumentStore.getState()).every((v, i) => v === identity[i])
+}
+
+/** 跨过整份项目备份后，只有同一次载入、同一份正文才可以继续升级。 */
+export function captureDocumentRevision() {
+  const owner = captureProjectEpoch(() => gate.gen)
+  const identity = persistedIdentity(useDocumentStore.getState())
+  return () => owner.still() && !writesBlocked(false) && matchesPersistedIdentity(identity)
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */
@@ -3585,6 +3667,33 @@ function backfillIndexOwner(docId: string, pd: ProjectDocument, pj: string): voi
 /** 防抖中的那次自动保存（手动保存要先把它取消，否则会多写一遍） */
 let autosaveTimer: number | undefined
 
+/**
+ * 本机稿的最长等待（`LOCAL_MAX_MS`）：从最早一笔还没写进本机的编辑起算，**不随新编辑顺延**。
+ * 任何一次冲刷、载入文档都把它清掉。
+ * `localOverdue` = 到点时手势事务还开着：中途坐标不是稿件，等事务结束再写。
+ */
+let localMaxTimer: number | undefined
+let localOverdue = false
+
+function cancelLocalMaxWait(): void {
+  window.clearTimeout(localMaxTimer)
+  localMaxTimer = undefined
+  localOverdue = false
+}
+
+function armLocalMaxWait(ms: number): void {
+  localMaxTimer = window.setTimeout(() => {
+    localMaxTimer = undefined
+    const state = useDocumentStore.getState()
+    if (state.txn) {
+      localOverdue = true
+      return
+    }
+    cancelPendingAutosave()
+    flushAutosave(false, false)
+  }, ms)
+}
+
 function cancelPendingAutosave(): void {
   window.clearTimeout(autosaveTimer)
   autosaveTimer = undefined
@@ -3656,6 +3765,11 @@ export function startAutosave(): () => void {
     }
   }
   const unsubscribe = useDocumentStore.subscribe((state, prev) => {
+    // 到点时在等的手势结束了（文档引用可能没变，所以放在下面的早退之前）：下一拍补写，不压在松手的同步路径上
+    if (localOverdue && !state.txn) {
+      cancelLocalMaxWait()
+      armLocalMaxWait(0)
+    }
     // `doc` 只是**激活画布**的编辑态。画布列表本身的结构性改动——重命名
     // 非激活画布、删除非激活画布、复制画布、调整画布顺序——只动 `canvases`，
     // 一个字节都不碰 `doc`。只盯 doc 的话这几类改动既不置 dirty 也不排队
@@ -3689,12 +3803,14 @@ export function startAutosave(): () => void {
       autosaveTimer = undefined
       flushAutosave(false, false)
     }, DEBOUNCE_MS)
+    if (localMaxTimer === undefined && !localOverdue) armLocalMaxWait(LOCAL_MAX_MS)
     noteProjectEdit()
   })
   // 防抖窗口内刷新/关页也不丢最后一次改动
   window.addEventListener('beforeunload', onLeave)
   return () => {
     cancelPendingAutosave()
+    cancelLocalMaxWait()
     cancelProjectTimers()
     window.removeEventListener('beforeunload', onLeave)
     unsubscribe()
@@ -3708,10 +3824,13 @@ export function startAutosave(): () => void {
 export function findFigurePanel(
   figureId: string,
   panelId?: string,
+  origin?: PanelObject['originProject'],
 ): { panel: PanelObject; canvasId: string } | null {
   const state = useDocumentStore.getState()
   const matches = (o: FigureDocument['objects'][number]): o is PanelObject =>
-    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId)
+    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId) &&
+    (!origin || (o.originProject?.sha256 === origin.sha256 &&
+      o.originProject.page === origin.page && o.originProject.layer === origin.layer))
   const here = state.doc.objects.find(matches)
   if (here) return { panel: here, canvasId: state.activeCanvasId }
   for (const canvas of state.canvases) {

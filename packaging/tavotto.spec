@@ -130,7 +130,17 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
              # 内置 runtime 用真解释器按路径读这批 .py 源文件，**不进 PYZ**，所以 hiddenimports 对它无效。
              # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
-             "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py", "chartprofile.py", "chartframe.py",
+             "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py",
+             "chartfields.py", "chartprofile.py", "chartframe.py",
+             "chartbars.py",
+             "chartconnections.py",
+             "chartgradient.py",
+             "chartlogticks.py", "chartnamedticks.py",
+             "chartplanetext.py", "chartregions.py", "chartrotated.py",
+             "chartstacks.py",
+             # 带上下标的图注由 chartmanifest 延后调用原生文字解析器。
+             "origintext.py", "opju.py", "origincolumns.py", "origincategories.py",
+             "originstrings.py", "originpack.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
 
@@ -144,11 +154,13 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
 for chart_source in (
     "__init__.py",
     "svgcoord.py",
+    "richtext.py",
     "engine/__init__.py",
     "engine/brand.py",
     "rendercore/__init__.py",
     "rendercore/epscontainer.py",
     "rendercore/svgcheck.py",
+    "rendercore/svgfonts.py",
 ):
     datas.append((str(PKG / chart_source), (Path("tavotto") / Path(chart_source).parent).as_posix()))
 

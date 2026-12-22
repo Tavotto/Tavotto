@@ -76,6 +76,9 @@ class RunEnvelope:
     checks_used: int = 0
     #: `data_prepare`（ADR 0215）：父进程回调与来源登记（`prepare_tools.PrepareHooks`）；其余任务忽略。没有 = 该任务启动即 `no_hooks`（零次模型请求）
     hooks: object | None = None
+    #: 按需取工具（ADR 0248 §三，`ondemand.OnDemandClient`）：父进程声明了可取的组才有；循环据此多装 `more_tools`，
+    #: 并在每轮开头把刚加载的工具并进清单。None = 不装（默认工具说明一个字节都不增加）
+    on_demand: object | None = None
 
 
 class BadEnvelope(ValueError):
@@ -147,7 +150,9 @@ How to work:
 3. After editing, call check. It re-runs your edited copy and reports whether it still runs and draws, whether the
    data is unchanged and whether the set of figures is the same. If it reports a problem, fix it and check again.
    You have at most 3 check calls.
-4. Finish with one or two sentences saying what you changed. Reply in the language of the user's instruction.
+4. Finish with ONE short sentence saying what changed in the figure; if part of the request was not done, say so in
+   that sentence. No lists, no file names or paths, nothing about saving or exporting, no recap of your steps.
+   Reply in the language of the user's instruction.
 """
 
 #: ADR 0143 / 0147：`check` 回调最多被调 3 次（转换：Agent ≤ 1 + 一轮有界修正；改图：同一上限，每次都在候选副本里
@@ -707,6 +712,7 @@ TOOL_NAMES = (
     "inspect_data",
     "list_dir",
     "look_table",
+    "more_tools",
     "propose_figures",
     "read_file",
     "read_image",

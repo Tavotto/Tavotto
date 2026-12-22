@@ -1321,6 +1321,7 @@
       },
       "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
       "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
+      "privacyAgentRead": "助手处理排版、审阅和期刊相关的任务时，读到的排版内容、审阅意见和参考图会发给你连接的 AI。",
       "creditsTitle": "致谢",
       "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见安装目录中的 THIRD_PARTY_NOTICES.txt。引用 Crameri 色图时，请使用如下文献："
     },
@@ -2462,7 +2463,7 @@
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
     "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
-    "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
+    "reconsentDeltaOne": "比上次多了一项：记录批注重改、机理图与外部审阅这三项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",
@@ -3166,6 +3167,7 @@
       "agent": { "name": "内置 {{product}} Agent", "line": "读懂数据出图，免配 API Key" },
       "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
       "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
+      "brush": { "name": "样式刷", "line": "一张图的样式，点一下套到其他图" },
       "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
       "review": { "name": "外部审阅", "line": "每天 20 个链接" }
     },
@@ -3191,6 +3193,12 @@
       "expired": "续费后恢复",
       "unknown": "用量暂不可用",
       "nearEnd": "快用完了，用完后会改用你自己的连接",
+      "front": "一次性发放前 {{days}} 天额度，{{date}}起逐日补充",
+      "refill": "{{date}}起补充额度",
+      "daily": "每日补充 · 可累积",
+      "until": "可用至{{date}}",
+      "dayFull": "已达今日上限 · {{time}} 恢复",
+      "nearEndWhen": "即将用完 · {{when}}",
       "agentBar": "{{name}} 本期已用",
       "used": "已用 {{pct}}%"
     },
