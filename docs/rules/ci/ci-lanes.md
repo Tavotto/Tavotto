@@ -142,7 +142,7 @@ test_same_sha_events_queue_and_never_cancel_each_other`、`TestConcurrency`。
 (A) `gh pr create --label a --label b` 的 opened + labeled 在同一 head SHA 上排队，前一轮跑完再完整跑一遍（12-22 PR 上 81 轮里 14 轮重复）；
 (B) 队列踢掉一个 PR、后面的组被销毁重建，旧组的 run 继续跑到底占住 macOS（当天手动取消 7 组）。
 做法：新增独立 workflow，不改 `ci.yml` 的触发 / DAG / Gate，不是必需检查，job 级 `continue-on-error`，脚本退出码恒为 0。
-权限只有 `actions: write` + `contents: read`；脚本取默认分支（稀疏检出），不跑 PR 的任何内容、不用 `pull_request_target`；fork PR 的 job 条件直接跳过；
+能写的权限只有 `actions`，`contents` / `issues` / `pull-requests` 只读；脚本取默认分支（稀疏检出），不跑 PR 的任何内容、不用 `pull_request_target`；fork PR 的 job 条件直接跳过；
 PR 号 / SHA 经环境变量交给脚本，脚本再校验形状。判断是 `scripts/ci/cancel_wasted_runs.py` 里的纯函数，GitHub 调用另放；`--dry-run` 只读。
 * **B 合并组**（`merge_group: checks_requested` + 每半小时定时兜底）：只取消事件为 merge_group、工作流是 CI、未结束、`head_branch` 形如
   `gh-readonly-queue/…`、创建已超 5 分钟、且 `git/matching-refs` 列表没有它的分支的 run；之后再隔 45 秒、两次单独 `git/ref` 查询都是明确 404 才取消。
@@ -156,7 +156,7 @@ PR 号 / SHA 经环境变量交给脚本，脚本再校验形状。判断是 `sc
   带 full-ci 时展开成 `cache seed (<os>, <rust>)`，不带时是名字里还留着 `${{` 的 skipped。只有前者算证据；看不出就不取消。PR #3302：51032690571 带证据、
   51032727994 排队中 → dry-run 判为可取消。看护：`TestCiYmlAssumptions` 钉 `cache-seed` 的写法。
 * **取舍与剩余**：前一轮不带 full-ci、后一轮带时（#3291 型），白跑的是前一轮的快线，它已经起了 job，取消不了，保留；前一轮失败时后一轮保留（等于重试）；
-  前一轮之后失败、后一轮已被取消则不会自动重试。取消 pending run 是否同样不留 check run，以并发顶替的实证为据，合入后第一次取消要核一次 SHA 上没有红。
+  前一轮之后失败、后一轮已被取消则不会自动重试。取消 pending run 是否同样不留 check run，有实证：12-22 手动取消 run 51033774904、51032355082、51025347243（取消时 jobs 总数 0），三个 PR 上都没有多出 CI 的 check run。
   看护：`tests/test_cancel_wasted_runs.py`。
 
 **合并组快速失败（2026-11-03）。** 事实：2026-10-13 ~ 11-02 的 525 个合入 PR 里 27% 被队列踢过，

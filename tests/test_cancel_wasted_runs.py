@@ -758,7 +758,16 @@ class TestWorkflowContract:
         top = re.search(r"(?m)^permissions:\n((?:  .*\n)+)", self.code).group(1)
         assert top.split() == ["contents:", "read"]
         job = re.search(r"(?m)^    permissions:\n((?:      .*\n)+)", self.code).group(1)
-        assert sorted(job.split()) == sorted(["contents:", "read", "actions:", "write"])
+        # 能写的只有 actions；读 PR 与标签事件各要一个只读权限，不靠「公开仓库恰好可读」
+        granted = dict(
+            line.split("#")[0].strip().split(": ") for line in job.splitlines() if line.strip()
+        )
+        assert granted == {
+            "contents": "read",
+            "issues": "read",
+            "pull-requests": "read",
+            "actions": "write",
+        }
         assert self.code.count("permissions:") == 2
 
     def test_fork_pull_requests_are_skipped_and_failure_cannot_hurt(self):

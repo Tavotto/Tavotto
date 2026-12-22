@@ -7,7 +7,7 @@ name: Cancel wasted CI runs
 #     排队，前一轮跑完再完整跑一遍。只取消「排队中、一个 job 都没起过」且被前一轮完整覆盖的那一轮。
 # 它不是必需检查、不在任何 Gate 的 needs 里、不改 ci.yml 的触发 / DAG：失败或被跳过只是白跑的 run 多跑一会儿。
 #
-# 信任：只有 `actions: write` + `contents: read`；不 checkout PR 的代码（脚本取默认分支）；不用
+# 信任：能写的只有 `actions`，其余（contents / issues / pull-requests）只读；不 checkout PR 的代码（脚本取默认分支）；不用
 # pull_request_target；fork PR 的 token 本就只读，job 条件直接跳过；事件里的 PR 号 / SHA 经环境变量交给
 # 脚本、脚本再校验形状，不拼进 shell。
 on:
@@ -44,6 +44,8 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      issues: read # 读标签的增删事件
+      pull-requests: read # 读 PR 此刻的标签与 head
       actions: write
     steps:
       # 脚本与判断一律取默认分支，不跑 PR 带来的任何内容。
