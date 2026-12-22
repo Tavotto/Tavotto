@@ -19,4 +19,7 @@
 - **排版绑定**：读那张画布的 `colorKeys`（同名系列沿用画布的槽、已存的中性灰照用）与样式登记（样式写的颜色让配色接手）；
   画布**已有**色键表时，写回时把这次写的格子记进它的 `owned`，桌面换配色时认得。画布**没有**色键表不建（建了会让桌面给别的图自动补色），记进画布的 `paletteOwned`（ADR 0210 修订 2026-12-22）；撤销时登记一并还原；
   `keys` / `scheme` 一个都不改。画布方案与这次选的不同时回 `canvas_scheme`。
+- **内嵌画布的旧账本**（`_rebase_canvas_patches`）：画布不知道模型写过的颜色，它的撤销不等于删除。叠加时盖掉 / 清掉的
+  别处的值记在会话的 `canvas_displaced`（落盘），画布把那一格改回原样时还原；那一格又被别处改过就不还原；
+  模型的全量 `apply_overrides` 清掉这份记录。
 - **稳定错误码**（`next` 在 `nextstep`）：`palette_unknown`、`palette_no_series`、`palette_too_few_colors`、`palette_unavailable`。

@@ -1342,6 +1342,9 @@ class Session:
     pending_palette_owned: list = field(default_factory=list)
     #: patches 哈希 → 那一版时子图的配色登记（撤销时照样还原，`_mark_canvas_palette`）
     palette_marks: dict = field(default_factory=dict)
+    #: 画布叠加时盖掉的别处的值 `[{gid, prop, before, by, prev, narrow}]`：画布把这一格改回 `before`（撤销）时
+    #: 还原 `prev` / `narrow`，不当作删除（`_rebase_canvas_patches`）。落盘与草稿带着走。
+    canvas_displaced: list = field(default_factory=list)
     #: 绑定子图此刻的 `lockedGids`（每次 `_sync_binding` 现读，不落盘）。
     locked_gids: list = field(default_factory=list)
 
@@ -1986,6 +1989,8 @@ def _session_record(session: Session) -> dict:
         record["palette_owned"] = list(session.palette_owned)
     if getattr(session, "palette_marks", None):
         record["palette_marks"] = dict(session.palette_marks)
+    if getattr(session, "canvas_displaced", None):
+        record["canvas_displaced"] = list(session.canvas_displaced)
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
     if getattr(session, "native", None) is not None and _is_r_source(session.script):
@@ -2075,6 +2080,23 @@ def _clean_palette_marks(raw: object) -> dict:
     }
 
 
+def _clean_canvas_displaced(raw: object) -> list:
+    """落盘记录里的「画布盖掉过的值」只当线索：形状不对的逐条丢掉。"""
+
+    def patch(v: object) -> bool:
+        return isinstance(v, dict) and "value" in v and all(f in v for f in ("gid", "prop"))
+
+    return [
+        o
+        for o in (raw if isinstance(raw, list) else [])
+        if isinstance(o, dict)
+        and all(isinstance(o.get(f), str) for f in ("gid", "prop"))
+        and all(f in o and (o[f] is None or patch(o[f])) for f in ("before", "by", "prev"))
+        and isinstance(o.get("narrow"), list)
+        and all(patch(v) for v in o["narrow"])
+    ]
+
+
 def _restore_session(session_id: str) -> Session | None:
     """内存里没有这个会话时，按落盘记录在**本进程**重建它（ADR 0078）。
 
@@ -2162,6 +2184,7 @@ def _restore_session(session_id: str) -> Session | None:
         )
     session.palette_owned = _clean_palette_owned(record.get("palette_owned"))
     session.palette_marks = _clean_palette_marks(record.get("palette_marks"))
+    session.canvas_displaced = _clean_canvas_displaced(record.get("canvas_displaced"))
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -3920,6 +3943,7 @@ _WRITE_SNAPSHOT_FIELDS = (
     "apply_receipt",
     "rev",
     "script_sha1",
+    "canvas_displaced",
 )
 
 
@@ -4119,10 +4143,11 @@ def apply_overrides(
         raise BridgeError("patches 必须是数组", code="bad_patches", rejected=dropped)
     bad = {d["index"] for d in dropped}
     indexed = [(i, p) for i, p in enumerate(patches or []) if i not in bad]
+    displaced: list = []  # 模型的全量列表是新的起点：画布早先盖掉过什么不再还原
     if base_patches is not None:
         if not isinstance(base_patches, list):
             raise BridgeError("base_patches 必须是数组", code="bad_patches")
-        merged = _rebase_canvas_patches(session, base_patches, canonical)
+        merged, displaced = _rebase_canvas_patches(session, base_patches, canonical)
         if merged is not None:
             indexed = list(enumerate(merged))
     clean = _apply_lock(session, indexed, dropped)
@@ -4147,6 +4172,7 @@ def apply_overrides(
     before_patches = list(session.patches)
     snap = _session_snapshot(session)
     out = _render(session, clean, preview_dpi=preview_dpi)
+    session.canvas_displaced = displaced
     try:
         layout_written = _write_layout_back(session, before_patches)
     except BridgeError:
@@ -4180,36 +4206,95 @@ def apply_overrides(
     return out
 
 
-def _rebase_canvas_patches(session: Session, base: list, mine: list) -> list | None:
+def _rebase_canvas_patches(session: Session, base: list, mine: list) -> tuple[list | None, list]:
     """画布的全量列表叠到会话此刻的列表上：只应用画布相对 `base` 改了什么（新增 / 改值 / 删掉的 `(gid, prop)`）。
 
-    会话仍是 `base` 那份回 None（原样走全量语义）。同一条两边都改过时画布赢（用户后改的那次）；画布改的是广播端时，
-    它不知道的窄端（配色逐柱写的颜色）一并清掉，否则这次修改被盖住看不见。"""
+    回 `(叠好的列表, 新的 canvas_displaced)`；列表为 None = 会话仍是 `base` 那份，原样走全量语义。同一条两边都改过时
+    画布赢（用户后改的那次）；画布改的是广播端时，它不知道的窄端（配色逐柱写的颜色）一并清掉，否则这次修改被盖住
+    看不见。画布账本不知道被它盖掉的别处的值，所以记在 `canvas_displaced`：画布把那一格改回原样（撤销）时还原，
+    不当作删除。那一格在这之间又被别处改过就不还原。"""
     base_list = patchspec.canonicalize_with_diagnostics(base)[0]
-    if patchspec.patch_hash(base_list) == session.patch_hash():
-        return None
 
     def key(p: dict) -> tuple[str, str]:
         return (str(p["gid"]), str(p["prop"]))
 
+    def same(a: dict | None, b: dict | None) -> bool:
+        if a is None or b is None:
+            return a is None and b is None
+        return engine_normalize._same(a["value"], b["value"])  # noqa: SLF001
+
     was = {key(p): p for p in base_list}
     now = {key(p): p for p in mine}
+    current = {key(p): p for p in session.patches}
     removed = set(was) - set(now)
-    changed = {
-        k: p
-        for k, p in now.items()
-        if k not in was or not engine_normalize._same(was[k]["value"], p["value"])  # noqa: SLF001
-    }
-    merged = [changed.get(key(p), p) for p in session.patches if key(p) not in removed]
+    changed = {k: p for k, p in now.items() if not same(was.get(k), p)}
+
+    displaced = {key(e): dict(e) for e in session.canvas_displaced}
+    restore: dict[tuple[str, str], dict] = {}
+    for k in sorted(removed | set(changed)):
+        new, entry = now.get(k), displaced.pop(k, None)
+        if entry is not None and same(current.get(k), entry["by"]):
+            if same(new, entry["before"]):
+                restore[k] = entry
+            else:
+                displaced[k] = {**entry, "by": new}
+        elif not same(current.get(k), was.get(k)):
+            displaced[k] = {
+                "gid": k[0],
+                "prop": k[1],
+                "before": was.get(k),
+                "by": new,
+                "prev": current.get(k),
+                "narrow": [],
+            }
+    if not restore and patchspec.patch_hash(base_list) == session.patch_hash():
+        return None, list(displaced.values())
+
+    merged = []
+    for p in session.patches:
+        k = key(p)
+        if k in restore:
+            if restore[k]["prev"] is not None:
+                merged.append(restore[k]["prev"])
+        elif k not in removed:
+            merged.append(changed.get(k, p))
     have = {key(p) for p in merged}
-    merged += [p for k, p in changed.items() if k not in have]
+
+    def add(p: dict | None) -> None:
+        if p is not None and key(p) not in have:
+            merged.append(p)
+            have.add(key(p))
+
+    for k, p in changed.items():
+        if k not in restore:
+            add(p)
+    for entry in restore.values():
+        add(entry["prev"])
+        for p in entry["narrow"]:
+            add(p)
+
     pp = _optional_engine("paletteplan")
-    if pp is not None and changed:
-        unseen = set(pp.alias_clear_plan(merged, session.manifest, list(changed.values()))) - set(
-            was
+    for k, p in changed.items() if pp is not None else ():
+        if k in restore:
+            continue
+        unseen = set(pp.alias_clear_plan(merged, session.manifest, [p])) - set(was)
+        hidden = [q for q in merged if key(q) in unseen]
+        if not hidden:
+            continue
+        entry = displaced.setdefault(
+            k,
+            {
+                "gid": k[0],
+                "prop": k[1],
+                "before": was.get(k),
+                "by": p,
+                "prev": current.get(k),
+                "narrow": [],
+            },
         )
-        merged = [p for p in merged if key(p) not in unseen]
-    return merged
+        entry["narrow"] = entry["narrow"] + hidden
+        merged = [q for q in merged if key(q) not in unseen]
+    return merged, list(displaced.values())
 
 
 def _take_restored(session: Session) -> bool:

@@ -49,12 +49,19 @@ def image():
     fig, ax = plt.subplots(figsize=(3, 2))
     ax.imshow([[0, 1], [1, 0]])
     fig.savefig(OUT / "FigI.pdf")
+
+
+def bars():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.bar([0, 1, 2], [1, 2, 3], label="Control")
+    fig.savefig(OUT / "FigB.pdf")
 """
 
 REGISTRY = {
     "scripts": {
         "figp.py": {"entry": "main", "cost": "light", "stems": ["FigP"]},
         "figi.py": {"entry": "image", "cost": "light", "stems": ["FigI"]},
+        "figb.py": {"entry": "bars", "cost": "light", "stems": ["FigB"]},
     }
 }
 
@@ -65,7 +72,8 @@ def project(tmp_path, monkeypatch):
     figures.mkdir()
     (figures / "figp.py").write_text(SCRIPT, encoding="utf-8")
     (figures / "figi.py").write_text(SCRIPT, encoding="utf-8")
-    for name in ("FigP.pdf", "FigI.pdf"):
+    (figures / "figb.py").write_text(SCRIPT, encoding="utf-8")
+    for name in ("FigP.pdf", "FigI.pdf", "FigB.pdf"):
         (figures / name).write_bytes(b"%PDF-1.4\n")
     (figures / "tavotto_registry.json").write_text(json.dumps(REGISTRY), encoding="utf-8")
     monkeypatch.setenv(bridge.ROOTS_ENV, str(tmp_path))
@@ -404,6 +412,83 @@ def test_a_canvas_that_is_up_to_date_keeps_full_list_semantics(project):
     seen = _patches(sid)  # 画布在配色之后打开 / 刷新
     _ok(_canvas_apply(sid, [], seen))  # 用户在画布上全部撤销
     assert _patches(sid) == []
+
+
+LINE = "axes_0.lines_1"
+
+
+def _recolor(value: str) -> list:
+    return [{"gid": LINE, "prop": "color", "value": value}]
+
+
+@pytest.mark.parametrize("only", [None, [LINE]], ids=["all_series", "one_series"])
+def test_undoing_a_canvas_recolor_brings_the_palette_color_back(project, only):
+    """画布账本不知道模型配过色：手改一条再撤销，回到的是配色的颜色，不是脚本原色（Codex #3275）。
+    `one_series` = 手改之后会话与画布账本完全相同的那种。"""
+    sid = _open(project)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    if only:  # 会话里只留这一条系列的配色
+        kept = [p for p in _patches(sid) if p["gid"] in only]
+        _ok(_call("tavotto_apply_overrides", {"session_id": sid, "patches": kept}))
+    colored = _colors(sid)
+    red, blue = _recolor("#ff0000"), _recolor("#0000ff")
+    _ok(_canvas_apply(sid, red, []))
+    _ok(_canvas_apply(sid, blue, red))
+    _ok(_canvas_apply(sid, red, blue))  # 撤销一步：回到红
+    assert _colors(sid) == {**colored, LINE: "#ff0000"}
+    _ok(_canvas_apply(sid, [], red))  # 再撤销：回到配色
+    assert _colors(sid) == colored
+    _ok(_canvas_apply(sid, red, []))  # 重做
+    bridge.sessions().clear()  # 插件进程重启：记录带着走
+    _ok(_canvas_apply(sid, [], red))
+    assert _colors(sid) == colored
+
+
+def test_undoing_to_the_canvas_old_value_brings_the_model_value_back(project):
+    sid = _open(project)
+    old = _recolor("#111111")
+    _ok(_canvas_apply(sid, old, []))  # 画布账本里是 #111111
+    _ok(_call("tavotto_apply_overrides", {"session_id": sid, "patches": _recolor("#222222")}))
+    colored = _colors(sid)
+    mine = _recolor("#ff0000")
+    _ok(_canvas_apply(sid, mine, old))
+    _ok(_canvas_apply(sid, old, mine))
+    assert _colors(sid) == colored
+
+
+def test_a_model_full_list_apply_forgets_what_the_canvas_displaced(project):
+    sid = _open(project)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    mine = _recolor("#ff0000")
+    _ok(_canvas_apply(sid, mine, []))
+    _ok(_call("tavotto_apply_overrides", {"session_id": sid, "patches": mine}))
+    _ok(_canvas_apply(sid, [], mine))
+    assert _patches(sid) == []
+
+
+def test_undoing_a_canvas_group_color_restores_the_colors_it_cleared(project):
+    """画布改整组色时逐柱的颜色会被清掉；撤销要一起放回。"""
+    sid = _open(project, "FigB")
+    elements = bridge.get_session(sid).manifest["elements"]
+    group, prop, narrow = next(
+        (e["gid"], bprop, targets)
+        for e in elements
+        for bprop, targets in (e.get("alias_covers") or {}).items()
+        if "color" in bprop
+    )
+    per_bar = [
+        {"gid": gid, "prop": nprop, "value": "#22aa22"}
+        for nprop, gids in narrow.items()
+        for gid in gids
+    ]
+    assert per_bar
+    _ok(_call("tavotto_apply_overrides", {"session_id": sid, "patches": per_bar}))
+    before = _patches(sid)
+    mine = [{"gid": group, "prop": prop, "value": "#ff0000"}]
+    _ok(_canvas_apply(sid, mine, []))
+    assert _patches(sid) == mine
+    _ok(_canvas_apply(sid, [], mine))
+    assert sorted(_patches(sid), key=str) == sorted(before, key=str)
 
 
 def test_a_stale_canvas_edit_cannot_undo_a_normalize(project):
