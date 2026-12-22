@@ -531,3 +531,10 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 工具集加 `look_table`：对 `source/<标签>` 返回工作表清单、≤40 行×26 列的格子窗口（A1 坐标、每格 ≤40 字）、合并单元格、Tavotto 认出的几块与规则读法（`engine/ai_data_layout.py`）。
 外发清单第 3 条补上它：返回的内容按 UTF-8 字节数计进同一个原文累计上限 `SOURCE_TOTAL_MAX`，同样过 `scrub_secret_shapes`；属于已批准隐私说明里「这份文件的内容」，文字不改（维护者 2026-12-21 Desk c-048ec56e03 / c-67018f696d）。
+
+## 修订（2026-12-22）：整理脚本可以 import Tavotto 的读表模块（ADR 0249 第 2 期）
+
+「不许 import tavotto」留一个例外：公共运行时模块 `tavotto_plot_<8 位>.py`（`ai_data_template.runtime_module`，只用标准库、不含数据；`read_xlsx` / `read_delimited` 与规则读表、生成的画图脚本同一份源码）。
+* **试跑**：`run_trial` 把当前这一版模块写进试跑目录的 `work/`，与 `prepare.py` 同级（守卫把脚本目录放回 `sys.path` 最前）；它不算多余产物。首条消息多一行模块名（`PrepareHooks.runtime_module`），系统提示加「Reading a table」一节。
+* **采用**：`plan_adopt` 按 AST 找脚本 import 的 `tavotto_plot_*`；不是当前这一版（检查之后升级过）= `prepare_candidate_changed`。只采用表时模块随脚本落进 `tavotto_figures/`（不存在就建、字节相同就复用、被改过 / 是链接 = `prepare_target_exists`，本次已建的一起撤回）；采用并出图时由出图提交那份公共模块一并落下（`_build` 核同一目录、同一版本）。
+* 「采用只带一个脚本」的契约不变：模块是 Tavotto 生成的公共文件，不是模型写的第二个脚本。发给模型的内容不变（模块名是 Tavotto 自己的文件名）。

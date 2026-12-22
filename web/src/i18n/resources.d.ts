@@ -6332,6 +6332,8 @@ export default interface Resources {
       "cursorClose": "结束逐项处理",
       "cursorDone_other": "已处理，还剩 {{count}} 项",
       "cursorLabel": "逐项处理",
+      "domainScience": "科学表达",
+      "domainSpec": "图片规范",
       "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
       "failedHint": "这次没能查完，稍后再试。",
       "failedKeptHint": "这次没能查完，下面是上次的结果，可能已经过时。",
@@ -6823,6 +6825,17 @@ export default interface Resources {
       "details": "详情",
       "size": "{{w}} × {{h}} mm",
       "title": "本排版"
+    },
+    "editList": {
+      "changed": "已调整",
+      "copy": "复制的文字",
+      "empty": "这张图还没有修改",
+      "gone": "图中已找不到的元素",
+      "load": "渲染并查看",
+      "more": "{{names}} 等 {{total}} 项",
+      "needRender": "渲染这张图后，即可查看各项修改",
+      "other": "图中元素",
+      "pick": "请先选中一张图"
     },
     "element": {
       "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
@@ -7961,6 +7974,11 @@ export default interface Resources {
       "xTicks": "X 刻度",
       "yTicks": "Y 刻度",
       "zTicks": "Z 刻度"
+    },
+    "timelineView": {
+      "edits": "修改",
+      "label": "时间线视图",
+      "versions": "版本"
     },
     "transform": {
       "lockRatio": "锁定宽高比",
