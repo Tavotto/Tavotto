@@ -159,7 +159,8 @@ def _confirm_card(sess: dict, emit, card_request) -> tuple:
     declined = sess.setdefault("declined_cards", set())
     if content in declined:
         error = f"The user already declined this. {card_request.nothing} Do not ask again."
-        return False, json.dumps({"code": "declined", "error": error}), "declined"
+        code = agentconfirm.DECLINED
+        return False, json.dumps({"code": code, "error": error}), code
     proc = sess["proc"]
     outcome = agentconfirm.ask(
         card,

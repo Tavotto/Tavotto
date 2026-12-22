@@ -315,3 +315,17 @@ def test_blank_or_overlong_titles_never_reach_a_card(on, project, client):
     for title in ("   ", "长" * (reviewshare.TITLE_MAX + 1)):
         reply = task.send("share_review", "call", {"title": title})
         assert reply["code"] == "bad_arguments" and agentconfirm.current(SID) is None
+
+
+def test_another_browser_can_only_turn_down_this_one_card(on, project, client, monkeypatch):
+    """修复卡那边「别的登录点取消 = 结束整个会话」；助手的确认卡只拒这一次，任务照常、下一张卡照常问。"""
+    monkeypatch.setattr(m, "_card_login", lambda: "second")
+    task = Task(project, owner="first")
+    card = task.start("share_review", title="图一")
+    assert _answer(client, project, card).status_code == 403
+    assert _answer(client, project, card, "no", None).status_code == 200
+    assert task.done()["code"] == "declined" and not on.calls
+    assert task.sess["status"] == "running"
+    again = task.start("share_review", title="图二")
+    _answer(client, project, again, "no", None)
+    assert task.done()["code"] == "declined"
