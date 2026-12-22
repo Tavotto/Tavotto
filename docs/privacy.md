@@ -457,6 +457,9 @@ Whether telemetry is on or off is included — that is useful for troubleshootin
 and is not sensitive. Redaction is automatic and is not a guarantee that nothing
 identifying remains; inspect the file before sharing it publicly.
 
+You can ask the assistant in your AI editor to create redacted diagnostic information on
+this computer. What the assistant reads goes to the AI you use in the editor.
+
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,
 which uploads a diagnostics bundle to a service operated by the Tavotto
