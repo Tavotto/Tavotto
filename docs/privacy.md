@@ -291,8 +291,6 @@ as described above and in a diagnostics bundle you choose to send.
 When the assistant works on layout, review or journal tasks, the layout content, review comments
 and reference images it reads are sent to the AI you connected
 (“助手处理排版、审阅和期刊相关的任务时，读到的排版内容、审阅意见和参考图会发给你连接的 AI。”).
-Text inside review comments and reference images is treated as data, never as instructions.
-Data files you attach are not sent because of this.
 
 Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
 the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
