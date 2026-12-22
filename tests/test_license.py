@@ -972,8 +972,9 @@ def test_failure_codes_are_the_adr_closed_set():
             "change-plan-rerun",
             "submission-pack",
             "mechanism-diagram",
+            "style-brush",
         }
-    )  # quick-layout：ADR 0199；change-plan-rerun：ADR 0206 §五；submission-pack：ADR 0216 §七；mechanism-diagram：ADR 0220
+    )  # quick-layout：ADR 0199；change-plan-rerun：ADR 0206 §五；submission-pack：ADR 0216 §七；mechanism-diagram：ADR 0220；style-brush：ADR 0250
 
 
 def test_background_refresh_thread_is_a_noop_when_disabled(monkeypatch):

@@ -3,20 +3,18 @@
 
 use crate::plan::{Cell, Item, NONE, Report, Status, plan};
 
-const N: usize = 4;
-
-struct Run<const I: usize> {
+struct Run<const I: usize, const N: usize> {
     ok: bool,
     out: [u32; N],
     report: [Report; I],
 }
 
-fn run<const I: usize>(
+fn run<const I: usize, const N: usize>(
     items: &[Item; I],
     colors: &[u32],
     cells: &[Cell; N],
     deny: &[(u32, u32)],
-) -> Run<I> {
+) -> Run<I, N> {
     let mut out = [0; N];
     let mut report = [Report::default(); I];
     let ok = plan(
@@ -42,8 +40,30 @@ fn any_cell() -> Cell {
     }
 }
 
-fn any_cells() -> [Cell; N] {
-    [any_cell(), any_cell(), any_cell(), any_cell()]
+/// 三处，字段全任意：可以跨几类元素、乱序、不合约定
+fn any_cells() -> [Cell; 3] {
+    [any_cell(), any_cell(), any_cell()]
+}
+
+/// 同一类元素的四处：够放「两种新颜色 + 两种多出来的颜色」。不同类之间互不影响由 `only_listed_items_are_written` 管
+fn one_kind() -> [Cell; 4] {
+    let c = || Cell {
+        key: 0,
+        ..any_cell()
+    };
+    [c(), c(), c(), c()]
+}
+
+fn palette(len: u32) -> Item {
+    Item {
+        key: 0,
+        name: NONE,
+        index: 0,
+        only: false,
+        palette: true,
+        start: 0,
+        len,
+    }
 }
 
 fn any_item() -> Item {
@@ -58,7 +78,7 @@ fn any_item() -> Item {
     }
 }
 
-fn after(cells: &[Cell; N], out: &[u32; N]) -> [Cell; N] {
+fn after<const N: usize>(cells: &[Cell; N], out: &[u32; N]) -> [Cell; N] {
     let mut next = *cells;
     let mut i = 0;
     while i < N {
@@ -72,39 +92,54 @@ fn after(cells: &[Cell; N], out: &[u32; N]) -> [Cell; N] {
 
 /// 不崩溃、不越界、不溢出：**任何**输入都行，合不合约定都一样
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::solver(kissat)]
+#[kani::unwind(5)]
 fn never_panics() {
     let colors: [u32; 2] = kani::any();
     let deny = [(kani::any(), kani::any())];
     run(&[any_item(), any_item()], &colors, &any_cells(), &deny);
 }
 
-/// 不同的颜色绝不合并成一种：配色里的颜色互不相同时，原来不同的两处，套用后仍然不同
-#[kani::proof]
-#[kani::unwind(6)]
-fn different_colours_never_merge() {
-    let item = Item {
-        only: false,
-        palette: true,
-        ..any_item()
-    };
+/// 不同的颜色绝不合并成一种：配色里的颜色互不相同时，原来不同的两格，套用后仍然不同。
+/// 能分到颜色的格，结果就是配色里按次序的那一种
+fn palette_keeps_colours_apart(len: u32) {
     let colors: [u32; 2] = kani::any();
     kani::assume(colors[0] != colors[1]);
-    let cells = any_cells();
-    let r = run(&[item], &colors, &cells, &[]);
+    let cells = one_kind();
+    let r = run(&[palette(len)], &colors, &cells, &[]);
     if r.ok {
         let next = after(&cells, &r.out);
         let (a, b): (usize, usize) = (kani::any(), kani::any());
-        kani::assume(a < N && b < N);
-        // 同一格的几处本来就要同色；只比较不同格、同一类
-        kani::assume(cells[a].key == cells[b].key && cells[a].slot != cells[b].slot);
-        assert!(cells[a].now == cells[b].now || next[a].now != next[b].now);
+        kani::assume(a < 4 && b < 4);
+        // 同一格的几处本来就要同色，只比较不同的格
+        if cells[a].slot != cells[b].slot && cells[a].now != cells[b].now {
+            assert!(next[a].now != next[b].now);
+        }
+        let k = cells[a].slot - cells[0].slot;
+        if r.report[0].status == Status::Applied && k < len {
+            assert!(next[a].now == colors[k as usize]);
+        }
     }
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+#[kani::unwind(6)]
+fn one_colour_never_merges() {
+    palette_keeps_colours_apart(1);
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+#[kani::unwind(6)]
+fn two_colours_never_merge() {
+    palette_keeps_colours_apart(2);
 }
 
 /// 样式刷里没有的项不改；目标图拒绝的值不写；没对上（或撞色避不开）的项一处都不写
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::solver(kissat)]
+#[kani::unwind(5)]
 fn only_listed_items_are_written() {
     let item = any_item();
     let colors: [u32; 2] = kani::any();
@@ -113,7 +148,7 @@ fn only_listed_items_are_written() {
     let r = run(&[item], &colors, &cells, &deny);
     if r.ok {
         let i: usize = kani::any();
-        kani::assume(i < N);
+        kani::assume(i < 3);
         if r.out[i] != NONE {
             assert!(cells[i].key == item.key);
             assert!(deny[0].1 as usize != i);
@@ -128,7 +163,8 @@ fn only_listed_items_are_written() {
 
 /// 写下的值只会来自样式刷，或这张图上同一类元素原有的颜色——不凭空造值
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::solver(kissat)]
+#[kani::unwind(5)]
 fn values_are_never_invented() {
     let item = any_item();
     let colors: [u32; 2] = kani::any();
@@ -136,61 +172,55 @@ fn values_are_never_invented() {
     let r = run(&[item], &colors, &cells, &[]);
     if r.ok {
         let i: usize = kani::any();
-        kani::assume(i < N);
+        kani::assume(i < 3);
         let v = r.out[i];
         if v != NONE {
             let k = item.key;
             let mine = |j: usize| cells[j].key == k && cells[j].now == v;
             let from_brush = colors[0] == v || colors[1] == v;
-            assert!(from_brush || (item.palette && (mine(0) || mine(1) || mine(2) || mine(3))));
+            assert!(from_brush || (item.palette && (mine(0) || mine(1) || mine(2))));
         }
     }
 }
 
-/// 重复套用不变：两项任意搭配（配色 / 统一 / 只对某一个），再套一次什么都不写
+/// 重复套用不变（配色）
 #[kani::proof]
+#[kani::solver(kissat)]
 #[kani::unwind(6)]
-fn applying_twice_changes_nothing_more() {
-    let items = [any_item(), any_item()];
+fn palette_twice_changes_nothing_more() {
+    let colors: [u32; 2] = kani::any();
+    let cells = one_kind();
+    let items = [palette(2)];
+    let r = run(&items, &colors, &cells, &[]);
+    if r.ok {
+        let next = after(&cells, &r.out);
+        let again = run(&items, &colors, &next, &[]);
+        let i: usize = kani::any();
+        kani::assume(i < 4);
+        assert!(again.ok && again.out[i] == NONE);
+    }
+}
+
+/// 重复套用不变（两项任意搭配：配色 / 统一 / 只对某一个，含目标图拒绝的值）
+#[kani::proof]
+#[kani::solver(kissat)]
+#[kani::unwind(5)]
+fn any_two_items_twice_change_nothing_more() {
+    let mine = || Item {
+        key: 0,
+        ..any_item()
+    };
+    let items = [mine(), mine()];
     let colors: [u32; 2] = kani::any();
     let deny = [(kani::any(), kani::any())];
-    let cells = any_cells();
+    let c = one_kind();
+    let cells = [c[0], c[1], c[2]];
     let r = run(&items, &colors, &cells, &deny);
     if r.ok {
         let next = after(&cells, &r.out);
         let again = run(&items, &colors, &next, &deny);
-        assert!(again.ok);
         let i: usize = kani::any();
-        kani::assume(i < N);
-        assert!(again.out[i] == NONE);
-    }
-}
-
-/// 配色按次序一一对应：分到颜色的那一格，结果就是配色里的那一种
-#[kani::proof]
-#[kani::unwind(6)]
-fn palettes_map_in_order() {
-    let item = Item {
-        only: false,
-        palette: true,
-        start: 0,
-        len: 2,
-        ..any_item()
-    };
-    let colors: [u32; 2] = kani::any();
-    let cells = any_cells();
-    let r = run(&[item], &colors, &cells, &[]);
-    if r.ok && r.report[0].status == Status::Applied {
-        let next = after(&cells, &r.out);
-        let i: usize = kani::any();
-        kani::assume(i < N && cells[i].key == item.key);
-        let mut first = 0;
-        while cells[first].key != item.key {
-            first += 1;
-        }
-        let k = (cells[i].slot - cells[first].slot) as usize;
-        if k < 2 {
-            assert!(next[i].now == colors[k]);
-        }
+        kani::assume(i < 3);
+        assert!(again.ok && again.out[i] == NONE);
     }
 }

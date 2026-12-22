@@ -226,6 +226,7 @@ from .engine import (
     sourcelang as engine_sourcelang,
     specfix as engine_specfix,
     startupphase as engine_startupphase,
+    stylebrush as engine_stylebrush,
     submissioncheck as engine_submissioncheck,
     submissionreport as engine_submissionreport,
     svgexecution as engine_svgexecution,
@@ -31267,6 +31268,7 @@ def api_profiles_create(kind):
     if not isinstance(name, str) or not name.strip():
         return jsonify({"error": "配置需要一个名称", "code": "name_missing"}), 400
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.create_profile(
             kind,
@@ -31284,6 +31286,7 @@ def api_profiles_duplicate(kind, pid):
     body = request.get_json(force=True, silent=True) or {}
     name = body.get("display_name") if isinstance(body, dict) else None
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.duplicate_profile(
             kind, pid, name if isinstance(name, str) and name.strip() else None
@@ -31305,6 +31308,7 @@ def api_profiles_update(kind, pid):
         return jsonify({"error": "缺少 expected_revision", "code": "profile_revision_missing"}), 400
     patch = {k: body[k] for k in ("display_name", "data") if k in body}
     try:
+        engine_stylebrush.require_write(kind)
         rec = engine_profilestore.update_profile(kind, pid, patch, rev)
         return jsonify({"profile": rec})
     except engine_profilestore.ProfileStoreError as exc:
@@ -31345,6 +31349,7 @@ def api_profiles_import(kind):
     if len(raw) > engine_profilestore.MAX_IMPORT_BYTES:
         return jsonify({"error": "导入文件过大", "code": "profile_too_large"}), 413
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.import_profile(raw, kind=kind)
         return jsonify({"profile": rec})

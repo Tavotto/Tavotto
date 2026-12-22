@@ -33,18 +33,20 @@ from typing import Any
 
 from . import atomicio, config, profiles as profiles_mod
 
-#: 两种 profile。**枚举而不是布尔**：以后加第三种（比如 Export preset）时
+#: 三种 profile。**枚举而不是布尔**：以后再加一种（比如 Export preset）时
 #: 这里加一行，而布尔值会逼出 `is_spec` 这类只对两种取值成立的判断。
 KIND_STYLE = "style"
 KIND_SPEC = "spec"
-KINDS = (KIND_STYLE, KIND_SPEC)
+#: 样式刷（ADR 0250）：一套带得走的外观设置。没有内置条目
+KIND_BRUSH = "brush"
+KINDS = (KIND_STYLE, KIND_SPEC, KIND_BRUSH)
 
 #: 数据目录下的子目录名
 STORE_DIRNAME = "profiles"
 #: 坏文件与迁移前原件的收容处（相对 STORE_DIRNAME）
 BACKUP_DIRNAME = "backup"
 #: 每种 kind 一个文件
-FILENAMES = {KIND_STYLE: "styles.json", KIND_SPEC: "specs.json"}
+FILENAMES = {KIND_STYLE: "styles.json", KIND_SPEC: "specs.json", KIND_BRUSH: "brushes.json"}
 #: 本模块能读能写的清单格式版本。更高的版本一律不动（旧构建不懂新语义，
 #: 「尽力打开」等于用旧规则重写用户的新数据——与文档 schema 同一条纪律）。
 STORE_SCHEMA = 1
@@ -264,6 +266,8 @@ def _builtin_style_record() -> dict:
 
 def builtins(kind: str) -> list[dict]:
     _require_kind(kind)
+    if kind == KIND_BRUSH:
+        return []
     return _builtin_spec_records() if kind == KIND_SPEC else [_builtin_style_record()]
 
 
@@ -510,7 +514,56 @@ def _validate_data(kind: str, data: object) -> dict:
         except profiles_mod.ProfileError as exc:
             raise ProfileStoreError("profile_bad_spec", str(exc)) from exc
         return cleaned
-    return _validate_style(data)
+    return _validate_brush(data) if kind == KIND_BRUSH else _validate_style(data)
+
+
+#: 一支样式刷最多多少项、一项里最多多少种颜色（内核同一个上限：`styleops` 用 `u32` 编号，远够）
+MAX_BRUSH_ITEMS = 1000
+
+
+def _brush_value(v: object) -> bool:
+    if isinstance(v, float):
+        return math.isfinite(v)
+    return isinstance(v, (bool, int, str))
+
+
+def _validate_brush(data: dict) -> dict:
+    """样式刷（形状同 `web/src/lib/styleBrush.ts` 的 `BrushItem`）：一项坏了整份拒绝，不悄悄丢掉用户的设置。"""
+
+    def bad(why: str) -> ProfileStoreError:
+        return ProfileStoreError("profile_bad_brush", f"样式刷内容不完整: {why}")
+
+    items = data.get("items")
+    if not isinstance(items, list) or len(items) > MAX_BRUSH_ITEMS:
+        raise bad("items")
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            raise bad("item")
+        for key in ("id", "role", "prop"):
+            if not isinstance(it.get(key), str) or not it[key] or len(it[key]) > 120:
+                raise bad(key)
+        value = it.get("value")
+        if not (
+            _brush_value(value)
+            or (isinstance(value, list) and value and all(_brush_value(x) for x in value))
+        ):
+            raise bad("value")
+        row = {**{k: it[k] for k in ("id", "role", "prop")}, "value": copy.deepcopy(value)}
+        row["on"] = it.get("on") is not False
+        only = it.get("only")
+        if only is not None:
+            index = only.get("index") if isinstance(only, dict) else None
+            if (
+                not isinstance(index, int)
+                or isinstance(index, bool)
+                or not 0 <= index < 2**32 - 1
+                or not isinstance(only.get("name"), str)
+            ):
+                raise bad("only")
+            row["only"] = {"name": only["name"], "index": index}
+        out.append(row)
+    return {"items": out}
 
 
 #: StyleProfile 的顶层键白名单。**不在表里的键不是错误**，它们进 `extra`
