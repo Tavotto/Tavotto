@@ -305,7 +305,7 @@ def test_every_layout_tool_is_loadable_by_a_real_runner(project, agent):
     result = client._meta({"mode": "load", "group": "layout"})  # noqa: SLF001
     assert not result.is_error, result.content
     expected = [s.name for s in C.on_demand_specs("figure_edit") if s.group == "layout"]
-    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 13
+    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 14
 
 
 def test_the_edit_vocabulary_is_fetched_on_demand(agent):

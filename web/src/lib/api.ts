@@ -6822,6 +6822,8 @@ export interface AiHistoryEntry {
   changed: boolean
   /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
   layout_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   status: string
   error: string | null
   started_ms: number
@@ -7041,6 +7043,18 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+/** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
+export interface AiExport {
+  dir: string
+  files: string[]
+  /** 要了但没成功的格式 */
+  failed: string[]
+  /** 导出前检查的问题类数 */
+  errors: number
+  warnings: number
+  not_verifiable: number
+}
+
 export interface AiTaskSummary {
   task_type: string
   outcome: 'completed' | 'partial' | 'needs_input' | 'failed' | 'cancelled' | 'interrupted' | null
@@ -7058,6 +7072,8 @@ export interface AiTaskSummary {
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
   /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
   layout_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */

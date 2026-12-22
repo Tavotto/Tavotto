@@ -1135,6 +1135,14 @@ export default interface Resources {
       "ultra": "超高",
       "xhigh": "极高"
     },
+    "exported": {
+      "failed": "{{formats}} 没有导出成功",
+      "files": "已导出 {{files}}",
+      "issues": "导出前检查发现 {{count}} 类问题，可在「问题」面板查看",
+      "location": "保存在",
+      "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
+      "unsaved": "导出的是已保存的版本，未保存的改动不在其中"
+    },
     "history": {
       "allStatuses": "全部状态",
       "close": "关闭任务历史",
@@ -1169,6 +1177,7 @@ export default interface Resources {
       "snapshotClearedShort": "已清理",
       "state": {
         "changed": "有改动",
+        "exported": "导出了文件",
         "layoutChanged": "修改了排版",
         "unchanged": "没有改动"
       },
@@ -1329,6 +1338,7 @@ export default interface Resources {
       "dataFigureRunning": "正在读取数据并出图…",
       "dataFigureUnconfirmed": "结果未确认",
       "doneChanged": "改动已写入脚本",
+      "doneExported": "已完成，导出了文件",
       "doneLayout": "已完成，修改了排版",
       "doneNoChange": "已完成，脚本没有变化",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
@@ -1367,6 +1377,7 @@ export default interface Resources {
       "aiAlreadyRan": "这条指令已经执行过（任务记录已被删除），不会再次发送。",
       "aiChanged": "助手已修改脚本，正在重新渲染…",
       "aiChangedRefreshFailed": "AI 已修改脚本，但项目刷新失败：{{reason}}。改动已保存，Tavotto 会自动重试。",
+      "aiExported": "助手已导出到 {{dir}}",
       "aiFailed": "AI 任务失败",
       "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
