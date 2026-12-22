@@ -508,7 +508,8 @@ def clean(
         return None, "", dropped
     out["lead"] = lead
     nxt = _next(raw.get("next"))
-    if nxt:
+    # 对应关系核对的每一行本身就是可点的修正，模型再给的按钮说的是同一件事（12-22 评测 16/20 次）
+    if nxt and out.get("main", {}).get("kind") != RELATIONS_KIND:
         out["next"] = nxt
     note = _s(raw.get("note"), MAX_NOTE)
     if note:

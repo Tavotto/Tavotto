@@ -442,8 +442,11 @@ def test_relations_card_needs_the_switch_and_a_mismatch(monkeypatch):
     assert out["main"]["kind"] == "relations" and len(out["main"]["rows"]) == 2
     for r in ctx.relations["rows"]:
         assert af.relation_text(r) in md
-    off, _, _ = ab.clean({"lead": "x", "main": {"kind": "relations"}}, relations=False, ctx=ctx)
-    assert "main" not in off
+    nxt = [{"label": "修正图例", "say": "把图例改成与曲线一致"}]
+    raw = {"lead": "x", "main": {"kind": "relations"}, "next": nxt}
+    assert "next" not in ab.clean(raw, relations=True, ctx=ctx)[0], "行本身可点，不再重复给按钮"
+    off, _, _ = ab.clean(raw, relations=False, ctx=ctx)
+    assert "main" not in off and off["next"] == nxt
     # 都对得上：没有卡、没有那句事实（模型看不到就不会用）
     fine = copy.deepcopy(WORKER["RelPanels"])
     fine["relations"]["findings"] = []
