@@ -410,3 +410,25 @@ def test_saved_figure_reference_is_a_closed_request_field(scope):
     source["figure_snapshot"] = {**reference, "argv": ["private"]}
     with pytest.raises(exportreq.ExportRequestError, match="Invalid Figure snapshot"):
         exportreq.normalize(spec)
+
+
+def test_svg_outline_text_is_strict_needs_svg_and_absent_is_byte_identical():
+    """「文字转为轮廓」（ADR 0144 修订 2026-12-21）：只认严格的 True，只在格式里有 SVG 时生效；
+    没选时请求回显与计划身份与从前逐字节相同，选了就是另一份计划。"""
+    svg = _canvas_spec(formats=["svg"])
+    plain = exportreq.normalize(svg)
+    outlined = exportreq.normalize({**svg, "svg_outline_text": True})
+    assert plain.svg_outline_text is False and "svg_outline_text" not in plain.to_payload()
+    assert outlined.svg_outline_text is True
+    assert outlined.to_payload()["svg_outline_text"] is True
+    assert exportreq.normalize({**svg, "svg_outline_text": "yes"}).svg_outline_text is False
+    assert exportreq.normalize({**svg, "svg_outline_text": 1}).svg_outline_text is False
+    # 不导 SVG：这个选项没有对象，按没选处理
+    no_svg = exportreq.normalize(_canvas_spec(svg_outline_text=True))
+    assert no_svg.svg_outline_text is False and "svg_outline_text" not in no_svg.to_payload()
+
+    def ident(req):
+        return exportreq.render_plan_ref(req, [])["plan_identity"]
+
+    assert ident(plain) == ident(exportreq.normalize({**svg, "svg_outline_text": False}))
+    assert ident(plain) != ident(outlined)

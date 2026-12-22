@@ -159,8 +159,7 @@ def test_gridspec_colorbar_honours_the_requested_thickness(library, stem):
     """`fig.colorbar(im, ax=ax)` 的色条轴带 box_aspect=20：不解开的话请求宽 0.10
     画出来 0.02（实测 3.10.8）。落位归用户之后宽度就是请求的宽度。
 
-    extend="both" 那张的**长度**由 locator 按延伸三角收缩（那是 matplotlib 给
-    三角让地方，不是弹回去），所以只钉厚度与左沿。"""
+    带延伸三角的色条也应按整条的外框读写，平移时长度保持不变。"""
     man = _render(library, stem)
     cbax_gid = _colorbar(man)["geom_gid"]
     x0, y0, w0, h0 = _position(man, cbax_gid)
@@ -170,8 +169,12 @@ def test_gridspec_colorbar_honours_the_requested_thickness(library, stem):
     got = _position(after, cbax_gid)
     assert got[2] == pytest.approx(0.10, abs=1e-3), f"厚度被长宽比按回去了：{got}"
     assert got[0] == pytest.approx(x0, abs=1e-3)
-    if stem == STEM_GS:
-        assert got == pytest.approx(want, abs=1e-3)
+    assert got == pytest.approx(want, abs=1e-6)
+    # bbox measures the numbered interval. It should not shrink a second time.
+    before = _colorbar(man)["bbox"]
+    assert _colorbar(after)["bbox"] == pytest.approx(
+        [want[0], before[1], want[2], before[3]], abs=1e-6
+    )
 
 
 def test_undo_puts_the_aspect_back(library):

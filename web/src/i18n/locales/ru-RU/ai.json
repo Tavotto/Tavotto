@@ -1197,7 +1197,12 @@
     "answer": {
       "recommended": "Рекомендуется",
       "confirm": "Подтвердить",
-      "usePalette": "Сменить палитру на {{name}} ({{colors}})"
+      "usePalette": "Сменить палитру на {{name}} ({{colors}})",
+      "useColormap": "Сменить цветовую карту шкалы на {{name}}",
+      "tuneSample": "Aa",
+      "tuneDown": "Уменьшить",
+      "tuneUp": "Увеличить",
+      "sketch": { "linear": "Линейная", "log": "Логарифмическая", "data": "Исходные данные" }
     },
     "sourceDiffers": {
       "title": "Файл рисунка отличается от результата скрипта",

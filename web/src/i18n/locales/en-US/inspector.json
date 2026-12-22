@@ -1281,6 +1281,8 @@
     "minorAria": "Minor ticks on the {{axis}}",
     "minorLength": "Minor length",
     "minorWidth": "Minor width",
+    "markColor": "Major tick color",
+    "minorMarkColor": "Minor tick color",
     "side": {
       "bottom": "bottom",
       "top": "top",

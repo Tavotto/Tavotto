@@ -45,7 +45,9 @@ order: 10
   画布不再入库，看不到 diff 了——判据换成 CI `plugin-candidate` job 里真起 server 读回
   的资源与构建物逐字相同；想本地对比就构建两次到不同 `--out` 再 diff。
 - 界面用 agent-browser 实测；黄金路径 E2E `cd web && pnpm e2e`（Playwright，
-  先 `python scripts/build_frontend.py`）。`e2e/mcp-canvas.spec.ts` 还要
+  先 `python scripts/build_frontend.py`）。本机普通和性能测试都只跑 `chromium`，单 worker 串行。
+  WebKit 和英文项目交给 CI。不要在本机设置 `CI=true` 或 `CI=1` 来跑浏览器测试。
+  只看清单可用 `pnpm e2e --list`，不会启动浏览器。`e2e/mcp-canvas.spec.ts` 还要
   `python scripts/build_mcp_widget.py`——`canvas.html` 不再入库（ADR 0043），没建过的
   工作区上那四条会以 ENOENT 红，CI 每次 checkout 现建所以看不到这一幕。
 - **控件的可访问名是必填的，靠外面包一层 `<label>` 不算数**（2026-09-07，#299 webkit 腿）：

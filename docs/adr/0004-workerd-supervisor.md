@@ -81,7 +81,8 @@ worker 结果字段（`manifest` / `warnings` / `path` / `stems`）**平铺在�
 | op | payload | 成功响应 | 谁来回 |
 |---|---|---|---|
 | `hello` | `max_sessions`, `max_queue` | `workerd_version`, `worker_protocol_version`, `pid`, `capabilities` | 主循环 |
-| `open_session` | `argv`, `env`, `cwd`, `log_path`, `handshake_timeout_ms`, `label` | `session_id`, `spec_hash`, `pid`（复用时 `reused: true`） | 会话线程 |
+| `preload`（需 `preload_once`） | 无项目的 `argv`、`env`、`log_path`、`ttl_ms` | `scheduled`，只说明是否已安排 | 主循环 |
+| `open_session` | `argv`, `env`, `cwd`, `log_path`, `handshake_timeout_ms`, `label`, 可选 `accept_preload` | `session_id`, `spec_hash`, `pid`（复用时 `reused: true`），启动进程通过握手后才报 `preloaded: true` | 会话线程 |
 | `build` | — | `stems` | 会话线程 |
 | `chart` | 固定 chart 请求（ADR 0182） | engine 及对应产物；不合并 | 会话线程 |
 | `render` | `patches` | `manifest`, `warnings` | 会话线程 |
@@ -96,6 +97,16 @@ worker 结果字段（`manifest` / `warnings` / `path` / `stems`）**平铺在�
 
 `open_session` 的响应由**会话线程**发：spawn + 握手可能要几十秒（冷启动 +
 import matplotlib），占住主循环的话别的会话连一条 ping 都发不出去。
+
+**可选的启动预加载**（[ADR 0160](0160-render-session-prewarm.md)）。同一 supervisor 最多安排一个空白进程，不占用会话键。
+只有第一次开会话且明确允许时能接手它。两侧的解释器及 worker 启动前缀、环境增量、工作目录与帧预算必须相同。
+未就绪、已退出、超期或不匹配时照常启动，空白进程收到 EOF 后有界回收。关停也会收回仍在启动的进程。
+
+空白进程以 `--wait-argv` 启动，在普通 v1 握手前只从私有 stdin 接收一行 UTF-8 JSON。
+该行带正式 `argv` 的脚本参数段和会话 `log_path`，含 LF 至多 1 MiB。完整规格仍由 Python 生成，
+会话键和正常启动一致。收到参数后切换日志，仍须通过 v1 ping，脚本仍由正式 build 触发。
+交接后若在握手时收到 EOF，允许在原握手期限内按完整规格重启一次，代次加一。
+协议不匹配、超时、取消及关闭均不得触发这次重启。旧 supervisor 不宣告此能力，客户端沿用原协议。
 
 ### 4. 会话键 = spawn 规格哈希
 

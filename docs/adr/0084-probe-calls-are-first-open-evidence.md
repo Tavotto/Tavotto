@@ -124,3 +124,51 @@ build **成功**但图是空的（沙盒里 glob 回空，`plot([])` 不报错�
 `tests/test_first_open_paths_d1.py` 的 PATH-06（先探路再读）从「沙盒里零张图」改为「先问 → 选沙盒仍零张图 →
 选推荐档全序列 = 真值」；`web/src/components/WorkdirConfirmDialog.test.tsx`
 （新理由的文案与预选）。
+
+## 修订（2026-12-21，维护者在 Desk 卡 c-65687061b2 批准）：两处 `glob` 命中**不同**的文件时，默认脚本目录、不问
+
+### 起因
+
+新手夜跑 data-elsewhere 任务（12-15 / 17 / 18 / 20 四晚都出现）：脚本在 `analysis/plot_growth.py`，里面
+`glob.glob("*.csv")` 读旁边的生长曲线数据；项目根下另有一份无关的 csv。按本 ADR §二，探路目标在脚本目录与项目根下
+**都**找得到 → `ambiguous`，首开弹「在哪个目录运行？」，两个选项都写「找得到 `*.csv`」，新用户无从判断。实际上两处命中的
+是**不同的文件**：只有脚本目录里那一份是脚本要的，选项目根只会读到一份无关的表。
+
+### 改了什么
+
+§二里「两处都有 → `ambiguous`」拆成两种：
+
+* 两处命中**同一份文件**（同相对名、同内容），或有任何一个两处都找得到的目标**不是 glob**（`exists` / `listdir` 这类），
+  或命中的集合判不出（预算用完、单处命中超过 `databinding.MAX_TIE_FILES` = 64 条）→ **不变**，仍是 `ambiguous`，照旧问。
+* 两处都找得到的**每一个**目标都是 glob，且每个 glob 在两处命中的文件集合（相对名 + 内容）都不同，同时打开类字面量没有
+  冲突（没有 `conflicts`、打开类结论是 `none` / `unknown` / `default_ok`）→ 新结论
+  `script_parent_preferred`：**默认用脚本所在目录，不问**。
+
+`workdir.decision_for` 对这个结论回 `needs_confirmation = False`、`mode = project`、`auto_choice = probe_tiebreak`，仍然
+**只读**；`workdir.resolve_mode`（起会话前的那道门）把它记成项目级派生默认（`workdir_runtime_evidence` 记录带
+`reason = probe_tiebreak`），此后 `mode_for` 是脚本目录、`decided` 仍为假、`grant_for.implied_by = "probe_tiebreak"`。
+这是 `workdir.IMPLIED_BY` 的第三个成员，与运行时证据（ADR 0047 2026-11-11 修订）同一种记账，准备计划按
+`implied_grant_absorbable` 就地吸收，用户不用再点一次。载荷、`candidates`、诊断包里「两处都找得到」的事实**原样保留**。
+
+### 为什么
+
+* **与 ADR 0107 §二同口径**：那里已经裁定「用户自己的 Python」在没决定过时默认在脚本目录里跑——脚本旁边的数据归脚本，
+  和终端里 `cd 脚本目录 && python fig.py` 一致；本修订只是把同一个默认用在「两处命中的是不同文件」这一个形状上。
+* **产品原则**：新用户不该被问一个他无法判断的问题；两个选项的说明一字不差，问了也不是在要信息，而是在把责任推给用户。
+* **风险档不变**：守卫、savefig 捕获不落盘、写回事务一字不动，变的只是 cwd（与 ADR 0107 §二、ADR 0047 运行时证据同档）。
+  可撤销：渲染环境里选沙盒 = 一次决定（`decided`），从此不再自动。
+
+### 不变的边界
+
+* 「机器不替用户裁决」仍然成立的地方照旧问：两处同名**同内容**以外的任何歧义——字面量同名不同值（`conflicts`）、
+  脚本目录与项目根各有一半打开类数据、`exists` / `listdir` 两处都在、glob 集合判不出。
+* 只有项目根命中 → `project_root`、只有脚本目录命中 → `script_parent`（用户自己的 Python 时不问，其余照旧问）——都不变。
+* 用户决定过（含沙盒）一律照他的，不触发。
+* 记录是**项目级**的（与运行时证据一致）：之后同项目里别的脚本在未决定时也是脚本目录（每个脚本各用自己的目录）。
+
+### 看护
+
+`tests/test_databinding.py`（夜跑 data-elsewhere 形状判 `script_parent_preferred`；同名不同内容算不同集合；同一份文件、
+一个目标说不清、非 glob 目标、字面量冲突、命中过多各自仍是 `ambiguous`）；`tests/test_first_open_workdir.py`
+（`decision_for` 不问且只读、`resolve_mode` 记 `probe_tiebreak` 派生默认、选过沙盒不触发、同一份文件仍问、只在项目根仍推荐项目根、
+准备计划可吸收这份授权变化）。

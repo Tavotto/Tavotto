@@ -78,6 +78,61 @@ def _linux() -> int | None:
         return parse_meminfo(handle.read())
 
 
+def _windows_peak(pid: int) -> int | None:
+    import ctypes
+
+    class _Counters(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("PageFaultCount", ctypes.c_uint32),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.K32GetProcessMemoryInfo.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_Counters),
+        ctypes.c_uint32,
+    ]
+    kernel.K32GetProcessMemoryInfo.restype = ctypes.c_int
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel.CloseHandle.restype = ctypes.c_int
+    # PROCESS_QUERY_LIMITED_INFORMATION。只读自己已启动的 worker 的进程计数器。
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    try:
+        info = _Counters()
+        info.cb = ctypes.sizeof(info)
+        if not kernel.K32GetProcessMemoryInfo(handle, ctypes.byref(info), info.cb):
+            return None
+        # PeakPagefileUsage 是进程提交量的峰值，工作集被系统压缩过也不能少算。
+        if not info.PeakWorkingSetSize or not info.PeakPagefileUsage:
+            return None
+        return max(info.PeakWorkingSetSize, info.PeakPagefileUsage)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def worker_peak_bytes(pid: int) -> int | None:
+    """Windows 会话进程的工作集与提交量峰值。其他平台或读不到时仍用原估计。"""
+    if sys.platform != "win32" or type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
+        return None
+    try:
+        return _windows_peak(pid)
+    except Exception:  # noqa: BLE001 - 可选测量失败不能中断渲染
+        return None
+
+
 def available_memory_bytes() -> int | None:
     """可用物理内存；读取失败 / 平台不认识 / 结果不是正数 → None。"""
     try:

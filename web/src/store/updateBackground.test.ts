@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/desktop', () => ({
+vi.mock('@/lib/desktop', async (importOriginal) => ({
+  desktopStartupCheckDisabled: (await importOriginal<typeof import('@/lib/desktop')>()).desktopStartupCheckDisabled,
   isDesktop: () => true,
   checkDesktopUpdate: vi.fn(),
   downloadDesktopUpdate: vi.fn(),
@@ -69,6 +70,36 @@ beforeEach(() => {
 })
 
 describe('启动', () => {
+  it.each([true, false, null])('进程停用启动检查时保留本地同步和手动检查，下载偏好 %s', async (pref) => {
+    stubBackend(pref)
+    vi.stubGlobal('__TAVOTTO_NO_UPDATE_CHECK__', true)
+    vi.mocked(checkDesktopUpdate).mockResolvedValue(INFO)
+    checkUpdateOnStartup()
+    await settle()
+    const s = useUpdateStore.getState()
+    expect(runHostIntegration).toHaveBeenCalledWith('sync')
+    expect(runHostIntegration).not.toHaveBeenCalledWith('sync_plugins')
+    expect(checkDesktopUpdate).not.toHaveBeenCalled()
+    expect(downloadDesktopUpdate).not.toHaveBeenCalled()
+    expect(s.desktopCheckedAtMs).toBeNull()
+    expect(s.desktopUpdate).toBeNull()
+    expect(s.status?.auto_download).toBe(pref ?? undefined)
+    await s.checkDesktop()
+    expect(checkDesktopUpdate).toHaveBeenCalledOnce()
+    expect(useUpdateStore.getState().desktopUpdate).toEqual(INFO)
+  })
+
+  it('取偏好失败也遵守壳的进程开关', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal('__TAVOTTO_NO_UPDATE_CHECK__', true)
+    vi.mocked(checkDesktopUpdate).mockResolvedValue(INFO)
+    checkUpdateOnStartup()
+    await settle()
+    expect(runHostIntegration).toHaveBeenCalledWith('sync')
+    expect(checkDesktopUpdate).not.toHaveBeenCalled()
+    expect(downloadDesktopUpdate).not.toHaveBeenCalled()
+  })
+
   it('开着：查到新版 → 不弹询问框、后台下载、成功 → desktopReady；从不自己安装', async () => {
     stubBackend(true)
     vi.mocked(checkDesktopUpdate).mockResolvedValue(INFO)

@@ -17,6 +17,7 @@ import pytest
 from support import envworld
 from support.envworld import World, real_venv, rebuild_venv
 from tavotto.engine import (
+    config,
     deprepair,
     envadvice,
     envlease,
@@ -609,6 +610,100 @@ def test_adopting_never_reaches_the_installer(client, tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # E05 全局锁定 / E04 删除 / 迁移
 # ---------------------------------------------------------------------------
+def test_failed_global_import_is_tried_once_per_report_and_rechecked_next_time(
+    client, tmp_path, monkeypatch
+):
+    """失败不缓存到下一次刷新。同一份全局 / 项目报告不能问两次、给两个不同答案。"""
+    from tavotto.engine import bootstrap
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    pj = _open(client, root)
+    python = tmp_path / "chosen"
+    python.touch()
+    config.set_worker_python(str(python))
+    engine_pool.reset_worker_python()
+    calls = []
+
+    def probe(path, **kwargs):
+        calls.append(path)
+        return len(calls) > 1
+
+    monkeypatch.setattr(engine_pool, "_has_matplotlib", probe)
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **k: "3.10.9")
+
+    failed = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert not failed["ok"] and failed["code"] == engine_pool.EXPLICIT_UNUSABLE_CODE
+    assert calls == [str(python)]
+    project = failed["project"]
+    assert not project["python"] and not project["source"]
+    error = project["resolution_error"]
+    assert error["code"] == failed["code"]
+    assert error["explicit"] == {
+        "source": engine_pool.SOURCE_CONFIGURED,
+        "reason": "no_matplotlib",
+    }
+
+    recovered = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert calls == [str(python)] * 2
+    assert recovered["ok"] and recovered["project"]["resolution_error"] is None
+    assert recovered["python"] == recovered["project"]["python"] == str(python)
+    assert recovered["source"] == recovered["project"]["source"] == engine_pool.SOURCE_CONFIGURED
+
+
+@posix_only
+def test_failed_global_import_starts_one_matplotlib_process_per_report(client, world, monkeypatch):
+    """真进程信号分开计数。同一个 venv 能否安装仍由独立的 import venv 检查。"""
+    pj = _open(client, world.root)
+    python = world.fake_venv("chosen")
+    fired = world.sentinel / "calls"
+    python.write_text(
+        f"""#!/bin/sh
+case "$*" in
+  *'import matplotlib'*) echo mpl >> "{fired}" ;;
+  *'import venv'*) echo base >> "{fired}" ;;
+  *) echo other >> "{fired}" ;;
+esac
+exit 1
+""",
+        encoding="utf-8",
+    )
+    config.set_worker_python(str(python))
+    engine_pool.reset_worker_python()
+    monkeypatch.setattr(
+        engine_pool,
+        "_prioritized_candidates",
+        lambda: [(str(python), engine_pool.SOURCE_CONFIGURED)],
+    )
+    body = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert (
+        not body["ok"]
+        and body["project"]["resolution_error"]["explicit"]["reason"] == "no_matplotlib"
+    )
+    assert fired.read_text(encoding="utf-8").splitlines() == ["mpl", "base"]
+
+
+def test_global_report_preserves_the_source_returned_by_selection(client, tmp_path, monkeypatch):
+    from tavotto.engine import bootstrap
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    pj = _open(client, root)
+    python = str(tmp_path / "chosen")
+    calls = []
+
+    def select():
+        calls.append(python)
+        return python, engine_pool.SOURCE_CONFIGURED
+
+    monkeypatch.setattr(engine_pool, "select_worker_python", select)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **k: "3.10.9")
+    body = client.get("/api/engine/environment", query_string={"pj": pj}).get_json()
+    assert body["source"] == body["project"]["source"] == engine_pool.SOURCE_CONFIGURED
+    assert calls == [python]
+
+
 def test_a_global_lock_is_named_and_nothing_is_adopted_into_an_environment_that_will_not_be_used(
     client, tmp_path, monkeypatch
 ):
@@ -657,7 +752,9 @@ def test_a_deleted_confirmed_environment_is_reported_without_falling_back_or_sta
     assert world.fired() == []
     err = project["resolution_error"]
     assert err["code"] == "project_python_unusable" and err["explicit"]["reason"] == "missing"
-    assert project["recommendation"]["decision"]["current_id"] is not None or True
+    rec = project["recommendation"]
+    assert rec["decision"]["current_id"] == userenvs.env_id(str(world.venv_python))
+    assert [c["status"] for c in rec["candidates"] if c["current"]] == [envadvice.STATUS_MISSING]
     with pytest.raises(engine_pool.WorkerError) as raised:
         engine_pool.resolve_worker_python(str(world.root), script="plot.py")
     assert raised.value.code == "project_python_unusable"  # 解析时同一个答案：不降级、不换别的
@@ -1120,6 +1217,163 @@ def _save_failure_world(client, tmp_path, monkeypatch):
     monkeypatch.setattr(engine_pool, "reset_worker_python", lambda: resets.append("reset"))
     monkeypatch.setattr(engine_pool, "shutdown_all", lambda *a, **k: resets.append("shutdown"))
     return root, pj, row, resets
+
+
+def test_default_choice_that_cannot_be_saved_keeps_the_project_session(
+    client, tmp_path, monkeypatch
+):
+    root = tmp_path / "proj"
+    root.mkdir()
+    python = root / "selected"
+    python.touch()
+    pj = _open(client, root)
+    assert projectenv.remember(root, str(python), automatic=False, trigger="user_selected")
+    before = projectenv.remembered_record(root)
+    resets = []
+
+    def fail_save(_data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config, "save", fail_save)
+    monkeypatch.setattr(engine_pool, "reset_worker_python", lambda: resets.append("reset"))
+    monkeypatch.setattr(engine_pool, "shutdown_all", lambda *a, **k: resets.append("shutdown"))
+    response = client.patch(
+        "/api/engine/environment", json={"scope": "project", "python": ""}, query_string={"pj": pj}
+    )
+
+    assert response.status_code == 500
+    assert response.get_json()["code"] == "environment_save_failed"
+    assert not resets
+    assert projectenv.remembered_record(root) == before
+    assert projectenv.remembered(root) == str(python)
+
+
+@pytest.mark.parametrize("has_choice", [False, True])
+def test_environment_report_keeps_the_same_choice_throughout_one_response(
+    client, tmp_path, monkeypatch, has_choice
+):
+    """状态读完、路径和候选还没读时另一页选了新环境。一次响应不能混用两条选择。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    old, new = root / "first", root / "second"
+    old.touch()
+    new.touch()
+    pj = _open(client, root)
+    if has_choice:
+        assert projectenv.remember(
+            root, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+        )
+    read = projectenv.state
+
+    def switch_after_state(*args, **kwargs):
+        result = read(*args, **kwargs)
+        monkeypatch.setattr(projectenv, "state", read)
+        assert projectenv.remember(root, str(new), automatic=False, trigger="user_selected")
+        return result
+
+    monkeypatch.setattr(projectenv, "state", switch_after_state)
+
+    def report():
+        response = client.get("/api/engine/environment", query_string={"pj": pj})
+        assert response.status_code == 200
+        return response.get_json()["project"]
+
+    first, second = report(), report()
+    for project, selected, consent in (
+        (
+            first,
+            old if has_choice else None,
+            projectenv.CONSENT_AUTO_DETECTED if has_choice else projectenv.CONSENT_NONE,
+        ),
+        (second, new, projectenv.CONSENT_CONFIRMED),
+    ):
+        rec = project["recommendation"]
+        assert project["consent"] == rec["decision"]["consent"] == consent
+        assert project["automatic"] == (selected == old)
+        assert rec["decision"]["current_id"] == (
+            userenvs.env_id(str(selected)) if selected else None
+        )
+        assert [c["python_relative"] for c in rec["candidates"] if c["current"]] == (
+            [selected.name] if selected else []
+        )
+        if selected is None:
+            assert project["python"] != new.name
+        else:
+            assert project["python"] == selected.name
+
+
+def test_recommendation_advises_on_the_choice_it_read(tmp_path, monkeypatch):
+    """读授权后、枚举候选前选择改变。两份建议各自的当前项都能从候选里找到。"""
+    old, new = tmp_path / "first", tmp_path / "second"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(
+        tmp_path, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+    )
+    read = projectenv.consent_of
+
+    def switch_after_consent(record):
+        consent = read(record)
+        monkeypatch.setattr(projectenv, "consent_of", read)
+        assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return consent
+
+    monkeypatch.setattr(projectenv, "consent_of", switch_after_consent)
+    for chosen, consent in (
+        (old, projectenv.CONSENT_AUTO_DETECTED),
+        (new, projectenv.CONSENT_CONFIRMED),
+    ):
+        rec = envadvice.recommend(tmp_path)
+        assert rec["decision"]["consent"] == consent
+        assert rec["decision"]["current_id"] == userenvs.env_id(str(chosen))
+        assert [c["python_relative"] for c in rec["candidates"] if c["current"]] == [chosen.name]
+
+
+def test_environment_state_uses_one_record_when_the_choice_changes(tmp_path, monkeypatch):
+    old, new = tmp_path / "old-python", tmp_path / "new-python"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(
+        tmp_path, str(old), automatic=True, trigger=projectenv.TRIGGER_AUTO_DETECTED
+    )
+    read = config.project_settings
+    reads = []
+
+    def change_after_read(path):
+        settings = read(path)
+        reads.append(path)
+        if len(reads) == 1:
+            assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return settings
+
+    monkeypatch.setattr(config, "project_settings", change_after_read)
+    first = projectenv.state(tmp_path)
+    assert first["python"] == str(old)
+    assert first["automatic"] and first["consent"] == projectenv.CONSENT_AUTO_DETECTED
+    second = projectenv.state(tmp_path)
+    assert second["python"] == str(new)
+    assert not second["automatic"] and second["consent"] == projectenv.CONSENT_CONFIRMED
+    assert reads == [str(tmp_path), str(tmp_path)]
+
+
+def test_late_settings_read_cannot_put_a_replaced_interpreter_back(tmp_path, monkeypatch):
+    old, new = tmp_path / "last", tmp_path / "selected"
+    old.touch()
+    new.touch()
+    assert projectenv.remember(tmp_path, str(old), automatic=True)
+    projectenv.reset_cache(tmp_path)
+    read = config.project_settings
+
+    def delayed(path):
+        settings = read(path)
+        monkeypatch.setattr(config, "project_settings", read)
+        assert projectenv.remember(tmp_path, str(new), automatic=False, trigger="user_selected")
+        return settings
+
+    monkeypatch.setattr(config, "project_settings", delayed)
+    projectenv.remembered(tmp_path)
+    assert projectenv.remembered_record(tmp_path)["path"] == str(new)
+    assert projectenv.remembered(tmp_path) == str(new)
 
 
 @needs_worker

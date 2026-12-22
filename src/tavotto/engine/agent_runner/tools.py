@@ -709,6 +709,7 @@ TOOL_NAMES = (
     "finish",
     "inspect_data",
     "list_dir",
+    "look_table",
     "more_tools",
     "propose_figures",
     "read_file",
