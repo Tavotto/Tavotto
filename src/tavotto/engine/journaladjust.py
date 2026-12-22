@@ -948,14 +948,7 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
         "canvas_id": canvas.get("id"),
         "base_revision": lay.revision,
         "journal": (canvas.get("profile") or {}).get("journalRef", {}).get("label"),
-        "cannot_change": list(unmeasured),
     }
-    if not result or not result["edits"]:
-        out["nothing_to_change"] = True
-        out["reason"] = "journal_has_no_requirements" if result is None else "already_meets"
-        return lay, canvas, manifests, None, out
-
-    plan = result["plan"]
     visible = [o for o in _objects(canvas, "panel") if not o.get("hidden")]
     refs = {o.get("id"): f"P{i}" for i, o in enumerate(visible, start=1)}
     panels = {o.get("id"): o for o in _objects(canvas, "panel")}
@@ -969,6 +962,15 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
             **({"hidden": True} if panel.get("hidden") else {}),
         }
 
+    # 量不到的图也带 `ref` / `file`：下面「没有可改」的早退同样要能指出是哪张
+    cannot = [{**figure(u["panel_id"]), "reason": u["reason"]} for u in unmeasured]
+    out["cannot_change"] = cannot
+    if not result or not result["edits"]:
+        out["nothing_to_change"] = True
+        out["reason"] = "journal_has_no_requirements" if result is None else "already_meets"
+        return lay, canvas, manifests, None, out
+
+    plan = result["plan"]
     figures = []
     for item in plan["panels"]:
         panel = panels[item["panel_id"]]
@@ -993,7 +995,6 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
             }
         )
     texts = {o.get("id"): o for o in _objects(canvas, "text")}
-    cannot = [{**figure(u["panel_id"]), "reason": u["reason"]} for u in unmeasured]
     # 标题本身是一个可改字体的图例文字元素（`<图例>.title`）时，这次已经写到它了：不再报「图例标题改不了」
     written = {
         (item["panel_id"], p["gid"])
