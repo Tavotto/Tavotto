@@ -29,7 +29,7 @@ import {
   headingOrderCheckedByOurselves,
 } from './a11yKit'
 import { lowContrastNodes } from './contrast'
-import { addSecondFigure, expect, ONBOARDING_FLOW_VERSION, test, waitForFigureEdit } from './fixtures'
+import { addSecondFigure, expect, ONBOARDING_FLOW_VERSION, test, waitForEdgeResize, waitForFigureEdit } from './fixtures'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 
@@ -185,6 +185,7 @@ test('情景提示卡（拖边后出「按住 ⌥ 裁剪」卡）：axe 干净 +
   await page.locator('[data-object-id]').first().click()
   const handle = page.locator('[data-handle="e"]')
   await expect(handle).toHaveCount(1)
+  await waitForEdgeResize(page)
   const b = (await handle.boundingBox())!
   const x = b.x + b.width / 2
   const y = b.y + b.height / 2

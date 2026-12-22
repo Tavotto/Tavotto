@@ -480,6 +480,18 @@ export async function addSecondFigure(page: Page, cardId = 'Fig2_correlation.pdf
 }
 
 /**
+ * 排版里拖图的边之前等「按下去会改图幅」。引擎位图挂上到 `onLoad` 之间没有精确 manifest（几何只认屏上这张图），这时按下
+ * 拖边只会裁剪，「按住 ⌥ 裁剪」卡也就不出（#3294 合并组 windows-exe-smoke：按下鼠标与位图到达撞在一起，两次都裁了）。
+ * 分两步等：位图还在路上时屏上是 SVG、手柄已报 `size`，它随时可能在按下那一刻到达，所以先等没有待换的位图
+ * （`data-engine-bitmap="pending"`），再等手柄上的 `data-edge-action`（与手势同一个判据；`img.complete` 在 `onLoad`
+ * 之前就是 true，不能拿它等）。先点选了图再调。
+ */
+export async function waitForEdgeResize(page: Page): Promise<void> {
+  await expect(page.locator('[data-engine-bitmap="pending"]')).toHaveCount(0)
+  await expect(page.locator('[data-handle="e"]')).toHaveAttribute('data-edge-action', 'size')
+}
+
+/**
  * 刷新后（工作区把图恢复在画布上、没选中）点一下画布上唯一的图选中它。
  *
  * 点**画布对象容器** `[data-object-id]`，不要点里面的 `<img>`：预览刷新时同一个容器里新旧两张 `<img>` 会短暂叠放，

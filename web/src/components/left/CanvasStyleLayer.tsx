@@ -100,27 +100,31 @@ export function CanvasStyleLayer() {
   return (
     <div data-style-canvas>
       <div data-style-apply className="shrink-0 px-3 pb-1 pt-2">
+        {/* 一张卡就是一个选择器：小样张 + 名字 + 摘要，不再「下拉一行、样张又一行」 */}
         <Select
-          className="w-full min-w-0"
+          className={cn('w-full min-w-0', bound && 'h-auto py-1.5 pl-1.5')}
           ariaLabel={sp('bindLabel')}
           value={detached ? DETACHED : (binding?.id ?? '')}
           placeholder={sp('canvasUnbound')}
-          prefix={bound ? sp('canvasFollows') : undefined}
-          triggerLabel={binding && bound ? bindingName(binding) : undefined}
-          title={detached ? sp('detachedHint') : bound ? sp('boundHint') : sp('unboundHint')}
+          triggerLabel={
+            binding && bound ? (
+              <span data-style-bound-preview className="flex min-w-0 items-center gap-2.5">
+                <StyleSamplePreview data={data} thumb />
+                <span className="min-w-0 text-left">
+                  <span className="block truncate font-medium text-ink">{bindingName(binding)}</span>
+                  {summary && (
+                    <span data-style-summary className="block truncate text-xs text-ink-3">
+                      {summary}
+                    </span>
+                  )}
+                </span>
+              </span>
+            ) : undefined
+          }
+          title={detached ? sp('detachedHint') : bound ? (summary ?? sp('boundHint')) : sp('unboundHint')}
           onChange={(id) => id !== DETACHED && bindCanvasStyle(id === UNBOUND ? null : id)}
           options={options}
         />
-        {bound && data && (
-          <div data-style-bound-preview className="mt-1.5 flex items-center gap-2">
-            <StyleSamplePreview data={data} thumb />
-            {summary && (
-              <p data-style-summary className="type-caption line-clamp-2 min-w-0 flex-1" title={summary}>
-                {summary}
-              </p>
-            )}
-          </div>
-        )}
         {gapLine && (
           <p data-style-native-gaps className="type-caption mt-1.5" title={gapDetail}>
             {gapLine}
