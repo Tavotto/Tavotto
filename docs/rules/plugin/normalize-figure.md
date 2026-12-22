@@ -9,7 +9,7 @@
 sheet: codex-plugin/AGENTS.md
 order: 50
 改到: `tavotto_normalize_figure`、`bridge.normalize_figure()`、`engine/normalize.py`
-主题: 已有图的保留式规范化 → `normalize-figure.md`
+主题: 保留式规范化 → `normalize-figure.md`
 必守要点: 桥只翻译；任何异常都回退；提交之后会话挂合同；用户目标直接决定的规则不挡事务
 -->
 

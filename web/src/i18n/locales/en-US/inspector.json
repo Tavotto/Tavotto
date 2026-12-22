@@ -271,6 +271,17 @@
       "custom": "Custom"
     }
   },
+  "editList": {
+    "copy": "Copied text",
+    "changed": "Adjusted",
+    "empty": "This figure has no edits yet",
+    "gone": "Element no longer in the figure",
+    "load": "Render and view",
+    "more": "{{names}} · {{total}} edits",
+    "needRender": "Render this figure to see its edits",
+    "other": "Figure element",
+    "pick": "Select a figure first"
+  },
   "element": {
     "absentAppearance": "This element comes from the script; editing it here isn’t supported in this version.",
     "advanced": "Advanced",
@@ -424,6 +435,7 @@
     "patchSizeHint": "Resize the box while keeping text and connectors in place.",
     "groupLine": "Line",
     "groupMarker": "Data points",
+    "sharedDepthStyle": "Edit tick style for both Z axes",
     "relatedTicksAll": "Edit all of {{label}}…",
     "modifiedPartial": "Partly modified"
   },
@@ -445,6 +457,7 @@
     "colorbar": "Colorbar",
     "colorbarAxes": "Colorbar axes",
     "errorbar": "Error bar {{value}}",
+    "errorBand": "Error band {{value}}",
     "figure": "Whole figure",
     "fillArea": "Filled area {{value}}",
     "image": "Image {{value}}",
@@ -469,6 +482,14 @@
     "copyOf": "{{name}} (copy)"
   },
   "enum": {
+    "bar_shape": {
+      "box": "Box",
+      "cylinder": "Cylinder",
+      "pyramid": "Pyramid",
+      "partial_pyramid": "Truncated pyramid",
+      "cone": "Cone",
+      "partial_cone": "Truncated cone"
+    },
     "bbox_centering": {
       "glyph": "By glyphs",
       "layout": "By layout box"
@@ -862,6 +883,7 @@
     "axline_color": "Axis line color",
     "axline_width": "Axis line width",
     "azim": "Azimuth",
+    "bar_shape": "Column shape",
     "bar_width": "Bar width",
     "bar_thickness": "Bar thickness",
     "bbox_alpha": "Background opacity",
@@ -1153,6 +1175,11 @@
     "unmatchedPrefix": "No match:",
     "unmatchedSuffix": "items — these elements aren’t in the target figure"
   },
+  "timelineView": {
+    "edits": "Edits",
+    "label": "Timeline view",
+    "versions": "Versions"
+  },
   "tab": {
     "canvas": "Canvas",
     "properties": "Properties",
@@ -1281,6 +1308,8 @@
     "minorAria": "Minor ticks on the {{axis}}",
     "minorLength": "Minor length",
     "minorWidth": "Minor width",
+    "markColor": "Major tick color",
+    "minorMarkColor": "Minor tick color",
     "side": {
       "bottom": "bottom",
       "top": "top",

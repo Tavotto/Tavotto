@@ -11,7 +11,9 @@
 4. 判据的主语是**即将分配的栅格**：`bbox_inches="tight"` / frame 生效后的真实尺寸，由
    `figsession._export_raster_px` 量出，与 `savefig` 真正写出的像素逐一相等（含 tight 与 rcParam 边距）。
 
-夹具是原创的：超预算用「figsize 小、dpi 极高」——检查发生在分配之前，所以用例本身不分配大内存。
+预算按本机内存总量与格式边长上限算（`figcapture.export_raster_budget`，没有写死的像素数）。
+夹具是原创的：超预算用「figsize 小、dpi 极高」（10 万 dpi：300000×200000，任何电脑的内存都装不下）——
+检查发生在分配之前，所以用例本身不分配大内存。
 matplotlib 只在科学栈子进程里（与真 worker 同）；本进程不 import 它。
 """
 
@@ -39,6 +41,10 @@ ENGINE = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
 SCRIPT_NAME = "fig_pixel_budget.py"
 STEM = "Budget"
 CODE = "export_raster_too_large"
+#: 名义 300000×200000 = 6×10¹⁰ 像素，峰值约 240 GB：哪台电脑都超预算。
+HUGE_DPI = 100_000
+HUGE = (3 * HUGE_DPI, 2 * HUGE_DPI)
+HUGE_BUDGET = figcapture.export_raster_budget("png", *HUGE)
 
 #: figsize 3×2 英寸、轴占满：名义尺寸 = 3·dpi × 2·dpi。
 LIBRARY = """\
@@ -79,18 +85,18 @@ def _manifest_elements(worker) -> list:
 
 # --------------------------- 真 worker：超预算 / 预算内 -----------------------
 def test_over_budget_png_is_refused_before_anything_is_written(hot, tmp_path):
-    """150 M 像素（15000×10000）> 上限：结构化错误，目标目录都不创建，宽高上限原样带回。"""
+    """远超本机预算：结构化错误，目标目录都不创建，宽高与本机预算原样带回。"""
     out = tmp_path / "never_created" / "big.png"
     with pytest.raises(pool.WorkerError) as err:
-        hot.export(STEM, [], str(out), "png", 5000)
+        hot.export(STEM, [], str(out), "png", HUGE_DPI)
     exc = err.value
     assert exc.code == CODE
-    assert exc.extra["width"] == 15000 and exc.extra["height"] == 10000
-    assert exc.extra["max_pixels"] == figcapture.MAX_EXPORT_RASTER_PIXELS
+    assert (exc.extra["width"], exc.extra["height"]) == HUGE
+    assert exc.extra["max_pixels"] == HUGE_BUDGET
     assert pool.recovery_params(exc) == {
-        "width": 15000,
-        "height": 10000,
-        "max_pixels": figcapture.MAX_EXPORT_RASTER_PIXELS,
+        "width": HUGE[0],
+        "height": HUGE[1],
+        "max_pixels": HUGE_BUDGET,
     }
     assert not out.parent.exists(), "超预算必须在 mkdir / 任何写入之前拒绝"
     assert not list(tmp_path.glob("**/*.png"))
@@ -102,7 +108,7 @@ def test_refusal_is_state_neutral_and_the_hot_session_keeps_working(hot, tmp_pat
     title = next(e for e in before if e.get("role") == "title")
     patch = [{"gid": title["gid"], "prop": "text", "value": "changed"}]
     with pytest.raises(pool.WorkerError) as err:
-        hot.export(STEM, patch, str(tmp_path / "big.png"), "png", 5000)
+        hot.export(STEM, patch, str(tmp_path / "big.png"), "png", HUGE_DPI)
     assert err.value.code == CODE
     assert _manifest_elements(hot) == before, "失败的导出不得把它的 patches 留在热会话上"
 
@@ -129,14 +135,45 @@ def test_vector_formats_are_not_subject_to_the_raster_budget(hot, tmp_path):
 def test_the_error_reaches_the_user_with_params(hot, tmp_path):
     """app 的错误响应体带 code 与 params（写回 verify 段用同一个漏斗，加 stage）。"""
     with pytest.raises(pool.WorkerError) as err:
-        hot.export(STEM, [], str(tmp_path / "x.png"), "png", 5000)
+        hot.export(STEM, [], str(tmp_path / "x.png"), "png", HUGE_DPI)
     body = m._worker_error_payload(err.value, stage="verify")
     assert body["code"] == CODE and body["stage"] == "verify"
-    assert body["params"] == {
-        "width": 15000,
-        "height": 10000,
-        "max_pixels": figcapture.MAX_EXPORT_RASTER_PIXELS,
-    }
+    assert body["params"] == {"width": HUGE[0], "height": HUGE[1], "max_pixels": HUGE_BUDGET}
+
+
+# --------------------------- 预算怎么算：本机内存 + 格式边长 -------------------
+GIB = 1024**3
+
+
+def test_budget_follows_machine_memory_not_a_fixed_pixel_count(monkeypatch):
+    """TVM-PVPD：12934×8050（1.04 亿像素）的 PNG 写回被旧的一亿上限拒了。
+
+    预算 = 物理内存总量的一半 ÷ 每像素峰值字节：8 GB 的电脑 PNG 也有 10 亿像素以上。
+    """
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 8 * GIB)
+    figcapture.check_export_raster("png", 12934, 8050)
+    assert figcapture.export_raster_budget("png", 12934, 8050) == 4 * GIB // 4
+    # 经 Pillow 转换的格式每像素按 8 字节算
+    assert figcapture.export_raster_budget("jpg", 100, 100) == 4 * GIB // 8
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 32 * GIB)
+    assert figcapture.export_raster_budget("png", 100, 100) == 16 * GIB // 4
+    # 读不到总量按 8 GB 算，不是放开也不是拒绝
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: None)
+    assert figcapture.export_raster_budget("png", 100, 100) == 4 * GIB // 4
+
+
+def test_format_side_limits_fold_into_an_equivalent_pixel_budget(monkeypatch):
+    """WebP 边长上限 16383：超了就报，等效预算让界面按像素平方缩 dpi 后最长边落进限内。"""
+    monkeypatch.setattr(figcapture, "_total_memory_bytes", lambda: 64 * GIB)
+    figcapture.check_export_raster("webp", 16383, 9000)
+    with pytest.raises(figcapture.ExportRasterTooLarge) as err:
+        figcapture.check_export_raster("webp", 20000, 10000)
+    budget = err.value.params["max_pixels"]
+    scale = (budget / (20000 * 10000)) ** 0.5
+    assert int(20000 * scale) <= 16383
+    with pytest.raises(figcapture.ExportRasterTooLarge):
+        figcapture.check_export_raster("jpeg", 70000, 100)
+    figcapture.check_export_raster("png", 70000, 100)
 
 
 # --------------------------- 判据的主语：真实栅格尺寸 ------------------------

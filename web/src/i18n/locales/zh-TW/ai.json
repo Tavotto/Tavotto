@@ -1134,7 +1134,44 @@
     "answer": {
       "recommended": "建議",
       "confirm": "確認",
-      "usePalette": "將配色改為 {{name}}（{{colors}}）"
+      "usePalette": "將配色改為 {{name}}（{{colors}}）",
+      "useColormap": "把色條的色帶換成 {{name}}",
+      "tuneSample": "字",
+      "tuneDown": "減小",
+      "tuneUp": "增大",
+      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料" },
+      "vision": {
+        "normal": "一般視覺",
+        "deutan": "綠色弱",
+        "protan": "紅色弱",
+        "gray": "黑白列印",
+        "pair": "「{{a}}」與「{{b}}」",
+        "sep": "、",
+        "hint": "{{pairs}}幾乎分不開"
+      },
+      "fit": {
+        "now": "現在",
+        "single": "單欄",
+        "double": "雙欄",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "現在 {{pt}} pt",
+        "shrunk": "縮到{{col}} {{pt}} pt",
+        "grown": "放大到{{col}} {{pt}} pt",
+        "limit": "規範最小 {{pt}} pt",
+        "source": "樣字按螢幕近似大小顯示；欄寬取自目前的出版規範。",
+        "sourceJournal": "樣字按螢幕近似大小顯示；欄寬取自 {{name}}。"
+      },
+      "journals": {
+        "unset": "未規定",
+        "source": "取自 Tavotto 期刊規範庫。",
+        "rows": {
+          "single_mm": "單欄寬",
+          "double_mm": "雙欄寬",
+          "min_font_pt": "最小字級",
+          "fonts": "字型",
+          "min_dpi": "點陣圖解析度"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "圖檔與指令碼輸出不一致",

@@ -46,6 +46,7 @@
     "runtimeCardTitle": "{{stem}}\n{{script}}에서 생성",
     "runtimeFromScript": "{{script}} 스크립트에서 생성",
     "runtimeNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
+    "runtimeZoomNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
     "runtimeNoFile": "스크립트를 실행하여 만든 그림으로, 아직 원본 파일이 없습니다. 내보내면 새 파일이 만들어집니다.",
     "runtimeRunAria": "{{script}} 스크립트를 실행하여 그림 찾기",
     "runtimeSiblingOf": "같은 원본: {{name}}",
@@ -81,6 +82,11 @@
     "staleOtherWindow": "다른 창에서 더 최신 버전을 저장했습니다."
   },
   "boot": {
+    "checkingProject": "현재 프로젝트를 불러오는 중…",
+    "projectUnavailable": "현재 프로젝트를 불러올 수 없습니다. 다시 시도하거나 프로젝트를 선택하세요.",
+    "projectTimeout": "현재 프로젝트를 불러오는 시간이 초과되었습니다.",
+    "chooseProject": "프로젝트 선택",
+    "retryProject": "다시 시도",
     "desktopSessionFailed": "Tavotto 데스크탑 세션을 시작할 수 없습니다. 이 창을 닫고 앱을 다시 여세요.",
     "browserLinkSpent": "이미 사용한 링크이므로 다시 열 수 없습니다. 터미널에서 {{product}}를 재실행하면 브라우저에서 새 링크가 열립니다.",
     "sessionUnauthenticated": "이 페이지에는 Tavotto 세션이 없습니다. 터미널이나 앱에서 Tavotto를 다시 시작한 후, 함께 열리는 인증 링크로 접속하세요.",
@@ -248,6 +254,8 @@
     "overwriteConfirmTitle": "디스크의 사본을 이 창의 버전으로 덮어쓰시겠습니까?",
     "recover": "복구",
     "recoveryBody": "{{name}} · 캔버스 {{canvases}}개 · 객체 {{objects}}개 · {{time}} 저장됨",
+    "recoveryChanged": "로컬 사본이 바뀌었습니다. 캔버스는 그대로입니다. 새 사본을 확인한 후 다시 선택하세요.",
+    "recoveryUnavailable": "이 사본을 처리할 수 없습니다. 현재 레이아웃을 다른 이름으로 저장하고 다시 시도하세요.",
     "recoveryTitle": "복구되지 않은 편집 내용",
     "reload": "다시 로드",
     "retry": "저장 다시 시도",
@@ -1034,6 +1042,7 @@
   "status": {
     "dragSyncCancelled": "그림을 동기화할 수 없어 이후의 드래그를 적용하지 않았습니다. 다시 시도하세요.",
     "chartFrameStale": "이 계산 차트와 짝을 이루는 렌더링이 아직 준비되지 않아 마지막 편집을 적용하지 않았습니다. 렌더링이 완료된 후 다시 시도하세요.",
+    "chartPositionInvalid": "이 위치는 데이터 좌표로 변환할 수 없어 변경 사항을 적용하지 않았습니다. 다른 위치를 선택하세요.",
     "alignAllLocked": "선택한 객체가 모두 잠겨 있습니다. 배열하려면 잠금을 해제하세요",
     "alignLockedSkipped_other": "잠긴 객체 {{count}}개를 건너뜀",
     "assetReplaced": "“{{name}}” 에셋으로 교체됨, 위치와 크기는 유지됨",
@@ -1225,6 +1234,13 @@
     "packageCanvasDescription": "포함할 캔버스를 선택하세요. 프로젝트 패키지에는 선택한 캔버스와 해당 캔버스가 참조하는 리소스만 포함됩니다.",
     "exportTip": "PNG / PDF 내보내기",
     "fitCanvas": "캔버스에 맞춤",
+    "foreignExport": {
+      "body": "이 레이아웃은 다른 프로젝트에 속해 있습니다. 원래 프로젝트로 전환한 후 그림과 저장 위치를 확인하고 내보내세요.",
+      "checking": "원래 프로젝트와 레이아웃을 확인하는 중…",
+      "confirm": "전환 후 확인",
+      "failed": "레이아웃을 확인할 수 없습니다. 원래 프로젝트에서 열고 다시 시도하세요.",
+      "title": "내보내려면 원래 프로젝트로 전환할까요?"
+    },
     "foreignOpen": {
       "body": "이 레이아웃은 “{{name}}” 프로젝트에 속해 있습니다. 여기에서 열면 레이아웃에 사용된 스크립트 그림을 찾을 수 없습니다.",
       "bodyUnnamed": "이 레이아웃은 다른 프로젝트에 속해 있습니다. 여기에서 열면 레이아웃에 사용된 스크립트 그림을 찾을 수 없습니다.",

@@ -18,7 +18,6 @@
   "web/e2e/chart-recompute.spec.ts": 1,
   "web/e2e/coding-agents.spec.ts": 3,
   "web/e2e/contact.spec.ts": 2,
-  "web/e2e/copy-figure-text.spec.ts": 1,
   "web/e2e/dependency-one-click.spec.ts": 1,
   "web/e2e/diagnostics-send.spec.ts": 1,
   "web/e2e/element-path-selection.spec.ts": 4,

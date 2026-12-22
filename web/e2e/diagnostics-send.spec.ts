@@ -108,7 +108,7 @@ test('打开后：确认之前零连接，点发送才连；失败说人话并�
 
 const SHOTS = process.env.TAVOTTO_E2E_SHOTS
 
-test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，发送问题报告在「技术详情」里；打开只备包，点发送才连', async ({
+test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，发送问题报告在详情的「技术信息」里；打开只备包，点发送才连', async ({
   app,
   page,
 }) => {
@@ -146,11 +146,14 @@ test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，发
     await expect(card).toHaveAttribute('data-prep-state', /failed|error/, { timeout: 120_000 })
 
     // 没连 AI（脚本出错卡，UX 3.1）：点「连接 AI…」要离开当前任务、「发送问题报告」新手得不到结果——主按钮改为「复制修复说明」
-    // （交回编写脚本的 AI 工具），发送问题报告住在折叠的「技术详情」里（逐次确认的同一个入口）
+    // （交回编写脚本的 AI 工具），发送问题报告住在详情的「技术信息」折叠里（逐次确认的同一个入口）
     await expect(card.locator('[data-prep-primary]')).toHaveAttribute('data-prep-primary', 'copy_fix')
     await expect(card.locator('[data-send-report]')).toHaveCount(0)
     await card.locator('[data-prep-details-toggle]').click()
+    // 详情只留一行异常 + 一行位置；诊断与反馈收在里面的「技术信息」折叠（默认关）
     const entry = card.locator('[data-prep-details] [data-send-report]').first()
+    await expect(entry).toBeHidden()
+    await card.locator('[data-prep-details] [data-prep-traceback] > summary').click()
     await expect(entry).toBeVisible()
     expect(connections).toBe(0)
 

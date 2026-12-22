@@ -12,6 +12,7 @@
 import { currentLocale, t } from '@/i18n'
 import { CodexShellError } from '@/lib/codexInstall'
 import { HostShellError } from '@/lib/hostConnect'
+import { BOOT_REQUEST_TIMEOUT_MS } from '@/lib/startupProbe'
 
 /**
  * 运行在 Tavotto 桌面壳里（Tauri 2 注入的 IPC 标记在）——不管引擎在哪台机器上。
@@ -41,6 +42,14 @@ export function isRemoteEngineWindow(): boolean {
  */
 export function isDesktop(): boolean {
   return hasDesktopShell() && !isRemoteEngineWindow()
+}
+
+/** 只约束壳启动时的联网更新。它独立于后台下载偏好和手动检查，旧壳没有标记时照常检查。 */
+export function desktopStartupCheckDisabled(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window as unknown as Record<string, unknown>).__TAVOTTO_NO_UPDATE_CHECK__ === true
+  )
 }
 
 export type BootstrapResult = 'ok' | 'failed' | 'skipped' | 'unauthenticated'
@@ -79,7 +88,7 @@ export function bootFailureView(
  * 超时按网络失败处理——ping 走「交给正常的 API 错误路径」，bootstrap 走会话失败页（带「重新加载」），
  * 不再无限等待。
  */
-export const BOOT_REQUEST_TIMEOUT_MS = 15_000
+export { BOOT_REQUEST_TIMEOUT_MS }
 
 function bootFetch(url: string, init?: RequestInit): Promise<Response> {
   const ctl = new AbortController()
@@ -852,6 +861,8 @@ export interface DesktopUpdateInfo {
   date?: string
   /** 这一版是从哪个来源查到的（只放折叠详情里，不进主文案） */
   source?: UpdateSource
+  /** 清单带 `notes_url`：这一版有结构化更新日志，可用 `fetchDesktopUpdateNotes` 取（ADR 0232） */
+  hasNotes?: boolean
 }
 
 /** 壳回报的单个来源失败记录（只有闭集枚举，不带原始错误文本） */
@@ -920,10 +931,12 @@ export async function checkDesktopUpdate(readyVersion?: string | null): Promise<
   const prev = pendingUpdate
   pendingUpdate = null
   const { invoke } = await import('@tauri-apps/api/core')
-  let found: DesktopUpdateInfo | null
+  let found: (DesktopUpdateInfo & { has_notes?: boolean }) | null
   try {
     // 界面语言交给壳参与来源顺序（简体中文界面 → 镜像优先）
-    found = await invoke<DesktopUpdateInfo | null>('desktop_update_check', { uiLang: currentLocale() })
+    found = await invoke<(DesktopUpdateInfo & { has_notes?: boolean }) | null>('desktop_update_check', {
+      uiLang: currentLocale(),
+    })
   } catch (e) {
     const err = toUpdateError(e, 'update.desktopCheckFailed')
     updateOutcome = { ...updateOutcome, check: { at: Date.now(), ok: false, code: err.code, attempts: err.attempts } }
@@ -937,8 +950,31 @@ export async function checkDesktopUpdate(readyVersion?: string | null): Promise<
     notes: found.notes ?? undefined,
     date: found.date ?? undefined,
     source: found.source,
+    hasNotes: found.has_notes === true,
   }
   return pendingUpdate
+}
+
+/** 壳取回的结构化更新日志：几版的 notes.json 原文（新的在前），形状由 `lib/releaseNotes.ts` 判 */
+export interface DesktopUpdateNotes {
+  docs: unknown[]
+  truncated: boolean
+}
+
+/**
+ * 取本机版本（不含）到 `target`（含）之间的结构化更新日志（壳命令 `desktop_update_notes`，ADR 0232 §四）。
+ * 只是显示用的文字：**任何失败都回 null**（离线、老壳没有这个命令、镜像与 GitHub 都没有），
+ * 调用方退回显示 `notes` 双语摘要，不报错、不重试。
+ */
+export async function fetchDesktopUpdateNotes(target: string): Promise<DesktopUpdateNotes | null> {
+  if (!isDesktop()) return null
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const r = await invoke<DesktopUpdateNotes>('desktop_update_notes', { uiLang: currentLocale(), target })
+    return r && Array.isArray(r.docs) ? { docs: r.docs, truncated: r.truncated === true } : null
+  } catch {
+    return null
+  }
 }
 
 /** 进度事件的节流阈值：比例变化不到 0.5% 且距上次不到 100 ms 的 Progress 不往上发（Started / Finished 永远发） */

@@ -34,8 +34,8 @@ const HAS_HATCH = (read: (prop: string) => unknown): boolean => {
   return h !== undefined && h !== null && String(h) !== '' && String(h).toLowerCase() !== 'none'
 }
 
-/** 次刻度开着（`minor_visible`）才有意义的从属字段共用这一条 */
-const MINOR_ON = (read: (prop: string) => unknown): boolean => read('minor_visible') === true
+/** 固定细分的轴可以只有长度。只有显式关闭次刻度时才收起从属字段。 */
+const MINOR_ON = (read: (prop: string) => unknown): boolean => read('minor_visible') !== false
 
 /** title / text / axis_label / legend_text 共用的模板 */
 const TEXT_PROFILE: RoleProfile = {
@@ -162,7 +162,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     primary: [
       'label', 'facecolor', 'edgecolor', 'linewidth', 'hatch', 'hatchcolor', 'hatch_linewidth', 'alpha',
     ],
-    more: ['bar_width', 'bar_thickness', 'visible'],
+    more: ['bar_shape', 'bar_width', 'bar_thickness', 'visible'],
     visibleWhen: { hatchcolor: HAS_HATCH, hatch_linewidth: HAS_HATCH },
   },
   bar: {
@@ -229,7 +229,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     // 不透明度（用户拍板：开关也收进来，四边示意图只管边框和刻度）；背景色与显示、
     // 占比（`position`）与堆叠层级
     folds: [
-      { id: 'grid', labelKey: 'foldGrid', props: ['grid_x', 'grid_y', 'grid_color', 'grid_linestyle', 'grid_linewidth', 'grid_alpha'] },
+      { id: 'grid', labelKey: 'foldGrid', props: ['grid_visible', 'grid_x', 'grid_y', 'grid_color', 'grid_linestyle', 'grid_linewidth', 'grid_alpha'] },
       { id: 'background', labelKey: 'foldBackground', props: ['facecolor', 'visible', 'position', 'zorder'] },
     ],
     // 子图页按任务分三段（审计 T12），各由一张卡承接、从通用列表里让出来：
@@ -240,7 +240,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     // 这里点名的顺序只对**没被卡承接**的场合生效（卡不渲染时字段仍不丢）。
     // 尺寸（mm）由 AxesSizeMm 组件承接；裸 position rect 是 figure 分数
     // 坐标的诊断视图，进 advanced（manifest-first 泄漏，见审计 P6）。
-    primary: ['xlim', 'ylim', 'xscale', 'yscale', 'invert_x', 'invert_y', 'aspect'],
+    primary: ['elev', 'azim', 'roll', 'xlim', 'ylim', 'xscale', 'yscale', 'invert_x', 'invert_y', 'aspect'],
     more: [
       'grid_color', 'grid_linestyle', 'grid_linewidth', 'grid_alpha',
       'spine_color', 'spine_linewidth', 'facecolor', 'visible',
@@ -277,7 +277,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     ],
     primary: ['fontsize'],
     more: [
-      'direction', 'length', 'width', 'minor_visible', 'minor_length', 'minor_width',
+      'direction', 'length', 'width', 'mark_color', 'minor_visible', 'minor_length', 'minor_width', 'minor_mark_color',
       'rotation', 'visible',
     ],
     visibleWhen: {
@@ -291,6 +291,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       // 不各写一套——与文字的背景 / 描边从属字段同一种机制
       minor_length: MINOR_ON,
       minor_width: MINOR_ON,
+      minor_mark_color: MINOR_ON,
       minor_mode: MINOR_ON,
       minor_format: MINOR_ON,
       minor_step: (read) => MINOR_ON(read) && read('minor_mode') === 'step',

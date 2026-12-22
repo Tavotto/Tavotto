@@ -47,7 +47,7 @@ class BrowserApp:
         self._srv.shutdown()
         self.thread.join(timeout=5)
         appmod.app.config.pop(security.STATE_KEY, None)
-        session_client.remove_secret(self.port)
+        session_client.remove_secret(self.port, expected=self.state.api_secret)
 
 
 @pytest.fixture
@@ -106,6 +106,7 @@ def test_api_default_deny_without_session(served):
         "/api/ai/sessions/changes?since=0",
         "/api/update/check",
         "/api/render?id=x&w=400",
+        "/api/assets/origin-preview/" + "0" * 64,
         "/exports/whatever.pdf",
         "/api/browse?path=/",
         "/api/autosave/doc1",

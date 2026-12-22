@@ -41,6 +41,7 @@ from . import (
     ai_attachments,
     ai_structured,
     answerblocks,
+    answerfacts,
     config,
     figure_facts as facts_mod,
     figureverify,
@@ -1392,6 +1393,7 @@ def validate_proposal(
     column_widths: tuple[float, ...] = (),
     aspect_ratios: tuple[float, ...] = (),
     blocks: bool = False,
+    answer_ctx: answerfacts.AnswerContext | None = None,
 ) -> dict:
     """模型的 JSON → 规整后的提议 `{groups: [{comment_id, changes: [{gid, prop, value}]}], unhandled: [{comment_id, reason}]}`。
 
@@ -1614,7 +1616,9 @@ def validate_proposal(
             if blocks:
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
-                answer, md, dropped = answerblocks.clean(obj.get("answer"))
+                answer, md, dropped = answerblocks.clean(
+                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                )
                 if answer:
                     out["answer"] = answer
                     reply = md
@@ -3616,16 +3620,36 @@ def wants_data_meaning(source: object, prev: object = None) -> bool:
 
 
 def answer_blocks_enabled() -> bool:
-    """提问回答用结构块的开关（ADR 0245）：`ai.answer_blocks.enabled`，**默认关**、只认布尔 `True`；每次现读配置，改了不必重启。"""
+    """提问回答用结构块的开关（ADR 0245）：`ai.answer_blocks.enabled`，**默认开**（12-21 维护者定，Desk c-7b98dfe48c），
+    只有显式的 `False` 才关（与 `ai.change_plan.enabled` 同向）；每次现读配置，改了不必重启。"""
     ai = config.load().get("ai")
     blocks = ai.get("answer_blocks") if isinstance(ai, dict) else None
-    return isinstance(blocks, dict) and blocks.get("enabled") is True
+    return not (isinstance(blocks, dict) and blocks.get("enabled") is False)
 
 
 def set_answer_blocks_enabled(value: bool) -> bool:
-    """设置里的开关（`PUT /api/ai/answer-blocks`，ADR 0245）：显式存布尔值（关 = `false`，不删键），回存下的值。"""
-    config.set_ai_settings({"answer_blocks": {"enabled": bool(value)}})
+    """设置里的开关（`PUT /api/ai/answer-blocks`，ADR 0245）：显式存布尔值（关 = `false`，不删键），回存下的值。
+    与同一项里的其它键（第二期色带 `colormaps`）合并，不整项覆盖。"""
+    ai = config.load().get("ai")
+    cur = ai.get("answer_blocks") if isinstance(ai, dict) else None
+    config.set_ai_settings(
+        {"answer_blocks": {**(cur if isinstance(cur, dict) else {}), "enabled": bool(value)}}
+    )
     return bool(value)
+
+
+def uses_hosted(selection: dict | None) -> bool:
+    """这次提问会不会走内置 AI（Tavotto Agent）：与 `_structured` 同一口径挑连接，但不联网刷新（预算 0）。
+    解析失败一律 False。只给结构块暂停用（ADR 0245「看护」：网关下发的暂停只管内置 AI，自己填的 Key 不受影响）。"""
+    sel = selection or {}
+    try:
+        if sel.get("connection"):
+            conn, _reason, _detail = _RESOLVE(0, conn_id=sel["connection"], model=sel.get("model"))
+        else:
+            conn, _reason, _detail = _RESOLVE(0)
+    except Exception:  # noqa: BLE001 — 只是判断要不要暂停，判断不了就按不是内置 AI
+        return False
+    return isinstance(conn, dict) and conn.get("hosted") is True
 
 
 def ask_model(
@@ -3663,6 +3687,21 @@ def ask_model(
     line = aspect_fact(manifest, standard)
     if line:
         facts = [*facts, line]
+    # 结构块第三期（ADR 0245 第七节）：色觉 / 印刷尺寸 / 期刊对照由程序算，事实句给模型、数据给卡片；开关全关时不算、提示不变
+    actx = answerfacts.AnswerContext()
+    if blocks and source == "assistant":
+        try:
+            actx = answerfacts.build(
+                manifest,
+                standard,
+                "\n".join(c["text"] for c in rows),
+                vision_on=answerblocks.sub_enabled("vision"),
+                fit_on=answerblocks.sub_enabled("fit"),
+                journals_on=answerblocks.sub_enabled("journals"),
+            )
+        except Exception:  # noqa: BLE001  只是辅助，算不出就不带
+            LOG.warning("answerfacts failed", exc_info=True)
+        facts = [*facts, *actx.facts]
     try:
         summary = figure_summary(manifest)
     except Exception:  # noqa: BLE001  摘要只是辅助，算不出就不带
@@ -3696,6 +3735,7 @@ def ask_model(
             column_widths=standard_column_widths(standard),
             aspect_ratios=standard_aspect_ratios(standard),
             blocks=blocks and source == "assistant",
+            answer_ctx=actx,
         ),
         selection,
         # 批注重改（`previous` 给了）同助手来源的上限：批注常是「按期刊标准改字号」这类一句话改一片，DeepSeek 的思考 token 也算在输出里，
@@ -3867,6 +3907,8 @@ class Task:
     budget: int | None = None
     spent_unknown: bool = False
     sid: str | None = None
+    #: 落定时回调一次（`finish`，锁外）：批注重改的匿名统计（`prousage`）。被替代时交给接手的那一代，放弃的不调
+    on_finish: Callable[["Task"], None] | None = field(default=None, repr=False)
 
 
 _TASKS: dict[str, Task] = {}
@@ -3902,8 +3944,25 @@ def begin(
                 or running.stopped
             ):
                 raise PlanFailure("change_plan_busy")
+            # 参考图的继承与「标记被替代」在同一把锁里完成：旧一代的 worker 晚到的 `finish(change_plan_superseded)`
+            # 也要拿这把锁，等它删旧目录时新一代已经复制走了自己的一份（先标记、锁外再复制会被它抢先删掉）
+            new_id = new_plan_id()
+            try:
+                attach_inherit(project, running.id, new_id)
+            except OSError:
+                pass  # 复制不成：新一代当没附（与来源没目录同一结果），不挡追加消息
             running.superseded = True
-        task = Task(new_plan_id(), project, figure, rid, kind=kind)
+            task = Task(new_id, project, figure, rid, kind=kind)
+            task.on_finish, running.on_finish = running.on_finish, None
+        else:
+            task = Task(new_plan_id(), project, figure, rid, kind=kind)
+            if supersede is not None and supersede.project == project:
+                # 旧一代在端点检查之后、进 begin 之前已经正常结束（不是被替代，目录还在）：照样继承它的参考图，
+                # 新一代不能静默无图运行
+                try:
+                    attach_inherit(project, supersede.id, task.id)
+                except OSError:
+                    pass
         _TASKS[task.id] = task
         _BY_FIGURE[(project, figure)] = task.id
         if rid is not None:
@@ -3916,9 +3975,16 @@ def finish(task: Task, *, code: str = "", detail: str = "", params: dict | None 
         task.state = "failed" if code else "ready"
         task.code, task.detail = code, detail
         task.params = params or {}
+        if code == "change_plan_superseded":
+            attach_remove(task.project, task.id)  # 新一代已经复制走了自己的一份
         if _BY_FIGURE.get((task.project, task.figure)) == task.id:
             _BY_FIGURE.pop((task.project, task.figure), None)
+        done, task.on_finish = task.on_finish, None
+        if task.cancelled:
+            done = None
         task.done.set()
+    if done is not None:
+        done(task)
 
 
 def stop(project: str, plan_id: str) -> Task | None:
@@ -3965,6 +4031,8 @@ def cancel_project(project: str, purge=None) -> int:
             forget_task(t)
         if purge is not None:
             purge()
+        if PROJECT_ID.match(project):
+            _rmtree(attach_root() / project)
         return len(hits)
 
 
@@ -4142,6 +4210,9 @@ def discard(project: str, plan_id: str) -> bool:
             d = plan_dir(project, plan_id)
         except ValueError:
             return hit
+        attach_remove(
+            project, plan_id
+        )  # 参考图随方案一起走（失败的任务没有 plan.json，也在这里清）
         if d.exists():
             hit = True
             _rmtree(d)
@@ -4151,6 +4222,7 @@ def discard(project: str, plan_id: str) -> bool:
 def sweep(project: str | None = None, now: float | None = None) -> None:
     """删过期的、超出每项目上限的最老方案与上一个进程留下的临时目录。"""
     now = time.time() if now is None else now
+    _attach_sweep(project, now)
     try:
         projects = (
             [_project_dir(project)] if project else [p for p in root().iterdir() if p.is_dir()]
@@ -4173,6 +4245,88 @@ def sweep(project: str | None = None, now: float | None = None) -> None:
             elif PLAN_ID.match(c.name):
                 live.append((mtime, c))
         for _m, c in sorted(live)[: max(0, len(live) - MAX_PLANS_PER_PROJECT)]:
+            _rmtree(c)
+
+
+# --------------------------------------------------------------------------- 方案的参考图（ADR 0243 §七 28）
+#: 脚本方案带的参考图（用户在输入框里附的）：首轮从暂存**移**进这里，方案任务期内每一轮（接力、追加、批注重改、继续完成）都从这里再取；
+#: 不在方案目录里（`plan_dir` 整体改名落盘，里面放东西会撞）、不在候选目录、不在用户项目里。
+def attach_root() -> Path:
+    return config.data_dir() / "cache" / "change_plan_attachments"
+
+
+def attach_dir(project: str, plan_id: str) -> Path:
+    if not PROJECT_ID.match(project) or not PLAN_ID.match(plan_id):
+        raise ValueError("bad id")
+    return attach_root() / project / plan_id
+
+
+def attach_files(project: str, plan_id: str) -> list[Path]:
+    """这份方案私有目录里的参考图（按文件名排序，每轮同一组）；没有目录（旧方案 / 没附图）= 空。"""
+    try:
+        d = attach_dir(project, plan_id)
+        return sorted(p for p in d.iterdir() if p.is_file() and not p.is_symlink())
+    except (OSError, ValueError):
+        return []
+
+
+def attach_adopt(project: str, plan_id: str, ids: list[str]) -> int:
+    """暂存的文件移进方案目录（总数不超 `MAX_FILES`，与 `/api/ai/run` 同一套 `valid_ids` / `materialize`：找不到的静默跳过）→ 现有几个。"""
+    try:
+        d = attach_dir(project, plan_id)
+    except ValueError:
+        return 0
+    room = ai_attachments.MAX_FILES - len(attach_files(project, plan_id))
+    if ids and room > 0:
+        ai_attachments.materialize(ai_attachments.valid_ids(ids)[:room], d)
+    return len(attach_files(project, plan_id))
+
+
+def attach_inherit(project: str, from_id: str, to_id: str) -> int:
+    """新一代 / 下一版从上一份方案的目录**复制**一份（上一份随它自己的清理走）。来源没有目录 = 什么都不做 → 现有几个。"""
+    try:
+        d = attach_dir(project, to_id)
+    except ValueError:
+        return 0
+    src = attach_files(project, from_id)
+    if src:
+        ai_attachments.place(src, d)
+    return len(attach_files(project, to_id))
+
+
+def attach_remove(project: str, plan_id: str) -> None:
+    try:
+        _rmtree(attach_dir(project, plan_id))
+    except ValueError:
+        pass
+
+
+def _attach_sweep(project: str | None, now: float) -> None:
+    """过期（与方案同一个寿命）的、超过每项目上限的最老的参考图目录删掉。"""
+    try:
+        projects = (
+            [attach_root() / project]
+            if project and PROJECT_ID.match(project)
+            else [p for p in attach_root().iterdir() if p.is_dir()]
+        )
+    except OSError:
+        return
+    for pdir in projects:
+        try:
+            kids = [c for c in pdir.iterdir() if c.is_dir() and not c.is_symlink()]
+        except OSError:
+            continue
+        live: list[tuple[float, Path]] = []
+        for c in kids:
+            try:
+                m = c.stat().st_mtime
+            except OSError:
+                continue
+            if now - m > PLAN_TTL_S:
+                _rmtree(c)
+            else:
+                live.append((m, c))
+        for _m, c in sorted(live)[: max(0, len(live) - 2 * MAX_PLANS_PER_PROJECT)]:
             _rmtree(c)
 
 

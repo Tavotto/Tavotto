@@ -29,6 +29,7 @@ from tests.support.rustsrc import (
     manifest_commands,
     tauri_commands,
 )
+from tests.support.shellhtml import inline_script
 
 ROOT = Path(__file__).resolve().parent.parent
 TAURI = ROOT / "src-tauri"
@@ -342,6 +343,61 @@ def _run_node(node: str, script: str, *flags: str) -> object:
     )
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+def test_shell_script_is_taken_from_markup_and_never_combined_with_another_script():
+    body = "if (a < b && c) show('a&amp;b')"
+    page = f'<!-- <script>old()</script> --><SCRIPT type="text/javascript">{body}</SCRIPT>'
+    assert inline_script(page) == body
+    for invalid in (
+        '<script src="other.js"></script>',
+        "<script> ",
+        page + "<script>other()</script>",
+    ):
+        with pytest.raises(AssertionError):
+            inline_script(invalid)
+
+
+@pytest.mark.parametrize("lang", ["en-US", "zh-CN", "fr-FR"])
+def test_splash_reports_a_stalled_navigation_without_restarting_or_reloading(node, lang):
+    page = (TAURI / "shell" / "splash.html").read_text(encoding="utf-8")
+    body = inline_script(page)
+    # The old splash is still alive until the main HTML commits. No login,
+    # navigation, reload or process-control primitive is present in this harness.
+    result = _run_node(
+        node,
+        """
+const window = {};
+const label = {dataset:{}};
+const document = {documentElement: {}, getElementById(id) {
+  if (id !== 'booting') throw new Error(id);
+  return label;
+}};
+const timers = new Map();
+function setTimeout(fn, delay) { timers.set(fn, delay); return fn; }
+function clearTimeout(fn) { timers.delete(fn); }
+const location = {search: '?lang=' + """
+        + json.dumps(lang)
+        + "};\n"
+        + body
+        + """
+const start = label.textContent;
+window.setInstallWait(true);
+const before = timers.size;
+window.showOpening();
+const opening = label.textContent;
+const delays = [...timers.values()];
+for (const fn of [...timers.keys()]) { timers.delete(fn); fn(); }
+console.log(JSON.stringify({start, before, opening, delays,
+  stalled: label.textContent, locale: document.documentElement.lang,
+  marked: 'navigationStalled' in label.dataset, pending: timers.size}));
+""",
+    )
+    assert result["before"] == 0
+    assert result["delays"] == [20_000] and result["pending"] == 0
+    assert result["locale"] == ("zh-CN" if lang == "zh-CN" else "en-US")
+    assert len({result["start"], result["opening"], result["stalled"]}) == 3
+    assert result["marked"] and result["stalled"]
 
 
 @pytest.mark.parametrize("page", SHELL_PAGES)

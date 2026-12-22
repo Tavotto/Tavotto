@@ -30,6 +30,15 @@ function menuTrigger(el: HTMLElement | null): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(menu.id)}"]`) ?? el
 }
 
+/** 延迟归还前，判断焦点是否已经交给了这层以外仍在页面上的控件。
+ * 焦点随内容卸载落回 body 时，仍应交回打开者。 */
+export function focusMovedOutside(layer: EventTarget | null): boolean {
+  const root = layer instanceof HTMLElement ? layer : null
+  const doc = root?.ownerDocument ?? document
+  const active = doc.activeElement
+  return active instanceof HTMLElement && active !== doc.body && active.isConnected && !root?.contains(active)
+}
+
 /** 一层共用对话框关上了：登记它退场后该还焦点给谁（`ui/Dialog` 调） */
 export function holdFocusReturn(owner: symbol, el: HTMLElement): void {
   closingReturn = { owner, el }

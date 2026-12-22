@@ -36,6 +36,7 @@ import copy
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 from . import (
@@ -47,6 +48,7 @@ from . import (
     mechcheck,
     mechgroup,
     pathedit as pedit,
+    prousage,
     styletokens,
     vecops,
     vectorcheck,
@@ -112,7 +114,7 @@ ERROR_WORDS = {
     "ambiguous_ref": "`item` 锚点的名字在画布上指到了不止一个对象（显示名或组名重名）：改用场景里不重名的名字，或先给其中一个改名",
     "anchor_unresolvable": "这个锚点解不出位置",
     "panel_transformed": "这张子图旋转或翻转过：这一版只给它的外框",
-    "bad_point": "方位点的名字不认识（nw n ne w center e sw s se）",
+    "bad_point": "方位点的名字不认识（nw n ne w center e sw s se；图内曲线 / 散点序列的元素锚点另可写 first / last）",
     "pro_unavailable": "机理图要用高级版组件，这台机器上的组件不在、太旧或回包不合规矩：需要用户更新高级版组件",
     "not_editable": "这批机理图对象落地后不够好改（一个东西被拆成几条、该用原生形状却画成路径、分组或命名不合规矩）：按 field 里的核对项修改后重来",
     # 全局样式变量（ADR 0223 §五）
@@ -3092,6 +3094,7 @@ def commit(
     profile: dict | None = None,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
+    t0 = time.monotonic()
     lay = la.open_layout(project, name)
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
@@ -3138,6 +3141,8 @@ def commit(
                 target.pop("layoutGroups", None)
 
     after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch)
+    if prousage.has_paid_mechanism(ops, mechanism.PAID_KINDS):
+        prousage.note("mechanism_diagram", ok=True, seconds=time.monotonic() - t0, project=project)
     return {
         "written": True,
         "revision": after,

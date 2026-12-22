@@ -1,7 +1,7 @@
 import { createProjectFileCoordinator, type BindingSession, type BindingWrite, type BindingIntent } from '@/lib/projectFileCoordinator'
 import type { ProjectFileResult } from '@/lib/projectFileSession'
 import { create } from 'zustand'
-import { sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
+import { pendingFigureRenders, sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
@@ -10,7 +10,11 @@ import { useAssetStore } from '@/store/assetStore'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
-import { DOC_INDEX_KEY, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
+import { DOC_INDEX_KEY, extraDraftKeys, hasLocalBody, isForeignDocument, recordedProjectOf, recoveryKey, slotKey } from '@/lib/docOwnership'
+import {
+  captureLocalBackup, isCurrentLocalDraft, keepRecovery, readLocalSnapshot, readRecovery, recoverySources, removeMatching, resetLocalWriter, writeLocalDraft,
+  type LocalSnapshot, type RecoverySource,
+} from '@/lib/autosave/localDrafts'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import { containsChartState } from '@/lib/documentFormat'
 import { clearChangedChartSources } from '@/lib/chartSource'
@@ -25,6 +29,7 @@ import {
 } from '@/lib/autosave/diskWriter'
 import { emitActivity } from '@/lib/activity'
 import {
+  LOCAL_MAX_MS,
   PROJECT_MAX_MS,
   PROJECT_QUIET_MS,
   projectWriteEnabled,
@@ -35,6 +40,7 @@ import { announceDocOpen } from '@/lib/docPresence'
 import { currentProjectLabel } from '@/lib/projectLabel'
 import {
   bindingForProject,
+  sameProjectFileVersion,
   forgetProjectFile,
   readProjectFile,
   writeProjectFile,
@@ -266,6 +272,8 @@ export interface RestoreGate {
   pj: string | null
   /** 落定时开着的文档（恢复中为 null） */
   docId: string | null
+  /** 恢复落定所授权的那次载入。门已打开后，普通切换不会再推进 gen。 */
+  settledLoadSeq?: number
   reason: RestoreReason
 }
 
@@ -411,10 +419,7 @@ export function armRestoreToken(token: RestoreToken): void {
 /** 令牌有提交权，且占位文档没有被绕过门改过 */
 export function canCommitRestore(token: RestoreToken): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  if (tokenIdentity?.gen === token.gen) {
-    const now = persistedIdentity(useDocumentStore.getState())
-    if (now.some((v, i) => v !== tokenIdentity!.identity[i])) return false
-  }
+  if (tokenIdentity?.gen === token.gen && !matchesPersistedIdentity(tokenIdentity.identity)) return false
   return true
 }
 
@@ -429,7 +434,7 @@ export type SettleOutcome =
  */
 export function settleRestore(token: RestoreToken, outcome: SettleOutcome): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  const docId = useDocumentStore.getState().documentId
+  const { documentId: docId, loadSeq } = useDocumentStore.getState()
   if (outcome.state === 'ready') {
     // 占位转正：确认没有历史 / 开空白 / 让位给绕过门写进来的那份内存文档（后者此前同样没有归属）
     if (outcome.reason === 'empty' || outcome.reason === 'blank_requested' || outcome.reason === 'superseded') {
@@ -437,7 +442,7 @@ export function settleRestore(token: RestoreToken, outcome: SettleOutcome): bool
       announceDocOpen(docId)
     }
     tokenIdentity = null
-    setGate({ state: 'ready', gen: token.gen, pj: token.pj, docId, reason: outcome.reason })
+    setGate({ state: 'ready', gen: token.gen, pj: token.pj, docId, settledLoadSeq: loadSeq, reason: outcome.reason })
     return true
   }
   useDocumentStore.setState({ restoreIssue: outcome.issue })
@@ -459,7 +464,9 @@ export function supersedeRestore(docId: string, reason: RestoreReason): void {
   if (gate.state === 'ready') return
   tokenIdentity = null
   useDocumentStore.setState({ restoreIssue: null })
-  setGate({ state: 'ready', gen: ++gateSeq, pj: currentProjectId(), docId, reason })
+  // switchDocument 即将在本轮同步安装一次。等微任务真正执行时不能把后续的普通切换也当成用户当时的选择。
+  const settledLoadSeq = useDocumentStore.getState().loadSeq + 1
+  setGate({ state: 'ready', gen: ++gateSeq, pj: currentProjectId(), docId, settledLoadSeq, reason })
 }
 
 /**
@@ -540,7 +547,6 @@ export function holdHasUnconfirmedContent(): boolean {
 
 export function setWindowHold(next: WindowHold | null): void {
   windowHold = next
-  useDocumentStore.setState({ windowHold: next })
   if (next && next.role !== 'yielding') {
     holdDigest = documentDigest(useDocumentStore.getState().doc)
     suspendAutosaveFor(next.docId)
@@ -552,6 +558,8 @@ export function setWindowHold(next: WindowHold | null): void {
       resumeAutosave()
     }
   }
+  // 同步订阅可能切文档或再次设置只读。挂起和摘要必须和只读状态一起生效。
+  useDocumentStore.setState({ windowHold: next })
 }
 
 /** 只读期间用户动手被拒：由 `documentRestore` 登记，说一句先选（与 `onBlockedWrite` 平行） */
@@ -579,6 +587,17 @@ export function onDocumentPersisted(fn: PersistedListener): () => void {
   return () => {
     persistedListeners.delete(fn)
   }
+}
+
+interface ProjectWriteTarget {
+  docId: string
+  projectId: string
+  file: string | null
+  base: string
+}
+
+interface ProjectConflict extends ProjectWriteTarget {
+  recovery?: true
 }
 
 interface DocumentState {
@@ -627,19 +646,19 @@ interface DocumentState {
    * 这份排版的自动保存写不进项目（文件夹只读，ADR 0211 第二期 PR 2）：存的是 documentId，**等于当前文档时**顶栏保存处
    * 说一句「这个文件夹只读 · 修改存在本机」。与 `saveState` 正交（本机那份照常存好）；下一次写进项目成功就清。
    */
-  projectReadOnlyDoc: string | null
+  projectReadOnlyDoc: ProjectWriteTarget | null
   /**
    * 自动保存写进项目时撞上外部修改、还没裁决（ADR 0211 第二期 PR 2，维护者 2026-11-27）：`base` 是当时绑定的修订号（没有 = ''）。
    * **只走顶栏胶囊**（「别处有改动」），不弹对话框打断编辑；用户点胶囊或按 ⌘S 才进 ⌘S 同一个冲突岔口。
    * 绑定的修订号变了（裁决完）它就不再成立，顶栏据此自己熄灭。与 `saveState` 正交：本机槽位照常写。
    */
-  projectConflict: { docId: string; base: string } | null
+  projectConflict: ProjectConflict | null
   /**
    * 写进项目连着失败（后端判 `busy` / `failed` / `refused`，两次以上）的文档（PR 3）：本机槽位存着，但项目里那份没写成——
    * 不能再说「已保存」。顶栏落到现有的「保存失败」档（带重试 = 再存一次）；下一次写成就清。单次瞬时失败（Windows 杀毒软件占着
    * 文件，后端已退避重试）不闪红。
    */
-  projectWriteFailedDoc: string | null
+  projectWriteFailedDoc: ProjectWriteTarget | null
   /**
    * 项目文件夹被改名 / 挪走了（B4，后端 409 `project_folder_missing` / 自动保存回 `folder_missing`）：存的是**项目 id**，
    * **等于当前项目时**顶栏落到「项目文件夹不在原位」档（说明 + 「重新选择文件夹」）。它说的是项目、不是某份文档，所以不挂 documentId。
@@ -722,7 +741,7 @@ interface DocumentState {
   canRedo: () => boolean
 
   /** 不进历史的写入：用于文字自适应高度这类由渲染反推的派生值 */
-  silent: (recipe: Recipe) => void
+  silent: (recipe: Recipe, applied?: (before: FigureDocument, after: FigureDocument) => void) => void
 
   /**
    * 把一笔改动**补进 `entry` 那条历史**（撤销时两笔一起退）。只在 `entry` 仍是最后
@@ -766,8 +785,8 @@ interface DocumentState {
   /**
    * 整体替换文档的**唯一入口**（新建 / 载入布局文件 / 切回最近文档都经过它）。
    * 接受 schema 2（自动迁移为单画布项目）或 schema 3。
-   * 换文档前先把当前文档冲刷成本机快照，所以切走的文档总能从「最近文档」取回；
-   * 只有快照确实失败、且当前文档有内容时才回调 confirmLoss 征求同意。
+   * 换文档前先把当前文档冲刷成本机快照，供「最近文档」取回。
+   * 快照失败要确认，删除最后一个对象也算编辑。无确认入口时，必须等这一份确实保存。
    * 返回 false = 用户取消或载荷无法识别，文档未切换。
    */
   switchDocument: (
@@ -796,6 +815,14 @@ export interface SwitchOptions {
   reason?: Exclude<RestoreReason, 'initial'>
   /** 显式找回在取代恢复门、确定新文档归属前核实并纠正本机索引；拒绝时保留旧文档。 */
   beforeInstall?: () => Promise<boolean>
+  /** 显式打开的只读探测。通过丢失确认并仍有提交权，才接收这份槽位的版本和恢复副本。 */
+  autosaveOpen?: {
+    probe: ProbeResult
+    pj: string | null
+    stillCurrent: () => boolean
+    onSourceChanged?: () => void
+    confirmOwner?: () => void
+  }
   /** The project file already contains the document being installed. */
   fromProjectFile?: boolean
   /**
@@ -1195,7 +1222,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   canUndo: () => get().past.length > 0,
   canRedo: () => get().future.length > 0,
 
-  silent: (recipe) => {
+  silent: (recipe, applied) => {
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
@@ -1204,7 +1231,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       syncProjectCentering(d, centering, bakedFactsOf)
       clearChangedDocumentSources(d, base)
     })
-    if (patches.length) set({ doc: clean })
+    if (patches.length) set(carryReview(get(), { doc: clean }))
+    // 给请求回执的调用方这一笔实际产生的两个版本。订阅者若又有写入，
+    // 新的 get().doc 不属于这一笔。空操作不发回执。
+    if (applied && patches.length) applied(base, clean)
   },
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
@@ -1411,21 +1441,23 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   },
 
   switchDocument: async (next, nextId, confirmLoss, opts) => {
-    const loadSeq = get().loadSeq
+    const { loadSeq } = get()
+    const opening = opts?.autosaveOpen
+    if (opening && (opening.probe.id !== nextId || opening.probe.doc !== next || !opening.stillCurrent())) return false
     const editBlocked = () => opts?.editCurrent && (writesBlocked() || get().documentId !== nextId || get().loadSeq !== loadSeq)
     if (editBlocked()) return false
     const placeholder = opts?.placeholder === true
     const token = opts?.restoreToken
+    const { current: leaving, diskOnly, verifyBackup } = placeholder
+      ? { current: captureOutgoingContent(), diskOnly: null, verifyBackup: null }
+      : flushForReplacement()
     if (!placeholder) {
-      const hadContent = hasContent(get().buildProject())
-      if (flushAutosave() === 'error' && hadContent && confirmLoss && !(await confirmLoss())) {
-        return false
-      }
+      if (diskOnly && (!leaving() || !(await (confirmLoss ?? diskOnly)()) || !leaving())) return false
       // Reopening the same named file must finish its outgoing write before confirming
       // the read revision. Other installations supersede old captures without waiting.
       if (nextId === get().documentId && opts?.projectFileOpen) {
         await disk.whenIdle()
-        if (get().loadSeq !== loadSeq) return false
+        if (!leaving()) return false
       }
     }
     const pd = migrateToProject(next)
@@ -1436,11 +1468,18 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!isRestoreTokenCurrent(token)) return false
     } else if (!placeholder) {
       if (opts?.beforeInstall && !(await opts.beforeInstall())) return false
-      if (editBlocked()) return false
-      // 显式意图取代未落定的恢复（门本来就开着时什么都不动）
-      supersedeRestore(nextId, opts?.reason ?? 'explicit')
     }
-    if (editBlocked()) return false
+    if (!leaving() || editBlocked() || (opening && !opening.stillCurrent())) return false
+    // 先核对离开的那份。接收同文档的打开可能会消费兜底键，不能把检查挪到接收之后。
+    if (verifyBackup && !verifyBackup()) return false
+    // 先冲刷旧文档，再同步接收新基线和恢复副本。只有被接受的打开才能取代未落定的恢复。
+    const notice = opening ? acceptProbe(opening.probe, opening.pj, token, opening.confirmOwner) : null
+    if (notice === undefined) {
+      if (opening?.stillCurrent()) opening.onSourceChanged?.()
+      return false
+    }
+    if (!token && !placeholder) supersedeRestore(nextId, opts?.reason ?? 'explicit')
+    if (!leaving() || editBlocked()) return false
     // 换文档 = 挂起结束（上面那次 flush 已经按挂起跳过了，旧文档的编辑随它一起放弃）
     const leavingBinding = currentBindingSession()
     if (leavingBinding) {
@@ -1461,6 +1500,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
     if (token) installingUnderToken = true
     try {
+      beginDocumentLoad(pd, get().loadSeq + 1)
       set({
         doc: canvasToDoc(active),
         documentId: nextId,
@@ -1474,7 +1514,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         // 挂在新文档头上会让用户对着一份根本没冲突的文档点「重新加载」。
         saveState: 'clean',
         saveIssue: null,
-        docNotice: null,
+        docNotice: notice,
         restoreMetaIssue: null,
         windowHold: null,
         loadSeq: get().loadSeq + 1,
@@ -1502,7 +1542,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
       }
       if (opts?.projectFileDirty) markProjectFileDirty()
-      // 新文档立刻落一次快照，这样它马上出现在「最近文档」里
+      // 绑定期间完成的测量已包含在这次快照里，不再补发相同内容的一次防抖保存。
+      cancelPendingAutosave()
       flushAutosave(false, !opts?.fromProjectFile)
     } finally {
       installingUnderToken = false
@@ -1533,13 +1574,50 @@ function nextCanvasName(canvases: CanvasData[]): string {
  * 注意：本机自动保存与「布局文件」是两件事——前者是浏览器里的工作副本，
  * 后者是写到服务器 layouts 的命名文件。保存布局文件不会改变文档身份。
  */
-const SLOT_PREFIX = 'tavotto.autosave.'
 const INDEX_KEY = DOC_INDEX_KEY
 const CURRENT_KEY = 'tavotto.currentDoc'
 const MAX_SLOTS = 12
 const DEBOUNCE_MS = 1000
 
 export type FlushResult = 'saved' | 'empty' | 'error' | 'skipped'
+
+/** 本机兜底失败时只认这一次快照的写盘回执。被合并或失败的快照随队列一起释放。 */
+const diskOnlyWrites = new WeakMap<ProjectDocument, () => boolean>()
+
+// Only a save receipt can attach already-persisted sources to the exact
+// references it replaces. Two receipts may arrive in a row. Keep a token,
+// never a chain of documents or a property in the undo/export data.
+const savedInputs = new WeakMap<object, symbol>()
+
+function applySavedSources(state: DocumentState, doc: FigureDocument, canvases: CanvasData[]) {
+  const carry = (before: object, after: object) => {
+    if (before === after) return
+    const token = savedInputs.get(before) ?? Symbol()
+    savedInputs.set(before, token)
+    savedInputs.set(after, token)
+  }
+  carry(state.doc, doc)
+  carry(state.canvases, canvases)
+  useDocumentStore.setState(carryReview(state, { doc, canvases, snapshotSeq: state.snapshotSeq + 1 }))
+}
+
+// Compare both sides at decision time. A captured reference may not have
+// received its first snapshot yet. All other changes keep strict identity.
+function matchesSavedInputs(start: ReturnType<typeof persistedIdentity>, now: DocumentState) {
+  const input = (part: unknown) => part && typeof part === 'object' ? savedInputs.get(part) ?? part : part
+  return persistedIdentity(now).every((part, i) => input(part) === input(start[i]))
+}
+
+/** 与自动保存判断回执时比较同一组字段，包含非激活画布及项目元信息。 */
+export function samePersistedContent(start: DocumentState, now: DocumentState): boolean {
+  return matchesSavedInputs(persistedIdentity(start), now)
+}
+
+function captureOutgoingContent(state = useDocumentStore.getState()) {
+  const project = captureProjectEpoch()
+  const identity = persistedIdentity(state)
+  return () => project.still() && matchesSavedInputs(identity, useDocumentStore.getState())
+}
 
 /**
  * **这份文档**属于哪个项目（审计 T04）——在它被换进来那一刻定下，不是落盘
@@ -1633,7 +1711,6 @@ export function pinDocumentOwner(): void {
   docProject ??= { id: currentProjectId(), name: currentProjectLabel() }
 }
 
-const slotKey = (id: string) => SLOT_PREFIX + id
 const TABS_PREFIX = 'tavotto.tabs.'
 
 /** 打开标签的本机持久化：{ open: canvasId[], active }，按 documentId 一档 */
@@ -1706,20 +1783,13 @@ function readIndex(): RecentDoc[] {
   }
 }
 
-/** 索引里没有的槽位一并清掉，避免 localStorage 无限增长；返回实际保留的条目 */
+/** 限制普通历史条数。未收到匹配回执的本机稿和未决恢复稿仍要能从菜单找到。 */
 function writeIndex(next: RecentDoc[]): RecentDoc[] {
-  const kept = next.slice(0, MAX_SLOTS)
-  const keptIds = new Set(kept.map((e) => e.id))
+  const kept = next.filter((entry, i) => i < MAX_SLOTS || hasLocalBody(entry.id))
   try {
+    // 索引没有写入凭据。另一标签页可能刚存好唯一副本，甚至还没来得及登记条目。
+    // 清理交给相同内容的成功回执、读回核对以及用户明确的处置。
     localStorage.setItem(INDEX_KEY, JSON.stringify(kept))
-    const stale: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (key?.startsWith(SLOT_PREFIX) && !keptIds.has(key.slice(SLOT_PREFIX.length))) {
-        stale.push(key)
-      }
-    }
-    for (const key of stale) localStorage.removeItem(key)
   } catch {
     /* 索引写不进去时列表会退化，但不影响已存的槽位 */
   }
@@ -1795,7 +1865,10 @@ function setDocNotice(notice: DocNotice | null): void {
  * 里（它不认识 store），这里只把 store 的读写包成回调递进去。 */
 
 /** 迟到的写入结果不该去改**别的文档**的状态（切文档、恢复都会换 id） */
-const isCurrentDoc = (id: string) => useDocumentStore.getState().documentId === id
+function isCurrentDoc(id: string, loadSeq?: number): boolean {
+  const state = useDocumentStore.getState()
+  return state.documentId === id && (loadSeq === undefined || state.loadSeq === loadSeq)
+}
 
 /**
  * 写盘成功后：期间又编辑过就还是 dirty，没编辑过才是"存好了"。
@@ -1810,10 +1883,7 @@ function afterWriteOk(
   savedAt: number,
   meta?: WrittenInfo,
 ): void {
-  if (meta?.bindingWrite) {
-    bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
-    bindingReceipts.set(meta.bindingWrite, meta.projectFile)
-  }
+  if (meta?.bindingWrite) acceptBindingReceipt(meta.bindingWrite, meta.projectFile)
   // 打开时轴还是 `known:false` 的那次打开一直没确认：这一笔槽位 PUT 用恢复 CAS 把轴修好了（回执 accepted /
   // bound），现在补完那次打开；没补完之前 `restoreMetaIssue` 不能被这次回执清掉（下面）
   const openSession = meta?.bindingWrite?.session
@@ -1829,6 +1899,9 @@ function afterWriteOk(
   if (meta?.snapshotContext) mergeSavedDocumentSources(meta.snapshotContext, {
     figure_snapshots: meta.figureSnapshots, chart_sources: meta.chartSources,
   })
+  if (meta?.snapshotContext && meta.missingSnapshots && meta.figureSnapshots) {
+    retryMissingSnapshots(meta.snapshotContext, meta.missingSnapshots, meta.figureSnapshots)
+  }
   const pj = meta?.pj ?? null
   for (const fn of [...persistedListeners]) {
     try {
@@ -1837,7 +1910,7 @@ function afterWriteOk(
       /* 监听方的失败不能让保存的收尾半途而废 */
     }
   }
-  if (!isCurrentDoc(id)) return
+  if (!isCurrentDoc(id, meta?.snapshotContext?.loadSeq)) return
   if (meta?.bindingWrite && (!bindingCoordinator.current(meta.bindingWrite.session)
     || useDocumentStore.getState().loadSeq !== meta.bindingWrite.session.loadSeq)) return
   // 元数据没落成 ≠ 正文没存下：另开一根轴，不碰 saveState；下次这份保存成功时清掉
@@ -1855,13 +1928,40 @@ function afterWriteOk(
       useDocumentStore.setState({ restoreMetaIssue: null })
     }
   }
-  useDocumentStore.setState({ lastPersisted: savedAt })
+  const exact = meta?.snapshotContext && diskOnlyWrites.get(meta.snapshotContext.document)
+  useDocumentStore.setState({ lastPersisted: savedAt, ...(exact?.() ? { dirty: false } : {}) })
   setSaveState(useDocumentStore.getState().dirty ? 'dirty' : 'saved')
   emitActivity({ kind: 'document.saved' })
 }
 
-/** 这一笔槽位 PUT 的绑定回执（`afterProjectLayout` 要知道元信息有没有落下；同一次回包里 onWritten 先于 onProjectLayout） */
-const bindingReceipts = new WeakMap<BindingWrite, ProjectFileResult | undefined>()
+/** 和工作副本一起排队的目标版本。只能由同次载入的前一笔成功写入推进。 */
+const bindingReceipts = new WeakMap<BindingWrite, {
+  target: ProjectFileBinding | null
+  result?: ProjectFileResult
+  superseded?: boolean
+}>()
+
+function acceptBindingReceipt(write: BindingWrite, result?: ProjectFileResult): boolean {
+  const id = write.session.address.documentId
+  const receipt = bindingReceipts.get(write)
+  const current = readProjectFile(id)
+  const superseded = !bindingCoordinator.current(write.session)
+    || (!!receipt && !sameProjectFileVersion(receipt.target, current))
+  if (receipt) {
+    receipt.result = result
+    receipt.superseded = superseded
+  }
+  // 槽位的编辑轴照常推进。更新文件绑定的权限只属于出发时的那个版本。
+  const accepted = bindingCoordinator.accepted(write, result, !superseded)
+  if (accepted && superseded && current && result?.state === 'bound' && result.binding
+    && current.projectId === write.session.address.projectId && current.file === result.binding.file) {
+    // 这次服务端绑定也向前走了一步。已经并入的本地版本要和新服务端基线对账，
+    // 否则下一次 prepare 重新读绑定时还会把它退回去。
+    const held = reconciledRevisions.get(id)
+    if (held && sameProjectFileVersion(held.local, current)) held.server = result.binding.revision
+  }
+  return accepted
+}
 const forkBindingOwners = new Map<string, { documentId: string; loadSeq: number; pj: string }>()
 const unconfirmedOpens = new Map<BindingSession, ProjectFileBinding>()
 const bindingCoordinator = createProjectFileCoordinator({
@@ -1901,20 +2001,23 @@ const bindingCoordinator = createProjectFileCoordinator({
  * 合并判据放弃，弹冲突框（agent-merge e2e 196 / 238）。服务端绑定一旦走到别的修订号（我们自己
  * 写成了）就以它为准、不再保留。
  */
-const reconciledRevisions = new Map<string, { server: string | null; local: string }>()
+const reconciledRevisions = new Map<string, { server: string | null; local: ProjectFileBinding }>()
 
 export function noteReconciledRevision(documentId: string, from: string | null, to: string): void {
+  const current = readProjectFile(documentId)
+  if (!current || current.revision !== from) return
   const held = reconciledRevisions.get(documentId)
-  reconciledRevisions.set(documentId, { server: held ? held.server : from, local: to })
+  const server = held && sameProjectFileVersion(held.local, current) ? held.server : from
+  reconciledRevisions.set(documentId, { server, local: { ...current, revision: to } })
 }
 
 export function keepReconciledRevision(documentId: string, binding: ProjectFileBinding | null): ProjectFileBinding | null {
   const held = reconciledRevisions.get(documentId)
   if (!held) return binding
   const local = readProjectFile(documentId)
-  if (binding && local && local.file === binding.file && local.revision === held.local
-    && binding.revision === held.server) {
-    return { ...binding, revision: held.local }
+  if (binding && local && sameProjectFileVersion(held.local, local)
+    && sameProjectFileVersion({ ...local, revision: held.server }, binding)) {
+    return { ...binding, revision: local.revision, dirty: binding.dirty || local.dirty }
   }
   reconciledRevisions.delete(documentId)
   return binding
@@ -1983,11 +2086,10 @@ function retryUnconfirmedOpen(session: BindingSession): Promise<boolean> {
   const generation = editGenerationOf(session.address.documentId)
   const run = bindOpenedProjectFile(opened).then(() => {
     // 确认的网络往返期间又编辑了：本机绑定不能留在「干净」（`bindOpenedProjectFile` 起手把它设成打开时的样子）
+    if (!bindingCoordinator.current(session) || !isCurrentDoc(session.address.documentId, session.loadSeq)) return false
     if (editGenerationOf(session.address.documentId) !== generation) markProjectFileDirtyFor(session.address.documentId)
     const ok = !unconfirmedOpens.has(session)
-    const state = useDocumentStore.getState()
-    if (ok && bindingCoordinator.current(session) && state.loadSeq === session.loadSeq
-      && state.restoreMetaIssue?.docId === session.address.documentId) {
+    if (ok && useDocumentStore.getState().restoreMetaIssue?.docId === session.address.documentId) {
       useDocumentStore.setState({ restoreMetaIssue: null })
     }
     return ok
@@ -2011,7 +2113,9 @@ export async function prepareProjectFileSave(name: string): Promise<BindingInten
   if (blocksDiskWrite(useDocumentStore.getState().saveState) || useDocumentStore.getState().saveState === 'save_error') {
     throw new ApiError(t('save.projectBindingUnavailable', { ns: 'workspace' }), 503, { code: 'session_unavailable' })
   }
-  return bindingCoordinator.reserve(session, name)
+  const intent = await bindingCoordinator.reserve(session, name)
+  if (intent) bindingReceipts.set(intent, { target: readProjectFile(session.address.documentId) })
+  return intent
 }
 
 /** Reserve a fresh identity while the original document stays suspended and unchanged. */
@@ -2035,7 +2139,7 @@ export function projectFileSaveOptions(intent: BindingIntent | null) {
 
 export function acceptProjectFileSave(intent: BindingIntent | null, result?: ProjectFileResult, revision?: string | null): boolean {
   if (!intent) return false
-  const accepted = bindingCoordinator.accepted(intent, result)
+  const accepted = acceptBindingReceipt(intent, result)
   if (!accepted && revision) {
     bindingCoordinator.rememberConfirmation(intent, revision)
     if (bindingCoordinator.current(intent.session) && useDocumentStore.getState().documentId === intent.session.address.documentId) {
@@ -2050,9 +2154,12 @@ export async function cancelProjectFileSave(intent: BindingIntent | null): Promi
 }
 
 const disk = createDiskWriter({
-  captureBinding: (id, pj, context) => pj && context
-    ? bindingCoordinator.capture(bindingCoordinator.install({ projectId: pj, documentId: id }, context.loadSeq))
-    : undefined,
+  captureBinding: (id, pj, context) => {
+    if (!pj || !context) return
+    const write = bindingCoordinator.capture(bindingCoordinator.install({ projectId: pj, documentId: id }, context.loadSeq))
+    bindingReceipts.set(write, { target: readProjectFile(id) })
+    return write
+  },
   // 经箭头函数转发而不是直接递函数值：几份用例对 `@/lib/api` 做的是**部分** mock
   // （没有 putAutosave），模块加载那一刻去取它就会撞上 vitest 的「export 未定义」——
   // 搬出去之前这些名字只在调用那一刻才被读到，这里保持同样的懒。
@@ -2062,6 +2169,9 @@ const disk = createDiskWriter({
       const opts = bindingWrite ? await bindingCoordinator.prepare(bindingWrite, revision === 'absent' ? null : revision ?? null) : undefined
       if (projectWrite && opts) projectWrite = projectWriteSpecFor(id, pj) ?? undefined
       if (bindingWrite && (bindingCoordinator.hasPending(bindingWrite.session) || unconfirmedOpens.has(bindingWrite.session))) projectWrite = undefined
+      // 另存为或采纳外部编辑后，之前排队的正文不能借新文件的修订号写项目。本机槽位仍要保存。
+      const receipt = bindingWrite && bindingReceipts.get(bindingWrite)
+      if (receipt && !sameProjectFileVersion(receipt.target, readProjectFile(id))) projectWrite = undefined
       if (!opts && !projectWrite) return putAutosave(id, pd, baseline, revision, pj)
       return putAutosave(id, pd, baseline, revision, pj, opts, projectWrite)
     },
@@ -2069,14 +2179,14 @@ const disk = createDiskWriter({
     fetchSummary: (id, pj) => fetchAutosaveSummary(id, pj),
   },
   isCurrent: isCurrentDoc,
-  onSaving: (id) => {
-    if (isCurrentDoc(id)) setSaveState('saving')
+  onSaving: (id, loadSeq) => {
+    if (isCurrentDoc(id, loadSeq)) setSaveState('saving')
   },
   onWritten: afterWriteOk,
-  onFailed: (id, conflict, bindingWrite) => {
+  onFailed: (id, conflict, bindingWrite, loadSeq) => {
     if (bindingWrite && (!bindingCoordinator.current(bindingWrite.session)
       || useDocumentStore.getState().loadSeq !== bindingWrite.session.loadSeq)) return
-    if (isCurrentDoc(id)) {
+    if (isCurrentDoc(id, loadSeq)) {
       setSaveState(conflict ? 'conflict' : 'save_error', conflict ?? { kind: 'io', docId: id })
     }
     // 事件保留：老的监听方（App.tsx 的状态条）与用例都还在用它。
@@ -2089,20 +2199,32 @@ const disk = createDiskWriter({
   },
   writeBlocked: () => blocksDiskWrite(useDocumentStore.getState().saveState),
   dropLocalCopy: (id, written) => {
+    // 本机槽位写不下时，只有这份快照自己的成功回执能接替恢复副本。
+    releaseRecoverySource(id, recoverySources.get(written))
     try {
       const key = slotKey(id)
       // 比的是刚落盘的整份快照，不只比 Date.now()：同毫秒编辑或时钟回拨
       // 仍可能产生内容更新、updatedAt 却相同或更小的恢复副本（#646）。
-      if (localStorage.getItem(key) === JSON.stringify(written)) localStorage.removeItem(key)
+      removeMatching(key, JSON.stringify(written))
     } catch {
-      /* 副本删不掉不影响正确性（读取时按 updatedAt 取新） */
+      /* 读取时会再核对正文，不能按 updatedAt 猜新旧 */
     }
   },
   /* 遥测：一次写盘的结局。只有 manual / autosave 两档与 ok / conflict / failed
    * 三种结局，没有文档名、路径、修订号。 */
   outcome: (trigger, outcome) => captureTelemetry('document_saved', { trigger, outcome }),
   projectSpec: projectWriteSpecFor,
-  onProjectLayout: afterProjectLayout,
+  onProjectLayout: (id, pj, result, gen, write, queued) => {
+    afterProjectLayout(id, pj, result, gen, write)
+    if (result.state !== 'saved' || !write || !queued || queued.session !== write.session) return
+    const previous = bindingReceipts.get(write)
+    const next = bindingReceipts.get(queued)
+    if (!previous || previous.superseded || !next || !sameProjectFileVersion(previous.target, next.target)) return
+    const adopted = readProjectFile(id)
+    if (adopted && adopted.projectId === pj && adopted.file === result.file && adopted.revision === result.revision) {
+      next.target = adopted
+    }
+  },
 })
 
 /* -------------------------------------------------------------------------- */
@@ -2114,9 +2236,24 @@ const disk = createDiskWriter({
 /* -------------------------------------------------------------------------- */
 
 /** 冲突裁决悬而未决的文档 → 当时的基线（绑定的修订号，没有 = ''）：基线没变就不再带着它去撞 */
-const projectConflictBase = new Map<string, string>()
+const projectConflictBase = new Map<string, ProjectConflict>()
+const projectConflictKey = (id: string, pj: string) => JSON.stringify([pj, id])
+
+function showProjectConflict(conflict: ProjectConflict): void {
+  const state = useDocumentStore.getState()
+  if (state.documentId === conflict.docId && currentProjectId() === conflict.projectId && state.projectConflict !== conflict) {
+    useDocumentStore.setState({ projectConflict: conflict })
+  }
+}
+
+function clearProjectConflict(id: string, pj: string): void {
+  projectConflictBase.delete(projectConflictKey(id, pj))
+  const shown = useDocumentStore.getState().projectConflict
+  if (shown?.docId === id && shown.projectId === pj) useDocumentStore.setState({ projectConflict: null })
+}
+
 /** 每份文档写进项目连着失败了几次（成功 / 只读 / 冲突清零；`skipped` 不算） */
-const projectWriteFailures = new Map<string, number>()
+const projectWriteFailures = new Map<string, { target: ProjectWriteTarget; count: number }>()
 const PROJECT_FAILURES_BEFORE_ERROR = 2
 let projectQuietTimer: number | undefined
 let projectMaxTimer: number | undefined
@@ -2156,21 +2293,41 @@ function cancelProjectTimers(): void {
 function projectWriteSpecFor(id: string, pj: string | null): ProjectWriteSpec | null {
   if (!projectWriteEnabled() || pj === null || getWindowHold()) return null
   const binding = bindingForProject(readProjectFile(id), pj)
-  const stuck = projectConflictBase.get(id)
+  const stuck = projectConflictBase.get(projectConflictKey(id, pj))
   // 冲突岔口还没裁决（绑定的基线没动）：不再带着旧基线去撞，编辑照常进本机槽位
-  if (stuck !== undefined && stuck === (binding?.revision ?? '')) return null
-  if (stuck !== undefined) {
-    projectConflictBase.delete(id)
-    if (useDocumentStore.getState().projectConflict?.docId === id) useDocumentStore.setState({ projectConflict: null })
+  if (stuck && sameProjectVersion(stuck, pj, binding)) {
+    // 回执可能在文档切走后才到达。重新打开时，拦写和提示必须一起恢复。
+    showProjectConflict(stuck)
+    return null
   }
+  if (stuck) clearProjectConflict(id, pj)
   return binding ? { name: binding.name, ...(binding.revision ? { base: binding.revision } : {}) } : {}
 }
 
-/** 写进项目撞上的外部修改此刻还悬着吗（顶栏胶囊与 ⌘S 共用这一个判据）：绑定的基线没动 = 还没裁决 */
-export function isProjectConflictActive(
-  s: { projectConflict: { docId: string; base: string } | null; documentId: string; projectFile: ProjectFileBinding | null },
-): boolean {
-  return s.projectConflict?.docId === s.documentId && (s.projectFile?.revision ?? '') === s.projectConflict.base
+/** 内容相同的两个文件可以有同一修订号。冲突只属于原项目、原文件和原基线。 */
+function projectWriteTarget(docId: string, projectId: string, binding: ProjectFileBinding | null): ProjectWriteTarget {
+  return { docId, projectId, file: binding?.file ?? null, base: binding?.revision ?? '' }
+}
+
+function sameProjectVersion(target: ProjectWriteTarget, pj: string | null, binding: ProjectFileBinding | null): boolean {
+  return target.projectId === pj && target.file === (binding?.file ?? null) && target.base === (binding?.revision ?? '')
+}
+
+export function isProjectNoticeActive(s: Pick<DocumentState, 'documentId' | 'projectFile'>, target: ProjectWriteTarget | null): boolean {
+  const pj = currentProjectId()
+  return target?.docId === s.documentId && sameProjectVersion(target, pj, bindingForProject(s.projectFile, pj))
+}
+
+export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict' | 'documentId' | 'projectFile'>): boolean {
+  return isProjectNoticeActive(s, s.projectConflict)
+}
+
+export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
+  const conflict: ProjectConflict = {
+    ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
+  }
+  projectConflictBase.set(projectConflictKey(id, pj), conflict)
+  showProjectConflict(conflict)
 }
 
 /** 记下「这个项目的文件夹不在原位了」（保存 / 自动保存撞上 `project_folder_missing`）：顶栏据此给出口 */
@@ -2187,6 +2344,8 @@ export function clearProjectFolderMissing(): void {
 }
 
 function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number, bindingWrite?: BindingWrite): void {
+  const receipt = bindingWrite ? bindingReceipts.get(bindingWrite) : undefined
+  if (receipt?.superseded || pj === null) return
   if (result.state === 'folder_missing') {
     // 不是只读、也不是瞬时失败：什么都没写进项目，不进「连败计数」，直接给「重新选择文件夹」的出口
     markProjectFolderMissing(pj)
@@ -2195,53 +2354,57 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
   // 能写进项目 = 文件夹还在（改回来了）：出口自己熄灭
   if (result.state === 'saved' && useDocumentStore.getState().projectFolderMissingFor === pj) clearProjectFolderMissing()
   if (result.state === 'busy' || result.state === 'failed' || result.state === 'refused') {
-    const n = (projectWriteFailures.get(id) ?? 0) + 1
-    projectWriteFailures.set(id, n)
+    const binding = bindingForProject(readProjectFile(id), pj)
+    const previous = projectWriteFailures.get(id)
+    const count = previous && sameProjectVersion(previous.target, pj, binding) ? previous.count + 1 : 1
+    const target = projectWriteTarget(id, pj, binding)
+    projectWriteFailures.set(id, { target, count })
     // 项目里那份已经落后（绑定还在、且有没写进去的编辑）：不能再说「已保存」，不等第二次；
     // 还没有绑定（从没写成过）时才容忍单次瞬时失败（顶栏本来就说「已存在本机」，没有谎）
-    const lagging = readProjectFile(id)?.dirty === true
-    if ((n >= PROJECT_FAILURES_BEFORE_ERROR || lagging) && useDocumentStore.getState().projectWriteFailedDoc !== id) {
-      useDocumentStore.setState({ projectWriteFailedDoc: id })
+    if (count >= PROJECT_FAILURES_BEFORE_ERROR || binding?.dirty) {
+      useDocumentStore.setState({ projectWriteFailedDoc: target })
     }
     return
   }
   if (result.state !== 'skipped') {
-    projectWriteFailures.delete(id)
-    if (useDocumentStore.getState().projectWriteFailedDoc === id) useDocumentStore.setState({ projectWriteFailedDoc: null })
+    if (projectWriteFailures.get(id)?.target.projectId === pj) projectWriteFailures.delete(id)
+    const failed = useDocumentStore.getState().projectWriteFailedDoc
+    if (failed?.docId === id && failed.projectId === pj) useDocumentStore.setState({ projectWriteFailedDoc: null })
   }
   if (result.state === 'saved') {
+    const readOnly = useDocumentStore.getState().projectReadOnlyDoc
+    if (readOnly?.docId === id && readOnly.projectId === pj) useDocumentStore.setState({ projectReadOnlyDoc: null })
     // 有绑定回执的保存：服务端绑定（bound）已由 `afterWriteOk` 推进本机基线，这里不重复。
     // 例外：正文已经写成（saved，带修订 L2）而元信息没落下（unavailable / unconfirmed）——
     // 本机基线若停在旧修订，下一次写项目带着旧基线撞自己刚写下的 L2，报 external_change 并把
     // 之后的项目写入压在冲突状态下。此时基线跟到 L2；服务端绑定还停在旧修订，登记「对账」让
     // 之后读回来的旧绑定不把它退回去（与 Agent 并入同一机制），服务端下次写成后自然赶上。
-    const receipt = bindingWrite ? bindingReceipts.get(bindingWrite) : undefined
-    const metaMissed = receipt?.state === 'unavailable' || receipt?.state === 'unconfirmed'
+    const metaMissed = receipt?.result?.state === 'unavailable' || receipt?.result?.state === 'unconfirmed'
     if (bindingWrite && !bindingCoordinator.unsupported(bindingWrite.session) && !metaMissed) return
     const current = readProjectFile(id)
     // 写的途中被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执只属于旧文件
-    if (current && current.file !== result.file) return
-    if (pj === null) return
+    if (current && (current.projectId !== pj || current.file !== result.file)) return
     const behind = gen !== undefined && editGenerationOf(id) !== gen
     if (metaMissed && current?.revision) noteReconciledRevision(id, current.revision, result.revision)
     setProjectFile(
       { projectId: pj, name: result.name, file: result.file, revision: result.revision, dirty: behind },
       id,
     )
-    projectConflictBase.delete(id)
-    if (useDocumentStore.getState().projectConflict?.docId === id) useDocumentStore.setState({ projectConflict: null })
-    if (useDocumentStore.getState().projectReadOnlyDoc === id) useDocumentStore.setState({ projectReadOnlyDoc: null })
+    clearProjectConflict(id, pj)
     return
   }
   if (result.state === 'read_only') {
-    useDocumentStore.setState({ projectReadOnlyDoc: id })
+    useDocumentStore.setState({ projectReadOnlyDoc: projectWriteTarget(id, pj, bindingForProject(readProjectFile(id), pj)) })
     return
   }
-  if (result.state === 'external_change' && typeof result.revision === 'string') {
-    const base = bindingForProject(readProjectFile(id), pj)?.revision ?? ''
-    projectConflictBase.set(id, base)
+  const recovery = result.state === 'recovery_required'
+  if (recovery || result.state === 'external_change') {
+    const binding = bindingForProject(readProjectFile(id), pj)
+    // 从判冲突到收回执之间可能已经另存或改绑。旧回执不能把新文件的保存堵住。
+    if (binding && binding.name !== result.name) return
+    if (result.base !== undefined && result.base !== (binding?.revision ?? null)) return
     // 只亮顶栏胶囊，不弹对话框（用户可能正在编辑）；裁决在用户点胶囊 / ⌘S 时进 `writeOnce` 的冲突岔口
-    useDocumentStore.setState({ projectConflict: { docId: id, base } })
+    markProjectConflict(id, pj, binding, recovery)
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
 }
@@ -2253,14 +2416,48 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
  * 离开页面、切文档的冲刷都是用户在乎的时刻；只有 1 s 防抖那一笔传 `false`（本机槽位快写、项目里那份走它自己的 5 s / 30 s 节奏）。
  */
 export function flushAutosave(allowEmpty = false, withProject = true): FlushResult {
+  cancelLocalMaxWait()
   // 性能探针（ADR 0075）：同步那一段在主线程上，落在拖动途中就是一次卡顿
   return perfSpan('autosave.flush', () => flushAutosaveNow(allowEmpty, withProject))
+}
+
+/**
+ * 离开画布前只冲刷一次。写入本机副本时不等后端；写不进时，已排队的
+ * **这一笔**落盘才算有兜底。磁盘冲突可能一笔都没有排，旧的回执不算。
+ * 调用方在最后一次等待之后、接收新文档之前同步核对 current() 和本机写入的 verifyBackup()。
+ */
+export function flushForReplacement() {
+  const state = useDocumentStore.getState()
+  const current = captureOutgoingContent(state)
+  const id = state.documentId
+  const before = disk.writeVersion(id).scheduled
+  const result = flushAutosave()
+  const target = disk.writeVersion(id).scheduled
+  if (result === 'saved') {
+    const local = captureLocalBackup(id, state.loadSeq)
+    const verifyBackup = () => {
+      if ((target !== before && disk.writeVersion(id).written === target) || local()) return true
+      // 冲刷时清掉了 dirty，核验期间唯一副本却被替换。让原稿仍可编辑、重试和撤销。
+      if (current()) useDocumentStore.setState({ dirty: true })
+      return false
+    }
+    return { current, diskOnly: null, verifyBackup }
+  }
+  if (result !== 'error') return { current, diskOnly: null, verifyBackup: null }
+  const diskOnly = async () => {
+    if (target === before) return false
+    await disk.whenIdle()
+    return disk.writeVersion(id).written === target
+  }
+  return { current, diskOnly, verifyBackup: null }
 }
 
 function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResult {
   // 占位文档（恢复还没落定）一个字节都不写：它不是用户的文档，写了 last / 最近文档 / 本机副本就是假的
   if (isDocumentPlaceholder()) return 'skipped'
   const state = useDocumentStore.getState()
+  // 恢复后的测高、项目切换、刷新和退出都不能替用户同意覆盖主稿。
+  if (reviewingDraft(state)) return 'skipped'
   // 挂起中的文档一个字节都不写（见 `suspendAutosaveFor`）：内存里的编辑还在，
   // 换文档时它们随旧文档一起被放弃——这正是「重新开始」要的
   if (autosaveSuspendedFor !== null && autosaveSuspendedFor === state.documentId) return 'skipped'
@@ -2271,18 +2468,19 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
     return 'empty'
   }
   const savedAt = Date.now()
-  let localOk = true
-  try {
-    localStorage.setItem(slotKey(state.documentId), JSON.stringify(pd))
-  } catch {
-    // 本机副本写不进去也照样走磁盘；只有两个都不可用才真会丢
-    localOk = false
+  const restored = installedRecovery
+  const source = restored?.loadSeq === state.loadSeq && restored.source.id === state.documentId
+    ? restored.source : undefined
+  const localOk = writeLocalDraft(state.documentId, state.loadSeq, pd, source)
+  if (source) {
+    // 原稿就在兜底键（临时挪不动）时，写成的新稿归成功回执清理。
+    if (localOk && source.key !== slotKey(state.documentId)) releaseRecoverySource(state.documentId, source)
+    else recoverySources.set(pd, source)
   }
   // 冲突未决时**只写本机副本**：再往磁盘上撞只会继续 409，而每撞一次就把
-  // 用户的编辑又晾在一次失败上。内容一个字节都没丢——它在本机副本里
-  // 等着用户裁决。
+  // 用户的编辑又晾在一次失败上。本机也写不进时，保留未保存标记和冲突。
   if (blocksDiskWrite(state.saveState)) {
-    useDocumentStore.setState({ dirty: false })
+    if (localOk) useDocumentStore.setState({ dirty: false })
     return localOk ? 'saved' : 'error'
   }
   // 写盘记在**这份排版所属的项目**名下（后端按它记槽位归属）：切项目时离开那一下的冲刷发生在认领
@@ -2293,6 +2491,7 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
   if (project) markProjectWriteScheduled()
   // 编辑代次随**这一笔的快照**一起排队（回包按它自己的代次判断项目里那份是否落后）：共用一个 Map 的话，A 在写时排进 B，
   // B 的代次会顶掉 A 的，A 成功后拿 B 的代次比，错把还落后的绑定判成最新
+  if (!localOk) diskOnlyWrites.set(pd, captureOutgoingContent(state))
   disk.schedule(state.documentId, pd, owner, captureFigureSnapshotSave(pd, owner), project, editGenerationOf(state.documentId))
   if (!localOk) return 'error'
   const pj = projectOfDoc()
@@ -2328,19 +2527,7 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
  * 都在同一个"队列排空"上醒来，不会并发覆盖。
  */
 export async function saveNow(): Promise<SaveState> {
-  const session = currentBindingSession()
-  const opened = session && unconfirmedOpens.get(session)
-  if (opened) {
-    await retryUnconfirmedOpen(session!)
-    if (unconfirmedOpens.has(session!)) return useDocumentStore.getState().saveState
-  }
-  if (session && bindingCoordinator.hasPending(session)) {
-    try {
-      if (!(await bindingCoordinator.retry(session))) return useDocumentStore.getState().saveState
-      if (bindingCoordinator.current(session)) useDocumentStore.setState({ restoreMetaIssue: null })
-    } catch { return useDocumentStore.getState().saveState }
-  }
-  return (await saveNowWithResult()).state
+  return (await saveNowWithResult(false, { requireConfirmation: true })).state
 }
 
 /**
@@ -2349,23 +2536,52 @@ export async function saveNow(): Promise<SaveState> {
  * （排队合并成更新的一份也算：盘上的内容只会比按下时更新），或者根本没有要写的（空文档）。
  * 「排版写成了」（时间线的「保存」点）跟 `wrote` 走，不跟 `state` 走（Codex #679）。
  */
-export async function saveNowWithResult(
+export function saveNowWithResult(
   allowEmpty = false,
-  { withProject = true }: { withProject?: boolean } = {},
+  { withProject = true, requireConfirmation = false }: { withProject?: boolean; requireConfirmation?: boolean } = {},
 ): Promise<{ state: SaveState; wrote: boolean }> {
-  // 恢复没落定时没有「要存的文档」：不举手动标志、不认领、不等写盘队列
-  if (isDocumentPlaceholder()) {
-    return { state: useDocumentStore.getState().saveState, wrote: false }
+  return saveWorkingCopy(allowEmpty, withProject, requireConfirmation ? 'required' : 'best-effort')
+}
+
+/** 只授权给这次载入。项目 A → B → A 或同名排版重开都不能借用旧操作。 */
+export function captureDocumentLoad() {
+  const { documentId, loadSeq } = useDocumentStore.getState()
+  const project = captureProjectEpoch()
+  return {
+    documentId, loadSeq, pj: project.pj, generation: project.generation,
+    still: () => project.still() && isCurrentDoc(documentId, loadSeq),
+  } as const
+}
+
+async function saveWorkingCopy(
+  allowEmpty: boolean,
+  withProject: boolean,
+  confirmation: 'required' | 'best-effort',
+): Promise<{ state: SaveState; wrote: boolean }> {
+  const skipped = () => ({ state: useDocumentStore.getState().saveState, wrote: false })
+  if (isDocumentPlaceholder()) return skipped()
+  const owner = captureDocumentLoad()
+  const session = currentBindingSession()
+  // 绑定确认可能等待网络。在认领排版、取消防抖、接替恢复副本之前重验。
+  // 普通 ⌘S 尽力补确认，槽位 PUT 本身还要负责修复旧编辑轴。
+  if (session && unconfirmedOpens.has(session)) {
+    await retryUnconfirmedOpen(session)
+    if (!owner.still() || (confirmation === 'required' && unconfirmedOpens.has(session))) return skipped()
   }
-  // 普通 ⌘S 走的是这里而不是 `saveNow()`：打开没确认时先补一次（尽力而为，不拦写——这一笔槽位 PUT
-  // 本身就是修轴的那一步，拦了它轴永远修不好）
-  const openSession = currentBindingSession()
-  if (openSession && unconfirmedOpens.has(openSession)) await retryUnconfirmedOpen(openSession)
+  if (confirmation === 'required' && session && bindingCoordinator.hasPending(session)) {
+    try {
+      if (!(await bindingCoordinator.retry(session)) || !owner.still()) return skipped()
+      if (bindingCoordinator.current(session)) useDocumentStore.setState({ restoreMetaIssue: null })
+    } catch { return skipped() }
+  }
+  if (!owner.still() || isDocumentPlaceholder()) return skipped()
   // 手动保存是用户的动作：显式打开的别的项目的排版，存一下就归到这个项目（与真改一笔同一档）
   claimDocumentOnEdit()
-  const id = useDocumentStore.getState().documentId
+  if (!owner.still()) return skipped()
+  const id = owner.documentId
   const before = disk.writeVersion(id).scheduled
   cancelPendingAutosave()
+  if (installedRecovery) installedRecovery.review = undefined
   disk.markManual()
   const result = flushAutosave(allowEmpty, withProject)
   const target = disk.writeVersion(id).scheduled
@@ -2392,9 +2608,6 @@ export async function saveNowWithResult(
 /*  现在的规则是：主文档照常打开，本机那份挪进一个专用槽位等用户裁决。          */
 /* -------------------------------------------------------------------------- */
 
-const RECOVERY_PREFIX = 'tavotto.recovery.'
-const recoveryKey = (id: string) => RECOVERY_PREFIX + id
-
 function summarizeRecovery(pd: ProjectDocument): RecoverySummary {
   return {
     savedAt: pd.updatedAt,
@@ -2404,68 +2617,97 @@ function summarizeRecovery(pd: ProjectDocument): RecoverySummary {
   }
 }
 
-/**
- * 把本机兜底副本挪进恢复槽位（**挪**，不是拷）。
- *
- * 留在原槽位不行：那个键是"在途的兜底副本"，下一次 flush 就会把它按当前
- * 内存内容覆盖掉——用户还没做决定，待恢复的那份就没了。
- */
-function promoteToRecovery(id: string): ProjectDocument | null {
-  const pd = readLocalSlot(id)
-  if (!pd) return null
-  try {
-    localStorage.setItem(recoveryKey(id), JSON.stringify(pd))
-    localStorage.removeItem(slotKey(id))
-  } catch {
-    return null // 存不下就当没有：不能把唯一一份挪丢了
-  }
-  return pd
+// 恢复进内存不等于已经保存。用读到的原始字节（迁移前）标识那份副本，
+// 只跟随本次载入和它交给写盘队列的快照，不进入文档、历史或导出。
+let installedRecovery: {
+  source: RecoverySource
+  loadSeq: number
+  review?: ReturnType<typeof persistedIdentity>
+} | undefined
+
+function reviewingDraft(state: DocumentState): boolean {
+  const review = installedRecovery?.review
+  return !!review && persistedIdentity(state).every((v, i) => v === review[i])
 }
 
-function readRecovery(id: string): ProjectDocument | null {
+// 只有本来还在审阅、且本次属于自动校正时才沿用原资格。若中间有过用户编辑，
+// 不能借后到的测量把那笔编辑也排除在保存之外。
+function carryReview<T extends Partial<DocumentState>>(state: DocumentState, change: T): T {
+  if (installedRecovery && reviewingDraft(state)) {
+    installedRecovery.review = persistedIdentity({ ...state, ...change })
+  }
+  return change
+}
+
+function beginDocumentLoad(pd: ProjectDocument, loadSeq: number): void {
+  // 旧编辑安排的写盘不能把新打开的恢复稿当成用户已确认保存的版本。
+  cancelPendingAutosave()
+  cancelLocalMaxWait()
+  cancelProjectTimers()
+  resetLocalWriter()
+  const source = recoverySources.get(pd)
+  installedRecovery = source ? { source, loadSeq } : undefined
+}
+
+function releaseRecoverySource(id: string, source: RecoverySource | undefined): void {
+  if (!source || source.id !== id || installedRecovery?.source !== source) return
   try {
-    const raw = localStorage.getItem(recoveryKey(id))
-    return raw ? migrateToProject(JSON.parse(raw)) : null
+    if (localStorage.getItem(source.key) === source.raw) localStorage.removeItem(source.key)
+    installedRecovery = undefined
+    const state = useDocumentStore.getState()
+    if (state.documentId === id && !state.docNotice) offerNextRecovery(id)
   } catch {
+    /* 保留副本，下次成功保存时再试 */
+  }
+}
+
+// 两份稿子可以有完全相同的时间、名称和元素数。确认跟随这次展示和迁移前的原文。
+// 不把原文放进可序列化的提示或遥测。
+const shownRecoveries = new WeakMap<DocNotice, RecoverySource>()
+
+function recoveryNotice(id: string, doc: ProjectDocument): DocNotice {
+  const notice: DocNotice = { kind: 'recovery', docId: id, summary: summarizeRecovery(doc) }
+  const source = recoverySources.get(doc)
+  if (source) shownRecoveries.set(notice, source)
+  return notice
+}
+
+function reviewedRecovery(shown: DocNotice | null) {
+  const { documentId, docNotice } = useDocumentStore.getState()
+  if (shown?.kind !== 'recovery' || shown !== docNotice || shown.docId !== documentId) return null
+  const source = shownRecoveries.get(shown)
+  const pd = readRecovery(documentId, source?.key)
+  if (!pd) return null
+  if (!source || source.id !== documentId || recoverySources.get(pd)?.raw !== source.raw) {
+    setDocNotice(recoveryNotice(documentId, pd))
     return null
   }
+  return { pd, source }
 }
 
-function dropRecovery(id: string): void {
-  try {
-    localStorage.removeItem(recoveryKey(id))
-  } catch {
-    /* 删不掉只影响下次还会再问一遍 */
-  }
+function offerNextRecovery(id: string): void {
+  const next = readRecovery(id)
+  setDocNotice(next ? recoveryNotice(id, next) : null)
 }
 
-/**
- * 恢复这份副本：进入内存并**置 dirty** —— 用户确认保存后才覆盖主文档。
- *
- * 主文档此刻一个字节没动：恢复只发生在内存里，磁盘上仍是刚才打开的那份，
- * 用户改主意就撤销（恢复是一次普通的载入，`past` 清空但主文件还在）。
- */
-export function recoverLocalCopy(): boolean {
-  const notice = useDocumentStore.getState().docNotice
-  if (notice?.kind !== 'recovery') return false
-  const { documentId } = useDocumentStore.getState()
-  const pd = readRecovery(notice.docId)
-  if (!pd || notice.docId !== documentId) return false
-  applyProject(pd, notice.docId, { dirty: true })
-  dropRecovery(notice.docId)
-  setDocNotice(null)
-  setSaveState('dirty')
+/** 恢复只发生在内存里，原副本留到这次载入有了新的存档。 */
+export function recoverLocalCopy(shown = useDocumentStore.getState().docNotice): boolean {
+  const reviewed = reviewedRecovery(shown)
+  if (!reviewed) return false
+  const state = useDocumentStore.getState()
+  if ((state.dirty || hasUnsavedWork(state.saveState)) && !keepRecovery(state.documentId, state.buildProject())) return false
+  applyProject(reviewed.pd, reviewed.source.id, { dirty: true, notice: null })
   captureTelemetry('recovery_action', { action: 'restore' })
   return true
 }
 
-/** 保留磁盘上的主版本：扔掉恢复副本（**只删自己那一个键**） */
-export function discardLocalCopy(): void {
-  const notice = useDocumentStore.getState().docNotice
-  if (notice?.kind !== 'recovery') return
-  dropRecovery(notice.docId)
-  setDocNotice(null)
+/** 保留主版本，只能删掉用户刚审阅的那份。 */
+export function discardLocalCopy(shown = useDocumentStore.getState().docNotice): boolean {
+  const reviewed = reviewedRecovery(shown)
+  if (!reviewed || !removeMatching(reviewed.source.key, reviewed.source.raw)) return false
+  offerNextRecovery(reviewed.source.id)
   captureTelemetry('recovery_action', { action: 'keep_main' })
+  return true
 }
 
 /** 「这份读不了」的裁决：知道了。磁盘上那份文件一个字节没动。 */
@@ -2494,6 +2736,7 @@ export function forgetLocalDocument(id: string): void {
   try {
     localStorage.removeItem(slotKey(id))
     localStorage.removeItem(recoveryKey(id))
+    for (const key of extraDraftKeys(id)) localStorage.removeItem(key)
     localStorage.removeItem(TABS_PREFIX + id)
   } catch {
     /* 删不掉只是留几个垃圾键 */
@@ -2508,59 +2751,56 @@ export function forgetLocalDocument(id: string): void {
 /* -------------------------------------------------------------------------- */
 
 /**
- * 重新加载磁盘上那份。
- *
- * **加载前先保护当前内存版本**：本机副本此刻正好就是它（写盘失败时故意
- * 没清），把它挪进恢复槽位，加载完立刻以 `recovery_available` 提供出来。
- * 所以"重新加载"不是一个会丢东西的按钮。
+ * 重新加载成功前不移动任何草稿。读盘期间用户可能切走再切回、处理另一场冲突，
+ * 或继续在这张画布上编辑。只有原来的上下文才能安装，安装前必须确实保存本窗口的编辑。
  */
 export async function reloadFromDisk(opts: {
   keepMine?: boolean
   expectedRevision?: string
   canInstall?: () => boolean
 } = {}): Promise<boolean> {
-  const id = useDocumentStore.getState().documentId
-  // 发请求那一刻的上下文：读盘期间用户切了排版 / 重新载入过 / 切了项目，响应不属于现在开着的这份，
-  // 绝不装进去（A 项目的响应不得落进 B）。请求也按这一刻的项目发，不按回来时的
-  const loadSeq0 = useDocumentStore.getState().loadSeq
-  const pj0 = currentProjectId()
-  const stillHere = () => {
-    const cur = useDocumentStore.getState()
-    return cur.documentId === id && cur.loadSeq === loadSeq0 && currentProjectId() === pj0
-  }
-  // `keepMine: false` = 这个窗口没有自己的改动要保护（只读窗口接管时载入最新版）：不把内存里那份旧内容
-  // 写进本机副本再晋升成恢复——槽位是各窗口共用的，那样会把一份过时的内容当成「未恢复的编辑」摆出来
-  const keepMine = opts.keepMine ?? true
-  if (keepMine) {
-    // 先落一次本机副本：冲突可能发生在防抖窗口之前，副本未必是最新的内存内容
-    try {
-      localStorage.setItem(slotKey(id), JSON.stringify(useDocumentStore.getState().buildProject()))
-    } catch {
-      /* 存不下就用已有的那份副本（可能旧一点，总比没有强） */
-    }
-  }
-  const backup = keepMine ? promoteToRecovery(id) : null
+  const owner = captureProjectEpoch()
+  const initial = useDocumentStore.getState()
+  const id = initial.documentId
+  const identity = persistedIdentity(initial)
   let fetched: Awaited<ReturnType<typeof fetchAutosave>>
   try {
-    fetched = await fetchAutosave(id, pj0)
+    fetched = await fetchAutosave(id, owner.pj)
   } catch {
-    return false // 读不回来就别动内存里那份
+    return false
   }
-  if (!stillHere()) return false // 上下文已被取代：丢弃响应
+  const current = useDocumentStore.getState()
+  if (!owner.still() || persistedIdentity(current).some((part, i) => part !== identity[i])) return false
+  if (current.saveIssue !== initial.saveIssue || current.docNotice !== initial.docNotice) return false
   if (opts.expectedRevision !== undefined && fetched?.revision !== opts.expectedRevision) return false
   if (opts.canInstall && !opts.canInstall()) return false
   const pd = fetched ? migrateToProject(fetched.doc) : null
   if (!pd) return false
+  // 没有自己的改动（例如只读窗口接管）时不把旧内容伪装成一份新编辑。
+  let backup: ProjectDocument | null = null
+  if (opts.keepMine !== false) {
+    const mine = current.buildProject()
+    const local = readLocalSnapshot(id)
+    const original = local && !localRecoveryKind(local, mine, mine) ? local.bytes : undefined
+    backup = keepRecovery(id, mine, original)
+    if (!backup) return false
+  }
   disk.rememberRevision(id, fetched)
   disk.setBaseline(id, pd.updatedAt)
-  applyProject(pd, id, { dirty: false })
-  setSaveState('clean')
-  // 刚才那份内存版本没有丢：它进了恢复槽位，横幅立刻把它提供出来。
-  // 「重新加载」因此不是一个会丢东西的按钮。
-  setDocNotice(
-    backup ? { kind: 'recovery', docId: id, summary: summarizeRecovery(backup) } : null,
-  )
+  applyProject(pd, id, { dirty: false, notice: backup ? recoveryNotice(id, backup) : initial.docNotice })
   return true
+}
+
+/** 覆盖、重新加载、存成副本都只授权给用户看到的那一次冲突。 */
+export function captureConflictTarget() {
+  const { saveIssue, saveState } = useDocumentStore.getState()
+  const owner = captureDocumentLoad()
+  if (saveState !== 'conflict' || !saveIssue || saveIssue.docId !== owner.documentId) return null
+  const current = () => {
+    const now = useDocumentStore.getState()
+    return owner.still() && now.saveState === 'conflict' && now.saveIssue === saveIssue
+  }
+  return { documentId: owner.documentId, pj: owner.pj, saveIssue, current }
 }
 
 /**
@@ -2578,41 +2818,21 @@ export async function reloadFromDisk(opts: {
  * 一个猜出来的基线去盖。
  */
 export async function overwriteDisk(): Promise<SaveState> {
-  const { documentId, saveIssue } = useDocumentStore.getState()
-  let revision = saveIssue?.disk?.revision
+  const target = captureConflictTarget()
+  if (!target) return useDocumentStore.getState().saveState
+  const { documentId, pj, saveIssue } = target
+  let revision = saveIssue.disk?.revision
   if (!revision) {
     // `fetchAutosaveSummary` 自己把失败吞成 null（摘要读不出来 = 磁盘上没有
     // 可比较的东西），所以这里不用再包一层 catch。
-    revision = (await fetchAutosaveSummary(documentId, currentProjectId()))?.revision ?? undefined
+    revision = (await fetchAutosaveSummary(documentId, pj))?.revision ?? undefined
+    if (!target.current()) return useDocumentStore.getState().saveState
   }
   if (revision) disk.setRevision(documentId, revision)
   else disk.forgetRevision(documentId)
   disk.forgetBaseline(documentId)
   setSaveState('dirty')
   return saveNow()
-}
-
-interface LocalSnapshot {
-  raw: unknown
-  doc: ProjectDocument
-}
-
-/** 原始快照与可打开的文档一起读取；旧格式迁移生成的身份不能用于判断原稿是否相同。 */
-function readLocalSnapshot(id: string): LocalSnapshot | null {
-  try {
-    const raw = localStorage.getItem(slotKey(id))
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    const doc = migrateToProject(parsed)
-    return doc ? { raw: parsed, doc } : null
-  } catch {
-    return null
-  }
-}
-
-/** 本机兜底副本（若有）；schema 2 旧槽位自动迁移 */
-function readLocalSlot(id: string): ProjectDocument | null {
-  return readLocalSnapshot(id)?.doc ?? null
 }
 
 type LocalRecoveryKind = 'local_newer' | 'local_distinct'
@@ -2657,7 +2877,7 @@ export interface ProbeResult {
    * 本机副本（崩溃兜底 / 恢复槽位），**与磁盘探测的结局分开放**：磁盘 `unavailable` / `invalid` 时 `kind` 照实是那个，
    * `doc` 为 null——不能因为手边有副本就把读失败说成「读到了」（那份副本可能比磁盘旧）。只有确认过 404（`missing`）
    * 才自动把它当文档本身。恢复协调把它作为用户明确选择的备选（「打开本机副本」）提供；显式打开最近文档
-   * （`readAutosaveDoc`）保持老行为，直接用它。
+   * （`probeExplicitOpen`）保持老行为，直接用它。
    */
   local: ProjectDocument | null
 }
@@ -2674,8 +2894,10 @@ export interface ProbeResult {
  *
  * 探测不碰任何东西，所以恢复协调可以逐个候选地探：没被选中的候选不会产生写入、不会迁移恢复副本。
  */
-export async function probeDocument(id: string, pj: string | null): Promise<ProbeResult> {
-  const disk = await probeAutosave(id, pj)
+export async function probeDocument(id: string, pj: string | null, signal?: AbortSignal): Promise<ProbeResult> {
+  const disk = await probeAutosave(id, pj, signal)
+  // 调用方撤销的是整次打开。不能把取消误当成磁盘不可用又去解析本机兜底副本。
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
   const localSnapshot = readLocalSnapshot(id)
   const local = localSnapshot?.doc ?? null
   const pending = readRecovery(id)
@@ -2701,6 +2923,8 @@ export async function probeDocument(id: string, pj: string | null): Promise<Prob
   }
   // 磁盘 missing / unavailable / invalid（或认不出）：本机那份就是文档本身，没有就是没有
   const fallback = local ?? pending
+  // 本机稿本身成了工作副本时，只有这次读到的原文可以由它自己的后续保存接替。
+  if (localSnapshot) recoverySources.set(localSnapshot.doc, { id, key: slotKey(id), raw: localSnapshot.bytes })
   // 只有确认过 404 才自动把本机副本当文档本身；读失败（不可用 / 坏）保持磁盘的结局，副本另放
   if (fallback && disk.kind === 'missing') {
     return { id, kind: 'found', disk, doc: fallback, from: 'local', pendingRecovery: null, local: fallback }
@@ -2710,42 +2934,43 @@ export async function probeDocument(id: string, pj: string | null): Promise<Prob
 }
 
 /**
- * 接受探测结果：**只在选中且仍有提交权时调**。revision / 基线 / 恢复副本挪动 / `dropRecovery` /
- * 本机副本推回磁盘都在这里。`token` 给了就要求它仍是当前恢复代次，过期什么都不做、回 null。
- * 返回读盘带回来的待裁决事项（调用方在文档换进来**之后**挂上）。
+ * 接受探测结果：**只在选中且仍有提交权时调**。revision / 基线 / 恢复副本挪动 /
+ * 本机副本推回磁盘都在这里。undefined 表示拒绝安装，null 表示已接受且没有待裁决事项。
+ * 纠正归属要在最终复核通过之后、按归属安排首次写回之前，同步完成。
  */
-export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreToken | null): DocNotice | null {
-  if (token && !isRestoreTokenCurrent(token)) return null
+export function acceptProbe(
+  p: ProbeResult, _pj: string | null, token?: RestoreToken | null, confirmOwner?: () => void,
+): DocNotice | null | undefined {
+  if (token && !isRestoreTokenCurrent(token)) return undefined
+  if (p.from === 'local' && (!p.doc || !isCurrentLocalDraft(p.id, p.doc))) return undefined
   const id = p.id
   if (p.kind === 'too_new') {
     return { kind: 'schema_too_new', docId: id, schema: p.schema ?? 0 }
   }
   if (p.kind !== 'found' || !p.doc) return null
-  const localSnapshot = readLocalSnapshot(id)
-  const local = localSnapshot?.doc ?? null
-  const pending = readRecovery(id)
+  confirmOwner?.()
   if (p.from === 'disk' && p.disk.kind === 'found') {
+    const localSnapshot = readLocalSnapshot(id)
+    const pending = readRecovery(id)
     const diskDoc = p.doc
     disk.rememberRevision(id, { revision: p.disk.revision })
     // 读到什么就以什么为基线：之后本标签页的写盘都从这一版往前推进
     if (typeof diskDoc.updatedAt === 'number') disk.setBaseline(id, diskDoc.updatedAt)
     const localKind = localRecoveryKind(localSnapshot, diskDoc, p.disk.doc)
-    const candidate = pending ?? (localKind ? local : null)
-    if (local && !pending && !localKind) {
-      // 内容已经在磁盘中；仅 updatedAt 或 JSON 键序不同，没有要恢复的编辑。
-      try {
-        localStorage.removeItem(slotKey(id))
-      } catch {
-        /* 删不掉只是留个垃圾键，下次索引清理还会再试 */
+    if (localSnapshot && !localKind) removeMatching(slotKey(id), localSnapshot.bytes)
+    let kept = pending
+    if (localSnapshot && localKind) {
+      const moved = keepRecovery(id, localSnapshot.doc, localSnapshot.bytes)
+      if (!moved) {
+        // 本机放不下两份。就地审阅，下一笔自动保存仍须先保护它。
+        recoverySources.set(localSnapshot.doc, { id, key: slotKey(id), raw: localSnapshot.bytes })
       }
+      kept ??= moved ?? localSnapshot.doc
     }
-    if (!candidate) return null
-    const kept = pending ?? promoteToRecovery(id)
-    if (!kept) return null
-    return { kind: 'recovery', docId: id, summary: summarizeRecovery(kept) }
+    return kept ? recoveryNotice(id, kept) : null
   }
   // 磁盘上没有 / 读不到：本机那份就是文档本身
-  if (!local) dropRecovery(id) // 恢复槽位转正，别再问一遍
+  // 只有恢复槽位时也保留它，首次 PUT 失败不能连最后一份一起丢。
   if (p.disk.kind === 'missing') {
     // 确认过磁盘上真的没有（404）：记成「缺席」档，并把本机那份推上去。记在这份排版**原本**属于的项目名下：
     // 只是打开（显式从「最近文档」打开别的项目的）不算带进当前项目
@@ -2780,15 +3005,22 @@ export async function adoptSlotBaseline(id: string): Promise<void> {
   }
 }
 
-/** 读文档并落账（`probeDocument` + `acceptProbe`）：显式打开最近文档 / 教程装文档用，现有调用方不变 */
-export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
-  const pj = currentProjectId()
-  let probe = await probeDocument(id, pj)
+/** 显式打开允许读不到磁盘时使用本机副本。探测本身不改动任一份文档。 */
+export async function probeExplicitOpen(id: string, pj: string | null, signal?: AbortSignal): Promise<ProbeResult> {
+  const probe = await probeDocument(id, pj, signal)
   // 显式打开最近文档：读盘失败时本机副本就是能给用户的那份（老行为）；恢复协调不走这里
   if (!probe.doc && probe.local && (probe.kind === 'unavailable' || probe.kind === 'invalid')) {
-    probe = { ...probe, kind: 'found', doc: probe.local, from: 'local' }
+    return { ...probe, kind: 'found', doc: probe.local, from: 'local' }
   }
+  return probe
+}
+
+/** 已选定槽位的读取。可被另一项选择取代的入口须延至 switchDocument 才落账。 */
+export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
+  const pj = currentProjectId()
+  const probe = await probeExplicitOpen(id, pj)
   const notice = acceptProbe(probe, pj)
+  if (notice === undefined) return { doc: null, notice: null, kind: 'unavailable' }
   return { doc: probe.doc, notice, kind: probe.kind }
 }
 
@@ -2800,6 +3032,17 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+function matchesPersistedIdentity(identity: readonly unknown[]): boolean {
+  return persistedIdentity(useDocumentStore.getState()).every((v, i) => v === identity[i])
+}
+
+/** 跨过整份项目备份后，只有同一次载入、同一份正文才可以继续升级。 */
+export function captureDocumentRevision() {
+  const owner = captureProjectEpoch(() => gate.gen)
+  const identity = persistedIdentity(useDocumentStore.getState())
+  return () => owner.still() && !writesBlocked(false) && matchesPersistedIdentity(identity)
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */
@@ -2848,6 +3091,7 @@ const editGenerationOf = (documentId: string) => editGeneration.get(documentId) 
  * 磁盘还是恢复前的内容，界面却说「已保存」。
  */
 export function markProjectFileDirty(): void {
+  if (installedRecovery) installedRecovery.review = undefined
   const s = useDocumentStore.getState()
   editGeneration.set(s.documentId, editGenerationOf(s.documentId) + 1)
   const bindingSession = currentBindingSession()
@@ -2879,20 +3123,23 @@ export function projectFileSnapshot(): () => boolean {
   return () => editGenerationOf(documentId) !== before
 }
 
-/**
- * 读自动保存槽位并切到这份文档（同一个 documentId），**切过去之后**再把读盘带回来的待裁决事项
- * （上次没写进盘的恢复副本、schema 太新）挂到 `docNotice` 上——`switchDocument` 会清掉它，
- * 挂早了就没了。教程装文档、切项目接回上次的文档都走这里；工作台挂载时的 `restoreSession()`
- * 看到文档已经装好就不再读盘，所以这句提示每条路径上恰好出现一次。
- */
+/** 打开已有自动保存。仅在确认槽位缺席时返回 missing，调用方才可以用初始模板。 */
 export async function loadAutosavedDocument(
   id: string,
-): Promise<{ loaded: boolean; notice: DocNotice | null }> {
-  const { doc, notice } = await readAutosaveDoc(id)
-  if (!doc) return { loaded: false, notice }
-  const loaded = await useDocumentStore.getState().switchDocument(doc, id)
-  if (loaded && notice) setDocNotice(notice)
-  return { loaded, notice }
+): Promise<{ loaded: boolean; kind: ProbeResult['kind']; notice: DocNotice | null }> {
+  const owner = captureDocumentLoad()
+  const probe = await probeExplicitOpen(id, owner.pj)
+  if (!owner.still()) return { loaded: false, kind: 'unavailable', notice: null }
+  if (!probe.doc) {
+    const kind = probe.kind === 'missing' && hasLocalBody(id) ? 'unavailable' : probe.kind
+    return { loaded: false, kind, notice: acceptProbe(probe, owner.pj) ?? null }
+  }
+  const loaded = await useDocumentStore.getState().switchDocument(probe.doc, id, undefined, {
+    autosaveOpen: { probe, pj: owner.pj, stillCurrent: owner.still },
+  })
+  return loaded
+    ? { loaded, kind: 'found', notice: useDocumentStore.getState().docNotice }
+    : { loaded, kind: 'unavailable', notice: null }
 }
 
 /**
@@ -2903,9 +3150,13 @@ export async function loadAutosavedDocument(
  * 加载、启动恢复都走它。恢复路径**必须**不写本机副本：那个槽位正是待恢复的
  * 那份，写一次就没了。
  */
-function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean }): void {
+function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean; notice: DocNotice | null }): void {
   const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
-  useDocumentStore.setState({
+  const state = useDocumentStore.getState()
+  beginDocumentLoad(pd, state.loadSeq + 1)
+  // 和 switchDocument 一样，一次发布这次载入的内容与保存状态。订阅者可以同步切走或开始下一次编辑。
+  window.clearTimeout(savedTimer)
+  const change = {
     doc: canvasToDoc(active),
     documentId: id,
     projectMeta: projectMetaOf(pd),
@@ -2914,12 +3165,17 @@ function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean })
     canvasSessions: {},
     openTabs: restoreTabs(id, pd.canvases, active.id),
     dirty: opts.dirty,
+    saveState: opts.dirty ? 'dirty' as const : 'clean' as const,
+    saveIssue: null,
+    docNotice: opts.notice,
     projectFile: readProjectFile(id),
-    loadSeq: useDocumentStore.getState().loadSeq + 1,
+    loadSeq: state.loadSeq + 1,
     past: [],
     future: [],
     txn: null,
-  })
+  }
+  if (opts.dirty && installedRecovery) installedRecovery.review = persistedIdentity({ ...state, ...change })
+  useDocumentStore.setState(change)
 }
 
 /** Source-run generations are runtime facts, scoped by project; never inferred from a render refresh. */
@@ -2977,9 +3233,73 @@ export function captureFigureSnapshotSave(
   const panels = document.canvases.flatMap((c) => c.objects).filter((o) => o.type === 'panel')
   return {
     documentId: state.documentId, loadSeq: state.loadSeq, pj, document,
+    pendingRenders: pendingFigureRenders(panels),
     sourceGenerations: new Map(panels.map((p) => [p.fileId, figureRunGeneration(pj, p.fileId)])),
     ownerGenerations: new Map(figureOwnerGenerations),
     receiptGeneration: figureReceiptGeneration,
+  }
+}
+
+function currentFigureSave({ documentId, loadSeq, pj }: Pick<FigureSnapshotSaveContext, 'documentId' | 'loadSeq' | 'pj'>): boolean {
+  const state = useDocumentStore.getState()
+  return !writesBlocked(false) && state.documentId === documentId && state.loadSeq === loadSeq &&
+    currentProjectId() === pj && (projectOfDoc().id ?? currentProjectId()) === pj
+}
+
+// A cold render can outlast both the local and the project debounce. Join
+// only the attempt that was running when this edit was queued. Never wait to
+// persist edits, replay a script, or keep retrying a storage/validation error.
+type MissingSnapshots = NonNullable<WrittenInfo['missingSnapshots']>
+interface PairRetry {
+  panels: Map<string, PanelObject>
+  project: MissingSnapshots['project']
+}
+const pairRetries = new WeakMap<Promise<boolean>, PairRetry>()
+
+function retryMissingSnapshots(
+  context: FigureSnapshotSaveContext,
+  missing: MissingSnapshots,
+  refs: Record<string, FigureSnapshot>,
+): void {
+  if (!context.pendingRenders?.size || !currentFigureSave(context)) return
+  const { documentId, loadSeq, pj } = context
+  const sources = new Set(missing.sources)
+  for (const canvas of context.document.canvases) for (const panel of canvas.objects) {
+    if (panel.type !== 'panel' || !sources.has(panel.fileId) || refs[panel.id]) continue
+    const render = context.pendingRenders.get(panel.id)
+    if (!render) continue
+    const pending = pairRetries.get(render)
+    if (pending) {
+      pending.panels.set(panel.id, panel)
+      if (missing.project) pending.project = missing.project
+      continue
+    }
+    const fileId = panel.fileId
+    const generation = context.sourceGenerations.get(fileId)
+    const retry: PairRetry = { panels: new Map([[panel.id, panel]]), project: missing.project }
+    pairRetries.set(render, retry)
+    void render.then(async (ready) => {
+      if (!ready) return
+      // A later project write may still be in flight behind the local slot.
+      // Observe its outcome before choosing whether the project needs repair.
+      await disk.whenIdle()
+      if (!currentFigureSave({ documentId, loadSeq, pj }) ||
+          figureRunGeneration(pj, fileId) !== generation) return
+      const state = useDocumentStore.getState()
+      if (state.txn || state.dirty || blocksDiskWrite(state.saveState)) return
+      const stillMissing = state.buildProject().canvases.some(c => c.objects.some((object) => {
+        const sent = retry.panels.get(object.id)
+        return sent && object.type === 'panel' && !object.figureSnapshot && sameFigureInputs(object, sent)
+      }))
+      if (!stillMissing) return
+      if (retry.project) {
+        // Saving as a copy or advancing a named file changes its write target.
+        // The old attempt has no authority over the replacement.
+        const target = activeProjectFile()
+        if (!target || target.file !== retry.project.file || target.revision !== retry.project.revision) return
+      }
+      flushAutosave(false, !!retry.project)
+    })
   }
 }
 
@@ -2988,10 +3308,8 @@ export function mergeSavedFigureSnapshots(
   context: FigureSnapshotSaveContext,
   refs: Record<string, FigureSnapshot> | undefined,
 ): void {
-  if (refs === undefined || writesBlocked(false)) return
+  if (refs === undefined || !currentFigureSave(context)) return
   const state = useDocumentStore.getState()
-  if (state.documentId !== context.documentId || state.loadSeq !== context.loadSeq ||
-      currentProjectId() !== context.pj || (projectOfDoc().id ?? currentProjectId()) !== context.pj) return
   const sent = new Map(context.document.canvases.flatMap((c) => c.objects)
     .filter((o) => o.type === 'panel').map((p) => [p.id, p]))
   const corrective = new Set<string>()
@@ -3023,7 +3341,7 @@ export function mergeSavedFigureSnapshots(
     for (const canvas of cs) merge(canvas.objects)
   })
   if (docPatches.length || canvasPatches.length) {
-    useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
+    applySavedSources(state, doc, canvases)
   }
   if (corrective.size) {
     // This reply just persisted an execution that was retired while the write was in flight.
@@ -3065,7 +3383,7 @@ export function mergeSavedDocumentSources(
       if (panel.type === 'panel') panel.chartSource = source
     }
   })
-  useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
+  applySavedSources(state, doc, canvases)
 }
 
 /** Witnessed execution changes the live document; separately saved disk documents retain their references. */
@@ -3160,7 +3478,7 @@ export function applyDerivedUpdate(next: {
         if (before) clearChangedDocumentSources(canvasToDoc(canvas), canvasToDoc(before))
       }
     })
-    return { doc, canvases, derivedSeq: s.derivedSeq + 1 }
+    return carryReview(s, { doc, canvases, derivedSeq: s.derivedSeq + 1 })
   })
 }
 
@@ -3233,7 +3551,7 @@ export function installRestoredDocument(
   if (!canCommitRestore(token)) return false
   installingUnderToken = true
   try {
-    applyProject(pd, id, { dirty: false })
+    applyProject(pd, id, { dirty: false, notice })
     // 恢复出来的只会是这个项目自己的排版（候选已按归属验过）：归属钉在这个项目上，本机索引里不知道归属的
     // 那条（升级前的）当场补上（#773）
     docProject = { id: token.pj, name: currentProjectLabel() }
@@ -3243,9 +3561,6 @@ export function installRestoredDocument(
     useDocumentStore.setState({
       recentDocs: readIndex(),
       lastPersisted: readIndex().find((e) => e.id === id)?.savedAt ?? null,
-      saveState: 'clean',
-      saveIssue: null,
-      docNotice: notice,
       restoreMetaIssue: null,
     })
     announceDocOpen(id)
@@ -3280,6 +3595,33 @@ function backfillIndexOwner(docId: string, pd: ProjectDocument, pj: string): voi
 
 /** 防抖中的那次自动保存（手动保存要先把它取消，否则会多写一遍） */
 let autosaveTimer: number | undefined
+
+/**
+ * 本机稿的最长等待（`LOCAL_MAX_MS`）：从最早一笔还没写进本机的编辑起算，**不随新编辑顺延**。
+ * 任何一次冲刷、载入文档都把它清掉。
+ * `localOverdue` = 到点时手势事务还开着：中途坐标不是稿件，等事务结束再写。
+ */
+let localMaxTimer: number | undefined
+let localOverdue = false
+
+function cancelLocalMaxWait(): void {
+  window.clearTimeout(localMaxTimer)
+  localMaxTimer = undefined
+  localOverdue = false
+}
+
+function armLocalMaxWait(ms: number): void {
+  localMaxTimer = window.setTimeout(() => {
+    localMaxTimer = undefined
+    const state = useDocumentStore.getState()
+    if (state.txn) {
+      localOverdue = true
+      return
+    }
+    cancelPendingAutosave()
+    flushAutosave(false, false)
+  }, ms)
+}
 
 function cancelPendingAutosave(): void {
   window.clearTimeout(autosaveTimer)
@@ -3352,6 +3694,11 @@ export function startAutosave(): () => void {
     }
   }
   const unsubscribe = useDocumentStore.subscribe((state, prev) => {
+    // 到点时在等的手势结束了（文档引用可能没变，所以放在下面的早退之前）：下一拍补写，不压在松手的同步路径上
+    if (localOverdue && !state.txn) {
+      cancelLocalMaxWait()
+      armLocalMaxWait(0)
+    }
     // `doc` 只是**激活画布**的编辑态。画布列表本身的结构性改动——重命名
     // 非激活画布、删除非激活画布、复制画布、调整画布顺序——只动 `canvases`，
     // 一个字节都不碰 `doc`。只盯 doc 的话这几类改动既不置 dirty 也不排队
@@ -3361,7 +3708,7 @@ export function startAutosave(): () => void {
     // 整体换文档不是编辑：磁盘恢复根本不该回写（内容就是从那儿读的），
     // 载入 / 切项目那条自己已经显式 flush 过一次了（为了立刻进「最近文档」），
     // 再排一次防抖写只会多一个新的 updatedAt 去和别的标签页抢。
-    if (state.loadSeq !== prev.loadSeq || state.snapshotSeq !== prev.snapshotSeq) return
+    if (state.loadSeq !== prev.loadSeq || state.snapshotSeq !== prev.snapshotSeq || reviewingDraft(state)) return
     if (state.doc === prev.doc && state.canvases === prev.canvases) return
     // 占位文档的变化不是编辑：写入口都看门，这里再守一道（绕过门的写入也不排队落盘）
     if (isDocumentPlaceholder()) return
@@ -3385,12 +3732,14 @@ export function startAutosave(): () => void {
       autosaveTimer = undefined
       flushAutosave(false, false)
     }, DEBOUNCE_MS)
+    if (localMaxTimer === undefined && !localOverdue) armLocalMaxWait(LOCAL_MAX_MS)
     noteProjectEdit()
   })
   // 防抖窗口内刷新/关页也不丢最后一次改动
   window.addEventListener('beforeunload', onLeave)
   return () => {
     cancelPendingAutosave()
+    cancelLocalMaxWait()
     cancelProjectTimers()
     window.removeEventListener('beforeunload', onLeave)
     unsubscribe()
@@ -3404,10 +3753,13 @@ export function startAutosave(): () => void {
 export function findFigurePanel(
   figureId: string,
   panelId?: string,
+  origin?: PanelObject['originProject'],
 ): { panel: PanelObject; canvasId: string } | null {
   const state = useDocumentStore.getState()
   const matches = (o: FigureDocument['objects'][number]): o is PanelObject =>
-    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId)
+    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId) &&
+    (!origin || (o.originProject?.sha256 === origin.sha256 &&
+      o.originProject.page === origin.page && o.originProject.layer === origin.layer))
   const here = state.doc.objects.find(matches)
   if (here) return { panel: here, canvasId: state.activeCanvasId }
   for (const canvas of state.canvases) {

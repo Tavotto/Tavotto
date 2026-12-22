@@ -16,11 +16,11 @@ import { emptyProject, type TextObject } from '@/types/document'
 import { enterContested, saveCopyHere, startDocWindow, takeOverHere } from './docWindow'
 import { runManualSave } from './actions'
 import { registerGesture } from './gestureCoordinator'
-import { beginRestore, resetRestoreGateForTests, holdContentChanged, setProjectFile } from './documentStore'
+import { beginRestore, settleRestore, resetRestoreGateForTests, holdContentChanged, setProjectFile } from './documentStore'
 import { writeBoundProjectFile } from './projectSave'
 import { captureSaveContext } from './saveContext'
-import { deferUserEntry, resetHeldEntriesForTests } from './documentRestore'
-import { flushAutosave, getWindowHold, startAutosave, useDocumentStore } from './documentStore'
+import { deferUserEntry, resetHeldEntriesForTests, takeDeferredEntryOutcome } from './documentRestore'
+import { flushAutosave, getWindowHold, isAutosaveSuspendedFor, setWindowHold, startAutosave, useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 
 const text = (id: string): TextObject => ({
@@ -38,6 +38,10 @@ const projectFiles = new Map<string, string>()
 let layoutGate: Promise<void> | null = null
 /** 挂住读自动保存槽位（载入最新版）的 GET */
 let getGate: Promise<void> | null = null
+let putGate: Promise<void> | null = null
+let onPut: (() => void) | null = null
+let onRead: (() => void) | null = null
+let onPost: (() => void) | null = null
 
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const u = new URL(String(url), 'http://x')
@@ -46,11 +50,14 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     const id = decodeURIComponent(auto[1])
     if (init?.method === 'PUT') {
       puts.push(id)
+      onPut?.()
+      if (putGate) await putGate
       if (putStatus === 500) return new Response('{"error":"disk full"}', { status: 500 })
       autosave.set(id, String(init.body))
       return new Response(JSON.stringify({ ok: true, saved_at: 1, revision: revisionOf(String(init.body)) }))
     }
     if (init?.method === 'DELETE') return new Response('{"ok":true}')
+    onRead?.()
     if (getGate) await getGate
     const v = autosave.get(id)
     return new Response(v ?? '{}', { status: v ? 200 : 404, headers: v ? { 'X-Tavotto-Revision': revisionOf(v) } : {} })
@@ -59,6 +66,7 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   if (lay && init?.method === 'POST') {
     const name = decodeURIComponent(lay[1])
     posts.push(name)
+    onPost?.()
     if (layoutGate) await layoutGate
     const base = u.searchParams.get('base_revision')
     if (base === 'absent' && projectFiles.has(name)) {
@@ -108,7 +116,8 @@ beforeEach(async () => {
   posts.length = 0
   projectFiles.clear()
   layoutGate = null
-  getGate = null
+  getGate = putGate = null
+  onPut = onRead = onPost = null
   sent.length = 0
   putStatus = 200
   peer = null
@@ -371,6 +380,307 @@ const bind = () => {
   setProjectFile({ projectId: 'pjA', name: '排版一', file: 'tavottofile/排版一.json', revision: 'r0', dirty: false })
   projectFiles.set('排版一', '{"orig":1}')
 }
+
+describe('启动恢复结束后，只能把排队的动作交给用户等的那次载入', () => {
+  it.each(['before', 'reopen', 'between', 'roundtrip', 'beforeReady'] as const)('恢复门已开后换到别处（%s），不把旧编辑带过去', async timing => {
+    const token = beginRestore(null)
+    const next = () => s().switchDocument(emptyProject(), 'd_y')
+    let switched: Promise<boolean> | undefined
+    if (timing === 'between') deferUserEntry(() => { switched = next() })
+    deferUserEntry(() => edit('wrong document'))
+    const done = takeDeferredEntryOutcome()
+    if (timing === 'beforeReady') {
+      setCurrentProjectId('other')
+      setCurrentProjectId(null)
+    }
+    expect(settleRestore(token, { state: 'ready', reason: 'restored' })).toBe(true)
+    if (timing === 'before') switched = next()
+    if (timing === 'reopen') switched = s().switchDocument(emptyProject(), 'd_x')
+    if (timing === 'roundtrip') {
+      setCurrentProjectId('other')
+      setCurrentProjectId(null)
+    }
+    expect(await done).toBe('dropped')
+    if (switched) expect(await switched).toBe(true)
+    expect(ids()).toEqual([])
+  })
+})
+
+describe('交接不能授权后来重开的同名排版', () => {
+  function answerRequest() {
+    const req = sent.filter(m => m.type === 'takeover-request').at(-1)
+    expect(req?.docId).toBe('d_x')
+    deliver({ type: 'takeover-ack', reqId: req!.reqId, docId: 'd_x', flushed: true })
+  }
+
+  async function reopenContested() {
+    await s().switchDocument(emptyProject(), 'd_y')
+    const reopened = emptyProject()
+    reopened.canvases[0].objects = [text('reopened')]
+    // 新窗口已经接到只读通知，安装完成前不应把自己的副本冲到磁盘。
+    await s().switchDocument(reopened, 'd_x', undefined, { onInstalled: () => enterContested('d_x') })
+  }
+
+  it('等确认时项目换出又换回，旧队列不能随下一次合法交接执行', async () => {
+    await diskHasTheirs()
+    setCurrentProjectId('pjA')
+    enterContested('d_x')
+    deferUserEntry(() => edit('stale'))
+    const stale = takeDeferredEntryOutcome()
+    const done = takeOverHere()
+    setCurrentProjectId('pjB')
+    setCurrentProjectId('pjA')
+    deferUserEntry(() => edit('fresh'))
+    answerRequest()
+    await done
+    peer = { flushed: true }
+    expect(await takeOverHere()).toBe(true)
+    expect(ids()).toEqual(['theirs', 'fresh'])
+    expect(await stale).toBe('dropped')
+  })
+
+  it.each(['take', 'copy'] as const)('%s 等盘时同一文档重新收回了编辑权，旧决定失效', async choice => {
+    await diskHasTheirs()
+    if (choice === 'copy') bind()
+    enterContested('d_x')
+    let release!: () => void
+    const gate = new Promise<void>(r => { release = r })
+    const writing = new Promise<void>(r => {
+      if (choice === 'take') {
+        getGate = gate
+        onRead = r
+      } else {
+        layoutGate = gate
+        onPost = r
+      }
+    })
+    const done = choice === 'take' ? takeOverHere() : saveCopyHere()
+    if (choice === 'take') answerRequest()
+    await writing
+    setWindowHold(null)
+    enterContested('d_x')
+    const next = getWindowHold()
+    release()
+    expect(await done).toBe(false)
+    expect(getWindowHold()).toBe(next)
+    expect(s().documentId).toBe('d_x')
+    expect(ids()).toEqual([])
+  })
+
+  it('设只读的同步订阅换了文档，旧挂起不能跟到下一次载入', async () => {
+    let switched: Promise<boolean> | undefined
+    const stopListening = useDocumentStore.subscribe(state => {
+      if (state.windowHold?.role !== 'contested') return
+      stopListening()
+      switched = s().switchDocument(emptyProject(), 'd_y')
+    })
+    try {
+      enterContested('d_x')
+      expect(await switched).toBe(true)
+      expect(getWindowHold()).toBeNull()
+      expect(isAutosaveSuspendedFor('d_x')).toBe(false)
+    } finally {
+      stopListening()
+    }
+  })
+
+  it('载入触发同步切换时，恢复提示与保存状态不能跟到下一份', async () => {
+    await diskHasTheirs()
+    edit('unsaved')
+    enterContested('d_x')
+    let switched: Promise<boolean> | undefined
+    const stopListening = useDocumentStore.subscribe((after, before) => {
+      if (before.loadSeq === after.loadSeq || after.documentId !== 'd_x') return
+      stopListening()
+      switched = s().switchDocument(emptyProject(), 'd_y')
+      edit('new edit')
+    })
+    try {
+      peer = { flushed: true }
+      expect(await takeOverHere()).toBe(false)
+      expect(await switched).toBe(true)
+      expect(s().documentId).toBe('d_y')
+      expect(ids()).toEqual(['new edit'])
+      expect(s().docNotice).toBeNull()
+      expect(JSON.parse(localStorage.getItem('tavotto.recovery.d_x')!).canvases[0].objects[0].id).toBe('unsaved')
+    } finally {
+      stopListening()
+    }
+  })
+
+  it('接管失败留在同一次打开，动作随重试恰好执行一次', async () => {
+    await diskHasTheirs()
+    const saved = autosave.get('d_x')!
+    autosave.delete('d_x')
+    enterContested('d_x')
+    const ran: string[] = []
+    deferUserEntry(() => ran.push('first'))
+    const first = takeDeferredEntryOutcome()
+    peer = { flushed: true }
+    expect(await takeOverHere()).toBe(false)
+    expect(getWindowHold()?.role).toBe('contested')
+    expect(ran).toEqual([])
+    autosave.set('d_x', saved)
+    deferUserEntry(() => ran.push('second'))
+    expect(await takeOverHere()).toBe(true)
+    expect(await first).toBe('ran')
+    expect(ran).toEqual(['first', 'second'])
+    expect(ids()).toEqual(['theirs'])
+  })
+
+  it('副本重名时交接已被取代，不继续写下一份文件', async () => {
+    bind()
+    enterContested('d_x')
+    projectFiles.set('新排版 副本', 'existing')
+    onPost = () => {
+      setWindowHold(null)
+      enterContested('d_x')
+    }
+    expect(await saveCopyHere()).toBe(false)
+    expect(posts).toEqual(['新排版 副本'])
+    expect(projectFiles.get('新排版 副本')).toBe('existing')
+    expect(s().documentId).toBe('d_x')
+    expect(getWindowHold()?.role).toBe('contested')
+  })
+
+  it('旧分叉的重试按钮不能给当前排版另存一份', async () => {
+    enterContested('d_x')
+    beginRestore(null)
+    try {
+      expect(await saveCopyHere()).toBe(false)
+    } finally {
+      resetRestoreGateForTests()
+    }
+    const retry = useUiStore.getState().statusAction
+    expect(retry).not.toBeNull()
+    await reopenContested()
+    const hold = getWindowHold()
+    retry!.run()
+    expect(getWindowHold()).toBe(hold)
+    expect(s().documentId).toBe('d_x')
+    expect(ids()).toEqual(['reopened'])
+  })
+
+  it('放开只读的同步订阅切换了排版，排队操作不能越过它', async () => {
+    await diskHasTheirs()
+    enterContested('d_x')
+    deferUserEntry(() => edit('wrong document'))
+    const pending = takeDeferredEntryOutcome()
+    let switched: Promise<boolean> | undefined
+    const stopListening = useDocumentStore.subscribe((after, before) => {
+      if (!before.windowHold || after.windowHold) return
+      stopListening()
+      switched = s().switchDocument(emptyProject(), 'd_y')
+    })
+    try {
+      peer = { flushed: true }
+      await takeOverHere()
+      expect(await switched).toBe(true)
+      expect(ids()).toEqual([])
+      expect(await pending).toBe('dropped')
+    } finally {
+      stopListening()
+    }
+  })
+
+  it('旧请求等对面确认时换出又换回，不能解开新窗口或替它执行动作', async () => {
+    await diskHasTheirs()
+    enterContested('d_x')
+    const done = takeOverHere()
+    await reopenContested()
+    const hold = getWindowHold()
+    deferUserEntry(() => edit('later'))
+    answerRequest()
+    expect(await done).toBe(false)
+    expect(getWindowHold()).toBe(hold)
+    expect(ids()).toEqual(['reopened'])
+    peer = { flushed: true }
+    expect(await takeOverHere()).toBe(true)
+    expect(ids()).toEqual(['theirs', 'later'])
+  })
+
+  it('等确认时往返项目，即使文档 id 没变也不能替原项目发起重载', async () => {
+    await diskHasTheirs()
+    setCurrentProjectId('pjA')
+    enterContested('d_x')
+    const hold = getWindowHold()
+    const done = takeOverHere()
+    setCurrentProjectId('pjB')
+    setCurrentProjectId('pjA')
+    answerRequest()
+    expect(await done).toBe(false)
+    expect(getWindowHold()).toBe(hold)
+    expect(ids()).toEqual([])
+  })
+
+  it.each(['take', 'copy'] as const)('等待 %s 时换出又换回，旧操作不放进新队列', async (choice) => {
+    await diskHasTheirs()
+    if (choice === 'copy') bind()
+    enterContested('d_x')
+    const ran: string[] = []
+    deferUserEntry(() => { ran.push('stale'); edit('stale') })
+    const stale = takeDeferredEntryOutcome()
+    let unlock!: () => void
+    const barrier = new Promise<void>(r => { unlock = r })
+    let started!: () => void
+    const writing = new Promise<void>(r => { started = r })
+    if (choice === 'take') {
+      getGate = barrier
+      onRead = started
+    } else {
+      layoutGate = barrier
+      onPost = started
+    }
+    const done = choice === 'take' ? takeOverHere() : saveCopyHere()
+    if (choice === 'take') answerRequest()
+    await writing
+    await reopenContested()
+    const hold = getWindowHold()
+    deferUserEntry(() => { ran.push('fresh'); edit('fresh') })
+    unlock()
+    expect(await done).toBe(false)
+    expect(getWindowHold()).toBe(hold)
+    expect(ids()).toEqual(['reopened'])
+    peer = { flushed: true }
+    expect(await takeOverHere()).toBe(true)
+    expect(ran).toEqual(['fresh'])
+    expect(ids()).toEqual(['theirs', 'fresh'])
+    expect(await stale).toBe('dropped')
+  })
+
+  it('让出方写入结束不能把新载入已只读的窗口标成自己让出的那一份', async () => {
+    edit('outgoing')
+    let release!: () => void
+    putGate = new Promise<void>(r => { release = r })
+    const writing = new Promise<void>(r => { onPut = r })
+    deliver({ type: 'takeover-request', docId: 'd_x', reqId: 'leave' })
+    await writing
+    await reopenContested()
+    const hold = getWindowHold()
+    release()
+    await flushMicrotasks()
+    expect(diskIds('d_x')).toEqual(['outgoing'])
+    expect(sent.some(m => m.type === 'takeover-ack' && m.reqId === 'leave')).toBe(false)
+    expect(getWindowHold()).toBe(hold)
+    expect(getWindowHold()?.role).toBe('contested')
+    expect(ids()).toEqual(['reopened'])
+  })
+
+  it.each(['take', 'copy'] as const)('交接 %s 后头一个排队操作换了文档，后一个不能改写新文档', async choice => {
+    await diskHasTheirs()
+    enterContested('d_x')
+    let switched: Promise<boolean> | undefined
+    deferUserEntry(() => { switched = s().switchDocument(emptyProject(), 'd_y') })
+    deferUserEntry(() => edit('wrong document'))
+    const second = takeDeferredEntryOutcome()
+    peer = { flushed: true }
+    expect(await (choice === 'take' ? takeOverHere() : saveCopyHere())).toBe(true)
+    expect(await switched).toBe(true)
+    expect(s().documentId).toBe('d_y')
+    expect(ids()).toEqual([])
+    expect(await second).toBe('dropped')
+  })
+})
 
 describe('只读窗口里的保存（⌘S / 菜单 / 命令面板都走 runManualSave）', () => {
   it('不写项目文件、不说「写成了」；记住，选完（接管）再做', async () => {

@@ -213,7 +213,7 @@ async function mount(gids: string[]) {
   })
   // 条目行（一条规则在一张图上的问题组）默认收着：把它们点开，才有对象行与行尾的当前值可读
   await act(async () => {
-    for (const b of host.querySelectorAll<HTMLElement>('[data-test="problems"] li[data-problem-card] > button[aria-expanded="false"]'))
+    for (const b of host.querySelectorAll<HTMLElement>('[data-test="problems"] li[data-problem-card] > button[aria-expanded="false"]:not([data-issue-row])'))
       b.click()
   })
 }
@@ -365,6 +365,27 @@ describe('属性页的各个入口都按页面值进出', () => {
     await seed(0.6, manifest({ ylabel: 12 }))
     await mount(['axes_0.xlabel', 'axes_0.ylabel'])
     expect(inspectorSize().value, '「多个值」不拿第一个冒充全部').toBe('')
+  })
+
+  it.each([false, true])('并排柱重排后按当前宽度输入，逐系列保留原槽位单位（多选 %s）', async (batch) => {
+    const m = manifest()
+    const first = 'axes_0.barseries_0'
+    const other = 'axes_1.barseries_0'
+    m.elements.push(
+      el(first, 'bar_series', [f('bar_width', 'number', 0.4, { display_scale: 2, max: 0.5 })]),
+      el(other, 'bar_series', [f('bar_width', 'number', 0.8, { max: 1 })]),
+    )
+    await seed(0.6, m)
+    await mount(batch ? [first, other] : [first])
+    const more = [...region('inspector').querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('更多'))
+    if (more?.getAttribute('aria-expanded') === 'false') {
+      await act(async () => more.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    }
+    const input = region('inspector').querySelector<HTMLInputElement>('input:not([type="color"])')!
+    expect(input.value).toBe('0.8')
+    await type(input, '0.63')
+    expect(overrideOf(first, 'bar_width')).toBe(0.315)
+    if (batch) expect(overrideOf(other, 'bar_width')).toBe(0.63)
   })
 
   it('多选批量的通用行（两条曲线的线宽）：显示页面值，写回脚本值', async () => {

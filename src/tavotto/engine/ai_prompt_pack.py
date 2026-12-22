@@ -906,6 +906,53 @@ def convert_prompt(
     return "\n".join(lines)
 
 
+def convert_host_guidance(
+    *, script: str, target: str, library: str | None = None, source_language: str = "python"
+) -> str:
+    """宿主插件里的「转成可编辑」（`tavotto_convert`，ADR 0248 第 3 期）给宿主模型的做法说明。
+
+    规则条目与 `convert_prompt` 是**同一批模板**（这里只换掉「工作副本 / 写进候选目录 / TAVOTTO_NEEDS_INPUT 标记」这几处
+    只对内置执行器成立的说法）：宿主模型把整份新脚本作为 `content` 交给工具，没有候选目录、也没有转录里的标记可读。"""
+    foreign = _FOREIGN_NAMES.get(source_language)
+    if source_language != "python" and foreign is None:
+        raise PackError(f"未知的来源语言：{source_language!r}")
+    lines = [
+        _convert_render("intro_foreign", language=foreign)
+        if foreign
+        else _convert_render("intro", library=library or ""),
+        f"原脚本：{script}（在项目里，只读，不要改它）。把整份新脚本作为 content 交给 tavotto_convert，"
+        f"Tavotto 存成候选 {target}，在用户的运行环境里校验；通过后经用户同意才新建进项目。"
+        "不要自己把新脚本写进项目，也不要自己运行它。",
+        "",
+        _convert_render("rules_heading"),
+    ]
+    stop = (
+        "某一步没有可靠对应、或缺真实数据时，不要提交 content：直接告诉用户是哪一步换不了、为什么。"
+    )
+    if foreign:
+        lines += [
+            _convert_render("acceptance"),
+            _convert_render("rule_foreign_steps"),
+            _convert_render(f"rule_foreign_mapping_{source_language}"),
+            f"3. {stop}",
+            _renumbered(_convert_render("rule_matplotlib"), 2, 4),
+            _renumbered(_convert_render("rule_size"), 3, 5),
+            "6. " + _convert_render("rule_foreign_no_search", language=foreign),
+        ]
+    else:
+        lines += [*convert_requirements(), f"4. {stop}"]
+    if not foreign and (library or "").lower() == "pillow":
+        lines += ["", _convert_render("pillow_table")]
+    if not foreign and (library or "").lower() == "svg":
+        lines += ["", _convert_render("svg_table")]
+    text = "\n".join(lines)
+    # 表格里的「停下」条款写给内置执行器（回答第一行写标记、不写新文件）；宿主没有转录可读，换成对用户说、不提交
+    text = text.replace("你的回答第一行写 `TAVOTTO_NEEDS_INPUT: ` 紧跟一句话说清", "直接告诉用户")
+    text = text.replace("用 TAVOTTO_NEEDS_INPUT 请求", "向用户请求")
+    text = text.replace("只在当前工作目录和给出的原项目目录里读文件", "只在项目目录里读文件")
+    return text.replace("并且不要写任何新文件", "并且不要提交 content")
+
+
 def convert_fix_text(key: tuple[str, str | None], observed: dict) -> str | None:
     """convert 任务特有的可修正失败 → 写给 Agent 的一句；不在闭集里回 None。"""
     o = observed or {}

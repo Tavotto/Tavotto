@@ -15,6 +15,19 @@ fn brand_const(path: &str, decl: &str, quote: char) -> String {
     value.to_string()
 }
 
+// Discover only the interpreter actually shipped with the Windows service.
+// The optional worker runtime has its own Python. The two can be different.
+fn packaged_python_dll(dir: &std::path::Path) -> Option<String> {
+    let mut names = std::fs::read_dir(dir).ok()?.flatten().filter_map(|entry| {
+        let name = entry.file_name().to_str()?.to_ascii_lowercase();
+        let version = name.strip_prefix("python3")?.strip_suffix(".dll")?;
+        let minor = version.strip_suffix('t').unwrap_or(version);
+        (!minor.is_empty() && minor.bytes().all(|c| c.is_ascii_digit())).then_some(name)
+    });
+    let first = names.next()?;
+    names.next().is_none().then_some(first)
+}
+
 fn inject_brand() {
     const BRAND_TS: &str = "../web/src/lib/brand.ts";
     const BRAND_PY: &str = "../src/tavotto/engine/brand.py";
@@ -32,6 +45,21 @@ fn inject_brand() {
     println!("cargo:rustc-env=TAVOTTO_WEBSITE_URL={site}");
     let product = brand_const(BRAND_TS, "export const PRODUCT_NAME = '", '\'');
     println!("cargo:rustc-env=TAVOTTO_PRODUCT_NAME={product}");
+    // Re-evaluate when PyInstaller replaces the bundle. Source-only builds
+    // need no DLL. Never make a user's startup enumerate the install tree.
+    let mut dll = None;
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let bundle = std::path::Path::new("../dist").join(&product);
+        println!(
+            "cargo:rerun-if-changed={}",
+            bundle.join("install-files.txt").display()
+        );
+        dll = packaged_python_dll(&bundle.join("_internal"));
+    }
+    println!(
+        "cargo:rustc-env=TAVOTTO_SERVICE_PYTHON_DLL={}",
+        dll.unwrap_or_default()
+    );
     let dist = brand_const(BRAND_PY, "DIST_NAME = \"", '"');
     println!("cargo:rustc-env=TAVOTTO_DIST_NAME={dist}");
 }
@@ -59,6 +87,7 @@ fn main() {
             "desktop_update_check",
             "desktop_update_install",
             "desktop_update_download",
+            "desktop_update_notes",
             "show_app_menu",
             "take_previous_exit",
             "take_pending_activate",

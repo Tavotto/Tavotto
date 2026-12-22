@@ -98,11 +98,20 @@ def add_font(family, filename, extra, register=True):
     if register:
         font_manager.fontManager.addfont(str(path))
 
-assert manifest._chinese_font_codepoint(0x3001)
-assert manifest._chinese_font_codepoint(0xFF0C)
-assert manifest._chinese_font_codepoint(0x20000)
-assert not manifest._chinese_font_codepoint(0xFF11)
-assert not manifest._chinese_font_codepoint(0xFF21)
+check = manifest._has_chinese_font_codepoint
+assert check([0x3001])
+assert check([0xFF0C])
+assert check([0x20000])
+assert not check([0xFF11])
+assert not check([0xFF21])
+assert not check([])
+# Compare the entire map with the original pointwise predicate, including
+# every endpoint, gaps, supplementary planes and non-monotone enumeration.
+for lo, hi in manifest._CHINESE_FONT_RANGES:
+    for cp in (lo-1, lo, (lo+hi)//2, hi, hi+1):
+        mapping = dict.fromkeys([0xFF21, 0x10FFFF, cp, 65, 0xFF11])
+        expected = any(a <= x <= b for x in mapping for a, b in manifest._CHINESE_FONT_RANGES)
+        assert check(mapping) == expected, hex(cp)
 add_font('TavottoTestLatinOnly', 'latin.ttf', [0xFF11, 0xFF21])
 assert 'TavottoTestLatinOnly' in manifest.installed_latin_only_families()
 add_font('TavottoTestLatinOnly', 'latin.ttf', [0xFF0C], register=False)

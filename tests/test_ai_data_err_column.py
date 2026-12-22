@@ -981,6 +981,8 @@ def test_a_measure_with_its_own_error_column_is_not_the_default_x_of_a_named_sum
     assert top.code == "points_err" and top.recipe.x == "stage"
     assert top.recipe.y == ("height · mean",) and top.recipe.err == "height · std"
     assert all(c.recipe.x not in ("width · mean", "height · mean") for c in res.items)
+    # 默认横轴排除不收窄 x 选择器：被测的量仍可点选当横轴
+    assert "width · mean" in res.roles["options"]["x"]
 
 
 def test_the_measure_stays_pickable_as_x_and_tables_without_a_name_column_are_unchanged(tmp_path):

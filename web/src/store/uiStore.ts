@@ -358,6 +358,8 @@ interface UiState extends Persisted {
   statusCopyDetail: string | null
   /** 胶囊里主句下面的一行灰字（`setStatus` 的 `subline`，如一键排版的补充说明）；null = 没有 */
   statusSubline: UiMessage | null
+  /** 第二行里的路径（`setStatus` 的 `sublinePath`）：显示串，嵌进 `subline` 句子的 `{{dir}}` 位置并做中间省略；null = 没有 */
+  statusSublinePath: string | null
   /** 正在双击编辑的文字对象 */
   editingTextId: string | null
   /** 进入裁剪模式的面板 */
@@ -511,7 +513,7 @@ interface UiState extends Persisted {
   setRightPinned: (v: boolean) => void
   /** 点图标轨道：同一项再点一次关抽屉，否则换页并打开 */
   railClick: (tab: LeftTab) => void
-  /** 选中对象时的自动路由：素材抽屉让位、右栏进属性；停在助手时不抢 */
+  /** 选中对象时的自动路由：素材抽屉让位、右栏进属性；正在看时间线时页签不动 */
   autoShowProperties: (opts?: { holdAssets?: boolean }) => void
   /**
    * 助手对话里点了「创建可编辑图」（ADR 0236 §三，用户 2026-12-09「从对话里新建图之后，右边面板留在助手页」）：
@@ -544,6 +546,8 @@ interface UiState extends Persisted {
       copyDetail?: string
       /** 主句下面一行灰字（描述符，显示时才翻）；错误语气不画 */
       subline?: UiMessage
+      /** 给了它，`subline` 句子里的 `{{dir}}` 由这条路径占位，宽度不够时中间省略（头尾都在） */
+      sublinePath?: string
       /**
        * 带动作却仍自己走的那种（导出成功的「已导出 … · 在文件夹中显示」）：给了它就按这个毫秒数收起，
        * 指针停在上面 / 焦点在它的按钮上照样不走表（`statusDismissTimer`）。错误语气不受它影响，仍常驻。
@@ -674,6 +678,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   statusModalEpoch: 0,
   statusCopyDetail: null,
   statusSubline: null,
+  statusSublinePath: null,
   statusSecondaryAction: null,
   editingTextId: null,
   cropTargetId: null,
@@ -767,20 +772,23 @@ export const useUiStore = create<UiState>((set, get) => ({
   autoShowProperties: (opts) => {
     const s = get()
     if (s.rightOpen && s.rightTab === 'assistant' && performance.now() < assistantHoldUntil) return
+    // 正在看时间线：换选只换选区，不切走页签（2026-12-22 用户：在几张图之间切换时总被带回属性页）。
+    // 时间线是整份排版的东西，不随选中对象变；右栏收着时照旧开属性页
+    const rightTab: RightTab = s.rightOpen && s.rightTab === 'timeline' ? 'timeline' : 'properties'
     // 指针还在素材抽屉里（正从里面连着加图 / 拖图）：抽屉不收。互斥断点上开右栏本身就会收左栏，
     // 所以那里整个推迟；宽屏只是不让位。指针离开抽屉后调用方再不带 holdAssets 调一次
     if (opts?.holdAssets && s.leftOpen && s.leftTab === 'assets') {
       if (exclusive(s)) return
-      set({ rightOpen: true, rightTab: 'properties' })
+      set({ rightOpen: true, rightTab })
       prefOpen.right = true
       persist(get())
       return
     }
-    // 选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
+    // 除时间线外，选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
     // 工作流——用户点了一个对象却对着助手页，是上下文错位（重构前的
     // 「停在助手时不抢」正是这么表现的）。助手会话状态在 aiStore 里，
     // 切走不丢，运行中在助手入口上有状态点。
-    const patch: Partial<UiState> = { rightOpen: true, rightTab: 'properties' }
+    const patch: Partial<UiState> = { rightOpen: true, rightTab }
     // 素材抽屉是「进去挑一次」的模式；未钉住就让位给属性。判据只求值一次，
     // 下面写偏好时直接复用——写两遍的话两份迟早分叉，而分叉的表现是
     // 「关掉的抽屉过一会儿自己回来了」。
@@ -872,6 +880,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       statusModalEpoch: status ? useDialogLayerStore.getState().epoch : 0,
       statusCopyDetail: status ? (opts?.copyDetail ?? null) : null,
       statusSubline: status ? (opts?.subline ?? null) : null,
+      statusSublinePath: status ? (opts?.sublinePath ?? null) : null,
     })
     statusDismissTimer.cancel()
     // 普通状态短暂即逝；错误与带动作的保留到用户处理（toast 上有关闭键）——带动作但声明了 `dismissMs` 的例外
@@ -886,6 +895,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           statusModalEpoch: 0,
           statusCopyDetail: null,
           statusSubline: null,
+          statusSublinePath: null,
         }),
       )
     }
@@ -894,14 +904,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearStatusOwnedBy: (owner) => {
     if (!get().status || get().statusOwner !== owner) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
   },
 
   clearStatusOwnedByPrefix: (prefix) => {
     const owner = get().statusOwner
     if (!get().status || owner === null || !owner.startsWith(prefix)) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null, statusSublinePath: null })
   },
 
   // 不按值短路：值相同的新对象也要换上，否则后来者拿不到主人身份，`releaseIssueHover` 会认错人
@@ -1036,7 +1046,11 @@ export function askConfirm(
   req: Omit<ConfirmRequest, 'resolve'>,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    useUiStore.getState().setConfirm({ ...req, resolve })
+    // 界面同时只能呈现一个选择。被取代的请求按取消收尾，不能留下
+    // 永远等不到答复的切换队列，也不能借用后一个确认框的同意。
+    const ui = useUiStore.getState()
+    ui.setConfirm({ ...req, resolve })
+    ui.confirm?.resolve(false)
   })
 }
 

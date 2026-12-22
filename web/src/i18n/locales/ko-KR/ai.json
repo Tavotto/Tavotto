@@ -1134,7 +1134,44 @@
     "answer": {
       "recommended": "권장",
       "confirm": "확인",
-      "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경"
+      "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경",
+      "useColormap": "컬러바의 컬러맵을 {{name}}(으)로 변경",
+      "tuneSample": "가",
+      "tuneDown": "줄이기",
+      "tuneUp": "늘리기",
+      "sketch": { "linear": "선형", "log": "로그", "data": "원자료" },
+      "vision": {
+        "normal": "일반 색각",
+        "deutan": "녹색약",
+        "protan": "적색약",
+        "gray": "흑백 인쇄",
+        "pair": "{{a}}와(과) {{b}}",
+        "sep": ", ",
+        "hint": "구분하기 어려움: {{pairs}}"
+      },
+      "fit": {
+        "now": "현재",
+        "single": "단일 단",
+        "double": "2단",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "현재 {{pt}} pt",
+        "shrunk": "{{col}}로 축소 {{pt}} pt",
+        "grown": "{{col}}로 확대 {{pt}} pt",
+        "limit": "규정 최소 {{pt}} pt",
+        "source": "견본 글자는 화면상의 대략적인 크기로 표시됩니다. 단 너비는 현재 출판 규정을 따릅니다.",
+        "sourceJournal": "견본 글자는 화면상의 대략적인 크기로 표시됩니다. 단 너비는 {{name}}을(를) 따릅니다."
+      },
+      "journals": {
+        "unset": "규정 없음",
+        "source": "Tavotto 저널 규정 라이브러리에서 가져왔습니다.",
+        "rows": {
+          "single_mm": "단일 단 너비",
+          "double_mm": "2단 너비",
+          "min_font_pt": "최소 글자 크기",
+          "fonts": "글꼴",
+          "min_dpi": "래스터 해상도"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "그림 파일이 스크립트 출력과 다름",

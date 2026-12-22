@@ -327,3 +327,70 @@ def test_a_waiting_session_is_found_again_for_its_data_file(root):
     job = start(root, Counting(ASK))
     found = ps.SESSIONS.find_live(SCOPE, "data/run1.log")
     assert found is not None and found["sid"] == job.sid and found["state"] == "asking"
+
+
+# --------------------------------------------------------------------------- 一次问几件事（ADR 0245 第三期）
+FIELDS = [
+    {"label": "ZQXF 用哪组", "options": ["第一组", "  第二组 ", "第一组"], "initial": "第二组"},
+    {"label": "ZQXF 误差", "options": ["SD", "SEM"], "initial": "95% CI"},
+]
+
+
+def test_a_form_question_carries_its_fields_and_the_model_sees_them_next_round(root):
+    job = start(root, Counting([turn(call("ask_user", question=QUESTION, fields=FIELDS))]))
+    (asked,) = [i for i in items(job, "ai") if i["role"] == "question"]
+    assert asked["fields"] == [
+        {"label": "ZQXF 用哪组", "options": ["第一组", "第二组"], "initial": "第二组"},
+        {
+            "label": "ZQXF 误差",
+            "options": ["SD", "SEM"],
+            "initial": "SD",
+        },  # initial 不在选项里 = 第一个
+    ]
+    assert "options" not in asked
+    assert pub(job)["state"] == "asking" and "ZQXF" not in json.dumps(pub(job)), "轮询不带表单的字"
+    model = Peek(finish_turns())
+    ps.SESSIONS.continue_(job.sid, SCOPE, "（ZQXF 用哪组：第二组；ZQXF 误差：SEM）", model=model)
+    assert "ZQXF 用哪组: 第一组 | 第二组; ZQXF 误差: SD | SEM" in model.first
+    assert pub(job)["state"] == "ready"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],  # 0 项
+        [{"label": f"L{i}", "options": ["a", "b"]} for i in range(5)],  # 5 项
+        [{"label": "L", "options": ["a"]}],  # 只有一个选项
+        [{"label": "L", "options": list("abcdefg")}],  # 7 个选项
+        [{"label": "", "options": ["a", "b"]}],
+        [{"options": ["a", "b"]}],
+        [{"label": "L", "options": "a,b"}],
+        [{"label": "L", "options": ["a", "b"]}, {"label": "L", "options": ["c", "d"]}],  # 同名
+        "L: a, b",
+    ],
+)
+def test_bad_fields_are_a_tool_error_and_the_round_goes_on(root, bad):
+    turns = [turn(call("ask_user", question=QUESTION, fields=bad)), *finish_turns()]
+    job = start(root, Counting(turns))
+    assert pub(job)["state"] == "ready" and pub(job)["question"] is False
+
+
+def test_options_and_fields_together_are_a_tool_error(root):
+    turns = [
+        turn(call("ask_user", question=QUESTION, options=["a", "b"], fields=FIELDS[1:])),
+        *finish_turns(),
+    ]
+    job = start(root, Counting(turns))
+    assert pub(job)["state"] == "ready" and pub(job)["question"] is False
+
+
+def test_form_words_pass_the_secret_filter(root):
+    secret = "sk-zqx-SECRET-0123456789"
+    flds = [{"label": f"key {secret}", "options": [secret, "plain"], "initial": secret}]
+    job = start(
+        root,
+        Counting([turn(call("ask_user", question=QUESTION, fields=flds))]),
+        redactor=Redactor(secret),
+    )
+    blob = json.dumps(ps.SESSIONS.transcript(job.sid, SCOPE), ensure_ascii=False)
+    assert secret not in blob and "plain" in blob

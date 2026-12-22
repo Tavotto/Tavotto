@@ -983,11 +983,12 @@ function AssistantPanelBody() {
       }
       // 只有输入框里发的才带参考图（历史里「重新发送 / 重试」的是那一轮的原话）；还在上传的图等它们落定
       // 先出修改方案卡（ADR 0206 PR 4）：判据在 `assistantUsesPlan`；后端同步说「这条路不适用」时落回下面照旧的改脚本路径
+      const hasRefs = source === 'composer' && refItems.length > 0
       const route = {
         enabled: changePlanEnabled(caps),
         source,
         pinned: !!pinned,
-        hasRefs: source === 'composer' && refItems.length > 0,
+        hasRefs,
         length: text.length,
         panel,
         embedded: !!engineTransport(),
@@ -997,10 +998,19 @@ function AssistantPanelBody() {
       const viaPlan = assistantUsesPlan(route) || (assistantUsesPlan(route, { relay: true }) && (await relayOpenNow()))
       if (projectMoved()) return // 问接力状态的途中切了项目：作废
       if (viaPlan) {
+        // 带参考图（只有接力打开时才走到这里）：等上传落定，图随请求发给脚本方案；被拒落回直写时下面照旧再取一次（settle 不动槽里的东西）
+        const planTaken = hasRefs ? await useAiAttachStore.getState().settle(refKey) : []
+        if (projectMoved()) return
         const planned = await useChangePlanStore.getState().requestFromAssistant(
           panel.id,
           {
             instruction: text,
+            ...(planTaken.length
+              ? {
+                  attachments: planTaken.map((x) => x.serverId as string),
+                  refViews: planTaken.map((x) => ({ kind: x.kind, name: x.name, ext: x.ext, thumb: x.thumb })),
+                }
+              : {}),
             ...(ctx.gid ? { target: ctx.gid } : {}),
             // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
             ...(() => {
@@ -1032,6 +1042,8 @@ function AssistantPanelBody() {
             void deleteAiDraftIf(panel.fileId, prompt, pinnedProject).catch(() => undefined)
             clearIfUnchanged(snap.seq, { project: pinnedProject, fileId: panel.fileId })
           }
+          // 参考图已经交给方案（后端把文件移进了方案的私有目录）：只拿掉这几个，途中新加的留着
+          if (typeof planned === 'string' && planTaken.length) useAiAttachStore.getState().release(refKey, planTaken.map((x) => x.key))
           return
         }
       }

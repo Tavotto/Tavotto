@@ -843,6 +843,79 @@ print(json.dumps(out))
 
 
 @needs_user_python
+def test_layout_image_preserves_user_methods_and_pairing_guards(tmp_path):
+    """All user hooks are visible to the check, even when wrapping a native draw."""
+    script = r"""
+import io, functools, sys
+sys.path.insert(0, sys.argv[1])
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import figsession, manifest, overrides
+
+for mode in ("stock", "can_composite", "draw"):
+    f, ax = plt.subplots()
+    ax.imshow([[1, 2], [3, 4]])
+    im = ax.imshow([[5, 6], [7, 8]], extent=(.1,.6,.2,.7), transform=ax.transAxes)
+    invoked = []
+    crash = False
+    if mode != "stock":
+        orig = getattr(im, mode)
+        @functools.wraps(orig)
+        def custom(*args, **kw):
+            invoked.append(1)
+            if crash:
+                raise ValueError("draw failed")
+            return orig(*args, **kw)
+        setattr(im, mode, custom)
+
+    current = lambda: {k: vars(im)[k] for k in ("draw", "can_composite") if k in vars(im)}
+    before = current()
+    state = overrides.FigState(f)
+    manifest.instrument(state)
+    assert before == current(), (mode, current())
+    for paired in (True, False):
+        reason = figsession._svg_pair_blocker(f, single_draw=paired)
+        assert (reason is None) == (mode == "stock"), (mode, reason)
+        if mode != "stock":
+            assert mode in reason, (mode, reason)
+    assert not invoked
+    try:
+        with manifest.output_layers(state, "svg"):
+            assert im.can_composite() is False
+            raise OSError("interrupted save")
+    except OSError as exc:
+        assert str(exc) == "interrupted save"
+    assert not invoked
+    assert before == current()
+    with manifest.output_layers(state, "svg"):
+        f.savefig(io.StringIO(), format="svg")
+    assert before == current()
+    assert bool(invoked) == (mode == "draw")
+    if mode == "draw":
+        crash = True
+        gid = im.get_gid()
+        try:
+            with manifest.output_layers(state, "svg"):
+                f.savefig(io.StringIO(), format="svg")
+        except ValueError as exc:
+            assert str(exc) == "draw failed"
+        else:
+            raise AssertionError("the user draw was bypassed")
+        assert before == current() and im.get_gid() == gid
+        assert "_mm_svg_group" not in vars(im)
+    plt.close(f)
+"""
+    subprocess.run(
+        [USER_PYTHON, "-c", script, str(pool.WORKER_PY.parent)],
+        cwd=tmp_path,
+        check=True,
+        env=child_env(),
+        timeout=120,
+    )
+
+
+@needs_user_python
 def test_whitelist_accepts_stock_matplotlib_figures(tmp_path):
     """白名单反转后不能误伤：常规的 matplotlib 图（含 constrained layout、colorbar、3D、集合……）仍可配对。"""
     completed = subprocess.run(

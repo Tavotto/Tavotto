@@ -3,5 +3,6 @@
   "marker_prefix": "TAVOTTO_STARTUP_PHASE=",
   "none_value": "none",
   "tail_max_bytes": 65536,
+  "handshake_write_failed_exit": 73,
   "phases": ["interpreter", "imports_done", "housekeeping", "pdf_backend", "project_open", "serving"]
 }

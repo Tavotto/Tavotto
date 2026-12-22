@@ -2654,6 +2654,19 @@ def _byte_compared_generated_files() -> list[str]:
                 Path(__file__).resolve().parent.parent / "web" / "src" / "playground" / "examples"
             ).glob("*.py")
         ),
+        # 「让 AI 整理数据」追问评测的语料：与 make_corpus.py 重新生成的逐字节比（#3209 windows 片 15）。
+        # 按目录现读，新增语料没在 .gitattributes 登记就红。
+        *sorted(
+            p.relative_to(Path(__file__).resolve().parent.parent).as_posix()
+            for p in (
+                Path(__file__).resolve().parent.parent
+                / "scripts"
+                / "eval"
+                / "data_prepare_ask"
+                / "corpus"
+            ).iterdir()
+            if p.is_file() and p.suffix != ".py"
+        ),
     ]
 
 

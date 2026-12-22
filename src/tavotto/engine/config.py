@@ -547,16 +547,20 @@ def environment_adoption() -> str:
     return str((load().get("worker") or {}).get("environment_adoption") or "")
 
 
-def set_worker_python(path: str | None) -> None:
+def set_worker_python(path: str | None, *, only_if_unset: bool = False) -> bool:
+    """保存选择。自动安装仅在同一写锁内确认没有其他选择时写入。"""
     with _LOCK:
         cfg = load()
         worker = dict(cfg.get("worker") or {})
+        if only_if_unset and worker.get("python"):
+            return worker["python"] == path
         if path:
             worker["python"] = str(path)
         else:
             worker.pop("python", None)
         cfg["worker"] = worker
         save(cfg)
+        return True
 
 
 def ai_settings() -> dict:

@@ -6,6 +6,7 @@ import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
+import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
 import { hasCurrentBakedBaseline, isJustBakedBaselineOf } from '@/lib/bakedBaseline'
@@ -15,7 +16,10 @@ import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sou
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { watchUnqueuedTrial } from '@/store/previewQueue'
 import { rescueFocus } from '@/lib/focusRescue'
+import { confirmLoss } from './documentDeparture'
+import { beginCloseRedraw, noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
@@ -95,7 +99,7 @@ import {
   dropRecentEntry,
   getWindowHold,
   markProjectFileDirty,
-  readAutosaveDoc,
+  probeExplicitOpen,
   reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
@@ -106,17 +110,19 @@ import {
   type CommitOptions,
   type HistoryEntry,
   type SaveState,
+  type SwitchOptions,
 } from './documentStore'
 import { finishActiveGesture, finishFocusedRichText } from './gestureCoordinator'
 import { writeBoundProjectFile } from './projectSave'
 import { deferWhileWindowHeld } from './documentRestore'
 import { alwaysSavedEnabled } from '@/lib/autosaveProject'
 import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
-import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './saveFailureActions'
-import { useInteractionStore } from './interactionStore'
+import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, reportAutosaveFailure, reportProjectRecovery, retrySaveAction } from './saveFailureActions'
+import { gestureVersion, pendingElementTap, useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
+import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -273,7 +279,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
   const plan = planFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
-  const box = plan.box
+  const { imported_chart: imported } = info
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -286,15 +292,19 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     script: info.script ?? null,
     cost: info.cost,
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
-    overrides: info.baked_overrides ? structuredClone(info.baked_overrides) : [],
+    ...(imported ? { chart: structuredClone(imported.chart) } : {}),
+    ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
+    overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
-    ...box,
+    ...plan.box,
   }
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     applyMoves(d.objects, plan.moves) // 重排与加入同一条历史：一步撤销全部还原
     d.objects.push(obj)
+    if (imported) applyRestoredPresentation(d, obj, imported.presentation, imported.computed_frame)
   })
   if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
@@ -903,18 +913,6 @@ export function selectAll() {
 
 /* ------------------------------- 文档切换 --------------------------------- */
 
-/**
- * 快照失败时才会走到的确认——正常路径永远静默。
- * 文案要说清影响范围：不是「可能丢失」，而是「切走后取不回来」。
- */
-const confirmLoss = () =>
-  askConfirm({
-    title: msg('confirm.docLossTitle', undefined, 'workspace'),
-    body: msg('confirm.docLossBody', undefined, 'workspace'),
-    confirmLabel: msg('confirm.docLossConfirm', undefined, 'workspace'),
-    danger: true,
-  })
-
 /** 切换文档后视口重新适配，选中态清空——各入口共用，只经 `switchDocument` 的 `onInstalled` 调（不要等它返回后再调） */
 function afterSwitch(): void {
   useSelectionStore.getState().clear()
@@ -969,12 +967,16 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   const { state } = await saveNowWithResult()
   // 「还是同一份排版、同一个项目」：**不比绑定的文件**——这一刻的冲刷本来就可能第一次把工作副本写进项目、建立绑定
   const cur = useDocumentStore.getState()
-  if (cur.documentId !== ctx.documentId || cur.loadSeq !== ctx.loadSeq || currentProjectId() !== ctx.pj) {
+  if (!ctx.still()) {
     reportSaveSkipped(ctx)
     return
   }
   if (reportSaveTrouble(state, ctx)) return
   if (ctx.pj !== null && isProjectConflictActive(cur)) {
+    if (cur.projectConflict?.recovery) {
+      reportProjectRecovery(captureSaveContext())
+      return
+    }
     // 写进项目撞上的外部修改还悬着：用户按 ⌘S 就是在要这个裁决（用冲刷之后的绑定，不是按下那一刻的）
     const now = captureSaveContext()
     if (now.file) {
@@ -1009,6 +1011,10 @@ export async function saveLayoutForScriptWrite(): Promise<boolean> {
 function reportSaveTrouble(state: SaveState, ctx: SaveContext): boolean {
   const ui = useUiStore.getState()
   if (state === 'conflict') {
+    if (useDocumentStore.getState().saveIssue?.kind === 'recovery') {
+      reportAutosaveFailure({ id: ctx.documentId, reason: 'recovery' })
+      return true
+    }
     // 先裁决哪一版是对的：「重新加载」取回磁盘那版（本窗口的编辑进恢复槽位，不丢）
     ui.setStatus(msg('save.conflict', undefined, 'workspace'), 'error', {
       owner: AUTOSAVE_FAILURE_OWNER,
@@ -1037,9 +1043,9 @@ async function runLegacyManualSave(): Promise<void> {
   // 按下 ⌘S 那一刻的排版 / 项目 / 绑定：整条链只用它（`saveContext.ts`）
   const ctx = captureSaveContext()
   const { state, wrote } = await saveNowWithResult()
-  // saveNow 途中切走了：本机那一份（入口那份）已经照常落盘，项目文件这一步不再做——
-  // 此刻开着的是另一份，写它、给它弹「存进项目」都不是用户要的；没写进项目要说出来
-  if (ctx.pj !== null && !stillCurrent(ctx)) {
+  // 在绑定确认时就切走，可能连本机写入都还没开始。已写成的本机快照只记在原排版名下。
+  if (!stillCurrent(ctx)) {
+    if (ctx.pj === null && wrote) emitLayoutSaved('local', { moment: ctx.moment })
     reportSaveSkipped(ctx)
     return
   }
@@ -1060,11 +1066,7 @@ async function runLegacyManualSave(): Promise<void> {
   if (state === 'saved' || state === 'clean') {
     ui.setStatus(msg('save.doneLocal', undefined, 'workspace'), 'done')
   } else if (state === 'conflict') {
-    // 先裁决哪一版是对的：「重新加载」取回磁盘那版（本窗口的编辑进恢复槽位，不丢）
-    ui.setStatus(msg('save.conflict', undefined, 'workspace'), 'error', {
-      owner: AUTOSAVE_FAILURE_OWNER,
-      action: reloadLatestAction(ctx.documentId),
-    })
+    reportSaveTrouble(state, ctx)
   } else if (state === 'save_error') {
     // 再按一次 ⌘S 的全部动作（本机 + 写项目），不是只重写本机
     ui.setStatus(msg('save.failed', undefined, 'workspace'), 'error', {
@@ -1079,6 +1081,8 @@ async function runLegacyManualSave(): Promise<void> {
 
 /** 打开排版时间线 = 右栏切到「时间线」页签（顶栏、排版菜单、命令面板共用；ADR 0101 2026-10-21 修订） */
 export function openTimeline(): void {
+  // 「打开时间线」说的是历史版本：上次停在「修改」也回到版本
+  useTimelineStore.getState().setView('versions')
   useUiStore.getState().setRightTab('timeline')
 }
 
@@ -1193,70 +1197,45 @@ export async function reloadEditedProjectLayout(
 export async function openDocumentAs(
   pd: ProjectDocument,
   id: string,
-  opts: { stillCurrent?: () => boolean; beforeInstall?: () => Promise<boolean> } = {},
+  opts: Pick<SwitchOptions, 'beforeInstall' | 'autosaveOpen'> & { stillCurrent?: () => boolean } = {},
 ): Promise<boolean> {
   // 丢失确认与安装前归属复核都可能等待：调用方入口取的上下文要在等待之后再核，
   // 不再是同一个项目 / 排版就不装（Codex #936：A 的排版装进 B 并按 B 的名义自动保存）。
   const guardedConfirm = async () => (await confirmLoss()) && (opts.stillCurrent?.() ?? true)
-  const install = { beforeInstall: opts.beforeInstall, onInstalled: afterSwitch }
+  const install = { beforeInstall: opts.beforeInstall, autosaveOpen: opts.autosaveOpen, onInstalled: afterSwitch }
   if (!(await useDocumentStore.getState().switchDocument(pd, id, guardedConfirm, install))) return false
   status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
   return true
 }
 
-/** 「最近的排版」读不到那条提示的主人：点「再试一次」先收掉自己那一条 */
-const RECENT_OPEN_OWNER = 'recent.openFailure'
-
 /** 切回本机自动保存过的文档；沿用它原来的身份，槽位因此不会分叉 */
-export async function openRecentDocument(id: string, attempt = 0): Promise<void> {
-  const pj = currentProjectId()
-  const { doc: pd, notice, kind } = await readAutosaveDoc(id)
-  if (!pd) {
-    // 「读不了」与「不见了」分开说：只有确认过不在（missing）才把这一行去掉
-    if (notice?.kind === 'schema_too_new') {
-      // 桌面版「检查更新」，浏览器版「发给我们看看」
-      status(note('recentTooNew'), 'error', { action: tooNewAction() })
-    } else if (kind === 'missing') {
-      // 副本已不在：把这一行从最近列表去掉并说一句（不动本机槽位里的数据）
-      dropRecentEntry(id)
-      status(note('recentMissing'), 'info')
-    } else {
-      // 暂时读不到（文件多半还在）→「再试一次」；读到了但坏 → 重试没用，直接「发给我们看看」。都保留这一行
-      const name = useDocumentStore.getState().recentDocs.find((e) => e.id === id)?.name
-      const invalid = kind === 'invalid' && !!name
-      status(
-        invalid ? msg('layout.recoverFailInvalid', { name }, 'dialogs') : msg('layout.recoverFailUnavailable', undefined, 'dialogs'),
-        'error',
-        {
-          owner: RECENT_OPEN_OWNER,
-          action: retryOrFeedback({
-            owner: RECENT_OPEN_OWNER,
-            attempt,
-            retryable: !invalid,
-            // 点的时候已换了项目：只收提示，不在别的项目里再去开它
-            run: (next) => (currentProjectId() === pj ? openRecentDocument(id, next) : undefined),
-          }),
-        },
-      )
-    }
-    return
-  }
-  if (!(await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, { onInstalled: afterSwitch }))) return
-  // 未决的恢复副本跟着这份文档走：switchDocument 刚把待裁决事项清空了
-  if (notice) useDocumentStore.setState({ docNotice: notice })
-  status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
+export function openRecentDocument(id: string, attempt = 0): Promise<void> {
+  return openRecentEntry({ id }, attempt)
 }
+
+let recentIntent = 0
 
 /**
  * 「最近的排版」菜单点一行：别的项目的排版先问一句再开（QA-WIN-33）。
- * 打开仍走 `openRecentDocument`（#773：允许显式打开别的项目的排版），只是装进当前项目后里面的
+ * 沿用原 documentId（#773：允许显式打开别的项目的排版），只是装进当前项目后里面的
  * 运行时图（脚本产物）找不到脚本，所以先让用户知道。归属没记的旧条目是「不知道」，不弹。
  */
 export async function openRecentEntry(entry: {
   id: string
   projectId?: string
   projectName?: string
-}): Promise<void> {
+}, attempt = 0): Promise<void> {
+  // 点击就取代前一次，包括后来取消或读取失败的点击。项目切回同一 ID 也属于另一代。
+  recentIntent++
+  // 旧按钮也会先尝试清除自己的提示，不能连后来一次失败的提示一起清掉。
+  const failureOwner = `recent.openFailure.${recentIntent}`
+  const owner = captureProjectEpoch(() => recentIntent)
+  const { id } = entry
+  const { loadSeq, documentId } = useDocumentStore.getState()
+  const ownsView = () => {
+    const s = useDocumentStore.getState()
+    return owner.still() && s.loadSeq === loadSeq && s.documentId === documentId
+  }
   if (entry.projectId && entry.projectId !== currentProjectId()) {
     const ok = await askConfirm({
       title: msg('topbar.foreignOpen.title', undefined, 'workspace'),
@@ -1265,9 +1244,54 @@ export async function openRecentEntry(entry: {
         : msg('topbar.foreignOpen.bodyUnnamed', undefined, 'workspace'),
       confirmLabel: msg('topbar.foreignOpen.confirm', undefined, 'workspace'),
     })
-    if (!ok) return
+    if (!ok || !ownsView()) return
   }
-  await openRecentDocument(entry.id)
+  const probe = await probeExplicitOpen(id, owner.pj)
+  if (!ownsView()) return
+  const reportReadError = (corrupt = false) => {
+    // 暂时读不到（文件多半还在）→「再试一次」；读到了但坏 → 重试没用，直接「发给我们看看」。都保留这一行
+    const name = useDocumentStore.getState().recentDocs.find((e) => e.id === id)?.name
+    const invalid = corrupt && !!name
+    status(
+      invalid ? msg('layout.recoverFailInvalid', { name }, 'dialogs') : msg('layout.recoverFailUnavailable', undefined, 'dialogs'),
+      'error',
+      {
+        owner: failureOwner,
+        action: retryOrFeedback({
+          owner: failureOwner,
+          attempt,
+          retryable: !invalid,
+          // 点的时候已换了项目：只收提示，不在别的项目里再去开它
+          run: (next) => (ownsView() ? openRecentDocument(id, next) : undefined),
+        }),
+      },
+    )
+  }
+  const { doc: pd, kind } = probe
+  if (!pd) {
+    // 「读不了」与「不见了」分开说：只有确认过不在（missing）才把这一行去掉
+    if (kind === 'too_new') {
+      // 桌面版「检查更新」，浏览器版「发给我们看看」
+      status(note('recentTooNew'), 'error', { action: tooNewAction() })
+    } else if (kind === 'missing') {
+      // 副本已不在：把这一行从最近列表去掉并说一句（不动本机槽位里的数据）
+      dropRecentEntry(id)
+      status(note('recentMissing'), 'info')
+    } else {
+      reportReadError(kind === 'invalid')
+    }
+    return
+  }
+  const installed = await useDocumentStore.getState().switchDocument(pd, id, confirmLoss, {
+    autosaveOpen: {
+      probe, pj: owner.pj, stillCurrent: ownsView,
+      onSourceChanged: reportReadError,
+    },
+    onInstalled: afterSwitch,
+  })
+  // 绑定请求可晚于另一次打开失败，不能把它的重试提示换掉。
+  if (!installed || !owner.still() || useDocumentStore.getState().loadSeq !== loadSeq + 1) return
+  status(note('documentReopened', { name: pd.project.name, count: pd.canvases.length }), 'done')
 }
 
 /* --------------------------------- 页面 ----------------------------------- */
@@ -1715,23 +1739,40 @@ export const optionLabel = (prop: string, value: string): string => {
  */
 // 精确配对帧与 S ↔ F 双向换算的唯一出处；这里重导出给既有的 actions 消费方。
 import { chartFrameBaseline, chartFrameWrite, exactFrameAuthority, FRAME_FRACTION_PROPS } from '@/lib/chartFrameAuthority'
+import { textAnchorPoint } from '@/lib/dataAnchor'
 export { chartFrameBaseline, chartFrameWrite, exactFrameAuthority }
 
 /**
  * N5 第 4 步的**写入侧**（与 interactions.ts 的 `frameBaseline` 注释同一份合同）：
  * /2 面板新写的图内几何带的是显示帧 F 的分数，落盘语义是源分数 S——经唯一适配器
- * `sourceFrameOverride` 换回 S 一次。缺精确配对帧（渲染在途 / 已失效）时返回 null：
+ * `sourceFrameOverride` 换回 S 一次。缺精确配对帧或位置无法换算为数据坐标时返回对应提示：
  * 调用方拒绝整批写入并给可见提示，绝不能把 F 分数冒充 S 落盘。
  * /1 面板（无 chartFrame）与非帧相对 prop 原样通过。
  */
 function chartFrameWrites(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
-): { gid: string; prop: string; value: unknown }[] | null {
+): { gid: string; prop: string; value: unknown }[] | UiMessage {
+  if (patches.some(p => p.prop === 'pos_data')) {
+    const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+    if (!manifest) return note('chartFrameStale')
+    const converted = []
+    for (const patch of patches) {
+      if (patch.prop !== 'pos_data') {
+        converted.push(patch)
+        continue
+      }
+      const target = manifest.elements.find(el => el.gid === patch.gid)
+      const value = textAnchorPoint(target?.data_coordinates, patch.value, 'data')
+      if (value === null) return note('chartPositionInvalid')
+      converted.push({ ...patch, value })
+    }
+    patches = converted
+  }
   if (panel.chartFrame === undefined) return patches
   if (!patches.some((p) => FRAME_FRACTION_PROPS.has(p.prop))) return patches
   const authority = exactFrameAuthority(panel)
-  if (authority === undefined) return null
+  if (authority === undefined) return note('chartFrameStale')
   return patches.map((p) =>
     FRAME_FRACTION_PROPS.has(p.prop)
       ? sourceFrameOverride(p as PanelOverride, authority, authority.inputIdentity)
@@ -1739,9 +1780,9 @@ function chartFrameWrites(
   )
 }
 
-/** 缺精确配对帧的 /2 几何写入：零正文 + 可见提示（N5 第 4 步合同）。 */
-function rejectChartFrameWrite(): false {
-  useUiStore.getState().setStatus(msg('status.chartFrameStale', undefined, 'workspace'), 'error')
+/** 无法换算时整批拒绝，正文不变，显示具体原因。 */
+function rejectChartFrameWrite(reason: UiMessage): false {
+  status(reason, 'error')
   return false
 }
 
@@ -1757,7 +1798,7 @@ export function setOverride(
   if (current?.type === 'panel') {
     // /2 写入侧适配（先换算再判同值：no-op 看的是落盘语义 S 的那把尺子）
     const adapted = chartFrameWrites(current, [{ gid, prop, value }])
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     writeValue = adapted[0]!.value
     // 同值写入是 no-op：不改数组、不进历史、不渲染（GEO-B6）。按 JSON 比——override
     // 数组的 JSON 就是变体键，这里与键同一把尺子
@@ -1917,15 +1958,21 @@ export function toggleElementLocked(panelId: string, gid: string, label?: string
   }
 }
 
-/** 恢复：移除该元素的 visible override，而不是写 visible:true */
+/** 显示源图中已隐藏的对象需要显式打开，普通隐藏仍通过撤掉覆盖恢复。 */
 export function unhideElement(panelId: string, gid: string) {
+  finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
-  updateObject<PanelObject>(panelId, hist('unhideElement'), (o) => {
-    o.overrides = o.overrides.filter((p) => !(p.gid === gid && p.prop === 'visible'))
-  })
-  const next = findObject(panelId)
-  if (next?.type === 'panel') requestRender(next, true)
+  const target = { gid, prop: 'visible' }
+  const override = readPanelOverride(panel, gid, target.prop)
+  const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+  const visibility = manifest?.elements.find(el => el.gid === (override?.gid ?? gid))
+    ?.editable.find(field => field.prop === target.prop)
+  if ((override ? visibility?.value_original : visibility?.value) === false) {
+    setOverride(panelId, gid, target.prop, true, true)
+    return
+  }
+  clearOverrides(panelId, hist('unhideElement'), [target])
 }
 
 /**
@@ -2341,7 +2388,14 @@ export function setColormapOverrides(
  * 差别的历史。issue #131 里对齐一次能挪好几条，键churn 尤其明显。
  */
 function pendingAliasClears(panel: PanelObject, patches: { gid: string; prop: string }[]) {
-  return aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  const clears = aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  for (const { gid, prop } of patches) {
+    // Moving a data-bound text replaces any earlier pin in the other coordinate system.
+    if (prop !== 'pos_data' && prop !== 'pos_frac') continue
+    const other = prop === 'pos_data' ? 'pos_frac' : 'pos_data'
+    if (effectiveOverride(panel.overrides, gid, other)) clears.push({ gid, prop: other })
+  }
+  return clears
 }
 
 export function readPanelOverride(panel: PanelObject, gid: string, prop: string) {
@@ -2354,13 +2408,17 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
-function upsertOverrides(
+export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
   preserveFontFallback = true,
 ) {
   // 一个量只留一个 override 地址：同一次写入里把另一个地址上的旧 override 清掉（`lib/aliasOverrides.ts`）。
   // 事实来自引擎 manifest 的 `alias_covers`；拿不到 manifest / 旧引擎没发 = 什么都不清，行为同从前
+  if (patches.some(p => p.prop === 'zorder')) {
+    const orders = structuralPanelManifest(useRenderStore.getState(), panel)?.series_orders
+    if (orders) patches = seriesRankWrites(orders, panel.overrides, patches)
+  }
   const clears = pendingAliasClears(panel, patches)
   if (clears.length) {
     panel.overrides = panel.overrides.filter((o) => !clears.some((c) => c.gid === o.gid && c.prop === o.prop))
@@ -2427,7 +2485,7 @@ export function setOverrides(
   let write = patches
   if (snapshot?.type === 'panel') {
     const adapted = chartFrameWrites(snapshot, patches)
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {
@@ -3091,6 +3149,7 @@ export function setRedrawUndoRunner(run: () => void): void {
 export function redrawPdfOriginalsWithScript(
   panelIds: readonly string[],
   opts?: { auto?: boolean; openedEntry?: HistoryEntry },
+  trial?: ReturnType<typeof beginCloseRedraw>['job'],
 ): string[] {
   // 用户动作触发的静默重画不替用户收手势：调用方已确认此刻没有进行中的手势（`autoRedrawPdfOriginals`）
   if (!opts?.auto) finishActiveGesture()
@@ -3113,13 +3172,15 @@ export function redrawPdfOriginalsWithScript(
   }
   // 自动重画落在「进单图编辑时新建面板」那一步之上：并进那一条历史（⌘Z 一次撤掉加图 + 重画，不先撤重画；#2736）。
   // 只在那一条仍是栈顶时成立；不成立（或图本来就在画布上）就照旧单独一步
-  const amended = !!(opts?.auto && opts.openedEntry && useDocumentStore.getState().amendLast(opts.openedEntry, recipe))
+  const before = useDocumentStore.getState()
+  const amended = !!(opts?.auto && opts.openedEntry && before.amendLast(opts.openedEntry, recipe))
   if (!amended) commit(label, recipe)
   if (opts?.auto) {
     // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
     // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
     // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
     const at = useDocumentStore.getState()
+    noteAutomaticPdfRedraw(before, at, trial)
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
@@ -3166,6 +3227,19 @@ export type PdfRedrawOutcome =
   /** 保留原件：先试画失败 / 读不出字体事实 / 文档在等待期间变了。读得出且没问题的 PDF 不进结果（本来就不重画） */
   | 'kept'
 
+// 等待只发生在按下与单击判定之间。超时、取消、真正起拖都放弃，不重跑脚本。
+async function plainTap(tap: Promise<boolean>, cancelled: Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      tap, cancelled,
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), ENSURE_TIMEOUT_MS) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * 画布 / 原图导出前，把「有脚本、零编辑、字体事实说用了 Type 3 或有缺字」的 PDF 原件默认换成脚本重画
  * （ADR 0139 修订 2026-12-08）：与画布角标「用脚本重画」是同一步（`redrawPdfOriginalsWithScript`，提交一条
@@ -3193,52 +3267,102 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   })
   if (candidates.length === 0) return out
   const initial = useDocumentStore.getState()
-  const epoch = renderEpoch()
-  const pj = currentProjectId()
+  const project = captureProjectEpoch(renderEpoch)
+  // 首图返回后按它的实际图幅校正一次，才轮到后台试画。续接这一笔的确切
+  // 前后版本，不按属性名猜测写入来源。其它编辑、切项目和撤销栈守卫不变。
+  let expectedDoc = initial.doc
+  const resized = (before: FigureDocument, after: FigureDocument) => {
+    if (candidates.length === 1 && before === initial.doc) expectedDoc = after
+  }
+  const gesture = gestureVersion()
+  const singleTap = () => auto && candidates.length === 1 ? pendingElementTap(candidates[0].id) : undefined
+  const subject = (p: PanelObject) => ({
+    owner: project, panelId: p.id, fileId: p.fileId, sourceKey: renderKeyOf(p),
+  })
+  const watches = auto ? candidates.map(p => watchUnqueuedTrial({ ...subject(p), resized })) : []
   let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
-  ])
-  clearTimeout(timer)
+  let cancelled = false
+  try {
+    const checked = await Promise.race([
+      Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
+      ...watches.map(w => w.cancelled),
+    ])
+    // 读字体超时或取消后不能借等待松手延长原来的期限。
+    clearTimeout(timer)
+    const tap = checked && singleTap()
+    if (tap && !(await plainTap(tap, watches[0].cancelled))) cancelled = true
+  } finally {
+    clearTimeout(timer)
+    // 字体完成和取消可能在同一轮到达。逐个解除登记，不让先兑现的 Promise 决定归属。
+    for (const watch of watches) if (!watch.detach()) cancelled = true
+  }
+  if (cancelled) return out
   // 与进图内编辑 / 位图导出前重画同一套「这次结果还算数」：项目、渲染纪元、文档、撤销栈都没变
-  const current = () => {
+  const current = (phase?: 'receive') => {
     const now = useDocumentStore.getState()
-    // 静默路径多两条让位：只读窗口不写；用户这时又开始了手势（拖动 / 缩放……），不去收他的手势
-    if (auto && (writesBlocked(false) || useInteractionStore.getState().kind !== 'none')) return false
-    return renderEpoch() === epoch && currentProjectId() === pj &&
+    if (auto && (writesBlocked(false) || gestureVersion() !== gesture)) return false
+    // 尚未判定的单击只允许收下回包。发请求、记缺字、提交前仍必须空闲。
+    if (auto && useInteractionStore.getState().kind !== 'none' && !(phase === 'receive' && singleTap())) return false
+    return project.still() &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
-      now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
+      now.activeCanvasId === initial.activeCanvasId && now.doc === expectedDoc &&
       now.past === initial.past && now.future === initial.future && !now.txn
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
-  const rendered: string[] = []
-  // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
-  const tried = new Map<string, boolean>()
-  for (const p of problem) {
-    if (!current()) break
-    if (!tried.has(p.fileId)) {
-      try {
-        // 试画的就是提交后要画的那一份：新项目里提交收尾会补上项目默认的居中标记（ADR 0241），试画不带它的话提交后又要再画一次（#3097）
-        const res = await engineRender(p.fileId, withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }]))
-        // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
-        // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
-        if (manifestLosesGlyphs(res.manifest)) {
-          // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
-          if (current()) usePdfFontFacts.getState().hold(p.fileId)
+  const trial = auto && candidates.length === 1 && problem.length === 1
+    ? beginCloseRedraw(() => current('receive')) : undefined
+  try {
+    const rendered: string[] = []
+    let adopt: ((live: PanelObject) => void) | undefined
+    // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
+    const tried = new Map<string, boolean>()
+    for (const p of problem) {
+      if (!current()) break
+      if (!tried.has(p.fileId)) {
+        try {
+          // 试画和提交后的渲染必须使用同一份项目居中标记（ADR 0241，#3097）。
+          const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
+          const res = auto
+            ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
+            : await engineRender(p.fileId, patches)
+          if (!res) continue
+          const tap = singleTap()
+          if (tap && 'fresh' in res && res.fresh) {
+            // 此时已经交还 worker。等松手期间不锁队列，后来的真实编辑仍然可以抢先。
+            const watch = watchUnqueuedTrial(subject(p))
+            const tapped = await plainTap(tap, watch.cancelled)
+            if (!watch.detach() || !tapped) continue
+          }
+          if (!current() || ('fresh' in res && res.fresh && !res.fresh())) continue
+          // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
+          // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
+          if (manifestLosesGlyphs(res.manifest)) {
+            // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
+            if (current()) usePdfFontFacts.getState().hold(p.fileId)
+            tried.set(p.fileId, false)
+          } else {
+            tried.set(p.fileId, true)
+            if ('adopt' in res) adopt = res.adopt
+          }
+        } catch {
           tried.set(p.fileId, false)
-        } else tried.set(p.fileId, true)
-      } catch {
-        tried.set(p.fileId, false)
-        // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
-        if (auto && current()) usePdfFontFacts.getState().settle(p.fileId)
+          // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
+          if (auto && current()) usePdfFontFacts.getState().settle(p.fileId)
+        }
       }
+      if (tried.get(p.fileId)) rendered.push(p.id)
     }
-    if (tried.get(p.fileId)) rendered.push(p.id)
+    const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts, trial?.job) : []
+    if (adopt && redrawn.length === 1 && useDocumentStore.getState().loadSeq === initial.loadSeq) {
+      const live = findObject(redrawn[0])
+      if (live?.type === 'panel') adopt(live)
+    }
+    for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
+    return out
+  } finally {
+    trial?.finish()
   }
-  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
-  for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
-  return out
 }
 
 /** 静默重画正在进行的文件（项目代际 + 身份键）：同一份文件的两次触发只跑一遍；切了项目就是另一代，旧项目还没回来的那次不挡新项目（复制出来的项目文件名与 mtime 可以一样） */

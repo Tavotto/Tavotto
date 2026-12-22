@@ -93,12 +93,51 @@ Var PassiveMode
 Var UpdateMode
 ; TAVOTTO PATCH: 安装器先卸旧版再装新版时传 /KEEPHOSTS（见 Section Uninstall 的「断开 AI 编辑器」）
 Var KeepHosts
+; TAVOTTO PATCH: AI 编辑器经 tavotto-cli.exe 连着 Tavotto 时，它占着 sidecar 里的 DLL / .pyd。删旧文件**之前**就要
+; 发现：等展开到被占用的文件才报错，旧版已经没了，用户点「中止」就剩一份缺文件的安装（Lab 20261222T090408Z-6e3050）。
+; 只在动文件之前用；ASK=1 先问一句（静默 / 被动模式不问），点「取消」走 Abort，什么都没改。
+; 编辑器可能马上重新拉起，所以断开后复查，最多五次；仍在就再问一次。用自己的变量，不碰调用处的 $R0/$R1。
+Var CliFound
+Var CliTries
+!macro CloseEditorConnections ASK
+  !define CEC_ID ${__LINE__}
+  !if "${ASK}" == "1"
+    cec_check_${CEC_ID}:
+  !endif
+    StrCpy $CliTries 0
+    nsis_tauri_utils::FindProcessCurrentUser "tavotto-cli.exe"
+    Pop $CliFound
+    StrCmp $CliFound 0 0 cec_done_${CEC_ID}
+    !if "${ASK}" == "1"
+      IfSilent cec_kill_${CEC_ID}
+      StrCmp $PassiveMode 1 cec_kill_${CEC_ID}
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(editorUsingTavotto)" IDOK cec_kill_${CEC_ID}
+      Abort
+    !endif
+  cec_kill_${CEC_ID}:
+    nsis_tauri_utils::KillProcessCurrentUser "tavotto-cli.exe"
+    Pop $CliFound
+    Sleep 500
+    nsis_tauri_utils::FindProcessCurrentUser "tavotto-cli.exe"
+    Pop $CliFound
+    StrCmp $CliFound 0 0 cec_done_${CEC_ID}
+    IntOp $CliTries $CliTries + 1
+    IntCmp $CliTries 5 0 cec_kill_${CEC_ID}
+    !if "${ASK}" == "1"
+      IfSilent cec_done_${CEC_ID}
+      StrCmp $PassiveMode 1 cec_done_${CEC_ID} cec_check_${CEC_ID}
+    !endif
+  cec_done_${CEC_ID}:
+  !undef CEC_ID
+!macroend
+; TAVOTTO PATCH END
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 ; TAVOTTO PATCH: 这台机器上**现在**有没有一份安装（卸载注册表项的
 ; UninstallString）。目录页只在它为空时出现，见「5. Choose install directory」。
 Var ExistingInstall
+Var InstallGuard
 
 Name "${PRODUCTNAME}"
 ; TAVOTTO PATCH: 左下角不放角标文字，界面更安静
@@ -387,6 +426,8 @@ Function PageLeaveReinstall
   ${EndIf}
 
   reinst_uninstall:
+    ; TAVOTTO PATCH: 已装的旧卸载器不会查，所以在调用它之前查；取消 = 留在本页，旧版原样
+    !insertmacro CloseEditorConnections 1
     HideWindow
     ClearErrors
 
@@ -581,6 +622,7 @@ FunctionEnd
   LangString openTavotto       ${LANG_ENGLISH} "Open Tavotto"
   LangString registeringTavotto ${LANG_ENGLISH} "Registering the Tavotto command line"
   LangString disconnectingEditors ${LANG_ENGLISH} "Disconnecting AI editors"
+  LangString editorUsingTavotto ${LANG_ENGLISH} "An AI editor is using Tavotto. Close the AI editor first, then click OK to continue the installation."
   LangString installDirText    ${LANG_ENGLISH} "Tavotto will be installed in the folder below. To use a different folder, click Browse."
   LangString installDirNotWritable ${LANG_ENGLISH} "This folder can't be written to without administrator rights. Choose a folder in your user profile or on another drive."
 !endif
@@ -592,6 +634,7 @@ FunctionEnd
   LangString openTavotto       ${LANG_SIMPCHINESE} "打开 Tavotto"
   LangString registeringTavotto ${LANG_SIMPCHINESE} "正在登记 Tavotto 命令行入口"
   LangString disconnectingEditors ${LANG_SIMPCHINESE} "正在断开与 AI 编辑器的连接"
+  LangString editorUsingTavotto ${LANG_SIMPCHINESE} "AI 编辑器正在使用 Tavotto，请先关闭 AI 编辑器，再点击「确定」继续安装。"
   LangString installDirText    ${LANG_SIMPCHINESE} "Tavotto 将安装到下面这个文件夹。要换位置，请点「浏览」。"
   LangString installDirNotWritable ${LANG_SIMPCHINESE} "没有管理员权限写不进这个文件夹。请换一个用户目录下或其他磁盘上的位置。"
 !endif
@@ -783,6 +826,13 @@ Section Install
   !endif
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CloseEditorConnections 1 ; TAVOTTO PATCH
+
+  ; TAVOTTO PATCH: an immediate reopen can see the shell before its resources.
+  ; Exclusive CREATE_NEW. Never truncate or remove an existing path. Windows
+  ; drops our temporary file on handle close, also if setup exits prematurely.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.tavotto-installing", i 0x40000000, i 0, p 0, i 1, i 0x04200100, p 0) p .s'
+  Pop $InstallGuard
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -807,6 +857,12 @@ Section Install
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+
+  ${If} $InstallGuard != -1
+    Push $InstallGuard
+    System::Call 'kernel32::CloseHandle(p s)'
+  ${EndIf}
+  ; TAVOTTO PATCH END
 
   ; TAVOTTO PATCH: 文件展开完毕，状态行交还给后面的 DetailPrint
   SetDetailsPrint both
@@ -979,6 +1035,7 @@ Section Uninstall
   !endif
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CloseEditorConnections 0 ; TAVOTTO PATCH: 卸载已由用户确认，不再问
 
   ; TAVOTTO PATCH: 断开 AI 编辑器（ADR 0237）--------------------------------
   ; 编辑器配置里写着 tavotto-cli.exe 的绝对路径，文件删了它们每次启动都会报错。只有**真卸载**才断开：

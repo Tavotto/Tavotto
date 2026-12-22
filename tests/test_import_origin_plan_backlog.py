@@ -56,7 +56,8 @@ class TestExecutionTimeLayerCheck:
         )
         state = {"extra": ()}
 
-        def facts_now(python, use_cache=True):
+        # 规划新环境的基础事实、执行前的完整复测都来自这个合成环境。
+        def facts_now(python, *, use_cache, base_only):
             return depplan.TargetFacts(
                 python=python,
                 marker_env={},
@@ -66,7 +67,7 @@ class TestExecutionTimeLayerCheck:
                 extra_roots=tuple(state["extra"]),
             )
 
-        monkeypatch.setattr(depplan, "target_facts", facts_now)
+        monkeypatch.setattr(depplan, "_probe_facts", facts_now)
         return project, site, state
 
     @staticmethod
@@ -165,8 +166,11 @@ class TestExecutionTimeLayerCheck:
         assert depplan.layer_digest(bare) == "" and depplan.layer_digest(None) == ""
         assert bare.digest() == dataclasses.replace(bare, site_roots=("/x",)).digest()
 
+    @pytest.mark.parametrize(
+        "target_kind", [deprepair.TARGET_PROJECT_VENV, deprepair.TARGET_MANAGED]
+    )
     def test_with_a_real_venv_a_pth_added_after_confirming_makes_the_plan_stale(
-        self, tmp_path, monkeypatch
+        self, tmp_path, monkeypatch, target_kind
     ):
         """真 venv + 真事实探测：确认后往它的 site-packages 放一个指向别处目录的 `.pth`（包名版本表没变，`facts.digest()` 不变）。"""
         import subprocess
@@ -188,9 +192,20 @@ class TestExecutionTimeLayerCheck:
         monkeypatch.setattr(
             deprepair,
             "joint_target_for",
-            lambda p, s: (deprepair.TARGET_PROJECT_VENV, python, "x"),
+            lambda p, s: (target_kind, python, "x"),
         )
         monkeypatch.setattr(deprepair, "_refuse_if_pinned", lambda: None)
+        if target_kind == deprepair.TARGET_MANAGED:
+            # 运行解释器与受管环境的基础解释器不同。计划只读基础事实，执行前再完整复测。
+            monkeypatch.setattr(deprepair, "_base_python", sys.executable)
+            monkeypatch.setattr(deprepair, "_base_python_known", True)
+            seen = self._ran(monkeypatch)
+            unchanged = deprepair.create_joint_plan(project, "figure.py")
+            assert unchanged.install_facts_digest
+            assert deprepair.prepare(
+                unchanged.plan_id, confirmed_impact=unchanged.impact_digest
+            ) == {"ran": True}
+            assert len(seen) == 1
         plan = deprepair.create_joint_plan(project, "figure.py")
         before = depplan.target_facts(python, use_cache=False)
         # `getsitepackages()` 在 Windows 首项是 sys.prefix：真正的 site 目录取叫 site-packages 的那一项

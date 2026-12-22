@@ -18,7 +18,13 @@ import hashlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from tavotto.rendercore.svgcheck import SVGBudget, parse_svg, strip_matplotlib_doctype
+from tavotto.rendercore.svgcheck import (
+    SVGBudget,
+    SVGError,
+    parse_svg,
+    read_svg_bytes,
+    strip_matplotlib_doctype,
+)
 
 #: 盘点清单的最大条目数（防御性上限；svgcheck 的 20 万元素预算仍在解析层兜底）。
 MAX_INVENTORY_NODES = 5000
@@ -225,8 +231,8 @@ def build_node_index(root: ET.Element) -> dict[str, ET.Element]:
 def read_scene(path: Path) -> dict:
     """有界读取 + 盘点（`svgasset.read` 的只读纪律：每次服务都重校验）。"""
     budget = SVGBudget()
-    with open(path, "rb") as fh:
-        data = fh.read(budget.max_bytes + 1)
-    if len(data) > budget.max_bytes:
-        raise SceneError("svg_resource_limit", f"scene exceeds {budget.max_bytes} bytes")
+    try:
+        data = read_svg_bytes(path, budget)
+    except SVGError as exc:
+        raise SceneError(exc.code, f"scene exceeds {budget.max_bytes} bytes") from exc
     return scene_inventory(data)
