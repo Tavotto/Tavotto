@@ -302,6 +302,16 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   （规则只在桌面）。MCP 进程不装日志 handler，它自己的工具失败**不进** `app.log`。
 - 旧引擎没有 `diagreport`：两个参数不出现，`tavotto_health` 其余照常。
 
+## 宿主插件发给作者（`tavotto_feedback`，ADR 0248 第 11 期）
+
+看护用例：`tests/test_mcp_feedback_send.py`。冻结与发送在 `engine/agentsend`，发送仍走应用里那条链路。
+
+- **确认只认 MCP 服务端发起的 elicitation**（`Server._confirm_outbound`，发送函数唯一的调用处）。工具处理函数只冻结、不发送；
+  参数里没有任何一项能代替确认。弹不出框、超时、取消、拒绝、没勾选、宿主代答（含代答的「同意」）一律不发，回草稿。
+- **框里展示的就是发出去的**：先限长、清掉看不见的字符、脱敏，冻成一个对象，框与发送都只读它；正文放在框的最后。
+  每次调用重新冻结、重新弹框，没有可复用的确认令牌。
+- 期刊线索、审阅链接、回复审阅三个工具仍是各自原来的确认方式（不弹框），**不要**在文档里写成「所有外发都经确认框」。
+
 ## 任务绑定诊断（T04，`engine/taskdiag.py`、`GET /api/diagnostics/task`、bundle schema 5）
 
 诊断包回答「这台机器现在什么样」，采集时会探测解释器；用户在导出 / 准备 / 脚本运行失败的那个提示旁边要的是

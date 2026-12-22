@@ -50,6 +50,7 @@ GATES = frozenset(
         "journals",
         "fix_to_journal",
         "journal_report",
+        "feedback",
         "review_share",
         "review_feedback",
         "layout_annotate",
@@ -140,6 +141,7 @@ def _h(
 _T = "_tools"
 _HOST: tuple[ToolSpec, ...] = (
     _h("health", "project", "observe", _T),
+    _h("feedback", "project", "outward", "_feedback_tool", "feedback"),
     _h("open_figure", "figure", "observe", _T),
     _h("apply_overrides", "figure", "tavotto", _T),
     _h("normalize_figure", "figure", "tavotto", _T),

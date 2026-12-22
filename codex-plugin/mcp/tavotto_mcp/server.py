@@ -194,6 +194,69 @@ def _add_diagnostics_params(health: dict) -> None:
     )
 
 
+def _feedback_tool() -> dict:
+    """发给作者（ADR 0248 第 11 期）。参数里没有「确认」：确认只来自服务端弹的框。"""
+    return {
+        "name": "tavotto_feedback",
+        "title": "给作者发反馈",
+        "description": (
+            "用户要把意见或问题告诉 Tavotto 作者时用。调用后 Tavotto 弹框请用户本人过目，"
+            "同意才发送；不支持确认框就回草稿。body 写用户的意思，不要抄用户的数据、脚本或文件内容。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "body": {"type": "string", "description": "正文，至多 2000 字，原样展示并发送"},
+                "subject": {"type": "string"},
+                "reply_email": {"type": "string", "description": "用户自己给的回复邮箱，别猜"},
+            },
+            "required": ["body"],
+        },
+    }
+
+
+#: 没发送时给 Agent 的一句话（键 = `structuredContent.feedback.reason`）
+_FEEDBACK_REASONS = {
+    "not_confirmed": "还没有用户本人的确认。",
+    "no_confirmation_box": "这个宿主弹不出确认框。",
+    "declined": "用户没有同意。不要换个说法再弹一次。",
+    "cancelled": "确认框被关掉了。",
+    "unchecked": "用户没有勾选发送。",
+    "timeout": "确认框没有得到回应。",
+    "host_error": "宿主没能显示确认框。",
+    "auto_answered": "是宿主替用户作的答，不算用户同意。",
+    "disabled": "这台机器上关掉了「联系作者」。",
+}
+
+
+def _feedback_lines(out: dict) -> list[str]:
+    if out["sent"]:
+        ident = f"，编号 {out['id']}" if out.get("id") else ""
+        return [f"已发送{ident}。回复会出现在 Tavotto 应用的「我的来信」。"]
+    if out["reason"] == "sending":
+        return ["已确认，还在发送中；不要再发一次。结果看 Tavotto 应用的「我的来信」。"]
+    if out["reason"] == "send_failed":
+        head = f"发送没有成功（{out.get('code')}）。"
+    else:
+        head = "没有发送：" + _FEEDBACK_REASONS[out["reason"]]
+    lines = [head, "需要的话请用户在 Tavotto 应用的「联系作者」里发。草稿："]
+    if out.get("subject"):
+        lines.append(f"主题：{out['subject']}")
+    lines.append(out.get("body", ""))
+    return lines
+
+
+def _feedback_result(out: dict) -> dict:
+    return {
+        "content": _text(*_feedback_lines(out)),
+        "structuredContent": {"ok": True, "feedback": out},
+    }
+
+
+def _call_feedback(args: dict) -> dict:
+    return _feedback_result(bridge.feedback_prepare(args))
+
+
 def _tools() -> list[dict]:
     ui = widget.available()
     tools = [
@@ -737,6 +800,8 @@ def _tools() -> list[dict]:
         tools.append(_project_tool())
     if bridge.diagnostics_export_available():
         _add_diagnostics_params(tools[0])
+    if bridge.feedback_available():
+        tools.append(_feedback_tool())
     return tools
 
 
@@ -5252,6 +5317,7 @@ def _package_identity() -> dict:
 
 HANDLERS = {
     "tavotto_health": _call_health,
+    "tavotto_feedback": _call_feedback,
     "tavotto_open_figure": _call_open,
     "tavotto_apply_overrides": _call_apply,
     "tavotto_normalize_figure": _call_normalize,
@@ -5734,6 +5800,8 @@ class Server:
             result = self.dispatch(method, params)
             if method == "tools/call" and params.get("name") == "tavotto_data_propose":
                 result = self._ask_data_questions(params, result)
+            if method == "tools/call" and params.get("name") == "tavotto_feedback":
+                result = self._confirm_outbound(result)
             call_args = params.get("arguments")
             if (
                 method == "tools/call"
@@ -5813,6 +5881,70 @@ class Server:
                 # 用户在确认框里给的全部回答（累计）：Agent 之后重出备选时原样放进 answers
                 sc["user_answers"] = answers
         return result
+
+    def _confirm_outbound(self, result: dict) -> dict:
+        """发给作者之前问用户本人（ADR 0248 第 11 期）。**这是发送函数唯一的调用处。**
+
+        发的就是框里那一份（`take_pending_outbound` 取到的冻结对象）。弹不出框、超时、
+        取消、拒绝、没勾选、宿主代答：一律不发，原样回草稿。
+        """
+        pending = bridge.take_pending_outbound()
+        if pending is None:
+            return result
+        out = dict(result["structuredContent"]["feedback"])
+        refusal = self._ask_outbound(pending)
+        if refusal is not None:
+            out["reason"] = refusal
+            return _feedback_result(out)
+        outcome = bridge.outbound_send(pending)
+        out["sent"] = outcome["state"] == "sent"
+        out["reason"] = {"sent": None, "failed": "send_failed"}.get(outcome["state"], "sending")
+        for key in ("id", "code"):
+            if outcome.get(key):
+                out[key] = outcome[key]
+        return _feedback_result(out)
+
+    def _ask_outbound(self, pending) -> str | None:
+        """弹框。用户本人同意 → None；否则回不发送的原因。"""
+        if not bridge.client_supports_elicitation():
+            return "no_confirmation_box"
+        asked_at = _confirmation_clock()
+        response, transport_error = self._client_request(
+            "elicitation",
+            "elicitation/create",
+            {
+                "message": bridge.outbound_confirmation_text(pending),
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "send": {
+                            "type": "boolean",
+                            "title": "发送给 Tavotto 作者",
+                            "description": "核对过上方全部内容再勾选；不确定就保持关闭。",
+                            "default": False,
+                        },
+                    },
+                    "required": ["send"],
+                },
+            },
+            ELICITATION_REQUEST_TIMEOUT_S,
+        )
+        if transport_error:
+            return "timeout"
+        assert response is not None
+        body = response.get("result")
+        if self._response_error(response) or not isinstance(body, dict):
+            return "host_error"
+        # 同意也要过这一条：自动审查替用户点的「accept」不是用户同意
+        if _answered_without_a_person(body, _confirmation_clock() - asked_at):
+            return "auto_answered"
+        action = body.get("action")
+        if action != "accept":
+            return "declined" if action == "decline" else "cancelled"
+        content = body.get("content")
+        if not isinstance(content, dict) or content.get("send") is not True:
+            return "unchecked"
+        return None
 
     def _handle_notification(self, method: str) -> None:
         if method == "notifications/initialized":

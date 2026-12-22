@@ -489,11 +489,11 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     # 缺任一个（wheel 里排版模块导入不了）就如实不出现
     # `tavotto_project` 跟着 `bridge.project_overview_available()` 走（第 9 期）：`engine/projectoverview` 经就绪度 / 排版读取
     # 导入到 `packaging` 等依赖，不带依赖装的 wheel 里导入不了时如实不出现
-    data_on, fix_on, convert_on, versions_on, project_on = subprocess.run(
+    data_on, fix_on, convert_on, versions_on, project_on, feedback_on = subprocess.run(
         [
             str(py),
             "-c",
-            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_overview_available())",
+            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_overview_available(), bridge.feedback_available())",
         ],
         capture_output=True,
         text=True,
@@ -503,9 +503,8 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         check=True,
         timeout=120,
     ).stdout.split()
-    assert all(
-        v in ("True", "False") for v in (data_on, fix_on, convert_on, versions_on, project_on)
-    ), (data_on, fix_on, convert_on, versions_on, project_on)
+    gates = (data_on, fix_on, convert_on, versions_on, project_on, feedback_on)
+    assert all(v in ("True", "False") for v in gates), gates
     expected = set(mcp_server.HANDLERS) - (
         set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
     )
@@ -517,6 +516,8 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         expected.discard("tavotto_versions")
     if project_on != "True":
         expected.discard("tavotto_project")
+    if feedback_on != "True":
+        expected.discard("tavotto_feedback")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected
     # 项目包（第 10 期）是同一个工具的第二个 mode：`engine/projectpackage` 导入得了就在（它只依赖概览已经要的东西）
     if project_on == "True":

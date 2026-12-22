@@ -238,6 +238,7 @@ def test_tools_list_shape():
             "tavotto_convert",  # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎带 converthost 且开关开着就出现
             "tavotto_versions",  # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎带 versionhost 且排版读写能力齐全就出现
             "tavotto_project",  # 项目概览（ADR 0248 第 9 期）：引擎带 projectoverview 就出现
+            "tavotto_feedback",  # 发给作者（ADR 0248 第 11 期）：引擎带 agentsend 就出现
         ]
     )
     for t in tools:

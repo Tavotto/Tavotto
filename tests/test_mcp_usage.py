@@ -93,6 +93,7 @@ def test_tool_names_mirror_handlers_and_engine_enum():
             "tavotto_convert",  # ADR 0248 第 3 期：转成可编辑开放给宿主，同上
             "tavotto_versions",  # ADR 0248 第 4 期：版本时间线开放给宿主，同上，走 `other` 桶，不升同意版本
             "tavotto_project",  # ADR 0248 第 9 期：项目概览（只读），同上
+            "tavotto_feedback",  # ADR 0248 第 11 期：发给作者，同上
         }
     )
     assert set(tel.EVENTS["mcp_tool_call"]["tool"]["values"]) == set(usage.TOOLS) | {"other"}

@@ -2396,6 +2396,30 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "tavotto_feedback",
+   "title": "给作者发反馈",
+   "description": "用户要把意见或问题告诉 Tavotto 作者时用。调用后 Tavotto 弹框请用户本人过目，同意才发送；不支持确认框就回草稿。body 写用户的意思，不要抄用户的数据、脚本或文件内容。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "body": {
+      "type": "string",
+      "description": "正文，至多 2000 字，原样展示并发送"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "reply_email": {
+      "type": "string",
+      "description": "用户自己给的回复邮箱，别猜"
+     }
+    },
+    "required": [
+     "body"
+    ]
+   }
   }
  ]
 }

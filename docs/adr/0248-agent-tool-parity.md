@@ -153,3 +153,5 @@
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
 
 第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
+
+第 11 期第二步（2026-12-22）：`tavotto_feedback` 发文字反馈。只认服务端发起的确认框，拿不到用户本人的同意就不发（`engine/agentsend`）。

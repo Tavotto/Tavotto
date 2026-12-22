@@ -169,6 +169,7 @@ WRITE_OUTSIDE_ROOTS = "write_outside_roots"
 #: `_optional_engine()` 取；用到它们的路径先过能力协商（`_require_feature`），或在缺席时退回旧行为。
 #: `tests/test_mcp_compat.py` 钉住：可选集与必需集不相交、桥里取可选模块只有这一个入口。
 OPTIONAL_ENGINE_MODULES = (
+    "agentsend",
     "ai_data_gate",
     "ai_data_service",
     "capabilities",
@@ -10218,6 +10219,58 @@ def diagnostics_export(mode: object, project_path: object = None) -> dict:
             code="diagnostics_write_failed",
         ) from exc
     return out
+
+
+# ------------------------------- 发给作者（ADR 0248 第 11 期） ---------------------------------
+# 这里只冻结、不发送：发送函数只由 MCP 服务端在用户本人确认后调（`Server._confirm_outbound`）。
+# 工具参数里没有任何一项能代替那次确认。
+_PENDING_OUTBOUND: list = []
+
+
+def feedback_available() -> bool:
+    """`tavotto_feedback` 出现在 tools/list 的条件：引擎带 `agentsend`。"""
+    return _optional_engine("agentsend") is not None
+
+
+def _outbound_engine():
+    mod = _optional_engine("agentsend")
+    if mod is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里发反馈；请用户在 Tavotto 应用的「联系作者」里发。",
+            code="feedback_unavailable",
+        )
+    return mod
+
+
+def feedback_prepare(args: dict) -> dict:
+    """冻结一份待确认的反馈（零网络）。回给宿主的是草稿，状态固定为没有发送。"""
+    mod = _outbound_engine()
+    _PENDING_OUTBOUND.clear()
+    try:
+        out = mod.prepare_message(args.get("body"), args.get("subject"), args.get("reply_email"))
+    except mod.SendRefused as exc:
+        if exc.code == "send_disabled":
+            return {"sent": False, "reason": "disabled", "body": args.get("body") or ""}
+        raise BridgeError(
+            f"反馈没能备好（{exc.code}）：body 必填、至多 {mod.BODY_MAX} 字，subject 至多 "
+            f"{mod.SUBJECT_MAX} 字，reply_email 要是完整地址。",
+            code="bad_arguments",
+        ) from exc
+    _PENDING_OUTBOUND.append(out)
+    return {"sent": False, "reason": "not_confirmed", "subject": out.subject, "body": out.text}
+
+
+def take_pending_outbound():
+    """取走刚冻结的那一份（只取一次）：下一次调用不会拿到上一次的。"""
+    return _PENDING_OUTBOUND.pop() if _PENDING_OUTBOUND else None
+
+
+def outbound_confirmation_text(out) -> str:
+    return _outbound_engine().confirmation_text(out)
+
+
+def outbound_send(out) -> dict:
+    return _outbound_engine().send(out)
 
 
 def project_overview_available() -> bool:
