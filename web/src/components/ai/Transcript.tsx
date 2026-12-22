@@ -6,6 +6,7 @@ import { ThinkingOrb, type OrbForm } from '@/components/ui/ThinkingOrb'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { SwapText } from '@/components/ui/SwapText'
 import { t as translate } from '@/i18n'
+import enAi from '@/i18n/locales/en-US/ai.json'
 import { formatTime } from '@/i18n/format'
 import { connectionAgent, type AiConnection } from '@/lib/api'
 import { useConnectionCheck } from '@/hooks/useConnectionCheck'
@@ -13,11 +14,13 @@ import { actionForReason, reasonOfAgentError, type ConnAction } from '@/lib/conn
 import { splitNoticeText } from '@/lib/noticeText'
 import { cn } from '@/lib/utils'
 import { DATA_FIGURE_TASK, sessionAgentLabel, useAiStore, type AiSession } from '@/store/aiStore'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { currentConnection, requestCheckConnection, requestConnectAi } from '@/store/connectAiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Reveal } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { AttachmentBubble } from './AttachCards'
+import { ConfirmCardSlot } from './ConfirmCard'
 import { CopyAction } from './CopyAction'
 import { DiffView } from './DiffView'
 import { EditDependencyNotice } from './EditDependencyNotice'
@@ -223,7 +226,13 @@ export function Turn({
   useTranslation('ai')
   const caps = useAiStore((s) => s.caps)
   const running = session.status === 'running'
-  const groups = groupEntries(session.entries, session.finishedAt)
+  // 正停在确认卡上：清单收起、状态行说「等您确认」且不扫光（没有东西在跑）
+  const waiting = useAgentConfirmStore((s) => running && !!s.cards[session.id])
+  // 「取工具」那一步是内部动作，不给看
+  const groups = groupEntries(
+    session.entries.filter((e) => !(e.kind === 'action' && parseAction(e.text).raw === 'more_tools')),
+    session.finishedAt,
+  )
   const failed = failedStatus(session)
   const total = session.finishedAt != null ? session.finishedAt - session.startedAt : null
   let lastProcess = -1
@@ -281,7 +290,9 @@ export function Turn({
   const preview = session.task?.preview
   const previewY = preview?.y?.[0]
   // 任务清单（用户 2026-11-26）：改脚本那条路进行中画三步；改成功了留着「全部做完」（卡不缩短），没改 / 失败就不画
-  const steps = dataFigureTurn ? null : editSteps(session)
+  const steps = dataFigureTurn || waiting ? null : editSteps(session)
+  const status = waiting ? ai('confirm.waiting') : statusText(session)
+  const shimmer = running && !waiting
 
   return (
     // 新的一轮落位：淡入 + 4px 上浮 + 0.985 缩放，弹簧收尾（settle-in，宪法第十八节）
@@ -312,7 +323,7 @@ export function Turn({
           <ProcessGroup
             key={i}
             items={g.items}
-            live={running && i === groups.length - 1}
+            live={shimmer && i === groups.length - 1}
             // 失败的那一轮，最后一组过程自动展开：出错的多半就在那几步里
             defaultOpen={failed && i === lastProcess}
           />
@@ -457,6 +468,8 @@ export function Turn({
         </Notice>
       )}
 
+      {session.agent === 'builtin' && <ConfirmCardSlot session={session} />}
+
       {/* 状态行是唯一的「还活着」信号：进行中一道亮带扫过文字，完成即停（宪法第十八节）。
           换字原位换（第二十三节）：`data-ai-status` 跟着字走——用例与诊断认它。
           执行器与总耗时是这一行的前后缀，不进 SwapText */}
@@ -474,13 +487,13 @@ export function Turn({
         </span>
         {!steps && (
           <SwapText
-            text={statusText(session)}
-            textClassName={running ? 'text-shimmer' : 'text-ink-3'}
+            text={status}
+            textClassName={shimmer ? 'text-shimmer' : 'text-ink-3'}
             data-ai-status={session.status}
           />
         )}
         {total != null && !running && <span className="type-number shrink-0 text-ink-3">· {formatDuration(total)}</span>}
-        {running && session.stalledS != null && (
+        {shimmer && session.stalledS != null && (
           <span data-ai-stalled-actions className="ml-auto flex shrink-0 items-center gap-1">
             {onCancel && (
               <Button data-ai-stalled-cancel size="sm" onClick={() => onCancel(session)}>
@@ -598,16 +611,21 @@ function UserBubble({
  */
 const ACTION_MARK = /^([^\p{L}\p{N}\s])\s+(.*)$/su
 
-function parseAction(text: string): { Icon: IconComponent; verb: string; arg: string } {
+/** 按需取工具在过程行里的名字（`ai.toolName.*`）；没登记的工具照原样显示 */
+const NAMED_TOOLS = new Set(Object.keys(enAi.toolName))
+
+function parseAction(text: string): { Icon: IconComponent; verb: string; raw: string; arg: string } {
   const m = ACTION_MARK.exec(text)
-  if (m && m[1] === '$') return { Icon: Wrench, verb: ai('panel.stepRan'), arg: m[2] }
+  if (m && m[1] === '$') return { Icon: Wrench, verb: ai('panel.stepRan'), raw: '', arg: m[2] }
   if (m) {
     // 「<标记> 名字 目标」：名字是动词位，目标是参数；只有名字时参数为空
     const rest = m[2].trim()
     const sp = rest.indexOf(' ')
-    return { Icon: Pencil, verb: sp === -1 ? rest : rest.slice(0, sp), arg: sp === -1 ? '' : rest.slice(sp + 1) }
+    const raw = sp === -1 ? rest : rest.slice(0, sp)
+    const verb = NAMED_TOOLS.has(raw) ? ai(`toolName.${raw}`) : raw
+    return { Icon: Pencil, verb, raw, arg: sp === -1 ? '' : rest.slice(sp + 1) }
   }
-  return { Icon: Pencil, verb: '', arg: text }
+  return { Icon: Pencil, verb: '', raw: '', arg: text }
 }
 
 /** 一行字的摘要（进行中那一行原位替换用） */

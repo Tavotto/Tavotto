@@ -6962,6 +6962,37 @@ export interface AiRunRequest {
 /** 发送请求的等待上限：超时 = 「已发出、未收到确认」，不是失败（后端可能已经接受了） */
 export const AI_RUN_TIMEOUT_MS = 30_000
 
+/** 改图助手的确认卡（ADR 0248 §五）。`private`（变量值）只回给发起任务的页面 */
+export interface AiConfirmCard {
+  id: string
+  session: string
+  kind: 'share' | 'update' | 'reply' | 'env'
+  view: { title?: string; author?: string; body?: string; names?: string[] }
+  private?: Record<string, string>
+  figure?: { object_id: string; panel_id: string }
+  preview: boolean
+  needs_preview: boolean
+}
+
+const confirmPath = (sid: string, tail = '') => `/api/ai/confirm/${encodeURIComponent(sid)}${tail}`
+const confirmPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const fetchAiConfirm = (sid: string, pj: string | null) =>
+  jsonFetch<{ card: AiConfirmCard | null }>(confirmPath(sid), undefined, pj)
+export const renderAiConfirm = (sid: string, pj: string | null, body: { card_id: string; render: unknown; line: string }) =>
+  jsonFetch<{ ok: boolean }>(confirmPath(sid, '/render'), confirmPost(body), pj)
+export const answerAiConfirm = (
+  sid: string,
+  pj: string | null,
+  body: { card_id: string; answer: 'yes' | 'no'; render?: unknown },
+) => jsonFetch<{ ok: boolean }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
+export const aiConfirmPreviewUrl = (sid: string, cardId: string, pj: string | null) =>
+  apiUrlFor(confirmPath(sid, `/preview?card=${encodeURIComponent(cardId)}`), pj)
+
 /**
  * `pj`：会话**所属**的项目（#589）。发起、撤销、中止都钉在它上面，不跟着「此刻认领的项目」走——
  * 切项目之后还能摸到的旧会话按钮，请求也绝不发往新项目。
@@ -8089,6 +8120,15 @@ export type ServerEvent =
   | ({ kind: 'preparation.session'; session_id: string; config_revision: number } & ProjectScoped)
   /** AI 修复会话状态变了（新卡片 / 步骤 / 结束）：只是「重读」提示，不带内容；状态以 `GET /api/ai/fix/<fix_id>` 为准 */
   | ({ kind: 'ai.fix'; fix_id: string } & ProjectScoped)
+  /** 改图助手的确认卡出现 / 收起（`outcome` 只在收起时带）；事实以 `GET /api/ai/confirm/<sid>` 为准 */
+  | ({ kind: 'ai.confirm'; session: string; outcome?: string; cardKind?: string } & ProjectScoped)
+  /** 改图助手起草了一条期刊线索：打开反馈窗填好草稿，发不发由用户在窗里决定 */
+  | ({
+      kind: 'ai.journal_tip'
+      session: string
+      journal: Record<string, unknown>
+      body: string
+    } & ProjectScoped)
   /** 素材（PDF/PNG/JPG）变了：`ids` = 三类的并集，够用时不必再看细分 */
   | ({
       kind: 'assets.changed'
@@ -8228,6 +8268,8 @@ const EVENT_KINDS = [
   'export.progress',
   'ai.delta',
   'ai.task',
+  'ai.confirm',
+  'ai.journal_tip',
   'ai.stage',
   'ai.stalled',
   'ai.done',

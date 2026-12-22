@@ -1357,6 +1357,8 @@ class _Spec:
     renderer: Callable | None = field(default=None, repr=False, compare=False)
     #: 用户在「图文件与脚本当前输出不一致」的选择卡上选了「按脚本当前输出」的那一对（`planbaseline.pair_key`）；空 = 没选过
     accept: str = field(default="", compare=False)
+    #: 出图回调给的是一张已经定好的画面时，它的 sha256（改图助手的确认卡）：进指纹，重试绝不复用别的画面
+    frame: str = ""
 
     def fingerprint(self) -> str:
         blob = json.dumps(
@@ -1369,6 +1371,7 @@ class _Spec:
                 self.project,
                 self.render,
                 self.line,
+                *([self.frame] if self.frame else []),
             ],
             sort_keys=True,
             ensure_ascii=False,
@@ -1474,6 +1477,7 @@ def start_share(
     scope: Callable[[], AbstractContextManager] = nullcontext,
     project: str = "",
     renderer: Callable | None = None,
+    frame: str = "",
 ) -> dict:
     """**用户点了「生成链接」**：render → init → 直传 → complete。已在进行中 → 409。`scope`：后台线程里包住出图的上下文
     （`app.bound_project(ctx)`——线程里没有 request context，不绑定会落到默认项目）。"""
@@ -1492,6 +1496,7 @@ def start_share(
         line=line,
         scope=scope,
         renderer=renderer,
+        frame=frame,
         accept=_clean_accept(body.get("accept_source_differs")),
     )
     return _begin(spec)
@@ -1526,6 +1531,7 @@ def start_update(
     scope: Callable[[], AbstractContextManager] = nullcontext,
     project: str = "",
     renderer: Callable | None = None,
+    frame: str = "",
 ) -> dict:
     """**用户点了「更新到同一链接」**：版本 +1。"""
     if not isinstance(body, dict):
@@ -1561,6 +1567,7 @@ def start_update(
         line=line,
         scope=scope,
         renderer=renderer,
+        frame=frame,
         accept=_clean_accept(body.get("accept_source_differs")),
     )
     return _begin(spec)
@@ -1579,6 +1586,12 @@ def _begin(spec: _Spec) -> dict:
         )
         sess.thread.start()
     return {"ok": True}
+
+
+def current_session() -> "Session | None":
+    """此刻这一次分享（`start_*` 之后立刻取）：要等它结束的调用方拿着对象等，别按全局状态猜是不是自己那次。"""
+    with _LOCK:
+        return _SESSION
 
 
 def cancel() -> None:

@@ -1,7 +1,7 @@
 """内置 Agent 按需取的运行设置组（ADR 0248 §三 / §四，第 13 期 C）：出方案 → 写入 → 撤销。
 
-服务是 `engine/runsettings`（宿主 `tavotto_run_settings_*` 同一份）。与宿主不同的三处：只管本任务的脚本；环境变量**只出对照、
-不写**（`apply` 回 `confirmation_required`——确认卡接上之前不替用户改脚本的运行环境）；变量值一律只说「已设置」。
+服务是 `engine/runsettings`（宿主 `tavotto_run_settings_*` 同一份）。与宿主不同的三处：只管本任务的脚本；写环境变量**要用户在确认卡上点头**
+（卡上列名与值，回给模型的一律不带值；不支持删除变量）；变量值一律只说「已设置」。
 写入记的撤销记录按进程留着：下一条指令也能撤。
 """
 
@@ -19,11 +19,9 @@ _PLANS: dict[str, dict] = {}
 _UNDO: dict[str, dict] = {}
 _SET = "已设置"
 
-_NO_ENV_WRITE = (
-    "Environment variables are not written by this assistant, so nothing was written. Tell the user honestly: the "
-    "Tavotto app has no screen for editing a project's environment variables. Today they can be changed through the "
-    "Tavotto plugin in Codex or Claude Code (tavotto_run_settings_plan / apply). To write arguments or stdin here, "
-    "plan again without env_set / env_clear."
+_NO_ENV_CLEAR = (
+    "This assistant can set environment variables (the user confirms) but cannot remove them, so nothing was "
+    "written. The Tavotto plugin in Codex or Claude Code can (tavotto_run_settings_plan / apply)."
 )
 
 
@@ -105,11 +103,11 @@ def _plan(args: dict, ctx: od.Context):
             {"project": ctx.project, "script": ctx.script, "proposed": proposed},
         )
     if "env_set" in view["changes"]:
-        view["env_note"] = _NO_ENV_WRITE
+        view["env_note"] = "Applying this shows the user the values and asks them to confirm."
     return view
 
 
-def _apply(args: dict, ctx: od.Context):
+def _planned(args: dict, ctx: od.Context) -> dict:
     from .. import runsettings
 
     plan = _PLANS.get(args["echo_digest"])
@@ -117,21 +115,68 @@ def _apply(args: dict, ctx: od.Context):
         raise runsettings.RunSettingsError(
             "run_settings_plan_unknown", "No such plan; call run_settings_plan again."
         )
-    if "env_set" in plan["proposed"]:
-        raise runsettings.RunSettingsError("confirmation_required", _NO_ENV_WRITE)
+    return plan
+
+
+def _write(echo: str, plan: dict, ctx: od.Context) -> dict:
+    from .. import runsettings
+
     _writable(ctx)
     record = runsettings.apply(
-        ctx.project, ctx.script, plan["proposed"], args["echo_digest"], source="tavotto_agent"
+        ctx.project, ctx.script, plan["proposed"], echo, source="tavotto_agent"
     )
-    _PLANS.pop(args["echo_digest"], None)
+    _PLANS.pop(echo, None)
     token = "rs_" + uuid.uuid4().hex[:16]
     _keep(_UNDO, token, record)
     ctx.run_settings_written(token)
     return {
-        "applied": [k for k in ("argv", "stdin") if k in record],
+        "applied": [k for k in ("argv", "env", "stdin") if k in record],
         "undo_token": token,
         "note": "Takes effect the next time the script runs. Tell the user what changed and that you can undo it.",
     }
+
+
+def _apply(args: dict, ctx: od.Context):
+    """不带环境变量的写入（带环境变量的走下面的确认卡）。"""
+    from .. import runsettings
+
+    plan = _planned(args, ctx)
+    if "env_set" in plan["proposed"]:
+        raise runsettings.RunSettingsError(
+            "confirmation_required", "Environment variables need the user's confirmation."
+        )
+    return _write(args["echo_digest"], plan, ctx)
+
+
+def _env_card(args: dict, ctx: od.Context) -> od.Confirm | None:
+    """要写环境变量时给一张卡：变量名与值只上卡（值只给发起任务的页面），模型的回包里没有值。"""
+    from .. import agentconfirm, runsettings
+
+    echo = args["echo_digest"]
+    plan = _PLANS.get(echo)
+    if plan is None or "env_set" not in plan["proposed"]:
+        return None
+    if (plan["project"], plan["script"]) != (ctx.project, ctx.script):
+        return None
+    if set(plan["proposed"]) != {"env_set"}:
+        # 卡上只写变量：同一次写入里不许夹带卡上看不见的参数 / 标准输入
+        raise od.Refused(
+            "env_separately", "Plan environment variables on their own, without argv or stdin_text."
+        )
+    current = runsettings.state(ctx.project, ctx.script)["env"]["set"]
+    proposed = plan["proposed"]["env_set"]
+    if any(name not in proposed for name in current):
+        raise od.Refused("env_clear_unsupported", _NO_ENV_CLEAR)
+    changed = {k: v for k, v in proposed.items() if current.get(k) != v}
+    if not changed:
+        return None
+    card = agentconfirm.Card(kind="env", view={"names": sorted(changed)}, private=dict(changed))
+
+    def execute(_card) -> tuple:
+        # `apply` 自己按 echo_digest 复核：等待中设置变过就拒绝
+        return _wrap(lambda _args, context: _write(echo, plan, context))(args, ctx)[:3]
+
+    return od.Confirm(card, execute, "Nothing was changed.")
 
 
 def _undo(args: dict, ctx: od.Context):
@@ -163,7 +208,7 @@ def _can(context: object) -> bool:
     return isinstance(context, od.Context) and bool(context.script) and context.writable
 
 
-def _register(name: str, description: str, schema: dict, fn) -> None:
+def _register(name: str, description: str, schema: dict, fn, card=None) -> None:
     od.register(
         od.OnDemandTool(
             key=f"builtin:figure_edit:{name}",
@@ -172,6 +217,7 @@ def _register(name: str, description: str, schema: dict, fn) -> None:
             run=_wrap(fn),
             available=_can,
             needs_context=True,
+            card=card,
         )
     )
 
@@ -180,7 +226,7 @@ def register_all() -> None:
     _register(
         "run_settings_plan",
         "Compare new run settings of this script with the current ones; writes nothing. argv replaces the whole list; "
-        'stdin_text answers input() ("" clears). Env values are hidden and cannot be written here.',
+        'stdin_text answers input() ("" clears). Env values are hidden in replies; writing them asks the user.',
         {
             "type": "object",
             "properties": {
@@ -195,13 +241,14 @@ def register_all() -> None:
     )
     _register(
         "run_settings_apply",
-        "Write the planned arguments / stdin answers. Refused if the settings changed since the plan.",
+        "Write the planned arguments / stdin answers / env (env asks the user). Refused if the settings changed since the plan.",
         {
             "type": "object",
             "properties": {"echo_digest": {"type": "string"}},
             "required": ["echo_digest"],
         },
         _apply,
+        _env_card,
     )
     _register(
         "run_settings_undo",

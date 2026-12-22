@@ -145,19 +145,78 @@ def test_arguments_are_written_directly_and_can_be_undone_by_a_later_task(settin
     assert _argv(root) == []
 
 
-def test_environment_is_compared_but_never_written(settings):
+def test_environment_is_never_written_without_the_users_click(settings):
     ctx, root, _ = settings
     runenv.write(root, {"set": {"PROXY": "http://u:FakePw2@h"}, "path_prepend": [], "dll_dirs": []})
     agent = Agent(ctx, "run_settings")
-    plan = agent.call("run_settings_plan", env_set={"NEW": "FakeValue3"}, argv=["--n", "1"])
+    plan = agent.call("run_settings_plan", env_set={"NEW": "FakeValue3"})
     body = plan["json"]
     assert "FakePw2" not in plan["content"] and "FakeValue3" not in plan["content"]
     assert body["changes"]["env_set"]["current"] == {"PROXY": "已设置"}
-    assert "no screen" in body["env_note"]
     refused = agent.call("run_settings_apply", echo_digest=body["echo_digest"])
-    assert not refused["ok"] and refused["json"]["code"] == "confirmation_required"
+    assert not refused["ok"] and refused["code"] == "confirmation_required"
     assert runenv.for_project(root)["set"] == {"PROXY": "http://u:FakePw2@h"}
-    assert _argv(root) == []
+
+
+def _confirmed(agent, echo, answer):
+    """带确认回调发一次 apply：`answer(card)` 代替用户；回 `(回包, 卡)`。"""
+    seen = []
+
+    def confirm(request):
+        seen.append(request.card)
+        if not answer(request.card):
+            return False, "{}", "declined"
+        return request.execute(request.card)
+
+    msg = {"type": "tool_request", "id": "c1", "name": "run_settings_apply", "mode": "call"}
+    reply = od.handle(agent.session, {**msg, "args": {"echo_digest": echo}}, confirm=confirm)[0]
+    return reply, (seen[0] if seen else None)
+
+
+def test_the_env_card_shows_what_is_written_and_values_never_reach_the_model(settings):
+    ctx, root, _ = settings
+    runenv.write(root, {"set": {"KEEP": "1"}, "path_prepend": [], "dll_dirs": []})
+    agent = Agent(ctx, "run_settings")
+    plan = agent.call("run_settings_plan", env_set={"NEW": "FakeValue3"})["json"]
+
+    reply, card = _confirmed(agent, plan["echo_digest"], lambda _c: False)
+    assert not reply["ok"] and runenv.for_project(root)["set"] == {"KEEP": "1"}
+    assert card.kind == "env" and card.view == {"names": ["NEW"]}
+    assert card.private == {"NEW": "FakeValue3"}
+    assert "private" not in card.public(private=False)
+
+    reply, _ = _confirmed(agent, plan["echo_digest"], lambda _c: True)
+    assert reply["ok"], reply
+    assert "FakeValue3" not in reply["content"]
+    assert runenv.for_project(root)["set"] == {"KEEP": "1", "NEW": "FakeValue3"}
+
+
+def test_env_changed_while_waiting_is_not_written(settings):
+    ctx, root, _ = settings
+    agent = Agent(ctx, "run_settings")
+    plan = agent.call("run_settings_plan", env_set={"NEW": "v"})["json"]
+
+    def meanwhile(_card):
+        runenv.write(root, {"set": {"OTHER": "x"}, "path_prepend": [], "dll_dirs": []})
+        return True
+
+    reply, _ = _confirmed(agent, plan["echo_digest"], meanwhile)
+    assert not reply["ok"] and "run_settings_changed" in reply["content"]
+    assert runenv.for_project(root)["set"] == {"OTHER": "x"}
+
+
+def test_an_env_card_never_carries_unseen_argv_or_removals(settings):
+    ctx, root, _ = settings
+    runenv.write(root, {"set": {"KEEP": "1"}, "path_prepend": [], "dll_dirs": []})
+    agent = Agent(ctx, "run_settings")
+    for extra, code in (
+        ({"env_set": {"A": "1"}, "argv": ["--n", "1"]}, "env_separately"),
+        ({"env_clear": ["KEEP"]}, "env_clear_unsupported"),
+    ):
+        plan = agent.call("run_settings_plan", **extra)["json"]
+        reply, card = _confirmed(agent, plan["echo_digest"], lambda _c: True)
+        assert card is None and reply["code"] == code, extra
+    assert runenv.for_project(root)["set"] == {"KEEP": "1"} and _argv(root) == []
 
 
 def test_stale_baseline_and_outside_paths_are_refused(settings):

@@ -59,6 +59,7 @@ from werkzeug.wsgi import LimitedStream
 
 from . import __version__, pdfbackend, richtext, tiffprobe
 from .engine import (
+    agentconfirm as engine_agentconfirm,
     ai_attachments as engine_ai_attachments,
     ai_bridge as engine_ai,
     ai_catalog as engine_ai_catalog,
@@ -11417,6 +11418,8 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
 
 
 engine_reviewshare.set_renderer(_review_render)
+#: 确认卡出图一次一张：两个标签页同时交出图描述时，先到的那张定下来
+_CONFIRM_RENDER_LOCK = threading.Lock()
 
 
 def _review_scope():
@@ -26485,6 +26488,8 @@ def _ai_run_impl():
             task_hooks=_ai_task_hooks(ctx, info["script"], info["entry"], selection),
             # 用户附的参考图（ADR 0175）：只是暂存 id，图片本身早已经由 `/api/ai/attachments` 上传；不附图时恒为空
             attachments=engine_ai_attachments.valid_ids(body.get("attachments")),
+            # 本任务的确认卡只认这个页面登录回答（ADR 0008 修订）
+            card_owner=_card_login(),
         )
     except engine_ai.DuplicateRequest as dup:
         # 同一条请求已经登记过：返回既有会话，不 spawn、不重复记遥测
@@ -28133,6 +28138,105 @@ def api_ai_cancel(sid):
     持有它的另一个服务进程执行（≤ 数秒，终态以会话详情的 `final` 为准）。`ok:false` 带 `reason`（#1113）。"""
     project = str(require_project().resolve())
     return jsonify(engine_ai.cancel_detailed(sid, project))
+
+
+# ---- 改图助手的确认卡（ADR 0248 §五）---------------------------------------
+# 卡在 `engine/agentconfirm` 里冻结并等待；这里只做读取、给分享卡出画面、记下用户的回答。回答与出图只认发起任务的页面登录。
+def _confirm_error(code: str, status: int):
+    resp = jsonify({"ok": False, "error": code, "code": code, "params": {}})
+    resp.status_code = status
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _confirm_card(sid: str, card_id: object):
+    """当前项目里这个任务正在等的那张卡；别的项目的、过期的、对不上号的一律当没有。"""
+    card = engine_agentconfirm.current(sid)
+    if (
+        card is None
+        or card.project != current_ctx().id
+        or (card_id is not None and card.id != card_id)
+    ):
+        return None
+    return card
+
+
+@app.get("/api/ai/confirm/<sid>")
+def api_ai_confirm(sid):
+    card = _confirm_card(sid, None)
+    login = _card_login()
+    mine = card is not None and login is not None and login == card.owner
+    return _review_json({"card": card.public(private=mine) if card else None})
+
+
+@app.get("/api/ai/confirm/<sid>/preview")
+def api_ai_confirm_preview(sid):
+    card = _confirm_card(sid, request.args.get("card"))
+    if card is None or card.preview is None:
+        abort(404)
+    return Response(card.preview, mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ai/confirm/<sid>/render")
+def api_ai_confirm_render(sid):
+    """分享卡的画面：界面按此刻的画布给出图描述，引擎出一次图冻结在卡上——之后显示的与发出去的都是这一张。"""
+    body = _review_body()
+    card = _confirm_card(sid, body.get("card_id"))
+    if card is None or not card.needs_preview:
+        return _confirm_error("ai_confirm_gone", 404)
+    if not _card_answer_allowed(card.owner, refusal=False):
+        return _confirm_error("ai_confirm_other_page", 403)
+    render = body.get("render")
+    seg = render.get("original") if isinstance(render, dict) else None
+    if not isinstance(seg, dict) or seg.get("figure_id") != card.figure.get("panel_id"):
+        engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "figure_not_on_canvas")
+        return _review_json({"ok": False})
+    render = {"original": seg}
+    with _CONFIRM_RENDER_LOCK:
+        if card.preview is None:
+            try:
+                rendered = _review_render(
+                    card.figure["target"], render, engine_reviewshare.LONG_EDGE_PX
+                )
+            except engine_reviewshare.SourceDiffers:
+                engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "source_differs")
+                return _review_json({"ok": False})
+            except Exception as exc:  # noqa: BLE001 —— 出不来就收卡；异常文本里可能有路径，只记类型
+                LOG.warning("确认卡出图失败 类型=%s", type(exc).__name__)
+                engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "render_failed")
+                return _review_json({"ok": False})
+            card.frozen = (rendered, render)
+            card.digest = engine_reviewshare.render_digest(render)
+            card.line = engine_reviewshare.requested_line(body.get("line"))
+            card.preview = rendered.png
+    return _review_json({"ok": True})
+
+
+@app.post("/api/ai/confirm/<sid>/answer")
+def api_ai_confirm_answer(sid):
+    body = _review_body()
+    card = _confirm_card(sid, body.get("card_id"))
+    answer = body.get("answer")
+    if card is None:
+        return _confirm_error("ai_confirm_gone", 404)
+    if answer not in ("yes", "no"):
+        return _confirm_error("ai_confirm_bad_answer", 400)
+    if not _card_answer_allowed(card.owner, refusal=answer == "no"):
+        return _confirm_error("ai_confirm_other_page", 403)
+    if answer == "no":
+        engine_agentconfirm.finish(card, engine_agentconfirm.DECLINED)
+    elif card.needs_preview and card.preview is None:
+        return _confirm_error("ai_confirm_not_ready", 409)
+    elif card.needs_preview and (
+        not isinstance(body.get("render"), dict)
+        or engine_reviewshare.render_digest({"original": body["render"].get("original")})
+        != card.digest
+    ):
+        # 画布在卡出来之后改过：不发
+        engine_agentconfirm.finish(card, engine_agentconfirm.CHANGED)
+    else:
+        engine_agentconfirm.finish(card, engine_agentconfirm.APPROVED)
+    return _review_json({"ok": True})
 
 
 # ------------------------- 布局的保存 / 读取 -------------------------------

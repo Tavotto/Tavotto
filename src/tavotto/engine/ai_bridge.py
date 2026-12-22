@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import difflib
+import functools
 import hashlib
 import json
 import logging
@@ -34,6 +35,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import (
+    agentconfirm,
     ai_agents,
     ai_attachments,
     ai_connections,
@@ -143,12 +145,44 @@ def _finish_on_demand(sess: dict, on_changed, script: str) -> None:
 _SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports")
 
 
+def _confirm_card(sess: dict, emit, card_request) -> tuple:
+    """挂出确认卡、等用户点；同意了才执行。超时 / 拒绝 / 取消 / 内容变了一律不执行（回给模型的话写明什么都没发生）。"""
+    card, sid = card_request.card, sess["id"]
+    card.session, card.owner = sid, sess["card_owner"]
+    card.project = sess.get("card_project", "")
+    proc = sess["proc"]
+    outcome = agentconfirm.ask(
+        card,
+        alive=lambda: sess["status"] == "running" and proc.poll() is None,
+        # 事件只是「再读一次」的提示；收起时带上结局，界面据此写「没有等到确认」
+        notify=lambda _card: emit(
+            "ai.confirm",
+            {
+                "session": sid,
+                "cardKind": card.kind,
+                **({"outcome": card.outcome} if card.done.is_set() else {}),
+            },
+        ),
+    )
+    if outcome == agentconfirm.APPROVED:
+        return card_request.execute(card)
+    nothing = card_request.nothing
+    said = {
+        agentconfirm.DECLINED: f"The user declined. {nothing}",
+        agentconfirm.EXPIRED: f"No confirmation was given. {nothing}",
+        agentconfirm.CHANGED: f"The content changed while waiting. {nothing}",
+        agentconfirm.FAILED: f"The card could not be prepared ({card.failure}). {nothing}",
+    }.get(outcome, f"The task was cancelled. {nothing}")
+    return False, json.dumps({"code": outcome, "error": said}), outcome
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
     """**终态字段的唯一写入点**：`SESSION_TERMINAL_FIELDS` 里的那一组同时落到内存会话和历史库，再置 `final`。
     `get()` 优先返回内存会话、重启后的合并路径整体以历史库为准——两边分叉（比如异常分支只把 error 写进历史库）会让对账拿到
     `final: true` 但没有 error 的快照，恢复后的失败提示就是空白的。清单只有一份：这里按它写、`get()` 按它读。"""
+    agentconfirm.forget(str(sess.get("id") or ""))
     od_context = sess.pop("od_context", None)
     if od_context is not None:
         try:
@@ -1915,6 +1949,7 @@ def run(
     plan_only: bool = False,
     plan_start: bytes | None = None,
     attachment_files: list[Path] | None = None,
+    card_owner: str | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id（编排见 `_run`）。
 
@@ -1951,6 +1986,7 @@ def run(
             plan_only=plan_only,
             plan_start=plan_start,
             attachment_files=attachment_files,
+            card_owner=card_owner,
             hosted=lease,
         )
     except BaseException:
@@ -1978,6 +2014,7 @@ def _run(
     plan_start: bytes | None = None,
     attachment_files: list[Path] | None = None,
     hosted: hosted_ai.Lease | None = None,
+    card_owner: str | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id。
 
@@ -2315,6 +2352,9 @@ def _run(
             figure=dict((context or {}).get("figure") or {}),
             retire=(task_hooks or {}).get("retire"),
         )
+        od_context.stem = str((context or {}).get("stem") or "")
+        if on_event is not None:
+            od_context.ui = lambda event, data: on_event(event, {"session": sid, **data})
         if attachment_count and convert is None:
             # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
             folder = (
@@ -2480,6 +2520,9 @@ def _run(
             "proc": proc,
             #: 按需取工具的上下文（量子图的临时 worker / 目录在它里面；`_finish_session` 收掉）
             "od_context": od_context,
+            #: 谁能回答本任务的确认卡（发起任务的页面登录，`app._card_login`）；None = 这条路不出卡
+            "card_owner": card_owner,
+            "card_project": od_context.project_id,
             #: 观察到进程（连同进程组）确实退出之后才置位；之前 `script_busy` 一律算忙
             "exited": threading.Event(),
             "started": time.time(),
@@ -2563,8 +2606,18 @@ def _run(
 
     def _answer_tool_request(msg: dict, run_span) -> None:
         """内置执行器的 `tool_request`（ADR 0248 §四）：按目录与档位判断能不能给，写回一行 `tool_reply`。
-        对外 / 写用户环境档的动作要确认卡；确认卡随第 13 期的助手面板接上，今天 `confirm=None` = 一律不执行。"""
-        reply, facts = agenttools_ondemand.handle(od_state["session"], msg, confirm=None)
+        对外 / 写用户环境档的动作要确认卡（`_confirm`）；没有页面登录可认的任务、只读任务 = 一律不执行。"""
+        before = agentconfirm.waited(sid)
+        reply, facts = agenttools_ondemand.handle(
+            od_state["session"],
+            msg,
+            confirm=None
+            if plan_only or sess["card_owner"] is None
+            else functools.partial(_confirm_card, sess, emit),
+        )
+        waited = agentconfirm.waited(sid) - before
+        if waited > 0:
+            reply["waited_s"] = round(waited, 1)  # 执行器据此把等待从自己的时限里扣掉
         trace_attrs = {
             k: v for k, v in (("tool", facts["tool"]), ("tool_group", facts["group"])) if v
         }
@@ -2658,16 +2711,28 @@ def _run(
         def expire():
             # A silent process (or one holding a partial line) never reaches a
             # timeout check inside the stdout iterator. Watch independently.
-            if not complete.is_set() and sess["proc"] is proc and sess["status"] == "running":
-                sess["status"] = "timeout"
-                _terminate(sess)
+            if complete.is_set() or sess["proc"] is not proc or sess["status"] != "running":
+                return
+            # 等用户确认的时间不算任务时限（卡自己另有上限）
+            left = limit_s + agentconfirm.waited(sid) - (time.time() - sess["started"])
+            if agentconfirm.waiting(sid) or left > 0.5:
+                _arm(max(left, 1.0))
+                return
+            sess["status"] = "timeout"
+            _terminate(sess)
+
+        def _arm(seconds: float) -> None:
+            timers[:] = [threading.Timer(seconds, expire)]
+            timers[0].daemon = True
+            timers[0].start()
 
         # 转换任务按源脚本规模放宽（`ai_convert.convert_timeout_s`，envelope_for 写进候选）；其它任务仍是基线
         limit_s = TIMEOUT_S + int(getattr(cand, "extras", {}).get("timeout_extra_s") or 0)
-        timer = threading.Timer(max(0.0, limit_s - (time.time() - sess["started"])), expire)
-        timer.daemon = True
-        timer.start()
-        silence = _SilenceWatch(sid, emit, complete)
+        timers: list[threading.Timer] = []
+        _arm(max(0.0, limit_s - (time.time() - sess["started"])))
+        silence = _SilenceWatch(
+            sid, emit, complete, clock=lambda: time.monotonic() - agentconfirm.waited(sid)
+        )
         silence.start()
         try:
             for line in proc.stdout:
@@ -2724,7 +2789,7 @@ def _run(
                 _siwc_after_runner_error(endpoint, st["runner_error"])
         finally:
             complete.set()
-            timer.cancel()
+            timers[0].cancel()
             log_state["log"].close()
             if agent != ai_agents.BUILTIN_ID and proc.returncode:
                 try:
@@ -3694,6 +3759,8 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "trace",
         "spend",
         "od_context",
+        "card_owner",
+        "card_project",
         "finishing",
         "cli_runs",
         "cli_live",

@@ -15,7 +15,9 @@ import { markExportedWhileUnsaved } from '@/components/ai/exportNotes'
 import { hintAiRev, setAiRenameRebinder, setAiSettledNotifier, useAiStore, type DonePayload } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
 import { parseRenames } from '@/lib/overrideIdentity'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { useAiFixStore } from '@/store/aiFixStore'
+import { openAssistantJournalTip } from '@/lib/assistantJournalTip'
 import { useDepRepairStore } from '@/store/depRepairStore'
 import { usePackageStore } from '@/store/packageStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -296,6 +298,15 @@ export function handleServerEvent(ev: ServerEvent) {
       useAiStore.getState().appendDelta(ev.session, ev.kindOf ?? 'message', ev.text, ev.client_request_id)
       break
 
+    case 'ai.confirm':
+      // 改图助手的确认卡出现 / 收起：只是「重读」提示，事实以 GET 为准
+      useAgentConfirmStore.getState().onHint(ev.session, ev.pj ?? currentProjectId(), ev.outcome, ev.cardKind)
+      break
+
+    case 'ai.journal_tip':
+      void openAssistantJournalTip(ev.journal, ev.body)
+      break
+
     case 'ai.task':
       // 阶段提示（「正在自动修正」）；不是本标签页持有的会话就什么都不做
       useAiStore.getState().setTaskPhase(ev.session, ev.phase, ev.task_type)
@@ -461,6 +472,7 @@ export function useServerEvents() {
         reconcileInstalls()
         // 后端仍在跑的 AI 会话接回来；断线期间结束的收尾（`ai.done` 没收到）
         void useAiStore.getState().restoreRunning()
+        useAgentConfirmStore.getState().refreshAll()
       }),
     [],
   )
