@@ -520,6 +520,9 @@ interface UiState extends Persisted {
    * 这段时间里新图被选中不触发「回到属性页」，用户接着在对话里说改图的话。`ms` = 从现在起多久；0 = 立刻结束。只在此刻停在助手页时生效
    */
   holdAssistant: (ms: number) => void
+  /** 助手输入框里有没有还没发出的话（只在内存里，助手面板写、卸载即清）：有的话选中对象不把它切走 */
+  assistantDraft: boolean
+  setAssistantDraft: (on: boolean) => void
   /** 选择清空：未钉住的属性栏不再占位 */
   autoHideProperties: () => void
   setCanvasPref: (patch: Partial<Persisted>) => void
@@ -766,26 +769,30 @@ export const useUiStore = create<UiState>((set, get) => ({
     prefOpen.right = get().rightOpen
     persist(get())
   },
+  assistantDraft: false,
+  setAssistantDraft: (assistantDraft) => set({ assistantDraft }),
   holdAssistant: (ms) => {
     assistantHoldUntil = ms > 0 ? performance.now() + ms : 0
   },
   autoShowProperties: (opts) => {
     const s = get()
     if (s.rightOpen && s.rightTab === 'assistant' && performance.now() < assistantHoldUntil) return
+    // 话打到一半去点图上的东西（多半是为了看清要改哪个）：留在助手页。抽屉让位照旧
+    const keepAssistant = s.rightOpen && s.rightTab === 'assistant' && s.assistantDraft
     // 指针还在素材抽屉里（正从里面连着加图 / 拖图）：抽屉不收。互斥断点上开右栏本身就会收左栏，
     // 所以那里整个推迟；宽屏只是不让位。指针离开抽屉后调用方再不带 holdAssets 调一次
     if (opts?.holdAssets && s.leftOpen && s.leftTab === 'assets') {
       if (exclusive(s)) return
-      set({ rightOpen: true, rightTab: 'properties' })
+      set({ rightOpen: true, rightTab: keepAssistant ? 'assistant' : 'properties' })
       prefOpen.right = true
       persist(get())
       return
     }
-    // 选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
+    // 选中对象时回到属性页（输入框里有草稿时除外，见上）：属性属于「当前选中的对象」，助手属于独立
     // 工作流——用户点了一个对象却对着助手页，是上下文错位（重构前的
     // 「停在助手时不抢」正是这么表现的）。助手会话状态在 aiStore 里，
     // 切走不丢，运行中在助手入口上有状态点。
-    const patch: Partial<UiState> = { rightOpen: true, rightTab: 'properties' }
+    const patch: Partial<UiState> = { rightOpen: true, rightTab: keepAssistant ? 'assistant' : 'properties' }
     // 素材抽屉是「进去挑一次」的模式；未钉住就让位给属性。判据只求值一次，
     // 下面写偏好时直接复用——写两遍的话两份迟早分叉，而分叉的表现是
     // 「关掉的抽屉过一会儿自己回来了」。

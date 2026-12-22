@@ -716,6 +716,11 @@ function AssistantPanelBody() {
   const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: (said?: string) => void }>({ send: async () => {}, sendData: () => {} })
   const named = useMemo(() => (dataEntry && !dmode ? namedDataFiles(composerText, dataPaths) : []), [dataEntry, dmode, composerText, dataPaths])
   const hasText = !!composerText.trim()
+  const setAssistantDraft = useUiStore((s) => s.setAssistantDraft)
+  useEffect(() => {
+    setAssistantDraft(hasText)
+    return () => setAssistantDraft(false)
+  }, [hasText, setAssistantDraft])
   // 改当前的此刻发得出去：发不出去时说不清的也不必问模型（只剩从数据出图一处能去）；从数据出图忙着时反过来
   const editReady = cmode ? !noAgent && !arrangeBusy && !!canvasTarget : vmode ? !noAgent && !planBusy : canSend && !tooLarge
   // 附了参考图 / 文件：那是给改图的，说不清时按改当前的

@@ -1116,6 +1116,18 @@ describe('同步状态机：单一 reconcile + 写入版本（#1098）', () => {
       expect(aiRun).not.toHaveBeenCalled()
     })
 
+    it('输入框有字 → 告诉右栏别切走；清空 / 卸载即撤', async () => {
+      await mount()
+      expect(useUiStore.getState().assistantDraft).toBe(false)
+      await typeText('把线条加粗一点')
+      expect(useUiStore.getState().assistantDraft).toBe(true)
+      await typeText('   ')
+      expect(useUiStore.getState().assistantDraft).toBe(false)
+      await typeText('图例挪到右上')
+      await unmount()
+      expect(useUiStore.getState().assistantDraft).toBe(false)
+    })
+
     // 来源逐个入口验（行为，不数源码）：输入框的两个触发（发送钮 / 回车、⌘↵）都取草稿快照、账本记草稿戳；
     // 历史会话的两个触发（气泡「重新发送」/ 失败会话的「重试」）都不碰草稿、账本不带戳。
     it.each([
