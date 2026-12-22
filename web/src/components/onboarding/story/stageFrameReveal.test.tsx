@@ -133,3 +133,41 @@ describe.each([
     expect(Number(win.dataset.revealMs)).toBeGreaterThanOrEqual(SWAP_MAX_MS)
   })
 })
+
+/** 舞台页比用户晚报 READY：用户已经在出图站点了「继续」进到精修站，这时才报到（慢机器、引擎压慢的真实顺序） */
+describe.each([
+  ['减少动态效果', true],
+  ['普通动态', false],
+])('首次就绪晚于换组（%s）', (_, reduced) => {
+  beforeEach(() => reduce(reduced))
+  const lateReady = () => {
+    render('B', 'figure')
+    wait(50)
+    render('C', 'refine')
+    wait(50)
+    fromStage({ type: STAGE_READY })
+  }
+
+  it('舞台刚报 ready、这一刻还没落定：不露出（按真实可见性判：内联不透明度与 data-ready 都看）；落定后才露出', () => {
+    lateReady()
+    wait(500)
+    expect(hidden()).toBe(true)
+    fromStage({ type: STAGE_SETTLED, moment: 'B' }) // 上一刻的落定不算数
+    wait(500)
+    expect(hidden()).toBe(true)
+    fromStage({ type: STAGE_SETTLED, moment: 'C' })
+    wait(45)
+    expect(hidden()).toBe(false)
+    const win = host.querySelector<HTMLElement>('[data-story-window]')!
+    expect(win.dataset.revealBy).toBe('settled')
+  })
+
+  it('舞台一直不落定：到 SWAP_MAX_MS 兜底露出，data-reveal-by=cap', () => {
+    lateReady()
+    wait(SWAP_MAX_MS - 10)
+    expect(hidden()).toBe(true)
+    wait(200)
+    expect(hidden()).toBe(false)
+    expect(host.querySelector<HTMLElement>('[data-story-window]')!.dataset.revealBy).toBe('cap')
+  })
+})

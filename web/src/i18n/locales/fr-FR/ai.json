@@ -1181,7 +1181,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",
-      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes" }
+      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes" },
+      "vision": {
+        "normal": "Vision typique",
+        "deutan": "Deutéranomalie",
+        "protan": "Protanomalie",
+        "gray": "Impression en niveaux de gris",
+        "pair": "{{a}} et {{b}}",
+        "sep": " ; ",
+        "hint": "Difficiles à distinguer : {{pairs}}"
+      },
+      "fit": {
+        "now": "Actuel",
+        "single": "Une colonne",
+        "double": "Deux colonnes",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Actuel {{pt}} pt",
+        "shrunk": "{{col}} : {{pt}} pt",
+        "grown": "{{col}} : {{pt}} pt",
+        "limit": "Minimum {{pt}} pt",
+        "source": "Le texte d’exemple est affiché à une taille approximative à l’écran ; les largeurs de colonne viennent de la norme de publication actuelle.",
+        "sourceJournal": "Le texte d’exemple est affiché à une taille approximative à l’écran ; les largeurs de colonne viennent de {{name}}."
+      },
+      "journals": {
+        "unset": "Non précisé",
+        "source": "Issu de la bibliothèque de normes de revues de Tavotto.",
+        "rows": {
+          "single_mm": "Une colonne",
+          "double_mm": "Deux colonnes",
+          "min_font_pt": "Taille de police minimale",
+          "fonts": "Polices",
+          "min_dpi": "Résolution matricielle"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "Le fichier de la figure diffère de la sortie du script",
