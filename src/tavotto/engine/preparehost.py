@@ -330,10 +330,14 @@ def _submit(s: _Session, content: str) -> dict:
         return _ready(s)
 
 
+def _left(s: _Session) -> int:
+    """还能交几次：墙钟用完 = 0（与 `_submit` 的拒绝同一判据）。"""
+    return max(0, MAX_SUBMISSIONS - s.submissions) if s.wall_used < WALL_S else 0
+
+
 def _needs_fix(s: _Session, message: str) -> dict:
     found = re.match(r"(?:check failed \((\w+)\)|(\w+):)", message)
     reason = (found.group(1) or found.group(2)) if found else "check_failed"
-    left = MAX_SUBMISSIONS - s.submissions if s.wall_used < WALL_S else 0
     return {
         "ok": False,
         "code": CODE_NEEDS_FIX,
@@ -341,7 +345,7 @@ def _needs_fix(s: _Session, message: str) -> dict:
         "prepare_id": s.sid,
         "reason": reason,
         "report_text": message,
-        "submissions_left": left,
+        "submissions_left": _left(s),
         #: 之前通过的那一版还在，仍可 adopt
         "previous_result_kept": s.ready is not None,
     }
@@ -369,7 +373,7 @@ def _ready(s: _Session) -> dict:
         "status": STATUS_READY,
         "prepare_id": s.sid,
         "table": _table_view(s.ready),
-        "submissions_left": MAX_SUBMISSIONS - s.submissions,
+        "submissions_left": _left(s),
     }
 
 
@@ -384,7 +388,7 @@ def status(*, project_root: str | os.PathLike, prepare_id: object) -> dict:
             "ok": True,
             "status": STATUS_NEEDS_FIX if s.submissions else STATUS_AWAITING,
             "prepare_id": s.sid,
-            "submissions_left": MAX_SUBMISSIONS - s.submissions,
+            "submissions_left": _left(s),
         }
 
 

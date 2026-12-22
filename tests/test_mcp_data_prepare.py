@@ -78,7 +78,9 @@ def test_full_flow_start_continue_adopt_through_the_mcp_entry(proj):
     assert bad["status"] == "needs_fix" and bad["next"]["args"]["mode"] == "continue"
     good = _prep(mode="continue", prepare_id=sid, content=GOOD)
     body = _body(good)
-    assert body["status"] == "ready" and body["next"]["action"] == "ask_user", good
+    # 通过后只问一次：先出采用预览（只看不写），由预览那句定稿问句问用户
+    assert body["status"] == "ready" and body["next"]["tool"] == "tavotto_data_prepare", good
+    assert body["next"]["args"] == {"mode": "adopt", "prepare_id": body["prepare_id"]}
     preview = _body(_prep(mode="adopt", prepare_id=sid))
     assert preview["status"] == "needs_confirmation" and _tree(proj) == before
     done = _body(_prep(mode="adopt", prepare_id=sid, explicit_confirm=True))

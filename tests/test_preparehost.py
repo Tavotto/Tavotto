@@ -161,6 +161,14 @@ def test_submissions_are_bounded(proj):
     assert _code(lambda: _cont(proj, sid, GOOD)) == "prepare_attempts_exhausted"
 
 
+def test_status_reports_no_submissions_left_once_the_time_budget_is_spent(proj):
+    sid = _start(proj, content=GOOD)["prepare_id"]
+    preparehost._OPEN[sid].wall_used = preparehost.WALL_S
+    out = preparehost.status(project_root=proj, prepare_id=sid)
+    assert out["status"] == "ready" and out["submissions_left"] == 0
+    assert _code(lambda: _cont(proj, sid, GOOD)) == "prepare_attempts_exhausted"
+
+
 @pytest.mark.parametrize(
     "content", ["", "   \n", "#" * (preparehost.SCRIPT_MAX_BYTES + 1), "\ud800"]
 )

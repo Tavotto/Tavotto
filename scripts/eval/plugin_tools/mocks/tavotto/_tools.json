@@ -2278,7 +2278,7 @@
   {
    "name": "tavotto_data_prepare",
    "title": "整理数据（脚本 → 整齐的表）",
-   "description": "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。开始前告诉用户：读到的数据会交给你在用的 AI。",
+   "description": "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」",
    "inputSchema": {
     "type": "object",
     "properties": {

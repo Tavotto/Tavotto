@@ -1278,7 +1278,7 @@ def _data_prepare_tool() -> dict:
             "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。"
             "start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。"
             "adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。"
-            "开始前告诉用户：读到的数据会交给你在用的 AI。"
+            "开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」"
         ),
         "inputSchema": {
             "type": "object",
@@ -4093,25 +4093,22 @@ def _prepare_next(out: dict, args: dict) -> dict | None:
                 "按 report_text 改好整份脚本，带同一个 prepare_id 再调 mode=continue。",
             )
         if out.get("previous_result_kept"):
-            return nextstep.ask_user(
-                "提交次数用完了，之前通过的那一版还在：要用那一版，还是放弃？",
-                ["用之前那一版", "放弃"],
+            return nextstep.tool_step(
+                "tavotto_data_prepare",
+                {"mode": "adopt", "prepare_id": sid},
+                "次数或时间用完了，之前通过的那一版还在：告诉用户这一点并给他看那一版，再用 mode=adopt 出预览。",
             )
-        return nextstep.ask_user(
-            "这次整理的提交次数用完了：要重新开始，还是放弃？", ["重新开始", "放弃"]
-        )
+        return nextstep.ask_user(nextstep.PREPARE_LIMIT_QUESTION, nextstep.PREPARE_LIMIT_OPTIONS)
     if status == "ready":
-        return nextstep.ask_user(
-            "整理结果通过了校验：把表头、行数、丢掉的行和开头几行给用户看，问是否采用。"
-            "同意后 mode=adopt 先看会新建哪两个文件，再带 explicit_confirm=true；要改就 mode=continue。",
-            ["采用", "再改一版", "放弃"],
+        return nextstep.tool_step(
+            "tavotto_data_prepare",
+            {"mode": "adopt", "prepare_id": sid},
+            "把表头、行数、丢掉的行和开头几行给用户看，再 mode=adopt 出预览（只看不写）；用户想改就 mode=continue。",
         )
     if status == "needs_confirmation":
         return nextstep.ask_user(
-            "采用会在项目里新建 "
-            + "、".join(out.get("adds") or [])
-            + "（不覆盖任何文件、原始数据不动）。要写进项目吗？",
-            ["同意", "不采用"],
+            f"整理结果将保存为项目中的新文件 {' 和 '.join(out.get('adds') or [])}，原始数据不变。是否采用？",
+            ["采用", "暂不采用"],
         )
     if status == "adopted" and out.get("table") and out.get("_project"):
         return nextstep.tool_step(
@@ -4153,7 +4150,7 @@ def _call_data_prepare(args: dict) -> dict:
         table = out.get("table") or {}
         lines = [
             f"通过校验：{table.get('rows_out')} 行、{len(table.get('columns') or [])} 列（原始数据没动，项目里还什么都没写）。",
-            "把 structuredContent.table 给用户看，用户同意后再 mode=adopt。",
+            "把 structuredContent.table 给用户看，再 mode=adopt 出预览。",
         ]
     elif status == "needs_confirmation":
         lines = [

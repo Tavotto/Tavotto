@@ -497,6 +497,11 @@ def _versions_list(ctx: Ctx, why: str) -> dict:
     return tool_step("tavotto_versions", args, why)
 
 
+#: 维护者定稿（Desk 卡 c-000c55b711，limit=b），逐字
+PREPARE_LIMIT_QUESTION = "本次整理的次数或时间已用完。是否重新开始？"
+PREPARE_LIMIT_OPTIONS = ["重新开始", "暂不整理"]
+
+
 def _restart_prepare(ctx: Ctx) -> dict:
     """整理会话没了 / 数据变了：重新 start；缺的必填项只写占位，不编造。"""
     args: dict = {"mode": "start"}
@@ -524,7 +529,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "prepare_candidate_changed": _restart_prepare,
     "prepare_target_exists": _prepare_adopt_again,
     "prepare_attempts_exhausted": lambda ctx: ask_user(
-        "这次整理的提交次数或运行时间用完了：要重新开始，还是放弃？", ["重新开始", "放弃"]
+        PREPARE_LIMIT_QUESTION, PREPARE_LIMIT_OPTIONS
     ),
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
     "convert_not_found": _restart_convert,
