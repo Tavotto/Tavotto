@@ -315,8 +315,8 @@
     ],
     "x": "Rel. cell cycle"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:I21",
     "header_rows": [
@@ -538,8 +538,8 @@
      "trend_facets"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:H7",
     "header_rows": [

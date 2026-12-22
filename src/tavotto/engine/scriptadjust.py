@@ -174,7 +174,7 @@ _RESHAPES_AXES = ("size_mm", "frame", "position", "orientation", "extend")
 #: 几何键留作重放时它们也留给重放（`_translate` 的 `places_by_geometry`），否则重放再改几何，点就离开用户放的位置
 _PLACED_BY_FRACTION = ("pos_frac", "loc_frac", "endpoints_frac")
 #: 引擎里和 `_PLACED_BY_FRACTION` 同在 `_RANK_REST` 档、会改变数据坐标 ↔ 屏幕换算的键（`_apply_rank` 里没有单列的）
-_MOVES_COORDS = ("xlim", "ylim", "invert_x", "invert_y")
+_MOVES_COORDS = ("xlim", "ylim", "zlim", "invert_x", "invert_y")
 _TICK_MODEL = (
     "major_mode",
     "major_step",
@@ -242,6 +242,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("artist", "zorder"): "{o}.set_zorder({v})",
     ("axes", "xlim"): "{o}.set_xlim({x})",
     ("axes", "ylim"): "{o}.set_ylim({x})",
+    ("axes", "zlim"): "{o}.set_zlim({x})",  # 只有 3D 轴的 manifest 发这条
     ("axes", "xscale"): "{o}.set_xscale({v})",
     ("axes", "yscale"): "{o}.set_yscale({v})",
     ("axes", "invert_x"): "{o}.xaxis.set_inverted({v})",
@@ -852,6 +853,21 @@ def _hold_copies(live: list[tuple[dict, str]], residual: list[dict], patches: li
     return moved
 
 
+def _ordered_limits(el: dict | None, prop: str, value) -> list:
+    """坐标范围的端点按引擎实际落下的方向排（manifest 是改完之后的状态）。
+
+    引擎里范围只管两个数，方向另由脚本原样的翻转 / `invert_*` 决定（`overrides._set_axes_lim`）；
+    `set_[xyz]lim` 却用端点顺序表达方向，照用户输入的升序写会把脚本里的 `invert_zaxis()` 抹掉。
+    """
+    lo, hi = value
+    shown = next(
+        (f["value"] for f in (el or {}).get("editable", []) if f.get("prop") == prop), None
+    )
+    if shown is None or (float(shown[0]) > float(shown[1])) == (float(lo) > float(hi)):
+        return [lo, hi]
+    return [hi, lo]
+
+
 def _statement(
     el: dict | None, gid: str, prop: str, value, patches, encoding: str, manifest: dict
 ) -> str:
@@ -955,6 +971,8 @@ def _statement(
         if gid.endswith(".arrow"):  # annotate 的箭头：落在注释本身的锚点上，不是 patch
             return f"_ann_to({_selector(gid.removesuffix('.arrow'), None)}, fig, {f!r})"
         return f"_arrow_to({obj}, fig, {f!r})"
+    if cls == "axes" and prop in ("xlim", "ylim", "zlim"):
+        value = _ordered_limits(el, prop, value)
     tmpl = WRITES[(cls, prop)]
     assert tmpl is not None
     return tmpl.format(

@@ -24,7 +24,7 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { WorkdirChooseButton } from '@/components/WorkdirRow'
-import { displayTraceback } from '@/lib/tracebackText'
+import { displayTraceback, userScriptFrame } from '@/lib/tracebackText'
 import { InputDeclarationControls, type InputDeclarationDraftCheckpoint } from '@/components/InputDeclarationControls'
 import {
   backendCodeMsg,
@@ -2477,7 +2477,7 @@ function RunHistory({ history }: { history: PreparationAttempt[] }) {
  * 脚本出错卡「技术详情」里的出错现场：出错行前后各 2 行代码（出错行用 ink 加重、其余 ink-3，不加底色）+ 错误类型 + 位置。
  * 代码片段是用户源码，只在本机界面出现（后端 `error.params.excerpt`；遥测与诊断包不读它）。
  */
-function ScriptSite({ entry, card, excerpt }: { entry: PrepEntry; card: ScriptErrorCard; excerpt: { n: number; text: string }[] | undefined }) {
+function ScriptSite({ entry, card, excerpt, compact = false }: { entry: PrepEntry; card: ScriptErrorCard; excerpt: { n: number; text: string }[] | undefined; compact?: boolean }) {
   const rows = Array.isArray(excerpt) ? excerpt : []
   const width = rows.length ? String(Math.max(...rows.map((r) => r.n))).length : 0
   return (
@@ -2495,7 +2495,7 @@ function ScriptSite({ entry, card, excerpt }: { entry: PrepEntry; card: ScriptEr
           ))}
         </pre>
       )}
-      {card.exception && <Row k={pt('scriptError.errorType')} v={<span className="font-mono">{card.exception}</span>} attr="exception" />}
+      {!compact && card.exception && <Row k={pt('scriptError.errorType')} v={<span className="font-mono">{card.exception}</span>} attr="exception" />}
       {card.line !== null && (
         <Row k={pt('scriptError.location')} v={pt('scriptError.locationValue', { script: scriptBaseName(entry, true), line: card.line })} attr="location" />
       )}
@@ -2546,7 +2546,9 @@ function SessionDetails({ entry, view, draftRef }: {
   const traceback = error?.traceback ?? ''
   const tbLines = traceback.split('\n').map((l) => l.trim()).filter(Boolean)
   const original = error ? String(tbLines[tbLines.length - 1] ?? error.message ?? '') : ''
-  const frame = tbLines.filter((l) => l.startsWith('File ')).pop()
+  // 位置只给用户脚本里的那一帧（按路径判）；Tavotto 内部帧不露出。脚本错误卡已有「位置」行时不重复
+  const scriptRel = 'script' in target ? target.script : ''
+  const userFrame = scriptRel ? userScriptFrame(traceback, scriptRel) : null
   const errParams = error?.params
   const parseKind = failed && error?.code === 'script_needs_arguments' ? errParams?.parse_kind : undefined
   const prompt = failed && (error?.code === 'script_needs_input' || error?.code === 'script_input_timeout') ? errParams?.prompt : undefined
@@ -2556,28 +2558,34 @@ function SessionDetails({ entry, view, draftRef }: {
       {/* 只有一个入口时卡片那句话已经说了它，详情里不重复；多个入口 / 没查全才列（2026-11-15 用户：别堆不必要的信息） */}
       {library && (library.entries.length > 1 || !library.complete) && <LibraryEntriesHint payload={library} />}
       {failed && view.scriptError && (
-        <ScriptSite entry={entry} card={view.scriptError} excerpt={errParams?.excerpt} />
+        <ScriptSite entry={entry} card={view.scriptError} excerpt={undefined} compact />
       )}
       {failed && original && (
-        <pre
-          data-prep-error={error?.code ?? ''}
-          className="whitespace-pre-wrap break-words rounded-md bg-danger-subtle px-2.5 py-2 font-mono text-sm text-danger"
-        >
-          {original}
-          {frame ? `\n  ${frame}` : ''}
-        </pre>
+        <div data-prep-error={error?.code ?? ''} className="flex flex-col font-mono text-xs text-ink-2">
+          {/* 异常句单行显示：太长时保头保尾、中间省略（含句中的长路径），完整原文在 title / 读屏里 */}
+          <MiddleEllipsis text={original} tail={24} />
+          {userFrame && !view.scriptError && (
+            <span>{pt('scriptError.locationValue', { script: userFrame.file.split('/').pop() ?? '', line: userFrame.line })}</span>
+          )}
+        </div>
       )}
-      {failed && traceback && tbLines.length > 1 && (
+      {failed && (traceback && tbLines.length > 1 || attempt) && (
         <Details data-prep-traceback>
           <Summary className="type-meta">{pt('detail.errorFull')}</Summary>
           <div className="mt-1.5 flex flex-col gap-1.5">
-            <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs text-ink-2">
-              {displayTraceback(traceback)}
-            </pre>
-            {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
-            <div>
-              <CopyButton text={traceback} />
-            </div>
+            {traceback && tbLines.length > 1 && (
+              <>
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs text-ink-2">
+                  {displayTraceback(traceback)}
+                </pre>
+                {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
+                <div>
+                  <CopyButton text={traceback} />
+                </div>
+              </>
+            )}
+            {/* 那一次的诊断（T04）与发送问题反馈：给排查用的，收在「技术信息」末尾；快照内容不变 */}
+            {attempt && <TaskDiagnostic key={attempt} kind="preparation" refId={attempt} folded={false} />}
           </div>
         </Details>
       )}
@@ -2597,7 +2605,6 @@ function SessionDetails({ entry, view, draftRef }: {
       )}
       {prompt && <Row k={pt('detail.prompt')} v={<span className="font-mono">{prompt}</span>} attr="input-prompt" />}
       {/* 那一次的诊断（T04）：失败尝试的冻结快照，不含路径和参数 */}
-      {attempt && failed && <TaskDiagnostic key={attempt} kind="preparation" refId={attempt} folded={false} />}
       {dep && report?.outcome.reason === 'dependency_preparation' && (
         <TaskDiagnostic key={dep.plan_id} kind="dependency" refId={dep.plan_id} folded={false} />
       )}
@@ -2627,10 +2634,10 @@ function SessionDetails({ entry, view, draftRef }: {
           attr="python-changed"
         />
       )}
-      <ProbeTiebreakNote report={report} />
-      {runAttempts(report).length > 0 && <RunHistory history={runAttempts(report)} />}
-      {report?.target.script && <Row k={pt('detail.script')} v={<MiddleEllipsis text={report.target.script} kind="path" className="font-mono" />} attr="script" />}
-      {env?.kind && (
+      {!failed && <ProbeTiebreakNote report={report} />}
+      {!failed && runAttempts(report).length > 0 && <RunHistory history={runAttempts(report)} />}
+      {!failed && report?.target.script && <Row k={pt('detail.script')} v={<MiddleEllipsis text={report.target.script} kind="path" className="font-mono" />} attr="script" />}
+      {!failed && env?.kind && (
         <Row
           k={pt('detail.usedBy')}
           v={
@@ -2641,7 +2648,7 @@ function SessionDetails({ entry, view, draftRef }: {
           attr="environment"
         />
       )}
-      {notUsed.length > 0 && (
+      {!failed && notUsed.length > 0 && (
         <div className="flex flex-col gap-1" data-prep-env-not-used>
           <span className="text-ink-3">{pt('detail.notUsedTitle')}</span>
           {notUsed.map((r) => (
@@ -2661,9 +2668,9 @@ function SessionDetails({ entry, view, draftRef }: {
         </div>
       )}
       {/* 默认的临时目录（沙盒）不单列一行：是内部落点，不是用户的选择；用户自己选过的目录才显示 */}
-      {mode && mode !== 'sandbox' && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
+      {!failed && mode && mode !== 'sandbox' && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
       {/* 参数已经在上面折叠的「运行参数」里改与看，这一行不再重复（沿用上次的个数是额外信息，照旧说） */}
-      {report?.target.kind === 'script' && (!ARGS_FOLDED.has(view.state) || reusedArgCount(entry) > 0) && (
+      {!failed && report?.target.kind === 'script' && (!ARGS_FOLDED.has(view.state) || reusedArgCount(entry) > 0) && (
         <Row
           k={pt('detail.args')}
           v={reusedArgCount(entry) > 0 ? pt('detail.argsReused', { count: reusedArgCount(entry) }) : argc ? pt('detail.argsCount', { count: argc }) : pt('detail.argsNone')}
@@ -2716,7 +2723,7 @@ function SessionDetails({ entry, view, draftRef }: {
           {pt(fallbackNote.noWriteback ? 'detail.nativeFallbackNoWriteback' : 'detail.nativeFallback')}
         </p>
       )}
-      {report?.facts && <Facts report={report} />}
+      {!failed && report?.facts && <Facts report={report} />}
       {rejectionText && <p data-prep-rejection={entry.rejection?.code}>{rejectionText}</p>}
       {entry.failure && (
         <p className="text-danger">

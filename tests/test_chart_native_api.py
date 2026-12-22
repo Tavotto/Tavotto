@@ -264,6 +264,14 @@ def _png_on_white(raw):
     return Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
 
 
+def _preview_on_white(client, file, chart, patches, *, width):
+    response = client.post(
+        "/api/engine/preview_png", json=dict(id=file, chart=chart, patches=patches, w=width)
+    )
+    assert response.status_code == 200, response.get_json()
+    return _png_on_white(response.data)
+
+
 def _png(client, chart, patches=(), *, file="chart.svg", expected_size=(400, 400)):
     response = client.post(
         "/api/engine/preview_png",
@@ -939,3 +947,12 @@ def test_padded_chart_original_uses_the_captured_size(project):
     path = Path(body["export_dir"]) / body["outputs"][0]["name"]
     with pypdfium2.PdfDocument(path) as pdf:
         assert pdf.get_page_size(0) == pytest.approx((100 + 3 * 72 / 25.4, 100 + 4 * 72 / 25.4))
+
+
+def _native_graph_preview(raw):
+    from tavotto.engine import opju, originchart
+
+    (_, _, layers, stop), *_ = originchart.select_page(raw, None)
+    images = {layers[-1] < a < b <= stop: raw[a:b] for a, b in opju.preview_directory(raw)[2]}
+    assert set(images) == {True, False}
+    return images[True], images[False]

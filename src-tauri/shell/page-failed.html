@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Tavotto</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    background: #F2F2EF; color: #1A1A18;
+    font: 13px/1.6 -apple-system, "SF Pro Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  main { width: 520px; max-width: calc(100vw - 48px); max-height: 100vh; overflow: auto; padding: 24px 0; box-sizing: border-box; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  p  { margin: 0 0 10px; font-size: 12.5px; color: #3D3D39; }
+  .log { margin-top: 10px; font-size: 11.5px; color: #6E6E68; }
+  .log code { font-family: ui-monospace, Menlo, Consolas, monospace;
+              user-select: all; -webkit-user-select: all; }
+  button {
+    font: inherit; font-size: 12.5px; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+    border: 1px solid #CFCFC9; background: #FFFFFF; color: #1A1A18;
+  }
+  button.primary { background: #1A1A18; border-color: #1A1A18; color: #FFFFFF; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid #5A92E5; outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-size: 12.5px; color: #3D3D39; }
+  details > .inner { margin-top: 10px; }
+  .status { min-height: 1.6em; margin: 0 0 10px; }
+  [hidden] { display: none !important; }
+  /* Windows 主窗口没有系统标题栏（window_chrome.rs 的 menu-button）：右上角自画窗口按钮，形制与
+     web 的 WindowControls 同（46 × 44、方角、悬停浮一层、关闭悬停变红）；别的窗框里不显示 */
+  #winctl { position: fixed; top: 0; right: 0; height: 44px; display: flex; }
+  #winctl button {
+    width: 46px; height: 44px; padding: 0; margin: 0; border: 0; border-radius: 0;
+    background: transparent; color: #4A4A45; cursor: default;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #winctl button:hover { background: rgba(26, 26, 24, 0.06); }
+  #winctl button.close:hover { background: #C4442A; color: #FFFFFF; }
+  #winctl[hidden], #winctl svg[hidden] { display: none; }
+  /* 暗色外观（宪法第二十八节）：壳自带的页面不读 web/ 的 CSS，值抄 index.css 暗色表 */
+  @media (prefers-color-scheme: dark) {
+    #winctl button { color: #C2C2BC; }
+    #winctl button:hover { background: rgba(236, 236, 234, 0.08); }
+    #winctl button.close:hover { background: #EF6E55; color: #161615; }
+    body { background: #161615; color: #ECECEA; }
+    p, summary { color: #C2C2BC; }
+    .log { color: #9B9B94; }
+    button { background: #222220; border-color: #3A3A37; color: #ECECEA; }
+    button.primary { background: #ECECEA; border-color: #ECECEA; color: #161615; }
+  }
+  /* 中文字体写在前面：WebView 按 Segoe UI 回退时会选到偏粗的字面 */
+  body { font-family: -apple-system, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; padding-bottom: 6vh; box-sizing: border-box; }
+  main { width: 380px; padding: 28px 4px; max-height: 100%; }
+  h1 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; text-wrap: balance; }
+  p#body { font-size: 13.5px; line-height: 1.7; color: #4A4A45; margin: 0 0 24px; text-wrap: pretty; }
+  .row { gap: 10px; margin: 0; }
+  button { height: 32px; padding: 0 16px; border-radius: 9999px; font-size: 13px; }
+  .status { min-height: 0; margin: 12px 0 0; font-size: 12px; }
+  .status:empty { display: none; }
+  details { margin-top: 32px; }
+  summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #6E6E68; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.2px 1.2px 0; transform: rotate(-45deg); transition: transform 140ms ease; }
+  details[open] summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+  .log { margin: 0; font-size: 11.5px; line-height: 1.8; }
+  .log code { overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
+  @media (prefers-color-scheme: dark) { p#body { color: #B0B0AA; } summary { color: #9B9B94; } }
+</style>
+</head>
+<body data-tauri-drag-region>
+  <main role="alert">
+    <h1 id="title"></h1>
+    <p id="body"></p>
+    <div class="row">
+      <button id="primary" class="primary" type="button"></button>
+      <button id="second" type="button" hidden></button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <details>
+      <summary id="tech"></summary>
+      <div class="inner"><p class="log"><span id="codeLabel"></span><code id="code"></code><br /><span id="logLabel"></span><code id="log"></code></p></div>
+    </details>
+  </main>
+  <div id="winctl" hidden>
+    <button type="button" data-act="minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
+    <button type="button" data-act="toggle_maximize"><svg class="ico-max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" fill="none"/></svg><svg class="ico-restore" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" hidden><path d="M2.5 2.5V0.5h7v7h-2" stroke="currentColor" fill="none"/><rect x="0.5" y="2.5" width="7" height="7" stroke="currentColor" fill="none"/></svg></button>
+    <button type="button" data-act="close" class="close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" fill="none"/></svg></button>
+  </div>
+  <script>
+    const STRINGS = {
+      'zh-CN': {
+        load: ['界面没有加载出来', '已自动重试一次，仍未成功。请重新加载。'],
+        again: ['界面仍然没有加载出来', '重新启动 Tavotto 通常可以恢复。'],
+        crash: ['界面意外停止了', '重新加载后，可以恢复最近一次自动保存的内容。'],
+        reload: '重新加载', restart: '重新启动 Tavotto', reloading: '正在重新加载…', restarting: '正在重新启动…',
+        tech: '技术详情', code: '错误代码：', log: '日志文件：',
+      },
+      'en-US': {
+        load: ['The interface did not load', 'Tavotto tried again automatically without success. Please reload.'],
+        again: ['The interface still did not load', 'Restarting Tavotto usually fixes this.'],
+        crash: ['The interface stopped unexpectedly', 'After reloading, you can restore the most recent autosaved changes.'],
+        reload: 'Reload', restart: 'Restart Tavotto', reloading: 'Reloading...', restarting: 'Restarting...',
+        tech: 'Technical details', code: 'Error code: ', log: 'Log file: ',
+      },
+    }
+    // 严格同源：与 web/src/i18n/locale.ts 的 normalizeLocale、src-tauri/src/i18n.rs 的 normalize 逐分支一致，
+    // 四张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
+    // 回十一门界面语言之一的完整标签，认不出回 null。
+    const pick = (tag) => {
+      const parts = String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')
+      const primary = parts[0]
+      if (primary === 'zh') {
+        if (parts.includes('hans')) return 'zh-CN'
+        if (parts.some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo')) return 'zh-TW'
+        return 'zh-CN'
+      }
+      if (primary === 'en') return 'en-US'
+      if (primary === 'ja') return 'ja-JP'
+      if (primary === 'ko') return 'ko-KR'
+      if (primary === 'es') return 'es-ES'
+      if (primary === 'fr') return 'fr-FR'
+      if (primary === 'de') return 'de-DE'
+      if (primary === 'pt') return 'pt-BR'
+      if (primary === 'ru') return 'ru-RU'
+      if (primary === 'it') return 'it-IT'
+      return null
+    }
+    const WINCTL = {
+      'zh-CN': { minimize: '最小化', toggle_maximize: '最大化', restore: '还原', close: '关闭' },
+      'en-US': { minimize: 'Minimize', toggle_maximize: 'Maximize', restore: 'Restore', close: 'Close' },
+    }
+    const q = new URLSearchParams(location.search)
+    // locale 是用户的语言（十一门之一）；页面文案只有中、英两份，二档九门先显示英文。
+    // lang 属性跟着实际显示的那份走（读屏按它选发音），不跟 locale
+    const locale = pick(q.get('lang')) || pick(navigator.language) || 'zh-CN'
+    const shown = STRINGS[locale] ? locale : 'en-US'
+    const s = STRINGS[shown]
+    document.documentElement.lang = shown
+    // 窗口按钮（见上面 #winctl 的样式注释）：壳注入的窗框标记说 menu-button 才露出来。
+    // 走窗口插件的命令（main.json 授权）；关闭照旧进 CloseRequested，这张页面没有关窗询问
+    if (window.__TAVOTTO_WINDOW_CHROME__ === 'menu-button') {
+      const box = document.getElementById('winctl')
+      const labels = WINCTL[shown]
+      for (const b of box.querySelectorAll('button')) b.setAttribute('aria-label', labels[b.dataset.act])
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('button')
+        if (!b) return
+        window.__TAURI_INTERNALS__.invoke('plugin:window|' + b.dataset.act, { label: 'main' }).catch(() => {})
+      })
+      // 最大化按钮随窗口状态换「还原」图标与文案（窗口可能是 window-state 恢复成最大化的）
+      const maxBtn = box.querySelectorAll('button')[1]
+      const sync = () => {
+        window.__TAURI_INTERNALS__
+          .invoke('plugin:window|is_maximized', { label: 'main' })
+          .then((on) => {
+            maxBtn.querySelector('.ico-max').hidden = !!on
+            maxBtn.querySelector('.ico-restore').hidden = !on
+            maxBtn.setAttribute('aria-label', on ? labels.restore : labels.toggle_maximize)
+          })
+          .catch(() => {})
+      }
+      window.addEventListener('resize', sync)
+      box.hidden = false
+      sync()
+    }
+    const $ = (id) => document.getElementById(id)
+
+    // 三种情况由壳的状态机决定（src-tauri/src/page_failure.rs），这里只照着显示。
+    // load：自动重试过一次仍没出来；again：用户重新加载后又没出来；crash：页面接手之后进程没了
+    const kind = Array.isArray(s[q.get('kind')]) ? q.get('kind') : 'load'
+    // 错误代码是闭集（写进日志的同一个词），认不出就按情况给默认
+    const CODES = ['page_load_failed', 'page_process_gone']
+    const code = CODES.includes(q.get('code')) ? q.get('code') : CODES[kind === 'crash' ? 1 : 0]
+    // 每个状态只有一个主按钮；重新加载已经试过才把「重新启动」提到前面
+    const main = kind === 'again' ? 'restart' : 'reload'
+    $('title').textContent = s[kind][0]
+    $('body').textContent = s[kind][1]
+    $('primary').textContent = s[main]
+    $('second').textContent = s.reload
+    $('second').hidden = kind !== 'again'
+    $('tech').textContent = s.tech
+    $('codeLabel').textContent = s.code
+    $('code').textContent = code
+    $('logLabel').textContent = s.log
+    $('log').textContent = q.get('log') || ''
+
+    // 壳只允许「主窗口 + 这一页」调用；重新启动另外只在 again、且从未有页面接手过或引擎已退出时放行。
+    // 成功了这一页就被换掉，所以按钮一直置灰；被拒绝才放开
+    const act = (what) => async () => {
+      $('primary').disabled = $('second').disabled = true
+      $('status').textContent = what === 'restart' ? s.restarting : s.reloading
+      try {
+        await window.__TAURI_INTERNALS__.invoke('page_failed_' + what)
+      } catch (e) {
+        $('status').textContent = ''
+        $('primary').disabled = $('second').disabled = false
+      }
+    }
+    $('primary').addEventListener('click', act(main))
+    $('second').addEventListener('click', act('reload'))
+  </script>
+</body>
+</html>

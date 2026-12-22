@@ -11,17 +11,19 @@ runner 发来的名字、组、参数一律当不可信输入，在这里核一�
 **没有「本会话不再问」**——加载一个组只是让模型看得到它的工具说明，不授予任何执行权。没接 `confirm`
 （今天恒如此：确认卡随第 13 期的助手面板落地）= 一律 `confirmation_required`，不执行。
 
-目前目录里没有任何 `on_demand` 条目：本模块是第 2 期搭好的通道，组随第 13 期（隐私句定稿后）逐个登记。
-没有可取的组时 runner 不装 `more_tools`，默认工具说明一个字节都不增加。
+组随第 13 期逐个登记（目录里标 `on_demand`，实现在同包的 `*tools.py`，本模块末尾 import 它们完成登记）。
+任务没有可取的组（或开关关着）时 runner 不装 `more_tools`，默认工具说明一个字节都不增加。
 """
 
 from __future__ import annotations
 
 import json
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..agent_runner import media
 from . import catalog as C
 
 META_TOOL = "more_tools"
@@ -40,23 +42,66 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 #: 每个**可按需取的组**给模型的一句话说明（英文，模型可见；不是界面文案）。组随第 13 期登记时在这里加一行；
 #: `tests/test_agent_ondemand.py` 核：目录里每个 on_demand 的组都有一句，且不长。
-GROUP_BLURBS: dict[str, str] = {}
+GROUP_BLURBS: dict[str, str] = {
+    "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
+    "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check.",
+}
 
 #: 一句话说明的上限（字符）：`more_tools` 的列表要便宜
 MAX_BLURB_CHARS = 160
+
+
+@dataclass
+class Context:
+    """一次内置任务里按需取工具能用的东西（父进程给；runner 碰不到）。`open_layout_host` 由应用注入（量子图要渲染引擎）。"""
+
+    project: str = ""
+    open_layout_host: Callable[[], object] | None = None
+    #: False = 这个任务只许读（修改方案卡的脚本修改）
+    writable: bool = True
+    #: False = 型号确定看不了图：只给文字
+    vision: bool = True
+    cancelled: Callable[[], bool] = lambda: False
+    closed: bool = False
+    #: 本任务写进排版文件、且没撤掉的次数（终态据此说「改了排版」）
+    layout_writes: int = 0
+    _host: object = None
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def host(self):
+        with self._lock:
+            if self.closed or self.open_layout_host is None:
+                raise RuntimeError("layout host unavailable")
+            if self._host is None:
+                self._host = self.open_layout_host()
+            return self._host
+
+    def close(self) -> None:
+        with self._lock:
+            host, self._host, self.closed = self._host, None, True
+        if host is not None:
+            host.close()
 
 
 @dataclass(frozen=True)
 class OnDemandTool:
     """一个按需取工具的运行时定义。`key` 必须是目录里 `on_demand=True` 的内置 key；档位 / 组 / 任务以目录为准。
 
-    `run(args) -> (ok, content, code)`：引擎侧实现（父进程里跑，带 Flask 那一组 hooks，见 ADR §四）。
+    `run(args) -> (ok, content, code[, images])`：引擎侧实现（父进程里跑，见 ADR §四）；`needs_context` 时是 `run(args, context)`。
+    `images` 是 `media.Image.as_dict()` 列表。
     """
 
     key: str
     description: str
-    schema: dict
-    run: Callable[[dict], tuple[bool, str, str]]
+    #: dict，或首次读取时才生成它的无参函数（长说明在引擎模块里时用，避免 import 期引它们）
+    schema: dict | Callable[[], dict]
+    run: Callable[..., tuple]
+    #: 功能开关 / 本次任务能不能用：False = 这个工具不在任何组里（组空了整组不列）
+    available: Callable[[Context | None], bool] = lambda _context: True
+    needs_context: bool = False
+
+    def json_schema(self) -> dict:
+        return self.schema() if callable(self.schema) else self.schema
 
 
 _REGISTRY: dict[str, OnDemandTool] = {}
@@ -73,21 +118,25 @@ def registered() -> dict[str, OnDemandTool]:
     return dict(_REGISTRY)
 
 
-def _catalog_specs(task: str) -> list[C.ToolSpec]:
-    return [s for s in C.on_demand_specs(task) if s.key in _REGISTRY]
+def _catalog_specs(task: str, context: Context | None) -> list[C.ToolSpec]:
+    return [
+        s
+        for s in C.on_demand_specs(task)
+        if s.key in _REGISTRY and _REGISTRY[s.key].available(context)
+    ]
 
 
-def groups_for(task: str) -> dict[str, list[C.ToolSpec]]:
+def groups_for(task: str, context: Context | None = None) -> dict[str, list[C.ToolSpec]]:
     """任务能按需取的组 → 组内工具（目录有登记、运行时也有实现的才算）。"""
     out: dict[str, list[C.ToolSpec]] = {}
-    for s in _catalog_specs(task):
+    for s in _catalog_specs(task, context):
         out.setdefault(s.group, []).append(s)
     return out
 
 
-def blurbs_for(task: str) -> dict[str, str]:
+def blurbs_for(task: str, context: Context | None = None) -> dict[str, str]:
     """交给 runner 的「组 → 一句话」。空 = 这个任务没有可取的组，runner 不装 `more_tools`。"""
-    return {g: GROUP_BLURBS.get(g, "")[:MAX_BLURB_CHARS] for g in groups_for(task)}
+    return {g: GROUP_BLURBS.get(g, "")[:MAX_BLURB_CHARS] for g in groups_for(task, context)}
 
 
 # --------------------------------------------------------------------------- 参数校验（父进程做一次，与宿主同一份 schema）
@@ -128,6 +177,7 @@ class Session:
     task: str
     loaded: set[str] = field(default_factory=set)
     requests: int = 0
+    context: Context | None = None
 
 
 def _reply(msg_id: str, ok: bool, content: str = "", code: str = "", **extra) -> dict:
@@ -145,13 +195,13 @@ def _tool_def(spec: C.ToolSpec) -> dict:
     return {
         "name": spec.wire_name,
         "description": t.description,
-        "schema": t.schema,
+        "schema": t.json_schema(),
         "tier": spec.tier,
     }
 
 
 def _by_wire_name(session: Session) -> dict[str, C.ToolSpec]:
-    return {s.wire_name: s for g in groups_for(session.task).values() for s in g}
+    return {s.wire_name: s for g in groups_for(session.task, session.context).values() for s in g}
 
 
 def handle(
@@ -205,7 +255,7 @@ def _handle(session: Session, msg: object, confirm, facts: dict) -> tuple[dict, 
             facts,
         )
     tool = _REGISTRY[spec.key]
-    if not validate_args(tool.schema, args):
+    if not validate_args(tool.json_schema(), args):
         return _reply(mid, False, "Arguments do not match the tool schema.", "bad_arguments"), facts
     if spec.tier in CONFIRM_TIERS:
         # 每次都问、不记「本会话不再问」；没接确认卡 = 不执行
@@ -219,16 +269,25 @@ def _handle(session: Session, msg: object, confirm, facts: dict) -> tuple[dict, 
                 ),
                 facts,
             )
-    ok, content, code = tool.run(args)
+    out = tool.run(args, session.context) if tool.needs_context else tool.run(args)
+    ok, content, code, images = out if len(out) == 4 else (*out, [])
     facts["outcome"] = "ok" if ok else "failed"
-    return _reply(mid, bool(ok), str(content), "" if ok else str(code or "tool_failed")), facts
+    extra = {}
+    # 图片只回给声明收得下的 runner（`tool_request.images`）：旧 runner 的行长上限装不下，会把管子读错位
+    if images and msg.get("images") is True:
+        kept = [img.as_dict() for img in media.from_wire(images)]
+        if kept:
+            extra["images"] = kept
+    return _reply(
+        mid, bool(ok), str(content), "" if ok else str(code or "tool_failed"), **extra
+    ), facts
 
 
 def _more_tools(session: Session, mid: str, mode: str, args: dict, facts: dict) -> dict:
-    groups = groups_for(session.task)
+    groups = groups_for(session.task, session.context)
     if mode == "list":
         facts["outcome"] = "ok"
-        blurbs = blurbs_for(session.task)
+        blurbs = blurbs_for(session.task, session.context)
         listing = [
             {"group": g, "summary": blurbs.get(g, ""), "loaded": g in session.loaded}
             for g in sorted(groups)

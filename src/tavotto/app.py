@@ -198,6 +198,7 @@ from .engine import (
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
+    prousage as engine_prousage,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -226,6 +227,7 @@ from .engine import (
     sourcelang as engine_sourcelang,
     specfix as engine_specfix,
     startupphase as engine_startupphase,
+    stylebrush as engine_stylebrush,
     submissioncheck as engine_submissioncheck,
     submissionreport as engine_submissionreport,
     svgexecution as engine_svgexecution,
@@ -242,6 +244,9 @@ from .engine import (
     writetripwire as engine_writetripwire,
 )
 from .engine.agent_runner import media as engine_media
+
+# 内置改图助手按需取的各组工具在这里登记（只由装配层引，见该模块说明）
+from .engine.agenttools import builtin_groups as _agent_builtin_groups  # noqa: F401
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
@@ -1409,11 +1414,112 @@ def _import_write_error(exc: BaseException):
     return _import_error("asset_import_write_failed", 500)
 
 
+def _origin_archive(digest, *, create=False):
+    from .engine import documentassets
+
+    return documentassets.origin_source_path(project_layout_dir(), digest, create=create)
+
+
+def _read_origin_archive(path, digest):
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Original project unavailable")
+    with path.open("rb") as file:
+        data = file.read(engine_assetimport.MAX_BYTES + 1)
+    if len(data) > engine_assetimport.MAX_BYTES or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Stored Origin source differs")
+    return data
+
+
+def _origin_render(
+    raw,
+    engine,
+    page,
+    *,
+    selected=None,
+    suggest_layers=False,
+    fields=None,
+    layout=None,
+    **page_options,
+):
+    """Keep compatibility defaults on the Origin importer, including for archived pages."""
+    from . import chartbundle, svgscene
+    from .engine import chartprofile, originchart, originlayers
+
+    if layout is None:
+        layout = {}
+    view = page if isinstance(page, originlayers.LayerView) else None
+    if selected is None:
+        selected = originchart.select_page(raw, view.page if view else page)
+    if engine is None:
+        engine = _chart_engine_identity()
+    source, chart, edits, omissions = originchart.import_view(
+        raw,
+        selected,
+        engine,
+        view=view,
+        suggest_layers=suggest_layers,
+        check_state=lambda chart, edits: chartbundle.validate_render_state(
+            chart, chartprofile.NATIVE_PROFILE, edits
+        ),
+        fields=fields,
+        layout=layout,
+        **page_options,
+    )
+    frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+
+    def render(patches, binding):
+        return _compose_declared_chart(
+            source, chart["model"], binding, frame, chartprofile.NATIVE_PROFILE, patches
+        )
+
+    if legends := chart["binding"].get("legend"):
+        boxes = originchart.legend_boxes(layout)
+
+        @functools.cache
+        def measure_legends():
+            # Only free layouts need a second draw. Measure all authored rows
+            # together, before hidden series or a hidden legend collapse them.
+            visibility = {(gid, "visible") for gid, _ in boxes.values()}
+            measurement = [e for e in edits if (e["gid"], e["prop"]) not in visibility]
+            complete = [dict(leg, follow_visibility=False) for leg in legends]
+            _, scaffold = render(measurement, {**chart["binding"], "legend": complete})
+            return {el["gid"]: el for el in scaffold["manifest"]["elements"]}
+
+        for legend in legends:
+            gid, box = boxes[legend["id"]]
+            edits = originchart.fit_legend(legend, edits, measure_legends, frame, box, gid)
+    svg, scaffold = render(edits, chart["binding"])
+    return source, chart, edits, omissions, svg, scaffold
+
+
+@app.get("/api/assets/origin-preview/<digest>")
+def api_origin_page_preview(digest):
+    """Read the page thumbnail from the immutable project retained at import."""
+    from .engine import originchart
+
+    require_project()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        abort(400)
+    try:
+        raw = _read_origin_archive(_origin_archive(digest), digest)
+        selected = originchart.select_page(raw, request.args.get("page"))
+        preview = originchart.selected_page_preview(raw, selected)
+    except (OSError, ValueError, OverflowError):
+        abort(404)
+    if preview is None:
+        abort(404)
+    start, end = preview[1]
+    response = Response(raw[start:end], mimetype="image/png")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @app.post("/api/assets/import")
 def api_assets_import():
     """把上传的一个文件作为素材放进**当前项目文件夹**（ADR 0176）。
 
     请求：`POST /api/assets/import?name=<文件名>`，body 是文件的原始字节（`application/octet-stream`）。
+    继续打开同一 Origin 工程的图页时，空 body 加 `page` 和 `origin_sha256` 会读当前项目中已校验的原件。
     `name` 只取 basename 并清洗，客户端不能指定目录；类型按**内容**判，后缀只是名字。
     响应：`{id, name, file, kind, reused, renamed, bytes}`——`id` 与 `/api/panels` 的素材 id 同一个值，
     `reused`：已有内容相同的文件、没有写第二份；`renamed`：同名异内容、自动改成了 `名 (2).ext`。
@@ -1432,12 +1538,102 @@ def api_assets_import():
         return _import_error("asset_import_empty", 400)
     if len(data) > limit:
         return _import_error("asset_import_too_large", 413, too_large)
+    archived_source = request.args.get("origin_sha256")
+    if archived_source is not None:
+        if (
+            data
+            or not request.args.get("page")
+            or not re.fullmatch(r"[0-9a-f]{64}", archived_source)
+        ):
+            return _import_error("origin_import_source_invalid", 400)
+        try:
+            data = _read_origin_archive(_origin_archive(archived_source), archived_source)
+            if not data.startswith(b"CPYUA "):
+                raise ValueError("Stored source is not an Origin project")
+        except (OSError, ValueError):
+            return _import_error("origin_import_source_unavailable", 409)
     if not data:
         return _import_error("asset_import_empty", 400)
     from . import chartbundle
 
     requested_name = request.args.get("name", "")
     imported_chart = None
+    if data.startswith(b"CPYUA "):
+        from .engine import chartprofile, originchart, originlayers
+
+        selected = None
+        try:
+            original = data
+            page = request.args.get("page")
+            number = request.args.get("layer")
+            view = page
+            if number is not None:
+                if not page or not re.fullmatch(r"[1-9][0-9]{0,6}", number):
+                    raise ValueError("Invalid graph layer selection")
+                view = originlayers.LayerView(page, int(number))
+            selected = originchart.select_page(original, page)
+            source, chart, edits, omissions, svg, _ = _origin_render(
+                original, None, view, selected=selected, suggest_layers=number is None
+            )
+            data = chartbundle.embed_chart(
+                svg,
+                source,
+                chart,
+                render_profile=chartprofile.NATIVE_PROFILE,
+                overrides=edits,
+            )
+            source_sha = archived_source or hashlib.sha256(original).hexdigest()
+            if archived_source is None:
+                try:
+                    archive = _origin_archive(source_sha, create=True)
+                    try:
+                        engine_atomicio.write_bytes_if_absent(archive, original, mode=0o600)
+                    except FileExistsError:
+                        if _read_origin_archive(archive, source_sha) != original:
+                            raise ValueError("Stored Origin source differs")
+                except (OSError, engine_atomicio.AtomicWriteError) as exc:
+                    return _import_write_error(exc)
+            imported_chart = {
+                "chart": chart,
+                "overrides": edits,
+                "omissions": omissions,
+                "origin_source": {
+                    "sha256": source_sha,
+                    "page": page,
+                    **({"layer": int(number)} if number is not None else {}),
+                },
+            }
+            if requested_name.lower().endswith(".opju"):
+                stem = requested_name[:-5]
+                selected_page = f"{page} - L{number}" if number is not None else page
+                requested_name = (f"{stem} - {selected_page}" if selected_page else stem) + ".svg"
+        except originchart.PageSelectionRequired as exc:
+            params = {"pages": exc.pages}
+            if exc.previews:
+                params["previews"] = exc.previews
+            return _import_error("origin_page_required", 422, params)
+        except originchart.LayerSelectionRequired as exc:
+            return _import_error(
+                "origin_layer_required",
+                422,
+                {
+                    "page": exc.page,
+                    "layers": exc.numbers,
+                    "total": exc.total,
+                    "detail": str(exc),
+                },
+            )
+        except engine_pool.WorkerError as exc:
+            return jsonify({"code": exc.code, "error": str(exc)}), 503
+        except engine_exportreq.ExportRequestError as exc:
+            return _import_error(exc.code, 422, {"detail": exc.message})
+        except (ValueError, OverflowError) as exc:
+            params = {"detail": str(exc)}
+            if selected is not None:
+                preview = originchart.selected_page_preview(original, selected)
+                if preview is not None:
+                    params["page"], params["preview"] = preview
+            return _import_error("origin_import_unsupported", 422, params)
     content = engine_assetimport.sniff(data)
     if content is None:
         return _import_error("asset_import_unsupported_type", 415)
@@ -1518,6 +1714,22 @@ def api_assets_import():
                 dest = plan.reuse or root / plan.name
                 if plan.reuse is not None and not visible(dest):
                     continue  # Existing asset was hidden by another format with the same stem.
+                if imported_chart is not None and "origin_source" in imported_chart:
+                    # The panel must start with the immutable input it will use on
+                    # autosave, even when a data-edit dialog is already open.
+                    from .engine import documentassets
+
+                    try:
+                        imported_chart["chart_source"] = documentassets.freeze_source(
+                            project_layout_dir(),
+                            str(dest.relative_to(root)),
+                            data,
+                            scene_digest=imported_chart["chart"]["model"]["scene_digest"],
+                        )
+                    except documentassets.DocumentAssetError as exc:
+                        return _import_error(exc.code, 422, {"detail": exc.detail})
+                    except OSError as exc:
+                        return _import_write_error(exc)
                 if plan.reuse is not None:
                     return jsonify(imported(dest, reused=True, renamed=False))
                 try:
@@ -8764,6 +8976,9 @@ def _api_chart_package(body):
     root = require_project()
     if not isinstance(body, dict) or not isinstance(body.get("settings", {}), dict):
         raise engine_documents.DocumentError("invalid_document", "无效的项目包请求")
+    include_origin_projects = body.get("include_origin_projects", False)
+    if type(include_origin_projects) is not bool:
+        raise engine_documents.DocumentError("invalid_document", "Invalid Origin package option")
     doc = _validate_storage_document(body.get("doc"))
     raw_stem = body.get("stem") or (doc.get("project") or {}).get("name") or "package"
     if not isinstance(raw_stem, str):
@@ -8936,6 +9151,7 @@ def _api_chart_package(body):
                 overwrite=False,
                 resources=resources,
                 metadata=metadata,
+                include_origin_projects=include_origin_projects,
             )
         except chartpackage.PackageError as exc:
             return jsonify({"error": exc.detail, "code": exc.code, "params": exc.params}), 422
@@ -9706,6 +9922,8 @@ def _ai_task_hooks(ctx: "ProjectCtx", script: str, entry: str, selection=None) -
         ),
         "dependency_plan": engine_convertdeps.ensure,
         "check_before": check_before,
+        # 内置改图助手按需取的排版工具（ADR 0248 第 13 期）量子图用；第一次用到才建
+        "layout_host": lambda: _AgentLayoutHost(ctx),
     }
 
 
@@ -11428,6 +11646,12 @@ def _review_project() -> str:
     return str(getattr(ctx, "id", "") or "") if ctx is not None else ""
 
 
+def _review_project_root() -> str:
+    """发起时所在项目的目录：只给匿名统计认引导副本用（`prousage`），不出本机。"""
+    ctx = _request_ctx()
+    return str(ctx.path) if ctx is not None else ""
+
+
 def _review_body() -> dict:
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
@@ -11483,7 +11707,10 @@ def api_review_share():
     try:
         return _review_json(
             engine_reviewshare.start_share(
-                _review_body(), scope=_review_scope(), project=_review_project()
+                _review_body(),
+                scope=_review_scope(),
+                project=_review_project(),
+                project_root=_review_project_root(),
             )
         )
     except engine_reviewshare.ReviewError as exc:
@@ -17118,6 +17345,8 @@ def api_change_plans_revise(plan_id: str):
         )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
+    if created and not resume:  # 「继续完成」不是付费功能，不算一次批注重改
+        task.on_finish = engine_prousage.task_recorder("change_plan_revise", ctx.path)
     if created and script_plan:
         comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
@@ -19114,6 +19343,68 @@ def _vector_measure_key(root: str, panel: dict, requests: list, inputs: str | No
     )
 
 
+class _AgentLayoutHost:
+    """内置改图助手的排版工具用的量子图（`engine/agenttools/layouttools.py`）：量法与 `_vector_measure_for` 同一个
+    （一次性 worker、读此刻的数据、不碰画布在用的热会话），多一样——导出的 PDF 留在私有临时目录里，看图 / 预检要合成它们。
+    任务结束时 `close()` 收掉 worker 与目录。"""
+
+    def __init__(self, ctx) -> None:
+        self._ctx = ctx
+        self._fresh = _VectorFresh()
+        self._dir = Path(tempfile.mkdtemp(prefix="agent-layout-", dir=_review_tmp_root()))
+        #: 子图对象 id → 这次量出来的 PDF
+        self.pdfs: dict[str, str] = {}
+
+    def _worker(self, panel: dict):
+        fid, overrides = _vector_measure_precheck(panel)
+        try:
+            worker, stem = self._fresh.worker_for(fid, _vector_project_digest(str(self._ctx.path)))
+        except (NotFound, HTTPException):
+            raise engine_layoutannotate.PanelUnavailable("no_script") from None
+        except engine_pool.WorkerError:
+            raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        return fid, overrides, worker, stem
+
+    def measure(self, panel: dict, requests: list) -> dict:
+        # 任务里同一张子图会量很多次：这次量不出来就不能让看图 / 预检继续用上一次的 PDF
+        self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
+        with bound_project(self._ctx):
+            fid, overrides, worker, stem = self._worker(panel)
+            key = str(panel.get("id") or fid)
+            name = hashlib.sha256(
+                json.dumps([key, overrides, requests], sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()[:24]
+            out = self._dir / f"{name}.pdf"
+            try:
+                resp = worker.export(
+                    stem, overrides, str(out), "pdf", 600, data_points=list(requests)
+                )
+            except engine_pool.WorkerError:
+                raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        self.pdfs[key] = str(out)
+        return {
+            "draw_manifest": resp.get("draw_manifest"),
+            "data_points": resp.get("data_points") or [],
+        }
+
+    def render_for(self, panel: dict):
+        """多图直接排的求解要反复渲同一张图：`(fileId, render(patches))`；渲不了 = None（当固定盒子）。"""
+        try:
+            with bound_project(self._ctx):
+                fid, _overrides, worker, stem = self._worker(panel)
+        except engine_layoutannotate.PanelUnavailable:
+            return None
+
+        def render(patches: list) -> dict:
+            return worker.override(stem, patches, None)
+
+        return fid, render
+
+    def close(self) -> None:
+        self._fresh.close()
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+
 def _vector_measure_for(ctx):
     """一次方案用的 `measure`：桌面量法（一次性 worker）+ 进程内缓存 + 每图 20 s / 总共 60 s 的时限（超了退外框，码 `measure_timeout` / `measure_budget`）。
 
@@ -19413,6 +19704,15 @@ def _vector_edit_thread(
                 )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
+                if result.get("ok") and engine_prousage.has_paid_mechanism(
+                    ops, engine_mechanism.PAID_KINDS
+                ):
+                    engine_prousage.note(
+                        "mechanism_diagram",
+                        ok=True,
+                        seconds=time.time() - task.created,
+                        project=ctx.path,
+                    )
     except engine_changeplan.PlanFailure as exc:
         code, detail = exc.code, exc.detail
         LOG.info("矢量编辑方案没有生成: %s %s", exc.code, exc.detail)
@@ -31278,6 +31578,7 @@ def api_profiles_create(kind):
     if not isinstance(name, str) or not name.strip():
         return jsonify({"error": "配置需要一个名称", "code": "name_missing"}), 400
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.create_profile(
             kind,
@@ -31295,6 +31596,7 @@ def api_profiles_duplicate(kind, pid):
     body = request.get_json(force=True, silent=True) or {}
     name = body.get("display_name") if isinstance(body, dict) else None
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.duplicate_profile(
             kind, pid, name if isinstance(name, str) and name.strip() else None
@@ -31316,6 +31618,7 @@ def api_profiles_update(kind, pid):
         return jsonify({"error": "缺少 expected_revision", "code": "profile_revision_missing"}), 400
     patch = {k: body[k] for k in ("display_name", "data") if k in body}
     try:
+        engine_stylebrush.require_write(kind)
         rec = engine_profilestore.update_profile(kind, pid, patch, rev)
         return jsonify({"profile": rec})
     except engine_profilestore.ProfileStoreError as exc:
@@ -31356,6 +31659,7 @@ def api_profiles_import(kind):
     if len(raw) > engine_profilestore.MAX_IMPORT_BYTES:
         return jsonify({"error": "导入文件过大", "code": "profile_too_large"}), 413
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.import_profile(raw, kind=kind)
         return jsonify({"profile": rec})

@@ -2,14 +2,16 @@ import { cn } from '@/lib/utils'
 
 /**
  * 按钮层级（docs/ux/DESIGN_CONSTITUTION.md 第五节）：
- *   primary       近黑填色、surface 色字。每个上下文最多一个（顶栏=导出、助手=发送、弹窗=确认）。
- *   secondary     灰底胶囊、无边线（2026-09-30）。工具类操作的默认形态。
+ *   primary       近黑键帽、surface 色字。每个上下文最多一个（顶栏=导出、助手=发送、弹窗=确认）。
+ *   secondary     暖灰键帽、无实色边线。工具类操作的默认形态。
  *   ghost         无边无底，hover 才浮出一层 surface-hover。工具栏、行内动作、图标钮。
  *   danger        红字 ghost。行内 / 菜单旁的不可逆操作。
  *   danger-tinted 危险浅底胶囊：danger-surface 底 + danger-border 内描边 + danger-content 字 + 600。
  *                 **只给对话框页脚**的破坏性确认（「删除」「不保存」）——红字 ghost 比灰底「取消」还轻，
  *                 实心红又太吵（2026-10-07 设计审计 §10.2，用户拍板：永远不用实心红）。配 size="lg"。
  * 蓝色不出现在任何一档里：它只属于焦点、AI、画布选择框。
+ * 材质（2026-12-22 用户批准）：`btn-*` 类在 index.css 的 components 层——光泽、高光、暗边、接触影，悬停抬升、
+ * 按下下沉 1px 内凹；这里只引用类名，值全在 index.css。
  */
 export type Variant = 'ghost' | 'secondary' | 'primary' | 'danger' | 'danger-tinted'
 /**
@@ -31,16 +33,14 @@ export type Size = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm' | 'icon-lg' | 'icon-x
 const VARIANTS: Record<Variant, string> = {
   // data-[state=open]：作为菜单 / 弹层触发器时（Radix Trigger asChild 把 data-state 落在这颗钮上）
   // 浮层开着的期间底色常驻，浮层与它的按钮才看得出因果（2026-09-15 审计 B01）
-  ghost: 'text-ink hover:bg-surface-hover active:bg-surface-active data-[state=open]:bg-surface-active',
-  // 次按钮 = 灰底胶囊、无边线（2026-09-30 重设计）：白面板与灰桌面上都是「比底深一档」，
-  // 与黑色主按钮一深一浅两档，不再靠一圈描边说「我是按钮」
+  ghost: 'btn-quiet text-ink hover:bg-surface-hover active:bg-surface-active data-[state=open]:bg-surface-active',
   secondary:
-    'bg-surface-hover text-ink hover:bg-surface-active active:bg-selected data-[state=open]:bg-surface-active',
+    'btn-key bg-key text-ink hover:bg-key-hover active:bg-key-hover data-[state=open]:bg-surface-active',
   // 主动作用近黑色；字是 surface 色而不是写死的白（暗色主题只换 token）
-  primary: 'bg-ink text-surface hover:bg-ink/90 active:bg-ink/95',
-  danger: 'text-danger hover:bg-danger-surface active:bg-danger-surface-hover',
+  primary: 'btn-primary bg-ink text-surface hover:bg-btn-primary-hover active:bg-btn-primary-active',
+  danger: 'btn-quiet text-danger hover:bg-danger-surface active:bg-danger-surface-hover',
   'danger-tinted':
-    'bg-danger-surface text-danger-content font-semibold inset-ring inset-ring-danger-border hover:bg-danger-surface-hover active:bg-danger-surface-hover',
+    'btn-danger-key bg-danger-surface text-danger-content font-semibold hover:bg-danger-surface-hover active:bg-danger-surface-hover',
 }
 
 export const BUTTON_SIZES: Record<Size, string> = {
@@ -70,7 +70,7 @@ export function buttonClass({
 }: { variant?: Variant; size?: Size; active?: boolean; className?: string } = {}) {
   return cn(
     'inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap',
-    'transition-[background-color,border-color,color] duration-fast',
+    'transition-[background-color,border-color,color,box-shadow,translate] duration-fast',
     'focus-visible:focus-ring outline-none',
     // 不用 pointer-events-none：那会连 not-allowed 光标和 tooltip 一起吞掉，
     // 点击本来就被原生 disabled 挡住了
