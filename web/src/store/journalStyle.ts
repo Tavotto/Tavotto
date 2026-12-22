@@ -1,7 +1,7 @@
 /**
  * 「按期刊调整样式」的读与写（判据在 `lib/journalStyle`，这里只取数和落地）。
  *
- * - 读：当前画布每张图**此刻这一版**的 manifest（`exactPanelManifest`，与样式绑定同一口径——旧渲染的值
+ * - 读：当前画布每张图**此刻这一版**的 manifest（`manifestOf`（精确 manifest，并排除已结束的 native 图），与样式绑定同一口径——旧渲染的值
  *   不拿来判），逐个元素交给判据（页面 pt 换算在判据里，经 `stylePresets` 那一份），加上画布标注的字号。
  * - 写（只改不合要求的，Desk 卡 c-485b067c20）：字号 / 线宽逐个元素写 override、标注逐条改；样式只改它自己写着且出界的值
  *   与字体——画布跟随着样式就改那套样式（`editBoundStyleAll`），没跟随且要换字体才新建一套只含字体的样式再绑定。
@@ -25,9 +25,8 @@ import { ownedLive } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject, TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useProfileStore } from './profileStore'
-import { exactPanelManifest, useRenderStore } from './renderStore'
 import { documentGeneration } from './styleWork'
-import { bindCanvasStyle, canvasStyle, commitCanvasWrite, editBoundStyleAll, resolvedStyle } from './styleBinding'
+import { bindCanvasStyle, canvasStyle, commitCanvasWrite, editBoundStyleAll, manifestOf, resolvedStyle } from './styleBinding'
 import { useUiStore } from './uiStore'
 
 const SLOTS: [string, string][] = [
@@ -39,12 +38,12 @@ const SLOTS: [string, string][] = [
 /** 图上看到的元素。`style` 写了图例字号时，没有字号字段的图例看它的图例项（与 `planStyle` 落点一致） */
 function observe(doc: FigureDocument, style: StyleProfileData | null): JournalElement[] {
   const out: JournalElement[] = []
-  const state = useRenderStore.getState()
   const following = !!canvasStyle(doc)
   for (const o of doc.objects) {
     if (o.type !== 'panel' || o.hidden) continue
     const panel = o as PanelObject
-    const m = exactPanelManifest(state, panel)
+    // 与样式绑定同一口径：已结束 / 暂不可编辑的 native 图还留着旧预览，不能拿它写新编辑（M-03）
+    const m = manifestOf(panel)
     if (!m) continue
     const lens = pagePtLens(panel)
     const push = (gid: string, role: string, prop: string, value: unknown) =>

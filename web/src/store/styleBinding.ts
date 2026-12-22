@@ -111,7 +111,7 @@ const docNow = () => useDocumentStore.getState().doc
  * override 写到已经不存在的 gid 上、还把这张图记成「看过了」（Codex #547 P1）。拿不到就当
  * 「还没有 manifest」，走欠账那条路。
  */
-function manifestOf(p: PanelObject): Manifest | null {
+export function manifestOf(p: PanelObject): Manifest | null {
   const renders = useRenderStore.getState()
   // 已结束或暂不可编辑的 native 图仍可以显示原来的预览，不能用它写新编辑。
   if (nativeStateOf(p)) return null
@@ -784,7 +784,7 @@ export function editBoundStyleAll(
       return false
     }
     const before = resolvedStyle(binding)
-    const extra = write?.()
+    let extra = write?.()
     const next = edits.reduce(withEdit, before)
     const api = useProfileStore.getState()
     const rec = recordOf(binding.id)
@@ -845,6 +845,9 @@ export function editBoundStyleAll(
       return false
     }
     const doc = docNow()
+    // 逐处写入在上面存库的这段时间里可能已经过时（用户改了某个元素）：按此刻的文档重新量一遍，
+    // 不拿发起时算好的值覆盖用户刚改的（M-19）
+    if (write) extra = write()
     const name = profileName(stored)
     const data = stored.data as unknown as StyleProfileData
     // 升级了口径（旧样式第一次被编辑）：状态栏说一句；变化量的起点是画布快照（`deltaFrom`）
