@@ -1252,6 +1252,8 @@
     "minorAria": "{{axis}}的次刻度",
     "minorLength": "次刻度长度",
     "minorWidth": "次刻度宽度",
+    "markColor": "主刻度线颜色",
+    "minorMarkColor": "次刻度线颜色",
     "side": {
       "bottom": "下边",
       "top": "上边",

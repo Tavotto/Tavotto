@@ -150,6 +150,37 @@ def test_names_row_plus_units_row_is_unsure_with_a_guess_and_a_bounded_preview(t
     assert [n for n, _ in t.preview] == list(range(1, len(t.preview) + 1))
 
 
+def test_names_row_plus_bare_units_row_is_ok_and_units_go_to_axis_labels(tmp_path):
+    # 新手夜跑连续 7 晚：`time,temperature,pressure` 下一行 `s,K,kPa` 读得对，却标「没认准」
+    rows = "".join(f"{i * 5},{300 + i * 2.5},{101.3 - i * 0.4:.1f}\n" for i in range(12))
+    t = adf.read_text_table(write(tmp_path, "u.csv", "time,temperature,pressure\ns,K,kPa\n" + rows))
+    assert t.status == "ok" and t.preview == ()
+    assert t.header_line == 1 and t.columns == 3 and t.rows == 12
+    assert t.summary.columns == ["time", "temperature", "pressure"]
+    assert t.summary.units_row and t.summary.col_units == {
+        "time": "s",
+        "temperature": "K",
+        "pressure": "kPa",
+    }
+    ws = adf.read_text_table(write(tmp_path, "u.dat", "wl  inten\nnm  a.u.\n1 2\n3 4\n5 6\n"))
+    assert ws.status == "ok" and ws.summary.units_row
+
+
+def test_a_note_line_before_names_plus_units_stays_unsure(tmp_path):
+    # 单位行前面还有别的候选（说明行）：哪一行是列名仍是猜的
+    rows = "".join(f"{i},{i * 2},{i * 3}\n" for i in range(8))
+    t = adf.read_text_table(
+        write(tmp_path, "n.csv", "operator,lab,x\ntime,temp,p\ns,K,kPa\n" + rows)
+    )
+    assert t.status == "unsure"
+
+
+def test_a_second_row_with_a_number_is_not_a_units_row_and_keeps_the_old_rule(tmp_path):
+    rows = "".join(f"{i},{i * 2},{i * 3}\n" for i in range(8))
+    t = adf.read_text_table(write(tmp_path, "m.csv", "time,temp,p\ns,300,kPa\n" + rows))
+    assert t.status == "ok" and t.header_line == 1 and not t.summary.units_row
+
+
 def test_the_preview_is_bounded_in_lines_and_in_characters_and_has_no_control_chars(tmp_path):
     long_title = "T" * 5000 + "\x07"
     body = "".join(f"{i} {i * 2}\n" for i in range(400))

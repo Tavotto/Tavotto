@@ -71,12 +71,21 @@ function afterSwitch(): void {
  * 把 `pd`（带着新名字的那一份内容）装成一份新排版并换过去；原排版不被写。
  * 返回新 documentId；装不进去返回 null（自动保存的挂起放回去）。
  */
-export async function installFork(pd: ProjectDocument, beforeSwitch?: () => void, preparedId?: string, dirty = false): Promise<string | null> {
-  const oldId = useDocumentStore.getState().documentId
+export async function installFork(
+  pd: ProjectDocument,
+  beforeSwitch?: () => boolean,
+  preparedId?: string,
+  dirty = false,
+): Promise<string | null> {
+  const { documentId: oldId, loadSeq } = useDocumentStore.getState()
   const id = preparedId ?? newId('d')
   suspendAutosaveFor(oldId)
   // 换文档前完成调用方动作；switchDocument 安装后还会读取服务端绑定。
-  beforeSwitch?.()
+  if (beforeSwitch?.() === false) {
+    finishProjectFileFork(id)
+    if (useDocumentStore.getState().loadSeq === loadSeq) resumeAutosaveAfterFork(oldId)
+    return null
+  }
   const ok = await useDocumentStore.getState().switchDocument(pd, id, undefined, {
     projectFileDirty: dirty,
     onInstalled: afterSwitch,
@@ -84,7 +93,7 @@ export async function installFork(pd: ProjectDocument, beforeSwitch?: () => void
   finishProjectFileFork(id)
   if (!ok) {
     // 只读窗口（`windowHold`）的挂起是它自己的，不能因为分叉没成就放开
-    resumeAutosaveAfterFork(oldId)
+    if (useDocumentStore.getState().loadSeq === loadSeq) resumeAutosaveAfterFork(oldId)
     return null
   }
   return id
@@ -103,24 +112,25 @@ export type ForkOutcome =
 async function writeNewProjectFile(
   stem: string,
   pd: ProjectDocument,
-  ctx: ReturnType<typeof captureSaveContext>,
+  pj: string | null,
   documentId: string,
+  current: () => boolean,
 ): Promise<{ res: SavedLayout; name: string } | null> {
   for (let n = 1; n <= MAX_NAME_TRIES; n++) {
-    if (!stillCurrent(ctx)) return null
+    if (!current()) return null
     const name = n === 1 ? stem : `${stem} ${n}`
     let intent: BindingIntent | null = null
     try {
       intent = await prepareProjectFileFork(name, documentId)
-      if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); return null }
+      if (!current()) { await cancelProjectFileSave(intent); return null }
       const res = await saveLayout(name, { ...pd, project: { ...pd.project, name } }, REVISION_ABSENT, {
-        target: 'project', pj: ctx.pj, ...projectFileSaveOptions(intent),
+        target: 'project', pj, ...projectFileSaveOptions(intent),
       })
       acceptProjectFileSave(intent, res.project_file, res.revision)
       return { res, name }
     } catch (e) {
       await cancelProjectFileSave(intent)
-      if (!stillCurrent(ctx)) return null
+      if (!current()) return null
       const taken = e instanceof ApiError && e.status === 409 && e.body.code === 'external_change'
       if (!taken) throw e
     }
@@ -131,11 +141,17 @@ async function writeNewProjectFile(
 /**
  * 存成副本（不问名字）。失败不动当前排版、不留半截：项目文件没写成就整件不做，由调用方说一句并给出口。
  */
-export async function forkCurrentDocument(opts: { beforeSwitch?: () => void } = {}): Promise<ForkOutcome> {
-  if (isDocumentPlaceholder()) return { ok: false, reason: 'busy' }
+export async function forkCurrentDocument(opts: {
+  beforeSwitch?: () => void
+  canInstall?: () => boolean
+} = {}): Promise<ForkOutcome> {
+  const authorized = opts.canInstall ?? (() => true)
+  if (!authorized() || isDocumentPlaceholder()) return { ok: false, reason: 'busy' }
   finishFocusedRichText()
   finishActiveGesture()
+  if (!authorized()) return { ok: false, reason: 'switched', file: null }
   const ctx = captureSaveContext()
+  const current = () => authorized() && stillCurrent(ctx)
   // 入口就把原排版摘出自动保存：写项目文件那段 await 里，防抖自动保存不能再写原 id 的本机槽位 / 磁盘
   // （原排版一个字节不动）。没分叉成就在每个失败出口接回去（`resumeAutosaveAfterFork`）
   suspendAutosaveFor(ctx.documentId)
@@ -155,39 +171,47 @@ export async function forkCurrentDocument(opts: { beforeSwitch?: () => void } = 
   const forkId = newId('d')
   let name = stem
   let file: string | null = null
+  const abandon = () => {
+    finishProjectFileFork(forkId)
+    markOriginalDirtyIfEdited()
+    if (useDocumentStore.getState().loadSeq === ctx.loadSeq) resumeAutosaveAfterFork(ctx.documentId)
+  }
   let written: { res: SavedLayout; name: string } | null = null
   if (binding) {
     const snapshots = captureFigureSnapshotSave(pd, pj)
     try {
-      written = await writeNewProjectFile(stem, pd, ctx, forkId)
+      written = await writeNewProjectFile(stem, pd, pj, forkId, current)
       if (!written) {
-        finishProjectFileFork(forkId)
-        markOriginalDirtyIfEdited()
-        resumeAutosaveAfterFork(ctx.documentId)
+        abandon()
         return { ok: false, reason: 'switched', file: null }
       }
     } catch (error) {
-      finishProjectFileFork(forkId)
-      markOriginalDirtyIfEdited()
-      resumeAutosaveAfterFork(ctx.documentId)
+      abandon()
       return { ok: false, reason: 'write_failed', error }
     }
     name = written.name
     file = written.res.file ?? null
     // 写的途中切走了：文件已经在项目里了（新名字、没覆盖任何东西），但不把此刻开着的另一份换掉
-    if (!stillCurrent(ctx)) {
-      finishProjectFileFork(forkId)
-      markOriginalDirtyIfEdited()
+    if (!current()) {
+      abandon()
       return { ok: false, reason: 'switched', file }
     }
     // 回执里的快照引用合进内存里这份（再带进副本）；原排版已摘出自动保存，这次合并不会把它写回盘
     mergeSavedDocumentSources(snapshots, written.res)
   }
+  if (!current()) {
+    abandon()
+    return { ok: false, reason: 'switched', file }
+  }
   const copyHasNewEdits = edited()
   const latest = useDocumentStore.getState().buildProject()
-  const id = await installFork({ ...latest, project: { ...latest.project, name } }, opts.beforeSwitch, forkId, copyHasNewEdits)
+  const id = await installFork({ ...latest, project: { ...latest.project, name } }, () => {
+    opts.beforeSwitch?.()
+    return current()
+  }, forkId, copyHasNewEdits)
   if (!id) {
     markOriginalDirtyIfEdited()
+    if (!current()) return { ok: false, reason: 'switched', file }
     return { ok: false, reason: 'busy' }
   }
   if (written && pj && file) {

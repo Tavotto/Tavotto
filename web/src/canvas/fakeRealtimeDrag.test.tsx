@@ -9,6 +9,14 @@
  *   5. undo/redo 恢复的是**正式 override 的准确值**，并触发新的权威渲染；
  *   6. 权威渲染失败时历史照样在（渲染成不成功与记不记账无关）。
  */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { useTextStyleAdapter } from '@/components/inspector/textStyleAdapter'
+import { oldProject } from '@/test/oldProject'
+import { PROJECT_CENTERING_OVERRIDE } from '@/lib/textBoxCentering'
+import { VECTOR_PREVIEW } from '@/lib/previewBudget'
+import { useMountedSvgStore } from '@/store/mountedSvgStore'
+import { fixedTitleScale } from './elementPreview'
 import { literal } from '@/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,7 +37,7 @@ import {
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
-import { flushPreviewFrame, previewSession, resetPreview } from '@/store/svgPreviewStore'
+import { flushPreviewFrame, previewSession, resetPreview, settleUnbackedCommit } from '@/store/svgPreviewStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { startArrowDrag, startAxesDrag, startElementDrag } from './interactions'
 
@@ -180,6 +188,33 @@ afterEach(() => {
 /* ============================ 1. 拖动期间零后端 ============================ */
 
 describe('pointermove 不触发 Matplotlib', () => {
+  it('过阈值的第一下立即画，后续合帧，取消清空排队中的位移', () => {
+    const gid = 'axes_0.title'
+    const original = tf(gid)
+    startElementDrag(down(), livePanel(), textEl, layout)
+    try {
+      fire('pointermove', 1, 0)
+      expect(tf(gid)).toBe(original)
+      fire('pointermove', 12, 6)
+      const first = tf(gid)
+      expect(first).not.toBe(original)
+      expect(first).toMatch(/^translate\(/)
+      for (let i = 13; i <= 60; i++) fire('pointermove', i, 6)
+      expect(tf(gid)).toBe(first)
+      flushPreviewFrame()
+      expect(tf(gid)).not.toBe(first)
+      expect(previewSession()?.timing.preview_frame_count).toBe(2)
+      fire('pointermove', 80, 6)
+    } finally {
+      fire('pointercancel', 80, 6)
+    }
+    flushPreviewFrame()
+    expect(tf(gid)).toBe(original)
+    expect(previewSession()).toBeNull()
+    expect(useDocumentStore.getState().past).toHaveLength(0)
+    expect(engineRender).not.toHaveBeenCalled()
+  })
+
   it('一百次 pointermove：engineRender 一次都没被叫到', () => {
     startElementDrag(down(0, 0), livePanel(), textEl, layout)
     dragTo(120, 60, 100)
@@ -236,7 +271,7 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     expect(previewSession()!.awaitKey).toBe(renderKeyOf(livePanel()))
   })
 
-  it('子图整体拖动、箭头整体拖动同样是「零后端 → 一次定稿」', () => {
+  it('子图整体拖动、箭头整体拖动同样是「零后端 → 一次定稿」', async () => {
     startAxesDrag(down(0, 0), livePanel(), axesEl, layout, 'move')
     dragTo(40, 20, 100)
     expect(engineRender).not.toHaveBeenCalled()
@@ -249,8 +284,11 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     dragTo(30, 15, 100)
     expect(engineRender).not.toHaveBeenCalled()
     fire('pointerup', 30, 15)
-    expect(engineRender).toHaveBeenCalledTimes(1)
     expect(overrideOf('axes_0.arrows_3', 'endpoints_frac')).toBeDefined()
+    // 上一次松手的回包还在微任务里。编辑立即提交，定稿在上一张完成后发送，必须包含两次拖动。
+    expect(engineRender).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(engineRender).toHaveBeenCalledTimes(1))
+    expect(engineRender.mock.calls[0][1]).toEqual(livePanel().overrides)
   })
 
   it('子图**缩放**不做 SVG 假预览，但最终 patch 与覆盖层线框仍然正确', () => {
@@ -265,6 +303,25 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     expect(pos).toHaveLength(4)
     expect(pos[2]).toBeGreaterThan(0.8) // 往右拖 → 变宽
     expect(engineRender).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['e', 's'] as const)('窄色条向内拖动 %s 边时预览和提交都不会变粗', (edge) => {
+    const vertical = edge === 'e'
+    const rect = vertical ? [0.12, 0.11, 0.04, 0.77] : [0.12, 0.11, 0.8, 0.04]
+    const scale: ManifestElement = {
+      ...axesEl, is_colorbar: true,
+      editable: [{ prop: 'position', type: 'rect', value: rect }],
+    }
+    const dx = vertical ? -6 : 0, dy = vertical ? 0 : -6
+    startAxesDrag(down(0, 0), livePanel(), scale, layout, edge)
+    dragTo(dx, dy, 20)
+    const preview = useInteractionStore.getState().elementPreview!.boxes['axes_0']
+    fire('pointerup', dx, dy)
+    const index = vertical ? 2 : 3
+    const pos = overrideOf('axes_0', 'position') as number[]
+    expect(pos[index]).toBeGreaterThan(0)
+    expect(pos[index]).toBeLessThan(rect[index])
+    expect(pos[index]).toBeCloseTo(preview[index])
   })
 })
 
@@ -626,5 +683,198 @@ describe('松手后权威在途：旧 manifest 不得作为几何写的输入', 
     const view = panelDisplayView(after, livePanel())
     expect(view?.kind).toBe('exact')
     expect(view && 'sourceKey' in view ? view.sourceKey : null).toBe(renderKeyOf(livePanel()))
+  })
+})
+
+describe.each([
+  { kind: '旧项目', make: oldProject, patches: [] },
+  { kind: '新项目', make: emptyProject, patches: [PROJECT_CENTERING_OVERRIDE] },
+])('$kind Inspector 的固定标题字号预览', ({ make, patches }) => {
+  const gid = textEl.gid
+  const title: ManifestElement = {
+    ...textEl, anchor: [0.5125, 0.08325],
+    editable: [{ prop: 'fontsize', type: 'number', value: 9, unit: 'pt' }],
+  }
+  // 来自单行字形版 SVG，保留真正决定能否缩放的层级与变换。
+  const svg = '<svg viewBox="0 0 200 100"><g><g id="axes_0.title"><g transform="translate(85.103676 13.593071) scale(0.09 -0.09)"><use href="#A"/></g></g></g></svg>'
+  const key = renderKeyOf(panelOf(patches))
+  let writer: ReturnType<typeof useTextStyleAdapter>
+  let root: Root
+  function Harness() {
+    writer = useTextStyleAdapter(livePanel(), [title], ['fontsize'])
+    return null
+  }
+  beforeEach(async () => {
+    // 固定标题凭据来自引擎画出的 SVG。新项目里这一帧就已经有居中标记，
+    // 不能用未编辑的原件 PDF 充当它，也不能让待决的居中变化借用旧凭据。
+    await useDocumentStore.getState().switchDocument(make(), 'd_title')
+    useDocumentStore.getState().commit(literal('加面板'), d => {
+      d.objects.push({ ...panelOf(), fileKind: 'runtime' })
+    })
+    useDocumentStore.setState({ past: [], future: [] })
+    expect(livePanel().overrides).toEqual(patches)
+    useRenderStore.getState().clear()
+    useRenderStore.setState({ latest: { 'Fig1.pdf': key } })
+    useRenderStore.getState().patch(key, {
+      fileId: 'Fig1.pdf', rev: 1, status: 'ready', lastPatches: JSON.stringify(patches),
+      manifest: { ...manifest, elements: [axesEl, title] }, svg,
+      preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27 } },
+    })
+    useMountedSvgStore.getState().set('p1', svg)
+    document.body.innerHTML = `<div data-element-svg="p1">${svg}</div>`
+    root = createRoot(document.createElement('div'))
+    act(() => root.render(<Harness />))
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    useMountedSvgStore.getState().set('p1', null)
+  })
+
+  it('自动保存补上快照后，仍只给正在编辑、挂着精确 SVG 的这个面板缩放', () => {
+    const panel: PanelObject = { ...livePanel(), figureSnapshot: {
+      version: 1, sourceId: 'Fig1.pdf', patchHash: 'patch', receiptId: 'receipt', snapshotId: 'snapshot',
+    } }
+    useDocumentStore.setState(({ doc }) => ({ doc: { ...doc, objects: [panel] } }))
+    useUiStore.setState({ elementPanelId: 'p1' })
+    expect(fixedTitleScale('p1', gid, 18)).toEqual({ s: 2, ox: 0.5125, oy: 0.08325 })
+    useUiStore.setState({ elementPanelId: 'p2' })
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+    useUiStore.setState({ elementPanelId: 'p1' })
+    useMountedSvgStore.getState().set('p1', null)
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+  })
+
+  it('PDF 标题按实际字宽修正中心，只影响预览，不进入覆盖记录', () => {
+    const pdf_dx_pt = { '900': 0, '1350': 0.04, '1800': -0.02 }
+    useRenderStore.getState().patch(key, {
+      preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+    })
+    // 第二个字号仍然从原始字形计算，不在第一帧上累加。
+    for (const [pt, dx] of [[13.5, 0.04], [18, -0.02]] as const) {
+      act(() => writer.write('fontsize', pt))
+      flushPreviewFrame()
+      const matrix = tf(gid)!.slice(7, -1).split(',').map(Number)
+      expect(matrix[4]).toBeCloseTo(200 * 0.5125 * (1 - pt / 9) + dx, 10)
+      expect(matrix[5]).toBeCloseTo(100 * 0.08325 * (1 - pt / 9), 10)
+      expect(livePanel().overrides.filter(o => o.gid === gid)).toEqual([{ gid, prop: 'fontsize', value: pt }])
+    }
+    expect(engineRender).not.toHaveBeenCalled()
+    act(() => writer.endGesture())
+    expect(engineRender).toHaveBeenCalledTimes(1)
+    expect(useDocumentStore.getState().past).toHaveLength(1)
+  })
+
+  it('PDF 的测量表或目标项是 null 时不拿它做零位移缩放', () => {
+    for (const raw of [null, { '1350': null }]) {
+      const pdf_dx_pt = raw as unknown as Record<string, number>
+      useRenderStore.getState().patch(key, {
+        preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+      })
+      expect(fixedTitleScale('p1', gid, 13.5)).toBeNull()
+    }
+  })
+
+  it('PDF 只能使用同一字号的测量值，缺少或损坏时让权威渲染接手', () => {
+    const pdf_dx_pt = { '900': 0, '1350': 0, '1800': NaN }
+    useRenderStore.getState().patch(key, {
+      preview: { ...VECTOR_PREVIEW, fixed_title: { gid, size_pt: 9, max_pt: 27, pdf_dx_pt } },
+    })
+    expect(fixedTitleScale('p1', gid, 13.5)).not.toBeNull()
+    expect(fixedTitleScale('p1', gid, 13.501)).toBeNull()
+    expect(fixedTitleScale('p1', gid, 13.57)).toBeNull()
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+    act(() => writer.write('fontsize', 13.5))
+    flushPreviewFrame()
+    expect(tf(gid)).not.toBeNull()
+    act(() => writer.writeOnce('fontsize', 13.57))
+    flushPreviewFrame()
+    expect(tf(gid)).toBeNull()
+    expect(overrideOf(gid, 'fontsize')).toBe(13.57)
+    expect(engineRender).toHaveBeenCalled()
+  })
+
+  it('连续改字号绕同一锚点现算，一次定稿只提交最后的值', () => {
+    act(() => writer.write('fontsize', 13.5))
+    flushPreviewFrame()
+    expect(tf(gid)).toMatch(/^matrix\(1\.5,0,0,1\.5,-51\.2/)
+    act(() => writer.write('fontsize', 18))
+    flushPreviewFrame()
+    expect(tf(gid)).toMatch(/^matrix\(2,0,0,2,-102\.4/)
+    expect(engineRender).not.toHaveBeenCalled()
+    expect(overrideOf(gid, 'fontsize')).toBe(18)
+    act(() => writer.endGesture())
+    expect(useDocumentStore.getState().past).toHaveLength(1)
+    expect(engineRender).toHaveBeenCalledTimes(1)
+    expect(engineRender.mock.calls[0][1]).toEqual(livePanel().overrides)
+    expect(previewSession()?.awaitKey).toBe(renderKeyOf(livePanel()))
+  })
+
+  it.each([true, false])('越过排版界限时清掉上一帧，不漏真实编辑（已刷帧=%s）', flushed => {
+    act(() => writer.write('fontsize', 18))
+    if (flushed) flushPreviewFrame()
+    act(() => writer.writeOnce('fontsize', 32))
+    flushPreviewFrame()
+    expect(tf(gid)).toBeNull()
+    expect(overrideOf(gid, 'fontsize')).toBe(32)
+    expect(engineRender).toHaveBeenCalled()
+  })
+
+  it('等待渲染时撤销不留缩放', () => {
+    act(() => writer.writeOnce('fontsize', 18))
+    // 离散提交在处理器返回前已写入，不能再等一次 rAF。
+    expect(tf(gid)).not.toBeNull()
+    runUndoRedo(false)
+    // 对应 PanelView 对 overrides 变化的 effect。
+    settleUnbackedCommit('p1', livePanel().overrides)
+    flushPreviewFrame()
+    expect(overrideOf(gid, 'fontsize')).toBeUndefined()
+    expect(tf(gid)).toBeNull()
+  })
+
+  it('只认同一个项目、已挂载的原稿与已证实的字形结构', () => {
+    const scale = () => fixedTitleScale('p1', gid, 18)
+    expect(scale()).toEqual({ s: 2, ox: 0.5125, oy: 0.08325 })
+    expect(fixedTitleScale('p1', gid, 28)).toBeNull()
+    expect(fixedTitleScale('p1', gid, NaN)).toBeNull()
+    useMountedSvgStore.getState().set('p1', null)
+    expect(scale()).toBeNull()
+    useMountedSvgStore.getState().set('p1', svg + ' ')
+    expect(scale()).toBeNull()
+    useMountedSvgStore.getState().set('p1', svg)
+    useRenderStore.getState().patch(key, { projectId: 'other-project' })
+    expect(scale()).toBeNull()
+    useRenderStore.getState().patch(key, { projectId: undefined })
+    expect(scale()).not.toBeNull()
+    const group = document.querySelector('[id="axes_0.title"]')!
+    const glyphs = group.firstElementChild!
+    group.setAttribute('transform', 'translate(3 1)')
+    expect(scale()).toBeNull()
+    group.removeAttribute('transform')
+    glyphs.setAttribute('transform', 'translate(85 13) rotate(10) scale(0.09 -0.09)')
+    expect(scale()).toBeNull()
+    glyphs.setAttribute('transform', 'translate(85 13) scale(0.08 -0.08)')
+    expect(scale()).toBeNull()
+    glyphs.setAttribute('transform', 'translate(85 13) scale(0.09 -0.09)')
+    expect(scale()).not.toBeNull()
+    useRenderStore.getState().patch(key, { preview: VECTOR_PREVIEW })
+    expect(scale()).toBeNull()
+  })
+
+  it('渲染之后改变了居中方式，不能沿用上一版的预览凭据', () => {
+    expect(fixedTitleScale('p1', gid, 18)?.s).toBe(2)
+    const changed = patches.length === 0 ? [PROJECT_CENTERING_OVERRIDE] : []
+    const panel = { ...livePanel(), overrides: [...changed, { gid, prop: 'fontsize', value: 13.5 }] }
+    useDocumentStore.setState(({ doc }) => ({ doc: { ...doc, objects: [panel] } }))
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+  })
+
+  it('另一项尚未渲染的编辑不能借上次字号的凭据', () => {
+    act(() => setOverride('p1', gid, 'text', 'A new title', 'none'))
+    expect(fixedTitleScale('p1', gid, 14)).toBeNull()
+    act(() => writer.writeOnce('fontsize', 14))
+    flushPreviewFrame()
+    expect(tf(gid)).toBeNull()
+    expect(overrideOf(gid, 'text')).toBe('A new title')
+    expect(overrideOf(gid, 'fontsize')).toBe(14)
   })
 })

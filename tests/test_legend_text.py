@@ -94,6 +94,25 @@ def test_single_legend_item_is_its_own_element(library):
     assert _el(man, T0)["role"] == "legend_text"
 
 
+def test_explicit_empty_legend_caption_can_be_named_after_reopen(tmp_path):
+    script = LIBRARY.replace("ax.legend()", 'ax.legend(ax.lines, ["", "beta", "gamma"])')
+    (tmp_path / SCRIPT_NAME).write_text(script, encoding="utf-8")
+    initial = _render(tmp_path)
+    assert _legend_texts(initial) == ["", "beta", "gamma"]
+    _, _, width, height = _el(initial, T0)["bbox"]
+    _, _, legend_width, legend_height = _el(initial, "axes_0.legend")["bbox"]
+    assert 0 < width < legend_width and 0 < height < legend_height
+    manifest = _render(
+        tmp_path,
+        [
+            {"gid": T0, "prop": "text", "value": "Control"},
+            {"gid": "axes_0.legend", "prop": "ncol", "value": 2},
+        ],
+    )
+    assert _legend_texts(manifest) == ["Control", "beta", "gamma"]
+    assert _field(manifest, "axes_0.lines_0", "label") == "alpha"
+
+
 def test_editing_a_legend_item_leaves_the_source_line_label_alone(library):
     """改图例上那行字 ≠ 改数据系列的名字。混为一谈的话，用户想「只把图例写得
     好看点」就会连带改掉别处引用的系列名。"""

@@ -29,12 +29,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -54,10 +57,13 @@ from _common import (  # noqa: E402
     summary_table,
     write_report,
 )
+from benchmark import SIMPLE_PANEL  # noqa: E402
+from render_reliability import percentiles  # noqa: E402
 
 REPO = _HERE.parents[1]
 DEFAULT_FIGURES = REPO / "examples" / "figures"
 RENDER_TIMEOUT = 600
+DRIFT_LIMIT_PCT = 10
 
 
 # ---------------------------------------------------------------- 资源采样
@@ -111,13 +117,25 @@ def _fd_count(pid: int) -> int:
         return 0
 
 
-def sample(pid: int) -> dict:
+def _birth(pid: int) -> str | None:
+    """Linux stat field 22. A process name may itself contain spaces and parentheses."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError, UnicodeError):
+        return None
+
+
+def sample(pid: int, observed: set[tuple[int, str]] | None = None) -> dict:
     """整棵进程树的资源快照。
 
     只看父进程是不够的：Tavotto 的渲染跑在 worker 子进程里，泄漏最可能出现在
     「worker 起了没回收」而不是 Flask 父进程自己涨。
     """
     tree = _proc_children(pid)
+    if observed is not None:
+        for child in tree[1:]:
+            if birth := _birth(child):
+                observed.add((child, birth))
     return {
         "processes": len(tree),
         "rss_kib": sum(_rss_kib(p) for p in tree),
@@ -195,9 +213,69 @@ def analyse(samples: list[dict], warmup: int) -> dict:
     }
 
 
+def stability(samples: list[dict], warmup: int, panels: int) -> dict:
+    """按同一面板比较首尾两窗的 HTTP 渲染 P95 与操作完成后的进程树 RSS 中位数。"""
+    missing = {"verdict": "inconclusive", "reason": "需要完整的逐轮测量，每张图首尾各至少 60 次"}
+    if panels < 1 or warmup < 0 or not samples:
+        return missing
+    values = ("render_ms", "rss_kib", "threads", "processes", "fds")
+    groups: list[list[dict]] = [[] for _ in range(panels)]
+    for i, row in enumerate(samples):
+        if row.get("iteration") != i or row.get("panel") != i % panels:
+            return missing
+        if any(
+            type(row.get(k)) not in (int, float) or not math.isfinite(row[k]) or row[k] <= 0
+            for k in values
+        ):
+            return missing
+        if i >= warmup:
+            groups[i % panels].append(row)
+    # 每张图各取约 1/3，凑足 10 次的整倍数，使两档字号和每五次的导出频率相同。
+    n = min(map(len, groups)) // 30 * 10
+    if n < 60:
+        return missing
+    comparisons = []
+    findings = []
+    for panel, rows in enumerate(groups):
+        first, last = rows[:n], rows[-n:]
+        before, after = (percentiles([s["render_ms"] for s in side]) for side in (first, last))
+        start_rss, end_rss = (
+            statistics.median(s["rss_kib"] for s in side) for side in (first, last)
+        )
+        result = {
+            "panel": panel,
+            "first_ms": before,
+            "last_ms": after,
+            "first_rss_kib": start_rss,
+            "last_rss_kib": end_rss,
+        }
+        for label, start, end in (
+            ("p95", before["p95"], after["p95"]),
+            ("rss", start_rss, end_rss),
+        ):
+            change = (end - start) * 100 / start
+            result[f"{label}_growth_pct"] = round(change, 4)
+            if end * 100 > start * (100 + DRIFT_LIMIT_PCT):
+                findings.append(f"面板 {panel} {label} 增长 {change:.2f}%")
+        comparisons.append(result)
+    return {
+        "verdict": "regression" if findings else "ok",
+        "limit_pct": DRIFT_LIMIT_PCT,
+        "panels": comparisons,
+        "findings": findings,
+    }
+
+
 # ---------------------------------------------------------------- 主流程
 def run_soak(
-    launch: list[str], figures: Path, workdir: Path, iterations: int, sample_every: int, warmup: int
+    launch: list[str],
+    figures: Path,
+    workdir: Path,
+    iterations: int,
+    sample_every: int,
+    warmup: int,
+    *,
+    check_stability: bool = False,
 ) -> dict:
     port = SA._free_port()
     base = f"http://127.0.0.1:{port}"
@@ -215,11 +293,21 @@ def run_soak(
         "APPDATA": str(workdir / "AppData" / "Roaming"),
         "LOCALAPPDATA": str(workdir / "AppData" / "Local"),
         "TAVOTTO_NO_UPDATE_CHECK": "1",
+        "TAVOTTO_NO_TELEMETRY": "1",
         "TAVOTTO_ALLOW_SHUTDOWN": "1",
     }
+    env.pop("TAVOTTO_INSECURE_NO_AUTH", None)
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
         Path(env[key]).mkdir(parents=True, exist_ok=True)
 
+    builtin = figures.resolve() == DEFAULT_FIGURES.resolve()
+    if builtin:
+        # Keep the many soak exports and project records out of later benchmarks.
+        figures = shutil.copytree(
+            figures,
+            workdir / "figures",
+            ignore=shutil.ignore_patterns("tavottofile", "__pycache__"),
+        )
     cmd = [*launch, "--port", str(port), "--no-browser", "--figures", str(figures)]
     print(f"$ {' '.join(cmd)}", flush=True)
     _child_log = (workdir / "server-stdout.log").open("w", encoding="utf-8")
@@ -235,8 +323,11 @@ def run_soak(
 
     samples: list[dict] = []
     errors: list[dict] = []
+    observed: set[tuple[int, str]] = set()
     ops = 0
-    started = time.time()
+    verified = 0
+    exported = 0
+    started = time.monotonic()
     try:
         SA._wait_ready(base, proc, SA.BOOT_TIMEOUT_S)
         # ADR 0008，同 visual_regression。soak 一轮里会连起多个实例，
@@ -249,31 +340,64 @@ def run_soak(
                 "no_scripted_panel", "示例项目里没有可参数化面板，soak 无从施力（注册表为空？）"
             )
 
-        # 先渲一次拿 manifest，才知道该拿哪个属性当 patch 靶子
-        first = SA._post(
-            f"{base}/api/engine/render",
-            {"id": scripted[0]["id"], "patches": []},
-            timeout=RENDER_TIMEOUT,
-        )
-        patch = BR._pick_patch(first.get("manifest") or {})
-        ops += 1
-        print(f"靶子属性: {patch['prop'] if patch else '(无，走空 patch 列表)'}")
+        if builtin and sorted(p["id"] for p in scripted) != sorted(
+            f.name for f in DEFAULT_FIGURES.glob("*.pdf")
+        ):
+            raise CiError("incomplete_corpus", "项目面板与样例 PDF 不一致")
+        targets = []
+        for panel in scripted:
+            first = SA._post(
+                f"{base}/api/engine/render",
+                {"id": panel["id"], "patches": [], "inline_svg": True},
+                timeout=RENDER_TIMEOUT,
+            )
+            patch = BR._pick_patch(first.get("manifest") or {})
+            if not patch:
+                raise CiError("no_numeric_edit", "有面板没有可验证的数值编辑")
+            if builtin and (patch["prop"] != "fontsize" or patch["gid"] != "axes_0.title"):
+                raise CiError("wrong_edit", "固定样图必须实际编辑标题字号")
+            try:
+                svg = ET.fromstring(first.get("svg") or "")
+            except ET.ParseError as exc:
+                raise CiError("invalid_preview", "首绘没有有效的 SVG") from exc
+            paths = BR.curve_paths(svg) if panel["id"] == SIMPLE_PANEL else None
+            if paths == () or svg.tag != "{http://www.w3.org/2000/svg}svg":
+                raise CiError("invalid_preview", "首绘缺少预期的图形")
+            targets.append((patch, paths))
+            ops += 1
 
         for i in range(iterations):
-            target = scripted[i % len(scripted)]
-            t0 = time.time()
+            visit, index = divmod(i, len(scripted))
+            target = scripted[index]
+            patch, paths = targets[index]
+            # 偶数张图也要逐张交替，按全局轮次会把同一数值写回原处。
+            edits = BR._variant(patch, visit)
+            render_ms = None
+            segments = {}
+            export_ms = None
+            t0 = time.monotonic()
             try:
                 # 1) 改参数渲染——这是用户拖滑块时真正发生的事
                 res = SA._post(
                     f"{base}/api/engine/render",
-                    {"id": target["id"], "patches": BR._variant(patch, i)},
+                    {"id": target["id"], "patches": edits, "inline_svg": True},
                     timeout=RENDER_TIMEOUT,
                 )
-                if not res.get("manifest"):
-                    raise CiError("render_no_manifest", f"第 {i} 轮渲染没回 manifest")
+                elapsed = (time.monotonic() - t0) * 1000
+                segments = BR.numeric_hot_sample(res.get("timings") or {})
+                svg = ET.fromstring(res.get("svg") or "")
+                if (
+                    not BR.confirmed_edit(res, edits)
+                    or svg.tag != "{http://www.w3.org/2000/svg}svg"
+                    or (patch["prop"] == "fontsize" and not BR.matching_glyphs(svg, edits[0]))
+                    or (paths is not None and BR.curve_paths(svg) != paths)
+                ):
+                    raise CiError("unconfirmed_edit", f"第 {i} 轮的编辑与图形不符")
+                render_ms = round(elapsed, 3)
+                verified += 1
                 ops += 1
 
-                # 2) 每 5 轮导出一次：导出走 worker 全质量出图 + PyMuPDF 合成，
+                # 2) 每 5 轮导出一次同一份编辑，走全质量出图和 PDF 合成，
                 #    是最容易留下临时文件与句柄的一条路径。
                 if i % 5 == 0:
                     spec = {
@@ -289,10 +413,21 @@ def run_soak(
                                 "y_mm": 5,
                                 "w_mm": 60,
                                 "h_mm": 30,
+                                "overrides": edits,
                             }
                         ],
                     }
-                    SA._post(f"{base}/api/export", spec, timeout=RENDER_TIMEOUT)
+                    exporting = time.monotonic()
+                    out = SA._post(f"{base}/api/export", spec, timeout=RENDER_TIMEOUT)
+                    export_ms = round((time.monotonic() - exporting) * 1000, 3)
+                    pdf = Path(out["export_dir"]) / out["files"][0]["name"]
+                    with pdf.open("rb") as stream:
+                        if stream.read(5) != b"%PDF-" or pdf.stat().st_size < 500:
+                            raise CiError("invalid_export", f"第 {i} 轮没有完整的 PDF")
+                        stream.seek(-128, os.SEEK_END)
+                        if not stream.read().rstrip().endswith(b"%%EOF"):
+                            raise CiError("invalid_export", f"第 {i} 轮的 PDF 被截断")
+                    exported += 1
                     ops += 1
             except Exception as exc:  # noqa: BLE001 - 逐轮记录不中断
                 errors.append({"iteration": i, "error": str(exc)[:300]})
@@ -302,12 +437,16 @@ def run_soak(
                     ) from exc
 
             if i % sample_every == 0 or i == iterations - 1:
-                snap = sample(proc.pid)
+                snap = sample(proc.pid, observed)
                 snap.update(
                     {
                         "iteration": i,
-                        "latency_s": round(time.time() - t0, 3),
-                        "elapsed_s": round(time.time() - started, 1),
+                        "panel": index,
+                        "segments": segments,
+                        "render_ms": render_ms,
+                        "export_ms": export_ms,
+                        "latency_s": round(time.monotonic() - t0, 3),
+                        "elapsed_s": round(time.monotonic() - started, 1),
                     }
                 )
                 samples.append(snap)
@@ -325,7 +464,8 @@ def run_soak(
         except Exception:  # noqa: BLE001
             pass
         try:
-            proc.wait(timeout=120)
+            if proc.wait(timeout=120) != 0:
+                errors.append({"iteration": -1, "error": "应用退出码异常"})
         except subprocess.TimeoutExpired:
             proc.kill()
             errors.append({"iteration": -1, "error": "应用没有在 120s 内干净退出，已强杀"})
@@ -333,10 +473,15 @@ def run_soak(
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=30)
+        _child_log.close()
 
     # 孤儿判定放在进程真的收掉之后
     time.sleep(2)
     orphans = SA._leftover_workers(data_dir)
+    survivors = [p for p, birth in observed if _birth(p) == birth]
+    drift = stability(samples, warmup, len(scripted))
+    if not _supported() or not observed:
+        drift = {"verdict": "inconclusive", "reason": "没有采到可追踪的渲染子进程"}
 
     analysis = (
         analyse(samples, warmup)
@@ -348,15 +493,26 @@ def run_soak(
     )
     return {
         "ok": not orphans
+        and not survivors
         and not errors
+        and verified == iterations
+        and exported == (iterations + 4) // 5
+        and (not check_stability or (drift["verdict"] == "ok" and verified >= 1000))
         and analysis["verdict"] in ("ok", "unsupported", "inconclusive"),
+        "stability_enforced": check_stability,
+        "stability": drift,
+        "verified_edits": verified,
+        "checked_exports": exported,
+        "fixtures": [p["id"] for p in scripted] if builtin else None,
+        "observed_children": len(observed),
+        "surviving_children": survivors,
         "iterations": iterations,
         "operations": ops,
         "errors": errors,
         "orphans": orphans,
         "samples": samples,
         "analysis": analysis,
-        "elapsed_s": round(time.time() - started, 1),
+        "elapsed_s": round(time.monotonic() - started, 1),
     }
 
 
@@ -369,6 +525,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--iterations", type=int, default=100)
     ap.add_argument("--sample-every", type=int, default=1)
     ap.add_argument(
+        "--check-stability",
+        action="store_true",
+        help="严格校验逐轮进程树 RSS 和分图 HTTP P95，至少 1000 次实际编辑",
+    )
+    ap.add_argument(
         "--warmup",
         type=int,
         default=5,
@@ -377,6 +538,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", default=None, help="把 metrics 写到这个文件")
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args(argv)
+    if args.sample_every < 1 or args.iterations < 1 or args.warmup < 0:
+        ap.error("轮数与采样间隔必须为正，预热样本数不能为负")
+    if args.check_stability and (args.iterations < 1000 or args.sample_every != 1):
+        ap.error("严格检查需要至少 1000 轮、逐轮采样")
 
     root = ensure_layout()
     workdir = Path(tempfile.mkdtemp(prefix="artifact-soak-", dir=str(root / "tmp")))
@@ -384,7 +549,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = run_soak(
-            launch, Path(args.figures), workdir, args.iterations, args.sample_every, args.warmup
+            launch,
+            Path(args.figures),
+            workdir,
+            args.iterations,
+            args.sample_every,
+            args.warmup,
+            check_stability=args.check_stability,
         )
     except CiError as exc:
         print(f"::error::{exc.message}", file=sys.stderr)
@@ -402,6 +573,8 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     a = result["analysis"]
+    drift = result["stability"]
+    trend_status = {"ok": "✅", "leak": "❌"}.get(a["verdict"], "未判定")
     rows = [
         (
             "操作数",
@@ -410,26 +583,39 @@ def main(argv: list[str] | None = None) -> int:
         ),
         (
             "孤儿进程",
-            "✅" if not result["orphans"] else "❌",
-            "0"
-            if not result["orphans"]
-            else f"{len(result['orphans'])} 个：{result['orphans'][:2]}",
+            "❌"
+            if result["orphans"] or result["surviving_children"]
+            else ("✅" if result["observed_children"] else "未判定"),
+            f"命令行残留 {len(result['orphans'])}，进程树残留 {len(result['surviving_children'])}",
         ),
         (
             "FD 趋势",
-            "✅" if a["verdict"] != "leak" else "❌",
+            trend_status,
             f"{a.get('fd_growth_over_span', '—')} 个 / 全程"
             if "fd_growth_over_span" in a
             else a.get("reason", ""),
         ),
         (
             "RSS 趋势",
-            "✅" if a["verdict"] != "leak" else "❌",
+            trend_status,
             f"{a.get('rss_growth_mib_over_span', '—')} MiB / 全程"
             if "rss_growth_mib_over_span" in a
             else "",
         ),
     ]
+    for p in drift.get("panels", []):
+        rows.append(
+            (
+                f"面板 {p['panel']} 首尾变化",
+                "强制" if args.check_stability else "观测",
+                f"渲染 P95 {p['p95_growth_pct']:+.2f}%，RSS {p['rss_growth_pct']:+.2f}%",
+            )
+        )
+    if drift["verdict"] != "ok":
+        reasons = drift.get("findings") or [drift["reason"]]
+        level = "error" if args.check_stability else "notice"
+        for reason in reasons:
+            print(f"::{level}::soak — {reason}")
     summary(
         f"\n### Soak · {result['iterations']} 轮 / {result['elapsed_s']}s\n\n" + summary_table(rows)
     )

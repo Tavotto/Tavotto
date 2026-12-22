@@ -544,11 +544,50 @@ def _generated_script() -> Path | None:
     return hits[0] if hits else None
 
 
+def _assert_install_copy_guard(code: str):
+    """The shell may appear before its resources. A pre-existing file is never deleted."""
+    from support.rustsrc import rust_code
+
+    rust = ROOT / "src-tauri/src/sidecar/installation.rs"
+    source = rust_code(rust.read_text(encoding="utf-8"), keep_strings=True)
+    (marker,) = re.findall(r'^const MARKER: &str = "([\w.-]+)";', source, re.M)
+    section = code.split("Section Install\n", 1)[1].split("\nSectionEnd", 1)[0]
+    ops = _instructions(
+        "\n".join(
+            line
+            for line in section.splitlines()
+            if line.strip().startswith(
+                ("File ", "System::Call ", "Pop ", "Push ", "!insertmacro CheckIfAppIsRunning ")
+            )
+        )
+    )
+    # GENERIC_WRITE, no sharing, CREATE_NEW, delete-on-close, open reparse point,
+    # temporary. The NSIS handle must cover both the shell and the whole payload.
+    acquire = [
+        "System::Call",
+        f'kernel32::CreateFileW(w "$INSTDIR\\{marker}", i 0x40000000, i 0, p 0, '
+        "i 1, i 0x04200100, p 0) p .s",
+    ]
+    release = ["System::Call", "kernel32::CloseHandle(p s)"]
+    assert ops.count(acquire) == ops.count(release) == 1
+    begin, end = ops.index(acquire), ops.index(release)
+    files = [i for i, op in enumerate(ops) if op[0] == "File"]
+    assert len(files) >= 2 and begin < min(files) < max(files) < end
+    assert ops[begin + 1] == ["Pop", "$InstallGuard"]
+    assert ops[end - 1] == ["Push", "$InstallGuard"]
+    assert any(op[:2] == ["!insertmacro", "CheckIfAppIsRunning"] for op in ops[:begin])
+
+
+def test_install_copy_guard_spans_the_shell_and_all_resources():
+    _assert_install_copy_guard(CODE)
+
+
 def test_generated_script_has_the_same_pages():
     gen = _generated_script()
     if gen is None:
         pytest.skip("没有 tauri 渲染出来的中间脚本（Windows 打包之后才有）")
     text = gen.read_text(encoding="utf-8")
+    _assert_install_copy_guard(text)
     lines = text.splitlines()
     code = "\n".join(ln for ln in lines if not ln.lstrip().startswith(";"))
 

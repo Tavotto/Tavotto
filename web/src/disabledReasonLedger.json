@@ -249,7 +249,7 @@
     },
     {
       "file": "components/QuickLayoutButton.tsx",
-      "key": "QuickLayoutButton :: <MenuRadioItem disabled={inFigure}>",
+      "key": "ColumnOptions :: <MenuRadioItem disabled={inFigure}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `inFigure` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
@@ -423,7 +423,7 @@
     },
     {
       "file": "components/ZoomControls.tsx",
-      "key": "ZoomControls :: <MenuItem disabled={!canZoomSelection}>",
+      "key": "ZoomSelectionItem :: <MenuItem disabled={!canZoomSelection}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `!canZoomSelection` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
@@ -720,12 +720,6 @@
       "key": "WriteBackDialog :: <Button disabled={editCount === 0 || readOnly}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `editCount === 0 || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "components/inspector/UpdateSourceButton.tsx",
-      "key": "useWriteBackMenuEntry :: <MenuItem disabled={disabled}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/inspector/WriteBackRecords.tsx",
