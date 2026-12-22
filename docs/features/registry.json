@@ -1751,6 +1751,26 @@
       ]
     },
     {
+      "id": "assets.origin-opju",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "打开 Origin 工程（.opju），在 Tavotto 中查看并编辑支持的图页或图层，原文件保持不变",
+        "en-US": "Open an Origin project (.opju) and edit a supported graph page or layer in Tavotto; the original file stays unchanged"
+      },
+      "entry": "文档菜单 → 打开 Origin 图… → 编辑图页或图层",
+      "e2e": [
+        {
+          "spec": "chart-document.spec.ts",
+          "title": "opens an Origin project from the document menu and reopens its editable panel"
+        },
+        {
+          "spec": "origin-viewport.spec.ts",
+          "title": "compare the current iris fit with the author PNG and inspect an unsupported saved density page"
+        }
+      ]
+    },
+    {
       "id": "assets.svg-preview",
       "status": "active",
       "platform": "both",
