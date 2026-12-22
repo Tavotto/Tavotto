@@ -142,6 +142,7 @@
     "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
     "originAxisBreaks": "{{names}} 的原图有断轴。当前画布按连续坐标绘制，请对照原图核对数据点的位置。",
     "originAxisFormatDefaults": "已放上画布。{{names}} 的部分坐标轴外观使用了默认样式。",
+    "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
     "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
     "originReferenceLines": "{{names}} 的参考线标签已导入，参考线本身仅保存在 Origin 工程中。",
     "originCentroidSymbol": "{{names}} 已还原各组的散点和质心连线。独立的质心标记保存在 Origin 工程中，当前画布仅显示连线的交点。",

@@ -173,6 +173,7 @@ export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMe
 const originNotices = [
   ['axis_break', 'axisBreaks', 'originAxisBreaks'],
   ['calendar_ticks', 'numericDateAxes', 'originNumericDateAxes'],
+  ['native_range_controls', 'nativeRangeControls', 'originRangeControls'],
   ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
   ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
   ['stack_labels', 'stackLabels', 'originStackLabels'],

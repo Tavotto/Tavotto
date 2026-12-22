@@ -557,6 +557,11 @@ def _add_chart_axes(
     for dim, pad in ax_cfg.get("tick_label_pad", {}).items():
         if not isinstance(pad, dict):
             ax.tick_params(axis=dim, which="major", pad=pad)
+    if calendars := ax_cfg.get("calendar_ticks"):
+        from tavotto.engine import chartcalendar
+
+        for dim, policy in calendars.items():
+            chartcalendar.install(getattr(ax, dim + "axis"), policy)
     named = ax_cfg.get("named_ticks", {})
     hidden = ax_cfg.get("hidden_bound_labels", {})
     if named or hidden:
@@ -794,8 +799,17 @@ def _scaffold_fragment(
         if linked is not None:
             linked_frames[key] = linked
     first = model["axes"][0]
+    task_label_groups = {}
     if native:
         bars_by_id = {s["id"]: s for s in model["series"] if s["kind"] == "bar"}
+        row_label_inks = {}
+        for key, sr in bars_by_id.items():
+            rows = sr.get("grouped_intervals", {})
+            if colors := rows.get("row_label_colors"):
+                groups = model["dataset"]["columns"][rows["group_column"]]
+                row_label_inks[key] = [
+                    colors[i] for i in chartbars.category_slots(groups, len(colors))
+                ]
         for item in model.get("texts", []):
             if "series_end" in item:
                 continue
@@ -811,7 +825,9 @@ def _scaffold_fragment(
             if value := item.get("bar_value"):
                 sr = bars_by_id[value["series"]]
                 cell = model["dataset"]["columns"][sr["x"]][value["row"]]
-                if fmt := value.get("number_format"):
+                if key := value.get("end_label_column"):
+                    caption = model["dataset"]["columns"][key][value["row"]]
+                elif fmt := value.get("number_format"):
                     caption = chartbars.format_row_number(cell, fmt).replace(
                         "-", fmt.get("minus_sign", "−")
                     )
@@ -835,7 +851,10 @@ def _scaffold_fragment(
                 transform = base + ScaledTranslation(
                     item["x"] / 72, item["y"] / 72, fig.dpi_scale_trans
                 )
+            row_caption = value and "x_max_factor" in value
             ink = item["color"]
+            if row_caption:
+                ink = row_label_inks[value["series"]][value["row"]]
             artist = fig.text(
                 x,
                 y,
@@ -846,6 +865,11 @@ def _scaffold_fragment(
                 va="baseline",
                 parse_math=False,
             )
+            if value and "labels_visible" in (rows := sr.get("grouped_intervals", {})):
+                artist.set_visible(rows["row_labels_visible" if row_caption else "labels_visible"])
+                task_label_groups.setdefault((value["series"], bool(row_caption)), []).append(
+                    artist
+                )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
             artist.set_gid("tv-text-" + item["id"])
@@ -895,7 +919,7 @@ def _scaffold_fragment(
             _draw_zero_line(axes[cfg["id"]], dim, levels if dim == "x" else (0,))
     hidden_data_artists = []
     empty_bars = set()
-    category_fills, panel_groups = {}, {}
+    grouped_row_ticks, category_fills, panel_groups = {}, {}, {}
     clusters = chartbars.indexed_clusters(model["series"], configs)
     anchored_segments = {}
     stacked = chartbars.indexed_positions(clusters, columns, axes, series_x)
@@ -1117,6 +1141,16 @@ def _scaffold_fragment(
                 xs = [0] * len(ys)
             if "width_column" in sr:
                 kwargs["width"] = model["dataset"]["columns"][sr["width_column"]]
+            if spec := sr.get("grouped_intervals"):
+                groups = columns[spec.get("group_column", sr["y"])]
+                palette = spec["colors"]
+                slots = chartbars.category_slots(groups, len(palette))
+                kwargs["facecolor"] = [palette[slot] for slot in slots]
+                category_fills["series:" + sr["id"]] = (slots, list(palette))
+                if "group_column" not in spec:
+                    _, headers, between = chartbars.grouped_rows(groups, spec["gap_fraction"])
+                    grouped_row_ticks[sr["axes"]] = headers
+                    ax.yaxis.set_minor_locator(matplotlib.ticker.FixedLocator(between))
             if bridge := sr.get("bridge"):
                 groups = (
                     columns[bridge["group_column"]]
@@ -1129,6 +1163,8 @@ def _scaffold_fragment(
                 category_fills["series:" + sr["id"]] = (slots, list(palette))
             if inks := sr.get("signed_fill"):
                 kwargs["facecolor"] = [inks["positive" if y >= 0 else "negative"] for y in ys]
+            if "bar_gradient" in sr:
+                kwargs.setdefault("facecolor", sr["bar_gradient"][0])
             # Before 3.10 bar/barh accept sequences via color only.
             if "facecolor" in kwargs and not isinstance(kwargs["facecolor"], str):
                 kwargs["color"] = kwargs.pop("facecolor")
@@ -1346,6 +1382,11 @@ def _scaffold_fragment(
             if anchor and anchor.get("gaps"):
                 bars = ownership["series:" + anchor["series"]].patches
                 artists[0].set_transform(chartconnections.gap_strokes(bars) + data_transform)
+            if sr.get("connection") == "delaunay":
+                artists[0].set_transform(chartconnections.delaunay() + data_transform)
+            elif sr.get("connection") in ("modified_bezier", "bspline"):
+                stroke = chartconnections.smooth(sr["connection"], ax)
+                artists[0].set_transform(artists[0].get_transform() + stroke)
         # 语义角色标记：完整产物（线/柱/marker/误差成员）都带角色 id（matplotlib gid → SVG id）
         ownership[f"series:{sr['id']}"] = artists
         for j, artist in enumerate(_iter_artists(artists)):
@@ -1469,7 +1510,11 @@ def _scaffold_fragment(
             ax.xaxis.set_major_formatter(lambda x, _, names=ticks: names.get(x, ""))
         if column := ax_cfg.get("y_category_column"):
             levels = chartmodel.category_positions(model["dataset"]["columns"][column])
-            ticks = {i: name for name, i in levels.items()}
+            ticks = (
+                {start: label for start, (_, label) in grouped_row_ticks[key].items()}
+                if key in grouped_row_ticks
+                else {i: name for name, i in levels.items()}
+            )
             ax.yaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
             ax.yaxis.set_major_formatter(lambda y, _, names=ticks: names.get(y, ""))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
@@ -1675,7 +1720,9 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
+            gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
             grouped_lines=grouped_lines,
+            row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
             panel_ticks={
                 axes[key]: (category_ticks[key], panel[0], panel_strips.get(key))
                 for key, panel in panel_groups.items()
@@ -1689,6 +1736,11 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if "x_axis_at_y_min" in cfg or "y_axis_at_x_min" in cfg
             },
+            range_views=chartregions.bind_views(
+                model["range_views"], span_artists, configs, axes, ownership
+            )
+            if model.get("range_views")
+            else (),
             hidden_data_artists=hidden_data_artists,
             empty_bars=empty_bars,
             hidden_scales=hidden_scales,
@@ -1697,6 +1749,7 @@ def _scaffold_fragment(
                 [axes[key] for key in group] for group in model.get("shared_x_ranges", ())
             ],
             category_fills=category_fills,
+            label_visibility_groups=task_label_groups.values(),
             signed_fills={
                 "series:" + sr["id"]: (sr["signed_fill"], model["dataset"]["columns"][sr["y"]])
                 for sr in model["series"]
@@ -1724,6 +1777,11 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 for dim, pad in cfg.get("tick_label_pad", {}).items()
                 if isinstance(pad, dict)
+            ],
+            date_tick_units=[
+                (axes[key].xaxis, cfg["date_tick_unit_pt"])
+                for key, cfg in configs.items()
+                if "date_tick_unit_pt" in cfg
             ],
             xlabel_clearances={
                 axes[key]: cfg["xlabel_tick_clearance"]

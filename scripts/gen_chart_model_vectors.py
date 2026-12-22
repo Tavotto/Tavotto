@@ -42,6 +42,9 @@ def typescript_contract() -> str:
         "RGB_PATTERN": cm._RGB.pattern,
         "SOURCE_KINDS": cm.SOURCE_KINDS,
         "SCALES": cm.SCALES,
+        "LINE_CONNECTIONS": cm.LINE_CONNECTIONS,
+        "DATE_INTERVALS": cm.DATE_INTERVALS,
+        "DATE_LABELS": cm.DATE_LABELS,
         "AXIS_KINDS": cm.AXIS_KINDS,
         "SERIES_KINDS": cm.SERIES_KINDS,
         "SERIES_STYLE_KEYS": cm.SERIES_STYLE_KEYS,
@@ -509,6 +512,22 @@ def _xy_cases(binding):
             dash_stroke=dict(capstyle="round", unit_pt=unit, patterns={"--": [2.25, 2.5]}),
         )
         yield case(f"missing-rows-dash-unit-{unit}", model, verdict, binding)
+    for name, kind, connection, verdict in (
+        ("smooth", "line", "modified_bezier", "ok"),
+        ("bspline", "line", "bspline", "ok"),
+        ("delaunay", "line", "delaunay", "ok"),
+        ("scatter-mesh", "scatter", "delaunay", "chart_model_invalid"),
+        ("unknown", "line", "unknown", "chart_model_invalid"),
+        ("scatter", "scatter", "modified_bezier", "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["series"][0].update(kind=kind, connection=connection)
+        yield case("connection-" + name, model, verdict, binding)
+        if verdict == "ok":
+            segmented = copy.deepcopy(model)
+            segmented["series"][0]["missing_rows"] = "break"
+            expected = "ok" if connection == "bspline" else "chart_model_invalid"
+            yield case("connection-gap-" + name, segmented, expected, binding)
     for name, values, verdict in (
         ("both", {"x": 1000, "y": 0.001}, "ok"),
         ("empty", {}, "chart_model_invalid"),
@@ -801,9 +820,12 @@ def _worksheet_cases(binding):
     horizontal["dataset"]["columns"]["y1"] = ["2001", "2003", "2006"]
     horizontal["data_digest"] = cm.digest_of(horizontal["dataset"])
     horizontal["axes"][0].update(y_category_column="y1")
-    horizontal["series"][0].update(kind="bar", orientation="horizontal")
+    horizontal["series"][0].update(
+        kind="bar", orientation="horizontal", bar_gradient=["#fff000", "#001122"]
+    )
     yield case("horizontal-bar-y-categories", horizontal, "ok", binding)
     for name, fields, expected in (
+        ("single-colour", {"bar_gradient": ["#123456"]}, "chart_model_invalid"),
         ("non-numeric-lengths", {"x": "y1"}, "chart_data_invalid"),
         ("unbound-positions", {"y": "x"}, "chart_data_invalid"),
         ("wrong-kind", {"kind": "line"}, "chart_model_invalid"),
@@ -813,6 +835,7 @@ def _worksheet_cases(binding):
         yield case("horizontal-bar-" + name, invalid, expected, binding)
 
     mapped = copy.deepcopy(horizontal)
+    del mapped["series"][0]["bar_gradient"]
     mapped["texts"] = [
         dict(
             id="score",
@@ -842,21 +865,79 @@ def _worksheet_cases(binding):
 
     intervals = copy.deepcopy(mapped)
     floating_bar = intervals["series"][0]
-    floating_bar.update(baseline_column="x")
+    floating_bar.update(
+        baseline_column="x",
+        grouped_intervals=dict(gap_fraction=0.1, colors=["#112233"], labels_visible=False),
+    )
     pen = dict(visible=True, linewidth=1, color="#333333")
     intervals["axes"][0].update(
         x_axis_at_y_min=dict(lower=pen, upper=dict(pen, visible=False)), tick_label_pad={"x": 1}
     )
     intervals["axes"][0]["bar_frame"] = dict(clip_to_frame=False, above_axes=True)
+    caption = intervals["texts"][0]["bar_value"]
+    del caption["number_format"]
+    caption["end_label_column"] = "y1"
+    yield case("grouped-horizontal-intervals", intervals, "ok", labeled)
+    dates = copy.deepcopy(intervals)
+    dates["axes"][0].update(
+        calendar_ticks=dict(
+            x=dict(unix_day=0, interval="days", label="mdy", midpoint=True, step_days=21)
+        ),
+        tick_marks=dict(x_major=dict(near=False, far=False, direction="out", width=1)),
+        tick_geometry=dict(length_scale=72 / 70),
+        date_tick_unit_pt=0.12,
+    )
+    yield case("grouped-date-grid", dates, "ok", labeled)
+    for key in ("calendar_ticks", "tick_geometry", "x_axis_at_y_min"):
+        invalid = copy.deepcopy(dates)
+        del invalid["axes"][0][key]
+        yield case("date-grid-missing-" + key, invalid, "chart_model_invalid", labeled)
+    for name, unit in (("zero", 0), ("boolean", True), ("large", 73)):
+        invalid = copy.deepcopy(dates)
+        invalid["axes"][0]["date_tick_unit_pt"] = unit
+        yield case("date-grid-" + name, invalid, "chart_model_invalid", labeled)
+    for field, val in (
+        ("gap_fraction", 1),
+        ("colors", []),
+        ("labels_visible", 0),
+    ):
+        invalid = copy.deepcopy(intervals)
+        invalid["series"][0]["grouped_intervals"][field] = val
+        yield case("invalid-row-group-" + field, invalid, "chart_model_invalid", labeled)
     invalid = copy.deepcopy(intervals)
     invalid["axes"][0]["bar_frame"]["clip_to_frame"] = "yes"
     yield case("invalid-frame-clipping", invalid, "chart_model_invalid", labeled)
     invalid = copy.deepcopy(intervals)
     del invalid["axes"][0]["bar_frame"]["above_axes"]
     yield case("missing-bar-axis-order", invalid, "chart_model_invalid", labeled)
+    invalid = copy.deepcopy(intervals)
+    invalid["texts"][0]["bar_value"]["end_label_column"] = "x"
+    yield case("numeric-row-caption", invalid, "chart_data_invalid", labeled)
 
-    endpoint_text = copy.deepcopy(intervals)
+    pyramid = copy.deepcopy(intervals)
+    bars = pyramid["series"][0]
+    del bars["baseline_column"]
+    rows = bars["grouped_intervals"]
+    rows.update(group_column="y1", row_label_colors=["#336699"], row_labels_visible=True)
+    pyramid["texts"][0]["bar_value"]["x_max_factor"] = 1.08
+    pyramid["axes"][0]["x_axis_at_y_min"]["upper"]["labels"] = True
+    yield case("grouped-columns-with-worksheet-captions", pyramid, "ok", labeled)
+    for key, val, verdict in (
+        ("group_column", "x", "chart_data_invalid"),
+        ("group_column", "absent", "chart_data_invalid"),
+        ("row_label_colors", [], "chart_model_invalid"),
+        ("row_labels_visible", 1, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(pyramid)
+        invalid["series"][0]["grouped_intervals"][key] = val
+        yield case("grouped-column-" + key + str(val), invalid, verdict, labeled)
+    invalid = copy.deepcopy(pyramid)
+    invalid["texts"][0]["bar_value"]["at_end"] = True
+    yield case("conflicting-row-label-anchors", invalid, "chart_model_invalid", labeled)
+
+    endpoint_text = copy.deepcopy(pyramid)
     value = endpoint_text["texts"][0]["bar_value"]
+    del value["end_label_column"], value["x_max_factor"]
     value.update(
         at_end=True, page_unit_pt=0.12, number_format=dict(mode="fixed", digits=2, minus_sign="-")
     )
@@ -1087,6 +1168,7 @@ def _grouped_series_cases(binding):
     trace = curve["series"][0]
     trace["style"]["marker"] = "*"
     trace.update(
+        connection="modified_bezier",
         marker_geometry=[dict(shape="*", width=1.16, height=1.16, offset_y=0, stroke_width=0.08)],
     )
     yield case("line-with-measured-symbol", curve, "ok", binding)
@@ -2145,6 +2227,14 @@ def _annotations_cases(good, binding, upper_ticks):
     ):
         model["series"][0].setdefault("style", {})["alpha_steps"] = steps
         yield case(name, model, expected, binding)
+    for name, vector, blend, expected in (
+        ("band-diagonal-gradient", [0, 0, 1, 1], [0, 0.25, 1], "ok"),
+        ("band-zero-gradient-vector", [1, 1, 1, 1], [0, 1], "chart_model_invalid"),
+        ("band-invalid-gradient-blend", [0, 0, 1, 1], [0, 2, 1], "chart_model_invalid"),
+    ):
+        model = band([1, 2, 5])
+        model["series"][0]["band_gradient"] = dict(vector=vector, blend=blend, end_color="#ffffff")
+        yield case(name, model, expected, binding)
     for name, stride, expected in (
         ("sampled-marker-inks", 3, "ok"),
         ("fractional-marker-stride", 1.2, "chart_model_invalid"),
@@ -2272,6 +2362,67 @@ def _annotations_cases(good, binding, upper_ticks):
         model = base_model()
         model["axes"][0]["decimal_exponents"] = limits
         yield case("decimal-exponents-" + label, model, verdict, binding)
+    calendar = dict(unix_day=0, interval="month", label="month_year", midpoint=True)
+    for label, delta, verdict in (
+        ("unix", {}, "ok"),
+        ("endpoints", dict(interval="endpoints", midpoint=False), "ok"),
+        ("whole-weeks", dict(interval="days", label="mdy", step_days=35, week_start=0), "ok"),
+        (
+            "month-day-end",
+            dict(interval="days", label="md", step_days=7, week_start=0, include_end=True),
+            "ok",
+        ),
+        ("month-end", dict(include_end=True), "chart_model_invalid"),
+        (
+            "nonboolean-end",
+            dict(interval="days", step_days=7, include_end=1),
+            "chart_model_invalid",
+        ),
+        ("date-and-time", dict(interval="days", label="mdy_minute", step_days=1), "ok"),
+        ("days", dict(interval="days", step_days=32), "ok"),
+        ("partial-day", dict(interval="days", step_days=1.5), "chart_model_invalid"),
+        ("missing-step", dict(interval="days"), "chart_model_invalid"),
+        ("bad-weekday", dict(interval="days", step_days=7, week_start=7), "chart_model_invalid"),
+        ("monthly-weekday", dict(week_start=0), "chart_model_invalid"),
+        ("bad-interval", dict(interval="week"), "chart_model_invalid"),
+        ("epoch-type", dict(unix_day=True), "chart_model_invalid"),
+        ("endpoints-minor", dict(interval="endpoints"), "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["calendar_ticks"] = {"x": {**calendar, **delta}}
+        yield case("calendar-" + label, model, verdict, binding)
+    span = dict(
+        left=0.2,
+        right=0.4,
+        facecolor="#FFFFA2",
+        edgecolor="#000000",
+        linewidth=0.5,
+        fill_alpha=0.7,
+        visible=True,
+    )
+    overview = dict(annotated["axes"][0], x_spans=[span])
+    detail = dict(annotated["axes"][0], id="detail", calendar_ticks={"x": calendar})
+    view = dict(overview=overview["id"], span=0, detail="detail")
+    for name, changes, expected in (
+        ("numeric", {}, "ok"),
+        ("dates", {"date_caption": "note"}, "ok"),
+        ("missing-span", {"span": 1}, "chart_model_invalid"),
+        ("missing-axis", {"detail": "unknown"}, "chart_model_invalid"),
+        ("self-link", {"detail": overview["id"]}, "chart_model_invalid"),
+        (
+            "missing-label",
+            {"resize_label": {"id": "absent", "text": "Custom"}},
+            "chart_model_invalid",
+        ),
+        (
+            "same-label",
+            {"date_caption": "note", "resize_label": {"id": "note", "text": "Custom"}},
+            "chart_model_invalid",
+        ),
+    ):
+        target = {k: v for k, v in detail.items() if k != "calendar_ticks" or name != "numeric"}
+        model = {**annotated, "axes": [overview, target], "range_views": [{**view, **changes}]}
+        yield case("range-view-" + name, model, expected, linked)
     for first, verdict in ((2, "ok"), (0, "chart_model_invalid"), (1.25, "chart_model_invalid")):
         model = base_model()
         model["axes"][0]["row_tick_labels"] = {"x": {"column": "x", "mode": "auto", "digits": 5}}
