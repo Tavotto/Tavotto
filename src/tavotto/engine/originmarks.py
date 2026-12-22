@@ -13,6 +13,16 @@ DIRECTIONS = (None, "in", "out", "inout")
 _LEVELS = (("major", 4), ("minor", 6))
 
 
+def opposite_edge(prop, dimension):
+    near, far = ("bottom", "top") if dimension == "x" else ("left", "right")
+    for side, opposite in ((near, far), (far, near)):
+        for prefix in ("spine_", "ticks_"):
+            stem = prefix + side
+            if prop == stem or prop.startswith(stem + "_"):
+                return prefix + opposite + prop[len(stem) :]
+    return prop
+
+
 def directions(record):
     """Return the saved directions even when the owning axis is hidden."""
     return {level: DIRECTIONS[(record[37] >> shift) & 3] for level, shift in _LEVELS}

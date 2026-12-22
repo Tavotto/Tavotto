@@ -54,6 +54,25 @@ def profile_coordinates(host, positions, owners):
     return ProfileCoordinates()
 
 
+def gap_strokes(bars):
+    """Trace the open gap between neighbouring end levels, using their current widths."""
+
+    def connect(path):
+        if len(path.vertices) < 2:
+            return path
+        points = []
+        for left, right in zip(bars, bars[1:]):
+            points.extend(
+                (
+                    (left.get_x() + left.get_width(), left.get_y() + left.get_height()),
+                    (right.get_x(), right.get_y() + right.get_height()),
+                )
+            )
+        return Path(points, [Path.MOVETO, Path.LINETO] * (len(points) // 2))
+
+    return _StrokeTransform(connect)
+
+
 def event_strokes(axis, length=None, *, baseline=None):
     """Draw one independent data-space stroke per observation, retaining its source XY."""
 

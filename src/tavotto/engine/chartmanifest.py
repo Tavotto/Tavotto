@@ -19,7 +19,7 @@ import math
 import struct
 from functools import lru_cache
 
-from .manifest_fields import layer_order_field
+from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
 from .patchspec import make_patch, with_patch_value
 
 
@@ -322,7 +322,19 @@ def _legend_source_gid(state, source) -> str | None:
     return None
 
 
-def _apply_legend_follow_contract(ownership: dict, state, legend_follow: dict):
+def column_legend_source(entry, ownership):
+    """Select the live key of a compound plot from its declared chart sources."""
+    column = "series:" + entry["series"]
+    return (
+        column
+        if any(p.get_visible() for p in ownership[column].patches)
+        else "series:" + entry["when_hidden"]
+    )
+
+
+def _apply_legend_follow_contract(
+    ownership: dict, state, legend_follow: dict, *, conditional_only=False
+):
     """声明式 legend 合同的显式指认（N4）：条目 → 源对象按合同落进条目模型。
 
     instrument 的 ``bind_legend_entries`` 靠示意线指纹**猜**源（自建 Legend 的
@@ -339,6 +351,17 @@ def _apply_legend_follow_contract(ownership: dict, state, legend_follow: dict):
         if model is None or not isinstance(series_roles, list) or len(series_roles) != model.n:
             raise ChartManifestError("chart_manifest_ownership_invalid", "legend_follow_contract")
         for j, series_role in enumerate(series_roles):
+            if isinstance(series_role, dict) and "when_hidden" in series_role:
+                series_role = column_legend_source(series_role, ownership)
+            elif conditional_only:
+                continue
+            elif isinstance(series_role, dict):
+                # One mapped collection owns the data marks; each legend entry
+                # uses one of its categorical values rather than the whole cloud.
+                role = "series:" + series_role["series"]
+                points = ownership[role][0]
+                model.category_values[j] = points._tavotto_category_labels[series_role["member"]][1]
+                series_role = role
             if series_role is None:
                 model.sources[j] = None
                 model.source_gids[j] = None
@@ -740,9 +763,11 @@ def _shared_pen_aliases(manifest, roles, groups, ownership):
             _shared_control(by_gid, owner, peer, prop)
 
 
-def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, grouped_lines):
+def _apply_linked_pens(
+    groups, intervals, ownership, state, owners, edits, grouped_lines, set_bar_width
+):
     """A shared source pen takes the last accepted edit to any of its members."""
-    from matplotlib.container import ErrorbarContainer
+    from matplotlib.container import BarContainer, ErrorbarContainer
 
     by_member = {
         ("series:" + member, prop): source
@@ -757,12 +782,17 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, group
             continue
         if key := by_member.get((role, prop)):
             series = ownership[role]
+            if (
+                isinstance(series, BarContainer)
+                and getattr(state.resolve(gid), "container", None) is not series
+            ):
+                continue
             source_artist = state.resolve(gid) if role in grouped_lines else series[0]
             value = (
                 edit["value"]
                 if isinstance(series, ErrorbarContainer)
                 # Collection getters return dashes already multiplied by the pen width.
-                or prop == "linestyle"
+                or prop in ("bar_width", "linestyle")
                 or prop == "marker"
                 and role in grouped_lines
                 else getattr(source_artist, "get_" + prop)()
@@ -770,13 +800,15 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, group
             # Collection strokes store a single shared width in an array.
             if prop == "linewidth" and not isinstance(value, (int, float)):
                 value = float(value[0])
+            if prop == "hatchcolor" and edit["value"] == "edge":
+                value = "edge"
             if prop == "facecolor":
                 if edit["value"] == "none":
                     value = "none"
-                else:
-                    # Collections return RGBA rows.
+                elif not isinstance(series, BarContainer):
+                    # Collections return RGBA rows. A rectangle takes one brush.
                     value = value[0]
-            if prop == "edgecolor":
+            if prop == "edgecolor" and not isinstance(series, BarContainer):
                 from matplotlib.colors import to_hex
 
                 value = to_hex(value[0])
@@ -792,6 +824,8 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, group
             series = ownership["series:" + member]
             if isinstance(series, ErrorbarContainer):
                 targets = series.get_children()
+            elif isinstance(series, BarContainer):
+                targets = series.patches
             else:
                 targets = series if "series:" + member in grouped_lines else series[:1]
             group = grouped_lines.get("series:" + member, {})
@@ -808,6 +842,8 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, group
                     from . import chartconnections
 
                     chartconnections.set_group_shape(artist, marker)
+                elif prop == "bar_width":
+                    set_bar_width(artist, value)
                 else:
                     getattr(artist, "set_" + prop)(value)
                 if prop == "markersize":
@@ -984,6 +1020,7 @@ def render_scaffold(
     legend_follow: dict | None = None,
     visibility_titles=(),
     visibility_legends=(),
+    frames_over_keys=(),
     stroke_sources: dict | None = None,
     mirrored_axis_pens: dict | None = None,
     inherited_tick_inks=(),
@@ -995,11 +1032,19 @@ def render_scaffold(
     ylabels: dict | None = None,
     top_xlabels=(),
     unlabelled_ticks=(),
+    panel_ticks=None,
+    anchored_edges=None,
+    signed_fills=None,
+    category_fills=None,
     alpha_steps: dict | None = None,
     series_orders=(),
+    indexed_bars: dict | None = None,
+    collapse_hidden_columns=(),
+    bar_positions: dict | None = None,
     series_anchors: dict | None = None,
     grouped_lines: dict | None = None,
     linked_line_styles: dict | None = None,
+    bar_value_labels=(),
     line_label_colors: dict | None = None,
     linked_error_pens: set | None = None,
     grid_strokes=(),
@@ -1007,7 +1052,10 @@ def render_scaffold(
     column_symbols=(),
     shared_x_ranges=(),
     hidden_data_artists=(),
+    empty_bars=(),
     hidden_scales=None,
+    face_edges: list | None = None,
+    bar_fills: list | None = None,
     outline_text: bool = False,
 ) -> dict:
     """全新 scaffold Figure + 完整 patch 列表 → 配对 SVG/native manifest。
@@ -1042,6 +1090,46 @@ def render_scaffold(
         raise ChartManifestError("chart_manifest_patches_invalid", dropped[0]["reason"])
     from .axestraversal import ordered_axes
 
+    opposite_spines = {}
+    if anchored_edges:
+        directions = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+        for index, ax in enumerate(ordered_axes(fig)[0]):
+            for dim, pens in anchored_edges.get(ax, {}).items():
+                near, far, other = ("bottom", "top", "y") if dim == "x" else ("left", "right", "x")
+                reversed_axis = directions.get(
+                    (f"axes_{index}", "invert_" + other), getattr(ax, other + "axis").get_inverted()
+                )
+                sides = (far, near) if reversed_axis else (near, far)
+                for bound, side in zip(("lower", "upper"), sides, strict=True):
+                    pen = pens[bound]
+                    spine = ax.spines[side]
+                    spine.set_visible(pen["visible"])
+                    spine.set_edgecolor(pen["color"])
+                    spine.set_linewidth(pen["linewidth"])
+                    if "labels" in pen:
+                        source_side = near if bound == "lower" else far
+                        ax.tick_params(
+                            axis=dim, which="major", **{"label" + source_side: pen["labels"]}
+                        )
+                if reversed_axis:
+                    # Marks inherit the bound's pen even after the bound
+                    # moves to the opposite edge of the displayed frame.
+                    opposite_spines[ax.spines[near]] = ax.spines[far]
+                    opposite_spines[ax.spines[far]] = ax.spines[near]
+                    axis = getattr(ax, dim + "axis")
+                    for level in ("major", "minor"):
+                        tick = getattr(axis, "get_" + level + "_ticks")(1)[0]
+                        ax.tick_params(
+                            axis=dim,
+                            which=level,
+                            **{
+                                near: tick.tick2line.get_visible(),
+                                far: tick.tick1line.get_visible(),
+                                "label" + near: tick.label2.get_visible(),
+                                "label" + far: tick.label1.get_visible(),
+                            },
+                        )
+                    axis.set_label_position(far)
     if xlabel_clearances:
         _install_bottom_titles(xlabel_clearances)
     claims, inputs = _claims(fig, ownership, Container, Artist)
@@ -1137,6 +1225,65 @@ def render_scaffold(
             runtime.overrides.ensure_text_fallback(ax.title)
         if pens := getattr(ax, "_tavotto_tick_pens", None):
             _sync_tick_pens(ax, pens, state.applied)
+    if category_fills:
+        from . import chartbars
+
+        changed_roles = set()
+        for edit in edits:
+            gid, prop = edit["gid"], edit["prop"]
+            role = gid_roles.get(gid)
+            if role in category_fills and prop == "facecolor" and (gid, prop) in state.applied:
+                changed_roles.add(role)
+                slots, colors = category_fills[role]
+                # Work on the renderer's palette copy, preserving the bound model.
+                for index in chartbars.palette_targets(
+                    gid, gid.partition(".bar_")[0], slots, len(colors)
+                ):
+                    colors[index] = edit["value"]
+        for role in changed_roles:
+            slots, colors = category_fills[role]
+            for slot, bar in zip(slots, ownership[role].patches, strict=True):
+                bar.set_facecolor(colors[slot])
+    if signed_fills:
+        from . import chartbars
+
+        paints = {}
+        for edit in edits:
+            gid, prop = edit["gid"], edit["prop"]
+            role = gid_roles.get(gid)
+            if role not in signed_fills or prop != "facecolor" or (gid, prop) not in state.applied:
+                continue
+            original, values = signed_fills[role]
+            ink = paints.setdefault(role, dict(original))
+            for sign in chartbars.sign_targets(gid, gid.partition(".bar_")[0], values):
+                ink[sign] = edit["value"]
+        for role, ink in paints.items():
+            for bar in ownership[role].patches:
+                bar.set_facecolor(ink["positive" if bar.get_height() >= 0 else "negative"])
+    if bar_fills:
+        from tavotto.engine import chartbars
+
+        explicit_faces = set()
+        for gid, prop in state.applied:
+            if prop in ("facecolor", "color"):
+                target = state.resolve(gid)
+                explicit_faces.add(id(getattr(target, "container", target)))
+        for container, style in bar_fills:
+            for bar in container.patches:
+                chartbars.apply_fill(
+                    bar, style, id(container) in explicit_faces or id(bar) in explicit_faces
+                )
+    if face_edges:
+        explicit = set()
+        for gid, prop in state.applied:
+            if prop == "edgecolor":
+                target = state.resolve(gid)
+                explicit.add(id(getattr(target, "container", target)))
+        for container in face_edges:
+            if id(container) not in explicit:
+                for bar in container.patches:
+                    if id(bar) not in explicit:
+                        bar.set_edgecolor(bar.get_facecolor())
     if grouped_lines:
         # Capture accepted values before updating any sibling. Two independent
         # inspector rows may have edited the same native slot in one replay.
@@ -1202,7 +1349,8 @@ def render_scaffold(
         else:
             prop = "mark_color" if level == "major" else "minor_mark_color"
         if (gid, prop) not in state.applied:
-            ax.tick_params(axis=dim, which=level, **{attr: spine.get_edgecolor()})
+            source = opposite_spines.get(spine, spine)
+            ax.tick_params(axis=dim, which=level, **{attr: source.get_edgecolor()})
     if linked_line_styles or linked_error_pens:
         _apply_linked_pens(
             linked_line_styles or {},
@@ -1212,6 +1360,7 @@ def render_scaffold(
             gid_roles,
             edits,
             grouped_lines or {},
+            runtime.overrides._bar_width_set,
         )
     if column_symbols or marker_geometry:
         from . import chartconnections
@@ -1226,12 +1375,42 @@ def render_scaffold(
         for line, markers in marker_geometry:
             chartconnections.apply_marker_geometry(line, markers)
 
+    if panel_ticks:
+        from . import chartbars
+
+        for ax, (ticks, levels, strip) in panel_ticks.items():
+            chartbars.panel_ticks(ax, ticks, levels)
+            if strip:
+                chartbars.sync_panel_strip(ax, strip, state.applied, edits)
+    if bar_value_labels:
+        from . import chartbars
+
+        for note, bar in bar_value_labels:
+            label = ownership["text:" + note["id"]]
+            chartbars.position_value_label(label, note, bar, state.applied)
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():
             if role not in explicit:
                 ownership[role].set_color(line.get_color())
-    if (linked_line_styles or grouped_lines or marker_geometry) and legend_follow:
+    conditional_keys = legend_follow and any(
+        isinstance(source, dict) and "when_hidden" in source
+        for sources in legend_follow.values()
+        for source in sources
+    )
+    if conditional_keys:
+        # Linked appearance controls have now reached every member of the group.
+        _apply_legend_follow_contract(ownership, state, legend_follow, conditional_only=True)
+    if (
+        signed_fills
+        or category_fills
+        or bar_fills
+        or face_edges
+        or linked_line_styles
+        or grouped_lines
+        or marker_geometry
+        or conditional_keys
+    ) and legend_follow:
         runtime.overrides.legendmodel.sync_legends(state)
     for axis, candidates in visibility_titles:
         # Title layout can replace the Text artist before instrumentation.
@@ -1265,10 +1444,38 @@ def render_scaffold(
         leg = ownership["legend:" + key]
         if size := runtime.overrides.legendmodel.follow_visibility(leg, state):
             complete_legends[leg.get_gid()] = list(size)
+    effective_widths, width_fields = [], {}
+    if indexed_bars and (collapse_hidden_columns or any(e["prop"] == "bar_width" for e in edits)):
+        from tavotto.engine import chartbars
+
+        effective_widths, width_fields = chartbars.apply_cluster_widths(
+            indexed_bars,
+            ownership,
+            state,
+            gid_roles,
+            edits,
+            bar_positions,
+            collapse_hidden_columns=collapse_hidden_columns,
+            source_visible=runtime.overrides.legendmodel.source_visible,
+        )
     # Missing bars and layers with data display off retain their slots and keys.
     # Apply these masks only after resolving the series layout and legend.
     for artist in hidden_data_artists:
         artist.set_visible(False)
+    # The series inspector normally samples its first rectangle. Keep the
+    # display switch independent of a zero/missing first cell, even when
+    # every cell is empty. A "show series" edit must never draw those edges.
+    series_fields = {}
+    if empty_bars:
+        for el in state.elements:
+            if (
+                el["role"] == "bar_series"
+                and (bars := el["artist"].artists)
+                and bars[0] in empty_bars
+            ):
+                series_fields[el["gid"], "visible"] = visibility_field(bars[0].get_visible())
+        for bar in empty_bars:
+            bar.set_visible(False)
     if series_anchors:
         from tavotto.engine import chartbars
 
@@ -1341,6 +1548,11 @@ def render_scaffold(
     if tick_geometries:
         scale_tick_marks(tick_geometries)
     gid_roles = _owners(state, claims, runtime)
+    key_layers = {}
+    for key in frames_over_keys:
+        legend = ownership["legend:" + key]
+        if layers := runtime.overrides.legendmodel.frame_key_ids(legend):
+            key_layers[legend.get_gid()] = layers
     members = _svg_members(state, gid_roles, runtime)
     stream = io.BytesIO()
     fonttype = "path" if outline_text else "none"
@@ -1366,21 +1578,63 @@ def render_scaffold(
                 )
                 with runtime.manifest.pathgeom.measured_output_frame(fig, box):
                     manifest = measured()
-    if inactive:
+    # When the first bar has its own brush, sampling it no longer tells us
+    # what the series controls. Keep the applied series pen or its original.
+    for gid, prop in state.applied:
+        if not gid.endswith(".bar_0") or prop not in ("facecolor", "edgecolor", "visible"):
+            continue
+        role = gid_roles.get(gid)
+        if prop == "facecolor" and (role in (category_fills or ()) or role in (signed_fills or ())):
+            continue
+        if (gid, prop) in state.original_values:
+            key = gid.removesuffix(".bar_0"), prop
+            value = state.applied.get(key, state.original_values[gid, prop])
+            if prop == "visible":
+                series_fields[key] = visibility_field(value)
+            else:
+                (series_fields[key],) = bar_paint_fields({prop: runtime.overrides.to_hex(value)})
+    if series_fields or width_fields or inactive:
         for el in manifest["elements"]:
             if blocked := inactive.get(gid_roles.get(el["gid"])):
                 el["editable"] = [field for field in el["editable"] if field["prop"] not in blocked]
+            if el["role"] != "bar_series":
+                continue
+            gid = el["gid"]
+            width = width_fields.get(gid_roles.get(gid))
+            for field in el["editable"]:
+                if replacement := series_fields.get((gid, field["prop"])):
+                    field.update(replacement)
+                elif field["prop"] == "bar_width" and width:
+                    scale, maximum = width
+                    if scale != 1:
+                        measured_width = state.resolve(gid).artists[0].get_width()
+                        field.update(bar_width_field(measured_width, display_scale=scale))
+                    if maximum > 0:
+                        field["max"] = maximum
+                        field["min"] = min(field["min"], maximum)
     # SVG 的最终 draw 可以增加刻度；原生 measured 同步的是最终登记表。
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
-    if scripted_notes:
+    if key_layers or scripted_notes:
         from xml.etree import ElementTree as ET
 
+        # Keep matplotlib's measured boxes and the live series bindings. Only
+        # the vector paint order differs: keys, then frame, then captions.
         for group in svg.iter():
             if group.get("id") in scripted_notes:
                 for text in group.findall(".//{*}text"):
                     text[:] = list(_script_spans(text))
+            if layers := key_layers.get(group.get("id")):
+                frame_id, keys = layers
+                children = list(group)
+                frame = next((el for el in children if el.get("id") == frame_id), None)
+                if frame is None:
+                    raise ChartManifestError("chart_manifest_ownership_invalid", "legend_frame")
+                handles = [el for el in children if el.get("id") in keys]
+                others = [el for el in children if el.get("id") not in keys]
+                index = others.index(frame)
+                group[:] = [*others[:index], *handles, *others[index:]]
         fragment = ET.tostring(svg, encoding="utf-8")
     svg_ids = {el.attrib["id"] for el in svg.iter() if "id" in el.attrib}
     fragment_vb = [float(v) for v in svg.attrib["viewBox"].split()]
@@ -1421,6 +1675,7 @@ def render_scaffold(
         **({"title_anchors": title_anchors} if title_anchors else {}),
         **({"fixed_title_y": fixed_title_y} if fixed_title_y else {}),
         **({"range_view_edits": range_edits} if range_edits else {}),
+        **({"cluster_width_edits": effective_widths} if effective_widths else {}),
         "manifest": manifest,
         "roles": roles,
         "gid_roles": gid_roles,

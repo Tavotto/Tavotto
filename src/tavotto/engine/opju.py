@@ -14,6 +14,7 @@ from array import array
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from .chartfields import MAX_JSON_NODES as MAX_JSON_NODES
@@ -111,6 +112,8 @@ PLOT_Y_SCALE = 450
 PLOT_Y_OFFSET = 458
 COLUMN_ROW_X_OFFSET = 491
 COLUMN_ROW_X_FLAG = 0x08
+COLUMN_HALF_WIDTH = 282
+COLUMN_SPAN_STEPS = 5000
 
 # POINT_VALUES counts 32-bit items. Dash lists have a different byte-counted tag.
 AUTO_COLOR = bytes.fromhex("f7ffffff")
@@ -559,6 +562,22 @@ def plot_settings(raw, at, stop):
     return (frame, begin + size), body
 
 
+def plot_ordinates(raw, locations, stop, roles, error):
+    """Read each ordinate within its own DataPlot. The leader can also own labels or a palette."""
+    owners = []
+    leader = None
+    boundaries = pairwise(chain(locations, [(stop, stop)]))
+    for (_, end), (limit, _) in boundaries:
+        packet = plot_settings(raw, end, limit)
+        _, body = packet
+        if len(body) < 380 or body[:4] != b"X\0\0\0" or body[379] not in roles:
+            raise OriginFormatError(error)
+        if leader is None:
+            leader = packet
+        owners.append(roles[body[379]])
+    return owners, leader
+
+
 def plot_style_version(body, at):
     """Recognize all eight bytes of a DataPlot style header, including the format word."""
     if not 0 <= at <= len(body) - 8:
@@ -683,6 +702,16 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
     if roles is not None and bindings.keys() != roles:
         raise OriginFormatError("Unexpected DataPlot worksheet roles")
     return BoundPlot(bindings, packet, child[0])
+
+
+def bound_bar_width(raw, at, stop, ids, ycol):
+    settings = plot_column_bindings(raw, at, stop, ids, 0x74, probe_role=39)
+    if settings is None:
+        return None, None
+    bindings = settings.columns
+    if set(bindings) != {16, 39, 40} or bindings[16] != ycol or bindings[40] != ycol:
+        raise OriginFormatError("Unsupported column appearance bindings")
+    return bindings[39], settings.packet
 
 
 def indexed_text_frame(buf, at, stop, *, fixed_buffer=False):
