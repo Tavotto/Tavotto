@@ -14,11 +14,56 @@ import hashlib
 import json
 
 from . import config, launchscript, pkgentry, runconfig, runenv
+from .fixtools import readscope
 
 #: 标准输入（给 `input()` / `sys.stdin` 的答案）的上限
 STDIN_MAX_BYTES = 4096
 STDIN_MARK = "# tavotto:run-settings stdin v1"
 _STDIN_LINE = "_TAVOTTO_STDIN = "
+
+
+#: 给模型看的值里替掉凭据的占位
+MASK = "***"
+
+
+def mask_text(text: str) -> str:
+    """一段值里像凭据的部分换成 `***`（URL 里的口令、`key=值`、常见令牌形状、长的高熵串），其余原样。
+    判据都是 `fixtools.readscope` 的，这里不另写。不做路径 / 邮箱那类通用脱敏：模型要照着改这些值。"""
+    text = readscope.scrub_secret_shapes(text)
+    return readscope._HIGH_ENTROPY.sub(readscope._mask_entropy, text)  # noqa: SLF001
+
+
+def mask_env(env: dict) -> dict:
+    """环境变量：名字像凭据的整个值遮掉，其余按内容遮。"""
+    return {
+        k: MASK if readscope.is_credential_name(k) and v else mask_text(v) for k, v in env.items()
+    }
+
+
+def mask_argv(argv: list) -> list:
+    """运行参数：`--password x` / `--token=x` 这类口令旗标后面的值整个遮掉，其余按内容遮。"""
+    out: list = []
+    hide_next = False
+    for token in argv:
+        flag, eq, value = token.partition("=")
+        named = flag.startswith("-") and readscope.is_credential_name(flag.lstrip("-"))
+        if hide_next and not token.startswith("-"):
+            out.append(MASK)
+        elif named and eq:
+            out.append(f"{flag}={MASK}" if value else token)
+        else:
+            out.append(mask_text(token))
+        hide_next = named and not eq
+    return out
+
+
+def mask_changes(changes: dict) -> dict:
+    """方案对照（`plan` 的 `changes`）给模型看的那一份。摘要与写入用的仍是原值。"""
+    masks = {"argv": mask_argv, "env_set": mask_env, "stdin_text": mask_text}
+    return {
+        key: {side: masks[key](value) for side, value in pair.items()}
+        for key, pair in changes.items()
+    }
 
 
 class RunSettingsError(Exception):
@@ -27,6 +72,51 @@ class RunSettingsError(Exception):
     def __init__(self, code: str, message: str, recovery: str = ""):
         super().__init__(message)
         self.code, self.message, self.recovery = code, message, recovery
+
+
+def _placeholder_refusal() -> RunSettingsError:
+    return RunSettingsError(
+        "bad_arguments",
+        "「***」是遮掉的占位，不是原值：要保留原值就把那一项照原样传回，要改就给完整的新值。",
+    )
+
+
+def unmask_argv(wanted: list, current: list) -> list:
+    """调用方把遮过的项原样传回来 = 保留原值；占位符永远不落盘。裸的 `***` 要连前面的旗标一起对得上。"""
+    shown = mask_argv(current)
+    hidden = [j for j, token in enumerate(current) if shown[j] != token]
+    out: list = []
+    for i, token in enumerate(wanted):
+        if MASK not in token or not hidden:
+            out.append(token)
+            continue
+        for j in hidden:
+            if shown[j] == token and (
+                token != MASK or (i and j and wanted[i - 1] == current[j - 1])
+            ):
+                out.append(current[j])
+                break
+        else:
+            raise _placeholder_refusal()
+    return out
+
+
+def unmask_env(wanted: dict, current: dict) -> dict:
+    shown = mask_env(current)
+    hidden = {name.upper(): name for name in current if shown[name] != current[name]}
+    out = dict(wanted)
+    for name, value in wanted.items():
+        if MASK not in value or not hidden:
+            continue
+        old = hidden.get(name.upper())
+        if old is None:
+            if value in {shown[n] for n in hidden.values()}:
+                raise _placeholder_refusal()
+        elif value == shown[old]:
+            out[name] = current[old]
+        else:
+            raise _placeholder_refusal()
+    return out
 
 
 def sensitive_refusal() -> RunSettingsError:
@@ -157,6 +247,7 @@ def plan(
         tokens = list(runconfig.validate_argv(argv))
         if cur["sensitive"]:
             raise sensitive_refusal()
+        tokens = unmask_argv(tokens, cur["argv"])
         if check_argv is not None:
             check_argv(tokens)
         proposed["argv"] = tokens
@@ -171,7 +262,7 @@ def plan(
                 raise RunSettingsError("bad_arguments", "同一个变量不能既设置又清除。")
             gone = {n.upper() for n in clear} | set_names
             merged = {k: v for k, v in cur["env"]["set"].items() if k.upper() not in gone}
-            merged.update(wanted.get("set", {}))
+            merged.update(unmask_env(wanted.get("set", {}), cur["env"]["set"]))
             runenv.clean(set_vars=merged)  # 合并后整体再核一遍（个数上限、重名）
         except runenv.RunEnvError as exc:
             raise RunSettingsError(exc.code, str(exc)) from exc
@@ -193,6 +284,11 @@ def plan(
                 "launcher_foreign",
                 "这个脚本已经有一份别人写的启动脚本（修复工具或用户的），不能在它上面改标准输入。",
             )
+        old_text = cur["stdin"]["text"]
+        if MASK in stdin_text and mask_text(old_text) != old_text:
+            if stdin_text != mask_text(old_text):
+                raise _placeholder_refusal()
+            stdin_text = old_text
         proposed["stdin_text"] = stdin_text
     changes: dict = {}
     if "argv" in proposed and proposed["argv"] != cur["argv"]:

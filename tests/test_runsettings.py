@@ -41,6 +41,8 @@ def _trace(project) -> list:
 
 
 def test_the_frozen_fallback_answers_like_the_engine(project, monkeypatch):
+    monkeypatch.setattr(runsettings, "mask_changes", lambda c: c)
+    monkeypatch.setattr(bridge, "_hidden", lambda v: v)
     new = _trace(project)
     runenv.write(_root(project), None)
     runconfig.set_default(_root(project), "fig1.py", None)
@@ -61,3 +63,68 @@ def test_stdin_launcher_text_is_identical(text):
         bridge.STDIN_MARK,
         bridge.STDIN_MAX_BYTES,
     )
+
+
+SECRETS = (
+    "FakePass123",
+    "FakeDbPw9",
+    "sk-FAKEFAKEFAKEFAKE1234",
+    "FakeArgvPw1",
+    "ghp_FAKEFAKEFAKE1234567",
+)
+ENV = {
+    "HTTPS_PROXY": "http://alice:FakePass123@proxy.example:8080",
+    "DATABASE_URL": "postgres://u:FakeDbPw9@db.example/x",
+    "MY_SETTING": "sk-FAKEFAKEFAKEFAKE1234",
+    "PLAIN": "hello",
+}
+
+
+@pytest.mark.parametrize("old_engine", [False, True])
+def test_plan_reply_never_carries_credentials_and_apply_writes_the_real_values(
+    project, monkeypatch, old_engine
+):
+    if old_engine:
+        monkeypatch.setattr(bridge, "_runsettings", lambda: None)
+    runenv.write(_root(project), {"set": ENV, "path_prepend": [], "dll_dirs": []})
+    argv = ["--old", "--password", "FakeArgvPw1", "--token=ghp_FAKEFAKEFAKE1234567"]
+    cfg = runconfig.put(_root(project), "fig1.py", argv, source="test")
+    runconfig.set_default(_root(project), "fig1.py", cfg.id)
+
+    res = _plan(project, argv=["--n", "2"], env_set={"NEW": "1"})
+    text = str(res)
+    for secret in SECRETS:
+        assert secret not in text
+    shown = _body(res)["changes"]["env_set"]["current"]
+    assert set(shown) == set(ENV)
+    if not old_engine:
+        assert shown["PLAIN"] == "hello"
+        assert shown["HTTPS_PROXY"] == "http://alice:***@proxy.example:8080"
+
+    done = _apply(project, _body(res)["echo_digest"])
+    assert runenv.for_project(_root(project))["set"] == {**ENV, "NEW": "1"}
+    _call("tavotto_run_settings_undo", {"undo_token": _body(done)["undo_token"]})
+    assert list(runconfig.default_config(_root(project), "fig1.py").argv) == argv
+
+
+def test_echoing_a_masked_value_keeps_the_original_and_a_placeholder_is_never_written(project):
+    runenv.write(_root(project), {"set": ENV, "path_prepend": [], "dll_dirs": []})
+    argv = ["--old", "--password", "FakeArgvPw1", "--token=ghp_FAKEFAKEFAKE1234567"]
+    cfg = runconfig.put(_root(project), "fig1.py", argv, source="test")
+    runconfig.set_default(_root(project), "fig1.py", cfg.id)
+    shown = _body(_plan(project, argv=["--n", "2"], env_set={"NEW": "1"}))["changes"]
+
+    echoed = shown["argv"]["current"] + ["--n", "3"]
+    keep = {"HTTPS_PROXY": shown["env_set"]["current"]["HTTPS_PROXY"]}
+    plan = _body(_plan(project, argv=echoed, env_set=keep))
+    assert "env_set" not in plan["changes"]
+    _apply(project, plan["echo_digest"])
+    assert list(runconfig.default_config(_root(project), "fig1.py").argv) == argv + ["--n", "3"]
+    assert runenv.for_project(_root(project))["set"] == ENV
+
+    for bad in (
+        {"env_set": {"HTTPS_PROXY": "http://alice:***@other.example:1"}},
+        {"env_set": {"COPY": shown["env_set"]["current"]["MY_SETTING"]}},
+        {"argv": ["--x", "***"]},
+    ):
+        assert _body(_plan(project, **bad))["code"] == "bad_arguments"
