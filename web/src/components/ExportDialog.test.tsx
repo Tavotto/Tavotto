@@ -4639,13 +4639,13 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(preview).toHaveBeenCalledTimes(2)
   })
 
-  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
+  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，悬停那一行说只去画布背景；全有脚本就不说', async () => {
     await setup(9)
     const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
     const caption = () => document.body.querySelector('[data-export-transparent-page-only]')
     expect(caption(), '没勾透明背景时不说').toBeNull()
     await click(toggle)
-    expect(caption()?.textContent).toBe('没有脚本的图仅去除画布背景。')
+    expect(caption()?.getAttribute('title')).toBe('没有脚本的图仅去除画布背景。')
     // 这张图有可运行脚本：底色由脚本重画去掉，不再有这句
     await act(async () => {
       useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)

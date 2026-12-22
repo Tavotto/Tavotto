@@ -1036,7 +1036,6 @@
     "restoreTitle": "„{{name}}“ auf die Standardwerte zurücksetzen?",
     "save": "Speichern",
     "saved": "„{{name}}“ gespeichert",
-    "snapshotHint": "Das Projekt speichert eine Momentaufnahme der Regeln; globale Änderungen gelten nur mit „Updates folgen“.",
     "snapshotTitle": "Regeln, nach denen dieses Projekt tatsächlich geprüft wird",
     "unspecified": "Nicht festgelegt",
     "typicalHint": "etwa {{pt}} pt",

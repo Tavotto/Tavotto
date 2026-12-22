@@ -1055,7 +1055,6 @@
     "restoreTitle": "Restaurer les valeurs par défaut de « {{name}} » ?",
     "save": "Enregistrer",
     "saved": "Enregistré : {{name}}",
-    "snapshotHint": "Le projet conserve un instantané des règles ; les modifications globales ne s’appliquent qu’avec « Suivre les mises à jour ».",
     "snapshotTitle": "Règles réellement utilisées pour vérifier ce projet",
     "unspecified": "Non spécifié",
     "typicalHint": "environ {{pt}} pt",

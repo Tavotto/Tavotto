@@ -1017,7 +1017,6 @@
     "restoreTitle": "“{{name}}”をデフォルトに戻しますか？",
     "save": "保存",
     "saved": "“{{name}}”を保存しました",
-    "snapshotHint": "プロジェクトは規則のスナップショットを保存します。全体の変更は「更新に連動」がオンの場合にのみ反映されます。",
     "snapshotTitle": "このプロジェクトで実際に適用される規則",
     "unspecified": "指定なし",
     "typicalHint": "約 {{pt}} pt",

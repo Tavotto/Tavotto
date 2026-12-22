@@ -1437,7 +1437,7 @@
     "fast_edit_entered": "Changes are saved in this layout.",
     "multi_select": "Use the floating bar by the selection to align and distribute.",
     "problem_found": "Select an item in Problems on the left to locate it.",
-    "layout_page_bounds": "The page is the export size; adjust it on the Canvas tab on the right.",
+    "layout_page_bounds": "The page is the export size",
     "fit_canvas": "Double-click empty space to fit",
     "edge_crop": "Drag an edge to resize; hold {{alt}} to crop",
     "ruler_guides": "Drag a guide out of the ruler",
@@ -1451,7 +1451,7 @@
     "shift_multi": "⇧-click several, then change them all",
     "shortcut_help": "Press ? for all shortcuts",
     "shortcutHelpOpen": "Open",
-    "pageBoundsOpen": "Open Canvas tab",
+    "pageBoundsOpen": "Adjust",
     "quick_layout": "Drag the gaps between figures to change how much room each gets"
   },
   "renderFailure": {
@@ -1877,7 +1877,7 @@
       "stoppedLate": "The conversion had already finished; the stop came too late. Compare, and adopt it if you want it",
       "adopted": "Adopted. Opening the new version…",
       "original": "Original",
-      "redrawn": "Redrawn version",
+      "redrawn": "New version",
       "noPreview": "No preview",
       "aspectDiffers": "Aspect ratio differs from the original by about {{pct}}%",
       "fail": {
@@ -1919,14 +1919,8 @@
         "r": "This is an R script; {{product}} can write a separate, directly editable Matplotlib version and leave the original untouched.",
         "matlab": "This is a MATLAB script; {{product}} can write a separate, directly editable Matplotlib version and leave the original untouched."
       },
-      "unverified": "{{product}} didn’t run R / MATLAB. Compare side by side before using it",
-      "outputEvidence": "A successful figure doesn’t mean tables, logs or other outputs were preserved. Check before adopting.",
-      "outputSourceReferences": "Filenames mentioned in the original (may include inputs): {{files}}",
-      "outputWriteAttempts": "Redirected write attempts during validation (not proof of a completed write): {{files}}",
-      "outputNoAttempts": "No redirected write attempts were recorded for this run.",
-      "outputAttemptsUnavailable": "No write record is available for this run.",
-      "outputEvidenceTruncated": "There are too many filenames to show all entries.",
-      "outputEvidenceLimits": "These clues may be incomplete; dynamic paths, temporary files, and external processes may not be recorded.",
+      "unverified": "R / MATLAB wasn’t run. Check the figure, tables and logs",
+      "outputEvidence": "Check tables, logs and other outputs yourself",
       "files": {
         "state": {
           "match": "Same",
@@ -1956,8 +1950,6 @@
         "adoptAnyway": "Adopt anyway",
         "adoptAsIs": "Adopt as is"
       },
-      "adoptAdds": "Adopting only adds {{files}}; your original script is not touched",
-      "installed": "Installed {{names}} for this project",
       "btn": {
         "start": "Make editable version",
         "adopt": "Use the new version",
@@ -1997,6 +1989,13 @@
         "placeholder": "One project-relative path per line",
         "disclosure": "When you retry, these files will be provided to your selected AI as references.",
         "retry": "Retry with references"
+      },
+      "info": {
+        "mentioned": "Files the script mentions",
+        "written": "Attempted writes",
+        "adds": "Adopting adds",
+        "installed": "Installed",
+        "partial": "This list may be incomplete: dynamic paths and temporary files aren’t recorded."
       }
     },
     "envNotUsed": {

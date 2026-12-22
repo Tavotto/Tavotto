@@ -1017,7 +1017,6 @@
     "restoreTitle": "“{{name}}” 항목을 기본값으로 복원하시겠습니까?",
     "save": "저장",
     "saved": "“{{name}}” 저장됨",
-    "snapshotHint": "프로젝트는 규칙 스냅샷을 보관하며, ‘업데이트 따르기’를 켜야 전역 수정이 적용됩니다.",
     "snapshotTitle": "이 프로젝트에서 실제로 검사하는 규칙",
     "unspecified": "규정 없음",
     "typicalHint": "약 {{pt}} pt",

@@ -640,7 +640,8 @@ export function RasterKindSelect({ panel }: { panel: PanelObject }) {
 
 function PanelQuality({ objs }: { objs: PanelObject[] }) {
   useTranslation('inspector')
-  const items = objs.slice(0, 4).map(qualityOf)
+  // 算不出 DPI（没有像素尺寸，如脚本直接生成的图）就不占一行写「未知」
+  const items = objs.slice(0, 4).map(qualityOf).filter((q) => !q.raster || effectiveDpi(q.raster.pxW ?? 0, panelFullSize(q.raster).w) > 0)
   if (!items.length) return null
 
   return (

@@ -1036,7 +1036,6 @@
     "restoreTitle": "Restore “{{name}}” to its defaults?",
     "save": "Save",
     "saved": "Saved “{{name}}”",
-    "snapshotHint": "The project keeps a snapshot of the rules; global edits apply only when “Follow updates” is on.",
     "snapshotTitle": "Rules this project actually checks against",
     "unspecified": "Not specified",
     "typicalHint": "about {{pt}} pt",
@@ -3201,11 +3200,26 @@
     "title": "{{pro}}",
     "features": {
       "title": "{{pro}} features",
-      "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
-      "quickLayout": { "name": "Auto layout", "line": "Figures into one page" },
-      "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
-      "submission": { "name": "Submission check", "line": "Checked against the journal" },
-      "review": { "name": "External review", "line": "20 links a day" }
+      "agent": {
+        "name": "Built-in {{product}} Agent",
+        "line": "Data to figure, model on us"
+      },
+      "quickLayout": {
+        "name": "Auto layout",
+        "line": "Figures into one page"
+      },
+      "annotate": {
+        "name": "Comment to revise",
+        "line": "Comment on the figure, it revises"
+      },
+      "submission": {
+        "name": "Submission check",
+        "line": "Checked against the journal"
+      },
+      "review": {
+        "name": "External review",
+        "line": "20 links a day"
+      }
     },
     "tier": {
       "label": "Plan",
@@ -3239,7 +3253,7 @@
     },
     "pass": "Pass",
     "learn": {
-        "link": "Learn about {{pro}}"
+      "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {

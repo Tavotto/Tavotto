@@ -1017,7 +1017,6 @@
     "restoreTitle": "要將「{{name}}」還原為預設值嗎？",
     "save": "儲存",
     "saved": "已儲存「{{name}}」",
-    "snapshotHint": "專案保存規範快照；開啟「跟隨更新」後才會隨全域規範變更。",
     "snapshotTitle": "此專案實際檢查所依據的規則",
     "unspecified": "未指定",
     "typicalHint": "約 {{pt}} pt",

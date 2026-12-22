@@ -1055,7 +1055,6 @@
     "restoreTitle": "Deseja restaurar os padrões de “{{name}}”?",
     "save": "Salvar",
     "saved": "Salvo: “{{name}}”",
-    "snapshotHint": "O projeto mantém um instantâneo das regras; edições globais só se aplicam com “Acompanhar atualizações” ativado.",
     "snapshotTitle": "Regras que este projeto realmente verifica",
     "unspecified": "Não especificado",
     "typicalHint": "cerca de {{pt}} pt",

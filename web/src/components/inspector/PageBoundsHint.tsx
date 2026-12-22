@@ -72,17 +72,17 @@ export function PageBoundsHint() {
         }
       }}
       className={cn(
-        'absolute inset-x-3 top-12 z-popover flex items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
+        'absolute inset-x-3 top-12 z-popover flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
       )}
     >
       <IconSlot><Lightbulb size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden /></IconSlot>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <p className="text-pretty">{t('hints.layout_page_bounds')}</p>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <p className="min-w-0 flex-1 text-pretty">{t('hints.layout_page_bounds')}</p>
         <Button
           variant="ghost"
           size="sm"
-          className="-ml-2 text-ink"
+          className="shrink-0 text-ink"
           onClick={() => {
             useUiStore.getState().setRightTab('canvas')
             useHintStore.getState().dismiss()

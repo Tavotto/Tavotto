@@ -269,3 +269,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 - 圆角族 4·6·8·12·16、字体角色、控件高 28 / lg 32、z-index 与状态色只走 token、卡只经 `ui/Card`
 - 颜色只经语义 token（纸两套同值）
 - 同类控件第二套先删
+
+**卡片减字与层级（2026-12-22 维护者：「每一张卡片都有非常多不必要的说明文字」）**：一张卡只留标题、内容、至多一句提醒和按钮。重复标题的话删掉；次要事实收进「详情」，排成「标签 + 值」（转换对照卡 `convertDetails`）；
+控件的补充说明进悬停。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
+看护：`identityHeader.test.tsx`、`textStyleBatch.test.tsx`、`groupInspector.test.tsx`、`PreparationCard.test.tsx`。

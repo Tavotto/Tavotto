@@ -269,7 +269,7 @@ e2e 把间隔**注入**调小（`window.__TAVOTTO_TIMELINE_TIMING__ = { debounce
 - 抽屉顶上原来常开的命名输入收成按钮「给现在存个名字…」（气泡带 ⌥⌘S），点开才展开名字框 +
   「存为命名节点」；回车保存、Esc 只收输入（不关抽屉），成功后收起，抽屉关闭复位。展开态是抽屉自己的
   本地状态。
-- 两处展开时都在名字框下方显示一行说明（`versions.nameHint`：起了名字就不会被自动清理）；动作本体
+- 说明（`versions.nameHint`：起了名字就不会被自动清理）2026-12-22 起只在名字框的悬停里，下方不再占一行；动作本体
   只有 `saveNamedNode()` 一份，错误文案同为 `backendErrorText`，同一套上下文记账（`afterAwait`）。
 - i18n：删 `versions.quickTitle` / `quickSave`，新增 `nameNow`、`nameHint`；小框与抽屉按钮共用
   `versions.save` 作按钮文案。

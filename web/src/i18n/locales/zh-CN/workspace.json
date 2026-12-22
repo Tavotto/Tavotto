@@ -1355,7 +1355,7 @@
     "fast_edit_entered": "改动保存在当前排版中。",
     "multi_select": "用选区旁的浮动栏对齐和分布。",
     "problem_found": "在左侧「问题」中选择一项即可定位。",
-    "layout_page_bounds": "纸面即导出尺寸，可在右侧「画布」页调整。",
+    "layout_page_bounds": "纸面即导出尺寸",
     "fit_canvas": "双击空白处，画布回到正中",
     "edge_crop": "拖边改图幅，按住 {{alt}} 改为裁剪",
     "ruler_guides": "从标尺拖出对齐线",
@@ -1369,7 +1369,7 @@
     "shift_multi": "⇧ 点击多选，一次改完",
     "shortcut_help": "按 ? 看全部快捷键",
     "shortcutHelpOpen": "打开",
-    "pageBoundsOpen": "打开画布页",
+    "pageBoundsOpen": "调整",
     "quick_layout": "拖动图之间的空隙，可以调整各图占的比例"
   },
   "renderFailure": {
@@ -1778,7 +1778,7 @@
       "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
       "adopted": "已采用，正在打开新版本…",
       "original": "原图",
-      "redrawn": "重画的新版本",
+      "redrawn": "新版本",
       "noPreview": "暂无预览",
       "aspectDiffers": "宽高比与原图相差约 {{pct}}%",
       "fail": {
@@ -1820,14 +1820,8 @@
         "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
         "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
       },
-      "unverified": "{{product}} 没有运行 R / MATLAB，请并排看一眼再采用",
-      "outputEvidence": "出图成功不代表表格、日志等输出都已保留，请核对后采用。",
-      "outputSourceReferences": "原脚本提及的文件名（可能包含输入）：{{files}}",
-      "outputWriteAttempts": "校验时改道的写入尝试（不代表写入成功）：{{files}}",
-      "outputNoAttempts": "这次没有记录到改道写入尝试。",
-      "outputAttemptsUnavailable": "这次没有可用的写入记录。",
-      "outputEvidenceTruncated": "文件名过多，仅显示部分记录。",
-      "outputEvidenceLimits": "这些线索可能不全，动态路径、临时文件和外部程序的写入可能未记录。",
+      "unverified": "未运行 R / MATLAB，请核对图、表格与日志",
+      "outputEvidence": "表格、日志等输出请自行核对",
       "files": {
         "state": {
           "match": "一致",
@@ -1856,8 +1850,6 @@
         "adoptAnyway": "仍然采用",
         "adoptAsIs": "照样采用"
       },
-      "adoptAdds": "采用只会新增 {{files}}，原脚本不动",
-      "installed": "已为这个项目装好 {{names}}",
       "btn": {
         "start": "生成可编辑版本",
         "adopt": "采用新版本",
@@ -1897,6 +1889,13 @@
         "placeholder": "项目内相对路径，每行一个",
         "disclosure": "点击重试后，这些文件将作为参考提供给你选用的 AI。",
         "retry": "带参考文件重试"
+      },
+      "info": {
+        "mentioned": "脚本提到的文件",
+        "written": "尝试写入的文件",
+        "adds": "采用后新增",
+        "installed": "已安装",
+        "partial": "记录可能不全，动态路径与临时文件不在其中。"
       }
     },
     "envNotUsed": {

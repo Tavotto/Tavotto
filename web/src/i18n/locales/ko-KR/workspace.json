@@ -1331,7 +1331,7 @@
     "fast_edit_entered": "변경 사항은 현재 레이아웃에 저장됩니다.",
     "multi_select": "선택 항목 옆의 플로팅 막대에서 정렬하고 균등 배치하세요.",
     "problem_found": "왼쪽 ‘문제’에서 항목을 선택하면 해당 위치로 이동합니다.",
-    "layout_page_bounds": "페이지가 곧 내보내기 크기이며, 오른쪽 ‘캔버스’ 탭에서 조정할 수 있습니다.",
+    "layout_page_bounds": "페이지가 곧 내보내기 크기입니다",
     "fit_canvas": "빈 공간을 두 번 클릭하여 화면에 맞춤",
     "edge_crop": "가장자리를 드래그하여 크기 조절, {{alt}} 키를 누르면 자르기",
     "ruler_guides": "눈금자에서 드래그하여 안내선 만들기",
@@ -1345,7 +1345,7 @@
     "shift_multi": "⇧+클릭으로 여러 개를 선택한 후 한 번에 변경",
     "shortcut_help": "? 키를 눌러 모든 단축키 보기",
     "shortcutHelpOpen": "열기",
-    "pageBoundsOpen": "‘캔버스’ 탭 열기",
+    "pageBoundsOpen": "조정",
     "quick_layout": "그림 사이의 간격을 드래그하여 각 그림이 차지하는 공간 조절"
   },
   "renderFailure": {
@@ -1749,7 +1749,7 @@
       "stoppedLate": "중지하기 전에 변환이 이미 완료되었습니다. 비교한 후 원하면 적용하세요",
       "adopted": "적용됨. 새 버전 여는 중…",
       "original": "원본",
-      "redrawn": "다시 그린 버전",
+      "redrawn": "새 버전",
       "noPreview": "미리 보기 없음",
       "aspectDiffers": "가로세로 비율이 원본과 약 {{pct}}% 다릅니다",
       "fail": {
@@ -1791,14 +1791,8 @@
         "r": "R 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다.",
         "matlab": "MATLAB 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다."
       },
-      "unverified": "{{product}}가 R / MATLAB을 실행하지 않았습니다. 사용하기 전에 나란히 비교하세요",
-      "outputEvidence": "그림이 생성되었다고 해서 표, 로그 등의 출력이 유지된 것은 아닙니다. 확인한 후 적용하세요.",
-      "outputSourceReferences": "원본에 언급된 파일 이름(입력 파일 포함 가능): {{files}}",
-      "outputWriteAttempts": "검증 중 경로가 변경된 쓰기 시도(쓰기 완료를 의미하지 않음): {{files}}",
-      "outputNoAttempts": "이번 실행에서는 경로가 변경된 쓰기 시도가 기록되지 않았습니다.",
-      "outputAttemptsUnavailable": "이번 실행에는 사용할 수 있는 쓰기 기록이 없습니다.",
-      "outputEvidenceTruncated": "파일 이름이 너무 많아 일부만 표시합니다.",
-      "outputEvidenceLimits": "이 단서는 불완전할 수 있습니다. 동적 경로, 임시 파일, 외부 프로세스의 쓰기는 기록되지 않을 수 있습니다.",
+      "unverified": "R / MATLAB을 실행하지 않았습니다. 그림, 표, 로그를 확인하세요",
+      "outputEvidence": "표, 로그 등의 출력은 직접 확인하세요",
       "files": {
         "state": {
           "match": "동일",
@@ -1827,8 +1821,6 @@
         "adoptAnyway": "그래도 적용",
         "adoptAsIs": "그대로 적용"
       },
-      "adoptAdds": "적용하면 {{files}}만 추가되며 원본 스크립트는 변경되지 않습니다",
-      "installed": "이 프로젝트에 설치됨: {{names}}",
       "btn": {
         "start": "편집 가능한 버전 만들기",
         "adopt": "새 버전 적용",
@@ -1868,6 +1860,13 @@
         "placeholder": "프로젝트 기준 상대 경로를 한 줄에 하나씩 입력",
         "disclosure": "다시 시도하면 이 파일이 선택한 AI에 참고 자료로 제공됩니다.",
         "retry": "참고 파일과 함께 다시 시도"
+      },
+      "info": {
+        "mentioned": "스크립트에 언급된 파일",
+        "written": "쓰기 시도",
+        "adds": "적용 시 추가",
+        "installed": "설치됨",
+        "partial": "기록이 불완전할 수 있습니다. 동적 경로와 임시 파일은 포함되지 않습니다."
       }
     },
     "envNotUsed": {

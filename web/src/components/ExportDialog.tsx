@@ -2569,6 +2569,9 @@ export function ExportDialog() {
                 背景是它自己的——开着一个不起作用的开关就是说了而不做 */}
             <div className="flex flex-col gap-1">
               <label
+                data-export-transparent
+                data-export-transparent-page-only={transparentPageOnly || undefined}
+                title={raster && !transparentApplies ? ex("transparentNotForRaster") : transparentPageOnly ? ex("transparentPageOnly") : undefined}
                 className={cn(
                   "flex min-h-7 items-center justify-between gap-4",
                   transparentApplies ? "text-ink" : "text-ink-3",
@@ -2582,12 +2585,6 @@ export function ExportDialog() {
                   disabled={!transparentApplies}
                 />
               </label>
-              {raster && !transparentApplies && (
-                <p className="type-caption">{ex("transparentNotForRaster")}</p>
-              )}
-              {transparentPageOnly && (
-                <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
-              )}
               {/* SVG 文字转为轮廓：只在勾着 SVG 时出现，与透明背景同一种开关行（ADR 0144 修订 2026-12-21） */}
               {formats.includes("svg") && (
                 <label data-export-svg-outline-text className="flex min-h-7 items-center justify-between gap-4 text-ink">

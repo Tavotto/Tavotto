@@ -3201,7 +3201,6 @@ export default interface Resources {
       },
       "save": "保存",
       "saved": "已保存「{{name}}」",
-      "snapshotHint": "项目保存规范快照；开启「跟随更新」后才随全局修改。",
       "snapshotTitle": "本项目实际检查的规则",
       "typicalHint": "约 {{pt}} pt",
       "unnamed": "未命名",
@@ -6796,7 +6795,6 @@ export default interface Resources {
       "absentAppearance": "此元素的外观暂不支持在此编辑。",
       "advanced": "高级",
       "alignBaseline": "基准",
-      "alignBaselineSize": "等宽/等高基准",
       "alignHdist": "水平等距（≥3）",
       "alignHintAnnotations": "选中的画布标注会移到同一条基线，位置改在画布上。",
       "alignInvalid": "选区里的元素几何异常，对齐已取消。",
@@ -6807,8 +6805,6 @@ export default interface Resources {
       "alignSameW": "等宽（以最后选中的为基准）",
       "alignSyncing": "正在同步图内布局，稍候即可对齐。",
       "alignSyncingTip": "{{tip}} · 正在同步图内布局",
-      "alignTitleElements_other": "已选 {{count}} 个元素",
-      "alignTitleObjects_other": "已选 {{count}} 个对象",
       "alignVdist": "垂直等距（≥3）",
       "axesOnlySuffix": "{{tip}} · 仅限子图",
       "axis": {
@@ -6930,8 +6926,6 @@ export default interface Resources {
       "sizeHead": "子图尺寸",
       "sourceAdvanced": "源文件",
       "techDetails": "技术详情",
-      "textBatchHintMixed_other": "仅列出共同支持的样式。",
-      "textBatchTitle_other": "{{count}} 个文字元素的公共样式",
       "traceback": "错误详情",
       "useAssistant": "用改图助手完成",
       "waiting": "等待引擎渲染…"
@@ -7340,7 +7334,7 @@ export default interface Resources {
       "layoutMemberLocked": "组里有锁定的成员，整组不能移动或缩放。先在元素树里解锁它。",
       "layoutSyncing": "正在同步图内布局，稍候即可整组缩放。",
       "memberSeparator": "、",
-      "membersTitle_other": "成员（{{count}}）",
+      "membersTitle": "成员",
       "selectColorSource": "选中「{{label}}」",
       "sharedColorbar": "共享色条组（{{members}}）"
     },
@@ -8779,10 +8773,10 @@ export default interface Resources {
       "edge_crop": "拖边改图幅，按住 {{alt}} 改为裁剪",
       "fast_edit_entered": "改动保存在当前排版中。",
       "fit_canvas": "双击空白处，画布回到正中",
-      "layout_page_bounds": "纸面即导出尺寸，可在右侧「画布」页调整。",
+      "layout_page_bounds": "纸面即导出尺寸",
       "multi_select": "用选区旁的浮动栏对齐和分布。",
       "no_snap": "按住 {{mod}} 拖动，暂时不吸附",
-      "pageBoundsOpen": "打开画布页",
+      "pageBoundsOpen": "调整",
       "panel_editable": "双击进入图内编辑。",
       "panel_layout_only": "这张图可在版面上摆放；连接源脚本后能改图里的内容。",
       "problem_found": "在左侧「问题」中选择一项即可定位。",
@@ -9378,7 +9372,6 @@ export default interface Resources {
         "stopScript": "停止脚本"
       },
       "convert": {
-        "adoptAdds": "采用只会新增 {{files}}，原脚本不动",
         "adopted": "已采用，正在打开新版本…",
         "aspectDiffers": "宽高比与原图相差约 {{pct}}%",
         "btn": {
@@ -9482,18 +9475,18 @@ export default interface Resources {
           "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
           "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
         },
-        "installed": "已为这个项目装好 {{names}}",
+        "info": {
+          "adds": "采用后新增",
+          "installed": "已安装",
+          "mentioned": "脚本提到的文件",
+          "partial": "记录可能不全，动态路径与临时文件不在其中。",
+          "written": "尝试写入的文件"
+        },
         "noPreview": "暂无预览",
         "original": "原图",
-        "outputAttemptsUnavailable": "这次没有可用的写入记录。",
-        "outputEvidence": "出图成功不代表表格、日志等输出都已保留，请核对后采用。",
-        "outputEvidenceLimits": "这些线索可能不全，动态路径、临时文件和外部程序的写入可能未记录。",
-        "outputEvidenceTruncated": "文件名过多，仅显示部分记录。",
-        "outputNoAttempts": "这次没有记录到改道写入尝试。",
-        "outputSourceReferences": "原脚本提及的文件名（可能包含输入）：{{files}}",
-        "outputWriteAttempts": "校验时改道的写入尝试（不代表写入成功）：{{files}}",
+        "outputEvidence": "表格、日志等输出请自行核对",
         "ready": "新版本生成好了，对照一下再决定",
-        "redrawn": "重画的新版本",
+        "redrawn": "新版本",
         "references": {
           "disclosure": "点击重试后，这些文件将作为参考提供给你选用的 AI。",
           "label": "补充参考文件",
@@ -9510,7 +9503,7 @@ export default interface Resources {
         },
         "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
         "taskTitle": "生成可编辑版本",
-        "unverified": "{{product}} 没有运行 R / MATLAB，请并排看一眼再采用",
+        "unverified": "未运行 R / MATLAB，请核对图、表格与日志",
         "writingLong": "正在生成较长的文件…",
         "writingLongElapsed": "正在生成较长的文件…（已用 {{minutes}} 分钟）"
       },

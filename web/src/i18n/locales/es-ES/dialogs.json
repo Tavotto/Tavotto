@@ -1055,7 +1055,6 @@
     "restoreTitle": "¿Desea restaurar los valores predeterminados de “{{name}}”?",
     "save": "Guardar",
     "saved": "Se guardó “{{name}}”",
-    "snapshotHint": "El proyecto conserva una instantánea de las normas; los cambios globales solo se aplican con “Seguir las actualizaciones”.",
     "snapshotTitle": "Normas con las que se comprueba realmente este proyecto",
     "unspecified": "Sin especificar",
     "typicalHint": "aprox. {{pt}} pt",

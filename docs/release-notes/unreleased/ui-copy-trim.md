@@ -2,10 +2,10 @@
 level: improvement
 area: interface
 ---
-## [en] Shorter explanatory text across the interface
+## [en] Cleaner cards with less text
 
-Hints in the inspector, the export dialog, settings and several other places are now shorter, and a few that repeated what the screen already shows have been removed. When reviewing a converted script, the note that the recorded file writes may be incomplete is now under “Details”.
+Cards and hints across the inspector, export window, settings and timeline now show one main point each. Repeated explanations are gone, and secondary facts are under “Details” or appear on hover. When you select several elements in a figure, the panel now says how many are selected.
 
-## [zh] 界面说明文字更简洁
+## [zh] 卡片更清爽，说明文字更少
 
-属性栏、导出对话框、设置等处的说明文字已精简，与界面本身重复的几处提示已移除。核对转换出的脚本时，「写入记录可能不完整」这一说明现收在「详情」中。
+属性栏、导出窗口、设置与时间线中的卡片和提示，现在每张只突出一个重点。重复的说明已删除，次要信息收进「详情」或悬停提示。在图内选中多个元素时，面板会写明选中了几个。
