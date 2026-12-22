@@ -31,7 +31,7 @@ import {
   type AiAgentId,
   type ManifestElement,
 } from '@/lib/api'
-import { cn, modKey } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
@@ -1648,7 +1648,10 @@ function AssistantPanelBody() {
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
-                if (mentionOpen && !e.nativeEvent.isComposing) {
+                // 输入法组字中的按键归输入法。WebKit 先发 compositionend 再发那一下回车的 keydown，
+                // 此时 isComposing 已经是 false，只剩 keyCode 229 认得出
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (mentionOpen) {
                   const n = mentionList.length
                   if (e.key === 'Escape') {
                     e.preventDefault()
@@ -1667,7 +1670,8 @@ function AssistantPanelBody() {
                     return
                   }
                 }
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                // 回车发送（⌘ / Ctrl+回车照旧可发）；Shift / Alt+回车换行
+                if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
                   e.preventDefault()
                   void send({ source: 'composer' })
                 }
@@ -1687,8 +1691,8 @@ function AssistantPanelBody() {
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
-              {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
-              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
+              {/* 快捷键只说一次：发送钮的气泡里已经有「↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
+              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: '↵' })}>
                 <Button
                   variant="primary"
                   size="icon-sm"
