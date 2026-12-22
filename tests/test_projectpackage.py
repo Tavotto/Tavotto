@@ -100,7 +100,11 @@ def test_preview_writes_nothing_and_says_what_goes_in(project):
     assert out["includes_data"] is False
     assert out["records_project_folder_path"] is True
     assert out["directory"] == str(project / "tavottofile" / "export")
-    assert out["next"]["action"] == "ask_user"
+    assert out["next"] == {
+        "action": "ask_user",
+        "question": "是否生成这个项目包？",
+        "options": ["生成项目包", "不生成"],
+    }
 
 
 def test_text_tells_the_user_about_scripts_path_and_no_upload(project):
@@ -226,8 +230,23 @@ def test_data_is_named_in_the_preview_text(project):
         },
     )
     text = result["content"][0]["text"]
-    assert "包里含原始数据" in text and "data.csv" in text
+    assert "项目包中含有原始数据。将它发给他人时，数据也会一并提供。" in text and "data.csv" in text
     assert SECRET_ROW not in json.dumps(result, ensure_ascii=False)
+    preview = _body(result)
+    receipt = _call(
+        "tavotto_project",
+        {
+            "mode": "package",
+            "project_path": str(project),
+            "layout": "main",
+            "canvas_ids": ["c_1"],
+            "preview_digest": preview["digest"],
+            "explicit_confirm": True,
+        },
+    )
+    assert (
+        "项目包中含有原始数据。将它发给他人时，数据也会一并提供。" in receipt["content"][0]["text"]
+    )
 
 
 # ------------------------- 没有 worker 时，哪些图内编辑归档进包 ---------------------------------

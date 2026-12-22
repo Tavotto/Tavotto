@@ -41,7 +41,7 @@
  "digest": "3f6c0b1d9a2e4c7f8b5a1d0e6c9f2b4a7d8e1c3f5a9b0d2e4f6a8c1b3d5e7f90",
  "next": {
   "action": "ask_user",
-  "question": "把预览里的内容（尤其是有没有原始数据、写到哪里）告诉用户，问要不要生成。同意后用同样的参数加上 preview_digest 与 explicit_confirm=true 再调一次。",
+  "question": "是否生成这个项目包？",
   "options": [
    "生成项目包",
    "不生成"
