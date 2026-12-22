@@ -1,26 +1,31 @@
 import type { Manifest } from '@/lib/api'
-import type { ColorGroup } from './colorKeys'
+import type { ColorGroup, SeriesRef } from './colorKeys'
 
 /**
- * 每一组**此刻在图上**用着的颜色（去重、按出现顺序）。只读 manifest 里那一格现在的值，不参与配色计算。
- * 颜色不是一个字符串（逐点上色、逐柱上色）的系列读不出来，跳过。
+ * 一批系列**此刻在图上**用着的颜色（去重、按出现顺序）。只读 manifest 里那一格现在的值，不参与配色计算。
+ * 颜色不是一个字符串（逐点上色）的系列读不出来，跳过。逐柱分色的一条读它自己那几根柱。
  */
-export function currentGroupColors(
-  groups: readonly ColorGroup[],
+export function currentSeriesColors(
+  series: readonly SeriesRef[],
   manifestOf: (panelId: string) => Manifest | null | undefined,
-): Map<string, string[]> {
-  const out = new Map<string, string[]>()
-  for (const g of groups) {
-    const colors: string[] = []
-    for (const s of g.series) {
-      const v = manifestOf(s.panelId)
-        ?.elements.find((e) => e.gid === s.gid)
-        ?.editable.find((f) => f.prop === s.prop)?.value
+): string[] {
+  const colors: string[] = []
+  for (const s of series) {
+    const elements = manifestOf(s.panelId)?.elements
+    for (const gid of s.bars ?? [s.gid]) {
+      const v = elements?.find((e) => e.gid === gid)?.editable.find((f) => f.prop === s.prop)?.value
       if (typeof v !== 'string') continue
       const c = v.toLowerCase()
       if (!colors.includes(c)) colors.push(c)
     }
-    out.set(g.key, colors)
   }
-  return out
+  return colors
+}
+
+/** 每一组此刻在图上用着的颜色 */
+export function currentGroupColors(
+  groups: readonly ColorGroup[],
+  manifestOf: (panelId: string) => Manifest | null | undefined,
+): Map<string, string[]> {
+  return new Map(groups.map((g) => [g.key, currentSeriesColors(g.series, manifestOf)]))
 }

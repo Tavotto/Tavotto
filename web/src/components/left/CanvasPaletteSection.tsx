@@ -5,7 +5,7 @@ import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/c
 import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
 import { VISIONS, type Vision } from '@/lib/palette/cvd'
 import { colorForSlot, evaluate, rankPalettes, type RankedPalette } from '@/lib/palette/rank'
-import { currentGroupColors } from '@/lib/palette/currentColors'
+import { currentGroupColors, currentSeriesColors } from '@/lib/palette/currentColors'
 import { cn } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
 import {
@@ -198,10 +198,13 @@ export function CanvasPaletteSection() {
   )
 
   const chosen = state.stored ? state.table.scheme : null
-  const colorsNow = currentGroupColors(state.groups, (panelId) => {
+  const manifestOf = (panelId: string) => {
     const o = doc.objects.find((x) => x.id === panelId)
     return o?.type === 'panel' ? structuralPanelManifest({ byKey, latest }, o) : null
-  })
+  }
+  const colorsNow = currentGroupColors(state.groups, manifestOf)
+  // 色带代表整张画布：没有图例名的系列不进组列表，但它们的颜色也在图上
+  const originalColors = currentSeriesColors([...state.groups.flatMap((g) => g.series), ...state.unlabeled], manifestOf)
 
   return (
     <Section
@@ -237,7 +240,7 @@ export function CanvasPaletteSection() {
               <CurrentPalette colors={scheme.colors} name={scheme.name} />
             ) : (
               // 还没统一过：色带就是图上现在的颜色
-              <CurrentPalette colors={[...new Set([...colorsNow.values()].flat())]} name={pp('original')} />
+              <CurrentPalette colors={originalColors} name={pp('original')} />
             )
           }
           options={options}

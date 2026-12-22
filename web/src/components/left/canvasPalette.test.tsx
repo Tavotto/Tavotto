@@ -507,6 +507,18 @@ describe('没有图例名的系列也换色（ADR 0210 §四 2026-12-07 修订�
   })
 })
 
+describe('原图配色色带', () => {
+  it('整张画布一条图例名都没有时，色带仍是图上的颜色', async () => {
+    await seed()
+    seedExactRender(panelOf('A'), noLabel(manifest(['x', 'y'])))
+    seedExactRender(panelOf('B'), noLabel(manifest(['x'])))
+    expect(canvasPaletteState(s().doc).groups).toHaveLength(0)
+    await mount(<CanvasPaletteSection />)
+    const chips = qa('[data-palette-current] [aria-hidden] > span')
+    expect(chips.map((c) => c.style.background)).toEqual(['rgb(31, 119, 180)'])
+  })
+})
+
 describe('没画好的图与位图', () => {
   it('还没画好、位图各说一句（没有图例名那句已删）', async () => {
     localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
