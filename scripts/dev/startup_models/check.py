@@ -27,6 +27,9 @@ def cases():
         CleanTmp=True,
         CleanBad=True,
         CleanLast=True,
+        KeepCredential=True,
+        LoginLimit=True,
+        RedeemOnce=True,
     )
     inv = "NoPrematureNavigation SameLaunch Bound NoFailedChild NoLeftovers Authenticated Classified NoExchangeOnSplash"
     for tag, change, result in [
@@ -50,6 +53,11 @@ def cases():
             "Feedback",
         ),
         ("uncommitted-advice", dict(Mode='"html-stall"'), "pass"),
+        ("login-drop", dict(Mode='"login-drop"'), "pass"),
+        ("login-dead", dict(Mode='"login-dead"'), "pass"),
+        ("forget-credential", dict(Mode='"login-drop"', KeepCredential=False), "HealthyStarts"),
+        ("endless-login", dict(Mode='"login-dead"', LoginLimit=False), "Bound"),
+        ("redeem-twice", dict(RedeemOnce=False), "Bound"),
     ]:
         yield (
             "DesktopHandshake",
@@ -1011,6 +1019,27 @@ def cases():
         ("no-timeout", dict(Deadline=False), "Settles"),
     ]:
         yield "SoakQualification", tag, base | change, inv, "Settles", result
+
+    base = dict(
+        CheckDocument=True,
+        CheckCancel=True,
+        AskAgain=True,
+        RecheckFigure=True,
+        WaitRelease=True,
+        Deadline=True,
+    )
+    inv = "OwnDocument NoWriteAfterCancel ExactBasis OwnTransaction OncePerClick FailsOnlyForCause"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("any-document", dict(CheckDocument=False), "OwnDocument"),
+        ("write-after-esc", dict(CheckCancel=False), "NoWriteAfterCancel"),
+        ("ask-once", dict(AskAgain=False), "FailsOnlyForCause"),
+        ("old-figure", dict(RecheckFigure=False), "ExactBasis"),
+        ("write-in-drag", dict(WaitRelease=False), "OwnTransaction"),
+        ("no-deadline", dict(Deadline=False), "Settles"),
+    ]:
+        yield "StyleBrush", tag, base | change, inv, "Settles", result
+    yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
 
 
 def validate_plan(plan):

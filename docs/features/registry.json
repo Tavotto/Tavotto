@@ -2356,6 +2356,26 @@
         "macOS：同上（应用没开 / 已开）；点官网激活码页的「在 Tavotto 中激活」按钮效果一致",
         "已激活的机器点同样的链接：Pro 页打开、显示已激活，不出现输入格子；格式不对的链接（少一段 / 别的动作）点了没有任何变化"
       ]
+    },
+    {
+      "id": "style.brush",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "样式刷（Pro）：吸取一张图的样式并命名保存，点击其他图即可套用；每一项都能手动设置，一次撤销即可还原",
+        "en-US": "Style brush (Pro): pick up and save a figure's style, then click another figure to apply it; every setting can be edited by hand and one undo restores the figure"
+      },
+      "entry": "左栏「样式」› 样式刷",
+      "e2e": [
+        {
+          "spec": "style-brush.spec.ts",
+          "title": "未激活：点「吸取」打开 Pro 页，不保存任何东西"
+        },
+        {
+          "spec": "style-brush.spec.ts",
+          "title": "已激活：样式刷没有锁，先提示选图"
+        }
+      ]
     }
   ]
 }

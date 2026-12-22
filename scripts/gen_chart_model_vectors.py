@@ -99,6 +99,11 @@ def case(name: str, model, expect: str | None, binding=None) -> dict:
     return {"name": name, "model": model, "binding": binding, "expect": expect}
 
 
+def _bind_on_success(name, model, expect, binding):
+    """Model failures stop before binding validation."""
+    return case(name, model, expect, binding if expect == "ok" else None)
+
+
 def build_vectors() -> list[dict]:
     good = base_model()
     binding = {
@@ -130,6 +135,49 @@ def build_vectors() -> list[dict]:
             raise ValueError(f"Duplicate chart vector {name!r}")
         names.add(name)
     return vectors
+
+
+def _text_categories():
+    category = base_model()
+    category["axes"][0].update(kind="categorical", category_column="x")
+    category["dataset"]["columns"]["x"] = ["001", "NaN", "001"]
+    category["data_digest"] = cm.digest_of(category["dataset"])
+    return category
+
+
+def _relative_column():
+    relative = base_model()
+    relative["series"][0].update(kind="bar", style={"bar_width_fraction": 0.42})
+    return relative
+
+
+def _column_with_markers():
+    cluster = _text_categories()
+    cluster["series"][0].update(kind="bar", indexed_stack={"group": "one", "span": 0.7})
+    cluster["series"].extend(
+        [
+            dict(
+                id="err",
+                node="interval",
+                kind="errorbar",
+                axes="ax1",
+                x="x",
+                y="y1",
+                yerr="y1",
+                bar_anchor={"series": "s1", "color": "edge", "marker_edge": "connector"},
+            ),
+            dict(
+                id="connector",
+                node="connected",
+                kind="line",
+                axes="ax1",
+                x="x",
+                y="y1",
+                bar_anchor={"series": "s1", "order": "x"},
+            ),
+        ]
+    )
+    return cluster
 
 
 def _page_text(binding):
@@ -327,7 +375,26 @@ def _layout_cases(good, binding):
             "entries": [*binding["entries"], dict(object="text:note", node="note")],
         }
         yield case("worksheet-value-" + name, linked, expected, linked_binding)
-
+    for name, sizes, members, expected in (
+        ("anchored-stack", [0, 2, 3], ["y1", "y2"], "ok"),
+        ("anchored-stack-short-member", [1, 2], ["y1", "y2"], "chart_data_invalid"),
+        ("anchored-stack-negative-member", [1, -2, 3], ["y1", "y2"], "chart_data_invalid"),
+        ("anchored-stack-duplicate-member", [1, 2, 3], ["y1", "y1"], "chart_model_invalid"),
+    ):
+        anchored = base_model()
+        anchored["dataset"]["columns"].update(anchor=[2, 3, 4], y2=sizes)
+        anchored["data_digest"] = cm.digest_of(anchored["dataset"])
+        anchored["series"][0].update(
+            kind="bar",
+            anchored_stack=dict(
+                anchor_y="anchor",
+                members=members,
+                width_fraction=0.02,
+                height_fraction=0.15,
+                normalize=True,
+            ),
+        )
+        yield case(name, anchored, expected, binding)
     for value, verdict in ((False, "ok"), (0, "chart_model_invalid")):
         hidden = base_model()
         hidden["axes"][0]["data_visible"] = value
@@ -419,6 +486,47 @@ def _xy_cases(binding):
         model = _categorical_bar_model()
         model["axes"][0]["tick_divisors"] = {dim: 1000}
         yield case("tick-divisors-categorical-" + dim, model, verdict, binding)
+    named = [{"value": 1.5, "label": "peak"}, {"value": 2, "label": "boundary"}]
+    for name, axis, verdict in (
+        ("regular-and-named", {"named_ticks": {"x": named}}, "ok"),
+        ("duplicate-position", {"named_ticks": {"x": [named[0], named[0]]}}, "chart_model_invalid"),
+        (
+            "nonnumeric",
+            {"named_ticks": {"x": [{"value": True, "label": "A"}]}},
+            "chart_model_invalid",
+        ),
+        ("no-label", {"named_ticks": {"y": [{"value": 1}]}}, "chart_model_invalid"),
+        ("empty-axis", {"named_ticks": {"x": []}}, "chart_model_invalid"),
+        ("log-axis", {"named_ticks": {"x": named}, "xscale": "log"}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0].update(axis)
+        yield case("named-ticks-" + name, model, verdict, binding)
+    title = dict(
+        outward=2.25, inward=1.65, offset_pt=[1, -2], alignment={"ha": "right", "va": "bottom"}
+    )
+    for name, field, policy, verdict in (
+        ("horizontal", "xlabel_tick_clearance", title, "ok"),
+        ("vertical", "left_ylabel_layout", dict(title, fontfamily="Arial"), "ok"),
+        ("hidden-arm", "left_ylabel_layout", dict(title, arm_gap_pt=15), "ok"),
+        ("null-layout", "left_ylabel_layout", None, "chart_model_invalid"),
+        ("negative-arm", "left_ylabel_layout", dict(title, arm_gap_pt=-1), "chart_model_invalid"),
+        (
+            "missing-offset",
+            "xlabel_tick_clearance",
+            {k: v for k, v in title.items() if k != "offset_pt"},
+            "chart_model_invalid",
+        ),
+        (
+            "unknown-anchor",
+            "left_ylabel_layout",
+            dict(title, alignment={"ha": "auto", "va": "center"}),
+            "chart_model_invalid",
+        ),
+    ):
+        model = base_model()
+        model["axes"][0][field] = policy
+        yield case("title-cell-" + name, model, verdict, binding)
     for dim, anchor, verdict in (
         ("x", "auto", "ok"),
         ("x", "unknown", "chart_model_invalid"),
@@ -458,6 +566,13 @@ def _arrow_and_metadata_cases(binding):
         model = base_model()
         model["column_metadata"] = metadata
         yield case("column-metadata-" + name, model, verdict, binding)
+    for name, bounds, verdict in (
+        ("hide-scale-ends", ["lower", "upper"], "ok"),
+        ("unknown-bound", ["first-row"], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["hidden_bound_labels"] = {"x": bounds}
+        yield _bind_on_success(name, model, verdict, binding)
 
 
 def _worksheet_cases(binding):
@@ -469,9 +584,211 @@ def _worksheet_cases(binding):
     wrong_row = copy.deepcopy(table_view)
     wrong_row["column_views"]["observations"]["start"] = 0
     yield case("column-view-wrong-source-row", wrong_row, "chart_data_invalid")
+    category = _text_categories()
+    yield case("worksheet-categories-with-repeated-labels", category, "ok", binding)
+    for name, fields, expected in [
+        ("both-label-sources", {"categories": ["001", "NaN"]}, "chart_model_invalid"),
+        ("numeric-source", {"category_column": "y1"}, "chart_data_invalid"),
+        ("unknown-column", {"category_column": "absent"}, "chart_data_invalid"),
+        ("numeric-axis", {"kind": "numeric"}, "chart_model_invalid"),
+    ]:
+        invalid = copy.deepcopy(category)
+        invalid["axes"][0].update(fields)
+        yield case("worksheet-categories-" + name, invalid, expected)
+    bridge = copy.deepcopy(category)
+    bridge["dataset"]["columns"]["group"] = ["A", "B", "A"]
+    bridge["data_digest"] = cm.digest_of(bridge["dataset"])
+    spec = dict(
+        colors=["#772211", "#118844", "#334488"], subtotal_rows=[0, 1], group_column="group"
+    )
+    bridge["series"][0].update(kind="bar", style={}, bridge=spec)
+    yield case("faceted-cumulative-bars", bridge, "ok", binding)
+    header = dict(fontsize=12, fontfamily="Arial", color="#AA3300", fill="#33affB")
+    for name, fields, verdict in (
+        ("font", dict(weight="bold", style="italic"), "ok"),
+        ("weight-list", dict(weight=["bold"]), "chart_model_invalid"),
+        ("style-list", dict(style=["italic"]), "chart_model_invalid"),
+        ("trailing-space", dict(color="#aa3300 "), "chart_model_invalid"),
+    ):
+        panel = copy.deepcopy(bridge)
+        panel["series"][0]["bridge"]["panel_header"] = {**header, **fields}
+        yield case("bridge-header-" + name, panel, verdict, binding)
+    pen = dict(visible=True, color="#125385", linewidth=1, linestyle="-")
+    for name, guides, expected in (
+        ("paired", dict(x_start=pen, x_end=pen), "ok"),
+        ("hidden", dict(y_start={**pen, "visible": False}), "ok"),
+        ("empty", {}, "chart_model_invalid"),
+        ("unknown", dict(x_middle=pen), "chart_model_invalid"),
+        ("null", None, "chart_model_invalid"),
+        ("bad-pen", dict(y_end={**pen, "visible": 1}), "chart_model_invalid"),
+    ):
+        divided = copy.deepcopy(bridge)
+        divided["axes"][0]["bound_guides"] = guides
+        yield case("axis-boundaries-" + name, divided, expected, binding)
+    for name, change, verdict in (
+        ("overlapping-rows", {"subtotal_rows": [1, 1]}, "chart_model_invalid"),
+        ("missing-panel-data", {"group_column": "absent"}, "chart_data_invalid"),
+        ("numeric-panel-data", {"group_column": "y1"}, "chart_data_invalid"),
+        ("missing-subtotal-ink", {"colors": spec["colors"][:2]}, "chart_model_invalid"),
+        ("invalid-strip", {"panel_header": {"fill": "red"}}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(bridge)
+        invalid["series"][0]["bridge"].update(change)
+        yield case("bridge-" + name, invalid, verdict, binding)
     shifted = base_model()
     shifted["series"][0]["y_offset"] = -1.5
     yield case("valid-line-y-offset", shifted, "ok", binding)
+
+    horizontal = base_model()
+    horizontal["dataset"]["columns"]["y1"] = ["2001", "2003", "2006"]
+    horizontal["data_digest"] = cm.digest_of(horizontal["dataset"])
+    horizontal["axes"][0].update(y_category_column="y1")
+    horizontal["series"][0].update(kind="bar", orientation="horizontal")
+    yield case("horizontal-bar-y-categories", horizontal, "ok", binding)
+    for name, fields, expected in (
+        ("non-numeric-lengths", {"x": "y1"}, "chart_data_invalid"),
+        ("unbound-positions", {"y": "x"}, "chart_data_invalid"),
+        ("wrong-kind", {"kind": "line"}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(horizontal)
+        invalid["series"][0].update(fields)
+        yield case("horizontal-bar-" + name, invalid, expected, binding)
+
+    mapped = copy.deepcopy(horizontal)
+    mapped["texts"] = [
+        dict(
+            id="score",
+            node="score",
+            text="",
+            x=2,
+            y=0,
+            fontsize=12,
+            color="auto",
+            bar_value=dict(series="s1", row=1),
+        )
+    ]
+    mapped["texts"][0]["bar_value"]["number_format"] = dict(mode="auto", digits=5)
+    labeled = {**binding, "entries": [*binding["entries"], dict(object="text:score", node="score")]}
+    yield case("worksheet-mapped-horizontal-bar-with-value", mapped, "ok", labeled)
+    for description, key, value, verdict in (
+        ("missing-series", "series", "missing", "chart_data_invalid"),
+        ("out-of-range", "row", 3, "chart_data_invalid"),
+        ("negative-row", "row", -1, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(mapped)
+        invalid["texts"][0]["bar_value"][key] = value
+        yield case("bar-value-" + description, invalid, verdict, labeled)
+    invalid = copy.deepcopy(mapped)
+    invalid["texts"][0]["bar_value"]["number_format"] = dict(mode="fixed", digits=16)
+    yield case("bar-value-invalid-precision", invalid, "chart_model_invalid", labeled)
+
+    intervals = copy.deepcopy(mapped)
+    floating_bar = intervals["series"][0]
+    floating_bar.update(baseline_column="x")
+    pen = dict(visible=True, linewidth=1, color="#333333")
+    intervals["axes"][0].update(
+        x_axis_at_y_min=dict(lower=pen, upper=dict(pen, visible=False)), tick_label_pad={"x": 1}
+    )
+    intervals["axes"][0]["bar_frame"] = dict(clip_to_frame=False, above_axes=True)
+    invalid = copy.deepcopy(intervals)
+    invalid["axes"][0]["bar_frame"]["clip_to_frame"] = "yes"
+    yield case("invalid-frame-clipping", invalid, "chart_model_invalid", labeled)
+    invalid = copy.deepcopy(intervals)
+    del invalid["axes"][0]["bar_frame"]["above_axes"]
+    yield case("missing-bar-axis-order", invalid, "chart_model_invalid", labeled)
+
+    endpoint_text = copy.deepcopy(intervals)
+    value = endpoint_text["texts"][0]["bar_value"]
+    value.update(
+        at_end=True, page_unit_pt=0.12, number_format=dict(mode="fixed", digits=2, minus_sign="-")
+    )
+    yield case("projected-end-label-with-worksheet-format", endpoint_text, "ok", labeled)
+    invalid = copy.deepcopy(endpoint_text)
+    invalid["texts"][0]["bar_value"]["page_unit_pt"] = 0
+    yield case("zero-label-page-unit", invalid, "chart_model_invalid", labeled)
+    invalid = copy.deepcopy(endpoint_text)
+    invalid["texts"][0]["bar_value"]["number_format"]["minus_sign"] = "?"
+    yield case("invalid-worksheet-minus-sign", invalid, "chart_model_invalid", labeled)
+
+    floating = base_model()
+    floating["dataset"]["columns"].update(bottom=[2.0, 1.0, 0.0], names=["down", "level", "up"])
+    floating["data_digest"] = cm.digest_of(floating["dataset"])
+    floating["series"][0].update(
+        kind="bar", baseline_column="bottom", style={"bar_width_fraction": 0.8}
+    )
+    floating["series"].append(
+        dict(
+            id="joins",
+            kind="line",
+            axes="ax1",
+            node="edges",
+            x="x",
+            y="y1",
+            bar_anchor=dict(series="s1", gaps=True),
+        )
+    )
+    floating["series"][1]["dash_stroke"] = {"capstyle": "round", "patterns": {"--": [4.5, 6]}}
+    floating["texts"] = [
+        dict(
+            id="level",
+            node="word",
+            text="",
+            x=0,
+            y=2,
+            fontsize=12,
+            color="#222222",
+            data_anchor=dict(axes="ax1", row=1, x_column="x", y_column="y1", text_column="names"),
+        )
+    ]
+    floating["axes"][0]["row_tick_labels"] = {"x": "names", "y": None}
+    yield case(
+        "floating-endpoints-and-row-label",
+        floating,
+        "ok",
+        dict(
+            binding,
+            entries=[
+                *binding["entries"],
+                dict(object="series:joins", node="edges"),
+                dict(object="text:level", node="word"),
+            ],
+        ),
+    )
+    for name, owner, fields, reason in (
+        (
+            "incomplete-dash",
+            "line",
+            {"dash_stroke": {"patterns": {"--": [2]}, "capstyle": "round"}},
+            "chart_model_invalid",
+        ),
+        ("label-missing-row", "anchor", {"row": 3}, "chart_data_invalid"),
+        ("label-numeric-text", "anchor", {"text_column": "bottom"}, "chart_data_invalid"),
+        ("label-with-cached-text", "text", {"text": "stale"}, "chart_model_invalid"),
+        ("floating-text-baseline", "bar", {"baseline_column": "names"}, "chart_data_invalid"),
+        ("floating-text-position", "bar", {"x": "names"}, "chart_data_invalid"),
+        (
+            "floating-lost-parent",
+            "line",
+            {"bar_anchor": {"series": "joins", "gaps": True}},
+            "chart_model_invalid",
+        ),
+        (
+            "row-ticks-numeric-labels",
+            "axis",
+            {"row_tick_labels": {"x": "bottom"}},
+            "chart_data_invalid",
+        ),
+    ):
+        invalid = copy.deepcopy(floating)
+        objects = {
+            "anchor": invalid["texts"][0]["data_anchor"],
+            "text": invalid["texts"][0],
+            "bar": invalid["series"][0],
+            "line": invalid["series"][1],
+            "axis": invalid["axes"][0],
+        }
+        objects[owner].update(fields)
+        yield case(name, invalid, reason)
 
     for name, spec, result in (
         ("fixed", {"column": "y1", "mode": "fixed", "digits": 0}, "ok"),
@@ -498,8 +815,96 @@ def _worksheet_cases(binding):
         rows["axes"][0]["row_tick_labels"] = {"x": labels}
         yield case("literal-row-labels-" + verdict, rows, verdict, binding)
 
+    relative = _relative_column()
+    yield case("valid-relative-column-width", relative, "ok", binding)
+    for name, update in (
+        ("conflicting-column-widths", {"style": {"bar_width_fraction": 1, "bar_width": 0.5}}),
+        ("relative-width-on-line", {"kind": "line"}),
+        ("negative-relative-width", {"style": {"bar_width_fraction": -1}}),
+        ("relative-width-on-stack", {"indexed_stack": {"group": "one", "span": 0.6}}),
+    ):
+        invalid = copy.deepcopy(relative)
+        invalid["series"][0].update(update)
+        yield case(name, invalid, "chart_model_invalid")
+    invalid = copy.deepcopy(relative)
+    invalid["dataset"]["columns"]["x"][0] = "Wednesday"
+    invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+    yield case("relative-width-text-position", invalid, "chart_data_invalid")
+
 
 def _grouped_series_cases(binding):
+    grouped_lines = base_model()
+    line = grouped_lines["series"][0]
+    line["style"] = {"linewidth": 1.5}
+    line["row_groups"] = {"column": "class", "colors": ["#332255"], "dashes": [[], [3, 2]]}
+    grouped_lines["dataset"]["columns"]["class"] = ["A", "B", "A"]
+    grouped_lines["data_digest"] = cm.digest_of(grouped_lines["dataset"])
+    group_binding = copy.deepcopy(binding)
+    group_entry = dict(index=0, label="", member=0, group_label=True, series=line["id"])
+    group_binding["legend"] = [
+        dict(id="key", node="legend1", rect=[2, 2, 5, 6], entries=[group_entry])
+    ]
+    yield case("grouped-lines-and-linked-legend", grouped_lines, "ok", group_binding)
+    profiles = copy.deepcopy(grouped_lines)
+    profile = profiles["series"][0]
+    profile["row_groups"]["profile_columns"] = ["y1", "y2"]
+    profile["row_groups"]["symbols"] = dict(
+        markers=[dict(shape="s", width=1, height=1, offset_y=0)],
+        fixed_shape="s",
+        legend_marker_only=True,
+    )
+    profile["style"]["markersize"] = 8
+    profiles["dataset"]["columns"].update(x=[1, 2], y2=[4, 2, 9])
+    profiles["data_digest"] = cm.digest_of(profiles["dataset"])
+    yield case("row-profiles-with-repeated-category", profiles, "ok", group_binding)
+    linked_markers = copy.deepcopy(profiles)
+    connector = linked_markers["series"][0]
+    endpoint = copy.deepcopy(connector)
+    del connector["row_groups"]["symbols"]
+    connector["row_groups"]["marker_gap"] = 0.8
+    endpoint.update(id="endpoints", node="marks", style_sources={"markersize": connector["id"]})
+    del endpoint["style"]["markersize"]
+    linked_markers["series"].append(endpoint)
+    endpoint_binding = copy.deepcopy(binding)
+    endpoint_binding["entries"].append(dict(object="series:endpoints", node="marks"))
+    yield case(
+        "marker-clearance-with-linked-profile-symbol-size", linked_markers, "ok", endpoint_binding
+    )
+    invalid = copy.deepcopy(linked_markers)
+    invalid["series"][0]["row_groups"]["marker_gap"] = -1
+    yield case("negative-profile-marker-clearance", invalid, "chart_model_invalid")
+    invalid = copy.deepcopy(linked_markers)
+    invalid["series"][1]["style_sources"]["markersize"] = "unknown"
+    yield case("unknown-profile-symbol-size-source", invalid, "chart_model_invalid")
+    linked_shape = copy.deepcopy(linked_markers)
+    leader = linked_shape["series"][1]
+    leader["row_groups"]["zorder"] = 1.9
+    leader["row_groups"]["symbols"]["markers"].append(
+        dict(shape="*", width=1.215, height=1.215, offset_y=0, stroke_width=0.08)
+    )
+    follower = copy.deepcopy(leader)
+    follower.update(id="other", node="other")
+    del follower["row_groups"]["symbols"]["fixed_shape"]
+    follower["style_sources"]["marker"] = leader["id"]
+    linked_shape["series"].append(follower)
+    shape_binding = copy.deepcopy(endpoint_binding)
+    shape_binding["entries"].append(dict(object="series:other", node="other"))
+    yield case("two-marker-palettes-sharing-a-shape", linked_shape, "ok", shape_binding)
+    for name in ("ambiguous", "mismatched", "missing-source", "two-sources", "invalid-zorder"):
+        invalid = copy.deepcopy(linked_shape)
+        receiver = invalid["series"][-1]
+        symbols = receiver["row_groups"]["symbols"]
+        if name == "ambiguous":
+            symbols["markers"].append(dict(symbols["markers"][0]))
+        elif name == "mismatched":
+            symbols["markers"].pop()
+        elif name == "invalid-zorder":
+            receiver["row_groups"]["zorder"] = 51
+        elif name == "missing-source":
+            receiver["style_sources"]["marker"] = "absent"
+        else:
+            symbols["fixed_shape"] = "s"
+        yield case("linked-marker-" + name, invalid, "chart_model_invalid")
     calibrated = base_model()
     marks = calibrated["series"][0]
     marks.update(
@@ -535,9 +940,242 @@ def _grouped_series_cases(binding):
         invalid = copy.deepcopy(calibrated)
         invalid["series"][0].update(changes)
         yield case("scatter-symbol-" + name, invalid, "chart_model_invalid")
+    paired = copy.deepcopy(profiles)
+    group = paired["series"][0]["row_groups"]
+    del group["column"]
+    host = paired["axes"][0]
+    group["profile_axes"] = [host["id"], "right"]
+    paired["axes"].append(dict(host, id="right", right_y_of=host["id"], ylim=[0, 0.6]))
+    yield case("worksheet-row-pairs-on-independent-ordinates", paired, "ok", binding)
+    for label, owners in (("missing", ["right"]), ("unknown", ["ax1", "other"])):
+        invalid = copy.deepcopy(paired)
+        invalid["series"][0]["row_groups"]["profile_axes"] = owners
+        yield case("paired-ordinate-" + label, invalid, "chart_model_invalid")
+    invalid = copy.deepcopy(paired)
+    del invalid["axes"][1]["right_y_of"]
+    yield case("paired-ordinate-on-different-panel", invalid, "chart_model_invalid")
+    for invalid_names in (["y1", "y1"], ["y1", "missing"], ["y1", "class"], ["y1"], ["y2", "y1"]):
+        invalid = copy.deepcopy(profiles)
+        invalid["series"][0]["row_groups"]["profile_columns"] = invalid_names
+        yield case(
+            "invalid-profile-columns-" + "-".join(invalid_names), invalid, "chart_data_invalid"
+        )
+    dots = copy.deepcopy(grouped_lines)
+    dot = dots["series"][0]
+    dot.update(kind="scatter", style={"markersize": 6})
+    del dot["row_groups"]["dashes"]
+    dot["row_groups"]["symbols"] = {
+        "markers": [dict(shape="o", width=1.16, height=1.16, offset_y=0)]
+    }
+    dots["dataset"]["columns"]["class"] = [17, 2, 17]
+    dots["data_digest"] = cm.digest_of(dots["dataset"])
+    yield case("numeric-scatter-groups-share-one-marker", dots, "ok", binding)
+    fixed = copy.deepcopy(dots)
+    symbols = fixed["series"][0]["row_groups"]["symbols"]
+    symbols["fixed_shape"] = "v"
+    symbols["markers"].append(dict(shape="v", width=1.36, height=1.17, offset_y=-0.195))
+    yield case("one-selected-marker-for-every-scatter-group", fixed, "ok", binding)
+    missing = copy.deepcopy(fixed)
+    missing["series"][0]["row_groups"]["symbols"]["fixed_shape"] = "s"
+    yield case("absent-fixed-marker", missing, "chart_model_invalid")
+    repeated = copy.deepcopy(fixed)
+    markers = repeated["series"][0]["row_groups"]["symbols"]["markers"]
+    markers.append(markers[0])
+    yield case("ambiguous-fixed-marker", repeated, "chart_model_invalid")
+    rays = copy.deepcopy(dots)
+    rays["series"][0]["row_groups"]["spokes"] = {"center": "mean", "linewidth": 0.5}
+    yield case("worksheet-group-mean-spokes", rays, "ok", binding)
+    invalid = copy.deepcopy(rays)
+    invalid["series"][0]["row_groups"]["spokes"]["center"] = "unknown"
+    yield case("unsupported-spoke-center", invalid, "chart_model_invalid")
+    connected = copy.deepcopy(dots)
+    connected["series"][0]["row_groups"]["dashes"] = [[]]
+    yield case("scatter-groups-with-line-dashes", connected, "chart_model_invalid")
+    symbols = copy.deepcopy(grouped_lines)
+    series = symbols["series"][0]
+    series["style"]["markersize"] = 9
+    marker = dict(shape="^", width=1.36, height=1.17, offset_y=0.195)
+    series["row_groups"]["symbols"] = dict(
+        markers=[marker, dict(shape="+", width=1.03, height=1.03, offset_y=0, stroke_width=0.08)],
+        gap=0.82,
+        legend_gap=0.72,
+    )
+    yield case("grouped-markers", symbols, "ok", group_binding)
+    for name, update, error in (
+        ("unmapped-ordinal", {"markers": [marker]}, "chart_data_invalid"),
+        ("negative-gap", {"gap": -1}, "chart_model_invalid"),
+        ("missing-pen", {"markers": [dict(marker, shape="+")]}, "chart_model_invalid"),
+        ("invalid-shape", {"markers": [dict(marker, shape="unknown")]}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(symbols)
+        invalid["series"][0]["row_groups"]["symbols"].update(update)
+        yield case("grouped-markers-" + name, invalid, error)
+    for name, field, value, expected in (
+        ("unknown-column", "column", "missing", "chart_data_invalid"),
+        ("invalid-ink", "colors", ["r"], "chart_model_invalid"),
+        ("odd-dashes", "dashes", [[1, 2, 3]], "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(grouped_lines)
+        invalid["series"][0]["row_groups"][field] = value
+        yield case("grouped-line-" + name, invalid, expected)
+    for member in (-1, True, 1024):
+        invalid = copy.deepcopy(group_binding)
+        invalid["legend"][0]["entries"][0]["member"] = member
+        yield case(
+            "grouped-legend-member-" + str(member),
+            grouped_lines,
+            "binding:chart_model_invalid",
+            invalid,
+        )
+
+    signed = _relative_column()
+    signed["series"][0]["signed_fill"] = {"positive": "#CB181D", "negative": "#2171B5"}
+    yield case("signed-column-fills", signed, "ok", binding)
+    for name, update in (
+        ("signed-column-missing-ink", {"signed_fill": {"positive": "#FFFFFF"}}),
+        ("signed-column-literal-face", {"style": {"facecolor": "#FFFFFF"}}),
+        ("signed-column-invalid-ink", {"signed_fill": {"positive": "red", "negative": "#000000"}}),
+        ("signed-fill-on-line", {"kind": "line", "style": {}}),
+    ):
+        invalid = copy.deepcopy(signed)
+        invalid["series"][0].update(update)
+        yield case(name, invalid, "chart_model_invalid")
+
+    invalid = copy.deepcopy(signed)
+    invalid["dataset"]["columns"][invalid["series"][0]["y"]][0] = "missing"
+    invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+    yield case("signed-column-text-height", invalid, "chart_data_invalid")
+
+    tinted = base_model()
+    tinted["series"][0].update(
+        kind="bar", style={"face_tint": 65, "fill_opacity": 0.7, "edgecolor": "#1a6fdf"}
+    )
+    yield case("outline-derived-column-fill", tinted, "ok", binding)
+    for name, changes in (
+        ("fractional-tint", {"face_tint": 1.5}),
+        ("ambiguous-fill", {"facecolor": "#882233"}),
+        ("unresolved-outline", {"edgecolor": "face"}),
+        ("invalid-fill-opacity", {"fill_opacity": -1}),
+    ):
+        invalid = copy.deepcopy(tinted)
+        invalid["series"][0]["style"].update(changes)
+        yield case(name, invalid, "chart_model_invalid")
+
+    cluster = _column_with_markers()
+    yield case("bound-column-tops-and-errors", cluster, "ok", binding)
+    linked = _column_with_markers()
+    column, err, line = linked["series"]
+    column["style"].update(alpha=0.6, alpha_steps=255)
+    for peer in (err, line):
+        peer.update(style_sources={"alpha": "s1"}, style={"alpha_steps": 255})
     # Even coincident columns can have independent brushes.
+    linked["series"].insert(0, dict(column, id="second", node="second"))
+    yield case("column-shares-interval-and-connector-opacity", linked, "ok", binding)
+    wrong = copy.deepcopy(linked)
+    wrong["series"][2]["style_sources"]["alpha"] = "second"
+    yield case("unrelated-column-pen", wrong, "chart_model_invalid")
+    duplicate = copy.deepcopy(linked)
+    duplicate["series"][2]["style"]["alpha"] = 0.5
+    yield case("duplicate-column-opacity", duplicate, "chart_model_invalid")
+    unattached = copy.deepcopy(linked)
+    del unattached["series"][3]["bar_anchor"]
+    yield case("unattached-column-connector", unattached, "chart_model_invalid")
+
+    plain = _relative_column()
+    plain["series"][0]["style"].update(alpha=0.4, alpha_steps=255)
+    plain["series"].append({k: v for k, v in err.items() if k != "bar_anchor"})
+    yield case("plain-column-y-error-opacity", plain, "ok", binding)
+    wrong = copy.deepcopy(plain)
+    wrong["series"][1]["x"] = "y1"
+    yield case("column-y-error-wrong-range", wrong, "chart_model_invalid")
 
     # A scatter's local symbol choices cannot replace the page's error-marker owners.
+    points = dict(dot, id="groups", node="points")
+    before = {**dots, "series": [points, *cluster["series"]]}
+    after = {**dots, "series": [*cluster["series"], points]}
+    yield case("scatter-before-column-markers", before, "ok", binding)
+    yield case("scatter-after-column-markers", after, "ok", binding)
+    wrong = copy.deepcopy(after)
+    wrong["series"][1]["bar_anchor"]["marker_edge"] = "groups"
+    yield case("unrelated-scatter-error-marker", wrong, "chart_model_invalid")
+    for name, steps, verdict in (
+        ("discrete-cluster-span", 5000, "ok"),
+        ("fractional-cluster-resolution", 0.5, "chart_model_invalid"),
+        ("off-grid-cluster-span", 2, "chart_model_invalid"),
+    ):
+        lattice = copy.deepcopy(cluster)
+        lattice["series"][0]["indexed_stack"]["span_steps"] = steps
+        yield case(name, lattice, verdict, binding)
+    for name, index, anchor in (
+        ("unknown-bar", 1, {"series": "missing"}),
+        ("wrong-marker-parent", 1, {"series": "s1", "marker_edge": "s1"}),
+        ("unordered-errors", 1, {"series": "s1", "order": "x"}),
+        ("ambiguous-line-ink", 2, {"series": "s1", "color": "edge"}),
+    ):
+        invalid = copy.deepcopy(cluster)
+        invalid["series"][index]["bar_anchor"] = anchor
+        yield case(name, invalid, "chart_model_invalid")
+
+    patterned = base_model()
+    patterned["axes"][0]["y_axis_side"] = "right"
+    owner = patterned["series"][0]
+    owner.update(
+        kind="bar",
+        style={"hatch": "/", "hatch_spacing_pt": 12, "hatch_linewidth": 0.5, "visible": False},
+    )
+    patterned["series"].append(
+        dict(
+            id="peer",
+            kind="bar",
+            node="peer_path",
+            axes="ax1",
+            x="x",
+            y="y1",
+            style_sources={"hatch": "s1", "visible": "s1"},
+        )
+    )
+    yield case("bar-brush-and-body-owners", patterned, "ok", binding)
+    pitches = copy.deepcopy(patterned)
+    pitches["series"][0]["style"]["hatch_spacing_pt"] = {"///": 5.52, "++": 5.64}
+    yield case("bar-pattern-specific-spacing", pitches, "ok", binding)
+    for name, changes in (
+        ("empty-pattern-pitches", {"style": {"hatch_spacing_pt": {}}}),
+        ("mixed-pattern-pitch", {"style": {"hatch_spacing_pt": {"/-": 6}}}),
+        ("zero-density-pitch", {"style": {"hatch_spacing_pt": {"|||": 0}}}),
+        ("bad-pattern", {"style": {"hatch": "?"}}),
+        ("bad-body-visibility", {"style": {"visible": 1}}),
+        ("zero-pattern-spacing", {"style": {"hatch_spacing_pt": 0}}),
+        ("missing-pattern-owner", {"style_sources": {"hatch": "absent"}}),
+        ("conflicting-pattern-owner", {"style": {"hatch": ""}, "style_sources": {"hatch": "s1"}}),
+    ):
+        invalid = copy.deepcopy(patterned)
+        invalid["series"][1] = {**invalid["series"][1], "style_sources": {}, **changes}
+        yield case(name, invalid, "chart_model_invalid")
+
+    linked = copy.deepcopy(cluster)
+    linked["series"][1]["style"] = {"linewidth": 1, "cap_thickness": "linewidth"}
+    linked["series"][2]["style"] = {"markersize": 10, "linewidth": 2}
+    linked["series"].append(
+        dict(
+            id="peer",
+            node="peer_path",
+            kind="line",
+            axes="ax1",
+            x="x",
+            y="y1",
+            style_sources={"markersize": "connector", "linewidth": "connector"},
+        )
+    )
+    yield case("shared-source-pens", linked, "ok", binding)
+    for name, index, changes in (
+        ("missing-style-owner", 3, {"style_sources": {"linewidth": "missing"}}),
+        ("missing-owner-property", 3, {"style_sources": {"markerfacecolor": "connector"}}),
+        ("two-line-width-owners", 3, {"style": {"linewidth": 3}}),
+        ("invalid-cap-pen", 1, {"style": {"cap_thickness": "linewidth"}}),
+    ):
+        invalid = copy.deepcopy(linked)
+        invalid["series"][index].update(changes)
+        yield case(name, invalid, "chart_model_invalid")
 
     for include_min, step, verdict in (
         (False, 1, "ok"),
@@ -559,6 +1197,25 @@ def _grouped_series_cases(binding):
         model["axes"][0]["tick_columns"] = {"y": {**source, "include_min": False}}
         yield case("ordinal-ticks-" + "-".join(map(str, source.values())), model, verdict, binding)
 
+    variable = base_model()
+    variable["axes"][0]["tick_columns"] = {"x": {"column": "x", "include_min": True}}
+    variable["series"][0].update(
+        kind="bar",
+        width_column="x",
+        style={"alpha_steps": 255},
+    )
+    yield case("worksheet-bar-width-and-ticks", variable, "ok", binding)
+    for key, value, expected in (
+        ("width_column", "missing", "chart_data_invalid"),
+        ("style", {"bar_width": 0.5}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(variable)
+        invalid["series"][0][key] = value
+        yield case("invalid-bound-bar-" + key, invalid, expected)
+    invalid = copy.deepcopy(variable)
+    invalid["axes"][0]["tick_columns"]["x"]["column"] = "missing"
+    yield case("unresolved-tick-column", invalid, "chart_data_invalid")
+
 
 def _stacked_columns_cases(binding):
     for key, source, result in (
@@ -570,6 +1227,110 @@ def _stacked_columns_cases(binding):
         pen = base_model()
         pen["axes"][0]["curve_inks"] = {key: source}
         yield case(f"curve-ink-{key}", pen, result, binding)
+    stacked = base_model()
+    stacked["series"][0].update(kind="bar", indexed_stack=dict(group="first", span=0.65))
+    yield case("valid-indexed-stack", stacked, "ok", binding)
+    for name, source, shade, result in (
+        ("bar", "s1", 30, "ok"),
+        ("missing", "s2", 30, "chart_model_invalid"),
+        ("range", "s1", 101, "chart_model_invalid"),
+        ("fraction", "s1", 0.5, "chart_model_invalid"),
+    ):
+        linked = copy.deepcopy(stacked)
+        linked["series"][0]["style"] = {"facecolor": "#FF7D7D"}
+        linked["axes"][0]["spine_fill_links"] = {"top": dict(series=source, shade=shade)}
+        yield case("spine-fill-" + name, linked, result, binding)
+        if name == "bar":
+            invalid = copy.deepcopy(linked)
+            invalid["series"][0]["style"]["facecolor"] = ["#FF7D7D"]
+            yield case("spine-fill-color-list", invalid, "chart_model_invalid")
+    for mode, order, result in (
+        ("data", "row", "ok"),
+        ("row", "row", "ok"),
+        ("screen", "row", "chart_model_invalid"),
+        ("data", "name", "chart_model_invalid"),
+    ):
+        physical = copy.deepcopy(stacked)
+        physical["series"][0]["indexed_stack"].update(x_mode=mode, paint_order=order)
+        yield case(f"stack-position-{mode}-{order}", physical, result, binding)
+    sparse_stack = copy.deepcopy(stacked)
+    sparse_stack["dataset"]["columns"]["y1"][1] = ""
+    sparse_stack["data_digest"] = cm.digest_of(sparse_stack["dataset"])
+    yield case("stack-missing-height", sparse_stack, "ok", binding)
+    wrong_role = copy.deepcopy(sparse_stack)
+    wrong_role["series"][0]["x"] = "y1"
+    yield case("missing-height-as-abscissa", wrong_role, "chart_data_invalid")
+    anchored = copy.deepcopy(stacked)
+    anchored["texts"] = [
+        dict(
+            id="caption",
+            node="title",
+            text="G1",
+            x=0,
+            y=3,
+            fontsize=14,
+            color="#000000",
+            data_anchor=dict(axes="ax1", space="axes", x=0.5, y=1),
+        )
+    ]
+    caption_binding = copy.deepcopy(binding)
+    caption_binding["entries"].append(dict(object="text:caption", node="title"))
+    yield case("text-in-axes-coordinates", anchored, "ok", caption_binding)
+    wrong_space = copy.deepcopy(anchored)
+    wrong_space["texts"][0]["data_anchor"]["space"] = "screen"
+    yield case("unknown-text-space", wrong_space, "chart_model_invalid")
+    for name, changes in (
+        ("stack-on-line", {"kind": "line"}),
+        ("empty-stack-group", {"indexed_stack": {"group": "", "span": 0.65}}),
+        ("oversized-stack", {"indexed_stack": {"group": "first", "span": 1.01}}),
+        ("stack-width-conflict", {"style": {"bar_width": 0.4}}),
+    ):
+        invalid = copy.deepcopy(stacked)
+        invalid["series"][0].update(changes)
+        yield case(name, invalid, "chart_model_invalid")
+    dual = copy.deepcopy(stacked)
+    dual["axes"].append(
+        dict(
+            dual["axes"][0],
+            id="right",
+            right_y_of="ax1",
+            right_ylabel_layout=dict(outward=1, inward=0, offset_pt=[2, 0]),
+            ylim=[0, 2.2],
+            linear_ticks={"y": {"max_intervals": 20, "minor_count": 1}},
+        )
+    )
+    dual["series"].append(
+        dict(dual["series"][0], id="s2", axes="right", indexed_stack=dict(group="right", span=0.65))
+    )
+    yield case("independent-stacked-ordinates", dual, "ok", binding)
+    no_right_axis = copy.deepcopy(stacked)
+    no_right_axis["axes"][0]["right_ylabel_layout"] = dual["axes"][1]["right_ylabel_layout"]
+    yield case("right-title-without-right-ordinate", no_right_axis, "chart_model_invalid")
+    for name, props in (
+        ("self-reference", {"right_y_of": "right"}),
+        ("missing-host", {"right_y_of": "absent"}),
+        ("disjoint-frame", {"rect": [0, 0, 10, 20]}),
+        ("disjoint-categories", {"xlim": [1, 10]}),
+        (
+            "invalid-interval-budget",
+            {"linear_ticks": {"y": {"max_intervals": 0, "minor_count": 1}}},
+        ),
+    ):
+        invalid = copy.deepcopy(dual)
+        invalid["axes"][1].update(props)
+        yield case("right-ordinate-" + name, invalid, "chart_model_invalid")
+    unaligned = copy.deepcopy(dual)
+    unaligned["series"][1]["indexed_stack"]["group"] = "first"
+    yield case("stack-across-different-units", unaligned, "chart_model_invalid")
+    incompatible = copy.deepcopy(stacked)
+    other = copy.deepcopy(incompatible["series"][0])
+    other.update(id="s2", indexed_stack=dict(group="second", span=0.5))
+    incompatible["series"].append(other)
+    yield case("mixed-cluster-widths", incompatible, "chart_model_invalid")
+    short = copy.deepcopy(stacked)
+    short["dataset"]["columns"]["y1"].pop()
+    short["data_digest"] = cm.digest_of(short["dataset"])
+    yield case("stack-short-height-column", short, "chart_data_invalid")
 
 
 def _schema_cases(binding):
@@ -913,6 +1674,42 @@ def _grids_and_styles_cases(binding):
 
 
 def _legend_cases(good, binding):
+    cluster = _column_with_markers()
+    profiled = copy.deepcopy(cluster)
+    glyph = dict(
+        shape="<", width=1.17, height=1.36, offset_x=-0.195, offset_y=0, stem_bounds=[-0.42, 0.42]
+    )
+    profiled["series"][2]["bar_anchor"]["markers"] = [glyph]
+    for name, base, marker, verdict in (
+        ("independent-pen", cluster, glyph, "ok"),
+        (
+            "missing-bounds",
+            cluster,
+            {k: v for k, v in glyph.items() if k != "stem_bounds"},
+            "chart_model_invalid",
+        ),
+        ("two-owners", profiled, glyph, "chart_model_invalid"),
+    ):
+        anchored = copy.deepcopy(base)
+        anchored["series"][2]["bar_anchor"]["stem_profiles"] = [marker]
+        yield case("column-stem-" + name, anchored, verdict, binding)
+
+    for name, primary, alternate, result in (
+        ("legend-follows-hidden-column-symbol", "s1", "connector", "ok"),
+        ("legend-fallback-wrong-parent", "err", "connector", "binding:chart_model_invalid"),
+        ("legend-fallback-not-anchored-line", "s1", "err", "binding:chart_model_invalid"),
+    ):
+        entry = dict(index=0, series=primary, when_hidden=alternate, label="observations")
+        yield legend_case(name, profiled, [legend_item([entry])], result)
+    for name, index, change in (
+        ("errorbar-cannot-own-marker-profiles", 1, {}),
+        ("reversed-marker-stem-bounds", 2, {"stem_bounds": [0.42, -0.42]}),
+        ("invalid-marker-horizontal-offset", 2, {"offset_x": 11}),
+    ):
+        invalid = copy.deepcopy(profiled)
+        invalid["series"][index]["bar_anchor"]["markers"] = [{**glyph, **change}]
+        yield case(name, invalid, "chart_model_invalid")
+
     follow_custom = [
         {"index": 0, "label": "series one", "series": "s1"},
         {"index": 1, "label": "note only"},
@@ -958,7 +1755,6 @@ def _legend_cases(good, binding):
         [legend_item([{**caption, "series": "s1"}])],
         "binding:chart_model_invalid",
     )
-
     for height, verdict in [(1.3, "ok"), (0, "binding:chart_model_invalid")]:
         yield legend_case(
             f"legend-handle-height-{height}",
@@ -971,6 +1767,7 @@ def _legend_cases(good, binding):
                     column_layout="tabs",
                     frame_outset=0.125,
                     row_padding=dict(clear=[0.125, 0, 0.125, 0], painted=[0.25, 0.125, 0, 0]),
+                    frame_over_keys=True,
                 )
             ],
             verdict,
@@ -981,7 +1778,6 @@ def _legend_cases(good, binding):
         [legend_item(follow_custom, row_padding=dict(clear=[-1, 0, 0, 0], painted=[0, 0, 0, 0]))],
         "binding:chart_model_invalid",
     )
-
     yield from [
         legend_case(
             "legend-id-newline",
@@ -1002,6 +1798,12 @@ def _legend_cases(good, binding):
             "binding:chart_model_invalid",
         ),
         legend_case("valid-legend-follow-custom", base_model(), [legend_item(follow_custom)], "ok"),
+        legend_case(
+            "invalid-legend-frame-paint-order",
+            good,
+            [legend_item(follow_custom, frame_over_keys=1)],
+            "binding:chart_model_invalid",
+        ),
         legend_case(
             "invalid-legend-frame-outset",
             good,
@@ -1183,7 +1985,23 @@ def _annotations_cases(good, binding, upper_ticks):
             ylabel="Y", axis_label_links={"y": field}, axis_label_sources={"y": rows}
         )
         yield case("first-visible-title-" + name, model, verdict, binding)
-
+    for collapse, verdict in ((True, "ok"), (1, "chart_model_invalid")):
+        columns = two_series_model()
+        columns["axes"][0].update(
+            ylabel="Y",
+            axis_label_links={"y": field},
+            axis_label_sources={
+                "y": [{"series": "s1", "fallback": "Y"}, {"series": "s2", "fallback": "Y2"}]
+            },
+            collapse_hidden_columns=collapse,
+        )
+        for sr in columns["series"]:
+            sr.update(
+                kind="bar",
+                indexed_stack={"group": sr["id"], "span": 0.8},
+                style={"visible": sr["id"] == "s2"},
+            )
+        yield case(f"first-visible-column-{collapse}", columns, verdict, binding)
     for name, parts, fallback, verdict in (
         (
             "linked",

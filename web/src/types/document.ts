@@ -82,7 +82,7 @@ export interface ObjectBase {
   rotationDeg?: number
   /**
    * Agent 加的标注锚在哪里（ADR 0208 §六）：后端 `engine/layoutannotate.py` 写入，Agent 不能直接写（字段表里是保留字段）。
-   * 前端现在只原样保留它（载入 / 保存 / 撤销都不动）；第 4 期据它判「这个标注可能已经没对准」并「重新对准」。
+   * 目标移动 / 改尺寸时，端点跟着目标走（`lib/anchorFollow`，提交与拖动的每一帧都经过）；复制时改指副本（`remapAnchors`）。
    */
   anchor?: AgentAnchor
 }
@@ -93,8 +93,11 @@ export interface AgentAnchorRole {
   data?: { panel: string; axes?: string; x: number | string; y: number | string }
   element?: { panel: string; gid: string; point?: string }
   panel?: { id: string; point?: string }
-  item?: { name: string; point?: string }
+  /** 目标的稳定身份：画布已有对象 = `id` / 组 = `group`，同批新建的 = `local_id`；`name` 只是显示名 */
+  item?: { name: string; point?: string; id?: string; group?: string; local_id?: string }
   offset_mm?: [number, number]
+  /** `at` 角色：对象的哪个方位点贴在锚点上（锚点 + `offset_mm`） */
+  attach?: string
   /** 脚本 `label=` 的摘要：脚本重跑、gid 重新编号后据它认回同一个元素 */
   identity?: string
 }

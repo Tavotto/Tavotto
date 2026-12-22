@@ -61,7 +61,7 @@ export function DataBatchMenu({
   const el = useRef<HTMLDivElement>(null)
   const labelId = useId()
   /** `out` = 贴着抽屉右沿外侧、浮在工作区上（fixed，进 body：抽屉自己 overflow-hidden）；`in` = 外面没位置时的退路：清单里贴着那一行（absolute） */
-  const [pos, setPos] = useState<{ mode: 'in' | 'out'; top: number; left: number } | null>(null)
+  const [pos, setPos] = useState<{ mode: 'in' | 'out'; top: number; left: number; flip?: boolean } | null>(null)
 
   const place = useCallback(() => {
     const menu = el.current
@@ -89,7 +89,7 @@ export function DataBatchMenu({
     const flip = below + h > floor || (row ? rt > l.top + (floor - l.top) / 2 : false)
     const raw = flip ? rt - h - 4 : below
     const clamped = Math.min(Math.max(raw, l.top + 4), Math.max(l.top + 4, floor - h))
-    setPos({ mode: 'in', top: Math.round(clamped - w.top), left: 0 })
+    setPos({ mode: 'in', top: Math.round(clamped - w.top), left: 0, flip })
   }, [wrapRef, scrollRef, rowEl, last, bottomInset])
 
   useLayoutEffect(() => {
@@ -205,9 +205,11 @@ export function DataBatchMenu({
       aria-labelledby={labelId}
       data-studio-batch-menu
       data-phase={phase}
+      // 展开方位：抽屉外侧 = 在行的右边；清单里 = 行的下方，放不下翻到上方。入场从那一侧、那一角出来
+      data-side={pos?.mode === 'out' ? 'right' : pos?.flip ? 'top' : 'bottom'}
       onKeyDown={onKeyDown}
       style={pos?.mode === 'out' ? { top: pos.top, left: pos.left } : { top: pos?.top ?? 0, visibility: pos === null ? 'hidden' : undefined }}
-      className={`${pos?.mode === 'out' ? 'fixed' : 'absolute right-2'} z-popover w-44 rounded-lg bg-surface p-1 shadow-pop animate-pop-in`}
+      className={`${pos?.mode === 'out' ? 'fixed' : 'absolute right-2'} ${pos?.mode === 'out' ? 'origin-top-left' : pos?.flip ? 'origin-bottom-right' : 'origin-top-right'} z-popover w-44 rounded-lg bg-surface p-1 shadow-pop animate-pop-in`}
     >
       <div id={labelId} role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs tabular-nums text-ink-3">
         {phase === 'running' && <Spinner size={ICON_SIZE.xs} />}

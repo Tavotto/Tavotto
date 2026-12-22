@@ -14,6 +14,7 @@ from array import array
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from .chartfields import MAX_JSON_NODES as MAX_JSON_NODES
@@ -25,19 +26,20 @@ class OriginFormatError(ValueError):
 
 class LinePen(NamedTuple):
     style: str
+    grouped: list[float]  # Centre-line lengths used by row groups and floating plots.
     page: list[float]  # Untrimmed ink and gap lengths in units of pen width.
 
 
 # Indexed by DataPlot pen code. The first four double as standard axis and edit choices.
 LINE_PENS = (
-    LinePen("-", []),
-    LinePen("--", [5, 5.5]),
-    LinePen(":", [1.25, 5]),
-    LinePen("-.", [6, 3, 1.25, 3]),
-    LinePen("-.", [4.5, 3, 1.25, 3, 1.25, 3]),
-    LinePen("--", [2.25, 2.5]),
-    LinePen(":", [0.75, 1.5]),
-    LinePen("-.", [3.75, 2, 0.75, 2]),
+    LinePen("-", [], []),
+    LinePen("--", [4.5, 6], [5, 5.5]),
+    LinePen(":", [0.75, 5.6], [1.25, 5]),
+    LinePen("-.", [5.5, 3.5, 0.75, 3.5], [6, 3, 1.25, 3]),
+    LinePen("-.", [4, 3.5, 0.75, 3.5, 0.75, 3.5], [4.5, 3, 1.25, 3, 1.25, 3]),
+    LinePen("--", [1.75, 3], [2.25, 2.5]),
+    LinePen(":", [0.05, 2.1], [0.75, 1.5]),
+    LinePen("-.", [3.2, 2.5, 0.05, 2.5], [3.75, 2, 0.75, 2]),
 )
 LINESTYLES = tuple(pen.style for pen in LINE_PENS[:4])
 _WINDOW = re.compile(rb"\n\x00?\x80(?:[\x00-\x7f]|[\x80-\xff][\x01-\x7f])(?P<header>.\0\0)", re.S)
@@ -110,10 +112,13 @@ PLOT_Y_SCALE = 450
 PLOT_Y_OFFSET = 458
 COLUMN_ROW_X_OFFSET = 491
 COLUMN_ROW_X_FLAG = 0x08
+COLUMN_HALF_WIDTH = 282
+COLUMN_SPAN_STEPS = 5000
 
 # POINT_VALUES counts 32-bit items. Dash lists have a different byte-counted tag.
 AUTO_COLOR = bytes.fromhex("f7ffffff")
 POINT_VALUES = bytes.fromhex("63111111 01000100")
+POINT_LISTS = bytes.fromhex("81111111 01000100")
 
 CLASSIC_COLORS = (
     "000000",
@@ -557,6 +562,22 @@ def plot_settings(raw, at, stop):
     return (frame, begin + size), body
 
 
+def plot_ordinates(raw, locations, stop, roles, error):
+    """Read each ordinate within its own DataPlot. The leader can also own labels or a palette."""
+    owners = []
+    leader = None
+    boundaries = pairwise(chain(locations, [(stop, stop)]))
+    for (_, end), (limit, _) in boundaries:
+        packet = plot_settings(raw, end, limit)
+        _, body = packet
+        if len(body) < 380 or body[:4] != b"X\0\0\0" or body[379] not in roles:
+            raise OriginFormatError(error)
+        if leader is None:
+            leader = packet
+        owners.append(roles[body[379]])
+    return owners, leader
+
+
 def plot_style_version(body, at):
     """Recognize all eight bytes of a DataPlot style header, including the format word."""
     if not 0 <= at <= len(body) - 8:
@@ -590,6 +611,107 @@ def settings_child(body, before, versions):
     ):
         return None
     return child, tuple(pos for pos, _ in lengths)
+
+
+@dataclass(frozen=True, slots=True)
+class BoundPlot:
+    """One verified worksheet binding and the DataPlot settings that established it."""
+
+    columns: dict[int, str]
+    packet: tuple[tuple[int, int], bytearray]
+    child: int
+
+    @property
+    def style(self):
+        """Only readers using child-relative offsets need the sliced payload."""
+        return self.packet[1][self.child :]
+
+
+def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=None):
+    """Verify the named worksheet references against this DataPlot's numbered roles.
+
+    Most readers require a binding. Only probes (e.g. bars with optional
+    width columns) may accept its absence. An unrecognized property list
+    mentioning the probed role is ambiguous and must still be rejected.
+    """
+    length, begin = varint(raw, at)
+    if begin + length > stop:
+        raise OriginFormatError("Invalid column property list")
+    properties = memoryview(raw)[begin : begin + length]
+    # SYSTEM group 334 holds property 336, a type-6 list of counted UTF-8
+    # role|worksheet references. The DataPlot settings independently store IDs.
+    system = b"\x01\x0bSYSTEM\x03\x00"
+    group = encode_varint(334) + b"\x01" + encode_varint(336) + b"\x06"
+    hist = encode_varint(270) + b"\x01" + encode_varint(312) + b"\x03"
+    pos = len(system)
+    suffix = bytes(4)
+    if properties[:pos] == system and properties[pos : pos + len(hist)] == hist:
+        # Histogram-backed DataPlots own a second SYSTEM property. Its GUID
+        # must select the same storage object that closes this property list.
+        size, pos = varint(properties, pos + len(hist))
+        if size != 38 or pos + size + 2 > length:
+            raise OriginFormatError("Invalid DataPlot statistics reference")
+        identifier = bytes(properties[pos : pos + size])
+        if not re.fullmatch(
+            rb"\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}", identifier
+        ) or properties[pos + size : pos + size + 2] != bytes(2):
+            raise OriginFormatError("Invalid DataPlot statistics reference")
+        pos += size + 2
+        suffix = (
+            bytes(3)
+            + b"S_HISTOGRAM"
+            + identifier[1:-1].replace(b"-", b"")
+            + b"\x04\x01\x11\x00<OriginStorage/>\x00\x00"
+        )
+    if properties[: len(system)] != system or properties[pos : pos + len(group)] != group:
+        if probe_role is not None and f"{probe_role}|".encode() not in bytes(properties):
+            return None
+        raise OriginFormatError("Unknown worksheet column property list")
+    count, pos = varint(properties, pos + len(group))
+    if count > 128:
+        raise OriginFormatError("Too many native column bindings")
+    references = set()
+    for _ in range(count):
+        size, pos = varint(properties, pos)
+        if size == 0 or size > 8192 or pos + size > length:
+            raise OriginFormatError("Invalid column appearance reference")
+        references.add(bytes(properties[pos : pos + size]))
+        pos += size
+    if len(references) != count or properties[pos:] != suffix:
+        raise OriginFormatError("Invalid column appearance property extent")
+    packet = plot_settings(raw, at, stop)
+    _, body = packet
+    child = settings_child(body, len(body), version)
+    if child is None:
+        raise OriginFormatError("Unknown worksheet-bound DataPlot settings")
+    parent = struct.unpack_from("<I", body)[0] + 28
+    if count != struct.unpack_from("<I", body, parent + 12)[0]:
+        raise OriginFormatError("Column appearance reference count differs")
+    pairs = struct.iter_unpack("<II", body[parent + 16 : parent + 16 + 8 * count])
+    bindings = {}
+    for role, cid in pairs:
+        name = ids.get(cid)
+        if name is None or role in bindings:
+            raise OriginFormatError("Ambiguous column appearance binding")
+        reference = f"{role}|{name}".encode()
+        if reference not in references:
+            raise OriginFormatError(
+                "Column appearance binding differs from its worksheet reference"
+            )
+        bindings[role] = name
+    if roles is not None and bindings.keys() != roles:
+        raise OriginFormatError("Unexpected DataPlot worksheet roles")
+    return BoundPlot(bindings, packet, child[0])
+
+
+def bound_bar_width(raw, at, stop, ids, ycol):
+    settings = plot_column_bindings(raw, at, stop, ids, 0x74, probe_role=39)
+    if settings is None:
+        return None, None
+    bindings = settings.columns
+    if set(bindings) != {16, 39, 40} or bindings[16] != ycol or bindings[40] != ycol:
+        raise OriginFormatError("Unsupported column appearance bindings")
+    return bindings[39], settings.packet
 
 
 def indexed_text_frame(buf, at, stop, *, fixed_buffer=False):

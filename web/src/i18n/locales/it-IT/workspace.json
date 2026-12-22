@@ -1113,7 +1113,7 @@
       "linewidth": "spessore linea"
     },
     "canvasFollows": "Questa tela segue",
-    "canvasUnbound": "Questa tela non segue alcuno stile",
+    "canvasUnbound": "Nessuno stile seguito",
     "modeLabel": "Ambito dello stile",
     "modeCanvas": "Tela",
     "modeFigure": "Figura",
@@ -2519,8 +2519,7 @@
     "scheme": "Schema",
     "search": "Cerca schemi",
     "noMatch": "Nessuno schema corrispondente",
-    "notChosen": "Nessuno schema scelto",
-    "intro": "Scegli uno schema: i gruppi con lo stesso nome avranno lo stesso colore in tutte le figure. Se in seguito cambi schema, l’associazione tra gruppi e colori resta invariata.",
+    "original": "Colori originali",
     "groupFits": "Adatti a questa tela",
     "groupMore": "Altri",
     "styleBadge": "Stile",
