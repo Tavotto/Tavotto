@@ -77,7 +77,6 @@
     "count_one": "{{count}} task",
     "count_other": "{{count}} tasks",
     "delete": "Delete this record",
-    "deleteConfirm": "Delete?",
     "effortTitle": "Reasoning",
     "empty": "No assistant tasks yet",
     "filterAria": "Filter by status",

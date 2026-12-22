@@ -254,28 +254,7 @@ function HistoryRow({
       className="group/hrow relative rounded-md px-2 py-1.5 transition-colors duration-fast focus-within:bg-surface-hover hover:bg-surface-hover"
     >
       <p className="line-clamp-2 text-sm leading-relaxed text-ink">{entry.prompt}</p>
-      {confirming ? (
-        <DeleteConfirm
-          onCancel={(refocus) => {
-            refocusDelete.current = refocus
-            setConfirming(false)
-          }}
-          onConfirm={() =>
-            deleteAiHistory(entry.id, pj).then(
-              () => {
-                if (stillMine()) onChanged()
-              },
-              (e) => {
-                if (!stillMine()) return
-                setConfirming(false)
-                useUiStore.getState().setStatus(backendErrorMsg(e), 'error')
-              },
-            )
-          }
-        />
-      ) : (
-      <>
-      <div data-ai-history-meta className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 pe-20 text-xs text-ink-3">
+      <div data-ai-history-meta className={cn('mt-0.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-ink-3', confirming ? 'pe-36' : 'pe-20')}>
         <AgentBadge entry={entry} agent={agent} name={agentName} pj={pj} />
         <HoverPopover
           ariaLabel={ai('history.moreInfo')}
@@ -327,11 +306,31 @@ function HistoryRow({
           />
         </HoverPopover>
       </div>
+      {confirming ? (
+        <DeleteConfirm
+          onCancel={(refocus) => {
+            refocusDelete.current = refocus
+            setConfirming(false)
+          }}
+          onConfirm={() =>
+            deleteAiHistory(entry.id, pj).then(
+              () => {
+                if (stillMine()) onChanged()
+              },
+              (e) => {
+                if (!stillMine()) return
+                setConfirming(false)
+                useUiStore.getState().setStatus(backendErrorMsg(e), 'error')
+              },
+            )
+          }
+        />
+      ) : (
       <div
         data-ai-history-actions
         className={cn(
           // 放在元信息那一行的右端（那里本来就空着），不压提示词；不加底板、阴影
-          'absolute right-1 bottom-1 flex items-center gap-px',
+          'absolute right-1 bottom-1.5 flex items-center gap-px',
           'pointer-events-none opacity-0 transition-opacity duration-fast',
           'group-focus-within/hrow:pointer-events-auto group-focus-within/hrow:opacity-100 group-hover/hrow:pointer-events-auto group-hover/hrow:opacity-100',
         )}
@@ -390,7 +389,6 @@ function HistoryRow({
           <Trash2 size={ICON_SIZE.sm} />
         </IconButton>
       </div>
-      </>
       )}
       <RevertConflictCard
         text={conflict ? formatMessage(conflict) : null}
@@ -404,8 +402,11 @@ function HistoryRow({
   )
 }
 
+/** 与元信息行同一字号的文字操作；`after` 把可点区域撑到 28px 高，不占版面 */
+const CONFIRM_ACTION = 'relative rounded-sm text-xs leading-5 outline-none after:absolute after:-inset-x-1.5 after:-inset-y-1 focus-visible:focus-ring'
+
 /**
- * 删除的就地确认：顶掉这一行的元信息行（行高不变：按钮用负的上下外边距压回 20px）。焦点落「取消」；Esc / 焦点离开 = 取消。
+ * 删除的就地确认：只把右侧那排图标换成「取消　删除」，状态与时间不动、行高不变；「删除」落在垃圾桶原来的右端。焦点落「取消」；Esc / 焦点离开 = 取消。
  * Esc 在 window 捕获阶段拦下，否则外层弹层先把整个任务历史关了。按下时不让按钮抢焦点——WebKit 点按钮不给焦点，
  * 「取消」先失焦就会在点击落下之前把确认行收掉。
  */
@@ -413,6 +414,7 @@ function DeleteConfirm({ onCancel, onConfirm }: { onCancel: (refocus: boolean) =
   useTranslation(['ai', 'common'])
   const cancelRef = useRef<HTMLButtonElement>(null)
   const deleting = useRef(false)
+  const [busy, setBusy] = useState(false)
   const cancel = useRef(onCancel)
   cancel.current = onCancel
   useEffect(() => {
@@ -429,31 +431,43 @@ function DeleteConfirm({ onCancel, onConfirm }: { onCancel: (refocus: boolean) =
   return (
     <div
       data-ai-history-confirm
-      className="mt-0.5 flex h-5 items-center justify-end gap-1"
+      role="group"
+      aria-label={ai('history.delete')}
+      className="absolute right-2 bottom-1.5 flex h-5 items-center gap-3"
       onMouseDown={(e) => e.preventDefault()}
       onBlur={(e) => {
         // 删除中按钮置忙会失焦，那不是用户走开了
         if (!deleting.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) onCancel(false)
       }}
     >
-      <span className="me-auto text-xs text-ink-2">{ai('history.deleteConfirm')}</span>
-      <Button
-        size="sm"
-        variant="danger"
-        className="-my-1"
-        data-ai-history-confirm-delete
+      <button
+        ref={cancelRef}
+        type="button"
+        data-ai-history-confirm-cancel
+        className={cn(CONFIRM_ACTION, 'text-ink-2 hover:text-ink')}
         onClick={() => {
+          if (!deleting.current) onCancel(true)
+        }}
+      >
+        {translate('actions.cancel', { ns: 'common' })}
+      </button>
+      <button
+        type="button"
+        data-ai-history-confirm-delete
+        aria-busy={busy || undefined}
+        className={cn(CONFIRM_ACTION, 'font-medium text-danger', busy && 'text-shimmer')}
+        onClick={() => {
+          if (deleting.current) return
           deleting.current = true
-          return onConfirm().finally(() => {
+          setBusy(true)
+          void onConfirm().finally(() => {
             deleting.current = false
+            setBusy(false)
           })
         }}
       >
         {translate('actions.delete', { ns: 'common' })}
-      </Button>
-      <Button ref={cancelRef} size="sm" variant="secondary" className="-my-1" data-ai-history-confirm-cancel onClick={() => onCancel(true)}>
-        {translate('actions.cancel', { ns: 'common' })}
-      </Button>
+      </button>
     </div>
   )
 }
