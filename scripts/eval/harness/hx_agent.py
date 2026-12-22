@@ -1,7 +1,7 @@
 """评测集（ADR 0223）的**真模型**试跑：`opencode run --standalone` + Tavotto MCP（排版工具），每题一个临时项目，读最终排版评分。
 
     TAVOTTO_FONTS_DIR=<批准字体目录> PYTHON=<带 matplotlib / numpy 的解释器> EVAL_RESULTS=results/<日期-标签> \\
-    python scripts/eval/harness/hx_agent.py run [--only 题号[,题号…]] [--timeout 600]
+    python scripts/eval/harness/hx_agent.py run [--only 题号[,题号…]] [--type A|B|C] [--timeout 600]
     python scripts/eval/harness/hx_agent.py list-tools      # 起一次 MCP，列出模型此刻看得到的 tavotto_* 工具
     python scripts/eval/harness/hx_agent.py probe-image     # 看图探测：模型经 opencode 收不收得到 render 回的图
     python scripts/eval/harness/hx_agent.py rescore         # 不重跑模型：用已存的日志 + 临时项目重新评分
@@ -18,6 +18,9 @@
 * 对象（审计 / 轮廓 IoU / 图元占比 / 易编辑的对象类指标）取最终排版 `layoutannotate.open_layout` 里相对初始画布新增的对象；
 * 条目批（组成 F1 / 易编辑的锚点占比 / 参数扰动）取轨迹里**实际应用**的那次 `add` 的 items——**只有恰好一次成功应用、且那次补丁是单个 `add`** 时才有；
   多次 add、或用 set / move 等改过，依赖条目批的指标一律记 `not_applicable`，不编数。
+
+**C 类（改参数）**：起点先落进临时项目的排版（`hx_run.make_edit_project`），起点画布与「条目名 → 对象 id」存 `runs/<run_id>/start.json`；
+跑完从最终排版对象判（`hx_edit.judge`），不看模型用了哪些工具、几次。每行另有 `success` 与 `failure`（失败归因，`hx_edit.classify`），失败计入分母。
 """
 
 from __future__ import annotations
@@ -49,6 +52,8 @@ LAYOUT = "排版"
 CANVAS_ID = "c_main0001"
 
 import hx_common as C  # noqa: E402
+import hx_edit as E  # noqa: E402
+import hx_run as R  # noqa: E402
 import hx_score as S  # noqa: E402
 from opencode_runner import run_agent  # noqa: E402
 
@@ -276,6 +281,11 @@ PROMPT_B = """{instruction}
 这是一个 Tavotto 项目：目录 {project}（就是当前目录），排版名「{layout}」（第 1 页，画布 id {canvas}）。参考图文件：{png}（请先用 tavotto_reference_attach 附上它再复刻）。请在 Tavotto 里完成（只用免费功能：示意图框 / 形状 / 文字 / 箭头，没有高级版图元），做完回复 DONE。"""
 
 
+PROMPT_C = """{instruction}
+
+这是一个 Tavotto 项目：目录 {project}（就是当前目录），排版名「{layout}」（第 1 页，画布 id {canvas}）。排版里已经有一张画好的示意图：请在原图上修改，不要整张重画，没提到的内容保持原样。请在 Tavotto 里完成（只用免费功能：示意图框 / 形状 / 文字 / 箭头，没有高级版图元），做完回复 DONE。"""
+
+
 def commit_id() -> str:
     try:
         out = subprocess.run(
@@ -317,10 +327,13 @@ def artifacts_of(rec: dict) -> Path:
 
 
 def make_project(corpus: dict, task: dict, dest: Path) -> tuple[Path, list[str]]:
-    """项目：排版文件（画布 = 语料的画布）。C 题（改参数）这一版不支持（`cmd_run` 直接拒绝）。回（项目目录, 初始对象 id）。"""
+    """项目：排版文件（画布 = 语料的画布；C 题另把起点那批条目落上去）。回（项目目录, 初始对象 id）。"""
     from tavotto.engine import atomicio
 
     shutil.rmtree(dest, ignore_errors=True)
+    if task["type"] == "C":
+        canvas, _names = R.make_edit_project(corpus, task, dest)
+        return dest, [o["id"] for o in canvas["objects"]]
     store = dest / "tavottofile"
     store.mkdir(parents=True)
     canvas = copy.deepcopy(corpus["canvas"])
@@ -615,8 +628,65 @@ def _reference_flow(traj: list[dict]) -> dict:
     }
 
 
+def score_edit(corpus: dict, task: dict, start: dict, final: list[dict], applied: int) -> dict:
+    """C 题：从最终排版对象判。`start` = `{"canvas", "names"}`（本次运行落下的起点）。"""
+    canvas = start["canvas"]
+    got = E.judge(task, canvas, start["names"], E.start_items(corpus, task), final)
+    hard = R._new_hard_fails(canvas, final)  # noqa: SLF001
+    return {
+        "task": task["id"],
+        "type": "C",
+        "tier": task["tier"],
+        "applied_batches": applied,
+        "gate": {"ok": final != canvas["objects"], "applied_batches": applied},
+        "checks": got["checks"],
+        "rebuilt": got["rebuilt"],
+        "audit": {"hard_fail": hard},
+        "success": got["ok"] and not hard,
+    }
+
+
+def settle(rec: dict) -> dict:
+    """一行的最终成败与归因（`success` / `failure`）。没判到分（额度 / 基础设施）的也是失败、计入分母。"""
+    sc = rec.get("score") or {}
+    ran_clean = rec.get("status") not in ("LIMIT", "INFRA_ERROR", "AGENT_ERROR")
+    rec["success"] = bool(sc.get("success")) and ran_clean
+    checks = list(sc.get("checks") or [])
+    wrote = bool((sc.get("gate") or {}).get("ok"))
+    if sc and not wrote and not checks:  # A / B：什么都没画出来
+        checks = [{"ok": False, "category": E.STRUCTURE}]
+    rec["failure"] = (
+        None
+        if rec["success"]
+        else E.classify(
+            checks,
+            hard_fail=(sc.get("audit") or {}).get("hard_fail"),
+            wrote=wrote,
+            error_codes=rec.get("error_codes") or (),
+            tool_error=not ran_clean or bool(rec.get("timed_out")),
+        )
+    )
+    return rec
+
+
+def text_codes(result: str) -> set[str]:
+    """失败回包的**文字**里认得出的原因：结果只留前 1500 字，`structuredContent` 里的错误码常被截掉。文字变了由单测（真工具层回包）报红。"""
+    out = set(re.findall(r"：(label_no_room|not_editable)\b", result))
+    if "核对没过" in result:
+        out.add("checks_failed")
+    if re.search(r"这幅图(的方案已经出了|已经写入过)", result):
+        out.add("drawing_budget_exhausted")
+    return out
+
+
 def assess(
-    corpus: dict, task: dict, run: dict, project: Path, orig_ids: list[str], rec: dict
+    corpus: dict,
+    task: dict,
+    run: dict,
+    project: Path,
+    orig_ids: list[str],
+    rec: dict,
+    start: dict | None = None,
 ) -> dict:
     """一次运行（opencode 解析结果 + 最终排版）→ 记录。`run` / `rescore` 共用，评分口径只此一处。"""
     keys = (
@@ -642,22 +712,27 @@ def assess(
     rec.pop("score", None)
     if run["limit_hit"]:
         rec["status"] = "LIMIT"
-        return rec
+        return settle(rec)
     if run["agent_errors"]:
         rec["status"] = "AGENT_ERROR"
-    objs = [o for o in final_objects(project) if o.get("id") not in set(orig_ids)]
+    final = final_objects(project)
     batches = _applied_batches(run["trajectory"])
-    items, why = single_add_items(batches)
-    rec["score"] = score_live(corpus, task, items, why, objs, len(batches))
+    if task["type"] == "C":
+        rec["score"] = score_edit(corpus, task, start, final, len(batches))
+    else:
+        objs = [o for o in final if o.get("id") not in set(orig_ids)]
+        items, why = single_add_items(batches)
+        rec["score"] = score_live(corpus, task, items, why, objs, len(batches))
     rec.setdefault("status", "OK" if rec["score"].get("success") else "FAILED")
     # 失败模式的原始证据：失败的 plan / apply 的错误码
     codes = set()
     for r in run["trajectory"]:
         if r["error"]:
+            codes |= text_codes(r["result"])
             codes.update(re.findall(r'"code"\\?\s*:\s*\\?"([a-z_]+)', r["result"]))
             codes.update(re.findall(r"：([a-z_]+)[（ ]", r["result"][:120]))
     rec["error_codes"] = sorted(codes)
-    return rec
+    return settle(rec)
 
 
 def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
@@ -670,7 +745,14 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
     art.mkdir(parents=True)
     scratch = scratch_project_dir(run_id)  # agent 在仓库之外的目录里干活
     project, orig_ids = make_project(corpus, task, scratch)
-    fmt = PROMPT_B if task["type"] == "B" else PROMPT
+    start = None
+    if task["type"] == "C":
+        canvas, names = E.land(corpus, task)  # 与 `make_project` 落的是同一批（对象 id 确定地铸）
+        start = {"canvas": canvas, "names": names}
+        (art / "start.json").write_text(
+            json.dumps(start, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+    fmt = {"B": PROMPT_B, "C": PROMPT_C}.get(task["type"], PROMPT)
     prompt = fmt.format(
         instruction=task["instruction"],
         project=project,
@@ -691,7 +773,7 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
     try:
         run = run_opencode(project, prompt, timeout, cfg, art / "agent.log")
     except Exception as exc:  # noqa: BLE001
-        return {**rec, "status": "INFRA_ERROR", "error": str(exc)[:300]}
+        return settle({**rec, "status": "INFRA_ERROR", "error": str(exc)[:300]})
     finally:
         shutil.copytree(project, art / "project", dirs_exist_ok=True)  # 跑完整个复制进产物目录
         log_file = art / "agent.log"
@@ -701,7 +783,7 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
             )
         shutil.rmtree(scratch.parent, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
-    return mark_contamination(assess(corpus, task, run, art / "project", orig_ids, rec))
+    return mark_contamination(assess(corpus, task, run, art / "project", orig_ids, rec, start))
 
 
 def cmd_rescore(_a) -> int:
@@ -715,7 +797,8 @@ def cmd_rescore(_a) -> int:
     for rec in rows:  # 先全部核一遍产物都在，再动手：半途报错不留下改了一半的结果文件
         art = artifacts_of(rec)
         log, project = art / "agent.log", art / "project"
-        if not (log.is_file() and project.is_dir()):
+        need_start = tasks[rec["id"]]["type"] == "C" and not (art / "start.json").is_file()
+        if need_start or not (log.is_file() and project.is_dir()):
             raise SystemExit(
                 f"{rec['id']}（{rec['run_id']}）：产物不在 {art}（agent.log / project/），无法重评分"
             )
@@ -733,7 +816,9 @@ def cmd_rescore(_a) -> int:
         orig = [o["id"] for o in c["canvas"]["objects"]]
         keep = ("simulated", "model", "tavotto_commit", "prompt_rev", "id", "run_id", "artifacts")
         base = {k: rec[k] for k in (*keep, "contaminated", "contamination") if k in rec}
-        rec = assess(c, t, run, project, orig, base)
+        sf = log.parent / "start.json"
+        start = json.loads(sf.read_text(encoding="utf-8")) if t["type"] == "C" else None
+        rec = assess(c, t, run, project, orig, base, start)
         print(line(rec), flush=True)
         out.append(rec)
     write_rows(path, out)
@@ -765,6 +850,12 @@ def line(rec: dict) -> str:
     iou = (sc.get("shape") or {}).get("edge_iou", "n/a")
     anc = ((sc.get("editability") or {}).get("anchoring") or {}).get("relative_share", "n/a")
     hard = len((sc.get("audit") or {}).get("hard_fail", [])) if sc else "-"
+    why = E.LABELS[rec["failure"]["category"]] if rec.get("failure") else "-"
+    if sc.get("type") == "C":
+        return (
+            f"{rec['id']:34s} {rec.get('status', '?'):10s} 成={'过' if rec.get('success') else '×'} 归因={why} 硬失败={hard} "
+            f"步={rec.get('steps')} tok={rec.get('tokens_in', 0)}+{rec.get('tokens_out', 0)} {rec.get('wall_s')}s"
+        )
     return (
         f"{rec['id']:34s} {rec.get('status', '?'):10s} 门={'过' if (sc.get('gate') or {}).get('ok') else '×'} 硬失败={hard} 锚点={anc} F1={comp} IoU={iou} "
         f"步={rec.get('steps')} tok={rec.get('tokens_in', 0)}+{rec.get('tokens_out', 0)} {rec.get('wall_s')}s"
@@ -774,12 +865,11 @@ def line(rec: dict) -> str:
 def cmd_run(a) -> int:
     c = load_corpus()
     want = a.only.split(",") if a.only else None
-    tasks = [t for t in c["tasks"] if (want is None or t["id"] in want)]
-    if any(t["type"] == "C" for t in tasks):
-        print(
-            "这一版不支持 C 题（改参数）：起点要用对应参考图的原条目批、评分要看被改动的已有对象，两条路径都还没做。请用 --only 去掉 C 题。"
-        )
-        return 2
+    tasks = [
+        t
+        for t in c["tasks"]
+        if (want is None or t["id"] in want) and (a.type is None or t["type"] == a.type)
+    ]
     commit = commit_id()
     total_in = total_out = 0
     for t in tasks:
@@ -904,7 +994,7 @@ def cmd_sheet(a) -> int:
         sc = r.get("score") or {}
         return f"{r['id']}  F1={(sc.get('composition') or {}).get('f1', 'n/a')} IoU={(sc.get('shape') or {}).get('edge_iou', 'n/a')}{extra}"
 
-    tiles = [tile(result_img(r), cap(r)) for r in rows if r["id"].startswith("A")]
+    tiles = [tile(result_img(r), cap(r)) for r in rows if r["id"].startswith(("A", "C"))]
     sheet = []
     for i in range(0, len(tiles), 2):
         row = Image.new("RGB", (2 * w + 10, h + 26), "white")
@@ -950,6 +1040,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--only")
+    r.add_argument("--type", choices=["A", "B", "C"], help="只跑这一类")
     r.add_argument("--timeout", type=int, default=600)
     r.add_argument(
         "--budget-in",
