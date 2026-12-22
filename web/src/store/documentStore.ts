@@ -418,10 +418,7 @@ export function armRestoreToken(token: RestoreToken): void {
 /** 令牌有提交权，且占位文档没有被绕过门改过 */
 export function canCommitRestore(token: RestoreToken): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  if (tokenIdentity?.gen === token.gen) {
-    const now = persistedIdentity(useDocumentStore.getState())
-    if (now.some((v, i) => v !== tokenIdentity!.identity[i])) return false
-  }
+  if (tokenIdentity?.gen === token.gen && !matchesPersistedIdentity(tokenIdentity.identity)) return false
   return true
 }
 
@@ -3046,6 +3043,17 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+function matchesPersistedIdentity(identity: readonly unknown[]): boolean {
+  return persistedIdentity(useDocumentStore.getState()).every((v, i) => v === identity[i])
+}
+
+/** 跨过整份项目备份后，只有同一次载入、同一份正文才可以继续升级。 */
+export function captureDocumentRevision() {
+  const owner = captureProjectEpoch(() => gate.gen)
+  const identity = persistedIdentity(useDocumentStore.getState())
+  return () => owner.still() && !writesBlocked(false) && matchesPersistedIdentity(identity)
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */

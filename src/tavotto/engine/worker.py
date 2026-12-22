@@ -2365,7 +2365,7 @@ class Worker(wireproto.V1Handler):
         from tavotto.engine import chartwire, svgchart
 
         try:
-            chartwire.json_bytes(payload, chartwire.MAX_REQUEST_BYTES)
+            chartwire.check_json(payload, chartwire.MAX_REQUEST_BYTES)
             if self._blocked_ops is None:
                 self._prepare_sandbox()
                 self._install_file_guards()

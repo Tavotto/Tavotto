@@ -128,3 +128,16 @@ def test_echoing_a_masked_value_keeps_the_original_and_a_placeholder_is_never_wr
         {"argv": ["--x", "***"]},
     ):
         assert _body(_plan(project, **bad))["code"] == "bad_arguments"
+
+
+@pytest.mark.parametrize("flag", [["--token={}"], ["--password", "{}"]])
+def test_repeated_masked_arguments_go_back_to_their_own_values(flag):
+    def args(*values):
+        return [part.format(v) for v in values for part in flag]
+
+    current = args("aaaaFirst", "bbbbSecond")
+    shown = runsettings.mask_argv(current)
+    assert "aaaaFirst" not in str(shown) and "bbbbSecond" not in str(shown)
+    assert runsettings.unmask_argv([*shown, "--n", "1"], current) == [*current, "--n", "1"]
+    with pytest.raises(runsettings.RunSettingsError):  # 只传回一个：分不清是哪一个
+        runsettings.unmask_argv(shown[: len(flag)], current)

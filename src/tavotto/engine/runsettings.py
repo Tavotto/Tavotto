@@ -82,22 +82,31 @@ def _placeholder_refusal() -> RunSettingsError:
 
 
 def unmask_argv(wanted: list, current: list) -> list:
-    """调用方把遮过的项原样传回来 = 保留原值；占位符永远不落盘。裸的 `***` 要连前面的旗标一起对得上。"""
+    """调用方把遮过的项原样传回来 = 保留原值；占位符永远不落盘。裸的 `***` 要连前面的旗标一起对得上。
+
+    同一个样子的遮值有好几个（`--token=a --token=b`）时按出现次序还原；个数对不上又分不清是哪一个就拒绝，不猜。"""
     shown = mask_argv(current)
-    hidden = [j for j, token in enumerate(current) if shown[j] != token]
-    out: list = []
+
+    def key(tokens: list, i: int) -> tuple:
+        return (tokens[i], tokens[i - 1] if tokens[i] == MASK and i else None)
+
+    originals: dict[tuple, list] = {}
+    for j, token in enumerate(current):
+        if shown[j] != token:
+            originals.setdefault(key(shown, j), []).append(token)
+    if not originals:
+        return list(wanted)
+    out = list(wanted)
+    places: dict[tuple, list] = {}
     for i, token in enumerate(wanted):
-        if MASK not in token or not hidden:
-            out.append(token)
-            continue
-        for j in hidden:
-            if shown[j] == token and (
-                token != MASK or (i and j and wanted[i - 1] == current[j - 1])
-            ):
-                out.append(current[j])
-                break
-        else:
+        if MASK in token:
+            places.setdefault(key(wanted, i), []).append(i)
+    for k, where in places.items():
+        values = originals.get(k)
+        if not values or (len(values) != len(where) and len(set(values)) > 1):
             raise _placeholder_refusal()
+        for n, i in enumerate(where):
+            out[i] = values[n] if len(values) == len(where) else values[0]
     return out
 
 

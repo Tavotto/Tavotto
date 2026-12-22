@@ -84,6 +84,130 @@ def element(result, gid):
     return next(e for e in result["manifest"]["elements"] if e["gid"] == gid)
 
 
+def test_native_metric_fallback_preserves_requested_family_and_script_fonts(monkeypatch):
+    from matplotlib.font_manager import FontProperties
+
+    from tavotto.engine.bridgeboot import load_render_modules
+    from tavotto.rendercore.svgfonts import REAL_FIRST_FAMILY
+
+    # Exercise an absent face even on Windows, where Arial is normally installed.
+    missing = "Unavailable chart typeface"
+    monkeypatch.setitem(REAL_FIRST_FAMILY, "Liberation Sans", missing)
+    monkeypatch.setitem(REAL_FIRST_FAMILY, "Liberation Serif", "DejaVu Serif")
+    runtime = load_render_modules()
+    before = runtime.overrides._family_chain(missing)
+    _, model, _, frame = setup_chart()
+    model["axes"][0].update(xlabel="Date", ylabel="Value")
+    edits = [
+        dict(gid="axes_0.xlabel", prop="fontfamily", value=missing),
+        dict(gid="axes_0.ylabel", prop="fontfamily", value="DejaVu Serif"),
+    ]
+    # A pre-existing native SVG without the layout preference keeps its original
+    # fallback, including after importing a new chart in the same worker.
+    archived = native(model, frame, edits)
+    assert element(archived, "axes_0.xlabel")["face"] == FontProperties(family=before).get_name()
+    installed = runtime.overrides.font_installed("Liberation Sans")
+    compatible = {**model, "metric_compatible_fonts": True}
+    result = native(compatible, frame, edits)
+    label = element(result, "axes_0.xlabel")
+    assert label["face"] == "Liberation Sans"
+    assert next(e["value"] for e in label["editable"] if e["prop"] == "fontfamily") == missing
+    assert element(result, "axes_0.ylabel")["face"] == "DejaVu Serif"
+    assert native(compatible, frame, edits)["fragment"] == result["fragment"]
+    assert runtime.overrides.font_installed("Liberation Sans") is installed
+
+    def failed_draw(*args, **kwargs):
+        assert runtime.overrides.font_installed("Liberation Sans")
+        assert runtime.overrides._family_chain(missing)[:2] == [missing, "Liberation Sans"]
+        raise ValueError("draw interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(svgchart, "_scaffold_fragment", failed_draw)
+        with pytest.raises(ValueError, match="draw interrupted"):
+            native(compatible, frame, edits)
+    assert runtime.overrides.font_installed("Liberation Sans") is installed
+    assert native(model, frame, edits)["fragment"] == archived["fragment"]
+    assert runtime.overrides._family_chain(missing) == before
+
+
+@pytest.mark.parametrize("reject_response", [False, True])
+def test_chart_worker_releases_figures_with_linked_frames_and_legends(monkeypatch, reject_response):
+    import gc
+    import weakref
+
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartwire
+
+    refs = []
+    init = Figure.__init__
+
+    def track(fig, *args, **kwargs):
+        init(fig, *args, **kwargs)
+        refs.append(weakref.ref(fig))
+
+    monkeypatch.setattr(Figure, "__init__", track)
+    _, model, _, frame = setup_chart()
+    model["axes"][0]["frame_stroke"] = {"follow_spine": "bottom", "visible": True}
+    legend = {
+        "id": "leg1",
+        "node": "legendbox",
+        "rect": [70, 10, 20, 12],
+        "entries": [{"index": 0, "label": "a", "series": "s1"}],
+    }
+    request = dict(model=model, frame=frame, legend=[legend], render_profile=NATIVE_PROFILE)
+    if reject_response:
+        monkeypatch.setattr(chartwire, "MAX_STDOUT_BYTES", 1)
+        with pytest.raises(chartwire.ChartWireError, match="byte budget"):
+            svgchart.execute_request(request)
+    else:
+        svgchart.execute_request(request)
+    gc.collect()
+    assert refs and all(ref() is None for ref in refs)
+
+
+def test_path_effects_keep_series_ids_and_spines_separate_on_older_renderers(monkeypatch):
+    from matplotlib import patheffects
+    from matplotlib.backend_bases import RendererBase
+
+    # Matplotlib 3.8 inherits both no-ops. Lines then lose their group and
+    # spines open a group on the SVG renderer that the effect never closes.
+    renderer = patheffects.PathEffectRenderer
+    for attr in ("open_group", "close_group"):
+        monkeypatch.setattr(renderer, attr, getattr(RendererBase, attr))
+    source, model, binding, frame = setup_chart()
+    model["axes"][0]["zero_lines"] = ["x", "y"]
+    model["series"][0]["dash_stroke"] = {"patterns": {"--": [3, 2]}, "capstyle": "butt"}
+    model["series"][0]["style"]["linestyle"] = "--"
+    scaffold = native(model, frame)
+    assert patheffects.PathEffectRenderer is renderer
+    root = parse_svg(compose_native_scene(source, binding, scaffold, model)["svg"])
+    line = root.find(".//*[@id='axes_0.lines_0']/{*}path")
+    assert line is not None and "stroke-dasharray" in line.get("style")
+    axes = root.find(".//*[@id='axes_0']")
+    for side in ("left", "right", "top", "bottom"):
+        assert axes.find(f"./*[@id='axes_0.spine_{side}']") is not None
+
+
+def test_offset_line_draws_and_picks_at_its_display_height_with_original_data():
+    _, model, _, frame = setup_chart()
+    for limits in ([0, 1], [0, 2]):
+        model["axes"][0]["ylim"] = limits
+        model["series"][1].pop("y_offset", None)
+        original = native(model, frame)
+        model["series"][1]["y_offset"] = -0.2
+        result = native(model, frame)
+        sample = model["dataset"]["columns"]["y2"][0]
+        assert result["facts"]["series_points"]["s2"][0]["y"] == pytest.approx(
+            (sample - 0.2) / limits[1]
+        )
+        original_box = element(original, "axes_0.lines_1")["bbox"]
+        shifted_box = element(result, "axes_0.lines_1")["bbox"]
+        assert shifted_box[0] == pytest.approx(original_box[0])
+        assert shifted_box[1] > original_box[1]
+    assert model["data_digest"] == chartmodel.digest_of(model["dataset"])
+
+
 @pytest.mark.parametrize(
     "preserve,expected",
     [
@@ -492,3 +616,93 @@ def test_native_production_graft_matches_original_physical_figure_pixels(preserv
         assert delta <= 1
     finally:
         page.close()
+
+
+def test_band_paths_follow_limits_and_replay_with_editable_fill():
+    from tavotto import chartbundle
+    from tavotto.engine import chartrecipe
+
+    source, model, binding, frame = setup_chart()
+    model["series"][0].update(
+        kind="band", y2="upper", style={"facecolor": "#808000", "alpha": 0.15}
+    )
+    model["dataset"]["columns"]["upper"] = [0.75, 0.8]
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    base = native(model, frame)
+    gid = base["roles"]["series:s1"]["primary_gid"]
+    patches = [
+        {"gid": "axes_0", "prop": "xlim", "value": [0, 2]},
+        {"gid": gid, "prop": "facecolor", "value": "#aa0077"},
+    ]
+
+    def region(result):
+        root = parse_svg(result["svg"])
+        group = next(e for e in root.iter() if e.get("id") == gid)
+        return next(e for e in group.iter() if e.tag == NS + "path")
+
+    before = region(compose_native_scene(source, binding, base, model))
+    after = native(model, frame, patches)
+    assert not after["unrestored"] and not after["warnings"]
+    expected = chartrecipe.chart_fingerprints(model, after["roles"])[0]
+    artist = element(after, gid)
+    assert artist["data_fingerprint"]["parts"][expected["part"]] == expected["digest"]
+    paired = compose_native_scene(source, binding, after, model)
+    colored = region(paired)
+    assert before.get("d") != colored.get("d") and "#aa0077" in colored.get("style")
+    package = chartbundle.embed_chart(
+        paired["svg"],
+        source,
+        {"model": model, "binding": binding},
+        render_profile=NATIVE_PROFILE,
+        overrides=patches,
+    )
+    saved = chartbundle.extract_chart(package)
+    assert saved.model == model and saved.overrides == patches
+    cold = native(saved.model, frame, saved.overrides)
+    assert (
+        region(compose_native_scene(source, saved.binding, cold, saved.model)).attrib
+        == colored.attrib
+    )
+
+
+def test_line_end_annotation_follows_last_visible_row_across_range_edits():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine.svgchart import _line_end_label
+
+    fig = Figure()
+    canvas = FigureCanvasAgg(fig)
+    ax = fig.add_subplot()
+    (line,) = ax.plot([1, 4, 2, 3], [1, 4, 6, 2])
+    ax.set_ylim(0, 10)
+    ax.set_xlim(0, 5)
+    label = _line_end_label(
+        ax, dict(id="end", x=2, y=1, text="A", fontsize=12, color="#123456"), line, 2
+    )
+    assert tuple(label.xy) == (3, 4)
+    ax.set_xlim(2.5, 1.5)
+    assert tuple(label.xy) == (2, 8)
+    ax.set_xlim(7, 9)
+    canvas.draw()
+    assert not label._check_xy(canvas.get_renderer())
+    ax.set_xlim(0, 5)
+    canvas.draw()
+    assert label._check_xy(canvas.get_renderer())
+    assert tuple(label.xy) == (3, 4)
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_connected_interval_interpolates_each_observed_edge_in_display_coordinates(descending):
+    columns = {"x": [1, 10, 100, 1000], "upper": [10, "", 1000, 100], "lower": [5, 1, "", 2]}
+    if descending:
+        columns = {key: values[::-1] for key, values in columns.items()}
+    band = dict(kind="band", missing_rows="connect", x="x", y="upper", y2="lower")
+    xs, upper, lower = chartmodel.interval_coordinates(
+        band, columns, dict(xscale="log", yscale="log")
+    )
+    assert xs == columns["x"]
+    assert dict(zip(xs, upper, strict=True)) == pytest.approx(
+        {1: 10, 10: 100, 100: 1000, 1000: 100}
+    )
+    assert dict(zip(xs, lower, strict=True)) == pytest.approx({1: 5, 10: 1, 100: 2**0.5, 1000: 2})

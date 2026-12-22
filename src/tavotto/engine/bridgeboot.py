@@ -92,6 +92,7 @@ __all__ = [
     "image_format_of_extension",
     "drop_script_dir_from_sys_path",
     "load_engine_modules",
+    "load_render_modules",
 ]
 
 #: 引擎模块在用户进程里的私有包名。**刻意长且带前缀**——它必须不可能与
@@ -204,6 +205,11 @@ def package_path_root(script: str, module: str) -> str | None:
             return None
         cur = os.path.dirname(cur)
     return cur
+
+
+def load_render_modules() -> types.ModuleType:
+    """图表 worker 按需装载本目录的渲染模块，沿用私有命名空间。"""
+    return load_engine_modules(os.path.dirname(os.path.realpath(__file__)), ENGINE_SIBLINGS)
 
 
 def load_engine_modules(engine_dir: str, names) -> types.ModuleType:
