@@ -75,7 +75,8 @@ describe('首次环境探测与事件流开通', () => {
     await Promise.all([loading, hello])
     await vi.waitFor(() => expect(useEnvStore.getState().env?.project?.input_remap?.generation).toBe(13))
     expect(useEnvStore.getState().inputRemapSeen).toBe(13)
-    expect(invalidate).toHaveBeenCalledTimes(1)
+    // 作废在 restaleProjectRenders 的动态 import 之后，新环境可能先落进 store
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1))
   })
 
   it.each(['startup', 'remap'])('%s 问不到时仍能补齐完整状态', async (which) => {
