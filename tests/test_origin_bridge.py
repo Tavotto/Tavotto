@@ -95,15 +95,17 @@ def test_hidden_text_order_survives_a_change_of_worker_transport(project, monkey
     forged = archive(reversed(range(12)))
     root.set("opacity", "0.5")
     changed = archive(desktop)
-    for name, data, editable in (
-        ("old", saved, True),
-        ("order", forged, False),
-        ("paint", changed, False),
+    # An archive that fails the first replay is retried once with the
+    # path simplification older releases used, on import and again on render.
+    for name, data, editable, draws in (
+        ("old", saved, True, 1),
+        ("order", forged, False, 2),
+        ("paint", changed, False, 2),
     ):
         assert chartbundle.extract_chart(data).chart == bundle.chart
         calls.clear()
         response = client.post(f"/api/assets/import?name={name}.svg", data=data)
-        assert response.status_code == 201 and len(calls) == 1
+        assert response.status_code == 201 and len(calls) == draws
         asset = response.get_json()
         assert bool(asset.get("imported_chart")) is editable
         rendered = client.post(
@@ -123,7 +125,7 @@ def test_hidden_text_order_survives_a_change_of_worker_transport(project, monkey
             chartbundle.verify_replay(chartbundle.extract_chart(saved), body["svg"].encode())
         else:
             assert rendered.status_code == 422 and body["code"] == "chart_source_mismatch"
-        assert len(calls) == 2
+        assert len(calls) == 2 * draws
 
 
 def test_panel_group_requires_matching_worksheet_and_column_references():
