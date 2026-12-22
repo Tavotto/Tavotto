@@ -189,6 +189,10 @@ function stubFetch() {
                 ])
               : [],
           warnings: jobWarnings,
+          // 后端回显请求（`ExportRequest.to_payload`）：结果块据此分清「用户要的轮廓」与「意外的轮廓」
+          ...(exportBodies[exportBodies.length - 1]?.svg_outline_text === true
+            ? { request: { svg_outline_text: true } }
+            : {}),
           conflicts: status === 'conflict' ? ['a.pdf'] : [],
           export_dir: '/out',
           error: null,
@@ -2238,6 +2242,34 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     )
   })
 
+  it('SVG「文字转为轮廓」：只在勾着 SVG 时出现，默认关、请求里没有这个键；打开后请求带 svg_outline_text，回执不再把预期的轮廓当意外说', async () => {
+    const svg = {
+      ...output(manifest({ integrity: 'verified', size: 'verified' })),
+      format: 'svg',
+      name: 'a.svg',
+      manifest: { ...manifest({ integrity: 'verified', size: 'verified' }), format: 'svg', text_outlined: true },
+    }
+    jobOutputs = [svg]
+    await setup(9)
+    const toggle = () => document.body.querySelector<HTMLElement>('[data-export-svg-outline-text] [role="switch"], [data-export-svg-outline-text] button, [data-export-svg-outline-text] input')
+    if (formatBox('SVG').checked) await click(formatBox('SVG'))
+    expect(document.body.querySelector('[data-export-svg-outline-text]'), '没勾 SVG 时不该出现').toBeNull()
+    await click(formatBox('SVG'))
+    expect(document.body.querySelector('[data-export-svg-outline-text]')?.textContent).toContain('SVG 文字转为轮廓')
+    await click(button('开始导出')!)
+    expect('svg_outline_text' in exportBodies[0]).toBe(false)
+    // 没要轮廓却得到轮廓：照旧说一句
+    expect(document.body.querySelector('[data-export-result]')?.textContent).toContain('已转成路径')
+    expect(toggle(), '开关不见了').toBeTruthy()
+    await click(toggle()!)
+    expect(toggle()!.getAttribute('aria-checked')).toBe('true')
+    await click(document.body.querySelector<HTMLButtonElement>('[data-export-again]')!)
+    expect(exportBodies.length).toBe(2)
+    expect(exportBodies[1].svg_outline_text).toBe(true)
+    expect(exportBodies[1].formats).toContain('svg')
+    expect(document.body.querySelector('[data-export-result]')?.textContent).not.toContain('已转成路径')
+  })
+
   it('SVG 文字仍是文字（text_outlined 为 false / 缺席）：回执里没有那一句', async () => {
     jobWarnings = ['预览与画布略有出入']
     jobOutputs = [{ ...output(manifest({ integrity: 'verified', size: 'verified' })), format: 'svg', name: 'a.svg' }]
@@ -3855,6 +3887,20 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     await batchDone()
     // 再次导出走批：汇总是新的一批（2 件），而不是两批叠加
     expect(useExportStore.getState().batch!.aggregate!.outputs).toHaveLength(2)
+  })
+
+  it('文字转轮廓：合并 PDF 的纯 PDF 作业不拖累整批汇总的轮廓判断', () => {
+    const svgOut = { format: 'svg', name: 'a.svg' }
+    const agg = aggregateBatch({
+      results: [
+        { job_id: 'a', status: 'done', outputs: [svgOut], warnings: [], conflicts: [], request: { svg_outline_text: true } } as never,
+        { job_id: 'm', status: 'done', outputs: [{ format: 'pdf', name: 'all.pdf' }], warnings: [], conflicts: [], request: {} } as never,
+      ],
+      resultNames: ['Fig1', 'all'],
+      failedStarts: [],
+      cancelRequested: false,
+    })
+    expect(agg.request?.svg_outline_text).toBe(true)
   })
 
   it('QA-WIN-24：没有任何错误详情的失败行不露出 {{error}} 占位符', () => {

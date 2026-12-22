@@ -2,7 +2,7 @@
  * 命令面板的最终命令集（ADR 0041 §3）：id 稳定、不重复注册、每条都有中英文文案
  * 与关键词、项目命令只在项目打开时出现、动作复用真实 helper。
  */
-import { act } from 'react'
+import { act, Profiler } from 'react'
 import { keyOf } from '@/lib/keymap'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,11 +43,12 @@ Element.prototype.scrollIntoView = vi.fn()
 let root: Root | null = null
 let host: HTMLDivElement | null = null
 
-function mount() {
+function mount(onRender?: () => void) {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root!.render(<CommandPalette />))
+  const palette = <CommandPalette />
+  act(() => root!.render(onRender ? <Profiler id="palette" onRender={onRender}>{palette}</Profiler> : palette))
 }
 
 const labels = () =>
@@ -103,6 +104,33 @@ describe('命令集', () => {
     expect(seen).toContain('显示项目接入状态')
     expect(seen).toContain('重新显示操作提示')
     expect(seen).toContain('快捷键帮助')
+  })
+
+  it('收起时拖动不重排命令，重新打开时仍按当前对象的可见性列出命令', async () => {
+    const panel: PanelObject = {
+      id: 'panel', type: 'panel', fileId: 'Fig1.pdf', fileKind: 'pdf', nativeW: 80, nativeH: 60,
+      overrides: [], x: 10, y: 10, w: 40, h: 30,
+    }
+    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_palette_idle')
+    useDocumentStore.getState().silent((d) => { d.objects.push(panel) })
+    useSelectionStore.setState({ ids: [panel.id] })
+    try {
+      usePalette.setState({ open: false })
+      const rendered = vi.fn()
+      mount(rendered)
+      expect(rendered).toHaveBeenCalled()
+      rendered.mockClear()
+      act(() => useDocumentStore.getState().silent((d) => { d.objects[0].x += 1 }))
+      expect(rendered).not.toHaveBeenCalled()
+      act(() => useDocumentStore.getState().silent((d) => { d.objects[0].hidden = true }))
+      await act(async () => usePalette.setState({ open: true }))
+      expect(document.querySelector('[data-cmd-id="refresh-project"]')).not.toBeNull()
+      expect(document.querySelector('[data-cmd-id="zoom-selection"]')).toBeNull()
+      act(() => useDocumentStore.getState().silent((d) => { d.objects[0].hidden = false }))
+      expect(document.querySelector('[data-cmd-id="zoom-selection"]')).not.toBeNull()
+    } finally {
+      act(() => useSelectionStore.setState({ ids: [] }))
+    }
   })
 
   // Codex #833：可用判据与动作同一个——选中的全隐藏了，「缩放到选中」不出现（隐藏不清选区，只看 ids 长度会留一条空转命令）

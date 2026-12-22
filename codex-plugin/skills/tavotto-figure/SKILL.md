@@ -48,6 +48,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
 | 画机理示意图 | `references/mechanism-diagram.md` |
 | 给了参考图、要照着画 | `references/reference-replicate.md` |
 | 「看看能改进什么」「按你的建议改」 | `references/suggest-todos.md`（`tavotto_suggest_plan`） |
+| 位图库 / R / MATLAB 图转换 | `references/convert-to-editable.md` |
 
 普通画图任务只读前一行；故障与交接文档**用到才读**。
 

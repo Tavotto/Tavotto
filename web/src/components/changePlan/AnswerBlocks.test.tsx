@@ -2,11 +2,15 @@
  * 提问回答的结构块（ADR 0245）：每种主体都把后端给的每一段文字画出来；可点的东西只把一句话交给 `onSay`；
  * 不是最新一轮（`interactive` 为假）照样显示、点了不发；整段至多一颗实心主按钮。
  */
+import { t } from '@/i18n'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChangePlanAnswer } from '@/lib/api'
 import { requireOne } from '@/test/requireOne'
+import { useInteractionStore } from '@/store/interactionStore'
+import { useUiStore } from '@/store/uiStore'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { AnswerBlocks } from './AnswerBlocks'
 
 let host: HTMLDivElement
@@ -21,8 +25,8 @@ afterEach(() => {
   host.remove()
 })
 
-const render = (answer: ChangePlanAnswer, onSay = vi.fn(), interactive = true) => {
-  act(() => root.render(<AnswerBlocks answer={answer} onSay={onSay} interactive={interactive} />))
+const render = (answer: ChangePlanAnswer, onSay = vi.fn(), interactive = true, panelId?: string) => {
+  act(() => root.render(<TooltipProvider><AnswerBlocks answer={answer} onSay={onSay} interactive={interactive} panelId={panelId} /></TooltipProvider>))
   return onSay
 }
 const click = (el: Element) => act(() => (el as HTMLElement).click())
@@ -73,6 +77,65 @@ it('options and palettes: a row click says its sentence; palette colors come fro
   })
   click(host.querySelectorAll('[data-answer-option]')[1])
   expect(onSay2).toHaveBeenCalledWith('把图例移到图外右侧')
+})
+
+it('colormaps (phase 2): each row draws the gradient from the shipped cmap table and says the colormap name', () => {
+  const onSay = render({
+    lead: '数据以 0 为中心，用发散色带。',
+    main: { kind: 'colormaps', items: [{ id: 'RdBu_r', family: 'diverging', why: '正负对称', recommended: true }, { id: 'viridis', family: 'sequential', why: '连续数值' }] },
+  })
+  const rows = host.querySelectorAll<HTMLElement>('[data-answer-option]')
+  expect(rows).toHaveLength(2)
+  expect(host.textContent).toContain('正负对称')
+  expect(rows[0].querySelector<HTMLElement>('[style*="linear-gradient"]')).not.toBeNull()
+  click(rows[1])
+  expect(onSay).toHaveBeenCalledWith(t('changePlan.answer.useColormap', { ns: 'ai', name: 'viridis' }))
+})
+
+it('point (phase 2): hovering a row with a gid draws the canvas hover box only while that panel is in element edit', () => {
+  useUiStore.setState({ elementPanelId: 'p1' })
+  useInteractionStore.setState({ hoverGid: null })
+  render(
+    {
+      lead: '两处要改。',
+      main: { kind: 'checks', items: [{ label: '图例', value: '压住数据', status: 'warn', gid: 'legend0' }, { label: '刻度', value: '6 pt', status: 'warn' }] },
+    },
+    vi.fn(),
+    true,
+    'p1',
+  )
+  const rows = host.querySelectorAll<HTMLElement>('[data-answer-check]')
+  act(() => rows[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+  expect(useInteractionStore.getState().hoverGid).toBe('legend0')
+  act(() => rows[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
+  expect(useInteractionStore.getState().hoverGid).toBeNull()
+  expect(rows[1].hasAttribute('data-answer-point')).toBe(false)
+  // 键盘用户也能指：有 gid 的行可 Tab 聚焦，没有的不占 Tab 位
+  expect(rows[0].tabIndex).toBe(0)
+  expect(rows[1].hasAttribute('tabindex')).toBe(false)
+  // 回答所属的图不在图内编辑：不指（别的图里同名的 gid 不该被框出来）
+  useUiStore.setState({ elementPanelId: 'p2' })
+  act(() => rows[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+  expect(useInteractionStore.getState().hoverGid).toBeNull()
+})
+
+it('tune (phase 2): the suggested value is editable and confirm sends the tuned values; true-size sample follows the value', () => {
+  const onSay = render({
+    lead: '刻度字号偏小。',
+    main: { kind: 'tune', items: [{ label: '刻度字号', unit: 'pt', from: 6, to: 7, sample: 'text' }], say: '按这些数值改' },
+  })
+  const sample = requireOne(host, '[data-answer-tune-row] [aria-hidden] span') as HTMLElement
+  expect(sample.style.fontSize).toBe('7pt')
+  click(requireOne(host, '[data-answer-submit]'))
+  expect(onSay).toHaveBeenCalledWith('按这些数值改（刻度字号：7 pt）')
+  expect(primaries()).toBe(1)
+})
+
+it('sketch (phase 2): a concept answer can carry a predrawn sketch; never with other main kinds', () => {
+  render({ lead: 'SD 看个体，SEM 看均值。', main: { kind: 'text', text: 'SEM = SD/√n。' }, sketch: 'sd-sem' })
+  expect(requireOne(host, '[data-answer-sketch]').getAttribute('data-answer-sketch')).toBe('sd-sem')
+  render({ lead: '对数轴把倍数变化拉直。', main: { kind: 'text', text: '……' }, sketch: 'linear-log' })
+  expect(requireOne(host, '[data-answer-sketch="linear-log"]').getAttribute('aria-label')).toContain(t('changePlan.answer.sketch.log', { ns: 'ai' }))
 })
 
 it('ask: confirm sends the sentence with the picked values; the only primary is the confirm', () => {

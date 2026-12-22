@@ -43,7 +43,21 @@ test('spine hover text paints above a later panel stacking context', { tag: '@fe
   const label = page.locator('[data-spine-zone-label="bottom"]')
   await expect(label).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
-  const rect = (await label.boundingBox())!
+  // The portal may replace the label while the first preview settles. Resolve
+  // and measure the currently painted node in one browser task.
+  const handle = await page.waitForFunction(() => {
+    const labels = document.querySelectorAll<HTMLElement>('[data-spine-zone-label="bottom"]')
+    if (labels.length !== 1) return null
+    const node = labels[0]!
+    if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null
+    const { x, y, width, height } = node.getBoundingClientRect()
+    if (width < 6 || height < 3 || x < 0 || y < 0 ||
+      x + width > innerWidth || y + height > innerHeight) return null
+    return { x, y, width, height }
+  }, undefined, { timeout: 5000 })
+  const rect = await handle.jsonValue()
+  await handle.dispose()
+  if (!rect) throw new Error('The visible label must have a measurable box')
   // Sample the opaque top padding, away from glyph antialiasing and rounded corners.
   const clip = { x: Math.floor(rect.x + rect.width / 2) - 3, y: Math.ceil(rect.y) + 1, width: 6, height: 1 }
   const before = await page.screenshot({ clip })

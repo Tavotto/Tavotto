@@ -78,6 +78,8 @@ import { PALETTE_PROP, barColorGroups, editableLookup, pagePtLens } from '@/lib/
 import { paletteUi } from '@/lib/paletteUi'
 import { revealPaletteSection } from '@/components/left/revealPaletteSection'
 import { canPreviewStyle } from '@/lib/svgStyle'
+import { hasActivePointerGesture } from '@/store/gestureCoordinator'
+import { useInteractionStore } from '@/store/interactionStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { renderKeyOf, useExactPanelManifest, usePanelInspectorManifest, usePanelRender } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
@@ -1575,7 +1577,7 @@ function TickPage({
     () => locateFold && setFoldOpen(`ticks:${locateFold.spec.id}`, true),
   )
   const minorFields = foldFields('minor')
-  const hasMajorMarks = self && ['direction', 'length', 'width'].some(self.has)
+  const hasMajorMarks = self && ['direction', 'length', 'width', 'mark_color'].some(self.has)
   // 小刻度：开关 + 长 / 宽在卡里（`TickMinorBlock`），方式 / 间距 / 格式是认领来的字段。
   // 引擎一条次刻度能力都没发（Z 轴）时整行不出现——计数为 0 的节不显示
   const hasMinor = (!!self && self.has('minor_visible')) || minorFields.length > 0
@@ -2267,9 +2269,12 @@ function FieldRow({
       if (takeCopyFocusSkip(element.gid)) return
       // 双击弹出的快捷编辑正开着：焦点属于弹层里的内容框，这里不抢
       if (useQuickEdit.getState().target) return
+      // 图内指针手势正在选中或拖动元素。浏览器随后会把焦点交给画布；
+      // 先聚焦并全选一次会立刻触发失焦、结束文字事务，还留下会截走复制的选区。
+      if (useInteractionStore.getState().kind === 'element' && hasActivePointerGesture()) return
       // 键盘用户正在元素树里漫游（焦点在树行上，漫游即选中）：抢过来会把
       // 方向键导航当场掐断——走到任何文字元素树就再也走不下去（issue #37）。
-      // 鼠标从画布点选时焦点不在树里，仍保留「选中即可打字」的便利。
+      // 其他入口仍保留「选中即可打字」的便利。
       const ae = document.activeElement
       if (ae instanceof HTMLElement && ae.closest('[role="tree"]')) return
       el.focus()

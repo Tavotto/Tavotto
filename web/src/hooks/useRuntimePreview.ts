@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
 import { usePreviewOwner } from './usePreviewOwner'
-import { fetchFigureSnapshotPreview, fetchRuntimePreviewForState } from '@/lib/api'
-import { figureSnapshotPreviewIdentity } from '@/lib/figureSnapshotPreview'
+import { useStoredPreview, type StoredPreview } from './useStoredPreview'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import type { FigureSnapshot } from '@/types/document'
 
@@ -17,16 +15,7 @@ import type { FigureSnapshot } from '@/types/document'
  * 取到之前 `url` 为 null（不借用另一个状态的图；调用方显示占位）。`nonce` 是重跑后的预览换代计数。
  * 失败（非 404）也回 `url: null` 且 `failed: true`，调用方可退回 GET 版（仍标近似）。
  */
-export interface RuntimePreview {
-  url: string | null
-  /** 这张图是不是按此刻 overrides 画的；`null` 表示没有图 */
-  exact: boolean | null
-  failed: boolean
-  loading: boolean
-}
-
-const IDLE: RuntimePreview = { url: null, exact: null, failed: false, loading: false }
-const LOADING: RuntimePreview = { ...IDLE, loading: true }
+export type RuntimePreview = StoredPreview
 
 export function useRuntimePreview(
   fileId: string,
@@ -36,43 +25,6 @@ export function useRuntimePreview(
   snapshot?: FigureSnapshot,
   captured?: PreviewOwner,
 ): RuntimePreview {
-  // 变体串（文件 + overrides 内容），与 `renderKeyOf` 同口径：runtime 面板没有来源驱动的 guard 后缀
   const current = usePreviewOwner()
-  const owner = captured ?? current
-  const snapshotKey = snapshot ? figureSnapshotPreviewIdentity(snapshot) : null
-  const variant = JSON.stringify([owner.key, nonce, fileId, overrides, snapshotKey])
-  const [state, setState] = useState<RuntimePreview & { key: string | null }>({ ...IDLE, key: null })
-  const urlRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!enabled) return
-    const ctrl = new AbortController()
-    const preview = snapshot
-      ? fetchFigureSnapshotPreview(fileId, overrides as unknown[], snapshot, ctrl.signal, owner.pj)
-        .then((got) => ({ blob: new Blob([got.svg], { type: 'image/svg+xml' }), exact: true }))
-      : fetchRuntimePreviewForState(fileId, overrides as unknown[], ctrl.signal, owner.pj)
-    void preview
-      .then((got) => {
-        if (ctrl.signal.aborted || !owner.still()) return
-        if (urlRef.current) URL.revokeObjectURL(urlRef.current)
-        urlRef.current = got ? URL.createObjectURL(got.blob) : null
-        setState({ ...IDLE, key: variant, url: urlRef.current, exact: got ? got.exact : null })
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted && owner.still()) setState({ ...IDLE, key: variant, failed: true })
-      })
-    return () => ctrl.abort()
-    // overrides 的内容变化由 variant 表达（数组引用每次 commit 都变）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, fileId, variant, nonce])
-
-  // 卸载时把最后一张还回去
-  useEffect(() => () => {
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
-  }, [])
-
-  // 别的状态的图不冒充当前状态：key 对不上就当还没取到
-  // 404 也会落下一条 state（没有这个状态的缓存图）。导出预览要能区别它和请求还没返回。
-  if (!enabled) return IDLE
-  return state.key === variant ? state : LOADING
+  return useStoredPreview(captured ?? current, enabled, fileId, overrides, snapshot, nonce)
 }
