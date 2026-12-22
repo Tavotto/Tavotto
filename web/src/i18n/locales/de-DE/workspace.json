@@ -2124,7 +2124,8 @@
         "network": "Der KI-Dienst ist nicht erreichbar. Versuchen Sie es später erneut.",
         "refused": "Der KI-Dienst hat diese Anfrage abgelehnt",
         "other": "Die KI konnte das Problem diesmal nicht beheben"
-      }
+      },
+      "otherPage": "Diese Reparatur wurde in einem anderen Browser gestartet. Bestätigen Sie sie dort, oder brechen Sie sie ab und starten Sie neu."
     },
     "inputs": {
       "title": "Erfasste Eingaben",
