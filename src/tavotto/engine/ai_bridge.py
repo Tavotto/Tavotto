@@ -2762,9 +2762,7 @@ def _run(
         limit_s = TIMEOUT_S + int(getattr(cand, "extras", {}).get("timeout_extra_s") or 0)
         timers: list[threading.Timer] = []
         _arm(max(0.0, limit_s - (time.time() - sess["started"])))
-        silence = _SilenceWatch(
-            sid, emit, complete, clock=_task_clock(sid)
-        )
+        silence = _SilenceWatch(sid, emit, complete, clock=_task_clock(sid))
         silence.start()
         try:
             for line in proc.stdout:
