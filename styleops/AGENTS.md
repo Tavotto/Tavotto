@@ -11,5 +11,5 @@
   `rust-toolchain.toml` 就跑 `styleops/build.sh` 再提交。ABI 改了，`src/lib.rs` 的 `ABI_VERSION` 与
   `web/src/lib/styleops/kernel.ts` 的 `STYLEOPS_ABI` 一起加一。
 - 验证：`cargo fmt --check && cargo clippy --locked --all-targets --no-deps -- -D warnings && cargo test --locked`；
-  证明 `cargo kani --harness <名>`（Kani 0.68.0），CI 在 `styleops-proofs.yml`。
+  证明 `cargo kani --no-assertion-reach-checks --exact --harness proofs::<名>`（Kani 0.68.0），CI 在 `styleops-proofs.yml`。
   本机一次只跑一条并设内存上限（单条可占数 GB，并行曾耗尽 24 GB 内存），跑不下的交给 CI。

@@ -46,4 +46,6 @@ jobs:
           cargo kani setup
       - name: 证明
         working-directory: styleops
-        run: cargo kani --harness ${{ matrix.harness }}
+        # --exact：不加就按子串匹配，never_panics 会连 next_item_never_panics 一起跑。
+        # 关掉可达性诊断：它让同一公式反复求解十几轮；断言照样逐条证明，成败判定不变
+        run: cargo kani --no-assertion-reach-checks --exact --harness proofs::${{ matrix.harness }}
