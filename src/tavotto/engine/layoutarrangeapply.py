@@ -550,6 +550,7 @@ def commit(
     pro_api: int | None = None,
     pro_caps: frozenset[str] | None = None,
     id_for: Callable[[set[str]], str] | None = None,
+    before_write: Callable[[], None] | None = None,
 ) -> dict:
     """服务端重新求解、重新核对，复述摘要对得上才写；一次写入 = 一个 `undo_token`（`layoutannotate.undo` 撤销）。
 
@@ -589,7 +590,7 @@ def commit(
     for o in final["objects"]:
         if isinstance(o, dict) and str(o.get("id", "")).startswith("t_arr"):
             o["id"] = new_id("t", taken)
-    after_rev, token = la.write_canvas(project, name, lay, final.get("id"), mutate)
+    after_rev, token = la.write_canvas(project, name, lay, final.get("id"), mutate, before_write)
     moved = [p["key"] for p in first["res"].get("panels") or []]
     return {
         "written": True,

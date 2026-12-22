@@ -3090,6 +3090,7 @@ def commit(
     echo_digest_seen: str,
     canvas_id: str | None = None,
     profile: dict | None = None,
+    before_write=None,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
     lay = la.open_layout(project, name)
@@ -3137,7 +3138,7 @@ def commit(
             else:
                 target.pop("layoutGroups", None)
 
-    after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch)
+    after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch, before_write)
     return {
         "written": True,
         "revision": after,

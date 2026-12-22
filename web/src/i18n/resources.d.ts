@@ -1645,14 +1645,14 @@ export default interface Resources {
     },
     "colorField": {
       "documentColors": "排版里的颜色",
-      "figureColors": "图内配色",
+      "figureColors": "图内颜色",
       "hex": "{{label}}：色号",
       "none": "无",
       "open": "{{label}}：选色",
-      "palette": "配色",
+      "palette": "选择配色方案",
       "picker": "{{label}}：取色盘",
       "recent": "最近使用",
-      "recommended": "推荐配色",
+      "recommended": "推荐颜色",
       "recommendedTip": "Okabe-Ito 色盲友好配色，科研图常用",
       "recommendedTipJournal": "{{journal}} 没有规定配色；这是 Okabe-Ito 色盲友好配色",
       "system": "系统取色器…"
@@ -9771,6 +9771,7 @@ export default interface Resources {
         "noFigureCopied": "这个脚本只输出了图片文件、没有画图，可以直接打开输出的图片",
         "notRegistered": "图没能登记",
         "offline": "连接断了，正在重连…",
+        "originConfirmNamed_other": "运行前请确认 {{names}} 的安装包名",
         "originConfirm_other": "有 {{count}} 个库要你确认包名",
         "originUnknown_other": "有 {{count}} 个库的来源暂时无法确定",
         "preparing": "正在安装…",
@@ -9793,7 +9794,7 @@ export default interface Resources {
         "btn": {
           "back": "返回修改",
           "confirmInstall": "确认并安装",
-          "review": "核对包名"
+          "review": "下一步"
         },
         "coverage": {
           "environment_not_checked": "这套 Python 还没检查过。",
@@ -9815,8 +9816,9 @@ export default interface Resources {
         },
         "dialog": {
           "confirmUnverified_other": "这 {{count}} 个包是你指定的，未经可信来源核实；确认后才会安装。",
-          "heading": "确认包名",
-          "names": "请确认下面的库该装哪个包，也可以改成你要的。",
+          "heading": "确认安装包名",
+          "headingConfirm": "确认安装来源",
+          "names": "请确认要安装的包名，可以修改；下一步确认后才开始安装。",
           "noDisclosure": "没能读到这些包的来源说明，所以先不安装。",
           "nothing": "现在没有需要你确认的包名。",
           "placeholder": "包名，可加版本，如 name>=1.0"
@@ -9845,6 +9847,7 @@ export default interface Resources {
         },
         "unavailable": "暂时读不到包名信息，请稍后再试。"
       },
+      "originNamesSep": "、",
       "pill": {
         "pending": "待准备",
         "pendingMany_other": "{{count}} 个绘图脚本待准备"
@@ -10295,6 +10298,8 @@ export default interface Resources {
       "editAlone": "单独编辑",
       "editAloneItem": "单独编辑这张图",
       "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
+      "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
+      "emptyDataTitle": "从左侧选择一份数据，开始绘图",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
       "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",

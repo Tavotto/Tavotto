@@ -7,7 +7,7 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 55
-改到: `tavotto_fix_to_journal`、`tavotto_make_journal_ready`、`bridge.fix_to_journal()`、`bridge.issue_fix()` / `annotate_preflight_fix()`（preflight 结果的 `fix`）
+改到: `tavotto_fix_to_journal`、`tavotto_make_journal_ready`、`bridge.issue_fix()` / `annotate_preflight_fix()`（preflight 结果的 `fix`）
 主题: Agent 一步改到期刊合规 → `fix-to-journal.md`
 必守要点: 只拼 normalize + `specfix.transaction`，不写第二份判据；整体提交或回 B0；`fix` 只在 MCP 整形层
 -->
