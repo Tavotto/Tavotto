@@ -297,7 +297,9 @@ def _submit(s: _Session, content: str) -> dict:
         s.submissions += 1
         t0 = time.monotonic()
         try:
-            atomicio.write_bytes(cand.script, raw)
+            # 目标是缓存里的候选副本，不是用户脚本（用户脚本只经 scriptlock.write_script 写；test_script_lock 按目标名字判）
+            seed = cand.script
+            atomicio.write_bytes(seed, raw)
             left = WALL_S - s.wall_used
             checker = dp.Checker(
                 cand, remaining=lambda: left - (time.monotonic() - t0), cancel=s.cancel
