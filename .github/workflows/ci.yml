@@ -2847,6 +2847,8 @@ jobs:
 
       - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
         working-directory: web
+        # 装依赖单独计时（与 posix-e2e 一致）：下载挂住时以「安装超时」红，不拖到 job 级硬杀。
+        timeout-minutes: 10
         # webkit = macOS 桌面壳（WKWebView）与 Safari 的引擎（审计 P1-03）：黄金路径与
         # 可访问性在它上面各跑一遍——只在跑 webkit project 的那一片上装（matrix.browsers）。
         #
@@ -3300,7 +3302,9 @@ jobs:
       contents: read
       actions: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 装依赖的几步各有时限（web 依赖 3 + 系统依赖 12 + 浏览器 7），测试步 35；job 级要装得下它们的最坏和，
+    # 否则硬杀发生在测试步自己超时之前，收集步骤不跑、没有日志。
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -3350,6 +3354,39 @@ jobs:
         # 不构建 = 四条 mcp-canvas 用例 ENOENT（#290 full-ci run 34014889780）。
         run: python scripts/build_mcp_widget.py
 
+      # ── 装依赖与跑测试分开计时（2026-12-22，run 51063249771：Ubuntu 源 18 kB/s，装字体包花了 21 分钟，
+      #    和测试挤在同一步的 35 分钟里，81 条全过仍判超时）。测试步里不许再装任何东西。
+      - name: 装 web 依赖
+        working-directory: web
+        timeout-minutes: 3
+        run: pnpm install --frozen-lockfile
+
+      # 系统依赖 = `--with-deps` 会装的那一组，清单由当前版本的 Playwright 现列；.deb 按 runner 镜像版本
+      # + 清单哈希缓存（push main 上由 cache-seed 种），命中时不访问 Ubuntu 镜像。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
+      - name: 装 Playwright 的浏览器
+        working-directory: web
+        timeout-minutes: 7
+        run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium
+
       - name: Playwright 黄金路径（真实界面 + python -m tavotto）
         working-directory: web
         env:
@@ -3367,11 +3404,6 @@ jobs:
         # step 级超时把挂起变成带日志的失败。
         timeout-minutes: 35
         run: |
-          pnpm install --frozen-lockfile
-          # `--with-deps` 自己跑 apt-get update，不经 install_tauri_linux_deps.sh 的换镜像；
-          # 先挑一个此刻连得上的 Ubuntu 镜像（azure 通就什么都不改）。
-          ../scripts/ci/apt_use_reachable_mirror.sh
-          pnpm exec playwright install --with-deps chromium
           # 先让 Playwright 报出本 shard 的预期用例，再真正执行；
           # 注册表校验以计划的身份集合为主语，不许因为没有执行就悄悄漏报。
           # 防止 config 的 TAVOTTO_E2E_JSON 把 --list 的 JSON 输到真实运行报告路径。
@@ -3763,6 +3795,31 @@ jobs:
         if: matrix.pnpm == true
         working-directory: web
         run: pnpm install --frozen-lockfile
+
+      # ── Playwright 系统依赖的 .deb（第一类）。与 posix-e2e 同一组命令与同一把键，只有 `if:` 不同
+      #    （看护：tests/test_merge_queue_workflows.py::TestPosixE2EInstall）。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
 
       # ── rust-cache（第二类：编译缓存）。shared-key / workspaces 与消费者逐字相同（上表）。
       - uses: dtolnay/rust-toolchain@stable
