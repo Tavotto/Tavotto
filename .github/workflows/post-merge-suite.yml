@@ -1,0 +1,1614 @@
+name: Post-merge suite
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 合入后全套检查（ADR 0251；规则全文 docs/rules/ci/post-merge-suite.md）。
+#
+# **本文件是生成的**：头部（这一段与 `plan`）来自 scripts/ci/post_merge_suite_head.yml，
+# 其余 15 个 job 是 ci.yml 里同名 job 的块原文，由 `python scripts/ci/post_merge_suite.py --write`
+# 重新生成。手改这里没有用——tests/test_post_merge_suite.py 会重新生成一遍逐字比对。
+#
+# 它做什么：定时对 main 的最新提交把合并组今天跑的全套检查（含 macOS 后端 8 片、backend-fast
+# 三个 Python 版本）再完整跑一遍，作为「合并组减量」的保险。它**不替代**任何现有检查，
+# 也不碰合并队列的设置；谁来判输赢、红了怎么办，全在 post-merge-judge.yml（定时读运行记录，
+# 不用 workflow_run：那个事件不在本仓库批准的事件闭集里）。
+#
+# 同时最多一轮、不取消跑到一半的：concurrency 组固定、cancel-in-progress 恒为 false。
+# 只信 main：手动派发到别的分支一律不跑任何镜像 job（`github.ref == 'refs/heads/main'`）。
+# 不执行 PR 带来的内容：触发只有 schedule / workflow_dispatch，检出的就是 main 的最新提交。
+# ═══════════════════════════════════════════════════════════════════════════
+
+on:
+  schedule:
+    # 每 3 小时一次（第 17 分钟，避开整点排队高峰）。一轮约 2 小时、同时最多 5 台 macOS；
+    # 算法见 docs/rules/ci/post-merge-suite.md。
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "即使这个提交已有结论、或合并队列很忙，也照跑（发版前核验用）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: post-merge-suite
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      run: ${{ steps.plan.outputs.run || steps.off_main.outputs.run }}
+      reason: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
+      sha: ${{ steps.plan.outputs.sha }}
+      base_sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: off_main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "reason=not-main" >> "$GITHUB_OUTPUT"
+      - id: plan
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          python3 -I scripts/ci/post_merge_gh.py plan \
+            --sha "$GITHUB_SHA" --force "${FORCE:-false}" --github-output "$GITHUB_OUTPUT"
+      # 判定器靠这一步的结论认出「plan 有意决定不跑」：success = 有意跳过；skipped = 要跑。
+      # 名字是判定器与测试共同钉住的合同（post_merge_verdict.SKIP_MARKER_STEP）。
+      - name: post-merge skip marker
+        if: steps.plan.outputs.run == 'false' || steps.off_main.outputs.run == 'false'
+        env:
+          REASON: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
+        run: echo "post-merge suite skipped：$REASON"
+
+  python-lint:
+    name: Python quality (Ruff)
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装 Ruff（版本取自 pyproject 的 dev extra，单一出处）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          set -euo pipefail
+          SPEC=$(python -c "
+          import pathlib, tomllib
+          d = tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))
+          got = [s for s in d['project']['optional-dependencies']['dev']
+                 if s.replace('_', '-').lower().startswith('ruff')]
+          if len(got) != 1:
+              raise SystemExit(f'dev extra 里应当恰好有一条 ruff 约束，实际：{got}')
+          print(got[0])
+          ")
+          echo "ruff spec（来自 pyproject）：$SPEC"
+          python -m pip install "$SPEC"
+          ruff --version
+      - name: Ruff check
+        run: ruff check --output-format github .
+      - name: Ruff format --check
+        if: always()
+        run: ruff format --check .
+
+      - name: 校验 .git-blame-ignore-revs 里的每个 SHA 真的存在
+        if: always()
+        run: |
+          set -euo pipefail
+          n=0
+          while read -r sha; do
+            n=$((n + 1))
+            git fetch --quiet --depth=1 origin "$sha" || {
+              echo "::error::.git-blame-ignore-revs 里的 $sha 在本仓库不存在（合并队列强制 SQUASH，多半是忘了换成 squash 之后的 SHA）"
+              exit 1
+            }
+            git cat-file -e "${sha}^{commit}" || {
+              echo "::error::$sha 存在但不是一个 commit"
+              exit 1
+            }
+            echo "  ok $sha"
+          done < <(grep -vE '^[[:space:]]*(#|$)' .git-blame-ignore-revs)
+          # 一条都没解析出来时必须红：否则文件被清空 / 格式变了，这一步会变成
+          # 一个永远绿的空循环——正是本仓库反复吃过亏的那种空门禁。
+          if [ "$n" -eq 0 ]; then
+            echo "::error::.git-blame-ignore-revs 里一条 SHA 都没解析出来——文件空了还是格式变了？"
+            exit 1
+          fi
+          echo "校验通过：$n 条"
+
+  invariants:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装依赖（科学栈按锁文件钉版本）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,ci]"
+          # shellcheck disable=SC2046
+          pip install $(python scripts/ci/runtime_pins.py)
+          python -c "import matplotlib;print('matplotlib', matplotlib.__version__)"
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: 结构性不变式
+        run: |
+          set -uo pipefail
+          pids=()
+          for g in a b c; do
+            if [ "$g" = c ]; then
+              sel="not slow"
+              files="tests/test_invariants_engine.py tests/test_docs_references.py tests/test_artist_families.py tests/test_artist_census_tool.py tests/test_patchspec.py tests/test_preflight.py"
+            else
+              sel="not slow and not invariant_rest"
+              files="tests/test_invariants_engine.py"
+            fi
+            # shellcheck disable=SC2086
+            TAVOTTO_INVARIANT_GROUP="$g" python -m pytest -q -p no:cacheprovider -m "$sel" \
+              --basetemp="$RUNNER_TEMP/invariants-$g" $files > "$RUNNER_TEMP/invariants-$g.log" 2>&1 &
+            pids+=("$!")
+          done
+          fail=0
+          i=0
+          for g in a b c; do
+            pid="${pids[$i]}"
+            i=$((i + 1))
+            if wait "$pid"; then rc=0; else rc=$?; fail=1; fi
+            echo "::group::不变式 ${g} 组（rc=${rc}）"
+            cat "$RUNNER_TEMP/invariants-$g.log"
+            echo "::endgroup::"
+            [ "$rc" -eq 0 ] || echo "::error::不变式 ${g} 组失败（rc=${rc}），日志在上面的 ${g} 组里"
+          done
+          exit "$fail"
+      - name: 不变式探针（人看的那份）
+        if: always()
+        run: python tests/support/engine_invariant_probe.py --pretty
+      - name: 首开 / 输出 harness（U01：预期实例集合 → enforced 用例经真实 HTTP 入口）
+        env:
+          TAVOTTO_FOUNDATION_RESULTS: ${{ runner.temp }}/foundation/results
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/foundation"
+          python tests/support/foundation_harness.py expected --lane pr \
+            --out "$RUNNER_TEMP/foundation/expected.json"
+          python -m pytest -q -rs \
+            tests/test_foundation_harness.py \
+            tests/test_foundation_first_open.py \
+            tests/test_foundation_dependencies.py \
+            tests/test_foundation_private_python.py \
+            tests/test_foundation_join.py \
+            tests/test_foundation_cutover.py \
+            tests/test_foundation_script_first_run.py \
+            tests/test_execution_receipt.py \
+            tests/test_preparation_api.py \
+            tests/test_worker_runtime_report.py
+      - name: 首开 / 输出 harness 合同校验（预期实例集合 == 已提交有效结果集合）
+        if: always()
+        run: |
+          set -euo pipefail
+          python tests/support/foundation_harness.py validate \
+            --expected "$RUNNER_TEMP/foundation/expected.json" \
+            --results "$RUNNER_TEMP/foundation/results" \
+            --report-dir "$RUNNER_TEMP/foundation/report"
+      - name: 首开 / 输出 harness 证据（JSON + JUnit + 摘要，只作证据不作判定输入）
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: foundation-harness-pr-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/foundation/expected.json
+            ${{ runner.temp }}/foundation/results
+            ${{ runner.temp }}/foundation/report
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: 校验启动、渲染与保存协议的有限状态模型
+        id: protocol-models
+        env:
+          PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
+            "$jar" "$RUNNER_TEMP/tavotto-models"
+      - name: 上传协议检查证据与反例
+        if: always() && steps.protocol-models.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tavotto-models/
+          retention-days: 7
+          if-no-files-found: warn
+
+  backend-fast:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13", "3.14"]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: CLA service contract tests (isolated)
+        if: matrix.python == '3.13' && matrix.shard == 1
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLA_TEST_ENV="$RUNNER_TEMP/cla-service-tests"
+          python -m venv "$CLA_TEST_ENV"
+          "$CLA_TEST_ENV/bin/python" -m pip --isolated install \
+            --index-url https://pypi.org/simple --only-binary=:all: \
+            -r services/cla/requirements-core.txt
+          "$CLA_TEST_ENV/bin/python" services/cla/tests/run_ci.py
+      - name: 安装依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --only-binary=matplotlib matplotlib
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: pytest
+        timeout-minutes: 53
+        env:
+          TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: "3000"
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
+        run: >-
+          python -m pytest --shard=${{ matrix.shard }}/12
+          --shard-manifest="${{ runner.temp }}/shard-manifest.json"
+          --junitxml "${{ runner.temp }}/junit.xml"
+          --durations=50 -rs
+      - name: 分片证据
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: pytest-backend-fast-ubuntu-latest-${{ matrix.python }}-shard${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/shard-manifest.json
+            ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  backend-platforms:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    name: backend-platforms (${{ matrix.os }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --only-binary=matplotlib matplotlib
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: pytest
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
+        env:
+          TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
+        run: >-
+          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 8 || 16 }}
+          --shard-manifest="${{ runner.temp }}/shard-manifest.json"
+          --junitxml "${{ runner.temp }}/junit.xml"
+          --durations=50 -rs -vv
+      - name: 分片证据
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: pytest-backend-platforms-${{ matrix.os }}-3.13-shard${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/shard-manifest.json
+            ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  backend-platforms-macos:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, desktop-shell, package, macos-app-smoke]
+    name: backend-platforms (${{ matrix.os }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        os: [macos-latest]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --only-binary=matplotlib matplotlib
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: pytest
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
+        env:
+          TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
+        run: >-
+          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 8 || 16 }}
+          --shard-manifest="${{ runner.temp }}/shard-manifest.json"
+          --junitxml "${{ runner.temp }}/junit.xml"
+          --durations=50 -rs -vv
+      - name: 分片证据
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: pytest-backend-platforms-${{ matrix.os }}-3.13-shard${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/shard-manifest.json
+            ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  compat-smoke:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    timeout-minutes: 20  # 实测 2.4 分钟；没有上限的 job 会堵死合并队列
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装依赖（科学栈按锁文件钉版本）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,ci]"
+          # shellcheck disable=SC2046
+          pip install $(python scripts/ci/runtime_pins.py --include-corpus)
+          python -c "import matplotlib;print('matplotlib', matplotlib.__version__)"
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: CompatBench smoke
+        run: |
+          python scripts/ci/compat_matrix.py --smoke --no-fidelity \
+            --gate pr --out "$RUNNER_TEMP/compat"
+      - name: 断言双曲线热渲染与导出（P95 只记录）
+        timeout-minutes: 6
+        env:
+          TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          cp -R examples/figures "$RUNNER_TEMP/pr-figures"
+          worker=$(command -v python)
+          TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
+            --figures "$RUNNER_TEMP/pr-figures"
+          test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
+      - name: 上传渲染采样记录
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-render/reports/benchmark.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: 失败诊断
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: compat-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/compat/**
+          retention-days: 7
+          if-no-files-found: warn
+
+  frontend:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 第三方许可证门禁（copyleft 只许在登记处）
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/license-venv"
+          "$RUNNER_TEMP/license-venv/bin/python" -m pip install --quiet -r requirements.txt
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --selftest
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --check
+      - run: pnpm lint
+      - run: pnpm i18n:check
+      - name: 功能登记表：登记的 e2e 在、没被跳过、无孤儿标签
+        working-directory: ${{ github.workspace }}
+        run: |
+          node web/scripts/e2e-skip-scan.mjs --self-test
+          python3 scripts/ci/feature_registry.py check
+      - name: 功能登记表：条目不许消失，下线要带「feature:removal」标签
+        working-directory: ${{ github.workspace }}
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          LABELS: 'null'
+        run: python3 scripts/ci/feature_registry.py transitions --base "$BASE_SHA" --labels "$LABELS"
+      - run: pnpm build
+      - name: 发行生成物不许进索引
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/ci/check_generated_untracked.py
+      - name: 构建 MCP 画布（真 vite，写到临时位置）
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/build_mcp_widget.py --out "$RUNNER_TEMP/plugin/canvas.html" --json
+      - name: 组装并验证完整插件候选
+        working-directory: ${{ github.workspace }}
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          STAGE="$RUNNER_TEMP/plugin/stage"
+          ZIP="$RUNNER_TEMP/plugin/codex-plugin-candidate.zip"
+          python3 scripts/plugin_stage.py stage --widget "$RUNNER_TEMP/plugin/canvas.html" \
+            --out "$STAGE" --source-sha "$SHA" \
+            --audit "event=$EVENT" --audit "run_id=$RUN_ID" --audit "kind=candidate"
+          python3 scripts/plugin_stage.py verify "$STAGE" --source-sha "$SHA"
+          python3 scripts/plugin_stage.py archive --stage "$STAGE" --out "$ZIP"
+          # 归档再验一次：dotfiles / 模式 / 字节都要在 zip 里活着走一遍
+          python3 scripts/plugin_stage.py verify "$ZIP" --source-sha "$SHA" \
+            --content-digest "$(python3 scripts/plugin_stage.py digest "$STAGE")" --json
+          cp "$STAGE/plugin-build.json" "$RUNNER_TEMP/plugin/plugin-build.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: codex-plugin-candidate
+          path: |
+            ${{ runner.temp }}/plugin/codex-plugin-candidate.zip
+            ${{ runner.temp }}/plugin/plugin-build.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: 浏览器 playground 构建
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/build_browser_playground.py
+
+  frontend-test:
+    name: frontend-test (${{ matrix.shard }}/4)
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Run pnpm test (shard ${{ matrix.shard }}/4)
+        timeout-minutes: 10
+        run: pnpm test --shard=${{ matrix.shard }}/4
+
+  plugin-candidate:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装引擎（server 要在 engine 模式下才声明画布资源）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --only-binary=matplotlib matplotlib
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: codex-plugin-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: 解包并验证候选（脱离源码树；真起 server 读资源）
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          C="$RUNNER_TEMP/candidate"
+          test -f "$C/codex-plugin-candidate.zip" && test -f "$C/plugin-build.json"
+          DIGEST="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['content_digest'])" "$C/plugin-build.json")"
+          PLUGIN="$(python3 scripts/plugin_stage.py unpack "$C/codex-plugin-candidate.zip" --out "$C/unpacked")"
+          python3 scripts/plugin_stage.py verify "$PLUGIN" --source-sha "$SHA" --content-digest "$DIGEST" --serve "$(command -v python)"
+          echo "TAVOTTO_PLUGIN_CANDIDATE=$PLUGIN" >> "$GITHUB_ENV"
+      - name: 依赖真实插件的用例（在这里必须执行，不许 skip）
+        env:
+          TAVOTTO_MCP_WIDGET: ${{ env.TAVOTTO_PLUGIN_CANDIDATE }}/mcp/widget/canvas.html
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rA tests/test_plugin_candidate.py 2>&1 | tee "$RUNNER_TEMP/candidate-pytest.log"
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -qE "^SKIPPED" "$RUNNER_TEMP/candidate-pytest.log"; then
+            echo "::error::候选验证用例里有 skip——有真实产物时它们必须执行"
+            exit 1
+          fi
+          python -m pytest -q -rs tests/test_mcp_stdio.py tests/test_mcp_server.py -k "widget or canvas" \
+            2>&1 | tee "$RUNNER_TEMP/widget-pytest.log"
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -qE "^SKIPPED.*(画布|widget|canvas)" "$RUNNER_TEMP/widget-pytest.log"; then
+            echo "::error::画布用例在有真产物的 job 上 skip 了——它们在这里必须执行"
+            exit 1
+          fi
+          {
+            echo "### 完整插件候选"
+            echo ""
+            echo "- 插件目录：\`$TAVOTTO_PLUGIN_CANDIDATE\`"
+            echo "- pytest（候选）：$(tail -1 "$RUNNER_TEMP/candidate-pytest.log")"
+            echo "- pytest（画布用例）：$(tail -1 "$RUNNER_TEMP/widget-pytest.log")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 核心验收：两个独立前端分支组合后真构建、真起 server
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs tests/test_independent_frontend_prs.py 2>&1 | tee "$RUNNER_TEMP/acceptance.log"
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -qE "^SKIPPED" "$RUNNER_TEMP/acceptance.log"; then
+            echo "::error::核心验收在有 Node 的 job 上 skip 了——它在这里必须执行"
+            exit 1
+          fi
+          echo "- 核心验收：$(tail -1 "$RUNNER_TEMP/acceptance.log")" >> "$GITHUB_STEP_SUMMARY"
+
+  workerd:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    timeout-minutes: 25  # 实测 1.2 分钟（cargo 三件 0.3 + 装科学栈 + 12 条 workerd 等价用例 0.9，#409 首跑）；没有上限的 job 会堵死合并队列
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: workerd
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: workerd
+          shared-key: workerd
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 校验 workerd 三路等价（对着刚建的二进制跑 12 条）
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 10
+        env:
+          PIP_DEFAULT_TIMEOUT: "20"
+          PIP_RETRIES: "3"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          # shellcheck disable=SC2046
+          pip install $(python scripts/ci/runtime_pins.py)
+          # 批准字体（U10）：等价性矩阵里的导出经 RenderCore，没字体就 fonts_dir_missing
+          python scripts/fetch_fonts.py && python scripts/fetch_fonts.py --check
+          test -x workerd/target/debug/tavotto-workerd
+          rm -f workerd/target/release/tavotto-workerd
+          python - <<'PY'
+          import os, sys
+          from tavotto.engine.workerd_client import find_workerd
+          found = find_workerd()
+          want = "workerd/target/debug/tavotto-workerd"
+          if not found or not os.path.samefile(found, want):
+              sys.exit(f"find_workerd() -> {found!r}，不是刚建的 {want}")
+          PY
+          python -m pytest tests/test_equivalence_matrix.py tests/test_worker_roundtrip.py \
+            tests/test_engine_files_incomplete.py tests/test_chart_process.py \
+            -k workerd -p no:cacheprovider -q -rs --junitxml "${{ runner.temp }}/workerd-pytest.xml"
+          python - <<'PY'
+          import xml.etree.ElementTree as ET, os, sys
+          root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "workerd-pytest.xml")).getroot()
+          cases = list(root.iter("testcase"))
+          ran = [c for c in cases if c.find("skipped") is None]
+          assert ran, "workerd 那批用例一条都没真跑（全 skip）——产物没被认出来，这一步就成了空转"
+          ran_961 = [c for c in ran if "engine_files_incomplete" in c.get("classname", "")]
+          assert ran_961, "#961 的 workerd 启动期缺件用例没真跑"
+          charts = [c for c in cases if c.get("classname", "").split(".")[-1] == "test_chart_process"]
+          if not charts or any(c.find("skipped") is not None for c in charts):
+              sys.exit("workerd 图表恢复、取消和重试边界用例缺失或跳过")
+          print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
+          PY
+
+  vecops:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    timeout-minutes: 15  # 本地实测：fmt + clippy + 6 条用例 ~20 s，release 编 wasm ~12 s（冷编依赖另算 ~30 s）
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: vecops
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --no-deps -- -D warnings
+      - run: cargo test --locked
+      - name: 校验 vecops.wasm 与源码逐字节一致
+        run: ./build.sh --check
+
+  desktop-shell:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: src-tauri
+          shared-key: desktop-shell
+      - name: 装 Tauri 在 Linux 上的系统依赖：识别 runner 镜像
+        if: runner.os == 'Linux'
+        run: echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+      - name: 缓存 Tauri 系统依赖的 .deb 下载
+        if: runner.os == 'Linux'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tauri-apt-debs/*.deb
+          key: tauri-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ hashFiles('scripts/ci/tauri-linux-apt-packages.txt') }}
+          restore-keys: tauri-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: tauri-apt-cache
+      - name: 装 Tauri 在 Linux 上的系统依赖
+        if: runner.os == 'Linux'
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.tauri-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/tauri-apt-debs"
+      - name: 摆一个空的 sidecar 产物目录
+        shell: bash
+        run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        shell: bash
+        run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
+      - working-directory: src-tauri
+        run: cargo fmt --check
+      - working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - working-directory: src-tauri
+        run: cargo test
+
+  package:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,  python: "3.13" }
+          - { os: ubuntu-24.04,  python: "3.14" }
+          - { os: macos-latest,   python: "3.13" }
+          - { os: macos-26-intel, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22 }
+      - name: 构建前端进包
+        run: python scripts/build_frontend.py
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: 打 wheel
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: 退役扫描（wheel）
+        shell: bash
+        run: python scripts/ci/retirement_scan.py --skip source,deps,block --wheel dist/*.whl
+      - name: 装进干净环境并冒烟
+        shell: bash
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          VENV="${{ runner.temp }}/smoke-venv"
+          python -m venv "$VENV"
+          BIN="$VENV/bin"; [ -d "$BIN" ] || BIN="$VENV/Scripts"
+          "$BIN/python" -m pip install --quiet dist/*.whl
+          "$BIN/python" -c "import tavotto; print('version', tavotto.__version__)"
+          "$BIN/python" -c "
+          from pathlib import Path
+          import tavotto
+          web = Path(tavotto.__file__).parent / 'web' / 'index.html'
+          assert web.is_file(), 'wheel 里没有前端构建产物'
+          print('frontend ok')
+          "
+          "$BIN/python" -c "
+          from tavotto.engine import pool
+          assert pool.WORKER_PY.is_file(), 'wheel 里没有 worker.py'
+          print('worker ok')
+          "
+          "$BIN/python" -c "
+          from tavotto.engine import tutorial
+          problems = tutorial.validate_tutorial_resources()
+          assert not problems, 'wheel 里的教程资源不完整: ' + '; '.join(problems)
+          assert 'site-packages' in str(tutorial.resource_root()), tutorial.resource_root()
+          print('tutorial ok', tutorial.resource_root())
+          "
+      - name: 起服务并请求首页
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          VENV="${{ runner.temp }}/smoke-venv"
+          BIN="$VENV/bin"; [ -d "$BIN" ] || BIN="$VENV/Scripts"
+          python scripts/ci/package_smoke.py --python "$BIN/python" \
+            --workdir "${{ runner.temp }}/smoke-run" --timeout 120
+      - name: 校验产物里的教程资源（test_tutorial 的 wheel / sdist / 装开的 wheel 三条）
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PIP_DEFAULT_TIMEOUT: "20"
+          PIP_RETRIES: "3"
+          TAVOTTO_DIST_DIR: dist
+        run: |
+          VENV="${{ runner.temp }}/smoke-venv"
+          BIN="$VENV/bin"; [ -d "$BIN" ] || BIN="$VENV/Scripts"
+          "$BIN/python" -m pip install --quiet "pytest>=8"
+          "$BIN/python" -m pytest tests/test_tutorial.py -k "wheel or sdist or installed_wheel" \
+            -p no:cacheprovider -q -rs
+          # wheel 自带 `tavotto_mcp`（用户 2026-11-11）：产物里只有这一个插件包，且干净 venv 里
+          # `tavotto mcp` 真能握手 + 列工具、stdout 首帧前零字节（那条用例自己再建一个 venv 装这份 wheel）
+          "$BIN/python" -m pytest tests/test_desktop_mcp_serve.py -k "wheel or sdist" \
+            -p no:cacheprovider -q -rs
+      - name: 上传冒烟日志（失败时）
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: package-smoke-logs-${{ matrix.os }}-${{ matrix.python }}
+          path: |
+            ${{ runner.temp }}/smoke-run/result.json
+            ${{ runner.temp }}/smoke-run/attempt-*/server.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  windows-exe-smoke:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, frontend]
+    name: windows-exe-smoke (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/4", others: "--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
+          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
+          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
+          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=webkit|--project=chromium-en" }
+          - { shard: 5, browsers: "webkit",   projects: "--project=webkit",               others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=chromium-en" }
+          - { shard: 6, browsers: "chromium", projects: "--project=chromium-en",          others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit" }
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 构建前端进包
+        run: python scripts/build_frontend.py
+
+      - name: 构建画布产物（e2e 与进包共用）
+        run: python scripts/build_mcp_widget.py
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: workerd
+          shared-key: workerd-release
+      - name: 构建 Rust supervisor（tavotto-workerd）
+        run: cargo build --release --manifest-path workerd/Cargo.toml
+
+      - name: 缓存 CPython 归档下载
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/runtime-cache
+          key: cpython-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/runtime-lock.json') }}
+
+      - name: 构建内置渲染 runtime
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: python scripts/build_worker_runtime.py --clean
+
+      - name: 装打包依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install -r requirements.txt
+
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: PyInstaller（内置 runtime 必须进包）
+        env:
+          TAVOTTO_REQUIRE_RUNTIME: "1"
+          TAVOTTO_BUILD_CHANNEL: acceptance
+        run: pyinstaller packaging/tavotto.spec --noconfirm
+
+      - name: 校验：内置 runtime 原样进包（逐字节）
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          import sys
+          sys.path.insert(0, "scripts")
+          from build_worker_runtime import diff_collected_runtime, runtime_source_dir
+          bad = diff_collected_runtime(runtime_source_dir("."), "dist/Tavotto/_internal/runtime")
+          if bad:
+              print(f"::error::打包后的内置 runtime 被改动 {len(bad)} 处：" + "；".join(bad[:10]))
+              sys.exit(1)
+          print("内置 runtime 与 runtime/ 逐字节一致")
+          PY
+
+      - name: 退役扫描（冻结产物）
+        shell: bash
+        run: python scripts/ci/retirement_scan.py --skip source,deps,block --dist dist/Tavotto
+
+      - name: 断言产物里真有 workerd
+        run: |
+          $bin = "dist\Tavotto\_internal\tavotto-workerd.exe"
+          if (-not (Test-Path $bin)) {
+            throw "产物里没有 $bin——渲染会静默回退到 Python 池（功能全在、只是慢）"
+          }
+          "{0:N0} KiB" -f ((Get-Item $bin).Length / 1KB)
+
+      - name: 断言产物里有 console 版 CLI，并且它真能当命令行用
+        run: |
+          $cli = "dist\Tavotto\tavotto-cli.exe"
+          if (-not (Test-Path $cli)) {
+            throw "产物里没有 $cli——只装桌面版的用户那里 Codex 插件会报「没找到 Tavotto」"
+          }
+          # GUI 版 Tavotto.exe 拿不到 stdout（输出会被改道进 app.log），
+          # console 版必须**真的**把那行 JSON 交到管道里来。
+          $env:TAVOTTO_CONFIG_DIR = "$env:RUNNER_TEMP\cli-cfg"
+          $env:TAVOTTO_DATA_DIR   = "$env:RUNNER_TEMP\cli-data"
+          $out = & $cli doctor --json
+          if ($LASTEXITCODE -ne 0) { throw "tavotto-cli doctor 失败（$LASTEXITCODE）: $out" }
+          $j = $out | Select-Object -Last 1 | ConvertFrom-Json
+          if (-not $j.ok) { throw "doctor 报了问题: $out" }
+          if (-not $j.frozen) { throw "doctor 没认出自己是冻结产物: $out" }
+          if (-not $j.cli) { throw "doctor 定位不到自己的 CLI: $out" }
+          Write-Host "tavotto-cli: $($j.cli)（协议 v$($j.protocol)）"
+
+          # 交接协议在真产物上跑一遍：登记 + 不唤起界面，路径带中文和空格
+          $proj = "$env:RUNNER_TEMP\我的 图库"
+          New-Item -ItemType Directory -Force -Path $proj | Out-Null
+          Copy-Item examples\runtime_check\*.py $proj -Force
+          $script = @(Get-ChildItem $proj -Filter *.py)[0].FullName
+          $out = & $cli open "$script" --json --no-launch
+          if ($LASTEXITCODE -ne 0) { throw "tavotto-cli open 失败（$LASTEXITCODE）: $out" }
+          $j = $out | Select-Object -Last 1 | ConvertFrom-Json
+          if (-not $j.ok) { throw "open 回了 ok=false: $out" }
+          if ($j.launch) { throw "--no-launch 却起了界面: $out" }
+          if (-not (Test-Path "$proj\tavotto_registry.json")) { throw "没生成 tavotto_registry.json" }
+          # `tavotto run` 的打包闭包复核（ADR 0021）。runcli / runspec /
+          # runcodes 靠 PyInstaller 的字节码分析被收进去，spec 里没有它们的
+          # 名字——漏收的表现不是构建失败，是用户机器上的 ModuleNotFoundError。
+          # 两条都**不起任何子进程**：--help 退 0；故意的用法错误退 2，后者
+          # 顺带证明 runcodes 的退出码闭集也真的进了包（--help 碰不到它）。
+          #
+          # --help 的**流向**也在这里判一半（issue #198 就是从这一步的日志看
+          # 出来的：`> $null` 之后用法文本还在，说明它写的是 stderr）。所以
+          # 这里不再 `> $null` 丢掉，而是**重定向到文件再断言它非空**——这正是
+          # 用户 `tavotto run --help > help.txt` 会得到的东西，而冻结产物上流的
+          # 接管方式与源码树不同（PyInstaller 的 console 壳 + Windows 控制台），
+          # 源码树的用例看不见这一层。
+          #
+          # 另一半（stderr 必须为空）**刻意留在 pytest** 里
+          # （test_help_goes_to_stdout_and_shows_the_delimiter）：这一步下面那段
+          # 注释记着，原生命令的 stderr 在 pwsh 里怎么被接管一直没查清，为它
+          # 引一条 `2>` 进来只会换一种假红。
+          $helpOut = "$env:RUNNER_TEMP\run-help.out"
+          & $cli run --help > $helpOut
+          if ($LASTEXITCODE -ne 0) { throw "tavotto-cli run --help 失败（$LASTEXITCODE）——runcli 多半没进包" }
+          if ([string]::IsNullOrWhiteSpace((Get-Content $helpOut -Raw))) { throw "run --help 的用法文本没进 stdout：管到 less 或重定向到文件时用户拿到的是空的（issue #198）" }
+          # 下面这条**期望非零退出**，是本 workflow 里第一条这样的判据——而
+          # "这一步算成功吗"在 pwsh 里默认是**推断**出来的，不是我们说的。
+          #
+          # 2026-08-29 实测两轮：断言全过、`✓` 都打印了，步骤仍然退 1。第二轮
+          # 已经去掉 `2>&1`、也把 `$ErrorActionPreference` 放成了 `Continue`，
+          # **日志里一行 PowerShell 异常文本都没有**，它还是退 1。那两条猜测
+          # （ErrorRecord 转换 / `$PSNativeCommandUseErrorActionPreference`）
+          # 与此无关。机制是两层，2026-09-14 查清（issue #197）：
+          #
+          #   ① runner 会**改写**每个 pwsh / powershell 步骤的脚本：前置
+          #      `$ErrorActionPreference = 'stop'`，**后置**
+          #      `if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
+          #      （actions/runner `src/Runner.Worker/Handlers/ScriptHandlerHelpers.cs`
+          #      的 `FixUpScriptContents`）。所以「脚本最后一行打印了 ✓」之后还有
+          #      runner 追加的那一行在跑，它执行的是 `exit 2`——`$LASTEXITCODE`
+          #      此刻正是上一条原生命令留下的、我们**故意**要的那个 2。
+          #   ② 步骤是 `pwsh -command ". '{0}'"` 起的（同一文件里的
+          #      `_defaultArguments`），而 `-Command` 会把非 0/1 的退出码折成 1：
+          #      about_pwsh 的「-Command | -c」一节原文——"If the last command is an
+          #      external program or a PowerShell script that explicitly sets an exit
+          #      code other than 0 or 1, that exit code is converted to 1 for process
+          #      exit code."——所以看见的是 1 而不是 2。
+          #
+          #   这一步的契约是「**所有断言都过 = 成功**」，而它此前把这个结论
+          #   托付给了 `$LASTEXITCODE` 的隐式传播——那个值来自一条**与结论无关**
+          #   的命令。
+          #
+          # 所以显式 `exit 0`：它在 runner 追加的那一行**之前**退出，把结论送进
+          # 控制流。失败路径全是 `throw`（Stop → 退 1），走不到这一行，所以它不
+          # 掩盖任何真失败。规则登记在 `.github/AGENTS.md`（「pwsh 步骤的退出码」）。
+          #
+          # 三条附带的事实，留给下一个想"顺手整理"这段的人：
+          #  * `2>&1 > $null` 连吞输出都没做到——`2>&1` 绑的是**当时的** stdout，
+          #    `> $null` 是之后才改的（与 bash 的 `2>&1 > file` 同一个形状）；
+          #  * `run --help` 的用法文本**现在写 stdout**（issue #198 之前写的是
+          #    stderr，所以那时 `> $null` 挡不住它——上面那条断言就是钉这个的）；
+          #  * stderr 不重定向是刻意的：那几行进日志无害，反而是"码表真的进了
+          #    包"的证据。
+          $prev = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          & $cli run python x.py
+          $rc = $LASTEXITCODE
+          $ErrorActionPreference = $prev
+          if ($rc -ne 2) { throw "tavotto-cli run 的用法错误退出码是 $rc，应为 2" }
+          Write-Host "✓ 真产物上的 doctor / open --json --no-launch / run 闭包都通了"
+          exit 0
+
+      - name: 断言产物里真有内置 runtime
+        run: |
+          $rt = "dist\Tavotto\_internal\runtime"
+          if (-not (Test-Path "$rt\python.exe")) { throw "产物里没有 $rt\python.exe" }
+          if (-not (Test-Path "$rt\runtime-manifest.json")) { throw "产物里没有 runtime 清单" }
+          $m = Get-Content "$rt\runtime-manifest.json" -Raw | ConvertFrom-Json
+          if ($m.build.smoke -ne "passed") { throw "runtime 未通过 import 冒烟: $($m.build.smoke)" }
+          Write-Host "内置 runtime: Python $($m.python.version)，$($m.packages.PSObject.Properties.Count) 个锁定包"
+          "{0:N0} MiB" -f ((Get-ChildItem $rt -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: 上传打包产物（Windows Lab e2e-exe 复现用）
+        if: matrix.shard == 1
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: windows-exe-dist-shard${{ matrix.shard }}   # 只有第 1 片传：windows-exe-dist-shard1
+          path: dist/Tavotto
+          compression-level: 1
+          retention-days: 5
+          if-no-files-found: warn
+
+      - name: 冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）
+        run: |
+          $env:TAVOTTO_WORKER_PYTHON = $null
+          python scripts/smoke_app.py --exe dist/Tavotto/Tavotto.exe `
+            --figures examples/runtime_check `
+            --expect-source bundled --expect-runtime `
+            --expect-control-plane workerd `
+            --expect-packages numpy,pandas,scipy,seaborn,PIL,matplotlib `
+            --tutorial
+
+      - name: 冒烟②：中文 + 空格路径下仍走内置 runtime
+        run: |
+          $env:TAVOTTO_WORKER_PYTHON = $null
+          $dst = "$env:RUNNER_TEMP\我的 论文 图\figures"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item examples\runtime_check\* $dst -Recurse -Force
+          python scripts/smoke_app.py --exe dist/Tavotto/Tavotto.exe `
+            --figures "$dst" --expect-source bundled
+
+      - name: 准备渲染环境（模拟用户自己的 Python）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: python -m pip install --only-binary=matplotlib matplotlib
+
+      - name: 冒烟③：用户指定的解释器仍然优先于内置
+        run: |
+          $env:TAVOTTO_WORKER_PYTHON = (Get-Command python).Source
+          python scripts/smoke_app.py --exe dist/Tavotto/Tavotto.exe `
+            --expect-source env_override
+
+      - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
+        working-directory: web
+        timeout-minutes: 10
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install ${{ matrix.browsers }}
+
+      - name: Playwright 分片自验（本片 == 全集里属于本片 project 的那些）
+        run: >-
+          python scripts/ci/playwright_shard_check.py
+          --shard ${{ matrix.shard }}
+          --projects="${{ matrix.projects }}"
+          --others="${{ matrix.others }}"
+          --web web
+          --out "${{ runner.temp }}/playwright-shard"
+
+      - name: Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 ${{ matrix.projects }}）
+        working-directory: web
+        env:
+          TAVOTTO_T11_DIAGNOSTICS_DIR: ${{ runner.temp }}/first-run-diagnostics
+        timeout-minutes: 45
+        run: |
+          $env:TAVOTTO_WORKER_PYTHON = $null
+          $env:TAVOTTO_EXE = "$env:GITHUB_WORKSPACE\dist\Tavotto\Tavotto.exe"
+          # 真实首跑资格（web/e2e/first-run-qualification.spec.ts）要一个「原生参考」解释器：用它直接跑一遍脚本，
+          # 与应用里的跑法逐项对拍。这条腿跑的是产物，应用的 worker 就是**内置 runtime**，所以参考也取它——
+          # 同一个解释器、同一套锁定的 numpy / matplotlib，对拍比的是「经产品」与「不经产品」两种跑法，
+          # 不是两套科学栈的版本差。（TAVOTTO_PYTHON 在有 TAVOTTO_EXE 时不参与启动应用，见 web/e2e/fixtures.ts。）
+          $env:TAVOTTO_PYTHON = "$env:GITHUB_WORKSPACE\dist\Tavotto\_internal\runtime\python.exe"
+          try {
+            pnpm e2e ${{ matrix.projects }}
+          } finally {
+            # Playwright 失败或重试转绿时也能收集，保留它的退出码与分片判据。
+            $playwrightExitCode = $LASTEXITCODE
+            try {
+              & ..\scripts\ci\windows_first_run_diagnostics.ps1 -Directory $env:TAVOTTO_T11_DIAGNOSTICS_DIR
+            } catch {
+              Write-Warning "[t11] Windows 崩溃事件收集失败：$_"
+            }
+            $global:LASTEXITCODE = $playwrightExitCode
+          }
+
+      - name: 上传首跑 worker 诊断
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: windows-smoke-first-run-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/first-run-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: 上传分片自验证据
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: playwright-shard-check-windows-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/playwright-shard/**
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 大图预览内存基准（不阻塞）
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          $svg = "$env:RUNNER_TEMP\issue181-preview.svg"
+          python tests/support/large_preview_svg.py $svg --shape mesh --n 470
+          node tests/support/browser_dom_probe.mjs $svg --cycles 5 --browser msedge `
+            > "$env:RUNNER_TEMP\bench-large-preview-windows.json"
+          Get-Content "$env:RUNNER_TEMP\bench-large-preview-windows.json"
+
+      - name: 上传内存基准
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: bench-large-preview-windows-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/bench-large-preview-windows.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 失败时收集日志与操作轨迹
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: windows-smoke-logs-shard${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/**/app.log
+            ${{ runner.temp }}/**/worker.log
+            dist/Tavotto/_internal/runtime/runtime-manifest.json
+            build/**/warn-*.txt
+            web/playwright-report/**
+            web/test-results/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  macos-app-smoke:
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, frontend]
+    permissions:
+      contents: read
+    runs-on: macos-latest        # 只有 Apple Silicon 一档；Intel 在发行链的 desktop-tauri 上构建（ADR 0076）
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 构建前端进包
+        run: python scripts/build_frontend.py
+
+      - name: 构建画布产物进包
+        run: python scripts/build_mcp_widget.py
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: workerd
+          shared-key: workerd-release
+      - name: 构建 Rust supervisor（tavotto-workerd）
+        run: cargo build --release --manifest-path workerd/Cargo.toml
+
+      - name: 缓存 CPython 归档下载
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/runtime-cache
+          key: cpython-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/runtime-lock.json') }}
+
+      - name: 构建内置渲染 runtime（python-build-standalone）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: python scripts/build_worker_runtime.py --clean
+
+      - name: 装打包依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install -r requirements.txt
+
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: PyInstaller（内置 runtime 必须进包）
+        env:
+          TAVOTTO_REQUIRE_RUNTIME: "1"
+        run: pyinstaller packaging/tavotto.spec --noconfirm
+
+      - name: 校验：内置 runtime 原样进包（逐字节）
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          import sys
+          sys.path.insert(0, "scripts")
+          from build_worker_runtime import diff_collected_runtime, runtime_source_dir
+          bad = diff_collected_runtime(runtime_source_dir("."), "dist/Tavotto/_internal/runtime")
+          if bad:
+              print(f"::error::打包后的内置 runtime 被改动 {len(bad)} 处：" + "；".join(bad[:10]))
+              sys.exit(1)
+          print("内置 runtime 与 runtime/ 逐字节一致")
+          PY
+
+      - name: 退役扫描（冻结产物）
+        shell: bash
+        run: python scripts/ci/retirement_scan.py --skip source,deps,block --dist dist/Tavotto
+
+      - name: 断言产物里真有 workerd 与内置 runtime
+        run: |
+          set -euo pipefail
+          BIN=dist/Tavotto/_internal/tavotto-workerd
+          test -x "$BIN" || { echo "::error::产物里没有 $BIN——渲染会静默回退到 Python 池"; exit 1; }
+
+          RT=dist/Tavotto/_internal/runtime
+          test -f "$RT/runtime-manifest.json" || { echo "::error::产物里没有 runtime 清单"; exit 1; }
+          # 解释器的落点**从清单里读**，不写死 bin/python3——构建时会把
+          # python / python3 两个别名剪掉（Tauri 拍平符号链接 = 白搭 34 MiB），
+          # 实体是版本化的 bin/python3.13，而那个名字会随 CPython 升版而变。
+          python - "$RT" <<'PY'
+          import json, os, sys
+          rt = sys.argv[1]
+          m = json.load(open(os.path.join(rt, "runtime-manifest.json"), encoding="utf-8"))
+          if m["build"]["smoke"] != "passed":
+              raise SystemExit(f"::error::runtime 未通过 import 冒烟: {m['build']['smoke']}")
+          py = os.path.join(rt, m["build"]["interpreter"])
+          if not os.access(py, os.X_OK):
+              raise SystemExit(f"::error::产物里没有可执行的解释器: {py}")
+          print(f"内置 runtime: {m['platform']['os']}/{m['platform']['arch']} "
+                f"Python {m['python']['version']}，{len(m['packages'])} 个锁定包，"
+                f"解释器 {m['build']['interpreter']}")
+          PY
+          du -sh "$RT"
+
+      - name: 架构核对（产物里不许混进另一个架构的 Mach-O）
+        run: |
+          python scripts/codesign_macos.py scan --app dist/Tavotto --quiet \
+            --expect-arch "$(python -c 'import platform;print(platform.machine())')"
+
+      - name: 冒烟①：干净 Mac（无 Homebrew/Conda 干扰、无 TAVOTTO_WORKER_PYTHON）
+        run: |
+          python scripts/smoke_app.py --exe dist/Tavotto/Tavotto \
+            --figures examples/runtime_check \
+            --expect-source bundled --expect-runtime \
+            --expect-control-plane workerd \
+            --expect-packages numpy,pandas,scipy,seaborn,PIL,matplotlib \
+            --tutorial
+
+      - name: 冒烟②：中文 + 空格路径下仍走内置 runtime
+        run: |
+          set -euo pipefail
+          DST="$RUNNER_TEMP/我的 论文 图/figures"
+          mkdir -p "$DST"
+          cp -R examples/runtime_check/. "$DST/"
+          python scripts/smoke_app.py --exe dist/Tavotto/Tavotto \
+            --figures "$DST" --workdir "$RUNNER_TEMP/我的 数据 目录" \
+            --expect-source bundled --expect-runtime
+
+      - name: 准备渲染环境（模拟用户自己的 Python）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: python -m pip install --only-binary=matplotlib matplotlib
+
+      - name: 冒烟③：用户指定的解释器仍然优先于内置
+        run: |
+          TAVOTTO_WORKER_PYTHON="$(command -v python)" \
+            python scripts/smoke_app.py --exe dist/Tavotto/Tavotto \
+              --expect-source env_override
+
+      - name: 失败时收集日志
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: macos-smoke-logs
+          path: |
+            ${{ runner.temp }}/**/app.log
+            ${{ runner.temp }}/**/worker.log
+            dist/Tavotto/_internal/runtime/runtime-manifest.json
+            build/**/warn-*.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  posix-e2e:
+    name: posix-e2e (${{ matrix.shard }}/5)
+    if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        id: py
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 装 Tavotto 与渲染依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . matplotlib --only-binary=matplotlib
+
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+
+      - name: 构建前端进包
+        run: python scripts/build_frontend.py
+
+      - name: 构建画布产物给 e2e 用
+        run: python scripts/build_mcp_widget.py
+
+      - name: 装 web 依赖
+        working-directory: web
+        timeout-minutes: 3
+        run: pnpm install --frozen-lockfile
+
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
+      - name: 装 Playwright 的浏览器
+        working-directory: web
+        timeout-minutes: 7
+        run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium
+
+      - name: Playwright 黄金路径（真实界面 + python -m tavotto）
+        working-directory: web
+        env:
+          TAVOTTO_PYTHON: ${{ steps.py.outputs.python-path }}
+          TAVOTTO_E2E_JSON: ${{ runner.temp }}/e2e-results.json
+        timeout-minutes: 35
+        run: |
+          # 先让 Playwright 报出本 shard 的预期用例，再真正执行；
+          # 注册表校验以计划的身份集合为主语，不许因为没有执行就悄悄漏报。
+          # 防止 config 的 TAVOTTO_E2E_JSON 把 --list 的 JSON 输到真实运行报告路径。
+          # 先验明两个 POSIX project 的全集覆盖每一条 active 引用，防止
+          # 原来 full verify-run 发现的 webkit-only 注册用例在 shard 模式变成假绿。
+          TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
+            --project=chromium --project=chromium-en > "$RUNNER_TEMP/e2e-planned-all.json"
+          TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
+            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5 \
+            > "$RUNNER_TEMP/e2e-planned.json"
+          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5
+
+      - name: 功能登记表：登记的用例在合并态真的执行并通过
+        env:
+          TAVOTTO_E2E_JSON: ${{ runner.temp }}/e2e-results.json
+        run: |
+          python scripts/ci/feature_registry.py verify-run "$TAVOTTO_E2E_JSON" \
+            --expected-list "${{ runner.temp }}/e2e-planned.json" \
+            --all-planned-list "${{ runner.temp }}/e2e-planned-all.json"
+
+      - name: 失败时收集 trace 与操作轨迹
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: posix-e2e-report-${{ matrix.shard }}
+          path: |
+            web/playwright-report/**
+            web/test-results/**
+          if-no-files-found: warn
+          retention-days: 7

@@ -14,6 +14,7 @@ from __future__ import annotations
 from tavotto.engine import (
     license as engine_license,
     mechanism,
+    prousage,
     vectorplan as vp,
 )
 from test_mechanism import FRAME, MEMBRANE, RTK, _add, licensed, pro  # noqa: F401
@@ -111,6 +112,8 @@ def test_endpoint_instruction_mode_draws_a_frame_and_asks_with_the_catalog_when_
     env, pro, monkeypatch
 ):
     _m, client, _proj, model, _tmp = env
+    noted: list = []
+    monkeypatch.setattr(prousage, "note", lambda f, **kw: noted.append((f, kw["ok"])))
     model.result = {"ops": [_add(FRAME, MEMBRANE, RTK)], "unhandled": []}
     r = client.post(
         "/api/vector-edit/plan",
@@ -121,6 +124,8 @@ def test_endpoint_instruction_mode_draws_a_frame_and_asks_with_the_catalog_when_
     plan = got["plan"]
     assert plan["ok"] is True and any(o.get("glyph") for o in plan["objects"])
     assert "<mechanism_catalog>" in model.calls[0]["user"]
+    # 匿名统计：结果先放好、任务随后才落定，所以 ready 时已经记过；含付费图元的方案记一条
+    assert noted == [("mechanism_diagram", True)]
 
 
 def test_endpoint_unlicensed_user_gets_pro_required_in_unhandled_not_a_failure(env, monkeypatch):  # noqa: F811
