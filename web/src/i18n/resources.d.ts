@@ -1138,7 +1138,8 @@ export default interface Resources {
     "exported": {
       "failed": "{{formats}} 没有导出成功",
       "files": "已导出 {{files}}",
-      "issues": "导出前检查发现 {{count}} 类问题，可在「问题」面板查看",
+      "issues": "导出前检查发现 {{count}} 类问题",
+      "listSep": "、",
       "location": "保存在",
       "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
       "unsaved": "导出的是已保存的版本，未保存的改动不在其中"

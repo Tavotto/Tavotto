@@ -20,12 +20,12 @@ export function ExportedFiles({ sessionId, exports }: { sessionId: string; expor
         const issues = e.errors + e.warnings + e.not_verifiable
         return (
           <div key={i} className="flex min-w-0 flex-col items-start gap-0.5">
-            <span className="break-all text-ink-2">{ai('exported.files', { files: e.files.join('、') })}</span>
+            <span className="break-all text-ink-2">{ai('exported.files', { files: e.files.join(ai('exported.listSep')) })}</span>
             <span title={e.dir} className="flex w-full min-w-0 items-center gap-1">
               <span className="shrink-0">{ai('exported.location')}</span>
               <MiddleEllipsis text={exportLocationDisplay(e.dir, project)} />
             </span>
-            {e.failed.length > 0 && <span>{ai('exported.failed', { formats: e.failed.join('、').toUpperCase() })}</span>}
+            {e.failed.length > 0 && <span>{ai('exported.failed', { formats: e.failed.join(ai('exported.listSep')).toUpperCase() })}</span>}
             {issues > 0 && <span>{ai('exported.issues', { count: issues })}</span>}
             {canRevealInFileManager() && (
               <Button

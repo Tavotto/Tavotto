@@ -1,9 +1,10 @@
 {
   "exported": {
+    "listSep": ", ",
     "files": "Exported {{files}}",
     "location": "Saved in",
     "failed": "{{formats}} could not be exported",
-    "issues": "The check before export found {{count}} kinds of problem; see Problems",
+    "issues": "The check before export found {{count}} kinds of problem",
     "unsaved": "This export is the saved version; unsaved changes are not in it",
     "revealFailed": "Could not show it in the file manager; the file is at {{path}}"
   },

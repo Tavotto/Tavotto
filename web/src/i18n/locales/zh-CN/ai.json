@@ -1,9 +1,10 @@
 {
   "exported": {
+    "listSep": "、",
     "files": "已导出 {{files}}",
     "location": "保存在",
     "failed": "{{formats}} 没有导出成功",
-    "issues": "导出前检查发现 {{count}} 类问题，可在「问题」面板查看",
+    "issues": "导出前检查发现 {{count}} 类问题",
     "unsaved": "导出的是已保存的版本，未保存的改动不在其中",
     "revealFailed": "无法在文件管理器中定位，文件在：{{path}}"
   },
