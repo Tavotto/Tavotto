@@ -9625,7 +9625,13 @@ def run_settings_plan(
     rc, _ = _require_run_settings()
     rs = _runsettings()
     if rs is None:
-        return _legacy_run_settings_plan(
+        given = [*(argv if isinstance(argv, list) else []), stdin_text]
+        given += list(env_set.values()) if isinstance(env_set, dict) else []
+        if any(isinstance(v, str) and "***" in v for v in given):
+            raise BridgeError(
+                "「***」是遮掉的占位，不是原值；要改就给完整的新值。", code="bad_arguments"
+            )
+        out = _legacy_run_settings_plan(
             target,
             script,
             argv=argv,
@@ -9633,6 +9639,12 @@ def run_settings_plan(
             env_clear=env_clear,
             stdin_text=stdin_text,
         )
+        # 旧引擎没有遮值的判据：对照里的值整个不给
+        out["changes"] = {
+            key: {side: _hidden(value) for side, value in pair.items()}
+            for key, pair in out["changes"].items()
+        }
+        return out
     project = check_scope(target)
     if not os.path.isdir(project):
         raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
@@ -9654,7 +9666,8 @@ def run_settings_plan(
     )
     if view["echo_digest"]:
         _keep_plan(view["echo_digest"], project, rel, proposed)
-    return {"ok": True, **view}
+    # 回给模型的对照遮掉值里的凭据；方案里存的、要写进去的仍是原值
+    return {"ok": True, **view, "changes": rs.mask_changes(view["changes"])}
 
 
 def run_settings_apply(target: str, echo_digest: object) -> dict:
@@ -9701,6 +9714,15 @@ def run_settings_undo(undo_token: object) -> dict:
         _invalidate_script_runs(project, script)
     _RUN_UNDO.pop(undo_token, None)
     return {"ok": True, "script": script, "restored": restored}
+
+
+def _hidden(value: object) -> object:
+    """对照里的值换成 `***`，只留变量名与项数。"""
+    if isinstance(value, dict):
+        return dict.fromkeys(value, "***")
+    if isinstance(value, list):
+        return ["***"] * len(value)
+    return "***" if value else value
 
 
 def _unknown_undo() -> BridgeError:
