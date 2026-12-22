@@ -634,9 +634,9 @@ def test_contained_rejects_names_escaping_the_base(tmp_path):
 
 
 def test_16bit_grayscale_png_is_normalized_not_clipped_to_white(env):
-    from PIL import Image
-
     import struct
+
+    from PIL import Image
 
     row = struct.pack("<2500H", *([1000] * 2500)) + struct.pack("<2500H", *([32000] * 2500))
     im = Image.frombytes("I;16", (5000, 20), row * 20)
