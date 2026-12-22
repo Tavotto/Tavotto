@@ -1293,12 +1293,9 @@ class TestGates:
         }, f"backend 覆盖漂了：{sorted(tiers)}"
         assert "python -m pytest" in _code(fast) and "python -m pytest" in _code(platforms)
 
-    #: 各 job 现在定的片数——两个 job **不必相同**；backend-fast 2026-10-12 起 4 片（#896）、2026-10-24 起 6 片、2026-11-24 起 12 片、
-    #: backend-platforms 2026-10-21 起 4 片、2026-10-24 起 8 片、2026-11-24 起按系统分（docs/rules/ci/pytest-shards.md）。改一个 job
-    #: 的片数要同时改这里与文档里的实测。
-    #: 2026-11-24 起 backend-platforms 片数按系统分：Windows 16、macOS 8。
+    #: 每档独立定片数。改片数同步这里与 docs/rules/ci/pytest-shards.md 的实测。
     _EXPECTED_SHARD_COUNTS = {
-        "backend-fast": 12,
+        "backend-fast": 15,
         "backend-platforms": {"macos-latest": 8, "windows-latest": 16},
     }
 
@@ -1926,24 +1923,10 @@ def _slice_flags(arg: str, label: str) -> tuple[set[str], tuple[int, int] | None
 
 
 class TestPlaywrightShards:
-    """`windows-exe-smoke` 的 Playwright 分三片（CI03c，2026-09-16 按 project 分两片；
-    2026-10-19 chromium 内部再用原生 `--shard=1/2`、`--shard=2/2` 拆成片 1 与片 3）。
-
-    分片漏掉一个 project 的两个方向都**不会有任何用例红**：漏片时两片各自全绿，重叠时只是慢。
-    漏片兜底三层里这里是第一层（源码层）：matrix include 的 `--project=` 集合与
-    `web/playwright.config.ts` 的 project 集合比——并集相等、无空片；同一 project 被多片声称
-    时必须每片都带 `--shard=i/n`、n 相同、i 恰好 1..n 各一次，否则就是重叠或漏片；`others` 是
-    其余每一片（按 matrix 顺序、`|` 隔开）、浏览器按片装的正是本片 project 要的引擎。第二层是每片 e2e 之前的自验
-    （scripts/ci/playwright_shard_check.py，对着真 `--list`），第三层是 matrix 语义 + Gate 闭集。
-    另外钉住：artifact 名按片唯一（upload-artifact v4 同名会失败）、必需步骤没有 `if:`、
-    两条 Playwright 步都有 step 级 timeout（job 级硬杀时 step 停在 in_progress、收集步骤
-    不跑、日志与 artifact 都没有——PR #373 attempt 1）。
-    设计、本机实测、负例：docs/implementation/ci-foundation/CI03C_PLAYWRIGHT_SHARDS.md。
-    回退 = 删 strategy 与 name、`pnpm e2e` 去掉 `${{ matrix.projects }}`、artifact 名去掉片号。
-    """
+    """Playwright 分片。对拍项目、浏览器、完整片号、运行时自验、超时与证据。"""
 
     JOB = "windows-exe-smoke"
-    SHARDS = 6
+    SHARDS = 7
 
     def _entries(self) -> list[dict[str, str]]:
         entries = _matrix_include(_job(CI, self.JOB))
@@ -1951,7 +1934,7 @@ class TestPlaywrightShards:
             f"{self.JOB} 的 include 条目的 shard 必须恰好是 1..N：{entries}"
         )
         assert len(entries) == self.SHARDS, (
-            "现在定的是 6 片（2026-11-26）；改片数要同时改这里与文档里的实测"
+            "现在定的是 7 片（2026-12-20）；改片数要同时改这里与文档里的实测"
         )
         for e in entries:
             assert set(e) == {"shard", "browsers", "projects", "others"}, (
@@ -1989,21 +1972,16 @@ class TestPlaywrightShards:
                 "自验脚本会拿它去逐片跑 `--list`"
             )
 
-    def test_the_shard_layout_is_chromium_quarters_then_webkit_then_chromium_en(self):
-        """2026-11-26 三片 → 六片：chromium 原生四等分在片 1–4，webkit、chromium-en 各自一片（片 5、6）。
-        必需检查只有三个 Gate（仓库规则集），片名改义不涉及仓库设置；这里钉住布局，免得悄悄回到大片。"""
-        by = {e["shard"]: e["projects"] for e in self._entries()}
-        assert by == {
-            "1": "--project=chromium --shard=1/4",
-            "2": "--project=chromium --shard=2/4",
-            "3": "--project=chromium --shard=3/4",
-            "4": "--project=chromium --shard=4/4",
-            "5": "--project=webkit",
-            "6": "--project=chromium-en",
+    def test_the_shard_layout_is_chromium_fifths_then_webkit_then_chromium_en(self):
+        """锁定五片 Chromium 和另外两个完整 project 的位置。"""
+        assert {e["shard"]: e["projects"] for e in self._entries()} == {
+            **{str(i): f"--project=chromium --shard={i}/5" for i in range(1, 6)},
+            "6": "--project=webkit",
+            "7": "--project=chromium-en",
         }
 
     def test_each_shard_installs_exactly_the_engines_its_projects_need(self):
-        """片 1、3 只装 chromium，片 2 chromium + webkit——按 project 的设备家族推，不按名字猜。"""
+        """按 project 的设备家族检查每片安装的浏览器。"""
         engine_of = _playwright_projects()
         for e in self._entries():
             need = {engine_of[p] for p in _slice_flags(e["projects"], "projects")[0]}
@@ -2097,12 +2075,12 @@ class TestPlaywrightShards:
         assert self.JOB in _needs_of(gate) and self.JOB in _required_of(gate)
 
     def test_posix_e2e_shard_matrix_checks_all_planned_registered_cases(self):
-        """Issue #768：五台真 Runner（2026-11-26 由三台加到五台）、计划对拍、防漏测、不改变原 Gate 闭集。"""
+        """Issue #768：七台真 Runner、计划对拍、防漏测、不改变原 Gate 闭集。"""
         block = _job(CI, "posix-e2e")
         code = _code(block)
-        assert "name: posix-e2e (${{ matrix.shard }}/5)" in code
+        assert "name: posix-e2e (${{ matrix.shard }}/7)" in code
         assert re.search(
-            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4, 5\]",
+            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4, 5, 6, 7\]",
             code,
         )
         e2e = re.findall(r"(?m)^\s+pnpm e2e(.*)$", code)
@@ -2110,8 +2088,11 @@ class TestPlaywrightShards:
         # _project_flags 只解析 --project 参数；先分离 --shard，避免把 matrix 表达式当作 project。
         project_args, shard_args = e2e[0].split(" --shard=", 1)
         assert _project_flags(project_args, "posix-e2e") == {"chromium", "chromium-en"}
-        assert shard_args.strip() == "${{ matrix.shard }}/5"
-        assert "--shard=${{ matrix.shard }}/5" in e2e[0]
+        assert shard_args.strip() == "${{ matrix.shard }}/7"
+        # 实跑与预列必须使用相同的 project 和片号。
+        assert "--shard=${{ matrix.shard }}/7" in e2e[0]
+        planned = code.split("e2e-planned-all.json", 1)[1].split("e2e-planned.json", 1)[0]
+        assert e2e[0].strip() in planned
         assert "playwright test --list --reporter=json" in code
         assert "--expected-list" in code and "e2e-planned.json" in code
         # 一份无 --shard 的所有 POSIX project 清单必须先于本 shard 的计划。
@@ -4135,7 +4116,8 @@ class TestCLAServiceContracts:
         assert "backend-fast" in _required_of(_job(CI, "ci-fast-gate"))
         assert "github.event_name == 'pull_request' || github.event_name == 'merge_group'" in job
         assert 'python: ["3.10", "3.13", "3.14"]' in job
-        assert "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]" in job
+        count = TestGates._EXPECTED_SHARD_COUNTS["backend-fast"]
+        assert _matrix_axes(job)["shard"] == [str(i) for i in range(1, count + 1)]
         marker = "      - name: CLA service contract tests (isolated)\n"
         assert job.count(marker) == 1
         step = job.split(marker, 1)[1].split("      - ", 1)[0]
