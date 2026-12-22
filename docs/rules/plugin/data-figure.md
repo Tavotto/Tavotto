@@ -26,4 +26,8 @@ order: 165
 - **不暴露**：`understand`（读懂数据）与整理（`tavotto_data_prepare_*`）已拍板、尚未实现（ADR 0236 第 2b 期）；出备选一律 `understand=False`、`render="eager"`。
 - **预算与文字**：整个 CallToolResult ≤ `DATA_RESULT_BUDGET_BYTES`（256 KiB），超了按缩略图 → 开头几行 → 文件清单 → 文字省，`session` / `items[].id` / `script` 不省；
   缩略图最多 `DATA_THUMBNAILS_MAX` 张、合计 `DATA_THUMBNAILS_BYTES`。引擎码只进 `structuredContent`；念给用户的那句话按码归类（`bridge._DATA_ERROR_TEXT`）。
+- **看结构与点名一块（ADR 0249 第 3 期）**：`tavotto_data_layout` = `ai_data_service.layout`（与内置整理 agent 的 `look_table` 同一个 `ai_data_layout.table_layout`，目录里 `pair` 互指）；
+  只认发现遍历列出的数据文件，返回里每个字符串过 `scrub_secret_shapes`。`tavotto_data_propose` 的 `reading`（`sheet` / `region` / `header_row`，要有 `table`）由桥换成引擎的
+  `sheet` / `region` / `header_rows`；引擎核不过（块读不出表、表头行在块外）就当没给、重出一次，结果带 `reading.applied`（维护者 2026-12-21 Desk c-67018f696d：核过才照读）；形状写错是 `bad_arguments`。
+  引擎没有 `layout`（旧版本）时 `reading` 记 `engine_too_old`、照常出备选。点名的块存进出备选会话（`Session.region` → `Selection.region`），提交按同一块重读。
 - **措辞表 `dataask.py`**：选择题 / 选项 / 备选码的人话，只给 Agent 入口用；不是判据，缺了退回码本身。与引擎闭集的同源关系见 `same-origin-pairs.md`。
