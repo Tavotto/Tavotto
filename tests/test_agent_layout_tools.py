@@ -411,6 +411,25 @@ def test_the_apps_layout_host_measures_with_a_real_worker(vector_project):  # no
     assert not pdf.exists()
 
 
+@pytest.mark.parametrize("code", ["no_script", "export_failed"])
+def test_a_failed_remeasure_drops_the_earlier_pdf(vector_project, monkeypatch, code):  # noqa: F811
+    """同一任务里先量成功、改了脚本 / 数据后再量失败：留着旧 PDF 的话，导出会悄悄交出旧图（#3292）。"""
+    host = m._AgentLayoutHost(m.current_ctx())  # noqa: SLF001
+    panel = {"id": "o_panel001", "fileId": "FigM.pdf"}
+
+    def fail(_panel):
+        raise la.PanelUnavailable(code)
+
+    monkeypatch.setattr(host, "_worker", fail)
+    host.pdfs["o_panel001"] = "earlier.pdf"
+    try:
+        with pytest.raises(la.PanelUnavailable):
+            host.measure(panel, [])
+        assert "o_panel001" not in host.pdfs
+    finally:
+        host.close()
+
+
 def test_item_syntax_is_the_same_text_on_both_routes():
     """条目写法有两份字面量（插件不依赖引擎版本，内置在引擎里）：一处改了另一处要跟着改。"""
     import sys
