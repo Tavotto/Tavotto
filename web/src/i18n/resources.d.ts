@@ -8577,7 +8577,7 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
-      "manualBinning": "原始观测值来自 {{x}} 和 {{y}}。此工程使用手动重算。修改下方矩阵的单元格即可改变对应的柱高。",
+      "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
       "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
       "matrixColumn": "列",
       "matrixRow": "行",
