@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, openElementsTab, test, waitForDocumentReady } from './fixtures'
-import { chooseOriginFile, openOrigin, saveOriginCopy } from './origin'
+import { chooseOriginFile, openOrigin, openOriginMenu, saveOriginCopy } from './origin'
 
 test('choose a scatter layer, resize its points and reopen its native copy', {
   tag: '@feature:assets.origin-opju',
@@ -41,7 +41,7 @@ test('choose a scatter layer, resize its points and reopen its native copy', {
     await size.fill('12')
     await size.press('Enter')
     const hot = await (await resized).json()
-    await page.locator('[data-document-menu]').click()
+    await openOriginMenu(page)
     const native = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/assets/origin-preview/'))
     await page.locator('[data-compare-origin-page]').click()
     const dialog = page.locator('[data-dialog="origin-page-reference"]')
