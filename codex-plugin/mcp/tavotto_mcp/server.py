@@ -4226,6 +4226,7 @@ def _package_lines(out: dict, project: str) -> list[str]:
         f"排版「{out['layout']}」，画布：{'、'.join(out['canvases'][:10])}；"
         f"共 {out['files']} 个文件，打包前 {_size_text(out['bytes'])}。"
     )
+    lines.append("只包含已保存的排版：在 Tavotto 里还没保存的改动不在包里。")
     categories = out["categories"]
     for key, label in _PACKAGE_CATEGORIES:
         row = categories.get(key)

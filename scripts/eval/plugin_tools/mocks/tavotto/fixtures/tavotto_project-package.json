@@ -1,0 +1,50 @@
+{
+ "ok": true,
+ "mode": "package",
+ "layout": "main",
+ "saved_layout_only": true,
+ "status": "needs_confirmation",
+ "format": "manifest",
+ "canvases": [
+  "Figure 1"
+ ],
+ "directory": "/Users/demo/paper/tavottofile/export",
+ "extension": ".tavotto",
+ "files": 4,
+ "bytes": 184320,
+ "categories": {
+  "figures": {
+   "files": 1,
+   "bytes": 179200,
+   "names": [
+    "Fig1.pdf"
+   ]
+  },
+  "scripts": {
+   "files": 1,
+   "bytes": 2048,
+   "names": [
+    "fig1.py"
+   ]
+  },
+  "layout": {
+   "files": 2,
+   "bytes": 3072
+  }
+ },
+ "includes_data": false,
+ "missing": [],
+ "missing_total": 0,
+ "records_project_folder_path": true,
+ "editable_archive_failed": false,
+ "edits_without_archive": [],
+ "digest": "3f6c0b1d9a2e4c7f8b5a1d0e6c9f2b4a7d8e1c3f5a9b0d2e4f6a8c1b3d5e7f90",
+ "next": {
+  "action": "ask_user",
+  "question": "把预览里的内容（尤其是有没有原始数据、写到哪里）告诉用户，问要不要生成。同意后用同样的参数加上 preview_digest 与 explicit_confirm=true 再调一次。",
+  "options": [
+   "生成项目包",
+   "不生成"
+  ]
+ }
+}

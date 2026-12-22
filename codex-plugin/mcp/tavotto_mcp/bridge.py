@@ -10273,7 +10273,8 @@ def _project_package(
         target = Path(check_scope(str(out_dir)))
     else:
         target = Path(check_scope(str(engine_config.project_export_location(project))))
-    base = {"ok": True, "mode": "package", "layout": layout}
+    # 读的是盘上的排版：桌面里还没保存的改动不在包里，预览要说出来
+    base = {"ok": True, "mode": "package", "layout": layout, "saved_layout_only": True}
     try:
         if explicit_confirm and isinstance(preview_digest, str) and preview_digest:
             done = pkg.export(

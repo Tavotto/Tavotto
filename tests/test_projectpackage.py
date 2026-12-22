@@ -4,6 +4,7 @@
 """
 
 # ruff: noqa: F811  — 夹具从别的测试模块导入后在用例形参里同名使用（pytest 的写法）
+import hashlib
 import json
 import sys
 import zipfile
@@ -13,7 +14,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
-from tavotto.engine import projectpackage  # noqa: E402
+from tavotto.engine import (  # noqa: E402
+    figcapture,
+    inputremap,
+    patchspec,
+    projectpackage,
+    svgstore,
+)
 from tavotto_mcp import bridge  # noqa: E402
 from test_mcp_server import _body, _call, _clean_sessions  # noqa: E402, F401
 
@@ -105,6 +112,7 @@ def test_text_tells_the_user_about_scripts_path_and_no_upload(project):
     assert "密钥" in text
     assert "完整路径" in text
     assert "不上传" in text
+    assert "只包含已保存的排版" in text
     assert "proj / tavottofile/export" in text
 
 
@@ -220,6 +228,92 @@ def test_data_is_named_in_the_preview_text(project):
     text = result["content"][0]["text"]
     assert "包里含原始数据" in text and "data.csv" in text
     assert SECRET_ROW not in json.dumps(result, ensure_ascii=False)
+
+
+# ------------------------- 没有 worker 时，哪些图内编辑归档进包 ---------------------------------
+
+EDITS = [{"gid": "ax0/title", "prop": "text", "value": "edited"}]
+
+
+def _archive(project: Path, *, patches=(), static: bool = False) -> dict:
+    """按桌面保存时的样子，在项目里放一份 `Fig1.png` 的 Figure 归档，回它的引用。"""
+    pdf, svg = b"%PDF-paired-snapshot", b"<svg>paired-snapshot</svg>"
+    patch = patchspec.patch_hash(list(patches))
+    artifact = figcapture.SourceArtifact(
+        source_id="Fig1.png",
+        origin=figcapture.ORIGIN_EXECUTION,
+        kind="pdf",
+        bytes_sha256=hashlib.sha256(pdf).hexdigest(),
+        size_bytes=len(pdf),
+        receipt_id="sha256:" + "a" * 64,
+        receipt_identity="sha256:" + "b" * 64,
+        generation=1,
+        patch_hash=patch,
+    )
+    static_hash = figcapture.hash_file(project / "Fig1.png")[0] if static else None
+    saved = svgstore.save(
+        project,
+        "Fig1.png",
+        patch,
+        pdf=pdf,
+        svg=svg,
+        artifact=artifact.to_payload(),
+        receipt={
+            "receipt_id": artifact.receipt_id,
+            "receipt_identity": artifact.receipt_identity,
+            "generation": 1,
+            "source_revision": "script-revision",
+        },
+        static_sha256=static_hash,
+        remap_fingerprint=inputremap.fingerprint(project),
+        storage_root=projectpackage.storage_root(project),
+        activate=True,
+    )
+    return saved["snapshot_ref"]
+
+
+def _edit_panel(project: Path, **fields) -> None:
+    path = project / "tavottofile" / "main.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["canvases"][0]["objects"][0].update(fields)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _packed(project: Path) -> tuple[dict, list[str]]:
+    preview = _package(project)
+    saved = _confirm(project, preview)
+    assert saved["status"] == "saved", saved
+    with zipfile.ZipFile(saved["path"]) as archive:
+        names = [n for n in archive.namelist() if "/figure_snapshots/" in n]
+    return preview, names
+
+
+def test_referenced_archive_goes_into_the_package(project):
+    reference = _archive(project, patches=EDITS)
+    _edit_panel(project, overrides=EDITS, figureSnapshot=reference)
+    preview, names = _packed(project)
+    assert preview["edits_without_archive"] == []
+    assert preview["categories"]["snapshots"]["files"] == len(names) > 0
+    assert any(reference["snapshotId"].split(":")[-1] in n for n in names)
+
+
+def test_edits_without_a_referenced_archive_are_reported_not_borrowed(project):
+    # 项目里有同一组修改的归档，但排版没引用它：不许顺手借来用
+    _archive(project, patches=EDITS)
+    _edit_panel(project, overrides=EDITS)
+    preview, names = _packed(project)
+    assert names == []
+    assert preview["edits_without_archive"] == ["Fig1.png"]
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_static_figure_takes_only_the_archive_of_its_current_bytes(project, stale):
+    _archive(project, static=True)
+    if stale:
+        (project / "Fig1.png").write_bytes(b"\x89PNG-redrawn")
+    preview, names = _packed(project)
+    assert bool(names) is not stale
+    assert preview["edits_without_archive"] == []
 
 
 def test_missing_layout_and_bad_canvas_report_stable_codes(project):
