@@ -2199,6 +2199,81 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "tavotto_versions",
+   "title": "排版版本（存 / 列 / 恢复）",
+   "description": "排版的版本时间线（与桌面同一份）：save 存命名版本，list 列版本，restore 恢复到某版。restore 会改项目：先只回预览，把 next.question 原样问用户，同意后带 explicit_confirm、echo_digest 再调；恢复前自动存一份「恢复前」。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "save",
+       "list",
+       "restore"
+      ],
+      "description": "save 存命名版本；list 列版本；restore 恢复（两步确认）。"
+     },
+     "name": {
+      "type": "string",
+      "description": "save 用：版本名（必填）。"
+     },
+     "description": {
+      "type": "string",
+      "description": "save 用：一句备注（可选）。"
+     },
+     "version_id": {
+      "type": "string",
+      "description": "restore 用：mode=list 回的版本 id。"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "list 用：最多回几条（缺省 20，最多 100）。"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "named",
+       "moment",
+       "auto",
+       "manual"
+      ],
+      "description": "list 用：只看这一类。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "restore 确认用：预览回的 base_revision。"
+     },
+     "echo_digest": {
+      "type": "string",
+      "description": "restore 确认用：预览回的 echo_digest。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "restore 用：只在用户看过预览并同意之后带 true。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
   }
  ]
 }
