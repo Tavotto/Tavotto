@@ -188,9 +188,11 @@ const originNotices = [
   ['bar_width', 'estimatedBarWidths', 'originEstimatedBarWidth'],
   ['bar_map_appearance', 'approximateBarMaps', 'originBarMapAppearance'],
   ['axis_format', 'axisFormatDefaults', 'originAxisFormatDefaults'],
+  ['raster_display', 'rasterDisplays', 'originRasterDisplays'],
   ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
   ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
   ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
+  ['colorbar_style', 'colorbarStyleDefaults', 'originColorbarStyleDefaults'],
 ] as const
 
 type OriginNotices = Partial<Record<(typeof originNotices)[number][1], string[]>>

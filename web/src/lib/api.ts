@@ -3321,11 +3321,13 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
 
 function originAxisFontDefault(p: PanelOverride) {
   const ticks = /^axes_\d+\.[xy]ticks$/.test(p.gid)
+  const bar = /^axes_\d+\.colorbar$/.test(p.gid)
   if (ticks && p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.trim().length > 0
   if (ticks && p.prop === 'weight') return p.value === 'bold'
   if (ticks && p.prop === 'style') return p.value === 'italic'
+  if (bar && p.prop === 'tick_color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
   if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value <= 0 || p.value > 32767) return false
-  return (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
+  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
 }
 
 // Mirror svgchart._scaffold_legends. Only the first key on an axis receives
@@ -3458,6 +3460,24 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
   if (grid) {
     if (validOriginCaptions(patches, chart) && (chart.model.series.some(s => s.row_x_start !== undefined) ||
       chart.model.axes.some(ax => Object.values(ax.log_ticks ?? {}).some(t => t?.linear_region || t?.linear_break)))) return { chart, source, patches }
+    const [matrix] = chart.model.series
+    const frame = chart.model.axes[0]?.mirrored_axis_pens
+    const guide = matrix?.cbar_node && matrix.image_spec?.colorbar_style?.label_cell && !matrix.image_spec.horizontal_endcap_pt
+    if (chart.model.axes.length === 1 && chart.model.series.length === 1 && matrix.kind === 'image' && (guide || frame)) {
+      const linkedPen = (p: PanelOverride) => {
+        if (p.gid !== 'axes_0' || !frame) return false
+        const side = /^spine_(top|bottom|left|right)(?:_(color|linewidth))?$/.exec(p.prop)
+        if (!side) return false
+        const [near, far, pen] = side[1] === 'top' || side[1] === 'bottom'
+          ? ['bottom', 'top', frame.x] as const : ['left', 'right', frame.y] as const
+        if (!pen) return false
+        if (side[2] === 'color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+        if (side[2] === 'linewidth') return typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0
+        return side[1] === (pen.source === 'near' ? far : near) && typeof p.value === 'boolean'
+      }
+      return patches.every(p => p && (linkedPen(p) || guide && (p.gid === 'axes_1.colorbar' || p.gid === 'axes_1.yticks') && originAxisFontDefault(p)))
+        ? { chart, source, patches } : null
+    }
     // Older Cartesian panels stored nominal widths beside the scaled text.
     // Only restore physical sizes for the axes present on this source page.
     // Child tick axes follow the data axes and colour bars in renderer order.
@@ -3576,9 +3596,29 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
     }
     return edits
   }
+  if (err.body.code === 'origin_copy_scale_ticks') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length || patches.length % 3) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (let i = 0; i < patches.length; i += 3) {
+      const [mode, step, ticks] = patches.slice(i, i + 3)
+      const gid = mode?.gid
+      if (typeof gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(gid) || seen.has(gid) ||
+        mode.prop !== 'major_mode' || mode.value !== 'fixed' ||
+        step?.gid !== gid || step.prop !== 'major_step' || step.value !== 0 ||
+        ticks?.gid !== gid || ticks.prop !== 'major_values' ||
+        !Array.isArray(ticks.value) || !ticks.value.length || ticks.value.length > 1025 ||
+        !ticks.value.every((v: number, j: number) => Number.isFinite(v) && (!j || v > ticks.value[j - 1]))) return null
+      seen.add(gid)
+      edits.push(...[mode, step, ticks].map(({ prop, value }) => ({ gid, prop, value })))
+    }
+    return edits
+  }
   const font = err.body.code === 'origin_copy_axis_font'
+  const width = err.body.code === 'origin_copy_scale_tick_width'
   const points = err.body.code === 'origin_copy_axis_points'
-  if (!font && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
+  if (!font && !width && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
   const patches = (err.body.params as { patches?: unknown } | null)?.patches
   if (!Array.isArray(patches) || !patches.length) return null
   return patches.every(p => {
@@ -3597,6 +3637,7 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
       (/^axes_\d+$/.test(p.gid) && /^(?:spine_(?:left|right|top|bottom)|grid)_linewidth$/.test(p.prop)) ||
       (/^axes_\d+\.lines_\d+$/.test(p.gid) && ['linewidth', 'markersize'].includes(p.prop)) ||
       (/^axes_\d+\.[xy]ticks$/.test(p.gid) && /^(minor_)?(length|width)$/.test(p.prop)))
+    if (width) return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
     return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
   }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
@@ -3684,9 +3725,10 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
   const titleOnly = err.body.code === 'origin_copy_title_layout'
   const markers = err.body.code === 'origin_copy_symbol_layout'
   if (!titleOnly && !markers && err.body.code !== 'origin_copy_axis_layout') return null
-  const params = err.body.params as { axes?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
+  const params = err.body.params as { axes?: Record<string, unknown>; scales?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
   const values = params?.axes
-  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !markers)) return null
+  const scales = params?.scales
+  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !scales && !markers)) return null
   const series = [...chart.model.series]
   if (markers) {
     const changes = params?.symbols
@@ -3725,6 +3767,64 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         if (!group || typeof group !== 'object' || !('symbols' in group) || ('zorder' in group && typeof group.zorder !== 'number')) return null
         series[i] = { ...sr, style_sources: fields.style_sources as typeof sr.style_sources, row_groups: { ...sr.row_groups, ...('zorder' in group ? { zorder: group.zorder as number } : {}), symbols: group.symbols as typeof sr.row_groups.symbols } }
       } else return null
+    }
+  }
+  if (scales !== undefined) {
+    if (titleOnly || !scales || typeof scales !== 'object' || Array.isArray(scales) || !Object.keys(scales).length) return null
+    for (const [id, fields] of Object.entries(scales)) {
+      const index = series.findIndex(s => s.id === id)
+      if (index < 0 || !fields || typeof fields !== 'object' ||
+        !('colorbar_rect' in fields) || !('colorbar_style' in fields)) return null
+      // A fixed decimal count stands alone. Only a trimming formatter also
+      // supplies the flag. validateChartModel checks the reconstructed scale.
+      const trim = 'colorbar_trim_zeros' in fields && fields.colorbar_trim_zeros === true
+      const precision = 'colorbar_decimal_places' in fields && typeof fields.colorbar_decimal_places === 'number'
+        ? { colorbar_decimal_places: fields.colorbar_decimal_places, ...(trim && { colorbar_trim_zeros: true }) } : null
+      const cap = 'colorbar_extend' in fields ? fields.colorbar_extend : undefined
+      if (cap !== undefined && cap !== 'min' && cap !== 'max' && cap !== 'both') return null
+      if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
+      const sr = series[index]
+      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
+      const spec = sr[key]
+      if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
+      if (cap && spec.colorbar_extend !== 'neither') return null
+      const upgraded = fields.colorbar_style as typeof spec.colorbar_style
+      let style = upgraded
+      if (spec.colorbar_style) {
+        const rect = fields.colorbar_rect
+        if (!upgraded || !Array.isArray(rect)) return null
+        const moved = spec.colorbar_rect.some((v, i) => v !== rect[i])
+        const title = !spec.colorbar_style.title && upgraded.title
+        // The cached rectangle can be identical to the layer-relative one
+        // until the plot moves. Restore the relationship independently.
+        const anchor = !spec.colorbar_style.layer_anchor && upgraded.layer_anchor
+        const previousCell = spec.colorbar_style.label_cell
+        const edges = !spec.colorbar_style.edges && upgraded.edges
+        const inset = previousCell?.left_tick_scale === undefined ? upgraded.label_cell?.left_tick_scale : undefined
+        const restoredMetrics = edges && previousCell?.include_leading === undefined &&
+          upgraded.label_cell?.include_leading === false
+        const cell = !previousCell ? upgraded.label_cell :
+          inset !== undefined || restoredMetrics
+            ? {
+              ...previousCell,
+              ...(inset !== undefined && { left_tick_scale: inset }),
+              ...(restoredMetrics && { include_leading: false }),
+            } : undefined
+        const minus = spec.colorbar_style.minus_sign === undefined && upgraded.minus_sign === '−' &&
+          (spec.colorbar_decimal_places !== undefined || precision)
+        if (!title && !cell && !moved && !cap && !edges && !anchor && !precision && !minus) return null
+        style = {
+          ...spec.colorbar_style, ...(title && { title }), ...(cell && { label_cell: cell }), ...(edges && { edges }),
+          ...(anchor && { layer_anchor: anchor }),
+          ...(minus && { minus_sign: upgraded.minus_sign }),
+          ...(restoredMetrics && upgraded.label_pad !== undefined && { label_pad: upgraded.label_pad }),
+        }
+      }
+      const updates = {
+        colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
+        ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
+      }
+      series[index] = { ...sr, [key]: { ...spec, ...updates } }
     }
   }
   const axes = [...chart.model.axes]

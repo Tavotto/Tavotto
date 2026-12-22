@@ -1672,6 +1672,7 @@
       "entries": [],
       "checks": [
         "tests/test_native_ggplot_capture.py",
+        "tests/test_origin_color_scale.py",
         "tests/test_core_v02_release_candidate.py"
       ],
       "allowed_diff": null

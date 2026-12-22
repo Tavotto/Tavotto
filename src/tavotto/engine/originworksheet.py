@@ -53,6 +53,31 @@ def _packed(rec, value):
     raise OriginFormatError("The edited value cannot be represented by its worksheet column")
 
 
+def _declare_matrix_missing(raw, record, cells, packets):
+    # Viewer only paints a new blank reliably when the matrix has its own
+    # missing-value marker. Choose a float32 bit pattern absent from every cell.
+    if not record.float32_matrix or record.storage_header is None:
+        raise OriginFormatError("Unresolved matrix missing-value storage")
+    physical = opju._column(raw, record, opju.MAX_JSON_NODES)
+    if any(not math.isfinite(value) for value in physical):
+        raise OriginFormatError("Changing this matrix marker would reinterpret existing cells")
+    used = set(physical)
+    used.update(cells.values())
+    bits = 0xFF7FFFFF
+    while (marker := struct.unpack("<f", struct.pack("<I", bits))[0]) in used:
+        bits -= 1
+    start, end = record.storage_header
+    _, pos = opju.varint(raw, start + 1)
+    header = opju.sparse(raw[pos:end], 0, 136)
+    originpack.replace_header_fields(
+        raw,
+        packets,
+        record.storage_header,
+        [(131, b"\0" + header[132:136], b"\x01" + struct.pack("<f", marker))],
+    )
+    return {row: marker if value is None else value for row, value in cells.items()}
+
+
 def _mixed_cell(value, refs):
     if isinstance(value, str) and value:
         if refs is None or value not in refs:
@@ -397,19 +422,28 @@ def plan(raw, before, after, layout, *, depth_cells=None):
     updates = {}
     header_cells = {header: dict(rows) for header, rows in (depth_cells or {}).items()}
     category_records = set()
+    label_records = set()
 
     mixed_labels = layout.get("mixed_label_records", ())
 
-    def set_cell(record, row, value):
+    def set_cell(record, row, value, *, grid=False):
         if record in mixed_labels and isinstance(value, str):
             if any(ord(c) < 32 for c in value):
                 raise OriginFormatError("Invalid worksheet label text")
         elif record in category_records:
-            if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+            if (
+                not isinstance(value, str)
+                or (not value and record not in label_records)
+                or any(ord(c) < 32 for c in value)
+            ):
                 raise OriginFormatError("Native category cells require printable text")
-        elif value == "" and record in layout.get("nullable_columns", ()):
+        elif (value is None and grid) or (
+            value == "" and record in layout.get("nullable_columns", ())
+        ):
             value = ""
-            if not (record.mixed_cells or record.double_cells):
+            if grid and record.float32_matrix:
+                value = record.missing_float
+            elif not (record.mixed_cells or record.double_cells):
                 raise OriginFormatError("Unresolved missing value for this worksheet storage class")
         elif type(value) not in (int, float) or not math.isfinite(value) or opju.is_missing(value):
             raise OriginFormatError("The edited value is not a finite native worksheet number")
@@ -463,6 +497,20 @@ def plan(raw, before, after, layout, *, depth_cells=None):
             continue
         if values == old[alias] or alias in layout.get("drawing_columns", ()):
             continue
+        if alias in layout.get("worksheet_headers", {}):
+            headers, index = layout["worksheet_headers"][alias]
+            if len(values) != len(headers):
+                raise OriginFormatError("Native matrix labels require the original columns")
+            for header, previous, value in zip(headers, old[alias], values, strict=True):
+                if previous == value:
+                    continue
+                if not isinstance(value, str) or not value or any(ch in value for ch in "\r\n\0"):
+                    raise OriginFormatError("Matrix worksheet labels must be nonempty single lines")
+                cells = header_cells.setdefault(header, {})
+                if index in cells and cells[index] != value:
+                    raise OriginFormatError("Conflicting edits to a worksheet header")
+                cells[index] = value
+            continue
         if len(values) != len(old[alias]) and alias in layout.get("sample_ranges", {}):
             record, rows = views[alias]
             if uses[record] > 1:
@@ -511,7 +559,58 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                     source, source_rows = upstream[alias]
                     set_cell(source, source_rows[row], value)
 
+    old_grids, new_grids = before.get("grids", {}), after.get("grids", {})
+    if old_grids.keys() != new_grids.keys():
+        raise OriginFormatError("Matrix membership has changed")
     numeric_records = set(layout.get("nullable_columns", ()))
+    for name, grid in new_grids.items():
+        old_labels = old_grids[name].get("labels")
+        new_labels = grid.get("labels")
+        if old_labels != new_labels:
+            sources = layout.get("grid_label_sources", {}).get(name)
+            if (
+                not sources
+                or old_labels is None
+                or new_labels is None
+                or len(old_labels) != len(new_labels)
+            ):
+                raise OriginFormatError("Unresolved native grid label worksheet")
+            for row, (prev, new_row) in enumerate(zip(old_labels, new_labels, strict=True)):
+                if len(prev) != len(sources) or len(new_row) != len(sources):
+                    raise OriginFormatError("Heatmap labels require the original worksheet range")
+                for rec, before_text, after_text in zip(sources, prev, new_row, strict=True):
+                    if before_text != after_text:
+                        label_records.add(rec)
+                        category_records.add(rec)
+                        set_cell(rec, row, after_text)
+        if grid.get("encoding") != old_grids[name].get("encoding"):
+            raise OriginFormatError("The matrix storage representation changed")
+        original, edited = chartmodel.grid_values(old_grids[name]), chartmodel.grid_values(grid)
+        if original == edited:
+            continue
+        if plane := layout.get("image_planes", {}).get(name):
+            plane.update(raw, result.packets, rows=edited)
+            continue
+        sources = layout.get("grid_sources", {}).get(name)
+        if not sources or len(original) != len(edited) or len(original[0]) != len(edited[0]):
+            raise OriginFormatError("Native matrix edits require the original cell grid")
+        width = len(original[0])
+        if len(sources) == 1 and sources[0][0].labels is None:
+            from . import originmatrixinput
+
+            target, first, positions = sources[0]
+            if first == 0 and positions == range(target.used):
+                for record, row, value in originmatrixinput.source_edits(
+                    raw, target, original, edited
+                ):
+                    numeric_records.add(record)
+                    set_cell(record, row, value, grid=True)
+        for record, first, positions in sources:
+            numeric_records.add(record)
+            for source_row, index in enumerate(positions, first):
+                row, col = divmod(index, width)
+                if original[row][col] != edited[row][col]:
+                    set_cell(record, source_row, edited[row][col], grid=True)
     # A live column copy owns two physical ranges. Match its declared sheets
     # before resolving any input, then write both copies in this transaction.
     changed_records = {
@@ -579,6 +678,8 @@ def plan(raw, before, after, layout, *, depth_cells=None):
             )
             add_histogram(replacement)
     for rec, cells in updates.items():
+        if None in cells.values():
+            cells = _declare_matrix_missing(raw, rec, cells, changes)
         strings = None
         mixed_refs = None
         if rec in mixed_labels:
@@ -592,12 +693,28 @@ def plan(raw, before, after, layout, *, depth_cells=None):
             if rec.checksum is None and not rec.inline_pool(raw):
                 changes.update(origincategories.rewrite(raw, rec, cells))
                 continue
+            if rec in label_records:
+                # A blank label is a zero reference in the native mixed column.
+                # The allocated rows may extend past the last formerly used row.
+                wanted = max((row + 1 for row, word in cells.items() if word), default=0)
+                if wanted > rec.used:
+                    if wanted > rec.rows or rec.storage_header is None:
+                        raise OriginFormatError("Heatmap label exceeds allocated worksheet rows")
+                    # Storage and the worksheet view each count used rows.
+                    # The text pool also tracks its last referenced row.
+                    view = opju.record_frame(raw, rec.labels.header_start)
+                    if view is None:
+                        raise OriginFormatError("Unresolved worksheet label column header")
+                    for frame, offset in ((rec.storage_header, 33), (view, 11)):
+                        _set_header_counts(raw, changes, frame, [(offset, rec.used, wanted)])
+                pools[rec] = originstrings.read(raw, rec, limit=opju.MAX_JSON_NODES)
             blanks = {row: 0 for row, word in cells.items() if not word}
             strings, cells, properties = originstrings.intern(
                 raw,
                 rec,
                 {row: word for row, word in cells.items() if word},
                 pool=pools[rec],
+                extend_rows=rec in label_records,
             )
             cells.update(blanks)
             changes.update(properties)
