@@ -3634,6 +3634,20 @@ def set_answer_blocks_enabled(value: bool) -> bool:
     return bool(value)
 
 
+def uses_hosted(selection: dict | None) -> bool:
+    """这次提问会不会走内置 AI（Tavotto Agent）：与 `_structured` 同一口径挑连接，但不联网刷新（预算 0）。
+    解析失败一律 False。只给结构块暂停用（ADR 0245「看护」：网关下发的暂停只管内置 AI，自己填的 Key 不受影响）。"""
+    sel = selection or {}
+    try:
+        if sel.get("connection"):
+            conn, _reason, _detail = _RESOLVE(0, conn_id=sel["connection"], model=sel.get("model"))
+        else:
+            conn, _reason, _detail = _RESOLVE(0)
+    except Exception:  # noqa: BLE001 — 只是判断要不要暂停，判断不了就按不是内置 AI
+        return False
+    return isinstance(conn, dict) and conn.get("hosted") is True
+
+
 def ask_model(
     comments: object,
     manifest: object,
