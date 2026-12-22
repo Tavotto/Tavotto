@@ -618,18 +618,31 @@ def commit(
     }
 
 
-def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate) -> tuple[str, str]:
+def write_canvas(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    canvas_id,
+    mutate,
+    *,
+    undo_extra: dict | None = None,
+) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
     回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。"""
 
     def build(doc: dict) -> None:
         mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
 
-    return write_document(project, name, lay, build)
+    return write_document(project, name, lay, build, undo_extra=undo_extra)
 
 
 def write_document(
-    project: str | Path, name: str, lay: Layout, build: Callable[[dict], dict | None]
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    build: Callable[[dict], dict | None],
+    *,
+    undo_extra: dict | None = None,
 ) -> tuple[str, str]:
     """`write_canvas` 的整份文档版本（版本时间线「恢复」要换整份项目 / 盖一张画布，ADR 0248 第 4 期）：
 
@@ -654,7 +667,7 @@ def write_document(
         after = atomicio.revision_of(data)
         # 撤销副本**先**落盘，再换排版文件：副本存不下（数据目录只读、磁盘满）就不写——不交出一次没有撤销的写入
         try:
-            token = _save_undo(Path(project), name, before, lay.revision, after)
+            token = _save_undo(Path(project), name, before, lay.revision, after, undo_extra)
         except OSError as exc:
             raise LayoutError("undo_unavailable") from exc
         _write_current(lay.path, data)
@@ -674,13 +687,20 @@ def _write_current(path: Path, data: bytes) -> None:
 
 
 def _save_undo(
-    project: Path, name: str, before: bytes, before_rev: str, after_rev: str | None
+    project: Path,
+    name: str,
+    before: bytes,
+    before_rev: str,
+    after_rev: str | None,
+    extra: dict | None = None,
 ) -> str:
     d = _undo_dir(project, name)
     projectroot.mkdirs(d)
     token = f"u{int(time.time() * 1000):x}{os.urandom(3).hex()}"
     atomicio.write_bytes(d / f"{token}.json", before)
-    atomicio.write_json(d / f"{token}.meta", {"before": before_rev, "after": after_rev})
+    atomicio.write_json(
+        d / f"{token}.meta", {**(extra or {}), "before": before_rev, "after": after_rev}
+    )
     # 清理老副本只是省地方：失败了不影响这一次写入
     try:
         metas = sorted(d.glob("*.meta"), key=lambda p: p.stat().st_mtime)
@@ -713,7 +733,13 @@ def undo(project: str | Path, name: str, token: str) -> dict:
         restored = atomicio.revision_of(before)
     for p in (meta_p, body_p):
         p.unlink(missing_ok=True)
-    return {"revision": restored, "restored_to": meta.get("before")}
+    out = {"revision": restored, "restored_to": meta.get("before")}
+    if meta.get("created_style"):
+        # 那次写入还新建了一套样式（按期刊调整）：同一次撤销里删掉它（改过 / 别处在用则保留）
+        from . import journaladjust
+
+        out["style"] = journaladjust.release_style(project, meta["created_style"])
+    return out
 
 
 # ------------------------------------------------------------------ 局部图

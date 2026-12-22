@@ -196,6 +196,7 @@ OPTIONAL_ENGINE_MODULES = (
     "nativefallback",
     "pkgentry",
     "projectjournal",
+    "journaladjust",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -10167,19 +10168,124 @@ def versions(
 
 
 # ------------------------------- 项目目标期刊（ADR 0248 第 6 期） ---------------------------------
-# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）。
-PROJECT_JOURNAL_MODES = ("status", "set")
+# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）；按期刊调整样式的
+# 判据、建样式、写入与撤销在 `engine/journaladjust`（与桌面「按期刊调整样式」同源；总是新建样式，Desk 卡 c-ec90c64989）。
+PROJECT_JOURNAL_MODES = ("status", "set", "adjust_plan", "adjust_apply")
 
 
 def project_journal_available() -> bool:
     """`tavotto_project_journal` 出现在 tools/list 的条件：引擎带 `projectjournal`、期刊库开着、排版读写能力齐全。"""
-    mod = _optional_engine("projectjournal")
+    mod, adjust = _optional_engine("projectjournal"), _optional_engine("journaladjust")
     return (
         layout_annotate_available()
         and journal_catalog_enabled()
         and mod is not None
         and all(hasattr(mod, n) for n in ("status", "set_journal"))
+        and adjust is not None
+        and all(hasattr(adjust, n) for n in ("preview", "apply"))
     )
+
+
+def _journal_manifest_for(project: str, registry, la, opened: list):
+    """`manifest_of(子图)`：带这张子图现有改动渲一次，回 `(manifest, None)` 或 `(None, 原因码)`。"""
+    render_for = _layout_render_for(project, registry, la, opened)
+
+    def manifest_of(panel: dict):
+        _info, why = _panel_script(panel, registry)
+        if why is not None:
+            return None, why
+        got = render_for(panel)
+        if got is None:
+            return None, "open_failed"
+        try:
+            manifest = got[1](panel.get("overrides") or []).get("manifest")
+        except (BridgeError, engine_pool.WorkerError):
+            return None, "render_failed"
+        return (manifest, None) if manifest else (None, "render_failed")
+
+    return manifest_of
+
+
+def _project_journal_adjust(
+    mode, project_path, project, registry, layout, canvas_id, base_revision, echo_digest
+) -> dict:
+    """按期刊调整样式的两步：`adjust_plan` 只读出预览；`adjust_apply` 在用户同意后写。"""
+    from . import nextstep
+
+    ja = _optional_engine("journaladjust")
+    la = require_layout_annotate()
+    replan = {
+        "mode": "adjust_plan",
+        "project_path": project_path,
+        "layout": layout,
+        **({"canvas_id": canvas_id} if canvas_id else {}),
+    }
+    opened: list = []
+    manifest_of = _journal_manifest_for(project, registry, la, opened)
+    try:
+        if mode == "adjust_plan":
+            out = ja.preview(
+                project,
+                layout,
+                manifest_of,
+                canvas_id=canvas_id,
+                base_revision=base_revision,
+            )
+        else:
+            out = ja.apply(
+                project,
+                layout,
+                manifest_of,
+                canvas_id=canvas_id,
+                base_revision=base_revision,
+                echo_digest=echo_digest,
+            )
+    except (la.LayoutError, ja.AdjustError) as exc:
+        extra: dict = {}
+        if exc.code in ("layout_changed", "echo_mismatch"):
+            extra["next"] = nextstep.tool_step(
+                "tavotto_project_journal",
+                replan,
+                "排版或预览已变化：重新出预览，让用户看过新的再确认。",
+            )
+        elif exc.code == "journal_not_set":
+            extra["next"] = nextstep.ask_user(
+                "这张画布还没有目标期刊。要按哪本期刊？（先用 mode=set 设上，再 adjust_plan）"
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except engine_profilestore.ProfileStoreError as exc:
+        extra = {}
+        if exc.code == "profile_limit_reached":
+            extra["next"] = nextstep.ask_user(
+                "自定义样式已经满了。请在 Tavotto 里删掉不用的样式后再试。"
+            )
+        raise BridgeError(str(exc), code=exc.code, **extra) from exc
+    out["opened_sessions"] = opened
+    if mode == "adjust_plan":
+        if not out.get("nothing_to_change"):
+            out["status"] = "needs_confirmation"
+            out["confirm_with"] = {
+                **replan,
+                "mode": "adjust_apply",
+                "canvas_id": out["canvas_id"],
+                "base_revision": out["base_revision"],
+                "echo_digest": out["echo_digest"],
+            }
+            out["next"] = nextstep.ask_user(
+                f"按「{out['journal']}」的要求调整样式吗？会新建样式「{out['style_name']}」并用于这张画布，可撤销。",
+                ["调整", "先不调整"],
+            )
+    else:
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+    return out
 
 
 def project_journal(
@@ -10190,8 +10296,10 @@ def project_journal(
     journal_id: object = None,
     canvas_id: object = None,
     base_revision: object = None,
+    echo_digest: object = None,
 ) -> dict:
-    """`tavotto_project_journal`：`mode = status`（只读）| `set`（把目标期刊写进排版画布，回 `undo_token`）。"""
+    """`tavotto_project_journal`：`status`（只读）| `set`（把目标期刊写进排版画布）| `adjust_plan` / `adjust_apply`
+    （按期刊调整样式：先出预览，用户同意后新建样式并写入）。写入都回 `undo_token`。"""
     if not project_journal_available():
         raise BridgeError(
             "这个 Tavotto 版本还不能在这里设置项目的目标期刊；升级 Tavotto 后新开会话再试。",
@@ -10206,12 +10314,25 @@ def project_journal(
     for key, val in (("project_path", project_path), ("layout", layout)):
         if not isinstance(val, str) or not val.strip():
             raise BridgeError(f"需要 {key}。", code="bad_arguments")
-    for key, val in (("canvas_id", canvas_id), ("base_revision", base_revision)):
+    for key, val in (
+        ("canvas_id", canvas_id),
+        ("base_revision", base_revision),
+        ("echo_digest", echo_digest),
+    ):
         if val is not None and not isinstance(val, str):
             raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if mode == "adjust_apply" and not (base_revision and echo_digest):
+        raise BridgeError(
+            "adjust_apply 要带 adjust_plan 回的 base_revision 与 echo_digest。",
+            code="bad_arguments",
+        )
     if mode == "set" and (not isinstance(journal_id, str) or not journal_id.strip()):
         raise BridgeError("set 需要 journal_id（期刊 id、全名或缩写）。", code="bad_arguments")
-    project, _registry = _layout_project(project_path)
+    project, registry = _layout_project(project_path)
+    if mode.startswith("adjust_"):
+        return _project_journal_adjust(
+            mode, project_path, project, registry, layout, canvas_id, base_revision, echo_digest
+        )
     try:
         if mode == "status":
             return pj.status(project, layout, canvas_id=canvas_id)
