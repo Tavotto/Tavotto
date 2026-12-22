@@ -333,6 +333,42 @@ def test_tick_font_undo_restores_distinct_faces_after_new_ticks_are_allocated(tm
         pool.discard(worker)
 
 
+def test_mark_colour_undo_restores_distinct_marks_after_new_ticks_are_allocated(tmp_path):
+    script = LIBRARY["fig_plain.py"].replace(
+        "    ax.minorticks_on()",
+        """    ax.minorticks_on()
+    ax.tick_params(axis="x", top=True, which="both")
+    ax.xaxis.get_major_ticks()[1].tick1line.set_markeredgecolor("red")
+    ax.xaxis.get_major_ticks()[0].tick2line.set_markeredgecolor("blue")
+    ax.xaxis.get_minor_ticks()[1].tick2line.set_markeredgecolor("green")""",
+    )
+    (tmp_path / "mixed.py").write_text(script, encoding="utf-8")
+    worker = _worker(tmp_path, "mixed.py")
+    try:
+        base = worker.preview_png("Plain", [], 700, "mark-base").read_bytes()
+        marks = [
+            dict(gid="axes_0.xticks", prop="mark_color", value="#c43628"),
+            dict(gid="axes_0.xticks", prop="minor_mark_color", value="#0033e4"),
+        ]
+        dense = [
+            dict(gid="axes_0.xticks", prop="major_mode", value="step"),
+            dict(gid="axes_0.xticks", prop="major_step", value=0.05),
+        ]
+        reference = _worker(tmp_path, "mixed.py")
+        try:
+            expanded = reference.preview_png("Plain", dense, 700, "mark-dense-base").read_bytes()
+        finally:
+            pool.discard(reference)
+        assert worker.preview_png("Plain", marks, 700, "mark-colored").read_bytes() != base
+        assert (
+            worker.preview_png("Plain", dense + marks, 700, "mark-dense").read_bytes() != expanded
+        )
+        assert worker.preview_png("Plain", dense, 700, "mark-dense-undone").read_bytes() == expanded
+        assert worker.preview_png("Plain", [], 700, "mark-undone").read_bytes() == base
+    finally:
+        pool.discard(worker)
+
+
 def test_undo_direction_restores_mixed_major_and_minor_marks(tmp_path):
     script = LIBRARY["fig_plain.py"].replace(
         "    ax.minorticks_on()",
