@@ -440,6 +440,15 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         )
         for name, tier in _LAYOUT_ROWS
     ),
+    _b(
+        "figure_edit",
+        "layout_edit_reference",
+        "layout",
+        "observe",
+        _LY,
+        on_demand=True,
+        note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
+    ),
     # convert_to_editable（8）
     _b("convert_to_editable", "read_image", "convert", "observe", _CV),
     _b("convert_to_editable", "read_file", "convert", "observe", _CV),
@@ -639,6 +648,7 @@ LOOP_NATIVE: dict[str, str] = {
         if s.task == "figure_edit" and not s.on_demand
     },
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
+    "builtin:figure_edit:layout_edit_reference": "宿主不缺：排版补丁的完整词汇本来就在 tavotto_layout_edit_plan 的工具定义里；内置为省每轮字数改成按需取回。",
     **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
     "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",

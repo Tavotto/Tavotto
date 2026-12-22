@@ -305,7 +305,22 @@ def test_every_layout_tool_is_loadable_by_a_real_runner(project, agent):
     result = client._meta({"mode": "load", "group": "layout"})  # noqa: SLF001
     assert not result.is_error, result.content
     expected = [s.name for s in C.on_demand_specs("figure_edit") if s.group == "layout"]
-    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 12
+    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 13
+
+
+def test_the_edit_vocabulary_is_fetched_on_demand(agent):
+    """默认说明只列常用操作；完整词汇一次只读取回，工具名换成内置路线上的叫法，且不占方案轮次。"""
+    from tavotto.engine import vectoredit as ve
+
+    short = json.dumps(od.registered()["builtin:figure_edit:layout_edit_plan"].schema())
+    assert "layout_edit_reference" in short and "pathfinder" not in short
+    got = agent.call("layout_edit_reference")
+    assert got["ok"], got
+    full = got["json"]["reference"]
+    for op in ("pathfinder", "set_tokens", "move_anchors", "mechanism_catalog"):
+        assert op in full
+    assert "tavotto_mechanism_catalog" not in full
+    assert len(full) >= len(ve.OPS_DOC + ve.OPS_DOC_TOKENS) - 40
 
 
 def test_the_runner_hands_the_replys_image_to_the_model(project):
