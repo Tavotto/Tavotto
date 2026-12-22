@@ -141,3 +141,86 @@ def test_repeated_masked_arguments_go_back_to_their_own_values(flag):
     assert runsettings.unmask_argv([*shown, "--n", "1"], current) == [*current, "--n", "1"]
     with pytest.raises(runsettings.RunSettingsError):  # 只传回一个：分不清是哪一个
         runsettings.unmask_argv(shown[: len(flag)], current)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"argv": ["--password", "***"]},
+        {"argv": ["--token=***"]},
+        {"argv": ["***"]},
+        {"argv": ["--proxy", "http://alice:***@proxy.example:8080"]},
+        {"argv": ["--header", "Authorization: Bearer ***"]},
+        {"env_set": {"MY_SETTING": "***"}},
+        {"env_set": {"HTTPS_PROXY": "http://alice:***@proxy.example:8080"}},
+        {"stdin_text": "y\n***\n"},
+        {"stdin_text": "password=***\n"},
+    ],
+)
+def test_a_placeholder_with_nothing_to_restore_is_refused(project, bad):
+    """改一份还没写入的方案时把遮过的 `proposed` 传回来：现配置里没有原值，不许把占位当口令存下。"""
+    assert _body(_plan(project, **bad))["code"] == "bad_arguments"
+
+
+def test_stars_that_are_not_a_credential_placeholder_are_ordinary_values(project):
+    plan = _body(
+        _plan(
+            project,
+            argv=["--label", "p<0.001 ***"],
+            env_set={"NOTE": "*** draft"},
+            stdin_text="a ***\n",
+        )
+    )
+    assert plan["changes"]["argv"]["proposed"] == ["--label", "p<0.001 ***"]
+    assert set(plan["changes"]) == {"argv", "env_set", "stdin_text"}
+
+
+def _launched_with(root: str, *argv: str) -> dict:
+    """像一次成功运行那样登记默认配置与启动记录。"""
+    cfg = runconfig.put(root, "fig1.py", list(argv), source="test")
+    record = {
+        "interpreter": {"path": "/py", "source": "user", "generation": "g"},
+        "launcher": {"kind": "direct"},
+        "env_state": "e",
+        "cwd_mode": "script",
+        "run_config": cfg.id,
+        "source": {"script_sha1": "s", "basis": {}},
+    }
+    runconfig.commit_success(root, "fig1.py", record, default_config_id=cfg.id, update_default=True)
+    assert runconfig.launch_record(root, "fig1.py") == record
+    return record
+
+
+def _write_argv(root: str, **changes) -> dict:
+    view, proposed = runsettings.plan(root, "fig1.py", **changes)
+    return runsettings.apply(root, "fig1.py", proposed, view["echo_digest"], source="test")
+
+
+def test_new_arguments_drop_the_launch_record_of_the_old_ones(project):
+    """旧记录留着，重新打开会沿用旧参数（`launchctx.reusable_run_config`）。"""
+    root = _root(project)
+    _launched_with(root, "--n", "1")
+    done = _write_argv(root, argv=["--n", "2"])
+    assert list(runconfig.default_config(root, "fig1.py").argv) == ["--n", "2"]
+    assert runconfig.launch_record(root, "fig1.py") is None
+    runsettings.undo(done)
+    assert list(runconfig.default_config(root, "fig1.py").argv) == ["--n", "1"]
+
+
+def test_a_failed_write_keeps_the_arguments_and_their_launch_record(project, monkeypatch):
+    root = _root(project)
+    record = _launched_with(root, "--n", "1")
+    real, calls = runenv.write, []
+
+    def fail_once(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(runenv, "write", fail_once)
+    with pytest.raises(runsettings.RunSettingsError):
+        _write_argv(root, argv=["--n", "2"], env_set={"A": "1"})
+    assert calls
+    assert list(runconfig.default_config(root, "fig1.py").argv) == ["--n", "1"]
+    assert runconfig.launch_record(root, "fig1.py") == record
