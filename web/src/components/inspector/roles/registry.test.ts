@@ -164,6 +164,13 @@ describe.each(['zh-CN', 'en-US'] as const)('%s', (locale) => {
     })
   })
 
+  it('误差带与误差棒使用不同名称，保留系列序号', async () => {
+    await inLocale(locale, () => {
+      expect(engineLabel('误差带 2')).toBe(locale === 'en-US' ? 'Error band 2' : '误差带 2')
+      expect(engineLabel('误差棒 2')).toBe(locale === 'en-US' ? 'Error bar 2' : '误差棒 2')
+    })
+  })
+
   it('新元素名「形状 N」有译文，序号原样带过去', async () => {
     await inLocale(locale, () => {
       const label = engineLabel('形状 3')

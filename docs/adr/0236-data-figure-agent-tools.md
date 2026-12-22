@@ -162,9 +162,13 @@
 5. **评审稿原文的偏差**：评审稿写「回复里的横轴、纵轴与用户的意思不符时，用结构化参数再调一次」。出了画法这一轮就结束（交接给数据页），模型没有第二次调用的机会，所以改为系统提示里让模型在用户的话已经说清楚列角色时**第一次就**给出，拿不准就不给。
 6. 看护 `tests/test_agent_data_figure.py`（列角色传得到、确认题传不到、形状不对报错）、`tests/test_ai_data_chat.py`（交接的就是模型给的列、不合格时与只给 `hint` 相同）。
 
+## 修订（2026-12-22）：看表结构与点名读哪一块（ADR 0249 第 3 期）
+
+宿主加第四个数据工具 `tavotto_data_layout`（只读，与内置整理 agent 的 `look_table` 同一个函数），`tavotto_data_propose` 加可选参数 `reading`（`sheet` / `region` / `header_row`）。
+引擎 `inspect_data_source(region=…)` 只读点名的那一块（只认 XLSX），出备选会话与提交按同一块读；核不过当没给，结果说明用没用上。全文见 ADR 0249 与 `docs/rules/plugin/data-figure.md`。
+
 ## 修订（2026-12-22）：整理数据的宿主工具落地（ADR 0248 第 7 期）
 
 §二「已拍板、尚未实现」里的整理，落成一个工具 `tavotto_data_prepare`（`mode = start | status | continue | adopt | discard`，按 ADR 0248 §二合并）。
 当时的倾向是「委托给运行中的 Tavotto、用 Tavotto 的连接」；按 ADR 0248 的宿主任务级入口（与第 3 期 `tavotto_convert` 同一形状）改为
 **脚本由宿主模型写**，会话就在 MCP 进程里，不依赖桌面在运行、不需要连接。细则见 `docs/rules/plugin/data-figure.md`。
-

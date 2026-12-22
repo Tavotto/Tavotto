@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -354,3 +355,33 @@ def test_an_api_connection_still_wins_over_a_cli(
     assert (
         poll(client, body["fix_id"], lambda b: b["state"] == "finished")["outcome"] == "not_fixed"
     )
+
+
+def test_desktop_fix_reads_outside_home_but_credentials_stay_denied(
+    client, tmp_path, tmp_path_factory, fake_pool, sessions, monkeypatch
+):
+    """维护者 Desk 卡 c-f13704c3c3（scope=c）：桌面修复会话的读取范围与宿主一致——不限可读根，只留凭据硬拦。"""
+    from tavotto.engine import fixtools
+
+    _root, _pj, report = _create_ready(client, tmp_path)
+    connect(monkeypatch, Scripted([("finish", {"outcome": "not_fixed", "summary": "x"})]))
+    made: list[fixtools.FixContext] = []
+    real = fixtools.FixContext.for_fix_session.__func__
+
+    def spy(cls, *a, **kw):
+        ctx = real(cls, *a, **kw)
+        made.append(ctx)
+        return ctx
+
+    monkeypatch.setattr(fixtools.FixContext, "for_fix_session", classmethod(spy))
+    resp = client.post("/api/ai/fix", json={"session_id": report["session_id"], "script": "fig.py"})
+    assert resp.status_code == 200 and resp.get_json()["ok"] is True
+    assert len(made) == 1
+    scope = made[0].scope
+    elsewhere = (
+        tmp_path_factory.mktemp("elsewhere") / "d.csv"
+    )  # 既不在项目、也不在主目录、也不在解释器前缀里
+    elsewhere.write_text("x\n", encoding="utf-8")
+    assert scope.check(str(elsewhere)).ok is True
+    secret = Path(made[0].home) / ".ssh" / "id_rsa"
+    assert scope.check(str(secret)).ok is False

@@ -50,6 +50,7 @@ import { envNotUsedSentence, visibleNotUsed } from '@/lib/envRejectionText'
 import { markAutoShown, wasAutoShown } from '@/lib/guideCardSeen'
 import { preparationPanelEnabled } from '@/lib/preparationFlag'
 import { originFactsOf, originViewOfCard } from '@/lib/importOrigin'
+import { useOriginNames } from '@/hooks/useOriginNames'
 import type { RemedyEnv } from '@/lib/fixRemedy'
 import { buildFixPrompt } from '@/lib/fixPrompt'
 import { fixCopyKey, useFixPromptStore } from '@/store/fixPromptStore'
@@ -173,6 +174,8 @@ export function PreparationCard() {
   const slow = useProjectScanStore((s) => s.slow)
   const forced = useProjectScanStore((s) => s.forced)
   const { hidden } = usePrepSurface()
+  // 「确认包名」框开着时，底下的准备卡先藏起来（保留状态，框关了就回来），不露半截
+  const originOpen = useEnvStore((st) => st.originConfirmation !== null)
   const { visible: welcomeVisible, decided: welcomeDecided } = useWelcomeState()
   const lost = useProjectScanStore((s) => s.pollLost)
   const foreign = useForeignScriptStore((s) => s.offer !== null)
@@ -247,6 +250,7 @@ export function PreparationCard() {
       className={cn(
         'pointer-events-none absolute right-3 z-drawer flex max-h-[calc(100%-1.5rem)] w-[400px] max-w-[calc(100%-1.5rem)] flex-col items-end',
         toolbarUp ? 'bottom-16' : 'bottom-3',
+        originOpen && 'invisible',
       )}
     >
       {entry && view ? (
@@ -1648,10 +1652,22 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
   const report = entry.report
   // 点过「✦ 使用你的 AI 来修复」：AI 暂时修不了（`ai_unavailable`）就落成反馈卡；只对点的那一次尝试有效，重新运行后换回原卡
   const fix = useAiFixStore((s) => s.entries[entry.key])
-  const view =
+  const aiView =
     fix?.phase === 'unavailable' && fix.ref.attemptId === (report?.provider.attempt_id ?? null)
       ? withAiUnavailable(baseView)
       : baseView
+  // 「运行前要确认包名」：标题直接写出库名（会话报告只有计数，名字向本机后端取一次；取不到就还是只带计数的那句）
+  const originNames = useOriginNames(report?.target.script ?? null, report?.config_revision ?? null, aiView.state === 'origin_confirm')
+  const view: PrepView =
+    aiView.state === 'origin_confirm' && originNames.length > 0
+      ? {
+          ...aiView,
+          sentence: {
+            key: 'originConfirmNamed',
+            values: { count: originNames.length, names: originNames.slice(0, 2).join(translate('prep.originNamesSep', { ns: 'workspace' })) + (originNames.length > 2 ? '…' : '') },
+          },
+        }
+      : aiView
   const script = targetName(entry)
   const [localError, setLocalError] = useState<string | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
@@ -2418,6 +2434,13 @@ const HISTORY_DECLINED = [
   'attempt_cap',
 ]
 
+/**
+ * 「没换」的理由里，纯属内部来源区分、对用户没有可做之事的不进界面：`not_desktop_initiated` 只是说这次不是桌面窗口发起的
+ * （浏览器里恒如此），用户能做的在失败卡的主按钮里，不在这一行（新手夜跑 12-20/21：「看不懂这句话，也不知道怎样才算从桌面窗口发起」）。
+ */
+const QUIET_DECLINED = new Set(['not_desktop_initiated'])
+const shownDeclined = (a: PreparationAttempt): string | null => (a.declined && !QUIET_DECLINED.has(a.declined) ? a.declined : null)
+
 /** 闭集码翻成人话；后端以后新增的码（旧前端不认识）原样显示，不丢也不猜 */
 const closedText = (set: string[], group: string, code: string): string =>
   set.includes(code) ? pt(`detail.history.${group}.${code}`) : code
@@ -2434,7 +2457,7 @@ function ProbeTiebreakNote({ report }: { report: PreparationReport | null | unde
 
 function RunHistory({ history }: { history: PreparationAttempt[] }) {
   useTranslation('workspace')
-  if (history.length < 2 && !history.some((a) => a.declined)) return null
+  if (history.length < 2 && !history.some((a) => shownDeclined(a))) return null
   return (
     <div className="flex flex-col gap-1" data-prep-history>
       <span className="text-ink-3">{pt('detail.history.title')}</span>
@@ -2442,7 +2465,7 @@ function RunHistory({ history }: { history: PreparationAttempt[] }) {
         <Row
           key={a.attempt_id}
           k={`${pt('detail.history.attempt', { n: i + 1 })} · ${closedText(HISTORY_PROFILES, 'profile', a.profile)}`}
-          v={a.declined ? closedText(HISTORY_DECLINED, 'declined', a.declined) : closedText(HISTORY_OUTCOMES, 'outcome', a.outcome)}
+          v={shownDeclined(a) ? closedText(HISTORY_DECLINED, 'declined', a.declined ?? '') : closedText(HISTORY_OUTCOMES, 'outcome', a.outcome)}
           attr="history"
         />
       ))}
@@ -2511,7 +2534,8 @@ function SessionDetails({ entry, view, draftRef }: {
   const fallbackNote = nativeFallbackNote(report ?? null)
   const env = report?.environment
   const overlayLabel = env?.overlay?.label ?? ''
-  const notUsed = visibleNotUsed(env?.not_used)
+  // 正等用户确认包名时，「没被采用的环境」（含 Python 版本不在支持范围）与「选择渲染环境」是另一件事：先不摆，免得一屏同时有几件要处理
+  const notUsed = view.state === 'origin_confirm' ? [] : visibleNotUsed(env?.not_used)
   const primaryAction = view.primary?.kind === 'action' ? view.primary.action : null
   const recheck = primaryAction !== 'recheck' && report?.actions.some((a) => a.kind === 'recheck')
   const target = entry.target
@@ -2636,8 +2660,10 @@ function SessionDetails({ entry, view, draftRef }: {
           </Button>
         </div>
       )}
-      {mode && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
-      {report?.target.kind === 'script' && (
+      {/* 默认的临时目录（沙盒）不单列一行：是内部落点，不是用户的选择；用户自己选过的目录才显示 */}
+      {mode && mode !== 'sandbox' && !wdReq && <Row k={pt('detail.workdir')} v={pt(WORKDIR_LABEL[mode as WorkdirMode] ?? 'workdir.project_root')} attr="workdir" />}
+      {/* 参数已经在上面折叠的「运行参数」里改与看，这一行不再重复（沿用上次的个数是额外信息，照旧说） */}
+      {report?.target.kind === 'script' && (!ARGS_FOLDED.has(view.state) || reusedArgCount(entry) > 0) && (
         <Row
           k={pt('detail.args')}
           v={reusedArgCount(entry) > 0 ? pt('detail.argsReused', { count: reusedArgCount(entry) }) : argc ? pt('detail.argsCount', { count: argc }) : pt('detail.argsNone')}
@@ -2670,7 +2696,8 @@ function SessionDetails({ entry, view, draftRef }: {
       {wdReq?.kind === 'workdir_choice' && (wdReq.payload?.conflicts.length ?? 0) > 0 && (
         <p>{pt('workdir.conflicts', { files: (wdReq.payload?.conflicts ?? []).join(', ') })}</p>
       )}
-      {originFacts && <OriginReasonCounts facts={originFacts} />}
+      {/* 标题已经点名库、主按钮就是去确认包名时，不再摆「来源暂时无法确定，Tavotto 不会替你安装」那段（与「确认后安装」互相打架；每个库的原因在确认框的详情里） */}
+      {originFacts && view.sentence.key !== 'originConfirmNamed' && <OriginReasonCounts facts={originFacts} />}
       {prepare && (prepare.impact.installs?.length ?? 0) > 0 && (
         <Row k={pt('detail.installs')} v={(prepare.impact.installs ?? []).join(', ')} attr="installs" />
       )}
