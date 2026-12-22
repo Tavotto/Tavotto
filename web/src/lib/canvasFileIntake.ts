@@ -43,6 +43,11 @@ export type IntakeKind =
 export const ASSET_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.tif', '.tiff', '.pdf', '.svg'] as const
 const ASSET_MIMES = new Set(['image/png', 'image/jpeg', 'image/tiff', 'image/svg+xml', 'application/pdf'])
 const PACKAGE_EXTENSIONS = ['.tavotto', '.magplot', '.zip'] as const
+/**
+ * 空项目画布「选择文件…」收哪些：只列靠**字节**就能走完导入链路的（图片上传、笔记本由后端抽成 .py、项目包）。
+ * `.py` / R / MATLAB 要知道它在哪个文件夹才能运行，页面的文件选择框给不出路径，不列。
+ */
+export const PICKABLE_ACCEPT = [...ASSET_EXTENSIONS, '.ipynb', ...PACKAGE_EXTENSIONS].join(',')
 const OTHER_IMAGE_EXTENSIONS = ['.webp', '.gif', '.bmp', '.heic', '.heif', '.avif', '.ico', '.jfif']
 
 const extOf = (name: string) => {

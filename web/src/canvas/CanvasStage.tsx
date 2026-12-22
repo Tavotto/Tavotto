@@ -27,6 +27,7 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToCanvasAt, dropSizeOf, useWorkspaceStore } from '@/store/workspace'
 import { acceptsScriptDrag, useCanvasScriptDrop } from './useCanvasScriptDrop'
+import { PICKABLE_ACCEPT } from '@/lib/canvasFileIntake'
 import { clientToMm, mmToPx, mmToViewX, mmToViewY, mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyStateAnchor } from '@/lib/emptyStateAnchor'
 import { shouldFitOnDoubleClick } from '@/lib/fitGuard'
@@ -408,7 +409,7 @@ export function CanvasStage() {
         {/* 贴着选区的尺寸芯片：与选框同一个视口坐标系（2026-10-07 设计审计 §10.1） */}
         <MeasureChip />
 
-        {!fastEdit && objects.length === 0 && !windowHeld && <EmptyHint />}
+        {!fastEdit && objects.length === 0 && !windowHeld && <EmptyHint takeFiles={dropScript} />}
         {/* 同一份排版在两个窗口开着：选择之前画布只读，选项在这张卡上（ADR 0181） */}
         <DocWindowCard />
       </div>
@@ -657,8 +658,9 @@ const sg = (key: string, values?: Record<string, unknown>) =>
  * 把什么文件放进项目目录——那是唯一能让「添加图」有东西可添的路（审计 T03）。
  * 教程项目自己不再提供「试用示例」。
  */
-function EmptyHint() {
+function EmptyHint({ takeFiles }: { takeFiles: ReturnType<typeof useCanvasScriptDrop> }) {
   useTranslation('workspace')
+  const fileRef = useRef<HTMLInputElement>(null)
   const setLeftTab = useUiStore((s) => s.setLeftTab)
   const selectionEmpty = useSelectionStore((s) => s.ids.length === 0)
   const zoom = useViewportStore((s) => s.zoom)
@@ -668,6 +670,8 @@ function EmptyHint() {
   const viewH = useViewportStore((s) => s.viewH)
   const page = useDocumentStore((s) => s.doc.page)
   const assetsLoaded = useAssetStore((s) => s.loaded)
+  const noPanels = useAssetStore((s) => s.panels.length === 0)
+  const projectOpen = useProjectStore((s) => s.project?.open === true)
   // 有没有可摆的图：这个文件夹的全部图（已有的 ∪ 尚未生成的脚本，ADR 0184 的「看得见的图」+ 项目扫描）；
   // 从脚本进来、脚本还没出图时没有可摆的图，是空状态，不是一块空的欢迎状态
   const welcome = useWelcomeItems()
@@ -690,6 +694,14 @@ function EmptyHint() {
   const showBatch = batching && !!batchItems && batchItems.some((it) => it.state !== 'placed')
   if (batching && !showBatch && !restoreIssue) return null
   const showCards = assetsLoaded && hasAssets
+  // 清单回来了、确实一张图都没有：素材库里没得可添，主按钮改为选文件（走拖入画布的同一条链路）
+  const pickFile = assetsLoaded && !hasAssets && noPanels && projectOpen
+  const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    if (files.length)
+      takeFiles({ types: ['Files'], files, getData: () => '' }, { canvasId: useDocumentStore.getState().activeCanvasId })
+  }
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
   // 而不是飘在灰色工作区中央；纸面比视野大时（放大 / 首次适配还没算对）落在
@@ -748,7 +760,11 @@ function EmptyHint() {
           title={sg('emptyTitle')}
           // 素材清单还没回来时先按「有」说：那句「放文件进目录」是对空项目说的
           hint={sg(assetsLoaded && !hasAssets ? 'emptyHintNoAssets' : 'emptyHint')}
-          action={{ label: sg('addFigure'), onClick: () => setLeftTab('assets') }}
+          action={
+            pickFile
+              ? { label: translate('prep.inputs.chooseFile', { ns: 'workspace' }), onClick: () => fileRef.current?.click() }
+              : { label: sg('addFigure'), onClick: () => setLeftTab('assets') }
+          }
           actionAlt={fromData ? { label: sg('emptyFromData'), onClick: () => setLeftTab('data') } : undefined}
           secondary={
             inTutorial
@@ -756,6 +772,9 @@ function EmptyHint() {
               : { label: sg('tryTutorial'), onClick: () => void runTutorialEntry('canvas') }
           }
         />
+        )}
+        {pickFile && (
+          <input ref={fileRef} type="file" multiple hidden accept={PICKABLE_ACCEPT} data-empty-file-input onChange={onPicked} />
         )}
       </div>
     </div>
