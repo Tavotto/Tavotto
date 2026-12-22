@@ -10,6 +10,10 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
 
+from . import (
+    originlayers,
+)
+
 
 @dataclass(frozen=True, kw_only=True)
 class _Standalone:
@@ -38,14 +42,19 @@ class ReadOptions(_Standalone):
     native_numeric_scales: bool = True
     native_axis_breaks: bool = True
     native_cartesian_scale: bool = True
+    native_column_widths: bool = True
     native_row_positions: bool = True
+    saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
     native_top_title_spacing: bool = True
     native_cartesian_captions: bool = True
     native_worksheet_titles: bool = True
+    native_title_alignment: bool = True
     native_edge_lengths: bool = True
+    native_panel_layout: bool = True
     native_group_pens: bool = True
     archived_scatter_defaults: bool = False
+    native_column_bodies: bool = True
     native_far_axes: bool = True
     native_axis_lines: bool = True
     native_y_stack: bool = True
@@ -59,6 +68,20 @@ class ReadOptions(_Standalone):
         # Children use their own plot order and start with fresh standalone
         # defaults. The page supplies each child's actual caption context.
         return replace(self, **asdict(_Standalone(native_plot_order=False)))
+
+
+def layer_control(saved, sid, layer):
+    """Look up the archived binding in this layer, including single-layer views."""
+    if saved is None:
+        return None
+    key = sid if sid in saved else originlayers.layer_prefix(layer) + sid
+    return saved.get(key)
+
+
+def column_controls(saved, sid, layer):
+    if saved is None:
+        return True, True
+    return layer_control(saved, sid, layer) or (False, False)
 
 
 def unbound_titles(layout, axis_id):
