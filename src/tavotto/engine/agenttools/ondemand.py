@@ -63,6 +63,8 @@ class Context:
     vision: bool = True
     cancelled: Callable[[], bool] = lambda: False
     closed: bool = False
+    #: 本任务写进排版文件、且没撤掉的次数（终态据此说「改了排版」）
+    layout_writes: int = 0
     _host: object = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 

@@ -24,9 +24,12 @@ let reply: Record<string, unknown> = {}
 let replyQueue: Record<string, unknown>[] = []
 let gateNext: Promise<void> | null = null
 let renderResponse: Promise<Response> | undefined
+/** `agent-additions` 的回答；null = 问不到 */
+let additions: Record<string, unknown> | null = null
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const u = String(url)
   if (renderResponse && u.includes('/api/engine/render')) return renderResponse
+  if (additions && u.includes('/agent-additions')) return new Response(JSON.stringify(additions), { status: 200 })
   if (!/\/api\/autosave\//.test(u)) return new Response('{}', { status: 404 })
   if (init?.method === 'PUT') {
     const q = new URL(u, 'http://x').searchParams.get('project_write')
@@ -97,6 +100,7 @@ beforeEach(({ task }) => {
   replyQueue = []
   gateNext = null
   renderResponse = undefined
+  additions = null
   setCurrentProjectId('pj1')
   seed()
   stop = startAutosave()
@@ -360,6 +364,33 @@ describe('开关开着：节奏', () => {
     await settle()
     expect(puts.at(-1)?.spec).toEqual({ name: '排版一', base: 'theirs' })
     expect(s().projectConflict).toBeNull()
+  })
+
+  it.each([true, false])('撞上外部改动先试自动并入（内置助手刚改过排版文件）：并得进就不亮胶囊（%s）', async (mergeable) => {
+    const { watchAgentAdditions } = await import('@/lib/agentMerge')
+    const stopWatch = watchAgentAdditions(3_600_000)
+    const added = { ...panel(), id: 'o_agent' }
+    additions = mergeable
+      ? { available: true, revision: 'theirs', canvases: [{ id: 'c1', added: [added], changed: [], deleted: [], base_order: ['o1'], order: ['o1', 'o_agent'], reordered: false }] }
+      : { available: false }
+    writeProjectFile(docId, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'old', dirty: false })
+    setProjectFile(readProjectFile(docId)!)
+    reply = { project_layout: { state: 'external_change', name: '排版一', revision: 'theirs', summary: null } }
+    edit()
+    flushAutosave()
+    await settle()
+    expect(s().doc.objects.map((o) => o.id)).toEqual(mergeable ? ['o1', 'o_agent'] : ['o1'])
+    expect(s().projectConflict === null).toBe(mergeable)
+    if (mergeable) {
+      // 一步撤销回去；下一次写项目带着磁盘那份的新基线
+      reply = {}
+      flushAutosave()
+      await settle()
+      expect(puts.at(-1)?.spec).toEqual({ name: '排版一', base: 'theirs' })
+      s().undo()
+      expect(s().doc.objects.map((o) => o.id)).toEqual(['o1'])
+    }
+    stopWatch()
   })
 
   it('项目文件还需确认恢复副本时，后续编辑只写本机，不自动重放项目写入', async () => {

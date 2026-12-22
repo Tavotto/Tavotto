@@ -2324,6 +2324,12 @@ export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict'
   return isProjectNoticeActive(s, s.projectConflict)
 }
 
+let externalChangeResolver: (() => Promise<boolean>) | null = null
+/** 自动写进项目撞上外部改动时，亮胶囊之前先让它试着自动并入（`lib/agentMerge`；本模块 import 不了它，由它交进来） */
+export function setProjectExternalChangeResolver(resolve: (() => Promise<boolean>) | null): void {
+  externalChangeResolver = resolve
+}
+
 export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
   const conflict: ProjectConflict = {
     ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
@@ -2406,7 +2412,15 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     if (binding && binding.name !== result.name) return
     if (result.base !== undefined && result.base !== (binding?.revision ?? null)) return
     // 只亮顶栏胶囊，不弹对话框（用户可能正在编辑）；裁决在用户点胶囊 / ⌘S 时进 `writeOnce` 的冲突岔口
-    markProjectConflict(id, pj, binding, recovery)
+    if (recovery || !externalChangeResolver) {
+      markProjectConflict(id, pj, binding, recovery)
+      return
+    }
+    void externalChangeResolver().then((handled) => {
+      // 问的途中绑定变了（并进来了 / 另存了）：这份冲突已经不作数
+      const now = bindingForProject(readProjectFile(id), pj)
+      if (!handled && (now?.revision ?? null) === (binding?.revision ?? null)) markProjectConflict(id, pj, binding, false)
+    })
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
 }

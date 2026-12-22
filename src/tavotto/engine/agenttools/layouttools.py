@@ -229,6 +229,7 @@ def _apply(tool: str, args: dict, ctx: od.Context):
     if out.get("undo_token"):
         ds.charge(key, "writes")  # 真写进去才算一次写入
         ds.record_write(key, out["undo_token"], out.get("revision"), args["base_revision"])
+        ctx.layout_writes += 1
     out.get("plan", {}).pop("objects", None)
     out["drawing"] = _budget(ds.status(key))
     return out, []
@@ -238,7 +239,9 @@ def _undo(args: dict, ctx: od.Context):
     from .. import layoutannotate as la
 
     _writable(ctx)
-    return la.undo(ctx.project, _name(args, ctx), args["undo_token"]), []
+    out = la.undo(ctx.project, _name(args, ctx), args["undo_token"])
+    ctx.layout_writes = max(0, ctx.layout_writes - 1)
+    return out, []
 
 
 def _arrange(commit: bool, args: dict, ctx: od.Context):
@@ -266,6 +269,8 @@ def _arrange(commit: bool, args: dict, ctx: od.Context):
         scope=[refs[r] for r in scope] or None,
         **extra,
     )
+    if commit and out.get("written"):
+        ctx.layout_writes += 1
     out.pop("canvas", None)
     out.pop("res", None)
     out["panels_by_ref"] = refs

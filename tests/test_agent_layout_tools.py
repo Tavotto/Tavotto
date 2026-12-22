@@ -16,7 +16,14 @@ import json
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import atomicio, documents, drawingsession, layoutannotate as la
+from tavotto.engine import (
+    ai_bridge,
+    ai_history,
+    atomicio,
+    documents,
+    drawingsession,
+    layoutannotate as la,
+)
 from tavotto.engine.agenttools import (
     builtin_groups,  # noqa: F401 —— 登记各组
     catalog as C,
@@ -238,6 +245,45 @@ def test_preflight_uses_the_journal_the_canvas_is_bound_to(project, agent):
     bound = agent.call("layout_preflight")["json"]
     assert bound["journal_ref"]["label"] == "Demo Journal"
     assert bound["report"] != plain["report"]
+
+
+def test_the_task_remembers_that_it_changed_the_layout(project, agent):
+    """终态「改了排版」的依据：真写进去才记，撤掉就不算。"""
+    base, digest = _plan(agent)
+    assert agent.ctx.layout_writes == 0
+    done = agent.call(
+        "layout_annotate_apply", items=_items(), base_revision=base, echo_digest=digest
+    )
+    assert agent.ctx.layout_writes == 1
+    assert agent.call("layout_annotate_undo", undo_token=done["json"]["undo_token"])["ok"]
+    assert agent.ctx.layout_writes == 0
+
+
+@pytest.mark.parametrize("writes", [0, 1])
+def test_a_layout_only_change_reaches_the_task_and_survives_a_restart(
+    tmp_path, monkeypatch, writes
+):
+    """脚本一行没动时，实时结局与历史行都要说得出「改了排版」。"""
+    monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "h.sqlite3")
+    ai_history.record_start(
+        {
+            "id": "s1",
+            "provider": "builtin",
+            "script": "f.py",
+            "project": str(tmp_path.resolve()),
+            "prompt": "p",
+        }
+    )
+    ctx = od.Context(layout_writes=writes)
+    sess = {"id": "s1", "status": "done", "diff": "", "changed": False, "transcript": [],
+            "refresh": None, "error": None, "od_context": ctx, "task": {"task_type": "figure_edit"}}  # fmt: skip
+    ai_bridge._finish_session(sess)  # noqa: SLF001
+    assert bool(sess["task"].get("layout_written")) is bool(writes)
+    row = ai_history.get("s1")
+    assert row["layout_written"] is bool(writes)
+    assert bool(ai_bridge._restored_task(row)) is bool(writes)  # noqa: SLF001
+    changed = ai_history.changes_since(str(tmp_path.resolve()), 0)["rows"]
+    assert [bool(r["layout_written"]) for r in changed] == [bool(writes)]
 
 
 def test_closing_the_context_closes_the_host_once_and_stays_closed(project, agent):

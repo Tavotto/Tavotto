@@ -140,6 +140,10 @@ def _finish_session(
             od_context.close()
         except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
             LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
+    # 只改了排版、脚本没动的任务不能说成「没有改动」：事实记在任务结局上（实时）与历史行上（重开 / 任务历史）
+    layout_written = od_context is not None and od_context.layout_writes > 0
+    if layout_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "layout_written": True}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -154,6 +158,7 @@ def _finish_session(
             transcript=sess["transcript"] or [],
             refresh=sess["refresh"],
             task_result=task_result,
+            layout_written=layout_written,
         )
     )
     if (
@@ -2889,6 +2894,11 @@ def _run(
                     "script": script,
                     "refresh": sess["refresh"],
                     "rev": sess.get("rev"),
+                    **(
+                        {"task": dict(sess["task"])}
+                        if (sess.get("task") or {}).get("layout_written")
+                        else {}
+                    ),
                 },
             )
         finally:
@@ -3341,13 +3351,15 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    if not renamed:
+    layout_written = bool((hist or {}).get("layout_written"))
+    if not renamed and not layout_written:
         return {}
     return {
         "task": {
             "task_type": hist.get("task_type"),
             "outcome": hist.get("outcome"),
-            "renamed": renamed,
+            **({"renamed": renamed} if renamed else {}),
+            **({"layout_written": True} if layout_written else {}),
         }
     }
 

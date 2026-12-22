@@ -1169,6 +1169,7 @@ export default interface Resources {
       "snapshotClearedShort": "已清理",
       "state": {
         "changed": "有改动",
+        "layoutChanged": "修改了排版",
         "unchanged": "没有改动"
       },
       "title": "任务历史",
@@ -1328,6 +1329,7 @@ export default interface Resources {
       "dataFigureRunning": "正在读取数据并出图…",
       "dataFigureUnconfirmed": "结果未确认",
       "doneChanged": "改动已写入脚本",
+      "doneLayout": "已完成，修改了排版",
       "doneNoChange": "已完成，脚本没有变化",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
@@ -1366,6 +1368,7 @@ export default interface Resources {
       "aiChanged": "助手已修改脚本，正在重新渲染…",
       "aiChangedRefreshFailed": "AI 已修改脚本，但项目刷新失败：{{reason}}。改动已保存，Tavotto 会自动重试。",
       "aiFailed": "AI 任务失败",
+      "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
       "aiSuperseded": "这条指令已被改写后的新指令取代，不会再执行。",
       "aiTaskFailedChanged": "助手已修改脚本，但核对没通过，可以回滚",
