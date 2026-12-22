@@ -1403,7 +1403,6 @@ NORMAL_TOOLS = (
     "tavotto_suggest_plan",
     "tavotto_suggest_apply",
     "tavotto_suggest_status",
-    "tavotto_mechanism_catalog",
     "tavotto_run_settings_plan",
     "tavotto_run_settings_apply",
     "tavotto_run_settings_undo",

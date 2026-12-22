@@ -1,7 +1,7 @@
 """Agent 绘图评测集（`scripts/eval/harness/`，ADR 0223 第 1 期）的单测：不叫模型、不要高级版组件。
 
 盯的是：题库与生成脚本一致；参考图出处齐全（文件在、sha256 对得上、许可在白名单）；每题自洽；C 类判据有正例也有反例；
-评分各指标有牙齿（同一张图满分、改了就低）；变形生成器会把悬空的依赖一并删。真组件那一圈（`hx_run.py run Aref / Mut`）要本地高级版源码，不进 CI；有 `EVAL_PRO_SRC` 且装了 matplotlib 时最后两条会一起跑。"""
+评分各指标有牙齿（同一张图满分、改了就低）；变形生成器会把悬空的依赖一并删。装了字体与 matplotlib 时最后几条会真跑引擎。"""
 
 from __future__ import annotations
 
@@ -100,20 +100,14 @@ def test_every_task_is_self_consistent():
         names = [it["name"] for it in r["items"]]
         assert len(names) == len(set(names)), r["id"]
         assert sum(it["kind"] == "frame" for it in r["items"]) == 1  # 一个 add 最多一个框
-        assert len(r["items"]) <= 24  # 含机理图条目的 add 上限
+        assert len(r["items"]) <= 24
         # 主线：标准答案只用原生元素，全部锚点定位（没有绝对毫米坐标），且都进示意图框
         assert {it["kind"] for it in r["items"]} <= {"frame", "shape", "arrow", "text"}, r["id"]
         assert not any("at_mm" in it for it in r["items"] if it["kind"] != "frame"), r["id"]
         assert all(it.get("frame") == "frm" for it in r["items"] if it["kind"] != "frame"), r["id"]
-        if r.get("items_glyph"):
-            assert any(it.get("glyph") for it in r["items_glyph"])
     types = [t["type"] for t in CORPUS["tasks"]]
     assert types.count("B") == len(refs)
-    glyph_variants = [r for r in refs.values() if r.get("items_glyph")]
-    assert types.count("A") == len(refs) + len(
-        glyph_variants
-    )  # 每张图一道 A，另有少数题把内置图元作可选项（AG-）
-    assert 0 < len(glyph_variants) * 3 <= len(refs)  # 图元只在少数题里出场
+    assert types.count("A") == len(refs)  # 每张图一道 A
     tiers = [r["tier"] for r in refs.values()]
     assert (tiers.count("simple"), tiers.count("medium"), tiers.count("complex")) == (10, 10, 10)
     foreign = [r for r in refs.values() if r["style"] == "foreign"]
@@ -608,18 +602,11 @@ def test_new_native_predicates_pass_and_fail():
     )
 
 
-# ------------------------------------------------------------------ 真组件那一圈（不进 CI）
+# ------------------------------------------------------------------ 真引擎那一圈
 
-_PRO = os.environ.get("EVAL_PRO_SRC") or str(
-    Path(__file__).resolve().parents[2] / "tavotto-pro-wt-mech"
-)
 needs_fonts = pytest.mark.skipif(
     not os.environ.get("TAVOTTO_FONTS_DIR"),
     reason="要批准字体目录（TAVOTTO_FONTS_DIR）：文字量宽要",
-)
-needs_pro = pytest.mark.skipif(
-    not Path(_PRO, "tavotto_pro").is_dir() or not os.environ.get("TAVOTTO_FONTS_DIR"),
-    reason="要本地高级版源码（EVAL_PRO_SRC）与批准字体目录（TAVOTTO_FONTS_DIR）",
 )
 
 
@@ -660,15 +647,10 @@ def test_render_draws_triangles_diamonds_and_stars_not_rectangles():
 
 @needs_fonts
 def test_native_scoring_does_not_need_the_closed_source_component(monkeypatch):
-    """Codex #2427：没装本地高级版组件时，纯原生题的默认扰动也不许去导入 tavotto_pro。"""
+    """默认扰动只用原生条目，不去导入闭源组件。"""
     pytest.importorskip("matplotlib")
-    _, S, hx_run = _numpy_mods()
-    _ = S
-
-    def boom():
-        raise SystemExit("找不到本地高级版组件")
-
-    monkeypatch.setattr(hx_common, "pro_module", boom)
+    _, _S, hx_run = _numpy_mods()
+    monkeypatch.setitem(sys.modules, "tavotto_pro", None)  # 一导入就 ImportError
     t = next(t for t in CORPUS["tasks"] if t["id"] == "A-s01-single-receptor")
     rec = hx_run.score(CORPUS, t, hx_run.truth_items(CORPUS, t), perturb=True)
     assert rec["gate"]["ok"] and rec["perturbation"]["n"] > 0

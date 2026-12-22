@@ -382,7 +382,7 @@ def _reference_attach_step(ctx: Ctx) -> dict | None:
 
 
 def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
-    """标注类工具收到整幅示意图条目（frame / glyph / graph）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
+    """标注类工具收到整幅示意图条目（frame）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
     project, layout = ctx.arg("project_path"), ctx.arg("layout")
     if not project or not layout:
         return None
@@ -396,7 +396,7 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
     return tool_step(
         "tavotto_layout_edit_plan",
         args,
-        "整幅示意图（示意图框 frame / 图元）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
+        "整幅示意图（示意图框 frame 与框里的条目）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
         " Whole diagrams go through edit_plan's add; annotate_plan only takes annotations.",
     )
 

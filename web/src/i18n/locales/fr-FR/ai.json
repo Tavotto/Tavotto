@@ -1698,8 +1698,6 @@
         "anchor_unresolvable": "Impossible de déterminer l’emplacement de cette annotation ; rien n’a été modifié",
         "panel_transformed": "Cette figure a été pivotée ou retournée : les annotations ne peuvent s’appuyer que sur son contour. Rien n’a été modifié",
         "bad_point": "La position de cette annotation n’est pas valide ; rien n’a été modifié",
-        "pro_required": "Les pictogrammes et les schémas de voies nécessitent {{pro}} et n’ont pas été dessinés. Les cadres, les flèches et les annotations textuelles ne sont pas concernés.",
-        "pro_unavailable": "Le composant de pictogrammes {{pro}} n’est pas installé ou n’est pas à jour ; rien n’a été dessiné. Les cadres, les flèches et les annotations textuelles restent disponibles.",
         "not_editable": "Ce schéma serait difficile à modifier une fois dessiné (fragmenté ou nommé de façon incohérente) ; aucune modification n’a été apportée.",
         "kernel_unavailable": "Il manque un composant sur cet ordinateur : ce type de modification est impossible ici. Aucune modification n’a été apportée",
         "too_many_steps": "{{max}} étapes au maximum par proposition ; les {{count}} autres n’ont pas été appliquées"
