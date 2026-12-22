@@ -1000,6 +1000,8 @@ export interface FigureDocument {
   quickLayout?: QuickLayoutMemo
   /** 推荐配色的色键表（ADR 0210）；缺省 = 这张画布没用过推荐配色，旧文档逐字不变 */
   colorKeys?: ColorKeyTable
+  /** 插件配色写过、而这张画布还没选过方案的格（ADR 0210 §七补充）：只有当前值仍等于登记值才算配色写的 */
+  paletteOwned?: ColorKeyOwned[]
   /** 画布级样式变量（ADR 0223 §五）：只存改过的值；缺省 = 全按缺省表，旧文档逐字不变 */
   styleTokens?: StyleTokens
 }
@@ -1042,6 +1044,8 @@ export interface CanvasData {
   quickLayout?: QuickLayoutMemo
   /** 每张画布各自的推荐配色色键表（ADR 0210）；缺省 = 没用过 */
   colorKeys?: ColorKeyTable
+  /** 插件配色写过、而这张画布还没选过方案的格（ADR 0210 §七补充）：只有当前值仍等于登记值才算配色写的 */
+  paletteOwned?: ColorKeyOwned[]
   /** 每张画布各自的样式变量（ADR 0223 §五）；缺省 = 没改过 */
   styleTokens?: StyleTokens
 }
@@ -1117,11 +1121,11 @@ export function futureSchemaOf(raw: unknown): number | null {
  */
 const CANVAS_KEYS = {
   id: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
 } as const satisfies Record<keyof CanvasData, true>
 const DOC_KEYS = {
   schema: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
 } as const satisfies Record<keyof FigureDocument, true>
 const PROJECT_KEYS = {
   schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, textBoxCentering: true,
@@ -1195,6 +1199,7 @@ export function canvasToDoc(c: CanvasData): FigureDocument {
     ...(c.framePadTight?.length ? { framePadTight: c.framePadTight } : {}),
     ...(c.quickLayout ? { quickLayout: c.quickLayout } : {}),
     ...(c.colorKeys ? { colorKeys: c.colorKeys } : {}),
+    ...(c.paletteOwned?.length ? { paletteOwned: c.paletteOwned } : {}),
     ...(c.styleTokens ? { styleTokens: c.styleTokens } : {}),
   }
 }
@@ -1214,6 +1219,7 @@ export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
     ...(doc.framePadTight?.length ? { framePadTight: doc.framePadTight } : {}),
     ...(doc.quickLayout ? { quickLayout: doc.quickLayout } : {}),
     ...(doc.colorKeys ? { colorKeys: doc.colorKeys } : {}),
+    ...(doc.paletteOwned?.length ? { paletteOwned: doc.paletteOwned } : {}),
     ...(doc.styleTokens ? { styleTokens: doc.styleTokens } : {}),
   }
 }

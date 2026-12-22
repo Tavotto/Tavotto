@@ -17,7 +17,7 @@ import {
   unidentifiedPanelIds,
   type ColorKeyTable,
 } from './colorKeys'
-import { planPalette } from './plan'
+import { mergeOwned, planPalette } from './plan'
 import { initialScheme, rankPalettes } from './rank'
 
 describe('推荐配色与 engine/paletteplan 同源', () => {
@@ -34,7 +34,7 @@ describe('推荐配色与 engine/paletteplan 同源', () => {
     expect(slots).toEqual(c.expect.slots)
     const yields = new Set(c.yields.map(([g, p]) => `${g}\u0000${p}`))
     const plan = planPalette(
-      rec.table,
+      { ...rec.table, owned: mergeOwned(rec.table.owned, c.canvasOwned as ColorKeyTable['owned']) },
       paletteById(c.scheme)!,
       rec.groups,
       [panel],

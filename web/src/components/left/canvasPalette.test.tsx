@@ -20,6 +20,8 @@ import { PALETTE_UI_DEV_KEY, RECOMMENDED_PALETTE_UI, paletteUi } from '@/lib/pal
 import { colorForSlot } from '@/lib/palette/rank'
 import { canvasSlots } from '@/lib/palette/colorKeys'
 import { planStyle } from '@/lib/stylePresets'
+import { planAgentMerge } from '@/lib/agentMerge'
+import { applyCanvasVersion } from '@/store/canvasVersionRecipe'
 import { useAssetStore } from '@/store/assetStore'
 import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { setWindowHold, useDocumentStore } from '@/store/documentStore'
@@ -788,5 +790,72 @@ describe('下拉里的方案名优先于来源', () => {
     expect(src.className).toContain('truncate')
     expect(src.className).not.toContain('shrink-0')
     expect(src.getAttribute('title')).toBe(paletteSource(crameri!.source)!.name)
+  })
+})
+
+describe('插件写色的登记（`paletteOwned`）：画布没选过方案', () => {
+  /** 插件给 B 的两条线写过颜色；其中 lines_1 用户之后改过 */
+  async function seedWritten() {
+    const written = paletteById('okabe-ito')!.colors
+    await seed({
+      overridesB: [
+        { gid: 'axes_0.lines_0', prop: 'color', value: written[0] },
+        { gid: 'axes_0.lines_1', prop: 'color', value: '#ff00ff' },
+      ],
+    })
+    s().commit(literal('插件写'), (d) => {
+      d.paletteOwned = [0, 1].map((i) => ({ panel: 'B', gid: `axes_0.lines_${i}`, prop: 'color', value: written[i] }))
+    })
+    await act(async () => {})
+  }
+
+  it('打开后不当成选过方案：别的图不补色、界面不显示已选、样式配色循环照旧', async () => {
+    await seedWritten()
+    expect(panelOf('A').overrides).toEqual([])
+    expect(s().doc.colorKeys).toBeUndefined()
+    expect(canvasPaletteState(s().doc).stored).toBe(false)
+    const preset = { name: 'p', element: {}, palette: ['#111111', '#222222'] }
+    const plan = planStyle(preset, [panelOf('A')], () => manifest(['Control', 'Drug A']), s().doc, false)
+    expect(plan.panels[0].patches.map((p) => p.value)).toEqual(['#111111', '#222222'])
+  })
+
+  it('换配色时登记的格跟着换、手改的留着，登记并进色键表；撤销一并回去', async () => {
+    await seedWritten()
+    const r = applyPaletteScheme('tol.bright')
+    expect(r?.skipped).toBe(1)
+    expect(paletteById('tol.bright')!.colors).toContain(colorOf('B', 'axes_0.lines_0'))
+    expect(colorOf('B', 'axes_0.lines_1')).toBe('#ff00ff')
+    expect(s().doc.paletteOwned).toBeUndefined()
+    expect(s().doc.colorKeys!.owned.some((o) => o.panel === 'B' && o.gid === 'axes_0.lines_0')).toBe(true)
+    s().undo()
+    expect(s().doc.paletteOwned).toHaveLength(2)
+    expect(s().doc.colorKeys).toBeUndefined()
+  })
+
+  it('复制画布：登记跟着换成新面板 id；版本恢复：照那一版写回', async () => {
+    await seedWritten()
+    const nid = s().duplicateCanvas(s().activeCanvasId!)!
+    const copy = s().canvases.find((c) => c.id === nid)!
+    const ids = copy.objects.map((o) => o.id)
+    expect(copy.paletteOwned).toHaveLength(2)
+    expect(copy.paletteOwned!.every((o) => ids.includes(o.panel) && o.panel !== 'B')).toBe(true)
+
+    const before = structuredClone(s().doc)
+    const without = structuredClone(before)
+    delete without.paletteOwned
+    s().commit(literal('恢复旧版'), (d) => applyCanvasVersion(d, without))
+    expect(s().doc.paletteOwned).toBeUndefined()
+    s().commit(literal('恢复新版'), (d) => applyCanvasVersion(d, before))
+    expect(s().doc.paletteOwned).toEqual(before.paletteOwned)
+  })
+
+  it('并入插件那次写色：登记一起并进来，桌面自己改过的那条留桌面的', () => {
+    const mark = (gid: string, value: string) => ({ panel: 'B', gid, prop: 'color', value })
+    const diff = {
+      id: 'c', added: [], changed: [], deleted: [], base_order: [], order: [], reordered: false,
+      palette_owned: { before: [mark('g1', '#111111')], after: [mark('g1', '#222222'), mark('g2', '#333333')] },
+    }
+    const merged = planAgentMerge([], null, diff, null, { paletteOwned: [mark('g1', '#999999')] })
+    expect(merged?.paletteOwned).toEqual([mark('g1', '#999999'), mark('g2', '#333333')])
   })
 })

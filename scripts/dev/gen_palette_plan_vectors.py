@@ -150,13 +150,16 @@ def _own(gid, prop, value, panel="p1"):
     return {"panel": panel, "gid": gid, "prop": prop, "value": value}
 
 
-def _case(name, manifest, *, scheme="okabe-ito", overrides=(), table=None, yields=()):
+def _case(
+    name, manifest, *, scheme="okabe-ito", overrides=(), table=None, yields=(), canvas_owned=()
+):
     return {
         "name": name,
         "manifest": manifest,
         "overrides": list(overrides),
         "table": table if table is not None else _table(),
         "yields": [list(y) for y in yields],
+        "canvasOwned": list(canvas_owned),
         "scheme": scheme,
     }
 
@@ -186,6 +189,27 @@ def cases() -> list[dict]:
             _two_named(),
             overrides=[ov("axes_0.line_0", "color", "#123456")],
             yields=[("axes_0.line_0", "color")],
+        ),
+        # 画布没建表、插件写过（`paletteOwned`）：值还对得上的换色，改过的跳过
+        _case(
+            "canvas_registrations_without_a_table",
+            _two_named(),
+            scheme="tol.bright",
+            overrides=[
+                ov("axes_0.line_0", "color", "#E69F00"),
+                ov("axes_0.line_1", "color", "#123456"),
+            ],
+            canvas_owned=[
+                _own("axes_0.line_0", "color", "#e69f00"),
+                _own("axes_0.line_1", "color", "#56b4e9"),
+            ],
+        ),
+        _case(
+            "table_registration_wins_over_canvas",
+            _two_named(),
+            overrides=[ov("axes_0.line_0", "color", "#111111")],
+            table=_table(owned=[_own("axes_0.line_0", "color", "#111111")]),
+            canvas_owned=[_own("axes_0.line_0", "color", "#222222")],
         ),
         _case("bar_groups", _bars_manifest()),
         _case(
@@ -218,10 +242,11 @@ def expect(case: dict) -> dict:
     series = pp.collect_series(manifest, "p1")
     table = pp.read_table(case["table"]) or _table()
     rec = pp.reconcile(table, series)
+    owned = pp.merge_owned(rec["table"]["owned"], case["canvasOwned"])
     yields = {tuple(y) for y in case["yields"]}
     palette = palettes.palette(case["scheme"])
     plan = pp.plan_palette(
-        rec["table"],
+        {**rec["table"], "owned": owned},
         palette,
         rec["groups"],
         [{"id": "p1", "overrides": overrides}],

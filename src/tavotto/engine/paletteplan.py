@@ -353,6 +353,14 @@ def _same(a, b) -> bool:
     return type(a) is type(b) and a == b
 
 
+def merge_owned(table_owned: list, canvas_owned: list | None) -> list:
+    """色键表的登记并上画布的 `paletteOwned`（前端 `plan.mergeOwned`）：同一格以表里的为准。"""
+    out: dict[tuple, dict] = {}
+    for o in [*(canvas_owned or []), *table_owned]:
+        out[(o["panel"], o["gid"], o["prop"])] = o
+    return list(out.values())
+
+
 def plan_palette(
     table: dict,
     palette: dict,

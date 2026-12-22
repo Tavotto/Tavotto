@@ -1340,6 +1340,8 @@ class Session:
     palette_owned: list = field(default_factory=list)
     #: `palette` 正在写入的那几格：绑定排版时随子图修改一起记进画布色键表的 `owned`（不落盘，调用完清掉）。
     pending_palette_owned: list = field(default_factory=list)
+    #: patches 哈希 → 那一版时子图的配色登记（撤销时照样还原，`_mark_canvas_palette`）
+    palette_marks: dict = field(default_factory=dict)
     #: 绑定子图此刻的 `lockedGids`（每次 `_sync_binding` 现读，不落盘）。
     locked_gids: list = field(default_factory=list)
 
@@ -1982,6 +1984,8 @@ def _session_record(session: Session) -> dict:
     }
     if getattr(session, "palette_owned", None):
         record["palette_owned"] = list(session.palette_owned)
+    if getattr(session, "palette_marks", None):
+        record["palette_marks"] = dict(session.palette_marks)
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
     if getattr(session, "native", None) is not None and _is_r_source(session.script):
@@ -2061,6 +2065,14 @@ def _clean_palette_owned(raw: object) -> list:
         for o in (raw if isinstance(raw, list) else [])
         if isinstance(o, dict) and all(isinstance(o.get(f), str) for f in ("gid", "prop", "value"))
     ]
+
+
+def _clean_palette_marks(raw: object) -> dict:
+    return {
+        k: [o for o in v if isinstance(o, dict)]
+        for k, v in (raw.items() if isinstance(raw, dict) else ())
+        if isinstance(v, list)
+    }
 
 
 def _restore_session(session_id: str) -> Session | None:
@@ -2149,6 +2161,7 @@ def _restore_session(session_id: str) -> Session | None:
             reason="native_capture_changed",
         )
     session.palette_owned = _clean_palette_owned(record.get("palette_owned"))
+    session.palette_marks = _clean_palette_marks(record.get("palette_marks"))
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -3765,32 +3778,51 @@ def _with_inherited_identity(patches: list, before: list) -> list:
     return out
 
 
-def _mark_canvas_palette(canvas: dict, panel_id: str, session: Session, canonical: list) -> None:
-    """绑定排版时，配色写进子图的那几格记进画布色键表的 `owned`：桌面换配色时认得是配色写的、可以接手，不当作手改跳过。
+#: 撤销还原登记时记得住的版本数
+PALETTE_MARKS_LIMIT = 16
 
-    **画布没有色键表就不建**：建了会让桌面给这一页别的图自动补色（ADR 0210 的补色），那是插件没被要求做的事。
-    键与方案（`keys` / `scheme`）一个都不动。"""
-    pending = getattr(session, "pending_palette_owned", None)
+
+def _mark_canvas_palette(
+    canvas: dict, panel_id: str, session: Session, before: list, canonical: list
+) -> None:
+    """绑定排版时记下「这几格是配色写的」，桌面换配色时认得、可以接手，不当作手改跳过。
+
+    画布已有色键表记进它的 `owned`；没建表记进画布的 `paletteOwned`（只有 gid / prop / 值）——建表会让桌面给这一页
+    别的图自动补色。表在但形状不认识就不动。写入前后的登记各按那一版 patches 记下：撤销（交回写入前的全量列表）
+    把登记一并还原。"""
+    pending = session.pending_palette_owned
+    if not pending and not session.palette_marks:
+        return
     table = canvas.get("colorKeys")
-    if not pending or not isinstance(table, dict) or not isinstance(table.get("owned"), list):
+    if table is None:
+        holder, field_name = canvas, "paletteOwned"
+    elif isinstance(table, dict) and isinstance(table.get("owned"), list):
+        holder, field_name = table, "owned"
+    else:
         return
-    have = {(p["gid"], p["prop"]): p["value"] for p in canonical}
-    new = {
-        (o["gid"], o["prop"]): {"panel": panel_id, **o}
-        for o in pending
-        if str(have.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
-    }
-    if not new:
+    entries = [o for o in holder.get(field_name) or [] if isinstance(o, dict)]
+    mine = [o for o in entries if o.get("panel") == panel_id]
+    now_hash = patchspec.patch_hash(canonical)
+    if pending:
+        have = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+        new = {
+            (o["gid"], o["prop"]): {"panel": panel_id, **o}
+            for o in pending
+            if str(have.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
+        }
+        after = [o for o in mine if (o.get("gid"), o.get("prop")) not in new] + list(new.values())
+        for key, marks in ((patchspec.patch_hash(before), mine), (now_hash, after)):
+            session.palette_marks.pop(key, None)
+            session.palette_marks[key] = marks
+        while len(session.palette_marks) > PALETTE_MARKS_LIMIT:
+            session.palette_marks.pop(next(iter(session.palette_marks)))
+    elif now_hash in session.palette_marks:
+        after = session.palette_marks[now_hash]
+    else:
         return
-    table["owned"] = [
-        o
-        for o in table["owned"]
-        if not (
-            isinstance(o, dict)
-            and o.get("panel") == panel_id
-            and (o.get("gid"), o.get("prop")) in new
-        )
-    ] + list(new.values())
+    holder[field_name] = [o for o in entries if o.get("panel") != panel_id] + after
+    if field_name == "paletteOwned" and not holder[field_name]:
+        del holder[field_name]
 
 
 def _write_layout_back(session: Session, before: list) -> dict | None:
@@ -3826,7 +3858,7 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
                 and obj.get("id") == binding["panel_id"]
             ):
                 obj["overrides"] = canonical
-                _mark_canvas_palette(target, binding["panel_id"], session, canonical)
+                _mark_canvas_palette(target, binding["panel_id"], session, before, canonical)
                 # 改了输入，旧的输出归档收据就不是这张图现在的样子：与桌面 `clearChangedDocumentSources` 同一处置——摘掉，
                 # 桌面下一次保存按新输入重新挂一份（撤销还原整份文件，收据随之回来）。留着它 = 排版里一份对不上输入的收据
                 obj.pop("figureSnapshot", None)
@@ -10271,23 +10303,32 @@ def palette_available() -> bool:
     )
 
 
-def _bound_canvas_palette(session: Session) -> tuple[object, dict | None]:
-    """绑定子图所在画布的 `(colorKeys, 这个面板的样式登记)`；没绑定 / 读不到就是 `(None, None)`。"""
+def _bound_canvas_palette(session: Session) -> tuple[object, dict | None, list]:
+    """绑定子图所在画布的 `(colorKeys, 这个面板的样式登记, 它在 paletteOwned 里的登记)`；没绑定 / 读不到就是空。"""
     binding = getattr(session, "binding", None)
     la = _optional_engine("layoutannotate") if binding and layout_annotate_available() else None
     if la is None:
-        return None, None
+        return None, None, []
     try:
         lay = la.open_layout(session.project, binding["layout"])
     except la.LayoutError:
-        return None, None
+        return None, None, []
     for canvas, _ref, obj in _iter_panels(la, lay.doc, hidden=True):
         if obj.get("id") == binding["panel_id"]:
             style = canvas.get("style")
             owned = style.get("owned") if isinstance(style, dict) else None
             mine = (owned or {}).get(f"{obj.get('id')}@{obj.get('fileId')}")
-            return canvas.get("colorKeys"), mine if isinstance(mine, dict) else None
-    return None, None
+            marks = [
+                o
+                for o in canvas.get("paletteOwned") or []
+                if isinstance(o, dict) and o.get("panel") == binding["panel_id"]
+            ]
+            return (
+                canvas.get("colorKeys"),
+                mine if isinstance(mine, dict) else None,
+                _clean_palette_owned(marks),
+            )
+    return None, None, []
 
 
 def _palette_error(exc, session_id: str) -> BridgeError:
@@ -10345,12 +10386,12 @@ def palette(
         raise BridgeError(
             "会话还没有 manifest（先 apply 一次 override 或重新 open）", code="no_manifest"
         )
-    table, style_owned = _bound_canvas_palette(session)
+    table, style_owned, marks = _bound_canvas_palette(session)
     panel_id = (session.binding or {}).get("panel_id") or ph.SESSION_PANEL
     kwargs = {
         "table": table,
         "style_owned": style_owned,
-        "history": session.palette_owned,
+        "history": marks + session.palette_owned,
         "panel_id": panel_id,
     }
     head = {"ok": True, "session_id": session.id, "stem": session.stem, "mode": mode}

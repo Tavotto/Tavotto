@@ -1375,6 +1375,14 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       objects,
       guides: structuredClone(synced.guides),
       ...(layoutGroups?.length ? { layoutGroups } : {}),
+      // 插件配色的登记跟着图走（面板 id 换新，这里一起换）
+      ...(synced.paletteOwned?.length
+        ? {
+            paletteOwned: synced.paletteOwned.flatMap((o) =>
+              idMap.has(o.panel) ? [{ ...o, panel: idMap.get(o.panel)! }] : [],
+            ),
+          }
+        : {}),
     }
     const idx = s.canvases.findIndex((c) => c.id === id)
     const canvases = [...s.canvases]

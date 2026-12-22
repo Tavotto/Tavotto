@@ -283,13 +283,65 @@ def test_a_bound_figure_follows_the_canvas_color_keys_and_records_what_it_wrote(
     assert all(o["panel"] == "o_panel001" for o in saved["owned"])
 
 
-def test_a_canvas_without_color_keys_stays_without_them(project):
+def test_a_canvas_without_color_keys_records_only_what_was_written(project):
     path = _layout(project, {})
     sid = _open(project)
     out = _ok(_palette(sid, "apply", palette_id="okabe-ito"))
     assert out["layout_written"]
-    assert "colorKeys" not in _canvas(path)
-    assert len(_canvas(path)["objects"][0]["overrides"]) == 4
+    canvas = _canvas(path)
+    assert "colorKeys" not in canvas
+    assert len(canvas["objects"][0]["overrides"]) == 4
+    assert [(o["panel"], o["gid"], o["prop"], o["value"]) for o in canvas["paletteOwned"]] == [
+        ("o_panel001", p["gid"], p["prop"], p["value"]) for p in canvas["objects"][0]["overrides"]
+    ]
+
+
+@pytest.mark.parametrize("with_table", [False, True])
+def test_undo_restores_the_registrations_too(project, with_table):
+    table = {"version": 1, "scheme": "tol.bright", "keys": [], "owned": []}
+    path = _layout(project, {"colorKeys": table} if with_table else {})
+    sid = _open(project)
+
+    def marks():
+        canvas = _canvas(path)
+        if not with_table:
+            return canvas.get("paletteOwned")
+        return canvas["colorKeys"]["owned"]
+
+    empty = marks()
+    first = _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    one = marks()
+    second = _ok(_palette(sid, "apply", palette_id="tol.muted"))
+    assert one and marks() != one
+    bridge.sessions().clear()  # 撤销登记跟着会话记录落盘
+    _ok(_call(second["undo"]["tool"], second["undo"]["args"]))
+    assert marks() == one
+    _ok(_call(first["undo"]["tool"], first["undo"]["args"]))
+    assert marks() == empty
+
+
+def test_registrations_from_an_earlier_session_let_the_palette_be_replaced(project):
+    _layout(project, {})
+    sid = _open(project)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    bridge.get_session(sid).palette_owned = []  # 会话自己记不得：只剩画布上的登记
+    out = _ok(_palette(sid, "apply", palette_id="tol.bright"))
+    assert not out["skipped"] and len(out["applied"]) == 4
+
+
+@pytest.mark.parametrize("with_table", [False, True])
+def test_the_desktop_can_still_merge_a_palette_write_into_an_open_layout(project, with_table):
+    table = {"version": 1, "scheme": "tol.bright", "keys": [], "owned": []}
+    path = _layout(project, {"colorKeys": table} if with_table else {})
+    sid = _open(project)
+    _ok(_call("tavotto_apply_overrides", {"session_id": sid, "patches": []}))
+    base = la.open_layout(project, path.stem).revision  # 桌面此刻打开的那一版
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    got = la.agent_additions(project, path.stem, base)
+    assert got and got["count"] == 1
+    diff = got["canvases"][0]
+    marks = diff["color_owned" if with_table else "palette_owned"]
+    assert not marks["before"] and len(marks["after"]) == 4
 
 
 def test_a_locked_series_is_rejected_and_not_claimed(project):

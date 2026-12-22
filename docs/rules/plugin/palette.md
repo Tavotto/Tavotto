@@ -17,6 +17,6 @@
 - **手改的颜色不覆盖**：会话记 `palette_owned`（配色写过的值，累加、有界，随落盘记录与草稿走）；当前值不在其中的 override 是手改，
   进 `skipped`。与桌面的差别：桌面颜色不够时能上的照上；这里整次拒绝（`palette_too_few_colors`），什么都不改。
 - **排版绑定**：读那张画布的 `colorKeys`（同名系列沿用画布的槽、已存的中性灰照用）与样式登记（样式写的颜色让配色接手）；
-  画布**已有**色键表时，写回时把这次写的格子记进它的 `owned`，桌面换配色时认得。**画布没有色键表不建**（建了会让桌面给别的图自动补色）；
+  画布**已有**色键表时，写回时把这次写的格子记进它的 `owned`，桌面换配色时认得。画布**没有**色键表不建（建了会让桌面给别的图自动补色），记进画布的 `paletteOwned`（ADR 0210 修订 2026-12-22）；撤销时登记一并还原；
   `keys` / `scheme` 一个都不改。画布方案与这次选的不同时回 `canvas_scheme`。
 - **稳定错误码**（`next` 在 `nextstep`）：`palette_unknown`、`palette_no_series`、`palette_too_few_colors`、`palette_unavailable`。

@@ -21,7 +21,7 @@ import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
 import { activeProjectFile, noteReconciledRevision, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import type { CanvasObject, LayoutGroup, PanelObject, StyleTokens } from '@/types/document'
+import type { CanvasObject, ColorKeyOwned, FigureDocument, LayoutGroup, PanelObject, StyleTokens } from '@/types/document'
 
 export interface MergeableAdditions {
   name: string
@@ -106,6 +106,9 @@ export interface MergedCanvas {
   layoutGroups: LayoutGroup[] | null
   /** Agent 改了画布级样式变量时合并后的值（`null` = 去掉字段）；Agent 没改 = `undefined`，桌面原样 */
   styleTokens?: StyleTokens | null
+  /** Agent 配色记了登记时合并后的值；没记 = `undefined`，桌面原样 */
+  colorOwned?: ColorKeyOwned[]
+  paletteOwned?: ColorKeyOwned[]
   /** 子图 `overrides` 里两边都改了、留下桌面那份的条：`panel` 是子图 id，`keys` 是 `gid|prop` */
   overrideConflicts: { panel: string; keys: string[] }[]
 }
@@ -153,6 +156,25 @@ function mergeOverrides(base: Ovr[], theirs: Ovr[], mine: Ovr[]): { list: Ovr[];
   return { list, conflicts }
 }
 
+const markKey = (o: ColorKeyOwned): string => `${o.panel}\u0000${o.gid}\u0000${o.prop}`
+
+/**
+ * 配色登记的逐条三方合并：Agent 动过、桌面从基线起没动的取 Agent 的，其余留桌面的。从不因此放弃整次并入——
+ * 登记只在当前值仍等于它时才算数，留错一条也不会改任何颜色。
+ */
+function mergeMarks(base: ColorKeyOwned[], theirs: ColorKeyOwned[], mine: ColorKeyOwned[]): ColorKeyOwned[] {
+  const b = new Map(base.map((o) => [markKey(o), o]))
+  const t = new Map(theirs.map((o) => [markKey(o), o]))
+  const out = new Map(mine.map((o) => [markKey(o), o]))
+  for (const k of new Set([...b.keys(), ...t.keys()])) {
+    if (same(b.get(k), t.get(k)) || !same(out.get(k), b.get(k))) continue
+    const to = t.get(k)
+    if (to) out.set(k, to)
+    else out.delete(k)
+  }
+  return [...out.values()]
+}
+
 /**
  * 字段三方合并：基线（`diff` 里的改前）+ Agent（改后）+ 桌面此刻（`objects` / `layoutGroups`）。桌面碰过 Agent 动到的地方 → null。
  * 纯函数，不改入参。
@@ -162,6 +184,7 @@ export function planAgentMerge(
   layoutGroups: LayoutGroup[] | null | undefined,
   diff: AgentCanvasDiff,
   styleTokens?: StyleTokens | null,
+  marks: Pick<FigureDocument, 'colorKeys' | 'paletteOwned'> = {},
 ): MergedCanvas | null {
   const mem = new Map(objects.map((o) => [o.id, o]))
   const next = new Map<string, CanvasObject>()
@@ -242,6 +265,18 @@ export function planAgentMerge(
     objects: order.map((id) => next.get(id) ?? mem.get(id)!),
     layoutGroups: groups,
     ...(tokens !== undefined ? { styleTokens: tokens } : {}),
+    ...(diff.color_owned && marks.colorKeys
+      ? { colorOwned: mergeMarks(diff.color_owned.before, diff.color_owned.after, marks.colorKeys.owned) }
+      : {}),
+    ...(diff.palette_owned
+      ? {
+          paletteOwned: mergeMarks(
+            diff.palette_owned.before ?? [],
+            diff.palette_owned.after ?? [],
+            marks.paletteOwned ?? [],
+          ),
+        }
+      : {}),
     overrideConflicts,
   }
 }
@@ -262,7 +297,7 @@ export function toMergeable(name: string, got: AgentAdditions, ctx: MergeContext
   if (got.canvases.length !== 1 || got.canvases[0].id !== ctx.canvasId) return null
   const diff = got.canvases[0]
   const s = useDocumentStore.getState()
-  if (!planAgentMerge(s.doc.objects, s.doc.layoutGroups, diff, s.doc.styleTokens)) return null
+  if (!planAgentMerge(s.doc.objects, s.doc.layoutGroups, diff, s.doc.styleTokens, s.doc)) return null
   const onlyAdded = !diff.changed.length && !diff.deleted.length && !diff.reordered && !diff.layout_groups && !diff.style_tokens
   const count = diff.added.length + diff.changed.length + diff.deleted.length
   return { name, revision: got.revision, count, onlyAdded, diff, ctx }
@@ -275,7 +310,7 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
   const s = useDocumentStore.getState()
   // 手势进行中（拖动等）：commit 会并进那次手势的事务，取消手势就把改动一起撤掉——等手势结束，下一次再并
   if (s.txn) return false
-  const plan = planAgentMerge(s.doc.objects, s.doc.layoutGroups, m.diff, s.doc.styleTokens)
+  const plan = planAgentMerge(s.doc.objects, s.doc.layoutGroups, m.diff, s.doc.styleTokens, s.doc)
   if (!plan) return false
   const label = m.onlyAdded
     ? msg('agentMerge.commit', { count: m.count }, 'workspace')
@@ -287,6 +322,11 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
     if (plan.styleTokens !== undefined) {
       if (plan.styleTokens) d.styleTokens = structuredClone(plan.styleTokens)
       else delete d.styleTokens
+    }
+    if (plan.colorOwned && d.colorKeys) d.colorKeys.owned = structuredClone(plan.colorOwned)
+    if (plan.paletteOwned) {
+      if (plan.paletteOwned.length) d.paletteOwned = structuredClone(plan.paletteOwned)
+      else delete d.paletteOwned
     }
   }, { overrides: 'restored', pairedFigureSnapshots: true })
   // **真的进了文档**才推进基线：只读 / 被接管的窗口里 commit 什么都不做，推了基线下一次保存就会把改动静默抹掉

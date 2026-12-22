@@ -72,6 +72,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -321,6 +322,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -573,6 +575,7 @@
     ]
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -809,6 +812,505 @@
      "color"
     ]
    ],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#009E73"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#F0E442"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#009E73"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#F0E442"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "canvas_registrations_without_a_table",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#E69F00"
+    },
+    {
+     "gid": "axes_0.line_1",
+     "prop": "color",
+     "value": "#123456"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#e69f00"
+    },
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_1",
+     "prop": "color",
+     "value": "#56b4e9"
+    }
+   ],
+   "scheme": "tol.bright",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#4477AA"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#228833"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#CCBB44"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#4477AA"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#228833"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#CCBB44"
+      }
+     ],
+     "skipped": [
+      {
+       "panelId": "p1",
+       "gid": "axes_0.line_1",
+       "role": "line",
+       "prop": "color",
+       "identity": "l1:b",
+       "name": "Drug A"
+      }
+     ],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "table_registration_wins_over_canvas",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#111111"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": [
+     {
+      "panel": "p1",
+      "gid": "axes_0.line_0",
+      "prop": "color",
+      "value": "#111111"
+     }
+    ]
+   },
+   "yields": [],
+   "canvasOwned": [
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#222222"
+    }
+   ],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -1039,6 +1541,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -1250,6 +1753,7 @@
     ]
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -1480,6 +1984,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -1709,6 +2214,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [],
@@ -1815,6 +2321,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [
@@ -1959,6 +2466,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "tol.high-contrast",
    "expect": {
     "series": [
@@ -2118,6 +2626,7 @@
     "owned": []
    },
    "yields": [],
+   "canvasOwned": [],
    "scheme": "okabe-ito",
    "expect": {
     "series": [],
