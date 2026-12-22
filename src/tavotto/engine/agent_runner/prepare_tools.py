@@ -17,7 +17,7 @@
 1. 系统提示（本文件 `PREPARE_SYSTEM_PROMPT`，固定英文）。
 2. 首条消息：用户的一句话意图、源文件的**相对标签与字节数**（不含绝对路径、主目录名）、解释器与可用包的一行说明、界面语言（**只有语言代码**：
    `zh` / `en` 两个之一，闭集外不发；加上一句「用户没写请求，下面这句只是默认」的说明；ADR 0215 修订 2026-12-11）。
-3. `read_file` / `sample_file` 对 `source/…` 返回的**数据原文窗口**（开头 / 结尾 / 等距抽样，需要时更多；单次 ≤ `SOURCE_WINDOW_MAX`，整任务累计 ≤ `SOURCE_TOTAL_MAX`），只套密钥形状脱敏（`readscope.scrub_secret_shapes`）。
+3. `read_file` / `sample_file` 对 `source/…` 返回的**数据原文窗口**，与 `look_table` 返回的表结构与格子窗口（ADR 0249：单次 ≤ 40 行 × 26 列、每格 ≤ 40 字，按返回的 UTF-8 字节数计进同一个累计上限）（开头 / 结尾 / 等距抽样，需要时更多；单次 ≤ `SOURCE_WINDOW_MAX`，整任务累计 ≤ `SOURCE_TOTAL_MAX`），只套密钥形状脱敏（`readscope.scrub_secret_shapes`）。
 4. 模型自己写的 `prepare.py` 的内容（它自己 `read_file` 读回时）。
 5. `run_python` / `check` 的结果：退出码、stdout / stderr 的尾部（路径换成标签、主目录换成 `~`，再过全套 `readscope.scrub`）、输出表的表头与前几行、行数与报告、检查的短码。单次与累计都有上限。
 6. 候选里 `out.csv`（脚本输出，由 `read_file` 窗口读）。
@@ -124,7 +124,9 @@ Script contract (checked by Tavotto; a script that breaks it cannot be adopted):
    such a prefix can be cut in the middle: tolerate an incomplete trailing record instead of crashing on it.
 
 How to work:
-1. Look at the data: list_dir, then sample_file (head / tail / spread) and, where needed, read_file windows.
+1. Look at the data: list_dir, then for a spreadsheet (.xlsx) or a laid-out table look_table (its blocks, merged
+   cells and header rows tell you which range is the table), for other files sample_file (head / tail / spread) and,
+   where needed, read_file windows.
 2. create_file with the first part of prepare.py, append_file in sections (under 150 lines per call, copy the returned
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes), fix errors, then call check. check runs the script on the whole file
@@ -519,6 +521,55 @@ class PrepareSession(ConvertSession):
             compact=f"[already read source/{label} bytes {offset}-{nxt}; next_byte_offset={nxt}]",
         )
 
+    def look_table(self, args: dict, call_id: str = "") -> ToolResult:
+        """看一张表的结构（ADR 0249 第 1 期，`ai_data_layout.table_layout`）：格子窗口、合并单元格、认出的几块、规则读法。
+        返回的 JSON 按 UTF-8 字节数计进原文累计上限（与 `read_file` 同一份），过 `scrub_secret_shapes`。"""
+        name = "look_table"
+        got = self._split(args.get("path"))
+        if got is None or got[0] != "source" or not got[1]:
+            return self._source_err(name, call_id)
+        src = self.hooks.sources.get(got[1])
+        if src is None:
+            return self._source_err(name, call_id)
+        sheet, window = args.get("sheet"), args.get("window")
+        if (sheet is not None and type(sheet) is not str) or (
+            window is not None and type(window) is not str
+        ):
+            return _err(name, call_id, "bad_arguments", "sheet and window are strings.")
+        checked = self._read_raw(name, call_id, src, 0, 0)  # 只核「文件没变」，不读内容
+        if isinstance(checked, ToolResult):
+            return checked
+        from .. import ai_data_layout  # 延后 import：只有整理任务用得到
+
+        try:
+            out = ai_data_layout.table_layout(src.path, sheet, window)
+        except ai_data_layout.LayoutError as exc:
+            return _err(
+                name,
+                call_id,
+                "bad_arguments",
+                f"{exc.code}: use a sheet name from `sheets` and a window like 'B7' or 'B7:F40'.",
+            )
+        except Exception:  # noqa: BLE001 - 看结构失败绝不能打断整理，告诉模型改用原文窗口
+            return _err(
+                name,
+                call_id,
+                "file_unavailable",
+                "The table structure could not be read; use sample_file.",
+            )
+        text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
+        refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
+        if refused is not None:
+            return refused
+        shown = out.get("window") or "-"
+        return ToolResult(
+            call_id,
+            name,
+            text,
+            summary=f"looked at {shown}",
+            compact=f"[already looked at source/{got[1]} {out.get('sheet') or ''} {shown}; look again if you need the cells]",
+        )
+
     def sample_file(self, args: dict, call_id: str = "") -> ToolResult:
         name = "sample_file"
         got = self._split(args.get("path"))
@@ -889,6 +940,29 @@ class DataPrepareToolset:
                     ["path"],
                 ),
                 s.sample_file,
+            ),
+            Tool(
+                "look_table",
+                "See the structure of a spreadsheet or text table under source/<label>: the sheets, the cells of one "
+                "window by A1 reference (at most 40 rows x 26 columns, long cells cut), merged cells, the separate "
+                "blocks Tavotto finds (range, whether it holds data, its first row) and how Tavotto's own reader reads "
+                "it (header row and layers, columns, or why it cannot). Use `next` to page down or right. Counts toward "
+                "the raw-data reading limit. Use this first for .xlsx files: raw byte windows of a workbook are unreadable.",
+                _obj(
+                    {
+                        "path": _path_prop("source/<label>."),
+                        "sheet": {
+                            "type": "string",
+                            "description": "Sheet name; default the first visible sheet.",
+                        },
+                        "window": {
+                            "type": "string",
+                            "description": "Top-left cell ('B7') or a range ('B7:F40'); default the top-left of the used range.",
+                        },
+                    },
+                    ["path"],
+                ),
+                s.look_table,
             ),
             Tool(
                 "create_file",

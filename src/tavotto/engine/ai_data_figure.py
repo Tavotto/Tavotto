@@ -1173,8 +1173,11 @@ def _pick_header(d: str, block, width: int, k: int) -> TextLayout:
     else:
         pick = next((r for r in cands if _name_like(r[1])), cands[0])
     units = _units_follow(block, pick, k, width)
+    # 把握：候选只有一条；或候选正好是「列名行 + 单位行」两条（`time,temperature` / `s,K`）——单位行是形状上能验证的，不算第二个表头候选。
+    # 单位行前面还有别的候选（说明行）时仍是猜的。
+    sure = len(cands) == 1 or (units and k == 2 and pick is cands[0])
     return TextLayout(
-        d, pick[0], len(cands) == 1, units, tuple(block[k - 1][1]) if units else ()
+        d, pick[0], sure, units, tuple(block[k - 1][1]) if units else ()
     )  # 单位行就是第一条数据之前的最后一条（`_units_follow`）
 
 

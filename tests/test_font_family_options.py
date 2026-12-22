@@ -168,6 +168,56 @@ def test_machine_font_families_are_listed_once_and_all_drawable():
     assert out.stdout.strip().endswith("OK")
 
 
+def test_first_dropdown_skips_unregistered_names_and_rechecks_after_registration():
+    """Count actual findfont calls. A new face or custom resolver must still be consulted."""
+    code = """\
+import sys, dataclasses
+sys.path.insert(0, sys.argv[1])
+import matplotlib
+matplotlib.use("Agg")
+from matplotlib import font_manager as fm
+import manifest
+manager = fm.fontManager
+manifest.installed_font_families()
+missing = "Missing dropdown fixture family"
+present = "dEjAvU sAnS"
+manifest._NAMED_FAMILIES = (missing, present)
+manifest._FONT_PRESENT.clear()
+code = fm.FontManager.findfont.__code__
+def inspect():
+    calls = []
+    def trace(frame, event, arg):
+        if event == "call" and frame.f_code is code:
+            calls.append(True)
+    sys.setprofile(trace)
+    try:
+        result = manifest._family_options()
+    finally:
+        sys.setprofile(None)
+    return result, len(calls)
+head = list(manifest._GENERIC_FAMILIES)
+assert inspect() == (head + [present], 1 if hasattr(manager, "get_font_names") else 2)
+assert inspect() == (head + [present], 0)
+
+entry = next(e for e in manager.ttflist if e.name.lower() == present.lower())
+manager.ttflist.append(dataclasses.replace(entry, name=missing))
+manager._findfont_cached.cache_clear()
+assert inspect() == (head + [missing, present], 2)
+manifest._FONT_PRESENT.clear()
+manifest._NAMED_FAMILIES = ("App-specific alias",)
+old = fm.FontProperties.set_family
+def remap(self, family):
+    old(self, [present] if family == ["App-specific alias"] else family)
+fm.FontProperties.set_family = remap
+assert manifest._family_options() == head + ["App-specific alias"], "custom family resolution"
+fm.FontProperties.set_family = old
+manifest._FONT_PRESENT.clear()
+fm.findfont = lambda *args, **kwargs: entry.fname
+assert manifest._family_options() == head + ["App-specific alias"]
+"""
+    subprocess.run([WORKER_PY, "-c", code, str(ENGINE_DIR)], check=True, timeout=120)
+
+
 def test_the_font_dropdown_only_offers_what_this_runtime_can_draw():
     """三件事一次钉住：通用族无条件保留、具体字体名装了才列、探测不碰通用族。
 

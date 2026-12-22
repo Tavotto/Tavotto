@@ -51,17 +51,26 @@ export function fontFamilySelectModel({
   onChange: (v: string) => void
 }): { options: SelectOption[]; value: string; onChange: (v: string) => void; title?: string } {
   const named = labelOf ?? ((o: string) => fontFamilyOptionLabel(o, labels, options))
-  const build = (o: string): SelectOption => ({
-    value: o,
-    // 中英文名都搜得到，不管界面是哪种语言
-    searchText: [o, labels?.[o], named(o)].filter(Boolean).join(' '),
-    label: (
-      <span style={{ fontFamily: fontStackOf(o) }}>
-        {named(o)}
-        {extra?.(o)}
-      </span>
-    ),
-  })
+  // SearchSelect 收起时只读当前行。其余几百项等到搜索或显示时再取名，
+  // 搜索中英文名不必先创建样例文字和缺字体标记。
+  const build = (o: string): SelectOption => {
+    let text: string | undefined
+    let label: ReactNode
+    return {
+      value: o,
+      get searchText() {
+        return [o, labels?.[o], text ??= named(o)].filter(Boolean).join(' ')
+      },
+      get label() {
+        return (label ??= (
+          <span style={{ fontFamily: fontStackOf(o) }}>
+            {text ??= named(o)}
+            {extra?.(o)}
+          </span>
+        ))
+      },
+    }
+  }
   // 行按 (options 引用, labels 引用, 语言) 缓存：本机有几百个族，选中文字后每次重渲染都重造几百行 JSX 与显示名，
   // 符号插入因此慢了一倍。带 `extra` / `labelOf`（调用方每次新造的函数）的不缓存。
   const rows = !extra && !labelOf ? rowCache(options, labels) : undefined

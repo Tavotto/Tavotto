@@ -689,7 +689,7 @@ def list_assets(project_root: str | Path, registry, *, worker_python: object = N
     payload（没有 cache 时为 None——先跑一次才有尺寸与描述符，前端的
     「添加到画布」只对有描述符的开放）。
     """
-    py = _probe_worker_python(worker_python)
+    py = None
     root = str(project_root)
     out: list[dict] = []
     for script, info in sorted(registry.entries().items()):
@@ -729,6 +729,9 @@ def list_assets(project_root: str | Path, registry, *, worker_python: object = N
                     and not is_pyplot_capture(desc)
                 ):
                     continue  # 磁盘有原件 → FileAsset 的地盘
+                # 只在真有 runtime 条目时探测。None 也是本次清单可复用的结论。
+                if not out:
+                    py = _probe_worker_python(worker_python)
                 size = desc.get("size_mm") if isinstance(desc, dict) else None
                 row = {
                     "id": variant_id,

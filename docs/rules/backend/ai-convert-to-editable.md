@@ -146,3 +146,5 @@ MATLAB 特征不足一律 None）复核文件与声明一致，对不上 400 `co
   候选里那一份，否则是脚本本身）与开始时字节不同 = edit（每个输出行最多每秒读一次）；Agent 进程退出 = verify；有界修正起新进程 = edit、轮次 +1。
   只前进，emit / 读文件失败都不抛。不用事件流的 `file_change`（shell 写的改动看不见）。前端 `Transcript.editSteps`：进行中按它勾，改成功收尾全勾、
   清单留着；没改 / 失败不画。有清单时状态那句话在清单标题上，状态行只留执行器与耗时。看护：`test_ai_figure_edit.py::test_edit_stage_*`。
+
+**宿主入口（ADR 0248 第 3 期）**：`engine/converthost.py` 把候选 / 写入 / 提交前检查 / 对照 / 留存与采用原样开放给宿主插件的 `tavotto_convert`（改写由宿主模型做，校验 runner 与桌面同一份 `engine/convertrun.make_runner`）；规则全文在 `docs/rules/plugin/convert-for-hosts.md`。

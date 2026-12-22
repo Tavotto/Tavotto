@@ -60,6 +60,43 @@ async function drawerWithOneNode(page: Page) {
   return { drawer, node }
 }
 
+test('复制失败后立即打开对比卡片，菜单的延迟焦点归还不能关掉它', async ({ app, page }) => {
+  const a = await app()
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openWithOneNode(page, a.baseURL)
+  const { node } = await drawerWithOneNode(page)
+  let injected = 0
+  await page.route('**/api/versions/*/*/duplicate*', async route => {
+    injected++
+    await route.fulfill({ status: 409, json: { error: 'copy unavailable' } })
+  })
+  const trigger = await only(node.locator('[data-timeline-more]'))
+  await trigger.click()
+  const duplicate = await only(page.getByRole('menuitem', { name: '复制节点', exact: true }))
+  await page.clock.pauseAt(start + 120_000)
+  try {
+    await duplicate.click()
+    await expect(page.locator('[data-timeline-error-kind="action"]')).toBeVisible()
+    expect(injected).toBe(1)
+    await expect(duplicate).toHaveCount(0)
+    await (await only(node.locator('[data-timeline-row]'))).click()
+    const card = await only(page.locator('[data-timeline-card]'))
+    await expect(card).toBeVisible()
+    const focused = () => card.evaluate(el => el.contains(document.activeElement))
+    expect(await focused()).toBe(true)
+    await page.clock.runFor(100)
+    await expect(card).toBeVisible()
+    expect(await focused()).toBe(true)
+    await expect(page.locator('[data-timeline-error-kind="action"]')).toBeVisible()
+  } finally {
+    await page.clock.resume()
+  }
+  await (await only(page.locator('[data-timeline-card-enlarge]'))).click()
+  await expect(await only(page.locator('[data-dialog="timeline-preview"]'))).toBeVisible()
+})
+
 test('双击一行进入改名（前导 click 不开模态），回车存成命名节点', async ({ app, page }) => {
   const a = await app()
   await openWithOneNode(page, a.baseURL)

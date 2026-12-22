@@ -31,6 +31,30 @@ const key = (el: Element, init: KeyboardEventInit) =>
     el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
   })
 
+describe('NumberField 键入定稿', () => {
+  it.each(['Enter', 'blur', 'Escape'] as const)('%s 只在确认时发一次最终值；方向键仍走连续调整', async (action) => {
+    const change = vi.fn()
+    const submit = vi.fn()
+    await act(async () => {
+      root.render(<NumberField value={9} onChange={change} onSubmitValue={submit} ariaLabel="size" />)
+    })
+    const input = host.querySelector('input')!
+    await act(async () => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '11.5')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(submit).not.toHaveBeenCalled()
+    if (action === 'blur') await act(async () => input.blur())
+    else await key(input, { key: action })
+    expect(change).not.toHaveBeenCalled()
+    expect(submit.mock.calls).toEqual(action === 'Escape' ? [] : [[11.5]])
+    await key(input, { key: 'ArrowUp' })
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(submit.mock.calls).toEqual(action === 'Escape' ? [] : [[11.5]])
+  })
+})
+
 describe('NumberField 方向键步进', () => {
   it('↑ = step，Shift+↑ = 10×，Alt+↑ = 0.1×；↓ 反向', async () => {
     const onChange = vi.fn()

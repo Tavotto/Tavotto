@@ -294,7 +294,7 @@ plt.close(fig)
 
 # A fixture-only observer checks the boundary after the real capture hooks ran.
 # It neither fabricates capture flags nor changes the helper's return value.
-original_stabilize = pathgeom.stabilize_captured_tight_layouts
+original_stabilize = pathgeom.stabilize_captured_layouts
 original_engine = fig.get_layout_engine()
 original_execute = original_engine.execute
 def checked_stabilize(capture, calls, passthrough=(), *, ordered_axes):
@@ -303,7 +303,7 @@ def checked_stabilize(capture, calls, passthrough=(), *, ordered_axes):
     assert fig.get_layout_engine() is original_engine
     assert original_engine.execute == original_execute
     return result
-pathgeom.stabilize_captured_tight_layouts = checked_stabilize
+pathgeom.stabilize_captured_layouts = checked_stabilize
 """
     )
     if entry == "worker":
@@ -353,9 +353,9 @@ def save(fig):
 fig, reference = make(), make()
 engine = fig.get_layout_engine()
 settings = engine.get().copy()
-pathgeom.stabilize_captured_tight_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
+pathgeom.stabilize_captured_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
 hook = engine.execute
-pathgeom.stabilize_captured_tight_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
+pathgeom.stabilize_captured_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
 assert fig.get_layout_engine() is engine and engine.execute is hook
 assert engine.get() == settings
 before = save(make())
@@ -442,7 +442,7 @@ if case == 'pyplot': calls['f'] = []
 if case == 'multiple-calls': calls['f'] = [{}, {}]
 if case == 'multiple-stems': capture['other'] = fig; calls['other'] = [{}]
 if case == 'passthrough': passthrough = (id(fig),)
-pathgeom.stabilize_captured_tight_layouts(capture, calls, passthrough, ordered_axes=ordered_axes)
+pathgeom.stabilize_captured_layouts(capture, calls, passthrough, ordered_axes=ordered_axes)
 assert fig.get_layout_engine() is engine
 assert (engine.execute if engine is not None else None) == execute
 for _ in range(3):
@@ -486,7 +486,7 @@ exec(source, ns)
 fig, ax = ns['fig'], ns['ax']
 engine = fig.get_layout_engine()
 native_execute = engine.execute
-pathgeom.stabilize_captured_tight_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
+pathgeom.stabilize_captured_layouts({'f': fig}, {'f': [{}]}, ordered_axes=ordered_axes)
 assert engine.execute != native_execute, 'Fixture must exercise an eligible, installed hook'
 
 def save():
