@@ -773,6 +773,14 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     return true
   }
 
+  const dropBuiltinSuggestions = (fileId: string) => {
+    for (const x of Object.values(get().entries)) {
+      if (x.agent?.host !== 'builtin' || x.fileId !== fileId || x.status !== 'ready' || x.agent.reported || !x.planId) continue
+      hiddenAgentPlans.add(x.planId)
+      drop(x.key)
+    }
+  }
+
   const poll = async (key: string, planId: string, guard: ProjectEpochGuard, mode: 'create' | 'revise' | 'add' = 'create') => {
     const t0 = Date.now()
     let errors = 0
@@ -912,6 +920,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           ? { status: 'failed' as const, failure: { code: 'change_plan_empty' } }
           : { status: 'ready' as const, failure: undefined }),
       })
+      // 这张图出了待办卡：内置助手顺带给的那张建议卡让位，同一条建议不两处出现
+      if (plan.todos?.length) dropBuiltinSuggestions(e.fileId)
       if ((view as { replay_required?: boolean }).replay_required) replay(e)
       return
     }

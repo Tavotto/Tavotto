@@ -128,6 +128,21 @@ def spawn_started() -> bool:
     return bool(getattr(_SPAWN_MARK, "started", False))
 
 
+def _finish_on_demand(sess: dict, on_changed, script: str) -> None:
+    """脚本改动落定之后、`ai.done` 之前：按需取工具记下的事（建议卡）与运行设置改过后的刷新。"""
+    od_context = sess.get("od_context")
+    if od_context is None:
+        return
+    if od_context.run_settings_dirty and not sess["changed"]:
+        refresh_outcome(on_changed, script, True)
+    if sess["status"] == "done":
+        od_context.finish(sess["finishing"])
+
+
+#: 任务结局上「脚本没动，但做了别的」的事实（实时事件与历史行同名；`exports` 带内容，其余是真假）
+_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports")
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
@@ -144,6 +159,9 @@ def _finish_session(
     layout_written = od_context is not None and od_context.layout_writes > 0
     if layout_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "layout_written": True}
+    run_settings_written = od_context is not None and bool(od_context.run_writes)
+    if run_settings_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "run_settings_written": True}
     # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
     exports = list(od_context.exports) if od_context is not None else []
     if exports and isinstance(sess.get("task"), dict):
@@ -163,6 +181,7 @@ def _finish_session(
             refresh=sess["refresh"],
             task_result=task_result,
             layout_written=layout_written,
+            run_settings_written=run_settings_written,
             exports=exports,
         )
     )
@@ -2291,6 +2310,10 @@ def _run(
             open_layout_host=(task_hooks or {}).get("layout_host"),
             writable=not plan_only,
             vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+            script=script,
+            project_id=str((context or {}).get("project_id") or ""),
+            figure=dict((context or {}).get("figure") or {}),
+            retire=(task_hooks or {}).get("retire"),
         )
         if attachment_count and convert is None:
             # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
@@ -2852,6 +2875,8 @@ def _run(
                     and not sess.get("error")
                 ):
                     sess["error"] = sess["runner_error"]
+            # 从这里到终态之间 status 已经定了、界面还显示进行中：这段里点「停止」= 放弃收尾的事（建议卡），不改结局
+            sess["finishing"] = threading.Event()
             # 文件变了就接统一刷新——**不看 status**：CLI 超时 / 非零退出但文件
             # 已经改了，磁盘上的事实就是改了，watcher 迟早也会看到它。刷新在
             # `ai.done` 之前做完，前端收到那条事件时后端的注册表已经是新的。
@@ -2860,6 +2885,7 @@ def _run(
                 sess["refresh"] = cand.refresh or {"status": REFRESH_NOT_WIRED}
             else:
                 sess["refresh"] = refresh_outcome(on_changed, script, sess["changed"])
+            _finish_on_demand(sess, on_changed, script)
             LOG.info(
                 "AI 会话结束: %s %s status=%s changed=%s refresh=%s exit=%s runner=%s runner_detail=%s "
                 "unmet=%s unmet_reasons=%s stderr_bytes=%s stderr_codes=%s "
@@ -2912,7 +2938,7 @@ def _run(
                     "rev": sess.get("rev"),
                     **(
                         {"task": dict(sess["task"])}
-                        if (sess.get("task") or {}).keys() & {"layout_written", "exports"}
+                        if any((sess.get("task") or {}).get(k) for k in _SIDE_EFFECTS)
                         else {}
                     ),
                 },
@@ -3367,17 +3393,15 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    layout_written = bool((hist or {}).get("layout_written"))
-    exports = (hist or {}).get("exports")
-    if not renamed and not layout_written and not exports:
+    side = {k: hist[k] for k in _SIDE_EFFECTS if (hist or {}).get(k)}
+    if not renamed and not side:
         return {}
     return {
         "task": {
             "task_type": hist.get("task_type"),
             "outcome": hist.get("outcome"),
             **({"renamed": renamed} if renamed else {}),
-            **({"layout_written": True} if layout_written else {}),
-            **({"exports": exports} if exports else {}),
+            **side,
         }
     }
 
@@ -3670,6 +3694,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "trace",
         "spend",
         "od_context",
+        "finishing",
         "cli_runs",
         "cli_live",
     }
@@ -3920,6 +3945,9 @@ def changes(project: str, since: int) -> dict:
 def _cancel_local(sid: str) -> bool:
     """本进程内存里的会话：先问 TAF（`ai_tasks.cancel` 是「进入提交后不接受取消」的唯一权威），再终止进程组。"""
     sess = SESSIONS.get(sid)
+    if sess and not sess.get("final") and sess.get("finishing") is not None:
+        sess["finishing"].set()
+        return True
     if sess and sess["status"] == "running":
         if "taf" in sess:
             from . import ai_tasks
@@ -4064,6 +4092,8 @@ def interrupt_all() -> int:
     快照仍在磁盘上，revert 入口保持可用。"""
     n = 0
     for sess in SESSIONS.values():
+        if sess.get("finishing") is not None:
+            sess["finishing"].set()
         if sess["status"] == "running":
             if "taf" in sess:
                 from . import ai_tasks

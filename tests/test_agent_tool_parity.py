@@ -151,11 +151,11 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 
 
 def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 48（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + ADR 0249 第 3 期 tavotto_data_layout 1）；内置 figure_edit 25（默认 6 + 第 13 期按需取的期刊 2、排版 14、参考图 3）/ convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
+    """ADR 0248 §问题 的清点：宿主 48（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + ADR 0249 第 3 期 tavotto_data_layout 1）；内置 figure_edit 30（默认 6 + 第 13 期按需取的期刊 2、排版 14、参考图 3、建议 2、运行设置 3）/ convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
     assert len(C.specs(C.HOST)) == 48
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
-        "figure_edit": 25,
+        "figure_edit": 30,
         "convert_to_editable": 8,
         "data_figure_chat": 3,
         "data_prepare": 11,
@@ -237,8 +237,16 @@ def test_excluded_has_exactly_the_four_adr_items_each_with_a_reason():
         "host:tavotto_refresh_project",
         "builtin:fix:pick_file",
         "builtin:fix:propose_fix",
+        # 第 13 期 C：应用建议由用户点卡完成
+        "host:tavotto_suggest_apply",
     }
     assert all(len(r) >= 8 for r in C.EXCLUDED.values())
+
+
+def test_partial_gaps_point_at_paired_tools():
+    """两条路线都有、但内置少一部分能力的另记（`KNOWN_GAPS` 只收整个工具缺一边的）。"""
+    for key, (phase, what) in C.PARTIAL_GAPS.items():
+        assert C.BY_KEY[key].pair and phase.isdigit() and len(what) >= 8
 
 
 def test_gaps_name_a_phase_and_the_missing_route():

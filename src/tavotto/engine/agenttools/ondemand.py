@@ -18,14 +18,17 @@ runner 发来的名字、组、参数一律当不可信输入，在这里核一�
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..agent_runner import media
 from . import catalog as C
 
+LOG = logging.getLogger(__name__)
 META_TOOL = "more_tools"
 
 #: 这三档的动作每次都要用户点头（与 `fixtools` 的 `listed` / `user_env` / `outward` 同义）
@@ -33,6 +36,8 @@ CONFIRM_TIERS = frozenset({"listed", "user_env", "outward"})
 
 #: 一个会话里最多处理的请求数（防模型空转刷 IPC）；`more_tools` 的 list / load 也算
 MAX_REQUESTS = 200
+#: 任务收尾时做记下的事（渲染建议卡）最多等这么久；到点放弃那件事，任务照常结束
+FINISH_TIMEOUT_S = 30.0
 #: 回给 runner 的内容上限（字符）；超出截断并带 `truncated`
 MAX_CONTENT_CHARS = 60_000
 MAX_ARGS_BYTES = 64 * 1024
@@ -45,6 +50,8 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 GROUP_BLURBS: dict[str, str] = {
     "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
     "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check, export to files.",
+    "suggest": 'Extra optional changes you noticed, as a card after the task. "What can be improved" or "apply your suggestions" is the app\'s own card, not this.',
+    "run_settings": "This script's run arguments and stdin answers: plan, apply, undo. Environment variables are read-only here.",
     "reference": "Replicate a reference image the user attached to this task, onto the layout.",
 }
 
@@ -66,6 +73,22 @@ class Context:
     closed: bool = False
     #: 本任务写进排版文件、且没撤掉的次数（终态据此说「改了排版」）
     layout_writes: int = 0
+    #: 本任务的脚本（相对项目根）与发起时的那张图 `{id, fileId, overrides}`；没有 = 运行设置 / 建议两组不列
+    script: str = ""
+    project_id: str = ""
+    figure: dict = field(default_factory=dict)
+    #: 任务里动过运行设置（写或撤销；终态要刷新一次）
+    run_settings_dirty: bool = False
+    #: 本任务对运行设置的净改动（撤销记录的 token）：写了没撤、或撤掉了更早指令写的；终态据此说「修改了运行参数」
+    run_writes: set = field(default_factory=set)
+    retire: Callable[[], object] | None = None
+    #: 记下、等脚本改动落定后再做的事（建议卡）
+    suggestions: list = field(default_factory=list)
+    on_finish: list = field(default_factory=list)
+    #: 收尾的事被放弃了（超时 / 用户点了停止）：它不许再落任何东西。落盘前在 `commit_lock` 里核
+    abandoned: bool = False
+    commit_lock: threading.Lock = field(default_factory=threading.Lock)
+    on_abandon: list = field(default_factory=list)
     #: 用户在这次任务里附给助手的文件（参考图只能从这里取）
     attachments: tuple = ()
     #: 本任务导出过的文件事实（终态据此告诉用户导出了什么、在哪里）
@@ -82,6 +105,56 @@ class Context:
             if self._host is None:
                 self._host = self.open_layout_host()
             return self._host
+
+    def run_settings_written(self, token: str) -> None:
+        self.run_writes.add(token)
+        self._retire()
+
+    def run_settings_undone(self, token: str) -> None:
+        # 本任务写的又撤掉 = 没改；撤掉的是更早指令写的 = 这一轮改了设置
+        self.run_writes ^= {token}
+        self._retire()
+
+    def _retire(self) -> None:
+        """运行设置动过：退役这个脚本的热会话，下一次渲染按新设置跑。"""
+        self.run_settings_dirty = True
+        if self.retire is not None:
+            try:
+                self.retire()
+            except Exception:  # noqa: BLE001 —— 退役不了不回滚写入：会话按运行配置分键，下次仍按新设置
+                LOG.warning("运行设置写入后退役会话失败", exc_info=True)
+
+    def finish(self, stopped: threading.Event | None = None) -> None:
+        """任务成功收尾时做记下的事。哪一件失败都不影响任务结局；超过 `FINISH_TIMEOUT_S` 或 `stopped` 置位就放弃、立即返回。"""
+        pending, self.on_finish = self.on_finish, []
+        if not pending:
+            return
+
+        def work() -> None:
+            for action in pending:
+                if self.abandoned:
+                    return
+                try:
+                    action()
+                except Exception:  # noqa: BLE001
+                    LOG.warning("按需取工具的收尾动作失败", exc_info=True)
+
+        worker = threading.Thread(target=work, daemon=True, name="ai-on-demand-finish")
+        deadline = time.monotonic() + FINISH_TIMEOUT_S
+        worker.start()
+        while worker.is_alive():
+            if (stopped is not None and stopped.is_set()) or time.monotonic() >= deadline:
+                self._abandon()
+                return
+            worker.join(0.05)
+
+    def _abandon(self) -> None:
+        with self.commit_lock:
+            self.abandoned = True
+        LOG.warning("放弃按需取工具的收尾动作（超时或用户停止）")
+        # 收掉它占着的 worker。放在另一条线程：关停本身卡住也不许拖住任务终态
+        for release in self.on_abandon:
+            threading.Thread(target=release, daemon=True, name="ai-on-demand-release").start()
 
     def close(self) -> None:
         with self._lock:
