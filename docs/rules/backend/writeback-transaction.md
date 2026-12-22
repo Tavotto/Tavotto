@@ -127,6 +127,7 @@ order: 300
   * 「写回可携带画布标注」的前端换算规则见 `web/AGENTS.md`；后端入口是
     `pdfbackend.annotate_asset`（导出合成同一组 `_draw_*` 矢量），只有 PNG 的
     素材回 `annotations_need_pdf`。
+  * 改替换、回滚或回执的先后次序，同步改模型 `scripts/dev/startup_models/WriteBack.tla` 并重跑（反例与未消除的两处空隙见同目录 README）。
   * 看护：`tests/test_write_back.py`（假 worker，全部分支）+
     `tests/test_worker_roundtrip.py` 末节（真 matplotlib + Flask 全链路，
     含 workerd 路径的一次性会话不泄漏）+ `web` 的 `WriteBackDialog.test.tsx`。
