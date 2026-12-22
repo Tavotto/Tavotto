@@ -10430,7 +10430,7 @@ export default interface Resources {
       "groupText": "文字",
       "italicOf": "{{row}}倾斜",
       "journalAdjust": "参考记录调整",
-      "journalAdjusted": "已参考 {{journal}} 的记录调整样式，可撤销",
+      "journalAdjusted": "已参考 {{journal}} 的记录调整，可撤销",
       "journalAnnotation": "画布文字",
       "journalMismatch": "可根据 {{journal}} 的记录调整 {{count}} 项",
       "journalProp": {

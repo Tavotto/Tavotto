@@ -1058,7 +1058,7 @@
     "journalMismatch": "Anpassungen anhand der Angaben für {{journal}}: {{count}}",
     "journalAdjust": "Anhand der Angaben anpassen",
     "journalAnnotation": "Text auf der Zeichenfläche",
-    "journalAdjusted": "Stil anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
+    "journalAdjusted": "Anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
     "journalRetry": "Erneut versuchen",
     "journalProp": {
       "fontsize": "Schriftgröße",
