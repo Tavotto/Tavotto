@@ -1094,7 +1094,7 @@
       "linewidth": "line width"
     },
     "canvasFollows": "This canvas follows",
-    "canvasUnbound": "This canvas follows no style",
+    "canvasUnbound": "No style followed",
     "modeLabel": "Style scope",
     "modeCanvas": "Canvas",
     "modeFigure": "Figure",
@@ -2470,8 +2470,7 @@
     "scheme": "Scheme",
     "search": "Search schemes",
     "noMatch": "No matching scheme",
-    "notChosen": "No scheme yet",
-    "intro": "Pick a scheme and groups with the same name get the same color in every figure. Switching schemes later keeps each group on its own slot.",
+    "moreSchemes": "More palettes",
     "groupFits": "Fits this canvas",
     "groupMore": "More",
     "styleBadge": "Style",

@@ -1113,7 +1113,7 @@
       "linewidth": "épaisseur de ligne"
     },
     "canvasFollows": "Ce canevas suit",
-    "canvasUnbound": "Ce canevas ne suit aucun style",
+    "canvasUnbound": "Aucun style suivi",
     "modeLabel": "Portée du style",
     "modeCanvas": "Canevas",
     "modeFigure": "Figure",
@@ -2519,8 +2519,7 @@
     "scheme": "Palette",
     "search": "Rechercher une palette",
     "noMatch": "Aucune palette correspondante",
-    "notChosen": "Aucune palette choisie",
-    "intro": "Choisissez une palette : les groupes portant le même nom reçoivent la même couleur dans toutes les figures. Si vous changez de palette ensuite, chaque groupe conserve son emplacement de couleur.",
+    "moreSchemes": "Autres palettes",
     "groupFits": "Adaptées à ce canevas",
     "groupMore": "Autres",
     "styleBadge": "Style",

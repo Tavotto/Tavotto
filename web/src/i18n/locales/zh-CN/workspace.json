@@ -1043,7 +1043,7 @@
       "linewidth": "线宽"
     },
     "canvasFollows": "这张画布跟随",
-    "canvasUnbound": "这张画布没有跟随样式",
+    "canvasUnbound": "未跟随样式",
     "modeLabel": "样式范围",
     "modeCanvas": "画布",
     "modeFigure": "单图",
@@ -2365,8 +2365,7 @@
     "scheme": "方案",
     "search": "搜索方案",
     "noMatch": "没有匹配的方案",
-    "notChosen": "还没选方案",
-    "intro": "选一套方案后，同名的组在每张图里用同一个颜色；之后换方案，组和颜色的对应不变。",
+    "moreSchemes": "更多方案",
     "groupFits": "适合这张画布",
     "groupMore": "更多",
     "styleBadge": "风格",

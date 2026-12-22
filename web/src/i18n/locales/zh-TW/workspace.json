@@ -1042,7 +1042,7 @@
       "linewidth": "線寬"
     },
     "canvasFollows": "此畫布跟隨",
-    "canvasUnbound": "此畫布未跟隨任何樣式",
+    "canvasUnbound": "未跟隨樣式",
     "modeLabel": "樣式範圍",
     "modeCanvas": "畫布",
     "modeFigure": "單張圖",
@@ -2341,8 +2341,7 @@
     "scheme": "配色方案",
     "search": "搜尋配色方案",
     "noMatch": "沒有相符的配色方案",
-    "notChosen": "尚未選擇配色方案",
-    "intro": "選擇配色方案後，同名的組別在每張圖中都會使用相同的顏色；之後切換方案，各組別與顏色的對應關係維持不變。",
+    "moreSchemes": "更多方案",
     "groupFits": "適合此畫布",
     "groupMore": "更多",
     "styleBadge": "樣式",
