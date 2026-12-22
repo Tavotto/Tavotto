@@ -10271,8 +10271,13 @@ def _project_journal_adjust(
                 "base_revision": out["base_revision"],
                 "echo_digest": out["echo_digest"],
             }
+            style = (
+                f"会新建样式「{out['style_name']}」并用于这张画布，"
+                if out.get("style_name")
+                else ""
+            )
             out["next"] = nextstep.ask_user(
-                f"按「{out['journal']}」的要求调整样式吗？会新建样式「{out['style_name']}」并用于这张画布，可撤销。",
+                f"按「{out['journal']}」的要求调整吗？只改不合要求的字号、线宽和字体，{style}可撤销。",
                 ["调整", "先不调整"],
             )
     else:

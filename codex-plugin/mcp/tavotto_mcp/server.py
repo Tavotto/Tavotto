@@ -1213,7 +1213,7 @@ def _project_journal_tool() -> dict:
         "title": "项目目标期刊（查 / 设 / 按刊调样式）",
         "description": (
             "整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入、页宽跟该刊栏宽；"
-            "adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。"
+            "adjust_plan 预览按刊调整不合要求的字号/线宽/字体，用户同意后 adjust_apply 写入。可撤销。"
             "改单张图用 tavotto_fix_to_journal。"
         ),
         "inputSchema": {
@@ -4002,17 +4002,21 @@ def _journal_adjust_lines(out: dict, layout) -> list[str]:
         why = (
             "这本期刊没有写字号、线宽或字体要求"
             if out.get("reason") == "journal_has_no_requirements"
+            else "除手动改过的以外，画布上的字号、线宽和字体都符合要求"
+            if out.get("cannot_change")
+            and any(c["reason"] == "hand_edited" for c in out["cannot_change"])
             else "画布上的字号、线宽和字体都符合要求"
         )
         lines = [f"「{layout}」：{why}，没有改动。"]
     else:
         figures = out["figures"]
         count = sum(len(f["changes"]) for f in figures)
-        head = (
-            f"「{layout}」已按「{out['journal']}」调整，新建样式「{out['style']['name']}」。"
-            if out.get("written")
-            else f"「{layout}」按「{out['journal']}」调整的预览（还没有写入），将新建样式「{out['style_name']}」。"
-        )
+        if out.get("written"):
+            style = f"，新建样式「{out['style']['name']}」" if out.get("style") else ""
+            head = f"「{layout}」已按「{out['journal']}」调整{style}。"
+        else:
+            style = f"，将新建样式「{out['style_name']}」" if out.get("style_name") else ""
+            head = f"「{layout}」按「{out['journal']}」调整的预览（还没有写入）{style}。"
         lines = [
             head,
             f"{len(figures)} 张图共 {count} 处，画布标注 {len(out['canvas_texts'])} 处。",
@@ -4029,7 +4033,7 @@ def _journal_adjust_lines(out: dict, layout) -> list[str]:
         lines.append(f"改不了：{item['ref'] or item['file']} {what}（{reason}）")
     if out.get("written"):
         lines.append(
-            "（给助手：要退回就照 structuredContent.undo 调一次，排版和这套新样式一起撤销；"
+            "（给助手：要退回就照 structuredContent.undo 调一次，这次写入（含新建的样式）一起撤销；"
             "检查用 tavotto_layout_preflight。）"
         )
     elif out.get("status") == "needs_confirmation":
