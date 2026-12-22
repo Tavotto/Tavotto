@@ -127,7 +127,7 @@ order: 239
   算不出来（不到两种系列颜色 / 缺图宽或栏宽 / 话里不到两本库里的期刊）就没有那一项、只留结论。`steps`（默认开）/ `looks`（方案行小示意，默认关）同样各自开关。 方案缩略图 `previews`（12-22 起默认开）：方案附的 `changes` 由 `changeplan.option_changes` 过同一份守卫、一条不过整组不要；缩略图在方案任务里按 B0 + 改动画（状态中立快照、总时长 ≤ 1.5 s、全有或全无），点了带 `from_option` 直接按存档改动出方案卡、不问模型。开关全关时提示逐字节不变、不算任何事实。
   看护 `tests/test_answerfacts.py`、`web/src/components/changePlan/AnswerBlocks.test.tsx`。
 - **回答跟着图走（ADR 0245，12-22）**：对话最后一项的回答在图改过后由前端注明（`useLiveAnswer`，判据就是方案卡的 `effectiveStatus`，不另立）；
-  色觉 / 印刷尺寸 / 对应关系（`answerfacts.relations`，只读 0219 的核对结果、不重判；默认关）由 `POST /api/change-plans/answer-facts` → `answerfacts.refresh` 按画布此刻那一版自己的元素表（`exactPanelRender`）重算，
+  色觉 / 印刷尺寸 / 对应关系（`answerfacts.relations`，只读 0219 的核对结果、不重判；开关 `relations`，12-22 起默认开）由 `POST /api/change-plans/answer-facts` → `answerfacts.refresh` 按画布此刻那一版自己的元素表（`exactPanelRender`）重算，
   与回答时同一个函数，**不问模型、不碰 worker**；算不出来 = `null`，界面留原数据。模型写的结论不改字。新增「程序算数」的主体时决定它是否进 `LIVE_KINDS`，前端 `FIGURE_KINDS` 同步。
   看护：`tests/test_answerfacts.py`、`tests/test_changeplan_endpoints.py`、`web/src/components/changePlan/liveAnswer.test.tsx`。
 - **结构块暂停（ADR 0245「看护」，12-21）**：每周看护同一条判据连续两周没过、维护者在 Desk 批准后，内置 AI 网关在改图任务（`figure_edit`）回包里下发 `"answer_blocks": "off"`（只认字面 `"off"`），
