@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import type { ChartBinding } from '../src/types/chartModel'
 import { expect, openElementsTab, type startApp, test, waitForDocumentReady } from './fixtures'
-import { chooseOriginFile, saveOriginCopy } from './origin'
+import { chooseOriginFile, openOriginMenu, saveOriginCopy } from './origin'
 
 // Playwright fill() can fire thousands of input events for a long TSV in Chromium.
 // Only type into one cell if that reproduces the entire expected table.
@@ -1065,7 +1065,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       const preview = await saved.json()
       expect(preview.code).toBe(code)
       if (patches) expect(preview.params.patches).toEqual(patches)
-      await page.getByRole('button', { name: /预览 Origin 坐标轴|Preview Origin axes/ }).click()
+      await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
       saved = await saveCopy()
       return preview.params.patches
     }
@@ -1128,7 +1128,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       }
       if (saveFromSibling) expect(legendSize).not.toBe(originalLegendSize)
       expect(advice.patches).toEqual([{ gid: 'axes_0.legend', prop: 'fontsize', value: legendSize }])
-      await page.getByRole('button', { name: /预览 Origin 图例|Preview Origin legend/ }).click()
+      await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
       if (graph1) {
         await expect(graph1).toHaveAttribute('data-active', 'true')
         await expect(page.getByRole('img', { name: '3DBar2Plane - Graph1', exact: true })).toBeVisible()
@@ -1195,7 +1195,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     }
     const binding = structuredClone(original.chart.binding)
     if (sample.file === 'originlab/Ternary0at1node') {
-      await page.locator('[data-document-menu]').click()
+      await openOriginMenu(page)
       const packed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/package')
       await page.locator('[data-export-origin-package]').click()
       const receipt = await packed
