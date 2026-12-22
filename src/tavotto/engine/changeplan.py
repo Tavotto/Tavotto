@@ -41,6 +41,7 @@ from . import (
     ai_attachments,
     ai_structured,
     answerblocks,
+    answerfacts,
     config,
     figure_facts as facts_mod,
     figureverify,
@@ -1392,6 +1393,7 @@ def validate_proposal(
     column_widths: tuple[float, ...] = (),
     aspect_ratios: tuple[float, ...] = (),
     blocks: bool = False,
+    answer_ctx: answerfacts.AnswerContext | None = None,
 ) -> dict:
     """模型的 JSON → 规整后的提议 `{groups: [{comment_id, changes: [{gid, prop, value}]}], unhandled: [{comment_id, reason}]}`。
 
@@ -1614,7 +1616,9 @@ def validate_proposal(
             if blocks:
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
-                answer, md, dropped = answerblocks.clean(obj.get("answer"), gids=frozenset(by_gid))
+                answer, md, dropped = answerblocks.clean(
+                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                )
                 if answer:
                     out["answer"] = answer
                     reply = md
@@ -3683,6 +3687,21 @@ def ask_model(
     line = aspect_fact(manifest, standard)
     if line:
         facts = [*facts, line]
+    # 结构块第三期（ADR 0245 第七节）：色觉 / 印刷尺寸 / 期刊对照由程序算，事实句给模型、数据给卡片；开关全关时不算、提示不变
+    actx = answerfacts.AnswerContext()
+    if blocks and source == "assistant":
+        try:
+            actx = answerfacts.build(
+                manifest,
+                standard,
+                "\n".join(c["text"] for c in rows),
+                vision_on=answerblocks.sub_enabled("vision"),
+                fit_on=answerblocks.sub_enabled("fit"),
+                journals_on=answerblocks.sub_enabled("journals"),
+            )
+        except Exception:  # noqa: BLE001  只是辅助，算不出就不带
+            LOG.warning("answerfacts failed", exc_info=True)
+        facts = [*facts, *actx.facts]
     try:
         summary = figure_summary(manifest)
     except Exception:  # noqa: BLE001  摘要只是辅助，算不出就不带
@@ -3716,6 +3735,7 @@ def ask_model(
             column_widths=standard_column_widths(standard),
             aspect_ratios=standard_aspect_ratios(standard),
             blocks=blocks and source == "assistant",
+            answer_ctx=actx,
         ),
         selection,
         # 批注重改（`previous` 给了）同助手来源的上限：批注常是「按期刊标准改字号」这类一句话改一片，DeepSeek 的思考 token 也算在输出里，

@@ -5155,7 +5155,8 @@ export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
+    /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -5163,10 +5164,48 @@ export interface ChangePlanAnswer {
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
+    /** 第三期（ADR 0245 第七节）：下面三种的数据都是后端 `answerfacts` 算的，模型只挑了种类 */
+    | ({ kind: 'vision' } & ChangePlanAnswerVision)
+    | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
+    | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
   sketch?: 'sd-sem' | 'linear-log'
+}
+
+export type ChangePlanAnswerLook =
+  | 'sig-bracket'
+  | 'sig-stars'
+  | 'sig-p'
+  | 'legend-inside'
+  | 'legend-outside'
+  | 'legend-top'
+  | 'err-bar'
+  | 'err-band'
+  | 'err-points'
+
+/** 色觉对照：各系列在四种色觉下的色值；`pairs` = 几乎分不开的两两组合（下标指 `series`） */
+export interface ChangePlanAnswerVision {
+  series: { name: string; color: string }[]
+  rows: { mode: 'normal' | 'deutan' | 'protan' | 'gray'; colors: string[]; pairs: [number, number][] }[]
+}
+
+/** 印刷尺寸：图宽与规范栏宽；`font_pt` = 图里最小的字（各栏里是缩放后的） */
+export interface ChangePlanAnswerFit {
+  width_mm: number
+  columns: { id: 'single' | 'double'; mm: number; scale: number; font_pt?: number }[]
+  font_pt?: number
+  limit_pt?: number
+  journal?: string
+}
+
+/** 期刊对照：值取期刊规范库；`null` = 没规定 */
+export interface ChangePlanAnswerJournals {
+  journals: { id: string; label: string }[]
+  rows: { id: 'single_mm' | 'double_mm' | 'min_font_pt' | 'fonts' | 'min_dpi'; values: (number | string | null)[]; differs: boolean }[]
+  rev: number
 }
 
 export interface ChangePlanAnswerTune {
