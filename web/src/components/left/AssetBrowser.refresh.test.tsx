@@ -19,12 +19,13 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   }),
 }))
 
-import { fetchPanels, refreshProject } from '@/lib/api'
+import { fetchPanels, fetchRegistry, refreshProject } from '@/lib/api'
 import { AssetBrowser } from '@/components/left/AssetBrowser'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { resetAssetLoadBookkeeping, useAssetStore } from '@/store/assetStore'
 import { useAssetBrowseStore } from '@/store/assetBrowseStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 
@@ -69,6 +70,8 @@ beforeEach(async () => {
   mockPanels.mockReset().mockResolvedValue({ figures_dir: '/p', panels: [] })
   resetAssetLoadBookkeeping()
   useAssetStore.setState({ panels: [], byId: {}, loaded: true, loading: false, error: null })
+  useScriptLibraryStore.getState().clear()
+  vi.mocked(fetchRegistry).mockClear()
   useRuntimeAssetStore.getState().clear()
   useScriptRunStore.getState().clear()
   useUiStore.setState({ status: null, statusTone: 'info' })
@@ -79,6 +82,17 @@ afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
   useAssetBrowseStore.getState().setFiguresOpen(true)
+})
+
+describe('脚本清单首次加载', () => {
+  it('抽屉和脚本区同时挂载只取一次清单，换项目后各取新项目一次', async () => {
+    expect(host.querySelector('#asset-scripts-section')).not.toBeNull()
+    expect(useScriptLibraryStore.getState().loaded).toBe(true)
+    expect(fetchRegistry).toHaveBeenCalledTimes(1)
+    await act(async () => useScriptLibraryStore.getState().clear())
+    expect(useScriptLibraryStore.getState().loaded).toBe(true)
+    expect(fetchRegistry).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('刷新按钮', () => {

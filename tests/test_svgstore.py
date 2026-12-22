@@ -300,6 +300,42 @@ def test_save_and_load_obey_size_limits_before_unbounded_read(store, monkeypatch
     assert result["pdf"] == PDF
 
 
+@pytest.mark.parametrize("resize", [0, 1, -1])
+def test_snapshot_read_uses_file_size_and_detects_transient_resize(tmp_path, monkeypatch, resize):
+    path = tmp_path / "small.pdf"
+    path.write_bytes(PDF)
+    fdopen = os.fdopen
+    requested = []
+
+    def observe(fd, mode):
+        stream = fdopen(fd, mode)
+        read = stream.read
+
+        def observed_read(size=-1):
+            requested.append(size)
+            if not resize:
+                return read(size)
+            # Return the file to its original length before the second fstat.
+            # A read of exactly the old size would miss temporary growth.
+            with path.open("r+b") as writer:
+                writer.truncate(len(PDF) + resize)
+                try:
+                    return read(size)
+                finally:
+                    writer.truncate(len(PDF))
+
+        stream.read = observed_read
+        return stream
+
+    monkeypatch.setattr(os, "fdopen", observe)
+    if resize:
+        with pytest.raises(ValueError, match="changed during read"):
+            svgstore._read_file(path, svgstore.MAX_PDF_BYTES)
+    else:
+        assert svgstore._read_file(path, svgstore.MAX_PDF_BYTES) == PDF
+    assert requested == [len(PDF) + 1]
+
+
 def test_ttl_expiry_is_miss_and_next_save_reclaims_old_pair(store, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(svgstore.time, "time", lambda: now[0])

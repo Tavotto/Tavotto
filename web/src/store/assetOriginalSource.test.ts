@@ -52,7 +52,7 @@ it('panel alone cannot grant source availability; exact positive metadata enable
   expect(originalAvailability('same.png', { panel }).ok).toBe(false)
   vi.mocked(fetchPanelSourceFacts).mockResolvedValue(facts())
   await useAssetStore.getState().ensureOriginalSource('same.png')
-  expect(fetchPanelSourceFacts).toHaveBeenCalledWith('same.png', 'A')
+  expect(fetchPanelSourceFacts).toHaveBeenCalledWith('same.png', 'A', expect.any(AbortSignal))
   expect(useAssetStore.getState().panels).toEqual([])
   expect(useAssetStore.getState().byId).toEqual({})
   expect(originalAvailability('same.png', { panel }).ok).toBe(true)

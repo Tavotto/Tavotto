@@ -37,14 +37,15 @@ const docWith = (panel: Partial<PanelObject>): FigureDocument => {
 
 describe('captureThumbSources（归档感知）', () => {
   it('归档 Figure 面板：冻结引用按归档出图，给 png 不给 live url', async () => {
-    enginePreviewPng.mockResolvedValue(new Blob(['<svg/>'], { type: 'image/svg+xml' }))
+    const blob = new Blob(['frozen'], { type: 'image/png' })
+    enginePreviewPng.mockResolvedValue(blob)
     const sources = captureThumbSources(docWith({ figureSnapshot: SNAPSHOT }), 'proj-thumb')
     const src = sources!.get('p1')!
     expect(src).not.toBeNull()
     expect(src!.url).toBeUndefined()
     expect(enginePreviewPng).toHaveBeenCalledWith('Fig1.pdf', [], TIMELINE_THUMB_PX, undefined,
       { figure_snapshot: SNAPSHOT }, 'proj-thumb')
-    await expect(src!.png).resolves.toMatch(/^data:/)
+    await expect(src!.png).resolves.toBe(blob)
   })
 
   it('普通面板仍走显示 SVG / 素材 URL；隐藏面板不取', () => {

@@ -746,6 +746,42 @@ def test_windows_prefix_python_rejects_a_redirected_python_exe_leaf(tmp_path, ho
 
 
 @POSIX
+def test_scan_rechecks_redirects_even_after_the_status_read(
+    tmp_path, home, monkeypatch, no_process
+):
+    project = _project(tmp_path)
+    outside = tmp_path / "elsewhere"
+    _python(outside)
+    link = project / "external"
+    link.symlink_to(outside, target_is_directory=True)
+    python = link / "bin" / "python3"
+    assert projectenv.remember(project, str(python), automatic=False, trigger="user_selected")
+
+    snapshot = projectenv.DecisionSnapshot(project)
+    assert projectenv.state(project, snapshot=snapshot)["python"] == str(python)
+
+    touched: list[str] = []
+    _forbid_following(monkeypatch, link, touched)
+    budget = scanbudget.Budget()
+    evidence = projscan.environment_evidence(project, "fig.py", budget, snapshot=snapshot)
+    assert not evidence["remembered"]["exists"]
+    assert "id" not in evidence["remembered"]
+    assert all(projscan.SOURCE_REMEMBERED not in row["sources"] for row in evidence["candidates"])
+    assert any(r["code"] == scanbudget.ISSUE_SYMLINK_DIR for r in budget.issues())
+    assert touched == []
+
+
+def test_environment_snapshot_is_scoped_to_one_project(tmp_path, home):
+    project = _project(tmp_path)
+    other = _project(tmp_path, "other")
+    snapshot = projectenv.DecisionSnapshot(project)
+    with pytest.raises(ValueError, match="another project"):
+        projectenv.state(other, snapshot=snapshot)
+    with pytest.raises(ValueError, match="another project"):
+        projscan.environment_evidence(other, "fig.py", snapshot=snapshot)
+
+
+@POSIX
 def test_vscode_folder_hint_with_redirected_bin_yields_no_candidate_and_no_following_call(
     tmp_path, home, monkeypatch
 ):

@@ -197,15 +197,30 @@ ggplot_apply_legend_spacing <- function(elements, spacing) {
   elements
 }
 
+# Legend title / entry typography. Spacing is kept in the guide's own em units,
+# so columns, gaps and key sizes scale with the text like a matplotlib legend.
+ggplot_apply_legend_fonts <- function(elements, fonts, spacing) {
+  base <- ggplot_legend_spacing_values(elements)
+  for (part in c("text", "title")) {
+    font <- fonts[[part]]
+    if (is.null(font) || is.null(elements[[part]])) next
+    elements[[part]] <- ggplot2::merge_element(do.call(ggplot2::element_text, font), elements[[part]])
+  }
+  ggplot_apply_legend_spacing(elements, utils::modifyList(base, as.list(spacing)))
+}
+
 ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL,
-                                       measure = FALSE, entry_labels = NULL) {
+                                       measure = FALSE, entry_labels = NULL, fonts = NULL) {
   force(cells)
+  force(fonts)
   force(spacing)
   force(entry_labels)
   measured <- NULL
   ggplot_clone(guide, override_elements = function(self, params, elements, theme) {
     elements <- ggplot2::ggproto_parent(guide, self)$override_elements(params, elements, theme)
-    elements <- ggplot_apply_legend_spacing(elements, spacing)
+    elements <- if (length(fonts)) {
+      ggplot_apply_legend_fonts(elements, fonts, spacing)
+    } else ggplot_apply_legend_spacing(elements, spacing)
     if (measure) measured <<- ggplot_legend_spacing_values(elements)
     elements
   }, draw = function(self, theme, position = NULL, direction = NULL, params = self$params) {

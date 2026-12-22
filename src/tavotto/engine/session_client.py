@@ -37,9 +37,12 @@ import http.client
 import json
 import os
 import stat
+import tempfile
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
-from . import config
+from . import atomicio, config, procalive
 
 AUTH_HEADER = "X-Tavotto-Auth"
 RELAUNCH_PATH = "/api/session/relaunch"
@@ -64,38 +67,66 @@ def session_file_path(port: int) -> str:
     return os.path.join(session_dir(), f"port-{int(port)}.json")
 
 
-def publish_secret(port: int, secret: str) -> str:
-    """原子写入本机 API 凭据文件，返回路径。POSIX 上目录 0700、文件 0600；
-    Windows 没有等价位，但文件在用户 profile 下，ACL 天然限本人。"""
-    d = session_dir()
-    os.makedirs(d, exist_ok=True)
+@contextmanager
+def _file_changes(directory: str):
+    """让发布、清旧和退出撤销共享同一把跨进程锁。读者只看原子发布后的文件。"""
+    from . import layoutsession
+
+    deadline = time.monotonic() + layoutsession.LOCK_TIMEOUT_S
+    fd = layoutsession.acquire_file_lock(Path(directory) / "credentials.lock", deadline)
+    try:
+        yield
+    finally:
+        layoutsession.release_file_lock(fd)
+
+
+def _publish(path: str, payload: dict) -> str:
+    d = os.path.dirname(path)
+    os.makedirs(d, mode=stat.S_IRWXU, exist_ok=True)
     try:
         os.chmod(d, stat.S_IRWXU)
     except OSError:
         pass
-    _prune_stale(d)
-    path = session_file_path(port)
-    tmp = path + ".tmp"
-    payload = {"port": int(port), "pid": os.getpid(), "secret": secret, "created": time.time()}
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    # 从创建起就是私有文件，不能截断此前留下的固定 .tmp 或继承它的权限。
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(payload, f)
-    except OSError:
+        with _file_changes(d):
+            atomicio.retry_windows_replace(lambda: os.replace(tmp, path))
+            # 先发布成功再清旧。即使切换桌面 / 浏览器模式，端口也只能有一个监听者。
+            _prune_stale(d, os.path.basename(path), payload["port"])
+    except BaseException:
         try:
-            os.unlink(tmp)
+            atomicio.unlink_owned(tmp)
         except OSError:
             pass
         raise
-    os.replace(tmp, path)
     return path
 
 
-def remove_secret(port: int) -> None:
+def _withdraw(path: str, key: str, expected: str | None) -> None:
+    """端口可能已由新实例接手。只删除本进程在本次会话发布的那一份。"""
+    if not expected:
+        return
     try:
-        os.unlink(session_file_path(port))
-    except OSError:
+        with _file_changes(os.path.dirname(path)):
+            data = _record(path)
+            if data is not None and data.get("pid") == os.getpid() and data.get(key) == expected:
+                atomicio.unlink_owned(path)
+    except (OSError, ValueError):
         pass
+
+
+def publish_secret(port: int, secret: str) -> str:
+    """原子写入本机 API 凭据文件，返回路径。POSIX 上目录 0700、文件 0600；
+    Windows 没有等价位，但文件在用户 profile 下，ACL 天然限本人。"""
+    payload = {"port": int(port), "pid": os.getpid(), "secret": secret, "created": time.time()}
+    return _publish(session_file_path(port), payload)
+
+
+def remove_secret(port: int, *, expected: str | None) -> None:
+    _withdraw(session_file_path(port), "secret", expected)
 
 
 def read_secret(port: int) -> str | None:
@@ -104,7 +135,7 @@ def read_secret(port: int) -> str | None:
     try:
         with open(session_file_path(port), encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     secret = data.get("secret") if isinstance(data, dict) else None
     return secret if isinstance(secret, str) and secret else None
@@ -176,32 +207,31 @@ def status_file_path(port: int) -> str:
     return os.path.join(session_dir(), f"{_STATUS_PREFIX}{int(port)}.json")
 
 
-def _pid_alive(pid: int) -> bool | None:
-    """`True` / `False`；量不了回 None（Windows 上 `os.kill(pid, 0)` 不是探测）。"""
-    if os.name == "nt":
-        return None
+def _record(path: str) -> dict | None:
+    """读当前用户的单份会话记录。过大、异主、损坏的文件不参与发现或清理。"""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        if os.name == "posix" and st.st_uid != os.getuid():
+            return None
+        with open(path, "rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            return None
+        value = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
         return None
-    return True
+    return value if isinstance(value, dict) else None
+
+
+def _valid_pid(pid: object) -> bool:
+    # 不让损坏的整数溢出 pid_t，或在 Windows 上截断后指向另一个进程。
+    return type(pid) is int and 0 < pid <= (0xFFFFFFFF if os.name == "nt" else 0x7FFFFFFF)
 
 
 def publish_status_token(port: int, token: str) -> str:
     """原子写入**只读交接状态**凭据（scoped，见模块文档），返回路径。权限与 `publish_secret` 相同。"""
-    d = session_dir()
-    os.makedirs(d, exist_ok=True)
-    try:
-        os.chmod(d, stat.S_IRWXU)
-    except OSError:
-        pass
-    _prune_stale(d)
-    path = status_file_path(port)
-    tmp = path + ".tmp"
     payload = {
         "port": int(port),
         "pid": os.getpid(),
@@ -209,25 +239,11 @@ def publish_status_token(port: int, token: str) -> str:
         "scope": STATUS_SCOPE,
         "created": time.time(),
     }
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f)
-    except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    os.replace(tmp, path)
-    return path
+    return _publish(status_file_path(port), payload)
 
 
-def remove_status_token(port: int) -> None:
-    try:
-        os.unlink(status_file_path(port))
-    except OSError:
-        pass
+def remove_status_token(port: int, *, expected: str) -> None:
+    _withdraw(status_file_path(port), "token", expected)
 
 
 def status_credentials() -> list[tuple[int, str]]:
@@ -245,23 +261,17 @@ def status_credentials() -> list[tuple[int, str]]:
     for name in names:
         if not (name.startswith(_STATUS_PREFIX) and name.endswith(".json")):
             continue
-        path = os.path.join(d, name)
-        try:
-            st = os.lstat(path)
-            if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
-                continue
-            if os.name == "posix" and st.st_uid != os.getuid():
-                continue
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict) or data.get("scope") != STATUS_SCOPE:
+        data = _record(os.path.join(d, name))
+        if data is None or data.get("scope") != STATUS_SCOPE:
             continue
         port, pid, token = data.get("port"), data.get("pid"), data.get("token")
-        if not (isinstance(port, int) and 0 < port < 65536 and isinstance(token, str) and token):
+        if not (type(port) is int and 0 < port < 65536 and isinstance(token, str) and token):
             continue
-        if isinstance(pid, int) and _pid_alive(pid) is False:
+        if (
+            name != f"{_STATUS_PREFIX}{port}.json"
+            or not _valid_pid(pid)
+            or procalive.pid_alive(pid) is False
+        ):
             continue
         out.append((port, token))
     return out
@@ -299,28 +309,37 @@ def query_open_projects(timeout: float = 1.0) -> list[str] | None:
     return found
 
 
-def _prune_stale(d: str) -> None:
-    """清掉明显陈旧的凭据文件（进程崩溃没走到清理时留下的）。"""
+def _prune_stale(d: str, published: str, claimed_port: int) -> None:
+    """在发布锁内清理已退出进程的凭据。不能仅凭文件老就删除还活着的会话。"""
     try:
         names = os.listdir(d)
     except OSError:
         return
     now = time.time()
     for name in names:
-        is_port = name.startswith("port-") and name.endswith(".json")
-        is_status = name.startswith(_STATUS_PREFIX) and name.endswith(".json")
-        if not (is_port or is_status):
+        if name == published or not (
+            name.startswith(("port-", _STATUS_PREFIX)) and name.endswith(".json")
+        ):
             continue
         path = os.path.join(d, name)
+        data = _record(path)
+        if data is None:
+            continue
+        port, pid = data.get("port"), data.get("pid")
+        if type(port) is not int or not 0 < port < 65536 or not _valid_pid(pid):
+            continue
+        if name == f"{_STATUS_PREFIX}{port}.json":
+            if data.get("scope") != STATUS_SCOPE or not data.get("token"):
+                continue
+        elif name != f"port-{port}.json" or not data.get("secret"):
+            continue
         try:
-            stale = now - os.path.getmtime(path) > _STALE_AFTER_S
-            if is_status and not stale:
-                # 桌面 sidecar 崩了没走到清理：pid 已死的 scoped 凭据当场清掉
-                with open(path, encoding="utf-8") as f:
-                    data = json.load(f)
-                pid = data.get("pid") if isinstance(data, dict) else None
-                stale = isinstance(pid, int) and _pid_alive(pid) is False
-            if stale:
+            if port == claimed_port:
+                # 上一模式的进程可能还在等 worker 退出。它已把这个端口交给本次会话。
+                atomicio.unlink_owned(path)
+                continue
+            alive = procalive.pid_alive(pid)
+            if alive is False or (alive is None and now - os.path.getmtime(path) > _STALE_AFTER_S):
                 os.unlink(path)
-        except (OSError, ValueError):
+        except OSError:
             pass

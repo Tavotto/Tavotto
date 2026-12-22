@@ -1347,7 +1347,7 @@ def _fresh_generation_joint(project: str, script: str) -> depplan.JointPlan | No
         groups=depplan.selected_groups_setting(project),
         install_facts=install,
         coverage=_coverage_reader(facts),
-        run_env_replaceable=_run_env_ours(project, facts),
+        run_env_replaceable=lambda: _run_env_ours(project, facts),
     )
 
 
@@ -4848,7 +4848,7 @@ def joint_plan_for(
         groups=groups,
         install_facts=install_facts,
         coverage=_coverage_reader(facts),
-        run_env_replaceable=_run_env_ours(root, facts),
+        run_env_replaceable=lambda: _run_env_ours(root, facts),
         extra_imports=extra_imports,
     )
     return _with_scope_check(root, script, plan, target_kind, scope_policy), target_kind, python
@@ -5000,7 +5000,7 @@ def create_joint_plan(
             install_facts=install_facts,
             coverage=_coverage_reader(facts),
             user_specified=user_specified,
-            run_env_replaceable=_run_env_ours(root, facts),
+            run_env_replaceable=lambda: _run_env_ours(root, facts),
             extra_imports=extra_imports,
         )
     except depplan.UserSpecifiedRejected as exc:
@@ -7354,11 +7354,22 @@ def _auto_adopt(project: str, offer: dict, user_envs: list[dict]) -> dict | None
 
 def preparation_offer(project: str | Path, script: str) -> dict | None:
     """公开的那一份（HTTP / MCP / 渲染错误载荷都是它）：用户环境只带不透明 id，不带路径。"""
-    got = _preparation_offer(project, script)
+    got = _preparation_offer(project, script, include_inactive_targets=True)
     return got[0] if got is not None else None
 
 
-def _preparation_offer(project: str | Path, script: str) -> tuple[dict, list[dict]] | None:
+def _needs_preparation(status: str, clean_machine: bool) -> bool:
+    # 干净机器：什么都不缺也没有解释器可跑——环境（含私有 Python）本身就是要授权的东西。判据是
+    # `clean_machine`，不是有没有下载载荷：私有 Python 被别的项目供应过之后本项目照样一个解释器都没有、
+    # 照样要建自己的一代（Codex #475 P1：只看载荷会把它放行成 no_worker_python）
+    return status == depplan.STATUS_READY or (
+        clean_machine and status == depplan.STATUS_NOTHING_NEEDED
+    )
+
+
+def _preparation_offer(
+    project: str | Path, script: str, *, include_inactive_targets: bool = False
+) -> tuple[dict, list[dict]] | None:
     """跑前 / 准备计划要看的东西（**只读，不装**）：联合计划 + 可选目标 + 轮次。
 
     解释器解析不出来（显式选择失效 / 一个 Python 都没有）回 None：那是另一条错误，让原路径
@@ -7393,12 +7404,8 @@ def _preparation_offer(project: str | Path, script: str) -> tuple[dict, list[dic
     # 全局显式解释器压着（E05）：装进受管环境 / 项目 venv 都不会被用，没有可授权的影响，也不给"换成本作用域"；
     # 只把"是谁锁的"说出口（来源与变量名，不带路径——公开投影）
     pinned = pinned_payload()
-    impact = None
-    if pinned is None and (
-        joint.status == depplan.STATUS_READY
-        or (clean and joint.status == depplan.STATUS_NOTHING_NEEDED)
-    ):
-        impact = offer_impact(root, joint, target_kind, python)
+    actionable = pinned is None and _needs_preparation(joint.status, clean)
+    impact = offer_impact(root, joint, target_kind, python) if actionable else None
     # 作用域互斥（D04）：不并入，但给一条明确的出路——「换成本作用域」的计划与影响（它自己的摘要，更大的影响：
     # 账上别的作用域的包不再 active）
     scope_switch = None
@@ -7417,7 +7424,11 @@ def _preparation_offer(project: str | Path, script: str) -> tuple[dict, list[dic
         "scope_switch": scope_switch,
         "pinned": {"source": pinned["source"], "variable": pinned["variable"]} if pinned else None,
         "target_kind": target_kind,
-        "targets": joint_targets(root, target_kind, python),
+        # 公开查询总要给全目标表。门与旧版自动采用只有要询问授权时才需要它，
+        # 否则不必为这张表查私有 Python 的架构和来源（Windows 上会访问 WMI）。
+        "targets": joint_targets(root, target_kind, python)
+        if include_inactive_targets or actionable
+        else [],
         "rounds_remaining": rounds_remaining(root, script),
         "skipped": preparation_skipped(root, script),
         "clean_machine": clean,
@@ -7830,22 +7841,23 @@ def gate(project: str | Path, script: str) -> dict | None:
     root = str(Path(project))
     if not _gate_open(root, script):
         return None
+    # E05：生效的全局显式解释器让项目安装目标全部无效，起会话时不必为此
+    # 枚举包、探测候选环境。显式查询准备计划仍走完整的 preparation_offer。
+    if pool.explicit_worker_python() is not None:
+        return None
     got = _preparation_offer(root, script)
     if got is None:
         return None
     offer, _user_envs = got
     if offer.get("pinned"):
-        # 全局显式解释器压着：授权安装没有意义（装进去不会被用）。门放行，脚本缺包时以 `missing_dependency` + 带 `pinned`
+        # 探测期间也可能刚锁定。全局显式解释器压着：授权安装没有意义（装进去不会被用）。门放行，脚本缺包时以 `missing_dependency` + 带 `pinned`
         # 的修复 offer 收场——告诉用户怎么解开锁，而不是先让他确认一次必败的安装（E05）
         return None
-    if offer["plan"]["status"] == depplan.STATUS_READY:
-        return offer
-    # 干净机器：什么都不缺也没有解释器可跑——环境（含私有 Python）本身就是要授权的东西。判据是
-    # `clean_machine`，不是有没有下载载荷：私有 Python 被别的项目供应过之后本项目照样一个解释器都没有、
-    # 照样要建自己的一代（Codex #475 P1：只看载荷会把它放行成 no_worker_python）
-    if offer.get("clean_machine") and offer["plan"]["status"] == depplan.STATUS_NOTHING_NEEDED:
-        return offer
-    return None
+    return (
+        offer
+        if _needs_preparation(offer["plan"]["status"], bool(offer.get("clean_machine")))
+        else None
+    )
 
 
 def _spawn_gate(figures_dir: str, script_name: str) -> None:
@@ -7869,6 +7881,10 @@ def _prefetch_facts(project: str, script: str):
     而解析里的 `import matplotlib` 体检与它互不依赖——猜它们是同一条解释器（`pool.likely_worker_python`），
     重叠起来跑。只填 `depplan` 的事实缓存；猜错 / 探测失败都只是白做，之后的真调用照常重来并抛自己的错。
     已缓存、需要 Conda 激活（两处会各自去捕获激活环境）的不预热。"""
+    # gate 不需要安装计划且决策也不需要时，连投机的事实子进程也不用起。
+    # 旧采用模式仍会查计划；仅有项目级选择时门仍可能需要授权。
+    if pool.explicit_worker_python() is not None and environment_decision_is_noop(project, script):
+        return None
     python = pool.likely_worker_python(project)
     if not python or depplan.facts_cached(python) or launcher.launcher_for_interpreter(python):
         return None
