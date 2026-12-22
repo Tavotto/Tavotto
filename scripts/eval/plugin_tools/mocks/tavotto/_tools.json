@@ -181,6 +181,13 @@
        "canvas"
       ],
       "description": "只有 Tavotto 内嵌画布自己发起的调用才带它；模型调用不要传。"
+     },
+     "base_patches": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "只有内嵌画布带；模型调用不要传。"
      }
     },
     "required": [

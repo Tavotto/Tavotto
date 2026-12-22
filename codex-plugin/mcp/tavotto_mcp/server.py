@@ -673,6 +673,12 @@ def _tools() -> list[dict]:
             "enum": [ORIGIN_CANVAS],
             "description": "只有 Tavotto 内嵌画布自己发起的调用才带它；模型调用不要传。",
         }
+    # 画布账本上一次的列表：会话被别处改过时据此只叠画布自己改的（`bridge.apply_overrides`）
+    by_name["tavotto_apply_overrides"]["inputSchema"]["properties"]["base_patches"] = {
+        "type": "array",
+        "items": {"type": "object"},
+        "description": "只有内嵌画布带；模型调用不要传。",
+    }
     if ui:
         by_name["tavotto_open_figure"]["_meta"] = widget.tool_meta(
             invoking="正在打开 Tavotto 画布…", invoked="Tavotto 画布已就绪"
@@ -2734,6 +2740,7 @@ def _call_apply(args: dict) -> dict:
         args.get("patches"),
         preview_dpi=args.get("preview_dpi"),
         user_authorized=bool(args.get("user_authorized")),
+        base_patches=args.get("base_patches"),
     )
     lines = [
         f"已应用 {out['applied']} 条 override（hash {out['patch_hash'][:19]}…）",

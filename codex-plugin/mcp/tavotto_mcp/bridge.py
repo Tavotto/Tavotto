@@ -195,6 +195,7 @@ OPTIONAL_ENGINE_MODULES = (
     "nativeedit",
     "nativefallback",
     "palettehost",
+    "paletteplan",
     "pkgentry",
     "referenceimage",
     "reviewinbox",
@@ -4059,6 +4060,7 @@ def apply_overrides(
     *,
     preview_dpi: int | None = None,
     user_authorized: bool = False,
+    base_patches: object = None,
 ) -> dict:
     """应用**全量** override 列表并重渲染。
 
@@ -4074,15 +4076,24 @@ def apply_overrides(
     那是「用户明确提出了新要求」的声明，合同随之解除、验收报告作废。没有它就回
     `requires_authorization`，列出差异，**不改任何东西**。这挡的是修复循环 / 模型
     自己扩权，也挡住画布账本没带着规范化 patch 时把它静默还原。
+
+    **`base_patches`（只有内嵌画布带）**：画布账本里上一次交上来 / 被种下的那份列表。会话在那之后被别处改过
+    （模型换配色、规范化、桌面改了子图……）时，`patches` 不再整份替换会话，只把画布自己改的那几条叠上去
+    （`_rebase_canvas_patches`），别处写的不丢。没带 = 原样全量语义。
     """
     session = get_session(session_id)
     canonical, dropped = patchspec.canonicalize_with_diagnostics(patches)
     if dropped and any(d["index"] == -1 for d in dropped):
         raise BridgeError("patches 必须是数组", code="bad_patches", rejected=dropped)
     bad = {d["index"] for d in dropped}
-    clean = _apply_lock(
-        session, [(i, p) for i, p in enumerate(patches or []) if i not in bad], dropped
-    )
+    indexed = [(i, p) for i, p in enumerate(patches or []) if i not in bad]
+    if base_patches is not None:
+        if not isinstance(base_patches, list):
+            raise BridgeError("base_patches 必须是数组", code="bad_patches")
+        merged = _rebase_canvas_patches(session, base_patches, canonical)
+        if merged is not None:
+            indexed = list(enumerate(merged))
+    clean = _apply_lock(session, indexed, dropped)
 
     released = False
     if session.contract is not None:
@@ -4135,6 +4146,38 @@ def apply_overrides(
         out["layout_written"] = layout_written
     session.apply_receipt = _bounded_apply_receipt(out)
     return out
+
+
+def _rebase_canvas_patches(session: Session, base: list, mine: list) -> list | None:
+    """画布的全量列表叠到会话此刻的列表上：只应用画布相对 `base` 改了什么（新增 / 改值 / 删掉的 `(gid, prop)`）。
+
+    会话仍是 `base` 那份回 None（原样走全量语义）。同一条两边都改过时画布赢（用户后改的那次）；画布改的是广播端时，
+    它不知道的窄端（配色逐柱写的颜色）一并清掉，否则这次修改被盖住看不见。"""
+    base_list = patchspec.canonicalize_with_diagnostics(base)[0]
+    if patchspec.patch_hash(base_list) == session.patch_hash():
+        return None
+
+    def key(p: dict) -> tuple[str, str]:
+        return (str(p["gid"]), str(p["prop"]))
+
+    was = {key(p): p for p in base_list}
+    now = {key(p): p for p in mine}
+    removed = set(was) - set(now)
+    changed = {
+        k: p
+        for k, p in now.items()
+        if k not in was or not engine_normalize._same(was[k]["value"], p["value"])  # noqa: SLF001
+    }
+    merged = [changed.get(key(p), p) for p in session.patches if key(p) not in removed]
+    have = {key(p) for p in merged}
+    merged += [p for k, p in changed.items() if k not in have]
+    pp = _optional_engine("paletteplan")
+    if pp is not None and changed:
+        unseen = set(pp.alias_clear_plan(merged, session.manifest, list(changed.values()))) - set(
+            was
+        )
+        merged = [p for p in merged if key(p) not in unseen]
+    return merged
 
 
 def _take_restored(session: Session) -> bool:

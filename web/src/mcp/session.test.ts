@@ -358,3 +358,26 @@ describe('unwrap', () => {
     })
   })
 })
+
+describe('画布账本基线（base_patches）', () => {
+  it('每次 apply 带上一次交上去的列表；被拒绝时退回', async () => {
+    const seeded = [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 7 }]
+    let fail = false
+    const bridge = fakeBridge(() =>
+      fail
+        ? { content: [], structuredContent: { ok: false, code: 'bad_patches' }, isError: true }
+        : okResult({ manifest: manifest(), render_revision: 2 }),
+    )
+    restore = installMcpTransport(bridge)
+    const { fileId } = seedSession({ ...openResult(), patches: seeded })
+    const edited = [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 8 }]
+
+    await engineTransport()!.render(fileId, edited)
+    fail = true
+    await expect(engineTransport()!.render(fileId, [])).rejects.toBeInstanceOf(EngineError)
+    fail = false
+    await engineTransport()!.render(fileId, seeded)
+
+    expect(bridge.calls.map((c) => c.args.base_patches)).toEqual([seeded, edited, edited])
+  })
+})

@@ -304,3 +304,63 @@ def test_a_locked_series_is_rejected_and_not_claimed(project):
     assert "axes_0.lines_0" not in {c["gid"] for c in out["applied"]}
     assert "axes_0.lines_0" not in {p["gid"] for p in _patches(sid)}
     assert "axes_0.lines_0" not in {o["gid"] for o in bridge.get_session(sid).palette_owned}
+
+
+def _canvas_apply(sid, patches, base) -> dict:
+    """内嵌画布那一跳（`web/src/mcp/session.ts`）：全量账本 + 账本上一次的列表。"""
+    return _call(
+        "tavotto_apply_overrides",
+        {"session_id": sid, "patches": patches, "base_patches": base, "origin": "canvas"},
+    )
+
+
+def _title_gid(sid) -> str:
+    return next(
+        e["gid"] for e in bridge.get_session(sid).manifest["elements"] if e["role"] == "title"
+    )
+
+
+def test_a_stale_canvas_edit_does_not_undo_a_palette_the_model_applied(project):
+    sid = _open(project)  # 画布在这里被种下：账本是空的
+    title = _title_gid(sid)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    colored = _colors(sid)
+    bigger = [{"gid": title, "prop": "fontsize", "value": 14.0}]
+    _ok(_canvas_apply(sid, bigger, []))
+    assert _colors(sid) == colored and bigger[0] in _patches(sid)
+    # 画布账本仍不知道配色：下一次编辑、再下一次撤销都不许把它带走
+    weight = bigger + [{"gid": title, "prop": "fontweight", "value": "bold"}]
+    _ok(_canvas_apply(sid, weight, bigger))
+    assert _colors(sid) == colored
+    _ok(_canvas_apply(sid, [], weight))  # 撤销画布自己那两步
+    assert _colors(sid) == colored
+    assert not [p for p in _patches(sid) if p["gid"] == title]
+
+
+def test_the_canvas_still_wins_on_the_value_it_changes_itself(project):
+    sid = _open(project)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    colored = _colors(sid)
+    mine = [{"gid": "axes_0.lines_1", "prop": "color", "value": "#123456"}]
+    _ok(_canvas_apply(sid, mine, []))
+    assert _colors(sid) == {**colored, "axes_0.lines_1": "#123456"}
+
+
+def test_a_canvas_that_is_up_to_date_keeps_full_list_semantics(project):
+    sid = _open(project)
+    _ok(_palette(sid, "apply", palette_id="okabe-ito"))
+    seen = _patches(sid)  # 画布在配色之后打开 / 刷新
+    _ok(_canvas_apply(sid, [], seen))  # 用户在画布上全部撤销
+    assert _patches(sid) == []
+
+
+def test_a_stale_canvas_edit_cannot_undo_a_normalize(project):
+    """规范化另有修改合同挡着（ADR 0051）：叠加之后违约的只剩画布自己加的那一条，照旧整次拒绝。"""
+    sid = _open(project)
+    _ok(_call("tavotto_normalize_figure", {"session_id": sid, "width_mm": 89, "min_font_pt": 7}))
+    done = _patches(sid)
+    mine = {"gid": _title_gid(sid), "prop": "fontweight", "value": "bold"}
+    err = _err(_canvas_apply(sid, [mine], []))
+    assert err["code"] == "requires_authorization"
+    assert [v["prop"] for v in err["violations"]] == ["fontweight"]
+    assert _patches(sid) == done
