@@ -24,8 +24,11 @@ import { chartBindConfirmReady, chartBindPanelUnchanged, editableMatrix, hasBoun
 import type { ChartSeriesForm } from '@/store/chartBindStore'
 import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 
+// Radix 的选项值不能是空串：色条是可选项，用哨兵值表示「不绑定」
+const NO_COLORBAR = '__none__'
+
 export function ChartBindDialog() {
-  const { t } = useTranslation('workspace')
+  const { t } = useTranslation(['workspace', 'common'])
   const s = useChartBindStore()
   const ready = chartBindConfirmReady(s)
   const [confirmError, setConfirmError] = useState<string | null>(null)
@@ -323,7 +326,8 @@ export function ChartBindDialog() {
                   </div>
                   {sr.kind === 'image' ? <div data-chart-series-field="colorbar" className="min-w-0">
                     <Select ariaLabel={t('chartBind.colorbarNode')} value={sr.cbarNode ?? ''} placeholder={t('chartBind.colorbarNode')}
-                      prefix={t('chartBind.colorbarNode')} options={graphicOptions} onChange={cbarNode => s.patchSeries(i, { cbarNode })} /></div>
+                      prefix={t('chartBind.colorbarNode')} options={sr.cbarNode ? [{ value: NO_COLORBAR, label: t('colorField.none', { ns: 'common' }) }, ...graphicOptions] : graphicOptions}
+                      onChange={v => s.patchSeries(i, { cbarNode: v === NO_COLORBAR ? undefined : v })} /></div>
                     : <div className="grid grid-cols-2 gap-2">
                       <div data-chart-series-field="x" className="min-w-0"><Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
                         prefix="X" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.xCol}
