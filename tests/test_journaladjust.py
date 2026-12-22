@@ -274,3 +274,16 @@ def test_only_values_are_written_when_the_style_needs_no_change(world):
     assert written["objects"] == case["expected"]["objects"]
     undone = la.undo(world.root, "fig", out["undo_token"])
     assert world.bytes() == before and "style" not in undone
+
+
+def test_nothing_to_change_still_identifies_the_unmeasured_figures(world):
+    """没跟随样式、图又都量不到：走「没有可改」的早退，条目照样要带 `ref` / `file`（插件回复按它们报是哪张）。"""
+    doc = json.loads(world.bytes())
+    canvas = doc["canvases"][0]
+    canvas.pop("style")
+    canvas["objects"] = [o for o in canvas["objects"] if o["type"] == "panel"]
+    layoutdir.write(world.root / "tavottofile", "fig", json.dumps(doc, ensure_ascii=False).encode())
+    out = ja.preview(world.root, "fig", lambda panel: (None, "open_failed"))
+    assert out["nothing_to_change"] is True
+    assert out["cannot_change"]
+    assert all({"panel_id", "ref", "file", "reason"} <= c.keys() for c in out["cannot_change"])
