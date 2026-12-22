@@ -139,3 +139,27 @@ def test_legend_label_change_is_not_an_ownership_change():
     current["binding"]["legend"][0].pop("rect")
     current["binding"]["legend"][0]["rect"] = [70, 10, 20, 13]
     chartprofile.validate_rebound_edit_ownership(previous, current, EDITS)
+
+
+def test_group_membership_preserves_palette_slots_and_detects_shifted_line_ids():
+    from tavotto.engine import chartmodel
+
+    before = chart()
+    model = before["model"]
+    line = model["series"][0]
+    line["style"] = {"linewidth": 1}
+    line["row_groups"] = {"column": "group", "colors": ["#224488"], "dashes": [[]]}
+    model["dataset"]["columns"]["group"] = ["a", "b"]
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    after = copy.deepcopy(before)
+    model = after["model"]
+    model["dataset"]["columns"]["group"][1] = "a"
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    # The second plot moves from lines_2 to lines_1. Axis edits retain their owner.
+    chartprofile.validate_rebound_edit_ownership(
+        before, after, [{"gid": "axes_0", "prop": "xlim", "value": [0, 2]}]
+    )
+    with pytest.raises(chartprofile.ChartProfileError, match="ownership changed"):
+        chartprofile.validate_rebound_edit_ownership(
+            before, after, [{"gid": "axes_0.lines_1", "prop": "color", "value": "#334455"}]
+        )

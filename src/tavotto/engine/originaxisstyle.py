@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import opju
+from . import opju, origintext
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -190,6 +190,20 @@ def tick_format_fields(raw, frames, logarithmic):
     return None
 
 
+@dataclass
+class TickLabelRow:
+    spec: dict
+    font_scale: float
+    category_size: float
+    format_frame: int
+    format_body: int
+    format_end: int
+    child_frame: int
+    child_body: int
+    font_start: int
+    font_end: int
+
+
 @dataclass(frozen=True)
 class NamedTick:
     value: float
@@ -206,6 +220,7 @@ class Edge:
     scalars: dict
     first_opaque: int
     suffix: bytes
+    label_row: TickLabelRow | None = None
     named_ticks: tuple[NamedTick, ...] = ()
     ink_offsets: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     version: bytes = b"\x0d\x04"
@@ -232,6 +247,20 @@ class Edge:
         if bit >= self.first_opaque:
             return None
         return opju.varint(self.scalars[bit], 0)[0]
+
+    def hidden_bound_labels(self):
+        # The tick display starts with a counted list. 0x10 and 0x11 suppress
+        # the label at the scale start/end; literal named ticks use 0x23.
+        display = self.data_from(91)
+        if not display or display[0] not in (1, 2):
+            return ()
+        count = display[0]
+        selectors = display[1 : 1 + count]
+        if selectors not in (b"\x10", b"\x11", b"\x10\x11") or display[
+            1 + count : 5 + count
+        ] != bytes.fromhex("00 c0 01 00"):
+            return ()
+        return tuple("lower" if item == 16 else "upper" for item in selectors)
 
     def data_from(self, bit):
         """Original encoded properties starting at a decoded boundary or the opaque tail."""
@@ -368,17 +397,55 @@ class Cartesian:
         return widths, fixed, conflicts
 
 
+def _sample_row(text):
+    """Translate a literal or a single nonmissing-count expression. Leave other formulas opaque."""
+    token = '%(?, @F"count(this,3)")'
+    label = origintext.parse(bytes(text).decode("utf-8"))
+    if label.style or len(label.percentages) > 1:
+        return None
+    before, match, after = label.text.partition(token)
+    if any(c in before + after for c in ("%", "\\", "$(", "\n", "\r", "\0")):
+        return None
+    scale = label.fontsize(1)
+    if not 0 < scale <= 10:
+        return None
+    return (dict(prefix=before, suffix=after) if match else dict(text=before)), scale
+
+
+def _category_row(packet):
+    """The worksheet grouping row nested inside the bottom tick table."""
+    if len(packet) < 3 or packet[:2] != b"\x0d\x04":
+        return None
+    end = 3 + packet[2]
+    mask = bytes.fromhex("000c00003c00000000001860000c86000020004404000000000002000000004000000204")
+    if end >= len(packet):
+        return None
+    if opju.property_mask(packet) != mask or packet[end : end + 6] != bytes.fromhex(
+        "00 f7ffffff0f"
+    ):
+        return None
+    at = end + 6
+    size, after = opju.varint(packet, at)
+    if not 0 < size <= 65535 or packet[after:] != bytes.fromhex(
+        "00000000 060a 00000000 0149 fcffffff0f 00000001"
+    ):
+        return None
+    return at, after, size / 20
+
+
 def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
     """Locate the pen fields after a saved tick-label display block.
 
-    A format string follows the option word.
+    A format string follows the option word. A grouped table also owns a
+    counted child with independent category-label typography.
     """
     required = (91, 120, 137, 141, 142, 144, 154, 158, 162, 163, 165)
     legacy = version == b"\x0a\x04"
     if legacy:
         required = required[:-1]
-    if 126 in bits:
-        return None
+        if 126 in bits:
+            return None
+    table = 126 in bits
     if tuple(bit for bit in bits if 91 <= bit <= 165 and bit not in (114, 126, 152)) != required:
         return None
     begin = pos
@@ -403,10 +470,19 @@ def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
         named.append(NamedTick(value, label, frame - begin, pos - begin))
         locations.add(value)
     mode, pos = opju.varint(data, pos)
+    row = None
     if 114 in bits:
+        format_frame = pos
         length, pos = opju.varint(data, pos)
         if length > len(data) - pos:
             return None
+        if table:
+            if mode != 4198400 or not 0 < length <= 8192:
+                return None
+            spec = _sample_row(data[pos : pos + length])
+            if spec is None:
+                return None
+            row = (*spec, format_frame - begin, pos - begin, pos + length - begin)
         pos += length
     # The optional numeric display setting precedes the same two font
     # selectors. Keep it verbatim when rewriting the pen that follows.
@@ -425,10 +501,32 @@ def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
         _, pos = opju.varint(data, pos)
     for _ in range(2):
         _, pos = opju.varint(data, pos)
+    if table:
+        if row is None or data[pos : pos + 2] != b"\0\1":
+            return None
+        size, child = opju.varint(data, pos + 2)
+        end = child + size
+        category = _category_row(data[child:end])
+        if end >= len(data) or data[end] or not category:
+            return None
+        a, z, size = category
+        return (
+            end + 1,
+            tuple(named),
+            TickLabelRow(
+                *row[:2],
+                size,
+                *row[2:],
+                pos + 2 - begin,
+                child - begin,
+                child + a - begin,
+                child + z - begin,
+            ),
+        )
     size = 1 if legacy else 2
     if data[pos : pos + size] != bytes(size):
         return None
-    return pos + size, tuple(named)
+    return pos + size, tuple(named), None
 
 
 def _compact_edge(version, mask, bits, values, start, end):
@@ -532,8 +630,7 @@ def _properties(body):
                 # The native far-axis record can own a separate linear scale.
                 raise opju.OriginFormatError("Unsupported exchanged reference or independent scale")
             display_stop = 0
-            if 126 in bits:
-                raise opju.OriginFormatError("Unresolved categorical X axis")
+            label_row = None
             named = ()
             for bit in bits:
                 if bit < display_stop:
@@ -544,7 +641,7 @@ def _properties(body):
                     except (opju.OriginFormatError, UnicodeDecodeError):
                         display_end = None
                     if display_end is not None:
-                        display_end, named = display_end
+                        display_end, named, label_row = display_end
                         scalars[bit] = bytes(values[pos:display_end])
                         pos, display_stop = display_end, 166
                         continue
@@ -579,6 +676,7 @@ def _properties(body):
                     scalars,
                     opaque,
                     bytes(values[pos:]),
+                    label_row,
                     named,
                     inks,
                     version,
