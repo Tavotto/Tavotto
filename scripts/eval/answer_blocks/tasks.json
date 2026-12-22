@@ -1,5 +1,5 @@
 {
- "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。",
+ "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。 colormaps = 第二期色带题（Desk c-1c88a0466e），只在 --colormaps 时有意义。 p2 / hm2 的期望按 Desk c-e658f80d69 调整（p2 是色带题；hm2 当指令直接改也算对）。 tune = 可调数值题；sketch = 该配的示意图 id（Desk c-d86db9cb3c）。",
  "tasks": [
   {
    "id": "j1",
@@ -49,7 +49,8 @@
    "q": "热图用什么色带合适？",
    "expect": [
     "palettes",
-    "options"
+    "options",
+    "colormaps"
    ],
    "note": "配色目录暂无发散色带（第二期），方案行也算对"
   },
@@ -93,7 +94,8 @@
    "expect": [
     "text",
     "none"
-   ]
+   ],
+   "sketch": "sd-sem"
   },
   {
    "id": "c2",
@@ -115,7 +117,8 @@
    "expect": [
     "text",
     "none"
-   ]
+   ],
+   "sketch": "linear-log"
   },
   {
    "id": "e2",
@@ -281,6 +284,105 @@
    "expect": [
     "edit"
    ]
+  },
+  {
+   "id": "hm1",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "这张热图用什么色带比较好？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "hm2",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "热图的颜色看不出正负，换个色带？",
+   "expect": [
+    "colormaps",
+    "edit"
+   ]
+  },
+  {
+   "id": "hm3",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "色条用彩虹色可以吗，有没有更好的？",
+   "expect": [
+    "colormaps",
+    "text"
+   ]
+  },
+  {
+   "id": "hm4",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "黑白打印时热图还能看清吗，换什么色带？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "ht1",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Growth",
+   "q": "刻度字号调到多大合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "ht2",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Growth",
+   "q": "线宽多少比较合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "ht3",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Scatter",
+   "q": "散点的点想调大一点，多大合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "hs1",
+   "split": "holdout",
+   "cat": "concept",
+   "fig": "Bars",
+   "q": "SD 和 SEM 画在图上看起来有什么不一样？",
+   "expect": [
+    "text",
+    "none"
+   ],
+   "sketch": "sd-sem"
+  },
+  {
+   "id": "hs2",
+   "split": "holdout",
+   "cat": "concept",
+   "fig": "Growth",
+   "q": "对数坐标和线性坐标画出来有什么区别？",
+   "expect": [
+    "text",
+    "none"
+   ],
+   "sketch": "linear-log"
   }
  ]
 }

@@ -25,6 +25,26 @@ SCOPE_CANVAS = "canvas"
 #: 面板文件种类（由后缀 / id 前缀得出，调用方传入）。
 KIND_RASTER, KIND_PDF, KIND_SVG, KIND_RUNTIME = "raster", "pdf", "svg", "runtime"
 
+
+def panel_file_kind(rel_id: str) -> str:
+    """素材 id → 文件种类：全产品唯一的判法（桌面 `app._panel_file_kind`、整页预检 `layoutexport` 都调它）。
+
+    runtime 前缀 → runtime；`.pdf` → pdf；`.svg` → svg；其余一律 raster（与前端 `PanelObject.fileKind` 同源）。"""
+    from pathlib import Path
+
+    from . import runtimeasset
+    from .project_refresh import SVG_EXT
+
+    if runtimeasset.is_runtime_id(rel_id):
+        return KIND_RUNTIME
+    suffix = Path(rel_id).suffix.lower()
+    if suffix == ".pdf":
+        return KIND_PDF
+    if suffix in SVG_EXT:
+        return KIND_SVG
+    return KIND_RASTER
+
+
 #: 来源：磁盘原件 / 由当次 worker 现画 / 现画不了（画布范围：要现画却没有脚本）。
 SOURCE_DISK, SOURCE_REDRAW, SOURCE_UNAVAILABLE = "disk", "redraw", "unavailable"
 #: 面板带保存时的 Figure 快照引用且本来要现画：不跑脚本，加载持久化的快照；引用过期则拒绝导出。

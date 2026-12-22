@@ -286,6 +286,23 @@ describe('欢迎状态（体验报告 v3.1 第 1 条）', () => {
     useBatchPrepareStore.getState().clear()
   })
 
+  it('选择框：全是待生成项时，标题下一句统一说明、行里不再逐行重复；已有图与待生成混排才在行内标出区别（n2）', async () => {
+    await mount(<EmptyPickCards items={[scr('a.py'), scr('b.py')]} paperW={700} paperH={900} />)
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-welcome-choose]')!.click())
+    expect(document.body.textContent).toContain(wsw('welcomePendingNote'))
+    expect(document.querySelector('[data-welcome-pick-list]')!.textContent).not.toContain(wsw('pendingFigure'))
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭"], [data-dialog-close]')?.click())
+  })
+
+  it('选择框：已有图与待生成混排：不放统一说明，待生成的行里标出「添加后自动生成」（n2）', async () => {
+    const list = [asset('a.pdf')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    await mount(<EmptyPickCards items={[...list.map((panel) => ({ kind: 'figure' as const, panel })), scr('c.py')]} paperW={700} paperH={900} />)
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-welcome-choose]')!.click())
+    expect(document.body.textContent).not.toContain(wsw('welcomePendingNote'))
+    expect(document.querySelector('[data-welcome-pick-row="script:c.py"]')!.textContent).toContain(wsw('pendingFigure'))
+  })
+
   it('「选择要添加的图…」：勾选后「添加所选图」，只加勾选的', async () => {
     const list = [asset('a.pdf'), asset('b.pdf'), asset('c.pdf')]
     useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })

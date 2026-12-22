@@ -10,7 +10,33 @@ import threading
 
 import pytest
 
+from support.previewkit import preview_file, publish_fixture
 from tavotto.engine import pool
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("series 1.py", "series_1.py"),
+        ("folder/curve.py", "folder_curve.py"),
+        ("实验+重复.py", "实验 重复.py"),
+        ("s" * 60 + "1.py", "s" * 60 + "2.py"),
+    ],
+)
+def test_different_worker_keys_cannot_publish_over_each_other(cache, tmp_path, a, b):
+    root = str(tmp_path)
+    assert pool._worker_key(root, a) != pool._worker_key(root, b)
+    left, right = (pool._worker_base(root, name) for name in (a, b))
+    for folder, text in ((left, "A"), (right, "B")):
+        publish_fixture(folder / "out", "curve", {"title": text}, f"<svg>{text}</svg>".encode())
+    for folder, text in ((left, "A"), (right, "B")):
+        assert preview_file(folder / "out", "curve", ".svg").read_text() == f"<svg>{text}</svg>"
+        assert json.loads(preview_file(folder / "out", "curve", ".json").read_bytes()) == {
+            "title": text
+        }
+        assert folder.parent == cache and folder.name.startswith(pool.cache_digest(root) + "-")
+    assert pool._worker_base(root, a) == left
+    assert left.name.casefold() != right.name.casefold()
 
 
 def _aged_dir(root, name: str, order: int, size: int = 0):

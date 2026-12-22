@@ -214,12 +214,19 @@ last-wins / 乱序等价 / 非法剔除 / 中文·µ·⁻¹ / 浮点 / 嵌套 / 
 
 | 命令 | 键 | 含义 |
 |---|---|---|
-| `build` | `script_exec_ms` | 跑用户脚本那一段（import + entry） |
+| `build` | `build_prepare_ms` | 启动保护、输入通道、源码校验与执行前的准备 |
+| `build` | `script_exec_ms` | 项目 import（包括 paper_style）与 entry，正常 SystemExit 同样计入 |
+| `build` | `build_capture_ms` | 脚本结束后的清理、外部模块观察、收集 Figure 与保存时刻 |
+| `build` | `build_instrument_ms` | 装配可编辑状态与生成初次预览 |
+| `build` | `build_record_ms` | 生成描述与输入记录 |
 | `build` | `script_build_ms` | 整个 build（脚本 + instrument + 每个 stem 的首次预览） |
 | `render` | `patch_apply_ms` | `overrides.apply` |
 | `render` | `canvas_draw_ms` | `savefig(svg)` |
 | `render` | `manifest_ms` | `build_manifest`（内含一次 `fig.canvas.draw()`） |
 | `export` | `patch_apply_ms` / `export_ms` | 应用 patches / 全质量 `savefig` |
+
+一次成功的冷构建中，以上五个分段连续，合计等于 `script_build_ms`（分别舍入到 0.001 ms）。
+旧版只返回执行时间与总计，曾把执行前后的部分保护与清理算入执行时间。跨版本比较同时列出含脚本的总时间。
 
 **为什么没有 `svg_ms`**：SVG 序列化与 draw 在 matplotlib 里是同一趟
 （`print_svg` 边画边写），分不开。硬拆只能靠再画一遍，那就把测量本身变成了

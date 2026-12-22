@@ -1547,10 +1547,11 @@ def test_layout_review_batch_payloads_for_two_figures_run_side_by_side(env):
 
 
 def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
-    """ADR 0245 设置里的开关：默认关；PUT 存显式布尔值，能力与 /api/experiments 都读得回来。"""
+    """ADR 0245 设置里的开关：12-21 起默认开；PUT 存显式布尔值，能力与 /api/experiments 都读得回来；不冲掉同一项里的色带子开关。"""
     m, client, *_ = env
     monkeypatch.setattr(m.engine_ai, "capabilities", lambda refresh=False: {})
-    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is False
+    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
+    cp.config.set_ai_settings({"answer_blocks": {"colormaps": True}})
     resp = client.put("/api/ai/answer-blocks", json={"enabled": True})
     assert resp.status_code == 200 and resp.get_json() == {"answer_blocks_enabled": True}
     assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
@@ -1558,7 +1559,7 @@ def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
     assert client.put("/api/ai/answer-blocks", json={"enabled": False}).get_json() == {
         "answer_blocks_enabled": False
     }
-    assert cp.config.load()["ai"]["answer_blocks"] == {"enabled": False}
+    assert cp.config.load()["ai"]["answer_blocks"] == {"colormaps": True, "enabled": False}
     assert client.get("/api/experiments").get_json()["answer_blocks"] is False
 
 
@@ -1568,3 +1569,42 @@ def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
 def test_the_answer_blocks_switch_refuses_anything_but_a_boolean(env, body):
     _m, client, *_ = env
     assert client.put("/api/ai/answer-blocks", json=body).status_code == 400
+
+
+def test_a_gateway_pause_sends_the_question_without_answer_blocks(env, monkeypatch):
+    """每周看护连续两周超线、维护者批准后，内置 AI 网关在改图任务回包里下发 `"answer_blocks": "off"`（ADR 0245「看护」）：
+    之后的提问不再带结构块规则（退回 Markdown），用户自己的开关不动；网关改回去（缺字段）就恢复。"""
+    from tavotto.engine import hosted_ai
+
+    _m, client, _figs, _worker, model, _retired = env
+    seen: list[str] = []
+    real = model.__call__
+
+    def spy(**kw):
+        seen.append(kw["system"])
+        return real(**kw)
+
+    cp._CALL = spy
+    model.result = {
+        "intent": "question",
+        "groups": [],
+        "unhandled": [],
+        "answer": {"lead": "线宽 1.5 pt 合适。"},
+    }
+    monkeypatch.setattr(hosted_ai, "_answer_blocks_off", False)
+    hosted = {"kind": "fake", "hosted": True}
+    monkeypatch.setattr(cp, "_RESOLVE", lambda budget=None, **kw: (hosted, "", ""))
+    head = "## 回答提问时用结构块"
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1], "没收到暂停：照常带结构块"
+    hosted_ai.note_answer_blocks_off(True)
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head not in seen[-1]
+    assert cp.answer_blocks_enabled() is True, "用户的开关不动"
+    hosted.pop("hosted")  # 换成自己填的 Key：网关的暂停管不到它
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1]
+    hosted["hosted"] = True
+    hosted_ai.note_answer_blocks_off(False)
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1]

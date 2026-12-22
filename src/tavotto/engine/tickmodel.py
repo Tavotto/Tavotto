@@ -22,6 +22,7 @@ from typing import NamedTuple, Protocol
 import matplotlib as mpl
 import matplotlib.ticker as mticker
 from matplotlib.axes import Axes
+from matplotlib.text import Text
 from matplotlib.ticker import FormatStrFormatter, ScalarFormatter
 
 #: 刻度标签的 gid 形状（`overrides.FigState.resolve` 按需现解、`_apply_rank` 按形状归档时用）
@@ -240,6 +241,14 @@ class TickSet:
         labs = self.labels
         return getter(labs[0]) if labs else default
 
+    def rotation(self):
+        return self._first(Text.get_rotation, 0.0)
+
+    def font_value(self, getter):
+        # Hidden or empty locators retain their font for a later Show.
+        template = _tick_axis(self).get_major_ticks(1)[0]
+        return self._first(getter, getter(template.label1))
+
     def tick_params(self, which: str = "both", **kw) -> None:
         """`which` 默认 "both"——方向 / 颜色 / 字号那一档主次同改；长度与线宽
         **分档写**（主 `length` / `width`，次 `minor_length` / `minor_width`），
@@ -291,6 +300,83 @@ def _tick_axis(ts: "TickSet"):
     return getattr(ts.ax, f"{ts.which}axis")
 
 
+def _tick_font_handlers(get, set_value):
+    # Matplotlib creates additional ticks by copying the FIRST tick of the same
+    # level, independently for each side. Include those templates and any
+    # previously allocated off-screen ticks, even when the locator is empty.
+    def levels(ts):
+        axis = _tick_axis(ts)
+        return axis.majorTicks, axis.minorTicks
+
+    def snapshot(ts):
+        return tuple(tuple((get(t.label1), get(t.label2)) for t in ticks) for ticks in levels(ts))
+
+    def apply(ts, value):
+        for ticks in levels(ts):
+            for tick in ticks:
+                set_value(tick.label1, value)
+                set_value(tick.label2, value)
+
+    def restore(ts, original):
+        for ticks, saved in zip(levels(ts), original, strict=True):
+            for index, tick in enumerate(ticks):
+                left, right = saved[index] if index < len(saved) else saved[0]
+                set_value(tick.label1, left)
+                set_value(tick.label2, right)
+
+    return (snapshot, apply), restore
+
+
+_WEIGHT, _restore_weight = _tick_font_handlers(Text.get_fontweight, Text.set_fontweight)
+_STYLE, _restore_style = _tick_font_handlers(Text.get_fontstyle, Text.set_fontstyle)
+
+
+def _tick_mark_handlers(level: str):
+    """刻度线颜色。撤销要的不是界面上那一个颜色，而是整档原样：脚本可能逐条、两侧
+    各上各的色，之后新建的刻度还要照轴上的 `_major/_minor_tick_kw` 种初值。用那个
+    标量 `tick_params(color=...)` 回灌会把整档刷成一色，热态 ≠ 全量重放。"""
+
+    def state(ts):
+        axis = _tick_axis(ts)
+        if level == "major":
+            return axis.majorTicks, axis._major_tick_kw  # noqa: SLF001
+        return axis.minorTicks, axis._minor_tick_kw  # noqa: SLF001
+
+    def snapshot(ts):
+        ticks, kw = state(ts)
+        lines = tuple(
+            tuple(
+                (ln.get_color(), ln._markeredgecolor)  # noqa: SLF001 — 保住 "auto"
+                for ln in (t.tick1line, t.tick2line)
+            )
+            for t in ticks
+        )
+        return "color" in kw, kw.get("color"), lines
+
+    def apply(ts, value):
+        ts.tick_params(which=level, color=value)
+
+    def restore(ts, original):
+        had_kw, kw_color, saved = original
+        ticks, kw = state(ts)
+        if had_kw:
+            kw["color"] = kw_color
+        else:
+            kw.pop("color", None)
+        for index, tick in enumerate(ticks):
+            # 快照之后才分配的刻度照 matplotlib 的规矩从第一条抄
+            colors = saved[index] if index < len(saved) else saved[0]
+            for line, (color, edge) in zip((tick.tick1line, tick.tick2line), colors):
+                line.set_color(color)
+                line.set_markeredgecolor(edge)
+
+    return (snapshot, apply), restore
+
+
+_MARK_COLOR, _restore_mark_color = _tick_mark_handlers("major")
+_MINOR_MARK_COLOR, _restore_minor_mark_color = _tick_mark_handlers("minor")
+
+
 def _tick0(ts: "TickSet"):
     ticks = _tick_axis(ts).get_major_ticks()
     return ticks[0] if ticks else None
@@ -299,6 +385,33 @@ def _tick0(ts: "TickSet"):
 def _minor_tick0(ts: "TickSet"):
     ticks = _tick_axis(ts).get_minor_ticks()
     return ticks[0] if ticks else None
+
+
+def tick_mark_color(ts, level):
+    ticks = getattr(_tick_axis(ts), f"get_{level}_ticks")
+    tick = ticks(1)[0]
+    line = (
+        tick.tick2line
+        if tick.tick2line.get_visible() and not tick.tick1line.get_visible()
+        else tick.tick1line
+    )
+    return line.get_markeredgecolor()
+
+
+def _tick_directions(ts):
+    axis = _tick_axis(ts)
+    major = axis.get_major_ticks(1)[0].get_tickdir()
+    minor = axis.get_minor_ticks(1)[0].get_tickdir()
+    return major if major == minor else (major, minor)
+
+
+def _set_tick_directions(ts, value):
+    if isinstance(value, tuple):
+        major, minor = value
+        ts.tick_params(which="major", direction=major)
+        ts.tick_params(which="minor", direction=minor)
+    else:
+        ts.tick_params(direction=value)
 
 
 def _minor_tick_prop(ts: "TickSet", key: str, rc: str, default: float) -> float:
@@ -764,6 +877,14 @@ def apply_tick_model(ax: Axes, which: str) -> None:
     cfg = tick_cfg(ax, which)
 
     mode = cfg["major_mode"] or "auto"
+    # A FixedLocator already exposes the list editor. Editing that list
+    # need not emit a separate mode switch when the selection is unchanged.
+    if (
+        cfg["major_mode"] is None
+        and cfg["major_values"]
+        and isinstance(cfg["orig_major_locator"], mticker.FixedLocator)
+    ):
+        mode = "fixed"
     if mode == "fixed":
         vals = cfg["major_values"]
         # 界面承诺「留空 = 用当前刻度」，而这里的「当前」必须取脚本原样那一份
@@ -816,9 +937,7 @@ def tick_major_step(ax: Axes, which: str) -> float:
 def tick_major_values(ax: Axes, which: str) -> list[float]:
     # manifest 的这个字段是**实况回读**（step 模式下回的就是等间隔那组），
     # 不是编辑器里那行输入。apply 之后实况即 apply 算出来的值，两者自洽。
-    cfg = tick_cfg(ax, which)
-    vals = cfg["major_values"] if cfg["major_values"] else _major_locs(_axis_of(ax, which))
-    return [round(float(v), 6) for v in vals]
+    return [round(v, 6) for v in _major_locs(_axis_of(ax, which))]
 
 
 def tick_minor_visible(ax: Axes, which: str) -> bool:
@@ -926,6 +1045,16 @@ def _freeze_tick_texts(ax: Axes, which: str, edits: dict) -> None:
         a.set_view_interval(lo, hi, ignore=True)
 
 
+def _applied_tick_texts(ax: Axes, which: str, state: EditState) -> dict[int, str]:
+    edits = {}
+    for (gid, prop), value in (state.applied or {}).items():
+        if prop == "text" and TICKLABEL_GID.fullmatch(gid):
+            label = state.resolve(gid)
+            if isinstance(label, TickLabel) and label.ax is ax and label.which == which:
+                edits[label.index] = str(value)
+    return edits
+
+
 def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     """改单条刻度文字：先回到模型态，再把该轴上**全部**仍在生效的编辑一起冻上。
 
@@ -934,18 +1063,7 @@ def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     xlim 之后热会话与全量重放就分岔了。
     """
     apply_tick_model(tl.ax, tl.which)
-    edits: dict[int, str] = {}
-    for (gid, prop), v in (state.applied or {}).items():
-        if prop != "text":
-            continue
-        other = state.resolve(gid)
-        if (
-            isinstance(other, TickLabel)
-            and other.ax is tl.ax
-            and other.which == tl.which
-            and other.index != tl.index
-        ):
-            edits[other.index] = str(v)
+    edits = _applied_tick_texts(tl.ax, tl.which, state)
     edits[tl.index] = str(value)
     _freeze_tick_texts(tl.ax, tl.which, edits)
 
@@ -965,6 +1083,8 @@ _restore_ticklabel_text._needs_state = True  # noqa: SLF001
 #: `overrides.HANDLERS` 里刻度文字那一段：单条刻度文字 + 刻度组的字号 / 颜色 / 朝向 / 显隐。
 #: 按原位置 `**` 展开（`("ticks", "fontfamily")` 属于字体族，仍留在 overrides 里紧随其后）。
 HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
+    ("ticks", "weight"): _WEIGHT,
+    ("ticks", "style"): _STYLE,
     # 单条刻度文字：冻结整条轴（FixedLocator + FixedFormatter）才留得住，
     # 生命周期与索引身份见 TickLabel 的类注释
     ("ticklabel", "text"): (
@@ -972,15 +1092,15 @@ HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
         _set_ticklabel_text,
     ),
     ("ticks", "fontsize"): (
-        lambda a: float(a._first(lambda t: t.get_fontsize(), 8.5)),
+        lambda a: float(a.font_value(Text.get_fontsize)),
         lambda a, v: a.tick_params(labelsize=float(v)),
     ),
     ("ticks", "color"): (
-        lambda a: a._first(lambda t: t.get_color(), "#000000"),
+        lambda a: a.font_value(Text.get_color),
         lambda a, v: a.tick_params(labelcolor=v),
     ),
     ("ticks", "rotation"): (
-        lambda a: float(a._first(lambda t: t.get_rotation(), 0.0)),
+        lambda a: float(a.rotation()),
         lambda a, v: a.tick_params(labelrotation=float(v)),
     ),
     # 按侧：色条 / twinx 的文字在右边，见 `_get_ticks_visible`
@@ -997,10 +1117,7 @@ HANDLERS_SIDES: dict[tuple[str, str], tuple] = {
 
 #: 刻度线的方向 / 长度 / 线宽（主次分档）+ Locator / Formatter 模型那 8 条。
 HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
-    ("ticks", "direction"): (
-        lambda a: str(getattr(_tick0(a), "_tickdir", "out")),
-        lambda a, v: a.tick_params(direction=str(v)),
-    ),
+    ("ticks", "direction"): (_tick_directions, _set_tick_directions),
     # 长度 / 线宽**按档写**：`length` / `width` 只动主刻度（与 matplotlib
     # `tick_params` 的默认 which="major" 同口径），次刻度另有 `minor_length` /
     # `minor_width`。两档写的是轴上不同的 kw，应用顺序因此不影响结果。
@@ -1023,6 +1140,8 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
         lambda a: _minor_tick_prop(a, "width", "width", 0.6),
         lambda a, v: a.tick_params(which="minor", width=float(v)),
     ),
+    ("ticks", "mark_color"): _MARK_COLOR,
+    ("ticks", "minor_mark_color"): _MINOR_MARK_COLOR,
     # ---- ticks: 刻度定位模型（Locator / Formatter）----
     ("ticks", "major_mode"): _mk_tick_model_handler("major_mode", str),
     ("ticks", "major_step"): _mk_tick_model_handler("major_step", float),
@@ -1036,6 +1155,10 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
 
 #: 撤销：单条刻度文字回到模型态；模型 prop 退回未表态（`_mk_tick_model_restore`）。
 RESTORE: dict[tuple[str, str], object] = {
+    ("ticks", "weight"): _restore_weight,
+    ("ticks", "style"): _restore_style,
+    ("ticks", "mark_color"): _restore_mark_color,
+    ("ticks", "minor_mark_color"): _restore_minor_mark_color,
     ("ticklabel", "text"): _restore_ticklabel_text,
     **{("ticks", _p): _mk_tick_model_restore(_p) for _p in _TICK_MODEL_PROPS},
 }

@@ -78,7 +78,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
   setCurrentProjectId(null)
   useProjectStore.setState({ project: null })
-  useDocumentStore.setState({ projectFolderMissingFor: null })
+  useDocumentStore.setState({ projectFolderMissingFor: null, projectWriteFailedDoc: null })
   vi.mocked(runStatusSave).mockClear()
 })
 
@@ -200,10 +200,21 @@ describe('始终保存：状态里没有「未存进项目」（PR 3）', () => 
     setCurrentProjectId('p1')
     on()
     await render()
-    await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: 'd_topbar' }))
+    await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: { docId: 'd_topbar', projectId: 'p1', file: null, base: '' } }))
     const pill = host.querySelector<HTMLElement>('[data-doc-status-pill="save_error"]')
     expect(pill?.textContent).toBe('保存失败')
-    await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: null }))
+    await act(async () => {
+      setCurrentProjectId('p2')
+      on('p2')
+      setProjectFile({ projectId: 'p2', name: 'A', file: 'tavottofile/A.json', revision: 'v1', dirty: false })
+    })
+    expect(host.querySelector('[data-doc-status-pill]')).toBeNull()
+    await act(async () => {
+      setCurrentProjectId('p1')
+      on()
+      setProjectFile(null)
+      useDocumentStore.setState({ projectWriteFailedDoc: null })
+    })
     expect(host.querySelector('[data-doc-status-pill]')).toBeNull()
     expect(label().dataset.saveDestination).toBe('local')
     expect(saveText().textContent).toMatch(/^已(于 .+ )?保存$/)

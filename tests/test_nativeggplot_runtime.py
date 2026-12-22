@@ -1,4 +1,4 @@
-"""The shared R copy is evidence for source edits: it is current and intact, or it is not used (ADR 0224)."""
+"""Native R replay process cleanup and integrity of the shared runtime copy (ADR 0224)."""
 
 import json
 import os
@@ -350,3 +350,51 @@ def test_a_font_retry_still_happens_once_after_the_fallback(monkeypatch):
     with pytest.raises(source._RetryWithoutFontFamily):
         source.replay(None, SimpleNamespace(object_name="plot"), "plot", [], 100)
     assert calls == [(True, None), (False, None), (False, b"original")]
+
+
+@pytest.mark.parametrize("outcome", ["gone", "alive", "denied", "failed", "timeout"])
+def test_r_replay_only_tolerates_a_confirmed_group_exit(tmp_path, outcome):
+    import errno
+    import subprocess
+    from unittest.mock import Mock, call, patch, sentinel
+
+    # Exercise the POSIX cleanup contract without sending signals or requiring R on the host.
+    send = Mock()
+    denied = PermissionError(errno.EPERM, "group exiting")
+    with (
+        patch.object(subprocess, "Popen") as start,
+        patch.object(source, "os", SimpleNamespace(killpg=send)),
+        patch.object(source, "signal", SimpleNamespace(SIGKILL=sentinel.SIGKILL)),
+        patch.object(source, "time"),
+    ):
+        proc = start.return_value.__enter__.return_value
+        proc.pid = 4321
+        proc.returncode = proc.wait.return_value = int(outcome == "failed")
+        send.side_effect = [denied, denied, ProcessLookupError()]
+        if outcome == "timeout":
+            proc.returncode = None
+            proc.wait.side_effect = subprocess.TimeoutExpired("Rscript", 120)
+        if outcome == "alive":
+            send.side_effect = [denied, None]
+        if outcome == "denied":
+            send.side_effect = denied
+
+        def replay():
+            source._run(["Rscript"], tmp_path, {})
+
+        if outcome == "gone":
+            replay()
+            assert start.call_args.kwargs["start_new_session"] is True
+            assert send.call_args_list == [
+                call(proc.pid, sentinel.SIGKILL),
+                call(proc.pid, 0),
+                call(proc.pid, 0),
+            ]
+        elif outcome == "failed":
+            with pytest.raises(source._SourceProgramFailed):
+                replay()
+        else:
+            with pytest.raises(PermissionError):
+                replay()
+            assert send.call_count == 1 if outcome == "timeout" else send.call_count > 1
+            assert all(item == call(proc.pid, 0) for item in send.call_args_list[1:])

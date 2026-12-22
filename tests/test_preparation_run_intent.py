@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -435,28 +436,26 @@ def test_transfer_racing_the_old_target_never_executes_more_than_once(
         two = _recheck(client, two["session_id"])  # 界面答完目录后会让每个空闲会话重新检查
         one_now = _get(client, one["session_id"]).get_json()
         barrier = threading.Barrier(2)
-        errors: list = []
 
-        def old_side() -> None:
-            barrier.wait()
-            serve(one_now, "recheck")
-
-        def transfer_side() -> None:
-            barrier.wait()
+        def race(report, kind, **kw):
+            barrier.wait(timeout=30)
             try:
-                serve(two, "run_when_ready", transfer_from=one["session_id"])
+                serve(report, kind, **kw)
             except prepsession.SessionError as exc:
-                errors.append(exc.code)
+                return exc.code
+            return None
 
-        threads = [threading.Thread(target=old_side), threading.Thread(target=transfer_side)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(30)
-        assert len(launches) == 1, (i, launches, errors)
-        outcomes["old_first" if errors else "transfer_first"] += 1
-        if errors:
-            assert errors == ["preparation_run_intent_not_transferable"]
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            old = executor.submit(race, one_now, "recheck")
+            new = executor.submit(race, two, "run_when_ready", transfer_from=one["session_id"])
+            result = (old.result(timeout=30), new.result(timeout=30))
+        # 转移先赢时，旧会话的未认领动作已退役（ADR 0124）。两侧都必须回到断言。
+        assert result in {
+            (None, "preparation_run_intent_not_transferable"),
+            ("preparation_action_unknown", None),
+        }, (i, result)
+        assert len(launches) == 1, (i, launches, result)
+        outcomes["old_first" if result[0] is None else "transfer_first"] += 1
     assert sum(outcomes.values()) == 8
 
 

@@ -41,6 +41,8 @@ export interface BatchShared {
   withReport: boolean
   /** 每张图各带一份修改后的 .py（ADR 0171）；没有脚本的图由后端逐项说原因 */
   withScript: boolean
+  /** SVG「文字转为轮廓」（ADR 0144 修订 2026-12-21）：每张图的 SVG 同一个选择；旧调用方不传 = 不转 */
+  svgOutlineText?: boolean
   /** 对话框里挑的规范 id（画布没绑规范时用它） */
   profileId: string
   catalog: SpecCatalogEntry[]
@@ -155,6 +157,7 @@ export function buildBatchInput(
     background: shared.transparent && transparentApplies ? 'transparent' : 'white',
     includeReport: reportOn,
     includeScript: shared.withScript,
+    svgOutlineText: shared.svgOutlineText,
     strictInspection: shared.strict,
     profileId: checkProfileId,
     acknowledged: [...new Set(errors.map((i) => i.ruleCode))],
