@@ -2541,6 +2541,8 @@ class TestBuildReuseAndCaches:
         "native-ggplot.yml",
         "nightly.yml",
         "performance-agent.yml",
+        # ci.yml 那些 job 的生成镜像，缓存步骤逐字相同（tests/test_post_merge_suite.py 对拍）
+        "post-merge-suite.yml",
         "private-python-targets.yml",
         "release.yml",
     }
@@ -4532,3 +4534,39 @@ class TestEvidenceUploadsNeverFailTheJob:
             if not re.search(r"(?m)^\s*continue-on-error: true\s*$", body)
         ]
         assert bad == [], f"这些证据上传失败会把 job 打红、把整组踢出队列：{bad}"
+
+
+class TestNativeRMacAfterMerge:
+    """真 R 的 Intel Mac 那一半：PR 不跑、合入 main 后跑、每晚照跑；两份触发路径不许漂移。"""
+
+    TEXT = (WF / "native-ggplot.yml").read_text(encoding="utf-8")
+    EXCLUDE = re.compile(
+        r"""^ +- \{ os: "\$\{\{ github\.event_name == '(\w+)' && '([\w-]+)' \|\| 'none' \}\}" \}$""",
+        re.M,
+    )
+
+    def _paths(self, event):
+        block = re.search(rf"(?ms)^  {event}:\n(.*?)(?=^  \w|^\w)", self.TEXT).group(1)
+        assert "    branches: [main]\n" in block
+        return re.findall(r'^      - "(.+)"$', block, re.M)
+
+    def _systems(self, event):
+        listed = re.search(r"^        os: \[(.+)\]$", self.TEXT, re.M).group(1).split(", ")
+        dropped = {os for when, os in self.EXCLUDE.findall(self.TEXT) if when == event}
+        assert dropped <= set(listed)
+        return [os for os in listed if os not in dropped]
+
+    def test_each_event_runs_the_agreed_systems(self):
+        assert self._systems("pull_request") == ["windows-latest"]
+        assert self._systems("push") == ["macos-26-intel"]
+        for event in ("schedule", "workflow_dispatch"):
+            assert self._systems(event) == ["windows-latest", "macos-26-intel"]
+        assert re.search(r"(?m)^  schedule:$", self.TEXT)
+
+    def test_what_a_pull_request_triggers_is_what_main_triggers(self):
+        paths = self._paths("pull_request")
+        assert "src/tavotto/engine/**" in paths
+        assert self._paths("push") == paths
+
+    def test_a_running_check_on_main_is_never_cancelled(self):
+        assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in self.TEXT

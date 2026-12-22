@@ -394,8 +394,22 @@ describe('排版时间线是右栏的一个页签（ADR 0101 2026-10-21 修订�
     toggleTimeline()
     expect(store.getState().rightTab).toBe('properties')
     expect(isTimelineOpen(store.getState())).toBe(false)
-    openTimeline()
+  })
+
+  it('正在看时间线时选中对象不切走页签；右栏收着时选中仍打开属性页', async () => {
+    await freshStore()
+    const store = (await import('./uiStore')).useUiStore
+    store.setState({ layout: 'wide', rightOpen: true, rightTab: 'timeline', leftOpen: true, leftTab: 'assets', leftPinned: false })
+    store.getState().autoShowProperties({ holdAssets: true })
+    expect(store.getState().rightTab).toBe('timeline')
+    expect(store.getState().leftOpen).toBe(true)
+    // 页签留下，素材抽屉照旧让位
     store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('timeline')
+    expect(store.getState().leftOpen).toBe(false)
+    store.setState({ rightOpen: false })
+    store.getState().autoShowProperties()
+    expect(store.getState().rightOpen).toBe(true)
     expect(store.getState().rightTab).toBe('properties')
   })
 
