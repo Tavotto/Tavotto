@@ -21856,6 +21856,8 @@ def api_ai_fix():
                 **_fix_session_env(sess),
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
+                # 读取范围不限（只留凭据硬拦），与宿主修复一致：维护者 Desk 卡 c-f13704c3c3 `scope=c`
+                "read_unrestricted": True,
             },
         )
     except BaseException as exc:
@@ -21990,7 +21992,9 @@ def api_ai_fix_r():
                     "rscript": rscript,
                     "library": library,
                     "packages": _r_failure_packages(report_error.get("params") or {}),
-                }
+                },
+                # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
+                "read_unrestricted": True,
             },
         )
     except engine_fixsession.FixError as exc:
