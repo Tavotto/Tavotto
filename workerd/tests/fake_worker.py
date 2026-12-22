@@ -40,8 +40,32 @@ def error(req, code, message, retryable=False):
     }
 
 
+def startup_argv():
+    if sys.argv[-1:] != ["--wait-argv"]:
+        return
+
+    def mark(cmd, **extra):
+        path = sys.argv[sys.argv.index("--trace") + 1]
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"cmd": cmd, "pid": os.getpid(), **extra}) + "\n")
+
+    mark("waiting")
+    raw = sys.stdin.buffer.readline()
+    if not raw:
+        mark("unused")
+        raise SystemExit(0)
+    header = json.loads(raw)
+    mark("activated", **header)
+    if "--exit-on-activation" in sys.argv:
+        raise SystemExit(1)
+    sys.argv[-1:] = header["argv"]
+
+
 def main():
+    startup_argv()
     ap = argparse.ArgumentParser()
+    ap.add_argument("--script")
+    ap.add_argument("--exit-on-activation", action="store_true")
     ap.add_argument("--stems", default="Fig1,Fig2")
     ap.add_argument("--sleep-ms", type=float, default=0.0, help="每条 render/export 处理前睡多久")
     ap.add_argument(

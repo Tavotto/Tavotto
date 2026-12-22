@@ -142,7 +142,7 @@ order: 210
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；
     `original` 与 `canvas` 都走既有作业，不另开发布通道。SVG 是矢量格式，PPI 规则不变，文字**默认保留为 `<text>`**（ADR 0144，取代 X03 起的「一律转轮廓」；
-    `scope=original` 的 matplotlib 图走 worker 独立的 `svg.fonttype=none` 一路：export 的 `svg_fonttype` / `svg_text_path` 两个可选字段，
+    请求带 `svg_outline_text: true`（导出开关「SVG 文字转为轮廓」，只认严格 true、只在有 SVG 时生效、进计划身份）时一律交轮廓：RenderCore 用 outlines 策略、不读文字版，原图单格式不要文字版、配对交 path 基准；用户原生 SVG 文件里的 `<text>` 原样保留（ADR 0144 修订 2026-12-21）。`scope=original` 的 matplotlib 图走 worker 独立的 `svg.fonttype=none` 一路：export 的 `svg_fonttype` / `svg_text_path` 两个可选字段，
     path 基准字节与等价证人不动）；
     画布写入与有限产物验证见 `rendercore.md`，不承诺已通过真实 Office 验证。
     Figure 的 PDF/SVG 必须在一个 owner-thread 命令里、一次 overrides 应用下生成，沿用同一页面框、
@@ -226,8 +226,12 @@ order: 210
 ## 位图像素预算：两条路径各一份，互不替代
 
 - **worker 直出位图**（`figsession.do_export` → `Figure.savefig`，写回事务的 600 dpi PNG 目标走这条）：
-  Agg **整幅 RGBA 一次分配**，PNG / TIFF / JPEG 编码再各拷一份。预算 `figcapture.MAX_EXPORT_RASTER_PIXELS`
-  = 1 亿像素（≈ 400 MB 栅格，峰值约 3 倍），格式闭集 `RASTER_EXPORT_FORMATS`（pdf / svg / eps 等矢量格式不检查）。
+  Agg **整幅 RGBA 一次分配**。预算**没有写死的像素数**（2026-12-21 维护者：不能规定一亿像素上限，TVM-PVPD 的
+  12934×8050 写回被它拒了）：`figcapture.export_raster_budget` = 本机物理内存总量的一半 ÷ 每像素峰值字节
+  （实测 png / tiff ≈ 4 B/px，Agg 缓冲直接编码，1.04 亿像素峰值 0.46 GiB；jpeg 等经 Pillow 转换按 8 B/px；
+  读不到总量按 8 GB 算），再与格式边长硬上限（WebP 16383、JPEG 65500，折成等效像素数）取小。用总量不用
+  可用量：同一台电脑同一张图导不导得出不随此刻的内存占用变。格式闭集 `RASTER_EXPORT_FORMATS`
+  （pdf / svg / eps 等矢量格式不检查）；`MAX_EXPORT_RASTER_PIXELS` 只是测试覆盖口（默认 None）。
   **判据的主语是 savefig 即将分配的每一块栅格**：最终栅格取 `bbox_inches` 生效后的真实尺寸
   （frame、脚本设的 `savefig.bbox="tight"` 都按 `print_figure` 同一做法量，tight 先在导出 dpi 下走一遍不出图的
   draw 再取 `get_tightbbox` + `pad_inches`，看护用例与 `savefig` 真写出的像素逐一相等）；名义画布（figsize×dpi）
@@ -235,7 +239,7 @@ order: 210
   （`figsession._check_export_raster_budget`），超了抛 `ExportRasterTooLarge` → 协议错误
   `export_raster_too_large`（extra：`width` / `height` / `max_pixels`，非 retryable）→ `pool.WorkerError`
   → `pool.recovery_params` → `app._worker_error_payload` 的 `params`；写回事务沿用既有 409 + `stage: "verify"`、原件零改动。
-  **不降 dpi、不缩尺寸、不放行「差一点」**；预算常量没有对外调参入口（测试改模块常量）。
+  **不降 dpi、不缩尺寸、不放行「差一点」**；预算没有对外调参入口（测试设 `MAX_EXPORT_RASTER_PIXELS`）。
 - **RenderCore 最终导出**（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` / `DEFAULT_MAX_TOTAL_PIXELS`，
   条带栅格）：PDFium 按带渲染、整页不落内存，模型不同：`DEFAULT_MAX_PIXELS`（64 M）是整页 / 分带的**分界**、固定且与机器无关
   （带渲染与整页渲染不逐字节相同），`DEFAULT_MAX_TOTAL_PIXELS`（25 亿）只防失控的尺寸（A0 @ 1200 ppi = 2.23 G 放得下；

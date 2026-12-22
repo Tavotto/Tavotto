@@ -9,6 +9,7 @@
 import { msg } from '@/i18n'
 import { backendErrorText } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
+import { ProjectSwitchCancelled } from './documentDeparture'
 import { retryOrFeedback } from './failureExit'
 import { useProjectStore } from './projectStore'
 import { scriptRunEpoch } from './scriptRunStore'
@@ -30,6 +31,7 @@ export async function reportProjectOpenFailure(o: {
   /** 打开现有的文件夹选择入口 */
   reselect: () => void
 }): Promise<void> {
+  if (o.error instanceof ProjectSwitchCancelled) return
   const pj = currentProjectId()
   // 项目代际（A → B → A 同 id 也变）：重读最近列表的这段路上用户可能已打开了别的项目，旧失败不许落进新项目的通知
   const epoch = scriptRunEpoch()

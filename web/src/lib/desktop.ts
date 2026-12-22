@@ -12,6 +12,7 @@
 import { currentLocale, t } from '@/i18n'
 import { CodexShellError } from '@/lib/codexInstall'
 import { HostShellError } from '@/lib/hostConnect'
+import { BOOT_REQUEST_TIMEOUT_MS } from '@/lib/startupProbe'
 
 /**
  * 运行在 Tavotto 桌面壳里（Tauri 2 注入的 IPC 标记在）——不管引擎在哪台机器上。
@@ -41,6 +42,14 @@ export function isRemoteEngineWindow(): boolean {
  */
 export function isDesktop(): boolean {
   return hasDesktopShell() && !isRemoteEngineWindow()
+}
+
+/** 只约束壳启动时的联网更新。它独立于后台下载偏好和手动检查，旧壳没有标记时照常检查。 */
+export function desktopStartupCheckDisabled(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window as unknown as Record<string, unknown>).__TAVOTTO_NO_UPDATE_CHECK__ === true
+  )
 }
 
 export type BootstrapResult = 'ok' | 'failed' | 'skipped' | 'unauthenticated'
@@ -79,7 +88,7 @@ export function bootFailureView(
  * 超时按网络失败处理——ping 走「交给正常的 API 错误路径」，bootstrap 走会话失败页（带「重新加载」），
  * 不再无限等待。
  */
-export const BOOT_REQUEST_TIMEOUT_MS = 15_000
+export { BOOT_REQUEST_TIMEOUT_MS }
 
 function bootFetch(url: string, init?: RequestInit): Promise<Response> {
   const ctl = new AbortController()

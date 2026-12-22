@@ -257,6 +257,15 @@ impl WorkerProc {
         let wrote = Arc::new(AtomicBool::new(true));
         let (write_tx, write_rx) = std::sync::mpsc::channel::<Vec<u8>>();
         let writer_flag = Arc::clone(&wrote);
+        // Install the kill-and-wait guard before either fallible thread spawn.
+        // Dropping std::process::Child alone leaves an unowned process.
+        let worker = WorkerProc {
+            child: Arc::new(Mutex::new(Some(child))),
+            write_tx: Some(write_tx),
+            wrote,
+            generation,
+            pid,
+        };
         std::thread::Builder::new()
             .name(format!("workerd-write-{pid}"))
             .spawn(move || {
@@ -335,13 +344,7 @@ impl WorkerProc {
                 let _ = events.send(WorkerEvent::Eof(generation));
             })?;
 
-        Ok(WorkerProc {
-            child: Arc::new(Mutex::new(Some(child))),
-            write_tx: Some(write_tx),
-            wrote,
-            generation,
-            pid,
-        })
+        Ok(worker)
     }
 
     /// 把一行请求交给写线程——**永不阻塞调用者**。
@@ -368,6 +371,13 @@ impl WorkerProc {
             Some(child) => matches!(child.try_wait(), Ok(None)),
             None => false,
         }
+    }
+
+    /// Unclaimed startup children have never been given a script. An EOF
+    /// lets a late import finish its current write before the bounded reap.
+    pub(crate) fn discard_startup(mut self) {
+        self.write_tx.take();
+        self.reap_after_eof(EXIT_GRACE);
     }
 
     /// 管道 EOF 之后收尸并报告下场：先给它 `grace` 自己退出，没退就 kill。

@@ -59,8 +59,9 @@ RING = b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" vi
 EMBEDDED = b'<svg xmlns="http://www.w3.org/2000/svg" width="40pt" height="20pt" viewBox="0 0 40 20"><g opacity=".5"><image width="40" height="20" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQg0AD3oDfnfpf5cAAAAASUVORK5CYII="/></g></svg>'
 NONZERO_MEET = b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="50pt" viewBox="10 20 100 100" preserveAspectRatio="xMidYMid meet"><rect x="10" y="20" width="100" height="100" fill="red"/></svg>'
 
+GRADIENT = b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>'
 UNSUPPORTED = {
-    "gradient": b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>',
+    "gradient": GRADIENT.replace(b'id="g"', b'id="g" x2="50%" spreadMethod="repeat"'),
     "mask": b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100"><defs><mask id="m"><rect width="100" height="100" fill="white"/></mask></defs><rect width="100" height="100" fill="red" mask="url(#m)"/></svg>',
 }
 
@@ -254,9 +255,8 @@ def test_nonzero_viewbox_meet_physical_frame_both_writers(tmp_path, provider):
     assert nested.get("width") == "100" and nested.get("height") == "50"
 
 
-@pytest.mark.parametrize("family", ["gradient", "mask"])
-def test_per_format_failure_preserves_original_svg_representation(tmp_path, provider, family):
-    (tmp_path / "source.svg").write_bytes(UNSUPPORTED[family])
+def _export_static_panel(tmp_path, provider, data):
+    (tmp_path / "source.svg").write_bytes(data)
     request = exportjob.prepare(
         {
             "scope": "canvas",
@@ -287,11 +287,35 @@ def test_per_format_failure_preserves_original_svg_representation(tmp_path, prov
     result = job.produce(
         request, stage, sources=sources.StaticSourceResolver(tmp_path), provider=provider
     )
-    indexed = {item.format: item for item in result}
+    return {item.format: item for item in result}
+
+
+def test_linear_gradient_survives_all_three_canvas_formats(tmp_path, provider):
+    from PIL import Image
+
+    indexed = _export_static_panel(tmp_path, provider, GRADIENT)
+    assert {key: item.error_code for key, item in indexed.items()} == dict.fromkeys(
+        ("pdf", "png", "svg")
+    )
+    # The red-to-blue panel spans x = 10..50 mm. Sample a quarter in from each end.
+    samples = [(20, 30, (191, 0, 64)), (40, 30, (64, 0, 191))]
+    _read_pdf(indexed["pdf"].tmp_path, samples, page_mm=(100, 70))
+    with Image.open(indexed["png"].tmp_path) as image:
+        rgb = image.convert("RGB")
+        for x, y, expected in samples:
+            pixel = rgb.getpixel((round(x * 72 / 25.4), round(y * 72 / 25.4)))
+            assert pixel == pytest.approx(expected, abs=3)
+    gradient = ET.parse(indexed["svg"].tmp_path).find(".//{*}linearGradient")
+    assert [stop.get("stop-color") for stop in gradient] == ["red", "blue"]
+
+
+@pytest.mark.parametrize("family", ["gradient", "mask"])
+def test_per_format_failure_preserves_original_svg_representation(tmp_path, provider, family):
+    indexed = _export_static_panel(tmp_path, provider, UNSUPPORTED[family])
     assert indexed["svg"].tmp_path.is_file()
     assert indexed["pdf"].error_code == indexed["png"].error_code == "format_failed"
     assert indexed["pdf"].error_params["reason"] == "svgir_" + family
-    assert not (stage / "out.pdf").exists()
+    assert not (tmp_path / "stage" / "out.pdf").exists()
     assert ET.parse(indexed["svg"].tmp_path).getroot().tag.endswith("}svg")
 
 
@@ -440,3 +464,21 @@ def test_real_original_job_pdf_png_tiff_from_one_raw_static_source(tmp_path, pro
         assert png.size == tiff.size == (283, 198)
         assert png.convert("RGB").tobytes() == tiff.convert("RGB").tobytes()
     _read_pdf(paths["pdf"], [(22, 22, (0, 119, 153)), (12, 12, (255, 232, 160))], page_mm=(100, 70))
+
+
+def test_outline_policy_keeps_a_user_svg_files_own_text_and_counts_it(tmp_path, provider):
+    """「文字转为轮廓」（ADR 0144 修订 2026-12-21）：用户自己放上来的 SVG 文件里的 `<text>` 画不出字形，
+    照原样保留并计数；不再因此让整份 SVG 失败（matplotlib 伴随件里出现 `<text>` 仍拒收，见 svgwriter 用例）。"""
+    compiled, files, svgs = compile_raw(tmp_path, provider, ORDINARY, w=48, h=24)
+    facts = svgwriter.write_svg(
+        compiled.page,
+        tmp_path / "outlined.svg",
+        provider,
+        files,
+        imported_svgs=svgs,
+        text_policy=svgwriter.TEXT_POLICY_OUTLINES,
+    )
+    assert facts.imported_text_elements == 1
+    assert [
+        el.text for el in ET.parse(tmp_path / "outlined.svg").iter() if el.tag.endswith("}text")
+    ] == ["ordinary SVG"]

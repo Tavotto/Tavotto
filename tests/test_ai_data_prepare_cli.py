@@ -398,6 +398,7 @@ def test_callbacks_only_open_for_the_live_round_with_its_own_token(root, box, se
             "list_dir",
             "read_file",
             "sample_file",
+            "look_table",
             "create_file",
             "append_file",
             "edit_file",

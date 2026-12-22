@@ -20,16 +20,25 @@ LRU 在「循环访问的工作集 > 容量」时命中率塌到 0。Windows 上
 
 1. **上限按内存自适应**，唯一出处 `pool.max_alive()`（淘汰、冷启动容量、`_pending_retirements` 的拒绝线、发布账本都问它）：
    `clamp(MIN_ALIVE=3, (可用物理内存 + 池内活会话数 × SESSION_MEMORY_ESTIMATE) × MEMORY_SAFETY_FACTOR(0.5) ÷ SESSION_MEMORY_ESTIMATE(500 MiB), MAX_ALIVE_CEILING=8)`；
-   可用内存读不到 → 一律 3（下限）。读数缓存 60 s。
+   可用内存读不到 → 一律 3（下限），不对缺失的读数套用迟滞。读数通常缓存 60 s。
+   - **池刚满时复核**：空池时的估算没有包含后续已驻留的会话。若上次有效测量时未满且上限小于 8，
+     在池已满、前台要新键时复测可用内存，沿用同一公式。未扩容就不在窗口内继续复测；
+     扩容后要等新上限也被填满。后台、热命中和指定上限不触发提前读取，并发测量共享结果。
+     读内存不持池锁。
    - **自己会话占的内存算回预算**：`available` 是扣掉池内会话之后的余量，不加回来就会「会话越多 → 上限越小 → 淘汰 → 内存回来 → 上限变大 → 冷启动」自激振荡。活会话数在 `max_alive()` 重算时锁外近似读（`list(_workers.values())` 在 GIL 下原子，差一两个只让估计偏一点）。
    - **迟滞**：自适应上限的下降量小于 `MAX_ALIVE_HYSTERESIS`（2）时沿用旧值（只掉 1 不采纳），掉 2 以上才算真的内存吃紧。
    - **淘汰只发生在 `acquire()`**，且只在活会话数 > 上限时；上限回升或抖动从不主动杀热会话。环境变量 `TAVOTTO_MAX_ALIVE`（整数，夹到 [1, 64]，非整数忽略）覆盖自适应，给 Lab 压测用。
    - 读取在新模块 `engine/sysmem.py`，**纯标准库**（Flask 父进程规则）：Windows `ctypes GlobalMemoryStatusEx`、macOS `vm_stat`（free+inactive+speculative）、Linux `/proc/meminfo` 的 `MemAvailable`。
-   - 每会话占用用保守估计，**不取实测 RSS**：worker 在 workerd 里时 Flask 拿不到子进程 PID，硬取会引入平台分支，宁可高估。
+   - Windows 把已建好的会话按峰值复核（2026-12-20）。初版取不到 workerd 的子进程号，现在两条控制面都有用于回执核验的 `child_pid`。前台新键即将挤掉会话且常规预算刚好用满时，父进程可在池锁外用 [GetProcessMemoryInfo](https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-getprocessmemoryinfo) 查询池内每个进程。只要求有限查询权，用完关闭句柄。取[工作集和提交量](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters)两个峰值中更大的一个。
+     任一会话仍在执行、建图未成功、正在收尾、身份变化、峰值缺失或大于 250 MiB，均沿用常规估算。macOS 和 Linux 也沿用常规估算。
+     全部合格时，已驻留的每条按峰值的两倍预留，至少 250 MiB。设这些预留合计为 R，给下一条未知会话仍预留完整的 500 MiB。只有 `R + 500 MiB ≤ (可用物理内存 + R) × 0.5` 时才允许在常规上限之上多留一席，最多 8 条。等价地，给新会话留额后，至少还有与整个池预算相同的空闲内存。
+     额外容量只绑定被测会话及其进程，身份变更时重算，不计入常规迟滞。缓存到期时，在这一席已被占用的情况下需要重新核全池峰值，以 `R ≤ (可用物理内存 + R) × 0.5` 续用。没有更改租约、关闭确认、在途任务或后台准入规则。
    - `max_alive()` 不许在持 `_lock` 时调（macOS 读内存是带超时的子进程）。
 2. **取会话带意图**（闭集 `purpose`，请求体可选字段，缺省 `foreground`）：`foreground` / `neighbour`。
    - `neighbour` 命中热会话：**不刷新 `last_used`**，也不摘掉会话的「仅后台用过」标记。
-   - 淘汰排序：先「仅后台用过」的会话（`_background_only`），再按 LRU。用户正在编辑的图每次渲染都走前台，`last_used` 永远最新，最后才被淘汰。
+   - 淘汰排序：先「仅后台用过」的会话（`_background_only`），其余默认按 LRU。用户刚离开的图优先保留。
+   - 补充（2026-12-15）：内存只容纳 3–5 条会话时，按相同顺序查看 6 张图会让 LRU 反复收掉下一张图的会话。同一项目连续两轮按完全相同的顺序访问互异的前台会话，且轮长大于容量时，允许在新建会话需要腾一席时调整顺序。保留上一张图，在其余候选中先收下一轮最晚才会用的。候选顺序与访问记录不符、其他项目占位、仅后台会话、收尾未确认或一次要收多席时仍走原顺序。租约、使用中和关闭围栏的保护对两种顺序都生效。
+   - 访问历史只随同项目的活会话共享，连续访问同一键只记一次。只存进程内散列，最多 `4 × MAX_ALIVE_CEILING` 条。它只影响优先级，复用、失效和身份判断始终核对原键。没有预先执行脚本，也不为轮换增加容量。
 3. **后台补渲染不挤掉前台**：`neighbour` 需要新会话（冷启动 / 重建）而池里**别的**活会话已占满上限时不做，抛 `WorkerError(code="background_render_deferred")`，
    `/api/engine/render` 回 **409** `{"code": "background_render_deferred", "deferred": true}`；不发 `render.preparing` / `render.failed`，不进交接结论，不报错。
    前端把它当「暂不补渲染、保留旧画面」：状态回到发请求前，`wantPatches` 清掉、`deferredPatches` 记下，同步器不以后台身份重发同一版；

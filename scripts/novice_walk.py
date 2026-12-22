@@ -665,11 +665,21 @@ def main(argv: list[str] | None = None) -> int:
                 (work / "project" / rel).parent.mkdir(parents=True, exist_ok=True)
                 (work / "project" / rel).write_text(text, encoding="utf-8")
             (work / "bin").mkdir()
-            backend = bw.Backend(cmd, extra, work, work / "project", bw.free_port(), work / "bin")
+            backend = bw.Backend(
+                cmd, extra, work, work / "project", bw.free_port(), work / "bin", real_auth=True
+            )
             backend.wait_ready()
             before = snapshot_files(work / "project")
             rows.append(
-                run_task(tid, model, backend.base, out, args.max_steps, args.effort, args.first_run)
+                run_task(
+                    tid,
+                    model,
+                    backend.launch_url or backend.base,
+                    out,
+                    args.max_steps,
+                    args.effort,
+                    args.first_run,
+                )
             )
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             rows.append({"id": tid, "failure": str(e)[:500]})

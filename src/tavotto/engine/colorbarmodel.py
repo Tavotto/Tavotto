@@ -162,6 +162,23 @@ def _cb_box_aspect0(cb):
     return cb._mm_box_aspect0  # noqa: SLF001
 
 
+def _preserve_tick_sides(cb, draw, *args):
+    # Matplotlib puts all ticks back on one side when it redraws the scale.
+    # Preserve the current choices, including any edits before this redraw.
+    axis = cb.ax.xaxis if cb.orientation == "horizontal" else cb.ax.yaxis
+    # Matplotlib 3.8 and 3.9 return left/right even for XAxis. The same
+    # Axis accepts both spellings, so round-trip the names it supplied.
+    sides = ("bottom", "top", "left", "right")
+    keys = {*sides, *("label" + side for side in sides)}
+    current = {
+        level: {k: v for k, v in axis.get_tick_params(which=level).items() if k in keys}
+        for level in ("major", "minor")
+    }
+    draw(*args)
+    for level, params in current.items():
+        axis.set_tick_params(which=level, **params)
+
+
 def _set_cb_extend(p: "ColorbarProxy", v) -> None:
     """开/关色条两端的延伸三角（neither / both / min / max）。
 
@@ -174,7 +191,7 @@ def _set_cb_extend(p: "ColorbarProxy", v) -> None:
     cb.ax.set_box_aspect(_cb_box_aspect0(cb))
     cb.extend = to
     cb._inside = _CB_INSIDE[to]  # noqa: SLF001 — 见 _CB_INSIDE 的注释
-    cb._draw_all()  # noqa: SLF001
+    _preserve_tick_sides(cb, cb._draw_all)  # noqa: SLF001
 
 
 def _restore_cb_extend(p: "ColorbarProxy", orig) -> None:
@@ -436,6 +453,21 @@ def _colorbar_of_axes(a):
     用户轴也有），不猜类名、不看 `_colorbar_info`（后者只有 `make_axes` 那条
     路才有）。"""
     return getattr(a.get_axes_locator(), "_cbar", None)
+
+
+def colorbar_outer_box(ax, box):
+    """Invert the locator's inset for position edits.
+
+    The locator accepts the whole bar, but get_position() measures only the
+    numbered interval (also the axes bbox). The outline in axes units accounts for unequal
+    and inverted extensions without reimplementing Matplotlib's level spacing.
+    """
+    cb = _colorbar_of_axes(ax)
+    if cb is None or cb.extend == "neither":
+        return box
+    from matplotlib.transforms import BboxTransformTo
+
+    return cb.outline.get_path().get_extents(BboxTransformTo(box))
 
 
 def _cb_release_aspect(a) -> None:

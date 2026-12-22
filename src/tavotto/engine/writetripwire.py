@@ -1557,7 +1557,8 @@ def install_overlay(project: str, directory: str, *, on_handled=None, suspended=
     _state["on_handled"] = on_handled
     _state["suspended"] = suspended
     folds_case(os.path.normcase(pr))
-    _install_overlay_wrappers()
+    if not _state["overlay_installed"]:
+        _install_overlay_wrappers()
 
 
 def discard_overlay(directory: str) -> None:
@@ -1593,8 +1594,7 @@ def overlay_active() -> bool:
 
 
 def _install_overlay_wrappers() -> None:
-    """包装覆盖层接管的入口。每次 `install_overlay` 都重装一遍（装在此刻最外层）：账本每次 build 都重新装，
-    覆盖层的包装必须在它外面——先把路径换成覆盖层里的，账本看到的才不是项目里那条。重装叠出来的旧层只是多一次直通。"""
+    """在常驻的守卫与观察器外安装一次。重跑只更新本次目录、账本回调与覆盖状态。"""
     path = os.path
     _capture_orig()
     wrapped_open = _w_open(builtins.open)

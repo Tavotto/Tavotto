@@ -302,3 +302,37 @@ describe('原生 R 图：字体族接受具体字体名（ADR 0224 修订，#290
     expect(p.patches).toHaveLength(0)
   })
 })
+
+describe('原生 R 图：图例标题与条目带字体族和字号入口（ADR 0224 修订第 4 期）', () => {
+  const family = { ...field('fontfamily', 'sans-serif'), options: ['sans-serif', 'serif'], strict_options: true, installed_family: true }
+  const legendText = (gid: string) => el(gid, 'legend_text', [field('fontsize', 7), family, field('color', '#000000', 'color')])
+  const manifest = {
+    stem: 'Fig1',
+    size_mm: [80, 57.6],
+    elements: [
+      el('legend.right', 'legend', [field('ncol', 1)]),
+      legendText('legend.right.1.title'),
+      legendText('legend.right.1.entry.1.2'),
+      legendText('legend.right.1.entry.3.2'),
+    ],
+  } as unknown as Manifest
+  const preset = { element: { legend: { fontsize: 9 }, legend_text: { fontfamily: 'Times New Roman' } } } as unknown as StylePreset
+
+  it('图例字号落到标题与每个条目上各一次，字体族照写，没有未能应用的项', () => {
+    const p = plan(preset, panelAt(80), manifest)
+    expect(p.patches.map((x) => [x.gid, x.prop, x.value])).toEqual([
+      ['legend.right.1.title', 'fontsize', 9],
+      ['legend.right.1.entry.1.2', 'fontsize', 9],
+      ['legend.right.1.entry.3.2', 'fontsize', 9],
+      ['legend.right.1.title', 'fontfamily', 'Times New Roman'],
+      ['legend.right.1.entry.1.2', 'fontfamily', 'Times New Roman'],
+      ['legend.right.1.entry.3.2', 'fontfamily', 'Times New Roman'],
+    ])
+    expect(p.unmappable).toHaveLength(0)
+  })
+
+  it('图例字号按这张面板的缩放换回脚本坐标系', () => {
+    const p = plan({ ...preset, pt_basis: 'page' } as unknown as StylePreset, panelAt(160), manifest)
+    expect(p.patches.filter((x) => x.prop === 'fontsize').map((x) => x.value)).toEqual([4.5, 4.5, 4.5])
+  })
+})
