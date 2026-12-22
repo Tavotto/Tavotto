@@ -344,7 +344,7 @@ export function CommandPalette() {
   // 「重置示例项目」看示例副本探测结果；探测在面板打开时按需发（见下），回来要重算
   const sampleStatus = useTutorialStore((s) => s.status)
   // 「缩放到选中」的可用判据看的是选区里**可见**的对象：隐藏 / 换选不一定改 ids 的长度
-  const docObjects = useDocumentStore((s) => s.doc.objects)
+  const docObjects = useDocumentStore((s) => (open ? s.doc.objects : null))
   // 「一键排版」在授权解锁时才列：状态变了要重算；没问过就问一次
   const licenseStatus = useLicenseStore((s) => s.status)
   useEffect(() => {

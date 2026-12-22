@@ -49,13 +49,7 @@ export function QuickLayoutButton({
   const busy = useQuickLayoutStore((s) => s.busy)
   const [prefs, setPrefs] = useState<QuickLayoutPrefs>(readQuickLayoutPrefs)
   const userSized = useDocumentStore((s) => s.doc.page.userSized)
-  const doc = useDocumentStore((s) => s.doc)
-  // 选区变了范围也变（选中 ≥ 2 张图排选中的）：订阅它好让置灰跟着变
-  useSelectionStore((s) => s.ids)
   if (!licenseVisible(status)) return null
-
-  // 范围里只有一张可排的图 = 图内排版：排的是图里的坐标轴，「排列」的列数不适用，置灰（ADR 0199 §十二）
-  const inFigure = inFigureScope(doc)
 
   // 保持画布大小时页宽就是画布的宽度：「宽度」三档不起作用，置灰
   const keeping = resolveCanvasMode(prefs.canvas, userSized) === 'keep'
@@ -106,16 +100,7 @@ export function QuickLayoutButton({
             value={prefs.columns === null ? 'auto' : String(prefs.columns)}
             onValueChange={(v) => update({ ...prefs, columns: (v === 'auto' ? null : Number(v)) as QuickLayoutColumns })}
           >
-            {QUICK_LAYOUT_COLUMNS.map((n) => (
-              <MenuRadioItem
-                key={n ?? 'auto'}
-                value={n === null ? 'auto' : String(n)}
-                disabled={inFigure}
-                data-quick-layout-columns={n ?? 'auto'}
-              >
-                {t(`quickLayout.columns.${n ?? 'auto'}`)}
-              </MenuRadioItem>
-            ))}
+            <ColumnOptions />
           </MenuRadioGroup>
           <MenuSeparator />
           <MenuLabel>{t('quickLayout.canvasLabel')}</MenuLabel>
@@ -167,4 +152,23 @@ export function QuickLayoutButton({
       </span>
     </PremiumLock>
   )
+}
+
+// 只在菜单展开时计算可排的面板。图内排版时列数不适用（ADR 0199 §十二）。
+function ColumnOptions() {
+  const { t } = useTranslation('workspace')
+  const doc = useDocumentStore((s) => s.doc)
+  // 选中 ≥ 2 张图时只排选中的，选区改变也要重算。
+  useSelectionStore((s) => s.ids)
+  const inFigure = inFigureScope(doc)
+  return QUICK_LAYOUT_COLUMNS.map((n) => (
+    <MenuRadioItem
+      key={n ?? 'auto'}
+      value={n === null ? 'auto' : String(n)}
+      disabled={inFigure}
+      data-quick-layout-columns={n ?? 'auto'}
+    >
+      {t(`quickLayout.columns.${n ?? 'auto'}`)}
+    </MenuRadioItem>
+  ))
 }

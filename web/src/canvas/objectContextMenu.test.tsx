@@ -231,7 +231,7 @@ beforeEach(async () => {
   }
   engineRender.mockReset()
   engineInvalidate.mockReset()
-  engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [] }, warnings: [] })
+  engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [], size_mm: [100, 80] }, svg: '<svg/>', warnings: [] })
   engineInvalidate.mockResolvedValue({ invalidated: true })
   useRenderStore.getState().clear()
   useAssetStore.setState({ byId: {} })
@@ -1288,7 +1288,8 @@ describe('键盘、关闭与无障碍', () => {
 
   it('动作抛异常：菜单照样关掉，异常继续往外抛', async () => {
     await openOn('t1')
-    const spy = vi.spyOn(useUiStore.getState(), 'setEditingText').mockImplementation(() => {
+    const original = useUiStore.getState().setEditingText
+    const spy = vi.fn(() => {
       throw new Error('boom')
     })
     useUiStore.setState({ setEditingText: spy })
@@ -1298,14 +1299,18 @@ describe('键盘、关闭与无障碍', () => {
       e.preventDefault()
     }
     window.addEventListener('error', onError)
-    await act(async () => {
-      try {
-        item('edit-text')!.click()
-      } catch (e) {
-        thrown = e
-      }
-    })
-    window.removeEventListener('error', onError)
+    try {
+      await act(async () => {
+        try {
+          item('edit-text')!.click()
+        } catch (e) {
+          thrown = e
+        }
+      })
+    } finally {
+      window.removeEventListener('error', onError)
+      useUiStore.setState({ setEditingText: original })
+    }
     expect(String(thrown)).toContain('boom')
     expect(useQuickEdit.getState().target).toBeNull()
   })

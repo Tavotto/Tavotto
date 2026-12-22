@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import time
 from pathlib import Path
 
 from . import chartwire, pool
 
+LOG = logging.getLogger("tavotto.engine")
 
+
+@pool.chart_recovery_budget()
 def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> dict:
     """Run one fixed chart operation; retain the existing public result shape."""
     if not isinstance(payload, dict):
@@ -30,7 +34,31 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
             prepared = {}
         worker = pool.acquire_chart(figures_dir)
         deadline = time.monotonic() + timeout
-        result = worker.chart_request(frozen, timeout)
+        try:
+            result = worker.chart_request(frozen, timeout)
+        except pool.WorkerError as exc:
+            # ADR 0182: this task accepts only a bounded data model, never a
+            # project script. Keep the original immutable input and deadline.
+            if (
+                not pool.chart_session_lost(worker, exc)
+                or time.monotonic() >= deadline
+                or not pool.take_recovery()
+            ):
+                raise
+            pin = pool.pin_of_worker(worker)
+            overlay = getattr(worker, "env_overlay_key", "")
+            LOG.warning("Chart worker session lost. Reopening once.")
+            worker = pool.acquire_chart(figures_dir)
+            if not pin.matches_worker(worker) or overlay != getattr(worker, "env_overlay_key", ""):
+                raise pool.WorkerError(
+                    "Chart environment changed", code=pool.ENVIRONMENT_CHANGED
+                ) from exc
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise pool.WorkerError(
+                    "Chart deadline expired during recovery", code="worker_timeout"
+                ) from exc
+            result = worker.chart_request(json.loads(request), remaining)
         # Transport echoes belong to the shared protocol, not the chart contract.
         result = {
             k: v

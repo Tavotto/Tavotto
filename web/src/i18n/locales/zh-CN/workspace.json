@@ -81,6 +81,11 @@
     "staleOtherWindow": "另一个窗口保存了更新的版本。"
   },
   "boot": {
+    "checkingProject": "正在读取当前项目…",
+    "projectUnavailable": "无法读取当前项目。请重试或选择项目。",
+    "projectTimeout": "读取当前项目超时",
+    "chooseProject": "选择项目",
+    "retryProject": "重试",
     "desktopSessionFailed": "无法建立 Tavotto 桌面会话。请关闭窗口后重新打开应用。",
     "browserLinkSpent": "此链接中的启动凭据已经使用过，无法再次打开。请在终端再次运行 {{product}}，它将在浏览器中打开新的链接。",
     "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。",
@@ -248,6 +253,8 @@
     "overwriteConfirmTitle": "用这个窗口的版本覆盖磁盘？",
     "recover": "恢复",
     "recoveryBody": "{{name}} · {{canvases}} 张画布 · {{objects}} 个对象 · 存于 {{time}}",
+    "recoveryChanged": "本机副本已更换，画布未改动。请核对新副本后再选一次。",
+    "recoveryUnavailable": "暂时无法处理这份副本。请先另存当前排版，再重试。",
     "recoveryTitle": "有未恢复的编辑",
     "reload": "重新加载",
     "retry": "重试保存",
@@ -1225,6 +1232,13 @@
     "packageCanvasDescription": "选择要分享的画布。项目包只包含所选画布及其引用的资源。",
     "exportTip": "导出 PNG / PDF",
     "fitCanvas": "适应画布",
+    "foreignExport": {
+      "body": "这份排版属于另一个项目。切回后，请核对素材和导出位置，再开始导出。",
+      "checking": "正在核对原项目和排版…",
+      "confirm": "切回并核对",
+      "failed": "无法核对这份排版。请在原项目中打开它，再试一次。",
+      "title": "切回原项目再导出？"
+    },
     "foreignOpen": {
       "body": "这份排版属于项目「{{name}}」，在这里打开，里面用到的脚本图会找不到。",
       "bodyUnnamed": "这份排版属于另一个项目，在这里打开，里面用到的脚本图会找不到。",
@@ -1585,6 +1599,7 @@
       "failedFigures": "没画出来的图：{{names}}。其余的图可以照常编辑。",
       "failedFiguresWhy": "没画出来的图：{{names}}。{{why}}其余的图可以照常编辑。",
       "unlinked": "此前带其他参数生成的 {{names}} 已不再关联，用原参数再运行一次即可恢复。",
+      "probeTiebreak": "数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。",
       "history": {
         "title": "运行记录",
         "attempt": "第 {{n}} 次",

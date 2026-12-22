@@ -302,6 +302,115 @@ class TestBenchmarkGate:
 
 # ============================================================ soak 泄漏判定
 class TestSoakLeakDetection:
+    @pytest.mark.parametrize("fault", ["", "stale", "truncated", "failed_exit"])
+    def test_each_panel_gets_its_own_edit_and_the_same_edit_is_exported(
+        self, tmp_path, monkeypatch, fault
+    ):
+        from types import SimpleNamespace
+
+        # Two panels with distinct target ids and different initial sizes detect both
+        # reusing the first target and alternating by global request number.
+        ids = {"a.pdf": 10, "b.pdf": 14}
+        edited = []
+        exported = []
+
+        def post(url, body, **kwargs):
+            if url.endswith("/shutdown"):
+                return {}
+            if url.endswith("/export"):
+                item = body["objects"][0]
+                exported.append((item["id"], item.get("overrides", [])))
+                data = b"%PDF-1.7\n" + b" " * 550
+                (tmp_path / "test.pdf").write_bytes(
+                    data if fault == "truncated" else data + b"%%EOF"
+                )
+                return {"export_dir": str(tmp_path), "files": [{"name": "test.pdf"}]}
+            key, patches = body["id"], body["patches"]
+            gid = f"{key}.title"
+            size = ids[key]
+            if patches:
+                edited.append((key, patches))
+                if patches[0]["gid"] == gid:
+                    size = patches[0]["value"]
+            scale = (ids[key] if fault == "stale" else size) / 100
+            field = {"prop": "fontsize", "type": "number", "value": size}
+            return {
+                "manifest": {"elements": [{"gid": gid, "editable": [field]}]},
+                "svg": f'<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p" d="M0 0 L1 1"/></defs>'
+                f'<g id="{gid}"><g transform="translate(2 3) scale({scale} -{scale})">'
+                '<use href="#p"/></g></g></svg>'
+                if body.get("inline_svg")
+                else None,
+            }
+
+        app = SimpleNamespace(pid=0, poll=lambda: 0, wait=lambda **kw: int(fault == "failed_exit"))
+        monkeypatch.setattr(SK.subprocess, "Popen", lambda *a, **kw: app)
+        monkeypatch.setattr(SK.SA, "_free_port", lambda: 1234)
+        monkeypatch.setattr(SK.SA, "_wait_ready", lambda *a: None)
+        monkeypatch.setattr(SK.SA, "adopt_session_credentials", lambda *a: True)
+        monkeypatch.setattr(SK.SA, "_leftover_workers", lambda *a: [])
+        monkeypatch.setattr(SK.SA, "_post", post)
+        panels = [{"id": k, "script": "test.py"} for k in ids]
+        monkeypatch.setattr(SK.SA, "_get", lambda *a: {"panels": panels})
+        monkeypatch.setattr(SK.time, "sleep", lambda *a: None)
+        monkeypatch.setattr(SK, "_supported", lambda: False)
+        monkeypatch.setattr(SK, "sample", lambda *a: {"rss_kib": 0, "fds": 0, "processes": 1})
+        result = SK.run_soak(["app"], tmp_path, tmp_path, 4, 1, 0)
+        assert result["ok"] is (not fault)
+        if not fault:
+            assert [p[0]["value"] for _, p in edited] == [9.5, 13.5, 10.5, 14.5]
+            assert exported == [edited[0]]
+            assert result["verified_edits"] == 4 and result["checked_exports"] == 1
+            assert result["stability"]["verdict"] == "inconclusive"
+
+    @staticmethod
+    def _edits():
+        # Equal load on two very different panels, with an expensive export every five edits.
+        return [
+            {
+                "iteration": i,
+                "panel": i % 2,
+                "render_ms": 100 if i % 2 == 0 else 900,
+                "latency_s": 4 if i % 5 == 0 else 1,
+                "rss_kib": 1000,
+                "threads": 10,
+                "processes": 2,
+                "fds": 32,
+            }
+            for i in range(1000)
+        ]
+
+    def test_drift_compares_the_same_panel_after_warmup_and_ignores_isolated_spikes(self):
+        samples = self._edits()
+        for row in samples[:8]:
+            row.update(rss_kib=1, render_ms=5000)
+        samples[-2]["render_ms"] = 5000
+        result = SK.stability(samples, warmup=8, panels=2)
+        assert result["verdict"] == "ok"
+        assert result["panels"][0]["last_ms"]["p95"] == 100
+        assert result["panels"][1]["first_ms"]["p99"] == 900
+        assert result["panels"][0]["rss_growth_pct"] == 0
+
+    @pytest.mark.parametrize(("key", "limit"), [("render_ms", 110), ("rss_kib", 1100)])
+    def test_sustained_regression_cannot_hide_in_slower_panels(self, key, limit):
+        samples = self._edits()
+        for row in samples[600::2]:
+            row[key] = limit
+        assert SK.stability(samples, warmup=5, panels=2)["verdict"] == "ok"
+        for row in samples[600::2]:
+            row[key] += 1
+        report = SK.stability(samples, warmup=5, panels=2)
+        assert report["verdict"] == "regression"
+        assert len(report["findings"]) == 1
+
+    def test_incomplete_stability_data_cannot_pass(self):
+        samples = self._edits()
+        for data in ([], samples[:80], samples[::2], [*samples[:-1], samples[-2]]):
+            assert SK.stability(data, warmup=5, panels=2)["verdict"] == "inconclusive"
+        for field in ("render_ms", "rss_kib", "threads", "processes", "fds"):
+            bad = [*samples[:-1], {**samples[-1], field: 0}]
+            assert SK.stability(bad, warmup=5, panels=2)["verdict"] == "inconclusive"
+
     def _series(self, n=50, fd=lambda i: 100, rss=lambda i: 500_000, proc=lambda i: 4):
         return [
             {"iteration": i, "fds": fd(i), "rss_kib": rss(i), "processes": proc(i)}

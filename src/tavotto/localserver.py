@@ -19,19 +19,20 @@ macOS 起服务那步 48 s vs 其它腿 13 s。werkzeug 3.1.8 没有覆写 `serv
 
 修法：`server_bind` 只调 `socketserver.TCPServer.server_bind`（bind），
 `server_name` 直接填 host，`server_port` 照旧——两个属性都保留，只是不再反查。
-其余（`ThreadedWSGIServer` 的线程模型、`WSGIRequestHandler`、HTTP/1.1、
-`passthrough_errors`、EADDRINUSE 的报错与退出）全部沿用父类。
+请求输入流在大额读取前判断 EOF。线程模型、`WSGIRequestHandler` 的 HTTP/1.1 处理、
+`passthrough_errors`、EADDRINUSE 的报错与退出全部沿用父类。
 """
 
 from __future__ import annotations
 
+import io
 import os
 import socket
 import socketserver
 from collections.abc import Callable
 
 from flask import Flask
-from werkzeug.serving import ThreadedWSGIServer
+from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
 
 
 def bind_options(os_name: str = os.name, *, exclusive: bool) -> tuple[str, ...]:
@@ -61,11 +62,37 @@ def apply_bind_options(sock: socket.socket, *, exclusive: bool) -> None:
             sock.setsockopt(socket.SOL_SOCKET, opt, 1)
 
 
+class _SocketReader(io.BufferedReader):
+    """EOF on a blocking socket need not allocate the requested bytes."""
+
+    def read(self, size=-1, /):
+        # Werkzeug drains request data in large reads after sending a response.
+        # The peer has usually closed its write side. Peek in the same buffer:
+        # real request bodies still get normal read(n) semantics, even if split.
+        if size is not None and size > io.DEFAULT_BUFFER_SIZE and not self.peek(1):
+            return b""
+        return super().read(size)
+
+
+class _LocalRequestHandler(WSGIRequestHandler):
+    # StreamRequestHandler opens an unbuffered socket so there is just one
+    # reader for the request line, headers, body and final drain.
+    rbufsize = 0
+
+    def setup(self) -> None:
+        super().setup()
+        self.rfile = _SocketReader(self.rfile)
+
+
 class LocalWSGIServer(ThreadedWSGIServer):
     """`ThreadedWSGIServer`，但 bind → listen 之间不解析主机名，socket 选项走 `bind_options`。"""
 
     #: 不让 socketserver 按类属性设 `SO_REUSEADDR`（它在 Windows 上也设）：选项由 `apply_bind_options` 按平台定
     allow_reuse_address = False
+
+    def __init__(self, host, port, app, handler=None, *args, **kwargs):
+        request_handler = _LocalRequestHandler if handler is None else handler
+        super().__init__(host, port, app, request_handler, *args, **kwargs)
 
     def server_bind(self) -> None:
         # 跳过 http.server.HTTPServer.server_bind 里的 socket.getfqdn(host)：

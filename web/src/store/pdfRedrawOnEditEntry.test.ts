@@ -9,18 +9,24 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   fetchPanelFontFacts: fetchFacts,
   engineRender: render,
+  engineStop: vi.fn(async () => {}),
 }))
 
+import { clearFigureExecutionProofs, figureExecutionProofFor } from '@/lib/figureExecutionProof'
 import { msg } from '@/i18n'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
 import { setCurrentProjectId } from '@/lib/session'
 import { useAssetStore } from './assetStore'
 import { useDocumentStore } from './documentStore'
-import { pdfRedrawHeld, usePdfFontFacts } from './pdfFontFacts'
+import { syncPanelNativeSize } from '@/lib/panelNativeSize'
+import { notePreviewSize } from './previewQueue'
+import { requestRender } from './renderScheduler'
+import { renderKeyOf, useRenderStore } from './renderStore'
+import { ENSURE_TIMEOUT_MS, pdfRedrawHeld, pdfRedrawSettled, usePdfFontFacts } from './pdfFontFacts'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import '@/hooks/useKeyboard' // 状态行「撤销」的入口（runUndoRedo）在它加载时交进来
-import { useInteractionStore } from './interactionStore'
+import { beginElementPress, useInteractionStore } from './interactionStore'
 import { openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 import { enterElementEdit, setOverride } from './actions'
 import { setWindowHold } from './documentStore'
@@ -66,7 +72,7 @@ describe('进单图编辑后的后台重画', () => {
     expect(openFastEdit('a.pdf')).toBe('editing')
     await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
     expect(render).toHaveBeenCalledTimes(1)
-    expect(render).toHaveBeenCalledWith('a.pdf', [REDRAW_FRAME_OVERRIDE])
+    expect(render).toHaveBeenCalledWith('a.pdf', [REDRAW_FRAME_OVERRIDE], { signal: expect.any(AbortSignal) })
     const ui = useUiStore.getState()
     expect(ui.status?.key).toBe('artifact.redrawnAuto')
     expect(ui.statusAction?.label.key).toBe('artifact.undoRedraw')
@@ -131,7 +137,7 @@ describe('撤销顺序（#2736）：新建面板时重画并进「加图」那�
     expect(panel()!.overrides.some(isProjectCenteringOverride)).toBe(true)
     // 试画的就是提交后的那一份（#3097）：否则提交补上标记后要再画一次，图在用户点选时被换掉
     expect(render).toHaveBeenCalledTimes(1)
-    expect(render).toHaveBeenCalledWith('a.pdf', panel()!.overrides)
+    expect(render).toHaveBeenCalledWith('a.pdf', panel()!.overrides, { signal: expect.any(AbortSignal) })
     useUiStore.getState().statusAction?.run()
     expect(panel()?.overrides).toEqual([])
   })
@@ -235,6 +241,421 @@ const nothingRan = async () => {
   expect(fetchFacts).not.toHaveBeenCalled()
   expect(lp().overrides).toEqual([])
 }
+
+describe('首图与静默字体试画共用一个脚本会话', () => {
+  const tick = () => vi.advanceTimersByTimeAsync(0)
+  const store = useRenderStore.getState
+  const blockOne = () => {
+    type Result = typeof good | typeof boxed
+    let release!: (result: Result) => void
+    render.mockImplementationOnce(() => new Promise<Result>((resolve) => { release = resolve }))
+    return (value: Result = good) => release(value)
+  }
+
+  beforeEach(async () => {
+    clearFigureExecutionProofs()
+    store().clear()
+    await seedLayoutPanel()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    clearFigureExecutionProofs()
+    store().clear()
+    vi.useRealTimers()
+  })
+
+  it('首图先到，引擎只收到一个请求。首图返回后才试画，仍然通过缺字闸并可撤销', async () => {
+    const release = blockOne()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    expect(fetchFacts).toHaveBeenCalledTimes(1)
+    expect(render.mock.calls.map(c => c[1])).toEqual([[]])
+    release()
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[], [REDRAW_FRAME_OVERRIDE]])
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    act_undo()
+    expect(lp().overrides).toEqual([])
+  })
+
+  const proof = {
+    version: 1, sourceId: 'a.pdf', receiptId: 'frame-render', patchHash: 'frame-patches',
+    executionOwner: { script: 'fig.py', run_config: null },
+  }
+
+  it('首图之后的完整重画一旦提交，当场提供这一版的 SVG、命中几何与执行凭据，不再空等第三次请求', async () => {
+    const frame = { ...good, rev: 7, svg: '<svg><g id="new"/></svg>', figure_execution: proof }
+    render.mockResolvedValueOnce(good).mockResolvedValueOnce(frame)
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    const key = renderKeyOf(lp())
+    expect(store().get(key)).toMatchObject({
+      status: 'ready', rev: 7, manifest: frame.manifest, lastPatches: JSON.stringify(lp().overrides),
+    })
+    expect(store().get(key).svg).toContain('id="new"')
+    expect(store().latest[lp().fileId]).toBe(key)
+    expect(render.mock.calls.map(c => [c[1], c[2].includeFigureExecution])).toEqual([
+      [[], true], [[REDRAW_FRAME_OVERRIDE], true],
+    ])
+    expect(figureExecutionProofFor('P', 'a.pdf', lp().overrides)).toEqual(proof)
+    expect(figureExecutionProofFor('P', 'a.pdf', [])).toBeUndefined()
+    act_undo()
+    expect(store().get(renderKeyOf(lp())).rev).toBe(1)
+  })
+
+  it.each(['missing', 'malformed', 'empty', 'geometry', 'superseded', 'newer'] as const)('重画 %s 不替换可用首图、不留下凭据', async change => {
+    const result = change === 'missing' ? boxed : change === 'malformed' ? { ...good, svg: '<svg>' }
+      : change === 'empty' ? { ...good, svg: '' } : good
+    render.mockResolvedValueOnce(good)
+    const finish = blockOne()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    const source = renderKeyOf(lp())
+    const frameKey = renderKeyOf({ ...lp(), overrides: [{ ...REDRAW_FRAME_OVERRIDE }] })
+    expect(store().get(source).status).toBe('ready')
+    expect(store().byKey[frameKey]).toBeUndefined()
+    if (change === 'superseded') store().markStale(['a.pdf'])
+    if (change === 'newer') await store().render('a.pdf', [{ gid: 't', prop: 'fontsize', value: 16 }])
+    const reply = { ...result, rev: 7, figure_execution: proof }
+    if (change === 'geometry') {
+      reply.manifest = { ...reply.manifest }
+      Reflect.deleteProperty(reply.manifest, 'elements')
+    }
+    finish(reply)
+    await tick()
+    expect(lp().overrides).toEqual([])
+    expect(store().byKey[frameKey]).toBeUndefined()
+    expect(figureExecutionProofFor('P', 'a.pdf', [REDRAW_FRAME_OVERRIDE])).toBeUndefined()
+    if (change !== 'superseded') expect(store().get(source)).toMatchObject({ status: 'ready', rev: 1 })
+    expect(pdfRedrawHeld('a.pdf')).toBe(change === 'missing')
+  })
+
+  it('试画先到，首图也不能顶掉它。试画缺字只保留原件，首图仍正常上画布', async () => {
+    const release = blockOne()
+    enterElementEdit('lp')
+    await tick()
+    requestRender(lp(), true)
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[REDRAW_FRAME_OVERRIDE]])
+    release(boxed)
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[REDRAW_FRAME_OVERRIDE], []])
+    expect(pdfRedrawHeld('a.pdf')).toBe(true)
+    expect(lp().overrides).toEqual([])
+    expect(store().get(renderKeyOf(lp())).status).toBe('ready')
+  })
+
+  const lateFacts = () => {
+    let reply!: () => void
+    fetchFacts.mockImplementationOnce(() => new Promise(resolve => {
+      reply = () => resolve({ id: 'a.pdf', readable: true, type3: true, missing_glyphs: false })
+    }))
+    return () => reply()
+  }
+
+  it('按住标题时字体已超时，期限外返回的事实不能借松手继续执行', async () => {
+    const fonts = lateFacts()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    const up = beginElementPress('lp')
+    try {
+      await vi.advanceTimersByTimeAsync(ENSURE_TIMEOUT_MS)
+      fonts()
+      await tick()
+    } finally {
+      up(true)
+      useInteractionStore.getState().end()
+    }
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[]])
+    expect(lp().overrides).toEqual([])
+    // 下一次明确进入应能使用已经到达的字体事实。
+    enterElementEdit('lp')
+    await tick()
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+
+  it.each(['font', 'reply'] as const)('等松手时停止应立即释放 %s 的等待与定时器', async phase => {
+    const fonts = lateFacts()
+    render.mockResolvedValueOnce(good)
+    const reply = phase === 'reply' ? blockOne() : undefined
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    if (reply) { fonts(); await tick() }
+    const up = beginElementPress('lp')
+    try {
+      if (reply) reply()
+      else fonts()
+      await tick()
+      const waiting = vi.getTimerCount()
+      expect(waiting).toBeGreaterThan(0)
+      store().stopBuild('a.pdf')
+      store().resumeBuild('a.pdf')
+      await tick()
+      expect(vi.getTimerCount()).toBeLessThan(waiting)
+    } finally {
+      up(true)
+      useInteractionStore.getState().end()
+    }
+    await tick()
+    expect(lp().overrides).toEqual([])
+    enterElementEdit('lp')
+    await tick()
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+
+  it.each(['font', 'reply'] as const)('同一张图上只点选，%s 到达后等松手再接续一次', async phase => {
+    const fonts = lateFacts()
+    render.mockResolvedValueOnce(good)
+    const reply = blockOne()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    const first = store().get(renderKeyOf(lp()))
+    expect(first.status).toBe('ready')
+    const frame = { ...good, rev: 7, figure_execution: proof }
+    if (phase === 'reply') { fonts(); await tick() }
+    const up = beginElementPress('lp')
+    try {
+      if (phase === 'font') fonts()
+      else reply(frame)
+      await tick()
+      expect(render).toHaveBeenCalledTimes(phase === 'font' ? 1 : 2)
+      expect(lp().overrides).toEqual([])
+      expect(store().get(renderKeyOf(lp()))).toBe(first)
+    } finally {
+      up(true)
+      useInteractionStore.getState().end()
+    }
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[], [REDRAW_FRAME_OVERRIDE]])
+    if (phase === 'font') { reply(frame); await tick() }
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    expect(store().get(renderKeyOf(lp()))).toMatchObject({ status: 'ready', rev: 7 })
+    expect(figureExecutionProofFor('P', 'a.pdf', [REDRAW_FRAME_OVERRIDE])).toEqual(proof)
+    act_undo()
+    expect(lp().overrides).toEqual([])
+  })
+
+  it.each(['cancel', 'other', 'edit', 'switch', 'newer', 'stopped', 'stale', 'pruned', 'timeout', 'dragBeforeReply', 'cancelBeforeReply'] as const)(
+    '按下时临时保留的试画在 %s 后作废，不写文档和执行凭据', async change => {
+      render.mockResolvedValueOnce(good)
+      const reply = blockOne()
+      enterElementEdit('lp')
+      requestRender(lp(), true)
+      await tick()
+      const up = beginElementPress(change === 'other' ? 'foreign' : 'lp')
+      const early = change === 'dragBeforeReply' || change === 'cancelBeforeReply'
+      const frame = { ...good, rev: 7, figure_execution: proof }
+      try {
+        if (!early) reply(frame)
+        await tick()
+        expect(lp().overrides).toEqual([])
+        if (change === 'edit') s().commit(msg('移动'), d => { d.objects[0].x = 24 })
+        if (change === 'switch') { setCurrentProjectId('Q'); setCurrentProjectId('P') }
+        if (change === 'newer') await store().render('a.pdf', [{ gid: 't', prop: 'fontsize', value: 16 }])
+        if (change === 'stopped') { store().stopBuild('a.pdf'); store().resumeBuild('a.pdf') }
+        if (change === 'stale') store().markStale(['a.pdf'])
+        if (change === 'pruned') store().prune(new Set(), new Set())
+        if (change === 'timeout') await vi.advanceTimersByTimeAsync(ENSURE_TIMEOUT_MS + 1)
+        if (change === 'dragBeforeReply') up(false)
+      } finally {
+        if (change !== 'cancelBeforeReply') up(change !== 'cancel')
+        useInteractionStore.getState().end()
+      }
+      if (early) reply(frame)
+      await tick()
+      expect(lp().overrides).toEqual([])
+      if (change === 'edit') expect(lp().x).toBe(24)
+      expect(pdfRedrawSettled('a.pdf')).toBe(false)
+      expect(figureExecutionProofFor('P', 'a.pdf', [REDRAW_FRAME_OVERRIDE])).toBeUndefined()
+    },
+  )
+
+  it.each(['own', 'other', 'edit', 'stopped', 'stale', 'pruned', 'switch', 'unrelated'] as const)(
+    '首图先于字体事实，试画仅承接本图校正，取消后不复活（%s）', async change => {
+      const finish = lateFacts()
+      enterElementEdit('lp')
+      requestRender(lp(), true)
+      await tick()
+      expect(store().get(renderKeyOf(lp())).status).toBe('ready')
+      expect(render).toHaveBeenCalledTimes(1)
+      if (['own', 'other', 'edit', 'unrelated'].includes(change)) {
+        s().silent(d => {
+          syncPanelNativeSize(d.objects.find(o => o.id === 'lp') as PanelObject, 160, 120)
+        }, (before, after) => notePreviewSize(change === 'other' ? 'other' : 'lp', before, after))
+      }
+      if (change === 'unrelated') {
+        store().markStale(['other.pdf'])
+        store().prune(new Set([renderKeyOf(lp())]), new Set(['a.pdf']))
+      }
+      if (change === 'edit') s().commit(msg('移动'), d => { d.objects[0].x = 23 })
+      if (change === 'stopped') {
+        store().stopBuild('a.pdf')
+        store().resumeBuild('a.pdf')
+      }
+      if (change === 'stale') store().markStale(['a.pdf'])
+      if (change === 'pruned') store().prune(new Set(), new Set())
+      if (change === 'switch') {
+        setCurrentProjectId('Q')
+        setCurrentProjectId('P')
+      }
+      finish()
+      await tick()
+      const expected = change === 'own' || change === 'unrelated'
+      expect(render.mock.calls.map(c => c[1])).toEqual(expected ? [[], [REDRAW_FRAME_OVERRIDE]] : [[]])
+      expect(lp().overrides).toEqual(expected ? [REDRAW_FRAME_OVERRIDE] : [])
+      if (expected) {
+        expect(lp().nativeW).toBe(160)
+        act_undo()
+        expect(lp().overrides).toEqual([])
+      }
+      if (change === 'edit') expect(lp().x).toBe(23)
+      expect(pdfRedrawSettled('a.pdf')).toBe(false)
+    },
+  )
+
+  it.each(['prune', 'stale', 'stop', 'timeout'] as const)(
+    '等待字体期间 %s 应释放这次进入，下一次明确进入仍可重画一次', async change => {
+      const finish = lateFacts()
+      enterElementEdit('lp')
+      await tick()
+      if (change === 'prune') store().prune(new Set(), new Set())
+      if (change === 'stale') store().markStale(['a.pdf'])
+      if (change === 'stop') {
+        store().stopBuild('a.pdf')
+        store().resumeBuild('a.pdf')
+      }
+      if (change === 'timeout') await vi.advanceTimersByTimeAsync(ENSURE_TIMEOUT_MS)
+      await tick()
+      expect(render).not.toHaveBeenCalled()
+      expect(pdfRedrawSettled('a.pdf')).toBe(false)
+      enterElementEdit('lp')
+      await tick()
+      finish()
+      await tick()
+      expect(fetchFacts).toHaveBeenCalledTimes(1)
+      expect(render.mock.calls.map(c => c[1])).toEqual([[REDRAW_FRAME_OVERRIDE]])
+      expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    },
+  )
+
+  it.each(['own', 'other', 'silent', 'before', 'after', 'during'] as const)(
+    '等待首图时只续接这张图的一次原生尺寸同步（%s）', async change => {
+      const release = blockOne()
+      enterElementEdit('lp')
+      requestRender(lp(), true)
+      await tick()
+      const move = () => s().silent(d => { (d.objects.find(o => o.id === 'lp') as PanelObject).x += 1 })
+      const fit = () => s().silent((d) => {
+        const p = d.objects.find(o => o.id === 'lp') as PanelObject
+        syncPanelNativeSize(p, 160, 120)
+      }, (before, after) => {
+        if (change !== 'silent') notePreviewSize(change === 'other' ? 'other-panel' : 'lp', before, after)
+      })
+      if (change === 'before') move()
+      if (change !== 'during') fit()
+      if (change === 'after') move()
+      const finish = blockOne()
+      release()
+      await tick()
+      if (change === 'during') fit()
+      const sent = change === 'own' || change === 'during'
+      expect(render).toHaveBeenCalledTimes(sent ? 2 : 1)
+      if (sent) finish()
+      await tick()
+      expect(lp().overrides).toEqual(change === 'own' ? [REDRAW_FRAME_OVERRIDE] : [])
+      expect(lp().nativeW).toBe(160)
+      expect(lp().x).toBe(change === 'before' || change === 'after' ? 11 : 10)
+    },
+  )
+
+  it.each(['stop', 'invalidate', 'prune', 'clear'] as const)('试画在途 %s，立即释放，迟到的回复不提交也不修改字体结论', async change => {
+    const release = blockOne()
+    enterElementEdit('lp')
+    await tick()
+    const signal = render.mock.calls[0][2].signal as AbortSignal
+    expect(signal.aborted).toBe(false)
+    if (change === 'stop') store().stopBuild('a.pdf')
+    if (change === 'invalidate') store().markStale(['a.pdf'])
+    if (change === 'prune') store().prune(new Set(), new Set())
+    if (change === 'clear') store().clear()
+    expect(signal.aborted).toBe(true)
+    await tick()
+    expect(pdfRedrawSettled('a.pdf')).toBe(false)
+    expect(lp().overrides).toEqual([])
+    store().resumeBuild('a.pdf')
+    enterElementEdit('lp')
+    await tick()
+    expect(render).toHaveBeenCalledTimes(2)
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    release(boxed)
+    await tick()
+    expect(pdfRedrawHeld('a.pdf')).toBe(false)
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+
+  it('首图真正失败后保留错误，不自动再跑脚本', async () => {
+    render.mockRejectedValueOnce(new Error('first render failed'))
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[]])
+    expect(store().get(renderKeyOf(lp())).status).toBe('error')
+    expect(lp().overrides).toEqual([])
+  })
+
+  it('试画连接不返回，看门狗撤掉等待，首图仍能开始，旧结果不再生效', async () => {
+    const release = blockOne()
+    const win = window as Window & { __MM_RENDER_TIMEOUT_MS__?: number }
+    win.__MM_RENDER_TIMEOUT_MS__ = 500
+    try {
+      enterElementEdit('lp')
+      await tick()
+      requestRender(lp(), true)
+      await vi.advanceTimersByTimeAsync(501)
+      expect(render.mock.calls[0][2].signal.aborted).toBe(true)
+      expect(render.mock.calls.map(c => c[1])).toEqual([[REDRAW_FRAME_OVERRIDE], []])
+      expect(store().get(renderKeyOf(lp())).status).toBe('ready')
+      release()
+      await tick()
+      expect(lp().overrides).toEqual([])
+    } finally {
+      delete win.__MM_RENDER_TIMEOUT_MS__
+    }
+  })
+
+  it.each(['stop', 'invalidate', 'edit', 'prune', 'project'] as const)('等首图期间 %s，作废的试画不再执行或留结论', async change => {
+    const release = blockOne()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    if (change === 'stop') store().stopBuild('a.pdf')
+    if (change === 'invalidate') store().markStale(['a.pdf'])
+    if (change === 'prune') store().prune(new Set(), new Set())
+    if (change === 'project') {
+      setCurrentProjectId('Q')
+      setCurrentProjectId('P')
+    }
+    if (change === 'edit') s().commit(msg('用户修改'), (d) => {
+      const p = d.objects.find(o => o.id === 'lp') as PanelObject
+      p.x += 1
+    })
+    release()
+    await tick()
+    expect(render.mock.calls.map(c => c[1])).toEqual([[]])
+    expect(lp().overrides).toEqual([])
+    expect(pdfRedrawHeld('a.pdf')).toBe(false)
+    expect(pdfRedrawSettled('a.pdf')).toBe(false)
+  })
+})
 
 describe('静默转换的守则（2026-12-11）', () => {
   it('触发 A：排版里对一张图进图内编辑（双击 / 右键菜单 / 键盘同一个入口）：单独一步，撤销回原件', async () => {

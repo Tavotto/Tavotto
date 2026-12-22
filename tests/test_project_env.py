@@ -102,7 +102,7 @@ def _legacy_silent_adoption(monkeypatch):
 def _clean_env_state():
     """每个用例前后都把项目环境的进程缓存清干净。
 
-    `_resolved` / `_attempted` 是模块级的：留着上一个用例的结论，下一个用例
+    `_attempted` 是模块级的：留着上一个用例的结论，下一个用例
     会在「已经切过了」的状态下开始，重试上限那条用例首当其冲变成假绿。
     """
     projectenv.reset_cache()

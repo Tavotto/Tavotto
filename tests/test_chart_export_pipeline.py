@@ -379,23 +379,56 @@ def test_source_changed_during_inspection_refuses_publication_and_preserves_exis
         assert path.read_bytes() == expected, f"拒绝前已覆盖既有导出：{path}"
 
 
-def test_unsupported_ir_feature_fails_only_conversion_formats_and_still_delivers_svg(project):
-    client, root, _pdfium = project
-    scene = SCENE.replace(b"</svg>", GRADIENT + b"</svg>")
+def _assert_gradient(image):
+    scale = image.width / 100
+    left, right = (image.getpixel((round(x * scale), round(4 * scale))) for x in (2, 7))
+    assert left[0] - right[0] > 130 and right[1] - left[1] > 65
+
+
+@pytest.mark.parametrize("canvas", [False, True], ids=["original", "canvas"])
+@pytest.mark.parametrize("repeat", [False, True], ids=["pad", "repeat"])
+def test_gradient_export_preserves_the_computed_curve_and_original_source(project, canvas, repeat):
+    client, root, pdfium = project
+    paint = (
+        GRADIENT.replace(b'id="decoration"', b'id="decoration" spreadMethod="repeat" x2="50%"')
+        if repeat
+        else GRADIENT
+    )
+    scene = SCENE.replace(b"</svg>", paint + b"</svg>")
     (root / "chart.svg").write_bytes(scene)
     chart = _bind(client, 0.25)
-    body, outputs = _export(
-        client, _spec(original=_original(chart), formats=("svg", "pdf", "png", "tiff"))
-    )
-    assert body["status"] == "partial", body
+    if canvas:
+        spec = _spec(
+            canvas={"page_w_mm": 100 * PT_MM, "page_h_mm": 100 * PT_MM, "objects": [_panel(chart)]}
+        )
+    else:
+        spec = _spec(original=_original(chart), formats=("svg", "pdf", "png", "tiff", "eps"))
+    body, outputs = _export(client, spec)
+    assert (root / "chart.svg").read_bytes() == scene
     svg = _path(body, outputs["svg"]).read_bytes()
     assert _line_geometries(svg) == [pytest.approx((10, 70, 90, 70), abs=1e-6)]
-    assert list(ET.fromstring(svg).iter(f"{SVG_NS}linearGradient"))
-    for fmt in ("pdf", "png", "tiff"):
-        assert outputs[fmt]["status"] == "failed", body
-        assert outputs[fmt]["error"]["code"], body
-        assert outputs[fmt]["name"] is None, body
-    assert (root / "chart.svg").read_bytes() == scene
+    gradient = ET.fromstring(svg).find(f".//{SVG_NS}linearGradient")
+    assert gradient is not None
+    assert gradient.get("spreadMethod", "pad") == ("repeat" if repeat else "pad")
+    if repeat:
+        assert body["status"] == "partial", body
+        for fmt in outputs.keys() - {"svg"}:
+            assert outputs[fmt]["status"] == "failed", body
+            assert outputs[fmt]["error"]["code"], body
+            assert outputs[fmt]["name"] is None, body
+        assert not (Path(body["export_dir"]) / "computed.pdf").exists()
+    else:
+        assert body["status"] == "done", body
+        _, _, _, image = _pdf_page(pdfium, _path(body, outputs["pdf"]))
+        assert _blue_at(image, 50, 70)
+        _assert_gradient(image)
+        if not canvas:
+            from PIL import Image
+
+            assert b"shfill" in _path(body, outputs["eps"]).read_bytes()
+            for fmt in ("png", "tiff"):
+                with Image.open(_path(body, outputs[fmt])) as raster:
+                    _assert_gradient(raster.convert("RGB"))
 
 
 def test_eps_unavailability_does_not_discard_the_computed_svg_or_pdf(project):
@@ -425,32 +458,6 @@ def test_eps_unavailability_does_not_discard_the_computed_svg_or_pdf(project):
     assert eps["error"]["code"] == "unsupported_capability", body
     assert eps["error"]["params"]["operation"] == "object_alpha", body
     assert not (Path(body["export_dir"]) / "computed.eps").exists()
-    assert (root / "chart.svg").read_bytes() == scene
-
-
-def test_canvas_unsupported_ir_feature_preserves_the_native_computed_svg(project):
-    client, root, _pdfium = project
-    scene = SCENE.replace(b"</svg>", GRADIENT + b"</svg>")
-    (root / "chart.svg").write_bytes(scene)
-    chart = _bind(client, 0.25)
-    body, outputs = _export(
-        client,
-        _spec(
-            canvas={
-                "page_w_mm": 100 * PT_MM,
-                "page_h_mm": 100 * PT_MM,
-                "objects": [_panel(chart)],
-            }
-        ),
-    )
-    assert body["status"] == "partial", body
-    svg = _path(body, outputs["svg"]).read_bytes()
-    assert _line_geometries(svg) == [pytest.approx((10, 70, 90, 70), abs=1e-6)]
-    assert list(ET.fromstring(svg).iter(f"{SVG_NS}linearGradient"))
-    assert outputs["pdf"]["status"] == "failed", body
-    assert outputs["pdf"]["error"]["code"], body
-    assert outputs["pdf"]["name"] is None
-    assert not (Path(body["export_dir"]) / "computed.pdf").exists()
     assert (root / "chart.svg").read_bytes() == scene
 
 

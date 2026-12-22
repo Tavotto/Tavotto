@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::preload::Preload;
 use crate::protocol::*;
 use crate::session::{Job, JobKind, Session};
 use crate::worker::SpawnSpec;
@@ -57,6 +58,7 @@ pub struct Supervisor {
     acquire_lease: Duration,
     /// 收到 `shutdown` 后置位，主循环据此退出。
     pub stopping: bool,
+    preload: Option<Preload>,
 }
 
 impl Supervisor {
@@ -70,6 +72,7 @@ impl Supervisor {
             max_queue: DEFAULT_MAX_QUEUE,
             acquire_lease: Duration::from_millis(DEFAULT_ACQUIRE_LEASE_MS),
             stopping: false,
+            preload: None,
         }
     }
 
@@ -95,6 +98,7 @@ impl Supervisor {
                 &req.request_id,
                 json!({"sessions": self.sessions.values().map(|s| s.describe()).collect::<Vec<_>>()}),
             )),
+            "preload" => Some(self.preload(&req)),
             "open_session" => self.open_session(&req),
             "close_session" => self.close_session(&req),
             "cancel" => Some(self.cancel(&req)),
@@ -107,6 +111,43 @@ impl Supervisor {
                     ProtoError::new(CODE_UNKNOWN_OP, false, format!("未知操作: {other}")),
                 )),
             },
+        }
+    }
+
+    fn preload(&mut self, req: &Request) -> Response {
+        if self.seq.load(Ordering::Relaxed) != 0 || self.preload.is_some() {
+            return Response::ok(&req.request_id, json!({"scheduled": false}));
+        }
+        let Some(ttl) = req.payload_u64("ttl_ms").filter(|ms| *ms > 0) else {
+            return Response::err(
+                Some(req.request_id.clone()),
+                ProtoError::new(CODE_BAD_REQUEST, false, "invalid preload ttl"),
+            );
+        };
+        let spec = match SpawnSpec::from_payload(&req.payload) {
+            Ok(spec)
+                if spec.argv.len() > 1
+                    && spec.argv.last().map(String::as_str) == Some("--wait-argv")
+                    && spec.max_frame_bytes.is_none() =>
+            {
+                spec
+            }
+            _ => {
+                return Response::err(
+                    Some(req.request_id.clone()),
+                    ProtoError::new(CODE_BAD_REQUEST, false, "invalid preload command"),
+                )
+            }
+        };
+        match Preload::start(spec, Duration::from_millis(ttl)) {
+            Ok(slot) => {
+                self.preload = Some(slot);
+                Response::ok(&req.request_id, json!({"scheduled": true}))
+            }
+            Err(e) => Response::err(
+                Some(req.request_id.clone()),
+                ProtoError::new(CODE_SPAWN_FAILED, false, e.to_string()),
+            ),
         }
     }
 
@@ -131,6 +172,7 @@ impl Supervisor {
                 "acquire_lease_ms": self.acquire_lease.as_millis() as u64,
                 "capabilities": [
                     "bounded_chart_tasks",
+                    "preload_once",
                     "queue_merge_latest",   // per (会话, stem) 的 render 只留最新一条
                     "cancel_kill",          // 在飞的取消 = 杀进程（没有协作中断）
                     "generation_fencing",   // 上一代的迟到响应一律丢弃
@@ -176,13 +218,18 @@ impl Supervisor {
         }
 
         let id = format!("s-{}", self.seq.fetch_add(1, Ordering::Relaxed) + 1);
-        let session = match Session::start(
+        let prepared = self
+            .preload
+            .as_mut()
+            .and_then(|slot| slot.take(&spec, req.payload_bool("accept_preload")));
+        let session = match Session::start_prepared(
             id.clone(),
             spec,
             self.out.clone(),
             self.max_queue,
             self.acquire_lease,
             req.request_id.clone(),
+            prepared,
         ) {
             Ok(session) => session,
             Err(e) => {
@@ -284,6 +331,7 @@ impl Supervisor {
     }
 
     fn shutdown(&mut self, req: &Request) -> Response {
+        self.preload.take();
         let sessions: Vec<Arc<Session>> = self.sessions.values().cloned().collect();
         let count = sessions.len();
         self.sessions.clear();
@@ -352,6 +400,7 @@ impl Supervisor {
 
     /// 进程退出前把所有会话收掉（主循环读到 EOF 时走这条）。
     pub fn close_all(&mut self) {
+        self.preload.take();
         for session in std::mem::take(&mut self.sessions).into_values() {
             session.close(None, true, Duration::from_millis(0));
         }

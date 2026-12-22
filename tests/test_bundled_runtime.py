@@ -515,8 +515,8 @@ def test_only_the_bundled_runtime_gets_b_flag(tmp_path, monkeypatch):
 def test_bootstrap_status_says_bundled_and_offers_no_install(tmp_path, monkeypatch):
     """有内置环境时界面必须显示「Tavotto 内置环境」，且**不出现任何安装引导**
     ——那时什么都不缺，弹窗只会让人以为出了问题。"""
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     st = bootstrap.status()
     assert st["ok"] is True
@@ -533,6 +533,31 @@ def test_bootstrap_never_builds_a_venv_out_of_the_embedded_python(tmp_path, monk
     monkeypatch.setattr(bootstrap, "_probe", lambda p, expr: "(3, 13)")
     base = bootstrap.find_base_python()
     assert base != py
+
+
+@pytest.mark.parametrize(
+    "code", [runtime.CODE_MISSING, pool.EXPLICIT_UNUSABLE_CODE, "conda_launcher_unavailable"]
+)
+def test_desktop_failure_does_not_run_installation_candidates(client, monkeypatch, code):
+    """安装包不会自动建 venv。状态页和直接请求安装都不能为它再起系统 Python。"""
+
+    def fail():
+        raise pool.WorkerError("原环境用不了", code=code)
+
+    monkeypatch.setattr(pool, "select_worker_python", fail)
+    monkeypatch.setattr(runtime, "ships_bundled_runtime", lambda: True)
+    checked = []
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: checked.append("base") or "/py")
+    status = client.get("/api/engine/environment").get_json()
+    response = client.post("/api/engine/environment/install")
+    assert response.status_code == 400
+    assert status["code"] == response.get_json()["code"] == code
+    assert status["error"] == response.get_json()["error"]
+    assert status["error"] == (
+        runtime.repair_hint() if code == runtime.CODE_MISSING else "原环境用不了"
+    )
+    assert checked == []
+    assert not status["can_install"] and status["base_python"] is None
 
 
 def test_desktop_install_refuses_and_tells_user_to_reinstall(monkeypatch):
@@ -571,18 +596,78 @@ def client():
 
 
 def test_environment_endpoint_exposes_source_and_runtime(client, tmp_path, monkeypatch):
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     body = client.get("/api/engine/environment").get_json()
     assert body["source"] == "bundled" and body["bundled"] is True
     assert body["runtime"]["python"] == "3.13.15"
 
 
+def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
+    client, tmp_path, monkeypatch
+):
+    from tavotto import app
+    from tavotto.engine import diagnostics
+
+    py = _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(app, "require_project", lambda: tmp_path)
+    monkeypatch.setattr(pool, "select_worker_python", lambda: (py, pool.SOURCE_BUNDLED))
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
+    calls = []
+
+    def timed_out(cmd, **kwargs):
+        assert cmd[0] == py and "-B" in cmd
+        calls.append(kwargs["timeout"])
+        raise runtime.subprocess.TimeoutExpired(cmd, kwargs["timeout"], stderr=b"private-path")
+
+    monkeypatch.setattr(runtime.subprocess, "run", timed_out)
+    response = client.get("/api/engine/environment?probe=numpy,PIL")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["bundled"] and body["project"]["open"]
+    assert body["project"]["source"] == pool.SOURCE_BUNDLED
+    assert "imports" not in body
+    assert body["imports_error"]["code"] == "probe_timeout"
+    assert "private-path" not in str(body)
+    report = diagnostics._runtime_section()
+    assert report["valid"] and report["imports"] == {}
+    assert report["code"] == runtime.status()["code"]
+    assert report["imports_error"] == {"code": "probe_timeout"}
+    assert "private-path" not in str(report)
+    assert len(calls) == 2 and all(0 < t <= runtime.PROBE_TIMEOUT_S for t in calls)
+
+
+def test_bundle_marks_an_inconclusive_inventory_without_disclosing_probe_output(
+    client, tmp_path, monkeypatch
+):
+    import io
+    import zipfile
+
+    from tavotto.engine import diagnostics
+
+    _bundled(tmp_path, monkeypatch)
+
+    def timeout(*args, **kwargs):
+        raise runtime.ProbeTimeout("private-probe-output")
+
+    monkeypatch.setattr(runtime, "probe_packages", timeout)
+    response = client.get("/api/diagnostics/bundle")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        report = archive.read("report.json")
+        section = json.loads(report)["render"]["bundled_runtime"]
+        assert section["valid"] and section["imports"] == {}
+        assert section["imports_error"] == {"code": "probe_timeout"}
+        assert b"private-probe-output" not in report
+        schema = json.loads(archive.read("manifest.json"))["schema_version"]
+        assert schema == diagnostics.BUNDLE_SCHEMA_VERSION >= 22
+
+
 def test_environment_probe_reports_each_package(client, tmp_path, monkeypatch):
     """「内置环境能导入并报告所有固定科学包版本」——冒烟就是断言这一条。"""
-    py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "_has_matplotlib", lambda p, **kw: True)
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     monkeypatch.setattr(
         runtime,
@@ -597,7 +682,7 @@ def test_install_endpoint_tells_desktop_users_to_reinstall(client, monkeypatch):
     def boom():
         raise pool.WorkerError("no", code=runtime.CODE_MISSING)
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(runtime, "ships_bundled_runtime", lambda: True)
     resp = client.post("/api/engine/environment/install")
     assert resp.status_code == 400

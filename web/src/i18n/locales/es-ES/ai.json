@@ -1177,7 +1177,11 @@
       "recommended": "Recomendada",
       "confirm": "Confirmar",
       "usePalette": "Cambiar los colores a {{name}} ({{colors}})",
-      "useColormap": "Cambiar el mapa de color de la barra de color a {{name}}"
+      "useColormap": "Cambiar el mapa de color de la barra de color a {{name}}",
+      "tuneSample": "Aa",
+      "tuneDown": "Disminuir",
+      "tuneUp": "Aumentar",
+      "sketch": { "linear": "Lineal", "log": "Logarítmica", "data": "Datos brutos" }
     },
     "sourceDiffers": {
       "title": "El archivo de la figura no coincide con la salida del script",

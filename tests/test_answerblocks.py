@@ -239,7 +239,13 @@ def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
     }
 
 
-def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names():
+def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypatch):
+    # 其余第二期各件 12-21 起默认开：这里都关掉，才能比「与第一期逐字节相同」
+    monkeypatch.setattr(
+        ab.config,
+        "load",
+        lambda: {"ai": {"answer_blocks": {"point": False, "tune": False, "sketch": False}}},
+    )
     """第二期色带（ADR 0245）：单独开关；只认可推荐的白名单色图，编的 / 不推荐的（jet）整项去掉计入 dropped；关着时不出主体、提示逐字节同第一期。"""
     raw = {
         "lead": "数据以 0 为中心，用发散色带。",
@@ -302,3 +308,118 @@ def test_palette_item_detail_is_merged_into_why():
     )
     assert out["main"]["items"][0]["why"] == "色盲友好；蓝橙绿分明"
     assert "蓝橙绿分明" in md
+
+
+def test_colormaps_switch_is_on_unless_explicitly_false(monkeypatch):
+    """12-21 起色带默认开：只有 `ai.answer_blocks.colormaps = false` 才关。"""
+    for blocks, want in (
+        (None, True),
+        ({}, True),
+        ({"colormaps": "false"}, True),
+        ({"colormaps": False}, False),
+    ):
+        cfg = {"ai": {} if blocks is None else {"answer_blocks": blocks}}
+        monkeypatch.setattr(ab.config, "load", lambda cfg=cfg: cfg)
+        assert ab.colormaps_enabled() is want
+
+
+def test_point_keeps_only_gids_in_the_element_table():
+    """指向元素（第二期）：gid 只认当前元素表里的；编的去掉 gid、计入 dropped，那一行照常留着；开关关着一律不带 gid。"""
+    raw = {
+        "lead": "两处要改。",
+        "main": {
+            "kind": "checks",
+            "items": [
+                {"label": "图例", "value": "压住数据", "status": "warn", "gid": "legend0"},
+                {"label": "刻度", "value": "6 pt", "status": "warn", "gid": "made_up"},
+            ],
+        },
+    }
+    out, _md, dropped = ab.clean(raw, point=True, gids={"legend0", "ax0"})
+    assert [c.get("gid") for c in out["main"]["items"]] == ["legend0", None]
+    assert dropped == ["gid:made_up"]
+    off, _, dropped_off = ab.clean(raw, point=False, gids={"legend0"})
+    assert all("gid" not in c for c in off["main"]["items"]) and dropped_off == []
+    opts = {
+        "lead": "移走图例。",
+        "main": {
+            "kind": "options",
+            "items": [{"title": "移到左上", "detail": "", "gid": "legend0"}],
+        },
+    }
+    o, _, _ = ab.clean(opts, point=True, gids={"legend0"})
+    assert o["main"]["items"][0]["gid"] == "legend0"
+
+
+def test_tune_keeps_numbers_and_says_them_in_markdown():
+    raw = {
+        "lead": "刻度字号偏小。",
+        "main": {
+            "kind": "tune",
+            "items": [
+                {"label": "刻度字号", "unit": "pt", "from": 6, "to": 7, "sample": "text"},
+                {"label": "线宽", "unit": "furlong", "to": 1.25, "sample": "dots"},
+                {"label": "坏的", "to": "七"},
+            ],
+            "say": "按这些数值改",
+        },
+    }
+    out, md, _ = ab.clean(raw, tune=True)
+    assert out["main"] == {
+        "kind": "tune",
+        "items": [
+            {"label": "刻度字号", "to": 7.0, "unit": "pt", "from": 6.0, "sample": "text"},
+            {"label": "线宽", "to": 1.25, "unit": ""},
+        ],
+        "say": "按这些数值改",
+    }
+    assert "**刻度字号**：6 pt → 7 pt" in md and "**线宽**：1.25" in md
+    off, _, _ = ab.clean(raw, tune=False)
+    assert "main" not in off
+
+
+def test_sketch_only_known_ids_only_with_text():
+    text = {
+        "lead": "SD 看个体、SEM 看均值。",
+        "main": {"kind": "text", "text": "SEM = SD/√n。"},
+        "sketch": "sd-sem",
+    }
+    assert ab.clean(text, sketch=True)[0]["sketch"] == "sd-sem"
+    assert "sketch" not in ab.clean(text, sketch=False)[0]
+    assert "sketch" not in ab.clean({**text, "sketch": "made-up"}, sketch=True)[0]
+    checks = {
+        "lead": "x",
+        "main": {"kind": "checks", "items": [{"label": "a", "value": "b"}]},
+        "sketch": "sd-sem",
+    }
+    assert "sketch" not in ab.clean(checks, sketch=True)[0]
+
+
+def test_phase2_rules_appear_unless_their_switch_is_explicitly_off(monkeypatch):
+    """12-21 起第二期各件默认开（c-d63a2b2477）：提示里都有；某件显式 false 时只去掉那一条。"""
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {}})
+    on = ab.prompt_rules()
+    for needle in ("指向元素", "`tune`", "示意图", "`colormaps`"):
+        assert needle in on
+    for name, needle in (
+        ("point", "指向元素"),
+        ("tune", "`tune`"),
+        ("sketch", "示意图"),
+        ("colormaps", "`colormaps`"),
+    ):
+        monkeypatch.setattr(
+            ab.config, "load", lambda name=name: {"ai": {"answer_blocks": {name: False}}}
+        )
+        r = ab.prompt_rules()
+        assert needle not in r and all(
+            n in r for n in ("指向元素", "`tune`", "示意图", "`colormaps`") if n != needle
+        )
+
+
+def test_sketch_written_inside_main_is_still_used():
+    """12-21 评测：模型几乎总把 sketch 写进 main 里——照样认。"""
+    out, _md, _ = ab.clean(
+        {"lead": "x", "main": {"kind": "text", "text": "SEM = SD/√n。", "sketch": "sd-sem"}},
+        sketch=True,
+    )
+    assert out["sketch"] == "sd-sem" and "sketch" not in out["main"]

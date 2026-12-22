@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useRuntimePreview } from '@/hooks/useRuntimePreview'
-import { useVariantPng } from '@/hooks/useVariantPng'
+import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
+import { useExportPanelPreview } from '@/hooks/useExportPanelPreview'
 import { renderUrl, runtimePreviewUrl } from '@/lib/api'
-import { adoptionGuardOf } from '@/lib/artifactValidation'
-import { engineTransport } from '@/lib/engineTransport'
+import { currentProjectId } from '@/lib/session'
 import { useAssetStore } from '@/store/assetStore'
 import { applyGroups, checkedKeys, isDefaultSelection, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { enginePreviewPngSnapshot, fetchChangePlanManifest, type Manifest } from '@/lib/api'
@@ -17,24 +16,22 @@ export function usePlanPanel(e: Parameters<typeof locatePlanPanel>[1]): PanelObj
   return useDocumentStore((s) => locatePlanPanel(s, e) ?? undefined)
 }
 
-/**
- * 这张图**此刻**的缩略图地址（方案还没出来时卡片 / 审阅意见卡用它当主体；`enabled = false` 时不为它发出图请求，只剩磁盘图地址）：有图内修改就按 override 出图
- * （与版本预览同一条 `useVariantPng`），出来之前 / 没有修改时挂磁盘图；runtime 面板挂最近一次预览。拿不到 = null（卡片显示纸底）。
- */
-/** 卡片里的图约 300 CSS px 宽：按 2× 屏取 800（400 在视网膜屏上被放大、发糊；800 是引擎已有的档） */
+/** 方案卡同导出预览按完整图源取图。归档不触发重跑，也不借用磁盘同名图。 */
 const THUMB_BUCKET = 800
 
 export function usePanelThumbSrc(panel: PanelObject | undefined, enabled = true): string | null {
-  const byId = useAssetStore((s) => s.byId)
-  const nonce = useRuntimeAssetStore((s) => s.previewNonce)
+  const owner = useDocumentPreviewOwner(panel)
+  const local = owner.pj === currentProjectId()
   const fileId = panel?.fileId ?? ''
-  const rev = panel?.fileKind === 'runtime' ? (nonce[fileId] ?? 0) : (byId[fileId]?.mtime ?? 0)
-  const variant = useVariantPng(fileId, panel?.overrides ?? [], THUMB_BUCKET, !!panel && enabled, rev, panel ? adoptionGuardOf(panel) : undefined)
-  const byState = panel?.fileKind === 'runtime' && !engineTransport()
-  const runtime = useRuntimePreview(fileId, panel?.overrides ?? [], !!panel && enabled && byState, rev)
-  if (!panel) return null
-  const disk = panel.fileKind === 'runtime' ? (byState ? (runtime.exact === true ? runtime.url : null) : runtimePreviewUrl(fileId, nonce[fileId])) : renderUrl(fileId, THUMB_BUCKET, byId[fileId]?.mtime)
-  return variant.url ?? disk
+  const runtime = panel?.fileKind === 'runtime'
+  const mtime = useAssetStore(s => local ? s.byId[fileId]?.mtime : undefined)
+  const nonce = useRuntimeAssetStore(s => local && runtime ? s.previewNonce[fileId] : undefined)
+  const preview = useExportPanelPreview(panel ?? null, owner, THUMB_BUCKET, (runtime ? nonce : mtime) ?? 0, {
+    enabled, runtimeCached: true, transparent: false,
+  })
+  if (!panel || !enabled || !owner.still()) return null
+  if (preview.url || !preview.allowDisk) return preview.url
+  return runtime ? runtimePreviewUrl(fileId, nonce, owner.pj) : renderUrl(fileId, THUMB_BUCKET, mtime, owner.pj)
 }
 
 /** 一张图的宽高比（读出来之前用 `fallback`）：两张卡的画框按真实图的比例，不拉伸 */
