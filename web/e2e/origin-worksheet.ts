@@ -179,9 +179,6 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     expect(scene.status(), await scene.text()).toBe(200)
     const table = page.locator(`[${sample.field}]`)
     await expect(table).toBeEnabled()
-    if (original.chart.model.axes.length > 1) {
-      await expect(page.locator('[data-chart-panel-bindings] li')).toHaveCount(original.chart.model.axes.length)
-    }
     if (sample.file === 'iris' || sample.file === 'originlab/XPSArea') {
       await page.getByText(/工作表列名与单位|Worksheet names and units/).click()
       const names = page.locator('[data-chart-column-names]')

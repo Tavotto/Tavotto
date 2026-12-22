@@ -2403,9 +2403,6 @@
     "stepData": "Incolla i dati",
     "stepSeries": "Scegli le linee da ricalcolare",
     "stepAxes": "Allinea agli assi originali",
-    "columnsFound_one": "{{count}} riga · {{columns}}",
-    "columnsFound_many": "{{count}} righe · {{columns}}",
-    "columnsFound_other": "{{count}} righe · {{columns}}",
     "to": "a",
     "more": "Altre impostazioni",
     "tag": {
@@ -2417,14 +2414,10 @@
       "axis": "Asse"
     },
     "pickColumn": "Scegli una colonna",
-    "axesHint": "Inserisci i valori delle tacche alle due estremità di ciascun asse dell’originale",
-    "axesRead": "Valori letti dal grafico originale: è sufficiente verificarli",
     "axesReadOne": "Asse {{read}} letto dall’originale; inserisci i valori delle tacche dell’asse {{todo}}",
     "otherMarks": "Altri elementi grafici",
     "pasteFirst": "Incolla prima i dati",
-    "previewNeeds": "Incolla i dati e scegli prima le colonne x e y",
-    "previewHere": "Compila la parte destra, poi fai clic su “Anteprima” per confrontare qui",
-    "previewReady": "Fai clic su “Anteprima” per confrontare qui"
+    "previewNeeds": "Incolla i dati e scegli prima le colonne x e y"
   },
   "dataDrawer": {
     "count_one": "{{count}} file di dati",
