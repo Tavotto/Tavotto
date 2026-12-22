@@ -22,12 +22,14 @@ import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
+import type { ChartPresentation } from '@/lib/chartPresentation'
 import type { IdentityRename } from '@/lib/overrideIdentity'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import type { ScriptArgsSchema } from '@/lib/scriptArgsForm'
 import type { ThumbObject, ThumbPage } from '@/types/thumb'
 
 export interface PanelInfo {
+  imported_chart?: ImportedChart
   id: string
   name: string
   /**
@@ -3151,12 +3153,20 @@ export const createPackage = (
   stem: string,
   doc: FigureDocument | ProjectDocument,
   settings: Record<string, unknown>,
-  opts?: { pj?: string | null; canvasId?: string; canvasIds?: readonly string[] },
+  opts?: {
+    pj?: string | null
+    canvasId?: string
+    canvasIds?: readonly string[]
+  },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stem, doc, settings, canvas_id: opts?.canvasId, canvas_ids: opts?.canvasIds }),
+    body: JSON.stringify({
+      stem, doc, settings,
+      canvas_id: opts?.canvasId,
+      canvas_ids: opts?.canvasIds,
+    }),
   }, opts?.pj)
 
 export interface PackageOpenResult {
@@ -3187,7 +3197,18 @@ export interface PackageOpenResult {
  * 后端按**内容**判类型、清洗文件名、同名同内容复用 / 异内容改名、不覆盖；`id` 与 `/api/panels` 的素材 id 同一个值。
  * `pj` = 发起那一刻的项目（切项目的窗口里文件绝不写进别的项目）。
  */
+export interface ImportedChart {
+  /** 自包含 SVG 通过冷重放后才有。/2 的框来自这次重放，呈现来自 v3 包。 */
+  computed_frame?: ComputedRenderFrame
+  presentation?: ChartPresentation
+  chart_source?: ChartSourceRef
+  chart: PanelChartState
+  overrides: PanelOverride[]
+  omissions: string[]
+}
+
 export interface ImportedAsset {
+  imported_chart?: ImportedChart
   id: string
   name: string
   file: string
@@ -3410,6 +3431,8 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /** Current layout units per stored data unit, e.g. columns sharing a category. */
+  display_scale?: number
   min?: number
   max?: number
   step?: number
@@ -3641,6 +3664,10 @@ export interface LegendCoverFact {
   handles?: [number, number, number, number][]
 }
 
+export type TextCoordinateScale = 'linear' | 'log' | 'logit'
+  | { linthresh: number; logstep: number; positive_only?: true }
+  | { low: number; high: number; gap: number }
+
 export interface ManifestElement {
   gid: string
   role: string
@@ -3750,6 +3777,8 @@ export interface ManifestElement {
    * 消费者只有 `lib/interference.ts` 的 `legendCoverRects`。
    */
   legend_cover?: LegendCoverFact
+  /** 源系列被隐藏时，未收起图例行的宽、高，按画布分数计。 */
+  legend_full_size?: [number, number]
   /** 该 axes 其实是色条轴；属性页应改用它的色条元素 */
   is_colorbar?: boolean
   colorbar_gid?: string
@@ -3849,6 +3878,13 @@ export interface ManifestElement {
    */
   anchor?: [number, number]
   drag_prop?: string
+  /** Data limits followed by their displayed text-anchor fractions, in the measured output frame. */
+  data_coordinates?: {
+    x: [number, number, number, number]
+    y: [number, number, number, number]
+    xscale: TextCoordinateScale
+    yscale: TextCoordinateScale
+  }
   /**
    * 图内箭头的两个端点 [尾, 头]（figure 分数、y 向下）：脚本 add_patch 的独立
    * FancyArrowPatch，以及纯箭头注释 `annotate("", xy=…, xytext=…)`（引擎改的是注释的
@@ -4024,6 +4060,10 @@ export interface FigureRelations {
 }
 
 export interface Manifest {
+  /** 已应用且仍有目标的修改，没有独立元素行的 gid（例如隐藏了文字的刻度组）。 */
+  unlisted_override_gids?: string[]
+  /** Immutable source order, by axis, with inseparable group members sharing a position. */
+  series_orders?: string[][][]
   stem: string
   size_mm: [number, number]
   elements: ManifestElement[]

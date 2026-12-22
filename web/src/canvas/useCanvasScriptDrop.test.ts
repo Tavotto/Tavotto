@@ -162,7 +162,9 @@ describe('整次放下', () => {
 
   it('PNG：上传并放进画布，说一句，不再说「不是 Python 脚本」', async () => {
     await drop([png('fig.png')])
-    expect(mocks.importAsset).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'fig.png', 'pj_a')
+    expect(mocks.importAsset).toHaveBeenCalledTimes(1)
+    const [file, name, project, page, layer] = mocks.importAsset.mock.calls[0]
+    expect([file, name, project, page, layer]).toEqual([expect.any(File), 'fig.png', 'pj_a', undefined, undefined])
     expect(useDocumentStore.getState().doc.objects).toHaveLength(1)
     expect(text()).toContain('fig')
     expect(text()).not.toContain('Python')

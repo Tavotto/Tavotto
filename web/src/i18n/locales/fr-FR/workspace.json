@@ -1134,6 +1134,7 @@
   "status": {
     "dragSyncCancelled": "La figure n’a pas pu être synchronisée ; le déplacement suivant n’a donc pas été appliqué. Réessayez.",
     "chartFrameStale": "Le rendu associé à ce graphique calculé n’est pas encore prêt ; la dernière modification n’a donc pas été appliquée. Réessayez une fois le rendu terminé.",
+    "chartPositionInvalid": "Cette position ne correspond à aucune coordonnée de données. La modification n’a pas été appliquée. Essayez une autre position.",
     "alignAllLocked": "Tous les objets sélectionnés sont verrouillés ; déverrouillez-les pour les organiser",
     "alignLockedSkipped_one": "{{count}} objet verrouillé ignoré",
     "alignLockedSkipped_many": "{{count}} objets verrouillés ignorés",
@@ -2216,7 +2217,8 @@
         "network": "Impossible de joindre le service d’IA ; réessayez plus tard",
         "refused": "Le service d’IA a refusé cette requête",
         "other": "L’IA n’a pas pu corriger le problème cette fois-ci"
-      }
+      },
+      "otherPage": "Cette réparation a été lancée dans un autre navigateur. Confirmez-la là-bas, ou arrêtez-la puis relancez."
     },
     "inputs": {
       "title": "Entrées capturées",
