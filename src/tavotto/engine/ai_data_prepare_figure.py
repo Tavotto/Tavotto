@@ -366,6 +366,16 @@ def _build(
     if problems:
         raise TaskError("recipe_invalid", problems[0].code)
     pl = task.place_v2(root, sel.folder_rel, table_rel, module_name, data_exists=plan is None)
+    if (
+        plan is not None
+        and plan.runtime is not None
+        and (
+            os.path.realpath(plan.figures_dir) != os.path.realpath(pl.figures_dir)
+            or plan.runtime[0] != module_name
+        )
+    ):
+        # 整理脚本 import 的读表模块由出图提交那份公共模块一并落下（同一目录、同一版本）；对不上就不落盘（ADR 0249 第 2 期）
+        raise dp.PrepareError("prepare_candidate_changed", 409)
     rendered = tpl.render_recipe_script(
         entry,
         recipe,

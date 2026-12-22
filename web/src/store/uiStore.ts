@@ -513,7 +513,7 @@ interface UiState extends Persisted {
   setRightPinned: (v: boolean) => void
   /** 点图标轨道：同一项再点一次关抽屉，否则换页并打开 */
   railClick: (tab: LeftTab) => void
-  /** 选中对象时的自动路由：素材抽屉让位、右栏进属性；停在助手时不抢 */
+  /** 选中对象时的自动路由：素材抽屉让位、右栏进属性；正在看时间线时页签不动 */
   autoShowProperties: (opts?: { holdAssets?: boolean }) => void
   /**
    * 助手对话里点了「创建可编辑图」（ADR 0236 §三，用户 2026-12-09「从对话里新建图之后，右边面板留在助手页」）：
@@ -777,22 +777,25 @@ export const useUiStore = create<UiState>((set, get) => ({
   autoShowProperties: (opts) => {
     const s = get()
     if (s.rightOpen && s.rightTab === 'assistant' && performance.now() < assistantHoldUntil) return
-    // 话打到一半去点图上的东西（多半是为了看清要改哪个）：留在助手页。抽屉让位照旧
-    const keepAssistant = s.rightOpen && s.rightTab === 'assistant' && s.assistantDraft
+    // 两种情形选中对象不切走页签，其余一律回属性页（右栏收着时也照旧开属性页）：
+    // - 正在看时间线：它是整份排版的东西，不随选中对象变（2026-12-22 用户：在几张图之间切换时总被带回属性页）；
+    // - 助手输入框里有没发出的话：去点图多半是为了看清要改哪个。抽屉让位照旧
+    const stay = s.rightOpen && (s.rightTab === 'timeline' || (s.rightTab === 'assistant' && s.assistantDraft))
+    const rightTab: RightTab = stay ? s.rightTab : 'properties'
     // 指针还在素材抽屉里（正从里面连着加图 / 拖图）：抽屉不收。互斥断点上开右栏本身就会收左栏，
     // 所以那里整个推迟；宽屏只是不让位。指针离开抽屉后调用方再不带 holdAssets 调一次
     if (opts?.holdAssets && s.leftOpen && s.leftTab === 'assets') {
       if (exclusive(s)) return
-      set({ rightOpen: true, rightTab: keepAssistant ? 'assistant' : 'properties' })
+      set({ rightOpen: true, rightTab })
       prefOpen.right = true
       persist(get())
       return
     }
-    // 选中对象时回到属性页（输入框里有草稿时除外，见上）：属性属于「当前选中的对象」，助手属于独立
+    // 除上面两种情形外，选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
     // 工作流——用户点了一个对象却对着助手页，是上下文错位（重构前的
     // 「停在助手时不抢」正是这么表现的）。助手会话状态在 aiStore 里，
     // 切走不丢，运行中在助手入口上有状态点。
-    const patch: Partial<UiState> = { rightOpen: true, rightTab: keepAssistant ? 'assistant' : 'properties' }
+    const patch: Partial<UiState> = { rightOpen: true, rightTab }
     // 素材抽屉是「进去挑一次」的模式；未钉住就让位给属性。判据只求值一次，
     // 下面写偏好时直接复用——写两遍的话两份迟早分叉，而分叉的表现是
     // 「关掉的抽屉过一会儿自己回来了」。
