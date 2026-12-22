@@ -13,7 +13,7 @@ import { Markdown } from '@/components/ai/Markdown'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
-import { ICON_SIZE } from '@/components/ui/Icon'
+import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
@@ -219,7 +219,13 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
             const pt = point(c.gid)
             return (
               <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} tabIndex={pt ? 0 : undefined} {...pt}>
-                {st ? <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} /> : <span className="size-4 shrink-0" />}
+                {st ? (
+                  <IconSlot className="text-sm">
+                    <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+                  </IconSlot>
+                ) : (
+                  <span className="size-4 shrink-0" />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
                     <span className="type-body text-ink">{c.label}</span>

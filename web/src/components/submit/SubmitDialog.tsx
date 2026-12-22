@@ -15,7 +15,7 @@ import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { EdgeProgress } from '@/components/ui/EdgeProgress'
 import { Spinner } from '@/components/ui/Spinner'
 import { Tip } from '@/components/ui/Tooltip'
-import { ICON_SIZE } from '@/components/ui/Icon'
+import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import {
   ArrowLeft,
   BookOpen,
@@ -336,9 +336,9 @@ function ReqRow({
   const strength = rowStrength(r)
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
-      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+      <IconSlot className="w-4 text-sm">
         <StateMark r={r} done={done} />
-      </span>
+      </IconSlot>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 whitespace-nowrap text-sm font-medium text-ink">{rowName(r)}</span>

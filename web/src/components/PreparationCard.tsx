@@ -2062,7 +2062,9 @@ function WorkdirChoice({
               selected && 'shadow-[inset_0_0_0_1.5px_var(--color-sel)]',
             )}
           >
-            <Radio name="prep-workdir" className="mt-0.5" checked={selected} onChange={() => onChoose(opt.mode)} />
+            <IconSlot>
+              <Radio name="prep-workdir" checked={selected} onChange={() => onChoose(opt.mode)} />
+            </IconSlot>
             <span className="min-w-0 flex-1">
               <span className="block font-medium text-ink">
                 {pt(WORKDIR_LABEL[opt.mode])}

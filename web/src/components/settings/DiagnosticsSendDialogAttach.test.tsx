@@ -176,7 +176,7 @@ describe('带表上下文：两项默认不勾，勾选才进请求', () => {
     expect(keys).toEqual(['source', 'crash_reports', 'corrupt_sessions', 'prepare_log', 'data_files'])
     expect(box('prepare_log')!.checked).toBe(false)
     expect(box('data_files')!.checked).toBe(false)
-    const label = (k: string) => box(k)!.closest('label')!.querySelector('span span')!.textContent
+    const label = (k: string) => box(k)!.closest('label')!.querySelector('span.flex-col > span')!.textContent
     expect(label('prepare_log')).toBe('与 AI 的对话和整理脚本')
     expect(label('data_files')).toBe('数据文件')
   })

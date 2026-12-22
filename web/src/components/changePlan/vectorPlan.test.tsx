@@ -241,7 +241,7 @@ it('出卡：一句话说清改了几个对象、另有几条没改；清单逐�
   act(() => useChangePlanStore.getState().openDialog(key))
   const rows = qa('[data-change-group]')
   // 按对象分组、翻成界面语言：对象叫法 = 类型 +「名字」，字段叫属性面板的名字，数值带单位，不出现 id 与内部键名，也不是后端的复述原文
-  expect(rows.map((r) => r.querySelector('span.text-sm')!.textContent)).toEqual(['箭头', '文字「标题」', '删除形状'])
+  expect(rows.map((r) => r.querySelector('span.flex-col > span.text-sm')!.textContent)).toEqual(['箭头', '文字「标题」', '删除形状'])
   const lines = (i: number) => [...rows[i].querySelectorAll('[data-change-line]')].map((l) => l.textContent)
   expect(lines(1)).toEqual(['字号8 pt→12 pt'])
     expect(lines(0)).toContain('线宽0.5 pt→0.75 pt')
