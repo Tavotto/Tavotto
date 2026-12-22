@@ -155,3 +155,5 @@
 第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
 
 第 11 期第二步（2026-12-22）：`tavotto_feedback` 发文字反馈。只认服务端发起的确认框，拿不到用户本人的同意就不发（`engine/agentsend`）。
+
+第 11 期第三步（2026-12-22）：同一个工具的 `kind=diagnostics` 发严格脱敏的诊断包（绝不带 `detail-*`、附件、脚本、数据），确认方式相同。

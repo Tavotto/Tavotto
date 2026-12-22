@@ -200,17 +200,30 @@ def _feedback_tool() -> dict:
         "name": "tavotto_feedback",
         "title": "给作者发反馈",
         "description": (
-            "用户要把意见或问题告诉 Tavotto 作者时用。调用后 Tavotto 弹框请用户本人过目，"
-            "同意才发送；不支持确认框就回草稿。body 写用户的意思，不要抄用户的数据、脚本或文件内容。"
+            "用户要向 Tavotto 作者提意见或发诊断包时用。调用后弹框请用户本人过目，同意才发送，"
+            "否则回草稿或本机包位置。诊断包只发严格脱敏的。body 写用户的意思，不要抄用户的数据、脚本或文件内容。"
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "body": {"type": "string", "description": "正文，至多 2000 字，原样展示并发送"},
+                "kind": {
+                    "type": "string",
+                    "enum": ["message", "diagnostics"],
+                    "description": "默认 message 文字反馈；diagnostics 发诊断包",
+                },
+                "body": {
+                    "type": "string",
+                    "description": "正文（至多 2000 字）或诊断包附言（至多 1000 字），原样展示并发送",
+                },
                 "subject": {"type": "string"},
                 "reply_email": {"type": "string", "description": "用户自己给的回复邮箱，别猜"},
+                "category": {
+                    "type": "string",
+                    "enum": list(bridge.DIAGNOSTICS_CATEGORIES),
+                    "description": "诊断包的问题类别",
+                },
+                "project_path": {"type": "string", "description": "诊断哪个项目（目录）"},
             },
-            "required": ["body"],
         },
     }
 
@@ -225,20 +238,35 @@ _FEEDBACK_REASONS = {
     "timeout": "确认框没有得到回应。",
     "host_error": "宿主没能显示确认框。",
     "auto_answered": "是宿主替用户作的答，不算用户同意。",
-    "disabled": "这台机器上关掉了「联系作者」。",
+    "disabled": "这台机器上关掉了这项发送功能。",
+    "too_large": "诊断包超过了可发送的大小。",
+    "not_strict": "包里出现了严格脱敏名单之外的内容。",
+    "bundle_changed": "本机的包和刚建好时不一样了。",
+    "send_in_progress": "上一份诊断包还在发送中。",
 }
 
 
 def _feedback_lines(out: dict) -> list[str]:
+    bundle = out["kind"] == "diagnostics"
     if out["sent"]:
         ident = f"，编号 {out['id']}" if out.get("id") else ""
+        if bundle:
+            return [f"诊断包已发送{ident}。本机副本：{out['path']}"]
         return [f"已发送{ident}。回复会出现在 Tavotto 应用的「我的来信」。"]
     if out["reason"] == "sending":
-        return ["已确认，还在发送中；不要再发一次。结果看 Tavotto 应用的「我的来信」。"]
+        return ["已确认，还在发送中；不要再发一次。"]
+    if out["reason"] == "unknown":
+        return ["可能已经送达，但没收到回应；不要再发一次。"]
     if out["reason"] == "send_failed":
         head = f"发送没有成功（{out.get('code')}）。"
     else:
-        head = "没有发送：" + _FEEDBACK_REASONS[out["reason"]]
+        head = "没有发送：" + _FEEDBACK_REASONS.get(out["reason"], out["reason"])
+    if bundle:
+        return [
+            head,
+            f"本机诊断包：{out['path']}（{out['size']} 字节，sha256 {out['sha256']}）。"
+            "需要的话请用户在 Tavotto 应用里发。",
+        ]
     lines = [head, "需要的话请用户在 Tavotto 应用的「联系作者」里发。草稿："]
     if out.get("subject"):
         lines.append(f"主题：{out['subject']}")
@@ -5898,7 +5926,9 @@ class Server:
             return _feedback_result(out)
         outcome = bridge.outbound_send(pending)
         out["sent"] = outcome["state"] == "sent"
-        out["reason"] = {"sent": None, "failed": "send_failed"}.get(outcome["state"], "sending")
+        out["reason"] = {"sent": None, "failed": "send_failed", "unknown": "unknown"}.get(
+            outcome["state"], "sending"
+        )
         for key in ("id", "code"):
             if outcome.get(key):
                 out[key] = outcome[key]

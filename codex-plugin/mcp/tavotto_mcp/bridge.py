@@ -10175,6 +10175,17 @@ PROJECT_MODES = ("overview", "package")
 
 
 DIAGNOSTICS_MODES = ("summary", "bundle")
+#: `tavotto_feedback` 发诊断包的问题类别；与 `engine/diagsend.CATEGORIES` 同一个闭集（用例钉住）
+DIAGNOSTICS_CATEGORIES = (
+    "render_failure",
+    "export_failure",
+    "environment",
+    "editing",
+    "install_update",
+    "performance",
+    "crash",
+    "other",
+)
 #: 摘要回给宿主的字数上限；整份在诊断包的 report.json 里
 DIAGNOSTICS_SUMMARY_MAX = 12000
 
@@ -10182,6 +10193,17 @@ DIAGNOSTICS_SUMMARY_MAX = 12000
 def diagnostics_export_available() -> bool:
     """引擎有严格诊断报告的组装服务（`diagreport`）；旧引擎没有时 `tavotto_health` 不出现那两个参数。"""
     return _optional_engine("diagreport") is not None
+
+
+def _diagnostics_root(project_path: object) -> str | None:
+    if project_path:
+        root = check_scope(project_path)
+        if not os.path.isdir(root):
+            raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
+        return root
+    # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
+    opened = {s.project for s in _SESSIONS.values()}
+    return next(iter(opened)) if len(opened) == 1 else None
 
 
 def diagnostics_export(mode: object, project_path: object = None) -> dict:
@@ -10196,14 +10218,7 @@ def diagnostics_export(mode: object, project_path: object = None) -> dict:
         raise BridgeError("diagnostics 只能是 summary / bundle。", code="bad_arguments")
     if project_path is not None and (not isinstance(project_path, str) or not project_path):
         raise BridgeError("project_path 是项目目录。", code="bad_arguments")
-    if project_path:
-        root = check_scope(project_path)
-        if not os.path.isdir(root):
-            raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
-    else:
-        # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
-        opened = {s.project for s in _SESSIONS.values()}
-        root = next(iter(opened)) if len(opened) == 1 else None
+    root = _diagnostics_root(project_path)
     pid = project_id(root) if root else None
     out: dict = {"mode": mode, "project_included": root is not None, "sent": False}
     if mode == "summary":
@@ -10246,18 +10261,69 @@ def feedback_prepare(args: dict) -> dict:
     """冻结一份待确认的反馈（零网络）。回给宿主的是草稿，状态固定为没有发送。"""
     mod = _outbound_engine()
     _PENDING_OUTBOUND.clear()
+    kind = args.get("kind") or "message"
+    if kind == "diagnostics":
+        return _bundle_prepare(mod, args)
+    if kind != "message":
+        raise BridgeError("kind 只能是 message / diagnostics。", code="bad_arguments")
     try:
         out = mod.prepare_message(args.get("body"), args.get("subject"), args.get("reply_email"))
     except mod.SendRefused as exc:
         if exc.code == "send_disabled":
-            return {"sent": False, "reason": "disabled", "body": args.get("body") or ""}
+            return {
+                "kind": kind,
+                "sent": False,
+                "reason": "disabled",
+                "body": args.get("body") or "",
+            }
         raise BridgeError(
             f"反馈没能备好（{exc.code}）：body 必填、至多 {mod.BODY_MAX} 字，subject 至多 "
             f"{mod.SUBJECT_MAX} 字，reply_email 要是完整地址。",
             code="bad_arguments",
         ) from exc
     _PENDING_OUTBOUND.append(out)
-    return {"sent": False, "reason": "not_confirmed", "subject": out.subject, "body": out.text}
+    return {
+        "kind": kind,
+        "sent": False,
+        "reason": "not_confirmed",
+        "subject": out.subject,
+        "body": out.text,
+    }
+
+
+def _bundle_prepare(mod, args: dict) -> dict:
+    project_path = args.get("project_path")
+    if project_path is not None and (not isinstance(project_path, str) or not project_path):
+        raise BridgeError("project_path 是项目目录。", code="bad_arguments")
+    root = _diagnostics_root(project_path)
+    try:
+        out, blocked = mod.prepare_diagnostics(
+            root,
+            project_id(root) if root else None,
+            category=args.get("category"),
+            note=args.get("body"),
+        )
+    except mod.SendRefused as exc:
+        raise BridgeError(
+            f"诊断包没能备好（{exc.code}）：body 是附言、可省、至多 1000 字；category 用说明里列的值。",
+            code="bad_arguments",
+        ) from exc
+    except OSError as exc:
+        raise BridgeError(
+            "诊断包没能写进 Tavotto 的数据目录（磁盘或权限问题）。",
+            code="diagnostics_write_failed",
+        ) from exc
+    if not blocked:
+        _PENDING_OUTBOUND.append(out)
+    return {
+        "kind": "diagnostics",
+        "sent": False,
+        "reason": blocked or "not_confirmed",
+        "body": out.text,
+        "path": out.path,
+        "size": out.size,
+        "sha256": out.sha256,
+    }
 
 
 def take_pending_outbound():

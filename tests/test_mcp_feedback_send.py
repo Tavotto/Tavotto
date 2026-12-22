@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import queue
+import zipfile
+from pathlib import Path
 
 import pytest
 
-from tavotto.engine import agentsend, contactsend, diagsend
+from tavotto.engine import agentsend, contactsend, diagnostics, diagsend
 from test_mcp_server import _body, _clean_sessions, server  # noqa: F401
 
 NAME = "tavotto_feedback"
@@ -155,7 +158,7 @@ def test_each_call_asks_again_with_its_own_text(sent, person):
 def test_nothing_is_sent_without_the_users_yes(sent, person, answer, reason):
     out = _body(_call(_host(lambda p: answer), NAME, {"body": BODY}))["feedback"]
     assert sent == []
-    assert out == {"sent": False, "reason": reason, "subject": "", "body": BODY}
+    assert out == {"kind": "message", "sent": False, "reason": reason, "subject": "", "body": BODY}
 
 
 def test_instant_accept_is_the_host_not_the_user(sent, monkeypatch):
@@ -198,3 +201,165 @@ def test_too_long_body_is_refused_before_any_box(sent):
     asked: list = []
     reply = _call(_host(asked.append), NAME, {"body": "a" * (agentsend.BODY_MAX + 1)})
     assert reply["isError"] and asked == [] and sent == []
+
+
+# ------------------------------- 诊断包 -------------------------------------
+CANARY = "CANARY_7f3a_cell_value"
+
+
+@pytest.fixture
+def bundle_send(sent, monkeypatch, tmp_path):
+    """诊断包那条链路：`prepare` 是真的（零网络），`start` 记下将上传的字节。"""
+    monkeypatch.delenv("TAVOTTO_NO_DIAG_UPLOAD", raising=False)
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    diagsend.reset_for_tests()
+    started: list = []
+
+    def fake_start(pid, **kw):
+        data = diagsend.bundle_bytes(pid, scope=kw["scope"])
+        started.append({**kw, "bytes": data})
+        return {"state": "done", "report_id": "TVD-TEST"}
+
+    monkeypatch.setattr(diagsend, "start", fake_start)
+    monkeypatch.setattr(diagsend, "status", lambda *a, **kw: {"state": "done"})
+    yield started
+    diagsend.reset_for_tests()
+
+
+def _project(tmp_path: Path) -> Path:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "fig_secret.py").write_text(f"print('{CANARY}')\n", encoding="utf-8")
+    (root / "raw.csv").write_text(f"a\n{CANARY}\n", encoding="utf-8")
+    return root
+
+
+def _diag_args(root: Path, **extra) -> dict:
+    return {"kind": "diagnostics", "project_path": str(root), **extra}
+
+
+def test_bundle_sent_is_the_bytes_the_box_described(bundle_send, person, tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))
+    shown: list[str] = []
+
+    def answer(params):
+        shown.append(params["message"])
+        # 框开着时本机文件被人改了：发的仍是框里那一份
+        for f in (tmp_path / "data" / "diagnostics").iterdir():
+            f.write_bytes(b"tampered")
+        return _accept(params)
+
+    out = _body(_call(_host(answer), NAME, _diag_args(root, body="导出失败了")))["feedback"]
+    assert out["sent"] is True and out["id"] == "TVD-TEST"
+    (call,) = bundle_send
+    assert hashlib.sha256(call["bytes"]).hexdigest() == out["sha256"]
+    assert call["confirmed"] is True and call["reply"] is False and call["summary"] is False
+    assert call["note"] == "导出失败了" and shown[0].endswith("导出失败了")
+    for fact in (out["sha256"], str(out["size"]), "30 天", "严格脱敏", "report.json", "tavotto.cn"):
+        assert fact in shown[0]
+    import io
+
+    with zipfile.ZipFile(io.BytesIO(call["bytes"])) as z:
+        assert set(z.namelist()) <= set(agentsend.STRICT_ENTRIES)
+        assert all(f"- {name}（" in shown[0] for name in z.namelist())
+        assert all(CANARY.encode() not in z.read(name) for name in z.namelist())
+
+
+def test_rebuilt_bundle_asks_again(bundle_send, person, tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))
+    shown: list[str] = []
+
+    def answer(params):
+        shown.append(params["message"])
+        return _accept(params) if len(shown) == 1 else {"action": "decline"}
+
+    host = _host(answer)
+    _call(host, NAME, _diag_args(root))
+    second = _body(_call(host, NAME, _diag_args(root)))["feedback"]
+    assert len(shown) == 2 and second["sent"] is False and len(bundle_send) == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "elicitation", "reason"),
+    [
+        ({"action": "decline"}, True, "declined"),
+        ({"action": "cancel"}, True, "cancelled"),
+        ({"action": "accept", "content": {"send": False}}, True, "unchecked"),
+        (
+            {
+                "action": "accept",
+                "content": {"send": True},
+                "_meta": {"approvals_reviewer": "auto_review"},
+            },
+            True,
+            "auto_answered",
+        ),
+        ({"action": "accept", "content": {"send": True}}, False, "no_confirmation_box"),
+        (None, True, "timeout"),
+    ],
+)
+def test_bundle_is_not_sent_without_the_users_yes(
+    bundle_send, sent, person, tmp_path, monkeypatch, answer, elicitation, reason
+):
+    import tavotto_mcp.server as server
+
+    root = _project(tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))
+    monkeypatch.setattr(server, "ELICITATION_REQUEST_TIMEOUT_S", 0.05)
+    reply = _call(_host(lambda p: answer, elicitation=elicitation), NAME, _diag_args(root))
+    out = _body(reply)["feedback"]
+    assert bundle_send == [] and sent == []
+    assert out["reason"] == reason and Path(out["path"]).is_file()
+    assert out["path"] in reply["content"][0]["text"]
+
+
+def test_an_entry_outside_the_strict_list_is_never_sent(bundle_send, person, tmp_path, monkeypatch):
+    real = diagnostics.build_bundle
+
+    def with_detail(**kw):
+        import io
+
+        buf = io.BytesIO(real(**kw))
+        with zipfile.ZipFile(buf, "a") as z:
+            z.writestr("detail-worker-log.txt", CANARY)
+        return buf.getvalue()
+
+    monkeypatch.setattr(diagnostics, "build_bundle", with_detail)
+    asked: list = []
+    out = _body(_call(_host(asked.append), NAME, {"kind": "diagnostics"}))["feedback"]
+    assert out["reason"] == "not_strict" and asked == [] and bundle_send == []
+
+
+def test_plugin_categories_match_the_engine():
+    from tavotto_mcp import bridge
+
+    assert bridge.DIAGNOSTICS_CATEGORIES == diagsend.CATEGORIES
+
+
+def test_start_can_be_told_to_attach_no_error_summary(monkeypatch, tmp_path):
+    """插件那条路不带确认框里没展示的摘要：`summary=False` 时连构建都不做。"""
+    from tavotto.engine import diagsummary
+
+    monkeypatch.delenv("TAVOTTO_NO_DIAG_UPLOAD", raising=False)
+    monkeypatch.setattr(diagsend, "_run", lambda *a: None)
+    built: list = []
+    monkeypatch.setattr(diagsummary, "build", lambda scope: built.append(scope))
+    diagsend.reset_for_tests()
+    try:
+        for summary, expected in ((False, []), (True, ["s"])):
+            held = diagsend.prepare(diagnostics.build_bundle(), scope="s")
+            diagsend.start(
+                held["id"],
+                confirmed=True,
+                category="other",
+                note="",
+                scope="s",
+                reply=False,
+                summary=summary,
+            )
+            assert built == expected
+            diagsend.reset_for_tests()
+    finally:
+        diagsend.reset_for_tests()

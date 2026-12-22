@@ -295,7 +295,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 看护用例：`tests/test_mcp_diagnostics_export.py`。
 
 - **组装同一份**：桌面端点与插件都经 `engine/diagreport`（放哪些事实）+ `diagnostics`（脱敏与 ZIP）。
-- **插件只出严格导出那一份**：`summary`（同「复制诊断」的纯文本）/ `bundle`（同「导出诊断包」）。**绝不调 `diagdetail`、不走 `diagsend`**——
+- **插件只出严格导出那一份**：`summary`（同「复制诊断」的纯文本）/ `bundle`（同「导出诊断包」）。**绝不调 `diagdetail`；`summary` / `bundle` 不走 `diagsend`**——
   发送包的日志尾巴带脚本打印内容与单元格值，交给助手就是把用户数据交给模型。不起编码 Agent 的 CLI 探测（`ai_probe: skipped`），不联网、不发送。
 - **包只进数据目录** `diagnostics/`（独占创建、不覆盖）；回包只有位置、条目名与大小、sha256，不放文件内容。
 - **插件那份比桌面少**：没有前端状态与交互轨迹；缺依赖现场、任务快照这类进程内记录只有 MCP 进程自己的；备份 / 排版目录字段不出
@@ -310,6 +310,9 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   参数里没有任何一项能代替确认。弹不出框、超时、取消、拒绝、没勾选、宿主代答（含代答的「同意」）一律不发，回草稿。
 - **框里展示的就是发出去的**：先限长、清掉看不见的字符、脱敏，冻成一个对象，框与发送都只读它；正文放在框的最后。
   每次调用重新冻结、重新弹框，没有可复用的确认令牌。
+- **诊断包只发严格导出那一份**（`kind="diagnostics"`）：条目按 `agentsend.STRICT_ENTRIES` 白名单核，名单外一个都不发（给
+  `build_bundle` 加新条目要同时决定插件能不能带，否则插件这条路停发）。框里列条目、大小、sha256，字节在弹框前就交给
+  `diagsend.prepare` 持有，之后改本机文件不影响发出的内容；`reply=False`、`summary=False`（框里没展示的一个都不带）。
 - 期刊线索、审阅链接、回复审阅三个工具仍是各自原来的确认方式（不弹框），**不要**在文档里写成「所有外发都经确认框」。
 
 ## 任务绑定诊断（T04，`engine/taskdiag.py`、`GET /api/diagnostics/task`、bundle schema 5）
