@@ -3739,11 +3739,31 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(confirmReport())
       expect(panel().dataset.prepState).toBe('file_ops_confirm')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个脚本需要真正把文件写到磁盘上，才能运行完成')
+      // 主句点名这张图（图名取自报告目标或脚本主干；长名字中间省略）
+      expect(line).toMatch(/^\S+ 需要在当前项目文件夹中保存文件，才能继续生成$/)
       expect(line + (primary()?.textContent ?? '')).not.toMatch(/safe|native|沙盒|执行器|安全运行|原样运行/i)
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('允许并运行')
       expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+    })
+
+    it('详情里不外露内部来源：没有「不是桌面窗口发起的，没有换」，默认的临时目录也不单列一行（n4）', async () => {
+      await mount()
+      await openWith(confirmReport())
+      await toggleDetails()
+      expect(details()?.querySelector('[data-prep-history]')).toBeNull()
+      expect(details()?.textContent ?? '').not.toMatch(/桌面窗口|沙盒/)
+    })
+
+    it('主句点名这张图；长名字中间省略、保头保尾（n4）', async () => {
+      await mount()
+      const r = confirmReport()
+      r.target = { ...r.target, kind: 'script', script: 'analysis/a_very_long_decay_fit_with_cache_figure_name.py', stem: null } as typeof r.target
+      await openWith(r)
+      const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
+      expect(line).toContain('…')
+      expect(line.startsWith('a_very')).toBe(true)
+      expect(line).toContain('需要在当前项目文件夹中保存文件，才能继续生成')
     })
 
     it('点一次：认领报告里的 confirm_native_run，并原样回显它带的一次性 token', async () => {
@@ -3763,7 +3783,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(confirmReport())
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('This script needs to really write files to disk to finish')
+      expect(line).toMatch(/^\S+ needs to save files in the current project folder to continue generating$/)
       expect(primary()?.textContent).toBe('Allow and run')
       expect(line + primary()?.textContent).not.toMatch(/[一-鿿]/)
     })
