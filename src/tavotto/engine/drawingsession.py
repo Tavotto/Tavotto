@@ -19,6 +19,7 @@ from __future__ import annotations
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 ROUNDS_MAX = 6  # 每幅图最多几轮方案（含失败的）
@@ -479,3 +480,99 @@ def reference_view(key: Key) -> dict | None:
         if led is None or not led.reference:
             return None
         return _reference_view(led)
+
+
+# ---------------------------------------------------------------- 出方案之前的闸与「交付最好的一版」（插件与内置助手同一份）
+
+
+def gate(
+    key: Key, tool: str, payload: object, *, best: Callable[[], dict | None] | None = None
+) -> bool:
+    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
+    其它情况抛 `BudgetExhausted`，`payload` 已补好最佳版本 / 被拒类型。"""
+    try:
+        refuse(key, "rounds")
+        return False
+    except BudgetExhausted:
+        pass
+    bad = take_fallback(key, tool, payload)
+    if bad == []:
+        return True
+    try:
+        refuse(key, "rounds")
+    except BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        bv = None
+        if best is not None and not exc.status["written"]:
+            try:
+                bv = best()
+            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
+                bv = None
+        if bv is not None:
+            pl["best_version"] = bv
+            pl["next_step"] = best_next_step(bv)
+            pl["drawing"] = status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
+        elif not exc.status["written"] and not status(key)["fallback_left"]:
+            pl["next_step"] = best_next_step(None)  # 退路名额也没了：什么都不要写
+        if bad:
+            pl["fallback_rejected"] = bad
+            pl["reason"] += (
+                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
+            )
+        exc.payload = pl
+        raise
+    return False
+
+
+def best_version(
+    key: Key,
+    tool: str,
+    *,
+    current_revision: Callable[[], str] | None,
+    propose: Callable[[str, list], dict],
+    apply_tool: dict,
+) -> dict | None:
+    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
+    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
+    返回的都是**能直接交给调用方写入工具的**输入 + 摘要，写入仍由 apply 重算、重核。`apply_tool` = `{工具种类: 写入工具名, "field": {…}}`。"""
+    cand = pick_best(key)
+    if cand is not None and current_revision is not None:
+        if current_revision() != cand["base_revision"]:
+            drop_candidates(
+                key
+            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
+            cand = None
+    if cand is not None:
+        return {
+            "source": "candidate",
+            "round": cand["round"],
+            "verified": cand["verified"],
+            "apply_tool": apply_tool[cand["tool"]],
+            apply_tool["field"][cand["tool"]]: cand["payload"],
+            "base_revision": cand["base_revision"],
+            "echo_digest": cand["echo_digest"],
+            "echo": cand["echo"],
+            "note_draft": note_draft(cand["verified"], cand["echo"]),
+        }
+    for att in reversed(last_attempts(key)):
+        simp = simplify(att["tool"], att["payload"])
+        if simp is None:
+            continue
+        plan = propose(att["tool"], simp)
+        if not plan.get("ok") or not plan.get("echo_digest"):
+            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
+        if take_fallback(key, att["tool"], simp) != []:
+            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
+        return {
+            "source": "simplified",
+            "verified": not plan.get("unverified"),
+            "apply_tool": apply_tool[att["tool"]],
+            apply_tool["field"][att["tool"]]: simp,
+            "base_revision": plan["base_revision"],
+            "echo_digest": plan["echo_digest"],
+            "echo": list(plan.get("echo") or [])[:12],
+            "note_draft": note_draft(False, []).replace(
+                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
+            ),
+        }
+    return None

@@ -7421,6 +7421,10 @@ LAYOUT_PANEL_UNAVAILABLE = (
 
 def layout_annotate_available() -> bool:
     la = _optional_engine("layoutannotate")
+    ds = _optional_engine("drawingsession")
+    # 有绘图账本但没有 `gate` 的引擎：额度闸无处可调，不能不计数地写——按「还不能」处理（升级引擎即可）
+    if ds is not None and hasattr(ds, "refuse") and not hasattr(ds, "gate"):
+        return False
     return la is not None and all(
         hasattr(la, n)
         for n in ("read_scene", "propose", "commit", "undo", "preview", "panel_script")
@@ -7535,6 +7539,12 @@ def _drawing_key(project: str, layout: str, canvas_id: str | None):
     return ds, ds.key_of(project, layout, canvas_id)
 
 
+def _drawing_error(exc) -> BridgeError:
+    """账本的 `BudgetExhausted` → 带结构化回包的 `BridgeError`。"""
+    pl = dict(exc.payload)
+    return BridgeError(f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl)
+
+
 def _drawing_refuse(ds, key, kind: str) -> None:
     """额度用完：抛带结构化回包的 `BridgeError`（code = drawing_budget_exhausted，含原因 / 下一步 / 剩余额度）。"""
     if ds is None:
@@ -7542,100 +7552,31 @@ def _drawing_refuse(ds, key, kind: str) -> None:
     try:
         ds.refuse(key, kind)
     except ds.BudgetExhausted as exc:
-        pl = dict(exc.payload)
-        raise BridgeError(
-            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
-        ) from exc
+        raise _drawing_error(exc) from exc
 
 
 def _drawing_gate(ds, key, tool: str, payload, *, best=None) -> bool:
-    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
-    其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
+    """出方案之前的额度闸；判据在引擎 `drawingsession.gate`。"""
     if ds is None:
         return False
     try:
-        ds.refuse(key, "rounds")
-        return False
-    except ds.BudgetExhausted:
-        pass
-    bad = ds.take_fallback(key, tool, payload)
-    if bad == []:
-        return True
-    try:
-        ds.refuse(key, "rounds")
+        return ds.gate(key, tool, payload, best=best)
     except ds.BudgetExhausted as exc:
-        pl = dict(exc.payload)
-        bv = None
-        if best is not None and not exc.status["written"]:
-            try:
-                bv = best()
-            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
-                bv = None
-        if bv is not None:
-            pl["best_version"] = bv
-            pl["next_step"] = ds.best_next_step(bv)
-            pl["drawing"] = ds.status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
-        elif not exc.status["written"] and not ds.status(key)["fallback_left"]:
-            pl["next_step"] = ds.best_next_step(None)  # 退路名额也没了：什么都不要写
-        if bad:
-            pl["fallback_rejected"] = bad
-            pl["reason"] += (
-                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
-            )
-        raise BridgeError(
-            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
-        ) from exc
-    return False
+        raise _drawing_error(exc) from exc
 
 
 def _best_version(
     ds, dkey, tool: str, project, layout: str, canvas_id, *, propose, apply_tool: dict
 ) -> dict | None:
-    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
-    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
-    返回的都是**能直接交给现有 apply 工具的**输入 + 摘要，写入仍由 apply 重算、重核。"""
+    """方案轮数用完时的「交付最好的一版」；判据在引擎 `drawingsession.best_version`。"""
     la = _optional_engine("layoutannotate")
-    cand = ds.pick_best(dkey)
-    if cand is not None and la is not None:
-        if la.open_layout(project, layout).revision != cand["base_revision"]:
-            ds.drop_candidates(
-                dkey
-            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
-            cand = None
-    if cand is not None:
-        return {
-            "source": "candidate",
-            "round": cand["round"],
-            "verified": cand["verified"],
-            "apply_tool": apply_tool[cand["tool"]],
-            apply_tool["field"][cand["tool"]]: cand["payload"],
-            "base_revision": cand["base_revision"],
-            "echo_digest": cand["echo_digest"],
-            "echo": cand["echo"],
-            "note_draft": ds.note_draft(cand["verified"], cand["echo"]),
-        }
-    for att in reversed(ds.last_attempts(dkey)):
-        simp = ds.simplify(att["tool"], att["payload"])
-        if simp is None:
-            continue
-        plan = propose(att["tool"], simp)
-        if not plan.get("ok") or not plan.get("echo_digest"):
-            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
-        if ds.take_fallback(dkey, att["tool"], simp) != []:
-            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
-        return {
-            "source": "simplified",
-            "verified": not plan.get("unverified"),
-            "apply_tool": apply_tool[att["tool"]],
-            apply_tool["field"][att["tool"]]: simp,
-            "base_revision": plan["base_revision"],
-            "echo_digest": plan["echo_digest"],
-            "echo": list(plan.get("echo") or [])[:12],
-            "note_draft": ds.note_draft(False, []).replace(
-                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
-            ),
-        }
-    return None
+    return ds.best_version(
+        dkey,
+        tool,
+        current_revision=None if la is None else (lambda: la.open_layout(project, layout).revision),
+        propose=propose,
+        apply_tool=apply_tool,
+    )
 
 
 _APPLY_TOOLS = {
