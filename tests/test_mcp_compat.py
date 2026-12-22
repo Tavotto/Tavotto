@@ -1260,3 +1260,21 @@ def test_posix_absolute_path_inside_the_root_is_unchanged(project):
         pytest.skip("POSIX 口径")
     assert _scope_code(project, ["--freq", "1", str(Path(project) / "out.csv")]) is None
     assert _scope_code(project, ["--freq", "1", "/etc/passwd"]) == "argv_path_out_of_scope"
+
+
+@pytest.mark.parametrize(
+    "module, name, available",
+    [
+        ("drawingsession", "gate", "layout_annotate_available"),
+        ("layoutexport", "preflight_report", "layout_export_available"),
+    ],
+)
+def test_an_engine_without_the_moved_functions_offers_no_tools_instead_of_skipping_checks(
+    monkeypatch, module, name, available
+):
+    """额度闸与整页预检回包搬进了引擎（ADR 0248 第 13 期）：旧引擎没有它们时这些工具不出现，而不是绕过闸继续写。"""
+    import importlib
+
+    assert getattr(bridge, available)() is True
+    monkeypatch.delattr(importlib.import_module(f"tavotto.engine.{module}"), name)
+    assert getattr(bridge, available)() is False

@@ -2567,3 +2567,16 @@ def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain, mo
     sid, _ = _edit_check_run(box)
     _wait(sid)
     assert "more_tools" not in _tool_names(server.bodies[0])
+
+
+def test_builtin_edit_task_offers_the_layout_group_only_with_an_app_layout_host(edit_check_chain):
+    """经真 runner + 假网关：应用注入了 `layout_host` 才列得出排版组；加载后下一轮的请求里有它的工具；终态收掉上下文。"""
+    box = edit_check_chain
+    load = _tool_turn("toolu_l", "more_tools", {"mode": "load", "group": "layout"})
+    server = box["serve"]([load, END_TURN])
+    box["hooks"]["layout_host"] = lambda: None
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert "layout_scene" not in _tool_names(server.bodies[0])
+    assert {"layout_scene", "layout_edit_apply"} <= _tool_names(server.bodies[1])
+    assert "od_context" not in ai_bridge.SESSIONS[sid], "终态要把上下文收掉"

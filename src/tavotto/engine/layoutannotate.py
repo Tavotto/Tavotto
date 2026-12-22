@@ -67,6 +67,19 @@ ERROR_CODES = (
 )
 
 
+#: 标注条目的写法说明（给模型看；插件与内置助手同一份）
+ITEMS_DOC = (
+    "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
+    "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"
+    "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
+    "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
+    "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
+    'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
+    "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
+    "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
+)
+
+
 class LayoutError(Exception):
     def __init__(self, code: str, **detail: object) -> None:
         assert code in ERROR_CODES, code

@@ -134,6 +134,12 @@ def _finish_session(
     """**终态字段的唯一写入点**：`SESSION_TERMINAL_FIELDS` 里的那一组同时落到内存会话和历史库，再置 `final`。
     `get()` 优先返回内存会话、重启后的合并路径整体以历史库为准——两边分叉（比如异常分支只把 error 写进历史库）会让对账拿到
     `final: true` 但没有 error 的快照，恢复后的失败提示就是空白的。清单只有一份：这里按它写、`get()` 按它读。"""
+    od_context = sess.pop("od_context", None)
+    if od_context is not None:
+        try:
+            od_context.close()
+        except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
+            LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -2270,16 +2276,22 @@ def _run(
 
         od_task = "convert_to_editable" if builtin_convert else "figure_edit"
         #: 按需取工具（ADR 0248 §三）：每个 runner 进程一份状态（修正轮重起 runner = 重新开始，runner 那边也是新的）
-        od_state: dict = {"session": agenttools_ondemand.Session(od_task)}
+        od_context = agenttools_ondemand.Context(
+            project=str(figures_dir),
+            open_layout_host=(task_hooks or {}).get("layout_host"),
+            writable=not plan_only,
+            vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+        )
+        od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
 
         def stdin_for(text: str) -> str | None:
             if not builtin:
                 return None
             if not builtin_ipc:
                 return text
-            od_state["session"] = agenttools_ondemand.Session(od_task)
+            od_state["session"] = agenttools_ondemand.Session(od_task, context=od_context)
             first: dict = {"prompt": text}
-            groups = agenttools_ondemand.blurbs_for(od_task)
+            groups = agenttools_ondemand.blurbs_for(od_task, od_context)
             if groups:  # 没有可取的组就不带这个字段：runner 不装 more_tools，默认工具说明不变
                 first["more_tools"] = groups
             return json.dumps(first) + "\n"
@@ -2388,6 +2400,7 @@ def _run(
                 from . import ai_tasks
 
                 task_run = ai_tasks.begin_registered(sid, envelope)
+                od_context.cancelled = task_run.cancel_event.is_set
                 if builtin_ipc:
                     # 内置执行器的 `check` 在 spawn 之后、消费它的输出期间就会跑校验（早于编排器的 `_render` 挂取消标记）：
                     # 会话的取消标记要在 spawn 前就挂到候选上，取消才会中止校验的 worker 与依赖安装
@@ -2421,6 +2434,8 @@ def _run(
             "snapshot": str(snap),
             "project": str(Path(figures_dir).resolve()),
             "proc": proc,
+            #: 按需取工具的上下文（量子图的临时 worker / 目录在它里面；`_finish_session` 收掉）
+            "od_context": od_context,
             #: 观察到进程（连同进程组）确实退出之后才置位；之前 `script_busy` 一律算忙
             "exited": threading.Event(),
             "started": time.time(),
@@ -3624,6 +3639,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "taf",
         "trace",
         "spend",
+        "od_context",
         "cli_runs",
         "cli_live",
     }

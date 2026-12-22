@@ -179,18 +179,95 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("reply_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
     _h("resolve_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
     # 排版
-    _h("layout_scene", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_plan", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_apply", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_undo", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_story", "layout", "observe", "_layout_story_tools", "layout_story"),
-    _h("layout_arrange_plan", "layout", "observe", "_layout_arrange_tools", "layout_arrange"),
-    _h("layout_arrange_apply", "layout", "tavotto", "_layout_arrange_tools", "layout_arrange"),
-    _h("layout_edit_plan", "layout", "observe", "_layout_edit_tools", "layout_edit"),
-    _h("layout_edit_apply", "layout", "tavotto", "_layout_edit_tools", "layout_edit"),
-    _h("layout_render", "layout", "observe", "_layout_render_tool", "layout_render"),
+    _h(
+        "layout_scene",
+        "layout",
+        "observe",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_scene",
+    ),
+    _h(
+        "layout_annotate_plan",
+        "layout",
+        "observe",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_plan",
+    ),
+    _h(
+        "layout_annotate_apply",
+        "layout",
+        "tavotto",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_apply",
+    ),
+    _h(
+        "layout_annotate_undo",
+        "layout",
+        "tavotto",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_undo",
+    ),
+    _h(
+        "layout_story",
+        "layout",
+        "observe",
+        "_layout_story_tools",
+        "layout_story",
+        pair=f"{BUILTIN}:figure_edit:layout_story",
+    ),
+    _h(
+        "layout_arrange_plan",
+        "layout",
+        "observe",
+        "_layout_arrange_tools",
+        "layout_arrange",
+        pair=f"{BUILTIN}:figure_edit:layout_arrange_plan",
+    ),
+    _h(
+        "layout_arrange_apply",
+        "layout",
+        "tavotto",
+        "_layout_arrange_tools",
+        "layout_arrange",
+        pair=f"{BUILTIN}:figure_edit:layout_arrange_apply",
+    ),
+    _h(
+        "layout_edit_plan",
+        "layout",
+        "observe",
+        "_layout_edit_tools",
+        "layout_edit",
+        pair=f"{BUILTIN}:figure_edit:layout_edit_plan",
+    ),
+    _h(
+        "layout_edit_apply",
+        "layout",
+        "tavotto",
+        "_layout_edit_tools",
+        "layout_edit",
+        pair=f"{BUILTIN}:figure_edit:layout_edit_apply",
+    ),
+    _h(
+        "layout_render",
+        "layout",
+        "observe",
+        "_layout_render_tool",
+        "layout_render",
+        pair=f"{BUILTIN}:figure_edit:layout_render",
+    ),
     # 整页预检与导出（ADR 0248 第 1 期）
-    _h("layout_preflight", "layout", "observe", "_layout_export_tools", "layout_export"),
+    _h(
+        "layout_preflight",
+        "layout",
+        "observe",
+        "_layout_export_tools",
+        "layout_export",
+        pair=f"{BUILTIN}:figure_edit:layout_preflight",
+    ),
     _h("layout_export", "layout", "tavotto", "_layout_export_tools", "layout_export"),
     # 参考图复刻
     _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
@@ -207,6 +284,7 @@ _HOST: tuple[ToolSpec, ...] = (
         "_suggest_tools",
         "suggest",
         note="机理图目录：layout_edit 添加机理图元素的前置只读目录（组归 layout；开关与出处仍在 suggest 那一组）",
+        pair=f"{BUILTIN}:figure_edit:mechanism_catalog",
     ),
     # 运行参数
     _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
@@ -297,6 +375,22 @@ _CV = f"{_RUNNER}/tools.py::ConvertToEditableToolset.tools"
 _DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
 _PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
 _JN = "src/tavotto/engine/agenttools/journaltools.py"
+_LY = "src/tavotto/engine/agenttools/layouttools.py"
+#: 内置按需取的排版组（与宿主同名工具配对）：名字 → 档
+_LAYOUT_ROWS = (
+    ("layout_scene", "observe"),
+    ("layout_story", "observe"),
+    ("layout_annotate_plan", "observe"),
+    ("layout_annotate_apply", "tavotto"),
+    ("layout_annotate_undo", "tavotto"),
+    ("layout_arrange_plan", "observe"),
+    ("layout_arrange_apply", "tavotto"),
+    ("layout_edit_plan", "observe"),
+    ("layout_edit_apply", "tavotto"),
+    ("layout_render", "observe"),
+    ("layout_preflight", "observe"),
+    ("mechanism_catalog", "observe"),
+)
 
 _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     # figure_edit（6）
@@ -333,6 +427,18 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         "journals",
         pair=f"{HOST}:{HOST_PREFIX}get_journal_facts",
         on_demand=True,
+    ),
+    *(
+        _b(
+            "figure_edit",
+            name,
+            "layout",
+            tier,
+            _LY,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, tier in _LAYOUT_ROWS
     ),
     # convert_to_editable（8）
     _b("convert_to_editable", "read_image", "convert", "observe", _CV),
@@ -570,6 +676,8 @@ def _via_merged() -> dict[str, str]:
 VIA_MERGED: dict[str, str] = _via_merged()
 
 
+# 第 13 期里还没给内置的宿主工具都是「要补、分批做」，没有一项是不给：整页导出与参考图三件下一个分支；
+# 运行参数三件与建议待办三件再下一个（维护者 Desk 卡 c-eb1057f3ab）；审阅与报期刊线索（对外档）要等确认卡。
 def _gaps() -> dict[str, tuple[str, str]]:
     """key → (期号, 缺在哪条路线)。"""
     out: dict[str, tuple[str, str]] = {}
