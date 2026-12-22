@@ -46,7 +46,8 @@ order: 57
 - **判据不另写**：可编辑状态与原因就是桌面项目页的就绪度报告（`engine/readiness.compute`，ADR 0027 的闭集）；一张图的几份文件按 `figuregroup.annotate`
   归组；排版经 `layoutannotate.list_layouts` / `open_layout`（只看项目 `tavottofile/`，数据目录里的旧位置排版不列）。改判据改那几处，这里不许分叉。
 - **不知道就说不知道**：`needs_probe`、静态扫描没跑成（`source_scan_unavailable`）、项目超过扫描上限（`status: unknown` + `scan_incomplete`）
-  在文字里一律说「不确定」。超限时 `figures_total` 只是走到的数。`editable` 指注册表登记了映射且脚本在，没有实际运行验证过。
+  在文字里一律说「不确定」。超限时不做脚本分析（`analysis_skipped`）。超限、目录或文件读不动、素材层级太深都记 `scan_incomplete`，此时
+  `figures_total` 只是走到的数、「哪些脚本没出图」不答；R / MATLAB 来源查找带同一份时间预算，没查完记 `source_scripts_incomplete`。`editable` 指注册表登记了映射且脚本在，没有实际运行验证过。
 - **目标期刊**按画布记（`profile.journalRef`），`journal_set` = 列出的画布里任一张设了。
 - **上限**：图清单分页（缺省 100、最多 200，`next_offset`）；排版 30（新改的在前）、每份画布 20、每画布图 40、全部画布合计 400、
   没成图的脚本 50；静态分析前带 `scanbudget` 走一遍（素材 5000、脚本 2000，条目与时间用缺省）。超出记 `*_total`。

@@ -4113,9 +4113,20 @@ _PROJECT_TEXT_FIGURES = 40
 
 def _project_lines(out: dict) -> list[str]:
     total = out["figures_total"]
-    lines = [f"项目里有 {total} 张图、{out['layouts_total']} 份排版。"]
-    if out.get("scan_incomplete"):
+    partial = bool(out.get("scan_incomplete"))
+    seen = "这次看到" if partial else "项目里有"
+    lines = [f"{seen} {total} 张图、{out['layouts_total']} 份排版。"]
+    if out.get("analysis_skipped"):
         lines.append("项目太大，这次没做脚本分析：图能不能改一律按「不确定」。")
+    if partial:
+        lines.append(
+            "项目没看全（超过扫描上限、目录读不动或层级太深）：图清单可能不全，"
+            "哪些脚本还没出图也没法判断。"
+        )
+    if out.get("source_scripts_incomplete"):
+        lines.append(
+            "R / MATLAB 脚本没查完：有些图的来源脚本可能没列出，同一张图的几份文件可能分开列了。"
+        )
     if out["registry"] == "invalid":
         lines.append("脚本注册表读不出来（文件损坏或格式不对）。")
     shown = out["figures"][:_PROJECT_TEXT_FIGURES]
