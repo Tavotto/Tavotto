@@ -1928,6 +1928,24 @@ def test_tick_keys_of_one_axis_make_one_call_in_the_editors_order():
 
 
 @real_worker
+def test_values_edit_on_scripted_fixed_ticks_is_written(tmp_path, monkeypatch):
+    """脚本自己 `set_xticks` 过、只改刻度值那张列表（不另发 `major_mode`）：导出脚本照引擎认成固定刻度。"""
+    script = SCRIPT.replace(
+        '    fig.savefig("Fig1.pdf")',
+        '    ax.set_xticks([0, 1, 2])\n    fig.savefig("Fig1.pdf")',
+    )
+    assert script != SCRIPT
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        edit = {"gid": _XT, "prop": "major_values", "value": [0.0, 0.5, 2.0]}
+        body = _export(m.app.test_client(), [edit], formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == 1
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
 @pytest.mark.parametrize(
     "tick_edit",
     [

@@ -101,6 +101,7 @@ def scaffold_fragment(
     outline_text: bool = False,
     include_series_points: bool = True,
     archive_order=None,
+    simplify_paths: bool = False,
 ) -> dict:
     """保持旧渲染协议；native 的 Figure、属性与 manifest 都在场景物理 pt 中。
 
@@ -112,6 +113,8 @@ def scaffold_fragment(
         raise ValueError("include_series_points must be a boolean")
     if archive_order not in (None, "host", "twin"):
         raise ValueError("unknown archive draw order")
+    if not isinstance(simplify_paths, bool):
+        raise ValueError("simplify_paths must be a boolean")
     profile = chartprofile.validate_profile(render_profile)
     edits = chartprofile.validate_overrides(patches, render_profile=profile)
     if profile == LEGACY_PROFILE:
@@ -125,11 +128,16 @@ def scaffold_fragment(
     # Text 在构造时采 rcParams；不能等 savefig 时才关闭 TeX。
     # Native editable lines and their filled boundaries can share a worksheet.
     # SVG path simplification shortcuts only the stroke, separating the two.
+    # ``simplify_paths`` keeps the worker default that older archives were drawn
+    # with; only archive verification asks for it.
+    drawing = {"text.usetex": False, "savefig.bbox": None}
+    if not simplify_paths:
+        drawing["path.simplify"] = False
     with (
         _svg_renderer(
             archive_order, metric_compatible_fonts=model.get("metric_compatible_fonts") is True
         ) as orders,
-        matplotlib.rc_context({"text.usetex": False, "savefig.bbox": None, "path.simplify": False}),
+        matplotlib.rc_context(drawing),
     ):
         result = _scaffold_fragment(
             model,
@@ -1488,6 +1496,7 @@ def execute_request(req: dict) -> dict:
                     outline_text=outline_text,
                     include_series_points=req.get("include_series_points", True),
                     archive_order=req.get("archive_order"),
+                    simplify_paths=req.get("simplify_paths", False),
                 )
                 out = {
                     "fragment_b64": base64.b64encode(result["fragment"]).decode("ascii"),
