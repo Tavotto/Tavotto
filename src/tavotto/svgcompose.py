@@ -20,6 +20,8 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
+from itertools import groupby
 
 SVG_NS = "http://www.w3.org/2000/svg"
 NS = {"s": SVG_NS}
@@ -57,8 +59,13 @@ def _suffix_ids(el: ET.Element, suffix: str) -> None:
                 e.attrib[k] = "#" + v[1:] + suffix
 
 
-def _is_descendant(node: ET.Element, ancestor: ET.Element) -> bool:
-    return any(_ is node for _ in ancestor.iter())
+def _owned_roots(node: ET.Element, ids: set[str]):
+    """Topmost matching nodes, in draw order, without duplicating nested members."""
+    if node.get("id") in ids:
+        yield node
+        return
+    for child in node:
+        yield from _owned_roots(child, ids)
 
 
 def _parent_of(root: ET.Element, node: ET.Element) -> ET.Element:
@@ -113,24 +120,16 @@ def _refs_of(e: ET.Element) -> set[str]:
     return refs
 
 
-def _refs_outside(root: ET.Element, target: ET.Element) -> set[str]:
-    """root 里 target 子树**之外**的全部引用——同一 def 被内外同时引用时也算外。"""
-    refs: set[str] = set()
-    for e in root.iter():
-        if e is target or _is_descendant(e, target):
-            continue
-        refs |= _refs_of(e)
-    return refs
-
-
 def _hoist_external_defs(root, target, root_defs):
-    inner_defs = list(target.iter(f"{{{SVG_NS}}}defs"))
-    def_ids = {c.attrib["id"] for d in inner_defs for c in d if c.attrib.get("id")}
-    outside = _refs_outside(root, target)
-    for defs in inner_defs:
-        for child in defs:
-            if child.attrib.get("id") in def_ids & outside:
-                root_defs.append(copy.deepcopy(child))
+    """Preserve definitions used outside the subtree being replaced."""
+    definitions = [
+        child for defs in target.iter(f"{{{SVG_NS}}}defs") for child in defs if child.get("id")
+    ]
+    if not definitions:
+        return
+    inside = set(target.iter())
+    outside = {ref for node in root.iter() if node not in inside for ref in _refs_of(node)}
+    root_defs.extend(copy.deepcopy(child) for child in definitions if child.get("id") in outside)
 
 
 def compose_scene(
@@ -166,13 +165,13 @@ def compose_scene(
     edited = copy.deepcopy(scene)
 
     model_series = {f"series:{sr['id']}": sr for sr in (model or {}).get("series", [])}
-    axes_id = ((model or {}).get("axes") or [{}])[0].get("id", "")
-    tv_axes = next((el for el in frag_root.iter() if el.get("id") == f"tv-axes-{axes_id}"), None)
-    if tv_axes is None:
-        raise ComposeError("compose_fragment_invalid", "fragment has no role-marked axes")
+    axes_nodes_by_id = {}
+    for ax in model["axes"]:
+        node = _find_by_id(frag_root, "tv-axes-" + ax["id"])
+        if node is None:
+            raise ComposeError("compose_fragment_invalid", "fragment has no role-marked axes")
+        axes_nodes_by_id[ax["id"]] = node
 
-    # 片段角色成员索引——在整个片段上做：colorbar axes 是主轴的**兄弟**
-    # （fig.colorbar 生成），不在 tv-axes 子树内。
     frag_series: dict[str, list[ET.Element]] = {}
     frag_colorbar: dict[str, ET.Element] = {}
     for el in frag_root.iter():
@@ -188,13 +187,6 @@ def compose_scene(
         return any(
             (e.get("id") or "").startswith(("tv-series-", "tv-colorbar-")) for e in el.iter()
         )
-
-    axis_furniture = [
-        child
-        for child in list(tv_axes)
-        if not (child.get("id") or "").startswith(("tv-series-", "tv-colorbar-", "tv-axesbg-"))
-        and not _is_role_subtree(child)
-    ]
 
     node_index = build_node_index(edited)
     root_defs = edited.find("s:defs", NS)
@@ -251,9 +243,13 @@ def compose_scene(
 
     suffix = "__c1"
     series_bindings = [e for e in binding["entries"] if e["object"].startswith("series:")]
-    axes_nodes = [e["node"] for e in binding["entries"] if e["object"].startswith("axes:")]
+    axes_nodes = {
+        e["node"]: e["object"].split(":", 1)[1]
+        for e in binding["entries"]
+        if e["object"].startswith("axes:")
+    }
 
-    series_wrappers: set[ET.Element] = set()
+    series_wrappers = {}
     consumed_axes_nodes: set[str] = set()
     for entry in series_bindings:
         series_def = model_series.get(entry["object"]) or {}
@@ -300,13 +296,13 @@ def compose_scene(
             _suffix_ids(piece, suffix)
             wrapper.append(piece)
         par[idx] = wrapper
-        series_wrappers.add(wrapper)
+        series_wrappers[wrapper] = series_def["axes"]
 
     # 轴区域节点：色条区域由片段新色条整体接管，其余退役；片段轴家具插到第一个系列位
     cbar_sid_by_node = {
         sr["cbar_node"]: sr["id"] for sr in (model or {}).get("series", []) if sr.get("cbar_node")
     }
-    retired_axes = False
+    retired_axes = {}
     for node_id in axes_nodes:
         if node_id in consumed_axes_nodes:
             continue
@@ -330,11 +326,11 @@ def compose_scene(
             continue
         hoist_external_defs(target)
         par.remove(target)
-        retired_axes = True
-    if retired_axes:
+        retired_axes[axes_nodes[node_id]] = None
+    for axes_id in retired_axes:
         # 删除旧轴会改变所有后续序号；以最终树里最早绘制的系列对象为锚点，
         # 而不是复用删除前的下标或依赖绑定列表的排列。
-        anchor = next((el for el in edited.iter() if el in series_wrappers), None)
+        anchor = next((el for el in edited.iter() if series_wrappers.get(el) == axes_id), None)
         if anchor is None:
             raise ComposeError("compose_fragment_invalid", "axis regions contain the series")
         insert_parent = _parent_of(edited, anchor)
@@ -343,7 +339,9 @@ def compose_scene(
         furniture_t = parent_space_transform(anchor)
         if furniture_t:
             furniture_group.set("transform", furniture_t)
-        for furniture in axis_furniture:
+        for furniture in axes_nodes_by_id[axes_id]:
+            if (furniture.get("id") or "").startswith("tv-axesbg-") or _is_role_subtree(furniture):
+                continue
             piece = copy.deepcopy(furniture)
             _suffix_ids(piece, suffix)
             furniture_group.append(piece)
@@ -371,17 +369,15 @@ def _intersection(a, b):
     ]
 
 
-def _native_context(root, parent, resolver, size, viewport_clip=None):
+def _native_context(root, parent, resolver, size):
     """只消费现有 SVGIR 样式/clip 与 svgcoord CTM，不重测原生文字或路径。"""
     from tavotto.rendercore import ir, svgir
     from tavotto.svgcoord import apply, compose, node_matrix
 
     chain = [parent, *_ancestors(root, parent)]
-    opacity, clip, limits = (
-        1.0,
-        list(viewport_clip) if viewport_clip is not None else [0.0, 0.0, 1.0, 1.0],
-        [],
-    )
+    # Keep the actual ancestor mask independent of the page boundary. A mask
+    # can crop one side while a label still runs off the page on another.
+    opacity, clip, limits = 1.0, None, []
     style = svgir._DEFAULT
     for owner in reversed(chain):
         style = resolver._style(owner, style)
@@ -419,25 +415,26 @@ def _native_context(root, parent, resolver, size, viewport_clip=None):
         ):
             limits.append("native_clip_nonrectangular")
             continue
-        clip = _intersection(
-            clip, [x[0] / size[0], y[0] / size[1], (x[1] - x[0]) / size[0], (y[1] - y[0]) / size[1]]
-        )
+        rect = [x[0] / size[0], y[0] / size[1], (x[1] - x[0]) / size[0], (y[1] - y[0]) / size[1]]
+        clip = _intersection(clip, rect) if clip is not None else rect
     if opacity == 0 or style.get("visibility") in ("hidden", "collapse"):
         limits.append("native_context_hidden")
     return opacity, clip, sorted(set(limits))
 
 
-def _native_manifest_context(
-    manifest, clip, opacity, ranks, roles, *, hidden_axes=False, paint_members=None
+def _apply_native_context(
+    elements, placement, ancestor_clip, ranks, roles, *, hidden_axes=False, paint_members=None
 ):
     """原生分数已是最终物理分数，只补实际保留的祖先绘制上下文。"""
-    out = copy.deepcopy(manifest)
-    for element in out["elements"]:
+    viewport = [0.0, 0.0, 1.0, 1.0]
+    clip, opacity = placement["clip"], placement["opacity"]
+    clipped = clip != viewport
+    for element in elements:
         gid = element["gid"]
-        if hidden_axes:
-            # A hidden native axes does not draw its children, even when their
-            # own visible properties remain True. Keep those setter values;
-            # there is simply no painted geometry to hit in this snapshot.
+        native_clip = element.get("clip_bbox")
+        if hidden_axes or (native_clip is not None and min(native_clip[2:]) <= 0):
+            # A hidden axes or an empty native clip paints no hit geometry.
+            # Keep the individual artist's visibility and worksheet binding.
             element["geometry"] = {
                 "kind": "multi_path",
                 "paths": [],
@@ -445,7 +442,7 @@ def _native_manifest_context(
                 "stroke": False,
             }
         geom = element.get("geometry")
-        if geom is None and clip != [0.0, 0.0, 1.0, 1.0]:
+        if geom is None and clipped:
             # 原生 bbox 就是文字/图例的既有命中权威，不能另猜 DOM 文字几何；
             # 保留原 bbox 用于布局，仅给它同等的矩形命中形状以表达祖先裁剪。
             x, y, w, h = element["bbox"]
@@ -459,11 +456,19 @@ def _native_manifest_context(
             }
             element["geometry"] = geom
         if geom is not None:
-            geom["clip"] = _intersection(geom.get("clip", [0.0, 0.0, 1.0, 1.0]), clip)
+            geom["clip"] = _intersection(geom.get("clip", viewport), clip)
             if "fill_alpha" in geom:
                 geom["fill_alpha"] *= opacity
-        element["clip_bbox"] = _intersection(element.get("clip_bbox", [0.0, 0.0, 1.0, 1.0]), clip)
-        ids = [gid] if gid in ranks else roles.get(gid, [])
+        if hidden_axes or "text_block" not in element:
+            element["clip_bbox"] = _intersection(element.get("clip_bbox", viewport), clip)
+        elif clipped:
+            # Preflight needs the actual mask, even where it extends off-page.
+            element["clip_bbox"] = (
+                _intersection(native_clip, ancestor_clip)
+                if native_clip is not None
+                else list(ancestor_clip)
+            )
+        ids = [gid, *roles.get(gid, [])]
         ordered = [ranks[value] for value in ids if value in ranks]
         if ordered and paint_members is not None:
             mine = set().union(*(paint_members.get(value, set()) for value in ids))
@@ -478,10 +483,9 @@ def _native_manifest_context(
             element.pop("paint_order", None)
             if geom is not None:
                 geom.pop("paint_order", None)
-    return out
 
 
-def _native_dom_facts(scene, fragment, scaffold, *, outline_class=None):
+def _native_dom_facts(scene, fragment, original, scaffold, *, outline_class=None):
     """Actual final DOM targets and paint facts; never a second geometry ruler.
 
     Native axes may now own pieces in several source paint slots. The original
@@ -493,7 +497,6 @@ def _native_dom_facts(scene, fragment, scaffold, *, outline_class=None):
     final_ids = {node.get("id"): node for node in scene.iter() if node.get("id")}
     parents = {child: parent for parent in scene.iter() for child in parent}
     order = {node: i for i, node in enumerate(scene.iter())}
-    original = {node.get("id"): node for node in fragment.iter() if node.get("id")}
     axes_ids = {
         info["primary_gid"] for role, info in scaffold["roles"].items() if role.startswith("axes:")
     }
@@ -521,7 +524,7 @@ def _native_dom_facts(scene, fragment, scaffold, *, outline_class=None):
         if gid in axes_ids and gid in original:
             candidates = [node.get("id") for node in original[gid].iter() if node.get("id")]
         elif gid in final_ids:
-            candidates = [gid]
+            candidates = [gid, *candidates]
         actual = antichain(candidates)
         targets[gid] = {"transform": actual, "style": list(actual)}
 
@@ -585,31 +588,37 @@ def _native_dom_facts(scene, fragment, scaffold, *, outline_class=None):
     return targets, ranks, painted
 
 
-def _group_native_members(fragment, roles):
+def _contiguous_span(parent, members) -> slice | None:
+    """Only merge adjacent siblings. Preserve any intervening artwork in its own slot."""
+    positions = [i for i, child in enumerate(parent) if child in members]
+    if (
+        not positions
+        or len(positions) != len(members)
+        or positions[-1] - positions[0] + 1 != len(members)
+    ):
+        return None
+    return slice(positions[0], positions[-1] + 1)
+
+
+def _group_native_members(fragment, by_id, roles):
     """仅为同父、连续的真实系列成员建立其原生容器组，不吞进别的 artist。"""
-    limits = []
     parents = {child: parent for parent in fragment.iter() for child in parent}
     for role, info in roles.items():
-        if not role.startswith("series:") or _find_by_id(fragment, info["primary_gid"]) is not None:
+        gid = info["primary_gid"]
+        if not role.startswith("series:") or gid in by_id:
             continue
-        members = [_find_by_id(fragment, value) for value in info["svg_ids"]]
-        members = [member for member in members if member is not None]
+        members = {by_id[value] for value in info["svg_ids"] if value in by_id}
         owners = {parents.get(member) for member in members}
-        if not members or len(owners) != 1 or None in owners:
-            limits.append("native_dom_series_members_split")
+        if len(owners) != 1 or None in owners:
             continue
         parent = next(iter(owners))
-        positions = [list(parent).index(member) for member in members]
-        span = list(parent)[min(positions) : max(positions) + 1]
-        if set(span) != set(members):
-            limits.append("native_dom_series_members_interleaved")
+        span = _contiguous_span(parent, members)
+        if span is None:
             continue
-        group = ET.Element(f"{{{SVG_NS}}}g", {"id": info["primary_gid"]})
-        for member in span:
-            parent.remove(member)
-            group.append(member)
-        parent.insert(min(positions), group)
-    return limits
+        group = ET.Element(f"{{{SVG_NS}}}g", {"id": gid})
+        group.extend(parent[span])
+        parent[span] = [group]
+        by_id[gid] = group
 
 
 def _native_series_sequence(fragment, roles, extra_roles=()):
@@ -651,7 +660,7 @@ def _native_series_sequence(fragment, roles, extra_roles=()):
     return sequence
 
 
-def _hidden_native_containers(fragment, roles, manifest, main_role):
+def _hidden_native_containers(fragment, by_id, roles, manifest, role_axes, model, key_order):
     """明确隐藏的 artist 不输出 SVG 是合法事实，不是丢失一个可画系列。"""
     elements = {el["gid"]: el for el in manifest["elements"]}
 
@@ -661,33 +670,86 @@ def _hidden_native_containers(fragment, roles, manifest, main_role):
             for field in elements.get(gid, {}).get("editable", [])
         )
 
-    main_gid = roles[main_role]["primary_gid"]
-    hidden_axes = hidden(main_gid)
+    hidden_axes = {
+        role for role in roles if role.startswith("axes:") and hidden(roles[role]["primary_gid"])
+    }
+
+    def ensure_hidden(parent, gid):
+        # Matplotlib omits invisible artists. Keep a target for showing them again.
+        if gid not in by_id:
+            by_id[gid] = ET.SubElement(parent, f"{{{SVG_NS}}}g", {"id": gid, "display": "none"})
+
+    missing = []
     for role, info in roles.items():
         gid = info["primary_gid"]
-        if role.startswith("axes:") and hidden(gid) and _find_by_id(fragment, gid) is None:
-            ET.SubElement(fragment, f"{{{SVG_NS}}}g", {"id": gid, "display": "none"})
-    # 隐藏的图例同样只补 display:none 壳（matplotlib 对 visible=False 的图例
-    # 整个不输出；组合后预览仍要有一个可点回「显示」的目标）。
-    for role, info in roles.items():
-        gid = info["primary_gid"]
-        if role.startswith("legend:") and hidden(gid) and _find_by_id(fragment, gid) is None:
-            ET.SubElement(fragment, f"{{{SVG_NS}}}g", {"id": gid, "display": "none"})
-    axes = _find_by_id(fragment, main_gid)
-    if axes is not None:
-        for role, info in roles.items():
-            gid = info["primary_gid"]
-            if (
-                role.startswith("series:")
-                and (hidden_axes or hidden(gid))
-                and _find_by_id(fragment, gid) is None
-            ):
-                ET.SubElement(axes, f"{{{SVG_NS}}}g", {"id": gid, "display": "none"})
-    return hidden_axes
+        if role in hidden_axes or (
+            role.startswith(("legend:", "text:"))
+            and (hidden(gid) or role_axes.get(role) in hidden_axes)
+        ):
+            if gid not in by_id:
+                missing.append(role)
+    # JSON objects have no portable order. Preserve the renderer's axis, caption and
+    # legend order, including endpoint labels drawn after the rest of the texts.
+    keyed = sorted(missing)
+    if len(missing) > 1:
+        texts = sorted(model.get("texts", ()), key=lambda t: "series_end" in t)
+        declared = [
+            *(f"axes:{ax['id']}" for ax in model["axes"]),
+            *(f"axes:colorbar_{sr['id']}" for sr in model["series"]),
+            *(f"text:{t['id']}" for t in texts),
+            *(role for role in role_axes if role.startswith("legend:")),
+        ]
+        rank = {role: i for i, role in enumerate(declared)}
+        missing.sort(key=lambda r: (rank.get(r, len(rank)), r))
+    for role in keyed if key_order else missing:
+        ensure_hidden(fragment, roles[role]["primary_gid"])
+    for role, parent_role in role_axes.items():
+        if role not in roles or not role.startswith(("series:", "table:")):
+            continue
+        gid = roles[role]["primary_gid"]
+        if parent_role in hidden_axes or hidden(gid):
+            axes = by_id.get(roles[parent_role]["primary_gid"])
+            if axes is not None:
+                ensure_hidden(axes, gid)
+    return hidden_axes, missing != keyed
+
+
+def _order_empty_series_slots(targets, parents, role_axes, sequence, ordered):
+    """Use native paint order within consecutive, unstyled slots on the same axes."""
+    counts = Counter(sequence)
+    rank = {role: i for i, role in enumerate(sequence) if counts[role] == 1}
+    slots = {
+        node: entry["object"]
+        for entry, node in targets
+        if (entry["object"] in rank or (entry["object"] in ordered and not counts[entry["object"]]))
+        and node.tag == f"{{{SVG_NS}}}g"
+        and node.keys() == ["id"]
+        and not len(node)
+        and not (node.text or "").strip()
+    }
+    for parent in {parents[node] for node, role in slots.items() if role in ordered}:
+        children = []
+        for axis, nodes in groupby(parent, key=lambda node: role_axes.get(slots.get(node))):
+            run = list(nodes)
+            if axis and any(slots[node] in ordered for node in run):
+                # A hidden series can own an empty source slot between two
+                # visible ones. Keep that slot fixed while depth-sorting the ink.
+                visible = [i for i, node in enumerate(run) if slots[node] in rank]
+                painted = sorted((run[i] for i in visible), key=lambda node: rank[slots[node]])
+                for i, node in zip(visible, painted, strict=True):
+                    run[i] = node
+            children.extend(run)
+        parent[:] = children
 
 
 def compose_native_scene(
-    source_svg: bytes, binding: dict, scaffold: dict, model: dict, *, outline_text: bool = False
+    source_svg: bytes,
+    binding: dict,
+    scaffold: dict,
+    model: dict,
+    *,
+    outline_text: bool = False,
+    key_order: bool = False,
 ) -> dict:
     """物理 pt scaffold → 场景与配对 manifest；旧 compose_scene 不经过此分支。
 
@@ -726,9 +788,16 @@ def compose_native_scene(
     ):
         raise ComposeError("compose_fragment_invalid", "native physical coordinate contract")
     fragment = parse_svg(strip_matplotlib_doctype(scaffold["fragment"]))
+    # Matplotlib includes indentation and repeated spaces in the measured
+    # text box. SVG otherwise collapses those advances on the canvas.
+    for node in fragment.iter(f"{{{SVG_NS}}}text"):
+        word = node.text or ""
+        if word[:1].isspace() or word[-1:].isspace() or "  " in word:
+            node.set(svgir.XML_SPACE, "preserve")
     roles = scaffold.get("roles", {})
-    main_role = f"axes:{model['axes'][0]['id']}"
-    if main_role not in roles or not all(r.get("primary_gid") for r in roles.values()):
+    axes_roles = [f"axes:{cfg['id']}" for cfg in model["axes"]]
+    role_axes = {f"series:{sr['id']}": f"axes:{sr['axes']}" for sr in model["series"]}
+    if not set(axes_roles).issubset(roles) or not all(r.get("primary_gid") for r in roles.values()):
         raise ComposeError("compose_fragment_invalid", "native ownership roles")
     # N4 legend 合同（R1 防线）：绑定声明了 legend role 而脚手架没产出它时，
     # 必须硬失败。若放行，placement 的 native_gids 为空、role_nodes 为空——
@@ -737,11 +806,19 @@ def compose_native_scene(
         legend_role = f"legend:{item['id']}"
         if legend_role not in roles or not roles[legend_role].get("primary_gid"):
             raise ComposeError("compose_fragment_invalid", "native legend ownership role")
-    hidden_axes = _hidden_native_containers(fragment, roles, scaffold["manifest"], main_role)
+        owner_gid = roles[legend_role]["primary_gid"].partition(".")[0]
+        for role in axes_roles:
+            if roles[role]["primary_gid"] == owner_gid:
+                role_axes[legend_role] = role
+                break
+    # Native ids survive isolation unchanged. Index newly inserted groups as we go.
+    fragment_by_id = {node.get("id"): node for node in fragment.iter() if node.get("id")}
+    hidden_axes, alternate = _hidden_native_containers(
+        fragment, fragment_by_id, roles, scaffold["manifest"], role_axes, model, key_order
+    )
     # A real contiguous container remains a useful fast path. Its absence is
     # not a limitation: pseudo artists are represented by the final target map.
-    _group_native_members(fragment, roles)
-    fragment_ids = {e.get("id") for e in fragment.iter() if e.get("id")}
+    _group_native_members(fragment, fragment_by_id, roles)
     parents = {child: parent for parent in scene.iter() for child in parent}
     colorbar_roles = {
         series["cbar_node"]: f"axes:colorbar_{series['id']}"
@@ -765,9 +842,23 @@ def compose_native_scene(
         for item in binding.get("legend", []) or []
     ]
     targets.extend(legend_targets)
+    ordered = set()
+    # Only unstyled, empty source slots on this axis can follow a declared
+    # plane of independently ordered data plots. Real SVG content stays put.
+    ordered.update(
+        "series:" + sid
+        for ax in model["axes"]
+        for group in ax.get("series_order", ())
+        for sid in group
+    )
+    if ordered:
+        _order_empty_series_slots(
+            targets, parents, role_axes, _native_series_sequence(fragment, roles), ordered
+        )
     scene_order = {node: i for i, node in enumerate(scene.iter())}
     targets.sort(key=lambda item: scene_order[item[1]])
-    if any(a is not b and _is_descendant(a, b) for _, a in targets for _, b in targets):
+    bound = {node for _, node in targets}
+    if any(child is not node and child in bound for node in bound for child in node.iter()):
         raise ComposeError("compose_fragment_invalid", "overlapping bound regions")
     if any(node not in parents for _, node in targets):
         raise ComposeError("compose_fragment_invalid", "root is not a replaceable region")
@@ -777,7 +868,7 @@ def compose_native_scene(
     for index, node in enumerate(scene.iter()):
         if node.get("id") is None:
             value = f"tvctx_{index}"
-            while value in source_ids or value in fragment_ids:
+            while value in source_ids or value in fragment_by_id:
                 value += "_"
             node.set("id", value)
             source_ids.add(value)
@@ -785,14 +876,11 @@ def compose_native_scene(
     # 只读 manifest 内那一份（#1919）：产物顶层不再复制 render_frame。
     render_frame = (scaffold.get("manifest") or {}).get("render_frame")
     source_nodes = None
-    viewport_clip = None
     if render_frame is not None:
         from tavotto import chartframecompose
         from tavotto.engine import chartframe
 
         render_frame = chartframe.validate_frame(render_frame)
-        left, top, width, height = render_frame["rect_pt"]
-        viewport_clip = [left / size[0], top / size[1], width / size[0], height / size[1]]
         source_nodes = chartframecompose.freeze_source_presentation(scene, resolver)
     contexts = {}
     placements = []
@@ -800,17 +888,12 @@ def compose_native_scene(
     for entry, target in targets:
         parent = parents[target]
         if parent not in contexts:
-            contexts[parent] = _native_context(
-                scene,
-                parent,
-                resolver,
-                size,
-                **({"viewport_clip": viewport_clip} if render_frame is not None else {}),
-            )
-        alpha, clip, limits = contexts[parent]
-        if render_frame is not None:
-            clip = chartframe.source_fraction_rect(render_frame, clip)
-        transform = compose(invert(mapping), invert(node_matrix(scene, parent.get("id"))))
+            alpha, clip, limits = _native_context(scene, parent, resolver, size)
+            if render_frame is not None and clip is not None:
+                clip = chartframe.source_fraction_rect(render_frame, clip)
+            transform = compose(invert(mapping), invert(node_matrix(scene, parent.get("id"))))
+            contexts[parent] = alpha, clip, limits, transform
+        alpha, clip, limits, transform = contexts[parent]
         placements.append(
             {
                 "role": entry["object"],
@@ -830,14 +913,8 @@ def compose_native_scene(
         limitations.extend(limits)
     all_parents = {parents[node] for _, node in targets}
     common_parent = next(iter(all_parents)) if len(all_parents) == 1 else None
-    bound = {node for _, node in targets}
-    contiguous = False
-    if common_parent is not None:
-        positions = [i for i, child in enumerate(common_parent) if child in bound]
-        contiguous = all(
-            child in bound for child in list(common_parent)[min(positions) : max(positions) + 1]
-        )
-    new_axes = not any(entry["object"] == main_role for entry, _ in targets)
+    span = _contiguous_span(common_parent, bound) if common_parent is not None else None
+    new_axes = [r for r in axes_roles if not any(entry["object"] == r for entry, _ in targets)]
     bound_series = {
         entry["object"] for entry, _ in targets if entry["object"].startswith("series:")
     }
@@ -864,7 +941,7 @@ def compose_native_scene(
     while True:
         prefix = f"tvsrc_{digest}_{serial}_"
         source_class, native_class = prefix + "source", prefix + "native"
-        if not ({prefix + value for value in source_ids} & fragment_ids) and not (
+        if not ({prefix + value for value in source_ids} & fragment_by_id.keys()) and not (
             {source_class, native_class} & class_names
         ):
             break
@@ -886,12 +963,8 @@ def compose_native_scene(
             root_defs.append(copy.deepcopy(child))
     for _, target in targets:
         _hoist_external_defs(scene, target, root_defs)
-    native_axes = _find_by_id(fragment, roles[main_role]["primary_gid"])
-    if native_axes is None:
-        raise ComposeError("compose_fragment_invalid", "native axes DOM missing")
-    # Native roots have their own inherited presentation defaults. Preserve the
-    # actual source ancestor opacity/clip, without inheriting unrelated stroke
-    # widths/fill rules into omitted default-valued matplotlib properties.
+    if any(roles[role]["primary_gid"] not in fragment_by_id for role in axes_roles):
+        raise ComposeError("compose_fragment_invalid", "native axes missing")
     reset = ";".join(
         f"{key}:initial"
         for key in sorted(svgir._INHERITED)
@@ -912,14 +985,26 @@ def compose_native_scene(
         return wrapper
 
     legend_role_set = {f"legend:{item['id']}" for item in binding.get("legend", []) or []}
-    native_sequence = _native_series_sequence(fragment, roles, (*auxiliary_roles, *legend_role_set))
-    native_interleaved = len(native_sequence) != len(set(native_sequence))
-    source_sequence = [
-        entry["object"] for entry, _ in targets if entry["object"] in set(native_sequence)
-    ]
+    page_object_roles = {
+        f"{kind}:{item['id']}" for kind in ("text", "table") for item in model.get(kind + "s", [])
+    }
+    if not page_object_roles.issubset(roles):
+        raise ComposeError("compose_fragment_invalid", "missing native page object")
+    native_sequence = _native_series_sequence(
+        fragment, roles, (*auxiliary_roles, *legend_role_set, *page_object_roles)
+    )
+    native_roles = set(native_sequence)
+    native_interleaved = len(native_sequence) != len(native_roles)
+    source_sequence = [entry["object"] for entry, _ in targets if entry["object"] in native_roles]
+    # A linked fill and its two curves occupy distinct source slots. Keep
+    # the frame in its own slot so a move cannot repaint a spine over the
+    # band. Independent lines retain the ordinary shared axes hierarchy.
+    separate_planes = any(
+        len(group) > 1 for ax in model["axes"] for group in ax.get("series_order", ())
+    )
     shared = (
-        common_parent is not None
-        and contiguous
+        span is not None
+        and not separate_planes
         and (native_interleaved or source_sequence == native_sequence)
     )
     if native_interleaved and not shared:
@@ -931,25 +1016,14 @@ def compose_native_scene(
         if native_interleaved or source_sequence != native_sequence:
             limitations.append("native_zorder_source_slots_conflict")
     if shared:
-        first_index = min(list(common_parent).index(node) for node in bound)
-        axes = copy.deepcopy(native_axes)
         transform = placements[0]["fragment_to_parent"]
-        roots = [axes]
-        for role, info in roles.items():
-            if role in auxiliary_roles:
-                node = _find_by_id(fragment, info["primary_gid"])
-                if node is not None:
-                    roots.append(node)
-        for role in legend_role_set:
-            # axes 级图例在 fragment 里本来就是 axes 的子树（随 axes 副本走）；
-            # figure 级图例（fig.legend_i）不在其中，必须作为独立 root 并入，
-            # 否则旧图例区域被移除而新图例没画（半接）。
-            node = _find_by_id(fragment, roles[role]["primary_gid"])
-            if node is not None and not _is_descendant(node, native_axes):
-                roots.append(node)
-        for node in bound:
-            common_parent.remove(node)
-        common_parent.insert(first_index, payload(roots, transform))
+        # Traverse in native paint order and take each owned subtree once.
+        root_ids = {
+            roles[r]["primary_gid"]
+            for r in (*axes_roles, *auxiliary_roles, *legend_role_set, *page_object_roles)
+        }
+        roots = _owned_roots(fragment, root_ids)
+        common_parent[span] = [payload(roots, transform)]
     else:
         inserted_roles = set()
 
@@ -959,15 +1033,10 @@ def compose_native_scene(
                 values.add(roles[role]["primary_gid"])
             # Read the actual SVG draw sequence, not the SeriesGroup's member
             # registration order (errorbar data lines have a later zorder).
-            found = [node for node in fragment.iter() if node.get("id") in values]
-            return [
-                node
-                for node in found
-                if not any(p is not node and _is_descendant(node, p) for p in found)
-            ]
+            return _owned_roots(fragment, values)
 
         def axis_furniture(role):
-            root = _find_by_id(fragment, roles[role]["primary_gid"])
+            root = fragment_by_id.get(roles[role]["primary_gid"])
             if root is None:
                 return None
             root = copy.deepcopy(root)
@@ -989,12 +1058,12 @@ def compose_native_scene(
             role = entry["object"]
             nodes = []
             if role.startswith("series:"):
-                if new_axes and main_role not in inserted_roles:
-                    furniture = axis_furniture(main_role)
-                    nodes.append(furniture)
-                    inserted_roles.add(main_role)
+                parent_role = role_axes[role]
+                if parent_role in new_axes and parent_role not in inserted_roles:
+                    nodes.append(axis_furniture(parent_role))
+                    inserted_roles.add(parent_role)
                 nodes.extend(role_nodes(role))
-            elif role.startswith("legend:") and role not in inserted_roles:
+            elif role.startswith(("legend:", "text:", "table:")) and role not in inserted_roles:
                 # 图例是单 artist 子树：按实际绘制节点整树搬移（轴家具剔除不适用
                 # ——图例不在 axes DOM 组的「其它 role」语义里）
                 nodes.extend(role_nodes(role))
@@ -1003,7 +1072,7 @@ def compose_native_scene(
                 # Colorbar solids and outline belong to the proxy role, but
                 # remain in the actual colorbar axes subtree at its source slot.
                 axes = (
-                    _find_by_id(fragment, roles[role]["primary_gid"])
+                    fragment_by_id.get(roles[role]["primary_gid"])
                     if role in auxiliary_roles
                     else axis_furniture(role)
                 )
@@ -1019,10 +1088,23 @@ def compose_native_scene(
     # The final DOM is the sole authority for actual preview target membership
     # and cross-placement paint facts. No browser geometry is remeasured.
     svg_targets, ranks, painted = _native_dom_facts(
-        scene, fragment, scaffold, outline_class=native_class if outline_text else None
+        scene,
+        fragment,
+        fragment_by_id,
+        scaffold,
+        outline_class=native_class if outline_text else None,
     )
-    if new_axes:
-        anchor = next(p for p in placements if p["role"].startswith("series:"))
+    for main_role in new_axes:
+        anchor = next(
+            (
+                p
+                for p in placements
+                if role_axes.get(p["role"]) == main_role and p["role"].startswith("series:")
+            ),
+            None,
+        )
+        if anchor is None:
+            raise ComposeError("compose_fragment_invalid", "unbound axes has no bound series")
         placements.append(
             {
                 **anchor,
@@ -1036,39 +1118,36 @@ def compose_native_scene(
                 },
             }
         )
+    # Apply placements to one independent copy, preserving native element order.
     manifest = copy.deepcopy(scaffold["manifest"])
+    by_gid = {element["gid"]: element for element in manifest["elements"]}
     placement_by_role = {}
     for placement in placements:
-        placement_by_role.setdefault(placement["role"], placement)
+        # Placements and hit geometry are limited to the visible viewport.
+        mask = placement["clip"]
+        viewport = [0.0, 0.0, 1.0, 1.0]
+        placement["clip"] = _intersection(viewport, mask) if mask is not None else viewport
+        placement_by_role.setdefault(placement["role"], (placement, mask))
     for role, info in roles.items():
-        placement = placement_by_role.get(role)
         axis_role = role
         if role.startswith("colorbar:"):
             axis_role = f"axes:colorbar_{role.split(':', 1)[1]}"
-            placement = placement_by_role.get(axis_role)
-        if placement is None:
+        if axis_role not in placement_by_role:
             continue
-        gids = set(info["gids"])
-        selected = {
-            "elements": [element for element in manifest["elements"] if element["gid"] in gids]
-        }
-        adjusted = _native_manifest_context(
-            selected,
-            placement["clip"],
-            placement["opacity"],
+        placement, mask = placement_by_role[axis_role]
+        _apply_native_context(
+            (by_gid[gid] for gid in info["gids"] if gid in by_gid),
+            placement,
+            mask,
             ranks,
             scaffold.get("svg_members", {}),
-            hidden_axes=(hidden_axes and (role == main_role or role.startswith("series:")))
+            hidden_axes=(role in hidden_axes or role_axes.get(role) in hidden_axes)
             or (
                 axis_role.startswith("axes:")
-                and _find_by_id(fragment, roles[axis_role]["primary_gid"]).get("display") == "none"
+                and fragment_by_id[roles[axis_role]["primary_gid"]].get("display") == "none"
             ),
             paint_members=painted,
         )
-        replacements = {element["gid"]: element for element in adjusted["elements"]}
-        manifest["elements"] = [
-            replacements.get(element["gid"], element) for element in manifest["elements"]
-        ]
     manifest["svg_targets"] = svg_targets
     # An inert mirror serves mounted-SVG-only temporary preview consumers. The
     # manifest remains the only mapping authority and all geometry stays native.
@@ -1090,6 +1169,7 @@ def compose_native_scene(
     parse_svg(result)
     return {
         "svg": result,
+        "alternate_hidden_order": alternate,
         "manifest": manifest,
         "warnings": warnings,
         "unrestored": unrestored,

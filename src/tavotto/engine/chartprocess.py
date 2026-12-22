@@ -80,8 +80,7 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
                 "total_ms",
             }
         }
-        raw = chartwire.json_bytes(result, chartwire.MAX_STDOUT_BYTES)
-        result = chartwire.response(raw, frozen.get("probe") is True, prepared=prepared)
+        result = chartwire.response(result, frozen.get("probe") is True, prepared=prepared)
         if time.monotonic() > deadline:
             worker.force_kill()
             raise pool.WorkerError("Chart response exceeded the deadline", code="worker_timeout")
