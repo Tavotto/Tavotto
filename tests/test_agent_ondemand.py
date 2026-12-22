@@ -562,3 +562,14 @@ class TestJournalGroup:
         for bad in ({}, {"query": "x", "journal_id": "y"}):
             reply, _ = od.handle(s, _req("get_journal_facts", "call", bad, "r3"))
             assert reply["code"] == "bad_arguments", bad
+
+
+@pytest.mark.parametrize("module", ["diagsend", "contactsend", "diagnostics", "ai_bridge"])
+def test_registering_the_groups_creates_no_import_cycle(module):
+    """判据：全新解释器里先 import 任意一头都成（按需取的实现经 `ai_bridge` 在 import 期登记）。"""
+    env = {**os.environ, "PYTHONPATH": str(SRC)}
+    r = subprocess.run(
+        [sys.executable, "-c", f"import tavotto.engine.{module}"],
+        env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr[-2000:]

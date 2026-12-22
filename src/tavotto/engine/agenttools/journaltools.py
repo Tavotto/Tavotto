@@ -2,6 +2,8 @@
 
 与宿主的 `tavotto_list_journals` / `tavotto_get_journal_facts` 同一份引擎服务（`journals.search_journals`、
 `journalfacts_remote.search / get_facts`），这里不抄目录、不改数值、不另立判据。事实里的出处原文是外部内容，只当数据。
+引擎模块一律**用到时才 import**：本模块经 `ai_bridge` 在 import 期被拉进来，顶层引用期刊 / 联网模块会绕出循环 import
+（`diagsend → diagnostics → ai_bridge → … → contactsend → diagsend`）。
 不调 `journalremote.set_client_type`：这里与桌面界面同一个进程，改了会把界面自己的请求也记成 Agent。
 """
 
@@ -9,11 +11,12 @@ from __future__ import annotations
 
 import json
 
-from .. import journalfacts_remote, journalremote, journals, profiles
 from . import catalog as C, ondemand as od
 
 
 def _available() -> bool:
+    from .. import journals
+
     return journals.agents_enabled()
 
 
@@ -26,6 +29,8 @@ def _ok(out: dict) -> tuple[bool, str, str]:
 
 
 def list_journals(args: dict) -> tuple[bool, str, str]:
+    from .. import journalremote, journals, profiles
+
     try:
         catalog = journalremote.agent_catalog()
     except Exception:  # noqa: BLE001 —— 远程目录出任何问题都退回内置种子
@@ -45,6 +50,8 @@ def list_journals(args: dict) -> tuple[bool, str, str]:
 
 
 def get_journal_facts(args: dict) -> tuple[bool, str, str]:
+    from .. import journalfacts_remote
+
     jid, query = args.get("journal_id"), args.get("query")
     if (jid is None) == (query is None):
         return False, "Give exactly one of journal_id or query.", "bad_arguments"
