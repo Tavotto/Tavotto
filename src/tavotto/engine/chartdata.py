@@ -16,6 +16,7 @@ import math
 import re
 
 from .ai_data_figure import MAX_COLUMNS, SMALL_ROWS, parse_cell, parse_date
+from .chartfields import MAX_JSON_NODES
 
 #: 图表数据仍是 10 万行：0178 的大表上限（流式读）不适用于这里的整份解析
 MAX_ROWS = SMALL_ROWS
@@ -131,7 +132,9 @@ def _text_issue(raw: str, row: int, col: int, column: str | None = None) -> dict
     return {**issue, "code": "data_not_numeric", "detail": detail}
 
 
-def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], list[dict]]:
+def _table_records(
+    text: str, *, sparse_columns=None, bound_width=None
+) -> tuple[list[str], list[tuple[int, list[str]]], list[dict]]:
     """Read delimited records once through the shared header and shape rules."""
     stream = io.StringIO(text, newline="")
     reader = csv.reader(stream, delimiter=_table_delimiter(text), strict=True)
@@ -159,7 +162,11 @@ def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], l
         record = text[start_offset : stream.tell()]
         if header is None:
             header = _header_names(cells or [""], record)
-            if len(header) > MAX_COLUMNS:
+            # An imported chart may already bind more columns than a new
+            # table can introduce. Preserve that exact width and cell budget.
+            if len(header) > MAX_COLUMNS and (
+                len(header) != bound_width or len(header) > MAX_JSON_NODES
+            ):
                 return (
                     [],
                     [],
@@ -191,9 +198,18 @@ def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], l
                 seen.add(col_name)
             continue
         if not record.strip():
-            continue
+            if not sparse_columns:
+                continue
+            if (
+                len(header) == 1
+                and not cells
+                and data_rows < sparse_columns.get(header_names[0], 0)
+            ):
+                cells = [""]
+            elif len(cells) != len(header):
+                continue
         data_rows += 1
-        if data_rows > MAX_ROWS:
+        if data_rows > MAX_ROWS or data_rows * len(header) > MAX_ROWS * MAX_COLUMNS:
             return (
                 [],
                 [],
@@ -202,7 +218,7 @@ def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], l
                         "code": "data_too_long",
                         "row": 1,
                         "col": 1,
-                        "detail": f"table has more than {MAX_ROWS} rows",
+                        "detail": f"table exceeds the {MAX_ROWS} row or {MAX_ROWS * MAX_COLUMNS} cell limit",
                     }
                 ],
             )
@@ -220,19 +236,29 @@ def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], l
     return header_names, rows, issues
 
 
-def table_summary(text: str) -> dict:
+def table_summary(text: str, *, bound_width=None) -> dict:
     """Exact column keys and row count for choosing axes before binding."""
-    names, rows, issues = _table_records(text) if text.strip() else ([], [], [])
+    names, rows, issues = (
+        _table_records(text, bound_width=bound_width) if text.strip() else ([], [], [])
+    )
     return {"columns": names, "rows": len(rows), "issue": issues[0] if issues else None}
 
 
-def parse_table(text: str) -> dict:
+def parse_table(
+    text: str,
+    *,
+    trim_column_padding: bool = False,
+    bound_width=None,
+    literal_columns=(),
+    sparse_columns=None,
+    mixed_columns=None,
+) -> dict:
     """解析表格文本 → ``{"columns": {...}, "issues": [...]}``。
 
     列名取第一个 CSV 记录；分隔符只按表头引号外的候选定一次。
     引号、双写引号和跨行单元格由标准库解析；格地址使用记录的物理起始行。
-    返回的 columns 只含**全数值**的列；含问题的列缺席并记 issues。
-    超过 0178 的列/行上限时整表拒绝，不返回部分列。
+    显式声明的稀疏数值列保留空格位，其余 columns 只含全数值的列；含问题的列缺席并记 issues。
+    新表遵守 0178 的列/行上限，已绑定的宽表可按原列数回读。超过预算时整表拒绝。
     """
     if not text.strip():
         return {
@@ -240,18 +266,59 @@ def parse_table(text: str) -> dict:
             "issues": [{"code": "data_missing", "row": 1, "col": 1, "detail": "empty table"}],
         }
 
-    header_names, rows, issues = _table_records(text)
+    header_names, rows, issues = _table_records(
+        text, sparse_columns=sparse_columns, bound_width=bound_width
+    )
 
-    columns: dict[str, list[float]] = {}
+    columns: dict[str, list[float | str]] = {}
     text_columns: dict[str, list[str]] = {}
     for c, col_name in enumerate(header_names):
-        values: list[float] = []
+        values: list[float | str] = []
         texts: list[str] = []
         text_ok = True
         column_issues: list[dict] = []
-        for r, cells in rows:
+        end = len(rows)
+        if trim_column_padding:
+            minimum = (sparse_columns or {}).get(col_name, 0)
+            while end > minimum:
+                last = rows[end - 1][1][c]
+                if last and (col_name in literal_columns or last.strip()):
+                    break
+                end -= 1
+        if mixed_columns and col_name in mixed_columns:
+            source = mixed_columns[col_name]
+            for i, (_, cells) in enumerate(rows[:end]):
+                raw = cells[c]
+                kind, number = parse_cell(raw)
+                if i < len(source) and isinstance(source[i], str):
+                    values.append(raw)
+                elif kind == "numeric" and "," not in raw:
+                    values.append(float(number))
+                else:
+                    values.append(raw)
+            columns[col_name] = values
+            continue
+        if col_name in literal_columns:
+            texts = [cells[c] for _, cells in rows[:end]]
+            for r, cells in rows[:end]:
+                if not cells[c]:
+                    issues.append(
+                        {
+                            "code": "data_missing",
+                            "row": r,
+                            "col": c + 1,
+                            "column": col_name,
+                            "detail": "empty category",
+                        }
+                    )
+            text_columns[col_name] = texts
+            continue
+        for r, cells in rows[:end]:
             raw = cells[c]
             kind, value = parse_cell(raw)
+            if kind == "empty" and sparse_columns and col_name in sparse_columns:
+                values.append("")
+                continue
             if kind in ("empty", "nan"):
                 column_issues.append(
                     {
@@ -290,21 +357,22 @@ def parse_table(text: str) -> dict:
     return {"columns": columns, "text_columns": text_columns, "issues": issues}
 
 
-def parse_grid(text: str) -> dict:
+def parse_grid(text: str, *, allow_missing=False) -> dict:
     """解析数值矩阵（空白/逗号分隔，无表头）→ ``{"values": [[...]], "issues": []}``。
 
     网格数据（热图/标量场）不带类别表头；任何非数值格都是带行列地址的问题，
     绝不静默填零。NaN 记缺失、Infinity/溢出记非有限；逗号分隔的空字段是
     缺失格（`1,,3` 的第二列），不能当分隔符吞掉；纯空白分隔时空格折叠。
+    allow_missing 模式保留 NA 及制表符或逗号分隔的空字段。
     超过 0178 的列/行上限时整表拒绝。
     """
-    values: list[list[float]] = []
+    values: list[list[float | None]] = []
     issues: list[dict] = []
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     width = None
     data_rows = 0
     for r, line in enumerate(lines, start=1):
-        if not line.strip():
+        if not line.strip() and not (allow_missing and "\t" in line):
             continue
         data_rows += 1
         if data_rows > MAX_ROWS:
@@ -320,7 +388,9 @@ def parse_grid(text: str) -> dict:
                 ],
             }
         raw_line = line.strip()
-        if "," in raw_line:
+        if allow_missing and "\t" in line and "," not in line:
+            cells = [cell.strip() for cell in line.split("\t")]
+        elif "," in raw_line:
             # 逗号是显式列分隔：空字段 = 缺失格，保留给 parse_cell 记 data_missing。
             cells = [c.strip() for c in raw_line.split(",")]
         else:
@@ -349,10 +419,12 @@ def parse_grid(text: str) -> dict:
                 }
             )
             continue
-        row: list[float] = []
+        row: list[float | None] = []
         for c, raw in enumerate(cells, start=1):
             kind, value = parse_cell(raw)
-            if kind in ("empty", "nan"):
+            if allow_missing and (kind == "empty" or raw.upper() == "NA"):
+                row.append(None)
+            elif kind in ("empty", "nan"):
                 issues.append(
                     {"code": "data_missing", "row": r, "col": c, "detail": f"grid cell {raw!r}"}
                 )

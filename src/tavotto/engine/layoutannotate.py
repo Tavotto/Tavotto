@@ -606,6 +606,7 @@ def commit(
     fingerprint: str | None = None,
     canvas_id: str | None = None,
     profile: dict | None = None,
+    before_write: Callable[[], None] | None = None,
 ) -> dict:
     """服务端重新求解、重新核对，复述摘要对得上才写；只追加对象。回 `{revision, added, undo_token, plan}`。"""
     lay = open_layout(project, name)
@@ -621,7 +622,7 @@ def commit(
     def append(target: dict) -> None:
         target.setdefault("objects", []).extend(plan["objects"])
 
-    after, token = write_canvas(project, name, lay, canvas.get("id"), append)
+    after, token = write_canvas(project, name, lay, canvas.get("id"), append, before_write)
     return {
         "written": True,
         "revision": after,
@@ -631,9 +632,37 @@ def commit(
     }
 
 
-def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate) -> tuple[str, str]:
+def write_canvas(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    canvas_id,
+    mutate,
+    before_write: Callable[[], None] | None = None,
+) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
-    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。"""
+    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。
+
+    `before_write` 在锁里、落任何盘之前调一次，抛异常就什么都不写：`commit` 要重量子图（可能很久），期间用户停了任务的
+    调用方在这里再查一次。"""
+
+    def build(doc: dict) -> None:
+        mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
+
+    return write_document(project, name, lay, build, before_write)
+
+
+def write_document(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    build: Callable[[dict], dict | None],
+    before_write: Callable[[], None] | None = None,
+) -> tuple[str, str]:
+    """`write_canvas` 的整份文档版本（版本时间线「恢复」要换整份项目 / 盖一张画布，ADR 0248 第 4 期）：
+
+    文档锁 → 再核修订号 → 读正文 → `build(doc)`（原地改，或回一份新文档替换）→ 校验 → **先**存撤销副本 → 原子替换排版。
+    回 `(新修订号, undo_token)`；撤销与标注 / 矢量编辑共用 `undo`。锁 / 撤销 / 冲突判据只有这一份。"""
     with doclock.document_lock(lay.path):
         source = _current_file(lay.path)
         try:
@@ -645,10 +674,14 @@ def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate)
         if atomicio.revision_of(before) != lay.revision:
             raise LayoutError("layout_changed", revision=atomicio.revision_of(before))
         doc = documents.loads_document(before)
-        mutate(_canvas(doc, canvas_id))
+        replaced = build(doc)
+        if replaced is not None:
+            doc = replaced
         documents.validate_document(doc)
         data = atomicio.dumps_json(doc, indent=1)
         after = atomicio.revision_of(data)
+        if before_write is not None:
+            before_write()
         # 撤销副本**先**落盘，再换排版文件：副本存不下（数据目录只读、磁盘满）就不写——不交出一次没有撤销的写入
         try:
             token = _save_undo(Path(project), name, before, lay.revision, after)

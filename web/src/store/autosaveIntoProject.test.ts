@@ -26,10 +26,16 @@ let gateNext: Promise<void> | null = null
 let renderResponse: Promise<Response> | undefined
 /** `agent-additions` 的回答；null = 问不到 */
 let additions: Record<string, unknown> | null = null
+/** ⌘S 那条路写项目（`POST /api/layouts/<名>`）带的基线 */
+const layoutSaves: (string | null)[] = []
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const u = String(url)
   if (renderResponse && u.includes('/api/engine/render')) return renderResponse
   if (additions && u.includes('/agent-additions')) return new Response(JSON.stringify(additions), { status: 200 })
+  if (init?.method === 'POST' && /\/api\/layouts\//.test(u)) {
+    layoutSaves.push(new URL(u, 'http://x').searchParams.get('base_revision'))
+    return new Response(JSON.stringify({ ok: true, name: '排版一', file: 'tavottofile/排版一.json', revision: 'mine' }), { status: 200 })
+  }
   if (!/\/api\/autosave\//.test(u)) return new Response('{}', { status: 404 })
   if (init?.method === 'PUT') {
     const q = new URL(u, 'http://x').searchParams.get('project_write')
@@ -101,6 +107,7 @@ beforeEach(({ task }) => {
   gateNext = null
   renderResponse = undefined
   additions = null
+  layoutSaves.length = 0
   setCurrentProjectId('pj1')
   seed()
   stop = startAutosave()
@@ -390,6 +397,28 @@ describe('开关开着：节奏', () => {
       s().undo()
       expect(s().doc.objects.map((o) => o.id)).toEqual(['o1'])
     }
+    stopWatch()
+  })
+
+  it('⌘S 撞上外部改动：等自动并入有结论，并进来接着写回项目，不弹命名框、不留「未保存」', async () => {
+    const { watchAgentAdditions } = await import('@/lib/agentMerge')
+    const { runManualSave } = await import('./actions')
+    const { useTimelineStore } = await import('./timelineStore')
+    const stopWatch = watchAgentAdditions(3_600_000)
+    additions = { available: true, revision: 'theirs', canvases: [{ id: 'c1', added: [{ ...panel(), id: 'o_agent' }], changed: [], deleted: [], base_order: ['o1'], order: ['o1', 'o_agent'], reordered: false }] }
+    writeProjectFile(docId, { projectId: 'pj1', name: '排版一', file: 'tavottofile/排版一.json', revision: 'old', dirty: false })
+    setProjectFile(readProjectFile(docId)!)
+    replyQueue = [{ project_layout: { state: 'external_change', name: '排版一', revision: 'theirs', summary: null } }]
+    useTimelineStore.getState().setNamingOpen(false)
+    edit()
+    const saving = runManualSave()
+    await vi.advanceTimersByTimeAsync(1000) // 写回前要等文档安静下来
+    await saving
+    expect(s().doc.objects.map((o) => o.id)).toEqual(['o1', 'o_agent'])
+    expect(layoutSaves).toEqual(['theirs'])
+    expect(s().projectFile?.dirty).toBe(false)
+    expect(s().projectConflict).toBeNull()
+    expect(useTimelineStore.getState().namingOpen).toBe(false)
     stopWatch()
   })
 

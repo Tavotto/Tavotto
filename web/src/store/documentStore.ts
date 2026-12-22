@@ -418,10 +418,7 @@ export function armRestoreToken(token: RestoreToken): void {
 /** 令牌有提交权，且占位文档没有被绕过门改过 */
 export function canCommitRestore(token: RestoreToken): boolean {
   if (!isRestoreTokenCurrent(token)) return false
-  if (tokenIdentity?.gen === token.gen) {
-    const now = persistedIdentity(useDocumentStore.getState())
-    if (now.some((v, i) => v !== tokenIdentity!.identity[i])) return false
-  }
+  if (tokenIdentity?.gen === token.gen && !matchesPersistedIdentity(tokenIdentity.identity)) return false
   return true
 }
 
@@ -2330,6 +2327,23 @@ export function setProjectExternalChangeResolver(resolve: (() => Promise<boolean
   externalChangeResolver = resolve
 }
 
+/** 最近一次「先试着并入」：序号 + 结果（true = 并进来了）。那一步是异步的，用户主动保存要等它有结论 */
+let externalChange: { seq: number; settled: boolean; handled: Promise<boolean> } = {
+  seq: 0,
+  settled: true,
+  handled: Promise.resolve(false),
+}
+
+/** 保存之前记一笔：此后（含此刻还在路上的）发生的「先试着并入」才算这次保存撞上的 */
+export function externalChangeMark(): number {
+  return externalChange.settled ? externalChange.seq : externalChange.seq - 1
+}
+
+/** `mark` 之后有没有撞上外部改动并被自动并进来（并不进的，回来时胶囊已经亮了） */
+export function externalChangeMergedSince(mark: number): Promise<boolean> {
+  return externalChange.seq > mark ? externalChange.handled : Promise.resolve(false)
+}
+
 export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
   const conflict: ProjectConflict = {
     ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
@@ -2416,10 +2430,14 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
       markProjectConflict(id, pj, binding, recovery)
       return
     }
-    void externalChangeResolver().then((handled) => {
+    const entry = { seq: externalChange.seq + 1, settled: false, handled: Promise.resolve(false) }
+    externalChange = entry
+    entry.handled = externalChangeResolver().then((handled) => {
+      entry.settled = true
       // 问的途中绑定变了（并进来了 / 另存了）：这份冲突已经不作数
       const now = bindingForProject(readProjectFile(id), pj)
       if (!handled && (now?.revision ?? null) === (binding?.revision ?? null)) markProjectConflict(id, pj, binding, false)
+      return handled
     })
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
@@ -3046,6 +3064,17 @@ export async function readAutosaveDoc(id: string): Promise<LoadedDoc> {
  */
 const persistedIdentity = (s: DocumentState) =>
   [s.documentId, s.loadSeq, s.doc, s.canvases, s.activeCanvasId, s.projectMeta] as const
+
+function matchesPersistedIdentity(identity: readonly unknown[]): boolean {
+  return persistedIdentity(useDocumentStore.getState()).every((v, i) => v === identity[i])
+}
+
+/** 跨过整份项目备份后，只有同一次载入、同一份正文才可以继续升级。 */
+export function captureDocumentRevision() {
+  const owner = captureProjectEpoch(() => gate.gen)
+  const identity = persistedIdentity(useDocumentStore.getState())
+  return () => owner.still() && !writesBlocked(false) && matchesPersistedIdentity(identity)
+}
 
 /* -------------------------------------------------------------------------- */
 /*  项目文件绑定（ADR 0096）                                                     */
