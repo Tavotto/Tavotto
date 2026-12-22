@@ -203,3 +203,25 @@ export function planBrush(kernel: StyleopsKernel, all: readonly BrushItem[], pan
     clash: report.filter((r) => r.status === 3).map((r) => r.it),
   }
 }
+
+/** 手动添加时可选的设置：画布上各图真正支持的那些，值取第一张图此刻的（pt 已换算到页面） */
+export function brushCatalogue(figures: readonly { panel: PanelObject; manifest: Manifest }[]): Map<string, EditableField[]> {
+  const out = new Map<string, Map<string, EditableField>>()
+  for (const { panel, manifest } of figures) {
+    const lens = pagePtLens(panel)
+    for (const e of manifest.elements)
+      for (const f of e.editable) {
+        if (!isStyleField(f) || f.value === null || f.value === undefined) continue
+        const fields = out.get(e.role) ?? new Map<string, EditableField>()
+        if (!fields.has(f.prop)) fields.set(f.prop, { ...f, value: lens.toPage(f.prop, f.value) as EditableField['value'] })
+        out.set(e.role, fields)
+      }
+  }
+  return new Map([...out].map(([role, fields]) => [role, [...fields.values()]]))
+}
+
+/** 加一种颜色：给一种配色里还没有的，不与已有的相同 */
+export function nextColor(colors: readonly string[], pool: readonly string[]): string {
+  const used = new Set(colors.map(text))
+  return pool.find((c) => !used.has(text(c))) ?? colors[colors.length - 1]
+}
