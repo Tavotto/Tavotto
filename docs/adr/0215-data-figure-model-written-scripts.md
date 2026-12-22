@@ -524,3 +524,8 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **不做**：没有给 `x_scale`、坐标范围、图幅等别的图形选项开通道（需要时再按同一形状加）；不用关键词解析用户原话；不检查总结文字（靠提示词约束，图上的依据行才是事实来源）。
 
 **看护**：`tests/test_ai_data_y_scale.py`（对数 / 缺省线性 / 与对数横轴合成 / 含 0 与负值退回并说明 / 用户改回线性与闭集 / 只看真会画的点 / 建议换算与用户优先）、`tests/test_ai_data_prepare_suggest.py`（`Checker.suggest` 的 `y_scale` 闭集、工具模式与提示词）、`web/src/components/datastudio/dataYScale.test.tsx`。
+
+## 修订（2026-12-21）：整理 agent 多一个看表结构的工具 `look_table`（ADR 0249 第 1 期）
+
+工具集加 `look_table`：对 `source/<标签>` 返回工作表清单、≤40 行×26 列的格子窗口（A1 坐标、每格 ≤40 字）、合并单元格、Tavotto 认出的几块与规则读法（`engine/ai_data_layout.py`）。
+外发清单第 3 条补上它：返回的内容按 UTF-8 字节数计进同一个原文累计上限 `SOURCE_TOTAL_MAX`，同样过 `scrub_secret_shapes`；属于已批准隐私说明里「这份文件的内容」，文字不改（维护者 2026-12-21 Desk c-048ec56e03 / c-67018f696d）。

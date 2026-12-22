@@ -1933,15 +1933,21 @@ export function toggleElementLocked(panelId: string, gid: string, label?: string
   }
 }
 
-/** 恢复：移除该元素的 visible override，而不是写 visible:true */
+/** 显示源图中已隐藏的对象需要显式打开，普通隐藏仍通过撤掉覆盖恢复。 */
 export function unhideElement(panelId: string, gid: string) {
+  finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
-  updateObject<PanelObject>(panelId, hist('unhideElement'), (o) => {
-    o.overrides = o.overrides.filter((p) => !(p.gid === gid && p.prop === 'visible'))
-  })
-  const next = findObject(panelId)
-  if (next?.type === 'panel') requestRender(next, true)
+  const target = { gid, prop: 'visible' }
+  const override = readPanelOverride(panel, gid, target.prop)
+  const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+  const visibility = manifest?.elements.find(el => el.gid === (override?.gid ?? gid))
+    ?.editable.find(field => field.prop === target.prop)
+  if ((override ? visibility?.value_original : visibility?.value) === false) {
+    setOverride(panelId, gid, target.prop, true, true)
+    return
+  }
+  clearOverrides(panelId, hist('unhideElement'), [target])
 }
 
 /**

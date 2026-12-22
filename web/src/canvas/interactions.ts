@@ -3015,7 +3015,9 @@ export function startAxesDrag(
   if (!start) return
   e.stopPropagation()
 
-  const MIN = 0.05
+  // Colour scales are often narrower than 5% of the page. Dragging their
+  // edge inward must never enlarge the strip, including an already thin one.
+  const MIN = element.is_colorbar ? Math.min(0.001, start[2], start[3]) : 0.05
   interaction().begin('element')
   beginElementPreview(panel)
   noteDragBegin(

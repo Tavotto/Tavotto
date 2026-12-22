@@ -69,6 +69,7 @@ from colorbarmodel import (
     coincident_shared_axes_pairs,
     colorbar_host_count,
     colorbar_maps,
+    colorbar_outer_box,
     declared_parents,
     field_image_of,
     follow_map,
@@ -94,6 +95,7 @@ from legendmodel import (
     bind_colormap_swatches,
     bind_legend_entries,
     bind_verified_sources,
+    empty_caption_boxes,
     legend_anchor_state,
     legend_entries,
     legend_pos_cfg,
@@ -221,6 +223,7 @@ from tickmodel import (
     tick_major_mode,
     tick_major_step,
     tick_major_values,
+    tick_mark_color,
     tick_minor_format,
     tick_minor_mode,
     tick_minor_step,
@@ -1344,10 +1347,8 @@ def _register_legend(state: FigState, gid: str, leg) -> None:
             state, f"{gid}.title", title, "legend_text", f"图例标题 “{_snippet(title.get_text())}”"
         )
     for j, t in enumerate(model.texts):
-        if t.get_text():
-            _register(
-                state, f"{gid}.texts_{j}", t, "legend_text", f"图例项 “{_snippet(t.get_text())}”"
-            )
+        # The entry and its handle still exist after clearing its caption.
+        _register(state, f"{gid}.texts_{j}", t, "legend_text", f"图例项 “{_snippet(t.get_text())}”")
 
 
 #: 能当图例源对象的角色：它们各自的 artist / 容器正是 `ax.legend()` 会拿来
@@ -3859,7 +3860,7 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         {
             "prop": "fontsize",
             "type": "number",
-            "value": round(float(ts._first(lambda t: t.get_fontsize(), 8.5)), 2),
+            "value": round(float(ts.font_value(Text.get_fontsize)), 2),
             "min": 3,
             "max": 200,
             "step": 0.5,
@@ -3870,24 +3871,32 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         # 字段缺席 = 刻度字体既改不了也查不到，导出的 PDF 里刻度仍是旧字体。
         _tick_family_field(ts),
         {
+            "prop": "weight",
+            "type": "enum",
+            "value": str(ts.font_value(Text.get_fontweight)),
+            "options": ["normal", "bold"],
+        },
+        {
+            "prop": "style",
+            "type": "enum",
+            "value": str(ts.font_value(Text.get_fontstyle)),
+            "options": ["normal", "italic"],
+        },
+        {
             "prop": "color",
             "type": "color",
-            "value": to_hex(ts._first(lambda t: t.get_color(), "#000000")),
+            "value": to_hex(ts.font_value(Text.get_color)),
         },
         {
             "prop": "rotation",
             "type": "number",
-            "value": round(float(ts._first(lambda t: t.get_rotation(), 0.0)), 1),
+            "value": round(float(ts.rotation()), 1),
             "min": -90,
             "max": 90,
             "step": 5,
             "unit": "°",
         },
-        {
-            "prop": "visible",
-            "type": "bool",
-            "value": bool(ts._first(lambda t: t.get_visible(), True)),
-        },
+        visibility_field(bool(ts._first(lambda t: t.get_visible(), True))),
         {
             "prop": "direction",
             "type": "enum",
@@ -4009,6 +4018,16 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             for f in fields
             if f["prop"] not in ("direction", "visible", "minor_length", "minor_width")
         ]
+    else:
+        fields.extend(
+            {
+                "prop": prop,
+                "type": "color",
+                "value": to_hex(tick_mark_color(ts, level)),
+                "group": "刻度线",
+            }
+            for level, prop in (("major", "mark_color"), ("minor", "minor_mark_color"))
+        )
     return fields
 
 
@@ -4242,17 +4261,16 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
       预设也就不会把一根色条轴当子图去「补全边框」。
     """
     flags = el or {}
+
     # 落位与显隐：色条轴也只留这两条
+    def position_field():
+        box = ax.get_position()
+        if flags.get("colorbar_owned"):
+            box = colorbar_outer_box(ax, box)
+        return axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, box.bounds))
+
     frame = [
-        *(
-            []
-            if flags.get("position_locked")
-            else [
-                axes_position_field(
-                    pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-                )
-            ]
-        ),
+        *([] if flags.get("position_locked") else [position_field()]),
         *(
             []
             if flags.get("visible_locked")
@@ -4263,6 +4281,7 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         return frame
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
+    grid_alpha = _grid_prop(lambda g: g.get_alpha(), None)(ax)
     fields = [
         *frame,
         *(
@@ -4313,7 +4332,7 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
                 "grid_color": to_hex(_grid_prop(lambda g: g.get_color(), "#b0b0b0")(ax)),
                 "grid_linestyle": _grid_prop(lambda g: g.get_linestyle(), ":")(ax),
                 "grid_linewidth": _grid_prop(lambda g: g.get_linewidth(), 0.5)(ax),
-                "grid_alpha": _grid_prop(lambda g: g.get_alpha(), None)(ax) or 1.0,
+                "grid_alpha": 1.0 if grid_alpha is None else grid_alpha,
             }
         ),
         *axis_frame_fields(
@@ -5296,8 +5315,12 @@ def _collection_datalim(artist):
             bb = ax.transData.transform_bbox(artist.get_datalim(ax.transData))
     except Exception:  # noqa: BLE001
         return None
-    if not _finite_box(bb) or (bb.width <= 0 and bb.height <= 0):
+    if bb is None or not _finite_box(bb) or (bb.width == 0 and bb.height == 0):
         return None
+    # transform_bbox preserves endpoint order. An inverted data axis reverses
+    # the endpoints in display space without changing which area is occupied.
+    if bb.width < 0 or bb.height < 0:
+        return Bbox.from_extents(bb.xmin, bb.ymin, bb.xmax, bb.ymax)
     return bb
 
 
@@ -6693,6 +6716,7 @@ def _measure_manifest(
     bar_baseline_budget = [FINGERPRINT_BUDGET]
     #: V-011 图例一侧的取法：条目数配额（与 geometry 同一个上限、另一份计数器，见 `legend_cover`）
     legend_cover_budget = [pathgeom.TOTAL_BUDGET]
+    empty_key_boxes = {}
     for el in state.elements:
         artist = el["artist"]
         if not _owner_axis_drawn(el):
@@ -6764,11 +6788,11 @@ def _measure_manifest(
         # 改过字（或色条翻转把标签搬了家）之后它就成了旧内容，元素树里对不上
         if el["role"] in ("title", "axis_label", "text", "legend_text"):
             live_text = artist.get_text()
-            if not live_text:
+            info = _legend_entry_info(artist)
+            if not live_text and info is None:
                 _drop(el, "empty_text")
                 continue
             entry["label"] = _relabel(el["label"], live_text)
-            info = _legend_entry_info(artist)
             if info is not None:
                 entry["legend_entry"] = info
                 # 图例示意与它代表的曲线 / 柱看得见的样式对不上（`legend-style-mismatch`）：只读事实，
@@ -7048,13 +7072,17 @@ def _measure_manifest(
                         "detail": {"hosts": hosts},
                     }
                 ]
-        elif el["role"] == "legend_text" and _entry_is_hidden(artist):
-            # 隐藏中的图例项：Text 对象已经不在图例盒里，它自己量出来的框是
-            # 上一次布局的残影。它「住在」图例里，就报图例的框——元素表里必须
-            # 留着它，否则「恢复显示」那个入口跟着一起消失
+        elif el["role"] == "legend_text" and (_entry_is_hidden(artist) or not artist.get_text()):
+            # A hidden row is absent from the layout and belongs to the legend.
+            # A displayed row with an empty caption still has its own key slot.
             leg = artist._mm_legend_entry[0]  # noqa: SLF001
             try:
-                bb = leg.get_window_extent(renderer)
+                if _entry_is_hidden(artist):
+                    bb = leg.get_window_extent(renderer)
+                else:
+                    if leg not in empty_key_boxes:
+                        empty_key_boxes[leg] = empty_caption_boxes(leg, renderer)
+                    bb = empty_key_boxes[leg][artist]
                 entry["bbox"] = [
                     float(bb.x0 / W),
                     float(1.0 - bb.y1 / H),
