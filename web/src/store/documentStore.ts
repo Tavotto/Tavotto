@@ -2322,6 +2322,29 @@ export function isProjectConflictActive(s: Pick<DocumentState, 'projectConflict'
   return isProjectNoticeActive(s, s.projectConflict)
 }
 
+let externalChangeResolver: (() => Promise<boolean>) | null = null
+/** 自动写进项目撞上外部改动时，亮胶囊之前先让它试着自动并入（`lib/agentMerge`；本模块 import 不了它，由它交进来） */
+export function setProjectExternalChangeResolver(resolve: (() => Promise<boolean>) | null): void {
+  externalChangeResolver = resolve
+}
+
+/** 最近一次「先试着并入」：序号 + 结果（true = 并进来了）。那一步是异步的，用户主动保存要等它有结论 */
+let externalChange: { seq: number; settled: boolean; handled: Promise<boolean> } = {
+  seq: 0,
+  settled: true,
+  handled: Promise.resolve(false),
+}
+
+/** 保存之前记一笔：此后（含此刻还在路上的）发生的「先试着并入」才算这次保存撞上的 */
+export function externalChangeMark(): number {
+  return externalChange.settled ? externalChange.seq : externalChange.seq - 1
+}
+
+/** `mark` 之后有没有撞上外部改动并被自动并进来（并不进的，回来时胶囊已经亮了） */
+export function externalChangeMergedSince(mark: number): Promise<boolean> {
+  return externalChange.seq > mark ? externalChange.handled : Promise.resolve(false)
+}
+
 export function markProjectConflict(id: string, pj: string, binding: ProjectFileBinding | null, recovery: boolean): void {
   const conflict: ProjectConflict = {
     ...projectWriteTarget(id, pj, binding), ...(recovery ? { recovery: true } : {}),
@@ -2404,7 +2427,19 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     if (binding && binding.name !== result.name) return
     if (result.base !== undefined && result.base !== (binding?.revision ?? null)) return
     // 只亮顶栏胶囊，不弹对话框（用户可能正在编辑）；裁决在用户点胶囊 / ⌘S 时进 `writeOnce` 的冲突岔口
-    markProjectConflict(id, pj, binding, recovery)
+    if (recovery || !externalChangeResolver) {
+      markProjectConflict(id, pj, binding, recovery)
+      return
+    }
+    const entry = { seq: externalChange.seq + 1, settled: false, handled: Promise.resolve(false) }
+    externalChange = entry
+    entry.handled = externalChangeResolver().then((handled) => {
+      entry.settled = true
+      // 问的途中绑定变了（并进来了 / 另存了）：这份冲突已经不作数
+      const now = bindingForProject(readProjectFile(id), pj)
+      if (!handled && (now?.revision ?? null) === (binding?.revision ?? null)) markProjectConflict(id, pj, binding, false)
+      return handled
+    })
   }
   // busy / skipped / refused / failed：本机那份已经存好，下次自动保存再试，不打扰
 }

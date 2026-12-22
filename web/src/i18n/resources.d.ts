@@ -1201,6 +1201,7 @@ export default interface Resources {
       "snapshotClearedShort": "已清理",
       "state": {
         "changed": "有改动",
+        "layoutChanged": "修改了排版",
         "unchanged": "没有改动"
       },
       "title": "任务历史",
@@ -1360,6 +1361,7 @@ export default interface Resources {
       "dataFigureRunning": "正在读取数据并出图…",
       "dataFigureUnconfirmed": "结果未确认",
       "doneChanged": "改动已写入脚本",
+      "doneLayout": "已完成，修改了排版",
       "doneNoChange": "已完成，脚本没有变化",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
@@ -1398,6 +1400,7 @@ export default interface Resources {
       "aiChanged": "助手已修改脚本，正在重新渲染…",
       "aiChangedRefreshFailed": "AI 已修改脚本，但项目刷新失败：{{reason}}。改动已保存，Tavotto 会自动重试。",
       "aiFailed": "AI 任务失败",
+      "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
       "aiSuperseded": "这条指令已被改写后的新指令取代，不会再执行。",
       "aiTaskFailedChanged": "助手已修改脚本，但核对没通过，可以回滚",
@@ -3572,6 +3575,7 @@ export default interface Resources {
         "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
         "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见安装目录中的 THIRD_PARTY_NOTICES.txt。引用 Crameri 色图时，请使用如下文献：",
         "privacy": "渲染、编辑与导出均在运行引擎的机器上完成：默认是本机；连接远程实例时为对应的服务器。{{product}} 会主动进行以下联网：检查更新，并默认在后台下载新版本；每天同步一次期刊规范目录；已激活 {{pro}} 时，每天刷新一次授权（授权过期 30 天后停止）；已接入 Codex 时，更新 Codex 插件；已创建审阅链接时，查询新的审阅意见。以下内容仅在你操作或同意后发送：用量统计；诊断包与来信；审阅链接的图像；修复时的报错摘要（不含路径和用户名）；安装软件包或工具时的下载请求。使用 {{product}} Agent 时，你的指令及所需内容经 {{product}} 中转发送给模型服务商，中转不保存内容。你自己接入的 AI 按其自身隐私设置处理请求。桌面版在启动时检查更新，目前没有应用内关闭开关。完整说明见隐私政策。",
+        "privacyAgentRead": "助手处理排版、审阅和期刊相关的任务时，读到的排版内容、审阅意见和参考图会发给你连接的 AI。",
         "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
         "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
         "privacyTitle": "隐私与数据",
@@ -7660,6 +7664,7 @@ export default interface Resources {
       "xscale": "X 轴缩放",
       "ylim": "Y 范围",
       "yscale": "Y 轴缩放",
+      "zlim": "Z 范围",
       "zorder": "堆叠层级"
     },
     "propByRole": {

@@ -64,6 +64,10 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**改完只留三样（2026-12-22 用户）**：改成功（含已回滚）的一轮 = 一句结论 + 改动卡 + 一行状态（`data-ai-finished`）。结论取最后一条回答的第一段（`splitConclusion`：标题略过、冒号引子连下一段、
+有代码围栏不拆），其余文字、中间的话、思考与动作、执行记录都收进那一行，点开可看；执行器名在悬停里。只回答没改 / 失败 / 运行中不折。模型一侧同时由 `ai_prompt_pack.V2` 与内置 `SYSTEM_PROMPT` 要求收尾一句话——
+界面这层不指望模型听话。看护：`assistantTranscript.test.tsx`「改完只留三样」。
+
 **长路径 / 长文件名只有一种省略：中间省略（2026-12-10）**——放得下完整显示，放不下保开头与结尾、中间「…」（像手机号遮中间），不许尾部截断（`truncate`）或 `dir="rtl"` 左截断来显示路径与文件名。唯一出处 `ui/MiddleEllipsis`（`kind="path"` 按分隔符断开、最后一段完整；`kind="name"` 尾部带扩展名）+ 算法 `lib/middleEllipsis`；句中嵌路径用 `PathSentence`；全文放 title。看护：`lib/middleEllipsis.test.ts`、`ui/middleEllipsis.test.tsx`。
 
 白色 surface；层级靠留白 / 字号 / 轻微背景差，
