@@ -31,7 +31,9 @@ test('未激活：点「吸取」打开 Pro 页，不保存任何东西', { tag:
   const seen = await openBrush({ app, page }, false)
   const lock = page.locator('[data-premium-lock="style-brush"]')
   await expect(lock).toHaveCount(1)
-  await lock.click()
+  // 锁带 aria-disabled，Playwright 不肯点；用键盘打开，同时量到键盘可达
+  await lock.focus()
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toContainText('样式刷')
   expect(seen.writes).toBe(0)
 })
