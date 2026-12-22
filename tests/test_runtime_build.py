@@ -11,12 +11,14 @@ macos-x86_64）。分层的意义只有一条：一个平台的 wheel 绝不能�
 """
 
 import ast
+import base64
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from textwrap import dedent
 
@@ -1448,6 +1450,7 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         ("missing-wire", "engine/chartwire.py"),
         ("missing-fields", "engine/chartfields.py"),
         ("missing-package", "__init__.py"),
+        ("origin-dual-x", None),
     ],
 )
 def test_packaged_fixed_chart_renders_from_spec_sources(
@@ -1488,6 +1491,26 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
             "render_profile": chartprofile.COMPLETE_PROFILE,
         },
     }
+    if case.startswith("origin-"):
+        from tavotto import app, svgscene
+        from tavotto.engine import originchart
+
+        fixture = {
+            "origin-dual-x": "YSharedDoubleX",
+        }[case]
+        raw = (REPO / "tests/fixtures/origin/originlab" / (fixture + ".opju")).read_bytes()
+        source, chart, patches, _ = originchart.import_page(raw, model["engine"])
+        if case == "origin-dual-x":
+            # A scripted caption loads the native text parser inside the external worker.
+            chart["model"]["texts"][0]["text"] = r"X\-(2)"
+            patches = [*patches, dict(gid="fig.texts_0", prop="text", value=r"X$_{3}$")]
+        request["payload"].update(
+            model=chart["model"],
+            frame=app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            render_profile=chartprofile.NATIVE_PROFILE,
+            patches=patches,
+            legend=chart["binding"].get("legend", []),
+        )
     python, dependencies = _scientific_interpreter
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
@@ -1548,7 +1571,15 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     reply = json.loads(result.stdout)
     assert reply["ok"], reply
     assert reply["fragment_b64"]
-    assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
+    if case.startswith("origin-"):
+        gids = {e["gid"] for e in reply["manifest"]["elements"]}
+        if case == "origin-dual-x":
+            assert {"axes_0.lines_0", "axes_0.xticks", "axes_1.xticks", "fig.texts_0"} <= gids
+            svg = ET.fromstring(base64.b64decode(reply["fragment_b64"]))
+            spans = svg.findall(".//*[@id='fig.texts_0']//{*}tspan")
+            assert [t.text for t in spans] == ["X", "3"]
+    else:
+        assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
 
 
 def test_spec_ships_every_backend_the_contract_layer_can_select():

@@ -2113,6 +2113,63 @@ def test_inverted_axes_replay_identically(project):
     assert body["status"] == "done", body
 
 
+@pytest.mark.parametrize(
+    ("patched", "shown", "written"),
+    [
+        ([0.0, 3.0], [3.0, 0.0], "set_zlim(3.0, 0.0)"),  # 脚本翻转过：方向保住
+        ([0.0, 3.0], [0.0, 3.0], "set_zlim(0.0, 3.0)"),
+        ([3.0, 0.0], [3.0, 0.0], "set_zlim(3.0, 0.0)"),
+    ],
+)
+def test_range_endpoints_are_written_in_the_direction_the_engine_applied(patched, shown, written):
+    """`manifest` 是改完之后的状态：端点顺序照它的方向排，不照用户输入的顺序。"""
+    el = {"gid": "axes_0", "role": "axes3d", "editable": [{"prop": "zlim", "value": shown}]}
+    patch = {"gid": "axes_0", "prop": "zlim", "value": patched}
+    out = scriptadjust.build(b"import os\n", "Fig1", [patch], {"elements": [el]}, version="9.9")
+    assert written in out.data.decode("utf-8")
+
+
+#: 脚本自己翻转过的轴：2D 子图的 y、3D 子图的 z（引擎改范围时保住方向，写回的语句也得保住）
+FLIPPED_SCRIPT = """\
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig = plt.figure(figsize=(6, 3))
+    flat = fig.add_subplot(121)
+    flat.plot([0, 1, 2], [0, 1, 4])
+    flat.invert_yaxis()
+    cube = fig.add_subplot(122, projection="3d")
+    cube.plot([0, 1, 2], [0, 1, 2], [0, 1, 4])
+    cube.invert_zaxis()
+    fig.savefig("Fig1.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.fixture
+def flipped_project(tmp_path, monkeypatch):
+    m, figs = _open_project(tmp_path, monkeypatch, FLIPPED_SCRIPT)
+    try:
+        yield m.app.test_client(), figs
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+@pytest.mark.parametrize("value", [[0.0, 3.0], [3.0, 0.0]], ids=["ascending", "descending"])
+@pytest.mark.parametrize(("gid", "prop"), [("axes_0", "ylim"), ("axes_1", "zlim")])
+def test_range_edit_on_a_script_flipped_axis_replays_identically(flipped_project, gid, prop, value):
+    client, _figs = flipped_project
+    body = _export(client, [{"gid": gid, "prop": prop, "value": value}], formats=[])
+    assert body["status"] == "done", body
+
+
 @real_worker
 def test_script_only_export(project):
     client, _figs = project

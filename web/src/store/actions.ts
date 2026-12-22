@@ -296,6 +296,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
     ...(imported ? { chart: structuredClone(imported.chart) } : {}),
     ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
     overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,

@@ -3788,10 +3788,13 @@ export function startAutosave(): () => void {
 export function findFigurePanel(
   figureId: string,
   panelId?: string,
+  origin?: PanelObject['originProject'],
 ): { panel: PanelObject; canvasId: string } | null {
   const state = useDocumentStore.getState()
   const matches = (o: FigureDocument['objects'][number]): o is PanelObject =>
-    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId)
+    o.type === 'panel' && o.fileId === figureId && (panelId === undefined || o.id === panelId) &&
+    (!origin || (o.originProject?.sha256 === origin.sha256 &&
+      o.originProject.page === origin.page && o.originProject.layer === origin.layer))
   const here = state.doc.objects.find(matches)
   if (here) return { panel: here, canvasId: state.activeCanvasId }
   for (const canvas of state.canvases) {

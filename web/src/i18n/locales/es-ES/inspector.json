@@ -1015,6 +1015,7 @@
     "xscale": "Escala de X",
     "ylim": "Rango de Y",
     "yscale": "Escala de Y",
+    "zlim": "Rango de Z",
     "zorder": "Orden de apilamiento",
     "loc_anchor": "Anclaje",
     "title": "Título"

@@ -969,6 +969,7 @@
     "xscale": "X 軸のスケール",
     "ylim": "Y の範囲",
     "yscale": "Y 軸のスケール",
+    "zlim": "Z の範囲",
     "zorder": "重ね順",
     "loc_anchor": "アンカー",
     "title": "タイトル"

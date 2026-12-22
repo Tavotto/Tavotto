@@ -17,7 +17,7 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
@@ -3157,6 +3157,7 @@ export const createPackage = (
     pj?: string | null
     canvasId?: string
     canvasIds?: readonly string[]
+    includeOriginProjects?: boolean
   },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
@@ -3166,6 +3167,7 @@ export const createPackage = (
       stem, doc, settings,
       canvas_id: opts?.canvasId,
       canvas_ids: opts?.canvasIds,
+      include_origin_projects: opts?.includeOriginProjects,
     }),
   }, opts?.pj)
 
@@ -3202,6 +3204,7 @@ export interface ImportedChart {
   computed_frame?: ComputedRenderFrame
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
+  origin_source?: PanelObject['originProject']
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -3220,10 +3223,15 @@ export interface ImportedAsset {
   bytes: number
 }
 
-export function importAsset(file: Blob, name: string, pj?: string | null): Promise<ImportedAsset> {
+export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
+  const params = new URLSearchParams({ name })
+  if (page) params.set('page', page)
+  if (layer) params.set('layer', String(layer))
+  const archived = 'originSha256' in file
+  if (archived) params.set('origin_sha256', file.originSha256)
   return jsonFetch<ImportedAsset>(
-    `/api/assets/import?name=${encodeURIComponent(name)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    `/api/assets/import?${params}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archived ? undefined : file },
     pj,
   )
 }
