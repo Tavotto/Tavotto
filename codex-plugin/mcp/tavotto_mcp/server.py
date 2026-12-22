@@ -719,6 +719,8 @@ def _tools() -> list[dict]:
         tools.append(_convert_tool())
     if bridge.versions_available():
         tools.append(_versions_tool())
+    if bridge.palette_available():
+        tools.append(_palette_tool())
     return tools
 
 
@@ -1199,6 +1201,36 @@ def _versions_tool() -> dict:
                 ),
             ),
             "required": ["mode", "project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _palette_tool() -> dict:
+    """推荐配色开放给宿主（ADR 0248 第 5 期）：`mode = list | apply`，与桌面「配色」一节同一份目录和系列判定。"""
+    return {
+        "name": "tavotto_palette",
+        "title": "推荐配色（列 / 应用）",
+        "description": (
+            "给打开的图换一套推荐配色（与桌面同一份目录）。list 列配色（含色觉可分辨提示）和可上色的系列；apply 按 palette_id 写入当前会话。"
+            "颜色不够或没有系列时不改；手改过的颜色保留；回包 undo 一步撤销。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string"},
+                "mode": {
+                    "type": "string",
+                    "enum": ["list", "apply"],
+                    "description": "list 只读；apply 写入。",
+                },
+                "palette_id": {"type": "string", "description": "apply 用：list 回的配色 id。"},
+                "user_authorized": {
+                    "type": "boolean",
+                    "description": "会话已按修改约定规范化过时才需要（同 tavotto_apply_overrides）。",
+                },
+            },
+            "required": ["session_id", "mode"],
             "additionalProperties": False,
         },
     }
@@ -3972,6 +4004,46 @@ def _call_versions(args: dict) -> dict:
     return {"content": _text(*lines), "structuredContent": out}
 
 
+def _call_palette(args: dict) -> dict:
+    out = bridge.palette(
+        str(args.get("session_id") or ""),
+        mode=args.get("mode"),
+        palette_id=args.get("palette_id"),
+        user_authorized=args.get("user_authorized", False),
+    )
+    if out["mode"] == "list":
+        good = [p for p in out["palettes"] if p["enough_colors"]]
+        lines = [
+            f"可上色的系列 {out['series_count']} 条，要 {out['colors_needed']} 个颜色；"
+            f"配色 {len(out['palettes'])} 套（颜色够的 {len(good)} 套），按推荐顺序列在 structuredContent.palettes。"
+        ]
+        if not out["series_count"]:
+            lines.append("这张图没有能自动上色的数据系列，apply 会拒绝。")
+        if out.get("canvas_scheme"):
+            lines.append(f"排版这一页现在用的配色是 {out['canvas_scheme']}。")
+    else:
+        lines = [
+            f"配色 {out['palette']['name']}：改了 {len(out['applied'])} 处颜色。"
+            if out["status"] == "applied"
+            else f"配色 {out['palette']['name']}：没有需要改的颜色。"
+        ]
+        if out["skipped"]:
+            lines.append(
+                f"{len(out['skipped'])} 处手改过的颜色保留没动（要连它们一起换，先用 tavotto_apply_overrides 去掉那几条）。"
+            )
+        if out["rejected"]:
+            lines.append(f"{len(out['rejected'])} 条被拒（见 rejected，用户锁住的元素不改）。")
+        if out.get("canvas_scheme"):
+            lines.append(
+                f"排版这一页用的是 {out['canvas_scheme']}，这次只改了这张图；要整页一致请让用户在桌面换配色。"
+            )
+        if out.get("undo"):
+            lines.append("要撤销：按 structuredContent.undo 调一次。")
+        if out.get("warnings"):
+            lines.append("worker 警告: " + "; ".join(out["warnings"][:5]))
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _convert_next(out: dict, args: dict) -> dict | None:
     """`tavotto_convert` 各状态的下一步（只在引擎给的事实上拼，不编）。"""
     status = out.get("status")
@@ -4967,6 +5039,7 @@ HANDLERS = {
     # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎没有 `versionhost` 时不出现、调用回 `versions_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_versions": _call_versions,
+    "tavotto_palette": _call_palette,
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,

@@ -634,6 +634,19 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "这份排版还没有版本时间线（Tavotto 桌面从没保存过它）。请先在 Tavotto 里打开并保存一次这份排版，再来存 / 恢复版本。",
         ["我已在 Tavotto 里打开并保存了", "先不处理"],
     ),
+    # 推荐配色（ADR 0248 第 5 期）
+    "palette_unknown": lambda ctx: tool_step(
+        "tavotto_palette",
+        {**ctx.session_args(), "mode": "list"},
+        "配色 id 不对：先列出可用的配色，用回来的 id。",
+    ),
+    "palette_no_series": _ask(
+        "这张图没有能自动上色的数据系列。要改哪些元素、改成什么颜色？说清楚后用 tavotto_apply_overrides 逐个改。"
+    ),
+    "palette_too_few_colors": lambda ctx: ask_user(
+        "这套配色的颜色不够给这张图的每个系列一个颜色，要换哪一套？",
+        [str(a) for a in (ctx.payload.get("alternatives") or [])] or ["先不换配色"],
+    ),
     "version_not_found": lambda ctx: _versions_list(
         ctx, "版本 id 不对或已被清理：先列出现有的版本，让用户选。"
     ),
@@ -749,6 +762,7 @@ NO_NEXT: dict[str, str] = {
     "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
     # 版本时间线（ADR 0248 第 4 期）
+    "palette_unavailable": "装着的 Tavotto 还没有推荐配色能力，要用户升级后新开会话。",
     "versions_unavailable": "装着的 Tavotto 还没有版本时间线能力，要用户升级后新开会话。",
     "version_unsupported": "这个版本是更新的 Tavotto 写的格式，这里恢复不了；换一个版本。",
     "versions_unreadable": "版本历史读不出来（原件没动），只能请用户在 Tavotto 里处理。",

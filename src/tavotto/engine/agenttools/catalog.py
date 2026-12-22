@@ -65,6 +65,7 @@ GATES = frozenset(
         "fix_host",
         "versions",
         "convert_host",
+        "palette",
         "r_session",
     }
 )
@@ -107,7 +108,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（49：第 5 期 tavotto_palette 1 + 第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -231,6 +232,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_versions_tool",
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
+    ),
+    # 推荐配色（第 5 期）：mode = list | apply；写入走 apply_overrides 同一条链路，项目内可撤销，不另加确认
+    _h(
+        "palette",
+        "figure",
+        "tavotto",
+        "_palette_tool",
+        "palette",
+        note="与桌面「推荐配色」同一份目录（engine/palettes）与系列判定（engine/paletteplan，前端同源对）",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
@@ -538,7 +548,6 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "5": ("tavotto_palette",),
     "6": ("tavotto_project_journal",),
     "7": ("tavotto_data_prepare",),
 }

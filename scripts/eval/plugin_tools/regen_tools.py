@@ -53,6 +53,7 @@ GATE_FUNCS = (
     "fix_host_available",
     "convert_host_available",
     "versions_available",
+    "palette_available",
 )
 
 

@@ -194,6 +194,7 @@ OPTIONAL_ENGINE_MODULES = (
     "mechanism",
     "nativeedit",
     "nativefallback",
+    "palettehost",
     "pkgentry",
     "referenceimage",
     "reviewinbox",
@@ -1333,6 +1334,11 @@ class Session:
     #: 排版修订号，`ovr` 是那时子图 overrides 的 patch_hash。None = 没绑定（照旧只有会话自己那份 patches）。
     #: 落盘，但记录不证明任何权限：恢复后每次调用前都重新核对（`_sync_binding`）。
     binding: dict | None = None
+    #: 推荐配色写过的值 `[{gid, prop, value}]`（ADR 0248 第 5 期）：当前值在其中 = 配色写的、换配色时可以接手；
+    #: 否则是手改的颜色，保留。落盘与草稿带着走；有界。
+    palette_owned: list = field(default_factory=list)
+    #: `palette` 正在写入的那几格：绑定排版时随子图修改一起记进画布色键表的 `owned`（不落盘，调用完清掉）。
+    pending_palette_owned: list = field(default_factory=list)
     #: 绑定子图此刻的 `lockedGids`（每次 `_sync_binding` 现读，不落盘）。
     locked_gids: list = field(default_factory=list)
 
@@ -1973,6 +1979,8 @@ def _session_record(session: Session) -> dict:
         "created": session.created,
         "exported_hash": session.exported_hash,
     }
+    if getattr(session, "palette_owned", None):
+        record["palette_owned"] = list(session.palette_owned)
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
     if getattr(session, "native", None) is not None and _is_r_source(session.script):
@@ -2043,6 +2051,15 @@ def _retire(session: Session) -> bool:
 def _forget(session_id: str) -> None:
     """明确释放（关闭 / 淘汰）的会话连记录一起删：它们不该在别的进程里复活。"""
     sessionjournal.delete(_journal_dir(), session_id)
+
+
+def _clean_palette_owned(raw: object) -> list:
+    """落盘记录里的「配色写过的值」只当线索：形状不对的逐条丢掉。"""
+    return [
+        {"gid": o["gid"], "prop": o["prop"], "value": o["value"]}
+        for o in (raw if isinstance(raw, list) else [])
+        if isinstance(o, dict) and all(isinstance(o.get(f), str) for f in ("gid", "prop", "value"))
+    ]
 
 
 def _restore_session(session_id: str) -> Session | None:
@@ -2130,6 +2147,7 @@ def _restore_session(session_id: str) -> Session | None:
             code="session_restore_failed",
             reason="native_capture_changed",
         )
+    session.palette_owned = _clean_palette_owned(record.get("palette_owned"))
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -2559,6 +2577,7 @@ def _render_draft(make_session, draft: dict) -> tuple[Session, dict, dict]:
         # 没丢任何一条：规范化合同跟着带回（挡板不因为换了进程 / 重开而消失，ADR 0051）；丢过就不再对得上，不带
         session.contract = draft.get("contract")
         session.normalized = draft.get("normalized")
+    session.palette_owned = _clean_palette_owned(draft.get("palette_owned"))
     if isinstance(draft.get("created"), (int, float)):
         session.created = float(draft["created"])
     info = {"patches": len(canonical), "from_session": draft["id"]}
@@ -3745,6 +3764,34 @@ def _with_inherited_identity(patches: list, before: list) -> list:
     return out
 
 
+def _mark_canvas_palette(canvas: dict, panel_id: str, session: Session, canonical: list) -> None:
+    """绑定排版时，配色写进子图的那几格记进画布色键表的 `owned`：桌面换配色时认得是配色写的、可以接手，不当作手改跳过。
+
+    **画布没有色键表就不建**：建了会让桌面给这一页别的图自动补色（ADR 0210 的补色），那是插件没被要求做的事。
+    键与方案（`keys` / `scheme`）一个都不动。"""
+    pending = getattr(session, "pending_palette_owned", None)
+    table = canvas.get("colorKeys")
+    if not pending or not isinstance(table, dict) or not isinstance(table.get("owned"), list):
+        return
+    have = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+    new = {
+        (o["gid"], o["prop"]): {"panel": panel_id, **o}
+        for o in pending
+        if str(have.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
+    }
+    if not new:
+        return
+    table["owned"] = [
+        o
+        for o in table["owned"]
+        if not (
+            isinstance(o, dict)
+            and o.get("panel") == panel_id
+            and (o.get("gid"), o.get("prop")) in new
+        )
+    ] + list(new.values())
+
+
 def _write_layout_back(session: Session, before: list) -> dict | None:
     """绑定会话的修改写回排版里那个子图的 `overrides`（ADR 0217 §四）：整份规范列表、不动子图的其它字段、不动脚本。
 
@@ -3778,6 +3825,7 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
                 and obj.get("id") == binding["panel_id"]
             ):
                 obj["overrides"] = canonical
+                _mark_canvas_palette(target, binding["panel_id"], session, canonical)
                 # 改了输入，旧的输出归档收据就不是这张图现在的样子：与桌面 `clearChangedDocumentSources` 同一处置——摘掉，
                 # 桌面下一次保存按新输入重新挂一份（撤销还原整份文件，收据随之回来）。留着它 = 排版里一份对不上输入的收据
                 obj.pop("figureSnapshot", None)
@@ -10163,6 +10211,169 @@ def versions(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
     except vh.VersionHostError as exc:
         raise _versions_error(exc, project_path, layout, version_id) from exc
+
+
+# ------------------------------- 推荐配色开放给宿主（ADR 0248 第 5 期） ---------------------------------
+# 只翻译：目录是 `engine/palettes`，系列判定与计划是 `engine/paletteplan`（前端的同源对），编排在 `engine/palettehost`；
+# 写入就是 `apply_overrides`（锁定元素、修改约定、写回排版子图、落盘都走那一条），不另开一条写路径。
+PALETTE_MODES = ("list", "apply")
+
+
+def palette_available() -> bool:
+    """`tavotto_palette` 出现在 tools/list 的条件：引擎带 `palettehost`（旧引擎的 manifest 也没有配色事实）。"""
+    mod = _optional_engine("palettehost")
+    return mod is not None and all(
+        hasattr(mod, n)
+        for n in ("list_palettes", "plan_apply", "extend_history", "PaletteHostError")
+    )
+
+
+def _bound_canvas_palette(session: Session) -> tuple[object, dict | None]:
+    """绑定子图所在画布的 `(colorKeys, 这个面板的样式登记)`；没绑定 / 读不到就是 `(None, None)`。"""
+    binding = getattr(session, "binding", None)
+    la = _optional_engine("layoutannotate") if binding and layout_annotate_available() else None
+    if la is None:
+        return None, None
+    try:
+        lay = la.open_layout(session.project, binding["layout"])
+    except la.LayoutError:
+        return None, None
+    for canvas, _ref, obj in _iter_panels(la, lay.doc, hidden=True):
+        if obj.get("id") == binding["panel_id"]:
+            style = canvas.get("style")
+            owned = style.get("owned") if isinstance(style, dict) else None
+            mine = (owned or {}).get(f"{obj.get('id')}@{obj.get('fileId')}")
+            return canvas.get("colorKeys"), mine if isinstance(mine, dict) else None
+    return None, None
+
+
+def _palette_error(exc, session_id: str) -> BridgeError:
+    """`PaletteHostError` 的码 → 桥错误（每个码在这里字面出现，`next` 登记在 `nextstep`）。"""
+    code = str(getattr(exc, "code", "") or "")
+    detail = dict(getattr(exc, "detail", {}) or {})
+    if code == "palette_unknown":
+        return BridgeError(
+            "没有这套配色（id 不对，或被安装关掉了）；先用 mode=list 看可用的。",
+            code="palette_unknown",
+            **detail,
+        )
+    if code == "palette_no_series":
+        return BridgeError(
+            "这张图没有能自动上色的数据系列"
+            + ("（有数据型的面，但认不出哪些是系列）。" if detail.get("unidentified") else "。"),
+            code="palette_no_series",
+            **detail,
+        )
+    if code == "palette_too_few_colors":
+        return BridgeError(
+            f"这套配色只有 {detail.get('colors')} 个颜色，这张图要 {detail.get('colors_needed')} 个，"
+            "不循环复用颜色，什么都没改。",
+            code="palette_too_few_colors",
+            **detail,
+        )
+    return BridgeError(f"配色工具出错: {code or 'unknown'}", code="bridge_error")
+
+
+@_synced
+def palette(
+    session_id: str,
+    *,
+    mode: object,
+    palette_id: object = None,
+    user_authorized: object = False,
+) -> dict:
+    """`tavotto_palette`：`mode = list | apply`。
+
+    * `list`：可用配色（按桌面的推荐顺序、带色觉适用性）与这张图可上色的系列。只读。
+    * `apply`：按 `palette_id` 给会话写颜色 override——与手动改色同一条 `apply_overrides`：保留其它修改，
+      手改过的颜色跳过不覆盖，回 `undo`（照抄一次就退回选用前）。"""
+    if not palette_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里用推荐配色；升级 Tavotto 后新开会话再试。",
+            code="palette_unavailable",
+        )
+    ph = _optional_engine("palettehost")
+    if mode not in PALETTE_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(PALETTE_MODES)}。", code="bad_arguments")
+    if not isinstance(user_authorized, bool):
+        raise BridgeError("user_authorized 必须是 true 或 false。", code="bad_arguments")
+    session = get_session(session_id)
+    if session.manifest is None:
+        raise BridgeError(
+            "会话还没有 manifest（先 apply 一次 override 或重新 open）", code="no_manifest"
+        )
+    table, style_owned = _bound_canvas_palette(session)
+    panel_id = (session.binding or {}).get("panel_id") or ph.SESSION_PANEL
+    kwargs = {
+        "table": table,
+        "style_owned": style_owned,
+        "history": session.palette_owned,
+        "panel_id": panel_id,
+    }
+    head = {"ok": True, "session_id": session.id, "stem": session.stem, "mode": mode}
+    if mode == "list":
+        return {**head, **ph.list_palettes(session.manifest, session.patches, **kwargs)}
+    if not isinstance(palette_id, str) or not palette_id:
+        raise BridgeError("apply 需要 palette_id（mode=list 回的 id）。", code="bad_arguments")
+    before = [dict(p) for p in session.patches]
+    try:
+        plan = ph.plan_apply(session.manifest, session.patches, palette_id, **kwargs)
+    except ph.PaletteHostError as exc:
+        raise _palette_error(exc, session.id) from exc
+    out = {
+        **head,
+        "palette": plan["palette"],
+        "skipped": plan["skipped"],
+        "status": "unchanged",
+        "applied": [],
+        "rejected": [],
+    }
+    if plan.get("canvas_scheme") and plan["canvas_scheme"] != palette_id:
+        out["canvas_scheme"] = plan["canvas_scheme"]
+    if plan["changes"] or plan["removals"]:
+        session.pending_palette_owned = plan["owned"]
+        try:
+            done = apply_overrides(session.id, plan["patches"], user_authorized=user_authorized)
+        finally:
+            session.pending_palette_owned = []
+        rejected = {
+            (r.get("entry") or {}).get("gid"): r
+            for r in done["rejected"]
+            if isinstance(r.get("entry"), dict)
+        }
+        now = {(str(p["gid"]), str(p["prop"])): p["value"] for p in session.patches}
+        changed = [
+            c
+            for c in plan["changes"]
+            if str(now.get((c["gid"], c["prop"]), "")).lower() == str(c["value"]).lower()
+        ]
+        out.update(
+            status="applied",
+            applied=changed,
+            rejected=[{**r["entry"], "reason": r["reason"]} for r in rejected.values()],
+            patch_hash=done["patch_hash"],
+            render_revision=done["render_revision"],
+            warnings=done["warnings"],
+            contract_released=done["contract_released"],
+            # 一次撤销：把这组全量列表原样交回 apply_overrides（全量语义，多写的条自动恢复原值）
+            undo={
+                "tool": "tavotto_apply_overrides",
+                "args": {"session_id": session.id, "patches": before, "summary": True},
+            },
+        )
+        if done.get("layout_written"):
+            out["layout_written"] = done["layout_written"]
+    live = {(str(p["gid"]), str(p["prop"])): p["value"] for p in session.patches}
+    session.palette_owned = ph.extend_history(
+        session.palette_owned,
+        [
+            o
+            for o in plan["owned"]
+            if str(live.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
+        ],
+    )
+    _persist(session)
+    return out
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------
