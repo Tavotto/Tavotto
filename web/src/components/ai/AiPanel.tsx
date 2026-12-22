@@ -1579,7 +1579,8 @@ function AssistantPanelBody() {
             {mentionOpen && (
               <div
                 data-ai-data-mention
-                className="absolute inset-x-0 bottom-full z-popover mb-1.5 overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
+                data-side="top"
+                className="absolute inset-x-0 bottom-full z-popover mb-1.5 origin-bottom animate-pop-in overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
               >
                 {mentionList.length > 0 ? (
                   <ul id="ai-data-mention-list" role="listbox" aria-label={ai('dataChat.mentionLabel')} className="max-h-56 overflow-y-auto">
