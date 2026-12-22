@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -3744,6 +3745,46 @@ def _fit_data_budget(result: dict) -> dict:
     return result
 
 
+#: `tavotto_data_layout` 里条数随文件增长的字段各回多少条（格子窗口本身由引擎限了单次大小）
+_LAYOUT_LIST_MAX = {"blocks": 60, "sheets": 100, "merges": 200}
+#: 规则读法里每个列名回多少字（引擎只限了个数）
+_LAYOUT_NAME_CHARS = 80
+
+
+def _trim_layout(out: dict) -> dict:
+    """条数 / 长度随文件增长的字段收到固定大小，省掉多少记在 `more_<字段>`。块优先留与当前窗口行相交的：翻 `window` 就能看到其余的块。"""
+    out = dict(out)
+
+    def rows(ref: str) -> tuple[int, int]:
+        n = [int(x) for x in re.findall(r"\d+", ref)]
+        return n[0], n[-1]
+
+    for key, keep in _LAYOUT_LIST_MAX.items():
+        items = out.get(key) or []
+        if len(items) <= keep:
+            continue
+        order = list(range(len(items)))
+        if key == "blocks" and out.get("window"):
+            top, bottom = rows(out["window"])
+            order.sort(
+                key=lambda i: (
+                    not (rows(items[i]["range"])[0] <= bottom and rows(items[i]["range"])[1] >= top)
+                )
+            )
+        out[key] = [items[i] for i in sorted(order[:keep])]
+        out[f"more_{key}"] = len(items) - keep
+    reading = out.get("reading") or {}
+    if reading.get("columns"):
+        out["reading"] = {
+            **reading,
+            "columns": [
+                c if len(c) <= _LAYOUT_NAME_CHARS else c[: _LAYOUT_NAME_CHARS - 1] + "…"
+                for c in reading["columns"]
+            ],
+        }
+    return out
+
+
 def _data_layout_lines(out: dict) -> list[str]:
     if not out.get("ok"):
         return [f"这份表读不了（{out.get('code')}）。"]
@@ -3754,6 +3795,10 @@ def _data_layout_lines(out: dict) -> list[str]:
     for b in out.get("blocks") or []:
         kind = "数据" if b.get("data") else "非数据"
         lines.append(f"- 块 {b.get('range')}（{kind}）")
+    if out.get("more_blocks"):
+        lines.append(
+            f"另有 {out['more_blocks']} 块没列出：把 window 翻到那几行，与窗口相交的块优先列出。"
+        )
     reading = out.get("reading") or {}
     if reading.get("ok"):
         lines.append(
@@ -3776,6 +3821,7 @@ def _call_data_layout(args: dict) -> dict:
         sheet=args.get("sheet"),
         window=args.get("window"),
     )
+    out = _trim_layout(out)
     return _fit_data_budget({"content": _text(*_data_layout_lines(out)), "structuredContent": out})
 
 
