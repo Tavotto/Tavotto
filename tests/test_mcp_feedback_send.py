@@ -105,8 +105,9 @@ def test_confirmed_message_is_sent_exactly_as_shown(sent, person):
     assert kind == "contact" and files == []
     assert shown[0].endswith(meta["body"]) and meta["body"] == BODY
     assert f"主题：{meta['subject']}" in shown[0]
-    for fact in ("feedback@tavotto.com", "tavotto.cn", "365 天", "版本 ", "没有附件"):
-        assert fact in shown[0]
+    for name in ("版本：", "系统：", "架构：", "安装方式：", "语言：zh-CN"):
+        assert name in shown[0]
+    assert "回复邮箱" not in shown[0]
 
 
 def test_secrets_are_scrubbed_before_showing_and_sending(sent, person):
@@ -256,7 +257,7 @@ def test_bundle_sent_is_the_bytes_the_box_described(bundle_send, person, tmp_pat
     assert hashlib.sha256(call["bytes"]).hexdigest() == out["sha256"]
     assert call["confirmed"] is True and call["reply"] is False and call["summary"] is False
     assert call["note"] == "导出失败了" and shown[0].endswith("导出失败了")
-    for fact in (out["sha256"], str(out["size"]), "30 天", "严格脱敏", "report.json", "tavotto.cn"):
+    for fact in (out["sha256"], str(out["size"]), "report.json", "版本：", "类别：其他"):
         assert fact in shown[0]
     import io
 
@@ -334,21 +335,35 @@ def test_category_names_are_the_apps_own():
     assert tuple(agentsend.CATEGORY_LABELS) == diagsend.CATEGORIES
 
 
+#: 维护者定稿（Desk 卡 c-ba29cdef84）：收件方、保存期限、附件情况
+OPENINGS = {
+    "message": "是否将这条反馈发送给 Tavotto 作者？\n来信与回复保存 365 天，并附上版本和系统信息，没有附件。作者的回复会显示在 Tavotto 应用的「我的来信」。",
+    "diagnostics": "是否将这份诊断包发送给 Tavotto 作者？\n内容已脱敏，不含图、脚本和数据文件；存放在腾讯云（中国大陆），30 天后删除。作者无法从这里回复您。",
+}
+
+
 @pytest.mark.parametrize("kind", ["message", "diagnostics"])
-def test_recipient_retention_and_attachments_come_first(bundle_send, tmp_path, kind):
-    """宿主可能截掉长框的后半段：收件方、保存多久、附件情况必须在任何长内容之前。"""
+def test_the_approved_opening_comes_before_any_text_of_the_call(bundle_send, tmp_path, kind):
+    """宿主可能截掉长框的后半段：收件方与保存期限必须在最前、先于任何可变内容。"""
     shown: list[str] = []
     args = {"kind": kind, "body": "正文" * 100, "category": "export_failure"}
+    if kind == "message":
+        args |= {"subject": "主题甲", "reply_email": "me@example.org"}
     _call(_host(lambda p: shown.append(p["message"]) or {"action": "decline"}), NAME, args)
-    lines = shown[0].split("\n")
-    at = [
-        next(i for i, line in enumerate(lines) if key in line)
-        for key in ("收件方", "保存多久", "附件")
-    ]
-    assert at == sorted(at) and at[-1] <= 5, lines[:7]
-    assert at[-1] < next(i for i, line in enumerate(lines) if "正文正文" in line)
-    if kind == "diagnostics":
-        assert "类别 导出失败" in shown[0] and "export_failure" not in shown[0]
+    box = shown[0]
+    assert box.startswith(OPENINGS[kind] + "\n\n")
+    assert box.endswith("正文" * 100)
+    if kind == "message":
+        assert "回复邮箱：me@example.org" in box and "主题：主题甲" in box
+    else:
+        assert "类别：导出失败" in box and "export_failure" not in box
+
+
+def test_the_retention_the_copy_states_is_the_real_one():
+    from tavotto.engine import contactinbox
+
+    assert f"保存 {contactinbox.RETENTION_DAYS} 天" in agentsend.BOX_MESSAGE
+    assert f"{diagsend.RETENTION_DAYS} 天后删除" in agentsend.BOX_DIAGNOSTICS
 
 
 def test_an_entry_outside_the_strict_list_is_never_sent(bundle_send, person, tmp_path, monkeypatch):

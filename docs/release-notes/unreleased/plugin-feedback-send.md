@@ -2,10 +2,10 @@
 level: feature
 area: agents
 ---
-## [en] Send feedback from your AI editor
+## [en] Contact the author from your AI editor
 
-You can ask the assistant in your AI editor to send feedback or a redacted diagnostic package to the Tavotto author. You see what will be sent first, and it is sent only after you confirm.
+The assistant in your AI editor can now send feedback and diagnostic packages for you, with your confirmation each time.
 
-## [zh] 在 AI 编辑器里给作者发反馈
+## [zh] 从 AI 编辑器联系作者
 
-可以让 AI 编辑器中的助手把反馈或脱敏后的诊断包发给 Tavotto 作者。发送前会展示将发送的内容，经您确认后才发出。
+AI 编辑器中的助手现在可以帮您发送反馈和诊断包，每次都需要您确认。

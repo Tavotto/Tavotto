@@ -5955,8 +5955,7 @@ class Server:
                     "properties": {
                         "send": {
                             "type": "boolean",
-                            "title": "发送给 Tavotto 作者",
-                            "description": "核对过上方全部内容再勾选；不确定就保持关闭。",
+                            "title": "我已核对，同意发送",
                             "default": False,
                         },
                     },

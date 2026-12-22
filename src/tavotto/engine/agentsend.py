@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import brand, contactinbox, contactsend, diagnostictext, diagreport, diagsend, telemetry
+from . import brand, contactsend, diagnostictext, diagreport, diagsend, telemetry
 
 #: 插件里发的文字上限：要在确认框里整段展示，所以比应用的「联系作者」短
 BODY_MAX = 2000
@@ -57,6 +57,17 @@ CATEGORY_LABELS = {
     "crash": "闪退",
     "other": "其他",
 }
+
+
+#: 确认框开头（维护者定稿，Desk 卡 c-ba29cdef84，逐字）。后面只接要发送内容的名称与值。
+BOX_MESSAGE = (
+    f"是否将这条反馈发送给 {brand.PRODUCT_NAME} 作者？\n"
+    f"来信与回复保存 365 天，并附上版本和系统信息，没有附件。作者的回复会显示在 {brand.PRODUCT_NAME} 应用的「我的来信」。"
+)
+BOX_DIAGNOSTICS = (
+    f"是否将这份诊断包发送给 {brand.PRODUCT_NAME} 作者？\n"
+    f"内容已脱敏，不含图、脚本和数据文件；存放在腾讯云（中国大陆），30 天后删除。作者无法从这里回复您。"
+)
 
 
 class SendRefused(Exception):
@@ -147,58 +158,42 @@ def prepare_diagnostics(
     return replace(out, session=held["id"], gen=held["gen"]), ""
 
 
-def _environment(locale: str) -> str:
-    return "、".join(
-        (
-            f"版本 {contactsend._version()}",
-            f"系统 {telemetry._platform()}",
-            f"架构 {telemetry._arch()}",
-            f"安装方式 {contactsend.contact_distribution(telemetry._distribution())}",
-            f"语言 {locale}",
-        )
-    )
-
-
 def confirmation_text(out: Outbound) -> str:
-    """确认框正文。要发的文字放在最后：它后面不再有别的行，正文里仿写的「收件方」也冒充不了上面那几行。"""
+    """确认框正文：定稿开头 + 要发送内容的名称与值。用户 / 模型写的文字放在最后：它后面不再有别的行，
+    正文里仿写的字段名冒充不了上面那几行。"""
     if out.kind == "diagnostics":
         return _bundle_confirmation_text(out)
-    hosts = " / ".join(t.host for t in contactsend.resolve_targets(out.locale))
-    reply = f"发到 {out.reply_email}，并显示在" if out.reply_email else "显示在"
-    lines = [
-        f"{brand.PRODUCT_NAME} 请求把下面这条反馈发给作者。只有您勾选并确认才会发送。",
-        "",
-        f"收件方：{brand.PRODUCT_NAME} 作者（{brand.FEEDBACK_EMAIL}），经 {hosts}",
-        f"保存多久：来信与回复在服务器上保存 {contactinbox.RETENTION_DAYS} 天",
-        f"随信发送：{_environment(out.locale)}；没有附件",
-        f"作者的回复：{reply} {brand.PRODUCT_NAME} 应用的「我的来信」",
+    lines = [BOX_MESSAGE, ""]
+    if out.reply_email:
+        lines.append(f"回复邮箱：{out.reply_email}")
+    lines += [
+        f"版本：{contactsend._version()}",
+        f"系统：{telemetry._platform()}",
+        f"架构：{telemetry._arch()}",
+        f"安装方式：{contactsend.contact_distribution(telemetry._distribution())}",
+        f"语言：{out.locale}",
         f"主题：{out.subject or '（无）'}",
-        f"正文（{len(out.text)} 字，从下一行到结尾原样发送）：",
+        "正文：",
         out.text,
     ]
     return "\n".join(lines)
 
 
 def _bundle_confirmation_text(out: Outbound) -> str:
-    target = diagsend.resolve_target()
-    host = target.host if target else ""
     lines = [
-        f"{brand.PRODUCT_NAME} 请求把一份诊断包发给作者。只有您勾选并确认才会发送。",
+        BOX_DIAGNOSTICS,
         "",
-        f"收件方：{brand.PRODUCT_NAME} 的诊断接收服务（{host}），包存放在腾讯云 COS（中国大陆）",
-        f"保存多久：{diagsend.RETENTION_DAYS} 天后删除",
-        "脱敏：严格脱敏（与「导出诊断包」相同）。不含图、脚本源码、数据文件、脚本打印的内容，也没有附件",
-        f"随包发送：版本 {diagsend._version()}、系统 {telemetry._platform()}、架构 {telemetry._arch()}、"
-        f"安装方式 {telemetry._distribution()}、类别 {CATEGORY_LABELS[out.category]}；作者无法从这里回复您",
-        f"本机副本：{out.path}",
-        f"大小：{out.size} 字节；sha256 {out.sha256}",
+        f"版本：{diagsend._version()}",
+        f"系统：{telemetry._platform()}",
+        f"架构：{telemetry._arch()}",
+        f"安装方式：{telemetry._distribution()}",
+        f"类别：{CATEGORY_LABELS[out.category]}",
+        f"大小：{out.size} 字节",
+        f"sha256：{out.sha256}",
         "包内条目：",
         *(f"- {name}（{size} 字节）：{STRICT_ENTRIES[name]}" for name, size in out.entries),
     ]
-    if out.text:
-        lines += [f"附言（{len(out.text)} 字，从下一行到结尾原样发送）：", out.text]
-    else:
-        lines.append("附言：（无）")
+    lines += ["附言：", out.text] if out.text else ["附言：（无）"]
     return "\n".join(lines)
 
 
