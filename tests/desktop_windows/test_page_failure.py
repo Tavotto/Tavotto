@@ -135,7 +135,9 @@ def test_closing_the_crash_page_does_not_wait_for_the_close_guard(desktop_app, p
     assert desktop_app.proc.wait(timeout=30) == 0
 
 
-def test_reloading_without_an_engine_retries_once_then_shows_load(desktop_app, project_dir):
+def test_with_the_engine_gone_reloading_offers_a_restart_that_works(desktop_app, project_dir):
+    from scripts.ci import proctree
+
     d = desktop_app.launch("--open", str(project_dir))
     logged = len(_log(desktop_app))
     sidecar = desktop_app.exe.name.casefold()
@@ -143,20 +145,31 @@ def test_reloading_without_an_engine_retries_once_then_shows_load(desktop_app, p
         desktop_app,
         lambda p: p.name.casefold() == sidecar and "--desktop-sidecar" in _command_line(p.pid),
     )
+    time.sleep(1.5)  # 壳每秒看一次引擎还在不在
     try:
         d.js("location.reload()")
     except (OSError, WebDriverError):
         pass
-    d = _on_failed_page(desktop_app, "load")
+    # 页面接手过，但引擎已经没了：重新加载不可能成功，直接给「重新启动」
+    d = _on_failed_page(desktop_app, "again")
     assert d.js("return document.getElementById('code').textContent") == "page_load_failed"
-    # 接手过的会话：再失败仍是 load，不出现按了会被拒绝的「重新启动」
-    _click_primary(d)
-    time.sleep(1)
-    d = _on_failed_page(desktop_app, "load")
-    assert d.js("return document.getElementById('second').hidden") is True
+    assert d.js("return document.getElementById('second').hidden") is False
     lines = [x for x in _log(desktop_app)[logged:].splitlines() if x.startswith("[page]")]
-    assert [x.rsplit("=", 1)[1] for x in lines] == ["retry", "load", "retry", "load"], lines
+    assert [x.rsplit("=", 1)[1] for x in lines] == ["retry", "again"], lines
     assert all(x.startswith("[page] page_load_failed detail=") for x in lines)
+
+    job = proctree.adopt(desktop_app.proc)
+    assert job is not None
+    try:
+        _click_primary(d)
+        desktop_app._detach()
+        assert desktop_app.proc.wait(timeout=30) == 0
+        deadline = time.monotonic() + 90
+        while not (url := _page(desktop_app)).startswith("http://127.0.0.1:"):
+            assert time.monotonic() < deadline, f"重新启动后没有打开页面：{url.split('#')[0]}"
+            time.sleep(0.25)
+    finally:
+        job.close()
 
 
 #: 假引擎：握手与就绪探测照真的来，首页连接一律直接断开——「引擎好好的，页面就是加载不出来」。

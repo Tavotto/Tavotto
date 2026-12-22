@@ -189,7 +189,7 @@
     $('logLabel').textContent = s.log
     $('log').textContent = q.get('log') || ''
 
-    // 壳只允许「主窗口 + 这一页」调用；重新启动另外只在 again、且从未有页面接手过时放行。
+    // 壳只允许「主窗口 + 这一页」调用；重新启动另外只在 again、且从未有页面接手过或引擎已退出时放行。
     // 成功了这一页就被换掉，所以按钮一直置灰；被拒绝才放开
     const act = (what) => async () => {
       $('primary').disabled = $('second').disabled = true

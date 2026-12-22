@@ -7,20 +7,21 @@ sheet: src-tauri/AGENTS.md
 order: 35
 改到: `src-tauri/src/page_failure.rs`、`page_failure_win.rs`、`shell/page-failed.html`、`capabilities/page-failed.json`
 主题: 应用页没加载出来 / 页面进程没了时的失败页 → `page-failure.md`
-必守要点: 判定只在 `page_failure::Machine`；接手过的会话不许从这里重启应用；不给 `rescue_*` 权限；日志只写闭集原因码
+必守要点: 判定只在 `page_failure::Machine`；接手过且引擎还在就不许从这里重启；不给 `rescue_*` 权限；日志只写闭集码
 -->
 
 - **与救援页是两件事**：救援页（`rescue-page.md`）管「引擎没起来、从未导航到应用页」；这一页管「已经导航到应用页之后，页面自己没出来」。
   此时 `RescueState.entered` 已经置位、救援命令一律拒绝——不改那条语义，也不给这一页任何 `rescue_*` 权限。
   HTML 已经到了但脚本没起来归 `web/index.html` 的开机看门狗。
 - **判定只在 `page_failure::Machine`**（纯函数，有单测）：
-  页面接手之前失败（导航失败，或进程没了）自动重试一次，再失败显示 `load`；用户重新加载后再失败显示 `again`；接手之后进程没了显示 `crash`、不自动重试。
+  页面接手之前失败（导航失败，或进程没了）自动重试一次，再失败显示 `load`；用户重新加载后再失败显示 `again`；接手之后进程没了显示 `crash`。
+  **macOS 先静默重新加载一次**（`SILENT_RELOADS`，维护者 2026-12-22 定），再停止才显示：额度在每次启动引擎、用户亲手重新加载时给，页面接手**不**回填，否则会一直静默重载。
   「文档到了」不回填重试额度，只有页面接手才回填——否则「加载完、进程又死」会无限重试。
   同一次失败可能先后报导航失败与进程退出两个事件，只算一次。
 - **「接手」= 前端来 arm 关窗闸或退出闸**（`note_page_mounted`）。这两道闸在界面挂载后才 arm，用户能编辑一定在它之后。
   `ever_mounted` 只进不出，引擎重启也不清。
-- **「重新启动」只在 `again` 且从未有页面接手过时允许**（`may_restart`，壳里核，不靠页面藏按钮）。接手过的会话重新加载又失败时回到 `load`，
-  不落到一颗按了会被拒绝的按钮上。重启的次序与 `rescue_retry` 相同：收 sidecar → 写 clean → `restart()`，出口登记在 `exit_guard_tests.rs`。
+- **「重新启动」只在 `again` 上，且从未有页面接手过、或引擎已经自己退出时允许**（`may_restart`，点击那一刻壳里再核一次，不靠页面藏按钮）。
+  引擎都没了，重新加载不可能成功，所以接手过的会话这时也落到 `again`；引擎还在就回到 `load`，不落到一颗按了会被拒绝的按钮上。重启的次序与 `rescue_retry` 相同：收 sidecar → 写 clean → `restart()`，出口登记在 `exit_guard_tests.rs`。
 - **信号来源**：Windows 旁听 WebView2 的 `NavigationStarting` / `NavigationCompleted` / `ProcessFailed`（`page_failure_win.rs`）。完成事件不带地址，
   所以在开始事件里认出应用页、记导航号，完成时按号对；用户取消（`OPERATION_CANCELED`）与被取代的导航不算失败。只认渲染进程退出；
   「无响应」不算退出；浏览器进程整体退出时这个窗口显示不了任何页面，只记日志。macOS 只有内容进程终止一个信号，没有导航失败；

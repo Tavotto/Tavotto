@@ -843,6 +843,15 @@ fn note_page_mounted(app: &tauri::AppHandle, label: &str) {
     }
 }
 
+/// 引擎自己退出了（监视线程记下的；重启引擎开始时清掉）。
+fn engine_gone(app: &tauri::AppHandle) -> bool {
+    app.state::<AppState>()
+        .engine_exit
+        .lock()
+        .unwrap()
+        .is_some()
+}
+
 /// 主窗口的页面没了：两道询问闸都回到没 arm。不放开的话，失败页上点关闭 / 退出要白等看门狗。
 /// 新页面挂载后会重新 arm。正在等它冲刷完再退出的，当作冲完了。
 fn release_page_gates(app: &tauri::AppHandle) {

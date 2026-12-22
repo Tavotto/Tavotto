@@ -9,9 +9,9 @@
 //! 判定全部在 [`Machine`]（纯函数，不认识 Tauri）：
 //!
 //! - 页面**还没接手**（没有 arm 过关窗 / 退出闸）时失败：自动重试一次，再失败显示 `load`；用户重新加载后再失败显示 `again`；
-//! - 页面**接手过**之后进程没了：显示 `crash`，不自动重试；
-//! - 「重新启动」只在 `again` 且整个进程里从未有页面接手过时允许。接手过的会话重新加载又失败时回到 `load`
-//!   （同样先自动重试一次），不落到一颗按了会被拒绝的「重新启动」上。
+//! - 页面**接手过**之后进程没了：显示 `crash`；macOS 先静默重新加载一次（每次启动引擎一回，用户亲手重新加载后再给一回）；
+//! - 「重新启动」只在 `again` 上、且从未有页面接手过或引擎已经退出时允许（引擎都没了，重新加载不可能成功）。
+//!   接手过、引擎还在的会话重新加载又失败时回到 `load`（同样先自动重试一次），不落到一颗按了会被拒绝的「重新启动」上。
 //!
 //! 日志只写闭集原因码与 WebView2 错误枚举名，不写地址、nonce、路径。
 
@@ -94,9 +94,14 @@ pub struct Machine {
     mounted: bool,
     /// 本进程里有没有任何页面接手过。只进不出：置位后再也不许从这里重启整个应用。
     ever_mounted: bool,
+    /// 接手过的页面进程没了时，还剩几次不打扰用户的重新加载（只有 macOS 给，见 [`SILENT_RELOADS`]）。
+    silent: u8,
     /// 每次改变去向 +1；睡着的重试醒来对不上就作废。
     generation: u64,
 }
+
+/// macOS 上系统会在内存紧张时收掉页面进程，Tauri 原本的默认就是自动重新加载；保留一次，再停止才显示失败页。
+const SILENT_RELOADS: u8 = if cfg!(target_os = "macos") { 1 } else { 0 };
 
 impl Machine {
     fn go(&mut self, phase: Phase) {
@@ -105,8 +110,9 @@ impl Machine {
     }
 
     /// `boot_engine` 把主窗口指向（新）引擎的应用页。
-    pub fn aim(&mut self) {
+    pub fn aim(&mut self, silent: u8) {
         self.go(Phase::Aimed { retry: false });
+        self.silent = silent;
         self.retries = 1;
         self.reloaded = false;
         self.mounted = false;
@@ -128,12 +134,13 @@ impl Machine {
     }
 
     /// 导航结束。`failed`：`None` = 成功；`Some(canceled)` = 没成功，`canceled` 为真是用户取消 / 被取代，不算失败。
-    pub fn completed(&mut self, nav: u64, failed: Option<bool>) -> Action {
+    /// `engine_gone`：引擎已经自己退出。
+    pub fn completed(&mut self, nav: u64, failed: Option<bool>, engine_gone: bool) -> Action {
         if self.phase != Phase::Navigating(nav) {
             return Action::None;
         }
         match failed {
-            Some(false) => self.fail(),
+            Some(false) => self.fail(engine_gone),
             None | Some(true) => {
                 self.phase = Phase::Loaded;
                 Action::None
@@ -153,21 +160,30 @@ impl Machine {
     }
 
     /// 页面（渲染）进程没了。
-    pub fn process_gone(&mut self) -> Action {
+    pub fn process_gone(&mut self, engine_gone: bool) -> Action {
         match self.phase {
             Phase::Idle | Phase::Showing(_) | Phase::Aimed { retry: true } => Action::None,
+            // 不在 `mounted` 里回填：否则「加载完就停止」会一直静默重载下去
+            _ if self.mounted && self.silent > 0 => {
+                self.silent -= 1;
+                // 这一次就是自动重试：没等到接手又失败，直接显示失败页
+                self.retries = 0;
+                self.mounted = false;
+                self.go(Phase::Aimed { retry: true });
+                Action::Retry(self.generation)
+            }
             _ if self.mounted => self.show(Kind::Crash),
-            _ => self.fail(),
+            _ => self.fail(engine_gone),
         }
     }
 
-    fn fail(&mut self) -> Action {
+    fn fail(&mut self, engine_gone: bool) -> Action {
         if self.retries > 0 {
             self.retries -= 1;
             self.go(Phase::Aimed { retry: true });
             return Action::Retry(self.generation);
         }
-        self.show(if self.reloaded {
+        self.show(if self.reloaded || (self.ever_mounted && engine_gone) {
             Kind::Again
         } else {
             Kind::Load
@@ -181,10 +197,11 @@ impl Machine {
     }
 
     /// 用户点「重新加载」。`None` = 失败页并没有显示着（重复点击、别处来的调用），什么都不做。
-    pub fn reload(&mut self) -> Option<u64> {
+    pub fn reload(&mut self, silent: u8) -> Option<u64> {
         if !matches!(self.phase, Phase::Showing(_)) {
             return None;
         }
+        self.silent = silent;
         self.go(Phase::Aimed { retry: false });
         // 从未接手过：这次失败直接到 `again`（那里才有「重新启动」）；接手过：回到 `load`，照样先自动重试一次
         self.reloaded = !self.ever_mounted;
@@ -192,9 +209,9 @@ impl Machine {
         Some(self.generation)
     }
 
-    /// 「重新启动」只在 `again` 且从未有页面接手过时允许。
-    pub fn may_restart(&self) -> bool {
-        self.phase == Phase::Showing(Kind::Again) && !self.ever_mounted
+    /// 「重新启动」只在 `again` 上，且从未有页面接手过、或引擎已经退出时允许。
+    pub fn may_restart(&self, engine_gone: bool) -> bool {
+        self.phase == Phase::Showing(Kind::Again) && (!self.ever_mounted || engine_gone)
     }
 
     fn current(&self, generation: u64) -> bool {
@@ -239,7 +256,7 @@ pub struct PageState {
 impl PageState {
     pub fn aim(&self, landing: Landing) {
         *self.landing.lock().unwrap() = Some(landing);
-        self.machine.lock().unwrap().aim();
+        self.machine.lock().unwrap().aim(SILENT_RELOADS);
     }
 
     pub fn idle(&self) {
@@ -285,24 +302,26 @@ const RETRY_DELAY: Duration = Duration::from_millis(800);
 /// 导航结束（Windows）。`failed` 见 [`Machine::completed`]，`detail` 是 WebView2 错误枚举名。
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn on_completed(app: &tauri::AppHandle, nav: u64, failed: Option<bool>, detail: &'static str) {
-    let action = app
-        .state::<PageState>()
-        .machine
-        .lock()
-        .unwrap()
-        .completed(nav, failed);
+    let engine_gone = crate::engine_gone(app);
+    let action =
+        app.state::<PageState>()
+            .machine
+            .lock()
+            .unwrap()
+            .completed(nav, failed, engine_gone);
     act(app, action, Reason::LoadFailed, detail);
 }
 
 /// 页面进程没了。`detail` 是进程事件的闭集名字。返回 `false` = 那时显示的不是应用页，不归这里管。
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub fn on_process_gone(app: &tauri::AppHandle, detail: &'static str) -> bool {
+    let engine_gone = crate::engine_gone(app);
     let action = app
         .state::<PageState>()
         .machine
         .lock()
         .unwrap()
-        .process_gone();
+        .process_gone(engine_gone);
     act(app, action, Reason::ProcessGone, detail);
     action != Action::None
 }
@@ -433,7 +452,7 @@ pub async fn page_failed_reload(
     state: tauri::State<'_, PageState>,
 ) -> Result<(), &'static str> {
     gate(&window)?;
-    let generation = state.machine.lock().unwrap().reload();
+    let generation = state.machine.lock().unwrap().reload(SILENT_RELOADS);
     if let Some(generation) = generation {
         go_to_app(&app, generation);
     }
@@ -448,7 +467,8 @@ pub async fn page_failed_restart(
     state: tauri::State<'_, PageState>,
 ) -> Result<(), &'static str> {
     gate(&window)?;
-    if !state.machine.lock().unwrap().may_restart() {
+    let engine_gone = crate::engine_gone(&app);
+    if !state.machine.lock().unwrap().may_restart(engine_gone) {
         return Err(DENY_NOT_AVAILABLE);
     }
     if state.restarting.swap(true, Ordering::SeqCst) {
@@ -471,21 +491,21 @@ mod tests {
     /// 指向应用页、导航开始、失败一次。
     fn failing(m: &mut Machine, nav: u64) -> Action {
         m.started(nav);
-        m.completed(nav, Some(false))
+        m.completed(nav, Some(false), false)
     }
 
     fn loaded(m: &mut Machine, nav: u64) {
         m.started(nav);
-        assert_eq!(m.completed(nav, None), Action::None);
+        assert_eq!(m.completed(nav, None, false), Action::None);
     }
 
     fn showing_again() -> Machine {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         assert!(matches!(failing(&mut m, 1), Action::Retry(_)));
         assert_eq!(failing(&mut m, 2), Action::Show(Kind::Load));
-        assert!(!m.may_restart(), "load 页不许重启");
-        m.reload().unwrap();
+        assert!(!m.may_restart(false), "load 页不许重启");
+        m.reload(0).unwrap();
         assert_eq!(failing(&mut m, 3), Action::Show(Kind::Again));
         m
     }
@@ -493,21 +513,25 @@ mod tests {
     #[test]
     fn first_failure_retries_once_then_load_then_again() {
         let mut m = showing_again();
-        assert!(m.may_restart());
+        assert!(m.may_restart(false));
         // again 上再重新加载又失败：还是 again
-        m.reload().unwrap();
-        assert!(!m.may_restart(), "正在重新加载时不许重启");
+        m.reload(0).unwrap();
+        assert!(!m.may_restart(false), "正在重新加载时不许重启");
         assert_eq!(failing(&mut m, 4), Action::Show(Kind::Again));
     }
 
     #[test]
     fn canceled_and_superseded_navigations_are_not_failures() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         m.started(1);
         m.started(2);
-        assert_eq!(m.completed(1, Some(false)), Action::None, "被 2 取代");
-        assert_eq!(m.completed(2, Some(true)), Action::None, "用户取消");
+        assert_eq!(
+            m.completed(1, Some(false), false),
+            Action::None,
+            "被 2 取代"
+        );
+        assert_eq!(m.completed(2, Some(true), false), Action::None, "用户取消");
         // 自动重试的额度没有被它们用掉
         assert!(matches!(failing(&mut m, 3), Action::Retry(_)));
     }
@@ -515,59 +539,114 @@ mod tests {
     #[test]
     fn a_page_that_took_over_and_died_shows_crash_without_retrying() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         loaded(&mut m, 1);
         m.mounted();
-        assert_eq!(m.process_gone(), Action::Show(Kind::Crash));
-        assert!(!m.may_restart());
+        assert_eq!(m.process_gone(false), Action::Show(Kind::Crash));
+        assert!(!m.may_restart(false));
     }
 
     #[test]
     fn a_page_that_died_before_taking_over_counts_as_not_loaded() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         loaded(&mut m, 1);
-        assert!(matches!(m.process_gone(), Action::Retry(_)));
+        assert!(matches!(m.process_gone(false), Action::Retry(_)));
         loaded(&mut m, 2);
         // 文档到了不算成功：额度不回填，否则「加载 → 进程死」会无限重试
-        assert_eq!(m.process_gone(), Action::Show(Kind::Load));
+        assert_eq!(m.process_gone(false), Action::Show(Kind::Load));
     }
 
     #[test]
     fn one_failure_reported_twice_uses_one_retry() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         assert!(matches!(failing(&mut m, 1), Action::Retry(_)));
-        assert_eq!(m.process_gone(), Action::None, "同一次失败的第二个事件");
+        assert_eq!(
+            m.process_gone(false),
+            Action::None,
+            "同一次失败的第二个事件"
+        );
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         m.started(1);
-        assert!(matches!(m.process_gone(), Action::Retry(_)));
-        assert_eq!(m.completed(1, Some(false)), Action::None);
+        assert!(matches!(m.process_gone(false), Action::Retry(_)));
+        assert_eq!(m.completed(1, Some(false), false), Action::None);
     }
 
     #[test]
     fn after_taking_over_a_failed_reload_never_offers_a_restart() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         loaded(&mut m, 1);
         m.mounted();
-        m.process_gone();
+        m.process_gone(false);
         for nav in [2, 4, 6] {
-            m.reload().unwrap();
+            m.reload(0).unwrap();
             assert!(matches!(failing(&mut m, nav), Action::Retry(_)));
             assert_eq!(failing(&mut m, nav + 1), Action::Show(Kind::Load));
-            assert!(!m.may_restart());
+            assert!(!m.may_restart(false));
         }
         // 引擎重启换一份落地地址也不清「接手过」
-        m.aim();
+        m.aim(0);
         assert!(m.ever_mounted);
+    }
+
+    #[test]
+    fn with_the_engine_gone_a_failed_reload_offers_a_restart() {
+        let mut m = Machine::default();
+        m.aim(0);
+        loaded(&mut m, 1);
+        m.mounted();
+        assert_eq!(m.process_gone(true), Action::Show(Kind::Crash));
+        assert!(!m.may_restart(true), "crash 页没有重新启动");
+        m.reload(0).unwrap();
+        m.started(2);
+        assert!(matches!(
+            m.completed(2, Some(false), true),
+            Action::Retry(_)
+        ));
+        m.started(3);
+        assert_eq!(m.completed(3, Some(false), true), Action::Show(Kind::Again));
+        assert!(m.may_restart(true));
+        // 壳在点击那一刻再核一次：引擎还在就不许从接手过的会话重启
+        assert!(!m.may_restart(false));
+    }
+
+    #[test]
+    fn silent_reload_happens_once_and_a_fresh_mount_does_not_refill_it() {
+        let mut m = Machine::default();
+        m.aim(1);
+        loaded(&mut m, 1);
+        m.mounted();
+        assert!(matches!(m.process_gone(false), Action::Retry(_)));
+        assert_eq!(
+            m.process_gone(false),
+            Action::None,
+            "同一次停止的第二个事件"
+        );
+        loaded(&mut m, 2);
+        m.mounted();
+        assert_eq!(m.process_gone(false), Action::Show(Kind::Crash));
+        // 静默重载之后没等到接手又停止：不再多试，直接显示
+        let mut n = Machine::default();
+        n.aim(1);
+        loaded(&mut n, 1);
+        n.mounted();
+        assert!(matches!(n.process_gone(false), Action::Retry(_)));
+        loaded(&mut n, 2);
+        assert_eq!(n.process_gone(false), Action::Show(Kind::Load));
+        // 用户亲手重新加载之后再给一回
+        m.reload(1).unwrap();
+        loaded(&mut m, 3);
+        m.mounted();
+        assert!(matches!(m.process_gone(false), Action::Retry(_)));
     }
 
     #[test]
     fn a_page_that_took_over_refills_the_retry() {
         let mut m = showing_again();
-        m.reload().unwrap();
+        m.reload(0).unwrap();
         loaded(&mut m, 4);
         m.mounted();
         // 页面自己刷新时失败：重新按「首次失败」算
@@ -578,14 +657,18 @@ mod tests {
     fn events_outside_the_app_page_do_nothing() {
         let mut m = Machine::default();
         m.started(1);
-        assert_eq!(m.completed(1, Some(false)), Action::None);
-        assert_eq!(m.process_gone(), Action::None);
-        assert_eq!(m.reload(), None);
-        m.aim();
+        assert_eq!(m.completed(1, Some(false), false), Action::None);
+        assert_eq!(m.process_gone(false), Action::None);
+        assert_eq!(m.reload(0), None);
+        m.aim(0);
         m.idle();
         assert_eq!(failing(&mut m, 2), Action::None, "已改去救援页");
         let mut m = showing_again();
-        assert_eq!(m.process_gone(), Action::None, "失败页自己的进程没了不循环");
+        assert_eq!(
+            m.process_gone(false),
+            Action::None,
+            "失败页自己的进程没了不循环"
+        );
         assert_eq!(failing(&mut m, 9), Action::None);
     }
 
@@ -593,27 +676,27 @@ mod tests {
     fn a_late_mount_on_the_failed_page_still_forbids_restart() {
         let mut m = showing_again();
         m.mounted();
-        assert!(!m.may_restart());
+        assert!(!m.may_restart(false));
         assert_eq!(m.phase, Phase::Showing(Kind::Again));
     }
 
     #[test]
     fn a_sleeping_retry_is_void_once_the_destination_changed() {
         let mut m = Machine::default();
-        m.aim();
+        m.aim(0);
         let Action::Retry(g) = failing(&mut m, 1) else {
             panic!()
         };
         assert!(m.current(g));
-        m.aim();
+        m.aim(0);
         assert!(!m.current(g));
     }
 
     #[test]
     fn a_second_reload_click_does_nothing() {
         let mut m = showing_again();
-        assert!(m.reload().is_some());
-        assert_eq!(m.reload(), None);
+        assert!(m.reload(0).is_some());
+        assert_eq!(m.reload(0), None);
     }
 
     #[test]
@@ -694,7 +777,7 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         let order: Vec<usize> = [
             "gate(&window)?",
-            "may_restart()",
+            "may_restart(",
             "shutdown_sidecar()",
             "mark_clean_exit(",
             "app.restart()",
@@ -705,6 +788,6 @@ mod tests {
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
         let at = src.find("pub async fn page_failed_reload(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
-        assert!(body.find("gate(&window)?").unwrap() < body.find("reload()").unwrap());
+        assert!(body.find("gate(&window)?").unwrap() < body.find(".reload(").unwrap());
     }
 }

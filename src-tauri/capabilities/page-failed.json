@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "page-failed",
-  "description": "主窗口里壳自带的 page-failed.html（tauri:// 源）：应用页没有加载出来、或页面进程没了时的两颗按钮——重新加载（回到应用页）、重新启动（整个应用）。只给本机壳页面（local，不含任何 remote URL，所以 127.0.0.1 上的引擎页拿不到）；每条命令 Rust 端还会查窗口 label、当前 URL，重新启动另查「从未有页面接手过」。不含任何 rescue 权限，远程实例窗口一条都没有。",
+  "description": "主窗口里壳自带的 page-failed.html（tauri:// 源）：应用页没有加载出来、或页面进程没了时的两颗按钮——重新加载（回到应用页）、重新启动（整个应用）。只给本机壳页面（local，不含任何 remote URL，所以 127.0.0.1 上的引擎页拿不到）；每条命令 Rust 端还会查窗口 label、当前 URL，重新启动另查「从未有页面接手过，或引擎已退出」。不含任何 rescue 权限，远程实例窗口一条都没有。",
   "windows": [
     "main"
   ],
