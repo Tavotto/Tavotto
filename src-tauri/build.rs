@@ -102,6 +102,8 @@ fn main() {
             "rescue_diag_preview",
             "rescue_diag_send",
             "rescue_diag_save",
+            "page_failed_reload",
+            "page_failed_restart",
         ]),
     ))
     .expect("failed to run tauri-build");
