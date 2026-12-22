@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { Kbd } from '@/components/ui/Kbd'
 import { Sep } from './context-bar/shared'
-import { untruncatedLabel } from '@/components/inspector/identityCrumbs'
+import { fullTextOf, untruncatedLabel } from '@/components/inspector/identityCrumbs'
 import { engineLabel, roleName } from '@/components/inspector/roles/registry'
 import { reasonText, statusLabel } from '@/lib/readinessText'
 import { useCanEditPanel } from '@/lib/panelEditability'
@@ -242,10 +242,4 @@ export function WorkspaceContextBar() {
       </nav>
     </div>
   )
-}
-
-/** 名字里被引擎截到 18 字的那段用户文字的全文：文字元素的 `text`、系列的 `label`（与右栏头部同一判据） */
-function fullTextOf(el: { editable: { prop: string; value: unknown }[] }): string | undefined {
-  const v = el.editable.find((f) => f.prop === 'text' || f.prop === 'label')?.value
-  return typeof v === 'string' ? v : undefined
 }

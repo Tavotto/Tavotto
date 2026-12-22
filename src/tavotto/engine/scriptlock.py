@@ -28,6 +28,9 @@
   （`<名>.py` / `<名>_2.py` …，已存在换下一个号，永不覆盖）。
 * `ai_data_prepare.adopt`（数据准备，ADR 0215）：用户采用后，项目锁（`inputremap.project_mutex`）内逐个持**目标文件**的锁（准备脚本、整理好的表），
   都只经 `create_script` **新建**（已存在即失败，永不覆盖；任一件失败就回滚本次已建的）。表不是脚本，但与脚本同一个「只新建、持锁」的写入口。
+* `ai_data_prepare._place_runtime`（`adopt` 的一部分，ADR 0249 第 2 期）：脚本 import 了读表模块时，持**目标模块**的锁，核「不存在 / 字节相同 / 被改过」
+  后只经 `create_script` **新建**（相同复用、不同则采用失败，永不覆盖）。它嵌在 `adopt` 的脚本 / 表锁之内，与 v2 提交「公共模块在外」顺序相反；
+  两条路都整段在 `inputremap.project_mutex` 里，不会互相死等。
 * `snapshots.restore_script`（AI 修复工具箱，ADR 0149 §七）：AI 修复的动作事后核对发现原脚本被改了，持这份脚本的锁、`write_script` 把**执行前读到的原字节**写回；从不写新内容。
 * `scriptbackup.backup_only`（修改方案，ADR 0206 二期）：只做两处备份、不替换原件（生成期间脚本被改过时，把「此刻」与「起跑快照」都存下，由用户决定）。
 * `app.api_change_plans_apply_script`（同上）：锁内核脚本仍是生成方案时那一版 → `scriptbackup.replace` 写入候选字节。

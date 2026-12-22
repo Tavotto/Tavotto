@@ -223,7 +223,8 @@ pub enum Kind {
     Signature,
     /// 镜像清单里本机平台的包地址不在 `{镜像根}/releases/<version>/` 下（契约 §6.2 #5）：不跟随
     NotOnMirror,
-    /// 回退来源报的版本与用户已看到的那一版不同（含「没有更新」）
+    /// 回退来源报的版本与用户已看到的那一版不同（含「没有更新」）；
+    /// 或下到的包验签过了、但它自己不是清单声明的那一版（`accept`）
     VersionMismatch,
     Other,
 }
@@ -866,12 +867,32 @@ where
     update.timeout = None;
     let r = update
         .download(|n, t| relay.chunk(1, n, t), || relay.finished(1))
-        .await
-        .map_err(|e| {
-            eprintln!("[updater] {source:?} 下载失败: {e}");
-            classify(&e)
-        });
+        .await;
+    let r = accept(source, &update, r);
     Challenge::Done(Box::new(update), r)
+}
+
+/// 一路下载的结果收口：验签过的包还要**自己**就是清单声明的那一版（`update_package`，ADR 0121 §十一），
+/// 否则来源可以拿旧版本的真包 + 真签名冒充新版本，把用户降级。对不上与读不出都是 `version_mismatch`，
+/// 与其他下载失败同样换来源。
+fn accept(
+    source: Source,
+    update: &Update,
+    downloaded: Result<Vec<u8>, UpdaterError>,
+) -> Result<Vec<u8>, Kind> {
+    let bytes = downloaded.map_err(|e| {
+        eprintln!("[updater] {source:?} 下载失败: {e}");
+        classify(&e)
+    })?;
+    let packaged = crate::update_package::packaged_version(&update.signature, &bytes);
+    if packaged.as_deref() != Some(update.version.as_str()) {
+        eprintln!(
+            "[updater] {source:?} 的包是 {packaged:?}，清单说是 {}：不装",
+            update.version
+        );
+        return Err(Kind::VersionMismatch);
+    }
+    Ok(bytes)
 }
 
 /// 一次下载的结局：赢家（已验签的包），或失败；`attempts` 记下这期间失败的来源，
@@ -947,11 +968,9 @@ where
         tokio::select! {
             r = async { a_fut.as_mut().unwrap().as_mut().await }, if a_fut.is_some() => {
                 a_fut = None;
-                match r {
+                match accept(source, &update, r) {
                     Ok(bytes) => break End::A(Ok(bytes)),
-                    Err(e) => {
-                        eprintln!("[updater] {source:?} 下载失败: {e}");
-                        let kind = classify(&e);
+                    Err(kind) => {
                         if b_fut.is_none() {
                             break End::A(Err(kind));
                         }
@@ -1152,7 +1171,7 @@ pub fn apply(f: Fetched) -> Result<Source, Failure> {
 /// 按 `plan` 下载 `pending`。`plan.seq` 的第一个来源先下；它失败（网络 / 非 2xx / 验签 / 停滞）
 /// 就换下一个来源**重新 check + 重新下载**，且任何一个与 check 不同来源的来源都必须报出**同一个版本**——
 /// 用户看到的版本号与真正装上去的必须是同一版（别的版本 / 没有该版本 = `version_mismatch`，直接跳过它，
-/// 绝不悄悄换版本）。检查和下载的来源因此可以不同：check 来自镜像、下载先走 GitHub 时，GitHub 要重新 check。
+/// 绝不悄悄换版本）。包下完还要核对它自己的版本（`accept`）。检查和下载的来源因此可以不同：check 来自镜像、下载先走 GitHub 时，GitHub 要重新 check。
 /// 下载**慢**时怎么办看 `plan.pace`（`download_watched`）。返回的包已用内置公钥验过签。
 pub async fn fetch<F>(
     make: &F,
@@ -1241,6 +1260,8 @@ where
 pub struct CheckedUpdate {
     pub version: String,
     pub notes: Option<String>,
+    /// 清单顶层带 `notes_url`（ADR 0232）：这一版有结构化日志，前端可以调 `desktop_update_notes` 取
+    pub has_notes: bool,
     pub date: Option<String>,
     pub source: Source,
 }
@@ -1365,6 +1386,12 @@ where
     let out = found.as_ref().map(|p| CheckedUpdate {
         version: p.update.version.clone(),
         notes: p.update.body.clone(),
+        has_notes: p
+            .update
+            .raw_json
+            .get("notes_url")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty()),
         date: p.update.date.and_then(|d| {
             d.format(&time::format_description::well_known::Rfc3339)
                 .ok()
