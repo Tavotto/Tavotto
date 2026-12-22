@@ -137,6 +137,17 @@ def test_budgets_are_checked_before_canonical_diagnostics(monkeypatch, budget):
         validate(EDITS, **kwargs)
 
 
+def test_budget_stops_at_the_first_excess_node():
+    class Wide(list):
+        def __iter__(self):
+            yield 1
+            pytest.fail("read past the node limit")
+
+    with pytest.raises(profile.ChartProfileError, match="svg_resource_limit"):
+        profile.check_json_budget(Wide(), max_nodes=1)
+    profile.check_json_budget({"a": [1], "b": ()}, max_nodes=4, max_depth=2)
+
+
 def test_invalid_base_revision_does_not_produce_a_valid_render_identity():
     for base in (None, "", 1):
         with pytest.raises(profile.ChartProfileError):

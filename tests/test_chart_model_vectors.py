@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,11 +12,15 @@ import pytest
 from tavotto.engine import chartmodel as cm
 
 VECTORS = Path(__file__).resolve().parents[1] / "tests" / "golden" / "chart_model_vectors.json"
+CASES = json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"]
 
 
-@pytest.mark.parametrize(
-    "vector", json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"], ids=lambda v: v["name"]
-)
+def test_chart_model_generated_files_are_current():
+    script = VECTORS.parents[2] / "scripts" / "gen_chart_model_vectors.py"
+    subprocess.run([sys.executable, "-I", str(script)], check=True)
+
+
+@pytest.mark.parametrize("vector", CASES, ids=lambda v: v["name"])
 def test_chart_model_vector(vector):
     model, binding, expect = vector["model"], vector["binding"], vector["expect"]
 

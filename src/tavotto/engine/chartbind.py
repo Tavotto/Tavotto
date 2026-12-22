@@ -5,7 +5,7 @@
   推出轴范围；线性推导 + log/倒轴校验；**类别轴没有连续映射的证据就不建模型**
   （宁缺勿猜）。
 - **系列选择**（场景节点 + 数据列 + 样式保持）→ ChartModel.series。
-- 产出一律经 `chartmodel.validate_model / validate_binding`——确认产物与
+- 产出一律经 `chartmodel.create_model / validate_binding`——确认产物与
   运行时消费的是同一份合同，不存在第二套判据。
 """
 
@@ -99,7 +99,194 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
     return lo, hi, scale, inverted
 
 
-def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
+def _series_columns(item):
+    fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
+    names = [item[key] for key in fields if key in item]
+    if spec := item.get("anchored_stack"):
+        names.extend([spec["anchor_y"], *spec["members"]])
+    return names
+
+
+def _check_series_rows(series, columns):
+    for item in series:
+        if item["kind"] == "image":
+            continue
+        names = _series_columns(item)
+        for name in names:
+            if name not in columns:
+                raise BindError("bind_column_missing", f"series {item['id']} column {name!r}")
+        if len({len(columns[name]) for name in names}) > 1:
+            raise BindError(
+                "bind_evidence_invalid", f"series {item['id']} columns have different lengths"
+            )
+
+
+def _trim_curve_padding(model, columns):
+    """Distinguish a cleared observation from TSV padding under a longer curve."""
+    before = model["dataset"]["columns"]
+    views = model.get("column_views", {})
+    fixed = set(views) | {v["column"] for v in views.values()}
+    peers = {}
+    for series in model["series"]:
+        if series["kind"] == "image":
+            continue
+        names = _series_columns(series)
+        if "missing_rows" not in series:
+            fixed.update(names)
+            continue
+        for name in names:
+            peers.setdefault(name, set()).update(names)
+    while peers:
+        root = next(iter(peers))
+        group = {root}
+        todo = [root]
+        while todo:
+            others = peers.pop(todo.pop()) - group
+            group.update(others)
+            todo.extend(others)
+        if group & fixed or not group <= columns.keys():
+            continue
+        if all(columns[k] == before[k] for k in group):
+            continue
+        # Preserve an explicit empty tail already present in the source model.
+        # If the user cleared the final observation, ignore the padding below it.
+        end = max(len(columns[k]) for k in group)
+        if any(before[k][-1] != "" for k in group) or all(
+            all(value == "" for value in before[k]) for k in group
+        ):
+            while end and all(end > len(columns[k]) or columns[k][end - 1] == "" for k in group):
+                end -= 1
+        if end:
+            for key in group:
+                current = columns[key]
+                columns[key] = current[:end] + [""] * max(0, end - len(current))
+
+
+def _edited_columns(model, text):
+    literals = set()
+    literals.update(
+        a["text_column"]
+        for t in model.get("texts", [])
+        if "text_column" in (a := t.get("data_anchor", {}))
+    )
+    literals.update(
+        key
+        for ax in model["axes"]
+        for key in ax.get("row_tick_labels", {}).values()
+        if isinstance(key, str)
+    )
+    sparse = {}
+    mixed = {}
+    for series in model["series"]:
+        if group := series.get("bridge", {}).get("group_column"):
+            literals.add(group)
+        if series.get("skip_missing") or "missing_rows" in series:
+            for key in ("x", "y", "y2"):
+                if key not in series:
+                    continue
+                column = series[key]
+                sparse[column] = len(model["dataset"]["columns"][column])
+    # A range of worksheet labels is still text, even if every label
+    # in the plotted rows looks like a number.
+    views = model.get("column_views", {})
+    literals.update(alias for alias, view in views.items() if view["column"] in literals)
+    before = model["dataset"]["columns"]
+    parsed = chartdata.parse_table(
+        text,
+        bound_width=len(before),
+        trim_column_padding=True,
+        literal_columns=literals,
+        sparse_columns=sparse,
+        mixed_columns=mixed,
+    )
+    if parsed["issues"]:
+        raise BindError("bind_evidence_invalid", f"dataset has issues: {parsed['issues'][:3]}")
+    columns = parsed["columns"] | {k: v for k, v in parsed["text_columns"].items() if k in literals}
+    # Several curves may present different row ranges of one table column. Merge
+    # edits by source row before refreshing every view, including sibling ranges.
+    edits = {}
+    for alias, view in views.items():
+        owner, start = view["column"], view["start"]
+        if (
+            owner not in columns
+            or alias not in columns
+            or len(columns[alias]) != len(before[alias])
+            or start + len(before[alias]) > len(columns[owner])
+        ):
+            raise BindError(
+                "bind_evidence_invalid", "A plotted row range no longer fits its column"
+            )
+        for index, (old, new) in enumerate(zip(before[alias], columns[alias], strict=True), start):
+            if old == new:
+                continue
+            key = owner, index
+            changed = columns[owner][index]
+            if (changed != before[owner][index] and changed != new) or edits.get(key, new) != new:
+                raise BindError(
+                    "bind_evidence_invalid", f"Conflicting values for {owner!r} row {index + 1}"
+                )
+            edits[key] = new
+    for (owner, index), value in edits.items():
+        columns[owner][index] = value
+    for alias, view in views.items():
+        start = view["start"]
+        columns[alias] = columns[view["column"]][start : start + len(before[alias])]
+    for target, (left, right) in model.get("column_differences", {}).items():
+        try:
+            values = [a - b for a, b in zip(columns[left], columns[right], strict=True)]
+        except (KeyError, ValueError, TypeError) as exc:
+            raise BindError(
+                "bind_evidence_invalid", "A difference requires two matching numeric columns"
+            ) from exc
+        if target in columns and columns[target] not in (before[target], values):
+            raise BindError(
+                "bind_evidence_invalid", "Edit the measurements that determine the difference"
+            )
+        columns[target] = values
+    _trim_curve_padding(model, columns)
+    _check_series_rows(model["series"], columns)
+    return columns
+
+
+def _grid_values(text):
+    parsed = chartdata.parse_grid(text, allow_missing=True)
+    if parsed["issues"] or not parsed["values"]:
+        raise BindError("bind_evidence_invalid", f"grid has issues: {parsed['issues'][:3]}")
+    return parsed["values"]
+
+
+def edit_bound_data(
+    chart,
+    scene_digest,
+    nodes,
+    *,
+    dataset_text=None,
+    depth_headers=None,
+):
+    """Edit existing data while keeping the graph's calibration and artist identities."""
+    if not isinstance(chart, dict) or set(chart) != {"model", "binding"}:
+        raise BindError("bind_evidence_invalid", "A bound chart is required")
+    model = chartmodel.validate_model(chart["model"])
+    binding = chartmodel.validate_binding(chart["binding"], model)
+    chartmodel.verify_scene(binding, scene_digest, {node["id"] for node in nodes})
+    dataset = dict(model["dataset"])
+    if dataset_text is not None:
+        if not isinstance(dataset_text, str):
+            raise BindError("bind_evidence_invalid", "Expected a data table")
+        dataset["columns"] = _edited_columns(model, dataset_text)
+    updated = {**model, "dataset": dataset, "data_digest": chartmodel.digest_of(dataset)}
+    if depth_headers is not None:
+        metadata = chartmodel.edited_depth_headers(model, depth_headers, binding)
+        if metadata:
+            updated["column_metadata"] = metadata
+        else:
+            updated.pop("column_metadata", None)
+    return {"model": chartmodel.validate_model(updated), "binding": binding}
+
+
+def build_model_and_binding(
+    request: dict, *, engine_identity: dict, texts: tuple | list = ()
+) -> dict:
     """确认动作 → 可校验的 ``{"model": …, "binding": …}``（一律过 chartmodel 闸）。
 
     ``request``：axes_id / rect([x,y,w,h] 用户单位) / x,y(轴校准证据) /
@@ -148,7 +335,9 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
         # 纯网格绑定：没有标量数据表是合法的
         parsed = {"columns": {}, "text_columns": {}, "issues": []}
     else:
-        parsed = chartdata.parse_table(request.get("dataset_text") or "")
+        parsed = chartdata.parse_table(
+            request.get("dataset_text") or "", trim_column_padding=len(series_req) > 1
+        )
         text_cols = parsed.get("text_columns") or {}
         blocking = [i for i in parsed["issues"] if i.get("column") not in text_cols]
         if blocking:
@@ -214,10 +403,11 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
                 "x": sr.get("x_col", "-"),
                 "y": sr.get("y_col", "-"),
                 "style": dict(sr.get("style") or {}),
+                **({"y_offset": sr["y_offset"]} if "y_offset" in sr else {}),
             }
         )
     # image 系列的色条区域节点（可选）：组合时由片段的新色条整体接管
-    if any(sr.get("kind") == "image" for sr in series_req):
+    if any(sr.get("cbar_node") for sr in series_req):
         node_ids_pre = {n["id"] for n in (request.get("nodes") or []) if isinstance(n, dict)}
         for i, sr in enumerate(series_req):
             if sr.get("kind") == "image" and sr.get("cbar_node"):
@@ -231,17 +421,15 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
     # 图像/网格系列（可选）：grid_text 是数值矩阵文本；样式带 cmap/vmin/vmax
     grids: dict = {}
     if any(sr.get("kind") == "image" for sr in series_req):
-        from tavotto.engine import chartdata as _cd
-
-        parsed_grid = _cd.parse_grid(request.get("grid_text") or "")
-        if parsed_grid["issues"] or not parsed_grid["values"]:
-            raise BindError(
-                "bind_evidence_invalid", f"grid has issues: {parsed_grid['issues'][:3]}"
-            )
-        grids = {"g1": {"values": parsed_grid["values"]}}
+        grids = {"g1": {"values": _grid_values(request.get("grid_text") or "")}}
 
     # 误差列（可选）：yerr_col 命名数据列，进入模型事实（误差定义随模型走）
     for i, sr in enumerate(series_req):
+        if sr.get("kind") == "band":
+            upper = sr.get("y2_col")
+            if not isinstance(upper, str) or upper not in columns:
+                raise BindError("bind_column_missing", f"series[{i}].y2_col {upper!r}")
+            series[i]["y2"] = upper
         if sr.get("yerr_col"):
             if sr["yerr_col"] not in columns:
                 raise BindError("bind_column_missing", f"series[{i}].yerr_col {sr['yerr_col']!r}")
@@ -255,18 +443,10 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
             series[i]["x"] = "-"
             series[i]["y"] = "-"
             series[i]["grid"] = "g1"
-    scalar_series = [sr for sr in series if sr["kind"] != "image"]
-    if scalar_series:
-        lengths = {len(merged[sr["x"]]) for sr in scalar_series} | {
-            len(merged[sr["y"]]) for sr in scalar_series
-        }
-        if len(lengths) > 1:
-            raise BindError("bind_evidence_invalid", "series columns have different lengths")
+    _check_series_rows(series, merged)
 
-    model = {
-        "schema": chartmodel.MODEL_SCHEMA,
-        "rev": 1,
-        "axes": [
+    model = chartmodel.create_model(
+        axes=[
             {
                 "id": "ax1",
                 "rect": rect,
@@ -280,16 +460,13 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
                 **({"categories": categories} if categories is not None else {}),
             }
         ],
-        "series": series,
+        series=series,
         # 文本列（类别/标签）随数据集走：脚手架与校验都能引用（chartmodel 允许字符串值）
-        "dataset": {"columns": merged, **({"grids": grids} if grids else {})},
-        "scene_digest": scene_digest,
-        "data_digest": chartmodel.digest_of(
-            {"columns": merged, **({"grids": grids} if grids else {})}
-        ),
-        "engine": engine_identity,
-    }
-    chartmodel.validate_model(model)
+        dataset={"columns": merged, **({"grids": grids} if grids else {})},
+        scene_digest=scene_digest,
+        engine=engine_identity,
+        **({"texts": list(texts)} if texts else {}),
+    )
     # 绑定条目 = 系列数据节点 + 用户确认的轴区域节点（旧刻度/标注/色条区域）。
     # 轴区域由模型 rect 定义边界；axes_nodes 是**替换范围**（确认预览里列出）。
     entries = [{"object": f"series:{sr['id']}", "node": sr["node"]} for sr in series]
@@ -315,6 +492,9 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
     legend_req = request.get("legend")
     if legend_req is not None:
         binding["legend"] = _legend_spec_from_request(legend_req, series, node_ids, graphic_ids)
+    binding["entries"].extend(
+        {"object": "text:" + item["id"], "node": item["node"]} for item in texts
+    )
     chartmodel.validate_binding(binding, model)
     result = {"model": model, "binding": binding}
     context = request.get("recipe_context")
@@ -422,9 +602,14 @@ def preview_deviation(
     ax = model["axes"][0]
     out = []
     for sr in model["series"]:
-        col_x = model["dataset"]["columns"][sr["x"]]
-        col_y = model["dataset"]["columns"][sr["y"]]
-        first = _frac(col_x[0], ax["xlim"], ax["xscale"]), _frac(col_y[0], ax["ylim"], ax["yscale"])
+        col_x, col_y = chartmodel.series_coordinates(sr, model["dataset"]["columns"])
+        pairs = zip(col_x, col_y)
+        if "missing_rows" in sr:
+            pairs = (pair for pair in pairs if all(map(math.isfinite, pair)))
+        pair = next(pairs, None)
+        if pair is None:
+            continue
+        first = _frac(pair[0], ax["xlim"], ax["xscale"]), _frac(pair[1], ax["ylim"], ax["yscale"])
         cur = current_node_extents.get(sr["node"])
         out.append(
             {

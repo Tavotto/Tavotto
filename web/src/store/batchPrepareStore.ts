@@ -133,6 +133,15 @@ const unsettled = (it: BatchItem): boolean => it.state === 'queued' || it.state 
 const isOwned = (it: BatchItem): boolean =>
   !it.released && it.state !== 'placed' && (it.state === 'failed' || it.state === 'attention' || !!it.deferred)
 
+/**
+ * 脚本列表行用：这个脚本此刻是不是还在本批的「排队 / 生成」里（只这两态；需要处理 / 未能生成沿用行自己的状态）。
+ * 与画布进度卡读的是同一个 `run.items[].state`，行上直接用同一组状态词（`stage.batchItem.*`），不另判。
+ */
+export function batchLiveStateOf(s: Pick<BatchState, 'run'>, script: string): 'queued' | 'running' | null {
+  const it = s.run?.items.find((x) => x.script === script)
+  return it && (it.state === 'queued' || it.state === 'running') ? it.state : null
+}
+
 /** 这个准备条目（`script:<脚本>`）此刻归批量生成：成功后由这里放回格子，准备会话 store 不替用户进入图内编辑 */
 export function isBatchOwnedKey(key: string): boolean {
   const run = useBatchPrepareStore.getState().run

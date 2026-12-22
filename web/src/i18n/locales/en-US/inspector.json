@@ -424,6 +424,7 @@
     "patchSizeHint": "Resize the box while keeping text and connectors in place.",
     "groupLine": "Line",
     "groupMarker": "Data points",
+    "sharedDepthStyle": "Edit tick style for both Z axes",
     "relatedTicksAll": "Edit all of {{label}}…",
     "modifiedPartial": "Partly modified"
   },
@@ -445,6 +446,7 @@
     "colorbar": "Colorbar",
     "colorbarAxes": "Colorbar axes",
     "errorbar": "Error bar {{value}}",
+    "errorBand": "Error band {{value}}",
     "figure": "Whole figure",
     "fillArea": "Filled area {{value}}",
     "image": "Image {{value}}",
@@ -469,6 +471,14 @@
     "copyOf": "{{name}} (copy)"
   },
   "enum": {
+    "bar_shape": {
+      "box": "Box",
+      "cylinder": "Cylinder",
+      "pyramid": "Pyramid",
+      "partial_pyramid": "Truncated pyramid",
+      "cone": "Cone",
+      "partial_cone": "Truncated cone"
+    },
     "bbox_centering": {
       "glyph": "By glyphs",
       "layout": "By layout box"
@@ -862,6 +872,7 @@
     "axline_color": "Axis line color",
     "axline_width": "Axis line width",
     "azim": "Azimuth",
+    "bar_shape": "Column shape",
     "bar_width": "Bar width",
     "bar_thickness": "Bar thickness",
     "bbox_alpha": "Background opacity",
