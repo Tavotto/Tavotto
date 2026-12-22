@@ -538,3 +538,15 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 * **试跑**：`run_trial` 把当前这一版模块写进试跑目录的 `work/`，与 `prepare.py` 同级（守卫把脚本目录放回 `sys.path` 最前）；它不算多余产物。首条消息多一行模块名（`PrepareHooks.runtime_module`），系统提示加「Reading a table」一节。
 * **采用**：`plan_adopt` 按 AST 找脚本 import 的 `tavotto_plot_*`；不是当前这一版（检查之后升级过）= `prepare_candidate_changed`。只采用表时模块随脚本落进 `tavotto_figures/`（不存在就建、字节相同就复用、被改过 / 是链接 = `prepare_target_exists`，本次已建的一起撤回）；采用并出图时由出图提交那份公共模块一并落下（`_build` 核同一目录、同一版本）。
 * 「采用只带一个脚本」的契约不变：模块是 Tavotto 生成的公共文件，不是模型写的第二个脚本。发给模型的内容不变（模块名是 Tavotto 自己的文件名）。
+
+## 修订（2026-12-22）：`finish(reading)`——表本身已经整齐时，脚本由 Tavotto 写（ADR 0249 第 3 期）
+
+`finish` 多一个可选的 `reading`（`sheet` / `region` / `header_row`，只认 XLSX）：某一块本身就是要的表、不用计算也不用改形状时，模型只说读哪一块，不写脚本。
+* **谁写脚本**：`ai_data_prepare_reading.build` 先用规则读表按这一块读一遍，读得成才按固定模板生成 `prepare.py`（读表那一句与生成的画图脚本同一个 `_xlsx_reader_expr`；行列原样，单位行写回第二行），替换候选里已有的那份。
+* **契约不变**：之后的检查（跑两遍、报告行、输出表）、暂存、采用、来源证明与模型自己写的脚本是同一条路，`finish` 照占一次检查次数。另核输出表读回来的列名与行数和规则读到的相同，不同 = `reading_changed`；模型改过脚本之后这一条不再适用。
+* **读不成**（范围是空的、表头行在块外、不是 XLSX、参数形状不对）：回稳定码，脚本不动、不占检查次数。
+* 没有选「直接带着 `region` 去出图、不落脚本」：那要改采用契约与界面；现在这样采用后仍是「脚本 + 表」，重跑照旧。
+* 发给模型的内容不变：错误里只有稳定码，脚本读回属于已有的第 4 条。
+* 来源证明第一行仍写「made by an AI-written script」：对这种脚本偏保守（读哪一块是 AI 定的，脚本是 Tavotto 写的），文字未改。
+
+看护 `tests/test_ai_data_prepare_reading.py`。
