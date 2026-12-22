@@ -1360,6 +1360,13 @@ def _tick_model(ax, which, spec):
 
     axis = getattr(ax, which + "axis")
     mode = spec.get("major_mode") or "auto"
+    # A list given for ticks the script already fixed needs no separate mode switch.
+    if (
+        spec.get("major_mode") is None
+        and spec.get("major_values")
+        and isinstance(axis.get_major_locator(), mt.FixedLocator)
+    ):
+        mode = "fixed"
     if mode in ("fixed", "step"):
         try:
             locs = [float(v) for v in axis.get_majorticklocs()]

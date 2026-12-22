@@ -653,6 +653,43 @@ def test_ungrouped_38_effects_require_exact_replay_on_import_and_edit(project, m
         assert (root / asset["id"]).read_bytes() == data
 
 
+def test_archive_drawn_with_path_simplification_still_replays(project, monkeypatch):
+    client, root = project
+    inspected = client.get("/api/svg/chart/inspect?id=chart.svg").get_json()
+    rows = "".join(f"{i / 199},0.25\n" for i in range(200))
+    bound = client.post(
+        "/api/svg/chart/bind",
+        json={
+            **_bind_evidence(0.25),
+            "dataset_text": "x,y\n" + rows,
+            "file": "chart.svg",
+            "scene_digest": inspected["scene_digest"],
+        },
+    ).get_json()
+    chart = {"model": bound["model"], "binding": bound["binding"]}
+    current = _render(client, chart, [])["svg"]
+    producer = m._chart_scaffold_via_worker
+
+    def simplified(*args, **kwargs):
+        return producer(*args, **{**kwargs, "simplify_paths": True})
+
+    # Releases before the unsimplified drawing kept the worker default.
+    with monkeypatch.context() as old:
+        old.setattr(m, "_chart_scaffold_via_worker", simplified)
+        visible = _render(client, chart, [])["svg"]
+    assert visible != current
+    data = chartbundle.embed_chart(
+        visible.encode(), SOURCE, chart, render_profile=chartprofile.NATIVE_PROFILE
+    )
+    asset = client.post("/api/assets/import?name=saved.svg", data=data).get_json()
+    assert asset.get("imported_chart")
+    assert _render(client, chart, [], file=asset["id"])["svg"] == visible
+    png, _pixels = _png(client, chart, [], file=asset["id"])
+    assert png["manifest"]
+    edited = _render(client, chart, [_color("#ff0000")], file=asset["id"])
+    assert "stroke: #ff0000" in edited["svg"]
+
+
 def test_native_v2_restores_complete_edits_without_the_original_file(project):
     client, root = project
     chart = _bind(client, 0.75)
