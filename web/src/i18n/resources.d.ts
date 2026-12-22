@@ -6794,6 +6794,17 @@ export default interface Resources {
       "size": "{{w}} × {{h}} mm",
       "title": "本排版"
     },
+    "editList": {
+      "changed": "已调整",
+      "copy": "复制的文字",
+      "empty": "这张图还没有修改",
+      "gone": "图中已找不到的元素",
+      "load": "渲染并查看",
+      "more": "{{names}} 等 {{total}} 项",
+      "needRender": "渲染这张图后，即可查看各项修改",
+      "other": "图中元素",
+      "pick": "请先选中一张图"
+    },
     "element": {
       "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
       "advanced": "高级",
@@ -7931,6 +7942,11 @@ export default interface Resources {
       "xTicks": "X 刻度",
       "yTicks": "Y 刻度",
       "zTicks": "Z 刻度"
+    },
+    "timelineView": {
+      "edits": "修改",
+      "label": "时间线视图",
+      "versions": "版本"
     },
     "transform": {
       "lockRatio": "锁定宽高比",

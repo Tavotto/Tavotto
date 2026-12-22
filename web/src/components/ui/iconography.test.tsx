@@ -57,6 +57,7 @@ const isTest = (path: string) => /\.test\.tsx?$/.test(path)
 const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/ui/icons/createIcon.tsx': 1, // 图标集本体：142 个图标都从这一个 <svg> 出来
   '/src/canvas/ShapeView.tsx': 1, // 画布形状本体
+  '/src/components/inspector/ElementSample.tsx': 1, // 元素小样张：按用户图里这个元素此刻的字体 / 颜色 / 线型 / 标记画出来，演的是用户的样式，不是图标
   '/src/components/changePlan/PlotSketch.tsx': 2, // 修改方案生成中的坐标纸与「正在作图」小画（坐标轴 + 测量点 + 衰减振荡曲线，演的是「一张科研图正在被画」）
   '/src/components/datastudio/DataSelectionPanel.tsx': 1, // 多选数据右栏的合并示意小图（几组各一色叠进同一副坐标轴，演的是「合并 = 画进同一张图」，不是图标）
   '/src/components/changePlan/answerSketches.tsx': 2, // 改图助手回答里的概念示意图（ADR 0245 第二期）：SD 与 SEM 的误差棒对照、线性轴与对数轴的曲线对照；预画模板，不是图标
