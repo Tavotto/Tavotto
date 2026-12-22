@@ -298,6 +298,9 @@ describe('@ 选数据文件', () => {
     await type('比较 @pa')
     expect(opts()).toEqual(['data/patch_clamp.csv'])
     await type('比较 @')
+    // 浮在输入框上方：从下沿展开、带入场
+    expect(q('[data-ai-data-mention]')!.getAttribute('data-side')).toBe('top')
+    expect(q('[data-ai-data-mention]')!.classList.contains('animate-pop-in')).toBe(true)
     await key('ArrowDown')
     expect(input().getAttribute('aria-activedescendant')).toBe('ai-data-mention-1')
     await key('Enter')

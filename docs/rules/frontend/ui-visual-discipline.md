@@ -156,6 +156,8 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 （成功类 4 秒收，`STATUS_AUTO_DISMISS_MS`；带动作的状态默认常驻，唯一例外是声明了 `dismissMs` 的导出成功胶囊——6 秒收，`EXPORT_DONE_DISMISS_MS`，悬停 / 聚焦暂停）、错误常驻可关（胶囊 + 复制详情）、操作提示可关、「已为编辑加入本文档」带撤销；入场
 `rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**状态分两槽，后来的不顶掉要读的**（`uiStore.besideAfter`，看护 `components/statusSlots.test.tsx`）：错误与 `setStatus` 声明了 `sticky` 的提醒（「本次未写入」「没能确认已写入磁盘」）是常驻的，后来的普通提示另起一条、不覆盖它；错误到来时，带按钮（撤销、重试）的提示挪到旁边、入口不丢；同一 `owner` 的后续结果照样换掉自己那条；错误只留最新一条；每条的 × 只关自己（`dismissStatus`）。代码要收掉自己的提示走 `clearStatusOwnedBy` / `dismissStatus('main')`，不用 `setStatus(null)`（它两槽一起清）；判「我的按钮还在不在屏上」用 `statusActionShown`。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
 
+**浮层菜单**（看护 `components/ui/menuBounds.test.tsx`）：下拉、右键、子菜单按 Radix 的可用高度限高、超出在自己里面滚；一律从触发器那一角展开（`--radix-*-transform-origin`，不写死方位）。入场 `pop-in` 的 2px 位移由 `data-side` 定方向（始终从触发器一侧出来，不加回弹）；手写浮层照样标 `data-side` 与对应的 `origin-*`，不另开一套关键帧。
+
 **图标**（2026-09-06 统一，2026-09-15 换成自绘图标集，ADR 0052；细则 `docs/ux/ICONOGRAPHY.md`）：
 全产品只有 `components/ui/icons` 一套（几何 `defs.ts`、工厂 `createIcon.tsx`，142 个名字与
 lucide 时代相同），**任何第三方图标库都不许再 import**；尺寸四档 `ICON_SIZE.{xs,sm,md,lg}`

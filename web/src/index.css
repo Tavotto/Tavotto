@@ -339,8 +339,6 @@
   /* 浮层：菜单 / popover / select / tooltip / dialog 主体 */
   --animate-pop-in: pop-in var(--duration-fast) var(--ease-pop);
   --animate-pop-out: pop-out var(--duration-exit) var(--ease-exit);
-  /* 向上展开的浮层（输入框底栏的菜单）：位移朝向与展开方向一致 */
-  --animate-pop-in-up: pop-in-up var(--duration-fast) var(--ease-pop);
   /* 遮罩、角标这类只需要「在与不在」的 */
   --animate-fade-in: fade-in var(--duration-fast) var(--ease-pop);
   --animate-fade-out: fade-out var(--duration-exit) var(--ease-exit);
@@ -497,21 +495,35 @@
    transform 顶掉，两者各走各的。别再「顺手」给关键帧补 translate(-50%,-50%)：
    那会跟 translate 属性叠加，播放期间弹窗往左上多偏半个身位（实测偏 250px，
    由 e2e 的真浏览器探针抓到）。 */
+/* 入场那 2px 永远从触发器一侧出来：浮层带 `data-side`（Radix 的 Popover / Select / Tooltip / 菜单 / 子菜单，
+   手写浮层照样标）时按展开方位取方向；没标的（对话框、胶囊）照旧从上往下。
+   `@property … inherits: false`：方向只属于正在入场的那一块，里面再开的浮层不跟着它。 */
+@property --pop-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --pop-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: -2px;
+}
+[data-side='top'] {
+  --pop-y: 2px;
+}
+[data-side='right'] {
+  --pop-x: -2px;
+  --pop-y: 0px;
+}
+[data-side='left'] {
+  --pop-x: 2px;
+  --pop-y: 0px;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes pop-in-up {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    transform: scale(0.97) translate(var(--pop-x, 0px), var(--pop-y, -2px));
   }
   to {
     opacity: 1;
