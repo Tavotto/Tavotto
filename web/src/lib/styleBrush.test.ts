@@ -41,6 +41,56 @@ describe('planBrush', () => {
     expect(colorsOf(applied(clash, plan(palette, clash)))).toEqual(['#111111', '#222222', '#a00000'])
   })
 
+  const mixed = (line: string[], dots: string[]) =>
+    fig(
+      ...line.map((c, k) => el(`l${k}`, 'line', `线 ${k}`, [f('color', 'color', c)])),
+      ...dots.map((c, k) => el(`s${k}`, 'scatter', `点 ${k}`, [f('facecolor', 'color', c)])),
+    )
+  const all = (m: Manifest) => m.elements.map((e) => String(e.editable[0].value))
+
+  it('拟合线不会被刷成与没动的散点同一种颜色：换用下一种；没有下一种就不写并报出来', () => {
+    const m = mixed(['#e06000'], ['#111111'])
+    const r = plan([item('line', 'color', ['#111111', '#222222'])], m)
+    expect(all(applied(m, r))).toEqual(['#222222', '#111111'])
+    const none = plan([item('line', 'color', ['#111111'])], m)
+    expect(none.patches).toEqual([])
+    expect(none.clash).toHaveLength(1)
+    // 本来就同色、用户明确统一、或散点也由样式刷决定：照做
+    expect(plan([item('line', 'color', ['#111111'])], mixed(['#111111'], ['#111111'])).clash).toEqual([])
+    expect(plan([item('line', 'color', '#111111')], m).patches).toHaveLength(1)
+    expect(all(applied(m, plan([item('line', 'color', ['#333333']), item('scatter', 'facecolor', ['#333333'])], m)))).toEqual(['#333333', '#333333'])
+  })
+
+  it('任意配色（可带重复）、单条指定与散点叠在一起：原本不同的颜色都不会变成一种', () => {
+    const c = fc.constantFrom('#000001', '#000002', '#000003', '#000004', '#000005')
+    fc.assert(
+      fc.property(fc.array(c, { minLength: 1, maxLength: 4 }), fc.array(c, { minLength: 1, maxLength: 3 }), fc.array(c, { minLength: 1, maxLength: 4 }), fc.array(fc.tuple(c, fc.nat(3)), { maxLength: 2 }), (line, dots, colors, some) => {
+        const m = mixed(line, dots)
+        const items = [item('line', 'color', colors), ...some.map(([v, k]) => item('line', 'color', v, { name: `线 ${k}`, index: k }))]
+        const next = applied(m, plan(items, m))
+        const [a, b] = [all(m), all(next)]
+        a.forEach((x, i) => a.forEach((y, j) => { if (x !== y) expect(b[i]).not.toBe(b[j]) }))
+      }),
+      { numRuns: 1500 },
+    )
+  })
+
+  it('没有报撞色时，再套一次不变：一串配色，或逐条指定', () => {
+    const c = fc.constantFrom('#000001', '#000002', '#000003', '#000004', '#000005')
+    const items = fc.oneof(
+      fc.uniqueArray(c, { minLength: 1, maxLength: 4 }).map((v) => [item('line', 'color', v)]),
+      fc.uniqueArray(fc.tuple(c, fc.nat(3)), { minLength: 1, maxLength: 4, selector: (x) => x[1] }).map((l) => l.map(([v, k]) => item('line', 'color', v, { name: `线 ${k}`, index: k }))),
+    )
+    fc.assert(
+      fc.property(fc.array(c, { minLength: 4, maxLength: 4 }), fc.array(c, { minLength: 1, maxLength: 3 }), items, (line, dots, list) => {
+        const m = mixed(line, dots)
+        const first = plan(list, m)
+        if (!first.clash.length) expect(plan(list, applied(m, first)).patches).toEqual([])
+      }),
+      { numRuns: 1500 },
+    )
+  })
+
   it('避不开撞色就整项不套用，并报出来', () => {
     const r = plan([item('line', 'color', ['#111111', '#222222'])], lines(['#a00000', '#a00000', '#111111', '#222222']))
     expect(r.patches).toEqual([])

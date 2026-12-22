@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineRenderOptions, LicenseStatus, Manifest, ProfileRecord } from '@/lib/api'
 import type { BrushItem } from '@/lib/styleBrush'
-import { setStyleopsSource } from '@/lib/styleops/kernel'
+import { loadStyleops, setStyleopsSource } from '@/lib/styleops/kernel'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { setOverride } from './actions'
 import { applyBrushTo, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore } from './brushStore'
@@ -50,7 +50,11 @@ const overrides = (id: string) => ((useDocumentStore.getState().doc.objects.find
 const past = () => useDocumentStore.getState().past.length
 const s = () => useBrushStore.getState()
 
-beforeAll(() => setStyleopsSource(async () => new Uint8Array(readFileSync(path.resolve(process.cwd(), 'src/lib/styleops/styleops.wasm')))))
+beforeAll(async () => {
+  setStyleopsSource(async () => new Uint8Array(readFileSync(path.resolve(process.cwd(), 'src/lib/styleops/styleops.wasm'))))
+  // 先编译好：`settle` 只推进固定几轮，机器忙时冷编译会来不及
+  await loadStyleops()
+})
 beforeEach(() => {
   vi.useFakeTimers()
   calls.length = 0
@@ -178,6 +182,7 @@ describe('点图套用', () => {
     await click('a')
     expect(s().outcome?.kind).toBe('failed')
     setStyleopsSource(async () => new Uint8Array(readFileSync(path.resolve(process.cwd(), 'src/lib/styleops/styleops.wasm'))))
+    await loadStyleops()
   })
 })
 
@@ -222,6 +227,16 @@ describe('套用后文字被挤出图幅', () => {
     expect(overrides('a').map((o) => o.prop)).toEqual(['linewidth', 'alpha'])
   })
 
+  it('等结果时系统只写回了派生字段：不算用户改了图，照样收回来', async () => {
+    let go!: () => void
+    await cut(() => new Promise((ok) => { go = () => ok({}) }))
+    useDocumentStore.getState().silent((d) => { Object.assign(d.objects.find((o) => o.id === 'a')!, { figureSnapshot: { patchHash: 'x' } }) })
+    go()
+    await settle()
+    expect(s().outcome).toMatchObject({ fit: { moved: true, cut: 0 } })
+    expect(overrides('a').map((o) => o.gid)).toEqual(['l', 'axes_0'])
+  })
+
   it('新图回来的同一刻派生写回又改了图：等稳定了再量，不当成没有裁切', async () => {
     specfix.mockImplementationOnce(async (_f, patches: PanelOverride[]) => ({ ok: true, skipped: [], patches: [...patches, MARGIN] }))
     await click('a')
@@ -243,6 +258,17 @@ describe('套用后文字被挤出图幅', () => {
     await reply(0, -0.1)
     expect(specfix).not.toHaveBeenCalled()
     expect(s().outcome).toMatchObject({ kind: 'done', fit: { moved: false, cut: 0 } })
+  })
+})
+
+describe('套用前就出界、套用后更糟', () => {
+  it('也收回来', async () => {
+    specfix.mockImplementationOnce(async (_f, patches: PanelOverride[]) => ({ ok: true, skipped: [], patches: [...patches, { gid: 'axes_0', prop: 'position', value: [0.2, 0.2, 0.7, 0.7] }] }))
+    await click('a')
+    await reply(0, -0.1)
+    await reply(0, -0.2)
+    await settle()
+    expect(s().outcome).toMatchObject({ fit: { moved: true, cut: 0 } })
   })
 })
 

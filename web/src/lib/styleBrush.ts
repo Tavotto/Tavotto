@@ -124,10 +124,11 @@ export function extractBrush(panel: PanelObject, m: Manifest): { items: BrushIte
     if (isPaletteProp(role, prop)) {
       const slots = colorSlots(panel, m, els, prop)
       if (!slots.length) return
-      // 只有一格、或柱组内逐柱分色：记成一串。多格同色才是「统一成一种」；各系列不同色仍按名称逐个记
+      // 只有一格、几格同色、或柱组内逐柱分色：记成一串；各系列不同色按名称逐个记。
+      // 来源图恰好同色不等于要统一：「统一颜色」只能由用户在卡片里明确选
       const one = slots.every((x) => eq(x.value, slots[0].value))
-      if (slots.length === 1 || (!one && slots.length > els.length)) return push(slots.map((x) => x.value))
-      if (one) return push(slots[0].value)
+      if (one) return push([slots[0].value])
+      if (slots.length > els.length) return push(slots.map((x) => x.value))
     } else if (vals.every((v) => eq(v, vals[0]))) return push(vals[0])
     els.forEach((e, index) => {
       if (touched(e.gid)) push(vals[index], { name: e.label, index })
@@ -181,9 +182,54 @@ class Values {
   }
 }
 
-/** 算出要写哪些 override；不写文档。`null` = 内核没给结果，调用方一处都不写 */
+/** 图上每个系列此刻的颜色（曲线、散点、柱……），键是「元素 + 属性」 */
+function seriesColors(panel: PanelObject, m: Manifest): Map<string, { role: string; now: string }> {
+  const byGid = new Map(m.elements.map((e) => [e.gid, e]))
+  const out = new Map<string, { role: string; now: string }>()
+  for (const [role, prop] of Object.entries(PALETTE_PROP))
+    for (const slot of colorSlots(panel, m, having(m, role, prop), prop))
+      for (const gid of slot.gids) out.set(`${gid}|${prop}`, { role, now: text(fieldOf(byGid.get(gid)!, prop)?.value) })
+  return out
+}
+
+/**
+ * 算出要写哪些 override；不写文档。`null` = 内核没给结果，调用方一处都不写。
+ *
+ * 内核保证一项配色之内不合并颜色；这里再看整张图：几项叠加、配色自带重复、或跨类（拟合线与没动的散点）
+ * 都不许让原本不同的两种颜色变成一种。撞上的颜色从那一项里去掉再算一遍，去空了就整项不写、报出来。
+ * 每轮至少少一种颜色，必然结束。两类元素都由样式刷写、或用户明确选了「统一颜色」的，照做。
+ */
 export function planBrush(kernel: StyleopsKernel, all: readonly BrushItem[], panel: PanelObject, m: Manifest): BrushPlan | null {
-  const items = all.filter((i) => i.on)
+  let items = all.filter((i) => i.on)
+  const clash: BrushItem[] = []
+  const series = [...seriesColors(panel, m)]
+  const colored = (i: BrushItem) => isPaletteProp(i.role, i.prop)
+  const uniform = new Set(items.filter((i) => colored(i) && !isPalette(i) && !i.only).map((i) => i.role))
+  for (;;) {
+    const plan = planOnce(kernel, items, panel, m)
+    if (!plan) return null
+    const next = new Map(plan.patches.map((p) => [`${p.gid}|${p.prop}`, text(p.value)]))
+    const cells = series.map(([key, c]) => ({ ...c, wrote: next.has(key), then: next.get(key) ?? c.now }))
+    const merged = (a: (typeof cells)[number]) =>
+      cells.find((b) => a.then === b.then && a.now !== b.now && (a.role === b.role || !b.wrote))
+    const hit = cells.find((a) => a.wrote && !uniform.has(a.role) && merged(a))
+    if (!hit) return { ...plan, clash: [...clash, ...plan.clash] }
+
+    const mine = items.filter((i) => i.role === hit.role && colored(i))
+    const holds = mine.filter((i) => [i.value].flat().some((v) => text(v) === hit.then))
+    const lists = holds.filter(isPalette)
+    const repeats = lists.find((i) => new Set(i.value.map(text)).size < i.value.length)
+    const swap = (from: BrushItem, value: string[]) => {
+      if (!value.length) clash.push(all.find((x) => x.id === from.id) ?? from)
+      items = items.flatMap((i) => (i !== from ? [i] : value.length ? [{ ...i, value }] : []))
+    }
+    if (repeats) swap(repeats, repeats.value.filter((v, k, l) => l.findIndex((x) => text(x) === text(v)) === k))
+    else if (lists.length) swap(lists[0], lists[0].value.filter((v) => text(v) !== hit.then))
+    else swap((holds.length ? holds : mine).at(-1)!, [])
+  }
+}
+
+function planOnce(kernel: StyleopsKernel, items: readonly BrushItem[], panel: PanelObject, m: Manifest): BrushPlan | null {
   if (!items.length) return { patches: [], missed: [], byOrder: 0, extra: 0, clash: [] }
   const lens = pagePtLens(panel)
   const values = new Values()

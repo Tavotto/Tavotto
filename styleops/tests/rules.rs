@@ -176,3 +176,70 @@ fn exhaustive_palettes_keep_colours_apart_and_are_idempotent() {
     }
     assert!(clashes > 0);
 }
+
+/// 三处、两项的全部搭配（同类全部 / 只对某一个 × 单值 / 配色 × 有没有被拒绝的值）：再套一次不变。
+/// 反例来自 Kani：撞色的项不写却放开了自己的范围，后面的项改掉颜色，第二次它又写得进去了
+#[test]
+fn exhaustive_pairs_of_items_are_idempotent() {
+    const SHAPES: [[(u32, u32); 3]; 5] = [
+        [(0, 0), (0, 0), (0, 1)],
+        [(0, 0), (0, 1), (0, 1)],
+        [(0, 0), (1, 1), (2, 2)],
+        [(0, 0), (0, 1), (1, 2)],
+        [(0, 0), (1, 1), (1, 2)],
+    ];
+    let mut kinds = vec![];
+    for only in [false, true] {
+        for index in 0..if only { 3 } else { 1 } {
+            for (palette, start, len) in [
+                (false, 0, 1),
+                (false, 1, 1),
+                (true, 0, 1),
+                (true, 1, 1),
+                (true, 0, 2),
+            ] {
+                kinds.push(Item {
+                    key: 1,
+                    name: NONE,
+                    index,
+                    only,
+                    palette,
+                    start,
+                    len,
+                });
+            }
+        }
+    }
+    let mut clashes = 0u32;
+    for shape in SHAPES {
+        for now in 0..27u32 {
+            let cells: Vec<Cell> = (0..3)
+                .map(|k| Cell {
+                    key: 1,
+                    elem: shape[k].0,
+                    name: NONE,
+                    slot: shape[k].1,
+                    now: now / 3u32.pow(k as u32) % 3,
+                })
+                .collect();
+            for a in &kinds {
+                for b in &kinds {
+                    for c in 0..16u32 {
+                        for d in 0..7u32 {
+                            let deny = if d == 6 { vec![] } else { vec![(d / 3, d % 3)] };
+                            let (items, colors) = ([*a, *b], [c % 4, c / 4]);
+                            let (out, rep) = run(&items, &colors, &cells, &deny);
+                            clashes += rep.iter().any(|r| r.status == Status::Clash) as u32;
+                            let again = run(&items, &colors, &after(&cells, &out), &deny).0;
+                            assert!(
+                                again.iter().all(|&v| v == NONE),
+                                "{shape:?} {now} {items:?} {colors:?} {deny:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(clashes > 0);
+}

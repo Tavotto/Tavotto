@@ -249,7 +249,7 @@ impl Palette<'_> {
 /// 算出每一处写成什么（`out[i] == NONE` = 不写）。`scope` 是调用方给的工作区，三个切片与 `cells` 等长。
 ///
 /// 一处只归一项管：先「只对某一个」、再「同类全部」，同级里排在后面的优先。被更具体的一项管着的地方，
-/// 别的项既不写它、也不拿它的颜色做判断——所以重复套用的结果与套用一次相同。
+/// 别的项既不写它、也不拿它的颜色做判断；因撞色整项不写的，也照样占着自己的范围——所以重复套用的结果与套用一次相同。
 #[allow(clippy::too_many_arguments)]
 pub fn plan(
     items: &[Item],
@@ -367,6 +367,14 @@ fn one(
         let mut i = 0;
         while i < cells.len() {
             if p.clash_at(i) && p.spare(cells[i].now).is_none() {
+                // 不写，但仍归这一项管：让给后面的项会改掉这里的颜色，再套一次结果就变了
+                let mut j = 0;
+                while j < cells.len() {
+                    if p.scope[j] {
+                        owned[j] = true;
+                    }
+                    j += 1;
+                }
                 return Report {
                     status: Status::Clash,
                     extra: 0,

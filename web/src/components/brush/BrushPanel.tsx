@@ -99,7 +99,7 @@ function PickButton() {
     if (waiting && panel && manifest) void pick(panel, manifest)
   })
   return (
-    <PremiumLock feature={STYLE_BRUSH_FEATURE} side="bottom" soft tip={br('lockTip', { pro: PRO_NAME })}>
+    <PremiumLock feature={STYLE_BRUSH_FEATURE} side="bottom" soft full tip={br('lockTip', { pro: PRO_NAME })}>
       <Button
         variant="secondary"
         className="w-full"

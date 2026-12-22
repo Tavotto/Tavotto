@@ -141,10 +141,16 @@ async function readFigure(id: string, alive: () => boolean): Promise<{ panel: Pa
 }
 
 const CUT_RULE = 'element-outside-figure'
-const cutOf = (m: Manifest): string[] => m.elements.filter((e) => elementOverflow(e, m)).map((e) => e.gid)
+/** 出界的元素 → 探出多少毫米 */
+const cutOf = (m: Manifest) => new Map(m.elements.flatMap((e) => { const o = elementOverflow(e, m); return o ? [[e.gid, o.over] as const] : [] }))
+/** 多探出这么多才算加重（毫米）：重画本身就有零点几毫米的出入 */
+const WORSE_MM = 0.3
+
+const fitInput = (p: PanelObject) => JSON.stringify([p.fileId, p.script, p.overrides, panelScale(p)])
 
 /**
- * 字号变大会把轴标题挤出图幅、导出时被裁掉。只管**这次新增**的：用「问题」面板同一个后端事务重排外边距，
+ * 字号变大会把轴标题挤出图幅、导出时被裁掉。只在**这次新增或加重**时动手（原来就
+ * 出界、没变糟的不管），动手就把出界的一起交给「问题」面板同一个后端事务重排外边距，
  * 核验通过才写，并进套用那一条历史（一次撤销全部还原）。放不下就如实说。
  */
 async function fitAfter(panelId: string, before: Manifest, alive: () => boolean): Promise<BrushFit> {
@@ -153,14 +159,16 @@ async function fitAfter(panelId: string, before: Manifest, alive: () => boolean)
   const read = await readFigure(panelId, alive)
   if (!read) return none
   const sent = read.panel
-  const old = new Set(cutOf(before))
-  const cut = cutOf(read.manifest).filter((gid) => !old.has(gid))
-  if (!cut.length) return none
+  const old = cutOf(before)
+  const out = cutOf(read.manifest)
+  if (![...out].some(([gid, over]) => over > (old.get(gid) ?? -Infinity) + WORSE_MM)) return none
+  const cut = [...out.keys()]
   if (!sent.script || isNativePanel(sent)) return { moved: false, cut: cut.length }
   const spec = currentSpec()
   const res = await engineSpecfix(sent.fileId, sent.overrides, panelScale(sent), spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
   const now = panelOf(panelId)
-  const same = alive() && now === sent
+  // 只比送去算的那几样：等结果时系统会写回出图快照等派生字段，那不是用户改了图
+  const same = alive() && !!now && fitInput(now) === fitInput(sent)
   // 后端重画后量出来在容差内（两边的文字框差零点几毫米）：没有真的裁掉，不算
   const real = cut.length - (res?.skipped.filter((x) => x.reason === 'not_found').length ?? 0)
   const stuck = res?.skipped.filter((x) => x.reason !== 'not_found').length ?? 0
