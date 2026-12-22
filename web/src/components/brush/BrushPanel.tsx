@@ -12,12 +12,16 @@ import { useProfileStore } from '@/store/profileStore'
 import { exactPanelManifest, useExactPanelManifest, usePanelRender, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { roleName } from '../inspector/roles/registry'
+import { useRichColorHost } from '../inspector/documentColors'
 import { useCurrentFigure } from '../left/useProblemScope'
 import { PremiumLock } from '../license/PremiumLock'
 import { Button, IconButton } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { ColorFieldContext } from '../ui/colorPalette'
 import { ICON_SIZE } from '../ui/Icon'
-import { ChevronRight, Paintbrush, Pencil, Pipette, Trash2 } from '../ui/icons'
+import { ChevronRight, Ellipsis, Paintbrush, Pencil, Pipette, Trash2 } from '../ui/icons'
 import { TextInput } from '../ui/Input'
+import { Menu, MenuItem } from '../ui/Menu'
 import { AddChips, br, BrushCard, cardName, cardsOf, defaultProps, roleRank } from './BrushCard'
 
 const useStyleBrushUnlocked = () => useLicenseStore((s) => licenseHas(s.status, STYLE_BRUSH_FEATURE))
@@ -37,11 +41,13 @@ export function BrushPanel() {
   return (
     <div className="flex min-h-0 flex-1 flex-col px-3 pb-3" data-brush-panel>
       <PickButton />
-      <ul className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" role="list">
+      {/* 列表按内容高：结果那一句紧跟在最后一张卡下面，不沉到整栏最底 */}
+      <ul className="-mx-1 mt-2 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 py-0.5" role="list">
         {brushes.map((b) => {
           const on = armed?.id === b.id
           return (
-            <li key={b.id} className={cn('group flex h-9 items-center gap-1 rounded-md pr-1 hover:bg-surface-hover', on && 'bg-surface-hover')}>
+            <li key={b.id}>
+              <Card padding="none" interactive={unlocked} selected={on} className="flex h-10 items-center gap-1 pr-1.5">
               <button
                 type="button"
                 data-brush={b.id}
@@ -50,10 +56,10 @@ export function BrushPanel() {
                 title={unlocked ? br('useTip') : undefined}
                 onClick={() => (on && !armed?.keep ? cancel() : arm(b.id))}
                 onDoubleClick={() => arm(b.id, true)}
-                className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm text-ink outline-none focus-visible:focus-ring disabled:text-ink-3"
+                className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-3 pr-1 text-left text-sm text-ink outline-none focus-visible:focus-ring disabled:text-ink-3"
               >
                 <Paintbrush size={ICON_SIZE.sm} className={on ? 'text-ink' : 'text-ink-3'} />
-                <span className="min-w-0 flex-1 truncate" title={b.name}>{b.name}</span>
+                <span className={cn('min-w-0 flex-1 truncate', on && 'font-medium')} title={b.name}>{b.name}</span>
                 <span className="shrink-0 text-xs text-ink-3">{br('items', { count: b.items.filter((i) => i.on).length })}</span>
               </button>
               {unlocked ? (
@@ -66,6 +72,7 @@ export function BrushPanel() {
                   <Trash2 size={ICON_SIZE.sm} />
                 </IconButton>
               )}
+              </Card>
             </li>
           )
         })}
@@ -141,6 +148,7 @@ function useCanvasFigures() {
 
 function BrushEditor({ brush }: { brush: Brush }) {
   const { edit, arm, cancel, armed } = useBrushStore()
+  const colorHost = useRichColorHost()
   const figures = useCanvasFigures()
   const catalogue = useMemo(() => brushCatalogue(figures), [figures])
   const groups = cardsOf(brush.items)
@@ -177,11 +185,13 @@ function BrushEditor({ brush }: { brush: Brush }) {
           <ChevronRight size={ICON_SIZE.sm} className="rotate-180" />
         </IconButton>
         <TextInput aria-label={br('name')} value={brush.name} onChange={(e) => changeBrush({ ...brush, name: e.target.value })} />
-        <IconButton label={br('delete')} iconSize="sm" onClick={() => void removeBrush(brush.id)}>
-          <Trash2 size={ICON_SIZE.sm} />
-        </IconButton>
+        {/* 删整套收进菜单：与卡片右上角「移除这一张」的垃圾桶上下相邻时容易点错 */}
+        <Menu align="end" width={168} trigger={<IconButton label={br('more')} iconSize="sm" data-brush-more><Ellipsis size={ICON_SIZE.sm} /></IconButton>}>
+          <MenuItem icon={Trash2} onSelect={() => void removeBrush(brush.id)}>{br('delete')}</MenuItem>
+        </Menu>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 pt-0.5">
+        <ColorFieldContext.Provider value={colorHost}>
         {cards.map((c) => (
           <BrushCard
             key={c.key}
@@ -193,6 +203,7 @@ function BrushEditor({ brush }: { brush: Brush }) {
             onChange={(items) => set([...brush.items.filter((i) => !c.items.some((x) => x.id === i.id)), ...items])}
           />
         ))}
+        </ColorFieldContext.Provider>
         <AddChips className="pl-2" items={absent} />
       </div>
       <div className="shrink-0 px-3 pb-3 pt-2">

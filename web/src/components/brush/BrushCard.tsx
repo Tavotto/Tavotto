@@ -117,12 +117,12 @@ export function AddChips({ items, className, max = 3 }: { items: { key: string; 
   if (!items.length) return null
   const cut = items.length > max + 1 ? max : items.length
   return (
-    <div className={cn('flex flex-wrap gap-x-1 gap-y-0.5', className)} data-brush-add>
+    <div className={cn('flex flex-wrap gap-y-0.5', className)} data-brush-add>
       {items.slice(0, cut).map((i) => (
-        <Button key={i.key} variant="ghost" size="sm" className="-ml-1 px-1.5 text-ink-2" onClick={i.add}><Plus size={ICON_SIZE.xs} />{i.label}</Button>
+        <Button key={i.key} variant="ghost" size="sm" className="-ml-1 gap-1 px-1.5 text-ink-2" onClick={i.add}><Plus size={ICON_SIZE.xs} />{i.label}</Button>
       ))}
       {cut < items.length && (
-        <Menu align="end" width={168} trigger={<Button variant="ghost" size="sm" className="-ml-1 px-1.5 text-ink-2">{br('more')}<ChevronDown size={ICON_SIZE.xs} /></Button>}>
+        <Menu align="end" width={168} trigger={<Button variant="ghost" size="sm" className="-ml-1 gap-1 px-1.5 text-ink-2">{br('more')}<ChevronDown size={ICON_SIZE.xs} /></Button>}>
           <div className="max-h-72 overflow-y-auto">{items.slice(cut).map((i) => <MenuItem key={i.key} onSelect={i.add}>{i.label}</MenuItem>)}</div>
         </Menu>
       )}
