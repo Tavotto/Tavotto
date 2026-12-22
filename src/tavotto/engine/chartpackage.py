@@ -97,8 +97,6 @@ def _record(raw: object) -> dict:
             raise PackageError("invalid_resource", "Resource ID and member path disagree")
     elif not path.startswith("assets/"):
         raise PackageError("invalid_resource", "Snapshot/source must be in assets")
-    if path.casefold().startswith(_CHART_PREFIX.casefold()) != (kind == "chart_source"):
-        raise PackageError("invalid_resource", "Chart source namespace is reserved")
     if kind == "chart_source" and not 0 < raw["bytes"] <= documentassets.MAX_SOURCE_BYTES:
         raise PackageError("invalid_resource", "Invalid chart source byte budget")
     return _copy(raw)
@@ -115,6 +113,16 @@ def _records(manifest: dict, refs: dict[str, list[dict]]) -> tuple[dict, ...]:
         if row["path"] in seen:
             raise PackageError("invalid_resource", "Duplicate resource row")
         seen.add(row["path"])
+        # A script and a referenced SVG can have the same project target.
+        # Only the exact referenced spelling may reach the shared target planner,
+        # which checks length and digest before deduplication. A script cannot
+        # introduce an unreferenced attachment.
+        target = documentpackage.project_member_key(row["path"])
+        reserved = target.startswith(_CHART_PREFIX.partition("/")[2].casefold())
+        owned = row["kind"] == "chart_source"
+        shared_input = row["kind"] == "script" and "assets/" + row["id"] in refs
+        if reserved != (owned or shared_input):
+            raise PackageError("invalid_resource", "Chart source namespace is reserved")
         if row["kind"] == "chart_source":
             chart_rows[row["path"]] = row
     expected = {path: _chart_record(path, group[0]) for path, group in refs.items()}

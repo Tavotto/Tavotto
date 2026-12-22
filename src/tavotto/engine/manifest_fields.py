@@ -79,6 +79,17 @@ LEGEND_SPACING_LIMITS = {
 }
 
 
+def legend_rows(entries, columns):
+    """Lay out a sequence down columns, filling the longer columns first."""
+    height, extra = divmod(len(entries), columns)
+    rows = [[] for _ in range(height + bool(extra))]
+    items = iter(entries)
+    for i in range(min(columns, len(entries))):
+        for row in rows[: height + (i < extra)]:
+            row.append(next(items))
+    return rows
+
+
 def legend_entry_order_field(
     value: list[int], labels: list[str], *, original: list[int] | None = None
 ) -> dict:
@@ -208,9 +219,12 @@ def axis_tick_side_fields(values: dict) -> list[dict]:
 def axis_grid_fields(values: dict) -> list[dict]:
     """Major grid visibility by axis and strokes shared by both grid levels."""
     group = "网格与边框"
+    switches = ("grid_visible",) if "grid_visible" in values else ("grid_x", "grid_y")
     return [
-        {"prop": "grid_x", "type": "bool", "value": bool(values["grid_x"]), "group": group},
-        {"prop": "grid_y", "type": "bool", "value": bool(values["grid_y"]), "group": group},
+        *(
+            {"prop": key, "type": "bool", "value": bool(values[key]), "group": group}
+            for key in switches
+        ),
         {"prop": "grid_color", "type": "color", "value": values["grid_color"], "group": group},
         {
             "prop": "grid_linestyle",
@@ -393,13 +407,18 @@ def hatch_paint_fields(
     return fields
 
 
-def bar_width_field(width: float, *, horizontal: bool = False) -> dict:
-    return {
+def bar_width_field(width: float, *, horizontal: bool = False, display_scale: float = 1) -> dict:
+    # Cluster widths are stored in data units. Undo the display scale on the
+    # measured artist before the inspector sees the value, without rounding twice.
+    field = {
         "prop": "bar_thickness" if horizontal else "bar_width",
         "type": "number",
-        "value": round(float(width), 3),
+        "value": round(float(width), 3) if display_scale == 1 else width / display_scale,
         "min": 0.01,
         "max": 5,
         "step": 0.02,
         "unit": "数据单位",
     }
+    if display_scale != 1:
+        field["display_scale"] = display_scale
+    return field

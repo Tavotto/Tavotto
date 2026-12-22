@@ -31,6 +31,7 @@ mod screen_ppi;
 mod shell_report;
 mod sidecar;
 mod update_notes;
+mod update_package;
 mod update_source_memory;
 mod window_chrome;
 mod window_fit;
