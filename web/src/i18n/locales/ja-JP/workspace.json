@@ -2319,7 +2319,7 @@
     "scheme": "配色パターン",
     "search": "配色パターンを検索",
     "noMatch": "一致する配色パターンはありません",
-    "moreSchemes": "その他の配色",
+    "original": "元の配色",
     "groupFits": "このキャンバス向け",
     "groupMore": "その他",
     "styleBadge": "スタイル",

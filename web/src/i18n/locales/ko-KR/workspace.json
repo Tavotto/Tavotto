@@ -2319,7 +2319,7 @@
     "scheme": "팔레트",
     "search": "팔레트 검색",
     "noMatch": "일치하는 팔레트 없음",
-    "moreSchemes": "색상표 더 보기",
+    "original": "원본 색상",
     "groupFits": "이 캔버스에 적합",
     "groupMore": "기타",
     "styleBadge": "스타일",

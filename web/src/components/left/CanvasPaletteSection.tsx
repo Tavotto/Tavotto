@@ -24,8 +24,6 @@ import {
 } from '@/store/palettePreviewStore'
 import { useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { Badge } from '../ui/Badge'
-import { Check } from '../ui/icons'
-import { ICON_SIZE } from '../ui/Icon'
 import { Button } from '../ui/Button'
 import { Section } from '../ui/Field'
 import { Select, type SelectOption } from '../ui/Select'
@@ -93,15 +91,10 @@ function GroupDots({ colors }: { colors: readonly string[] }) {
 export function SchemeLabel({ palette, withSource = false }: { palette: CatalogPalette; withSource?: boolean }) {
   const src = withSource ? paletteSource(palette.source)?.name : null
   return (
-    <span data-palette-option={palette.id} className="flex min-w-0 flex-1 items-center gap-2">
+    <span data-palette-option={palette.id} title={src ?? undefined} className="flex min-w-0 flex-1 items-center gap-2">
       <Swatches colors={palette.colors} />
       <span data-palette-name className="min-w-16 truncate">{palette.name}</span>
       {palette.styleOf && <Badge data-palette-style-of>{pp('styleBadge')}</Badge>}
-      {src && (
-        <span data-palette-source title={src} className="ml-auto min-w-0 shrink truncate pl-2 text-xs font-normal text-ink-3">
-          {src}
-        </span>
-      )}
     </span>
   )
 }
@@ -122,69 +115,27 @@ function Verdict({ r, groups }: { r: RankedPalette; groups: readonly ColorGroup[
   )
 }
 
-/** 直接摆在面板上的方案数；其余在「更多方案」里 */
-const SHELF = 4
-
-/**
- * 面板上直接摆的几条色带：排在前面的方案各一行，点一下就换，悬停先在画布上预览。
- * 当前方案不在前几名时顶替最后一行，前面的顺序不动（选完不跳）。
- */
-function shelf(ranked: readonly RankedPalette[], current: string | null): CatalogPalette[] {
-  const plain = ranked.filter((r) => r.fits && !r.palette.styleOf)
-  const top = (plain.length ? plain : ranked).slice(0, SHELF).map((r) => r.palette)
-  const cur = paletteById(current)
-  if (cur && !top.some((p) => p.id === cur.id)) top.splice(Math.min(top.length, SHELF - 1), 1, cur)
-  return top
-}
-
-function PaletteShelf({
-  palettes,
-  value,
-  onHover,
-  onPick,
-}: {
-  palettes: readonly CatalogPalette[]
-  value: string | null
-  onHover: (id: string | null) => void
-  onPick: (id: string) => void
-}) {
+/** 当前配色：一条色带 + 名字。一张画布只有一套，所以面板上只出现这一条；其它方案点开才看得到 */
+function CurrentPalette({ colors, name }: { colors: readonly string[]; name: string }) {
   return (
-    <div role="group" aria-label={pp('scheme')} data-palette-shelf className="-mx-1.5 flex flex-col gap-0.5" onPointerLeave={() => onHover(null)}>
-      {palettes.map((p) => {
-        const on = p.id === value
-        return (
-          <button
-            key={p.id}
-            type="button"
-            aria-pressed={on}
-            data-palette-pick={p.id}
-            onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(p.id)}
-            onFocus={() => onHover(p.id)}
-            onBlur={() => onHover(null)}
-            onClick={() => !on && onPick(p.id)}
-            className={cn(
-              'flex h-8 items-center gap-2.5 rounded-md px-1.5 text-left text-sm outline-none focus-visible:focus-ring',
-              on ? 'bg-surface font-medium text-ink shadow-thumb' : 'text-ink-2 hover:bg-surface-hover hover:text-ink',
-            )}
-          >
-            <span aria-hidden className="relative flex h-4 w-28 shrink-0 overflow-hidden rounded-sm after:absolute after:inset-0 after:rounded-sm after:inset-ring after:inset-ring-border">
-              {p.colors.slice(0, 7).map((c, i) => (
-                <span key={i} className="flex-1" style={{ background: c }} />
-              ))}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            {on && <Check size={ICON_SIZE.sm} className="shrink-0 text-ink" aria-hidden />}
-          </button>
-        )
-      })}
-    </div>
+    <span data-palette-current className="flex min-w-0 items-center gap-2.5">
+      <span
+        aria-hidden
+        className="relative flex h-5 w-28 shrink-0 overflow-hidden rounded-sm after:absolute after:inset-0 after:rounded-sm after:inset-ring after:inset-ring-border"
+      >
+        {colors.slice(0, 7).map((c, i) => (
+          <span key={i} className="flex-1" style={{ background: c }} />
+        ))}
+      </span>
+      <span className="min-w-0 truncate font-medium text-ink">{name}</span>
+    </span>
   )
 }
 
 /**
- * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：几条色带 + 这张画布的组。
+ * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：当前配色 + 这张画布的组。
  *
- * - 面板上直接摆前几套（点一下就换、悬停预览），其余在「更多方案」。它是带搜索的弹层：「适合这张画布」（过了硬约束、按最小色差排）在前，其余与期刊风格在「更多」；
+ * - 面板上只有当前这一套（一张画布一套，2026-12-22 维护者：几套并排会被看成同时生效）；点开是带搜索的弹层：「适合这张画布」（过了硬约束、按最小色差排）在前，其余与期刊风格在「更多」；
  *   ↑↓ / 悬停只在画布上预览（不写文档），回车选用，Esc 关上什么都不变。
  * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
  * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
@@ -273,16 +224,22 @@ export function CanvasPaletteSection() {
           {pp('visionHint')}
         </p>
       )}
-      <PaletteShelf palettes={shelf(ranked, chosen)} value={chosen} onHover={setActive} onPick={pick} />
       {/* `data-palette-scheme`：方案下拉的稳定锚点（e2e 认它，不认可达名 / 译文） */}
-      <div data-palette-scheme className="-mx-1.5 mt-0.5 flex min-w-0">
+      <div data-palette-scheme className="flex min-w-0">
         <SearchSelect
-          className="min-w-0 flex-1 border-transparent bg-transparent px-1.5 shadow-none hover:bg-surface-hover"
+          className="h-auto min-w-0 flex-1 py-1.5 pl-1.5"
           ariaLabel={pp('scheme')}
           searchLabel={pp('search')}
           emptyLabel={pp('noMatch')}
           value={chosen ?? ''}
-          triggerLabel={<span className="text-ink-2">{pp('moreSchemes')}</span>}
+          triggerLabel={
+            chosen && scheme ? (
+              <CurrentPalette colors={scheme.colors} name={scheme.name} />
+            ) : (
+              // 还没统一过：色带就是图上现在的颜色
+              <CurrentPalette colors={[...new Set([...colorsNow.values()].flat())]} name={pp('original')} />
+            )
+          }
           options={options}
           grouped
           width={{ min: 300 }}
@@ -292,7 +249,7 @@ export function CanvasPaletteSection() {
         />
       </div>
       {state.groups.length > 0 && (
-        <ul data-palette-groups aria-label={pp('groups')} className="mt-2 flex flex-col border-t border-border pt-2">
+        <ul data-palette-groups aria-label={pp('groups')} className="mt-1.5 flex flex-col">
           {state.groups.map((g) => {
             const c = scheme && state.stored ? colorForSlot(g.slot, scheme) : null
             return (
