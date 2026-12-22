@@ -148,6 +148,21 @@ def test_propose_writes_nothing_and_commit_needs_the_echo_digest(tmp_path, monke
     assert e.value.code == "echo_mismatch" and path.read_bytes() == before  # 摘要对不上不写
     # 摘要里的标签 id 是占位：用 commit 自己的口径算出摘要再带回
     digest = _commit_digest(project, intent)
+
+    def stop():
+        raise RuntimeError("stopped")
+
+    with pytest.raises(RuntimeError, match="stopped"):
+        aa.commit(
+            project,
+            "组图",
+            intent,
+            render_for=_render_for,
+            base_revision=_revision(project),
+            echo_digest_seen=digest,
+            before_write=stop,
+        )
+    assert path.read_bytes() == before
     out = aa.commit(
         project,
         "组图",

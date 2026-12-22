@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# 装 Tauri 在 Linux 上的系统依赖（ci.yml 的 desktop-shell 与 cache-seed 的 src-tauri 腿共用）。
+# 限时、换镜像地装一组 apt 系统依赖。ci.yml 两处用：
+#   * Tauri（desktop-shell 与 cache-seed 的 src-tauri 腿）：不给第二个参数，用同目录的包列表；
+#   * Playwright（posix-e2e 与 cache-seed 的 ubuntu·workerd 腿）：第二个参数是
+#     playwright_linux_deps_list.sh 现列的清单。
 #
 # 为什么不是一句 apt-get install：Ubuntu 镜像（azure.archive.ubuntu.com）偶发极慢——
 # 10-20 以来 57 次里约 12% 慢到 7–16 分钟、约 7% 吃满 job 的 20 分钟被取消。所以：
@@ -10,22 +13,39 @@
 # 缓存不是信任来源：.deb 仍由 apt 按签名过的索引校验（网络路径），本地路径装不上就退回网络路径。
 set -euo pipefail
 
-deb_dir="${1:?用法：install_tauri_linux_deps.sh <.deb 目录>}"
+deb_dir="${1:?用法：install_tauri_linux_deps.sh <.deb 目录> [包列表文件]}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pkgs=()
 while IFS= read -r line; do
   case "$line" in '' | '#'*) ;; *) pkgs+=("$line") ;; esac
-done <"$here/tauri-linux-apt-packages.txt"
+done <"${2:-$here/tauri-linux-apt-packages.txt}"
 ((${#pkgs[@]} > 0)) || { echo "包列表为空" >&2; exit 1; }
 
 mkdir -p "$deb_dir"
 shopt -s nullglob
 
+# 列表里的包是否都已装上。缓存的 .deb 装成功不等于齐了：少一个字体包不会报错，只会让渲染变样。
+all_installed() {
+  local p
+  for p in "${pkgs[@]}"; do
+    case "$(dpkg-query --show --showformat='${Status}' "$p" 2>/dev/null || true)" in
+      *"ok installed") ;;
+      *) echo "缺包：$p" >&2; return 1 ;;
+    esac
+  done
+}
+
 # ── 路径一：精确命中，只用本地 .deb ───────────────────────────────────────────
+# 让 apt 看一个空的索引目录：它只认本地 .deb 和已装状态，没有东西可下载。别改回 `--no-download`——
+# apt 配本地 .deb 会报 `Internal Error, Pathname to install is not absolute`（10-24 起每次命中都因此
+# 退回网络路径）；只去掉它、索引照旧的话，同版本的包 apt 仍优先去镜像下。
 if [ "${APT_CACHE_HIT:-}" = "true" ]; then
   debs=("$deb_dir"/*.deb)
+  no_lists="$(mktemp -d)"
   if ((${#debs[@]} > 0)) \
-    && sudo apt-get install -y --no-install-recommends --no-download "${debs[@]}"; then
+    && sudo apt-get -o "Dir::State::Lists=$no_lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+      install -y --no-install-recommends "${debs[@]}" \
+    && all_installed; then
     echo "已用缓存的 ${#debs[@]} 个 .deb 装好，未访问网络"
     exit 0
   fi
@@ -112,5 +132,5 @@ for mirror in "${mirrors[@]}"; do
   echo "::warning::这次尝试失败或超过 ${attempt_seconds}s（镜像：${mirror:-runner 默认}）"
 done
 
-echo "::error::所有镜像都没能在限时内装好 Tauri 的 Linux 系统依赖" >&2
+echo "::error::依赖安装失败：所有镜像都没能在限时内装好 Linux 系统依赖" >&2
 exit 1

@@ -231,10 +231,12 @@ def test_tools_list_shape():
             "tavotto_run_settings_apply",
             "tavotto_run_settings_undo",
             "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
+            "tavotto_data_layout",  # ADR 0249 第 3 期
             "tavotto_data_propose",
             "tavotto_data_commit",
             "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现
             "tavotto_convert",  # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎带 converthost 且开关开着就出现
+            "tavotto_versions",  # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎带 versionhost 且排版读写能力齐全就出现
         ]
     )
     for t in tools:

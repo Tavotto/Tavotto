@@ -128,7 +128,10 @@ SCRIPTS = ["fig1.py", "sub/dir/fig 2.py"]
     ("script", "prompt", "context", "style"),
     list(itertools.product(SCRIPTS, PROMPTS, CONTEXTS, [False, True])),
 )
-def test_v1_figure_edit_prompt_is_byte_identical(tmp_path, script, prompt, context, style):
+def test_v1_figure_edit_prompt_is_byte_identical(
+    tmp_path, monkeypatch, script, prompt, context, style
+):
+    monkeypatch.setattr(ai_prompt_pack, "DEFAULT", ai_prompt_pack.load(ai_prompt_pack.V1))
     if style:
         (tmp_path / "paper_style.py").write_text("x = 1\n", encoding="utf-8")
     want = _legacy_build_prompt(script, prompt, context, str(tmp_path))
@@ -273,9 +276,15 @@ def test_user_text_is_never_re_expanded():
     assert out == "用户需求：{user_prompt}{script}"
 
 
-def test_the_product_default_is_the_frozen_baseline():
-    assert ai_prompt_pack.DEFAULT == ai_prompt_pack.load(ai_prompt_pack.V1)
-    assert ai_prompt_pack.DEFAULT.version == 1 and ai_prompt_pack.DEFAULT.pack_id == "figure_edit"
+def test_the_product_default_is_v1_plus_the_one_sentence_reply_rule():
+    """V2 只在 `rule_scope` 末尾多一段收尾要求，其余模板与冻结的 V1 逐字节相同。"""
+    v1, v2 = ai_prompt_pack.load(ai_prompt_pack.V1), ai_prompt_pack.DEFAULT
+    assert v2 == ai_prompt_pack.load(ai_prompt_pack.V2)
+    assert {k for k in v1.templates if v1.templates[k] != v2.templates[k]} == {"rule_scope"}
+    assert v2.templates["rule_scope"].startswith(v1.templates["rule_scope"])
+    added = v2.templates["rule_scope"][len(v1.templates["rule_scope"]) :]
+    assert "一句话" in added and "没做到" in added and "导出" in added
+    assert v2.version == 2 and ai_prompt_pack.DEFAULT.pack_id == "figure_edit"
     src = Path(ai_prompt_pack.__file__).read_text(encoding="utf-8")
     assert src.count("DEFAULT = ") == 1, "默认 Pack 只有这一处赋值"
 
@@ -308,7 +317,7 @@ def test_journal_context_goes_into_figure_edit_prompt_and_absent_keeps_v1():
         **base,
     )
     without = ai_prompt_pack.figure_edit_prompt(
-        ai_prompt_pack.DEFAULT, context={"stem": "Fig1"}, **base
+        ai_prompt_pack.load(ai_prompt_pack.V1), context={"stem": "Fig1"}, **base
     )
     assert "这个项目按期刊「J」的作图要求检查：字号不大于 7 pt。" in with_j
     assert "期刊" not in without

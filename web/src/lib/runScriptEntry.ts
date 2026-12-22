@@ -3,12 +3,16 @@ import { scriptTarget, useProjectPreparationStore } from '@/store/projectPrepara
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { msg } from '@/i18n'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
+import { batchLiveStateOf, useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useUiStore } from '@/store/uiStore'
 import { autoFitAnnounced } from '@/lib/figureAutoFit'
 import { activateCanvas } from '@/store/canvasSession'
 import { addRuntimePanelToCanvas } from '@/store/workspace'
+
+/** 「全部添加到画布」正在排队 / 生成这个脚本：任何入口都不再重复发起（批量自己直接走准备会话 store，不经这里） */
+const batchLive = (script: string): boolean => !!batchLiveStateOf(useBatchPrepareStore.getState(), script)
 
 /**
  * 「运行这个脚本」的唯一入口：素材库脚本行、素材卡 ▷ / 菜单、运行时图卡都走这里，行为一致。
@@ -18,6 +22,7 @@ import { addRuntimePanelToCanvas } from '@/store/workspace'
  * 脚本在列表里一直停在旧分组（QA 1207 P1-4）。开关关闭时回到旧的同步试运行。正在跑的脚本不重入。
  */
 export function runScriptFromEntry(script: string): void {
+  if (batchLive(script)) return
   const run = useScriptRunStore.getState().byScript[script]
   if (run && isBusyPhase(run.phase)) return
   if (preparationPanelEnabled()) {
@@ -34,6 +39,7 @@ export function runScriptFromEntry(script: string): void {
  * 失败落在准备面板的失败卡上。这一刻就说一句「正在运行……出图后放进这张画布」（复用 `canvasDrop.running`）。
  */
 export function runScriptIntoCanvas(script: string, place: CanvasDropPlace): void {
+  if (batchLive(script)) return
   const run = useScriptRunStore.getState().byScript[script]
   if (run && isBusyPhase(run.phase)) return // 已经在跑：不重入，卡片上本来就显示「运行中」
   if (!preparationPanelEnabled()) {

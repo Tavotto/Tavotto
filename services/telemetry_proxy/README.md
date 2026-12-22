@@ -190,6 +190,10 @@ deduplicate on it explicitly (see `docs/analytics/yc-dashboard.json`).
 > written out in `contract.py`; deploy the proxy before the client that sends it, or it is silently 400'd.
 > Expected `contract_fingerprint()` after the deploy: `f22c7e88590c1b19` (before: `6f8566731642ecd9`, i.e. `main` at the time of writing).
 
+> Client `CONSENT_VERSION` 9 (2026-12-22) adds no event: `pro_feature_result.feature` accepts three more values
+> (`change_plan_revise`, `mechanism_diagram`, `review_share`). Deploy the proxy before the client that sends them, or those
+> records are silently 400'd. Expected `contract_fingerprint()` after the deploy: `8139b6238078f6c1` (before: `65218270f93ca3ea`).
+
 ### Deployment order (matters)
 
 ```

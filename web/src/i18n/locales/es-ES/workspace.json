@@ -50,6 +50,7 @@
     "runtimeCardTitle": "{{stem}}\nde {{script}}",
     "runtimeFromScript": "del script {{script}}",
     "runtimeNeedsRun": "Ejecute el script para ver una vista previa.",
+    "runtimeZoomNeedsRun": "Ejecute el script para ver una vista previa.",
     "runtimeNoFile": "Esta figura se genera al ejecutar un script y aún no tiene archivo original; al exportarla se creará un archivo nuevo.",
     "runtimeRunAria": "Ejecutar {{script}} y detectar sus figuras",
     "runtimeSiblingOf": "Mismo origen que {{name}}",

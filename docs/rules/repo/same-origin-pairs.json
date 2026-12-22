@@ -1013,6 +1013,7 @@
         "src-tauri/src/i18n.rs",
         "src-tauri/shell/splash.html",
         "src-tauri/shell/error.html",
+        "src-tauri/shell/page-failed.html",
         "src-tauri/shell/connect.html",
         "web/index.html",
         "src/tavotto/engine/locales.py",

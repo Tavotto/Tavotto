@@ -7,9 +7,9 @@
 <!-- agents-route
 sheet: src-tauri/AGENTS.md
 order: 60
-改到: `src-tauri/src/app_update.rs`、`tauri.conf.json`、`capabilities/main.json`、`scripts/make_updater_manifest.py`、`MIRROR_MANIFEST_URL`
+改到: `src-tauri/src/app_update.rs`、`update_package.rs`、`tauri.conf.json`、`capabilities/main.json`、`scripts/make_updater_manifest.py`、`MIRROR_MANIFEST_URL`
 主题: 桌面更新：tauri-plugin-updater 与来源编排（ADR 0121） → `update-channel.md`
-必守要点: 桌面关掉 `/api/update/*`；webview 不拿 `updater:*`；验签用内置公钥；首个来源说「无更新」即终局；大陆下载先 GitHub
+必守要点: webview 不拿 `updater:*`；验签用内置公钥且包版本须等于清单；首个来源说「无更新」即终局；大陆下载先 GitHub
 -->
 
 - **桌面版走 `tauri-plugin-updater`**：下载签名过的安装包就地替换，装完
@@ -38,6 +38,11 @@ order: 60
   `shutdown_sidecar()` + `mark_clean()` 之后的 `install_ready_on_exit`）**——两个平台一样，macOS 也不即时替换 .app（sidecar / worker 会按需
   从包里载入代码，运行中换包会混用新旧版本）。后台失败静默；`run_check` 查到别的版本 / 无新版就作废旧包；下载期间 `pending` 锁被持有，
   前端用 `desktopPhase` 挡住再次检查，不报 `busy`。新命令只许主窗口（三处 ACL 同步）。
+  ⑥ **结构化更新日志（ADR 0232 §四）**：`desktop_update_notes`（`update_notes.rs`）只取显示用的文字，不碰安装。
+  清单带 `notes_url` 时 `CheckedUpdate.has_notes` 为真；命令按同一个 `detect_order` 问镜像（`{mirror_root}/releases/<版本>/notes*.json`）
+  与 GitHub（`releases/download/v<版本>/`），**节点不放 notes、不问**。当前版本取壳自己的 `package_info`，不信前端；
+  `notes-index.json` 取本机之后到目标（含）最多 5 版（`MAX_VERSIONS`），每个文件 ≤256 KB（流式截断），目标那版取不到 = 失败，
+  中间版取不到 = 跳过并标 `truncated`。失败只回稳定 code，前端静默退回摘要；**不许**让它挡检查、下载或安装。
   ⑤ **检查与下载的来源拆开（ADR 0121 §九，2026-11-05）**：检查不变（大陆镜像先答）；**大陆环境**（`Pending::mainland`＝原始顺序镜像在前，冷却不改它，单来源钉死不算）
   下载先走 GitHub，唯一判据 `plan_download` / `plan_for`，`fetch` 按 `Plan { seq, pace }` 执行：后台 `Steady`（慢不换来源，只有失败 / 停滞才换）；
   手动 `Trial`（`TRIAL_RULE`：GitHub 8 s 没字节、或出字节后估算超过 2 分钟 → 转镜像，镜像一出字节就换，镜像不行 GitHub 继续）。
@@ -47,5 +52,8 @@ order: 60
   ⑥ **第三个下载来源：国内自建边缘节点（ADR 0121 §十，2026-11-11）**：`Source::Edge`，清单 `EDGE_MANIFEST_URL`（`up.tavotto.cn`）；**只在大陆·后台**插进 `plan_for`
   （`[GitHub, 节点, 镜像]`；改道后 `[节点, 镜像, GitHub]`，仍 `Steady`），check 顺序 / 手动下载 / 非大陆一个字不变。节点同样过 `decide_updater`（根换成节点根）+ pin host；
   404 或连不上 = 来源不可用、换下一个（服务器删清单即关停，客户端不发版）；失败不触发镜像 `Cooldown`；`outcome_of` 把节点赢与镜像赢同样对待。界面文案与镜像共用，不出现「节点」。
+  ⑦ **包自己的版本必须等于清单声明（ADR 0121 §十一，2026-12-22）**：验签挡不住「旧版本的真包 + 真签名」，所以验签后 `accept` 再用
+  `update_package::packaged_version` 从签名覆盖的内容读版本（Windows＝trusted comment 里的文件名，macOS＝包内 `Info.plist`），对不上或读不出＝`version_mismatch`、换来源。
+  新增下载路径必须过 `accept`；不许拿清单的 `version` / `url` 当依据；更新包改名要与 `make_updater_manifest.py::packaged_version` 一起改。
   看护：`app_update.rs` 的顺序单测 + `update_source_memory.rs` 单测、`app_update_flow_tests.rs`（本地假 HTTP 服务 + 测试密钥签名的包，从不调用 `apply`；后台下载用 `install_pending` 注入「装」的替身）、
   `main.rs` 的 `run_event_exit_writes_clean_after_the_sidecar_is_gone`（退出时装包排在 clean 之后、只有一处）。
