@@ -890,8 +890,8 @@
       "useSub": "用 {{name}} 分析数据"
     },
     "ai": {
-      "thinking": "AI 正在分析数据，稍后将给出更合适的画法",
-      "scripting": "AI 正在编写并运行分析脚本，完成后将在此给出图",
+      "thinking": "AI 正在分析数据…",
+      "scripting": "AI 正在编写并运行分析脚本…",
       "applied": "已根据 AI 的分析调整画法",
       "confirmed": "AI 已核对，当前画法合适"
     },

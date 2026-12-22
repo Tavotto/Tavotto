@@ -47,7 +47,7 @@
     "runtimeFromScript": "来自脚本 {{script}}",
     "runtimeNeedsRun": "点击生成预览",
     "runtimeZoomNeedsRun": "运行脚本后即可预览。",
-    "runtimeNoFile": "此图由脚本运行生成，尚无原始图文件；导出时会创建新文件。",
+    "runtimeNoFile": "由脚本生成，导出时会新建文件。",
     "runtimeRunAria": "运行 {{script}} 并发现图",
     "runtimeSiblingOf": "同源：{{name}}",
     "scriptBadgeTitle": "可编辑",
@@ -1389,10 +1389,10 @@
   "hints": {
     "panel_editable": "双击进入图内编辑。",
     "panel_layout_only": "这张图可在版面上摆放；连接源脚本后能改图里的内容。",
-    "fast_edit_entered": "你的改动会保存到当前排版，原始文件不动。",
+    "fast_edit_entered": "改动保存在当前排版中。",
     "multi_select": "用选区旁的浮动栏对齐和分布。",
-    "problem_found": "在左侧「问题」中选择一项，即可定位到相应的图和设置。",
-    "layout_page_bounds": "白色纸面就是导出的 Figure 尺寸；单栏、双栏宽度按当前规范，可在右侧「画布」页调整。",
+    "problem_found": "在左侧「问题」中选择一项即可定位。",
+    "layout_page_bounds": "纸面即导出尺寸",
     "fit_canvas": "双击空白处，画布回到正中",
     "edge_crop": "拖边改图幅，按住 {{alt}} 改为裁剪",
     "ruler_guides": "从标尺拖出对齐线",
@@ -1406,7 +1406,7 @@
     "shift_multi": "⇧ 点击多选，一次改完",
     "shortcut_help": "按 ? 看全部快捷键",
     "shortcutHelpOpen": "打开",
-    "pageBoundsOpen": "打开画布页",
+    "pageBoundsOpen": "调整",
     "quick_layout": "拖动图之间的空隙，可以调整各图占的比例"
   },
   "renderFailure": {
@@ -1815,7 +1815,7 @@
       "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
       "adopted": "已采用，正在打开新版本…",
       "original": "原图",
-      "redrawn": "重画的新版本",
+      "redrawn": "新版本",
       "noPreview": "暂无预览",
       "aspectDiffers": "宽高比与原图相差约 {{pct}}%",
       "fail": {
@@ -1857,14 +1857,8 @@
         "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
         "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
       },
-      "unverified": "{{product}} 没有运行 R / MATLAB，请并排看一眼再采用",
-      "outputEvidence": "成功出图不能证明原脚本的表格、日志等输出都已保留，请采用前核对。",
-      "outputSourceReferences": "原脚本提及的文件名（可能包含输入）：{{files}}",
-      "outputWriteAttempts": "校验时改道的写入尝试（不代表写入成功）：{{files}}",
-      "outputNoAttempts": "这次没有记录到改道写入尝试。",
-      "outputAttemptsUnavailable": "这次没有可用的写入记录。",
-      "outputEvidenceTruncated": "文件名过多，仅显示部分记录。",
-      "outputEvidenceLimits": "这些线索可能不全，动态路径、临时文件和外部程序的写入可能未记录。",
+      "unverified": "未运行 R / MATLAB，请核对图、表格与日志",
+      "outputEvidence": "表格、日志等输出请自行核对",
       "files": {
         "state": {
           "match": "一致",
@@ -1893,8 +1887,6 @@
         "adoptAnyway": "仍然采用",
         "adoptAsIs": "照样采用"
       },
-      "adoptAdds": "采用只会新增 {{files}}，原脚本不动",
-      "installed": "已为这个项目装好 {{names}}",
       "btn": {
         "start": "生成可编辑版本",
         "adopt": "采用新版本",
@@ -1934,6 +1926,13 @@
         "placeholder": "项目内相对路径，每行一个",
         "disclosure": "点击重试后，这些文件将作为参考提供给你选用的 AI。",
         "retry": "带参考文件重试"
+      },
+      "info": {
+        "mentioned": "脚本提到的文件",
+        "written": "尝试写入的文件",
+        "adds": "采用后新增",
+        "installed": "已安装",
+        "partial": "记录可能不全，动态路径与临时文件不在其中。"
       }
     },
     "envNotUsed": {
@@ -2110,7 +2109,7 @@
     },
     "inputs": {
       "title": "捕获输入",
-      "hint": "选择下一次明确运行时要记录的输入。保存仅重新检查，不运行脚本。",
+      "hint": "选择下次运行时要记录的输入。",
       "projectFiles": "项目文件",
       "chooseFile": "选择文件…",
       "pathPlaceholder": "项目相对路径或文件路径",
@@ -2435,7 +2434,7 @@
     "nameSep": "」「",
     "vision": "色觉",
     "visionPreview": "色觉预览",
-    "visionHint": "只是预览：画布按这种色觉显示，排版内容与导出都不变。",
+    "visionHint": "仅为预览，不影响导出。",
     "groups": "组",
     "groupCount_other": "{{count}} 组",
     "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}"
