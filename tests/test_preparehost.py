@@ -126,6 +126,28 @@ def test_a_new_result_voids_the_earlier_preview(proj):
     assert again["status"] == "needs_confirmation" and not (proj / "data/tavotto_figures").exists()
 
 
+def test_a_name_taken_after_the_preview_check_is_not_swapped_for_another(proj, monkeypatch):
+    """确认时摘要核过、写入前别的进程占了预览的名字：不改名写，回新预览。"""
+    sid = _start(proj, content=GOOD)["prepare_id"]
+    first = _adopt(proj, sid, False)
+    taken = proj / first["adds"][0]
+    real = dp.adopt
+
+    def racing(*args, **kwargs):
+        taken.parent.mkdir(exist_ok=True)
+        taken.write_bytes(b"other process")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dp, "adopt", racing)
+    again = _adopt(proj, sid, True)
+    assert again["status"] == "needs_confirmation" and again["stale_preview"] is True
+    assert set(again["adds"]).isdisjoint(first["adds"])
+    assert sorted(taken.parent.iterdir()) == [taken] and taken.read_bytes() == b"other process"
+    monkeypatch.setattr(dp, "adopt", real)
+    made = _adopt(proj, sid, True)
+    assert made["status"] == "adopted" and [made["script"], made["table"]] == again["adds"]
+
+
 def test_the_script_runs_under_the_desktop_read_allow_list(proj, tmp_path):
     secret = tmp_path / "other.txt"
     secret.write_text("TOPSECRETVALUE", encoding="utf-8")

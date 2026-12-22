@@ -1554,12 +1554,20 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
 
 
 def adopt(
-    sid: str, project: str | Path, *, info: dict | None = None, expected: dict | None = None
+    sid: str,
+    project: str | Path,
+    *,
+    info: dict | None = None,
+    expected: dict | None = None,
+    names: tuple[str, str] | None = None,
 ) -> dict:
     """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
     任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
+    `names`（可选）：用户确认过的（脚本名, 表名）。写入前重新选出来的名字与它不同（别的进程占了）= `prepare_target_exists`，不改名写。
     `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
     plan = plan_adopt(sid, project, expected=expected)
+    if names is not None and (plan.script_name, plan.table_name) != names:
+        raise PrepareError("prepare_target_exists", 409)
     if info is not None:
         info.update(
             table_sha256=_sha256_bytes(plan.table_bytes),

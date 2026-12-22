@@ -42,6 +42,6 @@ order: 165
   文件相对标签与字节数、与 `data_inspect` 同一份结构事实（`ai_data_service.file_facts`，另过密钥形状脱敏）、失败时的短码与
   脱敏后的 stdout / stderr 尾部、通过时的列名 / 行数 / 脚本自报报告 / 开头几行。不发绝对路径与别的文件。
 - **adopt 两步确认**：第一次只回会新建的两个文件（`<数据文件夹>/tavotto_figures/` 的脚本与表），带 `explicit_confirm=true` 再调才写；
-  预览一次性、候选或文件名变了就作废。期望值取自本进程内存里核过的事实，所以进程重启后 `prepare_not_found`。原始数据不改、不拷贝。
+  预览一次性、候选或文件名变了就作废；写入只认预览里的两个文件名（`dp.adopt(names=…)`），别的进程抢占后回新预览、不换名写。期望值取自本进程内存里核过的事实，所以进程重启后 `prepare_not_found`。原始数据不改、不拷贝。
 - **清理**：`discard`、进程退出（atexit）删本会话的候选；进程被杀留下的、没留存的目录超过 1 小时在下次 `start` 时清。
   `cache/ai_prepare/` 与桌面共用，**只删带 `.tavotto-host` 标记的目录**。

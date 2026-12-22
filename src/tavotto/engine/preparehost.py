@@ -404,26 +404,39 @@ def adopt(*, project_root: str | os.PathLike, prepare_id: object, explicit_confi
         if cand is None:
             raise PrepareHostError("prepare_not_ready")
         expected = dp.expected_of(cand.checked)
-        plan = dp.plan_adopt(cand.sid, cand.project_root, expected=expected)  # 纯读
-        rel = Path(os.path.relpath(plan.figures_dir, s.project)).as_posix()
-        adds = [f"{rel}/{plan.script_name}", f"{rel}/{plan.table_name}"]
-        digest = (expected["script_sha256"], expected["out_sha256"], *adds)
-        if not (explicit_confirm and s.previewed == digest):
-            s.previewed = digest
-            return {
-                "ok": True,
-                "status": STATUS_CONFIRM,
-                "executed": False,
-                "prepare_id": s.sid,
-                "adds": adds,
-                "table": _table_view(cand),
-                **({"stale_preview": True} if explicit_confirm else {}),
-            }
-        s.previewed = None
-        made = dp.adopt(cand.sid, cand.project_root, expected=expected)  # 成功后它删候选目录
-        s.ready = None
-        s.adopted = {"ok": True, "status": STATUS_ADOPTED, "prepare_id": s.sid, **made}
-        return dict(s.adopted)
+        previewed, s.previewed = s.previewed, None
+        digest, adds, names = _adopt_plan(s, cand, expected)
+        if explicit_confirm and previewed == digest:
+            try:
+                # 写入只认确认过的两个名字：摘要核对之后别的进程占了名字，不换名写（成功后它删候选目录）
+                made = dp.adopt(cand.sid, cand.project_root, expected=expected, names=names)
+            except dp.PrepareError as exc:
+                if exc.code != "prepare_target_exists":
+                    raise
+                digest, adds, names = _adopt_plan(s, cand, expected)
+            else:
+                s.ready = None
+                s.adopted = {"ok": True, "status": STATUS_ADOPTED, "prepare_id": s.sid, **made}
+                return dict(s.adopted)
+        s.previewed = digest
+        return {
+            "ok": True,
+            "status": STATUS_CONFIRM,
+            "executed": False,
+            "prepare_id": s.sid,
+            "adds": adds,
+            "table": _table_view(cand),
+            **({"stale_preview": True} if explicit_confirm else {}),
+        }
+
+
+def _adopt_plan(s: _Session, cand: dp.PrepareCandidate, expected: dict | None) -> tuple:
+    """此刻采用会新建什么（纯读）：（两步确认绑定的摘要, 项目相对路径, （脚本名, 表名））。"""
+    plan = dp.plan_adopt(cand.sid, cand.project_root, expected=expected)
+    rel = Path(os.path.relpath(plan.figures_dir, s.project)).as_posix()
+    names = (plan.script_name, plan.table_name)
+    adds = [f"{rel}/{n}" for n in names]
+    return (expected["script_sha256"], expected["out_sha256"], *adds), adds, names
 
 
 def discard(*, project_root: str | os.PathLike, prepare_id: object) -> dict:
