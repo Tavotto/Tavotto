@@ -44,7 +44,7 @@
 | `windows-exe-smoke` matrix、`posix-e2e` 原生 `--shard`、`web/playwright.config.ts` 的 project 集 | Playwright 分片（CI03c）→ `playwright-shards.md` | 各片 projects 并集 == 全集、POSIX 按 planned list 对拍；必需步骤不加 `if:`；artifact 名带 shard；step 级 `timeout-minutes` |
 | 任何装本项目 / 打 wheel / PyInstaller 的 job 的「批准字体」步、`package` 与两条 app smoke 腿的「退役扫描」步、`scripts/ci/retirement_scan.py` | PDF 后端边界（后端侧细则）→ `../docs/rules/backend/pdf-backend-boundary.md` | 装项目的腿先 `fetch_fonts.py`；产物出来后扫原生库名单 + METADATA + 字体；没有 `pip install` 再点名 pymupdf |
 | `package` job 的冒烟步骤、`scripts/ci/package_smoke.py` | package 冒烟隔离（CI03b）→ `package-smoke-isolation.md` | venv / workdir 在 `runner.temp`；端口向系统租、就绪 = 版本端点 + 本实例凭据；`/tmp/smoke` + `sleep 8` + curl 不许回来 |
-| 任何 `actions/cache` / setup-node / rust-cache、`cache-seed` job、artifact 传递、`scripts/ci/ci_baseline.py` | 构建复用与缓存（CI02）→ `build-reuse-and-caches.md` | 缓存是枚举（多一条就红）；字体仅归档、命中不跳校验；Tauri apt 只缓存 .deb；跨 job 数据边按 content_digest 核 |
+| 任何 `actions/cache` / setup-node / rust-cache、`cache-seed` job、artifact 传递、`scripts/ci/ci_baseline.py` | 构建复用与缓存（CI02）→ `build-reuse-and-caches.md` | 缓存是枚举（多一条就红）；字体仅归档、命中不跳校验；apt 只缓存 .deb；跨 job 数据边按 content_digest 核 |
 | `runs-on`、workflow 事件、`.github/actionlint.yaml`、可复用 workflow | runner 信任区（CI04）→ `runner-trust-zones.md` | PR / merge_group / review / issue_comment 只许 hosted；审查和评论事件只由只读的 `review-budget.yml` 消费；事件闭集 |
 | 任何 `shell: pwsh` 步骤 | pwsh 退出码 → `pwsh-exit-codes.md` | 最后一条原生命令故意非零时显式 `exit 0`；失败路径全是 `throw` |
 | `tests/compat/`、`tests/test_equivalence_matrix.py`、`tests/test_invariants_engine.py`、`scripts/smoke_app.py`、`nightly.yml`、`scripts/bench_render.py`、`tests/desktop_windows/` | 验证链（按层）→ `verification-chain.md` | CompatBench 与 acceptance 不合并；未声明失败一律 `product_bug`；等价性与不变式不互相替代；冒烟带 `--expect-*` |
