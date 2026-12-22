@@ -212,7 +212,17 @@ def send(out: Outbound) -> dict:
     return result
 
 
+def _file_digest(path: str) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def _send_bundle(out: Outbound) -> dict:
+    # 发的是本机那份文件的字节：框开着时它被改过、删掉了，就不发（重新调一次会重建、重新弹框）
+    if _file_digest(out.path) != out.sha256:
+        return {"state": "failed", "code": "bundle_changed"}
     try:
         started = diagsend.start(
             out.session,

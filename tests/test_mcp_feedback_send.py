@@ -245,14 +245,13 @@ def test_bundle_sent_is_the_bytes_the_box_described(bundle_send, person, tmp_pat
 
     def answer(params):
         shown.append(params["message"])
-        # 框开着时本机文件被人改了：发的仍是框里那一份
-        for f in (tmp_path / "data" / "diagnostics").iterdir():
-            f.write_bytes(b"tampered")
         return _accept(params)
 
     out = _body(_call(_host(answer), NAME, _diag_args(root, body="导出失败了")))["feedback"]
     assert out["sent"] is True and out["id"] == "TVD-TEST"
     (call,) = bundle_send
+    (saved,) = (tmp_path / "data" / "diagnostics").iterdir()
+    assert call["bytes"] == saved.read_bytes()
     assert hashlib.sha256(call["bytes"]).hexdigest() == out["sha256"]
     assert call["confirmed"] is True and call["reply"] is False and call["summary"] is False
     assert call["note"] == "导出失败了" and shown[0].endswith("导出失败了")
@@ -264,6 +263,18 @@ def test_bundle_sent_is_the_bytes_the_box_described(bundle_send, person, tmp_pat
         assert set(z.namelist()) <= set(agentsend.STRICT_ENTRIES)
         assert all(f"- {name}（" in shown[0] for name in z.namelist())
         assert all(CANARY.encode() not in z.read(name) for name in z.namelist())
+
+
+@pytest.mark.parametrize("damage", ["rewrite", "delete"])
+def test_a_changed_local_file_is_not_sent(bundle_send, person, tmp_path, damage):
+    def answer(params):
+        for f in (tmp_path / "data" / "diagnostics").iterdir():
+            f.write_bytes(b"tampered") if damage == "rewrite" else f.unlink()
+        return _accept(params)
+
+    out = _body(_call(_host(answer), NAME, {"kind": "diagnostics"}))["feedback"]
+    assert bundle_send == []
+    assert out["sent"] is False and out["code"] == "bundle_changed"
 
 
 def test_rebuilt_bundle_asks_again(bundle_send, person, tmp_path, monkeypatch):

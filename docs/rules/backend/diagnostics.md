@@ -312,7 +312,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   每次调用重新冻结、重新弹框，没有可复用的确认令牌。
 - **诊断包只发严格导出那一份**（`kind="diagnostics"`）：条目按 `agentsend.STRICT_ENTRIES` 白名单核，名单外一个都不发（给
   `build_bundle` 加新条目要同时决定插件能不能带，否则插件这条路停发）。框里列条目、大小、sha256，字节在弹框前就交给
-  `diagsend.prepare` 持有，之后改本机文件不影响发出的内容；`reply=False`、`summary=False`（框里没展示的一个都不带）。
+  `diagsend.prepare` 持有；发送前重新核本机那份文件的 sha256，改过或删掉就不发；`reply=False`、`summary=False`（框里没展示的一个都不带）。
 - 期刊线索、审阅链接、回复审阅三个工具仍是各自原来的确认方式（不弹框），**不要**在文档里写成「所有外发都经确认框」。
 
 ## 任务绑定诊断（T04，`engine/taskdiag.py`、`GET /api/diagnostics/task`、bundle schema 5）

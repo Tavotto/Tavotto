@@ -5211,10 +5211,16 @@ def _diagnostics_lines(out: dict) -> list[str]:
         )
         return ["诊断摘要（已脱敏，没有发送）：", out["text"], *tail]
     names = "、".join(f"{e['name']}（{e['bytes']} 字节）" for e in out["entries"])
+    how = "请用户在 Tavotto 应用的「联系作者」里自己附上这个文件。"
+    if bridge.feedback_available():
+        how = (
+            "可以用 tavotto_feedback（kind=diagnostics：重新建一份包，弹框经用户同意后发），"
+            "或" + how
+        )
     return [
         f"诊断包存在本机：{out['path']}",
         f"{out['size']} 字节，sha256 {out['sha256']}。包内：{names}。",
-        "没有发送。要发给作者，请用户在 Tavotto 应用的「联系作者」里自己附上这个文件。",
+        "没有发送。要发给作者，" + how,
     ]
 
 

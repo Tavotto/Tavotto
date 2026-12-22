@@ -150,3 +150,13 @@ def test_old_engine_keeps_health_without_the_params(monkeypatch):
     assert not out.get("isError") and _body(out)["engine"]["available"]
     out = _call("tavotto_health", {"diagnostics": "summary"})
     assert out["isError"] and _body(out)["code"] == "diagnostics_export_unavailable"
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_the_bundle_reply_names_every_way_to_send_it(monkeypatch, available):
+    from tavotto_mcp import bridge, server
+
+    monkeypatch.setattr(bridge, "feedback_available", lambda: available)
+    out = {"mode": "bundle", "path": "p.zip", "size": 1, "sha256": "0", "entries": []}
+    text = "\n".join(server._diagnostics_lines(out))  # noqa: SLF001
+    assert "联系作者" in text and ("tavotto_feedback" in text) is available
