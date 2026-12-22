@@ -85,10 +85,15 @@ async function makeContentDoc(id: string, name: string) {
     d.objects.push(text('t1', 'hello'))
   })
   flushAutosave()
-  await new Promise((r) => setTimeout(r, 30))
+  await settleDisk()
+  expect(diskSlots.has(id)).toBe(true)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  // 每个用例从独立空白文档开始。清空模拟磁盘前让上一份退出并等回执，
+  // 避免切回同一 ID 时先把上个用例的旧内容当作本次未确认稿。
+  await s().switchDocument(emptyProject(), 'd_setup')
+  await settleDisk()
   localStorage.clear()
   diskSlots.clear()
   setCurrentProjectId('p_a')

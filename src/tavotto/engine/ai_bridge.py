@@ -1058,7 +1058,9 @@ def _terminate(sess: dict) -> None:
     """杀掉会话的整个进程组（POSIX `killpg`；Windows `taskkill /T`，要趁组长还活着）。只是发出终止——
     「已经退出」由 `_await_exit` 观察到才算（`script_busy` 看的是它）。"""
     proc = sess.get("proc")
-    if proc is None:
+    if proc is None or getattr(proc, "returncode", None) is not None:
+        # A cancellation may arrive between two attempts. A reaped child's
+        # numeric PID can already belong to an unrelated process.
         return
     pid = getattr(proc, "pid", None)
     try:
@@ -1775,25 +1777,34 @@ def _endpoint_backed(agent_id: str, endpoint_id: str | None) -> bool:
     return bool(args or env)
 
 
-def _attach_attachments(sid: str, cand, ids) -> tuple[str, tuple[str, ...], int]:
+def _attach_attachments(sid: str, cand, ids, files=None) -> tuple[str, tuple[str, ...], int]:
     """把用户附的文件放进这次任务的工作目录 → (提示词里追加的一段, CLI 需要额外放行读取的目录, 文件数)。
 
     有候选工作区（TAF / 内置执行器）：文件在 `<候选>/_attachments/`，提示词给相对路径（Agent 的 cwd 就是候选）；
     没有（外部 CLI 原地改）：文件在数据目录的会话目录里，提示词给绝对路径、Claude 另加 `--add-dir`。**两条都不写用户项目目录。**
-    暂存里找不到的文件静默跳过，一个都没有就等于没附。"""
-    if not ids:
+    暂存里找不到的文件静默跳过，一个都没有就等于没附。
+    `files`（修改方案，`plan_only`）：已经留在方案私有目录里的文件——**复制**进候选的 `_attachments/`（原件不动、下一轮还能再取），不走暂存。"""
+    if not ids and not files:
         return "", (), 0
     from . import ai_prompt_pack
 
     if cand is not None:
         dest = Path(cand.dir) / ai_attachments.ATTACHMENTS_DIRNAME
-        placed = ai_attachments.materialize(ids, dest)
+        placed = (
+            ai_attachments.place(list(files), dest)
+            if files
+            else ai_attachments.materialize(ids, dest)
+        )
         shown = [f"{ai_attachments.ATTACHMENTS_DIRNAME}/{x['name']}" for x in placed]
         dirs: tuple[str, ...] = ()
     else:
         ai_attachments.prune_sessions()
         dest = ai_attachments.session_dir(sid)
-        placed = ai_attachments.materialize(ids, dest)
+        placed = (
+            ai_attachments.place(list(files), dest)
+            if files
+            else ai_attachments.materialize(ids, dest)
+        )
         shown = [str(dest / x["name"]) for x in placed]
         dirs = (str(dest),) if placed else ()
     if not placed:
@@ -1849,6 +1860,7 @@ def run(
     attachments: list[str] | None = None,
     plan_only: bool = False,
     plan_start: bytes | None = None,
+    attachment_files: list[Path] | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id（编排见 `_run`）。
 
@@ -1884,6 +1896,7 @@ def run(
             attachments=attachments,
             plan_only=plan_only,
             plan_start=plan_start,
+            attachment_files=attachment_files,
             hosted=lease,
         )
     except BaseException:
@@ -1909,6 +1922,7 @@ def _run(
     attachments: list[str] | None = None,
     plan_only: bool = False,
     plan_start: bytes | None = None,
+    attachment_files: list[Path] | None = None,
     hosted: hosted_ai.Lease | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id。
@@ -1941,6 +1955,8 @@ def _run(
     `attachments`（ADR 0175）：用户在输入框里附的文件的暂存 id（`ai_attachments.stage` 给的）。给了就把文件移进这次任务的工作目录
     （候选里的 `_attachments/`，旧路径是数据目录里的会话目录——绝不进用户项目），提示词末尾追加一段说明；不给时一切逐字节不变。
     只对改图任务有效，转换任务忽略。
+    `attachment_files`（ADR 0243 §七 28，只配 `plan_only`）：修改方案私有目录里留着的参考图原件；每一轮都**复制**一份进这次候选的 `_attachments/`，
+    原件不动——接力各轮、追加、重改拿到的是同一组文件。与 `attachments` 不同时给。
 
     `client_request_id`：前端点发送时生成的 UUID。同 (项目, id) 已登记过就抛 `DuplicateRequest`、
     **不 spawn**——「任何操作都不得让同一条 AI 修改被无意执行两次」。去重先于忙检查：
@@ -2197,7 +2213,7 @@ def _run(
             prompt += "\n\n" + ai_prompt_pack.sciviz_note()
         # 用户附的参考图（ADR 0175）：不附图时这一段一行都不执行
         ref_note, ref_dirs, attachment_count = _attach_attachments(
-            sid, cand if convert is None else None, attachments
+            sid, cand if convert is None else None, attachments, attachment_files
         )
         if ref_note:
             prompt += "\n\n" + ref_note
@@ -2473,7 +2489,34 @@ def _run(
 
     agent_runs = [0]
 
+    def _reap_attempt(*, abort: bool) -> None:
+        if sess["exited"].is_set():
+            return
+        current = sess["proc"]
+        if abort:
+            _terminate(sess)
+        _await_exit(sess)
+        # The session stays available for undo. Do not keep the prompt/check
+        # pipe and stdout alive with it. Other users of _await_exit still have
+        # separate reader threads at that point and own their own streams.
+        for stream in (getattr(current, "stdin", None), getattr(current, "stdout", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError, AttributeError):
+                    pass  # broken pipe after cancellation or a non-file test double
+
     def _consume():
+        if sess["exited"].is_set():
+            return  # cancelled before _respawn started another attempt
+        try:
+            _consume_attempt()
+        finally:
+            # Task Core may catch a delivery/decoding error and discard the
+            # candidate without propagating it to _pump. Reap before it can.
+            _reap_attempt(abort=True)
+
+    def _consume_attempt():
         # `endpoint_backed`：这次是不是真的走第三方接口（判据问注入方自己，与 `_agent_caps` 同一条）——适配器据此决定
         # 某些失败码算不算数（Codex 的 404：官方登录下是「CLI 太旧不认识型号」，第三方接口下多半是地址错）
         st: dict = {
@@ -2536,7 +2579,7 @@ def _run(
                     if kind != "delta":  # delta only streams; transcript keeps final text
                         sess["transcript"].append({"kind": kind, "text": text})
                     emit("ai.delta", {"session": sid, "kind": kind, "text": text})
-            _await_exit(sess)
+            _reap_attempt(abort=False)
             if edit_stage is not None:
                 edit_stage.exited()
             if (
@@ -2603,7 +2646,7 @@ def _run(
         取消与换进程的竞争：`cancel` 先在任务上置取消、再 `_terminate(sess["proc"])`。新进程登记进会话之后再复查一次取消，
         两边总有一边看到对方：要么 `cancel` 杀的就是新进程，要么这里看到取消标记自己杀掉。"""
         if task_run.cancelled():
-            return  # 已取消：不起新进程；随后的 wait 读空输出、编排器按取消收尾
+            return  # 已取消，wait 跳过已收尾的上一轮，由编排器按取消收尾
         # 界面的「正在自动修正」：会话详情（刷新后接回）读 `task.phase`，在线的标签页收 `ai.task`
         sess["task"] = {**sess["task"], "phase": "correcting"}
         if edit_stage is not None:
@@ -2612,6 +2655,8 @@ def _run(
             "ai.task",
             {"session": sid, "task_type": sess["task"]["task_type"], "phase": "correcting"},
         )
+        if task_run.cancelled():
+            return  # the progress callback may itself switch projects or cancel
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
         if correction_kw.get("max_spend_micro") is not None:
@@ -2634,6 +2679,13 @@ def _run(
         LOG.info(
             "AI 任务修正命令: %s", " ".join("<prompt>" if part == again else part for part in cmd2)
         )
+        env2 = {
+            **_spawn_env(cmd2[0], extra2),
+            **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
+        }
+        stdin2 = stdin_for(again)
+        if task_run.cancelled():
+            return  # discovery and environment preparation can outlast a cancellation
         log_state["log"] = open(SNAP_DIR / f"{sid}.stderr.log", "ab", buffering=0)
         log_state["start"] = log_state["log"].tell()
         sess["exited"].clear()
@@ -2641,12 +2693,9 @@ def _run(
             sess["proc"] = _popen(
                 cmd2,
                 agent_cwd,
-                {
-                    **_spawn_env(cmd2[0], extra2),
-                    **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
-                },
+                env2,
                 log_state["log"],
-                stdin_for(again),
+                stdin2,
                 builtin_ipc,
             )
         except BaseException:
@@ -2750,8 +2799,7 @@ def _run(
                 },
             )
         except Exception as exc:  # noqa: BLE001
-            _terminate(sess)
-            _await_exit(sess)
+            _reap_attempt(abort=True)
             sess["status"] = "failed"
             sess["changed"] = False
             sess["diff"] = ""

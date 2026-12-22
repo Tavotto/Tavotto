@@ -135,8 +135,12 @@ def _clean_png(im, long_edge: int) -> tuple[bytes, tuple[int, int], bool]:
 def _raster_png(data: bytes, kind: str, long_edge: int) -> dict:
     from PIL import Image, ImageOps
 
+    from ..rendercore.rasterio import pillow_bomb_gate_at_budget
+
     try:
-        im = Image.open(io.BytesIO(data))
+        # Pillow 自己的炸弹闸默认约 1.79 亿像素就拒；预算已按内存放宽，打开期间把闸临时抬到预算（记账仍是下面的 MAX_PIXELS）
+        with pillow_bomb_gate_at_budget(Image):
+            im = Image.open(io.BytesIO(data))
         fmt = {"png": "PNG", "jpeg": "JPEG", "webp": "WEBP"}[kind]
         if im.format != fmt:
             raise ReferenceImageError(CODE_UNREADABLE, "文件内容和它的格式对不上，读不出这张图。")

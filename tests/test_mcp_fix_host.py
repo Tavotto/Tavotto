@@ -323,7 +323,7 @@ def test_withheld_tools_are_not_callable_in_the_host(project, name):
 def test_withheld_tools_point_at_a_route_that_works(project):
     fix_id = _start(project)["fix_id"]
     want = {
-        "convert_script": "重建为可编辑图",
+        "convert_script": "tavotto_convert",
         "prepare_diagnostics": "联系作者",
         "pick_file": "路径",
     }

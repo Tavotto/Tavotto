@@ -379,20 +379,68 @@ describe('自动接力打开时，原本直写脚本的入口也先出方案卡�
     expect(vi.mocked(createChangePlan).mock.calls[0][0]).toMatchObject({ mode: 'script', source: 'assistant' })
   })
 
-  it('附了参考图：接力打开也照旧改脚本（脚本方案没有附件通道，本期未收口）', async () => {
+  const attachOne = async () => {
+    const { useAiAttachStore, attachTargetKey } = await import('@/store/aiAttachStore')
+    useAiAttachStore.setState({
+      byTarget: { [attachTargetKey('pa', 'Fig1.pdf')]: [{ key: 'k1', serverId: 'srv1', kind: 'image', name: 'a.png', ext: 'png', thumb: 'data:image/png;base64,AA', status: 'ready' } as never] },
+    } as never)
+    await settle()
+    return useAiAttachStore
+  }
+
+  it('附了参考图、接力打开：直接出脚本方案（mode=script，图的暂存 id 随请求发，不先发图内方案、不起直写会话），输入框里的图交给方案', async () => {
     vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    await mount()
+    await typeText('照这张图的风格')
+    const attach = await attachOne()
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(aiRun).not.toHaveBeenCalled()
+    expect(createChangePlan).toHaveBeenCalledOnce()
+    expect(vi.mocked(createChangePlan).mock.calls[0][0]).toMatchObject({ mode: 'script', source: 'assistant', instruction: '照这张图的风格', attachments: ['srv1'] })
+    expect(Object.values(attach.getState().byTarget).flat()).toHaveLength(0) // 已交给方案：槽里不再留
+    // 缩略图在方案的用户气泡下面（卡片外），不在卡片里
+    expect(q('[data-change-plan-user] [data-ai-user-attachments]')).toBeTruthy()
+  })
+
+  it('附了参考图、接力没打开：照旧直接改脚本，不发方案请求（与今天一致）', async () => {
     vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
     await mount()
     await typeText('照这张图的风格')
-    const { useAiAttachStore, attachTargetKey } = await import('@/store/aiAttachStore')
-    useAiAttachStore.setState({
-      byTarget: { [attachTargetKey('pa', 'Fig1.pdf')]: [{ key: 'k1', serverId: 'srv1', kind: 'image', name: 'a.png', ext: 'png', status: 'ready' } as never] },
-    } as never)
-    await settle()
+    await attachOne()
     await click(q('[data-ai-send="send"]'))
     await settle()
     expect(createChangePlan).not.toHaveBeenCalled()
     expect(aiRun).toHaveBeenCalledOnce()
+    expect(vi.mocked(aiRun).mock.calls[0][0]).toMatchObject({ attachments: ['srv1'] })
+  })
+
+  it('附了参考图、方案卡开关关着：接力打开也直接改脚本，且不去问接力状态', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    useAiStore.setState({ caps: capsOf([agentCaps()], { change_plan_enabled: false }) })
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await mount()
+    await typeText('照这张图的风格')
+    await attachOne()
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(getChangePlanRelayOpen).not.toHaveBeenCalled()
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+  })
+
+  it('附了参考图、接力打开但脚本方案被同步拒绝（没连上模型等）：落回直接改脚本，图一张不少地交给直写', async () => {
+    vi.mocked(getChangePlanRelayOpen).mockResolvedValue(true)
+    vi.mocked(createChangePlan).mockRejectedValue(new EngineError('x', '', 'change_plan_no_connection', ''))
+    vi.mocked(aiRun).mockResolvedValue({ session: 's-1', script: 'p1.py' })
+    await mount()
+    await typeText('照这张图的风格')
+    await attachOne()
+    await click(q('[data-ai-send="send"]'))
+    await settle()
+    expect(createChangePlan).toHaveBeenCalled()
+    expect(aiRun).toHaveBeenCalledOnce()
+    expect(vi.mocked(aiRun).mock.calls[0][0]).toMatchObject({ attachments: ['srv1'] })
   })
 
   it('方案卡开关关着：接力打开也照旧直接改脚本，且根本不去问接力状态', async () => {

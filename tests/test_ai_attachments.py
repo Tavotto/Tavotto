@@ -253,6 +253,9 @@ def test_a_picture_too_big_to_decode_is_attached_as_a_plain_file_not_refused(
     # 提交时也仍是普通文件，不被魔数改回图片（M-02）
     out = ai_attachments.materialize([info["id"]], tmp_path / "dest")
     assert out and out[0]["kind"] == "file"
+    # 修改方案每一轮从私有目录再复制一份：判定同样跟着走
+    again = ai_attachments.place([tmp_path / "dest" / out[0]["name"]], tmp_path / "round2")
+    assert again and again[0]["kind"] == "file"
     # 字节也超图片上限、又缩不了：仍按从前拒绝（不把一张解不开的大图当文件塞给模型）
     junk = b"\x89PNG\r\n\x1a\n" + b"0" * (ai_attachments.MAX_IMAGE_BYTES + 1)
     with pytest.raises(ai_attachments.AttachmentError) as exc:
@@ -593,6 +596,8 @@ def test_endpoints_stage_and_discard(env):
     ("model", "text_only"),
     [
         ("deepseek-chat", True),
+        ("deepseek-flash", False),  # 实测能看图（ADR 0248 第 2 期，2026-12-21）
+        ("deepseek/deepseek-flash", False),
         ("deepseek-v4-pro", True),
         ("MiniMax-M2", True),
         ("glm-4.6", True),

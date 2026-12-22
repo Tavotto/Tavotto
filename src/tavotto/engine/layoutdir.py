@@ -460,17 +460,19 @@ def _stage_and_publish(
         raise
 
 
-def _swap_placeholder(loc: Located) -> None:
-    atomicio.write_bytes(loc.logical, placeholder_bytes(loc.stem))
+def _swap_placeholder(loc: Located, expected: atomicio.ExpectedRevision | None) -> None:
+    atomicio.write_document_bytes(loc.logical, placeholder_bytes(loc.stem), expected)
 
 
 def _valid_doc_id(doc_id: object) -> str | None:
     return doc_id if isinstance(doc_id, str) and re.fullmatch(r"[\w\-]{1,128}", doc_id) else None
 
 
-def _write_dir_form(loc: Located, data: bytes, doc_id: str | None) -> str:
+def _write_dir_form(
+    loc: Located, data: bytes, doc_id: str | None, expected: atomicio.ExpectedRevision | None
+) -> str:
     """目录已经就位、占位已换好：写 `layout.json`，再更新清单里的提示字段。"""
-    atomicio.write_bytes(loc.layout_file, data)
+    atomicio.write_document_bytes(loc.layout_file, data, expected)
     revision = atomicio.revision_of(data)
     manifest = dict(loc.manifest or {})
     want = dict(manifest, layout_revision=revision)
@@ -501,17 +503,30 @@ def write(
     *,
     doc_id: str | None = None,
     enable_new: bool | None = None,
+    expected: atomicio.ExpectedRevision | None = None,
 ) -> str:
     """把当前正文写成 `data`，返回它的修订号。**调用方已持逻辑路径 `S/N.json` 的文档锁、并已判过冲突。**
 
     CONFLICT 档调到这里意味着调用方已确认「明确覆盖」（基线 = `N.json` 的修订号）。守卫不过抛 `LayoutDirError`。
     `data` 可以是已序列化的字节，也可以是文档 dict（`indent=1` 序列化；改造前的 `atomicio.write_json` 写法，
     关着开关时仍走它——保存路径的「只有一份原子写」由 `tests/test_project_layout_save.py` 钉住）。
-    `enable_new` 缺省取 `writer_enabled()`。"""
+    `enable_new` 缺省取 `writer_enabled()`。带 `expected` 时复核调用方最初看到的正文，
+    迁移期间换占位、替换 layout.json 各自核对要换掉的那一份。"""
     store = Path(store)
     loc = locate(store, stem)
     if loc.problem in (PROBLEM_SYMLINK, PROBLEM_COLLISION, PROBLEM_TOO_NEW):
         raise LayoutDirError(loc.problem)
+    if expected is not None:
+        expected.check(loc.read_path)
+        if loc.state == ORPHAN:
+            # 孤立占位没有正文，仍须按它自己的字节替换，不能盖掉后来写进来的真排版。
+            try:
+                placeholder = loc.logical.read_bytes()
+            except OSError as exc:
+                raise atomicio.RevisionUnreadable() from exc
+            expected = atomicio.ExpectedRevision(atomicio.revision_of(placeholder))
+            if placeholder_target(placeholder) != dir_name(stem):
+                raise atomicio.RevisionChanged(loc.logical, expected.value)
     doc_id = _valid_doc_id(doc_id)
     enabled = writer_enabled() if enable_new is None else enable_new
     state = loc.state
@@ -523,33 +538,43 @@ def write(
         data = atomicio.dumps_json(document, indent=1)  # 先序列化：载荷有问题时一个字节都不动
 
     if state in _DIR_STATES:
+        layout_expected = expected
         if state == CONFLICT:
             # 外来的 N.json 与被取代的 layout.json 都不丢
             _archive(loc, "foreign", loc.logical.read_bytes())
-            _archive(loc, "superseded", loc.layout_file.read_bytes())
+            superseded = loc.layout_file.read_bytes()
+            _archive(loc, "superseded", superseded)
+            if expected is not None:
+                layout_expected = atomicio.ExpectedRevision(atomicio.revision_of(superseded))
         if state in (PENDING, CONFLICT) or _kind(loc.logical) == "absent":
             _fault("before_placeholder")
-            _swap_placeholder(loc)
-        return _write_dir_form(loc, data, doc_id)
+            # DIR 缺占位时，expected 指向目录里的正文。这里只能排他新建占位。
+            placeholder_expected = (
+                atomicio.ExpectedRevision(None)
+                if state == DIR and expected is not None
+                else expected
+            )
+            _swap_placeholder(loc, placeholder_expected)
+        return _write_dir_form(loc, data, doc_id, layout_expected)
 
     if to_dir:
         if state == LEGACY:
             legacy = loc.logical.read_bytes()
             _stage_and_publish(loc, legacy, legacy=legacy, doc_id=doc_id)
             _fault("dir_published")
-            _swap_placeholder(loc)
+            _swap_placeholder(loc, expected)
             _fault("placeholder_swapped")
             loc = locate(store, stem)
-            return _write_dir_form(loc, data, doc_id)
+            return _write_dir_form(loc, data, doc_id, expected)
         _stage_and_publish(loc, data, legacy=None, doc_id=doc_id)
         _fault("dir_published")
-        _swap_placeholder(loc)
+        _swap_placeholder(loc, expected)
         return atomicio.revision_of(data)
 
     # 关着、或这个名字 / 这个位置做不了目录：就是改造前的那一次原子写
     if document is not None:
-        return atomicio.write_json(loc.logical, document, indent=1)
-    atomicio.write_bytes(loc.logical, data)
+        return atomicio.write_json(loc.logical, document, indent=1, expected=expected)
+    atomicio.write_document_bytes(loc.logical, data, expected)
     return atomicio.revision_of(data)
 
 
@@ -584,6 +609,9 @@ def classify_write_failure(exc: BaseException, *, platform: str | None = None) -
     """一次写盘失败是 `read_only`（换位置 / 改权限，重试不会变好）、`transient`（杀毒软件 / 另一个进程占着，稍后会好）
     还是 `other`。**Windows 上 EACCES / 共享冲突是瞬时的**：杀毒软件扫描、同步盘、另一个进程短暂占着文件，
     都会让 `os.replace` 报「拒绝访问」，把它判成只读会让用户的项目被无故降级成本机存储。"""
+    if isinstance(exc, atomicio.AtomicWriteError) and exc.code == "dir_fsync_failed":
+        # 目录项已可见。重放整笔保存可能再写一次正文，还可能误认上次写入是外部冲突。
+        return "other"
     plat = platform or sys.platform
     cause = exc.__cause__ if exc.__cause__ is not None else exc
     code = getattr(cause, "errno", None)
@@ -610,17 +638,37 @@ def write_retrying(
     stem: str,
     data: bytes | dict,
     *,
+    expected: atomicio.ExpectedRevision,
     doc_id: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
-    """`write()`，瞬时失败退避重试；确实只读 / 其它失败原样抛出（调用方用 `classify_write_failure` 分档）。"""
+    """瞬时失败后仍以最初看过的正文为准。重新定位到的内容不能成为授权覆盖的新基线。
+
+    例外只有一个：首次保存（基线 = 无）已把目录发布出去、占位没建成就瞬时失败时，目录里的 `layout.json`
+    是**本次尝试自己写的**——它的字节恰好等于 `data`，重试时才把基线接到它上面，继续补占位；
+    别的修订号（外部写入的更新内容）一律不采纳，仍按 `RevisionChanged` 处理。"""
+    attempt = expected
+    own = atomicio.revision_of(
+        atomicio.dumps_json(data, indent=1) if isinstance(data, dict) else data
+    )
     for delay in (*RETRY_DELAYS, None):
         try:
-            return write(store, stem, data, doc_id=doc_id)
+            return write(store, stem, data, doc_id=doc_id, expected=attempt)
         except (
             OSError
         ) as exc:  # 含 `AtomicWriteError`，也含暂存目录 `mkdir` 直接抛的 PermissionError
             if delay is None or classify_write_failure(exc) != "transient":
                 raise
+            if expected.value is None:
+                try:
+                    loc = locate(Path(store), stem)
+                    published = (
+                        loc.state == DIR
+                        and loc.read_path is not None
+                        and atomicio.existing_revision(loc.read_path) == own
+                    )
+                except (OSError, LayoutDirError):
+                    published = False
+                attempt = atomicio.ExpectedRevision(own) if published else expected
             sleep(delay)
     raise AssertionError("unreachable")

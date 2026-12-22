@@ -173,6 +173,8 @@ async function setup(stem: Stem, zoom = 1) {
 
 /** 回到干净基线：撤销到底 + 清预览 + 重摆原 SVG（每个方向独立起算） */
 function rewind() {
+  // 每个方向都是独立试验。撤掉上一格故意永不返回的传输，不能让它占住下一格的定稿。
+  useRenderStore.getState().invalidateInflight()
   while (useDocumentStore.getState().past.length) useDocumentStore.getState().undo()
   expect(overridesNow()).toEqual([])
   resetPreview()

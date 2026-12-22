@@ -183,6 +183,21 @@ def test_too_many_pixels_is_refused(tmp_path, monkeypatch):
     assert e.value.code == "reference_too_large"
 
 
+def test_pillow_bomb_gate_is_raised_to_the_budget_for_intake(tmp_path, monkeypatch):
+    # 14000×14000 = 1.96 亿像素：超过 Pillow 默认闸（约 1.79 亿）但在放宽后的预算内，不该被 Pillow 先拒
+    from PIL import Image
+
+    from tavotto.rendercore import raster
+
+    monkeypatch.setattr(raster, "SOURCE_MAX_PIXELS", 400_000_000)
+    monkeypatch.setattr(ri, "MAX_PIXELS", 400_000_000)
+    p = tmp_path / "big.png"
+    p.write_bytes(_png_bytes((14000, 14000), color=(255, 255, 255)))
+    before = Image.MAX_IMAGE_PIXELS
+    assert ri.intake(p)["png"].startswith(PNG_MAGIC)
+    assert Image.MAX_IMAGE_PIXELS == before  # 闸用完还原
+
+
 def test_a_corrupt_image_is_unreadable_not_a_crash(tmp_path):
     p = tmp_path / "bad.png"
     p.write_bytes(PNG_MAGIC + b"garbage")

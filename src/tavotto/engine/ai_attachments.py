@@ -179,7 +179,6 @@ def stage(raw: bytes, name: str = "") -> dict:
         raise AttachmentError("attachment_empty")
     clean = safe_name(name, "attachment")
     mime = _sniff(raw) if len(raw) <= MAX_IMAGE_BYTES else None
-    plain = False
     looks_image = mime is not None or raw.startswith(
         (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
     )
@@ -190,7 +189,7 @@ def stage(raw: bytes, name: str = "") -> dict:
         if shrunk is None:
             if too_big_bytes:
                 raise AttachmentError("attachment_too_large")
-            mime, dims, plain = None, None, True  # 只是像素多、缩不了：当普通文件附上
+            mime, dims = None, None  # 只是像素多、缩不了：当普通文件附上
         else:
             raw, ext = shrunk
             mime = _sniff(raw)
@@ -212,10 +211,6 @@ def stage(raw: bytes, name: str = "") -> dict:
     if target is None:
         raise AttachmentError("attachment_invalid")
     target.write_bytes(raw)
-    if (
-        plain
-    ):  # 「缩不了、当普通文件附上」的判定要跟到提交时：materialize 不能再按魔数把它改回图片（M-02）
-        (root / f"{rid}.plain").touch()
     return {
         "id": rid,
         "kind": kind,
@@ -238,7 +233,6 @@ def discard(rid: str) -> bool:
             gone = True
         except OSError:
             pass
-    (staged_dir() / f"{rid}.plain").unlink(missing_ok=True)
     return gone
 
 
@@ -267,27 +261,19 @@ def valid_ids(ids: object) -> list[str]:
     return out
 
 
-def materialize(ids: list[str], dest: Path) -> list[dict]:
-    """把暂存的文件移进 `dest`（重名自动加序号）；→ `[{name, kind}]`，按给定顺序，`name` 相对 `dest`。
-    暂存里找不到的 id（过期 / 已被删）、超过合计上限之后的，静默跳过：用户的任务照常发，只是少几个文件。"""
+def _deliver(srcs: list[tuple[Path, str]], dest: Path, *, move: bool) -> list[dict]:
+    """把 `(源文件, 显示名)` 放进 `dest`（重名自动加序号；超过合计上限之后的跳过）→ `[{name, kind}]`。`move` = 放好后删掉源文件。"""
     out: list[dict] = []
     total = 0
-    for rid in valid_ids(ids):
-        src = _find(rid)
-        if src is None:
-            continue
+    for src, name in srcs:
         try:
             size = src.stat().st_size
             if total + size > MAX_TOTAL_BYTES:
                 continue
             raw = src.read_bytes()
-            marker = src.with_name(f"{rid}.plain")
-            kind = (
-                "image"
-                if (len(raw) <= MAX_IMAGE_BYTES and _sniff(raw) and not marker.exists())
-                else "file"
-            )
-            name = src.name.split("__", 1)[1] if "__" in src.name else src.name
+            mime = _sniff(raw) if len(raw) <= MAX_IMAGE_BYTES else None
+            # 能缩的在暂存时都缩过了；到这里像素仍超限 = 缩不了、当普通文件附上的（M-02）。按尺寸判，移动与复制两条路都一致
+            kind = "image" if mime and not _needs_shrink(image_dimensions(raw)) else "file"
             dest.mkdir(parents=True, exist_ok=True)
             target = _contained(dest, name)
             n = 1
@@ -298,13 +284,31 @@ def materialize(ids: list[str], dest: Path) -> list[dict]:
             if target is None:
                 continue
             target.write_bytes(raw)
-            src.unlink(missing_ok=True)
-            marker.unlink(missing_ok=True)
+            if move:
+                src.unlink(missing_ok=True)
             total += size
             out.append({"name": target.name, "kind": kind})
         except OSError:
             continue
     return out
+
+
+def materialize(ids: list[str], dest: Path) -> list[dict]:
+    """把暂存的文件移进 `dest`（重名自动加序号）；→ `[{name, kind}]`，按给定顺序，`name` 相对 `dest`。
+    暂存里找不到的 id（过期 / 已被删）、超过合计上限之后的，静默跳过：用户的任务照常发，只是少几个文件。"""
+    srcs: list[tuple[Path, str]] = []
+    for rid in valid_ids(ids):
+        src = _find(rid)
+        if src is not None:
+            srcs.append((src, src.name.split("__", 1)[1] if "__" in src.name else src.name))
+    return _deliver(srcs, dest, move=True)
+
+
+def place(files: list[Path], dest: Path) -> list[dict]:
+    """把**已经落在某处**的文件（修改方案私有目录里的参考图）**复制**进 `dest`，源文件不动；其余同 `materialize`。
+    每一轮 Agent 都从方案目录再取一份，方案目录里的原件 Agent 碰不到。"""
+    srcs = [(f, f.name) for f in files if f.is_file() and not f.is_symlink()]
+    return _deliver(srcs, dest, move=False)
 
 
 def session_dir(sid: str) -> Path:
@@ -349,6 +353,11 @@ _TEXT_ONLY_PREFIXES = (
     "glm-4.7",
 )
 _VISION_WORDS = ("vl", "vision", "omni", "image", "multimodal")
+#: 实测能看图、但会被上面的前缀误判成「只吃文字」的型号（精确名，小写）。
+#: `deepseek-flash`：2026-12-21 真调 DeepSeek 官方 OpenAI 与 Anthropic 兼容接口（指纹 73542ed2…），用户消息里的图与
+#: `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色（ADR 0248 第 2 期，维护者 Desk 卡 c-e04a60a5f2 批准实测）。
+#: 同一家的其他型号名（`deepseek-chat` / `deepseek-v4-pro` 等）没测过，仍按只吃文字。
+_VISION_EXACT = ("deepseek-flash",)
 
 
 def known_text_only(model: str | None) -> bool:
@@ -356,7 +365,11 @@ def known_text_only(model: str | None) -> bool:
     name = str(model or "").strip().lower().rsplit("/", 1)[-1]
     if not name:
         return False
-    if any(w in name for w in _VISION_WORDS) or re.search(r"glm-[0-9.]+v", name):
+    if (
+        name in _VISION_EXACT
+        or any(w in name for w in _VISION_WORDS)
+        or re.search(r"glm-[0-9.]+v", name)
+    ):
         return False
     return name == "kimi-k2" or name.startswith(_TEXT_ONLY_PREFIXES)
 

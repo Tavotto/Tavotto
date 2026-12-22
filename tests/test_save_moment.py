@@ -318,6 +318,58 @@ def test_taking_a_snapshot_does_not_touch_the_figure_or_its_stale_state():
     plt.close("all")
 
 
+def test_snapshot_transform_parent_ids_follow_the_restored_figure():
+    """An allocation after restore must not break DPI invalidation of an existing artist."""
+    fig = _figure()
+    import weakref
+
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.transforms import Affine2D, ScaledTranslation
+
+    ax = fig.axes[0]
+    ax.set_title("saved", pad=6)
+    # A pickle contains the old transform IDs. Model the allocator reusing the
+    # title parent's old address for a later, independent transform. No reliance
+    # on a particular process layout, directory name or garbage collection.
+    later = ScaledTranslation(0, 0, Affine2D())
+    parents = fig.dpi_scale_trans._parents
+    title = ax.titleOffsetTrans
+    old = parents.pop(id(title))
+    try:
+        parents[id(later)] = weakref.ref(title)
+        ledger = figcapture.SaveMomentLedger()
+        ledger.take(fig, 1)
+    finally:
+        del parents[id(later)]
+        parents[id(title)] = old
+    copy, reason = ledger.restore(fig)
+    assert reason is None
+    FigureCanvasAgg(copy)
+    shift = copy.axes[0].titleOffsetTrans
+    copy.set_dpi(100)
+    assert shift.transform((0, 0))[1] == pytest.approx(100 * 6 / 72)
+    later.set_children(copy.dpi_scale_trans)
+    copy.set_dpi(72)
+    assert shift.transform((0, 0))[1] == pytest.approx(6)
+    assert parents[id(title)]() is title
+    assert copy.dpi_scale_trans._parents[id(shift)]() is shift
+    plt.close(fig)
+
+
+def test_snapshot_relink_rejects_an_unexpected_parent_without_calling_it():
+    """A change to the private Matplotlib representation should fail closed."""
+    pytest.importorskip("matplotlib")
+    from matplotlib.transforms import Affine2D
+
+    node = Affine2D()
+    unexpected = mock.Mock(return_value=None)
+    node._parents[id(node)] = unexpected
+    with pytest.raises(ValueError, match="unknown transform link"):
+        figcapture.SaveMomentLedger._relink_snapshot_transforms([node])
+    unexpected.assert_not_called()
+
+
 def test_budget_is_bytes_not_wall_clock(monkeypatch):
     fig = _figure()
     ledger = figcapture.SaveMomentLedger()
