@@ -1,0 +1,6 @@
+dose_mg_per_kg,tumor_volume_mm3_r1,tumor_volume_mm3_r2,tumor_volume_mm3_r3
+0,954,872,908
+1,728,712,720
+3,556,566,579
+10,353,332,354
+30,90,81,73

@@ -8315,6 +8315,31 @@ def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
             message["key"] += "JournalSourceUnverified"
 
 
+def _layout_checks(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """整页预检（回包与 `run_preflight` 同形）；判据与回包在引擎 `layoutexport.preflight_report`。"""
+    report = getattr(require_layout_export(), "preflight_report", None)
+    if report is None:
+        return _layout_checks_without_engine_report(state, profile, formats, dpi)
+
+    def amend(issues: list[dict]) -> None:
+        issues += export_raster_issues(profile, formats, dpi)
+        _soften_raster_dpi_for_journal(profile, issues)
+
+    return report(
+        state,
+        profile,
+        stamp=_profile_stamp(profile),
+        amend=amend,
+        object_label=_layout_object_label,
+        blocking_note="有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。",
+    )
+
+
 #: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
 def _layout_skipped_checks(canvas: dict) -> list[str]:
     objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
@@ -8327,13 +8352,14 @@ def _layout_skipped_checks(canvas: dict) -> list[str]:
     return skipped
 
 
-def _layout_checks(
+def _layout_checks_without_engine_report(
     state: _LayoutState,
     profile: dict,
     formats: list[str] | None = None,
     dpi: int | None = None,
 ) -> dict:
-    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
+    """引擎没有 `layoutexport.preflight_report` 时（插件先于应用更新）照旧在这里做。回包与引擎那份逐字节相同
+    （`tests/test_mcp_compat.py`）。**删除条件**：插件支持的最低引擎版本包含 `preflight_report` 时，这一段整个删掉。"""
     lx = require_layout_export()
     render_errors = {
         p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES

@@ -19,16 +19,18 @@ import re
 import threading
 from collections.abc import Callable
 
+from .media import MAX_CHECK_BYTES, from_wire
 from .tools import Tool
 from .wires import ToolResult
 
 META_TOOL = "more_tools"
 MAX_TOOLS_PER_LOAD = 32
 MAX_DESCRIPTION_CHARS = 4000
-MAX_SCHEMA_BYTES = 8000
+#: 一个工具 schema 的上限（`json.dumps` 默认转义后的字节：中文一字 6 字节；排版补丁词汇约 34 KB）
+MAX_SCHEMA_BYTES = 48 * 1024
 MAX_ARGS_BYTES = 64 * 1024
-#: 一次回复的字节上限（含工具定义）
-MAX_REPLY_BYTES = 256 * 1024
+#: 一次回复（一行）的字节上限：正文、工具定义与图片（图片另受 `media` 的张数 / 总量上限）
+MAX_REPLY_BYTES = 1024 * 1024 + MAX_CHECK_BYTES * 4 // 3
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _TIERS = ("observe", "run", "tavotto", "listed", "user_env", "outward")
@@ -83,7 +85,14 @@ class OnDemandClient:
             self._seq += 1
             rid = f"r{self._seq}"
         reply = self._ask(
-            {"type": "tool_request", "id": rid, "name": name, "mode": mode, "args": args}
+            {
+                "type": "tool_request",
+                "id": rid,
+                "name": name,
+                "mode": mode,
+                "args": args,
+                "images": True,  # 本 runner 收得下回复里的图片；父进程只给声明了的发
+            }
         )
         if (
             not isinstance(reply, dict)
@@ -179,11 +188,13 @@ class OnDemandClient:
             reply = self._request(name, "call", args)
             if reply is None:
                 return self._result(name, False, "This tool is unavailable.", "tool_unavailable")
-            return self._result(
+            result = self._result(
                 name,
                 reply.get("ok") is True,
                 str(reply.get("content") or ""),
                 str(reply.get("code") or ""),
             )
+            result.images = from_wire(reply.get("images"))
+            return result
 
         return call
