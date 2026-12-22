@@ -32,6 +32,7 @@ from pathlib import Path
 
 from . import (
     loop,
+    ondemand,
     prepare_tools,  # noqa: F401 - 导入即把 `data_prepare` 登记进 TOOLSETS
     siwc_wire,
 )
@@ -209,18 +210,43 @@ def _ipc_check(emit):
     return check
 
 
-def _read_first_line_prompt() -> str:
-    """`--check-ipc`：stdin 第一行是 `{"prompt": …}`（stdin 之后还要留给 check 的回复，所以不能读到 EOF）。"""
+def _read_first_line() -> tuple[str, dict[str, str]]:
+    """`--check-ipc`：stdin 第一行是 `{"prompt": …, "more_tools": {组: 一句话}}`（后者可无；stdin 之后还要留给
+    check / tool_request 的回复，所以不能读到 EOF）。返回 (提示词, 可按需取的组)；组表形状不合规一律当没有。"""
     line = sys.stdin.buffer.readline().decode("utf-8", errors="replace")
     try:
         msg = json.loads(line)
     except ValueError:
-        return ""
-    return (
-        msg.get("prompt", "")
-        if isinstance(msg, dict) and isinstance(msg.get("prompt"), str)
-        else ""
-    )
+        return "", {}
+    if not isinstance(msg, dict):
+        return "", {}
+    prompt = msg.get("prompt") if isinstance(msg.get("prompt"), str) else ""
+    groups = msg.get("more_tools")
+    ok = isinstance(groups, dict) and 0 < len(groups) <= 16
+    if ok:
+        ok = all(
+            isinstance(k, str) and isinstance(v, str) and len(v) <= 400 for k, v in groups.items()
+        )
+    return prompt, (dict(groups) if ok else {})
+
+
+def _ipc_ask(emit):
+    """`tool_request` 回调：stdout 发一行、阻塞读 stdin 一行（与 `check` 同一个节奏）。读不到 / 畸形 → None。"""
+
+    def ask(msg: dict) -> dict | None:
+        emit(msg)
+        try:
+            line = sys.stdin.buffer.readline(ondemand.MAX_REPLY_BYTES).decode(
+                "utf-8", errors="replace"
+            )
+            if not line.endswith("\n"):
+                return None
+            reply = json.loads(line)
+        except (OSError, ValueError):
+            return None
+        return reply if isinstance(reply, dict) else None
+
+    return ask
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -267,10 +293,12 @@ def main(argv: list[str] | None = None) -> int:
             except (BrokenPipeError, OSError):
                 cancel.set()  # 父进程没了：别再跑
 
+    more_groups: dict[str, str] = {}
     try:
-        instruction = (
-            _read_first_line_prompt() if args.check_ipc else _read_prompt(args.prompt_file)
-        )
+        if args.check_ipc:
+            instruction, more_groups = _read_first_line()
+        else:
+            instruction = _read_prompt(args.prompt_file)
     except (OSError, ValueError):
         instruction = ""
     bad_prompt = not instruction.strip()  # 读不到 / 空白：不调模型（不拿空指令去花钱）
@@ -306,6 +334,11 @@ def main(argv: list[str] | None = None) -> int:
         resume_output_sha256=args.resume_output_sha256,
         checks_used=args.checks_used,
         check=_ipc_check(emit) if args.check_ipc else None,
+        on_demand=(
+            ondemand.OnDemandClient(more_groups, _ipc_ask(emit))
+            if args.check_ipc and more_groups
+            else None
+        ),
     )
 
     model: object

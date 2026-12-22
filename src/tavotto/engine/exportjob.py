@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import shutil
 import threading
 import time
@@ -48,6 +49,9 @@ from typing import Any, Callable, ContextManager
 
 from . import atomicio, brand, exectrace, exportreq, projectroot, taskdiag, trace as tracemod
 from .exportreq import ExportRequest, ExportRequestError
+
+#: 未分类异常的回溯写进 app.log；诊断包那份经 `ExportLogFormatter` 只留类型与帧行，原文不出门
+LOG = logging.getLogger(__name__)
 
 #: 作业状态。`partial` 是独立一档 —— 把它并进 `done` 或 `failed` 都会说谎。
 STATUS_PENDING = "pending"
@@ -933,6 +937,10 @@ def run(
             except Exception:  # noqa: BLE001 —— 分类器自己出错不许盖住原来的失败
                 classified = None
         code, params = classified or ("export_failed", {"error": str(exc)[:400]})
+        if classified is None:
+            # 兜底码不说原因：原文只在作业载荷里、任务诊断又只留 code，不记一笔就没有任何地方能定因
+            # （一份反馈包：原图导出连失败三次，包里只剩 `export_failed`）
+            LOG.warning("导出作业未分类失败（%s 阶段）", _last_phase(job), exc_info=exc)
         job.error_code = code
         job.error_params = params
         job.trace.fail(_last_phase(job), code)

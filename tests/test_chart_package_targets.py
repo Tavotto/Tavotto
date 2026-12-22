@@ -197,6 +197,17 @@ def test_chart_input_project_target_participates_in_cross_namespace_plan(prepare
             assert error.value.reason == "project_target_conflict"
 
 
+@pytest.mark.parametrize("alias", ["case", "unreferenced"])
+def test_script_cannot_create_or_alias_an_attachment(prepare, alias):
+    with prepare() as first:
+        target = first.resources[0].record["path"].partition("/")[2]
+        data = first.resources[0].source.read_bytes()
+    if alias == "case":
+        target = target.upper()
+    with pytest.raises(container.PackageError, match="namespace"):
+        prepare([resource("script", target, data)], with_chart=alias != "unreferenced")
+
+
 @pytest.mark.parametrize("same_bytes", [False, True])
 def test_figure_snapshot_project_target_participates_in_cross_namespace_plan(prepare, same_bytes):
     target = f"{config.PROJECT_STORE_DIRNAME}/figure_snapshots/blobs/source.pdf"
