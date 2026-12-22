@@ -271,6 +271,16 @@
       "custom": "Custom"
     }
   },
+  "editList": {
+    "copy": "Copied text",
+    "changed": "Adjusted",
+    "empty": "This figure has no edits yet",
+    "gone": "Element no longer in the figure",
+    "load": "Render and view",
+    "needRender": "Render this figure to see its edits",
+    "other": "Figure element",
+    "pick": "Select a figure first"
+  },
   "element": {
     "absentAppearance": "This element comes from the script; editing it here isn’t supported in this version.",
     "advanced": "Advanced",
@@ -1163,6 +1173,11 @@
     "title": "Sync edits",
     "unmatchedPrefix": "No match:",
     "unmatchedSuffix": "items — these elements aren’t in the target figure"
+  },
+  "timelineView": {
+    "edits": "Edits",
+    "label": "Timeline view",
+    "versions": "Versions"
   },
   "tab": {
     "canvas": "Canvas",

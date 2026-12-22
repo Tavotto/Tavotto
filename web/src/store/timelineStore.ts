@@ -51,6 +51,9 @@ interface TimelineState {
    * 范围切到「全部图」——刚存下的「恢复前」属于被换掉的那张，留在「这张图」里就看不见了。
    */
   revealAll: number
+  /** 时间线页签里看哪一份：排版的历史版本，还是当前这张图的修改清单（ADR 0101 2026-12-22 修订）。会话态，不落盘 */
+  view: 'versions' | 'edits'
+  setView: (v: 'versions' | 'edits') => void
   bump: () => void
   setPreview: (p: TimelinePreview | null) => void
   setNamingOpen: (v: boolean) => void
@@ -74,6 +77,8 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
   restoring: null,
   restoreToken: null,
   revealAll: 0,
+  view: 'versions',
+  setView: (view) => set({ view }),
   bump: () => set((s) => ({ rev: s.rev + 1 })),
   setPreview: (preview) => set({ preview }),
   setNamingOpen: (namingOpen) => set({ namingOpen }),
