@@ -3279,6 +3279,12 @@
       "expired": "Disponible de nouveau après le renouvellement",
       "unknown": "Utilisation indisponible pour le moment",
       "nearEnd": "Presque épuisé. Votre propre connexion prendra le relais une fois le quota atteint",
+      "front": "{{days}} premiers jours d’emblée, puis chaque jour dès le {{date}}",
+      "refill": "Recharge à partir du {{date}}",
+      "daily": "Recharge quotidienne · solde conservé",
+      "until": "Disponible jusqu’au {{date}}",
+      "dayFull": "Limite du jour atteinte · reprise à {{time}}",
+      "nearEndWhen": "Presque épuisé · {{when}}",
       "agentBar": "Utilisation de {{name}} sur cette période",
       "used": "{{pct}} % utilisés"
     },

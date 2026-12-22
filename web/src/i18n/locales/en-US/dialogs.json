@@ -3229,6 +3229,12 @@
       "expired": "Comes back after you renew",
       "unknown": "Usage is unavailable for now",
       "nearEnd": "Almost used up. It will switch to your own connection when it runs out",
+      "front": "First {{days}} days upfront, daily refills from {{date}}",
+      "refill": "Refills on {{date}}",
+      "daily": "Refills daily · unused quota carries over",
+      "until": "Available until {{date}}",
+      "dayFull": "Daily limit reached · resets at {{time}}",
+      "nearEndWhen": "Almost used up · {{when}}",
       "agentBar": "{{name}} used this period",
       "used": "{{pct}}% used"
     },

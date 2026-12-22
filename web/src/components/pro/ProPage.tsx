@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { formatDate } from '@/i18n/format'
+import { formatDate, formatMonthDay, formatTime } from '@/i18n/format'
 import { currentLocale } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { PRODUCT_NAME, PRO_NAME, premiumPageUrl } from '@/lib/brand'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import type { LicenseUsage } from '@/lib/api'
 import { FoundingPlate } from '../license/FoundingPlate'
 import { LicenseRow } from '../settings/LicenseRow'
 import { ProFeatures } from './ProFeatures'
@@ -36,6 +37,21 @@ const USAGE_RETRY_MS = [3000, 8000, 20_000, 45_000]
  *   3. 用量：内置 AI 一根细进度条（只显示比例，不显示 token 与钱），外部审阅一行字。
  * 未激活时用量两行都写「激活后可用」、不画空进度条；过期写「已到期」。入口没开（`PRODUCTION_LIVE = False`）时整页不存在。
  */
+/** 用量下面那一行灰字：这是哪段时间的额度。只说一句，今日用完最先；老服务端没给时间就退回原来那句 */
+function usageNote(used: number, period: LicenseUsage['period'], dayResetAt: number | undefined): string | undefined {
+  if (dayResetAt !== undefined) return ps('usage.dayFull', { time: formatTime(dayResetAt * 1000) })
+  const near = used >= NEAR_END
+  if (!period) return near ? ps('usage.nearEnd') : undefined
+  const when =
+    period.kind === 'daily'
+      ? ps('usage.daily')
+      : ps(period.kind === 'refill' ? 'usage.refill' : 'usage.until', { date: formatMonthDay(period.at * 1000) })
+  if (near) return ps('usage.nearEndWhen', { when })
+  if (period.kind === 'refill' && period.front_days)
+    return ps('usage.front', { days: period.front_days, date: formatMonthDay(period.at * 1000) })
+  return when
+}
+
 /** 用量还在取：一条静态占位短横（与脚本库 / 问题面板的骨架同一种写法），不出文字 */
 function UsageSkeleton() {
   return (
@@ -144,6 +160,7 @@ export function ProPage() {
 
   const agentName = `${PRODUCT_NAME} Agent`
   const used = usage?.agent_used ?? null
+  const note = used === null ? undefined : usageNote(used, usage?.period, usage?.day_reset_at)
   const reviewLeft = usage?.review_new_left ?? null
   // 还没取回来（usage 为 null）≠ 取不到：前者画占位短横，只有请求真的结束且没有值才写「暂不可用」
   const loadingUsage = usage === null
@@ -191,8 +208,8 @@ export function ProPage() {
                 <span data-pro-usage-note>{ps('usage.expired')}</span>
               ) : loadingUsage ? undefined : used === null ? (
                 <span data-pro-usage-note>{ps('usage.unknown')}</span>
-              ) : used >= NEAR_END ? (
-                <span data-pro-usage-note>{ps('usage.nearEnd')}</span>
+              ) : note ? (
+                <span data-pro-usage-note>{note}</span>
               ) : undefined
             }
             data-pro-usage="agent"

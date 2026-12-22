@@ -1219,10 +1219,33 @@ def account() -> dict:
         return out
 
 
+def _usage_when(got: dict) -> dict:
+    """服务端可选的两个时间字段（老服务端没有）：形状不对就当没有，不影响比例。时间为 UTC 秒。"""
+
+    def sec(v) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and 0 < v < 1 << 40
+
+    out: dict = {}
+    period = got.get("period")
+    if isinstance(period, dict):
+        kind = period.get("kind")
+        if kind == "daily":
+            out["period"] = {"kind": "daily"}
+        elif kind in ("refill", "until") and sec(period.get("at")):
+            out["period"] = {"kind": kind, "at": period["at"]}
+            days = period.get("front_days")
+            if kind == "refill" and sec(days) and days <= 3660:
+                out["period"]["front_days"] = days
+    if sec(got.get("day_reset_at")):
+        out["day_reset_at"] = got["day_reset_at"]
+    return out
+
+
 def ai_usage() -> dict:
     """`GET /api/license/usage`：包一层 infra `POST /v1/ai/usage`（设备签名 `op = "ai_usage"`）。
     成功 `{agent_used: 0..1}`（= round(1 − remaining, 2)）；额度算不准（`remaining: null`）、没有 `hosted-ai`、没有令牌、
-    403 / 网络 / 服务端出错 / 形状不对一律 `{agent_used: null}`（HTTP 200，不报错）。只给比例，不给 token 与金额。"""
+    403 / 网络 / 服务端出错 / 形状不对一律 `{agent_used: null}`（HTTP 200，不报错）。只给比例，不给 token 与金额。
+    服务端给了就原样带上 `period`（下次补充 / 每日补充 / 可用至）与 `day_reset_at`（今日上限已到）。"""
     target = _target()
     none = {"agent_used": None}
     with _OP_LOCK:
@@ -1244,7 +1267,7 @@ def ai_usage() -> dict:
         if isinstance(rem, bool) or not isinstance(rem, (int, float)) or rem != rem:
             _log("ai_usage", "server")
             return none
-        out = {"agent_used": round(1 - min(1.0, max(0.0, float(rem))), 2)}
+        out = {"agent_used": round(1 - min(1.0, max(0.0, float(rem))), 2), **_usage_when(got)}
         _READ_CACHE["usage"] = (payload["lid"], _now(), out)
         _log("ai_usage", "ok")
         return out
