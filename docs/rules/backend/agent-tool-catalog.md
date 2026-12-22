@@ -55,6 +55,7 @@ order: 345
   引擎侧实现在 `agenttools/ondemand.py` 的 `register(OnDemandTool)`（key 必须是目录里 `on_demand` 的内置 key），每个可取的组还要在 `GROUP_BLURBS` 有一句话（≤160 字符）。
   组随第 13 期逐个登记，实现放 `agenttools/<组>tools.py`、由 `ondemand.py` 末尾 import；`OnDemandTool.available` 是功能开关。
   已登记（都只给 `figure_edit`）：`journal`（`list_journals`、`get_journal_facts`，`journaltools.py`）；`layout`（场景、摘要、标注 / 编辑 / 直接排的 plan → apply、撤销、截图、整页预检、机理图目录，`layouttools.py`）。
+  新组的实现模块登记在 `agenttools/builtin_groups.py`（只由 `app.py` import；`ondemand` / `ai_bridge` 引它会成 import 环）。
   排版组与宿主同名工具走同一批引擎服务与同一本 `drawingsession` 账；量子图由应用经 `task_hooks['layout_host']` 注入（`app._AgentLayoutHost`），没有它整组不列；
   修改方案卡的脚本修改只给只读项（`Context.writable`）；写入只落排版文件（`base_revision` + `echo_digest`），不碰桌面的自动保存槽位。图片只回给 `tool_request.images` 声明过、且型号看得了图的 runner。
   没有可取的组（其它任务、或开关关着）→ 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。

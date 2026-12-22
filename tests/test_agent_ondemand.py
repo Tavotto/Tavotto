@@ -25,7 +25,11 @@ import pytest
 from tavotto.engine import exectrace, journalfacts_remote, journalremote, journals
 from tavotto.engine.agent_runner import loop, ondemand as runner_od, tools
 from tavotto.engine.agent_runner.wires import Turn, Usage
-from tavotto.engine.agenttools import catalog as C, ondemand as od
+from tavotto.engine.agenttools import (
+    builtin_groups,  # noqa: F401 —— 登记各组
+    catalog as C,
+    ondemand as od,
+)
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 SCRIPT = "import matplotlib.pyplot as plt\nplt.plot([1, 2])\n"
@@ -566,7 +570,7 @@ class TestJournalGroup:
 
 @pytest.mark.parametrize("module", ["diagsend", "contactsend", "diagnostics", "ai_bridge"])
 def test_registering_the_groups_creates_no_import_cycle(module):
-    """判据：全新解释器里先 import 任意一头都成（按需取的实现经 `ai_bridge` 在 import 期登记）。"""
+    """判据：全新解释器里先 import 任意一头都成（按需取的实现延后引引擎服务）。"""
     env = {**os.environ, "PYTHONPATH": str(SRC)}
     r = subprocess.run(
         [sys.executable, "-c", f"import tavotto.engine.{module}"],

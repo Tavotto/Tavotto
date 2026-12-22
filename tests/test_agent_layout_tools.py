@@ -17,7 +17,11 @@ import pytest
 
 from tavotto import app as m
 from tavotto.engine import atomicio, documents, drawingsession, layoutannotate as la
-from tavotto.engine.agenttools import catalog as C, ondemand as od
+from tavotto.engine.agenttools import (
+    builtin_groups,  # noqa: F401 —— 登记各组
+    catalog as C,
+    ondemand as od,
+)
 from test_layoutannotate import _doc, _items, measure
 from test_vector_edit_measure_e2e import project as vector_project  # noqa: F401 —— 夹具
 

@@ -307,7 +307,3 @@ def _more_tools(session: Session, mid: str, mode: str, args: dict, facts: dict) 
             tools=defs,
         )
     return _reply(mid, False, "mode must be list or load.", "bad_arguments")
-
-
-# 各组的实现在 import 时登记（放末尾：它们要用上面的 `OnDemandTool` / `register`）
-from . import journaltools, layouttools  # noqa: E402,F401
