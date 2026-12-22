@@ -2328,6 +2328,95 @@
    }
   },
   {
+   "name": "tavotto_project_journal",
+   "title": "项目目标期刊（查 / 设）",
+   "description": "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "status",
+       "set"
+      ],
+      "description": "status 看现在按哪本刊；set 设目标期刊。"
+     },
+     "journal_id": {
+      "type": "string",
+      "description": "内置期刊库的期刊：直接写 id、全名或常见缩写即可（如 Nature、Nat Commun；不分大小写与标点），唯一命中就用，回包写出解析到的 journal_resolved.id；多个命中回 journal_ambiguous + 候选。等于中性底规范 + 该期刊的覆盖，不能与 profile_id / journal 同时给。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "set 用（可选）：status 回的值；排版变了就不写。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_data_prepare",
+   "title": "整理数据（脚本 → 整齐的表）",
+   "description": "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "start",
+       "status",
+       "continue",
+       "adopt",
+       "discard"
+      ],
+      "description": "start 开会话；continue 交一版脚本；status 看状态；adopt 采用；discard 丢弃。"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "start 用：项目目录（要在已授权的工作区内）；其余模式可省。"
+     },
+     "data": {
+      "type": "string",
+      "description": "start 用：要整理的数据文件，相对项目目录。"
+     },
+     "content": {
+      "type": "string",
+      "description": "start / continue 用：整份 Python 整理脚本（UTF-8，≤ 200 KB）。"
+     },
+     "prepare_id": {
+      "type": "string",
+      "description": "mode=start 回的会话 id，其余模式都要。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "adopt 用：只在用户看过预览并同意之后带 true。"
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "tavotto_project",
    "title": "项目概览",
    "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。",

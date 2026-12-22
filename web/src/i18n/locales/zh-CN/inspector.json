@@ -265,6 +265,17 @@
       "custom": "自定义"
     }
   },
+  "editList": {
+    "copy": "复制的文字",
+    "changed": "已调整",
+    "empty": "这张图还没有修改",
+    "gone": "图中已找不到的元素",
+    "load": "渲染并查看",
+    "more": "{{names}} 等 {{total}} 项",
+    "needRender": "渲染这张图后，即可查看各项修改",
+    "other": "图中元素",
+    "pick": "请先选中一张图"
+  },
   "element": {
     "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
     "advanced": "高级",
@@ -980,6 +991,7 @@
     "xscale": "X 轴缩放",
     "ylim": "Y 范围",
     "yscale": "Y 轴缩放",
+    "zlim": "Z 范围",
     "zorder": "堆叠层级",
     "loc_anchor": "锚点",
     "title": "标题"
@@ -1133,6 +1145,11 @@
     "title": "同步修改",
     "unmatchedPrefix": "无对应",
     "unmatchedSuffix": "项：目标图里找不到这些元素"
+  },
+  "timelineView": {
+    "edits": "修改",
+    "label": "时间线视图",
+    "versions": "版本"
   },
   "tab": {
     "canvas": "画布",

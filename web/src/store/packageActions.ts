@@ -20,7 +20,7 @@ import { EXPORT_DONE_DISMISS_MS, useUiStore } from './uiStore'
 /** 同一份文档连点两次导出：先发回执不许覆盖后发那次的结局。 */
 let packageExportSequence = 0
 
-type PackageScope = 'project' | 'canvas' | { canvasIds: readonly string[] }
+type PackageScope = 'project' | 'origin-project' | 'canvas' | { canvasIds: readonly string[] }
 
 export async function exportPackage(scope: PackageScope = 'project', attempt = 0): Promise<void> {
   const ui = useUiStore.getState()
@@ -42,8 +42,11 @@ export async function exportPackage(scope: PackageScope = 'project', attempt = 0
     const stem = canvasId === undefined ? doc.projectMeta.name || doc.doc.name : doc.doc.name
     const project = doc.buildProject()
     // 整份排版也走可安装的交换包，后端只在打包副本上写入包格式。
-    const selection = scope === 'project'
-      ? { canvasIds: project.canvases.map(canvas => canvas.id) }
+    const selection = scope === 'project' || scope === 'origin-project'
+      ? {
+          canvasIds: project.canvases.map(canvas => canvas.id),
+          ...(scope === 'origin-project' ? { includeOriginProjects: true } : {}),
+        }
       : scope === 'canvas' ? { canvasId } : scope
     const requestedDir = useProjectStore.getState().project?.export_dir
     const res = await createPackage(stem, project, {}, { pj: projectId, ...selection })

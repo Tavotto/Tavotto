@@ -37,7 +37,7 @@ order: 10
 - **Tauri 2 的 ACL 对应用自定义命令同样生效**：新增 `#[tauri::command]` 必须
   三处同步——`build.rs` 的 `AppManifest::commands`、`capabilities/` 里**该拿它的
   那个窗口**加 `allow-<命令名连字符化>`（主窗口 `main.json`，远程实例窗口
-  `remote-*.json`）、`main.rs` 的 `generate_handler`。漏掉前两处
+  `remote-*.json`，壳自带的救援页 / 失败页各自一份 `rescue-page.json` / `page-failed.json`）、`main.rs` 的 `generate_handler`。漏掉前两处
   invoke 会被**静默拒绝**（reveal_export「点了没反应」就是这么坏的）；
   失败路径不许吞——回退时把完整文件路径告诉用户。三处齐全的看护读结构不读子串
   （`tests/support/rustsrc.py`，枚举在 `tests/test_desktop_codex_button.py`）。

@@ -345,6 +345,7 @@ export interface PanelObject extends ObjectBase {
    * 旧前端读到它会忽略——面板退化为静态 SVG 预览，不丢数据。
    */
   chart?: PanelChartState
+  originProject?: { sha256: string; page: string | null; layer?: number }
   chartSource?: ChartSourceRef
   /**
    * native-manifest/2 计算框的布局落位（见 `PanelChartFrame`）：只持久

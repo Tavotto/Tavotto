@@ -1590,6 +1590,61 @@ def test_ai_usage_edge_values_and_failures(server, reply, want):
     assert lic.ai_usage() == {"agent_used": want}
 
 
+@pytest.mark.parametrize(
+    ("extra", "want"),
+    [
+        (
+            {"period": {"kind": "refill", "at": 1803000000}},
+            {"period": {"kind": "refill", "at": 1803000000}},
+        ),
+        (
+            {"period": {"kind": "until", "at": 1803000000}},
+            {"period": {"kind": "until", "at": 1803000000}},
+        ),
+        ({"period": {"kind": "daily", "x": 1}}, {"period": {"kind": "daily"}}),
+        ({"day_reset_at": 1803000000}, {"day_reset_at": 1803000000}),
+        (
+            {"period": {"kind": "refill", "at": 1803000000, "front_days": 90}},
+            {"period": {"kind": "refill", "at": 1803000000, "front_days": 90}},
+        ),
+        (
+            {"period": {"kind": "refill", "at": 1803000000, "front_days": "90"}},
+            {"period": {"kind": "refill", "at": 1803000000}},
+        ),
+        # 形状不对：当没有，比例照给
+        ({"period": {"kind": "refill"}}, {}),
+        ({"period": {"kind": "until", "at": True}}, {}),
+        ({"period": {"kind": "later", "at": 1803000000}}, {}),
+        ({"period": "daily", "day_reset_at": "soon"}, {}),
+        ({"period": {"kind": "until", "at": 10**15}, "day_reset_at": -1}, {}),
+    ],
+)
+def test_ai_usage_passes_the_quota_period_through_only_when_well_formed(server, extra, want):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [(200, {"remaining": 0.5, **extra})]
+    assert lic.ai_usage() == {"agent_used": 0.5, **want}
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        lambda at: {"day_reset_at": at},
+        lambda at: {"period": {"kind": "refill", "at": at}},
+    ],
+)
+def test_ai_usage_cache_ends_when_its_reset_time_passes(server, monkeypatch, field):
+    server.features = ["hosted-ai"]
+    activated(server)
+    start = lic._now()
+    at = int(start) + 10
+    server.script = [(200, {"remaining": 0.5, **field(at)}), (200, {"remaining": 0.9})]
+    assert lic.ai_usage() == {"agent_used": 0.5, **field(at)}
+    assert lic.ai_usage() == {"agent_used": 0.5, **field(at)}  # 时限前走缓存
+    monkeypatch.setattr(lic, "_now", lambda: float(at))
+    assert lic.ai_usage() == {"agent_used": 0.1}
+
+
 def test_ai_usage_null_remaining_logs_a_distinct_code(server, caplog):
     """服务端 200 但 remaining:null（账上金额没补齐）≠ 成功：日志码要能分开，且不进缓存（下次照常再问）。"""
     server.features = ["hosted-ai"]
