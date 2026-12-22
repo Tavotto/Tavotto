@@ -1,6 +1,7 @@
 """读取范围：「看」组工具能读哪里（ADR 0149 §三）。判据只有这一处。
 
 允许：用户主目录下任意路径 + 项目根 + 当前项目所用 Python 环境的前缀（可能在主目录外，如 /opt、/usr/local 的 conda / venv）。
+宿主与桌面的修复会话传 `unrestricted=True`：不限可读根，只留下面的硬拦（见 `ReadScope.__init__`）。
 其余（系统目录等）拒绝。硬拦（`DENY`）压过允许：凭据目录 / 文件、私钥形状、`.env`、浏览器 profile、Tavotto 自己的密钥文件。
 
 判定在**规范化 + 解析符号链接之后**做，且词法路径与解析后的路径都要过一遍（项目里一个叫 `notes.txt`
@@ -403,8 +404,8 @@ class ReadScope:
         case_insensitive: bool | None = None,
         unrestricted: bool = False,
     ) -> None:
-        """`unrestricted=True`（只给宿主里的修复会话，维护者 Desk 卡 c-72ead3ca20 `scope=none`）：不再拦「在不在可读根里」——主目录、项目、
-        解释器前缀都不限，能读哪些由宿主自己的权限决定；**只保留凭据硬拦**（`DENY_*` 与 Tavotto 自己的密钥位置）。桌面 / CLI 会话不传，范围不变。"""
+        """`unrestricted=True`（宿主里的修复会话，维护者 Desk 卡 c-72ead3ca20 `scope=none`；桌面修复会话，Desk 卡 c-f13704c3c3 `scope=c`）：不再拦「在不在可读根里」——主目录、项目、
+        解释器前缀都不限，能读哪些由宿主自己的权限决定；**只保留凭据硬拦**（`DENY_*` 与 Tavotto 自己的密钥位置）。CLI 会话与诊断包不传，范围不变。"""
         self._unrestricted = unrestricted
         if case_insensitive is None:
             case_insensitive = os.name == "nt" or sys.platform == "darwin"
