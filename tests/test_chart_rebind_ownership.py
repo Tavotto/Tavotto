@@ -163,3 +163,37 @@ def test_group_membership_preserves_palette_slots_and_detects_shifted_line_ids()
         chartprofile.validate_rebound_edit_ownership(
             before, after, [{"gid": "axes_0.lines_1", "prop": "color", "value": "#334455"}]
         )
+
+
+@pytest.mark.parametrize(("space", "shifts"), [("axes", True), (None, False)])
+def test_group_count_change_under_a_drawing_overlay_shifts_its_line_id(space, shifts):
+    from tavotto.engine import chartmodel
+
+    before = chart()
+    model = before["model"]
+    line = model["series"][-1]
+    line["style"] = {"linewidth": 1}
+    line["row_groups"] = {"column": "group", "colors": ["#224488"], "dashes": [[]]}
+    model["dataset"]["columns"]["group"] = ["a", "b"]
+    arrow = {
+        "start": [0.1, 0.1],
+        "end": [0.9, 0.9],
+        "head_pt": [4, 4],
+        "pen": {"visible": True, "color": "#000000", "linewidth": 1, "linestyle": "-"},
+    }
+    if space:
+        arrow["space"] = space
+    model["axes"][0]["direction_arrows"] = [arrow]
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    after = copy.deepcopy(before)
+    model = after["model"]
+    model["dataset"]["columns"]["group"][1] = "a"
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+
+    edits = [{"gid": "axes_0.lines_3", "prop": "color", "value": "#334455"}]
+    if not shifts:
+        # Arrows without a space are drawn before the series and keep their ids.
+        chartprofile.validate_rebound_edit_ownership(before, after, edits)
+        return
+    with pytest.raises(chartprofile.ChartProfileError, match="ownership changed"):
+        chartprofile.validate_rebound_edit_ownership(before, after, edits)
