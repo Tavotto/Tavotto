@@ -1212,7 +1212,7 @@ def _project_journal_tool() -> dict:
         "name": "tavotto_project_journal",
         "title": "项目目标期刊（查 / 设 / 按刊调样式）",
         "description": (
-            "整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入、页宽跟该刊栏宽；"
+            "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；"
             "adjust_plan 预览按刊调整不合要求的字号/线宽/字体，用户同意后 adjust_apply 写入。可撤销。"
             "改单张图用 tavotto_fix_to_journal。"
         ),
@@ -3742,7 +3742,7 @@ def _call_layout_undo(args: dict) -> dict:
     if style and style["removed"]:
         lines.append(f"那次新建的样式「{style['name']}」也已删除。")
     elif style and style.get("kept_because") in _ADJUST_KEPT:
-        lines.append(f"样式「{style['name']}」保留着：{_ADJUST_KEPT[style['kept_because']]}。")
+        lines = [f"排版已还原，样式「{style['name']}」{_ADJUST_KEPT[style['kept_because']]}。"]
     return {"content": _text(*lines), "structuredContent": out}
 
 
@@ -3990,10 +3990,12 @@ _ADJUST_REASONS = {
     "legend_title_font": "图例标题的字体改不了",
     "hand_edited": "手动改过，保留原值",
 }
+#: 撤销后没删掉的新样式。`in_use` 是维护者定稿全句（Desk 卡 c-279b030f28，kept=b）；另两种并没有「在使用中」，
+#: 只用定稿句里属实的那半句，具体原因在 structuredContent 的 `kept_because`。
 _ADJUST_KEPT = {
-    "modified": "之后被改过",
-    "in_use": "别的画布或项目在用",
-    "delete_failed": "删除没有成功",
+    "modified": "未删除",
+    "in_use": "仍在使用中，未删除",
+    "delete_failed": "未删除",
 }
 
 
