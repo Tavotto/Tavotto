@@ -16,7 +16,7 @@ import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
 import { engineLabel } from '../inspector/roles/registry'
 import { TooltipProvider } from '../ui/Tooltip'
-import { editGroups, editValue } from './editListModel'
+import { editGroups, editValue, sampleValues } from './editListModel'
 import { TimelineTab } from './TimelineTab'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -83,6 +83,21 @@ describe('editGroups', () => {
     expect(editValue('edgecolor', 'none')?.text).toBe('无')
   })
 
+  it('单根柱子并进它的系列一组，各自仍能单独撤回；样张取每根柱子的颜色', () => {
+    const S = 'axes_0.barseries_0'
+    const bar = (k: number, c: string) => ({ gid: `${S}.bar_${k}`, role: 'bar', label: `柱 ${k + 1}`, bbox: [0, 0, 1, 1], draggable: false, editable: [field('facecolor', 'color', c)] })
+    const m = { ...manifest, elements: [
+      { gid: S, role: 'bar_series', label: '柱形系列 1', bbox: [0, 0, 1, 1], draggable: false, editable: [field('linewidth', 'number', 1)] }, bar(0, '#111111'), bar(1, '#222222'),
+    ] } as unknown as Manifest
+    const groups = editGroups(panelOf('p1', [0, 1].map((k) => ({ gid: `${S}.bar_${k}`, prop: 'facecolor', value: '#333333' }))), m)
+    expect(groups).toMatchObject([{ gid: S, label: '柱形系列 1', rows: [
+      { part: '柱 1', targets: [{ gid: `${S}.bar_0`, prop: 'facecolor' }] },
+      { part: '柱 2', targets: [{ gid: `${S}.bar_1`, prop: 'facecolor' }] },
+    ] }])
+    expect(sampleValues(S, m)('facecolor')).toEqual(['#111111', '#222222'])
+    expect(sampleValues(S, m)('linewidth')).toBe(1)
+  })
+
   it('没有渲染结果时照样列出；元素没了单列一组且不给名字', () => {
     const lost = [{ gid: 'axes_0.lines_9', prop: 'color', value: '#111111' }]
     expect(editGroups(panelOf('p1', lost), null)).toMatchObject([{ gone: false, rows: [{ prop: 'color' }] }])
@@ -133,7 +148,20 @@ describe('时间线页签的「修改」视图', () => {
     useTimelineStore.setState({ view: 'versions' })
   })
 
+  const expand = (gid: string) => act(async () => q(`[data-edit-group="${gid}"] [data-edit-card]`)[0].click())
+
+  it('多项的卡默认收起、同时只展开一张；只改一项的直接写在卡上', async () => {
+    expect(q(`[data-edit-group="${LINE}"] [data-edit-undo]`)).toHaveLength(1)
+    expect(q(`[data-edit-group="${TITLE}"] [data-edit-undo]`)).toHaveLength(0)
+    await expand(TITLE)
+    expect(q(`[data-edit-group="${TITLE}"] [data-edit-undo]`)).toHaveLength(2)
+    expect(useUiStore.getState().selectedGids).toEqual([TITLE])
+    await expand(TITLE)
+    expect(q(`[data-edit-group="${TITLE}"] [data-edit-undo]`)).toHaveLength(0)
+  })
+
   it('撤回一处只清那一处，⌘Z 一次放回来', async () => {
+    await expand(TITLE)
     const past = useDocumentStore.getState().past.length
     await act(async () => q(`[data-edit-group="${TITLE}"] [data-edit-row="fontsize"] [data-edit-undo]`)[0].click())
     expect(live('p1').overrides.map((o) => `${o.gid}.${o.prop}`)).toEqual([
@@ -166,24 +194,25 @@ describe('时间线页签的「修改」视图', () => {
     expect(q('[data-edit-row]')).toHaveLength(0)
     expect(spy).not.toHaveBeenCalled()
     await act(async () => useRenderStore.getState().patch(renderKeyOf(p), { fileId: p.fileId, status: 'error' }))
-    expect(q('[data-edit-row]')).toHaveLength(3)
+    expect(q('[data-edit-group]')).toHaveLength(2)
     await act(async () => q('[data-edit-row="color"] [data-edit-undo]')[0].click())
     expect(live('p3').overrides.some((o) => o.prop === 'color')).toBe(false)
     spy.mockRestore()
   })
 
   it('元素名跟着界面语言走（引擎发的是中文）', async () => {
-    expect(q(`[data-edit-group="${TITLE}"] button`)[0].textContent).toBe('标题 “Rate”')
+    expect(q(`[data-edit-group="${TITLE}"] .font-medium`)[0].textContent).toBe('标题 “Rate”')
     await act(async () => { await setLocale('en-US') })
-    expect(q(`[data-edit-group="${TITLE}"] button`)[0].textContent).toBe('Title “Rate”')
+    expect(q(`[data-edit-group="${TITLE}"] .font-medium`)[0].textContent).toBe('Title “Rate”')
     await act(async () => { await setLocale('zh-CN') })
   })
 
-  it('颜色写出色号；有改前值的行才有箭头', () => {
+  it('颜色写出色号；展开后每一行都有改前 → 改后', async () => {
     const row = q(`[data-edit-group="${LINE}"] [data-edit-row="color"]`)[0]
     expect(row.textContent).toContain('#0000FF')
     expect(row.textContent).toContain('#FF0000')
-    expect(row.querySelector('[data-edit-arrow]')!.textContent).toBe('→')
+    await expand(TITLE)
+    expect(q('[data-edit-arrow]').map((a) => a.textContent)).toEqual(['→', '→'])
   })
 
   it('Esc 退出图内编辑时留在「修改」；「版本」照旧由 Esc 关掉', async () => {

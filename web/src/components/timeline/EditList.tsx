@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { msg, t as translate } from '@/i18n'
 import { useLocale } from '@/i18n/react'
+import type { Manifest } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import type { ChangeValue } from '@/lib/vectorChanges'
 import { clearOverrides, enterElementEdit } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
@@ -10,11 +12,13 @@ import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 import { engineLabel, propLabel } from '../inspector/roles/registry'
 import { useCurrentFigure } from '../left/useProblemScope'
+import { ElementSample } from '../inspector/ElementSample'
+import { Card } from '../ui/Card'
 import { IconButton } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { ICON_SIZE } from '../ui/Icon'
-import { RotateCcw } from '../ui/icons'
-import { editGroups, type EditGroup, type EditRow } from './editListModel'
+import { ChevronDown, RotateCcw } from '../ui/icons'
+import { editGroups, sampleValues, type EditGroup, type EditRow } from './editListModel'
 
 const FIGURE_GID = 'figure'
 
@@ -25,6 +29,7 @@ const FIGURE_GID = 'figure'
 export function EditList() {
   const { t } = useTranslation('inspector')
   const locale = useLocale()
+  const [open, setOpen] = useState<string | null>(null)
   const figure = useCurrentFigure()
   const panel = useDocumentStore((s) => {
     const o = figure.id ? s.doc.objects.find((x) => x.id === figure.id) : undefined
@@ -57,49 +62,122 @@ export function EditList() {
     )
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pt-1" data-edit-list={panel.id}>
-      {groups.map((g) => (
-        <section key={`${g.gid}${g.gone ? ' gone' : ''}`} data-edit-group={g.gid}>
-          <GroupTitle panelId={panel.id} group={g} />
-          {g.rows.map((r) => (
-            <Row key={r.prop} panelId={panel.id} group={g} row={r} />
-          ))}
-        </section>
-      ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pt-2.5" data-edit-list={panel.id}>
+      {groups.map((g) => {
+        const key = `${panel.id} ${g.gid}${g.gone ? ' gone' : ''}`
+        return <EditCard key={key} panelId={panel.id} group={g} manifest={manifest} open={open === key} onOpen={(v) => setOpen(v ? key : null)} />
+      })}
     </div>
   )
 }
 
-function GroupTitle({ panelId, group }: { panelId: string; group: EditGroup }) {
+/** 一个元素一张卡：只改了一项就直接写在卡上；多项先只说改了哪些，点开看改前改后、逐项撤回 */
+function EditCard({ panelId, group, manifest, open, onOpen }: {
+  panelId: string
+  group: EditGroup
+  manifest: Manifest | null
+  open: boolean
+  onOpen: (v: boolean) => void
+}) {
   const { t } = useTranslation('inspector')
   const name = group.gone ? t('editList.gone') : group.label ? engineLabel(group.label) : t('editList.other')
-  const cls = 'block h-7 max-w-full truncate text-left text-sm font-medium leading-7 text-ink'
-  if (group.gone || !group.label) return <p className={cls}>{name}</p>
+  const only = group.rows.length === 1 ? group.rows[0] : null
+  // 收起时只说改了哪些：三项以内全写，多了写前两项再说总数
+  const names = [...new Set(group.rows.map((r) => (r.copy ? t('editList.copy') : propLabel(r.prop, r.role))))]
+  const summary = names.length > 3 ? t('editList.more', { names: names.slice(0, 2).join(' · '), total: names.length }) : names.join(' · ')
+  const canLocate = !group.gone && !!group.label
+  // 点卡片 = 在图上指出这个元素；多项的同时展开。收起时不动选择
+  const onClick = () => {
+    if (!only) onOpen(!open)
+    if ((only || !open) && canLocate && enterElementEdit(panelId, { leftTab: 'keep' }))
+      useUiStore.getState().setSelectedGid(group.gid === FIGURE_GID ? null : group.gid)
+  }
   return (
-    <button
-      type="button"
-      title={name}
-      className={`${cls} rounded-sm outline-none hover:underline focus-visible:focus-ring`}
-      onClick={() => {
-        if (!enterElementEdit(panelId, { leftTab: 'keep' })) return
-        useUiStore.getState().setSelectedGid(group.gid === FIGURE_GID ? null : group.gid)
-      }}
-    >
-      {name}
-    </button>
+    <Card padding="none" className="shrink-0" data-edit-group={group.gid}>
+      <div className="relative flex items-center gap-2 py-1.5 pl-2 pr-2" data-edit-row={only?.prop}>
+        {(!only || canLocate) && (
+          <button
+            type="button"
+            aria-label={name}
+            aria-expanded={only ? undefined : open}
+            data-edit-card
+            onClick={onClick}
+            className="absolute inset-0 rounded-lg outline-none focus-visible:focus-ring"
+          />
+        )}
+        <ElementSample role={group.role ?? ''} v={sampleValues(group.gid, manifest)} />
+        <span className="pointer-events-none relative min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-ink" title={name}>
+            {name}
+          </span>
+          {only ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
+              <span className="shrink-0">{rowLabel(only, t)}</span>
+              {only.before && (
+                <>
+                  <Value v={only.before} />
+                  <span aria-hidden>→</span>
+                </>
+              )}
+              {!only.copy && (
+                <span className="flex min-w-0 text-ink">
+                  <Value v={only.after ?? { text: t('editList.changed') }} />
+                </span>
+              )}
+            </span>
+          ) : (
+            !open && (
+              <span className="block truncate text-xs text-ink-3">
+                {summary}
+              </span>
+            )
+          )}
+        </span>
+        {only ? (
+          <Undo panelId={panelId} row={only} />
+        ) : (
+          <span className="pointer-events-none relative flex size-7 shrink-0 items-center justify-center text-ink-3">
+            <ChevronDown size={ICON_SIZE.xs} className={cn('transition-transform duration-fast', open && 'rotate-180')} />
+          </span>
+        )}
+      </div>
+      {!only && open && (
+        <div className="pb-2 pl-4 pr-2">
+          {group.rows.map((r) => (
+            <Row key={`${r.gid} ${r.prop}`} panelId={panelId} row={r} />
+          ))}
+        </div>
+      )}
+    </Card>
   )
 }
 
-function Row({ panelId, group, row }: { panelId: string; group: EditGroup; row: EditRow }) {
+type T = (key: 'editList.copy') => string
+const rowLabel = (r: EditRow, t: T) =>
+  r.copy ? t('editList.copy') : [r.part && engineLabel(r.part), propLabel(r.prop, r.role)].filter(Boolean).join(' · ')
+
+function Undo({ panelId, row }: { panelId: string; row: EditRow }) {
   const { t } = useTranslation('inspector')
-  const label = row.copy ? t('editList.copy') : propLabel(row.prop, group.role)
-  const history = msg('history.clearProp', { prop: label }, 'workspace')
+  const label = rowLabel(row, t)
+  return (
+    <IconButton
+      label={translate('history.clearProp', { ns: 'workspace', prop: label })}
+      iconSize="sm"
+      className="relative shrink-0 text-ink-3 hover:text-ink"
+      data-edit-undo
+      onClick={() => clearOverrides(panelId, msg('history.clearProp', { prop: label }, 'workspace'), row.targets)}
+    >
+      <RotateCcw size={ICON_SIZE.xs} />
+    </IconButton>
+  )
+}
+
+function Row({ panelId, row }: { panelId: string; row: EditRow }) {
+  const { t } = useTranslation('inspector')
+  const label = rowLabel(row, t)
   return (
     // 五列定宽：属性 | 改前 | → | 改后 | 撤回——每一行的箭头落在同一条竖线上
-    <div
-      className="grid h-7 grid-cols-[6rem_minmax(0,1fr)_0.75rem_minmax(0,1fr)_auto] items-center gap-x-2 text-xs"
-      data-edit-row={row.prop}
-    >
+    <div className="grid h-7 grid-cols-[6rem_minmax(0,1fr)_0.75rem_minmax(0,1fr)_auto] items-center gap-x-1.5 text-xs" data-edit-row={row.prop}>
       <span className="truncate text-ink-2" title={label}>
         {label}
       </span>
@@ -108,14 +186,7 @@ function Row({ panelId, group, row }: { panelId: string; group: EditGroup; row: 
         {row.before && '→'}
       </span>
       <span className="flex min-w-0 text-ink">{!row.copy && <Value v={row.after ?? { text: t('editList.changed') }} />}</span>
-      <IconButton
-        label={translate('history.clearProp', { ns: 'workspace', prop: label })}
-        iconSize="sm"
-        data-edit-undo
-        onClick={() => clearOverrides(panelId, history, row.targets)}
-      >
-        <RotateCcw size={ICON_SIZE.xs} />
-      </IconButton>
+      <Undo panelId={panelId} row={row} />
     </div>
   )
 }
@@ -125,7 +196,7 @@ function Value({ v }: { v: ChangeValue }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5" title={v.text}>
       {v.color && (
-        <span aria-hidden className="size-3 shrink-0 rounded-full inset-ring inset-ring-ink/25" style={{ backgroundColor: v.color }} />
+        <span aria-hidden className="size-3 shrink-0 rounded-full inset-ring inset-ring-ink/40" style={{ backgroundColor: v.color }} />
       )}
       <span className="min-w-0 truncate tabular-nums">{v.text}</span>
     </span>

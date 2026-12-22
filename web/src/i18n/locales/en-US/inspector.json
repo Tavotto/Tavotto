@@ -277,6 +277,7 @@
     "empty": "This figure has no edits yet",
     "gone": "Element no longer in the figure",
     "load": "Render and view",
+    "more": "{{names}} · {{total}} edits",
     "needRender": "Render this figure to see its edits",
     "other": "Figure element",
     "pick": "Select a figure first"

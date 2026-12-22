@@ -6798,6 +6798,7 @@ export default interface Resources {
       "empty": "这张图还没有修改",
       "gone": "图中已找不到的元素",
       "load": "渲染并查看",
+      "more": "{{names}} 等 {{total}} 项",
       "needRender": "渲染这张图后，即可查看各项修改",
       "other": "图中元素",
       "pick": "请先选中一张图"
