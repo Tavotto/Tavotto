@@ -44,7 +44,7 @@ const session = (over: Partial<AiSession> = {}): AiSession =>
   ({
     id: 's1',
     project: null,
-    agent: 'builtin',
+    agent: 'claude',
     agentLabel: 'Tavotto Agent',
     prompt: '分享这张图',
     script: '/tmp/fig1.py',

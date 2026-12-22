@@ -471,7 +471,8 @@ export function Turn({
         </Notice>
       )}
 
-      {session.agent === 'builtin' && <ConfirmCardSlot session={session} />}
+      {/* 不按 agent 名挑：走内置循环的任务在会话里记的是接口名（claude 等），不是 builtin */}
+      <ConfirmCardSlot session={session} />
 
       {/* 状态行是唯一的「还活着」信号：进行中一道亮带扫过文字，完成即停（宪法第十八节）。
           换字原位换（第二十三节）：`data-ai-status` 跟着字走——用例与诊断认它。
