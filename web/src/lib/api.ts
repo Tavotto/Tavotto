@@ -12082,7 +12082,7 @@ export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
 export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
-  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
   | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
@@ -12119,7 +12119,7 @@ export interface AiDataChatAvailability {
 
 export type AiDataChatItem =
   | { kind: 'user'; text: string }
-  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'ai'; text: string; options: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
 
 export interface AiDataChatHandoff {

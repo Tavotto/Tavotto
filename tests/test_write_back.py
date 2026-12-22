@@ -716,6 +716,116 @@ def test_external_edit_right_after_replace_is_not_taken_as_ours(client, tmp_path
     _assert_untouched(figs, {"Fig1.pdf": b"EXTERNAL-NEW-PDF", "Fig1.png": b"EXTERNAL-NEW-PNG"})
 
 
+def _unreadable(monkeypatch, *when) -> list[str]:
+    """`_source_fingerprint` 读内容时，凡 `when` 里有一条判真的路径就抛读失败；回实际注入过的文件名。"""
+    real, hit = m._sha1_of, []
+
+    def sha1(path):
+        if any(cond(Path(path)) for cond in when):
+            hit.append(Path(path).name)
+            raise OSError("injected read failure")
+        return real(path)
+
+    monkeypatch.setattr(m, "_sha1_of", sha1)
+    return hit
+
+
+@pytest.mark.parametrize("name", [".Fig1.pdf.updating", ".Fig1.png.updating"])
+def test_an_unverifiable_staged_file_stops_before_any_replace(client, tmp_path, monkeypatch, name):
+    """暂存文件读不出身份就不许发布：发布了以后，回滚时没有依据判断目标是不是我们写的那一版。
+
+    两个目标都要在**第一次**替换之前核过——只核正要替换的那个，PNG 读不出时 PDF 已经换掉了。
+    """
+    figs = _figs(tmp_path)
+    before = {n: (figs / n).read_bytes() for n in ("Fig1.pdf", "Fig1.png")}
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    hit = _unreadable(monkeypatch, lambda p: p.name == name)
+    replaced = []
+    real = Path.replace
+
+    def replace(self, target):
+        if Path(target).name in before:
+            replaced.append(Path(target).name)
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    resp = client.post("/api/engine/update_source", json={"id": "Fig1.pdf", "patches": []})
+    assert hit, "没注入到"
+    assert resp.status_code == 409, resp.get_json()
+    assert resp.get_json()["code"] == "write_back_persist_failed"
+    assert replaced == []
+    _assert_untouched(figs, before)
+    assert _backup_files() == []
+    assert "Fig1" not in m.load_baked()
+
+
+@pytest.mark.parametrize("edited", [True, False])
+def test_rollback_keeps_a_target_it_cannot_verify(client, tmp_path, monkeypatch, edited):
+    """PDF 已替换、PNG 撞锁要回滚，而此刻 PDF 读不出身份：不知道是谁的版本就不许拿备份盖。"""
+    figs = _figs(tmp_path)
+    png = (figs / "Fig1.png").read_bytes()
+    original = (figs / "Fig1.pdf").read_bytes()
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    published = []
+    hit = _unreadable(monkeypatch, lambda p: p.name == "Fig1.pdf" and bool(published))
+    real = Path.replace
+
+    def replace(self, target):
+        if Path(target).name == "Fig1.png":
+            raise PermissionError("locked")
+        r = real(self, target)
+        if Path(target).name == "Fig1.pdf":
+            published.append(1)
+            if edited:
+                _bump(figs / "Fig1.pdf", b"EXTERNAL-NEW-PDF")
+        return r
+
+    monkeypatch.setattr(Path, "replace", replace)
+    resp = client.post("/api/engine/update_source", json={"id": "Fig1.pdf", "patches": []})
+    assert hit == ["Fig1.pdf"]
+    body = resp.get_json()
+    assert (resp.status_code, body["code"]) == (409, "file_locked"), body
+    assert body["rolled_back"] == [] and body["kept_external"] == ["Fig1.pdf"]
+    assert body["updated"] == ["Fig1.pdf"]
+    _assert_untouched(
+        figs, {"Fig1.pdf": b"EXTERNAL-NEW-PDF" if edited else b"NEW-pdf", "Fig1.png": png}
+    )
+    # 备份留着：用户要回到原件只能靠它
+    root = m.project_backup_dir(m.PROJECTS[next(iter(m.PROJECTS))])
+    assert original in [(root / p).read_bytes() for p in _backup_files()]
+
+
+@pytest.mark.parametrize("staged_known", [True, False])
+@pytest.mark.parametrize("current_known", [True, False])
+@pytest.mark.parametrize("edited", [True, False])
+def test_rollback_needs_two_known_and_equal_identities(
+    tmp_path, monkeypatch, staged_known, current_known, edited
+):
+    """八种组合只有一种许可恢复：发布身份已知、当前身份已知、两者相等。「未知 == 未知」不算相等。"""
+    target = tmp_path / "Fig1.pdf"
+    target.write_bytes(b"PUBLISHED")
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / target.name).write_bytes(b"ORIGINAL")
+    identity = m._source_fingerprint([target])[target]
+    assert identity is not None
+    if edited:
+        _bump(target, b"EXTERNAL-VERSION")
+    now = target.read_bytes()
+    if not current_known:
+        _unreadable(monkeypatch, lambda p: p == target)
+    rolled, failed, kept = m._rollback(
+        [target], backup, {target: identity if staged_known else None}
+    )
+    assert failed == []
+    if staged_known and current_known and not edited:
+        assert (rolled, kept, target.read_bytes()) == ([target.name], [], b"ORIGINAL")
+    else:
+        assert (rolled, kept, target.read_bytes()) == ([], [target.name], now)
+
+
 def test_untouched_sources_still_write_back_normally(client, tmp_path, monkeypatch):
     figs = _figs(tmp_path)
     hot, fresh = _pair(figs, tmp_path)
