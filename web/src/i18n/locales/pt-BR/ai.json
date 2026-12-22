@@ -1178,6 +1178,7 @@
         "again": "Responder novamente",
         "figure": "A figura foi alterada. Esta resposta descreve a versão anterior.",
         "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
+        "standard": "A norma de publicação foi alterada. Esta resposta segue a norma anterior.",
         "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."
       },
       "recommended": "Recomendado",
