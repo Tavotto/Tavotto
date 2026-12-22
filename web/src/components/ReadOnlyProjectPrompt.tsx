@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { useTranslation } from 'react-i18next'
 import { backendErrorText, saveProjectAs } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -210,8 +211,8 @@ function Prompt({
         {incomplete && incomplete.paths.length > 0 ? (
           <ul data-readonly-project-skipped className="m-0 list-none p-0 text-sm text-ink-3">
             {incomplete.paths.map((rel) => (
-              <li key={rel} className="truncate font-mono">
-                {rel}
+              <li key={rel} className="min-w-0 font-mono">
+                <MiddleEllipsis text={rel} kind="path" />
               </li>
             ))}
           </ul>

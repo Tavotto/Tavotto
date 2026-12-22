@@ -1,4 +1,4 @@
-import { formatMessage } from '@/i18n'
+import { formatMessage, msg } from '@/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyOpenRequest, readOpenRequestFromUrl, stemOf } from '@/lib/openRequest'
 import { useAssetStore } from '@/store/assetStore'
@@ -317,6 +317,16 @@ describe('applyOpenRequest', () => {
       expect(run).toHaveBeenCalledWith('show.py', null)
       expect((useDocumentStore.getState().doc.objects[0] as { fileId: string }).fileId).toBe('runtime:show.py#show')
       expect(useUiStore.getState().status).toMatchObject({ key: 'handoff.added' })
+    })
+
+    it('提示被后来的状态挤到旁边，「运行」照样跑', async () => {
+      await uncached()
+      const click = useUiStore.getState().statusAction!
+      useUiStore.getState().setStatus(msg('handoff.added', { name: 'other' }, 'project'), 'done')
+      expect(useUiStore.getState().statusBeside?.statusAction).toBe(click)
+      click.run()
+      await vi.waitFor(() => expect(useDocumentStore.getState().doc.objects).toHaveLength(1))
+      expect(run).toHaveBeenCalledWith('show.py', null)
     })
 
     it('点的时候已换了项目：不运行、不落图', async () => {

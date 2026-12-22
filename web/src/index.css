@@ -343,8 +343,6 @@
   /* 浮层：菜单 / popover / select / tooltip / dialog 主体 */
   --animate-pop-in: pop-in var(--duration-fast) var(--ease-pop);
   --animate-pop-out: pop-out var(--duration-exit) var(--ease-exit);
-  /* 向上展开的浮层（输入框底栏的菜单）：位移朝向与展开方向一致 */
-  --animate-pop-in-up: pop-in-up var(--duration-fast) var(--ease-pop);
   /* 遮罩、角标这类只需要「在与不在」的 */
   --animate-fade-in: fade-in var(--duration-fast) var(--ease-pop);
   --animate-fade-out: fade-out var(--duration-exit) var(--ease-exit);
@@ -515,21 +513,35 @@
    transform 顶掉，两者各走各的。别再「顺手」给关键帧补 translate(-50%,-50%)：
    那会跟 translate 属性叠加，播放期间弹窗往左上多偏半个身位（实测偏 250px，
    由 e2e 的真浏览器探针抓到）。 */
+/* 入场那 2px 永远从触发器一侧出来：浮层带 `data-side`（Radix 的 Popover / Select / Tooltip / 菜单 / 子菜单，
+   手写浮层照样标）时按展开方位取方向；没标的（对话框、胶囊）照旧从上往下。
+   `@property … inherits: false`：方向只属于正在入场的那一块，里面再开的浮层不跟着它。 */
+@property --pop-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --pop-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: -2px;
+}
+[data-side='top'] {
+  --pop-y: 2px;
+}
+[data-side='right'] {
+  --pop-x: -2px;
+  --pop-y: 0px;
+}
+[data-side='left'] {
+  --pop-x: 2px;
+  --pop-y: 0px;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes pop-in-up {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    transform: scale(0.97) translate(var(--pop-x, 0px), var(--pop-y, -2px));
   }
   to {
     opacity: 1;
@@ -1115,6 +1127,27 @@
    backdrop-filter 只取得到「背景根」以下的画面：祖先有 opacity < 1 / transform / filter 时取不到画布，
    所以淡入淡出只能做在带 glass-chrome 的元素自己身上。暗色底 90%（纸在暗色里仍是白，透得多了压在纸上会变成发浑的灰褐）；饱和度 1.15 不放大图的颜色。
    不支持背景模糊、或系统开了「减少透明度」：回到 surface 实底。 */
+/* 通知叠放（components/toastStack）：位置由 translate / scale 给，进退场动画用的是 transform，两者不冲突。
+   收在后面的那几条只露一道边：内容淡掉，越往后越模糊、越暗一点（几条都是白的，不压暗就分不出层）。 */
+@utility toast-stack {
+  grid-area: 1 / 1;
+  transform-origin: 50% 100%;
+  transition:
+    translate var(--duration-slow) var(--ease-snap),
+    scale var(--duration-slow) var(--ease-snap),
+    filter var(--duration-slow) var(--ease-standard);
+
+  & > * {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+  &[data-stack='back'] {
+    filter: blur(calc(var(--stack-depth) * 0.4px)) brightness(calc(1 - var(--stack-depth) * 0.035));
+  }
+  &[data-stack='back'] > * {
+    opacity: 0;
+  }
+}
+
 @utility glass-chrome {
   background-color: var(--color-glass-chrome);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);

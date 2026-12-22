@@ -136,8 +136,8 @@ function StylePanelBody() {
         <div className="flex min-h-0 flex-1 flex-col" data-style-panel-canvas>
           <div data-style-scroll className={cn('min-h-0 flex-1 overflow-y-auto', STYLE_CONTAINER)}>
             <CanvasStyleLayer />
-            <StyleCanvasActions />
           </div>
+          <StyleCanvasActions />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col" data-style-panel>

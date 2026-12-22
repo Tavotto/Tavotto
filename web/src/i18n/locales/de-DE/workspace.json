@@ -1067,7 +1067,7 @@
       "linewidth": "Linienstärke"
     },
     "canvasFollows": "Diese Zeichenfläche folgt",
-    "canvasUnbound": "Diese Zeichenfläche folgt keinem Stil",
+    "canvasUnbound": "Kein Stil übernommen",
     "modeLabel": "Geltungsbereich des Stils",
     "modeCanvas": "Zeichenfläche",
     "modeFigure": "Abbildung",
@@ -2419,8 +2419,7 @@
     "scheme": "Farbschema",
     "search": "Farbschemata durchsuchen",
     "noMatch": "Kein passendes Farbschema",
-    "notChosen": "Noch kein Farbschema",
-    "intro": "Wählen Sie ein Farbschema aus, damit gleichnamige Gruppen in allen Abbildungen dieselbe Farbe erhalten. Bei einem späteren Wechsel des Schemas behält jede Gruppe ihren Platz.",
+    "original": "Originalfarben",
     "groupFits": "Passend für diese Zeichenfläche",
     "groupMore": "Weitere",
     "styleBadge": "Stil",

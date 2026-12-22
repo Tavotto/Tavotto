@@ -748,6 +748,7 @@ NO_NEXT: dict[str, str] = {
     "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
     "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
+    "project_journal_unavailable": "装着的 Tavotto 还不能设项目期刊，要用户升级后新开会话。",
     # 版本时间线（ADR 0248 第 4 期）
     "versions_unavailable": "装着的 Tavotto 还没有版本时间线能力，要用户升级后新开会话。",
     "version_unsupported": "这个版本是更新的 Tavotto 写的格式，这里恢复不了；换一个版本。",

@@ -64,6 +64,9 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**助手与历史的操作（2026-12-22 用户批准）**：回车发送、Shift+回车换行，输入法组字中的回车不发送；输入框有未发送内容时点画布元素不跳「属性」。历史行删除在原行确认：只把右侧图标换成「取消　删除」（`data-ai-history-confirm`），
+状态与时间不动、行高不变，焦点落「取消」；不许换掉整行、不许放比行高大的按钮。看护：`assistantDraft.test.tsx`、`historyDeleteConfirm.test.tsx`、`uiStore.test.ts`。
+
 **改完只留三样（2026-12-22 用户）**：改成功（含已回滚）的一轮 = 一句结论 + 改动卡 + 一行状态（`data-ai-finished`）。结论取最后一条回答的第一段（`splitConclusion`：标题略过、冒号引子连下一段、
 有代码围栏不拆），其余文字、中间的话、思考与动作、执行记录都收进那一行，点开可看；执行器名在悬停里。只回答没改 / 失败 / 运行中不折。模型一侧同时由 `ai_prompt_pack.V2` 与内置 `SYSTEM_PROMPT` 要求收尾一句话——
 界面这层不指望模型听话。看护：`assistantTranscript.test.tsx`「改完只留三样」。
@@ -161,7 +164,9 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 互斥、<1024 覆盖式抽屉。底部无常驻状态栏：拖动中的几何读数贴在选区下方（`MeasureChip`；放不下翻到上方，最后整体夹进舞台，选区占满 / 出界时也不被裁掉；底部浮动工具条显示时那一条（`viewportStore.fitBottomClear` = `TOOLBAR_FIT_CLEARANCE`，与「适应」取景同一个值）不算舞台，翻转与夹取都让开它；图内编辑态的方向键微调贴在被推的图内元素下面——位置与 Δ 都取 `InFigureMove.preview` 发布的预览（`elementPreview` / `gidDrag`，与 `ElementBoxes` 同源），落到页面走画布画这张图的同一个变换 `lib/panelTransform`（先翻转再旋转，翻转面板上贴在镜像后的元素下、Δ 报看得见的方向，#832 评审），子图贴边被钳住时芯片跟着停、Δ 报真正挪了的量，权威缺席时不报，不拿面板的框顶替，Codex #833），左下 HUD 只有工具提示，
 通知只有一条轨（`NotificationRail`，底部居中、宽 ≤ 360、**最多三条**叠着、最新的最靠近底边；`StatusBar` 的 `RAIL_MAX`）：普通状态短暂即逝
 （成功类 4 秒收，`STATUS_AUTO_DISMISS_MS`；带动作的状态默认常驻，唯一例外是声明了 `dismissMs` 的导出成功胶囊——6 秒收，`EXPORT_DONE_DISMISS_MS`，悬停 / 聚焦暂停）、错误常驻可关（胶囊 + 复制详情）、操作提示可关、「已为编辑加入本文档」带撤销；入场
-`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
+`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**两条以上叠成一叠**（`components/toastStack`，看护 `toastStack.test.tsx`）：悬停 / 键盘焦点 / 触屏点按展开，先后由 `stackOrder` 定（自己会走的 > 引擎退出 > 错误 > 其余）；位置只用 `translate` / `scale`，`transform` 留给进退场动画。**状态分两槽，后来的不顶掉要读的**（`uiStore.besideAfter`，看护 `components/statusSlots.test.tsx`）：错误与 `setStatus` 声明了 `sticky` 的提醒（「本次未写入」「没能确认已写入磁盘」）是常驻的，后来的普通提示另起一条、不覆盖它；错误到来时，带按钮（撤销、重试）的提示挪到旁边、入口不丢；同一 `owner` 的后续结果照样换掉自己那条；错误只留最新一条；每条的 × 只关自己（`dismissStatus`）。代码要收掉自己的提示走 `clearStatusOwnedBy` / `dismissStatus('main')`，不用 `setStatus(null)`（它两槽一起清）；判「我的按钮还在不在屏上」用 `statusActionShown`。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
+
+**浮层菜单**（看护 `components/ui/menuBounds.test.tsx`）：下拉、右键、子菜单按 Radix 的可用高度限高、超出在自己里面滚；一律从触发器那一角展开（`--radix-*-transform-origin`，不写死方位）。入场 `pop-in` 的 2px 位移由 `data-side` 定方向（始终从触发器一侧出来，不加回弹）；手写浮层照样标 `data-side` 与对应的 `origin-*`，不另开一套关键帧。
 
 **图标**（2026-09-06 统一，2026-09-15 换成自绘图标集，ADR 0052；细则 `docs/ux/ICONOGRAPHY.md`）：
 全产品只有 `components/ui/icons` 一套（几何 `defs.ts`、工厂 `createIcon.tsx`，142 个名字与
