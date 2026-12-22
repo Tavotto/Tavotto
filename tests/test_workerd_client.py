@@ -321,6 +321,66 @@ def test_it_restarts_on_the_next_call_after_a_crash(tmp_path):
         c.close()
 
 
+def test_a_late_reader_of_the_dead_process_does_not_fail_the_new_one(tmp_path):
+    """旧进程的 reader 收尾晚于新进程的 hello 登记：只许结清旧进程自己的请求。
+
+    先后用事件摆死：旧 reader 停在收尾前 → 新 hello 登记 → 放旧 reader 收尾 → 新 hello 才写出去。
+    同时验另一半：发给旧进程的那条请求照样当场失败，不会因为「只清自己的」而挂死。
+    """
+    c = workerd_client.WorkerdClient(_fake_exe(tmp_path))
+    entered, registered, cleaned = (threading.Event() for _ in range(3))
+    real_fail, real_write = c._fail_all, c._write
+    old: list = []
+
+    def late_fail(proc, message):
+        if old and proc is old[0]:
+            entered.set()
+            assert registered.wait(10)
+            real_fail(proc, message)
+            cleaned.set()
+        else:
+            real_fail(proc, message)
+
+    def gated_write(proc, req):
+        if old and proc is not old[0] and req["op"] == "hello":
+            registered.set()  # `_call_on` 先登记再写，走到这里 hello 已在等待表里
+            assert cleaned.wait(10)
+        real_write(proc, req)
+
+    c._fail_all, c._write = late_fail, gated_write
+    box: list = []
+
+    def wait_on_old():
+        try:
+            c.call("never", timeout=30)
+        except workerd_client.WorkerdError as exc:
+            box.append(exc)
+
+    try:
+        c.ensure_started()
+        waiter = threading.Thread(target=wait_on_old, daemon=True)
+        waiter.start()
+        deadline = time.monotonic() + 10
+        while not c._pending and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert c._pending, "发给旧进程的请求没登记上"
+        old.append(c._proc)
+        c._proc.kill()
+        c._proc.wait(timeout=10)
+        assert entered.wait(10)
+
+        c.ensure_started()  # 修复前：这里抛 workerd_dead，而新进程其实活着
+        assert c._proc is not old[0] and c._proc.poll() is None
+        assert c.call("echo", timeout=5)["echo"] == "echo"
+        waiter.join(timeout=10)
+        assert [e.code for e in box] == ["workerd_dead"]
+        assert not c._pending
+    finally:
+        registered.set()
+        cleaned.set()
+        c.close()
+
+
 def test_a_binary_that_dies_on_startup_is_disabled_after_a_few_tries(tmp_path):
     """起来就崩的产物不许变成无限重启循环——每次渲染白等一轮比直接回退更糟。"""
     c = workerd_client.WorkerdClient(_fake_exe(tmp_path, die_after=0, version=1))
