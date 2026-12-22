@@ -37,3 +37,15 @@ export async function openOrigin(page: Page, file: string, graph?: string) {
   if (graph) await page.getByRole('dialog').getByRole('button', { name: graph, exact: true }).click()
   return (await waitForPanel()).json()
 }
+
+export async function saveOriginCopy(page: Page, allPages?: { screenshot: string }) {
+  await page.locator('[data-document-menu]').click()
+  const saving = page.waitForResponse(r => new URL(r.url()).pathname === '/api/assets/origin-copy')
+  const command = page.locator(allPages ? '[data-save-origin-pages]' : '[data-save-origin-copy]')
+  if (allPages) {
+    await expect(command).toBeEnabled({ timeout: 60_000 })
+    await page.screenshot({ path: allPages.screenshot })
+  }
+  await command.click({ timeout: 60_000 })
+  return saving
+}

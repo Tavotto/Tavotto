@@ -3589,7 +3589,9 @@ def _colorbar_fields(p, state: FigState, gid: str) -> list[dict]:
             else []
         ),
         *colorbar_tick_fields(_cb_tick_fontsize(p), to_hex(_cb_tick_color(p))),
-        *colorbar_outline_fields(cb.outline.get_visible(), cb.outline.get_linewidth()),
+        *colorbar_outline_fields(
+            cb.outline.get_visible(), cb.outline.get_linewidth(), to_hex(cb.outline.get_edgecolor())
+        ),
         {"prop": "visible", "type": "bool", "value": bool(cb.ax.get_visible())},
     ]
 
@@ -6921,6 +6923,9 @@ def _measure_manifest(
             entry["label"] = _relabel(el["label"], live_text)
             if info is not None:
                 entry["legend_entry"] = info
+                owner, _ = artist._mm_legend_entry  # noqa: SLF001
+                if (parent := gid_by_artist_id.get(id(owner))) is not None:
+                    entry["parent_gid"] = parent
                 # 图例示意与它代表的曲线 / 柱看得见的样式对不上（`legend-style-mismatch`）：只读事实，
                 # 只在**来源确证**（ADR 0219：创建图例时实际传入的就是同面板那条已画系列）、认得准、且确实不一致时
                 # 出现，`legend_style_source` 写那条确证系列的 gid（不是 0034 猜的 `source_gid`）；

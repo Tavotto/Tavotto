@@ -956,3 +956,21 @@ def _native_graph_preview(raw):
     images = {layers[-1] < a < b <= stop: raw[a:b] for a, b in opju.preview_directory(raw)[2]}
     assert set(images) == {True, False}
     return images[True], images[False]
+
+
+def _restore_primary_preview(saved, source):
+    """Undo exactly the refreshed image packet before comparing all other native bytes."""
+    from tavotto.engine import opju, originchart, originwrite
+
+    def thumbnail(raw):
+        (_, _, layers, stop), *_ = originchart.select_page(raw, None)
+        (span,) = opju.graph_preview_spans(sorted(opju.preview_directory(raw)[2]), layers, stop)
+        return raw[slice(*span)]
+
+    before = thumbnail(source)
+    after = thumbnail(saved)
+    assert before != after
+    assert after[:20] == before[:20]
+    restored, status = originwrite.refresh_page_preview(saved, None, [], lambda width: before)
+    assert status in ("updated", "updated_with_secondary")
+    return restored

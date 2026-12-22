@@ -96,6 +96,11 @@ class ColumnRecord:
             and self.mixed_cells
         )
 
+    @property
+    def text_table(self):
+        # Packed numeric columns can also have an unframed payload.
+        return self.checksum is None and self.storage_type == 0x21
+
 
 _LAYER_PREFIX = re.compile(rb"\x03\x00\x00(?=.)", re.S)
 _LAYER_FLAGS = (0x1F, 0x5F)
@@ -179,6 +184,16 @@ def scatter_color(r):
     if r[302:310] == AUTO_COLOR * 2 and independent_symbol(r):
         return "#000000"
     return color(r, 306)
+
+
+def color_bytes(value, original):
+    """Store a direct RGB pen, preserving a classic indexed slot when possible."""
+    if not isinstance(value, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", value):
+        raise OriginFormatError("Unsupported native value for color")
+    rgb = value[1:].upper()
+    if original[3] == 0 and rgb in CLASSIC_COLORS:
+        return bytes((CLASSIC_COLORS.index(rgb), 0, 0, 0))
+    return bytes.fromhex(rgb) + b"\x01"
 
 
 def optional_color(record, offset):
@@ -794,12 +809,32 @@ def layer_axis_object(raw, layer, stop, marker):
     return None
 
 
+def replace_axis_object(raw, length_at, start, end, value, body):
+    """Replace a named axis property tree, retaining its containing layer's other properties."""
+    packet = b"".join((memoryview(raw)[start:value], encode_lz4_property(body), b"\0"))
+    return (length_at, end), encode_varint(len(packet)) + packet
+
+
 def lz4_literal_prefix(size):
     """Single-sequence LZ4 prefix; the block contains exactly this many literals."""
     if size < 15:
         return bytes([size << 4])
     repeat, rest = divmod(size - 15, 255)
     return b"\xf0" + bytes([255]) * repeat + bytes([rest])
+
+
+def encode_lz4_object(body):
+    """A typed object has two variable-length sizes, expanded then compressed."""
+    n = len(body)
+    prefix = lz4_literal_prefix(n)
+    return b"".join((b"\x81", encode_varint(n), encode_varint(len(prefix) + n), prefix, body))
+
+
+def encode_lz4_property(body):
+    """A property instead counts a fixed four-byte expanded size with its literals."""
+    n = len(body)
+    prefix = lz4_literal_prefix(n)
+    return b"".join((encode_varint(4 + len(prefix) + n), b"\0", struct.pack("<I", n), prefix, body))
 
 
 def lz4_object(raw, start, stop, *, limit):
@@ -925,6 +960,13 @@ def worksheet_label_packet(b, header):
     return (header.start + frame, header.start + end + 1), bytes(decoded)
 
 
+def worksheet_annotations(raw, start, stop):
+    """Yield named sheet annotations before the first column header."""
+    for annotation, _, end in framed_prefixes(raw, start, stop, 105):
+        if annotation[:4] == b"\0\0\x06\0":
+            yield bytes(annotation[70:102]).split(b"\0", 1)[0], end
+
+
 def worksheet_labels(b, header):
     """Decode the column's short name, long name, units and comments."""
     _, value = worksheet_label_packet(b, header)
@@ -992,6 +1034,12 @@ def _segment(b, p, limit):
         raise OriginFormatError("Invalid worksheet literal run")
     value, p = decode_number(b, p, tag)
     return [value] * n, p
+
+
+def encode_number(value):
+    bits = struct.pack("<d", value)
+    tail = bits.lstrip(b"\0")
+    return bytes([8 + 9 * len(tail)]) + tail if tail else b"\x64"
 
 
 def decode_number(b, p, tag):

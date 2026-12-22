@@ -1,6 +1,7 @@
 """Origin's unsorted text categories are indexed in worksheet order."""
 
-from .opju import OriginFormatError, varint
+from . import opju, originpack
+from .opju import OriginFormatError, encode_varint, varint
 
 
 def _word(body, p):
@@ -75,3 +76,54 @@ def read(raw, rec, remaining, *, worksheet_order=False):
     if worksheet_order and order != list(dict.fromkeys(record[0][: rec.used])):
         raise OriginFormatError("Unsupported explicit group category order")
     return record
+
+
+def edited_order(order, original, updated):
+    """Preserve explicit category ranks and let worksheet-ordered categories follow edited cells."""
+    if order == list(dict.fromkeys(original)):
+        return list(dict.fromkeys(updated))
+    members = {}
+    for old, new in zip(original, updated, strict=True):
+        members.setdefault(old, {})[new] = None
+    levels = dict.fromkeys(name for old in order for name in members.get(old, (old,)))
+    levels.update(dict.fromkeys(updated))
+    return list(levels)
+
+
+def rewrite(raw, rec, edits):
+    record, order = _read(raw, rec, opju.MAX_JSON_NODES)
+    values, rows_end, frame, end, prefix, buckets = record
+    original = values[: rec.used]
+    for row, value in edits.items():
+        if not 0 <= row < rec.used:
+            raise OriginFormatError("Category edit exceeds the active worksheet rows")
+        values[row] = value
+    levels = edited_order(order, original, values[: rec.used])
+    words = [name.encode() for name in values]
+    width = max(map(len, words))
+    changes = {}
+    if width > rec.width:
+        if width > 255 or rec.storage_header is None:
+            raise OriginFormatError("Category exceeds native text column capacity")
+        start, stop = rec.storage_header
+        _, payload = varint(raw, start + 1)
+        header = bytearray(raw[payload:stop])
+        originpack.replace_sparse(header, 61, bytes([width]), allow_resize=True)
+        changes[start, stop] = b"\x80" + encode_varint(len(header)) + header
+
+    def counted(word):
+        return encode_varint(len(word)) + word
+
+    table = (
+        prefix
+        + encode_varint(len(levels))
+        + encode_varint(buckets)
+        + b"".join(
+            counted(word.encode()) + encode_varint(2 * i) for i, word in enumerate(levels, 1)
+        )
+        + bytes(2)
+    )
+    _, first = varint(raw, rec.start + 1)
+    changes[first, rec.start + rows_end] = b"".join(map(counted, words))
+    changes[rec.start + frame, rec.start + end] = counted(table)
+    return changes
