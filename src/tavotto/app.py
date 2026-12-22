@@ -243,6 +243,9 @@ from .engine import (
     writetripwire as engine_writetripwire,
 )
 from .engine.agent_runner import media as engine_media
+
+# 内置改图助手按需取的各组工具在这里登记（只由装配层引，见该模块说明）
+from .engine.agenttools import builtin_groups as _agent_builtin_groups  # noqa: F401
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
@@ -9918,6 +9921,8 @@ def _ai_task_hooks(ctx: "ProjectCtx", script: str, entry: str, selection=None) -
         ),
         "dependency_plan": engine_convertdeps.ensure,
         "check_before": check_before,
+        # 内置改图助手按需取的排版工具（ADR 0248 第 13 期）量子图用；第一次用到才建
+        "layout_host": lambda: _AgentLayoutHost(ctx),
     }
 
 
@@ -19335,6 +19340,68 @@ def _vector_measure_key(root: str, panel: dict, requests: list, inputs: str | No
             engine_vectormeasure.overrides_digest(requests),
         ]
     )
+
+
+class _AgentLayoutHost:
+    """内置改图助手的排版工具用的量子图（`engine/agenttools/layouttools.py`）：量法与 `_vector_measure_for` 同一个
+    （一次性 worker、读此刻的数据、不碰画布在用的热会话），多一样——导出的 PDF 留在私有临时目录里，看图 / 预检要合成它们。
+    任务结束时 `close()` 收掉 worker 与目录。"""
+
+    def __init__(self, ctx) -> None:
+        self._ctx = ctx
+        self._fresh = _VectorFresh()
+        self._dir = Path(tempfile.mkdtemp(prefix="agent-layout-", dir=_review_tmp_root()))
+        #: 子图对象 id → 这次量出来的 PDF
+        self.pdfs: dict[str, str] = {}
+
+    def _worker(self, panel: dict):
+        fid, overrides = _vector_measure_precheck(panel)
+        try:
+            worker, stem = self._fresh.worker_for(fid, _vector_project_digest(str(self._ctx.path)))
+        except (NotFound, HTTPException):
+            raise engine_layoutannotate.PanelUnavailable("no_script") from None
+        except engine_pool.WorkerError:
+            raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        return fid, overrides, worker, stem
+
+    def measure(self, panel: dict, requests: list) -> dict:
+        # 任务里同一张子图会量很多次：这次量不出来就不能让看图 / 预检继续用上一次的 PDF
+        self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
+        with bound_project(self._ctx):
+            fid, overrides, worker, stem = self._worker(panel)
+            key = str(panel.get("id") or fid)
+            name = hashlib.sha256(
+                json.dumps([key, overrides, requests], sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()[:24]
+            out = self._dir / f"{name}.pdf"
+            try:
+                resp = worker.export(
+                    stem, overrides, str(out), "pdf", 600, data_points=list(requests)
+                )
+            except engine_pool.WorkerError:
+                raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        self.pdfs[key] = str(out)
+        return {
+            "draw_manifest": resp.get("draw_manifest"),
+            "data_points": resp.get("data_points") or [],
+        }
+
+    def render_for(self, panel: dict):
+        """多图直接排的求解要反复渲同一张图：`(fileId, render(patches))`；渲不了 = None（当固定盒子）。"""
+        try:
+            with bound_project(self._ctx):
+                fid, _overrides, worker, stem = self._worker(panel)
+        except engine_layoutannotate.PanelUnavailable:
+            return None
+
+        def render(patches: list) -> dict:
+            return worker.override(stem, patches, None)
+
+        return fid, render
+
+    def close(self) -> None:
+        self._fresh.close()
+        shutil.rmtree(self._dir, ignore_errors=True)
 
 
 def _vector_measure_for(ctx):

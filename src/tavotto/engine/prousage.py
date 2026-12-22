@@ -4,7 +4,7 @@
 
 * `change_plan_revise`：`changeplan.finish`（任务落定）经 `Task.on_finish` 回调；只有批注重改路由登记这个回调（「继续完成」不是付费功能，不登记）。
   被替代的一代不记，由接手的那一代记；放弃（`cancelled`）不记。
-* `mechanism_diagram`：含付费条目（`glyph` / `graph`）的方案算成——桌面在矢量编辑线程落定时，MCP 在 `vectoredit.commit` 写盘之后。**只记成功**：
+* `mechanism_diagram`：含付费条目（`glyph` / `graph`）的方案算成——桌面在矢量编辑线程落定时，MCP 与内置改图助手的排版工具在 `vectoredit.commit` 写盘之后。**只记成功**：
   没算成的那次说不清用户要的是不是机理图。
 * `review_share`：**带着 Pro 加量凭证**新建审阅链接的会话落定（`reviewshare._run`）。没带凭证 = 免费额度，不记；更新已有链接、取消不记。
 
