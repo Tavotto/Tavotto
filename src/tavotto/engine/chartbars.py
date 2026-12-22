@@ -433,8 +433,16 @@ def apply_axis_inks(links, applied=()):
 def apply_fill(bar, style, explicit=False):
     """Resolve an outline-derived pigment independently of the face's opacity."""
     face = bar.get_facecolor()
+    if len(face) == 4 and face[3] == 0:
+        return  # "No fill" has no pigment for the source opacity to restore.
     if "face_tint" in style and not explicit:
-        face = tinted_rgb(bar.get_edgecolor(), style["face_tint"])
+        ink = bar.get_edgecolor()
+        if len(ink) == 4 and ink[3] == 0:
+            # Removing the outline must not repaint the face from transparent black.
+            from matplotlib.colors import to_rgb
+
+            ink = to_rgb(style["edgecolor"])
+        face = tinted_rgb(ink, style["face_tint"])
     bar.set_facecolor((*face[:3], style.get("fill_opacity", face[3] if len(face) == 4 else 1)))
 
 

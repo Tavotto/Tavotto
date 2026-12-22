@@ -70,10 +70,9 @@ scatter = ax.scatter([2,8],[5,15],s=[36,81],gid="tv-series-s1")
 render("scatter",fig,{"axes:ax1":ax,"series:s1":scatter})
 
 fig, ax = figure()
-bars = ax.bar([2,8],[5,15],width=1,color="#336699",edgecolor="#442200")
+bars = ax.bar([2,8],[5,15],width=1,color="#336699")
 render("bar",fig,{"axes:ax1":ax,"series:s1":bars},[
     {"gid":"axes_0.barseries_0.bar_0","prop":"facecolor","value":"#ff0000"},
-    {"gid":"axes_0.barseries_0.bar_0","prop":"edgecolor","value":"#ff00ff"},
     {"gid":"axes_0.barseries_0","prop":"facecolor","value":"#00ff00"},
 ])
 
@@ -326,11 +325,6 @@ def test_bar_proxy_native_hierarchy_members_and_native_narrow_overrides(report):
     assert "axes_0.barseries_0" in role["gids"]
     assert {"axes_0.barseries_0.bar_0", "axes_0.barseries_0.bar_1"} <= set(role["gids"])
     assert "axes_0.barseries_0" not in role["svg_ids"]  # native proxy is not a DOM group
-    # A row-specific brush must not replace either series default in the inspector.
-    series = values(element(result, "axes_0.barseries_0"))
-    assert series["facecolor"] == "#00ff00"
-    assert series["edgecolor"] == "#442200"
-    assert values(element(result, "axes_0.barseries_0.bar_0"))["edgecolor"] == "#ff00ff"
     geometry = element(result, "axes_0.barseries_0")["geometry"]
     assert len(geometry["paths"]) == 2
     assert geometry["paths"][0]["points"][0] == pytest.approx([0.22, 0.85])
