@@ -111,6 +111,24 @@ def state_of(client, sid) -> str:
 PLOT = {"y": ["temp_c"], "x": "time_s"}
 
 
+# --------------------------------------------------------------------------- 整理脚本用读表模块（ADR 0249 第 2 期）
+@needs_worker
+def test_a_prepare_script_that_imports_the_reader_lands_with_it_on_commit(api, monkeypatch):
+    m, client, figs, _state = api
+    mod_file, mod_bytes = dp.runtime_module()
+    mod = mod_file.removesuffix(".py")
+    code = f"import {mod} as tp  # noqa: F401\n" + GOOD
+    sid = ready(client, monkeypatch, code=code, plot=PLOT)
+    body = propose(client, sid).get_json()
+    out = commit(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed", out
+    figures = figs / "data" / "tavotto_figures"
+    assert (figures / mod_file).read_bytes() == mod_bytes
+    assert (
+        (figures / "run1_prepare.py").read_text(encoding="utf-8").startswith(f"import {mod} as tp")
+    )
+
+
 # --------------------------------------------------------------------------- 整条流水
 @needs_worker
 def test_start_propose_thumbnail_commit_end_to_end(api, monkeypatch):

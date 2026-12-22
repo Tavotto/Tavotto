@@ -35,6 +35,7 @@ import {
   useProjectPreparationStore,
   type PrepEntry,
 } from '@/store/projectPreparationStore'
+import { batchLiveStateOf, useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useScriptInputStore } from '@/store/scriptInputStore'
 import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import {
@@ -400,8 +401,10 @@ function ScriptRow({
   const run = useScriptRunStore((s) => s.byScript[entry.script])
   const prep = useProjectPreparationStore((s) => s.entries[`script:${entry.script}`])
   const busy = !!run && isBusyPhase(run.phase)
+  // 「全部添加到画布」进行中：这个脚本还在排队 / 生成时，状态词与画布进度卡同一来源，▷ 不可再点（防重复触发）
+  const batchLive = useBatchPrepareStore((s) => batchLiveStateOf(s, entry.script))
   // 状态一句话只是陈述（已关联 N 张图 / 没跑过）时，悬停换成「运行」；有动作的状态句（查看结果、错误……）不换
-  const plain = rowStatusIsPlain(run, prep)
+  const plain = !batchLive && rowStatusIsPlain(run, prep)
   const [resultsOpen, setResultsOpen] = useState(false)
   const hasAnswers = useScriptInputStore((s) => (s.answers?.[entry.script]?.length ?? 0) > 0)
   // T09（ADR 0116）：默认这颗钮打开准备面板（后端会话：检查 → 确认 → 运行 → 进入编辑），不直接执行；
@@ -416,6 +419,7 @@ function ScriptRow({
   const menu = useRowMenu()
 
   const onRunOrCancel = () => {
+    if (batchLive) return
     // 不忙：这颗钮就是「打开并运行」（与素材卡 ▷ 同一个入口，见 `runScriptFromEntry`）；忙：取消
     if (busy) useScriptRunStore.getState().cancel(entry.script)
     else runScriptFromEntry(entry.script)
@@ -458,6 +462,7 @@ function ScriptRow({
           run={run}
           prep={prep}
           plain={plain}
+          batchLive={batchLive}
           onViewResults={() => setResultsOpen(true)}
         />
         {/* 脚本 input() 记住的答案（ADR 0099）：只在这个脚本真有答案时出现，其余行一个像素不变 */}
@@ -489,7 +494,7 @@ function ScriptRow({
                 ? sc('prepareAria', { script: entry.script })
                 : sc(isLinked(entry) ? 'rerun' : 'run')
           }
-          disabled={!!run?.cancelRequested}
+          disabled={!!run?.cancelRequested || !!batchLive}
           data-script-run={entry.script}
           onClick={onRunOrCancel}
           className={cn(
@@ -504,7 +509,7 @@ function ScriptRow({
         <RowMenu state={menu} label={sc('rowActions', { script: entry.script })} width={200} data-script-menu={entry.script}>
           <MenuItem
             icon={busy ? Square : Play}
-            disabled={!!run?.cancelRequested}
+            disabled={!!run?.cancelRequested || !!batchLive}
             onSelect={onRunOrCancel}
           >
             {busy ? sc('cancel') : sc(entry.registered ? 'rerun' : 'run')}
@@ -725,6 +730,7 @@ function StatusLine({
   run,
   prep,
   plain = false,
+  batchLive = null,
   onViewResults,
 }: {
   entry: ScriptInventoryEntry
@@ -733,6 +739,8 @@ function StatusLine({
   prep?: PrepEntry
   /** 陈述句状态（见 `rowStatusIsPlain`）：行悬停 / 聚焦时让位给「运行」 */
   plain?: boolean
+  /** 本批「全部添加到画布」里此刻的状态（与画布进度卡同一来源）；有值时盖过行自己的状态句 */
+  batchLive?: 'queued' | 'running' | null
   onViewResults: () => void
 }) {
   useTranslation('workspace')
@@ -742,7 +750,10 @@ function StatusLine({
 
   let body: React.ReactNode = null
   let title: string | undefined
-  if (prepKey && prep) {
+  if (batchLive) {
+    const text = translate(`stage.batchItem.${batchLive}`, { ns: 'workspace' })
+    body = batchLive === 'running' ? <span className="text-shimmer" data-script-running>{text}</span> : text
+  } else if (prepKey && prep) {
     body = (
       <button
         data-script-prep-status={prep.report?.phase ?? 'checking'}
@@ -808,6 +819,7 @@ function StatusLine({
     <span
       aria-live="polite"
       data-script-note=""
+      data-script-batch={batchLive ?? undefined}
       title={title}
       className={cn(
         'flex min-w-0 max-w-[55%] shrink items-center truncate type-meta',

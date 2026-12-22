@@ -610,11 +610,13 @@ def test_old_cleanup_leaves_a_new_sidecar_on_the_same_port_reachable(tmp_path, m
         old.srv.shutdown()
         assert drained.wait(10)
         new, handshake = _spawn_sidecar(tmp_path, old.port, safe_start=True)
-        assert _await_handshake(new, handshake)["port"] == old.port
+        ready = _await_handshake(new, handshake)
+        assert ready["port"] == old.port
         session = desktop.engine_session_client
         path = Path(session.status_file_path(old.port))
         before = path.read_bytes()
-        assert json.loads(before)["pid"] == new.pid
+        # 与服务进程自报的 pid 比：Windows 虚拟环境的 python.exe 会再起一层，Popen.pid 是外层的
+        assert json.loads(before)["pid"] == ready["pid"] != os.getpid()
         finish.set()
         assert old.srv.wait_stopped(10)
         assert new.poll() is None

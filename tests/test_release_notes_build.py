@@ -294,3 +294,44 @@ def test_release_dir_without_intro_is_reported(notes):
     (notes / "v9.9.9" / "intro.yml").unlink()
     problems = B.check(notes)
     assert any("intro.yml" in p for p in problems), problems
+
+
+class TestReleaseAssets:
+    def _notes_json(self, notes, version, date="2026-12-22"):
+        doc = {"schema": 1, "version": version, "date": date, "items": []}
+        (notes / f"v{version}.notes.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def test_before_structured_notes_it_is_a_no_op(self, notes, tmp_path):
+        assert B.cmd_release_assets("v1.0.3", tmp_path / "out", notes) == 0
+        assert not (tmp_path / "out").exists()
+
+    @pytest.mark.parametrize("tag", ["v1.0.4", "v1.1.0", "v2.0.0"])
+    def test_from_1_0_4_a_missing_notes_json_fails(self, notes, tmp_path, tag):
+        with pytest.raises(B.NotesError, match="notes.json"):
+            B.cmd_release_assets(tag, tmp_path / "out", notes)
+
+    def test_copies_notes_and_writes_an_index_up_to_this_release(self, notes, tmp_path):
+        for v in ("1.0.4", "1.0.5", "1.0.10", "1.1.0"):
+            self._notes_json(notes, v)
+        out = tmp_path / "out"
+        assert B.cmd_release_assets("v1.0.10", out, notes) == 0
+        assert json.loads((out / "notes.json").read_text(encoding="utf-8"))["version"] == "1.0.10"
+        index = json.loads((out / "notes-index.json").read_text(encoding="utf-8"))
+        assert index["schema"] == 1
+        assert [v["version"] for v in index["versions"]] == ["1.0.10", "1.0.5", "1.0.4"]
+
+    def test_version_mismatch_fails(self, notes, tmp_path):
+        self._notes_json(notes, "1.0.5")
+        (notes / "v1.0.4.notes.json").write_text(
+            (notes / "v1.0.5.notes.json").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        with pytest.raises(B.NotesError, match="对不上"):
+            B.cmd_release_assets("v1.0.4", tmp_path / "out", notes)
+
+
+def test_generated_since_is_the_same_in_the_docs_only_classifier():
+    """同源：生成器从哪一版起管更新日志，docs-only 快车道就从哪一版起不收（两处各自独立运行）。"""
+    sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+    import docs_scope
+
+    assert docs_scope.GENERATED_SINCE == B.GENERATED_SINCE
