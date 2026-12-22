@@ -50,6 +50,7 @@
     "runtimeCardTitle": "{{stem}}\ngénérée par {{script}}",
     "runtimeFromScript": "générée par le script {{script}}",
     "runtimeNeedsRun": "Exécutez le script pour afficher un aperçu.",
+    "runtimeZoomNeedsRun": "Exécutez le script pour afficher un aperçu.",
     "runtimeNoFile": "Cette figure est produite par l’exécution d’un script et n’a pas encore de fichier d’origine ; l’exportation créera un nouveau fichier.",
     "runtimeRunAria": "Exécuter {{script}} et détecter ses figures",
     "runtimeSiblingOf": "Même source que {{name}}",
@@ -1112,7 +1113,7 @@
       "linewidth": "épaisseur de ligne"
     },
     "canvasFollows": "Ce canevas suit",
-    "canvasUnbound": "Ce canevas ne suit aucun style",
+    "canvasUnbound": "Aucun style suivi",
     "modeLabel": "Portée du style",
     "modeCanvas": "Canevas",
     "modeFigure": "Figure",
@@ -2216,7 +2217,8 @@
         "network": "Impossible de joindre le service d’IA ; réessayez plus tard",
         "refused": "Le service d’IA a refusé cette requête",
         "other": "L’IA n’a pas pu corriger le problème cette fois-ci"
-      }
+      },
+      "otherPage": "Cette réparation a été lancée dans un autre navigateur. Confirmez-la là-bas, ou annulez-la puis relancez."
     },
     "inputs": {
       "title": "Entrées capturées",
@@ -2518,8 +2520,7 @@
     "scheme": "Palette",
     "search": "Rechercher une palette",
     "noMatch": "Aucune palette correspondante",
-    "notChosen": "Aucune palette choisie",
-    "intro": "Choisissez une palette : les groupes portant le même nom reçoivent la même couleur dans toutes les figures. Si vous changez de palette ensuite, chaque groupe conserve son emplacement de couleur.",
+    "original": "Couleurs d’origine",
     "groupFits": "Adaptées à ce canevas",
     "groupMore": "Autres",
     "styleBadge": "Style",

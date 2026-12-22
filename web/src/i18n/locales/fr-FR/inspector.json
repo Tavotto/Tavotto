@@ -1015,6 +1015,7 @@
     "xscale": "Échelle X",
     "ylim": "Plage Y",
     "yscale": "Échelle Y",
+    "zlim": "Plage Z",
     "zorder": "Ordre de superposition",
     "loc_anchor": "Ancrage",
     "title": "Titre"

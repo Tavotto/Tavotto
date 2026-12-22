@@ -46,6 +46,7 @@
     "runtimeCardTitle": "{{stem}}\n{{script}}에서 생성",
     "runtimeFromScript": "{{script}} 스크립트에서 생성",
     "runtimeNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
+    "runtimeZoomNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
     "runtimeNoFile": "스크립트를 실행하여 만든 그림으로, 아직 원본 파일이 없습니다. 내보내면 새 파일이 만들어집니다.",
     "runtimeRunAria": "{{script}} 스크립트를 실행하여 그림 찾기",
     "runtimeSiblingOf": "같은 원본: {{name}}",
@@ -1020,7 +1021,7 @@
       "linewidth": "선 두께"
     },
     "canvasFollows": "이 캔버스의 스타일",
-    "canvasUnbound": "이 캔버스는 스타일을 따르지 않음",
+    "canvasUnbound": "따르는 스타일 없음",
     "modeLabel": "스타일 범위",
     "modeCanvas": "캔버스",
     "modeFigure": "그림",
@@ -2030,7 +2031,8 @@
         "network": "AI 서비스에 연결할 수 없습니다. 나중에 다시 시도하세요",
         "refused": "AI 서비스가 이 요청을 거부했습니다",
         "other": "AI가 이번에는 수정하지 못했습니다"
-      }
+      },
+      "otherPage": "이 복구는 다른 브라우저에서 시작되었습니다. 그곳에서 확인하거나, 취소한 뒤 다시 시작하세요."
     },
     "inputs": {
       "title": "캡처된 입력",
@@ -2318,8 +2320,7 @@
     "scheme": "팔레트",
     "search": "팔레트 검색",
     "noMatch": "일치하는 팔레트 없음",
-    "notChosen": "선택한 팔레트 없음",
-    "intro": "팔레트를 선택하면 이름이 같은 그룹은 모든 그림에서 같은 색상을 사용합니다. 나중에 팔레트를 바꿔도 각 그룹에 대응하는 색상 순서는 유지됩니다.",
+    "original": "원본 색상",
     "groupFits": "이 캔버스에 적합",
     "groupMore": "기타",
     "styleBadge": "스타일",

@@ -705,10 +705,12 @@ test('首次渲染在水平翻转按下与松开间完成：控件不挪动，�
   )
   // 回包还被扣着：画布上仍不是精确渲染（属性页不再出进度字，2026-11-27）
   await expect(page.locator('[data-canvas-stage] [data-display="exact"]')).toHaveCount(0)
-  const beforeControls = await controls()
   const box = (await flip.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()
+  // 按下的按钮自己下沉 1px 是设计（按钮质感）。从按住之后量起：回包还扣着，之后任何位移都只能来自渲染就绪。
+  await settleInspectorMotion(page)
+  const beforeControls = await controls()
   let afterControls: Awaited<ReturnType<typeof controls>>
   try {
     await held!.continue()

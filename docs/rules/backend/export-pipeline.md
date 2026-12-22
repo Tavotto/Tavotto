@@ -241,8 +241,10 @@ order: 210
   → `pool.recovery_params` → `app._worker_error_payload` 的 `params`；写回事务沿用既有 409 + `stage: "verify"`、原件零改动。
   **不降 dpi、不缩尺寸、不放行「差一点」**；预算没有对外调参入口（测试设 `MAX_EXPORT_RASTER_PIXELS`）。
 - **RenderCore 最终导出**（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` / `DEFAULT_MAX_TOTAL_PIXELS`，
-  条带栅格）：PDFium 按带渲染、整页不落内存，上限更高、模型不同。**它不能证明 worker 直出安全，反之亦然**；
-  改任一份预算不连带另一份。
+  条带栅格）：PDFium 按带渲染、整页不落内存，模型不同：`DEFAULT_MAX_PIXELS`（64 M）是整页 / 分带的**分界**、固定且与机器无关
+  （带渲染与整页渲染不逐字节相同），`DEFAULT_MAX_TOTAL_PIXELS`（25 亿）只防失控的尺寸（A0 @ 1200 ppi = 2.23 G 放得下；
+  条带内存与整页无关，实测 11 亿像素父进程 252 MiB）。**它不能证明 worker 直出安全，反之亦然**；
+  改任一份预算不连带另一份。位图**源**（嵌进导出的照片）的解码预算另有一份，按本机内存算，见 `rendercore.md`。
 - 看护：`tests/test_worker_export_pixel_budget.py`、`tests/test_write_back.py`（超预算 409 零改动）、
   `tests/test_error_codes.py`（文案两种语言）。
 

@@ -717,6 +717,10 @@ def _tools() -> list[dict]:
         tools.append(_fix_tool())
     if bridge.convert_host_available():
         tools.append(_convert_tool())
+    if bridge.versions_available():
+        tools.append(_versions_tool())
+    if bridge.project_journal_available():
+        tools.append(_project_journal_tool())
     return tools
 
 
@@ -989,8 +993,13 @@ _DATA_PROJECT = {
     "description": "项目目录（数据所在的工作区，绝对路径或已授权根下的相对路径）。",
 }
 
-#: 「从数据到图」三个工具（ADR 0236 §二）：受 `bridge.data_figure_available()` 管；**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
-DATA_FIGURE_TOOLS = ("tavotto_data_inspect", "tavotto_data_propose", "tavotto_data_commit")
+#: 「从数据到图」的工具（ADR 0236 §二；`tavotto_data_layout` 是 ADR 0249 第 3 期）：受 `bridge.data_figure_available()` 管；**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+DATA_FIGURE_TOOLS = (
+    "tavotto_data_inspect",
+    "tavotto_data_layout",
+    "tavotto_data_propose",
+    "tavotto_data_commit",
+)
 
 
 def _data_figure_tools() -> list[dict]:
@@ -1015,6 +1024,38 @@ def _data_figure_tools() -> list[dict]:
             },
         },
         {
+            "name": "tavotto_data_layout",
+            "title": "查看数据表的结构",
+            "description": (
+                "看一份表格（XLSX / CSV…）的结构：工作表、格子窗口（A1 坐标，一次最多 40 行 × 26 列，用 window 翻页）、合并单元格、"
+                "Tavotto 认出的几块数据与规则读法（reading）。规则读不成（一张表里有几块、表头有几层）时先看它，再用 tavotto_data_propose 的 reading 点名读哪一块。只读。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": _DATA_PROJECT,
+                    "folder": {
+                        "type": "string",
+                        "description": "数据所在的项目相对文件夹；不给 = 项目根。",
+                    },
+                    "table": {
+                        "type": "string",
+                        "description": "要看的那份数据（相对 folder 的路径，取自 tavotto_data_inspect）。",
+                    },
+                    "sheet": {
+                        "type": "string",
+                        "description": "XLSX 的工作表名；不给 = 第一张可见的表。",
+                    },
+                    "window": {
+                        "type": "string",
+                        "description": "要看的范围（如 A1 或 B7:F40）；不给 = 从左上角起。结果里的 next 给出下一屏。",
+                    },
+                },
+                "required": ["project_path", "table"],
+                "additionalProperties": False,
+            },
+        },
+        {
             "name": "tavotto_data_propose",
             "title": "从数据出画法备选",
             "description": (
@@ -1034,6 +1075,19 @@ def _data_figure_tools() -> list[dict]:
                         "description": "指定用哪份数据（相对 folder 的路径，取自 tavotto_data_inspect）；不给 = Tavotto 判断，多份时会问。",
                     },
                     "sheet": {"type": "string", "description": "XLSX 的工作表名。"},
+                    "reading": {
+                        "type": "object",
+                        "description": (
+                            "看过 tavotto_data_layout 之后点名读哪一块（要和 table 一起给）：sheet、region（如 A7:F40，取自 blocks）、"
+                            "header_row（列名所在的工作表行号）。Tavotto 按规则核过才照读，核不过当没给，结果的 reading.applied 说明用没用上。"
+                        ),
+                        "properties": {
+                            "sheet": {"type": "string"},
+                            "region": {"type": "string"},
+                            "header_row": {"type": "integer", "minimum": 1},
+                        },
+                        "additionalProperties": False,
+                    },
                     "hint": {
                         "type": "string",
                         "description": "用户想表达的科学问题（一句话，例如「比较三组处理的产率」）；只用于排序与选列，不进脚本。",
@@ -1134,6 +1188,104 @@ def _fix_tool() -> dict:
                 },
             },
             "required": ["mode"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _versions_tool() -> dict:
+    """版本时间线开放给宿主（ADR 0248 第 4 期）：`mode = save | list | restore`，与桌面 ⌘S 命名版本、版本时间线同一份存储。"""
+    return {
+        "name": "tavotto_versions",
+        "title": "排版版本（存 / 列 / 恢复）",
+        "description": (
+            "排版的版本时间线（与桌面同一份）：save 存命名版本，list 列版本，restore 恢复到某版。"
+            "restore 会改项目：先只回预览，把 next.question 原样问用户，同意后带 explicit_confirm、echo_digest 再调；恢复前自动存一份「恢复前」。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                (
+                    "mode",
+                    {
+                        "type": "string",
+                        "enum": ["save", "list", "restore"],
+                        "description": "save 存命名版本；list 列版本；restore 恢复（两步确认）。",
+                    },
+                ),
+                ("name", {"type": "string", "description": "save 用：版本名（必填）。"}),
+                ("description", {"type": "string", "description": "save 用：一句备注（可选）。"}),
+                (
+                    "version_id",
+                    {"type": "string", "description": "restore 用：mode=list 回的版本 id。"},
+                ),
+                (
+                    "limit",
+                    {
+                        "type": "integer",
+                        "description": "list 用：最多回几条（缺省 20，最多 100）。",
+                    },
+                ),
+                (
+                    "kind",
+                    {
+                        "type": "string",
+                        "enum": ["named", "moment", "auto", "manual"],
+                        "description": "list 用：只看这一类。",
+                    },
+                ),
+                (
+                    "base_revision",
+                    {"type": "string", "description": "restore 确认用：预览回的 base_revision。"},
+                ),
+                (
+                    "echo_digest",
+                    {"type": "string", "description": "restore 确认用：预览回的 echo_digest。"},
+                ),
+                (
+                    "explicit_confirm",
+                    {
+                        "type": "boolean",
+                        "description": "restore 用：只在用户看过预览并同意之后带 true。",
+                    },
+                ),
+            ),
+            "required": ["mode", "project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _project_journal_tool() -> dict:
+    """项目目标期刊（ADR 0248 第 6 期）：`mode = status | set`，与桌面「选期刊」同一份绑定。"""
+    return {
+        "name": "tavotto_project_journal",
+        "title": "项目目标期刊（查 / 设）",
+        "description": (
+            "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。"
+            "不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                (
+                    "mode",
+                    {
+                        "type": "string",
+                        "enum": ["status", "set"],
+                        "description": "status 看现在按哪本刊；set 设目标期刊。",
+                    },
+                ),
+                ("journal_id", _journal_id_prop()),
+                (
+                    "base_revision",
+                    {
+                        "type": "string",
+                        "description": "set 用（可选）：status 回的值；排版变了就不写。",
+                    },
+                ),
+            ),
+            "required": ["mode", "project_path", "layout"],
             "additionalProperties": False,
         },
     }
@@ -3694,6 +3846,41 @@ def _fit_data_budget(result: dict) -> dict:
     return result
 
 
+def _data_layout_lines(out: dict) -> list[str]:
+    if not out.get("ok"):
+        return [f"这份表读不了（{out.get('code')}）。"]
+    lines = [f"{out.get('table')}" + (f"（工作表 {out['sheet']}）" if out.get("sheet") else "")]
+    lines.append(
+        f"用到的范围 {out.get('used')}，这一屏 {out.get('window')}；格子见 structuredContent.cells。"
+    )
+    for b in out.get("blocks") or []:
+        kind = "数据" if b.get("data") else "非数据"
+        lines.append(f"- 块 {b.get('range')}（{kind}）")
+    reading = out.get("reading") or {}
+    if reading.get("ok"):
+        lines.append(
+            f"规则读得成：{reading.get('rows')} 行数据、{len(reading.get('columns') or [])} 列（列名见 structuredContent.reading）。"
+        )
+    elif reading:
+        lines.append(
+            f"规则读不成（{reading.get('code')}）：用 tavotto_data_propose 的 reading 点名读哪一块。"
+        )
+    if out.get("next"):
+        lines.append(f"还有内容：next = {json.dumps(out['next'], ensure_ascii=False)}")
+    return lines
+
+
+def _call_data_layout(args: dict) -> dict:
+    out = bridge.data_layout(
+        args.get("project_path"),
+        folder=args.get("folder"),
+        table=args.get("table"),
+        sheet=args.get("sheet"),
+        window=args.get("window"),
+    )
+    return _fit_data_budget({"content": _text(*_data_layout_lines(out)), "structuredContent": out})
+
+
 def _call_data_inspect(args: dict) -> dict:
     out = bridge.data_inspect(args.get("project_path"), args.get("folder"))
     return _fit_data_budget({"content": _text(*_data_inspect_lines(out)), "structuredContent": out})
@@ -3737,6 +3924,7 @@ def _call_data_propose(args: dict) -> dict:
         answers=args.get("answers"),
         client_request_id=args.get("client_request_id"),
         include_thumbnails=args.get("include_thumbnails") is not False,
+        reading=args.get("reading"),
     )
     view = res["view"]
     kind = view.get("kind")
@@ -3746,6 +3934,10 @@ def _call_data_propose(args: dict) -> dict:
         lines = _data_candidate_lines(view)
     else:
         lines = ["这份数据画不出合适的图（原因见 structuredContent.reasons）。"]
+    if (view.get("reading") or {}).get("applied") is False:
+        lines.append(
+            f"指定的 reading 没有用上（{view['reading'].get('code')}），以上按 Tavotto 自己的读法出。"
+        )
     content = _text(*lines)
     for thumb in res["thumbnails"]:
         content.append({"type": "image", "data": thumb["png_base64"], "mimeType": "image/png"})
@@ -3863,6 +4055,87 @@ def _call_fix(args: dict) -> dict:
     if out.get("ok") is False:
         result["isError"] = True
     return result
+
+
+def _call_project_journal(args: dict) -> dict:
+    out = bridge.project_journal(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        layout=args.get("layout"),
+        journal_id=args.get("journal_id"),
+        canvas_id=args.get("canvas_id"),
+        base_revision=args.get("base_revision"),
+    )
+    layout = args.get("layout")
+    if args.get("mode") == "status":
+        canvas = out["canvas"]
+        journal = canvas["journal"]
+        now = f"按「{journal['label']}」" if journal else "没有设目标期刊"
+        lines = [
+            f"「{layout}」的画布 {canvas['name'] or canvas['id']}：{now}，页宽 {canvas['page_mm']['w']} mm。"
+        ]
+    elif not out["written"]:
+        lines = [f"「{layout}」已经按「{out['journal']['label']}」，没有改动。"]
+    else:
+        before, after = out["page_before_mm"]["w"], out["page_after_mm"]["w"]
+        width = (
+            f"页面宽度由 {before} mm 调整为 {after} mm"
+            if before != after
+            else f"页面宽度保持 {after} mm"
+        )
+        lines = [
+            f"「{layout}」的目标期刊已设为「{out['journal']['label']}」，{width}。"
+            "图内的字号、线宽和字体没有改变。",
+        ]
+        if out["objects_outside_page"]:
+            lines.append(f"有 {out['objects_outside_page']} 个对象超出页面，建议重新排版。")
+        lines.append(
+            "（给助手：要退回就照 structuredContent.undo 调一次；重新排版用 tavotto_layout_arrange_plan；"
+            "检查用 tavotto_layout_preflight 带 journal_id。桌面打开这份排版时会再叠上期刊库里较新的要求。）"
+        )
+    return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_versions(args: dict) -> dict:
+    out = bridge.versions(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        layout=args.get("layout"),
+        name=args.get("name"),
+        description=args.get("description"),
+        version_id=args.get("version_id"),
+        canvas_id=args.get("canvas_id"),
+        limit=args.get("limit"),
+        kind=args.get("kind"),
+        base_revision=args.get("base_revision"),
+        echo_digest=args.get("echo_digest"),
+        explicit_confirm=args.get("explicit_confirm", False),
+    )
+    layout = args.get("layout")
+    mode = args.get("mode")
+    if out.get("status") == "needs_confirmation":
+        lines = [
+            "这一步还没有执行（恢复会改排版），要先问用户：",
+            out["next"]["question"],
+            "用户同意后，用 structuredContent.confirm_with 的参数再调一次；用户不同意就不恢复，不要替用户点头。",
+        ]
+    elif mode == "save":
+        v = out["version"]
+        lines = [f"已把「{layout}」此刻的内容存成版本「{v['name']}」（id {v['id']}）。"]
+    elif mode == "list":
+        if out.get("timeline") == "none":
+            lines = [f"「{layout}」还没有版本时间线（Tavotto 桌面从没保存过它）。"]
+        else:
+            lines = [
+                f"「{layout}」共 {out['total']} 个版本，列了最新的 {out['returned']} 个（新到旧）。"
+            ]
+    else:
+        back = out.get("before_restore") or {}
+        lines = [
+            f"已把「{layout}」恢复到版本「{out['version']['name']}」；恢复前的内容存成了「{back.get('name', '')}」。"
+            "要退回去：用 undo_token 经 tavotto_layout_annotate_undo 一步撤销，或再恢复「恢复前」那个版本。"
+        ]
+    return {"content": _text(*lines), "structuredContent": out}
 
 
 def _convert_next(out: dict, args: dict) -> dict | None:
@@ -4852,11 +5125,16 @@ HANDLERS = {
     # 从数据到图（ADR 0236 §二）：受 `bridge.data_figure_available()` 管（关着时不出现、调用回 `data_figure_unavailable`）；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_data_inspect": _call_data_inspect,
+    "tavotto_data_layout": _call_data_layout,
     "tavotto_data_propose": _call_data_propose,
     "tavotto_data_commit": _call_data_commit,
     # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎没有 `fixhost` 时不出现、调用回 `fix_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_fix": _call_fix,
+    # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎没有 `versionhost` 时不出现、调用回 `versions_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_versions": _call_versions,
+    "tavotto_project_journal": _call_project_journal,
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,
@@ -4989,7 +5267,12 @@ def _fit_error_budget(result: dict, budget: int = ERROR_RESULT_BUDGET_BYTES) -> 
 
 
 #: 接受 `journal_id` 的工具（宽松解析在分派前做一次，处理器与桥里一律只见精确 id）
-JOURNAL_RESOLVE_TOOLS = (*JOURNAL_ID_TOOLS, "tavotto_fix_to_journal", "tavotto_make_journal_ready")
+JOURNAL_RESOLVE_TOOLS = (
+    *JOURNAL_ID_TOOLS,
+    "tavotto_fix_to_journal",
+    "tavotto_make_journal_ready",
+    "tavotto_project_journal",
+)
 
 
 def _resolve_journal_arg(args: dict) -> tuple[dict, dict | None]:
@@ -5577,7 +5860,7 @@ class Server:
                 "改完 .py 之后调 tavotto_refresh_project（不是重跑脚本），Tavotto 界面会自己更新；"
                 "会话不用关：下一次调用（open / preflight / export…）会按新脚本重跑同一个会话并保留修改，不要 close 再 open。"
                 "要把图改到某期刊合规并导出，优先用 tavotto_make_journal_ready（一步走完，失败停在哪步会说明）。"
-                "按用户的话选工具：给了数据文件要画图 → tavotto_data_inspect / tavotto_data_propose（别自己写 matplotlib 画用户数据）；"
+                "按用户的话选工具：给了数据文件要画图 → tavotto_data_inspect / tavotto_data_propose（别自己写 matplotlib 画用户数据；表格里有几块、规则读不成时先 tavotto_data_layout 看结构，再用 reading 点名读哪一块）；"
                 "「看看有什么能改进」「按你的建议改」→ tavotto_suggest_plan；把排版里几张图排成一页 → tavotto_layout_arrange_plan；"
                 "只改宽度 / 字号下限 → tavotto_normalize_figure；往排版加箭头 / 文字标注 → tavotto_layout_annotate_plan。"
                 "项目路径必须在允许的根内，模型传的路径不是授权。结果带 elided 时用 tavotto_session_state 取件，别猜 gid。"

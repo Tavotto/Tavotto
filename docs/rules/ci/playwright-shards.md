@@ -27,7 +27,9 @@ order: 60
 | 环境 | 分片 | 步骤上限 | job 上限 |
 | --- | --- | --- | --- |
 | Windows 打包版 | 1–5 片各跑 `--project=chromium --shard=i/5`，第 6 片跑 webkit，第 7 片跑 chromium-en | 45 分钟 | 60 分钟 |
-| POSIX 源码版 | 7 片各跑 `--project=chromium --project=chromium-en --shard=i/7` | 35 分钟 | 45 分钟 |
+| POSIX 源码版 | 7 片各跑 `--project=chromium --project=chromium-en --shard=i/7` | 35 分钟 | 65 分钟 |
+
+装依赖另有时限（见 `build-reuse-and-caches.md` 末条），不算在 Playwright 步骤里；POSIX 的任务时限因此是 65 分钟。
 
 步骤上限早于 job 上限，给失败时的日志、trace 和 artifact 留出上传时间（#373）。
 两条腿的 job id、必需步骤、Gate 的依赖和必需检查保持原样。每片的 artifact 名都带片号，任一片失败则该腿失败。

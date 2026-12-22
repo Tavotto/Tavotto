@@ -48,6 +48,7 @@
     "runtimeCardTitle": "{{stem}}\naus {{script}}",
     "runtimeFromScript": "aus dem Skript {{script}}",
     "runtimeNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
+    "runtimeZoomNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
     "runtimeNoFile": "Diese Abbildung entsteht beim Ausführen eines Skripts und hat noch keine Originaldatei. Beim Exportieren wird eine neue Datei erstellt.",
     "runtimeRunAria": "{{script}} ausführen und Abbildungen erfassen",
     "runtimeSiblingOf": "Gleiche Quelle wie {{name}}",
@@ -1066,7 +1067,7 @@
       "linewidth": "Linienstärke"
     },
     "canvasFollows": "Diese Zeichenfläche folgt",
-    "canvasUnbound": "Diese Zeichenfläche folgt keinem Stil",
+    "canvasUnbound": "Kein Stil übernommen",
     "modeLabel": "Geltungsbereich des Stils",
     "modeCanvas": "Zeichenfläche",
     "modeFigure": "Abbildung",
@@ -2123,7 +2124,8 @@
         "network": "Der KI-Dienst ist nicht erreichbar. Versuchen Sie es später erneut.",
         "refused": "Der KI-Dienst hat diese Anfrage abgelehnt",
         "other": "Die KI konnte das Problem diesmal nicht beheben"
-      }
+      },
+      "otherPage": "Diese Reparatur wurde in einem anderen Browser gestartet. Bestätigen Sie sie dort, oder brechen Sie sie ab und starten Sie neu."
     },
     "inputs": {
       "title": "Erfasste Eingaben",
@@ -2418,8 +2420,7 @@
     "scheme": "Farbschema",
     "search": "Farbschemata durchsuchen",
     "noMatch": "Kein passendes Farbschema",
-    "notChosen": "Noch kein Farbschema",
-    "intro": "Wählen Sie ein Farbschema aus, damit gleichnamige Gruppen in allen Abbildungen dieselbe Farbe erhalten. Bei einem späteren Wechsel des Schemas behält jede Gruppe ihren Platz.",
+    "original": "Originalfarben",
     "groupFits": "Passend für diese Zeichenfläche",
     "groupMore": "Weitere",
     "styleBadge": "Stil",
