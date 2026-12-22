@@ -6300,6 +6300,8 @@ export default interface Resources {
       "cursorClose": "结束逐项处理",
       "cursorDone_other": "已处理，还剩 {{count}} 项",
       "cursorLabel": "逐项处理",
+      "domainScience": "科学表达",
+      "domainSpec": "图片规范",
       "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
       "failedHint": "这次没能查完，稍后再试。",
       "failedKeptHint": "这次没能查完，下面是上次的结果，可能已经过时。",

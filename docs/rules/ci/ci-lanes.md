@@ -226,6 +226,10 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 - **平台故障残局三步：gate 卡住整轮 rerun，PR 无检查推空提交，超时或分支保护踢出而自身 CI 绿、head 未变的按原 head 重排一次，同因再踢才查（错题本 L-159 升级，2026-11-27）。**
   合并组单独 rerun 带 needs 的 gate job 会 startup_failure；PR 上「no checks reported」是事件被吞。为什么：照这三步把一批 14 个 PR 一夜合完（#1857、#1864、#1866）；
   11-21 CLA 判定按合并前缀控预算报 budget_deferred 整组红，等前序合入后原样重排（#2064）；2026-11-25 组 CI 全绿、5 秒后合入被分支保护拒，同秒四个组一起被重建，原样重排一次过（#2207）。看护：只靠人记。
+- **`Native ggplot2` 的 Intel Mac 那一半合入 main 后才跑（2026-12-22，维护者同意）。** PR 上只跑 Windows 8 组；改到 R 相关路径的提交进 main 后跑
+  Intel Mac 8 组；每晚与手动触发两个系统都跑。为什么：当天触发 55 轮，每轮占 8 台、每台 13–37 分钟，macOS 并发上限 60 台被占满、合并组的 Mac 任务排队；
+  它本来就不是合入的必需检查。代价：只在 Intel Mac 上显形的 R 问题合入后才看得到。main 上同一时间只跑一轮、不取消跑到一半的；排队中的由更新的提交顶替，
+  所以红了要看从上一轮绿以来的全部提交。看护：`TestNativeRMacAfterMerge`。
 - **`Native ggplot2` 只因托管 runner 失联而红时自动重跑一次（2026-12-11，#2738）。** `native-ggplot-rerun.yml` 每半小时从 main 上跑
   `scripts/ci/rerun_lost_runners.py`：一轮里每个非绿任务都带 GitHub 的失联注解、且没有任何步骤报失败，才重跑失败的任务；真失败、超时、取消、
   列不全一律不动，第二次仍红就留着。只动每条分支最新的一轮，PR 还要开着且 head 未变——重跑旧的会经 concurrency 取消新的。不用 `workflow_run`：
