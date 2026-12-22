@@ -969,6 +969,7 @@
     "xscale": "x축 척도",
     "ylim": "Y 범위",
     "yscale": "y축 척도",
+    "zlim": "Z 범위",
     "zorder": "쌓기 순서",
     "loc_anchor": "기준점",
     "title": "제목"

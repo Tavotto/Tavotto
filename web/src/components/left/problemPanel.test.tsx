@@ -4,6 +4,7 @@
  * 三条硬规矩逐条量：普通界面**不出现内部标识**、「查不了」与「没问题」
  * **是两个答案**、修复**可撤销**。外加筛选、空态、键盘与轨道角标。
  */
+import { requireOne } from '@/test/requireOne'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -280,18 +281,48 @@ describe('普通界面不出现内部标识', () => {
     }
   })
 
-  it('技术详情（ⓘ）里有 gid：默认不在页面上，点开尾随格里的 ⓘ 才出现', async () => {
+  it('技术详情里有 gid：默认不在页面上，点一行才出现——同时那一行照旧被定位', async () => {
     await seed()
     await mount(<ProblemPanel />)
     await openCard()
     expect(document.querySelector('[data-issue-tech]')).toBeNull()
-    const toggle = container.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
-    expect(toggle.closest('[data-problem-trail]'), 'ⓘ 在行尾的尾随格里').toBeTruthy()
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    await click(toggle)
+    expect(container.querySelector('[data-issue-tech-toggle]'), '行尾不再有 ⓘ 按钮').toBeNull()
+    const allRows = () => [...container.querySelectorAll<HTMLElement>('[data-issue-row]')]
+    const row = allRows()[0]
+    expect(row.getAttribute('aria-current')).toBeNull()
+    await click(row)
     const details = document.querySelector<HTMLElement>('[data-issue-tech]')!
     expect(details.textContent).toContain('axes_0.xticks')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(row.getAttribute('aria-current'), '定位照旧').toBe('true')
+    // 点另一行：详情换成那一行的，不叠两个
+    // 真实鼠标先按下（落在浮层外 → 旧的收起）再抬起（新行的 click 开新的）
+    await act(async () => {
+      allRows()[1].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    })
+    await click(allRows()[1])
+    expect(document.querySelectorAll('[data-issue-tech]').length).toBe(1)
+    expect(allRows()[1].getAttribute('aria-current')).toBe('true')
+  })
+
+  it('定位晚几帧把焦点放进属性页字段：详情不收起；用户按键后焦点离开才收起', async () => {
+    await seed()
+    await mount(<ProblemPanel />)
+    await openCard()
+    // 属性页字段的替身（`ProblemPanel` 单挂时没有 Inspector）
+    const field = document.createElement('input')
+    const elsewhere = document.createElement('input')
+    document.body.append(field, elsewhere)
+    await click(container.querySelector<HTMLElement>('[data-issue-row]')!)
+    await act(async () => field.focus())
+    expect(document.querySelector('[data-issue-tech]'), '程序搬焦点不收起').not.toBeNull()
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+      elsewhere.focus()
+    })
+    expect(document.querySelector('[data-issue-tech]')).toBeNull()
+    field.remove()
+    elsewhere.remove()
   })
 
   it('悬停不改行高：尾随格只换透明度——静止是值，指到 / 聚焦时同一格换成「修复」与 ⓘ', async () => {
@@ -299,12 +330,11 @@ describe('普通界面不出现内部标识', () => {
     await mount(<ProblemPanel />)
     await openCard()
     const rowEls = [...container.querySelectorAll<HTMLElement>('[data-issue-row]')]
-    const toggles = [...container.querySelectorAll<HTMLElement>('[data-issue-tech-toggle]')]
-    expect(toggles.length).toBe(rowEls.length)
-    for (const t of toggles) {
-      // 与「定位」按钮同一个 li（兄弟），不是行下面另起的一行
-      const li = t.closest('[data-problem-trail]')!.parentElement!
-      expect(li.querySelector(':scope > [data-issue-row]')).toBeTruthy()
+    for (const r of rowEls) {
+      // 尾随格与「定位」按钮同一个 li（兄弟），不是行下面另起的一行
+      const li = r.closest('li')!
+      expect(li.querySelector('[data-problem-trail]')).toBeTruthy()
+      expect(li.querySelector('[data-issue-tech-toggle]')).toBeNull()
     }
     // 任何会随悬停 / 聚焦改 display 的类都不许出现（那正是每指一行清单跳 20px 的来源）
     const classes = rowEls
@@ -966,6 +996,19 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     expect(metas.length).toBe(2)
     expect(metas[0]).toContain('整张画布 · Figure 1')
     expect(metas[1]).toContain('整张画布 · 第二页')
+    // 建议档：标题右侧一枚中性徽章（page-aspect 属图片规范），不收缩、不进 meta 文本
+    const tags = [...container.querySelectorAll<HTMLElement>('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-domain]')]
+    expect(tags.map((e) => e.textContent)).toEqual(['图片规范', '图片规范'])
+    expect(tags[0].className).toContain('shrink-0')
+    // 悬停按钮在第二行右侧（不压徽章），渐隐只给第二行
+    const li = tags[0].closest('li')!
+    expect(requireOne(li, '[data-problem-trail]').className).toContain('bottom-0')
+    expect(requireOne(li, '[data-problem-item-meta]').parentElement!.style.maskImage).toBe('')
+    // 读屏：行按钮的 aria-label 里也带标注
+    expect(tags[0].closest('button')?.getAttribute('aria-label')).toContain('图片规范')
+    expect(metas[0]).not.toContain('图片规范')
+    // 需要处理档不带
+    expect(container.querySelector('[data-problem-card-key="tier:needs"] [data-problem-domain]')).toBeNull()
   })
 
   it('快速编辑中的那张图也算「当前图」（没有进图内编辑也一样）', async () => {
@@ -1128,7 +1171,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
     const last = rows().at(-1)!
     // 那一行不是第一个漫游落点（前面至少还有组头 / 别的行）
     expect(roamTargets().indexOf(last)).toBeGreaterThan(0)
-    const trail = last.closest('li')!.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
+    const trail = last.closest('li')!.querySelector<HTMLElement>('[data-problem-trail] button')!
     expect(trail).not.toBeNull()
     for (const k of ['ArrowDown', 'ArrowUp']) {
       await act(async () => {

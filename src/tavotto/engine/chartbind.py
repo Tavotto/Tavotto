@@ -102,6 +102,12 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
 def _series_columns(item):
     fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
     names = [item[key] for key in fields if key in item]
+    if group := item.get("row_groups"):
+        if "column" in group:
+            names.append(group["column"])
+        if measures := group.get("profile_columns"):
+            names.remove(item["x"])
+            names.extend(measures)
     if spec := item.get("anchored_stack"):
         names.extend([spec["anchor_y"], *spec["members"]])
     return names
@@ -163,7 +169,7 @@ def _trim_curve_padding(model, columns):
 
 
 def _edited_columns(model, text):
-    literals = set()
+    literals = {ax["category_column"] for ax in model["axes"] if "category_column" in ax}
     literals.update(
         a["text_column"]
         for t in model.get("texts", [])
@@ -175,11 +181,16 @@ def _edited_columns(model, text):
         for key in ax.get("row_tick_labels", {}).values()
         if isinstance(key, str)
     )
+    literals.update(ax["y_category_column"] for ax in model["axes"] if "y_category_column" in ax)
     sparse = {}
     mixed = {}
     for series in model["series"]:
         if group := series.get("bridge", {}).get("group_column"):
             literals.add(group)
+        if "column" in series.get("row_groups", {}):
+            column = series["row_groups"]["column"]
+            if all(isinstance(v, str) for v in model["dataset"]["columns"][column]):
+                literals.add(column)
         if series.get("skip_missing") or "missing_rows" in series:
             for key in ("x", "y", "y2"):
                 if key not in series:
@@ -243,6 +254,15 @@ def _edited_columns(model, text):
                 "bind_evidence_invalid", "Edit the measurements that determine the difference"
             )
         columns[target] = values
+    for item in model["series"]:
+        if "profile_columns" in item.get("row_groups", {}):
+            seat = item["x"]
+            if seat in columns and columns[seat] != before[seat]:
+                raise BindError(
+                    "bind_evidence_invalid",
+                    "Edit the measurements instead of their generated positions",
+                )
+            columns[seat] = before[seat]
     _trim_curve_padding(model, columns)
     _check_series_rows(model["series"], columns)
     return columns

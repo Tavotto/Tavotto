@@ -1,0 +1,136 @@
+name: Post-merge judge
+
+# 合入后全套检查的裁决（规则全文 docs/rules/ci/post-merge-suite.md）。
+#
+# 定时读 post-merge-suite.yml 已完成的运行记录：红了在同一提交上只重跑失败部分一次，确认后开 / 更新
+# issue（标签 post-merge:red）、只跑失败用例做有步数上限的二分。用定时而不用 workflow_run：后者不在
+# 本仓库批准的事件闭集里。只发信号与建议：不改仓库设置、不推分支、不撤回。
+#
+# 三个 job 权限分开：judge / report 能写 status 与 issue，但只跑 main 上的脚本；bisect 会执行历史
+# 提交的代码（都是已合入 main 的），只给只读权限。
+
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  judge:
+    name: judge
+    # 手动触发也只认 main 上的脚本。
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # 串行放在 job 级：二分可能跑几小时，不能挡住下一次裁决。
+    concurrency:
+      group: post-merge-judge
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write # 只重跑失败的 job
+      statuses: write
+      issues: write
+    outputs:
+      issue: ${{ steps.judge.outputs.issue }}
+      linux: ${{ steps.judge.outputs.linux }}
+      macos: ${{ steps.judge.outputs.macos }}
+      windows: ${{ steps.judge.outputs.windows }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/post_merge_gh.py judge --github-output "$GITHUB_OUTPUT"
+
+  bisect-linux:
+    needs: [judge]
+    if: needs.judge.outputs.linux != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      TASK: ${{ needs.judge.outputs.linux }}
+    outputs:
+      result: ${{ steps.bisect.outputs.result }}
+    steps: &bisect
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ fromJSON(env.TASK).python }}
+      - name: 只跑失败用例做二分
+        id: bisect
+        shell: bash
+        env:
+          TAVOTTO_TEST_HANG_SECONDS: "900"
+        run: |
+          set -euo pipefail
+          # 二分会反复切换工作区：脚本先拷到仓库外再跑
+          cp scripts/ci/post_merge_bisect.py "$RUNNER_TEMP/post_merge_bisect.py"
+          python "$RUNNER_TEMP/post_merge_bisect.py" --task-env TASK \
+            --install-cmd 'python -m pip install -q -e ".[dev]" && python -m pip install -q --only-binary=matplotlib matplotlib && python scripts/fetch_fonts.py' \
+            --github-output "$GITHUB_OUTPUT"
+
+  bisect-macos:
+    needs: [judge]
+    if: needs.judge.outputs.macos != ''
+    runs-on: macos-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      TASK: ${{ needs.judge.outputs.macos }}
+    outputs:
+      result: ${{ steps.bisect.outputs.result }}
+    steps: *bisect
+
+  bisect-windows:
+    needs: [judge]
+    if: needs.judge.outputs.windows != ''
+    runs-on: windows-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      TASK: ${{ needs.judge.outputs.windows }}
+    outputs:
+      result: ${{ steps.bisect.outputs.result }}
+    steps: *bisect
+
+  report:
+    name: report
+    needs: [judge, bisect-linux, bisect-macos, bisect-windows]
+    if: ${{ !cancelled() && needs.judge.outputs.issue != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # 单独一个组：和裁决同组的话，排队中的回填会被下一次定时裁决顶掉。
+    concurrency:
+      group: post-merge-report
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: 把二分结果写进 issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.judge.outputs.issue }}
+          LINUX: ${{ needs.bisect-linux.outputs.result }}
+          MACOS: ${{ needs.bisect-macos.outputs.result }}
+          WINDOWS: ${{ needs.bisect-windows.outputs.result }}
+        run: python3 -I scripts/ci/post_merge_gh.py bisect-report --issue "$ISSUE"

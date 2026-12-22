@@ -345,7 +345,11 @@ def _apply_legend_follow_contract(ownership: dict, state, legend_follow: dict):
                 model.default_binding[j] = "custom"
                 model.binding_override.pop(j, None)
                 continue
-            source = ownership.get(series_role)
+            if isinstance(series_role, tuple):
+                role, member = series_role
+                source = ownership[role][member]
+            else:
+                source = ownership.get(series_role)
             if source is None:
                 raise ChartManifestError(
                     "chart_manifest_ownership_invalid", f"legend_follow_source {series_role!r}"
@@ -736,7 +740,7 @@ def _shared_pen_aliases(manifest, roles, groups, ownership):
             _shared_control(by_gid, owner, peer, prop)
 
 
-def _apply_linked_pens(groups, intervals, ownership, state, owners, edits):
+def _apply_linked_pens(groups, intervals, ownership, state, owners, edits, grouped_lines):
     """A shared source pen takes the last accepted edit to any of its members."""
     from matplotlib.container import ErrorbarContainer
 
@@ -753,12 +757,14 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits):
             continue
         if key := by_member.get((role, prop)):
             series = ownership[role]
-            source_artist = series[0]
+            source_artist = state.resolve(gid) if role in grouped_lines else series[0]
             value = (
                 edit["value"]
                 if isinstance(series, ErrorbarContainer)
                 # Collection getters return dashes already multiplied by the pen width.
                 or prop == "linestyle"
+                or prop == "marker"
+                and role in grouped_lines
                 else getattr(source_artist, "get_" + prop)()
             )
             # Collection strokes store a single shared width in an array.
@@ -787,9 +793,23 @@ def _apply_linked_pens(groups, intervals, ownership, state, owners, edits):
             if isinstance(series, ErrorbarContainer):
                 targets = series.get_children()
             else:
-                targets = series[:1]
+                targets = series if "series:" + member in grouped_lines else series[:1]
+            group = grouped_lines.get("series:" + member, {})
+            marker = (
+                next(
+                    (m for m in group.get("symbols", {}).get("markers", ()) if m["shape"] == value),
+                    None,
+                )
+                if prop == "marker"
+                else None
+            )
             for artist in targets:
-                getattr(artist, "set_" + prop)(value)
+                if marker is not None:
+                    from . import chartconnections
+
+                    chartconnections.set_group_shape(artist, marker)
+                else:
+                    getattr(artist, "set_" + prop)(value)
                 if prop == "markersize":
                     artist.get_transform().invalidate()
     for role, width in widths.items():
@@ -935,6 +955,22 @@ def _show_series_ranks(manifest, ranks, stacks, state):
                 _shared_control(by_gid, head, peer, "zorder")
 
 
+def _script_spans(text):
+    """Older SVG backends packed multiple math glyphs into one positioned tspan."""
+    for span in text:
+        xs = span.get("x", "").split()
+        if len(xs) < 2:
+            yield span
+            continue
+        ys = span.get("y", "").split()
+        if len(ys) == 1:
+            ys *= len(xs)
+        for char, x, y in zip(span.text, xs, ys, strict=True):
+            glyph = span.makeelement(span.tag, {**span.attrib, "x": x, "y": y})
+            glyph.text = char
+            yield glyph
+
+
 def render_scaffold(
     fig,
     ownership: dict,
@@ -962,6 +998,7 @@ def render_scaffold(
     alpha_steps: dict | None = None,
     series_orders=(),
     series_anchors: dict | None = None,
+    grouped_lines: dict | None = None,
     linked_line_styles: dict | None = None,
     line_label_colors: dict | None = None,
     linked_error_pens: set | None = None,
@@ -1100,6 +1137,50 @@ def render_scaffold(
             runtime.overrides.ensure_text_fallback(ax.title)
         if pens := getattr(ax, "_tavotto_tick_pens", None):
             _sync_tick_pens(ax, pens, state.applied)
+    if grouped_lines:
+        # Capture accepted values before updating any sibling. Two independent
+        # inspector rows may have edited the same native slot in one replay.
+        slot_edits = {}
+        for edit in edits:
+            gid, prop = edit["gid"], edit["prop"]
+            role = gid_roles.get(gid)
+            if (
+                role not in grouped_lines
+                or prop not in ("linewidth", "color", "markersize", "marker")
+                or (
+                    prop == "marker" and "fixed_shape" not in grouped_lines[role].get("symbols", {})
+                )
+                or (prop == "markersize" and "symbols" not in grouped_lines[role])
+                or (gid, prop) not in state.applied
+            ):
+                continue
+            line = state.resolve(gid)
+            members = ownership[role]
+            if line in members:
+                slot = (
+                    members.index(line) % len(grouped_lines[role]["colors"])
+                    if prop == "color"
+                    else None
+                )
+                slot_edits[role, prop, slot] = getattr(line, "get_" + prop)()
+        for (role, prop, slot), value in slot_edits.items():
+            members = ownership[role]
+            targets = (
+                members if slot is None else members[slot :: len(grouped_lines[role]["colors"])]
+            )
+            marker = None
+            if prop == "marker":
+                options = grouped_lines[role]["symbols"]["markers"]
+                marker = next((m for m in options if m["shape"] == value), None)
+            for line in targets:
+                if marker is not None:
+                    from . import chartconnections
+
+                    chartconnections.set_group_shape(line, marker)
+                else:
+                    getattr(line, "set_" + prop)(value)
+                if prop == "markersize":
+                    line.get_transform().invalidate()
     for ax, pens in (mirrored_axis_pens or {}).items():
         gid = f"axes_{fig.axes.index(ax)}"
         for dim, pen in pens.items():
@@ -1130,6 +1211,7 @@ def render_scaffold(
             state,
             gid_roles,
             edits,
+            grouped_lines or {},
         )
     if column_symbols or marker_geometry:
         from . import chartconnections
@@ -1149,7 +1231,7 @@ def render_scaffold(
         for role, line in line_label_colors.items():
             if role not in explicit:
                 ownership[role].set_color(line.get_color())
-    if (linked_line_styles or marker_geometry) and legend_follow:
+    if (linked_line_styles or grouped_lines or marker_geometry) and legend_follow:
         runtime.overrides.legendmodel.sync_legends(state)
     for axis, candidates in visibility_titles:
         # Title layout can replace the Text artist before instrumentation.
@@ -1159,6 +1241,23 @@ def render_scaffold(
                 if runtime.overrides.legendmodel.source_visible(plot):
                     label.set_text(caption)
                     break
+    # Figure notes are literal by default. Parse only the bounded script
+    # runs of a native caption or an edit that round-trips through its reader.
+    scripted_notes = set()
+    for (gid, prop), value in state.applied.items():
+        if (
+            prop == "text"
+            and gid.startswith("fig.texts_")
+            and isinstance(value, str)
+            and "$" in value
+        ):
+            from . import origintext
+
+            original = state.originals.get((gid, prop))
+            if isinstance(original, str) and (label := origintext.scripted_caption(original)):
+                if value == label.text or origintext.native_script_edit(value):
+                    state.resolve(gid).set_parse_math(True)
+                    scripted_notes.add(gid)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.
@@ -1275,6 +1374,14 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
+    if scripted_notes:
+        from xml.etree import ElementTree as ET
+
+        for group in svg.iter():
+            if group.get("id") in scripted_notes:
+                for text in group.findall(".//{*}text"):
+                    text[:] = list(_script_spans(text))
+        fragment = ET.tostring(svg, encoding="utf-8")
     svg_ids = {el.attrib["id"] for el in svg.iter() if "id" in el.attrib}
     fragment_vb = [float(v) for v in svg.attrib["viewBox"].split()]
     fx, fy, fw, fh = fragment_vb

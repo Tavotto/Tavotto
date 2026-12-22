@@ -46,6 +46,7 @@ AXES_KEYS = (
     "series_order",
     "data_visible",
     "hidden_scales",
+    "rotation",
     "rect",
     "xlim",
     "ylim",
@@ -57,6 +58,7 @@ AXES_KEYS = (
     "ylabel",
     "kind",
     "categories",
+    "category_column",
     "gridlines",
     "grid_dash_stroke",
     "tick_marks",
@@ -69,6 +71,8 @@ AXES_KEYS = (
     "tick_label_pad",
     "y_axis_side",
     "linear_ticks",
+    "named_ticks",
+    "hidden_bound_labels",
     "zero_lines",
     "decimal_exponents",
     "tick_divisors",
@@ -110,6 +114,7 @@ SERIES_KEYS = (
     "error_anchor",
     "style_sources",
     "marker_geometry",
+    "row_groups",
     "style",
 )
 DATASET_KEYS = ("columns", "grids")
@@ -137,6 +142,8 @@ LEGEND_ITEM_KEYS = (
     "sample",
     "series",
     "label",
+    "member",
+    "group_label",
     "worksheet_label",
 )
 XY_KEYS = ("x", "y")
@@ -163,6 +170,7 @@ GROUP_MARKER_KEYS = (
     "interior",
     "stem_bounds",
 )
+ALPHA_STYLE_KEYS = ("alpha",)
 
 
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
@@ -173,6 +181,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "tick_fontfamily",
 )
 TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
+NAMED_TICK_KEYS = ("value", "label")
 LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")
 LINEAR_BREAK_KEYS = ("low", "high", "near_arm_pt", "far_arm_pt")
 LOG_TICK_POLICY_KEYS = (
@@ -231,8 +240,28 @@ MISSING_ROWS_SERIES_KEYS = (
     "dash_stroke",
     "y2",
 )
+LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
 EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "head_pt", "filled_head")
+ROW_GROUPS_KEYS = (
+    "column",
+    "colors",
+    "dashes",
+    "symbols",
+    "spokes",
+    "profile_columns",
+    "profile_axes",
+    "marker_gap",
+    "zorder",
+)
+GROUP_SPOKES_KEYS = ("center", "linewidth")
+SCATTER_GROUP_STYLE_KEYS = (*ALPHA_STYLE_KEYS, "markersize")
+LINE_GROUP_STYLE_KEYS = (*LINE_ALPHA_STYLE_KEYS, "markersize")
+SCATTER_SYMBOLS_KEYS = ("markers", "fixed_shape")
+PROFILE_SYMBOLS_KEYS = ("markers", "fixed_shape", "legend_marker_only")
+LINE_SYMBOLS_KEYS = ("markers", "gap", "legend_gap")
+ROW_GROUP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_groups")
+SYMBOL_SOURCES_KEYS = ("marker", "markersize")
 ERROR_SYMBOL_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
     "missing_rows",
