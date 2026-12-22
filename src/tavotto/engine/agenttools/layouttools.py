@@ -15,11 +15,8 @@ from types import SimpleNamespace
 
 from . import catalog as C, ondemand as od
 
-_APPLY_TOOLS = {
-    "annotate": "layout_annotate_apply",
-    "edit": "layout_edit_apply",
-    "field": {"annotate": "items", "edit": "ops"},
-}
+#: 两类方案各自的输入字段名
+_FIELD = {"annotate": "items", "edit": "ops"}
 
 
 class _Fail(Exception):
@@ -53,7 +50,8 @@ def _wrap(fn):
         except la.LayoutError as exc:
             return False, _dumps({"code": exc.code, **exc.detail}), exc.code
         except ds.BudgetExhausted as exc:
-            return False, _dumps(exc.payload), str(exc.payload["code"])
+            payload = _exhausted(exc)
+            return False, _dumps(payload), payload["code"]
         except layoutarrange.ArrangeInputError as exc:
             return False, str(exc), "bad_arguments"
         except layoutarrangeapply.ArrangeApplyError as exc:
@@ -63,6 +61,30 @@ def _wrap(fn):
             return False, layoutarrangeapply.failure_text(exc.code, getattr(exc, "why", "")), code
 
     return run
+
+
+def _budget(status: dict) -> dict:
+    """账本状态里去掉「退路方案」那一项：内置不给退路。"""
+    return {k: v for k, v in status.items() if k != "fallback_left"}
+
+
+def _exhausted(exc) -> dict:
+    """次数用完时回给模型的话。账本与数值同宿主；宿主的退路方案 / 最佳一版内置不做，所以下一步自己写。"""
+    if exc.kind == "renders":
+        next_step = "No more screenshots for this page. Go on with the facts you have."
+    elif exc.status["written"]:
+        next_step = (
+            "Stop planning and writing. What was written stays (layout_annotate_undo can undo it); "
+            "tell the user what is done and what is not."
+        )
+    else:
+        next_step = "Stop planning. Nothing was written; tell the user the attempts are used up."
+    return {
+        "code": exc.payload["code"],
+        "kind": exc.kind,
+        "next_step": next_step,
+        "drawing": _budget(exc.status),
+    }
 
 
 def _fit(out: dict) -> str:
@@ -143,45 +165,33 @@ def _story(args: dict, ctx: od.Context):
 
 
 def _plan(tool: str, args: dict, ctx: od.Context):
-    """标注（`annotate`）与改已有对象（`edit`）的方案：过额度闸 → 记一轮 → 只算不写。"""
+    """标注（`annotate`）与改已有对象（`edit`）的方案：查额度 → 记一轮 → 只算不写。"""
     from .. import layoutannotate as la, vectoredit as ve
 
     name = _name(args, ctx)
-    payload = args[_APPLY_TOOLS["field"][tool]]
+    payload = args[_FIELD[tool]]
     base, canvas_id = args["base_revision"], args.get("canvas_id")
     measure = ctx.host().measure
     ds, key = _ledger(ctx, name, args)
 
-    def propose(kind, items):
-        if kind == "annotate":
-            extra = {"fingerprint": args.get("fingerprint")} if tool == kind else {}
-            return la.propose(
-                ctx.project, name, items, measure, base_revision=base, canvas_id=canvas_id, **extra
-            )
-        return ve.propose(
-            ctx.project, name, items, measure, base_revision=base, canvas_id=canvas_id
-        )
-
-    def best():
-        return ds.best_version(
-            key,
-            tool,
-            current_revision=lambda: la.open_layout(ctx.project, name).revision,
-            propose=propose,
-            apply_tool=_APPLY_TOOLS,
-        )
-
-    fallback = ds.gate(key, tool, payload, best=best)
-    if not fallback:
-        ds.charge(key, "rounds")  # 方案每出一次算一轮，含失败的
+    ds.refuse(key, "rounds")
+    ds.charge(key, "rounds")  # 方案每出一次算一轮，含失败的
     lay = la.open_layout(ctx.project, name)
     canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
-    try:
-        plan = propose(tool, payload)
-    except la.LayoutError:
-        ds.record_plan(key, tool, payload, {})
-        raise
-    ds.record_plan(key, tool, payload, plan)
+    if tool == "annotate":
+        plan = la.propose(
+            ctx.project,
+            name,
+            payload,
+            measure,
+            base_revision=base,
+            canvas_id=canvas_id,
+            fingerprint=args.get("fingerprint"),
+        )
+    else:
+        plan = ve.propose(
+            ctx.project, name, payload, measure, base_revision=base, canvas_id=canvas_id
+        )
     images: list[dict] = []
     objects = plan.pop("objects", None)
     if ctx.vision and objects is not None and plan.get("base_revision") == lay.revision:
@@ -192,9 +202,7 @@ def _plan(tool: str, args: dict, ctx: od.Context):
             view = ve.preview_edit(canvas, {**plan, "objects": objects}, pdfs)
         if view is not None:
             images = _image(view["png"], "preview of the plan")
-    plan["drawing"] = ds.status(key)
-    if fallback:
-        plan["fallback"] = True
+    plan["drawing"] = _budget(ds.status(key))
     return plan, images
 
 
@@ -203,7 +211,7 @@ def _apply(tool: str, args: dict, ctx: od.Context):
 
     _writable(ctx)
     name = _name(args, ctx)
-    payload = args[_APPLY_TOOLS["field"][tool]]
+    payload = args[_FIELD[tool]]
     ds, key = _ledger(ctx, name, args)
     ds.refuse(key, "writes")
     extra = {"fingerprint": args.get("fingerprint")} if tool == "annotate" else {}
@@ -222,7 +230,7 @@ def _apply(tool: str, args: dict, ctx: od.Context):
         ds.charge(key, "writes")  # 真写进去才算一次写入
         ds.record_write(key, out["undo_token"], out.get("revision"), args["base_revision"])
     out.get("plan", {}).pop("objects", None)
-    out["drawing"] = ds.status(key)
+    out["drawing"] = _budget(ds.status(key))
     return out, []
 
 
@@ -288,7 +296,7 @@ def _render(args: dict, ctx: od.Context):
         ds.charge(key, "renders")  # 只有真发给模型的截图才扣
     elif png is not None:
         out["note"] = "The screenshot is not sent to this model; use the facts."
-    out["drawing"] = ds.status(key)
+    out["drawing"] = _budget(ds.status(key))
     return out, images
 
 

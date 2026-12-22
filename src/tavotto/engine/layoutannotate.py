@@ -67,7 +67,7 @@ ERROR_CODES = (
 )
 
 
-#: 标注条目的写法说明（给模型看；插件与内置助手同一份）
+#: 标注条目的写法说明（给内置助手看；插件 `server._LAYOUT_ITEMS` 是另一份字面量，`test_agent_layout_tools` 钉两份一致）
 ITEMS_DOC = (
     "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
     "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"

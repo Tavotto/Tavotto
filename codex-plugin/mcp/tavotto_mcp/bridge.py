@@ -7421,10 +7421,6 @@ LAYOUT_PANEL_UNAVAILABLE = (
 
 def layout_annotate_available() -> bool:
     la = _optional_engine("layoutannotate")
-    ds = _optional_engine("drawingsession")
-    # 有绘图账本但没有 `gate` 的引擎：额度闸无处可调，不能不计数地写——按「还不能」处理（升级引擎即可）
-    if ds is not None and hasattr(ds, "refuse") and not hasattr(ds, "gate"):
-        return False
     return la is not None and all(
         hasattr(la, n)
         for n in ("read_scene", "propose", "commit", "undo", "preview", "panel_script")
@@ -7539,12 +7535,6 @@ def _drawing_key(project: str, layout: str, canvas_id: str | None):
     return ds, ds.key_of(project, layout, canvas_id)
 
 
-def _drawing_error(exc) -> BridgeError:
-    """账本的 `BudgetExhausted` → 带结构化回包的 `BridgeError`。"""
-    pl = dict(exc.payload)
-    return BridgeError(f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl)
-
-
 def _drawing_refuse(ds, key, kind: str) -> None:
     """额度用完：抛带结构化回包的 `BridgeError`（code = drawing_budget_exhausted，含原因 / 下一步 / 剩余额度）。"""
     if ds is None:
@@ -7552,31 +7542,100 @@ def _drawing_refuse(ds, key, kind: str) -> None:
     try:
         ds.refuse(key, kind)
     except ds.BudgetExhausted as exc:
-        raise _drawing_error(exc) from exc
+        pl = dict(exc.payload)
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
 
 
 def _drawing_gate(ds, key, tool: str, payload, *, best=None) -> bool:
-    """出方案之前的额度闸；判据在引擎 `drawingsession.gate`。"""
+    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
+    其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
     if ds is None:
         return False
     try:
-        return ds.gate(key, tool, payload, best=best)
+        ds.refuse(key, "rounds")
+        return False
+    except ds.BudgetExhausted:
+        pass
+    bad = ds.take_fallback(key, tool, payload)
+    if bad == []:
+        return True
+    try:
+        ds.refuse(key, "rounds")
     except ds.BudgetExhausted as exc:
-        raise _drawing_error(exc) from exc
+        pl = dict(exc.payload)
+        bv = None
+        if best is not None and not exc.status["written"]:
+            try:
+                bv = best()
+            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
+                bv = None
+        if bv is not None:
+            pl["best_version"] = bv
+            pl["next_step"] = ds.best_next_step(bv)
+            pl["drawing"] = ds.status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
+        elif not exc.status["written"] and not ds.status(key)["fallback_left"]:
+            pl["next_step"] = ds.best_next_step(None)  # 退路名额也没了：什么都不要写
+        if bad:
+            pl["fallback_rejected"] = bad
+            pl["reason"] += (
+                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
+            )
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+    return False
 
 
 def _best_version(
     ds, dkey, tool: str, project, layout: str, canvas_id, *, propose, apply_tool: dict
 ) -> dict | None:
-    """方案轮数用完时的「交付最好的一版」；判据在引擎 `drawingsession.best_version`。"""
+    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
+    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
+    返回的都是**能直接交给现有 apply 工具的**输入 + 摘要，写入仍由 apply 重算、重核。"""
     la = _optional_engine("layoutannotate")
-    return ds.best_version(
-        dkey,
-        tool,
-        current_revision=None if la is None else (lambda: la.open_layout(project, layout).revision),
-        propose=propose,
-        apply_tool=apply_tool,
-    )
+    cand = ds.pick_best(dkey)
+    if cand is not None and la is not None:
+        if la.open_layout(project, layout).revision != cand["base_revision"]:
+            ds.drop_candidates(
+                dkey
+            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
+            cand = None
+    if cand is not None:
+        return {
+            "source": "candidate",
+            "round": cand["round"],
+            "verified": cand["verified"],
+            "apply_tool": apply_tool[cand["tool"]],
+            apply_tool["field"][cand["tool"]]: cand["payload"],
+            "base_revision": cand["base_revision"],
+            "echo_digest": cand["echo_digest"],
+            "echo": cand["echo"],
+            "note_draft": ds.note_draft(cand["verified"], cand["echo"]),
+        }
+    for att in reversed(ds.last_attempts(dkey)):
+        simp = ds.simplify(att["tool"], att["payload"])
+        if simp is None:
+            continue
+        plan = propose(att["tool"], simp)
+        if not plan.get("ok") or not plan.get("echo_digest"):
+            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
+        if ds.take_fallback(dkey, att["tool"], simp) != []:
+            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
+        return {
+            "source": "simplified",
+            "verified": not plan.get("unverified"),
+            "apply_tool": apply_tool[att["tool"]],
+            apply_tool["field"][att["tool"]]: simp,
+            "base_revision": plan["base_revision"],
+            "echo_digest": plan["echo_digest"],
+            "echo": list(plan.get("echo") or [])[:12],
+            "note_draft": ds.note_draft(False, []).replace(
+                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
+            ),
+        }
+    return None
 
 
 _APPLY_TOOLS = {
@@ -8193,8 +8252,7 @@ def layout_render(
 
 def layout_export_available() -> bool:
     """引擎有整页排版的导出 / 预检模块（`layoutexport`）且排版读取能力齐全；旧引擎没有就不出这两个工具。"""
-    lx = _optional_engine("layoutexport")
-    return layout_render_available() and lx is not None and hasattr(lx, "preflight_report")
+    return layout_render_available() and _optional_engine("layoutexport") is not None
 
 
 def require_layout_export():
@@ -8270,12 +8328,15 @@ def _layout_checks(
     dpi: int | None = None,
 ) -> dict:
     """整页预检（回包与 `run_preflight` 同形）；判据与回包在引擎 `layoutexport.preflight_report`。"""
+    report = getattr(require_layout_export(), "preflight_report", None)
+    if report is None:
+        return _layout_checks_without_engine_report(state, profile, formats, dpi)
 
     def amend(issues: list[dict]) -> None:
         issues += export_raster_issues(profile, formats, dpi)
         _soften_raster_dpi_for_journal(profile, issues)
 
-    return require_layout_export().preflight_report(
+    return report(
         state,
         profile,
         stamp=_profile_stamp(profile),
@@ -8283,6 +8344,119 @@ def _layout_checks(
         object_label=_layout_object_label,
         blocking_note="有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。",
     )
+
+
+#: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
+def _layout_skipped_checks(canvas: dict) -> list[str]:
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
+    texts = [o for o in objs if o.get("type") == "text"]
+    skipped = []
+    if any(o.get("textFormat") == "latex" for o in texts):
+        skipped.append("math_typeset")  # 公式能不能排出来
+    if any(o.get("sourceFont") for o in texts):
+        skipped.append("source_font")  # 原图字体在本机是否可用
+    return skipped
+
+
+def _layout_checks_without_engine_report(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """引擎没有 `layoutexport.preflight_report` 时（插件先于应用更新）照旧在这里做。回包与引擎那份逐字节相同
+    （`tests/test_mcp_compat.py`）。**删除条件**：插件支持的最低引擎版本包含 `preflight_report` 时，这一段整个删掉。"""
+    lx = require_layout_export()
+    render_errors = {
+        p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
+    }
+    spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
+    issues = lx.run_canvas_preflight(spec, profile)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in lx.unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{_layout_object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
+    issues += export_raster_issues(profile, formats, dpi)
+    _soften_raster_dpi_for_journal(profile, issues)
+    summary = engine_preflight.summarize(issues)
+    out = {
+        "ok": True,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "profile": _profile_stamp(profile),
+        "page_mm": spec["page"],
+        "panels": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "source": p.how,
+                **({"why": p.why} if p.why else {}),
+                "verified": state.manifests.get(p.id) is not None
+                or (p.how == "static" and p.kind == "raster"),
+            }
+            for p in state.plans
+        ],
+        "errors": summary["errors"],
+        "warnings": summary["warnings"],
+        "not_verifiable": summary["not_verifiable"],
+        "suggestions": summary["suggestions"],
+        "counts": summary["counts"],
+        "blocking": summary["blocking"],
+        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
+        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
+        "skipped_checks": _layout_skipped_checks(state.canvas),
+        "opened_sessions": state.opened,
+    }
+    if profile.get("journal_ref"):
+        out["journal_ref"] = profile["journal_ref"]
+    out["report"] = _format_layout_preflight(out, issues)
+    return out
+
+
+#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
+_LAYOUT_RENDER_FAILURES = ("open_failed", "export_failed")
+
+
+def _format_layout_preflight(out: dict, issues: list[dict]) -> str:
+    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
+    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
+    if not issues:
+        lines.append("✓ 全部通过")
+    label = {
+        "error": "✗ 阻断",
+        "warn": "! 警告",
+        "not_verifiable": "? 无法核验",
+        "suggestion": "· 建议",
+    }
+    for level in ("error", "warn", "not_verifiable", "suggestion"):
+        group = [i for i in issues if i["severity"] == level]
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"{label[level]}（{len(group)}）")
+        for issue in group:
+            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
+            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
+    if out["skipped_checks"]:
+        lines.append("")
+        lines.append(
+            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
+        )
+    if out["blocking"]:
+        lines.append("")
+        lines.append(
+            "有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。"
+        )
+    return "\n".join(lines)
 
 
 def layout_preflight(

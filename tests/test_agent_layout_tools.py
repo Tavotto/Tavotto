@@ -153,17 +153,38 @@ def test_without_a_layout_host_the_group_does_not_exist(project):
     assert "layout" not in od.blurbs_for("figure_edit")
 
 
-def test_round_budget_is_the_same_ledger_as_the_plugins(project, agent):
+@pytest.mark.parametrize("written", [False, True])
+def test_round_budget_is_the_same_ledger_as_the_plugins(project, agent, written):
+    """次数与宿主同一本账、同一上限；用完就停——内置不给退路方案，只许画框和文字也一样拒。"""
     base = agent.call("layout_scene")["json"]["base_revision"]
     key = drawingsession.key_of(
         str(project), LAYOUT, la.effective_canvas_id(str(project), LAYOUT, None)
     )
     for _ in range(drawingsession.ROUNDS_MAX):
         drawingsession.charge(key, "rounds")
-    bad = [{"kind": "shape", "name": "s", "shape": "rect"}]
-    reply = agent.call("layout_annotate_plan", items=bad, base_revision=base)
+    if written:
+        drawingsession.charge(key, "writes")
+    before = _file(project)
+    reply = agent.call("layout_annotate_plan", items=_items(), base_revision=base)
     assert reply["code"] == "drawing_budget_exhausted", reply
-    assert reply["json"]["fallback_rejected"] == ["shape"]
+    out = reply["json"]
+    assert "fallback_left" not in out["drawing"] and "best_version" not in out
+    assert ("What was written stays" if written else "Nothing was written") in out["next_step"]
+    assert _file(project) == before
+
+
+def test_write_budget_stops_the_third_write(project, agent):
+    key = drawingsession.key_of(
+        str(project), LAYOUT, la.effective_canvas_id(str(project), LAYOUT, None)
+    )
+    base, digest = _plan(agent)
+    for _ in range(drawingsession.WRITES_MAX):
+        drawingsession.charge(key, "writes")
+    before = _file(project)
+    reply = agent.call(
+        "layout_annotate_apply", items=_items(), base_revision=base, echo_digest=digest
+    )
+    assert reply["code"] == "drawing_budget_exhausted" and _file(project) == before
 
 
 def test_images_only_go_to_a_runner_that_asks_and_a_model_that_can_see(project, agent):
@@ -295,3 +316,17 @@ def test_the_apps_layout_host_measures_with_a_real_worker(vector_project):  # no
     finally:
         host.close()
     assert not pdf.exists()
+
+
+def test_item_syntax_is_the_same_text_on_both_routes():
+    """条目写法有两份字面量（插件不依赖引擎版本，内置在引擎里）：一处改了另一处要跟着改。"""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
+    from tavotto_mcp import server
+
+    assert (
+        server._LAYOUT_ITEMS["description"]
+        == la.ITEMS_DOC + "全文见 tavotto_guide section=layout-annotate。"
+    )
