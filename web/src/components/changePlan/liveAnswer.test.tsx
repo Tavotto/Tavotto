@@ -135,6 +135,28 @@ it('换了出版规范：印刷尺寸重算并注明是规范变了', async () =
   expect(changed()).toBe('standardData')
 })
 
+it('换了出版规范但算不出来：照样注明', async () => {
+  refreshAnswerFacts.mockResolvedValue(null)
+  show(entry(FIT, { standardKey: 'old' }))
+  drawn()
+  await settle()
+  expect(refreshAnswerFacts).toHaveBeenCalledTimes(1)
+  expect(changed()).toBe('standard')
+  expect(host.textContent).toContain('9 pt')
+})
+
+it('又换了一次规范且算不出来：上一套规范算的数不留下', async () => {
+  show(entry(FIT, { standardKey: 'old' }))
+  drawn()
+  await settle()
+  expect(host.textContent).toContain('12 pt')
+  refreshAnswerFacts.mockResolvedValue(null)
+  act(() => useDocumentStore.getState().commit(literal('换规范'), (d) => { d.profile = { id: 'x', journalRef: { id: 'x', catalogRev: 1, retrieved: '2026-12-22', label: 'X' } } }))
+  await settle()
+  expect(changed()).toBe('standard')
+  expect(host.textContent).not.toContain('12 pt')
+})
+
 it('清单：只注明；「重新回答」把原来那句问题再发一次', () => {
   show(entry(CHECKS))
   edit(EDITED)

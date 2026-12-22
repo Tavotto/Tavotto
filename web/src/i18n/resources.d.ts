@@ -7,6 +7,7 @@ export default interface Resources {
           "again": "重新回答",
           "figure": "图已修改，本回答基于修改前的图。",
           "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
+          "standard": "出版规范已更换，本回答基于原规范。",
           "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
         },
         "confirm": "确定",

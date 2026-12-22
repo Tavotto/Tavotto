@@ -20,8 +20,8 @@ import { usePlanPanel, usePlanSource } from './usePlanFigure'
 /** 说的是「这张图此刻怎样」的主体：图一改就可能不对。期刊对照、概念解释、配色候选、表单与图此刻的状态无关 */
 const FIGURE_KINDS = new Set(['checks', 'options', 'tune', 'vision', 'fit', 'steps', 'relations'])
 
-/** `figure` 图改过 · `figureData` 图改过、数据已重算 · `standardData` 换了出版规范、数据已重算 */
-export type AnswerChanged = 'figure' | 'figureData' | 'standardData'
+/** `figure` 图改过 · `figureData` 图改过、数据已重算 · `standard` 换了出版规范 · `standardData` 换了出版规范、数据已重算 */
+export type AnswerChanged = 'figure' | 'figureData' | 'standard' | 'standardData'
 
 const REFRESH_DELAY_MS = 300
 
@@ -61,11 +61,14 @@ export function useLiveAnswer(entry: PlanEntry, answer: ChangePlanAnswer | undef
   }, [calc, manifest, standardKey, entry.panelId])
 
   if (!answer || (!figure && !standard)) return { answer }
-  // 新一版还在算时先留着上一次算出来的（不跳回最初的数据），但只有为此刻这一版算的才说「已更新」
+  // 新一版还在算时先留着上一次算出来的（不跳回最初的数据），但只有为此刻这一版算的才说「已更新」。
+  // 留着的前提：按此刻这套规范算的（别的规范的数不能顶着「原规范」出现）；图撤回原样后，改图时算的那份也不再用
+  const kept = fresh && fresh.standardKey === standardKey && (figure || fresh.manifest === manifest) ? fresh : null
   // 数据整份换掉（只留种类与问的是哪一栏）：叠在旧数据上，这次没有的键会留着旧值
   const main = answer.main
-  const shown = fresh ? { ...answer, main: { kind: main?.kind, ...(main?.kind === 'fit' ? { target: main.target } : {}), ...fresh.data } as ChangePlanAnswer['main'] } : answer
-  const current = !!fresh && !!manifest && fresh.manifest === manifest && fresh.standardKey === standardKey
+  const shown = kept ? { ...answer, main: { kind: main?.kind, ...(main?.kind === 'fit' ? { target: main.target } : {}), ...kept.data } as ChangePlanAnswer['main'] } : answer
+  const current = !!kept && !!manifest && kept.manifest === manifest
   if (current) return { answer: shown, changed: figure ? 'figureData' : 'standardData' }
-  return { answer: shown, ...(figure ? { changed: 'figure' as const } : {}) }
+  // 算不出来（新规范没给栏宽、请求失败、这一版还没画好）照样注明，不能看起来像没变过
+  return { answer: shown, changed: figure ? 'figure' : 'standard' }
 }
