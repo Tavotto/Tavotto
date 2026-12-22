@@ -1471,11 +1471,13 @@
     },
     {
       "id": "chartmodel",
-      "doc_row": "计算图表绑定合同（N4，ADR 0182）：`engine/chartmodel.py`（Cha",
+      "doc_row": "计算图表绑定合同（N4，ADR 0182）",
       "authoritative": [
+        "src/tavotto/engine/chartfields.py",
         "src/tavotto/engine/chartmodel.py"
       ],
       "consumers": [
+        "web/src/types/chartContract.generated.ts",
         "web/src/types/chartModel.ts"
       ],
       "entries": [],

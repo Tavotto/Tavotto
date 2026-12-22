@@ -92,6 +92,19 @@ def _brief(entry: object, limit: int = 200) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def make_patch(gid: str, prop: str, value: object, *, identity: str | None = None) -> dict:
+    """Build one override without rounding its value or normalizing the batch."""
+    item = {"gid": gid, "prop": prop, "value": value}
+    if identity is not None:
+        item["identity"] = identity
+    return item
+
+
+def with_patch_value(patch: dict, value: object) -> dict:
+    """Keep target identity and any caller metadata when deriving an effective edit."""
+    return patch | make_patch(patch["gid"], patch["prop"], value)
+
+
 def canonicalize_with_diagnostics(
     patches: object,
 ) -> tuple[list[dict], list[dict]]:
@@ -133,12 +146,10 @@ def canonicalize_with_diagnostics(
             continue
         merged[(gid, prop)] = (identity, entry["value"])  # last-wins
 
-    canonical = []
-    for (gid, prop), (identity, value) in sorted(merged.items()):
-        item = {"gid": gid, "prop": prop, "value": value}
-        if identity is not None:
-            item["identity"] = identity
-        canonical.append(item)
+    canonical = [
+        make_patch(gid, prop, value, identity=identity)
+        for (gid, prop), (identity, value) in sorted(merged.items())
+    ]
     return canonical, dropped
 
 

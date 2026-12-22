@@ -460,6 +460,15 @@ describe('误差棒：示意图说清哪个数字改图上的哪一段（T20）'
     expect(diagram()!.querySelector('[tabindex]')).toBeNull()
   })
 
+  it('连续误差带保留线宽与填充透明度，省去端帽示意图', async () => {
+    const fields = errorbarFields().filter(({ prop }) => prop !== 'capsize' && prop !== 'cap_thickness')
+    seedRender(makeManifest([elementOf('axes_0.errorbar_0', 'errorbar', '误差带 1', fields)]))
+    await mount(['axes_0.errorbar_0'])
+    expect(row('linewidth')).toBeTruthy()
+    expect(row('alpha')).toBeTruthy()
+    expect(diagram()).toBeNull()
+  })
+
   it('没聚焦时哪一段都不亮', async () => {
     await seed()
     expect(diagram()!.getAttribute('data-active')).toBe('')
