@@ -173,6 +173,19 @@ describe('改图助手的确认卡', () => {
     expect(host.textContent).not.toContain('share_review')
   })
 
+  it('状态行：做成了才写对外动作；任务没成不写', async () => {
+    vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
+    await mount(session({ status: 'done', task: { outward: ['review_shared'] } } as never))
+    expect(host.textContent).toContain('已完成，生成了审阅链接')
+    expect(host.textContent).not.toContain('脚本没有变化')
+  })
+
+  it('状态行：任务超时不写对外动作', async () => {
+    vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
+    await mount(session({ status: 'timeout', task: { outward: ['reply_sent'] } } as never))
+    expect(host.textContent).not.toContain('发送了回复')
+  })
+
   it('原有步骤也写人话名字；排版与运行参数、运行参数与导出各有一句状态', async () => {
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
     const done = (task: Record<string, unknown>) =>

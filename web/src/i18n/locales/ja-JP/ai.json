@@ -99,7 +99,11 @@
       "layoutRunSettingsChanged": "レイアウトと実行引数を変更",
       "runSettingsChangedExported": "実行引数を変更、ファイルを書き出し",
       "changed": "変更あり",
-      "unchanged": "変更なし"
+      "unchanged": "変更なし",
+      "reviewShared": "レビューリンクを作成",
+      "reviewUpdated": "レビューリンクを更新",
+      "replySent": "返信を送信",
+      "envSet": "環境変数を設定"
     },
     "title": "タスク履歴",
     "unpin": "固定を解除",
@@ -285,7 +289,16 @@
       "edit": "スクリプトを編集",
       "verify": "描画して確認"
     },
-    "round": "{{n}} 回目"
+    "round": "{{n}} 回目",
+    "actionSep": "、",
+    "doneWith": "完了しました。{{items}}",
+    "andDid": "{{head}}、{{items}}",
+    "did": {
+      "reviewShared": "レビューリンクを作成",
+      "reviewUpdated": "レビューリンクを更新",
+      "replySent": "返信を送信",
+      "envSet": "環境変数を設定"
+    }
   },
   "status": {
     "aiAlreadyRan": "このリクエストはすでに実行されているため（タスクの記録は削除済み）、再送信されません。",

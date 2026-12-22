@@ -103,7 +103,11 @@
       "layoutRunSettingsChanged": "Mise en page et arguments modifiés",
       "runSettingsChangedExported": "Arguments modifiés, fichiers exportés",
       "changed": "Modifié",
-      "unchanged": "Aucune modification"
+      "unchanged": "Aucune modification",
+      "reviewShared": "Lien de relecture créé",
+      "reviewUpdated": "Lien de relecture mis à jour",
+      "replySent": "Réponse envoyée",
+      "envSet": "Variables d’environnement définies"
     },
     "title": "Historique des tâches",
     "unpin": "Désépingler",
@@ -305,7 +309,16 @@
       "edit": "Modifier le script",
       "verify": "Effectuer le rendu et vérifier"
     },
-    "round": "Tour {{n}}"
+    "round": "Tour {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Terminé ; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "lien de relecture créé",
+      "reviewUpdated": "lien de relecture mis à jour",
+      "replySent": "réponse envoyée",
+      "envSet": "variables d’environnement définies"
+    }
   },
   "status": {
     "aiAlreadyRan": "Cette demande a déjà été exécutée (son enregistrement a été supprimé) ; elle ne sera pas renvoyée.",

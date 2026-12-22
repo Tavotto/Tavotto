@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { observeFigureExecution } from '@/lib/figureExecutionEvents'
-import { i18n, msg, t } from '@/i18n'
+import { i18n, literal, msg, t } from '@/i18n'
 import {
   affectedAssetIdsOf,
   affectedFilesOf,
@@ -8,6 +8,7 @@ import {
   subscribeEvents,
   type ServerEvent,
 } from '@/lib/api'
+import { doneSummary } from '@/lib/aiDoneSummary'
 import { exportLocationDisplay } from '@/lib/exportLocation'
 import { checkAgentAdditions } from '@/lib/agentMerge'
 import { discoverAgentPlans } from '@/store/agentPlanDiscovery'
@@ -397,6 +398,12 @@ function announceAiDone(ev: DonePayload) {
   // 任务结局（TAF）：只翻译 `task.outcome`；刷新失败那条优先级最高，在上面已经返回。
   // completed + 没改动有意走下面的 `aiNoChange`（没写回 = 没做渲染层核对，不能说「核对一致」；转录 `statusText` 同一口径）
   const outcome = ev.task?.outcome
+  // 做成过对外动作：提示与状态行同一句（下面那几条单项提示说不全）
+  if (ev.status === 'done' && ev.task?.outward?.length) {
+    const tone = ev.changed && outcome === 'failed' ? 'error' : outcome === 'partial' || (ev.changed && outcome === 'completed') ? 'info' : 'done'
+    setStatus(literal(doneSummary({ ...ev.task, changed: ev.changed })), tone)
+    return
+  }
   // 只改了排版、脚本没动：不能说成「没有改动」，也不能说「项目未改动」
   if (!ev.changed && ev.task?.layout_written && ev.status === 'done' && outcome !== 'partial') {
     setStatus(msg('status.aiLayoutChanged', undefined, 'ai'), 'done')
@@ -420,7 +427,7 @@ function announceAiDone(ev: DonePayload) {
         ? 'status.aiTaskPartial'
         : ev.status === 'done' && ev.changed && outcome === 'failed'
           ? 'status.aiTaskFailedChanged'
-          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.exports?.length && !ev.task?.run_settings_written
+          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.exports?.length && !ev.task?.run_settings_written && !ev.task?.outward?.length
             ? 'status.aiTaskRejected'
             : null
   if (taskKey) {

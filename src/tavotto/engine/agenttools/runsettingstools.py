@@ -188,7 +188,10 @@ def _env_card(args: dict, ctx: od.Context) -> od.Confirm | None:
 
     def execute(_card) -> tuple:
         # `apply` 自己按 echo_digest 复核：等待中设置变过就拒绝
-        return _wrap(lambda _args, context: _write(echo, plan, context))(args, ctx)[:3]
+        before = set(ctx.run_writes)
+        result = _wrap(lambda _args, context: _write(echo, plan, context))(args, ctx)[:3]
+        ctx.env_writes |= ctx.run_writes - before
+        return result
 
     return od.Confirm(card, execute, "Nothing was changed.")
 

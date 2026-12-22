@@ -103,7 +103,11 @@
       "layoutRunSettingsChanged": "Impaginazione e argomenti modificati",
       "runSettingsChangedExported": "Argomenti modificati, file esportati",
       "changed": "Modificato",
-      "unchanged": "Nessuna modifica"
+      "unchanged": "Nessuna modifica",
+      "reviewShared": "Link di revisione creato",
+      "reviewUpdated": "Link di revisione aggiornato",
+      "replySent": "Risposta inviata",
+      "envSet": "Variabili d’ambiente impostate"
     },
     "title": "Cronologia attività",
     "unpin": "Non fissare più",
@@ -305,7 +309,16 @@
       "edit": "Modifica dello script",
       "verify": "Generazione e verifica"
     },
-    "round": "Ciclo {{n}}"
+    "round": "Ciclo {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Completato; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "link di revisione creato",
+      "reviewUpdated": "link di revisione aggiornato",
+      "replySent": "risposta inviata",
+      "envSet": "variabili d’ambiente impostate"
+    }
   },
   "status": {
     "aiAlreadyRan": "Questa richiesta è già stata eseguita (il relativo record è stato eliminato), quindi non verrà inviata di nuovo.",

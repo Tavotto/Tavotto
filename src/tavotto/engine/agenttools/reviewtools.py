@@ -136,6 +136,7 @@ def _send(card, ctx: od.Context, title: str, seen: tuple | None):
     if state["stage"] != "done" or not share:
         failure = state.get("failure") or "cancelled"
         return _fail(f"review_{failure}", f"The upload failed ({failure}).")
+    ctx.did("review_shared" if seen is None else "review_updated")
     return (
         True,
         _dumps(
@@ -254,6 +255,7 @@ def _reply_card(args: dict, ctx: od.Context) -> od.Confirm:
             return _fail(f"review_{exc.code}", f"Nothing was sent ({exc.code}).")
         if not out.get("ok"):
             return _fail(f"review_{out.get('failure')}", "The reply was not sent.")
+        ctx.did("reply_sent")
         return True, _dumps({"status": "sent", "comment_id": cid}), ""
 
     return od.Confirm(card, execute)

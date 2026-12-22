@@ -99,7 +99,11 @@
       "layoutRunSettingsChanged": "修改了排版和執行參數",
       "runSettingsChangedExported": "修改了執行參數，匯出了檔案",
       "changed": "已變更",
-      "unchanged": "未變更"
+      "unchanged": "未變更",
+      "reviewShared": "產生了審閱連結",
+      "reviewUpdated": "更新了審閱連結",
+      "replySent": "傳送了回覆",
+      "envSet": "設定了環境變數"
     },
     "title": "任務記錄",
     "unpin": "取消釘選",
@@ -285,7 +289,16 @@
       "edit": "編輯指令碼",
       "verify": "繪製並檢查"
     },
-    "round": "第 {{n}} 輪"
+    "round": "第 {{n}} 輪",
+    "actionSep": "，",
+    "doneWith": "已完成，{{items}}",
+    "andDid": "{{head}}，{{items}}",
+    "did": {
+      "reviewShared": "產生了審閱連結",
+      "reviewUpdated": "更新了審閱連結",
+      "replySent": "傳送了回覆",
+      "envSet": "設定了環境變數"
+    }
   },
   "status": {
     "aiAlreadyRan": "這則指示已執行過（其任務記錄已刪除），因此不會再次傳送。",

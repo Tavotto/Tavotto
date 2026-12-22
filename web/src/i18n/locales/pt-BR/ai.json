@@ -103,7 +103,11 @@
       "layoutRunSettingsChanged": "Layout e argumentos alterados",
       "runSettingsChangedExported": "Argumentos alterados, arquivos exportados",
       "changed": "Alterado",
-      "unchanged": "Sem alterações"
+      "unchanged": "Sem alterações",
+      "reviewShared": "Link de revisão criado",
+      "reviewUpdated": "Link de revisão atualizado",
+      "replySent": "Resposta enviada",
+      "envSet": "Variáveis de ambiente definidas"
     },
     "title": "Histórico de tarefas",
     "unpin": "Desafixar",
@@ -305,7 +309,16 @@
       "edit": "Editar o script",
       "verify": "Renderizar e verificar"
     },
-    "round": "Rodada {{n}}"
+    "round": "Rodada {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Concluído; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "link de revisão criado",
+      "reviewUpdated": "link de revisão atualizado",
+      "replySent": "resposta enviada",
+      "envSet": "variáveis de ambiente definidas"
+    }
   },
   "status": {
     "aiAlreadyRan": "Este pedido já foi executado (o registro da tarefa foi excluído), por isso não será enviado novamente.",

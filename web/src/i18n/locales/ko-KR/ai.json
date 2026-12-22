@@ -99,7 +99,11 @@
       "layoutRunSettingsChanged": "레이아웃과 실행 인수 변경",
       "runSettingsChangedExported": "실행 인수 변경, 파일 내보냄",
       "changed": "변경됨",
-      "unchanged": "변경 없음"
+      "unchanged": "변경 없음",
+      "reviewShared": "검토 링크 생성",
+      "reviewUpdated": "검토 링크 업데이트",
+      "replySent": "답글 전송",
+      "envSet": "환경 변수 설정"
     },
     "title": "작업 기록",
     "unpin": "고정 해제",
@@ -285,7 +289,16 @@
       "edit": "스크립트 수정",
       "verify": "렌더링 및 검사"
     },
-    "round": "{{n}}차"
+    "round": "{{n}}차",
+    "actionSep": ", ",
+    "doneWith": "완료됨, {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "검토 링크 생성",
+      "reviewUpdated": "검토 링크 업데이트",
+      "replySent": "답글 전송",
+      "envSet": "환경 변수 설정"
+    }
   },
   "status": {
     "aiAlreadyRan": "이 요청은 이미 실행되었으므로(작업 기록은 삭제됨) 다시 보내지 않습니다.",

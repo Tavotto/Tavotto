@@ -113,7 +113,11 @@
       "unchanged": "No change",
       "layoutChanged": "Layout changed",
       "runSettingsChanged": "Run arguments changed",
-      "exported": "Exported files"
+      "exported": "Exported files",
+      "reviewShared": "Review link created",
+      "reviewUpdated": "Review link updated",
+      "replySent": "Reply sent",
+      "envSet": "Environment variables set"
     },
     "title": "Task history",
     "unpin": "Unpin",
@@ -310,7 +314,16 @@
       "edit": "Edit the script",
       "verify": "Render and check"
     },
-    "round": "Round {{n}}"
+    "round": "Round {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Finished; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "review link created",
+      "reviewUpdated": "review link updated",
+      "replySent": "reply sent",
+      "envSet": "environment variables set"
+    }
   },
   "status": {
     "aiAlreadyRan": "This request already ran (its task record was deleted), so it won’t be sent again.",

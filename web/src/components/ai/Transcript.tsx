@@ -10,6 +10,7 @@ import enAi from '@/i18n/locales/en-US/ai.json'
 import { formatTime } from '@/i18n/format'
 import { connectionAgent, type AiConnection } from '@/lib/api'
 import { useConnectionCheck } from '@/hooks/useConnectionCheck'
+import { doneSummary } from '@/lib/aiDoneSummary'
 import { actionForReason, reasonOfAgentError, type ConnAction } from '@/lib/connectionCheck'
 import { splitNoticeText } from '@/lib/noticeText'
 import { cn } from '@/lib/utils'
@@ -108,24 +109,18 @@ function statusText(s: AiSession): string {
   // 「已完成，脚本没有变化」就是这个结局的准确翻译；没写回就没有渲染层核对，说「数据核对一致」反而是假话
   const outcome = s.task?.outcome
   if (outcome === 'needs_input' && s.task?.unmet?.some((item) => item.reason_code === 'dependency_decision')) return ai('dependency.waiting')
-  if (s.status === 'done' && s.changed) {
-    if (outcome === 'completed') {
-      const n = s.task?.corrections ?? 0
-      return n > 0 ? ai('session.taskVerifiedCorrected', { count: n }) : ai('session.taskVerified')
-    }
-    if (outcome === 'partial') return ai('session.taskPartial')
-    if (outcome === 'failed') return ai('session.taskFailedChanged')
-  }
-  // 只改了排版、脚本没动
-  if (s.status === 'done' && !s.changed && s.task?.layout_written)
-    return ai(s.task.run_settings_written ? 'session.doneLayoutRunSettings' : 'session.doneLayout')
-  if (s.status === 'done' && !s.changed && s.task?.run_settings_written && s.task.exports?.length)
-    return ai('session.doneRunSettingsExported')
-  if (s.status === 'done' && !s.changed && s.task?.exports?.length) return ai('session.doneExported')
-  if (s.status === 'done' && !s.changed && s.task?.run_settings_written) return ai('session.doneRunSettings')
+  if (s.status === 'done')
+    return doneSummary({
+      changed: s.changed,
+      outcome,
+      corrections: s.task?.corrections,
+      layout_written: s.task?.layout_written,
+      run_settings_written: s.task?.run_settings_written,
+      exports: s.task?.exports,
+      outward: s.task?.outward,
+    })
   // AI 这一侧没跑成的失败不是「没通过写回前检查」：走通用的「失败」
-  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && !s.task?.exports?.length && !s.task?.run_settings_written && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
-  if (s.status === 'done') return ai(s.changed ? 'session.doneChanged' : 'session.doneNoChange')
+  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && !s.task?.exports?.length && !s.task?.run_settings_written && !s.task?.outward?.length && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
   if (s.status === 'reverted') return ai('session.reverted')
   return statusLabel(s.status)
 }

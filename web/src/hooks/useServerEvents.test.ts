@@ -870,6 +870,16 @@ describe('AI 修改之后（ADR 0041）', () => {
     markStale.mockRestore()
   })
 
+  it('做成过对外动作：完成提示与状态行同一句', () => {
+    handleServerEvent(
+      ev({
+        kind: 'ai.done', pj: 'p1', session: 's1', status: 'done', changed: false, diff: '',
+        script: 'fig1.py', task: { outward: ['reply_sent'] },
+      }),
+    )
+    expect(useUiStore.getState().status).toMatchObject({ values: { text: '已完成，发送了回复' } })
+  })
+
   it('watcher 发的 panel.file_changed（没有 reason）照旧提示「脚本已更新」', () => {
     seed([panelObj('p1', 'Fig1.pdf', { script: 'fig1.py' })])
     handleServerEvent(ev({ kind: 'panel.file_changed', pj: 'p1', scripts: ['fig1.py'], stems: ['Fig1'] }))

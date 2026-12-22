@@ -101,7 +101,11 @@
       "layoutRunSettingsChanged": "Layout und Laufzeitargumente geändert",
       "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
-      "unchanged": "Keine Änderung"
+      "unchanged": "Keine Änderung",
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
     },
     "title": "Aufgabenverlauf",
     "unpin": "Lösen",
@@ -295,7 +299,16 @@
       "edit": "Skript bearbeiten",
       "verify": "Rendern und prüfen"
     },
-    "round": "Runde {{n}}"
+    "round": "Runde {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Fertig; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
+    }
   },
   "status": {
     "aiAlreadyRan": "Diese Anweisung wurde bereits ausgeführt (ihr Aufgabeneintrag wurde gelöscht) und wird daher nicht erneut gesendet.",

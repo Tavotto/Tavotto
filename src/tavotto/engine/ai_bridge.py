@@ -138,7 +138,7 @@ def _finish_on_demand(sess: dict) -> None:
 
 
 #: 任务结局上「脚本没动，但做了别的」的事实（实时事件与历史行同名；`exports` 带内容，其余是真假）
-_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports")
+_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports", "outward")
 
 
 def _confirm_card(sess: dict, emit, card_request) -> tuple:
@@ -210,13 +210,21 @@ def _finish_session(
     layout_written = od_context is not None and od_context.layout_writes > 0
     if layout_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "layout_written": True}
-    run_settings_written = od_context is not None and bool(od_context.run_writes)
+    run_settings_written = od_context is not None and bool(
+        od_context.run_writes - od_context.env_writes
+    )
     if run_settings_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "run_settings_written": True}
     # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
     exports = list(od_context.exports) if od_context is not None else []
     if exports and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "exports": exports}
+    # 确认卡做成的对外动作与环境变量：只记做成了的
+    outward = list(od_context.outward) if od_context is not None else []
+    if od_context is not None and od_context.run_writes & od_context.env_writes:
+        outward.append("env_set")
+    if outward and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "outward": outward}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -234,6 +242,7 @@ def _finish_session(
             layout_written=layout_written,
             run_settings_written=run_settings_written,
             exports=exports,
+            outward=outward,
         )
     )
     if (

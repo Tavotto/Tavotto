@@ -1204,9 +1204,13 @@ export default interface Resources {
       "snapshotClearedShort": "已清理",
       "state": {
         "changed": "有改动",
+        "envSet": "设置了环境变量",
         "exported": "导出了文件",
         "layoutChanged": "修改了排版",
         "layoutRunSettingsChanged": "修改了排版和运行参数",
+        "replySent": "发送了回复",
+        "reviewShared": "生成了审阅链接",
+        "reviewUpdated": "更新了审阅链接",
         "runSettingsChanged": "修改了运行参数",
         "runSettingsChangedExported": "修改了运行参数，导出了文件",
         "unchanged": "没有改动"
@@ -1360,6 +1364,8 @@ export default interface Resources {
       "figure": "整张图"
     },
     "session": {
+      "actionSep": "，",
+      "andDid": "{{head}}，{{items}}",
       "answering": "正在回答…",
       "correcting": "上一版没通过写回前检查，正在自动修正…",
       "dataFigureDone": "已新建脚本 {{script}}",
@@ -1368,6 +1374,12 @@ export default interface Resources {
       "dataFigurePartial": "已新建脚本 {{script}}，部分行没有画出",
       "dataFigureRunning": "正在读取数据并出图…",
       "dataFigureUnconfirmed": "结果未确认",
+      "did": {
+        "envSet": "设置了环境变量",
+        "replySent": "发送了回复",
+        "reviewShared": "生成了审阅链接",
+        "reviewUpdated": "更新了审阅链接"
+      },
       "doneChanged": "改动已写入脚本",
       "doneExported": "已完成，导出了文件",
       "doneLayout": "已完成，修改了排版",
@@ -1375,6 +1387,7 @@ export default interface Resources {
       "doneNoChange": "已完成，脚本没有变化",
       "doneRunSettings": "已完成，修改了运行参数",
       "doneRunSettingsExported": "已完成，修改了运行参数，导出了文件",
+      "doneWith": "已完成，{{items}}",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
       "revertedStatus": "已回滚助手的修改，正在重建图…",

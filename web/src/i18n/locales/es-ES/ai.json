@@ -103,7 +103,11 @@
       "layoutRunSettingsChanged": "Composición y argumentos cambiados",
       "runSettingsChangedExported": "Argumentos cambiados, archivos exportados",
       "changed": "Con cambios",
-      "unchanged": "Sin cambios"
+      "unchanged": "Sin cambios",
+      "reviewShared": "Enlace de revisión creado",
+      "reviewUpdated": "Enlace de revisión actualizado",
+      "replySent": "Respuesta enviada",
+      "envSet": "Variables de entorno definidas"
     },
     "title": "Historial de tareas",
     "unpin": "Dejar de fijar",
@@ -305,7 +309,16 @@
       "edit": "Modificar el script",
       "verify": "Renderizar y comprobar"
     },
-    "round": "Ronda {{n}}"
+    "round": "Ronda {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Terminado; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "enlace de revisión creado",
+      "reviewUpdated": "enlace de revisión actualizado",
+      "replySent": "respuesta enviada",
+      "envSet": "variables de entorno definidas"
+    }
   },
   "status": {
     "aiAlreadyRan": "Esta solicitud ya se ejecutó (se eliminó su registro de tarea), por lo que no se volverá a enviar.",

@@ -329,3 +329,36 @@ def test_another_browser_can_only_turn_down_this_one_card(on, project, client, m
     again = task.start("share_review", title="图二")
     _answer(client, project, again, "no", None)
     assert task.done()["code"] == "declined"
+
+
+def test_only_actions_that_really_happened_are_recorded(on, project, client, shared, monkeypatch):
+    """`outward` 是终态「发送了回复 / 更新了审阅链接」的依据：拒绝、发送失败都不许记。"""
+    _share_id, cid = shared
+    task = Task(project)
+    task.start("reply_review", comment_id=cid, text="a")
+    _answer(client, project, agentconfirm.current(SID), "no", None)
+    assert task.done()["code"] == "declined" and task.context.outward == []
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewshare, "reply", lambda *_: {"ok": False, "failure": "network"})
+        card = task.start("reply_review", comment_id=cid, text="b")
+        _answer(client, project, card, render=None)
+        assert not task.done()["ok"] and task.context.outward == []
+
+    for text in ("c", "d"):
+        card = task.start("reply_review", comment_id=cid, text=text)
+        _answer(client, project, card, render=None)
+        assert task.done()["ok"]
+    card = task.start("share_review")
+    _show(client, project, card)
+    _answer(client, project, card)
+    assert task.done()["ok"]
+    assert task.context.outward == ["reply_sent", "review_updated"]
+
+
+def test_a_new_link_is_recorded_as_created(on, project, client):
+    task = Task(project)
+    card = task.start("share_review", title="t")
+    _show(client, project, card)
+    _answer(client, project, card)
+    assert task.done()["ok"] and task.context.outward == ["review_shared"]

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from tavotto.engine import changeplan as cp, runconfig, runenv
+from tavotto.engine import ai_bridge, ai_history, changeplan as cp, runconfig, runenv
 from tavotto.engine.agenttools import (
     builtin_groups,  # noqa: F401
     ondemand as od,
@@ -272,3 +272,27 @@ def test_a_hung_card_render_is_given_up_after_the_limit_and_saves_nothing(monkey
     release.set()
     time.sleep(0.1)
     assert saved == []
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_only_a_confirmed_env_write_is_reported_and_not_as_run_arguments(
+    settings, tmp_path, monkeypatch, answer
+):
+    """终态说「设置了环境变量」的依据：点了同意且写成了；没同意就什么都不记。"""
+    ctx, root, _ = settings
+    monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "h.sqlite3")
+    ai_history.record_start(
+        {"id": "env1", "provider": "builtin", "script": "fig.py", "project": root, "prompt": "p"}
+    )
+    agent = Agent(ctx, "run_settings")
+    plan = agent.call("run_settings_plan", env_set={"NEW": "v"})["json"]
+    _confirmed(agent, plan["echo_digest"], lambda _c: answer)
+    sess = {"id": "env1", "status": "done", "diff": "", "changed": False, "transcript": [],
+            "refresh": None, "error": None, "od_context": ctx, "task": {"task_type": "figure_edit"}}  # fmt: skip
+    ai_bridge._finish_session(sess)  # noqa: SLF001
+    expected = ["env_set"] if answer else None
+    assert sess["task"].get("outward") == expected
+    assert "run_settings_written" not in sess["task"]
+    row = ai_history.get("env1")
+    assert row["outward"] == expected and row["run_settings_written"] is False
+    assert (ai_bridge._restored_task(row).get("task") or {}).get("outward") == expected  # noqa: SLF001

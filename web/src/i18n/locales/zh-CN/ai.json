@@ -111,7 +111,11 @@
       "unchanged": "没有改动",
       "layoutChanged": "修改了排版",
       "runSettingsChanged": "修改了运行参数",
-      "exported": "导出了文件"
+      "exported": "导出了文件",
+      "reviewShared": "生成了审阅链接",
+      "reviewUpdated": "更新了审阅链接",
+      "replySent": "发送了回复",
+      "envSet": "设置了环境变量"
     },
     "title": "任务历史",
     "unpin": "取消固定",
@@ -300,7 +304,16 @@
       "edit": "改脚本",
       "verify": "出图核对"
     },
-    "round": "第 {{n}} 轮"
+    "round": "第 {{n}} 轮",
+    "actionSep": "，",
+    "doneWith": "已完成，{{items}}",
+    "andDid": "{{head}}，{{items}}",
+    "did": {
+      "reviewShared": "生成了审阅链接",
+      "reviewUpdated": "更新了审阅链接",
+      "replySent": "发送了回复",
+      "envSet": "设置了环境变量"
+    }
   },
   "status": {
     "aiAlreadyRan": "这条指令已经执行过（任务记录已被删除），不会再次发送。",

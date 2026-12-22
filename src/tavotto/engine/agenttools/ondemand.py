@@ -83,6 +83,10 @@ class Context:
     run_settings_dirty: bool = False
     #: 本任务对运行设置的净改动（撤销记录的 token）：写了没撤、或撤掉了更早指令写的；终态据此说「修改了运行参数」
     run_writes: set = field(default_factory=set)
+    #: `run_writes` 里写环境变量的那几次（终态单独说「设置了环境变量」）
+    env_writes: set = field(default_factory=set)
+    #: 本任务经确认卡做成了的对外动作（`review_shared` / `review_updated` / `reply_sent`，按发生顺序、不重复）
+    outward: list = field(default_factory=list)
     retire: Callable[[], object] | None = None
     #: 终态时告诉画布这个脚本的运行设置变了（`run_settings_dirty` 时调一次）
     settings_changed: Callable[[], object] | None = None
@@ -117,6 +121,11 @@ class Context:
     def run_settings_written(self, token: str) -> None:
         self.run_writes.add(token)
         self._retire()
+
+    def did(self, fact: str) -> None:
+        """一个对外动作**确实做成了**；拒绝 / 超时 / 失败 / 结果未知都不许调。"""
+        if fact not in self.outward:
+            self.outward.append(fact)
 
     def run_settings_undone(self, token: str) -> None:
         # 本任务写的又撤掉 = 没改；撤掉的是更早指令写的 = 这一轮改了设置
