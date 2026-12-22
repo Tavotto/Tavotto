@@ -409,7 +409,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
         setInterval(() => {
           const win = document.querySelector<HTMLElement>('[data-story-window]')
           const step = document.querySelector('[data-story-step]')?.getAttribute('data-story-step')
-          if (w.__vis == null && step === 'refine' && win && win.style.opacity !== '0') w.__vis = Date.now()
+          // 真实可见 = 舞台已报 ready（样式表里 data-ready=0 时整扇窗是透明的）且没被换组压成内联 opacity:0
+          if (w.__vis == null && step === 'refine' && win && win.dataset.ready === '1' && win.style.opacity !== '0') w.__vis = Date.now()
         }, 10)
       })
       const a = await app({ noProject: true })
