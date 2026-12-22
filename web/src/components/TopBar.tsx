@@ -72,7 +72,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useUpdateStore } from '@/store/updateStore'
 import { BrandMark } from './ui/BrandMark'
 import { Button } from './ui/Button'
-import { Menu, MenuItem, MenuLabel, MenuSeparator } from './ui/Menu'
+import { Menu, MenuItem, MenuLabel, MenuSeparator, MenuSub } from './ui/Menu'
 import { Popover } from './ui/Popover'
 import { TextInput } from './ui/Input'
 import { Tip } from './ui/Tooltip'
@@ -253,8 +253,13 @@ function SaveOriginCopyItem() {
     } catch (err) {
       if (currentProjectId() !== pj) return
       const failed = all ? originCopyPageError(err, [panel, ...siblings]) : null
+      // The backend's own wording (often English) goes to 「复制详情」, not into the sentence.
+      const detailOf = (e: unknown) => {
+        const detail = e instanceof ApiError ? (e.body?.params as { detail?: unknown } | undefined)?.detail : undefined
+        return typeof detail === 'string' ? detail : undefined
+      }
       if (all && !failed) {
-        useUiStore.getState().setStatus(backendErrorMsg(err), 'error', { action: feedbackAction() })
+        useUiStore.getState().setStatus(backendErrorMsg(err), 'error', { action: feedbackAction(), copyDetail: detailOf(err) })
         return
       }
       const owner = failed?.panel ?? panel
@@ -274,6 +279,7 @@ function SaveOriginCopyItem() {
         : cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles' ? 'topbar.previewOriginColumns'
         : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : (sectorLabels || sectorSizes) ? 'topbar.previewOriginSectorLabels' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
       useUiStore.getState().setStatus(backendErrorMsg(err), 'error', {
+        copyDetail: detailOf(cause) ?? detailOf(err),
         action: chart || patches ? { label, run: () => {
           const store = useDocumentStore.getState()
           if (currentProjectId() !== pj || store.documentId !== documentId) return
@@ -1148,14 +1154,16 @@ export function DocumentMenu() {
       <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
-      <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
-      <SaveOriginCopyItem />
+      <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
+        <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
+        <SaveOriginCopyItem />
+        {hasOriginProject && (
+          <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
+            {t('topbar.exportOriginPackage')}
+          </MenuItem>
+        )}
+      </MenuSub>
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
-      {hasOriginProject && (
-        <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
-          {t('topbar.exportOriginPackage')}
-        </MenuItem>
-      )}
       {hasMultipleCanvases && (
         <>
           <MenuItem onSelect={() => void exportPackage('canvas')}>{t('topbar.exportCanvasPackage')}</MenuItem>

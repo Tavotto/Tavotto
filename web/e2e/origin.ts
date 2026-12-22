@@ -2,6 +2,12 @@ import type { Page } from '@playwright/test'
 import path from 'node:path'
 import { expect } from './fixtures'
 
+/** Origin items live in the 「Origin 集成」 submenu of the document menu. */
+export async function openOriginMenu(page: Page) {
+  await page.locator('[data-document-menu]').click()
+  await page.locator('[data-origin-menu]').click()
+}
+
 // Reopening keeps the original on the canvas. Its exact image cannot prove
 // that the newly imported panel has rendered. Allow page/layer choices in between.
 export async function chooseOriginFile(page: Page, file: string, graph?: string) {
@@ -11,7 +17,7 @@ export async function chooseOriginFile(page: Page, file: string, graph?: string)
     .join(''))
   const added = page.locator(`${panels}${exclude}:visible`)
   const stem = path.basename(file, '.opju')
-  await page.locator('[data-document-menu]').click()
+  await openOriginMenu(page)
   const choosing = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
   const render = page.waitForResponse(response => {
@@ -39,7 +45,7 @@ export async function openOrigin(page: Page, file: string, graph?: string) {
 }
 
 export async function saveOriginCopy(page: Page, allPages?: { screenshot: string }) {
-  await page.locator('[data-document-menu]').click()
+  await openOriginMenu(page)
   const saving = page.waitForResponse(r => new URL(r.url()).pathname === '/api/assets/origin-copy')
   const command = page.locator(allPages ? '[data-save-origin-pages]' : '[data-save-origin-copy]')
   if (allPages) {
