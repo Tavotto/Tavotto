@@ -19,7 +19,13 @@
 import { fetchAgentAdditions, type AgentAdditions, type AgentCanvasDiff } from '@/lib/api'
 import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
-import { activeProjectFile, noteReconciledRevision, setProjectFile, useDocumentStore } from '@/store/documentStore'
+import {
+  activeProjectFile,
+  noteReconciledRevision,
+  setProjectExternalChangeResolver,
+  setProjectFile,
+  useDocumentStore,
+} from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, ColorKeyOwned, FigureDocument, LayoutGroup, PanelObject, StyleTokens } from '@/types/document'
 
@@ -398,22 +404,42 @@ export function mergeAndReport(m: MergeableAdditions): boolean {
  * 返回停止函数（App 卸载时调）。
  */
 export function watchAgentAdditions(intervalMs = AGENT_WATCH_INTERVAL_MS): () => void {
-  let busy = false
-  const check = async () => {
-    if (busy || document.visibilityState === 'hidden') return
-    busy = true
-    try {
-      const m = await mergeableAgentAdditions()
-      if (m) mergeAndReport(m)
-    } finally {
-      busy = false
-    }
-  }
-  const onFocus = () => void check()
+  const onFocus = () => void checkAgentAdditions()
   window.addEventListener('focus', onFocus)
-  const timer = window.setInterval(() => void check(), intervalMs)
+  const timer = window.setInterval(onFocus, intervalMs)
+  setProjectExternalChangeResolver(resolveExternalChange)
   return () => {
     window.removeEventListener('focus', onFocus)
     window.clearInterval(timer)
+    setProjectExternalChangeResolver(null)
+  }
+}
+
+let checking = false
+/** 现在就问一次、能并就并（回到前台 / 定时 / 内置助手刚改完排版） */
+export async function checkAgentAdditions(): Promise<void> {
+  if (checking || document.visibilityState === 'hidden') return
+  checking = true
+  try {
+    const m = await mergeableAgentAdditions()
+    if (m) mergeAndReport(m)
+  } finally {
+    checking = false
+  }
+}
+
+/**
+ * 自动写进项目撞上「磁盘被改过」时先问一句能不能并（内置助手任务进行中就会改排版文件，这时桌面可能正好在自动保存）：
+ * 并得进 = 没有要用户裁决的事，不亮「别处有改动」；并不进（有冲突 / 不只是 Agent 写的 / 问不到）才亮。
+ * 手势进行中也算接住了：手势结束后的下一次自动保存会再问一次。
+ */
+async function resolveExternalChange(): Promise<boolean> {
+  try {
+    const m = await mergeableAgentAdditions()
+    if (!m) return false
+    if (useDocumentStore.getState().txn) return true
+    return mergeAndReport(m)
+  } catch {
+    return false
   }
 }

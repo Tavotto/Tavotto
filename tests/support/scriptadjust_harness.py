@@ -81,6 +81,7 @@ def _widen(field):
 _STRUCTURED: dict[str, object] = {
     "xlim": _widen,
     "ylim": _widen,
+    "zlim": _widen,  # 只有 3D 轴发（AdjGrid3D）
     # 锚点：图例的右上角钉在子图里的一个点上（预设 loc 是 upper right / left，两种都看得出挪动）
     "loc_anchor": [0.8, 0.7],
     # 网格透明度：默认 1.0，`_sample_value` 只挑 0.9，细网格线上低于像素阈值，看不出写没写
@@ -135,7 +136,7 @@ def _sample_color(key, field, k: int) -> str:
 _HELD_OUT = {
     "visible": {"visible"},
     "scale": {"xscale", "yscale"},
-    "lim": {"xlim", "ylim"},
+    "lim": {"xlim", "ylim", "zlim"},
     # 边框颜色 / 线宽：整图扫描里四条边同时被关掉、画不出来，所以单独扫；「全部」与四边各自分开两组，
     # 否则四边各自的设定把「全部」整个盖住，广播那条等于没验
     "spine_all": {"spine_color", "spine_linewidth"},

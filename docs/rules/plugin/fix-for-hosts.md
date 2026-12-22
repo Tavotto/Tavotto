@@ -7,7 +7,7 @@
 sheet: codex-plugin/AGENTS.md
 order: 56
 改到: `tavotto_(fix|convert|palette)`
-主题: 宿主修复、转换、配色 → fix-for-hosts.md convert-for-hosts.md palette.md
+主题: 修复、转换、配色 → fix-for-hosts.md convert-for-hosts.md palette.md
 必守要点: 两步确认
 -->
 
