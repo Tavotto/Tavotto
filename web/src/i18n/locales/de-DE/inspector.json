@@ -992,6 +992,7 @@
     "xscale": "X-Skalierung",
     "ylim": "Y-Bereich",
     "yscale": "Y-Skalierung",
+    "zlim": "Z-Bereich",
     "zorder": "Reihenfolge",
     "loc_anchor": "Anker",
     "title": "Titel"

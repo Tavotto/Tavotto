@@ -6,6 +6,7 @@ import { msg } from '@/i18n'
  * 不是静默成功，也不是横条。
  *
  * - 同一个面板、同一组文件只提醒一次（反复重渲染不再弹）；
+ * - 常驻（`sticky`），不几秒后自己消失；换项目时由 `projectStore` 撤掉并清账；
  * - 之后这个面板的回包不再带它（文件放开了、写进去了）就撤掉提醒，下次再被拒重新提醒。
  */
 export const LOCKED_WRITE_OWNER_PREFIX = 'locked.write:'
@@ -16,7 +17,7 @@ const noticed = new Map<string, string>()
 
 export interface LockedWriteNoticeDeps {
   ui: {
-    setStatus: (status: ReturnType<typeof msg> | null, tone?: 'info', opts?: { owner?: string }) => void
+    setStatus: (status: ReturnType<typeof msg> | null, tone?: 'info', opts?: { owner?: string; sticky?: boolean }) => void
     clearStatusOwnedBy: (owner: string) => void
   }
 }
@@ -42,10 +43,10 @@ export function noticeLockedWrites(
     files.length === 1
       ? msg('engine.lockedWriteSkipped', { file }, 'errors')
       : msg('engine.lockedWriteSkippedMany', { file, n: files.length }, 'errors')
-  deps.ui.setStatus(status, 'info', { owner })
+  deps.ui.setStatus(status, 'info', { owner, sticky: true })
 }
 
-/** 测试用：忘掉「提醒过」的记账 */
+/** 忘掉「提醒过」的记账（换项目时提示被撤掉了，切回来要能再说一次；测试也用它） */
 export function resetLockedWriteNotices(): void {
   noticed.clear()
 }

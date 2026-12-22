@@ -84,6 +84,8 @@ export function SearchSelect<T extends string>({
       onOpenChange={setOpen}
       align="start"
       width={width}
+      // 圆角同心：浮层 12 = 行 / 搜索框 8 + 内边距 4
+      className="p-1"
       trigger={
         <button
           type="button"

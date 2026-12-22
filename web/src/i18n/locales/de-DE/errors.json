@@ -540,7 +540,7 @@
     "data_header_row_invalid": "Diese Zeile kann nicht als Spaltennamen verwendet werden. Versuchen Sie es mit einer anderen Zeile.",
     "data_excel_unsupported": "Ältere Excel-Dateien (.xls / .xlsb) werden nicht unterstützt. Speichern Sie die Datei in Excel als .xlsx oder CSV.",
     "data_xlsx_invalid": "Diese Excel-Datei ist beschädigt oder keine gültige .xlsx-Datei und kann daher nicht gelesen werden.",
-    "data_xlsx_too_large": "Diese Excel-Datei ist entpackt zu groß oder enthält zu viele Inhalte und wurde nicht gelesen.",
+    "data_xlsx_too_large": "Diese Excel-Datei ist größer, als dieser Computer lesen kann. Speichern Sie sie als CSV und wählen Sie sie dann erneut aus.",
     "data_xlsx_unsafe": "Diese Excel-Datei enthält unsichere Inhalte (etwa externe Entitäten) und wurde nicht gelesen.",
     "data_sheet_not_found": "Das gewählte Arbeitsblatt ist in dieser Excel-Datei nicht vorhanden.",
     "data_missing": "Zeile {{row}}, Spalte {{col}} ist leer. Füllen Sie den Wert aus oder entfernen Sie die Zeile.",
@@ -1353,6 +1353,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Wissenschaftliche Darstellung",
+    "domainSpec": "Abbildungsvorgaben",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "Nicht automatisch prüfbar",
     "basisLabel": "Geprüft anhand",

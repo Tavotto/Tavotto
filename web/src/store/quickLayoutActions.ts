@@ -736,18 +736,16 @@ function finishApplied(
   // 「撤销」只在同一文档 / 画布、且栈顶还是这一条历史时撤；之后又改了别的，撤的就是别的了，只收胶囊
   const entry = useDocumentStore.getState().past.at(-1)
   const doneCtx = contextNow()
-  say(note('quickLayoutDone'), 'done', {
-    subline: noteLine(res, specName),
-    dismissMs: DONE_DISMISS_MS,
-    action: {
-      label: note('quickLayoutUndo'),
-      run: () => {
-        const cur = useDocumentStore.getState()
-        if (sameContext(doneCtx) && entry && cur.past.at(-1) === entry) undoRunner?.()
-        else useUiStore.getState().setStatus(null)
-      },
+  const undo: StatusAction = {
+    label: note('quickLayoutUndo'),
+    run: () => {
+      const cur = useDocumentStore.getState()
+      if (sameContext(doneCtx) && entry && cur.past.at(-1) === entry) undoRunner?.()
+      // 只收自己这一条（旁边留着的那条由通知轨收）：`setStatus(null)` 会连别的错误一起清掉
+      else if (useUiStore.getState().statusAction === undo) useUiStore.getState().dismissStatus('main')
     },
-  })
+  }
+  say(note('quickLayoutDone'), 'done', { subline: noteLine(res, specName), dismissMs: DONE_DISMISS_MS, action: undo })
   return 'applied'
 }
 

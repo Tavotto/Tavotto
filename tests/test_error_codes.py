@@ -49,6 +49,7 @@ _SOURCE_FILES = (
     "engine/project_refresh.py",
     "engine/atomicio.py",
     "engine/profilestore.py",
+    "engine/stylebrush.py",
     # `DocumentError("<code>")`（排版读写 / 命名）由 app 的 `DocumentError` 漏斗转成 JSON；S12 补进来：
     # 它的三个码（`reserved_name` / `figure_snapshot_invalid` / `schema_too_new`）此前没有任何文案
     "engine/documents.py",
@@ -100,6 +101,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.changeplan",
     # 「用 R 运行」的识别对象 / 安装包：`SetupError(code)` 由 app 的 ggplot2 端点转成 JSON
     "tavotto.engine.nativeggplot_setup",
+    # 版本时间线（ADR 0248 第 4 期把写入编排抽进引擎）：`TimelineError(code, …)` 由 app 的 `_timeline_error_response` 转成 JSON
+    "tavotto.engine.versiontimeline",
 )
 
 
@@ -666,6 +669,8 @@ USER_VISIBLE_CODES = {
     "profile_bad_data": set(),
     "profile_bad_spec": set(),
     "profile_bad_style": set(),
+    "profile_bad_brush": set(),
+    "brush_not_licensed": {"pro"},
     "profile_bad_json": set(),
     "profile_bad_format": set(),
     "profile_bad_schema": set(),

@@ -25,6 +25,10 @@ import 它）：本机 CLI/冒烟凭 `X-Tavotto-Auth` 头直连，二次启动/�
 `handoff-status-<端口>.json`（0600，`SessionState.status_token`，ADR 0008 2026-10-16 修订、ADR 0131 §六）：
 guard 只在 `GET /api/handoff/render-status` 上认它，带去任何其它端点（含 relaunch）一律拒；
 **新增类似的 scoped 凭据必须同样“按路径+方法限定、与主 secret 无关”**，别把它做成第二个通用 token。
+**登录请求没送到不等于凭据已用掉**（2026-12-22）：连接断开（没有任何响应）时页面用同一枚 nonce 最多再试三次；
+服务端 `redeem` 在锁内核对并作废，同一枚至多兑换一次，已兑换的重试得 403，再由 ping 判断 cookie 是否落地。
+迟迟没有回应的不自动重发（中止会丢掉那份 cookie）；会话失败页的「重新加载」先把服务端没答复过的 nonce 放回 fragment
+（`desktop.restoreUnspentCredential`）。**不要**为此在服务端给 nonce 加「短窗口内可重复兑换」。
 **旁路只有三个**：pytest 的 test_client（无状态天然旁路）、
 `--insecure-no-auth` / `TAVOTTO_INSECURE_NO_AUTH=1`（vite dev proxy、
 e2e、手工 curl；启动时打印警告；**发行构建拒绝启动**，只有源码与 CI 验收构建放行，ADR 0008 2026-12-11 修订）。看护 `tests/test_browser_auth.py` +
