@@ -148,7 +148,7 @@ describe('两个选择', () => {
       expect(b.className).toContain('text-base')
       expect(b.className).toContain('rounded-full')
     }
-    expect(decline.className).toContain('bg-surface-hover')
+    expect(decline.className).toContain('bg-key')
     expect(decline.parentElement).toBe(allow.parentElement)
   })
 
