@@ -65,7 +65,7 @@ test('流程 A：图标题 + X/Y 轴标题一起改字体 / 字号 / 加粗，�
   // 公共样式区出现（角色不同也能一起改——这正是修改前做不到的）
   await expect(panel.locator('[data-text-batch]')).toBeVisible({ timeout: 15_000 })
   // 对齐工具同时在：样式与几何互不排斥
-  await expect(panel.getByText('已选 3 个元素').first()).toBeVisible()
+  await expect(panel.locator('[data-identity]')).toContainText('已选 3 个元素')
 
   const size = panel.getByRole('textbox', { name: '字号' })
   // Fig1_kinetics 里三条文字的字号本来就一样，先把标题单独改掉造出 mixed
@@ -372,7 +372,7 @@ test('流程 D：设置页没有文字墙，问号键盘可达、Esc 可关，�
   await expect(help).toHaveAttribute('aria-expanded', 'false')
   await help.focus()
   await expect(help).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
-  await expect(page.getByText(/关联元素是手动摆过位置的标题/)).toBeVisible()
+  await expect(page.getByText(/包括手动摆放过的标题、轴标签、图例/)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(help).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 })
   // Esc 关的是气泡，不是整个设置对话框
