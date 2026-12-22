@@ -1757,6 +1757,28 @@ def test_two_tuned_values_never_share_one_target(env, monkeypatch):
     assert ["targets" in it for it in plan["answer"]["main"]["items"]] == [True, False]
 
 
+@pytest.mark.parametrize(("per_item", "kept"), [(15, True), (16, False)])
+def test_tune_targets_over_the_combined_change_limit_drop_for_the_whole_card(per_item, kept):
+    """单项都过、合起来超过一组的条数上限：点「确定」只会改一部分，整张卡不给目标。"""
+    from tavotto.engine import changeplan
+
+    field = {"prop": "linewidth", "type": "number", "value": 1.0, "min": 0.0, "max": 20.0}
+    gids = [f"ax0.line{i}" for i in range(4 * per_item)]
+    manifest = {"elements": [{"gid": g, "role": "line", "editable": [dict(field)]} for g in gids]}
+    items = [
+        {
+            "label": str(n),
+            "to": 2,
+            "targets": [{"gid": g, "prop": "linewidth"} for g in gids[n::4]],
+        }
+        for n in range(4)
+    ]
+    answer = {"main": {"kind": "tune", "items": items}}
+    changeplan.option_changes(answer, manifest)
+    assert all(("targets" in it) == kept and ("max" in it) == kept for it in items)
+    assert (changeplan.tune_preset({"answer": answer}, [3, 3, 3, 3]) is not None) == kept
+
+
 @pytest.mark.parametrize(
     "row",
     [

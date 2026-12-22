@@ -1724,6 +1724,7 @@ def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None
     且说的「现值」真是其中某个元素此刻的值（对错了属性就对不上）；不过就去掉这一项的目标。过了的带上这些属性共同的取值范围。"""
     by_gid = _by_gid(manifest)
     taken: set[tuple[str, str]] = set()
+    accepted: list[dict] = []
     for row in main.get("items") or []:
         targets = row.pop("targets", None)
         # 两个数值管同一处：后一个不认（点「确定」时不能一处写两个值）
@@ -1751,6 +1752,18 @@ def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None
             row["min"] = max(lows)
         if highs:
             row["max"] = min(highs)
+        accepted += changes
+    if not accepted:
+        return
+    # 点「确定」是把几项并成一组过守卫：单项能过、合起来超条数上限时只会改一部分，与预览对不上 → 整张卡不给目标
+    try:
+        got = preset_proposal(accepted, manifest, instruction=instruction)
+    except ValueError:
+        got = {"groups": [], "unhandled": []}
+    if got["unhandled"] or not got["groups"] or got["groups"][0]["changes"] != accepted:
+        for row in main.get("items") or []:
+            for key in ("targets", "min", "max"):
+                row.pop(key, None)
 
 
 def tune_preset(plan: object, values: list) -> list[dict] | None:
