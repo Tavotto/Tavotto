@@ -5360,6 +5360,30 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
   })
 
+  it('规范下拉末尾「选择期刊」展开期刊选择器：导出窗口不关、已选设置还在', async () => {
+    await setup(9)
+    if (!Element.prototype.scrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
+    }
+    const png = () => formatBox('PNG')
+    const before = png().checked
+    await click(png())
+    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    await click(trigger)
+    const entry = document.body.querySelector<HTMLElement>('[data-select-option="__choose-journal__"]')!
+    expect(entry, '下拉里没有「选择期刊」').toBeTruthy()
+    const profile = useDocumentStore.getState().doc.profile
+    await click(entry)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    expect(document.body.querySelector('[data-journal-list]')).not.toBeNull()
+    expect(useUiStore.getState().exportOpen).toBe(true)
+    // 那一项不是规范：文档的绑定不动
+    expect(useDocumentStore.getState().doc.profile).toBe(profile)
+    expect(png().checked).toBe(!before)
+  })
+
   it('PDF + PNG → PDF + TIFF，分辨率取期刊最高档 1000；PNG 仍能勾，名字后有标记、气泡说期刊没列出', async () => {
     await setup(9)
     await bindActa()
