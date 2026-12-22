@@ -1550,7 +1550,7 @@
     "report_journal_issue": "打开期刊反馈窗口"
   },
   "confirm": {
-    "canvasChanged": "画布在确认前改过，没有发送。",
+    "canvasChanged": "画布在确认前改过，没有发送。需要的话请再说一次。",
     "previewFailed": "没能生成要上传的画面，没有发送。",
     "openCanvas": "请先打开这张图所在的画布，再确认。",
     "shareTitle": "为这张图生成审阅链接？",

@@ -143,6 +143,8 @@ describe('改图助手的确认卡', () => {
     expect(host.textContent).toContain('为这个项目的脚本设置环境变量？')
     expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(true)
     expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
+    // 变量名照样列出，值不给
+    expect([...host.querySelectorAll('[data-ai-confirm] li')].map((li) => li.textContent)).toEqual(['A=已隐藏'])
   })
 
   it('没等到确认：原地一行说明', async () => {
@@ -191,7 +193,7 @@ describe('改图助手的确认卡', () => {
     await mount()
     await click('[data-ai-confirm-yes]')
     expect(q('[data-ai-confirm]')).toBeNull()
-    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('画布在确认前改过，没有发送。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('画布在确认前改过，没有发送。需要的话请再说一次。')
   })
 
   it('画面出不来：原地说明没有发送', async () => {

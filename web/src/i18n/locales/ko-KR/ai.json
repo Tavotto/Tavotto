@@ -1653,7 +1653,7 @@
     "report_journal_issue": "저널 피드백 창 열기"
   },
   "confirm": {
-    "canvasChanged": "확인 전에 캔버스가 변경되어 보내지 않았습니다.",
+    "canvasChanged": "확인 전에 캔버스가 변경되어 보내지 않았습니다. 보내려면 다시 요청해 주세요.",
     "previewFailed": "업로드할 이미지를 만들지 못해 보내지 않았습니다.",
     "openCanvas": "이 그림이 있는 캔버스를 먼저 연 다음 확인해 주세요.",
     "shareTitle": "이 그림의 검토 링크를 만들까요?",

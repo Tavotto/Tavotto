@@ -1602,7 +1602,7 @@
     "report_journal_issue": "Open journal feedback"
   },
   "confirm": {
-    "canvasChanged": "The canvas changed before you confirmed; nothing was sent.",
+    "canvasChanged": "The canvas changed before you confirmed; nothing was sent. Ask again if you still want to send it.",
     "previewFailed": "The image to upload could not be generated; nothing was sent.",
     "openCanvas": "Open the canvas with this figure first, then confirm.",
     "shareTitle": "Create a review link for this figure?",

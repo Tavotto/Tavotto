@@ -1763,7 +1763,7 @@
     "report_journal_issue": "Abrir feedback do periódico"
   },
   "confirm": {
-    "canvasChanged": "A tela mudou antes da confirmação; nada foi enviado.",
+    "canvasChanged": "A tela mudou antes da confirmação; nada foi enviado. Se ainda quiser enviar, peça novamente.",
     "previewFailed": "Não foi possível gerar a imagem a enviar; nada foi enviado.",
     "openCanvas": "Abra primeiro a tela que contém esta figura e depois confirme.",
     "shareTitle": "Criar um link de revisão para esta figura?",

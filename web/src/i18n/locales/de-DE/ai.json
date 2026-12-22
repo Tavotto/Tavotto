@@ -1708,7 +1708,7 @@
     "report_journal_issue": "Zeitschriften-Feedback öffnen"
   },
   "confirm": {
-    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert; es wurde nichts gesendet.",
+    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert; es wurde nichts gesendet. Wenn Sie es weiterhin senden möchten, bitten Sie erneut darum.",
     "previewFailed": "Das Bild zum Hochladen konnte nicht erzeugt werden; es wurde nichts gesendet.",
     "openCanvas": "Öffnen Sie zuerst die Zeichenfläche mit dieser Abbildung und bestätigen Sie dann.",
     "shareTitle": "Review-Link für diese Abbildung erstellen?",

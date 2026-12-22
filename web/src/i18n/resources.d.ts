@@ -519,7 +519,7 @@ export default interface Resources {
       "plain": "代码"
     },
     "confirm": {
-      "canvasChanged": "画布在确认前改过，没有发送。",
+      "canvasChanged": "画布在确认前改过，没有发送。需要的话请再说一次。",
       "envNote": "之后每次运行都会带上。",
       "envTitle": "为这个项目的脚本设置环境变量？",
       "notSend": "暂不发送",

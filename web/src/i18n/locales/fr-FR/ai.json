@@ -1763,7 +1763,7 @@
     "report_journal_issue": "Ouvrir le retour sur la revue"
   },
   "confirm": {
-    "canvasChanged": "La toile a changé avant la confirmation ; rien n’a été envoyé.",
+    "canvasChanged": "La toile a changé avant la confirmation ; rien n’a été envoyé. Si vous souhaitez toujours l’envoyer, redemandez-le.",
     "previewFailed": "L’image à envoyer n’a pas pu être générée ; rien n’a été envoyé.",
     "openCanvas": "Ouvrez d’abord la toile qui contient cette figure, puis confirmez.",
     "shareTitle": "Créer un lien de relecture pour cette figure ?",

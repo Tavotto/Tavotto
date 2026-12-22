@@ -52,7 +52,7 @@ GROUP_BLURBS: dict[str, str] = {
     "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
     "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check, export to files.",
     "suggest": 'Extra optional changes you noticed, as a card after the task. "What can be improved" or "apply your suggestions" is the app\'s own card, not this.',
-    "run_settings": "This script's run arguments and stdin answers: plan, apply, undo. Environment variables are read-only here.",
+    "run_settings": "This script's run arguments, stdin answers and environment variables: plan, apply, undo. Setting variables asks the user first.",
     "review": "External review of this figure: create or update the review link and reply to reviewers (each asks the user first), read comments, mark them resolved.",
     "reference": "Replicate a reference image the user attached to this task, onto the layout.",
 }

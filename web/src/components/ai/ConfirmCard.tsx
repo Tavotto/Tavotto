@@ -50,21 +50,23 @@ export function ConfirmCardSlot({ session }: { session: AiSession }) {
   let body: ReactNode = null
   if (card.preview) {
     body = (
-      <div className="rounded-md border border-border p-2">
-        <img
-          data-ai-confirm-preview
-          className="mx-auto max-h-24 w-full object-contain"
-          src={aiConfirmPreviewUrl(sid, card.id, session.project)}
-          alt={ct('preview')}
-        />
-      </div>
+      <img
+        data-ai-confirm-preview
+        className="mx-auto max-h-24 w-full object-contain"
+        src={aiConfirmPreviewUrl(sid, card.id, session.project)}
+        alt={ct('preview')}
+      />
     )
   } else if (card.kind === 'reply') {
     body = <p className="m-0 max-h-37.5 overflow-y-auto whitespace-pre-wrap break-words text-ink">{`“${view.body}”`}</p>
-  } else if (card.kind === 'env' && card.private) {
+  } else if (card.kind === 'env') {
+    // 变量值只给发起任务的页面（`private`）；别处只列名字，值写「已隐藏」
+    const rows = card.private
+      ? Object.entries(card.private)
+      : (view.names ?? []).map((name) => [name, translate('hiddenState', { ns: 'inspector' })])
     body = (
       <ul className="m-0 flex max-h-37.5 flex-col gap-1 overflow-y-auto p-0">
-        {Object.entries(card.private).map(([name, value]) => (
+        {rows.map(([name, value]) => (
           <li key={name} className="list-none break-all font-mono text-sm text-ink">
             {name}={value}
           </li>
@@ -85,8 +87,8 @@ export function ConfirmCardSlot({ session }: { session: AiSession }) {
       aria-label={labels.title}
       className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-base"
     >
-      <p className="m-0 break-words text-ink">{labels.title}</p>
-      {body}
+      <p className="m-0 break-words font-medium text-ink">{labels.title}</p>
+      {body && <div className="rounded-md border border-border p-2">{body}</div>}
       <div className="flex flex-col gap-1">
         {labels.notes.map((n) => (
           <p key={n} className="m-0 break-words text-sm text-ink-3">
