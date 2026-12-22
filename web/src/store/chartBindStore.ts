@@ -18,7 +18,7 @@ import type { FigureOrigin } from '@/types/document'
 
 export function hasBoundLayout(model: ChartModel): boolean {
   return model.axes.length > 1 ||
-    model.series.some(series => series.region?.shape === 'prediction_ellipses')
+    model.series.some(series => series.histogram_normal || series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const
@@ -132,8 +132,16 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   }
   const columns = chart.model.dataset.columns
   const calculated = new Set<string>()
-  for (const { row_groups: groups, x } of chart.model.series) {
-    if (groups?.profile_columns && x) calculated.add(x)
+  for (const { box_summary: summary, stored_box_summary: stored, notched_box: notch, quartile_box: quartile, sample_means: means, row_groups: groups, x } of chart.model.series) {
+    if ((notch || quartile || means || groups?.profile_columns) && x) calculated.add(x)
+    if (stored) {
+      for (const name of stored.positions) calculated.add(name)
+      for (const field of ['quartiles', 'whiskers', 'mean', 'extrema', 'percentiles'] as const) calculated.add(stored[field])
+    }
+    if (summary) for (const key of ['q1', 'q3', 'lower', 'upper', 'median'] as const) {
+      const column = summary[key]
+      if (column) calculated.add(column)
+    }
   }
   const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()

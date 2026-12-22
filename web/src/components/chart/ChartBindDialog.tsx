@@ -218,6 +218,9 @@ export function ChartBindDialog() {
                   {t('chartBind.columnDifference', { result, left, right })}
                 </p>,
               )}
+              {page?.series.some(series => series.stored_box_summary && !series.stored_box_summary.calculation) && <p data-saved-box-statistics className="text-xs text-ink-2">
+                {t('chartBind.savedBoxStatistics')}
+              </p>}
               {columns.length > 0 && <p className="truncate text-xs text-ink-3">{t('chartBind.columnsFound', { count: rows, columns: columns.join('、') })}</p>}
               {s.form.depthHeaders && <fieldset className="space-y-2">
                 <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : 'chartBind.worksheetDepth')}</legend>
@@ -254,7 +257,7 @@ export function ChartBindDialog() {
               <ol className="space-y-1 text-xs text-ink-2" data-chart-panel-bindings>
                 {page.axes.map((axis, index) => <li key={axis.id}>
                   {t('chartBind.panelColumns', { panel: index + 1, columns: [...new Set(page.series
-                    .filter(sr => sr.axes === axis.id).map(sr => [sr.x, sr.y].join(' × ')))].join(', ') })}
+                    .filter(sr => sr.axes === axis.id).map(sr => sr.histogram_normal ? sr.y : [sr.x, sr.y].join(' × ')))].join(', ') })}
                 </li>)}
               </ol>
               <p className="text-xs text-ink-3">{t('chartBind.panelInspector')}</p>

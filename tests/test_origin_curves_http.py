@@ -2010,6 +2010,155 @@ def test_delaunay_topology_follows_observations_through_native_copy(project):
     assert fixture.read_bytes() == original
 
 
+def test_paired_observations_keep_each_ordinate_through_native_copy(project):
+
+    client, _ = project
+    original = (Path(__file__).parent / "fixtures/origin/originlab/BeAf2Ys.opju").read_bytes()
+
+    def upload(name, raw):
+        return import_origin_page(client, f"{name}.opju", raw)
+
+    def check_third_row(render, expected, ink):
+        svg = ET.fromstring(render["svg"])
+        rows = [svg.find(f".//*[@id='axes_0.lines_{i}']") for i in range(7)]
+        assert all(row is not None and len(list(row.iter(NS + "use"))) == 2 for row in rows)
+        path = rows[2].find(NS + "path")
+        assert "stroke: " + ink in path.get("style").lower()
+        xy = [float(v) for v in path.get("d").split() if v not in ("M", "L")]
+        # Independent coordinates measured from the free Viewer's vector page, in points.
+        assert xy == pytest.approx(expected, abs=0.065)
+
+    asset, page = upload("BeforeAfter", original)
+    chart = page["chart"]
+    model = chart["model"]
+    (series,) = model["series"]
+    assert series["row_groups"]["profile_axes"] == ["axis", "right"]
+    assert series["row_groups"]["profile_columns"] == ["Book1_A", "Book1_B"]
+    assert "column" not in series["row_groups"]
+    assert [a["ylim"] for a in model["axes"]] == [[-3, 9], [0, pytest.approx(0.6)]]
+    check_third_row(
+        _render(client, chart, page["overrides"], file=asset),
+        [269.88, 110.28, 533.04, 455.76],
+        "#666699",
+    )
+    for owners in (["axis"], ["axis", "unknown"]):
+        invalid = copy.deepcopy(model)
+        invalid["series"][0]["row_groups"]["profile_axes"] = owners
+        with pytest.raises(chartmodel.ChartModelError, match="unresolved profile ordinate"):
+            chartmodel.validate_model(invalid)
+
+    columns = model["dataset"]["columns"]
+    before, after = (columns[k].copy() for k in ("Book1_A", "Book1_B"))
+    before[2], after[2] = 4.25, 0.625
+    text = "\n".join(
+        ["Book1_A\tBook1_B", *(f"{x}\t{y}" for x, y in zip(before, after, strict=True))]
+    )
+    bound = post_origin_binding(client, asset, chart, dataset_text=text)
+    assert bound.status_code == 200, bound.get_json()
+    chart = bound.get_json()
+    patches = [
+        *page["overrides"],
+        dict(gid="axes_0", prop="ylim", value=[-5, 10]),
+        dict(gid="axes_1", prop="ylim", value=[0, 1]),
+        dict(gid="axes_0.lines_2", prop="color", value="#a81959"),
+    ]
+    hot = _render(client, chart, patches, file=asset)
+    expected = [269.88, 231.24, 533.04, 227.64]
+    check_third_row(hot, expected, "#a81959")
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    fresh, cold = upload("Reopened", read_origin_copy(receipt))
+    assert cold["chart"]["model"]["dataset"]["columns"] == chart["model"]["dataset"]["columns"]
+    check_third_row(
+        _render(client, cold["chart"], cold["overrides"], file=fresh), expected, "#a81959"
+    )
+
+
+def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+
+    def upload(name, blob):
+        return import_origin_page(client, f"{name}.opju", blob)
+
+    asset, page = upload("Schoeller", raw)
+    chart = page["chart"]
+    model = chart["model"]
+    (series,) = model["series"]
+    group = series["row_groups"]
+    names = group["profile_columns"]
+    assert names == [f"Book1_{key}" for key in "BCDEFGH"]
+    assert model["axes"][0]["yscale"] == "log"
+    assert model["axes"][0]["ylabel"] == "Ca (meq/L)"
+    assert [e["member"] for e in chart["binding"]["legend"][0]["entries"]] == list(range(9))
+    table = {k: model["dataset"]["columns"][k].copy() for k in [group["column"], *names]}
+    table["Book1_A"][4] = "P-05α"
+    table["Book1_D"][4] = 3.21
+    rows = [
+        "\t".join(table),
+        *("\t".join(map(str, row)) for row in zip(*table.values(), strict=True)),
+    ]
+    response = post_origin_binding(client, asset, chart, dataset_text="\n".join(rows))
+    assert response.status_code == 200, response.get_json()
+    chart = response.get_json()
+    edits = [
+        *page["overrides"],
+        dict(gid="axes_0.lines_4", prop="color", value="#167070"),
+        dict(gid="axes_0.lines_3", prop="marker", value="o"),
+        dict(gid="axes_0.lines_2", prop="markersize", value=11),
+        dict(gid="axes_0.lines_1", prop="linewidth", value=3.5),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    fresh, cold = upload("Reopen", read_origin_copy(receipt))
+    reopened = cold["chart"]["model"]
+    (series,) = reopened["series"]
+    group = series["row_groups"]
+    for key, values in table.items():
+        assert reopened["dataset"]["columns"][key] == values
+    assert group["symbols"]["fixed_shape"] == "o"
+    assert group["colors"][4].lower() == "#167070"
+    assert series["style"] == {"linewidth": 3.5, "markersize": 11}
+    xs, ys = chartmodel.series_coordinates(series, reopened["dataset"]["columns"])
+    assert xs == list(range(1, 8)) * 9
+    assert ys == [v for row in zip(*(table[k] for k in names), strict=True) for v in row]
+    replay = _render(client, cold["chart"], cold["overrides"], file=fresh)
+    assert _values(_element(replay, "axes_0.legend.texts_4"))["text"] == "P-05α"
+    for i in range(9):
+        gid = f"axes_0.lines_{i}"
+        assert _values(_element(hot, gid)) == _values(_element(replay, gid))
+
+
+def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(project):
+    from tavotto.engine import origincategories, originchart, originwrite
+
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    _, _, records, _ = originchart.select_page(raw, None)
+    changed = originwrite._assemble(
+        raw, origincategories.rewrite(raw, records["Book1_A"], {4: "TBA-30"})
+    )
+    client, _ = project
+    response = client.post("/api/assets/import?name=Shared.opju", data=changed)
+    assert response.status_code == 201, response.get_json()
+    asset = response.get_json()
+    page = asset["imported_chart"]
+    replay = _render(client, page["chart"], page["overrides"], file=asset["id"])
+    group = ET.fromstring(replay["svg"]).find(".//*[@id='axes_0.lines_0']")
+    assert group is not None
+    path = group.find(NS + "path").get("d").split()
+    assert path.count("M") == 2 and path.count("L") == 12
+    assert len(list(group.iter(NS + "use"))) == 14
+    assert [_values(_element(replay, f"axes_0.legend.texts_{i}"))["text"] for i in (0, 4, 8)] == [
+        "TBA-30",
+        "TBA-11",
+        "@@@",
+    ]
+
+
 def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(project):
     import numpy as np
 

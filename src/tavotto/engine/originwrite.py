@@ -463,8 +463,11 @@ def _encode(encoding, value, original):
         ):
             return original[:1]
         return bytes([opju.LINESTYLES.index(value)])
-    if encoding in ("marker", "scatter_marker"):
+    if encoding in ("marker", "box_marker", "scatter_marker"):
+        from .originquartiles import OUTLIER_MARKERS
+
         markers = {
+            "box_marker": OUTLIER_MARKERS,
             "marker": opju.MARKERS,
             "scatter_marker": opju.SCATTER_MARKERS,
         }[encoding]
@@ -661,6 +664,8 @@ def _field(gid, prop, fields, scaffold):
     for index, span_gid in enumerate(scaffold.get("facts", {}).get("x_span_gids", ())):
         if gid == span_gid:
             return fields.get(("axes:axis", f"x_span_{index}_{prop}"))
+    if gid in scaffold.get("facts", {}).get("mean_marker_gids", ()):
+        return fields.get(("axes:axis", "sample_" + prop))
     for name, line_gid in scaffold.get("facts", {}).get("bound_guide_gids", {}).items():
         if gid == line_gid:
             return fields.get(("axes:axis", "bound_" + name + "_" + prop))
@@ -1148,9 +1153,13 @@ def _record_changes(
     cluster_widths = {}
     shared_values = {}
     palette_values = {}
+    object_styles = {}
     point_inks, category_slots = {}, {}
     for edit in edits:
         control = _field(edit["gid"], edit["prop"], fields, scaffold)
+        if control and control[2] == "box_symbol":
+            span, offset, _ = control
+            object_styles.setdefault(span, {})[offset] = (edit["prop"], edit["value"])
         if control and control[2] == "point_color":
             span, offset, _ = control
             point_inks.setdefault(span, {})[offset] = edit["value"]
@@ -1708,11 +1717,21 @@ def _record_changes(
                 if encoded != header[pos : pos + 4]:
                     _replace_sparse(record, pos, encoded, allow_resize=True)
             continue
+        if encoding == "table_row_fontsize":
+            offset, scale, base = offset
+            edge = cartesian.edges["x", "near"]
+            row = edge.label_row
+            original = edge.scalars[91][row.format_body : row.format_end]
+            text, value = origintext.edited(original, base, {"fontsize": value / scale})
+            style_updates.setdefault(("x", "near"), {})["row_format"] = text
+            encoding = "integer_points"
         if encoding == "span_bounds":
             element = next(
                 (el for el in (hot_manifest or {}).get("elements", ()) if el["gid"] == gid), {}
             )
             _write_span_bounds(raw, changes, (start, end), offset, element.get("shape_bounds"))
+            continue
+        if encoding == "box_symbol":
             continue
         if prop in ("fontsize", "title", "title_fontsize"):
             heading = fields.get((gid, "title"))
@@ -1751,6 +1770,9 @@ def _record_changes(
             _, _, old = cartesian.edges[offset].panel_fill()
             ink = opju.color_bytes(value, old)
             style_updates.setdefault(offset, {})["panel_fill"] = int.from_bytes(ink, "little")
+            continue
+        if encoding == "category_fontsize":
+            style_updates.setdefault(("x", "near"), {})["category_fontsize"] = value
             continue
         if encoding in ("edge_tick_width", "edge_major_length", "edge_minor_length"):
             value /= grid_scale
@@ -1880,6 +1902,16 @@ def _record_changes(
             if type(value) not in (int, float):
                 raise OriginFormatError("Invalid native point size")
             value /= scale
+        if encoding in ("packet_points", "packet_color", "packet_linestyle", "packet_box_marker"):
+            # Several properties share this length-prefixed settings packet.
+            current = changes.get((start, end), memoryview(raw)[start:end])
+            _, body = varint(current, 0)
+            packet = bytearray(current[body:])
+            kind = encoding.removeprefix("packet_")
+            original = sparse(packet, 0, offset + 4)[offset:] if kind == "color" else None
+            _replace_sparse(packet, offset, _encode(kind, value, original), allow_resize=True)
+            changes[start, end] = _varbytes(len(packet)) + packet
+            continue
         if encoding == "layer_brush":
             packet = edit_record((start, end))
             header = sparse(packet, 0, 362)
@@ -2060,6 +2092,17 @@ def _record_changes(
                 record = edit_record((start, end))
                 _replace_sparse(record, 24, b"\x01", allow_resize=(start, end) in native_frames)
                 continue
+        if encoding == "box_category":
+            if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
+                raise OriginFormatError("A worksheet category must be a single nonempty line")
+            text = value.encode()
+            if len(text) > 8192 or (start, end) in changes:
+                raise OriginFormatError("Cannot represent the worksheet category edit")
+            _, body = varint(raw, start)
+            first, last = offset
+            packet = raw[body : body + first] + _varbytes(len(text)) + text + raw[body + last : end]
+            changes[start, end] = _varbytes(len(packet)) + packet
+            continue
         if encoding in ("column_long_name", "column_caption"):
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet label must be a single nonempty line")
@@ -2511,6 +2554,22 @@ def _record_changes(
         if span in changes and len(changes[span]) != span[1] - span[0]:
             packet = changes.pop(span)
             changes[frame] = b"\x80" + _varbytes(len(packet)) + packet
+    for start, end in object_styles.keys():
+        edits_by_offset = object_styles.get((start, end), {})
+        obj = bytearray(opju.lz4_object(raw, start, end, limit=8192))
+        for offset, (prop, value) in edits_by_offset.items():
+            if prop == "visible" and type(value) is bool:
+                encoded = bytes([obj[offset] | 4 if value else obj[offset] & ~4])
+            elif prop == "markerfacecolor" and value == "none":
+                encoded = bytes.fromhex("fcffffff")
+            elif prop == "linewidth":
+                encoded = _encode("points", value, None) + bytes(2)
+            elif prop == "markersize":
+                encoded = _encode("points", value, None)
+            else:
+                encoded = _encode("color", value, obj[offset : offset + 4])
+            obj[offset : offset + len(encoded)] = encoded
+        changes[start, end] = opju.encode_lz4_object(obj)
     for drawing, style in drawings.items():
         drawing.write(raw, changes, columns, style, _encode, replace_header_fields)
     if style_updates or mean_edits or stroke_edits:

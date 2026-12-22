@@ -1521,6 +1521,7 @@ def _plan_origin_page(body, project):
         chartprofile,
         originaxisstyle,
         originchart,
+        originibox,
         originlayers,
         originprofiles,
         originreplay,
@@ -1597,7 +1598,7 @@ def _plan_origin_page(body, project):
         source, state, initial, *output = render_original(
             fields=fields, layout=layout, **(replay_options | options)
         )
-        model = state["model"]
+        model = originibox.archived_positions(state["model"], hot.chart["model"])
         model = originreplay.archived_curve_styles(fields, layout, model, embedded.model["series"])
         model = originreplay.archived_axis_labels(
             original, fields, layout, model, embedded.model, hot.chart["model"]
@@ -2373,7 +2374,10 @@ def _plan_origin_page(body, project):
             fields=candidate_fields,
             layout=cold_layout,
         )
-        if cold["model"]["dataset"] != new_dataset:
+        if (
+            originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
+            != new_dataset
+        ):
             raise ValueError("Source data differs after replay")
         if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
             raise ValueError("Worksheet depth headers differ after replay")
@@ -2502,6 +2506,7 @@ def _plan_origin_page(body, project):
                             "identity_line",
                             "power_guides",
                             "bound_guides",
+                            "mean_markers",
                             "bar_frame",
                             "line_frame",
                             "tick_label_pad",

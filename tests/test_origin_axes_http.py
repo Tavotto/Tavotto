@@ -1669,6 +1669,49 @@ def test_log_interval_copy_keeps_every_grid_and_independent_minor_visibility(pro
         check(_render(client, cold["chart"], cold["overrides"], file=asset["id"]), visible)
 
 
+def test_archived_raincloud_keeps_far_labels_and_mirrored_pens(project, monkeypatch):
+
+    client, root = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    with monkeypatch.context() as old:
+        old.setattr(
+            originchart,
+            "import_selected_page",
+            partial(originchart.import_selected_page, native_frame=False),
+        )
+        asset, panel = import_origin_page(client, "cloud.opju", raw)
+    (source,) = root.rglob("*.opju")
+    chart = panel["chart"]
+    assert "frame_stroke" not in chart["model"]["axes"][0]
+    edits = [*panel["overrides"], dict(gid="axes_0", prop="spine_top_linewidth", value=3)]
+    hot = _render(client, chart, edits, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert reply.status_code == 201, reply.get_json()
+    saved = read_origin_copy(reply.get_json())
+    assert source.read_bytes() == raw
+    new_id, new_panel = import_origin_page(client, "reopened.opju", saved)
+    reopened = new_panel["chart"]
+    assert reopened["model"]["dataset"] == chart["model"]["dataset"]
+    cold = _render(client, reopened, new_panel["overrides"], file=new_id)
+
+    # The Y range is reversed, so the far X labels belong below the plot.
+    _, top, _, height = chart["model"]["axes"][0]["rect"]
+
+    def positions(render):
+        pens = _values(_element(render, "axes_0"))
+        assert pens["spine_top_linewidth"] == pens["spine_bottom_linewidth"] == 3
+        ticks = [
+            (node.text, float(node.get("x")), float(node.get("y")))
+            for node in ET.fromstring(render["svg"]).iter(NS + "text")
+            if (node.text or "").isdecimal()
+        ]
+        assert sorted(int(label) for label, _, _ in ticks) == [2, 4, 6, 8, 10]
+        assert all(y > top + height for _, _, y in ticks)
+        return ticks
+
+    assert positions(cold) == positions(hot)
+
+
 @pytest.mark.parametrize("legacy", [False, True], ids=["native-frame", "older-layout"])
 def test_origin_plot_frame_uses_the_bottom_pen_on_only_missing_edges(project, monkeypatch, legacy):
 

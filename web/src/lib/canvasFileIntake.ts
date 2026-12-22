@@ -169,10 +169,12 @@ export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMe
 
 /* ------------------------------ 图片上传并放置 ------------------------------ */
 
-// In display order.
+// In display order. Saved histogram counts are complete, so they have no omission code.
 const originNotices = [
   ['axis_break', 'axisBreaks', 'originAxisBreaks'],
   ['calendar_ticks', 'numericDateAxes', 'originNumericDateAxes'],
+  ['stored_box_statistics', 'storedBoxStatistics', 'originStoredBoxStatistics'],
+  [null, 'storedHistogramCounts', 'originStoredHistogramCounts'],
   ['native_range_controls', 'nativeRangeControls', 'originRangeControls'],
   ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
   ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
@@ -380,7 +382,11 @@ export async function importAndPlace(
       const chart = asset.imported_chart
       if (chart) {
         for (const [omission, field] of originNotices) {
-          if (chart.omissions.includes(omission)) (notices[field] ??= []).push(name)
+          const applies = omission ? chart.omissions.includes(omission)
+            : chart.origin_source && chart.chart.model.series.some(
+              ({ sample_histogram: spec }) => spec && 'cache' in spec && spec.cache,
+            )
+          if (applies) (notices[field] ??= []).push(name)
         }
       }
     }

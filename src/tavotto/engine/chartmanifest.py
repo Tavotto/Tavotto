@@ -688,7 +688,7 @@ def _install_bottom_titles(clearances):
         ax.xaxis.label = title
 
 
-def _place_bottom_xlabel(ax, clearance, renderer, *, automatic_spacing=True):
+def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spacing=True):
     """Position the baseline using the live fonts and the near major tick's arm length."""
     from matplotlib.transforms import IdentityTransform, ScaledTranslation
 
@@ -721,7 +721,9 @@ def _place_bottom_xlabel(ax, clearance, renderer, *, automatic_spacing=True):
         return
 
     gap = max((_tick_label_span(label, renderer) for label in labels), default=0)
-    gap += _title_arm_clearance(major, major.tick2line if top_side else major.tick1line, clearance)
+    gap += extra_row + _title_arm_clearance(
+        major, major.tick2line if top_side else major.tick1line, clearance
+    )
     # The shared inspector edits a top-aligned Text. Translate its native
     # baseline to that anchor using the same vector font metrics as the SVG.
     probe = copy.copy(title)
@@ -1069,6 +1071,7 @@ def render_scaffold(
     ylabels: dict | None = None,
     top_xlabels=(),
     guide_labels=(),
+    label_tables=None,
     unlabelled_ticks=(),
     row_tables=None,
     panel_ticks=None,
@@ -1090,8 +1093,11 @@ def render_scaffold(
     grid_strokes=(),
     marker_geometry=(),
     column_symbols=(),
+    relative_marker_edges=(),
+    mean_marker_groups=(),
     range_views=(),
     shared_x_ranges=(),
+    translated_range=None,
     hidden_data_artists=(),
     empty_bars=(),
     hidden_scales=None,
@@ -1251,6 +1257,11 @@ def render_scaffold(
             ):
                 edits[i] = with_patch_value(edit, opacity_level(value, steps) / steps)
     range_edits = []
+    if translated_range:
+        from .chartregions import translated_range_edits
+
+        range_edits = translated_range_edits(*translated_range, edits)
+        edits.extend(range_edits)
     if shared_x_ranges:
         from .chartregions import shared_x_edits
 
@@ -1414,6 +1425,10 @@ def render_scaffold(
         if (gid, prop) not in state.applied:
             source = opposite_spines.get(spine, spine)
             ax.tick_params(axis=dim, which=level, **{attr: source.get_edgecolor()})
+    if mean_marker_groups:
+        from . import chartmeanmarkers
+
+        chartmeanmarkers.sync(mean_marker_groups, state, edits)
     if linked_line_styles or linked_error_pens:
         _apply_linked_pens(
             linked_line_styles or {},
@@ -1437,6 +1452,8 @@ def render_scaffold(
             )
         for line, markers in marker_geometry:
             chartconnections.apply_marker_geometry(line, markers)
+    for line, ratio in relative_marker_edges:
+        line.set_markeredgewidth(line.get_markersize() * ratio)
 
     if panel_ticks:
         from . import chartbars
@@ -1577,7 +1594,7 @@ def render_scaffold(
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []
-    if xlabel_clearances or top_xlabels or ylabels:
+    if xlabel_clearances or top_xlabels or ylabels or label_tables:
         from matplotlib.backends.backend_svg import RendererSVG
 
         renderer = RendererSVG(*scene_size, io.StringIO())
@@ -1589,12 +1606,24 @@ def render_scaffold(
                     ax.yaxis.set_label_coords(
                         point[0], 1 - point[1], transform=ax.figure.transFigure
                     )
+        table_heights = {}
+        for ax, (inner, padding_em) in (label_tables or {}).items():
+            major = ax.xaxis.get_major_ticks(1)[0]
+            labels = inner.xaxis.get_ticklabels()
+            arm = major.get_tick_padding() if major.tick1line.get_visible() else 0
+            pad = major.get_pad()
+            inset = padding_em * max((label.get_fontsize() for label in labels), default=0)
+            inner.tick_params(axis="x", which="major", pad=pad + arm + inset)
+            height = inset + max((_tick_label_span(label, renderer) for label in labels), default=0)
+            table_heights[ax] = height
+            ax.tick_params(axis="x", which="major", pad=pad + height)
         for ax, clearance in (xlabel_clearances or {}).items():
             gid = ax.xaxis.label.get_gid()
             if placement := _place_bottom_xlabel(
                 ax,
                 clearance,
                 renderer,
+                table_heights.get(ax, 0),
                 automatic_spacing=(gid, "linespacing") not in state.applied,
             ):
                 point, fixed_y = placement
