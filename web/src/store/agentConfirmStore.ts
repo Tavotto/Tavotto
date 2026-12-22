@@ -39,6 +39,11 @@ interface State {
 const rendering = new Set<string>()
 /** 图在画布上但此刻出不了图描述（素材清单还没到）：隔一会儿再试，试够了按出图失败收卡 */
 const attempts = new Map<string, number>()
+/** 读卡可能乱序返回（重连与 `ai.confirm` 撞上）：每次读编号，比已落地那次旧的一律丢掉 */
+let reads = 0
+const applied = new Map<string, number>()
+/** 答过的卡 → 答完时的读编号：在那之前发出的读晚到，不许把它放回来 */
+const answered = new Map<string, number>()
 export const RENDER_RETRY_MS = 1000
 export const RENDER_RETRIES = 10
 
@@ -77,12 +82,15 @@ export const useAgentConfirmStore = create<State>((set, get) => {
 
     refresh: async (sid, project) => {
       let card: AiConfirmCard | null
+      const read = ++reads
       try {
         card = (await fetchAiConfirm(sid, project)).card
       } catch {
         return
       }
-      if (!card) return put(sid, null)
+      if (read < (applied.get(sid) ?? 0)) return
+      applied.set(sid, read)
+      if (!card || read <= (answered.get(card.id) ?? 0)) return put(sid, null)
       const prev = get().cards[sid]
       put(sid, { card, project, busy: false, otherPage: prev?.card.id === card.id && prev.otherPage })
       // 只在卡所属的项目正开着、图在当前画布上时交出图描述
@@ -133,7 +141,8 @@ export const useAgentConfirmStore = create<State>((set, get) => {
           answer: yes ? 'yes' : 'no',
           ...(render ? { render } : {}),
         })
-        put(sid, null)
+        answered.set(card.id, reads)
+        if (get().cards[sid]?.card.id === card.id) put(sid, null)
         const notice = noticeOf(got.outcome, card.kind)
         if (notice) note(sid, notice)
       } catch (e) {

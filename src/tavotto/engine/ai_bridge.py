@@ -141,6 +141,11 @@ def _finish_on_demand(sess: dict) -> None:
 _SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports", "outward")
 
 
+def _task_clock(sid: str):
+    """任务时限用的时钟：等用户点确认卡的时间不走字。Task Core 的期限与无输出提示共用这一份。"""
+    return lambda: time.monotonic() - agentconfirm.waited(sid)
+
+
 def _confirm_card(sess: dict, emit, card_request) -> tuple:
     """挂出确认卡、等用户点；同意了才执行。超时 / 拒绝 / 取消 / 内容变了一律不执行（回给模型的话写明什么都没发生）。"""
     card, sid = card_request.card, sess["id"]
@@ -2510,7 +2515,7 @@ def _run(
                 # `cancel()` 能看到会话时一定也能取消这个任务。
                 from . import ai_tasks
 
-                task_run = ai_tasks.begin_registered(sid, envelope)
+                task_run = ai_tasks.begin_registered(sid, envelope, clock=_task_clock(sid))
                 od_context.cancelled = task_run.cancel_event.is_set
                 if builtin_ipc:
                     # 内置执行器的 `check` 在 spawn 之后、消费它的输出期间就会跑校验（早于编排器的 `_render` 挂取消标记）：
@@ -2758,7 +2763,7 @@ def _run(
         timers: list[threading.Timer] = []
         _arm(max(0.0, limit_s - (time.time() - sess["started"])))
         silence = _SilenceWatch(
-            sid, emit, complete, clock=lambda: time.monotonic() - agentconfirm.waited(sid)
+            sid, emit, complete, clock=_task_clock(sid)
         )
         silence.start()
         try:
@@ -3267,7 +3272,7 @@ def resume_figure_edit(
                 }
             )
             registered = True
-            task_run = ai_tasks.begin_registered(new_sid, envelope)
+            task_run = ai_tasks.begin_registered(new_sid, envelope, clock=_task_clock(new_sid))
         except BaseException:
             if registered:
                 ai_history.record_end(new_sid, "failed", error="resume_start_failed")
