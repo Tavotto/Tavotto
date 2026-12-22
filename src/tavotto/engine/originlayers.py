@@ -401,6 +401,13 @@ def read_page(
                 }
             if title := cfg.get("top_xlabel_layout"):
                 axis["top_xlabel_layout"] = {**title, "text": prefix + title["text"]}
+            if order := cfg.get("series_order"):
+                axis["series_order"] = [[prefix + key for key in group] for group in order]
+            if fills := cfg.get("spine_fill_links"):
+                axis["spine_fill_links"] = {
+                    side: {**link, "series": prefix + link["series"]}
+                    for side, link in fills.items()
+                }
             if guides := cfg.get("power_guides"):
                 axis["power_guides"] = [
                     {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
@@ -427,10 +434,21 @@ def read_page(
                 }
             if "cbar_node" in sr:
                 item["cbar_node"] = prefix + sr["cbar_node"]
-            if "center_series" in sr.get("region", {}):
+            if region := sr.get("region"):
                 item["region"] = {
-                    **sr["region"],
-                    "center_series": prefix + sr["region"]["center_series"],
+                    key: prefix + value if key in ("center_series", "source") else value
+                    for key, value in region.items()
+                }
+            for field in ("bar_plane", "bar_volume"):
+                if footprint := sr.get(field):
+                    item[field] = {
+                        key: prefix + value if key in ("width_source", "shape_source") else value
+                        for key, value in footprint.items()
+                    }
+            if network := sr.get("stroke_scale", {}).get("links"):
+                item["stroke_scale"] = {
+                    **sr["stroke_scale"],
+                    "links": {**network, "markers": prefix + network["markers"]},
                 }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
