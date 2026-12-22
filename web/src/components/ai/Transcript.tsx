@@ -102,7 +102,7 @@ function ModelUnavailableAction({
 function statusText(s: AiSession): string {
   if (s.task?.task_type === DATA_FIGURE_TASK) return dataFigureStatusText(s)
   if (s.status === 'running' && s.stalledS != null) return ai('session.stalled', { seconds: s.stalledS })
-  if (s.status === 'running') return ai(s.task?.phase === 'correcting' ? 'session.correcting' : s.chat && !s.chatEdited && s.stage?.step !== 'edit' ? 'session.answering' : 'session.running')
+  if (s.status === 'running') return ai(s.task?.phase === 'correcting' ? 'session.correcting' : (onlySideTools(s) || (s.chat && !s.chatEdited)) && s.stage?.step !== 'edit' ? 'session.answering' : 'session.running')
   // 带任务结局时只翻译 `task.outcome`（检查本身在后端）；其余组合与无 task 一律走原逻辑。
   // completed + 没改动（Agent 判定不必改，后端 `test_unchanged_copy_commits_nothing`）**有意**落到 `doneNoChange`：
   // 「已完成，脚本没有变化」就是这个结局的准确翻译；没写回就没有渲染层核对，说「数据核对一致」反而是假话
@@ -133,10 +133,20 @@ function statusText(s: AiSession): string {
 /** 从数据出图（TAF Phase 5c）的状态行：只翻译 `task.outcome`；失败走通用的「失败」 */
 const EDIT_STEPS = ['read', 'edit', 'verify'] as const
 
+/** 原生工具里读、改、跑脚本的那几个；其余登记了名字的是按需工具与问答 */
+const SCRIPT_TOOLS = new Set(['read_file', 'create_file', 'write_file', 'append_file', 'edit_file', 'check', 'run_python'])
+
+function onlySideTools(s: AiSession): boolean {
+  const used = s.entries.filter((e) => e.kind === 'action').map((e) => parseAction(e.text).raw)
+  return used.some((name) => name === 'more_tools' || NAMED_TOOLS.has(name)) && !used.some((name) => SCRIPT_TOOLS.has(name))
+}
+
 /** 改图会话的三步（后端 `ai_bridge._EditStage` 的事实）：进行中按 `stage` 勾；改成功收尾 = 全勾；其余（没改 / 失败 / 历史里的旧会话）不画 */
 export function editSteps(s: AiSession): TaskStep[] | null {
   const ok = s.status === 'done' && s.changed && !!s.stage
   if (s.status !== 'running' && !ok) return null
+  // 只用过分享 / 回复 / 环境变量 / 查期刊这类按需工具、没碰脚本：不摆「读脚本 / 改脚本 / 出图核对」
+  if (!ok && onlySideTools(s) && s.stage?.step !== 'edit') return null
   // 聊天 / 提问落回来的一轮：真动了脚本（走到「改脚本」）才画清单，只是回答就不出一张一闪而过的清单
   if (s.chat && !ok && !s.chatEdited && s.stage?.step !== 'edit') return null
   const at = ok ? EDIT_STEPS.length : EDIT_STEPS.indexOf(s.stage?.step ?? 'read')
@@ -627,7 +637,10 @@ function parseAction(text: string): { Icon: IconComponent; verb: string; raw: st
     const sp = rest.indexOf(' ')
     const raw = sp === -1 ? rest : rest.slice(0, sp)
     const verb = NAMED_TOOLS.has(raw) ? ai(`toolName.${raw}`) : raw
-    return { Icon: Pencil, verb, raw, arg: sp === -1 ? '' : rest.slice(sp + 1) }
+    const arg = sp === -1 ? '' : rest.slice(sp + 1)
+    // 失败只说「未完成」：后端那截是内部原因码，不给用户看
+    if (/^error(: [a-z0-9_]+)?$/.test(arg)) return { Icon: Pencil, verb: `${verb} · ${ai('process.notCompleted')}`, raw, arg: '' }
+    return { Icon: Pencil, verb, raw, arg }
   }
   return { Icon: Pencil, verb: '', raw: '', arg: text }
 }

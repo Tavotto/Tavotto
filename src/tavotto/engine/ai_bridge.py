@@ -150,6 +150,16 @@ def _confirm_card(sess: dict, emit, card_request) -> tuple:
     card, sid = card_request.card, sess["id"]
     card.session, card.owner = sid, sess["card_owner"]
     card.project = sess.get("card_project", "")
+    # 用户在本任务里拒过的同一份内容不再弹卡：直接把「用户已拒绝」回给模型
+    content = json.dumps(
+        [card.kind, card.view, card.private, (card.figure or {}).get("object_id")],
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    declined = sess.setdefault("declined_cards", set())
+    if content in declined:
+        error = f"The user already declined this. {card_request.nothing} Do not ask again."
+        return False, json.dumps({"code": "declined", "error": error}), "declined"
     proc = sess["proc"]
     outcome = agentconfirm.ask(
         card,
@@ -166,6 +176,8 @@ def _confirm_card(sess: dict, emit, card_request) -> tuple:
     )
     if outcome == agentconfirm.APPROVED:
         return card_request.execute(card)
+    if outcome == agentconfirm.DECLINED:
+        declined.add(content)
     nothing = card_request.nothing
     said = {
         agentconfirm.DECLINED: f"The user declined. {nothing}",
@@ -3761,6 +3773,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "od_context",
         "card_owner",
         "card_project",
+        "declined_cards",
         "finishing",
         "cli_runs",
         "cli_live",

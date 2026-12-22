@@ -257,6 +257,7 @@
     "kindSubscription": "Tarif"
   },
   "process": {
+    "notCompleted": "nicht abgeschlossen",
     "thought": "Nachgedacht ({{duration}})",
     "thoughtNoTime": "Nachgedacht"
   },

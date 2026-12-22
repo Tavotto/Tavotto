@@ -266,6 +266,7 @@
     "kindSubscription": "Abonnement"
   },
   "process": {
+    "notCompleted": "non terminé",
     "thought": "Réflexion pendant {{duration}}",
     "thoughtNoTime": "Réflexion"
   },

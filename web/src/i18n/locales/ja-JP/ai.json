@@ -248,6 +248,7 @@
     "kindSubscription": "プラン"
   },
   "process": {
+    "notCompleted": "未完了",
     "thought": "{{duration}}思考",
     "thoughtNoTime": "思考済み"
   },

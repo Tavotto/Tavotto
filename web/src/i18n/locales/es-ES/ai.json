@@ -266,6 +266,7 @@
     "kindSubscription": "Suscripción"
   },
   "process": {
+    "notCompleted": "sin completar",
     "thought": "Razonó durante {{duration}}",
     "thoughtNoTime": "Razonó"
   },

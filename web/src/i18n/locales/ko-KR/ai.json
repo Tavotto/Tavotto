@@ -248,6 +248,7 @@
     "kindSubscription": "요금제"
   },
   "process": {
+    "notCompleted": "완료되지 않음",
     "thought": "{{duration}} 동안 생각함",
     "thoughtNoTime": "생각함"
   },

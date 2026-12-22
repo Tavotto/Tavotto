@@ -1350,6 +1350,7 @@ export default interface Resources {
       "vectorPlaceholder_other": "想怎么改选中的 {{count}} 个对象？"
     },
     "process": {
+      "notCompleted": "未完成",
       "thought": "已思考 {{duration}}",
       "thoughtNoTime": "已思考"
     },

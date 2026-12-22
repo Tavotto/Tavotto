@@ -260,6 +260,7 @@
     "kindSubscription": "订阅"
   },
   "process": {
+    "notCompleted": "未完成",
     "thought": "已思考 {{duration}}",
     "thoughtNoTime": "已思考"
   },

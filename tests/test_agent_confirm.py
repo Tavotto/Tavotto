@@ -263,7 +263,8 @@ def test_reply_and_update_wait_for_the_click_reading_and_resolving_do_not(
     _answer(client, project, card, "no", None)
     assert task.done()["code"] == "declined" and not _replies(on)
 
-    card = task.start("reply_review", comment_id=cid, text="改好了")
+    # 拒过的那一句不再弹；改了内容才重新问
+    card = task.start("reply_review", comment_id=cid, text="改好了，请再看")
     _answer(client, project, card, render=None)
     assert task.done()["ok"]
     assert len(_replies(on)) == 1 and "改好了" in json.dumps(
@@ -293,3 +294,24 @@ def test_waiting_time_is_counted_so_it_can_be_left_out_of_the_task_budget(projec
     card.session = SID
     agentconfirm.ask(card, alive=lambda: True, notify=lambda _c: None, timeout=0.5)
     assert card.outcome == agentconfirm.EXPIRED and agentconfirm.waited(SID) >= 0.5
+
+
+def test_a_declined_card_is_not_shown_again_in_the_same_task(on, project, client):
+    task = Task(project)
+    card = task.start("share_review", title="t")
+    _answer(client, project, card, "no", None)
+    assert task.done()["code"] == "declined"
+    again = task.send("share_review", "call", {"title": "t"})
+    assert again["code"] == "declined" and "already declined" in again["content"]
+    assert agentconfirm.current(SID) is None and not on.calls
+    # 内容不同照常问
+    other = task.start("share_review", title="另一个标题")
+    _answer(client, project, other, "no", None)
+    assert task.done()["code"] == "declined"
+
+
+def test_blank_or_overlong_titles_never_reach_a_card(on, project, client):
+    task = Task(project)
+    for title in ("   ", "长" * (reviewshare.TITLE_MAX + 1)):
+        reply = task.send("share_review", "call", {"title": title})
+        assert reply["code"] == "bad_arguments" and agentconfirm.current(SID) is None

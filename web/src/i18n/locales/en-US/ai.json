@@ -269,6 +269,7 @@
     "kindSubscription": "Plan"
   },
   "process": {
+    "notCompleted": "not completed",
     "thought": "Thought for {{duration}}",
     "thoughtNoTime": "Thought"
   },

@@ -225,4 +225,27 @@ describe('改图助手的确认卡', () => {
     await click('[data-ai-confirm-yes]')
     expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
   })
+
+  it('失败只写「未完成」，不露原因码；只用过对外工具的任务不摆读改脚本的清单', async () => {
+    vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
+    await mount(
+      session({
+        stage: { step: 'read', round: 1 },
+        entries: [{ kind: 'action', text: '✎ share_review error: changed', at: 1 }],
+      } as Partial<AiSession>),
+    )
+    expect(host.textContent).toContain('生成审阅链接 · 未完成')
+    expect(host.textContent).not.toContain('changed')
+    expect(host.textContent).not.toContain('读脚本')
+    expect(host.textContent).not.toContain('正在修改脚本')
+    act(() => root.unmount())
+    host.remove()
+    await mount(
+      session({
+        stage: { step: 'read', round: 1 },
+        entries: [{ kind: 'action', text: '✎ read_file ok', at: 1 }],
+      } as Partial<AiSession>),
+    )
+    expect(host.textContent).toContain('读脚本')
+  })
 })

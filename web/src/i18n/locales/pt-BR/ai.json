@@ -266,6 +266,7 @@
     "kindSubscription": "Assinatura"
   },
   "process": {
+    "notCompleted": "não concluído",
     "thought": "Pensou por {{duration}}",
     "thoughtNoTime": "Pensou"
   },

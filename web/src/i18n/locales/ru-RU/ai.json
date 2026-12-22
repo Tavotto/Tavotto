@@ -275,6 +275,7 @@
     "kindSubscription": "Подписка"
   },
   "process": {
+    "notCompleted": "не выполнено",
     "thought": "Размышления: {{duration}}",
     "thoughtNoTime": "Размышления"
   },
