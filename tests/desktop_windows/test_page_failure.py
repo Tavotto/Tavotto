@@ -10,7 +10,6 @@ import subprocess
 import time
 from pathlib import Path
 
-import _win32 as w
 from _canvas import object_ids, place_figure, wait_on_disk
 from _webdriver import Driver, WebDriverError
 
@@ -120,16 +119,17 @@ def test_a_dead_page_process_shows_crash_and_reload_brings_the_autosave_back(
     )
 
 
-def test_closing_the_crash_page_does_not_wait_for_the_close_guard(desktop_app, project_dir):
+def test_closing_the_crash_page_does_not_wait_for_the_close_guard(desktop_app, project_dir, win32):
     desktop_app.launch("--open", str(project_dir))
     _kill(desktop_app, _is_renderer)
     _on_failed_page(desktop_app, "crash")
     hwnd = desktop_app.hwnd()
     desktop_app._detach()
     start = time.monotonic()
-    w.post_close(hwnd)
-    while any(x.hwnd == hwnd and x.visible for x in w.top_windows({desktop_app.proc.pid})):
-        # 关窗询问的看门狗是 2 秒：窗口必须明显早于它消失
+    win32.post_close(hwnd)
+    while any(x.hwnd == hwnd and x.visible for x in win32.top_windows({desktop_app.proc.pid})):
+        # 关窗询问的看门狗是 2 秒（CLOSE_ACK_TIMEOUT）：窗口必须明显早于它消失
+        # wallclock-ok: 实测 28–60 ms（Lab 8 次，run 20261222T122534Z-ecea13）；上限 = 1.5 s；反证 闸没放开就要等满 2000 ms
         assert time.monotonic() - start < 1.5, "失败页上点关闭在等看门狗"
         time.sleep(0.02)
     assert desktop_app.proc.wait(timeout=30) == 0
