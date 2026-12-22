@@ -107,7 +107,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
  * （`fast_edit`，对着那一张），0 张或 ≥2 张 = 排版。幂等：已经对了就什么都不做，所以入口（`openFastEdit`…）
  * 与订阅（`workspace.startWorkspaceModeSync`）可以都调它而不会打架。多画布各自判：它读的是激活画布的 `doc.objects`。
  */
+/**
+ * 模式让位（批量生成期间）：「全部添加到画布」后图是一张一张落进画布的，第一张落地那一刻图数 = 1 会闪进单图编辑、
+ * 第二张落地又退回——批量期间不切模式，结束时由持有者调一次 `settleMode()`，按最终图数定。反向注入：持有者 import 本 store，这里不能 import 它。
+ */
+let modeHold: (() => boolean) | null = null
+export function setModeSettleHold(hold: (() => boolean) | null): void {
+  modeHold = hold
+}
+
 export function settleMode(): void {
+  if (modeHold?.()) return
   const figs = figuresOf(useDocumentStore.getState().doc.objects)
   const ws = useWorkspaceStore.getState()
   if (figs.length === 1) {

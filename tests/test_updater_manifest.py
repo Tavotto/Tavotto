@@ -153,3 +153,24 @@ def test_require_is_opt_in(tmp_path):
     _artifact(tmp_path / "desktop-tauri-nsis", "Tavotto_0.7.0_x64-setup.nsis.zip")
     man = mod.build_manifest(tmp_path, "0.7.0", "v0.7.0", "Tavotto", "Tavotto", "")
     assert set(man["platforms"]) == {"windows-x86_64"}
+
+
+def test_notes_url_points_at_this_releases_notes_json(tmp_path):
+    """ADR 0232：有结构化日志的版本在清单顶层写 notes_url；没有就不写这个键（旧版本照旧）。"""
+    _artifact(tmp_path / "a", "Tavotto.app.tar.gz")
+    plain = mod.build_manifest(tmp_path, "1.0.4", "v1.0.4", "Tavotto", "Tavotto", "n")
+    assert "notes_url" not in plain
+    man = mod.build_manifest(tmp_path, "1.0.4", "v1.0.4", "Tavotto", "Tavotto", "n", notes_url=True)
+    assert (
+        man["notes_url"] == "https://github.com/Tavotto/Tavotto/releases/download/v1.0.4/notes.json"
+    )
+    assert list(man)[:3] == ["version", "notes", "notes_url"] and "platforms" in man
+
+
+def test_cli_notes_url_flag(tmp_path):
+    _artifact(tmp_path / "a", "Tavotto.app.tar.gz")
+    out = tmp_path / "latest.json"
+    mod.main(
+        ["--artifacts", str(tmp_path / "a"), "--tag", "v1.0.4", "--notes-url", "--out", str(out)]
+    )
+    assert json.loads(out.read_text(encoding="utf-8"))["notes_url"].endswith("/v1.0.4/notes.json")
