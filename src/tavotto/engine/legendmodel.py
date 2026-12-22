@@ -1013,6 +1013,16 @@ def _entry_boxes(leg: Legend) -> list[tuple]:
     return out
 
 
+def empty_caption_boxes(leg, renderer):
+    """The displayed key slot identifies a legend row even when its caption is empty."""
+    return {
+        text: handlebox.get_window_extent(renderer)
+        for handlebox, textbox in _entry_boxes(leg)
+        for text in textbox.get_children()
+        if isinstance(text, Text) and not text.get_text()
+    }
+
+
 class FrozenLegendHandle:
     """脚本自定义 handler 画出来的一整格示意（多个 artist）的**定格副本**。
 

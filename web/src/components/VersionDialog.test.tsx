@@ -1992,11 +1992,26 @@ describe('预览取正文失败：下一次预览把这句话作废（Codex #679
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
       (m) => m.textContent === '复制节点',
     )!
-    await act(async () => item.click())
-    await flush()
-    await openModal('a')
-    await flush()
-    expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+    // 菜单已经卸载，焦点归还还在排队。立即打开卡片后再交付这次归还。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => item.click())
+      await flush()
+      expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+      await act(async () => node('a').querySelector<HTMLButtonElement>('[data-timeline-row]')!.click())
+      await flush()
+      const enlarge = $<HTMLButtonElement>('[data-timeline-card-enlarge]')
+      expect(enlarge).toBeTruthy()
+      expect(document.activeElement?.closest('[role="dialog"]')?.contains(enlarge)).toBe(true)
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect($('[data-timeline-card-enlarge]')).toBe(enlarge)
+      await act(async () => enlarge!.click())
+      await flush()
+      expect(useTimelineStore.getState().preview?.meta.id).toBe('a')
+      expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

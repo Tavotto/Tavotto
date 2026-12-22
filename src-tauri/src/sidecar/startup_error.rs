@@ -105,6 +105,13 @@ fn os_error(text: &str) -> Option<Option<u32>> {
     text.parse().ok().filter(|n| *n <= OS_ERROR_MAX).map(Some)
 }
 
+impl Detail {
+    /// Tavotto 自家模块抛的「文件找不到」（TVD-EDXB：安装不完整，导入期要读的包内数据文件不在）。
+    pub fn own_file_not_found(&self) -> bool {
+        self.exception == "FileNotFoundError" && self.module.is_some()
+    }
+}
+
 /// 前缀之后的那一段 → [`Detail`]。
 pub fn parse_detail(text: &str) -> Option<Detail> {
     let parts: Vec<&str> = text.split(',').collect();

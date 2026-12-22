@@ -65,6 +65,28 @@ afterEach(() => {
 })
 
 describe('归档预览的请求归属闸', () => {
+  it('同一面板再次启用时，第一帧不能暴露已经撤销的旧网址', async () => {
+    const owner = ownerOf('proj-A')
+    const frames: Array<string | null> = []
+    const Probe = ({ enabled }: { enabled: boolean }) => {
+      latest = useFigureSnapshotPreview(panel, enabled, owner)
+      return createElement('div', { ref: (el: HTMLDivElement | null) => { if (el) frames.push(latest.url) } })
+    }
+    fetchPreview.mockResolvedValueOnce(structuredClone(PREVIEW)).mockImplementationOnce(() => new Promise(() => {}))
+    const show = (enabled: boolean) => act(async () => root.render(createElement(Probe, { enabled })))
+    await show(true)
+    const old = latest.url
+    expect(old).toBeTruthy()
+    await show(false)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(old)
+    frames.length = 0
+    await show(true)
+    expect(fetchPreview).toHaveBeenCalledTimes(2)
+    expect(frames.length).toBeGreaterThan(0)
+    expect(frames).not.toContain(old)
+    expect(latest).toMatchObject({ url: null, loading: true })
+  })
+
   it('文档归属项目 ≠ 当前项目：仍按归属项目请求并落到预览位（A 还开着）', async () => {
     setCurrentProjectId('proj-B')
     fetchPreview.mockResolvedValue(structuredClone(PREVIEW))

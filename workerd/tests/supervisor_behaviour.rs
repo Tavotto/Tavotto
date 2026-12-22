@@ -204,6 +204,144 @@ fn hello_declares_versions_and_capabilities() {
     assert!(caps.contains(&"generation_fencing") && caps.contains(&"queue_merge_latest"));
 }
 
+// A startup worker starts with no project. Use a trace barrier so this suite
+// tests the actual handoff and cleanup, never the speed of process creation.
+fn startup(name: &str, flags: &[&str], ttl_ms: u64) -> (Workerd, PathBuf, Value, u32) {
+    let mut wd = Workerd::start();
+    let trace = trace_path(name);
+    let mut argv = vec![
+        python(),
+        fake_worker().to_string_lossy().into_owned(),
+        "--trace".into(),
+        trace.to_string_lossy().into_owned(),
+    ];
+    argv.extend(flags.iter().map(|f| f.to_string()));
+    argv.push("--wait-argv".to_string());
+    let preload = json!({"argv":argv,"ttl_ms":ttl_ms});
+    let r = wd.call("preload", preload.clone(), None, None, 0);
+    assert_eq!(r["scheduled"], true, "{r:#?}");
+    assert_eq!(
+        wd.call("preload", preload, None, None, 0)["scheduled"],
+        false
+    );
+    let end = Instant::now() + Duration::from_secs(10);
+    let pid = loop {
+        if let Ok(row) =
+            serde_json::from_str::<Value>(&std::fs::read_to_string(&trace).unwrap_or_default())
+        {
+            assert_eq!(row["cmd"], "waiting");
+            break row["pid"].as_u64().unwrap() as u32;
+        }
+        assert!(Instant::now() < end, "no waiting child: {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    argv.pop();
+    argv.extend(["--script".to_string(), "µ 图 1.py".to_string()]);
+    let payload = json!({"argv":argv,"accept_preload":true,"log_path":trace.with_extension("log"),"handshake_timeout_ms":10000});
+    (wd, trace, payload, pid)
+}
+
+fn end_startup(mut wd: Workerd, pid: u32) {
+    assert_eq!(wd.call("shutdown", json!({}), None, None, 0)["ok"], true);
+    assert!(wd.child.wait().unwrap().success());
+    assert!(
+        !process_alive(pid),
+        "unclaimed startup process {pid} survived shutdown"
+    );
+}
+
+#[test]
+fn startup_is_blank_until_first_open_and_still_owes_a_real_ping() {
+    let (mut wd, trace, payload, pid) = startup("startup-ping", &[], 30_000);
+    assert_eq!(
+        wd.call("sessions", json!({}), None, None, 0)["sessions"],
+        json!([])
+    );
+    assert_eq!(read_trace(&trace).len(), 1);
+    let resp = wd.call("open_session", payload.clone(), None, None, 0);
+    assert_eq!(resp["pid"], pid, "{resp:#?}");
+    assert_eq!(resp["preloaded"], true);
+    assert_eq!(resp["generation"], 1);
+    let events = read_trace(&trace);
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1]["argv"], json!(["--script", "µ 图 1.py"]));
+    assert_eq!(events[1]["log_path"], payload["log_path"]);
+    assert_eq!(events[2]["cmd"], "ping");
+    assert_eq!(events[2]["worker_generation"], 1);
+    end_startup(wd, pid);
+}
+
+#[test]
+fn startup_cannot_cross_environment_or_argv_or_activate_without_permission() {
+    for key in ["env", "cwd", "argv", "accept_preload", "max_frame_bytes"] {
+        let (mut wd, trace, mut payload, pid) = startup(&format!("startup-{key}"), &[], 30_000);
+        match key {
+            "env" => payload[key] = json!({"TEST_VARIANT":"1"}),
+            "cwd" => payload[key] = json!(std::env::temp_dir()),
+            "argv" => payload[key].as_array_mut().unwrap().insert(1, json!("-B")),
+            "accept_preload" => payload[key] = json!(false),
+            _ => payload[key] = json!(2048),
+        }
+        let r = wd.call("open_session", payload, None, None, 0);
+        assert_eq!(r["ok"], true, "{key}: {r:#?}");
+        assert_eq!(r["preloaded"], false, "{key}");
+        assert_ne!(r["pid"], pid);
+        end_startup(wd, pid);
+        assert!(read_trace(&trace).iter().all(|e| e["cmd"] != "activated"));
+    }
+}
+
+#[test]
+fn startup_lost_before_ping_retries_once_without_executing_a_script() {
+    let (mut wd, trace, payload, pid) = startup("startup-eof", &["--exit-on-activation"], 30_000);
+    let r = wd.call("open_session", payload, None, None, 0);
+    assert_eq!(r["ok"], true, "{r:#?}");
+    assert_eq!(r["preloaded"], false);
+    assert_eq!(r["generation"], 2);
+    assert_ne!(r["pid"], pid);
+    let events = read_trace(&trace);
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1]["cmd"], "activated");
+    assert_eq!(events[2]["cmd"], "ping");
+    assert_eq!(events[2]["worker_generation"], 2);
+    end_startup(wd, pid);
+}
+
+#[test]
+fn startup_handshake_timeout_never_starts_another_worker() {
+    let (mut wd, trace, mut payload, pid) =
+        startup("startup-timeout", &["--hang-handshake"], 30_000);
+    payload["handshake_timeout_ms"] = json!(700);
+    let r = wd.call("open_session", payload, None, None, 0);
+    assert_eq!(err_code(&r), "handshake_timeout", "{r:#?}");
+    assert_eq!(r["generation"], 1);
+    end_startup(wd, pid);
+    assert_eq!(
+        read_trace(&trace)
+            .iter()
+            .filter(|e| e["cmd"] == "ping")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn startup_is_reaped_on_expiry_and_on_shutdown_without_an_open() {
+    let (wd, _, _, pid) = startup("startup-shutdown", &[], 30_000);
+    end_startup(wd, pid);
+    let (mut wd, trace, payload, pid) = startup("startup-expire", &[], 2500);
+    let end = Instant::now() + Duration::from_secs(8);
+    while process_alive(pid) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(90));
+    }
+    assert!(!process_alive(pid), "deadline left {pid} alive");
+    assert_eq!(read_trace(&trace)[1]["cmd"], "unused");
+    let r = wd.call("open_session", payload, None, None, 0);
+    assert_eq!(r["ok"], true, "{r:#?}");
+    assert_eq!(r["preloaded"], false);
+    end_startup(wd, pid);
+}
+
 #[test]
 fn open_session_pings_the_worker_before_reporting_ready() {
     let trace = trace_path("handshake");

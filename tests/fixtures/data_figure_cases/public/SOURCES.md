@@ -1,7 +1,7 @@
 # 公开数据考卷的原始文件：出处与许可
 
 这些文件是论文随图发布的原始数据，**原样**收在这里（未改动一个字节），只用于测量「从数据到图」在真实表格上的表现（`tests/support/data_figure_public.py`）。
-每个文件的版权归原作者，按所列许可使用；引用时请引用原论文。eLife 论文以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 发布。
+每个文件的版权归原作者，按所列许可使用；引用时请引用原论文或数据集。PX-01～PX-15 来自 eLife；PX-16 起还收了 PLOS、Nature Communications、Zenodo、figshare 与 Science Data Bank 上的论文附表和数据集，许可逐条核过（论文看 Crossref 登记的许可，数据集看 Zenodo / DataCite 登记的许可），只收 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 与 CC0。文件名按来源重新取过（内容未动）；`sciencedb-j00152.00045.xlsx` 是从所列 zip 包里原样取出的那一个文件。
 
 | 用例 | 文件 | 对应的图 | 论文 | 许可 |
 |---|---|---|---|---|
@@ -20,3 +20,48 @@
 | PX-13 | `elife-66031-fig6-data1-v2.xlsx` | Figure 6 | [10.7554/eLife.66031](https://doi.org/10.7554/eLife.66031) | CC-BY-4.0 |
 | PX-14 | `elife-64901-fig6-data1-v2.xlsx` | Figure 6 | [10.7554/eLife.64901](https://doi.org/10.7554/eLife.64901) | CC-BY-4.0 |
 | PX-15 | `elife-63104-fig4-data1-v2.xlsx` | Figure 4 | [10.7554/eLife.63104](https://doi.org/10.7554/eLife.63104) | CC-BY-4.0 |
+| PX-16 | `journal.pbio.3002655.s010.xlsx` | Figure 1C | [10.1371/journal.pbio.3002655](https://doi.org/10.1371/journal.pbio.3002655) | CC-BY-4.0 |
+| PX-17 | `journal.pbio.3002655.s010.xlsx` | Figure 2C | [10.1371/journal.pbio.3002655](https://doi.org/10.1371/journal.pbio.3002655) | CC-BY-4.0 |
+| PX-18 | `journal.pbio.3000943.s001.xlsx` | Figure 1D | [10.1371/journal.pbio.3000943](https://doi.org/10.1371/journal.pbio.3000943) | CC-BY-4.0 |
+| PX-19 | `journal.pbio.3000943.s001.xlsx` | Figure 1E | [10.1371/journal.pbio.3000943](https://doi.org/10.1371/journal.pbio.3000943) | CC-BY-4.0 |
+| PX-20 | `41467_2023_43705_MOESM6_ESM.xlsx` | Figure 1m–n | [10.1038/s41467-023-43705-1](https://doi.org/10.1038/s41467-023-43705-1) | CC-BY-4.0 |
+| PX-21 | `41467_2023_43705_MOESM6_ESM.xlsx` | Figure 2m | [10.1038/s41467-023-43705-1](https://doi.org/10.1038/s41467-023-43705-1) | CC-BY-4.0 |
+| PX-22 | `elife-65811-fig1-data1-v1.xlsx` | Figure 1E | [10.7554/eLife.65811](https://doi.org/10.7554/eLife.65811) | CC-BY-4.0 |
+| PX-23 | `elife-69500-fig1-data1-v1.xlsx` | Figure 1B–C | [10.7554/eLife.69500](https://doi.org/10.7554/eLife.69500) | CC-BY-4.0 |
+| PX-24 | `elife-73933-fig2-data1-v1.xlsx` | Figure 2 | [10.7554/eLife.73933](https://doi.org/10.7554/eLife.73933) | CC-BY-4.0 |
+| PX-25 | `elife-90632-fig1-data1-v1.xlsx` | Figure 1C–D | [10.7554/eLife.90632](https://doi.org/10.7554/eLife.90632) | CC-BY-4.0 |
+| PX-26 | `journal.pbio.3002205.s016.xlsx` | Figure 2B | [10.1371/journal.pbio.3002205](https://doi.org/10.1371/journal.pbio.3002205) | CC-BY-4.0 |
+| PX-27 | `figshare-30529985-alpha.csv` | alpha diversity table | [10.6084/m9.figshare.30529985](https://doi.org/10.6084/m9.figshare.30529985) | CC-BY-4.0 |
+| PX-28 | `zenodo-20810028.csv` | plant growth under lab stress | [10.5281/zenodo.20810028](https://doi.org/10.5281/zenodo.20810028) | CC-BY-4.0 |
+| PX-29 | `zenodo-18739088.xlsx` | Figure 3B | [10.5281/zenodo.18739088](https://doi.org/10.5281/zenodo.18739088) | CC-BY-4.0 |
+| PX-30 | `zenodo-18739088.xlsx` | Figure 3C | [10.5281/zenodo.18739088](https://doi.org/10.5281/zenodo.18739088) | CC-BY-4.0 |
+| PX-31 | `zenodo-13888952.xlsx` | Figure 5 | [10.5281/zenodo.13888952](https://doi.org/10.5281/zenodo.13888952) | CC-BY-4.0 |
+| PX-32 | `zenodo-15968282.xlsx` | Figure 6 | [10.5281/zenodo.15968282](https://doi.org/10.5281/zenodo.15968282) | CC-BY-4.0 |
+| PX-33 | `figshare-30729194.xlsx` | 实验记录（UV/PMS 降解 BPA） | [10.6084/m9.figshare.30729194](https://doi.org/10.6084/m9.figshare.30729194) | CC-BY-4.0 |
+| PX-34 | `figshare-30729194.xlsx` | 实验记录（氯离子对 UV 降解 NPX 的影响） | [10.6084/m9.figshare.30729194](https://doi.org/10.6084/m9.figshare.30729194) | CC-BY-4.0 |
+| PX-35 | `figshare-30729194.xlsx` | 实验记录（自由基抑制剂，pH=5） | [10.6084/m9.figshare.30729194](https://doi.org/10.6084/m9.figshare.30729194) | CC-BY-4.0 |
+| PX-36 | `figshare-31879294.xlsx` | 兵马俑一号坑青铜器 XRF 元素含量 | [10.6084/m9.figshare.31879294](https://doi.org/10.6084/m9.figshare.31879294) | CC-BY-4.0 |
+| PX-37 | `elife-84988-fig1-data1-v1.xlsx` | Figure 1A | [10.7554/eLife.84988](https://doi.org/10.7554/eLife.84988) | CC-BY-4.0 |
+| PX-38 | `elife-75428-fig1-data1-v3.xlsx` | Figure 1 | [10.7554/eLife.75428](https://doi.org/10.7554/eLife.75428) | CC-BY-4.0 |
+| PX-39 | `journal.pone.0235320.s001.xlsx` | Figure 4 | [10.1371/journal.pone.0235320](https://doi.org/10.1371/journal.pone.0235320) | CC-BY-4.0 |
+| PX-40 | `figshare-29890673.xlsx` | 土壤含水量随深度的时间稳定性 | [10.6084/m9.figshare.29890673](https://doi.org/10.6084/m9.figshare.29890673) | CC-BY-4.0 |
+| PX-41 | `figshare-27281253-chinaweek0.csv` | 全国地表水水质周数据 | [10.6084/m9.figshare.27281253](https://doi.org/10.6084/m9.figshare.27281253) | CC-BY-4.0 |
+| PX-42 | `sciencedb-j00152.00045.xlsx` | 广东省蜻蜓目物种分布记录 | [10.57760/sciencedb.j00152.00045](https://doi.org/10.57760/sciencedb.j00152.00045) | CC-BY-4.0 |
+| PX-43 | `zenodo-17071973.xlsx` | Figure 2b | [10.5281/zenodo.17071973](https://doi.org/10.5281/zenodo.17071973) | CC-BY-4.0 |
+| PX-44 | `zenodo-5753073.xlsx` | Figure 3a | [10.5281/zenodo.5753073](https://doi.org/10.5281/zenodo.5753073) | CC-BY-4.0 |
+| PX-45 | `zenodo-8149009.xlsx` | Figure 2B | [10.5281/zenodo.8149009](https://doi.org/10.5281/zenodo.8149009) | CC-BY-4.0 |
+| PX-46 | `zenodo-10926250.xlsx` | Figure 2a | [10.5281/zenodo.10926250](https://doi.org/10.5281/zenodo.10926250) | CC-BY-4.0 |
+| PX-47 | `elife-55774-fig3-data1-v2.xlsx` | Figure 3 | [10.7554/eLife.55774](https://doi.org/10.7554/eLife.55774) | CC-BY-4.0 |
+| PX-48 | `elife-76409-fig2-data1-v2.xlsx` | Figure 2 | [10.7554/eLife.76409](https://doi.org/10.7554/eLife.76409) | CC-BY-4.0 |
+| PX-49 | `journal.pone.0327047.s001.xlsx` | Figure 4 | [10.1371/journal.pone.0327047](https://doi.org/10.1371/journal.pone.0327047) | CC-BY-4.0 |
+| PX-50 | `journal.pone.0178851.s001.xlsx` | Figure 8 | [10.1371/journal.pone.0178851](https://doi.org/10.1371/journal.pone.0178851) | CC-BY-4.0 |
+| PX-51 | `elife-94970-fig4-data1-v1.xlsx` | Figure 4 | [10.7554/eLife.94970](https://doi.org/10.7554/eLife.94970) | CC-BY-4.0 |
+| PX-52 | `elife-65534-fig2-data1-v2.xlsx` | Figure 2 | [10.7554/eLife.65534](https://doi.org/10.7554/eLife.65534) | CC-BY-4.0 |
+| PX-53 | `elife-87442-fig2-data1-v1.xlsx` | Figure 2 | [10.7554/eLife.87442](https://doi.org/10.7554/eLife.87442) | CC-BY-4.0 |
+| PX-54 | `elife-59152-fig2-data1-v1.xlsx` | Figure 2 | [10.7554/eLife.59152](https://doi.org/10.7554/eLife.59152) | CC-BY-4.0 |
+| PX-55 | `journal.pbio.3002784.s007.xlsx` | Figure 2A | [10.1371/journal.pbio.3002784](https://doi.org/10.1371/journal.pbio.3002784) | CC-BY-4.0 |
+| PX-56 | `journal.pbio.3002784.s007.xlsx` | Figure 2A (slope) | [10.1371/journal.pbio.3002784](https://doi.org/10.1371/journal.pbio.3002784) | CC-BY-4.0 |
+| PX-57 | `journal.pone.0336195.s001.xlsx` | Figure 2 | [10.1371/journal.pone.0336195](https://doi.org/10.1371/journal.pone.0336195) | CC-BY-4.0 |
+| PX-58 | `zenodo-15897647.xlsx` | 县级方言分布数据集 | [10.5281/zenodo.15897647](https://doi.org/10.5281/zenodo.15897647) | CC-BY-4.0 |
+| PX-59 | `figshare-30729194.xlsx` | 实验记录（不同废水基质的影响） | [10.6084/m9.figshare.30729194](https://doi.org/10.6084/m9.figshare.30729194) | CC-BY-4.0 |
+| PX-60 | `journal.pone.0268018.s001.xlsx` | Figure (tree allometry vs NDVI) | [10.1371/journal.pone.0268018](https://doi.org/10.1371/journal.pone.0268018) | CC-BY-4.0 |
