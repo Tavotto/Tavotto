@@ -549,7 +549,12 @@ def _validate_brush(data: dict) -> dict:
             or (isinstance(value, list) and value and all(_brush_value(x) for x in value))
         ):
             raise bad("value")
-        row = {**{k: it[k] for k in ("id", "role", "prop")}, "value": copy.deepcopy(value)}
+        row = {
+            "id": it["id"],
+            "role": it["role"],
+            "prop": it["prop"],
+            "value": copy.deepcopy(value),
+        }
         row["on"] = it.get("on") is not False
         only = it.get("only")
         if only is not None:
