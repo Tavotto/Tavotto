@@ -24,6 +24,7 @@ import type { ElementGeometry, Manifest, ManifestElement, SpineGeom, SpineSide }
 import { literal } from '@/i18n'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
+import { useMountedSvgStore } from '@/store/mountedSvgStore'
 import { panelRender, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -36,6 +37,7 @@ import { useQuickEdit } from './quickEditStore'
 import {
   canCycleOverlapSelection,
   cycleElementAt,
+  cycleOverlapAt,
   cycleOverlapSelection,
   pickElement,
   pickElementStack,
@@ -584,6 +586,48 @@ describe('键盘：命令面板的同一条动作', () => {
     expect(cycleOverlapSelection()).toBe(true)
     expect(useUiStore.getState().status).toMatchObject({ values: { index: 2, total: 4 } })
     expect(selected()).toEqual(['axes_1.lines_1'])
+  })
+
+  it.each(['重新选择', '同名排版重开', '同名图元重画'])('%s 后即使 gid 未变，也从当前元素的中心开始', async reason => {
+    await mount()
+    useUiStore.getState().setSelectedGid('axes_1.texts_0')
+    expect(cycleOverlapSelection()).toBe(true)
+    expect(selected()).toEqual(['axes_1.lines_1'])
+    const sequence = useDocumentStore.getState().loadSeq
+    try {
+      if (reason === '重新选择') {
+        useUiStore.getState().setSelectedGid('axes_2')
+        useUiStore.getState().setSelectedGid('axes_1.lines_1')
+      } else if (reason === '同名图元重画') {
+        await act(async () => { seedExactRender(livePanel(), manifest(), { rev: 2 }) })
+      } else {
+        await act(async () => useDocumentStore.setState({ loadSeq: sequence + 1 }))
+      }
+      expect(cycleOverlapSelection()).toBe(true)
+      expect(useUiStore.getState().status).toMatchObject({ values: { total: 3 } })
+      expect(selected()).toEqual(['axes_1'])
+    } finally {
+      await act(async () => useDocumentStore.setState({ loadSeq: sequence }))
+    }
+  })
+
+  it('替换中的新清单还没上画面，键盘和指针都不能用它轮换', async () => {
+    await mount()
+    useUiStore.getState().setSelectedGid('axes_1')
+    const p = livePanel()
+    const before = useMountedSvgStore.getState().byPanel[p.id]
+    expect(before).toBeTruthy()
+    await act(async () => {
+      seedExactRender(p, manifest(), { svg: '<svg id="new"/>', rev: 2 })
+      // 请求已经写进 store，React 还没有把这一版挂到画布。
+      expect(useMountedSvgStore.getState().byPanel[p.id]).toBe(before)
+      expect(cycleOverlapSelection()).toBe(false)
+      expect(cycleOverlapAt(p, ...OVERLAP)).toBe(false)
+      expect(selected()).toEqual(['axes_1'])
+    })
+    expect(useMountedSvgStore.getState().byPanel[p.id]).toBe('<svg id="new"/>')
+    expect(cycleOverlapSelection()).toBe(true)
+    expect(selected()).toEqual(['axes_2'])
   })
 
   it('几何权威没就位：什么都不动（ADR 0017），由调用方去说「正在同步」', async () => {

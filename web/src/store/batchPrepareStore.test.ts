@@ -23,6 +23,7 @@ import { msg } from '@/i18n/message'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
+import { useViewportStore } from './viewportStore'
 import { rectsOverlap } from '@/lib/batchGrid'
 import { addWelcomeItems } from './welcomeActions'
 import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
@@ -283,6 +284,31 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     expect(panels()).toHaveLength(1)
     expect(useBatchPrepareStore.getState().active).toBe(false)
     expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+  })
+
+  it('批量期间切到别的画布：让位只管目标画布，别的画布照常按图数对模式（Codex P2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    expect(useBatchPrepareStore.getState().active).toBe(true)
+    createCanvasAndActivate()
+    // 新画布 0 张图：不被冻住；换回目标画布后又是让位（落一张也不闪进单图）
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    activateCanvas(useBatchPrepareStore.getState().run!.canvasId)
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+  })
+
+  it('批量结束只落了一张：放手时补上取景，不停在批量页面框（Codex P2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    useViewportStore.setState({ fitted: false })
+    finish('a.py', 'done')
+    await ready()
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    expect(useViewportStore.getState().fitted).toBe(true)
   })
 
   it('脚本要运行参数：算「需要处理」，不算「未能生成」；一张都没成功时说「暂未添加图」（n5）', async () => {

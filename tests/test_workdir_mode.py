@@ -155,8 +155,12 @@ def test_all_three_spawn_paths_take_the_mode_from_one_place(monkeypatch, tmp_pat
             box.setdefault("argv", []).append(argv)
             self.pid = 1
 
+        # 只记录启动参数，模拟已退出的进程。收尾仍需 wait 并关日志。
         def poll(self):
-            return None
+            return 0
+
+        def wait(self, timeout):
+            return 0
 
     monkeypatch.setattr(engine_pool.subprocess, "Popen", _Rec)
     monkeypatch.setattr(
@@ -164,6 +168,7 @@ def test_all_three_spawn_paths_take_the_mode_from_one_place(monkeypatch, tmp_pat
     )
     workdir.set_mode(tmp_path, workdir.MODE_PROJECT)
     w = engine_pool.EngineWorker("fig.py", str(tmp_path), "draw")
+    assert w.shutdown() and w._log.closed
     assert w.spec.cwd_mode == execspec.CWD_PROJECT
     assert box["argv"][-1][-2:] == ["--cwd", str(tmp_path)]
     spec = engine_pool._spawn_spec(
@@ -182,6 +187,7 @@ def test_all_three_spawn_paths_take_the_mode_from_one_place(monkeypatch, tmp_pat
         assert shot.spec.cwd_mode == execspec.CWD_PROJECT
     finally:
         engine_pool.discard(shot)
+    assert not shot.base.exists()
     workdir.set_mode(tmp_path, workdir.MODE_SANDBOX)
 
 

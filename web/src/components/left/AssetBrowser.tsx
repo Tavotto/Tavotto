@@ -207,9 +207,9 @@ export function AssetBrowser() {
   // 脚本清单也由抽屉自己取，与脚本区展开与否无关：搜索框的阈值要数它，折叠着的区不挂载 ScriptLibrary，
   // 换项目又会清空清单——不取的话 scriptCount 会一直是 0，把长脚本列表唯一的搜索入口藏掉（Codex #1110 P2）
   useEffect(() => {
-    if (!scriptsLoaded) void useScriptLibraryStore.getState().load()
-    // 代际进依赖：A 项目取失败后切到 B，`loaded` 前后都是 false，只靠它 effect 不会重跑
-  }, [scriptsLoaded, scriptsGeneration])
+    useScriptLibraryStore.getState().ensureLoaded()
+    // A 项目取失败后切到 B，loaded 前后都是 false，仍要按代际加载。
+  }, [scriptsGeneration])
 
   // runtime 素材清单（只读端点）：面板挂载时取一次，之后靠 SSE 与 probe
   // 成功的副作用刷新

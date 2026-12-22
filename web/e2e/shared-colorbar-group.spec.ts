@@ -1,4 +1,5 @@
 import { expect, openElementsTab, test } from './fixtures'
+import { reopenSavedFigure, saveFigureAfter } from './reopenSavedFigure'
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -258,7 +259,8 @@ test(
   await pickRow(page, 'axes_1')
   await page.waitForTimeout(500)
   const b3b = await boxes(page)
-  await settleAfter(page, async () => dragBy(page, await grabPoint(page, b3b.abs.axes_1), 40))
+  const ack = await saveFigureAfter(page, 'Fig_shared.pdf', () =>
+    settleAfter(page, async () => dragBy(page, await grabPoint(page, b3b.abs.axes_1), 40)))
   const b4 = await boxes(page)
   expect(b4.rel.axes_1 - b3b.rel.axes_1, 'B 自己右移了').toBeGreaterThan(25)
   expect(Math.abs(b4.rel.axes_2 - b3b.rel.axes_2), 'C 不动').toBeLessThan(1)
@@ -270,17 +272,15 @@ test(
 
   // 6) 存盘重开：组与位移都还在（位移是成员各自的 position override）
   await page.keyboard.press('ControlOrMeta+s')
-  await page.waitForTimeout(1500)
-  await page.reload()
-  await expect(page.locator('[data-display="exact"]').first()).toBeVisible({ timeout: 90_000 })
-  await page.waitForTimeout(1000)
-  // 重开后没有选中的图：用元素树空态自己的入口选中它，再点组的行（点树行会进图内编辑）
+  await reopenSavedFigure(page, ack, () => page.reload())
+  // 显示保存的图不会运行脚本。用空态入口选中它，明确加载元素，再点组的行。
   const pickFigure = page.getByRole('button', { name: '选中一张可编辑的图' })
   const tree = page.locator('[role="tree"]')
   if (!(await pickFigure.isVisible()) && !(await tree.isVisible())) {
     await page.locator('[data-rail="elements"]').click()
   }
-  if (await pickFigure.isVisible()) await pickFigure.click()
+  await pickFigure.click()
+  await page.getByRole('button', { name: '加载元素清单' }).click()
   await expect(tree).toBeVisible({ timeout: 30_000 })
   await pickRow(page, GROUP)
   await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 60_000 })

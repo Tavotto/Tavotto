@@ -258,6 +258,171 @@ def test_a_reused_worker_can_build_three_times_with_a_fresh_overlay_each_time(wo
 
 
 @needs_worker
+@pytest.mark.parametrize(("overlay", "attempts"), [(True, 1), (False, 3), (True, 3)])
+def test_failed_script_retries_keep_one_file_hook_chain_and_only_current_evidence(
+    world, tmp_path, monkeypatch, overlay, attempts
+):
+    """The same absent path must not re-enter earlier builds' observers recursively."""
+    root, out = world
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "1" if overlay else "0")
+    missing = tmp_path / "absent.csv"
+    inputremap.add_rule(
+        str(root), {"kind": "file", "from": str(missing), "to": str(root / "data" / "values.csv")}
+    )
+    workdir.set_mode(root, workdir.MODE_SANDBOX)
+    body = f"""
+import builtins
+attempt = builtins._attempt = getattr(builtins, "_attempt", 0) + 1
+# Count entries into the installed lstat handler only during one fixed negative lookup.
+handler = os.lstat.__code__
+visits = 0
+def observe(frame, kind, arg):
+    global visits
+    if kind == "call" and frame.f_code is handler:
+        visits += 1
+sys.setprofile(observe)
+try:
+    os.lstat(str(here / "absent.txt"))
+except FileNotFoundError:
+    pass
+finally:
+    sys.setprofile(None)
+note(attempt=attempt, pid=os.getpid(), visits=visits)
+if attempt < {attempts}:
+    (here / "seed.txt").read_text()
+    (here / "cache.csv").unlink()
+    raise ValueError("controlled failure")
+assert (here / "cache.csv").read_text() == "1"
+assert Path({str(missing)!r}).read_text() == "7"
+fig.savefig("result.pdf")
+"""
+    (root / "script.py").write_text(HDR.format(out=str(out)) + body, encoding="utf-8")
+    before = _snapshot(root)
+    rows = []
+    for attempt in range(1, attempts + 1):
+        if attempt < attempts:
+            with pytest.raises(engine_pool.WorkerError) as exc:
+                engine_pool.build("script.py", str(root), "__main__")
+            assert exc.value.code == "script_error"
+        else:
+            _, result = engine_pool.build("script.py", str(root), "__main__")
+        rows.append(json.loads(out.read_text()))
+        assert _snapshot(root) == before
+    assert [r["attempt"] for r in rows] == list(range(1, attempts + 1))
+    assert len({r["pid"] for r in rows}) == 1
+    assert rows[0]["visits"] > 0
+    assert [r["visits"] for r in rows] == [rows[0]["visits"]] * attempts
+    files = {f["path"] for f in result["runtime"]["inputs"]["files"]}
+    assert {"cache.csv", "data/values.csv"} <= files
+    assert "seed.txt" not in files
+
+
+@needs_worker
+@pytest.mark.parametrize("overlay", [False, True])
+def test_retry_discards_failed_figures_and_rearms_displaced_file_guards(
+    world, monkeypatch, overlay
+):
+    """Failed savefig calls, live pyplot figures and import hooks must not reach a later result."""
+    root, out = world
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "1" if overlay else "0")
+    body = """
+import builtins
+import tabulate as unused_tabulate
+attempt = builtins._runs = getattr(builtins, "_runs", 0) + 1
+if attempt == 1:
+    builtins._unlink = Path.unlink
+    builtins._original_dpi = matplotlib.rcParams["figure.dpi"]
+# A failed run with a script-local replacement must not displace the worker's guard.
+def replaced_unlink(*args, **kwargs):
+    raise AssertionError("previous run's function was still installed")
+note(attempt=attempt, pid=os.getpid(), figures=plt.get_fignums(), paths=sys.path.count(str(here)),
+     guard=Path.unlink is builtins._unlink, finders=len(sys.meta_path),
+     same_dpi=fig.dpi == builtins._original_dpi)
+if attempt < 3:
+    fig.savefig(f"partial-{attempt}.svg")
+    plt.figure()
+    plt.plot([31, 32])
+    Path.unlink = replaced_unlink
+    matplotlib.rcParams["figure.dpi"] = 137
+    raise ValueError("controlled failure")
+fig.savefig("complete.svg")
+"""
+    (root / "script.py").write_text(HDR.format(out=str(out)) + body, encoding="utf-8")
+    workdir.set_mode(root, workdir.MODE_SANDBOX)
+    before = _snapshot(root)
+    rows = []
+    for _ in range(2):
+        with pytest.raises(engine_pool.WorkerError) as exc:
+            engine_pool.build("script.py", str(root), "__main__")
+        assert exc.value.code == "script_error"
+        rows.append(json.loads(out.read_text()))
+    _, result = engine_pool.build("script.py", str(root), "__main__")
+    rows.append(json.loads(out.read_text()))
+    assert _snapshot(root) == before
+    assert len({r["pid"] for r in rows}) == 1
+    assert list(result["stems"]) == ["complete"]
+    assert [r["figures"] for r in rows] == [[1]] * 3
+    assert all(r["guard"] and r["same_dpi"] for r in rows)
+    assert all(r["paths"] == 1 and r["finders"] == rows[0]["finders"] for r in rows)
+    # A request for the successfully built session must reuse it without re-executing the script.
+    _, again = engine_pool.build("script.py", str(root), "__main__")
+    assert list(again["stems"]) == ["complete"]
+    assert json.loads(out.read_text()) == rows[-1]
+
+
+@needs_worker
+@pytest.mark.parametrize("entry", ["__main__", "draw"])
+def test_retry_reloads_project_plot_and_its_observed_inputs(world, entry):
+    """The first, uncommitted plot was created by a project import before the script failed."""
+    root, out = world
+    (root / "lines_for_retry.py").write_text(
+        """
+from pathlib import Path
+import matplotlib.pyplot as plt
+plt.rcParams["lines.linewidth"] = 3.25
+value = int((Path(__file__).parent / "data" / "values.csv").read_text())
+fig, ax = plt.subplots()
+ax.plot([0, value])
+""",
+        encoding="utf-8",
+    )
+    source = f"""
+import json, os
+from pathlib import Path
+import lines_for_retry as plot
+
+def draw():
+    marker = Path({str(out)!r})
+    if not marker.exists():
+        marker.write_text(str(os.getpid()))
+        plot.ax.set_title("abandoned")
+        plot.fig.savefig("partial.pdf")
+        raise ValueError("controlled")
+    marker.write_text(json.dumps(dict(
+        before=int(marker.read_text()), after=os.getpid(),
+        abandoned=plot.ax.get_title(), width=plot.ax.plot([1, 2])[0].get_linewidth()
+    )))
+    plot.fig.savefig("complete.pdf")
+
+if __name__ == "__main__":
+    draw()
+"""
+    (root / "script.py").write_text(source, encoding="utf-8")
+    before = _snapshot(root)
+    with pytest.raises(engine_pool.WorkerError) as exc:
+        engine_pool.build("script.py", str(root), entry)
+    assert exc.value.code == "script_error"
+    _, result = engine_pool.build("script.py", str(root), entry)
+    assert _snapshot(root) == before
+    observed = json.loads(out.read_text())
+    assert observed["before"] == observed["after"]
+    assert observed["abandoned"] == ""
+    assert observed["width"] == 3.25
+    assert list(result["stems"]) == ["complete"]
+    assert "data/values.csv" in {f["path"] for f in result["runtime"]["inputs"]["files"]}
+
+
+@needs_worker
 def test_unlink_and_a_second_delete_follow_real_semantics(world):
     body = (
         "p = here / 'cache.csv'\n"

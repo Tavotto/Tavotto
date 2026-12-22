@@ -85,6 +85,11 @@
     "staleOtherWindow": "Another window saved a newer version."
   },
   "boot": {
+    "checkingProject": "Checking the current project…",
+    "projectUnavailable": "Couldn’t load the current project. Retry or choose a project.",
+    "projectTimeout": "The current project took too long to load.",
+    "chooseProject": "Choose a project",
+    "retryProject": "Retry",
     "desktopSessionFailed": "Couldn’t start a Tavotto desktop session. Close this window and reopen the app.",
     "browserLinkSpent": "This link has already been used and cannot be opened again. Run {{product}} again in the terminal to open a new link in your browser.",
     "sessionUnauthenticated": "This page has no Tavotto session. Start Tavotto again from your terminal or app, then open the credentialed link it gives you.",
@@ -260,6 +265,8 @@
     "overwriteConfirmTitle": "Overwrite the copy on disk with this window’s version?",
     "recover": "Recover",
     "recoveryBody": "{{name}} · {{canvases}} canvases · {{objects}} objects · saved {{time}}",
+    "recoveryChanged": "The local copy changed. Your canvas is unchanged. Review the new copy and choose again.",
+    "recoveryUnavailable": "Couldn’t use this copy. Save the current layout under a new name, then try again.",
     "recoveryTitle": "Unrecovered edits",
     "reload": "Reload",
     "retry": "Retry save",
@@ -1326,6 +1333,13 @@
     "packageCanvasDescription": "Choose the canvases to include with the resources they reference.",
     "exportTip": "Export PNG / PDF",
     "fitCanvas": "Fit canvas",
+    "foreignExport": {
+      "body": "This layout belongs to another project. Switch back to check the artwork and export folder before exporting.",
+      "checking": "Checking the original project and layout…",
+      "confirm": "Switch and review",
+      "failed": "Couldn’t verify this layout. Open it in its original project and try again.",
+      "title": "Switch projects to export?"
+    },
     "foreignOpen": {
       "body": "This layout belongs to the project \"{{name}}\". Opened here, the script figures it uses can't be found.",
       "bodyUnnamed": "This layout belongs to another project. Opened here, the script figures it uses can't be found.",
@@ -1703,6 +1717,7 @@
       "failedFigures": "Figures that failed: {{names}}. The others can be edited as usual.",
       "failedFiguresWhy": "Figures that failed: {{names}}. {{why}} The others can be edited as usual.",
       "unlinked": "{{names}}, made earlier with other arguments, is no longer linked. Run again with those arguments to restore it.",
+      "probeTiebreak": "Reading data from the script's folder. You can change the run folder in the render environment settings.",
       "history": {
         "title": "Run history",
         "attempt": "Run {{n}}",

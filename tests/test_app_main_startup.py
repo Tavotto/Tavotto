@@ -345,3 +345,48 @@ def test_startup_phases_are_marked_in_order_for_the_sidecar_only(startup, monkey
     monkeypatch.setattr(appmod, "resolve_port", lambda preferred, tries=20: preferred)
     run_main(monkeypatch, "--port", "5999", "--no-browser", "--insecure-no-auth")
     assert marks == [], "浏览器模式不写阶段标记"
+
+
+@pytest.mark.parametrize(
+    ("argv", "safe", "expected"),
+    [
+        (["--figures", "/x", "--open-stem=-trial"], False, True),
+        (["--figures", "/x", "--open-stem=-trial"], True, False),
+        (["--figures", "/x", "--open-stem=-trial", "--open-pick", "tag"], False, False),
+        (["--figures", "/x", "--open-stem", "missing"], False, False),
+        (["--figures", "/x"], False, False),
+        (["--open-stem=-trial"], False, False),
+    ],
+)
+def test_startup_hint_only_for_explicit_script_open(startup, monkeypatch, argv, safe, expected):
+    from types import SimpleNamespace
+
+    seen = []
+    monkeypatch.setattr(appmod, "open_project", lambda p: {"figures_dir": p, "scripts": 1})
+    monkeypatch.setattr(appmod.engine_runtime, "is_frozen", lambda: True)
+    registry = SimpleNamespace(
+        for_stem=lambda stem: {"script": "trial.py"} if stem == "-trial" else None
+    )
+    monkeypatch.setattr(
+        appmod, "current_ctx", lambda: SimpleNamespace(path="/x", registry=registry)
+    )
+    monkeypatch.setattr(
+        appmod.engine_pool, "preload_bundled_worker", lambda *args: seen.append(args)
+    )
+    hello = {"nonce": "n", "safe_start": safe}
+    assert _desktop_with_hello(startup, monkeypatch, hello, *argv) == [hello]
+    assert seen == ([("/x", "trial.py")] if expected else [])
+
+
+def test_startup_hint_failure_does_not_report_an_open_failure(startup, monkeypatch, capsys):
+    def fail():
+        raise OSError("test lookup error")
+
+    monkeypatch.setattr(appmod, "open_project", lambda p: {"figures_dir": p, "scripts": 1})
+    monkeypatch.setattr(appmod.engine_runtime, "is_frozen", lambda: True)
+    monkeypatch.setattr(appmod, "current_ctx", fail)
+    hello = {"nonce": "n"}
+    assert _desktop_with_hello(
+        startup, monkeypatch, hello, "--figures", "/x", "--open-stem", "trial"
+    ) == [hello]
+    assert "* 项目: /x" in capsys.readouterr().out

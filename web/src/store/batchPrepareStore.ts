@@ -45,7 +45,7 @@ import {
   type PrepEntry,
 } from '@/store/projectPreparationStore'
 import { useUiStore } from '@/store/uiStore'
-import { addRuntimePanelToCanvas, settleMode, useWorkspaceStore } from '@/store/workspace'
+import { addRuntimePanelToCanvas, settleModeAndFit, useWorkspaceStore } from '@/store/workspace'
 import { setModeSettleHold } from '@/store/workspaceStore'
 import { prepView } from '@/lib/preparationText'
 import type { CapturedFigureDescriptor, PreparationReport } from '@/lib/api'
@@ -632,7 +632,10 @@ function begin(run: BatchRun, item: BatchItem): void {
 }
 
 // 批量生成期间不按图数切模式（第一张落地时会闪进单图编辑）；结束时按最终图数对一次
-setModeSettleHold(() => useBatchPrepareStore.getState().active)
+setModeSettleHold(() => {
+  const st = useBatchPrepareStore.getState()
+  return st.active && st.run?.canvasId === useDocumentStore.getState().activeCanvasId
+})
 
 export const useBatchPrepareStore = create<BatchState>((set, get) => ({
   run: null,
@@ -691,5 +694,8 @@ export const useBatchPrepareStore = create<BatchState>((set, get) => ({
 }))
 
 useBatchPrepareStore.subscribe((s, prev) => {
-  if (prev.active && !s.active) settleMode()
+  if (prev.active && !s.active) {
+    const d = useDocumentStore.getState()
+    settleModeAndFit(d, d)
+  }
 })

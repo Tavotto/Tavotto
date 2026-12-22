@@ -88,6 +88,11 @@
     "staleOtherWindow": "Outra janela salvou uma versão mais recente."
   },
   "boot": {
+    "checkingProject": "Carregando o projeto atual…",
+    "projectUnavailable": "Não foi possível carregar o projeto atual. Tente novamente ou escolha um projeto.",
+    "projectTimeout": "O tempo para carregar o projeto atual se esgotou.",
+    "chooseProject": "Escolher um projeto",
+    "retryProject": "Tentar novamente",
     "desktopSessionFailed": "Não foi possível iniciar uma sessão do Tavotto para desktop. Feche esta janela e abra o aplicativo novamente.",
     "browserLinkSpent": "Este link já foi usado e não pode ser aberto novamente. Execute o {{product}} novamente no terminal para abrir um novo link no navegador.",
     "sessionUnauthenticated": "Esta página não tem uma sessão do Tavotto. Inicie o Tavotto novamente pelo terminal ou pelo aplicativo e abra o link com credenciais que ele fornecer.",
@@ -271,6 +276,8 @@
     "overwriteConfirmTitle": "Substituir a cópia no disco pela versão desta janela?",
     "recover": "Recuperar",
     "recoveryBody": "{{name}} · {{canvases}} pranchetas · {{objects}} objetos · salvo {{time}}",
+    "recoveryChanged": "A cópia local mudou. A tela permanece igual. Confira a nova cópia e escolha novamente.",
+    "recoveryUnavailable": "Não foi possível usar esta cópia. Salve o layout atual com outro nome e tente novamente.",
     "recoveryTitle": "Edições não recuperadas",
     "reload": "Recarregar",
     "retry": "Tentar salvar novamente",
@@ -1374,6 +1381,13 @@
     "packageCanvasDescription": "Escolha as pranchetas que deseja compartilhar. O pacote incluirá somente essas pranchetas e os recursos que elas utilizam.",
     "exportTip": "Exportar PNG / PDF",
     "fitCanvas": "Ajustar à prancheta",
+    "foreignExport": {
+      "body": "Este layout pertence a outro projeto. Volte ao projeto original e confira as figuras e a pasta de destino antes de exportar.",
+      "checking": "Verificando o projeto original e o layout…",
+      "confirm": "Voltar e conferir",
+      "failed": "Não foi possível verificar este layout. Abra-o no projeto original e tente novamente.",
+      "title": "Mudar de projeto para exportar?"
+    },
     "foreignOpen": {
       "body": "Este layout pertence ao projeto “{{name}}”. Se for aberto aqui, as figuras de script que ele usa não serão encontradas.",
       "bodyUnnamed": "Este layout pertence a outro projeto. Se for aberto aqui, as figuras de script que ele usa não serão encontradas.",

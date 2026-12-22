@@ -2433,6 +2433,12 @@ const closedText = (set: string[], group: string, code: string): string =>
  * 运行记录（ADR 0127）：这个会话里每次真实执行尝试——用的是安全运行还是原样运行、怎么收场、本可换却没换的理由。
  * 只在详情里（折叠）；全是后端的闭集码，没有路径 / 参数。只有一次且没有「没换」的理由时不显示（没有可说的）。
  */
+/** 两处 glob 命中不同文件、默认用了脚本目录（ADR 0084 修订，2026-12-21）：一行灰字，说明数据从哪读、怎么换；别的情形不出 */
+function ProbeTiebreakNote({ report }: { report: PreparationReport | null | undefined }) {
+  if (report?.plan?.grant?.implied_by !== 'probe_tiebreak') return null
+  return <p data-prep-probe-tiebreak>{pt('detail.probeTiebreak')}</p>
+}
+
 function RunHistory({ history }: { history: PreparationAttempt[] }) {
   useTranslation('workspace')
   if (history.length < 2 && !history.some((a) => shownDeclined(a))) return null
@@ -2604,6 +2610,7 @@ function SessionDetails({ entry, view, draftRef }: {
           attr="python-changed"
         />
       )}
+      <ProbeTiebreakNote report={report} />
       {runAttempts(report).length > 0 && <RunHistory history={runAttempts(report)} />}
       {report?.target.script && <Row k={pt('detail.script')} v={<MiddleEllipsis text={report.target.script} kind="path" className="font-mono" />} attr="script" />}
       {env?.kind && (

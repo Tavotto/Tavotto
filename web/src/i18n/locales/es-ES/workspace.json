@@ -88,6 +88,11 @@
     "staleOtherWindow": "Otra ventana guardó una versión más reciente."
   },
   "boot": {
+    "checkingProject": "Cargando el proyecto actual…",
+    "projectUnavailable": "No se ha podido cargar el proyecto actual. Vuelve a intentarlo o elige un proyecto.",
+    "projectTimeout": "Se agotó el tiempo de espera al cargar el proyecto actual.",
+    "chooseProject": "Elegir un proyecto",
+    "retryProject": "Reintentar",
     "desktopSessionFailed": "No se pudo iniciar una sesión de escritorio de Tavotto. Cierre esta ventana y vuelva a abrir la aplicación.",
     "browserLinkSpent": "Este enlace ya se usó y no puede volver a abrirse. Vuelva a ejecutar {{product}} en el terminal para abrir un enlace nuevo en el navegador.",
     "sessionUnauthenticated": "Esta página no tiene una sesión de Tavotto. Vuelva a iniciar Tavotto desde el terminal o la aplicación y abra el enlace con credenciales que se le proporcione.",
@@ -271,6 +276,8 @@
     "overwriteConfirmTitle": "¿Desea sobrescribir la copia del disco con la versión de esta ventana?",
     "recover": "Recuperar",
     "recoveryBody": "{{name}} · lienzos: {{canvases}} · objetos: {{objects}} · guardada {{time}}",
+    "recoveryChanged": "La copia local ha cambiado. El lienzo sigue igual. Revisa la nueva copia y vuelve a elegir.",
+    "recoveryUnavailable": "No se pudo usar esta copia. Guarda el diseño actual con otro nombre y vuelve a intentarlo.",
     "recoveryTitle": "Cambios sin recuperar",
     "reload": "Volver a cargar",
     "retry": "Reintentar guardado",
@@ -1374,6 +1381,13 @@
     "packageCanvasDescription": "Elija los lienzos que desea incluir. El paquete contendrá solo esos lienzos y los recursos a los que hacen referencia.",
     "exportTip": "Exportar PNG / PDF",
     "fitCanvas": "Ajustar al lienzo",
+    "foreignExport": {
+      "body": "Este diseño pertenece a otro proyecto. Vuelve al proyecto original para revisar las figuras y la carpeta de destino antes de exportar.",
+      "checking": "Comprobando el proyecto original y el diseño…",
+      "confirm": "Volver y revisar",
+      "failed": "No se ha podido verificar el diseño. Ábrelo en su proyecto original e inténtalo de nuevo.",
+      "title": "¿Cambiar de proyecto para exportar?"
+    },
     "foreignOpen": {
       "body": "Esta composición pertenece al proyecto “{{name}}”. Si la abre aquí, no se encontrarán las figuras de script que utiliza.",
       "bodyUnnamed": "Esta composición pertenece a otro proyecto. Si la abre aquí, no se encontrarán las figuras de script que utiliza.",

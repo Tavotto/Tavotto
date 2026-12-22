@@ -88,6 +88,11 @@
     "staleOtherWindow": "Une autre fenêtre a enregistré une version plus récente."
   },
   "boot": {
+    "checkingProject": "Chargement du projet en cours…",
+    "projectUnavailable": "Impossible de charger le projet actuel. Réessayez ou choisissez un projet.",
+    "projectTimeout": "Le délai de chargement du projet actuel est dépassé.",
+    "chooseProject": "Choisir un projet",
+    "retryProject": "Réessayer",
     "desktopSessionFailed": "Impossible de démarrer une session de bureau Tavotto. Fermez cette fenêtre, puis rouvrez l’application.",
     "browserLinkSpent": "Ce lien a déjà été utilisé et ne peut plus être ouvert. Exécutez de nouveau {{product}} dans le terminal pour ouvrir un nouveau lien dans votre navigateur.",
     "sessionUnauthenticated": "Cette page n’est associée à aucune session Tavotto. Relancez Tavotto depuis le terminal ou l’application, puis ouvrez le lien d’accès qui vous est fourni.",
@@ -271,6 +276,8 @@
     "overwriteConfirmTitle": "Remplacer la copie sur le disque par la version de cette fenêtre ?",
     "recover": "Récupérer",
     "recoveryBody": "{{name}} · {{canvases}} canevas · {{objects}} objets · enregistrée {{time}}",
+    "recoveryChanged": "La copie locale a changé. Le canevas reste intact. Vérifiez la nouvelle copie et choisissez à nouveau.",
+    "recoveryUnavailable": "Impossible d’utiliser cette copie. Enregistrez la mise en page actuelle sous un autre nom, puis réessayez.",
     "recoveryTitle": "Modifications non récupérées",
     "reload": "Recharger",
     "retry": "Réessayer d’enregistrer",
@@ -1374,6 +1381,13 @@
     "packageCanvasDescription": "Choisissez les canevas à inclure ; l’archive contiendra aussi les ressources qu’ils utilisent.",
     "exportTip": "Exporter en PNG / PDF",
     "fitCanvas": "Ajuster à la fenêtre",
+    "foreignExport": {
+      "body": "Cette mise en page appartient à un autre projet. Revenez à ce projet pour vérifier les figures et le dossier de destination avant l’exportation.",
+      "checking": "Vérification du projet d’origine et de la mise en page…",
+      "confirm": "Revenir et vérifier",
+      "failed": "Impossible de vérifier cette mise en page. Ouvrez-la dans son projet d’origine et réessayez.",
+      "title": "Changer de projet pour exporter ?"
+    },
     "foreignOpen": {
       "body": "Cette mise en page appartient au projet « {{name}} ». Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",
       "bodyUnnamed": "Cette mise en page appartient à un autre projet. Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",

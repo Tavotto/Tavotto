@@ -135,7 +135,7 @@ export function ScriptLibrary({ query }: { query: string }) {
   useTranslation('workspace')
   const view = useScriptLibraryStore((s) => s.view)
   const loading = useScriptLibraryStore((s) => s.loading)
-  const loaded = useScriptLibraryStore((s) => s.loaded)
+  const generation = useScriptLibraryStore((s) => s.generation)
   const error = useScriptLibraryStore((s) => s.error)
   const runStates = useScriptRunStore((s) => s.byScript)
   const prepEntries = useProjectPreparationStore((s) => s.entries)
@@ -145,8 +145,8 @@ export function ScriptLibrary({ query }: { query: string }) {
   const repairOwner = useRepairOwner()
 
   useEffect(() => {
-    if (!loaded) void useScriptLibraryStore.getState().load()
-  }, [loaded])
+    useScriptLibraryStore.getState().ensureLoaded()
+  }, [generation])
   // 脚本 input() 记住的答案（ADR 0099）：有答案的脚本行才出现「记住的输入」入口
   useEffect(() => {
     if (!answersLoaded) void useScriptInputStore.getState().loadAnswers()

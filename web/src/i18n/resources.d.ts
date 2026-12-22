@@ -5,6 +5,15 @@ export default interface Resources {
       "answer": {
         "confirm": "确定",
         "recommended": "推荐",
+        "sketch": {
+          "data": "原始数据",
+          "linear": "线性",
+          "log": "对数"
+        },
+        "tuneDown": "减小",
+        "tuneSample": "字",
+        "tuneUp": "增大",
+        "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）"
       },
       "batch": {
@@ -882,6 +891,7 @@ export default interface Resources {
         "loadFailed": "没能看清这个文件夹里有什么。",
         "menu": {
           "add": "加入选择",
+          "addAll": "全部加入选择",
           "label": "数据文件操作",
           "open": "打开",
           "remove": "移出选择"
@@ -2053,6 +2063,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
+      "svgOutlineText": "SVG 文字转为轮廓",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "tiffHint": "位图 · 无损压缩",
       "title": "导出",
@@ -5305,6 +5316,7 @@ export default interface Resources {
       "dir_fsync_failed": "内容已写入，但系统暂时无法确认已落盘。关闭前请再保存一次。",
       "dir_missing": "目录不存在：{{path}}",
       "disk_full": "磁盘空间不足，本次未保存。请释放部分空间后重试。",
+      "document_recovery_required": "未能确认文件是否保存成功。请先把当前编辑存成副本，再检查原文件夹中的 recover-*.bak 备份。",
       "document_requires_newer": "磁盘上的这份排版用到了更新版本的功能，这次没有覆盖它。升级后再继续编辑。",
       "dose_nonpositive": "剂量必须大于 0，0 或负数的行画不了。",
       "dual_axis_unsupported": "不支持左右两个纵轴，单位不同的量请分开成几个小图。",
@@ -5321,6 +5333,7 @@ export default interface Resources {
       "environment_locked": "全局指定的 Python 正在生效，项目里的选择不会被使用。请先解除全局指定",
       "environment_mutating": "该 Python 环境正在安装依赖，请稍候再试。",
       "environment_save_failed": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
+      "environment_selection_changed": "已保存较新的 Python 选择。请查看当前设置。",
       "eps_annotations_unsupported": "这张图的标注含有半透明等 EPS 不支持的效果，未导出 EPS。如需 EPS，请先将标注改为不透明。其余格式已照常导出。",
       "eps_background_unsupported": "EPS 无法保留 {{figure}} 的半透明底色，已跳过该格式。可用 PDF 或 SVG 保留底色。",
       "eps_needs_live_figure": "要导出 {{figure}} 的 EPS，请先在画布上打开并运行这张图。",
@@ -5336,7 +5349,7 @@ export default interface Resources {
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超过上限（{{max_pixels}} 像素），未能导出。请降低导出分辨率或缩小图幅后重试。",
+      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超出这台电脑能处理的大小，未能导出。请降低导出分辨率或缩小图幅后重试。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
@@ -5369,6 +5382,7 @@ export default interface Resources {
       "interpreter_no_matplotlib": "无法从 {{path}} 导入 matplotlib",
       "interpreter_not_executable": "{{interpreter}} 运行不了。请在「Rscript 路径」里选已安装的 R 里的 Rscript，或先安装 R。",
       "interpreter_not_found": "找不到该文件：{{path}}",
+      "interpreter_save_failed": "无法保存全局 Python 设置。请检查设置文件是否可写、磁盘空间是否充足。",
       "interpreter_unsupported_python": "{{path}} 的 Python {{python_version}} 不在 Tavotto 当前支持的范围内。",
       "interpreter_unusable": "无法启动 {{path}}：{{detail}}",
       "interpreter_worker_import_failed": "{{path}} 可导入 matplotlib，但无法在其中启动渲染组件：{{detail}}",
@@ -5490,6 +5504,7 @@ export default interface Resources {
       "prepare_target_exists": "项目中已存在同名的整理结果，请先重命名或删除旧文件。",
       "preview_capture_failed": "绘制这些图时脚本发生错误，未能捕获。",
       "preview_poisoned": "这张图的预览不可靠，已经作废。重新打开这张图就会重画。",
+      "preview_superseded": "这次预览已失效，结果未应用。",
       "probe_in_progress": "该脚本的一次运行正在进行：{{script}}",
       "profile_bad_data": "配置内容应为对象。",
       "profile_bad_format": "这不是 Tavotto 导出的配置文件",
@@ -5554,6 +5569,7 @@ export default interface Resources {
       "recipe_why_invalid": "那句说明要写一句话，不超过 80 字、不换行。",
       "registry_reload_failed": "无法重新读取项目的源脚本记录。项目仍在使用上次成功加载的版本：{{reason}}",
       "registry_update_failed": "注册表更新失败：{{reason}}",
+      "render_preview_invalid": "渲染返回的 SVG 预览已损坏，本次结果未应用。请重新渲染。",
       "render_stopped": "这张图的构建已停止。",
       "repair_cancelled": "你取消了管理员确认，权限没有改动。",
       "repair_failed": "修复没有成功，文件夹仍然读不了。",
@@ -7884,9 +7900,11 @@ export default interface Resources {
       "direction": "方向",
       "editSpinesOnAxes": "在子图页编辑刻度线与边框",
       "length": "长度",
+      "markColor": "主刻度线颜色",
       "minor": "次刻度",
       "minorAria": "{{axis}}的次刻度",
       "minorLength": "次刻度长度",
+      "minorMarkColor": "次刻度线颜色",
       "minorWidth": "次刻度宽度",
       "sectionLabels": "刻度数字",
       "sectionMarks": "刻度线",
@@ -8349,8 +8367,13 @@ export default interface Resources {
     },
     "boot": {
       "browserLinkSpent": "此链接中的启动凭据已经使用过，无法再次打开。请在终端再次运行 {{product}}，它将在浏览器中打开新的链接。",
+      "checkingProject": "正在读取当前项目…",
+      "chooseProject": "选择项目",
       "desktopSessionFailed": "无法建立 Tavotto 桌面会话。请关闭窗口后重新打开应用。",
       "loadFailed": "界面未能完整加载。",
+      "projectTimeout": "读取当前项目超时",
+      "projectUnavailable": "无法读取当前项目。请重试或选择项目。",
+      "retryProject": "重试",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },
     "buildList": {
@@ -8617,7 +8640,9 @@ export default interface Resources {
       "overwriteConfirmTitle": "用这个窗口的版本覆盖磁盘？",
       "recover": "恢复",
       "recoveryBody": "{{name}} · {{canvases}} 张画布 · {{objects}} 个对象 · 存于 {{time}}",
+      "recoveryChanged": "本机副本已更换，画布未改动。请核对新副本后再选一次。",
       "recoveryTitle": "有未恢复的编辑",
+      "recoveryUnavailable": "暂时无法处理这份副本。请先另存当前排版，再重试。",
       "reload": "重新加载",
       "retry": "重试保存",
       "saveAs": "另存为…",
@@ -9521,6 +9546,7 @@ export default interface Resources {
           "missing_required": "缺少必填参数",
           "unknown": "脚本的参数解析器不接受这些参数"
         },
+        "probeTiebreak": "数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。",
         "prompt": "脚本的提问",
         "pythonChanged": "换成了",
         "pythonChangedTo": "Python {{version}}",
@@ -10548,6 +10574,13 @@ export default interface Resources {
       "exportSelectedCanvases": "打包所选画布",
       "exportTip": "导出 PNG / PDF",
       "fitCanvas": "适应画布",
+      "foreignExport": {
+        "body": "这份排版属于另一个项目。切回后，请核对素材和导出位置，再开始导出。",
+        "checking": "正在核对原项目和排版…",
+        "confirm": "切回并核对",
+        "failed": "无法核对这份排版。请在原项目中打开它，再试一次。",
+        "title": "切回原项目再导出？"
+      },
       "foreignOpen": {
         "body": "这份排版属于项目「{{name}}」，在这里打开，里面用到的脚本图会找不到。",
         "bodyUnnamed": "这份排版属于另一个项目，在这里打开，里面用到的脚本图会找不到。",
