@@ -756,6 +756,8 @@ NO_NEXT: dict[str, str] = {
     "restore_unrestorable": "这个版本换不进当前排版（通不过校验）；换一个版本。",
     "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
+    # 项目概览（ADR 0248 第 9 期）
+    "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
 }

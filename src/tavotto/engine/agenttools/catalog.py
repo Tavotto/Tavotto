@@ -64,6 +64,7 @@ GATES = frozenset(
         "data_figure",
         "fix_host",
         "versions",
+        "project_overview",
         "convert_host",
         "r_session",
     }
@@ -107,7 +108,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（49：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1 + 第 9 期 tavotto_project 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -239,6 +240,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_versions_tool",
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
+    ),
+    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    _h(
+        "project",
+        "project",
+        "observe",
+        "_project_tool",
+        "project_overview",
+        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(

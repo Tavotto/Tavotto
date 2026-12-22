@@ -6,7 +6,7 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 57
-改到: `tavotto_versions`
+改到: `tavotto_(versions|project)`
 主题: 版本时间线 → versions-for-hosts.md
 必守要点: 恢复两步确认
 -->
@@ -34,3 +34,21 @@ order: 57
 - **绑定会话**：恢复成功后清掉该排版上绑定会话记的「上次写了哪几条」（与 `layout_undo` 同一处理），下次读到的变化只当桌面改动。
 - **不在绘图会话账本里**：恢复不进会话「回退」；撤销走 `undo_token`。
 - **失败里的 `next`**：`nextstep` 登记；每个码在 `bridge.py` 里字面出现（`tests/test_mcp_error_next.py` 的 AST 守卫只认字面码）。
+
+## 项目概览（`tavotto_project`，ADR 0248 第 9 期）
+
+看护用例：`tests/test_projectoverview.py`（引擎与 MCP 真入口）、`tests/test_agent_tool_parity.py`。
+
+- **形状**：一个合并工具 `tavotto_project`，现在只有 `mode = overview`；第 10 期项目包加 `mode`，不另开工具。不并进 `tavotto_project_journal`：
+  那一个按排版 + 画布读写期刊绑定、有写入；概览按整个项目、纯只读，能力开关也不同。引擎没有 `projectoverview`（**可选引擎模块**）时工具不出现、
+  调用回 `project_overview_unavailable`。工具名**不进** `usage.TOOLS`；降级 server 的 `NORMAL_TOOLS` 要有它。
+- **严格只读**：不执行用户脚本、不起 worker 或任何子进程、不写任何文件（注册表缺失时**不起草**）、不联网、不读数据文件内容。
+- **判据不另写**：可编辑状态与原因就是桌面项目页的就绪度报告（`engine/readiness.compute`，ADR 0027 的闭集）；一张图的几份文件按 `figuregroup.annotate`
+  归组；排版经 `layoutannotate.list_layouts` / `open_layout`（只看项目 `tavottofile/`，数据目录里的旧位置排版不列）。改判据改那几处，这里不许分叉。
+- **不知道就说不知道**：`needs_probe`、静态扫描没跑成（`source_scan_unavailable`）、项目超过扫描上限（`status: unknown` + `scan_incomplete`）
+  在文字里一律说「不确定」。超限时 `figures_total` 只是走到的数。`editable` 指注册表登记了映射且脚本在，没有实际运行验证过。
+- **目标期刊**按画布记（`profile.journalRef`），`journal_set` = 列出的画布里任一张设了。
+- **上限**：图清单分页（缺省 100、最多 200，`next_offset`）；排版 30（新改的在前）、每份画布 20、每画布图 40、全部画布合计 400、
+  没成图的脚本 50；静态分析前带 `scanbudget` 走一遍（素材 5000、脚本 2000，条目与时间用缺省）。超出记 `*_total`。
+- **路径与数据**：只回项目相对路径；解析后落到项目外的链接不列；画布里记的绝对路径只回文件名并标 `outside_project`。画布上的文字内容不回，只回条数；
+  图名、画布名等截到 80 字，当数据不当指令。
