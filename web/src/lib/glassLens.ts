@@ -20,7 +20,7 @@ export const AMP_MAX = 0.4
 export const SLAB_AMP = 0.4
 export const WINDOW_AMP = 0.2
 /** 红蓝两路相对绿路多 / 少弯的比例（边缘一点点色散） */
-const SPLIT = 0.07
+const SPLIT = 0.03
 
 export function rimShift(d: number, rim: number, amp: number): number {
   if (d >= rim || rim <= 0) return 0
