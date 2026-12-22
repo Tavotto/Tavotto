@@ -4964,10 +4964,13 @@ def _split_r_size(session: Session, targets: dict) -> tuple[dict, list[dict]]:
         return targets, []
     size = (session.manifest or {}).get("size_mm") or [0.0, 0.0]
     unmet = []
+    given = {k: float(targets[k]) for k in ("width_mm", "height_mm") if k in targets}
     wanted = list(size)
+    if given and min(size) > 0:
+        # 只给了一边时另一边按原图长宽比推，与非 R 图同一份推导（`normalize.plan_patches`）
+        wanted = engine_normalize.plan_patches({"targets": given}, {"size_mm": size})["size_mm"]
     for axis, key, rule in ((0, "width_mm", "page-width"), (1, "height_mm", "page-aspect")):
         if key in targets and abs(float(targets[key]) - float(size[axis])) > R_SIZE_TOL_MM:
-            wanted[axis] = float(targets[key])
             unmet.append(
                 {
                     "rule": rule,
