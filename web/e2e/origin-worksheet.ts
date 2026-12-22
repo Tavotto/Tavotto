@@ -1225,7 +1225,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       const suggestion = await saved.json()
       expect(suggestion.code).toBe('origin_copy_sector_size')
       expect(suggestion.params.patches).toEqual([{ gid: 'axes_0.ring_1_label_1', prop: 'fontsize', value: sectorSize }])
-      await page.getByRole('button', { name: /预览扇区标签|Preview sector labels/ }).click()
+      await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
       saved = await saveCopy()
     }
     if (rightPens.length && saved.status() === 409) {
