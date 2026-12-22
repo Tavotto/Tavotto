@@ -951,7 +951,7 @@
   {
    "name": "tavotto_layout_scene",
    "title": "读排版场景",
-   "description": "只读：读项目里一份排版，回每张子图、坐标轴、带名字的元素（脚本 label= 的名字与角色）、空白区、字体字号线宽，全部是画布毫米，外加 base_revision 与 fingerprint。每张子图带它在排版里的改动现跑一次导出来量；量不了的子图（unmeasured：冻结快照、没有脚本的素材、打不开）只给外框。另回 vector_objects：画布上能改的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）的 id、类型、名字、文字、毫米框、是否 Agent 加的、锁定 / 隐藏、所在组，可用 select 筛。用户说的「那条线 / 那根柱子 / 那支箭头」对应不到唯一一个时，**把候选（名字 + 子图）列给用户选，别自己挑**。",
+   "description": "只读：读项目里一份排版，回每张子图、坐标轴、带名字的元素（脚本 label= 的名字与角色）、空白区、字体字号线宽，全部是画布毫米，外加 base_revision 与 fingerprint。每张子图带它在排版里的改动现跑一次导出来量；量不了的子图（unmeasured：冻结快照、没有脚本的素材、打不开）只给外框。另回 vector_objects：画布上能改的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）的 id、类型、名字、文字、毫米框、是否 Agent 加的、锁定 / 隐藏、所在组，可用 select 筛。按叠放次序自下而上分页：回包有 vector_objects_next_offset 就还没读全，带 offset 与 base_revision 接着读。用户说的「那条线 / 那根柱子 / 那支箭头」对应不到唯一一个时，**把候选（名字 + 子图）列给用户选，别自己挑**。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -970,6 +970,15 @@
      "select": {
       "type": "object",
       "description": "筛 vector_objects（条件之间是「且」）：ids、types（text/arrow/shape/path）、name（包含）、text（文字内容包含）、by_agent、within（画布毫米框 [x, y, w, h]，与对象框相交）、anchored_to（锚在哪张子图上，写短号 P1）。"
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "vector_objects 从第几个起（上一页回的 vector_objects_next_offset）。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "offset 大于 0 时必传：第一页回的 base_revision；排版改过会报 layout_changed。"
      }
     },
     "required": [

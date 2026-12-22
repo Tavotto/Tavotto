@@ -327,6 +327,14 @@ def _restart_page(ctx: Ctx) -> dict:
     )
 
 
+def _restart_scene(ctx: Ctx) -> dict | None:
+    """只给翻页读场景这一路：写入工具的 `layout_changed` 照旧不带 next（要重出方案，不是照抄得了的一步）。"""
+    if ctx.tool != "tavotto_layout_scene":
+        return None
+    args = {k: v for k, v in ctx.args.items() if k not in ("offset", "base_revision")}
+    return tool_step("tavotto_layout_scene", args, "排版在翻页期间改过：从第一页重新读取。")
+
+
 def _forward(ctx: Ctx, *keys: str) -> dict:
     """原调用带了的规范参数原样转发（否则预检按会话自己的规范判，与导出那次不是同一份）。"""
     return {k: ctx.args[k] for k in keys if ctx.args.get(k) not in (None, "", {})}
@@ -542,6 +550,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "journal_ambiguous": _pick_journal,
     "unknown_profile": _find_journal,
     "journal_catalog_changed": _restart_page,
+    "layout_changed": _restart_scene,
     "journal_facts_page_too_large": _halve_limit,
     "unknown_column": _column_choice,
     "column_choice_required": _column_choice,

@@ -375,20 +375,27 @@ def select(canvas: dict, query: dict | None = None) -> list[dict]:
     return out
 
 
-#: 场景里最多列多少个矢量对象（结果体积）；多了用 `select` 缩小
+#: 场景里一页最多列多少个矢量对象（回包的 token 量）。一个对象的简述实测约 200–400 字节（紧凑 JSON，带样式的文字对象约 400），
+#: 一页约 3–6 万字节（约 1–2 万 token）；路径的锚点清单另受下面的锚点预算约束。多出来的不丢：`offset` 翻页取，
+#: 或用 `select` 缩小。
 VECTOR_OBJECTS_SHOWN = 150
 
+#: 插件桥用它认「这个引擎能翻页」（旧引擎没有这个常量 → 桥不传 `offset`）
+SCENE_PAGING = True
 
-def scene_objects(canvas: dict, refs: dict, query: dict) -> dict:
+
+def scene_objects(canvas: dict, refs: dict, query: dict, offset: int = 0) -> dict:
     """场景里的 `vector_objects`（`read_scene` 的那一段）：从一份**已在内存里的画布**现算，不读盘。
     桌面改图助手（ADR 0212 第 6 期）从前端给的内存快照用同一个函数，形状与插件读到的逐键相同。
-    `refs` = 场景里子图短号 → 子图对象 id。"""
+    `refs` = 场景里子图短号 → 子图对象 id。
+    `offset`：从筛出来的第几个开始列（从 0 数）。顺序是画布 `objects` 的顺序（叠放次序自下而上），同一份排版修订内不变；
+    `vector_objects_total` 是筛出来的总数，与页无关。锚点预算按页算。"""
     q = dict(query)
     # `anchored_to` 收场景里的子图短号（P1）或子图对象 id：落盘的锚点记的是对象 id
     if q.get("anchored_to") in refs:
         q["anchored_to"] = refs[q["anchored_to"]]
     picked = select_objects(canvas, q)
-    shown = picked[:VECTOR_OBJECTS_SHOWN]
+    shown = picked[offset : offset + VECTOR_OBJECTS_SHOWN]
     by_id = {o.get("id"): o for o in canvas.get("objects") or [] if isinstance(o, dict)}
     cap = ANCHORS_PER_PATH_TARGETED if "ids" in q else ANCHORS_PER_PATH
     left, omitted = ANCHORS_PER_SCENE, False
@@ -449,8 +456,10 @@ def read_scene(
     *,
     canvas_id: str | None = None,
     select: dict | None = None,
+    offset: int = 0,
 ) -> dict:
-    """0208 的场景 + 画布上能改的矢量对象（`select` 筛；写错抛 `LayoutError("bad_select")`，不当成全选）。"""
+    """0208 的场景 + 画布上能改的矢量对象（`select` 筛；写错抛 `LayoutError("bad_select")`，不当成全选；
+    `offset` 翻页，见 `scene_objects`）。"""
     query = None
     try:
         query = check_query(select)
@@ -458,7 +467,7 @@ def read_scene(
         raise la.LayoutError("bad_select", field=exc.field) from exc
 
     def extend(canvas: dict, refs: dict) -> dict:
-        return scene_objects(canvas, refs, query)
+        return scene_objects(canvas, refs, query, offset)
 
     return la.read_scene(project, name, measure, canvas_id=canvas_id, extend=extend)
 

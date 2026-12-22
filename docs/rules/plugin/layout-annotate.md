@@ -23,6 +23,11 @@ order: 135
   细则见 `layout-binding.md`：脚本图常规带的 `figureSnapshot` 引用 + `fileKind: "runtime"` 是活图的标记，不是冻结（#2914）。
 - **`layout_edit_plan` / 写入的核对失败要说原因（#2914 F27）**：`page` 失败的 `detail` 带 `page_mm` / `bounds_mm` / `overflow_mm`（哪一边多出多少），`server._failed_text` 把它写进文字；
   方案 / 写入工具缺 `base_revision` 回 `bad_arguments`（`missing: "base_revision"`，F28），不再落成 `layout_changed`。
+- **场景的矢量对象分页**：`tavotto_layout_scene` 的 `offset` + `base_revision`；一页 `vectoredit.VECTOR_OBJECTS_SHOWN` 个，顺序 = 画布 `objects` 顺序。
+  `offset > 0` 必带 `base_revision`，对不上回 `layout_changed`（量子图前后各核一次），不给错位的一页。一次列全时回包与没有分页时逐字节一致；
+  引导句与 `vector_objects_next_offset` / `_offset` / `_note` 只在没列全或后续页出现，由 `server._page_vector_objects` 写（引擎只切片），
+  旧插件因此看不到它不认识的参数。旧引擎（无 `vectoredit.SCENE_PAGING`）照旧提示用 `select`，带 `offset` 回 `engine_capability_missing`。
+  看护 `tests/test_mcp_layout_paging.py`。
 - 量用的是 `open_figure` + `Session.acquire()`（唯一 worker 入口不变）；量时打开的会话 id 回在 `opened_sessions` 里，
   受会话预算约束，Agent 用完可以关。
 - **写入必须带方案的 `echo_digest`**：服务端重新求解、重新核对，描述变了（哪怕复述不变）就 `echo_mismatch`。
