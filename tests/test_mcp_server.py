@@ -236,6 +236,7 @@ def test_tools_list_shape():
             "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现
             "tavotto_convert",  # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎带 converthost 且开关开着就出现
             "tavotto_versions",  # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎带 versionhost 且排版读写能力齐全就出现
+            "tavotto_data_prepare",  # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎带 preparehost 且两道开关都开就出现
         ]
     )
     for t in tools:

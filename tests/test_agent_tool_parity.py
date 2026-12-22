@@ -50,6 +50,7 @@ _HOST_GATE_FUNCS = {
     "fix_host": "fix_host_available",
     "versions": "versions_available",
     "convert_host": "convert_host_available",
+    "data_prepare": "data_prepare_available",
 }
 
 
@@ -151,8 +152,8 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 
 
 def test_catalog_counts_are_the_documented_ones():
-    """ADR 0248 §问题 的清点：宿主 48（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
-    assert len(C.specs(C.HOST)) == 48
+    """ADR 0248 §问题 的清点：宿主 49（第 0 期 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1 + 第 7 期 tavotto_data_prepare 1）；内置 figure_edit 6 / convert 8 / data_figure 3 / data_prepare 11（ADR 0249 第 1 期加 look_table）；修复 44；转换模式 1。"""
+    assert len(C.specs(C.HOST)) == 49
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
         "figure_edit": 6,
@@ -194,7 +195,7 @@ def test_pairs_are_symmetric_and_cross_routes():
 
 # --------------------------------------------------------------------------- (b) 每个工具要么两条路线都有，要么有说法
 def test_every_tool_is_paired_or_accounted_for():
-    accounted = _all_accounted() | {C.FIX_MERGED_HOST, C.CONVERT_HOST}
+    accounted = _all_accounted() | {C.FIX_MERGED_HOST, C.CONVERT_HOST, C.PREPARE_HOST}
     loose = sorted(s.key for s in C.CATALOG if not s.pair and s.key not in accounted)
     assert not loose, (
         "这些工具只在一条路线有，却不在 EXCLUDED / LOOP_NATIVE / KNOWN_GAPS 里（要么补另一条路线并填 pair，要么登记原因）: "
@@ -339,3 +340,9 @@ def test_the_convert_host_tool_has_a_real_gate():
     assert spec.gate == "convert_host" and spec.group == "convert" and spec.tier == "tavotto"
     # 第 3 期的新工具名已从 PLANNED_TOOLS 移走（落地一个删一行）
     assert "3" not in C.PLANNED_TOOLS
+
+
+def test_the_data_prepare_host_tool_has_a_real_gate():
+    spec = C.BY_KEY[C.PREPARE_HOST]
+    assert spec.gate == "data_prepare" and spec.group == "prepare" and spec.tier == "tavotto"
+    assert "7" not in C.PLANNED_TOOLS  # 落地一个删一行

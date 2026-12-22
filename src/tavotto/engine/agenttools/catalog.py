@@ -65,6 +65,7 @@ GATES = frozenset(
         "fix_host",
         "versions",
         "convert_host",
+        "data_prepare",
         "r_session",
     }
 )
@@ -107,7 +108,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（49：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1 + 第 7 期 tavotto_data_prepare 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -241,11 +242,20 @@ _HOST: tuple[ToolSpec, ...] = (
         "convert_host",
         note="adopt 先预览、用户同意后带 explicit_confirm 才新建进项目；不接依赖钩子（缺包交 tavotto_fix）；对应内置 convert_script / 转换循环见 VIA_MERGED、LOOP_NATIVE",
     ),
+    # 整理数据（第 7 期）：mode = start | status | continue | adopt | discard（ADR 0236 §二）；脚本由宿主模型写，Tavotto 试跑校验
+    _h(
+        "data_prepare",
+        "prepare",
+        "tavotto",
+        "_data_prepare_tool",
+        "data_prepare",
+        note="adopt 先预览、用户同意后带 explicit_confirm 才新建；对应内置整理数据循环的原语见 LOOP_NATIVE",
+    ),
 )
 
 
 # --------------------------------------------------------------------------- 内置路线
-# 注意：本节（含上面宿主 47 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 注意：本节（含上面宿主 48 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
 # 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
@@ -496,6 +506,8 @@ FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
 #: 第 3 期：转成可编辑的宿主工具。内置 fix 任务的 `convert_script`（修复会话里的「重建为可编辑图」入口）在宿主里由它覆盖
 #: （宿主修复会话仍不给 `convert_script` 本身——`fixhost.WITHHELD_ROUTES` 指向这个工具）；内置转换任务本身是它在内置路线上的对应，不是缺口。
 CONVERT_HOST = f"{HOST}:{HOST_PREFIX}convert"
+#: 第 7 期：整理数据的宿主工具。内置整理数据任务本身（`LOOP_NATIVE` 那一组）是它在内置路线上的对应，不是缺口。
+PREPARE_HOST = f"{HOST}:{HOST_PREFIX}data_prepare"
 #: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里；
 #: `convert_script` 已由 `tavotto_convert` 覆盖（`VIA_MERGED`），不在这里。
 _FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11"}
@@ -525,7 +537,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
             continue
         out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST):
+        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST, PREPARE_HOST):
             continue
         out[s.key] = (_P13, BUILTIN)
     return out
@@ -540,5 +552,4 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
     "5": ("tavotto_palette",),
     "6": ("tavotto_project_journal",),
-    "7": ("tavotto_data_prepare",),
 }

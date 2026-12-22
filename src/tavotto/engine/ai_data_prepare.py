@@ -1085,7 +1085,9 @@ def _check(cid: str, stage: str, role: str, verdict: str, reason: str | None = N
     )
 
 
-_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp"})
+#: 宿主整理（`preparehost`）放在自己候选目录里的空标记：`PREPARE_DIR` 桌面与宿主共用，宿主只清带它的目录
+HOST_MARK = ".tavotto-host"
+_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp", HOST_MARK})
 
 
 class PrepareAdapter:
