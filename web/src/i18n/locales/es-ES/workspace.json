@@ -1113,7 +1113,7 @@
       "linewidth": "grosor de línea"
     },
     "canvasFollows": "Este lienzo sigue",
-    "canvasUnbound": "Este lienzo no sigue ningún estilo",
+    "canvasUnbound": "Sin estilo asociado",
     "modeLabel": "Ámbito del estilo",
     "modeCanvas": "Lienzo",
     "modeFigure": "Figura",
@@ -2518,8 +2518,7 @@
     "scheme": "Paleta",
     "search": "Buscar paletas",
     "noMatch": "Ninguna paleta coincide",
-    "notChosen": "Aún no hay ninguna paleta",
-    "intro": "Los grupos con el mismo nombre usan el mismo color en todas las figuras.",
+    "original": "Colores originales",
     "groupFits": "Adecuadas para este lienzo",
     "groupMore": "Más",
     "styleBadge": "Estilo",

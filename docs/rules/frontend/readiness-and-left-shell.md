@@ -286,6 +286,8 @@ order: 240
   看护：`components/left/canvasPalette.test.tsx`、`components/ui/searchSelect.test.tsx`、
   `components/settings/aboutPaletteCredits.test.tsx`、`store/palettePreviewStore.test.ts`、
   `canvas/palettePreviewPanel.test.tsx`。
+  2026-12-22 改版：面板上只有当前那一套（`data-palette-current`；没统一过 = 「原图配色」，色带与组圆点都是图上此刻的真实颜色，`lib/palette/currentColors.ts`），跨图不同色的组叠几颗圆点；
+  色觉预览在标题右侧；方案来源只在悬停里；只在一张图里出现的组不标张数。
 - 看护：`store/projectReadinessStore.test.ts`、`components/RegistryDialog.test.tsx`、
   `components/WorkdirConfirmDialog.test.tsx`、`components/WorkdirRow.test.tsx`、
   `components/DependencyPrepareDialog.test.tsx`、`components/notificationRail.test.tsx`（「已改用你的环境」）、

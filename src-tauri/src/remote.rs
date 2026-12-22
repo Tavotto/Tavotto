@@ -469,12 +469,8 @@ mod tests {
 
     #[test]
     fn probing_a_closed_port_says_unreachable() {
-        // 绑一个端口再放掉：拿到的是此刻没人听的端口
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // 1 号端口没人听，也不在系统随机分配的范围里，不会撞上并行测试的端口
+        let port = 1;
         assert_eq!(probe(port), Err(ConnectError::Unreachable));
     }
 

@@ -351,7 +351,8 @@ export function mergeAndReport(m: MergeableAdditions): boolean {
         if (cur.documentId === documentId && entry && cur.past.at(-1) === entry) {
           if (undoRunner) undoRunner() // 它自己会说「已撤销…」
           else cur.undo()
-        } else useUiStore.getState().setStatus(null)
+        // 只收自己这一条：`setStatus(null)` 会连旁边留着的错误一起清掉
+        } else useUiStore.getState().clearStatusOwnedBy(AGENT_MERGE_OWNER)
       },
     },
   })

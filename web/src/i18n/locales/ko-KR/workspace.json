@@ -1021,7 +1021,7 @@
       "linewidth": "선 두께"
     },
     "canvasFollows": "이 캔버스의 스타일",
-    "canvasUnbound": "이 캔버스는 스타일을 따르지 않음",
+    "canvasUnbound": "따르는 스타일 없음",
     "modeLabel": "스타일 범위",
     "modeCanvas": "캔버스",
     "modeFigure": "그림",
@@ -2318,8 +2318,7 @@
     "scheme": "팔레트",
     "search": "팔레트 검색",
     "noMatch": "일치하는 팔레트 없음",
-    "notChosen": "선택한 팔레트 없음",
-    "intro": "이름이 같은 그룹은 모든 그림에서 같은 색상을 사용합니다.",
+    "original": "원본 색상",
     "groupFits": "이 캔버스에 적합",
     "groupMore": "기타",
     "styleBadge": "스타일",

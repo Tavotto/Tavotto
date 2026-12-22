@@ -191,6 +191,14 @@ def tick_format_fields(raw, frames, logarithmic):
 
 
 @dataclass
+class OppositeScale:
+    minimum: float
+    maximum: float
+    increment: float
+    minor_count: int
+
+
+@dataclass
 class TickLabelRow:
     spec: dict
     font_scale: float
@@ -220,6 +228,7 @@ class Edge:
     scalars: dict
     first_opaque: int
     suffix: bytes
+    independent_scale: OppositeScale | None = None
     label_row: TickLabelRow | None = None
     named_ticks: tuple[NamedTick, ...] = ()
     ink_offsets: dict[str, tuple[int, int, int]] = field(default_factory=dict)
@@ -269,6 +278,23 @@ class Edge:
         if bit not in self.scalars:
             return None
         return b"".join(raw for key, raw in self.scalars.items() if key >= bit) + self.suffix
+
+    def panel_fill(self):
+        """Bound the strip fill within the opaque suffix, leaving unrelated pens intact."""
+        if self.first_opaque != 141:
+            raise opju.OriginFormatError("Unresolved panel strip style")
+        fields = [bit for bit in opju.property_bits(self.membership) if 141 <= bit <= 158]
+        if fields != [141, 142, 154, 158]:
+            raise opju.OriginFormatError("Unsupported panel strip fields")
+        start = 0
+        for expected in (0, 1, 779):
+            value, start = opju.varint(self.suffix, start)
+            if value != expected:
+                raise opju.OriginFormatError("Unsupported panel strip rules")
+        fill, stop = opju.varint(self.suffix, start)
+        if fill > 0xFFFFFFFF:
+            raise opju.OriginFormatError("Unsupported panel strip fill")
+        return start, stop, struct.pack("<I", fill)
 
 
 @dataclass
@@ -326,6 +352,7 @@ class Cartesian:
     edges: dict
     stroke_fields: dict = field(default_factory=dict)
     scale_spans: dict = field(default_factory=dict)
+    sample_guides: dict = field(default_factory=dict)
 
     def scale_record(self, dimension):
         span = self.scale_spans.get(dimension)
@@ -353,6 +380,22 @@ class Cartesian:
             raise opju.OriginFormatError("Invalid linear region")
         return values if all(values) else None
 
+    def exchange_axes(self):
+        """Address native X/Y records by their displayed dimension on an exchanged layer."""
+        from dataclasses import replace
+
+        def other(dim):
+            return "y" if dim == "x" else "x"
+
+        return replace(
+            self,
+            edges={(other(dim), side): edge for (dim, side), edge in self.edges.items()},
+            stroke_fields={
+                (other(dim), side): field for (dim, side), field in self.stroke_fields.items()
+            },
+            scale_spans={other(dim): record for dim, record in self.scale_spans.items()},
+        )
+
     def width(self, dim, side, level, spine):
         edge = self.edges.get((dim, side))
         if edge is None:
@@ -368,12 +411,12 @@ class Cartesian:
             isinstance(edge, Edge) and _FIELDS[level] < edge.first_opaque
         )
 
-    def group_styles(self, dim, groups, near, far):
+    def group_styles(self, dim, groups, near, far, *, fallback_side="near"):
         widths = {}
         conflicts = set()
         scales = {}
         for level, group in groups.items():
-            sides = [side for side in ("near", "far") if group[side]] or ["near"]
+            sides = [side for side in ("near", "far") if group[side]] or [fallback_side]
             strokes = {
                 self.width(dim, side, level, opju.uint16(near if side == "near" else far, 21) / 500)
                 for side in sides
@@ -529,6 +572,108 @@ def _tick_display_end(bits, data, pos, version=b"\x0d\x04"):
     return pos + size, tuple(named), None
 
 
+# The independent v13 scale stores its nominal axis settings and label
+# options as packed groups. Keep those bytes together when editing a pen.
+_OPPOSITE_PACKED_FIELDS = frozenset(
+    (
+        25,
+        26,
+        27,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        89,
+        90,
+        91,
+        111,
+        112,
+        120,
+        123,
+        127,
+        132,
+        135,
+        136,
+        137,
+        141,
+        142,
+        144,
+        154,
+        158,
+        162,
+        163,
+        165,
+        167,
+        169,
+        170,
+        171,
+        172,
+    )
+)
+
+
+def _opposite_pens(bits, data, start):
+    """Resolve the length and two pens after a validated independent scale."""
+    fields = set(bit for bit in bits if bit < 175)
+    packed = fields.difference(_FIELDS.values())
+    variant = packed - _OPPOSITE_PACKED_FIELDS
+    if not _OPPOSITE_PACKED_FIELDS <= packed or variant not in (
+        {152},
+        {129, 130, 131, 143},
+    ):
+        return None
+
+    flags, pos = opju.varint(data, start)
+    if flags not in (7, 8):
+        return None
+    properties = {25: bytes(data[start:pos])}
+    if 28 in fields:
+        value, end = opju.varint(data, pos)
+        if value > AUTO:
+            return None
+        properties[28], pos = bytes(data[pos:end]), end
+
+    begin = pos
+    for _ in range(7):
+        _, pos = opju.varint(data, pos)
+    if pos >= len(data):
+        return None
+    _, pos = opju.decode_number(data, pos + 1, data[pos])
+    # Two layouts for the display group share the same number mask.
+    display = bytes.fromhex("00 80 81 80 02 00 00 00 00")
+    display += (
+        bytes.fromhex("01 01 01 14") if 152 in variant else bytes.fromhex("65 65 00 01 01 01 00 14")
+    )
+    if data[pos : pos + len(display)] != display:
+        return None
+    pos += len(display)
+    for _ in range(3 if 152 in variant else 2):
+        _, pos = opju.varint(data, pos)
+    if data[pos : pos + 3] != bytes(3):
+        return None
+    pos += 3
+    inks = {}
+    for level in ("major", "minor"):
+        ink, end = opju.varint(data, pos)
+        if ink > 0xFFFFFFFF:
+            return None
+        inks[level] = 38, pos - begin, end - begin
+        pos = end
+    properties[38] = bytes(data[begin:pos])
+
+    for bit in (173, 174):
+        if bit in fields:
+            width, end = opju.varint(data, pos)
+            if width > AUTO:
+                return None
+            properties[bit], pos = bytes(data[pos:end]), end
+    if 175 not in bits or data[pos : pos + 1] != b"\0":
+        return None
+    return properties, pos, inks
+
+
 def _compact_edge(version, mask, bits, values, start, end):
     """Decode a short axis record only when all display fields are accounted for.
 
@@ -626,9 +771,43 @@ def _properties(body):
             pos = 0
             scalars = {}
             opaque = len(mask) * 8
+            scale = None
             if side == "far" and bits[:7] == [2, 5, 19, 20, 21, 23, 24] and values[:1] == b"\0":
                 # The native far-axis record can own a separate linear scale.
-                raise opju.OriginFormatError("Unsupported exchanged reference or independent scale")
+                # Its endpoints and increment use the variable-length double codec.
+                scalars[2] = b"\0"
+                pos = 1
+                numbers = []
+                for bit in (19, 20, 21):
+                    if pos >= len(values):
+                        raise opju.OriginFormatError("Truncated opposite axis scale")
+                    first = pos
+                    number, pos = opju.decode_number(values, pos + 1, values[pos])
+                    scalars[bit] = bytes(values[first:pos])
+                    numbers.append(number)
+                if (
+                    not all(map(math.isfinite, numbers))
+                    or numbers[0] >= numbers[1]
+                    or numbers[2] <= 0
+                ):
+                    raise opju.OriginFormatError("Invalid independent linear scale")
+                mode, next_pos = opju.varint(values, pos)
+                scalars[23] = bytes(values[pos:next_pos])
+                count, pos = opju.varint(values, next_pos)
+                scalars[24] = bytes(values[next_pos:pos])
+                if mode == 0 and count <= 255:
+                    scale = OppositeScale(*numbers, count)
+                bits = bits[7:]
+            inks = {}
+            if scale is not None:
+                try:
+                    pens = _opposite_pens(bits, values, pos)
+                except opju.OriginFormatError:
+                    pens = None
+                if pens is not None:
+                    parsed, pos, inks = pens
+                    scalars.update(parsed)
+                    bits = [bit for bit in bits if bit >= 175]
             display_stop = 0
             label_row = None
             named = ()
@@ -660,14 +839,15 @@ def _properties(body):
                 scalars[bit] = bytes(values[first:pos])
             if version == b"\x0a\x04" and 91 not in scalars:
                 continue
-            # The two ordinary pen fields may be omitted when the marks
-            # inherit the spine. They can be added ahead of an opaque tail.
-            inks = {
-                level: (bit, 0, len(scalars.get(bit, b"")))
-                for level, bit in (("major", 171), ("minor", 172))
-                if bit < opaque
-                and (bit not in scalars or opju.varint(scalars[bit], 0)[0] <= 0xFFFFFFFF)
-            }
+            if scale is None:
+                # The two ordinary pen fields may be omitted when the marks
+                # inherit the spine. They can be added ahead of an opaque tail.
+                inks = {
+                    level: (bit, 0, len(scalars.get(bit, b"")))
+                    for level, bit in (("major", 171), ("minor", 172))
+                    if bit < opaque
+                    and (bit not in scalars or opju.varint(scalars[bit], 0)[0] <= 0xFFFFFFFF)
+                }
             if pos == len(values) or opaque < len(mask) * 8:
                 edges[dim, side] = Edge(
                     length_at,
@@ -676,6 +856,7 @@ def _properties(body):
                     scalars,
                     opaque,
                     bytes(values[pos:]),
+                    scale,
                     label_row,
                     named,
                     inks,

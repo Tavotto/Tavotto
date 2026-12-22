@@ -197,6 +197,11 @@ def _edited_columns(model, text):
                     continue
                 column = series[key]
                 sparse[column] = len(model["dataset"]["columns"][column])
+        if "indexed_stack" in series:
+            name = series["x"]
+            sparse[series["y"]] = len(model["dataset"]["columns"][name])
+            if all(isinstance(v, str) for v in model["dataset"]["columns"][name]):
+                literals.add(name)
     # A range of worksheet labels is still text, even if every label
     # in the plotted rows looks like a number.
     views = model.get("column_views", {})
@@ -423,6 +428,7 @@ def build_model_and_binding(
                 "x": sr.get("x_col", "-"),
                 "y": sr.get("y_col", "-"),
                 "style": dict(sr.get("style") or {}),
+                **({"indexed_stack": sr["indexed_stack"]} if "indexed_stack" in sr else {}),
                 **({"y_offset": sr["y_offset"]} if "y_offset" in sr else {}),
             }
         )
