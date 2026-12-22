@@ -3,6 +3,9 @@ import { setEngineTransport, type EngineTransport } from '@/lib/engineTransport'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import { EngineError } from '@/lib/api'
 import { msg } from '@/i18n'
+import { useDocumentStore } from '@/store/documentStore'
+import { requestRender } from '@/store/renderScheduler'
+import { matchesRequestIdentity, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { embeddedFileIdFor, seedEmbeddedSession } from '@/embedded/session'
 import type { PanelOverride } from '@/types/document'
 import type { AppsBridge, ToolCallResult } from './appsBridge'
@@ -170,6 +173,28 @@ const rasterPngOf = new Map<string, { variant: string; url: string; manifest: Ma
  */
 const ledgerOf = new Map<string, unknown[]>()
 
+/** 已经为哪一版账本补发过（防同一版重复排）；一次 apply 发出即清 */
+const resentOf = new Map<string, string>()
+
+/**
+ * 撤销回到画过的版本时，同步器认缓存、不发请求——会话（以及从它导出的文件）就停在撤销之前。画布的服务端是有状态的，
+ * 所以这里补发一次：面板此刻的列表与账本不同、而这一版又是缓存里现成的，才补。
+ */
+function resyncLedger(): void {
+  for (const o of useDocumentStore.getState().doc.objects) {
+    if (o.type !== 'panel') continue
+    const sid = sessionOf.get(o.fileId)
+    const sent = sid ? ledgerOf.get(sid) : undefined
+    if (!sid || !sent) continue
+    const want = JSON.stringify(o.overrides)
+    if (want === JSON.stringify(sent) || resentOf.get(sid) === want) continue
+    const entry = useRenderStore.getState().byKey[renderKeyOf(o)]
+    if (entry?.status !== 'ready' || !matchesRequestIdentity(o, entry.lastPatches)) continue
+    resentOf.set(sid, want)
+    requestRender(o, true)
+  }
+}
+
 /** 拿到的是不是这一组 patches 自己的位图；不是就宁可没有。 */
 function rasterPngFor(sessionId: string, patches: unknown[]): string | null {
   const hit = rasterPngOf.get(sessionId)
@@ -251,6 +276,7 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
       const base = ledgerOf.get(sid)
       // 发出去就记：下一次（含紧接着的撤销）相对这一份算改动；服务端拒绝时退回
       ledgerOf.set(sid, patches)
+      resentOf.delete(sid)
       let body: Record<string, unknown>
       try {
         const res = await bridge.callTool(
@@ -304,7 +330,16 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
     // iframe 里没有可寻址的 HTTP 资源：回 null，PanelView 退回 SVG 显示。
     panelSrc: () => null,
   }
-  return setEngineTransport(transport)
+  const restore = setEngineTransport(transport)
+  // 微任务里做：不在 store 通知的调用栈里再写 store
+  const kick = () => queueMicrotask(resyncLedger)
+  const offDoc = useDocumentStore.subscribe(kick)
+  const offRender = useRenderStore.subscribe(kick)
+  return () => {
+    offDoc()
+    offRender()
+    restore()
+  }
 }
 
 /**

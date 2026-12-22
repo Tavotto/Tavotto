@@ -41,3 +41,5 @@ order: 130
   改图、桌面改子图它都看不见。会话与基线不一致时 `bridge.apply_overrides` 只叠画布相对基线改了什么（同一条画布赢），
   不整份替换；一致时照旧全量语义。规范化结果另有修改合同挡着（ADR 0051）。看护 `tests/test_mcp_palette.py`、
   `web/src/mcp/session.test.ts`。
+  撤销回到画过的版本时同步器认缓存、不发请求，画布传输层补发一次（`session.ts` 的 `resyncLedger`），否则会话与
+  导出停在撤销之前。

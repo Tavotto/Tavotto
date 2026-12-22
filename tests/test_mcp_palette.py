@@ -364,3 +364,14 @@ def test_a_stale_canvas_edit_cannot_undo_a_normalize(project):
     assert err["code"] == "requires_authorization"
     assert [v["prop"] for v in err["violations"]] == ["fontweight"]
     assert _patches(sid) == done
+
+
+def test_a_stale_canvas_edit_does_not_undo_a_journal_fix(project):
+    sid = _open(project)
+    args = {"session_id": sid, "journal_id": "nature", "column": "single-column"}
+    assert _ok(_call("tavotto_fix_to_journal", args))["exit"] == "done"
+    done = _patches(sid)
+    assert done
+    mine = {"gid": _title_gid(sid), "prop": "fontweight", "value": "bold"}
+    _ok(_canvas_apply(sid, [mine], []))
+    assert _patches(sid) == done + [mine]
