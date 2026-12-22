@@ -1,5 +1,7 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
+import { worksheetCaptionParts } from '@/types/chartModel'
+import type { ChartLegendEntry, ChartModel, ChartSeries, ChartSeriesKind } from '@/types/chartModel'
 import { chartSourceFields } from '@/lib/chartSource'
 import { backendCodedErrorText, backendErrorText } from '@/lib/api'
 import { t } from '@/i18n'
@@ -13,6 +15,10 @@ import { renderRequestIdentity } from '@/store/renderStore'
 import { validComputedFrame, type PairedFrameAuthority } from '@/lib/chartFrame'
 import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
+
+export function hasBoundLayout(model: ChartModel): boolean {
+  return model.axes.length > 1
+}
 
 const NO_GUESS = { x: false, y: false } as const
 const axisFromGuess = (e: ChartAxisEvidence): ChartAxisForm => ({
@@ -33,9 +39,12 @@ export interface ChartSeriesForm {
   xCol: string
   yCol: string
   yerrCol?: string
-  kind: 'line' | 'scatter' | 'bar' | 'errorbar' | 'image'
+  y2Col?: string
+  yOffset?: number
+  kind: ChartSeriesKind
+  indexedStack?: ChartSeries['indexed_stack']
   cbarNode?: string
-  style?: Record<string, string | number>
+  style?: ChartSeries['style']
 }
 export interface ChartLegendEntryForm {
   /** 用户确认的原始序（区域内第几项，≥0）。 */
@@ -61,6 +70,8 @@ export interface ChartBindForm {
   categoriesCol: string
   series: ChartSeriesForm[]
   datasetText: string
+  depthHeaders?: ChartModel['column_metadata']
+  arrowheadFills?: Record<string, boolean>
   gridText: string
   /** N4 图例合同草稿：空列表 = 本请求不带 legend 键（请求身份不变）。 */
   legend: ChartLegendForm[]
@@ -79,17 +90,54 @@ export const DEFAULT_FORM: ChartBindForm = {
   xKind: 'numeric', categoriesCol: '', series: [{ ...DEFAULT_SERIES }],
   datasetText: '', gridText: '', legend: [],
 }
+/** The calibration form shows the caption a linked column currently supplies. */
+function formLegendLabel(entry: ChartLegendEntry, model: ChartModel): string {
+  const link = entry.worksheet_label
+  if (!link) return entry.label
+  const info = model.column_metadata?.[link.column]
+  if (link.comment_separator !== undefined) return (info?.comment ?? '') + link.comment_separator + (info?.label ?? '')
+  const name = (link.prefer_comment && info?.comment?.split(/\r\n|[\r\n]/, 1)[0]) || info?.label || entry.label
+  return link.include_unit && info?.unit ? `${name} (${info.unit})` : name
+}
+
 /** 既有 chart → 表单草稿（纯函数；导出给测试与恢复路径复用）。 */
 export function formFor(chart?: PanelChartState): ChartBindForm {
   const form = structuredClone(DEFAULT_FORM)
   const ax = chart?.model.axes[0]
   if (!chart || !ax) return form
+  const depths: NonNullable<ChartModel['column_metadata']> = Object.create(null)
+  for (const part of worksheetCaptionParts(chart.model)) {
+    const key = chart.model.column_views?.[part.column]?.column ?? part.column
+    const info = chart.model.column_metadata?.[part.column]
+    depths[key] = { ...depths[key], label: info?.label ?? '',
+      ...(part.include_unit && { unit: info?.unit ?? '' }), ...(part.prefer_comment && { comment: info?.comment ?? '' }) }
+  }
+  for (const legend of chart.binding.legend ?? []) {
+    for (const { worksheet_label: link } of legend.entries) {
+      if (!link) continue
+      const field = link.prefer_comment ? 'comment' : 'label'
+      const column = link.column
+      const owner = chart.model.column_views?.[column]?.column ?? column
+      if (link.comment_separator !== undefined) depths[owner] = { ...depths[owner], comment: chart.model.column_metadata?.[column]?.comment ?? '' }
+      depths[owner] = { ...depths[owner], [field]: chart.model.column_metadata?.[column]?.[field] ?? '' }
+    }
+  }
+  if (Object.keys(depths).length) form.depthHeaders = depths
+  for (const { id, event_span } of chart.model.series) {
+    if (event_span?.head_pt && event_span.filled_head !== undefined) {
+      (form.arrowheadFills ??= {})[id] = event_span.filled_head ?? true
+    }
+  }
   const columns = chart.model.dataset.columns
-  const names = Object.keys(columns)
+  const calculated = new Set<string>()
+  for (const { row_groups: groups, x } of chart.model.series) {
+    if (groups?.profile_columns && x) calculated.add(x)
+  }
+  const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
     ? `"${String(v).replaceAll('"', '""')}"` : String(v)
   form.datasetText = [names, ...Array.from(
-    { length: Math.max(0, ...Object.values(columns).map(c => c.length)) },
+    { length: Math.max(0, ...names.map(name => columns[name].length)) },
     (_, i) => names.map(name => columns[name][i] ?? ''),
   )].map(row => row.map(quote).join('\t')).join('\n')
   form.rect = [...ax.rect]
@@ -107,7 +155,7 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     rect: [...lg.rect],
     entries: lg.entries.map(e => ({
       index: e.index,
-      label: e.label,
+      label: formLegendLabel(e, chart.model),
       seriesNode: e.series ? seriesNodeOf(e.series) : '',
     })),
   }))
@@ -116,7 +164,7 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   form.xKind = ax.kind === 'categorical' ? 'categorical' : 'numeric'
   form.series = chart.model.series.map(sr => ({
     node: sr.node, kind: sr.kind, xCol: sr.x, yCol: sr.y,
-    yerrCol: sr.yerr, cbarNode: sr.cbar_node, style: { ...sr.style },
+    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, indexedStack: sr.indexed_stack, style: { ...sr.style },
   }))
   form.categoriesCol = form.xKind === 'categorical' ? form.series[0]?.xCol ?? '' : ''
   const image = chart.model.series.find(sr => sr.kind === 'image')
@@ -220,7 +268,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         form: formFor(panel.chart), draftSource: panel.chart ? 'panel' : 'new', axesGuessed: { ...NO_GUESS },
         draftChart: panel.chart ? structuredClone(panel.chart) : null,
         draftRender: panel.chart || panel.overrides.length
-          ? { render_profile: 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
+          ? { render_profile: panel.chartFrame?.renderProfile ?? 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
         draftPresentation: null,
         documentContext: { documentId: doc.documentId, loadSeq: doc.loadSeq },
         panelInputKey: panelInputKey(panel),
@@ -317,7 +365,27 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           return
         }
         const f = s.form
-        const result = await chartBind({
+        const originalForm = s.draftChart ? formFor(s.draftChart) : null
+        const dataOnly = s.draftChart && originalForm &&
+          JSON.stringify({ ...f, datasetText: originalForm.datasetText, depthHeaders: originalForm.depthHeaders, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
+          && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.category_column || ax.y_category_column || ax.row_tick_labels) ||
+            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.indexed_stack || sr.baseline_column || sr.row_groups) || f.datasetText === originalForm.datasetText ||
+            Object.values(s.draftChart.model.dataset.columns).every(col => col.every(v => typeof v === 'number')))
+        let bound = s.draftChart
+        if (bound && JSON.stringify(f.arrowheadFills) !== JSON.stringify(originalForm?.arrowheadFills)) {
+          bound = structuredClone(bound)
+          for (const { id, event_span } of bound.model.series) {
+            const filled = f.arrowheadFills?.[id]
+            if (event_span && originalForm?.arrowheadFills?.[id] !== undefined && filled !== undefined) event_span.filled_head = filled
+          }
+        }
+        const result = dataOnly && bound ? await chartBind({
+          file: s.file!, scene_digest: s.scene!.scene_digest, ...chartSourceFields(s.chartSource),
+          existing_chart: bound,
+          ...(JSON.stringify(f.depthHeaders) !== JSON.stringify(originalForm.depthHeaders)
+            ? { depth_headers: f.depthHeaders } : {}),
+          ...(f.datasetText !== originalForm.datasetText ? { dataset_text: f.datasetText } : {}),
+        }) : await chartBind({
           file: s.file!, scene_digest: s.scene!.scene_digest, ...chartSourceFields(s.chartSource),
           axes_id: 'ax1', rect: f.rect, axes_nodes: f.axesNodes,
           y: { ...f.y },
@@ -327,10 +395,13 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           series: f.series.map(sr => ({ node: sr.node, kind: sr.kind,
             x_col: sr.kind === 'image' ? undefined : sr.xCol,
             y_col: sr.kind === 'image' ? undefined : sr.yCol,
+            y2_col: sr.kind === 'band' ? sr.y2Col : undefined,
+            y_offset: sr.kind === 'line' ? sr.yOffset : undefined,
+            indexed_stack: sr.kind === 'bar' ? sr.indexedStack : undefined,
             yerr_col: sr.yerrCol || undefined, cbar_node: sr.cbarNode || undefined, style: sr.style,
           })),
           dataset_text: f.datasetText || undefined,
-          grid_text: f.series.some(sr => sr.kind === 'image') ? f.gridText : undefined,
+          ...(f.series.some(sr => sr.kind === 'image') ? { grid_text: f.gridText } : {}),
           // N4 图例合同：有才发——缺省请求与既有身份逐字节相同
           ...(f.legend.length
             ? { legend: f.legend.map(lg => ({
@@ -347,7 +418,12 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           completeness: 'self-contained',
         })
         if (!ownsRequest(s)) return drop(s)
-        const render = s.draftRender ? structuredClone(s.draftRender) : null
+        let render = s.draftRender ? structuredClone(s.draftRender) : null
+        // A newly bound legend needs the full frame. Editing only the table
+        // retains the frame and page geometry of the existing chart.
+        if (!dataOnly && f.legend.length) {
+          render = { render_profile: 'native-manifest/2', overrides: render?.overrides ?? [] }
+        }
         if (render?.overrides.length) render.previous_chart = s.draftChart ? structuredClone(s.draftChart) : null
         set({ result: { ...result, formRev: s.formRev }, resultRender: render, busy: false, step: 'confirm' })
         await get().runPreview()
@@ -382,13 +458,10 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       set({ previewSvg: null, previewOk: false })
       try {
         const opts: ChartComputeOptions | null = s.resultRender ? structuredClone(s.resultRender)
-          : s.chartSource !== undefined || s.form.legend.length > 0
+          : s.chartSource !== undefined
             ? { render_profile: 'native-manifest/1', overrides: [] }
             : null
         if (opts && s.chartSource !== undefined) Object.assign(opts, chartSourceFields(s.chartSource))
-        // N4 图例合同只在 /2 脚手架里有归属角色：缺省 profile 会落到 legacy 脚手架，
-        // 组合端按合同拒掉（compose_fragment_invalid）——首次绑图例也必须显式要 /2。
-        if (opts && s.form.legend.length > 0) opts.render_profile = 'native-manifest/2'
         const preview = opts ? await chartCompute(file, result, opts) : await chartCompute(file, result)
         if (!ownsRequest(s)) return drop(s)
         // /2 完整显示框：这次 draw 的 render_frame 就是配对帧权威，确认时随同一事务采纳。

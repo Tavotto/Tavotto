@@ -284,6 +284,8 @@ describe('另存 / 打开是两屏', () => {
     const d = dialog()
     expect(loadRow()).toBeTruthy()
     expect(d.textContent).toContain('Fig 2')
+    // 长排版名中间省略
+    expect(loadRow()!.querySelector('[data-middle-ellipsis="name"]')).not.toBeNull()
     expect(buttonByText('另存为')).toBeUndefined()
     expect(d.querySelector('#layout-save-name')).toBeNull()
   })

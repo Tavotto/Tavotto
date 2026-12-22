@@ -87,6 +87,7 @@ fn main() {
             "desktop_update_check",
             "desktop_update_install",
             "desktop_update_download",
+            "desktop_update_notes",
             "show_app_menu",
             "take_previous_exit",
             "take_pending_activate",
@@ -102,6 +103,8 @@ fn main() {
             "rescue_diag_preview",
             "rescue_diag_send",
             "rescue_diag_save",
+            "page_failed_reload",
+            "page_failed_restart",
         ]),
     ))
     .expect("failed to run tauri-build");

@@ -157,7 +157,7 @@ describe('RuntimeAssetCard', () => {
     mockProbe.mockImplementation(() => new Promise(() => {}))
     await mount()
     const card = host.querySelector<HTMLElement>('[data-card="runtime:show.py#show"]')!
-    expect(card.textContent).toContain('运行脚本后即可预览')
+    expect(card.textContent).toContain('点击生成预览')
     expect(card.querySelector('img')).toBeNull()
     await act(async () => {
       card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))

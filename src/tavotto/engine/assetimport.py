@@ -57,6 +57,8 @@ ERRORS = {
     "asset_import_too_large": "文件太大，放不进项目",
     "asset_import_unsupported_type": "这不是能放进画布的图片（支持 PNG / JPG / TIFF / PDF / SVG）",
     "asset_import_unreadable": "这个文件打不开，可能已损坏或设了密码",
+    "origin_page_required": "请选择要打开的 Origin 图页",
+    "origin_import_unsupported": "暂时无法还原这份 Origin 工程",
     "asset_import_empty": "文件是空的",
     "asset_import_not_writable": "项目文件夹不允许写入",
     "asset_import_disk_full": "磁盘空间不够",

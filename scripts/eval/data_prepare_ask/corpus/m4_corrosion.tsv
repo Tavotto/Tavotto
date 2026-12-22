@@ -1,0 +1,7 @@
+sample	alloy	mass_before_mg	mass_after_mg	geom_area_cm2	wetted_area_cm2	hours	note
+S1	AZ31	4200	4032.1	12.0	12.0	168	
+S2	AZ31	4150	3985.4	12.0	9.8	168	
+S3	AZ91	4300	4212.6	12.2	12.2	168	
+S4	AZ91	4250	4038.6	12.1	7.5	72	test aborted at 72 h (leak)
+S5	WE43	4400	4358.8	12.0	12.0	168	
+S6	WE43	4380	4337.4	12.0	10.4	168	

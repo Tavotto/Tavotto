@@ -21,7 +21,16 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import BinaryIO
 
-from . import atomicio, brand, config, documentassets, documentpackage, documents, projectroot
+from . import (
+    assetimport,
+    atomicio,
+    brand,
+    config,
+    documentassets,
+    documentpackage,
+    documents,
+    projectroot,
+)
 
 PackageError = documentpackage.PackageError
 PackageBudget = documentpackage.PackageBudget
@@ -52,6 +61,25 @@ def _chart_refs(document: dict) -> dict[str, list[dict]]:
     return result
 
 
+def _origin_digests(document: dict) -> set[str]:
+    digests = set()
+    for canvas in document["canvases"]:
+        for obj in canvas.get("objects", []):
+            if (
+                not isinstance(obj, dict)
+                or obj.get("type") != "panel"
+                or not obj.get("chart")
+                or "originProject" not in obj
+            ):
+                continue
+            origin = obj["originProject"]
+            digest = origin.get("sha256") if isinstance(origin, dict) else None
+            if not isinstance(digest, str) or not _HASH.fullmatch(digest):
+                raise PackageError("invalid_resource", "Invalid Origin project reference")
+            digests.add(digest)
+    return digests
+
+
 def _chart_record(path: str, ref: dict) -> dict:
     return {
         "kind": "chart_source",
@@ -70,7 +98,7 @@ def _record(raw: object) -> dict:
     fields = {"kind", "path", "sha256", "bytes"}
     if kind in {"file", "script"}:
         fields.add("id")
-    elif kind not in {"chart_source", "figure_snapshot"}:
+    elif kind not in {"chart_source", "figure_snapshot", "origin_source"}:
         raise PackageError("invalid_resource", "Unknown resource kind")
     if (
         set(raw) != fields
@@ -97,14 +125,17 @@ def _record(raw: object) -> dict:
             raise PackageError("invalid_resource", "Resource ID and member path disagree")
     elif not path.startswith("assets/"):
         raise PackageError("invalid_resource", "Snapshot/source must be in assets")
-    if path.casefold().startswith(_CHART_PREFIX.casefold()) != (kind == "chart_source"):
-        raise PackageError("invalid_resource", "Chart source namespace is reserved")
     if kind == "chart_source" and not 0 < raw["bytes"] <= documentassets.MAX_SOURCE_BYTES:
         raise PackageError("invalid_resource", "Invalid chart source byte budget")
+    if kind == "origin_source" and (
+        path != _CHART_PREFIX + raw["sha256"] + ".opju"
+        or not 0 < raw["bytes"] <= assetimport.MAX_BYTES
+    ):
+        raise PackageError("invalid_resource", "Invalid Origin project attachment")
     return _copy(raw)
 
 
-def _records(manifest: dict, refs: dict[str, list[dict]]) -> tuple[dict, ...]:
+def _records(manifest: dict, document: dict, refs: dict[str, list[dict]]) -> tuple[dict, ...]:
     raw = manifest.get("assets")
     if not isinstance(raw, list):
         raise PackageError("invalid_resource", "Resource index is required")
@@ -115,11 +146,24 @@ def _records(manifest: dict, refs: dict[str, list[dict]]) -> tuple[dict, ...]:
         if row["path"] in seen:
             raise PackageError("invalid_resource", "Duplicate resource row")
         seen.add(row["path"])
+        # A script and a referenced SVG can have the same project target.
+        # Only the exact referenced spelling may reach the shared target planner,
+        # which checks length and digest before deduplication. A script cannot
+        # introduce an unreferenced attachment or impersonate an Origin project.
+        target = documentpackage.project_member_key(row["path"])
+        reserved = target.startswith(_CHART_PREFIX.partition("/")[2].casefold())
+        owned = row["kind"] in {"chart_source", "origin_source"}
+        shared_input = row["kind"] == "script" and "assets/" + row["id"] in refs
+        if reserved != (owned or shared_input):
+            raise PackageError("invalid_resource", "Chart source namespace is reserved")
         if row["kind"] == "chart_source":
             chart_rows[row["path"]] = row
     expected = {path: _chart_record(path, group[0]) for path, group in refs.items()}
     if chart_rows != expected:
         raise PackageError("chart_source_mismatch", "Resource index and chart references disagree")
+    origin_digests = {row["sha256"] for row in records if row["kind"] == "origin_source"}
+    if origin_digests and origin_digests != _origin_digests(document):
+        raise PackageError("resource_mismatch", "Origin attachments and panel references disagree")
     if "execution" in manifest:
         from . import packageexecution
 
@@ -215,7 +259,7 @@ class PreparedChartPackage:
         """
         self._verify()
         resources = self.resources
-        records = _records(self.manifest, _chart_refs(self.document))
+        records = _records(self.manifest, self.document, _chart_refs(self.document))
         if tuple(item.record for item in resources) != records:
             raise PackageError("resource_mismatch", "Prepared resources and manifest disagree")
         files: dict[str, tuple[str, ResourceFile]] = {}
@@ -284,7 +328,7 @@ def inspect_chart_package(
             with documentpackage.open_package(source, budget=budget) as package:
                 document, manifest = _copy(package.document), _copy(package.manifest)
                 refs = _chart_refs(document)
-                records = _records(manifest, refs)
+                records = _records(manifest, document, refs)
                 rows = {row["path"]: row for row in records}
                 needed = {name: max(1, row["bytes"]) for name, row in rows.items()}
                 positions = {name: index for index, name in enumerate(needed)}
@@ -353,6 +397,7 @@ def write_chart_package(
     budget: PackageBudget | None = None,
     budget_factory: Callable[[Mapping[str, int]], PackageBudget] | None = None,
     overwrite: bool = False,
+    include_origin_projects: bool = False,
     resources: Sequence[ResourceFile] = (),
     metadata: Mapping | None = None,
 ) -> dict:
@@ -367,19 +412,40 @@ def write_chart_package(
         or (budget_factory is not None and not callable(budget_factory))
     ):
         raise PackageError("invalid_budget", "Provide either a budget or a callable budget factory")
-    if type(overwrite) is not bool:
+    if type(overwrite) is not bool or type(include_origin_projects) is not bool:
         raise PackageError("invalid_output", "Invalid package output request")
     document = documents.validate_chart_document(_copy(document))
     refs = _chart_refs(document)
     records = [_chart_record(path, group[0]) for path, group in refs.items()]
     extras = []
+    if include_origin_projects:
+        for digest in sorted(_origin_digests(document)):
+            try:
+                source = documentassets.origin_source_path(storage_root, digest)
+                source_stat = source.lstat()
+                if not stat.S_ISREG(source_stat.st_mode):
+                    raise PackageError("unsafe_source", "Origin project must be a regular file")
+            except (OSError, documentassets.DocumentAssetError) as exc:
+                raise PackageError(
+                    "chart_source_missing", "Original Origin project unavailable"
+                ) from exc
+            row = _record(
+                {
+                    "kind": "origin_source",
+                    "path": _CHART_PREFIX + source.name,
+                    "sha256": digest,
+                    "bytes": source_stat.st_size,
+                }
+            )
+            records.append(row)
+            extras.append(ResourceFile(row, source))
     for item in resources:
         if not isinstance(item, ResourceFile) or not isinstance(item.source, (bytes, Path)):
             raise PackageError(
                 "invalid_resource", "ResourceFile requires bytes or an approved Path"
             )
         row = _record(item.record)
-        if row["kind"] == "chart_source":
+        if row["kind"] in {"chart_source", "origin_source"}:
             raise PackageError("invalid_resource", "Chart rows are derived only from the document")
         records.append(row)
         extras.append(ResourceFile(row, item.source))
@@ -394,7 +460,7 @@ def write_chart_package(
         document_format=documentpackage.CHART_PACKAGE_FORMAT,
         assets=records,
     )
-    _records(manifest, refs)
+    _records(manifest, document, refs)
     layout_bytes = atomicio.dumps_json(document)
     manifest_bytes = atomicio.dumps_json(manifest)
     if budget_factory is not None:

@@ -38,7 +38,8 @@ order: 200
   `chartSource` 的文档才写 4，其余仍写 3——首次给既有文档加入计算图表因此是
   **原地升级**（同一 documentId / 文件 / 槽位 / 时间线，历史保留）。升级前**必须**用
   `takeProjectCheckpoint()` 把整份项目文档存成时间线节点（备份未落定不得写图表）。
-  桌面的绑定确认先保存该节点，核对备份期间文档与面板的归属，再通过现有撤销事务提交模型。
+  桌面绑定与可编辑图表导入共用 `checkpointChartUpgrade`。多页导入在新增画布前整批备份一次。
+  备份返回后核对文档代次、正文与目标归属，再通过现有撤销事务提交模型。
   保存响应的 `chart_sources` 只合入与发出请求时同一项目、文档代次、画布位置和面板输入。
   恢复 schema 3/4 节点换的是整份项目，schema 2 节点仍是单画布检查点（`lib/versionDoc.ts`
   的 `isProjectVersion` / `versionCanvasDoc`）。后端 `documents.validate_document`
@@ -407,6 +408,7 @@ order: 200
   点开展开输入；⌥⌘S / 命令面板在工作面板顶部就地弹 `NamedNodeQuickBox`、不开抽屉，顶栏没有书签钮）。自动间隔 15 s 停顿 / 2 分钟，e2e 只经
   `window.__TAVOTTO_TIMELINE_TIMING__` 注入，产品默认值不动。
   **入口形态（ADR 0101 2026-10-21 修订）**：时间线是右栏第四个页签（`RightTab 'timeline'`），不再有盖在画布上的浮板；
+  页签里有「版本 | 修改」两个视图（`TimelineTab`，ADR 0101 2026-12-22 修订）：「修改」列当前图的 `overrides`、逐处撤回只走 `clearOverrides`，不是第二份历史；
   打开只有 `actions.openTimeline()`、「亮着」只有 `uiStore.isTimelineOpen`，`TimelinePanel` 挂载即打开；页签是会话态不持久化。
   预览里的位图取档 / 文字字号按显示宽 × DPR（`snapshotBucket`），不许写死档位（看护 `components/layoutSnapshotSharpness.test.tsx`）。
   时间线的范围：多画布时「这张画布 / 全部画布」（按节点的 `canvasId`）；当前是单图编辑（或图内编辑某张图）且有别的图的版本时「这张图 / 全部」
@@ -470,7 +472,9 @@ order: 200
 
 - **开关的权威在后端**：`GET /api/project` 的 `autosave_into_project`；`projectStore` 订阅它写进 `lib/autosaveProject.setProjectWriteCapability`。
   关着时不带 `project_write`、不起项目写入定时器；服务端支持绑定协议时仍传编辑轴，命名保存仍经绑定预留。
-- **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；项目里的
+- **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；
+  一直在改时从最早一笔还没写进本机的编辑起算满 5 s（`LOCAL_MAX_MS`，2026-12-22）写一次，不随新编辑顺延，与项目写入开关无关。
+  到点时手势事务还开着就不写（中途坐标不是稿件），事务一结束下一拍补写。看护 `store/autosaveMaxWait.test.ts`。项目里的
   `layout.json` 停手 5 s、一直在改时最长 30 s（`documentStore.noteProjectEdit`）；手动保存 / 离开页面 / 切文档的冲刷顺带写。
   同一 id 排队合并时「要写项目」标记取并集（`diskWriter.schedule`），不被后来的 1 s 本机那笔吞掉。
 - **桌面关窗的「保存并关闭」**（`lib/closeGuard.ts`）先收下当前富文本和连续编辑，再按 `hasUnsavedWork` 决定是否询问。

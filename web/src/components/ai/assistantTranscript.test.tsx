@@ -33,7 +33,7 @@ import { createDraftBackend } from '@/test/aiDraftBackend'
 import { setCurrentProjectId } from '@/lib/session'
 import { Markdown } from './Markdown'
 import { connectCapsOf, connection } from '../settings/testCaps'
-import { AGENT_ERROR_ACTION, formatDuration, parseUnifiedDiff, type LineRow } from './transcriptModel'
+import { AGENT_ERROR_ACTION, formatDuration, parseUnifiedDiff, splitConclusion, type LineRow } from './transcriptModel'
 
 const refreshProjectNow = vi.hoisted(() => vi.fn(async () => {}))
 const requestCheckConnection = vi.hoisted(() => vi.fn())
@@ -1086,5 +1086,53 @@ describe('思考小球（ADR 0165）', () => {
     expect(q('[data-ai-awaiting-first]')).toBeNull()
     await mount([session({ entries: [] })])
     expect(q('[data-ai-awaiting-first]')).toBeNull()
+  })
+})
+
+describe('改完只留三样（2026-12-22 用户）', () => {
+  const LONG = '图例已移到右下角。\n\n**导出：**\n\n- 已导出文件 `Fig1.pdf`\n- 保存在 `/tmp/figs/Fig1.pdf`'
+  const done = (over: Partial<AiSession> = {}) =>
+    session({
+      status: 'done',
+      changed: true,
+      diff: '-a\n+b',
+      stage: { step: 'verify', round: 1 },
+      entries: [
+        { kind: 'message', text: '我先看一下脚本。', at: 1000 },
+        { kind: 'action', text: '✎ Edit fig1.py', at: 2000 },
+        { kind: 'message', text: LONG, at: 3000 },
+      ],
+      ...over,
+    } as Partial<AiSession>)
+  const finished = () => q('[data-ai-finished]')
+
+  it('只露结论、改动卡与一行状态；其余点开才看得到', async () => {
+    await mount([done()])
+    const turn = q('[data-ai-session]')!
+    const outside = [...turn.children].filter((c) => !c.hasAttribute('data-ai-finished')).map((c) => c.textContent).join('')
+    expect(outside).toContain('图例已移到右下角。')
+    for (const s of ['我先看一下脚本', '已导出文件', '保存在']) expect(outside).not.toContain(s)
+    expect(turn.querySelector('[data-ai-diff]')).not.toBeNull()
+    expect(turn.querySelector('[data-ai-edit-steps]')).toBeNull()
+    const toggle = q('[data-ai-finished-toggle]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => (toggle as HTMLButtonElement).click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    for (const s of ['我先看一下脚本', '已导出文件', '保存在']) expect(finished()!.textContent).toContain(s)
+    expect(finished()!.querySelector('[data-ai-trace]')).not.toBeNull()
+  })
+
+  it('只回答没改、失败：回答照常完整显示', async () => {
+    await mount([done({ changed: false, diff: '' })])
+    expect(finished()).toBeNull()
+    expect(q('[data-ai-session]')!.textContent).toContain('已导出文件')
+  })
+
+  it('splitConclusion：标题略过、冒号引子连下一段、有代码围栏不拆', () => {
+    expect(splitConclusion('## 结果\n\n改好了。\n\n其余')).toEqual({ lead: '改好了。', rest: '其余' })
+    expect(splitConclusion('改了两处：\n\n- a\n- b\n\n其余')).toEqual({ lead: '改了两处：\n\n- a\n- b', rest: '其余' })
+    const code = '改好了。\n\n```py\na\n\nb\n```'
+    expect(splitConclusion(code)).toEqual({ lead: code, rest: '' })
+    expect(splitConclusion('一句')).toEqual({ lead: '一句', rest: '' })
   })
 })

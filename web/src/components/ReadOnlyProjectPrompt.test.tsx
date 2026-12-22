@@ -147,6 +147,8 @@ describe('ReadOnlyProjectPrompt', () => {
     expect(dialog.textContent).toContain(t('readOnlyPrompt.partial', { ns: 'project', count: 2 }))
     expect(dialog.textContent).not.toContain('{{')
     expect(q('[data-readonly-project-skipped]')!.textContent).toContain('data/a.bin')
+    // 路径走中间省略控件（保住开头与文件名），不是尾部截断
+    expect(q('[data-readonly-project-skipped] li [data-middle-ellipsis="path"]')).not.toBeNull()
     expect(q('[data-readonly-project-save]')).toBeNull() // 一句话 + 一颗按钮
     expect(q('[data-readonly-project-continue]')).toBeNull()
     await click('[data-readonly-project-open-copy]')

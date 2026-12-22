@@ -202,6 +202,7 @@ OPTIONAL_ENGINE_MODULES = (
     "reviewshare",
     "runconfig",
     "runenv",
+    "runsettings",
     "scriptargs",
     "session_client",
     "specfix",
@@ -8316,6 +8317,31 @@ def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
             message["key"] += "JournalSourceUnverified"
 
 
+def _layout_checks(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """整页预检（回包与 `run_preflight` 同形）；判据与回包在引擎 `layoutexport.preflight_report`。"""
+    report = getattr(require_layout_export(), "preflight_report", None)
+    if report is None:
+        return _layout_checks_without_engine_report(state, profile, formats, dpi)
+
+    def amend(issues: list[dict]) -> None:
+        issues += export_raster_issues(profile, formats, dpi)
+        _soften_raster_dpi_for_journal(profile, issues)
+
+    return report(
+        state,
+        profile,
+        stamp=_profile_stamp(profile),
+        amend=amend,
+        object_label=_layout_object_label,
+        blocking_note="有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。",
+    )
+
+
 #: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
 def _layout_skipped_checks(canvas: dict) -> list[str]:
     objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
@@ -8328,13 +8354,14 @@ def _layout_skipped_checks(canvas: dict) -> list[str]:
     return skipped
 
 
-def _layout_checks(
+def _layout_checks_without_engine_report(
     state: _LayoutState,
     profile: dict,
     formats: list[str] | None = None,
     dpi: int | None = None,
 ) -> dict:
-    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
+    """引擎没有 `layoutexport.preflight_report` 时（插件先于应用更新）照旧在这里做。回包与引擎那份逐字节相同
+    （`tests/test_mcp_compat.py`）。**删除条件**：插件支持的最低引擎版本包含 `preflight_report` 时，这一段整个删掉。"""
     lx = require_layout_export()
     render_errors = {
         p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
@@ -9542,7 +9569,165 @@ def _sensitive_refusal() -> BridgeError:
     )
 
 
+#: 冻结兜底：下面 `_legacy_*` 与 `_stdin_*` 这一段是引擎还没有 `runsettings` 时的旧实现，**只服务旧引擎，不再改**
+#: （唯一权威是 `engine/runsettings`）。插件支持的最旧引擎都带 `runsettings` 之后整段删掉（ADR 0248 第 12 期）。
+
+
+def _runsettings():
+    """引擎里的运行设置服务；旧引擎没有 → None（走下面的冻结实现）。"""
+    return _optional_engine("runsettings")
+
+
+def _engine_run_settings(rs, rc, call):
+    """引擎的拒绝 → 宿主的 `BridgeError`（码与话不变）。"""
+    try:
+        return call()
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except rs.RunSettingsError as exc:
+        message = exc.message
+        if exc.code == "run_settings_changed" and message.endswith("重新出一份方案再对照。"):
+            message = message.replace(
+                "重新出一份方案再对照。", "重新调 tavotto_run_settings_plan 再对照。"
+            )
+        extra = {"recovery": exc.recovery} if exc.recovery else {}
+        raise BridgeError(message, code=exc.code, **extra) from exc
+
+
+def _plan_unknown() -> BridgeError:
+    return BridgeError(
+        "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+        code="run_settings_plan_unknown",
+    )
+
+
+def _keep_plan(digest: str, project: str, script: str, proposed: dict) -> None:
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": script, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+
+
 def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+    stdin_text: object = None,
+) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        given = [*(argv if isinstance(argv, list) else []), stdin_text]
+        given += list(env_set.values()) if isinstance(env_set, dict) else []
+        if any(isinstance(v, str) and "***" in v for v in given):
+            raise BridgeError(
+                "「***」是遮掉的占位，不是原值；要改就给完整的新值。", code="bad_arguments"
+            )
+        out = _legacy_run_settings_plan(
+            target,
+            script,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+        )
+        # 旧引擎没有遮值的判据：对照里的值整个不给
+        out["changes"] = {
+            key: {side: _hidden(value) for side, value in pair.items()}
+            for key, pair in out["changes"].items()
+        }
+        return out
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+    view, proposed = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.plan(
+            project,
+            rel,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+            check_argv=lambda tokens: _check_argv_scope(tokens, project, rel),
+        ),
+    )
+    if view["echo_digest"]:
+        _keep_plan(view["echo_digest"], project, rel, proposed)
+    # 回给模型的对照遮掉值里的凭据；方案里存的、要写进去的仍是原值
+    return {"ok": True, **view, "changes": rs.mask_changes(view["changes"])}
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_apply(target, echo_digest)
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise _plan_unknown()
+    script = plan["script"]
+    undo = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.apply(project, script, plan["proposed"], echo_digest, source="mcp"),
+    )
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env", "stdin") if k in undo],
+        "undo_token": token,
+    }
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_undo(undo_token)
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise _unknown_undo()
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过
+    project = check_scope(undo["project"])
+    script = undo["script"]
+    restored = _engine_run_settings(rs, rc, lambda: rs.undo({**undo, "project": project}))
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    _RUN_UNDO.pop(undo_token, None)
+    return {"ok": True, "script": script, "restored": restored}
+
+
+def _hidden(value: object) -> object:
+    """对照里的值换成 `***`，只留变量名与项数。"""
+    if isinstance(value, dict):
+        return dict.fromkeys(value, "***")
+    if isinstance(value, list):
+        return ["***"] * len(value)
+    return "***" if value else value
+
+
+def _unknown_undo() -> BridgeError:
+    return BridgeError(
+        "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+        code="run_settings_undo_unknown",
+    )
+
+
+def _legacy_run_settings_plan(
     target: str,
     script: object,
     *,
@@ -9635,7 +9820,7 @@ def run_settings_plan(
     return out
 
 
-def run_settings_apply(target: str, echo_digest: object) -> dict:
+def _legacy_run_settings_apply(target: str, echo_digest: object) -> dict:
     rc, re_ = _require_run_settings()
     project = check_scope(target)
     plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
@@ -9707,7 +9892,7 @@ def _redo_run_settings(rc, re_, project: str, script: str, undo: dict, done: lis
         pass
 
 
-def run_settings_undo(undo_token: object) -> dict:
+def _legacy_run_settings_undo(undo_token: object) -> dict:
     rc, re_ = _require_run_settings()
     undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
     if undo is None:
@@ -10631,6 +10816,77 @@ def data_inspect(target: object, folder: object = None) -> dict:
     return {"ok": True, "project_id": project_id(project), **out}
 
 
+def _strip_folder_prefix(project: str, folder, table):
+    """`tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
+    引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）"""
+    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
+        prefix = folder.strip("/") + "/"
+        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
+            return None
+    return folder
+
+
+def data_layout(
+    target: object,
+    *,
+    folder: object = None,
+    table: object = None,
+    sheet: object = None,
+    window: object = None,
+) -> dict:
+    """看一份表的结构（ADR 0249 第 3 期，`ai_data_service.layout`；与内置整理 agent 的 `look_table` 同一个函数）。只读。"""
+    svc = _data_service()
+    if not hasattr(svc, "layout"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能查看表格结构，请升级 Tavotto。", code="data_figure_unavailable"
+        )
+    project, folder = _data_project(target, folder)
+    for name, value in (("table", table), ("sheet", sheet), ("window", window)):
+        if value is not None and not isinstance(value, str):
+            raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
+    if not table:
+        raise BridgeError(
+            "table 是要看的那份数据（取自 tavotto_data_inspect）。", code="bad_arguments"
+        )
+    folder = _strip_folder_prefix(project, folder, table)
+    try:
+        out = svc.layout(Path(project), folder, table, sheet, window)
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    return {"project_id": project_id(project), **out}
+
+
+#: `tavotto_data_propose` 的 `reading`（ADR 0249 第 3 期）：看过结构之后点名读哪一块
+_READING_KEYS = frozenset({"sheet", "region", "header_row"})
+
+
+def _reading_args(reading: object, table: object, sheet: object) -> tuple[str | None, dict]:
+    """`reading` → `(工作表, propose 的额外参数)`。形状不对 = `bad_arguments`（这是调用写错了，不是「核不过」）。"""
+    if not isinstance(reading, dict) or not reading or set(reading) - _READING_KEYS:
+        raise BridgeError(
+            "reading 是对象，只认 sheet / region / header_row。", code="bad_arguments"
+        )
+    if not isinstance(table, str) or not table:
+        raise BridgeError("reading 要和 table 一起给（读哪份数据的哪一块）。", code="bad_arguments")
+    r_sheet, region, row = reading.get("sheet"), reading.get("region"), reading.get("header_row")
+    if (r_sheet is not None and not isinstance(r_sheet, str)) or (
+        region is not None and not isinstance(region, str)
+    ):
+        raise BridgeError("reading.sheet / reading.region 必须是字符串。", code="bad_arguments")
+    if row is not None and (isinstance(row, bool) or not isinstance(row, int)):
+        raise BridgeError(
+            "reading.header_row 是工作表里的行号（整数，1 起）。", code="bad_arguments"
+        )
+    if r_sheet is not None and sheet is not None and r_sheet != sheet:
+        raise BridgeError("reading.sheet 与 sheet 不一致。", code="bad_arguments")
+    extra: dict = {}
+    if region is not None:
+        extra["region"] = region
+    if row is not None:
+        extra["header_rows"] = {table: row}
+    return (r_sheet if r_sheet is not None else sheet), extra
+
+
 def data_propose(
     target: object,
     *,
@@ -10641,6 +10897,7 @@ def data_propose(
     answers: object = None,
     client_request_id: object = None,
     include_thumbnails: bool = True,
+    reading: object = None,
 ) -> dict:
     """出备选（`ai_data_service.propose` → `agent_view`）。不起「读懂数据」（`understand=False`）：那条路只在懒渲染里起、靠轮询取，
     且读出的列角色要用户在数据页上确认；MCP 入口另行接线（ADR 0236 后续）。"""
@@ -10654,26 +10911,38 @@ def data_propose(
         raise BridgeError(
             "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
         )
-    # `tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
-    # 引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）
-    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
-        prefix = folder.strip("/") + "/"
-        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
-            folder = None
-    try:
-        out = svc.propose(
-            Path(project),
-            folder=folder,
-            table=table,
-            sheet=sheet,
-            hint=hint,
-            answers=answers,
-            understand=False,
-            client_request_id=client_request_id,
-        )
-    except _data_engine_errors(svc) as exc:
-        raise _data_error(exc) from exc
+    extra: dict = {}
+    if reading is not None:
+        sheet, extra = _reading_args(reading, table, sheet)
+    folder = _strip_folder_prefix(project, folder, table)
+    base = {
+        "folder": folder,
+        "table": table,
+        "sheet": sheet,
+        "hint": hint,
+        "answers": answers,
+        "understand": False,
+        "client_request_id": client_request_id,
+    }
+    applied: dict | None = None
+    out = None
+    if extra and hasattr(svc, "layout"):  # 有 `layout` 的引擎才认 `region`（同一期）
+        try:
+            out = svc.propose(Path(project), **base, **extra)
+            applied = {"applied": True}
+        except _data_engine_errors(svc) as exc:
+            # 点名的块核不过（范围不对 / 块里读不出表 / 表头行不在块里）：当没给，照常出备选（ADR 0249 维护者裁决：核过才照读）
+            applied = {"applied": False, "code": getattr(exc, "code", type(exc).__name__)}
+    elif reading is not None:
+        applied = {"applied": False, "code": "engine_too_old"} if extra else {"applied": True}
+    if out is None:
+        try:
+            out = svc.propose(Path(project), **base)
+        except _data_engine_errors(svc) as exc:
+            raise _data_error(exc) from exc
     view = svc.agent_view(out)
+    if applied is not None:
+        view["reading"] = applied
     view["project_id"] = project_id(project)
     thumbs: list[dict] = []
     if include_thumbnails and view.get("kind") == "candidates":

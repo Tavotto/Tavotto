@@ -11,6 +11,7 @@ worker 在此转换为各 artist 自己的坐标系。
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import filecmp
 import hashlib
@@ -169,6 +170,9 @@ class FigState:
 
     def __init__(self, fig: Figure):
         self.fig = fig
+        # Composite furniture can expose its actually drawn stroke for native picking.
+        self.stroke_sources = {}
+
         self.elements: list[dict] = []  # manifest.instrument 填充（含 artist 引用）
         self.index: dict[str, object] = {}  # gid -> artist（"figure" -> Figure）
         self.applied: dict[tuple, object] = {}  # (gid,prop) -> 请求值
@@ -638,6 +642,12 @@ def _set_text_pos_frac(t: Text, value, state=None) -> None:
     _ensure_text_pin_hook(t.get_figure())
 
 
+def _set_text_pos_data(t: Text, value) -> None:
+    if getattr(t, "_tavotto_data_axes", None) is None:
+        raise ValueError("Text has no data anchor")
+    t.set_position(_drag_value(value, 2))
+
+
 _set_text_pos_frac._needs_state = True  # noqa: SLF001
 
 
@@ -696,7 +706,7 @@ def _mathtext_font_name(fam: str, *, style=None, weight=None) -> str | None:
     # A raw ':file=…' suffix must never become a file selector in mathtext.
     # Delegate escaping and all property syntax to Matplotlib itself; emitting
     # styles separately also avoids duplicate attributes hiding italic/bold.
-    props = FontProperties(family=[fam])
+    props = FontProperties(family=[_CHART_SUBSTITUTES.get().get(fam, fam)])
     if style is not None:
         props.set_style(style)
     if weight is not None:
@@ -1038,8 +1048,8 @@ def _sha256_of(path: str) -> str:
     return h.hexdigest()
 
 
-def _bundled_faces() -> dict[str, list[str]]:
-    """随包中文字体 → 每族**已核过字节**的文件路径；不注册、不读注册表。
+def _bundled_faces(families=BUNDLED_CJK_FAMILIES) -> dict[str, list[str]]:
+    """随包字体 → 每族**已核过字节**的文件路径；不注册、不读注册表。
 
     只认 allowlist 里登记的字节（`rendercore/fonts.py` 的规则 1）：逐张核 sha256，不符的整族不要——
     把别的字体拷进目录不会让它变成回退字体。常规与粗体两个字重都要在（轴标题是粗体，与 `pick_fonts` 同一条要求），
@@ -1050,9 +1060,12 @@ def _bundled_faces() -> dict[str, list[str]]:
         fonts_dir, allowlist = _bundled_paths()
         with open(allowlist, encoding="utf-8") as fh:
             faces = list(json.load(fh)["faces"].values())
-        for key, name in BUNDLED_CJK_FAMILIES.items():
+        for key, name in families.items():
             mine = [f for f in faces if f.get("family") == key]
-            if {bool(f.get("bold")) for f in mine} != {False, True}:
+            slants = (False,) if key in BUNDLED_CJK_FAMILIES else (False, True)
+            if {(f.get("bold"), f.get("italic")) for f in mine} != {
+                (bold, italic) for bold in (False, True) for italic in slants
+            }:
                 continue
             paths = []
             for f in mine:
@@ -1299,6 +1312,55 @@ def _is_serif_family(name: str) -> bool:
     return _SERIF_NAME.search(name) is not None
 
 
+_CHART_SUBSTITUTES = contextvars.ContextVar("chart_substitutes", default={})
+
+
+@contextlib.contextmanager
+def _chart_faces(needed):
+    """Temporarily extend the serial chart worker's font list, even across a failed draw."""
+    global _ALIAS_CURSOR
+    from matplotlib import font_manager
+
+    fm = font_manager.fontManager
+    original, cursor = fm.ttflist, _ALIAS_CURSOR
+    fm.ttflist = original.copy()
+    try:
+        for paths in _bundled_faces(needed).values():
+            start = len(fm.ttflist)
+            try:
+                for path in paths:
+                    fm.addfont(path)
+            except (OSError, RuntimeError, ValueError):
+                # A partially registered family could silently lose bold or italic.
+                del fm.ttflist[start:]
+        yield
+    finally:
+        fm.ttflist, _ALIAS_CURSOR = original, cursor
+        fm._findfont_cached.cache_clear()
+        sync_font_caches()
+
+
+@contextlib.contextmanager
+def chart_font_substitutes(equivalents):
+    """Resolve missing chart faces before measuring anything, including unpatched labels."""
+    missing = {name: pair for name, pair in equivalents.items() if not font_installed(name)}
+    needed = {key: alt for key, alt in missing.values() if not font_installed(alt)}
+    with _chart_faces(needed) if needed else contextlib.nullcontext():
+        token = _CHART_SUBSTITUTES.set(
+            {name: alt for name, (_, alt) in missing.items() if font_installed(alt)}
+        )
+        try:
+            yield
+        finally:
+            _CHART_SUBSTITUTES.reset(token)
+
+
+def chart_font_family(family: str) -> list[str]:
+    """Keep the requested name for the inspector even when a substitute is used."""
+    alternate = _CHART_SUBSTITUTES.get().get(family)
+    return [family, alternate] if alternate else [family]
+
+
 def _family_chain(fam) -> list[str]:
     """正文族（一个名字或一条链）+ 回退尾巴。已经点了名的不重复加。
 
@@ -1306,6 +1368,8 @@ def _family_chain(fam) -> list[str]:
     manifest 与预检报的都是它；尾巴只在正文那张脸缺字形时逐字形接手。
     """
     head = [str(f) for f in fam] if isinstance(fam, (list, tuple)) else [str(fam)]
+    if len(head) == 1:
+        head = chart_font_family(head[0])
     tail = list(fallback_tail())
     sans, serif = BUNDLED_CJK_FAMILIES["cjk"], BUNDLED_CJK_FAMILIES["cjk-serif"]
     if sans in tail and serif in tail and tail.index(sans) < tail.index(serif):
@@ -3065,14 +3129,18 @@ _ORIG_DIR = "_mm_orig_inverted"
 def remember_axis_directions(ax) -> None:
     """记下脚本原样的两条轴方向。instrument 调用，重复调用不覆盖。"""
     if not hasattr(ax, _ORIG_DIR):
-        setattr(ax, _ORIG_DIR, (bool(ax.xaxis_inverted()), bool(ax.yaxis_inverted())))
+        dirs = [bool(ax.xaxis_inverted()), bool(ax.yaxis_inverted())]
+        if hasattr(ax, "zaxis_inverted"):  # mplot3d：第三条轴同样要记脚本原样
+            dirs.append(bool(ax.zaxis_inverted()))
+        setattr(ax, _ORIG_DIR, tuple(dirs))
 
 
 def _orig_inverted(ax, axis: str) -> bool:
     d = getattr(ax, _ORIG_DIR, None)
     if d is None:  # 没经过 instrument（手工构造）→ 退回实况
         return bool(getattr(ax, f"{axis}axis_inverted")())
-    return bool(d[0 if axis == "x" else 1])
+    idx = "xyz".index(axis)
+    return bool(d[idx]) if idx < len(d) else bool(getattr(ax, f"{axis}axis_inverted")())
 
 
 def _pending_inverted(ax, axis: str, state):
@@ -3130,10 +3198,10 @@ def _get_axes_lim(axis: str):
         if on is not None and on():
             # 模式与当时的范围都记：见 `_AutoscaleAt`（seaborn 分类轴是「开着自动缩放的显式范围」）
             return _AutoscaleAt(
-                ax.get_xlim() if axis == "x" else ax.get_ylim(),
-                ax.get_xscale() if axis == "x" else ax.get_yscale(),
+                getattr(ax, f"get_{axis}lim")(),
+                getattr(ax, f"get_{axis}scale")(),
             )
-        return ax.get_xlim() if axis == "x" else ax.get_ylim()
+        return getattr(ax, f"get_{axis}lim")()
 
     return get
 
@@ -3147,7 +3215,8 @@ def _positive_log_range(ax, axis: str, lo: float, hi: float) -> tuple[float, flo
     数据与 scale，不看历史，所以两条路径必然一致。保持用户给的先后顺序
     （降序仍表达翻转）。
     """
-    if (ax.get_xscale() if axis == "x" else ax.get_yscale()) != "log":
+    # mplot3d 没有对数轴（zz_dataLim 也不在 dataLim 里）：范围原样交给 set_[xyz]lim
+    if getattr(ax, f"get_{axis}scale")() != "log" or hasattr(ax, "get_zlim"):
         return lo, hi
     a, b = min(lo, hi), max(lo, hi)
     if a > 0 and b > 0:
@@ -3219,9 +3288,7 @@ def _set_axes_lim(axis: str):
             ax.autoscale(enable=True, axis=axis)
             ax.autoscale_view()
             return
-        if isinstance(v, _AutoscaleAt) and v.scale != (
-            ax.get_xscale() if axis == "x" else ax.get_yscale()
-        ):
+        if isinstance(v, _AutoscaleAt) and v.scale != getattr(ax, f"get_{axis}scale")():
             # 撤销时 scale 已经换过：当时的范围在新 scale 下不成立，照「只记模式」那样重新自动缩放
             ax.autoscale(enable=True, axis=axis)
             ax.autoscale_view()
@@ -3263,7 +3330,7 @@ def _set_axes_lim(axis: str):
             # **明确要求不翻转**：降序端点也要扶正，否则 set_[xy]lim 当场
             # 又把轴翻回去，而幸存的 patch 写着 False。
             lo, hi = hi, lo
-        (ax.set_xlim if axis == "x" else ax.set_ylim)(lo, hi)
+        getattr(ax, f"set_{axis}lim")(lo, hi)
         if auto_after:
             getattr(ax, f"set_autoscale{axis}_on")(True)
 
@@ -3855,9 +3922,9 @@ def _set_member_cmap(a, v, state) -> None:
     登记不了的独立 `ScalarMappable` 色条在 `_sync_standalone_colorbars` 里跟上。写的是
     各成员自己的 `set_cmap`（cmap 是各拿各的引用，共用 norm 不会让它们自动一起换）。
     vmin / vmax 本来就经共用的 norm 联动，不在这里。"""
-    a.set_cmap(v)
+    colorbarmodel.set_member_cmap(a, v)
     for sib in colorbarmodel.scale_siblings(state, a):
-        sib.set_cmap(v)
+        colorbarmodel.set_member_cmap(sib, v)
 
 
 _set_member_cmap._needs_state = True  # noqa: SLF001
@@ -3939,6 +4006,9 @@ def _sync_standalone_colorbars(state, *, record_only: bool = False) -> None:
 
 
 def _set_collection_sizes(coll, v) -> None:
+    if setter := getattr(coll, "_tavotto_set_bound_area", None):
+        setter(v)
+        return
     coll.set_sizes([float(v)] if isinstance(v, (int, float)) else v)
 
 
@@ -4458,6 +4528,14 @@ def _mk_scale_handlers(which: str):
 
     def set_scale(ax: Axes, value) -> None:
         tickmodel.set_axis_scale(ax, which, str(value))
+        # A declared numeric scale can have a fixed linear view through zero.
+        # Ensure its new locator sees valid endpoints even while applying the
+        # tick styles that precede an explicit range edit in the same replay.
+        axis = getattr(ax, which + "axis")
+        if value == "log" and getattr(axis, "_tavotto_scale_defaults", None):
+            lo, hi = axis.get_view_interval()
+            if min(lo, hi) <= 0:
+                getattr(ax, f"set_{which}lim")(*_positive_log_range(ax, which, lo, hi))
 
     def restore(ax: Axes, original: tickmodel.AxisScaleBaseline) -> None:
         tickmodel.restore_axis_scale(ax, which, original)
@@ -5839,6 +5917,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("text", "rotation"): (lambda a: a.get_rotation(), lambda a, v: a.set_rotation(float(v))),
     ("text", "visible"): (lambda a: a.get_visible(), lambda a, v: a.set_visible(bool(v))),
     ("text", "pos_frac"): (_get_text_pos, _set_text_pos_frac),
+    ("text", "pos_data"): (lambda t: t.get_position(), _set_text_pos_data),
     ("text", "alpha"): (
         lambda a: a.get_alpha(),
         lambda a, v: a.set_alpha(None if v is None else float(v)),
@@ -5918,6 +5997,8 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # 「原样」不是一对数字，而是「自动缩放」这个**模式**。见 `_get_axes_lim`。
     ("axes", "xlim"): (_get_axes_lim("x"), _set_axes_lim("x")),
     ("axes", "ylim"): (_get_axes_lim("y"), _set_axes_lim("y")),
+    # mplot3d 的第三条轴；Axes3D 上的 get/set_[xy]lim 就是 3D 版本，x / y 同一对处理器通吃
+    ("axes", "zlim"): (_get_axes_lim("z"), _set_axes_lim("z")),
     # 脚本原样记 **original** 而不是画出来的 active：`aspect="equal"` 的子图与
     # 带 box_aspect 的色条轴（`fig.colorbar(im, ax=ax)`），active 是 `apply_aspect`
     # 每次 draw 从 original 现算出来的一个**结果**，不是脚本表过的态——把它回灌
@@ -6003,7 +6084,11 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("axes", "azim"): (_view3d_get("azim"), _view3d_set("azim")),
     ("axes", "roll"): (_view3d_get("roll"), _view3d_set("roll")),
     ("axes", "grid_visible"): (
-        lambda a: bool(getattr(a, "_draw_grid", True)),
+        lambda a: (
+            _grid_visible(a, "x")
+            if getattr(a, "shared_major_grid", False)
+            else bool(getattr(a, "_draw_grid", True))
+        ),
         lambda a, v: a.grid(bool(v)),
     ),
     ("axes", "proj_type"): (
@@ -6109,6 +6194,7 @@ for _prop, _g1, _s1 in [
     ("visible", lambda r: r.get_visible(), lambda r, v: r.set_visible(bool(v))),
     ("zorder", lambda r: float(r.get_zorder()), lambda r, v: r.set_zorder(float(v))),
     ("bar_width", _bar_width_get, _bar_width_set),
+    ("bar_shape", lambda r: r.get_bar_shape(), lambda r, v: r.set_bar_shape(v)),
     ("bar_thickness", _bar_thickness_get, _bar_thickness_set),
 ]:
     _h, _r = _bar_handler(_g1, _s1)

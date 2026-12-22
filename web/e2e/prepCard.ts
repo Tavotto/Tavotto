@@ -64,3 +64,11 @@ export async function openScanResultsFromPalette(page: Page): Promise<void> {
   await page.keyboard.type('scan')
   await list.locator('[data-cmd-id="project-scan"]').click()
 }
+
+/**
+ * 项目里有点得开的数据文件、画布还空着时，左栏先停在「数据」、画布指向数据文件（useDataFirstTab）。要看脚本与欢迎状态，
+ * 走用户的真实路径：点画布上的「此文件夹中的 N 张图 ›」。先等这块空态出现，自动切换一定已经发生过了。
+ */
+export async function backToFiguresFromData(page: Page): Promise<void> {
+  await page.locator('[data-canvas-empty-data] button').click({ timeout: 60_000 })
+}

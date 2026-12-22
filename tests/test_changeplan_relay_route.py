@@ -16,8 +16,9 @@ from tests.test_changeplan_script import NEW, _make, _script_post, sc  # noqa: F
 
 
 class _Impl:
-    def __init__(self, budget):
+    def __init__(self, budget, blocks_off=False):
         self.budget = budget
+        self.blocks_off = blocks_off
 
     def open_task(self, kind):
         return hosted_ai.TaskGrant(
@@ -28,6 +29,7 @@ class _Impl:
             remaining=None,
             base_url="http://x",
             request_budget_micro=self.budget,
+            answer_blocks_off=self.blocks_off,
         )
 
 
@@ -129,3 +131,26 @@ def test_the_instruction_caps_stay_where_they_were_outside_the_script_plan(sc): 
         },
     )
     assert resp.status_code == 400, "图内方案仍是 2000 字"
+
+
+def test_answer_blocks_pause_follows_only_the_latest_figure_edit_grant(monkeypatch):
+    """ADR 0245「看护」：同接力信号，只认最近一次成功开的改图任务；别的任务类型、开任务失败都不改它。"""
+    monkeypatch.setattr(hosted_ai, "_answer_blocks_off", False)
+    monkeypatch.setattr(hosted_ai, "_impl", None)
+
+    def open_(kind, off):
+        monkeypatch.setattr(hosted_ai, "_impl", _Impl(0, off))
+        hosted_ai.open_task(kind)
+
+    assert hosted_ai.answer_blocks_paused() is False, "没记到过 = 不暂停"
+    open_("figure_edit", True)
+    assert hosted_ai.answer_blocks_paused() is True
+    open_("fix", False)
+    open_("data_prepare", False)
+    assert hosted_ai.answer_blocks_paused() is True
+    monkeypatch.setattr(hosted_ai, "_impl", None)
+    with pytest.raises(hosted_ai.HostedError):
+        hosted_ai.open_task("figure_edit")
+    assert hosted_ai.answer_blocks_paused() is True
+    open_("figure_edit", False)
+    assert hosted_ai.answer_blocks_paused() is False

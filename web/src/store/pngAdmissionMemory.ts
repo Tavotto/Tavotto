@@ -82,10 +82,12 @@ export function pngRefusalOf(fileId: string, byFile = usePngAdmissionMemory.getS
 // 面板删除（任一画布里都找不到了）：它名下的 toast 不该比它活得更久
 useDocumentStore.subscribe((s, prev) => {
   if (s.doc === prev.doc && s.canvases === prev.canvases) return
-  const { statusOwner, clearStatusOwnedBy } = useUiStore.getState()
+  const { statusOwner, statusBeside, clearStatusOwnedBy } = useUiStore.getState()
   const prefix = pngAdmitOwner('')
-  if (!statusOwner?.startsWith(prefix)) return
-  const id = statusOwner.slice(prefix.length)
-  const exists = [s.doc.objects, ...s.canvases.map((c) => c.objects)].some((objs) => objs.some((o) => o.id === id))
-  if (!exists) clearStatusOwnedBy(statusOwner)
+  for (const owner of [statusOwner, statusBeside?.statusOwner]) {
+    if (!owner?.startsWith(prefix)) continue
+    const id = owner.slice(prefix.length)
+    const exists = [s.doc.objects, ...s.canvases.map((c) => c.objects)].some((objs) => objs.some((o) => o.id === id))
+    if (!exists) clearStatusOwnedBy(owner)
+  }
 })
