@@ -1,6 +1,13 @@
 """Origin lines split by a categorical worksheet column, in first-appearance order."""
 
+import re
+import struct
+
 from . import opju
+from .originbarcolors import color_list, point_lists
+
+_LEGEND = re.compile(r"(\\l\((\d+),m([1-9]\d{0,3}),(4 7 12|7 12|1|2)\) *)(.*)")
+
 
 # Physical ink bounds in nominal point diameters. The vertex centroid stays
 # on the data row for triangles, including when the marker size changes.
@@ -81,6 +88,129 @@ def marker_profile(header):
         )
         for shape, (w, h, dy) in _FILLED.items()
     ] + stroke_markers(("+", "x", "*"), pen)
+
+
+def indexed_scatter(raw, start, stop, ids, record):
+    """Solid scatter markers take their ink from a worksheet-indexed list."""
+    version = 0x74
+    binding = opju.plot_column_bindings(raw, start, stop, ids, version, roles={18})
+    marker = opju.MARKERS.get(record[23])
+    if (
+        marker not in _FILLED
+        or record[24]
+        or record[32] & 32
+        or record[310] != 255
+        or record[302:306] != opju.AUTO_COLOR
+    ):
+        raise opju.OriginFormatError("Unresolved indexed scatter marker or worksheet column")
+    frame, body, slots = point_lists(binding.packet, version)
+    slot, count = color_list(slots, 18, "Unresolved indexed scatter palette")
+    return (
+        dict(
+            column=binding.columns[18],
+            colors=[opju.color(body, slot + 4 * i) for i in range(count)],
+            symbols=dict(fixed_shape=marker, markers=filled_markers()),
+        ),
+        frame,
+        slot,
+    )
+
+
+def scatter(raw, start, stop, ids, record):
+    """A colour-subgrouped scatter uses the shared symbol ink for each row group."""
+    versions = (0x74, 0x72)
+    result = opju.plot_column_bindings(raw, start, stop, ids, versions)
+    if 10 in result.columns:
+        raise opju.OriginFormatError("Unsupported scatter prediction region settings")
+    if (
+        set(result.columns) != {19, 62}
+        or len(set(result.columns.values())) != 1
+        or opju.MARKERS.get(record[23]) not in _FILLED
+        or record[24] != 0
+        or record[306:310] != bytes.fromhex("00000020")
+        or record[310] != 255
+        or record[32] & 32
+    ):
+        raise opju.OriginFormatError("Unresolved scatter colour or symbol binding")
+    frame, body, members = point_lists(result.packet, versions)
+    # Role 19 identifies the worksheet column. In this solid-symbol mode the
+    # live ink list is property 18 in the per-point directory.
+    slot, count = color_list(members, 18, "Unresolved scatter colour list")
+    # The Centroid tab stores its own bounded style object. A sibling template
+    # with identical observations and palette selects ellipses instead of rays.
+    tag = bytes.fromhex("95111111 03000100")
+    at = body.find(tag)
+    if (
+        at < 4
+        or body.find(tag, at + 1) >= 0
+        or struct.unpack_from("<I", body, at - 4)[0] < 100
+        or at + struct.unpack_from("<I", body, at - 4)[0] > len(body)
+        or body[at + 8 : at + 12] != struct.pack("<I", 88)
+    ):
+        raise opju.OriginFormatError("Unresolved scatter centroid settings")
+    center = body[at + 12 : at + 100]
+    if (
+        center[44:48] != bytes.fromhex("11000200")
+        or center[20:44] != opju.AUTO_COLOR * 6
+        or center[10:12] != center[12:14]
+        or center[12:14] != center[14:16]
+        or center[1:3] != bytes(2)
+        or center[6:9] != bytes(3)
+    ):
+        raise opju.OriginFormatError("Unsupported centroid line, label or ellipse appearance")
+    group = dict(
+        column=result.columns[62], colors=[opju.color(body, slot + 4 * i) for i in range(count)]
+    )
+    group["spokes"] = dict(center="mean", linewidth=opju.uint16(center, 12) / 500)
+    group["symbols"] = dict(fixed_shape=opju.MARKERS[record[23]], markers=filled_markers())
+    return group, frame, slot
+
+
+def read(raw, start, stop, ids, record, *, symbols):
+    roles = {10, 16, 37, 62} if symbols else {10, 37, 62}
+    result = opju.plot_column_bindings(raw, start, stop, ids, 0x5B, roles=roles)
+    if record[17] != 1 or record[28] or record[362:366] != b"\x65\0\0\0":
+        raise opju.OriginFormatError("Unresolved grouped line or connected fill")
+    bindings = result.columns
+    if len(set(bindings.values())) != 1:
+        raise opju.OriginFormatError("Unresolved independent grouping and style columns")
+    frame, body, members = point_lists(result.packet, 0x5B)
+    slot, count = color_list(members, 10, "Unresolved grouped line colour sequence")
+    colors = [opju.color(body, slot + 4 * i) for i in range(count)]
+    tag, offset, n = members.get(37, (None, None, 0))
+    if tag != bytes.fromhex("98111111 00000100") or not n:
+        raise opju.OriginFormatError("Unresolved grouped line dash sequence")
+    codes = struct.unpack_from(f"<{n}I", body, offset)
+    if any(code >= len(opju.LINE_PENS) for code in codes):
+        raise opju.OriginFormatError("Unsupported grouped line pattern")
+    spec = dict(
+        column=bindings[62], colors=colors, dashes=[opju.LINE_PENS[k].grouped for k in codes]
+    )
+    if symbols:
+        if record[23:25] != b"\x65\0" or record[302:310] != opju.AUTO_COLOR * 2 or 16 in members:
+            raise opju.OriginFormatError("Unresolved categorical symbol shape list or marker ink")
+        # Bounds in nominal marker diameters from native 6, 9 and 18 pt pages.
+        # The observation is the centroid, including for asymmetric triangles.
+        spec["symbols"] = dict(
+            gap=0.82,
+            legend_gap=0.72,
+            markers=filled_markers(),
+        )
+        spec["symbols"]["markers"].extend(stroke_markers(("+", "x", "asterisk", "_", "|")))
+    return spec, frame, slot
+
+
+def legend_entry(row, columns, *, profile=False, indexed_symbols=()):
+    match = _LEGEND.fullmatch(row)
+    if not match:
+        return None
+    prefix, plot, ordinal, attrs, native = match.groups()
+    if attrs == "2" or (attrs == "1") != (profile or int(plot) in indexed_symbols):
+        raise opju.OriginFormatError("Unsupported grouped legend sample")
+    linked = native == f"%({plot},m{ordinal},{attrs.split()[0]})"
+    if int(plot) not in columns or not 1 <= int(ordinal) <= 1024 or ("%(" in native and not linked):
+        raise opju.OriginFormatError("Unresolved grouped line legend reference")
+    return int(plot), int(ordinal) - 1, linked, native, prefix
 
 
 def legend_style(border):

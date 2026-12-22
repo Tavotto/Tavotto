@@ -155,6 +155,19 @@ def scaffold_fragment(
     return result
 
 
+def _pooled_mean(columns, keys):
+    # Weight observations, including repeated bindings to a shared worksheet column.
+    from collections import Counter
+    from fractions import Fraction
+
+    total, count = Fraction(), 0
+    for key, uses in Counter(keys).items():
+        values = columns[key]
+        total += uses * sum(map(Fraction, values), Fraction())
+        count += uses * len(values)
+    return float(total / count) if count else math.nan
+
+
 def _draw_zero_line(ax, dim, levels):
     """Draw each visible spine's pen at zero as well as on the frame."""
     from matplotlib.path import Path
@@ -341,13 +354,22 @@ def _add_chart_axes(
         left, top = apply(u2pt, ax_x, ax_y)
         right, bottom = apply(u2pt, ax_x + ax_w, ax_y + ax_h)
         width, height = right - left, bottom - top
+    axes_class = None
+    axes_options = {}
+    if ax_cfg.get("rotation"):
+        from . import chartrotated
+
+        axes_class = chartrotated.RotatedAxes
+        axes_options["frame_rotation"] = ax_cfg["rotation"]
     ax = fig.add_axes(
         [
             left / figure_w,
             1.0 - bottom / figure_h,  # matplotlib 是 y-up 的图分数
             width / figure_w,
             height / figure_h,
-        ]
+        ],
+        axes_class=axes_class,
+        **axes_options,
     )
     if ax_cfg.get("y_axis_side") == "right":
         ax.yaxis.tick_right()
@@ -386,6 +408,15 @@ def _add_chart_axes(
     for dim, pad in ax_cfg.get("tick_label_pad", {}).items():
         if not isinstance(pad, dict):
             ax.tick_params(axis=dim, which="major", pad=pad)
+    named = ax_cfg.get("named_ticks", {})
+    hidden = ax_cfg.get("hidden_bound_labels", {})
+    if named or hidden:
+        from . import chartnamedticks
+
+        for dim in named.keys() | hidden.keys():
+            chartnamedticks.install(
+                getattr(ax, dim + "axis"), named.get(dim, []), hidden.get(dim, ())
+            )
     if policies := ax_cfg.get("linear_ticks"):
         from .chartlogticks import BoundedLinearIntervals
 
@@ -603,6 +634,7 @@ def _scaffold_fragment(
     series_by_id = {sr["id"]: sr for sr in model["series"]}
     shared_ink = {}
     columns = model["dataset"]["columns"]
+    grouped_lines = {}
     shared_error_pens = set()
     anchors = {sr["id"]: anchor for sr in model["series"] if (anchor := sr.get("error_anchor"))}
     marker_profiles = {
@@ -611,6 +643,14 @@ def _scaffold_fragment(
     for sid, anchor in anchors.items():
         if anchor.get("symbol") in marker_profiles:
             anchors[sid] = {**anchor, "markers": marker_profiles[anchor["symbol"]]}
+    series_x = {}
+    category_ticks = {}
+    for axis_id, cfg in configs.items():
+        if "category_column" in cfg:
+            labels = model["dataset"]["columns"][cfg["category_column"]]
+            positions = chartmodel.category_positions(labels)
+            series_x[axis_id] = [positions[label] for label in labels]
+            category_ticks[axis_id] = {i: name for name, i in positions.items()}
     displacements = {sr["id"]: sr.get("y_offset", 0) for sr in model["series"]}
     for index, cfg in enumerate(configs.values()):
         levels = (0,)
@@ -688,11 +728,100 @@ def _scaffold_fragment(
             if xs != cats:
                 raise ValueError("series categories do not match the axis categories")
             xs = list(range(len(cats)))
+        elif sr["axes"] in series_x:
+            xs = series_x[sr["axes"]]
         if (error := sr.get("error_anchor")) and error.get("color") == "edge":
             style["color"] = ownership["series:" + error["symbol"]][0].get_markeredgecolor()
         label = str(style.pop("label", "") or "")
         artists = []
-        if kind == "bar":
+        if group := sr.get("row_groups"):
+            symbols = group.get("symbols", {})
+            if "marker" in sr.get("style_sources", {}):
+                group = {**group, "symbols": {**symbols, "fixed_shape": style["marker"]}}
+            elif "fixed_shape" in symbols:
+                style["marker"] = symbols["fixed_shape"]
+            grouped_lines["series:" + sr["id"]] = group
+            columns = model["dataset"]["columns"]
+            levels = chartmodel.row_group_levels(sr, columns)
+            members = {}
+            names = group.get("profile_columns")
+            if names:
+                positions = columns[sr["x"]]
+                rows = zip(*(columns[k] for k in names), strict=True)
+                for level, row in zip(levels, rows, strict=True):
+                    px, py = members.setdefault(level, ([], []))
+                    if px:
+                        # Two worksheet rows of the same category share ink but are separate paths.
+                        px.append(math.nan)
+                        py.append(math.nan)
+                    px.extend(positions)
+                    py.extend(row)
+            else:
+                for x, y, level in zip(xs, ys, levels, strict=True):
+                    px, py = members.setdefault(level, ([], []))
+                    px.append(x)
+                    py.append(y)
+            ordinate_transform = None
+            if "profile_axes" in group:
+                owners = [axes[k] for k in group["profile_axes"]]
+                ordinate_transform = (
+                    chartconnections.profile_coordinates(ax, positions, owners) + ax.transData
+                )
+            for j, (level, (px, py)) in enumerate(members.items()):
+                linestyle = "none"
+                if kind == "line":
+                    pattern = group["dashes"][j % len(group["dashes"])]
+                    linestyle = (0, pattern) if pattern else "-"
+                width = style.get("linewidth", 2.0)
+                marked = None
+                if spokes := group.get("spokes"):
+                    # A missing vertex lifts the pen between observations. Only
+                    # the measured ends carry markers, including duplicate rows.
+                    cx = _pooled_mean({"x": px}, ["x"])
+                    cy = _pooled_mean({"y": py}, ["y"])
+                    marked = slice(1, None, 3)
+                    px = [v for x in px for v in (cx, x, math.nan)]
+                    py = [v for y in py for v in (cy, y, math.nan)]
+                    width, linestyle = spokes["linewidth"], "-"
+                # JSON integer group labels may return from a native worksheet
+                # as doubles. Both representations identify the same group.
+                label = (
+                    str(int(level))
+                    if isinstance(level, float) and level.is_integer()
+                    else str(level)
+                )
+                (line,) = ax.plot(
+                    px,
+                    py,
+                    markevery=marked,
+                    label=label,
+                    color=group["colors"][j % len(group["colors"])],
+                    linewidth=width / render_scale,
+                    linestyle=linestyle,
+                    dash_capstyle="round",
+                    alpha=style.get("alpha", 1),
+                )
+                if "zorder" in group:
+                    line.set_zorder(group["zorder"])
+                if ordinate_transform is not None:
+                    line.set_transform(ordinate_transform)
+                if "marker_gap" in group:
+                    line.set_markersize(style["markersize"] / render_scale)
+                    chartconnections.trim_marker_gaps(line, group["marker_gap"])
+                if symbols := group.get("symbols"):
+                    size = style["markersize"] / render_scale
+                    markers = symbols["markers"]
+                    if kind == "scatter" or names:
+                        marker = (
+                            next(m for m in markers if m["shape"] == symbols["fixed_shape"])
+                            if "fixed_shape" in symbols
+                            else markers[j % len(markers)]
+                        )
+                        chartconnections.set_group_marker(line, marker, size)
+                    else:
+                        chartconnections.group_symbol(line, markers[j], size, symbols["gap"])
+                artists.append(line)
+        elif kind == "bar":
             kwargs = _safe_style(
                 {
                     k: v
@@ -850,6 +979,10 @@ def _scaffold_fragment(
         if cats:
             ax.set_xticks(list(range(len(cats))))
             ax.set_xticklabels(cats)
+        elif key in category_ticks:
+            ticks = category_ticks[key]
+            ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
+            ax.xaxis.set_major_formatter(lambda x, _, names=ticks: names.get(x, ""))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
         ax.tick_params(
             labelsize=10.0 / render_scale, length=3.5 / render_scale, width=0.8 / render_scale
@@ -965,6 +1098,13 @@ def _scaffold_fragment(
                 metadata=model.get("column_metadata", {}),
                 axes=axes,
                 series_axes={sr["id"]: axes[sr["axes"]] for sr in model["series"]},
+                marker_gaps={
+                    line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
+                    for sr in model["series"]
+                    if sr["kind"] == "line" and (symbols := sr.get("row_groups", {}).get("symbols"))
+                    if "legend_gap" in symbols or symbols.get("legend_marker_only")
+                    for line in ownership["series:" + sr["id"]]
+                },
                 u2pt=u2pt,
                 w_pt=w_pt,
                 h_pt=h_pt,
@@ -1011,6 +1151,7 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
+            grouped_lines=grouped_lines,
             hidden_data_artists=hidden_data_artists,
             hidden_scales=hidden_scales,
             grid_strokes=grid_strokes,
@@ -1095,6 +1236,8 @@ def _scaffold_fragment(
         xs, ys = chartmodel.series_coordinates(sr, model["dataset"]["columns"], configs[sr["axes"]])
         if cats:
             xs = list(range(len(cats)))  # 类别位置 = 序号（与绘制同一映射）
+        elif sr["axes"] in series_x:
+            xs = series_x[sr["axes"]]
         transform = ax.transData
         if sr["kind"] in ("line", "scatter"):
             artist = ownership[f"series:{sr['id']}"][0]
@@ -1130,6 +1273,12 @@ def _scaffold_fragment(
                     choices = marker_choices.get(role) if field["prop"] == "marker" else None
                     if choices:
                         field["options"] = list(dict.fromkeys([*field["options"], *choices]))
+        for sr in model["series"]:
+            if "row_groups" in sr:
+                role = "series:" + sr["id"]
+                members = ownership[role]
+                gids = [member.get_gid() for member in members]
+                facts.setdefault("grouped_series_gids", {})[role] = gids
         for prop in (
             "title_anchors",
             "fixed_title_y",
@@ -1168,6 +1317,13 @@ def _scaffold_fragment(
                         length=float(tick.tick1line.get_markersize()),
                         width=float(tick.tick1line.get_markeredgewidth()),
                     )
+                if named := configs[key].get("named_ticks", {}).get(dimension):
+                    locations = {tick["value"]: i for i, tick in enumerate(named)}
+                    marks[dimension + "_major"]["named_indices"] = {
+                        str(j): locations[value]
+                        for j, value in enumerate(axis.get_majorticklocs())
+                        if value in locations
+                    }
         facts["tick_marks"] = axes_facts[first["id"]]["tick_marks"]
         return paired
     if tick_length_ratios:
@@ -1252,6 +1408,7 @@ def _scaffold_legends(
     axes,
     series_axes,
     metadata,
+    marker_gaps,
     u2pt,
     w_pt,
     h_pt,
@@ -1295,6 +1452,19 @@ def _scaffold_legends(
         handles, labels, series_roles = [], [], []
         for entry in entries:
             sid = entry.get("series")
+            if "member" in entry:
+                members = ownership[f"series:{sid}"]
+                ordinal = entry["member"]
+                if ordinal >= len(members):
+                    labels.append(entry["label"])
+                    handles.append(Line2D([], [], linestyle="none", marker="none"))
+                    series_roles.append(None)
+                    continue
+                line = members[ordinal]
+                labels.append(line.get_label() if entry.get("group_label") else entry["label"])
+                handles.append(line)
+                series_roles.append((f"series:{sid}", ordinal))
+                continue
             labels.append(chartmodel.legend_caption(entry, metadata))
             if sid is None:
                 style = (
@@ -1321,6 +1491,16 @@ def _scaffold_legends(
         kwargs = {"fontsize": 10.0 / render_scale}
         if "handle_height" in item:
             kwargs["handleheight"] = item["handle_height"]
+        if marker_gaps:
+            from . import chartconnections
+
+            kwargs.setdefault("handler_map", {}).update(
+                {
+                    line: chartconnections.marker_legend_handler(marker_gaps[line])
+                    for line in handles
+                    if line in marker_gaps
+                }
+            )
         x, y, width, height = item["rect"]
         corner = item.get("anchor")
         if corner:

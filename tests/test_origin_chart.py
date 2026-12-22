@@ -58,10 +58,6 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
             ("gStackedCol.opju", "Graph2"),
             ("multiBridge.opju", "Graph1"),
             ("tips.opju", "Graph7"),
-            ("LogLog.opju", "Graph2"),
-            ("clusterscatters.opju", "Graph1"),
-            ("gLine.opju", "Graph1"),
-            ("gLineSymbol.opju", "Graph1"),
         }:
             # These pages are outside the supported chart types. Their projects stay for
             # the image-window, matrix-cell, project-parser and unsupported-page-preview tests.
@@ -763,6 +759,15 @@ def test_grouped_lines_keep_interior_missing_rows_distinct_from_unused_trailing_
     assert curve["missing_rows"] in ("break", "connect")
 
 
+def test_shared_mean_weights_each_plotted_observation_and_handles_finite_extremes():
+    from tavotto.engine.svgchart import _pooled_mean
+
+    columns = {"first": [1, 3, 8], "second": [30], "empty": []}
+    assert _pooled_mean(columns, ["first", "second", "second", "empty"]) == 72 / 5
+    assert math.isnan(_pooled_mean(columns, ["empty"]))
+    assert _pooled_mean({"large": [1.7e308, 1.7e308]}, ["large"]) == 1.7e308
+
+
 def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():
     raw = (FIXTURES / "originlab/YSharedDoubleX.opju").read_bytes()
     column = originchart.select_page(raw, None)[2]["Book1_B"]
@@ -928,3 +933,29 @@ def test_system_parameter_captions_read_the_plotted_sheet_and_ordered_label_rows
     assert caption("%(1,@LP3)") == ""
     with pytest.raises(opju.OriginFormatError):
         originstrings.parameters(raw[: start + size - 1], actual)
+
+
+def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
+    from matplotlib import ticker
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartnamedticks, tickmodel
+
+    def regular_axis():
+        ax = Figure().subplots()
+        ax.set_xlim(4000, 5200)
+        ax.xaxis.set_major_locator(ticker.MultipleLocator(500))
+        ax.xaxis.set_minor_locator(ticker.AutoMinorLocator(5))
+        return ax
+
+    expected = regular_axis()
+    actual = regular_axis()
+    named = [{"value": 100, "label": "off page"}, {"value": 4500, "label": "peak"}]
+    chartnamedticks.install(actual.xaxis, named)
+    assert list(actual.xaxis.get_minorticklocs()) == list(expected.xaxis.get_minorticklocs())
+    assert tickmodel.tick_major_step(actual, "x") == 500
+    positions = list(actual.xaxis.get_majorticklocs())
+    assert positions.count(4500) == 1
+    assert (
+        actual.xaxis.get_major_formatter().format_ticks(positions)[positions.index(4500)] == "peak"
+    )

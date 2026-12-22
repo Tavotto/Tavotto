@@ -842,7 +842,9 @@ def compose_native_scene(
         for item in binding.get("legend", []) or []
     ]
     targets.extend(legend_targets)
-    ordered = set()
+    ordered = {
+        f"series:{sr['id']}" for sr in model["series"] if "zorder" in sr.get("row_groups", {})
+    }
     # Only unstyled, empty source slots on this axis can follow a declared
     # plane of independently ordered data plots. Real SVG content stays put.
     ordered.update(

@@ -305,6 +305,11 @@ def read_page(
                 "axes": prefix + sr["axes"],
                 "node": prefix + sr["node"],
             }
+            if owners_by_column := sr.get("row_groups", {}).get("profile_axes"):
+                item["row_groups"] = {
+                    **sr["row_groups"],
+                    "profile_axes": [prefix + k for k in owners_by_column],
+                }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
                 item["error_anchor"] = {**anchor, "symbol": prefix + anchor["symbol"]}

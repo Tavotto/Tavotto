@@ -2,7 +2,7 @@
 
 from bisect import bisect_left
 
-from . import opju, originstrings
+from . import opju, origincategories, originstrings
 from .opju import OriginFormatError
 
 
@@ -51,6 +51,7 @@ def read_curves(
     records,
     *,
     locations=None,
+    category_key=None,
     row_label_key=None,
 ):
     curves = []
@@ -64,10 +65,16 @@ def read_curves(
         implicit_row = opju.uint16(r, 35) == 0 and r[76] in (206, 219)
         if (not implicit_row and x is None) or y is None:
             raise OriginFormatError("Unresolved plotted column")
+        if category_key is not None:
+            error = r[76] == 231 and ids.get(opju.uint16(r, 77)) == category_key
+            if not error or x == y:
+                raise OriginFormatError("Unsupported categorical plot placement")
         for key in (y,) if implicit_row else (x, y):
             if key not in columns:
                 rec = records[key]
-                if key == row_label_key or rec.mixed_cells:
+                if key == category_key:
+                    v = origincategories.read(b, rec, remaining)[0][: rec.used]
+                elif key == row_label_key or rec.mixed_cells:
                     v = opju._column(b, rec, remaining, strings=originstrings.resolver(b, rec))
                     if key != row_label_key:
                         for row, value in enumerate(v):
@@ -92,7 +99,13 @@ def read_curves(
         if x in text_rows or y in text_rows:
             # Y errors pair the centre with the magnitude. Binding to the parent
             # still requires the same physical start and stop rows.
-            if r[76] not in (200, 201, 202, 231) or not x or x == y or row_label_key:
+            if (
+                r[76] not in (200, 201, 202, 231)
+                or not x
+                or x == y
+                or category_key
+                or row_label_key
+            ):
                 raise OriginFormatError("Unsupported worksheet text in a numeric column")
             curve = _numeric_window(curve, columns, text_rows)
         if locations is not None:
