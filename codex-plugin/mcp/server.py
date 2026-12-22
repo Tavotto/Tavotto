@@ -1408,6 +1408,7 @@ NORMAL_TOOLS = (
     "tavotto_run_settings_apply",
     "tavotto_run_settings_undo",
     "tavotto_data_inspect",
+    "tavotto_data_layout",
     "tavotto_data_propose",
     "tavotto_data_commit",
     "tavotto_fix",

@@ -1998,6 +1998,41 @@
    }
   },
   {
+   "name": "tavotto_data_layout",
+   "title": "查看数据表的结构",
+   "description": "看一份表格（XLSX / CSV…）的结构：工作表、格子窗口（A1 坐标，一次最多 40 行 × 26 列，用 window 翻页）、合并单元格、Tavotto 认出的几块数据与规则读法（reading）。规则读不成（一张表里有几块、表头有几层）时先看它，再用 tavotto_data_propose 的 reading 点名读哪一块。只读。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（数据所在的工作区，绝对路径或已授权根下的相对路径）。"
+     },
+     "folder": {
+      "type": "string",
+      "description": "数据所在的项目相对文件夹；不给 = 项目根。"
+     },
+     "table": {
+      "type": "string",
+      "description": "要看的那份数据（相对 folder 的路径，取自 tavotto_data_inspect）。"
+     },
+     "sheet": {
+      "type": "string",
+      "description": "XLSX 的工作表名；不给 = 第一张可见的表。"
+     },
+     "window": {
+      "type": "string",
+      "description": "要看的范围（如 A1 或 B7:F40）；不给 = 从左上角起。结果里的 next 给出下一屏。"
+     }
+    },
+    "required": [
+     "project_path",
+     "table"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "tavotto_data_propose",
    "title": "从数据出画法备选",
    "description": "从数据出 2–4 个画法备选（Tavotto 配方 + 选图准则，真数据渲染）。别自己写 matplotlib 画用户数据。kind=ask 时把问题与选项原样转问用户、不替用户选，所选 answer 并进 answers 再调。只读。",
@@ -2019,6 +2054,23 @@
      "sheet": {
       "type": "string",
       "description": "XLSX 的工作表名。"
+     },
+     "reading": {
+      "type": "object",
+      "description": "看过 tavotto_data_layout 之后点名读哪一块（要和 table 一起给）：sheet、region（如 A7:F40，取自 blocks）、header_row（列名所在的工作表行号）。Tavotto 按规则核过才照读，核不过当没给，结果的 reading.applied 说明用没用上。",
+      "properties": {
+       "sheet": {
+        "type": "string"
+       },
+       "region": {
+        "type": "string"
+       },
+       "header_row": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "additionalProperties": false
      },
      "hint": {
       "type": "string",
