@@ -148,6 +148,7 @@
     "originSurfaceAppearances": "{{names}} uses the stored elevation grid, camera and colors. Surface shading and the size of projected labels can differ from Origin.",
     "originAxisBreaks": "The original graph in {{names}} has an axis break. The canvas shows a continuous axis. Check data point positions against the original.",
     "originAxisFormatDefaults": "Added to the canvas. Some axis styles in {{names}} use the defaults.",
+    "originRangeControls": "Drag or resize the range in {{names}} to update the detail plot and its dates. Playback, range presets and automatic tick-mode changes require Origin.",
     "originNumericDateAxes": "{{names}} contains a date axis. The canvas uses the project's day numbers. Calendar labels and tick spacing have yet to be restored.",
     "originReferenceLines": "Reference line labels from {{names}} are on the canvas. The lines themselves are available only in the Origin project.",
     "originCentroidSymbol": "{{names}} shows the observations and their lines to each group mean. The separate centroid marker is preserved in the Origin project.",

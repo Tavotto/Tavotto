@@ -1,7 +1,7 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
 import { worksheetCaptionParts } from '@/types/chartModel'
-import type { ChartLegendEntry, ChartModel, ChartSeries, ChartSeriesKind } from '@/types/chartModel'
+import type { ChartBandGradient, ChartLegendEntry, ChartModel, ChartSeries, ChartSeriesKind } from '@/types/chartModel'
 import { chartSourceFields } from '@/lib/chartSource'
 import { backendCodedErrorText, backendErrorText } from '@/lib/api'
 import { t } from '@/i18n'
@@ -44,6 +44,7 @@ export interface ChartSeriesForm {
   yOffset?: number
   kind: ChartSeriesKind
   indexedStack?: ChartSeries['indexed_stack']
+  bandGradient?: ChartBandGradient
   cbarNode?: string
   style?: ChartSeries['style']
 }
@@ -165,7 +166,7 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   form.xKind = ax.kind === 'categorical' ? 'categorical' : 'numeric'
   form.series = chart.model.series.map(sr => ({
     node: sr.node, kind: sr.kind, xCol: sr.x, yCol: sr.y,
-    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, indexedStack: sr.indexed_stack, style: { ...sr.style },
+    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, indexedStack: sr.indexed_stack, bandGradient: sr.band_gradient, style: { ...sr.style },
   }))
   form.categoriesCol = form.xKind === 'categorical' ? form.series[0]?.xCol ?? '' : ''
   const image = chart.model.series.find(sr => sr.kind === 'image')
@@ -399,6 +400,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             y2_col: sr.kind === 'band' ? sr.y2Col : undefined,
             y_offset: sr.kind === 'line' ? sr.yOffset : undefined,
             indexed_stack: sr.kind === 'bar' ? sr.indexedStack : undefined,
+            band_gradient: sr.kind === 'band' ? sr.bandGradient : undefined,
             yerr_col: sr.yerrCol || undefined, cbar_node: sr.cbarNode || undefined, style: sr.style,
           })),
           dataset_text: f.datasetText || undefined,

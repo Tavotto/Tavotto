@@ -60,6 +60,7 @@ class ReadOptions(_Standalone):
     native_column_bodies: bool = True
     native_far_axes: bool = True
     native_axis_lines: bool = True
+    native_calendar: bool = True
     native_y_stack: bool = True
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
