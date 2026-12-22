@@ -88,7 +88,7 @@
       "send_in_progress": "Le message précédent est encore en cours d’envoi."
     },
     "failure": {
-      "network": "Impossible de joindre le serveur. Vérifiez votre connexion réseau et réessayez.",
+      "network": "Impossible de joindre le serveur. Vérifiez votre connexion réseau.",
       "timeout": "Le serveur n’a pas répondu à temps. Réessayez plus tard.",
       "tls": "Impossible d’établir une connexion sécurisée avec le serveur (échec de la vérification du certificat). Vérifiez l’horloge du système et le proxy réseau.",
       "bad_response": "Le service a renvoyé une réponse inattendue. Réessayez plus tard.",
@@ -325,8 +325,8 @@
     "pngHint": "Matriciel",
     "ppiLabel": "Résolution",
     "ppiSelectLabel": "Résolution matricielle",
-    "preflightFailed": "Impossible d’effectuer le contrôle avant soumission. Vérifiez la figure avant de l’exporter.",
-    "preflightFailedKept": "Impossible d’effectuer le contrôle avant soumission. Les résultats ci-dessous proviennent d’une vérification antérieure et ne sont peut-être plus à jour.",
+    "preflightFailed": "Impossible d’effectuer le contrôle avant soumission.",
+    "preflightFailedKept": "Impossible d’effectuer le contrôle avant soumission. Les résultats précédents sont affichés.",
     "preflightCoverage": "Ne porte que sur le texte, les lignes et la mise en page reconnus ; les éléments non reconnus (comme les images incorporées) ne sont pas vérifiés",
     "preflightOk": "Aucun problème détecté selon « {{spec}} »",
     "profileAria": "Profil de publication",
@@ -370,7 +370,7 @@
     "inspection": {
       "failedItems": "Échec de la vérification : {{items}}",
       "advisory": {
-        "type3_fonts": "Utilise des polices Type 3 ({{fonts}}), que des revues comme IEEE et Elsevier refusent.",
+        "type3_fonts": "Contient des polices Type 3, que des revues comme IEEE et Elsevier refusent.",
         "scripted_raster": "La figure {{panels}} est incorporée sous forme d’image matricielle entière. Comme elle dispose d’un script, elle peut être redessinée en vectoriel."
       },
       "check": {
@@ -408,7 +408,7 @@
     "missingSourceNote": "Une figure est introuvable : {{name}}.",
     "changeLocationExport": "Exporter dans un autre dossier",
     "lowerDpiExport": "Exporter à {{dpi}} dpi",
-    "redrawFontsExport": "Redessiner à partir du script et exporter à nouveau",
+    "redrawFontsExport": "Redessiner et exporter",
     "toast": {
       "conflict": "L’exportation attend votre décision concernant les fichiers portant le même nom.",
       "failed": "Échec de l’exportation. Aucun fichier n’a été écrit.",

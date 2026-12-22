@@ -88,7 +88,7 @@
       "send_in_progress": "이전 메시지를 아직 보내는 중입니다."
     },
     "failure": {
-      "network": "서버에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
+      "network": "서버에 연결할 수 없습니다. 네트워크를 확인하세요.",
       "timeout": "서버가 제시간에 응답하지 않았습니다. 나중에 다시 시도하세요.",
       "tls": "서버와 보안 연결을 설정할 수 없습니다(인증서 확인 실패). 시스템 시간과 네트워크 프록시를 확인하세요.",
       "bad_response": "서비스에서 예기치 않은 응답을 받았습니다. 나중에 다시 시도하세요.",
@@ -297,8 +297,8 @@
     "pngHint": "래스터",
     "ppiLabel": "해상도",
     "ppiSelectLabel": "래스터 해상도",
-    "preflightFailed": "투고 전 검사를 실행할 수 없습니다. 내보내기 전에 직접 확인하세요.",
-    "preflightFailedKept": "투고 전 검사를 실행할 수 없습니다. 아래 결과는 이전 검사의 결과이므로 최신 상태가 아닐 수 있습니다.",
+    "preflightFailed": "투고 전 검사를 실행할 수 없습니다.",
+    "preflightFailedKept": "투고 전 검사를 실행할 수 없습니다. 이전 결과를 표시합니다.",
     "preflightCoverage": "인식된 텍스트, 선, 레이아웃만 검사합니다. 인식되지 않은 내용(예: 삽입된 이미지)은 검사하지 않습니다",
     "preflightOk": "{{spec}} 기준으로 문제 없음",
     "profileAria": "학술지 규정",
@@ -342,7 +342,7 @@
     "inspection": {
       "failedItems": "검사 실패: {{items}}",
       "advisory": {
-        "type3_fonts": "Type 3 글꼴({{fonts}})을 사용합니다. IEEE, Elsevier 등의 학술지에서는 이러한 파일을 반려합니다.",
+        "type3_fonts": "Type 3 글꼴이 포함되어 있습니다. IEEE, Elsevier 등의 학술지에서 반려합니다.",
         "scripted_raster": "{{panels}} 그림이 하나의 비트맵으로 통째로 삽입되어 있습니다. 스크립트가 있으므로 벡터로 다시 그릴 수 있습니다."
       },
       "check": {
@@ -380,7 +380,7 @@
     "missingSourceNote": "그림 하나를 찾을 수 없습니다: {{name}}.",
     "changeLocationExport": "다른 폴더로 내보내기",
     "lowerDpiExport": "{{dpi}} dpi로 내보내기",
-    "redrawFontsExport": "스크립트로 다시 그린 후 다시 내보내기",
+    "redrawFontsExport": "다시 그려 내보내기",
     "toast": {
       "conflict": "같은 이름의 파일 처리 방법을 선택할 때까지 내보내기가 대기합니다.",
       "failed": "내보내기에 실패했습니다. 파일을 저장하지 않았습니다.",

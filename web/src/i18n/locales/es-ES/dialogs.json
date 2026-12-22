@@ -88,7 +88,7 @@
       "send_in_progress": "El mensaje anterior aún se está enviando."
     },
     "failure": {
-      "network": "No se puede conectar con el servidor. Compruebe la conexión de red y vuelva a intentarlo.",
+      "network": "No se puede conectar con el servidor. Compruebe la conexión de red.",
       "timeout": "El servidor no respondió a tiempo. Vuelva a intentarlo más tarde.",
       "tls": "No se pudo establecer una conexión segura con el servidor (falló la verificación del certificado). Compruebe la hora del sistema y el proxy de red.",
       "bad_response": "Se recibió una respuesta inesperada del servicio. Vuelva a intentarlo más tarde.",
@@ -325,8 +325,8 @@
     "pngHint": "Mapa de bits",
     "ppiLabel": "Resolución",
     "ppiSelectLabel": "Resolución del mapa de bits",
-    "preflightFailed": "No se pudo ejecutar la revisión previa al envío. Compruebe la figura antes de exportarla.",
-    "preflightFailedKept": "No se pudo ejecutar la revisión previa al envío. Los resultados siguientes son de una revisión anterior y pueden estar desactualizados.",
+    "preflightFailed": "No se pudo ejecutar la revisión previa al envío.",
+    "preflightFailedKept": "No se pudo ejecutar la revisión previa al envío. Se muestran los resultados anteriores.",
     "preflightCoverage": "Solo abarca el texto, las líneas y la disposición reconocidos; no se comprueba nada que no se reconozca (como las imágenes incrustadas)",
     "preflightOk": "No se encontraron problemas según {{spec}}",
     "profileAria": "Perfil de publicación",
@@ -370,7 +370,7 @@
     "inspection": {
       "failedItems": "No se superó la comprobación: {{items}}",
       "advisory": {
-        "type3_fonts": "Se usan fuentes Type 3 ({{fonts}}), que revistas como IEEE y Elsevier rechazan.",
+        "type3_fonts": "Contiene fuentes Type 3, que revistas como IEEE y Elsevier rechazan.",
         "scripted_raster": "{{panels}} está incrustado como un único mapa de bits. Tiene script, por lo que puede volver a dibujarse como vectores."
       },
       "check": {
@@ -408,7 +408,7 @@
     "missingSourceNote": "No se encuentra una figura: {{name}}.",
     "changeLocationExport": "Exportar a otra carpeta",
     "lowerDpiExport": "Exportar a {{dpi}} dpi",
-    "redrawFontsExport": "Volver a dibujar con su script y exportar de nuevo",
+    "redrawFontsExport": "Redibujar y exportar",
     "toast": {
       "conflict": "La exportación está esperando a que decida qué hacer con los archivos del mismo nombre.",
       "failed": "No se pudo exportar. No se escribió ningún archivo.",

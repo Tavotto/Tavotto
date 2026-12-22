@@ -88,7 +88,7 @@
       "send_in_progress": "L’invio del messaggio precedente è ancora in corso."
     },
     "failure": {
-      "network": "Impossibile raggiungere il server. Controlla la connessione di rete e riprova.",
+      "network": "Impossibile raggiungere il server. Controlla la connessione di rete.",
       "timeout": "Il server non ha risposto in tempo. Riprova più tardi.",
       "tls": "Impossibile stabilire una connessione sicura con il server (verifica del certificato non riuscita). Controlla l’ora di sistema e il proxy di rete.",
       "bad_response": "Il servizio ha restituito una risposta inattesa. Riprova più tardi.",
@@ -325,8 +325,8 @@
     "pngHint": "Raster",
     "ppiLabel": "Risoluzione",
     "ppiSelectLabel": "Risoluzione raster",
-    "preflightFailed": "Impossibile eseguire la verifica pre-invio. Controlla la figura prima di esportarla.",
-    "preflightFailedKept": "Impossibile eseguire la verifica pre-invio. I risultati seguenti provengono da una verifica precedente e potrebbero non essere aggiornati.",
+    "preflightFailed": "Impossibile eseguire la verifica pre-invio.",
+    "preflightFailedKept": "Impossibile eseguire la verifica pre-invio. Sono mostrati i risultati precedenti.",
     "preflightCoverage": "Vengono verificati solo testo, linee e impaginazione riconosciuti; gli elementi non riconosciuti (come le immagini incorporate) non vengono controllati",
     "preflightOk": "Nessun problema rilevato rispetto a {{spec}}",
     "profileAria": "Profilo di pubblicazione",
@@ -370,7 +370,7 @@
     "inspection": {
       "failedItems": "Verifica non superata: {{items}}",
       "advisory": {
-        "type3_fonts": "Vengono usati font Type 3 ({{fonts}}), che riviste come IEEE ed Elsevier respingono.",
+        "type3_fonts": "Contiene font Type 3, che riviste come IEEE ed Elsevier respingono.",
         "scripted_raster": "{{panels}} è incorporata come un’unica bitmap. Poiché ha uno script, può essere ridisegnata in formato vettoriale."
       },
       "check": {
@@ -408,7 +408,7 @@
     "missingSourceNote": "Impossibile trovare una figura: {{name}}.",
     "changeLocationExport": "Esporta in un’altra cartella",
     "lowerDpiExport": "Esporta a {{dpi}} dpi",
-    "redrawFontsExport": "Ridisegna dallo script ed esporta di nuovo",
+    "redrawFontsExport": "Ridisegna ed esporta",
     "toast": {
       "conflict": "L’esportazione è in attesa della tua scelta sui file con lo stesso nome.",
       "failed": "Esportazione non riuscita. Non è stato scritto alcun file.",

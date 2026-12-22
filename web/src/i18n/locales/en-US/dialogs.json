@@ -88,7 +88,7 @@
       "send_in_progress": "The previous message is still being sent."
     },
     "failure": {
-      "network": "Can't reach the server. Check your network and try again.",
+      "network": "Can't reach the server. Check your network.",
       "timeout": "The server didn't answer in time. Try again later.",
       "tls": "The secure connection to the server couldn't be set up (certificate check failed). Check your system clock and network proxy.",
       "bad_response": "Received an unexpected response from the service. Please try again later.",
@@ -311,8 +311,8 @@
     "pngHint": "Raster",
     "ppiLabel": "Resolution",
     "ppiSelectLabel": "Raster resolution",
-    "preflightFailed": "Couldn’t run the pre-submission check. Verify before exporting.",
-    "preflightFailedKept": "Couldn’t run the pre-submission check. The findings below are from an earlier run and may be out of date.",
+    "preflightFailed": "Couldn’t run the pre-submission check.",
+    "preflightFailedKept": "Couldn’t run the pre-submission check. Showing the previous results.",
     "preflightCoverage": "Covers recognized text, lines and layout only; anything not recognized (such as embedded images) isn’t checked",
     "preflightOk": "No problems found against {{spec}}",
     "profileAria": "Publication profile",
@@ -356,7 +356,7 @@
     "inspection": {
       "failedItems": "Check failed: {{items}}",
       "advisory": {
-        "type3_fonts": "Uses Type 3 fonts ({{fonts}}), which journals such as IEEE and Elsevier send back.",
+        "type3_fonts": "Contains Type 3 fonts, which journals such as IEEE and Elsevier send back.",
         "scripted_raster": "{{panels}} is embedded as a whole bitmap. It has a script, so it can be redrawn as vectors."
       },
       "check": {
@@ -394,7 +394,7 @@
     "missingSourceNote": "One figure can’t be found: {{name}}.",
     "changeLocationExport": "Export to another folder",
     "lowerDpiExport": "Export at {{dpi}} dpi",
-    "redrawFontsExport": "Redraw with its script and export again",
+    "redrawFontsExport": "Redraw and export",
     "toast": {
       "conflict": "Export is waiting for you to decide what to do with same-name files.",
       "failed": "Export failed. No files were written.",

@@ -88,7 +88,7 @@
       "send_in_progress": "A mensagem anterior ainda está sendo enviada."
     },
     "failure": {
-      "network": "Não foi possível acessar o servidor. Verifique a conexão de rede e tente novamente.",
+      "network": "Não foi possível acessar o servidor. Verifique a conexão de rede.",
       "timeout": "O servidor não respondeu a tempo. Tente novamente mais tarde.",
       "tls": "Não foi possível estabelecer uma conexão segura com o servidor (falha na verificação do certificado). Verifique o relógio do sistema e o proxy de rede.",
       "bad_response": "O serviço enviou uma resposta inesperada. Tente novamente mais tarde.",
@@ -325,8 +325,8 @@
     "pngHint": "Bitmap",
     "ppiLabel": "Resolução",
     "ppiSelectLabel": "Resolução do bitmap",
-    "preflightFailed": "Não foi possível executar a verificação pré-submissão. Confira a figura antes de exportar.",
-    "preflightFailedKept": "Não foi possível executar a verificação pré-submissão. Os resultados abaixo são de uma verificação anterior e podem estar desatualizados.",
+    "preflightFailed": "Não foi possível executar a verificação pré-submissão.",
+    "preflightFailedKept": "Não foi possível executar a verificação pré-submissão. Exibindo os resultados anteriores.",
     "preflightCoverage": "Abrange apenas textos, linhas e layout reconhecidos; o que não for reconhecido (como imagens incorporadas) não é verificado",
     "preflightOk": "Nenhum problema encontrado com base em {{spec}}",
     "profileAria": "Perfil de publicação",
@@ -370,7 +370,7 @@
     "inspection": {
       "failedItems": "Verificação reprovada: {{items}}",
       "advisory": {
-        "type3_fonts": "Usa fontes Type 3 ({{fonts}}), que periódicos como IEEE e Elsevier devolvem.",
+        "type3_fonts": "Contém fontes Type 3, que periódicos como IEEE e Elsevier devolvem.",
         "scripted_raster": "{{panels}} está incorporada como um único bitmap. Como tem script, ela pode ser redesenhada como vetor."
       },
       "check": {
@@ -408,7 +408,7 @@
     "missingSourceNote": "Uma figura não foi encontrada: {{name}}.",
     "changeLocationExport": "Exportar para outra pasta",
     "lowerDpiExport": "Exportar a {{dpi}} dpi",
-    "redrawFontsExport": "Redesenhar com o script e exportar novamente",
+    "redrawFontsExport": "Redesenhar e exportar",
     "toast": {
       "conflict": "A exportação aguarda sua decisão sobre os arquivos com o mesmo nome.",
       "failed": "A exportação falhou. Nenhum arquivo foi gravado.",

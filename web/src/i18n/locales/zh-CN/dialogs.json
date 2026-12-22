@@ -88,7 +88,7 @@
       "send_in_progress": "上一封还在发送中。"
     },
     "failure": {
-      "network": "连不上服务器。请检查网络后再试。",
+      "network": "连不上服务器，请检查网络。",
       "timeout": "服务器没有及时回应。请稍后再试。",
       "tls": "和服务器的加密连接没建立起来（证书校验失败）。请检查系统时间与网络代理。",
       "bad_response": "收信服务响应异常，请稍后再试。",
@@ -297,8 +297,8 @@
     "pngHint": "位图",
     "ppiLabel": "分辨率",
     "ppiSelectLabel": "位图分辨率",
-    "preflightFailed": "无法完成投稿前检查。导出前请自行确认。",
-    "preflightFailedKept": "无法完成投稿前检查。下面的结论来自更早一次，可能已过时。",
+    "preflightFailed": "无法完成投稿前检查。",
+    "preflightFailedKept": "无法完成投稿前检查，以下为上一次的结果。",
     "preflightCoverage": "只查识别出的文字、线条与版面；图里没被识别的内容（如嵌入的图像）不在检查之内",
     "preflightOk": "按「{{spec}}」未发现问题",
     "profileAria": "出版规范",
@@ -342,7 +342,7 @@
     "inspection": {
       "failedItems": "核验未通过：{{items}}",
       "advisory": {
-        "type3_fonts": "使用了 Type 3 字体（{{fonts}}），IEEE、Elsevier 等期刊会退回。",
+        "type3_fonts": "含 Type 3 字体，IEEE、Elsevier 等期刊会退回。",
         "scripted_raster": "{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
       },
       "check": {
@@ -380,7 +380,7 @@
     "missingSourceNote": "有一张图找不到了：{{name}}。",
     "changeLocationExport": "换个位置导出",
     "lowerDpiExport": "改用 {{dpi}} dpi 导出",
-    "redrawFontsExport": "用脚本重画并重新导出",
+    "redrawFontsExport": "重画并导出",
     "toast": {
       "conflict": "导出停在这里，等你决定同名文件怎么处理。",
       "failed": "导出失败，没有写出文件。",

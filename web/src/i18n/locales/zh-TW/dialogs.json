@@ -88,7 +88,7 @@
       "send_in_progress": "上一封信件仍在傳送中。"
     },
     "failure": {
-      "network": "無法連接伺服器。請檢查網路連線後再試一次。",
+      "network": "無法連接伺服器，請檢查網路連線。",
       "timeout": "伺服器未及時回應。請稍後再試。",
       "tls": "無法與伺服器建立安全連線（憑證驗證失敗）。請檢查系統時間與網路代理伺服器設定。",
       "bad_response": "服務傳回非預期的回應。請稍後再試。",
@@ -297,8 +297,8 @@
     "pngHint": "點陣圖",
     "ppiLabel": "解析度",
     "ppiSelectLabel": "點陣圖解析度",
-    "preflightFailed": "無法執行投稿前檢查。匯出前請自行確認。",
-    "preflightFailedKept": "無法執行投稿前檢查。以下結果來自先前的檢查，可能已過時。",
+    "preflightFailed": "無法執行投稿前檢查。",
+    "preflightFailedKept": "無法執行投稿前檢查，以下為上一次的結果。",
     "preflightCoverage": "僅檢查可辨識的文字、線條與版面；無法辨識的內容（例如內嵌影像）不在檢查範圍內",
     "preflightOk": "依 {{spec}} 檢查，未發現問題",
     "profileAria": "出版規範",
@@ -342,7 +342,7 @@
     "inspection": {
       "failedItems": "未通過檢查：{{items}}",
       "advisory": {
-        "type3_fonts": "使用了 Type 3 字型（{{fonts}}），IEEE、Elsevier 等期刊會將其退回。",
+        "type3_fonts": "含 Type 3 字型，IEEE、Elsevier 等期刊會退回。",
         "scripted_raster": "{{panels}} 以整張點陣圖內嵌。由於它附有指令碼，可以重新繪製為向量圖。"
       },
       "check": {
@@ -380,7 +380,7 @@
     "missingSourceNote": "找不到一張圖：{{name}}。",
     "changeLocationExport": "匯出至其他資料夾",
     "lowerDpiExport": "以 {{dpi}} dpi 匯出",
-    "redrawFontsExport": "以指令碼重新繪製並再次匯出",
+    "redrawFontsExport": "重新繪製並匯出",
     "toast": {
       "conflict": "匯出已暫停，正在等候您決定如何處理同名檔案。",
       "failed": "無法匯出，未寫入任何檔案。",

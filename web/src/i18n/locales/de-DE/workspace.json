@@ -226,8 +226,7 @@
     "frameCornerUniformDetail": "Schriftgröße unverändert · für freies Seitenverhältnis {{alt}} gedrückt halten"
   },
   "unexpectedError": {
-    "text": "Bei Tavotto ist ein unerwartetes Problem aufgetreten",
-    "body": "Mit anonymisierten Diagnosedaten helfen Sie uns, die Ursache zu finden."
+    "text": "Bei Tavotto ist ein unerwartetes Problem aufgetreten"
   },
   "exitNotice": {
     "engine": {
@@ -591,7 +590,7 @@
     "allowMcpEditing": "MCP-Bearbeitung erlauben",
     "mcpEditingReady": "MCP kann diese R-Abbildung öffnen – für eine Stunde oder bis Sie zu R zurückkehren.",
     "mcpEditingFailed": "Die MCP-Bearbeitung konnte nicht aktiviert werden. Prüfen Sie, ob die R-Abbildung noch in Tavotto geöffnet ist.",
-    "assetConflict": "Diese Abbildungen gehören zu einer anderen laufenden Sitzung und wurden bei diesem Durchlauf nicht übernommen: {{stems}}",
+    "assetConflict": "{{stems}}: wird von einer anderen Sitzung verwendet und wurde nicht übernommen.",
     "cardAria": "Tavotto-Run-Sitzung: {{target}}",
     "detach": "Lösen",
     "resume": "Skript fortsetzen",

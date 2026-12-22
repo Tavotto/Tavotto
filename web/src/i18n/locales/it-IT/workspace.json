@@ -237,8 +237,7 @@
     "frameCornerUniformDetail": "dimensione del testo invariata · tieni premuto {{alt}} per proporzioni libere"
   },
   "unexpectedError": {
-    "text": "Tavotto ha riscontrato un problema imprevisto",
-    "body": "Inviando dati diagnostici anonimizzati ci aiuti a individuarne la causa."
+    "text": "Tavotto ha riscontrato un problema imprevisto"
   },
   "exitNotice": {
     "engine": {
@@ -613,7 +612,7 @@
     "allowMcpEditing": "Consenti modifica tramite MCP",
     "mcpEditingReady": "MCP può aprire questa figura R per un’ora o finché non torni a R.",
     "mcpEditingFailed": "Impossibile attivare la modifica tramite MCP. Verifica che la figura R sia ancora aperta in Tavotto.",
-    "assetConflict": "Queste figure sono associate a un’altra sessione in esecuzione, quindi questa esecuzione non le ha acquisite: {{stems}}",
+    "assetConflict": "{{stems}}: in uso in un’altra sessione, non acquisito.",
     "cardAria": "Sessione Tavotto Run: {{target}}",
     "detach": "Scollega",
     "resume": "Continua lo script",

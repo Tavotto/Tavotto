@@ -34,7 +34,6 @@
  * * 不出现内部标识：库名、gid、对象 id、绝对路径一个都不进这个界面（§五）。
  */
 import {
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -51,7 +50,6 @@ import {
   FileExclamationPoint,
   ImageOff,
   Info,
-  ChevronRight,
   RefreshCw,
   TriangleAlert,
   X,
@@ -1686,7 +1684,7 @@ export function ExportDialog() {
   }, [open]);
 
   /**
-   * 导出结果说用了 Type 3 字体（`type3_fonts` 留意，T-004）时的「用脚本重画并重新导出」（T-005 补充）：
+   * 导出结果说用了 Type 3 字体（`type3_fonts` 留意，T-004）时的「重画并导出」（T-005 补充）：
    * 导出前默认重画（ADR 0139 修订 2026-12-08，上面的 `pdfProblemPanels`）之后，这里只剩用户取消了勾选、
    * 照原文件导出的那些——一次可撤销的提交换成脚本重画（`redrawPdfOriginalsWithScript`），再走同一个入口重新导出。
    */
@@ -3765,7 +3763,7 @@ export function ResultBlock({
   /** 「改用 N dpi 导出」：把对话框分辨率设成 N 并重新导出 */
   onLowerDpi?: (dpi: number) => void;
   /**
-   * 「用脚本重画并重新导出」：结果里有 Type 3 留意、且这次导出里有能由脚本重画的 PDF 原件时才给。
+   * 「重画并导出」：结果里有 Type 3 留意、且这次导出里有能由脚本重画的 PDF 原件时才给。
    * 画在那条留意下面；点了 = 画布上落一次可撤销的重画，再重新导出
    */
   onRedrawFonts?: () => void;
@@ -4090,7 +4088,9 @@ function OutputRow({
           })
         : "";
   const sizeText = typeof out.bytes === "number" && out.bytes > 0 ? formatOutputBytes(out.bytes) : "";
-  const meta = [dims, sizeText].filter(Boolean).join(" · ");
+  // 尺寸在对话框里已经写着，这里只列体积；悬停仍给全
+  const meta = sizeText || dims;
+  const metaTitle = [dims, sizeText].filter(Boolean).join(" · ");
   return (
     <div
       data-export-output-row={out.format}
@@ -4128,7 +4128,7 @@ function OutputRow({
           </a>
         )}
         {meta && (
-          <span data-export-output-meta className="ml-auto shrink-0 text-xs tabular-nums text-ink-3">
+          <span data-export-output-meta title={metaTitle} className="ml-auto shrink-0 text-xs tabular-nums text-ink-3">
             {meta}
           </span>
         )}
@@ -4194,10 +4194,10 @@ function InspectionLine({
       )}
       {/* 留意（不是失败）：投稿时可能被退，或者有更好的做法——说清楚是哪几个字体 / 哪几张图 */}
       {advisories.map((a) => (
-        <Fragment key={a.code}>
-          <p data-inspection-advisory={a.code} className="text-sm text-ink-2">
+        <div key={a.code} className="flex items-baseline gap-3 text-sm">
+          {/* 字体名收进悬停：一句话只说「会怎样」 */}
+          <p data-inspection-advisory={a.code} className="min-w-0 flex-1 text-ink-2" title={(a.fonts ?? []).join("、") || undefined}>
             {ex(`inspection.advisory.${a.code}`, {
-              fonts: (a.fonts ?? []).join("、"),
               panels: (a.panels ?? []).map((id) => id.split(/[\\/]/).pop() || id).join("、"),
             })}
           </p>
@@ -4207,13 +4207,12 @@ function InspectionLine({
               type="button"
               data-export-redraw-fonts
               onClick={onRedrawFonts}
-              className="-mx-2.5 mt-1 flex h-7 items-center justify-between rounded-md bg-surface-hover px-2.5 text-sm font-medium text-ink outline-none hover:bg-surface-active focus-visible:focus-ring"
+              className="shrink-0 rounded-sm font-medium text-ink underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
             >
               {ex("redrawFontsExport")}
-              <ChevronRight size={ICON_SIZE.xs} className="text-ink-3" aria-hidden />
             </button>
           )}
-        </Fragment>
+        </div>
       ))}
     </>
   );

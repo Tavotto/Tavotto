@@ -214,7 +214,8 @@ export function FeedbackCorner() {
 
   const title = (p: Prompt | null) =>
     p ? t(p.slot === 'unexpected' ? 'unexpectedError.text' : 'exitNotice.previous.text') : ''
-  const body = (p: Prompt) => t(p.slot === 'unexpected' ? 'unexpectedError.body' : 'exitNotice.previous.body')
+  // 意外状况：标题 + 「发送问题反馈」已经说完了，不再添一句
+  const body = (p: Prompt) => (p.slot === 'unexpected' ? null : t('exitNotice.previous.body'))
 
   return (
     <div
@@ -245,7 +246,7 @@ export function FeedbackCorner() {
           </IconSlot>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="text-sm font-medium text-ink">{title(shown)}</p>
-            <p className="text-sm leading-5 text-ink-2">{body(shown)}</p>
+            {body(shown) && <p className="text-sm leading-5 text-ink-2">{body(shown)}</p>}
             <div className="mt-2 flex">
               <Button variant="primary" size="sm" onClick={openSend} data-feedback-corner-send>
                 {t('settings.diagnostics.send.cardButton', { ns: 'dialogs' })}

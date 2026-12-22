@@ -2020,7 +2020,8 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     const lines = [...document.body.querySelectorAll<HTMLElement>('[data-inspection-advisory]')]
     // 不认识的码不画（老前端 + 新服务端）
     expect(lines.map((l) => l.dataset.inspectionAdvisory)).toEqual(['type3_fonts', 'scripted_raster'])
-    expect(lines[0].textContent).toContain('Type 3 字体（DejaVuSans）')
+    expect(lines[0].textContent).toContain('Type 3 字体')
+    expect(lines[0].title).toBe('DejaVuSans')
     expect(lines[1].textContent).toContain('plot.png 是整张位图嵌进来的')
     expect(lines[1].className).not.toMatch(/text-(danger|warn)/)
     // 留意不是失败：没有红色的核验未通过
@@ -2116,7 +2117,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       await openResultDetail()
       await until(() => redrawButton() !== null)
       const btn = redrawButton()
-      expect(btn?.textContent).toBe('用脚本重画并重新导出')
+      expect(btn?.textContent).toBe('重画并导出')
       // 紧跟在 Type 3 那一句下面
       expect(btn?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
       expect(exportBodies).toHaveLength(1)
@@ -3422,7 +3423,7 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     await act(async () => {
       useValidationStore.setState({ failed: true })
     })
-    expect(text()).toContain('来自更早一次')
+    expect(text()).toContain('以下为上一次的结果')
     useUiStore.getState().setProblemFilter(['warn'])
     await click(button('在问题面板中查看')!)
     expect(useUiStore.getState().leftTab).toBe('problems')
@@ -5416,7 +5417,9 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
     expect(document.body.querySelector('[data-export-output-row]')?.textContent).toContain('.pdf')
-    expect(document.body.querySelector('[data-export-output-meta]')?.textContent).toContain('80 × 60 mm · 1.2 KB')
+    const meta = document.body.querySelector<HTMLElement>('[data-export-output-meta]')
+    expect(meta?.textContent).toMatch(/^1\.2\sKB$/)
+    expect(meta?.title).toMatch(/^80 × 60\smm · 1\.2\sKB$/)
     expect(document.body.querySelector('[data-export-result] [data-notice-copy]')).toBeNull()
   })
 })

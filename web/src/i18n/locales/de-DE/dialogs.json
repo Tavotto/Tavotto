@@ -88,7 +88,7 @@
       "send_in_progress": "Die vorherige Nachricht wird noch gesendet."
     },
     "failure": {
-      "network": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut.",
+      "network": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung.",
       "timeout": "Der Server hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.",
       "tls": "Die sichere Verbindung zum Server konnte nicht hergestellt werden (Zertifikatsprüfung fehlgeschlagen). Prüfen Sie die Systemzeit und den Netzwerk-Proxy.",
       "bad_response": "Der Dienst hat unerwartet geantwortet. Bitte versuchen Sie es später erneut.",
@@ -311,8 +311,8 @@
     "pngHint": "Rastergrafik",
     "ppiLabel": "Auflösung",
     "ppiSelectLabel": "Rasterauflösung",
-    "preflightFailed": "Die Einreichungsprüfung konnte nicht ausgeführt werden. Prüfen Sie die Abbildung vor dem Export selbst.",
-    "preflightFailedKept": "Die Einreichungsprüfung konnte nicht ausgeführt werden. Die Ergebnisse unten stammen aus einer früheren Prüfung und sind möglicherweise veraltet.",
+    "preflightFailed": "Die Einreichungsprüfung konnte nicht ausgeführt werden.",
+    "preflightFailedKept": "Die Einreichungsprüfung konnte nicht ausgeführt werden. Angezeigt werden die vorherigen Ergebnisse.",
     "preflightCoverage": "Geprüft werden nur erkannter Text, Linien und Layout; nicht Erkanntes (etwa eingebettete Bilder) wird nicht geprüft",
     "preflightOk": "Keine Abweichungen von {{spec}} gefunden",
     "profileAria": "Publikationsvorgaben",
@@ -356,7 +356,7 @@
     "inspection": {
       "failedItems": "Prüfung nicht bestanden: {{items}}",
       "advisory": {
-        "type3_fonts": "Verwendet Type-3-Schriften ({{fonts}}), die Journals wie IEEE und Elsevier zurückweisen.",
+        "type3_fonts": "Enthält Type-3-Schriften, die Journals wie IEEE und Elsevier zurückweisen.",
         "scripted_raster": "{{panels}} ist als vollständige Rastergrafik eingebettet. Da ein Skript vorhanden ist, kann die Abbildung als Vektorgrafik neu gezeichnet werden."
       },
       "check": {
@@ -394,7 +394,7 @@
     "missingSourceNote": "Eine Abbildung wurde nicht gefunden: {{name}}.",
     "changeLocationExport": "In anderen Ordner exportieren",
     "lowerDpiExport": "Mit {{dpi}} dpi exportieren",
-    "redrawFontsExport": "Mit Skript neu zeichnen und erneut exportieren",
+    "redrawFontsExport": "Neu zeichnen und exportieren",
     "toast": {
       "conflict": "Der Export wartet auf Ihre Entscheidung zu gleichnamigen Dateien.",
       "failed": "Export fehlgeschlagen. Es wurden keine Dateien geschrieben.",

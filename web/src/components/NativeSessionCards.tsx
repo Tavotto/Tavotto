@@ -234,7 +234,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
               <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
               <RFixButton session={session} failure={rFailure} />
             </div>
-          ) : (
+          ) : error && !collapsed && stateLine(session) === ns('state.failed') ? null : ( // 下面有具体原因时不再重复一句通用的「会话失败」
             <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
               {stateLine(session)}
             </p>
