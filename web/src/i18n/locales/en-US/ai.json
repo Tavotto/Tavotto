@@ -1176,7 +1176,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",
-      "sketch": { "linear": "Linear", "log": "Log", "data": "Raw data" }
+      "sketch": { "linear": "Linear", "log": "Log", "data": "Raw data" },
+      "vision": {
+        "normal": "Typical vision",
+        "deutan": "Deuteranomaly",
+        "protan": "Protanomaly",
+        "gray": "Grayscale print",
+        "pair": "{{a}} and {{b}}",
+        "sep": "; ",
+        "hint": "Hard to tell apart: {{pairs}}"
+      },
+      "fit": {
+        "now": "Now",
+        "single": "Single",
+        "double": "Double",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Now {{pt}} pt",
+        "shrunk": "At {{col}} column: {{pt}} pt",
+        "grown": "At {{col}} column: {{pt}} pt",
+        "limit": "Minimum {{pt}} pt",
+        "source": "Sample text is shown at approximate on-screen size; column widths come from the current publication standard.",
+        "sourceJournal": "Sample text is shown at approximate on-screen size; column widths come from {{name}}."
+      },
+      "journals": {
+        "unset": "Not specified",
+        "source": "From the Tavotto journal standards library.",
+        "rows": {
+          "single_mm": "Single column",
+          "double_mm": "Double column",
+          "min_font_pt": "Minimum font size",
+          "fonts": "Fonts",
+          "min_dpi": "Raster resolution"
+        }
+      }
     },
     "sourceDiffers": { "title": "Figure file differs from script output", "titleHint": "The saved figure file does not match what the script currently generates", "file": "Figure file", "script": "Script output", "useScript": "Edit from script output", "useScriptShare": "Send script output", "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again", "recheck": "I’ve run the script — check again", "recheckTitle": "Run the script again to update the figure file, then compare" },
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },

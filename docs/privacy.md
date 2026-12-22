@@ -361,7 +361,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
-* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.
+* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included. Since consent version 9 this also covers three more features: revising a change plan from annotations, mechanism diagrams, and external review links created with the Pro allowance. Annotations, links and review comments are never included.
 * **Script run result record (consent version 8).** Results of script runs you start: how many times the run executed, whether it switched to run as-is, whether you were asked, which kind of file operation the safe run blocked (saving a figure, writing, deleting, renaming, probing a path or listing a folder), a reason code, and a duration range. Counts and category codes only; never file names, paths, scripts or data.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
@@ -388,6 +388,9 @@ explicitly opts in**, either in the one-time first-run prompt or under
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **Consent version 8 (2026-12-14).** One item was added: the script run result record above (the `script_run_result` event).
   Consent given for version 7 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 9 (2026-12-22).** One item was widened: the Pro feature result record above now covers three more features (the same `pro_feature_result` event, no new fields).
+  Consent given for version 8 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved

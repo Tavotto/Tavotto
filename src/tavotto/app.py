@@ -198,6 +198,7 @@ from .engine import (
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
+    prousage as engine_prousage,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -11433,6 +11434,12 @@ def _review_project() -> str:
     return str(getattr(ctx, "id", "") or "") if ctx is not None else ""
 
 
+def _review_project_root() -> str:
+    """发起时所在项目的目录：只给匿名统计认引导副本用（`prousage`），不出本机。"""
+    ctx = _request_ctx()
+    return str(ctx.path) if ctx is not None else ""
+
+
 def _review_body() -> dict:
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
@@ -11488,7 +11495,10 @@ def api_review_share():
     try:
         return _review_json(
             engine_reviewshare.start_share(
-                _review_body(), scope=_review_scope(), project=_review_project()
+                _review_body(),
+                scope=_review_scope(),
+                project=_review_project(),
+                project_root=_review_project_root(),
             )
         )
     except engine_reviewshare.ReviewError as exc:
@@ -17123,6 +17133,8 @@ def api_change_plans_revise(plan_id: str):
         )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
+    if created and not resume:  # 「继续完成」不是付费功能，不算一次批注重改
+        task.on_finish = engine_prousage.task_recorder("change_plan_revise", ctx.path)
     if created and script_plan:
         comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
@@ -19480,6 +19492,15 @@ def _vector_edit_thread(
                 )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
+                if result.get("ok") and engine_prousage.has_paid_mechanism(
+                    ops, engine_mechanism.PAID_KINDS
+                ):
+                    engine_prousage.note(
+                        "mechanism_diagram",
+                        ok=True,
+                        seconds=time.time() - task.created,
+                        project=ctx.path,
+                    )
     except engine_changeplan.PlanFailure as exc:
         code, detail = exc.code, exc.detail
         LOG.info("矢量编辑方案没有生成: %s %s", exc.code, exc.detail)
@@ -20270,7 +20291,7 @@ class FileLockedError(RuntimeError):
     ):
         self.rolled_back = list(rolled_back or [])
         self.rollback_failed = list(rollback_failed or [])
-        #: 替换之后又被外部改过、因此没有回滚的目标（保留的是外部版本）
+        #: 替换之后又被外部改过、或读不出身份，因此没有回滚的目标（保留现状）
         self.kept_external = list(kept_external or [])
         tail = ""
         if self.rolled_back and not self.rollback_failed:
@@ -20278,7 +20299,7 @@ class FileLockedError(RuntimeError):
         elif self.rollback_failed:
             tail = f"（{'、'.join(self.rollback_failed)} 回滚失败，仍是新内容）"
         if self.kept_external:
-            tail += f"（{'、'.join(self.kept_external)} 在替换之后又被外部修改，已保留外部版本、未回滚）"
+            tail += f"（{'、'.join(self.kept_external)} 在替换之后被外部修改或无法核验，已保留现状、未回滚）"
         super().__init__(f"{name} 正被其它程序占用，无法覆盖：{detail}{tail}")
         self.name = name
         #: 仍处于「已被换掉」状态的文件（回滚成功后为空）
@@ -20705,21 +20726,28 @@ def _hot_manifest(worker, stem: str, patches: list) -> dict | None:
 def _rollback(
     done: list[Path],
     backup_dir: Path,
-    published: dict[Path, tuple[int, int, str] | None] | None = None,
+    published: dict[Path, tuple[int, int, str] | None],
 ) -> tuple[list[str], list[str], list[str]]:
-    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 外部改过未回滚) 三份文件名。
+    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 保留未回滚) 三份文件名。
 
     恢复前先核目标仍是**我们发布的那一版**（`published` 里记的 `(mtime_ns, size, sha1)`，
     与 `_source_fingerprint` 同一判据）：替换之后又被外部改过的目标，备份是更早的原件，
     盖上去就吞掉外部那份新改动——保留外部版本、不回滚、如实报告（Codex #1697 P1）。
+    发布身份与当前身份**都已知且相等**才许恢复：读不出来是「不知道」，两个不知道不算相等。
     """
     rolled, failed, kept = [], [], []
     for target in done:
-        if published is not None and target in published:
-            if _source_fingerprint([target])[target] != published[target]:
-                LOG.warning("写回回滚跳过: %s 在替换之后被外部修改，保留外部版本", target.name)
-                kept.append(target.name)
-                continue
+        ours = published.get(target)
+        now = _source_fingerprint([target])[target]
+        if ours is None or now is None or now != ours:
+            LOG.warning(
+                "写回回滚跳过: %s %s，保留现状（备份在 %s）",
+                target.name,
+                "无法核验" if ours is None or now is None else "在替换之后被外部修改",
+                backup_dir,
+            )
+            kept.append(target.name)
+            continue
         try:
             shutil.copy2(backup_dir / target.name, target)
             rolled.append(target.name)
@@ -20981,7 +21009,7 @@ def _write_source_files(
     done: list[Path] = []
     published: dict[
         Path, tuple[int, int, str] | None
-    ] = {}  # 各目标发布的那一版的身份（暂存文件替换前）
+    ] = {}  # 各目标发布的那一版的身份（取自 `sealed`）
     try:
         with remap_guard:
             if figure_origin_session is not None:
@@ -20992,6 +21020,13 @@ def _write_source_files(
             except (SourceChangedError, WriteBackPersistError):
                 _discard_updating(tmps)
                 raise
+            # 发布身份在**第一次替换之前**对全部暂存文件一次封存（rename 保留 mtime / size）。替换之后再量
+            # 目标，中间若有外部写入，记下的就是外部那一版，回滚会拿备份盖掉它（Codex #1697 P1）；
+            # 有一份读不出来就整件事不做——发布了一个说不清身份的文件，之后既不能回滚也不能认领
+            sealed = _source_fingerprint([tmp for _target, tmp in tmps])
+            if unknown := [target.name for target, tmp in tmps if sealed[tmp] is None]:
+                _discard_updating(tmps)
+                raise WriteBackPersistError(f"无法核验待写入的文件: {'、'.join(unknown)}")
             backup_dir = _backup_targets(tmps, project_backup_dir(), stem)
             for i, (target, tmp) in enumerate(tmps):
                 # 备份之后、每次替换之前再核尚未替换的目标：备份必须就是将被覆盖的那一版；
@@ -21017,9 +21052,6 @@ def _write_source_files(
                         ) from exc
                     exc.kept_external = kept
                     raise
-                # 发布身份取自 replace **之前**的暂存文件：rename 保留 mtime / size，而 replace 之后再 stat
-                # 目标，中间若有外部写入，记下的就是外部那一版，回滚核对会放行、拿备份盖掉它（Codex #1697 P1）
-                staged = _source_fingerprint([tmp])[tmp]
                 try:
                     tmp.replace(target)
                 except OSError as exc:
@@ -21030,7 +21062,7 @@ def _write_source_files(
                         target.name, str(exc), failed + kept, rolled, failed, kept
                     ) from exc
                 done.append(target)
-                published[target] = staged
+                published[target] = sealed[tmp]
                 updated.append(target.name)
     except (
         engine_inputremap.RemapChanged,
@@ -21154,8 +21186,8 @@ def _write_back_error_response(exc):
         if exc.kept_external:
             body["error"] = (
                 f"{exc.name} 已被外部修改（本工具之外），写回已取消。"
-                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过，"
-                "已保留外部那一版、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
+                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过或无法核验，"
+                "已保留现状、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
             )
             body["kept_external"] = exc.kept_external
         return jsonify(body), 409

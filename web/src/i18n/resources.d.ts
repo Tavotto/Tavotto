@@ -4,6 +4,29 @@ export default interface Resources {
     "changePlan": {
       "answer": {
         "confirm": "确定",
+        "fit": {
+          "double": "双栏",
+          "grown": "放大到{{col}} {{pt}} pt",
+          "limit": "规范最小 {{pt}} pt",
+          "now": "现在",
+          "nowPt": "现在 {{pt}} pt",
+          "sample": "Aa 0.5 1.0",
+          "shrunk": "缩到{{col}} {{pt}} pt",
+          "single": "单栏",
+          "source": "样字按屏幕近似大小显示；栏宽取自当前出版规范。",
+          "sourceJournal": "样字按屏幕近似大小显示；栏宽取自 {{name}}。"
+        },
+        "journals": {
+          "rows": {
+            "double_mm": "双栏宽",
+            "fonts": "字体",
+            "min_dpi": "位图分辨率",
+            "min_font_pt": "最小字号",
+            "single_mm": "单栏宽"
+          },
+          "source": "取自 Tavotto 期刊规范库。",
+          "unset": "未规定"
+        },
         "recommended": "推荐",
         "sketch": {
           "data": "原始数据",
@@ -14,7 +37,16 @@ export default interface Resources {
         "tuneSample": "字",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
-        "usePalette": "把配色换成 {{name}}（{{colors}}）"
+        "usePalette": "把配色换成 {{name}}（{{colors}}）",
+        "vision": {
+          "deutan": "绿色弱",
+          "gray": "黑白打印",
+          "hint": "{{pairs}}几乎分不开",
+          "normal": "正常视觉",
+          "pair": "「{{a}}」与「{{b}}」",
+          "protan": "红色弱",
+          "sep": "、"
+        }
       },
       "batch": {
         "applyAll": "全部应用",
@@ -3084,10 +3116,16 @@ export default interface Resources {
       "title": "{{pro}}",
       "usage": {
         "agentBar": "{{name}} 本期已用",
+        "daily": "每日补充 · 可累积",
+        "dayFull": "已达今日上限 · {{time}} 恢复",
         "expired": "续费后恢复",
+        "front": "一次性发放前 {{days}} 天额度，{{date}}起逐日补充",
         "nearEnd": "快用完了，用完后会改用你自己的连接",
+        "nearEndWhen": "即将用完 · {{when}}",
+        "refill": "{{date}}起补充额度",
         "title": "用量",
         "unknown": "用量暂不可用",
+        "until": "可用至{{date}}",
         "used": "已用 {{pct}}%"
       }
     },
@@ -4935,7 +4973,7 @@ export default interface Resources {
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
       "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
-      "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
+      "reconsentDeltaOne": "比上次多了一项：记录批注重改、机理图与外部审阅这三项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
       "sendsOutcome": "投稿前检查和导出的结果",
@@ -6316,6 +6354,8 @@ export default interface Resources {
       "cursorClose": "结束逐项处理",
       "cursorDone_other": "已处理，还剩 {{count}} 项",
       "cursorLabel": "逐项处理",
+      "domainScience": "科学表达",
+      "domainSpec": "图片规范",
       "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
       "failedHint": "这次没能查完，稍后再试。",
       "failedKeptHint": "这次没能查完，下面是上次的结果，可能已经过时。",
@@ -6807,6 +6847,17 @@ export default interface Resources {
       "details": "详情",
       "size": "{{w}} × {{h}} mm",
       "title": "本排版"
+    },
+    "editList": {
+      "changed": "已调整",
+      "copy": "复制的文字",
+      "empty": "这张图还没有修改",
+      "gone": "图中已找不到的元素",
+      "load": "渲染并查看",
+      "more": "{{names}} 等 {{total}} 项",
+      "needRender": "渲染这张图后，即可查看各项修改",
+      "other": "图中元素",
+      "pick": "请先选中一张图"
     },
     "element": {
       "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
@@ -7945,6 +7996,11 @@ export default interface Resources {
       "xTicks": "X 刻度",
       "yTicks": "Y 刻度",
       "zTicks": "Z 刻度"
+    },
+    "timelineView": {
+      "edits": "修改",
+      "label": "时间线视图",
+      "versions": "版本"
     },
     "transform": {
       "lockRatio": "锁定宽高比",
