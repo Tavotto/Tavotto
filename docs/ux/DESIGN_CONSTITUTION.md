@@ -283,6 +283,10 @@ Tailwind 自带的 150ms——`foundation.test` 抓 `duration-150` 字面量，�
 （载入已激活、刷新、续费都不放），`prefers-reduced-motion` 下不模糊、不抖、不滑、不出粒子、状态直接换。关键帧与超出 token 的
 三个时长（抖动 420ms、光标闪烁 1.06s、礼花 950ms）只在 `license/codeCapsule.css` / `burst.ts`，别处不许照抄。
 
+**对比玻璃板入场是登记豁免**（维护者 2026-12-22 批）：修改方案弹窗的「滑动」对比打开时，玻璃板从图的右边滑到中间，一次，
+`SLAB_IN_MS` 520ms（`changePlan/GlassCompare`，经 `lib/motion.tween`）。它演示的是「这块板可以拖」，所以走满半张图。前提：用户一碰
+把手就停在用户的位置；新版刚出来（已有旧图淡出）时不播；`prefers-reduced-motion` 下直接落在中间。别处不许照抄这个时长。
+
 **跟随选中项滑动的指示物用 `--ease-snap`**（2026-10-15）：Segmented 的 thumb 与 Tabs 的下划线 = `duration-base ease-snap`，
 `cubic-bezier(0.32, 0.72, 0, 1)`，不过冲、终点 y = 1；JS 侧同一份是 `lib/motion.ts` 的 `EASE_SNAP`（`motion.test` 逐字节看护）。
 
@@ -791,6 +795,12 @@ UI 正文 14 / 控件字最小 12、台阶 2px；强调至少高一档且配深�
   元素自己身上（外层做 opacity / transform / filter 时背景模糊取不到画布）；不支持背景模糊或系统开了「减少透明度」时回到
   surface 实底。不做折射：维护者 2026-12-14 看过真页面演示后决定不做（中间透明处背后的图会搅乱浮条上的字；
   SVG 位移滤镜进 backdrop-filter 在 WKWebView 不成立，两端做不一致）。
+- **对比舞台玻璃**（维护者 2026-12-22 看过原型后批，ADR 0206 修订）：修改方案弹窗里，「滑动」是一块与图等大的玻璃板盖在图上（板下 =
+  修改后），「切换」是与图等大的磨砂蒙版、只在改动处开清晰的窗。这里**做折射**，与上一条「不做折射」不冲突：上一条否的是浮条
+  （背后的图搅乱条上的字、且 WKWebView 不画 backdrop 位移滤镜）；这里玻璃上没有字，两张图是我们自己的，按像素取样
+  （`lib/glassLens`），两端逐像素一致。**数据保真是硬线**：只有边缘一圈弯，中间逐像素原样、不加底色与光泽；位移不折返，同一个刻度或
+  数据点不会被映出第二份；开窗不把旁边的字切成两半。改动占图面六成以上不蒙。玻璃压在纸上，两套主题同值，颜色只用 `paper` / `paper-ink`。
+  画不了（无画布、减少透明度）时退回分隔线与细框。样式只在 `changePlan/glassCompare.css`。
 - **真的是一张卡的东西才有抬升**：`--shadow-card` = 1px 环 4% + 0 2px 8px 4%（Codex 浅色抬升的前两层），比 `shadow-pop` 低一档（卡在面上，
   不是浮在面上）。给谁：素材卡（`left/AssetBrowser` 的 cardClass：hover `ring-1 ring-border`、选中
   `ring-border-strong` + 名字加粗，环走 ring 不走 border，三种状态卡片尺寸不变）、改图助手的**一轮对话**
