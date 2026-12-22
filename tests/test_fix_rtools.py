@@ -838,6 +838,27 @@ def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkey
     assert ctx.r_runtime["rscript"] == first and "changed" not in ctx.r_runtime
 
 
+def test_set_r_runtime_without_file_locks_works_on_desktop_and_refuses_in_the_plugin(
+    tmp_path, monkeypatch
+):
+    from tavotto.engine import layoutsession, rruntime
+
+    def unavailable(path, deadline):
+        raise layoutsession.SessionStateUnavailable("no file locks here")
+
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
+    monkeypatch.setattr(layoutsession, "acquire_file_lock", unavailable)
+    other = _other_rscript(tmp_path)
+    ctx.host = True
+    refused = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other})
+    assert refused.code == "settings_unwritable"
+    assert rruntime.remembered(ctx.project_root, "plot.R") is None
+    ctx.host = False
+    result = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other})
+    assert not result.is_error, result.content
+    assert rruntime.remembered(ctx.project_root, "plot.R") == {"rscript": other}
+
+
 def test_set_r_runtime_remembers_the_stable_link_not_the_cellar_path(tmp_path, monkeypatch):
     from tavotto.engine import rruntime
 

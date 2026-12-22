@@ -620,7 +620,10 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
             "snapshot_failed", "Could not save a snapshot to roll back to, so nothing was changed."
         )
     try:
-        rruntime.remember(ctx.project_root, script, rscript, library, expected=seen)
+        # 只有插件严格写（跨进程锁 + 核对旧值）；桌面照旧记，文件锁不可用的磁盘上不因此失败
+        rruntime.remember(
+            ctx.project_root, script, rscript, library, expected=seen if ctx.host else rruntime.ANY
+        )
     except rruntime.Changed as exc:
         runtime["seen"] = exc.current
         return err(

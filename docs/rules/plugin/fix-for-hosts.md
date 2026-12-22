@@ -50,5 +50,5 @@ order: 56
   报告写 `no_failure_report`。`run_r_selftest` 起一个 `--vanilla` 探针进程（不跑用户脚本；超时只结束它自己那一组进程），不用确认；
   `set_r_runtime` 两步确认，只改 Tavotto 设置，回话写明要在桌面重新「用 R 运行」才生效。
 - **`config.json` 跨进程写**：桌面与 MCP 进程共用一份。`config._LOCK` = 线程锁 + `config.lock` 文件锁，所有写路径都经它；
-  `update_project_settings(exclusive=True)`（记住的 R）另外要求真拿到文件锁、落盘前文件字节没变，否则一个字节不写；
-  `rruntime.remember(expected=…)` 在锁里核对旧值。看护 `tests/test_rruntime_concurrency.py`。
+  读不拿文件锁（原子替换）。插件记 R（`rruntime.remember(expected=…)`）是严格写：真拿到文件锁、锁里核对旧值、落盘前
+  文件字节没变，否则一个字节不写；桌面不给 `expected`，不支持文件锁的磁盘上照旧记得住。看护 `tests/test_rruntime_concurrency.py`。

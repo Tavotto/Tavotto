@@ -67,8 +67,10 @@ def remember(
     *,
     expected: object = ANY,
 ) -> None:
-    """记下这个脚本的一对。整张表的读-改-写在跨进程锁里完成（桌面与插件各是一个进程）；
-    给了 `expected`（调用方看到的旧值，None = 没记过）而盘上已经不是它 → `Changed`。"""
+    """记下这个脚本的一对。整张表的读-改-写在配置锁里完成（桌面与插件各是一个进程）。
+
+    给了 `expected`（插件：调用方看到的旧值，None = 没记过）= 严格写：盘上已经不是它 → `Changed`，拿不到跨进程锁或
+    落盘前文件被改过 → 不写（`config.ConfigBusy` / `ConfigChanged`）。桌面不给：配置目录在不支持文件锁的磁盘上时照样记得住。"""
 
     def change(settings: dict) -> dict:
         table = _clean(settings.get(SETTINGS_KEY))
@@ -81,4 +83,4 @@ def remember(
             table.pop(next(iter(table)))
         return {SETTINGS_KEY: table}
 
-    config.update_project_settings(str(Path(project_root)), change, exclusive=True)
+    config.update_project_settings(str(Path(project_root)), change, exclusive=expected is not ANY)

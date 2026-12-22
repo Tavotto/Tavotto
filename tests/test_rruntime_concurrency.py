@@ -73,18 +73,66 @@ def test_exclusive_write_refuses_when_an_unlocked_writer_changed_the_file(tmp_pa
     assert json.loads(config.config_path().read_text(encoding="utf-8")) == theirs
 
 
-def test_exclusive_write_refuses_without_the_cross_process_lock(tmp_path, monkeypatch):
+def test_without_file_locks_the_desktop_still_remembers_and_the_plugin_refuses(
+    tmp_path, monkeypatch
+):
+    """配置目录在不支持文件锁的磁盘上：桌面（不给 `expected`）照旧记得住，插件（严格写）一个字节不写。"""
     from tavotto.engine import layoutsession
 
     def unavailable(path, deadline):
         raise layoutsession.SessionStateUnavailable("no file locks here")
 
     monkeypatch.setattr(layoutsession, "acquire_file_lock", unavailable)
+    project = tmp_path / "proj"
     with pytest.raises(config.ConfigBusy):
-        rruntime.remember(tmp_path / "proj", "a.R", "/x/Rscript", None)
+        rruntime.remember(project, "a.R", "/plugin/Rscript", None, expected=None)
     assert not config.config_path().exists()
-    config.set_project_settings(str(tmp_path / "proj"), {"k": 1})  # 普通写照旧可用
-    assert config.project_settings(str(tmp_path / "proj")) == {"k": 1}
+    rruntime.remember(project, "a.R", "/desktop/Rscript", None)
+    assert rruntime.remembered(project, "a.R") == {"rscript": "/desktop/Rscript"}
+
+
+HOLDER = """
+import sys, time
+from tavotto.engine import config, layoutsession
+path = config.config_dir().resolve() / config.LOCK_FILENAME
+fd = layoutsession.acquire_file_lock(path, time.monotonic() + 30)
+print("held", flush=True)
+sys.stdin.readline()
+layoutsession.release_file_lock(fd)
+"""
+
+
+def test_reads_do_not_wait_for_a_lock_held_by_another_process(tmp_path):
+    """读不拿跨进程锁（`config.json` 是原子替换）：别的进程占着锁时，桌面的每次请求不能跟着等。"""
+    from tavotto.engine import layoutsession
+
+    project = str(tmp_path / "proj")
+    config.set_project_settings(project, {"k": 1})
+    config.touch_recent(project)
+    env = {**os.environ, "PYTHONPATH": str(SRC)}
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLDER],
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        started = time.monotonic()
+        assert config.project_settings(project) == {"k": 1}
+        assert config.last_project() == project
+        config.recent_projects()
+        config.pinned_projects()
+        config.view_scope(project)
+        config.worker_python()
+        config.ai_settings()
+        config.ai_agent_settings()
+        rruntime.remembered(project, "a.R")
+        assert time.monotonic() - started < layoutsession.LOCK_TIMEOUT_S / 2
+        assert holder.poll() is None  # 读的整个过程里锁确实被占着
+    finally:
+        holder.communicate("\n", timeout=30)
 
 
 def test_remember_refuses_to_replace_a_value_the_caller_has_not_seen(tmp_path):
