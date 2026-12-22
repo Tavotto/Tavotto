@@ -32,7 +32,7 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
@@ -261,13 +261,14 @@ function SaveOriginCopyItem() {
       const cause = failed?.cause ?? err
       const refreshed = originSourceLayoutEdit(cause, owner.fileId, owner.chart)
       const metricChart = originLegendMetricEdit(cause, owner.chart)
+      const spatial = originSpatialLayoutEdit(cause, owner.chart)
       const sectorLabels = originSectorLabelsEdit(cause, owner.chart)
       const sectorSizes = originSectorSizeEdits(cause)
-      const chart = refreshed?.chart ?? metricChart ?? sectorLabels ?? originAxesLayoutEdit(cause, owner.chart)
+      const chart = refreshed?.chart ?? spatial?.chart ?? metricChart ?? sectorLabels ?? originAxesLayoutEdit(cause, owner.chart)
       const legend = originLegendLayoutEdits(cause)
       const captions = originLayerCaptionEdits(cause, owner.chart)
       const solid = originSolidTextEdits(cause)
-      const patches = refreshed?.patches ?? solid ?? captions ?? legend ?? sectorSizes ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
+      const patches = refreshed?.patches ?? spatial?.patches ?? solid ?? captions ?? legend ?? sectorSizes ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
       const symbols = cause instanceof ApiError && cause.body.code === 'origin_copy_symbol_layout'
       const label = msg(refreshed?.resetAnnotations ? 'topbar.previewOriginAnnotations'
         : cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles' ? 'topbar.previewOriginColumns'

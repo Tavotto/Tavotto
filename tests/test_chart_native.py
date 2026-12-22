@@ -263,6 +263,46 @@ def test_native_preview_marker_belongs_only_to_generated_physical_wrappers(prese
     assert source == original
 
 
+def test_shared_table_is_selectable_after_move_hide_and_replay():
+    source, model, binding, frame = setup_chart(
+        '<g><path id="oldaxis"/><g id="curve1"/><g id="curve2"/><g id="report"/><g id="note"/></g>'
+    )
+    model["tables"] = [
+        dict(
+            id="fit",
+            node="report",
+            columns=["x", "y1"],
+            widths=[1, 2],
+            rect=[15, 25, 50, 20],
+            facecolor="#C8EED7",
+        )
+    ]
+    model["texts"] = [
+        dict(id="label", node="note", x=12, y=25, text="Label", fontsize=8, color="#000000")
+    ]
+    binding["entries"] += [
+        dict(object="table:fit", node="report"),
+        dict(object="text:label", node="note"),
+    ]
+    gid = "axes_0.tables_0"
+    for edits in (
+        [dict(gid=gid, prop="pos_frac", value=[0.3, 0.6])],
+        [dict(gid=gid, prop="visible", value=False)],
+    ):
+        scaffold = native(model, frame, edits)
+        result = compose_native_scene(source, binding, scaffold, model)
+        root = parse_svg(result["svg"])
+        nodes = [n for n in root.iter() if n.get("id") == gid]
+        assert len(nodes) == 1
+        text_gid = scaffold["roles"]["text:label"]["primary_gid"]
+        assert len([n for n in root.iter() if n.get("id") == text_gid]) == 1
+        if edits[0]["prop"] == "visible":
+            assert nodes[0].get("display") == "none"
+        else:
+            assert element(scaffold, gid)["anchor"] == pytest.approx([0.3, 0.6])
+            assert any("#c8eed7" in n.get("style", "").lower() for n in nodes[0].iter())
+
+
 def test_native_creation_and_draw_do_not_inherit_user_tex_rc(monkeypatch):
     import matplotlib
     from matplotlib.text import Text

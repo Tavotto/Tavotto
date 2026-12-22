@@ -424,6 +424,68 @@ def projection(raw, start, stop, layer):
     )
 
 
+def category_projection(raw, start, stop, layer):
+    obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
+    if obj is None:
+        raise opju.OriginFormatError("Missing categorical polar axis")
+    angular, radial = _axis_packets(obj[-1])
+    fields, values = angular[0]
+    lo, hi, step = struct.unpack_from("<3d", layer, 15)
+    rlo, rhi, rstep = struct.unpack_from("<3d", layer, 58)
+    left, top, right, bottom = opju.layer_bounds(layer)
+    if (
+        fields != (129, 130, 131, 212)
+        or values[:1] != b"\0"
+        or len(values) < 3
+        or angular[1] != ((120,), b"\x01" + struct.pack("<d", 2))
+        or angular[2] != ((91,), b"\0")
+        or radial[0][0] != (135, 201, 212, 266)
+        or radial[0][1][:4] != bytes.fromhex("01808008")
+        or radial[1]
+        != (
+            (100, 120, 134, 139),
+            bytes.fromhex("0201") + struct.pack("<d", 10) + bytes.fromhex("900300"),
+        )
+        or radial[2]
+        != (
+            (91, 100, 120, 134, 139),
+            bytes.fromhex("000201") + struct.pack("<d", 10) + bytes.fromhex("900302"),
+        )
+        or lo != 0.5
+        or step != 1
+        or not 2 <= hi - lo <= 360
+        or not (hi - lo).is_integer()
+        or not all(map(math.isfinite, (rlo, rhi, rstep)))
+        or rlo >= rhi
+        or rstep < 1
+        or not rstep.is_integer()
+        or right - left != bottom - top
+    ):
+        raise opju.OriginFormatError("Unsupported categorical polar scale or orientation")
+    first, at = opju.decode_number(values, 2, values[1])
+    if at >= len(values):
+        raise opju.OriginFormatError("Incomplete categorical angular range")
+    last, at = opju.decode_number(values, at + 1, values[at])
+    amount, end = opju.varint(radial[0][1], 4)
+    if (
+        (first, last) != (lo, hi)
+        or values[at:] != bytes.fromhex("8a8008")
+        or end != len(radial[0][1])
+        or amount > 20000
+    ):
+        raise opju.OriginFormatError("Unresolved categorical angular range or inner radius")
+    return dict(
+        kind="polar",
+        xlim=[0, math.tau],
+        ylim=[rlo, rhi],
+        xscale="linear",
+        yscale="linear",
+        invert_x=False,
+        invert_y=False,
+        polar=dict(angular_period=int(hi - lo), inner_ratio=amount / 20000, radial_step=rstep),
+    )
+
+
 def matrix_projection(raw, start, stop, layer):
     """Full-circle matrix sectors with angular worksheet ticks and an absolute radial origin."""
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")

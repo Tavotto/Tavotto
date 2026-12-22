@@ -68,7 +68,7 @@ def isolated_layer(raw, selected, number):
     return child, _caption_plots(raw, bounds, ids), span
 
 
-def apply_display(flags, exchanged, axes, notes, legends, patches):
+def apply_display(flags, exchanged, axes, notes, legends, tables, patches):
     """Apply the enclosing Cartesian layer's switches to the shared artist properties."""
     if not flags & 2:
         for axis in axes:
@@ -76,7 +76,9 @@ def apply_display(flags, exchanged, axes, notes, legends, patches):
     if flags & 0x1C == 0x1C:
         return
     axis = axes[0]
-    if len(axes) != 1 or any(key in axis for key in ("secondary_ticks", "tick_label_table")):
+    if len(axes) != 1 or any(
+        key in axis for key in ("secondary_ticks", "depth_projection", "tick_label_table")
+    ):
         raise opju.OriginFormatError("Unsupported auxiliary axes in a masked Origin layer")
 
     hidden = {}
@@ -106,6 +108,8 @@ def apply_display(flags, exchanged, axes, notes, legends, patches):
             parent = "axes_0" if "series_end" in note else "fig"
             hide(f"{parent}.texts_{counts[parent]}")
             counts[parent] += 1
+        for i in range(len(tables)):
+            hide(f"axes_0.tables_{i}")
 
     patches[:] = [p for p in patches if (p["gid"], p["prop"]) not in hidden]
     patches.extend(hidden.values())
@@ -277,7 +281,7 @@ def read_page(
 ):
     (page, header, anchors, stop), ids, records, properties = selected
     axes, series, entries, legends, edits, diagnostics, layers = [], [], [], [], [], set(), []
-    texts = []
+    texts, tables = [], []
     figure_text_count = 0
     columns, views, worksheet_views, column_metadata = {}, {}, {}, {}
     differences = {}
@@ -328,6 +332,17 @@ def read_page(
         if model["dataset"].get("grids"):
             raise opju.OriginFormatError("Multi-layer page contains matrix objects")
         prefix = layer_prefix(index + 1)
+        # Table rectangles use page coordinates, but visibility and table
+        # numbering belong to the axes of the original layer.
+        for table in model.get("tables", ()):
+            tables.append(
+                {
+                    **table,
+                    "id": prefix + table["id"],
+                    "node": prefix + table["node"],
+                    "axes": prefix + table.get("axes", model["axes"][0]["id"]),
+                }
+            )
         # The canvas creates all data axes (including paired ordinates) before
         # colorbars. Child tick axes are registered after every figure axis.
         count = len(model["axes"])
@@ -352,7 +367,7 @@ def read_page(
                 figure_text_count += 1
             if value := note.get("bar_value"):
                 item["bar_value"] = {**value, "series": prefix + value["series"]}
-            for field in ("data_anchor",):
+            for field in ("data_anchor", "base_tick_clearance", "font_cell_anchor"):
                 if anchor := note.get(field):
                     item[field] = {**anchor, "axes": prefix + anchor["axes"]}
             texts.append(item)
@@ -370,6 +385,13 @@ def read_page(
             axis = {**cfg, "id": prefix + cfg["id"]}
             if host := cfg.get("right_y_of"):
                 axis["right_y_of"] = prefix + host
+            if group := cfg.get("band_end_labels"):
+                axis["band_end_labels"] = {
+                    **group,
+                    "items": [
+                        {**t, "series_end": prefix + t["series_end"]} for t in group["items"]
+                    ],
+                }
             if inks := cfg.get("curve_inks"):
                 axis["curve_inks"] = {target: prefix + source for target, source in inks.items()}
             if sources := cfg.get("axis_label_sources"):
@@ -418,6 +440,8 @@ def read_page(
                     key: prefix + target if key in ("series", "marker_edge") else target
                     for key, target in sr["bar_anchor"].items()
                 }
+            if "interval_scale_source" in sr:
+                item["interval_scale_source"] = prefix + sr["interval_scale_source"]
             if "boundary_series" in sr:
                 item["boundary_series"] = [prefix + target for target in sr["boundary_series"]]
             if "style_sources" in sr:
@@ -482,7 +506,7 @@ def read_page(
         raise opju.OriginFormatError("Empty graph page")
     if layout is not None:
         layout.update(layers=layers, worksheet_views=worksheet_views)
-        for name in ("violin_samples", "column_copy_outputs"):
+        for name in ("violin_samples", "bubble_weights", "column_copy_outputs"):
             layout[name] = {key for layer in layers for key in layer["layout"].get(name, ())}
         layout["nullable_columns"] = {
             record for item in layers for record in item["layout"].get("nullable_columns", ())
@@ -580,6 +604,15 @@ def read_page(
             and set(tops) == child_bars
             and len(child_series) == len(tops) + len(child_bars)
         )
+        grouped_rows = (
+            len(axes) == 2
+            and len(series) == 2
+            and all(s.get("grouped_intervals", {}).get("group_column") for s in series)
+            and series[0]["y"] == series[1]["y"]
+            and series[0]["grouped_intervals"]["group_column"]
+            == series[1]["grouped_intervals"]["group_column"]
+            and formulas == {b"X1": b"*", b"Y1": b"Y1", b"Y2": b"Y2"}
+        )
         dial_overlay = (
             endpoints == set()
             and len(axes) == 2
@@ -600,6 +633,7 @@ def read_page(
         if (
             not shared_x
             and translated is None
+            and not grouped_rows
             and not (
                 endpoints == set()
                 and child_series
@@ -608,6 +642,7 @@ def read_page(
                     for s in child_series
                 )
             )
+            and not (endpoints == set() and "depth_projection" in axes[0] and len(axes) == 2)
             and not dial_overlay
             and not stacked_overlays
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
@@ -626,6 +661,7 @@ def read_page(
         diagnostics,
         legends=legends,
         texts=texts,
+        tables=tables,
         column_views={k: v for k, v in views.items() if v["column"] in columns},
         column_differences=differences,
         column_metadata=column_metadata,

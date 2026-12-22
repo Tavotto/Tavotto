@@ -63,8 +63,11 @@ def recipe_from_model(
         sr.get("kind") == "image"
         or sr.get("y_offset")
         or "indexed_stack" in sr
+        or "ternary" in sr
         or "notched_box" in sr
         or "quartile_box" in sr
+        or "point_scale" in sr
+        or "square_cells" in sr
         or "stroke_scale" in sr
         or "sample_means" in sr
         for sr in series
@@ -194,6 +197,47 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             coords = [columns[key] for key in (sr["x"], sr["y"], sr["contour_scale"]["column"])]
             flat = [v for row in zip(*coords, strict=True) for v in row]
             part, shape = "xyz", (len(coords[0]), 3)
+        elif "square_cells" in sr:
+            if sr["square_cells"]["fill"] == "scale":
+                from .chartcells import square_color_values
+
+                values = square_color_values(sr, columns)
+                out.append(
+                    dict(
+                        label=sr["id"],
+                        gid=gid,
+                        part="array",
+                        digest=adf.digest(values, (len(values),)),
+                    )
+                )
+            xs, ys = chartmodel.series_coordinates(sr, columns, axes)
+            flat = [v for point in zip(xs, ys, strict=True) for v in point]
+            shape, part = (len(xs), 2), "offsets"
+        elif "point_scale" in sr:
+            scale = sr["point_scale"]
+            from . import chartbubbles
+
+            xs, ys = chartmodel.series_coordinates(sr, columns, axes)
+            weights, values = chartbubbles.point_values(scale, columns, (xs, ys))
+            out.append(
+                dict(
+                    label=sr["id"], gid=gid, part="array", digest=adf.digest(values, (len(values),))
+                )
+            )
+            areas = [
+                d * d
+                for d in chartbubbles.diameters(
+                    weights,
+                    scale["diameter_factor"],
+                    scale.get("edgewidth", 0),
+                )
+            ]
+            out.append(
+                dict(label=sr["id"], gid=gid, part="sizes", digest=adf.digest(areas, (len(areas),)))
+            )
+            flat = [v for point in zip(xs, ys, strict=True) for v in point]
+            shape = (len(xs), 2)
+            part = "offsets"
         elif "vectors" in sr.get("stroke_scale", {}):
             scale = sr["stroke_scale"]
             for part, key in (
@@ -214,6 +258,24 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             flat = [v for point in xy for v in point]
             shape = (len(xy), 2)
             part = "offsets"
+        elif "interval_scale_source" in sr or ("stroke_scale" in sr and "depth_projection" in axes):
+            xs, ys = columns[sr["x"]], columns[sr["y"]]
+            if kind == "band":
+                flat = ys[:-1]
+                shape = (len(flat),)
+                part = "array"
+            else:
+                out.append(
+                    dict(label=sr["id"], gid=gid, part="array", digest=adf.digest(ys, (len(ys),)))
+                )
+                flat = [
+                    v
+                    for segment in chartmodel.floor_outline_segments(xs, ys, min(axes["ylim"]))
+                    for point in segment
+                    for v in point
+                ]
+                shape = (len(flat) // 2, 2)
+                part = "paths"
         elif "stroke_scale" in sr:
             values = columns[sr["stroke_scale"]["column"]][:-1]
             out.append(
@@ -296,9 +358,13 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
                 xs = list(range(len(categories))) if categorical else columns[sr["x"]]
                 ys = columns[sr["y"]]
             first = list(zip(xs, ys))
-            other = [0] * len(xs) if "histogram_normal" in sr else columns[sr["y2"]]
-            second = list(zip(xs, other))
-            vertices = [second[0], *first, second[-1], *reversed(second), second[0]]
+            if sr.get("to_axis_floor"):
+                floor = min(axes["ylim"])
+                vertices = [(xs[0], floor), *first, (xs[-1], floor), (xs[0], floor)]
+            else:
+                other = [0] * len(xs) if "histogram_normal" in sr else columns[sr["y2"]]
+                second = list(zip(xs, other))
+                vertices = [second[0], *first, second[-1], *reversed(second), second[0]]
             flat = [float(value) for xy in vertices for value in xy]
             shape = (len(vertices), 2)
             part = "paths"

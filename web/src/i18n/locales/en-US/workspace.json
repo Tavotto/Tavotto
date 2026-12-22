@@ -2298,6 +2298,7 @@
     "notWrittenBack": "Margins apply to Tavotto exports only and are not written back to the script"
   },
   "chartBind": {
+    "manualBinning": "{{x}} and {{y}} supply the observations. This project uses manual recalculation. Edit a matrix cell to change its plotted height.",
     "columnDifference": "{{result}} = {{left}} − {{right}}. Edit either input column to recalculate the difference.",
     "savedBoxStatistics": "Some groups have stored statistics. Editing observations in those groups moves their points and preserves the saved box lines and percentile symbols.",
     "title": "Recompute this chart from data",

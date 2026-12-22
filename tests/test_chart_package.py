@@ -100,7 +100,7 @@ def test_original_origin_project_is_optional_verified_and_shared_across_panels(
     tmp_path, prepared_input, budget
 ):
     root, doc, _ = prepared_input
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Ternary0at1node.opju").read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     source = assets.origin_source_path(root, digest)
     source.write_bytes(raw)

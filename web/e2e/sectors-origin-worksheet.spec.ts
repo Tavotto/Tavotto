@@ -31,4 +31,8 @@ for (const { title, run } of originWorksheets([
     file: 'originlab/PieCat', field: 'data-chart-data', title: 'pie sectors following a new worksheet category',
     cell: { column: 'Book1_A@3', row: 0, value: '010', linkedColumns: ['Book1_A@3'] },
   },
+  {
+    file: 'originlab/RadialBub', field: 'data-chart-data', title: 'radial bubbles linked to spokes, rings and the source matrix',
+    cell: { column: 'Book1_C@2', row: 0, value: 91, linkedColumns: ['Book1_C@2'] },
+  },
 ])) test(title, run)

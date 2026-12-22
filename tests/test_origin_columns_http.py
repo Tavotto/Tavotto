@@ -1751,3 +1751,190 @@ def test_stacked_fill_follows_both_worksheet_traces_and_saved_native_group_style
     assert _values(_element(replay, "axes_0.texts_6"))["text"] == "1.4% treated"
     assert _values(_element(replay, "axes_0.lines_3"))["color"].upper() == "#7C2751"
     assert _values(_element(replay, "axes_0.fill_3"))["facecolor"].upper() == "#31BFA4"
+
+
+def test_grouped_pyramid_reopens_both_panels_with_native_rows_and_label_sources(project):
+    import json
+
+    client, _ = project
+    fixtures = Path(__file__).parent / "fixtures/origin/originlab"
+    original = (fixtures / "gpyramid.opju").read_bytes()
+    reference = json.loads((fixtures / "gpyramid-viewer.json").read_text())
+
+    def upload(data, name):
+        response = client.post(f"/api/assets/import?name={name}.opju", data=data)
+        assert response.status_code == 201, response.get_json()
+        result = response.get_json()
+        panel = result["imported_chart"]
+        assert panel["omissions"] == []
+        return result["id"], panel
+
+    def inspect(render, expected):
+        root = ET.fromstring(render["svg"])
+        assert list(map(float, root.get("viewBox").split())) == [0, 0, 531, 561.72]
+
+        def node(gid, tag):
+            return root.find(f".//*[@id='{gid}']/{{*}}{tag}")
+
+        for i, box in enumerate(expected["bars"]):
+            layer, row = divmod(i, 16)
+            path = node(f"axes_{layer}.barseries_0.bar_{row}", "path")
+            coords = list(map(float, NUMBER.findall(path.get("d"))))
+            measured = [min(coords[::2]), min(coords[1::2]), max(coords[::2]), max(coords[1::2])]
+            assert measured == pytest.approx([v * 0.12 for v in box], abs=0.13)
+            native_ink = expected["labels"][32 * layer + row][4]
+            assert "fill: #" + native_ink in path.get("style")
+        for i, (word, x, y, advance, ink, weight) in enumerate(expected["labels"]):
+            text = node(f"fig.texts_{i}", "text")
+            assert text.text == word
+            style = text.get("style")
+            assert "#" + ink in style
+            assert ("font-weight: 700" in style or "font-weight: bold" in style) == (weight == 700)
+            fraction = 1 if i < 16 else 0.5 if i < 32 else 0
+            assert float(text.get("x")) == pytest.approx((x + fraction * advance) * 0.12, abs=0.32)
+            assert float(text.get("y")) == pytest.approx(y * 0.12, abs=0.28)
+        for layer, (word, x, y, advance) in enumerate(expected["titles"]):
+            text = node(f"axes_{layer}.xlabel", "text")
+            assert text.text == word
+            assert float(text.get("x")) == pytest.approx((x + advance / 2) * 0.12, abs=0.13)
+            assert float(text.get("y")) == pytest.approx(y * 0.12, abs=0.25)
+        grids = []
+        for path in root.iter(NS + "path"):
+            if "stroke: #c0c0c0" in path.get("style", ""):
+                x, y, x2, y2 = map(float, NUMBER.findall(path.get("d")))
+                if y == y2 and x != x2 and 70.92 < y < 501.48:
+                    grids.append(y)
+        assert sorted(grids) == pytest.approx(
+            sorted(v * 0.12 for v in expected["grid_y"] * 2), abs=0.13
+        )
+
+    file, panel = upload(original, "pyramid")
+    chart = panel["chart"]
+    model = chart["model"]
+    a, b, c, d = [f"Book1_{key}@2" for key in "ABCD"]
+    assert [(s["x"], s["y"], s["grouped_intervals"]["group_column"]) for s in model["series"]] == [
+        (c, a, b),
+        (d, a, b),
+    ]
+    inspect(_render(client, chart, panel["overrides"], file=file), reference["original"])
+    columns = copy.deepcopy(model["dataset"]["columns"])
+    columns[a][0], columns[b][2], columns[c][0], columns[d][0] = "Q7", "G1", 35.5, 44.4
+    rows = [
+        "\t".join(columns),
+        *("\t".join(map(str, row)) for row in zip(*columns.values(), strict=True)),
+    ]
+    response = post_origin_binding(client, file, chart, dataset_text="\n".join(rows))
+    assert response.status_code == 200, response.get_json()
+    chart = response.get_json()
+    patches = [
+        *panel["overrides"],
+        dict(gid="axes_0.barseries_0.bar_0", prop="facecolor", value="#4286ac"),
+        dict(gid="axes_1", prop="xlim", value=[0, 120]),
+    ]
+    hot = _render(client, chart, patches, file=file)
+    inspect(hot, reference["edited"])
+    response = post_origin_copy(client, file, panel, chart=chart, patches=patches, render=hot)
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    file, panel = upload(read_origin_copy(receipt), "cold")
+    assert panel["chart"]["model"]["dataset"]["columns"] == columns
+    inspect(_render(client, panel["chart"], panel["overrides"], file=file), reference["edited"])
+
+
+def test_grouped_pyramid_reverse_and_hide_independent_native_label_groups(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gpyramid.opju").read_bytes()
+    for cold in (False, True):
+        response = client.post(f"/api/assets/import?name=pyramid{int(cold)}.opju", data=raw)
+        assert response.status_code == 201, response.get_json()
+        result = response.get_json()
+        file, panel = result["id"], result["imported_chart"]
+        chart = panel["chart"]
+        patches = list(panel["overrides"])
+        if not cold:
+            patches.extend(
+                [
+                    dict(gid="axes_0", prop="invert_y", value=False),
+                    dict(gid="fig.texts_0", prop="visible", value=False),
+                    dict(gid="fig.texts_33", prop="visible", value=False),
+                ]
+            )
+        render = _render(client, chart, patches, file=file)
+        root = ET.fromstring(render["svg"])
+
+        def text(gid):
+            return root.find(f".//*[@id='{gid}']/{{*}}text")
+
+        for i in range(48):
+            assert (text(f"fig.texts_{i}") is not None) == (16 <= i < 32)
+        # Independently measured in Viewer after reversing only layer 1's ordinate.
+        assert float(text("fig.texts_16").get("y")) == pytest.approx(4088 * 0.12, abs=0.28)
+        assert float(text("axes_0.xlabel").get("y")) == pytest.approx(4467 * 0.12, abs=0.3)
+        assert float(text("axes_1.xlabel").get("y")) == pytest.approx(407 * 0.12, abs=0.25)
+        if not cold:
+            response = post_origin_copy(
+                client, file, panel, chart=chart, patches=patches, render=render
+            )
+            assert response.status_code == 201, response.get_json()
+            receipt = response.get_json()
+            raw = read_origin_copy(receipt)
+
+
+@pytest.mark.parametrize("custom_precision", [False, True])
+def test_pyramid_labels_keep_worksheet_precision_and_orientation_at_zero(project, custom_precision):
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gpyramid.opju").read_bytes()
+    left, right = "Book1_C@2", "Book1_D@2"
+    if custom_precision:
+        _, _, records, _ = originchart.select_page(raw, None)
+        changes = {}
+        for key, precision in [(left, 5), (right, 131)]:
+            start = records[key].labels.header_start
+            frame, end = opju.record_frame(raw, start)
+            packet = bytearray(raw[start:end])
+            originwrite._replace_sparse(packet, 31, bytes([precision]), allow_resize=True)
+            changes[frame, end] = b"\x80" + opju.encode_varint(len(packet)) + packet
+        raw = originwrite._assemble(raw, changes)
+
+    r = client.post("/api/assets/import?name=precision.opju", data=raw)
+    assert r.status_code == 201, r.get_json()
+    asset = r.get_json()
+    file, panel = asset["id"], asset["imported_chart"]
+    chart = panel["chart"]
+    data = copy.deepcopy(chart["model"]["dataset"]["columns"])
+    cells = [0, 0.01, -0.01, 0.00000123456, 1.234567891, -1.023456789, 10000001.31, -0.0]
+    data[left][:9] = [-35.5, *cells]
+    data[right][:9] = [-44.4, *cells]
+    rows = [
+        "\t".join(data),
+        *("\t".join(map(str, row)) for row in zip(*data.values(), strict=True)),
+    ]
+    r = post_origin_binding(client, file, chart, dataset_text="\n".join(rows))
+    assert r.status_code == 200, r.get_json()
+    chart = r.get_json()
+    assert chart["model"]["dataset"]["columns"] == data
+    patches = [
+        *panel["overrides"],
+        *(dict(gid=f"axes_{i}", prop="xlim", value=[-60, 110]) for i in (0, 1)),
+    ]
+    root = ET.fromstring(_render(client, chart, patches, file=file)["svg"])
+    # Same worksheet values and precision flags opened independently in Windows Origin Viewer.
+    expected = (
+        (
+            ["-35.50", "0.00", "0.01", "-0.01", "0.00", "1.23", "-1.02", "10000001.31", "0.00"],
+            ["-44.4", "0.00", "0.0100", "-0.0100", "1.23E-6", "1.23", "-1.02", "1.00E+7", "0.00"],
+        )
+        if custom_precision
+        else (
+            ["-35.5", "0", "0.01", "-0.01", "1.23456E-6", "1.23457", "-1.02346", "1E7", "0"],
+            ["-44.4", "0", "0.01", "-0.01", "1.23456E-6", "1.23457", "-1.02346", "1E7", "0"],
+        )
+    )
+    for i, words in enumerate(expected):
+        for row, word in enumerate(words):
+            text = root.find(f".//*[@id='fig.texts_{32 * i + row}']/{{*}}text")
+            assert text.text == word
+            if row in (1, 2, 3, 4, 8):
+                assert ("text-anchor: end" if i == 0 else "text-anchor: start") in text.get("style")
+                assert float(text.get("x")) == pytest.approx(194.55 if i == 0 else 335.4, abs=0.25)

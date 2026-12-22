@@ -2205,6 +2205,7 @@
     "notWrittenBack": "留白只在 Tavotto 导出时生效，不写回脚本"
   },
   "chartBind": {
+    "manualBinning": "原始观测值来自 {{x}} 和 {{y}}。此工程使用手动重算。修改下方矩阵的单元格即可改变对应的柱高。",
     "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
     "savedBoxStatistics": "部分组沿用工程保存的统计值。修改这些组的观测值会移动散点，箱线和统计符号保留原值。",
     "title": "用数据重算这张图",

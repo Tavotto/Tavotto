@@ -21,7 +21,7 @@ import { applyComputedFrameDraft } from '@/lib/chartFrame'
 import { graphicRank, inkOf } from '@/lib/chartSceneNodes'
 import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
 import { finishActiveGesture } from '@/store/gestureCoordinator'
-import { chartBindConfirmReady, chartBindPanelUnchanged, hasBoundLayout, useChartBindStore } from '@/store/chartBindStore'
+import { chartBindConfirmReady, chartBindPanelUnchanged, editableMatrix, hasBoundLayout, useChartBindStore } from '@/store/chartBindStore'
 import type { ChartSeriesForm } from '@/store/chartBindStore'
 import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 
@@ -142,10 +142,12 @@ export function ChartBindDialog() {
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
     .map(key => ({ value: key, label: columnNames.has(key) ? `${key} · ${columnNames.get(key)}` : key }))
   const boundLayout = page && hasBoundLayout(page)
+  const matrix = editableMatrix(page)
   const gridId = page?.series.find(sr => sr.kind === 'image')?.grid
   const packedGrid = gridId ? page?.dataset.grids?.[gridId] : undefined
-  const needsColumns = s.form.series.some(sr => sr.kind !== 'image')
-  const needsGrid = s.form.series.some(sr => sr.kind === 'image')
+  const bins = matrix?.bar_volume?.cell_grid?.manual_bins
+  const needsColumns = matrix && page ? Object.keys(page.dataset.columns).some(key => key !== matrix.y) : s.form.series.some(sr => sr.kind !== 'image')
+  const needsGrid = !!matrix || s.form.series.some(sr => sr.kind === 'image')
   const dataReady = (!needsColumns || (rows > 0 && columns.length > 0)) && (!needsGrid || !!packedGrid?.encoding || !!s.form.gridText.trim())
   const seriesDone = boundLayout || (s.form.series.length > 0 && s.form.series.every(sr => sr.node
     && (sr.kind === 'image' || (sr.xCol && sr.yCol && (sr.kind !== 'band' || sr.y2Col)))))
@@ -225,7 +227,7 @@ export function ChartBindDialog() {
               </p>}
               {columns.length > 0 && <p className="truncate text-xs text-ink-3">{t('chartBind.columnsFound', { count: rows, columns: columns.join('、') })}</p>}
               {s.form.depthHeaders && <fieldset className="space-y-2">
-                <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : 'chartBind.worksheetDepth')}</legend>
+                <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : page?.axes.some(a => a.depth_projection?.camera?.floor_axes?.headers) ? 'chartBind.worksheetColumns' : 'chartBind.worksheetDepth')}</legend>
                 <div className="grid grid-cols-2 gap-2">
                   {Object.entries(s.form.depthHeaders).flatMap(([column, fields]) =>
                     Object.entries(fields).map(([field, value]) => {
@@ -249,6 +251,7 @@ export function ChartBindDialog() {
                   </div>)}
                 </dl>
               </Details>}
+              {bins && <p className="text-xs text-ink-2">{t('chartBind.manualBinning', { x: bins.x.column, y: bins.y.column })}</p>}
               {needsGrid && packedGrid?.encoding && <MatrixCellEditor key={s.openSeq} rows={packedGrid.values} encoding={packedGrid.encoding}
                 edits={s.form.gridEdits ?? {}} onChange={gridEdits => s.patchForm({ gridEdits })} />}
               {needsGrid && !packedGrid?.encoding && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
