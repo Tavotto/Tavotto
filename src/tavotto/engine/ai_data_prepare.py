@@ -53,6 +53,7 @@ from pathlib import Path
 
 from . import (
     ai_data_figure,
+    ai_data_prepare_reading,
     ai_data_task,
     ai_data_template,
     ai_tasks,
@@ -832,6 +833,8 @@ class Checker:
         self.remaining = remaining
         self.cancel = cancel or threading.Event()
         self._map: list[tuple[str, str]] | None = None
+        #: 按 `reading` 写的脚本 → 它的 sha256 与应读出的表（`script_from_reading`）；模型之后改过脚本就不再适用
+        self._reading: tuple[str, ai_data_prepare_reading.ReadingScript] | None = None
 
     # ---- 文本整理 ----
     def _mapping(self) -> list[tuple[str, str]]:
@@ -913,6 +916,18 @@ class Checker:
             "run ok" if ok else f"run failed ({code})",
         )
 
+    # ---- 只交读法（ADR 0249 第 3 期）----
+    def script_from_reading(self, reading: dict) -> HookReply:
+        """`finish(reading=…)` → Tavotto 写的 `prepare.py` 全文（`HookReply.text`）；读不成 = `ok=False` + 稳定码。不写任何文件。"""
+        try:
+            made = ai_data_prepare_reading.build(
+                self.cand.source.path, reading, runtime_module()[0].removesuffix(".py")
+            )
+        except ai_data_prepare_reading.ReadingError as exc:
+            return HookReply(False, "", exc.code)
+        self._reading = (_sha256_bytes(made.script.encode("utf-8")), made)
+        return HookReply(True, made.script)
+
     # ---- check ----
     def check(self) -> tuple[bool, str]:
         cand = self.cand
@@ -950,6 +965,14 @@ class Checker:
         if code:
             return False, self._fail(code, detail, first)
         report, table = facts["report"], facts["table"]
+        if self._reading is not None and self._reading[0] == _sha256_bytes(source):
+            want = self._reading[1]
+            if (tuple(table["columns"]), table["rows"]) != (want.columns, want.rows):
+                return False, self._fail(
+                    "reading_changed",
+                    "The table written from this reading does not read back the same; write the script yourself.",
+                    first,
+                )
         # 第二遍：确定性（不同的 PYTHONHASHSEED）。第一遍太慢（或文件很大）就在前缀样本上比两次
         if first.seconds > DETERMINISM_FULL_S and cand.source.size > SAMPLE_CHECK_BYTES:
             determinism = "sample_only"
@@ -1101,6 +1124,7 @@ def make_hooks(
         run_script=checker.run_script,
         check=checker.check,
         suggest=checker.suggest,
+        script_from_reading=checker.script_from_reading,
         environment_note=probe_environment(cand.python, cand.project_root),
         runtime_module=runtime_module()[0].removesuffix(".py"),
         extras={"checker": checker},
