@@ -1,12 +1,17 @@
 """`engine/runsettings` 与插件里冻结的旧实现对拍（ADR 0248 第 13 期 C）：同一串动作，回包与拒绝码一致。"""
 
 # ruff: noqa: F811
+import sys
+from pathlib import Path
+
 import pytest
 
-from tavotto.engine import runconfig, runenv, runsettings
-from tavotto_mcp import bridge
-from test_mcp_run_settings import _apply, _body, _isolate, _plan, _root  # noqa: F401
-from test_mcp_server import _call, _clean_sessions, project  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
+
+from tavotto.engine import runconfig, runenv, runsettings  # noqa: E402
+from tavotto_mcp import bridge  # noqa: E402
+from test_mcp_run_settings import _apply, _body, _isolate, _plan, _root  # noqa: E402, F401
+from test_mcp_server import _call, _clean_sessions, project  # noqa: E402, F401
 
 
 def _trace(project) -> list:
