@@ -85,8 +85,10 @@ class Context:
     run_writes: set = field(default_factory=set)
     #: `run_writes` 里写环境变量的那几次（终态单独说「设置了环境变量」）
     env_writes: set = field(default_factory=set)
-    #: 本任务经确认卡做成了的对外动作（`review_shared` / `review_updated` / `reply_sent`，按发生顺序、不重复）
+    #: 本任务经确认卡做成了的对外动作与写环境变量（`review_shared` / `review_updated` / `reply_sent` / `env_set`，按发生顺序、不重复）
     outward: list = field(default_factory=list)
+    #: `outward` 一变就落历史库：任务还没收尾应用就退出了，重启后仍说得出已经发过什么
+    save_outward: Callable[[list], object] | None = None
     retire: Callable[[], object] | None = None
     #: 终态时告诉画布这个脚本的运行设置变了（`run_settings_dirty` 时调一次）
     settings_changed: Callable[[], object] | None = None
@@ -126,10 +128,22 @@ class Context:
         """一个对外动作**确实做成了**；拒绝 / 超时 / 失败 / 结果未知都不许调。"""
         if fact not in self.outward:
             self.outward.append(fact)
+            self._save_outward()
+
+    def _save_outward(self) -> None:
+        if self.save_outward is not None:
+            try:
+                self.save_outward(list(self.outward))
+            except Exception:  # noqa: BLE001 —— 记不下历史不许让已经做成的动作报失败（模型会重做）
+                LOG.warning("对外动作没能记进历史", exc_info=True)
 
     def run_settings_undone(self, token: str) -> None:
         # 本任务写的又撤掉 = 没改；撤掉的是更早指令写的 = 这一轮改了设置
         self.run_writes ^= {token}
+        # 本任务写的环境变量又都撤掉了：不再说「设置了环境变量」
+        if "env_set" in self.outward and not self.run_writes & self.env_writes:
+            self.outward.remove("env_set")
+            self._save_outward()
         self._retire()
 
     def _retire(self) -> None:

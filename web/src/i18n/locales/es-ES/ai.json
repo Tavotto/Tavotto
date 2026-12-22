@@ -318,6 +318,12 @@
       "reviewUpdated": "enlace de revisión actualizado",
       "replySent": "respuesta enviada",
       "envSet": "variables de entorno definidas"
+    },
+    "sentButFailed": {
+      "replySent": "La respuesta se envió, pero la tarea no se completó del todo. No hace falta enviarla de nuevo.",
+      "reviewShared": "El enlace de revisión se creó, pero la tarea no se completó del todo. No hace falta crearlo de nuevo.",
+      "reviewUpdated": "El enlace de revisión se actualizó, pero la tarea no se completó del todo. No hace falta actualizarlo de nuevo.",
+      "envSet": "Las variables de entorno se definieron, pero la tarea no se completó del todo. No hace falta definirlas de nuevo."
     }
   },
   "status": {
@@ -1776,11 +1782,11 @@
     "report_journal_issue": "Abrir comentarios sobre la revista"
   },
   "confirm": {
-    "canvasChanged": "El lienzo cambió antes de confirmar; no se envió nada. Si aún quiere enviarlo, vuelva a pedirlo.",
-    "previewFailed": "No se pudo generar la imagen que se iba a subir; no se envió nada.",
-    "openCanvas": "Abra primero el lienzo que contiene esta figura y después confirme.",
+    "canvasChanged": "El lienzo cambió antes de confirmar, así que no se subió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "previewFailed": "No se pudo generar la imagen que se iba a subir, así que no se subió nada. Vuelva a pedírselo al asistente para intentarlo otra vez.",
+    "openCanvas": "Esta figura no está en el lienzo actual. Abra primero su lienzo y después confirme.",
     "shareTitle": "¿Crear un enlace de revisión para esta figura?",
-    "updateTitle": "¿Actualizar el enlace de revisión «{{title}}» con la nueva versión de esta figura?",
+    "updateTitle": "¿Actualizar el enlace de revisión «{{title}}» con la imagen actual?",
     "titleNote": "Título: {{title}}",
     "uploadNote": "Solo se sube la imagen; los scripts y los datos se quedan en este equipo. Cualquiera con el enlace puede verla.",
     "replyTitle": "¿Enviar esta respuesta a {{author}}?",
@@ -1796,9 +1802,9 @@
     "notSend": "Ahora no",
     "notSet": "Ahora no",
     "waiting": "Esperando su confirmación",
-    "nothingSent": "No hubo confirmación; no se envió nada.",
-    "nothingChanged": "No hubo confirmación; no se cambió nada.",
-    "otherPage": "Esto se inició en otro navegador. Confírmelo allí.",
+    "nothingSent": "No se confirmó en 10 minutos, así que se canceló automáticamente y no se envió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "nothingChanged": "No se confirmó en 10 minutos, así que se canceló automáticamente y no se cambió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "otherPage": "Esto se inició en otro navegador. Confírmelo allí o cancélelo aquí.",
     "preview": "Imagen que se va a subir"
   }
 }

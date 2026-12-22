@@ -191,6 +191,8 @@ def _env_card(args: dict, ctx: od.Context) -> od.Confirm | None:
         before = set(ctx.run_writes)
         result = _wrap(lambda _args, context: _write(echo, plan, context))(args, ctx)[:3]
         ctx.env_writes |= ctx.run_writes - before
+        if result[0]:
+            ctx.did("env_set")
         return result
 
     return od.Confirm(card, execute, "Nothing was changed.")

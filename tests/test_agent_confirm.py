@@ -7,13 +7,15 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import agentconfirm, ai_bridge, reviewinbox, reviewshare
+from tavotto.engine import agentconfirm, ai_bridge, ai_history, reviewinbox, reviewshare
 from tavotto.engine.agenttools import builtin_groups, ondemand as od  # noqa: F401
 from test_review_share import (  # noqa: F401
     CANARY_COMMENT,
@@ -362,3 +364,80 @@ def test_a_new_link_is_recorded_as_created(on, project, client):
     _show(client, project, card)
     _answer(client, project, card)
     assert task.done()["ok"] and task.context.outward == ["review_shared"]
+
+
+def test_the_timeout_sentences_name_the_real_timeout():
+    """界面那两句写着「超过 10 分钟」：改了 `TIMEOUT_S` 必须同时改十一种语言的文字。"""
+    minutes, rest = divmod(int(agentconfirm.TIMEOUT_S), 60)
+    assert rest == 0
+    files = sorted((Path(__file__).parent.parent / "web/src/i18n/locales").glob("*/ai.json"))
+    assert len(files) == 11
+    for path in files:
+        confirm = json.loads(path.read_text("utf-8"))["confirm"]
+        for key in ("nothingSent", "nothingChanged"):
+            assert re.search(rf"(?<!\d){minutes}(?!\d)", confirm[key]), (path.parent.name, key)
+
+
+def _start_history(monkeypatch, tmp_path, project):
+    monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "h.sqlite3")
+    ai_history.record_start(
+        {
+            "id": SID,
+            "provider": "builtin",
+            "script": "fig_a.py",
+            "project": project["figures_dir"],
+            "prompt": "p",
+        }
+    )
+
+
+def _send_reply(task, client, project, cid):
+    card = task.start("reply_review", comment_id=cid, text="改好了")
+    _answer(client, project, card, render=None)
+    assert task.done()["ok"]
+
+
+@pytest.mark.parametrize("status", ["failed", "timeout", "cancelled"])
+def test_what_was_sent_is_still_reported_when_the_task_does_not_finish(
+    on, project, client, shared, monkeypatch, tmp_path, status
+):
+    """发出去之后任务失败 / 超时 / 被停止：结局与历史行仍带着「发送了回复」。"""
+    _start_history(monkeypatch, tmp_path, project)
+    task = Task(project)
+    task.context.save_outward = lambda items: ai_history.set_outward(SID, items)
+    _send_reply(task, client, project, shared[1])
+    sess = {"id": SID, "status": status, "diff": "", "changed": False, "transcript": [],
+            "refresh": None, "error": None, "od_context": task.context}  # fmt: skip
+    ai_bridge._finish_session(sess)  # noqa: SLF001
+    assert sess["task"]["outward"] == ["reply_sent"]
+    row = ai_history.get(SID)
+    assert (row["status"], row["outward"]) == (status, ["reply_sent"])
+    assert ai_bridge._restored_task(row)["task"]["outward"] == ["reply_sent"]  # noqa: SLF001
+
+
+def test_what_was_sent_survives_the_app_quitting_before_the_task_ends(
+    on, project, client, shared, monkeypatch, tmp_path
+):
+    """做成那一刻就落库：没走到收尾、下次启动把行收成 interrupted，仍读得出。"""
+    _start_history(monkeypatch, tmp_path, project)
+    task = Task(project)
+    task.context.save_outward = lambda items: ai_history.set_outward(SID, items)
+    _send_reply(task, client, project, shared[1])
+    monkeypatch.setattr(ai_history, "OWNER_TOKEN", "next-start")
+    assert ai_history.mark_interrupted_running() == 1
+    row = ai_history.get(SID)
+    assert (row["status"], row["outward"]) == ("interrupted", ["reply_sent"])
+
+
+def test_retrying_after_a_reply_was_sent_asks_again_and_sends_nothing_by_itself(
+    on, project, client, shared
+):
+    """「重试」= 同一句话开一个新任务：模型再调回复工具也只是出一张新卡。"""
+    first = Task(project)
+    _send_reply(first, client, project, shared[1])
+    sent = len(_replies(on))
+    retry = Task(project)
+    card = retry.start("reply_review", comment_id=shared[1], text="改好了")
+    assert card.kind == "reply" and len(_replies(on)) == sent
+    _answer(client, project, card, "no", None)
+    assert retry.done()["code"] == "declined" and len(_replies(on)) == sent

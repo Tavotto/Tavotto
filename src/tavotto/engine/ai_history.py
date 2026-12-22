@@ -658,6 +658,14 @@ def record_task_phase(sid: str, phase: str, db_path: Path | None = None) -> bool
         return moved
 
 
+def set_outward(sid: str, outward: list, db_path: Path | None = None) -> None:
+    """对外动作一做成（或撤掉）就落库，不等终态：进程中途没了，这一行收尾成 interrupted 后仍带着它。"""
+    with _immediate(db_path) as con:
+        value = json.dumps(outward) if outward else None
+        if con.execute("UPDATE sessions SET outward=? WHERE id=?", (value, sid)).rowcount:
+            _stamp(con, sid)
+
+
 def update_status(sid: str, status: str, db_path: Path | None = None) -> None:
     with _immediate(db_path) as con:
         if con.execute("UPDATE sessions SET status=? WHERE id=?", (status, sid)).rowcount:

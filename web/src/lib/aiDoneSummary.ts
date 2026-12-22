@@ -26,6 +26,8 @@ export interface DoneFacts {
 
 const known = (outward: AiOutward[] | null | undefined) => (outward ?? []).filter((x) => x in NAMES)
 
+const UNFINISHED = new Set(['failed', 'timeout', 'cancelled', 'interrupted'])
+
 /** 脚本 / 排版 / 运行参数 / 导出这几样的现有整句 */
 function headline(f: DoneFacts): string {
   if (f.changed) {
@@ -62,4 +64,10 @@ export function historyWord(base: string | null, outward: AiOutward[] | null | u
   const head = base ?? ai(`history.state.${names.shift()}`)
   const items = names.map((n) => ai(`session.did.${n}`)).join(ai('session.actionSep'))
   return items ? ai('session.andDid', { head, items }) : head
+}
+
+/** 任务没正常完成（失败 / 超时 / 被停止 / 中断），但这几件已经做成了：一件一句，别让用户再发一遍 */
+export function sentButFailedLines(status: string, outward: AiOutward[] | null | undefined): string[] {
+  if (!UNFINISHED.has(status)) return []
+  return known(outward).map((x) => ai(`session.sentButFailed.${NAMES[x]}`))
 }

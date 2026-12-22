@@ -142,7 +142,7 @@ describe('改图助手的确认卡', () => {
     await mount()
     expect(host.textContent).toContain('为这个项目的脚本设置环境变量？')
     expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(true)
-    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。')
     // 变量名照样列出，值不给
     expect([...host.querySelectorAll('[data-ai-confirm] li')].map((li) => li.textContent)).toEqual(['A=已隐藏'])
   })
@@ -151,9 +151,9 @@ describe('改图助手的确认卡', () => {
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
     await mount()
     await act(async () => useAgentConfirmStore.getState().onHint('s1', null, 'timeout', 'share'))
-    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没有等到确认，什么都没有发送。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('等待确认超过 10 分钟，已自动取消，没有发送任何内容。如仍需要，请重新告诉助手。')
     await act(async () => useAgentConfirmStore.getState().onHint('s1', null, 'timeout', 'env'))
-    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没有等到确认，没有做任何改动。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('等待确认超过 10 分钟，已自动取消，没有做任何改动。如仍需要，请重新告诉助手。')
   })
 
   it('过程行写工具的人话名字，「取工具」那步不显示', async () => {
@@ -180,10 +180,14 @@ describe('改图助手的确认卡', () => {
     expect(host.textContent).not.toContain('脚本没有变化')
   })
 
-  it('状态行：任务超时不写对外动作', async () => {
+  it.each(['failed', 'timeout', 'cancelled'])('发出去之后任务 %s：说明已经发出，不当作完成', async (status) => {
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
-    await mount(session({ status: 'timeout', task: { outward: ['reply_sent'] } } as never))
-    expect(host.textContent).not.toContain('发送了回复')
+    await mount(session({ status, task: { outward: ['reply_sent'] } } as never))
+    expect([...host.querySelectorAll('[data-ai-sent-but-failed]')].map((p) => p.textContent)).toEqual([
+      '回复已经发出，但任务没有全部完成。无需重复发送。',
+    ])
+    expect(host.textContent).not.toContain('已完成')
+    expect(answerAiConfirm).not.toHaveBeenCalled()
   })
 
   it('原有步骤也写人话名字；排版与运行参数、运行参数与导出各有一句状态', async () => {
@@ -206,7 +210,7 @@ describe('改图助手的确认卡', () => {
     await mount()
     await click('[data-ai-confirm-yes]')
     expect(q('[data-ai-confirm]')).toBeNull()
-    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('画布在确认前改过，没有发送。需要的话请再说一次。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('确认之前画布有改动，所以没有上传。如仍需要，请重新告诉助手。')
   })
 
   it('画面出不来：原地说明没有发送', async () => {
@@ -215,14 +219,14 @@ describe('改图助手的确认卡', () => {
       .mockResolvedValue({ card: null })
     vi.mocked(renderAiConfirm).mockResolvedValueOnce({ ok: false })
     await mount()
-    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没能生成要上传的画面，没有发送。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没能生成要上传的画面，所以没有上传。请重新告诉助手，再试一次。')
   })
 
   it('图不在当前画布上：卡里说明、不能同意；切回那个画布后自动接着出画面', async () => {
     useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [] } }) as never)
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: card({ preview: false, needs_preview: true }) })
     await mount()
-    expect(q('[data-ai-confirm-why]')!.textContent).toBe('请先打开这张图所在的画布，再确认。')
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这张图不在当前画布上。请先打开它所在的画布，再确认。')
     expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(true)
     expect(renderAiConfirm).not.toHaveBeenCalled()
     vi.mocked(fetchAiConfirm).mockResolvedValueOnce({ card: card({ preview: false, needs_preview: true }) }).mockResolvedValue({ card: card() })
@@ -238,7 +242,9 @@ describe('改图助手的确认卡', () => {
     vi.mocked(answerAiConfirm).mockRejectedValueOnce(new ApiError('x', 403, { code: 'ai_confirm_other_page' }))
     await mount()
     await click('[data-ai-confirm-yes]')
-    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。')
+    // 那句话说「也可以在这里取消」：取消按钮必须还点得动
+    expect(q<HTMLButtonElement>('[data-ai-confirm-no]')!.disabled).toBe(false)
   })
 
   it('失败只写「未完成」，不露原因码；只用过对外工具的任务不摆读改脚本的清单', async () => {

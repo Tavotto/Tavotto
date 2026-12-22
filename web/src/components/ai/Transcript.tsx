@@ -29,6 +29,7 @@ import { ExportedFiles } from './ExportedFiles'
 import { LegendLabelNotice } from './LegendLabelNotice'
 import { Markdown } from './Markdown'
 import { revertSession } from './revertSession'
+import { SentButFailed } from './SentButFailed'
 import { TraceDetails } from './TraceDetails'
 import { manualHow, startCliUpdate, updatableInApp, useCliUpdateError, useCliUpdateRunning } from './cliUpdate'
 import { agentErrorKey, AGENT_ERROR_ACTION, fixedByConnection, formatDuration, groupEntries, spanOf, statusLabel, type Step } from './transcriptModel'
@@ -132,7 +133,7 @@ const EDIT_STEPS = ['read', 'edit', 'verify'] as const
 const SCRIPT_TOOLS = new Set(['read_file', 'create_file', 'write_file', 'append_file', 'edit_file', 'check', 'run_python'])
 
 function onlySideTools(s: AiSession): boolean {
-  const used = s.entries.filter((e) => e.kind === 'action').map((e) => parseAction(e.text).raw)
+  const used = (s.entries ?? []).filter((e) => e.kind === 'action').map((e) => parseAction(e.text).raw)
   return used.some((name) => name === 'more_tools' || NAMED_TOOLS.has(name)) && !used.some((name) => SCRIPT_TOOLS.has(name))
 }
 
@@ -475,6 +476,8 @@ export function Turn({
               : splitNoticeText(session.error).inline}
         </Notice>
       )}
+
+      <SentButFailed status={session.status} outward={session.task?.outward} className="m-0 break-words text-sm text-ink-2" />
 
       {/* 不按 agent 名挑：走内置循环的任务在会话里记的是接口名（claude 等），不是 builtin */}
       <ConfirmCardSlot session={session} />

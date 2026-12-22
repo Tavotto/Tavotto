@@ -97,7 +97,7 @@ export function ConfirmCardSlot({ session }: { session: AiSession }) {
         ))}
       </div>
       <div className="mt-0.5 flex items-center gap-2">
-        <Button variant="primary" size="md" data-ai-confirm-yes loading={busy} disabled={busy || notReady} onClick={() => answer(true)}>
+        <Button variant="primary" size="md" data-ai-confirm-yes loading={busy} disabled={busy || notReady} disabledReason={why ?? undefined} onClick={() => answer(true)}>
           {labels.yes}
         </Button>
         <Button variant="ghost" size="md" data-ai-confirm-no disabled={busy} onClick={() => answer(false)}>

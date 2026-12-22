@@ -323,6 +323,12 @@
       "reviewUpdated": "review link updated",
       "replySent": "reply sent",
       "envSet": "environment variables set"
+    },
+    "sentButFailed": {
+      "replySent": "The reply was sent, but the task did not finish completely. No need to send it again.",
+      "reviewShared": "The review link was created, but the task did not finish completely. No need to create it again.",
+      "reviewUpdated": "The review link was updated, but the task did not finish completely. No need to update it again.",
+      "envSet": "The environment variables were set, but the task did not finish completely. No need to set them again."
     }
   },
   "status": {
@@ -1615,11 +1621,11 @@
     "report_journal_issue": "Open journal feedback"
   },
   "confirm": {
-    "canvasChanged": "The canvas changed before you confirmed; nothing was sent. Ask again if you still want to send it.",
-    "previewFailed": "The image to upload could not be generated; nothing was sent.",
-    "openCanvas": "Open the canvas with this figure first, then confirm.",
+    "canvasChanged": "The canvas changed before you confirmed, so nothing was uploaded. If you still need it, ask the assistant again.",
+    "previewFailed": "The image to upload could not be generated, so nothing was uploaded. Ask the assistant again to retry.",
+    "openCanvas": "This figure is not on the current canvas. Open its canvas first, then confirm.",
     "shareTitle": "Create a review link for this figure?",
-    "updateTitle": "Update the review link “{{title}}” with the new version of this figure?",
+    "updateTitle": "Update the review link “{{title}}” with the current image?",
     "titleNote": "Title: {{title}}",
     "uploadNote": "Only the image is uploaded; scripts and data stay on this computer. Anyone with the link can see it.",
     "replyTitle": "Send this reply to {{author}}?",
@@ -1635,9 +1641,9 @@
     "notSend": "Not now",
     "notSet": "Not now",
     "waiting": "Waiting for your confirmation",
-    "nothingSent": "No confirmation was given; nothing was sent.",
-    "nothingChanged": "No confirmation was given; nothing was changed.",
-    "otherPage": "This was started in another browser. Please confirm it there.",
+    "nothingSent": "No confirmation within 10 minutes, so this was cancelled automatically and nothing was sent. If you still need it, ask the assistant again.",
+    "nothingChanged": "No confirmation within 10 minutes, so this was cancelled automatically and nothing was changed. If you still need it, ask the assistant again.",
+    "otherPage": "This was started in another browser. Confirm it there, or cancel it here.",
     "preview": "Image to be uploaded"
   }
 }

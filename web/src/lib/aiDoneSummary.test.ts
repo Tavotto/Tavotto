@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { doneSummary, historyWord } from './aiDoneSummary'
+import { doneSummary, historyWord, sentButFailedLines } from './aiDoneSummary'
 
 const none = { changed: false }
 
@@ -35,5 +35,25 @@ describe('收尾那一句：对外动作', () => {
     expect(historyWord('有改动', ['env_set'])).toBe('有改动，设置了环境变量')
     expect(historyWord(null, ['later_thing' as never])).toBeNull()
     expect(historyWord('有改动', undefined)).toBe('有改动')
+  })
+})
+
+describe('发出去了但任务没完成', () => {
+  it('失败 / 超时 / 停止 / 中断才出现，一件一句', () => {
+    for (const status of ['failed', 'timeout', 'cancelled', 'interrupted']) {
+      expect(sentButFailedLines(status, ['reply_sent', 'env_set'])).toEqual([
+        '回复已经发出，但任务没有全部完成。无需重复发送。',
+        '环境变量已经设置，但任务没有全部完成。无需重复设置。',
+      ])
+    }
+    expect(sentButFailedLines('failed', ['review_shared', 'review_updated'])).toEqual([
+      '审阅链接已经生成，但任务没有全部完成。无需重复生成。',
+      '审阅链接已经更新，但任务没有全部完成。无需重复更新。',
+    ])
+  })
+
+  it('正常完成、进行中、什么都没做成：不出现', () => {
+    for (const status of ['done', 'running', 'reverted']) expect(sentButFailedLines(status, ['reply_sent'])).toEqual([])
+    expect(sentButFailedLines('failed', undefined)).toEqual([])
   })
 })

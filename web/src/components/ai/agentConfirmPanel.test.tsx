@@ -98,7 +98,7 @@ describe('确认卡在助手页里不因选区丢失', () => {
       setObjects([])
       select([])
     })
-    expect(q('[data-ai-confirm-why]')!.textContent).toBe('请先打开这张图所在的画布，再确认。')
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这张图不在当前画布上。请先打开它所在的画布，再确认。')
   })
 
   it('选中别的图时卡也在；没有卡在等就维持原样', async () => {

@@ -72,7 +72,8 @@ describe('任务历史行', () => {
     expect(rows[0]).toContain('生成了审阅链接')
     expect(rows[0]).not.toContain('没有改动')
     expect(rows[1]).toContain('有改动，发送了回复')
-    expect(rows[2]).not.toContain('发送了回复')
+    expect(rows[2]).toContain('回复已经发出，但任务没有全部完成。无需重复发送。')
+    expect(rows[0]).not.toContain('无需重复')
   })
 
   beforeEach(() => {

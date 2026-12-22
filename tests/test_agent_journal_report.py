@@ -28,8 +28,9 @@ class _Cached:
 
 @pytest.fixture
 def outbound(monkeypatch):
-    for name in (contactsend.ENV_HARD_OFF, "TAVOTTO_NO_JOURNAL_SYNC"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(contactsend.ENV_HARD_OFF, raising=False)
+    # `TAVOTTO_NO_JOURNAL_SYNC` 保持 conftest 设的值：只让「工具列不列」的判据当作开着
+    monkeypatch.setattr(journalremote, "disabled", lambda: False)
     catalog = copy.deepcopy(VECTORS["catalog"])
     # 开关开着时列期刊会先同步索引：这里不许联网（同步与出站唯一入口都换掉）
     monkeypatch.setattr(journalremote, "sync", lambda **_: {})

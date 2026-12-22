@@ -519,19 +519,19 @@ export default interface Resources {
       "plain": "代码"
     },
     "confirm": {
-      "canvasChanged": "画布在确认前改过，没有发送。需要的话请再说一次。",
+      "canvasChanged": "确认之前画布有改动，所以没有上传。如仍需要，请重新告诉助手。",
       "envNote": "之后每次运行都会带上。",
       "envTitle": "为这个项目的脚本设置环境变量？",
       "notSend": "暂不发送",
       "notSet": "暂不设置",
       "notShare": "暂不生成",
       "notUpdate": "暂不更新",
-      "nothingChanged": "没有等到确认，没有做任何改动。",
-      "nothingSent": "没有等到确认，什么都没有发送。",
-      "openCanvas": "请先打开这张图所在的画布，再确认。",
-      "otherPage": "这次操作是在别的浏览器里发起的。请回到那里确认。",
+      "nothingChanged": "等待确认超过 10 分钟，已自动取消，没有做任何改动。如仍需要，请重新告诉助手。",
+      "nothingSent": "等待确认超过 10 分钟，已自动取消，没有发送任何内容。如仍需要，请重新告诉助手。",
+      "openCanvas": "这张图不在当前画布上。请先打开它所在的画布，再确认。",
+      "otherPage": "这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。",
       "preview": "要上传的画面",
-      "previewFailed": "没能生成要上传的画面，没有发送。",
+      "previewFailed": "没能生成要上传的画面，所以没有上传。请重新告诉助手，再试一次。",
       "replyNote": "拿到审阅链接的人都能看到。",
       "replyTitle": "把这条回复发给{{author}}？",
       "send": "发送",
@@ -540,7 +540,7 @@ export default interface Resources {
       "shareTitle": "为这张图生成审阅链接？",
       "titleNote": "标题：{{title}}",
       "update": "更新链接",
-      "updateTitle": "把这张图的新样子更新到审阅链接「{{title}}」？",
+      "updateTitle": "用当前画面更新审阅链接「{{title}}」？",
       "uploadNote": "只上传画面，脚本和数据不出本机。拿到链接的人都能看到。",
       "waiting": "等您确认"
     },
@@ -1393,6 +1393,12 @@ export default interface Resources {
       "revertedStatus": "已回滚助手的修改，正在重建图…",
       "round": "第 {{n}} 轮",
       "running": "正在修改脚本…",
+      "sentButFailed": {
+        "envSet": "环境变量已经设置，但任务没有全部完成。无需重复设置。",
+        "replySent": "回复已经发出，但任务没有全部完成。无需重复发送。",
+        "reviewShared": "审阅链接已经生成，但任务没有全部完成。无需重复生成。",
+        "reviewUpdated": "审阅链接已经更新，但任务没有全部完成。无需重复更新。"
+      },
       "stalled": "AI 已经 {{seconds}} 秒没有动静",
       "steps": {
         "edit": "改脚本",

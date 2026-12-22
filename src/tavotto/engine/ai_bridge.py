@@ -219,12 +219,11 @@ def _finish_session(
     exports = list(od_context.exports) if od_context is not None else []
     if exports and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "exports": exports}
-    # 确认卡做成的对外动作与环境变量：只记做成了的
+    # 确认卡做成的对外动作与环境变量：只记做成了的。任务失败 / 超时 / 被停止也照记（否则用户会再发一遍），
+    # 所以没有 TAF 任务结局的会话也补一个只带它的 `task`
     outward = list(od_context.outward) if od_context is not None else []
-    if od_context is not None and od_context.run_writes & od_context.env_writes:
-        outward.append("env_set")
-    if outward and isinstance(sess.get("task"), dict):
-        sess["task"] = {**sess["task"], "outward": outward}
+    if outward:
+        sess["task"] = {**(sess.get("task") or {}), "outward": outward}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -2380,6 +2379,7 @@ def _run(
             settings_changed=(task_hooks or {}).get("settings_changed"),
         )
         od_context.stem = str((context or {}).get("stem") or "")
+        od_context.save_outward = lambda items: ai_history.set_outward(sid, items)
         if on_event is not None:
             od_context.ui = lambda event, data: on_event(event, {"session": sid, **data})
         if attachment_count and convert is None:
@@ -3007,7 +3007,11 @@ def _run(
                     "rev": sess.get("rev"),
                     # 失败码随终态一起推（TVD-VSNF）：前端只靠这条事件收尾，缺了它「AI 没跑起来」会被说成「没通过写回前检查」
                     **({"error": sess["error"]} if sess.get("error") else {}),
-                    **({"task": dict(sess["task"])} if task is not None else {}),
+                    **(
+                        {"task": dict(sess["task"])}
+                        if task is not None or (sess.get("task") or {}).get("outward")
+                        else {}
+                    ),
                 },
             )
         except Exception as exc:  # noqa: BLE001

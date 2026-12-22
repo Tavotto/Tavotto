@@ -313,6 +313,12 @@
       "reviewUpdated": "更新了审阅链接",
       "replySent": "发送了回复",
       "envSet": "设置了环境变量"
+    },
+    "sentButFailed": {
+      "replySent": "回复已经发出，但任务没有全部完成。无需重复发送。",
+      "reviewShared": "审阅链接已经生成，但任务没有全部完成。无需重复生成。",
+      "reviewUpdated": "审阅链接已经更新，但任务没有全部完成。无需重复更新。",
+      "envSet": "环境变量已经设置，但任务没有全部完成。无需重复设置。"
     }
   },
   "status": {
@@ -1563,11 +1569,11 @@
     "report_journal_issue": "打开期刊反馈窗口"
   },
   "confirm": {
-    "canvasChanged": "画布在确认前改过，没有发送。需要的话请再说一次。",
-    "previewFailed": "没能生成要上传的画面，没有发送。",
-    "openCanvas": "请先打开这张图所在的画布，再确认。",
+    "canvasChanged": "确认之前画布有改动，所以没有上传。如仍需要，请重新告诉助手。",
+    "previewFailed": "没能生成要上传的画面，所以没有上传。请重新告诉助手，再试一次。",
+    "openCanvas": "这张图不在当前画布上。请先打开它所在的画布，再确认。",
     "shareTitle": "为这张图生成审阅链接？",
-    "updateTitle": "把这张图的新样子更新到审阅链接「{{title}}」？",
+    "updateTitle": "用当前画面更新审阅链接「{{title}}」？",
     "titleNote": "标题：{{title}}",
     "uploadNote": "只上传画面，脚本和数据不出本机。拿到链接的人都能看到。",
     "replyTitle": "把这条回复发给{{author}}？",
@@ -1583,9 +1589,9 @@
     "notSend": "暂不发送",
     "notSet": "暂不设置",
     "waiting": "等您确认",
-    "nothingSent": "没有等到确认，什么都没有发送。",
-    "nothingChanged": "没有等到确认，没有做任何改动。",
-    "otherPage": "这次操作是在别的浏览器里发起的。请回到那里确认。",
+    "nothingSent": "等待确认超过 10 分钟，已自动取消，没有发送任何内容。如仍需要，请重新告诉助手。",
+    "nothingChanged": "等待确认超过 10 分钟，已自动取消，没有做任何改动。如仍需要，请重新告诉助手。",
+    "otherPage": "这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。",
     "preview": "要上传的画面"
   }
 }

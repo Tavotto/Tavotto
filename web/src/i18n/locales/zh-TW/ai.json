@@ -298,6 +298,12 @@
       "reviewUpdated": "更新了審閱連結",
       "replySent": "傳送了回覆",
       "envSet": "設定了環境變數"
+    },
+    "sentButFailed": {
+      "replySent": "回覆已經傳送，但任務沒有全部完成。無需重複傳送。",
+      "reviewShared": "審閱連結已經產生，但任務沒有全部完成。無需重複產生。",
+      "reviewUpdated": "審閱連結已經更新，但任務沒有全部完成。無需重複更新。",
+      "envSet": "環境變數已經設定，但任務沒有全部完成。無需重複設定。"
     }
   },
   "status": {
@@ -1666,11 +1672,11 @@
     "report_journal_issue": "開啟期刊回饋視窗"
   },
   "confirm": {
-    "canvasChanged": "畫布在確認前有變更，未傳送任何內容。如仍需傳送，請再說一次。",
-    "previewFailed": "未能產生要上傳的畫面，未傳送任何內容。",
-    "openCanvas": "請先開啟這張圖所在的畫布，再確認。",
+    "canvasChanged": "確認之前畫布有變更，所以沒有上傳。如仍需要，請重新告訴助手。",
+    "previewFailed": "未能產生要上傳的畫面，所以沒有上傳。請重新告訴助手，再試一次。",
+    "openCanvas": "這張圖不在目前的畫布上。請先開啟它所在的畫布，再確認。",
     "shareTitle": "為這張圖建立審閱連結？",
-    "updateTitle": "將這張圖的新版本更新到審閱連結「{{title}}」？",
+    "updateTitle": "用目前畫面更新審閱連結「{{title}}」？",
     "titleNote": "標題：{{title}}",
     "uploadNote": "只上傳畫面，腳本和資料不會離開本機。取得連結的人都能看到。",
     "replyTitle": "將這則回覆傳給{{author}}？",
@@ -1686,9 +1692,9 @@
     "notSend": "暫不傳送",
     "notSet": "暫不設定",
     "waiting": "等您確認",
-    "nothingSent": "沒有等到確認，未傳送任何內容。",
-    "nothingChanged": "沒有等到確認，未做任何變更。",
-    "otherPage": "這次操作是在另一個瀏覽器中發起的。請回到那裡確認。",
+    "nothingSent": "等待確認超過 10 分鐘，已自動取消，未傳送任何內容。如仍需要，請重新告訴助手。",
+    "nothingChanged": "等待確認超過 10 分鐘，已自動取消，未做任何變更。如仍需要，請重新告訴助手。",
+    "otherPage": "這次操作是在另一個瀏覽器中發起的。請回到那裡確認，也可以在這裡取消。",
     "preview": "要上傳的畫面"
   }
 }

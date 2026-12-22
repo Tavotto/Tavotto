@@ -318,6 +318,12 @@
       "reviewUpdated": "lien de relecture mis à jour",
       "replySent": "réponse envoyée",
       "envSet": "variables d’environnement définies"
+    },
+    "sentButFailed": {
+      "replySent": "La réponse a été envoyée, mais la tâche n’a pas été entièrement terminée. Inutile de l’envoyer à nouveau.",
+      "reviewShared": "Le lien de relecture a été créé, mais la tâche n’a pas été entièrement terminée. Inutile de le créer à nouveau.",
+      "reviewUpdated": "Le lien de relecture a été mis à jour, mais la tâche n’a pas été entièrement terminée. Inutile de le mettre à jour à nouveau.",
+      "envSet": "Les variables d’environnement ont été définies, mais la tâche n’a pas été entièrement terminée. Inutile de les définir à nouveau."
     }
   },
   "status": {
@@ -1776,11 +1782,11 @@
     "report_journal_issue": "Ouvrir le retour sur la revue"
   },
   "confirm": {
-    "canvasChanged": "La toile a changé avant la confirmation ; rien n’a été envoyé. Si vous souhaitez toujours l’envoyer, redemandez-le.",
-    "previewFailed": "L’image à envoyer n’a pas pu être générée ; rien n’a été envoyé.",
-    "openCanvas": "Ouvrez d’abord la toile qui contient cette figure, puis confirmez.",
+    "canvasChanged": "La toile a changé avant la confirmation : rien n’a été envoyé. Si vous en avez encore besoin, redemandez-le à l’assistant.",
+    "previewFailed": "L’image à envoyer n’a pas pu être générée : rien n’a été envoyé. Redemandez-le à l’assistant pour réessayer.",
+    "openCanvas": "Cette figure n’est pas sur la toile actuelle. Ouvrez d’abord sa toile, puis confirmez.",
     "shareTitle": "Créer un lien de relecture pour cette figure ?",
-    "updateTitle": "Mettre à jour le lien de relecture « {{title}} » avec la nouvelle version de cette figure ?",
+    "updateTitle": "Mettre à jour le lien de relecture « {{title}} » avec l’image actuelle ?",
     "titleNote": "Titre : {{title}}",
     "uploadNote": "Seule l’image est envoyée ; les scripts et les données restent sur cet ordinateur. Toute personne disposant du lien peut la voir.",
     "replyTitle": "Envoyer cette réponse à {{author}} ?",
@@ -1796,9 +1802,9 @@
     "notSend": "Pas maintenant",
     "notSet": "Pas maintenant",
     "waiting": "En attente de votre confirmation",
-    "nothingSent": "Aucune confirmation ; rien n’a été envoyé.",
-    "nothingChanged": "Aucune confirmation ; rien n’a été modifié.",
-    "otherPage": "Cette opération a été lancée dans un autre navigateur. Veuillez la confirmer là-bas.",
+    "nothingSent": "Aucune confirmation en 10 minutes : l’opération a été annulée automatiquement et rien n’a été envoyé. Si vous en avez encore besoin, redemandez-le à l’assistant.",
+    "nothingChanged": "Aucune confirmation en 10 minutes : l’opération a été annulée automatiquement et rien n’a été modifié. Si vous en avez encore besoin, redemandez-le à l’assistant.",
+    "otherPage": "Cette opération a été lancée dans un autre navigateur. Confirmez-la là-bas, ou annulez-la ici.",
     "preview": "Image à envoyer"
   }
 }

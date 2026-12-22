@@ -308,6 +308,12 @@
       "reviewUpdated": "Prüflink aktualisiert",
       "replySent": "Antwort gesendet",
       "envSet": "Umgebungsvariablen gesetzt"
+    },
+    "sentButFailed": {
+      "replySent": "Die Antwort wurde gesendet, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut senden.",
+      "reviewShared": "Der Review-Link wurde erstellt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut erstellen.",
+      "reviewUpdated": "Der Review-Link wurde aktualisiert, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut aktualisieren.",
+      "envSet": "Die Umgebungsvariablen wurden gesetzt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut setzen."
     }
   },
   "status": {
@@ -1721,11 +1727,11 @@
     "report_journal_issue": "Zeitschriften-Feedback öffnen"
   },
   "confirm": {
-    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert; es wurde nichts gesendet. Wenn Sie es weiterhin senden möchten, bitten Sie erneut darum.",
-    "previewFailed": "Das Bild zum Hochladen konnte nicht erzeugt werden; es wurde nichts gesendet.",
-    "openCanvas": "Öffnen Sie zuerst die Zeichenfläche mit dieser Abbildung und bestätigen Sie dann.",
+    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert, daher wurde nichts hochgeladen. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "previewFailed": "Das Bild zum Hochladen konnte nicht erzeugt werden, daher wurde nichts hochgeladen. Bitten Sie den Assistenten erneut darum, um es noch einmal zu versuchen.",
+    "openCanvas": "Diese Abbildung ist nicht auf der aktuellen Zeichenfläche. Öffnen Sie zuerst ihre Zeichenfläche und bestätigen Sie dann.",
     "shareTitle": "Review-Link für diese Abbildung erstellen?",
-    "updateTitle": "Review-Link „{{title}}“ mit der neuen Fassung dieser Abbildung aktualisieren?",
+    "updateTitle": "Review-Link „{{title}}“ mit dem aktuellen Bild aktualisieren?",
     "titleNote": "Titel: {{title}}",
     "uploadNote": "Nur das Bild wird hochgeladen; Skripte und Daten bleiben auf diesem Computer. Jede Person mit dem Link kann es sehen.",
     "replyTitle": "Diese Antwort an {{author}} senden?",
@@ -1741,9 +1747,9 @@
     "notSend": "Jetzt nicht",
     "notSet": "Jetzt nicht",
     "waiting": "Wartet auf Ihre Bestätigung",
-    "nothingSent": "Keine Bestätigung erhalten; es wurde nichts gesendet.",
-    "nothingChanged": "Keine Bestätigung erhalten; es wurde nichts geändert.",
-    "otherPage": "Dies wurde in einem anderen Browser gestartet. Bitte bestätigen Sie es dort.",
+    "nothingSent": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts gesendet. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "nothingChanged": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts geändert. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "otherPage": "Dies wurde in einem anderen Browser gestartet. Bitte bestätigen Sie es dort, oder brechen Sie es hier ab.",
     "preview": "Bild, das hochgeladen wird"
   }
 }

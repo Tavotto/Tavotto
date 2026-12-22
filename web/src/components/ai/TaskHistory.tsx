@@ -27,6 +27,7 @@ import { Button, IconButton } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { LegacyHistoryLine } from './LegacyHistoryLine'
 import { SearchInput } from '../ui/SearchInput'
+import { SentButFailed } from './SentButFailed'
 import { Select } from '../ui/Select'
 import { statusLabel } from './transcriptModel'
 import { AgentBadge, HistoryDetailsCard, HoverPopover, RevertConflictCard } from './historyRowCards'
@@ -247,6 +248,7 @@ function HistoryRow({
       className="group/hrow relative rounded-md px-2 py-1.5 transition-colors duration-fast focus-within:bg-surface-hover hover:bg-surface-hover"
     >
       <p className="line-clamp-2 text-sm leading-relaxed text-ink">{entry.prompt}</p>
+      <SentButFailed status={entry.status} outward={entry.outward} className="m-0 mt-0.5 break-words text-xs text-ink-2" />
       <div data-ai-history-meta className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 pe-20 text-xs text-ink-3">
         <AgentBadge entry={entry} agent={agent} name={agentName} pj={pj} />
         <HoverPopover
