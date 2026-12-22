@@ -540,7 +540,7 @@
     "data_header_row_invalid": "該列無法作為欄位名稱。請改用其他列。",
     "data_excel_unsupported": "不支援舊版 Excel 檔案（.xls / .xlsb）。請在 Excel 中將檔案另存為 .xlsx 或 CSV。",
     "data_xlsx_invalid": "此 Excel 檔案已損毀或不是有效的 .xlsx，因此無法讀取。",
-    "data_xlsx_too_large": "此 Excel 檔案解壓縮後過大，或內容過多，因此未讀取。",
+    "data_xlsx_too_large": "此 Excel 檔案超出本機可讀取的大小，請另存為 CSV 後再選擇。",
     "data_xlsx_unsafe": "此 Excel 檔案含有不安全的內容（例如外部實體），因此未讀取。",
     "data_sheet_not_found": "在此 Excel 檔案中找不到所選的工作表。",
     "data_missing": "第 {{row}} 列第 {{col}} 欄是空白的。請填入資料或刪除該列。",

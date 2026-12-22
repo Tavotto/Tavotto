@@ -8564,6 +8564,8 @@ def api_package():
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": len(assets),
             "missing": missing_now,
@@ -8764,6 +8766,8 @@ def _api_chart_package(body):
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": asset_count,
             "missing": sorted(missing),
@@ -18333,7 +18337,9 @@ def _change_plan_compute(
             blocks=answer_blocks
             and prev is None
             and source == "assistant"
-            and ec.answer_blocks_enabled(),
+            and ec.answer_blocks_enabled()
+            # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
+            and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
         )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
@@ -21785,6 +21791,8 @@ def api_ai_fix():
                 **_fix_session_env(sess),
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
+                # 读取范围不限（只留凭据硬拦），与宿主修复一致：维护者 Desk 卡 c-f13704c3c3 `scope=c`
+                "read_unrestricted": True,
             },
         )
     except BaseException as exc:
@@ -21919,7 +21927,9 @@ def api_ai_fix_r():
                     "rscript": rscript,
                     "library": library,
                     "packages": _r_failure_packages(report_error.get("params") or {}),
-                }
+                },
+                # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
+                "read_unrestricted": True,
             },
         )
     except engine_fixsession.FixError as exc:
