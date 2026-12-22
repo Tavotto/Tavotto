@@ -2220,7 +2220,7 @@
         "refused": "El servicio de IA rechazó esta solicitud",
         "other": "Esta vez la IA no pudo corregirlo"
       },
-      "otherPage": "Esta reparación se inició en otro navegador. Confírmala allí, o detenla y vuelve a empezar."
+      "otherPage": "Esta reparación se inició en otro navegador. Confírmala allí, o cancélala y vuelve a empezar."
     },
     "inputs": {
       "title": "Entradas capturadas",

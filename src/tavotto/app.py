@@ -22216,8 +22216,13 @@ def api_ai_fix_answer(fix_id):
         abort(400)
     try:
         owner = engine_fixsession.SESSIONS.owner_of(fix_id, current_ctx().id)
-        if not _card_answer_allowed(owner, refusal=body.get("answer") in ("no", "skip")):
+        refusal = body.get("answer") in ("no", "skip")
+        if not _card_answer_allowed(owner, refusal=refusal):
             raise engine_fixsession.FixError("fix_confirm_other_page", 403)
+        # 别的登录点「取消 / 跳过」= 结束整个会话：只拒这一步的话会话仍归原来那个登录，下一张卡照样批不了，
+        # 也没法重新发起（同一时间只有一个修复会话）
+        if refusal and _card_login() != owner:
+            return jsonify(engine_fixsession.SESSIONS.cancel(fix_id, current_ctx().id))
         out = engine_fixsession.SESSIONS.answer(
             fix_id, current_ctx().id, body.get("card_id"), body.get("answer"), body.get("text")
         )
@@ -23985,8 +23990,8 @@ def _card_login() -> str | None:
 
 
 def _card_answer_allowed(owner: str | None, *, refusal: bool) -> bool:
-    """确认卡能不能由这个请求回答（ADR 0008 修订 2026-12-22）。拒绝 / 跳过任何页面登录都行（换了浏览器的人有出路）；
-    其余回答只认发起任务的那个登录。"""
+    """确认卡能不能由这个请求回答（ADR 0008 修订 2026-12-22）。拒绝 / 跳过任何页面登录都行（换了浏览器的人有出路：
+    别的登录的拒绝由调用处结束整个会话）；其余回答只认发起任务的那个登录。"""
     login = _card_login()
     return login is not None and (refusal or login == owner)
 

@@ -22,6 +22,8 @@ export interface AiFixFlowUi {
   details?: ReactNode
   primary?: ReactNode
   ghost?: ReactNode
+  /** 按钮下面的一行灰字（这张卡要在别的浏览器里确认） */
+  note?: ReactNode
 }
 
 /** 卡片详情：AI 查看过哪些项目外的位置（没看过就整块不显示） */
@@ -222,6 +224,12 @@ export function aiFixFlow(
   if (!ui || !entry.fixId || (entry.phase !== 'running' && entry.phase !== 'waiting' && entry.phase !== 'done')) return ui
   return {
     ...ui,
+    note:
+      entry.card && entry.otherPageCard === entry.card.id ? (
+        <p role="status" data-ai-fix-other-page className="m-0 break-words text-sm text-ink-3">
+          {ft('otherPage')}
+        </p>
+      ) : undefined,
     details: (
       <>
         {ui.details}

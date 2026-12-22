@@ -2220,7 +2220,7 @@
         "refused": "Le service d’IA a refusé cette requête",
         "other": "L’IA n’a pas pu corriger le problème cette fois-ci"
       },
-      "otherPage": "Cette réparation a été lancée dans un autre navigateur. Confirmez-la là-bas, ou arrêtez-la puis relancez."
+      "otherPage": "Cette réparation a été lancée dans un autre navigateur. Confirmez-la là-bas, ou annulez-la puis relancez."
     },
     "inputs": {
       "title": "Entrées capturées",

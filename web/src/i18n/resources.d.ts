@@ -9332,7 +9332,7 @@ export default interface Resources {
         "listSep": "、",
         "notFixed": "这次没能修好",
         "other": "我自己填…",
-        "otherPage": "这次修复是在别的浏览器里发起的。请回到那里确认，或停止后重新发起。",
+        "otherPage": "这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。",
         "outsideBackup": "运行前会备份项目里的脚本，出问题可以恢复。",
         "outsideNoSandbox": "由于这台电脑没有沙盒，需要在你确认后继续",
         "outsideTitle": "这条命令需要修改项目以外的文件",

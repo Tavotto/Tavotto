@@ -479,6 +479,10 @@ def test_confirm_card_needs_the_browser_login_that_started_it(served, monkeypatc
         fixsession.SESSIONS, "answer", lambda *a: answered.append(a[3]) or {"ok": True}
     )
     monkeypatch.setattr(appmod, "current_ctx", lambda: type("Ctx", (), {"id": "p"})())
+    ended: list[str] = []
+    monkeypatch.setattr(
+        fixsession.SESSIONS, "cancel", lambda fix_id, scope: ended.append(fix_id) or {"ok": True}
+    )
 
     def answer(value: str, headers: dict) -> int:
         return http_post_json(
@@ -491,14 +495,18 @@ def test_confirm_card_needs_the_browser_login_that_started_it(served, monkeypatc
     assert answer("yes", secret) == 403
     assert answer("yes", {**secret, "Cookie": cookie}) == 403
     assert answer("no", secret) == 403
-    # 另一个登录：不能批准，可以拒绝
+    # 另一个登录：不能批准；拒绝可以，但结束的是整个会话（不是只拒这一步）
     assert answer("yes", {"Cookie": other}) == 403
+    assert ended == []
     assert answer("no", {"Cookie": other}) == 200
-    assert answered == ["no"]
+    assert answered == [] and ended == ["fx_1"]
     # 发起的登录可以；同一浏览器重新打开（续签）之后仍然可以
     assert answer("yes", {"Cookie": cookie}) == 200
     assert answer("yes", {"Cookie": _relaunch_cookie(served, previous=cookie)}) == 200
-    assert answered == ["no", "yes", "yes"]
+    assert answered == ["yes", "yes"]
+    # 发起的登录点取消：照旧只拒绝这一步
+    assert answer("no", {"Cookie": cookie}) == 200
+    assert answered == ["yes", "yes", "no"] and ended == ["fx_1"]
 
 
 def test_two_instances_do_not_share_the_cookie_name(served):
