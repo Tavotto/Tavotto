@@ -78,7 +78,7 @@ export function PageBoundsHint() {
     >
       <IconSlot><Lightbulb size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden /></IconSlot>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <p>{t('hints.layout_page_bounds')}</p>
+        <p className="text-pretty">{t('hints.layout_page_bounds')}</p>
         <Button
           variant="ghost"
           size="sm"
