@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, openElementsTab, test, waitForDocumentReady } from './fixtures'
-import { openOrigin as open, saveOriginCopy as save } from './origin'
+import { openOrigin as open, openOriginMenu, saveOriginCopy as save } from './origin'
 
 const digest = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
@@ -25,7 +25,7 @@ test('compare the current iris fit with the author PNG and inspect an unsupporte
     await width.fill('7')
     await width.press('Enter')
     const edited = await (await changed).json()
-    await page.locator('[data-document-menu]').click()
+    await openOriginMenu(page)
     const snapshot = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/preview_png' &&
       r.request().postDataJSON()?.with_manifest && r.request().postDataJSON()?.w === 800)
     await page.locator('[data-compare-origin-page]').click()
@@ -56,7 +56,7 @@ test('compare the current iris fit with the author PNG and inspect an unsupporte
     expect(Buffer.from(local.hash).toString('hex')).toBe(digest(iris))
     await page.keyboard.press('Escape')
 
-    await page.locator('[data-document-menu]').click()
+    await openOriginMenu(page)
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
     const unsupported = readFileSync(path.join(fixtures, 'originlab/TerDensity.opju'))
@@ -100,7 +100,7 @@ test('move an iris plot across the page edge and reopen the suggested native pos
     const target = data.params.patches[0].value
     const preview = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
       r.request().postDataJSON()?.patches?.some((p: { prop: string; value: number[] }) => p.prop === 'position' && p.value[0] === target[0]))
-    await page.getByRole('button', { name: /预览 Origin 坐标轴|Preview Origin axes/ }).click()
+    await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
     expect((await preview).status()).toBe(200)
     const response = await save(page)
     expect(response.status()).toBe(201)
@@ -295,7 +295,7 @@ test('edit an iris legend frame and preview the loss of its hidden pen before sa
     expect(review.status()).toBe(409)
     expect((await review.json()).code).toBe('origin_copy_legend_frame')
     const preview = render('frame_linewidth', 1)
-    await page.getByRole('button', { name: /预览 Origin 图例|Preview Origin legend/ }).click()
+    await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
     expect((await preview).status()).toBe(200)
     const cleared = await reopen()
     expect(cleared('frameon')).toBe(false)
