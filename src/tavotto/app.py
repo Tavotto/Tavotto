@@ -18333,7 +18333,9 @@ def _change_plan_compute(
             blocks=answer_blocks
             and prev is None
             and source == "assistant"
-            and ec.answer_blocks_enabled(),
+            and ec.answer_blocks_enabled()
+            # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
+            and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
         )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它

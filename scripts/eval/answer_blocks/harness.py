@@ -15,6 +15,8 @@
   4. 概念题误用结构块 ≤ 10%（主体不是 `text` / 只写结论）；
   5. 四类题（清单 / 配色 / 先问清 / 方案）用上对应结构块 ≥ 80%；
   6. P50 耗时 ≤ Markdown 的 1.5 倍（同一批题，给了 `--plain` 才判）。
+`guard` 是每周看护（ADR 0245「看护」）：本周 `report --out` 的结果 + 上周 `guard --out` 的结果 → 连续两周没过的判据；
+非空时由每周评测循环发卡请维护者批准，批准后内置 AI 网关下发 `"answer_blocks": "off"`。不调模型。
 盲评（agy / 维护者）不在这里，看 `gallery` 子命令导出的页面。
 """
 
@@ -36,6 +38,10 @@ for _stream in (sys.stdout, sys.stderr):
 
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
+#: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
+INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
+#: 一周里这类失败超过这个比例 = 没跑完整，不判超线
+MAX_INFRA_SHARE = 0.10
 
 
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
@@ -226,6 +232,9 @@ def report(args: argparse.Namespace) -> None:
         ]
         sk_misuse = [r for r in sk_other if (r.get("answer") or {}).get("sketch")]
         fallback = [r for r in rs if _kind(r) is None]
+        # 网络 / 额度 / 超时这类失败不是结构块的问题：每周看护据此判「这周没跑完整」，不当超线（`guard`）
+        infra = [r for r in rs if not r.get("ok") and r.get("reason") in INFRA_REASONS]
+        used = [r for r in rs if _kind(r) not in (None, "none", "edit", "text")]
         concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
         misuse = [
             r for r in concept if _kind(r) not in ("text", "none", None)
@@ -256,6 +265,8 @@ def report(args: argparse.Namespace) -> None:
             "missing_examples": missing[:5],
             "dropped_ids": f"{dropped}/{pal_items}",
             "fallback": f"{len(fallback)}/{len(rs)}",
+            "infra_errors": len(infra),
+            "blocks_used": f"{len(used)}/{len(rs)}",
             "concept_misuse": f"{len(misuse)}/{len(concept)}",
             "four_kind_hit": f"{len(hit)}/{len(four)}",
             "per_category_hit": per_cat,
@@ -302,6 +313,40 @@ def report(args: argparse.Namespace) -> None:
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+
+
+def guard_verdict(cur: dict, prev: dict | None) -> dict:
+    """每周看护（ADR 0245「看护」）：本周 `report` 的全量（`splits.all`）+ 上周 `guard` 的结果 → 本周结论。
+
+    * `incomplete`：网络 / 额度类失败超过 `MAX_INFRA_SHARE`，不判超线，也不打断连续计数（沿用上周的 `over`）；
+    * `over`：本周没过的判据（编号 + 名字）；
+    * `two_weeks`：本周与上一次完整的一周都没过的判据——非空就该发卡请维护者批准暂停（`pause`）。"""
+    s = cur["splits"]["all"]
+    incomplete = s.get("infra_errors", 0) > MAX_INFRA_SHARE * s["n"]
+    over = [] if incomplete else sorted(k for k, ok in s["pass"].items() if not ok)
+    last = (prev or {}).get("over") or []
+    two = [] if incomplete else [k for k in over if k in last]
+    return {
+        "file": cur.get("file"),
+        "n": s["n"],
+        "incomplete": incomplete,
+        "over": last if incomplete else over,
+        "two_weeks": two,
+        "pause": bool(two),
+        "numbers": {
+            k: s.get(k)
+            for k in ("blocks_used", "fallback", "missing_text", "dropped_ids", "infra_errors")
+        },
+    }
+
+
+def guard(args: argparse.Namespace) -> None:
+    cur = json.loads(Path(args.report).read_text())
+    prev = json.loads(Path(args.prev).read_text()) if args.prev else None
+    text = json.dumps(guard_verdict(cur, prev), ensure_ascii=False, indent=1)
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n")
@@ -370,6 +415,13 @@ def main() -> None:
     p.add_argument("--features", help="按哪几件的判据报告：point,tune,sketch")
     p.add_argument("--out")
     p.set_defaults(fn=report)
+    g = sub.add_parser(
+        "guard", help="每周看护：本周 report + 上周 guard → 连续两周超线的判据（不调模型）"
+    )
+    g.add_argument("report")
+    g.add_argument("--prev", help="上周 guard 的输出")
+    g.add_argument("--out")
+    g.set_defaults(fn=guard)
     a = ap.parse_args()
     a.fn(a)
 
