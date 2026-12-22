@@ -191,6 +191,9 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
                 or axis.get("power_guides")
                 or axis.get("bound_guides")
                 or axis.get("mean_markers")
+                # Page-drawing arrows (those with a coordinate space) are
+                # appended after every series; data arrows precede them.
+                or any("space" in arrow for arrow in axis.get("direction_arrows", ()))
             )
             group_count = None
             if (
