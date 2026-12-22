@@ -28,17 +28,19 @@ _sleep = time.sleep
 
 #: 插件备的诊断包在 `diagsend` 里的会话键
 _SCOPE = "agent-feedback"
-#: 严格导出包里允许出现的条目与框里对它的说法。**名单之外的一律不发**（发送包独有的 `detail-*` /
+#: 严格导出包里允许出现的条目（框里只列名字和大小）。**名单之外的一律不发**（发送包独有的 `detail-*` /
 #: `optional-*`、前端状态、任何附件都不在内）。
-STRICT_ENTRIES = {
-    "report.json": "版本、系统、渲染环境、项目状态与最近错误",
-    "app.log": "程序日志（只有固定文字与错误类别）",
-    "config.json": "Tavotto 的设置",
-    "task-diagnostics.json": "最近任务的结果分类",
-    "exec-traces.json": "最近任务的执行步骤与结果",
-    "manifest.json": "包内清单",
-    "README.txt": "包的说明",
-}
+STRICT_ENTRIES = frozenset(
+    {
+        "report.json",  # 版本、系统、渲染环境、项目状态与最近错误
+        "app.log",  # 程序日志（只有固定文字与错误类别）
+        "config.json",  # Tavotto 的设置
+        "task-diagnostics.json",  # 最近任务的结果分类
+        "exec-traces.json",  # 最近任务的执行步骤与结果
+        "manifest.json",  # 包内清单
+        "README.txt",  # 包的说明
+    }
+)
 
 #: 控制符（换行、制表除外）、零宽与双向覆盖：它们能让框里看到的和实际发出的不是一回事
 _INVISIBLE = re.compile(
@@ -191,7 +193,7 @@ def _bundle_confirmation_text(out: Outbound) -> str:
         f"大小：{out.size} 字节",
         f"sha256：{out.sha256}",
         "包内条目：",
-        *(f"- {name}（{size} 字节）：{STRICT_ENTRIES[name]}" for name, size in out.entries),
+        *(f"- {name}（{size} 字节）" for name, size in out.entries),
     ]
     lines += ["附言：", out.text] if out.text else ["附言：（无）"]
     return "\n".join(lines)
