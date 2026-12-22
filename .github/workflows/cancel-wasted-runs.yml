@@ -48,7 +48,8 @@ jobs:
       pull-requests: read # 读 PR 此刻的标签与 head
       actions: write
     steps:
-      # 脚本与判断一律取默认分支，不跑 PR 带来的任何内容。
+      # 脚本与判断一律取默认分支，不跑 PR 带来的任何内容。默认分支上还没有脚本时（引入它的 PR 自己
+      # 与它的合并组）下面两步直接退出 0、什么都不取消。
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.repository.default_branch || 'main' }}
@@ -60,7 +61,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python3 -I scripts/ci/cancel_wasted_runs.py stale-groups
+        run: |
+          if [ ! -f scripts/ci/cancel_wasted_runs.py ]; then
+            echo "::notice::默认分支上还没有取消脚本，本轮不取消任何 run"
+            exit 0
+          fi
+          python3 -I scripts/ci/cancel_wasted_runs.py stale-groups
       - name: 取消同 SHA 上多余的排队 run
         if: github.event_name == 'pull_request'
         env:
@@ -68,4 +74,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 -I scripts/ci/cancel_wasted_runs.py duplicate-pr --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
+        run: |
+          if [ ! -f scripts/ci/cancel_wasted_runs.py ]; then
+            echo "::notice::默认分支上还没有取消脚本，本轮不取消任何 run"
+            exit 0
+          fi
+          python3 -I scripts/ci/cancel_wasted_runs.py duplicate-pr --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"

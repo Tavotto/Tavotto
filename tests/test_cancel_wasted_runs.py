@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import subprocess
 import sys
+import textwrap
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -792,6 +794,23 @@ class TestWorkflowContract:
 
     def test_runs_the_script_isolated(self):
         assert self.code.count("python3 -I scripts/ci/cancel_wasted_runs.py") == 2
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="这个 job 只在 ubuntu 上跑 bash")
+    def test_a_default_branch_without_the_script_is_a_quiet_no_op(self, tmp_path):
+        """脚本取默认分支：引入它的 PR 自己与它的合并组上还没有脚本，两步都只能退出 0、不许红。"""
+        blocks = re.findall(r"(?m)^        run: \|\n((?:          .*\n)+)", self.text)
+        assert len(blocks) == 2
+        for block in blocks:
+            done = subprocess.run(
+                ["bash", "-e", "-c", textwrap.dedent(block)],
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=30,
+            )
+            assert done.returncode == 0, done.stderr
+            assert "::notice::" in done.stdout
 
     def test_does_not_touch_the_gates(self):
         """不改 ci.yml 的 Gate：没有任何 Gate 把这个 workflow 当成必需检查或上游。"""
