@@ -238,6 +238,7 @@ from .engine import (
     vectormeasure as engine_vectormeasure,
     vectorplan as engine_vectorplan,
     versionstore as engine_versionstore,
+    versiontimeline as engine_versiontimeline,
     workdir as engine_workdir,
     writetripwire as engine_writetripwire,
 )
@@ -19152,7 +19153,7 @@ class _AgentLayoutHost:
         )
 
     def measure(self, panel: dict, requests: list) -> dict:
-        # 先作废上一次的 PDF：这次量失败时，导出 / 预检 / 看图不得拿旧图顶上
+        # 任务里同一张子图会量很多次：这次量不出来就不能让看图 / 预检继续用上一次的 PDF
         self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
         with bound_project(self._ctx):
             fid, overrides, worker, stem = self._worker(panel)
@@ -30625,28 +30626,20 @@ VERSION_KEEP_BYTES = engine_versionstore.KEEP_BYTES
 
 
 _version_seq = 0
-#: 本进程的区分段（6 位十六进制随机数，定长）：两个后端进程共用数据目录时，毫秒时间戳 + 进程内序号会撞 id，
-#: 撞了之后缩略图 / 重命名 / 删除按 id 找节点会认错人。定长所以 `(区分段, 序号)` 拼起来不会有歧义。
-_VERSION_PROC_TAG = secrets.token_hex(3)
+#: 本进程的区分段（定长随机数）：两个后端进程共用数据目录时避免撞 id。格式在 `engine/versiontimeline.format_version_id`。
+_VERSION_PROC_TAG = engine_versiontimeline.PROC_TAG
 
 
 def _new_version_id() -> str:
-    """毫秒时间戳 + 进程区分段 + 进程内序号：同毫秒内连续创建（复制紧跟保存）、两个进程同毫秒创建都不碰撞。
-
-    形状仍是 `_VERSION_ID_RE`（`v<hex>-<hex>`）。调用方在版本锁内还要对已有 id 核一遍（`_fresh_version_id`）。
-    """
+    """毫秒时间戳 + 进程区分段 + 进程内序号（格式的唯一出处：`engine/versiontimeline.format_version_id`）。"""
     global _version_seq
     _version_seq += 1
-    return f"v{int(time.time() * 1000):x}-{_VERSION_PROC_TAG}{_version_seq:x}"
+    return engine_versiontimeline.format_version_id(_VERSION_PROC_TAG, _version_seq)
 
 
 def _fresh_version_id(existing: list[dict]) -> str:
     """锁内取一个不与现有节点重名的 id（理论上很少撞；撞了就重取，绝不覆盖别人的节点）。"""
-    taken = {v.get("id") for v in existing}
-    while True:
-        vid = _new_version_id()
-        if vid not in taken:
-            return vid
+    return engine_versiontimeline.fresh_version_id(existing, lambda: _new_version_id())
 
 
 def _versions_path(doc_id: str) -> Path:
@@ -30662,18 +30655,9 @@ def _versions_directory(*, create: bool = False) -> Path:
 
 
 def _versions_source_path(doc_id: str) -> Path | None:
-    """时间线**此刻实际会读哪个文件**；两个候选都不在就是 `None`。
-
-    旧单文件的读（`_LegacyTimeline`）与迁移（`_timeline_for_write`）共用这一份，
-    **不许各写一份**：两处对「读的是哪个文件」答得不一样的话，迁走的就不是用户看到的那份。
-    """
+    """时间线**此刻实际会读哪个文件**；两个候选都不在就是 `None`（判据在 `engine/versiontimeline.legacy_source`）。"""
     p = _versions_path(doc_id)
-    if p.is_file():
-        return p
-    # 升级前的历史在数据目录 layouts/_versions/：项目里还没有这份文档的
-    # 版本文件时继续可见；一旦保存过新版本，就以项目里的为准
-    legacy = VERSIONS_DIR / p.name
-    return legacy if legacy.is_file() else None
+    return engine_versiontimeline.legacy_source(p.parent, p.stem, VERSIONS_DIR)
 
 
 # 旧单文件的读写器 `_load_versions` / `_save_versions`：D2 起**产品代码不再调用**——读走
@@ -30762,10 +30746,8 @@ def _save_versions(doc_id: str, versions: list[dict], keep: dict | None = None) 
 #: 那样一个拼错的 moment 会在时间线上没有标记、还跟普通自动节点一起先被裁。
 VERSION_MOMENTS = engine_versionstore.MOMENTS
 
-#: 内容没变就不记的关键时刻（用户 2026-10-31 裁定）：打开 / 关闭 / 恢复前只说明「这时候长这样」，
-#: 与上一条相同时上一条就是它，不记也丢不了任何能恢复的东西。导出 / 保存 / 写回照记：
-#: 「投稿前导出过的那一版」这类标记即使内容没变也是用户要找的东西（ADR 0101）。
-_MOMENTS_SKIPPED_WHEN_UNCHANGED = frozenset({"open", "close", "before_restore"})
+#: 内容没变就不记的关键时刻（用户 2026-10-31 裁定）：判据与说明在 `engine/versiontimeline`（桌面与宿主插件共用）。
+_MOMENTS_SKIPPED_WHEN_UNCHANGED = engine_versiontimeline.MOMENTS_SKIPPED_WHEN_UNCHANGED
 
 #: 后端给未命名节点起的名字（`api_versions_create` 的 `strftime`）。只在读**旧**
 #: 条目时用：`named` 字段出现之前，手动存的那一版名字要么是用户敲的、要么是这个
@@ -30780,67 +30762,42 @@ _version_kind = engine_versionstore.kind
 
 
 def _versions_budget(versions: list[dict], file_size: int | None = None) -> dict:
-    """这份时间线里**命名节点**占了多少字节——超限提示与拒绝再命名的事实来源。
+    """这份时间线里**命名节点**占了多少字节——超限提示与拒绝再命名的事实来源（旧单文件的口径在 `LegacyTimeline.budget`）。
 
-    量的是 `_save_versions` 会写出的同一种字节（逐条 `dumps_json`），不另估。
-
-    `file_size` 是列表端点的捷径：整个文件都没超上限，命名节点就不可能超，
-    不必把它们再序列化一遍（实测 24 MB、百来个命名节点时这一遍约 150 ms，
-    而列表每打开一次抽屉就调一次）。此时 `namedBytes` 缺席——「没量」不冒充「0」。
-    """
+    量的是 `_save_versions` 会写出的同一种字节（逐条 `dumps_json`），不另估。`file_size` 是列表端点的捷径。"""
     if file_size is not None and file_size <= VERSION_KEEP_BYTES:
         return {"limit": VERSION_KEEP_BYTES, "namedOver": False}
     return _budget_dict(sum(len(engine_atomicio.dumps_json(v)) for v in versions if _is_named(v)))
 
 
 def _budget_dict(named_bytes: int) -> dict:
-    return {
-        "namedBytes": named_bytes,
-        "limit": VERSION_KEEP_BYTES,
-        "namedOver": named_bytes > VERSION_KEEP_BYTES,
-    }
+    return engine_versiontimeline.budget_dict(named_bytes, VERSION_KEEP_BYTES)
 
 
-#: 节点名字的长度上限（字符）。与前端 `VERSION_NAME_MAX`（`web/src/lib/api.ts`）严格同源，
-#: 看护在 `tests/test_layout_timeline.py`。没有上限的话，命名节点之间反复改名能把受保护的
-#: 字节一直撑大（Codex #679）；上限之内的增长由 `_named_budget_refusal` 管。
-VERSION_NAME_MAX = 100
+#: 节点名字的长度上限（字符）。与前端 `VERSION_NAME_MAX`（`web/src/lib/api.ts`）严格同源，看护在 `tests/test_layout_timeline.py`；
+#: 唯一出处在 `engine/versiontimeline.VERSION_NAME_MAX`。
+VERSION_NAME_MAX = engine_versiontimeline.VERSION_NAME_MAX
+
+
+def _timeline_error_response(exc: "engine_versiontimeline.TimelineError"):
+    """时间线操作被拒（`TimelineError`，写之前、磁盘零改动）→ 与改造前逐字节相同的 JSON 回包。"""
+    body: dict = {"error": exc.message, "code": exc.code}
+    if exc.params:
+        body["params"] = exc.params
+    body.update(exc.extra)
+    return jsonify(body), exc.status
 
 
 def _version_name_refusal(name: str):
     """名字超长回 400（写之前判、磁盘零改动）；放行回 `None`。"""
-    if len(name) <= VERSION_NAME_MAX:
-        return None
-    return jsonify(
-        {
-            "error": f"节点名字最长 {VERSION_NAME_MAX} 个字",
-            "code": "version_name_too_long",
-            "params": {"max": VERSION_NAME_MAX},
-        }
-    ), 400
+    refusal = engine_versiontimeline.name_refusal(name)
+    return None if refusal is None else _timeline_error_response(refusal)
 
 
 def _named_budget_refusal(named_bytes: int):
-    """假如这次操作成功，命名节点（共 `named_bytes` 字节）会不会超出字节上限；超了回 409，放行回 `None`。
-
-    只在操作会**新增**命名节点时调用（命名 / 存为命名 / 复制一个命名节点）；删名字、
-    删节点永远放行——那正是用户腾地方的出口。拒绝发生在写之前：磁盘零改动。
-    """
-    budget = _budget_dict(named_bytes)
-    if not budget["namedOver"]:
-        return None
-    return jsonify(
-        {
-            "error": "命名节点已经占满了这份排版的时间线空间，这次没有命名——"
-            "先删掉几个用不到的命名节点。",
-            "code": "named_budget_exceeded",
-            "params": {
-                "used": f"{budget['namedBytes'] / 1048576:.1f}",
-                "limit": f"{budget['limit'] / 1048576:.0f}",
-            },
-            "budget": budget,
-        }
-    ), 409
+    """假如这次操作成功，命名节点（共 `named_bytes` 字节）会不会超出字节上限；超了回 409，放行回 `None`（规则在 `engine/versiontimeline`）。"""
+    refusal = engine_versiontimeline.named_budget_refusal(named_bytes, VERSION_KEEP_BYTES)
+    return None if refusal is None else _timeline_error_response(refusal)
 
 
 # ---- 节点缩略图（ADR 0101）：一个节点一张小图，单独存，随节点一起裁剪 ----
@@ -30950,90 +30907,10 @@ def _sweep_version_thumbs(doc_id: str, kept_ids: set) -> None:
             LOG.warning("版本缩略图删不掉（下次再试）: %s: %s", f, exc)
 
 
-#: 一条版本的 `figures` 最多列几张图（传输侧封顶，与「画几个」无关）
-VERSION_FIGURES_MAX = 64
-
-
-def _version_figures(v: dict) -> list[str]:
-    """这一版拍的那张画布上有哪些图（面板的 `fileId`，去重、保持文档顺序）。
-
-    **读时派生，不落盘**（ADR 0101 2026-10-24 修订）：版本里本来就存着整份文档，
-    `fileId` 就是「哪张图」的唯一身份（`findFigurePanel` 同一把尺子；runtime 图是
-    `runtime:<script>#<stem>`），所以旧节点也有，存储格式一个字节不变。隐藏的图也算在场
-    （单图编辑 / 多图排版的模式判据同样把隐藏图计入）。画布取不出来 → 空列表（不知道）。
-    """
-    doc = v.get("doc")
-    if not isinstance(doc, dict):
-        return []
-    if doc.get("schema") in (
-        engine_documents.SCHEMA_PROJECT,
-        engine_documents.SCHEMA_CHART_PROJECT,
-    ):
-        canvases = [c for c in doc.get("canvases", []) if isinstance(c, dict)]
-        wanted = v.get("canvasId") or doc.get("activeCanvasId")
-        source = next(
-            (c for c in canvases if c.get("id") == wanted), canvases[0] if canvases else {}
-        )
-    else:
-        source = doc
-    objects = source.get("objects")
-    out: list[str] = []
-    for o in objects if isinstance(objects, list) else []:
-        if not isinstance(o, dict) or o.get("type") != "panel":
-            continue
-        fid = o.get("fileId")
-        if isinstance(fid, str) and fid and fid not in out:
-            out.append(fid)
-            if len(out) >= VERSION_FIGURES_MAX:
-                break
-    return out
-
-
-def _version_meta(v: dict) -> dict:
-    doc = v.get("doc") or {}
-    meta = {
-        "id": v["id"],
-        "name": v.get("name", ""),
-        "ts": v.get("ts", 0),
-        "auto": bool(v.get("auto")),
-        # 时间线的类型标记（ADR 0101）：named / moment / auto / manual，判据只在
-        # `_version_kind`；前端不再从 auto + name 自己猜。
-        "kind": _version_kind(v),
-        "named": _is_named(v),
-        "description": v.get("description", ""),
-        "objects": len(_doc_objects(doc)),
-        "page": doc.get("page"),
-    }
-    if v.get("moment") in VERSION_MOMENTS:
-        meta["moment"] = v["moment"]
-    # 节点正文的 schema：2 = 单画布检查点；3 / 4 = 整份项目节点（版本链按它分派
-    # 「只盖当前画布」还是「换整份项目」）。**可读的正文一律发这个键**：schema 号不是
-    # 整数时按正文骨架补 2（`objects`）或 3（`canvases`），否则前端的入口确认会
-    # 把整份项目节点当成单画布节点问错后果。真正读不出来的节点（`doc` 为空 /
-    # `_damaged`）不发这个键——它恢复时会在取正文那一步明确失败，不会写到磁盘。
-    schema = doc.get("schema") if isinstance(doc, dict) else None
-    if type(schema) is int:
-        meta["schema"] = schema
-    elif isinstance(doc.get("canvases"), list):
-        meta["schema"] = engine_documents.SCHEMA_PROJECT
-    elif isinstance(doc.get("objects"), list):
-        meta["schema"] = engine_documents.SCHEMA_FIGURE
-    if v.get("_damaged"):  # 新存储里这一版的信封读不出来：只赔掉这一条（其余照常）
-        meta["damaged"] = True
-    # 检查点存的是**某一张画布**的内容，却按 documentId（= 整个项目）归档。
-    # 不记下是哪一张，恢复时就只能往「当前激活的那张」上盖——在画布 B 上产生
-    # 的检查点会把 B 的内容和名字盖到 A 头上（R-03）。
-    # 旧检查点没有这两个字段：**不填默认值**。`canvasId` 缺席的含义是
-    # 「不知道它来自哪张画布」，填一个 "" 或当前画布 id 都是在替它编一个身份。
-    if v.get("canvasId"):
-        meta["canvasId"] = v["canvasId"]
-    if v.get("canvasName"):
-        meta["canvasName"] = v["canvasName"]
-    # 这一版画布上有哪些图（读时派生）：时间线按「当前这张图」分开靠它。没有图就不带这个键
-    figures = _version_figures(v)
-    if figures:
-        meta["figures"] = figures
-    return meta
+#: 一条版本的 `figures` 最多列几张图 / 节点元信息：实现在 `engine/versiontimeline`（桌面与宿主插件共用）
+VERSION_FIGURES_MAX = engine_versiontimeline.VERSION_FIGURES_MAX
+_version_figures = engine_versiontimeline.version_figures
+_version_meta = engine_versiontimeline.version_meta
 
 
 #: 一条版本草图最多带几个对象 / 一段文字最多带几个字，**上限而不是取值**。
@@ -31242,219 +31119,39 @@ def _versionstore_unreadable(exc):
     ), 409
 
 
-class _Timeline:
-    """一份文档的版本时间线（端点用的统一接口；写方法只在版本锁内调用）。"""
-
-    def __init__(self, doc_id: str):
-        path = _versions_path(doc_id)
-        self.doc_id = doc_id
-        self.vdir = path.parent
-        self.sid = path.stem  # 清洗过的文档名：旧文件 `<sid>.json`、新存储 `<sid>.vx/`
-
-
-class _LegacyTimeline(_Timeline):
-    """尚未迁移的旧单文件：**只读**（读与迁移用同一套校验，迁移前后看到的历史一致）。"""
-
-    store = False
-
-    def __init__(self, doc_id: str):
-        super().__init__(doc_id)
-        self.source = _versions_source_path(doc_id)
-        self.versions: list[dict] = []
-        self.unreadable: dict | None = None
-        if self.source is not None:
-            try:
-                self.versions = engine_versionstore.read_legacy_versions(self.source)
-            except engine_versionstore.LegacyUnreadable:
-                # 旧文件在而读不出来（#264）：列表是空的，但告诉调用方「旧历史还在、可恢复」
-                self.unreadable = _legacy_unreadable_mark(self.source)
-
-    def entries(self) -> list[dict]:
-        return self.versions
-
-    def full_list(self) -> list[dict]:
-        return self.versions
-
-    def get(self, vid: str) -> dict | None:
-        return next((v for v in self.versions if v["id"] == vid), None)
-
-    def legacy_unreadable(self) -> dict | None:
-        return self.unreadable
-
-    def budget(self) -> dict:
-        try:
-            size = self.source.stat().st_size if self.source is not None else 0
-        except OSError:
-            size = None
-        return _versions_budget(self.versions, size)
+def _version_knobs(doc_id: str) -> "engine_versiontimeline.Knobs":
+    """这份文档的时间线旋钮，**每次调用时现取**：测试 monkeypatch 的 `VERSION_KEEP_*` / `_version_policy` / `_new_version_id`
+    与缩略图清理都按调用时刻生效（与改造前同一个行为）。时间线本身（读写编排）在 `engine/versiontimeline`，
+    桌面端点与宿主插件 `tavotto_versions` 共用。"""
+    return engine_versiontimeline.Knobs(
+        policy=lambda metas, keep_id=None: _version_policy(metas, keep_id),
+        keep_bytes=lambda: VERSION_KEEP_BYTES,
+        new_id=lambda: _new_version_id(),
+        sweep=lambda kept: _sweep_version_thumbs(doc_id, kept),
+        clock=lambda: time,
+        skippable=lambda v: _skippable_when_unchanged(v),
+    )
 
 
-def _legacy_unreadable_mark(src: Path) -> dict:
-    """列表响应里「旧历史读不出来但还在」的标记：只有文件名与大小，**不暴露绝对路径**。"""
-    try:
-        size = src.stat().st_size
-    except OSError:
-        size = None
-    return {"name": src.name, "size": size}
+_Timeline = engine_versiontimeline.Timeline
+_LegacyTimeline = engine_versiontimeline.LegacyTimeline
+_StoreTimeline = engine_versiontimeline.StoreTimeline
 
 
-class _StoreTimeline(_Timeline):
-    """新存储 `<sid>.vx/`：每版一个信封 + 小索引；追加只写一个信封 + 索引。"""
-
-    store = True
-
-    def __init__(self, doc_id: str):
-        super().__init__(doc_id)
-        self._idx: dict | None = None  # 带正文的读（`full_list`）顺手留下的索引
-        idx = engine_versionstore.list_index(self.vdir, self.sid)
-        if idx is None:  # `has_store` 与这里之间被别人清掉：当作空历史
-            idx = {"entries": []}
-        self.idx = idx
-
-    def entries(self) -> list[dict]:
-        return [engine_versionstore.public_entry(m) for m in self.idx["entries"]]
-
-    def full_list(self) -> list[dict]:
-        got = engine_versionstore.read_all(self.vdir, self.sid)
-        if got is None:
-            return []
-        self.idx, versions = got
-        return versions
-
-    def get(self, vid: str) -> dict | None:
-        return engine_versionstore.read(self.vdir, self.sid, vid)
-
-    def last(self) -> dict | None:
-        if not self.idx["entries"]:
-            return None
-        try:
-            return self.get(self.idx["entries"][-1]["id"])
-        except engine_versionstore.EnvelopeCorrupt:
-            return None  # 最近一版读不出来：不拿它去重，照常建新的
-
-    def legacy_unreadable(self) -> dict | None:
-        """索引里记着「迁移时旧文件读不出来」→ 给列表一个可恢复的标记（只有文件名与大小）。"""
-        mark = self.idx.get("legacy_unreadable")
-        if not isinstance(mark, dict):
-            return None
-        return {"name": mark.get("name"), "size": mark.get("size")}
-
-    def budget(self) -> dict:
-        metas = self.idx["entries"]
-        if engine_versionstore.legacy_file_size(metas) <= VERSION_KEEP_BYTES:
-            return {"limit": VERSION_KEEP_BYTES, "namedOver": False}
-        return _budget_dict(sum(m["_legacy_bytes"] for m in metas if _is_named(m)))
-
-    def _meta(self, vid: str) -> dict | None:
-        return next((m for m in self.idx["entries"] if m.get("id") == vid), None)
-
-    def entry_bytes(self, vid: str, changes: dict | None = None) -> int:
-        meta = self._meta(vid)
-        if not changes:
-            return meta["_legacy_bytes"]
-        new_entry = {**engine_versionstore.public_entry(meta), **changes}
-        return engine_versionstore.legacy_size_with_entry(meta, new_entry)
-
-    def named_bytes(self, *, replace: tuple[str, dict] | None = None, extra: dict | None = None):
-        total = 0
-        for meta in self.idx["entries"]:
-            if replace is not None and meta.get("id") == replace[0]:
-                entry = {**engine_versionstore.public_entry(meta), **replace[1]}
-                size = engine_versionstore.legacy_size_with_entry(meta, entry)
-            else:
-                entry, size = meta, meta["_legacy_bytes"]
-            if _is_named(entry):
-                total += size
-        if extra is not None and _is_named(extra):
-            total += len(engine_atomicio.dumps_json(extra))
-        return total
-
-    def _settle(self, committed: dict) -> None:
-        """写完之后（写已经持久化）：用写操作交回的索引刷新，缩略图只留还在时间线上的节点。
-
-        **不再读盘**：这一步在提交之后，额外读取失败（瞬时 I/O 错误）不能让请求报错——
-        写已经落了，客户端一重试就多一个检查点。缩略图清理本身也只记日志。"""
-        if "entries" in committed:
-            self.idx = committed
-        try:
-            _sweep_version_thumbs(self.doc_id, {m.get("id") for m in self.idx["entries"]})
-        except Exception:  # noqa: BLE001 —— 提交之后的收尾，失败只记日志
-            LOG.warning("版本缩略图收尾失败（下次写入再清）", exc_info=True)
-
-    def append(self, ver: dict) -> None:
-        committed: dict = {}
-        engine_versionstore.append(
-            self.vdir,
-            self.sid,
-            ver,
-            now=int(time.time()),
-            policy=_version_policy,
-            out_index=committed,
-        )
-        self._settle(committed)
-
-    def update(self, vid: str, changes: dict) -> dict | None:
-        before = self.get(vid)  # 提交之前取正文：改名不动正文，提交之后不必再读盘
-        if before is None:
-            return None
-        committed: dict = {}
-        entry = engine_versionstore.update(
-            self.vdir,
-            self.sid,
-            vid,
-            changes,
-            now=int(time.time()),
-            policy=_version_policy,
-            out_index=committed,
-        )
-        if entry is None:
-            return None
-        self._settle(committed)
-        return {**entry, "doc": before["doc"]}
-
-    def delete(self, vid: str) -> bool:
-        now = int(time.time())
-        committed: dict = {}
-        if not engine_versionstore.delete(self.vdir, self.sid, vid, now=now, out_index=committed):
-            return False
-        # 旧实现每次写入都过一遍策略；删除之后也过（最新一条换人、护着的一条变了）。
-        # 删除已经提交：这一步失败只记日志，下一次写入会再过一遍策略
-        try:
-            engine_versionstore.prune(
-                self.vdir, self.sid, _version_policy, now=now, out_index=committed
-            )
-        except (OSError, engine_versionstore.VersionStoreError, engine_atomicio.AtomicWriteError):
-            LOG.warning("删除之后的策略收尾失败（下次写入再过）", exc_info=True)
-        self._settle(committed)
-        return True
-
-
-def _open_timeline(doc_id: str) -> _Timeline:
+def _open_timeline(doc_id: str) -> "engine_versiontimeline.Timeline":
     """读：新存储在 → 它是权威；否则旧单文件（含升级前 `layouts/_versions/` 里的那份）。不写盘。"""
     path = _versions_path(doc_id)
-    if engine_versionstore.has_store(path.parent, path.stem):
-        return _StoreTimeline(doc_id)
-    return _LegacyTimeline(doc_id)
+    return engine_versiontimeline.open_timeline(
+        path.parent, path.stem, _version_knobs(doc_id), legacy_dir=VERSIONS_DIR
+    )
 
 
-def _timeline_for_write(doc_id: str) -> _StoreTimeline:
-    """写：**版本锁内**调用。旧文件迁进新存储（冻结，从不改）后返回新存储。
-
-    * 没有新存储：整份迁移（崩在中途下次写入重跑，读侧在索引提交前一直以旧文件为权威）；
-    * 已迁移而旧文件被回滚后的旧程序追加过：把迁移点之后新增的条目按 id 去重导入；
-    * 旧文件读不出来（#264）：开一份空历史，旧文件原样留着，索引记着 `legacy_unreadable`。
-      已有新存储时旧文件再坏也不动新存储。"""
+def _timeline_for_write(doc_id: str) -> "engine_versiontimeline.StoreTimeline":
+    """写：**版本锁内**调用。旧文件迁进新存储（冻结，从不改）后返回新存储（规则全文在 `engine/versiontimeline.timeline_for_write`）。"""
     path = _versions_path(doc_id)
-    src = _versions_source_path(doc_id)
-    if src is not None:
-        now = int(time.time())
-        try:
-            engine_versionstore.migrate_legacy(
-                path.parent, path.stem, src, now=now, policy=_version_policy
-            )
-        except engine_versionstore.LegacyUnreadable:
-            engine_versionstore.init_empty(path.parent, path.stem, now=now, legacy_path=src)
-    return _StoreTimeline(doc_id)
+    return engine_versiontimeline.timeline_for_write(
+        path.parent, path.stem, _version_knobs(doc_id), legacy_dir=VERSIONS_DIR
+    )
 
 
 @app.get("/api/versions/<doc_id>")
@@ -31540,9 +31237,6 @@ def api_versions_create(doc_id):
     body = request.get_json(force=True)
     doc = _validate_storage_document(body.get("doc"), require_sources=False)
     given = str(body.get("name") or "").strip()
-    # 命名节点（ADR 0101）= 调用方明确说 `named` 且真给了名字。只给名字不说
-    # named 的（「恢复前 10:32」这类程序起的名字）不算：名字是谁起的才是判据。
-    named = bool(body.get("named")) and bool(given)
     refusal = _version_name_refusal(given)
     if refusal is not None:
         return refusal
@@ -31559,72 +31253,42 @@ def api_versions_create(doc_id):
         # 空白排版的「打开」「离开」不是值得留下的事（ADR 0211 第一期 4）：以前每次加载新路径、离开项目都在用户项目里
         # 留一个只有空节点的 `.vx` 目录。不建目录、不写任何东西；前端那一侧同样不发（纵深）。「恢复前」等别的时刻照旧
         return jsonify({"skipped": True, **_document_save_extras(doc)})
-    ver = {
-        "id": "",  # 在版本锁内取（`_fresh_version_id`）：要对着锁内读到的现有节点核重名
-        "name": given or time.strftime("%m-%d %H:%M"),
-        "ts": int(time.time() * 1000),
-        "auto": bool(body.get("auto")),
-        "named": named,
-        "description": str(body.get("description") or ""),
-        "doc": doc,
-    }
-    if moment is not None:
-        ver["moment"] = moment
-    # 画布身份（R-03）：只在调用方真的给了的时候记；给了空串等于没给。
-    if body.get("canvasId"):
-        ver["canvasId"] = str(body["canvasId"])
-    if body.get("canvasName"):
-        ver["canvasName"] = str(body["canvasName"])
+    path = _versions_path(doc_id)
     with _versions_lock(doc_id):
-        # schema 4 的版本节点在这一步冻结来源附件（chartSource 必须随节点落盘）；
-        # schema 2 / 3 的节点不碰附件层。
-        if doc.get("schema") == engine_documents.SCHEMA_CHART_PROJECT:
-            _versions_directory(create=True)
-            _freeze_document_sources(doc)
-        tl = _timeline_for_write(doc_id)
-        ver["id"] = _fresh_version_id(tl.entries())
-        # 自动检查点与打开 / 关闭 / 恢复前若与最近一版内容相同则跳过（刷新 / 空转 / 反复开关
-        # 不该刷版本）。导出 / 保存 / 写回**不跳过**：「导出成功」那一刻内容没变也是一件发生过的事，
-        # 它的标记正是用户要找的东西（ADR 0101；判据与列表的 `unchanged` 同一个 `_same_as`）。
-        last = tl.last() if _skippable_when_unchanged(ver) else None
-        if last is not None and _same_as(last, ver) and _covers(last, ver):
-            return jsonify(
-                {"skipped": True, "version": _version_meta(last), **_document_save_extras(doc)}
+
+        def prepare(document: dict) -> None:
+            # schema 4 的版本节点在这一步冻结来源附件（chartSource 必须随节点落盘）；
+            # schema 2 / 3 的节点不碰附件层。
+            if document.get("schema") == engine_documents.SCHEMA_CHART_PROJECT:
+                _versions_directory(create=True)
+                _freeze_document_sources(document)
+
+        # 整段「建节点」事务（命名 / 关键时刻 / 画布身份 / 内容相同就跳过 / 命名预算）在 `engine/versiontimeline.create_version`，
+        # 与宿主插件的 `tavotto_versions` 是同一份
+        try:
+            out = engine_versiontimeline.create_version(
+                path.parent,
+                path.stem,
+                doc,
+                _version_knobs(doc_id),
+                name=given,
+                named=bool(body.get("named")),
+                auto=bool(body.get("auto")),
+                description=str(body.get("description") or ""),
+                moment=moment,
+                canvas_id=body.get("canvasId"),
+                canvas_name=body.get("canvasName"),
+                legacy_dir=VERSIONS_DIR,
+                prepare=prepare,
             )
-        if named:
-            refusal = _named_budget_refusal(tl.named_bytes(extra=ver))
-            if refusal is not None:
-                return refusal
-        tl.append(ver)
-    return jsonify({"version": _version_meta(ver), **_document_save_extras(doc)})
+        except engine_versiontimeline.TimelineError as exc:
+            return _timeline_error_response(exc)
+    return jsonify({**out, **_document_save_extras(doc)})
 
 
-def _skippable_when_unchanged(v: dict) -> bool:
-    """这一条与上一条内容相同时可以不记：普通自动检查点，或打开 / 关闭 / 恢复前。命名的永远记。"""
-    if not v.get("auto") or _is_named(v):
-        return False
-    moment = v.get("moment")
-    return moment is None or moment in _MOMENTS_SKIPPED_WHEN_UNCHANGED
-
-
-def _covers(prev: dict, v: dict) -> bool:
-    """内容相同的上一条能不能顶替这一条。打开 / 关闭 / 恢复前是关键时刻：在「命名」视图里
-    看得见、容量不够时比普通自动检查点后牺牲。上一条只是普通自动检查点时顶替不了——
-    「恢复前」就会只剩一条最先被清掉、命名视图里也找不到的自动节点，回不去恢复前。"""
-    if v.get("moment") is None:
-        return True
-    return _version_kind(prev) in ("named", "moment")
-
-
-def _same_as(prev: dict, v: dict) -> bool:
-    """同一张画布、同一份内容。画布身份也参与判据：两张画布内容恰好相同（复制一张画布之后
-    很常见）时，只比 doc 会把**另一张画布**的检查点判成重复而跳过，于是那张画布在时间线上
-    一个检查点都没有。"""
-    if prev.get("_damaged") or v.get("_damaged") or prev.get("doc") is None:
-        return False  # 读不出内容的一条不拿来比：不知道就不算相同
-    return prev.get("canvasId") == v.get("canvasId") and json.dumps(
-        prev.get("doc"), sort_keys=True
-    ) == json.dumps(v.get("doc"), sort_keys=True)
+_skippable_when_unchanged = engine_versiontimeline.skippable_when_unchanged
+_covers = engine_versiontimeline.covers
+_same_as = engine_versiontimeline.same_as
 
 
 @app.patch("/api/versions/<doc_id>/<vid>")

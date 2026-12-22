@@ -24,6 +24,8 @@ _STDIN_LINE = "_TAVOTTO_STDIN = "
 
 #: 给模型看的值里替掉凭据的占位
 MASK = "***"
+#: 问「这个占位是不是站在凭据的位置上」用的假值：够长（过 Bearer 的下限），又不会被高熵打码当成凭据
+_PROBE = "qz" * 6
 
 
 def mask_text(text: str) -> str:
@@ -81,6 +83,16 @@ def _placeholder_refusal() -> RunSettingsError:
     )
 
 
+def _probe(text: str) -> str:
+    return text.replace(MASK, _PROBE)
+
+
+def _left_over(value: str, probed: str, masked: str) -> bool:
+    """没有原值可还原的这一项，里面的 `***` 是不是占位：整项就是它，或者换成假值后被遮值判据遮掉（站在凭据位置上）。
+    判据仍是上面那几个 mask；别处的 `***`（显著性星号之类）是正常内容。`probed` / `masked` = 换了假值的那份和它遮过的样子。"""
+    return value == MASK or (MASK in value and masked.count(_PROBE) < probed.count(_PROBE))
+
+
 def unmask_argv(wanted: list, current: list) -> list:
     """调用方把遮过的项原样传回来 = 保留原值；占位符永远不落盘。裸的 `***` 要连前面的旗标一起对得上。
 
@@ -94,7 +106,12 @@ def unmask_argv(wanted: list, current: list) -> list:
     for j, token in enumerate(current):
         if shown[j] != token:
             originals.setdefault(key(shown, j), []).append(token)
-    if not originals:
+    if not originals:  # 没有可还原的原值：占位不许当新值写进去；现配置里本来就有的那一项照旧
+        probed = [_probe(t) for t in wanted]
+        kept = {key(current, i) for i in range(len(current))}
+        for i, (token, was, now) in enumerate(zip(wanted, probed, mask_argv(probed))):
+            if key(wanted, i) not in kept and _left_over(token, was, now):
+                raise _placeholder_refusal()
         return list(wanted)
     out = list(wanted)
     places: dict[tuple, list] = {}
@@ -115,11 +132,15 @@ def unmask_env(wanted: dict, current: dict) -> dict:
     hidden = {name.upper(): name for name in current if shown[name] != current[name]}
     out = dict(wanted)
     for name, value in wanted.items():
-        if MASK not in value or not hidden:
+        if MASK not in value:
             continue
         old = hidden.get(name.upper())
         if old is None:
-            if value in {shown[n] for n in hidden.values()}:
+            probed = _probe(value)
+            if value in {shown[n] for n in hidden.values()} or (
+                value != current.get(name)
+                and _left_over(value, probed, mask_env({name: probed})[name])
+            ):
                 raise _placeholder_refusal()
         elif value == shown[old]:
             out[name] = current[old]
@@ -298,6 +319,10 @@ def plan(
             if stdin_text != mask_text(old_text):
                 raise _placeholder_refusal()
             stdin_text = old_text
+        elif MASK in stdin_text and stdin_text != old_text:
+            probed = _probe(stdin_text)
+            if MASK in stdin_text.splitlines() or _left_over(stdin_text, probed, mask_text(probed)):
+                raise _placeholder_refusal()
         proposed["stdin_text"] = stdin_text
     changes: dict = {}
     if "argv" in proposed and proposed["argv"] != cur["argv"]:
@@ -315,6 +340,14 @@ def plan(
     return view, proposed
 
 
+def _use_config(project: str, script: str, config_id: str | None, launch: dict | None) -> None:
+    """换默认运行配置，同一次写入里把「上次成功的启动记录」换成 `launch`（换参数时是 None = 清掉）：旧记录留着，
+    重新打开会沿用旧参数（`launchctx.reusable_run_config`）。"""
+    runconfig.commit_success(
+        project, script, launch, default_config_id=config_id, update_default=True
+    )
+
+
 def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source: str) -> dict:
     """照方案写入（整体成或整体不动）。回撤销记录；出方案之后设置被改过就什么都不写。"""
     cur = state(project, script)
@@ -327,10 +360,12 @@ def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source
         raise sensitive_refusal()
     undo_record: dict = {"project": project, "script": script}
     try:
+        launch = None
         if "argv" in proposed:
+            launch = runconfig.launch_record(project, script)
             cfg = runconfig.put(project, script, proposed["argv"], source=source)
             new_id = cfg.id if cfg else None
-            runconfig.set_default(project, script, new_id)
+            _use_config(project, script, new_id, None)
             undo_record["argv"] = {"before": cur["config_id"], "after": new_id}
         try:
             if "env_set" in proposed:
@@ -348,7 +383,7 @@ def apply(project: str, script: str, proposed: dict, echo_digest: str, *, source
             if "env" in undo_record:
                 runenv.write(project, undo_record["env"]["before"])
             if "argv" in undo_record:
-                runconfig.set_default(project, script, cur["config_id"])
+                _use_config(project, script, cur["config_id"], launch)
             raise
     except runconfig.RunConfigError:
         raise
@@ -389,7 +424,7 @@ def undo(record: dict) -> list[str]:
             runenv.write(project, record["env"]["before"])
             done.append("env")
         if "argv" in record:
-            runconfig.set_default(project, script, record["argv"]["before"])
+            _use_config(project, script, record["argv"]["before"], None)
     except runconfig.RunConfigError:
         _redo(project, script, record, done)
         raise
