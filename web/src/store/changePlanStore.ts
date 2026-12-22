@@ -25,7 +25,7 @@ import {
   type ReviewAnchor,
   type ReviewComment,
 } from '@/lib/api'
-import { currentStandard } from '@/lib/changePlanStandard'
+import { currentStandard, standardKeyOf } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
 import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
@@ -293,6 +293,8 @@ export interface PlanEntry {
   /** 上一次按批注重改没成：稳定码（弹窗里一句灰字，下一次动作清掉） */
   reviseError?: PlanFailure
   request: PlanRequest
+  /** 提问那一刻的出版规范（名称与数值，规范化成一个串）：回答之后换了规范，印刷尺寸卡据此知道结论写的是原规范（ADR 0245） */
+  standardKey?: string
   /** 请求那一刻的意见快照（审阅意见卡的编号小圆、改动清单的称呼 / 编号）；只给 `share_id` 时可能为空 */
   comments: ReviewComment[]
   commentCount: number
@@ -1000,6 +1002,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       unchecked: {},
       drafts: {},
       request: req,
+      ...(assistant && req.mode !== 'script' ? { standardKey: standardKeyOf(currentStandard(panelId)) } : {}),
       comments,
       commentCount: comments.length,
     }

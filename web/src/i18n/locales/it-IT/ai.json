@@ -1174,6 +1174,12 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Rispondi di nuovo",
+        "figure": "La figura è stata modificata. Questa risposta descrive la versione precedente.",
+        "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
+        "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."
+      },
       "recommended": "Consigliata",
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",

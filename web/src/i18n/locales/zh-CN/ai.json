@@ -1132,6 +1132,12 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "重新回答",
+        "figure": "图已修改，本回答基于修改前的图。",
+        "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
+        "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
+      },
       "recommended": "推荐",
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",

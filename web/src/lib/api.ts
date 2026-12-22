@@ -5220,6 +5220,20 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
   return out
 }
 
+/** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸，不问模型；算不出来 = null */
+export async function refreshAnswerFacts(body: {
+  kind: 'vision' | 'fit'
+  elements: readonly unknown[]
+  standard?: ChangePlanStandard
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | null> {
+  const out = await changePlanFetch('/api/change-plans/answer-facts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit) : null
+}
+
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
 export async function createChangePlan(body: CreateChangePlanBody): Promise<ChangePlanTask> {
   const out = await changePlanFetch('/api/change-plans', {

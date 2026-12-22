@@ -471,3 +471,19 @@ def build(
         if ctx.journals:
             ctx.facts.append(journal_fact(ctx.journals))
     return ctx
+
+
+# --------------------------------------------------------------------------- 图改过之后重算
+#: 能只凭元素表 + 出版规范重算的主体（期刊对照只取决于用户那句话与规范库，图怎么改都不变）
+LIVE_KINDS = ("vision", "fit")
+
+
+def refresh(kind: str, manifest: object, standard: dict | None) -> dict | None:
+    """回答之后图又改过：按**此刻**的元素表重算这种卡片的数据（ADR 0245「回答跟着图走」）。算不出来 = None，界面留着原来的数据。
+
+    与回答那一刻同一个函数、同一套阈值；不看话题（`vision_topic` 管的是要不要交给模型，这里卡片已经在了）。"""
+    if kind == "vision":
+        return vision(manifest)
+    if kind == "fit":
+        return fit(manifest, standard)
+    return None

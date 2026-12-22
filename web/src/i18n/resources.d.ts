@@ -3,6 +3,12 @@ export default interface Resources {
   "ai": {
     "changePlan": {
       "answer": {
+        "changed": {
+          "again": "重新回答",
+          "figure": "图已修改，本回答基于修改前的图。",
+          "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
+          "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
+        },
         "confirm": "确定",
         "fit": {
           "double": "双栏",
