@@ -20833,17 +20833,23 @@ def _write_source_files(
         # 能走到这儿 = 几何与像素两道门都过了（任一分歧早已抛出）；
         # "hot_rebuilt" = 像素门没比成（热会话中途被重开），如实报告
         verification["pixels"] = pixel_state
-    # commit 之后各目标的身份，随基线一起入账（`_baked_matches_file` 的依据）。
-    # sha1 与响应里的 `source_sha1` 是同一次计算，绝不各算一份。
-    source_sha1 = {t.name: _sha1_of(t) for t in done}
+    # 回执与基线只认**本次发布的那一版**（`published`，首个 replace 前封存的身份），不从目标路径重读：
+    # 替换之后外部若又改了它，重读会把别人的文件连同本次的 patches 一起记成基线，画面与文件从此静默
+    # 分叉。按发布身份入账，外部那份自然被 `_baked_matches_file` 判成失效。
+    source_sha1 = {}
     file_identity = {}
     for t in done:
-        st = t.stat()
-        file_identity[t.name] = {
-            "sha1": source_sha1[t.name],
-            "mtime_ns": st.st_mtime_ns,
-            "size": st.st_size,
-        }
+        mtime_ns, size, sha1 = published[t]
+        source_sha1[t.name] = sha1
+        file_identity[t.name] = {"sha1": sha1, "mtime_ns": mtime_ns, "size": size}
+    # 此刻磁盘上还是不是我们写的，是另一件事：不是（或读不出）就留痕，尺寸自检也不去量别人的文件
+    seen = _source_fingerprint(done)
+    still_ours = [t for t in done if seen[t] is not None and seen[t][1:] == published[t][1:]]
+    if len(still_ours) != len(done):
+        LOG.warning(
+            "写回完成后目标已被外部改动或读不出: %s",
+            [t.name for t in done if t not in still_ours],
+        )
     return {
         "updated": updated,
         "backup_dir": backup_dir,
@@ -20852,7 +20858,7 @@ def _write_source_files(
         "file_identity": file_identity,
         "manifest_hash": _manifest_hash(man_fresh),
         "verification": verification,
-        "post_check": _post_check_size(done, man_fresh),
+        "post_check": _post_check_size(still_ours, man_fresh),
     }
 
 
