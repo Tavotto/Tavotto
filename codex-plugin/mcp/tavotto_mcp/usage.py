@@ -54,6 +54,8 @@ _NEEDS_INPUT = frozenset(
         # AI 修复（ADR 0248 第 2 期）：先预览、等用户点头 / 要问用户的那次回包
         "fix_confirmation_required",
         "fix_user_question",
+        # 版本时间线（ADR 0248 第 4 期）：恢复先预览、等用户点头的那次回包
+        "version_restore_confirmation_required",
     }
 )
 _REQUEST = frozenset(
