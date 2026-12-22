@@ -17,7 +17,8 @@ import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
 export function hasBoundLayout(model: ChartModel): boolean {
-  return model.axes.length > 1
+  return model.axes.length > 1 ||
+    model.series.some(series => series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const

@@ -1031,6 +1031,7 @@ def render_scaffold(
     tick_clearances=(),
     ylabels: dict | None = None,
     top_xlabels=(),
+    guide_labels=(),
     unlabelled_ticks=(),
     panel_ticks=None,
     anchored_edges=None,
@@ -1504,6 +1505,8 @@ def render_scaffold(
                 if (gid, "minor_length") not in state.applied:
                     axis = getattr(ax, dim + "axis")
                     apply_minor_tick_ratio(axis, ratio, (tick_geometries or {}).get(axis, {}))
+    for line, label in guide_labels:
+        line.place_caption(label, state.applied)
     fixed_title_y = []
     if xlabel_clearances or top_xlabels or ylabels:
         from matplotlib.backends.backend_svg import RendererSVG

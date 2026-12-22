@@ -1455,9 +1455,10 @@ fn connect_page_url(locale: i18n::Locale) -> String {
 /// 服务器打印的登录地址，`connect_remote` 验过之后再导航过去。
 ///
 /// 三处与主窗口不同，都是刻意的：
-/// - **`incognito`**：cookie 按主机不按端口隔离，两个引擎都往 `127.0.0.1` 写同名的
-///   `tavotto_session`——共用一个存储，连上远程就把本机 sidecar 的会话顶掉，而且
-///   本机的会话 token 会随每个请求发到远程引擎去。无痕存储各窗口各一份、关窗即清。
+/// - **`incognito`**：cookie 按主机不按端口隔离，两个引擎都往 `127.0.0.1` 写会话 cookie
+///   （名字带端口，但隧道端口可能与本机 sidecar 相同、老版本引擎还是同名的）——共用一个
+///   存储会顶掉本机 sidecar 的会话，而且本机的会话 token 会随每个请求发到远程引擎去。
+///   无痕存储各窗口各一份、关窗即清。
 /// - **注入 `REMOTE_WINDOW_MARKER`**：前端据它把本机文件类能力让给浏览器回退。
 /// - **不装 native_drop**：拖进来的是本机路径，远程引擎用不了。
 fn open_remote_window(app: &tauri::AppHandle) -> tauri::Result<()> {

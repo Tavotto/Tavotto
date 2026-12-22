@@ -102,6 +102,8 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
 def _series_columns(item):
     fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
     names = [item[key] for key in fields if key in item]
+    if "region" in item:
+        names.extend(item["region"][k] for k in ("radius_x", "radius_y") if k in item["region"])
     if group := item.get("row_groups"):
         if "column" in group:
             names.append(group["column"])

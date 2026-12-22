@@ -18,6 +18,7 @@ from tavotto.engine import (
     originchart,
     origincolumns,
     origingroupstyle,
+    originpolygon,
     originstrings,
     origintext,
 )
@@ -55,6 +56,17 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
         nodes = svgscene.build_node_index(ET.fromstring(source))
         chartmodel.verify_scene(state["binding"], hashlib.sha256(source).hexdigest(), set(nodes))
         chartmodel.validate_model(state["model"])
+
+
+@pytest.mark.parametrize("name", ["arrow"])
+def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
+    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    _, current, _, _ = originchart.import_page(raw, ENGINE)
+    archived = originchart.import_page(raw, ENGINE, native_frame=False)
+    _, state, _, _ = archived
+    expected = current["model"]["axes"][0].copy()
+    del expected["frame_stroke"]
+    assert state["model"]["axes"] == [expected]
 
 
 @pytest.mark.parametrize(
@@ -506,6 +518,19 @@ def test_manual_y_offsets_keep_their_sign_and_exclude_ambiguous_stacks():
         holder[idx] = orig
 
 
+def test_visible_digitizer_marks_are_reported_on_an_empty_graph():
+    def drawings(kind, flags):
+        header = bytes([0, 0, kind]) + bytes(37) + bytes([flags, 1])
+        return originpolygon.read(
+            b"\0\x80", 0, 2, layer=1, reserved={}, prefixes=lambda *_: [(header, 0, 0)]
+        )
+
+    assert drawings(0x21, 0x0A) == ([], True)
+    assert drawings(0x22, 0x8A) == ([], True)
+    assert drawings(0x22, 0x5A) == ([], False)
+    assert drawings(0x21, 0x00) == ([], False)
+
+
 def test_lz4_object_bounds_overlapping_matches_and_invalid_offsets():
     def frame(payload):
         return bytes([129, 13, len(payload)]) + payload
@@ -902,6 +927,29 @@ def test_shared_mean_weights_each_plotted_observation_and_handles_finite_extreme
     assert _pooled_mean(columns, ["first", "second", "second", "empty"]) == 72 / 5
     assert math.isnan(_pooled_mean(columns, ["empty"]))
     assert _pooled_mean({"large": [1.7e308, 1.7e308]}, ["large"]) == 1.7e308
+
+
+@pytest.mark.parametrize("name", ["ellipse", "ErrorRectangle"])
+def test_region_radii_require_agreement_between_named_and_numbered_plot_bindings(name):
+    raw = (FIXTURES / "originlab" / (name + ".opju")).read_bytes()
+    (graph, ids, _, _) = originchart.select_page(raw, None)
+    _, _, stop = next(opju.plot_headers(raw, graph[2][0], graph[3]))
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page=graph[0])
+    region = chart["model"]["series"][0]
+    columns = chart["model"]["dataset"]["columns"]
+    assert not omissions
+    assert region["region"]["radius_x"] == ids[3] and region["region"]["radius_y"] == ids[4]
+    assert set(columns) == {ids[k] for k in (1, 2, 3, 4)}
+    assert ("center_series" in region["region"]) == (name == "ErrorRectangle")
+    # The fifth physical column in the ellipse sheet is unbound. A changed
+    # reference name cannot silently redirect either radius to another column.
+    n, pos = opju.varint(raw, stop)
+    packet = raw[pos : pos + n]
+    old = b"92|" + ids[3].encode()
+    other = packet.replace(old, b"92|" + ids[1].encode())
+    assert len(other) == n and other != packet
+    with pytest.raises(opju.OriginFormatError, match="differs from its worksheet reference"):
+        originchart.import_page(raw[:pos] + other + raw[pos + n :], ENGINE, page=graph[0])
 
 
 def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():

@@ -49,7 +49,7 @@
     "runtimeFromScript": "aus dem Skript {{script}}",
     "runtimeNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
     "runtimeZoomNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
-    "runtimeNoFile": "Diese Abbildung entsteht beim Ausführen eines Skripts und hat noch keine Originaldatei. Beim Exportieren wird eine neue Datei erstellt.",
+    "runtimeNoFile": "Von einem Skript erzeugt; beim Exportieren wird eine neue Datei erstellt.",
     "runtimeRunAria": "{{script}} ausführen und Abbildungen erfassen",
     "runtimeSiblingOf": "Gleiche Quelle wie {{name}}",
     "scriptBadgeTitle": "Bearbeitbar",
@@ -1404,10 +1404,10 @@
   "hints": {
     "panel_editable": "Zum Bearbeiten innerhalb der Abbildung doppelklicken.",
     "panel_layout_only": "Diese Abbildung lässt sich platzieren. Verknüpfen Sie ihr Quellskript, um ihre Elemente zu bearbeiten.",
-    "fast_edit_entered": "Ihre Änderungen werden in diesem Layout gespeichert. Die Originaldatei bleibt unverändert.",
+    "fast_edit_entered": "Änderungen werden in diesem Layout gespeichert.",
     "multi_select": "Mit der schwebenden Leiste neben der Auswahl ausrichten und verteilen.",
-    "problem_found": "Wählen Sie links unter „Probleme“ einen Eintrag aus, um zur betreffenden Abbildung und Einstellung zu gelangen.",
-    "layout_page_bounds": "Die weiße Seite entspricht der Größe der exportierten Abbildung. Einspaltige und zweispaltige Breite richten sich nach den aktuellen Vorgaben; Sie können sie rechts im Tab „Zeichenfläche“ anpassen.",
+    "problem_found": "Wählen Sie links unter „Probleme“ einen Eintrag aus, um die Stelle zu finden.",
+    "layout_page_bounds": "Die Seite entspricht der Exportgröße",
     "fit_canvas": "Zum Einpassen auf eine leere Stelle doppelklicken",
     "edge_crop": "Kante ziehen, um die Größe zu ändern; {{alt}} gedrückt halten, um zuzuschneiden",
     "ruler_guides": "Hilfslinie aus dem Lineal ziehen",
@@ -1421,7 +1421,7 @@
     "shift_multi": "Mit ⇧+Klick mehrere auswählen und gemeinsam ändern",
     "shortcut_help": "Mit ? alle Tastenkombinationen anzeigen",
     "shortcutHelpOpen": "Öffnen",
-    "pageBoundsOpen": "Tab „Zeichenfläche“ öffnen",
+    "pageBoundsOpen": "Anpassen",
     "quick_layout": "Abstände zwischen den Abbildungen ziehen, um den Platz neu aufzuteilen"
   },
   "renderFailure": {
@@ -1841,7 +1841,7 @@
       "stoppedLate": "Die Umwandlung war bereits abgeschlossen; das Stoppen kam zu spät. Vergleichen Sie und übernehmen Sie das Ergebnis, wenn es Ihnen zusagt.",
       "adopted": "Übernommen. Neue Version wird geöffnet …",
       "original": "Original",
-      "redrawn": "Neu gezeichnete Version",
+      "redrawn": "Neue Version",
       "noPreview": "Keine Vorschau",
       "aspectDiffers": "Das Seitenverhältnis weicht um ca. {{pct}} % vom Original ab",
       "fail": {
@@ -1883,14 +1883,8 @@
         "r": "Dies ist ein R-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert.",
         "matlab": "Dies ist ein MATLAB-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert."
       },
-      "unverified": "{{product}} hat R / MATLAB nicht ausgeführt. Vergleichen Sie beide Versionen nebeneinander, bevor Sie sie verwenden.",
-      "outputEvidence": "Dass eine Abbildung erfasst wurde, belegt nicht, dass die ursprünglichen Tabellen, Protokolle oder anderen Ausgaben erhalten geblieben sind. Prüfen Sie dies vor der Übernahme.",
-      "outputSourceReferences": "Im Original erwähnte Dateinamen (können Eingaben enthalten): {{files}}",
-      "outputWriteAttempts": "Umgeleitete Schreibversuche während des Testlaufs (kein Nachweis eines abgeschlossenen Schreibvorgangs): {{files}}",
-      "outputNoAttempts": "Für diese Ausführung wurden keine umgeleiteten Schreibversuche erfasst.",
-      "outputAttemptsUnavailable": "Für diese Ausführung liegen keine Schreibprotokolle vor.",
-      "outputEvidenceTruncated": "Es gibt zu viele Dateinamen, um alle Einträge anzuzeigen.",
-      "outputEvidenceLimits": "Diese Hinweise sind möglicherweise unvollständig; dynamische Pfade, temporäre Dateien und externe Prozesse werden unter Umständen nicht erfasst.",
+      "unverified": "R / MATLAB wurde nicht ausgeführt. Prüfen Sie Abbildung, Tabellen und Protokolle",
+      "outputEvidence": "Prüfen Sie Tabellen, Protokolle und andere Ausgaben selbst",
       "files": {
         "state": {
           "match": "Gleich",
@@ -1920,8 +1914,6 @@
         "adoptAnyway": "Trotzdem übernehmen",
         "adoptAsIs": "Unverändert übernehmen"
       },
-      "adoptAdds": "Beim Übernehmen wird nur {{files}} hinzugefügt; Ihr Originalskript bleibt unverändert",
-      "installed": "{{names}} für dieses Projekt installiert",
       "btn": {
         "start": "Bearbeitbare Version erstellen",
         "adopt": "Neue Version übernehmen",
@@ -1961,6 +1953,13 @@
         "placeholder": "Ein Pfad relativ zum Projekt pro Zeile",
         "disclosure": "Wenn Sie es erneut versuchen, werden diese Dateien der ausgewählten KI als Referenz bereitgestellt.",
         "retry": "Mit Referenzen erneut versuchen"
+      },
+      "info": {
+        "mentioned": "Im Skript genannte Dateien",
+        "written": "Schreibversuche",
+        "adds": "Wird hinzugefügt",
+        "installed": "Installiert",
+        "partial": "Die Liste ist möglicherweise unvollständig: dynamische Pfade und temporäre Dateien fehlen."
       }
     },
     "envNotUsed": {
@@ -2124,11 +2123,12 @@
         "network": "Der KI-Dienst ist nicht erreichbar. Versuchen Sie es später erneut.",
         "refused": "Der KI-Dienst hat diese Anfrage abgelehnt",
         "other": "Die KI konnte das Problem diesmal nicht beheben"
-      }
+      },
+      "otherPage": "Diese Reparatur wurde in einem anderen Browser gestartet. Bestätigen Sie sie dort, oder brechen Sie sie ab und starten Sie neu."
     },
     "inputs": {
       "title": "Erfasste Eingaben",
-      "hint": "Wählen Sie die Eingaben aus, die bei der nächsten ausdrücklich gestarteten Ausführung erfasst werden sollen. Beim Speichern wird nur erneut geprüft; das Skript wird nicht ausgeführt.",
+      "hint": "Wählen Sie die Eingaben aus, die bei der nächsten Ausführung erfasst werden sollen.",
       "projectFiles": "Projektdateien",
       "chooseFile": "Datei auswählen …",
       "pathPlaceholder": "Projektrelativer Pfad oder Dateipfad",
@@ -2452,7 +2452,7 @@
     "nameSep": "“, „",
     "vision": "Farbsehen",
     "visionPreview": "Vorschau für Farbsehen",
-    "visionHint": "Nur Vorschau: Die Zeichenfläche wird so dargestellt, wie sie bei dieser Form des Farbsehens erscheint. Layout und Exporte bleiben unverändert.",
+    "visionHint": "Nur Vorschau; der Export bleibt unverändert.",
     "groups": "Gruppen",
     "groupCount_one": "{{count}} Gruppe",
     "groupCount_other": "{{count}} Gruppen",

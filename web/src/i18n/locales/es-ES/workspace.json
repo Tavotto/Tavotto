@@ -51,7 +51,7 @@
     "runtimeFromScript": "del script {{script}}",
     "runtimeNeedsRun": "Ejecute el script para ver una vista previa.",
     "runtimeZoomNeedsRun": "Ejecute el script para ver una vista previa.",
-    "runtimeNoFile": "Esta figura se genera al ejecutar un script y aún no tiene archivo original; al exportarla se creará un archivo nuevo.",
+    "runtimeNoFile": "Generada por un script; al exportarla se creará un archivo nuevo.",
     "runtimeRunAria": "Ejecutar {{script}} y detectar sus figuras",
     "runtimeSiblingOf": "Mismo origen que {{name}}",
     "scriptBadgeTitle": "Editable",
@@ -1480,10 +1480,10 @@
   "hints": {
     "panel_editable": "Haga doble clic para editar dentro de la figura.",
     "panel_layout_only": "Esta figura se puede colocar en la página; conecte su script de origen para editar sus elementos.",
-    "fast_edit_entered": "Los cambios se guardan en esta composición. El archivo original no se modifica.",
+    "fast_edit_entered": "Los cambios se guardan en esta composición.",
     "multi_select": "Use la barra flotante junto a la selección para alinear y distribuir.",
-    "problem_found": "Seleccione un elemento en Problemas, a la izquierda, para ir a la figura y al ajuste correspondientes.",
-    "layout_page_bounds": "La página blanca tiene el tamaño de la figura exportada. Los anchos de una y dos columnas siguen el perfil actual; puede ajustarlos en la pestaña Lienzo, a la derecha.",
+    "problem_found": "Seleccione un elemento en Problemas, a la izquierda, para localizarlo.",
+    "layout_page_bounds": "La página es el tamaño de exportación",
     "fit_canvas": "Haga doble clic en un espacio vacío para ajustar la vista",
     "edge_crop": "Arrastre un borde para cambiar el tamaño; mantenga pulsada {{alt}} para recortar",
     "ruler_guides": "Arrastre desde la regla para crear una guía",
@@ -1497,7 +1497,7 @@
     "shift_multi": "⇧+clic para seleccionar varios y modificarlos todos a la vez",
     "shortcut_help": "Pulse ? para ver todos los atajos",
     "shortcutHelpOpen": "Abrir",
-    "pageBoundsOpen": "Abrir la pestaña Lienzo",
+    "pageBoundsOpen": "Ajustar",
     "quick_layout": "Arrastre los espacios entre figuras para cambiar cuánto ocupa cada una"
   },
   "renderFailure": {
@@ -1933,7 +1933,7 @@
       "stoppedLate": "La conversión ya había terminado cuando se pidió detenerla. Compárelas y acéptela si le sirve",
       "adopted": "Aceptada. Abriendo la versión nueva…",
       "original": "Original",
-      "redrawn": "Versión redibujada",
+      "redrawn": "Nueva versión",
       "noPreview": "Sin vista previa",
       "aspectDiffers": "La relación de aspecto difiere del original en un {{pct}} % aproximadamente",
       "fail": {
@@ -1975,14 +1975,8 @@
         "r": "Este es un script de R; {{product}} puede escribir una versión independiente en Matplotlib, editable directamente, sin modificar el original.",
         "matlab": "Este es un script de MATLAB; {{product}} puede escribir una versión independiente en Matplotlib, editable directamente, sin modificar el original."
       },
-      "unverified": "{{product}} no ejecutó R / MATLAB. Compárelas una junto a otra antes de usarla",
-      "outputEvidence": "Que se capture una figura no demuestra que se hayan conservado las tablas, los registros u otros resultados del original. Compruébelo antes de aceptarla.",
-      "outputSourceReferences": "Nombres de archivo mencionados en el original (pueden incluir entradas): {{files}}",
-      "outputWriteAttempts": "Intentos de escritura redirigidos durante la validación (no demuestran que la escritura se completara): {{files}}",
-      "outputNoAttempts": "No se registraron intentos de escritura redirigidos en esta ejecución.",
-      "outputAttemptsUnavailable": "No hay ningún registro de escritura disponible para esta ejecución.",
-      "outputEvidenceTruncated": "Hay demasiados nombres de archivo para mostrarlos todos.",
-      "outputEvidenceLimits": "Estos indicios pueden estar incompletos; es posible que no se registren las rutas dinámicas, los archivos temporales ni los procesos externos.",
+      "unverified": "No se ejecutó R / MATLAB. Compruebe la figura, las tablas y los registros",
+      "outputEvidence": "Compruebe usted las tablas, los registros y otros resultados",
       "files": {
         "state": {
           "match": "Iguales",
@@ -2013,8 +2007,6 @@
         "adoptAnyway": "Aceptar de todos modos",
         "adoptAsIs": "Aceptar tal como está"
       },
-      "adoptAdds": "Al aceptarla solo se añade {{files}}; el script original no se modifica",
-      "installed": "Se instaló {{names}} para este proyecto",
       "btn": {
         "start": "Crear versión editable",
         "adopt": "Usar la versión nueva",
@@ -2054,6 +2046,13 @@
         "placeholder": "Una ruta relativa al proyecto por línea",
         "disclosure": "Al reintentar, estos archivos se proporcionarán como referencia a la IA que haya elegido.",
         "retry": "Reintentar con referencias"
+      },
+      "info": {
+        "mentioned": "Archivos que menciona el script",
+        "written": "Intentos de escritura",
+        "adds": "Se añadirá",
+        "installed": "Instalado",
+        "partial": "La lista puede estar incompleta: no incluye rutas dinámicas ni archivos temporales."
       }
     },
     "envNotUsed": {
@@ -2217,11 +2216,12 @@
         "network": "No se puede conectar con el servicio de IA; vuelva a intentarlo más tarde",
         "refused": "El servicio de IA rechazó esta solicitud",
         "other": "Esta vez la IA no pudo corregirlo"
-      }
+      },
+      "otherPage": "Esta reparación se inició en otro navegador. Confírmala allí, o cancélala y vuelve a empezar."
     },
     "inputs": {
       "title": "Entradas capturadas",
-      "hint": "Elija las entradas que se registrarán en la próxima ejecución explícita. Al guardar solo se vuelve a comprobar; no se ejecuta el script.",
+      "hint": "Elija las entradas que se registrarán en la próxima ejecución.",
       "projectFiles": "Archivos del proyecto",
       "chooseFile": "Elegir archivo…",
       "pathPlaceholder": "Ruta relativa al proyecto o ruta del archivo",
@@ -2558,7 +2558,7 @@
     "nameSep": "”, “",
     "vision": "Visión",
     "visionPreview": "Vista previa de la visión del color",
-    "visionHint": "Solo es una vista previa: el lienzo se muestra como lo vería una persona con este tipo de visión del color; la composición y las exportaciones no cambian.",
+    "visionHint": "Solo es una vista previa; no afecta a la exportación.",
     "groups": "Grupos",
     "groupCount_one": "{{count}} grupo",
     "groupCount_many": "{{count}} grupos",

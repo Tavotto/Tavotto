@@ -30,6 +30,7 @@ order: 165
   只认发现遍历列出的数据文件，返回里每个字符串过 `scrub_secret_shapes`。`tavotto_data_propose` 的 `reading`（`sheet` / `region` / `header_row`，要有 `table`）由桥换成引擎的
   `sheet` / `region` / `header_rows`；引擎核不过（块读不出表、表头行在块外）就当没给、重出一次，结果带 `reading.applied`（维护者 2026-12-21 Desk c-67018f696d：核过才照读）；形状写错是 `bad_arguments`。
   引擎没有 `layout`（旧版本）时 `reading` 记 `engine_too_old`、照常出备选。点名的块存进出备选会话（`Session.region` → `Selection.region`），提交按同一块重读。
+- **看结构的回执有界**：条数 / 长度随文件增长的字段（`blocks` / `sheets` / `merges` / `reading.columns` 的列名）在 `server._trim_layout` 里收到固定大小、省掉多少记 `more_<字段>`；返回里新增这类字段要一起收（`_fit_data_budget` 不会省结构字段）。
 - **措辞表 `dataask.py`**：选择题 / 选项 / 备选码的人话，只给 Agent 入口用；不是判据，缺了退回码本身。与引擎闭集的同源关系见 `same-origin-pairs.md`。
 
 ## 整理数据：`tavotto_data_prepare`（ADR 0248 第 7 期）
