@@ -606,6 +606,7 @@ def commit(
     fingerprint: str | None = None,
     canvas_id: str | None = None,
     profile: dict | None = None,
+    before_write: Callable[[], None] | None = None,
 ) -> dict:
     """服务端重新求解、重新核对，复述摘要对得上才写；只追加对象。回 `{revision, added, undo_token, plan}`。"""
     lay = open_layout(project, name)
@@ -621,7 +622,7 @@ def commit(
     def append(target: dict) -> None:
         target.setdefault("objects", []).extend(plan["objects"])
 
-    after, token = write_canvas(project, name, lay, canvas.get("id"), append)
+    after, token = write_canvas(project, name, lay, canvas.get("id"), append, before_write)
     return {
         "written": True,
         "revision": after,
@@ -631,9 +632,19 @@ def commit(
     }
 
 
-def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate) -> tuple[str, str]:
+def write_canvas(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    canvas_id,
+    mutate,
+    before_write: Callable[[], None] | None = None,
+) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
-    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。"""
+    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。
+
+    `before_write` 在锁里、落任何盘之前调一次，抛异常就什么都不写：`commit` 要重量子图（可能很久），期间用户停了任务的
+    调用方在这里再查一次。"""
     with doclock.document_lock(lay.path):
         source = _current_file(lay.path)
         try:
@@ -649,6 +660,8 @@ def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate)
         documents.validate_document(doc)
         data = atomicio.dumps_json(doc, indent=1)
         after = atomicio.revision_of(data)
+        if before_write is not None:
+            before_write()
         # 撤销副本**先**落盘，再换排版文件：副本存不下（数据目录只读、磁盘满）就不写——不交出一次没有撤销的写入
         try:
             token = _save_undo(Path(project), name, before, lay.revision, after)

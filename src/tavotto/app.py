@@ -18966,6 +18966,8 @@ class _AgentLayoutHost:
         return fid, overrides, worker, stem
 
     def measure(self, panel: dict, requests: list) -> dict:
+        # 任务里同一张子图会量很多次：这次量不出来就不能让看图 / 预检继续用上一次的 PDF
+        self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
         with bound_project(self._ctx):
             fid, overrides, worker, stem = self._worker(panel)
             key = str(panel.get("id") or fid)

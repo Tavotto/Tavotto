@@ -155,6 +155,25 @@ def test_read_only_and_cancelled_tasks_write_nothing(project):
     assert reply["code"] == "cancelled" and _file(project) == before
 
 
+@pytest.mark.parametrize("tool", ["layout_annotate_apply", "layout_edit_apply"])
+def test_stop_during_the_remeasure_writes_nothing(project, agent, tool):
+    """提交要先重量子图：停在这段时间里的任务不许再落盘。"""
+    base = agent.call("layout_scene")["json"]["base_revision"]
+    if tool == "layout_annotate_apply":
+        payload = {"items": _items()}
+    else:
+        payload = {"ops": [{"op": "add", "items": _items()}]}
+    plan = agent.call(tool.replace("_apply", "_plan"), base_revision=base, **payload)
+    assert plan["ok"], plan
+    stopped: list[bool] = []
+    agent.ctx.cancelled = lambda: bool(stopped)
+    agent.host.measure = lambda panel, requests: stopped.append(True) or measure(panel, requests)
+    before = _file(project)
+    reply = agent.call(tool, base_revision=base, echo_digest=plan["json"]["echo_digest"], **payload)
+    assert stopped and reply["code"] == "cancelled" and _file(project) == before, reply
+    assert agent.ctx.layout_writes == 0
+
+
 def test_without_a_layout_host_the_group_does_not_exist(project):
     assert "layout" not in od.blurbs_for("figure_edit", od.Context(project=str(project)))
     assert "layout" not in od.blurbs_for("figure_edit")
@@ -406,6 +425,14 @@ def test_the_apps_layout_host_measures_with_a_real_worker(vector_project):  # no
         assert pdf.read_bytes().startswith(b"%PDF")
         fid, render = host.render_for(_panel())
         assert fid == "FigM.pdf" and render([])
+
+        def broken(_panel):
+            raise la.PanelUnavailable("export_failed")
+
+        host._worker = broken  # noqa: SLF001
+        with pytest.raises(la.PanelUnavailable):
+            host.measure(_panel(), [])
+        assert "o_panel001" not in host.pdfs, "量不出来就不能继续拿上一次的 PDF 当现状"
     finally:
         host.close()
     assert not pdf.exists()

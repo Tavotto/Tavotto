@@ -224,6 +224,7 @@ def _apply(tool: str, args: dict, ctx: od.Context):
         base_revision=args["base_revision"],
         echo_digest_seen=args["echo_digest"],
         canvas_id=args.get("canvas_id"),
+        before_write=lambda: _writable(ctx),
         **extra,
     )
     if out.get("undo_token"):
@@ -258,7 +259,11 @@ def _arrange(commit: bool, args: dict, ctx: od.Context):
             "bad_arguments", "scope names a panel that is not on the canvas (layout_story)."
         )
     intent = aa.intent_by_id(args["intent"], refs) if args.get("intent") else None
-    extra = {"echo_digest_seen": args["echo_digest"]} if commit else {}
+    extra = (
+        {"echo_digest_seen": args["echo_digest"], "before_write": lambda: _writable(ctx)}
+        if commit
+        else {}
+    )
     out = (aa.commit if commit else aa.propose)(
         ctx.project,
         name,
