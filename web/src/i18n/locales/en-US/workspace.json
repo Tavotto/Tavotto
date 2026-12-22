@@ -1753,7 +1753,7 @@
         "invalid_value": "An argument has an invalid value",
         "unknown": "The script’s argument parser did not accept these arguments"
       },
-      "errorFull": "Full error output",
+      "errorFull": "Technical details",
       "errorTruncated": "Too long; only the last part is kept.",
       "noFigureWhy": "It left no Figure open.",
       "failedFigures": "Figures that failed: {{names}}. The others can be edited as usual.",

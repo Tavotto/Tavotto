@@ -391,8 +391,9 @@ def group_api(*, refs, runs=None, ref_status=404):
     runs = [group_run()] if runs is None else runs
 
     def runs_for(path):
-        mine = runs if "status=in_progress" in path else []
-        return {"total_count": len(mine), "workflow_runs": mine}
+        # 按状态分开查在流程自带的令牌下列不全（2026-12-22）：只许一次列出、本地筛
+        assert "status=" not in path and "event=merge_group" in path and "created=%3E%3D" in path
+        return {"total_count": len(runs), "workflow_runs": runs}
 
     def ref_route(path):
         if ref_status == 404:
@@ -423,6 +424,24 @@ class TestStaleGroupsFlow:
         sleeps = run_stale(api)
         assert api.posts == ["/actions/runs/100/cancel"]
         assert sleeps == [cwr.CONFIRM_WAIT_S]
+
+    def test_finished_groups_in_the_same_listing_are_left_alone(self):
+        """一次列出的里面有已结束的：只动没结束的那一个。"""
+        done = dict(group_run(), id=99, status="completed", conclusion="success")
+        api = group_api(refs=LIVE, runs=[group_run(), done])
+        run_stale(api)
+        assert api.posts == ["/actions/runs/100/cancel"]
+
+    def test_an_incomplete_listing_cancels_nothing_and_says_why(self, capsys):
+        api = group_api(refs=LIVE)
+        api.routes["/actions/workflows/ci.yml/runs"] = {
+            "total_count": 3,
+            "workflow_runs": [group_run()],
+        }
+        run_stale(api)
+        assert api.posts == []
+        out = capsys.readouterr().out
+        assert "总数 3，只读到 1 条" in out and "没有列全" in out
 
     def test_dry_run_posts_nothing(self):
         api = group_api(refs=LIVE)
