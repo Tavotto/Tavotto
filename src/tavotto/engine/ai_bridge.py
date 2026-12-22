@@ -130,14 +130,10 @@ def spawn_started() -> bool:
     return bool(getattr(_SPAWN_MARK, "started", False))
 
 
-def _finish_on_demand(sess: dict, on_changed, script: str) -> None:
-    """脚本改动落定之后、`ai.done` 之前：按需取工具记下的事（建议卡）与运行设置改过后的刷新。"""
+def _finish_on_demand(sess: dict) -> None:
+    """脚本改动落定之后、`ai.done` 之前：做按需取工具记下的事（建议卡）。"""
     od_context = sess.get("od_context")
-    if od_context is None:
-        return
-    if od_context.run_settings_dirty and not sess["changed"]:
-        refresh_outcome(on_changed, script, True)
-    if sess["status"] == "done":
+    if od_context is not None and sess["status"] == "done":
         od_context.finish(sess["finishing"])
 
 
@@ -202,6 +198,14 @@ def _finish_session(
             od_context.close()
         except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
             LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
+        # 运行设置动过（任务成败、取消都一样）：告诉画布重建。脚本没变，走脚本刷新会被 watcher 的签名去重吞掉
+        if od_context.run_settings_dirty and od_context.settings_changed is not None:
+            try:
+                od_context.settings_changed()
+            except Exception:  # noqa: BLE001 —— 通知失败不许拖住终态
+                LOG.warning(
+                    "运行设置改动后通知画布失败（session %s）", sess.get("id"), exc_info=True
+                )
     # 只改了排版、脚本没动的任务不能说成「没有改动」：事实记在任务结局上（实时）与历史行上（重开 / 任务历史）
     layout_written = od_context is not None and od_context.layout_writes > 0
     if layout_written and isinstance(sess.get("task"), dict):
@@ -2364,6 +2368,7 @@ def _run(
             project_id=str((context or {}).get("project_id") or ""),
             figure=dict((context or {}).get("figure") or {}),
             retire=(task_hooks or {}).get("retire"),
+            settings_changed=(task_hooks or {}).get("settings_changed"),
         )
         od_context.stem = str((context or {}).get("stem") or "")
         if on_event is not None:
@@ -2963,7 +2968,7 @@ def _run(
                 sess["refresh"] = cand.refresh or {"status": REFRESH_NOT_WIRED}
             else:
                 sess["refresh"] = refresh_outcome(on_changed, script, sess["changed"])
-            _finish_on_demand(sess, on_changed, script)
+            _finish_on_demand(sess)
             LOG.info(
                 "AI 会话结束: %s %s status=%s changed=%s refresh=%s exit=%s runner=%s runner_detail=%s "
                 "unmet=%s unmet_reasons=%s stderr_bytes=%s stderr_codes=%s "
