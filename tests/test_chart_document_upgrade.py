@@ -4,9 +4,7 @@
 提交前来源附件必须先落定（冻结失败时已存在的文件零改动）；升级前的 schema 3 版本
 节点与升级后的 schema 4 节点在同一条时间线上都读得回来。
 
-**不覆盖**前端「先 `takeProjectCheckpoint()` 再第一次把图表写进正文」的接线——那条
-入口属于 7/9，本层只有原语（`web/src/lib/timelineCheckpoint.ts`）；ADR 0182 §3 与
-前后端规则文档已如实标注接线状态，别把本文件读成那条行为的看护。
+升级前先备份整份文档的前端接线见 ChartBindDialog.test.tsx 和 canvasFileIntake.test.ts。
 """
 
 from __future__ import annotations

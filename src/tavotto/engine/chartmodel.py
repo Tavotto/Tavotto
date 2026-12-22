@@ -17,18 +17,25 @@ SG06 绑定流程、SG11 持久化）。前端的同源镜像在 `web/src/types/
 
 from __future__ import annotations
 
+import binascii
 import hashlib
 import json
 import math
 import re
 import struct
+from collections.abc import Callable
+from decimal import Decimal
+from io import BytesIO
 from typing import Any
+
+from . import chartfields
 
 #: 模型 schema 版本。次版本号向后兼容（新增可选字段），主版本号变化才拒读。
 MODEL_SCHEMA = "tavotto.chart-model/1"
-_MODEL_SCHEMA_RE = re.compile(r"^tavotto\.chart-model/(\d+)$")
+_MODEL_SCHEMA_RE = re.compile(r"^tavotto\.chart-model/([0-9]+)$")
 #: 本构建能读的最高主版本。
 _SUPPORTED_MAJOR = 1
+_RGB = re.compile(r"#[0-9a-fA-F]{6}")
 
 #: 来源种类闭集：figure = 可信 Figure 来源（有执行回执/配对身份，编辑走既有管线）；
 #: declarative = 用户显式绑定的声明式模型（本文件定义的东西）。
@@ -42,7 +49,14 @@ SCALES = ("linear", "log")
 #: `categories` 列出类目——类别轴绝不套连续数值映射（计划 SG06 禁令）。
 AXIS_KINDS = ("numeric", "categorical")
 #: 系列种类闭集（v1；SG08/SG09 按同一条升版路径扩族）。
-SERIES_KINDS = ("line", "scatter", "bar", "errorbar", "image")
+SERIES_KINDS = (
+    "line",
+    "scatter",
+    "bar",
+    "errorbar",
+    "image",
+    "band",
+)
 #: 系列样式可写键闭集（与既有 override 词汇对齐，语义见 engine/overrides.py）。
 SERIES_STYLE_KEYS = (
     "color",
@@ -50,10 +64,19 @@ SERIES_STYLE_KEYS = (
     "linestyle",
     "marker",
     "markersize",
+    "marker_stride",
+    "markerfacecolor",
+    "markeredgecolor",
+    "markeredgewidth",
     "alpha",
+    "alpha_steps",
     "facecolor",
     "edgecolor",
+    "visible",
     "bar_width",
+    "capsize",
+    "cap_thickness",
+    "error_direction",
     "label",
     "cmap",
     "vmin",
@@ -103,44 +126,77 @@ def identity_bytes(value: Any, out: list[bytes] | None = None) -> bytes:
     的 16 位十六进制（`struct.pack('>d')`），两侧逐位一致（web/src/types/chartModel.ts
     的 `identityBytes` 是本函数的镜像，改一侧必须同步另一侧与 golden vectors）。
     """
-    buf = out if out is not None else []
+    if out is not None:
+        _write_identity(value, out.append)
+        return b"".join(out)
+    buf = BytesIO()
+    _write_identity(value, buf.write)
+    return buf.getvalue()
+
+
+def _write_items(items, write: Callable[[bytes], object]) -> None:
+    # Bound temporary storage even for a whole worksheet. Leave custom
+    # iterators and short arrays on the ordinary scalar path.
+    block_size = 64
+    if type(items) not in (list, tuple) or len(items) < block_size:
+        for value in items:
+            _write_identity(value, write)
+        return
+    for i in range(0, len(items), block_size):
+        block = items[i : i + block_size]
+        if all(type(v) is float and not v.is_integer() for v in block):
+            # The separator is the next sample's "d" prefix, every 8 bytes.
+            raw = struct.pack(f">{len(block)}d", *block)
+            write(b"d" + binascii.hexlify(raw, b"d", 8))
+        elif all(
+            (type(v) is int or type(v) is float and v.is_integer()) and -_INT53 < v < _INT53
+            for v in block
+        ):
+            write((b"i%d;" * len(block)) % tuple(block))
+        else:
+            for value in block:
+                _write_identity(value, write)
+
+
+def _write_identity(value: Any, write: Callable[[bytes], object]) -> None:
     if value is None:
-        buf.append(b"N")
-    elif isinstance(value, bool):
-        buf.append(b"T" if value else b"F")
+        write(b"N")
+    elif value is True or value is False:
+        write(b"T" if value else b"F")
     elif isinstance(value, int):
         if -_INT53 < value < _INT53:
-            buf.append(b"i%d;" % value)
+            write(b"i%d;" % value)
         else:  # 超出 JS 安全整数：按 double 记（精度在另一侧本来就守不住）
-            buf.append(b"d" + struct.pack(">d", float(value)).hex().encode())
+            write(b"d" + binascii.hexlify(struct.pack(">d", float(value))))
     elif isinstance(value, float):
         if value.is_integer() and -_INT53 < value < _INT53:
-            buf.append(b"i%d;" % int(value))
+            write(b"i%d;" % int(value))
         else:
-            buf.append(b"d" + struct.pack(">d", value).hex().encode())
+            write(b"d" + binascii.hexlify(struct.pack(">d", value)))
     elif isinstance(value, str):
         raw = value.encode("utf-8")
-        buf.append(b"s%d:%s" % (len(raw), raw.hex().encode()))
+        write(b"s%d:%s" % (len(raw), binascii.hexlify(raw)))
     elif isinstance(value, (list, tuple)):
-        buf.append(b"[")
-        for item in value:
-            identity_bytes(item, buf)
-        buf.append(b"]")
+        write(b"[")
+        _write_items(value, write)
+        write(b"]")
     elif isinstance(value, dict):
-        buf.append(b"{")
+        write(b"{")
         for key in sorted(value):
             if not isinstance(key, str):
                 raise ChartModelError("chart_model_invalid", "identity keys must be strings")
-            identity_bytes(key, buf)
-            identity_bytes(value[key], buf)
-        buf.append(b"}")
+            _write_identity(key, write)
+            _write_identity(value[key], write)
+        write(b"}")
     else:
         raise ChartModelError("chart_model_invalid", f"identity: unsupported value {type(value)!r}")
-    return b"".join(buf)
 
 
 def digest_of(value: Any) -> str:
-    return hashlib.sha256(identity_bytes(value)).hexdigest()
+    # Large worksheet columns can be hashed without keeping one chunk per cell.
+    digest = hashlib.sha256()
+    _write_identity(value, digest.update)
+    return digest.hexdigest()
 
 
 def bytes_digest(data: bytes) -> str:
@@ -166,16 +222,260 @@ def loads_model(text: str | bytes) -> Any:
         raise ChartModelError("chart_model_invalid", f"not JSON: {exc}") from exc
 
 
-def _finite(value: Any, where: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ChartModelError("chart_model_invalid", f"{where} must be a number")
-    try:
-        v = float(value)
-    except OverflowError:
-        raise ChartModelError("chart_model_invalid", f"{where} must be finite") from None
-    if not math.isfinite(v):
-        raise ChartModelError("chart_model_invalid", f"{where} must be finite")
-    return v
+# Eight interior integer multiples (2 through 9) in a base-ten decade.
+DEFAULT_LOG_MINOR_COUNT = 8
+
+
+def supports_numeric_labels(axis, dim, *, divided=False):
+    def has(key):
+        return isinstance(axis.get(key), dict) and dim in axis[key]
+
+    if any(has(k) for k in ("tick_columns", "row_tick_labels")):
+        return False
+    kind = axis.get("kind", "numeric")
+    scale = axis.get(dim + "scale")
+    if divided:
+        # A categorical X axis can still have numeric Y values. Mirrored edges
+        # share one formatter, and a separate edge may own a second divisor.
+        numeric = kind == "numeric" or (kind == "categorical" and dim == "y")
+        return numeric and scale in ("linear", "log")
+    return (
+        kind == "numeric"
+        and scale == "linear"
+        and not has("linear_ticks")
+        and not has("secondary_ticks")
+        and not (
+            isinstance(axis.get("mirrored_tick_labels"), list)
+            and dim in axis["mirrored_tick_labels"]
+        )
+    )
+
+
+def windows_font_metrics(em):
+    """Device-unit ascent, descent and internal leading of the supported Windows faces."""
+    return tuple((v * em + 1024) // 2048 for v in (1854, 434, 1854 + 434 - 2048))
+
+
+def tick_mark_arms(direction):
+    """An inout marker spans two arms, one on either side of the axis."""
+    return 2 if direction == "inout" else 1
+
+
+def minor_tick_arm(major_arm, ratio, step=None):
+    """Apply a relative mark size, optionally truncating each arm on a length grid."""
+    length = major_arm * ratio
+    if step is None:
+        return length
+    units = length / step
+    # A layer rescale and its inverse can land just below a grid line.
+    if not math.isfinite(units) or math.isclose(units, round(units), rel_tol=0, abs_tol=1e-9):
+        return length
+    return float(Decimal(math.floor(units)) * Decimal(str(step)))
+
+
+def _finite(value: Any, where: str, index: int | None = None) -> float:
+    # A worksheet may contain millions of values. Only format cell addresses on errors.
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            v = float(value)
+            if math.isfinite(v):
+                return v
+        except OverflowError:
+            pass
+        reason = "must be finite"
+    else:
+        reason = "must be a number"
+    if index is not None:
+        where = f"{where}[{index}]"
+    raise ChartModelError("chart_model_invalid", f"{where} {reason}")
+
+
+def legend_caption(entry, metadata):
+    """Resolve a legend caption from its owning worksheet column."""
+    if link := entry.get("worksheet_label"):
+        return worksheet_caption(link, entry["label"], metadata)
+    return entry["label"]
+
+
+def worksheet_caption(link, fallback, metadata):
+    info = metadata.get(link["column"], {})
+    if "comment_separator" in link:
+        return info.get("comment", "") + link["comment_separator"] + info.get("label", "")
+    label = info.get("label") or fallback
+    if link["prefer_comment"] and info.get("comment"):
+        label = info["comment"].splitlines()[0] or label
+    if link["include_unit"] and info.get("unit"):
+        label += " (" + info["unit"] + ")"
+    return label
+
+
+def caption_part(part, metadata):
+    return part if isinstance(part, str) else worksheet_caption(part, part["fallback"], metadata)
+
+
+def page_caption(parts, metadata):
+    return "".join(caption_part(part, metadata) for part in parts)
+
+
+def axis_label(axis, dim, metadata):
+    if link := axis.get("axis_label_links", {}).get(dim):
+        return worksheet_caption(link, link["fallback"], metadata)
+    return axis.get(dim + "label", "")
+
+
+def worksheet_caption_parts(model):
+    """Enumerate the same header references as the worksheet editing form."""
+    for text in model.get("texts", ()):
+        yield from (p for p in text.get("caption_parts", ()) if isinstance(p, dict))
+    for axis in model["axes"]:
+        yield from axis.get("axis_label_links", {}).values()
+        for rows in axis.get("row_tick_labels", {}).values():
+            if isinstance(rows, list):
+                yield from (p for p in rows if isinstance(p, dict))
+
+
+def depth_header_groups(model, binding=None):
+    """Map each bound worksheet header to the plotted views sharing that header."""
+    views = model.get("column_views", {})
+
+    def owner(column):
+        return views.get(column, {}).get("column", column)
+
+    metadata = model.get("column_metadata", {})
+    caption_fields = {}
+    for part in worksheet_caption_parts(model):
+        cells = caption_fields.setdefault(owner(part["column"]), set())
+        cells.add("label")
+        if part["include_unit"]:
+            cells.add("unit")
+        if part["prefer_comment"]:
+            cells.add("comment")
+    for legend in (binding or {}).get("legend", ()):
+        for entry in legend["entries"]:
+            if link := entry.get("worksheet_label"):
+                field = "comment" if link["prefer_comment"] else "label"
+                cells = caption_fields.setdefault(owner(link["column"]), set())
+                cells.add(field)
+                if "comment_separator" in link:
+                    cells.add("comment")
+    groups = {}
+    columns = model.get("dataset", {}).get("columns", metadata)
+    for column in columns:
+        key = owner(column)
+        bound = set(caption_fields.get(key, ()))
+        for field in bound:
+            groups.setdefault((key, field), []).append(column)
+    return groups
+
+
+def edited_depth_headers(model, edits, binding=None):
+    """Apply edits to the owning column and every view represented in the model."""
+    if not isinstance(edits, dict):
+        raise ChartModelError("chart_data_invalid", "expected worksheet depth headers")
+    groups = depth_header_groups(model, binding)
+    result = dict(model.get("column_metadata", {}))
+    for owner, fields in edits.items():
+        if not isinstance(fields, dict) or not fields:
+            raise ChartModelError("chart_data_invalid", "expected a bound worksheet header")
+        for field, value in fields.items():
+            aliases = groups.get((owner, field))
+            if not aliases or not isinstance(value, str):
+                raise ChartModelError("chart_data_invalid", "unknown worksheet depth header")
+            for name in aliases:
+                info = dict(result.get(name, {}))
+                if value:
+                    info[field] = value
+                else:
+                    info.pop(field, None)
+                if info:
+                    result[name] = info
+                else:
+                    result.pop(name, None)
+    return result
+
+
+def resolve_tick_captions(model, patches):
+    """A column-name tick edits its header, including all linked views and titles.
+
+    Only the original one-based locator gives a stable index-to-column mapping.
+    An edited locator or composite label stays an ordinary text override.
+    """
+    metadata = model.get("column_metadata", {})
+    if not any(p["prop"] == "text" and "ticklabels_" in p["gid"] for p in patches):
+        return metadata, patches
+    latest = {(p["gid"], p["prop"]): p["value"] for p in patches}
+    views = model.get("column_views", {})
+    changes = {}
+    consumed = set()
+    for index, axis in enumerate(model["axes"]):
+        for dim, labels in axis.get("row_tick_labels", {}).items():
+            if not isinstance(labels, list):
+                continue
+            prefix = f"axes_{index}.{dim}tick"
+            if latest.get((prefix + "s", "major_mode")) != "fixed" or latest.get(
+                (prefix + "s", "major_values")
+            ) != list(range(1, len(labels) + 1)):
+                continue
+            for i, part in enumerate(labels):
+                if not isinstance(part, dict) or part["include_unit"] or part["prefer_comment"]:
+                    continue
+                key = (f"{prefix}labels_{i}", "text")
+                if key not in latest:
+                    continue
+                label = latest[key]
+                if not isinstance(label, str) or not label:
+                    continue
+                column = part["column"]
+                owner = views.get(column, {}).get("column", column)
+                if owner in changes and changes[owner]["label"] != label:
+                    raise ChartModelError(
+                        "chart_data_invalid", "conflicting names for the same worksheet column"
+                    )
+                changes[owner] = {"label": label}
+                consumed.add(key)
+    if not changes:
+        return metadata, patches
+    return edited_depth_headers(model, changes), [
+        p for p in patches if (p["gid"], p["prop"]) not in consumed
+    ]
+
+
+MAX_MINOR_DIVISIONS = 256
+
+
+def subdivision_count(major, minor):
+    """Nearest representable count, measured in axis units."""
+    ratio = min(MAX_MINOR_DIVISIONS, max(2, major / minor))
+    divisions = min((math.floor(ratio), math.ceil(ratio)), key=lambda n: abs(major / n - minor))
+    return divisions - 1
+
+
+def decade_subdivisions(count):
+    """Regular positions inside a decade as multiples of its lower endpoint."""
+    if count in (1, 3, 4, 7):
+        return [10 * j / (count + 1) for j in range(1, count + 1)]
+    return [1 + 9 * j / (count + 1) for j in range(1, count + 1)]
+
+
+def linear_interval_fields(step, count, *, major=True):
+    """Editable linear tick defaults when a numeric axis changes scale."""
+    values = dict(major_mode="step", major_step=step) if major else {}
+    values["minor_visible"] = bool(count)
+    if count:
+        values.update(minor_mode="step", minor_step=subdivision_step(step, count))
+    return values
+
+
+def subdivision_step(step, count):
+    """An interval between adjacent minor marks, in the same units as the major step.
+
+    An axis with no stored subdivisions starts with a single mark on Show.
+    """
+    return step / (1 + (count or 1))
+
+
+def _is_rgb(value: Any) -> bool:
+    return isinstance(value, str) and _RGB.fullmatch(value) is not None
 
 
 def _str(value: Any, where: str) -> str:
@@ -184,153 +484,241 @@ def _str(value: Any, where: str) -> str:
     return value
 
 
+def _validate_caption_part(part):
+    _keys(part, chartfields.CAPTION_FIELD_KEYS, "caption field")
+    _str(part.get("column"), "caption column")
+    _str(part.get("fallback"), "caption fallback")
+    if not all(type(part.get(k)) is bool for k in ("include_unit", "prefer_comment")):
+        raise ChartModelError("chart_model_invalid", "invalid worksheet caption options")
+
+
 def _keys(obj: Any, allowed: tuple[str, ...], where: str) -> None:
     """闭式字段集：未知键拒绝（模型里没有可执行代码的容身之处）。"""
     if not isinstance(obj, dict):
         raise ChartModelError("chart_model_invalid", f"{where} must be an object")
-    unknown = sorted(set(obj) - set(allowed))
+    unknown = obj.keys() - allowed
     if unknown:
-        raise ChartModelError("chart_model_invalid", f"{where}: unknown keys {unknown}")
+        raise ChartModelError("chart_model_invalid", f"{where}: unknown keys {sorted(unknown)}")
 
 
 # ---------------------------------------------------------------------------
 # ChartModel
 # ---------------------------------------------------------------------------
 
-_AXES_KEYS = (
-    "id",
-    "rect",
-    "xlim",
-    "ylim",
-    "xscale",
-    "yscale",
-    "invert_x",
-    "invert_y",
-    "xlabel",
-    "ylabel",
-    "kind",
-    "categories",
-)
-_SERIES_KEYS = ("id", "kind", "axes", "node", "x", "y", "yerr", "grid", "cbar_node", "style")
-_DATASET_KEYS = ("columns", "grids")
+
+def _validate_number_format(spec):
+    mode, digits = spec.get("mode"), spec.get("digits")
+    if (
+        mode not in ("auto", "fixed", "significant")
+        or type(digits) is not int
+        or not (1 if mode == "significant" else 0) <= digits <= 15
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid worksheet number precision")
 
 
-def validate_model(model: Any) -> dict:
-    """校验一份 ChartModel（就地返回它），失败抛 `ChartModelError`。"""
-    _keys(
-        model,
-        ("schema", "rev", "axes", "series", "dataset", "scene_digest", "data_digest", "engine"),
-        "model",
-    )
-    schema = _str(model.get("schema"), "model.schema")
-    m = _MODEL_SCHEMA_RE.match(schema)
-    if m is None:
-        raise ChartModelError("chart_model_invalid", f"model.schema {schema!r} malformed")
-    if int(m.group(1)) > _SUPPORTED_MAJOR:
-        raise ChartModelError("chart_model_unsupported", f"{schema} > /{_SUPPORTED_MAJOR}")
-    rev = model.get("rev")
-    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 1:
-        raise ChartModelError("chart_model_invalid", "model.rev must be a positive int")
+def tick_positions(binding, columns):
+    if "ordinal_count" in binding:
+        return range(1, binding["ordinal_count"] + 1)
+    return columns[binding["column"]]
 
-    axes = model.get("axes")
-    if not isinstance(axes, list) or not axes:
-        raise ChartModelError("chart_model_invalid", "model.axes must be a non-empty list")
-    ids: set[str] = set()
-    for i, ax in enumerate(axes):
-        _keys(ax, _AXES_KEYS, f"axes[{i}]")
-        ax_id = _str(ax.get("id"), f"axes[{i}].id")
-        if not _ID_RE.match(ax_id):
-            raise ChartModelError("chart_model_invalid", f"axes[{i}].id malformed")
-        if ax_id in ids:
-            raise ChartModelError("chart_duplicate_id", f"axes id {ax_id!r}")
-        ids.add(ax_id)
-        rect = ax.get("rect")
-        if (
-            not isinstance(rect, list)
-            or len(rect) != 4
-            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in rect)
-        ):
-            raise ChartModelError("chart_model_invalid", f"axes[{i}].rect must be [x,y,w,h]")
-        for j, v in enumerate(rect):
-            _finite(v, f"axes[{i}].rect[{j}]")
-        if rect[2] <= 0 or rect[3] <= 0:
-            raise ChartModelError("chart_model_invalid", f"axes[{i}].rect must be positive")
-        for key in ("xlim", "ylim"):
-            lim = ax.get(key)
-            if not isinstance(lim, list) or len(lim) != 2:
-                raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be [lo,hi]")
-            lo = _finite(lim[0], f"axes[{i}].{key}[0]")
-            hi = _finite(lim[1], f"axes[{i}].{key}[1]")
-            if lo == hi:
-                raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} is empty")
-        for key in ("xscale", "yscale"):
-            if ax.get(key) not in SCALES:
-                raise ChartModelError(
-                    "chart_model_invalid", f"axes[{i}].{key} must be one of {SCALES}"
-                )
-        # log 轴的范围必须为正（负值/零 log 是无效模型，不许带着假范围进脚手架）
-        for lim_key, scale_key in (("xlim", "xscale"), ("ylim", "yscale")):
-            if ax.get(scale_key) == "log":
-                lim = ax.get(lim_key)
-                if any(float(v) <= 0 for v in lim):
-                    raise ChartModelError(
-                        "chart_data_invalid", f"axes[{i}].{lim_key} must be positive on a log scale"
-                    )
-        for key in ("invert_x", "invert_y"):
-            if not isinstance(ax.get(key), bool):
-                raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be bool")
-        for key in ("xlabel", "ylabel"):
-            if key in ax and not isinstance(ax[key], str):
-                raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be a string")
-        kind = ax.get("kind", "numeric")
-        if kind not in AXIS_KINDS:
-            raise ChartModelError(
-                "chart_model_invalid", f"axes[{i}].kind must be one of {AXIS_KINDS}"
-            )
-        if kind == "categorical":
-            cats = ax.get("categories")
-            if (
-                not isinstance(cats, list)
-                or not cats
-                or not all(isinstance(c, str) and c for c in cats)
-            ):
-                raise ChartModelError(
-                    "chart_model_invalid", f"axes[{i}].categories must be a non-empty string list"
-                )
 
-    dataset = model.get("dataset")
-    _keys(dataset, _DATASET_KEYS, "model.dataset")
-    columns = dataset.get("columns", {})
-    grids = dataset.get("grids", {})
-    if not isinstance(columns, dict):
-        raise ChartModelError("chart_model_invalid", "model.dataset.columns must be an object")
-    if not isinstance(grids, dict):
-        raise ChartModelError("chart_model_invalid", "model.dataset.grids must be an object")
-    if not columns and not grids:
-        raise ChartModelError("chart_model_invalid", "model.dataset needs columns or grids")
-    col_names = set()
-    for name, col in columns.items():
-        _str(name, "dataset column name")
-        col_names.add(name)
-        if not isinstance(col, list):
-            raise ChartModelError(
-                "chart_model_invalid", f"dataset column {name!r} must be an array"
-            )
-        for j, v in enumerate(col):
-            if isinstance(v, str):
-                # 文本列（类别/标签）：声明 categorical 轴的 categories / bar 的位置标签
-                if not v:
-                    raise ChartModelError(
-                        "chart_data_invalid", f"dataset column {name!r}[{j}] empty string"
-                    )
+def interval_coordinates(series, columns, axis):
+    """Return the two painted edges while the worksheet keeps its independent observations."""
+    xs, upper, lower = (columns[series[k]] for k in ("x", "y", "y2"))
+    if all("" not in values for values in (xs, upper, lower)):
+        return xs, upper, lower
+    if series["missing_rows"] == "break":
+        return tuple([math.nan if v == "" else v for v in values] for values in (xs, upper, lower))
+
+    # Join each edge through its own observed points. At an X present on just
+    # one edge, sample the other's straight stroke in the axis' display scale.
+    from bisect import bisect_left
+
+    edges = [
+        sorted((x, y) for x, y in zip(xs, values, strict=True) if x != "" and y != "")
+        for values in (upper, lower)
+    ]
+    if not all(edges):
+        return [], [], []
+    start, end = max(e[0][0] for e in edges), min(e[-1][0] for e in edges)
+    positions = [
+        x
+        for x, a, b in zip(xs, upper, lower, strict=True)
+        if x != "" and start <= x <= end and (a != "" or b != "")
+    ]
+    xlog, ylog = axis["xscale"] == "log", axis["yscale"] == "log"
+
+    def sample(edge):
+        xx, yy = zip(*edge, strict=True)
+        result = []
+        for x in positions:
+            i = bisect_left(xx, x)
+            if xx[i] == x:
+                result.append(yy[i])
                 continue
-            _finite(v, f"dataset column {name!r}[{j}]")
+            a, b = xx[i - 1], xx[i]
+            t = (
+                (math.log(x) - math.log(a)) / (math.log(b) - math.log(a))
+                if xlog
+                else (x - a) / (b - a)
+            )
+            u, v = yy[i - 1], yy[i]
+            result.append(
+                math.exp((1 - t) * math.log(u) + t * math.log(v)) if ylog else (1 - t) * u + t * v
+            )
+        return result
 
-    grid_names: set[str] = set()
+    return positions, sample(edges[0]), sample(edges[1])
+
+
+def closed_paths(xs, ys):
+    """Return each closed data-space line once, with its closing vertex derived."""
+    ring, paths = [], []
+
+    def close():
+        if len(ring) < 3:
+            raise ChartModelError("chart_data_invalid", "a closed outline needs three vertices")
+        paths.append([*ring, ring[0]])
+        ring.clear()
+
+    for x, y in zip(xs, ys, strict=True):
+        if x == "" or y == "":
+            if x != "" or y != "":
+                raise ChartModelError(
+                    "chart_data_invalid", "both coordinates must separate outlines"
+                )
+            close()
+        else:
+            ring.append((x, y))
+    close()
+    return paths
+
+
+def series_coordinates(series, columns, axes=None):
+    """Draw and measure the same projected centres while retaining all worksheet components."""
+    xs, ys = columns[series["x"]], columns[series["y"]]
+    if "row_x_start" in series:
+        first = series["row_x_start"]
+        return list(range(first, first + len(xs))), ys
+    if series.get("missing_rows") == "close":
+        points = []
+        for ring in closed_paths(xs, ys):
+            if points:
+                points.append((math.nan, math.nan))
+            points.extend(ring)
+        return tuple(zip(*points, strict=True))
+    if series.get("missing_rows") == "break" and series["kind"] == "line":
+        # A non-finite vertex is Matplotlib's pen lift. Keep it inside the
+        # artist so one logical curve keeps its GID and its worksheet rows.
+        return [math.nan if x == "" else x for x in xs], [math.nan if y == "" else y for y in ys]
+    if series.get("skip_missing") or "missing_rows" in series:
+        points = [(x, y) for x, y in zip(xs, ys, strict=True) if x != "" and y != ""]
+        return [x for x, _ in points], [y for _, y in points]
+    return xs, ys
+
+
+def opacity_level(alpha, steps):
+    """The nearest representable level, including the transparent and opaque endpoints."""
+    return round(alpha * steps)
+
+
+def _validate_dash_stroke(stroke, *, page_units=False):
+    _keys(
+        stroke,
+        chartfields.PAGE_DASH_STROKE_KEYS if page_units else chartfields.DASH_STROKE_KEYS,
+        "dash stroke",
+    )
+    if "unit_pt" in stroke and not 0.001 <= _finite(stroke["unit_pt"], "drawing unit") <= 72:
+        raise ChartModelError("chart_model_invalid", "invalid dash drawing unit")
+    patterns = stroke.get("patterns")
+    _keys(patterns, chartfields.DASH_STYLES_KEYS, "dash styles")
+    if (
+        not patterns
+        or stroke.get("capstyle") not in ("butt", "round", "projecting")
+        or any(
+            not isinstance(d, list)
+            or not 2 <= len(d) <= 32
+            or len(d) % 2
+            or any(_finite(v, "dash length") <= 0 for v in d)
+            for d in patterns.values()
+        )
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid dash stroke")
+
+
+def _validate_gridlines(groups):
+    _keys(groups, chartfields.TICK_GROUP_KEYS, "axes.gridlines")
+    for name, line in groups.items():
+        _validate_grid_pen(line, f"axes.gridlines.{name}")
+
+
+def _validate_grid_pen(line, where):
+    _keys(line, chartfields.GRID_PEN_KEYS, where)
+    if (
+        type(line.get("visible")) is not bool
+        or not _is_rgb(line.get("color"))
+        or line.get("linestyle") not in ("-", "--", ":", "-.")
+        or _finite(line.get("linewidth"), where) < 0
+    ):
+        raise ChartModelError("chart_model_invalid", where)
+
+
+def _validate_markers(markers, *, line=False):
+    if not isinstance(markers, list) or not 1 <= len(markers) <= 1024:
+        raise ChartModelError("chart_model_invalid", "invalid plot markers")
+    for marker in markers:
+        _keys(marker, chartfields.GROUP_MARKER_KEYS, "group marker")
+        if "offset_x" in marker and abs(_finite(marker["offset_x"], "marker offset")) > 10:
+            raise ChartModelError("chart_model_invalid", "invalid horizontal marker offset")
+        if "stem_bounds" in marker:
+            bounds = marker["stem_bounds"]
+            if (
+                not isinstance(bounds, list)
+                or len(bounds) != 2
+                or not (
+                    -10
+                    <= _finite(bounds[0], "lower arm")
+                    <= 0
+                    <= _finite(bounds[1], "upper arm")
+                    <= 10
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid marker stem bounds")
+        stroked = marker.get("shape") in ("+", "x", "asterisk", "_", "|") or (
+            marker.get("shape") == "*" and "stroke_width" in marker
+        )
+        if "interior" in marker:
+            if (
+                not line
+                or marker["interior"] not in ("open", "cross", "dot")
+                or marker.get("shape") not in ("s", "o", "^", "v", "D")
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid plot marker interior")
+            stroked = True
+        if stroked != ("stroke_width" in marker) or (
+            stroked and not 0 < _finite(marker["stroke_width"], "symbol pen") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
+        if (
+            (
+                not stroked
+                and marker.get("shape") not in ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
+            )
+            or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))
+            or abs(_finite(marker.get("offset_y"), "marker offset")) > 10
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker")
+
+
+def grid_values(grid):
+    return grid.get("values")
+
+
+def _validate_grids(grids) -> dict[str, int]:
+    widths = {}
     for name, grid in grids.items():
         _str(name, "grid name")
-        grid_names.add(name)
-        _keys(grid, ("values",), f"grids[{name!r}]")
+        _keys(grid, chartfields.GRID_KEYS, f"grids[{name!r}]")
         values = grid.get("values")
         if not isinstance(values, list) or not values:
             raise ChartModelError("chart_data_invalid", f"grid {name!r} must be non-empty")
@@ -347,74 +735,1367 @@ def validate_model(model: Any) -> dict:
             for c, v in enumerate(row):
                 _finite(v, f"grid {name!r}[{r}][{c}]")
 
-    series = model.get("series")
-    if not isinstance(series, list) or not series:
-        raise ChartModelError("chart_model_invalid", "model.series must be a non-empty list")
-    axes_ids = {ax["id"] for ax in axes}
-    series_ids: set[str] = set()
+        widths[name] = width
+    return widths
+
+
+MAX_TABLE_CELLS = 4096
+
+
+def create_model(*, axes, series, dataset, scene_digest, engine, **sections) -> dict:
+    """Validate a newly decoded scene and compute its first data digest once.
+
+    A model with a stored digest must go through validate_model instead.
+    """
+    if sections.keys() & {"schema", "rev", "data_digest"}:
+        raise ChartModelError("chart_model_invalid", "a new model cannot supply stored identity")
+    model = dict(
+        schema=MODEL_SCHEMA,
+        rev=1,
+        axes=axes,
+        series=series,
+        dataset=dataset,
+        scene_digest=scene_digest,
+        engine=engine,
+        **sections,
+    )
+    model["data_digest"] = digest_of(_validated_dataset(model))
+    return model
+
+
+def validate_model(model: Any) -> dict:
+    """校验一份 ChartModel（就地返回它），失败抛 `ChartModelError`。"""
+    payload = _validated_dataset(model)
+    if _str(model.get("data_digest"), "model.data_digest") != digest_of(payload):
+        raise ChartModelError(
+            "chart_data_changed", "model.data_digest does not match model.dataset"
+        )
+    return model
+
+
+def _index_series(series, axes_by_id):
+    """Resolve forward references once, preserving source order for group and style owners."""
+    sources = {}
+    members = {key: [] for key in axes_by_id}
     for i, sr in enumerate(series):
-        _keys(sr, _SERIES_KEYS, f"series[{i}]")
+        _keys(sr, chartfields.SERIES_KEYS, f"series[{i}]")
         s_id = _str(sr.get("id"), f"series[{i}].id")
-        if not _ID_RE.match(s_id):
+        if not _ID_RE.fullmatch(s_id):
             raise ChartModelError("chart_model_invalid", f"series[{i}].id malformed")
-        if s_id in ids or s_id in series_ids:
+        if s_id in axes_by_id or s_id in sources:
             raise ChartModelError("chart_duplicate_id", f"series id {s_id!r}")
-        series_ids.add(s_id)
         if sr.get("kind") not in SERIES_KINDS:
             raise ChartModelError(
                 "chart_model_invalid", f"series[{i}].kind must be one of {SERIES_KINDS}"
             )
-        if sr.get("axes") not in axes_ids:
+        if not isinstance(sr.get("axes"), str) or sr["axes"] not in axes_by_id:
             raise ChartModelError(
                 "chart_model_invalid", f"series[{i}].axes {sr.get('axes')!r} is not a known axis"
             )
         _str(sr.get("node"), f"series[{i}].node")
-        if sr.get("kind") == "image":
-            # 图像/网格系列：数据源是 grid，不是 x/y 列
-            if sr.get("grid") not in grid_names:
+        sources[s_id] = sr
+        members[sr["axes"]].append(sr)
+    return sources, members
+
+
+def _validated_dataset(model: Any) -> dict:
+    """Check the entire model and return the canonical dataset covered by its digest."""
+    _keys(model, chartfields.MODEL_KEYS, "model")
+    schema = _str(model.get("schema"), "model.schema")
+    m = _MODEL_SCHEMA_RE.fullmatch(schema)
+    if m is None:
+        raise ChartModelError("chart_model_invalid", f"model.schema {schema!r} malformed")
+    if Decimal(m.group(1)) > _SUPPORTED_MAJOR:
+        raise ChartModelError("chart_model_unsupported", f"{schema} > /{_SUPPORTED_MAJOR}")
+    rev = model.get("rev")
+    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 1:
+        raise ChartModelError("chart_model_invalid", "model.rev must be a positive int")
+    if "metric_compatible_fonts" in model and model["metric_compatible_fonts"] is not True:
+        raise ChartModelError("chart_model_invalid", "model.metric_compatible_fonts must be true")
+
+    axes_by_id = _validate_axes(model)
+    _validate_texts(model, axes_by_id)
+    axes = model["axes"]
+    dataset = model.get("dataset")
+    _keys(dataset, chartfields.DATASET_KEYS, "model.dataset")
+    # The renderer and editor both read this map, including {} for a matrix-only page.
+    columns = dataset.get("columns")
+    grids = dataset.get("grids", {})
+    if not isinstance(columns, dict):
+        raise ChartModelError("chart_model_invalid", "model.dataset.columns must be an object")
+    if not isinstance(grids, dict):
+        raise ChartModelError("chart_model_invalid", "model.dataset.grids must be an object")
+    series = model.get("series")
+    if not isinstance(series, list):
+        raise ChartModelError("chart_model_invalid", "model.series must be a list")
+    if bool(series) != bool(columns or grids):
+        raise ChartModelError("chart_model_invalid", "Plot series and their dataset must agree")
+
+    _validate_worksheet_links(model, columns)
+    columns_with_gaps = _validate_columns(columns, series)
+    sources, members_by_axis = _index_series(series, axes_by_id)
+    _validate_axis_columns(axes, columns, sources)
+    _validate_column_views(model, columns)
+    grid_widths = _validate_grids(grids)
+
+    _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths)
+    _validate_axis_titles(axes, sources, columns)
+    _validate_text_sources(model.get("texts", ()), sources, columns)
+    _str(model.get("scene_digest"), "model.scene_digest")
+    engine = model.get("engine")
+    _keys(engine, chartfields.ENGINE_KEYS, "model.engine")
+    for k in chartfields.ENGINE_KEYS:
+        _str(engine.get(k), f"model.engine.{k}")
+    _validate_series_order(axes, members_by_axis)
+
+    digest_payload = {"columns": columns}
+    if grids:
+        digest_payload["grids"] = grids
+    return digest_payload
+
+
+def _validate_axes(model):
+    axes = model.get("axes")
+    if not isinstance(axes, list) or not axes:
+        raise ChartModelError("chart_model_invalid", "model.axes must be a non-empty list")
+    axes_by_id = {}
+    for i, ax in enumerate(axes):
+        _keys(ax, chartfields.AXES_KEYS, f"axes[{i}]")
+        if "data_visible" in ax and type(ax["data_visible"]) is not bool:
+            raise ChartModelError("chart_model_invalid", "invalid axes data visibility")
+        ax_id = _str(ax.get("id"), f"axes[{i}].id")
+        if not _ID_RE.fullmatch(ax_id):
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].id malformed")
+        if ax_id in axes_by_id:
+            raise ChartModelError("chart_duplicate_id", f"axes id {ax_id!r}")
+        _validate_axis_frame(ax)
+        if "y_axis_side" in ax and ax["y_axis_side"] != "right":
+            raise ChartModelError("chart_model_invalid", "invalid independent Y axis side")
+        axes_by_id[ax_id] = ax
+        _validate_tick_spacing(ax)
+        _validate_tick_appearance(ax)
+        _validate_axis_kind(ax, i)
+    return axes_by_id
+
+
+def _validate_axis_frame(ax):
+    if "line_frame" in ax:
+        frame = ax["line_frame"]
+        fields = chartfields.PLOT_FRAME_KEYS
+        _keys(frame, fields, "line_frame")
+        if any(type(frame.get(k)) is not bool for k in fields):
+            raise ChartModelError("chart_model_invalid", "Invalid line_frame options")
+    if "tick_label_pad" in ax:
+        pads = ax["tick_label_pad"]
+        _keys(pads, chartfields.XY_KEYS, "tick label padding")
+        for dim, pad in pads.items():
+            if isinstance(pad, dict):
+                _keys(pad, chartfields.TICK_LABEL_CLEARANCE_KEYS, "tick label clearance")
+                if "anchor" in pad and (dim != "x" or pad["anchor"] != "auto"):
+                    raise ChartModelError("chart_model_invalid", "invalid tick label anchor")
+                for side in ("outward", "inward"):
+                    if _finite(pad.get(side), "tick arm ratio") < 0:
+                        raise ChartModelError(
+                            "chart_model_invalid", "negative tick label clearance"
+                        )
+            else:
+                _finite(pad, "tick label padding")
+
+
+def _validate_tick_spacing(ax):
+    if "tick_divisors" in ax:
+        factors = ax["tick_divisors"]
+        _keys(factors, chartfields.TICK_DIVISOR_KEYS, "tick divisors")
+        if not factors:
+            raise ChartModelError("chart_model_invalid", "empty tick divisors")
+        for side, value in factors.items():
+            dim = {"top": "x", "right": "y"}.get(side, side)
+            if side != dim and (
+                not isinstance(ax.get("secondary_ticks"), dict) or dim not in ax["secondary_ticks"]
+            ):
+                raise ChartModelError("chart_model_invalid", "missing secondary tick axis")
+            if not supports_numeric_labels(ax, dim, divided=True) or not _finite(
+                value, "tick divisor"
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid tick divisor")
+    if "linear_ticks" in ax:
+        policies = ax["linear_ticks"]
+        _keys(
+            policies,
+            chartfields.XY_KEYS,
+            "linear ticks",
+        )
+        for dim, policy in policies.items():
+            _keys(policy, chartfields.LINEAR_INTERVAL_POLICY_KEYS, "linear interval policy")
+            maximum, minor = policy.get("max_intervals"), policy.get("minor_count")
+            if (
+                ax.get(dim + "scale") != "linear"
+                or type(maximum) is not int
+                or not 2 <= maximum <= 1000
+                or type(minor) is not int
+                or not 0 <= minor <= 255
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid linear interval policy")
+    if "log_ticks" in ax:
+        policies = ax["log_ticks"]
+        _keys(policies, chartfields.XY_KEYS, "log tick spacing")
+        for dim, policy in policies.items():
+            _keys(policy, chartfields.LOG_TICK_POLICY_KEYS, "log tick policy")
+            if "linear_break" in policy:
+                limits = policy["linear_break"]
+                _keys(limits, chartfields.LINEAR_BREAK_KEYS, "linear axis break")
+                if (
+                    not policy.get("switchable")
+                    or _finite(limits.get("low"), "break start")
+                    >= _finite(limits.get("high"), "break end")
+                    or any(
+                        _finite(limits.get(k, 0), "break arm") < 0
+                        for k in ("near_arm_pt", "far_arm_pt")
+                    )
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid linear axis break")
+            if "linear_region" in policy:
+                region = policy["linear_region"]
+                if (
+                    not isinstance(region, list)
+                    or len(region) != 2
+                    or not all(_finite(v, "linear region") > 0 for v in region)
+                    or not 0 < region[0] * float(region[1]) < math.inf
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid log axis linear region")
+            if "minor_count" in policy or "decade_subs" in policy:
+                count, subs = policy.get("minor_count"), policy.get("decade_subs")
+                if (
+                    type(count) is not int
+                    or not 0 <= count <= 255
+                    or not isinstance(subs, list)
+                    or len(subs) != count
+                    or not all(1 < _finite(v, "decade subdivision") < 10 for v in subs)
+                    or any(a >= b for a, b in zip(subs, subs[1:]))
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid log minor ticks")
+            if "label_subs" in policy:
+                selected = policy["label_subs"]
+                available = policy.get("decade_subs") or list(range(2, DEFAULT_LOG_MINOR_COUNT + 2))
+                if (
+                    "minor_count" not in policy
+                    or not isinstance(selected, list)
+                    or not 1 <= len(selected) <= len(available)
+                    or any(
+                        _finite(x, "labelled log subdivision") not in available for x in selected
+                    )
+                    or any(a >= b for a, b in zip(selected, selected[1:]))
+                ):
+                    raise ChartModelError(
+                        "chart_model_invalid", "invalid labelled log subdivisions"
+                    )
+            scale = ax.get(dim + "scale")
+            if (
+                (
+                    "switchable" in policy
+                    and (
+                        policy["switchable"] is not True
+                        or "minor_count" not in policy
+                        or policy.get("increment") == 0
+                    )
+                )
+                or not (scale == "log" or (scale == "linear" and policy.get("switchable")))
+                or policy.get("label_from", "lower") not in ("lower", "upper")
+                or _finite(policy.get("increment"), "log tick increment") < 0
+                or _finite(policy.get("linear_decades"), "log tick threshold") < 0
+                or type(policy.get("max_ticks")) is not int
+                or not 2 <= policy["max_ticks"] <= 1000
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid log tick spacing")
+
+
+def _validate_tick_appearance(ax):
+    if "decimal_digits" in ax:
+        digits = ax["decimal_digits"]
+        _keys(digits, chartfields.XY_KEYS, "decimal significant digits")
+        for dim, value in digits.items():
+            if (
+                not isinstance(ax.get("decimal_exponents"), dict)
+                or dim not in ax["decimal_exponents"]
+                or type(value) is not int
+                or not 1 <= value <= 15
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid decimal significant digits")
+    if "decimal_exponents" in ax:
+        limits = ax["decimal_exponents"]
+        _keys(limits, chartfields.XY_KEYS, "decimal exponent ranges")
+        for pair in limits.values():
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not all(type(n) is int and -308 <= n <= 308 for n in pair)
+                or pair[0] > pair[1]
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid decimal exponent range")
+    if "right_ylabel_layout" in ax and (
+        ax.get("y_axis_side") != "right" or "left_ylabel_layout" in ax
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid right title owner")
+    for key in ("xlabel_tick_clearance", "left_ylabel_layout", "right_ylabel_layout"):
+        if key not in ax:
+            continue
+        clearance = ax[key]
+        _keys(
+            clearance,
+            chartfields.ALIGNED_TITLE_CLEARANCE_KEYS
+            if key != "xlabel_tick_clearance"
+            else chartfields.TITLE_CLEARANCE_KEYS,
+            key,
+        )
+        if key != "xlabel_tick_clearance":
+            for name in ("fontfamily", "tick_fontfamily"):
+                if name in clearance:
+                    _str(clearance[name], name)
+        if key != "xlabel_tick_clearance" or "offset_pt" in clearance:
+            offset = clearance.get("offset_pt")
+            if not isinstance(offset, list) or len(offset) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid axis title offset")
+            for distance in offset:
+                _finite(distance, "axis title offset")
+        for side in ("outward", "inward"):
+            if _finite(clearance.get(side), "xlabel tick clearance") < 0:
+                raise ChartModelError("chart_model_invalid", "negative xlabel tick clearance")
+    if "tick_geometry" in ax:
+        geometry = ax["tick_geometry"]
+        _keys(geometry, chartfields.TICK_GEOMETRY_KEYS, "tick geometry")
+        if (
+            not 0 < _finite(geometry.get("length_scale"), "tick length scale") <= 10
+            or (
+                "minor_arm_step" in geometry
+                and _finite(geometry["minor_arm_step"], "minor arm step") <= 0
+            )
+            or not ax.get("tick_marks")
+            or ax.get("kind", "numeric") not in ("numeric", "categorical")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid planar tick geometry")
+    for key in ("minor_tick_length_ratio", "secondary_minor_tick_length_ratio"):
+        if key not in ax:
+            continue
+        ratios = ax[key]
+        _keys(ratios, chartfields.XY_KEYS, "minor tick length ratios")
+        if key == "secondary_minor_tick_length_ratio" and (
+            not isinstance(ax.get("secondary_ticks"), dict)
+            or ratios.keys() - ax["secondary_ticks"].keys()
+        ):
+            raise ChartModelError("chart_model_invalid", "missing secondary tick edge")
+        for value in ratios.values():
+            if _finite(value, "minor tick length ratio") < 0:
+                raise ChartModelError("chart_model_invalid", "invalid minor tick length ratio")
+    if "mirrored_axis_pens" in ax:
+        pens = ax["mirrored_axis_pens"]
+        _keys(pens, chartfields.XY_KEYS, "mirrored axis pens")
+        if not pens or ax.get("kind", "numeric") != "numeric":
+            raise ChartModelError("chart_model_invalid", "mirrored pens require numeric axes")
+        for pen in pens.values():
+            _keys(pen, chartfields.MIRRORED_PEN_KEYS, "mirrored pen")
+            widths = pen.get("tick_widths")
+            if (
+                pen.get("source") not in ("near", "far")
+                or not isinstance(widths, list)
+                or any(level not in ("major", "minor") for level in widths)
+                or len(widths) != len(set(widths))
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid mirrored pen")
+    for option in ("mirrored_tick_labels", "zero_lines", "hidden_scales"):
+        if option not in ax:
+            continue
+        dims = ax[option]
+        if (
+            not isinstance(dims, list)
+            or (option == "mirrored_tick_labels" and not dims)
+            or any(d not in ("x", "y") for d in dims)
+            or len(set(dims)) != len(dims)
+        ):
+            raise ChartModelError("chart_model_invalid", f"invalid {option} axes")
+    if "secondary_ticks" in ax:
+        edges = ax["secondary_ticks"]
+        _keys(edges, chartfields.XY_KEYS, "secondary ticks")
+        if not edges or ax.get("kind", "numeric") != "numeric":
+            raise ChartModelError("chart_model_invalid", "secondary ticks require numeric axes")
+        for dim, marks in edges.items():
+            _keys(marks, chartfields.SECONDARY_TICK_MARKS_KEYS, "secondary tick marks")
+            if (
+                ax.get(dim + "scale") != "linear"
+                or dim in ax.get("mirrored_tick_labels", ())
+                or set(marks) != {"major", "minor"}
+                or any(value not in (None, "in", "out", "inout") for value in marks.values())
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid secondary tick placement")
+    if "tick_label_spines" in ax:
+        inks = ax["tick_label_spines"]
+        _keys(inks, chartfields.XY_KEYS, "axes.tick_label_spines")
+        if (
+            not inks
+            or ax.get("kind", "numeric") not in ("numeric", "categorical")
+            or any(
+                side not in (("bottom", "top") if dim == "x" else ("left", "right"))
+                for dim, side in inks.items()
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid tick label colour source")
+    if "tick_marks" in ax:
+        groups = ax["tick_marks"]
+        _keys(groups, chartfields.TICK_GROUP_KEYS, "axes.tick_marks")
+        for name, marks in groups.items():
+            _keys(marks, chartfields.TICK_MARKS_KEYS, "tick marks")
+            if (
+                name.endswith("_minor")
+                and "length" in marks
+                and name[0] in ax.get("minor_tick_length_ratio", {})
+            ):
+                raise ChartModelError(
+                    "chart_model_invalid", "minor tick has both a fixed and a relative length"
+                )
+            if "color" in marks:
+                ink = _str(marks["color"], "tick mark color")
+                if ink == "spine":
+                    if ax.get("kind", "numeric") not in ("numeric", "categorical") or (
+                        marks.get("near") and marks.get("far")
+                    ):
+                        raise ChartModelError(
+                            "chart_model_invalid", "tick color needs a single source spine"
+                        )
+                elif not _is_rgb(ink):
+                    raise ChartModelError("chart_model_invalid", "invalid tick mark color")
+            for prop in ("width", "length"):
+                if prop in marks and _finite(marks[prop], "tick mark " + prop) < 0:
+                    raise ChartModelError("chart_model_invalid", "invalid tick mark " + prop)
+            if (
+                type(marks.get("near")) is not bool
+                or type(marks.get("far")) is not bool
+                or marks.get("direction") not in ("in", "out", "inout")
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid tick mark placement")
+
+
+def _validate_axis_kind(ax, i):
+    if "gridlines" in ax:
+        _validate_gridlines(ax["gridlines"])
+    if "grid_dash_stroke" in ax:
+        if not ax.get("gridlines"):
+            raise ChartModelError("chart_model_invalid", "expected planar grid pens")
+        _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
+    if "background" in ax:
+        background = ax["background"]
+        _keys(background, chartfields.AXES_BACKGROUND_KEYS, "axes.background")
+        if (
+            not _is_rgb(background.get("color"))
+            or not 0 <= _finite(background.get("alpha"), "layer opacity") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid axes background")
+    if "frame_stroke" in ax:
+        stroke = ax["frame_stroke"]
+        if isinstance(stroke, dict) and "follow_spine" in stroke:
+            _keys(stroke, chartfields.LINKED_FRAME_KEYS, "axes.frame_stroke")
+            if (
+                stroke["follow_spine"] not in ("left", "right", "top", "bottom")
+                or type(stroke.get("visible")) is not bool
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid linked axes frame")
+        else:
+            _keys(stroke, chartfields.FRAME_STROKE_KEYS, "axes.frame_stroke")
+            if (
+                not _is_rgb(stroke.get("color"))
+                or _finite(stroke.get("linewidth"), "frame linewidth") < 0
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid axes frame stroke")
+    rect = ax.get("rect")
+    if (
+        not isinstance(rect, list)
+        or len(rect) != 4
+        or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in rect)
+    ):
+        raise ChartModelError("chart_model_invalid", f"axes[{i}].rect must be [x,y,w,h]")
+    for j, v in enumerate(rect):
+        _finite(v, f"axes[{i}].rect[{j}]")
+    if rect[2] <= 0 or rect[3] <= 0:
+        raise ChartModelError("chart_model_invalid", f"axes[{i}].rect must be positive")
+    for dim, key in enumerate(("xlim", "ylim")):
+        lim = ax.get(key)
+        if not isinstance(lim, list) or len(lim) != 2:
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be [lo,hi]")
+        lo = _finite(lim[0], f"axes[{i}].{key}[0]")
+        hi = _finite(lim[1], f"axes[{i}].{key}[1]")
+        if lo == hi:
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} is empty")
+        for side in (key[0], "top" if dim == 0 else "right"):
+            if not (factor := ax.get("tick_divisors", {}).get(side)):
+                continue
+            scaled = lo / factor, hi / factor
+            if (
+                not all(map(math.isfinite, scaled))
+                or scaled[0] == scaled[1]
+                or (lo and not scaled[0])
+                or (hi and not scaled[1])
+            ):
+                raise ChartModelError("chart_model_invalid", "unrepresentable divided axis range")
+    for key in ("xscale", "yscale"):
+        if ax.get(key) not in SCALES:
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be one of {SCALES}")
+    # log 轴的范围必须为正（负值/零 log 是无效模型，不许带着假范围进脚手架）
+    for lim_key, scale_key in (("xlim", "xscale"), ("ylim", "yscale")):
+        if ax.get(scale_key) == "log":
+            lim = ax.get(lim_key)
+            if any(float(v) <= 0 for v in lim):
+                raise ChartModelError(
+                    "chart_data_invalid", f"axes[{i}].{lim_key} must be positive on a log scale"
+                )
+    for key in ("invert_x", "invert_y"):
+        if not isinstance(ax.get(key), bool):
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be bool")
+    for key in ("xlabel", "ylabel"):
+        if key in ax and not isinstance(ax[key], str):
+            raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be a string")
+    if "axis_label_links" in ax:
+        links = ax["axis_label_links"]
+        _keys(links, chartfields.XY_KEYS, "axis label links")
+        if not links:
+            raise ChartModelError("chart_model_invalid", "expected an axis label link")
+        for dim, link in links.items():
+            _validate_caption_part(link)
+            if dim + "label" not in ax:
+                raise ChartModelError("chart_model_invalid", "missing linked axis label")
+    kind = ax.get("kind", "numeric")
+    if kind not in AXIS_KINDS:
+        raise ChartModelError("chart_model_invalid", f"axes[{i}].kind must be one of {AXIS_KINDS}")
+    if kind == "categorical":
+        cats = ax.get("categories")
+        if (
+            not isinstance(cats, list)
+            or not cats
+            or not all(isinstance(c, str) and c for c in cats)
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", f"axes[{i}].categories must be a non-empty string list"
+            )
+
+
+def _validate_texts(model, axes_by_id):
+    texts = model.get("texts", [])
+    if not isinstance(texts, list):
+        raise ChartModelError("chart_model_invalid", "model.texts must be a list")
+    text_ids = set()
+    for item in texts:
+        _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "caption_parts" in item:
+            parts = item["caption_parts"]
+            if (
+                not isinstance(parts, list)
+                or not any(isinstance(part, dict) for part in parts)
+                or {"cell_value", "series_end", "data_anchor"}.intersection(item)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid worksheet caption")
+            for part in parts:
+                if isinstance(part, str):
+                    continue
+                _validate_caption_part(part)
+            if page_caption(parts, {}) != item.get("text"):
+                raise ChartModelError("chart_model_invalid", "worksheet caption fallback differs")
+        if "end_at_right" in item and (
+            item["end_at_right"] is not True or "series_end" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "right edge requires a series end label")
+        if "cell_value" in item:
+            cell = item["cell_value"]
+            _keys(cell, chartfields.WORKSHEET_VALUE_LABEL_KEYS, "worksheet value label")
+            _str(cell.get("column"), "value column")
+            fmt = cell.get("number_format")
+            _keys(fmt, chartfields.WORKSHEET_VALUE_FORMAT_KEYS, "worksheet value format")
+            _validate_number_format(fmt)
+            if (
+                type(cell.get("row")) is not int
+                or cell["row"] < 0
+                or item.get("text") != ""
+                or "series_end" in item
+                or (
+                    "data_anchor" in item
+                    and (
+                        not isinstance(item["data_anchor"], dict)
+                        or item["data_anchor"].get("space") != "axes"
+                    )
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid worksheet value label")
+        if "data_anchor" in item:
+            anchor = item["data_anchor"]
+            if (
+                "series_end" in item
+                or not isinstance(anchor, dict)
+                or _str(anchor.get("axes"), "text axes") not in axes_by_id
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid text data anchor")
+            if "row" in anchor:
+                _keys(anchor, chartfields.WORKSHEET_TEXT_ANCHOR_KEYS, "worksheet text anchor")
+                if type(anchor["row"]) is not int or anchor["row"] < 0 or item.get("text") != "":
+                    raise ChartModelError("chart_model_invalid", "invalid worksheet label row")
+                for field in ("x_column", "y_column", "text_column"):
+                    _str(anchor.get(field), "worksheet label column")
+            else:
+                _keys(anchor, chartfields.TEXT_DATA_ANCHOR_KEYS, "text data anchor")
+                if "space" in anchor and anchor["space"] != "axes":
+                    raise ChartModelError("chart_model_invalid", "unknown text coordinate space")
+                for dim in ("x", "y"):
+                    _finite(anchor.get(dim), "text data anchor " + dim)
+        key = _str(item.get("id"), "text id")
+        if not _ID_RE.fullmatch(key) or not isinstance(item.get("text"), str):
+            raise ChartModelError("chart_model_invalid", "invalid page text")
+        if key in text_ids:
+            raise ChartModelError("chart_duplicate_id", "duplicate page text")
+        text_ids.add(key)
+        _str(item.get("node"), "page text node")
+        for field in ("x", "y", "fontsize"):
+            _finite(item.get(field), "page text " + field)
+        color = _str(item.get("color"), "page text color")
+        follows_line = "series_end" in item and color == "auto"
+        if item["fontsize"] <= 0 or not (follows_line or _is_rgb(color)):
+            raise ChartModelError("chart_model_invalid", "invalid page text appearance")
+
+    available_titles = {
+        t["id"] for t in texts if not {"series_end", "data_anchor", "cell_value"}.intersection(t)
+    }
+    for ax in axes_by_id.values():
+        if "top_xlabel_layout" not in ax:
+            continue
+        policy = ax["top_xlabel_layout"]
+        _keys(policy, chartfields.TOP_X_TITLE_KEYS, "top X title")
+        title = _str(policy.get("text"), "top X title text")
+        _str(policy.get("fontfamily"), "top X title default font")
+        if (
+            title not in available_titles
+            or "x" not in ax.get("secondary_ticks", {})
+            or any(
+                _finite(policy.get(side), "top X title clearance") < 0
+                for side in ("inward", "outward")
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid top X title layout")
+        available_titles.remove(title)
+    _validate_ranges(model, axes_by_id, text_ids)
+
+
+def _validate_ranges(model, axes_by_id, text_ids):
+    if "shared_x_ranges" in model:
+        groups = model["shared_x_ranges"]
+        if not isinstance(groups, list) or not groups:
+            raise ChartModelError("chart_model_invalid", "invalid shared X ranges")
+        assigned = set()
+        for group in groups:
+            if not isinstance(group, list) or len(group) < 2:
+                raise ChartModelError("chart_model_invalid", "shared X range needs two axes")
+            reference = None
+            for name in group:
+                axis = axes_by_id.get(_str(name, "shared X axis"))
+                if axis is None or name in assigned or axis.get("kind", "numeric") != "numeric":
+                    raise ChartModelError("chart_model_invalid", "invalid shared X axis")
+                scale = (axis["xlim"], axis["xscale"], axis["invert_x"])
+                if reference is not None and scale != reference:
+                    raise ChartModelError("chart_model_invalid", "inconsistent shared X limits")
+                reference = scale
+                assigned.add(name)
+
+
+def _validate_worksheet_links(model, columns):
+    if "column_differences" in model:
+        differences = model["column_differences"]
+        if (
+            not isinstance(differences, dict)
+            or not differences
+            or not differences.keys() <= columns.keys()
+        ):
+            raise ChartModelError("chart_model_invalid", "unknown difference column")
+        views = model.get("column_views", {})
+        for target, pair in differences.items():
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not all(
+                    isinstance(k, str) and k in columns and k not in differences for k in pair
+                )
+                or not isinstance(views, dict)
+                or target in views
+                or any(isinstance(v, dict) and v.get("column") == target for v in views.values())
+            ):
+                raise ChartModelError("chart_model_invalid", "unresolved difference operands")
+            result, left, right = (columns[k] for k in (target, *pair))
+            if (
+                not all(isinstance(col, list) and col for col in (result, left, right))
+                or len(result) != len(left)
+                or len(left) != len(right)
+                or any(
+                    type(v) not in (int, float) or not math.isfinite(v)
+                    for col in (result, left, right)
+                    for v in col
+                )
+                or any(y != a - b for y, a, b in zip(result, left, right, strict=True))
+            ):
+                raise ChartModelError(
+                    "chart_data_invalid", "worksheet difference differs from operands"
+                )
+    if "column_metadata" in model:
+        metadata = model["column_metadata"]
+        if not isinstance(metadata, dict) or not metadata or not metadata.keys() <= columns.keys():
+            raise ChartModelError("chart_model_invalid", "column metadata needs existing columns")
+        for info in metadata.values():
+            _keys(info, chartfields.COLUMN_METADATA_KEYS, "column metadata")
+            if not info:
+                raise ChartModelError("chart_model_invalid", "empty column metadata")
+            for value in info.values():
+                _str(value, "column metadata text")
+
+
+def _validate_columns(columns, series):
+    nullable_columns = set()
+    for item in series:
+        if not isinstance(item, dict):
+            continue
+        if item.get("skip_missing") is True or "missing_rows" in item:
+            for key in ("x", "y", "y2"):
+                if isinstance(item.get(key), str):
+                    nullable_columns.add(item[key])
+    columns_with_gaps = set()
+    for name, col in columns.items():
+        _str(name, "dataset column name")
+        if not isinstance(col, list):
+            raise ChartModelError(
+                "chart_model_invalid", f"dataset column {name!r} must be an array"
+            )
+        where = f"dataset column {name!r}"
+        for j, v in enumerate(col):
+            if isinstance(v, str):
+                # 文本列（类别/标签）：声明 categorical 轴的 categories / bar 的位置标签
+                if not v:
+                    columns_with_gaps.add(name)
+                if not v and name not in nullable_columns:
+                    raise ChartModelError("chart_data_invalid", f"{where}[{j}] empty string")
+                continue
+            _finite(v, where, j)
+    return columns_with_gaps
+
+
+def _validate_axis_columns(axes, columns, sources):
+    for ax in axes:
+        if "row_tick_labels" in ax:
+            _keys(ax["row_tick_labels"], chartfields.XY_KEYS, "worksheet tick labels")
+            for dim, key in ax["row_tick_labels"].items():
+                if (
+                    ax[dim + "scale"] != "linear"
+                    or ax.get("kind", "numeric") != "numeric"
+                    or any(dim in ax.get(k, {}) for k in ("decimal_exponents", "log_ticks"))
+                ):
+                    raise ChartModelError(
+                        "chart_model_invalid", "invalid worksheet tick label axis"
+                    )
+                if isinstance(key, list):
+                    if not 1 <= len(key) <= 1024:
+                        raise ChartModelError("chart_model_invalid", "invalid indexed tick labels")
+                    for part in key:
+                        if not isinstance(part, str):
+                            _validate_caption_part(part)
+                            if part["column"] not in columns:
+                                raise ChartModelError(
+                                    "chart_data_invalid", "missing tick label column"
+                                )
+                    continue
+                if isinstance(key, dict):
+                    _keys(
+                        key,
+                        chartfields.NUMERIC_WORKSHEET_TICK_LABELS_KEYS,
+                        "numeric worksheet tick labels",
+                    )
+                    _validate_number_format(key)
+                    name = key.get("column")
+                    if (
+                        not isinstance(name, str)
+                        or name not in columns
+                        or not all(type(v) in (int, float) for v in columns[name])
+                    ):
+                        raise ChartModelError("chart_data_invalid", "invalid numeric tick column")
+                elif key is not None and (
+                    not isinstance(key, str)
+                    or key not in columns
+                    or not all(isinstance(v, str) for v in columns[key])
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid", "invalid worksheet tick label column"
+                    )
+        if "tick_columns" in ax:
+            _keys(ax["tick_columns"], chartfields.XY_KEYS, "tick columns")
+            for dim, binding in ax["tick_columns"].items():
+                _keys(binding, chartfields.TICK_COLUMN_KEYS, "tick column")
+                if "unlabelled_step" in binding and (
+                    binding.get("include_min")
+                    or _finite(binding["unlabelled_step"], "unlabelled tick interval") <= 0
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid unlabelled tick interval")
+                key = binding.get("column")
+                if (
+                    type(binding.get("include_min")) is not bool
+                    or ax[dim + "scale"] != "linear"
+                    or ax.get("kind", "numeric") != "numeric"
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid tick column axis")
+                if "ordinal_count" in binding:
+                    count = binding["ordinal_count"]
+                    if "column" in binding or type(count) is not int or not 1 <= count <= 1024:
+                        raise ChartModelError("chart_model_invalid", "invalid ordinal tick count")
+                    continue
+                if (
+                    not isinstance(key, str)
+                    or key not in columns
+                    or not columns[key]
+                    or any(isinstance(v, str) for v in columns[key])
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid", "tick positions require a numeric column"
+                    )
+
+
+def _validate_column_views(model, columns):
+    views = model.get("column_views", {})
+    if not isinstance(views, dict):
+        raise ChartModelError("chart_data_invalid", "invalid column views")
+    for name, view in views.items():
+        if not isinstance(view, dict) or set(view) != set(chartfields.COLUMN_VIEW_KEYS):
+            raise ChartModelError("chart_data_invalid", "invalid column view")
+        parent, start = view["column"], view["start"]
+        if (
+            name not in columns
+            or not isinstance(parent, str)
+            or parent not in columns
+            or parent in views
+            or type(start) is not int
+            or start < 0
+            or start + len(columns[name]) > len(columns[parent])
+            or columns[parent][start : start + len(columns[name])] != columns[name]
+        ):
+            raise ChartModelError("chart_data_invalid", "column view differs from its source rows")
+
+
+def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths):
+    """Validate references before dispatching to the plot-specific checks in draw order."""
+    columns = model["dataset"]["columns"]
+    series = model["series"]
+    styles = _StyleSources()
+    for i, sr in enumerate(series):
+        s_id = sr["id"]
+        axis = axes_by_id[sr["axes"]]
+        style = sr.get("style", {})
+        _keys(style, SERIES_STYLE_KEYS, f"series[{i}].style")
+        # Check references once before a family dispatches on them. Image
+        # series use a grid, including surfaces with no x/y columns.
+        if sr["kind"] == "image":
+            if not isinstance(sr.get("grid"), str) or sr["grid"] not in grid_widths:
                 raise ChartModelError(
                     "chart_data_invalid",
                     f"series[{i}].grid {sr.get('grid')!r} is not a dataset grid",
                 )
         else:
             for key in ("x", "y"):
-                if sr.get(key) not in col_names:
+                if not isinstance(sr.get(key), str) or sr[key] not in columns:
                     raise ChartModelError(
                         "chart_data_invalid",
                         f"series[{i}].{key} {sr.get(key)!r} is not a dataset column",
                     )
-        style = sr.get("style", {})
-        _keys(style, SERIES_STYLE_KEYS, f"series[{i}].style")
-        for k, v in style.items():
-            if k in ("linewidth", "markersize", "alpha"):
-                fv = _finite(v, f"series[{i}].style.{k}")
-                if k == "alpha" and not 0.0 <= fv <= 1.0:
-                    raise ChartModelError(
-                        "chart_model_invalid", f"series[{i}].style.alpha out of range"
+        if "row_x_start" in sr:
+            if (
+                type(sr["row_x_start"]) is not int
+                or not 1 <= sr["row_x_start"] <= 2**31
+                or sr["kind"] not in ("line", "scatter")
+                or axis.get("kind", "numeric") != "numeric"
+                or axis["xscale"] != "linear"
+                or "x" not in axis.get("row_tick_labels", {})
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid worksheet row positions")
+            _keys(sr, chartfields.ROW_POSITION_SERIES_KEYS, "worksheet row series")
+            if len(columns[sr["x"]]) != len(columns[sr["y"]]) or any(
+                isinstance(v, str) for v in columns[sr["y"]]
+            ):
+                raise ChartModelError("chart_data_invalid", "unaligned worksheet rows")
+        if "missing_rows" in sr or "skip_missing" in sr:
+            _validate_missing_rows(sr, axis, columns)
+        if "marker_geometry" in sr:
+            _validate_line_geometry(sr, axis, columns, style)
+        if "event_span" in sr:
+            _validate_event_span(sr, axis, columns)
+        if "y_offset" in sr:
+            if sr["kind"] != "line":
+                raise ChartModelError("chart_model_invalid", "Y displacement requires a line")
+            _finite(sr["y_offset"], f"series[{i}].y_offset")
+        _validate_series_coordinates(sr, axis, columns, columns_with_gaps)
+        styles.validate(sr, style)
+        if "dash_stroke" in sr:
+            if sr["kind"] != "line":
+                raise ChartModelError("chart_model_invalid", "invalid dash stroke owner")
+            _validate_dash_stroke(sr["dash_stroke"], page_units=True)
+        if (
+            sr["kind"] in ("scatter", "line")
+            and not sr.keys() - chartfields.ERROR_SYMBOL_SERIES_KEYS
+            and "marker_stride" not in style
+        ):
+            styles.symbol_parents[s_id] = sr
+        if "error_anchor" in sr:
+            anchor = sr["error_anchor"]
+            _keys(anchor, chartfields.ERROR_ANCHOR_KEYS, "error anchor")
+            parent = styles.symbol_parents.get(_str(anchor.get("symbol"), "error anchor symbol"))
+            if (
+                sr["kind"] != "errorbar"
+                or not isinstance(sr.get("yerr"), str)
+                or not sr["yerr"]
+                or sr.keys() - chartfields.ANCHORED_ERROR_SERIES_KEYS
+                or not parent
+                or (parent["kind"] == "line" and "band_fill" not in anchor)
+                or any(parent[k] != sr[k] for k in ("axes", "x", "y"))
+                or "color" in anchor
+                and (anchor["color"] != "edge" or "color" in style)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid error bar symbol parent")
+            if "band_fill" in anchor:
+                # A connected pair of bounds keeps the worksheet magnitudes.
+                # Its brush is fixed or tinted from the live outline.
+                fill = anchor["band_fill"]
+                if (
+                    not (
+                        _is_rgb(fill)
+                        or fill == "none"
+                        or (type(fill) in (float, int) and 0 <= fill <= 100 and int(fill) == fill)
                     )
-            if k in ("vmin", "vmax"):
-                fv = _finite(v, f"series[{i}].style.{k}")
-                if "vmin" in style and "vmax" in style and style["vmin"] >= style["vmax"]:
-                    raise ChartModelError(
-                        "chart_model_invalid", f"series[{i}].style requires vmin < vmax"
-                    )
+                    or style.get("linestyle") != "none"
+                    or {"capsize", "cap_thickness"}.intersection(style)
+                    or "style_sources" in sr
+                    or (fill == "none" and "alpha" in style)
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid error band")
+        if sr["kind"] in ("bar", "errorbar") and "yerr" in sr:
+            key = sr["yerr"]
+            if not isinstance(key, str) or key not in columns:
+                raise ChartModelError("chart_data_invalid", f"series[{i}].yerr must name a column")
+            errors = columns[key]
+            if (
+                not errors
+                or len(errors) != len(columns[sr["x"]])
+                or len(errors) != len(columns[sr["y"]])
+                or any(isinstance(v, str) or v < 0 for v in errors)
+            ):
+                raise ChartModelError(
+                    "chart_data_invalid",
+                    f"series[{i}] error magnitudes must be aligned and nonnegative",
+                )
+        _validate_band(sr, axis, columns, i)
+        _validate_series_style(sr, axis, columns, style, i)
 
-    _str(model.get("scene_digest"), "model.scene_digest")
-    _str(model.get("data_digest"), "model.data_digest")
-    engine = model.get("engine")
-    _keys(engine, ("matplotlib", "numpy", "tavotto"), "model.engine")
-    for k in ("matplotlib", "numpy", "tavotto"):
-        _str(engine.get(k), f"model.engine.{k}")
+    _validate_axis_series(axes_by_id, members_by_axis, sources, columns)
 
-    # 记录在模型里的摘要必须与自身内容一致（防「换数据不改账」）
-    digest_payload = {"columns": columns}
-    if grids:
-        digest_payload["grids"] = grids
-    if model["data_digest"] != digest_of(digest_payload):
+
+def _validate_missing_rows(sr, axis, columns):
+    if "missing_rows" in sr:
+        if (
+            sr["missing_rows"] not in ("break", "connect", "close")
+            or sr["missing_rows"] == "close"
+            and sr["kind"] != "line"
+            or sr["kind"] not in ("line", "scatter", "band")
+            or axis.get("kind", "numeric") != "numeric"
+            or sr.keys() - chartfields.MISSING_ROWS_SERIES_KEYS
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "missing rows require an ordinary numeric curve"
+            )
+    if "skip_missing" in sr:
         raise ChartModelError(
-            "chart_data_changed", "model.data_digest does not match model.dataset"
+            "chart_model_invalid", "missing-row selection requires a spatial curve"
         )
-    return model
+    xy = columns[sr["x"]], columns[sr["y"]]
+    if (
+        not xy[0]
+        or len(xy[0]) != len(xy[1])
+        or any(isinstance(v, str) and v != "" for col in xy for v in col)
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid nullable curve columns")
+    if sr.get("missing_rows") == "close":
+        closed_paths(*xy)
+
+
+def _validate_line_geometry(sr, axis, columns, style):
+    if "marker_geometry" in sr:
+        _keys(
+            sr,
+            chartfields.EVENT_SERIES_KEYS
+            if "event_span" in sr
+            else chartfields.MARKER_GEOMETRY_SERIES_KEYS,
+            "scatter symbols",
+        )
+        geometry = sr["marker_geometry"]
+        _validate_markers(geometry, line=True)
+        shapes = {marker["shape"] for marker in geometry}
+        if (
+            sr["kind"] not in ("scatter", "line")
+            or not isinstance(style.get("marker"), str)
+            or style["marker"] not in shapes
+            or len(geometry) != len(shapes)
+        ):
+            raise ChartModelError("chart_model_invalid", "unresolved scatter marker geometry")
+
+
+def _validate_event_span(sr, axis, columns):
+    span = sr["event_span"]
+    _keys(span, chartfields.EVENT_SPAN_KEYS, "event span")
+    if (
+        sr["kind"] != "line"
+        or "y_offset" in sr
+        or axis.get("kind", "numeric") != "numeric"
+        or span.get("axis") not in ("x", "y")
+        or axis.get(span["axis"] + "scale", "linear") != "linear"
+        or sum(k in span for k in ("length", "baseline")) != 1
+        or "head_pt" in span
+        and "baseline" not in span
+        or (
+            "filled_head" in span
+            and ("head_pt" not in span or type(span["filled_head"]) is not bool)
+        )
+        or ("length" in span and _finite(span["length"], "event span length") <= 0)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid observation stroke")
+    if "baseline" in span:
+        _finite(span["baseline"], "event span baseline")
+    if "head_pt" in span:
+        head = span["head_pt"]
+        if (
+            not isinstance(head, list)
+            or len(head) != 2
+            or not all(_finite(v, "arrowhead points") >= 0 for v in head)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid observation arrowhead")
+
+
+def _validate_series_coordinates(sr, axis, columns, columns_with_gaps):
+    # Image series read a grid, not x/y columns.
+    if sr.get("kind") == "image":
+        return
+    for key in ("x", "y"):
+        if sr[key] in columns_with_gaps and not sr.get("skip_missing") and "missing_rows" not in sr:
+            raise ChartModelError(
+                "chart_data_invalid", "missing values require stacked column heights"
+            )
+
+
+class _StyleSources:
+    """Only earlier plots may lend style properties to subsequent plots."""
+
+    def __init__(self):
+        self.line_styles = {}
+        self.symbol_parents = {}
+        self.band_styles = {}
+
+    def validate(self, sr, style):
+        s_id = sr["id"]
+        if "style_sources" in sr:
+            links = sr["style_sources"]
+            _keys(links, chartfields.STYLE_SOURCE_KEYS, "linked series properties")
+            for prop, source in links.items():
+                source = _str(source, "linked series")
+                if sr["kind"] == "errorbar":
+                    anchor = sr.get("error_anchor")
+                    parent = (
+                        self.symbol_parents.get(_str(anchor.get("symbol"), "error anchor symbol"))
+                        if isinstance(anchor, dict)
+                        else None
+                    )
+                    if (
+                        prop != "alpha"
+                        or not parent
+                        or parent.get("style_sources", {}).get(prop, parent["id"]) != source
+                        or prop not in self.line_styles.get(source, {})
+                        or prop in style
+                    ):
+                        raise ChartModelError("chart_model_invalid", "unresolved error pen opacity")
+                    continue
+                if sr["kind"] == "band":
+                    if (
+                        prop not in ("alpha", "facecolor")
+                        or prop not in self.band_styles.get(source, {})
+                        or prop in style
+                    ):
+                        raise ChartModelError("chart_model_invalid", "unresolved linked band style")
+                    continue
+                if sr["kind"] == "line" and prop == "visible" and source in self.band_styles:
+                    if "visible" not in self.band_styles[source] or "visible" in style:
+                        raise ChartModelError("chart_model_invalid", "unresolved band visibility")
+                    continue
+                source_style = self.line_styles.get(source, {})
+                if (
+                    sr["kind"] not in ("line", "scatter")
+                    or prop == "visible"
+                    or prop == "facecolor"
+                    or prop == "edgecolor"
+                    or (prop == "linestyle" and sr["kind"] != "line")
+                    or prop not in source_style
+                    or prop in style
+                ):
+                    raise ChartModelError("chart_model_invalid", "unresolved linked plot style")
+        if sr["kind"] == "band":
+            self.band_styles[s_id] = style
+        if sr["kind"] in ("line", "scatter") and "style" in sr:
+            self.line_styles[s_id] = {
+                k: v for k, v in style.items() if k != "linestyle" or sr["kind"] == "line"
+            }
+
+
+def _validate_band(sr, axis, columns, i):
+    if "boundary_series" in sr and (sr["kind"] != "band" or "y_stack" not in axis):
+        raise ChartModelError("chart_model_invalid", "Boundary traces require a stacked band")
+    if sr["kind"] == "band":
+        y2 = sr.get("y2")
+        if not isinstance(y2, str) or y2 not in columns:
+            raise ChartModelError("chart_data_invalid", f"series[{i}].y2 must name a column")
+        xs, ys, other = columns[sr["x"]], columns[sr["y"]], columns[y2]
+        if not xs or not len(xs) == len(ys) == len(other):
+            raise ChartModelError(
+                "chart_data_invalid", f"series[{i}] band columns differ in length or are empty"
+            )
+        if "missing_rows" in sr and any("" in c for c in (xs, ys, other)):
+            numeric_x = [v for v in xs if not isinstance(v, str)]
+            if not (
+                all(a < b for a, b in zip(numeric_x, numeric_x[1:]))
+                or all(a > b for a, b in zip(numeric_x, numeric_x[1:]))
+            ):
+                raise ChartModelError(
+                    "chart_data_invalid", "gapped interval boundaries need monotone X"
+                )
+            for dim, values in (("x", xs), ("y", (*ys, *other))):
+                if axis[dim + "scale"] == "log" and any(
+                    not isinstance(v, str) and v <= 0 for v in values
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid", "gapped log intervals need positive coordinates"
+                    )
+        if axis.get("kind") == "categorical":
+            if "categories" in axis and xs != axis["categories"]:
+                raise ChartModelError("chart_data_invalid", f"series[{i}] band categories differ")
+        elif any(
+            isinstance(v, str)
+            and not ((sr.get("skip_missing") or "missing_rows" in sr) and v == "")
+            for v in xs
+        ):
+            raise ChartModelError("chart_data_invalid", f"series[{i}] band X must be numeric")
+        if any(
+            isinstance(v, str)
+            and not ((sr.get("skip_missing") or "missing_rows" in sr) and v == "")
+            for col in (ys, other)
+            for v in col
+        ):
+            raise ChartModelError("chart_data_invalid", f"series[{i}] band Y must be numeric")
+    elif "y2" in sr:
+        raise ChartModelError("chart_model_invalid", f"series[{i}].y2 requires a band")
+
+
+def _validate_series_style(sr, axis, columns, style, i):
+    for k, v in style.items():
+        if k == "visible":
+            if type(v) is not bool or sr["kind"] not in (
+                "bar",
+                "line",
+                "scatter",
+                "band",
+                "errorbar",
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid series visibility")
+        elif k == "cap_thickness":
+            if sr["kind"] != "errorbar" or v != "linewidth" or "linewidth" not in style:
+                raise ChartModelError("chart_model_invalid", "unresolved error cap pen")
+        elif k == "marker_stride":
+            if (
+                sr["kind"] not in ("line", "scatter")
+                or type(v) not in (float, int)
+                or not (1 <= v <= 65535 and v == int(v))
+            ):
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.marker_stride")
+        elif k in ("markerfacecolor", "markeredgecolor"):
+            if sr["kind"] not in ("line", "scatter") or not (
+                k == "markerfacecolor" and v == "none" or _is_rgb(_str(v, "marker colour"))
+            ):
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.{k}")
+        elif k == "alpha_steps":
+            if (
+                sr["kind"] not in ("line", "scatter", "errorbar", "bar", "band")
+                or type(v) not in (int, float)
+                or not (1 <= v <= 65535 and v == int(v))
+            ):
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.alpha_steps")
+        elif k in ("linewidth", "markersize", "markeredgewidth", "alpha", "capsize"):
+            fv = _finite(v, f"series[{i}].style.{k}")
+            if k == "markeredgewidth" and (fv < 0 or sr["kind"] not in ("line", "scatter")):
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.markeredgewidth")
+            if k == "capsize" and (fv < 0 or sr["kind"] not in ("bar", "errorbar")):
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.capsize")
+            if k == "alpha" and not 0.0 <= fv <= 1.0:
+                raise ChartModelError(
+                    "chart_model_invalid", f"series[{i}].style.alpha out of range"
+                )
+        if k == "error_direction" and (
+            sr["kind"] not in ("bar", "errorbar")
+            or not sr.get("yerr")
+            or v not in ("both", "plus", "minus")
+        ):
+            raise ChartModelError("chart_model_invalid", f"series[{i}].style.error_direction")
+        if k in ("vmin", "vmax"):
+            _finite(v, f"series[{i}].style.{k}")
+    # Compare only after validating both endpoints, in either JSON key order.
+    if "vmin" in style and "vmax" in style and style["vmin"] >= style["vmax"]:
+        raise ChartModelError("chart_model_invalid", f"series[{i}].style requires vmin < vmax")
+
+
+def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
+    for ax in axes_by_id.values():
+        if "curve_inks" in ax:
+            inks = ax["curve_inks"]
+            _keys(inks, chartfields.CURVE_INK_KEYS, "axis curve pens")
+            if not inks:
+                raise ChartModelError("chart_model_invalid", "invalid axis curve pens")
+            for sid in inks.values():
+                source = sources.get(_str(sid, "axis curve source"))
+                if (
+                    not source
+                    or source["kind"] != "line"
+                    or source["axes"] != ax["id"]
+                    or not _is_rgb(source.get("style", {}).get("color"))
+                ):
+                    raise ChartModelError("chart_model_invalid", "unresolved axis curve pen")
+        if "y_stack" in ax:
+            spec = ax["y_stack"]
+            _keys(spec, chartfields.Y_STACK_KEYS, "y_stack")
+            members = members_by_axis[ax["id"]]
+            traces = [sr for sr in members if sr["kind"] != "band"]
+            for band in (sr for sr in members if sr["kind"] == "band"):
+                edges = band.get("boundary_series")
+                if (
+                    not isinstance(edges, list)
+                    or len(edges) != 2
+                    or edges[0] == edges[1]
+                    or any(
+                        not isinstance(key, str)
+                        or (trace := sources.get(key)) is None
+                        or trace["kind"] != "line"
+                        or trace["axes"] != ax["id"]
+                        or trace["x"] != band["x"]
+                        or trace["y"] != band[dim]
+                        for key, dim in zip(edges, ("y", "y2"), strict=True)
+                    )
+                ):
+                    raise ChartModelError(
+                        "chart_model_invalid",
+                        "Stacked band boundaries must name their worksheet traces",
+                    )
+            starts = spec.get("group_starts")
+            if (
+                ax.get("kind", "numeric") != "numeric"
+                or ax["yscale"] != "linear"
+                or _finite(spec.get("gap_fraction"), "spectrum gap") < 0
+                or not isinstance(starts, list)
+                or not starts
+                or starts[0] != 0
+                or any(type(i) is not int or not 0 <= i < len(traces) for i in starts)
+                or any(a >= b for a, b in zip(starts, starts[1:]))
+                or any(
+                    sr["kind"] != "line"
+                    or ("event_span" in sr and "baseline" not in sr["event_span"])
+                    or any(k in sr for k in ("y_offset",))
+                    for sr in traces
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "Invalid stacked spectrum groups")
+
+            if any(not columns[sr["y"]] for sr in traces):
+                raise ChartModelError("chart_data_invalid", "Stacked spectra need observations")
+
+
+def _validate_axis_titles(axes, sources, columns):
+    if any(
+        link["column"] not in columns
+        for ax in axes
+        for link in ax.get("axis_label_links", {}).values()
+    ):
+        raise ChartModelError("chart_data_invalid", "missing axis label column")
+    for ax in axes:
+        if "axis_label_sources" not in ax:
+            continue
+        choices = ax["axis_label_sources"]
+        _keys(choices, chartfields.XY_KEYS, "automatic axis titles")
+        if not choices:
+            raise ChartModelError("chart_model_invalid", "missing automatic axis title")
+        for dim, rows in choices.items():
+            link = ax.get("axis_label_links", {}).get(dim)
+            if not link or not isinstance(rows, list) or not rows:
+                raise ChartModelError("chart_model_invalid", "missing axis title sources")
+            seen = set()
+            for row in rows:
+                _keys(row, chartfields.AXIS_TITLE_SOURCE_KEYS, "axis title source")
+                sid = _str(row.get("series"), "axis title series")
+                _str(row.get("fallback"), "axis title fallback")
+                sr = sources.get(sid)
+                if (
+                    not sr
+                    or sr["axes"] != ax["id"]
+                    or sr["kind"] not in ("line", "scatter", "bar")
+                    or sid in seen
+                    or not seen
+                    and sr[dim] != link["column"]
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid axis title source")
+                seen.add(sid)
+
+
+def _validate_text_sources(texts, sources, columns):
+    for item in texts:
+        if any(
+            isinstance(part, dict) and part["column"] not in columns
+            for part in item.get("caption_parts", ())
+        ):
+            raise ChartModelError("chart_data_invalid", "missing worksheet caption column")
+        if cell := item.get("cell_value"):
+            values = columns.get(cell["column"], [])
+            if cell["row"] >= len(values) or type(values[cell["row"]]) not in (int, float):
+                raise ChartModelError("chart_data_invalid", "unresolved numeric label cell")
+        anchor = item.get("data_anchor", {})
+        if "row" in anchor:
+            for field in ("x_column", "y_column", "text_column"):
+                cells = columns.get(anchor[field], [])
+                if anchor["row"] >= len(cells) or isinstance(cells[anchor["row"]], str) != (
+                    field == "text_column"
+                ):
+                    raise ChartModelError("chart_data_invalid", "unresolved worksheet text anchor")
+        if "series_end" in item:
+            line = sources.get(_str(item["series_end"], "text line anchor"))
+            if not line or line["kind"] != "line" or not columns[line["x"]]:
+                raise ChartModelError(
+                    "chart_model_invalid", "text endpoint must reference a sampled line"
+                )
+
+
+def _validate_series_order(axes, members_by_axis):
+    for ax in axes:
+        if "series_order" not in ax:
+            continue
+        order = ax["series_order"]
+        members = members_by_axis[ax["id"]]
+        if (
+            not isinstance(order, list)
+            or len(order) < 2
+            or len(order) > len(members)
+            or any(
+                not isinstance(group, list)
+                or not group
+                or not all(isinstance(s, str) for s in group)
+                for group in order
+            )
+            or any(s["kind"] not in ("line", "scatter", "band") for s in members)
+            or sum(map(len, order)) != len(members)
+            or {s for group in order for s in group} != {s["id"] for s in members}
+        ):
+            raise ChartModelError("chart_model_invalid", "Invalid series order")
 
 
 def dumps_model(model: dict) -> str:
@@ -426,14 +2107,7 @@ def dumps_model(model: dict) -> str:
 # Binding：场景节点 ↔ 模型对象，带代际
 # ---------------------------------------------------------------------------
 
-_BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
-_ENTRY_KEYS = ("object", "node")
-_OBJECT_RE = re.compile(r"^(axes|series):([a-z][a-z0-9_]{0,63})$")
-#: 绑定可选 ``legend`` 合同的闭式字段集（N4）：图例区域 ↔ 模型系列的显式关系。
-#: 放 binding 不放 model——它是「场景区域 ↔ 模型对象」关系，与 binding 本职同构；
-#: ``panel_identity`` 已把 binding digest 算进面板身份，图例关系变化自动产生新版本。
-_LEGEND_KEYS = ("id", "node", "rect", "entries")
-_LEGEND_ITEM_KEYS = ("index", "series", "label")
+_OBJECT_RE = re.compile(r"^(axes|series|text|table):([a-z][a-z0-9_]{0,63})$")
 
 
 def validate_legend_spec(legend: Any, model: dict) -> list:
@@ -448,6 +2122,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
       互斥由 ``validate_binding`` 对照 entries 核对（这里没有 entries 可比）；
     - ``rect``：[x, y, w, h] 场景用户单位，与 axes.rect 同一判据（供脚手架按
       legend 盒左上角定位，语义冻结见 N4 计划 §5.3 方案 A）；
+    - 可选 ``anchor`` 固定 rect 与图例盒的同一个角，文字变化后按该角排版；
     - ``entries``：每项 ``{index, label, series?}``——index 是用户确认的原始序
       （≥0、唯一）；label 是确认预览里旧图例该条目的显示文字（**随合同持久化**，
       冷重放确定性来自文档，不来自对旧 SVG 的再解析）；series 缺席 = custom
@@ -458,13 +2133,48 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
     """
     if not isinstance(legend, list) or not legend:
         raise ChartModelError("chart_model_invalid", "binding.legend must be a non-empty list")
-    known_series = {sr["id"]: sr.get("kind") for sr in model["series"]}
+    series_by_id = {sr["id"]: sr for sr in model["series"]}
+    axis_ids = {ax["id"] for ax in model["axes"]}
     ids: set[str] = set()
     nodes: set[str] = set()
     for i, item in enumerate(legend):
-        _keys(item, _LEGEND_KEYS, f"binding.legend[{i}]")
+        _keys(item, chartfields.LEGEND_KEYS, f"binding.legend[{i}]")
+        if "anchor" in item and item["anchor"] not in (
+            "upper left",
+            "upper right",
+            "lower left",
+            "lower right",
+        ):
+            raise ChartModelError("chart_model_invalid", f"Unknown corner for binding.legend[{i}]")
+        if (
+            "handle_height" in item
+            and not 0 < _finite(item["handle_height"], "legend handle height") <= 10
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid legend handle height")
+        if (
+            "frame_outset" in item
+            and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid legend frame outset")
+        if "column_layout" in item and item["column_layout"] != "tabs":
+            raise ChartModelError("chart_model_invalid", "invalid legend column layout")
+        if "label_metrics" in item and item["label_metrics"] != "typographic":
+            raise ChartModelError("chart_model_invalid", "invalid legend label metrics")
+        if "follow_visibility" in item and type(item["follow_visibility"]) is not bool:
+            raise ChartModelError("chart_model_invalid", "invalid legend visibility policy")
+        if "row_padding" in item:
+            padding = item["row_padding"]
+            _keys(padding, chartfields.LEGEND_ROW_PADDING_KEYS, "legend row padding")
+            for mode in chartfields.LEGEND_ROW_PADDING_KEYS:
+                edges = padding.get(mode)
+                if (
+                    not isinstance(edges, list)
+                    or len(edges) != 4
+                    or any(not 0 <= _finite(value, "legend row inset") <= 10 for value in edges)
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid legend row padding")
         legend_id = _str(item.get("id"), f"binding.legend[{i}].id")
-        if not _ID_RE.match(legend_id):
+        if not _ID_RE.fullmatch(legend_id):
             raise ChartModelError("chart_model_invalid", f"binding.legend[{i}].id malformed")
         if legend_id in ids:
             raise ChartModelError("chart_duplicate_id", f"legend id {legend_id!r} twice")
@@ -493,9 +2203,13 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             raise ChartModelError(
                 "chart_model_invalid", f"binding.legend[{i}].entries must be a non-empty list"
             )
+        if "axes" in item and _str(item["axes"], "legend axes") not in axis_ids:
+            raise ChartModelError("chart_model_invalid", "Unknown legend axes")
         indexes: set[int] = set()
         for k, entry in enumerate(entries):
-            _keys(entry, _LEGEND_ITEM_KEYS, f"binding.legend[{i}].entries[{k}]")
+            _keys(entry, chartfields.LEGEND_ITEM_KEYS, f"binding.legend[{i}].entries[{k}]")
+            if "sample" in entry and (entry["sample"] != "none" or "series" in entry):
+                raise ChartModelError("chart_model_invalid", "Conflicting legend sample source")
             index = entry.get("index")
             if isinstance(index, bool) or not isinstance(index, int) or index < 0:
                 raise ChartModelError(
@@ -507,27 +2221,51 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     "chart_duplicate_id", f"binding.legend[{i}] entry index {index} twice"
                 )
             indexes.add(index)
-            _str(entry.get("label"), f"binding.legend[{i}].entries[{k}].label")
+            # A sourced swatch or a reserved sample slot survives clearing its caption.
+            label = entry.get("label")
+            if not isinstance(label, str) or (
+                not label and "series" not in entry and "sample" not in entry
+            ):
+                raise ChartModelError("chart_model_invalid", f"Invalid label in legend entry {k}")
             if "series" in entry:
-                if entry["series"] not in known_series:
+                where = f"binding.legend[{i}].entries[{k}]"
+                sid = _str(entry["series"], f"{where}.series")
+                source = series_by_id.get(sid)
+                if source is None:
+                    raise ChartModelError(
+                        "chart_model_invalid", f"{where}.series {sid!r} is not in the model"
+                    )
+                # Matplotlib would silently drop a swatch bound to an image.
+                if source["kind"] == "image":
                     raise ChartModelError(
                         "chart_model_invalid",
-                        f"binding.legend[{i}].entries[{k}].series {entry['series']!r} is not in the model",
+                        f"{where}: an image series cannot be followed by a legend entry",
                     )
-                if known_series[entry["series"]] == "image":
-                    # matplotlib 没有图像系列的图例 handler：跟着它创建会静默
-                    # 丢条目（半接），必须在合同闸就拒绝，不进脚手架。
-                    raise ChartModelError(
-                        "chart_model_invalid",
-                        f"binding.legend[{i}].entries[{k}]: an image series cannot be "
-                        "followed by a legend entry",
+            if "worksheet_label" in entry:
+                link = entry["worksheet_label"]
+                _keys(link, chartfields.WORKSHEET_LEGEND_CAPTION_KEYS, "worksheet legend caption")
+                if (
+                    not isinstance(link.get("column"), str)
+                    or link["column"] not in model["dataset"].get("columns", {})
+                    or type(link.get("include_unit")) is not bool
+                    or type(link.get("prefer_comment")) is not bool
+                    or (
+                        "comment_separator" in link
+                        and (
+                            not isinstance(link["comment_separator"], str)
+                            or len(link["comment_separator"]) > 32
+                            or link["include_unit"]
+                            or link["prefer_comment"]
+                        )
                     )
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid worksheet legend caption")
     return legend
 
 
 def validate_binding(binding: Any, model: dict) -> dict:
     """校验绑定并对照模型代际；失败抛 `ChartModelError`。"""
-    _keys(binding, _BINDING_KEYS, "binding")
+    _keys(binding, chartfields.BINDING_KEYS, "binding")
     rev = binding.get("model_rev")
     if isinstance(rev, bool) or not isinstance(rev, int) or rev < 1:
         raise ChartModelError("chart_model_invalid", "binding.model_rev must be a positive int")
@@ -542,12 +2280,20 @@ def validate_binding(binding: Any, model: dict) -> dict:
         raise ChartModelError("chart_model_invalid", "binding.entries must be a non-empty list")
     known_axes = {f"axes:{ax['id']}" for ax in model["axes"]}
     known_series = {f"series:{sr['id']}" for sr in model["series"]}
+    known_page_objects = {
+        kind + ":" + item["id"]: item["node"]
+        for kind in ("text", "table")
+        for item in model.get(kind + "s", [])
+    }
+    bound_page_objects = set()
     seen_series: set[str] = set()
     seen_nodes: set[str] = set()
     for i, entry in enumerate(entries):
-        _keys(entry, _ENTRY_KEYS, f"binding.entries[{i}]")
+        _keys(entry, chartfields.ENTRY_KEYS, f"binding.entries[{i}]")
         obj = _str(entry.get("object"), f"binding.entries[{i}].object")
-        if _OBJECT_RE.match(obj) is None or (obj not in known_axes and obj not in known_series):
+        if _OBJECT_RE.fullmatch(obj) is None or (
+            obj not in known_axes and obj not in known_series and obj not in known_page_objects
+        ):
             raise ChartModelError(
                 "chart_model_invalid", f"binding.entries[{i}].object {obj!r} is not in the model"
             )
@@ -557,9 +2303,15 @@ def validate_binding(binding: Any, model: dict) -> dict:
                 raise ChartModelError("chart_duplicate_id", f"binding series {obj!r} twice")
             seen_series.add(obj)
         node = _str(entry.get("node"), f"binding.entries[{i}].node")
+        if obj in known_page_objects:
+            if node != known_page_objects[obj]:
+                raise ChartModelError("chart_model_invalid", "page object binding differs")
+            bound_page_objects.add(obj)
         if node in seen_nodes:
             raise ChartModelError("chart_duplicate_id", f"binding node {node!r} twice")
         seen_nodes.add(node)
+    if bound_page_objects != set(known_page_objects):
+        raise ChartModelError("chart_model_invalid", "missing page object binding")
     if "legend" in binding:
         legend = validate_legend_spec(binding["legend"], model)
         # 图例区域节点与绑定条目节点互斥：一个旧节点要么被系列/轴区域接管，
@@ -603,7 +2355,7 @@ def engine_identity(matplotlib_version: str, numpy_version: str, tavotto_version
 
 
 def engine_digest(identity: dict) -> str:
-    _keys(identity, ("matplotlib", "numpy", "tavotto"), "engine")
+    _keys(identity, chartfields.ENGINE_KEYS, "engine")
     return digest_of(identity)
 
 

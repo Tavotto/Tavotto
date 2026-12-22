@@ -20,6 +20,7 @@ import inspect
 import math
 import re
 import sys
+from collections import Counter
 from typing import Protocol
 
 import matplotlib.colors as mcolors
@@ -30,9 +31,10 @@ from matplotlib.collections import Collection, LineCollection, PathCollection
 from matplotlib.legend import Legend
 from matplotlib.legend_handler import HandlerBase
 from matplotlib.lines import Line2D
+from matplotlib.offsetbox import HPacker, TextArea, VPacker
 from matplotlib.patches import BoxStyle, Patch
 from matplotlib.text import Text
-from matplotlib.transforms import Affine2D
+from matplotlib.transforms import Affine2D, Bbox
 
 import pathgeom
 from axestraversal import ordered_axes
@@ -203,6 +205,11 @@ def apply_legend_pos_model(leg: Legend) -> None:
 
     if frac is not _POS_UNSET:
         fig = leg.get_figure()
+        if hasattr(leg, "_tavotto_tab_rows"):
+            # A text block can be anchored at its opposite edge. Round the
+            # final draw coordinate on both paths so adding and subtracting
+            # its height cannot straddle a glyph's SVG rounding boundary.
+            frac = [round(float(v), 14) for v in frac]
         disp = pathgeom.frac_to_display(fig, float(frac[0]), float(frac[1]))
         leg.set_loc(tuple(_legend_parent_transform(leg).inverted().transform(disp)))
     elif cfg["loc"] is _POS_UNSET:
@@ -398,6 +405,7 @@ class LegendEntries:
         self.texts: list = texts[:n]
         self.order: list[int] = list(range(n))
         self.hidden: set[int] = set()
+        self.collapsed_handles: dict[int, object] = {}
         self.sources: list = [None] * n
         self.source_gids: list[str | None] = [None] * n
         #: **确证来源**（ADR 0219 §一）：创建图例时这一项实际传入的那个 handle 对象，且它正是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
@@ -409,6 +417,7 @@ class LegendEntries:
         self.binding_override: dict[int, str] = {}
         #: 画的是某个映射图元色图的定格格子（色带）：它在色图上的位置，见 `ColormapRamp`
         self.ramps: list = [None] * n
+        self.category_values: dict[int, int] = {}
         for j, t in enumerate(self.texts):
             t._mm_legend_entry = (leg, j)  # noqa: SLF001
 
@@ -492,6 +501,8 @@ class LegendEntries:
             # 色带：整格复刻，颜色由 `sync_legends` 按源此刻的色图补上
             return self.frozen[j]
         if self.effective_binding(j) == "follow_source":
+            if j in self.category_values:
+                return Patch(facecolor=self.sources[j].to_rgba(self.category_values[j]))
             return self.sources[j]
         if self.is_frozen(j):
             return self.frozen[j]
@@ -507,10 +518,10 @@ class LegendEntries:
         return shown.index(j) if j in shown else None
 
     def handle_of(self, j: int):
-        """条目 j 此刻的示意线 artist；隐藏中的项回它的脚本原样快照。"""
+        """手动隐藏的项取原始快照，随源收起的项保留当次渲染的样式。"""
         k = self.display_index(j)
         if k is None:
-            return self.pristine[j]
+            return self.collapsed_handles.get(j, self.pristine[j])
         handles = [h for h in self.leg.legend_handles if h is not None]
         return handles[k] if k < len(handles) else self.pristine[j]
 
@@ -1023,6 +1034,25 @@ def empty_caption_boxes(leg, renderer):
     }
 
 
+def frame_key_ids(leg):
+    """Identify the frame and every visible key artist after rebuilding the rows."""
+    gid = leg.get_gid()
+    frame = leg.get_frame()
+    if not leg.get_visible() or not frame.get_visible():
+        return None
+    if not frame.get_facecolor()[3] and not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+        return None
+    frame.set_gid(f"{gid}-frame")
+    keys = set()
+    for index, (area, _) in enumerate(_entry_boxes(leg)):
+        for part, artist in enumerate(area.get_children()):
+            if artist.get_visible():
+                if not artist.get_gid():
+                    artist.set_gid(f"{gid}-key-{index}-{part}")
+                keys.add(artist.get_gid())
+    return frame.get_gid(), keys
+
+
 class FrozenLegendHandle:
     """脚本自定义 handler 画出来的一整格示意（多个 artist）的**定格副本**。
 
@@ -1314,16 +1344,23 @@ def sync_legends(state: RebuildState) -> None:
     也是幂等的；有 handle_* override 的项（custom）不在这里被碰。
     """
     for leg in _all_legends(state.fig):
+        _sync_row_padding(leg)
         model = legend_entries(leg)
         if model is None:
             continue
+        if hasattr(leg, "_tavotto_tab_rows") and model.texts:
+            # A tabbed key and its heading share a typeface. A font-size
+            # edit still belongs exclusively to the heading or to the keys.
+            family = model.texts[0].get_fontfamily()
+            if all(text.get_fontfamily() == family for text in model.texts):
+                leg.get_title().set_fontfamily(family)
         for k, j in enumerate(model.shown()):
             binding = model.effective_binding(j)
             try:
                 if model.ramps[j] is not None:
                     _sync_ramp(leg, k, model, j)
                 elif binding == "follow_source":
-                    _legend_replace_handle(leg, k, model.sources[j])
+                    _legend_replace_handle(leg, k, model.base_of(j))
                 elif not model.has_style_override(j):
                     # custom 而没有 override：示意线该是脚本原样的样子（撤掉
                     # binding override 之后也退回脚本原样）。指纹相同就不动——
@@ -1741,6 +1778,220 @@ def _copy_text_look(dst: Text, src: Text) -> None:
     dst.set_path_effects(src.get_path_effects())
 
 
+def _sync_row_padding(leg: Legend) -> None:
+    if boxes := getattr(leg, "_tavotto_row_spaces", None):
+        frame = leg.get_frame()
+        painted = leg.get_frame_on() and (
+            frame.get_facecolor()[3] > 0
+            or (frame.get_edgecolor()[3] > 0 and frame.get_linewidth() > 0)
+        )
+        left, top, right, bottom = boxes
+        edges = leg._tavotto_row_padding["painted" if painted else "clear"]
+        left.width, top.height, right.width, bottom.height = (v * leg._fontsize for v in edges)
+
+
+class _TypographicLegendRow(HPacker):
+    """Reserve the selected font's vertical metrics while keeping larger labels and keys."""
+
+    def __init__(self, row, label, tabbed, measure):
+        super().__init__(
+            children=row.get_children(), pad=row.pad, sep=row.sep, align=row.align, mode=row.mode
+        )
+        self.measure = measure
+        self.label_area = label
+        self.tabbed = tabbed
+        self.set_figure(_owning_figure(row))
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
+        label = self.label_area.get_children()[0]
+        prop = label.get_fontproperties()
+        ascent, descent = self.measure(prop)
+        unit = renderer.points_to_pixels(prop.get_size_in_points())
+        right = bbox.x1
+        text = label.get_text()
+        if self.tabbed and text.isprintable() and not label.get_usetex() and "$" not in text:
+            # Tab stops and the frame reserve the sum of glyph advances. A
+            # kerned pair such as "Ve" can use less ink than that allocation.
+            advance = sum(
+                renderer.get_text_width_height_descent(char, prop, ismath=False)[0] * count
+                for char, count in Counter(text).items()
+            )
+            right += max(0, advance - self.label_area.get_bbox(renderer).width)
+        return Bbox.from_extents(
+            bbox.x0, min(bbox.y0, -unit * descent), right, max(bbox.y1, unit * ascent)
+        ), offsets
+
+
+class _TabbedLegendRows(HPacker):
+    """Line up keys at text tab stops, keeping the real cells and original entry indices."""
+
+    def __init__(self, leg, box):
+        columns = box.get_children()
+        cells = [cell for column in columns for cell in column.get_children()]
+        super().__init__(children=cells, pad=0, sep=box.sep)
+        self.set_figure(leg.figure)
+        self.line_gap = columns[0].sep if columns else 0
+        model = legend_entries(leg)
+        order = model.order if model else list(range(len(cells)))
+        visible = model.shown() if model else order
+        indices = {j: k for k, j in enumerate(visible)}
+        # A hidden swatch closes the gap on its own line. It never draws
+        # a key from a different line up into the vacant space.
+        self.rows = [
+            [indices[j] for j in row if j in indices]
+            for row in leg._tavotto_tab_rows(order, leg._ncols)
+            if any(j in indices for j in row)
+        ]
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        boxes = [cell.get_bbox(renderer) for cell in self.get_children()]
+        if not boxes:
+            return Bbox.from_bounds(0, 0, 0, 0), []
+        gap = renderer.points_to_pixels(self.sep)
+        step = renderer.points_to_pixels(self.line_gap)
+        # Only labels followed by another key advance a tab stop. In an
+        # uneven table a long final entry can extend under the next column.
+        advance = [0.0] * max(map(len, self.rows))
+        for row in self.rows:
+            for column, k in enumerate(row[:-1]):
+                advance[column] = max(advance[column], boxes[k].width + gap)
+        top = max(boxes[k].y1 for k in self.rows[0])
+        width, bottom = 0.0, top
+        offsets = [None] * len(boxes)
+        for row in self.rows:
+            baseline = bottom - max(boxes[k].y1 for k in row)
+            left = 0.0
+            for column, k in enumerate(row):
+                offsets[k] = (left - boxes[k].x0, baseline)
+                width = max(width, left + boxes[k].width)
+                left += advance[column]
+            bottom = baseline + min(boxes[k].y0 for k in row) - step
+        return Bbox.from_extents(0, bottom + step, width, top), offsets
+
+
+class _LegendHeading(HPacker):
+    """Align a title to the first text line, keeping its type independent of the keys."""
+
+    def __init__(self, leg):
+        super().__init__(children=[leg._legend_title_box], pad=0, sep=0, align="baseline")
+        self.measure = leg._tavotto_measure
+        self.body_size = leg._fontsize
+        padding = getattr(leg, "_tavotto_row_padding", None)
+        self.leading = padding["clear"][1] if padding else 0
+
+    def get_visible(self):
+        return self.get_children()[0].get_visible()
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
+        title = self.get_children()[0].get_children()[0]
+        font = title.get_fontproperties()
+        unit = renderer.points_to_pixels(max(self.body_size, font.get_size_in_points()))
+        top, bottom = self.measure(font)
+        # The first line's clear space was already measured in body units.
+        # When a heading is larger, include only its additional leading.
+        leading = (unit - renderer.points_to_pixels(self.body_size)) * self.leading
+        return Bbox.from_extents(
+            bbox.x0,
+            min(bbox.y0, -unit * bottom),
+            bbox.x1,
+            max(bbox.y1, unit * top) + leading,
+        ), offsets
+
+
+def build_row_layout(leg: Legend) -> None:
+    """Apply the declared line boxes and outer insets to a freshly constructed legend."""
+    tabbed = hasattr(leg, "_tavotto_tab_rows")
+    if getattr(leg, "_tavotto_label_metrics", None) == "typographic":
+        for column in leg._legend_handle_box.get_children():
+            rows = column.get_children()
+            for index, row in enumerate(rows):
+                label = next(child for child in row.get_children() if isinstance(child, TextArea))
+                rows[index] = _TypographicLegendRow(row, label, tabbed, leg._tavotto_measure)
+
+    contents = leg._legend_handle_box
+    if tabbed:
+        if leg._ncols > 1:
+            contents = _TabbedLegendRows(leg, contents)
+        # Keep the actual title artist so set_title and the title inspector
+        # still operate on the same TextArea through a body-size rebuild.
+        leg._legend_box.get_children().remove(leg._legend_title_box)
+        contents = VPacker(
+            children=[_LegendHeading(leg), contents], align="left", pad=0, sep=leg._legend_box.sep
+        )
+    if hasattr(leg, "_tavotto_row_padding"):
+        from matplotlib.offsetbox import DrawingArea
+
+        left, top, right, bottom = (DrawingArea(0, 0) for _ in range(4))
+        rows = HPacker(children=[left, contents, right], align="baseline", pad=0, sep=0)
+        contents = VPacker(children=[top, rows, bottom], align="left", pad=0, sep=0)
+        leg._tavotto_row_spaces = (left, top, right, bottom)
+        _sync_row_padding(leg)
+    if contents is not leg._legend_handle_box:
+        contents.set_figure(leg.figure)
+        children = leg._legend_box.get_children()
+        children[children.index(leg._legend_handle_box)] = contents
+
+
+def source_visible(source) -> bool:
+    """Read the series display state before masking any zero cells or whole layers."""
+    from matplotlib.container import BarContainer
+
+    if isinstance(source, BarContainer):
+        return any(rect.get_visible() for rect in source.patches)
+    if isinstance(source, list):
+        return any(source_visible(item) for item in source)
+    return not hasattr(source, "get_visible") or source.get_visible()
+
+
+def follow_visibility(leg: Legend, state: RebuildState) -> tuple[float, float] | None:
+    """Collapse rows owned by hidden plots in a fresh declarative render.
+
+    This is a derived view. A new replay starts with the authored rows and
+    explicit entry edits, so a restored plot cannot undo a manually hidden row.
+    """
+    model = legend_entries(leg)
+    if model is None:
+        return
+    hidden = {
+        j
+        for j in model.shown()
+        if (source := model.sources[j]) is not None and not source_visible(source)
+    }
+    if not hidden:
+        return
+    # Keep the already-synchronised handles for inspectors and replay, even
+    # if an edit changed the ink and hid the plot in the same operation.
+    model.collapsed_handles = {j: model.handle_of(j) for j in hidden}
+    if len(hidden) == len(model.shown()):
+        # Keep the dormant legend's geometry and its indexed text objects.
+        # A zero-row rebuild can leave a zero-size box with no editable owner.
+        model.hidden.update(hidden)
+        leg.set_visible(False)
+        return
+    # A free legend is stored at its lower-left corner. Preserve the top
+    # of the full set of rows as it shrinks. Named anchors already reflow.
+    cfg = legend_pos_cfg(leg)
+    frac = cfg["loc_frac"]
+    import io
+
+    from matplotlib.backends.backend_svg import RendererSVG
+
+    width, height = leg.get_figure().get_size_inches() * 72
+    renderer = RendererSVG(width, height, io.StringIO())
+    full = leg.get_window_extent(renderer)
+    model.hidden.update(hidden)
+    rebuild_legend(leg, state)
+    if frac is not _POS_UNSET:
+        delta = leg.get_window_extent(renderer).height - full.height
+        # Integer page coordinates and a dragged fraction can differ by
+        # one floating-point bit at a glyph's SVG rounding boundary.
+        cfg["loc_frac"] = [frac[0], round(frac[1] + delta / height, 14)]
+        apply_legend_pos_model(leg)
+    return full.width / width, full.height / height
+
+
 def rebuild_legend(leg: Legend, state: RebuildState) -> None:
     """按条目模型重排图例盒（列数 / 间距 / 顺序 / 隐藏都走这一条）。
 
@@ -1762,6 +2013,7 @@ def rebuild_legend(leg: Legend, state: RebuildState) -> None:
     title_fp = title.get_fontproperties().copy()
     title_color, title_alpha = title.get_color(), title.get_alpha()
     leg._init_legend_box(handles, labels)  # noqa: SLF001
+    build_row_layout(leg)
     # _init_legend_box 会换掉 _legend_box，定位回调必须重挂——
     # 否则图例内容画在默认偏移上（导出里整块消失）
     leg._legend_box.set_offset(leg._findoffset)  # noqa: SLF001
@@ -1824,11 +2076,11 @@ def _frame_rounded(leg: Legend) -> bool:
 
 
 def _set_frame_rounded(leg: Legend, v) -> None:
-    # 与 `Legend.__init__` 的 fancybox 分支逐字相同
+    pad = getattr(leg, "_tavotto_frame_outset", 0)
     if bool(v):
-        leg.get_frame().set_boxstyle("round", pad=0, rounding_size=0.2)
+        leg.get_frame().set_boxstyle("round", pad=pad, rounding_size=0.2)
     else:
-        leg.get_frame().set_boxstyle("square", pad=0)
+        leg.get_frame().set_boxstyle("square", pad=pad)
 
 
 # ---- 条目级 handler（挂在 legend_text 上）----

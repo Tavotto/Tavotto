@@ -100,6 +100,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.changeplan",
     # 「用 R 运行」的识别对象 / 安装包：`SetupError(code)` 由 app 的 ggplot2 端点转成 JSON
     "tavotto.engine.nativeggplot_setup",
+    # 版本时间线（ADR 0248 第 4 期把写入编排抽进引擎）：`TimelineError(code, …)` 由 app 的 `_timeline_error_response` 转成 JSON
+    "tavotto.engine.versiontimeline",
 )
 
 
