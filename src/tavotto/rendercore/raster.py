@@ -32,16 +32,32 @@ import zlib
 from dataclasses import dataclass
 from typing import Iterator
 
-from .. import deflate
+from .. import deflate, hostmemory
 
-#: 一块像素的预算（约 8000×8000）：位图**源**解码前按头里的尺寸判（`rasterio.decode(max_pixels=…)`），
-#: render child 栅格前父子两侧各判一次（ADR 0066）。超过的不是「解慢一点」，是结构化拒绝——
-#: 一张压缩得很小的高分辨率 PNG 解开是几百 MB，导出进程会被它挤死而不是报错（Codex #463 P2）。
-SOURCE_MAX_PIXELS = 64_000_000
-#: 一份文档里**全部**位图源解码后的像素总预算（去重后按资源算）。单张 64M 之下、张数不限的话，几张
-#: 8000×8000 的 RGBA 各自 256 MB 留在 pikepdf 对象里直到 save()，导出进程照样被挤死（Codex #463 第二轮
-#: P2）——预算是写入器一级的，不是每张各算一次。
-DOCUMENT_MAX_PIXELS = 160_000_000
+#: 位图源解码的两级预算**不是写死的像素数**（2026-12-21 维护者：不能规定一亿像素这种上限），按本机物理内存总量
+#: 算（`hostmemory`，总量不是可用量：同一台电脑、同一张图导不导得出不随此刻开了几个别的程序而变）。
+#: 这层保护本身不能丢：一张压缩得很小的高分辨率 PNG 解开是几百 MB，导出进程会被它挤死而不是报错
+#: （Codex #463 P2 / 第二轮 P2）。每像素字节数是实测的（Pillow 12.3 + pikepdf，macOS arm64，PNG RGBA）：
+#:
+#: * 解码一张的峰值约 17 B/px（Pillow 打开 + 转换 + `tobytes` + 摆正各一份），按 20 取整；
+#: * 解完留在 pikepdf 里直到 `save()` 的只有 RGB + alpha 两个流，4 B/px；`save()` 压缩不再抬高峰值
+#:   （1 亿像素 × 3 张：峰值 2.8 GiB，最后一张解码时出现，`save()` 前后不变）。
+#:
+#: 一份文档的最坏峰值 = 已嵌的 4 B/px × 之前累计 + 当前这张的 20 B/px，两项各按物理内存的四分之一封顶，
+#: 合起来不超过一半。**下限是从前的固定值**（64 M / 160 M）：内存小的机器不比从前更严，只是不再放宽。
+#: Pillow 自己还有一道炸弹闸（默认 2 × 89 M 像素报错）：`rasterio._open` 在记账之前把它抬到本预算，免得它先于本预算响。
+DECODE_PEAK_BYTES_PER_PIXEL = 20
+RETAINED_BYTES_PER_PIXEL = 4
+_BUDGET_SHARE = 0.25
+#: 单张位图源解码前的预算（`rasterio.decode(max_pixels=…)`）；render child 栅格前的预算是 `renderchild` 的另一份，互不替代（ADR 0066）。
+SOURCE_MAX_PIXELS = hostmemory.pixel_budget(
+    _BUDGET_SHARE, DECODE_PEAK_BYTES_PER_PIXEL, floor=64_000_000
+)
+#: 一份文档里**全部**位图源解码后的像素总预算（去重后按资源算）：张数不限的话，几张大图各自留在 pikepdf 对象里直到
+#: save()，导出进程照样被挤死（Codex #463 第二轮 P2）——预算是写入器一级的，不是每张各算一次。
+DOCUMENT_MAX_PIXELS = hostmemory.pixel_budget(
+    _BUDGET_SHARE, RETAINED_BYTES_PER_PIXEL, floor=160_000_000
+)
 
 
 class RasterError(ValueError):
