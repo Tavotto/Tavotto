@@ -1652,6 +1652,9 @@
     "report_journal_issue": "雑誌フィードバックを開く"
   },
   "confirm": {
+    "canvasChanged": "確認の前にキャンバスが変更されたため、送信していません。",
+    "previewFailed": "アップロードする画像を生成できなかったため、送信していません。",
+    "openCanvas": "この図があるキャンバスを開いてから確認してください。",
     "shareTitle": "この図のレビューリンクを作成しますか？",
     "updateTitle": "この図の新しい内容でレビューリンク「{{title}}」を更新しますか？",
     "titleNote": "タイトル：{{title}}",

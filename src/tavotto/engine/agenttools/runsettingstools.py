@@ -70,6 +70,19 @@ def _outside_project(tokens: list, project: str) -> bool:
     return False
 
 
+def _refuse_placeholders(env_set: object) -> None:
+    """模型看到的已有变量只有「已设置」：把它（或 `***`）当值写回去会毁掉原值。没改的变量不用传，引擎照原样保留。"""
+    from .. import runsettings
+
+    values = env_set.values() if isinstance(env_set, dict) else ()
+    if any(isinstance(v, str) and (v.strip() == _SET or runsettings.MASK in v) for v in values):
+        raise runsettings.RunSettingsError(
+            "env_placeholder",
+            "That is a placeholder for a hidden value, not a value. Pass only the variables you want to add or "
+            "change; every other variable is kept as it is.",
+        )
+
+
 def _shown(changes: dict) -> dict:
     from .. import runsettings
 
@@ -92,6 +105,7 @@ def _plan(args: dict, ctx: od.Context):
                 "Ask the user to type them in the app's run-arguments box.",
             )
 
+    _refuse_placeholders(args.get("env_set"))
     view, proposed = runsettings.plan(
         ctx.project, ctx.script, check_argv=check, **{k: v for k, v in args.items()}
     )
@@ -165,7 +179,7 @@ def _env_card(args: dict, ctx: od.Context) -> od.Confirm | None:
         )
     current = runsettings.state(ctx.project, ctx.script)["env"]["set"]
     proposed = plan["proposed"]["env_set"]
-    if any(name not in proposed for name in current):
+    if {name.upper() for name in current} - {name.upper() for name in proposed}:
         raise od.Refused("env_clear_unsupported", _NO_ENV_CLEAR)
     changed = {k: v for k, v in proposed.items() if current.get(k) != v}
     if not changed:
@@ -226,6 +240,7 @@ def register_all() -> None:
     _register(
         "run_settings_plan",
         "Compare new run settings of this script with the current ones; writes nothing. argv replaces the whole list; "
+        "env_set holds only variables to add or change (the others are kept). "
         'stdin_text answers input() ("" clears). Env values are hidden in replies; writing them asks the user.',
         {
             "type": "object",

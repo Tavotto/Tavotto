@@ -2088,6 +2088,7 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Effacer les variables d’environnement des scripts de ce projet ? Cela s’applique à toutes les exécutions suivantes et vous pouvez annuler.",
       "envTitle": "Définir des variables d’environnement pour les scripts de ce projet ? Elles s’appliquent à toutes les exécutions suivantes et vous pouvez annuler.",
       "taskTitle": "Correction par l’IA",
       "round": "Tour {{n}}",

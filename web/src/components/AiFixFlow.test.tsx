@@ -283,6 +283,12 @@ describe('回答', () => {
     expect(card.querySelector('[data-title]')?.textContent).toBe('为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。')
   })
 
+  it('清除环境变量的卡：标题说清除，不说设置', async () => {
+    await setLocale('zh-CN')
+    const card = await render(entry({ card: { ...RUN_ENV_CARD.card!, template: 'env_clear' } }))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('要清除这个项目脚本的环境变量吗？之后每次运行都会生效，可以撤销。')
+  })
+
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {
     const answer = vi.fn(async () => {})
     useAiFixStore.setState({ answer } as never)

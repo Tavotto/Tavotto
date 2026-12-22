@@ -6,10 +6,11 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { answerAiConfirm, fetchAiConfirm, renderAiConfirm, type AiConfirmCard } from '@/lib/api'
+import { answerAiConfirm, ApiError, fetchAiConfirm, renderAiConfirm, type AiConfirmCard } from '@/lib/api'
 import { buildReviewRender } from '@/lib/reviewRender'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useAgentConfirmStore } from '@/store/agentConfirmStore'
+import { useDocumentStore } from '@/store/documentStore'
 import type { AiSession } from '@/store/aiStore'
 import { Turn } from './Transcript'
 
@@ -85,7 +86,8 @@ const click = async (sel: string) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useAgentConfirmStore.setState({ cards: {}, expired: {} })
+  useAgentConfirmStore.setState({ cards: {}, notices: {} })
+  useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [{ id: 'p1', type: 'panel' }] } }) as never)
   vi.mocked(fetchAiConfirm).mockResolvedValue({ card: card() })
 })
 afterEach(() => {
@@ -140,15 +142,16 @@ describe('改图助手的确认卡', () => {
     await mount()
     expect(host.textContent).toContain('为这个项目的脚本设置环境变量？')
     expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(true)
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
   })
 
   it('没等到确认：原地一行说明', async () => {
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
     await mount()
     await act(async () => useAgentConfirmStore.getState().onHint('s1', null, 'timeout', 'share'))
-    expect(q('[data-ai-confirm-expired]')!.textContent).toBe('没有等到确认，什么都没有发送。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没有等到确认，什么都没有发送。')
     await act(async () => useAgentConfirmStore.getState().onHint('s1', null, 'timeout', 'env'))
-    expect(q('[data-ai-confirm-expired]')!.textContent).toBe('没有等到确认，没有做任何改动。')
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没有等到确认，没有做任何改动。')
   })
 
   it('过程行写工具的人话名字，「取工具」那步不显示', async () => {
@@ -181,5 +184,45 @@ describe('改图助手的确认卡', () => {
     host.remove()
     await mount(done({ run_settings_written: true, exports: [{ dir: '/tmp', files: ['a.pdf'], failed: [] }] }))
     expect(host.textContent).toContain('已完成，修改了运行参数，导出了文件')
+  })
+
+  it('画布在确认前改过：卡收起，原地说明没有发送', async () => {
+    vi.mocked(answerAiConfirm).mockResolvedValueOnce({ ok: true, outcome: 'changed' })
+    await mount()
+    await click('[data-ai-confirm-yes]')
+    expect(q('[data-ai-confirm]')).toBeNull()
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('画布在确认前改过，没有发送。')
+  })
+
+  it('画面出不来：原地说明没有发送', async () => {
+    vi.mocked(fetchAiConfirm)
+      .mockResolvedValueOnce({ card: card({ preview: false, needs_preview: true }) })
+      .mockResolvedValue({ card: null })
+    vi.mocked(renderAiConfirm).mockResolvedValueOnce({ ok: false })
+    await mount()
+    expect(q('[data-ai-confirm-notice]')!.textContent).toBe('没能生成要上传的画面，没有发送。')
+  })
+
+  it('图不在当前画布上：卡里说明、不能同意；切回那个画布后自动接着出画面', async () => {
+    useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [] } }) as never)
+    vi.mocked(fetchAiConfirm).mockResolvedValue({ card: card({ preview: false, needs_preview: true }) })
+    await mount()
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('请先打开这张图所在的画布，再确认。')
+    expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(true)
+    expect(renderAiConfirm).not.toHaveBeenCalled()
+    vi.mocked(fetchAiConfirm).mockResolvedValueOnce({ card: card({ preview: false, needs_preview: true }) }).mockResolvedValue({ card: card() })
+    await act(async () => {
+      useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [{ id: 'p1', type: 'panel' }] } }) as never)
+    })
+    expect(renderAiConfirm).toHaveBeenCalledTimes(1)
+    expect(q('[data-ai-confirm-why]')).toBeNull()
+    expect(q<HTMLButtonElement>('[data-ai-confirm-yes]')!.disabled).toBe(false)
+  })
+
+  it('别的浏览器里点同意被拒：原因写在卡里', async () => {
+    vi.mocked(answerAiConfirm).mockRejectedValueOnce(new ApiError('x', 403, { code: 'ai_confirm_other_page' }))
+    await mount()
+    await click('[data-ai-confirm-yes]')
+    expect(q('[data-ai-confirm-why]')!.textContent).toBe('这次操作是在别的浏览器里发起的。请回到那里确认。')
   })
 })

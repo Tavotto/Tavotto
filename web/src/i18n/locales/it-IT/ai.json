@@ -1762,6 +1762,9 @@
     "report_journal_issue": "Apri il feedback sulla rivista"
   },
   "confirm": {
+    "canvasChanged": "La tela è cambiata prima della conferma; non è stato inviato nulla.",
+    "previewFailed": "Non è stato possibile generare l’immagine da caricare; non è stato inviato nulla.",
+    "openCanvas": "Apra prima la tela che contiene questa figura, poi confermi.",
     "shareTitle": "Creare un link di revisione per questa figura?",
     "updateTitle": "Aggiornare il link di revisione “{{title}}” con la nuova versione di questa figura?",
     "titleNote": "Titolo: {{title}}",

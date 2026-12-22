@@ -6533,7 +6533,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
+  template?: 'adopt_candidate' | 'env_clear' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -6989,7 +6989,7 @@ export const answerAiConfirm = (
   sid: string,
   pj: string | null,
   body: { card_id: string; answer: 'yes' | 'no'; render?: unknown },
-) => jsonFetch<{ ok: boolean }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
+) => jsonFetch<{ ok: boolean; outcome?: string }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
 export const aiConfirmPreviewUrl = (sid: string, cardId: string, pj: string | null) =>
   apiUrlFor(confirmPath(sid, `/preview?card=${encodeURIComponent(cardId)}`), pj)
 

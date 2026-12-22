@@ -519,6 +519,7 @@ export default interface Resources {
       "plain": "代码"
     },
     "confirm": {
+      "canvasChanged": "画布在确认前改过，没有发送。",
       "envNote": "之后每次运行都会带上。",
       "envTitle": "为这个项目的脚本设置环境变量？",
       "notSend": "暂不发送",
@@ -527,8 +528,10 @@ export default interface Resources {
       "notUpdate": "暂不更新",
       "nothingChanged": "没有等到确认，没有做任何改动。",
       "nothingSent": "没有等到确认，什么都没有发送。",
+      "openCanvas": "请先打开这张图所在的画布，再确认。",
       "otherPage": "这次操作是在别的浏览器里发起的。请回到那里确认。",
       "preview": "要上传的画面",
+      "previewFailed": "没能生成要上传的画面，没有发送。",
       "replyNote": "拿到审阅链接的人都能看到。",
       "replyTitle": "把这条回复发给{{author}}？",
       "send": "发送",
@@ -9309,6 +9312,7 @@ export default interface Resources {
         "confirm": "修复",
         "confirmOutside": "允许运行",
         "decline": "取消",
+        "envClearTitle": "要清除这个项目脚本的环境变量吗？之后每次运行都会生效，可以撤销。",
         "envTitle": "为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。",
         "failed": {
           "auth": "AI 密钥无效，请在设置中检查",

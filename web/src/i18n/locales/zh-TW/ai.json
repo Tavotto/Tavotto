@@ -1652,6 +1652,9 @@
     "report_journal_issue": "開啟期刊回饋視窗"
   },
   "confirm": {
+    "canvasChanged": "畫布在確認前有變更，未傳送任何內容。",
+    "previewFailed": "未能產生要上傳的畫面，未傳送任何內容。",
+    "openCanvas": "請先開啟這張圖所在的畫布，再確認。",
     "shareTitle": "為這張圖建立審閱連結？",
     "updateTitle": "將這張圖的新版本更新到審閱連結「{{title}}」？",
     "titleNote": "標題：{{title}}",

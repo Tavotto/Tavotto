@@ -191,6 +191,19 @@ def test_the_env_card_shows_what_is_written_and_values_never_reach_the_model(set
     assert runenv.for_project(root)["set"] == {"KEEP": "1", "NEW": "FakeValue3"}
 
 
+def test_env_only_new_values_are_needed_and_placeholders_are_refused(settings):
+    ctx, root, _ = settings
+    runenv.write(root, {"set": {"A": "real"}, "path_prepend": [], "dll_dirs": []})
+    agent = Agent(ctx, "run_settings")
+    for fake in ("已设置", "***"):
+        refused = agent.call("run_settings_plan", env_set={"A": fake, "B": "2"})
+        assert not refused["ok"] and refused["code"] == "env_placeholder", refused
+    plan = agent.call("run_settings_plan", env_set={"B": "2"})["json"]
+    reply, card = _confirmed(agent, plan["echo_digest"], lambda _c: True)
+    assert reply["ok"] and card.view == {"names": ["B"]}
+    assert runenv.for_project(root)["set"] == {"A": "real", "B": "2"}
+
+
 def test_env_changed_while_waiting_is_not_written(settings):
     ctx, root, _ = settings
     agent = Agent(ctx, "run_settings")

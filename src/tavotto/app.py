@@ -28236,7 +28236,8 @@ def api_ai_confirm_answer(sid):
         engine_agentconfirm.finish(card, engine_agentconfirm.CHANGED)
     else:
         engine_agentconfirm.finish(card, engine_agentconfirm.APPROVED)
-    return _review_json({"ok": True})
+    # 结局随回包带回：事件流断着时界面也能说清「为什么没发」
+    return _review_json({"ok": True, "outcome": card.outcome})
 
 
 # ------------------------- 布局的保存 / 读取 -------------------------------

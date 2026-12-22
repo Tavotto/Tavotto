@@ -1762,6 +1762,9 @@
     "report_journal_issue": "Ouvrir le retour sur la revue"
   },
   "confirm": {
+    "canvasChanged": "La toile a changé avant la confirmation ; rien n’a été envoyé.",
+    "previewFailed": "L’image à envoyer n’a pas pu être générée ; rien n’a été envoyé.",
+    "openCanvas": "Ouvrez d’abord la toile qui contient cette figure, puis confirmez.",
     "shareTitle": "Créer un lien de relecture pour cette figure ?",
     "updateTitle": "Mettre à jour le lien de relecture « {{title}} » avec la nouvelle version de cette figure ?",
     "titleNote": "Titre : {{title}}",
