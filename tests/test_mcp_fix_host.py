@@ -702,3 +702,15 @@ def test_without_the_failed_open_payload_a_dynamic_path_stays_unknown(project):
     fix_id = _start(project)["fix_id"]
     res = _body(_tool(fix_id, "link_data_file", LINK_ARGS))
     assert res["ok"] is False and res["code"] == "requested_unknown"
+
+
+def test_r_finish_drops_the_passed_selftest_once_the_r_is_changed(r_repair):
+    """自检通过之后又换了 R：旧结论作废，「检查通过」那句不许出现。"""
+    body, paths, _runner, _ = r_repair
+    assert _body(_tool(body["fix_id"], "run_r_selftest"))["ok"]
+    args = {"rscript": paths[1]}
+    _tool(body["fix_id"], "set_r_runtime", args)
+    assert _body(_tool(body["fix_id"], "set_r_runtime", args, confirm=True))["ok"]
+    refused = _body(_tool(body["fix_id"], "finish", {"outcome": "fixed", "summary": "R works."}))
+    assert refused["ok"] is False and "检查通过" not in json.dumps(refused, ensure_ascii=False)
+    assert "after_user" not in refused
