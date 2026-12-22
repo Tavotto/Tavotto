@@ -305,6 +305,26 @@ describe('普通界面不出现内部标识', () => {
     expect(allRows()[1].getAttribute('aria-current')).toBe('true')
   })
 
+  it('定位晚几帧把焦点放进属性页字段：详情不收起；用户按键后焦点离开才收起', async () => {
+    await seed()
+    await mount(<ProblemPanel />)
+    await openCard()
+    // 属性页字段的替身（`ProblemPanel` 单挂时没有 Inspector）
+    const field = document.createElement('input')
+    const elsewhere = document.createElement('input')
+    document.body.append(field, elsewhere)
+    await click(container.querySelector<HTMLElement>('[data-issue-row]')!)
+    await act(async () => field.focus())
+    expect(document.querySelector('[data-issue-tech]'), '程序搬焦点不收起').not.toBeNull()
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+      elsewhere.focus()
+    })
+    expect(document.querySelector('[data-issue-tech]')).toBeNull()
+    field.remove()
+    elsewhere.remove()
+  })
+
   it('悬停不改行高：尾随格只换透明度——静止是值，指到 / 聚焦时同一格换成「修复」与 ⓘ', async () => {
     await seed()
     await mount(<ProblemPanel />)

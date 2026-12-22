@@ -35,6 +35,8 @@ interface PopoverProps {
   className?: string
   /** 浮层关闭后把焦点交给谁（给了就不再回到触发器）：输入框下的模型菜单收起后，焦点回到输入框 */
   returnFocusTo?: () => HTMLElement | null
+  /** 焦点落到层外时先问调用方：`preventDefault()` = 这次不因此收起（缺省照旧收起） */
+  onFocusOutside?: (e: Event) => void
 }
 
 const PopoverCloseContext = createContext<(() => void) | null>(null)
@@ -70,6 +72,7 @@ export function Popover({
   offset,
   className,
   returnFocusTo,
+  onFocusOutside,
 }: PopoverProps) {
   // 自己也记着开合：不受控时内容才有办法让它收起（`usePopoverClose`）；受控时开合仍由调用方说了算
   const [inner, setInner] = useState(false)
@@ -104,6 +107,7 @@ export function Popover({
                   : width,
           }}
           aria-label={ariaLabel}
+          onFocusOutside={onFocusOutside}
           onOpenAutoFocus={keepFocus ? (e) => e.preventDefault() : undefined}
           onCloseAutoFocus={(e) => {
             // FocusScope 卸载后才延迟归还；此时用户可能已打开另一个浮层。

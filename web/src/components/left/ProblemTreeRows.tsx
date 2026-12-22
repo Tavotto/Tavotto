@@ -1,4 +1,4 @@
-import { useState, type FocusEvent, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type ReactElement, type ReactNode } from 'react'
 import { ROW_DIVIDER } from './ProblemGroups'
 import { TRAIL_PAD, TRAIL_W, useHot, useIssueHover } from './problemTree'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
@@ -303,6 +303,8 @@ export function IssueJournalSource({ issue }: { issue: ValidationIssue }) {
  * 画布照旧定位选中，同时在这一行旁弹出一个 popover（2026-12-21 Desk 定，取代行尾的 ⓘ 按钮）。
  * `trigger` 就是那一行的主按钮：Radix 的 `asChild` 把开合合进它的 onClick，定位那一半照跑。
  * 不把焦点搬进浮层（定位本来就会把焦点交给画布，搬了反而互相抢）；点别处 / Esc 收起，点另一行就换成那一行的。
+ * 定位还会晚几帧把焦点放进属性页字段（`issueFocus.focusField`）：打开后用户还没按键 / 点按时，
+ * 层外焦点一定是程序搬的，不收起；一旦有了输入，焦点离开照常收起。
  */
 export function TechPopover({
   issue,
@@ -315,8 +317,25 @@ export function TechPopover({
   onOpenChange: (open: boolean) => void
   trigger: ReactElement
 }) {
+  const userActed = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    userActed.current = false
+    const mark = () => {
+      userActed.current = true
+    }
+    document.addEventListener('keydown', mark, true)
+    document.addEventListener('pointerdown', mark, true)
+    return () => {
+      document.removeEventListener('keydown', mark, true)
+      document.removeEventListener('pointerdown', mark, true)
+    }
+  }, [open])
   return (
     <Popover
+      onFocusOutside={(e) => {
+        if (!userActed.current) e.preventDefault()
+      }}
       open={open}
       onOpenChange={onOpenChange}
       side="right"
