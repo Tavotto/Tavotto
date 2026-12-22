@@ -939,6 +939,12 @@ def test_a_huge_raster_is_refused_before_it_is_decoded(provider, tmp_path, monke
 
     from PIL import ImageFile
 
+    from tavotto.rendercore import raster
+
+    # 预算现在按本机内存算（`hostmemory`），随机器变：本用例要的是「头里的尺寸超预算 → 解码前就拒」这条次序，
+    # 所以把预算钉回 6400 万，与机器无关（预算怎么来的另有用例：test_rendercore_pixel_budget.py）
+    monkeypatch.setattr(raster, "SOURCE_MAX_PIXELS", 64_000_000)
+
     def chunk(tag: bytes, body: bytes) -> bytes:
         return (
             struct.pack(">I", len(body))

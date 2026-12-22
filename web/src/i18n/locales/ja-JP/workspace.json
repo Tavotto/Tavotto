@@ -46,6 +46,7 @@
     "runtimeCardTitle": "{{stem}}\n{{script}} から生成",
     "runtimeFromScript": "スクリプト {{script}} から生成",
     "runtimeNeedsRun": "スクリプトを実行するとプレビューが表示されます。",
+    "runtimeZoomNeedsRun": "スクリプトを実行するとプレビューが表示されます。",
     "runtimeNoFile": "この図はスクリプトの実行で生成されたもので、元ファイルはまだありません。エクスポートすると新しいファイルが作成されます。",
     "runtimeRunAria": "{{script}} を実行して図を検出",
     "runtimeSiblingOf": "{{name}} と同じ生成元",

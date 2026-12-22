@@ -12,6 +12,8 @@ const loadCaps = vi.hoisted(() => vi.fn())
 vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps }) } }))
 
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { t as translate } from '@/i18n'
+import { formatMonthDay, formatTime } from '@/i18n/format'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { ProLinkRow } from '../settings/ProLinkRow'
@@ -42,12 +44,12 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), headers: new Headers() })
 
 /** `usage`：`{agent_used, review_new_left}` 或 null（取不到）；`account`：账户详情或 null（取不到） */
-function mockApi(status: unknown, usage: { agent_used: number | null; review_new_left: number | null } | null, account: unknown | null = ACCOUNT) {
+function mockApi(status: unknown, usage: { agent_used: number | null; review_new_left: number | null; period?: unknown; day_reset_at?: number } | null, account: unknown | null = ACCOUNT) {
   vi.stubGlobal(
     'fetch',
     vi.fn((u: string) => {
       const path = new URL(u, 'http://x').pathname
-      if (path.endsWith('/license/usage')) return usage ? json({ agent_used: usage.agent_used }) : json({ error: 'x' }, 404)
+      if (path.endsWith('/license/usage')) return usage ? json({ agent_used: usage.agent_used, period: usage.period, day_reset_at: usage.day_reset_at }) : json({ error: 'x' }, 404)
       if (path.endsWith('/review/quota')) return usage ? json({ new_left: usage.review_new_left, update_left: null }) : json({ error: 'x' }, 404)
       if (path.endsWith('/license/account')) return account ? json(account) : json({ ok: false })
       return json(status)
@@ -170,6 +172,63 @@ describe('Pro 页', () => {
     await render()
     expect(q('[role="progressbar"]')).toBeNull()
     expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull()
+  })
+
+  it.each([
+    ['先发期内', { agent_used: 0.05, period: { kind: 'refill', at: 1_805_000_000, front_days: 90 } }, 'front'],
+    ['叠加购买，等下一笔', { agent_used: 0.05, period: { kind: 'refill', at: 1_805_000_000 } }, 'refill'],
+    ['按天补充', { agent_used: 0.42, period: { kind: 'daily' } }, 'daily'],
+    ['不再补充', { agent_used: 0.3, period: { kind: 'until', at: 1_805_000_000 } }, 'until'],
+    ['今日到上限（优先于即将用完）', { agent_used: 0.9, period: { kind: 'daily' }, day_reset_at: 1_805_000_000 }, 'dayFull'],
+    ['即将用完', { agent_used: 0.86, period: { kind: 'refill', at: 1_805_000_000 } }, 'nearEndWhen'],
+    ['老服务端没给时间', { agent_used: 0.05 }, null],
+  ] as const)('用量下面只说一句这是哪段时间的额度：%s', async (_name, usage, key) => {
+    mockApi(ACTIVE, { review_new_left: 1, ...usage })
+    await render()
+    const at = 1_805_000_000_000
+    const u = (k: string, v: Record<string, string> = {}) => translate(`pro.usage.${k}`, { ns: 'dialogs', ...v })
+    const want = {
+      front: () => u('front', { days: '90', date: formatMonthDay(at) }),
+      refill: () => u('refill', { date: formatMonthDay(at) }),
+      daily: () => u('daily'),
+      until: () => u('until', { date: formatMonthDay(at) }),
+      dayFull: () => u('dayFull', { time: formatTime(at) }),
+      nearEndWhen: () => u('nearEndWhen', { when: u('refill', { date: formatMonthDay(at) }) }),
+    }
+    const notes = [...document.querySelectorAll('[data-pro-usage="agent"] [data-pro-usage-note]')].map((e) => e.textContent)
+    expect(notes).toEqual(key ? [want[key]()] : [])
+  })
+
+  it.each([
+    ['页面一直开着：到点自己重取', async () => void (await vi.advanceTimersByTimeAsync(62_000))],
+    [
+      '睡过了恢复时刻（定时器没走）：回到窗口时重取',
+      async () => {
+        vi.setSystemTime(Date.now() + 3_600_000)
+        window.dispatchEvent(new Event('focus'))
+      },
+    ],
+  ])('今日上限到恢复时刻后撤掉那句（%s）', async (_name, pass) => {
+    vi.useFakeTimers()
+    let calls = 0
+    const reset = Math.floor(Date.now() / 1000) + 60
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/usage')) return json(++calls === 1 ? { agent_used: 0.3, day_reset_at: reset } : { agent_used: 0.3 })
+        if (path.endsWith('/review/quota')) return json({ new_left: 1, update_left: null })
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        return json(ACTIVE)
+      }),
+    )
+    await render()
+    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull()
+    await act(async () => void window.dispatchEvent(new Event('focus'))) // 没到点：不重取
+    expect(calls).toBe(1)
+    await act(pass)
+    expect(calls).toBe(2)
+    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).toBeNull()
   })
 
   it('用量请求还没回来：画占位短横、不写「暂不可用」；请求结束仍没有值才写', async () => {

@@ -22,6 +22,9 @@ Consolidation Session 1 定稿），值在 `src/index.css` 的 `@theme`，门禁
 （`data-work-panel`：画布标签 + 画布 + 属性栏）里；画布灰铺到面板边缘。左轨写短名（`rail.short.*`）。带字的按钮与分段控件是胶囊，
 次按钮灰底无边；链接是灰字；品牌蓝 #5A92E5 压深两档当 accent / sel。下面是此前的速记，与第二十五节冲突处以第二十五节为准。
 
+**2026-12-22 按钮拟物材质（宪法第五节「按钮材质」）**：primary / secondary / danger-tinted 是键帽（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`；
+都在 `index.css` 的 components 层（工具类盖得过），投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（字对渐变两端 ≥4.5:1）。
+
 **2026-10-07 token 分层与暗色主题（宪法第二十八节）**——与下文冲突处以它为准：颜色只经语义 token——界面代码（components / canvas /
 playground / mcp / embedded / onboarding、App / main）不写 hex / `rgb()` / `hsl()`、不写 `bg-white` 这类颜色类、`color-mix()` 不调 ink（`foundation.test`
 三条门禁；文档数据 / 遮罩 / 第三方品牌色按文件带个数豁免）；墨底上的字 `text-surface`；遮罩从 shadow 派生（`bg-shadow/N`、`--color-scrim`）；
@@ -67,7 +70,7 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 边框只给区域边界、选择状态与浮层；可编辑框是 `field` 底、静态无边（聚焦 accent 边）。**持久表面里只有
 「真的是一张卡」的东西有投影（`--shadow-card`：素材卡 / 诊断卡；助手的会话卡与任务行 2026-10-07 起撤了卡），浮层用 `--shadow-pop` /
 `--shadow-dialog`；改图助手输入框是浮在对话流上的玻璃（`--color-glass` + `backdrop-blur-lg` + `--shadow-composer`）**
-（宪法第二十二节，2026-09-15）；画布上的浮条用画布浮层玻璃 `glass-chrome`（2026-12-14，宪法第二十二节：玻璃上的字最浅 ink-2、错误 toast 实底、淡入淡出只做在玻璃元素自己身上）。
+（宪法第二十二节，2026-09-15）；画布上的浮条用画布浮层玻璃 `glass-chrome`（2026-12-14，宪法第二十二节：玻璃上的字最浅 ink-2、错误 toast 实底、淡入淡出只做在玻璃元素自己身上）。修改方案弹窗的对比玻璃（`changePlan/GlassCompare` + `lib/glassLens`，2026-12-22）是唯一做折射的地方：中间逐像素原样、位移不折返、窗口不切字。
 radius（2026-10-07 起，见上）：`xs` 4、`sm` 6、`md` 8（行 / 输入框 / 说明条）、`lg` 12（卡片 / 浮层外壳）、`panel` 16（对话框 / 工作面板）、`full`（带字的按钮 / 图标钮 / 分段）；
 Tailwind 自带的 xl 以上已清空。UI 字号 11-14px（`xs/sm/base/lg`）、六个 `type-*` 字体角色；
 控件高 28px、树行高 28px、图标点击区 ≥28px。交互面三档 token：`surface-hover` <

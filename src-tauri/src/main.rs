@@ -30,6 +30,8 @@ mod rescue;
 mod screen_ppi;
 mod shell_report;
 mod sidecar;
+mod update_notes;
+mod update_package;
 mod update_source_memory;
 mod window_chrome;
 mod window_fit;
@@ -2572,6 +2574,24 @@ async fn desktop_update_download(
     .await
 }
 
+/// 应用内更新·取结构化更新日志（ADR 0232 §四）：本机版本（不含）到 `target`（含）之间各版的 notes.json，
+/// 新的在前、最多 5 版。只是显示用的文字，与安装、验签无关；来源顺序与检查更新相同。失败回稳定 code，
+/// 前端静默退回显示 latest.json 的双语摘要。只许主窗口调。
+#[tauri::command]
+async fn desktop_update_notes(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    ui_lang: Option<String>,
+    target: String,
+) -> Result<update_notes::NotesBundle, app_update::Failure> {
+    only_main_window(&window).map_err(|_| app_update::Failure::code("main_window_only"))?;
+    let endpoints = app_update::endpoints(&app)?;
+    let order = app_update::detect_order(ui_lang.as_deref());
+    // 当前版本取壳自己的（与 updater 比版本用的是同一个），不信前端传的
+    let current = app.package_info().version.to_string();
+    update_notes::fetch(&endpoints, &order, &current, &target).await
+}
+
 fn main() {
     // 最先：越早装，启动早期的崩溃越有转储可收（仅 Windows 生效，见 crash_dump.rs）
     crash_dump::install();
@@ -2666,6 +2686,7 @@ fn main() {
             desktop_update_check,
             desktop_update_install,
             desktop_update_download,
+            desktop_update_notes,
             show_app_menu,
             take_previous_exit,
             take_pending_activate,
@@ -3026,6 +3047,7 @@ mod tests {
             "async fn desktop_update_check(",
             "async fn desktop_update_install(",
             "async fn desktop_update_download(",
+            "async fn desktop_update_notes(",
         ] {
             let body = body_of(main, cmd);
             assert!(body.contains("only_main_window(&window)"), "{cmd}");

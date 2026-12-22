@@ -540,7 +540,7 @@
     "data_header_row_invalid": "Esa línea no se puede usar como nombres de columna. Pruebe con otra.",
     "data_excel_unsupported": "No se admiten los archivos de Excel antiguos (.xls / .xlsb). Guarde el archivo como .xlsx o CSV en Excel.",
     "data_xlsx_invalid": "Este archivo de Excel está dañado o no es un .xlsx válido, por lo que no se puede leer.",
-    "data_xlsx_too_large": "Este archivo de Excel es demasiado grande una vez descomprimido, o tiene demasiado contenido, y no se leyó.",
+    "data_xlsx_too_large": "Este archivo de Excel supera el tamaño que este equipo puede leer. Guárdelo como CSV y vuelva a seleccionarlo.",
     "data_xlsx_unsafe": "Este archivo de Excel contiene contenido no seguro (como entidades externas) y no se leyó.",
     "data_sheet_not_found": "No se encuentra la hoja de cálculo elegida en este archivo de Excel.",
     "data_missing": "La fila {{row}}, columna {{col}}, está vacía. Rellénela o elimine la fila.",
@@ -1363,6 +1363,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Expresión científica",
+    "domainSpec": "Normas de figura",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "No se puede comprobar automáticamente",
     "basisLabel": "Comprobado según",
