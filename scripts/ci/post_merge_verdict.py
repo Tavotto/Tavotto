@@ -7,7 +7,8 @@ GitHub 的调用在 post_merge_gh.py，二分在 post_merge_bisect.py；这里�
 1. **没跑 / 被取消 / 被跳过 / 缺格 / 没列全，都不算绿。** 只有每个应有的格都 `success` 才是 green。
 2. **查不到、看不懂 = 不确定**（uncertain）：既不当作绿，也不误报红；只有看到明确的 failure /
    timed_out 才算红。
-3. **红了先在同一提交上只重跑失败的部分一次**（attempt 2）。两次都红 = red；第一次红、
+3. **红了先在同一提交上只重跑失败的部分一次**（attempt 2）。只有看到红才重跑（纯取消 / 缺格不跟人抢着
+   重跑，下一轮整套再来）；第二次尝试里拿不出「这个 job 真的又执行过」的证据就算不确定。两次都红 = red；第一次红、
    重跑后过 = flaky（偶发，单独列出、单独记账，不当作绿悄悄放过）。
 4. 所有判断只看 main 上的提交与 GitHub 的运行记录，不读 PR 的任何内容。
 
@@ -19,7 +20,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree  # 只解析本仓库自己 CI 产出的 junit，不碰外部输入
 
 #: 商定的名字：workflow 里的 plan 步骤、commit status 的 context、issue 标签。tests 与 workflow 对拍。
@@ -27,6 +28,7 @@ PLAN_JOB = "plan"
 SKIP_MARKER_STEP = "post-merge skip marker"
 STATUS_CONTEXT = "post-merge-suite"
 LABEL_RED = "post-merge:red"
+LABEL_FLAKY = "post-merge:flaky"
 STATE_MARKER = "post-merge-suite:state"
 
 FAIL_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
@@ -45,7 +47,7 @@ class Attempt:
 
 def match_jobs(manifest: dict, jobs: list[dict]) -> tuple[dict[str, list[dict]], list[dict]]:
     """把 jobs API 的 job 按清单归到各个 id 下；认不出的单独返回（不丢）。"""
-    entries = sorted(manifest["jobs"], key=lambda e: -len(e["label"]))
+    entries = sorted(manifest["jobs"], key=lambda e: -len(e.get("prefix") or e["label"]))
     by_id: dict[str, list[dict]] = {e["id"]: [] for e in entries}
     unknown: list[dict] = []
     for job in jobs:
@@ -53,8 +55,12 @@ def match_jobs(manifest: dict, jobs: list[dict]) -> tuple[dict[str, list[dict]],
         if name == PLAN_JOB:
             continue
         for entry in entries:
-            label = entry["label"]
-            if name == label or name.startswith(label + " ("):
+            label, prefix = entry["label"], entry.get("prefix")
+            if (
+                name.startswith(prefix)
+                if prefix
+                else (name == label or name.startswith(label + " ("))
+            ):
                 by_id[entry["id"]].append(job)
                 break
         else:
@@ -104,7 +110,11 @@ def classify(manifest: dict, jobs: list[dict], *, listing_complete: bool) -> Att
         conclusion = job.get("conclusion") or ""
         if conclusion == "success":
             continue
-        if conclusion in FAIL_CONCLUSIONS:
+        # 超时的 job 结论是 cancelled，真正的红藏在步骤里
+        if conclusion in FAIL_CONCLUSIONS or (
+            conclusion == "cancelled"
+            and any(st.get("conclusion") == "failure" for st in job.get("steps") or [])
+        ):
             failed.append(job["name"])
         else:
             not_green.append((job["name"], conclusion))
@@ -146,6 +156,15 @@ class Verdict:
         return asdict(self)
 
 
+def _ran_again(job: dict | None, rerun_started_at: str) -> bool:
+    """第二次尝试的列表里可能带着沿用的旧记录：开始时间不早于重跑开始，才算真的又执行过。"""
+    return (
+        bool(job)
+        and bool(job.get("conclusion"))
+        and (job.get("started_at") or "") >= rerun_started_at
+    )
+
+
 def _names(attempt: Attempt) -> set[str]:
     return set(attempt.failed) | {n for n, _ in attempt.not_green}
 
@@ -157,6 +176,7 @@ def judge(
     *,
     first_complete: bool,
     second_complete: bool = True,
+    rerun_started_at: str = "",
 ) -> Verdict:
     """第一次尝试 + （若已重跑）第二次尝试 → 裁决。`retry` = 该去重跑失败的部分（只此一次）。"""
     first = classify(manifest, first_jobs, listing_complete=first_complete)
@@ -165,7 +185,7 @@ def judge(
     if first.state == "green":
         return Verdict("green", 1)
     if second_jobs is None:
-        if _names(first):
+        if first.failed:
             return Verdict(
                 "retry",
                 1,
@@ -173,16 +193,22 @@ def judge(
                 not_green=[f"{n}（{c or '无结论'}）" for n, c in first.not_green],
                 problems=[*first.missing, *first.problems],
             )
-        # 没有任何红 / 未完成的 job 可重跑（缺格、认不出、没列全）：重跑也修不了，如实报不确定
+        # 没有红的（取消 / 缺格 / 认不出 / 没列全）：不重跑，如实报不确定，下一轮整套再来
         return Verdict(
-            "uncertain", 1, problems=[*first.missing, *first.problems] or ["原因不明"]
+            "uncertain",
+            1,
+            not_green=[f"{n}（{c or '无结论'}）" for n, c in first.not_green],
+            problems=[*first.missing, *first.problems] or ["有 job 没有结论"],
         )
-    merged = classify(
-        manifest,
-        merge_attempts(first_jobs, second_jobs),
-        listing_complete=first_complete and second_complete,
-    )
-    flaky = sorted(_names(first) - _names(merged))
+    # 红过的 job 必须真的又执行过；没执行的按「没结论」算。因依赖红而两次都 skipped 的不在此列。
+    again = {j["name"]: j for j in second_jobs}
+    combined = merge_attempts(first_jobs, second_jobs)
+    unproven = {n for n in first.failed if not _ran_again(again.get(n), rerun_started_at)}
+    combined = [
+        {**j, "conclusion": None, "steps": []} if j["name"] in unproven else j for j in combined
+    ]
+    merged = classify(manifest, combined, listing_complete=first_complete and second_complete)
+    flaky = sorted(set(first.failed) - _names(merged))
     if merged.state == "green":
         return Verdict("flaky" if flaky else "green", 2, flaky=flaky)
     if merged.state == "red":
@@ -199,7 +225,12 @@ def judge(
         2,
         flaky=flaky,
         not_green=[f"{n}（{c or '无结论'}）" for n, c in merged.not_green],
-        problems=[*merged.missing, *merged.problems] or ["重跑后仍有 job 没有结论"],
+        problems=[
+            *(f"重跑没有真正执行：{n}" for n in sorted(unproven)),
+            *merged.missing,
+            *merged.problems,
+        ]
+        or ["重跑后仍有 job 没有结论"],
     )
 
 
@@ -242,18 +273,72 @@ def needs_judging(run: dict, tag: StatusTag | None) -> bool:
     """已完成的一轮 run 是否还没被判过（或判的是它更早的一次尝试）。"""
     if run.get("status") != "completed":
         return False
-    if tag is None or tag.run_id != run["id"]:
+    if tag is None or tag.run_id < run["id"]:
         return True
+    if tag.run_id > run["id"]:
+        return False  # 同一提交上更新的一轮已经判过
     if tag.attempt < run.get("run_attempt", 1):
         return True
     # 上一轮判了 retry、重跑请求却没发出去（API 抖动）：这一轮仍停在原尝试上，再判一次 = 再请求一次重跑
     return tag.kind == "retry"
 
 
+# ── 同伴 workflow（native-ggplot：macOS 的真 R，合入后与每晚跑）────────────
+
+#: 它的结果也进「主线是否全绿」。
+COMPANIONS = ("native-ggplot.yml",)
+#: 覆盖被测提交的最近一次结论最多多旧（它至少每晚跑一次）。
+COMPANION_MAX_AGE = timedelta(hours=36)
+
+
+def companion_verdict(runs: list[dict], sha: str, now: datetime) -> tuple[str, dict | None]:
+    """runs：main 上的同伴运行，新到旧，**只含 head_sha 是 sha 或其祖先的**。
+    返回 (green | red | rerun | pending | unknown, 依据的那一轮)。"""
+    for run in runs:
+        if run.get("status") != "completed":
+            if run.get("head_sha") == sha:
+                return "pending", run
+            continue
+        conclusion = run.get("conclusion")
+        if conclusion not in FAIL_CONCLUSIONS and conclusion != "success":
+            continue  # cancelled / skipped：没有结论，往前找
+        finished = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+        if now - finished > COMPANION_MAX_AGE:
+            return "unknown", run
+        if conclusion == "success":
+            return "green", run
+        return ("red" if run.get("run_attempt", 1) >= 2 else "rerun"), run
+    return "unknown", None
+
+
+def combine(verdict: Verdict, companions: list[tuple[str, str]]) -> Verdict:
+    """本套裁决 + 同伴结论 [(名字, companion_verdict 的状态)]。任何一个红就是红；
+    还没出结论记 retry（下一轮再判）；查不到记 uncertain。"""
+    if verdict.kind not in ("green", "flaky"):
+        return verdict
+    red = [n for n, s in companions if s == "red"]
+    if red:
+        return Verdict("red", verdict.attempt, failed=red, flaky=verdict.flaky)
+    waiting = [n for n, s in companions if s in ("rerun", "pending")]
+    if waiting:
+        return Verdict(
+            "retry", verdict.attempt, flaky=verdict.flaky, problems=[f"等 {n}" for n in waiting]
+        )
+    unknown = [n for n, s in companions if s != "green"]
+    if unknown:
+        return Verdict(
+            "uncertain",
+            verdict.attempt,
+            flaky=verdict.flaky,
+            problems=[f"{n} 没有覆盖这个提交的结论" for n in unknown],
+        )
+    return verdict
+
+
 # ── plan：要不要跑这一轮 ────────────────────────────────────────────────
 
-#: 同时在跑的合并组达到这个数就让路：一个合并组占 11–12 台 macOS，4 组 ≈ 44–48，已逼近并发上限 50。
-BUSY_MERGE_GROUPS = 4
+#: 同时在跑的合并组达到这个数就让路：macOS 上限 60，一个合并组占 11–12 台，5 组 ≈ 55–60。
+BUSY_MERGE_GROUPS = 5
 #: 让路最多让到上一次结论之后多久；再久就不让（否则队列常年忙时保险永远不跑）。
 MAX_STALE_HOURS = 6.0
 
@@ -361,7 +446,14 @@ def find_last_green(history: list[dict], before_sha: str) -> str | None:
 
 
 def encode_state(state: dict) -> str:
-    return f"<!-- {STATE_MARKER} {json.dumps(state, ensure_ascii=False, sort_keys=True)} -->"
+    # 用例 id 可能含 `-->`：`>` 一律转义，状态块不会被提前截断
+    body = json.dumps(state, ensure_ascii=False, sort_keys=True).replace(">", "\\u003e")
+    return f"<!-- {STATE_MARKER} {body} -->"
+
+
+def defuse(text: str) -> str:
+    """提交标题进 issue 前打断 `@名字`，不替别人发通知。"""
+    return text.replace("@", "@\u200b")
 
 
 def decode_state(body: str | None) -> dict | None:
@@ -381,7 +473,9 @@ def suggested_commands(sus: list[dict], repo: str = "Tavotto/Tavotto") -> list[s
     return [f"gh pr revert {n} --repo {repo}" for n in reversed(prs)]
 
 
-def render_issue(state: dict, sus: list[dict], verdict: Verdict, run_url: str, repo: str) -> tuple[str, str]:
+def render_issue(
+    state: dict, sus: list[dict], verdict: Verdict, run_url: str, repo: str
+) -> tuple[str, str]:
     """(标题, 正文)。正文末尾带机器可读的状态块，下一轮据此更新而不是重开。"""
     first_failed = (state.get("failed") or ["?"])[0]
     title = f"[post-merge] main 合入后全套检查红：{first_failed}"
@@ -401,11 +495,15 @@ def render_issue(state: dict, sus: list[dict], verdict: Verdict, run_url: str, r
     if len(cases) > 60:
         lines.append(f"- …另有 {len(cases) - 60} 条，见运行产物")
     if verdict.flaky:
-        lines += ["", "### 同一轮里偶发的（重跑后过了，另记账）", *[f"- {n}" for n in verdict.flaky]]
+        lines += [
+            "",
+            "### 同一轮里偶发的（重跑后过了，另记账）",
+            *[f"- {n}" for n in verdict.flaky],
+        ]
     lines += ["", f"### 期间合入的 PR（{len(sus)} 个提交，旧到新）"]
     for s in sus[:80]:
         pr = f"#{s['pr']}" if s.get("pr") else "（无 PR 号）"
-        lines.append(f"- {pr} `{s['sha'][:10]}` {s['subject']}")
+        lines.append(f"- {pr} `{s['sha'][:10]}` {defuse(s['subject'])}")
     if len(sus) > 80:
         lines.append(f"- …另有 {len(sus) - 80} 个")
     bisect = state.get("bisect")
@@ -447,7 +545,9 @@ def signal_from(open_red_issues: list[dict] | None, head_tag: StatusTag | None) 
         issue = max(open_red_issues, key=lambda i: i["number"])
         state = decode_state(issue.get("body"))
         if state is None or state.get("status") != "red":
-            return Signal("pause", "有 open 的 post-merge:red issue，但读不出状态块", issue=issue["number"])
+            return Signal(
+                "pause", "有 open 的 post-merge:red issue，但读不出状态块", issue=issue["number"]
+            )
         return Signal(
             "pause",
             "main 合入后全套检查已确认红",
@@ -492,7 +592,9 @@ def release_check(
     if ok:
         return True, lines
     if mode == "observe":
-        lines.append("observe 模式：只提示不拦。要补验：在 Actions 里手动运行 Post-merge suite（force=true），等它变绿再发。")
+        lines.append(
+            "observe 模式：只提示不拦。要补验：在 Actions 里手动运行 Post-merge suite（force=true），等它变绿再发。"
+        )
         return True, lines
     lines.append("enforce 模式：不放行。先让 Post-merge suite 在这个提交上跑出全绿。")
     return False, lines

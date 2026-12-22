@@ -19,9 +19,9 @@ name: Post-merge suite
 
 on:
   schedule:
-    # 每两小时一次（第 17 分钟，避开整点的排队高峰）。一轮占 8 个 macOS 后端片 + 4 个 macOS 其他腿，
-    # 与一个合并组占用的 11 台同量级；间隔与让路规则的算法见 docs/rules/ci/post-merge-suite.md。
-    - cron: "17 */2 * * *"
+    # 每 3 小时一次（第 17 分钟，避开整点排队高峰）。一轮约 2 小时、同时最多 5 台 macOS；
+    # 算法见 docs/rules/ci/post-merge-suite.md。
+    - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -52,7 +52,7 @@ jobs:
       run: ${{ steps.plan.outputs.run || steps.off_main.outputs.run }}
       reason: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
       sha: ${{ steps.plan.outputs.sha }}
-      base_sha: ${{ steps.plan.outputs.base_sha }}
+      base_sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

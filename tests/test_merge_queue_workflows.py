@@ -2532,6 +2532,8 @@ class TestBuildReuseAndCaches:
         "native-ggplot.yml",
         "nightly.yml",
         "performance-agent.yml",
+        # ci.yml 那些 job 的生成镜像，缓存步骤逐字相同（tests/test_post_merge_suite.py 对拍）
+        "post-merge-suite.yml",
         "private-python-targets.yml",
         "release.yml",
     }

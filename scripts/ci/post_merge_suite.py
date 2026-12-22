@@ -6,9 +6,14 @@
 触发点去改它。这里把 15 个 job 的**块原文**（步骤、矩阵、超时、权限）原样搬进
 `.github/workflows/post-merge-suite.yml`，只做下面这些**有名字的**改写，别的一个字不动：
 
+* 整行注释删掉（`run: |` 这类块标量里的原样保留）——ci.yml 只改注释时不必重新生成；
 * `if:` 换成「plan 说要跑」；`needs:` 去掉 `docs-scope`、加上 `plan`；
+* `backend-platforms` 按系统拆成两个 job：macOS 那个排在其他 macOS 腿之后、`max-parallel` 限到
+  `MACOS_BACKEND_PARALLEL`，整套同时占用的 macOS 不超过 `MACOS_BUDGET` 台（合并队列要用剩下的）；
+* `upload-artifact` 一律 `overwrite: true`——「只重跑失败的部分」时同一个 run 里名字已被第一次尝试占用；
 * `actions/*@vN` 这类浮动标签换成提交 SHA（顶部 `ACTION_PINS`，值取自本仓库其他 workflow 已在用的 SHA）；
-* `frontend` 的「功能登记表条目不许消失」那一步，base 取 plan 算出的基线提交、标签取 `null`（没有 PR 标签）；
+* `frontend` 的「功能登记表条目不许消失」那一步，base 取被测提交自己、标签取 `null`：它是 PR diff 的门禁，
+  合入后没有 diff 可判（带 `feature:removal` 标签合法下线的条目不该在这里变红）；
 * 删掉 merge_group 的「快速失败」步骤与它独占的 `actions: write`——这里的任何一片红了都要让其余片跑完。
 
 生成物与 `ci.yml` 漂开就是红：`tests/test_post_merge_suite.py` 重新生成一遍逐字比对，
@@ -61,6 +66,13 @@ SELECTED = (
     "posix-e2e",
 )
 
+#: 整套同时占用的 macOS 上限，与其中后端分片能占几台。
+MACOS_BUDGET = 5
+MACOS_BACKEND_PARALLEL = 5
+MACOS_BACKEND_ID = "backend-platforms-macos"
+#: macOS 后端排在这些 macOS 腿之后（它们一轮只跑一次、合计 4 台）。
+MACOS_OTHER_JOBS = ("desktop-shell", "package", "macos-app-smoke")
+
 #: 不进镜像的 ci.yml job，各写一句为什么。`test_every_ci_job_is_mirrored_or_excused` 要求
 #: SELECTED ∪ EXCUSED == ci.yml 的全部 job：新增一个 job，必须当场表态镜像还是豁免。
 EXCUSED = {
@@ -77,8 +89,8 @@ EXCUSED = {
     "cache-seed": "push main 的缓存种子，非门禁",
 }
 
-#: 浮动标签 → 提交 SHA。值逐个取自本仓库其他 workflow（release.yml、native-ggplot-rerun.yml 等）
-#: 已在用的同一标签，`test_action_pins_match_repo` 逐条核对；换 SHA 只改这里，再重新生成。
+#: 浮动标签 → 提交 SHA。取本仓库其他 workflow 已在用的同一 SHA（`test_actions_are_pinned_…` 核对）；
+#: 只有 actions/cache 仓库里没有钉过的先例，取的是 v5 标签当时指向的提交（v5.1.0，2026-12-22 用 API 核过）。
 ACTION_PINS = {
     "actions/checkout@v5": "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
     "actions/setup-python@v6": "ece7cb06caefa5fff74198d8649806c4678c61a1",
@@ -93,6 +105,10 @@ ACTION_PINS = {
 
 #: 条件：plan 决定要跑，并且是 main 上的那份 workflow（手动派发到别的分支一律不跑）。
 IF_EXPR = "${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}"
+#: macOS 后端另带 `!cancelled()`：前面那几条 macOS 腿红了，它照样要跑。
+IF_AFTER = (
+    "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}"
+)
 
 _JOB_HEADER = re.compile(r"^  ([a-z][a-z0-9-]*):\s*$")
 
@@ -112,9 +128,7 @@ def split_jobs(ci_text: str) -> dict[str, list[str]]:
     except ValueError:
         raise MirrorError("ci.yml 里没有顶格的 `jobs:`") from None
     heads = [
-        (i, m.group(1))
-        for i in range(start + 1, len(lines))
-        if (m := _JOB_HEADER.match(lines[i]))
+        (i, m.group(1)) for i in range(start + 1, len(lines)) if (m := _JOB_HEADER.match(lines[i]))
     ]
     if not heads:
         raise MirrorError("`jobs:` 下一个 job 都没切出来")
@@ -133,6 +147,85 @@ def job_ids(ci_text: str) -> list[str]:
 
 
 # ── 改写 ────────────────────────────────────────────────────────────────
+
+
+_BLOCK_SCALAR = re.compile(r"^\s*(?:- )?(?:[\w.-]+:)?\s*[|>][+-]?\s*(?:#.*)?$")
+
+
+def _strip_comments(job: str, block: list[str]) -> list[str]:
+    """删掉整行注释与连续空行；块标量（`run: |`、`if: >-`）里的行一个不动。"""
+    out: list[str] = []
+    inside: int | None = None
+    for line in block:
+        indent = len(line) - len(line.lstrip(" "))
+        if inside is not None:
+            if not line.strip() or indent > inside:
+                out.append(line)
+                continue
+            inside = None
+        if line.lstrip().startswith("#"):
+            continue
+        if not line.strip() and (not out or not out[-1].strip()):
+            continue
+        out.append(line)
+        if _BLOCK_SCALAR.match(line):
+            inside = indent + (2 if line.lstrip().startswith("- ") else 0)
+    while out and not out[-1].strip():
+        out.pop()
+    return out
+
+
+def _overwrite_uploads(job: str, block: list[str]) -> list[str]:
+    out: list[str] = []
+    pending = False
+    for line in block:
+        if pending and re.match(r"^      - ", line):
+            raise MirrorError(f"{job}: upload-artifact 步骤没有 `with:`")
+        if "uses: actions/upload-artifact@" in line:
+            pending = True
+        out.append(line)
+        if pending and line == "        with:":
+            out.append("          overwrite: true")
+            pending = False
+    if pending:
+        raise MirrorError(f"{job}: upload-artifact 步骤没有 `with:`")
+    return out
+
+
+def _set_matrix(job: str, block: list[str], os_name: str, shards: list[int]) -> list[str]:
+    start = block.index("      matrix:")
+    end = start + 1
+    while end < len(block) and (not block[end].strip() or block[end].startswith("        ")):
+        end += 1
+    matrix = [
+        "      matrix:",
+        f"        os: [{os_name}]",
+        f"        shard: [{', '.join(map(str, shards))}]",
+    ]
+    return block[:start] + matrix + block[end:]
+
+
+def _split_platforms(block: list[str]) -> dict[str, list[str]]:
+    """`backend-platforms` → Windows（原 id）与 macOS（限流）两个 job；片号从原矩阵算出来。"""
+    job = "backend-platforms"
+    shards: dict[str, list[int]] = {}
+    for cell in matrix_cells(block):
+        shards.setdefault(cell["os"], []).append(int(cell["shard"]))
+    if set(shards) != {"macos-latest", "windows-latest"}:
+        raise MirrorError(f"{job}: 系统集合变了：{sorted(shards)}——按系统拆分要跟着改")
+    for os_name, got in shards.items():
+        if sorted(got) != list(range(1, len(got) + 1)):
+            raise MirrorError(f"{job}: {os_name} 的片号不是 1..N：{got}")
+    windows = _set_matrix(job, block, "windows-latest", sorted(shards["windows-latest"]))
+    mac = _set_matrix(job, block, "macos-latest", sorted(shards["macos-latest"]))
+    mac[mac.index(f"  {job}:")] = f"  {MACOS_BACKEND_ID}:"
+    mac.insert(mac.index("      matrix:"), f"      max-parallel: {MACOS_BACKEND_PARALLEL}")
+    at = mac.index(f"    if: {IF_EXPR}")
+    mac[at] = f"    if: {IF_AFTER}"
+    needs = next(i for i, ln in enumerate(mac) if ln.startswith("    needs: ["))
+    deps = mac[needs].removeprefix("    needs: [").removesuffix("]").split(", ")
+    mac[needs] = f"    needs: [{', '.join(deps + list(MACOS_OTHER_JOBS))}]"
+    return {job: windows, MACOS_BACKEND_ID: mac}
 
 
 def _replace_if_and_needs(job: str, block: list[str]) -> list[str]:
@@ -201,23 +294,18 @@ def _drop_quick_fail(job: str, block: list[str]) -> list[str]:
     dropped = False
     while i < len(block):
         line = block[i]
-        if re.match(r"^      - name: merge_group 快速失败", line):
+        if line.startswith("      - name: merge_group 快速失败"):
             dropped = True
             i += 1
-            while i < len(block) and not re.match(r"^      - ", block[i]) and (
-                block[i].startswith("        ") or not block[i].strip()
-            ):
+            while i < len(block) and (block[i].startswith("        ") or not block[i].strip()):
                 i += 1
-            # 紧邻其上的注释（说明这一步的）一并去掉
-            while out and out[-1].startswith("      #"):
-                out.pop()
             continue
         out.append(line)
         i += 1
     if dropped:
         out = [ln for ln in out if ln.rstrip() != "      actions: write"]
-        # 去掉 `actions: write` 与它的注释后，若只剩 `permissions:\n contents: read`，保持原样即可
-        out = [ln for ln in out if not ln.startswith("    # 快速失败步骤取消本 run 要 actions: write")]
+    while out and not out[-1].strip():
+        out.pop()
     return out
 
 
@@ -242,20 +330,28 @@ def _frontend_base(job: str, block: list[str]) -> list[str]:
 
 
 def mirror_job(job: str, block: list[str]) -> list[str]:
+    block = _strip_comments(job, block)
     block = _replace_if_and_needs(job, block)
     block = _pin_actions(job, block)
     block = _drop_anchor(job, block)
     block = _drop_quick_fail(job, block)
     block = _frontend_base(job, block)
-    return [f"  # ↓ 镜像自 ci.yml 的 `{job}`（生成，勿手改）"] + block
+    return _overwrite_uploads(job, block)
+
+
+def mirror(ci_blocks: dict[str, list[str]]) -> dict[str, list[str]]:
+    """镜像后的全部 job（含拆分）。"""
+    out: dict[str, list[str]] = {}
+    for job in SELECTED:
+        block = mirror_job(job, ci_blocks[job])
+        out.update(_split_platforms(block) if job == "backend-platforms" else {job: block})
+    return out
 
 
 #: 镜像里仍留着的事件字段引用——逐个说明为什么无害；多出一个就红，逼人看一眼。
 ALLOWED_EVENT_REFS = {
     # 协议模型报告里记 PR head；这里没有 PR，为空即可（`or None`）。
     "github.event.pull_request.head.sha": {"invariants"},
-    # matrix.exclude 里「按事件去掉 macOS」那一行：这里事件是 schedule / workflow_dispatch，展开成 'none'，什么都不去掉。
-    "github.event_name == 'pull_request' && 'macos-latest' || 'none'": {"backend-platforms"},
     # 插件候选清单里的审计字段 event=<事件名>，如实写 schedule / workflow_dispatch。
     "EVENT: ${{ github.event_name }}": {"frontend"},
 }
@@ -361,10 +457,9 @@ def job_label(job: str, block: list[str]) -> str:
     return name.split("${{", 1)[0].rstrip().rstrip("(").rstrip()
 
 
-def expected_manifest(ci_blocks: dict[str, list[str]]) -> dict:
+def expected_manifest(mirrored: dict[str, list[str]]) -> dict:
     jobs = []
-    for job in SELECTED:
-        block = ci_blocks[job]
+    for job, block in mirrored.items():
         cells = matrix_cells(block)
         runs_on = _job_field(block, "runs-on") or ""
         macos = 0
@@ -372,15 +467,16 @@ def expected_manifest(ci_blocks: dict[str, list[str]]) -> dict:
             target = cell.get("os") if "matrix.os" in runs_on else runs_on
             if target and "macos" in target:
                 macos += 1
-        jobs.append(
-            {
-                "id": job,
-                "label": job_label(job, block),
-                "cells": len(cells),
-                "macos_cells": macos,
-                "timeout_minutes": _job_field(block, "timeout-minutes"),
-            }
-        )
+        entry = {
+            "id": job,
+            "label": job_label(job, block),
+            "cells": len(cells),
+            "macos_cells": macos,
+        }
+        if job in ("backend-platforms", MACOS_BACKEND_ID):
+            # 两个 job 显示名同前缀，靠系统名区分
+            entry["prefix"] = f"backend-platforms ({cells[0]['os']},"
+        jobs.append(entry)
     return {
         "_doc": "由 scripts/ci/post_merge_suite.py 生成，勿手改；判定器据此认「缺格 / 没跑」。",
         "jobs": jobs,
@@ -398,13 +494,12 @@ def render(ci_text: str, head_text: str) -> tuple[str, str]:
     missing = [j for j in SELECTED if j not in blocks]
     if missing:
         raise MirrorError(f"ci.yml 里已经没有这些 job：{missing}")
-    mirrored = {job: mirror_job(job, blocks[job]) for job in SELECTED}
-    parts = ["\n".join(mirrored[job]) for job in SELECTED]
-    body = "\n\n".join(parts)
+    mirrored = mirror(blocks)
+    body = "\n\n".join("\n".join(block) for block in mirrored.values())
     workflow = head_text.replace(MARKER, body, 1)
     if not workflow.endswith("\n"):
         workflow += "\n"
-    manifest = json.dumps(expected_manifest(blocks), ensure_ascii=False, indent=2) + "\n"
+    manifest = json.dumps(expected_manifest(mirrored), ensure_ascii=False, indent=2) + "\n"
     return workflow, manifest
 
 
@@ -428,7 +523,10 @@ def main(argv: list[str] | None = None) -> int:
         if not p.is_file() or p.read_text(encoding="utf-8") != want
     ]
     if stale:
-        print(f"与 ci.yml 不一致：{stale}。运行 python scripts/ci/post_merge_suite.py --write", file=sys.stderr)
+        print(
+            f"与 ci.yml 不一致：{stale}。运行 python scripts/ci/post_merge_suite.py --write",
+            file=sys.stderr,
+        )
         return 1
     print("镜像与 ci.yml 一致")
     return 0

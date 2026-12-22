@@ -19,9 +19,9 @@ name: Post-merge suite
 
 on:
   schedule:
-    # 每两小时一次（第 17 分钟，避开整点的排队高峰）。一轮占 8 个 macOS 后端片 + 4 个 macOS 其他腿，
-    # 与一个合并组占用的 11 台同量级；间隔与让路规则的算法见 docs/rules/ci/post-merge-suite.md。
-    - cron: "17 */2 * * *"
+    # 每 3 小时一次（第 17 分钟，避开整点排队高峰）。一轮约 2 小时、同时最多 5 台 macOS；
+    # 算法见 docs/rules/ci/post-merge-suite.md。
+    - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -52,7 +52,7 @@ jobs:
       run: ${{ steps.plan.outputs.run || steps.off_main.outputs.run }}
       reason: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
       sha: ${{ steps.plan.outputs.sha }}
-      base_sha: ${{ steps.plan.outputs.base_sha }}
+      base_sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -79,14 +79,8 @@ jobs:
           REASON: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
         run: echo "post-merge suite skipped：$REASON"
 
-  # ↓ 镜像自 ci.yml 的 `python-lint`（生成，勿手改）
   python-lint:
-    # job id 保持 `python-lint` 不变——Gate 的 needs / --required 闭集认的是它，
-    # 改 id 等于同时动三处。显示名跟着职责走：这一格现在同时管 lint 与格式。
     name: Python quality (Ruff)
-    # 与其它快线一致：PR 与 merge_group 都跑（PR 先绿才能进队列，队列的组合
-    # 提交还要再验一遍——组合出来的树没有任何单个 PR 检查过）。push main 不跑，
-    # 那棵树就是 merge_group 上刚验过的。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
     runs-on: ubuntu-24.04
@@ -96,13 +90,6 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      # 版本**从 pyproject 的 dev extra 里读**，不在这里抄一份字面量。
-      # 本地与 CI 跑的 ruff 版本一旦漂开，「本地绿、CI 红」就会变成常态，
-      # 而那是让人不再信任 lint 门禁最快的方式。恰好一条约束，多了少了都当场抛
-      # ——安静地取到 None 再 `pip install ` 会装上最新版，正好是要防的事。
-      #
-      # 刻意**不装本项目**（`pip install -e .` 会拖进 flask + RenderCore 的闭包）：
-      # ruff 是纯静态分析，一个 import 都不需要执行。
       - name: 安装 Ruff（版本取自 pyproject 的 dev extra，单一出处）
         env:
           PIP_DEFAULT_TIMEOUT: "30"
@@ -121,33 +108,12 @@ jobs:
           echo "ruff spec（来自 pyproject）：$SPEC"
           python -m pip install "$SPEC"
           ruff --version
-      # `--output-format github` 让每条诊断变成 PR「Files changed」里那一行上的
-      # 行内批注——从红灯到定位是一次点击，而不是翻日志找行号。
-      # 规则集与豁免全在 pyproject 的 [tool.ruff]，这里**不加任何 --select /
-      # --ignore**：命令行上再写一份，本地跑的就不是 CI 跑的那一套了。
       - name: Ruff check
         run: ruff check --output-format github .
-      # **同一个 job、同一份 ruff、同一次 runner setup**——不新开 GitHub job，
-      # 也就不会多出第四个 required context，Gate 结构一个字不动。
-      #
-      # 分成两步而不是 `ruff check . && ruff format --check .`：合成一条时先失败
-      # 的那个会掩盖后一个，开发者修完格式重新 push 才发现还有 lint 错，一次
-      # CI 往返只换回一半信息。`if: always()` 让两条都出结论。
-      #
-      # **只 --check，不写回**：门禁替你把红的改绿了，就不再是门禁。
       - name: Ruff format --check
         if: always()
         run: ruff format --check .
 
-      # `.git-blame-ignore-revs` 里写错的 SHA **不会喊疼**：git 对一个不存在的
-      # 全长 SHA 静默放过（exit 0，什么都不跳过）。pytest 里那条存在性判据在 CI
-      # 的浅克隆上只能 skip——`actions/checkout` 默认 `fetch-depth: 1`，历史对象
-      # 根本没下载——也就是说**它在 CI 里从没执行过**，一个不存在的 40 位 SHA
-      # 能通过全部门禁，正是它声称要防的那种静默失效。（Codex 在 #176 上指出的
-      # 就是这个洞：判据把自己的盲点写在了明处，但写在明处不等于补上了。）
-      #
-      # 这一步用**定向 fetch** 补上，不必把整个 checkout 换成 fetch-depth: 0：
-      # GitHub 允许按 SHA fetch，实测存在返回 0、不存在返回 128。代价约一秒。
       - name: 校验 .git-blame-ignore-revs 里的每个 SHA 真的存在
         if: always()
         run: |
@@ -173,26 +139,16 @@ jobs:
           fi
           echo "校验通过：$n 条"
 
-  # ↓ 镜像自 ci.yml 的 `invariants`（生成，勿手改）
   invariants:
-    # 快线只在 PR 与 merge_group 上跑：push main 的树就是 merge_group 上
-    # 刚验过的那棵，main 侧只留 main-landing-audit 与非门禁的 cache-seed
-    # （见文件抬头的分工表）。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
     runs-on: ubuntu-24.04
-    # 30 而不是 20：语料加了三张 3D 图（ADR 0135）后「结构性不变式」一步在 ubuntu
-    # runner 上 12–19 分钟，20 分钟的整 job 上限会把后面的 U01 harness 砍成 cancelled
-    # （#1159 合并组）。超时只防挂死，不是速度预算。
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      # 科学栈按锁文件钉版本：不变式里有几条是**按实测写死的例外**
-      # （`honours_stroke_style` 的网格表），版本一换实测结论可能就变了，
-      # 而那正是我们想被告知的事——用的必须是用户拿到的那一套。
       - name: 安装依赖（科学栈按锁文件钉版本）
         env:
           PIP_DEFAULT_TIMEOUT: "30"
@@ -204,10 +160,6 @@ jobs:
           # shellcheck disable=SC2046
           pip install $(python scripts/ci/runtime_pins.py)
           python -c "import matplotlib;print('matplotlib', matplotlib.__version__)"
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -218,13 +170,6 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
-      # 2026-11-25 起按图分三组、同机三个进程并行（#2205 在这一步串行 25.5 分钟后撞 30 分钟上限；
-      # 96% 在 test_invariants_engine.py、按图参数化，按文件分片拆不开）。组 = 图，见
-      # tests/support/invariant_figures.py INVARIANT_GROUPS；不按图参数化的用例带 invariant_rest，只在 c 组跑，
-      # 其余五个轻文件也只在 c 组。合起来 == 原来串行的全集由 tests/test_invariant_groups.py 静态钉。
-      # `-m` 会覆盖 pytest.ini 的 addopts，所以 a / b 写全 "not slow and not invariant_rest"。
-      # 每组各自 --basetemp、不写 .pytest_cache；三个退出码逐个进控制流，日志按组顺序整段打出。
-      # 中文旁的变量一律写 ${x}：非 UTF-8 locale 下 bash 会把紧跟的全角字节当成变量名（本机实测 `rc�: unbound variable`）。
       - name: 结构性不变式
         run: |
           set -uo pipefail
@@ -254,17 +199,9 @@ jobs:
             [ "$rc" -eq 0 ] || echo "::error::不变式 ${g} 组失败（rc=${rc}），日志在上面的 ${g} 组里"
           done
           exit "$fail"
-      # 探针自己也要能单独跑起来——它是排兼容缺口时第一个被拿起来的东西
       - name: 不变式探针（人看的那份）
         if: always()
         run: python tests/support/engine_invariant_probe.py --pretty
-      # 统一实施包 U01（ADR 0053 §五）：首开 / 输出 harness 的最小落点。**先**按台账生成
-      # 本次的预期实例集合（绑定 GITHUB_SHA / 平台 / 应用 Python / runtime 锁 / fixture），
-      # **再**跑 enforced 的用例（经真实 `python -m tavotto` + 会话认证，结果记录写进
-      # TAVOTTO_FOUNDATION_RESULTS），**最后**校验「预期集合 == 已提交有效结果集合」。
-      # 三步的顺序是判据的一部分：预期集合在执行前产生，用例 skip 了结果目录就是空的，
-      # 校验步据此红——skip 不是绿；空集合不是通过。校验步 `if: always()` 只为了红时
-      # 也留下报告；它自己的退出码就是结论，不靠上一步。
       - name: 首开 / 输出 harness（U01：预期实例集合 → enforced 用例经真实 HTTP 入口）
         env:
           TAVOTTO_FOUNDATION_RESULTS: ${{ runner.temp }}/foundation/results
@@ -294,10 +231,10 @@ jobs:
             --report-dir "$RUNNER_TEMP/foundation/report"
       - name: 首开 / 输出 harness 证据（JSON + JUnit + 摘要，只作证据不作判定输入）
         if: always()
-        # 证据上传只作数据、不作判定输入：上传失败（如 artifact 服务 ETIMEDOUT）不得把 job 打红、把整组踢出队列。
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: foundation-harness-pr-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/foundation/expected.json
@@ -306,11 +243,9 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
       - name: 校验启动、渲染与保存协议的有限状态模型
         id: protocol-models
         env:
-          # GITHUB_SHA identifies the tested merge. Keep the PR branch separately.
           PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         timeout-minutes: 8
         shell: bash
@@ -327,44 +262,20 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/tavotto-models/
           retention-days: 7
           if-no-files-found: warn
 
-  # ↓ 镜像自 ci.yml 的 `backend-fast`（生成，勿手改）
   backend-fast:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
     strategy:
       fail-fast: false
-      # 写成轴（GitHub 对 `include` 里的条目不做笛卡尔积，所以 shard 不能塞进 include）。
-      # os 固定 ubuntu-24.04，写在 runs-on 上，不再是 matrix 的一维。
       matrix:
         python: ["3.10", "3.13", "3.14"]
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    # 分片后每片实测 10–20 分钟（合入后三个真实合并组 35061049078 / 35069266028 /
-    # 35073686963 的 18 片：610–1201s）；分片前整档中位 29–35 分钟、max 36。
-    # 2026-09-25 用例增长后分片 1 在 hosted runner 上实测 35–40 分钟，两个合并组
-    # （#583 run 36158133514、#620 run 36163120395）撞上 40 分钟被取消、整组被踢出队列
-    # ——上限抬到 60 止血；按 runner 实测重算权重 / 拆片见 #636，做完再收回。没有上限的
-    # job 在 merge_group 上会把队列堵死，而队列堵死时**所有** PR 都落不了地。
-    # 2026-10-09 再抬到 90：main 自己的合并组每片已实测 46–59.5 分钟（run 37883555344 /
-    # 37886523633），#817 加用例后两次合并组都在 60 分钟被取消、整组踢出。合并队列的
-    # check_response_timeout 是 180 分钟（线上值，仓库里 scripts/ci/merge_queue_ruleset.py 已同步，
-    # 测试要求与 job 上限差 ≥30 分钟），90 仍在其内。
-    # 2026-10-12 由 3 片加到 4 片（#896）：3 片下分片 1 仍普遍比分片 2 慢 15–20 分钟，
-    # #882 / #860 的 3.14 / 3.10 分片 1 在 57–60 分钟处撞点被取消（日志里没有失败用例，只是超时）。
-    # 加片摊薄每片总量；超时**暂不收回**，等四片在 main 合并组上有实测再定（目标是每片落在
-    # 45 分钟内再降到 60）。按 runner 实测重算权重表（#636）仍是下一步。
-    # 2026-10-24 由 4 片加到 6 片（与 backend-platforms 改 8 片、权重表改按 Windows 中位重算同一 PR）：
-    # backend-platforms 压到约 38 分钟后，合并组最长腿是这里（4 片实测 62–63 分钟 / 片）。按三个合并组
-    # 的 junit 用新表模拟最重片：3.10 4 片 38/52/54 → 6 片 28/38/35，3.14 49/56/50 → 34/38/34，与 Windows
-    # 8 片持平；再加到 8 片（~30）就被 Windows 那条腿盖住、只多耗 runner。超时仍不收回，等实测。
-    # 2026-11-24 由 6 片加到 12 片（交付提速方案 B2）：普通 PR 不跑 backend-platforms，PR 的 CI 墙钟就是这条腿
-    # （6 片实测 41–58 分钟 / 片，其中准备约 10 分钟）。按 11-24 权重表留一法模拟，最慢片 pytest 时间 p50 49 → 27、
-    # 最坏 55 → 28 分钟；runner 排队实测 ≈ 0（公开仓库 + Enterprise 500 并发），只多耗 runner 分钟。合并组里仍被
-    # backend-platforms 的 Windows 腿盖住，那条另开 PR 按系统拆片数。
     timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
     runs-on: ubuntu-24.04
     steps:
@@ -372,8 +283,6 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
-      # 独立 CLA 服务不是应用依赖；只在一格运行完整真实 HTTP/SQLite 合同测试。
-      # 仍在 backend-fast 的 required 闭集内，缺依赖/空跑/skip 都使此格失败。
       - name: CLA service contract tests (isolated)
         if: matrix.python == '3.13' && matrix.shard == 1
         timeout-minutes: 5
@@ -386,8 +295,6 @@ jobs:
             --index-url https://pypi.org/simple --only-binary=:all: \
             -r services/cla/requirements-core.txt
           "$CLA_TEST_ENV/bin/python" services/cla/tests/run_ci.py
-      # matplotlib 单独装：pyproject 的主依赖刻意不含科学栈（Flask 父进程的
-      # 依赖边界），CI 里装上让 worker round-trip 用例真正执行而非跳过
       - name: 安装依赖
         env:
           PIP_DEFAULT_TIMEOUT: "30"
@@ -396,10 +303,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
           pip install --only-binary=matplotlib matplotlib
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -410,26 +313,6 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
-      # `--shard=K/12` 的 12 与上面 matrix.shard 的长度必须是同一个数
-      # （tests/test_merge_queue_workflows.py 对拍）；`-rs` 让 skip 理由进日志
-      # （CI00 记录：三条腿都没带，CI 侧 skip 理由拿不到）。
-      # **两个 conftest 选项必须写成 `--opt=值`**（本机实测，rc 4）：它们在 tests/conftest.py
-      # 里注册，而 pytest 先按「未知选项的下一个 token 是路径」预解析去找 conftest——
-      # `--shard-manifest PATH` 在 PATH **已存在**时会把 PATH 当锚点、只加载它所在目录的
-      # conftest，tests/conftest.py 没加载，选项就「unrecognized」。`=` 形式让整个 token
-      # 进 extras，不产生假路径。托管 runner 上 RUNNER_TEMP 每次都是新的，这个坑在 CI 上
-      # 不会自己露头——所以合同测试钉 `=` 形式，别等 self-hosted 复用目录时才发现。
-      # 挂死看门狗（#1226）：任一用例超过 900 秒 → 打 nodeid + 所有线程栈 + 子进程并以退出码 1 结束，
-      # 变成一个点名的红灯，而不是整片跑满 90 分钟被取消。900 的取法：本仓库单条最慢的正常用例
-      # 是 native 真 spawn 那批（自带 300 秒上限），留 3 倍余量；本 lane 本来就排除 slow。
-      # 同一开关让 ≥60 秒的用例结束时往 stderr 写一行（`[slow-test …]`），取消的 job 也留得下时间线。
-      # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
-      # 整片上限（#3057）：合并组里 5 次「整片卡住、无日志」（run 49977629152 的 `backend-fast (3.10, 11)` 在 66 分钟
-      # 处 runner 失联；Windows 一片 90 分钟只跑到 65%），用例级 900 秒看不见。数据：最近 15 个成功合并组 1331 个
-      # backend-fast 分片 pytest 步骤 p50 29 / p95 37 / p99 40 / 最大 42 分钟（job 最长 43）。
-      # 会话上限 50 分钟（比最大值多 8 分钟、+19%）：到点点名在跑的用例、打所有线程栈、写 `hang-report.txt`、
-      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时 53 分钟是会话上限失灵（C 层死锁）时的兜底；
-      # job 超时 90 → 65（准备 ≤12 分钟 + 53）。证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
       - name: pytest
         timeout-minutes: 53
         env:
@@ -441,14 +324,12 @@ jobs:
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs
-      # 分片证据：manifest（这一片分到了哪些文件、各片估计秒数）+ junit（真实秒数）。
-      # **只作证据与日后重平衡的数据，不作任何判定输入**——Gate 读的是 needs 结论。
       - name: 分片证据
         if: always()
-        # 证据上传只作数据、不作判定输入：上传失败（如 artifact 服务 ETIMEDOUT）不得把 job 打红、把整组踢出队列。
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: pytest-backend-fast-ubuntu-latest-${{ matrix.python }}-shard${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/shard-manifest.json
@@ -458,56 +339,18 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # ↓ 镜像自 ci.yml 的 `backend-platforms`（生成，勿手改）
   backend-platforms:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
-    # 显示名保持 `backend-platforms (<os>, <片号>)`：pr-watch 历史库、
-    # ci_baseline 的显示名映射都按这个形状认。
     name: backend-platforms (${{ matrix.os }}, ${{ matrix.shard }})
     strategy:
       fail-fast: false
-      # 2026-11-24 起片数按系统分（交付提速方案 B3）：
-      # Windows 16 片——合并组里 8 片每片 47–55 分钟，是合并组最长腿；按 11-24 权重表留一法模拟最慢片 pytest
-      # p50 51 → 28 分钟。macOS 保持 8 片（每片 37–44 分钟）：每个合并组已占 11 个 macOS job、4 组并行 44 个，
-      # Enterprise 的 macOS 并发上限是 50，再加就会排队。python 固定 3.13，写在 setup-python 上。
-      # **2026-12-18 起 full-ci PR 不跑 macOS 的 8 片，只在 merge_group 跑**（维护者批准）：当天 PR 上的 full-ci
-      # 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。
-      # 所以写成 os × shard 的轴 + exclude：前 8 行去掉 macOS 不存在的 9..16 片，最后一行按事件去掉 macOS。
-      # `include` 的格不受 exclude 影响，不能用它写。full-ci 的绿因此**不含** macOS 后端，Gate 步骤会在 summary 写明。
-      # 合同（tests/test_merge_queue_workflows.py）把这张表按两种事件各展开一遍：merge_group 必须是 macOS 1..8
-      # 加 Windows 1..16，full-ci PR 必须恰好是 Windows 1..16；命令里的 N 按系统取。
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-        exclude:
-          - { os: macos-latest, shard: 9 }
-          - { os: macos-latest, shard: 10 }
-          - { os: macos-latest, shard: 11 }
-          - { os: macos-latest, shard: 12 }
-          - { os: macos-latest, shard: 13 }
-          - { os: macos-latest, shard: 14 }
-          - { os: macos-latest, shard: 15 }
-          - { os: macos-latest, shard: 16 }
-          # full-ci PR 上去掉全部 macOS 格；merge_group 上这一行展开成不存在的 'none'，什么都不去掉。
-          - { os: "${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}" }
     permissions:
       contents: read
     runs-on: ${{ matrix.os }}
-    # 2 片时实测（合入后三个真实合并组 35061049078 / 35069266028 / 35073686963）：
-    # Windows 19–26 分钟（1138–1533s）、macOS 14–17 分钟（833–1006s），套件 4686 条
-    # （CI05 对五条腿 junit 并集的核验，docs/implementation/ci-foundation/evidence/ci05/shards/）。
-    # 分片前 Windows 整档中位 40.7、max 47.8 分钟（CI_BASELINE.md §12）。历史：2026-09-13
-    # #340 的组跑到 45:00 被当时的上限取消、整组按 failed_checks 踢出——上一轮定 45 时实测
-    # 还是 27:57 / 2994 条，套件长了一半上限没动，余量归零，于是抬到与 windows-exe-smoke
-    # 同档的 60。**必须有**上限：这个 job 没有上限时，一条挂死的用例会把整个**合并队列**
-    # 堵住——2026-08-28 就发生过一次，8 小时 20 分，其间没有任何 PR 能落地。改到 3 片的
-    # 理由见上面 2026-09-30 那段；权重表现在是本机 macOS 的样本，Windows 与 macOS 的真实
-    # 平衡要等这次 3 片跑完的 junit artifact。
-    # 2026-10-10 再抬到 90（与 backend-fast #894 同档）：Windows 3 片里单片已实测 55 分钟，
-    # #919 的 windows-latest 2 在 60:16 被取消（run 38044245065），重跑才过。合并队列的
-    # check_response_timeout 是 180 分钟（线上值，仓库里 scripts/ci/merge_queue_ruleset.py 已同步，
-    # 测试要求与 job 上限差 ≥30 分钟），90 仍在其内；拆片 / 重平衡权重（#636）做完再收回。
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -522,10 +365,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
           pip install --only-binary=matplotlib matplotlib
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -536,22 +375,6 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
-      # #346：先量再分片——分片前 Windows 腿比 macOS 慢一倍（40 vs 22 分钟），上限只能
-      # 靠抬数字维持。让每个合并组自己把最慢的 50 条打进日志，分片 / session 级
-      # worker 复用的决定要从这份名单来，不从猜。
-      # 路径用 `${{ runner.temp }}`（runner 替换，与 shell 无关）：Windows 腿默认 pwsh、
-      # macOS 腿 bash，`$RUNNER_TEMP` / `$env:RUNNER_TEMP` 两种写法只有一种能同时成立。
-      # `--shard=K/N` 的 N 按系统取（Windows 16、macOS 8），合同测试按系统对拍片号恰好 1..N；
-      # 两个 conftest 选项写成 `--opt=值` 的理由见 backend-fast 那一步。
-      # 挂死看门狗（#1226）：任一用例超过 900 秒 → 打 nodeid + 所有线程栈 + 子进程并以退出码 1 结束，
-      # 变成一个点名的红灯，而不是整片跑满 90 分钟被取消。900 的取法：本仓库单条最慢的正常用例
-      # 是 native 真 spawn 那批（自带 300 秒上限），留 3 倍余量；本 lane 本来就排除 slow。
-      # 同一开关让 ≥60 秒的用例结束时往 stderr 写一行（`[slow-test …]`），取消的 job 也留得下时间线。
-      # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
-      # 整片上限（#3057，理由与数据见 backend-fast 同名步骤）。最近 15 个成功合并组：Windows 591 个分片
-      # pytest 步骤 p50 30 / p99 43 / 最大 46 分钟 → 会话上限 60 分钟（+30%）；macOS 285 个 p50 49 / p99 60 /
-      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底。job 级 90 不动（macOS 单片整 job 最长
-      # 64 分钟，Gate 关键路径 110 分钟不变；job 级 timeout-minutes 必须是纯数字，`merge_queue_ruleset.py` 按数字读）。
       - name: pytest
         timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
         env:
@@ -563,13 +386,12 @@ jobs:
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs -vv
-      # 分片证据（同 backend-fast）：只作证据与重平衡数据，不作判定输入。
       - name: 分片证据
         if: always()
-        # 证据上传只作数据、不作判定输入：上传失败（如 artifact 服务 ETIMEDOUT）不得把 job 打红、把整组踢出队列。
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: pytest-backend-platforms-${{ matrix.os }}-3.13-shard${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/shard-manifest.json
@@ -579,7 +401,69 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # ↓ 镜像自 ci.yml 的 `compat-smoke`（生成，勿手改）
+  backend-platforms-macos:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
+    needs: [plan, desktop-shell, package, macos-app-smoke]
+    name: backend-platforms (${{ matrix.os }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        os: [macos-latest]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: 安装依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --only-binary=matplotlib matplotlib
+      - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/fonts-cache/*.tar.gz
+          key: approved-font-archives-v1-${{ runner.os }}-${{ hashFiles('src/tavotto/rendercore/fonts_allowlist.json', 'scripts/fetch_fonts.py') }}
+      - name: 批准字体（按 allowlist 的 sha256 取到包内目录）
+        shell: bash
+        run: |
+          python scripts/fetch_fonts.py
+          python scripts/fetch_fonts.py --check
+      - name: pytest
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
+        env:
+          TAVOTTO_TEST_HANG_SECONDS: "900"
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
+        run: >-
+          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 8 || 16 }}
+          --shard-manifest="${{ runner.temp }}/shard-manifest.json"
+          --junitxml "${{ runner.temp }}/junit.xml"
+          --durations=50 -rs -vv
+      - name: 分片证据
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          overwrite: true
+          name: pytest-backend-platforms-${{ matrix.os }}-3.13-shard${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/shard-manifest.json
+            ${{ runner.temp }}/junit.xml
+            ${{ runner.temp }}/pytest-progress.txt
+            ${{ runner.temp }}/hang-report.txt
+          retention-days: 7
+          if-no-files-found: warn
+
   compat-smoke:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
@@ -590,9 +474,6 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      # 科学栈版本取自 packaging/runtime-lock.json，不用 `pip install matplotlib`：
-      # 零 patch 保真度与 manifest 结构都对 matplotlib 版本敏感，用锁文件才能
-      # 保证「CI 上验的」与「用户拿到的内置 runtime」是同一套。
       - name: 安装依赖（科学栈按锁文件钉版本）
         env:
           PIP_DEFAULT_TIMEOUT: "30"
@@ -604,10 +485,6 @@ jobs:
           # shellcheck disable=SC2046
           pip install $(python scripts/ci/runtime_pins.py --include-corpus)
           python -c "import matplotlib;print('matplotlib', matplotlib.__version__)"
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -622,9 +499,6 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
-      # 同一份锁文件与字体，另起服务，对固定示例检查正确性（判红）并记录 60 次热请求的 HTTP P95
-      # （托管机负载波动大，超 300 ms 只出 warning；预算在固定实验机上判）。
-      # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
       - name: 断言双曲线热渲染与导出（P95 只记录）
         timeout-minutes: 6
         env:
@@ -644,6 +518,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pr-render/reports/benchmark.json
           retention-days: 7
@@ -652,18 +527,15 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: compat-smoke-${{ github.run_id }}
           path: ${{ runner.temp }}/compat/**
           retention-days: 7
           if-no-files-found: warn
 
-  # ↓ 镜像自 ci.yml 的 `frontend`（生成，勿手改）
   frontend:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
-    # 不分片的短预筛与产物生产方（lint / i18n / 功能登记表静态核对 / pnpm build / MCP 画布与
-    # 插件候选 / playground 构建，~1.5–2.5 分钟）；Vitest 单测已拆进 4 片并行的 `frontend-test`，
-    # 避免把 `plugin-candidate` 与四条重型腿（`needs: [docs-scope, frontend]`）拖到 20 分钟超时。
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     defaults:
@@ -680,9 +552,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # 第三方许可证门禁（issue #182）：GPL / AGPL / LGPL 只许出现在 palettes_copyleft.json 与
-      # packaging/third_party_overrides.json 的待审清单里；闭包从各包管理器自己的元数据读（冻结的 Python 闭包 /
-      # cargo metadata / pnpm licenses），不手抄。放在这一格是因为它已有 node + pnpm，runner 自带 cargo。
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
@@ -694,16 +563,7 @@ jobs:
           "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --selftest
           "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --check
       - run: pnpm lint
-      # 翻译检查（key 对齐 / 空翻译 / 插值与复数形态 / 硬编码文案 / 生成的类型
-      # 是否过期）。缺翻译在这里必须**失败**，不是打条 warning 就放行——
-      # 界面上一串 `project.actions.create` 是发出去才被用户发现的那类问题。
       - run: pnpm i18n:check
-      # 功能登记表（ADR 0097，docs/rules/ci/feature-registry.md）：用户可见的功能不能被后面的修改
-      # 悄悄关掉。静态这一半在快线上判——登记的每条 e2e 在 Playwright 自己的 `--list` 里存在、
-      # 没有声明期或运行期的 skip / fixme / fail（AST 扫描，扫描器先用内置样例自测）、带
-      # `@feature:` 标签的用例都登记了；以及与 base 比条目不许消失、active → removed 或降级（平台收窄、
-      # e2e / 手动步骤变少）要打 `feature:removal` 标签（merge_group 没有 PR 标签，只判前一条）。「真的执行并通过」那一半
-      # 在 posix-e2e（合并态那次真跑的报告）。
       - name: 功能登记表：登记的 e2e 在、没被跳过、无孤儿标签
         working-directory: ${{ github.workspace }}
         run: |
@@ -715,23 +575,10 @@ jobs:
           BASE_SHA: ${{ needs.plan.outputs.base_sha }}
           LABELS: 'null'
         run: python3 scripts/ci/feature_registry.py transitions --base "$BASE_SHA" --labels "$LABELS"
-      # 真类型检查在 `pnpm build` 的 `tsc -b` 里。这里曾经是 `pnpm tsc --noEmit`：
-      # 根 tsconfig 是 `files: []` + references 的方案文件，--noEmit 不走项目引用、
-      # 什么都不编，恒绿——一个报平安的空门禁比没有门禁更坏。
       - run: pnpm build
-      # 画布产物不入库（ADR 0043）：一个功能提交把它加回索引，用户拿不到更新的画布
-      # （安装入口读的是发行分支），只会把合并队列拖回「同一份 HTML 必撞」。在 PR 上就拦，
-      # main 落地审计再查一次。判据问的是索引（git ls-files），不是 .gitignore 写了什么。
       - name: 发行生成物不许进索引
         working-directory: ${{ github.workspace }}
         run: python3 scripts/ci/check_generated_untracked.py
-      # ── 完整插件候选（ADR 0043）─────────────────────────────────────────
-      # 从**本次实际 checkout**（PR = 合并提交；merge_group = 队列组合提交）真构建
-      # 画布，按 git 清单 + 显式构建物组装完整插件、逐条验证、打成确定性 zip 上传。
-      # 候选**只作验证**，不向任何源码分支回写、不发布到稳定通道；发布只走
-      # release.yml 在固定发行 SHA 上重新构建的那一份。
-      # `--source-sha` 取 `git rev-parse HEAD`：清单里记的必须是真造它的那个 commit，
-      # 组装脚本自己会与 HEAD 对拍，传错就红。
       - name: 构建 MCP 画布（真 vite，写到临时位置）
         working-directory: ${{ github.workspace }}
         run: python3 scripts/build_mcp_widget.py --out "$RUNNER_TEMP/plugin/canvas.html" --json
@@ -754,25 +601,19 @@ jobs:
           python3 scripts/plugin_stage.py verify "$ZIP" --source-sha "$SHA" \
             --content-digest "$(python3 scripts/plugin_stage.py digest "$STAGE")" --json
           cp "$STAGE/plugin-build.json" "$RUNNER_TEMP/plugin/plugin-build.json"
-      # 只传**一个已验证的归档** + 它的清单，不传目录：目录经 artifact 传输会丢
-      # dotfiles 与模式（.codex-plugin/plugin.json、.mcp.json 正是 dotfiles）。
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: codex-plugin-candidate
           path: |
             ${{ runner.temp }}/plugin/codex-plugin-candidate.zip
             ${{ runner.temp }}/plugin/plugin-build.json
           if-no-files-found: error
           retention-days: 7
-      # 浏览器 playground（网站 /try，ADR 0007）：产物由本仓库构建、由网站仓库
-      # 提交。这里真跑一遍构建（vite + engine.zip + 指纹 manifest），保证构建
-      # 脚本随前端一起是活的；「网站上那份是不是过期」的门禁在网站仓库——
-      # `pnpm check-playground` 调本仓库的 --fingerprint 重算比对。
       - name: 浏览器 playground 构建
         working-directory: ${{ github.workspace }}
         run: python3 scripts/build_browser_playground.py
 
-  # ↓ 镜像自 ci.yml 的 `frontend-test`（生成，勿手改）
   frontend-test:
     name: frontend-test (${{ matrix.shard }}/4)
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
@@ -801,15 +642,12 @@ jobs:
         timeout-minutes: 10
         run: pnpm test --shard=${{ matrix.shard }}/4
 
-  # ↓ 镜像自 ci.yml 的 `plugin-candidate`（生成，勿手改）
   plugin-candidate:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # 全历史：候选用例要把本次 checkout 推成一个临时 bare 仓库的 main（发行分支投影 +
-      # 稀疏克隆回读那一条），浅克隆推不出去（"shallow update not allowed"，2026-09-05 首跑实测）。
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
@@ -824,10 +662,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
           pip install --only-binary=matplotlib matplotlib
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -838,7 +672,6 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
-      # 核心验收要真跑一次 vite（见下面最后一步），所以这个 job 也装 Node
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 11.27.1
@@ -865,8 +698,6 @@ jobs:
           echo "TAVOTTO_PLUGIN_CANDIDATE=$PLUGIN" >> "$GITHUB_ENV"
       - name: 依赖真实插件的用例（在这里必须执行，不许 skip）
         env:
-          # 源码树里的 server / widget 模块加载**候选**那份画布：test_mcp_stdio /
-          # test_mcp_server 里真验产品画布的用例（干净 checkout 上 skip）在这里必须跑。
           TAVOTTO_MCP_WIDGET: ${{ env.TAVOTTO_PLUGIN_CANDIDATE }}/mcp/widget/canvas.html
         run: |
           set -euo pipefail
@@ -890,10 +721,6 @@ jobs:
             echo "- pytest（候选）：$(tail -1 "$RUNNER_TEMP/candidate-pytest.log")"
             echo "- pytest（画布用例）：$(tail -1 "$RUNNER_TEMP/widget-pytest.log")"
           } >> "$GITHUB_STEP_SUMMARY"
-      # ── 核心验收（ADR 0043）：两个互不相关的前端分支从同一基线各改一处生产前端位置，
-      # 先合 A、再不改写 B 地合 B，从组合后的树真构建画布、组装插件、真起 server——
-      # 两个改动都必须出现在产物里。这条证明的是生成物冲突的根因已消除；真实 Merge
-      # Queue 的双候选另需两条真实 PR（docs/ci/plugin-stable-channel.md 第 6 节）。
       - name: 核心验收：两个独立前端分支组合后真构建、真起 server
         run: |
           set -euo pipefail
@@ -905,7 +732,6 @@ jobs:
           fi
           echo "- 核心验收：$(tail -1 "$RUNNER_TEMP/acceptance.log")" >> "$GITHUB_STEP_SUMMARY"
 
-  # ↓ 镜像自 ci.yml 的 `workerd`（生成，勿手改）
   workerd:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
@@ -922,28 +748,12 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: workerd
-          # 与 push main 上 cache-seed 的 (ubuntu, workerd) 腿同键（它跑的正是下面
-          # 这两条编译命令）。rust-cache 的自动键含 job id，不写 shared-key 种子就命不中。
           shared-key: workerd
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      # supervisor_behaviour.rs 起的是真二进制 + tests/fake_worker.py，
-      # 靠 runner 自带的 python3（`PYTHON` 可覆盖）
       - run: cargo test
-      # skip 矩阵 #1（docs/ci/skip-evidence-matrix.md）：`test_equivalence_matrix` / `test_worker_roundtrip`
-      # 里 workerd 那 12 条（三路等价 ×N、inline svg 逐字节、preview_png 状态中立）在没有
-      # `tavotto-workerd` 产物的机器上 skip，而 CI 里唯一有 `target/debug/tavotto-workerd` 的地方就是
-      # 这里（`cargo test` 刚建的）——两条冒烟腿验的是「产物自带的 workerd 能渲染」，验不了
-      # 「三路逐字节等价」。所以在这个 job 里装上科学栈对着刚建的二进制真跑一次。
-      # 同一步也带上 #961 的 workerd 启动期缺件分诊（test_engine_files_incomplete.py 里带 workerd 的那条）。
-      # find_workerd 优先 release：Rust 缓存若恢复出旧的 target/release 二进制，这批用例会对着过期字节
-      # 变绿（Codex #1085 / #1117）。不靠设环境变量钉（那等于替自动发现填答案，test_workerd_packaging
-      # 禁止），而是先删掉可能残留的 release 产物，再断言自动发现落在刚建的 debug 产物上。
-      # `-k workerd` 选的就是那 12 条（用例名里都带 workerd）；`-rs` 把仍 skip 的理由打出来——
-      # 这一步的判据是「它们真跑了」，全 skip 也算失败（同一步末尾按 junit 核对）。
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "3.13" }
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -952,8 +762,6 @@ jobs:
       - name: 校验 workerd 三路等价（对着刚建的二进制跑 12 条）
         working-directory: ${{ github.workspace }}
         timeout-minutes: 10
-        # 这一步自带 10 分钟时限，pip 参数取小一档：单请求最坏 (3+1) × 20 s + 退避 0.5+1 s = 81.5 s
-        # （还不到默认 15 s × 5 次的 97.5 s）；常态整步 ~75 s，余下 ~525 s 容得下 6 个请求同时卡满。
         env:
           PIP_DEFAULT_TIMEOUT: "20"
           PIP_RETRIES: "3"
@@ -991,7 +799,6 @@ jobs:
           print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
           PY
 
-  # ↓ 镜像自 ci.yml 的 `vecops`（生成，勿手改）
   vecops:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
@@ -1008,16 +815,11 @@ jobs:
       - name: 校验 vecops.wasm 与源码逐字节一致
         run: ./build.sh --check
 
-  # ↓ 镜像自 ci.yml 的 `desktop-shell`（生成，勿手改）
   desktop-shell:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan]
-    # 本机（macOS）冷编译 37 秒；CI 上 2.3–4.7 分钟（合并组永远冷：三个合并组 141–280s），
-    # 同一 PR 第二次 run 命中 rust-cache 时 41s（CI05_COMPARISON.md §4.6）。上限是防挂死、不是性能预算
     timeout-minutes: 20
     strategy:
-      # fail-fast: false —— 一条腿红不许掐掉另一条：两支的 lint 是两个结论，
-      # 掐掉就又回到「那一支没有执行位置」。
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
@@ -1030,16 +832,8 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
-          # 两个平台的 target/ 不通用——但 os / arch 本来就在 rust-cache 的自动键里
-          # （实测 v0-rust-<key>-<job>-Linux-x64-…），原先那条 `key: ${{ matrix.os }}`
-          # 是冗余的字面量（CI02 §4）。改成与 cache-seed 的两条 desktop-shell 腿同键。
           shared-key: desktop-shell
-      # 这三步（识别镜像 / 缓存 .deb / 安装）三处必须逐字相同，只有 `if:` 不同（看护：
-      # tests/test_merge_queue_workflows.py::TestTauriAptCache）。Ubuntu 镜像偶发极慢（实测约 7% 吃满
-      # job 的 20 分钟），所以下载的 .deb 按 runner 镜像版本缓存，命中时不跑 apt-get update；
-      # 未命中时脚本自己限时、重试、换镜像。包列表只在 scripts/ci/tauri-linux-apt-packages.txt。
       - name: 装 Tauri 在 Linux 上的系统依赖：识别 runner 镜像
-        # macOS 腿不需要：WebKit 由系统提供，Tauri 直接用 WKWebView。
         if: runner.os == 'Linux'
         run: echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
       - name: 缓存 Tauri 系统依赖的 .deb 下载
@@ -1057,17 +851,9 @@ jobs:
           APT_CACHE_HIT: ${{ steps.tauri-apt-cache.outputs.cache-hit }}
         run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/tauri-apt-debs"
       - name: 摆一个空的 sidecar 产物目录
-        # `tauri.conf.json` 的 `bundle.resources` 指向 `../dist/Tavotto`，
-        # tauri-build 校验它存在才肯生成命令清单。**空目录就够**——这一格不打包，
-        # 也正因如此它不必挂在「构建完 PyInstaller sidecar 之后」，代价从
-        # 「等一次完整打包」降到几十秒。
-        # `shell: bash`：Windows 腿默认是 pwsh，`mkdir -p` 在那里不是同一个意思；三条腿用同一条命令。
         shell: bash
         run: mkdir -p dist/Tavotto
       - name: 摆一个空的第三方声明文件
-        # `bundle.resources` 里的 `../build/THIRD_PARTY_NOTICES.txt` 同样被 tauri-build 校验存在；真文件由
-        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够。
-        # `shell: bash`：这一格会有 Windows 腿（S9），Windows 默认 shell 是 pwsh，没有 touch
         shell: bash
         run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - working-directory: src-tauri
@@ -1077,61 +863,18 @@ jobs:
       - working-directory: src-tauri
         run: cargo test
 
-  # ↓ 镜像自 ci.yml 的 `package`（生成，勿手改）
   package:
-    # 装出来的 wheel 必须自带界面并且能真的起起来——这条流水线专门盯
-    # 「本地能跑但打包后 404」这类只在发布时才暴露的问题。
-    # 合并资格档：只在 merge_group 的组合提交（或带 `full-ci` 标签的 PR）上
-    # 跑——这一档是这套 CI 里最贵的部分，而它真正要回答的问题是「这个最终
-    # 组合能不能进 main」，那个问题只在 merge_group 上问得准确。
-    # 显式按事件分支，不写 `!= 'pull_request'` 这种过宽条件：那种否定式会把
-    # push / schedule / 未来新增的任何事件全兜进重型路径，而 PR 字段只在
-    # pull_request 事件里存在——merge_group payload 里没有 draft / labels。
-    #
-    # **needs 只有 frontend，没有 backend-fast**（CI01，2026-09-16；四个重型 job 同此，
-    # 另外三个不再重复这段）：
-    #   * 这里与三条冒烟腿都**不消费** backend-fast 的任何产物——没有一步
-    #     download-artifact，前端由下面的 `build_frontend.py` 自建。等它只是等一个
-    #     「pytest 过了」的结论（CI00 把 8 条 backend-fast / frontend → 重型 的边全部
-    #     判成 verdict-only，docs/implementation/ci-foundation/evidence/dag_edge_kinds.json）。
-    #   * 代价是整条合并资格：29 个合并组里 28 个的关键路径是
-    #     backend-fast（三档里最慢的那一档，中位 31–35 分钟）→ windows-exe-smoke（24 分钟）→ integration gate，
-    #     资格中位 57 分钟；删边后的模型中位 41 分钟（Δ −15 分钟，CI_BASELINE.md §5.1）。
-    #   * **AND 一点没松**：backend-fast 仍在 `CI fast gate` 的 needs / --required 闭集里，
-    #     ruleset 要三个 Gate 全绿；它红了候选照样进不了 main，只是重型 job 白跑一轮
-    #     （约 66 Windows 分钟 + 35 macOS 分钟）。判定器与两个 Gate 的闭集一行没动。
-    #   * **保留 frontend 这条边作短预筛**：frontend 中位 4 分钟，而删边后关键路径变成
-    #     backend-platforms (windows)（中位 41 分钟），frontend + 最长的重型 job 合计
-    #     ~28 分钟不在关键路径上——留着它对资格时长零成本，却能在前端坏掉
-    #     （pnpm install / lint / i18n / vitest / build / 插件候选组装）时省下每个候选
-    #     约 45 runner 分钟的白跑（Windows 25 + macOS 5 + posix 9 + package ×4）。
-    #   * **合入后实测**（2026-09-16，CI_HANDOFF.md §12.1，七个真实合并组）：资格中位
-    #     56.9 → 26.4 分钟（全部改动生效后的四个组 25.8 / 31.2 / 25.9 / 26.8）；关键路径
-    #     已是 backend-platforms (windows) 的 pytest 分片（1369–1533s），windows-exe-smoke
-    #     两片 663–1009s 不再在关键路径上。上面那个「模型中位 41 分钟」是删边单独的模型数，
-    #     只作当时决策的记录，不再引用。
-    #   tests/test_merge_queue_workflows.py::TestHeavyLaneDependencies 钉住这两条决定；
-    #   回退 = 把四行 needs 改回 `[backend-fast, frontend]`，别的什么都不用动。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan, frontend]
     strategy:
       fail-fast: false
       matrix:
-        # 三个平台各一档 3.13（发行 runtime 的版本），外加一档 Linux 3.14：
-        # requires-python 放到 `<3.15` 之后，wheel 在 3.14 上「装得进干净
-        # 环境并起得来」也得有人真跑（issue #33 的完成定义之一）。
         include:
           - { os: ubuntu-24.04,  python: "3.13" }
           - { os: ubuntu-24.04,  python: "3.14" }
           - { os: macos-latest,   python: "3.13" }
-          # Intel Mac（1.0 清单 S8 / issue #2740）：pikepdf 10.14 起没有 macOS x86_64 wheel，pip 会现场编译、
-          # 没有 qpdf 就失败。这一档在原生 Intel runner、**不装 qpdf** 的干净环境里把 wheel 装一遍并起服务，
-          # 看护 pyproject 里给 Intel Mac 单设的 pikepdf 上限一直有效。
           - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
-    # 2026-12-18 由 60 收到 25（维护者批准）：最近 150 个合并组里五个平台成功的最长 15.0 分钟（Intel，p50 6.5）。
-    # Intel 托管机失联时 job 要 46–50 分钟才结束；配合下面的 package-rescue 才有用——单独收紧超时，
-    # Gate 仍要等最慢的 macOS 分片。
     timeout-minutes: 25
     permissions:
       contents: read
@@ -1146,10 +889,6 @@ jobs:
         with: { node-version: 22 }
       - name: 构建前端进包
         run: python scripts/build_frontend.py
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -1167,31 +906,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m build
-      # 退役扫描（U10，ADR 0072）：wheel 的 METADATA 运行时 Requires-Dist 零 pymupdf、里面没有原生库、
-      # 批准字体 16 张 + 覆盖表都在——主语是**这个 wheel**（产物），不是 checkout。
       - name: 退役扫描（wheel）
         shell: bash
         run: python scripts/ci/retirement_scan.py --skip source,deps,block --wheel dist/*.whl
-      # **冒烟实例按 job 隔离**（CI03b，2026-09-16）。下面两步原先有三件事在同一台机器上跑两个
-      # `package` 实例时会互相撞——托管 VM 用完即毁所以从没暴露，进了 CI04 的多 runner 主机就会
-      # （docs/implementation/ci-foundation/04_BUILD_TEST_CACHE.md §4「真隔离条件」）：
-      #   * venv 固定在 `/tmp/smoke`：第二个实例的 `python -m venv` 会覆盖第一个正在用的——
-      #     改到 `${{ runner.temp }}/smoke-venv`（每个 job 一份，两步共用同一个变量）；
-      #   * 固定端口 5199 + `sleep 8`：第二个实例的 `resolve_port` 顺延到 5200，curl 打的却仍是
-      #     5199——验的是第一个；慢机器 8 秒没起来就假红，快机器白等 6 秒。改成
-      #     scripts/ci/package_smoke.py：向系统租端口，以「`/api/version` 200 + JSON，**且**应答者
-      #     持有本实例 data dir 里那枚凭据（ADR 0008 的 `/api/session/ping`）」为就绪判据；租约
-      #     在真 bind 之前被抢时按产品自己的文案（顺延 / 已在运行 / EADDRINUSE）认出并换号重试；
-      #   * `&` 起的服务从不终止：托管 VM 销毁时一起没了，多 runner 主机上就是泄漏进程——脚本在
-      #     finally 里对进程组 SIGTERM → 等 10 秒 → SIGKILL → wait，并核 `killpg(pgid, 0)` ESRCH。
-      # 产品的 `--port` **不改**成支持 0（系统分配）：`tests/test_windows_regressions.py::
-      # test_busy_port_falls_back_instead_of_crashing` 要的正是「被占用就顺延」；04 §4 也写明
-      # 「端口冲突专用用例保留有意冲突，不把产品行为改掉以便并行」——所以租约与 bind 之间那个窗口
-      # 由脚本处理，不由产品消灭。data / config 目录由脚本放在 `--workdir` 下（每次尝试一套），
-      # 这一步不再另设 `TAVOTTO_DATA_DIR` / `TAVOTTO_CONFIG_DIR`——设了也会被脚本覆盖，留着只会让人
-      # 以为隔离是它做的。合同：tests/test_merge_queue_workflows.py::TestPackageSmokeIsolation；
-      # 设计、本机实测、负例：docs/implementation/ci-foundation/CI03B_PACKAGE_SMOKE_ISOLATION.md。
-      # 回退 = 恢复这两步原文（/tmp/smoke + `--port 5199 --no-browser &` + `sleep 8` + 两条 curl）。
       - name: 装进干净环境并冒烟
         shell: bash
         env:
@@ -1224,33 +941,15 @@ jobs:
           "
       - name: 起服务并请求首页
         shell: bash
-        # step 级上限（CI03c 的理由：job 级硬杀时 step 停在 in_progress、收集步骤不跑、日志不落）。
-        # `--timeout 120`（就绪上限，默认 60）：真产品在 GitHub 的 macOS runner 上 bind → listen 之间
-        # 卡在 `socket.getfqdn`（werkzeug 继承 `http.server.HTTPServer.server_bind`，那里按 host 反查
-        # 主机名，runner 上 ~36 s 没有回音）——#376 首跑 macOS 腿 ready_seconds 35.78 s（Linux 0 / Windows 2），
-        # CI00 基线里旧写法这一步 macOS 48 s vs 其它 13 s。60 的余量贴边；根因在产品 / werkzeug 侧
-        # （用户机器上反向 DNS 无回音也会有同样的首开延迟），CI 这里只留余量，不改产品。
-        # 预算：一次真正的就绪超时 120 s + 换号重试每次几秒（三种租约丢失的文案都在产品 bind 之前
-        # 出现）+ 每次 ≤ 16 秒终止 ≈ 2.5 分钟，5 分钟在它之外。
         timeout-minutes: 5
         run: |
           VENV="${{ runner.temp }}/smoke-venv"
           BIN="$VENV/bin"; [ -d "$BIN" ] || BIN="$VENV/Scripts"
           python scripts/ci/package_smoke.py --python "$BIN/python" \
             --workdir "${{ runner.temp }}/smoke-run" --timeout 120
-      # skip 矩阵 #5（docs/ci/skip-evidence-matrix.md）：`tests/test_tutorial.py` 里那三条读的是
-      # **产物**（wheel 含全部教程资源且无多余、sdist 同、装开的 wheel 只靠 importlib 找得到资源），
-      # 本地没 `python -m build` 就 skip；这个 job 刚打过 wheel + sdist，却从没对着它们跑过这三条
-      # ——「产物已经在那儿，只是没人对着它跑」。用冒烟 venv 的解释器跑（wheel 已装在里面：
-      # 用例 import 的 `tavotto.app` / `tavotto.engine.tutorial` 就是产物那份，不是源码树）；
-      # `TAVOTTO_DIST_DIR=dist` 显式点名产物目录，不靠「仓库根下恰好有 dist/」。
-      # 步骤名以「校验」起头：CI05 的执行分类按 step 名前缀归类（scripts/ci/ci_baseline.py::_STEP_RULES），
-      # 对不上的落进 other 而 tests/test_ci_baseline.py 会红——首跑就是这么红的。
       - name: 校验产物里的教程资源（test_tutorial 的 wheel / sdist / 装开的 wheel 三条）
         shell: bash
         timeout-minutes: 5
-        # 这一步自带 5 分钟时限，pip 参数取小一档：单请求最坏 (3+1) × 20 s + 退避 0.5+1 s = 81.5 s
-        # （还不到默认 15 s × 5 次的 97.5 s）；常态整步 ~6 s，余下 ~294 s 容得下 3 个请求同时卡满。
         env:
           PIP_DEFAULT_TIMEOUT: "20"
           PIP_RETRIES: "3"
@@ -1269,89 +968,17 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: package-smoke-logs-${{ matrix.os }}-${{ matrix.python }}
-          # 只收结果与服务日志。attempt-*/data 里有本实例的会话凭据（port-<P>.json，
-          # ADR 0008）、config 里有用户级配置——都不是诊断需要的，也不该离开这台 VM；
-          # server.log 里的 #dnonce= 由脚本在子进程退出后原地抹掉（03 §3：上传前脱敏）。
           path: |
             ${{ runner.temp }}/smoke-run/result.json
             ${{ runner.temp }}/smoke-run/attempt-*/server.log
           retention-days: 7
           if-no-files-found: ignore
 
-  # ↓ 镜像自 ci.yml 的 `windows-exe-smoke`（生成，勿手改）
   windows-exe-smoke:
-    # 「只在别人电脑上发生」的问题基本都在这一段：打包后的 .exe、隔离的
-    # 用户目录、真实的渲染与导出。GitHub 提供 windows-latest 托管运行器，
-    # 所以日常拦截不需要自己常备一台 Windows。
-    #
-    # **本作业是内置渲染 runtime 的唯一真验证点**：Windows 桌面版承诺
-    # 「没装过 Python 的电脑装完就能渲染、首次不联网」，而这条承诺只有把
-    # runtime 真构建出来、真打进 .exe、再在**不给 TAVOTTO_WORKER_PYTHON** 的
-    # 情况下真跑一次渲染与导出，才算验过。所以它进 PR/main 门禁，
-    # 不是只挂在手动的 Release 工作流上。
-    #
-    # 走的是 scripts/smoke_app.py（与 nightly 共用同一条路径），失败时把
-    # app.log / worker.log / runtime 清单一起传上来。
-    # 合并资格档：只在 merge_group 的组合提交（或带 `full-ci` 标签的 PR）上
-    # 跑——这一档是这套 CI 里最贵的部分，而它真正要回答的问题是「这个最终
-    # 组合能不能进 main」，那个问题只在 merge_group 上问得准确。
-    # 显式按事件分支，不写 `!= 'pull_request'` 这种过宽条件：那种否定式会把
-    # push / schedule / 未来新增的任何事件全兜进重型路径，而 PR 字段只在
-    # pull_request 事件里存在——merge_group payload 里没有 draft / labels。
-    # **改到 e2e 用例的 PR 在 PR 上也跑这条腿**（不管 risk 档、有没有 full-ci）：`docs-scope` 的输出
-    # `e2e_specs_changed`（web/e2e/** 与 playwright 配置，见 scripts/ci/docs_scope.py）为 true 时，
-    # windows-exe-smoke 与 posix-e2e 两条 e2e 腿一起在 PR 上跑——#1736 只改了一步 e2e 的
-    # click→Tab，PR 上这两条腿都 skipped，进合并组才第一次跑、Windows webkit 红了被踢
-    # （merge group run 41817554523）。merge_group / full-ci 的条件不变；Gate 见
-    # ci-integration-gate 的 `--e2e-legs`，规则 docs/rules/ci/ci-lanes.md。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
-    # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [plan, frontend]
-    # **Playwright 分到三台机器**（CI03c，2026-09-16 按 project 分两片；2026-10-19 chromium 再拆一刀成三片，见下）。这条腿是 CI01 删边之后
-    # 合并资格里第二长的一条（CI00：Playwright 步 1124s 中位，其中 chromium 89 条 505s、
-    # webkit 23 条 267s、chromium-en 16 条 111s）。按 project 切而不是按文件切或 `--shard`：
-    # Playwright 自带的 `--shard` 按 group 顺序等分、不看时长，跨 project 平衡要自写分区器；
-    # 按 project 切，完整性判据最简单——**三个 project 各恰好出现在一片里**，三层看住：
-    #   ① 合同测试（tests/test_merge_queue_workflows.py::TestPlaywrightShards）读
-    #      web/playwright.config.ts 的 project 名集合与下面 include 的 `--project=` 集合比：
-    #      并集 == 配置、两两不交、无空片、`others` == 其余片之并；
-    #   ② 每片跑 e2e 之前先「分片自验」（scripts/ci/playwright_shard_check.py）：对着
-    #      Playwright 自己的 `--list` 再比一次集合（本片 == 全集里属于本片 project 的那些、
-    #      本片 ∪ 另一片 == 全集的 project 集），不成立就红在 e2e 之前；
-    #   ③ matrix 语义：任一片不 success，`needs.windows-exe-smoke.result` 就不是 success，
-    #      Gate 闭集不动。job id 不变，显示名 `windows-exe-smoke (1)` / `(2)` / `(3)`（下面 `name:`），
-    #      required contexts 仍只有三个 Gate，仓库设置不用重登记。
-    # **chromium 再拆两半（2026-10-19）**：chromium 一个 project 涨到 ~292 条、片 1 的 e2e 一步 36–49 分钟
-    # （合并组里 5 次在 50 分钟被 interrupted，不同用例轮流被中断），按 project 切已经切不动。
-    # 做法是同一 project 内用 Playwright 原生 `--shard=i/2`（片 1 = 前半、片 3 = 后半；片 2 不变，所以
-    # 现有片号 1 / 2 的名字与含义不动，只新增片 3）。选原生 `--shard` 而不是显式文件清单 / grep 分区：
-    # 新增 spec 不需要人工维护清单；本配置 `workers: 1` + `fullyParallel: false`，分组 == 文件，原生
-    # 按文件顺序等分到「前半 151 条 / 32 个文件、后半 141 条 / 43 个文件」。拿 run 39235718807 片 1 的
-    # 日志逐文件累加用例耗时：前半 ≈ 23.4 分钟、后半 ≈ 20.0 分钟（54% / 46%，e2e 步合计 43.4 分钟 → 每片 ≈ 一半），
-    # 目标 ≤ 30 分钟。跨 project 平衡的担忧在这里不成立（只在 chromium 一个 project 内切）。
-    # 代价：`--shard` 按条数等分、不看时长，新增 / 改动的 spec 会让两半慢慢偏；偏到某半 e2e 逼近 30 分钟
-    # 再重估（回头看 playwright-shard-check 证据里的两份 `--list`）。
-    # 每片的 `projects` 现在可以带一个 `--shard=i/n`；`others` 是**其余每一片**的 `projects`，用 `|` 隔开
-    # （值里不能有逗号，`|` 可以）。自验脚本对着真 `--list` 验：各片并集 == 全集、两两不交、同一 project
-    # 的 `--shard` 是 1/n..n/n 各一次；合同测试在源码层钉同样的事。
-    # 三片各自完整地构建产物（前端 / 画布 / workerd / runtime / PyInstaller，~4 分钟）并
-    # **都跑**三条断言与冒烟①②③（合计约 1 分钟）——不用 `if:` 把它们收窄到一片上：
-    # 「必需步骤条件跳过」是本仓库明令禁止的陷阱，而这 1 分钟买到的是每片各自独立成立。
-    # 浏览器按片装：片 1、3 只 chromium；片 2 chromium + webkit（chromium-en 用的也是 chromium）。
-    # 值里不能有逗号（scripts/ci/ci_baseline.py 的 matrix 解析按逗号切）；`projects` /
-    # `others` 是 `--project=` 参数的字面形状，直接进 `pnpm e2e` 与自验脚本的命令行。
-    # 回退：
-    #   · 只撤销 chromium 拆分：删掉 matrix 里 shard 3 那一行，片 1 的 `projects` 改回 `--project=chromium`、
-    #     `others` 改回 `--project=webkit --project=chromium-en`，片 2 的 `others` 改回 `--project=chromium`
-    #     （合同测试与自验都认单 project 整片的形状；片 3 的 check 名消失前，先把它从必需检查里移除）；
-    #   · 全部撤销：删掉 strategy 与 name，`pnpm e2e` 去掉 `${{ matrix.projects }}`，artifact 名去掉
-    #     片号；自验步骤与 step 级 timeout 留着也无害。
-    # **三片 → 六片（2026-11-26）**：合并组里三片的 job 中位 34 / 31 / 37 分钟（Playwright 步 29 / 25 / 31，构建约 6 分钟），
-    # 改到界面的 PR 的 CI 中位 57–58 分钟、最晚完成的就是这条腿（不改界面的 PR 加片后已是 34–35 分钟）。按 project 实测：
-    # webkit 87 条约 17 分钟、chromium-en 58 条约 8.5 分钟、chromium 两半各约 30 分钟。于是 chromium 原生 `--shard=i/4`
-    # 切四份（片 1–4）、webkit 与 chromium-en 各自一片（片 5、6；片 6 的 chromium-en 只装 chromium）。最长一片 e2e
-    # 约 17 分钟，job 约 23 分钟。必需检查只有三个 Gate，片名改义不用动仓库设置。回退 = 把 include 换回上面那三行的形状。
     name: windows-exe-smoke (${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -1366,9 +993,6 @@ jobs:
     permissions:
       contents: read
     runs-on: windows-latest
-    # 分片 + 去 --with-deps 后整个 job 实测 11–14 分钟（663–824s，合并组 35069266028 /
-    # 35073686963）；分片前中位 23.5 分钟（1411s，CI00）。2026-10-07 片 1 已到 34–35 分钟、
-    # 片 2 15–18 分钟（数字与 run id 见下面 Playwright 步的注释）。60 是防挂死，不是性能预算。
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -1386,49 +1010,29 @@ jobs:
         run: python scripts/build_frontend.py
 
       - name: 构建画布产物（e2e 与进包共用）
-        # ADR 0043 之后 `codex-plugin/mcp/widget/canvas.html` 不再入库，而
-        # web/e2e/mcp-canvas.spec.ts 从那个位置读**真产物**挂进 iframe。这条腿要
-        # 自己构建一份（写到默认位置，已被 .gitignore 挡住；上一步已装好 web 依赖）。
-        # 不构建 = 四条 mcp-canvas 用例 ENOENT（#290 full-ci run 34014889780）。
-        # 下面 PyInstaller 也收这一份（tavotto.spec：缺了或过期拒绝打包）。
         run: python scripts/build_mcp_widget.py
 
-      # Rust supervisor：tavotto.spec 从 workerd/target/release/ 取，取不到直接
-      # 失败。**不设 TAVOTTO_WORKERD**——下面的冒烟要验的正是「产物自带的那份
-      # 被自动找到并真的用上了」。
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: workerd
-          # release profile 的 target/ 与 workerd job 的 dev profile 不是同一份，所以
-          # 不是 `workerd` 而是 `workerd-release`；与 cache-seed 的 (windows / macos,
-          # workerd-release) 腿同键，那两条腿跑的就是下面这一条 cargo build --release。
           shared-key: workerd-release
       - name: 构建 Rust supervisor（tavotto-workerd）
         run: cargo build --release --manifest-path workerd/Cargo.toml
 
       - name: 缓存 CPython 归档下载
-        # 只缓存那个官方 zip（按锁文件内容做 key）。wheel 不缓存：
-        # 每次真从 PyPI 装一遍，才能发现「锁文件里的版本被 yank 了」这类问题。
-        # key 带上 runner 的平台/架构：不同目标下的是不同的归档，共用一个 key
-        # 会让 macOS 那条腿命中 Windows 的缓存（然后 sha256 对不上、白下一次）。
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/runtime-cache
           key: cpython-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/runtime-lock.json') }}
 
       - name: 构建内置渲染 runtime
-        # 脚本自己会做 SHA-256 校验、版本核对，并**逐个 import + 画一张真图**；
-        # 任何一步不过就直接失败在这里，而不是留到用户机器上。
         env:
           PIP_DEFAULT_TIMEOUT: "30"
           PIP_RETRIES: "5"
         run: python scripts/build_worker_runtime.py --clean
 
       - name: 装打包依赖
-        # 主进程**不装科学栈**，免得 PyInstaller 顺手打进去——科学栈只存在于
-        # 内置 runtime 里，这条边界一破，包大小和依赖关系立刻失控。装的是 requirements.txt
-        # 那份钉死的运行时闭包（U10 起含 RenderCore 的五个包，ADR 0072）。
         env:
           PIP_DEFAULT_TIMEOUT: "30"
           PIP_RETRIES: "5"
@@ -1436,10 +1040,6 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           python -m pip install -r requirements.txt
 
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -1453,18 +1053,11 @@ jobs:
       - name: PyInstaller（内置 runtime 必须进包）
         env:
           TAVOTTO_REQUIRE_RUNTIME: "1"
-          # 这份产物只给本 job 的 e2e 与 Windows Lab 的 e2e-exe 用：Playwright 夹具给被测进程设 `TAVOTTO_INSECURE_NO_AUTH=1`
-          # （web/e2e/fixtures.ts），发行构建会拒绝启动，所以这里声明「验收构建」（engine/buildchannel.py）。
-          # 它只放开该开关；授权 / 高级版的开发开关在任何冻结产物里都不认。发行链（build_desktop.py）拒绝这个声明。
           TAVOTTO_BUILD_CHANNEL: acceptance
         run: pyinstaller packaging/tavotto.spec --noconfirm
 
-      # 发出去的 runtime 必须与构建时冒烟过的那一份逐字节一致：PyInstaller 6 会把 Analysis datas 里的
-      # Mach-O / PE 改判成 BINARY 并改写、把依赖复制到 _internal/ 顶层（#1051；macOS ≈ 48 MB）。与
-      # scripts/build_desktop.py 发行链那道闸同一个函数——主语是 dist/ 里真产出的字节。
       - name: 校验：内置 runtime 原样进包（逐字节）
         shell: bash
-        # -X utf8：Windows runner 的控制台是 cp1252，打印中文结论会 UnicodeEncodeError（闸门已判完却被打红）
         run: |
           python -X utf8 - <<'PY'
           import sys
@@ -1477,7 +1070,6 @@ jobs:
           print("内置 runtime 与 runtime/ 逐字节一致")
           PY
 
-      # 退役扫描（U10，ADR 0072）：冻结产物里的原生库名单零 mupdf、PDFium / qpdf 在、字体 16 张——主语是 dist/。
       - name: 退役扫描（冻结产物）
         shell: bash
         run: python scripts/ci/retirement_scan.py --skip source,deps,block --dist dist/Tavotto
@@ -1490,9 +1082,6 @@ jobs:
           }
           "{0:N0} KiB" -f ((Get-Item $bin).Length / 1KB)
 
-      # 只装桌面版的用户全靠这一个可执行文件被外部程序（Codex 插件）发现。
-      # **在真 Windows 产物上验**：GUI 与 console 是两个子系统，源码级测试
-      # 只能证明 spec 里写了，证明不了打出来的东西真能当命令行用。
       - name: 断言产物里有 console 版 CLI，并且它真能当命令行用
         run: |
           $cli = "dist\Tavotto\tavotto-cli.exe"
@@ -1600,13 +1189,12 @@ jobs:
           Write-Host "内置 runtime: Python $($m.python.version)，$($m.packages.PSObject.Properties.Count) 个锁定包"
           "{0:N0} MiB" -f ((Get-ChildItem $rt -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 
-      # 给 Windows Lab 的 `e2e-exe` 任务留一份打包产物（docs/rules/ci/windows-lab.md「打包产物 e2e」）：只第 1 片传一份，
-      # 放在冒烟与 e2e 之前——后面红了也要有产物可复现。不阻塞：上传失败不影响本腿结论；保留 5 天；压缩级别 1（_internal 里多是已压缩的二进制）。
       - name: 上传打包产物（Windows Lab e2e-exe 复现用）
         if: matrix.shard == 1
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: windows-exe-dist-shard${{ matrix.shard }}   # 只有第 1 片传：windows-exe-dist-shard1
           path: dist/Tavotto
           compression-level: 1
@@ -1614,14 +1202,6 @@ jobs:
           if-no-files-found: warn
 
       - name: 冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）
-        # **本次改动的核心验收**。--expect-source bundled 断言渲染真的走了内置
-        # runtime：少了它，一台碰巧装着 matplotlib 的 CI 机器会让「runtime 根本
-        # 没打进去」全程绿灯。smoke_app.py 还会主动把 TAVOTTO_WORKER_PYTHON 摘掉。
-        # 此刻运行器上**尚未** pip install matplotlib（在下一步才装），
-        # 所以这一步同时也证明了「机器上没有科学栈也能渲染」。
-        # --expect-control-plane workerd 是同一条思路的另一面：产物自带的
-        # Rust supervisor 被自动找到、并且这次渲染真的跑在它上面
-        # （回退到 Python 池是静默降级，不断言就永远发现不了）。
         run: |
           $env:TAVOTTO_WORKER_PYTHON = $null
           python scripts/smoke_app.py --exe dist/Tavotto/Tavotto.exe `
@@ -1632,8 +1212,6 @@ jobs:
             --tutorial
 
       - name: 冒烟②：中文 + 空格路径下仍走内置 runtime
-        # 用户名带中文、项目路径带空格是国内最常见的组合，也是历来最容易
-        # 出问题的一档（编码、引号、路径分隔符）
         run: |
           $env:TAVOTTO_WORKER_PYTHON = $null
           $dst = "$env:RUNNER_TEMP\我的 论文 图\figures"
@@ -1649,8 +1227,6 @@ jobs:
         run: python -m pip install --only-binary=matplotlib matplotlib
 
       - name: 冒烟③：用户指定的解释器仍然优先于内置
-        # 高级用户的出口不能被内置 runtime 挤掉——脚本要 rdkit / 自家实验室的库时
-        # 只有他自己那套环境才行。expect-source=env_override 就是这条的看护。
         run: |
           $env:TAVOTTO_WORKER_PYTHON = (Get-Command python).Source
           python scripts/smoke_app.py --exe dist/Tavotto/Tavotto.exe `
@@ -1658,32 +1234,11 @@ jobs:
 
       - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
         working-directory: web
-        # webkit = macOS 桌面壳（WKWebView）与 Safari 的引擎（审计 P1-03）：黄金路径与
-        # 可访问性在它上面各跑一遍——只在跑 webkit project 的那一片上装（matrix.browsers）。
-        #
-        # **实验（CI02，2026-09-16）：不带 `--with-deps`。** 这一步原来 245s / 231s，按日志时间戳
-        # 拆开：`pnpm install` 1s（build_frontend.py 早装过）、浏览器下载 17s / 27s，其余
-        # **226s / 204s 全是 `--with-deps` 在跑 playwright-core 的 install_media_pack.ps1——
-        # Windows Server 上 `Install-WindowsFeature Server-Media-Foundation`**（webkit 不触发任何
-        # Windows 依赖安装；posix-e2e 的 `--with-deps` 是 apt 装真依赖，那边保留）。而这条腿是
-        # CI01 删边后合并资格的关键路径（frontend → 本 job → gate），每片 −200s 直接落到资格时长上。
-        # 「Chromium / WebKit 在 windows-latest 镜像上是否需要 Media Foundation」本机（macOS）证不了，
-        # **由本 PR 自己的 full-ci run 判**：128 条 e2e 会当场说明浏览器起不起得来；红了（启动失败
-        # 那一类，看 playwright-report）就把 `--with-deps` 加回来，一行回退。合同：
-        # tests/test_merge_queue_workflows.py::TestBuildReuseAndCaches::test_windows_installs_browsers_without_with_deps_and_posix_keeps_it。
-        # 数字与拆分：docs/implementation/ci-foundation/CI02_BUILD_REUSE.md §2 / evidence/ci02/playwright_install_split.json。
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install ${{ matrix.browsers }}
 
       - name: Playwright 分片自验（本片 == 全集里属于本片 project 的那些）
-        # 运行时那一层（上面 ③ 之前的 ②）：脚本自己起 node 跑两次 `playwright test --list`
-        # （全量 + 本片），按 (project, file:line:col, title) 的**集合**比——不是条数。
-        # 各片并集 ≠ 全集、两片有交集、同一 project 的 `--shard=i/n` 没凑齐 1..n、清单读不懂，
-        # 都在这里退非零，job 红在 e2e 之前（脚本对本片与其余每一片各跑一次 `--list`）。`--projects` /
-        # `--others` 的值以 `--` 开头，要写 `--opt=值`（argparse 会把空格后的 `--project=…` 当下一个选项）；
-        # `--others` 里各片用 `|` 隔开。
-        # 两份清单 + check.json 写进 RUNNER_TEMP，下面上传作证据——只作证据，不作判定输入。
         run: >-
           python scripts/ci/playwright_shard_check.py
           --shard ${{ matrix.shard }}
@@ -1696,23 +1251,6 @@ jobs:
         working-directory: web
         env:
           TAVOTTO_T11_DIAGNOSTICS_DIR: ${{ runner.temp }}/first-run-diagnostics
-        # **step 级上限 45 分钟**（job 级 60 不动）。CI00 实测这一步 18.7 分钟（三个 project
-        # 全跑）；分片后实测片 1 8.2–9.1 分钟（493–545s）、片 2 6.0–6.3 分钟（359–377s；
-        # run 35011613925 / 35031461863 / 35031790918，CI05_COMPARISON.md §4.4），当时定 30。
-        # 2026-10-07 chromium 一个 project 涨到片 1 这一步 27.4–29.4 分钟（合并组 37703194494 /
-        # 37692897137 / 37687682402、PR run 37696416477 / 37696425645；片 2 仍 10.1–12.8 分钟），
-        # PR #828 / #833 在 30.0 分钟被 step 级上限误杀（190–194 条过、约 17 条没跑到）。
-        # 按 project 切的片已经切不动了（片 1 只有 chromium 一个 project），所以放到 45：
-        # 约 1.5 倍余量，加上前后 ~6 分钟的构建与冒烟仍在 job 级 60 之内（挂起照样带日志失败）。
-        # 2026-10-19 chromium 再拆两半（片 1 / 片 3，各 ≈ 20–23 分钟），这一步的预期时长腰斩；
-        # 45 / 60 的上限刻意不动（它们是防挂死，不是性能预算），要不要收紧等新数据攒够再说。
-        # 为什么要有 step 级：
-        # PR #373 的 run 34994534095 attempt 1，这一步从 16:30:58Z 起挂着，直到 job 级上限在
-        # 17:31:10Z 把整个 job 硬杀——step 停在 in_progress，后面的「大图预览内存基准」「上传」
-        # 「失败时收集日志」与全部 Post 步骤都是 pending 没跑，日志 blob 404、artifact 一个
-        # 都没有（docs/implementation/ci-foundation/evidence/ci03c/ci_pr373_attempt1_hang.json）。
-        # step 级超时让挂起变成**带日志的失败**：这一步 failure，后面 `if: failure()` 的收集
-        # 步骤才会跑，playwright-report / test-results 才传得上来。
         timeout-minutes: 45
         run: |
           $env:TAVOTTO_WORKER_PYTHON = $null
@@ -1740,48 +1278,23 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: windows-smoke-first-run-shard${{ matrix.shard }}
           path: ${{ runner.temp }}/first-run-diagnostics/
           if-no-files-found: ignore
           retention-days: 7
 
       - name: 上传分片自验证据
-        # 两份 `--list` 清单 + check.json：日后重平衡与复核用，不是判定输入
         if: always()
-        # 证据上传只作数据、不作判定输入：上传失败（如 artifact 服务 ETIMEDOUT）不得把 job 打红、把整组踢出队列。
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: playwright-shard-check-windows-shard${{ matrix.shard }}
           path: ${{ runner.temp }}/playwright-shard/**
           if-no-files-found: warn
           retention-days: 7
 
-      # 大图预览的 Windows 内存基准（issue #181 / ADR 0022 / Session 05 §5-§7）。
-      #
-      # **刻意不是门禁**：绝对内存在托管 runner 上会飘，按字节做一条闸只会得到
-      # 一个随机红的检查——而随机红的检查最后一定会被人忽略掉，比没有检查更坏
-      # （Session 05 §6）。结构性那条闸在上一步的 `pnpm e2e`
-      # （`web/e2e/large-figure.spec.ts` 断言 DOM 节点数与 `<path>` 数），
-      # 它是真门禁；这一步只出数据。
-      #
-      # `continue-on-error` + 脚本自身恒退 0：采样拿不到计数器时报
-      # `available:false` 而不是让这个 job 红——一个量不到内存的基准是坏基准，
-      # 一个因此把发布挡住的基准是 bug。
-      # 走的是**跨平台那两条命令**，不是一份 Windows 专用脚本。
-      #
-      # 上一版是 `scripts/bench_large_preview_windows.ps1`：它起
-      # `Tavotto.exe --no-browser`（打包的 Python sidecar）再 POST
-      # `/api/engine/render`。那条路上**进程树里根本不会出现 WebView2**，
-      # `Measure-Renderer` 只可能报 `no_webview2_descendant`——一个结构上就
-      # 量不到自己主语的基准。另外它既没走会话鉴权（`/api/panels` 回 401），
-      # 也没把 fixture 的产物现跑出来（素材列表是空的）。三条一起，等于
-      # `continue-on-error` 底下常年安静地什么都不产出。
-      #
-      # 现在直接量该量的那一步：**产物挂进真浏览器**。第一条命令走真链路出
-      # 预览 SVG（上一步已经 `pip install matplotlib`），第二条把它挂进
-      # **Windows 自带的 Edge**——与 WebView2 同一个 Chromium 引擎、同一个
-      # 平台。它仍不是 WebView2 本身，产物里 `browserChannel` 如实写着。
       - name: 大图预览内存基准（不阻塞）
         continue-on-error: true
         timeout-minutes: 30
@@ -1797,8 +1310,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          # 按片唯一：upload-artifact v4 同名会失败。每片都出一份（基准本来就只出数据、
-          # 不阻塞；仓库里没有它的消费者，grep 过）。
+          overwrite: true
           name: bench-large-preview-windows-shard${{ matrix.shard }}
           path: ${{ runner.temp }}/bench-large-preview-windows.json
           if-no-files-found: warn
@@ -1808,6 +1320,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: windows-smoke-logs-shard${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/**/app.log
@@ -1819,30 +1332,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # ↓ 镜像自 ci.yml 的 `macos-app-smoke`（生成，勿手改）
   macos-app-smoke:
-    # windows-exe-smoke 的 macOS 对应物（2026-08-18 起）。
-    #
-    # macOS 桌面版从这一版开始也自带内置渲染 runtime，于是同一条承诺
-    # 「没装过 Python / Homebrew / Conda 的 Mac 装完就能渲染、首次不联网」
-    # 也需要一个真验证点。**它必须真构建 runtime、真打进产物、再在不给
-    # TAVOTTO_WORKER_PYTHON 的情况下真跑一次渲染与导出**——否则一台碰巧装着
-    # matplotlib 的运行器会让「runtime 根本没打进去」全程绿灯，而那正是
-    # 用户装完打不开图的原因。
-    #
-    # 这一档在托管运行器上要跑 4–6 分钟（合并组 231–339s，CI00 中位 325s；下 25 MiB
-    # CPython + 装 300 MiB 科学栈 + PyInstaller）。值得：在这之前 macOS 这条腿的渲染是靠 CI 现建的
-    # worker-env 撑着的，等于什么都没验。
-    #
-    # e2e 不在这里跑（Windows 那条已经覆盖真实界面），避免把 PR 门禁再拉长一倍。
-    # 合并资格档：只在 merge_group 的组合提交（或带 `full-ci` 标签的 PR）上
-    # 跑——这一档是这套 CI 里最贵的部分，而它真正要回答的问题是「这个最终
-    # 组合能不能进 main」，那个问题只在 merge_group 上问得准确。
-    # 显式按事件分支，不写 `!= 'pull_request'` 这种过宽条件：那种否定式会把
-    # push / schedule / 未来新增的任何事件全兜进重型路径，而 PR 字段只在
-    # pull_request 事件里存在——merge_group payload 里没有 draft / labels。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
-    # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [plan, frontend]
     permissions:
       contents: read
@@ -1864,18 +1355,12 @@ jobs:
         run: python scripts/build_frontend.py
 
       - name: 构建画布产物进包
-        # tavotto.spec 只收与本次源码一致的 codex-plugin/mcp/widget/canvas.html（不进库，ADR 0043），
-        # 缺了拒绝打包；`tavotto-cli mcp` 靠它给宿主内嵌画布（上一步已装好 web 依赖）
         run: python scripts/build_mcp_widget.py
 
-      # **不设 TAVOTTO_WORKERD**——冒烟要验的正是「产物自带的那份被自动找到」
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: workerd
-          # release profile 的 target/ 与 workerd job 的 dev profile 不是同一份，所以
-          # 不是 `workerd` 而是 `workerd-release`；与 cache-seed 的 (windows / macos,
-          # workerd-release) 腿同键，那两条腿跑的就是下面这一条 cargo build --release。
           shared-key: workerd-release
       - name: 构建 Rust supervisor（tavotto-workerd）
         run: cargo build --release --manifest-path workerd/Cargo.toml
@@ -1887,17 +1372,12 @@ jobs:
           key: cpython-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/runtime-lock.json') }}
 
       - name: 构建内置渲染 runtime（python-build-standalone）
-        # 目标按本机平台/架构自动挑。脚本自己做 SHA-256 校验（期望值取自 pbs
-        # 上游发布的 SHA256SUMS）、按 .dist-info 核对版本，并用刚装好的解释器
-        # **逐个 import + 画一张真图**；任何一步不过就直接失败在这里。
         env:
           PIP_DEFAULT_TIMEOUT: "30"
           PIP_RETRIES: "5"
         run: python scripts/build_worker_runtime.py --clean
 
       - name: 装打包依赖
-        # 主进程**不装科学栈**，免得 PyInstaller 顺手打进去；装 requirements.txt 那份钉死的运行时闭包
-        # （U10 起含 RenderCore 的五个包，ADR 0072）
         env:
           PIP_DEFAULT_TIMEOUT: "30"
           PIP_RETRIES: "5"
@@ -1905,10 +1385,6 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           python -m pip install -r requirements.txt
 
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -1924,12 +1400,8 @@ jobs:
           TAVOTTO_REQUIRE_RUNTIME: "1"
         run: pyinstaller packaging/tavotto.spec --noconfirm
 
-      # 发出去的 runtime 必须与构建时冒烟过的那一份逐字节一致：PyInstaller 6 会把 Analysis datas 里的
-      # Mach-O / PE 改判成 BINARY 并改写、把依赖复制到 _internal/ 顶层（#1051；macOS ≈ 48 MB）。与
-      # scripts/build_desktop.py 发行链那道闸同一个函数——主语是 dist/ 里真产出的字节。
       - name: 校验：内置 runtime 原样进包（逐字节）
         shell: bash
-        # -X utf8：Windows runner 的控制台是 cp1252，打印中文结论会 UnicodeEncodeError（闸门已判完却被打红）
         run: |
           python -X utf8 - <<'PY'
           import sys
@@ -1942,7 +1414,6 @@ jobs:
           print("内置 runtime 与 runtime/ 逐字节一致")
           PY
 
-      # 退役扫描（U10，ADR 0072）：冻结产物里的原生库名单零 mupdf、PDFium / qpdf 在、字体 16 张——主语是 dist/。
       - name: 退役扫描（冻结产物）
         shell: bash
         run: python scripts/ci/retirement_scan.py --skip source,deps,block --dist dist/Tavotto
@@ -1974,18 +1445,11 @@ jobs:
           du -sh "$RT"
 
       - name: 架构核对（产物里不许混进另一个架构的 Mach-O）
-        # 一个 x86_64 的 .so 混进 arm64 的包里，签名/公证都可能过，
-        # 症状要等到用户 import 那个包时才出现
         run: |
           python scripts/codesign_macos.py scan --app dist/Tavotto --quiet \
             --expect-arch "$(python -c 'import platform;print(platform.machine())')"
 
       - name: 冒烟①：干净 Mac（无 Homebrew/Conda 干扰、无 TAVOTTO_WORKER_PYTHON）
-        # **本次改动的核心验收**。--expect-source bundled 断言渲染真的走了内置
-        # runtime；--expect-runtime 再断言「本该带 runtime 且带的这份完整」。
-        # 此刻运行器上**尚未** pip install matplotlib（在下一步才装），
-        # 所以这一步同时证明了「机器上没有科学栈也能渲染」。
-        # smoke_app.py 会主动把 TAVOTTO_WORKER_PYTHON / Conda / PYTHONHOME 摘掉。
         run: |
           python scripts/smoke_app.py --exe dist/Tavotto/Tavotto \
             --figures examples/runtime_check \
@@ -1995,7 +1459,6 @@ jobs:
             --tutorial
 
       - name: 冒烟②：中文 + 空格路径下仍走内置 runtime
-        # 项目路径与**用户数据目录**都放到中文+空格路径下——两者的失败方式不同
         run: |
           set -euo pipefail
           DST="$RUNNER_TEMP/我的 论文 图/figures"
@@ -2012,8 +1475,6 @@ jobs:
         run: python -m pip install --only-binary=matplotlib matplotlib
 
       - name: 冒烟③：用户指定的解释器仍然优先于内置
-        # 高级用户的出口不能被内置 runtime 挤掉——脚本要 rdkit / 自家实验室的库时
-        # 只有他自己那套环境才行
         run: |
           TAVOTTO_WORKER_PYTHON="$(command -v python)" \
             python scripts/smoke_app.py --exe dist/Tavotto/Tavotto \
@@ -2023,6 +1484,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: macos-smoke-logs
           path: |
             ${{ runner.temp }}/**/app.log
@@ -2032,41 +1494,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # ↓ 镜像自 ci.yml 的 `posix-e2e`（生成，勿手改）
   posix-e2e:
     name: posix-e2e (${{ matrix.shard }}/5)
-    # **POSIX 那条 e2e 腿**（issue #30 / STATUS 的 R-16）。
-    #
-    # 在这之前，全仓唯一执行 `pnpm e2e` 的地方是 windows-exe-smoke，于是
-    # `web/e2e/error-recovery-en.spec.ts` 里两条 `test.skip(win32)`
-    # （项目目录不可读 / 导出目录不可写，靠的是 POSIX 权限位）在唯一存在的
-    # 那条腿上**恒跳过**——收得到不等于跑得过，它们只在作者本机绿过，
-    # CI 里一次都没有进过断言。空转的门禁比没有门禁更坏。
-    #
-    # 这条腿**不打包**：不设 `TAVOTTO_EXE`，fixtures 回退到 `python -m tavotto`
-    # （web/e2e/fixtures.ts 的 launchCommand）。产物形态的验证归 Windows 那条，
-    # 这里要回答的是另一个问题——**同一套界面在 POSIX 的权限 / 路径语义下
-    # 还成不成立**。所以也不需要内置 runtime / PyInstaller / Rust supervisor，
-    # 十来分钟的构建全部省掉。
-    #
-    # 只跑 chromium 与 chromium-en 两个 project：webkit 那档验的是 macOS 桌面壳
-    # 的引擎，已经在 windows-exe-smoke 上跑过，在 Linux 上再跑一遍只是把腿拉长。
-    #
-    # 合并资格档：与另外两条重腿同档，只在 merge_group 的组合提交（或带
-    # `full-ci` 标签的 PR）上跑，PR 快线不受影响。显式按事件分支，不写
-    # `!= 'pull_request'` 那种过宽的否定条件。
-    # **改到 e2e 用例的 PR 在 PR 上也跑这条腿**（不管 risk 档、有没有 full-ci）：`docs-scope` 的输出
-    # `e2e_specs_changed`（web/e2e/** 与 playwright 配置，见 scripts/ci/docs_scope.py）为 true 时，
-    # windows-exe-smoke 与 posix-e2e 两条 e2e 腿一起在 PR 上跑——#1736 只改了一步 e2e 的
-    # click→Tab，PR 上这两条腿都 skipped，进合并组才第一次跑、Windows webkit 红了被踢
-    # （merge group run 41817554523）。merge_group / full-ci 的条件不变；Gate 见
-    # ci-integration-gate 的 `--e2e-legs`，规则 docs/rules/ci/ci-lanes.md。
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
-    # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [plan, frontend]
-    # #768：独立 GitHub 托管 Runner 通过 Playwright 原生 --shard 划分测试（2026-11-26 三台 → 五台：每片 job 22–26 分钟、
-    # 在 frontend 之后才开始，Windows 那条切六片后它会变成最晚的腿；五片每片约 14–16 分钟）。
-    # Gate 原有 posix-e2e id 不变；任一矩阵副本失败整个 needs 都失败。
     strategy:
       fail-fast: false
       matrix:
@@ -2089,8 +1520,6 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       - name: 装 Tavotto 与渲染依赖
-        # matplotlib 不是运行期依赖（用户自己的解释器才是渲染环境），
-        # 这条腿要真渲染出图，所以显式装一份。
         env:
           PIP_DEFAULT_TIMEOUT: "30"
           PIP_RETRIES: "5"
@@ -2098,10 +1527,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e . matplotlib --only-binary=matplotlib
 
-      # 批准字体（U10，ADR 0060 / 0072）：RenderCore 是默认后端，字体不进 git——按 allowlist 的 sha256 取到
-      # 包内目录（hash 不符当场失败、不重试）。少了这一步：rendercore 用例 skip（skip 不是绿）、真渲染 /
-      # 导出的用例报 fonts_dir_missing。缓存只复用归档下载，不能跳过下面的取出与逐项校验。
-      # 只缓存下载归档；命中后仍重核 tarball、各字体与许可证，不缓存包内字体目录。
       - name: 缓存批准字体归档（恢复后仍逐项验 SHA-256）
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -2114,31 +1539,16 @@ jobs:
           python scripts/fetch_fonts.py --check
 
       - name: 构建前端进包
-        # 包内 `src/tavotto/web/` 优先于 `web/dist`——不跑这一步测的是旧界面。
         run: python scripts/build_frontend.py
 
       - name: 构建画布产物给 e2e 用
-        # ADR 0043 之后 `codex-plugin/mcp/widget/canvas.html` 不再入库，而
-        # web/e2e/mcp-canvas.spec.ts 从那个位置读**真产物**挂进 iframe。这条腿要
-        # 自己构建一份（写到默认位置，已被 .gitignore 挡住；上一步已装好 web 依赖）。
-        # 不构建 = 四条 mcp-canvas 用例 ENOENT（#290 full-ci run 34014889780）。
         run: python scripts/build_mcp_widget.py
 
       - name: Playwright 黄金路径（真实界面 + python -m tavotto）
         working-directory: web
         env:
-          # 不设 TAVOTTO_EXE：这条腿刻意跑源码形态（见上）。
           TAVOTTO_PYTHON: ${{ steps.py.outputs.python-path }}
-          # 多写一份 JSON 报告给下一步的功能登记表核对（web/playwright.config.ts 见到它才加 json reporter）
           TAVOTTO_E2E_JSON: ${{ runner.temp }}/e2e-results.json
-        # **step 级上限 35 分钟**（job 级 45 不动，step 必须严格小于 job 级，留 10 分钟给
-        # 收集 / 上传 / Post 步骤）：CI00 实测这一步 7.4 分钟，现在 209 条用例（180 通过、
-        # 29 跳过）单 worker 约 19.7 分钟，run 36734896556（#679 的 full-ci）被旧的 20 分钟
-        # 上限杀掉、没有任何用例失败；2026-10-14 #1000 又在 35 分钟时只执行约 274 个用例。
-        # 现在按 #768 用三台 Runner 分片，35 分钟是每片的独立止损线。理由与
-        # windows-exe-smoke 那一步相同——job 级上限硬杀时 step 停在 in_progress、
-        # `if: failure()` 的收集步骤不跑、日志 blob 与 artifact 都没有（PR #373 attempt 1）；
-        # step 级超时把挂起变成带日志的失败。
         timeout-minutes: 35
         run: |
           pnpm install --frozen-lockfile
@@ -2158,9 +1568,6 @@ jobs:
             > "$RUNNER_TEMP/e2e-planned.json"
           pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5
 
-      # 功能登记表的「真跑」那一半（ADR 0097）：合并态这次运行的报告里，每个 active 功能登记的
-      # 用例都出现了、结论都是 expected / flaky。skipped 判红（skip 不是绿），报告里没有它也判红
-      # （没跑不是绿）——静态扫描看不见从别的模块 import 进来的 skip，这一步看得见。
       - name: 功能登记表：登记的用例在合并态真的执行并通过
         env:
           TAVOTTO_E2E_JSON: ${{ runner.temp }}/e2e-results.json
@@ -2173,6 +1580,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          overwrite: true
           name: posix-e2e-report-${{ matrix.shard }}
           path: |
             web/playwright-report/**

@@ -2,7 +2,7 @@
 """合入后全套检查确认红之后：只跑失败的用例，在「上个全绿 … 首个红」之间二分，给出嫌疑提交 / PR。
 
 分两层：`Bisect` 与 `resolve_nodeid` 是纯逻辑（用例见 tests/test_post_merge_bisect.py）；`run` 才碰 git 与
-pytest，由 `.github/workflows/post-merge-bisect.yml` 在与失败相同的系统上调用。
+pytest，由 `post-merge-judge.yml` 的 bisect job 在与失败相同的系统上调用。
 
 * **步数有上限**（`--max-steps`，默认 6，够 64 个提交）：到顶没收敛就如实给出剩下的嫌疑区间，不硬凑一个答案。
 * **先验两端**：首个红的提交上这些用例必须真的红、上个全绿的提交上必须真的绿；否则不二分，直接说
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -109,7 +110,9 @@ class Bisect:
             status = "capped"
         else:
             status = "exhausted"  # 剩下的提交都 skip 了，没法再缩
-        return BisectResult(suspects, exact, len(self.log), status == "capped", status, log=self.log)
+        return BisectResult(
+            suspects, exact, len(self.log), status == "capped", status, log=self.log
+        )
 
 
 def run_bisect(
@@ -120,14 +123,22 @@ def run_bisect(
     first = probe(bad_sha)
     if first != BAD:
         return BisectResult(
-            commits, False, 0, False, "premise-failed",
+            commits,
+            False,
+            0,
+            False,
+            "premise-failed",
             f"首个红的提交 {bad_sha[:10]} 上这些用例这次没有红（{first}）：偶发或环境差异，不二分",
             [{"sha": bad_sha, "outcome": first}],
         )
     base = probe(good_sha)
     if base != GOOD:
         return BisectResult(
-            commits, False, 0, False, "premise-failed",
+            commits,
+            False,
+            0,
+            False,
+            "premise-failed",
             f"上个全绿的提交 {good_sha[:10]} 上这些用例这次不是绿的（{base}）：环境差异，不二分",
             [{"sha": bad_sha, "outcome": first}, {"sha": good_sha, "outcome": base}],
         )
@@ -139,6 +150,7 @@ def run_bisect(
 
 def summarize(result: BisectResult, subjects: dict[str, str]) -> str:
     """给 issue 看的一段话。"""
+
     def line(sha: str) -> str:
         return f"`{sha[:10]}` {subjects.get(sha, '')}".rstrip()
 
@@ -156,12 +168,22 @@ def summarize(result: BisectResult, subjects: dict[str, str]) -> str:
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["git", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ).stdout
 
 
 def make_probe(nodeids: list[str], install_cmd: str, timeout_s: int) -> Callable[[str], str]:
     def probe(sha: str) -> str:
-        subprocess.run(["git", "-c", "advice.detachedHead=false", "checkout", "--detach", sha], check=True)
+        subprocess.run(
+            ["git", "-c", "advice.detachedHead=false", "checkout", "--force", "--detach", sha],
+            check=True,
+        )
         installed = subprocess.run(install_cmd, shell=True, timeout=timeout_s)  # noqa: S602 - 命令来自 workflow 写死的输入
         if installed.returncode != 0:
             return SKIP
@@ -179,31 +201,40 @@ def make_probe(nodeids: list[str], install_cmd: str, timeout_s: int) -> Callable
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--good", required=True, help="上个全绿的提交")
-    ap.add_argument("--bad", required=True, help="首个红的提交")
-    ap.add_argument("--cases-json", required=True, type=Path, help='[["classname","name"], …]')
+    ap.add_argument(
+        "--task-env", required=True, help="环境变量名，值是 judge 给的 {good, bad, cases} JSON"
+    )
     ap.add_argument("--max-steps", type=int, default=6)
     ap.add_argument("--install-cmd", required=True)
     ap.add_argument("--timeout-minutes", type=int, default=40)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--github-output", help="把结果写成 result=<单行 JSON>")
     args = ap.parse_args(argv)
     if not 1 <= args.max_steps <= 12:
         raise SystemExit("--max-steps 只认 1..12")
-    commits = _git("rev-list", "--first-parent", "--reverse", f"{args.good}..{args.bad}").split()
-    if not commits or commits[-1] != _git("rev-parse", args.bad).strip():
+    task = json.loads(os.environ[args.task_env])
+    good, bad = task["good"], task["bad"]
+    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (good, bad)):
+        raise SystemExit("good / bad 必须是完整的提交 SHA")
+    commits = _git("rev-list", "--first-parent", "--reverse", f"{good}..{bad}").split()
+    if not commits or commits[-1] != _git("rev-parse", bad).strip():
         raise SystemExit("good..bad 之间没有提交，或 bad 不在 good 的 first-parent 后代上")
     subjects = {
         line.split(" ", 1)[0]: line.split(" ", 1)[1] if " " in line else ""
-        for line in _git("log", "--first-parent", "--format=%H %s", f"{args.good}..{args.bad}").splitlines()
+        for line in _git("log", "--first-parent", "--format=%H %s", f"{good}..{bad}").splitlines()
     }
     # 用例 id 以首个红的提交上的文件布局为准
-    _git("checkout", "--detach", args.bad)
-    cases = json.loads(args.cases_json.read_text(encoding="utf-8"))
-    nodeids = [n for c, name in cases if (n := resolve_nodeid(c, name, lambda p: Path(p).is_file()))]
+    _git("checkout", "--detach", bad)
+    cases = task["cases"]
+    nodeids = [
+        n for c, name in cases if (n := resolve_nodeid(c, name, lambda p: Path(p).is_file()))
+    ]
     if not nodeids:
         raise SystemExit("没有一条失败用例能对上文件，无法二分")
     result = run_bisect(
-        commits, args.good, make_probe(nodeids, args.install_cmd, args.timeout_minutes * 60), args.max_steps
+        commits,
+        good,
+        make_probe(nodeids, args.install_cmd, args.timeout_minutes * 60),
+        args.max_steps,
     )
     payload = {
         "status": result.status,
@@ -214,7 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         "nodeids": nodeids,
         "log": result.log,
     }
-    args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.github_output:
+        short = {k: payload[k] for k in ("status", "exact", "steps", "suspects", "summary")}
+        with open(args.github_output, "a", encoding="utf-8") as f:
+            f.write("result=" + json.dumps(short) + "\n")
     print(payload["summary"])
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
