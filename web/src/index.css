@@ -1767,3 +1767,32 @@ samp,
     border-color: #bdbab2;
   }
 }
+
+/* 说明条的单个动作：不是条里再放一颗钮，而是条的右侧一段（stacked = 底部一条）整段可点。
+   多于一颗时不走这里，照常排成普通按钮。圆角跟着说明条外沿走；详情展开后右下角接着内容，收成直角。 */
+.notice-action:has(> button:only-child) {
+  align-items: stretch;
+  padding: 0;
+}
+.notice-action[data-notice-action='end']:has(> button:only-child) {
+  min-width: 20%;
+}
+.notice-action > button:only-child {
+  flex: 1;
+  height: auto;
+  min-height: 30px;
+  padding-inline: 14px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background-color: var(--color-surface-active);
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.notice-action[data-open] > button:only-child {
+  border-bottom-right-radius: 0;
+}
+.notice-action[data-notice-action='bottom'] > button:only-child {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.notice-action > button:only-child:hover:not(:disabled) {
+  background-color: var(--color-selected);
+}

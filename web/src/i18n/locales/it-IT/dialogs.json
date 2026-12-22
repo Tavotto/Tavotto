@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} file non ha superato la verifica; vedi i dettagli",
     "resultInspectionFailed_many": "{{count}} file non hanno superato le verifiche; vedi i dettagli",
     "resultInspectionFailed_other": "{{count}} file non hanno superato le verifiche; vedi i dettagli",
-    "resultAdvisories_one": "{{count}} file contiene elementi da controllare; vedi i dettagli",
-    "resultAdvisories_many": "{{count}} file contengono elementi da controllare; vedi i dettagli",
-    "resultAdvisories_other": "{{count}} file contengono elementi da controllare; vedi i dettagli",
+    "resultAdvisories_one": "{{count}} da controllare",
+    "resultAdvisories_many": "{{count}} da controllare",
+    "resultAdvisories_other": "{{count}} da controllare",
     "resultScriptSkipped_one": "{{count}} modifica non riportata nel .py",
     "resultScriptSkipped_many": "{{count}} modifiche non riportate nel .py",
     "resultScriptSkipped_other": "{{count}} modifiche non riportate nel .py",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "Verifica non superata: {{items}}",
       "advisory": {
-        "type3_fonts": "Da controllare: vengono usati font Type 3 ({{fonts}}), che riviste come IEEE ed Elsevier respingono. Se la figura ha uno script, ridisegnarla dallo script li elimina.",
-        "scripted_raster": "Da controllare: {{panels}} è incorporata come un’unica bitmap. Poiché ha uno script, può essere ridisegnata in formato vettoriale."
+        "type3_fonts": "Vengono usati font Type 3 ({{fonts}}), che riviste come IEEE ed Elsevier respingono.",
+        "scripted_raster": "{{panels}} è incorporata come un’unica bitmap. Poiché ha uno script, può essere ridisegnata in formato vettoriale."
       },
       "check": {
         "integrity": "integrità",

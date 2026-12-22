@@ -1928,7 +1928,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     expect(badge()).toBeNull()
   })
 
-  it('可选项 failed：文件已交付，但红着说出是哪一项', async () => {
+  it('可选项 failed：文件已交付，但用正文色说出是哪一项（不染色，数量在摘要行）', async () => {
     jobOutputs = [
       output(manifest({ integrity: 'verified', size: 'verified', dpi_tag: 'failed', raster_density: 'unknown' })),
     ]
@@ -1937,7 +1937,9 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await openResultDetail()
     expect(badge()?.dataset.inspection).toBe('failed')
     expect(badge()?.textContent).toBe('核验未通过：分辨率标签')
-    expect(badge()?.className).toContain('text-danger')
+    expect(badge()?.className).toContain('text-ink')
+    expect(badge()?.className).not.toMatch(/text-(danger|warn)/)
+    expect(document.body.querySelector('[data-export-result]')?.textContent).toContain('核验未通过')
   })
 
   // 成品实测字号（ADR 0203）：唯一带数的一项——失败时说出界面上显示的两个数；
@@ -2013,14 +2015,14 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await click(button('开始导出')!)
     const result = document.body.querySelector('[data-export-result]')
     expect(result, '有留意的结果必须留在对话框里').not.toBeNull()
-    expect(result?.textContent).toContain('1 个文件有需留意的地方，见详情')
+    expect(result?.textContent).toContain('1 个需留意')
     await openResultDetail()
     const lines = [...document.body.querySelectorAll<HTMLElement>('[data-inspection-advisory]')]
     // 不认识的码不画（老前端 + 新服务端）
     expect(lines.map((l) => l.dataset.inspectionAdvisory)).toEqual(['type3_fonts', 'scripted_raster'])
     expect(lines[0].textContent).toContain('Type 3 字体（DejaVuSans）')
     expect(lines[1].textContent).toContain('plot.png 是整张位图嵌进来的')
-    expect(lines[1].className).toContain('text-warn')
+    expect(lines[1].className).not.toMatch(/text-(danger|warn)/)
     // 留意不是失败：没有红色的核验未通过
     expect(document.body.querySelector('[data-inspection="failed"]')).toBeNull()
   })
@@ -2116,7 +2118,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       const btn = redrawButton()
       expect(btn?.textContent).toBe('用脚本重画并重新导出')
       // 紧跟在 Type 3 那一句下面
-      expect(btn?.parentElement?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
+      expect(btn?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
       expect(exportBodies).toHaveLength(1)
       await click(btn!)
       await until(() => exportBodies.length === 2)
@@ -4270,7 +4272,7 @@ describe('visible export recovery', () => {
     await act(async () => { await runExport(input()) })
     expect(document.querySelector('[data-export-failed]')).toBeNull() // 走的是逐项结果分支
     await openResultDetail()
-    expect(document.querySelectorAll('[data-export-result] p.text-danger-content').length).toBe(2)
+    expect(document.querySelectorAll('[data-export-result] [data-export-output-failed]').length).toBe(2)
     expect(document.querySelector('[data-task-diagnostic][data-task-diagnostic-kind="export"]')).toBeTruthy()
   })
 
@@ -5056,9 +5058,9 @@ describe('导出页改版（beta 0.19.0b3 反馈）', () => {
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-result]')!.textContent).toContain('2 个成功，1 个失败')
-    expect(q('[data-export-result] p.text-danger-content')).toBeNull()
+    expect(q('[data-export-output-failed]')).toBeNull()
     await openResultDetail()
-    expect(q('[data-export-result] p.text-danger-content')).toBeTruthy()
+    expect(q('[data-export-output-failed]')?.textContent).toMatch(/^TIFF.+/)
   })
 
   it('核验未通过的文件不能藏进详情：摘要行上点名数量；「未核验」常态则不上摘要', async () => {
@@ -5404,7 +5406,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-journal-dpi]')).toBeNull()
   })
 
-  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带格式标签与体积且不带日志复制钮', async () => {
+  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带文件名与体积且不带日志复制钮', async () => {
     jobWarnings = []
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
@@ -5413,7 +5415,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
-    expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')
+    expect(document.body.querySelector('[data-export-output-row]')?.textContent).toContain('.pdf')
     expect(document.body.querySelector('[data-export-output-meta]')?.textContent).toContain('80 × 60 mm · 1.2 KB')
     expect(document.body.querySelector('[data-export-result] [data-notice-copy]')).toBeNull()
   })

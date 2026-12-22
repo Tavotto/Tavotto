@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} archivo no superó la comprobación; consulte los detalles",
     "resultInspectionFailed_many": "{{count}} archivos no superaron la comprobación; consulte los detalles",
     "resultInspectionFailed_other": "{{count}} archivos no superaron la comprobación; consulte los detalles",
-    "resultAdvisories_one": "{{count}} archivo tiene algo que revisar; consulte los detalles",
-    "resultAdvisories_many": "{{count}} archivos tienen algo que revisar; consulte los detalles",
-    "resultAdvisories_other": "{{count}} archivos tienen algo que revisar; consulte los detalles",
+    "resultAdvisories_one": "{{count}} por revisar",
+    "resultAdvisories_many": "{{count}} por revisar",
+    "resultAdvisories_other": "{{count}} por revisar",
     "resultScriptSkipped_one": "{{count}} cambio no está en el .py",
     "resultScriptSkipped_many": "{{count}} cambios no están en el .py",
     "resultScriptSkipped_other": "{{count}} cambios no están en el .py",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "No se superó la comprobación: {{items}}",
       "advisory": {
-        "type3_fonts": "Por revisar: se usan fuentes Type 3 ({{fonts}}), que revistas como IEEE y Elsevier rechazan. Si se vuelve a dibujar una figura con script desde su script, desaparecen.",
-        "scripted_raster": "Por revisar: {{panels}} está incrustado como un único mapa de bits. Tiene script, por lo que puede volver a dibujarse como vectores."
+        "type3_fonts": "Se usan fuentes Type 3 ({{fonts}}), que revistas como IEEE y Elsevier rechazan.",
+        "scripted_raster": "{{panels}} está incrustado como un único mapa de bits. Tiene script, por lo que puede volver a dibujarse como vectores."
       },
       "check": {
         "integrity": "integridad",

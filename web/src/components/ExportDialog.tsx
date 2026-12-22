@@ -51,7 +51,7 @@ import {
   FileExclamationPoint,
   ImageOff,
   Info,
-  OctagonAlert,
+  ChevronRight,
   RefreshCw,
   TriangleAlert,
   X,
@@ -3967,8 +3967,8 @@ export function ResultBlock({
       }
       detail={
         <div className="flex flex-col gap-2 whitespace-normal font-sans text-sm">
-          {edited && <p className="text-warn-content">{ex("editedDuringExport")}</p>}
-          <div className="flex flex-col gap-1.5">
+          {/* 一张平的清单：细线分行，不套小卡片、不染色、不重复图标（几个失败、几个需留意在摘要行里已经说了） */}
+          <div className="-mt-2 flex flex-col divide-y divide-border">
             {job.outputs.map((o) => (
               <OutputRow
                 key={`${o.format}-${o.name ?? "x"}`}
@@ -4070,19 +4070,13 @@ function OutputRow({
   const [revealError, setRevealError] = useState<string | null>(null);
   if (out.status === "failed" || !out.name) {
     return (
-      <p className="flex items-start gap-2 text-sm text-danger-content">
-        <IconSlot>
-          <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
-        </IconSlot>
-        {ex("outputFailed", {
-          // 一批里根本没起来的那张没有格式，点名用图名
-          format: out.format === "script" ? ".py" : out.format ? out.format.toUpperCase() : (out.name ?? ""),
-          reason: outputFailureReason(out),
-        })}
-      </p>
+      <div data-export-output-failed className="flex flex-col gap-0.5 py-2 text-sm">
+        {/* 与写出来的文件同一种行：上面是谁（一批里根本没起来的那张没有格式，点名用图名），下面是为什么 */}
+        <p className="text-ink">{out.format === "script" ? ".py" : out.format ? out.format.toUpperCase() : (out.name ?? "")}</p>
+        <p className="text-ink-2">{outputFailureReason(out)}</p>
+      </div>
     );
   }
-  const formatTag = out.format === "script" ? "PY" : out.format.toUpperCase();
   const dims =
     out.dimensions.px?.[0] && out.dimensions.px?.[1]
       ? translate("measure.pxSize", {
@@ -4100,15 +4094,9 @@ function OutputRow({
   return (
     <div
       data-export-output-row={out.format}
-      className="flex flex-col gap-1 rounded-md bg-surface px-2.5 py-1.5 shadow-thumb"
+      className="flex flex-col gap-0.5 py-2"
     >
       <div className="flex items-center gap-2">
-        <span
-          data-export-format-tag
-          className="shrink-0 rounded-xs bg-surface-hover px-1.5 py-0.5 font-mono text-xs font-medium text-ink-2"
-        >
-          {formatTag}
-        </span>
         {isDesktop() ? (
           // 桌面里不开浏览器式文件标签页：在系统文件管理器中显示。
           // reveal 失败绝不静默——把完整路径告诉用户
@@ -4123,7 +4111,7 @@ function OutputRow({
                   );
               });
             }}
-            className="min-w-0 flex-1 rounded-md text-left font-mono text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
+            className="min-w-0 flex-1 rounded-md text-left text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
           >
             <MiddleEllipsis text={out.name!} />
           </button>
@@ -4134,7 +4122,7 @@ function OutputRow({
             href={apiUrl(out.url ?? "")}
             target="_blank"
             rel="noreferrer"
-            className="min-w-0 flex-1 font-mono text-sm text-ink hover:underline"
+            className="min-w-0 flex-1 text-sm text-ink hover:underline"
           >
             <MiddleEllipsis text={out.name ?? ""} />
           </a>
@@ -4200,27 +4188,14 @@ function InspectionLine({
   return (
     <>
       {state.tone === "failed" && (
-        <p
-          data-inspection="failed"
-          className="flex items-start gap-2 text-sm text-danger-content"
-        >
-          {/* 形状也分等级（`lib/validationText` 的 SEVERITY_ICON：要改 = 八角、需留意 = 三角），不只靠颜色 */}
-          <IconSlot>
-            <OctagonAlert size={ICON_SIZE.sm} aria-hidden />
-          </IconSlot>
+        <p data-inspection="failed" className="text-sm text-ink">
           {parts.join("；")}
         </p>
       )}
       {/* 留意（不是失败）：投稿时可能被退，或者有更好的做法——说清楚是哪几个字体 / 哪几张图 */}
       {advisories.map((a) => (
         <Fragment key={a.code}>
-          <p
-            data-inspection-advisory={a.code}
-            className="flex items-start gap-2 text-sm text-warn-content"
-          >
-            <IconSlot>
-              <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
-            </IconSlot>
+          <p data-inspection-advisory={a.code} className="text-sm text-ink-2">
             {ex(`inspection.advisory.${a.code}`, {
               fonts: (a.fonts ?? []).join("、"),
               panels: (a.panels ?? []).map((id) => id.split(/[\\/]/).pop() || id).join("、"),
@@ -4228,11 +4203,15 @@ function InspectionLine({
           </p>
           {/* 用了 Type 3：有脚本的 PDF 原件能就地换成脚本重画再导一次——与画布角标同一步，不用回画布找 */}
           {a.code === "type3_fonts" && onRedrawFonts && (
-            <div className="pl-3.5">
-              <Button size="sm" data-export-redraw-fonts onClick={onRedrawFonts}>
-                {ex("redrawFontsExport")}
-              </Button>
-            </div>
+            <button
+              type="button"
+              data-export-redraw-fonts
+              onClick={onRedrawFonts}
+              className="-mx-2.5 mt-1 flex h-7 items-center justify-between rounded-md bg-surface-hover px-2.5 text-sm font-medium text-ink outline-none hover:bg-surface-active focus-visible:focus-ring"
+            >
+              {ex("redrawFontsExport")}
+              <ChevronRight size={ICON_SIZE.xs} className="text-ink-3" aria-hidden />
+            </button>
           )}
         </Fragment>
       ))}

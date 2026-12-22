@@ -185,10 +185,10 @@
     "resultInspectionFailed_few": "{{count}} файла не прошли проверку — см. подробности",
     "resultInspectionFailed_many": "{{count}} файлов не прошли проверку — см. подробности",
     "resultInspectionFailed_other": "{{count}} файла не прошли проверку — см. подробности",
-    "resultAdvisories_one": "{{count}} файл требует внимания — см. подробности",
-    "resultAdvisories_few": "{{count}} файла требуют внимания — см. подробности",
-    "resultAdvisories_many": "{{count}} файлов требуют внимания — см. подробности",
-    "resultAdvisories_other": "{{count}} файла требуют внимания — см. подробности",
+    "resultAdvisories_one": "требуют внимания: {{count}}",
+    "resultAdvisories_few": "требуют внимания: {{count}}",
+    "resultAdvisories_many": "требуют внимания: {{count}}",
+    "resultAdvisories_other": "требуют внимания: {{count}}",
     "resultScriptSkipped_one": "{{count}} правка не записана в .py",
     "resultScriptSkipped_few": "{{count}} правки не записаны в .py",
     "resultScriptSkipped_many": "{{count}} правок не записаны в .py",
@@ -384,8 +384,8 @@
     "inspection": {
       "failedItems": "Не пройдено: {{items}}",
       "advisory": {
-        "type3_fonts": "Обратите внимание: используются шрифты Type 3 ({{fonts}}), которые не принимают многие журналы, например IEEE и Elsevier. Если перерисовать рисунок из его скрипта, этих шрифтов не будет.",
-        "scripted_raster": "Обратите внимание: рисунок {{panels}} встроен целиком как растровое изображение. Для него есть скрипт, поэтому его можно перерисовать в векторном виде."
+        "type3_fonts": "Используются шрифты Type 3 ({{fonts}}), которые не принимают многие журналы, например IEEE и Elsevier.",
+        "scripted_raster": "Рисунок {{panels}} встроен целиком как растровое изображение. Для него есть скрипт, поэтому его можно перерисовать в векторном виде."
       },
       "check": {
         "integrity": "целостность",

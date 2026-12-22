@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} arquivo não passou na verificação; veja os detalhes",
     "resultInspectionFailed_many": "{{count}} arquivos não passaram na verificação; veja os detalhes",
     "resultInspectionFailed_other": "{{count}} arquivos não passaram na verificação; veja os detalhes",
-    "resultAdvisories_one": "{{count}} arquivo tem pontos a revisar; veja os detalhes",
-    "resultAdvisories_many": "{{count}} arquivos têm pontos a revisar; veja os detalhes",
-    "resultAdvisories_other": "{{count}} arquivos têm pontos a revisar; veja os detalhes",
+    "resultAdvisories_one": "{{count}} a revisar",
+    "resultAdvisories_many": "{{count}} a revisar",
+    "resultAdvisories_other": "{{count}} a revisar",
     "resultScriptSkipped_one": "{{count}} alteração fora do .py",
     "resultScriptSkipped_many": "{{count}} alterações fora do .py",
     "resultScriptSkipped_other": "{{count}} alterações fora do .py",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "Verificação reprovada: {{items}}",
       "advisory": {
-        "type3_fonts": "A revisar: usa fontes Type 3 ({{fonts}}), que periódicos como IEEE e Elsevier devolvem. Se a figura tiver script, redesenhá-la a partir dele elimina essas fontes.",
-        "scripted_raster": "A revisar: {{panels}} está incorporada como um único bitmap. Como tem script, ela pode ser redesenhada como vetor."
+        "type3_fonts": "Usa fontes Type 3 ({{fonts}}), que periódicos como IEEE e Elsevier devolvem.",
+        "scripted_raster": "{{panels}} está incorporada como um único bitmap. Como tem script, ela pode ser redesenhada como vetor."
       },
       "check": {
         "integrity": "integridade",

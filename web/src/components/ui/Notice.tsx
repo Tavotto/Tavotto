@@ -25,7 +25,9 @@ const ICON: Record<StatusTone, IconComponent> = {
  *   ink-3 叠 5% 墨底实测 4.2:1（axe color-contrast），过不了 AA；
  * - 图标 14px 单色 ink-3；**只有 danger（需要你处理的那一档）图标染 danger 色**，warn / info / ok 同样安静，
  *   靠图标形状分严重度——它们不再是「同形换色」；
- * - 结构：图标 · 一句话 · 至多一个动作（ghost 按钮）· 可选「详情 ›」。技术信息（错误码、HTTP 状态、后端 detail、
+ * - 结构：图标 · 一句话 · 可选「详情 ›」· 至多一个动作。**单个动作不画成一颗独立按钮**：说明条右侧那一段（`stacked` 时是
+ *   底部那一条）从上到下整段就是按钮，底色深一档（`.notice-action`，2026-12-22 用户裁决），调用方传什么 variant 都一样；
+ *   一次给两颗以上时才各自按普通按钮排。技术信息（错误码、HTTP 状态、后端 detail、
  *   请求 id、长路径）放 `detail`：默认折叠，展开是等宽灰底块 +「复制」；
  * - 无障碍不变：danger 带 `role="alert"`，其余没有（调用方可显式传 `role`）。
  *
@@ -48,7 +50,7 @@ export function Notice({
   tone?: StatusTone
   /** 一句话（ink）；与 children 同在时 children 是它下面的次要灰字 */
   title?: ReactNode
-  /** 右侧至多一个动作（一颗 ghost sm 按钮） */
+  /** 至多一个动作（一颗 sm 按钮）；落成说明条右侧一整段 */
   action?: ReactNode
   /** 换图标；false = 不画图标 */
   icon?: IconComponent | false
@@ -61,7 +63,7 @@ export function Notice({
    * 它们是节点、又会被复用时由调用方传一个稳定标识。身份一变，原语自己把详情收起并清掉复制回执。
    */
   detailKey?: string
-  /** 动作与「详情」另起一行放在正文下面（正文占满宽度）：原因句长、侧栏窄时不被挤成一条细柱；默认仍在右侧同一行 */
+  /** 动作放到正文下面、占满整条宽度（「详情」留在正文行）：原因句长、侧栏窄时不被挤成一条细柱；默认在右侧一整段 */
   stacked?: boolean
   children?: ReactNode
 }) {
@@ -80,7 +82,7 @@ export function Notice({
   const toggleEl = hasDetail && (
           <Button
             size="sm"
-            className={cn('shrink-0 text-ink-2', !stacked && '-my-1 self-center')}
+            className="-my-1 shrink-0 self-center text-ink-2"
             aria-expanded={open}
             data-notice-detail-toggle
             onClick={() => setOpen((v) => !v)}
@@ -100,8 +102,8 @@ export function Notice({
       data-notice={tone}
       className={cn('flex flex-col rounded-md bg-surface-hover text-sm leading-5 text-ink', className)}
     >
-      {/* 右侧是主按钮时行内边距加大：28px 的实心钮上下、右侧各露 4px，不顶着说明条的边 */}
-      <div className="flex min-h-[30px] items-start gap-2 py-[5px] pl-2.5 pr-1.5 has-[[data-notice-action]_[data-variant=primary]]:py-2 has-[[data-notice-action]_[data-variant=primary]]:pr-1">
+      <div className="flex min-h-[30px]">
+      <div className="flex min-w-0 flex-1 items-start gap-2 py-[5px] pl-2.5 pr-1.5">
         {Icon && (
           <IconSlot>
             <Icon
@@ -131,24 +133,14 @@ export function Notice({
             </>
           )}
         </div>
-        {!stacked && toggleEl}
-        {/* 图标对齐第一行（items-start），动作按整条说明条竖直居中：正文两行（主句 + 诊断折叠）时按钮不贴顶 */}
-        {!stacked && action != null && (
-          <div className="-my-1 flex shrink-0 items-center gap-1 self-center" data-notice-action>
+        {toggleEl}
+      </div>
+        {!stacked && action != null && action !== false && (
+          <div className="notice-action flex shrink-0 items-center gap-1 py-1 pr-1" data-notice-action="end" data-open={(hasDetail && open) || undefined}>
             {action}
           </div>
         )}
       </div>
-      {/* 打头的幽灵钮没有底色，看得见的是字：收掉它的内边距，字与正文同一条左缘；实心钮按钮形对齐正文、下方多留一点 */}
-      {stacked && (action != null || hasDetail) && (
-        <div
-          className="flex flex-wrap items-center gap-1 pb-[5px] pl-[34px] pr-1.5 has-[[data-variant=primary]]:pb-2 has-[[data-variant=secondary]]:pb-2 [&>[data-variant=ghost]:first-child]:-ml-2.5"
-          data-notice-actions
-        >
-          {action}
-          {toggleEl}
-        </div>
-      )}
       {hasDetail && (
         <Reveal open={open}>
           {detailPlain ? (
@@ -159,6 +151,11 @@ export function Notice({
             <NoticeDetail key={identity}>{detail}</NoticeDetail>
           )}
         </Reveal>
+      )}
+      {stacked && action != null && action !== false && (
+        <div className="notice-action flex flex-wrap items-center gap-1 pb-1.5 pl-[34px] pr-1.5" data-notice-action="bottom">
+          {action}
+        </div>
       )}
     </div>
   )

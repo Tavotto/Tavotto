@@ -176,7 +176,7 @@
     "contentEach": "每張圖分別匯出",
     "exportedCount_other": "已匯出 {{count}} 個檔案",
     "resultInspectionFailed_other": "{{count}} 個檔案未通過檢查，請參閱詳細資訊",
-    "resultAdvisories_other": "{{count}} 個檔案有需要檢閱的地方，請參閱詳細資訊",
+    "resultAdvisories_other": "{{count}} 個需留意",
     "resultScriptSkipped_other": "{{count}} 項修改未寫入 .py",
     "resultWarnings_other": "{{count}} 則提示，請參閱詳細資訊",
     "partialSummary": "{{ok}} 個成功，{{failed}} 個失敗",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "未通過檢查：{{items}}",
       "advisory": {
-        "type3_fonts": "需留意：使用了 Type 3 字型（{{fonts}}），IEEE、Elsevier 等期刊會將其退回。以指令碼重新繪製附有指令碼的圖，即可移除這些字型。",
-        "scripted_raster": "需留意：{{panels}} 以整張點陣圖內嵌。由於它附有指令碼，可以重新繪製為向量圖。"
+        "type3_fonts": "使用了 Type 3 字型（{{fonts}}），IEEE、Elsevier 等期刊會將其退回。",
+        "scripted_raster": "{{panels}} 以整張點陣圖內嵌。由於它附有指令碼，可以重新繪製為向量圖。"
       },
       "check": {
         "integrity": "完整性",

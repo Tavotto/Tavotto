@@ -179,8 +179,8 @@
     "exportedCount_other": "{{count}} Dateien exportiert",
     "resultInspectionFailed_one": "{{count}} Datei hat die Prüfung nicht bestanden; siehe Details",
     "resultInspectionFailed_other": "{{count}} Dateien haben die Prüfung nicht bestanden; siehe Details",
-    "resultAdvisories_one": "{{count}} Datei sollte geprüft werden; siehe Details",
-    "resultAdvisories_other": "{{count}} Dateien sollten geprüft werden; siehe Details",
+    "resultAdvisories_one": "{{count}} zu prüfen",
+    "resultAdvisories_other": "{{count}} zu prüfen",
     "resultScriptSkipped_one": "{{count}} Änderung nicht in der .py-Datei",
     "resultScriptSkipped_other": "{{count}} Änderungen nicht in der .py-Datei",
     "resultWarnings_one": "{{count}} Hinweis; siehe Details",
@@ -356,8 +356,8 @@
     "inspection": {
       "failedItems": "Prüfung nicht bestanden: {{items}}",
       "advisory": {
-        "type3_fonts": "Zu prüfen: Verwendet Type-3-Schriften ({{fonts}}), die Journals wie IEEE und Elsevier zurückweisen. Wird eine Abbildung mit Skript aus ihrem Skript neu gezeichnet, entfallen sie.",
-        "scripted_raster": "Zu prüfen: {{panels}} ist als vollständige Rastergrafik eingebettet. Da ein Skript vorhanden ist, kann die Abbildung als Vektorgrafik neu gezeichnet werden."
+        "type3_fonts": "Verwendet Type-3-Schriften ({{fonts}}), die Journals wie IEEE und Elsevier zurückweisen.",
+        "scripted_raster": "{{panels}} ist als vollständige Rastergrafik eingebettet. Da ein Skript vorhanden ist, kann die Abbildung als Vektorgrafik neu gezeichnet werden."
       },
       "check": {
         "integrity": "Integrität",

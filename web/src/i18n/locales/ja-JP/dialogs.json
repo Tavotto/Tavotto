@@ -176,7 +176,7 @@
     "contentEach": "図ごとに個別",
     "exportedCount_other": "{{count}} 個のファイルをエクスポートしました",
     "resultInspectionFailed_other": "{{count}} 個のファイルが検証に合格しませんでした（詳細を参照）",
-    "resultAdvisories_other": "{{count}} 個のファイルに確認事項があります（詳細を参照）",
+    "resultAdvisories_other": "要確認 {{count}} 件",
     "resultScriptSkipped_other": "{{count}} 件の変更は .py に未反映",
     "resultWarnings_other": "{{count}} 件の注意事項（詳細を参照）",
     "partialSummary": "{{ok}} 件成功、{{failed}} 件失敗",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "検証に不合格：{{items}}",
       "advisory": {
-        "type3_fonts": "要確認：Type 3 フォント（{{fonts}}）が使用されています。IEEE や Elsevier などのジャーナルでは差し戻しの対象になります。スクリプトのある図は、スクリプトから再描画すると Type 3 フォントが含まれなくなります。",
-        "scripted_raster": "要確認：{{panels}} は 1 枚のラスター画像として埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
+        "type3_fonts": "Type 3 フォント（{{fonts}}）が使用されています。IEEE や Elsevier などのジャーナルでは差し戻しの対象になります。",
+        "scripted_raster": "{{panels}} は 1 枚のラスター画像として埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
       },
       "check": {
         "integrity": "整合性",

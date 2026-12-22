@@ -22,7 +22,6 @@ import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { Button } from './ui/Button'
 import { CardClose } from './ui/CardClose'
-import { Notice } from './ui/Notice'
 import { ProgressBar } from './ui/ProgressBar'
 import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
@@ -224,7 +223,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       ) : (
       // 展开态的文字列 = 16 图标 + 8 间距，与下面的冲突提示、错误行同一条左缘
       <header className={cn('flex', collapsed ? 'items-center gap-1.5' : 'items-start gap-2')}>
-        <StateIcon state={session.state} />
+        <StateIcon state={session.state} alert={!!error} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
           <p className="min-w-0 text-sm font-medium text-ink" title={session.target_display}>
@@ -266,23 +265,18 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       {/* 冲突**如实报**：这些 stem 已经被另一条还活着的会话占着（用户在两个
           终端跑了同一个脚本）。静默抢过来的表现是他看到的图突然换成了另一次
           运行的，而界面什么都没说（ADR 0021 §9.2）。 */}
-      {conflicts.length > 0 && (
-        /* 说明条向外让出自己的 10px 内边距：图标与文字落在卡片的图标列 / 文字列上 */
-        <Notice tone="warn" className="-mx-2.5 mt-1">
-          {ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}
-        </Notice>
-      )}
-
-      {error && (
-        <p
-          role="alert"
-          className="mt-1 flex items-start gap-2 text-xs leading-relaxed text-danger"
-        >
-          <IconSlot><TriangleAlert size={ICON_SIZE.sm} aria-hidden /></IconSlot>
-          <span className="min-w-0 flex-1">
-            {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
-          </span>
-        </p>
+      {/* 主次：标题行那枚记号说「出了什么事」；失败原因次之（ink-2），冲突说明再次（ink-3）。都落在文字列上、不带图标与底色 */}
+      {(error || conflicts.length > 0) && (
+        <div className="mt-0.5 flex flex-col gap-0.5 pl-6 text-xs leading-relaxed" data-native-notes>
+          {error && (
+            <p role="alert" className="text-ink-2">
+              {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
+            </p>
+          )}
+          {conflicts.length > 0 && (
+            <p className="text-ink-3">{ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}</p>
+          )}
+        </div>
       )}
 
       {atBarrier && session.capture_source === 'ggplot2' && !!session.descriptors?.length && (
@@ -455,8 +449,9 @@ function SetupAction({ session, setup }: { session: NativeSessionInfo; setup: Na
   return primary
 }
 
-function StateIcon({ state }: { state: NativeSessionState }) {
-  const tone = TONE[state]
+/** 整张卡只有这一枚记号：`alert` = 有动作失败，它换成警告；下面的说明都是它的从属文字，不再各带图标 */
+function StateIcon({ state, alert = false }: { state: NativeSessionState; alert?: boolean }) {
+  const tone = alert ? 'bad' : TONE[state]
   return <IconSlot className="text-sm">{stateGlyph(tone)}</IconSlot>
 }
 

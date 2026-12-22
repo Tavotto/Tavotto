@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} fichier n’a pas réussi la vérification ; voir les détails",
     "resultInspectionFailed_many": "{{count}} fichiers n’ont pas réussi la vérification ; voir les détails",
     "resultInspectionFailed_other": "{{count}} fichiers n’ont pas réussi la vérification ; voir les détails",
-    "resultAdvisories_one": "{{count}} fichier comporte un point à vérifier ; voir les détails",
-    "resultAdvisories_many": "{{count}} fichiers comportent des points à vérifier ; voir les détails",
-    "resultAdvisories_other": "{{count}} fichiers comportent des points à vérifier ; voir les détails",
+    "resultAdvisories_one": "{{count}} à vérifier",
+    "resultAdvisories_many": "{{count}} à vérifier",
+    "resultAdvisories_other": "{{count}} à vérifier",
     "resultScriptSkipped_one": "{{count}} modification absente du .py",
     "resultScriptSkipped_many": "{{count}} modifications absentes du .py",
     "resultScriptSkipped_other": "{{count}} modifications absentes du .py",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "Échec de la vérification : {{items}}",
       "advisory": {
-        "type3_fonts": "À vérifier : utilise des polices Type 3 ({{fonts}}), que des revues comme IEEE et Elsevier refusent. Redessiner une figure à partir de son script les supprime.",
-        "scripted_raster": "À vérifier : la figure {{panels}} est incorporée sous forme d’image matricielle entière. Comme elle dispose d’un script, elle peut être redessinée en vectoriel."
+        "type3_fonts": "Utilise des polices Type 3 ({{fonts}}), que des revues comme IEEE et Elsevier refusent.",
+        "scripted_raster": "La figure {{panels}} est incorporée sous forme d’image matricielle entière. Comme elle dispose d’un script, elle peut être redessinée en vectoriel."
       },
       "check": {
         "integrity": "intégrité",
