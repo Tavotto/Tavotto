@@ -1673,10 +1673,9 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_server_is_a_network_failure_that_can_be_retried() {
-        // 端口刚释放，连不上
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
+        // 1 号端口没人听，也不在系统随机分配的范围里。绑一个再放掉的话，并行的测试会捡到同一个端口，
+        // 收到这里发出的请求。
+        let port = 1;
         let e = send(&Endpoint::loopback(port), &prepared())
             .await
             .unwrap_err();
