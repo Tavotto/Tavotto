@@ -1,0 +1,103 @@
+{
+  "_doc": "由 scripts/ci/post_merge_suite.py 生成，勿手改；判定器据此认「缺格 / 没跑」。",
+  "jobs": [
+    {
+      "id": "python-lint",
+      "label": "Python quality (Ruff)",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "invariants",
+      "label": "invariants",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "backend-fast",
+      "label": "backend-fast",
+      "cells": 36,
+      "macos_cells": 0
+    },
+    {
+      "id": "backend-platforms",
+      "label": "backend-platforms",
+      "cells": 16,
+      "macos_cells": 0,
+      "prefix": "backend-platforms (windows-latest,"
+    },
+    {
+      "id": "backend-platforms-macos",
+      "label": "backend-platforms",
+      "cells": 8,
+      "macos_cells": 8,
+      "prefix": "backend-platforms (macos-latest,"
+    },
+    {
+      "id": "compat-smoke",
+      "label": "compat-smoke",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "frontend",
+      "label": "frontend",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "frontend-test",
+      "label": "frontend-test",
+      "cells": 4,
+      "macos_cells": 0
+    },
+    {
+      "id": "plugin-candidate",
+      "label": "plugin-candidate",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "workerd",
+      "label": "workerd",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "vecops",
+      "label": "vecops",
+      "cells": 1,
+      "macos_cells": 0
+    },
+    {
+      "id": "desktop-shell",
+      "label": "desktop-shell",
+      "cells": 3,
+      "macos_cells": 1
+    },
+    {
+      "id": "package",
+      "label": "package",
+      "cells": 5,
+      "macos_cells": 2
+    },
+    {
+      "id": "windows-exe-smoke",
+      "label": "windows-exe-smoke",
+      "cells": 6,
+      "macos_cells": 0
+    },
+    {
+      "id": "macos-app-smoke",
+      "label": "macos-app-smoke",
+      "cells": 1,
+      "macos_cells": 1
+    },
+    {
+      "id": "posix-e2e",
+      "label": "posix-e2e",
+      "cells": 5,
+      "macos_cells": 0
+    }
+  ]
+}

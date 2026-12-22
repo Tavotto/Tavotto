@@ -265,6 +265,56 @@
       "custom": "自定义"
     }
   },
+  "brush": {
+    "pick": "从「{{name}}」吸取",
+    "pickFirst": "请先选中一张图",
+    "unreadable": "无法读取这张图的样式",
+    "defaultName": "{{name}} 样式",
+    "useTip": "单击套用一次，双击连续套用",
+    "lockTip": "样式刷是 {{pro}} 功能。\n吸取一张图的样式，点一下套用到其他图。",
+    "items_other": "{{count}} 项",
+    "edit": "编辑",
+    "delete": "删除样式刷",
+    "back": "返回",
+    "name": "样式刷名称",
+    "use": "套用到图",
+    "cancel": "取消",
+    "reading": "正在读取该图…",
+    "armed": "请点击目标图",
+    "armedKeep": "请依次点击目标图，按 Esc 结束",
+    "failed": "未能读取「{{name}}」，未作修改",
+    "applied_other": "已应用于「{{name}}」，共 {{count}} 处",
+    "unchanged": "「{{name}}」已是此样式",
+    "byOrder_other": "{{count}} 项按次序对应",
+    "extra_other": "其余 {{count}} 种颜色保持原样",
+    "clash_other": "{{count}} 项会使不同的颜色变成同一种，未套用",
+    "missed_other": "{{count}} 项无对应元素",
+    "fitted": "已调整边距以容纳文字",
+    "cut_other": "{{count}} 处文字超出图幅，请在「问题」中查看",
+    "join": "；",
+    "palette": "配色",
+    "oneColor": "统一颜色",
+    "remove": "移除{{name}}",
+    "allOf": "全部{{name}}",
+    "more": "更多",
+    "on": "{{name}}开",
+    "off": "{{name}}关",
+    "colors_other": "{{count}} 种颜色",
+    "colorN": "第 {{n}} 种颜色",
+    "dropColor": "去掉第 {{n}} 种颜色",
+    "addColor": "增加一种颜色"
+  },
+  "editList": {
+    "copy": "复制的文字",
+    "changed": "已调整",
+    "empty": "这张图还没有修改",
+    "gone": "图中已找不到的元素",
+    "load": "渲染并查看",
+    "more": "{{names}} 等 {{total}} 项",
+    "needRender": "渲染这张图后，即可查看各项修改",
+    "other": "图中元素",
+    "pick": "请先选中一张图"
+  },
   "element": {
     "absentAppearance": "此元素的外观暂不支持在此编辑。",
     "advanced": "高级",
@@ -973,6 +1023,7 @@
     "xscale": "X 轴缩放",
     "ylim": "Y 范围",
     "yscale": "Y 轴缩放",
+    "zlim": "Z 范围",
     "zorder": "堆叠层级",
     "loc_anchor": "锚点",
     "title": "标题"
@@ -1126,6 +1177,11 @@
     "title": "同步修改",
     "unmatchedPrefix": "无对应",
     "unmatchedSuffix": "项：目标图里找不到这些元素"
+  },
+  "timelineView": {
+    "edits": "修改",
+    "label": "时间线视图",
+    "versions": "版本"
   },
   "tab": {
     "canvas": "画布",

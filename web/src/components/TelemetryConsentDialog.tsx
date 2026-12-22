@@ -29,8 +29,8 @@ export function pickConsentVariant(random: () => number = Math.random): ConsentA
   return VARIANT_IDS[i]
 }
 
-/** 同意书从这一版起，重新同意只比上次多一项（`script_run_result`，CONSENT_VERSION 8）：上次同意的版本 >= 它就只讲这一项。 */
-const ONE_NEW_ITEM_FROM_VERSION = 7
+/** 同意书从这一版起，重新同意只比上次多一项（`pro_feature_result` 多三项功能，CONSENT_VERSION 9）：上次同意的版本 >= 它就只讲这一项。 */
+const ONE_NEW_ITEM_FROM_VERSION = 8
 
 /**
  * 首启的一次性询问：只在同意态还是 `unset` 时出现一次（升版后重新询问同样用它）。
@@ -53,7 +53,7 @@ export function TelemetryConsentDialog() {
   const askOpen = useTelemetryStore((s) => s.askOpen)
   const choose = useTelemetryStore((s) => s.choose)
   const reconsent = useTelemetryStore((s) => s.settings?.needs_reconsent === true)
-  // 上次同意的是 7 的人只多了一项（运行脚本的结果）；更早的（公开发行的最后一版是 4）要看四项
+  // 上次同意的是 8 的人只多了一项（Pro 功能结果新增的三项功能）；更早的要看四项
   const onlyOneNew = useTelemetryStore((s) => (s.settings?.saved_consent_version ?? 0) >= ONE_NEW_ITEM_FROM_VERSION)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [variant, setVariant] = useState<ConsentArtId>(() => pickConsentVariant())
@@ -140,7 +140,7 @@ export function TelemetryConsentDialog() {
                   data-telemetry-reconsent-delta
                   className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs leading-relaxed text-ink-2"
                 >
-                  {(onlyOneNew ? tt('reconsentDeltaOne') : tt('reconsentDelta', { pro: PRO_NAME }))
+                  {(onlyOneNew ? tt('reconsentDeltaOne', { pro: PRO_NAME }) : tt('reconsentDelta', { pro: PRO_NAME }))
                     .split(/(?<=[：；])|(?<=[;:]\s)/)
                     .filter(Boolean)
                     .map((line, i) => (

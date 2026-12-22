@@ -1139,7 +1139,39 @@
       "tuneSample": "字",
       "tuneDown": "小さく",
       "tuneUp": "大きく",
-      "sketch": { "linear": "線形", "log": "対数", "data": "生データ" }
+      "sketch": { "linear": "線形", "log": "対数", "data": "生データ" },
+      "vision": {
+        "normal": "一般色覚",
+        "deutan": "2 型色覚",
+        "protan": "1 型色覚",
+        "gray": "モノクロ印刷",
+        "pair": "「{{a}}」と「{{b}}」",
+        "sep": "、",
+        "hint": "{{pairs}}がほぼ区別できません"
+      },
+      "fit": {
+        "now": "現在",
+        "single": "1 段",
+        "double": "2 段",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "現在 {{pt}} pt",
+        "shrunk": "{{col}}に縮小 {{pt}} pt",
+        "grown": "{{col}}に拡大 {{pt}} pt",
+        "limit": "規定の最小 {{pt}} pt",
+        "source": "見本文字は画面上のおおよその大きさで表示しています。段幅は現在の出版規定によります。",
+        "sourceJournal": "見本文字は画面上のおおよその大きさで表示しています。段幅は {{name}} によります。"
+      },
+      "journals": {
+        "unset": "規定なし",
+        "source": "Tavotto のジャーナル規定ライブラリより。",
+        "rows": {
+          "single_mm": "1 段幅",
+          "double_mm": "2 段幅",
+          "min_font_pt": "最小文字サイズ",
+          "fonts": "フォント",
+          "min_dpi": "ラスター解像度"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "図のファイルがスクリプトの出力と異なります",

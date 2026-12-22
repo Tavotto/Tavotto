@@ -998,6 +998,7 @@
     "xscale": "Scala X",
     "ylim": "Intervallo Y",
     "yscale": "Scala Y",
+    "zlim": "Intervallo Z",
     "zorder": "Ordine di sovrapposizione",
     "loc_anchor": "Ancoraggio",
     "title": "Titolo"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayTraceback } from './tracebackText'
+import { displayTraceback, userScriptFrame } from './tracebackText'
 
 const engine = (n: number) =>
   `  File "/home/user/tavotto/src/tavotto/engine/worker.py", line ${n}, in build\n    self.build(timings)\n`
@@ -20,16 +20,19 @@ describe('displayTraceback：只在展示时去掉开头的 Tavotto 自己的帧
     expect(displayTraceback(tb)).not.toContain('worker.py')
   })
 
-  it('全是引擎帧（Tavotto 自己的错）：原样保留，不把线索删光', () => {
+  it('全是引擎帧（Tavotto 自己的错）：帧也不露出，异常行保留', () => {
     const tb = `Traceback (most recent call last):\n${engine(1)}${engine(2)}RuntimeError: boom\n`
-    expect(displayTraceback(tb)).toBe(tb)
+    const out = displayTraceback(tb)
+    expect(out).not.toContain('worker.py')
+    expect(out).toContain('RuntimeError: boom')
   })
 
-  it('用户帧之后出现的引擎帧不动；没有 traceback 头的文本原样', () => {
+  it('用户帧之后 / 中间的引擎帧同样去掉；没有 traceback 头的文本原样', () => {
     const tb = `Traceback (most recent call last):\n${engine(1)}${user}${engine(9)}KeyError: 1\n`
     const out = displayTraceback(tb)
-    expect(out).toContain('line 9')
-    expect(out).not.toContain('line 1,')
+    expect(out).not.toContain('line 9')
+    expect(out).toContain('fig8_broken.py')
+    expect(out).toContain('KeyError: 1')
     expect(displayTraceback('plain text')).toBe('plain text')
   })
 
@@ -57,5 +60,25 @@ describe('scriptErrorSummary：状态行用的一句话（异常 + 用户脚本�
   it('找不到脚本帧：只有异常，没有行号；没有 traceback：null', () => {
     expect(scriptErrorSummary(tb, 'other.py')?.line).toBeNull()
     expect(scriptErrorSummary('', 'a.py')).toBeNull()
+  })
+})
+
+describe('userScriptFrame：按路径判用户帧', () => {
+  const tb = `Traceback (most recent call last):\n${user}${engine(9)}KeyError: 1\n`
+  it('取脚本里最内层的帧，内部帧不算', () => {
+    expect(userScriptFrame(tb, 'fig8_broken.py')).toEqual({ file: '/proj/fig8_broken.py', line: 7 })
+  })
+  it('同目录下脚本 import 的模块算用户帧，更靠内的优先', () => {
+    const t = `Traceback (most recent call last):\n${user}  File "/proj/helpers.py", line 3, in f\n    x\n${engine(9)}KeyError: 1\n`
+    expect(userScriptFrame(t, 'fig8_broken.py')).toEqual({ file: '/proj/helpers.py', line: 3 })
+  })
+  it('脚本不在 traceback 里、或只有内部帧：null', () => {
+    expect(userScriptFrame(tb, 'other.py')).toBeNull()
+    expect(userScriptFrame(`Traceback (most recent call last):\n${engine(1)}E: x\n`, 'a.py')).toBeNull()
+    expect(userScriptFrame('', 'a.py')).toBeNull()
+  })
+  it('Windows 反斜杠路径', () => {
+    const t = 'Traceback (most recent call last):\n  File "C:\\p\\a.py", line 4, in <module>\n    x\nE: y\n'
+    expect(userScriptFrame(t, 'a.py')).toEqual({ file: 'C:/p/a.py', line: 4 })
   })
 })

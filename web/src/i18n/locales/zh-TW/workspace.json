@@ -1617,7 +1617,7 @@
         "invalid_value": "有引數的值無效",
         "unknown": "指令碼的引數剖析器不接受這些引數"
       },
-      "errorFull": "完整錯誤輸出",
+      "errorFull": "技術資訊",
       "errorTruncated": "內容過長，僅保留最後一部分。",
       "noFigureWhy": "執行結束時沒有開啟的 Figure。",
       "failedFigures": "未能產生的圖：{{names}}。其餘的圖可照常編輯。",

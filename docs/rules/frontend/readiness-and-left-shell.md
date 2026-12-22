@@ -264,6 +264,16 @@ order: 240
   图例 + 7…10 pt 数据线时框内放不下；曲线横向不出框，这一处总是干净的）。
   看护：`components/left/stylePanel.test.tsx`、`lib/stylePresets.test.ts`、`store/styleBinding.test.ts`、`lib/migrate.style.test.ts`、
   `components/settings/profilesSettings.test.tsx`、`lib/styleSample.test.ts`。
+- **「样式」面板第三档「样式刷」（2026-12-22，ADR 0250，Pro）**：`components/brush/`、`store/brushStore.ts`、`lib/styleBrush.ts`、
+  `lib/styleops/kernel.ts`。
+  - 哪一处写成什么只由 `styleops/` 的 WASM 内核定，前端只编码、解码；内核没加载出来就提示未能套用，不写第二份规则。
+  - 原本不同的颜色不许变成一种，跨类（线与散点）与多项叠加也算，判在 `planBrush`；例外只有用户明确选的「统一颜色」。
+  - 套用只在用户点图后渲染那一张。从读到元素表到写入之间不许有 `await`；等待中的图在按 Esc、切换文档后作废。
+  - 收回边距时只比真正送去计算的输入（`fitInput`），不比面板对象本身：系统会写回出图快照等派生字段。
+  - 卡片里有什么就套用什么：不加开关，不加「已选几项」。
+  - 来源用的是内置色系时，目标图多出的颜色从同一色系接着取（`fillFromScheme`）；移除的那一条、用户自选的颜色都不补。
+  - 看护：`lib/styleBrush.test.ts`、`store/brushStore.test.ts`、`e2e/style-brush.spec.ts`、
+    `scripts/dev/startup_models/StyleBrush.tla`、`styleops/src/proofs.rs`。
 - **画布档的「配色」一节（ADR 0210 方向 A，入口 2026-11-30 起随 1.0 打开）**：`components/left/CanvasPaletteSection.tsx`，挂在
   `CanvasStyleLayer` 的行之后，只在 `lib/paletteUi.paletteUi()` 为真时渲染（总开关常量 `RECOMMENDED_PALETTE_UI = true`；
   开发键 `tavotto.dev.paletteUi = '1'` 保留，常量为 `false` 时才起作用）。方案下拉 = `ui/SearchSelect` 的 `grouped`

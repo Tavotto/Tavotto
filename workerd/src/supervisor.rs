@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
@@ -48,11 +48,25 @@ fn worker_cmd(op: &str) -> Option<(&'static str, bool)> {
     }
 }
 
+/// 本进程的标识：pid + 启动时刻（纳秒）。
+///
+/// 序号每次启动都从 1 数起，只用它编号的话，workerd 重启后先重开的会话会拿到另一条
+/// 会话还握着的旧号：旧句柄不再撞上 `unknown_session`，而是静默画进 / 关掉别人的会话。
+fn boot_tag() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{:x}-{nanos:x}", std::process::id())
+}
+
 pub struct Supervisor {
     sessions: BTreeMap<String, Arc<Session>>,
     by_hash: BTreeMap<String, String>,
     out: Sender<Response>,
     seq: AtomicU64,
+    /// 本进程的标识，拼进每个 session_id（见 `boot_tag`）。
+    boot: String,
     max_sessions: usize,
     max_queue: usize,
     acquire_lease: Duration,
@@ -68,6 +82,7 @@ impl Supervisor {
             by_hash: BTreeMap::new(),
             out,
             seq: AtomicU64::new(0),
+            boot: boot_tag(),
             max_sessions: DEFAULT_MAX_SESSIONS,
             max_queue: DEFAULT_MAX_QUEUE,
             acquire_lease: Duration::from_millis(DEFAULT_ACQUIRE_LEASE_MS),
@@ -217,7 +232,11 @@ impl Supervisor {
             );
         }
 
-        let id = format!("s-{}", self.seq.fetch_add(1, Ordering::Relaxed) + 1);
+        let id = format!(
+            "s-{}-{}",
+            self.boot,
+            self.seq.fetch_add(1, Ordering::Relaxed) + 1
+        );
         let prepared = self
             .preload
             .as_mut()
