@@ -279,9 +279,9 @@
     },
     {
       "file": "store/actions.ts",
-      "key": "status.chartFrameStale",
+      "key": "status:$reason",
       "count": 1,
-      "reason": "/2 面板缺精确配对帧，刚松手的图内几何改动没有写入；用户重拖一次就是原动作，句子已说等渲染完成后重试。"
+      "reason": "图内修改未写入。配对渲染未就绪时提示等渲染完成后重试，位置无法换算成数据坐标时提示换个位置。两种情况都要由用户重新指定位置。"
     },
     {
       "file": "store/actions.ts",

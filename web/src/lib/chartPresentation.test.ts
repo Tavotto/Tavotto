@@ -20,7 +20,7 @@ const opened = (): PanelObject => ({
 describe('applyRestoredPresentation（ADR 0240）', () => {
   it('面板收回到图的框（扣掉留白、保持缩放）；原生尺寸 = 计算框；呈现原样', () => {
     const p = opened()
-    applyRestoredPresentation(p, presentation, { rect_pt: [3, 4, 283.46, 283.46] } as never)
+    applyRestoredPresentation({ objects: [p] }, p, presentation, { rect_pt: [3, 4, 283.46, 283.46] } as never)
     expect([p.x, p.y, p.w, p.h]).toEqual([11, 21, 50, 30])
     expect([p.nativeW, p.nativeH]).toEqual([100, 100])
     expect([p.crop, p.rotation, p.flipH, p.flipV, p.opacity]).toEqual([presentation.crop, 90, true, undefined, 0.5])
@@ -33,7 +33,7 @@ describe('applyRestoredPresentation（ADR 0240）', () => {
 
   it('只有留白：面板收回留白里面，没有呈现字段', () => {
     const p = opened()
-    applyRestoredPresentation(p, { frame_mm: [100, 60], pad_mm: [2, 2, 2, 2] }, null)
+    applyRestoredPresentation({ objects: [p] }, p, { frame_mm: [100, 60], pad_mm: [2, 2, 2, 2] })
     expect([p.x, p.y, p.w, p.h]).toEqual([11, 21, 50, 30])
     expect([p.crop, p.rotation, p.flipH, p.opacity, p.chartFrame]).toEqual([undefined, undefined, undefined, undefined, undefined])
   })

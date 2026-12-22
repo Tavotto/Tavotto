@@ -1088,6 +1088,7 @@
   "status": {
     "dragSyncCancelled": "Die Abbildung konnte nicht synchronisiert werden, daher wurde das anschließende Ziehen nicht übernommen. Versuchen Sie es erneut.",
     "chartFrameStale": "Das zugehörige Rendering für dieses berechnete Diagramm ist noch nicht bereit, daher wurde die letzte Änderung nicht übernommen. Versuchen Sie es erneut, sobald das Rendern abgeschlossen ist.",
+    "chartPositionInvalid": "Für diese Position gibt es keine passenden Datenkoordinaten. Die Änderung wurde nicht übernommen. Wählen Sie eine andere Position.",
     "alignAllLocked": "Alle ausgewählten Objekte sind gesperrt; entsperren Sie sie, um sie anzuordnen",
     "alignLockedSkipped_one": "{{count}} gesperrtes Objekt übersprungen",
     "alignLockedSkipped_other": "{{count}} gesperrte Objekte übersprungen",

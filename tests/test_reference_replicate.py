@@ -172,13 +172,30 @@ def test_over_the_byte_limit_is_refused_with_a_human_sentence_before_decoding(tm
         ri.intake(ok, max_bytes=n - 1)
 
 
-def test_too_many_pixels_is_refused(tmp_path):
+def test_too_many_pixels_is_refused(tmp_path, monkeypatch):
+    # 预算按本机内存算、随机器变（`hostmemory`）：本用例只看「超预算就拒」，把它钉回 6400 万
+    monkeypatch.setattr(ri, "MAX_PIXELS", 64_000_000)
     p = tmp_path / "px.png"
     p.write_bytes(_png_bytes((9000, 9000), color=(255, 255, 255)))  # 压缩后很小，像素 8100 万
     assert p.stat().st_size < ri.MAX_BYTES
     with pytest.raises(ri.ReferenceImageError) as e:
         ri.intake(p)
     assert e.value.code == "reference_too_large"
+
+
+def test_pillow_bomb_gate_is_raised_to_the_budget_for_intake(tmp_path, monkeypatch):
+    # 14000×14000 = 1.96 亿像素：超过 Pillow 默认闸（约 1.79 亿）但在放宽后的预算内，不该被 Pillow 先拒
+    from PIL import Image
+
+    from tavotto.rendercore import raster
+
+    monkeypatch.setattr(raster, "SOURCE_MAX_PIXELS", 400_000_000)
+    monkeypatch.setattr(ri, "MAX_PIXELS", 400_000_000)
+    p = tmp_path / "big.png"
+    p.write_bytes(_png_bytes((14000, 14000), color=(255, 255, 255)))
+    before = Image.MAX_IMAGE_PIXELS
+    assert ri.intake(p)["png"].startswith(PNG_MAGIC)
+    assert Image.MAX_IMAGE_PIXELS == before  # 闸用完还原
 
 
 def test_a_corrupt_image_is_unreadable_not_a_crash(tmp_path):

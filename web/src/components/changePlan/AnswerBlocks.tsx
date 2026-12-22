@@ -95,7 +95,8 @@ function Field({ f, value, onChange }: { f: ChangePlanAnswerField; value: string
   )
 }
 
-function Ask({ fields, say, onSay }: { fields: ChangePlanAnswerField[]; say: string; onSay?: (t: string) => void }) {
+/** 「先问清」表单：改图助手的结构块与数据出图的提问共用（ADR 0245 第三期） */
+export function AskForm({ fields, say, onSay }: { fields: ChangePlanAnswerField[]; say: string; onSay?: (t: string) => void }) {
   const [values, setValues] = useState<string[]>(() => fields.map((f) => f.initial))
   const submit = () => {
     const picked = fields.map((f, i) => `${f.label}：${values[i]}`).join('；')
@@ -255,7 +256,7 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
           ))}
         </div>
       )}
-      {main?.kind === 'ask' && <Ask fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
+      {main?.kind === 'ask' && <AskForm fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
       {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">

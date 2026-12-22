@@ -11,13 +11,16 @@
 import { literal, msg, type UiMessage } from '@/i18n'
 import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, type ImportedAsset } from '@/lib/api'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
-import { currentProjectId } from '@/lib/session'
+import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
+import { SCHEMA_PROJECT } from '@/types/document'
 import { foreignLanguageOf } from '@/lib/foreignScript'
 import { isNotebookName, isScriptName } from '@/lib/scriptImport'
 import { useAssetStore } from '@/store/assetStore'
-import { runDiscreteAction } from '@/store/gestureCoordinator'
+import { finishActiveGesture, runDiscreteAction } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { deferUserEntry, takeDeferredEntryOutcome } from '@/store/documentRestore'
+import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 import { useUiStore, type StatusAction } from '@/store/uiStore'
 import { addPanelToCanvas } from '@/store/workspace'
 
@@ -140,19 +143,24 @@ export interface IntakeProblem {
   /** 后端 / 网络说的原因（已是描述符）；没有 = 类型本身接不住 */
   reason?: UiMessage
   image?: boolean
+  action?: StatusAction
 }
 
-/** 把本批所有「没成」的汇成**一句**说出去（带主按钮）；没有问题什么都不做，返回 false */
-export function reportProblems(problems: readonly IntakeProblem[]): boolean {
+const combined = (first: UiMessage, next: UiMessage) =>
+  msg('canvasDrop.combinedNotices', { first, next }, 'workspace')
+
+/** 保留失败操作的主按钮，也别漏掉同批已放上画布的图页警告。 */
+export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMessage): boolean {
   if (!problems.length) return false
-  const action = feedbackAction()
-  if (problems.length > 1) {
-    sayDrop('importFailedMany', { count: problems.length }, 'error', action)
-    return true
-  }
   const [p] = problems
-  if (p.reason) sayDrop('importFailed', { name: p.name, reason: p.reason }, 'error', action)
-  else sayDrop(p.image ? 'unsupportedImage' : 'unsupportedType', { name: p.name }, 'error', action)
+  const many = problems.length > 1
+  const error = many
+    ? msg('canvasDrop.importFailedMany', { count: problems.length }, 'workspace')
+    : p.reason
+      ? msg('canvasDrop.importFailed', { name: p.name, reason: p.reason }, 'workspace')
+      : msg(p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType', { name: p.name }, 'workspace')
+  const action = (!many && p.reason && p.action) || feedbackAction()
+  useUiStore.getState().setStatus(notice ? combined(error, notice) : error, 'error', action ? { action } : undefined)
   return true
 }
 
@@ -169,6 +177,8 @@ export interface PlaceResult {
 export const reasonOf = (e: unknown): UiMessage =>
   e instanceof ApiError || (e instanceof Error && e.message) ? backendErrorMsg(e) : literal(String(e))
 
+type IntakeAsset = { name: string; asset: ImportedAsset }
+
 /**
  * 逐个上传 → 重扫一次素材清单 → 依次放上画布。
  * 第一张放在落点（按页面毫米坐标，仍在发起时的那张画布上才用），其余交给常规摆放（避让已有对象，自然错开）。
@@ -180,18 +190,19 @@ export async function importAndPlace(
   files: readonly File[],
   opts: { place?: CanvasDropPlace | null; nameOf?: (f: File, i: number) => string; canvasId?: string } = {},
 ): Promise<PlaceResult> {
-  const pj = currentProjectId()
+  const epoch = captureProjectEpoch()
+  const pj = epoch.pj
   /** 项目换了，或（指定了画布时）画布换了：这一批作废 */
-  const moved = () => currentProjectId() !== pj || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
+  const moved = () => !epoch.still() || (opts.canvasId !== undefined && useDocumentStore.getState().activeCanvasId !== opts.canvasId)
   const problems: IntakeProblem[] = []
   // 没有项目就没有项目文件夹可放（浏览器 playground / MCP 画布里没有这个后端）：每个文件各说一句原因，不白发请求
   if (pj === null)
     return { placed: [], problems: files.map((f) => ({ name: f.name, reason: msg('canvasDrop.noProjectFolder', undefined, 'workspace') })), aborted: false }
-  const imported: { file: File; asset: ImportedAsset }[] = []
+  const imported: IntakeAsset[] = []
   for (const [i, file] of files.entries()) {
     const name = opts.nameOf?.(file, i) ?? file.name
     try {
-      imported.push({ file, asset: await importAsset(file, name, pj) })
+      imported.push({ name: file.name, asset: await importAsset(file, name, pj) })
     } catch (e) {
       if (moved()) return { placed: [], problems: [], aborted: true }
       problems.push({ name: file.name, reason: reasonOf(e) })
@@ -204,7 +215,35 @@ export async function importAndPlace(
   await useAssetStore.getState().load({ force: true })
   if (moved()) return { placed: [], problems: [], aborted: true }
 
-  const sameCanvas = opts.place ? useDocumentStore.getState().activeCanvasId === opts.place.canvasId : false
+  // 备份的是恢复后的整份排版。整批共用一个升级节点，先于任何面板或新画布。
+  let currentRevision = () => true
+  let backupError: UiMessage | undefined
+  let queued = false
+  if (imported.some(({ asset }) => asset.imported_chart)) {
+    const enter = () => {
+      if (moved()) return
+      finishActiveGesture()
+      currentRevision = captureDocumentRevision()
+    }
+    const entry = deferUserEntry(enter)
+    if (entry === 'run') enter()
+    else {
+      queued = true
+      if (entry !== 'deferred' || await takeDeferredEntryOutcome() !== 'ran')
+        return { placed: [], problems: [], aborted: true }
+    }
+    if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    const project = useDocumentStore.getState().buildProject()
+    if (project.schema === SCHEMA_PROJECT) {
+      try {
+        await checkpointChartUpgrade(project)
+      } catch (e) {
+        backupError = reasonOf(e)
+      }
+      if (moved() || !currentRevision()) return { placed: [], problems: [], aborted: true }
+    }
+  }
+  const sameCanvas = !queued && opts.place && useDocumentStore.getState().activeCanvasId === opts.place.canvasId
   const at = sameCanvas ? opts.place?.at : undefined
   const placed: string[] = []
   // 上传 / 重扫是异步的，回来时用户可能正在别的手势里：放置是离散动作，先收手势再放（`runDiscreteAction`，
@@ -212,18 +251,25 @@ export async function importAndPlace(
   let late = false
   runDiscreteAction('app', null, () => {
     // 真正提交前再核一次（收手势 / 恢复门可能让这一刻晚于上面的检查）
-    if (moved()) {
+    if (moved() || !currentRevision()) {
       late = true
       return
     }
-    for (const [i, { file, asset }] of imported.entries()) {
+    let drop = at
+    for (const { name, asset } of imported) {
+      if (asset.imported_chart && backupError) {
+        problems.push({ name, reason: backupError })
+        continue
+      }
       const info = useAssetStore.getState().byId[asset.id]
       if (!info) {
         // 后端落盘后核过它在素材清单里；这里仍对不上（清单取失败 / 被别处删了）：如实算没成，别静默
-        problems.push({ name: file.name, reason: backendCodeMsg('asset_import_not_visible', {}, '') })
+        problems.push({ name, reason: backendCodeMsg('asset_import_not_visible', {}, '') })
         continue
       }
-      addPanelToCanvas(info, i === 0 ? at?.x : undefined, i === 0 ? at?.y : undefined)
+      const panel = asset.imported_chart ? { ...info, imported_chart: asset.imported_chart } : info
+      addPanelToCanvas(panel, drop?.x, drop?.y)
+      drop = undefined
       placed.push(asset.name)
     }
   })
