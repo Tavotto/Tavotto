@@ -124,11 +124,11 @@
       "usageNone": "Não usada por nenhum objeto",
       "hint": "Os objetos que usam uma variável são atualizados com ela; os objetos que você editou manualmente permanecem como estão.",
       "roles": {
-        "membrane": "Membrana",
-        "membrane_protein": "Proteína de membrana",
-        "soluble": "Molécula solúvel",
-        "nucleic": "Ácido nucleico",
-        "organelle": "Organela",
+        "membrane": "Cor 1",
+        "membrane_protein": "Cor 2",
+        "soluble": "Cor 3",
+        "nucleic": "Cor 4",
+        "organelle": "Cor 5",
         "accent": "Destaque"
       },
       "neutral": {

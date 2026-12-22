@@ -120,11 +120,11 @@
       "usageNone": "Von keinem Objekt verwendet",
       "hint": "Objekte, die eine Variable verwenden, werden mit ihr aktualisiert; von Hand bearbeitete Objekte bleiben unverändert.",
       "roles": {
-        "membrane": "Membran",
-        "membrane_protein": "Membranprotein",
-        "soluble": "Lösliches Molekül",
-        "nucleic": "Nukleinsäure",
-        "organelle": "Organell",
+        "membrane": "Farbe 1",
+        "membrane_protein": "Farbe 2",
+        "soluble": "Farbe 3",
+        "nucleic": "Farbe 4",
+        "organelle": "Farbe 5",
         "accent": "Akzent"
       },
       "neutral": {

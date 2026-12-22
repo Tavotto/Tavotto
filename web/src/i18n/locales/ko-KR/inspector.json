@@ -116,11 +116,11 @@
       "usageNone": "사용 중인 객체 없음",
       "hint": "변수를 바꾸면 이 변수를 사용하는 객체도 함께 업데이트됩니다. 직접 편집한 객체는 그대로 유지됩니다.",
       "roles": {
-        "membrane": "막",
-        "membrane_protein": "막단백질",
-        "soluble": "가용성 분자",
-        "nucleic": "핵산",
-        "organelle": "세포소기관",
+        "membrane": "색상 1",
+        "membrane_protein": "색상 2",
+        "soluble": "색상 3",
+        "nucleic": "색상 4",
+        "organelle": "색상 5",
         "accent": "강조"
       },
       "neutral": {

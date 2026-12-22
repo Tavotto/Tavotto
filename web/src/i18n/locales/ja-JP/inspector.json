@@ -116,11 +116,11 @@
       "usageNone": "使用しているオブジェクトはありません",
       "hint": "変数を変更すると、その変数を使用しているオブジェクトも更新されます。手動で変更したオブジェクトはそのままです。",
       "roles": {
-        "membrane": "膜",
-        "membrane_protein": "膜タンパク質",
-        "soluble": "可溶性分子",
-        "nucleic": "核酸",
-        "organelle": "細胞小器官",
+        "membrane": "カラー 1",
+        "membrane_protein": "カラー 2",
+        "soluble": "カラー 3",
+        "nucleic": "カラー 4",
+        "organelle": "カラー 5",
         "accent": "強調"
       },
       "neutral": {
