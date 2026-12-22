@@ -1434,13 +1434,59 @@ def api_assets_import():
         return _import_error("asset_import_too_large", 413, too_large)
     if not data:
         return _import_error("asset_import_empty", 400)
+    from . import chartbundle
+
+    requested_name = request.args.get("name", "")
+    imported_chart = None
     content = engine_assetimport.sniff(data)
     if content is None:
         return _import_error("asset_import_unsupported_type", 415)
-    stem, given_ext = engine_assetimport.clean_name(request.args.get("name", ""))
+    if (
+        content == "svg"
+        and imported_chart is None
+        and chartbundle.BUNDLE_ATTRIBUTE.encode() in data
+    ):
+        from . import svgscene
+        from .engine import chartprofile
+
+        try:
+            bundle = chartbundle.extract_chart(data)
+            if bundle is not None and bundle.render_profile in chartprofile.NATIVE_PROFILES:
+                frame = _chart_source_frame(
+                    bundle.source_svg, svgscene.scene_inventory(bundle.source_svg)
+                )
+                _, scaffold = _compose_declared_chart(
+                    bundle.source_svg,
+                    bundle.model,
+                    bundle.binding,
+                    frame,
+                    bundle.render_profile,
+                    bundle.overrides,
+                    archive=bundle,
+                )
+                imported_chart = {
+                    "chart": bundle.chart,
+                    "overrides": bundle.overrides,
+                    "omissions": [],
+                }
+                if bundle.presentation is not None:
+                    imported_chart["presentation"] = bundle.presentation
+                if bundle.render_profile == chartprofile.COMPLETE_PROFILE:
+                    imported_chart["computed_frame"] = scaffold["manifest"]["render_frame"]
+        except (ValueError, engine_exportreq.ExportRequestError, engine_pool.WorkerError):
+            # A valid portable SVG may have been created with a different engine.
+            # Its original artwork is still importable; inspect reports the precise replay error.
+            pass
+    stem, given_ext = engine_assetimport.clean_name(requested_name)
     ext = engine_assetimport.extension_for(content, given_ext)
     kind = "pdf" if content == "pdf" else "svg" if content == "svg" else "raster"
     digest = hashlib.sha256(data).hexdigest()
+
+    def imported(path: Path, *, reused: bool, renamed: bool) -> dict:
+        result = _import_result(path, kind, reused=reused, renamed=renamed)
+        if imported_chart is not None:
+            result["imported_chart"] = imported_chart
+        return result
 
     def visible(path: Path) -> bool:
         return any(p == path for p, _ in engine_refresh.iter_assets(root, reg=current_registry()))
@@ -1469,11 +1515,11 @@ def api_assets_import():
                     )
                 except engine_assetimport.ImportRefused as exc:
                     return _import_error(exc.code, exc.status, exc.params)
+                dest = plan.reuse or root / plan.name
+                if plan.reuse is not None and not visible(dest):
+                    continue  # Existing asset was hidden by another format with the same stem.
                 if plan.reuse is not None:
-                    if visible(plan.reuse):
-                        return jsonify(_import_result(plan.reuse, kind, reused=True, renamed=False))
-                    continue  # 已有那份被「同 stem 的 PDF」让位藏起来了：改走新名字
-                dest = root / plan.name
+                    return jsonify(imported(dest, reused=True, renamed=False))
                 try:
                     engine_assetimport.place_exclusive(tmp, dest)
                 except FileExistsError:
@@ -1483,7 +1529,7 @@ def api_assets_import():
                 if not visible(dest):
                     engine_assetimport.discard(dest)
                     return _import_error("asset_import_not_visible", 409)
-                resp = jsonify(_import_result(dest, kind, reused=False, renamed=dest.stem != stem))
+                resp = jsonify(imported(dest, reused=False, renamed=dest.stem != stem))
                 resp.status_code = 201
                 return resp
             return _import_error("asset_import_not_visible", 409)
@@ -1888,6 +1934,9 @@ def _chart_scaffold_via_worker(
     patches: list | None = None,
     legend: list | None = None,
     outline_text: bool = False,
+    include_series_points: bool = True,
+    archive_order=None,
+    simplify_paths: bool = False,
 ) -> dict:
     """用项目 worker 解释器跑一次脚手架子进程（无脚本、无会话、用完即弃）。
 
@@ -1902,8 +1951,14 @@ def _chart_scaffold_via_worker(
 
     root = require_project()
     req = {"model": model, "frame": frame, "salt": "tavotto"}
+    if archive_order is not None:
+        req["archive_order"] = archive_order
+    if simplify_paths:
+        req["simplify_paths"] = True
     if render_profile is not None:
         req.update(render_profile=render_profile, patches=patches or [])
+    if not include_series_points:
+        req["include_series_points"] = False
     if legend:
         req["legend"] = legend
     if outline_text:
@@ -1924,6 +1979,7 @@ def _chart_scaffold_via_worker(
         "gid_roles",
         "coordinates",
         "svg_members",
+        "archive_orders",
         "paint_order_overrides",
         "warnings",
         "unrestored",
@@ -1931,6 +1987,140 @@ def _chart_scaffold_via_worker(
         if key in payload:
             result[key] = payload[key]
     return result
+
+
+def _chart_source_frame(source, scene, root=None):
+    from .rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
+
+    if root is None:
+        root = parse_svg(strip_matplotlib_doctype(source))
+    view_box = scene["view_box"] or [0.0, 0.0, scene["w_pt"] * 96 / 72, scene["h_pt"] * 96 / 72]
+    return {
+        "view_box": view_box,
+        "w_pt": scene["w_pt"],
+        "h_pt": scene["h_pt"],
+        "preserve": root.get("preserveAspectRatio"),
+    }
+
+
+def _compose_declared_chart(
+    source,
+    model,
+    binding,
+    frame,
+    requested_profile,
+    requested_edits,
+    *,
+    outline_text=False,
+    archive=None,
+    include_series_points=False,
+    simplify_paths=False,
+):
+    """Render every declarative source using the same worker, ownership and engine checks."""
+    from . import chartbundle, svgcompose
+    from .engine import chartprofile
+
+    def check_engine(result):
+        actual = result.get("engine") or {}
+        for key in ("matplotlib", "numpy"):
+            if model["engine"].get(key) and actual.get(key) != model["engine"][key]:
+                raise engine_exportreq.ExportRequestError(
+                    "chart_engine_mismatch", f"engine {key} does not match the model", {}
+                )
+
+    if requested_profile == chartprofile.LEGACY_PROFILE:
+        if binding.get("legend"):
+            # legacy 组合器没有真图例能力（不创建 Legend、不放置 legend
+            # role）：带着 legend 合同静默忽略它 = 图例凭空消失的半接，
+            # 不许发生。native 组合的半接由下面的 composed 闸兜住。
+            raise engine_exportreq.ExportRequestError(
+                "chart_render_unsupported",
+                "the legacy render profile cannot honor a legend binding",
+                {},
+            )
+        # 保留既有两参调用及历史renderer：v1可见图摘要依赖其精确输出。
+        result = _chart_scaffold_via_worker(model, frame)
+        check_engine(result)
+        svg = svgcompose.compose_scene(
+            source, binding, result["fragment"], model, origin=tuple(frame["view_box"][:2])
+        )
+        if archive is not None:
+            chartbundle.verify_replay(archive, svg)
+        return svg, result
+
+    def compose(result, *, key_order=False):
+        combined = svgcompose.compose_native_scene(
+            source, binding, result, model, outline_text=outline_text, key_order=key_order
+        )
+        composition = combined.get("composition") or {}
+        if (
+            composition.get("composed") is not True
+            or not isinstance(combined.get("manifest"), dict)
+            or result.get("warnings")
+            or result.get("unrestored")
+            or combined.get("warnings")
+            or combined.get("unrestored")
+        ):
+            raise engine_exportreq.ExportRequestError(
+                "chart_render_unsupported",
+                "chart scene has no verified final editable representation",
+                {},
+            )
+        return combined
+
+    def draw(order=None, simplify=simplify_paths):
+        result = _chart_scaffold_via_worker(
+            model,
+            frame,
+            render_profile=requested_profile,
+            patches=requested_edits,
+            outline_text=outline_text,
+            include_series_points=include_series_points,
+            **({"archive_order": order} if order else {}),
+            **({"simplify_paths": True} if simplify else {}),
+            # N4：legend 合同随 binding 走——脚手架据此创建真图例。
+            **({"legend": binding["legend"]} if binding.get("legend") else {}),
+        )
+        check_engine(result)
+        return result
+
+    def verified(result):
+        scene = compose(result)
+        if archive is not None:
+            try:
+                chartbundle.verify_replay(archive, scene["svg"])
+            except chartbundle.ChartBundleError as exc:
+                if exc.code != "chart_source_mismatch" or not scene["alternate_hidden_order"]:
+                    raise
+                # Older desktop SVGs appended hidden groups in key order. Recompose the
+                # same worker output and require the full archived digest in that order.
+                scene = compose(result, key_order=True)
+                chartbundle.verify_replay(archive, scene["svg"])
+        return scene["svg"], {
+            **result,
+            "manifest": scene["manifest"],
+            "composition": scene["composition"],
+        }
+
+    # Archives drawn before path simplification was turned off, or by a renderer
+    # that actually encountered 3.8 path effects or twins, may need that older
+    # drawing again. Require a full replay for each candidate.
+    result = draw()
+    orders = [None, *result.pop("archive_orders", ())]
+    candidates = [(order, simplify_paths) for order in orders]
+    if archive is not None:
+        candidates += [(order, True) for order in orders]
+    for order, simplify in candidates:
+        if (order, simplify) != candidates[0]:
+            result = draw(order, simplify)
+            result.pop("archive_orders", None)
+        try:
+            svg, verified_result = verified(result)
+        except chartbundle.ChartBundleError as exc:
+            if exc.code != "chart_source_mismatch" or (order, simplify) == candidates[-1]:
+                raise
+        else:
+            return svg, {**verified_result, "simplify_paths": simplify}
 
 
 def _chart_engine_identity() -> dict:
@@ -1966,7 +2156,10 @@ def api_svg_chart_table():
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return jsonify({"code": "data_decode_error", "error": "Chart table must be UTF-8"}), 422
-    return jsonify(chartdata.table_summary(text))
+    # This hint only affects the picker. Binding takes its width from the verified model.
+    return jsonify(
+        chartdata.table_summary(text, bound_width=request.args.get("bound_width", type=int))
+    )
 
 
 @app.post("/api/svg/chart/bind")
@@ -2004,6 +2197,15 @@ def api_svg_chart_bind():
             {"code": "chart_source_changed", "error": "chart source changed since inspection"}
         ), 409
     try:
+        if "existing_chart" in body:
+            result = chartbind.edit_bound_data(
+                body["existing_chart"],
+                inspected_digest,
+                scene["nodes"],
+                dataset_text=body.get("dataset_text"),
+                depth_headers=body.get("depth_headers"),
+            )
+            return jsonify(result)
         engine = _chart_engine_identity()
         result = chartbind.build_model_and_binding(
             {
@@ -2011,6 +2213,7 @@ def api_svg_chart_bind():
                 "nodes": scene["nodes"],
             },
             engine_identity=engine,
+            texts=(_restored or {}).get("model", {}).get("texts", []),
         )
     except engine_pool.WorkerError as exc:
         return jsonify({"code": exc.code, "error": str(exc)}), 503
@@ -2165,6 +2368,7 @@ def _render_chart_snapshot(
     chart_source: object = _CHART_SOURCE_UNSET,
     source_storage: Path | None = None,
     outline_text: bool = False,
+    include_series_points: bool = False,
 ) -> _ChartSnapshot:
     """预览/导出唯一计算入口：源字节、模型、绑定、环境与组合属于同一版本。"""
     from . import chartbundle, svgcompose, svgscene
@@ -2203,13 +2407,7 @@ def _render_chart_snapshot(
         chartmodel.validate_binding(chart["binding"], chart["model"])
         root = parse_svg(strip_matplotlib_doctype(source))
         scene_node_ids = set(svgscene.build_node_index(root))
-        view_box = scene["view_box"] or [0.0, 0.0, scene["w_pt"] * 96 / 72, scene["h_pt"] * 96 / 72]
-        frame = {
-            "view_box": view_box,
-            "w_pt": scene["w_pt"],
-            "h_pt": scene["h_pt"],
-            "preserve": root.get("preserveAspectRatio"),
-        }
+        frame = _chart_source_frame(source, scene, root)
 
         def state_identity(state, requested_profile, requested_edits):
             base = chartmodel.panel_identity(
@@ -2225,80 +2423,56 @@ def _render_chart_snapshot(
                 )
             return revision
 
-        def replay(state: dict, requested_profile, requested_edits, *, outline_text=False):
+        def replay(
+            state: dict,
+            requested_profile,
+            requested_edits,
+            *,
+            outline_text=False,
+            archive=None,
+            simplify_paths=False,
+        ):
+            # extract_chart validates the archived model and binding. The request
+            # is validated above even if the archive supplies the final render.
             model, binding = state["model"], state["binding"]
-            chartmodel.validate_model(model)
-            chartmodel.validate_binding(binding, model)
             chartmodel.verify_scene(binding, scene["scene_digest"], scene_node_ids)
-            if requested_profile == chartprofile.LEGACY_PROFILE:
-                if binding.get("legend"):
-                    # legacy 组合器没有真图例能力（不创建 Legend、不放置 legend
-                    # role）：带着 legend 合同静默忽略它 = 图例凭空消失的半接，
-                    # 不许发生。native 组合的半接由下面的 composed 闸兜住。
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_render_unsupported",
-                        "the legacy render profile cannot honor a legend binding",
-                        {},
-                    )
-                # 保留既有两参调用及历史renderer：v1可见图摘要依赖其精确输出。
-                result = _chart_scaffold_via_worker(model, frame)
-            else:
-                result = _chart_scaffold_via_worker(
+            try:
+                return _compose_declared_chart(
+                    source,
                     model,
+                    binding,
                     frame,
-                    render_profile=requested_profile,
-                    patches=requested_edits,
+                    requested_profile,
+                    requested_edits,
                     outline_text=outline_text,
-                    # N4：legend 合同随 binding 走——脚手架据此创建真图例。
-                    **({"legend": binding["legend"]} if binding.get("legend") else {}),
+                    archive=archive,
+                    include_series_points=include_series_points,
+                    simplify_paths=simplify_paths,
                 )
-            actual = result.get("engine") or {}
-            for key in ("matplotlib", "numpy"):
-                if model["engine"].get(key) and actual.get(key) != model["engine"][key]:
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_engine_mismatch", f"engine {key} does not match the model", {}
-                    )
-            _assert_chart_source(path, source_sha)
-            if requested_profile in chartprofile.NATIVE_PROFILES:
-                combined = svgcompose.compose_native_scene(
-                    source, binding, result, model, outline_text=outline_text
-                )
-                composition = combined.get("composition") or {}
-                if (
-                    composition.get("composed") is not True
-                    or not isinstance(combined.get("manifest"), dict)
-                    or result.get("warnings")
-                    or result.get("unrestored")
-                    or combined.get("warnings")
-                    or combined.get("unrestored")
-                ):
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_render_unsupported",
-                        "chart scene has no verified final editable representation",
-                        {},
-                    )
-                svg = combined["svg"]
-                result = {**result, "manifest": combined["manifest"], "composition": composition}
-            else:
-                svg = svgcompose.compose_scene(
-                    source, binding, result["fragment"], model, origin=(view_box[0], view_box[1])
-                )
-            return svg, result
+            finally:
+                # A scaffold failure can also race a source replacement. Report the stale input.
+                _assert_chart_source(path, source_sha)
 
         # 先用包内保存的 SVG 表示验证冷重放；PNG 才用 worker 的字形轮廓。
         if bundle is not None:
             verified_svg, verified_result = replay(
-                bundle.chart, bundle.render_profile, bundle.overrides
+                bundle.chart, bundle.render_profile, bundle.overrides, archive=bundle
             )
-            chartbundle.verify_replay(bundle, verified_svg)
-            if not outline_text and state_identity(chart, profile, edits) == state_identity(
-                bundle.chart, bundle.render_profile, bundle.overrides
-            ):
-                composed, scaffold = verified_svg, verified_result
-            else:
-                composed, scaffold = replay(chart, profile, edits, outline_text=outline_text)
+        revision = state_identity(chart, profile, edits)
+        archived = bundle is not None and revision == state_identity(
+            bundle.chart, bundle.render_profile, bundle.overrides
+        )
+        if archived and not outline_text:
+            composed, scaffold = verified_svg, verified_result
         else:
-            composed, scaffold = replay(chart, profile, edits, outline_text=outline_text)
+            # Glyph outlines of the unchanged archive must follow its verified drawing.
+            composed, scaffold = replay(
+                chart,
+                profile,
+                edits,
+                outline_text=outline_text,
+                simplify_paths=archived and verified_result.get("simplify_paths", False),
+            )
     except (
         chartbundle.ChartBundleError,
         svgscene.SceneError,
@@ -2308,7 +2482,6 @@ def _render_chart_snapshot(
     ) as exc:
         raise engine_exportreq.ExportRequestError(exc.code, exc.detail, {}) from exc
     _assert_chart_source(path, source_sha)
-    revision = state_identity(chart, profile, edits)
     return _ChartSnapshot(
         file_id,
         path,
@@ -2369,6 +2542,8 @@ def api_svg_chart_compute():
             {"model": model, "binding": binding},
             render_profile=body.get("render_profile"),
             overrides=body.get("overrides", ()),
+            # Only chart/compute publishes the per-sample coordinate list.
+            include_series_points=True,
             **({"chart_source": body["chart_source"]} if "chart_source" in body else {}),
         )
     except engine_exportreq.ExportRequestError as exc:
@@ -8565,6 +8740,8 @@ def api_package():
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": len(assets),
             "missing": missing_now,
@@ -8765,6 +8942,8 @@ def _api_chart_package(body):
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": asset_count,
             "missing": sorted(missing),
@@ -20024,7 +20203,7 @@ class FileLockedError(RuntimeError):
     ):
         self.rolled_back = list(rolled_back or [])
         self.rollback_failed = list(rollback_failed or [])
-        #: 替换之后又被外部改过、因此没有回滚的目标（保留的是外部版本）
+        #: 替换之后又被外部改过、或读不出身份，因此没有回滚的目标（保留现状）
         self.kept_external = list(kept_external or [])
         tail = ""
         if self.rolled_back and not self.rollback_failed:
@@ -20032,7 +20211,7 @@ class FileLockedError(RuntimeError):
         elif self.rollback_failed:
             tail = f"（{'、'.join(self.rollback_failed)} 回滚失败，仍是新内容）"
         if self.kept_external:
-            tail += f"（{'、'.join(self.kept_external)} 在替换之后又被外部修改，已保留外部版本、未回滚）"
+            tail += f"（{'、'.join(self.kept_external)} 在替换之后被外部修改或无法核验，已保留现状、未回滚）"
         super().__init__(f"{name} 正被其它程序占用，无法覆盖：{detail}{tail}")
         self.name = name
         #: 仍处于「已被换掉」状态的文件（回滚成功后为空）
@@ -20459,21 +20638,28 @@ def _hot_manifest(worker, stem: str, patches: list) -> dict | None:
 def _rollback(
     done: list[Path],
     backup_dir: Path,
-    published: dict[Path, tuple[int, int, str] | None] | None = None,
+    published: dict[Path, tuple[int, int, str] | None],
 ) -> tuple[list[str], list[str], list[str]]:
-    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 外部改过未回滚) 三份文件名。
+    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 保留未回滚) 三份文件名。
 
     恢复前先核目标仍是**我们发布的那一版**（`published` 里记的 `(mtime_ns, size, sha1)`，
     与 `_source_fingerprint` 同一判据）：替换之后又被外部改过的目标，备份是更早的原件，
     盖上去就吞掉外部那份新改动——保留外部版本、不回滚、如实报告（Codex #1697 P1）。
+    发布身份与当前身份**都已知且相等**才许恢复：读不出来是「不知道」，两个不知道不算相等。
     """
     rolled, failed, kept = [], [], []
     for target in done:
-        if published is not None and target in published:
-            if _source_fingerprint([target])[target] != published[target]:
-                LOG.warning("写回回滚跳过: %s 在替换之后被外部修改，保留外部版本", target.name)
-                kept.append(target.name)
-                continue
+        ours = published.get(target)
+        now = _source_fingerprint([target])[target]
+        if ours is None or now is None or now != ours:
+            LOG.warning(
+                "写回回滚跳过: %s %s，保留现状（备份在 %s）",
+                target.name,
+                "无法核验" if ours is None or now is None else "在替换之后被外部修改",
+                backup_dir,
+            )
+            kept.append(target.name)
+            continue
         try:
             shutil.copy2(backup_dir / target.name, target)
             rolled.append(target.name)
@@ -20735,7 +20921,7 @@ def _write_source_files(
     done: list[Path] = []
     published: dict[
         Path, tuple[int, int, str] | None
-    ] = {}  # 各目标发布的那一版的身份（暂存文件替换前）
+    ] = {}  # 各目标发布的那一版的身份（取自 `sealed`）
     try:
         with remap_guard:
             if figure_origin_session is not None:
@@ -20746,6 +20932,13 @@ def _write_source_files(
             except (SourceChangedError, WriteBackPersistError):
                 _discard_updating(tmps)
                 raise
+            # 发布身份在**第一次替换之前**对全部暂存文件一次封存（rename 保留 mtime / size）。替换之后再量
+            # 目标，中间若有外部写入，记下的就是外部那一版，回滚会拿备份盖掉它（Codex #1697 P1）；
+            # 有一份读不出来就整件事不做——发布了一个说不清身份的文件，之后既不能回滚也不能认领
+            sealed = _source_fingerprint([tmp for _target, tmp in tmps])
+            if unknown := [target.name for target, tmp in tmps if sealed[tmp] is None]:
+                _discard_updating(tmps)
+                raise WriteBackPersistError(f"无法核验待写入的文件: {'、'.join(unknown)}")
             backup_dir = _backup_targets(tmps, project_backup_dir(), stem)
             for i, (target, tmp) in enumerate(tmps):
                 # 备份之后、每次替换之前再核尚未替换的目标：备份必须就是将被覆盖的那一版；
@@ -20771,9 +20964,6 @@ def _write_source_files(
                         ) from exc
                     exc.kept_external = kept
                     raise
-                # 发布身份取自 replace **之前**的暂存文件：rename 保留 mtime / size，而 replace 之后再 stat
-                # 目标，中间若有外部写入，记下的就是外部那一版，回滚核对会放行、拿备份盖掉它（Codex #1697 P1）
-                staged = _source_fingerprint([tmp])[tmp]
                 try:
                     tmp.replace(target)
                 except OSError as exc:
@@ -20784,7 +20974,7 @@ def _write_source_files(
                         target.name, str(exc), failed + kept, rolled, failed, kept
                     ) from exc
                 done.append(target)
-                published[target] = staged
+                published[target] = sealed[tmp]
                 updated.append(target.name)
     except (
         engine_inputremap.RemapChanged,
@@ -20908,8 +21098,8 @@ def _write_back_error_response(exc):
         if exc.kept_external:
             body["error"] = (
                 f"{exc.name} 已被外部修改（本工具之外），写回已取消。"
-                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过，"
-                "已保留外部那一版、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
+                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过或无法核验，"
+                "已保留现状、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
             )
             body["kept_external"] = exc.kept_external
         return jsonify(body), 409
@@ -21788,6 +21978,8 @@ def api_ai_fix():
                 **_fix_session_env(sess),
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
+                # 读取范围不限（只留凭据硬拦），与宿主修复一致：维护者 Desk 卡 c-f13704c3c3 `scope=c`
+                "read_unrestricted": True,
             },
         )
     except BaseException as exc:
@@ -21922,7 +22114,9 @@ def api_ai_fix_r():
                     "rscript": rscript,
                     "library": library,
                     "packages": _r_failure_packages(report_error.get("params") or {}),
-                }
+                },
+                # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
+                "read_unrestricted": True,
             },
         )
     except engine_fixsession.FixError as exc:

@@ -1767,3 +1767,16 @@ samp,
     border-color: #bdbab2;
   }
 }
+
+/* 取色面板的色块内描边（浅色 8% 墨、深色 14% 墨）：深色底上的黑色块、浅色底上的白色块都看得出边界 */
+[data-color-chip-edge] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+:root[data-theme='dark'] [data-color-chip-edge] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-color-chip-edge] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent);
+  }
+}
