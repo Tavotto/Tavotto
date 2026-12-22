@@ -10272,8 +10272,8 @@ def _project_journal_adjust(
                 "echo_digest": out["echo_digest"],
             }
             out["next"] = nextstep.ask_user(
-                f"按「{out['journal']}」的要求调整样式吗？会新建样式「{out['style_name']}」并用于这张画布，可撤销。",
-                ["调整", "先不调整"],
+                f"是否按「{out['journal']}」的要求调整？将为这张画布新建样式「{out['style_name']}」，可一步撤销。",
+                ["调整", "暂不调整"],
             )
     else:
         _forget_written_bindings(project, layout)
