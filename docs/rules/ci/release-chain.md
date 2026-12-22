@@ -63,6 +63,11 @@ order: 140
   `brand.PRODUCT_NAME`（workflow 里经 `APP_NAME`）。macOS 更新包必须在签名/公证之后重做
   （见 `src-tauri/AGENTS.md`）。Intel 腿不在合并队列里，每个版本的第一次执行是
   `release.yml` 的 `publish=false` 演练——打 tag 前必须先跑。
+- **结构化更新日志（ADR 0232，1.0.4 起）**：`validate_artifacts` 跑 `scripts/build_release_notes.py release-assets`，把
+  `docs/release-notes/<tag>.notes.json` 拷成 `out/notes.json`、生成 `out/notes-index.json`（截至本版有结构化日志的版本，新的在前），
+  `github_release` 一起挂出；1.0.4 起缺 notes.json 当场红（`GENERATED_SINCE`，与 `docs_scope.py` 同源）。`desktop-tauri.yml`
+  合成 latest.json 时，这一版有 notes.json 才加 `--notes-url`（顶层 `notes_url` 指向 Release 附件；Tauri updater 忽略，镜像原样照抄）。
+  看护：`test_structured_notes_ride_along_with_the_release`、`tests/test_release_notes_build.py::TestReleaseAssets`。
 - 遥测部署顺序：先发代理 → 验 PostHog 收得到 → 配采集器 → 再发客户端
   （反过来新事件被静默 400 而且全绿）。发行量采集器失败必须让 workflow 红。
 - **不带版本号的安装包别名**（README「下载最新版」直链 `releases/latest/download/<固定名>`）：

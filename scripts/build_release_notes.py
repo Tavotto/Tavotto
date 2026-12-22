@@ -42,7 +42,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 
-import yaml  # noqa: E402
 
 from release_note_gate import AREAS, FRAGMENT_IGNORED, LEVELS, parse_fragment  # noqa: E402
 from tavotto.engine import brand  # noqa: E402
@@ -52,6 +51,10 @@ FRAGMENTS = "unreleased"
 SCHEMA = 1
 LANG_ORDER = ("en", "zh-CN")
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+#: 从这一版起更新日志由本脚本生成；发版时缺 notes.json 即失败（与 docs_scope.GENERATED_SINCE 同源）
+GENERATED_SINCE = (1, 0, 4)
+#: notes-index.json 最多列几版（应用跨版本合并最多取 5 版，多留几版余量）
+INDEX_LIMIT = 20
 
 #: 只在生成的文档里出现、不属于片段闭集的几处字样
 TEXT = {
@@ -100,6 +103,8 @@ def load_items(items_dir: Path) -> dict[str, dict]:
 def load_intro(path: Path, items: dict[str, dict]) -> dict:
     if not path.is_file():
         raise NotesError(f"找不到 {_rel(path)}——先跑 collect（会写一份模板）")
+    import yaml  # 只有 build / check 要读 intro.yml；发布链的 release-assets 不装 PyYAML
+
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
         raise NotesError(f"{_rel(path)} 顶层必须是映射")
@@ -404,6 +409,58 @@ def check(notes_dir: Path = NOTES_DIR, legacy: list[str] | None = None) -> list[
     return problems
 
 
+def _vtuple(version: str) -> tuple[int, int, int]:
+    a, b, c = version.split(".")
+    return int(a), int(b), int(c)
+
+
+def render_index(tag: str, notes_dir: Path = NOTES_DIR) -> str:
+    """notes-index.json：截至这一版（含）有 notes.json 的版本，新的在前。
+
+    应用从 1.0.4 升到 1.0.6 时，靠它知道中间还有哪几版要一起显示（ADR 0232 §四「跨版本」）。
+    """
+    upto = _vtuple(parse_tag(tag))
+    versions = []
+    for f in notes_dir.glob("v*.notes.json"):
+        m = TAG_RE.match(f.name[: -len(".notes.json")])
+        if m and _vtuple(m.group(1)) <= upto:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            versions.append({"version": m.group(1), "date": doc.get("date")})
+    versions.sort(key=lambda v: _vtuple(v["version"]), reverse=True)
+    return (
+        json.dumps(
+            {"schema": SCHEMA, "versions": versions[:INDEX_LIMIT]}, ensure_ascii=False, indent=2
+        )
+        + "\n"
+    )
+
+
+def cmd_release_assets(tag: str, out: Path, notes_dir: Path = NOTES_DIR) -> int:
+    """发布链用：把这一版的 notes.json 与 notes-index.json 放进 out/（随 Release 挂出）。
+
+    1.0.4 起缺 notes.json 就失败——没有它应用只能退回显示双语摘要，而发布链全绿；
+    更早的版本没有结构化日志，什么都不写、退出 0。
+    """
+    version = parse_tag(tag)
+    src = notes_dir / f"{tag}.notes.json"
+    if not src.is_file():
+        if _vtuple(version) >= GENERATED_SINCE:
+            raise NotesError(
+                f"缺 {_rel(src)}——{tag} 的更新日志要由 build_release_notes.py 生成（docs/RELEASING.md 第 3 步）"
+            )
+        print(f"{tag} 早于结构化日志，不挂 notes.json")
+        return 0
+    doc = json.loads(src.read_text(encoding="utf-8"))
+    if doc.get("schema") != SCHEMA or doc.get("version") != version:
+        raise NotesError(f"{_rel(src)} 的 schema / version 与 {tag} 对不上")
+    # 与来源一致由 CI 的 tests/test_release_notes_build.py 在这个 SHA 上保证（1.0.4 起不走 docs-only）
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, out / "notes.json")
+    (out / "notes-index.json").write_text(render_index(tag, notes_dir), encoding="utf-8")
+    print(f"写好 {out / 'notes.json'} 与 {out / 'notes-index.json'}")
+    return 0
+
+
 def _rel(path: Path) -> Path:
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
@@ -415,8 +472,13 @@ def main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(name)
         sp.add_argument("--tag", required=True)
     sub.add_parser("check")
+    ra = sub.add_parser("release-assets")
+    ra.add_argument("--tag", required=True)
+    ra.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
     try:
+        if args.cmd == "release-assets":
+            return cmd_release_assets(args.tag, args.out)
         if args.cmd == "collect":
             return cmd_collect(args.tag)
         if args.cmd == "build":
