@@ -91,7 +91,6 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   sysManualCommand: {
     card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'c_compiler', title: 'C 编译器', why: '缺 C 编译器，从源码编译 Python 包需要它。', link: '', how: 'sudo apt install build-essential python3-dev', manual: true },
   },
-  runEnv: { card: { id: 'c1', kind: 'approve', tool: 'set_run_environment', summary: "Set environment variables for this project's scripts?", details: 'Project: /p\n  A=1' } },
   serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
   rInstall: {
     card: { id: 'c1', kind: 'approve', tool: 'install_r_packages', summary: 'x', template: 'r_install', packages: ['ggplot2', 'svglite'], library: '~/Library/R/arm64/4.6/library', mirror: 'cn' },
@@ -125,6 +124,8 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   done: { phase: 'done', outcome: 'not_fixed', summary: '装不上这个包。' },
   failed: { phase: 'done', outcome: 'failed', reason: 'quota' },
 }
+
+const RUN_ENV_CARD: Parameters<typeof entry>[0] = { card: { id: 'c1', kind: 'approve', tool: 'set_run_environment', summary: "Set environment variables for this project's scripts?", details: 'Project: /p\n  A=1' } }
 
 describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => {
   it.each(Object.keys(CARDS))('%s：可见区至多一句话、至多一个主按钮，详情默认折叠', async (name) => {
@@ -277,7 +278,8 @@ describe('回答', () => {
 
   it('设置环境变量卡：标题走 i18n（定稿中文），不用后端的英文句子', async () => {
     await setLocale('zh-CN')
-    const card = await render(entry(CARDS.runEnv))
+    // 不进上面「一句话读懂」的清单：定稿标题是两句（问句 + 「可以撤销」），照维护者批的原文（Desk c-f5026eb4fa）
+    const card = await render(entry(RUN_ENV_CARD))
     expect(card.querySelector('[data-title]')?.textContent).toBe('为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。')
   })
 
