@@ -173,7 +173,9 @@ const rasterPngOf = new Map<string, { variant: string; url: string; manifest: Ma
  */
 const ledgerOf = new Map<string, unknown[]>()
 
-/** 已经为哪一版账本补发过（防同一版重复排）；一次 apply 发出即清 */
+/**
+ * 已经为哪一版列表补发过。成功的 apply 或面板列表变了才清：被拒（账本退回）时留着，同一版不会被 store 通知一遍遍补发
+ */
 const resentOf = new Map<string, string>()
 
 /**
@@ -187,7 +189,8 @@ function resyncLedger(): void {
     const sent = sid ? ledgerOf.get(sid) : undefined
     if (!sid || !sent) continue
     const want = JSON.stringify(o.overrides)
-    if (want === JSON.stringify(sent) || resentOf.get(sid) === want) continue
+    if (resentOf.get(sid) !== want) resentOf.delete(sid)
+    if (want === JSON.stringify(sent) || resentOf.has(sid)) continue
     const entry = useRenderStore.getState().byKey[renderKeyOf(o)]
     if (entry?.status !== 'ready' || !matchesRequestIdentity(o, entry.lastPatches)) continue
     resentOf.set(sid, want)
@@ -276,7 +279,6 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
       const base = ledgerOf.get(sid)
       // 发出去就记：下一次（含紧接着的撤销）相对这一份算改动；服务端拒绝时退回
       ledgerOf.set(sid, patches)
-      resentOf.delete(sid)
       let body: Record<string, unknown>
       try {
         const res = await bridge.callTool(
@@ -291,6 +293,7 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
           opts?.signal,
         )
         body = unwrap(res)
+        resentOf.delete(sid)
       } catch (err) {
         if (!opts?.signal?.aborted && ledgerOf.get(sid) === patches) {
           if (base) ledgerOf.set(sid, base)

@@ -405,4 +405,35 @@ describe('画布账本基线（base_patches）', () => {
     expect(bridge.calls[1].args.patches).toEqual([])
     expect(bridge.calls[1].args.base_patches).toEqual(bridge.calls[0].args.patches)
   })
+
+  it('补发被拒后同一版不再补发：store 再通知多少次、缓存条目又变回 ready 都一样', async () => {
+    let fail = false
+    const bridge = fakeBridge(() =>
+      fail
+        ? { content: [], structuredContent: { ok: false, code: 'requires_authorization' }, isError: true }
+        : okResult({ manifest: manifest(), svg: '<svg width="1pt" height="1pt"><g/></svg>', render_revision: 2 }),
+    )
+    restore = installMcpTransport(bridge)
+    const { panelId, fileId } = seedSession(openResult())
+    const sync = () => syncEngine(useDocumentStore.getState().doc.objects, panelId)
+    const seeded = renderKey(fileId, [])
+
+    setOverride(panelId, 'axes_0.xticks', 'fontsize', 8)
+    sync()
+    await vi.waitFor(() => expect(bridge.calls).toHaveLength(1))
+    await vi.waitFor(() =>
+      expect(Object.values(useRenderStore.getState().byKey).some((r) => r.status === 'rendering')).toBe(false),
+    )
+    fail = true
+    useDocumentStore.getState().undo()
+    await vi.waitFor(() => expect(useRenderStore.getState().byKey[seeded]?.status).toBe('error'))
+    expect(bridge.calls).toHaveLength(2)
+
+    for (let i = 0; i < 5; i++) {
+      useRenderStore.getState().patch(seeded, { status: 'ready' })
+      sync()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(bridge.calls).toHaveLength(2)
+  })
 })
