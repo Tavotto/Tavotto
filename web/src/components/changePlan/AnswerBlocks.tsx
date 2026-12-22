@@ -244,7 +244,7 @@ function Vision({ data }: { data: ChangePlanAnswerVision }) {
                 <span className="ml-auto flex shrink-0 gap-0.5">
                   {r.colors.map((c, i) => (
                     <span key={i} className={cn('flex justify-center', cell)} title={names[i]}>
-                      <span className={cn('flex rounded-xs', r.mode === 'gray' && 'bg-white p-px')}>
+                      <span className={cn('flex rounded-xs', r.mode === 'gray' && 'bg-paper p-px')}>
                         <span className="h-3 w-6 max-w-full rounded-xs inset-ring inset-ring-border" style={{ background: c }} />
                       </span>
                     </span>
