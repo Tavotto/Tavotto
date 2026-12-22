@@ -70,6 +70,10 @@ codex 0.163.0 可执行、CLI 默认账号（`endpoint: cli_default`），每场
 默认 Pack 保持 v1。范围纪律要靠验证层守（TAF 提交后验证目前只核数据指纹，回放基准里它对这类反例全部 overclaim），
 不靠提示词。
 
+**版本号说明（2026-12-22）**：默认 Pack 现为代码里的 `V2`（`V1` + 收尾只说一句，与改动范围无关）。上面两次实验里的
+「v1 / v2」指当时的基线与候选文件 `figure_edit.v2-candidate.json`，不是现在的 `V2`；该候选基于 `V1`，下次对比先把它
+改到当时的默认之上。
+
 ## 四、防过拟合
 
 - Harness Lab 只读 `scenarios.json`（dev）；`scenarios_holdout.json` 只在复核时整体运行、只出汇总分。Phase 6 加一条
