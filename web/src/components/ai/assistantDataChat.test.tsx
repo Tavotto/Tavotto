@@ -624,6 +624,8 @@ describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话�
     await mountHandoff()
     expect(q('[data-ai-data-chat-cards]')).not.toBeNull()
     expect(q('[data-ai-data-chat-open]')).toBeNull()
+    // 头一行的数据文件路径走中间省略
+    expect(q('[data-ai-data-chat-cards] [data-middle-ellipsis="path"]')).not.toBeNull()
     // 误差棒三种、重复测量只给明确的两种（没有「不确定」）；没有任何一项是预选的
     const opts = [...host.querySelectorAll<HTMLButtonElement>('[data-chat-confirm-option]')].map((b) => b.dataset.chatConfirmOption)
     expect(opts).toEqual(['error:sd', 'error:sem', 'error:ci95', 'design:independent', 'design:repeated'])
