@@ -49,9 +49,10 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 #: `tests/test_agent_ondemand.py` 核：目录里每个 on_demand 的组都有一句，且不长。
 GROUP_BLURBS: dict[str, str] = {
     "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
-    "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check.",
+    "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check, export to files.",
     "suggest": 'Extra optional changes you noticed, as a card after the task. "What can be improved" or "apply your suggestions" is the app\'s own card, not this.',
     "run_settings": "This script's run arguments and stdin answers: plan, apply, undo. Environment variables are read-only here.",
+    "reference": "Replicate a reference image the user attached to this task, onto the layout.",
 }
 
 #: 一句话说明的上限（字符）：`more_tools` 的列表要便宜
@@ -78,7 +79,7 @@ class Context:
     figure: dict = field(default_factory=dict)
     #: 任务里动过运行设置（写或撤销；终态要刷新一次）
     run_settings_dirty: bool = False
-    #: 本任务写过、且没撤掉的运行设置（撤销记录的 token）：终态据此说「修改了运行参数」
+    #: 本任务对运行设置的净改动（撤销记录的 token）：写了没撤、或撤掉了更早指令写的；终态据此说「修改了运行参数」
     run_writes: set = field(default_factory=set)
     retire: Callable[[], object] | None = None
     #: 记下、等脚本改动落定后再做的事（建议卡）
@@ -88,6 +89,12 @@ class Context:
     abandoned: bool = False
     commit_lock: threading.Lock = field(default_factory=threading.Lock)
     on_abandon: list = field(default_factory=list)
+    #: 用户在这次任务里附给助手的文件（参考图只能从这里取）
+    attachments: tuple = ()
+    #: 本任务导出过的文件事实（终态据此告诉用户导出了什么、在哪里）
+    exports: list = field(default_factory=list)
+    #: 本任务挂上的参考图 [(账本键, reference_id)]：任务结束清掉
+    references: list = field(default_factory=list)
     _host: object = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -104,7 +111,8 @@ class Context:
         self._retire()
 
     def run_settings_undone(self, token: str) -> None:
-        self.run_writes.discard(token)
+        # 本任务写的又撤掉 = 没改；撤掉的是更早指令写的 = 这一轮改了设置
+        self.run_writes ^= {token}
         self._retire()
 
     def _retire(self) -> None:
@@ -151,6 +159,15 @@ class Context:
     def close(self) -> None:
         with self._lock:
             host, self._host, self.closed = self._host, None, True
+            references, self.references = self.references, []
+            self.attachments = ()
+        if references:
+            from .. import drawingsession as ds
+
+            for key, reference_id in references:
+                # 别的任务换上了自己的参考图就不动它
+                if (ds.reference_view(key) or {}).get("reference_id") == reference_id:
+                    ds.clear_reference(key)
         if host is not None:
             host.close()
 

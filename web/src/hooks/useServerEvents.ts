@@ -8,8 +8,10 @@ import {
   subscribeEvents,
   type ServerEvent,
 } from '@/lib/api'
+import { exportLocationDisplay } from '@/lib/exportLocation'
 import { checkAgentAdditions } from '@/lib/agentMerge'
 import { discoverAgentPlans } from '@/store/agentPlanDiscovery'
+import { markExportedWhileUnsaved } from '@/components/ai/exportNotes'
 import { hintAiRev, setAiRenameRebinder, setAiSettledNotifier, useAiStore, type DonePayload } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
 import { parseRenames } from '@/lib/overrideIdentity'
@@ -322,6 +324,8 @@ export function handleServerEvent(ev: ServerEvent) {
       void discoverAgentPlans()
       // 助手改了排版：不等回到前台 / 定时那一轮，现在就并进画布
       if (ev.task?.layout_written) void checkAgentAdditions()
+      // 导出的是磁盘上那份：这一刻还有没保存的改动，就在结果下面说明
+      if (ev.task?.exports?.length && useDocumentStore.getState().projectFile?.dirty) markExportedWhileUnsaved(ev.session)
       break
     }
   }
@@ -387,6 +391,12 @@ function announceAiDone(ev: DonePayload) {
     setStatus(msg('status.aiLayoutChanged', undefined, 'ai'), 'done')
     return
   }
+  const exported = ev.task?.exports
+  if (!ev.changed && !ev.task?.layout_written && exported?.length && ev.status === 'done' && outcome !== 'partial') {
+    const dir = exportLocationDisplay(exported[exported.length - 1].dir, useProjectStore.getState().project)
+    setStatus(msg('status.aiExported', { dir }, 'ai'), 'done')
+    return
+  }
   // 只改了运行参数：同上，不能说成「没有改动」
   if (!ev.changed && ev.task?.run_settings_written && ev.status === 'done' && outcome !== 'partial') {
     setStatus(msg('status.aiRunSettingsChanged', undefined, 'ai'), 'done')
@@ -399,7 +409,7 @@ function announceAiDone(ev: DonePayload) {
         ? 'status.aiTaskPartial'
         : ev.status === 'done' && ev.changed && outcome === 'failed'
           ? 'status.aiTaskFailedChanged'
-          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.run_settings_written
+          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.exports?.length && !ev.task?.run_settings_written
             ? 'status.aiTaskRejected'
             : null
   if (taskKey) {

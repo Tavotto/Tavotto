@@ -404,6 +404,8 @@ _ADDED_COLUMNS = {
     "layout_written": "INTEGER",
     # 同上：这一轮改了脚本的运行参数且没撤掉。老行 NULL = 否
     "run_settings_written": "INTEGER",
+    # 内置改图助手这一轮导出过的文件（文件夹、文件名、检查问题数）：重开对话仍说得出导出了什么、在哪里。老行 / 没导出 = NULL
+    "exports": "TEXT",
 }
 
 
@@ -419,7 +421,7 @@ def _stamp(con: sqlite3.Connection, sid: str) -> None:
 
 
 #: TAF 任务那几列里存 JSON 的：读出时解码，读不出来给 None（同 `refresh`）
-_TASK_JSON_COLUMNS = ("verification", "envelope", "budget_used")
+_TASK_JSON_COLUMNS = ("verification", "envelope", "budget_used", "exports")
 
 #: (project, client_request_id) 唯一：部分索引，NULL 不算。建在 `_migrate` 里（列补上之后），
 #: 老库同样走这条路——判据是「索引有没有」，不是版本号。
@@ -595,6 +597,7 @@ def record_end(
     task_result: dict | None = None,
     layout_written: bool = False,
     run_settings_written: bool = False,
+    exports: list | None = None,
 ) -> int | None:
     """会话终态落库，回这一行的新版本号 `rev`（行不存在 = None）。`task_result`（TAF 任务）：`{outcome, verification, budget_used}` 与终态字段**同一条 UPDATE**
     写入、`phase` 同时清空——崩溃不会留下「status 已终态、outcome 还空着」的半条记录。"""
@@ -605,7 +608,7 @@ def record_end(
                transcript=?, ended_ms=?, refresh=?,
                outcome=COALESCE(?, outcome), verification=COALESCE(?, verification),
                budget_used=COALESCE(?, budget_used), phase=CASE WHEN ? THEN NULL ELSE phase END,
-               layout_written=?, run_settings_written=?
+               layout_written=?, run_settings_written=?, exports=?
                WHERE id=?""",
             (
                 status,
@@ -625,6 +628,7 @@ def record_end(
                 int(task_result is not None),
                 int(layout_written),
                 int(run_settings_written),
+                json.dumps(exports, ensure_ascii=False) if exports else None,
                 sid,
             ),
         )
@@ -1249,7 +1253,7 @@ CHANGES_PAGE = 200
 _CHANGE_COLUMNS = (
     "id, rev, status, phase, outcome, changed, error, started_ms, ended_ms, client_request_id, "
     "provider, scope, target, script, prompt, cancel_requested_ms, owner_pid, owner_token, owner_beat_ms, "
-    "layout_written, run_settings_written"
+    "layout_written, run_settings_written, exports"
 )
 
 

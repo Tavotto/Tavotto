@@ -268,11 +268,39 @@ _HOST: tuple[ToolSpec, ...] = (
         "layout_export",
         pair=f"{BUILTIN}:figure_edit:layout_preflight",
     ),
-    _h("layout_export", "layout", "tavotto", "_layout_export_tools", "layout_export"),
+    _h(
+        "layout_export",
+        "layout",
+        "tavotto",
+        "_layout_export_tools",
+        "layout_export",
+        pair=f"{BUILTIN}:figure_edit:layout_export",
+    ),
     # 参考图复刻
-    _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
-    _h("reference_outline", "reference", "observe", "_reference_tools", "reference"),
-    _h("reference_finish", "reference", "tavotto", "_reference_tools", "reference"),
+    _h(
+        "reference_attach",
+        "reference",
+        "tavotto",
+        "_reference_tools",
+        "reference",
+        pair=f"{BUILTIN}:figure_edit:reference_attach",
+    ),
+    _h(
+        "reference_outline",
+        "reference",
+        "observe",
+        "_reference_tools",
+        "reference",
+        pair=f"{BUILTIN}:figure_edit:reference_outline",
+    ),
+    _h(
+        "reference_finish",
+        "reference",
+        "tavotto",
+        "_reference_tools",
+        "reference",
+        pair=f"{BUILTIN}:figure_edit:reference_finish",
+    ),
     # 建议待办
     _h(
         "suggest_plan",
@@ -413,6 +441,7 @@ _DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
 _PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
 _JN = "src/tavotto/engine/agenttools/journaltools.py"
 _LY = "src/tavotto/engine/agenttools/layouttools.py"
+_RF = "engine/agenttools/referencetools.py"
 #: 内置按需取的排版组（与宿主同名工具配对）：名字 → 档
 _LAYOUT_ROWS = (
     ("layout_scene", "observe"),
@@ -426,6 +455,7 @@ _LAYOUT_ROWS = (
     ("layout_edit_apply", "tavotto"),
     ("layout_render", "observe"),
     ("layout_preflight", "observe"),
+    ("layout_export", "tavotto"),
     ("mechanism_catalog", "observe"),
 )
 
@@ -503,6 +533,22 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
             ("run_settings_plan", "run_settings", "observe", _RS),
             ("run_settings_apply", "run_settings", "tavotto", _RS),
             ("run_settings_undo", "run_settings", "tavotto", _RS),
+        )
+    ),
+    *(
+        _b(
+            "figure_edit",
+            name,
+            "reference",
+            tier,
+            _RF,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, tier in (
+            ("reference_attach", "tavotto"),
+            ("reference_outline", "observe"),
+            ("reference_finish", "tavotto"),
         )
     ),
     # convert_to_editable（8）

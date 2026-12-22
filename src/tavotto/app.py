@@ -19149,6 +19149,8 @@ class _AgentLayoutHost:
         )
 
     def measure(self, panel: dict, requests: list) -> dict:
+        # 先作废上一次的 PDF：这次量失败时，导出 / 预检 / 看图不得拿旧图顶上
+        self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
         with bound_project(self._ctx):
             fid, overrides, worker, stem = self._worker(panel)
             key = str(panel.get("id") or fid)

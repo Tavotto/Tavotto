@@ -2648,3 +2648,32 @@ def test_stop_while_the_card_is_rendering_ends_the_task_at_once(edit_check_chain
         release.set()
     time.sleep(0.2)
     assert saved == []
+
+
+def test_undoing_an_earlier_instructions_run_settings_counts_as_a_change(edit_check_chain):
+    from tavotto.engine import runconfig, runsettings
+
+    box = edit_check_chain
+    project = str(box["figs"])
+    view, _ = runsettings.plan(project, "fig1.py", argv=["--n", "2"])
+    load = _tool_turn("l1", "more_tools", {"mode": "load", "group": "run_settings"})
+    box["serve"](
+        [
+            load,
+            _tool_turn("p1", "run_settings_plan", {"argv": ["--n", "2"]}),
+            _tool_turn("a1", "run_settings_apply", {"echo_digest": view["echo_digest"]}),
+            END_TURN,
+            load,
+            _tool_turn("u1", "run_settings_undo", {}),
+            END_TURN,
+        ]
+    )
+    try:
+        for _ in range(2):
+            sid, _events = _edit_check_run(box)
+            sess = _wait(sid)
+            assert sess["status"] == "done" and not sess["changed"], sess
+            assert sess["task"]["run_settings_written"] is True
+        assert not runconfig.default_config(project, "fig1.py"), "第二条指令把第一条写的撤掉了"
+    finally:
+        runconfig.set_default(project, "fig1.py", None)

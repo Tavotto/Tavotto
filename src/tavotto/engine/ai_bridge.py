@@ -139,8 +139,8 @@ def _finish_on_demand(sess: dict, on_changed, script: str) -> None:
         od_context.finish(sess["finishing"])
 
 
-#: 任务结局上「脚本没动，但改了别的」的事实（实时事件与历史行同名）
-_SIDE_EFFECTS = ("layout_written", "run_settings_written")
+#: 任务结局上「脚本没动，但做了别的」的事实（实时事件与历史行同名；`exports` 带内容，其余是真假）
+_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports")
 
 
 def _finish_session(
@@ -162,6 +162,10 @@ def _finish_session(
     run_settings_written = od_context is not None and bool(od_context.run_writes)
     if run_settings_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "run_settings_written": True}
+    # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
+    exports = list(od_context.exports) if od_context is not None else []
+    if exports and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "exports": exports}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -178,6 +182,7 @@ def _finish_session(
             task_result=task_result,
             layout_written=layout_written,
             run_settings_written=run_settings_written,
+            exports=exports,
         )
     )
     if (
@@ -2310,6 +2315,17 @@ def _run(
             figure=dict((context or {}).get("figure") or {}),
             retire=(task_hooks or {}).get("retire"),
         )
+        if attachment_count and convert is None:
+            # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
+            folder = (
+                Path(cand.dir) / ai_attachments.ATTACHMENTS_DIRNAME
+                if cand is not None
+                else ai_attachments.session_dir(sid)
+            )
+            if folder.is_dir():
+                od_context.attachments = tuple(
+                    f for f in sorted(folder.iterdir()) if f.is_file() and not f.is_symlink()
+                )
         od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
 
         def stdin_for(text: str) -> str | None:
@@ -3377,7 +3393,7 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    side = {k: True for k in _SIDE_EFFECTS if (hist or {}).get(k)}
+    side = {k: hist[k] for k in _SIDE_EFFECTS if (hist or {}).get(k)}
     if not renamed and not side:
         return {}
     return {
