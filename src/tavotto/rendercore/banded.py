@@ -1,4 +1,4 @@
-"""条带栅格（ADR 0077 P2）：整页像素超过 render child 的单张预算（`RenderHost.max_pixels`，64 M）时，按行带分几次
+"""条带栅格（ADR 0077 P2）：整页像素超过 render child 的单张预算（`RenderHost.max_pixels`，固定 64 M，是整页 / 分带的分界）时，按行带分几次
 渲染、边收边编码进 PNG / TIFF——内存只和一带一样大，旧后端导得出的大尺寸（A4 @ 1200 ppi、A3 @ 600 ppi……）
 候选后端也导得出。
 
@@ -7,7 +7,8 @@
   同一输入永远同一份像素。
 * **一次栅格、两个容器**：要了 PNG 与 TIFF 时，每一带只渲染一次、同时喂给两个写入器（RC-052 / 053 的「同一份像素」
   在条带下照样成立）。
-* 整页上限 `RenderHost.max_total_pixels`（512 M）；超了是 `pixel_budget_exceeded`，父侧在起任何一带之前就拒。
+* 整页上限 `RenderHost.max_total_pixels`（默认 25 亿，只防失控的尺寸，见 `renderchild.DEFAULT_MAX_TOTAL_PIXELS`）；超了是
+  `pixel_budget_exceeded`，父侧在起任何一带之前就拒。内存只和一带一样大，与整页无关。
 * 任何一步失败：两个写入器都 `abort()`（收线程、关文件），异常原样上抛；半截文件在作业的临时目录里，由作业收。
 """
 

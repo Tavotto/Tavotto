@@ -77,6 +77,68 @@ ASK_MAX_CHARS = 600
 ASK_OPTIONS_MIN = 2
 ASK_OPTIONS_MAX = 4
 ASK_OPTION_MAX_CHARS = 60
+#: `ask_user` 一次问几件事（ADR 0245 第三期：与改图助手「先问清」同一张表单）：1–4 项，每项 2–6 个选项
+ASK_FIELDS_MAX = 4
+ASK_FIELD_OPTIONS_MIN, ASK_FIELD_OPTIONS_MAX = 2, 6
+ASK_FIELDS_HELP = (
+    "When you need the user to settle two or more separate things before you can go on, ask them all at once with "
+    "`fields` (1–4 items, each a `label`, 2–6 short `options` and an optional `initial`) instead of one question per "
+    "round; the user sees a small form and confirms with one click. Use `options` for a single choice and `fields` for "
+    "several; never both."
+)
+ASK_FIELDS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "label": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "string"}},
+            "initial": {"type": "string"},
+        },
+        "required": ["label", "options"],
+    },
+}
+
+
+def parse_ask_fields(raw: object, redact) -> tuple[list[dict] | None, str]:
+    """`ask_user` 的 `fields` → `[{label, options, initial}]`（过密钥过滤、去重、截断，`initial` 不在选项里就取第一个）；
+    不合要求回 `(None, 错误说明)`，是工具错误、模型可改了再问（同 `options`）。没给 = `([], "")`。"""
+    if raw is None:
+        return [], ""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= ASK_FIELDS_MAX:
+        return None, f"`fields` must be a list of 1-{ASK_FIELDS_MAX} items."
+    out: list[dict] = []
+    for f in raw:
+        if not isinstance(f, dict) or not isinstance(f.get("label"), str):
+            return None, "each item of `fields` needs a string `label`."
+        label = " ".join(redact(f["label"]).split())[:ASK_OPTION_MAX_CHARS]
+        opts_raw = f.get("options")
+        if not isinstance(opts_raw, list) or not all(isinstance(o, str) for o in opts_raw):
+            return None, "each item of `fields` needs `options`, a list of strings."
+        opts: list[str] = []
+        for o in opts_raw:
+            o = " ".join(redact(o).split())[:ASK_OPTION_MAX_CHARS]
+            if o and o not in opts:
+                opts.append(o)
+        if not label or not ASK_FIELD_OPTIONS_MIN <= len(opts) <= ASK_FIELD_OPTIONS_MAX:
+            return None, (
+                f"each item of `fields` needs a label and {ASK_FIELD_OPTIONS_MIN}-{ASK_FIELD_OPTIONS_MAX} "
+                "different short options."
+            )
+        initial = f.get("initial")
+        initial = (
+            " ".join(redact(initial).split())[:ASK_OPTION_MAX_CHARS]
+            if isinstance(initial, str)
+            else ""
+        )
+        out.append(
+            {"label": label, "options": opts, "initial": initial if initial in opts else opts[0]}
+        )
+    if len({f["label"] for f in out}) != len(out):
+        return None, "the labels in `fields` must differ."
+    return out, ""
+
+
 #: 「对话到这里」带进下一轮首条消息的条数与每条长度（同一个任务里双方已经说过的话）
 DIALOGUE_KEEP = 8
 DIALOGUE_ITEM_MAX = 2000
@@ -800,6 +862,13 @@ class PrepareSession(ConvertSession):
                 f"`options` must hold {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} different short answers; "
                 "leave it out for an open question.",
             )
+        fields, why = parse_ask_fields(args.get("fields"), self.redactor.redact)
+        if fields is None:
+            return _err("ask_user", call_id, "bad_arguments", why)
+        if fields and options:
+            return _err(
+                "ask_user", call_id, "bad_arguments", "Give either `options` or `fields`, not both."
+            )
         result = ToolResult(
             call_id,
             "ask_user",
@@ -810,6 +879,7 @@ class PrepareSession(ConvertSession):
         result.completion_text = question
         self.hooks.extras["asked"] = question
         self.hooks.extras["asked_options"] = options
+        self.hooks.extras["asked_fields"] = fields
         return result
 
     def finish(self, args: dict, call_id: str = "") -> ToolResult:
@@ -843,6 +913,17 @@ def _dialogue_text(resume: dict) -> str:
         opts = item.get("options")
         if isinstance(opts, list) and opts:
             line += " (choices you offered: " + " | ".join(str(o) for o in opts) + ")"
+        flds = item.get("fields")
+        if isinstance(flds, list) and flds:
+            line += (
+                " (form you offered: "
+                + "; ".join(
+                    f"{f.get('label')}: " + " | ".join(str(o) for o in f.get("options") or ())
+                    for f in flds
+                    if isinstance(f, dict)
+                )
+                + ")"
+            )
         lines.append(line)
     return "\n".join(lines) or "(nothing yet)"
 
@@ -1041,11 +1122,13 @@ class DataPrepareToolset:
                 "question in the language of the user's request. When the answer is one of a few choices, give "
                 f"them in `options` ({ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} short answers, each at most "
                 f"{ASK_OPTION_MAX_CHARS} characters, in the user's language): the user picks one with a click and can "
-                "still type something else. Leave `options` out for an open question.",
+                "still type something else. Leave `options` out for an open question. "
+                + ASK_FIELDS_HELP,
                 _obj(
                     {
                         "question": {"type": "string"},
                         "options": {"type": "array", "items": {"type": "string"}},
+                        "fields": ASK_FIELDS_SCHEMA,
                     },
                     ["question"],
                 ),
