@@ -3636,9 +3636,9 @@ function CheckRow({
   if (summary.failed || !summary.ready) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 flex-1 items-start gap-2 text-sm text-danger">
+        <span className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink">
           <IconSlot>
-            <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
+            <TriangleAlert size={ICON_SIZE.sm} className="text-danger" aria-hidden />
           </IconSlot>
           {ex(summary.total ? "preflightFailedKept" : "preflightFailed")}
         </span>
