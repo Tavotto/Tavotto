@@ -147,6 +147,7 @@ PR 号 / SHA 经环境变量交给脚本，脚本再校验形状。判断是 `sc
 * **B 合并组**（`merge_group: checks_requested` + 每半小时定时兜底）：只取消事件为 merge_group、工作流是 CI、未结束、`head_branch` 形如
   `gh-readonly-queue/…`、创建已超 5 分钟、且 `git/matching-refs` 列表没有它的分支的 run；之后再隔 45 秒、两次单独 `git/ref` 查询都是明确 404 才取消。
   列不成、列出空、查询 500 / 200、run 在等待期间已结束，一律不取消。
+  run 一次列出近 12 小时的、状态在本地筛：上线当天按 `status=` 分五次查，在流程自带的令牌下四次真跑全部列不全、什么都没取消（个人令牌查同样地址列得全）；读不全时日志写明是哪一页、什么错。
 * **A 同 SHA**（`pull_request: labeled`）：只取消 `status=pending` 且 jobs 总数为 0 的 CI run（排队顶替的那种，从没起过 job、不产生 check run，不会留红；
   取消前再核一次仍是 pending 且无 job）；已起 job 的绝不碰（取消它会留下 `if: always()` 的 Gate 红，见上一节）。前提全部成立才取消：前一轮（同 PR、同 SHA、id 更小、
   创建相差 ≤ 5 分钟）仍在跑或已成功；PR 的标签事件历史读全；历史上从未摘过 `full-ci`（unlabeled 的语义不同，整个 PR 都不碰）；
