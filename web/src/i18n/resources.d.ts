@@ -5495,7 +5495,7 @@ export default interface Resources {
       "origin_copy_text_opacity": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_layout": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_position": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
-      "origin_copy_unavailable": "未能保存 Origin 副本。",
+      "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
