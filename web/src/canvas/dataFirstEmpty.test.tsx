@@ -33,7 +33,7 @@ class NoopResizeObserver {
 }
 globalThis.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver
 
-vi.mock('@/components/datastudio/useHasDataFiles', () => ({ useHasDataFiles: () => hasData }))
+vi.mock('@/components/datastudio/useHasDataFiles', () => ({ useHasDataFiles: () => hasData, useHasOpenableData: () => hasData }))
 let hasData = true
 
 const sg = (key: string, v?: Record<string, unknown>) => t(`stage.${key}`, { ns: 'workspace', ...v })

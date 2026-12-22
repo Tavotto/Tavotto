@@ -9,7 +9,7 @@ import { BatchProgressCards, EmptyPickCards } from './EmptyPickCards'
 import { useDataFirstTab } from '@/hooks/useDataFirstTab'
 import { RestoreIssueBody } from '@/components/RestoreIssueBody'
 import { Card } from '@/components/ui/Card'
-import { useHasDataFiles } from '@/components/datastudio/useHasDataFiles'
+import { useHasDataFiles, useHasOpenableData } from '@/components/datastudio/useHasDataFiles'
 import { DocWindowCard } from '@/components/DocWindowCard'
 import { heldEntryCount, subscribeHeldEntries } from '@/store/documentRestore'
 import { runTutorialEntry } from '@/lib/onboarding/tutorial'
@@ -680,10 +680,11 @@ function EmptyHint() {
   const batchItems = useBatchPrepareStore((s) => s.run?.items)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
-  useDataFirstTab(fromData)
+  const openableData = useHasOpenableData()
+  useDataFirstTab(openableData)
   // 左栏停在「数据」时，画布中央说的就是数据，不再陈列文件夹里由脚本生成的图（它们与用户正在看的数据文件无关，会被误当成数据画出的结果）
   const dataTabOpen = useUiStore((s) => s.leftOpen && s.leftTab === 'data')
-  const onData = fromData && dataTabOpen
+  const onData = openableData && dataTabOpen
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
   const held = useSyncExternalStore(subscribeHeldEntries, heldEntryCount) > 0
   // 拿着画图工具（钢笔、形状、文字…）时，点空画布就是要画：选图卡与提示让开，不接点击（否则第一下就把一张图放上去了）

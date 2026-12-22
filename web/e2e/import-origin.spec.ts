@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
-import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
+import { backToFiguresFromData, card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
 
 // 界面词取自语言包，不在用例里写死（S11 改过措辞）
 const ORIGIN_UNKNOWN_ONE = (
@@ -158,6 +158,7 @@ async function startToWorkdir(page: Page, a: RunningApp) {
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto(a.baseURL)
   await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 60_000 })
+  await backToFiguresFromData(page) // 项目里有 data/results.csv：先停在「数据」，从画布回到脚本
   // 欢迎状态列出项目里的脚本、卡不自动弹出：从命令面板「显示项目检查结果」打开选择卡（导入即扫描、零执行）
   await openScanResultsFromPalette(page)
   await expect(card(page)).toHaveAttribute('data-prep-state', 'choose', { timeout: 90_000 })
