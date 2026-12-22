@@ -1056,6 +1056,42 @@ fn an_unused_lease_is_bounded() {
     );
 }
 
+/// workerd 重启后，旧进程发的 session_id 绝不能指向新进程里的会话：调用方靠 `unknown_session`
+/// 才知道要重开；号被重用的话，旧句柄会静默画进 / 关掉别人的会话。
+#[test]
+fn a_session_id_from_a_previous_process_never_names_a_new_session() {
+    let stale = {
+        let mut old = Workerd::start();
+        let (id, resp) = old.open(&[], 10_000);
+        assert_eq!(resp["ok"], true, "{resp}");
+        id
+    };
+    let mut wd = Workerd::start();
+    let (fresh, resp) = wd.open(&[], 10_000);
+    assert_eq!(resp["ok"], true, "{resp}");
+    assert_ne!(stale, fresh);
+
+    let render = wd.call(
+        "render",
+        json!({"patches": []}),
+        Some(&stale),
+        Some("Fig1"),
+        5_000,
+    );
+    assert_eq!(err_code(&render), "unknown_session", "{render}");
+    let close = wd.call(
+        "close_session",
+        json!({"force": true}),
+        Some(&stale),
+        None,
+        5_000,
+    );
+    assert_eq!(close["known"], false, "{close}");
+    // 正向：新会话没被旧句柄关掉，照常能用
+    let ping = wd.call("ping", json!({}), Some(&fresh), None, 5_000);
+    assert_eq!(ping["ok"], true, "{ping}");
+}
+
 #[test]
 fn closing_an_unknown_session_is_idempotent() {
     let mut wd = Workerd::start();
