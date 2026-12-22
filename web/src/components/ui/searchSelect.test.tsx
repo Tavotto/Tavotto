@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { queryAllOf, requireOne } from '@/test/requireOne'
 import { filterOptions, SearchSelect } from './SearchSelect'
 import type { SelectOption } from './Select'
 
@@ -61,6 +62,15 @@ describe('SearchSelect', () => {
   it('收起时不渲染选项', async () => {
     await mount(() => {})
     expect(rows()).toEqual([])
+  })
+
+  it('浮层圆角与行同心：12 = 行 8 + 内边距 4', async () => {
+    await openIt(await mount(() => {}))
+    const popup = requireOne(document.body, '[data-popover]')
+    expect(popup.classList.contains('rounded-lg')).toBe(true)
+    expect(popup.classList.contains('p-1')).toBe(true)
+    expect(popup.classList.contains('p-2')).toBe(false)
+    for (const row of queryAllOf(popup, '[role=option]')) expect(row.classList.contains('rounded-md')).toBe(true)
   })
 
   it('打开后焦点在搜索框，打字筛选，回车选中第一条', async () => {
