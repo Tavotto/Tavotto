@@ -18290,13 +18290,10 @@ def _change_plan_compute(
         # 方案缩略图（ADR 0245，Desk c-9ae105af32）：回答里每个方案都附了能整组做到的改动时，按这张图画缩略图；
         # 状态中立的快照（不碰热态），总时长有上限，超了或画坏一张就一张都不要（回答照常出）
         if proposal.get("answer") and prev is None:
-            task.extra_images = _option_thumbnails(proposal["answer"], base, start_man, call)
-        # 改成对数轴而下限 ≤ 0：候选里一并把下限改成正数（卡片再问用户要不要），免得出一张坍掉的图
-        proposal = ec.require_log_lower_limits(proposal, start_man)
-        # 改一个系列的颜色 / 标记 / 线型：图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）
-        proposal = ec.link_changes(proposal, start_man)
-        # 图内覆盖改不全这个系列（点层 / 代理图例没跟着改）：整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）
-        proposal = ec.route_partial_series(proposal, start_man)
+            task.extra_images = _option_thumbnails(
+                proposal["answer"], base, start_man, call, standard
+            )
+        proposal = ec.adjust_proposal(proposal, start_man)
         cand, proposal = ec.candidate_patches(start, proposal, start_man)
         # 上一版没被批注改掉的组带进来，再与批注的组一起相对 B0 现算（`realize` 里合并：批注的改动因 warning 被拿掉时，被它顶掉的上一版那条要回来）
         carry = (lambda p: ec.carried_groups(prev, p)) if prev is not None else None
@@ -18408,26 +18405,52 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
-def _option_thumbnails(answer: dict, base: list, manifest: dict, call) -> dict:
-    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。"""
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+
+    渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
+    线程里已发出的那次渲染自己跑完，之后的不再发。"""
     ec = engine_changeplan
     main = answer.get("main")
     items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
     if not items or not all(it.get("changes") for it in items):
         return {}
+    ctx = current_ctx()
+    deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
     out: dict = {}
-    t0 = time.monotonic()
-    try:
-        for i, it in enumerate(items):
-            if time.monotonic() - t0 > ec.OPTION_THUMB_BUDGET_S:
-                return {}
-            proposal = {"groups": [{"comment_id": "a1", "changes": it["changes"]}], "unhandled": []}
-            patches, _ = ec.candidate_patches(base, proposal, manifest)
-            resp = call(lambda w, s, p=patches: w.preview_png_snapshot(s, p, ec.OPTION_THUMB_WIDTH))
-            png, _man = _change_plan_snapshot(resp)
-            out[ec.option_image(i)] = png
-    except (engine_pool.WorkerError, ec.PlanFailure, KeyError, TypeError, ValueError):
-        LOG.info("方案缩略图没画成", exc_info=True)
+
+    def snapshot(patches: list):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        resp = call(lambda w, s: w.preview_png_snapshot(s, patches, ec.OPTION_THUMB_WIDTH))
+        return _change_plan_snapshot(resp)
+
+    def render() -> None:
+        try:
+            with bound_project(ctx):
+                for i, it in enumerate(items):
+                    png = ec.option_render(
+                        base,
+                        it["changes"],
+                        manifest,
+                        snapshot,
+                        # 与点这个方案时一样：用户的话就是它的 `say`
+                        instruction=it.get("say"),
+                        column_widths=ec.standard_column_widths(standard),
+                        aspect_ratios=ec.standard_aspect_ratios(standard),
+                    )
+                    if png is None:
+                        return
+                    out[ec.option_image(i)] = png
+        except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
+            LOG.info("方案缩略图没画成", exc_info=True)
+
+    worker_thread = threading.Thread(target=render, name="change-plan-thumbs", daemon=True)
+    worker_thread.start()
+    worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
+    if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
         return {}
     for it in items:
         it["preview"] = True

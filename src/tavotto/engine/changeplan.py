@@ -1683,6 +1683,25 @@ def preset_proposal(
     )
 
 
+def adjust_proposal(proposal: dict, manifest: object) -> dict:
+    """提议落成候选之前统一过的三步（模型给的与方案附的同一份）：改成对数轴而下限 ≤ 0 的把下限一并改成正数（卡片再问用户要不要），
+    免得出一张坍掉的图；改一个系列的颜色 / 标记 / 线型时图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）；图内覆盖改不全
+    这个系列（点层 / 代理图例没跟着改）的整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）。"""
+    proposal = require_log_lower_limits(proposal, manifest)
+    proposal = link_changes(proposal, manifest)
+    return route_partial_series(proposal, manifest)
+
+
+def _whole_preset(changes: list, manifest: object, **guard) -> dict | None:
+    """方案附的改动整组过得了守卫 → 提议；**一条不过整组不要**（None）。"""
+    try:
+        got = preset_proposal(changes, manifest, **guard)
+    except ValueError:
+        return None
+    kept = got["groups"][0]["changes"] if got["groups"] else []
+    return got if kept and not got["unhandled"] and len(kept) == len(changes) else None
+
+
 def option_changes(
     answer: dict,
     manifest: object,
@@ -1701,19 +1720,53 @@ def option_changes(
         if not changes:
             continue
         said = "\n".join(x for x in (instruction, row.get("title"), row.get("say")) if x)
-        try:
-            got = preset_proposal(
-                changes,
-                manifest,
-                instruction=said,
-                column_widths=column_widths,
-                aspect_ratios=aspect_ratios,
-            )
-        except ValueError:
-            continue
-        kept = got["groups"][0]["changes"] if got["groups"] else []
-        if kept and not got["unhandled"] and len(kept) == len(changes):
-            row["changes"] = kept
+        got = _whole_preset(
+            changes,
+            manifest,
+            instruction=said,
+            column_widths=column_widths,
+            aspect_ratios=aspect_ratios,
+        )
+        if got is not None:
+            row["changes"] = got["groups"][0]["changes"]
+
+
+def option_render(
+    base: list,
+    changes: list,
+    manifest: object,
+    snapshot: Callable[[list], tuple[bytes, dict]],
+    **guard,
+) -> bytes | None:
+    """点这个方案会得到的那张图（缩略图用）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
+    整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。"""
+    got = _whole_preset(changes, manifest, **guard)
+    if got is None:
+        return None
+    got = adjust_proposal(got, manifest)
+    if got["unhandled"]:
+        return None
+    # 按名字推断的联动行卡上默认不勾（`link.certain` 为假），缩略图不画它
+    got = {
+        **got,
+        "groups": [
+            {
+                **g,
+                "changes": [c for c in g["changes"] if (c.get("link") or {}).get("certain", True)],
+            }
+            for g in got["groups"]
+        ],
+    }
+    cand, got = candidate_patches(base, got, manifest)
+    png, after = snapshot(cand)
+    if effective_changes(manifest, after, got)[1]:
+        return None
+    if not any(c["prop"] == "position" for g in got["groups"] for c in g["changes"]):
+        # 快照不回 warnings：腾边距只看出界有没有进步
+        room = make_room(manifest, after, cand, base, lambda p: snapshot(p)[1])
+        if room is not None:
+            png, _ = snapshot(room.candidate)
+    return png
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:

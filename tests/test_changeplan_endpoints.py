@@ -1698,6 +1698,76 @@ def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkey
     assert model.calls == calls + 1
 
 
+def test_thumbnails_are_dropped_when_a_render_outlasts_the_budget(env, monkeypatch):
+    _previews_on(monkeypatch)
+    monkeypatch.setattr(cp, "OPTION_THUMB_BUDGET_S", 0.05)
+    _m, client, _figs, worker, model, _retired = env
+    release = threading.Event()
+    held: list = []
+
+    def block(patches):
+        if any(p["prop"] == "linewidth" for p in patches):
+            held.append(release.wait(30))
+
+    worker.on_snapshot = block
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    try:
+        plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+        # 回答出来时那次渲染还卡着：没有等它
+        assert held == []
+        assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+    finally:
+        release.set()
+
+
+def test_the_thumbnail_shows_what_clicking_the_option_applies(env, monkeypatch):
+    """缩略图与点击走同一套：`adjust_proposal` 并进来的改动，缩略图里也画上。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real = cp.adjust_proposal
+    seen: list = []
+
+    def adjust(proposal, manifest):
+        out = real(proposal, manifest)
+        out = json.loads(json.dumps(out))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        seen.append(out)
+        return out
+
+    monkeypatch.setattr(cp, "adjust_proposal", adjust)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    snaps = [p for k, p in worker.calls if k == "snap"]
+    assert len(seen) >= 2
+    assert all(any(p["value"] == 11 for p in s) for s in snaps[-2:])
+
+
+def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch):
+    _previews_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+
+    def to_script(proposal, manifest):
+        if not proposal["groups"]:
+            return proposal
+        return {
+            **proposal,
+            "groups": [],
+            "unhandled": [{"comment_id": "a1", "reason": "needs_script"}],
+        }
+
+    monkeypatch.setattr(cp, "route_partial_series", to_script)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+
+
 def test_previews_off_keeps_options_without_changes(env):
     _m, client, _figs, worker, model, _retired = env
     model.result = _options_answer(
