@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
+import re
 
 from tavotto.rendercore.epscontainer import MAX_BYTES as MAX_EPS_BYTES
 from tavotto.rendercore.svgcheck import SVGBudget
@@ -41,35 +43,92 @@ MAX_FRAME_BYTES = MAX_STDOUT_BYTES + 8192
 
 def json_bytes(value, limit: int) -> bytes:
     chunks = bytearray()
+    check_json(value, limit, output=chunks)
+    return bytes(chunks)
+
+
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def _fits(value, limit: int) -> bool:
+    """Check every structural limit and try to prove the compact UTF-8 size fits."""
+
+    def visit(item):
+        nonlocal limit
+        if limit < 0:
+            return
+        kind = type(item)
+        if kind is str and (item.isascii() or not _SURROGATE.search(item)):
+            # Up to six bytes per code point, two quotes and a colon or comma.
+            limit -= 6 * len(item) + 3
+        elif (kind is float and math.isfinite(item)) or (kind is int and item.bit_length() <= 64):
+            # A finite binary64 needs at most 24 characters, a 64-bit magnitude
+            # at most 21 with its sign. Allow a comma as well.
+            limit -= 32
+        elif kind is bool or item is None or kind is list or kind is dict or kind is tuple:
+            # At most 'false,' including the separator.
+            limit -= 6
+        else:
+            # Subclasses, invalid values and larger integers need the real encoder.
+            limit = -1
+
+    chartprofile.check_json_budget(value, visit=visit)
+    return limit >= 0
+
+
+def check_json(value, limit: int, *, output: bytearray | None = None) -> None:
     try:
-        chartprofile.check_json_budget(value)
+        if output is not None:
+            chartprofile.check_json_budget(value)
+        elif _fits(value, limit):
+            return
+    except chartprofile.ChartProfileError as exc:
+        raise _error(exc.code, "Chart JSON structure budget exceeded") from exc
+    _measure(value, limit, output)
+
+
+def _measure(value, limit: int, output: bytearray | None = None) -> int:
+    """Count compact UTF-8 bytes after structural validation. Stop at the first overrun."""
+    size = 0
+    try:
         encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         for piece in encoder.iterencode(value):
             raw = piece.encode("utf-8")
-            if len(chunks) + len(raw) > limit:
+            size += len(raw)
+            if size > limit:
                 raise _error("svg_resource_limit", "Chart JSON byte budget exceeded")
-            chunks.extend(raw)
-    except chartprofile.ChartProfileError as exc:
-        raise _error(exc.code, "Chart JSON structure budget exceeded") from exc
+            if output is not None:
+                output.extend(raw)
     except ChartWireError:
         raise
     except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
         raise _error("svg_scaffold_invalid", "Chart request is not finite UTF-8 JSON") from exc
-    return bytes(chunks)
+    return size
 
 
-def response(raw: bytes, probe: bool, *, prepared: dict | None = None) -> dict:
+def response(raw: bytes | dict, probe: bool, *, prepared: dict | None = None) -> dict:
     def nonfinite(_value):
         raise ValueError("nonfinite JSON")
 
     try:
-        result = json.loads(raw.decode("utf-8"), parse_constant=nonfinite)
+        result = (
+            raw
+            if isinstance(raw, dict)
+            else json.loads(raw.decode("utf-8"), parse_constant=nonfinite)
+        )
+        limit = min(MAX_METADATA_BYTES, MAX_STDOUT_BYTES)
+        # A bound on the whole reply covers the metadata subset as well.
+        fits = _fits(result, limit)
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("response envelope")
-        chartprofile.check_json_budget(result)
         metadata = dict(result)
-        encoded = metadata.pop("eps_b64" if prepared is not None else "fragment_b64", None)
-        json_bytes(metadata, MAX_METADATA_BYTES)
+        field = "eps_b64" if prepared is not None else "fragment_b64"
+        encoded = metadata.pop(field, None)
+        if not fits:
+            size = _measure(metadata, limit)
+            if field in result:
+                # Both objects are nonempty (metadata contains ok). Joining replaces }{ with ,.
+                _measure({field: encoded}, MAX_STDOUT_BYTES - size + 1)
         if result["ok"]:
             engine = result.get("engine")
             if not isinstance(engine, dict) or any(

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { aliasCovered } from '@/lib/aliasOverrides'
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { clearOverride, readPanelOverride, setOverride, setOverrides } from '@/store/actions'
+import { clearOverride, readPanelOverride, setOverride, setOverrides, unhideElement } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
@@ -190,6 +190,39 @@ describe('色条刻度字号', () => {
   })
 })
 
+describe('关联图元的显示开关', () => {
+  const line = 'axes_0.lines_0'
+  const fill = 'axes_0.fill_0'
+  const prop = 'visible'
+  function visibility(original?: boolean): Manifest {
+    const member = (gid: string, peer: string) => el(gid, {
+      editable: [{ prop, type: 'bool', value: false, value_original: gid === fill ? original : undefined }],
+      alias_pure: [prop],
+      alias_covers: { visible: { visible: [peer] } },
+    })
+    return { ...MANIFEST, elements: [member(line, fill), member(fill, line)] }
+  }
+
+  it('从边界线恢复整组时清除带上的临时隐藏，撤销一次可还原', async () => {
+    const hidden = [{ gid: fill, prop, value: false }]
+    await seed(hidden, visibility(true))
+    unhideElement('p1', line)
+    expect(ov()).toEqual([])
+    expect(past()).toBe(1)
+    useDocumentStore.getState().undo()
+    expect(ov()).toEqual(hidden)
+  })
+
+  it('源图里就已经隐藏的对象需要显式打开，包括从另一端再次隐藏后', async () => {
+    for (const overrides of [[], [{ gid: fill, prop, value: false }]]) {
+      await seed(overrides, visibility(overrides.length ? false : undefined))
+      unhideElement('p1', line)
+      expect(ov()).toEqual([{ gid: line, prop, value: true }])
+      expect(past()).toBe(1)
+    }
+  })
+})
+
 describe('批量写入与退化', () => {
   it('同一批里两端一起写：都保留（窄端赢是引擎既有语义），只清批外的', async () => {
     await seed([{ gid: T0, prop: 'fontsize', value: 5 }, { gid: T1, prop: 'fontsize', value: 6 }])
@@ -247,4 +280,49 @@ it('shares one range across reciprocal axes, including reading, replacing, reset
   expect(read('axes_2')).toEqual([1, 100])
   useDocumentStore.getState().undo()
   expect(ov()).toEqual(start)
+})
+
+describe('declared series positions', () => {
+  const rank = (gid: string, value: number) => ({ gid, prop: 'zorder', value })
+  const order = [['point'], ['second'], ['band', 'lower', 'upper'], ['fit']]
+  const grouped = (gid: string, peers: string[]) => el(gid, {
+    alias_covers: { zorder: { zorder: peers } }, alias_pure: ['zorder'],
+  })
+  const manifest = { series_orders: [order], elements: [
+    el('point'), el('second'), grouped('band', ['lower', 'upper']),
+    grouped('lower', ['band']), grouped('upper', ['band']), el('fit'), el('outside'),
+  ] } as Manifest
+
+  it('moves the same member again while the first render is pending, in one history step per edit', async () => {
+    const outside = rank('outside', 4.75)
+    await seed([outside], manifest)
+    setOverride('p1', 'fit', 'zorder', 1, true)
+    setOverride('p1', 'second', 'zorder', 1, true)
+    expect(ov()).toEqual([outside, rank('fit', 2), rank('second', 1)])
+    setOverride('p1', 'fit', 'zorder', 1, true)
+    expect(ov()).toEqual([outside, rank('fit', 1), rank('second', 2)])
+    expect(past()).toBe(3)
+    useDocumentStore.getState().undo()
+    expect(ov()).toEqual([outside, rank('fit', 2), rank('second', 1)])
+    useDocumentStore.getState().redo()
+    expect(ov()).toEqual([outside, rank('fit', 1), rank('second', 2)])
+  })
+
+  it('keeps both edges at the fill position, including reset and undo from a sibling', async () => {
+    await seed([rank('fit', 1), rank('lower', 2)], manifest)
+    setOverride('p1', 'upper', 'zorder', 1, true)
+    expect(ov()).toEqual([rank('fit', 2), rank('upper', 1)])
+    const current = useDocumentStore.getState().doc.objects[0] as PanelObject
+    expect(readPanelOverride(current, 'lower', 'zorder')?.value).toBe(1)
+    clearOverride('p1', 'band', 'zorder')
+    expect(ov()).toEqual([rank('fit', 2)])
+    useDocumentStore.getState().undo()
+    expect(ov()).toEqual([rank('fit', 2), rank('upper', 1)])
+  })
+
+  it('leaves continuous zorder independent on any undeclared axes', async () => {
+    await seed([rank('fit', 2), rank('second', 1)], { elements: manifest.elements } as Manifest)
+    setOverride('p1', 'fit', 'zorder', 0.5, true)
+    expect(ov()).toEqual([rank('fit', 0.5), rank('second', 1)])
+  })
 })
