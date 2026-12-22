@@ -46,6 +46,7 @@
     "runtimeCardTitle": "{{stem}}\n{{script}}에서 생성",
     "runtimeFromScript": "{{script}} 스크립트에서 생성",
     "runtimeNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
+    "runtimeZoomNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
     "runtimeNoFile": "스크립트를 실행하여 만든 그림으로, 아직 원본 파일이 없습니다. 내보내면 새 파일이 만들어집니다.",
     "runtimeRunAria": "{{script}} 스크립트를 실행하여 그림 찾기",
     "runtimeSiblingOf": "같은 원본: {{name}}",
