@@ -353,8 +353,6 @@ export default interface Resources {
           "not_vector": "这个不是能直接改的对象，这次没动",
           "out_of_range": "值超出范围，这次没动",
           "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
-          "pro_required": "图元与通路图需要{{pro}}，本次未绘制；示意图框、箭头与文字标注不受影响。",
-          "pro_unavailable": "{{pro}}图元组件未安装或版本过旧，本次未绘制；示意图框、箭头与文字标注照常可用。",
           "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",
           "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
           "unknown_object": "找不到对应的对象，这次没动",

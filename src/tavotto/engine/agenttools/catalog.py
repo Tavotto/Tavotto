@@ -187,14 +187,6 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("suggest_plan", "suggest", "observe", "_suggest_tools", "suggest"),
     _h("suggest_apply", "suggest", "tavotto", "_suggest_tools", "suggest"),
     _h("suggest_status", "suggest", "observe", "_suggest_tools", "suggest"),
-    _h(
-        "mechanism_catalog",
-        "layout",
-        "observe",
-        "_suggest_tools",
-        "suggest",
-        note="机理图目录：layout_edit 添加机理图元素的前置只读目录（组归 layout；开关与出处仍在 suggest 那一组）",
-    ),
     # 运行参数
     _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
     _h("run_settings_apply", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),

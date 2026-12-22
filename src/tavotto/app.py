@@ -165,7 +165,6 @@ from .engine import (
     logsafe as engine_logsafe,
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
-    mechanism as engine_mechanism,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -19408,9 +19407,7 @@ def _vector_edit_thread(
                     reference_unseen  # unsupported / rejected / too_large / unreadable：卡上说一句这次没能参照
                 )
             if ref_seen:
-                result["reference"] = engine_drawingreview.delivery(
-                    outline, coverage, ops, licensed=engine_mechanism.licensed()
-                )
+                result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:

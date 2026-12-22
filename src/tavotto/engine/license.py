@@ -63,7 +63,7 @@ FEATURES: frozenset[str] = frozenset(
         "quick-layout",
         "change-plan-rerun",
         "submission-pack",
-        "mechanism-diagram",
+        "mechanism-diagram",  # 图元已撤掉（ADR 0220 修订），没有调用点；已签出的令牌仍带它，留在闭集里
     }
 )
 #: 令牌公钥表 `kid -> 32 字节公钥`。换密钥 = 发版加新 kid，旧 kid 保留到它签出的令牌全部过期（ADR 0193 §七）。

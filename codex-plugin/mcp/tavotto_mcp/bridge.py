@@ -191,7 +191,6 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutarrangeapply",
     "layoutdigest",
     "layoutexport",
-    "mechanism",
     "nativeedit",
     "nativefallback",
     "pkgentry",
@@ -7836,7 +7835,7 @@ def _layout_profile(profile_id, journal, journal_id) -> dict | None:
     return resolve_profile(profile_id, journal, journal_id)
 
 
-#: 整幅示意图的条目种类：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
+#: 整幅示意图的条目种类（`glyph` / `graph` 已撤掉，照样指到编辑工具，由引擎说明改用什么）：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
 SCENE_ITEM_KINDS = ("frame", "glyph", "graph")
 
 
@@ -7856,7 +7855,7 @@ def _refuse_scene_items(items: object) -> None:
         raise BridgeError(
             f"这个工具只收箭头、文字等标注条目；{'、'.join(kinds)} 属于整幅示意图，请改用 tavotto_layout_edit_plan，"
             '在 ops 里写 {"op": "add", "items": [...]}，条目原样搬过去。 '
-            "Use tavotto_layout_edit_plan with an add op for whole diagrams (frame / glyph / graph items); "
+            "Use tavotto_layout_edit_plan with an add op for whole diagrams (a frame and its items); "
             "this tool only takes annotations such as arrows and text.",
             code="scene_needs_edit_plan",
             kinds=kinds,
@@ -7972,9 +7971,7 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8170,9 +8167,7 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8771,7 +8766,6 @@ REFERENCE_IMAGE_API = (
     "compose_sheet",
     "validate_outline",
     "finish",
-    "edition",
     "ReferenceImageError",
 )
 REFERENCE_SESSION_API = (
@@ -8780,7 +8774,6 @@ REFERENCE_SESSION_API = (
     "set_outline",
     "get_outline",
     "reference_view",
-    "used_pro",
 )
 
 
@@ -8808,31 +8801,6 @@ def _require_reference():
             code="reference_unavailable",
         )
     return ri
-
-
-def _uses_paid(payload: object) -> bool:
-    """这份输入（标注 `items` 或编辑 `ops`）里有没有高级版条目（`glyph` / `graph`，recipe 与 embed 都在 glyph 里）：与引擎的权益判定同一份常量。"""
-    mech = _optional_engine("mechanism")
-    paid = (
-        getattr(mech, "PAID_KINDS", ("glyph", "graph")) if mech is not None else ("glyph", "graph")
-    )
-    if isinstance(payload, list):
-        return any(_uses_paid(x) for x in payload)
-    if isinstance(payload, dict):
-        return payload.get("kind") in paid or _uses_paid(payload.get("items"))
-    return False
-
-
-def _pro_kw(ds, payload: object) -> dict:
-    """只在真用到高级版条目、**且**引擎的 `record_write` 认 `used_pro` 时才传（新插件配旧引擎：旧签名没有这个参数，传了会在写盘、扣额度之后抛 TypeError，
-    结果报失败而文件已改、撤销令牌也没进链）。探测按签名，和本文件里其它版本差的写法一致。"""
-    if ds is None or not _uses_paid(payload):
-        return {}
-    try:
-        params = inspect.signature(ds.record_write).parameters
-    except (TypeError, ValueError):
-        return {}
-    return {"used_pro": True} if "used_pro" in params else {}
 
 
 def _note_touched(ds, dkey, out: dict) -> None:
@@ -8940,8 +8908,6 @@ def reference_attach(
         _raise_reference(exc)
     png = got.pop("png")
     view = ds.set_reference(dkey, {**got, "png": png})
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     out = {
         "reference": view,
         "source": {
@@ -8949,7 +8915,6 @@ def reference_attach(
             for k in ("source_kind", "source_bytes", "downscaled", "gradient_flattened")
         },
         "metadata_removed": {"exif": got["exif_removed"], "gps": got["gps_removed"]},
-        "edition": ri.edition(licensed=licensed, used_pro=False),
         "drawing": _drawing_status(ds, dkey),
         "preview": {"png_base64": base64.b64encode(png).decode("ascii")},
     }
@@ -9021,20 +8986,20 @@ def reference_finish(
             "还没有结构清单：先看参考图写清单，调 tavotto_reference_outline。",
             code="reference_not_attached",
         )
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     st = ds.status(dkey)
     try:
         out = ri.finish(
             outline,
             coverage,
             written=bool(st["written"]),
-            licensed=licensed,
-            used_pro=ds.used_pro(dkey),
+            # 旧引擎这两个是必填；新引擎忽略（没有收费条目了）
+            licensed=False,
+            used_pro=False,
             style_gaps=style_gaps,
         )
     except ri.ReferenceImageError as exc:
         _raise_reference(exc)
+    out.pop("edition", None)  # 旧引擎的口径还在推荐图元
     out["outline"] = outline
     out["drawing"] = st
     if hasattr(ri, "style_report"):
@@ -9318,17 +9283,6 @@ def suggest_apply(
         {"by": "agent", "keys": [t["key"] for t in chosen], "at": time.time()},
     )
     return out
-
-
-def mechanism_catalog(family: object = None, search: object = None) -> dict:
-    """机理图图元清单（只读、免费，`engine/mechanism.catalog_view`）：旧引擎没有这个模块 → 说清要升级。"""
-    m = _optional_engine("mechanism")
-    if m is None or not hasattr(m, "catalog_view"):
-        raise BridgeError(
-            "这个 Tavotto 版本还不能画机理图；升级 Tavotto 后新开会话再试。",
-            code="layout_annotate_unavailable",
-        )
-    return m.catalog_view(family, search=search)
 
 
 @_synced
