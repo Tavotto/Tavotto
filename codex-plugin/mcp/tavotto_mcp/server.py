@@ -3988,16 +3988,21 @@ def _call_project_journal(args: dict) -> dict:
         lines = [f"「{layout}」已经按「{out['journal']['label']}」，没有改动。"]
     else:
         before, after = out["page_before_mm"]["w"], out["page_after_mm"]["w"]
-        width = f"页宽 {before} → {after} mm" if before != after else f"页宽保持 {after} mm"
+        width = (
+            f"页面宽度由 {before} mm 调整为 {after} mm"
+            if before != after
+            else f"页面宽度保持 {after} mm"
+        )
         lines = [
-            f"「{layout}」的目标期刊已设为「{out['journal']['label']}」，{width}。要退回：照 structuredContent.undo 调一次。",
-            "图里的字号、线宽、字体没有改；检查用 tavotto_layout_preflight 带 journal_id。"
-            "桌面打开这份排版时会再叠上期刊库里较新的要求。",
+            f"「{layout}」的目标期刊已设为「{out['journal']['label']}」，{width}。"
+            "图内的字号、线宽和字体没有改变。",
         ]
         if out["objects_outside_page"]:
-            lines.append(
-                f"有 {out['objects_outside_page']} 个对象超出了新页宽，需要重新排一下（tavotto_layout_arrange_plan）。"
-            )
+            lines.append(f"有 {out['objects_outside_page']} 个对象超出页面，建议重新排版。")
+        lines.append(
+            "（给助手：要退回就照 structuredContent.undo 调一次；重新排版用 tavotto_layout_arrange_plan；"
+            "检查用 tavotto_layout_preflight 带 journal_id。桌面打开这份排版时会再叠上期刊库里较新的要求。）"
+        )
     return {"content": _text(*lines), "structuredContent": out}
 
 
