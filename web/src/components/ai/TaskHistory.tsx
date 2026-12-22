@@ -225,6 +225,15 @@ function HistoryRow({
   const caps = useAiStore((s) => s.caps)
   // 回滚被「脚本之后又改过」拒绝：这一条下面给出路（查看差异），不只在状态栏说一句
   const [conflict, setConflict] = useState<UiMessage | null>(null)
+  // 删除是永久的：原行就地确认（宪法「行内的危险动作先就地确认」）
+  const [confirming, setConfirming] = useState(false)
+  const deleteRef = useRef<HTMLButtonElement>(null)
+  const refocusDelete = useRef(false)
+  useEffect(() => {
+    if (confirming || !refocusDelete.current) return
+    refocusDelete.current = false
+    deleteRef.current?.focus()
+  }, [confirming])
   const failed = entry.status === 'failed' || entry.status === 'timeout' || entry.status === 'interrupted'
   const running = entry.status === 'running'
   // 状态点 + 一个词：完成的任务说「有改动 / 没有改动」（不再单独说「完成」），其余照状态说
@@ -245,6 +254,27 @@ function HistoryRow({
       className="group/hrow relative rounded-md px-2 py-1.5 transition-colors duration-fast focus-within:bg-surface-hover hover:bg-surface-hover"
     >
       <p className="line-clamp-2 text-sm leading-relaxed text-ink">{entry.prompt}</p>
+      {confirming ? (
+        <DeleteConfirm
+          onCancel={(refocus) => {
+            refocusDelete.current = refocus
+            setConfirming(false)
+          }}
+          onConfirm={() =>
+            deleteAiHistory(entry.id, pj).then(
+              () => {
+                if (stillMine()) onChanged()
+              },
+              (e) => {
+                if (!stillMine()) return
+                setConfirming(false)
+                useUiStore.getState().setStatus(backendErrorMsg(e), 'error')
+              },
+            )
+          }
+        />
+      ) : (
+      <>
       <div data-ai-history-meta className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 pe-20 text-xs text-ink-3">
         <AgentBadge entry={entry} agent={agent} name={agentName} pj={pj} />
         <HoverPopover
@@ -350,15 +380,18 @@ function HistoryRow({
           </IconButton>
         )}
         <IconButton
+          ref={deleteRef}
           data-ai-history-delete
           label={ai('history.delete')}
           iconSize="xs"
           className="text-ink-3 hover:text-ink"
-          onClick={() => void deleteAiHistory(entry.id, pj).then(() => stillMine() && onChanged())}
+          onClick={() => setConfirming(true)}
         >
           <Trash2 size={ICON_SIZE.sm} />
         </IconButton>
       </div>
+      </>
+      )}
       <RevertConflictCard
         text={conflict ? formatMessage(conflict) : null}
         onView={() => {
@@ -367,6 +400,60 @@ function HistoryRow({
           onDismiss()
         }}
       />
+    </div>
+  )
+}
+
+/**
+ * 删除的就地确认：顶掉这一行的元信息行（行高不变：按钮用负的上下外边距压回 20px）。焦点落「取消」；Esc / 焦点离开 = 取消。
+ * Esc 在 window 捕获阶段拦下，否则外层弹层先把整个任务历史关了。按下时不让按钮抢焦点——WebKit 点按钮不给焦点，
+ * 「取消」先失焦就会在点击落下之前把确认行收掉。
+ */
+function DeleteConfirm({ onCancel, onConfirm }: { onCancel: (refocus: boolean) => void; onConfirm: () => Promise<void> }) {
+  useTranslation(['ai', 'common'])
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const deleting = useRef(false)
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+  useEffect(() => {
+    cancelRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!deleting.current) cancel.current(true)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+  return (
+    <div
+      data-ai-history-confirm
+      className="mt-0.5 flex h-5 items-center justify-end gap-1"
+      onMouseDown={(e) => e.preventDefault()}
+      onBlur={(e) => {
+        // 删除中按钮置忙会失焦，那不是用户走开了
+        if (!deleting.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) onCancel(false)
+      }}
+    >
+      <span className="me-auto text-xs text-ink-2">{ai('history.deleteConfirm')}</span>
+      <Button
+        size="sm"
+        variant="danger"
+        className="-my-1"
+        data-ai-history-confirm-delete
+        onClick={() => {
+          deleting.current = true
+          return onConfirm().finally(() => {
+            deleting.current = false
+          })
+        }}
+      >
+        {translate('actions.delete', { ns: 'common' })}
+      </Button>
+      <Button ref={cancelRef} size="sm" variant="secondary" className="-my-1" data-ai-history-confirm-cancel onClick={() => onCancel(true)}>
+        {translate('actions.cancel', { ns: 'common' })}
+      </Button>
     </div>
   )
 }

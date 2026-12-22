@@ -1140,6 +1140,7 @@ export default interface Resources {
       "close": "关闭任务历史",
       "count_other": "{{count}} 条",
       "delete": "删除此记录",
+      "deleteConfirm": "删除？",
       "effortTitle": "思考强度",
       "empty": "还没有改图任务",
       "filterAria": "按状态筛选",
