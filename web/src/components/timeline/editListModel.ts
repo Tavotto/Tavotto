@@ -8,6 +8,8 @@ import type { ChangeValue } from '@/lib/vectorChanges'
 import { optionLabel } from '@/store/actions'
 import type { PanelObject } from '@/types/document'
 import { changeValue } from '../changePlan/changePlanModel'
+import { fullTextOf, untruncatedLabel } from '../inspector/identityCrumbs'
+import { displayLabel } from '../inspector/roles/mathtext'
 
 /** 一处修改：改前（脚本原值，引擎没报就缺席）→ 改后；`targets` = 撤回这一处要清掉的地址 */
 export interface EditRow {
@@ -22,7 +24,7 @@ export interface EditRow {
 
 export interface EditGroup {
   gid: string
-  /** 元素此刻的名字（引擎原文，显示前过 `engineLabel`）；不在清单里时缺席 */
+  /** 元素此刻的名字（引擎原文，截断的用户文字已补全，显示前过 `engineLabel`）；不在清单里时缺席 */
   label?: string
   role?: string
   /** 图里已经没有这个元素了（或 gid 换了主人）：不能定位，只能撤回 */
@@ -36,8 +38,11 @@ export function editValue(prop: string, v: unknown): ChangeValue | undefined {
   if (typeof v === 'string' && v) {
     const named = optionLabel(prop, v)
     if (named !== v) return { text: named }
+    // matplotlib 的 'none' = 没有这一笔（描边 / 填充）
+    if (/^none$/i.test(v)) return changeValue(prop, null)
   }
-  const out = changeValue(prop, v)
+  // 公式先换成可读文本再截短：截断了的 `$` 不成对，就换不成了
+  const out = changeValue(prop, typeof v === 'string' ? displayLabel(v) : v)
   return out && typeof v === 'number' && PAGE_PT_PROPS.has(prop) ? { ...out, text: `${out.text} pt` } : out
 }
 
@@ -57,7 +62,7 @@ export function editGroups(panel: PanelObject, manifest: Manifest | null): EditG
     const gone = !!manifest && ((!el && !unlisted.has(o.gid)) || isStaleIdentityOverride(o, manifest))
     // 同一个 gid 可能既有有效的修改、又有认错主人的旧修改：分开列
     const key = `${gone ? 'gone' : 'live'}\0${o.gid}`
-    const g: EditGroup = groups.get(key) ?? { gid: o.gid, ...(el && !gone ? { label: el.label, role: el.role } : {}), gone, rows: [] }
+    const g: EditGroup = groups.get(key) ?? { gid: o.gid, ...(el && !gone ? { label: untruncatedLabel(el.label, fullTextOf(el)), role: el.role } : {}), gone, rows: [] }
     const target = { gid: o.gid, prop: o.prop }
     if (o.prop === COPY_PROP && isCopyGid(o.gid)) {
       // 去掉副本 = 连同它身上的样式一起清，不留下指向空处的修改

@@ -95,19 +95,19 @@ function Row({ panelId, group, row }: { panelId: string; group: EditGroup; row: 
   const label = row.copy ? t('editList.copy') : propLabel(row.prop, group.role)
   const history = msg('history.clearProp', { prop: label }, 'workspace')
   return (
-    <div className="flex h-7 items-center gap-2 text-xs" data-edit-row={row.prop}>
-      <span className="w-20 shrink-0 truncate text-ink-2" title={label}>
+    // 五列定宽：属性 | 改前 | → | 改后 | 撤回——每一行的箭头落在同一条竖线上
+    <div
+      className="grid h-7 grid-cols-[6rem_minmax(0,1fr)_0.75rem_minmax(0,1fr)_auto] items-center gap-x-2 text-xs"
+      data-edit-row={row.prop}
+    >
+      <span className="truncate text-ink-2" title={label}>
         {label}
       </span>
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-ink-3">
-        {row.before && (
-          <>
-            <Value v={row.before} />
-            <span aria-hidden>→</span>
-          </>
-        )}
-        {!row.copy && <Value v={row.after ?? { text: t('editList.changed') }} strong />}
+      <span className="flex min-w-0 text-ink-3">{row.before && <Value v={row.before} />}</span>
+      <span aria-hidden className="text-center text-ink-3" data-edit-arrow>
+        {row.before && '→'}
       </span>
+      <span className="flex min-w-0 text-ink">{!row.copy && <Value v={row.after ?? { text: t('editList.changed') }} />}</span>
       <IconButton
         label={translate('history.clearProp', { ns: 'workspace', prop: label })}
         iconSize="sm"
@@ -120,18 +120,14 @@ function Row({ panelId, group, row }: { panelId: string; group: EditGroup; row: 
   )
 }
 
-/** 颜色只画色块，色值放悬停说明里 */
-function Value({ v, strong = false }: { v: ChangeValue; strong?: boolean }) {
-  if (v.color)
-    return (
-      <span className="inline-flex shrink-0" title={v.text}>
-        <span aria-hidden className="size-3 rounded-full inset-ring inset-ring-ink/25" style={{ backgroundColor: v.color }} />
-        <span className="sr-only">{v.text}</span>
-      </span>
-    )
+/** 颜色 = 圆点 + 色号；放不下就截断，悬停看全 */
+function Value({ v }: { v: ChangeValue }) {
   return (
-    <span className={strong ? 'min-w-0 truncate text-ink' : 'min-w-0 truncate'} title={v.text}>
-      {v.text}
+    <span className="flex min-w-0 items-center gap-1.5" title={v.text}>
+      {v.color && (
+        <span aria-hidden className="size-3 shrink-0 rounded-full inset-ring inset-ring-ink/25" style={{ backgroundColor: v.color }} />
+      )}
+      <span className="min-w-0 truncate tabular-nums">{v.text}</span>
     </span>
   )
 }

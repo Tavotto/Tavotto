@@ -4,15 +4,17 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Manifest } from '@/lib/api'
 import { setLocale } from '@/i18n'
+import { useKeyboard } from '@/hooks/useKeyboard'
 import { userEditCount } from '@/lib/overrideCounts'
 import { openTimeline } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useTimelineStore } from '@/store/timelineStore'
-import { useUiStore } from '@/store/uiStore'
+import { isTimelineOpen, useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
+import { engineLabel } from '../inspector/roles/registry'
 import { TooltipProvider } from '../ui/Tooltip'
 import { editGroups, editValue } from './editListModel'
 import { TimelineTab } from './TimelineTab'
@@ -69,6 +71,16 @@ describe('editGroups', () => {
   it('枚举说属性面板上的那个名字，不露引擎原值', () => {
     expect(editValue('weight', 'bold')?.text).not.toBe('bold')
     expect(editValue('fontfamily', ['Arial', 'sans-serif'])?.text).toBe('Arial')
+  })
+
+  it('标题被引擎截断、又带公式：补全再换成可读文本；none 说「无」', () => {
+    const text = 'Yield (mg $\\mathrm{L^{-1}}$)'
+    const m = { ...manifest, elements: [{ gid: TITLE, role: 'ylabel', label: 'Y 轴 “Yield (mg $\\mathr…”', bbox: [0, 0, 1, 1], draggable: true,
+      editable: [field('text', 'text', text), field('fontsize', 'number', 9, 8)] }] } as unknown as Manifest
+    const [g] = editGroups(panelOf('p1', [{ gid: TITLE, prop: 'fontsize', value: 9 }]), m)
+    expect(engineLabel(g.label!)).toBe('Y 轴 “Yield (mg L⁻¹)”')
+    expect(editValue('text', text)?.text).toBe('「Yield (mg L⁻¹)」')
+    expect(editValue('edgecolor', 'none')?.text).toBe('无')
   })
 
   it('没有渲染结果时照样列出；元素没了单列一组且不给名字', () => {
@@ -165,6 +177,29 @@ describe('时间线页签的「修改」视图', () => {
     await act(async () => { await setLocale('en-US') })
     expect(q(`[data-edit-group="${TITLE}"] button`)[0].textContent).toBe('Title “Rate”')
     await act(async () => { await setLocale('zh-CN') })
+  })
+
+  it('颜色写出色号；有改前值的行才有箭头', () => {
+    const row = q(`[data-edit-group="${LINE}"] [data-edit-row="color"]`)[0]
+    expect(row.textContent).toContain('#0000FF')
+    expect(row.textContent).toContain('#FF0000')
+    expect(row.querySelector('[data-edit-arrow]')!.textContent).toBe('→')
+  })
+
+  it('Esc 退出图内编辑时留在「修改」；「版本」照旧由 Esc 关掉', async () => {
+    const Keys = () => { useKeyboard(); return null }
+    const el = document.createElement('div')
+    const keys = createRoot(el)
+    const esc = () => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    await act(async () => keys.render(<Keys />))
+    await act(async () => useUiStore.setState({ elementPanelId: 'p1', selectedGids: [] }))
+    await esc()
+    expect(useUiStore.getState().elementPanelId).toBeNull()
+    expect(useUiStore.getState().rightTab).toBe('timeline')
+    useTimelineStore.setState({ view: 'versions' })
+    await esc()
+    expect(isTimelineOpen(useUiStore.getState())).toBe(false)
+    act(() => keys.unmount())
   })
 
   it('从菜单 / 快捷键打开时间线回到「版本」', async () => {
