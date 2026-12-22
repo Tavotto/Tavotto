@@ -10,13 +10,15 @@
 * 只有一个落点的（文字、形状）：这一步里它自己也被移动过（整组拖动、多选对齐）就以那次移动为准，不再挪第二次。
 * `fixed`：调用方点名放好的对象，一律不碰。目标被删、锁定的引线也不动。
 * 图里的数据点 / 元素：按子图完整显示框的线性映射跟（裁剪不挪内容，所以裁剪时不动）；转向 / 翻转变了的不猜。
+  「原来指着哪」按落点反推，落点 = 对象上**贴锚点的那个方位点**（持久锚点的 `attach`），不是外接框中心。
+* 连接线写回时的外接框按曲线实际范围算（`vectorgeom.fit_path_box`），手动弯过的线不会被节点框压平。
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .vectorgeom import path_to_mm, rotate_about, rotated_box
+from .vectorgeom import fit_path_box, path_to_mm, rotate_about, rotated_box
 from .vectorscene import POINTS, panel_full_rect
 
 XY = tuple[float, float]
@@ -97,6 +99,18 @@ def _shift_in_panel(a: dict, b: dict, p: XY) -> XY:
         fb[0] + (p[0] - fa[0]) / fa[2] * fb[2] - p[0],
         fb[1] + (p[1] - fa[1]) / fa[3] * fb[3] - p[1],
     )
+
+
+def _attach_point(o: dict, e: dict) -> XY:
+    """单落点对象（文字、形状）贴在锚点上的那一点（页面 mm，转过的按转过的算）。
+    旧锚点没记 `attach`：文字按对齐方向认左 / 右 / 中，别的取中心。"""
+    name = e.get("attach")
+    if name not in POINTS:
+        text = o.get("type") == "text"
+        name = {"left": "w", "right": "e"}.get(o.get("align"), "center") if text else "center"
+    box = (o["x"], o["y"], o["w"], o["h"])
+    c = (o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
+    return rotate_about(_at(box, name), c, float(o.get("rotationDeg") or 0.0))
 
 
 def _arrow_ends(o: dict) -> list[XY]:
@@ -237,7 +251,7 @@ def follow(
             pair = two  # 首尾两端，按记下的先后
         else:
             e = entries[0]
-            s = shift(e, (base["x"] + base["w"] / 2, base["y"] + base["h"] / 2))
+            s = shift(e, _attach_point(base, e))
             if s is None or oid in own:
                 return None
             (dx, dy), _p = s
@@ -274,21 +288,18 @@ def follow(
             }
         ys = [s[1][1] if s else ends[k][1] for k, s in enumerate(shifts)]
         each = _node_shifts(nodes, d[0], d[1], ys[0], ys[1])
-        placed = [
-            {k: (m[k][0] + v[0], m[k][1] + v[1]) for k in ("p", "in", "out")}
-            for m, v in zip(nodes, each, strict=True)
-        ]
-        box, rel = _frame([m["p"] for m in placed])
         made = []
-        for m, src in zip(placed, nodes, strict=True):
-            rec: dict = {"p": rel(m["p"])}
+        for m, v in zip(nodes, each, strict=True):
+            rec: dict = {"p": (m["p"][0] + v[0], m["p"][1] + v[1])}
             for k in ("in", "out"):
-                if not _near(src[k], src["p"]):
-                    rec[k] = rel(m[k])
-            if src["smooth"]:
+                if not _near(m[k], m["p"]):
+                    rec[k] = (m[k][0] + v[0], m[k][1] + v[1])
+            if m["smooth"]:
                 rec["smooth"] = True
             made.append(rec)
-        return {**box, "subpaths": [{"closed": False, "nodes": made}], "rotationDeg": None}
+        # 节点已经在页面坐标里（旋转算进去了），所以按不旋转收框
+        box = fit_path_box([{"closed": False, "nodes": made}], 0.0, (0.0, 0.0))
+        return {**box, "rotationDeg": None}
 
     for oid in list(now):
         visit(oid)

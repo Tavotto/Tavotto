@@ -1,7 +1,7 @@
 import { boundsOf, visualBounds, type Rect } from '@/lib/geometry'
 import { canvasPanelCrop } from '@/lib/panelTransform'
 import { pathToMm, type MmNode } from '@/lib/pathEdit'
-import { rotateAbout as turn } from '@/lib/pathGeom'
+import { fitPathBox, rotateAbout as turn } from '@/lib/pathGeom'
 import { objectRotation } from '@/types/document'
 import type { AgentAnchorRole, ArrowObject, CanvasObject, PanelObject, PathNode, PathObject } from '@/types/document'
 
@@ -84,6 +84,16 @@ function shiftInPanel(a: PanelObject, b: PanelObject, p: XY): XY {
 }
 
 const centerOf = (o: Rect): XY => [o.x + o.w / 2, o.y + o.h / 2]
+
+/** 单落点对象（文字、形状）贴在锚点上的那一点（页面 mm，转过的按转过的算）。
+ *  旧锚点没记 `attach`：文字按对齐方向认左 / 右 / 中，别的取中心。 */
+function attachPoint(o: CanvasObject, e: AgentAnchorRole): XY {
+  let name = e.attach
+  if (!name || !(name in POINTS)) {
+    name = o.type !== 'text' || o.align === 'center' ? 'center' : o.align === 'right' ? 'e' : 'w'
+  }
+  return rotateAbout(at(o, name), centerOf(o), objectRotation(o))
+}
 
 function arrowEnds(o: ArrowObject): [XY, XY] {
   const one = (p: { rx: number; ry: number }) => rotateAbout([o.x + p.rx * o.w, o.y + p.ry * o.h], centerOf(o), objectRotation(o))
@@ -201,7 +211,7 @@ export function anchorFollow(
       ends = [nodes[0].p, nodes[nodes.length - 1].p]
       pair = asNodes // 首尾两端，按记下的先后
     } else {
-      const s = shift(entries[0], centerOf(base))
+      const s = shift(entries[0], attachPoint(base, entries[0]))
       if (!s || own?.has(o.id)) return null
       if (Math.abs(s.d[0]) < EPS && Math.abs(s.d[1]) < EPS) return back(base)
       return { x: round(base.x + s.d[0], 6), y: round(base.y + s.d[1], 6) }
@@ -228,15 +238,24 @@ export function anchorFollow(
     }
     const ys = shifts.map((s, k) => s?.p[1] ?? ends[k][1])
     const each = nodeShifts(nodes, d[0], d[1], ys[0], ys[1])
-    const plus = (q: XY, v: XY): XY => [q[0] + v[0], q[1] + v[1]]
-    const { box, rel } = frameOf(nodes.map((m, k) => plus(m.p, each[k])))
+    const plus = (q: XY, v: XY): [number, number] => [q[0] + v[0], q[1] + v[1]]
     const made = nodes.map((m, k): PathNode => ({
-      p: rel(plus(m.p, each[k])),
-      ...(near(m.in, m.p) ? {} : { in: rel(plus(m.in, each[k])) }),
-      ...(near(m.out, m.p) ? {} : { out: rel(plus(m.out, each[k])) }),
+      p: plus(m.p, each[k]),
+      ...(near(m.in, m.p) ? {} : { in: plus(m.in, each[k]) }),
+      ...(near(m.out, m.p) ? {} : { out: plus(m.out, each[k]) }),
       ...(m.smooth ? { smooth: true as const } : {}),
     }))
-    return { ...box, subpaths: [{ closed: false, nodes: made }], rotationDeg: undefined }
+    // 节点已经在页面坐标里（旋转算进去了），所以按不旋转收框
+    const fit = fitPathBox([{ closed: false, nodes: made }], 0, [0, 0])!
+    const r6 = (q: readonly [number, number]): [number, number] => [round(q[0], 6), round(q[1], 6)]
+    return {
+      x: round(fit.x, 6), y: round(fit.y, 6), w: round(fit.w, 6), h: round(fit.h, 6),
+      subpaths: fit.subpaths.map((sp) => ({
+        closed: sp.closed,
+        nodes: sp.nodes.map((n) => ({ ...n, p: r6(n.p), ...(n.in ? { in: r6(n.in) } : {}), ...(n.out ? { out: r6(n.out) } : {}) })),
+      })),
+      rotationDeg: undefined,
+    }
   }
 
   for (const id of now.keys()) visit(id)

@@ -157,3 +157,13 @@ def test_prompt_states_the_engine_limits():
     assert f"最多 {ve.MAX_ADD_ITEMS} 条" in text
     assert f"最多 {ve.MAX_MECH_ADD_ITEMS} 条" in text
     assert "24 条" not in text
+
+
+def test_persisted_anchor_keeps_the_attach_point():
+    """缩放子图要靠它反推标签原来指着哪。"""
+    at = {"anchor": {"panel": {"id": "P1", "point": "nw"}}, "offset_mm": [60, 30]}
+    _r, canvas = _run(
+        _canvas(), [{"op": "add", "items": [{"kind": "text", "name": "t", "text": "x", "at": at}]}]
+    )
+    (label,) = [o for o in canvas["objects"] if o["type"] == "text"]
+    assert label["anchor"]["anchors"][0]["attach"] == "w"

@@ -96,6 +96,8 @@ export interface AgentAnchorRole {
   /** 目标的稳定身份：画布已有对象 = `id` / 组 = `group`，同批新建的 = `local_id`；`name` 只是显示名 */
   item?: { name: string; point?: string; id?: string; group?: string; local_id?: string }
   offset_mm?: [number, number]
+  /** `at` 角色：对象的哪个方位点贴在锚点上（锚点 + `offset_mm`） */
+  attach?: string
   /** 脚本 `label=` 的摘要：脚本重跑、gid 重新编号后据它认回同一个元素 */
   identity?: string
 }
