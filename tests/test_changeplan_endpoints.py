@@ -1698,7 +1698,13 @@ def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkey
     assert model.calls == calls + 1
 
 
-def test_previews_off_keeps_options_without_changes(env):
+def test_previews_off_keeps_options_without_changes(env, monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(
+        answerblocks, "sub_enabled", lambda k: False if k == "previews" else real(k)
+    )
     _m, client, _figs, worker, model, _retired = env
     model.result = _options_answer(
         [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]

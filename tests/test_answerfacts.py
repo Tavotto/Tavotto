@@ -235,7 +235,7 @@ def test_steps_and_looks():
 
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
-    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks")}
+    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews")}
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
     assert "vision" not in base and "`steps`" not in base and "look" not in base
@@ -342,17 +342,20 @@ def test_option_changes_are_shape_checked_and_only_kept_with_the_previews_switch
         "items"
     ]
     assert [r.get("changes") for r in rows] == [good, None, None]
-    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **_all_on())[0][
-        "main"
-    ]["items"]
+    off = _all_on()
+    off["previews"] = False
+    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **off)[0]["main"][
+        "items"
+    ]
     assert all("changes" not in r for r in rows)
 
 
 def test_previews_rule_only_with_its_switch(monkeypatch):
+    """12-22 评测后默认开（Desk c-f0ea981ae2）：只有显式 False 才关。"""
     monkeypatch.setattr(ab.config, "load", lambda: {})
-    assert ab.PREVIEWS_RULE not in ab.prompt_rules()
-    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": True}}})
     assert ab.PREVIEWS_RULE in ab.prompt_rules()
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": False}}})
+    assert ab.PREVIEWS_RULE not in ab.prompt_rules()
 
 
 def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
