@@ -10272,9 +10272,7 @@ def _project_journal_adjust(
                 "echo_digest": out["echo_digest"],
             }
             style = (
-                f"将为这张画布新建样式「{out['style_name']}」，"
-                if out.get("style_name")
-                else ""
+                f"将为这张画布新建样式「{out['style_name']}」，" if out.get("style_name") else ""
             )
             out["next"] = nextstep.ask_user(
                 f"是否按「{out['journal']}」的要求调整？{style}可一步撤销。",
