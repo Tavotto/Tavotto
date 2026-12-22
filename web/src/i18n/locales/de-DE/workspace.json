@@ -48,6 +48,7 @@
     "runtimeCardTitle": "{{stem}}\naus {{script}}",
     "runtimeFromScript": "aus dem Skript {{script}}",
     "runtimeNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
+    "runtimeZoomNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
     "runtimeNoFile": "Diese Abbildung entsteht beim Ausführen eines Skripts und hat noch keine Originaldatei. Beim Exportieren wird eine neue Datei erstellt.",
     "runtimeRunAria": "{{script}} ausführen und Abbildungen erfassen",
     "runtimeSiblingOf": "Gleiche Quelle wie {{name}}",
