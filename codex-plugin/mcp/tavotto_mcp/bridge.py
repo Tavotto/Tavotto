@@ -10713,6 +10713,77 @@ def data_inspect(target: object, folder: object = None) -> dict:
     return {"ok": True, "project_id": project_id(project), **out}
 
 
+def _strip_folder_prefix(project: str, folder, table):
+    """`tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
+    引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）"""
+    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
+        prefix = folder.strip("/") + "/"
+        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
+            return None
+    return folder
+
+
+def data_layout(
+    target: object,
+    *,
+    folder: object = None,
+    table: object = None,
+    sheet: object = None,
+    window: object = None,
+) -> dict:
+    """看一份表的结构（ADR 0249 第 3 期，`ai_data_service.layout`；与内置整理 agent 的 `look_table` 同一个函数）。只读。"""
+    svc = _data_service()
+    if not hasattr(svc, "layout"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能查看表格结构，请升级 Tavotto。", code="data_figure_unavailable"
+        )
+    project, folder = _data_project(target, folder)
+    for name, value in (("table", table), ("sheet", sheet), ("window", window)):
+        if value is not None and not isinstance(value, str):
+            raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
+    if not table:
+        raise BridgeError(
+            "table 是要看的那份数据（取自 tavotto_data_inspect）。", code="bad_arguments"
+        )
+    folder = _strip_folder_prefix(project, folder, table)
+    try:
+        out = svc.layout(Path(project), folder, table, sheet, window)
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    return {"project_id": project_id(project), **out}
+
+
+#: `tavotto_data_propose` 的 `reading`（ADR 0249 第 3 期）：看过结构之后点名读哪一块
+_READING_KEYS = frozenset({"sheet", "region", "header_row"})
+
+
+def _reading_args(reading: object, table: object, sheet: object) -> tuple[str | None, dict]:
+    """`reading` → `(工作表, propose 的额外参数)`。形状不对 = `bad_arguments`（这是调用写错了，不是「核不过」）。"""
+    if not isinstance(reading, dict) or not reading or set(reading) - _READING_KEYS:
+        raise BridgeError(
+            "reading 是对象，只认 sheet / region / header_row。", code="bad_arguments"
+        )
+    if not isinstance(table, str) or not table:
+        raise BridgeError("reading 要和 table 一起给（读哪份数据的哪一块）。", code="bad_arguments")
+    r_sheet, region, row = reading.get("sheet"), reading.get("region"), reading.get("header_row")
+    if (r_sheet is not None and not isinstance(r_sheet, str)) or (
+        region is not None and not isinstance(region, str)
+    ):
+        raise BridgeError("reading.sheet / reading.region 必须是字符串。", code="bad_arguments")
+    if row is not None and (isinstance(row, bool) or not isinstance(row, int)):
+        raise BridgeError(
+            "reading.header_row 是工作表里的行号（整数，1 起）。", code="bad_arguments"
+        )
+    if r_sheet is not None and sheet is not None and r_sheet != sheet:
+        raise BridgeError("reading.sheet 与 sheet 不一致。", code="bad_arguments")
+    extra: dict = {}
+    if region is not None:
+        extra["region"] = region
+    if row is not None:
+        extra["header_rows"] = {table: row}
+    return (r_sheet if r_sheet is not None else sheet), extra
+
+
 def data_propose(
     target: object,
     *,
@@ -10723,6 +10794,7 @@ def data_propose(
     answers: object = None,
     client_request_id: object = None,
     include_thumbnails: bool = True,
+    reading: object = None,
 ) -> dict:
     """出备选（`ai_data_service.propose` → `agent_view`）。不起「读懂数据」（`understand=False`）：那条路只在懒渲染里起、靠轮询取，
     且读出的列角色要用户在数据页上确认；MCP 入口另行接线（ADR 0236 后续）。"""
@@ -10736,26 +10808,38 @@ def data_propose(
         raise BridgeError(
             "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
         )
-    # `tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
-    # 引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）
-    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
-        prefix = folder.strip("/") + "/"
-        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
-            folder = None
-    try:
-        out = svc.propose(
-            Path(project),
-            folder=folder,
-            table=table,
-            sheet=sheet,
-            hint=hint,
-            answers=answers,
-            understand=False,
-            client_request_id=client_request_id,
-        )
-    except _data_engine_errors(svc) as exc:
-        raise _data_error(exc) from exc
+    extra: dict = {}
+    if reading is not None:
+        sheet, extra = _reading_args(reading, table, sheet)
+    folder = _strip_folder_prefix(project, folder, table)
+    base = {
+        "folder": folder,
+        "table": table,
+        "sheet": sheet,
+        "hint": hint,
+        "answers": answers,
+        "understand": False,
+        "client_request_id": client_request_id,
+    }
+    applied: dict | None = None
+    out = None
+    if extra and hasattr(svc, "layout"):  # 有 `layout` 的引擎才认 `region`（同一期）
+        try:
+            out = svc.propose(Path(project), **base, **extra)
+            applied = {"applied": True}
+        except _data_engine_errors(svc) as exc:
+            # 点名的块核不过（范围不对 / 块里读不出表 / 表头行不在块里）：当没给，照常出备选（ADR 0249 维护者裁决：核过才照读）
+            applied = {"applied": False, "code": getattr(exc, "code", type(exc).__name__)}
+    elif reading is not None:
+        applied = {"applied": False, "code": "engine_too_old"} if extra else {"applied": True}
+    if out is None:
+        try:
+            out = svc.propose(Path(project), **base)
+        except _data_engine_errors(svc) as exc:
+            raise _data_error(exc) from exc
     view = svc.agent_view(out)
+    if applied is not None:
+        view["reading"] = applied
     view["project_id"] = project_id(project)
     thumbs: list[dict] = []
     if include_thumbnails and view.get("kind") == "candidates":

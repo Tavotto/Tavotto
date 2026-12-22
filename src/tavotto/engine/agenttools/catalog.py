@@ -10,7 +10,7 @@
 
 **目录的条目 = 一个「路线 × 任务」里的一个工具**。同名不同义的（内置 `read_file` 在 `figure_edit` 与 `fix` 里不是一回事，
 `ask_user` / `finish` 各任务各一份）按任务拆成不同条目，**不要合并**。对外名：宿主 = `tavotto_<name>`，内置 = `<name>`；
-宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（目前只有数据出图的两个）。
+宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（数据出图的两个，与看表结构 `tavotto_data_layout` ↔ `look_table`）。
 
 `description` / `input_schema` 这一期不复制：真正的定义仍在 `impl` 指的地方，目录只记「它在哪、归哪组、什么档、谁开关」。
 `tier` 对 fix 工具与 `fixtools.REGISTRY` 对拍；对别的工具是登记值（运行时尚无档位字段，第 2 期起由目录强制）。
@@ -108,7 +108,7 @@ class ToolSpec:
     note: str = ""
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（49：第 5 期 tavotto_palette 1 + 第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（50：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1 + 第 5 期 tavotto_palette 1 + ADR 0249 第 3 期 tavotto_data_layout 1）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -214,6 +214,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "data_figure",
         pair=f"{BUILTIN}:data_figure_chat:propose_figures",
     ),
+    _h(
+        "data_layout",
+        "data",
+        "observe",
+        "_data_figure_tools",
+        "data_figure",
+        pair=f"{BUILTIN}:data_prepare:look_table",
+    ),  # ADR 0249 第 3 期
     _h("data_commit", "data", "tavotto", "_data_figure_tools", "data_figure"),
     # 修复（第 2 期）：合并成组的一个工具，mode = start | tool | status | finish；tool 模式调到内置 fix 任务的工具（见 VIA_MERGED）
     _h(
@@ -358,7 +366,12 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     _b("data_prepare", "read_file", "prepare", "observe", _PR),
     _b("data_prepare", "sample_file", "prepare", "observe", _PR),
     _b(
-        "data_prepare", "look_table", "prepare", "observe", _PR
+        "data_prepare",
+        "look_table",
+        "data",  # 与宿主 tavotto_data_layout 成对：同一组
+        "observe",
+        _PR,
+        pair=f"{HOST}:{HOST_PREFIX}data_layout",
     ),  # ADR 0249 第 1 期；宿主 tavotto_data_layout 第 3 期
     _b("data_prepare", "create_file", "prepare", "tavotto", _PR),
     _b("data_prepare", "append_file", "prepare", "tavotto", _PR),
@@ -490,7 +503,7 @@ _NATIVE_PREPARE = "整理数据循环的原语：宿主 Agent 自带读写文件
 LOOP_NATIVE: dict[str, str] = {
     **{s.key: _NATIVE_FIGURE_EDIT for s in _BUILTIN_RUNNER if s.task == "figure_edit"},
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
-    **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare"},
+    **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
     "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",
     "builtin:fix:finish": "结束修复会话：宿主走第 2 期 tavotto_fix 的 finish 模式，不是独立缺口。",

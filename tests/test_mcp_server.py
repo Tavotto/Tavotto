@@ -231,6 +231,7 @@ def test_tools_list_shape():
             "tavotto_run_settings_apply",
             "tavotto_run_settings_undo",
             "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
+            "tavotto_data_layout",  # ADR 0249 第 3 期
             "tavotto_data_propose",
             "tavotto_data_commit",
             "tavotto_fix",  # AI 修复开放给宿主（ADR 0248 第 2 期）：引擎带 fixhost 就出现

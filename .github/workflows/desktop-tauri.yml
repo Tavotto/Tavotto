@@ -1182,11 +1182,17 @@ jobs:
           elif [ -f "docs/release-notes/${RELEASE_TAG}.md" ]; then
             NOTES="$(cat "docs/release-notes/${RELEASE_TAG}.md")"
           fi
+          # 结构化日志（ADR 0232）：这一版生成了 notes.json，就在清单里写 notes_url——
+          # release-publish 把同一份文件挂成 Release 附件；Tauri updater 忽略这个字段。
+          NOTES_URL=()
+          if [ -f "docs/release-notes/${RELEASE_TAG}.notes.json" ]; then
+            NOTES_URL=(--notes-url)
+          fi
           # 少一个平台 = 那个平台的用户永远收不到更新，而且全绿。硬要求三个都在。
           python scripts/make_updater_manifest.py \
             --artifacts artifacts --tag "$RELEASE_TAG" \
             --require darwin-aarch64,darwin-x86_64,windows-x86_64 \
-            --notes "$NOTES" --out out/latest.json
+            --notes "$NOTES" "${NOTES_URL[@]}" --out out/latest.json
           cat out/latest.json
 
       # **不再自己挂 Release。** 挂 Release 只有一条路：release.yml 的
