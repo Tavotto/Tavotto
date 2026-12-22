@@ -2088,6 +2088,7 @@
       }
     },
     "aiFix": {
+      "envTitle": "Impostare variabili d’ambiente per gli script di questo progetto? Valgono per tutte le esecuzioni successive e si può annullare.",
       "taskTitle": "Correzione con l’IA",
       "round": "Ciclo {{n}}",
       "steps": {

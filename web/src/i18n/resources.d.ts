@@ -9290,6 +9290,7 @@ export default interface Resources {
         "confirm": "修复",
         "confirmOutside": "允许运行",
         "decline": "取消",
+        "envTitle": "为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。",
         "failed": {
           "auth": "AI 密钥无效，请在设置中检查",
           "budget": "AI 在限定的步数内没能修好",

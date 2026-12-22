@@ -91,6 +91,7 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   sysManualCommand: {
     card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'c_compiler', title: 'C 编译器', why: '缺 C 编译器，从源码编译 Python 包需要它。', link: '', how: 'sudo apt install build-essential python3-dev', manual: true },
   },
+  runEnv: { card: { id: 'c1', kind: 'approve', tool: 'set_run_environment', summary: "Set environment variables for this project's scripts?", details: 'Project: /p\n  A=1' } },
   serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
   rInstall: {
     card: { id: 'c1', kind: 'approve', tool: 'install_r_packages', summary: 'x', template: 'r_install', packages: ['ggplot2', 'svglite'], library: '~/Library/R/arm64/4.6/library', mirror: 'cn' },
@@ -272,6 +273,12 @@ describe('回答', () => {
     const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
     await act(async () => ghost.click())
     expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('设置环境变量卡：标题走 i18n（定稿中文），不用后端的英文句子', async () => {
+    await setLocale('zh-CN')
+    const card = await render(entry(CARDS.runEnv))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。')
   })
 
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {

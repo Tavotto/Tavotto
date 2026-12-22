@@ -2088,6 +2088,7 @@
       }
     },
     "aiFix": {
+      "envTitle": "¿Definir variables de entorno para los scripts de este proyecto? Se aplican a todas las ejecuciones posteriores y se puede deshacer.",
       "taskTitle": "Corrección con IA",
       "round": "Ronda {{n}}",
       "steps": {
