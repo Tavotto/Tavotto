@@ -1891,6 +1891,30 @@ def test_release_body_and_updater_notes_prefer_the_bilingual_summary():
     assert summary < full, "latest.json 的 notes 应先取摘要，缺了再取整份"
 
 
+def test_structured_notes_ride_along_with_the_release():
+    """结构化更新日志（ADR 0232）：notes.json 与 notes-index.json 由 release-assets 放进 out/、
+    随 Release 挂出；latest.json 只在这一版有 notes.json 时写 notes_url。
+
+    少了任何一环，应用都静默退回显示双语摘要——而发布链全绿。
+    """
+    steps = _wf(PUBLISH).steps("validate_artifacts")
+    ra = [s for s in steps if "build_release_notes.py release-assets" in s]
+    assert ra, "validate_artifacts 没有把 notes.json 放进发行资产"
+    upload = [i for i, s in enumerate(steps) if "name: release-assets" in s]
+    assert upload and steps.index(ra[0]) < upload[0], (
+        "notes.json 要在上传 release-assets 之前放进 out/"
+    )
+    assert "--out out" in ra[0]
+    rel = [s for s in _wf(PUBLISH).steps("github_release") if "softprops/action-gh-release" in s]
+    assert rel, "找不到建 Release 的那一步"
+    for name in ("assets/out/notes.json", "assets/out/notes-index.json"):
+        assert name in rel[0], f"Release 没挂 {name}"
+
+    body = [s for j, s in _wf(DESKTOP).all_steps() if "合成 latest.json" in s][0]
+    assert 'if [ -f "docs/release-notes/${RELEASE_TAG}.notes.json" ]' in body
+    assert '"${NOTES_URL[@]}"' in body and "NOTES_URL=(--notes-url)" in body
+
+
 #: 「退出码对了」与「报文说得出话」是两个维度，只钉前者会漏掉整条报文。
 #: 这条报文本身也要说人话：`err is None` 撞进 `"x" in err` 报的是 TypeError，
 #: 读的人只看得见「用例坏了」，看不见「stderr 一个字节都没捕到」。

@@ -536,6 +536,47 @@ function onLeftSingle(prevPanelId: string | null): void {
 }
 
 /**
+ * 按图数对一次模式，并按转换方向动视口（订阅与批量生成结束放手共用：放手时模式才第一次对，也要取景）。
+ * `prev` 是上一份文档状态；放手那一刻没有文档变化，传当前状态即可（只走模式转换的取景分支）。
+ */
+export function settleModeAndFit(
+  state: ReturnType<typeof useDocumentStore.getState>,
+  prev: ReturnType<typeof useDocumentStore.getState>,
+  switched = false,
+): void {
+  const was = useWorkspaceStore.getState()
+  const wasMode = was.mode
+  const wasPanel = was.activePanelId
+  settleMode()
+  if (switched) return
+  const now = useWorkspaceStore.getState()
+  if (wasMode === 'fast_edit' && now.mode === 'layout') {
+    if (figuresOf(state.doc.objects).length >= 2) {
+      onLeftSingle(wasPanel)
+    } else {
+      useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
+    }
+  } else if (now.mode === 'fast_edit' && (wasMode !== 'fast_edit' || wasPanel !== now.activePanelId)) {
+    applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
+  } else if (now.mode === 'fast_edit' && now.activePanelId === wasPanel) {
+    // 同一张图的图幅被静默校正了（渲染回来按真实图幅校正 w / h）而视口还停在「适应」上（没平移 / 缩放过）：
+    // 取景框按新图幅重算——否则放大取景是按占位图幅算的，校正之后图伸出舞台
+    const before = prev.doc.objects.find((o) => o.id === wasPanel)
+    const cur = state.doc.objects.find((o) => o.id === wasPanel)
+    if (
+      before && cur && (before.w !== cur.w || before.h !== cur.h) &&
+      // 只认**没进历史**的静默改动（渲染回来的图幅校正走 `silent`）：用户的缩放 / 改图幅 / 采用外框都是
+      // 一条历史，那些动作的画面该保持原位（标题落在屏幕上哪里不许因此挪）
+      state.past.length === prev.past.length &&
+      useViewportStore.getState().fitted &&
+      useInteractionStore.getState().kind === 'none'
+    ) {
+      applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
+    }
+  }
+}
+
+/**
  * 订阅：文档一变（对象增删 / 隐藏、撤销重做、切画布、换文档）就按图数对一次模式（`settleMode`），
  * 并按转换方向动视口。**挂一次**（App 里与其它同步器并列），启动时先对一遍。
  *
@@ -553,35 +594,6 @@ export function startWorkspaceModeSync(): () => void {
       state.loadSeq !== prev.loadSeq ||
       state.activeCanvasId !== prev.activeCanvasId
     if (!switched && state.doc.objects === prev.doc.objects) return
-    const was = useWorkspaceStore.getState()
-    const wasMode = was.mode
-    const wasPanel = was.activePanelId
-    settleMode()
-    if (switched) return
-    const now = useWorkspaceStore.getState()
-    if (wasMode === 'fast_edit' && now.mode === 'layout') {
-      if (figuresOf(state.doc.objects).length >= 2) {
-        onLeftSingle(wasPanel)
-      } else {
-        useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
-      }
-    } else if (now.mode === 'fast_edit' && (wasMode !== 'fast_edit' || wasPanel !== now.activePanelId)) {
-      applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
-    } else if (now.mode === 'fast_edit' && now.activePanelId === wasPanel) {
-      // 同一张图的图幅被静默校正了（渲染回来按真实图幅校正 w / h）而视口还停在「适应」上（没平移 / 缩放过）：
-      // 取景框按新图幅重算——否则放大取景是按占位图幅算的，校正之后图伸出舞台
-      const was = prev.doc.objects.find((o) => o.id === wasPanel)
-      const cur = state.doc.objects.find((o) => o.id === wasPanel)
-      if (
-        was && cur && (was.w !== cur.w || was.h !== cur.h) &&
-        // 只认**没进历史**的静默改动（渲染回来的图幅校正走 `silent`）：用户的缩放 / 改图幅 / 采用外框都是
-        // 一条历史，那些动作的画面该保持原位（标题落在屏幕上哪里不许因此挪）
-        state.past.length === prev.past.length &&
-        useViewportStore.getState().fitted &&
-        useInteractionStore.getState().kind === 'none'
-      ) {
-        applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
-      }
-    }
+    settleModeAndFit(state, prev, switched)
   })
 }

@@ -27,16 +27,23 @@ test('开机时应用分块加载失败：静默重载一次，仍失败给出�
     blocked += 1
     return route.abort('failed')
   })
+  // 「重载了几次」直接数主框架的文档请求：同一次加载里分块会被请求几次由浏览器决定（新版 Chromium
+  // 不缓存失败的模块请求，modulepreload 失败后 import() 会再取一次），拿它当加载次数会数错
+  let loads = 0
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads += 1
+  })
 
   await page.goto(a.baseURL)
 
   const failure = page.locator('[data-boot-failure="load"]')
   await expect(failure).toBeVisible()
   await expect(failure).toContainText(LOAD_FAILED)
-  // 先自动重载过一次（同一个分块被请求了两次），才停在提示上；不会无限重载
-  expect(blocked).toBe(2)
+  // 先自动重载过一次（首次打开 + 重载 = 两次文档请求），才停在提示上；不会无限重载
+  expect(loads).toBe(2)
+  expect(blocked).toBeGreaterThanOrEqual(2)
   await page.waitForTimeout(1500)
-  expect(blocked).toBe(2)
+  expect(loads).toBe(2)
 
   await page.unroute(appMain)
   await failure.locator('[data-boot-reload]').click()
@@ -96,6 +103,11 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
   const a = await app({ noProject: true })
   let styles = 0
   let entries = 0
+  // 同第一条：重载次数数主框架文档请求，分块在一次加载里被请求几次由浏览器决定
+  let loads = 0
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads += 1
+  })
   await page.route(entryCSS, (route) => {
     styles++
     return styles === 1 ? route.fulfill({ contentType: 'text/css', body: '' }) : route.continue()
@@ -108,7 +120,11 @@ test('空样式表和应用分块相继失败时共用一次恢复机会', async
 
   const failure = page.locator('[data-boot-failure="load"]')
   await expect(failure).toBeVisible()
-  expect([styles, entries]).toEqual([2, 1])
+  // 样式那次已用掉恢复机会：分块再失败就停在提示上（两次文档请求），不再重载
+  expect([loads, styles]).toEqual([2, 2])
+  expect(entries).toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(1500)
+  expect(loads).toBe(2)
   await page.unroute(appMain)
   await failure.locator('[data-boot-reload]').click()
   await expect(page.locator('main[data-home-variant]')).toBeVisible()
