@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::patchspec;
+use crate::preload::Prepared;
 use crate::protocol::*;
 use crate::worker::{ExitReport, SpawnSpec, WorkerEvent, WorkerProc, EXIT_GRACE};
 
@@ -105,7 +106,25 @@ impl Session {
         lease: Duration,
         open_request_id: String,
     ) -> std::io::Result<Arc<Session>> {
-        let (events_tx, events_rx) = std::sync::mpsc::channel::<WorkerEvent>();
+        Self::start_prepared(id, spec, out, max_queue, lease, open_request_id, None)
+    }
+
+    pub(crate) fn start_prepared(
+        id: String,
+        spec: SpawnSpec,
+        out: Sender<Response>,
+        max_queue: usize,
+        lease: Duration,
+        open_request_id: String,
+        prepared: Option<Prepared>,
+    ) -> std::io::Result<Arc<Session>> {
+        let (initial, events_tx, events_rx) = match prepared {
+            Some(Prepared { worker, tx, rx }) => (Some(worker), tx, rx),
+            None => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                (None, tx, rx)
+            }
+        };
         let spec_hash = spec.hash();
         let label = spec.label.clone();
         let inner = Arc::new(Inner {
@@ -126,7 +145,7 @@ impl Session {
             lease,
             generation: AtomicU64::new(0),
             revision: AtomicU64::new(0),
-            proc: Mutex::new(None),
+            proc: Mutex::new(initial),
         });
         inner.state.lock().unwrap().queue.push_back(Job {
             client_request_id: open_request_id,
@@ -445,7 +464,7 @@ fn execute(
     events_rx: &Receiver<WorkerEvent>,
     job: Job,
 ) -> Result<Value, ProtoError> {
-    if matches!(
+    let preloaded = if matches!(
         &job.kind,
         JobKind::Worker {
             cmd: "render_existing" | "export_existing" | "preview_png_existing",
@@ -460,14 +479,16 @@ fn execute(
                 "The existing Figure process is unavailable.",
             ));
         }
+        false
     } else {
-        ensure_worker(inner, events_tx, events_rx)?;
-    }
+        ensure_worker(inner, events_tx, events_rx)?
+    };
     match job.kind {
         // 握手已经在 ensure_worker 里做过了，这里只是把结果报回去
         JobKind::Open => Ok(json!({
             "session_id": inner.id,
             "spec_hash": inner.spec.hash(),
+            "preloaded": preloaded,
             "pid": inner.proc.lock().unwrap().as_ref().map(|p| p.pid).unwrap_or(0),
             "worker_protocol_version": WORKER_PROTOCOL_VERSION,
         })),
@@ -497,20 +518,42 @@ fn ensure_worker(
     inner: &Arc<Inner>,
     events_tx: &Sender<WorkerEvent>,
     events_rx: &Receiver<WorkerEvent>,
-) -> Result<(), ProtoError> {
-    {
+) -> Result<bool, ProtoError> {
+    let from_preload = {
         let guard = inner.proc.lock().unwrap();
-        if let Some(proc) = guard.as_ref() {
-            if proc.is_alive() {
-                return Ok(());
+        match guard.as_ref() {
+            // Only the first open can arrive with an unverified child. Keep
+            // its events, including early EOF. It still owes a v1 ping.
+            Some(_) if inner.generation.load(Ordering::SeqCst) == 0 => true,
+            Some(proc) if proc.is_alive() => return Ok(false),
+            _ => false,
+        }
+    };
+    let timeout = inner.spec.handshake_timeout();
+    let start = Instant::now();
+    if from_preload {
+        inner.generation.fetch_add(1, Ordering::SeqCst);
+        match handshake(inner, events_rx, timeout) {
+            Ok(()) => return Ok(true),
+            Err(err) => {
+                // No build has run. A child lost at handoff can be replaced
+                // once by the normal argv, within the same handshake budget.
+                let state = inner.state.lock().unwrap();
+                if err.code != CODE_SESSION_DEAD
+                    || state.close.is_some()
+                    || state.cancel_in_flight
+                    || start.elapsed() >= timeout
+                {
+                    return Err(err);
+                }
+                eprintln!("startup worker exited before ping, starting regular worker");
             }
         }
     }
-    // 旧进程的残余事件全部倒干净，免得新一代的等待被上一代的 EOF 打断
-    while events_rx.try_recv().is_ok() {}
 
     let generation = inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
     inner.revision.store(0, Ordering::SeqCst);
+    while events_rx.try_recv().is_ok() {}
     let proc = WorkerProc::spawn(&inner.spec, generation, events_tx.clone()).map_err(|e| {
         ProtoError::new(
             CODE_SPAWN_FAILED,
@@ -521,8 +564,29 @@ fn ensure_worker(
             ),
         )
     })?;
-    *inner.proc.lock().unwrap() = Some(proc);
+    {
+        // A cancel or forced close during creation must not miss this child.
+        // A graceful close still lets the in-flight job finish.
+        let state = inner.state.lock().unwrap();
+        if state.cancel_in_flight || state.close.as_ref().is_some_and(|close| close.force) {
+            return Err(ProtoError::new(CODE_CANCELLED, false, "请求已取消"));
+        }
+        *inner.proc.lock().unwrap() = Some(proc);
+    }
+    let remaining = if from_preload {
+        timeout.saturating_sub(start.elapsed())
+    } else {
+        timeout
+    };
+    handshake(inner, events_rx, remaining)?;
+    Ok(false)
+}
 
+fn handshake(
+    inner: &Arc<Inner>,
+    events_rx: &Receiver<WorkerEvent>,
+    timeout: Duration,
+) -> Result<(), ProtoError> {
     // 握手：v1 ping。回来了才算这条会话可用——起得来但不说 v1 的进程
     // （用户把解释器指到了别的东西上）必须在这里就被认出来。
     match request(
@@ -531,7 +595,7 @@ fn ensure_worker(
         "ping",
         None,
         &json!({}),
-        inner.spec.handshake_timeout(),
+        timeout,
         None, // 握手是一次 ping，没有用户脚本在跑，不用看门狗
     ) {
         Ok(_) => Ok(()),

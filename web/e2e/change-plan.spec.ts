@@ -77,11 +77,11 @@ test('方案卡：发指令 → 待确认 → 查看 → 应用（overrides 真�
 })
 
 test(
-  '结构块：设置里打开 → 提问的回答画成可点的方案 → 点一行 = 替用户说那句话，照常出方案卡',
+  '结构块：默认开着 → 提问的回答画成可点的方案 → 点一行 = 替用户说那句话，照常出方案卡',
   { tag: '@feature:assistant.answer-blocks' },
   async ({ app, page }) => {
     const a = await start(app, 'answer')
-    // 设置 → 改图助手：默认关，点开（真接口落盘）
+    // 设置 → 改图助手 → 高级：12-21 起默认开（Desk c-7b98dfe48c）；只看一眼，不动它
     await page.goto(a.baseURL)
     await page.locator('[data-rail="settings"]').click()
     const dialog = page.getByRole('dialog')
@@ -90,8 +90,6 @@ test(
     await dialog.locator('[data-connect-advanced] summary').click() // 这一行在「高级」里
     const sw = dialog.locator('[data-answer-blocks-switch] [role="switch"]')
     await expect(sw).toHaveCount(1)
-    await expect(sw).toHaveAttribute('aria-checked', 'false')
-    await sw.click()
     await expect(sw).toHaveAttribute('aria-checked', 'true')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()

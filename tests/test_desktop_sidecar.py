@@ -592,10 +592,153 @@ def test_second_launch_rebinds_the_port_while_a_server_side_time_wait_is_there(t
 # ---------------------------------------------------------------------------
 # 握手文件
 # ---------------------------------------------------------------------------
+def test_old_cleanup_leaves_a_new_sidecar_on_the_same_port_reachable(tmp_path, monkeypatch):
+    """端口先归还，旧进程的 worker 尚未收完时新进程已在服务。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    old = Sidecar(tmp_path / "old")
+    drained, finish = threading.Event(), threading.Event()
+    cleanup = old.srv._cleanup
+
+    def delayed():
+        drained.set()
+        finish.wait(90)
+        cleanup()
+
+    monkeypatch.setattr(old.srv, "_cleanup", delayed)
+    new = None
+    try:
+        old.srv.shutdown()
+        assert drained.wait(10)
+        new, handshake = _spawn_sidecar(tmp_path, old.port, safe_start=True)
+        assert _await_handshake(new, handshake)["port"] == old.port
+        session = desktop.engine_session_client
+        path = Path(session.status_file_path(old.port))
+        before = path.read_bytes()
+        assert json.loads(before)["pid"] == new.pid
+        finish.set()
+        assert old.srv.wait_stopped(10)
+        assert new.poll() is None
+        assert path.is_file() and path.read_bytes() == before
+        projects = session.query_open_projects(timeout=5)
+        assert projects is not None
+    finally:
+        finish.set()
+        old.thread.join(timeout=10)
+        if new is not None:
+            _stop_via_stdin_eof(new)
+    assert not path.exists()
+
+
 def test_handshake_ready_no_secret(sidecar):
     data = json.loads(sidecar.handshake.read_text(encoding="utf-8"))
     assert data == {"ready": True, "pid": os.getpid(), "port": sidecar.port}
     assert NONCE not in sidecar.handshake.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "winerror, failures, expected", [(32, 1, 2), (33, 4, 5), (5, 5, 5), (1260, 1, 1), (None, 1, 1)]
+)
+def test_handshake_retries_only_a_blocked_windows_rename(
+    tmp_path, monkeypatch, winerror, failures, expected
+):
+    h = tmp_path / "服务.json"
+    tmp = tmp_path / "服务.json.tmp"
+    h.write_bytes(b"previous")
+    original = Path.replace
+    attempts = []
+
+    def replace(path, target):
+        assert path == tmp and target == h
+        assert h.read_bytes() == b"previous"  # 不会先删目标
+        attempts.append(path.read_bytes())
+        if len(attempts) <= failures:
+            error = PermissionError("busy")
+            if winerror is not None:
+                error.winerror = winerror
+            raise error
+        return original(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    result = desktop.write_handshake(h, ready=True, port=20001)
+    assert len(attempts) == expected
+    assert len(set(attempts)) == 1
+    assert json.loads(attempts[0]) == {"ready": True, "pid": os.getpid(), "port": 20001}
+    assert not tmp.exists()
+    assert result is (failures < expected)
+    assert h.read_bytes() == (attempts[0] if result else b"previous")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 读句柄阻止改名")
+def test_handshake_recovers_after_an_actual_windows_reader(tmp_path, monkeypatch):
+    h = tmp_path / "握手.json"
+    original = Path.replace
+    errors = []
+
+    def replace(path, target):
+        if errors:
+            return original(path, target)
+        with path.open("rb"):
+            try:
+                return original(path, target)
+            except PermissionError as exc:
+                errors.append(exc.winerror)
+                raise
+
+    monkeypatch.setattr(Path, "replace", replace)
+    assert desktop.write_handshake(h, ready=True, port=20001)
+    assert errors in ([32], [33], [5])
+    assert json.loads(h.read_bytes())["port"] == 20001
+    assert not (tmp_path / "握手.json.tmp").exists()
+
+
+def test_handshake_preserves_an_existing_temporary_file(tmp_path):
+    h = tmp_path / "status.json"
+    tmp = tmp_path / "status.json.tmp"
+    tmp.write_bytes(b"other")
+    assert desktop.write_handshake(h, ready=True, port=20001) is False
+    assert tmp.read_bytes() == b"other" and not h.exists()
+
+
+def test_handshake_write_failure_stops_before_serving_and_releases_port(tmp_path, monkeypatch):
+    h = tmp_path / "blocked"
+    h.mkdir()
+    other = h / "keep"
+    other.write_bytes(b"keep")
+    monkeypatch.setattr(
+        desktop.engine_session_client, "session_dir", lambda: str(tmp_path / "session")
+    )
+    srv = desktop.SidecarServer(appmod.app, desktop.DesktopState(NONCE), h)
+    port = srv.port
+    try:
+        assert srv.announce_ready() is False
+        assert srv.wait_stopped(timeout=0)
+        assert desktop.security.STATE_KEY not in appmod.app.config
+        assert "TAVOTTO_DESKTOP_MODE" not in appmod.app.config
+        assert not Path(desktop.engine_session_client.status_file_path(port)).exists()
+        assert not (tmp_path / "blocked.tmp").exists() and other.read_bytes() == b"keep"
+        with desktop.claim_listener(port, retry_seconds=0) as fresh:
+            assert fresh.getsockname()[1] == port
+    finally:
+        if not srv.wait_stopped(timeout=0):
+            srv._srv.server_close()
+            srv._cleanup()
+
+
+def test_handshake_write_failure_exits_without_waiting_for_eof(tmp_path):
+    (tmp_path / "handshake.json").mkdir()
+    proc, path = _spawn_sidecar(tmp_path, None, safe_start=True)
+    try:
+        expected = json.loads(
+            (Path(__file__).parent / "golden" / "desktop_startup_phase.json").read_bytes()
+        )
+        assert proc.wait(timeout=30) == expected["handshake_write_failed_exit"]
+        assert path.is_dir() and not (tmp_path / "handshake.json.tmp").exists()
+        assert not list((tmp_path / "data").rglob("handoff-status-*.json*"))
+        log = (tmp_path / "sidecar.log").read_bytes()
+        assert NONCE.encode() not in log
+        assert b"TAVOTTO_STARTUP_PHASE=serving" in log
+    finally:
+        _stop_via_stdin_eof(proc)
 
 
 def test_handshake_error_and_cleanup(tmp_path):

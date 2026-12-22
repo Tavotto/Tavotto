@@ -19,6 +19,7 @@
 import hashlib
 import json
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -406,6 +407,42 @@ fig.savefig("F.pdf")
     assert load["log"].startswith("[output truncated]")
     assert len(load["log"].encode()) < 80 * 1024
     assert "line 19999" in load["log"]  # 留的是尾部
+
+
+def test_table_thumbnail_in_browser_leaves_glyphs_and_fit_unchanged(tmp_path):
+    src = """
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots(figsize=(6, 3.6))
+ax.table(cellText=[["oxygen 13.42", "22.86"], ["sodium 24.43", "53.76"]],
+         bbox=[0.05, 0.6, 0.77, 0.25])
+fig.savefig("N.pdf")
+"""
+    narrow = [{"gid": "figure", "prop": "size_mm", "value": [57.15, 91.44]}]
+    _, opened, thumb, after = drive(
+        [
+            {"cmd": "load", "filename": "n.py", "source": src},
+            {"cmd": "open", "stem": "N"},
+            {
+                "cmd": "preview_png",
+                "stem": "N",
+                "patches": narrow,
+                "width": 720,
+                "with_manifest": True,
+            },
+            {"cmd": "render", "stem": "N", "patches": []},
+        ],
+        tmp_path,
+    )
+    assert thumb["ok"] and thumb["png"]
+    assert thumb["manifest"]["size_mm"] == [57.15, 91.44]
+    assert after["manifest"]["size_mm"] == opened["manifest"]["size_mm"] == [152.4, 91.44]
+
+    def table(result):
+        group = ET.fromstring(result["svg"]).find(".//*[@id='axes_0.tables_0']")
+        assert group is not None and len(group.findall(".//{*}use")) >= 30
+        return ET.tostring(group)
+
+    assert table(after) == table(opened)
 
 
 @pytest.mark.parametrize("paired", [False, True])

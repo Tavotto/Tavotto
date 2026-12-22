@@ -1043,7 +1043,11 @@ export function askConfirm(
   req: Omit<ConfirmRequest, 'resolve'>,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    useUiStore.getState().setConfirm({ ...req, resolve })
+    // 界面同时只能呈现一个选择。被取代的请求按取消收尾，不能留下
+    // 永远等不到答复的切换队列，也不能借用后一个确认框的同意。
+    const ui = useUiStore.getState()
+    ui.setConfirm({ ...req, resolve })
+    ui.confirm?.resolve(false)
   })
 }
 

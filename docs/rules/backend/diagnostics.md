@@ -131,6 +131,10 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
     再改字段的形状或语义（删字段、把路径换成记号），同样要升号——读包的人靠 manifest 分辨格式，
     不靠 Tavotto 版本号猜。后端 `BUNDLE_SCHEMA_VERSION` ↔ `web/src/diagnostics/types.ts` 同名常量
     是严格同源对（`test_bundle_schema_is_one_number_on_both_sides`）。
+- **内置环境版本盘点超时（bundle schema 22）**。保留清单自己的 `valid` 和 `code`。
+  在 `render.bundled_runtime` 里保留空的 `imports` 对象，另记
+  `imports_error: {"code": "probe_timeout"}`。这个结果不能证明包缺失。报告不携带探测命令、
+  子进程输出或异常原文。`tests/test_bundled_runtime.py` 对打包后的 manifest 和 report 一起断言。
 - **缺依赖的现场要进包（2026-09-28 Windows 实测，bundle schema 4）**：渲染报 `missing_dependency` 时
   错误响应里有模块名、体检过的系统候选（3.7.6 装了但版本不支持、WindowsApps 占位起不来）与修复 offer，
   以前诊断包里一样都没有，只看得到「3.7.6 不在支持范围」的片段，读的人以为内置 Python 坏了。现在

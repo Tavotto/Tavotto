@@ -361,6 +361,7 @@
     "transparent": "Fondo transparente (solo PNG / TIFF)",
     "transparentNotForRaster": "Esta figura se exporta tal cual, por lo que conserva su propio fondo.",
     "transparentPageOnly": "En las figuras sin script solo se quita el fondo del lienzo; se conserva su propio relleno.",
+    "svgOutlineText": "Convertir el texto del SVG en contornos",
     "transparentFigureUnavailable": "{{figure}}: no se pudo quitar su propio relleno mediante el script; solo se quitó el fondo del lienzo.",
     "warningsIntro": "Estos cambios no se pudieron aplicar a las figuras renderizadas de nuevo, por lo que el resultado puede diferir del lienzo:",
     "advancedLabel": "Avanzado",

@@ -6,7 +6,7 @@
 * **原子**——不是「有没有抛异常」。`shutil.copy2` 中途失败照样会抛，而它抛的
   时候用户的脚本已经被截断了。故障注入钉在**目录**上（「任何往项目目录里的
   写入都在写到一半时 ENOSPC」），不钉在某个实现的调用上：`copy2` 走
-  `open(script,"wb")`、`atomicio` 走 `open(<同目录 tmp>,"wb")`，两条都必经过它。
+  `open(script,"wb")`、`atomicio` 排他新建同目录临时文件，两种可写句柄都必经过它。
 * **写对对象**——脚本是符号链接时，「实体」不是那条路径。`copy2` 穿过链接写
   真文件；`os.replace` 换掉链接本身，真文件仍带着 AI 的改动，而**读那条路径
   仍然读得到快照内容**。所以符号链接那条用例断言的是 `real.read_bytes()`，
@@ -116,7 +116,7 @@ def _fail_writes_into(monkeypatch, directory: Path) -> None:
             same_dir = Path(file).parent == directory
         except TypeError:  # 文件描述符等非路径入参
             return handle
-        if same_dir and ("w" in mode or "a" in mode or "+" in mode):
+        if same_dir and handle.writable():
             return _FullDisk(handle)
         return handle
 

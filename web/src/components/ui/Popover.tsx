@@ -1,6 +1,7 @@
 import * as RP from '@radix-ui/react-popover'
 import { createContext, useCallback, useContext, useState, type ReactElement, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { focusMovedOutside } from './focusOrigin'
 
 interface PopoverProps {
   trigger: ReactElement
@@ -109,8 +110,7 @@ export function Popover({
             // 与 Dialog 相同：焦点已交给层外有效元素就不抢回，否则保留 Radix 的正常归还。
             const content = e.currentTarget
             if (!(content instanceof HTMLElement)) return
-            const now = content.ownerDocument.activeElement
-            if (now instanceof HTMLElement && now !== content.ownerDocument.body && now.isConnected && !content.contains(now)) {
+            if (focusMovedOutside(content)) {
               e.preventDefault()
               return
             }

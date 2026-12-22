@@ -277,7 +277,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     ],
     primary: ['fontsize'],
     more: [
-      'direction', 'length', 'width', 'minor_visible', 'minor_length', 'minor_width',
+      'direction', 'length', 'width', 'mark_color', 'minor_visible', 'minor_length', 'minor_width', 'minor_mark_color',
       'rotation', 'visible',
     ],
     visibleWhen: {
@@ -291,6 +291,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       // 不各写一套——与文字的背景 / 描边从属字段同一种机制
       minor_length: MINOR_ON,
       minor_width: MINOR_ON,
+      minor_mark_color: MINOR_ON,
       minor_mode: MINOR_ON,
       minor_format: MINOR_ON,
       minor_step: (read) => MINOR_ON(read) && read('minor_mode') === 'step',

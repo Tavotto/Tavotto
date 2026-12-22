@@ -5,6 +5,7 @@ import { ShortcutText } from './Kbd'
 import { useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
+import { focusMovedOutside } from './focusOrigin'
 
 /** 浮层外壳样式：菜单本体与子菜单共用一份，别各抄一遍 */
 const CONTENT_CLASS = cn(
@@ -89,21 +90,21 @@ export function Menu({
             // 从触发器那个角展开，而不是从自己中心——菜单与按钮的因果关系才看得出来
             'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
           )}
-          onCloseAutoFocus={
-            onCloseAutoFocus || pointerKeepsFocus
-              ? (e) => {
-                  // 调用方先说话（行内改名要把焦点留给输入框）；它拦下了就不再还焦点
-                  onCloseAutoFocus?.(e)
-                  if (e.defaultPrevented || !pointerKeepsFocus) return
-                  const { pointer, before } = opened.current
-                  if (!pointer) return
-                  e.preventDefault()
-                  if (before instanceof HTMLElement && before !== document.body && before.isConnected) {
-                    before.focus({ preventScroll: true })
-                  }
-                }
-              : undefined
-          }
+          onCloseAutoFocus={(e) => {
+            // 行内改名等调用方先处理。FocusScope 卸载后才归还，此时下一张卡片可能已打开。
+            onCloseAutoFocus?.(e)
+            if (e.defaultPrevented) return
+            if (focusMovedOutside(e.currentTarget)) {
+              e.preventDefault()
+              return
+            }
+            const { pointer, before } = opened.current
+            if (!pointerKeepsFocus || !pointer) return
+            e.preventDefault()
+            if (before instanceof HTMLElement && before !== document.body && before.isConnected) {
+              before.focus({ preventScroll: true })
+            }
+          }}
         >
           {children}
         </DM.Content>
@@ -182,6 +183,7 @@ export function PointMenu({
           onCloseAutoFocus={(e) => {
             e.preventDefault()
             if (
+              !focusMovedOutside(e.currentTarget) &&
               before instanceof HTMLElement &&
               before !== document.body &&
               before.isConnected
