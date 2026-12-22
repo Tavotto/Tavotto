@@ -143,3 +143,4 @@ order: 239
   **清理**：`discard`、`sweep`（与方案同寿命 `PLAN_TTL_S`，每项目至多 `2 × MAX_PLANS_PER_PROJECT` 份）、`cancel_project` 都删它；失败的任务目录留到放弃 / 过期（「重新生成」要按 `attachments_from` 复制，前端先发新的、再放弃旧的）。
   前端：卡上只记 `request.refs`，暂存 id 受理后清掉；「重新生成」/ 失败卡转脚本方案带 `attachmentsFrom`；带图的卡落回直接改脚本时（受理后被判不适用 / 接力关时失败卡的直写退路）`runScript` 先调 `POST /api/change-plans/<id>/restage-attachments`（把方案目录里的图**复制**回暂存区、回暂存元数据，原件不动；没有附件回空列表、不认识的方案 `change_plan_unknown`），拿新暂存 id 再照常直写；这一步失败才留失败卡。缩略图用对话里同一个 `AttachmentBubble`，画在方案卡**外面**用户气泡下方（只在本页发起的那一轮有）。
   看护：`tests/test_changeplan_script_attachments.py`、`web/src/store/changePlanRelayRoute.test.ts`（带参考图段）、`web/src/components/ai/assistantPlanSend.test.tsx`（接力段）、`web/src/lib/assistantPlanRoute.test.ts`。
+- **宿主入口**：`engine/preparehost`（插件 `tavotto_data_prepare`）复用本层的候选 / `Checker` / `stage` / `adopt`，改这些要一并跑 `tests/test_preparehost.py`；细则在 `docs/rules/plugin/data-figure.md`。

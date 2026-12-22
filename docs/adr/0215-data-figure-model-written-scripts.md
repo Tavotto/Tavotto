@@ -532,6 +532,13 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 工具集加 `look_table`：对 `source/<标签>` 返回工作表清单、≤40 行×26 列的格子窗口（A1 坐标、每格 ≤40 字）、合并单元格、Tavotto 认出的几块与规则读法（`engine/ai_data_layout.py`）。
 外发清单第 3 条补上它：返回的内容按 UTF-8 字节数计进同一个原文累计上限 `SOURCE_TOTAL_MAX`，同样过 `scrub_secret_shapes`；属于已批准隐私说明里「这份文件的内容」，文字不改（维护者 2026-12-21 Desk c-048ec56e03 / c-67018f696d）。
 
+## 修订（2026-12-22）：宿主里的整理数据（ADR 0248 第 7 期、ADR 0236 §二）
+
+Codex / Claude Code 等经插件工具 `tavotto_data_prepare` 整理数据。与上文的区别只有两处：**脚本由宿主自己的模型写**（Tavotto 不调任何模型、
+不需要 AI 连接）；进程、会话在 MCP 进程内（桌面看不见，重启即丢）。候选、试跑、校验、采用是同一份代码，边界不放宽
+（维护者 Desk 卡 c-90653a5f2c：本机运行，与桌面同级）。交给宿主 AI 的内容见 `engine/preparehost` 模块说明，范围不超过本 ADR 发给模型的内容。
+隐私一句（维护者定稿原文，Desk 卡 c-000c55b711，逐字）：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」
+
 ## 修订（2026-12-22）：整理脚本可以 import Tavotto 的读表模块（ADR 0249 第 2 期）
 
 「不许 import tavotto」留一个例外：公共运行时模块 `tavotto_plot_<8 位>.py`（`ai_data_template.runtime_module`，只用标准库、不含数据；`read_xlsx` / `read_delimited` 与规则读表、生成的画图脚本同一份源码）。

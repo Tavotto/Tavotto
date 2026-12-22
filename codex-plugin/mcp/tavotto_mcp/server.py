@@ -722,6 +722,8 @@ def _tools() -> list[dict]:
         tools.append(_versions_tool())
     if bridge.project_journal_available():
         tools.append(_project_journal_tool())
+    if bridge.data_prepare_available():
+        tools.append(_data_prepare_tool())
     return tools
 
 
@@ -1341,6 +1343,54 @@ def _convert_tool() -> dict:
                 "content": {
                     "type": "string",
                     "description": "start 用：整份新 Matplotlib 脚本（UTF-8 文本）。校验没过时带同一个 convert_id 再交。",
+                },
+                "explicit_confirm": {
+                    "type": "boolean",
+                    "description": "adopt 用：只在用户看过预览并同意之后带 true。",
+                },
+            },
+            "required": ["mode"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _data_prepare_tool() -> dict:
+    """整理数据开放给宿主（ADR 0248 第 7 期，形状见 ADR 0236 §二）：`mode = start | status | continue | adopt | discard`。
+
+    整理脚本由宿主自己的模型写（`content`），Tavotto 在本机沙盒里试跑校验；用户同意后才新建进项目。"""
+    return {
+        "name": "tavotto_data_prepare",
+        "title": "整理数据（脚本 → 整齐的表）",
+        "description": (
+            "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。"
+            "start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。"
+            "adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。"
+            "开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["start", "status", "continue", "adopt", "discard"],
+                    "description": "start 开会话；continue 交一版脚本；status 看状态；adopt 采用；discard 丢弃。",
+                },
+                "project_path": {
+                    "type": "string",
+                    "description": "start 用：项目目录（要在已授权的工作区内）；其余模式可省。",
+                },
+                "data": {
+                    "type": "string",
+                    "description": "start 用：要整理的数据文件，相对项目目录。",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "start / continue 用：整份 Python 整理脚本（UTF-8，≤ 200 KB）。",
+                },
+                "prepare_id": {
+                    "type": "string",
+                    "description": "mode=start 回的会话 id，其余模式都要。",
                 },
                 "explicit_confirm": {
                     "type": "boolean",
@@ -4236,6 +4286,99 @@ def _convert_next(out: dict, args: dict) -> dict | None:
     return None
 
 
+def _prepare_next(out: dict, args: dict) -> dict | None:
+    """`tavotto_data_prepare` 各状态的下一步（只在引擎给的事实上拼，不编）。"""
+    status = out.get("status")
+    sid = out.get("prepare_id")
+    resubmit = {"mode": "continue", "prepare_id": sid, "content": "<整份整理脚本>"}
+    if status == "awaiting_script":
+        return nextstep.tool_step(
+            "tavotto_data_prepare",
+            resubmit,
+            "按 guidance 写好整份整理脚本，带这个 prepare_id 与 content 调 mode=continue。",
+        )
+    if status == "needs_fix":
+        if out.get("submissions_left"):
+            return nextstep.tool_step(
+                "tavotto_data_prepare",
+                resubmit,
+                "按 report_text 改好整份脚本，带同一个 prepare_id 再调 mode=continue。",
+            )
+        if out.get("previous_result_kept"):
+            return nextstep.tool_step(
+                "tavotto_data_prepare",
+                {"mode": "adopt", "prepare_id": sid},
+                "次数或时间用完了，之前通过的那一版还在：告诉用户这一点并给他看那一版，再用 mode=adopt 出预览。",
+            )
+        return nextstep.ask_user(nextstep.PREPARE_LIMIT_QUESTION, nextstep.PREPARE_LIMIT_OPTIONS)
+    if status == "ready":
+        return nextstep.tool_step(
+            "tavotto_data_prepare",
+            {"mode": "adopt", "prepare_id": sid},
+            "把表头、行数、丢掉的行和开头几行给用户看，再 mode=adopt 出预览（只看不写）；用户想改就 mode=continue。",
+        )
+    if status == "needs_confirmation":
+        return nextstep.ask_user(
+            f"整理结果将保存为项目中的新文件 {' 和 '.join(out.get('adds') or [])}，原始数据不变。是否采用？",
+            ["采用", "暂不采用"],
+        )
+    if status == "adopted" and out.get("table") and out.get("_project"):
+        return nextstep.tool_step(
+            "tavotto_data_propose",
+            {"project_path": out["_project"], "table": out["table"]},
+            "整理好的表已建好：用它出画法备选。",
+        )
+    return None
+
+
+def _call_data_prepare(args: dict) -> dict:
+    out = bridge.data_prepare(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        data=args.get("data"),
+        content=args.get("content"),
+        prepare_id=args.get("prepare_id"),
+        explicit_confirm=args.get("explicit_confirm", False),
+    )
+    nxt = _prepare_next(out, args)
+    out.pop("_project", None)
+    if nxt is not None:
+        out["next"] = nxt
+    status = out.get("status")
+    if status == "awaiting_script":
+        data = out.get("data") or {}
+        lines = [
+            f"整理会话已开（prepare_id={out.get('prepare_id')}）。数据 {data.get('path')}，"
+            f"{data.get('bytes')} 字节；结构见 structuredContent.data。",
+            str(out.get("environment") or ""),
+            str(out.get("guidance") or ""),
+        ]
+    elif status == "needs_fix":
+        lines = [
+            f"脚本没有通过校验（还剩 {out.get('submissions_left')} 次提交）：",
+            str(out.get("report_text") or ""),
+        ]
+    elif status == "ready":
+        table = out.get("table") or {}
+        lines = [
+            f"通过校验：{table.get('rows_out')} 行、{len(table.get('columns') or [])} 列（原始数据没动，项目里还什么都没写）。",
+            "把 structuredContent.table 给用户看，再 mode=adopt 出预览。",
+        ]
+    elif status == "needs_confirmation":
+        lines = [
+            "这一步还没有写入，要先问用户：",
+            nxt["question"] if nxt else "",
+            "用户同意后，同一个 prepare_id 带 explicit_confirm=true 再调 mode=adopt；用户不同意就不要采用。",
+        ]
+    elif status == "adopted":
+        lines = [f"已新建 {out.get('script')} 与 {out.get('table')}（原始数据没动）。"]
+    elif status == "discarded":
+        lines = ["整理会话已丢弃，项目里什么都没写。"]
+    else:
+        lines = [f"整理会话状态：{status}。"]
+    return {"content": _text(*[ln for ln in lines if ln]), "structuredContent": out}
+
+
 def _call_convert(args: dict) -> dict:
     out = bridge.convert_session(
         mode=args.get("mode"),
@@ -5184,6 +5327,9 @@ HANDLERS = {
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,
+    # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎没有 `preparehost` 或开关关着时不出现、调用回 `data_prepare_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_data_prepare": _call_data_prepare,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）
