@@ -141,3 +141,35 @@ def test_repeated_masked_arguments_go_back_to_their_own_values(flag):
     assert runsettings.unmask_argv([*shown, "--n", "1"], current) == [*current, "--n", "1"]
     with pytest.raises(runsettings.RunSettingsError):  # 只传回一个：分不清是哪一个
         runsettings.unmask_argv(shown[: len(flag)], current)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"argv": ["--password", "***"]},
+        {"argv": ["--token=***"]},
+        {"argv": ["***"]},
+        {"argv": ["--proxy", "http://alice:***@proxy.example:8080"]},
+        {"argv": ["--header", "Authorization: Bearer ***"]},
+        {"env_set": {"MY_SETTING": "***"}},
+        {"env_set": {"HTTPS_PROXY": "http://alice:***@proxy.example:8080"}},
+        {"stdin_text": "y\n***\n"},
+        {"stdin_text": "password=***\n"},
+    ],
+)
+def test_a_placeholder_with_nothing_to_restore_is_refused(project, bad):
+    """改一份还没写入的方案时把遮过的 `proposed` 传回来：现配置里没有原值，不许把占位当口令存下。"""
+    assert _body(_plan(project, **bad))["code"] == "bad_arguments"
+
+
+def test_stars_that_are_not_a_credential_placeholder_are_ordinary_values(project):
+    plan = _body(
+        _plan(
+            project,
+            argv=["--label", "p<0.001 ***"],
+            env_set={"NOTE": "*** draft"},
+            stdin_text="a ***\n",
+        )
+    )
+    assert plan["changes"]["argv"]["proposed"] == ["--label", "p<0.001 ***"]
+    assert set(plan["changes"]) == {"argv", "env_set", "stdin_text"}

@@ -24,6 +24,8 @@ _STDIN_LINE = "_TAVOTTO_STDIN = "
 
 #: 给模型看的值里替掉凭据的占位
 MASK = "***"
+#: 问「这个占位是不是站在凭据的位置上」用的假值：够长（过 Bearer 的下限），又不会被高熵打码当成凭据
+_PROBE = "qz" * 6
 
 
 def mask_text(text: str) -> str:
@@ -81,6 +83,16 @@ def _placeholder_refusal() -> RunSettingsError:
     )
 
 
+def _probe(text: str) -> str:
+    return text.replace(MASK, _PROBE)
+
+
+def _left_over(value: str, probed: str, masked: str) -> bool:
+    """没有原值可还原的这一项，里面的 `***` 是不是占位：整项就是它，或者换成假值后被遮值判据遮掉（站在凭据位置上）。
+    判据仍是上面那几个 mask；别处的 `***`（显著性星号之类）是正常内容。`probed` / `masked` = 换了假值的那份和它遮过的样子。"""
+    return value == MASK or (MASK in value and masked.count(_PROBE) < probed.count(_PROBE))
+
+
 def unmask_argv(wanted: list, current: list) -> list:
     """调用方把遮过的项原样传回来 = 保留原值；占位符永远不落盘。裸的 `***` 要连前面的旗标一起对得上。
 
@@ -94,7 +106,12 @@ def unmask_argv(wanted: list, current: list) -> list:
     for j, token in enumerate(current):
         if shown[j] != token:
             originals.setdefault(key(shown, j), []).append(token)
-    if not originals:
+    if not originals:  # 没有可还原的原值：占位不许当新值写进去；现配置里本来就有的那一项照旧
+        probed = [_probe(t) for t in wanted]
+        kept = {key(current, i) for i in range(len(current))}
+        for i, (token, was, now) in enumerate(zip(wanted, probed, mask_argv(probed))):
+            if key(wanted, i) not in kept and _left_over(token, was, now):
+                raise _placeholder_refusal()
         return list(wanted)
     out = list(wanted)
     places: dict[tuple, list] = {}
@@ -115,11 +132,15 @@ def unmask_env(wanted: dict, current: dict) -> dict:
     hidden = {name.upper(): name for name in current if shown[name] != current[name]}
     out = dict(wanted)
     for name, value in wanted.items():
-        if MASK not in value or not hidden:
+        if MASK not in value:
             continue
         old = hidden.get(name.upper())
         if old is None:
-            if value in {shown[n] for n in hidden.values()}:
+            probed = _probe(value)
+            if value in {shown[n] for n in hidden.values()} or (
+                value != current.get(name)
+                and _left_over(value, probed, mask_env({name: probed})[name])
+            ):
                 raise _placeholder_refusal()
         elif value == shown[old]:
             out[name] = current[old]
@@ -298,6 +319,10 @@ def plan(
             if stdin_text != mask_text(old_text):
                 raise _placeholder_refusal()
             stdin_text = old_text
+        elif MASK in stdin_text and stdin_text != old_text:
+            probed = _probe(stdin_text)
+            if MASK in stdin_text.splitlines() or _left_over(stdin_text, probed, mask_text(probed)):
+                raise _placeholder_refusal()
         proposed["stdin_text"] = stdin_text
     changes: dict = {}
     if "argv" in proposed and proposed["argv"] != cur["argv"]:
