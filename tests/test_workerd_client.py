@@ -464,3 +464,31 @@ def test_a_half_started_supervisor_is_reaped_before_the_restart(tmp_path):
 
     assert fake.kill_called, "半启动的那条根本没被收掉"
     assert fake.reaped, "kill 之后没有再 wait 一次：进程还没消失就往下走了"
+
+
+def test_preload_does_not_send_unsupported_frames_or_restart_a_dead_supervisor(client):
+    client.preload(["unused", "--wait-argv"], {}, ttl_ms=1)
+    assert client._seq == 1  # hello only, no preload_once in this supervisor
+    proc = client._proc
+    proc.kill()
+    proc.wait(timeout=10)
+    client.preload(["unused", "--wait-argv"], {}, ttl_ms=1)
+    assert client._proc is proc and client._restarts == 0
+
+
+def test_preload_close_during_spawn_is_reaped(client, monkeypatch):
+    launch = subprocess.Popen
+    children = []
+
+    def close_while_starting(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        children.append(proc)
+        client.close()
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", close_while_starting)
+    client.preload(["unused", "--wait-argv"], {}, ttl_ms=1)
+    assert len(children) == 1 and children[0].poll() is not None
+    assert client._proc is client._log is None and not client._ready
+    client.preload(["unused", "--wait-argv"], {}, ttl_ms=1)
+    assert len(children) == 1

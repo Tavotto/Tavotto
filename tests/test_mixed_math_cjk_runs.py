@@ -254,14 +254,15 @@ def test_drawn_ink_stays_inside_the_measured_box(has_cjk):
 
 
 _STROKE = r"""
-from matplotlib import backend_bases, patheffects
+from matplotlib import patheffects
 mixedtext.arm()
 drawn = []
-real = backend_bases.RendererBase._draw_text_as_path
+# 3.8 自己实现此方法，后续版本继承基类。观察真正给描边文字落笔的接收方。
+real = patheffects.PathEffectRenderer._draw_text_as_path
 def spy(self, gc, x, y, s, prop, angle, ismath, *rest):
     drawn.append([type(self).__name__, s, ismath is True])
     return real(self, gc, x, y, s, prop, angle, ismath, *rest)
-backend_bases.RendererBase._draw_text_as_path = spy
+patheffects.PathEffectRenderer._draw_text_as_path = spy
 fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
 t = ax.set_ylabel("浓度 ($\\mu$mol/L)")
 # 与 `overrides.text_stroke` 同一种描边：文字改由 PathEffectRenderer 落笔
@@ -347,3 +348,53 @@ def test_the_safe_worker_installs_the_wrappers_before_freezing():
     assert install < src.index("figcapture.freeze_trusted_surface()"), (
         "mixedtext 包装要在可信方法面冻结之前装"
     )
+
+
+def test_pdf_math_segments_use_actual_pdf_pen_positions():
+    """The SVG follower must measure the inter-run advances just like the PDF."""
+    result = _run(
+        r"""
+from matplotlib.backends import backend_pdf
+from pathlib import Path
+import re
+import teedraw
+
+# Matplotlib ships the hiragana glyph in STIXGeneral, but not in DejaVu
+# Sans. This exercises real fallback even on a runner without system CJK.
+cases = [(r"Aの$K_d$", "STIXGeneral")]
+font = Path(sys.argv[1]).parent / "resources/fonts/noto/NotoSansSC-Regular.otf"
+if font.is_file():
+    font_manager.fontManager.addfont(font)
+    cases.append((r"波数 (cm$^{-1}$)", font_manager.FontProperties(fname=font).get_name()))
+
+placed = []
+original = backend_pdf.RendererPdf.draw_text
+def record(self, gc, x, y, s, *args, **kwargs):
+    placed.append([s, float(x), float(y)])
+    return original(self, gc, x, y, s, *args, **kwargs)
+backend_pdf.RendererPdf.draw_text = record
+mixedtext.arm()
+results = []
+for label, face in cases:
+  for size in (8, 10, 11.5):
+    fig = plt.figure(figsize=(4, 2))
+    fig.text(.125, .5, label, fontsize=size, family=[LATIN, face])
+    got = []
+    target = teedraw.SvgTarget({"svg.fonttype":"path","svg.image_inline":True},got.append)
+    placed.clear()
+    with teedraw.single_draw(fig, [target]) as pair:
+        fig.savefig(io.BytesIO(), format='pdf')
+    assert pair.errors() == [None]
+    labels = re.findall(r'<!-- (.*?) -->\s*<g transform="translate\(([-.0-9]+) ([-.0-9]+)\)',got[0])
+    results.append([list(placed), [[s,float(x),144-float(y)] for s,x,y in labels]])
+    plt.close(fig)
+print(json.dumps({"positions":results}))
+"""
+    )
+    assert len(result["positions"]) >= 3
+    for pdf, svg in result["positions"]:
+        assert len(pdf) == len(svg) == 2
+        for (text, x, y), (label, left, baseline) in zip(pdf, svg, strict=True):
+            assert text == label
+            # Matplotlib writes SVG transform coordinates with six decimals.
+            assert (left, baseline) == pytest.approx((x, y), abs=1e-6)

@@ -279,7 +279,8 @@ def adopt_env(tmp_path, monkeypatch):
     env = _python(tmp_path / "lab")
     heard = []
     monkeypatch.setattr(deprepair, "_adoption_listeners", [lambda p, e: heard.append((p, e))])
-    monkeypatch.setattr(engine_pool, "explicit_worker_python", lambda: "")
+    # 让 explicit_worker_python 按真实的两种来源作判断，返回 (路径, 来源) 或 None。
+    monkeypatch.setattr(engine_pool, "worker_python_env", lambda: "")
     monkeypatch.setattr(engine_pool.config, "worker_python", lambda: "")
     # 自动采用在租约内对选中的候选现量一次（Codex r4254586851）；这些候选是假解释器，缺省替身说「此刻仍满足」，
     # 要量出「已被改掉」的用例自己再换替身
@@ -332,7 +333,8 @@ def test_decide_does_nothing_when_nothing_is_complete(adopt_env, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "case", ["default_chain", "user_picked", "project_venv", "explicit", "configured"]
+    "case",
+    ["default_chain", "user_picked", "project_venv", "explicit", "configured", "stale_setting"],
 )
 def test_decide_never_overrides_a_user_decision(adopt_env, monkeypatch, case):
     project, env, heard = adopt_env
@@ -344,15 +346,26 @@ def test_decide_never_overrides_a_user_decision(adopt_env, monkeypatch, case):
     elif case == "project_venv":
         target_kind = "project_venv"
     elif case == "explicit":
-        monkeypatch.setattr(engine_pool, "explicit_worker_python", lambda: "/usr/bin/python3")
+        monkeypatch.setattr(engine_pool, "worker_python_env", lambda: str(env))
+    elif case == "configured":
+        monkeypatch.setattr(engine_pool.config, "worker_python", lambda: str(env))
     else:
-        monkeypatch.setattr(engine_pool.config, "worker_python", lambda: "/usr/bin/python3")
-    other = _python(Path(str(env)).parent.parent.parent / "other-env")
+        monkeypatch.setattr(engine_pool.config, "worker_python", lambda: str(env.with_name("gone")))
+    other = _python(project.parent / "other-env")
     envs = [_entry(str(other), userenvs.SOURCE_LOGIN_SHELL)]
     monkeypatch.setattr(
         deprepair, "_preparation_offer", lambda p, s: _door(envs, target_kind=target_kind)
     )
     assert deprepair.decide_environment(project, "fig.py") is None, case
+    # 全局显式选择仍在时，项目里装包不会被用到，不能索要授权（E05）。
+    # 解锁后仍必须过原来的安装门，决定阶段没有偷换到另一个环境。
+    if case in ("explicit", "configured"):
+        source = engine_pool.SOURCE_ENV if case == "explicit" else engine_pool.SOURCE_CONFIGURED
+        assert engine_pool.explicit_worker_python() == (str(env), source)
+        assert deprepair.gate(project, "fig.py") is None, case
+        monkeypatch.setattr(engine_pool, "worker_python_env", lambda: "")
+        monkeypatch.setattr(engine_pool.config, "worker_python", lambda: "")
+    assert engine_pool.explicit_worker_python() is None
     assert deprepair.gate(project, "fig.py") is not None, case
     assert heard == []
     record = projectenv.remembered_record(project)

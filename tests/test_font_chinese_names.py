@@ -229,6 +229,116 @@ def _run(code: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+def test_display_label_uses_a_stable_representative_without_reordering_font_matching(tmp_path):
+    """Two faces can report different translations for the same family, even in one TTC."""
+    probe = r"""
+import dataclasses
+import sys
+sys.path.insert(0, sys.argv[1])
+from matplotlib import font_manager as fm
+import overrides
+
+family = "Example translated family"
+plain = next(e for e in fm.fontManager.ttflist if e.name == "DejaVu Sans")
+regular = dataclasses.replace(plain, name=family, weight=400, style="normal", fname="z-Regular.ttf")
+bold = dataclasses.replace(regular, weight=700, fname="a-Bold.ttf")
+def label(entry):
+    return {family: "测试族" if entry is regular else "测试族粗体"}
+for order in ([bold, regular], [regular, bold]):
+    fm.fontManager.ttflist = order.copy()
+    reads = []
+    def read(entry):
+        reads.append(entry)
+        return label(entry)
+    assert overrides.font_display_names([family], read_labels=read) == {family: "测试族"}
+    assert reads == [regular]
+    assert fm.fontManager.ttflist == order
+
+# Equal weights. Distinguish faces by file and collection index even on older Matplotlib.
+from types import SimpleNamespace
+def face(path, index):
+    return SimpleNamespace(name=family, weight=400, style="normal", fname=path, index=index)
+def read_index(entry):
+    return {family: str((entry.fname, entry.index))}
+faces = [face("b.ttc", 1), face("a.ttc", 3), face("a.ttc", 2)]
+for order in [faces, list(reversed(faces))]:
+    fm.fontManager.ttflist = order.copy()
+    assert overrides.font_display_names([family], read_labels=read_index) == read_index(faces[2])
+    assert fm.fontManager.ttflist == order
+print("OK")
+"""
+    out = _run(probe, str(tmp_path))
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().endswith("OK")
+
+
+def test_manifest_reads_a_face_once_across_coverage_aliases_and_display_names(tmp_path):
+    probe = (
+        """
+import sys
+sys.path.insert(0, sys.argv[1])
+"""
+        + MAKE_FONTS
+        + """
+from dataclasses import replace
+from unittest.mock import patch
+from matplotlib import font_manager as fm
+import manifest
+import overrides
+
+family = "Tavotto Face Probe"
+alias = "Tavotto Second Name"
+path = make_font(os.path.join(sys.argv[2], "sample.ttf"), [
+    (1, 3, 1, 0x0409, family), (1, 3, 1, 0x0804, "测试族名"),
+    (16, 3, 1, 0x0409, alias), (16, 3, 1, 0x0804, "测试别名"),
+    (2, 3, 1, 0x0409, "Regular"), (6, 3, 1, 0x0409, "TavottoFaceProbe"),
+])
+fm.fontManager.addfont(path)
+entry = next(e for e in fm.fontManager.ttflist if e.fname == path)
+fm.fontManager.ttflist.extend(replace(entry, name=name) for name in [family, alias])
+assert {family, alias} <= set(manifest.installed_font_families())
+real_open = overrides.open_font_face
+real_stat = os.stat
+reads = []
+stats = []
+def counted_open(filename, index):
+    if filename == path:
+        reads.append(index)
+    return real_open(filename, index)
+def counted_stat(filename, *args, **kwargs):
+    if filename == path:
+        stats.append(filename)
+    return real_stat(filename, *args, **kwargs)
+with patch.object(overrides, "open_font_face", counted_open), patch.object(manifest, "open_font_face", counted_open):
+    latin = manifest.installed_latin_only_families()
+    labels = manifest.installed_font_display_names()
+    assert family in latin and alias in latin
+    assert labels[family] == "测试族名" and labels[alias] == "测试别名"
+    assert reads == [0], ("opened a single face more than once", reads)
+    with patch.object(os, "stat", counted_stat):
+        for n in [1, 2]:
+            assert manifest.installed_latin_only_families() == latin
+            assert len(stats) == n, ("one stat per file per scan", len(stats), n)
+    # Same path, same registry. Replacing the file must invalidate the coverage result.
+    font = TTFont(path)
+    for t in font["cmap"].tables:
+        if t.isUnicode() and t.format in (4, 12):
+            t.cmap[0x4E2D] = "A"
+    updated = os.path.join(sys.argv[2], "next.ttf")
+    font.save(updated)
+    font.close()
+    os.replace(updated, path)
+    changed = manifest.installed_latin_only_families()
+    assert family not in changed and alias not in changed
+    assert reads == [0, 0], reads
+print("OK")
+"""
+    )
+    out = _run(probe, str(tmp_path))
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().endswith("OK")
+
+
 def test_chinese_only_fonts_get_their_true_name_and_english_ones_a_display_name():
     out = _run(_DRIVER)
     assert out.returncode == 0, out.stderr

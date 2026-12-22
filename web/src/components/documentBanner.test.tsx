@@ -123,6 +123,14 @@ describe('文档冲突的三个出口', () => {
     await answer(false)
   })
 
+  it('同一文档再发生一次冲突，第一次的确认不授权第二次', async () => {
+    const item = await overwrite()
+    await act(async () => item.click())
+    act(() => conflict('stale'))
+    await answer(true)
+    expect(overwriteDisk).not.toHaveBeenCalled()
+  })
+
   it('等回答期间冲突已被别处裁决：确认了也不覆盖', async () => {
     const item = await overwrite()
     await act(async () => item.click())

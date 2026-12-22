@@ -10,7 +10,7 @@ sheet: codex-plugin/AGENTS.md
 order: 70
 改到: `tavotto_mcp/sessionjournal.py`、`_restore_session`
 主题: 会话跨进程恢复 → `session-journal.md`
-必守要点: 记录不能自证权限、越界拒在渲染之前；明确释放的不复活（草稿只经 open 带回）；落盘失败不让工具调用失败
+必守要点: 记录不能自证权限、越界拒在渲染之前；明确释放的不复活（草稿只经 open 带回）；落盘失败不致调用失败
 -->
 
 - **会话不再只活在 server 进程内存里**：提交点（open 结束 / apply 结束 / 规范化收尾，含回退）

@@ -49,12 +49,15 @@ for (const width of [600, 780, 920, 1024]) {
     const a = await app()
     await toLayout(page, a.baseURL)
 
-    // 窄断点下右栏是盖在画布上的抽屉，先收起再点图（`data-inspector-close`，见 multi-selection-bar.spec）
-    const close = page.locator('[data-inspector-close]')
-    if (await close.count()) await close.first().click()
-    // 选中画布上的那张图：选中浮动栏出现
-    // 两张图可能叠着放（窄窗口里放不下并排）：点最上面那张（刚加进来的）
-    await page.locator('[data-object-id]').last().click()
+    // 加图后的选区路由可能晚于页面纸打开右栏，甚至赶在试点与真点击之间。
+    // 只在这一次点击的可操作性检查中，收起确实打开的抽屉，仍要命中图本身。
+    const close = page.locator('[data-inspector-panel][data-state="open"] [data-inspector-close]')
+    await page.addLocatorHandler(close, async (button) => { await button.click() })
+    try {
+      await page.locator('[data-object-id]').last().click({ timeout: 30_000 })
+    } finally {
+      await page.removeLocatorHandler(close)
+    }
     await expect(page.locator('[data-context-bar]')).toHaveCount(1)
 
     const bar = await box(page, '[data-canvas-toolbar]')

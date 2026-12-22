@@ -348,6 +348,9 @@ def _check_environment(
             warm_font_cache(pre["python"], warm[0], warm[1])
     query = "?probe=" + (",".join(expect_packages) if expect_packages else "1")
     env = _get(f"{base}/api/engine/environment{query}", timeout=180)
+    if isinstance(issue := env.get("imports_error"), dict) and issue:
+        # CI 只展示稳定码，保留完整说明的接口响应不进日志。
+        env = {**env, "imports_error": {"code": issue.get("code")}}
     src = env.get("source") or "(无)"
     print(f"✓ 渲染环境: python={env.get('python')} 来源={src} matplotlib={env.get('matplotlib')}")
 

@@ -434,6 +434,9 @@ class ExportRequest:
     #: 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%（颜色不变，不和白色混），其余格式照旧保留。
     #: 只对 `scope=original` 有意义；缺省 False 时请求、计划身份与产物与从前逐字节相同。
     eps_opaque: bool = False
+    #: 「文字转为轮廓」（ADR 0144 修订 2026-12-21）：这次的 SVG 把文字画成字形轮廓，不写 `<text>`。
+    #: 只在格式里有 SVG 时可能为真；缺省 False 时请求、计划身份与产物与从前逐字节相同。
+    svg_outline_text: bool = False
     #: 画布 PDF 的四项附加：`normalize` 缺省全开（旧契约除外）；显式 False 才关。非画布 PDF 恒为 False
     pdf_panel_bookmarks: bool = False
     pdf_panel_layers: bool = False
@@ -466,6 +469,7 @@ class ExportRequest:
             "inspection": self.inspection.to_payload(),
             **({"merge_pdf": self.merge_pdf.to_payload()} if self.merge_pdf is not None else {}),
             **({"eps_opaque": True} if self.eps_opaque else {}),
+            **({"svg_outline_text": True} if self.svg_outline_text else {}),
             **({"pdf_panel_bookmarks": True} if self.pdf_panel_bookmarks else {}),
             **({"pdf_panel_layers": True} if self.pdf_panel_layers else {}),
             **({"pdf_annotation_layer": True} if self.pdf_annotation_layer else {}),
@@ -615,6 +619,8 @@ def render_plan_ref(req: ExportRequest, resources: list[dict]) -> dict:
         }
     if req.eps_opaque:
         semantic["eps_opaque"] = True
+    if req.svg_outline_text:
+        semantic["svg_outline_text"] = True
     if req.merge_pdf is not None:
         semantic["merge_pdf"] = [
             {
@@ -1105,6 +1111,8 @@ def normalize(spec: dict, *, allowed_formats: tuple[str, ...] = FORMATS) -> Expo
         raise ExportRequestError("bad_request", "PDF text attachments require a canvas PDF", {})
     # 「EPS 按不透明导出」：只认严格的 True（不是真值），旧契约与整版导出没有这个选项
     eps_opaque = spec.get("eps_opaque") is True and not legacy and scope == SCOPE_ORIGINAL
+    # 「SVG 文字转为轮廓」：同样只认严格的 True；不导 SVG 时这个选项没有对象，按没选处理（请求逐字节不变）
+    svg_outline_text = spec.get("svg_outline_text") is True and not legacy and FORMAT_SVG in formats
     has_raster = any(f in RASTER_FORMATS for f in formats)
     ppi = _ppi(spec.get("ppi", spec.get("dpi")), has_raster=has_raster)
 
@@ -1200,6 +1208,7 @@ def normalize(spec: dict, *, allowed_formats: tuple[str, ...] = FORMATS) -> Expo
         inspection=inspection,
         include_script=include_script,
         eps_opaque=eps_opaque,
+        svg_outline_text=svg_outline_text,
         pdf_panel_bookmarks=pdf_panel_bookmarks,
         pdf_panel_layers=pdf_panel_layers,
         pdf_annotation_layer=pdf_annotation_layer,

@@ -21,11 +21,14 @@ except pool.WorkerError:
 
 DRIVER = r"""
 import json, sys, tempfile
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import figcapture
+import figcapture, figsession, manifest
 from figsession import LiveFigureSession
 
 with tempfile.TemporaryDirectory() as workdir:
@@ -38,7 +41,24 @@ with tempfile.TemporaryDirectory() as workdir:
     session.instrument_all()
     timing = {}
     result = session.render("F", timings=timing)
-    print(json.dumps({"timing": timing, "elements": len(result["elements"])}))
+    # Let only the fixed-layout eligibility check and its cleanup consume time.
+    # A total without the corresponding sub-stage would hide the regression.
+    clock = SimpleNamespace(now=0.0)
+    clock.perf_counter = lambda: clock.now
+    paint = figsession._layout_paint
+    @contextmanager
+    def timed_paint(figure):
+        clock.now += .013
+        with paint(figure):
+            yield
+        clock.now += .004
+
+    session._discard_layout_pixels = True
+    measured = {}
+    with patch.object(figsession, 'time', clock), patch.object(manifest, 'time', clock), \
+         patch.object(figsession, '_layout_paint', timed_paint):
+        session.render("F", timings=measured)
+    print(json.dumps({"timing": timing, "controlled": measured, "elements": len(result["elements"])}))
 """
 
 
@@ -76,3 +96,7 @@ def test_timing_breakdown_follows_real_session_and_preserves_total():
     prepare = times["manifest_prepare_ms"]
     gap = prepare - times["manifest_layout_ms"] - times["manifest_measure_ms"]
     assert abs(gap) <= max(2.0, prepare * 0.05)
+    controlled = payload["controlled"]
+    assert controlled["manifest_prepare_ms"] == 17
+    assert controlled["manifest_layout_ms"] == 17
+    assert controlled["manifest_measure_ms"] == 0

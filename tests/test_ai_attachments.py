@@ -459,6 +459,8 @@ def test_endpoints_stage_and_discard(env):
     ("model", "text_only"),
     [
         ("deepseek-chat", True),
+        ("deepseek-flash", False),  # 实测能看图（ADR 0248 第 2 期，2026-12-21）
+        ("deepseek/deepseek-flash", False),
         ("deepseek-v4-pro", True),
         ("MiniMax-M2", True),
         ("glm-4.6", True),

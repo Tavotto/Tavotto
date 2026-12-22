@@ -617,6 +617,16 @@ jobs:
                    "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG"
           } >> "$B"
 
+      - name: 结构化更新日志进发行资产（ADR 0232）
+        # notes.json（这一版）与 notes-index.json（截至这一版有结构化日志的版本）随 Release 挂出，
+        # 应用按界面语言分组显示更新内容时读它们；latest.json 的 notes_url 指向 notes.json。
+        # 1.0.4 起缺 notes.json 当场红：没有它应用只能退回显示双语摘要，而发布链全绿。
+        env:
+          TAG: ${{ needs.trust2.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python scripts/build_release_notes.py release-assets --tag "$TAG" --out out
+
       - name: 汇总这次的产物
         if: always()
         env:
@@ -762,6 +772,8 @@ jobs:
             assets/out/tavotto-sbom.spdx.json
             assets/out/latest.json
             assets/out/LICENSE
+            assets/out/notes.json
+            assets/out/notes-index.json
 
       # 官网的下载按钮直连安装包：版本、大小、校验和都在构建时从这次 Release 的
       # artifact-manifest.json 里读出来（Tavotto_website 的 scripts/sync-release.mjs）。

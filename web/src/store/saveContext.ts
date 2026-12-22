@@ -13,14 +13,15 @@
  *   不因为用户切走了就不记。
  *
  * 判据三维，各自有别的维度替代不了的那一刻：载入代次（`loadSeq`：全局单调，换排版必然换代次，
- * 同一份排版被重新载入也算换了——所以不再单比 `documentId`）、项目（没绑定的排版切项目时，
- * 只有它看得见）、入口那一刻绑定的项目文件（另存为改绑之后，旧的 ⌘S 不再是用户要的那次写）。
+ * 同一份排版被重新载入也算换了——所以不再单比 `documentId`）、项目代次（同一个项目切走再切回也换代）、入口那一刻绑定的项目文件（另存为改绑之后，旧的 ⌘S 不再是用户要的那次写）。
  *
  * **链上的 await 点清单**（新增 await 就在这里加一行；`projectSave.test.ts` 的参数化用例逐个切走）：
  *
  * | 入口 | await | 之后 |
  * |---|---|---|
- * | ⌘S `runManualSave` | `saveNow()` | `stillCurrent` 否 → `reportSaveSkipped`，不写项目、不弹「存进项目」 |
+ * | `saveNow` / `saveNowWithResult` | 补确认打开、重试绑定 | `captureDocumentLoad().still()` 否 → 不认领、不取消防抖、不写当前排版 |
+ * | ⌘S `runNameVersion` | `saveNowWithResult()` | 同一次载入才进入命名框（冲刷可首次绑定文件） |
+ * | 旧开关 `runLegacyManualSave` | `saveNowWithResult()` | `stillCurrent` 否 → `reportSaveSkipped`，不写项目、不弹「存进项目」 |
  * | ⌘S `writeBoundProjectFile` | 排队等前一项（`tail`） | `writeOnce` 开头 `stillCurrent` 否 → 报「没写成」 |
  * | 同上 | 同上下文前一次的结果 | 前一次没写成 → 不再写（那次已经说过了） |
  * | 同上 | `saveLayout` | 修订号 / 绑定记在 `ctx` 名下；冲突岔口只在 `stillCurrent` 时开 |
@@ -39,15 +40,11 @@
  * 下次打开会重取，这次刷新没人看得见，连同它的 await 点一起删掉。
  */
 import { msg } from '@/i18n'
-import { currentProjectId } from '@/lib/session'
 import { captureMoment, type MomentSnapshot } from '@/lib/timelineCheckpoint'
-import { activeProjectFile, useDocumentStore } from './documentStore'
+import { activeProjectFile, captureDocumentLoad } from './documentStore'
 import { useUiStore } from './uiStore'
 
-export interface SaveContext {
-  readonly documentId: string
-  readonly loadSeq: number
-  readonly pj: string | null
+export interface SaveContext extends ReturnType<typeof captureDocumentLoad> {
   /** 入口那一刻绑定的项目文件（相对项目根）；没绑定 = `null` */
   readonly file: string | null
   /**
@@ -65,11 +62,8 @@ export interface SaveContext {
 }
 
 export function captureSaveContext(): SaveContext {
-  const s = useDocumentStore.getState()
   return {
-    documentId: s.documentId,
-    loadSeq: s.loadSeq,
-    pj: currentProjectId(),
+    ...captureDocumentLoad(),
     file: activeProjectFile()?.file ?? null,
     moment: captureMoment(),
   }
@@ -77,12 +71,7 @@ export function captureSaveContext(): SaveContext {
 
 /** 此刻开着的还是不是入口那一刻的那份排版、那个项目、那个绑定 */
 export function stillCurrent(ctx: SaveContext): boolean {
-  const s = useDocumentStore.getState()
-  return (
-    s.loadSeq === ctx.loadSeq &&
-    currentProjectId() === ctx.pj &&
-    (activeProjectFile()?.file ?? null) === ctx.file
-  )
+  return ctx.still() && (activeProjectFile()?.file ?? null) === ctx.file
 }
 
 /**
