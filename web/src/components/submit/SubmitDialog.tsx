@@ -354,19 +354,23 @@ function ReqRow({
         })()}
       </div>
       {target && (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="shrink-0"
-          disabled={busy}
-          data-submit-fix={r.id}
-          onClick={() => void runSubmitCheck([r.id], r.id)}
-        >
-          {pendingId === r.id && <Spinner size={ICON_SIZE.sm} />}
-          {fixLabel(target)}
-        </Button>
+        <IconSlot className="text-sm">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            disabled={busy}
+            data-submit-fix={r.id}
+            onClick={() => void runSubmitCheck([r.id], r.id)}
+          >
+            {pendingId === r.id && <Spinner size={ICON_SIZE.sm} />}
+            {fixLabel(target)}
+          </Button>
+        </IconSlot>
       )}
-      <SourceButton journal={journal.label} journalId={journal.id} entries={[entry]} name={rowName(r)} compact />
+      <IconSlot className="text-sm">
+        <SourceButton journal={journal.label} journalId={journal.id} entries={[entry]} name={rowName(r)} compact />
+      </IconSlot>
     </li>
   )
 }
