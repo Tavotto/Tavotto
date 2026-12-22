@@ -9843,8 +9843,12 @@ def run_settings_undo(undo_token: object) -> dict:
 # 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
 # Tavotto 做不到；`fixsession` 与准备会话都是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
 FIX_MODES = ("start", "tool", "status", "finish")
-FIX_R_UNSUPPORTED_TEXT = (
-    "这个脚本暂时不能在这里做 AI 修复（.Rmd、.Rnw，或 Tavotto 版本较旧），本次未开启修复会话。"
+#: 两种「这里修不了」各一句（维护者批准原文，Desk 卡 c-9610aa48cb）；同一个码 `fix_r_unsupported`，按后缀分
+FIX_R_SOURCE_TEXT = (
+    "AI 修复只支持 .R 脚本，这个文件是 {ext}。请将其中的绘图代码另存为 .R 文件，再重新修复。"
+)
+FIX_R_OLD_ENGINE_TEXT = (
+    "当前版本的 Tavotto 还不能在 AI 编辑器中修复 R 脚本。请更新 Tavotto，然后重试。"
 )
 #: 最近几次「打开失败」的脱敏摘要，按 (项目, 脚本) 记：起修复会话时并进 `read_run_report` 的报告（宿主这边的失败不经桌面的准备会话）
 MAX_FIX_FAILURES = 16
@@ -9925,7 +9929,13 @@ def _fix_ctx_extras(project: str) -> dict:
     return {}
 
 
-def _fix_error(exc) -> BridgeError:
+def _fix_r_unsupported(suffix: str) -> BridgeError:
+    ext = {".rmd": ".Rmd", ".rnw": ".Rnw"}.get(suffix)
+    text = FIX_R_SOURCE_TEXT.format(ext=ext) if ext else FIX_R_OLD_ENGINE_TEXT
+    return BridgeError(text, code="fix_r_unsupported")
+
+
+def _fix_error(exc, suffix: str = "") -> BridgeError:
     code = str(getattr(exc, "code", "") or "fix_failed")
     if code == "fix_busy":
         return BridgeError(
@@ -9943,7 +9953,7 @@ def _fix_error(exc) -> BridgeError:
             code="fix_session_ended",
         )
     if code == "fix_r_unsupported":
-        return BridgeError(FIX_R_UNSUPPORTED_TEXT, code="fix_r_unsupported")
+        return _fix_r_unsupported(suffix)
     if code == "fix_script_outside_project":
         return BridgeError(
             "script 要写相对项目目录的路径，而且必须落在项目目录里。",
@@ -10003,6 +10013,7 @@ def fix_session(
     fh = _require_fix_host()
     if mode not in FIX_MODES:
         raise BridgeError(f"mode 只能是 {' / '.join(FIX_MODES)}。", code="bad_arguments")
+    suffix = ""
     try:
         if mode == "start":
             if not isinstance(project_path, str) or not project_path.strip():
@@ -10015,7 +10026,7 @@ def fix_session(
             is_r = suffix in (".r", ".rmd", ".rnw")
             # 旧引擎不认 R（更旧的会把它开成 Python 修复会话）：在桥这里拒掉；.Rmd / .Rnw 一律不接
             if is_r and suffix != getattr(fh, "R_REPAIR_SUFFIX", None):
-                raise BridgeError(FIX_R_UNSUPPORTED_TEXT, code="fix_r_unsupported")
+                raise _fix_r_unsupported(suffix)
             started = fh.start(
                 project_root=project,
                 script=rel,
@@ -10040,7 +10051,7 @@ def fix_session(
             return fh.status(fix_id, describe_tools=names)
         return fh.end(fix_id)
     except fh.FixError as exc:
-        raise _fix_error(exc) from exc
+        raise _fix_error(exc, suffix) from exc
 
 
 # ------------------------------- 版本时间线（ADR 0248 第 4 期） ---------------------------------

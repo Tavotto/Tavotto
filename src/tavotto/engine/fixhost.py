@@ -31,6 +31,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from . import envfilelock, fixsession, fixtools, prepsession
+from .fixtools import snapshots as fixsnapshots
 from .fixtools.base import HOST_WITHHELD, offered
 
 #: R 源后缀（小写比较）：它们不能进 Python 修复会话
@@ -516,7 +517,14 @@ def _clip_args(arguments: dict) -> dict:
 
 
 def _confirm_reply(
-    s, tool: str, arguments: dict, *, summary: str, card: dict | None, note: str = ""
+    s,
+    tool: str,
+    arguments: dict,
+    *,
+    summary: str,
+    card: dict | None,
+    note: str = "",
+    question: str = "",
 ) -> dict:
     tier = fixtools.REGISTRY[tool].tier
     preview: dict = {"tool": tool, "tier": tier, "summary": summary}
@@ -534,7 +542,7 @@ def _confirm_reply(
         "arguments": _clip_args(arguments),
         "next": {
             "action": "ask_user",
-            "question": f"要让 Tavotto 这样做吗？{summary}",
+            "question": question or f"要让 Tavotto 这样做吗？{summary}",
             "options": ["同意，照这样做", "不同意"],
         },
         "confirm_with": {
@@ -575,17 +583,30 @@ def _question_reply(s, card: dict) -> dict:
     }
 
 
-R_FINISH_NEXT = (
-    "R 自检通过只说明环境可用，脚本还没有运行过：请用户在 Tavotto 桌面对这个脚本重新「用 R 运行」，"
-    "确认成功后点「允许 MCP 编辑」，再用 tavotto_open_figure 打开。"
+#: R 修复收尾给用户的话（维护者批准原文，Desk 卡 c-9610aa48cb）：只有自检通过才走得到（`finish` 的 `fixed` 只认它）
+R_FINISH_TEXT = (
+    "R 环境检查通过，但 {script} 还没有重新运行。请在 Tavotto 中点「用 R 运行」；"
+    "成功后点「允许 MCP 编辑」，AI 编辑器就能继续修改这张图。"
+)
+#: 更换 R 之前的确认（同一张卡的原文，分行）：整段就是问句，前面不加套话
+R_RUNTIME_QUESTION = (
+    "为了让 {script} 正常运行，建议更换 Tavotto 使用的 R。\n"
+    "换成：{rscript}\n"
+    "R 包位置：{library}\n"
+    "只更改 Tavotto 的设置，不影响您电脑上的 R。更换后，请在 Tavotto 中重新点「用 R 运行」。\n"
+    "是否更换？"
 )
 
 
-def _r_runtime_summary(card: dict) -> str:
-    library = card.get("library")
-    return (
-        f"以后用 {card.get('rscript')} 运行这个脚本，R 包库用{f' {library}' if library else ' R 的默认库'}。"
-        "只改 Tavotto 的设置，不改您的 R；需要您在 Tavotto 桌面重新「用 R 运行」才会生效。"
+def _script_name(s) -> str:
+    return os.path.basename(fixsnapshots.script_rel(s.ctx) or "")
+
+
+def _r_runtime_question(s, card: dict) -> str:
+    return R_RUNTIME_QUESTION.format(
+        script=_script_name(s),
+        rscript=card.get("rscript"),
+        library=card.get("library") or "R 的默认位置",
     )
 
 
@@ -661,9 +682,10 @@ def call(
         # 工具回的是「用户没同意」之类（`_ask` 对没预览过的批准卡一律答 no）：把存下的卡片落成预览，用户点头后同一份再调
         st.add(digest, reg.name)
         summary = str(card.get("summary") or "")
+        question = ""
         if card.get("template") == "r_runtime":
-            summary = _r_runtime_summary(card)
-        return _confirm_reply(s, reg.name, arguments, summary=summary, card=card)
+            summary = question = _r_runtime_question(s, card)
+        return _confirm_reply(s, reg.name, arguments, summary=summary, card=card, question=question)
     if card is not None and card.get("kind") == "choice":
         return _question_reply(s, card)
     if s.last_code == CODE_ENV_BUSY:
@@ -679,11 +701,14 @@ def call(
         reply["code"] = s.last_code
     if reg.name == "finish" and s.outcome == fixsession.OUTCOME_FIXED:
         reply["verified"] = False
-        reply["next_step"] = (
-            R_FINISH_NEXT
-            if s.ctx.r_runtime is not None
-            else "没有经过 Tavotto 的验证运行：请用 tavotto_open_figure 重新打开这张图，确认问题真的消失了再告诉用户。"
-        )
+        if s.ctx.r_runtime is not None:
+            # 正文只放给用户的话；给 AI 的下一步单放结构化字段（用户做完那两步之后才调）
+            reply["result"] = R_FINISH_TEXT.format(script=_script_name(s))
+            reply["after_user"] = {"tool": "tavotto_open_figure"}
+        else:
+            reply["next_step"] = (
+                "没有经过 Tavotto 的验证运行：请用 tavotto_open_figure 重新打开这张图，确认问题真的消失了再告诉用户。"
+            )
     return reply
 
 

@@ -49,6 +49,9 @@ order: 56
   当 Python 开）。工具只给 `base.R_HOST_SESSION_TOOLS`：不装包、不清锁、不请用户安装、没有 `propose_fix`。插件不运行脚本，手里没有那次失败的记录，
   报告写 `no_failure_report`。`run_r_selftest` 起一个 `--vanilla` 探针进程（不跑用户脚本；超时只结束它自己那一组进程），不用确认；
   `set_r_runtime` 两步确认，只改 Tavotto 设置，回话写明要在桌面重新「用 R 运行」才生效。
+  给用户的四段话是维护者批准的原文（Desk 卡 c-9610aa48cb），改字要重批：更换 R 的确认、自检通过后的收尾（`fixhost`）、
+  `.Rmd` / `.Rnw` 与旧版 Tavotto 各一句（`bridge`，同码 `fix_r_unsupported`，`next` 原样用报错文字）。R 收尾的回包正文只放给用户的话，
+  给 AI 的下一步在 `after_user`。
 - **`config.json` 跨进程写**：桌面与 MCP 进程共用一份。`config._LOCK` = 线程锁 + `config.lock` 文件锁，所有写路径都经它；
   读不拿文件锁（原子替换）。插件记 R（`rruntime.remember(expected=…)`）是严格写：真拿到文件锁、锁里核对旧值、落盘前
   文件字节没变，否则一个字节不写；桌面不给 `expected`，不支持文件锁的磁盘上照旧记得住。看护 `tests/test_rruntime_concurrency.py`。

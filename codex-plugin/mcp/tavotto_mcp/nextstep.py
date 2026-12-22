@@ -510,10 +510,8 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "native_edit_connection_required": _ask(
         "请在 Tavotto 打开对应的 R 图，在会话卡上点「允许 MCP 编辑」，完成后再重新打开这张图。"
     ),
-    "fix_r_unsupported": _ask(
-        "这个脚本暂时不能在这里做 AI 修复。请在 Tavotto 中打开该项目，对 .R 脚本点「用 R 运行」"
-        "（.Rmd、.Rnw 请先将绘图代码另存为 .R 文件）。如因 R 环境问题运行失败，可在失败提示中点「让 AI 修复」。"
-    ),
+    # 报错文字已经说清原因与做法（两种情况各一句），问句原样用它，不另写第二份
+    "fix_r_unsupported": lambda ctx: ask_user(str(ctx.extra("error") or "")),
     "no_project": _reopen,
     "reference_not_attached": _reference_attach_step,
     "scene_needs_edit_plan": _scene_to_edit_plan,
