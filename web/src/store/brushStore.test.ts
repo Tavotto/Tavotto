@@ -12,6 +12,7 @@ import type { PanelObject, PanelOverride } from '@/types/document'
 import { setOverride } from './actions'
 import { applyBrushTo, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore } from './brushStore'
 import { useDocumentStore } from './documentStore'
+import { registerGesture } from './gestureCoordinator'
 import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
 import { useRenderStore } from './renderStore'
@@ -168,6 +169,37 @@ describe('点图套用', () => {
     expect([overrides('a').length, overrides('b').length]).toEqual([1, 1])
     expect(past()).toBe(2)
     expect(s().armed).not.toBeNull()
+  })
+
+  it.each([
+    ['取消拖动', true, 1],
+    ['拖动落定', false, 2],
+  ])('等图期间开始拖另一张图：松手后才写，不并进拖动的历史（%s）', async (_n, discard, entries) => {
+    await click('a')
+    const doc = useDocumentStore.getState()
+    doc.beginTxn({ key: 'history.pasteStyle', ns: 'workspace' } as never)
+    doc.txnUpdate((d) => {
+      d.objects.find((o) => o.id === 'b')!.x = 5
+    })
+    await reply()
+    expect(overrides('a')).toEqual([])
+    useDocumentStore.getState().endTxn({ discard })
+    await settle()
+    expect(overrides('a')).toHaveLength(1)
+    expect(past()).toBe(entries)
+  })
+
+  it('等图期间开着连续编辑：先收掉它，套用单独一步撤销', async () => {
+    await click('a')
+    const doc = useDocumentStore.getState()
+    doc.beginTxn({ key: 'history.pasteStyle', ns: 'workspace' } as never)
+    doc.txnUpdate((d) => {
+      d.objects.find((o) => o.id === 'b')!.x = 5
+    })
+    registerGesture(() => useDocumentStore.getState().endTxn())
+    await reply()
+    expect(overrides('a')).toHaveLength(1)
+    expect(past()).toBe(2)
   })
 
   it('没有 Pro：放下，不写', async () => {

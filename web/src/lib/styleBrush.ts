@@ -46,6 +46,29 @@ export const isStyleField = (f: EditableField): boolean => STYLE_PROP.test(f.pro
 const SAME = 0.006
 const NONE = 0xffffffff
 
+/**
+ * 样式刷读写页面值的透镜：pt 走 `pagePtLens`；散点面积 `size`（pt²）不在那张表里，这里按缩放比的
+ * **平方**换算，否则缩过的图上吸取的点套到别的图上面积会差缩放比平方倍。
+ */
+function brushLens(panel: PanelObject) {
+  const lens = pagePtLens(panel)
+  const area = lens.scale ** 2
+  const times = (v: unknown, k: number) => (typeof v === 'number' && area !== 1 ? Number((v * k).toFixed(2)) : v)
+  return {
+    toPage: (prop: string, v: unknown) => (prop === 'size' ? times(v, area) : lens.toPage(prop, v)),
+    toScript: (prop: string, v: unknown) => (prop === 'size' ? times(v, 1 / area) : lens.toScript(prop, v)),
+    field: (f: EditableField): EditableField =>
+      f.prop !== 'size'
+        ? lens.field(f)
+        : {
+            ...f,
+            value: times(f.value, area) as EditableField['value'],
+            ...(f.min != null ? { min: f.min * area } : {}),
+            ...(f.max != null ? { max: f.max * area } : {}),
+          },
+  }
+}
+
 const isPaletteProp = (role: string, prop: string) => PALETTE_PROP[role] === prop
 export const isPalette = (i: Pick<BrushItem, 'role' | 'prop' | 'value'>): i is BrushItem & { value: string[] } =>
   Array.isArray(i.value) && isPaletteProp(i.role, i.prop)
@@ -124,7 +147,7 @@ export const newBrushItemId = (): string => `${Date.now().toString(36)}${(seq++)
 
 /** 从一张图吸取：有修改取修改；一处都没有就取整张图的当前外观。`table` = 这份文档的配色记录 */
 export function extractBrush(panel: PanelObject, m: Manifest, table?: ColorKeyTable): { items: BrushItem[]; from: 'edits' | 'look' } {
-  const lens = pagePtLens(panel)
+  const lens = brushLens(panel)
   const items: BrushItem[] = []
   const seen = new Set<string>()
   const recorded = table?.owned.some((o) => o.panel === panel.id) ? table.scheme : undefined
@@ -222,8 +245,9 @@ function fillFromScheme(kernel: StyleopsKernel, all: readonly BrushItem[], items
     const spare = (paletteById(scheme)?.colors ?? []).filter((c) => !used.has(text(c)))
     const list = mine.find((i) => !i.only && isPalette(i))
     if (list) {
-      // 目标图只有一种颜色时整体换，不拆成几种
-      if (new Set(slots.map((s) => text(s.value))).size < 2) continue
+      // 配色只有一种、目标图也只有一种时整体换，不拆成几种。配色有几种时本来就按格分开写，
+      // 这时也得补齐：否则第一次套完图上才有几种颜色，再套一次又补出新的
+      if ((list.value as string[]).length === 1 && new Set(slots.map((s) => text(s.value))).size < 2) continue
       out = out.map((i) => (i === list ? { ...i, value: [...(list.value as string[]), ...spare] } : i))
       continue
     }
@@ -301,7 +325,7 @@ export function planBrush(kernel: StyleopsKernel, all: readonly BrushItem[], pan
 
 function planOnce(kernel: StyleopsKernel, items: readonly BrushItem[], panel: PanelObject, m: Manifest): BrushPlan | null {
   if (!items.length) return { patches: [], missed: [], byOrder: 0, extra: 0, clash: [] }
-  const lens = pagePtLens(panel)
+  const lens = brushLens(panel)
   const values = new Values()
   const names = new Values()
   const keys: { role: string; prop: string }[] = []
@@ -355,12 +379,12 @@ function planOnce(kernel: StyleopsKernel, items: readonly BrushItem[], panel: Pa
 export function brushCatalogue(figures: readonly { panel: PanelObject; manifest: Manifest }[]): Map<string, EditableField[]> {
   const out = new Map<string, Map<string, EditableField>>()
   for (const { panel, manifest } of figures) {
-    const lens = pagePtLens(panel)
+    const lens = brushLens(panel)
     for (const e of manifest.elements)
       for (const f of e.editable) {
         if (!isStyleField(f) || f.value === null || f.value === undefined) continue
         const fields = out.get(e.role) ?? new Map<string, EditableField>()
-        if (!fields.has(f.prop)) fields.set(f.prop, { ...f, value: lens.toPage(f.prop, f.value) as EditableField['value'] })
+        if (!fields.has(f.prop)) fields.set(f.prop, lens.field(f))
         out.set(e.role, fields)
       }
   }

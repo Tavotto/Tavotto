@@ -7,7 +7,7 @@ import type { Manifest } from '@/lib/api'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { loadStyleops, setStyleopsSource, type StyleopsKernel } from './styleops/kernel'
 import { PALETTES } from './palette/catalog'
-import { extractBrush, planBrush, type BrushItem, type BrushPlan } from './styleBrush'
+import { brushCatalogue, extractBrush, planBrush, type BrushItem, type BrushPlan } from './styleBrush'
 
 let kernel: StyleopsKernel
 beforeAll(async () => {
@@ -103,6 +103,16 @@ describe('planBrush', () => {
     const r = plan([item('line', 'linewidth', 20), item('title', 'fontsize', 8)], lines(['#a00000']))
     expect(r.patches).toEqual([])
     expect(r.missed.map((i) => i.prop)).toEqual(['linewidth', 'fontsize'])
+  })
+
+  it('散点面积按缩放比的平方换算：0.5 的图上吸取、套到原大的图是四分之一面积，套回原图不变', () => {
+    const dots = fig(el('s0', 'scatter', '点', [f('size', 'number', 100, { min: 1, max: 400 })]))
+    const half = panel([{ gid: 's0', prop: 'size', value: 100 }], 0.5)
+    const { items } = extractBrush(half, dots)
+    expect(items.map((i) => i.value)).toEqual([25])
+    expect(plan(items, dots).patches).toMatchObject([{ prop: 'size', value: 25 }])
+    expect(plan(items, dots, half).patches).toEqual([])
+    expect(brushCatalogue([{ panel: half, manifest: dots }]).get('scatter')).toMatchObject([{ value: 25, min: 0.25, max: 100 }])
   })
 
   it('只对某一个的优先于全部；没有同名的按次序并计数；移除的项不套用', () => {
@@ -233,6 +243,14 @@ describe('内置色系补色', () => {
     expect(colorsOf(applied(m, plan(items, m)))).toEqual(okabe.slice(0, 3))
     const same = lines(['#a0a0a0', '#a0a0a0'])
     expect(new Set(colorsOf(applied(same, plan(items, same)))).size).toBe(1)
+  })
+
+  it('目标图几条线同色、配色有两种：一次补齐，再套一次不变', () => {
+    const items = [{ ...item('line', 'color', okabe.slice(0, 2)), scheme: 'okabe-ito' }]
+    const m = lines(['#a0a0a0', '#a0a0a0', '#a0a0a0'])
+    const next = applied(m, plan(items, m))
+    expect(colorsOf(next)).toEqual(okabe.slice(0, 3))
+    expect(plan(items, next).patches).toEqual([])
   })
 
   it('任意目标与散点：补色不合并颜色，再套一次不变', () => {

@@ -4,6 +4,7 @@
  * 套用的次序（等渲染时换文档、删图、撤销、按 Esc、连点几张图）由 `scripts/dev/startup_models/StyleBrush.tla` 逐条验证：
  * - 只写用户点的那张图；换了文档、图没了、按了 Esc 之后一律不写；
  * - 只按那张图此刻的精确元素表算，算与写在同一个同步段里；
+ * - 写之前先收掉开着的连续编辑；拖动还没松手就等它结束，不并进它的事务；
  * - 每次点击最多写一次（一条历史），且一定有结果：写了、没什么可写、没能写。
  */
 import { create } from 'zustand'
@@ -16,6 +17,7 @@ import { loadStyleops } from '@/lib/styleops/kernel'
 import type { FigureDocument, PanelObject } from '@/types/document'
 import { setOverrides } from './actions'
 import { useDocumentStore } from './documentStore'
+import { finishActiveGesture, hasActivePointerGesture, subscribeGestureCoordinator } from './gestureCoordinator'
 import { currentSpec, isNativePanel } from './issueFixActions'
 import { licenseHas, useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
@@ -125,6 +127,28 @@ function untilReadable(id: string, alive: () => boolean): Promise<boolean> {
   })
 }
 
+const dragging = () => hasActivePointerGesture() || useDocumentStore.getState().txn != null
+
+/**
+ * 写文档前收掉开着的连续编辑（web/AGENTS.md「撤销防线」）。拖动不替用户掐断：等它松手——
+ * 事务开着时 `commit` 会并进去，取消拖动连套用一起丢。作废（换文档、Esc）立即返回。
+ */
+async function settleGestures(alive: () => boolean): Promise<void> {
+  if (!alive()) return
+  finishActiveGesture()
+  while (alive() && dragging()) {
+    await new Promise<void>((resolve) => {
+      const check = () => {
+        if (alive() && dragging()) return
+        unsubs.forEach((u) => u())
+        resolve()
+      }
+      const unsubs = [subscribeGestureCoordinator(check), useDocumentStore.subscribe(check), useBrushStore.subscribe(check)]
+    })
+    if (alive()) finishActiveGesture()
+  }
+}
+
 /**
  * 这张图此刻的样子与它的精确元素表；读不到、换了文档、按了 Esc = null。
  * 出图后同步器会在下一轮写回原生图幅（pt 换算随之变），所以要隔一轮没再变才算数。
@@ -133,6 +157,7 @@ async function readFigure(id: string, alive: () => boolean): Promise<{ panel: Pa
   while (await untilReadable(id, alive)) {
     const before = panelOf(id)
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    await settleGestures(alive)
     if (!alive()) return null
     const panel = panelOf(id)
     const manifest = panel && exactPanelManifest(useRenderStore.getState(), panel)
@@ -167,6 +192,7 @@ async function fitAfter(panelId: string, before: Manifest, alive: () => boolean)
   if (!sent.script || isNativePanel(sent)) return { moved: false, cut: cut.length }
   const spec = currentSpec()
   const res = await engineSpecfix(sent.fileId, sent.overrides, pagePtLens(sent).scale, spec, cut.map((gid) => ({ rule: CUT_RULE, gid }))).catch(() => null)
+  await settleGestures(alive)
   const now = panelOf(panelId)
   // 只比送去算的那几样：等结果时系统会写回出图快照等派生字段，那不是用户改了图
   const same = alive() && !!now && fitInput(now) === fitInput(sent)
