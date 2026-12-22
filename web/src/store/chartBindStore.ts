@@ -128,7 +128,11 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     }
   }
   const columns = chart.model.dataset.columns
-  const names = Object.keys(columns)
+  const calculated = new Set<string>()
+  for (const { row_groups: groups, x } of chart.model.series) {
+    if (groups?.profile_columns && x) calculated.add(x)
+  }
+  const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
     ? `"${String(v).replaceAll('"', '""')}"` : String(v)
   form.datasetText = [names, ...Array.from(
@@ -363,8 +367,8 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         const originalForm = s.draftChart ? formFor(s.draftChart) : null
         const dataOnly = s.draftChart && originalForm &&
           JSON.stringify({ ...f, datasetText: originalForm.datasetText, depthHeaders: originalForm.depthHeaders, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
-          && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.row_tick_labels) ||
-            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows) || f.datasetText === originalForm.datasetText ||
+          && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.category_column || ax.row_tick_labels) ||
+            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.row_groups) || f.datasetText === originalForm.datasetText ||
             Object.values(s.draftChart.model.dataset.columns).every(col => col.every(v => typeof v === 'number')))
         let bound = s.draftChart
         if (bound && JSON.stringify(f.arrowheadFills) !== JSON.stringify(originalForm?.arrowheadFills)) {

@@ -24,6 +24,36 @@ class _StrokeTransform(Transform):
         return self._stroke(path)
 
 
+def profile_coordinates(host, positions, owners):
+    """Convert each measurement to the host's data space using its own live ordinate."""
+
+    class ProfileCoordinates(Transform):
+        input_dims = output_dims = 2
+
+        def __init__(self, inverse=False):
+            super().__init__()
+            self.inverse = inverse
+            self.set_children(
+                host.transData, *(owner.transData for owner in owners if owner is not host)
+            )
+
+        def transform_non_affine(self, xy):
+            result = xy.astype(float, copy=True)
+            for position, owner in zip(positions, owners, strict=True):
+                if owner is host:
+                    continue
+                selected = xy[:, 0] == position
+                source, dest = (host, owner) if self.inverse else (owner, host)
+                page = source.transData.transform(xy[selected])
+                result[selected, 1] = dest.transData.inverted().transform(page)[:, 1]
+            return result
+
+        def inverted(self):
+            return ProfileCoordinates(not self.inverse)
+
+    return ProfileCoordinates()
+
+
 def event_strokes(axis, length=None, *, baseline=None):
     """Draw one independent data-space stroke per observation, retaining its source XY."""
 
@@ -211,6 +241,66 @@ def apply_marker_geometry(line, markers, *, column_top=False, keep_pen=False):
     set_group_shape(line, marker, native_stroke=pen)
     if pen and not keep_pen:
         line.set_markeredgewidth(line.get_markersize() * marker.get("stroke_width", 0))
+
+
+def set_group_marker(line, marker, size):
+    set_group_shape(line, marker)
+    line.set_markersize(size)
+    line.set_markeredgewidth(0)
+
+
+def group_symbol(line, marker, size, gap):
+    set_group_marker(line, marker, size)
+    trim_marker_gaps(line, gap)
+
+
+def trim_marker_gaps(line, gap):
+    """Trim each joining chord in page units around its marker."""
+
+    def trim(path):
+        points = path.vertices
+        chords = np.diff(points, axis=0)
+        lengths = np.hypot(*chords.T)
+        radius = gap * line.get_markersize() * line.figure.dpi / 72
+        keep = lengths > 2 * radius
+        ends = chords[keep] * (radius / lengths[keep])[:, None]
+        trimmed = np.empty((2 * len(ends), 2))
+        trimmed[::2] = points[:-1][keep] + ends
+        trimmed[1::2] = points[1:][keep] - ends
+        return Path(trimmed, np.tile([Path.MOVETO, Path.LINETO], len(ends)))
+
+    line.set_transform(line.get_transform() + _StrokeTransform(trim))
+
+
+def marker_legend_handler(gap, *, center_in_box=False):
+    """Draw one symbol at the centre of two independent sample strokes."""
+    from matplotlib.legend_handler import HandlerLine2D
+
+    class MarkerSample(HandlerLine2D):
+        def create_artists(
+            self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
+        ):
+            result = super().create_artists(
+                legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
+            )
+            sample = result[0]
+            left = -xdescent
+            middle = left + width / 2
+            right = left + width
+            y = height / 2 - ydescent if center_in_box else sample.get_ydata()[0]
+            if gap is None or (radius := sample.get_markersize() * gap) >= width / 2:
+                sample.set_data([middle], [y])
+                sample.set_markevery([0])
+            else:
+                nan = float("nan")
+                sample.set_data(
+                    [left, middle - radius, nan, middle, nan, middle + radius, right],
+                    [y, y, nan, y, nan, y, y],
+                )
+                sample.set_markevery([3])
+            return result
+
+    return MarkerSample(numpoints=1)
 
 
 def apply_grid_strokes(grids):
