@@ -350,6 +350,52 @@ _WEIGHT, _restore_weight = _tick_font_handlers(Text.get_fontweight, Text.set_fon
 _STYLE, _restore_style = _tick_font_handlers(Text.get_fontstyle, Text.set_fontstyle)
 
 
+def _tick_mark_handlers(level: str):
+    """刻度线颜色。撤销要的不是界面上那一个颜色，而是整档原样：脚本可能逐条、两侧
+    各上各的色，之后新建的刻度还要照轴上的 `_major/_minor_tick_kw` 种初值。用那个
+    标量 `tick_params(color=...)` 回灌会把整档刷成一色，热态 ≠ 全量重放。"""
+
+    def state(ts):
+        axis = _tick_axis(ts)
+        if level == "major":
+            return axis.majorTicks, axis._major_tick_kw  # noqa: SLF001
+        return axis.minorTicks, axis._minor_tick_kw  # noqa: SLF001
+
+    def snapshot(ts):
+        ticks, kw = state(ts)
+        lines = tuple(
+            tuple(
+                (ln.get_color(), ln._markeredgecolor)  # noqa: SLF001 — 保住 "auto"
+                for ln in (t.tick1line, t.tick2line)
+            )
+            for t in ticks
+        )
+        return "color" in kw, kw.get("color"), lines
+
+    def apply(ts, value):
+        ts.tick_params(which=level, color=value)
+
+    def restore(ts, original):
+        had_kw, kw_color, saved = original
+        ticks, kw = state(ts)
+        if had_kw:
+            kw["color"] = kw_color
+        else:
+            kw.pop("color", None)
+        for index, tick in enumerate(ticks):
+            # 快照之后才分配的刻度照 matplotlib 的规矩从第一条抄
+            colors = saved[index] if index < len(saved) else saved[0]
+            for line, (color, edge) in zip((tick.tick1line, tick.tick2line), colors):
+                line.set_color(color)
+                line.set_markeredgecolor(edge)
+
+    return (snapshot, apply), restore
+
+
+_MARK_COLOR, _restore_mark_color = _tick_mark_handlers("major")
+_MINOR_MARK_COLOR, _restore_minor_mark_color = _tick_mark_handlers("minor")
+
+
 def _tick0(ts: "TickSet"):
     if ts.projected_labels:
         # Projected guides draw the template even when no label is in view.
@@ -1195,14 +1241,8 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
         lambda a: _minor_tick_prop(a, "width", "width", 0.6),
         lambda a, v: a.tick_params(which="minor", width=float(v)),
     ),
-    ("ticks", "mark_color"): (
-        lambda a: tick_mark_color(a, "major"),
-        lambda a, v: a.tick_params(which="major", color=v),
-    ),
-    ("ticks", "minor_mark_color"): (
-        lambda a: tick_mark_color(a, "minor"),
-        lambda a, v: a.tick_params(which="minor", color=v),
-    ),
+    ("ticks", "mark_color"): _MARK_COLOR,
+    ("ticks", "minor_mark_color"): _MINOR_MARK_COLOR,
     # ---- ticks: 刻度定位模型（Locator / Formatter）----
     ("ticks", "major_mode"): _mk_tick_model_handler("major_mode", str),
     ("ticks", "major_step"): _mk_tick_model_handler("major_step", float),
@@ -1218,6 +1258,8 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
 RESTORE: dict[tuple[str, str], object] = {
     ("ticks", "weight"): _restore_weight,
     ("ticks", "style"): _restore_style,
+    ("ticks", "mark_color"): _restore_mark_color,
+    ("ticks", "minor_mark_color"): _restore_minor_mark_color,
     ("ticklabel", "text"): _restore_ticklabel_text,
     **{("ticks", _p): _mk_tick_model_restore(_p) for _p in _TICK_MODEL_PROPS},
 }

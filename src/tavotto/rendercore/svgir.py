@@ -795,8 +795,16 @@ class _Translator:
             parent = self.parents.get(parent)
         inherited, _ = self._clip_context(reversed(ancestors))
         style = self._style(stops_node, inherited)
-        if style.get("color-interpolation", "sRGB") not in ("auto", "sRGB"):
-            raise SVGIRError("svgir_gradient", "unsupported gradient colour interpolation")
+        # The property belongs to the gradient the shape paints with; a template only
+        # lends stops. Either one asking for another colour space is refused.
+        ancestors, parent = [], self.parents.get(gradient)
+        while parent is not None:
+            ancestors.append(parent)
+            parent = self.parents.get(parent)
+        own, _ = self._clip_context(reversed(ancestors))
+        for requested in (self._style(gradient, own), style):
+            if requested.get("color-interpolation", "sRGB") not in ("auto", "sRGB"):
+                raise SVGIRError("svgir_gradient", "unsupported gradient colour interpolation")
         opacity = min(1, max(0, _length(st.get("fill-opacity", "1"), percent=1)))
         stops = []
         for node in stops_node:
