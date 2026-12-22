@@ -1067,7 +1067,7 @@
       "linewidth": "Linienstärke"
     },
     "canvasFollows": "Diese Zeichenfläche folgt",
-    "canvasUnbound": "Diese Zeichenfläche folgt keinem Stil",
+    "canvasUnbound": "Kein Stil übernommen",
     "modeLabel": "Geltungsbereich des Stils",
     "modeCanvas": "Zeichenfläche",
     "modeFigure": "Abbildung",
@@ -2124,7 +2124,8 @@
         "network": "Der KI-Dienst ist nicht erreichbar. Versuchen Sie es später erneut.",
         "refused": "Der KI-Dienst hat diese Anfrage abgelehnt",
         "other": "Die KI konnte das Problem diesmal nicht beheben"
-      }
+      },
+      "otherPage": "Diese Reparatur wurde in einem anderen Browser gestartet. Bestätigen Sie sie dort, oder brechen Sie sie ab und starten Sie neu."
     },
     "inputs": {
       "title": "Erfasste Eingaben",
@@ -2419,8 +2420,7 @@
     "scheme": "Farbschema",
     "search": "Farbschemata durchsuchen",
     "noMatch": "Kein passendes Farbschema",
-    "notChosen": "Noch kein Farbschema",
-    "intro": "Wählen Sie ein Farbschema aus, damit gleichnamige Gruppen in allen Abbildungen dieselbe Farbe erhalten. Bei einem späteren Wechsel des Schemas behält jede Gruppe ihren Platz.",
+    "original": "Originalfarben",
     "groupFits": "Passend für diese Zeichenfläche",
     "groupMore": "Weitere",
     "styleBadge": "Stil",

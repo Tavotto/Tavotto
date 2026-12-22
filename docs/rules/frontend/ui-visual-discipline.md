@@ -64,6 +64,9 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**助手与历史的操作（2026-12-22 用户批准）**：回车发送、Shift+回车换行，输入法组字中的回车不发送；输入框有未发送内容时点画布元素不跳「属性」。历史行删除在原行确认：只把右侧图标换成「取消　删除」（`data-ai-history-confirm`），
+状态与时间不动、行高不变，焦点落「取消」；不许换掉整行、不许放比行高大的按钮。看护：`assistantDraft.test.tsx`、`historyDeleteConfirm.test.tsx`、`uiStore.test.ts`。
+
 **改完只留三样（2026-12-22 用户）**：改成功（含已回滚）的一轮 = 一句结论 + 改动卡 + 一行状态（`data-ai-finished`）。结论取最后一条回答的第一段（`splitConclusion`：标题略过、冒号引子连下一段、
 有代码围栏不拆），其余文字、中间的话、思考与动作、执行记录都收进那一行，点开可看；执行器名在悬停里。只回答没改 / 失败 / 运行中不折。模型一侧同时由 `ai_prompt_pack.V2` 与内置 `SYSTEM_PROMPT` 要求收尾一句话——
 界面这层不指望模型听话。看护：`assistantTranscript.test.tsx`「改完只留三样」。

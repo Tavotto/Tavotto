@@ -195,6 +195,7 @@ OPTIONAL_ENGINE_MODULES = (
     "nativeedit",
     "nativefallback",
     "pkgentry",
+    "projectjournal",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -10348,6 +10349,97 @@ def versions(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
     except vh.VersionHostError as exc:
         raise _versions_error(exc, project_path, layout, version_id) from exc
+
+
+# ------------------------------- 项目目标期刊（ADR 0248 第 6 期） ---------------------------------
+# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）。
+PROJECT_JOURNAL_MODES = ("status", "set")
+
+
+def project_journal_available() -> bool:
+    """`tavotto_project_journal` 出现在 tools/list 的条件：引擎带 `projectjournal`、期刊库开着、排版读写能力齐全。"""
+    mod = _optional_engine("projectjournal")
+    return (
+        layout_annotate_available()
+        and journal_catalog_enabled()
+        and mod is not None
+        and all(hasattr(mod, n) for n in ("status", "set_journal"))
+    )
+
+
+def project_journal(
+    *,
+    mode: object,
+    project_path: object,
+    layout: object,
+    journal_id: object = None,
+    canvas_id: object = None,
+    base_revision: object = None,
+) -> dict:
+    """`tavotto_project_journal`：`mode = status`（只读）| `set`（把目标期刊写进排版画布，回 `undo_token`）。"""
+    if not project_journal_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里设置项目的目标期刊；升级 Tavotto 后新开会话再试。",
+            code="project_journal_unavailable",
+        )
+    pj = _optional_engine("projectjournal")
+    la = require_layout_annotate()
+    if mode not in PROJECT_JOURNAL_MODES:
+        raise BridgeError(
+            f"mode 只能是 {' / '.join(PROJECT_JOURNAL_MODES)}。", code="bad_arguments"
+        )
+    for key, val in (("project_path", project_path), ("layout", layout)):
+        if not isinstance(val, str) or not val.strip():
+            raise BridgeError(f"需要 {key}。", code="bad_arguments")
+    for key, val in (("canvas_id", canvas_id), ("base_revision", base_revision)):
+        if val is not None and not isinstance(val, str):
+            raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if mode == "set" and (not isinstance(journal_id, str) or not journal_id.strip()):
+        raise BridgeError("set 需要 journal_id（期刊 id、全名或缩写）。", code="bad_arguments")
+    project, _registry = _layout_project(project_path)
+    try:
+        if mode == "status":
+            return pj.status(project, layout, canvas_id=canvas_id)
+        catalog = None
+        remote = _journal_remote()
+        if remote is not None:
+            res = remote.agent_resolve(journal_id)
+            err = _journal_error(res)
+            if err is not None:
+                raise err
+            catalog = res.get("catalog")
+        out = pj.set_journal(
+            project,
+            layout,
+            journal_id,
+            _journal_agent_module().load_catalog(catalog),
+            canvas_id=canvas_id,
+            base_revision=base_revision,
+        )
+    except la.LayoutError as exc:
+        extra: dict = {}
+        if exc.code == "layout_changed":
+            from . import nextstep
+
+            extra["next"] = nextstep.tool_step(
+                "tavotto_project_journal",
+                {"mode": "status", "project_path": project_path, "layout": layout},
+                "排版在这期间被改过：先重新看现状，再决定要不要写。",
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except engine_profiles.ProfileError as exc:  # JournalCatalogError 是它的子类
+        raise BridgeError(str(exc), code=getattr(exc, "code", "unknown_profile")) from exc
+    if out.get("written"):
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+    return out
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------

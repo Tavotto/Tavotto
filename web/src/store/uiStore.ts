@@ -604,6 +604,9 @@ interface UiState extends Persisted {
    * 这段时间里新图被选中不触发「回到属性页」，用户接着在对话里说改图的话。`ms` = 从现在起多久；0 = 立刻结束。只在此刻停在助手页时生效
    */
   holdAssistant: (ms: number) => void
+  /** 助手输入框里有没有还没发出的话（只在内存里，助手面板写、卸载即清）：有的话选中对象不把它切走 */
+  assistantDraft: boolean
+  setAssistantDraft: (on: boolean) => void
   /** 选择清空：未钉住的属性栏不再占位 */
   autoHideProperties: () => void
   setCanvasPref: (patch: Partial<Persisted>) => void
@@ -859,15 +862,19 @@ export const useUiStore = create<UiState>((set, get) => ({
     prefOpen.right = get().rightOpen
     persist(get())
   },
+  assistantDraft: false,
+  setAssistantDraft: (assistantDraft) => set({ assistantDraft }),
   holdAssistant: (ms) => {
     assistantHoldUntil = ms > 0 ? performance.now() + ms : 0
   },
   autoShowProperties: (opts) => {
     const s = get()
     if (s.rightOpen && s.rightTab === 'assistant' && performance.now() < assistantHoldUntil) return
-    // 正在看时间线：换选只换选区，不切走页签（2026-12-22 用户：在几张图之间切换时总被带回属性页）。
-    // 时间线是整份排版的东西，不随选中对象变；右栏收着时照旧开属性页
-    const rightTab: RightTab = s.rightOpen && s.rightTab === 'timeline' ? 'timeline' : 'properties'
+    // 两种情形选中对象不切走页签，其余一律回属性页（右栏收着时也照旧开属性页）：
+    // - 正在看时间线：它是整份排版的东西，不随选中对象变（2026-12-22 用户：在几张图之间切换时总被带回属性页）；
+    // - 助手输入框里有没发出的话：去点图多半是为了看清要改哪个。抽屉让位照旧
+    const stay = s.rightOpen && (s.rightTab === 'timeline' || (s.rightTab === 'assistant' && s.assistantDraft))
+    const rightTab: RightTab = stay ? s.rightTab : 'properties'
     // 指针还在素材抽屉里（正从里面连着加图 / 拖图）：抽屉不收。互斥断点上开右栏本身就会收左栏，
     // 所以那里整个推迟；宽屏只是不让位。指针离开抽屉后调用方再不带 holdAssets 调一次
     if (opts?.holdAssets && s.leftOpen && s.leftTab === 'assets') {
@@ -877,7 +884,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       persist(get())
       return
     }
-    // 除时间线外，选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
+    // 除上面两种情形外，选中对象时一律回到属性页：属性属于「当前选中的对象」，助手属于独立
     // 工作流——用户点了一个对象却对着助手页，是上下文错位（重构前的
     // 「停在助手时不抢」正是这么表现的）。助手会话状态在 aiStore 里，
     // 切走不丢，运行中在助手入口上有状态点。

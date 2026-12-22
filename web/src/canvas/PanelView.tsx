@@ -506,6 +506,8 @@ function PanelContent({ obj, owner }: { obj: PanelObject; owner: PreviewOwner })
         className={cn('absolute overflow-hidden', !editing && (showSvg || !!src) && 'pointer-events-none')}
         // 只收起旧图，角标必须留在外面：尺寸渲染失败也要能看见错误。
         style={figureFramePending ? { ...contentStyle, opacity: 0, pointerEvents: 'none' } : contentStyle}
+        // 给 e2e 等就绪：要换引擎位图而当前这版还没到（屏上暂挂 SVG / 上一张）。到达那一刻几何权威会短暂缺席
+        data-engine-bitmap={useEnginePng ? (enginePng && pngIsCurrent ? 'current' : 'pending') : undefined}
       >
         {showSvg ? (
           <div

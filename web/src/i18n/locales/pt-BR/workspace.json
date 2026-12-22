@@ -1113,7 +1113,7 @@
       "linewidth": "espessura da linha"
     },
     "canvasFollows": "Esta prancheta segue",
-    "canvasUnbound": "Esta prancheta não segue nenhum estilo",
+    "canvasUnbound": "Nenhum estilo seguido",
     "modeLabel": "Escopo do estilo",
     "modeCanvas": "Prancheta",
     "modeFigure": "Figura",
@@ -2217,7 +2217,8 @@
         "network": "Não é possível acessar o serviço de IA. Tente novamente mais tarde",
         "refused": "O serviço de IA recusou esta solicitação",
         "other": "A IA não conseguiu corrigir desta vez"
-      }
+      },
+      "otherPage": "Este reparo foi iniciado em outro navegador. Confirme lá ou cancele e comece de novo."
     },
     "inputs": {
       "title": "Entradas capturadas",
@@ -2519,8 +2520,7 @@
     "scheme": "Esquema",
     "search": "Buscar esquemas",
     "noMatch": "Nenhum esquema correspondente",
-    "notChosen": "Nenhum esquema escolhido",
-    "intro": "Escolha um esquema e os grupos com o mesmo nome receberão a mesma cor em todas as figuras. Se você trocar de esquema depois, cada grupo mantém a sua posição na paleta.",
+    "original": "Cores originais",
     "groupFits": "Adequados a esta prancheta",
     "groupMore": "Mais",
     "styleBadge": "Estilo",
