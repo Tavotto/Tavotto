@@ -105,7 +105,7 @@ class ToolSpec:
     pair: str = ""  # 另一条路线上同一能力的 key
     note: str = ""
     #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
-    #: 目前没有条目：第 13 期补齐其余组时才有（隐私句定稿后）。
+    #: 第 13 期逐组补齐。
     on_demand: bool = False
 
 
@@ -154,8 +154,22 @@ _HOST: tuple[ToolSpec, ...] = (
     # 期刊
     _h("fix_to_journal", "journal", "tavotto", "_fix_to_journal_tool", "fix_to_journal"),
     _h("make_journal_ready", "journal", "tavotto", "_make_journal_ready_tool", "fix_to_journal"),
-    _h("list_journals", "journal", "observe", "_add_journal_catalog_tools", "journals"),
-    _h("get_journal_facts", "journal", "observe", "_add_journal_catalog_tools", "journals"),
+    _h(
+        "list_journals",
+        "journal",
+        "observe",
+        "_add_journal_catalog_tools",
+        "journals",
+        pair=f"{BUILTIN}:figure_edit:list_journals",
+    ),
+    _h(
+        "get_journal_facts",
+        "journal",
+        "observe",
+        "_add_journal_catalog_tools",
+        "journals",
+        pair=f"{BUILTIN}:figure_edit:get_journal_facts",
+    ),
     _h(
         "report_journal_issue", "journal", "outward", "_report_journal_issue_tool", "journal_report"
     ),
@@ -260,6 +274,7 @@ def _b(
     gate: str = "",
     pair: str = "",
     note: str = "",
+    on_demand: bool = False,
 ) -> ToolSpec:
     return ToolSpec(
         key=f"{BUILTIN}:{task}:{name}",
@@ -273,6 +288,7 @@ def _b(
         impl=impl,
         pair=pair,
         note=note,
+        on_demand=on_demand,
     )
 
 
@@ -280,6 +296,7 @@ _FE = f"{_RUNNER}/tools.py::FigureEditToolset.tools"
 _CV = f"{_RUNNER}/tools.py::ConvertToEditableToolset.tools"
 _DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
 _PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
+_JN = "src/tavotto/engine/agenttools/journaltools.py"
 
 _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     # figure_edit（6）
@@ -296,6 +313,27 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     _b("figure_edit", "edit_file", "figure", "tavotto", _FE),
     _b("figure_edit", "write_file", "figure", "tavotto", _FE),
     _b("figure_edit", "check", "figure", "run", _FE),
+    # figure_edit 按需取（第 13 期；`more_tools` 加载，不在默认组里）
+    _b(
+        "figure_edit",
+        "list_journals",
+        "journal",
+        "observe",
+        _JN,
+        "journals",
+        pair=f"{HOST}:{HOST_PREFIX}list_journals",
+        on_demand=True,
+    ),
+    _b(
+        "figure_edit",
+        "get_journal_facts",
+        "journal",
+        "observe",
+        _JN,
+        "journals",
+        pair=f"{HOST}:{HOST_PREFIX}get_journal_facts",
+        on_demand=True,
+    ),
     # convert_to_editable（8）
     _b("convert_to_editable", "read_image", "convert", "observe", _CV),
     _b("convert_to_editable", "read_file", "convert", "observe", _CV),
@@ -489,7 +527,11 @@ _NATIVE_FIGURE_EDIT = "宿主 Agent 自带读写项目文件与跑脚本的能�
 _NATIVE_CONVERT = "转换循环的候选文件原语：宿主 Agent 自带读写文件；任务级入口由第 3 期 tavotto_convert（start / status / adopt / discard）提供。"
 _NATIVE_PREPARE = "整理数据循环的原语：宿主 Agent 自带读写文件与跑脚本；任务级入口由第 7 期 tavotto_data_prepare 提供。"
 LOOP_NATIVE: dict[str, str] = {
-    **{s.key: _NATIVE_FIGURE_EDIT for s in _BUILTIN_RUNNER if s.task == "figure_edit"},
+    **{
+        s.key: _NATIVE_FIGURE_EDIT
+        for s in _BUILTIN_RUNNER
+        if s.task == "figure_edit" and not s.on_demand
+    },
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
     **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",

@@ -175,6 +175,10 @@ exectrace.register_vocabulary(
     "tool", [s.wire_name for s in agenttools_catalog.CATALOG if s.on_demand]
 )
 exectrace.register_vocabulary("tool_group", sorted(agenttools_catalog.GROUPS))
+# 按需取的工具不在执行器的默认清单里，名字从目录取（`tool_requested` 事件的 `tool` 属性）
+exectrace.register_vocabulary(
+    "tool", sorted(s.name for s in agenttools_catalog.CATALOG if s.on_demand)
+)
 exectrace.register_vocabulary("refresh", ("pending", "ok", "failed", "skipped", "not_wired"))
 exectrace.register_vocabulary("cli_event", ai_agents.CLI_EVENT_TYPES)
 exectrace.register_vocabulary("cli_item", ai_agents.CLI_ITEM_TYPES)

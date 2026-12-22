@@ -53,7 +53,10 @@ order: 345
 
 - **目录是唯一清单**：`ToolSpec.on_demand=True` 的内置条目 = 不在任务默认工具组里、模型经 `more_tools` 才取得到。
   引擎侧实现在 `agenttools/ondemand.py` 的 `register(OnDemandTool)`（key 必须是目录里 `on_demand` 的内置 key），每个可取的组还要在 `GROUP_BLURBS` 有一句话（≤160 字符）。
-  **今天目录里没有 `on_demand` 条目**：通道是搭好的、组随第 13 期登记；没有可取的组 → 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。
+  组随第 13 期逐个登记，实现放 `agenttools/<组>tools.py`、由 `ondemand.py` 末尾 import；`OnDemandTool.available` 是功能开关。
+  已登记：`journal`（`figure_edit`：`list_journals`、`get_journal_facts`，`journaltools.py`，直接调期刊引擎服务）。
+  没有可取的组（其它任务、或开关关着）→ 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。
+  按需取工具的名字由 `ai_bridge` 从目录登记进追踪的 `tool` 词表（不进 `TOOL_NAMES`，那份只对执行器里的 `Tool("…")`）。
 - **协议**（与 `check_request` 同一条管子、同一个「发一行、阻塞等一行」的节奏）：父进程在 stdin 第一行 `{"prompt":…, "more_tools": {组: 一句话}}` 给组表（没有就不带这个字段）；
   runner stdout `{"type":"tool_request","id","name","mode","args"}`，stdin 回 `{"type":"tool_reply","id","ok","content","code?","tools?"}`。
   `more_tools mode=list` 在 runner 本地答（组表已在手）；`mode=load` 发请求，回包带该组的工具定义，runner 把形状合规的定义变成代理工具，**下一轮起**进模型的清单（`loop._run` 每轮开头 `drain()`）；

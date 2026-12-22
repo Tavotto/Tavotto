@@ -7,7 +7,7 @@
 * 「加载不降低确认要求」量的是**引擎侧 `run` 被调用的次数**（不是回包里写了什么）；
 * 「下一轮起可用」量的是**第几次模型请求的 tools 里出现了它**。
 
-目录里今天没有 `on_demand` 条目（第 13 期才登记）：这里用 monkeypatch 注入假的目录条目与实现，
+通道判据用 monkeypatch 注入假的目录条目与实现（与真实条目隔离）；第 13 期登记的真实组在文件末尾另测。
 通道本身用真子进程（`--wire demo`）从头走一遍。
 """
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import exectrace
+from tavotto.engine import exectrace, journalfacts_remote, journalremote, journals
 from tavotto.engine.agent_runner import loop, ondemand as runner_od, tools
 from tavotto.engine.agent_runner.wires import Turn, Usage
 from tavotto.engine.agenttools import catalog as C, ondemand as od
@@ -79,7 +79,8 @@ def engine(monkeypatch):
     outward = [_spec("send_note", "review", "outward")]
     other_task = [_spec("peek_other", "layout", "observe", task="convert_to_editable")]
     extra = (*journal, *outward, *other_task)
-    monkeypatch.setattr(C, "CATALOG", (*C.CATALOG, *extra))
+    real = tuple(s for s in C.CATALOG if not s.on_demand)
+    monkeypatch.setattr(C, "CATALOG", (*real, *extra))
     monkeypatch.setattr(C, "BY_KEY", {**C.BY_KEY, **{s.key: s for s in extra}})
     monkeypatch.setattr(od, "_REGISTRY", {})
     monkeypatch.setattr(
@@ -261,19 +262,17 @@ class TestLoop:
         assert res.ok
         assert model.seen[2].count("peek_journal") == 1
 
-    def test_without_groups_the_default_tool_text_is_byte_identical(self, tmp_path):
-        """判据：第一次请求的 tools 序列化字节数——没有可取的组（今天的生产状态）与没有这个功能时逐字节相同。"""
+    def test_without_groups_the_default_tool_text_is_byte_identical(self, tmp_path, monkeypatch):
+        """判据：第一次请求的 tools 序列化字节数。组都被开关关掉时（真实条目），与没有按需取时逐字节相同。"""
+        monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)
         (tmp_path / "fig.py").write_text(SCRIPT, encoding="utf-8")
-        base = Scripted([[]])
         env = tools.RunEnvelope(
             task_type="figure_edit", cwd=tmp_path, target="fig.py", instruction="x"
         )
+        base = Scripted([[]])
         loop.run(base, tools.TOOLSETS["figure_edit"], env, lambda e: None)
         assert "more_tools" not in base.seen[0]
-        assert od.blurbs_for("figure_edit") == {}, (
-            "目录里今天没有可按需取的组：runner 不会被告知任何组"
-        )
-        assert base.sizes[0] > 0
+        assert od.blurbs_for("figure_edit") == {}, "开关关着：runner 不会被告知任何组"
 
     def test_default_set_grows_by_one_fixed_meta_tool_whatever_the_groups_weigh(
         self, engine, tmp_path, monkeypatch
@@ -483,3 +482,83 @@ def test_on_demand_tools_never_collide_with_default_tool_names_of_their_task():
         default = {s.name for s in C.specs(BUILTIN, task) if not s.on_demand}
         for s in C.on_demand_specs(task):
             assert s.name not in default and s.name != od.META_TOOL, s.key
+
+
+# ================================================================ 第 13 期登记的真实组
+class TestJournalGroup:
+    """真实目录条目 + 真实实现；只把引擎的网络入口换掉。"""
+
+    def _load(self):
+        s = od.Session("figure_edit")
+        reply, _ = od.handle(s, _req("more_tools", "load", {"group": "journal"}))
+        assert reply["ok"], reply
+        return s, reply
+
+    def test_trace_vocabulary_knows_the_on_demand_names(self):
+        from tavotto.engine import ai_bridge  # noqa: F401 —— 登记发生在这里
+
+        names = {s.name for s in C.CATALOG if s.on_demand}
+        assert names and names <= exectrace.vocabulary("tool")
+
+    def test_only_figure_edit_gets_the_group_and_only_when_loaded(self, tmp_path):
+        assert list(od.blurbs_for("figure_edit")) == ["journal"]
+        assert od.blurbs_for("convert_to_editable") == {}
+        (tmp_path / "fig.py").write_text(SCRIPT, encoding="utf-8")
+        env = tools.RunEnvelope(
+            task_type="figure_edit", cwd=tmp_path, target="fig.py", instruction="x"
+        )
+        base = Scripted([[]])
+        loop.run(base, tools.TOOLSETS["figure_edit"], env, lambda e: None)
+        client, _ = _client()
+        model = Scripted([[("more_tools", {"mode": "load", "group": "journal"})], []])
+        _run(model, tmp_path, client)
+        assert model.seen[0] == [*base.seen[0], "more_tools"], "没加载时只多一个元工具"
+        assert model.seen[1] == [*model.seen[0], "list_journals", "get_journal_facts"]
+
+    def test_list_reads_the_engine_catalog(self, monkeypatch):
+        monkeypatch.setattr(journalremote, "agent_catalog", lambda **kw: None)
+        s, _ = self._load()
+        reply, _ = od.handle(s, _req("list_journals", "call", {}, "r2"))
+        assert reply["ok"] and "truncated" not in reply
+        out = json.loads(reply["content"])
+        assert out == journals.search_journals(None, None)
+
+    def test_a_huge_list_is_cut_by_entries_not_by_characters(self, monkeypatch):
+        monkeypatch.setattr(journalremote, "agent_catalog", lambda **kw: None)
+        big = [{"id": f"j{i}", "label": "x" * 200} for i in range(1000)]
+        monkeypatch.setattr(
+            journals, "search_journals", lambda q, c: {"catalog_rev": 1, "journals": list(big)}
+        )
+        s, _ = self._load()
+        reply, _ = od.handle(s, _req("list_journals", "call", {}, "r2"))
+        out = json.loads(reply["content"])
+        assert out["total"] == 1000 and 0 < len(out["journals"]) < 1000
+        assert "truncated" not in reply
+
+    def test_facts_go_to_the_engine_with_a_size_predicate(self, monkeypatch):
+        seen = {}
+
+        def fake(jid, **kw):
+            seen.update(jid=jid, **kw)
+            return {"catalog_rev": 3, "facts": []}
+
+        monkeypatch.setattr(journalfacts_remote, "get_facts", fake)
+        s, _ = self._load()
+        args = {"journal_id": "nature", "offset": 2, "limit": 5, "expected_catalog_rev": 3}
+        reply, _ = od.handle(s, _req("get_journal_facts", "call", args, "r2"))
+        assert reply["ok"], reply
+        fits = seen.pop("response_fits")
+        assert seen == {"jid": "nature", "offset": 2, "limit": 5, "expected_catalog_rev": 3}
+        assert fits({"a": "x"}) and not fits({"a": "x" * od.MAX_CONTENT_CHARS})
+
+    def test_facts_errors_keep_the_engine_code_and_need_exactly_one_selector(self, monkeypatch):
+        def offline(*a, **kw):
+            raise journalfacts_remote.FactsError("offline")
+
+        monkeypatch.setattr(journalfacts_remote, "search", offline)
+        s, _ = self._load()
+        reply, _ = od.handle(s, _req("get_journal_facts", "call", {"query": "x"}, "r2"))
+        assert not reply["ok"] and reply["code"] == "offline"
+        for bad in ({}, {"query": "x", "journal_id": "y"}):
+            reply, _ = od.handle(s, _req("get_journal_facts", "call", bad, "r3"))
+            assert reply["code"] == "bad_arguments", bad

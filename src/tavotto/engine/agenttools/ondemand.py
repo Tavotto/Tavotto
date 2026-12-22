@@ -11,8 +11,8 @@ runner 发来的名字、组、参数一律当不可信输入，在这里核一�
 **没有「本会话不再问」**——加载一个组只是让模型看得到它的工具说明，不授予任何执行权。没接 `confirm`
 （今天恒如此：确认卡随第 13 期的助手面板落地）= 一律 `confirmation_required`，不执行。
 
-目前目录里没有任何 `on_demand` 条目：本模块是第 2 期搭好的通道，组随第 13 期（隐私句定稿后）逐个登记。
-没有可取的组时 runner 不装 `more_tools`，默认工具说明一个字节都不增加。
+组随第 13 期逐个登记（目录里标 `on_demand`，实现在同包的 `*tools.py`，本模块末尾 import 它们完成登记）。
+任务没有可取的组（或开关关着）时 runner 不装 `more_tools`，默认工具说明一个字节都不增加。
 """
 
 from __future__ import annotations
@@ -40,7 +40,9 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 #: 每个**可按需取的组**给模型的一句话说明（英文，模型可见；不是界面文案）。组随第 13 期登记时在这里加一行；
 #: `tests/test_agent_ondemand.py` 核：目录里每个 on_demand 的组都有一句，且不长。
-GROUP_BLURBS: dict[str, str] = {}
+GROUP_BLURBS: dict[str, str] = {
+    "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
+}
 
 #: 一句话说明的上限（字符）：`more_tools` 的列表要便宜
 MAX_BLURB_CHARS = 160
@@ -57,6 +59,8 @@ class OnDemandTool:
     description: str
     schema: dict
     run: Callable[[dict], tuple[bool, str, str]]
+    #: 功能开关：关着 = 这个工具不在任何组里（组空了整组不列）
+    available: Callable[[], bool] = lambda: True
 
 
 _REGISTRY: dict[str, OnDemandTool] = {}
@@ -74,7 +78,9 @@ def registered() -> dict[str, OnDemandTool]:
 
 
 def _catalog_specs(task: str) -> list[C.ToolSpec]:
-    return [s for s in C.on_demand_specs(task) if s.key in _REGISTRY]
+    return [
+        s for s in C.on_demand_specs(task) if s.key in _REGISTRY and _REGISTRY[s.key].available()
+    ]
 
 
 def groups_for(task: str) -> dict[str, list[C.ToolSpec]]:
@@ -250,3 +256,7 @@ def _more_tools(session: Session, mid: str, mode: str, args: dict, facts: dict) 
             tools=defs,
         )
     return _reply(mid, False, "mode must be list or load.", "bad_arguments")
+
+
+# 各组的实现在 import 时登记（放末尾：它们要用上面的 `OnDemandTool` / `register`）
+from . import journaltools  # noqa: E402,F401

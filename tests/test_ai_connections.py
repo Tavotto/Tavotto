@@ -2558,7 +2558,10 @@ def test_builtin_outward_tool_is_not_run_without_a_confirmation_even_when_loaded
     assert "confirmation_required" in last or "needs the user's confirmation" in last
 
 
-def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain):
+def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain, monkeypatch):
+    from tavotto.engine import journals
+
+    monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)  # 今天唯一的组就关着了
     box = edit_check_chain
     server = box["serve"]([READ_TURN, END_TURN])
     sid, _ = _edit_check_run(box)
