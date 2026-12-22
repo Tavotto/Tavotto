@@ -519,6 +519,7 @@ def _restore_r_runtime_in_session(ctx: FixContext) -> None:
 
     runtime = ctx.r_runtime
     assert runtime is not None
+    runtime.pop("seen", None)  # 设置回到了快照：写前核对的旧值从盘上重新看
     saved = rruntime.remembered(ctx.project_root, script_rel(ctx))
     original = runtime.get("original")
     pair = saved or (original if isinstance(original, dict) else None)

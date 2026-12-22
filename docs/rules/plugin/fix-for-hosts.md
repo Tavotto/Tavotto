@@ -44,4 +44,11 @@ order: 56
   记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的
   `ask_user`。只改指向，判据（码）不动。
 - **遥测**：宿主会话收尾沿用 `ai_fix_session`（provider 取已有闭集值 `other`），不新增枚举；是否要把宿主会话计入该事件由维护者定。
-- **R 源不开 Python 修复会话**：`fixhost.start` 对 `R_SOURCE_SUFFIXES` 回 `fix_r_unsupported`，`next` 指向桌面的「用 R 运行」。
+- **R 源不开 Python 修复会话**（ADR 0248 第 8 期）：`.R` 起 **R 修复会话**（`ctx.r_runtime`，与桌面 `POST /api/ai/fix/r` 同一份
+  `fixhost.r_session_inputs`）；`.Rmd` / `.Rnw` 回 `fix_r_unsupported`。引擎没有 `fixhost.R_REPAIR_SUFFIX` 时桥自己拒（更旧的引擎会把 `.R`
+  当 Python 开）。工具只给 `base.R_HOST_SESSION_TOOLS`：不装包、不清锁、不请用户安装、没有 `propose_fix`。插件不运行脚本，手里没有那次失败的记录，
+  报告写 `no_failure_report`。`run_r_selftest` 起一个 `--vanilla` 探针进程（不跑用户脚本；超时只结束它自己那一组进程），不用确认；
+  `set_r_runtime` 两步确认，只改 Tavotto 设置，回话写明要在桌面重新「用 R 运行」才生效。
+- **`config.json` 跨进程写**：桌面与 MCP 进程共用一份。`config._LOCK` = 线程锁 + `config.lock` 文件锁，所有写路径都经它；
+  `update_project_settings(exclusive=True)`（记住的 R）另外要求真拿到文件锁、落盘前文件字节没变，否则一个字节不写；
+  `rruntime.remember(expected=…)` 在锁里核对旧值。看护 `tests/test_rruntime_concurrency.py`。

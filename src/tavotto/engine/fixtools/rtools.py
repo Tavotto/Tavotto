@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from ..agent_runner.wires import ToolResult
-from .base import FixContext, FixTool, err, home_relative, obj, ok
+from .base import FixContext, FixTool, err, home_relative, obj, offered, ok
 
 PROBE_NAME = "r_environment_probe.R"
 READ_TIMEOUT_SECONDS = 30
@@ -76,17 +76,23 @@ def _rscript(ctx: FixContext) -> str | ToolResult:
     try:
         return nativeggplot.resolve_rscript(chosen)
     except runcodes.RunError:
+        # 插件里的会话没有 `ask_user_to_install`：让用户自己装
+        install = (
+            "tell the user to install R from the official CRAN website"
+            if ctx.host
+            else "call ask_user_to_install with id `r_runtime`"
+        )
         if not chosen:
             return err(
                 "interpreter_not_executable",
                 "No Rscript can be found on this computer, so R is most likely not installed. "
-                "Call ask_user_to_install with id `r_runtime`.",
+                f"{install[0].upper()}{install[1:]}.",
             )
         return err(
             "interpreter_not_executable",
             "The selected Rscript cannot be started (missing, moved, or not an Rscript). "
             "Ask the user whether R is installed and where (ask_user); if R is not installed at all, "
-            "call ask_user_to_install with id `r_runtime`.",
+            f"{install}.",
         )
 
 
@@ -239,6 +245,13 @@ def _with_known_issue(ctx: FixContext, out: dict, code: str, r_facts: frozenset[
     from .knownissue import known_issue_of
 
     known = known_issue_of(ctx, code, r_facts=r_facts)
+    if known is not None and ctx.host:
+        # 插件里的 R 会话不装包、不清锁：别让表里的做法点名本会话没有的工具
+        work = known["workaround"]
+        kept = [t for t in work["tools"] if offered(t, ctx)]
+        if kept != work["tools"]:
+            note = "This session cannot install R packages or remove locks; the user does that in Tavotto desktop or R."
+            known = {**known, "workaround": {**work, "tools": kept, "note": note}}
     return {"known_issue": known, **out} if known is not None else out
 
 
@@ -518,6 +531,10 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
 
 
 # --------------------------------------------------------------------------- set_r_runtime
+#: 插件里改完设置要说的话：插件不运行 R 脚本，新设置要用户在桌面重新运行才生效
+HOST_RERUN_NOTE = "Tell the user: this takes effect only when they run the script again with 「用 R 运行」 in Tavotto desktop."
+
+
 def _approve_runtime(ctx: FixContext, rscript: str, library: str | None) -> ToolResult | None:
     """`set_r_runtime` 的单项卡（原文不动，ADR 0221 修订 §十二-2）。"""
     from .change import approve
@@ -584,6 +601,8 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
     if script is None:
         return err("no_script", "This repair has no R script to remember the setting for.")
     runtime = ctx.r_runtime if ctx.r_runtime is not None else {}
+    # 写前核对的旧值：第一次提议时看到的那份（弹卡 / 预览期间别的进程改了它，就不盖过去）
+    seen = runtime.setdefault("seen", rruntime.remembered(ctx.project_root, script))
     if runtime.get("rscript") == rscript and (runtime.get("library") or None) == library:
         return ok(
             "This Rscript and package library are already in use; nothing changed.", "unchanged"
@@ -601,7 +620,14 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
             "snapshot_failed", "Could not save a snapshot to roll back to, so nothing was changed."
         )
     try:
-        rruntime.remember(ctx.project_root, script, rscript, library)
+        rruntime.remember(ctx.project_root, script, rscript, library, expected=seen)
+    except rruntime.Changed as exc:
+        runtime["seen"] = exc.current
+        return err(
+            "settings_unwritable",
+            "Another Tavotto window or session changed the remembered R setting for this script, so nothing "
+            "was changed. Tell the user; call set_r_runtime again only if they still want to replace it.",
+        )
     except OSError:
         return err(
             "settings_unwritable", "Tavotto's settings could not be written; nothing changed."
@@ -610,10 +636,12 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
         "original", {"rscript": runtime.get("rscript"), "library": runtime.get("library")}
     )
     runtime.update({"rscript": rscript, "library": library, "changed": True})
+    runtime["seen"] = {"rscript": rscript, **({"library": library} if library else {})}
     res = ok(
         f"This script now runs with Rscript {_shown(ctx, rscript)} and "
         + (f"the package library {_shown(ctx, library)}" if library else "R's default library")
-        + f".\nsnapshot: {snap} (use rollback to undo)\nRun run_r_selftest to check it.",
+        + f".\nsnapshot: {snap} (use rollback to undo)\nRun run_r_selftest to check it."
+        + (f"\n{HOST_RERUN_NOTE}" if ctx.host else ""),
         "R runtime remembered",
     )
     res.mutated = True

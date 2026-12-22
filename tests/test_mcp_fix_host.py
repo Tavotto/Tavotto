@@ -22,8 +22,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
-from tavotto.engine import fixhost, fixsession, pool  # noqa: E402
+from tavotto.engine import fixhost, fixsession, pool, rlocate, rruntime  # noqa: E402
+from tavotto.engine.fixtools import rtools  # noqa: E402
+from tavotto.engine.fixtools.base import R_HOST_SESSION_TOOLS  # noqa: E402
 from tavotto_mcp import bridge, nextstep, server  # noqa: E402
+from test_fix_rtools import FakeR, _out  # noqa: E402
 from test_mcp_server import _body, _call, _clean_sessions, project  # noqa: E402, F401
 
 
@@ -168,14 +171,99 @@ def test_start_refuses_scripts_that_are_not_inside_the_project(project, script):
     assert not fixhost._SCOPES
 
 
-@pytest.mark.parametrize("name", ["plot.R", "plot.r", "notes.Rmd", "page.Rnw"])
-def test_start_refuses_r_sources_instead_of_opening_a_python_repair_session(project, name):
+@pytest.mark.parametrize("name", ["notes.Rmd", "page.Rnw"])
+def test_start_refuses_r_documents(project, name):
     (project / name).write_text("x <- 1\n", encoding="utf-8")
     res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": name})
     assert _code(res) == "fix_r_unsupported"
     step = _body(res)["next"]
     assert step["action"] == "ask_user" and "用 R 运行" in step["question"]
     assert not fixhost._SCOPES and fixsession.SESSIONS.active() is None
+
+
+def test_start_refuses_r_scripts_when_the_engine_cannot_repair_them(project, monkeypatch):
+    """旧引擎没有 `R_REPAIR_SUFFIX`（更旧的会把 .R 开成 Python 修复会话）：桥自己拒。"""
+    monkeypatch.delattr(fixhost, "R_REPAIR_SUFFIX")
+    (project / "plot.R").write_text("x <- 1\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": "plot.R"})
+    assert _code(res) == "fix_r_unsupported" and not fixhost._SCOPES
+    assert "tavotto_fix" in {t["name"] for t in server._tools()}
+
+
+# ------------------------------- R 修复会话（ADR 0248 第 8 期） ---------------------------------
+@pytest.fixture
+def r_repair(project, tmp_path, monkeypatch):
+    """假 Rscript + 假执行器的 R 修复会话；不起真 R。"""
+    exe = "Rscript.exe" if os.name == "nt" else "Rscript"
+    paths = []
+    for folder in ("r-one", "r-two"):
+        path = tmp_path / folder / exe
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+        paths.append(str(path))
+    monkeypatch.setattr(rlocate, "find_rscript", lambda: paths[0])
+    runner = FakeR(_out("selftest", cairo="OK"))
+    monkeypatch.setattr(bridge, "_fix_ctx_extras", lambda _project: {"r_runner": runner})
+    (project / "plot.R").write_text("p <- ggplot2::ggplot()\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": "plot.R"})
+    assert not res.get("isError"), res
+    return _body(res), paths, runner, res
+
+
+def test_r_session_offers_only_the_read_selftest_and_settings_tools(r_repair):
+    body, _paths, _runner, res = r_repair
+    assert body["r_repair"] is True and "插件不运行脚本" in body["how"]
+    assert "R 修复会话已开" in res["content"][0]["text"]
+    assert {t["name"] for t in body["tools"]} == set(R_HOST_SESSION_TOOLS)
+    for name in (
+        "install_r_packages",
+        "clear_r_install_lock",
+        "ask_user_to_install",
+        "propose_fix",
+    ):
+        refused = _tool(body["fix_id"], name)
+        assert _code(refused) == "tool_unavailable", name
+
+
+def test_r_session_report_says_there_is_no_desktop_failure_record(r_repair):
+    body, *_ = r_repair
+    report = _body(_tool(body["fix_id"], "read_run_report"))["result"]
+    assert "no_failure_report" in report and "has no record of a failed run" in report
+    assert '"error"' not in report
+
+
+def test_r_selftest_runs_without_confirmation(r_repair):
+    body, paths, runner, _ = r_repair
+    out = _body(_tool(body["fix_id"], "run_r_selftest"))
+    assert out["ok"] and json.loads(out["result"])["passed"] is True
+    ((command, timeout),) = runner.calls
+    assert command[:2] == [paths[0], "--vanilla"] and timeout == rtools.SELFTEST_TIMEOUT_SECONDS
+    done = _body(_tool(body["fix_id"], "finish", {"outcome": "fixed", "summary": "R works."}))
+    assert done["verified"] is False and "用 R 运行" in done["next_step"]
+
+
+def test_set_r_runtime_is_two_step_and_says_it_needs_a_rerun_in_desktop(r_repair, project):
+    body, paths, _runner, _ = r_repair
+    args = {"rscript": paths[1]}
+    preview = _body(_tool(body["fix_id"], "set_r_runtime", args))
+    assert preview["status"] == "needs_confirmation" and preview["executed"] is False
+    assert "重新「用 R 运行」才会生效" in preview["next"]["question"]
+    assert rruntime.remembered(project, "plot.R") is None
+    done = _body(_tool(body["fix_id"], "set_r_runtime", args, confirm=True))
+    assert done["ok"] and "takes effect only when they run the script again" in done["result"]
+    assert rruntime.remembered(project, "plot.R") == {"rscript": paths[1]}
+    assert (project / "plot.R").read_text(encoding="utf-8") == "p <- ggplot2::ggplot()\n"
+
+
+def test_set_r_runtime_refuses_when_another_process_changed_it_meanwhile(r_repair, project):
+    body, paths, _runner, _ = r_repair
+    args = {"rscript": paths[1]}
+    _tool(body["fix_id"], "set_r_runtime", args)
+    rruntime.remember(project, "plot.R", "/elsewhere/Rscript", None)  # 预览之后别处改了
+    res = _tool(body["fix_id"], "set_r_runtime", args, confirm=True)
+    assert _body(res)["code"] == "settings_unwritable", res
+    assert "changed the remembered R setting" in _body(res)["result"]
+    assert rruntime.remembered(project, "plot.R") == {"rscript": "/elsewhere/Rscript"}
 
 
 def test_bad_mode_and_missing_ids_are_refused(project):

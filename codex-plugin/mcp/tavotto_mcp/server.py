@@ -1145,6 +1145,7 @@ def _fix_tool() -> dict:
             "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。"
             "start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，"
             "把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。"
+            ".R 脚本只查 R 环境、改记住的 Rscript / 包库，不运行脚本。"
             "开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
         ),
         "inputSchema": {
@@ -1161,7 +1162,7 @@ def _fix_tool() -> dict:
                 },
                 "script": {
                     "type": "string",
-                    "description": "start 用：出问题的脚本，相对项目目录的 .py 路径。",
+                    "description": "start 用：出问题的脚本，相对项目目录的 .py / .R 路径。",
                 },
                 "fix_id": {
                     "type": "string",
@@ -4001,6 +4002,10 @@ def _call_fix(args: dict) -> dict:
             "要先问用户（把问题原样交给用户，不要替用户选）：",
             out["next"]["question"],
             *[f"- {o}" for o in out["next"]["options"]],
+        ]
+    elif mode == "start" and out.get("r_repair"):
+        lines = [
+            f"R 修复会话已开（fix_id={out['fix_id']}，{len(out['tools'])} 个工具）。{out['how']}"
         ]
     elif mode == "start":
         lines = [

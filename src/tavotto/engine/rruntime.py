@@ -18,8 +18,23 @@ SETTINGS_KEY = "r_runtime"
 MAX_SCRIPTS = 64
 
 
+#: `remember` 的缺省：不核对写前的旧值
+ANY = object()
+
+
+class Changed(OSError):
+    """这个脚本记着的那一对与调用方看到的不一样了：什么都没写。`current` 是盘上此刻的值（没记过 = None）。"""
+
+    def __init__(self, current: dict | None) -> None:
+        super().__init__("remembered R runtime changed")
+        self.current = current
+
+
 def _table(project_root: str | Path) -> dict[str, dict]:
-    raw = config.project_settings(str(Path(project_root))).get(SETTINGS_KEY)
+    return _clean(config.project_settings(str(Path(project_root))).get(SETTINGS_KEY))
+
+
+def _clean(raw: object) -> dict[str, dict]:
     if not isinstance(raw, dict):
         return {}
     clean: dict[str, dict] = {}
@@ -44,10 +59,26 @@ def remembered(project_root: str | Path, script: str | None) -> dict | None:
     return _table(project_root).get(script)
 
 
-def remember(project_root: str | Path, script: str, rscript: str, library: str | None) -> None:
-    table = _table(project_root)
-    table.pop(script, None)
-    table[script] = {"rscript": rscript, **({"library": library} if library else {})}
-    while len(table) > MAX_SCRIPTS:
-        table.pop(next(iter(table)))
-    config.set_project_settings(str(Path(project_root)), {SETTINGS_KEY: table})
+def remember(
+    project_root: str | Path,
+    script: str,
+    rscript: str,
+    library: str | None,
+    *,
+    expected: object = ANY,
+) -> None:
+    """记下这个脚本的一对。整张表的读-改-写在跨进程锁里完成（桌面与插件各是一个进程）；
+    给了 `expected`（调用方看到的旧值，None = 没记过）而盘上已经不是它 → `Changed`。"""
+
+    def change(settings: dict) -> dict:
+        table = _clean(settings.get(SETTINGS_KEY))
+        current = table.get(script)
+        if expected is not ANY and current != expected:
+            raise Changed(current)
+        table.pop(script, None)
+        table[script] = {"rscript": rscript, **({"library": library} if library else {})}
+        while len(table) > MAX_SCRIPTS:
+            table.pop(next(iter(table)))
+        return {SETTINGS_KEY: table}
+
+    config.update_project_settings(str(Path(project_root)), change, exclusive=True)

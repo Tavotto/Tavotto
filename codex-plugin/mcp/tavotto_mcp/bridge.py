@@ -9843,6 +9843,9 @@ def run_settings_undo(undo_token: object) -> dict:
 # 会话放在**本进程**：桌面 sidecar 只发布 scoped 只读 token（ADR 0008 修订），MCP 进程拿不到能 POST 的凭据，委托给运行中的
 # Tavotto 做不到；`fixsession` 与准备会话都是引擎里的纯模块，进程内就能跑（细则 `docs/rules/plugin/fix-for-hosts.md`）。
 FIX_MODES = ("start", "tool", "status", "finish")
+FIX_R_UNSUPPORTED_TEXT = (
+    "这个脚本暂时不能在这里做 AI 修复（.Rmd、.Rnw，或 Tavotto 版本较旧），本次未开启修复会话。"
+)
 #: 最近几次「打开失败」的脱敏摘要，按 (项目, 脚本) 记：起修复会话时并进 `read_run_report` 的报告（宿主这边的失败不经桌面的准备会话）
 MAX_FIX_FAILURES = 16
 _FIX_FAILURES: dict[tuple[str, str], dict] = {}
@@ -9940,10 +9943,7 @@ def _fix_error(exc) -> BridgeError:
             code="fix_session_ended",
         )
     if code == "fix_r_unsupported":
-        return BridgeError(
-            "AI 修复暂不支持 R 脚本，本次未开启修复会话。",
-            code="fix_r_unsupported",
-        )
+        return BridgeError(FIX_R_UNSUPPORTED_TEXT, code="fix_r_unsupported")
     if code == "fix_script_outside_project":
         return BridgeError(
             "script 要写相对项目目录的路径，而且必须落在项目目录里。",
@@ -10011,11 +10011,17 @@ def fix_session(
             if not os.path.isdir(project):
                 raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
             rel = _run_settings_script(project, script)
+            suffix = os.path.splitext(rel)[1].lower()
+            is_r = suffix in (".r", ".rmd", ".rnw")
+            # 旧引擎不认 R（更旧的会把它开成 Python 修复会话）：在桥这里拒掉；.Rmd / .Rnw 一律不接
+            if is_r and suffix != getattr(fh, "R_REPAIR_SUFFIX", None):
+                raise BridgeError(FIX_R_UNSUPPORTED_TEXT, code="fix_r_unsupported")
             started = fh.start(
                 project_root=project,
                 script=rel,
                 project_id=project_id(project),
-                failure=_FIX_FAILURES.get((os.path.realpath(project), rel)),
+                # R 的打开失败（没有桌面的捕获）不是一次运行失败，别当成它给模型
+                failure=None if is_r else _FIX_FAILURES.get((os.path.realpath(project), rel)),
                 hooks={**_fix_host_hooks(project), **_fix_ctx_extras(project)},
             )
             _FIX_PROJECTS[started["fix_id"]] = project
