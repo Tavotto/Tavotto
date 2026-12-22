@@ -96,6 +96,8 @@
     "snapshotAvailableShort": "元に戻せます",
     "snapshotClearedShort": "削除済み",
     "state": {
+      "layoutRunSettingsChanged": "レイアウトと実行引数を変更",
+      "runSettingsChangedExported": "実行引数を変更、ファイルを書き出し",
       "changed": "変更あり",
       "unchanged": "変更なし"
     },
@@ -255,6 +257,8 @@
     "figure": "図全体"
   },
   "session": {
+    "doneLayoutRunSettings": "完了しました。レイアウトと実行引数を変更しました",
+    "doneRunSettingsExported": "完了しました。実行引数を変更し、ファイルを書き出しました",
     "doneChanged": "変更をスクリプトに書き込みました。",
     "doneNoChange": "完了しました。スクリプトは変更されていません",
     "restoredNote": "実行中のタスクに再接続しました。これまでの出力は表示されませんが、完了すると結果が表示されます。",
@@ -1602,6 +1606,21 @@
     }
   },
   "toolName": {
+    "read_file": "ファイルを読み取る",
+    "list_dir": "フォルダーを表示",
+    "read_image": "画像を表示",
+    "create_file": "スクリプトを作成",
+    "write_file": "スクリプトを書き込む",
+    "append_file": "スクリプトに追記",
+    "edit_file": "スクリプトを修正",
+    "check": "変更結果を確認",
+    "run_python": "コードを実行",
+    "inspect_data": "データ構造を確認",
+    "sample_file": "データの内容を抜粋",
+    "look_table": "表を表示",
+    "propose_figures": "作図案を提示",
+    "ask_user": "質問する",
+    "finish": "タスクを完了",
     "list_journals": "雑誌一覧を表示",
     "get_journal_facts": "投稿規定を確認",
     "layout_scene": "レイアウトを読み取る",

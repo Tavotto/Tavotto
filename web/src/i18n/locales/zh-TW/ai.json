@@ -96,6 +96,8 @@
     "snapshotAvailableShort": "可還原",
     "snapshotClearedShort": "已清除",
     "state": {
+      "layoutRunSettingsChanged": "修改了排版和執行參數",
+      "runSettingsChangedExported": "修改了執行參數，匯出了檔案",
       "changed": "已變更",
       "unchanged": "未變更"
     },
@@ -255,6 +257,8 @@
     "figure": "整張圖"
   },
   "session": {
+    "doneLayoutRunSettings": "已完成，修改了排版和執行參數",
+    "doneRunSettingsExported": "已完成，修改了執行參數，匯出了檔案",
     "doneChanged": "修改已寫入指令碼。",
     "doneNoChange": "已完成；指令碼未變更",
     "restoredNote": "已重新連接至仍在執行的任務。先前的輸出不會顯示；任務完成後會顯示結果。",
@@ -1602,6 +1606,21 @@
     }
   },
   "toolName": {
+    "read_file": "讀取檔案",
+    "list_dir": "檢視資料夾",
+    "read_image": "檢視圖片",
+    "create_file": "新增腳本",
+    "write_file": "寫入腳本",
+    "append_file": "續寫腳本",
+    "edit_file": "修改腳本",
+    "check": "檢查變更結果",
+    "run_python": "執行程式碼",
+    "inspect_data": "檢視資料結構",
+    "sample_file": "抽看資料內容",
+    "look_table": "檢視表格",
+    "propose_figures": "提出出圖方案",
+    "ask_user": "提出問題",
+    "finish": "完成任務",
     "list_journals": "檢視期刊清單",
     "get_journal_facts": "查詢期刊要求",
     "layout_scene": "讀取排版",

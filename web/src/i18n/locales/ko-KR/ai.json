@@ -96,6 +96,8 @@
     "snapshotAvailableShort": "되돌리기 가능",
     "snapshotClearedShort": "정리됨",
     "state": {
+      "layoutRunSettingsChanged": "레이아웃과 실행 인수 변경",
+      "runSettingsChangedExported": "실행 인수 변경, 파일 내보냄",
       "changed": "변경됨",
       "unchanged": "변경 없음"
     },
@@ -255,6 +257,8 @@
     "figure": "그림 전체"
   },
   "session": {
+    "doneLayoutRunSettings": "완료: 레이아웃과 실행 인수를 변경했습니다",
+    "doneRunSettingsExported": "완료: 실행 인수를 변경하고 파일을 내보냈습니다",
     "doneChanged": "변경 사항을 스크립트에 저장했습니다.",
     "doneNoChange": "완료됨. 스크립트는 변경되지 않음",
     "restoredNote": "아직 실행 중인 작업에 다시 연결했습니다. 이전 출력은 표시되지 않으며, 작업이 끝나면 결과가 나타납니다.",
@@ -1602,6 +1606,21 @@
     }
   },
   "toolName": {
+    "read_file": "파일 읽기",
+    "list_dir": "폴더 보기",
+    "read_image": "이미지 보기",
+    "create_file": "스크립트 만들기",
+    "write_file": "스크립트 쓰기",
+    "append_file": "스크립트 이어 쓰기",
+    "edit_file": "스크립트 수정",
+    "check": "변경 결과 확인",
+    "run_python": "코드 실행",
+    "inspect_data": "데이터 구조 확인",
+    "sample_file": "데이터 내용 살펴보기",
+    "look_table": "표 보기",
+    "propose_figures": "그림 방안 제안",
+    "ask_user": "질문하기",
+    "finish": "작업 완료",
     "list_journals": "저널 목록 보기",
     "get_journal_facts": "저널 요건 확인",
     "layout_scene": "레이아웃 읽기",

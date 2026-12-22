@@ -105,6 +105,8 @@
     "snapshotAvailableShort": "可撤销",
     "snapshotClearedShort": "已清理",
     "state": {
+      "layoutRunSettingsChanged": "修改了排版和运行参数",
+      "runSettingsChangedExported": "修改了运行参数，导出了文件",
       "changed": "有改动",
       "unchanged": "没有改动",
       "layoutChanged": "修改了排版",
@@ -267,6 +269,8 @@
     "figure": "整张图"
   },
   "session": {
+    "doneLayoutRunSettings": "已完成，修改了排版和运行参数",
+    "doneRunSettingsExported": "已完成，修改了运行参数，导出了文件",
     "doneChanged": "改动已写入脚本",
     "doneNoChange": "已完成，脚本没有变化",
     "doneLayout": "已完成，修改了排版",
@@ -1499,6 +1503,21 @@
     }
   },
   "toolName": {
+    "read_file": "读取文件",
+    "list_dir": "查看文件夹",
+    "read_image": "查看图片",
+    "create_file": "新建脚本",
+    "write_file": "写入脚本",
+    "append_file": "续写脚本",
+    "edit_file": "修改脚本",
+    "check": "检查改动结果",
+    "run_python": "运行代码",
+    "inspect_data": "查看数据结构",
+    "sample_file": "抽看数据内容",
+    "look_table": "查看表格",
+    "propose_figures": "提出出图方案",
+    "ask_user": "提出问题",
+    "finish": "完成任务",
     "list_journals": "查看期刊列表",
     "get_journal_facts": "查期刊要求",
     "layout_scene": "读取排版",

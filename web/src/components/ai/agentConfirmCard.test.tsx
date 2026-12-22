@@ -167,4 +167,19 @@ describe('改图助手的确认卡', () => {
     expect(host.textContent).not.toContain('more_tools')
     expect(host.textContent).not.toContain('share_review')
   })
+
+  it('原有步骤也写人话名字；排版与运行参数、运行参数与导出各有一句状态', async () => {
+    vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
+    const done = (task: Record<string, unknown>) =>
+      session({ status: 'done', task, entries: [{ kind: 'action', text: '✎ read_file ok', at: 1 }] } as never)
+    await mount(done({ layout_written: true, run_settings_written: true }))
+    await click('[data-ai-process-toggle]')
+    expect(host.textContent).toContain('读取文件')
+    expect(host.textContent).not.toContain('read_file')
+    expect(host.textContent).toContain('已完成，修改了排版和运行参数')
+    act(() => root.unmount())
+    host.remove()
+    await mount(done({ run_settings_written: true, exports: [{ dir: '/tmp', files: ['a.pdf'], failed: [] }] }))
+    expect(host.textContent).toContain('已完成，修改了运行参数，导出了文件')
+  })
 })

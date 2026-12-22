@@ -100,6 +100,8 @@
     "snapshotAvailableShort": "Annulable",
     "snapshotClearedShort": "Effacé",
     "state": {
+      "layoutRunSettingsChanged": "Mise en page et arguments modifiés",
+      "runSettingsChangedExported": "Arguments modifiés, fichiers exportés",
       "changed": "Modifié",
       "unchanged": "Aucune modification"
     },
@@ -273,6 +275,8 @@
     "figure": "Figure entière"
   },
   "session": {
+    "doneLayoutRunSettings": "Terminé ; mise en page et arguments d’exécution modifiés",
+    "doneRunSettingsExported": "Terminé ; arguments d’exécution modifiés et fichiers exportés",
     "doneChanged": "Modifications écrites dans le script.",
     "doneNoChange": "Terminé ; le script est inchangé",
     "restoredNote": "Reconnecté à une tâche toujours en cours. La sortie précédente n’est pas affichée ; le résultat apparaîtra une fois la tâche terminée.",
@@ -1712,6 +1716,21 @@
     }
   },
   "toolName": {
+    "read_file": "Lire le fichier",
+    "list_dir": "Voir le dossier",
+    "read_image": "Voir l’image",
+    "create_file": "Créer le script",
+    "write_file": "Écrire le script",
+    "append_file": "Compléter le script",
+    "edit_file": "Modifier le script",
+    "check": "Vérifier le résultat",
+    "run_python": "Exécuter du code",
+    "inspect_data": "Inspecter les données",
+    "sample_file": "Échantillonner les données",
+    "look_table": "Voir le tableau",
+    "propose_figures": "Proposer des figures",
+    "ask_user": "Poser une question",
+    "finish": "Terminer",
     "list_journals": "Lister les revues",
     "get_journal_facts": "Consulter les exigences de la revue",
     "layout_scene": "Lire la mise en page",

@@ -107,6 +107,8 @@
     "snapshotAvailableShort": "Can revert",
     "snapshotClearedShort": "Cleared",
     "state": {
+      "layoutRunSettingsChanged": "Layout and run arguments changed",
+      "runSettingsChangedExported": "Run arguments changed, files exported",
       "changed": "Changed",
       "unchanged": "No change",
       "layoutChanged": "Layout changed",
@@ -276,6 +278,8 @@
     "figure": "Whole figure"
   },
   "session": {
+    "doneLayoutRunSettings": "Finished; layout and run arguments changed",
+    "doneRunSettingsExported": "Finished; run arguments changed and files exported",
     "doneChanged": "Changes written to the script.",
     "doneNoChange": "Finished; the script is unchanged",
     "doneLayout": "Finished; the layout was changed",
@@ -1551,6 +1555,21 @@
     }
   },
   "toolName": {
+    "read_file": "Read file",
+    "list_dir": "List folder",
+    "read_image": "View image",
+    "create_file": "Create script",
+    "write_file": "Write script",
+    "append_file": "Append to script",
+    "edit_file": "Edit script",
+    "check": "Check result",
+    "run_python": "Run code",
+    "inspect_data": "Inspect data",
+    "sample_file": "Sample data",
+    "look_table": "View table",
+    "propose_figures": "Propose figures",
+    "ask_user": "Ask a question",
+    "finish": "Finish",
     "list_journals": "List journals",
     "get_journal_facts": "Look up journal requirements",
     "layout_scene": "Read layout",

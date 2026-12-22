@@ -98,6 +98,8 @@
     "snapshotAvailableShort": "Umkehrbar",
     "snapshotClearedShort": "Bereinigt",
     "state": {
+      "layoutRunSettingsChanged": "Layout und Laufzeitargumente geändert",
+      "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
       "unchanged": "Keine Änderung"
     },
@@ -264,6 +266,8 @@
     "figure": "Ganze Abbildung"
   },
   "session": {
+    "doneLayoutRunSettings": "Fertig; Layout und Laufzeitargumente geändert",
+    "doneRunSettingsExported": "Fertig; Laufzeitargumente geändert und Dateien exportiert",
     "doneChanged": "Änderungen in das Skript geschrieben.",
     "doneNoChange": "Fertig; das Skript ist unverändert",
     "restoredNote": "Verbindung zu einer noch laufenden Aufgabe wiederhergestellt. Frühere Ausgaben werden nicht angezeigt; das Ergebnis erscheint, sobald die Aufgabe abgeschlossen ist.",
@@ -1657,6 +1661,21 @@
     }
   },
   "toolName": {
+    "read_file": "Datei lesen",
+    "list_dir": "Ordner ansehen",
+    "read_image": "Bild ansehen",
+    "create_file": "Skript anlegen",
+    "write_file": "Skript schreiben",
+    "append_file": "Skript fortsetzen",
+    "edit_file": "Skript bearbeiten",
+    "check": "Ergebnis prüfen",
+    "run_python": "Code ausführen",
+    "inspect_data": "Datenstruktur ansehen",
+    "sample_file": "Datenstichprobe",
+    "look_table": "Tabelle ansehen",
+    "propose_figures": "Abbildungen vorschlagen",
+    "ask_user": "Frage stellen",
+    "finish": "Aufgabe abschließen",
     "list_journals": "Zeitschriften auflisten",
     "get_journal_facts": "Zeitschriftenvorgaben nachsehen",
     "layout_scene": "Layout lesen",

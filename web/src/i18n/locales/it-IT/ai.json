@@ -100,6 +100,8 @@
     "snapshotAvailableShort": "Annullabile",
     "snapshotClearedShort": "Eliminata",
     "state": {
+      "layoutRunSettingsChanged": "Impaginazione e argomenti modificati",
+      "runSettingsChangedExported": "Argomenti modificati, file esportati",
       "changed": "Modificato",
       "unchanged": "Nessuna modifica"
     },
@@ -273,6 +275,8 @@
     "figure": "Intera figura"
   },
   "session": {
+    "doneLayoutRunSettings": "Completato; impaginazione e argomenti di esecuzione modificati",
+    "doneRunSettingsExported": "Completato; argomenti di esecuzione modificati e file esportati",
     "doneChanged": "Modifiche scritte nello script.",
     "doneNoChange": "Completato; lo script non è cambiato",
     "restoredNote": "Ricollegato a un’attività ancora in esecuzione. L’output precedente non viene mostrato; il risultato apparirà al termine.",
@@ -1712,6 +1716,21 @@
     }
   },
   "toolName": {
+    "read_file": "Leggi file",
+    "list_dir": "Mostra cartella",
+    "read_image": "Mostra immagine",
+    "create_file": "Crea script",
+    "write_file": "Scrivi script",
+    "append_file": "Continua script",
+    "edit_file": "Modifica script",
+    "check": "Controlla risultato",
+    "run_python": "Esegui codice",
+    "inspect_data": "Ispeziona dati",
+    "sample_file": "Campiona dati",
+    "look_table": "Mostra tabella",
+    "propose_figures": "Proponi figure",
+    "ask_user": "Fai una domanda",
+    "finish": "Concludi",
     "list_journals": "Elenca le riviste",
     "get_journal_facts": "Consulta i requisiti della rivista",
     "layout_scene": "Leggi l’impaginazione",

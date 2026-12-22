@@ -117,7 +117,10 @@ function statusText(s: AiSession): string {
     if (outcome === 'failed') return ai('session.taskFailedChanged')
   }
   // 只改了排版、脚本没动
-  if (s.status === 'done' && !s.changed && s.task?.layout_written) return ai('session.doneLayout')
+  if (s.status === 'done' && !s.changed && s.task?.layout_written)
+    return ai(s.task.run_settings_written ? 'session.doneLayoutRunSettings' : 'session.doneLayout')
+  if (s.status === 'done' && !s.changed && s.task?.run_settings_written && s.task.exports?.length)
+    return ai('session.doneRunSettingsExported')
   if (s.status === 'done' && !s.changed && s.task?.exports?.length) return ai('session.doneExported')
   if (s.status === 'done' && !s.changed && s.task?.run_settings_written) return ai('session.doneRunSettings')
   // AI 这一侧没跑成的失败不是「没通过写回前检查」：走通用的「失败」
