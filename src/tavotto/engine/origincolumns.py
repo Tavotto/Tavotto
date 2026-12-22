@@ -53,6 +53,8 @@ def read_curves(
     locations=None,
     category_key=None,
     row_label_key=None,
+    y_category_key=None,
+    grouped_bars=False,
 ):
     curves = []
     columns = {}
@@ -65,15 +67,27 @@ def read_curves(
         implicit_row = opju.uint16(r, 35) == 0 and r[76] in (206, 219)
         if (not implicit_row and x is None) or y is None:
             raise OriginFormatError("Unresolved plotted column")
-        if category_key is not None:
+        if y_category_key is not None and category_key is None:
+            if r[76] not in ((203, 201) if grouped_bars else (215,)) or x != y_category_key:
+                raise OriginFormatError("Unresolved horizontal category data")
+        elif y_category_key is not None:
+            if r[76] != 201 or (x, y) != (category_key, y_category_key):
+                raise OriginFormatError("Unresolved two-axis categorical scatter")
+        elif category_key is not None:
+            column = r[76] in (203, 213) and x == category_key
             error = r[76] == 231 and ids.get(opju.uint16(r, 77)) == category_key
-            if not error or x == y:
+            if not (column or error) or x == y:
                 raise OriginFormatError("Unsupported categorical plot placement")
         for key in (y,) if implicit_row else (x, y):
             if key not in columns:
                 rec = records[key]
-                if key == category_key:
-                    v = origincategories.read(b, rec, remaining)[0][: rec.used]
+                if key == category_key or key == y_category_key:
+                    v = origincategories.read(
+                        b,
+                        rec,
+                        remaining,
+                        worksheet_order=y_category_key is not None,
+                    )[0][: rec.used]
                 elif key == row_label_key or rec.mixed_cells:
                     v = opju._column(b, rec, remaining, strings=originstrings.resolver(b, rec))
                     if key != row_label_key:
@@ -104,6 +118,7 @@ def read_curves(
                 or not x
                 or x == y
                 or category_key
+                or y_category_key
                 or row_label_key
             ):
                 raise OriginFormatError("Unsupported worksheet text in a numeric column")

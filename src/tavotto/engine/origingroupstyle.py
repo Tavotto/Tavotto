@@ -6,6 +6,7 @@ from itertools import groupby
 
 from . import opju
 from .opju import OriginFormatError
+from .originrowgroups import column_markers
 
 FILL_ABOVE_CURVE = 194
 FILL_BELOW_CURVE = 222
@@ -27,6 +28,20 @@ def band_transparency(record):
     return record[LINE_TRANSPARENCY]
 
 
+# Pitch is measured horizontally/vertically between like strokes in page points.
+# Each family has three native densities, in decreasing order of density.
+_DIAGONAL_PITCHES = (5.52, 7.92, 11.76)
+_STRAIGHT_PITCHES = (3.96, 5.64, 8.4)
+_COLUMN_HATCH_SPACINGS = {
+    symbol * density: pitch
+    for symbols, pitches in (
+        (("/", "\\", "x"), _DIAGONAL_PITCHES),
+        (("-", "|", "+"), _STRAIGHT_PITCHES),
+    )
+    for symbol in symbols
+    for density, pitch in zip((3, 2, 1), pitches, strict=True)
+}
+COLUMN_HATCHES = {0: "", **dict(enumerate(_COLUMN_HATCH_SPACINGS, start=1))}
 # The grouped DataPlot palette has its own symbol order. Its index 6,
 # for example, selects a left triangle. The shape stays centred on its
 # native data anchor even when its bounding box is asymmetric.
@@ -395,6 +410,8 @@ def _group_slots_with_mode(
     supported,
     *,
     group_flags=None,
+    column_group=False,
+    stack_groups=(),
     outlined=False,
     solid_symbols=False,
     detailed=False,
@@ -446,7 +463,12 @@ def _group_slots_with_mode(
             raise OriginFormatError("Unsupported outlined symbol group increments")
     elif active not in supported and not (early_flat and supported == ((0,),) and not active):
         raise OriginFormatError("Unsupported Origin group increments")
-    if spectrum_indices is not None or line_styles is not None:
+    patterned = column_group and active == (1, 6)
+    symbol_tops = column_group and active == (4, 1, 3)
+    column_tops = column_group and (12 in active or symbol_tops)
+    if column_group:
+        group_flags = 5 if active == (1,) or patterned or column_tops else 3
+    elif spectrum_indices is not None or line_styles is not None:
         group_flags = (3, 5)
     flags = _word(style, at)
     if group_flags is not None and flags not in (
@@ -527,8 +549,49 @@ def _group_slots_with_mode(
         if not 0 < len(colors) <= 4096 or len(colors) % 4:
             raise OriginFormatError("Invalid worksheet subgroup palette")
         depth_palette.extend(opju.color(colors, i) for i in range(0, len(colors), 4))
-    if outlined and bytes(style[at:]) != b"\x01\0\0\0\0":
+    if patterned:
+        name, at = _block(style, at)
+        if (
+            name != b"<auto>\0"
+            or style[at:] != _selector_tail(0)
+            or subgroups != struct.pack("<7I", 0, 1, 0, 0, 0, 0, 2)
+            or len(stack_groups) != len(curves)
+        ):
+            raise OriginFormatError("Unsupported native patterned stack grouping")
+    elif column_tops:
+        selector, at = _block(style, at)
+        size = bytes(selector[:-1])
+        if (
+            selector[-1:] != b"\0"
+            or not 0 < len(size) <= 8
+            or not size.isdigit()
+            or int(size) < len(curves)
+            or style[at:] != _selector_tail(8 if symbol_tops else 0)
+        ):
+            raise OriginFormatError("Unsupported native column-top subgroup selector")
+    elif (outlined or (column_group and active != (1,))) and bytes(style[at:]) != b"\x01\0\0\0\0":
         raise OriginFormatError("Unsupported indexed column subgroup settings")
+    if column_group and active == (1,):
+        name, at = _block(style, at)
+        single_stack = name == b"<auto>\0" and style[at:] == _selector_tail(8)
+        if single_stack:
+            if subgroups or increments != struct.pack("<2I", 0, 1):
+                raise OriginFormatError("Unsupported automatic column stack increments")
+        else:
+            selector, trailer = (
+                (b"\0", _selector_tail(0))
+                if curves[0][0][76] == 213
+                else (b"<auto>\0", struct.pack("<3I", 0, 4, 0))
+            )
+            if name != selector or style[at:] != trailer:
+                raise OriginFormatError("Unsupported native worksheet subgroup selector")
+    else:
+        single_stack = False
+    if active == (18,) and len(subgroups) == 14 * 4 and len(increments) == 19 * 4:
+        # Histogram palettes append fill properties to an older subgroup table.
+        if any(subgroups) or bytes(style[at:]) != bytes.fromhex("01000000 00"):
+            raise OriginFormatError("Unsupported histogram palette grouping")
+        subgroups = bytes(len(increments))
     if not active and len(subgroups) != len(increments):
         # Shared styles can omit the subgroup table when every increment is inert.
         name, tail = _block(style, at)
@@ -536,8 +599,8 @@ def _group_slots_with_mode(
             raise OriginFormatError("Unresolved shared Origin group settings")
         return {}, flags
     if (
-        len(subgroups) != len(increments)
-        or (spectrum_indices is None and any(subgroups))
+        (not single_stack and len(subgroups) != len(increments))
+        or (spectrum_indices is None and not patterned and any(subgroups))
         or any(
             _word(increments, index * 4) != (3 if binned_fill else 1)
             for index in active
@@ -550,7 +613,7 @@ def _group_slots_with_mode(
     fields = {}
     head = curves[0][0]
     defaults = {}
-    if group_fill and 0 in active:
+    if (column_group or group_fill) and 0 in active:
         defaults[1] = bytes(head[194:198])
     if group_fill and 1 in active and 0 not in active:
         defaults[0] = bytes(head[210:214])
@@ -567,7 +630,20 @@ def _group_slots_with_mode(
         3: "marker",
         4: "markeredgecolor",
         5: "markerfacecolor",
+        6: "hatch",
+        12: "linecolor",
+        18: "facecolor",
     }
+    if patterned:
+        # Fill advances within each worksheet subgroup. Hatch advances between
+        # subgroups. Several DataPlots address the same physical palette slot.
+        group_order = {}
+        members = []
+        for name in stack_groups:
+            members.append(group_order.get(name, 0))
+            group_order[name] = members[-1] + 1
+        ranks = {name: rank for rank, name in enumerate(group_order)}
+        slots_by_field = {1: members, 6: [ranks[name] for name in stack_groups]}
     for index, prop in properties.items():
         activate = None
         # A solid symbol initially paints both surfaces with the outline
@@ -608,6 +684,11 @@ def _group_slots_with_mode(
                 # Automatic column fills and symbol outlines track their series.
                 # The open symbol's automatic interior is white.
                 value = "#FFFFFF" if index == 5 else None
+            elif prop == "hatch":
+                code = _word(values, at)
+                if code not in COLUMN_HATCHES:
+                    raise OriginFormatError("Unsupported native column hatch")
+                value = COLUMN_HATCHES[code]
             elif prop != "marker":
                 value = opju.color(values, at)
             else:
@@ -697,6 +778,22 @@ def linked_bands(raw, curves, locations, stop, *, stacked=False):
     return targets, styles, stack_leader, independent
 
 
+def column_scale_owners(raw, locations, stop, *, secondary="right"):
+    """The per-plot settings own the ordinate; its header keeps a drawing cache."""
+    owners, _ = opju.plot_ordinates(
+        raw, locations, stop, {0: None, 8: "axis", 24: secondary}, "Unknown column ordinate binding"
+    )
+    if set(owners) == {None}:
+        return []
+    if set(owners) != {"axis", secondary}:
+        raise OriginFormatError("Unresolved dual-axis column grouping")
+    return owners
+
+
+def column_groups_from_comments(layer, scale_owners):
+    return not scale_owners and bool(layer[104] & 32 and layer[254] & 64)
+
+
 def uses_row_positions(record, x_source, tick_column):
     # A plot can use row positions independently of its labels. A matching
     # worksheet tick source also selects rows, even with the plot bit clear.
@@ -705,3 +802,253 @@ def uses_row_positions(record, x_source, tick_column):
     if len(record) <= opju.COLUMN_ROW_X_OFFSET:
         raise OriginFormatError("Missing native column position source")
     return bool(record[opju.COLUMN_ROW_X_OFFSET] & opju.COLUMN_ROW_X_FLAG)
+
+
+def indexed_columns(raw, curves, labels, tick_column, layer, *, scale_owners=None):
+    """Resolve row-indexed columns and their native grouping and ink owners."""
+    if len(layer) <= 254:
+        raise OriginFormatError("Incomplete indexed column layer settings")
+    if not sequential_group(curves):
+        raise OriginFormatError("Unresolved Origin column style group")
+    groups = []
+    x_source = curves[0][1]
+    data_positions = [not uses_row_positions(r, x_source, tick_column) for r, *_ in curves]
+    for index, (r, xcol, ycol, first, last) in enumerate(curves):
+        if (
+            r[76] not in (203, 213)
+            or r[76] != curves[0][0][76]
+            or not xcol
+            or xcol != x_source
+            or (first, last) != curves[0][3:]
+            or first != 0
+            or r[200:202] != bytes(2)
+        ):
+            raise OriginFormatError("Unsupported indexed Origin column geometry")
+        if layer[104] & 32 and layer[254] & 64:
+            group = (
+                labels(ycol)[1][3]
+                if column_groups_from_comments(layer, scale_owners)
+                else scale_owners[index]
+            )
+            if not group:
+                raise OriginFormatError("Missing native column subgroup label")
+            groups.append(group)
+    # The leading DataPlot owns the full cluster span in 1/5000 of a row.
+    # Its float width at 47 is a drawing cache: changing it alone leaves the
+    # native geometry unchanged, as does changing only a follower's width.
+    span = opju.uint16(curves[0][0], opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS
+    if not layer[104] & 32:
+        groups = [str(i) for i in range(len(curves))]
+    elif not layer[254] & 64:
+        groups = ["1"] * len(curves)
+    paints = _sequential_slots(
+        raw,
+        curves,
+        ((1,), (0,), (0, 1), (1, 6), (0, 12, 3), (0, 1, 12, 3), (12, 1, 3), (4, 1, 3)),
+        column_group=True,
+        stack_groups=groups,
+    )
+    if (1, "color") in paints and layer[104] & 32:
+        raise OriginFormatError("Unsupported stacked column outline group")
+    if not 0 < span <= 1:
+        raise OriginFormatError("Invalid saved column cluster width")
+    stacks = [dict(group=group, span=span, span_steps=opju.COLUMN_SPAN_STEPS) for group in groups]
+    rows_overpaint = curves[0][0][76] == 203 and any(data_positions)
+    for stack, actual in zip(stacks, data_positions, strict=True):
+        if actual:
+            stack["x_mode"] = "data"
+        if rows_overpaint:
+            stack["paint_order"] = "row"
+    return stacks, paints
+
+
+def bind_column_opacity(item, pen, remember):
+    """Expose the native brush once, including its error strokes and connectors."""
+    if pen is None:
+        return
+    source, header, span, offset = pen
+    style = item["style"]
+    style["alpha_steps"] = OPACITY_STEPS
+    if item["id"] == source:
+        style["alpha"] = (OPACITY_STEPS - header[offset]) / OPACITY_STEPS
+    else:
+        style.pop("alpha", None)
+        item.setdefault("style_sources", {})["alpha"] = source
+    remember("series:" + item["id"], "alpha", span, offset, "shared_bar_opacity")
+
+
+def column_body(
+    i,
+    sid,
+    head,
+    record,
+    controller,
+    paints,
+    owners,
+    remember,
+    *,
+    shared_outline,
+    controls_visibility,
+):
+    """Read indexed fills per member and link pens controlled by the first plot."""
+    owner = "series:" + sid
+    style = {"linewidth": opju.uint16(head, 208) / 500}
+    pigment, slot = paints[i, "facecolor"]
+    remember(owner, "facecolor", record, (194, slot), "group_color")
+    if (i, "color") in paints:
+        if head[FILL_FLAGS] != 12:
+            raise OriginFormatError("Unsupported indexed column brush settings")
+        style["edgecolor"], outline = paints[i, "color"]
+        remember(owner, "edgecolor", record, (210, outline), "group_color")
+        style["fill_opacity"] = (OPACITY_STEPS - head[FILL_TRANSPARENCY]) / OPACITY_STEPS
+        if pigment is None:
+            style["face_tint"] = 65
+        else:
+            style["facecolor"] = pigment
+    else:
+        style.update(
+            alpha=1 - head[FILL_TRANSPARENCY] / OPACITY_STEPS,
+            edgecolor=opju.color(head, 210),
+            facecolor=pigment,
+        )
+    links = {}
+    if (i, "hatch") in paints:
+        style["alpha_steps"] = OPACITY_STEPS
+        remember(owner, "alpha", controller, FILL_TRANSPARENCY, "shared_bar_opacity")
+        links = column_brush(
+            sid, owner, head, record, controller, slot, paints[i, "hatch"], style, owners, remember
+        )
+    shared = {}
+    symbols = (i, "markeredgecolor") in paints
+    if symbols or (shared_outline and (i, "hatch") not in paints):
+        remember(owner, "linewidth", controller, 208, "shared_points")
+        shared["linewidth"] = None
+    if symbols:
+        remember(owner, "edgecolor", controller, 210, "shared_color")
+        shared["edgecolor"] = None
+    if controls_visibility:
+        # Hiding the rectangles leaves their connecting lines and symbols in place.
+        style["visible"] = not bool(head[425] & 16)
+        remember(owner, "visible", controller, 425, "shared_object_visible")
+        shared["visible"] = None
+    links.update(_column_links(sid, style, owners, shared))
+    return style, links
+
+
+def column_brush(sid, owner, head, record, controller, face_slot, pattern, style, owners, remember):
+    hatch, hatch_slot = pattern
+    style["hatch"] = hatch
+    style["hatchcolor"] = "edge" if head[202:206] == opju.AUTO_COLOR else opju.color(head, 202)
+    style["hatch_linewidth"] = opju.uint16(head, 198) / 500
+    # Each line brush starts at the rectangle corner, with fixed physical
+    # spacing. Neither the hatch width nor the column width changes its pitch.
+    style["hatch_spacing_pt"] = dict(_COLUMN_HATCH_SPACINGS)
+    remember(owner, "hatch", record, (206, hatch_slot), "group_hatch")
+    for prop, offset, encoding in (
+        ("hatchcolor", 202, "hatchcolor"),
+        ("hatch_linewidth", 198, "points"),
+        ("edgecolor", 210, "color"),
+        ("linewidth", 208, "points"),
+    ):
+        remember(owner, prop, controller, offset, "shared_" + encoding)
+    shared = {
+        "facecolor": face_slot,
+        "hatch": hatch_slot,
+        "hatch_linewidth": None,
+        "hatchcolor": None,
+        "alpha": None,
+        "edgecolor": None,
+        "linewidth": None,
+    }
+    return _column_links(sid, style, owners, shared)
+
+
+def _column_links(sid, style, owners, shared):
+    """One owner per property and palette slot, including controller-wide pens."""
+    links = {}
+    for prop, slot in shared.items():
+        source = owners.setdefault((prop, slot), sid)
+        if source != sid:
+            del style[prop]
+            links[prop] = source
+    return links
+
+
+def column_top(i, r, head, record, controller, column_paints, line_owner, remember, linestyles):
+    """The group owns pen/marker sizes and inks. Palette and shape slots belong to members."""
+    symbol_palette = (i, "markeredgecolor") in column_paints
+    if symbol_palette and (
+        head[24] != 0 or head[302:306] != opju.AUTO_COLOR or r[425] & 0x60 != 0x20
+    ):
+        raise OriginFormatError("Unsupported independent column-top symbol brush")
+    automatic_marker = head[24] == 0 and (head[302:310] == opju.AUTO_COLOR * 2 or symbol_palette)
+    if (head[24] != 1 and not automatic_marker) or head[18] >= len(linestyles):
+        raise OriginFormatError("Unsupported native column-top pen or symbol")
+    ink_prop, ink_offset = ("markeredgecolor", 306) if symbol_palette else ("linecolor", 362)
+    line_ink, line_slot = column_paints[i, ink_prop]
+    marker, marker_slot = column_paints[i, "marker"]
+    top_style = dict(
+        color=line_ink,
+        linewidth=opju.uint16(head, 21) / 500,
+        linestyle=linestyles[head[18]] if r[425] & 64 else "none",
+    )
+    remember(line_owner, "color", record, (ink_offset, line_slot), "group_color")
+    remember(line_owner, "linewidth", controller, 21, "shared_points")
+    if r[425] & 64:
+        remember(line_owner, "linestyle", controller, 18, "shared_linestyle")
+    if r[425] & 32:
+        top_style.update(
+            marker=marker,
+            markersize=opju.uint16(head, 25) / 500,
+            **(
+                {}
+                if automatic_marker
+                else dict(
+                    markerfacecolor=opju.color(head, 302), markeredgecolor=opju.color(head, 306)
+                )
+            ),
+        )
+        remember(line_owner, "marker", record, (23, marker_slot), "group_marker")
+        for prop, offset, encoding in (
+            ("markersize", 25, "points"),
+            ("markerfacecolor", 302, "color"),
+            ("markeredgecolor", 306, "color"),
+        ):
+            if prop in top_style:
+                remember(line_owner, prop, controller, offset, "shared_" + encoding)
+    return top_style
+
+
+def add_column_tops(top_series, add, *, marker_profiles=False):
+    """Register connectors before their error strokes and bind the group controller once."""
+    shared_pens = {}
+    for parent, (line_id, x, y, style) in top_series.items():
+        sources = {}
+        for prop in (
+            "linestyle",
+            "linewidth",
+            "markersize",
+            "markerfacecolor",
+            "markeredgecolor",
+        ):
+            if prop in style and not (prop == "linestyle" and style[prop] == "none"):
+                source = shared_pens.setdefault(prop, line_id)
+                if source != line_id:
+                    sources[prop] = source
+                    del style[prop]
+        anchor = {"series": parent, "order": "x"}
+        if marker_profiles:
+            anchor["markers"] = column_markers()
+        elif "marker" in style:
+            # The connected marker has independent face and outline inks.
+            # Its gap uses the same symbol table as offset scatter plots.
+            anchor["stem_profiles"] = column_markers()
+        add(
+            line_id,
+            "line",
+            x,
+            y,
+            style,
+            bar_anchor=anchor,
+            **({"style_sources": sources} if sources else {}),
+        )
