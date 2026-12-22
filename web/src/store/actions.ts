@@ -294,6 +294,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
     ...(imported ? { chart: structuredClone(imported.chart) } : {}),
     ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
     overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
@@ -1080,6 +1081,8 @@ async function runLegacyManualSave(): Promise<void> {
 
 /** 打开排版时间线 = 右栏切到「时间线」页签（顶栏、排版菜单、命令面板共用；ADR 0101 2026-10-21 修订） */
 export function openTimeline(): void {
+  // 「打开时间线」说的是历史版本：上次停在「修改」也回到版本
+  useTimelineStore.getState().setView('versions')
   useUiStore.getState().setRightTab('timeline')
 }
 

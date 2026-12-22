@@ -612,6 +612,42 @@ fn in_flight_requests_are_never_preempted() {
 }
 
 #[test]
+fn replies_carry_the_time_each_request_really_spent_queued() {
+    let mut wd = Workerd::start();
+    let (sid, _) = wd.open(&["--first-sleep-ms", "1500"], 10_000);
+    let queued = |resp: &Value| {
+        resp["queue_wait_ms"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("响应没报排队时间: {resp:#?}"))
+    };
+    let mut render = |tag: i64| {
+        wd.send(
+            "render",
+            json!({"patches": [], "tag": tag}),
+            Some(&sid),
+            Some("Fig1"),
+            20_000,
+        )
+    };
+
+    let r1 = render(1); // 没人排在前面：立刻出队，自己跑 1.5 s
+    std::thread::sleep(Duration::from_millis(300));
+    let _superseded = render(2);
+    std::thread::sleep(Duration::from_millis(600));
+    let sent = std::time::Instant::now();
+    let r3 = render(3); // 顶掉 r2、占它的位置，但只算自己等的那段
+
+    let w1 = queued(&wd.wait(&r1, Duration::from_secs(20)));
+    let resp3 = wd.wait(&r3, Duration::from_secs(20));
+    let total3 = sent.elapsed().as_secs_f64() * 1000.0;
+    let w3 = queued(&resp3);
+    // 差值比较，不押绝对时长：r1 的运行时间不算排队；r3 等的是 r1 剩下的那段
+    assert!(w1 < 300.0, "没人排队却报等了 {w1} ms");
+    assert!(w3 > 100.0, "明明在等上一条却报 {w3} ms");
+    assert!(w3 <= total3, "排队 {w3} ms 比整个往返 {total3} ms 还长");
+}
+
+#[test]
 fn exports_are_executed_in_order_and_never_merged() {
     let trace = trace_path("exports");
     let mut wd = Workerd::start();

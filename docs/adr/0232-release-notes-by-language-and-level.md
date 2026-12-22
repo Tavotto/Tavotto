@@ -159,3 +159,11 @@ A script over 512 KB that carries its data inside the file …
 5. **旧片段的过渡**：v2 上线时有 14 个开着的 PR 带旧片段（只有英文）。PR 闸只认**新增**的 v2 片段（往 `UNRELEASED.md`
    加段落也不再算数）；已经在路上的旧片段在树上先容着——全树校验只列出、不红，否则它们一进合并队列就被踢出来；
    发版时 `collect` 不收旧片段，发版人补上中文、改成 v2 才能收，所以旧片段进不了生成的日志。
+
+6. **发布与镜像的路径（第三节）**：Release 资产名是 `notes.json` 与 `notes-index.json`（`notes-index.json` 只列版本与日期，
+   最多 20 版、新的在前，应用据此决定要取哪几版）；`latest.json` 顶层加 `notes_url`，有它才说明这一版有结构化日志。
+   国内镜像放在 `releases/<版本>/notes.json` 与 `notes-index.json`，随安装包一起同步，但**只是显示用的文字**：
+   校验不过只跳过这两个文件，不挡安装包发布；不要求构建来源证明（篡改只能改屏幕上的字，装什么仍由 updater 公钥验签决定）。
+   国内加速节点不放 notes，应用只问镜像与 GitHub。
+7. **应用取日志由壳做（第四节）**：新命令 `desktop_update_notes`，当前版本取壳自己的版本号，不信前端；来源顺序与检查更新同一个判据。
+   前端只拿原文，选语言、合并、分组全在 `web/src/lib/releaseNotes.ts`，切换界面语言不用重新取。

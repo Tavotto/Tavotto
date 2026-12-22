@@ -17,7 +17,7 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
@@ -3157,6 +3157,7 @@ export const createPackage = (
     pj?: string | null
     canvasId?: string
     canvasIds?: readonly string[]
+    includeOriginProjects?: boolean
   },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
@@ -3166,6 +3167,7 @@ export const createPackage = (
       stem, doc, settings,
       canvas_id: opts?.canvasId,
       canvas_ids: opts?.canvasIds,
+      include_origin_projects: opts?.includeOriginProjects,
     }),
   }, opts?.pj)
 
@@ -3202,6 +3204,7 @@ export interface ImportedChart {
   computed_frame?: ComputedRenderFrame
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
+  origin_source?: PanelObject['originProject']
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -3220,10 +3223,15 @@ export interface ImportedAsset {
   bytes: number
 }
 
-export function importAsset(file: Blob, name: string, pj?: string | null): Promise<ImportedAsset> {
+export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
+  const params = new URLSearchParams({ name })
+  if (page) params.set('page', page)
+  if (layer) params.set('layer', String(layer))
+  const archived = 'originSha256' in file
+  if (archived) params.set('origin_sha256', file.originSha256)
   return jsonFetch<ImportedAsset>(
-    `/api/assets/import?name=${encodeURIComponent(name)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    `/api/assets/import?${params}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archived ? undefined : file },
     pj,
   )
 }
@@ -5155,7 +5163,8 @@ export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
+    /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -5163,10 +5172,48 @@ export interface ChangePlanAnswer {
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
+    /** 第三期（ADR 0245 第七节）：下面三种的数据都是后端 `answerfacts` 算的，模型只挑了种类 */
+    | ({ kind: 'vision' } & ChangePlanAnswerVision)
+    | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
+    | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
   sketch?: 'sd-sem' | 'linear-log'
+}
+
+export type ChangePlanAnswerLook =
+  | 'sig-bracket'
+  | 'sig-stars'
+  | 'sig-p'
+  | 'legend-inside'
+  | 'legend-outside'
+  | 'legend-top'
+  | 'err-bar'
+  | 'err-band'
+  | 'err-points'
+
+/** 色觉对照：各系列在四种色觉下的色值；`pairs` = 几乎分不开的两两组合（下标指 `series`） */
+export interface ChangePlanAnswerVision {
+  series: { name: string; color: string }[]
+  rows: { mode: 'normal' | 'deutan' | 'protan' | 'gray'; colors: string[]; pairs: [number, number][] }[]
+}
+
+/** 印刷尺寸：图宽与规范栏宽；`font_pt` = 图里最小的字（各栏里是缩放后的） */
+export interface ChangePlanAnswerFit {
+  width_mm: number
+  columns: { id: 'single' | 'double'; mm: number; scale: number; font_pt?: number }[]
+  font_pt?: number
+  limit_pt?: number
+  journal?: string
+}
+
+/** 期刊对照：值取期刊规范库；`null` = 没规定 */
+export interface ChangePlanAnswerJournals {
+  journals: { id: string; label: string }[]
+  rows: { id: 'single_mm' | 'double_mm' | 'min_font_pt' | 'fonts' | 'min_dpi'; values: (number | string | null)[]; differs: boolean }[]
+  rev: number
 }
 
 export interface ChangePlanAnswerTune {
@@ -12049,6 +12096,10 @@ export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license
  */
 export interface LicenseUsage {
   agent_used: number | null
+  /** 这是哪段时间的额度：`refill` = `at` 起补充（带 `front_days` = 前这么多天的已一次发放，之后按天补），`daily` = 已在每日补充，`until` = 不再补充、可用到 `at`。UTC 秒；老服务端没有 */
+  period?: { kind: 'refill'; at: number; front_days?: number } | { kind: 'until'; at: number } | { kind: 'daily' }
+  /** 今日上限已到时才有：恢复时刻，UTC 秒 */
+  day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 

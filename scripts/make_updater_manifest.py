@@ -17,9 +17,12 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import plistlib
 import re
 import sys
+import tarfile
 from pathlib import Path
 
 # Windows 上 stdout 一旦不是真控制台（被 CI 捕获 / 管道 / 重定向）就退回系统区域
@@ -80,6 +83,50 @@ def collect(root: Path) -> dict[str, tuple[Path, Path]]:
             raise SystemExit(f"{key} 匹配到多个包：{found[key][0].name} 与 {path.name}")
         found[key] = (path, sig)
     return found
+
+
+def packaged_version(pkg: Path, sig: Path) -> str | None:
+    """包自己是哪一版，只看签名覆盖到的内容；读不出 = None。
+
+    与客户端 `src-tauri/src/update_package.rs` 同一判据（ADR 0121 §十一）：Windows 读
+    minisign trusted comment 里签名时的文件名，macOS 读包内顶层 .app 的 Info.plist。
+    """
+    try:
+        lines = base64.b64decode(sig.read_text(encoding="utf-8")).decode("utf-8").splitlines()
+    except ValueError:
+        return None
+    prefix = "trusted comment: "
+    if len(lines) < 3 or not lines[2].startswith(prefix):
+        return None
+    fields = lines[2][len(prefix) :].split("\t")
+    name = next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
+    if not name.endswith(".app.tar.gz"):
+        m = re.fullmatch(r".+_([^_]+)_x64-setup\.nsis\.zip", name)
+        return m.group(1) if m else None
+    try:
+        with tarfile.open(pkg, "r|gz") as tar:
+            for member in tar:
+                if re.fullmatch(r"(?:\./)?[^/]+\.app/Contents/Info\.plist", member.name):
+                    body = tar.extractfile(member)
+                    info = plistlib.loads(body.read()) if body else {}
+                    return info.get("CFBundleShortVersionString")
+    except (tarfile.TarError, OSError, EOFError, ValueError, plistlib.InvalidFileException):
+        return None
+    return None
+
+
+def check_packaged_versions(root: Path, version: str) -> None:
+    """清单声明的版本必须就是每个包自己的版本。
+
+    客户端对不上就拒装（防拿旧包冒充新版），所以这里漏过去 = 那个平台的用户全都更新不了。
+    """
+    for key, (pkg, sig) in sorted(collect(root).items()):
+        got = packaged_version(pkg, sig)
+        if got != version:
+            raise SystemExit(
+                f"{key} 的包 {pkg.name} 自己的版本是 {got}，清单要写 {version}"
+                "——客户端会拒装，那个平台的用户将无法更新"
+            )
 
 
 def build_manifest(
@@ -152,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         require,
         notes_url=args.notes_url,
     )
+    check_packaged_versions(args.artifacts, version)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"✓ {args.out}（{', '.join(manifest['platforms'])}）")

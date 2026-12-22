@@ -1343,6 +1343,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "科學表達",
+    "domainSpec": "圖片規範",
     "scopeCountAria": "{{label}}（{{count}}）",
     "tierUnverifiable": "無法自動檢查",
     "basisLabel": "檢查依據",
