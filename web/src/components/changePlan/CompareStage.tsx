@@ -565,6 +565,7 @@ export function CompareStage({
                 aria-valuemax={100}
                 aria-valuenow={Math.round(pos)}
                 onKeyDown={onKey}
+                data-change-plan-knob
                 data-glass-knob={ready || undefined}
                 className={cn(
                   'absolute top-1/3 flex -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:focus-ring',

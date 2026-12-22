@@ -65,3 +65,12 @@ it('开窗：重叠的并成一扇（含连环重叠），不出画框，坏框�
   expect(lensWindows([[NaN, 0, 1, 1], [3, 3, 0.1, 0.1]], [], 100, 100)).toEqual([])
   expect(coverage([edge], 200, 100)).toBeCloseTo(0.19)
 })
+
+it('开窗：并窗的外接框新切到原本避开的字时，把那段字整个收进来', () => {
+  const boxes = [[0.1, 0.1, 0.2, 0.2], [0.25, 0.25, 0.2, 0.2]] as const
+  const rects = lensWindows(boxes, [[0.5, 0.15, 0.2, 0.05]], 100, 100)
+  expect(rects).toHaveLength(1)
+  const [r] = rects
+  expect(r.x + r.w).toBeGreaterThanOrEqual(70)
+  expect(r).toEqual({ x: 1, y: 1, w: 70.5, h: 53 })
+})

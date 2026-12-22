@@ -180,18 +180,45 @@ function padded(b: FracBox, texts: readonly FracBox[], W: number, H: number): [n
   return [Math.max(0, o[0] - m[0]), Math.max(0, o[1] - m[1]), Math.min(W, o[2] + m[2]), Math.min(H, o[3] + m[3])]
 }
 
+type Edges = [number, number, number, number]
+const overlaps = (a: Edges, b: Edges) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+const contains = (a: Edges, b: Edges) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
+const union = (a: Edges, b: Edges): Edges => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]
+
+/**
+ * 两扇重叠的窗并成外接矩形。外接框比两扇原来占的地方大，可能新切到原本避开了的字：
+ * 那样的字整个收进窗里（收不回去——往回缩会切掉改动本身）。原来哪扇窗就压着的字（改的就是它）不管。
+ */
+function merged(a: Edges, b: Edges, texts: readonly Edges[]): Edges {
+  let m = union(a, b)
+  for (;;) {
+    const t = texts.find((t) => overlaps(t, m) && !contains(m, t) && !overlaps(t, a) && !overlaps(t, b))
+    if (!t) return m
+    m = union(m, t)
+  }
+}
+
 /** 改动处的窗口（CSS px）：重叠的并成一扇；量不出大小的框丢掉 */
 export function lensWindows(boxes: readonly FracBox[], texts: readonly FracBox[], W: number, H: number): Rect[] {
   const r = boxes
     .filter((b) => b.every(Number.isFinite) && b[2] >= 0 && b[3] >= 0)
     .map((b) => padded(b, texts, W, H))
     .filter((q) => q[2] - q[0] >= 1 && q[3] - q[1] >= 1)
+  // 文字框（留缝、不出画框），并窗时用
+  const words = texts.map(
+    (t): Edges => [
+      Math.max(0, t[0] * W - TEXT_GAP),
+      Math.max(0, t[1] * H - TEXT_GAP),
+      Math.min(W, (t[0] + t[2]) * W + TEXT_GAP),
+      Math.min(H, (t[1] + t[3]) * H + TEXT_GAP),
+    ],
+  )
   for (let i = 0; i < r.length; i++) {
     for (let j = i + 1; j < r.length; j++) {
       const a = r[i]
       const b = r[j]
-      if (a[0] >= b[2] || b[0] >= a[2] || a[1] >= b[3] || b[1] >= a[3]) continue
-      r[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]
+      if (!overlaps(a, b)) continue
+      r[i] = merged(a, b, words)
       r.splice(j, 1)
       // 变大之后可能又碰到前面的：从头再来
       i = -1
