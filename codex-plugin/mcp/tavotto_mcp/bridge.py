@@ -8193,7 +8193,8 @@ def layout_render(
 
 def layout_export_available() -> bool:
     """引擎有整页排版的导出 / 预检模块（`layoutexport`）且排版读取能力齐全；旧引擎没有就不出这两个工具。"""
-    return layout_render_available() and _optional_engine("layoutexport") is not None
+    lx = _optional_engine("layoutexport")
+    return layout_render_available() and lx is not None and hasattr(lx, "preflight_report")
 
 
 def require_layout_export():
@@ -8262,116 +8263,26 @@ def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
             message["key"] += "JournalSourceUnverified"
 
 
-#: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
-def _layout_skipped_checks(canvas: dict) -> list[str]:
-    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
-    texts = [o for o in objs if o.get("type") == "text"]
-    skipped = []
-    if any(o.get("textFormat") == "latex" for o in texts):
-        skipped.append("math_typeset")  # 公式能不能排出来
-    if any(o.get("sourceFont") for o in texts):
-        skipped.append("source_font")  # 原图字体在本机是否可用
-    return skipped
-
-
 def _layout_checks(
     state: _LayoutState,
     profile: dict,
     formats: list[str] | None = None,
     dpi: int | None = None,
 ) -> dict:
-    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
-    lx = require_layout_export()
-    render_errors = {
-        p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
-    }
-    spec = lx.canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
-    issues = lx.run_canvas_preflight(spec, profile)
-    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
-    for u in lx.unfaithful_objects(state.canvas):
-        issues.append(
-            {
-                "id": "layout-object-not-exportable",
-                "severity": "not_verifiable",
-                "text": f"{_layout_object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
-                "object_ids": [u["object"]],
-                "gids": [],
-                "detail": {"type": u["type"], "reason": u["reason"]},
-            }
-        )
-    issues += export_raster_issues(profile, formats, dpi)
-    _soften_raster_dpi_for_journal(profile, issues)
-    summary = engine_preflight.summarize(issues)
-    out = {
-        "ok": True,
-        "layout": state.layout,
-        "canvas_id": state.canvas.get("id"),
-        "revision": state.revision,
-        "profile": _profile_stamp(profile),
-        "page_mm": spec["page"],
-        "panels": [
-            {
-                "id": p.id,
-                "name": p.name,
-                "source": p.how,
-                **({"why": p.why} if p.why else {}),
-                "verified": state.manifests.get(p.id) is not None
-                or (p.how == "static" and p.kind == "raster"),
-            }
-            for p in state.plans
-        ],
-        "errors": summary["errors"],
-        "warnings": summary["warnings"],
-        "not_verifiable": summary["not_verifiable"],
-        "suggestions": summary["suggestions"],
-        "counts": summary["counts"],
-        "blocking": summary["blocking"],
-        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
-        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
-        "skipped_checks": _layout_skipped_checks(state.canvas),
-        "opened_sessions": state.opened,
-    }
-    if profile.get("journal_ref"):
-        out["journal_ref"] = profile["journal_ref"]
-    out["report"] = _format_layout_preflight(out, issues)
-    return out
+    """整页预检（回包与 `run_preflight` 同形）；判据与回包在引擎 `layoutexport.preflight_report`。"""
 
+    def amend(issues: list[dict]) -> None:
+        issues += export_raster_issues(profile, formats, dpi)
+        _soften_raster_dpi_for_journal(profile, issues)
 
-#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
-_LAYOUT_RENDER_FAILURES = ("open_failed", "export_failed")
-
-
-def _format_layout_preflight(out: dict, issues: list[dict]) -> str:
-    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
-    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
-    if not issues:
-        lines.append("✓ 全部通过")
-    label = {
-        "error": "✗ 阻断",
-        "warn": "! 警告",
-        "not_verifiable": "? 无法核验",
-        "suggestion": "· 建议",
-    }
-    for level in ("error", "warn", "not_verifiable", "suggestion"):
-        group = [i for i in issues if i["severity"] == level]
-        if not group:
-            continue
-        lines.append("")
-        lines.append(f"{label[level]}（{len(group)}）")
-        for issue in group:
-            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
-            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
-    if out["skipped_checks"]:
-        lines.append("")
-        lines.append(
-            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
-        )
-    if out["blocking"]:
-        lines.append("")
-        lines.append(
-            "有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。"
-        )
-    return "\n".join(lines)
+    return require_layout_export().preflight_report(
+        state,
+        profile,
+        stamp=_profile_stamp(profile),
+        amend=amend,
+        object_label=_layout_object_label,
+        blocking_note="有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。",
+    )
 
 
 def layout_preflight(
