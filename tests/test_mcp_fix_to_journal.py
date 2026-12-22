@@ -807,3 +807,15 @@ def test_r_figure_normalize_keeps_font_target_and_lists_width_unmet(sid):
     assert not [p for p in res["plan"]["patches"] if p["prop"] == "size_mm"]
     assert res["plan"]["patches"] and res["unmet"][0]["target_mm"] == 89.0
     assert "未达标" in "\n".join(server.normalize_report_lines(res))
+
+
+@pytest.mark.parametrize("key,axis", [("width_mm", 0), ("height_mm", 1)])
+def test_r_figure_single_dimension_rerun_keeps_the_aspect_ratio(sid, key, axis):
+    _as_r(sid)
+    size = bridge.get_session(sid).manifest["size_mm"]
+    target = round(size[axis] - 10, 3)
+    res = bridge.normalize_figure(sid, targets={key: target})
+    (unmet,) = res["unmet"]
+    wanted = [round(v * target / size[axis], 3) for v in size]
+    wanted[axis] = target
+    assert f"「宽度（mm）」设为 {wanted[0]:g}、「高度（mm）」设为 {wanted[1]:g}" in unmet["how"]
