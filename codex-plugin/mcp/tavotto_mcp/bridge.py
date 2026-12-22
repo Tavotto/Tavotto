@@ -10201,7 +10201,15 @@ def diagnostics_export(mode: object, project_path: object = None) -> dict:
             raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
     else:
         # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
-        opened = {s.project for s in _SESSIONS.values()}
+        # 会话账本不随工作区根变化清空：推断来的项目一样过当前的范围校验，过不了的不带
+        opened = set()
+        for s in list(_SESSIONS.values()):
+            try:
+                real = check_scope(s.project)
+            except (BridgeError, OSError, ValueError):
+                continue
+            if os.path.isdir(real):
+                opened.add(real)
         root = next(iter(opened)) if len(opened) == 1 else None
     pid = project_id(root) if root else None
     out: dict = {"mode": mode, "project_included": root is not None, "sent": False}
