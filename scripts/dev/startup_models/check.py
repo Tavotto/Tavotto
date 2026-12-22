@@ -27,6 +27,9 @@ def cases():
         CleanTmp=True,
         CleanBad=True,
         CleanLast=True,
+        KeepCredential=True,
+        LoginLimit=True,
+        RedeemOnce=True,
     )
     inv = "NoPrematureNavigation SameLaunch Bound NoFailedChild NoLeftovers Authenticated Classified NoExchangeOnSplash"
     for tag, change, result in [
@@ -50,6 +53,11 @@ def cases():
             "Feedback",
         ),
         ("uncommitted-advice", dict(Mode='"html-stall"'), "pass"),
+        ("login-drop", dict(Mode='"login-drop"'), "pass"),
+        ("login-dead", dict(Mode='"login-dead"'), "pass"),
+        ("forget-credential", dict(Mode='"login-drop"', KeepCredential=False), "HealthyStarts"),
+        ("endless-login", dict(Mode='"login-dead"', LoginLimit=False), "Bound"),
+        ("redeem-twice", dict(RedeemOnce=False), "Bound"),
     ]:
         yield (
             "DesktopHandshake",
