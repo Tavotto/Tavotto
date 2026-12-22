@@ -9600,7 +9600,7 @@ export default interface Resources {
         "argsHidden_other": "{{count}} 个（含口令，不显示）",
         "argsNone": "不带参数",
         "argsReused_other": "沿用上次成功的 {{count}} 个参数",
-        "errorFull": "完整错误信息",
+        "errorFull": "技术信息",
         "errorTruncated": "太长，只保留了最后一部分。",
         "failedFigures": "没画出来的图：{{names}}。其余的图可以照常编辑。",
         "failedFiguresWhy": "没画出来的图：{{names}}。{{why}}其余的图可以照常编辑。",
