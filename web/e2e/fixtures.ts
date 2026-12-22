@@ -35,6 +35,13 @@ function launchCommand(offline = false, planModel?: string, dataChatModel = fals
   }
 }
 
+/** 像素对照要和实际重画共用解释器。源码启动时 PATH 上的 python3 可能是另一版 Matplotlib。
+ * 测打包产物时保留外部夹具的解释器选择，绝不把应用可执行文件当成 Python。 */
+export function figurePython(): string {
+  return process.env.TAVOTTO_WORKER_PYTHON || process.env.TAVOTTO_PYTHON ||
+    (process.env.TAVOTTO_EXE ? (process.platform === 'win32' ? 'python' : 'python3') : launchCommand().cmd)
+}
+
 export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer()
@@ -400,6 +407,21 @@ export async function waitForDocumentReady(page: Page): Promise<void> {
   const stage = page.locator('[data-canvas-stage]')
   await expect(stage).toHaveCount(1, { timeout: 60_000 })
   await expect(stage).toHaveAttribute('data-document-state', 'ready', { timeout: 60_000 })
+}
+
+/** 同一浏览器任务中选取并测量屏幕上唯一的当前节点。两步之间若恰好重挂 SVG，
+ * 先拿到的旧句柄会脱离文档，返回全零矩形，伪装成整幅图移动了一次。 */
+export function liveElementBox(page: Page, target: string | { selector: string }) {
+  return page.evaluate((current) => {
+    const selector = typeof current === 'string'
+      ? `[data-element-svg] [id="${CSS.escape(current)}"]`
+      : current.selector
+    const nodes = document.querySelectorAll(selector)
+    if (nodes.length !== 1) throw new Error(`${selector} 应只有一个挂载节点，实际 ${nodes.length}`)
+    const { x, y, width, height } = nodes[0].getBoundingClientRect()
+    if (!(width > 0 && height > 0)) throw new Error(`${selector} 的屏幕矩形为空`)
+    return { x, y, width, height }
+  }, target)
 }
 
 /** 素材预览 PNG 可早于快速编辑与引擎正文到达，不能拿它当图内编辑已就绪。 */

@@ -389,6 +389,11 @@ def test_complete_frame_profile_export_canonical_is_F_scene_stays_S(project):
     assert frame_box[2] > 100.5 and frame_box[3] > 100.5
     assert frame_box[0] < 0 or frame_box[1] < 0  # 有墨迹越出源框，才有负原点
     assert frame_svg.get("width") == f"{frame_box[2]:g}pt"
+    opened = client.post("/api/assets/import?name=frame.svg", data=outputs["svg"].read_bytes())
+    assert opened.status_code == 201
+    panel_info = opened.get_json()["imported_chart"]
+    assert panel_info["computed_frame"]["rect_pt"] == pytest.approx(frame_box, rel=1e-5)
+    assert "presentation" not in panel_info
     # canonical PDF 页面 = F（pt），与 SVG envelope 一致
     assert size == pytest.approx((frame_box[2], frame_box[3]), abs=0.05)
 

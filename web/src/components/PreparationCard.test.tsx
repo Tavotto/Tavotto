@@ -2683,6 +2683,26 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     )
   })
 
+  it('默认脚本目录是「两处 glob 命中不同文件」派生的（grant.implied_by = probe_tiebreak）：详情里一行灰字说清数据从哪读、怎么换；别的情形不出（ADR 0084 修订）', async () => {
+    const grant = (implied_by: string | null) => ({
+      plan: { grant: { cwd_write: { granted: true, granted_at: null, mode: 'project' }, decided: false, implied_by } },
+    })
+    const note = () => details()?.querySelector('[data-prep-probe-tiebreak]')
+    await mount()
+    await openWith(report({ ...STATES.completedUnlinked, ...grant('probe_tiebreak') } as never))
+    await toggleDetails()
+    expect(note()?.textContent).toBe('数据按脚本所在目录读取。想换成项目根，可在渲染环境里改运行目录。')
+    expect(note()?.className ?? '').not.toMatch(/\bbg-/) // 灰字一行，不加底色块
+    for (const other of ['user_interpreter', 'runtime_evidence', null]) {
+      await openWith(report({ ...STATES.completedUnlinked, ...grant(other) } as never))
+      expect(details()).not.toBeNull() // 详情仍开着：这一行是真没出，不是没展开
+      expect(details()?.querySelector('[data-prep-unlinked]')).not.toBeNull()
+      expect(note()).toBeNull()
+    }
+    await openWith(report(STATES.completedUnlinked))
+    expect(note()).toBeNull()
+  })
+
   it('部分捕获同时替换掉了带参数产出的图名：详情里照样说清哪些已不再关联（#1134 Codex r4310249719）', async () => {
     await mount()
     await openWith(report({ ...STATES.completedPartial, unlinked_stems: ['a_scaled'] }))
@@ -3239,6 +3259,16 @@ describe('Import Origin：「确认包名」打开框', () => {
     expect(panel().querySelector('[data-origin-input], input[type="text"]')).toBeNull()
   })
 
+  it('标题直接写出库名（名字向本机后端取一次）；取不到时仍是只带计数的那句；等确认包名时详情里不摆「没被采用的环境」', async () => {
+    vi.mocked(fetchDependencyOffer).mockResolvedValue({ offer: planOffer(), groups: [], rounds_remaining: 3 })
+    await mount()
+    await openWith(report(STATES.originConfirm))
+    await act(async () => {})
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行前请确认 lab_tools 的安装包名')
+    expect(panel().querySelector('[data-prep-env-not-used]')).toBeNull()
+    vi.mocked(fetchDependencyOffer).mockReset()
+  })
+
   it('取不到载荷：卡片上说一句人话，不开框', async () => {
     await mount()
     await openWith(report(STATES.originConfirm))
@@ -3719,11 +3749,31 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(confirmReport())
       expect(panel().dataset.prepState).toBe('file_ops_confirm')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个脚本需要真正把文件写到磁盘上，才能运行完成')
+      // 主句点名这张图（图名取自报告目标或脚本主干；长名字中间省略）
+      expect(line).toMatch(/^\S+ 需要在当前项目文件夹中保存文件，才能继续生成$/)
       expect(line + (primary()?.textContent ?? '')).not.toMatch(/safe|native|沙盒|执行器|安全运行|原样运行/i)
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('允许并运行')
       expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+    })
+
+    it('详情里不外露内部来源：没有「不是桌面窗口发起的，没有换」，默认的临时目录也不单列一行（n4）', async () => {
+      await mount()
+      await openWith(confirmReport())
+      await toggleDetails()
+      expect(details()?.querySelector('[data-prep-history]')).toBeNull()
+      expect(details()?.textContent ?? '').not.toMatch(/桌面窗口|沙盒/)
+    })
+
+    it('主句点名这张图；长名字中间省略、保头保尾（n4）', async () => {
+      await mount()
+      const r = confirmReport()
+      r.target = { ...r.target, kind: 'script', script: 'analysis/a_very_long_decay_fit_with_cache_figure_name.py', stem: null } as typeof r.target
+      await openWith(r)
+      const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
+      expect(line).toContain('…')
+      expect(line.startsWith('a_very')).toBe(true)
+      expect(line).toContain('需要在当前项目文件夹中保存文件，才能继续生成')
     })
 
     it('点一次：认领报告里的 confirm_native_run，并原样回显它带的一次性 token', async () => {
@@ -3743,7 +3793,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(confirmReport())
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('This script needs to really write files to disk to finish')
+      expect(line).toMatch(/^\S+ needs to save files in the current project folder to continue generating$/)
       expect(primary()?.textContent).toBe('Allow and run')
       expect(line + primary()?.textContent).not.toMatch(/[一-鿿]/)
     })

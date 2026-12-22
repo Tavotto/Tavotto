@@ -90,6 +90,8 @@ order: 120
     （值名 = 壳的文件名）开调试端口，用完即删——`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被
     Tauri 自带参数覆盖、HKCU 策略不生效；与本机 WebView2 Runtime 同版本的 msedgedriver（验
     Authenticode）以 `debuggerAddress` **附着**，不用 tauri-driver（没有预编译、也不需要）。
+    端口就绪后在启动预算内等唯一可调试的应用页或救援页。检查安装等待和启动故障时也可在启动页附着。
+    每次启动只建一次会话，建会话前后核对进程和窗口。建会话失败时只记阶段和探测次数，禁存调试地址及页面数据。
   * **不注入全局输入**：键鼠经 CDP 进这个 WebView 的渲染进程；窗口级动作按**句柄**投消息
     （`WM_CLOSE`、菜单 `WM_COMMAND`、对话框控件 `WM_SETTEXT` / `BM_CLICK`）；剪贴板由测试进程
     以「另一个应用」的身份读写。`SendInput` 一类名字不许出现在夹具里；muda 的预定义剪切 /

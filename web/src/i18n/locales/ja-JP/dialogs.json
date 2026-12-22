@@ -333,6 +333,7 @@
     "transparent": "背景を透明にする（PNG / TIFF のみ）",
     "transparentNotForRaster": "この図はそのままエクスポートされるため、図自体の背景が保持されます。",
     "transparentPageOnly": "スクリプトのない図は、キャンバスの背景のみが透明になり、図自体の塗りは保持されます。",
+    "svgOutlineText": "SVG の文字をアウトライン化",
     "transparentFigureUnavailable": "{{figure}}：スクリプトで図自体の塗りを除去できなかったため、キャンバスの背景のみを除去しました。",
     "warningsIntro": "次の変更は再描画した図に適用できなかったため、出力結果がキャンバスと異なる場合があります：",
     "advancedLabel": "詳細設定",

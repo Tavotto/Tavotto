@@ -39,6 +39,68 @@ def data_image(raw=None):
     return f'<image width="10" height="10" href="data:image/png;base64,{encoded}"/>'
 
 
+@pytest.mark.parametrize("action", ["normalize", "vector", "inspect", "scene"])
+def test_small_svg_reads_are_sized_to_the_file(tmp_path, monkeypatch, action):
+    """Record actual read requests at the open file, independent of Python allocation tracing."""
+    from pathlib import Path
+
+    from tavotto import svgscene
+    from tavotto.engine import artifactinspect
+
+    path = tmp_path / "small.svg"
+    data = svg('<path d="M0 0 L1 1"/>')
+    path.write_bytes(data)
+    opened = Path.open
+    sizes = []
+
+    def tracked(file, *args, **kwargs):
+        stream = opened(file, *args, **kwargs)
+        if file == path and stream.mode == "rb":
+            original = stream.read
+
+            def read(n=-1):
+                sizes.append(n)
+                return original(n)
+
+            stream.read = read
+        return stream
+
+    monkeypatch.setattr(Path, "open", tracked)
+    if action == "normalize":
+        artifactinspect.normalize_worker_svg(path)
+    elif action == "vector":
+        assert artifactinspect.svg_vector(path)
+    elif action == "inspect":
+        assert I.observe_svg(path)["integrity"] == I.VERIFIED
+    else:
+        assert svgscene.read_scene(path)
+    assert sizes and all(0 < n <= len(data) + 1 for n in sizes)
+
+
+def test_stat_is_only_a_read_size_hint_and_cannot_hide_svg_suffixes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tavotto.rendercore import svgcheck
+
+    path = tmp_path / "changed.svg"
+    data = svg()
+    path.write_bytes(data)
+    limit = SVGBudget(max_bytes=len(data))
+    assert svgcheck.read_svg_bytes(path, limit) == data
+    path.write_bytes(data + b"<evil/>")
+    with pytest.raises(SVGError, match="svg_resource_limit"):
+        svgcheck.read_svg_bytes(path, limit)
+    # The directory entry may have described a shorter file when we opened it.
+    for seen in (0, len(data) - 2, len(data)):
+        monkeypatch.setattr(svgcheck, "fstat", lambda fd, size=seen: SimpleNamespace(st_size=size))
+        with pytest.raises(SVGError, match="svg_resource_limit"):
+            svgcheck.read_svg_bytes(path, limit)
+        complete = svgcheck.read_svg_bytes(path, SVGBudget())
+        assert complete == data + b"<evil/>"
+        with pytest.raises(SVGError):
+            parse_svg(complete)
+
+
 def test_svg_integrity_dimensions_structure_and_outline_truth(tmp_path):
     path = tmp_path / "figure.svg"
     data = svg('<defs><path id="glyph" d="M0 0L2 2"/></defs><use href="#glyph"/>')

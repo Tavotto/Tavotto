@@ -238,65 +238,139 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
-test('精修站接引擎后又退回离线：退回之前发出的那次渲染晚到，不落进快照（画布上仍是快照那张图，不变成白框占位）（#2667）', async ({ app, page }) => {
-  test.setTimeout(180_000)
-  // 舞台页记下外层最后一条命令要不要接引擎（`live`）：退回离线 = 外层发来 live 为空的命令
-  await page.addInitScript(() => {
-    if (!location.search.includes('stage=1')) return
-    const w = window as unknown as { __live: unknown }
-    w.__live = undefined
-    window.addEventListener('message', (e) => {
-      const d = e.data as { type?: unknown; live?: unknown } | null
-      if (d?.type === 'tavotto-stage') w.__live = d.live ?? null
+type HeldRender = {
+  release: () => void
+  read: number
+  delivered: number
+}
+
+for (const fault of ['首图无回应', '副本回收', '成功晚到'] as const) {
+  test(`精修站接引擎后又退回离线：${fault}，迟到的渲染不替换快照、不出现白框（#2667）`, async ({ app, page }) => {
+    test.setTimeout(180_000)
+    // 舞台页记下外层最后一条命令要不要接引擎（`live`）：退回离线 = 外层发来 live 为空的命令
+    await page.addInitScript(() => {
+      if (!location.search.includes('stage=1')) return
+      const w = window as unknown as { __live: unknown }
+      w.__live = undefined
+      window.addEventListener('message', (e) => {
+        const d = e.data as { type?: unknown; live?: unknown } | null
+        if (d?.type === 'tavotto-stage') w.__live = d.live ?? null
+      })
     })
-  })
-  const a = await app({ noProject: true })
-  // 副本的第一次渲染扣住不回；扣住期间副本被回收（其余副本请求回 409 no_project → 舞台静默退回离线，外层换成快照版的精修）。
-  // 退回之后再放那次渲染回来：CI 上 CPU 降速 12 倍时外层 6 s 的退路先到点、在途的那次 200 晚到，就是这个顺序
-  let release!: () => void
-  const held = new Promise<void>((r) => (release = r))
-  let renderSeen!: () => void
-  const seen = new Promise<void>((r) => (renderSeen = r))
-  await page.route('**/api/engine/render**', async (r) => {
-    renderSeen()
-    await held
-    await r.continue().catch(() => undefined)
-  })
-  await page.route('**/api/runtime/preview**', async (r) => {
-    await seen
-    await r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'no_project' }) }).catch(() => undefined)
-  })
-  await page.goto(a.baseURL)
-  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
-  await page.locator('[data-story-option="data"]').click()
-  await advance(page) // → 出图
-  // 那次渲染落定（回来了，或舞台作废它时被 abort 掉）
-  const renderSettled = new Promise<void>((resolve) => {
-    const done = (q: Request) => {
-      if (q.url().includes('/api/engine/render')) resolve()
+    const a = await app({ noProject: true })
+    if (fault === '成功晚到') {
+      await page.addInitScript(() => {
+        if (!location.search.includes('stage=1')) return
+        const w = window as Window & { __held?: HeldRender }
+        let release!: () => void
+        const held = new Promise<void>((resolve) => { release = resolve })
+        const audit = w.__held = { release, read: 0, delivered: 0 }
+        const send = window.fetch.bind(window)
+        window.fetch = async (input, init) => {
+          const response = await send(input, init)
+          if (response.status !== 200 || new URL(response.url).pathname !== '/api/engine/render') return response
+          // 先真正读完这次请求的 SVG 和 manifest。此后即使收到取消，成功的 JSON 仍会交回应用。
+          const json = response.json.bind(response)
+          response.json = async () => {
+            const result = await json()
+            if (!result?.svg || !result?.manifest) throw new Error('没有可显示的渲染结果')
+            audit.read++
+            await held
+            audit.delivered++
+            return result
+          }
+          return response
+        }
+      })
     }
-    page.on('requestfinished', done)
-    page.on('requestfailed', done)
-  })
-  await advance(page) // → 精修
-  await seen
-  const stageFrame = () => page.frames().find((f) => f.url().includes('stage=1'))!
-  const stage = page.frameLocator('iframe[src*="stage=1"]')
-  await expect.poll(() => stageFrame().evaluate(() => (window as unknown as { __live: unknown }).__live), { timeout: 30_000 }).toBeNull()
-  // 退回离线：快照那张图在（纵轴标题是快照里的那一份）
-  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 30_000 })
-  release()
-  await renderSettled
-  // 晚到的那次回包落地之后再看一段：快照那张图一直在，占位框没有出现
-  for (let i = 0; i < 12; i++) {
-    await page.waitForTimeout(250)
-    const scene = await stageFrame().evaluate(() => {
-      const q = (s: string) => document.querySelectorAll(s).length
-      return { svg: q('[data-canvas-stage] [data-element-svg]'), placeholder: q('[data-runtime-placeholder]'), ylabel: q('[data-canvas-stage] g[id="axes_0.ylabel"]') }
+    // 副本打开、首图可用与迟到的回包是三件事。
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let renderSeen!: (r: Request) => void
+    const seen = new Promise<Request>((resolve) => { renderSeen = resolve })
+    await page.route('**/api/engine/render**', async (route) => {
+      renderSeen(route.request())
+      if (fault !== '成功晚到') await held
+      await route.continue().catch(() => undefined)
     })
-    expect(scene, `回包落地后 ${(i + 1) * 250} ms`).toEqual({ svg: 1, placeholder: 0, ylabel: 1 })
-  }
-})
+    await page.goto(a.baseURL)
+    await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+    await page.locator('[data-story-option="data"]').click()
+    await advance(page) // → 出图
+    await advance(page) // → 精修
+    const request = await seen
+    const stageFrame = request.frame()
+    expect(stageFrame.url()).toContain('stage=1')
+    const stage = page.frameLocator('iframe[src*="stage=1"]')
+    const snapshot = stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')
+    // 不假设首图旁边一定还会读一张缩略图。用同一副本的请求通过真实舞台隔离层触发回收。
+    try {
+      if (fault === '副本回收') {
+        const pj = new URL(request.url()).searchParams.get('pj')
+        if (!pj) throw new Error('没有拿到示例副本')
+        const path = `/api/panels?pj=${encodeURIComponent(pj)}`
+        await page.route(url => url.pathname + url.search === path, route => route.fulfill({
+          status: 409, json: { code: 'no_project' },
+        }), { times: 1 })
+        expect(await stageFrame.evaluate(async url => (await fetch(url)).status, path)).toBe(409)
+      }
+      await expect.poll(() => stageFrame.evaluate(() => (window as unknown as { __live: unknown }).__live), { timeout: 30_000 }).toBeNull()
+      await expect(snapshot).toBeVisible({ timeout: 30_000 })
+      // 从放行前开始逐帧核对，不能让两次抽样之间闪过的占位符漏掉。
+      await stageFrame.evaluate(() => {
+        const audit = { count: 0, gap: '', running: true }
+        Object.assign(window, { __snapshotAudit: audit })
+        function sample() {
+          if (!audit.running) return
+          const q = (s: string) => document.querySelectorAll(s).length
+          const svg = q('[data-canvas-stage] [data-element-svg]')
+          const placeholder = q('[data-runtime-placeholder]')
+          const ylabel = q('[data-canvas-stage] g[id="axes_0.ylabel"]')
+          audit.count++
+          if (!audit.gap && (svg !== 1 || placeholder || ylabel !== 1)) {
+            audit.gap = JSON.stringify({ frame: audit.count, svg, placeholder, ylabel })
+          }
+          requestAnimationFrame(sample)
+        }
+        sample()
+      })
+    } finally {
+      release()
+    }
+    // 本次渲染确已结束（回包或在舞台作废时被取消），不能被另一份渲染的结束事件提前唤醒。
+    const response = await request.response()
+    if (response) await response.finished()
+    else expect(request.failure()).not.toBeNull()
+    if (fault === '成功晚到') {
+      expect(response?.status()).toBe(200)
+      const read = await stageFrame.evaluate(() => {
+        const audit = (window as Window & { __held?: HeldRender }).__held
+        if (!audit) throw new Error('没有记录到首图响应')
+        const counts = [audit.read, audit.delivered]
+        audit.release()
+        return counts
+      })
+      expect(read).toEqual([1, 0])
+      await expect.poll(() => stageFrame.evaluate(() => (window as Window & { __held?: HeldRender }).__held?.delivered)).toBe(1)
+    }
+    // 晚到的那次回包落地之后再看一段：快照那张图一直在，占位框没有出现
+    for (let i = 0; i < 12; i++) {
+      await page.waitForTimeout(250)
+      const scene = await stageFrame.evaluate(() => {
+        const q = (s: string) => document.querySelectorAll(s).length
+        return { svg: q('[data-canvas-stage] [data-element-svg]'), placeholder: q('[data-runtime-placeholder]'), ylabel: q('[data-canvas-stage] g[id="axes_0.ylabel"]') }
+      })
+      expect(scene, `回包落地后 ${(i + 1) * 250} ms`).toEqual({ svg: 1, placeholder: 0, ylabel: 1 })
+    }
+    const audit = await stageFrame.evaluate(() => {
+      const result = (window as unknown as { __snapshotAudit: { running: boolean; count: number; gap: string } }).__snapshotAudit
+      result.running = false
+      return result
+    })
+    expect(audit.count).toBeGreaterThan(1)
+    expect(audit.gap).toBe('')
+  })
+}
 
 for (const motion of ['no-preference', 'reduce'] as const) {
   test.describe(`精修站露出之后取景不再变（${motion === 'reduce' ? '减少动态效果' : '普通动态'}）`, () => {

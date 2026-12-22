@@ -3,7 +3,7 @@
  * 有选中时把选区的包围盒放进视野（`fitRectAnimated`，与「适应画布」同一条补间）。
  * 主语：认 `data-zoom-menu` / `data-zoom-value-row` / `data-zoom-selection-item`；动作认 viewport store 的调用。
  */
-import { act } from 'react'
+import { act, Profiler } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ZoomControls } from './ZoomControls'
@@ -65,6 +65,25 @@ describe('缩放菜单', () => {
   it('没有选中：「缩放到选中」置灰', async () => {
     await open()
     expect(item().hasAttribute('data-disabled')).toBe(true)
+  })
+
+  it('菜单关闭时拖动不刷新倍率，展开时仍跟随选区的可见性', async () => {
+    const rendered = vi.fn()
+    act(() => useSelectionStore.setState({ ids: [text.id] }))
+    await act(async () => {
+      root.render(<Profiler id="zoom" onRender={rendered}><ZoomControls /></Profiler>)
+    })
+    expect(rendered).toHaveBeenCalled()
+    rendered.mockClear()
+    act(() => useDocumentStore.getState().silent((d) => { d.objects[0].x += 1 }))
+    expect(rendered).not.toHaveBeenCalled()
+
+    await open()
+    expect(item().hasAttribute('data-disabled')).toBe(false)
+    act(() => useDocumentStore.getState().silent((d) => { d.objects[0].hidden = true }))
+    expect(item().hasAttribute('data-disabled')).toBe(true)
+    act(() => useDocumentStore.getState().silent((d) => { d.objects[0].hidden = false }))
+    expect(item().hasAttribute('data-disabled')).toBe(false)
   })
 
   it('有选中：把选区包围盒交给 fitRectAnimated', async () => {

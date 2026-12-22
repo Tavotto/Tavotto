@@ -184,6 +184,49 @@ it('bad or mismatched archive replies cannot borrow current disk bytes or the le
   expect(archiveCalls()).toHaveLength(1)
 })
 
+it('the archive queue advances after a silent document and never accepts its late success', async () => {
+  const a = archive(), b = archive('b')
+  const stale = deferred<Response>()
+  fetcher.mockImplementation(async (_url, init) => {
+    const key = JSON.parse(String(init?.body)).figure_snapshot.snapshotId
+    return key === a.figureSnapshot!.snapshotId ? stale.promise : archiveResponse(b.figureSnapshot!)
+  })
+  const first = vi.fn(), second = vi.fn()
+  void useAssetStore.getState().ensureFigureSnapshotSource(a).then(first)
+  void useAssetStore.getState().ensureFigureSnapshotSource(b).then(second)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(archiveCalls()).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(30_500)
+  expect(first).toHaveBeenCalledExactlyOnceWith(false)
+  expect(second).toHaveBeenCalledExactlyOnceWith(true)
+  expect(archiveCalls()).toHaveLength(3)
+  expect(archiveCalls().map(([, init]) => init?.signal?.aborted)).toEqual([true, true, false])
+  stale.resolve(archiveResponse(a.figureSnapshot!))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(useAssetStore.getState().figureSnapshots[figureSnapshotSourceKey(a)!]).toBe(false)
+  expect(useAssetStore.getState().figureSnapshots[figureSnapshotSourceKey(b)!]).toBe(true)
+})
+
+it('clearing original evidence cancels the actual read even when fetch ignores abort', async () => {
+  const stale = deferred<Response>()
+  fetcher.mockReturnValueOnce(stale.promise)
+  const first = vi.fn()
+  void useAssetStore.getState().ensureOriginalSource(png.fileId).then(first)
+  await vi.advanceTimersByTimeAsync(1)
+  const originals = () => fetcher.mock.calls.filter(([url]) => String(url).includes('/api/panel-stem?'))
+  expect(originals()).toHaveLength(1)
+  const signal = originals()[0][1]?.signal
+  expect(signal?.aborted).toBe(false)
+  useAssetStore.getState().clear()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(signal?.aborted).toBe(true)
+  expect(first).toHaveBeenCalledExactlyOnceWith(null)
+  stale.resolve(Response.json(facts))
+  await vi.advanceTimersByTimeAsync(61_000)
+  expect(originals()).toHaveLength(1)
+  expect(useAssetStore.getState().originalSources).toEqual({})
+})
+
 it('archive negative facts coalesce and cache until refresh, which also invalidates prior positives', async () => {
   const a = archive()
   fetcher.mockResolvedValueOnce(new Response('{}', { status: 404 }))

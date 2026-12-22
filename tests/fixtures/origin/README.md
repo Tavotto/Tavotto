@@ -1,0 +1,1 @@
+OriginLab's `multiBridge` and `Speedometer` projects are copied from OriginLab's MIT-licensed [Templates](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates) collection (see `originlab/LICENSE`). The parser tests read them as binary `.opju` projects.

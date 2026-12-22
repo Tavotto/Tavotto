@@ -53,8 +53,9 @@ export interface SaveIssue {
    * - `io`：写盘本身失败（磁盘满、权限、后端不可达）
    * - `stale`：另一个标签页存了更新的版本（后端 `stale_write`）
    * - `external`：磁盘上那份不是我上次读到/写出的那份（后端 `external_change`）
+   * - `recovery`：恢复时还有并发改写，需先另存，再确认保留下来的版本
    */
-  kind: 'io' | 'stale' | 'external'
+  kind: 'io' | 'stale' | 'external' | 'recovery'
   docId: string
   /** 磁盘上那份的摘要（`external` / `stale`）；拿不到时为 null */
   disk?: DiskDocumentSummary | null
@@ -79,6 +80,8 @@ export const isStaleWrite = (err: unknown) =>
   err instanceof ApiError && err.status === 409 && err.body.code === 'stale_write'
 export const isExternalChange = (err: unknown) =>
   err instanceof ApiError && err.status === 409 && err.body.code === 'external_change'
+export const isRecoveryRequired = (err: unknown) =>
+  err instanceof ApiError && err.status === 409 && err.body.code === 'document_recovery_required'
 
 export type SaveTrigger = 'manual' | 'autosave'
 export type SaveOutcome = 'ok' | 'conflict' | 'failed'
@@ -95,6 +98,7 @@ export interface WrittenInfo {
   pj: string | null
   metadata: WrittenMetadata
   figureSnapshots?: Record<string, FigureSnapshot>
+  missingSnapshots?: { sources: string[]; project?: Extract<ProjectLayoutResult, { state: 'saved' }> }
   chartSources?: ChartSourceReceipt[]
   snapshotContext?: FigureSnapshotSaveContext
   bindingWrite?: BindingWrite
@@ -112,7 +116,7 @@ export interface DiskApi {
     pj: string | null,
     projectWrite?: ProjectWriteSpec,
     bindingWrite?: BindingWrite,
-  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'chart_sources' | 'project_layout' | 'project_file'> & {
+  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'svg_snapshot_warnings' | 'chart_sources' | 'project_layout' | 'project_file'> & {
     saved_at?: number
     revision?: string | null
   }>
@@ -128,10 +132,10 @@ export interface DiskWriterPorts {
   isCurrent: (id: string) => boolean
   /**
    * 三个回调都按**写的那份文档的 id** 调，不看它是不是当前文档——迟到的结果
-   * 不该去改别的文档的状态，这一层判断归端口（store 里按 `documentId` 比）。
+   * 不该去改别的文档的状态，这一层判断归端口（store 同时核对文档 id 和载入代次）。
    */
   /** 一次写盘真正开始（当前文档：状态推成 `saving`） */
-  onSaving: (id: string) => void
+  onSaving: (id: string, loadSeq?: number) => void
   /**
    * 写盘成功：期间又编辑过就还是 dirty，没编辑过才是"存好了"。`info.pj` 取自**队列项**
    * （排队那一刻的项目），元数据结局取自后端回包；后者是「正文成功但归属 / last 没记上」的唯一信号，
@@ -139,7 +143,7 @@ export interface DiskWriterPorts {
    */
   onWritten: (id: string, savedAt: number, info: WrittenInfo) => void
   /** 写盘失败或被 409 挡下；`issue` 为 null = io 失败 */
-  onFailed: (id: string, issue: SaveIssue | null, bindingWrite?: BindingWrite) => void
+  onFailed: (id: string, issue: SaveIssue | null, bindingWrite?: BindingWrite, loadSeq?: number) => void
   /** 冲突未决：队列里排着的那份不能继续往磁盘上撞（读的是**此刻**的保存状态） */
   writeBlocked: () => boolean
   /** 写盘成功后仅清掉与落盘快照相同的本机兜底副本（期间可能已换成更新的一版） */
@@ -152,7 +156,10 @@ export interface DiskWriterPorts {
    */
   projectSpec?: (id: string, pj: string | null) => ProjectWriteSpec | null
   /** 带了 `project_write` 的 PUT 回来后，写进项目的结局（`pj` 是排队那一刻的项目） */
-  onProjectLayout?: (id: string, pj: string | null, result: ProjectLayoutResult, gen: number | undefined, bindingWrite?: BindingWrite) => void
+  onProjectLayout?: (
+    id: string, pj: string | null, result: ProjectLayoutResult, gen: number | undefined,
+    bindingWrite?: BindingWrite, queued?: BindingWrite,
+  ) => void
 }
 
 /** 「先别写，这是个待裁决的冲突」——走 catch 那条路，不占用 ApiError 的语义 */
@@ -171,7 +178,7 @@ export function conflictIssue(id: string, err: unknown): SaveIssue {
   // 覆盖前如果又被改了一次，那次仍然会 409。
   const revision = typeof body.revision === 'string' ? body.revision : null
   return {
-    kind: isExternalChange(err) ? 'external' : 'stale',
+    kind: isRecoveryRequired(err) ? 'recovery' : isExternalChange(err) ? 'external' : 'stale',
     docId: id,
     disk: disk ?? (revision ? ({ revision } as DiskDocumentSummary) : null),
   }
@@ -208,13 +215,31 @@ export interface DiskWriter {
   readonly queued: number
 }
 
+/**
+ * 同一次载入的连续写共享基线。重新读档、明确覆盖和遗忘版本会另建基线，
+ * 让旧队列与迟到的回执只能使用自己那一份。探测到的陌生正文只作冲突证据。
+ */
+interface WriteBase {
+  revision?: string | null
+  updatedAt?: number
+  unread?: SaveIssue
+}
+
+interface PendingWrite {
+  pd: ProjectDocument
+  pj: string | null
+  base: WriteBase
+  snapshotContext?: FigureSnapshotSaveContext
+  version: number
+  project: boolean
+  gen?: number
+  bindingWrite?: BindingWrite
+}
+
 export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
   let diskBusy = false
   /** 按 documentId 排队：同一个 id 天然合并成最新一份，不同 id 依次串行 PUT。 */
-  const diskQueue = new Map<
-    string,
-    { pd: ProjectDocument; pj: string | null; snapshotContext?: FigureSnapshotSaveContext; version: number; project: boolean; gen?: number; bindingWrite?: BindingWrite }
-  >()
+  const diskQueue = new Map<string, PendingWrite>()
   let nextVersion = 0
   const scheduledVersions = new Map<string, number>()
   const writtenVersions = new Map<string, number>()
@@ -227,10 +252,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
    * 没有基线（首次写、从没读过盘）时不带，后端也就不校验——那时磁盘上本来就
    * 没有别人的东西可覆盖。收到 409 后基线**故意不推进**：本窗口后续的写盘会
    * 继续 409，而不是转头把对方的版本盖掉。
-   */
-  const diskBaseline = new Map<string, number>()
-
-  /**
+   *
    * 外部修改基线（R-08）。三种取值**含义各不相同，不许合并**：
    *
    * | 值 | 含义 | 写入时带什么 |
@@ -252,7 +274,20 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
    * 内容 hash 由字节决定，谁改都瞒不过。所以带得了 hash 就以 hash 为准，
    * 带不了就退回 updatedAt 那条判据——弱一档，但不会把用户锁死。
    */
-  const diskRevision = new Map<string, string | null>()
+  const bases = new Map<string, WriteBase>()
+
+  function baseFor(id: string): WriteBase {
+    let base = bases.get(id)
+    if (!base) {
+      base = {}
+      bases.set(id, base)
+    }
+    return base
+  }
+
+  function replaceRevision(id: string, revision?: string | null): void {
+    bases.set(id, { updatedAt: bases.get(id)?.updatedAt, revision })
+  }
 
   /** 落盘队列空了就通知等待方（saveNow 靠它知道"这次真的写完了"） */
   const idleWaiters: (() => void)[] = []
@@ -273,14 +308,13 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
   }
 
   function rememberRevision(id: string, fetched: { revision: string | null } | null): void {
-    if (!fetched) diskRevision.set(id, REVISION_ABSENT)
-    else diskRevision.set(id, fetched.revision || null)
+    replaceRevision(id, fetched ? fetched.revision || null : REVISION_ABSENT)
   }
 
   /**
    * 写之前确认磁盘状况**确实是我以为的那样**。
    *
-   * 触发条件是「`diskRevision` 里没有这个 id 的条目」——也就是本会话从没
+   * 触发条件是「排队时的基线没有 revision 或冲突证据」——也就是本会话从没
    * 确认过它的磁盘状况。这**没有例外**：新建文档、载入画布文件、读盘那次
    * 抛了异常、以及应用启动时那份还没被切换过的初始文档，全都落在这条上。
    * 写一条「只有读盘失败时才确认」的规则更省一次 GET，但那三种情况一样是
@@ -290,18 +324,18 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
    *
    * 代价是每份文档第一次落盘前多一个 GET，之后一次都不多。
    */
-  async function ensureDiskKnown(id: string, pj: string | null): Promise<SaveIssue | null> {
-    if (diskRevision.has(id)) return null
+  async function ensureDiskKnown(id: string, pj: string | null, base: WriteBase): Promise<SaveIssue | null> {
+    if (base.unread) return base.unread
+    if (base.revision !== undefined) return null
     // 读失败保持未知并走保存失败；不能用无基线 PUT 代替未读到的正文。
     const probe = await ports.api.fetch(id, pj)
-    rememberRevision(id, probe)
-    if (!probe) return null
-    // 磁盘上有一份我从没读过的：这就是冲突，不是「首次写」
-    return {
-      kind: 'external',
-      docId: id,
-      disk: await ports.api.fetchSummary(id, pj),
+    if (!probe) {
+      base.revision = REVISION_ABSENT
+      return null
     }
+    // 用户尚未采纳这一版。退到后台后，排队的下一笔也不能拿它做 PUT 的基线。
+    base.unread = { kind: 'external', docId: id, disk: await ports.api.fetchSummary(id, pj) }
+    return base.unread
   }
 
   function schedule(id: string, pd: ProjectDocument, pj: string | null, snapshotContext?: FigureSnapshotSaveContext, project = false, gen?: number): void {
@@ -309,43 +343,55 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
     scheduledVersions.set(id, version)
     // 同一个 id 合并成最新一份时，「要写进项目」的标记取并集：排在前面那份要写项目、后来的只是本机 1 s 的一笔，
     // 合并后不能把前者想写的那一笔吞掉
-    enqueue(id, pd, pj, snapshotContext, version, project || (diskQueue.get(id)?.project ?? false), gen, ports.captureBinding?.(id, pj, snapshotContext))
+    const base = baseFor(id)
+    const prior = diskQueue.get(id)
+    enqueue(id, {
+      pd, pj, base, snapshotContext, version, gen,
+      project: project || (prior?.base === base && prior.pj === pj && prior.project),
+      bindingWrite: ports.captureBinding?.(id, pj, snapshotContext),
+    })
   }
 
-  function enqueue(id: string, pd: ProjectDocument, pj: string | null, snapshotContext: FigureSnapshotSaveContext | undefined, version: number, project: boolean, gen?: number, bindingWrite?: BindingWrite): void {
+  function enqueue(id: string, write: PendingWrite): void {
+    const { pd, pj, base, snapshotContext, version, project, gen, bindingWrite } = write
     if (diskBusy) {
-      diskQueue.set(id, { pd, pj, snapshotContext, version, project, gen, bindingWrite })
+      diskQueue.set(id, write)
       return
     }
     diskBusy = true
     const trigger: SaveTrigger = manualSavePending ? 'manual' : 'autosave'
     manualSavePending = false
-    ports.onSaving(id)
-    void ensureDiskKnown(id, pj)
+    ports.onSaving(id, snapshotContext?.loadSeq)
+    void ensureDiskKnown(id, pj, base)
       .then((issue) => {
         if (issue) throw new PendingConflict(issue)
-        // `null`（确认过但拿不到 hash）与「缺席」在这里都变成 undefined = 不带，
-        // 但两者在 `ensureDiskKnown` 那里是两回事：前者不再探，后者要探。
         const spec = project ? (ports.projectSpec?.(id, pj) ?? undefined) : undefined
-        if (bindingWrite) return ports.api.put(id, pd, diskBaseline.get(id), diskRevision.get(id) ?? undefined, pj, spec, bindingWrite)
-        return ports.api.put(id, pd, diskBaseline.get(id), diskRevision.get(id) ?? undefined, pj, ...(spec ? [spec] : []))
+        const revision = base.revision ?? undefined
+        if (bindingWrite) return ports.api.put(id, pd, base.updatedAt, revision, pj, spec, bindingWrite)
+        return ports.api.put(id, pd, base.updatedAt, revision, pj, ...(spec ? [spec] : []))
       })
       .then((res) => {
         writtenVersions.set(id, version)
-        diskBaseline.set(id, pd.updatedAt)
-        if (res.revision) diskRevision.set(id, res.revision)
+        base.updatedAt = pd.updatedAt
+        if (res.revision) base.revision = res.revision
         ports.dropLocalCopy(id, pd)
         ports.onWritten(id, res.saved_at ?? Date.now(), {
           pj,
           metadata: res.metadata,
           ...(bindingWrite ? { bindingWrite, projectFile: res.project_file, revision: res.revision } : {}),
-          ...(res.figure_snapshots !== undefined || res.chart_sources !== undefined ? { snapshotContext } : {}),
+          ...(snapshotContext ? { snapshotContext } : {}),
           ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots } : {}),
+          ...(Array.isArray(res.svg_snapshot_warnings) && res.svg_snapshot_warnings.length ? {
+            missingSnapshots: {
+              sources: res.svg_snapshot_warnings,
+              ...(res.project_layout?.state === 'saved' ? { project: res.project_layout } : {}),
+            },
+          } : {}),
           ...(res.chart_sources !== undefined ? { chartSources: res.chart_sources } : {}),
         })
         ports.outcome(trigger, 'ok')
         if (res.project_layout) {
-          if (bindingWrite) ports.onProjectLayout?.(id, pj, res.project_layout, gen, bindingWrite)
+          if (bindingWrite) ports.onProjectLayout?.(id, pj, res.project_layout, gen, bindingWrite, diskQueue.get(id)?.bindingWrite)
           else ports.onProjectLayout?.(id, pj, res.project_layout, gen)
         }
       })
@@ -356,12 +402,14 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
         const conflict =
           err instanceof PendingConflict
             ? err.issue
-            : isStaleWrite(err) || isExternalChange(err)
+            : isStaleWrite(err) || isExternalChange(err) || isRecoveryRequired(err)
               ? conflictIssue(id, err)
               : null
+        // 旧文档在请求期间可能已切走，此时前台不再显示它的冲突。
+        // 本机副本还在，丢弃同一基线上待发的写。新载入的排版和其它文档照常排空。
+        if (conflict && diskQueue.get(id)?.base === base) diskQueue.delete(id)
         ports.outcome(trigger, conflict ? 'conflict' : 'failed')
-        if (bindingWrite) ports.onFailed(id, conflict, bindingWrite)
-        else ports.onFailed(id, conflict)
+        ports.onFailed(id, conflict, bindingWrite, snapshotContext?.loadSeq)
       })
       .finally(() => {
         diskBusy = false
@@ -372,7 +420,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
           // 内容已经在本机副本里，等用户裁决完再写。只跳过它——排在后面的别的
           // 文档照写，否则它们没人处理、等待方也一直醒不来（#411）。
           if (ports.writeBlocked() && ports.isCurrent(qid)) continue
-          enqueue(qid, queued.pd, queued.pj, queued.snapshotContext, queued.version, queued.project, queued.gen, queued.bindingWrite)
+          enqueue(qid, queued)
           return
         }
         settleIdle()
@@ -390,18 +438,14 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
       manualSavePending = false
     },
     rememberRevision,
-    knowsRevision: (id) => diskRevision.has(id),
-    setRevision: (id, revision) => {
-      diskRevision.set(id, revision)
-    },
-    forgetRevision: (id) => {
-      diskRevision.delete(id)
-    },
+    knowsRevision: (id) => bases.get(id)?.revision !== undefined,
+    setRevision: replaceRevision,
+    forgetRevision: (id) => replaceRevision(id),
     setBaseline: (id, updatedAt) => {
-      diskBaseline.set(id, updatedAt)
+      baseFor(id).updatedAt = updatedAt
     },
     forgetBaseline: (id) => {
-      diskBaseline.delete(id)
+      delete baseFor(id).updatedAt
     },
     get busy() {
       return diskBusy

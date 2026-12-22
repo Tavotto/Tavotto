@@ -1262,6 +1262,32 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
+      - name: 校验启动、渲染与保存协议的有限状态模型
+        id: protocol-models
+        env:
+          # GITHUB_SHA identifies the tested merge. Keep the PR branch separately.
+          PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
+            "$jar" "$RUNNER_TEMP/tavotto-models"
+      - name: 上传协议检查证据与反例
+        if: always() && steps.protocol-models.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tavotto-models/
+          retention-days: 7
+          if-no-files-found: warn
+
   # 跨平台是产品承诺，就得跨平台跑——但**在哪个提交上跑**分了工：
   # backend-fast 守 Python 下界、主开发版本与上界，每个 PR push 都回来；
   # backend-platforms 守 mac / Windows 的平台相关代码（数据目录、worker
@@ -1643,6 +1669,32 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
+      # 同一份锁文件与字体，另起服务，对固定示例检查正确性（判红）并记录 60 次热请求的 HTTP P95
+      # （托管机负载波动大，超 300 ms 只出 warning；预算在固定实验机上判）。
+      # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
+      - name: 断言双曲线热渲染与导出（P95 只记录）
+        timeout-minutes: 6
+        env:
+          TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          cp -R examples/figures "$RUNNER_TEMP/pr-figures"
+          worker=$(command -v python)
+          TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
+            --figures "$RUNNER_TEMP/pr-figures"
+          test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
+      - name: 上传渲染采样记录
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-render/reports/benchmark.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: 失败诊断
         if: failure()
         uses: actions/upload-artifact@v6
@@ -1994,16 +2046,19 @@ jobs:
               sys.exit(f"find_workerd() -> {found!r}，不是刚建的 {want}")
           PY
           python -m pytest tests/test_equivalence_matrix.py tests/test_worker_roundtrip.py \
-            tests/test_engine_files_incomplete.py \
+            tests/test_engine_files_incomplete.py tests/test_chart_process.py \
             -k workerd -p no:cacheprovider -q -rs --junitxml "${{ runner.temp }}/workerd-pytest.xml"
           python - <<'PY'
-          import xml.etree.ElementTree as ET, os
+          import xml.etree.ElementTree as ET, os, sys
           root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "workerd-pytest.xml")).getroot()
           cases = list(root.iter("testcase"))
           ran = [c for c in cases if c.find("skipped") is None]
           assert ran, "workerd 那批用例一条都没真跑（全 skip）——产物没被认出来，这一步就成了空转"
           ran_961 = [c for c in ran if "engine_files_incomplete" in c.get("classname", "")]
           assert ran_961, "#961 的 workerd 启动期缺件用例没真跑"
+          charts = [c for c in cases if c.get("classname", "").split(".")[-1] == "test_chart_process"]
+          if not charts or any(c.find("skipped") is not None for c in charts):
+              sys.exit("workerd 图表恢复、取消和重试边界用例缺失或跳过")
           print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
           PY
 
