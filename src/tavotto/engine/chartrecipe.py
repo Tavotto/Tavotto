@@ -23,6 +23,7 @@ from . import (
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
     ai_data_template as template_mod,
+    chartbars,
     chartmodel,
     figureverify,
 )
@@ -58,7 +59,9 @@ def recipe_from_model(
     series = [sr for sr in model.get("series") or [] if isinstance(sr, dict)]
     if any("y_stack" in ax for ax in model.get("axes", [])):
         return None
-    if not series or any(sr.get("kind") == "image" or sr.get("y_offset") for sr in series):
+    if not series or any(
+        sr.get("kind") == "image" or sr.get("y_offset") or "indexed_stack" in sr for sr in series
+    ):
         return None
     kinds = {sr.get("kind") for sr in series}
     xs = {sr.get("x") for sr in series}
@@ -136,6 +139,12 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
     dataset = model.get("dataset") or {}
     columns = dataset.get("columns") or {}
     grids = dataset.get("grids") or {}
+    baselines = {
+        sr["id"]: bottom
+        for groups in chartbars.indexed_clusters(model.get("series", []), axes_by_id).values()
+        for stack in groups.values()
+        for sr, bottom in chartbars.stack_baselines(stack, columns, len(columns[stack[0]["x"]]))
+    }
     for sr in model.get("series") or []:
         axes = axes_by_id[sr["axes"]]
         categorical = axes.get("kind") == "categorical"
@@ -194,10 +203,22 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             shape = (len(vertices), 2)
             part = "paths"
         elif kind == "bar":
-            ys = columns.get(sr.get("y"))
+            ys = columns.get(sr.get("x" if sr.get("orientation") == "horizontal" else "y"))
             if ys is None:
                 raise ValueError(f"series {sr.get('id')!r} references unknown column")
-            flat = [value for y in ys for value in (0.0, float(y))]
+            starts = columns[sr["baseline_column"]] if "baseline_column" in sr else [0.0] * len(ys)
+            if sr["id"] in baselines:
+                flat = [
+                    value
+                    for base, height in zip(baselines[sr["id"]], ys, strict=True)
+                    for value in (base, math.nan if height == "" else height)
+                ]
+            else:
+                flat = [
+                    value
+                    for start, end in zip(starts, ys, strict=True)
+                    for value in (float(start), float(end - start))
+                ]
             shape = (len(ys), 2)
             part = "bars"
         else:

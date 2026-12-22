@@ -195,11 +195,13 @@ OPTIONAL_ENGINE_MODULES = (
     "nativeedit",
     "nativefallback",
     "pkgentry",
+    "projectjournal",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
     "runconfig",
     "runenv",
+    "runsettings",
     "scriptargs",
     "session_client",
     "specfix",
@@ -9566,7 +9568,165 @@ def _sensitive_refusal() -> BridgeError:
     )
 
 
+#: 冻结兜底：下面 `_legacy_*` 与 `_stdin_*` 这一段是引擎还没有 `runsettings` 时的旧实现，**只服务旧引擎，不再改**
+#: （唯一权威是 `engine/runsettings`）。插件支持的最旧引擎都带 `runsettings` 之后整段删掉（ADR 0248 第 12 期）。
+
+
+def _runsettings():
+    """引擎里的运行设置服务；旧引擎没有 → None（走下面的冻结实现）。"""
+    return _optional_engine("runsettings")
+
+
+def _engine_run_settings(rs, rc, call):
+    """引擎的拒绝 → 宿主的 `BridgeError`（码与话不变）。"""
+    try:
+        return call()
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except rs.RunSettingsError as exc:
+        message = exc.message
+        if exc.code == "run_settings_changed" and message.endswith("重新出一份方案再对照。"):
+            message = message.replace(
+                "重新出一份方案再对照。", "重新调 tavotto_run_settings_plan 再对照。"
+            )
+        extra = {"recovery": exc.recovery} if exc.recovery else {}
+        raise BridgeError(message, code=exc.code, **extra) from exc
+
+
+def _plan_unknown() -> BridgeError:
+    return BridgeError(
+        "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+        code="run_settings_plan_unknown",
+    )
+
+
+def _keep_plan(digest: str, project: str, script: str, proposed: dict) -> None:
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": script, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+
+
 def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+    stdin_text: object = None,
+) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        given = [*(argv if isinstance(argv, list) else []), stdin_text]
+        given += list(env_set.values()) if isinstance(env_set, dict) else []
+        if any(isinstance(v, str) and "***" in v for v in given):
+            raise BridgeError(
+                "「***」是遮掉的占位，不是原值；要改就给完整的新值。", code="bad_arguments"
+            )
+        out = _legacy_run_settings_plan(
+            target,
+            script,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+        )
+        # 旧引擎没有遮值的判据：对照里的值整个不给
+        out["changes"] = {
+            key: {side: _hidden(value) for side, value in pair.items()}
+            for key, pair in out["changes"].items()
+        }
+        return out
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+    view, proposed = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.plan(
+            project,
+            rel,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+            check_argv=lambda tokens: _check_argv_scope(tokens, project, rel),
+        ),
+    )
+    if view["echo_digest"]:
+        _keep_plan(view["echo_digest"], project, rel, proposed)
+    # 回给模型的对照遮掉值里的凭据；方案里存的、要写进去的仍是原值
+    return {"ok": True, **view, "changes": rs.mask_changes(view["changes"])}
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_apply(target, echo_digest)
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise _plan_unknown()
+    script = plan["script"]
+    undo = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.apply(project, script, plan["proposed"], echo_digest, source="mcp"),
+    )
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env", "stdin") if k in undo],
+        "undo_token": token,
+    }
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_undo(undo_token)
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise _unknown_undo()
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过
+    project = check_scope(undo["project"])
+    script = undo["script"]
+    restored = _engine_run_settings(rs, rc, lambda: rs.undo({**undo, "project": project}))
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    _RUN_UNDO.pop(undo_token, None)
+    return {"ok": True, "script": script, "restored": restored}
+
+
+def _hidden(value: object) -> object:
+    """对照里的值换成 `***`，只留变量名与项数。"""
+    if isinstance(value, dict):
+        return dict.fromkeys(value, "***")
+    if isinstance(value, list):
+        return ["***"] * len(value)
+    return "***" if value else value
+
+
+def _unknown_undo() -> BridgeError:
+    return BridgeError(
+        "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+        code="run_settings_undo_unknown",
+    )
+
+
+def _legacy_run_settings_plan(
     target: str,
     script: object,
     *,
@@ -9659,7 +9819,7 @@ def run_settings_plan(
     return out
 
 
-def run_settings_apply(target: str, echo_digest: object) -> dict:
+def _legacy_run_settings_apply(target: str, echo_digest: object) -> dict:
     rc, re_ = _require_run_settings()
     project = check_scope(target)
     plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
@@ -9731,7 +9891,7 @@ def _redo_run_settings(rc, re_, project: str, script: str, undo: dict, done: lis
         pass
 
 
-def run_settings_undo(undo_token: object) -> dict:
+def _legacy_run_settings_undo(undo_token: object) -> dict:
     rc, re_ = _require_run_settings()
     undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
     if undo is None:
@@ -10189,6 +10349,97 @@ def versions(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
     except vh.VersionHostError as exc:
         raise _versions_error(exc, project_path, layout, version_id) from exc
+
+
+# ------------------------------- 项目目标期刊（ADR 0248 第 6 期） ---------------------------------
+# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）。
+PROJECT_JOURNAL_MODES = ("status", "set")
+
+
+def project_journal_available() -> bool:
+    """`tavotto_project_journal` 出现在 tools/list 的条件：引擎带 `projectjournal`、期刊库开着、排版读写能力齐全。"""
+    mod = _optional_engine("projectjournal")
+    return (
+        layout_annotate_available()
+        and journal_catalog_enabled()
+        and mod is not None
+        and all(hasattr(mod, n) for n in ("status", "set_journal"))
+    )
+
+
+def project_journal(
+    *,
+    mode: object,
+    project_path: object,
+    layout: object,
+    journal_id: object = None,
+    canvas_id: object = None,
+    base_revision: object = None,
+) -> dict:
+    """`tavotto_project_journal`：`mode = status`（只读）| `set`（把目标期刊写进排版画布，回 `undo_token`）。"""
+    if not project_journal_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里设置项目的目标期刊；升级 Tavotto 后新开会话再试。",
+            code="project_journal_unavailable",
+        )
+    pj = _optional_engine("projectjournal")
+    la = require_layout_annotate()
+    if mode not in PROJECT_JOURNAL_MODES:
+        raise BridgeError(
+            f"mode 只能是 {' / '.join(PROJECT_JOURNAL_MODES)}。", code="bad_arguments"
+        )
+    for key, val in (("project_path", project_path), ("layout", layout)):
+        if not isinstance(val, str) or not val.strip():
+            raise BridgeError(f"需要 {key}。", code="bad_arguments")
+    for key, val in (("canvas_id", canvas_id), ("base_revision", base_revision)):
+        if val is not None and not isinstance(val, str):
+            raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if mode == "set" and (not isinstance(journal_id, str) or not journal_id.strip()):
+        raise BridgeError("set 需要 journal_id（期刊 id、全名或缩写）。", code="bad_arguments")
+    project, _registry = _layout_project(project_path)
+    try:
+        if mode == "status":
+            return pj.status(project, layout, canvas_id=canvas_id)
+        catalog = None
+        remote = _journal_remote()
+        if remote is not None:
+            res = remote.agent_resolve(journal_id)
+            err = _journal_error(res)
+            if err is not None:
+                raise err
+            catalog = res.get("catalog")
+        out = pj.set_journal(
+            project,
+            layout,
+            journal_id,
+            _journal_agent_module().load_catalog(catalog),
+            canvas_id=canvas_id,
+            base_revision=base_revision,
+        )
+    except la.LayoutError as exc:
+        extra: dict = {}
+        if exc.code == "layout_changed":
+            from . import nextstep
+
+            extra["next"] = nextstep.tool_step(
+                "tavotto_project_journal",
+                {"mode": "status", "project_path": project_path, "layout": layout},
+                "排版在这期间被改过：先重新看现状，再决定要不要写。",
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except engine_profiles.ProfileError as exc:  # JournalCatalogError 是它的子类
+        raise BridgeError(str(exc), code=getattr(exc, "code", "unknown_profile")) from exc
+    if out.get("written"):
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+    return out
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------
