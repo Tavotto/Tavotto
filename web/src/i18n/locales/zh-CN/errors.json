@@ -1353,6 +1353,8 @@
       "pt": "pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "科学表达",
+    "domainSpec": "图片规范",
     "scopeCountAria": "{{label}}（{{count}} 项）",
     "tierUnverifiable": "无法自动检查",
     "basisLabel": "检查依据",

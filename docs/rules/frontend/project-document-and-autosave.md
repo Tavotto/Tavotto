@@ -472,7 +472,9 @@ order: 200
 
 - **开关的权威在后端**：`GET /api/project` 的 `autosave_into_project`；`projectStore` 订阅它写进 `lib/autosaveProject.setProjectWriteCapability`。
   关着时不带 `project_write`、不起项目写入定时器；服务端支持绑定协议时仍传编辑轴，命名保存仍经绑定预留。
-- **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；项目里的
+- **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；
+  一直在改时从最早一笔还没写进本机的编辑起算满 5 s（`LOCAL_MAX_MS`，2026-12-22）写一次，不随新编辑顺延，与项目写入开关无关。
+  到点时手势事务还开着就不写（中途坐标不是稿件），事务一结束下一拍补写。看护 `store/autosaveMaxWait.test.ts`。项目里的
   `layout.json` 停手 5 s、一直在改时最长 30 s（`documentStore.noteProjectEdit`）；手动保存 / 离开页面 / 切文档的冲刷顺带写。
   同一 id 排队合并时「要写项目」标记取并集（`diskWriter.schedule`），不被后来的 1 s 本机那笔吞掉。
 - **桌面关窗的「保存并关闭」**（`lib/closeGuard.ts`）先收下当前富文本和连续编辑，再按 `hasUnsavedWork` 决定是否询问。

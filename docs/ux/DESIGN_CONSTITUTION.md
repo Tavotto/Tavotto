@@ -41,12 +41,14 @@
 | shadow-edge | `shadow-edge`（只在投影 token 里） | = shadow | 投影的 1px 环；暗色换白（暗底上的黑环看不见，第二十八节） |
 | paper | `paper` | `#ffffff` | **纸**：画布上的页面、图的缩略图底。文档内容的颜色，两套主题同值（第二十八节） |
 | paper-ink | `paper-ink` | `#1b1b18` | 界面画在纸上的记号（网格、透明棋盘格、占位框的字）。同上，不跟主题走 |
+| key | `key` / `key-hover` | `#ebeae6` / `#e0ded8` | 次级按钮的实体面（暖灰键帽，静止 / 悬停）；暗色 `#33312d` / `#45433e`，纸上回到浅色（第五节 Button） |
 | thumb | `thumb` | = surface | 浮起的那一块：分段 / 选项格的选中 thumb、开关钮、滑杆钮（配 `shadow-thumb`）；暗色比面板亮一档 |
 
 工具类名沿用旧名（不为了改名动七百处调用），对照表也写在 index.css 顶部。
 
 规矩：蓝色不做任何大块背景、不做按钮填色（主按钮是近黑 `bg-ink`、字是 `surface` 色）；持久表面里只有「真的是一张卡」的
-东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行 / 输入框仍是平的；
+东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行 / 输入框仍是平的
+（按钮与分段控件的键帽材质是按钮自己的一套，见第五节，不是给表面加抬升）；
 浮层只有 `shadow-pop`（菜单 / popover / 浮条）与 `shadow-dialog`（对话框 / 命令面板）两种，都是
 「1px 半透明环 + 一层大模糊」（`shadow-pop` 另加一层贴边接触阴影），浮层**不再画实色 border**；Tooltip 是 ink 底白字；surface 之间靠极轻的
 明度差与半透明 hairline 分层，不靠框。
@@ -93,11 +95,19 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 
 ## 五、控件
 
-- **Button**：五档 `primary`（近黑填色、surface 色字，每个上下文最多一个）/ `secondary`（灰底胶囊，
+- **Button**：五档 `primary`（近黑键帽、surface 色字，每个上下文最多一个）/ `secondary`（暖灰键帽 `key` 底，
   工具操作默认）/ `ghost`（无边无底）/ `danger`（红字 ghost，行内 / 菜单旁）/ `danger-tinted`（**只给对话框页脚**的
-  破坏性确认：danger-surface 底 + danger-border 内描边 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
+  破坏性确认：danger-surface 底的浅红键帽 + 0.5px 红环 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
   2026-10-07）。高度 28（sm / md）与 32（`lg`，对话框页脚 / 页面 CTA）。`active` 是 selected 轻 tint +
   字重。忙碌态自带。层级落在 `data-variant` 上，用例认它，不认类名。
+- **按钮材质**（2026-12-22，用户看原型批准全站一起换；`index.css` 的 `.btn-*`，components 层）：
+  primary / secondary / danger-tinted 是实体键——面上一道自上而下到透明的光泽、上沿 1px 高光、下沿 1px 暗边、接触影
+  （secondary 与 danger-tinted 另有 0.5px 细环）。悬停：投影加深加远，键抬起来（不位移；danger-tinted 只换底色）；
+  按下：**下沉 1px + 内凹**。ghost / 红字 danger 静止与悬停是平的，按下只出一道内凹槽、不下沉。
+  规矩：三态的投影层数与内外逐层对应（否则过渡会跳）；时长 `fast`；禁用（含 `aria-disabled`）不抬升不下沉；
+  选中（`active` / `aria-pressed`）与开着浮层的触发器（`data-state=open`）压平；`[data-on-paper]` 用浅色那一份；
+  forced-colors 下补系统色边框。材质值只在 `index.css`（浅深两套 `--btn-*`），组件与页面不手写投影或渐变。
+  这是「交互态不位移」的又一处登记豁免（只有 1px 纵向、只在按下）。
 - **IconButton**：`label` 既是可达名也是气泡，一份文案两处用。**圆形**（`rounded-full`，2026-10-07）：28（md / sm）、
   32（`iconSize="lg"`）、20（`xs`，只给行内）。
 - **可编辑框只有一副**（`ui/fieldBox.ts`，2026-09-14 审计 S8）：`field` 底、静态无边，hover 底加深一档，
@@ -137,9 +147,9 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   ← → Home End 换页并当场切换；`Tab` 传 `panelId` 得到 id / `aria-controls`，内容区套
   `TabPanel`。右栏三个模式是同一个 tablist 的三个页签（ADR 0010 §3 的 2026-09-14 修订）。
 - **Segmented**：分段选择器，**一组互斥的取值**——对齐、刻度方向、纵横比、布局方向、
-  作用范围（含导出对话框的输出范围）。28px 一行、容器 `surface-active` 8% 灰、无外框、内边距 2；选中项是**白色浮起的 thumb**
-  （`shadow-thumb`：ring 6% + 0 1px 2px 8%）+ 600 + ink，未选中 ink-3、hover ink（2026-09-15 打磨批次 A：
-  此前白底外框 + `selected` 灰 tint，与列表行的选中同形；OpenAI 与 Claude 的分段控件都是灰容器 + 白 thumb）。
+  作用范围（含导出对话框的输出范围）。28px 一行、容器 `surface-hover` 浅灰 + 一道内影（浅凹槽，`.seg-track`）、无外框、内边距 2；
+  选中项是**浮起的键帽 thumb**（`bg-thumb` + `.seg-thumb`：上沿高光 + 0.5px 环 + 0 1px 3px；2026-12-22）+ 600 + ink，未选中 ink-3、hover ink（2026-09-15 打磨批次 A：
+  此前白底外框 + `selected` 灰 tint，与列表行的选中同形；OpenAI 与 Claude 的分段控件都是灰容器 + 白 thumb）。OptionGrid 仍是原来的 `shadow-thumb`。
   那块 thumb 是整组**唯一的一块**，换值时滑到新的一格（二审 E2；各格等分，字重变化不会挪动邻居）。页签负责切换视图，不负责属性取值（2026-09-13 审计 §6「控件语法」）：
   此前它也是下划线页签，选一个值长得像在切换页面。互斥取值超过四五档、或标签很长时用 `Select`。
   **键盘**（2026-09-14 审计 S3）：整组只占一个 Tab 停靠点（选中项），← → Home End 换值并带
@@ -902,8 +912,8 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
   蓝字，≥4.5:1）、`sel` `#4685e2`（画布选择框 / 参考线，对纸白与画布灰 ≥3:1）；浅底 `accent-subtle` `#ebf2fc`。
   **链接不再是蓝字**：`ink-2` + 悬停变 ink 加下划线。蓝色只剩选择与焦点（唯一例外：改图助手回答里的链接，见第十八节「2026-10-07 重做」）。
 - **分段控件未选中的字是 `ink-2`**（此前 ink-3）：槽是 ink 5% 叠在灰桌面上，ink-3 只剩 4.14:1（e2e 的 axe 在问题面板里量到）。
-- **形状**：带字的按钮、分段控件是胶囊（`rounded-full`）；次按钮 = 灰底（`surface-hover`）无边线，与黑色主按钮
-  一浅一深两档；输入框与图标钮 `rounded-md`。控件高仍是 28。
+- **形状**：带字的按钮、分段控件是胶囊（`rounded-full`）；次按钮 = 灰底无边线，与黑色主按钮
+  一浅一深两档（底色与材质自 2026-12-22 起见第五节「按钮材质」）；输入框与图标钮 `rounded-md`。控件高仍是 28。
 - **属性栏的身份块**：页签条之下一块「上面一行灰字 + 下面一行大号名字」——图内元素时灰字是祖先路径（每级可点、
   不重复名字、分隔是 chevron 图标），画布对象时灰字是类型（同时是类型切换）；名字 15/500，左边 28px 的角色图标方块；
   下缘一条 hairline。选中一张图时，第一件事「改图里的内容」是整行宽的次按钮。
