@@ -165,6 +165,7 @@ from .engine import (
     logsafe as engine_logsafe,
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
+    mechanism as engine_mechanism,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -197,6 +198,7 @@ from .engine import (
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
+    prousage as engine_prousage,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -11427,6 +11429,12 @@ def _review_project() -> str:
     return str(getattr(ctx, "id", "") or "") if ctx is not None else ""
 
 
+def _review_project_root() -> str:
+    """发起时所在项目的目录：只给匿名统计认引导副本用（`prousage`），不出本机。"""
+    ctx = _request_ctx()
+    return str(ctx.path) if ctx is not None else ""
+
+
 def _review_body() -> dict:
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
@@ -11482,7 +11490,10 @@ def api_review_share():
     try:
         return _review_json(
             engine_reviewshare.start_share(
-                _review_body(), scope=_review_scope(), project=_review_project()
+                _review_body(),
+                scope=_review_scope(),
+                project=_review_project(),
+                project_root=_review_project_root(),
             )
         )
     except engine_reviewshare.ReviewError as exc:
@@ -17117,6 +17128,8 @@ def api_change_plans_revise(plan_id: str):
         )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
+    if created and not resume:  # 「继续完成」不是付费功能，不算一次批注重改
+        task.on_finish = engine_prousage.task_recorder("change_plan_revise", ctx.path)
     if created and script_plan:
         comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
@@ -19410,6 +19423,15 @@ def _vector_edit_thread(
                 result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
+                if result.get("ok") and engine_prousage.has_paid_mechanism(
+                    ops, engine_mechanism.RETIRED_KINDS
+                ):
+                    engine_prousage.note(
+                        "mechanism_diagram",
+                        ok=True,
+                        seconds=time.time() - task.created,
+                        project=ctx.path,
+                    )
     except engine_changeplan.PlanFailure as exc:
         code, detail = exc.code, exc.detail
         LOG.info("矢量编辑方案没有生成: %s %s", exc.code, exc.detail)

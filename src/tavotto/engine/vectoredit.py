@@ -36,6 +36,7 @@ import copy
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 from . import (
@@ -48,6 +49,7 @@ from . import (
     mechcheck,
     mechgroup,
     pathedit as pedit,
+    prousage,
     styletokens,
     vecops,
     vectorcheck,
@@ -3135,6 +3137,7 @@ def commit(
     profile: dict | None = None,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
+    t0 = time.monotonic()
     lay = la.open_layout(project, name)
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
@@ -3181,6 +3184,8 @@ def commit(
                 target.pop("layoutGroups", None)
 
     after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch)
+    if prousage.has_paid_mechanism(ops, mechanism.RETIRED_KINDS):
+        prousage.note("mechanism_diagram", ok=True, seconds=time.monotonic() - t0, project=project)
     return {
         "written": True,
         "revision": after,

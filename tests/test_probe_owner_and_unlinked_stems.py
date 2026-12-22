@@ -464,10 +464,18 @@ def jittery_pool(monkeypatch):
         time.sleep(random.uniform(0, 0.001))
         if box["owned"]:
             box["entered"].set()
-            if not box["cancel_done"].wait(_STEP_WAIT):
+            gate = box["cancel_done"]
+            started, wall = time.monotonic(), time.time()
+            if not gate.wait(_STEP_WAIT):
                 # 探测可能把异常转成取消响应，主线程也要检查超时。
-                box["timed_out"] = True
-                raise AssertionError("等待取消请求返回超时")
+                # macOS 合并组两次（2026-12-17 / 12-22）这里报超时，整条用例却不到 7 s 就结束了，
+                # 对不上 `_STEP_WAIT`，原因未查清：失败时记下实际等了多久、门此刻的状态。
+                box["timed_out"] = (
+                    f"上限 {_STEP_WAIT}s，单调钟实等 {time.monotonic() - started:.3f}s，"
+                    f"墙钟实等 {time.time() - wall:.3f}s，返回后 is_set={gate.is_set()}，"
+                    f"仍是本轮的门={gate is box['cancel_done']}，Python {sys.version.split()[0]}"
+                )
+                raise AssertionError(f"等待取消请求返回超时（{box['timed_out']}）")
             if not worker.killed.is_set():
                 raise AssertionError("取消返回后自有会话仍在运行")
         else:
@@ -495,7 +503,7 @@ def jittery_pool(monkeypatch):
     sys.setswitchinterval(1e-6)  # 线程切换尽量频繁：交错点更分散
     yield box
     sys.setswitchinterval(old)
-    assert not box["timed_out"], "等待取消请求返回超时"
+    assert not box["timed_out"], f"等待取消请求返回超时（{box['timed_out']}）"
 
 
 def _cancel_and_release(client, box):

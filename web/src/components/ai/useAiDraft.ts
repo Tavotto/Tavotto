@@ -276,7 +276,8 @@ export function useAiDraft(panel: PanelObject | null) {
     const held = project && fileId ? (outboxPeek(project, fileId) ?? outboxPeekRejected(project, fileId)) : null
     text.current = held ?? ''
     setPromptState(held ?? '')
-    setRestored(false)
+    // 切回来时输入框里的字是上一个实例没落定的版本：同样是「恢复」，提示不能取决于那次写入是否恰好赶在切回之前落地
+    setRestored(held !== null && held !== '')
     setTooLarge(held !== null && isDraftTooLarge(held))
     setLedgerState('unknown') // 换目标 / 重挂：这张图的账本还没读过
     if (!project || !fileId) return

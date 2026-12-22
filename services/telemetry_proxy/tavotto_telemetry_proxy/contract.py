@@ -645,6 +645,9 @@ _PRO_FEATURES = (
     "quick_layout_multi",
     "quick_layout_figure",
     "submission_check",
+    "change_plan_revise",
+    "mechanism_diagram",
+    "review_share",
 )
 _PRO_OUTCOMES = (
     "done",
