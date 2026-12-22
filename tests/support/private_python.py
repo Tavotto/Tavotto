@@ -318,8 +318,7 @@ def windows_standin_base_probe() -> dict:
     `-m venv` 退出 0 且目录齐全还不算，建出来的 venv 里 `Scripts\\python.exe` 得起得来、`-m pip --version` 得退出 0
     （#475 db5f994a：目标腿 runner 上 `-m venv` 退出 0、Include / Lib / Scripts 都在，backend-platforms 上真建受管代
     那步却 `managed_env_create_failed`——目录能建 ≠ 里面的解释器能启动）。回 {"ok", "steps"}，每步带 rc / 输出。"""
-    import tempfile
-
+    from support import windows_temp
     from tavotto.engine import pool as engine_pool
 
     # 与用例里的替身同一个宿主（`support.dependency_repair.WORKER_PY` 的取法），否则探的不是同一件事
@@ -328,8 +327,7 @@ def windows_standin_base_probe() -> dict:
     except engine_pool.WorkerError:
         host = sys.executable
     steps: list[dict] = []
-    with tempfile.TemporaryDirectory(prefix="tavotto-standin-probe-") as tmp:
-        root = Path(tmp)
+    with windows_temp.python_tree("tavotto-standin-probe-") as root:
         try:
             exe, cfg = _windows_launcher(host)
         except FileNotFoundError as exc:

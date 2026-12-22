@@ -19,6 +19,8 @@ import struct
 import time
 import unicodedata
 from dataclasses import dataclass
+from os import fstat
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -183,6 +185,37 @@ class SVGError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+def read_svg_bytes(path: Path, budget: SVGBudget) -> bytes:
+    """Size reads to the open file. A changing file must never yield a validated prefix."""
+    with Path(path).open("rb") as stream:
+        size = fstat(stream.fileno()).st_size
+        if size > budget.max_bytes:
+            raise SVGError("svg_resource_limit")
+        data = stream.read(size + 1)
+        if len(data) > size:
+            # File grew after fstat. Complete the same bounded read as before,
+            # retaining the overflow byte even when size was exactly the limit.
+            data += stream.read(budget.max_bytes + 1 - len(data))
+    if len(data) > budget.max_bytes:
+        raise SVGError("svg_resource_limit")
+    return data
+
+
+def _declared_encoding(text: str) -> str | None:
+    """XML 声明里的 encoding 值；没有声明或没写 encoding 回 None。
+
+    先用字符串操作切出声明（到第一个 `?` 为止），再只在声明里找 encoding：
+    整份文档不进任何带相邻重叠量词的正则（CodeQL py/polynomial-redos）。
+    """
+    head = text.lstrip()
+    if head[:5].lower() != "<?xml" or (len(head) > 5 and (head[5].isalnum() or head[5] == "_")):
+        return None
+    end = head.find("?", 5)
+    decl = head[5:] if end < 0 else head[5:end]
+    found = re.search(r"\bencoding\s*=\s*(['\"])([^'\"]*)\1", decl, re.I)
+    return found.group(2) if found else None
 
 
 def _check_deadline(deadline: float) -> None:
@@ -694,8 +727,8 @@ def parse_svg(
         text = _PUBLIC_SVG_DOCTYPE.sub("", text, count=1)
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.I):
         raise SVGError("svg_dtd_forbidden")
-    encoding = re.match(r"\s*<\?xml\b[^?]*\bencoding\s*=\s*(['\"])(.*?)\1", text, re.I)
-    if encoding and encoding.group(2).lower().replace("-", "") != "utf8":
+    encoding = _declared_encoding(text)
+    if encoding is not None and encoding.lower().replace("-", "") != "utf8":
         raise SVGError("svg_encoding_unsupported")
     try:
         root = ET.fromstring(

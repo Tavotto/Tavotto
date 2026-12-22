@@ -99,6 +99,7 @@ from .engine import (
     contactinbox as engine_contactinbox,
     contactsend as engine_contactsend,
     convertdeps as engine_convertdeps,
+    convertrun as engine_convertrun,
     convertwrite as engine_convertwrite,
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
@@ -1358,7 +1359,7 @@ def api_experiments():
     resp = jsonify(
         {
             engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled(),
-            # 提问回答用结构块（ADR 0245）：默认关，`ai.answer_blocks.enabled` 显式 true 才开
+            # 提问回答用结构块（ADR 0245）：默认开（12-21），`ai.answer_blocks.enabled` 显式 false 才关
             "answer_blocks": engine_changeplan.answer_blocks_enabled(),
         }
     )
@@ -3162,13 +3163,29 @@ def _serialize_figure_with_worker(
             companion_args.update(_supported_export_kwargs(worker, svg_fonttype="none"))
         elif text_svg is not None:
             companion_args.update(_supported_export_kwargs(worker, svg_text_path=str(text_svg)))
-    native_receipt = (
+    pinned_receipt = (
         origin_session.receipt
         if origin_session is not None
         else (
             _execution_receipt(worker, script) if engine_enginesession.is_native(worker) else None
         )
     )
+    if (
+        snapshot_only
+        and include_svg
+        and pinned_receipt is None
+        and engine_executionfact.valid_id(getattr(worker, "last_build_execution_id", None))
+    ):
+        # A document can follow a normal disk-figure edit without an explicit
+        # registry run. Pin the pair to this build in the child as well as the
+        # parent. A transparent restart is not evidence of the same execution.
+        pinned_receipt = _execution_receipt(worker, script)
+        if (
+            pinned_receipt.runtime_rejected
+            or pinned_receipt.instance != worker.last_build_execution_id
+        ):
+            raise FigureIdentityChanged(rel_id)
+        companion_args["expected_execution_id"] = pinned_receipt.instance
 
     def dispatch(args: dict) -> dict:
         nonlocal worker, stem
@@ -3221,8 +3238,8 @@ def _serialize_figure_with_worker(
     ):
         raise FigureIdentityChanged(rel_id)
     if (
-        native_receipt is not None
-        and _execution_receipt(worker, script).receipt_id != native_receipt.receipt_id
+        pinned_receipt is not None
+        and _execution_receipt(worker, script).receipt_id != pinned_receipt.receipt_id
     ):
         raise engine_exportreq.ExportRequestError(
             "export_render_failed",
@@ -3284,8 +3301,8 @@ def _serialize_figure_with_worker(
             msg = f"{rel_id}: {w}"
             if msg not in sink:
                 sink.append(msg)
-    if native_receipt is not None:
-        return _FigureSerialization(tmp, worker, script, native_receipt)
+    if pinned_receipt is not None:
+        return _FigureSerialization(tmp, worker, script, pinned_receipt)
     return tmp, worker, script
 
 
@@ -3408,6 +3425,7 @@ def _execution_source(
     with_text_svg: bool = False,
     execution_profile: str | None = None,
     existing_only: bool = False,
+    document_ref: dict | None = None,
 ):
     """候选后端的执行侧源：带 override / runtime 素材的面板 → 当次权威 worker 现画的 PDF +
     **回执**（`origin=execution`，`receipt_id` / `receipt_identity` / `patch_hash` 进 RenderPlan 的
@@ -3418,6 +3436,7 @@ def _execution_source(
 
     `execution_profile` 只由归档出处的冷回放传：重放后的第二次取会话（`include_svg` 那条）
     也必须按回执的档位解析，不能退回磁盘面板默认的 safe。
+    文档冻结传入空的 `document_ref`。只有本次成功归档的配对才能填入这个引用。
     """
     from .rendercore import sources as rc_sources
 
@@ -3562,14 +3581,44 @@ def _execution_source(
             raise engine_artifactcontext.ArtifactContextError(
                 "capture_incomplete", "The admitted Figure is no longer current."
             )
+        archive_only = False
+        if (
+            document_ref is not None
+            and snapshot_only
+            and origin is None
+            and artifact_source is None
+            and _real_edits(overrides)
+            and not engine_runtimeasset.is_runtime_id(rel_id)
+            and not engine_enginesession.is_native(worker)
+            and getattr(rendered, "receipt", None) is not None
+        ):
+            ctx = _request_ctx()
+            if ctx is not None and ctx.svg_snapshot_receipts.get(rel_id) != rcpt.receipt_id:
+                # The editor, unlike an explicit script run, has not activated
+                # a current source. Admit only the execution actually observed
+                # for this worker. A document save may archive this exact pair,
+                # never advance or revoke another run's current marker.
+                if (
+                    owner is None
+                    or _svg_worker_ctx(worker) is not ctx
+                    or ctx.svg_executions.get(owner) is None
+                    or not _admit_svg_receipt(ctx, owner, worker, rcpt)
+                ):
+                    raise FigureIdentityChanged(rel_id)
+                archive_only = True
         try:
-            _save_svg_snapshot(
+            saved = _save_svg_snapshot(
                 frozen,
                 execution_owner=owner,
                 **redraw,
+                **({"archive_only": True} if archive_only else {}),
                 **_svg_input_archive_kwargs(getattr(rcpt, "captured_input_archive", None)),
             )
+            if document_ref is not None and saved is not None and saved.get("snapshot_ref"):
+                document_ref.update(saved["snapshot_ref"])
         except (ValueError, OSError):
+            if document_ref is not None:
+                raise  # The document writer preserves edits and reports the missing pair.
             LOG.info("Cannot persist export-grade SVG snapshot", exc_info=True)
     return frozen
 
@@ -3600,6 +3649,7 @@ def _save_svg_snapshot(
     execution_owner=None,
     captured_input_archive=None,
     activate: bool = False,
+    archive_only: bool = False,
 ):
     """Persist a full-quality, verified pair separately from preview caches."""
     from .engine import svgstore
@@ -3628,6 +3678,7 @@ def _save_svg_snapshot(
             storage_root=_svg_storage_root(root),
             # 缺省调用形状逐字不变（看护：test_svg_input_capture_handoff 的精确 kwargs）
             **({"activate": True} if activate else {}),
+            **({"archive_only": True} if archive_only else {}),
             **_svg_input_archive_kwargs(captured_input_archive),
         )
 
@@ -4771,19 +4822,49 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                             },
                             patches,
                         )
-                    _execution_source(
+                    # Without a prior explicit run the canvas default FRAME is
+                    # not an edited source. Strict selected PNGs must keep using
+                    # their original-byte guard: an ordinary archive has no
+                    # binding for it. Preserve warnings for missing edited pairs.
+                    if (
+                        reference is None
+                        and not selection
+                        and not engine_runtimeasset.is_runtime_id(source_id)
+                        and _svg_expected_receipt(root, source_id) is None
+                    ):
+                        if not _real_edits(patches):
+                            continue
+                        if guard is not None:
+                            warnings.add(source_id)
+                            continue
+                    # Only the immutable reference returned by this write can
+                    # identify the new pair. A concurrent current marker may
+                    # name another execution, or survive a failed save.
+                    document_ref = {}
+                    frozen = _execution_source(
                         {"id": source_id, "overrides": patches},
                         engine_exportreq.PPI_DEFAULT,
                         [],
                         Path(temporary),
                         include_svg=True,
                         snapshot_only=True,
+                        document_ref=document_ref,
                         **_artifact_kwargs(context),
                     )
-                    saved = svgstore.load(root, source_id, patch_hash, **kwargs)
+                    if document_ref and document_ref.get("receiptId") == frozen.receipt.get(
+                        "receipt_id"
+                    ):
+                        saved = svgstore.load_document_snapshot(
+                            root,
+                            document_ref,
+                            source_id=source_id,
+                            patch_hash=patch_hash,
+                            remap_fingerprint=kwargs["remap_fingerprint"],
+                            storage_root=kwargs["storage_root"],
+                        )
                     if not _snapshot_matches_redraw(
                         saved, **redraw
-                    ) or not _svg_snapshot_matches_current(root, source_id, saved):
+                    ) or not _svg_snapshot_matches_current(root, source_id, saved, exporting=True):
                         saved = None
                 if saved is not None and saved.get("snapshot_ref"):
                     obj["figureSnapshot"] = saved["snapshot_ref"]
@@ -5775,7 +5856,8 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 existing_only=True,
-                svg_text=True,
+                # 「文字转为轮廓」（ADR 0144 修订）：不要文字版，交 worker 默认的 path 版
+                svg_text=not req.svg_outline_text,
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
                 **({"figure_origin": src.figure_origin} if src.figure_origin is not None else {}),
             )
@@ -5838,7 +5920,7 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 include_svg=wants_svg,
-                with_text_svg=wants_svg,
+                with_text_svg=wants_svg and not req.svg_outline_text,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
                 existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
@@ -6022,7 +6104,10 @@ def _export_produce_original(
 
                     # 同一次命令的「保留文字」成品优先（ADR 0144）；没有（已存快照 / 旧 worker / 它写失败）
                     # 就交 path 基准那份，text_policy 由文件里有没有 <text> 如实记。
-                    delivered = svg_text_source or svg_source
+                    # 用户选了「文字转为轮廓」就只交 path 基准。
+                    delivered = (
+                        svg_source if req.svg_outline_text else (svg_text_source or svg_source)
+                    )
                     tmp.write_bytes(read_frozen(delivered))
                     produced.append(
                         _original_svg_result(tmp, delivered.artifact, delivered.receipt)
@@ -6739,7 +6824,8 @@ def _export_produce_rendercore(
             tmp_dir,
             include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
-            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
+            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats
+            and not job.request.svg_outline_text,
             existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
             or (
                 not _TRANSPARENT_FIGURE.get()
@@ -8026,14 +8112,7 @@ def _export_route_field(req, *, script_offer: dict | None = None) -> dict:
 
 
 def _panel_file_kind(rel_id: str) -> str:
-    if engine_runtimeasset.is_runtime_id(rel_id):
-        return engine_exportroute.KIND_RUNTIME
-    suffix = Path(rel_id).suffix.lower()
-    if suffix == ".pdf":
-        return engine_exportroute.KIND_PDF
-    if suffix in SVG_EXT:
-        return engine_exportroute.KIND_SVG
-    return engine_exportroute.KIND_RASTER
+    return engine_exportroute.panel_file_kind(rel_id)
 
 
 def _export_route(req) -> dict:
@@ -9572,17 +9651,26 @@ def _open_project(path: Path, make_default: bool) -> dict:
         try:
             if not os.access(path, os.W_OK):
                 raise PermissionError(errno.EACCES, "项目文件夹没有写入权限")
-            engine_discover.write_config(path, cfg, static_discovery=True)
+            engine_discover.write_config(path, cfg, static_discovery=True, create_only=True)
+        except FileExistsError:
+            # 首次扫描期间另一个入口已登记。按现在的文件校验和打开，不能用老草稿遮掉它。
             reg = engine_registry.open_registry(path)
-        except (OSError, engine_atomicio.AtomicWriteError) as exc:
-            cause = exc if isinstance(exc, OSError) else exc.__cause__
+        except OSError as exc:
+            cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
             if not (isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS):
                 raise
-            # 从没打开过、又没有写入权限的文件夹（共享盘 / 只读卷）：照样打开，静态扫描的草稿只留在内存里，
-            # 一个字节都不写进去。前端据 `writable=false` 问一次要不要另存一份；另存出来的副本里注册表照常落盘
-            reg = engine_registry.Registry()
-            reg.load_data(cfg, source="<memory>")
-        drafted, conflicts = True, sorted(rep["conflicts"])
+            # 只有确认仍无注册表的只读文件夹才用内存草稿。读不出已有文件要照常报错。
+            try:
+                reg = engine_registry.open_registry(path)
+            except FileNotFoundError:
+                reg = engine_registry.Registry()
+                reg.load_data(cfg, source="<memory>")
+                drafted = True
+        else:
+            reg = engine_registry.open_registry(path)
+            drafted = True
+        if drafted:
+            conflicts = sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
     # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
     engine_projectroot.register(
@@ -11423,9 +11511,12 @@ def api_shutdown():
 @app.get("/api/projects")
 def api_projects_open_list():
     """进程里打开着的全部项目——快速切换菜单据此标出「已打开」。"""
+    # 成员和默认项目取同一时刻的快照。project_status 会查磁盘，慢盘不能挡住其他项目的切换。
     with _PROJECT_LOCK:
-        items = [project_status(c) for c in PROJECTS.values()]
-    resp = jsonify({"projects": items, "default": DEFAULT_PROJECT})
+        opened = tuple(PROJECTS.values())
+        default = DEFAULT_PROJECT
+    items = [project_status(c) for c in opened]
+    resp = jsonify({"projects": items, "default": default})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -16564,6 +16655,22 @@ def api_change_plans_create():
     if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
         return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
     script_mode = body.get("mode") == "script"
+    # 脚本方案带的参考图（ADR 0243 §七 28）：只给助手来源的脚本方案；`attachments` = 输入框暂存的 id（与 `/api/ai/run` 同一套校验），
+    # `attachments_from` = 同一个项目里上一份方案的 id（「重新生成」/ 失败卡转脚本方案时沿用它目录里的那几张，暂存的原件首轮已经移走）
+    attach_ids: list[str] = []
+    attach_from = None
+    if "attachments" in body or "attachments_from" in body:
+        if not (script_mode and source == "assistant"):
+            return _change_plan_error("invalid_change_plan")
+        attach_ids = engine_ai_attachments.valid_ids(body.get("attachments"))
+        if "attachments_from" in body:
+            attach_from = body.get("attachments_from")
+            if (
+                "attachments" in body
+                or not isinstance(attach_from, str)
+                or engine_changeplan.PLAN_ID.match(attach_from) is None
+            ):
+                return _change_plan_error("invalid_change_plan")
     # 「按脚本当前输出修改」：用户在基线核对的选择卡上看过两张图后选的；只认 `{file, script}` 两个短摘要拼成的一对
     accept_drift = None
     if "accept_source_differs" in body:
@@ -16710,6 +16817,10 @@ def api_change_plans_create():
             "origin": source,
             "prev": None,
         }
+        if attach_from:
+            engine_changeplan.attach_inherit(ctx.id, attach_from, task.id)
+        elif attach_ids:
+            engine_changeplan.attach_adopt(ctx.id, task.id, attach_ids)
     if created:
         threading.Thread(
             target=_change_plan_script_thread if script_mode else _change_plan_thread,
@@ -16842,6 +16953,8 @@ def api_change_plans_revise(plan_id: str):
             "prev": prev,
             "resume": resume,
         }
+        # 参考图跟着方案走：上一版目录里的复制一份给这一版（旧方案没有目录 = 没附图，照旧）
+        engine_changeplan.attach_inherit(ctx.id, prev["id"], task.id)
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -16958,6 +17071,10 @@ def api_change_plans_supersede(plan_id: str):
         return _change_plan_error(exc.code)
     if created:
         task.run = {**run, "comments": comments}
+        # 新一代沿用旧一代的参考图（已在 `begin` 的锁内复制，见那里）；追加消息里新附的（同一套校验、总数不超上限）一并带上
+        engine_changeplan.attach_adopt(
+            ctx.id, task.id, engine_ai_attachments.valid_ids(body.get("attachments"))
+        )
         threading.Thread(
             target=_change_plan_script_thread,
             args=(
@@ -17273,6 +17390,7 @@ def _change_plan_script_compute(
     except engine_pool.WorkerError:
         raise ec.PlanFailure("change_plan_render_failed", "before") from None
     task.phase = "agent"
+    plan_refs = ec.attach_files(ctx.id, task.id)
     # 图的真实入口：与改脚本路线（`/api/ai/run`）同一套解析（`render()` 入口 / 没有 `main()` 的 `__main__` 脚本不能写死 main）
     entry = "main"
     try:
@@ -17343,6 +17461,8 @@ def _change_plan_script_compute(
                 task_hooks=run_hooks,
                 plan_only=True,
                 **({"plan_start": run_start} if run_start is not None else {}),
+                # 方案私有目录里的参考图（每一轮同一组；没附 = 不传，与改动前逐字节一致）
+                **({"attachment_files": plan_refs} if plan_refs else {}),
             )
         except engine_ai.AgentError as exc:
             LOG.warning("脚本修改方案没能起 Agent: %s", exc.code)
@@ -18467,6 +18587,29 @@ def api_change_plans_discard(plan_id: str):
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
         return _change_plan_error("change_plan_unknown")
     return jsonify({"discarded": engine_changeplan.discard(current_ctx().id, plan_id)})
+
+
+@app.post("/api/change-plans/<plan_id>/restage-attachments")
+def api_change_plans_restage_attachments(plan_id: str):
+    """把这份方案私有目录里的参考图**复制**回暂存区（原件不动）→ `{attachments: [暂存元数据…]}`，与 `POST /api/ai/attachments` 回的同一形状，
+    id 可直接交给 `/api/ai/run`。带图的方案落回直接改脚本时用（直写要的是暂存里的文件）。没有附件 = 空列表；不认识的方案 → `change_plan_unknown`。"""
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("change_plan_unknown")
+    pj = current_ctx().id
+    files = engine_changeplan.attach_files(pj, plan_id)
+    if (
+        not files
+        and engine_changeplan.task_of(pj, plan_id) is None
+        and engine_changeplan.load(pj, plan_id) is None
+    ):
+        return _change_plan_error("change_plan_unknown")
+    out = []
+    for f in files:
+        try:
+            out.append(engine_ai_attachments.stage(f.read_bytes(), f.name))
+        except (OSError, engine_ai_attachments.AttachmentError):
+            continue
+    return jsonify({"attachments": out})
 
 
 @app.get("/api/change-plans")
@@ -21241,7 +21384,7 @@ def api_ai_capabilities():
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
-            # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认关）：设置里那一行的开关状态
+            # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认开）：设置里那一行的开关状态
             "answer_blocks_enabled": engine_changeplan.answer_blocks_enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
             # 或有可用的 Codex / Claude Code（经 MCP 修复模式，D3）时为 true；都没有则按钮照常出现，点击走「这个问题 AI 暂时还不会修」降级
@@ -21336,7 +21479,7 @@ def api_ai_convert_unsandboxed():
 
 @app.put("/api/ai/answer-blocks")
 def api_ai_answer_blocks_switch():
-    """设置里的开关：提问的回答用结构块呈现（`ai.answer_blocks.enabled`，默认关；ADR 0245）。只认 `{enabled: bool}`。"""
+    """设置里的开关：提问的回答用结构块呈现（`ai.answer_blocks.enabled`，默认开；ADR 0245）。只认 `{enabled: bool}`。"""
     body = request.get_json(silent=True)
     if (
         not isinstance(body, dict)
@@ -22002,7 +22145,7 @@ def api_engine_environment():
     `?probe=1` 会**真去 import** 一遍内置科学栈并报各自版本（最长几十秒）。
     平时不做：普通刷新不该为了贴个版本号卡住界面；排障与冒烟才用得上。
     """
-    st = engine_bootstrap.status()
+    st, resolution = engine_bootstrap.status_with_resolution()
     probe = request.args.get("probe")
     if probe:
         # `?probe=1` 用 manifest 里声明的那批；`?probe=numpy,scipy` 指定要问哪些
@@ -22021,16 +22164,18 @@ def api_engine_environment():
                 if py
                 else {}
             )
-        except engine_runtime.ActivationUnavailable as exc:  # 含 `launcher.LauncherUnavailable`
-            # Conda 激活取环境失败：瞬时，不是“包都 import 不到”——不给 `imports`，给稳定码
+        except engine_runtime.ActivationUnavailable as exc:
+            # 探测超时和激活失败只回各自的错误码与说明，保留已取得的环境信息。
             st["imports_error"] = {"code": exc.code, "detail": str(exc)[:400]}
-    st["project"] = _project_environment_state()
+    st["project"] = _project_environment_state(default=resolution)
     resp = jsonify(st)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
-def _project_environment_state() -> dict:
+def _project_environment_state(
+    *, default: tuple[str, str] | engine_pool.WorkerError | None = None
+) -> dict:
     """当前项目的渲染环境（ADR 0018）——**不做任何体检**。
 
     界面刷新不该为了贴个版本号去起一个 Python（体检最长 60s）。这里只把
@@ -22044,22 +22189,29 @@ def _project_environment_state() -> dict:
         root = str(require_project())
     except NoProjectError:
         return {"open": False}
-    state = engine_projectenv.state(root)
+    snapshot = engine_projectenv.DecisionSnapshot(root)
+    state = engine_projectenv.state(root, snapshot=snapshot)
     try:
         # **只读线索，不起解释器**（T05，ADR 0114 §三）：项目记住的解释器只 stat（路径在不在、环境代变没变），
         # 不 `import matplotlib` 复检——打开项目就调的状态读取不该为它背一次子进程。能不能用是真正解析 / 明确
         # 核验（`?probe=1` / 检查动作）的事。用户挑的那条不在 / 被重建 → 如实带出 code，不降级。
-        got = engine_pool.peek_project_resolution(root)
-        python, source = got if got is not None else engine_pool.select_worker_python()
-        resolution_error = None
+        got = engine_pool.peek_project_resolution(root, snapshot=snapshot)
+        # 一份环境报告只问一次默认链条。失败也复用本次结论，下一次刷新才重新探测。
+        if got is None:
+            got = default if default is not None else engine_pool.select_worker_python()
     except engine_pool.WorkerError as exc:
+        got = exc
+    resolution_error = None
+    if isinstance(got, engine_pool.WorkerError):
         python, source = "", ""
-        resolution_error = {"code": exc.code, "message": str(exc)}
-        explicit = getattr(exc, "explicit", None)
+        resolution_error = {"code": got.code, "message": str(got)}
+        explicit = getattr(got, "explicit", None)
         if isinstance(explicit, dict):
             resolution_error["explicit"] = {
                 k: v for k, v in explicit.items() if k in ("source", "reason", "trigger")
             }
+    else:
+        python, source = got
     out = {
         "open": True,
         "source": source,
@@ -22071,7 +22223,7 @@ def _project_environment_state() -> dict:
         "module": state.get("module", ""),
         # 授权来源（confirmed / legacy_auto / none）与环境建议（纯读线索，每个候选 `unchecked` 直到被明确检查）
         "consent": state.get("consent", "none"),
-        "recommendation": engine_envadvice.recommend(root),
+        "recommendation": engine_envadvice.recommend(root, snapshot=snapshot),
         "can_use_project_venv": [_project_relative(v) for v in engine_projectenv.discover(root)],
         # Tavotto 替这个项目建过的隔离环境（ADR 0019）。**不做任何体检**，
         # 只把 `environment.json` 里记的事实交出去：界面据此显示「Tavotto
@@ -24237,7 +24389,8 @@ def api_engine_environment_install():
     if st.get("runtime", {}).get("expected"):
         # 桌面版自带渲染环境，缺了就是安装文件不完整——现场联网建 venv 只会
         # 把一个包装问题伪装成用户的环境问题
-        return jsonify({"error": engine_runtime.repair_hint(), "code": st.get("code")}), 400
+        # 用户指定的环境或 Conda 激活失败时沿用状态页的原因，别让用户重装完好的应用。
+        return jsonify({"error": st["error"], "code": st["code"]}), 400
     if not st.get("can_install"):
         return jsonify(
             {
@@ -24245,8 +24398,8 @@ def api_engine_environment_install():
                 "code": "python_missing",
             }
         ), 400
-    engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
-    return jsonify({"started": True, **engine_bootstrap.progress()})
+    started = engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
+    return jsonify({"started": started, **engine_bootstrap.progress()})
 
 
 @app.post("/api/engine/environment/check")
@@ -24329,6 +24482,7 @@ def api_engine_environment_set():
             candidate=str(body.get("candidate") or "").strip(),
             expected_generation=str(body.get("expected_generation") or "").strip(),
         )
+    selection = engine_envadvice.ExplicitSelection()
     if raw:
         # 绝对化但**不 resolve**：`.venv/bin/python` 是指向基解释器的软链接，落到真身
         # 就丢了 venv；相对路径不绝对化则 `is_file()` 按 Flask 的 cwd 判得过、体检在空的
@@ -24348,6 +24502,10 @@ def api_engine_environment_set():
         # 的环境都能被存下来，第一次渲染 worker 起到一半就死，用户看到的是一句
         # 「渲染进程崩溃」而不是「这个环境不能用，因为……」（issue #435 那一族）。
         # 「选了但用不了」比「没选」更难查：体检不过一律 400 + 稳定 code，绝不先存。
+        try:
+            selection.bind(str(p))
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         health = engine_projectenv.probe_environment(str(p))
         if not health.get("ok"):
             # 与项目路径同一份体检、不同一套 code：那边的文案说的是「项目环境」，
@@ -24405,14 +24563,25 @@ def api_engine_environment_set():
     # 被钉上」，这里的改动必须要么发生在租约之前（复查看得见）、要么被拒——
     # 否则 pip 照样不可逆地写进一个渲染不会再用的环境。
     try:
-        engine_envlease.unless_mutating(lambda: engine_config.set_worker_python(target))
+        engine_envlease.unless_mutating(
+            lambda: selection.commit(lambda: engine_config.set_worker_python(target))
+        )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
+    except OSError:
+        return jsonify(
+            {
+                "error": "没能保存全局 Python 设置，请检查设置文件是否可写和磁盘空间。",
+                "code": "interpreter_save_failed",
+            }
+        ), 500
     except engine_envlease.EnvironmentBusy as exc:
         return jsonify({"error": str(exc), "code": exc.code}), 409
     engine_pool.reset_worker_python()
     # 与 GET 同一形状（带 `project`）：前端拿这份整体替换 `env`，少了项目那半边
     # 就会把受管环境 / 工作目录那几行藏到下一次无关刷新（Codex 评审 #469 P2）
-    st = engine_bootstrap.status()
-    st["project"] = _project_environment_state()
+    st, resolution = engine_bootstrap.status_with_resolution()
+    st["project"] = _project_environment_state(default=resolution)
     return jsonify(st)
 
 
@@ -24466,17 +24635,11 @@ def _set_project_environment(
         except engine_envadvice.AdoptionRefused as exc:
             return _adoption_refused(exc)
         return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
-    if raw or user_environment:
-        pinned = engine_pool.explicit_worker_python()
-        if pinned:
-            # 全局显式选择压过一切项目级决定（`resolve_worker_python` 第 1、2 档）：这里写下去的记录永远不会被用到，
-            # 让用户以为采用了。说清楚是谁锁的——解开它才是出路（环境变量 / 设置）
-            return jsonify(
-                {
-                    "error": "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
-                    "code": "environment_locked",
-                }
-            ), 409
+    selection = engine_envadvice.ExplicitSelection(root, default=not (raw or user_environment))
+    try:
+        selection.check_pin()
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     health: dict | None = None
     if user_environment:
         # 依赖弹窗里点的「改用这个环境」（ADR 0079）：界面只拿得到 id，路径由后端自己的发现结果换回。
@@ -24495,11 +24658,15 @@ def _set_project_environment(
         # 清掉 = 用户明确选回默认链条（U03，FO-013）：记成一条决定，而不是「忘了」——
         # 忘了的话下一次首开又会把项目 venv 发现出来、盖掉这次的选择。
         try:
-            engine_deprepair.unless_installing(
-                root, lambda: engine_projectenv.remember_default(root)
+            saved = engine_deprepair.unless_installing(
+                root, lambda: selection.commit(lambda: engine_projectenv.remember_default(root))
             )
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         except engine_envlease.EnvironmentBusy as exc:
             return _environment_busy(exc)
+        if not saved:
+            return _environment_save_failed()
         engine_pool.reset_unreadable_installs(root)
         engine_pool.reset_worker_python()
         engine_pool.shutdown_all(root)
@@ -24533,6 +24700,7 @@ def _set_project_environment(
     # （`envlease.inspecting`），与 `envadvice.adopt_candidate` 同一条（Codex 评 #915 补审 P2）
     try:
         with engine_envlease.inspecting(str(candidate)):
+            selection.bind(str(candidate))
             if user_environment:
                 try:
                     entry = engine_deprepair.recheck_user_environment(
@@ -24574,34 +24742,43 @@ def _set_project_environment(
                 ), 400
             saved = engine_deprepair.unless_installing(
                 root,
-                lambda: engine_projectenv.remember(
-                    root,
-                    str(candidate),
-                    automatic=False,
-                    trigger=(
-                        engine_deprepair.TRIGGER_USER_ENVIRONMENT
-                        if user_environment
-                        else "missing_dependency"
-                        if module
-                        else "user_selected"
-                    ),
-                    module=module,
-                    health=health,
+                lambda: selection.commit(
+                    lambda: engine_projectenv.remember(
+                        root,
+                        str(candidate),
+                        automatic=False,
+                        checked_generation=selection.generation,
+                        trigger=(
+                            engine_deprepair.TRIGGER_USER_ENVIRONMENT
+                            if user_environment
+                            else "missing_dependency"
+                            if module
+                            else "user_selected"
+                        ),
+                        module=module,
+                        health=health,
+                    )
                 ),
             )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     except engine_envlease.EnvironmentBusy as exc:
         return _environment_busy(exc)
     if not saved:
         # 项目设置写不进去（只读 / 满）：解析器没变，不重置池、不报成功（Codex #818 r4220889695）
-        return jsonify(
-            {
-                "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
-                "code": engine_envadvice.ERROR_SAVE_FAILED,
-            }
-        ), 500
+        return _environment_save_failed()
     engine_pool.reset_worker_python()
     engine_pool.shutdown_all(root)
     return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
+
+
+def _environment_save_failed():
+    return jsonify(
+        {
+            "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
+            "code": engine_envadvice.ERROR_SAVE_FAILED,
+        }
+    ), 500
 
 
 def _environment_busy(exc: "engine_envlease.EnvironmentBusy"):
@@ -26094,202 +26271,15 @@ def _convert_runner(
     selection=None,
     snapshot: tuple[list, int, str] | None = None,
 ):
-    """校验运行（注入 `ai_convert`）：走现有 probe 路径，**用户同一解释器 / 同一路由**；返回前退役它起的 worker。
-
-    `selection` 同 `_ai_task_hooks`：给了就用它（runtime 面板当初那份运行配置），不给按项目默认配置。"""
-
-    def current_run():
-        if selection is not None:
-            return selection()
-        try:
-            return engine_runconfig.default_selection(ctx.path, source_script)
-        except Exception:  # noqa: BLE001 —— 配置读不出来就按不带参数跑
-            return None
-
-    def runner(
-        figures_dir: str,
-        rel: str,
-        write_roots: tuple[str, ...] | None = None,
-        *,
-        with_images: bool = False,
-    ) -> dict:
-        # `write_roots`：写入根绊线（ADR 0141 / 0143）——候选只许写候选目录（与 worker 基础设施目录），写项目文件在事件发生时失败
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        # Validate the primary entry used by discovery/reopening. Generic probing
-        # may try a helper after main fails; a helper's figure cannot certify the
-        # complete converted script or hide its original execution error.
-        entries = (
-            [entry]
-            if entry
-            else engine_probe.entry_candidates(
-                figures_dir,
-                rel,
-                # 影子脚本（ADR 0143 修订）：候选字节在候选目录、项目里没有这个文件
-                source=engine_shadowscript.lookup(
-                    figures_dir, rel, engine_execspec.write_roots_key(write_roots)
-                )
-                if write_roots
-                else None,
-            )[:1]
-        )
-        result = engine_probe.probe(figures_dir, rel, entries=entries, **run_kw, **roots_kw)
-        try:
-            if result.get("error"):
-                err = result["error"]
-                cause = (err.get("params") or {}).get("worker_code")
-                module = (err.get("params") or {}).get("module")
-                return {
-                    "error": {
-                        "code": err.get("code"),
-                        "message": err.get("message"),
-                        **({"cause": cause} if cause else {}),
-                        # 缺依赖点名的模块（结构化字段）：转换的依赖决定据此并入计划，不解析文案
-                        **({"module": module} if isinstance(module, str) and module else {}),
-                        **(
-                            {"write_violation": err["params"]["write_violation"]}
-                            if isinstance((err.get("params") or {}).get("write_violation"), dict)
-                            else {}
-                        ),
-                    }
-                }
-            stems = list(result.get("stems") or [])
-            # An edit retains its source-owned outputs; a conversion owns new ones.
-            owner = source_script if with_manifests else rel
-            conflicts = engine_probe._live_stem_conflicts(figures_dir, owner, stems)
-            if conflicts:
-                return {
-                    "error": {
-                        "code": engine_probe.ERROR_STEM_CONFLICT,
-                        "message": "Converted outputs still belong to another script; choose independent output names.",
-                    }
-                }
-            descs = result.get("descriptors") or []
-            size = descs[0].get("size_mm") if descs and isinstance(descs[0], dict) else None
-            svg = None
-            images = []
-            worker = engine_pool.peek(rel, figures_dir, **run_kw, **roots_kw) if stems else None
-            if worker is not None:
-                try:
-                    p = Path(
-                        engine_figcapture.usable_preview_path(worker.out_dir, stems[0], ".svg")
-                    )
-                    if p.is_file() and p.stat().st_size <= engine_ai_convert.PREVIEW_MAX_BYTES:
-                        svg = p.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    svg = None
-            if worker is not None and with_images:
-                from .engine.agent_runner import media
-
-                total = 0
-                for index, stem in enumerate(stems[: media.MAX_CHECK_IMAGES]):
-                    try:
-                        p = Path(worker.render_png(stem, 1000))
-                        if (
-                            not p.is_file()
-                            or p.is_symlink()
-                            or p.stat().st_size > media.MAX_IMAGE_BYTES
-                        ):
-                            continue
-                        with p.open("rb") as handle:
-                            raw = handle.read(media.MAX_IMAGE_BYTES + 1)
-                        if total + len(raw) > media.MAX_CHECK_BYTES:
-                            break
-                        img = media.from_bytes(raw, f"Captured figure {index + 1}: {stem}")
-                        if img is not None:
-                            images.append(img.as_dict())
-                            total += len(raw)
-                    except Exception:  # noqa: BLE001 - failed live rendering cannot pass a visual check
-                        return {
-                            "error": {
-                                "code": "preview_render_failed",
-                                "message": f"Captured figure {index + 1} could not be rendered as an image.",
-                            }
-                        }
-            out = {
-                "stems": stems,
-                "size_mm": size,
-                "svg": svg,
-                "images": images,
-                "partial": result.get("partial", False),
-                "failed_figures": result.get("failed_figures") or [],
-                "dropped_figures": result.get("dropped_figures", 0),
-                # Only the conversion runner consumes these project-relative
-                # attempts; an older worker or absent ledger stays unknown.
-                "redirected_write_attempts": getattr(
-                    worker, "last_build_redirected_write_attempts", None
-                ),
-                "sandbox_files": getattr(worker, "last_build_sandbox_files", None),
-                "inputs_read": getattr(worker, "last_build_inputs_read", None),
-            }
-            if with_manifests and worker is not None:
-                out["source_sha256"] = getattr(worker, "last_build_source_sha256", None)
-                mans = {}
-                for stem in stems:
-                    try:
-                        mans[stem] = json.loads(
-                            Path(
-                                engine_figcapture.usable_preview_path(worker.out_dir, stem, ".json")
-                            ).read_text(encoding="utf-8")
-                        )
-                    except (OSError, ValueError):
-                        continue
-                out["manifests"] = mans
-            if snapshot is not None and worker is not None and stems:
-                # 修改方案（ADR 0206 PR 6）：在这个候选的 worker 上先套用户的 override（B0）再出图，与「改前」同口径同宽度；
-                # 出不来就整条校验算失败（卡上不能缺「改后」的图）
-                patches, width, want = snapshot
-                try:
-                    out["snapshot"] = worker.preview_png_snapshot(
-                        want if want in stems else stems[0], patches, width
-                    )
-                except Exception:  # noqa: BLE001
-                    return {
-                        "error": {
-                            "code": "preview_render_failed",
-                            "message": "The candidate could not be rendered with the current overrides.",
-                        }
-                    }
-            return out
-        finally:
-            try:
-                engine_pool.invalidate(
-                    rel, figures_dir, run or None, only_run=True, force=True, **roots_kw
-                )
-            except Exception:  # noqa: BLE001 —— 退役失败不改变校验结论；池会按 LRU 淘汰
-                LOG.warning("转换校验后的 worker 退役失败", exc_info=True)
-
-    def force_cancel(
-        figures_dir: str, rel: str, write_roots: tuple[str, ...] | None = None
-    ) -> bool:
-        """运行中取消：同键（同一份 run / write_roots）硬杀在跑的探测 worker，`runner` 里阻塞的 probe 随即读到 EOF 返回。"""
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        return engine_pool.force_cancel(rel, figures_dir, **run_kw, **roots_kw)
-
-    runner.force_cancel = force_cancel  # type: ignore[attr-defined]
-    runner.requires_source_identity = with_manifests  # type: ignore[attr-defined]
-
-    def with_images(figures_dir, rel, write_roots):
-        return runner(figures_dir, rel, write_roots, with_images=True)
-
-    with_images.force_cancel = force_cancel
-    runner.with_images = with_images
-
-    def runtime_hint():
-        # Planning evidence only: do not launch Python, adopt an environment or
-        # confuse the CLI's ambient `python` with the project's validation worker.
-        selected = engine_pool.peek_worker_python(ctx.path)
-        return (
-            {"python": selected[0], "source": selected[1], "verified": False}
-            if selected is not None
-            else {"status": "not_selected", "verified": False}
-        )
-
-    runner.runtime_hint = runtime_hint
-    return runner
+    """校验运行（注入 `ai_convert`）：实现搬到了 `engine/convertrun.make_runner`（宿主插件的 `tavotto_convert` 共用同一份）。"""
+    return engine_convertrun.make_runner(
+        ctx.path,
+        source_script,
+        with_manifests=with_manifests,
+        entry=entry,
+        selection=selection,
+        snapshot=snapshot,
+    )
 
 
 @app.post("/api/ai/convert")
@@ -28189,6 +28179,7 @@ def api_layout_save(name):
         # 项目里的排版可能是目录形态（ADR 0211 第二期）：锁与身份是逻辑路径 `<名>.json`，
         # 「当前正文」与它的修订号以 `engine_layoutdir` 为准（占位不是正文）
         located = engine_layoutdir.locate(path.parent, path.stem) if ctx is not None else None
+        current = None
         if base_revision:
             try:
                 current = (
@@ -28212,19 +28203,18 @@ def api_layout_save(name):
                     path.stem,
                     body,
                     doc_id=working_doc_id if has_binding else None,
+                    expected=engine_atomicio.ExpectedRevision(current) if base_revision else None,
                 )
+            elif base_revision:
+                revision = _write_checked_document(path, body, current, indent=1)
             else:
-                engine_atomicio.write_json(path, body, indent=1)
+                revision = engine_atomicio.write_json(path, body, indent=1)
         except engine_layoutdir.LayoutDirError as exc:
             return _layout_dir_refused(exc.code)
         except engine_atomicio.AtomicWriteError as exc:
             if ctx is not None and _is_read_only_failure(exc):
                 return _layout_read_only()
             raise
-        # **在锁里读**：放到锁外读的话，交回去的可能是另一个窗口刚写下的那份
-        # 内容的 hash，于是下一次写会带着一个「不是我写的」基线过来。
-        if ctx is None:
-            revision = engine_atomicio.content_revision(path)
         project_file = None
         if has_binding:
             project_file = pending
@@ -28290,7 +28280,8 @@ def _layout_read_only():
     return jsonify({"error": "项目文件夹是只读的，排版没有写进去", "code": "layout_read_only"}), 403
 
 
-def _revision_unreadable():
+@app.errorhandler(engine_atomicio.RevisionUnreadable)
+def _revision_unreadable(_exc=None):
     """目标文件在，但读不出来（没有读权限 / 被别的程序独占）：核对不了它是不是我上次那份，
     就不写——`_revision_conflict` 会把读不出当成「被删了」放行，那等于闭着眼整份覆盖。"""
     return jsonify(
@@ -28472,8 +28463,11 @@ def document_summary(path: Path) -> dict | None:
     # 响应的一部分（抛出去会把 409 变成 400，用户看到的是另一件事），一个是
     # `/api/autosave/<id>/summary`（None → 404）。**原因由 GET 那条路负责说清**。
     try:
-        raw = engine_documents.loads_document(path.read_bytes())
-        mtime = int(path.stat().st_mtime * 1000)
+        # 摘要是用户「明确覆盖」的依据。路径可能在解析时被换掉，三项都取同一份文件。
+        with path.open("rb") as stream:
+            data = stream.read()
+            mtime = int(os.fstat(stream.fileno()).st_mtime * 1000)
+        raw = engine_documents.loads_document(data)
     except (OSError, ValueError):
         return None
     if not isinstance(raw, dict):
@@ -28488,8 +28482,29 @@ def document_summary(path: Path) -> dict | None:
         "name": (raw.get("project") or {}).get("name")
         if isinstance(raw.get("project"), dict)
         else None,
-        "revision": engine_atomicio.content_revision(path),
+        "revision": engine_atomicio.revision_of(data),
     }
+
+
+@app.errorhandler(engine_atomicio.DocumentRecoveryRequired)
+def _document_recovery_required(_exc):
+    return jsonify(
+        {
+            "error": "未能确认文件是否保存成功。请先另存当前编辑，再检查原目录的 recover-*.bak 文件。",
+            "code": "document_recovery_required",
+        }
+    ), 409
+
+
+@app.errorhandler(engine_atomicio.RevisionChanged)
+def _revision_changed(exc: engine_atomicio.RevisionChanged):
+    return _external_change(exc.observed, exc.path)
+
+
+def _conflict_evidence(current: str | None, path: Path | None) -> dict:
+    """用户看到的摘要和随后可用于确认覆盖的修订号必须来自同一份内容。"""
+    summary = document_summary(path) if path is not None else None
+    return {"revision": summary["revision"] if summary is not None else current, "summary": summary}
 
 
 def _external_change(current: str | None, path: Path | None):
@@ -28504,8 +28519,7 @@ def _external_change(current: str | None, path: Path | None):
         {
             "error": "磁盘上的这份排版已被 Tavotto 之外的改动覆盖过",
             "code": "external_change",
-            "revision": current,
-            "summary": document_summary(path) if path is not None else None,
+            **_conflict_evidence(current, path),
         }
     ), 409
 
@@ -28539,6 +28553,32 @@ def _requires_newer_refusal():
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
+
+
+def _write_checked_document(
+    path: Path, body: dict, current: str | None, *, indent: int | None = None
+) -> str:
+    """来源冻结、临时文件同步、退避期间外部程序仍可写，逐次复核原先看到的修订号。
+
+    ADR 0140：只有带基线的单文件保存可在文档锁内重试未发布的占用失败。已有文件的
+    最后一次检查与系统替换之间仍可写，原子交换后还要核对被换下来的文件。
+    回执只认本次写入的字节，绝不读回路径。
+    """
+    expected = engine_atomicio.ExpectedRevision(current)
+    for attempt in range(5):
+        try:
+            return engine_atomicio.write_json(path, body, indent=indent, expected=expected)
+        except engine_atomicio.AtomicWriteError as exc:
+            if (
+                current is None
+                or attempt == 4
+                or exc.code != "replace_failed"
+                or exc.public_code != "file_locked"
+                or not isinstance(exc.__cause__, PermissionError)
+            ):
+                raise
+            time.sleep(0.05)
+    raise AssertionError("unreachable")
 
 
 @app.put("/api/autosave/<doc_id>")
@@ -28650,12 +28690,10 @@ def api_autosave_put(doc_id):
             # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
             # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
             snapshot_warnings = []
-        engine_atomicio.write_json(p, body)
-        # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
-        # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
-        # **在锁里读**：放到锁外读的话，返回给 A 的可能是 B 刚写下的那份内容的
-        # hash，于是 A 的下一次写会带着一个「不是我写的」基线过来。
-        revision = engine_atomicio.content_revision(p)
+        if base_revision:
+            revision = _write_checked_document(p, body, current)
+        else:
+            revision = engine_atomicio.write_json(p, body)
         # 槽位归属 + 晋升 pending 的 last 与正文在**同一把文档锁**里提交（文档恢复可靠性 R6）：
         # 以前归属在锁外记，F/G 两个项目同 docId 交错保存时，旧请求的归属回调能晚于新正文落地、把归属
         # 改回旧项目。锁顺序全局固定：文档锁 → 会话锁。
@@ -28780,6 +28818,14 @@ def _autosave_into_project(
     if target is None:
         return {"state": "refused"}
 
+    def conflict(current: str | None, path: Path | None) -> dict:
+        return {
+            "state": "external_change",
+            "name": stem,
+            "base": base,
+            **_conflict_evidence(current, path),
+        }
+
     def saved(revision: str) -> dict:
         result = {
             "state": "saved",
@@ -28815,17 +28861,16 @@ def _autosave_into_project(
                     # 对得上才算「这份还是我上次写的」
                     known = located.manifest.get("layout_revision")
                 if known is None or _revision_conflict(known, current):
-                    return {
-                        "state": "external_change",
-                        "name": stem,
-                        "revision": current,
-                        "summary": document_summary(located.read_path),
-                    }
+                    return conflict(current, located.read_path)
             if current is not None and located.read_path is not None:
                 # 内容没变（只有编辑时刻 `updatedAt` 在动：手动保存 / 离开页面 / 切文档的冲刷都会重发同一份）：不重写——
                 # 同步盘与 git 不该为没有变化的排版看到文件在动；修订号也就不被无谓地推进（否则刚读到修订号的另一处会撞上假冲突）
                 try:
-                    on_disk = engine_documents.loads_document(located.read_path.read_bytes())
+                    data = located.read_path.read_bytes()
+                    observed = engine_atomicio.revision_of(data)
+                    if observed != current:
+                        return conflict(observed, located.read_path)
+                    on_disk = engine_documents.loads_document(data)
                 except (OSError, ValueError):
                     on_disk = None
                 if engine_documents.requires_unsupported(on_disk):
@@ -28833,8 +28878,17 @@ def _autosave_into_project(
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)
-            revision = engine_layoutdir.write_retrying(store, stem, body, doc_id=doc_id)
+            revision = engine_layoutdir.write_retrying(
+                store, stem, body, doc_id=doc_id, expected=engine_atomicio.ExpectedRevision(current)
+            )
             return saved(revision)
+    except engine_atomicio.RevisionChanged as exc:
+        return conflict(exc.observed, exc.path)
+    except engine_atomicio.RevisionUnreadable:
+        return {"state": "failed"}
+    except engine_atomicio.DocumentRecoveryRequired:
+        # 本机槽位已成功，这条回执只属于项目里的副本。
+        return {"state": "recovery_required", "name": stem, "base": base}
     except engine_layoutsession.SessionStateUnavailable:
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
@@ -31530,6 +31584,20 @@ def claim_port(preferred: int, tries: int = 20) -> tuple[int, socket.socket | No
     return port, None
 
 
+def _preload_open_stem(args, safe_start: bool) -> None:
+    """An optional import must never turn a successful open into a startup error."""
+    if not args.figures or not args.open_stem or args.open_pick or safe_start:
+        return
+    try:
+        if engine_runtime.is_frozen():
+            ctx = current_ctx()
+            info = ctx.registry.for_stem(args.open_stem)
+            if info:
+                engine_pool.preload_bundled_worker(str(ctx.path), info["script"])
+    except Exception as exc:
+        LOG.debug("跳过启动预加载 (%s)", type(exc).__name__)
+
+
 def main():
     # 启动信息里有中文。Windows 上 stdout 一旦不是真控制台（被重定向到文件、
     # 由启动器接管管道）就退回系统区域编码，print 会 UnicodeEncodeError 直接
@@ -31707,6 +31775,7 @@ def main():
     if candidate:
         try:
             st = open_project(candidate)
+            _preload_open_stem(args, safe_start)
             print(f"* 项目: {st['figures_dir']}（{st['scripts']} 个脚本）")
             if st.get("drafted"):
                 print("* 未找到注册表，已静态扫描生成草稿（cost 默认 medium，请按需修正）")
@@ -31756,7 +31825,7 @@ def main():
         url += "#dnonce=" + nonce
         import atexit
 
-        atexit.register(engine_session_client.remove_secret, port)
+        atexit.register(engine_session_client.remove_secret, port, expected=state.api_secret)
     if port != args.port:
         print(f"* 端口 {args.port} 被占用，改用 {port}")
     # 没有图形会话（经 SSH / 纯终端）时不开：webbrowser 会退到 lynx / w3m，占满终端还跑不了 JS
@@ -31783,7 +31852,7 @@ def main():
         )
     finally:
         if not insecure:
-            engine_session_client.remove_secret(port)
+            engine_session_client.remove_secret(port, expected=state.api_secret)
 
 
 if __name__ == "__main__":

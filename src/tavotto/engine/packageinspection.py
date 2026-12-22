@@ -83,10 +83,9 @@ def _figure_facts(plan, *, temporary_root: Path) -> dict:
     for name, blob in facts["blobs"].items():
         path = store / "blobs" / name
         if blob["kind"] == "svg":
-            with path.open("rb") as source:
-                data = source.read(svgcheck.SVGBudget().max_bytes + 1)
             try:
-                svgcheck.parse_svg(data)
+                budget = svgcheck.SVGBudget()
+                svgcheck.parse_svg(svgcheck.read_svg_bytes(path, budget), budget=budget)
             except svgcheck.SVGError as exc:
                 raise documentpackage.PackageError(
                     "figure_snapshot_invalid", "Invalid packaged Figure SVG"

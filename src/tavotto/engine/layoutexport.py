@@ -44,7 +44,37 @@ _UNSUPPORTED_PANEL_KEYS = tuple(
     if k != "figureSnapshot"
 )
 
-_RASTER_SUFFIX = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+
+def static_kind(panel: dict) -> str:
+    """没有脚本、没有 override 的磁盘子图在预检里的 kind（`raster` / `pdf`）。
+
+    严格同源对：前端 `web/src/lib/exportRoute.ts legacyEmbedsDiskBitmap`——文件种类走 `exportroute.panel_file_kind`
+    （不再自己数后缀），引用了历史快照的面板由归档出图、不嵌磁盘位图。向量 `tests/golden/layout_spec_vectors.json`。"""
+    from . import svgstore
+
+    if panel.get("figureOrigin") is not None:
+        return "pdf"
+    if panel.get("figureSnapshot") is not None:
+        try:
+            svgstore.validate_reference(panel.get("figureSnapshot"))
+            return "pdf"
+        except ValueError:
+            pass
+    return disk_kind(panel)
+
+
+def disk_kind(panel: dict) -> str:
+    """磁盘原件本身的 kind（`raster` / `pdf`），只看文件种类（`exportroute.panel_file_kind`）。
+
+    插件侧 `StaticSourceResolver` 永远交付磁盘文件、不加载快照 / 历史出处，所以 `classify_panels` 按**实际交付的来源**分类：
+    带快照的磁盘 PNG 在这里仍是位图，预检的 DPI 判据不能绕过。"""
+    from . import exportroute
+
+    return (
+        "raster"
+        if exportroute.panel_file_kind(str(panel.get("fileId") or "")) == exportroute.KIND_RASTER
+        else "pdf"
+    )
 
 
 class LayoutExportError(Exception):
@@ -107,7 +137,7 @@ def classify_panels(
                 except rc_sources.SourceError as exc:
                     out.append(PanelPlan(pid, fid, name, "refused", why=exc.code))
                     continue
-                kind = "raster" if fid.lower().endswith(_RASTER_SUFFIX) else "pdf"
+                kind = disk_kind(o)  # 实际交付的是磁盘文件，不是 static_kind 的「快照由归档出图」
                 out.append(PanelPlan(pid, fid, name, "static", kind=kind))
             else:
                 out.append(PanelPlan(pid, fid, name, "refused", why=why))

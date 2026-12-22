@@ -347,6 +347,7 @@
     "transparent": "Transparenter Hintergrund (nur PNG/TIFF)",
     "transparentNotForRaster": "Diese Abbildung wird unverändert exportiert, daher bleibt ihr eigener Hintergrund erhalten.",
     "transparentPageOnly": "Bei Abbildungen ohne Skript wird nur der Hintergrund der Zeichenfläche entfernt; ihre eigene Füllung bleibt erhalten.",
+    "svgOutlineText": "SVG-Text in Pfade umwandeln",
     "transparentFigureUnavailable": "{{figure}}: Die eigene Füllung konnte mit dem Skript nicht entfernt werden; nur der Hintergrund der Zeichenfläche wurde entfernt.",
     "warningsIntro": "Diese Änderungen konnten nicht auf die neu gerenderten Abbildungen angewendet werden, daher kann das Ergebnis von der Zeichenfläche abweichen:",
     "advancedLabel": "Erweitert",

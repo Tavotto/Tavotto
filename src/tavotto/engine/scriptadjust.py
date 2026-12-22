@@ -272,6 +272,8 @@ WRITES: dict[tuple[str, str], str | None] = {
         for s in _SIDES
     },
     ("ticks", "fontsize"): "{o}.params(labelsize={v})",
+    ("ticks", "weight"): "{o}.font('weight', {v})",
+    ("ticks", "style"): "{o}.font('style', {v})",
     ("ticks", "color"): "{o}.params(labelcolor={v})",
     ("ticks", "rotation"): "{o}.params(labelrotation={v})",
     ("ticks", "direction"): "{o}.params(direction={v})",
@@ -279,6 +281,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "width"): "{o}.params(which='major', width={v})",
     ("ticks", "minor_length"): "{o}.params(which='minor', length={v})",
     ("ticks", "minor_width"): "{o}.params(which='minor', width={v})",
+    ("ticks", "mark_color"): "{o}.params(which='major', color={v})",
+    ("ticks", "minor_mark_color"): "{o}.params(which='minor', color={v})",
     ("ticks", "visible"): None,
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
@@ -1283,6 +1287,13 @@ class _TickSet:
     def params(self, which="both", **kw):
         self.ax.tick_params(axis=self.which, which=which, **kw)
 
+    def font(self, prop, value):
+        axis = getattr(self.ax, self.which + "axis")
+        for ticks in (axis.majorTicks, axis.minorTicks):
+            for tick in ticks:
+                for label in (tick.label1, tick.label2):
+                    getattr(label, "set_font" + prop)(value)
+
     def show_labels(self):
         # Each side keeps what the axis had (a colorbar or twinx has its labels on the
         # right); only when no major side has them do they go bottom / left. A tick the
@@ -1342,6 +1353,13 @@ def _tick_model(ax, which, spec):
 
     axis = getattr(ax, which + "axis")
     mode = spec.get("major_mode") or "auto"
+    # A list given for ticks the script already fixed needs no separate mode switch.
+    if (
+        spec.get("major_mode") is None
+        and spec.get("major_values")
+        and isinstance(axis.get_major_locator(), mt.FixedLocator)
+    ):
+        mode = "fixed"
     if mode in ("fixed", "step"):
         try:
             locs = [float(v) for v in axis.get_majorticklocs()]

@@ -333,6 +333,7 @@
     "transparent": "투명 배경(PNG / TIFF만 해당)",
     "transparentNotForRaster": "이 그림은 있는 그대로 내보내므로 그림 자체의 배경이 유지됩니다.",
     "transparentPageOnly": "스크립트가 없는 그림은 캔버스 배경만 제거되며, 그림 자체의 채우기는 유지됩니다.",
+    "svgOutlineText": "SVG 텍스트를 윤곽선으로 변환",
     "transparentFigureUnavailable": "{{figure}}: 스크립트로 그림 자체의 채우기를 제거할 수 없어 캔버스 배경만 제거했습니다.",
     "warningsIntro": "다음 편집 내용을 다시 렌더링한 그림에 적용할 수 없어 결과물이 캔버스와 다를 수 있습니다:",
     "advancedLabel": "고급",

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import type { PanelObject, ProjectDocument } from '@/types/document'
 import { be, boot, newOrigin, resetAll, seedSaved, settle, shapeOf, type Req } from './recovery.harness'
@@ -175,4 +175,101 @@ it('an old same-content 200 is not completion while an intermediate PUT and the 
   const cold = await boot()
   expect(await cold.doc.restoreSession()).toBe(true)
   expect(shapeOf(cold.doc.useDocumentStore.getState().buildProject())).toEqual(expected)
+})
+
+const recoveryKey = 'tavotto.recovery.d_saved'
+
+function seedRecovery() {
+  seedSaved()
+  const edited = slot()
+  panelOf(edited).overrides = [{ gid: 'axes_0.title', prop: 'fontsize', value: 13.4 }]
+  localStorage.setItem('tavotto.autosave.d_saved', JSON.stringify(edited))
+  return shapeOf(edited)
+}
+
+it('keeps the recovered edit through a second crash before the user confirms save', async () => {
+  const expected = seedRecovery()
+  const old = shapeOf(slot())
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { doc } = await boot()
+    expect(await doc.restoreSession()).toBe(true)
+    const state = doc.useDocumentStore.getState()
+    expect(shapeOf(state.buildProject())).toEqual(old)
+    expect(state.docNotice).toMatchObject({ kind: 'recovery', docId: 'd_saved' })
+    expect(doc.recoverLocalCopy()).toBe(true)
+    expect(shapeOf(doc.useDocumentStore.getState().buildProject())).toEqual(expected)
+    expect(shapeOf(slot())).toEqual(old)
+    if (attempt === 0) continue // No unload or successful PUT between boots.
+    await doc.saveNow()
+  }
+  expect(shapeOf(slot())).toEqual(expected)
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  expect(doc.useDocumentStore.getState().docNotice).toBeNull()
+  expect(shapeOf(doc.useDocumentStore.getState().buildProject())).toEqual(expected)
+})
+
+it('offers the next edit if the second crash occurs while its PUT is pending', async () => {
+  seedRecovery()
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  expect(doc.recoverLocalCopy()).toBe(true)
+  doc.useDocumentStore.getState().commit(literal('move restored panel'), (d) => { d.objects[0].x += 5 })
+  const expected = shapeOf(doc.useDocumentStore.getState().buildProject())
+  const gate = be.hold(put)
+  doc.flushAutosave()
+  await gate.reached
+  expect(localStorage.getItem(recoveryKey)).toBeNull()
+  expect(localCopy()).toEqual(expected)
+  const cold = await boot()
+  expect(await cold.doc.restoreSession()).toBe(true)
+  expect(cold.doc.recoverLocalCopy()).toBe(true)
+  expect(shapeOf(cold.doc.useDocumentStore.getState().buildProject())).toEqual(expected)
+})
+
+it.each(['failure', 'success', 'replaced'] as const)('no room for a new local copy, PUT outcome %s', async (outcome) => {
+  const expected = seedRecovery()
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  expect(doc.recoverLocalCopy()).toBe(true)
+  const original = localStorage.getItem(recoveryKey)
+  expect(original).not.toBeNull()
+  const write = Storage.prototype.setItem
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === 'tavotto.autosave.d_saved') throw new DOMException('full', 'QuotaExceededError')
+    write.call(this, key, value)
+  })
+  try {
+    const gate = be.hold(put)
+    if (outcome === 'failure') be.fail(put, 500)
+    const save = doc.saveNowWithResult()
+    await gate.reached
+    expect(localStorage.getItem(recoveryKey)).toBe(original)
+    const later = slot()
+    panelOf(later).x += 7
+    if (outcome === 'replaced') localStorage.setItem(recoveryKey, JSON.stringify(later))
+    gate.release()
+    expect((await save).wrote).toBe(outcome !== 'failure')
+    if (outcome !== 'failure') expect(shapeOf(slot())).toEqual(expected)
+    expect(localStorage.getItem(recoveryKey)).toBe(
+      outcome === 'replaced' ? JSON.stringify(later) : outcome === 'failure' ? original : null,
+    )
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it('a missing primary and failed first PUT cannot consume the only recovery copy', async () => {
+  const expected = seedRecovery()
+  localStorage.setItem(recoveryKey, localStorage.getItem('tavotto.autosave.d_saved')!)
+  localStorage.removeItem('tavotto.autosave.d_saved')
+  be.slots.delete('d_saved')
+  be.fail(put, 500)
+  const { doc } = await boot()
+  expect(await doc.restoreSession()).toBe(true)
+  expect(shapeOf(doc.useDocumentStore.getState().buildProject())).toEqual(expected)
+  await settle()
+  expect(be.requests.filter(put)).toHaveLength(1)
+  expect(be.slots.has('d_saved')).toBe(false)
+  expect(shapeOf(JSON.parse(localStorage.getItem(recoveryKey)!))).toEqual(expected)
 })

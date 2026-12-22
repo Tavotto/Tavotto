@@ -88,7 +88,7 @@ describe('ChangePlanRow', () => {
     expect(sw()?.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('结构块（ADR 0245）：老后端没这一键不出；有则在下面一行，默认关，切换调自己的接口', async () => {
+  it('结构块（ADR 0245）：老后端没这一键不出；有则在下面一行，切换调自己的接口', async () => {
     await mount(true)
     expect(document.querySelector('[data-answer-blocks-switch]')).toBeNull()
     act(() => root.unmount())

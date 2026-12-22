@@ -171,10 +171,9 @@ SETTINGS_KEY = "dependency_groups"
 #: 在目标解释器里跑：PEP 508 的 marker 环境（与 `packaging.markers.default_environment()`
 #: 同一套字段、同一套取法——那份实现就是这几行，这里不 import packaging：目标解释器不
 #: 一定有它）、标准库名字表、已装 distribution。输出单行 JSON。**只读**。
-_FACTS_SRC = r"""
-import json, os, platform, re, site, sys
+_INTERPRETER_SRC = r"""
+import json, os, platform, sys
 import importlib.machinery
-import importlib.metadata as m
 
 
 def fmt(info):
@@ -198,16 +197,35 @@ env = {
     "python_version": ".".join(platform.python_version_tuple()[:2]),
     "sys_platform": sys.platform,
 }
+facts = {
+    "marker_env": env,
+    "stdlib": sorted(getattr(sys, "stdlib_module_names", ())),
+    "builtin": sorted(sys.builtin_module_names),
+    "ext_suffixes": list(importlib.machinery.EXTENSION_SUFFIXES),
+}
+"""
+# 新 venv 不继承基础解释器的发行包、路径和静态索引。继承的四项和全量探测同源。
+_BASE_FACTS_SRC = _INTERPRETER_SRC + "sys.stdout.write(json.dumps(facts))\n"
+_FACTS_SRC = (
+    _INTERPRETER_SRC
+    + r"""
+import re, site
+import importlib.metadata as m
+
 installed = {}
 for d in m.distributions():
-    name = d.metadata.get("Name") or ""
+    metadata = d.metadata
+    name = metadata.get("Name") or ""
     if name:
         key = "".join(ch if ch.isalnum() else "-" for ch in name.lower())
         while "--" in key:
             key = key.replace("--", "-")
         # 同名发行包在 sys.path 上出现多次（venv 与 include-system-site-packages 的基础层各一份）：import 到的是排在前面的那份，
         # 迭代顺序就是 sys.path 顺序——首次出现即保留，不让后面被遮蔽的覆盖它
-        installed.setdefault(key, d.version or "")
+        # 标准 PathDistribution.version 会再次打开、解析同一份 METADATA。只对标准实现取这次读到的版本，
+        # 自定义 finder 返回的其它实现（含子类）仍按其 version 属性。
+        version = metadata["Version"] if type(d) is m.PathDistribution else d.version
+        installed.setdefault(key, version or "")
 # 目标解释器**看得见**的全部 site 目录（sys.path 顺序）：prefix 内的、include-system-site-packages 带进来的基础解释器层、
 # 启用的 user site、sys.path 上其它叫 site-packages / dist-packages 的存在的目录。只是路径列表——静态索引按它读元数据。
 known = set()
@@ -318,10 +336,7 @@ for entry in sys.path:
     if (path in site_roots or path in extra_roots) and path not in path_order:
         path_order.append(path)
 sys.stdout.write(json.dumps({
-    "marker_env": env,
-    "stdlib": sorted(getattr(sys, "stdlib_module_names", ())),
-    "builtin": sorted(sys.builtin_module_names),
-    "ext_suffixes": list(importlib.machinery.EXTENSION_SUFFIXES),
+    **facts,
     "installed": installed,
     "prefix": sys.prefix,
     "executable": sys.executable,
@@ -333,6 +348,7 @@ sys.stdout.write(json.dumps({
     "skipped_roots": skipped_roots,
 }))
 """
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -488,6 +504,18 @@ def provider_digest(facts: TargetFacts | None, names) -> str:
 
 _facts_lock = threading.Lock()
 _facts_cache: dict[str, TargetFacts] = {}
+# 精简的 base 事实不能供实际运行环境使用，尤其不能给 facts_cached / static_index 当成全量命中。
+_base_facts_cache: dict[str, TargetFacts] = {}
+_facts_epoch = 0  # reset 与探测并发时，不把换代前的结论存回去。
+
+
+def _probe_context(python: str) -> tuple[str, bool]:
+    """内置环境和用户指定的同路径解释器可能看到不同的包，探测与缓存共用启动条件。"""
+    from . import pool
+
+    ctx = launcher.context_key(python)
+    bundled = pool.source_of(python) == pool.SOURCE_BUNDLED
+    return (f"bundled|{ctx}" if bundled else ctx), bundled
 
 
 def _facts_key(python: str, ctx: str) -> str:
@@ -497,8 +525,9 @@ def _facts_key(python: str, ctx: str) -> str:
 
 def facts_cached(python: str) -> bool:
     """`target_facts(python)` 会不会直接命中缓存（纯读，不起进程）。调用方据此决定要不要为它并发预取。"""
+    ctx, _ = _probe_context(python)
     with _facts_lock:
-        return _facts_key(python, launcher.context_key(python)) in _facts_cache
+        return _facts_key(python, ctx) in _facts_cache
 
 
 def target_facts(python: str, *, use_cache: bool = True) -> TargetFacts | None:
@@ -507,27 +536,35 @@ def target_facts(python: str, *, use_cache: bool = True) -> TargetFacts | None:
     按解释器路径缓存：同一进程里同一个环境反复问是常态（每次准备 / 每次渲染前的门）。
     环境被改动（装完包 / 换代）时调 `reset_cache(python)`——`deprepair` 在事务结束时做。
     """
-    ctx = launcher.context_key(python)
+    return _probe_facts(python, use_cache=use_cache, base_only=False)
+
+
+def _probe_facts(python: str, *, use_cache: bool, base_only: bool) -> TargetFacts | None:
+    ctx, bundled = _probe_context(python)
     key = _facts_key(python, ctx)
-    if use_cache:
-        with _facts_lock:
+    with _facts_lock:
+        epoch = _facts_epoch
+        if use_cache:
             hit = _facts_cache.get(key)
-        if hit is not None:
-            return hit
+            if hit is None and base_only:
+                hit = _base_facts_cache.get(key)
+            if hit is not None:
+                return hit
     # **启动条件与 worker 对齐**（`projectenv.probe_environment` 同一条纪律）：不带 `-I`、
-    # env 原样继承——`pip install --user` 装的包 worker 看得见，事实表就得看得见；cwd 换成
+    # 用户环境继承 env，内置环境同步排除用户 site 和外部 PYTHONPATH。cwd 换成
     # 空目录挡住父进程 cwd 进 `sys.path[0]`；`-B`（`runtime.probe_args`）不往目标解释器写 .pyc；
-    # 目标是 Tavotto 自己的环境时带 `runtime.owned_env`（启动路径上的 sitecustomize 若 import matplotlib，
+    # 目标是 Tavotto 自己的环境时用 `runtime.probe_env`（启动路径上的 sitecustomize 若 import matplotlib，
     # 缓存落回数据目录，与真正的 worker 同一份环境）。
     scratch = ""
     try:
         scratch = projectenv._probe_scratch_dir()
         # 激活捕获与事实探测共用 `FACTS_TIMEOUT_S` 一个预算
         env, remaining = launcher.activate_within(
-            python, runtime.owned_env(python), FACTS_TIMEOUT_S
+            python, runtime.probe_env(python, bundled=bundled), FACTS_TIMEOUT_S
         )
+        source = _BASE_FACTS_SRC if base_only else _FACTS_SRC
         proc = subprocess.run(
-            [str(python), *runtime.probe_args(), "-c", _FACTS_SRC],
+            [str(python), *runtime.probe_args(bundled=bundled), "-c", source],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -576,8 +613,17 @@ def target_facts(python: str, *, use_cache: bool = True) -> TargetFacts | None:
         path_order=tuple(str(x) for x in data.get("path_order") or () if isinstance(x, str)),
         skipped_roots=tuple(str(x) for x in data.get("skipped_roots") or () if isinstance(x, str)),
     )
+    if base_only:
+        facts = dataclasses.replace(facts, context=ctx)
+        with _facts_lock:
+            if epoch == _facts_epoch and key not in _facts_cache:
+                _base_facts_cache[key] = facts
+        return facts
     facts = dataclasses.replace(facts, layers=_measure_layers(facts), context=ctx)
     with _facts_lock:
+        if epoch != _facts_epoch:
+            return facts
+        _base_facts_cache.pop(key, None)
         _facts_cache[key] = facts
         _index_cache.pop(key, None)  # 重新量了事实 = 环境可能变了：旧的元数据索引一起作废
     static_index(facts)  # 与事实同一刻读（理由见 `_index_cache`）
@@ -589,13 +635,16 @@ def _key(python: str) -> str:
 
 
 def reset_cache(python: str | None = None) -> None:
+    global _facts_epoch
     with _facts_lock:
+        _facts_epoch += 1
         if python is None:
             _facts_cache.clear()
+            _base_facts_cache.clear()
             _index_cache.clear()
         else:
             prefix = f"{_key(python)}|"  # 该解释器在所有启动上下文下的结论一起作废
-            for cache in (_facts_cache, _index_cache):
+            for cache in (_facts_cache, _base_facts_cache, _index_cache):
                 for k in [k for k in cache if k.startswith(prefix)]:
                     cache.pop(k, None)
 
@@ -618,8 +667,10 @@ def static_index(facts: TargetFacts | None) -> distmeta.Index | None:
     不增加任何暴露面；默认扫描不走这里（它自己带项目根调 `distmeta`）。"""
     if facts is None or not facts.prefix:
         return None
-    key = f"{_key(facts.python or facts.prefix)}|{facts.context}"
+    key = _facts_key(facts.python or facts.prefix, facts.context)
     with _facts_lock:
+        epoch = _facts_epoch
+        measured = _facts_cache.get(key)
         hit = _index_cache.get(key)
     if hit is not None:
         return hit
@@ -640,7 +691,10 @@ def static_index(facts: TargetFacts | None) -> distmeta.Index | None:
     if facts.opaque_roots > 0:  # zip / egg 里的名字读不到：名字层不完整
         index.names_complete = False
     with _facts_lock:
-        _index_cache[key] = index
+        # 索引也服务于直接构造的事实和核验副本。建索引期间若重置或被新测量取代，
+        # 本次调用可用自己的读数，但不能再把它写回缓存。
+        if epoch == _facts_epoch and _facts_cache.get(key) is measured:
+            _index_cache[key] = index
     return index
 
 
@@ -1393,7 +1447,7 @@ def plan(
     dists: distmeta.Index | None | object = _AUTO,
     coverage: Callable[[tuple[str, ...]], dict | None] | None = None,
     user_specified: Mapping[str, str] | None = None,
-    run_env_replaceable: bool | None = None,
+    run_env_replaceable: bool | Callable[[], bool] | None = None,
     extra_imports: tuple[str, ...] = (),
 ) -> JointPlan:
     """拼一份联合计划。`facts` 是**此刻会跑脚本的**解释器的事实（缺什么按它量——门问的是
@@ -1417,6 +1471,7 @@ def plan(
     不必有一条被 AST 认出的 import 指到它；目标里没有、或装着的版本不满足声明的约束，就进 `requirements`。`run_env_replaceable`
     说此刻跑脚本的环境是不是 Tavotto 自己的（受管代 / 内置 runtime / 尚未落盘的新一代）：是，**相关的**差集（见 `declared_gaps`）才让计划
     `ready`；不是（用户交给我们的系统解释器；缺省 None = 受管目标一律视为是）只记录偏差、不为它动手。用户自己的 venv 目标永不并入 roots。
+    也可传只读查询，仅当相关差集足以改变计划状态时求值一次。
     `extra_imports`：运行时观察到缺了的顶层模块名（转换校验运行报 `missing_dependency` 点名的、静态看不见的惰性依赖），
     并入扫描当作入口脚本的顶层 import，之后走与静态 import 完全相同的来源判决（`importscan.scan(extra_imports=)`）。
     同一个 import 名有多个互斥发行包（`cv2`）时，项目声明点名的那个胜出，点名了两个 = `dependency_conflict`（roots 不与 curated 取并集）。"""
@@ -1470,10 +1525,6 @@ def plan(
     hash_mode = any(it.hashes for it in selection.requirements)
     # 声明 roots 只服务受管环境（用户自己的 venv 是只进不退的原地安装，不为声明多几项去改它）；hash 模式下整份选中集合本来就都装
     roots_active = target_kind == TARGET_MANAGED and not hash_mode
-    # 「计划能不能因声明而 ready」只看目标是不是受管环境：hash 模式整份锁本来就都装，相关缺口同样值得启动一次安装
-    replaceable = target_kind == TARGET_MANAGED and (
-        True if run_env_replaceable is None else bool(run_env_replaceable)
-    )
     arbitrated, _ = _arbitrate_providers(scan.classes, by_name, None)
 
     # ---- 每个第三方 import 的来源判决（present / absent / open）-----------------------------
@@ -1849,13 +1900,22 @@ def plan(
     # blocked 优先于「没缺的」：选中的声明里有 unsupported / 矛盾 / 缺 hash / 目标量不出，这份
     # 计划就不能自称完整——哪怕此刻什么都不缺（Codex #459 P2）。要不要装看 `missing`。
     gaps = _declared_gaps(by_name, installed if facts is not None else None, relevant)
+
     # 相关的差集 + 此刻跑脚本的是我们自己的环境 + 目标里确实没有 → 值得启动一次真实的安装任务（不只是改 requirements 数组）
-    root_trigger = replaceable and any(
-        g["relevant"] and g["distribution"] in declared_install for g in gaps
-    )
+    # 判断运行环境归属可能要探测系统、读取私有 Python 的清单。只在它决定
+    # ready 与否时才问。hash 模式同样要问，不能用 roots_active 代替受管目标。
+    def trigger_for_declared_gap() -> bool:
+        if target_kind != TARGET_MANAGED or not any(
+            g["relevant"] and g["distribution"] in declared_install for g in gaps
+        ):
+            return False
+        if callable(run_env_replaceable):
+            return run_env_replaceable()
+        return True if run_env_replaceable is None else run_env_replaceable
+
     if blocked:
         status = STATUS_BLOCKED
-    elif missing or root_trigger:
+    elif missing or trigger_for_declared_gap():
         status = STATUS_READY
     else:
         status = STATUS_NOTHING_NEEDED
@@ -1959,7 +2019,12 @@ def fresh_venv_facts(
     已装集合为空（不带 `--system-site-packages`，`managedenv.create_generation_venv`）——只有
     `provided`（这一代必然会带上的 distribution：受管环境的 adapter，`adapter_distributions()`）
     算作已有，版本未知记空串；它们不进 `requirements`（adapter 自己会装）。"""
-    facts = target_facts(base, use_cache=use_cache)
+    # 安装前强制复测时保持整份事实与静态索引一起刷新。只读规划允许精简。
+    facts = (
+        _probe_facts(base, use_cache=True, base_only=True)
+        if use_cache
+        else target_facts(base, use_cache=False)
+    )
     if facts is None:
         return None
     installed = {depresolve.normalize_distribution(name): "" for name in provided}

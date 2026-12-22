@@ -1176,7 +1176,12 @@
     "answer": {
       "recommended": "Consigliata",
       "confirm": "Conferma",
-      "usePalette": "Cambia i colori in {{name}} ({{colors}})"
+      "usePalette": "Cambia i colori in {{name}} ({{colors}})",
+      "useColormap": "Cambia la mappa di colori della barra dei colori in {{name}}",
+      "tuneSample": "Aa",
+      "tuneDown": "Diminuisci",
+      "tuneUp": "Aumenta",
+      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi" }
     },
     "sourceDiffers": {
       "title": "Il file della figura è diverso dall’output dello script",
