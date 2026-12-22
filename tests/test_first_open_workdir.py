@@ -210,7 +210,9 @@ def test_a_live_session_whose_build_failed_passes_the_same_gate_before_reuse(
 
 
 @pytest.mark.parametrize("control_plane", ["python_pool", "workerd"])
-def test_build_failed_is_set_by_a_finished_failing_build_and_cleared_by_a_success(control_plane):
+def test_build_failed_is_set_by_a_finished_failing_build_and_cleared_by_a_success(
+    control_plane, tmp_path
+):
     """`build_failed` 的主语：这条会话**上一次跑完的** build 的结局——不是「此刻 built 是不是 False」。
     两条控制面同一个判据：失败那一刻置上，成功那一刻清掉；构造出来（第一次 build 之前 / 正在跑）是 False。"""
     cls = engine_pool.EngineWorker if control_plane == "python_pool" else engine_pool.WorkerdWorker
@@ -228,6 +230,8 @@ def test_build_failed_is_set_by_a_finished_failing_build_and_cleared_by_a_succes
     if control_plane == "python_pool":
         w.request = call
     else:
+        # __new__ 跳过了初始化，build 的日志进度线程仍会读取这个路径。
+        w.log_path = tmp_path / "worker.log"
         w._call = call
     with pytest.raises(engine_pool.WorkerError):
         w.ensure_built()

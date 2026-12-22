@@ -23,11 +23,18 @@ import { msg } from '@/i18n/message'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
+import { useViewportStore } from './viewportStore'
 import { rectsOverlap } from '@/lib/batchGrid'
 import { addWelcomeItems } from './welcomeActions'
 import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 vi.mock('./figureSnapshotInvalidation', () => ({}))
+// 「需要处理」的原因读准备卡的状态（`prepView().state`）：用例里可强制一个状态，不强制时走真实实现
+const forced = vi.hoisted(() => ({ state: null as string | null }))
+vi.mock('@/lib/preparationText', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/preparationText')>()
+  return { ...orig, prepView: (e: never, c: never) => (forced.state ? ({ state: forced.state } as never) : orig.prepView(e, c)) }
+})
 // 删除画布会先存「删除画布前」节点（canvasSession.deleteCanvasWithSession），存下才删：那一条回一个节点，其余照旧
 globalThis.fetch = (async (url: unknown, init?: RequestInit) =>
   String(url).includes('/api/versions/') && init?.method === 'POST'
@@ -91,6 +98,7 @@ const finish = (script: string, mode: Mode) => setEntry(script, entryOf(script, 
 
 let opened: string[] = []
 beforeEach(() => {
+  forced.state = null
   figuresOf = {}
 })
 /** 脚本 → 一次 open 之后条目落在什么状态（默认：运行中，等测试用 finish 收尾） */
@@ -188,6 +196,19 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(useBatchPrepareStore.getState().active).toBe(false)
   })
 
+  it('需要处理的原因一致且认得出：状态行带上原因；原因不一或认不出：只给数目（n5）', async () => {
+    forced.state = 'deps'
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    onOpen['c.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    start(['a.py', 'b.py', 'c.py'])
+    await ready()
+    finish('b.py', 'done')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchAttentionWhy', values: { done: 1, count: 2, reason: 'install' } })
+    forced.state = 'something_new'
+    useBatchPrepareStore.getState().clear()
+  })
+
   it('只有需要处理的（没有出错）：状态行说「需要处理」，不说「未能生成」；「查看」打开它的卡', async () => {
     onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
     start(['a.py', 'b.py'])
@@ -213,7 +234,8 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 3 } })
     finish('a.py', 'done')
     await ready()
-    expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 2 } })
+    // 已有图落地之后换一句「已放入 N 张，还有 M 张正在生成…」：看得出在往前走
+    expect(status().status).toMatchObject({ key: 'stage.batchProgressDone', values: { count: 2, done: 1 } })
     finish('b.py', 'done')
     finish('c.py', 'done')
     await ready()
@@ -237,6 +259,68 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     expect(useUiStore.getState().elementPanelId).toBeNull()
     // 两张图 = 多图排版：没有图被「打开」进单图编辑
     expect(useWorkspaceStore.getState().mode).toBe('layout')
+  })
+
+  it('批量期间不切模式：第一张落地时不闪进单图编辑；批量结束按最终图数定（m2）', async () => {
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+    // 一张图落地、另一张还在生成：不进单图编辑
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    finish('b.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(2)
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+  })
+
+  it('批量结束时只落了一张：此时才按图数进单图编辑（m2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+  })
+
+  it('批量期间切到别的画布：让位只管目标画布，别的画布照常按图数对模式（Codex P2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    expect(useBatchPrepareStore.getState().active).toBe(true)
+    createCanvasAndActivate()
+    // 新画布 0 张图：不被冻住；换回目标画布后又是让位（落一张也不闪进单图）
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    activateCanvas(useBatchPrepareStore.getState().run!.canvasId)
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(1)
+  })
+
+  it('批量结束只落了一张：放手时补上取景，不停在批量页面框（Codex P2）', async () => {
+    onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    useViewportStore.setState({ fitted: false })
+    finish('a.py', 'done')
+    await ready()
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    expect(useViewportStore.getState().fitted).toBe(true)
+  })
+
+  it('脚本要运行参数：算「需要处理」，不算「未能生成」；一张都没成功时说「暂未添加图」（n5）', async () => {
+    forced.state = 'needs_args'
+    onOpen['a.py'] = (sc) =>
+      setEntry(sc, { ...entryOf(sc, 'failed'), report: { ...report(sc, 'failed'), outcome: { kind: 'failed', code: 'script_needs_arguments' } } } as unknown as PrepEntry)
+    start(['a.py'])
+    await ready()
+    expect(itemState('a.py')).toBe('attention')
+    expect(status().status).toMatchObject({ key: 'stage.batchNoneWhy', values: { done: 0, count: 1, reason: 'args' } })
+    // 只有一张卡住：动作写「去处理」
+    expect(status().statusAction).toMatchObject({ label: expect.objectContaining({ key: "stage.batchHandle" }) })
   })
 
   it('同一次尝试只落一次；发起前就已经跑完的旧结果不算这次的', async () => {
@@ -328,7 +412,8 @@ describe('服务端活动意图上限（409 preparation_run_intent_limit）', ()
     expect(items.every((i) => i.state === 'attention')).toBe(true)
     expect(useBatchPrepareStore.getState().active).toBe(false)
     // 状态行说的数与项数对得上：已添加 0 张、40 个需要处理（它们没有运行失败，不算「未能生成」）
-    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 0, failed: 0, count: 40 } })
+    // 一张都没成功：说「暂未添加图」（原因各异或认不出，不带原因）
+    expect(status().status).toMatchObject({ key: 'stage.batchNone', values: { done: 0, failed: 0, count: 40 } })
     serverLimit = Infinity
   })
 })

@@ -41,7 +41,8 @@ export interface ProjectWriteSpec {
 /** 后端回的 `project_layout`（见 `app._autosave_into_project`） */
 export type ProjectLayoutResult =
   | { state: 'saved'; name: string; file: string; revision: string }
-  | { state: 'external_change'; name: string; revision: string | null; summary?: unknown }
+  | { state: 'external_change'; name: string; base?: string | null; revision: string | null; summary?: unknown }
+  | { state: 'recovery_required'; name: string; base: string | null }
   | { state: 'read_only' | 'busy' | 'skipped' | 'refused' | 'failed' }
   /** 项目文件夹已被改名 / 挪走（B4）：什么都没写进项目，编辑留在本机槽位；顶栏给「重新选择文件夹」 */
   | { state: 'folder_missing' }

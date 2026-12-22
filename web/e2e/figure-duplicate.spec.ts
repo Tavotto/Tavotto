@@ -3,7 +3,7 @@
  * 改字号 → ⌘Z 两次副本消失。选择器只用稳定的 `data-*`（元素树行 `data-el`、工作区条的退出图内编辑钮 `data-exit-element-edit`、检查器 `data-inspector-prop`）。
  */
 import type { Page } from '@playwright/test'
-import { expect, test, waitForFigureEdit } from './fixtures'
+import { expect, liveElementBox, test, waitForFigureEdit } from './fixtures'
 
 const TITLE = '[data-tree="elements"] [data-el="axes_0.title"]'
 const COPIES = '[data-tree="elements"] [data-el^="axes_0.copy_"]'
@@ -89,8 +89,9 @@ test(
     await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
     await waitForFigureEdit(page)
     // 在画布上点（不经元素树）：属性页的文字框抢焦点、全选、再把焦点还给页面，留下残留选区
-    const title = (await page.locator('[data-element-svg] [id="axes_0.title"]').boundingBox())!
+    const title = await liveElementBox(page, 'axes_0.title')
     await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
+    await expect(page.locator(TITLE)).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator(TITLE)).toContainText('Reaction kinetics')
     await page.keyboard.press('ControlOrMeta+c')
     await page.waitForTimeout(300)

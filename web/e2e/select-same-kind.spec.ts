@@ -2,14 +2,7 @@
  * 图内元素右键「选中全部同类」（来信 TVM-CKRH）：右键 x 轴标题 → 选中全部同类 → 两条轴标题一起选中、
  * 属性页给出公共文字样式 → 改一次字号，两条都变大 → 撤销一次，两条一起回去。
  */
-import { expect, test, waitForFigureEdit } from './fixtures'
-import type { Page } from '@playwright/test'
-
-const box = (page: Page, gid: string) =>
-  page.locator(`[data-element-svg] [id="${gid}"]`).evaluate((node) => {
-    const r = node.getBoundingClientRect()
-    return { x: r.x, y: r.y, width: r.width, height: r.height }
-  })
+import { expect, liveElementBox as box, test, waitForFigureEdit } from './fixtures'
 
 test('右键轴标题选中全部同类，改一次字号两条都变，撤销一次都回去', async ({ app, page }) => {
   test.setTimeout(240_000)

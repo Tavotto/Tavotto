@@ -17,7 +17,7 @@ export const TIMELINE_THUMB_PX = 360
  * 一份图源：`svg` 是矢量正文，`url` 是可寻址的位图地址；`png` 是算好才回来的位图
  * （历史 Figure / 归档快照那条路要发一次请求，不能在拍的当下同步取到）。
  */
-export type PanelSource = { svg?: string; url?: string; png?: Promise<string | null> } | null
+export type PanelSource = { svg?: string; url?: string; png?: Promise<Blob | string | null> } | null
 /** 一份文档此刻的各面板图源；取不出来 = `null`（没有缩略图） */
 export type ThumbSources = ReadonlyMap<string, PanelSource> | null
 

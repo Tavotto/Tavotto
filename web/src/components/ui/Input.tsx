@@ -178,6 +178,8 @@ export const IDLE_COMMIT_MS = 600
 interface NumberFieldProps {
   value: number
   onChange: (v: number) => void
+  /** 手输后按回车或离开输入框是一次定稿；方向键和拖动仍可连续调值。 */
+  onSubmitValue?: (v: number) => void
   /** 拖动 / 方向键的步长 */
   step?: number
   min?: number
@@ -252,6 +254,7 @@ interface NumberFieldProps {
 export function NumberField({
   value,
   onChange,
+  onSubmitValue,
   step = 1,
   min = -100000,
   max = 100000,
@@ -334,14 +337,14 @@ export function NumberField({
   const [clamped, setClamped] = useState(false)
   const clampTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(clampTimer.current), [])
-  const commit = (v: number) => {
+  const commit = (v: number, write = onChange) => {
     const next = clampVal(v)
     if (next !== v) {
       setClamped(true)
       window.clearTimeout(clampTimer.current)
       clampTimer.current = window.setTimeout(() => setClamped(false), DURATION.slow * 2)
     }
-    onChange(next)
+    write(next)
     return next
   }
 
@@ -375,7 +378,7 @@ export function NumberField({
     }
     if (raw === display) return
     const parsed = Number(raw)
-    if (raw.trim() !== '' && Number.isFinite(parsed)) commit(parsed)
+    if (raw.trim() !== '' && Number.isFinite(parsed)) commit(parsed, onSubmitValue)
     else setText(display)
   }
 

@@ -83,6 +83,7 @@ def test_tool_names_mirror_handlers_and_engine_enum():
         "tavotto_run_settings_apply",
         "tavotto_run_settings_undo",
         "tavotto_data_inspect",  # ADR 0236 §二：从数据到图三个工具同上，走 `other` 桶，不升同意版本
+        "tavotto_data_layout",  # ADR 0249 第 3 期：同上
         "tavotto_data_propose",
         "tavotto_data_commit",
         "tavotto_fix",  # ADR 0248 第 2 期：AI 修复开放给宿主，同上，走 `other` 桶，不升同意版本

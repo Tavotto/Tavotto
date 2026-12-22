@@ -118,6 +118,32 @@ def test_missing_cached_entry_does_not_invent_a_second_execution(child, observat
     assert worker.execution_id == fact and observations == [(worker, fact)]
 
 
+@needs_user_python
+def test_cached_entry_rechecks_dynamic_lookup_without_replaying_module_code(child, observations):
+    """The second lookup runs user code. Reimporting the module would repeat its side effects."""
+    worker = child(
+        """
+import builtins
+if hasattr(builtins, "_loaded_once"):
+    raise RuntimeError("repeated module side effect")
+builtins._loaded_once = True
+
+def __getattr__(name):
+    raise AttributeError(name)
+""",
+        entry="missing",
+    )
+    facts = []
+    for _ in range(2):
+        with pytest.raises(pool.WorkerError) as exc:
+            worker.ensure_built()
+        assert exc.value.code == pool.SCRIPT_ENTRY_MISSING_CODE
+        assert executionfact.valid_id(worker.execution_id)
+        facts.append(worker.execution_id)
+    assert facts[0] != facts[1]
+    assert observations == [(worker, fact) for fact in facts]
+
+
 def test_user_entry_hook_restores_and_forwards_existing_trace(tmp_path):
     original = sys.gettrace()
     calls, entered = [], []
