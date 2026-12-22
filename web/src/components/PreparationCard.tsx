@@ -307,6 +307,8 @@ interface ShellProps {
   more?: ReactNode
   ghost?: ReactNode
   primary?: ReactNode
+  /** 按钮下面的一行灰字 */
+  note?: ReactNode
   /** 标题与这一步下面那颗显眼的次按钮「✦ 使用你的 AI 来修复」（失败卡；不是横条，不占整行以外的位置） */
   aiFix?: ReactNode
   /** 覆盖「×」的去向（默认收起整张引导卡）；R / MATLAB 入口卡的 × 是“不提议了”，并且没有“缩成角标” */
@@ -314,7 +316,7 @@ interface ShellProps {
 }
 
 /** 卡片外壳：步骤 · 工具（— ⋯ ×）/ 图标 + 标题 / 这一步 / 详情 / 详情 · 稍后 · 主按钮 */
-function Shell({ label, step, icon, title, attrs, slot, details, detailsLabel, more, ghost, primary, aiFix, onClose }: ShellProps) {
+function Shell({ label, step, icon, title, attrs, slot, details, detailsLabel, more, ghost, primary, note, aiFix, onClose }: ShellProps) {
   const [open, setOpen] = useState(false)
   const ui = useUiStore.getState()
   return (
@@ -403,6 +405,7 @@ function Shell({ label, step, icon, title, attrs, slot, details, detailsLabel, m
         {ghost}
         {primary}
       </div>
+      {note}
     </section>
   )
 }
@@ -1883,6 +1886,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         details={fixUi.details}
         ghost={fixUi.ghost}
         primary={fixUi.primary}
+        note={fixUi.note}
       />
     )
   }

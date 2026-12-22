@@ -2218,7 +2218,7 @@
         "refused": "Il servizio di IA ha rifiutato questa richiesta",
         "other": "Questa volta l’IA non è riuscita a correggere il problema"
       },
-      "otherPage": "Questa riparazione è stata avviata in un altro browser. Confermala lì, oppure interrompila e ricomincia."
+      "otherPage": "Questa riparazione è stata avviata in un altro browser. Confermala lì, oppure annullala e ricomincia."
     },
     "inputs": {
       "title": "Input acquisiti",
