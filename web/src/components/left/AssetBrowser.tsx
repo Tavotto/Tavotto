@@ -1528,7 +1528,7 @@ function RuntimeZoom({ asset }: { asset: RuntimeAssetInfo }) {
         </div>
       ) : (
         <p className="rounded-sm bg-surface-2 p-3 text-center text-xs text-ink-3">
-          {ab('runtimeNeedsRun')}
+          {ab('runtimeZoomNeedsRun')}
         </p>
       )}
       <p className="text-xs leading-relaxed text-ink-3">{ab('runtimeNoFile')}</p>

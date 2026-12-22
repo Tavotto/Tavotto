@@ -49,6 +49,9 @@ PLATFORM_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 RELEASE_URL = "https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
+#: 这一版的结构化更新日志（ADR 0232 §三）：Release 附件 notes.json。Tauri updater 不认识
+#: 顶层的 `notes_url`、原样忽略；国内镜像同步时顶层字段也原样照抄（infra 契约）。
+NOTES_ASSET = "notes.json"
 
 
 def platform_of(name: str) -> str | None:
@@ -87,6 +90,7 @@ def build_manifest(
     repo: str,
     notes: str,
     require: list[str] | None = None,
+    notes_url: bool = False,
 ) -> dict:
     found = collect(root)
     if not found:
@@ -102,9 +106,13 @@ def build_manifest(
                 "——那个平台的用户会永远收不到更新。检查该腿有没有把 out/ 传成"
                 " desktop-tauri-* artifact"
             )
+    manifest: dict = {"version": version, "notes": notes}
+    if notes_url:
+        manifest["notes_url"] = RELEASE_URL.format(
+            owner=owner, repo=repo, tag=tag, name=NOTES_ASSET
+        )
     return {
-        "version": version,
-        "notes": notes,
+        **manifest,
         "platforms": {
             key: {
                 # 签名文件里是 base64 的 minisign 签名，原样塞进去
@@ -124,13 +132,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default="tavotto")
     ap.add_argument("--notes", default="", help="更新说明（原样写进清单）")
     ap.add_argument("--require", default="", help="必须齐全的平台（逗号分隔），缺一个即失败")
+    ap.add_argument(
+        "--notes-url",
+        action="store_true",
+        help="这一版的 Release 挂了 notes.json：清单里写上 notes_url（ADR 0232）",
+    )
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
 
     version = args.tag[1:] if args.tag.startswith("v") else args.tag
     require = [k.strip() for k in args.require.split(",") if k.strip()]
     manifest = build_manifest(
-        args.artifacts, version, args.tag, args.owner, args.repo, args.notes, require
+        args.artifacts,
+        version,
+        args.tag,
+        args.owner,
+        args.repo,
+        args.notes,
+        require,
+        notes_url=args.notes_url,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
