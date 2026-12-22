@@ -42,11 +42,20 @@ import time
 from pathlib import Path
 from typing import TypedDict
 
-#: 默认像素预算：约 8000×8000 RGBA = 256 MiB。超过的请求父进程直接拒绝，child 再判一次。
+from .. import hostmemory
+
+#: **整页一次渲染 / 分带渲染的分界**（不是拒绝线）：整页像素 ≤ 它就整页渲染一次，超过就走条带（`banded.py`，ADR 0077 P2），
+#: 条带路径导得出的尺寸不受它限制。它必须是**与机器无关的固定值**：PDFium 按带渲染与整页渲染不逐字节相同
+#: （抗锯齿差 1–5 级，ADR 0077 实测），分界若随内存变，同一输入在两台电脑上、或升级前后就是两份不同的像素。
+#: 只有不走条带的调用（按宽预览、直接 `host.render(dpi=…)`）才会被它拒绝，导出管线都经 `banded.needs_bands` 先分流。
+#: 2026-12-21 实测（macOS arm64，PDFium + 本进程）整页一次的峰值约 4.6 B/px（child 与父进程各一份），
+#: 64 M 像素 ≈ 300 MB；而条带路径与页面大小无关（11 亿像素：父进程 252 MiB、child 166 MiB、8 s），所以抬高它没有收益。
 DEFAULT_MAX_PIXELS = 64_000_000
-#: 条带栅格（ADR 0077 P2）：整页像素超过 `max_pixels` 时按行带分几次渲染，**每一带**仍受 `max_pixels` 约束；
-#: 整页的上限是这个数（A3 @ 1200 ppi ≈ 278 M；RGBA 最坏 2 GB 原始像素，仍在经典 TIFF 的 4 GiB 偏移之内）。
-DEFAULT_MAX_TOTAL_PIXELS = 512_000_000
+#: 条带栅格（ADR 0077 P2）的**整页**上限，只防失控的尺寸（比如把图幅误写成 10 米），不是内存或性能护栏——条带路径的内存
+#: 与整页无关（见上）、耗时随像素线性（本机 11 亿像素 8 s），出口格式也各有自己的硬限：PNG 逐块流式写、TIFF 写入器
+#: 写过 4 GiB 压缩字节就结构化拒绝（`tiffwrite.TiffStreamWriter`）。取值 = 最大的常用图幅 A0（841 × 1189 mm）按应用允许的
+#: 最高分辨率（`exportreq.PPI_MAX` = 1200）算出的 2.23 G 像素，向上取整：任何正常用法都不会碰到它（`tests/test_rendercore_banded.py` 钉着）。
+DEFAULT_MAX_TOTAL_PIXELS = 2_500_000_000
 #: 每一带的目标像素数。行带高度 = `band_rows_for(宽)`——**只由宽度定**：PDFium 按带渲染与整页渲染不逐字节相同
 #: （抗锯齿随位图原点 / 尺寸差 1–5 级，ADR 0077 实测），所以带的切法必须固定，同一输入才同一份像素。
 BAND_PIXELS = 16_000_000
@@ -59,8 +68,11 @@ def band_rows_for(width_px: int) -> int:
     return max(1, BAND_PIXELS // max(1, int(width_px)))
 
 
-#: child 地址空间上限（字节）；只在支持 RLIMIT_AS 的 POSIX 内核上生效。
-DEFAULT_MEMORY_LIMIT_BYTES = 2 * 1024 * 1024 * 1024
+#: child 地址空间上限（字节）；只在支持 RLIMIT_AS 的 POSIX 内核上生效（Linux；macOS 内核不强制，Windows 没有）。
+#: 原先固定 2 GiB，而 child 渲染的页面里可能嵌着大位图（PDFium 解开是 4 B/px 起），位图源预算现在按内存算
+#: （`raster.SOURCE_MAX_PIXELS`），固定 2 GiB 会先把合法的大图杀掉。改为物理内存总量的 75%，不低于从前的 2 GiB：
+#: 它仍是失控分配的最后一道网，不是预算——预算在上面几处。
+DEFAULT_MEMORY_LIMIT_BYTES = max(2 * 1024**3, int(hostmemory.total_or_fallback() * 0.75))
 
 #: 父子两侧共用的错误码闭集。
 ERROR_CODES = (
