@@ -18416,6 +18416,7 @@ def _option_thumbnails(answer: dict, base: list, manifest: dict, call) -> dict:
     if not items or not all(it.get("changes") for it in items):
         return {}
     out: dict = {}
+    marks: dict[int, dict] = {}
     t0 = time.monotonic()
     try:
         for i, it in enumerate(items):
@@ -18424,13 +18425,15 @@ def _option_thumbnails(answer: dict, base: list, manifest: dict, call) -> dict:
             proposal = {"groups": [{"comment_id": "a1", "changes": it["changes"]}], "unhandled": []}
             patches, _ = ec.candidate_patches(base, proposal, manifest)
             resp = call(lambda w, s, p=patches: w.preview_png_snapshot(s, p, ec.OPTION_THUMB_WIDTH))
-            png, _man = _change_plan_snapshot(resp)
+            png, man = _change_plan_snapshot(resp)
             out[ec.option_image(i)] = png
+            marks[i] = ec.option_marks(man, it["changes"])
     except (engine_pool.WorkerError, ec.PlanFailure, KeyError, TypeError, ValueError):
         LOG.info("方案缩略图没画成", exc_info=True)
         return {}
-    for it in items:
+    for i, it in enumerate(items):
         it["preview"] = True
+        it.update(marks.get(i) or {})
     return out
 
 

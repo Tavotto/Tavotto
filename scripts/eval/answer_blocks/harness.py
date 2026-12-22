@@ -238,9 +238,7 @@ def _option_pairs(r: dict) -> list[tuple[dict, dict]]:
     if _kind(r) != "options":
         return []
     raw = ((r.get("raw") or {}).get("answer") or {}).get("main") or {}
-    by_title = {
-        it.get("title"): it for it in raw.get("items") or [] if isinstance(it, dict)
-    }
+    by_title = {it.get("title"): it for it in raw.get("items") or [] if isinstance(it, dict)}
     return [(it, by_title.get(it["title"]) or {}) for it in r["answer"]["main"]["items"]]
 
 
@@ -549,7 +547,8 @@ def main() -> None:
     p.add_argument("file")
     p.add_argument("--plain")
     p.add_argument(
-        "--features", help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks,previews"
+        "--features",
+        help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks,previews",
     )
     p.add_argument("--out")
     p.set_defaults(fn=report)

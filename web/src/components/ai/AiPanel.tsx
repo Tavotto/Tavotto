@@ -35,7 +35,7 @@ import { cn, modKey } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
-import { ApiError, type AiVendor } from '@/lib/api'
+import { ApiError, type AiVendor, type ChangePlanOptionRef } from '@/lib/api'
 import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
 import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
@@ -126,7 +126,8 @@ type SendSource = 'composer' | 'history'
 type SendRequest =
   // `decided`：去处已经定了是改当前的（模型判过的），不再按规则分流
   | { source: 'composer'; pinned?: SendTarget; decided?: 'edit' }
-  | { source: 'history'; text: string; pinned?: SendTarget }
+  // `fromOption`：点了回答里带缩略图的方案（ADR 0245）——后端照那个方案存档的改动出方案卡，不再问模型
+  | { source: 'history'; text: string; pinned?: SendTarget; fromOption?: ChangePlanOptionRef }
 
 /** 一次发送钉住的目标：作用范围 + 元素上下文（整张图时 gid / label 为空） */
 type SendTarget = { scope: AiScope; gid: string | null; label: string | null; target: string }
@@ -919,6 +920,7 @@ function AssistantPanelBody() {
     const source = req.source
     const pinned = req.pinned
     const text = (req.source === 'history' ? req.text : prompt).trim()
+    const fromOption = req.source === 'history' ? req.fromOption : undefined
     if (!text || !canSend || !panel) return
     // 只读窗口里的内容可能是旧的：发出去的 override 会成为改图助手的上下文。记住、先选，选完再发（ADR 0181）
     if (deferWhileWindowHeld(() => void send(req))) return
@@ -1012,6 +1014,7 @@ function AssistantPanelBody() {
                 }
               : {}),
             ...(ctx.gid ? { target: ctx.gid } : {}),
+            ...(fromOption ? { fromOption } : {}),
             // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
             ...(() => {
               // 核对行按卡片同一个有效状态写（还没应用 / 撤销过的不说成「已改好」）
@@ -1248,7 +1251,7 @@ function AssistantPanelBody() {
                     latest={it.plan.key === latestPlanKey}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
-                    onSay={canSend && it.plan.key === lastPlanKey ? (text) => void send({ source: 'history', text }) : undefined}
+                    onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}
                   />
                 ),
               )}

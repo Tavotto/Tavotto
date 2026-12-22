@@ -353,3 +353,18 @@ def test_previews_rule_only_with_its_switch(monkeypatch):
     assert ab.PREVIEWS_RULE not in ab.prompt_rules()
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": True}}})
     assert ab.PREVIEWS_RULE in ab.prompt_rules()
+
+
+def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
+    from tavotto.engine import changeplan as cp
+
+    man = {
+        "size_mm": [90, 60],
+        "elements": [
+            {"gid": "lg", "bbox": [0.1, 0.1, 0.2, 0.2], "editable": []},
+            {"gid": "ax", "bbox": [0, 0, 1, 1], "editable": []},
+        ],
+    }
+    assert cp.option_marks(man, [{"gid": "lg"}]) == {"aspect": 1.5, "box": [0.1, 0.1, 0.2, 0.2]}
+    assert cp.option_marks(man, [{"gid": "ax"}]) == {"aspect": 1.5}
+    assert cp.option_marks({}, [{"gid": "lg"}]) == {}
