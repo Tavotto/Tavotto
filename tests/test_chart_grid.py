@@ -59,6 +59,15 @@ def test_parse_grid_locates_bad_cells_and_ragged_rows():
     assert ("data_row_length", 2) in codes
 
 
+def test_nullable_grid_preserves_cell_addresses_and_zero():
+    assert chartdata.parse_grid("NA\t0\t\n\t\t\n3,NA,5", allow_missing=True) == {
+        "values": [[None, 0.0, None], [None, None, None], [3.0, None, 5.0]],
+        "issues": [],
+    }
+    for bad in ("inf", "1e400", "nan", "text"):
+        assert chartdata.parse_grid("0," + bad, allow_missing=True)["issues"][0]["col"] == 2
+
+
 def test_parse_grid_keeps_empty_comma_cells_as_missing():
     parsed = chartdata.parse_grid("1,,3\n4,,6\n")
     assert parsed["values"] == []

@@ -364,7 +364,9 @@ def test_fix_r_starts_an_r_session_with_the_checked_runtime_and_failure(desktop)
     (kw,) = started
     # 失败点名的包进自检名单（第 14 期）：装了却不验，`finish(fixed)` 的判据就是空的
     assert kw["ctx_kwargs"] == {
-        "r_runtime": {"rscript": rscript, "library": str(library), "packages": ["svglite"]}
+        "r_runtime": {"rscript": rscript, "library": str(library), "packages": ["svglite"]},
+        # 读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3），与 /api/ai/fix 一致
+        "read_unrestricted": True,
     }
     assert kw["script"] == "plot.R" and kw["prep_session_id"] == "r:plot.R"
     report = kw["report"]()

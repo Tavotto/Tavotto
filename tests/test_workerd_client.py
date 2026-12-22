@@ -365,7 +365,9 @@ def test_a_late_reader_of_the_dead_process_does_not_fail_the_new_one(tmp_path):
             time.sleep(0.01)
         assert c._pending, "发给旧进程的请求没登记上"
         old.append(c._proc)
-        c._proc.kill()
+        # 关 stdin 让它自己退，不用 kill()：Windows 上 `_proc` 是 .cmd 外壳，杀掉它之后真正的假 supervisor
+        # 还活着、握着 stdout，旧 reader 等不到 EOF
+        c._proc.stdin.close()
         c._proc.wait(timeout=10)
         assert entered.wait(10)
 
